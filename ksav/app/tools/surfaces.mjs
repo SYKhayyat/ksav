@@ -76,6 +76,11 @@
 export const HOW = {
   /** Click the header chip that opens it. `putAway` uses its declared exits. */
   chip: "chip",
+  /**
+   * Click the ribbon button that opens it, opening the tab that holds it first —
+   * the two clicks a reader makes since the chip row went (#233, §4).
+   */
+  action: "action",
   /** A recipe drives the application until it appears. */
   driven: "driven",
   /**
@@ -103,16 +108,16 @@ const REASON = 20;
  * because the checks after it are not expecting a menu over the document.
  */
 export const RECIPES = new Map([
-  // ---- opened by a chip in the header ----
+  // ---- opened by a chip in the frame, or a button on the ribbon ----
   //
-  // Twelve of the twenty-two, and every one of them is one gesture from a
-  // reader's hand. `acceptance.mjs` clicks the chip, measures what appears, and
-  // clicks it again — which also exercises the toggle, because four of these
+  // Every one of them is one gesture from a reader's hand, or two when the
+  // button's tab is not the open one. `acceptance.mjs` clicks it, measures what
+  // appears, and clicks it again — which also exercises the toggle, because four of these
   // decline Escape on purpose and a chip that only opens is the settings-drawer
   // bug that started `panels.ts`.
   ["settings-drawer", { how: HOW.chip, chip: "settings" }],
-  ["outline-drawer", { how: HOW.chip, chip: "outline" }],
-  ["notes-drawer", { how: HOW.chip, chip: "notesPane" }],
+  ["outline-drawer", { how: HOW.action, action: "outline" }],
+  ["notes-drawer", { how: HOW.action, action: "notesPane" }],
   // #89 — driven, because the minimap is opened by a settings toggle and by a key,
   // not by a chip in the header: there is nowhere in the chrome for a strip that the
   // writer drags around to put in it. `undrive` puts the setting back so the checks
@@ -140,7 +145,7 @@ export const RECIPES = new Map([
         "is no chrome control to click; the harness sets the setting and reloads.",
     },
   ],
-  ["marks-drawer", { how: HOW.chip, chip: "marksPane" }],
+  ["marks-drawer", { how: HOW.action, action: "marksPane" }],
   [
     "find-drawer",
     {
@@ -158,15 +163,48 @@ export const RECIPES = new Map([
         "recipe to write here yet.",
     },
   ],
-  ["commands-drawer", { how: HOW.chip, chip: "commands" }],
+  ["commands-drawer", { how: HOW.action, action: "commandsDrawer" }],
   ["help-panel", { how: HOW.chip, chip: "help" }],
-  ["styles-panel", { how: HOW.chip, chip: "styles" }],
-  ["review-panel", { how: HOW.chip, chip: "review" }],
+  ["styles-panel", { how: HOW.action, action: "stylesPanel" }],
+  ["review-panel", { how: HOW.action, action: "reviewPanel" }],
   ["git-panel", { how: HOW.chip, chip: "git" }],
-  ["notes-chooser", { how: HOW.chip, chip: "notesChooser" }],
-  ["arrangement", { how: HOW.chip, chip: "arrangement" }],
-  ["history-modal", { how: HOW.chip, chip: "history" }],
+  ["notes-chooser", { how: HOW.action, action: "notesChooser" }],
+  ["arrangement", { how: HOW.action, action: "arrangement" }],
+  ["history-modal", { how: HOW.action, action: "history" }],
+  [
+    "backstage",
+    {
+      how: HOW.driven,
+      why:
+        "File is not an action: it is the button at the start of the tab row " +
+        "(§6), and it is drawn whether or not any action is placed, so the " +
+        "registry has nothing to name it by.",
+      drive: async (p) => {
+        await p.click(".ribbon-file[data-backstage]");
+        await p.waitFor("#backstage.open", 10_000);
+      },
+    },
+  ],
   ["nikud-bar", { how: HOW.chip, chip: "nikud" }],
+  [
+    "ribbon-panel",
+    {
+      how: HOW.driven,
+      why:
+        "The ribbon's groups are always on the screen; they are a surface of their " +
+        "own only while the ribbon is collapsed (§4), when pressing a tab drops them " +
+        "over the document. So the recipe collapses it with ⌃ first.",
+      drive: async (p) => {
+        await p.click(".ribbon-collapse");
+        await p.click('.ribbon-tab[data-tab="insert"]');
+        await p.waitFor("#ribbon-panel.open", 10_000);
+      },
+      undrive: async (p) => {
+        await p.press("Escape");
+        await p.click(".ribbon-collapse");
+      },
+    },
+  ],
 
   // ---- opened by a keystroke or a menu ----
   [
@@ -227,7 +265,7 @@ export const RECIPES = new Map([
         "to Home, customize. Driven because the gesture is a context menu on a face, and " +
         "the default shell's pinned toolbar draws faces from the same renderer as the tabs.",
       drive: async (p) => {
-        await p.rightClick(".ribbon-pinned [data-action]");
+        await p.rightClick(".ribbon-panel [data-action]:visible");
         await p.waitFor(".ribbon-menu", 10_000);
       },
     },
@@ -241,7 +279,7 @@ export const RECIPES = new Map([
         "not a mode. Its doors are `כלים ▸ התאמת הסרגל…` and the right-click on any face, " +
         "and the right-click is the one driven — it is the one a writer finds by accident.",
       drive: async (p) => {
-        await p.rightClick(".ribbon-pinned [data-action]");
+        await p.rightClick(".ribbon-panel [data-action]:visible");
         await p.waitFor(".ribbon-menu", 10_000);
         await p.click('[data-rc-menu="rcMenuCustomize"]');
         await p.waitFor("#ribbon-drawer.open", 10_000);
@@ -289,7 +327,10 @@ export const RECIPES = new Map([
         "reason: the ribbon leaves the caret inside the structure it made.",
       drive: async (p) => {
         await p.newLine();
-        await p.click('.toolbar [data-command="רשימה"]');
+        // The list is a face of the Insert tab, not of the pinned Home: a writer
+        // reaches it through the Insert menu, as in any office suite.
+        await p.click('[data-menu="insert"] > .menu-btn');
+        await p.click('[data-menu="insert"] [data-action="bullets"]');
         await p.press("Control+Alt+k");
         await p.waitFor("#hydra.open", 10_000);
       },
@@ -386,7 +427,12 @@ export const RECIPES = new Map([
         "ribbon leaves the caret inside the table it made.",
       drive: async (p) => {
         await p.newLine();
-        await p.click('.toolbar [data-command="טבלה"]');
+        // The table's home is the Insert tab (#233, §5), and the Table *menu* is
+        // the contextual one: it is in the document at every moment and empty
+        // until the caret is already inside a table, so a recipe that drives it
+        // reports the bar missing when what is missing is the table.
+        await p.click('.ribbon-tab[data-tab="insert"]');
+        await p.click('.ribbon-panel [data-action="table"]');
         await p.waitFor("#context-bar.open", 10_000);
       },
     },
@@ -461,7 +507,7 @@ export const RECIPES = new Map([
 export const CORE = [
   {
     name: "the ribbon",
-    selector: ".toolbar",
+    selector: ".ribbon-panel",
     why:
       "Step 0 waits for it and steps 3 to 6 click buttons in it. If it is on the " +
       "screen at zero height every one of those clicks is Playwright reaching for " +
@@ -498,6 +544,37 @@ export const CORE = [
       "It is how a reader knows whether they are on the server engine or the " +
       "in-browser one, and step 0 asserts its text. Text nobody can see is not an " +
       "answer to that question.",
+  },
+  // The three that the shell rebuild (#233, step 10) put on the screen and that
+  // no sweep had ever looked at. They are here rather than in `RECIPES` because
+  // they are not panels: nothing opens them, they are on the window from boot.
+  //
+  // Each of them fails the same way — present in the DOM, correct in source, and
+  // measured at nothing — which is the state `test/shelltabs.test.mjs` cannot
+  // see, because it builds the row against a stub DOM with no stylesheet.
+  {
+    name: "the tab row",
+    selector: ".ribbon-tabs",
+    why:
+      "Every tool in the product is behind a tab on this row. The panel below it " +
+      "has been measured since the first sweep; the row that reaches it never was, " +
+      "and a row folded to nothing is a ribbon with one tab's worth of tools.",
+  },
+  {
+    name: "the font box",
+    selector: '[data-group="font"] #font-face-box',
+    why:
+      "Word's Font group opens with a font and a size, and a box at zero height is " +
+      "the one thing a writer cannot type their way around: the faces beside it stay " +
+      "on the screen and the group simply has no way to say what the text is set in.",
+  },
+  {
+    name: "the size box",
+    selector: '[data-group="font"] #font-size-box',
+    why:
+      "The second half of the same control, and the one with the smaller box: a " +
+      "number input styled to the width of its datalist arrow is a control that is " +
+      "there and unreadable, which no assertion about its value would catch.",
   },
 ];
 
@@ -542,11 +619,15 @@ export function planFor(panels) {
       );
     }
     if (!Object.values(HOW).includes(r.how)) {
-      throw new Error(`surfaces: "${id}" claims how="${r.how}", which is not one of the five`);
+      throw new Error(`surfaces: "${id}" claims how="${r.how}", which is not one of the six`);
     }
     if (r.how === HOW.chip) {
       if (typeof r.chip !== "string" || !r.chip) {
         throw new Error(`surfaces: "${id}" is opened by a chip and does not say which`);
+      }
+    } else if (r.how === HOW.action) {
+      if (typeof r.action !== "string" || !r.action) {
+        throw new Error(`surfaces: "${id}" is opened by a ribbon button and does not say which`);
       }
     } else if (typeof r.why !== "string" || r.why.length < REASON) {
       // A chip needs no prose: the pairing is the whole claim and the run checks
@@ -571,7 +652,7 @@ export function planFor(panels) {
     // none — and until then this throws with its name in it.
     throw new Error(
       `surfaces: "${p.id}" is declared in PANELS and not classified here. Add it to ` +
-        `RECIPES — how: chip with the chip that opens it, how: driven with a drive(), ` +
+        `RECIPES — how: chip with the chip that opens it, how: action with the ribbon button, how: driven with a drive(), ` +
         `how: class with why there is no opener, or how: unreachable with why not at all.`,
     );
   });

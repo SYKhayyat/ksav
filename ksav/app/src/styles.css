@@ -62,6 +62,7 @@
   --muted: #6b7280;
   --line: #e5e7eb;
   --accent: #2563eb;
+  --contextual: #0f766e; /* the contextual tabs (§8): not the accent, which is hover and focus */
   --accent-soft: #eff6ff;
   --danger: #b91c1c;
   --ok: #15803d;
@@ -110,6 +111,7 @@
   --z-menu: 40;             /* the toolbar's dropdown menus */
   --z-float-btn: 45;        /* the floating preview button */
   --z-hydra: 47;            /* the transient keymap, docked above the status */
+  --z-backstage: 48;        /* File's page: over the shell, under what it opens */
   --z-drawer: 50;           /* settings, outline, notes, marks, help */
   --z-overlay: 60;          /* the palette and the modals, over the drawers */
   --z-popup: 80;            /* pointer-anchored menus: spell, pane, citations */
@@ -136,6 +138,7 @@
   --muted: #94a3b8;
   --line: #334155;
   --accent: #60a5fa;
+  --contextual: #2dd4bf;
   --accent-soft: #1e293b;
   --editor-bg: #0b1220;
 
@@ -166,13 +169,18 @@ body {
 #app { height: 100vh; display: flex; flex-direction: column; }
 
 /* ---- header / toolbar ---- */
+/* The window's frame (#233, §4): the title row over the ribbon. Rows, never a
+   wrapping flow: a control that wraps onto a line of its own moves the document. */
 header {
-  display: flex; align-items: center; gap: 10px; padding: 7px 12px;
-  background: var(--panel); border-bottom: 1px solid var(--line); flex-wrap: wrap;
+  display: flex; flex-direction: column; gap: 2px; padding: 3px 10px 4px;
+  background: var(--panel); border-bottom: 1px solid var(--line); min-width: 0;
 }
-.brand { display: flex; align-items: baseline; gap: 6px; }
-.brand-name { font-weight: 800; font-size: 19px; }
-.brand small { color: var(--muted); font-size: 11px; }
+/* Brand, Quick Access, the document's name, then ⓘ ⚙ at the far end. */
+.title-row { display: flex; align-items: center; gap: 8px; min-height: 30px; min-width: 0; }
+.brand { font-weight: 800; font-size: 15px; flex: none; }
+.quick-access, .title-tools, .status-tools { display: flex; align-items: center; gap: 1px; flex: none; }
+.title-row .doc-title-btn { flex: 0 1 auto; min-width: 0; max-width: min(420px, 50vw); margin-inline: auto; align-items: center; }
+.title-row .chip, .status-tools .chip { min-width: 26px; height: 26px; padding: 0 5px; font-size: 12px; }
 .spacer { flex: 1; }
 
 /* A labelled ribbon, not a wall of glyphs.
@@ -180,7 +188,6 @@ header {
    makes it learnable, and it is what the product this replaces has had since
    2007. The label is aria-hidden because the group already carries the same
    text as its accessible name — otherwise a reader announces it twice. */
-.toolbar { display: flex; align-items: flex-start; gap: 2px; flex-wrap: wrap; }
 .tb-group {
   display: flex; flex-direction: column; align-items: center; gap: 1px;
   padding: 0 5px; border-inline-end: 1px solid var(--line);
@@ -191,12 +198,14 @@ header {
    deleted the control and said nothing. It now keeps its glyph and its place,
    struck through, with a title saying what happened — visible damage beats a
    shorter ribbon that looks deliberate. */
+/* A face whose command did not arrive (§8): greyed, never struck through. The
+   tooltip says why (`whyNot()`), and the reader that cannot see the greying has
+   `aria-disabled` to read instead. */
 .tb-btn-missing {
-  text-decoration: line-through; opacity: .55; cursor: help;
-  border-style: dashed; border-color: var(--line);
+  opacity: .45; cursor: help;
 }
-.toolbar-empty { padding: 8px 12px; }
-.toolbar-failed { color: var(--danger); font-size: 13px; }
+.ribbon-empty { padding: 8px 12px; }
+.ribbon-failed { color: var(--danger); font-size: 13px; }
 .tb-group-row { display: flex; align-items: center; gap: 3px; }
 /* The alignment group reads left → centre → right in every direction (#136).
    Its glyphs name edges of the page — `⇤` left, `≡` centre, `⇥` right — and a
@@ -239,7 +248,7 @@ header {
   background: var(--panel); color: var(--ink); cursor: pointer;
 }
 .heading-select:hover { border-color: var(--accent); color: var(--accent); }
-.menubar, .chipbar { display: flex; align-items: center; gap: 3px; flex-wrap: wrap; }
+.menubar { display: flex; align-items: center; gap: 3px; flex-wrap: wrap; }
 
 /* Keyboard focus must be visible everywhere. A caret is enough inside the
    editor; a chip you have tabbed to and cannot see is a dead end. */
@@ -620,7 +629,8 @@ body.dragging-pane * { cursor: grabbing !important; }
 }
 #status.ok { color: var(--ok); }
 #status.err { color: var(--danger); }
-#status { flex: 1; }
+#status { flex: 0 1 auto; }
+.statusbar .status-tools { margin-inline-start: auto; gap: 2px; }
 
 /* ---- problems (#124) ---- */
 /* A diagnostic is a sentence, and a sentence needs lines. This was one line in
@@ -1051,21 +1061,12 @@ button.mini:hover { background: var(--accent-soft); border-color: var(--accent);
    width — everything stays reachable, it just stops fighting for one line. */
 
 @media (max-width: 900px) {
-  /* One scrolling row for the whole header, rather than four wrapped ones.
-     Wrapping ~30 controls costs ~190px before a single word of the document is
-     visible; scrolling costs one row and hides nothing. */
-  header {
-    gap: 6px; padding: 6px 8px;
-    flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
-  }
-  header::-webkit-scrollbar { display: none; }
-  header > * { flex: none; }
-  /* The tagline is the first thing to go — it is decoration. */
-  .brand small { display: none; }
-  /* The spacer pushed everything after it onto a new line; with one scrolling
-     row there is nothing to push. */
-  .spacer { display: none; }
+  /* The frame keeps its rows; the title row gives up the brand first, then the
+     file's path, and the document's name ellipsizes before anything wraps. */
+  header { padding: 2px 6px 3px; }
+  .title-row { gap: 4px; }
+  .title-row .brand { display: none; }
+  .title-row .doc-file { display: none; }
 
   /* The split becomes vertical regardless of the chosen preview side: side by
      side is unreadable once each pane is under ~450px. */
@@ -1081,13 +1082,6 @@ button.mini:hover { background: var(--accent-soft); border-color: var(--accent);
 @media (max-width: 720px) {
   .doc-title-btn { max-width: 40vw; }
 
-  /* One horizontally scrolling strip instead of a wrapping thicket of buttons.
-     Scrollable beats hidden: every command stays reachable by thumb. */
-  .toolbar {
-    flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
-    -webkit-overflow-scrolling: touch; max-width: 100%;
-  }
-  .toolbar::-webkit-scrollbar { display: none; }
   .tb-btn, .chip, .menu-btn, .tb-group { flex: none; }
   /* The captions are the first thing to go on a phone: at this width they cost
      a whole row and the horizontal strip already forces one-at-a-time reading.
@@ -2008,8 +2002,21 @@ p.note-caveat.blocks { background: var(--warn-soft, var(--accent-soft)); font-we
    scrolling strip (§7): the tabs wrap. */
 .menubar[data-folded="folded"] { display: none; }
 .menubar[data-folded="open"] { flex-basis: 100%; }
-.ribbon { flex-basis: 100%; display: flex; flex-direction: column; gap: 4px; }
-.ribbon-tabs { display: flex; flex-wrap: wrap; gap: 2px; border-bottom: 1px solid var(--line); }
+.ribbon { flex-basis: 100%; display: flex; flex-direction: column; gap: 4px; position: relative; }
+/* One row that scrolls, as Office and LibreOffice draw it: tabs that wrap push the
+   whole ribbon down by a row each time one is added (a contextual tab does). The
+   tab strip holds no dropdowns, so it can scroll; the panel below it cannot — its
+   menus are absolutely positioned and overflow would clip them — and still wraps. */
+/* The tab row: the tabs, then `☰` at its far end. */
+.ribbon-head { display: flex; align-items: flex-end; gap: 4px; border-bottom: 1px solid var(--line); min-width: 0; }
+.ribbon-head > .shell-menu-btn { flex: none; margin-inline-start: auto; height: 26px; align-self: center; }
+.ribbon-head > .ribbon-collapse { flex: none; height: 26px; min-width: 26px; padding: 0 4px; align-self: center; }
+.ribbon-tabs {
+  display: flex; flex-wrap: nowrap; gap: 2px; min-width: 0;
+  overflow-x: auto; scrollbar-width: none;
+}
+.ribbon-tabs::-webkit-scrollbar { display: none; }
+.ribbon-tab { flex: 0 0 auto; white-space: nowrap; }
 .ribbon-tab {
   font-family: var(--hebrew); font-size: 13px; padding: 4px 12px; cursor: pointer;
   color: var(--muted); background: transparent; border: 1px solid transparent;
@@ -2019,12 +2026,140 @@ p.note-caveat.blocks { background: var(--warn-soft, var(--accent-soft)); font-we
 .ribbon-tab[aria-selected="true"] { color: var(--ink); background: var(--bg, var(--panel)); border-color: var(--line); }
 .ribbon-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 /* Contextual tabs (#233, §4): the tab the caret asked for is underlined in the accent. */
-.ribbon-tab[data-contextual="true"] { color: var(--accent); box-shadow: inset 0 -2px 0 var(--accent); }
-.ribbon-contextual[data-open="false"] { display: none; }
-.ribbon-contextual { border-top: 1px solid var(--line); }
-.ribbon-contextual-name { align-self: center; padding: 0 8px; font-size: 12px; font-weight: 600; color: var(--accent); }
-.ribbon-panel { display: flex; align-items: flex-start; gap: 2px; flex-wrap: wrap; }
+.ribbon-tab[data-contextual="true"] {
+  color: var(--contextual);
+  background: color-mix(in srgb, var(--contextual) 10%, transparent);
+  box-shadow: inset 0 -2px 0 var(--contextual);
+}
+.ribbon-tab[data-contextual="true"][aria-selected="true"] { color: var(--contextual); }
+/* One row at one height, never wrapped (§7): the fit in `shelltabs.ts` shrinks
+   groups until it is narrower than the window, and `clip` keeps a row the window
+   is still too narrow for from widening the page while it does. Clipped on the
+   inline axis only, so the groups' dropdowns still fall below it. */
+.ribbon-panel {
+  display: flex; flex-wrap: nowrap; align-items: stretch; gap: 2px;
+  height: 92px; box-sizing: border-box; overflow-x: clip; min-width: 0;
+}
+.ribbon-panel > * { flex: none; }
+/* The simplified ribbon (< 640px, §7): one 36px row of icons, no captions. */
+.ribbon[data-simplified="true"] .ribbon-panel { height: 36px; align-items: center; }
+.ribbon[data-simplified="true"] .ribbon-group { flex-direction: row; }
+.ribbon[data-simplified="true"] .tb-group-label { display: none; }
+.ribbon[data-simplified="true"] .ribbon-group .tb-group-row { min-height: 0; }
+.ribbon[data-simplified="true"] .rb-lane { flex-direction: row; }
+.ribbon[data-simplified="true"] .rb-lane[data-lane="icon"] { grid-auto-flow: column; grid-template-columns: none; grid-template-rows: 26px; }
+.ribbon[data-simplified="true"] .tb-group-foot .menu-btn { position: static; }
+/* A group folded to one button (level 3): its icon over its name, like a large face. */
+.ribbon-folded { justify-content: center; }
+.ribbon-folded > .menu > .menu-btn { flex-direction: column; height: auto; min-height: 70px; gap: 3px; padding: 4px 6px; }
+.ribbon[data-simplified="true"] .ribbon-folded > .menu > .menu-btn { flex-direction: row; min-height: 0; height: 26px; }
+/* Collapsed (§4): the tab row alone; a pressed tab drops its groups over the document. */
+.ribbon[data-collapsed="true"] .ribbon-panel:not(.open) { display: none; }
+.ribbon[data-collapsed="true"] .ribbon-panel.open {
+  position: absolute; inset-inline: 0; top: 100%; z-index: 40;
+  background: var(--bg, var(--panel)); border-bottom: 1px solid var(--line);
+  box-shadow: 0 6px 16px rgb(0 0 0 / .18);
+}
+/* File (#233, §6): a button at the tab row's start in the accent, as Word's is —
+   it is not a tab, and the colour says so before it is pressed. */
+.ribbon-head > .ribbon-file {
+  flex: none; align-self: stretch; margin-bottom: -1px; padding: 4px 16px;
+  font-family: var(--hebrew); font-size: 13px; font-weight: 600; cursor: pointer;
+  color: #fff; background: var(--accent); border: 0; border-radius: 7px 7px 0 0;
+}
+.ribbon-head > .ribbon-file:hover { filter: brightness(1.1); }
+.ribbon-head > .ribbon-file:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+
+/* The backstage: a page over the whole window, the section column on the start
+   side in the accent, the section's page beside it. */
+.backstage {
+  position: fixed; inset: 0; z-index: var(--z-backstage);
+  display: flex; background: var(--panel); color: var(--ink);
+}
+.backstage-nav {
+  flex: none; width: 200px; display: flex; flex-direction: column; gap: 2px;
+  padding: 10px 0; background: var(--accent); color: #fff; overflow-y: auto;
+}
+.backstage-head { display: flex; align-items: center; gap: 8px; padding: 0 12px 10px; }
+.backstage-head h2 { margin: 0; font-size: 16px; }
+.backstage-head .panel-back {
+  order: -1; display: inline-flex; align-items: center; justify-content: center;
+  width: 34px; height: 34px; border-radius: 50%; color: #fff; padding: 0;
+}
+.backstage-head .panel-back:hover { color: #fff; background: rgb(255 255 255 / .18); }
+.backstage-head .panel-back:focus-visible { outline: 2px solid #fff; outline-offset: 1px; }
+/* The arrow points back the way the writing came: toward the start of the line. */
+[dir="rtl"] .panel-back svg { transform: scaleX(-1); }
+.backstage-tabs { display: flex; flex-direction: column; gap: 2px; flex: 1; }
+.backstage-tab {
+  display: flex; align-items: center; gap: 10px; padding: 9px 18px;
+  font-family: var(--hebrew); font-size: 14px; text-align: start; cursor: pointer;
+  color: #fff; background: transparent; border: 0;
+}
+.backstage-tab:hover { background: rgb(255 255 255 / .14); }
+.backstage-tab[aria-selected="true"] { background: rgb(255 255 255 / .24); font-weight: 600; }
+.backstage-tab:focus-visible { outline: 2px solid #fff; outline-offset: -3px; }
+/* Settings and About sit at the foot of the column, as Word's Options and Account do. */
+.backstage-tab-end { margin-top: auto; }
+.backstage-page {
+  flex: 1; min-width: 0; overflow-y: auto; padding: 28px 40px;
+}
+.backstage-page > h2 { margin: 0 0 18px; font-size: 26px; font-weight: 400; }
+.backstage-page > * { max-width: 720px; }
+.backstage-rows { display: flex; flex-direction: column; gap: 2px; }
+/* A row on the page is a line, not a menu row: the icon, then the words and what
+   they mean beneath them, then the key at the far end. Rows without an icon line
+   their words up with the ones that have one. */
+.backstage-page .menu-item {
+  display: grid; grid-template-columns: 28px 1fr auto; align-items: center;
+  column-gap: 12px; row-gap: 2px; padding: 10px 12px;
+}
+.backstage-page .menu-item > svg { grid-column: 1; grid-row: 1 / span 2; width: 22px; height: 22px; color: var(--muted); }
+.backstage-page .menu-item > :not(svg) { grid-column: 2; }
+.backstage-page .menu-item > .menu-key,
+.backstage-page .menu-item > code { grid-column: 3; grid-row: 1; }
+.backstage-page .menu-item b { font-size: 15px; font-weight: 600; }
+.backstage-page .menu-desc { font-size: 12px; }
+.backstage-page .menu-sep { margin: 10px 0; }
+@media (max-width: 640px) {
+  .backstage-nav { width: 64px; }
+  .backstage-head h2, .backstage-tab > span { display: none; }
+  .backstage-tab { justify-content: center; padding: 10px 0; }
+  .backstage-page { padding: 18px 16px; }
+}
 .ribbon-btn { white-space: nowrap; }
+
+/* Word's group body (#233, §6). Three lane kinds, one height: a large face is a
+   column with a 32px icon over its words; small faces stack three to a column,
+   icon beside words; icon faces sit in two rows, their words kept only for the
+   reader that cannot see the drawing. The row is the height of three small
+   faces, so a group's caption lines up with every other group's. */
+.ribbon-group { justify-content: space-between; }
+.ribbon-group .tb-group-row { align-items: stretch; gap: 4px; min-height: 72px; }
+.rb-lane { display: flex; flex-direction: column; gap: 1px; }
+.rb-lane[data-lane="large"] > * { flex: 1; }
+.rb-lane[data-lane="icon"] {
+  display: grid; grid-template-columns: repeat(var(--cols, 1), auto);
+  grid-auto-rows: 26px; align-content: center; gap: 2px;
+}
+.ribbon-btn { gap: 5px; }
+.ribbon-btn[data-size="small"] { height: 23px; min-width: 0; padding: 0 6px; justify-content: flex-start; }
+.ribbon-btn[data-size="large"] {
+  flex-direction: column; height: auto; min-height: 70px; padding: 4px 6px; gap: 3px;
+  white-space: normal; max-width: 72px; text-align: center; line-height: 1.15;
+}
+.ribbon-btn[data-size="icon"] { height: 26px; min-width: 26px; padding: 0 4px; }
+.rb-lane > .menu-btn, .rb-lane > * > .menu-btn { height: 23px; min-width: 0; padding: 0 6px; }
+.rb-lane[data-lane="icon"] .menu-btn { height: 26px; min-width: 26px; }
+/* Visually hidden, still read: the button's name for a screen reader and the tests. */
+.ribbon-btn[data-size="icon"] .ribbon-lbl {
+  position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden;
+  clip-path: inset(50%); white-space: nowrap;
+}
+.ribbon-btn svg { flex: none; }
+/* The caption, with `⚙` — Word's dialog launcher — in its trailing corner. */
+.tb-group-foot { display: flex; align-items: center; gap: 4px; align-self: stretch; justify-content: center; position: relative; }
+.tb-group-foot .menu-btn { position: absolute; inset-inline-end: -4px; height: 16px; min-width: 16px; padding: 0; font-size: 11px; line-height: 1; }
 .ribbon-group .menu-list { top: 32px; }
 
 /* Customize the ribbon (#233, §8). Logical properties throughout, so Hebrew mirrors. */
@@ -2049,9 +2184,26 @@ p.note-caveat.blocks { background: var(--warn-soft, var(--accent-soft)); font-we
 .rc-option[aria-selected="true"] { background: var(--accent); color: var(--bg, #fff); }
 .rc-option:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .rc-search { flex: 1; }
-.ribbon-narrow { display: none; margin: 0; padding: .3rem .5rem; font-size: .85em; color: var(--muted, inherit); }
 @media (max-width: 480px) {
   .rc-columns { grid-template-columns: 1fr; }
-  .ribbon[data-ribbon="tabs"] .ribbon-tabs, .ribbon[data-ribbon="tabs"] .ribbon-panel { display: none; }
-  .ribbon[data-ribbon="tabs"] .ribbon-narrow { display: block; }
 }
+
+/* What the simplified ribbon had no room for (§7): `⋯` at the row's end. */
+.ribbon-overflow { justify-content: center; }
+.ribbon-panel > [hidden] { display: none; }
+
+/* ---- key tips (#233, §8) ---------------------------------------------------
+   Alt or F10: a letter under every tab, then under every button of the open one. */
+.keytips { position: fixed; inset: 0; pointer-events: none; z-index: 1000; }
+.keytip {
+  position: absolute; transform: translateX(-50%);
+  font: 600 11px/1 var(--hebrew), system-ui; padding: 2px 4px; min-width: 10px; text-align: center;
+  color: var(--panel); background: var(--ink); border-radius: 3px;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
+}
+.keytip[data-dim="true"] { opacity: 0.25; }
+
+/* The Font group's boxes (#233, §5): font and size, showing the caret's values. */
+.font-boxes { display: inline-flex; gap: 3px; align-items: center; }
+.font-box { width: 9.5em; height: 24px; font: inherit; font-size: 12px; }
+.size-box { width: 4.2em; height: 24px; font: inherit; font-size: 12px; }

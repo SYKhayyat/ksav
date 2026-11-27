@@ -818,7 +818,7 @@ node tools/gate.mjs engine                  # or one part of it
 cd app && npm test -- panels spans          # the inner loop: those files, by substring
 ```
 
-The gate runs sixteen checks. A name selects them on either of two axes — the
+The gate runs seventeen checks. A name selects them on either of two axes — the
 **kind** of check, which is what CI splits jobs on, or the **tree** the check is
 about:
 
@@ -826,6 +826,7 @@ about:
 |---|---|---|
 | `fmt` | kind | `rustfmt`, over all three Rust trees |
 | `editor` | both | the typechecker, the linter, then 15,224 assertions across 178 files |
+| `browser` | both | the same suite where the engine is inside the bundle, so its five browser halves run |
 | `engine` | both | formatting, lints, then 1225 tests across 93 binaries |
 | `shell` | both | the desktop shell: formatting, lints, the path allowlist and the Girsa desk |
 | `emacs` | both | the Emacs package: a byte-compile, then its own ERT suite offline and live |

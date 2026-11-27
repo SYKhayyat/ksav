@@ -382,6 +382,7 @@ export const GROUPS = [...new Set(CHECKS.map((c) => c.group))];
 export const GROUP_NOTES = {
   fmt: "formatting, in all three Rust trees",
   editor: "the application: import graph, typecheck, lints, the whole suite",
+  browser: "the whole suite again, in the one job whose bundle carries the engine",
   engine: "the engine crate: lints, tests, and the wasm target still compiles",
   shell: "the desktop shell — needs WebKitGTK, which is the `desktop` dev shell",
   emacs: "the Emacs package: byte-compile, then the suite offline and live",

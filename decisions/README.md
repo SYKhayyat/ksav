@@ -156,6 +156,7 @@ supersede an earlier one without rewriting it.
 | 2026-11-24 | [the-skip-that-named-itself](2026-11-24-the-skip-that-named-itself.md) |
 | 2026-11-23 | [the-shell-is-an-office-ribbon](2026-11-23-the-shell-is-an-office-ribbon.md) |
 | 2026-11-23 | [the-emacs-package-joins-the-gate](2026-11-23-the-emacs-package-joins-the-gate.md) |
+| 2026-11-23 | [frontends-are-views-in-boxes](2026-11-23-frontends-are-views-in-boxes.md) |
 | 2026-10-11 | [the-editor-scan-is-the-seam](2026-10-11-the-editor-scan-is-the-seam.md) |
 | 2026-10-13 | [a-scan-belongs-to-its-text](2026-10-13-a-scan-belongs-to-its-text.md) |
 | 2026-10-13 | [i18n-data-lives-apart](2026-10-13-i18n-data-lives-apart.md) |

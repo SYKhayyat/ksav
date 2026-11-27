@@ -39,13 +39,20 @@ Left alone, on purpose:
 
 **What was checked, and what was not.** On the merged tree: `tsc --noEmit`
 clean, `eslint src` clean, `node tools/imports.mjs` clean (179 modules, acyclic),
-and the whole suite **184 files, 15,357 assertions, 0 failed** — in the wire
-bundle, with Chromium present, so the browser halves ran where they can. The
-`documentation` and `gate` fences are green. Not measured here: the wasm
-bundle's own assertion count (the README's 15,224 / 178 files figures are the
-merge's best source and still name the pre-frontends tree), the engine's
-`cargo test`, the desktop `shell` group and the acceptance run — all of which
-need `nix develop`, a wasm build and a release engine.
+`gate.test.mjs` and `documentation.test.mjs` green, and the whole suite run in
+the **offline (wasm) bundle**, which is the only build where all five browser
+halves run: **184 files, 15,479 assertions, 0 failed**, in 2 of 3 runs. The
+third run was red on one assertion and it was a real race, now fixed: the
+"a cancel says nothing" check read the status slot while a compile was still
+writing it (`importui.test.mjs`, baselined through `settle()` instead of a bare
+read). `ksav/README.md`'s two figures now say 15,479 across 184 files — the
+number this tree measures, replacing the branches' 15,224 / 178.
+
+Not measured here: the engine's `cargo test`, the desktop `shell` group, the
+Emacs group, and the acceptance run (`npm run accept`), which needs a release
+engine with `--features embed-ui` and a server — that is `nix develop .#desktop`
+and about ten minutes, and it is the one thing worth doing before this branch is
+called done.
 
 ## Earlier — 2026-11-24, `shell-office` steps 9 and 10: the Font group, and the acceptance run
 

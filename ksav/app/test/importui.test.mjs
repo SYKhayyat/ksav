@@ -297,7 +297,14 @@ export async function run() {
     // The baseline is read here rather than carried over from the Org import,
     // which skips in a wire bundle: a name declared inside a branch that did not
     // run is a `ReferenceError` waiting for the build that takes it.
-    const beforeCancel = await page.evaluate(READ);
+    //
+    // **Settled first, and that is not politeness.** The imports above schedule
+    // compiles, and a compile rewrites this same slot: the first full run of the
+    // merged tree read `מרנדר…` as the baseline and the compile's own answer
+    // arrived between the two reads, so "a cancel says nothing" was red for a
+    // sentence that was not the cancel's. Waiting for the slot to stop moving
+    // makes the two reads a comparison of the same quiet moment.
+    const beforeCancel = await settle(page);
     const cancelled = await importVia(page, "ייבוא מ־Word", { name: "" });
     notOk("a cancelled dialog does not crash", cancelled.crash);
     ok(

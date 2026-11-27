@@ -4,6 +4,141 @@ The working brief for whoever picks Ksav up next. Read it start to finish before
 touching anything; it is short on purpose and every paragraph is here because
 something went wrong without it.
 
+## Latest — 2026-11-24, `shell-office` steps 9 and 10: the Font group, and the acceptance run
+
+Branch `shell-office` (main is `main`). The plan is `docs/ui-architecture.md` §12,
+steps 1–10; **all ten are committed**, and step 10 — the acceptance run,
+`tools/surfaces.mjs` and the screenshots — is the last of them. Rules that held
+for every step: the full gate green, one commit tagged `(#233)` per step, no
+compatibility shims, and `/home/shaul/ksav-frontends` is another sitting's tree.
+
+- **Step 9, the Font group.** The home row of §5: a font box and a size box open
+  it, then the eight icon faces, with the highlighter and the text colour as
+  split buttons. `app/src/ribbon.ts` (`fontBoxes`, `colourControl`, `whyNot`,
+  `refreshAlignState`), `app/src/shelltabs.ts` (`drawGroup`, `faceButton`),
+  `app/src/pressed.ts` (new).
+- **The pressed state does not have a scanner of its own.** `pressed.ts` started
+  as a private bracket walk — the eleventh one, the thing `spans.ts` exists to
+  end — and it was wrong twice over: it walked back to character zero on every
+  caret move, and it called a caret inside `#סימון(צבע: …)` *inside* the
+  highlight. It reads `framesAt` now, so the answer costs a lookup on the scan
+  every other surface already has, a caret counts only inside a body, and a
+  half-typed `#הדגשה[של` is a body already — which is the state a document
+  spends half its life in.
+- **Unavailable faces are greyed, never struck through** (§8), with `whyNot()` in
+  the tooltip and `aria-disabled` on the button: "the engine is still loading" or
+  "the command list loaded without this command".
+- **The boxes show the caret's values**, read from the `#גופן_שונה` /
+  `#גודל_גופן` around it until the engine reports the styles in force (#118); a
+  font the document names and this build does not bundle gets a row of its own
+  rather than being shown as the document's font.
+- **Build and test, exactly.** The browser tests need the wasm build and the
+  system Chrome:
+  ```sh
+  cd ksav/app
+  export KSAV_CHROMIUM=$(readlink -f /etc/profiles/per-user/shaul/bin/google-chrome)
+  npm run build:wasm            # and again after any src/ change, before browser tests
+  npm test -- pressed           # one file by name
+  cd .. && KSAV_CHROMIUM=$KSAV_CHROMIUM node tools/gate.mjs > /tmp/gate.log 2>&1
+  ```
+  Plain `npm run build` is the HTTP-engine bundle: `/commands` 404s and the ribbon
+  draws no tabs. A stale `dist` is refused rather than measured, which the runner
+  reports as a *threw*, not as a failure.
+- **Gate fences that bite.** `ksav/README.md` states the assertion and file counts
+  in two places (15,224 … across 178 files since #246); `main.ts` must stay at or
+  under 1,500 lines (it is 1,499 — modules wire themselves on import instead); and
+  an `export` only its own file reads fails the module-surface check, so `pressed`
+  exports `wrappersIn`, not a text-taking wrapper the app never calls.
+- **A chestnut worth keeping**: `wrapperCallsAt(doc, pos)` in the first draft of
+  step 9 was a whole-document backward walk per caret move and answered "inside
+  bold" for a caret in an argument list. Two tests in `pressed.test.mjs` pin the
+  corrected behaviour: *in the argument list: not in the body*, and *a half-typed
+  body still counts*.
+
+- **Step 10, the acceptance run is green: 1,153 checks, 0 failures**, in the
+  assembled application with the real engine. `KSAV_CHROMIUM` set, and:
+  ```sh
+  npm run build                              # the HTTP-engine bundle the server embeds
+  cd ../engine && cargo build --release --features embed-ui     # ~10 min
+  cd .. && node .github/scripts/acceptance.mjs --port 7893       # 7877 was taken
+  ```
+  It refuses a `dist` newer than the server binary and a server that is not there,
+  which is why the release build comes after the bundle. The port matters this
+  time: another sitting's `ksav serve` already held 7877 and the run failed with
+  `cannot bind` before its first check.
+- **Seven faults, and every one of them was in the run rather than the shell.**
+  A run that had not been made since the taxonomy moved: `Insert ▸ table` is a
+  face of the Insert tab and not a row of the Table menu (§5), so two drivers
+  naming `[data-menu="table"] [data-action="table"]` timed out; the notes chooser
+  is a **launcher** — the `⚙` in the notes group's corner — and not a face, so
+  `clickAction` learned to look in `gear-` menus beside `more-` ones; the prose
+  chip's glyph is an icon now, so the check that its glyph *names the other mode*
+  has to read `innerHTML`; step 6 pressed the Home `⋯` while another tab was open,
+  which the one-tab ribbon cannot honour; a `:has-text` selector crashed `unfold`,
+  whose `page.evaluate` cannot parse a Playwright selector and now answers "not
+  folded" instead of ending the run; step 20 leaves the outline drawer up and a
+  `drawer-start` drawer covers the tab row, so step 21 shuts it first; and an
+  Enter inside a `#טבלה` body starts a **row**, so "the caret left the table" was
+  `Control+Home` and not `newLine`.
+- **`undrive` was a comment.** `tools/surfaces.mjs` has declared `undrive` since
+  the minimap needed it — "`drive` has to leave the surface on the screen;
+  `undrive` puts the application back" — and **nothing ever called it**. The
+  ribbon's recipe collapses the ribbon to reach its drop-down, and the surface
+  after it is a right-click on a face that is no longer there. The sweep calls it
+  now, on the way out and after a drive that failed, which is what a contract with
+  no caller is worth.
+- **The shell is measured at the two widths the plan names.** `tools/eyes.mjs`
+  gained `--size=WxH` and a repeatable `--click=<selector>` (the backstage and the
+  Table tab only exist after a press), and the four screenshots — 1366×768 and
+  680×768, Hebrew and English — were taken to `/tmp/eyes/`. **They were not looked
+  at** (no vision in this sitting, by policy), so what backs them is a DOM
+  measurement at the same widths instead: no horizontal overflow anywhere, seven
+  tabs, none of them outside the tab row, File and Quick Access on the title row
+  in both languages.
+- **#246, the band with no buttons, is fixed — and the rule is now stated.**
+  Between about 648 and 668px of ribbon width the strip drew *no command buttons
+  at all*: six faces at 700px, none at 680 and 660, twenty-four again at 640 where
+  the simplified row takes over. Nothing overlapped and nothing scrolled; the
+  shrink walk spent its last level on every group — its name in words — before
+  the `⋯` got a turn, and a word is wider than the icons it replaced, so the walk
+  kept escalating. `fit()` in `shelltabs.ts` now walks levels 1–2, **then** spills
+  into `⋯`, and folds a group only if the row still does not fit; 680px is eleven
+  faces and five groups in `⋯` rather than seven names. §7 says so in words.
+  **And one rule on top of it**: if the row fits *only* by folding every group to
+  a name, the walk starts again at icons and `⋯` takes what does not fit. The
+  first cut of this fix spilled before folding, which cost more than it saved —
+  `the assembled app` went red with `notesPane` at 0×0, because spilling hides a
+  whole group where folding sheds its width and keeps its buttons.
+- **The fence that would have caught it** was measuring the wrong thing: it
+  counted `[data-action]` nodes, and a group hidden by `⋯` keeps its buttons in
+  the DOM, so the panel read "24 faces" at the width where the row showed none.
+  `shrink.test.mjs` counts what is *on the screen* now, holds a width table
+  through the band (700, 680, 660) where the floor is **six buttons on the row**,
+  and asserts that everything hidden is listed in `⋯`.
+- **Four browser files now skip where the engine is not in the bundle.** `ci.yml`'s
+  `editor` job builds `npx vite build` — the engine at the other end of a wire,
+  with no server in the job — so the command list never arrives, the ribbon is
+  the notice that says so, and `keytips`, `pressed`, `shrink` and `browserlang`
+  each spent thirty seconds failing on a legitimate build. `openApp({ribbon: true})`
+  asks `engineInBundle()` **before** it launches a browser and returns a skip in
+  the words `importui` already used; `browserlang` does the same above its switch,
+  which is a row in View ▸ interface and therefore absent without a registry. The
+  fences they carry run in `ci.yml`'s `browser engine` job, which builds the
+  offline bundle and runs `importui browserlang` against it. `importui`'s Org
+  half got the guard its Word half already had, for the same reason.
+- **The count is a count of one run, and now the job that can make that run makes
+  it.** `ci.yml`'s `browser engine` job builds the offline bundle and ends with the
+  whole `editor` group rather than `npm test -- importui browserlang`, which is
+  what lets the documentation fence check `ksav/README.md`'s 15,224 where an
+  engine exists; the `editor` job, whose bundle keeps the engine behind a wire,
+  prints *15,114 of the assertions ran* and exits 0. First run of the wider job
+  found one real race: `keytips` read the document's text the instant the editor
+  was clicked, and on the runner the compile's answer arrived after that, so the
+  text changed and the fence read it as a typed letter. It waits for the text to
+  stop moving now.
+- Issue #243 — the red story run on `main` — is closed by this branch: its nine
+  failures were the seven causes above.
+
 ## Latest — 2026-11-23, `shell-followups`: the tabs ribbon is the default, and everything was run
 
 **Opus: start here.** Branch `shell-followups`, not merged, not pushed.

@@ -352,13 +352,25 @@ while the panel overflows. A `ResizeObserver` starts it a frame later, and only 
 a new width: refitting inside the observer's callback is a resize loop, which
 Chromium reports as an error.
 
+**A row of names is not a row of buttons.** A folded group is its name in words,
+with its commands behind a drop-down, so a walk that folds every group ends with a
+strip of names and **no command button on it at all** — measured at 648–668px of
+panel, with six faces at 700px and twenty-four again at 640 where the simplified
+row takes over (#246). The walk therefore runs to level 3 as written, and if the
+row fits *only* by folding everything, it starts again at level 2 and lets `⋯` take
+the groups that do not fit: at 680px that is sixteen faces and three groups in `⋯`.
+Folding first is kept because it is the width-efficient step where the row is
+barely over — at 1280px a wider font folds two groups and leaves the rest of its
+buttons in the writer's hand — and the second pass is the answer for the width
+where folding all of them is the only way to fit.
+
 The **simplified ribbon** starts every group at level 2 and never folds one: a
 folded group is its name in words, wider than its icons. What does not fit goes
 into a `⋯` at the row's end, in the same order.
 
 The ribbon **never wraps** and its height is fixed (92px, or 36px simplified);
-`shrink.test` asserts both in the built application at 1366, 1100, 800, 680 and
-500px.
+`shrink.test` asserts both in the built application at 1366, 1100, 900, 800, 700,
+680, 660 and 500px, and that the row is never left without a command on it.
 
 ## 8 · Behaviour
 

@@ -14,6 +14,7 @@ import { buildableModules } from "./modules.mjs";
 import { APP, TEST as HERE, SRC, TMP_TEST as OUT } from "../tools/paths.mjs";
 import { staleOutputs } from "../tools/generated.mjs";
 import { publicRoot } from "../tools/publicroot.mjs";
+import { engineInBundle } from "./pageserve.mjs";
 
 // The stylesheets reference fonts and icons root-absolute (`/fonts/…`), which
 // Vite resolves against `public/`. esbuild resolves it against the filesystem
@@ -246,16 +247,18 @@ if (silent.length) {
 // the suite's size is. The same reason the filtered run one paragraph up is
 // exempt, one level down: the numbers describe the whole suite, and a partial
 // tally checked against the documentation fails on every build that is honestly
-// partial. The check happens in `browser engine`, the one job whose `dist/` has an
-// engine in it (#248).
-const { engineInBundle } = await import(pathToFileURL(path.join(HERE, "pageserve.mjs")).href);
+// partial. `ci.yml`'s `editor` job builds `npx vite build` — the engine at the
+// other end of a wire, and no Rust toolchain in the job to put it inside the
+// bundle — so this is the ordinary case in CI, not an edge. The check happens in
+// `browser engine`, the one job whose `dist/` has an engine in it (#248).
 if (!fail && !broke && !silent.length && !FILTER.length && !engineInBundle()) {
+  const { group } = await import(pathToFileURL(path.join(HERE, "docfacts.mjs")).href);
   console.log(
-    "\n(no engine in app/dist, so the browser halves skipped and the documentation fences for" +
-      "\n assertion counts need a build that has one: cd ksav/app && npm run build:wasm)",
+    `\n(no engine in app/dist, so the browser halves skipped and the documentation fences for ` +
+      `assertion counts need a build that has one: ${group(pass + fail)} assertions ran, ` +
+      "`npm run build:wasm` measures all of them)",
   );
-}
-if (!fail && !broke && !silent.length && !FILTER.length && engineInBundle()) {
+} else if (!fail && !broke && !silent.length && !FILTER.length) {
   const { CLAIMS, RUNTIME, group, livingPages, numericClaimsIn, says, ROOT } = await import(
     pathToFileURL(path.join(HERE, "docfacts.mjs")).href
   );

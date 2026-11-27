@@ -374,22 +374,63 @@ export function buildRibbon(end: readonly HTMLElement[] = [], start: readonly HT
     lastWidth = width;
     const over = () => panel.scrollWidth > panel.clientWidth;
     const info = groups.map(shrinkInfo);
-    // The simplified row is icons and stays icons: a folded group is its name
-    // in words, wider than the icons it replaces, so there what does not fit
-    // goes into `⋯` instead — as Word's simplified ribbon does.
-    if (!simple) {
+
+    // One step of `shrinkSteps` at a time, in its order, and never past `upTo`.
+    const walk = (upTo: ShrinkLevel) => {
       for (const [i, level] of shrinkSteps(info)) {
-        if (!over()) break;
+        if (!over()) return;
+        if (level > upTo) break;
         if (levels[i] >= level) continue;
         levels[i] = level;
-        panel.children[i]?.replaceWith(drawGroup(groups[i], level));
+        const node = panel.children[i] as HTMLElement | undefined;
+        if (!node) continue;
+        // A group already sent to `⋯` stays there: it is the narrower answer,
+        // and folding a hidden group only brings it back at its words.
+        const next = drawGroup(groups[i], level);
+        next.hidden = node.hidden;
+        node.replaceWith(next);
       }
-    }
-    const order = spillOrder(info);
-    while (over() && spilled < order.length) {
-      if (!spilled) panel.append(overflow);
-      (panel.children[order[spilled]] as HTMLElement).hidden = true;
-      spilled++;
+    };
+
+    // What does not fit goes into `⋯`, row end first, until the row fits.
+    const spill = () => {
+      const order = spillOrder(info);
+      while (over() && spilled < order.length) {
+        if (!spilled) panel.append(overflow);
+        (panel.children[order[spilled]] as HTMLElement).hidden = true;
+        spilled++;
+      }
+    };
+
+    // What is left on the row to **press**: a group in `⋯` is hidden, and a
+    // folded group is its name with all of its commands behind it — a door, but
+    // not a command button.
+    const facesShown = () => [...panel.children].some((g) => !(g as HTMLElement).hidden && !!g.querySelector("[data-action]"));
+
+    if (simple) {
+      // The simplified row is icons and stays icons: a folded group is its name
+      // in words, wider than the icons it replaces, so there what does not fit
+      // goes into `⋯` instead — as Word's simplified ribbon does.
+      spill();
+    } else {
+      // §7's walk: levels 1 and 2, then a group as one button, then `⋯` for what
+      // still does not fit.
+      walk(3);
+      if (over()) spill();
+      if (!facesShown()) {
+        // …unless the row fits only by folding *every* group, which is a strip of
+        // seven names with **no command button on it** (#246, measured between 648
+        // and 668px of panel). A row of icons that fits is worth more than a row
+        // of names that fits, so start again one level back and let `⋯` take the
+        // groups that do not: at 680px that is eleven faces and five groups in
+        // `⋯`. Folding first, and unfolding only for this, keeps the walk
+        // width-efficient where it is barely over — at 1280px with a wider font,
+        // two folded groups leave the rest of the row in the writer's hand, and
+        // spilling first would have emptied it.
+        redraw(2);
+        walk(2);
+        spill();
+      }
     }
   };
   // **Outside the observer's callback, and only for a new width.** Redrawing

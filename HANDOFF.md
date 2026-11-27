@@ -4,7 +4,50 @@ The working brief for whoever picks Ksav up next. Read it start to finish before
 touching anything; it is short on purpose and every paragraph is here because
 something went wrong without it.
 
-## Latest — 2026-11-24, `shell-office` steps 9 and 10: the Font group, and the acceptance run
+## Latest — 2026-11-27, the branches are one: `consolidate/all`
+
+Six branches had grown out of `main` (109ddab) since 23 November, and four of
+them were answering the same questions twice. They are merged, in this order,
+into one branch — `consolidate/all` — and nothing was dropped:
+
+1. **`ci-red-234-235`** (PR #242) — the six fences that read the wrong thing,
+   the gate's own page, the Emacs package in the gate. Merged clean.
+2. **`shell-office-step9`** (PR #249) — §12 steps 9–10 the *later* sitting's
+   way: the Font group reading `framesAt`, the acceptance run rebuilt, and
+   #247/#248 fixed. Its `browser` gate group is now in the README's table and
+   `GROUP_NOTES` (it had neither, so `gate.test.mjs` was red).
+3. **`shell-office`** — the *earlier* sitting's answer to the same two steps,
+   merged rather than discarded because it also carried what step9 did not:
+   the #246 fold-first fix (⋯ before a row of names, 680px gets buttons), the
+   tests' skip-in-a-wire-bundle wording, `docfacts`' count in `run.mjs`'s
+   no-engine branch, and honest 15,224-assertion figures. Where the two wrote
+   the same thing the later sitting won; the merge commit says which file came
+   from which. **Both sittings' Font groups and acceptance runs are in the
+   history; only one is in the tree.**
+4. **`frontends`** (PR #245) — views in boxes, steps 1–5, on top. Conflicts
+   were dictionary keys (both sets kept), the decision index (all four rows),
+   and the generated `lexicon-he-product.txt`, which was **regenerated**
+   rather than hand-merged: 2,732 entries.
+
+Left alone, on purpose:
+
+- **`frontends-pre-rebase`** — the same frontends work before its rebase.
+  `frontends` supersedes it commit for commit.
+- **`shell-placements`** — already an ancestor of `main`; nothing to merge.
+- **`dependabot/github_actions/actions-aab90efdf0`** (PR #226) — a CI action
+  bump, unrelated to any of this, and CI's own call.
+
+**What was checked, and what was not.** On the merged tree: `tsc --noEmit`
+clean, `eslint src` clean, `node tools/imports.mjs` clean (179 modules, acyclic),
+and the whole suite **184 files, 15,357 assertions, 0 failed** — in the wire
+bundle, with Chromium present, so the browser halves ran where they can. The
+`documentation` and `gate` fences are green. Not measured here: the wasm
+bundle's own assertion count (the README's 15,224 / 178 files figures are the
+merge's best source and still name the pre-frontends tree), the engine's
+`cargo test`, the desktop `shell` group and the acceptance run — all of which
+need `nix develop`, a wasm build and a release engine.
+
+## Earlier — 2026-11-24, `shell-office` steps 9 and 10: the Font group, and the acceptance run
 
 Branch `shell-office` (main is `main`). The plan is `docs/ui-architecture.md` §12,
 steps 1–10; **all ten are committed**, and step 10 — the acceptance run,

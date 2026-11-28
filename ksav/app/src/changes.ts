@@ -9,26 +9,66 @@
 // That is not a compromise: "what did I change since Shabbos" is the question a
 // bochur actually asks, and the snapshots are already being taken.
 
-import { docTextOf } from "./spans";
 import { Decoration, EditorView, ViewPlugin, gutter, GutterMarker } from "@codemirror/view";
 import type { DecorationSet, ViewUpdate } from "@codemirror/view";
 import { StateEffect, StateField, RangeSet } from "@codemirror/state";
-import type { EditorState } from "@codemirror/state";
-import { lineHunksOf } from "./diff";
-import type { Hunk } from "./diff";
+import type { EditorState, Text, Transaction } from "@codemirror/state";
+import { lineHunksOf, linesOf } from "./diff";
+import type { Hunk, Lines, Shared } from "./diff";
 
 export interface ChangeState {
   /** What the document looked like at the baseline, or null when there is none. */
   baseline: string | null;
   /** The baseline split into lines, cached so no keystroke re-splits it. */
-  baselineLines: string[] | null;
+  baselineLines: Lines | null;
+  /** How many lines the baseline and the document share at each end. */
+  shared: Shared;
   hunks: Hunk[];
 }
 
-const EMPTY: ChangeState = { baseline: null, baselineLines: null, hunks: [] };
+const EMPTY: ChangeState = {
+  baseline: null,
+  baselineLines: null,
+  shared: { head: 0, tail: 0 },
+  hunks: [],
+};
 
 /** Replace the baseline and recompute against the current document. */
 export const setBaseline = StateEffect.define<string | null>();
+
+/**
+ * The document's lines, asked for one at a time.
+ *
+ * `Text` is a tree whose leaves already hold each line as a string, so a line
+ * fetched this way is a lookup and not a copy — unlike `toString().split("\n")`,
+ * which copies the document and then makes every line of it a second time.
+ */
+function docLines(doc: Text): Lines {
+  return { length: doc.lines, line: (index) => doc.line(index + 1).text };
+}
+
+/**
+ * What is still known to be shared after an edit.
+ *
+ * The lines above the first one the transaction touched are the lines they were,
+ * and so are the lines below the last one. Whatever of those matched the
+ * baseline before still does — which is the whole of what a keystroke leaves
+ * unknown: the lines it touched.
+ */
+function stillShared(shared: Shared, tr: Transaction): Shared {
+  let first = Infinity;
+  let last = 0;
+  tr.changes.iterChangedRanges((from, to) => {
+    first = Math.min(first, from);
+    last = Math.max(last, to);
+  });
+  if (first === Infinity) return shared;
+  const before = tr.startState.doc;
+  return {
+    head: Math.min(shared.head, before.lineAt(first).number - 1),
+    tail: Math.min(shared.tail, before.lines - before.lineAt(last).number),
+  };
+}
 
 export const changes = StateField.define<ChangeState>({
   create: () => EMPTY,
@@ -36,11 +76,11 @@ export const changes = StateField.define<ChangeState>({
     for (const e of tr.effects) {
       if (e.is(setBaseline)) {
         if (e.value === null) return EMPTY;
-        const lines = e.value.split("\n");
+        const lines = linesOf(e.value.split("\n"));
         return {
           baseline: e.value,
           baselineLines: lines,
-          hunks: lineHunksOf(lines, docTextOf(tr.state.doc).split("\n")),
+          ...lineHunksOf(lines, docLines(tr.state.doc)),
         };
       }
     }
@@ -49,15 +89,17 @@ export const changes = StateField.define<ChangeState>({
     // through an edit gives a plausible, wrong answer that drifts further from
     // the truth with every keystroke.
     //
-    // The baseline is split into lines once, when it lands, and the array is
-    // kept in the field — so a keystroke re-splits only the *current* document,
-    // not both. The prefix/suffix trim inside `lineHunksOf` then throws away all
-    // but the changed region, so being exact stays affordable.
-    if (tr.docChanged && value.baseline !== null && value.baselineLines !== null) {
-      const current = docTextOf(tr.state.doc);
-      return current === value.baseline
-        ? { ...value, hunks: [] }
-        : { ...value, hunks: lineHunksOf(value.baselineLines, current.split("\n")) };
+    // What is carried from one edit to the next is not the answer but where to
+    // start looking for it: the lines the edit did not touch, which matched the
+    // baseline before and so still do. The comparison then reads the lines the
+    // edit touched and the stretch between the first and last difference, and
+    // nothing else — it is exact, and its cost follows the edit rather than the
+    // size of the document (#244).
+    if (tr.docChanged && value.baselineLines !== null) {
+      return {
+        ...value,
+        ...lineHunksOf(value.baselineLines, docLines(tr.state.doc), stillShared(value.shared, tr)),
+      };
     }
     return value;
   },

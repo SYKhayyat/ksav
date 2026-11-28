@@ -8,7 +8,7 @@
 // as well as against the cases worth naming.
 
 import { check, ok, notOk } from "./harness.mjs";
-import { lineHunks, changedLines, minimalChange } from "../.tmp-test/diff.mjs";
+import { lineHunks, lineHunksOf, linesOf, changedLines, minimalChange } from "../.tmp-test/diff.mjs";
 
 /** Every line number a hunk covers. */
 const covered = (base, cur) => changedLines(lineHunks(base, cur));
@@ -138,7 +138,107 @@ export function run() {
   // A newline at the end is a line, and losing it is a change like any other.
   notOk("a trailing newline is not invisible", lineHunks("a\nb", "a\nb\n").length === 0);
 
+  knownSharedCases();
   minimalChangeCases();
+}
+
+// `lineHunksOf` — the same comparison for a caller that holds lines rather than
+// strings and already knows how much the two documents share (#244).
+//
+// What it is told must not change what it answers: any *true* statement about
+// the shared ends, weak or exact, has to give the hunks a comparison told
+// nothing gives. And what it is told has to be worth something — the lines it
+// vouches for are lines that are not read.
+function knownSharedCases() {
+  /** Lines that count how often they are asked for. */
+  const counted = (lines) => {
+    const seen = { reads: 0 };
+    return {
+      seen,
+      lines: {
+        length: lines.length,
+        line(i) {
+          seen.reads += 1;
+          if (i < 0 || i >= lines.length) throw new Error(`line ${i} of ${lines.length}`);
+          return lines[i];
+        },
+      },
+    };
+  };
+
+  {
+    let seed = 244;
+    const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+    const int = (n) => Math.floor(rnd() * n);
+    let pairs = 0;
+    let overlapped = 0;
+    let wrong = null;
+    for (let trial = 0; trial < 400 && !wrong; trial++) {
+      // Two letters and a blank, so the two ends overlap often.
+      const base = Array.from({ length: 1 + int(14) }, () => ["", "a", "b"][int(3)]);
+      const cur = base.slice();
+      for (let e = int(4); e > 0; e--) {
+        const at = int(cur.length + 1);
+        const what = rnd();
+        if (what < 0.4) cur.splice(at, 0, ["", "a", "b"][int(3)]);
+        else if (what < 0.7 && cur.length > 1) cur.splice(Math.min(at, cur.length - 1), 1);
+        else cur[Math.min(at, cur.length - 1)] = "c";
+      }
+      const short = Math.min(base.length, cur.length);
+      let head = 0;
+      while (head < short && base[head] === cur[head]) head++;
+      let tail = 0;
+      while (tail < short && base[base.length - 1 - tail] === cur[cur.length - 1 - tail]) tail++;
+      if (head + tail > short) overlapped++;
+
+      const want = JSON.stringify(lineHunks(base.join("\n"), cur.join("\n")));
+      // The exact truth, and three weaker truths.
+      for (const known of [
+        { head, tail },
+        { head: int(head + 1), tail: int(tail + 1) },
+        { head, tail: 0 },
+        { head: 0, tail },
+      ]) {
+        const a = counted(base);
+        const b = counted(cur);
+        const got = JSON.stringify(lineHunksOf(a.lines, b.lines, known).hunks);
+        pairs++;
+        if (got !== want) wrong = { base, cur, known, got, want };
+      }
+    }
+    check("whatever is truly known, the hunks are the ones found knowing nothing", wrong, null);
+    check("over every pair and every statement about it", pairs, 1600);
+    ok("including pairs whose two ends overlap", overlapped > 20);
+  }
+
+  {
+    // What it is told, it does not read again.
+    const base = Array.from({ length: 5000 }, (_, i) => `line ${i}`);
+    const cur = base.slice();
+    cur[2500] = "changed";
+
+    const blindA = counted(base);
+    const blindB = counted(cur);
+    const blind = lineHunksOf(blindA.lines, blindB.lines);
+    check("told nothing, it finds the line", blind.hunks, [{ from: 2501, to: 2501, kind: "changed" }]);
+    check("and says what it saw to be shared", blind.shared, { head: 2500, tail: 2499 });
+    ok("having read both documents to find out", blindA.seen.reads + blindB.seen.reads >= 10000);
+
+    const toldA = counted(base);
+    const toldB = counted(cur);
+    const told = lineHunksOf(toldA.lines, toldB.lines, blind.shared);
+    check("told that, it finds the same line", told.hunks, blind.hunks);
+    check("reading only the line that differs, from each side, for the trim and the hunk", {
+      a: toldA.seen.reads,
+      b: toldB.seen.reads,
+    }, { a: 3, b: 3 });
+
+    // Identical documents share everything at both ends, however the trim
+    // counted — it is the statement the next edit starts from.
+    const same = lineHunksOf(linesOf(base), linesOf(base));
+    check("identical documents have no hunks here either", same.hunks, []);
+    check("and share every line at both ends", same.shared, { head: 5000, tail: 5000 });
+  }
 }
 
 // `minimalChange` — the smallest replacement that turns one document into

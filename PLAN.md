@@ -29,6 +29,26 @@ everyone else. Linux packaging stays distro-neutral, with no Nix-only paths.
 Clear these before any milestone work. The older ledger, with the reasons each
 item was accepted at the time, is `decisions/2026-10-22-accepted-debts.md`.
 
+### The change gutter still read the whole document to mark one line
+
+`AUDIT-perf-and-blocking.md` §A1 named the cost and the first fix took half of
+it: the baseline is split once and kept. The other half stayed on the typing
+path, under a comment that said the trim made it affordable.
+
+- [x] **#244** every document-changing transaction flattened the document to a
+      string and split it into lines (`changes.ts`), and the prefix/suffix trim
+      in `diff.ts::lineHunksOf` then discarded everything outside the edit.
+      Counted at sefer size (634 KB, 18,144 lines): 649,492 characters copied
+      per keystroke. **Closed**: `lineHunksOf` takes `Lines` — a length and a
+      way to ask for one line — and the field hands it CodeMirror's `Text`
+      directly, with what the transaction left untouched (`stillShared`) as the
+      place the trim starts. Counted after: no characters copied and 5 line
+      lookups, the same in a sefer an eighth the size. Fenced by
+      `app/test/changecost.test.mjs` (a meter on `Text` itself, and 3,600 random
+      edits held against the from-scratch comparison) and the `known` cases in
+      `app/test/diff.test.mjs`; red on the old code, where every ceiling on copied
+      text breaks, and twelve mutants of the new code each turn it red.
+
 ### Three jobs read #228 and #229 backwards, so CI was red without saying why
 
 M0's exit line is *"CI on `main` is fully green"*, and it was not: every push

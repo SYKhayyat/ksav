@@ -8,10 +8,10 @@
 //
 // So: same feature, same gutter, baseline taken from the version history.
 //
-// Everything here is a pure function of two strings. That is deliberate — a diff
-// is exactly the kind of thing that looks right on the three cases you tried and
-// is wrong on the fourth, and the only way to know is to be able to run it a
-// hundred times without an editor in the way.
+// Everything here is a pure function of two documents' lines. That is deliberate
+// — a diff is exactly the kind of thing that looks right on the three cases you
+// tried and is wrong on the fourth, and the only way to know is to be able to run
+// it a hundred times without an editor in the way.
 
 export type HunkKind = "added" | "changed" | "removed";
 
@@ -49,18 +49,61 @@ const MAX_EDIT_DISTANCE = 256;
  */
 export function lineHunks(baseline: string, current: string): Hunk[] {
   if (baseline === current) return [];
-  return lineHunksOf(baseline.split("\n"), current.split("\n"));
+  return lineHunksOf(linesOf(baseline.split("\n")), linesOf(current.split("\n"))).hunks;
 }
 
 /**
- * The array form of {@link lineHunks}, for callers that already hold the split
- * baseline. The change gutter recomputes on every keystroke and the baseline
- * does not move between snapshots, so splitting it once and keeping the array
- * spares one full-document `split("\n")` per document-changing transaction —
- * the allocation the prefix/suffix trim below cannot save because it runs after
- * the arrays already exist.
+ * A document as lines that are fetched one at a time, 0-based.
+ *
+ * The comparison below asks for very few lines of a document it is handed, so a
+ * caller that would have to *build* an array of them — CodeMirror's `Text` keeps
+ * a tree, not an array — hands over a way to ask instead.
  */
-export function lineHunksOf(a: string[], b: string[]): Hunk[] {
+export interface Lines {
+  readonly length: number;
+  line(index: number): string;
+}
+
+/** {@link Lines} over an array that already exists. */
+export function linesOf(lines: readonly string[]): Lines {
+  return { length: lines.length, line: (index) => lines[index] };
+}
+
+/**
+ * How many lines two documents share at each end.
+ *
+ * Each number is a fact on its own — the first `head` lines are equal, the last
+ * `tail` lines are equal — and the two may overlap: identical documents of ten
+ * lines share ten at both ends.
+ */
+export interface Shared {
+  head: number;
+  tail: number;
+}
+
+/** What {@link lineHunksOf} found: the hunks, and how much it saw to be shared. */
+export interface LineDiff {
+  hunks: Hunk[];
+  shared: Shared;
+}
+
+const NOTHING_KNOWN: Shared = { head: 0, tail: 0 };
+
+/**
+ * {@link lineHunks} for a caller that holds lines rather than strings, and may
+ * already know how much the two documents share.
+ *
+ * `known` is what makes the cost follow the edit instead of the document. The
+ * trim compares lines from each end until one differs, so with nothing known it
+ * reads every line the documents have in common, which after a keystroke is
+ * nearly all of them. A caller that compared these documents one edit ago knows
+ * most of the answer already, and the trim starts where that knowledge ends.
+ *
+ * `known` must be true: the result is the same as with nothing known only as
+ * long as the lines it vouches for really are equal — which also means neither
+ * number is larger than the shorter document.
+ */
+export function lineHunksOf(a: Lines, b: Lines, known: Shared = NOTHING_KNOWN): LineDiff {
   // A deletion is drawn at the line the removed text sat above — and when the
   // removal was at the *end* of the document there is no such line, so the
   // marker lands one past the last one. Every hunk is clamped on the way out
@@ -82,38 +125,52 @@ export function lineHunksOf(a: string[], b: string[]): Hunk[] {
 
   // Trim what is common at both ends. In ordinary editing this is nearly
   // everything, and it is what keeps the bounded region below genuinely small.
-  let head = 0;
-  while (head < a.length && head < b.length && a[head] === b[head]) head++;
-  let tail = 0;
-  while (
-    tail < a.length - head &&
-    tail < b.length - head &&
-    a[a.length - 1 - tail] === b[b.length - 1 - tail]
-  ) {
+  const short = Math.min(a.length, b.length);
+  let head = known.head;
+  // Documents of equal length line up at both ends at once, so the lines known
+  // to match at the tail are the same lines a head scan would reach. Stopping
+  // there is what keeps an edit that *restores* the baseline from reading on to
+  // the end of the document to find that out.
+  const stop = a.length === b.length ? Math.max(head, short - known.tail) : short;
+  while (head < stop && a.line(head) === b.line(head)) head++;
+  // The two ends may overlap — a run of identical lines — and the tail gets
+  // only what the head left.
+  let tail = Math.min(known.tail, short - head);
+  while (tail < short - head && a.line(a.length - 1 - tail) === b.line(b.length - 1 - tail)) {
     tail++;
   }
-  const midA = a.slice(head, a.length - tail);
-  const midB = b.slice(head, b.length - tail);
+  const midA = a.length - head - tail;
+  const midB = b.length - head - tail;
+  // Identical documents share every line at both ends, whichever end the trim
+  // happened to count them from — and saying so is what lets the next edit start
+  // beside itself instead of at the far end of the document.
+  const identical = midA === 0 && midB === 0;
+  const shared: Shared = identical ? { head: short, tail: short } : { head, tail };
+  const found = (hunks: Hunk[]): LineDiff => ({ hunks: out(hunks), shared });
 
   // Nothing removed: everything in the middle of `current` is new.
-  if (midA.length === 0) {
-    return midB.length === 0 ? [] : out([{ from: head + 1, to: head + midB.length, kind: "added" }]);
+  if (midA === 0) {
+    return found(identical ? [] : [{ from: head + 1, to: head + midB, kind: "added" }]);
   }
   // Nothing added: the removal collapses to a marker where it happened.
-  if (midB.length === 0) {
-    return out([{ from: head + 1, to: head + 1, kind: "removed" }]);
+  if (midB === 0) {
+    return found([{ from: head + 1, to: head + 1, kind: "removed" }]);
   }
 
+  // Only the middle is ever made into arrays, and only when it is small enough
+  // to be described line by line.
+  const middle = (of: Lines, count: number) =>
+    Array.from({ length: count }, (_, i) => of.line(head + i));
   const script =
-    midA.length + midB.length > MAX_REGION_LINES
+    midA + midB > MAX_REGION_LINES
       ? null
-      : editScript(midA, midB, MAX_EDIT_DISTANCE);
+      : editScript(middle(a, midA), middle(b, midB), MAX_EDIT_DISTANCE);
   if (!script) {
     // Too big or too different to describe line by line. Saying "all of it" is
     // not a failure to be hidden — it is the true answer at this resolution.
-    return out([{ from: head + 1, to: head + midB.length, kind: "changed" }]);
+    return found([{ from: head + 1, to: head + midB, kind: "changed" }]);
   }
-  return out(groupHunks(script, head));
+  return found(groupHunks(script, head));
 }
 
 /** One elementary edit, in the trimmed region's own coordinates. */

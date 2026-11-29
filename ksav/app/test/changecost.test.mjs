@@ -19,7 +19,7 @@
 // the incremental answer is held against the from-scratch one over a few
 // thousand random edits, on documents built to make the two ends overlap.
 
-import { check, fakeView } from "./harness.mjs";
+import { check, ok, fakeView } from "./harness.mjs";
 import { Text } from "@codemirror/state";
 import { changes, setBaseline } from "../.tmp-test/changes.mjs";
 import { lineHunks } from "../.tmp-test/diff.mjs";
@@ -29,11 +29,14 @@ import { sefer, SEFER_810 } from "../tools/seferfixture.mjs";
  * Count what is read out of any CodeMirror document while this is running.
  *
  * `chars` is text copied out (`sliceString`, and so `toString`), `lines` is
- * lines looked up or iterated. Nested calls are counted once: a branch node
- * answers `sliceString` by asking its children.
+ * lines looked up or iterated, and `lookups` is the part of `lines` that was
+ * looked up by number — a walk down the tree each, where a line reached by
+ * iterating costs a step. Nested calls are counted once: a branch node
+ * answers `sliceString` by asking its children, and `iterLines` walks a cursor
+ * of its own making.
  */
 function meter() {
-  const tally = { chars: 0, lines: 0 };
+  const tally = { chars: 0, lines: 0, lookups: 0 };
   const leaf = Object.getPrototypeOf(Text.of([""]));
   const node = Object.getPrototypeOf(Text.of(Array.from({ length: 4096 }, () => "")));
   if (leaf === node) throw new Error("the meter found one Text class where there are two");
@@ -63,15 +66,35 @@ function meter() {
   const looking = (real) =>
     function (...args) {
       tally.lines += 1;
+      tally.lookups += 1;
       return real.apply(this, args);
     };
+  // A line cursor is built on a range cursor and steps it several times a
+  // line, so a cursor made while another is being made is the first one's
+  // business: only the outermost counts.
+  let making = 0;
   const walking = (real) =>
     function (...args) {
-      const cursor = real.apply(this, args);
+      making += 1;
+      let cursor;
+      try {
+        cursor = real.apply(this, args);
+      } finally {
+        making -= 1;
+      }
+      if (making > 0) return cursor;
       const next = cursor.next;
+      // A line cursor steps itself again when it lands on a line break.
+      let stepping = 0;
       cursor.next = function (...a) {
-        const step = next.apply(this, a);
-        if (!this.done) {
+        stepping += 1;
+        let step;
+        try {
+          step = next.apply(this, a);
+        } finally {
+          stepping -= 1;
+        }
+        if (stepping === 0 && !this.done) {
           tally.lines += 1;
           tally.chars += this.value.length;
         }
@@ -154,6 +177,17 @@ export function run() {
     }
     check("the meter sees a whole-document copy", m.tally.chars, whole.length);
     check("and a line lookup", m.tally.lines, 1);
+    {
+      const walk = meter();
+      try {
+        const cursor = doc.iterLines(101, 141);
+        while (!cursor.next().done);
+      } finally {
+        walk.stop();
+      }
+      // Forty steps, and the two lookups `iterLines` makes to find its ends.
+      check("and forty lines walked, once each", walk.tally.lines, 42);
+    }
     const after = meter();
     after.stop();
     doc.toString();
@@ -274,30 +308,255 @@ export function run() {
     view.dispatch({ changes: { from: view.state.doc.line(400).from, insert: "ו" } });
     const at = view.state.doc.line(17400).from;
     const span = 17400 - 400 + 1;
-    let worst = 0;
+    let worst = { lines: 0, lookups: 0 };
     for (let i = 0; i < 5; i += 1) {
-      worst = Math.max(worst, costOf(view, { changes: { from: at + i, insert: "ז" } }).lines);
+      const c = costOf(view, { changes: { from: at + i, insert: "ז" } });
+      worst = { lines: Math.max(worst.lines, c.lines), lookups: Math.max(worst.lookups, c.lookups) };
     }
     check("typing 17,000 lines below an earlier edit marks the two lines", view.state.field(changes).hunks, [
       { from: 400, to: 400, kind: "changed" },
       { from: 17400, to: 17400, kind: "changed" },
     ]);
-    atMost("and reads the stretch between them once, not the document twice", worst, span + 64);
+    atMost("and reads the stretch between them once, not the document twice", worst.lines, span + 64);
   }
 
-  // A baseline that is another document altogether. The comparison searches,
-  // finds no script within its bound and says the whole region changed — having
-  // looked at the top of the document, where a bounded search stays, and not at
-  // all of it.
+  // ------------------------------------------------ past the comparison's reach
+  //
+  // A search is bounded by how different the two documents are, and past the
+  // bound the answer is one region from the first difference to the last. The
+  // price of that answer is the point here. A search that finds nothing has
+  // still read its way into the document, and it was made again on every
+  // keystroke — up to 2.5 ms each at this size, for a mark that was already on
+  // the screen. So the field keeps how far apart the two were when it last
+  // counted and what has been touched since, and searches again only when the
+  // document can have come back within reach.
+  //
+  // Sixteen lines is the ceiling for a keystroke that has no search to make:
+  // what `stillShared` and the trim look up, and what it takes to find the line
+  // touched in one place since the count and read it. Each further place
+  // touched since is as much again, written `PLACE` where a case has them.
+  const QUIET = 16;
+  const PLACE = 4;
+
+  // A baseline that is another document altogether: counted once, when it
+  // lands, by looking at the top of the document where a bounded search stays.
   {
     const view = fakeView(big, 0, [changes]);
-    view.dispatch({ effects: setBaseline.of(big.split("\n").map((l, i) => `אחר ${i} ${l}`).join("\n")) });
-    const at = view.state.doc.line(9000).from;
-    const c = costOf(view, { changes: { from: at, insert: "ח" } });
+    const landed = costOf(view, { effects: setBaseline.of(big.split("\n").map((l, i) => `אחר ${i} ${l}`).join("\n")) });
     check("against a wholly different baseline the whole document is one changed region", view.state.field(changes).hunks, [
       { from: 1, to: lines, kind: "changed" },
     ]);
-    atMost("found out by looking at a few hundred lines, each once", c.lines, 2000);
+    atMost("found out by looking at a few hundred lines, each once", landed.lines, 2000);
+    const at = view.state.doc.line(9000).from;
+    let worst = 0;
+    for (let i = 0; i < 30; i += 1) {
+      worst = Math.max(worst, costOf(view, { changes: { from: at + i, insert: "ח" } }).lines);
+    }
+    atMost("and not looked for again by the keystrokes after it", worst, QUIET);
+    check("which leave the region as it was", view.state.field(changes).hunks, [
+      { from: 1, to: lines, kind: "changed" },
+    ]);
+  }
+
+  // The ordinary keystroke is on a line the baseline does not have, and such a
+  // line brings the document no nearer its baseline however near it already
+  // is. 129 changed lines are 258 line edits, two past what a search reaches:
+  // as near as out of reach gets, and where a field that only counted touched
+  // lines would search again on every keystroke, in case this one was the line
+  // put back.
+  {
+    const base = sefer(101).split("\n");
+    const cur = base.slice();
+    const moved = Array.from({ length: 129 }, (_, i) => 40 + i * 16);
+    for (const i of moved) cur[i] = `${cur[i]} שינוי`;
+    const view = fakeView(cur.join("\n"), 0, [changes]);
+    view.dispatch({ effects: setBaseline.of(base.join("\n")) });
+    const region = [{ from: moved[0] + 1, to: moved[128] + 1, kind: "changed" }];
+    check("129 changed lines are one region", view.state.field(changes).hunks, region);
+    let worst = 0;
+    for (const i of [moved[50], moved[50], moved[50], moved[51], moved[90], moved[50]]) {
+      const at = view.state.doc.line(i + 1).to;
+      worst = Math.max(worst, costOf(view, { changes: { from: at, insert: "נ" } }).lines);
+    }
+    atMost("typing on its changed lines, two line edits out of reach, searches for nothing", worst, QUIET + 2 * PLACE);
+    check("and leaves the region", view.state.field(changes).hunks, region);
+
+    // A line emptied is a line the baseline has — every other line of it is
+    // empty — so that keystroke is the one that could have brought it back.
+    const line = view.state.doc.line(moved[50] + 1);
+    const emptied = costOf(view, { changes: { from: line.from, to: line.to, insert: "" } });
+    ok("a changed line emptied is looked into: the baseline has empty lines", emptied.lines > 1000);
+    check("and drawn as a full comparison draws it", view.state.field(changes).hunks, fresh(view));
+  }
+
+  // Lines added are line edits too, one each, and taking them away again is the
+  // other way a document comes back within reach.
+  {
+    const base = sefer(101).split("\n");
+    const cur = base.slice();
+    cur[40] = `${cur[40]} שינוי`;
+    const added = Array.from({ length: 300 }, (_, i) => `שורה נוספת ${i}`);
+    cur.splice(1000, 0, ...added);
+    const view = fakeView(cur.join("\n"), 0, [changes]);
+    view.dispatch({ effects: setBaseline.of(base.join("\n")) });
+    check("a changed line and 300 added far below it are one region", view.state.field(changes).hunks, [
+      { from: 41, to: 1300, kind: "changed" },
+    ]);
+    const from = view.state.doc.line(1001).from;
+    const to = view.state.doc.line(1061).from;
+    view.dispatch({ changes: { from, to, insert: "" } });
+    check("sixty of them taken away again and each of the two has its own mark", view.state.field(changes).hunks, [
+      { from: 41, to: 41, kind: "changed" },
+      { from: 1001, to: 1240, kind: "added" },
+    ]);
+  }
+
+  // What has been touched since the count is remembered up to a point, and
+  // past it the field must count again rather than go by the part it kept: 400
+  // changed lines, and 300 of them put back by one edit.
+  {
+    const base = sefer(101).split("\n");
+    const cur = base.slice();
+    const moved = Array.from({ length: 400 }, (_, i) => 40 + i * 5);
+    for (const i of moved) cur[i] = `${cur[i]} שינוי`;
+    const view = fakeView(cur.join("\n"), 0, [changes]);
+    view.dispatch({ effects: setBaseline.of(base.join("\n")) });
+    check("400 changed lines are one region", view.state.field(changes).hunks.length, 1);
+    view.dispatch({
+      changes: moved.slice(50, 350).map((i) => {
+        const line = view.state.doc.line(i + 1);
+        return { from: line.from, to: line.to, insert: base[i] };
+      }),
+    });
+    ok("300 of them put back at once leave the hundred marked, not the region", view.state.field(changes).hunks.length >= 100);
+    check("as a full comparison marks them", view.state.field(changes).hunks, fresh(view));
+  }
+
+  // One edit can put several lines back. Two runs of changed lines, 135 in all;
+  // seven of them, side by side, pasted over with what the baseline has there.
+  {
+    const base = sefer(101).split("\n");
+    const cur = base.slice();
+    for (let i = 100; i < 200; i += 1) cur[i] = `${cur[i]} שינוי`;
+    for (let i = 1000; i < 1035; i += 1) cur[i] = `${cur[i]} שינוי`;
+    const view = fakeView(cur.join("\n"), 0, [changes]);
+    view.dispatch({ effects: setBaseline.of(base.join("\n")) });
+    check("two runs of changed lines, 135 in all, are one region", view.state.field(changes).hunks, [
+      { from: 101, to: 1035, kind: "changed" },
+    ]);
+    const from = view.state.doc.line(151).from;
+    const to = view.state.doc.line(157).to;
+    view.dispatch({ changes: { from, to, insert: base.slice(150, 157).join("\n") } });
+    check("seven lines put back by one paste bring it within reach", view.state.field(changes).hunks, [
+      { from: 101, to: 150, kind: "changed" },
+      { from: 158, to: 200, kind: "changed" },
+      { from: 1001, to: 1035, kind: "changed" },
+    ]);
+  }
+
+  // The document goes out of reach by being edited: a word replaced everywhere
+  // it stands, in one transaction, as find-and-replace makes it.
+  {
+    const view = gutterOn(big);
+    const swaps = [];
+    for (const found of big.matchAll(/הפוסקים/g)) {
+      swaps.push({ from: found.index, to: found.index + found[0].length, insert: "הראשונים" });
+    }
+    ok("a word that stands on thousands of lines", swaps.length > 4000);
+    const replaced = costOf(view, { changes: swaps });
+    atMost("replacing it everywhere is counted once, at the top of the document", replaced.lines, 2000);
+    const region = fresh(view);
+    check("and is one changed region", region.length, 1);
+
+    let worst = 0;
+    for (const n of [9000, 9000, 9000, 300, 17000, 9000]) {
+      const at = view.state.doc.line(n).from;
+      worst = Math.max(worst, costOf(view, { changes: { from: at, insert: "ט" } }).lines);
+    }
+    atMost("typing after it, here and far above and far below, searches for nothing", worst, QUIET);
+    check("and the region is the one a full comparison draws", view.state.field(changes).hunks, fresh(view));
+  }
+
+  // A chapter pasted in, and then a word fixed a long way below it.
+  {
+    const view = gutterOn(big);
+    const chapter = Array.from({ length: 3000 }, (_, i) => `שורה מודבקת ${i}\n`).join("");
+    view.dispatch({ changes: { from: view.state.doc.line(2000).from, insert: chapter } });
+    check("a pasted chapter is three thousand added lines", view.state.field(changes).hunks, [
+      { from: 2000, to: 4999, kind: "added" },
+    ]);
+    const at = view.state.doc.line(20000).from;
+    let worst = 0;
+    for (let i = 0; i < 10; i += 1) {
+      worst = Math.max(worst, costOf(view, { changes: { from: at + i, insert: "י" } }).lines);
+    }
+    atMost("a word fixed far below it searches for nothing either", worst, QUIET);
+    check("and is drawn as a full comparison draws it", view.state.field(changes).hunks, fresh(view));
+
+    // What has been touched since the count is looked up on every keystroke, so
+    // it must not be let grow: a word changed in two hundred places leaves the
+    // chapter three thousand lines from its baseline and still out of reach, and
+    // the keystrokes after it are not to pay for two hundred places each.
+    const places = [];
+    for (let n = 6000; n < 6000 + 200 * 8; n += 8) places.push({ from: view.state.doc.line(n).to, insert: " ל" });
+    view.dispatch({ changes: places });
+    worst = 0;
+    for (let i = 10; i < 20; i += 1) {
+      worst = Math.max(worst, costOf(view, { changes: { from: at + i, insert: "י" } }).lines);
+    }
+    atMost("nor do the keystrokes after an edit in two hundred places", worst, QUIET);
+    check("which is drawn as a full comparison draws it too", view.state.field(changes).hunks, fresh(view));
+  }
+
+  // Out of reach is not for good. 135 changed lines are 270 line edits from the
+  // baseline; put seven of them back and the document is 256 from it, which a
+  // search reaches — and that has to be noticed on the keystroke it happens,
+  // not some keystrokes later.
+  {
+    const base = sefer(101).split("\n");
+    const cur = base.slice();
+    const moved = Array.from({ length: 135 }, (_, i) => 40 + i * 16);
+    for (const i of moved) cur[i] = `${cur[i]} שינוי`;
+    const view = fakeView(cur.join("\n"), 0, [changes]);
+    view.dispatch({ effects: setBaseline.of(base.join("\n")) });
+    const region = [{ from: moved[0] + 1, to: moved[134] + 1, kind: "changed" }];
+    check("135 changed lines are one region", view.state.field(changes).hunks, region);
+
+    const restore = (i) => {
+      const line = view.state.doc.line(i + 1);
+      return { changes: { from: line.from, to: line.to, insert: base[i] } };
+    };
+    // From the middle, so that the ends of the region stay where they are.
+    let worst = 0;
+    let still = true;
+    for (const i of moved.slice(60, 66)) {
+      worst = Math.max(worst, costOf(view, restore(i)).lines);
+      still &&= JSON.stringify(view.state.field(changes).hunks) === JSON.stringify(region);
+    }
+    atMost("six of them put back search for nothing: the document is still out of reach", worst, QUIET + 5 * PLACE);
+    ok("and it is still that region", still);
+    check("the one a full comparison draws", view.state.field(changes).hunks, fresh(view));
+
+    view.dispatch(restore(moved[66]));
+    check("the seventh brings it within reach, and every changed line gets its own mark", view.state.field(changes).hunks.length, 128);
+    check("the ones a full comparison draws", view.state.field(changes).hunks, fresh(view));
+
+    // And out again, the same way: ten of the lines between the marks changed.
+    for (const i of moved.slice(60, 70)) {
+      const line = view.state.doc.line(i + 2);
+      view.dispatch({ changes: { from: line.to, insert: "שוב" } });
+    }
+    check("ten more changed lines and it is one region again", view.state.field(changes).hunks, region);
+    // The first keystroke on a line may be the one that has the field count
+    // again; the ones after it, on that line, are not.
+    const at = view.state.doc.line(moved[100] + 1).to;
+    view.dispatch({ changes: { from: at, insert: "כ" } });
+    worst = 0;
+    for (let i = 1; i <= 10; i += 1) {
+      worst = Math.max(worst, costOf(view, { changes: { from: at + i, insert: "כ" } }).lines);
+    }
+    atMost("which typing on searches for nothing", worst, QUIET + 10 * PLACE);
+    check("and a full comparison agrees", view.state.field(changes).hunks, fresh(view));
   }
 
   // ------------------------------------------------ and it is still right
@@ -353,5 +612,94 @@ export function run() {
     }
     check("the incremental comparison never disagrees with a full one", wrong, null);
     check("over every one of the random edits", steps, 3600);
+  }
+
+  // The same, where the documents are about as far apart as a search reaches —
+  // which the walk above never is, forty lines being too few. Here the field
+  // decides on every edit whether it still knows the answer or has to count
+  // again, and one line edit too many or too few in what it believes is a
+  // region drawn where marks belong, or marks where the region does.
+  {
+    const rand = seeded(256);
+    const int = (n) => Math.floor(rand() * n);
+    const base = Array.from({ length: 520 }, (_, i) => (i % 2 ? "" : `שורה ${i}`));
+    const start = base.slice();
+    for (let e = 0; e < 127; e += 1) start[6 + e * 4] = `שונה ${e}`;
+    const view = fakeView(start.join("\n"), 0, [changes]);
+    view.dispatch({ effects: setBaseline.of(base.join("\n")) });
+    // Which line of the baseline each line of the document is, or -1 for a line
+    // that was added: what lets the walk put a line back as it was after lines
+    // have been added above it.
+    const origin = base.map((_, i) => i);
+
+    let counting = 0;
+    let believing = 0;
+    let marks = 0;
+    let region = 0;
+    let wrong = null;
+    const STEPS = 900;
+    for (let step = 0; step < STEPS && !wrong; step += 1) {
+      const doc = view.state.doc;
+      const cur = doc.toString().split("\n");
+      const differing = [];
+      const matching = [];
+      const added = [];
+      origin.forEach((o, i) => (o < 0 ? added : cur[i] === base[o] ? matching : differing).push(i));
+      // Held near the bound, on a slow swing from one side of it to the other:
+      // a line is changed while the document is nearer the baseline than the
+      // swing says, and put back while it is further.
+      const apart = 2 * differing.length + added.length;
+      const far = apart > 256 + Math.round(24 * Math.sin(step / 40)) + int(5) - 2;
+      const put = (i, text) => {
+        const line = doc.line(i + 1);
+        return { from: line.from, to: line.to, insert: text };
+      };
+      const one = () =>
+        far
+          ? ((i) => put(i, base[origin[i]]))(differing[int(differing.length)])
+          : ((i) => put(i, `שונה ${step}.${i}`))(matching[int(matching.length)]);
+      const kind = int(20);
+      let spec;
+      if (kind === 0 && (!far || added.length)) {
+        // A line added, or an added one taken away, so that the two documents
+        // stop lining up index for index.
+        if (far) {
+          const i = added[int(added.length)];
+          const line = doc.line(i + 1);
+          spec = { changes: { from: line.from, to: line.to + 1, insert: "" } };
+          origin.splice(i, 1);
+        } else {
+          const i = int(cur.length - 1);
+          spec = { changes: { from: doc.line(i + 1).from, insert: `חדשה ${step}\n` } };
+          origin.splice(i, 0, -1);
+        }
+      } else if (kind === 1) {
+        // A keystroke on some line, which may or may not have differed already.
+        spec = { changes: { from: doc.line(1 + int(doc.lines)).to, insert: "ז" } };
+      } else if (kind <= 3) {
+        // Three lines in one transaction.
+        const byLine = new Map();
+        for (let n = 0; n < 3; n += 1) {
+          const c = one();
+          byLine.set(c.from, c);
+        }
+        spec = { changes: [...byLine.values()].sort((p, q) => p.from - q.from) };
+      } else {
+        spec = { changes: one() };
+      }
+      view.dispatch(spec);
+      const field = view.state.field(changes);
+      if (field.counted.since.empty) counting += 1;
+      else believing += 1;
+      if (field.hunks.length > 1) marks += 1;
+      else region += 1;
+      const got = JSON.stringify(field.hunks);
+      const want = JSON.stringify(fresh(view));
+      if (got !== want) wrong = { step, spec, got: got.slice(0, 200), want: want.slice(0, 200) };
+    }
+    check("at the edge of its reach the field never disagrees with a full comparison", wrong, null);
+    check("over every one of these edits too", counting + believing, STEPS);
+    ok("sometimes counting again and sometimes believing what it knew", counting > STEPS / 5 && believing > STEPS / 5);
+    ok("sometimes drawing marks and sometimes the region", marks > STEPS / 5 && region > STEPS / 5);
   }
 }

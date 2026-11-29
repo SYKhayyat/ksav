@@ -11,27 +11,64 @@
 
 import { Decoration, EditorView, ViewPlugin, gutter, GutterMarker } from "@codemirror/view";
 import type { DecorationSet, ViewUpdate } from "@codemirror/view";
-import { StateEffect, StateField, RangeSet } from "@codemirror/state";
+import { ChangeSet, StateEffect, StateField, RangeSet } from "@codemirror/state";
 import type { EditorState, Text, Transaction } from "@codemirror/state";
 import { lineHunksOf, linesOf } from "./diff";
-import type { Hunk, Lines, Shared } from "./diff";
+import type { Hunk, LineDiff, Lines, Shared } from "./diff";
 
 export interface ChangeState {
   /** What the document looked like at the baseline, or null when there is none. */
   baseline: string | null;
   /** The baseline split into lines, cached so no keystroke re-splits it. */
   baselineLines: Lines | null;
+  /** Whether the baseline has this line anywhere in it. */
+  baselineHas: (line: string) => boolean;
   /** How many lines the baseline and the document share at each end. */
   shared: Shared;
+  /** How far apart the two were when that was last counted; null with no baseline. */
+  counted: Counted | null;
   hunks: Hunk[];
+}
+
+/**
+ * How far the document was from the baseline the last time a comparison
+ * counted, and what has been typed since.
+ *
+ * It is what keeps a document that is past the comparison's reach from being
+ * searched on every keystroke. Such a search reads its way into the document,
+ * finds no script, and says what was already on the screen: the whole region
+ * changed. Knowing how far past its reach the document was, and what has been
+ * done to it since, is knowing whether it can have come back.
+ */
+interface Counted {
+  /** Line edits between the baseline and the document, as `LineDiff.apart` counts them. */
+  apart: number;
+  /** How many lines the document had when that was counted. */
+  lines: number;
+  /** Every edit since, as one set of changes from that document to this one. */
+  since: ChangeSet;
 }
 
 const EMPTY: ChangeState = {
   baseline: null,
   baselineLines: null,
+  baselineHas: () => false,
   shared: { head: 0, tail: 0 },
+  counted: null,
   hunks: [],
 };
+
+/**
+ * Whether a document has a line, asked many times.
+ *
+ * Made when first asked and not when the baseline lands: most baselines are
+ * never further from their document than a search reaches, and those are never
+ * asked.
+ */
+function membership(lines: readonly string[]): (line: string) => boolean {
+  let all: Set<string> | undefined;
+  return (line) => (all ??= new Set(lines)).has(line);
+}
 
 /** Replace the baseline and recompute against the current document. */
 export const setBaseline = StateEffect.define<string | null>();
@@ -82,17 +119,71 @@ function stillShared(shared: Shared, tr: Transaction): Shared {
   };
 }
 
+/**
+ * The fewest line edits the document can now be from the baseline.
+ *
+ * Line edits are the lines of both documents less twice the lines they have in
+ * common, so the edits since the count can have brought the two closer in two
+ * ways only. They can have taken lines away, which is the difference in length.
+ * And they can have left a line that the baseline has: a line touched since
+ * then is in common with the baseline only if the baseline has that line
+ * somewhere, and is two line edits fewer if it is. A line typed that the
+ * baseline has nowhere brings the document no closer, which is the ordinary
+ * keystroke, and why the ordinary keystroke needs no search.
+ *
+ * That is a floor and not a count, and a floor is all a comparison needs to
+ * know not to search. The changes are kept composed rather than added up as
+ * they come, so a hundred keystrokes on one line are one touched line and not
+ * a hundred.
+ *
+ * Every line touched is read again on every keystroke after it, so past
+ * {@link LINES_REMEMBERED} of them the answer is that nothing is known, and
+ * the comparison counts afresh — once, instead of a little more each time.
+ */
+function leastApart(
+  counted: Counted,
+  since: ChangeSet,
+  now: Text,
+  baselineHas: (line: string) => boolean,
+): number {
+  let touched = 0;
+  let regained = 0;
+  since.iterChangedRanges((_fromA, _toA, fromB, toB) => {
+    if (touched > LINES_REMEMBERED) return;
+    const first = now.lineAt(fromB).number;
+    const last = now.lineAt(toB).number;
+    touched += last - first + 1;
+    if (touched > LINES_REMEMBERED) return;
+    for (let n = first; n <= last; n++) if (baselineHas(now.line(n).text)) regained++;
+  });
+  if (touched > LINES_REMEMBERED) return 0;
+  return Math.max(counted.apart + (now.lines - counted.lines) - 2 * regained, 0);
+}
+
+const LINES_REMEMBERED = 128;
+
+/** The field's half of a comparison: what was found, and what was counted when. */
+function compared(found: LineDiff, doc: Text, before: Counted | null, since: ChangeSet | null) {
+  const counted: Counted =
+    found.apart === null && before && since
+      ? { ...before, since }
+      : { apart: found.apart ?? 0, lines: doc.lines, since: ChangeSet.empty(doc.length) };
+  return { hunks: found.hunks, shared: found.shared, counted };
+}
+
 export const changes = StateField.define<ChangeState>({
   create: () => EMPTY,
   update(value, tr) {
     for (const e of tr.effects) {
       if (e.is(setBaseline)) {
         if (e.value === null) return EMPTY;
-        const lines = linesOf(e.value.split("\n"));
+        const split = e.value.split("\n");
+        const lines = linesOf(split);
         return {
           baseline: e.value,
           baselineLines: lines,
-          ...lineHunksOf(lines, docLines(tr.state.doc)),
+          baselineHas: membership(split),
+          ...compared(lineHunksOf(lines, docLines(tr.state.doc)), tr.state.doc, null, null),
         };
       }
     }
@@ -107,10 +198,20 @@ export const changes = StateField.define<ChangeState>({
     // edit touched and the stretch between the first and last difference, and
     // nothing else — it is exact, and its cost follows the edit rather than the
     // size of the document (#244).
-    if (tr.docChanged && value.baselineLines !== null) {
+    //
+    // The stretch between is read only when a search could succeed. A document
+    // counted as further from the baseline than a search reaches stays out of
+    // reach until what has been done to it since could have brought it back,
+    // and until then the answer is known without reading anything: the region
+    // changed.
+    if (tr.docChanged && value.baselineLines !== null && value.counted !== null) {
+      const doc = tr.state.doc;
+      const since = value.counted.since.compose(tr.changes);
+      const apart = leastApart(value.counted, since, doc, value.baselineHas);
+      const known = { ...stillShared(value.shared, tr), apart };
       return {
         ...value,
-        ...lineHunksOf(value.baselineLines, docLines(tr.state.doc), stillShared(value.shared, tr)),
+        ...compared(lineHunksOf(value.baselineLines, docLines(doc), known), doc, value.counted, since),
       };
     }
     return value;

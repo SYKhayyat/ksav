@@ -150,3 +150,23 @@ export function counting(list, seen) {
     },
   });
 }
+
+/**
+ * Tally what is read out of one list of a scan the code under test will find
+ * for itself, until `stop()`.
+ *
+ * For code that takes a document and asks for its scan: the scan is the
+ * memoised one, so the list is swapped in place and put back afterwards.
+ */
+export function countedIn(scan, list) {
+  const real = scan[list];
+  const seen = { reads: 0 };
+  scan[list] = counting(real, seen);
+  return {
+    seen,
+    length: real.length,
+    stop() {
+      scan[list] = real;
+    },
+  };
+}

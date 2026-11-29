@@ -31,7 +31,9 @@ its status now. The plan's line for each is in [`PLAN.md`](PLAN.md) under
 | P2 | Eight more readers took their own copy of the document | `tagselect.ts`, `sourcemotion.ts`, `indent.ts`, `ksav-lang.ts`, `compile.ts`, `reveal.ts`, `main.ts` | a click, a motion key, a fold, a command | one 649,491-character copy each | **fixed** (`5550262`) |
 | P3 | The orphan lint was quadratic | `mode.ts::orphanChildren`, `spans.ts::framesAt` | every pause | 30 ms; 122 ms at 1.3 MB | **fixed** (`57ba450`) |
 | P4 | The indent view measured the pane inside CodeMirror's content element, on or off | `indent.ts::charsWide` | after every keystroke and scroll | 1.9–3.7 ms after a keystroke, caret mid-document | **fixed** (`252413e`) |
-| P5 | Prose mode worked out every footnote chip's hover text on every keystroke | `ksav-lang.ts::FootnoteWidget` | every keystroke in prose mode | 3.2 ms a keystroke | **fixed** |
+| P5 | Prose mode worked out every footnote chip's hover text on every keystroke | `ksav-lang.ts::FootnoteWidget` | every keystroke in prose mode | 3.2 ms a keystroke | **fixed** (`a757685`) |
+| P6 | One comment anywhere made the line directions blank the whole document, a character at a time | `bidi.ts::withoutComments` | every keystroke and scroll | 6.9 ms in the application, 7.8–11.8 ms in node | **fixed** |
+| P7 | In prose mode the lines above the screen were resolved once per visible range | `bidi.ts::lineDecorations` | every keystroke and scroll, at any size | 1.6 ms | **fixed** |
 
 ## The findings
 
@@ -136,3 +138,51 @@ chips and an edit redraws almost none of them.
   still makes the one pass over that version's markup.
 - **Fence**: `ksav/app/test/plaintextcost.test.mjs` — `plaintext.ts` counts its
   passes over a document's markup, and keystrokes in the prose field make none.
+
+### P6 · one comment made the line directions blank the whole document — fixed
+
+Every line on screen is given a base direction, made again on every edit and
+every scroll. A comment must not decide which way its line reads, so the
+comments are blanked first — and `bidi.ts::withoutComments` blanked them in the
+whole document: `text.split("")`, one string per character, written over and
+joined back, to read a screenful of lines out of the result. With no comment
+in the document that was free, which is why the sefer fixture never showed it.
+With one comment anywhere it was the largest single cost on the typing path.
+
+- **Measured**, built application, source mode, 634 KB with one comment, old
+  and new bundles alternately: a keystroke **16.5 → 8.9 ms**; `lineDecorations`
+  6.9 → 0.15 ms of it. The same again on every scroll. In node the blanking
+  alone was 0.2 ms at 19 KB, 1.0 at 78 KB and 7.8–11.8 at 634 KB; a whole
+  screen of directions is now 0.15 ms at every size.
+- **Fix**: `proseBetween(scan, from, to)` blanks one stretch, finding the
+  comments that reach into it by halving; the directions ask it for each line
+  they read. `withoutComments` is the same function over the whole text.
+- **Fence**: `ksav/app/test/bidicost.test.mjs` — comments read per line
+  counted, ten screens timed against a scan, a stretch held against the long
+  way's text over bracket soup, and a screen's directions held against the long
+  way's.
+
+### P7 · in prose mode the lines above the screen were resolved once per visible range — fixed
+
+A line with no letter in it reads the way the line before it does, so the
+directions for a screen are resolved from two hundred lines above it. Prose
+mode hides each footnote behind a chip and every hidden stretch splits the
+screen: a screenful is about fourteen visible ranges, two lines apart, and each
+was seeded on its own — the same two hundred lines read and resolved fourteen
+times over.
+
+- **Measured**, built application, prose mode, by CPU profile:
+  `lineDecorations` 1.6 ms of every keystroke and every scroll, the same at
+  every document size. After, it is below what the profile lists; the
+  keystroke's median went 16.7 → 15.3 ms at 634 KB.
+- **Fix**: visible ranges within a seed's reach of each other are one run,
+  resolved once, with the lines between them read and not drawn. A range
+  further off — below a fold — starts a run of its own rather than reading the
+  fold.
+- **Changed, deliberately**: a later range in a run is now resolved from
+  further back than two hundred lines above itself. It only matters for a line
+  with no letter in it whose answer lies more than two hundred lines up — a run
+  of letterless lines that long, or the closer of a group opened that far
+  above — where the old answer was already an approximation.
+- **Fence**: `ksav/app/test/bidicost.test.mjs` — lines looked up for a screen
+  in a dozen pieces, and for a piece below a fold.

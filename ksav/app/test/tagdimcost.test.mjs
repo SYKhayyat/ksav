@@ -26,7 +26,7 @@
 // lexer's promise, not this file's.
 
 import { check, ok } from "./harness.mjs";
-import { atMost, counting, meter, quickest, withinScans } from "./costs.mjs";
+import { atMost, counting, countedIn, meter, quickest, withinScans } from "./costs.mjs";
 import { EditorState } from "@codemirror/state";
 import { nestingAt, tagDimDecorations } from "../.tmp-test/tagdim.mjs";
 import { scan, scanDoc } from "../.tmp-test/spans.mjs";
@@ -48,25 +48,8 @@ function screenAround(state) {
   return { state, visibleRanges: [{ from, to }], dom: null };
 }
 
-/**
- * Tally what is read out of a document's frame list, until `stop()`.
- *
- * The scan is the one the editor holds for this document, so the list is
- * swapped in place and put back: the code under test finds its own scan.
- */
-function framesCounted(doc) {
-  const held = scanDoc(doc);
-  const real = held.frames;
-  const seen = { reads: 0 };
-  held.frames = counting(real, seen);
-  return {
-    seen,
-    length: real.length,
-    stop() {
-      held.frames = real;
-    },
-  };
-}
+/** Tally what is read out of a document's frame list, until `stop()`. */
+const framesCounted = (doc) => countedIn(scanDoc(doc), "frames");
 
 /** The definition, the long way: every `[` frame asked whether it holds the place. */
 function nestingTheLongWay(text, pos) {

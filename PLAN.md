@@ -136,6 +136,23 @@ path, under a comment that said the trim made it affordable.
       hundred at once and by added lines taken away; and nine hundred seeded
       edits held at the bound against the from-scratch answer). Twenty-seven
       mutants, all red.
+- [x] **no issue filed yet** — the stretch between two edits was read a line
+      lookup at a time. `changes.ts::docLines` fetched each line with
+      `doc.line(n)`, a walk down CodeMirror's tree each, and kept it in a map:
+      1.75 ms for a 17,000-line stretch, and at 105 to 128 changed lines 0.2 ms
+      a keystroke more than the false region had cost before the far-apart fix.
+      **Closed**: lines are remembered in blocks of 64, looked up singly until
+      four in a row have had to be fetched and then walked a block at a time
+      with `iterLines`, in either direction. Per keystroke at 634 KB, field
+      plus highlight plus ruler, before the far-apart fix and now: two edits
+      17,000 lines apart 2.3 → 0.7 ms, 100 scattered edits 2.4 → 1.0 ms, 125 of
+      them 2.4 → 1.2 ms; one edit still looks up three lines; past the bound
+      unchanged. No measured case is dearer than before the far-apart fix.
+      Fenced in `app/test/changecost.test.mjs`, whose meter had to be corrected
+      first — it counted a line reached through `iterLines` up to three times —
+      and now tallies lookups apart from lines walked: the stretch is read
+      once with at most a sixteenth as many lookups as it has lines, and a
+      baseline landing walks in both directions. Ten mutants, all red.
 - [ ] **no issue filed yet — needs its own** — the change gutter re-reads the
       stretch between the first and last difference on every keystroke. With
       one difference a keystroke reads 3 lines; with two, 17,000 lines apart, it
@@ -154,8 +171,8 @@ path, under a comment that said the trim made it affordable.
       answered "equal" — so `changecost.test.mjs`'s random-edit oracle still
       applies unchanged, and the new fence is its far-apart case with the
       ceiling moved from "the stretch" to "a few lines". What that would buy
-      at 634 KB is the 1.8 ms a keystroke costs with two edits 17,000 lines
-      apart, and 2.5 ms with 125. Separately, and larger: a region is drawn
+      at 634 KB is the 0.7 ms a keystroke costs with two edits 17,000 lines
+      apart, and 1.2 ms with 125. Separately, and larger: a region is drawn
       line by line on every keystroke, by `changes.ts::build` and
       `ruler.ts::marksIn`, which is the whole 2.4 ms of every case past the
       bound, before the far-apart fix and after it.

@@ -317,7 +317,27 @@ export function run() {
       { from: 400, to: 400, kind: "changed" },
       { from: 17400, to: 17400, kind: "changed" },
     ]);
-    atMost("and reads the stretch between them once, not the document twice", worst.lines, span + 64);
+    // Once each, and then what it takes to get at them: a long run of lines is
+    // walked in blocks of 64, each found by two lookups, and a run may end
+    // anywhere in its last block.
+    atMost("and reads the stretch between them once, not the document twice", worst.lines, span + Math.ceil(span / 32) + 4 * 64);
+    // A line looked up by number is a walk down the document's tree, and
+    // seventeen thousand of them were most of what this keystroke cost.
+    atMost("walking it, not looking each line of it up", worst.lookups, Math.ceil(span / 16));
+  }
+
+  // A baseline landing has nothing to start from, so it reads the document to
+  // either side of the one line that differs — down from the top and up from
+  // the bottom — and both are runs to walk.
+  {
+    const view = fakeView(big, 0, [changes]);
+    view.dispatch({ changes: { from: view.state.doc.line(9000).from, insert: "מ" } });
+    const landed = costOf(view, { effects: setBaseline.of(big) });
+    check("a baseline landing on a document one line from it marks that line", view.state.field(changes).hunks, [
+      { from: 9000, to: 9000, kind: "changed" },
+    ]);
+    atMost("having read each line once", landed.lines, lines + Math.ceil(lines / 32) + 4 * 64);
+    atMost("by walking, in both directions", landed.lookups, Math.ceil(lines / 16));
   }
 
   // ------------------------------------------------ past the comparison's reach

@@ -83,18 +83,48 @@ export const setBaseline = StateEffect.define<string | null>();
  * A lookup is a walk down the tree, and a comparison that has to search asks
  * for the same few hundred lines many times over, so a line is looked up once
  * per comparison and remembered.
+ *
+ * And a comparison that reads on — down the unchanged stretch between two
+ * edits, or to either side of the one difference when a baseline lands — asks
+ * for one line after another, which a walk down the tree each is the slow way
+ * to answer: 1.75 ms for a 17,000-line stretch, of which 0.9 was the walking
+ * down. So after {@link RUN} lines in a row have had to be fetched, the rest of
+ * the block they are in is fetched in one pass along the leaves. A keystroke
+ * that reads the three lines around itself never gets that far, and still
+ * looks up those three and nothing else.
  */
 function docLines(doc: Text): Lines {
-  const seen = new Map<number, string>();
+  const blocks = new Map<number, (string | undefined)[]>();
+  let last = -2;
+  let run = 0;
   return {
     length: doc.lines,
     line(index) {
-      let text = seen.get(index);
-      if (text === undefined) seen.set(index, (text = doc.line(index + 1).text));
-      return text;
+      const key = index >> BLOCK_BITS;
+      let block = blocks.get(key);
+      const have = block?.[index & BLOCK_MASK];
+      if (have !== undefined) return have;
+      if (!block) blocks.set(key, (block = new Array<string | undefined>(BLOCK)));
+      const step = index - last;
+      run = step === 1 || step === -1 ? run + 1 : 0;
+      last = index;
+      if (run < RUN) return (block[index & BLOCK_MASK] = doc.line(index + 1).text);
+      const first = key << BLOCK_BITS;
+      const cursor = doc.iterLines(first + 1, Math.min(doc.lines, first + BLOCK) + 1);
+      for (let i = 0; !cursor.next().done; i++) block[i] = cursor.value;
+      // Where the run will miss next is the line past this block's far end.
+      last = step === 1 ? first + BLOCK - 1 : first;
+      return block[index & BLOCK_MASK] as string;
     },
   };
 }
+
+/** Lines are remembered, and fetched once a run is seen, in blocks of 64. */
+const BLOCK_BITS = 6;
+const BLOCK = 1 << BLOCK_BITS;
+const BLOCK_MASK = BLOCK - 1;
+/** How many lines in a row have to be fetched before the reads are taken for a run. */
+const RUN = 4;
 
 /**
  * What is still known to be shared after an edit.

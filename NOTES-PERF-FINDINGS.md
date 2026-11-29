@@ -29,7 +29,8 @@ its status now. The plan's line for each is in [`PLAN.md`](PLAN.md) under
 |---|---|---|---|---|---|
 | P1 | Tag dimming copied the document and walked every frame per line on screen | `tagdim.ts::nestingAt` | every keystroke and caret move | 3.1–4.2 ms a keystroke, 3.3–3.6 ms a caret move, caret in a footnote | **fixed** (`5550262`) |
 | P2 | Eight more readers took their own copy of the document | `tagselect.ts`, `sourcemotion.ts`, `indent.ts`, `ksav-lang.ts`, `compile.ts`, `reveal.ts`, `main.ts` | a click, a motion key, a fold, a command | one 649,491-character copy each | **fixed** (`5550262`) |
-| P3 | The orphan lint was quadratic | `mode.ts::orphanChildren`, `spans.ts::framesAt` | every pause | 30 ms; 122 ms at 1.3 MB | **fixed** |
+| P3 | The orphan lint was quadratic | `mode.ts::orphanChildren`, `spans.ts::framesAt` | every pause | 30 ms; 122 ms at 1.3 MB | **fixed** (`57ba450`) |
+| P4 | The indent view measured the pane inside CodeMirror's content element, on or off | `indent.ts::charsWide` | after every keystroke and scroll | 1.9–3.7 ms after a keystroke, caret mid-document | **fixed** |
 
 ## The findings
 
@@ -83,3 +84,30 @@ thread.
   at two sizes, the lint timed against a scan, and both lookups held against the
   walk at every position of three hundred documents of bracket soup, local and
   over the wire.
+
+### P4 · the indent view measured the pane inside CodeMirror's content element — fixed
+
+`indent.ts`'s plugin measured the pane's width after every update that moved the
+geometry — every keystroke, every scroll — whether the indent view was on or
+off, and it is off by default. `charsWide` did it by appending a probe span to
+CodeMirror's content element and removing it. CodeMirror watches that element
+for mutations it did not make, takes one for the writer typing, and reads the
+document back out of the DOM from the mutated place to the end to find what
+changed.
+
+- **Measured**, built application, 634 KB, caret mid-document, indent view off:
+  after each keystroke the editor's mutation observer flushed once with records
+  it had not made, 1.9–3.7 ms each, in `applyDOMChange` and `findDiff` — a copy
+  of the document from the screen to its end, compared with itself. It also
+  forced a layout and a second measure pass. After: no flush with records, on
+  or off.
+- **Fix**: nothing is measured while the view is off (`owesMeasure`). While it
+  is on, the probe is a child of the editor's outer element, in the content's
+  own font, and is made once per font rather than once per measurement. In
+  Chromium the two probes agree to the thousandth of a pixel.
+- **Fence**: `ksav/app/test/indent.test.mjs` (when a measurement is owed; where
+  the probe goes, in what font, and how often, against a stand-in editor) and a
+  rule in `ksav/app/test/prohibitions.test.mjs` that nothing in `ksav/app/src`
+  reaches for `.cm-content` by selector or writes into `contentDOM`.
+- **Not fenced**: the observer flush itself, which only a browser can see. It
+  was checked by hand in headless Chromium and is not part of the suite.

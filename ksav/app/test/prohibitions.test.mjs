@@ -912,6 +912,30 @@ const RULES = [
     match: /[dD]oc\s*\.\s*(?:toString\(\s*\)|sliceString\(\s*0\s*\))/u,
     allow: ["ksav/app/src/spans.ts"],
   },
+  {
+    // The class: **something other than CodeMirror writes into CodeMirror's
+    // content element.**
+    //
+    // CodeMirror watches that element for mutations it did not make, because
+    // that is what typing looks like to it: the browser edits the DOM, the
+    // observer fires, and the editor reads the text back out of the DOM to find
+    // what changed. Anything else that adds or removes a child there is taken
+    // for typing and answered the same way — and for a child of the content
+    // element itself the place to read from runs to the end of the document.
+    //
+    // `indent.ts` measured the pane's width by appending a probe span there and
+    // removing it, after every update that moved the geometry, whether the
+    // indent view was on or not. Counted in the built application at 634 KB:
+    // one observer flush with records after every keystroke, 1.9–3.7 ms each,
+    // spent copying the document from the caret's screen to its end and
+    // comparing it with itself.
+    //
+    // The element is CodeMirror's. A measurement goes beside it.
+    what: "nothing but CodeMirror writes into CodeMirror's content element",
+    where: /^ksav\/app\/src\/.*\.ts$/u,
+    match: /querySelector(?:All)?(?:<[^>]*>)?\(\s*["'`][^"'`]*\.cm-(?:content|line)\b|contentDOM\s*\.\s*(?:append|appendChild|prepend|insertBefore|replaceChildren|insertAdjacent\w+|innerHTML|textContent\s*=)/u,
+    allow: [],
+  },
 ];
 
 /**

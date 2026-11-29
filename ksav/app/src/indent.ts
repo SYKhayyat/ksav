@@ -309,24 +309,63 @@ function padAt(level: number, amount: number, text: string) {
   return Decoration.replace({ widget: new IndentPad(level, amount, text) });
 }
 
+/** What of the editor's font decides how wide a character is. */
+const FONT = [
+  "fontFamily", "fontSize", "fontStyle", "fontWeight", "fontStretch", "fontVariant",
+  "fontFeatureSettings", "fontKerning", "letterSpacing", "wordSpacing", "textTransform",
+] as const;
+
+/** The width of one `0` in an editor's font, kept until that font changes. */
+const ZERO = new WeakMap<object, { font: string; ch: number }>();
+
 /**
  * How many characters wide the editor is, for the ceiling.
  *
  * Measured, not assumed: the ceiling is a fraction of the pane, so an estimate that
  * is 20% out moves the cap by 20%.
+ *
+ * **The probe goes beside the content, never inside it.** CodeMirror watches its
+ * content element for mutations it did not make, takes one for the writer typing,
+ * and reads the document back out of the DOM from the mutated place to the end to
+ * find what changed. A probe appended there was that mutation: half a sefer copied
+ * and compared after every keystroke, to measure a width that had not moved. So
+ * the probe is a child of the editor's outer element, in the content's own font,
+ * and it is made once per font rather than once per measurement.
  */
-function charsWide(view: EditorView): number {
-  const dom = view.dom.querySelector<HTMLElement>(".cm-content");
-  if (!dom) return 0;
-  const width = dom.clientWidth;
+export function charsWide(view: Pick<EditorView, "dom" | "contentDOM">): number {
+  const content = view.contentDOM;
+  const width = content.clientWidth;
   if (!width) return 0;
-  const probe = document.createElement("span");
-  probe.style.cssText = "position:absolute;visibility:hidden;white-space:pre";
-  probe.textContent = "0".repeat(100);
-  dom.appendChild(probe);
-  const ch = probe.getBoundingClientRect().width / 100 || 1;
-  probe.remove();
-  return Math.max(1, Math.floor(width / ch));
+  const doc = view.dom.ownerDocument;
+  const style = doc.defaultView?.getComputedStyle(content);
+  if (!style) return 0;
+  const font = FONT.map((k) => style[k]).join("|");
+  let known = ZERO.get(view.dom);
+  if (!known || known.font !== font) {
+    const probe = doc.createElement("span");
+    probe.style.cssText = "position:absolute;visibility:hidden;white-space:pre";
+    for (const k of FONT) probe.style[k] = style[k];
+    probe.textContent = "0".repeat(100);
+    view.dom.appendChild(probe);
+    known = { font, ch: probe.getBoundingClientRect().width / 100 || 1 };
+    probe.remove();
+    ZERO.set(view.dom, known);
+  }
+  return Math.max(1, Math.floor(width / known.ch));
+}
+
+/**
+ * Does this update owe the indent view a measurement?
+ *
+ * Only while the view is on. The width is used by nothing else, and measuring it
+ * reads layout — so a document that never turns the feature on never pays for it,
+ * on a keystroke or a scroll or anything else that moves the geometry. While it is
+ * on: whenever the geometry moved, and whenever the width is still unknown, because
+ * "no decoration" and "not ready yet" are otherwise indistinguishable, which is how
+ * this rendered nothing at all while every setting was correct.
+ */
+export function owesMeasure(on: boolean, geometryChanged: boolean, width: number): boolean {
+  return on && (geometryChanged || !width);
 }
 
 // ------------------------------------------------------------------ the state
@@ -495,8 +534,9 @@ export function indentView(read: () => IndentOptions & { on: boolean }): Extensi
         // are deferred by one frame, and the constructor is left empty.
         constructor(view: EditorView) {
           requestAnimationFrame(() => {
-            view.dispatch({ effects: setIndentSettings.of(read()) });
-            this.measure(view);
+            const now = read();
+            view.dispatch({ effects: setIndentSettings.of(now) });
+            if (now.on) this.measure(view);
           });
         }
         measure(view: EditorView) {
@@ -519,10 +559,7 @@ export function indentView(read: () => IndentOptions & { on: boolean }): Extensi
             // constructor uses for the same underlying reason.
             requestAnimationFrame(() => u.view.dispatch({ effects: setIndentSettings.of(now) }));
           }
-          // Re-measure whenever the width is still unknown. "No decoration" and
-          // "not ready yet" are otherwise indistinguishable, which is how this
-          // rendered nothing at all while every setting was correct.
-          if (u.geometryChanged || !u.state.field(indentWidth, false)) {
+          if (owesMeasure(now.on, u.geometryChanged, u.state.field(indentWidth, false) ?? 0)) {
             requestAnimationFrame(() => this.measure(u.view));
           }
         }

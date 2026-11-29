@@ -22,6 +22,7 @@ import { docConfig, docConfigFor, settings } from "./settings";
 import * as runtime from "./runtime";
 import { type AssembledSource, type CompileResult, type DocConfig } from "./api";
 import { scanForBackend } from "./scanmemo";
+import { docTextOf } from "./spans";
 import type { Scan as SpanScan } from "./spans";
 
 /** Called after a compile lands, so the shell can refresh what depends on it. */
@@ -208,7 +209,7 @@ export async function compileUnfocused(): Promise<number> {
       if (generation !== startedAt || opendocs.focusedId() !== focused) break;
       const stored = await docs.getDoc(entry.id);
       if (!stored) continue;
-      const text = entry.state.doc.toString();
+      const text = docTextOf(entry.state.doc);
       const { body } = planFor(text);
       const res = await backend.compile(
         body,

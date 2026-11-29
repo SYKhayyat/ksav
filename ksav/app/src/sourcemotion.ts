@@ -26,7 +26,7 @@ import { EditorView, KeyBinding, keymap } from "@codemirror/view";
 import { cursorCharLeft, cursorCharRight } from "@codemirror/commands";
 import { settings } from "./settings";
 import { nextStop } from "./motion";
-import { scan, Scan } from "./spans";
+import { docTextOf, scan, Scan } from "./spans";
 
 /**
  * The keymap for the source's movement, for the `motionCompartment`.
@@ -90,7 +90,7 @@ function move(
       view.dispatch({ selection: EditorSelection.cursor(dir === 1 ? sel.to : sel.from) });
       return true;
     }
-    const text = view.state.doc.toString();
+    const text = docTextOf(view.state.doc);
     const stop = nextStop(cachedScan(text), sel.head, dir, granularity);
     if (stop === sel.head) return false;
     view.dispatch({

@@ -27,15 +27,25 @@
 // # Why it costs nothing while it is off
 //
 // `strength === 0` returns an empty set, and an empty `DecorationSet` skips the whole
-// block. This is a view over data the editor already has — `framesAt` is the same scan
-// `structureAt` and the bracket lint already pay for.
+// block.
+//
+// # What it may cost while it is on
+//
+// It is on by default and it runs on every keystroke **and every caret move**, so it
+// may not do anything that grows with the document on a caret move, and on a
+// keystroke it may add one pass over the scan's frame list and nothing else. It
+// reads the document's shared scan (`scanDoc`) and never the document's text: a
+// string of its own is a copy of the whole sefer per arrow key, and a scan asked
+// for by that string is found by comparing it, character by character, with the
+// text of every scan already held. `tagdimcost.test.mjs` counts both.
 
 import { Decoration, EditorView, ViewPlugin } from "@codemirror/view";
 import type { DecorationSet, ViewUpdate } from "@codemirror/view";
 import { RangeSet } from "@codemirror/state";
 import type { Range } from "@codemirror/state";
 import type { EditorState, Extension } from "@codemirror/state";
-import { scan } from "./spans";
+import { scanDoc } from "./spans";
+import type { Frame, Scan } from "./spans";
 
 /** The nesting, at a line, in `[`, that the caret's tag sits at. */
 export interface TagNesting {
@@ -78,24 +88,84 @@ export function dimAmount(
   return Math.max(0, Math.min(1, strength * Math.min(1, gap / Math.max(1, nesting.caretDepth))));
 }
 
+/**
+ * The `[` tags of one scan, with the tag each sits in and how deep it is.
+ *
+ * Built once per scan and kept beside it, the way `headings.ts` keeps its list:
+ * the scan is already the memo for one version of the document, so a caret move
+ * finds this made and a keystroke makes it in one pass over the frames.
+ *
+ * Only `[` tags: a parenthesis in a sentence is a parenthesis in a sentence.
+ */
+interface Tags {
+  frames: Frame[];
+  /** The index of the tag each one sits directly inside, or -1. */
+  parent: Int32Array;
+  /** How many tags enclose each one, itself included. */
+  depth: Int32Array;
+}
+
+const TAGS = new WeakMap<Scan, Tags>();
+
+function tagsOf(s: Scan): Tags {
+  const hit = TAGS.get(s);
+  if (hit) return hit;
+  const frames = s.frames.filter((f) => s.text.charCodeAt(f.open) === 0x5b /* [ */);
+  const parent = new Int32Array(frames.length);
+  const depth = new Int32Array(frames.length);
+  // Frames arrive in the order they open, and two of them either nest or stand
+  // apart, so the tag a new one sits in is the nearest earlier one that has not
+  // closed yet. `around` is that one, and its `parent` chain is the rest of the
+  // stack.
+  let around = -1;
+  for (let i = 0; i < frames.length; i++) {
+    while (around >= 0 && frames[around].close < frames[i].open) around = parent[around];
+    parent[i] = around;
+    depth[i] = around < 0 ? 1 : depth[around] + 1;
+    around = i;
+  }
+  const made = { frames, parent, depth };
+  TAGS.set(s, made);
+  return made;
+}
+
+/**
+ * The index of the innermost tag around `pos`, or -1.
+ *
+ * Half-open the way `framesAt` is: a caret *at* a closer is still inside, and a
+ * caret at the opener is not. The last tag to open before `pos` is found by
+ * bisection; if it has closed already, whatever holds `pos` holds it too, so the
+ * answer is the first of its ancestors that has not.
+ */
+function tagAround(tags: Tags, pos: number): number {
+  const { frames, parent } = tags;
+  let lo = 0;
+  let hi = frames.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (frames[mid].open < pos) lo = mid + 1;
+    else hi = mid;
+  }
+  let i = lo - 1;
+  while (i >= 0 && frames[i].close < pos) i = parent[i];
+  return i;
+}
+
 /** The tag nesting the caret is in, for the whole document. */
 export function nestingAt(state: EditorState, pos: number): TagNesting {
   const doc = state.doc;
-  const text = doc.toString();
-  const s = scan(text);
-  // Only `[` tags: a parenthesis in a sentence is a parenthesis in a sentence.
-  const frames = s.frames.filter((f) => text[f.open] === "[");
+  const tags = tagsOf(scanDoc(doc));
   const lineOf = (at: number) => doc.lineAt(Math.max(0, Math.min(at, doc.length))).number;
-  const enclosing = frames.filter((f) => f.open < pos && pos <= f.close);
-  const caretFrame = enclosing[enclosing.length - 1];
-  const depthOf = (line: number) => {
-    const from = doc.line(line).from;
-    return frames.filter((f) => f.open < from && from <= f.close).length;
+  const depthAt = (at: number) => {
+    const i = tagAround(tags, at);
+    return i < 0 ? 0 : tags.depth[i];
   };
+  const caret = tagAround(tags, pos);
+  const frame = caret < 0 ? null : tags.frames[caret];
   return {
-    caret: caretFrame ? { from: lineOf(caretFrame.open), to: lineOf(caretFrame.close) } : null,
-    caretDepth: enclosing.length,
-    depthAtLine: depthOf,
+    caret: frame ? { from: lineOf(frame.open), to: lineOf(frame.close) } : null,
+    caretDepth: caret < 0 ? 0 : tags.depth[caret],
+    depthAtLine: (line: number) => depthAt(doc.line(line).from),
   };
 }
 

@@ -32,10 +32,23 @@ import type { Scan } from "./spans";
  * pass serves every range and a range is a search into it.
  */
 const MARKUP = new WeakMap<Scan, [number, number][]>();
+let MARKUP_PASSES = 0;
+
+/**
+ * How many times the markup of a whole document has been worked out.
+ *
+ * A counter and not a timing, for the reason `scanMissCount` gives: the useful
+ * boundary is that a path does not make the pass at all, not how long the pass
+ * takes on the machine running the suite. Read by `plaintextcost.test.mjs`.
+ */
+export function markupPassCount(): number {
+  return MARKUP_PASSES;
+}
 
 function markupOf(scan: Scan): [number, number][] {
   const kept = MARKUP.get(scan);
   if (kept) return kept;
+  MARKUP_PASSES++;
   const end = scan.text.length;
   const out: [number, number][] = [];
   const add = (a: number, b: number) => {
@@ -134,4 +147,30 @@ export function plainTextIn(scan: Scan, from: number, to: number): string {
 /** The words a document would print, with the markup taken out. */
 export function plainText(text: string): string {
   return plainTextIn(scan(text), 0, text.length);
+}
+
+/**
+ * How many words and characters a document would print.
+ *
+ * Counted off the plain text without making anything of it — see `tallyOf`.
+ */
+export function countsOf(text: string): { words: number; chars: number } {
+  return tallyOf(plainText(text));
+}
+
+/**
+ * The words and characters of a text `plainText` made.
+ *
+ * `plainTextIn` ends by collapsing every run of whitespace to one space and
+ * trimming, so the words are the spaces plus one and the characters are the
+ * length — which is what the status bar's count always meant, said without a
+ * list of every word in the sefer (a hundred thousand strings, made to be
+ * counted and dropped) and a second collapse of whitespace that had none left
+ * to collapse.
+ */
+export function tallyOf(plain: string): { words: number; chars: number } {
+  if (!plain) return { words: 0, chars: 0 };
+  let words = 1;
+  for (let i = 0; i < plain.length; i++) if (plain.charCodeAt(i) === 0x20) words++;
+  return { words, chars: plain.length };
 }

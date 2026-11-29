@@ -70,7 +70,7 @@ import type { DecorationSet, ViewUpdate } from "@codemirror/view";
 import { Direction } from "@codemirror/view";
 import { RangeSetBuilder } from "@codemirror/state";
 import type { Extension } from "@codemirror/state";
-import { assertScanText, scan, scanDoc, type Scan } from "./spans";
+import { assertScanText, nodesAcross, rangesAcross, scan, scanDoc, type Scan } from "./spans";
 
 export type Dir = "rtl" | "ltr";
 
@@ -188,14 +188,42 @@ export function resolveLineDirections(lines: string[], fallback: Dir, seed: Dir 
  */
 export function withoutComments(text: string, s: Scan = scan(text)): string {
   assertScanText(text, s);
-  if (!s.comments.length) return text;
-  const out = text.split("");
-  for (const c of s.comments) {
-    for (let i = c.from; i < c.to && i < out.length; i++) {
-      if (out[i] !== "\n") out[i] = " ";
-    }
+  return proseBetween(s, 0, text.length);
+}
+
+/**
+ * One stretch of a scan's text with the comments in it blanked — what
+ * `withoutComments` says of that stretch, without making the rest.
+ *
+ * The line directions are asked for a screenful of lines on every keystroke
+ * and every scroll, and the answer used to begin by blanking the comments of
+ * the *whole document*: one string per character of it, written over and
+ * joined back, as soon as the document held a single comment. A stretch needs
+ * only the comments that reach into it, and those are found by halving,
+ * because comments are in document order and do not overlap.
+ */
+export function proseBetween(s: Scan, from: number, to: number): string {
+  const text = s.text;
+  const comments = s.comments;
+  // The first comment that ends after `from`.
+  let lo = 0;
+  let hi = comments.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (comments[mid].to > from) hi = mid;
+    else lo = mid + 1;
   }
-  return out.join("");
+  if (lo === comments.length || comments[lo].from >= to) return text.slice(from, to);
+  let out = "";
+  let at = from;
+  for (let i = lo; i < comments.length && comments[i].from < to; i++) {
+    const a = Math.max(comments[i].from, at);
+    const b = Math.min(comments[i].to, to);
+    if (b <= a) continue;
+    out += text.slice(at, a) + text.slice(a, b).replace(/[^\n]/g, " ");
+    at = b;
+  }
+  return out + text.slice(at, to);
 }
 
 /** A run of syntax to hold apart from the prose around it. */
@@ -228,8 +256,24 @@ export interface Isolate {
  */
 export function isolateSpans(text: string, s: Scan = scan(text)): Isolate[] {
   assertScanText(text, s);
+  return isolateSpansAcross(s, 0, text.length);
+}
+
+/**
+ * The isolates that touch `[from, to]` — what `isolateSpans` says of that
+ * stretch, without making the rest.
+ *
+ * Which runs are isolated is still decided by the whole document: a call's head
+ * is dropped when it sits inside another's, and the other may have begun a
+ * thousand lines up. But the only heads that can reach a stretch, or contain a
+ * head that does, belong to calls whose extent touches it, and those are found
+ * rather than walked to (`nodesAcross`). So the answer for the stretch is the
+ * whole document's answer, cut — at the cost of the stretch.
+ */
+export function isolateSpansAcross(s: Scan, from: number, to: number): Isolate[] {
+  const text = s.text;
   const spans: Isolate[] = [];
-  for (const c of s.comments) {
+  for (const c of rangesAcross(s.comments, from, to)) {
     // The marker is left outside the isolate, and that is the whole of the
     // reported defect. `//` is neutral in the bidi algorithm, so inside an
     // isolate it takes the *comment's* direction: an English note in a Hebrew
@@ -237,23 +281,23 @@ export function isolateSpans(text: string, s: Scan = scan(text)): Isolate[] {
     // them on the right, in the same document, on adjacent lines. Outside the
     // isolate they take the line's direction instead, which is where the line
     // starts — which is where they were typed, and the same side every time.
-    const from = c.from + 2;
-    const to = c.to - (text.startsWith("/*", c.from) && !c.unterminated ? 2 : 0);
-    if (to > from) spans.push({ from, to, dir: naturalDirection(text.slice(from, to)) });
+    const start = c.from + 2;
+    const end = c.to - (text.startsWith("/*", c.from) && !c.unterminated ? 2 : 0);
+    if (end > start) spans.push({ from: start, to: end, dir: naturalDirection(text.slice(start, end)) });
   }
-  for (const n of s.nodes) {
-    const to = n.args ? n.args.to + 1 : n.nameTo;
-    spans.push({ from: n.from, to, dir: naturalDirection(text.slice(n.from, to)) });
+  for (const n of nodesAcross(s, from, to)) {
+    const end = n.args ? n.args.to + 1 : n.nameTo;
+    spans.push({ from: n.from, to: end, dir: naturalDirection(text.slice(n.from, end)) });
   }
   spans.sort((a, b) => a.from - b.from || b.to - a.to);
   const kept: Isolate[] = [];
-  for (const s of spans) {
-    if (s.to <= s.from) continue;
+  for (const span of spans) {
+    if (span.to <= span.from) continue;
     const last = kept[kept.length - 1];
-    if (last && s.from < last.to) continue; // inside, or straddling, one already kept
-    kept.push(s);
+    if (last && span.from < last.to) continue; // inside, or straddling, one already kept
+    kept.push(span);
   }
-  return kept;
+  return kept.filter((span) => span.from <= to && span.to >= from);
 }
 
 // ------------------------------------------------------------- the CodeMirror
@@ -270,33 +314,56 @@ export function isolateSpans(text: string, s: Scan = scan(text)): Isolate[] {
  */
 const SEED_LINES = 200;
 
-function lineDecorations(view: EditorView, fallback: Dir): DecorationSet {
+export function lineDecorations(view: Pick<EditorView, "state" | "visibleRanges">, fallback: Dir): DecorationSet {
   const builder = new RangeSetBuilder<Decoration>();
   const doc = view.state.doc;
   // Off the memoised scan, and over the whole document rather than the
   // viewport, for the reason `isolateDecorations` gives at length: the answer a
   // line gets must not depend on where the writer has scrolled to.
   const s = scanDoc(doc);
-  const prose = withoutComments(s.text, s);
-  // Two visible ranges can meet on one line — the end of one is the start of the
-  // next — and a builder rejects the same position twice. Tracking the last line
-  // emitted is cheaper than reasoning about when that happens.
-  let emitted = 0;
+  // The visible ranges, as runs of lines to resolve together.
+  //
+  // Prose mode hides every footnote behind a chip, and each hidden stretch
+  // splits the screen: a screenful there is a dozen visible ranges, two lines
+  // apart. Seeding each one separately resolved the same two hundred lines
+  // above the screen a dozen times over, on every keystroke and every scroll.
+  // Ranges that lie within a seed's reach of each other are one run, resolved
+  // once, with the lines between them read and not drawn; a range further off
+  // — below a fold — starts a run of its own rather than reading the fold.
+  //
+  // Two visible ranges can also meet on one line — the end of one is the start
+  // of the next — and a builder rejects the same position twice, so each range
+  // begins after the last line already claimed.
+  const runs: { seedFrom: number; last: number; drawn: [number, number][] }[] = [];
+  let claimed = 0;
   for (const { from, to } of view.visibleRanges) {
-    const first = Math.max(doc.lineAt(from).number, emitted + 1);
+    const first = Math.max(doc.lineAt(from).number, claimed + 1);
     const last = doc.lineAt(to).number;
     if (last < first) continue;
-    const seedFrom = Math.max(1, first - SEED_LINES);
+    const run = runs[runs.length - 1];
+    if (run && first - run.last <= SEED_LINES) {
+      run.last = last;
+      run.drawn.push([first, last]);
+    } else {
+      runs.push({ seedFrom: Math.max(1, first - SEED_LINES), last, drawn: [[first, last]] });
+    }
+    claimed = last;
+  }
+  for (const run of runs) {
+    const starts: number[] = [];
     const lines: string[] = [];
-    for (let n = seedFrom; n <= last; n++) {
+    for (let n = run.seedFrom; n <= run.last; n++) {
       const line = doc.line(n);
-      lines.push(prose.slice(line.from, line.to));
+      starts.push(line.from);
+      lines.push(proseBetween(s, line.from, line.to));
     }
     const dirs = resolveLineDirections(lines, fallback);
-    for (let n = first; n <= last; n++) {
-      builder.add(doc.line(n).from, doc.line(n).from, LINE_DIR[dirs[n - seedFrom]]);
+    for (const [first, last] of run.drawn) {
+      for (let n = first; n <= last; n++) {
+        const at = starts[n - run.seedFrom];
+        builder.add(at, at, LINE_DIR[dirs[n - run.seedFrom]]);
+      }
     }
-    emitted = last;
   }
   return builder.finish();
 }
@@ -317,7 +384,7 @@ const ISOLATE_DECO = {
   auto: Decoration.mark({ class: "ksav-isolate", attributes: { dir: "auto" }, bidiIsolate: null }),
 };
 
-function isolateDecorations(view: EditorView): DecorationSet {
+export function isolateDecorations(view: Pick<EditorView, "state" | "visibleRanges">): DecorationSet {
   // Isolates are decided over the **whole document** and then filtered to what
   // is on screen, and here that is a correctness rule rather than a tidiness
   // one. This used to run `isolateSpans` over `doc.sliceString(from, to)`, so
@@ -331,7 +398,8 @@ function isolateDecorations(view: EditorView): DecorationSet {
   // slicing it did.
   const s = scanDoc(view.state.doc);
   const visible = view.visibleRanges;
-  const ranges = isolateSpans(s.text, s)
+  if (!visible.length) return Decoration.none;
+  const ranges = isolateSpansAcross(s, visible[0].from, visible[visible.length - 1].to)
     .filter((s) => visible.some((v) => s.from <= v.to && s.to >= v.from))
     .map((s) => ({
       from: s.from,

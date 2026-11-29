@@ -21,6 +21,8 @@ import {
   maxLevel,
   planIndent,
   wordCount,
+  charsWide,
+  owesMeasure,
 } from "../.tmp-test/indent.mjs";
 
 export async function run() {
@@ -229,5 +231,79 @@ export async function run() {
   {
     const src = readFileSync(new URL("../src/indent.ts", import.meta.url), "utf8");
     ok("the planner is exported, not internal", /export function planIndent/u.test(src));
+    // …and the measurement is worth less than nothing if every update takes it.
+    ok("the plugin asks whether a measurement is owed", /if \(owesMeasure\(now\.on, u\.geometryChanged,/u.test(src));
+    ok("and does not measure at boot while the view is off", /if \(now\.on\) this\.measure\(view\);/u.test(src));
+  }
+
+  // # What measuring the pane may cost, and when
+  //
+  // The width is only used while the view is on, and the view is off unless the
+  // writer turns it on. It was measured after every update that moved the geometry
+  // — every keystroke, every scroll — on or off, by appending a probe to
+  // CodeMirror's content element: a mutation CodeMirror takes for typing, and
+  // answers by reading the document back out of the DOM from that place to the end.
+  // In a 634 KB sefer that was 1.9–3.7 ms after every keystroke, for a feature that
+  // was not on.
+  {
+    check("off owes nothing, whatever moved", [owesMeasure(false, true, 0), owesMeasure(false, true, 80), owesMeasure(false, false, 0)], [false, false, false]);
+    check("on, a moved geometry owes one", owesMeasure(true, true, 80), true);
+    check("on, an unknown width owes one", owesMeasure(true, false, 0), true);
+    check("on, with nothing moved and the width known, nothing", owesMeasure(true, false, 80), false);
+  }
+
+  {
+    // An editor as far as `charsWide` can tell: a content element with a width and
+    // a font, an outer element, and a document that can make a span. A `0` is 8px.
+    const page = {
+      defaultView: { getComputedStyle: (el) => new Proxy(el.font, { get: (t, k) => t[k] ?? "normal" }) },
+      createElement: () => ({
+        style: {},
+        textContent: "",
+        getBoundingClientRect() {
+          return { width: this.textContent.length * 8 };
+        },
+        remove() {},
+      }),
+    };
+    const editor = () => {
+      const seen = { inContent: 0, outside: 0, probes: [] };
+      const font = { fontFamily: "David", fontSize: "16px" };
+      const dom = {
+        ownerDocument: page,
+        appendChild: (probe) => {
+          seen.outside += 1;
+          seen.probes.push(probe);
+        },
+      };
+      const count = () => {
+        seen.inContent += 1;
+      };
+      const contentDOM = { font, clientWidth: 800, appendChild: count, append: count, insertBefore: count, prepend: count };
+      return { seen, font, view: { dom, contentDOM } };
+    };
+
+    const e = editor();
+    check("an 800px pane of 8px characters is a hundred wide", charsWide(e.view), 100);
+    check("measured beside the content, not inside it", [e.seen.inContent, e.seen.outside], [0, 1]);
+    check("in the content's own font", [e.seen.probes[0].style.fontFamily, e.seen.probes[0].style.fontSize], ["David", "16px"]);
+    check("out of sight, and unwrapped", e.seen.probes[0].style.cssText, "position:absolute;visibility:hidden;white-space:pre");
+
+    e.view.contentDOM.clientWidth = 400;
+    check("a narrower pane is fewer characters", charsWide(e.view), 50);
+    check("and the same font is not probed again", e.seen.outside, 1);
+
+    e.font.fontSize = "32px";
+    charsWide(e.view);
+    check("a changed font is", e.seen.outside, 2);
+
+    const other = editor();
+    charsWide(other.view);
+    check("each editor probes for itself", other.seen.outside, 1);
+
+    e.view.contentDOM.clientWidth = 0;
+    check("a pane with no width yet has no answer", charsWide(e.view), 0);
+    check("and is not probed to find that out", e.seen.outside, 2);
+    check("nothing was ever put inside the content", e.seen.inContent + other.seen.inContent, 0);
   }
 }

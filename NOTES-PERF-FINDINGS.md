@@ -1,0 +1,323 @@
+# Performance findings
+
+Every performance problem found in the editor while working down the typing
+path, fixed or not, with where it is, what it cost when it was measured, and
+what holds the fix in place. This page is edited in place: an entry's status is
+its status now. The plan's line for each is in [`PLAN.md`](PLAN.md) under
+*Debt*; the method and the older findings this continues are in
+[`AUDIT-perf-and-blocking.md`](AUDIT-perf-and-blocking.md).
+
+## How the numbers were taken
+
+- **The document** is the sefer fixture, `ksav/app/tools/seferfixture.mjs`:
+  `sefer(810)` is 634 KB, about 993 pages, 18,144 lines and 20,250 frames.
+  Smaller sizes are the same generator with fewer sections.
+- **In node** means the modules as the suite builds them (`ksav/app/.tmp-test`),
+  timed as the quickest of several rounds. A function that has been handed a
+  counting `Proxy` runs several times slower for the rest of that process, so
+  timings and counts are taken in separate processes.
+- **In the built application** means headless Chromium on an unminified
+  `vite build`, a CPU profile over synchronous `view.dispatch` calls, with the
+  old and new bundles run alternately — single runs on this machine differ by
+  15% from load alone.
+- **A pause** is what runs after typing stops: the compile at 250 ms, the lints
+  at 600–1200 ms, the spell check, the word count and the panes.
+
+## Status
+
+| # | Finding | Where | Runs | Cost at 634 KB | Status |
+|---|---|---|---|---|---|
+| P1 | Tag dimming copied the document and walked every frame per line on screen | `tagdim.ts::nestingAt` | every keystroke and caret move | 3.1–4.2 ms a keystroke, 3.3–3.6 ms a caret move, caret in a footnote | **fixed** (`5550262`) |
+| P2 | Eight more readers took their own copy of the document | `tagselect.ts`, `sourcemotion.ts`, `indent.ts`, `ksav-lang.ts`, `compile.ts`, `reveal.ts`, `main.ts` | a click, a motion key, a fold, a command | one 649,491-character copy each | **fixed** (`5550262`) |
+| P3 | The orphan lint was quadratic | `mode.ts::orphanChildren`, `spans.ts::framesAt` | every pause | 30 ms; 122 ms at 1.3 MB | **fixed** (`57ba450`) |
+| P4 | The indent view measured the pane inside CodeMirror's content element, on or off | `indent.ts::charsWide` | after every keystroke and scroll | 1.9–3.7 ms after a keystroke, caret mid-document | **fixed** (`252413e`) |
+| P5 | Prose mode worked out every footnote chip's hover text on every keystroke | `ksav-lang.ts::FootnoteWidget` | every keystroke in prose mode | 3.2 ms a keystroke | **fixed** (`a757685`) |
+| P6 | One comment anywhere made the line directions blank the whole document, a character at a time | `bidi.ts::withoutComments` | every keystroke and scroll | 6.9 ms in the application, 7.8–11.8 ms in node | **fixed** (`07c493d`) |
+| P7 | In prose mode the lines above the screen were resolved once per visible range | `bidi.ts::lineDecorations` | every keystroke and scroll, at any size | 1.6 ms | **fixed** (`07c493d`) |
+| P8 | The fold service walked the scan's nodes from the top for every line it was asked about | `ksav-lang.ts::ksavFold` | every keystroke and scroll (the fold gutter), and fold-by-depth | 0.9–1.8 ms a screen; 49 ms to fold lists by depth | **fixed** (`f938995`) |
+| P9 | The bidi isolates were worked out for every call in the document and cut to the screen | `bidi.ts::isolateDecorations` | every keystroke and scroll | 1.1 ms | **fixed** (`65e55ce`) |
+| P10 | The syntax colours walked every call and comment in the document and kept the screen's | `ksav-lang.ts::highlightDecorations` | every keystroke and scroll | 0.4–0.6 ms | **fixed** (`65e55ce`) |
+| P11 | The spell check of one paragraph asked which parts of the whole document are prose | `spell.ts::proseRegions` | every pause, 700 ms after typing | 1.5 ms in node | **fixed** (`a30b5c6`) |
+| P12 | The word count listed every word in the document to count them | `layout.ts::countNow` | every pause, 200 ms after typing | 2.7 ms in node, more with its garbage | **fixed** (`a30b5c6`) |
+
+## All twelve together
+
+`origin/main` (`19d88d4`) against this branch at `a30b5c6`, the two bundles run
+alternately, 100 keystrokes and 100 caret moves each, 634 KB with one comment
+in the document and the caret in a footnote. Two rounds of each in source mode;
+in prose mode three before and two after. The rounds agree to 0.6 ms.
+
+| | Before | After |
+|---|---|---|
+| A keystroke, prose mode | 28.6–29.2 ms | 12.5–12.7 ms |
+| A keystroke, source mode | 18.8–19.1 ms | 6.5–6.6 ms |
+| A caret move, prose mode | 4.9 ms | 1.3 ms |
+| A caret move, source mode | 3.0–3.1 ms | 0.2–0.3 ms |
+| Copies of the document per keystroke | 2 | 1 |
+| Copies of the document per caret move | 1 | 0 |
+
+What a prose keystroke still costs is the *Open* table's first five rows: the
+scan 5.8 ms, the prose pass over it 3.6, `structureNear` 1.7, the note index 1.4
+and CodeMirror's `RangeSet.compare` 1.3, as a profile over ten keystrokes has
+them.
+
+## The findings
+
+### P1 · tag dimming copied the document on every keystroke and caret move — fixed
+
+`tagdim.ts::nestingAt` called `state.doc.toString()` for itself, asked `scan` by
+that string (so the memo answered by comparing it with the text of every scan it
+held), filtered every frame for the `[` ones, and filtered them again once per
+dimmed line on screen. The dimming is on by default.
+
+- **Measured**, built application, caret in a footnote: a caret move 5.2 → 1.5 ms
+  in prose mode and 3.1 → 0.3 ms in source mode; a keystroke 22.4 → 19.2 ms and
+  12.0 → 9.0 ms. Copies of the document per keystroke 2 → 1, per caret move 1 → 0.
+- **Fix**: reads the shared scan (`scanDoc`); the `[` tags of a scan are indexed
+  once and kept with it (`tagsOf`), so the tag around a place is a bisection and
+  a climb.
+- **Left**: one pass over the new scan's frames per keystroke, 0.18 ms in node.
+- **Fence**: `ksav/app/test/tagdimcost.test.mjs`.
+
+### P2 · eight more readers took their own copy of the document — fixed
+
+The class behind P1: a reader calling `doc.toString()` instead of asking
+`spans.ts::docTextOf`, which flattens one version of the document once and hands
+everyone the same string. A click in the text, a typed-over tag selection, a
+word-motion key, every keystroke while the indent view is on, each folded
+range's label (so folding every heading copied the sefer once per heading), each
+background document compiled, and two commands.
+
+- **Fix**: all ask `docTextOf`.
+- **Fence**: `ksav/app/test/prohibitions.test.mjs` forbids `doc.toString()` and
+  `doc.sliceString(0)` in `ksav/app/src` outside `spans.ts`.
+
+### P3 · the orphan lint was quadratic — fixed
+
+`mode.ts::orphanChildren` asked `framesAt(scan, n.from)` for every `פריט` and
+`תא` in the document, and `framesAt` walked the frame list from the top each
+time. It runs in the bracket linter, 600 ms after typing stops, on the main
+thread.
+
+- **Measured**, in node, scan already made: 0.4 ms at 78 KB, 2.0 at 157, 7.4 at
+  317, **29.8 ms** at 634 KB and 122 ms at 1.3 MB — against 5 ms for a scan of
+  the 634 KB document. After: 0.06, 0.09, 0.17, **0.37** and 1.1 ms.
+- **Fix**: `spans.ts::frameParents` works out, once per scan, the frame each
+  frame sits directly inside; `framesAt` and `ctxAt` bisect for the last frame
+  to open before the place and climb. Every caller gets it — `modeAt`,
+  `legalAt` and `insertionAt` as well as the lint. Frames nest because the
+  lexer's stack makes them; a scan that arrives over the wire is checked while
+  the parents are worked out, and one whose frames do not nest is answered by
+  the old walk.
+- **Fence**: `ksav/app/test/framecost.test.mjs` — frames read per item counted
+  at two sizes, the lint timed against a scan, and both lookups held against the
+  walk at every position of three hundred documents of bracket soup, local and
+  over the wire.
+
+### P4 · the indent view measured the pane inside CodeMirror's content element — fixed
+
+`indent.ts`'s plugin measured the pane's width after every update that moved the
+geometry — every keystroke, every scroll — whether the indent view was on or
+off, and it is off by default. `charsWide` did it by appending a probe span to
+CodeMirror's content element and removing it. CodeMirror watches that element
+for mutations it did not make, takes one for the writer typing, and reads the
+document back out of the DOM from the mutated place to the end to find what
+changed.
+
+- **Measured**, built application, 634 KB, caret mid-document, indent view off:
+  after each keystroke the editor's mutation observer flushed once with records
+  it had not made, 1.9–3.7 ms each, in `applyDOMChange` and `findDiff` — a copy
+  of the document from the screen to its end, compared with itself. It also
+  forced a layout and a second measure pass. After: no flush with records, on
+  or off.
+- **Fix**: nothing is measured while the view is off (`owesMeasure`). While it
+  is on, the probe is a child of the editor's outer element, in the content's
+  own font, and is made once per font rather than once per measurement. In
+  Chromium the two probes agree to the thousandth of a pixel.
+- **Fence**: `ksav/app/test/indent.test.mjs` (when a measurement is owed; where
+  the probe goes, in what font, and how often, against a stand-in editor) and a
+  rule in `ksav/app/test/prohibitions.test.mjs` that nothing in `ksav/app/src`
+  reaches for `.cm-content` by selector or writes into `contentDOM`.
+- **Not fenced**: the observer flush itself, which only a browser can see. It
+  was checked by hand in headless Chromium and is not part of the suite.
+
+### P5 · prose mode worked out every chip's hover text on every keystroke — fixed
+
+Prose mode draws each footnote as a numbered chip whose hover text is the
+note's words, and it makes every chip again on every edit. The words were
+worked out when the chip was made: `plainTextIn` for each of the document's
+4,860 notes, and before that one pass over the document's markup to cut them
+from — for hover texts nobody was looking at, when a screen shows a few dozen
+chips and an edit redraws almost none of them.
+
+- **Measured**, built application, 634 KB, prose mode, by CPU profile:
+  `plainTextIn` 2.0–2.1 ms and `markupOf` 1.1–1.2 ms of every keystroke. After,
+  neither appears; the prose field's share of a keystroke went 10.1 → 8.4 ms
+  and the keystroke's median 18.3 → 17.0 ms (old and new bundles alternately,
+  three runs each). The field alone in node: 12.7 → 10.4 ms at 634 KB and
+  1.5 → 1.1 ms at 78 KB.
+- **Fix**: a chip carries its note's markup and makes the words when it is
+  drawn. Two chips are the same chip when label and markup agree, which is
+  what lets CodeMirror keep a drawn chip standing.
+- **Left**: the first chip drawn from a new version of the document — on a
+  scroll, or when the edited line itself holds a chip that has to be redrawn —
+  still makes the one pass over that version's markup.
+- **Fence**: `ksav/app/test/plaintextcost.test.mjs` — `plaintext.ts` counts its
+  passes over a document's markup, and keystrokes in the prose field make none.
+
+### P6 · one comment made the line directions blank the whole document — fixed
+
+Every line on screen is given a base direction, made again on every edit and
+every scroll. A comment must not decide which way its line reads, so the
+comments are blanked first — and `bidi.ts::withoutComments` blanked them in the
+whole document: `text.split("")`, one string per character, written over and
+joined back, to read a screenful of lines out of the result. With no comment
+in the document that was free, which is why the sefer fixture never showed it.
+With one comment anywhere it was the largest single cost on the typing path.
+
+- **Measured**, built application, source mode, 634 KB with one comment, old
+  and new bundles alternately: a keystroke **16.5 → 8.9 ms**; `lineDecorations`
+  6.9 → 0.15 ms of it. The same again on every scroll. In node the blanking
+  alone was 0.2 ms at 19 KB, 1.0 at 78 KB and 7.8–11.8 at 634 KB; a whole
+  screen of directions is now 0.15 ms at every size.
+- **Fix**: `proseBetween(scan, from, to)` blanks one stretch, finding the
+  comments that reach into it by halving; the directions ask it for each line
+  they read. `withoutComments` is the same function over the whole text.
+- **Fence**: `ksav/app/test/bidicost.test.mjs` — comments read per line
+  counted, ten screens timed against a scan, a stretch held against the long
+  way's text over bracket soup, and a screen's directions held against the long
+  way's.
+
+### P7 · in prose mode the lines above the screen were resolved once per visible range — fixed
+
+A line with no letter in it reads the way the line before it does, so the
+directions for a screen are resolved from two hundred lines above it. Prose
+mode hides each footnote behind a chip and every hidden stretch splits the
+screen: a screenful is about fourteen visible ranges, two lines apart, and each
+was seeded on its own — the same two hundred lines read and resolved fourteen
+times over.
+
+- **Measured**, built application, prose mode, by CPU profile:
+  `lineDecorations` 1.6 ms of every keystroke and every scroll, the same at
+  every document size. After, it is below what the profile lists; the
+  keystroke's median went 16.7 → 15.3 ms at 634 KB.
+- **Fix**: visible ranges within a seed's reach of each other are one run,
+  resolved once, with the lines between them read and not drawn. A range
+  further off — below a fold — starts a run of its own rather than reading the
+  fold.
+- **Changed, deliberately**: a later range in a run is now resolved from
+  further back than two hundred lines above itself. It only matters for a line
+  with no letter in it whose answer lies more than two hundred lines up — a run
+  of letterless lines that long, or the closer of a group opened that far
+  above — where the old answer was already an approximation.
+- **Fence**: `ksav/app/test/bidicost.test.mjs` — lines looked up for a screen
+  in a dozen pieces, and for a piece below a fold.
+
+### P8 · the fold service walked the nodes from the top for every line — fixed
+
+Every collapse goes through one fold service, and the fold gutter asks it about
+each line on screen on every edit and every scroll. A heading answers early. For
+any other line the service looked for a bracketed command on the line by walking
+the scan's nodes from the first one in the document, skipping every node above
+the line. Folding lists by depth asks about every list and item line in the
+document, so that was quadratic. And a line holding a block comment's opener
+copied the document from there to its end to look for the closer.
+
+- **Measured**, in node: a screen of fifty lines 0.94 ms mid-document and
+  1.78 ms at the end of a 634 KB sefer (0.23 and 0.39 at 78 KB); after, 0.013 ms
+  at either end and either size. Every list and item line of the sefer, as
+  fold-by-depth asks: 49.4 ms → 0.6 ms. In the built application the fold
+  markers were 1.0–1.2 ms of a keystroke.
+- **Fix**: the first node on the line is found by halving; the block comment's
+  closer is searched for in the document's shared text.
+- **Fence**: `ksav/app/test/fold.test.mjs` — nodes read and characters copied
+  for a prose line and a list line at the end of a sefer and a prose line at
+  its top, and a block comment's fold; `ksav/app/test/prohibitions.test.mjs`
+  now also forbids `sliceString(…, ….length)`.
+
+### P9, P10 · the isolates and the syntax colours were made for the document and cut to the screen — fixed
+
+Two things are drawn over the text on every edit and every scroll: the bidi
+isolates, which also feed CodeMirror's caret measurement, and the syntax
+colours. Both walked every call and every comment in the document — the
+isolates slicing each call's head to find its direction and sorting the lot —
+and then kept the few that touched the screen.
+
+- **Measured**, built application, 634 KB, by CPU profile: `isolateDecorations`
+  1.13 ms and `highlightDecorations` 0.37–0.39 ms of every keystroke in prose
+  mode (the colours 0.6–0.7 ms in an earlier profile), and the same on every
+  scroll event. After, neither is listed; in node each is 0.009 ms a screen at
+  19 KB and at 634 KB alike. The prose keystroke's median went 14.1 → 13.0 ms.
+- **Fix**: `spans.ts::nodesAcross(scan, from, to)` finds the calls whose extent
+  touches a stretch — a run of the node list, plus the ancestors of the call
+  just before it — and `rangesAcross` does the same for comments. The colours
+  read those. The isolates are still decided by the whole document's rule (a
+  head inside another's is dropped), but the only heads that can reach a
+  stretch or contain one that does belong to those calls, so
+  `isolateSpansAcross` gives the whole document's answer for the stretch.
+  `isolateSpans` is the same function over the whole text.
+- **Fence**: `ksav/app/test/screencost.test.mjs` — calls and comments read for
+  a screen at the end of a sefer, fifty screens timed against a scan, and the
+  calls, comments, isolates and colours of a stretch held against the walk over
+  everything, on a sefer with comments and English in it (whole screens and
+  screens in pieces) and on bracket soup.
+
+### P11 · the spell check of one paragraph asked about the whole document — fixed
+
+The spell check runs when typing pauses and sends the engine the one paragraph
+that changed. `checkableText` was given that paragraph as a window, and the
+window bounded the string it built and nothing before it: `proseRegions`
+painted a mask one byte per character of the document — once per call and per
+bracket group — and read all of it back, to answer for a paragraph.
+
+- **Measured**, in node, scan already made: one paragraph's checkable text
+  0.33 ms at 78 KB and 1.55 ms at 634 KB; after, 0.007 and 0.002 ms. A check of
+  the whole document, which a changed word list asks for, is unchanged (8–11 ms
+  at 634 KB). The built application could not show the paragraph path here: it
+  was run without an engine, and a failed check is retried in full.
+- **Fix**: `proseRegions` takes the window. Only calls, groups and comments
+  whose extent reaches a stretch can decide what is prose inside it, and they
+  are found by `nodesAcross`, `groupsAcross` and `rangesAcross`.
+- **Fence**: `ksav/app/test/spellcost.test.mjs` — entries read for a paragraph
+  at the end of a sefer, a hundred paragraphs timed against a scan, and the
+  regions and text of a stretch held against the whole document's, cut, with
+  comments as prose and without, over a sefer and over bracket soup.
+
+### P12 · the word count listed every word to count them — fixed
+
+The status bar's count is made 200 ms after typing stops. It took the plain
+text and ran `match(/[^\s]+/g)` over it — an array of every word in the sefer,
+made to read its length — and then collapsed the whitespace of a text that
+`plainText` had just collapsed, to measure it.
+
+- **Measured**, in node, on the plain text of the 634 KB sefer (105,138 words):
+  2.75 ms the long way, 0.75 ms counting spaces. In the built application the
+  two regular expressions were 2.7 ms of a 17 ms `countNow`, before the array
+  and its garbage.
+- **Fix**: `plaintext.ts::tallyOf` — the words are the spaces plus one, the
+  characters are the length.
+- **Left**: making the plain text itself, about 9 ms at 634 KB, which is most
+  of what the count still costs a pause.
+- **Fence**: `ksav/app/test/plaintextcost.test.mjs` — the tally held against
+  the long way, and timed against a scan.
+
+## Open
+
+Seen while profiling and not fixed. Each is a pass over a whole version of the
+document, made once per version; none is superlinear.
+
+| # | Finding | Where | Runs | Cost at 634 KB | Why it is open |
+|---|---|---|---|---|---|
+| O1 | The scan itself | `spans.ts::scanUncached` | every keystroke | 4.9 ms | Issue #238, claimed on the `frontends` branch: an incremental scan, or the engine's |
+| O2 | Prose mode rebuilds every decoration | `ksav-lang.ts::proseDecorations` | every keystroke in prose mode | 3 ms beyond the scan | Part of #238: it is a pass over the scan's output |
+| O3 | The structure around the caret is built from the whole document | `structure.ts::structureNear` | every keystroke (the context strip) | 1.25 ms | Part of #238 |
+| O4 | The note index is built whole to ask about one note | `notes.ts::notesIn`, asked by `noteAt` | every keystroke (the context strip) | 1.05 ms | Named in #238 |
+| O5 | CodeMirror walks every widget and hidden range on every update | `@codemirror/state` `RangeSet.compare`, from `heightRelevantDecoChanges` | every keystroke and caret move in prose mode | 0.9–1.1 ms | Upstream: chunks holding point decorations are never skipped, and 6.7.6 is the same. Fewer point decorations in the prose set would shrink it |
+| O6 | The plain text of the whole document, for the count | `plaintext.ts::plainText`, from `countNow` | every pause | 6.5 ms in the application; 5.3 ms in node beyond the scan — the markup ranges 2.0, the text 2.7, the tally 0.6 | Counting without making the text would save about 2 ms of it; the rest needs the count kept per paragraph |
+| O7 | A spell check that failed is retried over the whole document | `spellcheck.ts::runSpellCheck` | every pause, only while the engine cannot be reached and the first whole-document check has never succeeded | 17 ms, and the request carries the document | The whole document is still owed a check, so the region is right; what is missing is a wait between attempts that fail |
+| O8 | The tag index for dimming is made per version | `tagdim.ts::tagsOf` | every keystroke | 0.18 ms in node | One pass over the frames; `spans.ts::frameParents` could serve it |
+| O9 | The lint for notes that are collected and never printed makes several passes over every call | `apparatus.ts::unrendered` — `docLang` 0.8 ms, `sites` and `occurrences` once per rule 1.4, `deferred.ts::callsOf` 0.5 | every pause | 2.6 ms in node, 4.6 ms in the application; 0.32 ms at 79 KB, so linear | Each pass filters all the nodes by name; one index of the nodes by name, kept with the scan, would serve them all |
+
+`AUDIT-perf-and-blocking.md` §A was read again against the code as it stands.
+§A1–§A7 and §A9–§A11 are fixed; §A8's loop is still there, with the reason it
+was kept written beside it. §B, the things that block, was not re-checked here.

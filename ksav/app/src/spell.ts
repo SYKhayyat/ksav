@@ -20,7 +20,7 @@
 import { EditorView, Decoration, ViewPlugin, hoverTooltip } from "@codemirror/view";
 import type { DecorationSet, ViewUpdate } from "@codemirror/view";
 import { StateEffect, StateField } from "@codemirror/state";
-import { scan } from "./spans";
+import { groupsAcross, nodesAcross, rangesAcross, scan } from "./spans";
 
 export interface Misspelling {
   start: number;
@@ -152,13 +152,27 @@ function insideMarks(text: string, c: { from: number; to: number }): { from: num
 export function proseRegions(
   text: string,
   opts: { comments?: boolean } = {},
+  /**
+   * Answer for this stretch only — the same regions, cut to it.
+   *
+   * What is prose at a place is decided by the calls, groups and comments
+   * around it, and those may have begun anywhere above. But only the ones whose
+   * extent reaches the stretch can decide anything inside it, and they are
+   * found rather than walked to (`nodesAcross`, `groupsAcross`). So the check
+   * of one paragraph, which runs on every pause in typing, costs the paragraph:
+   * it used to paint a mask the length of the sefer and read all of it back.
+   */
+  window?: { from: number; to: number },
 ): { from: number; to: number }[] {
+  const lo = Math.max(0, window?.from ?? 0);
+  const hi = Math.min(text.length, window?.to ?? text.length);
+  if (hi <= lo) return [];
   // A mask rather than a list of ranges, because the regions genuinely nest and
   // interleave: a command head can contain a command body which can contain
   // another head. Range arithmetic on that is where the old bug came from.
-  const prose = new Uint8Array(text.length).fill(1);
+  const prose = new Uint8Array(hi - lo).fill(1);
   const paint = (from: number, to: number, v: number) => {
-    for (let i = Math.max(0, from); i < Math.min(text.length, to); i++) prose[i] = v;
+    for (let i = Math.max(lo, from); i < Math.min(hi, to); i++) prose[i - lo] = v;
   };
 
   const doc = scan(text);
@@ -166,10 +180,10 @@ export function proseRegions(
   // what puts the nesting back the right way round: a head inside a body is
   // blanked *after* the body containing it was exposed.
   const events: { at: number; to: number; markup: boolean }[] = [];
-  for (const n of doc.nodes) {
+  for (const n of nodesAcross(doc, lo, hi)) {
     events.push({ at: n.from, to: n.args ? n.args.to + 1 : n.nameTo, markup: true });
   }
-  for (const g of doc.contentGroups) events.push({ at: g.from, to: g.to, markup: false });
+  for (const g of groupsAcross(doc, lo, hi)) events.push({ at: g.from, to: g.to, markup: false });
   // On a tie, expose before blank. A head and a content group share a start
   // offset exactly when the head is the first thing inside the group —
   // `תא[#הדגשה[…]]` — so the group is the container and must be applied first,
@@ -185,7 +199,7 @@ export function proseRegions(
   // reworked, the label on a fold. It does not print, which is why this is off
   // by default and why `scrollmap.ts` — which asks the same function *what
   // prints* — must never turn it on.
-  for (const c of doc.comments) {
+  for (const c of rangesAcross(doc.comments, lo, hi)) {
     paint(c.from, c.to, 0);
     if (!opts.comments) continue;
     // A comment holds prose *and* markup: a commented-out paragraph is the most
@@ -200,8 +214,8 @@ export function proseRegions(
 
   const out: { from: number; to: number }[] = [];
   let from = -1;
-  for (let i = 0; i <= text.length; i++) {
-    if (i < text.length && prose[i]) {
+  for (let i = lo; i <= hi; i++) {
+    if (i < hi && prose[i - lo]) {
       if (from < 0) from = i;
     } else if (from >= 0) {
       out.push({ from, to: i });
@@ -234,13 +248,12 @@ export function checkableText(
    * thread, on a 700 ms timer, while the writer is typing. Half a frame budget
    * on a 200 KB sefer, to produce a paragraph.
    *
-   * The regions are still computed over the whole text, and deliberately: a
-   * paragraph is not a safe boundary to *parse* from — a block comment or an
-   * unclosed bracket spans one — and `spans.scan` is memoised on the text, so
-   * asking the whole document what is prose is nearly free. What was not free is
-   * this function's own second and third passes: an `Array<string>` one entry
-   * per UTF-16 code unit, filled and then joined. Those are what the window
-   * bounds.
+   * The document is still *parsed* whole, and deliberately: a paragraph is not
+   * a safe boundary to parse from — a block comment or an unclosed bracket
+   * spans one — and `spans.scan` is memoised on the text. What the window
+   * bounds is everything done with the parse: `proseRegions` answers for the
+   * window alone, and this function's `Array<string>`, one entry per UTF-16
+   * code unit, is the window's length.
    *
    * Offsets inside the returned string are relative to `window.from`, which is
    * what `runSpellCheck`'s existing splice arithmetic already assumed of the
@@ -248,7 +261,7 @@ export function checkableText(
    */
   window?: { from: number; to: number },
 ): string {
-  const keep = proseRegions(text, opts);
+  const keep = proseRegions(text, opts, window);
   const from = Math.max(0, window?.from ?? 0);
   const to = Math.min(text.length, window?.to ?? text.length);
   const out = new Array<string>(Math.max(0, to - from)).fill(" ");

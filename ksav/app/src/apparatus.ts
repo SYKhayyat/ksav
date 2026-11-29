@@ -39,7 +39,7 @@ import { channelNotesIn, channelsIn, regionsShownIn, showRegionLine } from "./ch
 import { scan as scanDeferred } from "./deferred";
 import { docLang, nameIn, paramIn } from "./mode";
 import { BAND_FAMILY } from "./note-commands";
-import { langOf, scan as scanSpans, type Node } from "./spans";
+import { langOf, nodesNamed, scan as scanSpans, type Node } from "./spans";
 
 /** A collecting command, and the call that renders what it collected. */
 interface Rule {
@@ -107,7 +107,7 @@ export interface Unrendered {
  * offer.
  */
 function occurrences(doc: string, names: string[]): Node[] {
-  return scanSpans(doc).nodes.filter((n) => n.hash && names.includes(n.name));
+  return nodesNamed(scanSpans(doc), names).filter((n) => n.hash);
 }
 
 /** One place a collecting note is written, in either spelling. */
@@ -189,7 +189,12 @@ export function unrendered(doc: string, whenSilent: "he" | "en" = "he"): Unrende
   // diagnosed correctly and then mended in Hebrew. The lint message quotes
   // `fix` too, so deciding the language here is also what makes the sentence on
   // the line and the text the button writes the same string.
-  const lang = docLang(doc, doc.length, whenSilent);
+  //
+  // And only when there is a problem to spell a repair for: which language a
+  // document is written in is a count over every call in it, and a document
+  // with nothing wrong was paying for it on every pause to say so.
+  let spelt: "he" | "en" | null = null;
+  const lang = () => (spelt ??= docLang(doc, doc.length, whenSilent));
   // Channels first, because they are the same failure under the new spelling
   // and the sweep is the point: a channel placed at the end of a section or of
   // the document collects its notes and prints nothing until `#הצג_אזור` is
@@ -207,7 +212,7 @@ export function unrendered(doc: string, whenSilent: "he" | "en" = "he"): Unrende
         from: note.from,
         to: note.to,
         command: note.command,
-        fix: showRegionLine(c.region, lang),
+        fix: showRegionLine(c.region, lang()),
         // The region, not the stream — the same field, because what the fix has
         // to name is "which collection is missing its call" either way.
         stream: c.region,
@@ -224,7 +229,7 @@ export function unrendered(doc: string, whenSilent: "he" | "en" = "he"): Unrende
         (d) => d.from > c.from && (stream === undefined || dumpCovers(doc, d, stream)),
       );
       if (!covered) {
-        out.push({ from: c.from, to: c.to, command: c.command, fix: fixFor(rule, lang), stream });
+        out.push({ from: c.from, to: c.to, command: c.command, fix: fixFor(rule, lang()), stream });
       }
     }
   }

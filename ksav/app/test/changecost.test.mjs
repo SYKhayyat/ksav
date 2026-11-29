@@ -20,111 +20,11 @@
 // thousand random edits, on documents built to make the two ends overlap.
 
 import { check, ok, fakeView } from "./harness.mjs";
+import { meter } from "./costs.mjs";
 import { Text } from "@codemirror/state";
 import { changes, setBaseline } from "../.tmp-test/changes.mjs";
 import { lineHunks } from "../.tmp-test/diff.mjs";
 import { sefer, SEFER_810 } from "../tools/seferfixture.mjs";
-
-/**
- * Count what is read out of any CodeMirror document while this is running.
- *
- * `chars` is text copied out (`sliceString`, and so `toString`), `lines` is
- * lines looked up or iterated, and `lookups` is the part of `lines` that was
- * looked up by number — a walk down the tree each, where a line reached by
- * iterating costs a step. Nested calls are counted once: a branch node
- * answers `sliceString` by asking its children, and `iterLines` walks a cursor
- * of its own making.
- */
-function meter() {
-  const tally = { chars: 0, lines: 0, lookups: 0 };
-  const leaf = Object.getPrototypeOf(Text.of([""]));
-  const node = Object.getPrototypeOf(Text.of(Array.from({ length: 4096 }, () => "")));
-  if (leaf === node) throw new Error("the meter found one Text class where there are two");
-
-  const undo = [];
-  const patch = (proto, name, wrap) => {
-    const real = proto[name];
-    if (typeof real !== "function") throw new Error(`Text has no ${name} to meter`);
-    proto[name] = wrap(real);
-    undo.push(() => {
-      proto[name] = real;
-    });
-  };
-
-  let depth = 0;
-  const copying = (real) =>
-    function (...args) {
-      depth += 1;
-      try {
-        const said = real.apply(this, args);
-        if (depth === 1) tally.chars += said.length;
-        return said;
-      } finally {
-        depth -= 1;
-      }
-    };
-  const looking = (real) =>
-    function (...args) {
-      tally.lines += 1;
-      tally.lookups += 1;
-      return real.apply(this, args);
-    };
-  // A line cursor is built on a range cursor and steps it several times a
-  // line, so a cursor made while another is being made is the first one's
-  // business: only the outermost counts.
-  let making = 0;
-  const walking = (real) =>
-    function (...args) {
-      making += 1;
-      let cursor;
-      try {
-        cursor = real.apply(this, args);
-      } finally {
-        making -= 1;
-      }
-      if (making > 0) return cursor;
-      const next = cursor.next;
-      // A line cursor steps itself again when it lands on a line break.
-      let stepping = 0;
-      cursor.next = function (...a) {
-        stepping += 1;
-        let step;
-        try {
-          step = next.apply(this, a);
-        } finally {
-          stepping -= 1;
-        }
-        if (stepping === 0 && !this.done) {
-          tally.lines += 1;
-          tally.chars += this.value.length;
-        }
-        return step;
-      };
-      return cursor;
-    };
-  const flattening = (real) =>
-    function (...args) {
-      const said = real.apply(this, args);
-      tally.lines += said.length;
-      return said;
-    };
-
-  patch(leaf, "sliceString", copying);
-  patch(node, "sliceString", copying);
-  patch(Text.prototype, "line", looking);
-  patch(Text.prototype, "lineAt", looking);
-  patch(Text.prototype, "iter", walking);
-  patch(Text.prototype, "iterRange", walking);
-  patch(Text.prototype, "iterLines", walking);
-  patch(Text.prototype, "toJSON", flattening);
-
-  return {
-    tally,
-    stop() {
-      for (const put of undo.reverse()) put();
-    },
-  };
-}
 
 /** An editor with the gutter on and the document as its own baseline. */
 function gutterOn(text) {

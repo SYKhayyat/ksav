@@ -1157,7 +1157,7 @@ function foldLabelText(state: EditorState, range: { from: number; to: number }):
     if (cmd) return cmd[1] + " …";
     return "…";
   })();
-  return { label, ...foldLength(state.doc.toString(), range) };
+  return { label, ...foldLength(docTextOf(state.doc), range) };
 }
 
 /** A folded chip's label, and how much it is hiding. */

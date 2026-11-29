@@ -31,38 +31,16 @@
 // as well as around it.
 
 import { check, ok, fakeView } from "./harness.mjs";
+import { counting, quickest, withinScans } from "./costs.mjs";
 import { scan } from "../.tmp-test/spans.mjs";
 import { plainTextIn, plainText } from "../.tmp-test/plaintext.mjs";
 import { proseMode } from "../.tmp-test/ksav-lang.mjs";
 import { sefer } from "../tools/seferfixture.mjs";
 
-/** The quickest of several rounds: noise only ever adds. */
-function quickest(fn, rounds = 5) {
-  let best = Infinity;
-  for (let r = 0; r < rounds; r += 1) {
-    const began = performance.now();
-    fn(r);
-    best = Math.min(best, performance.now() - began);
-  }
-  return best;
-}
-
-/** `check`, for a ratio — so a red one prints the ratio and not `false`. */
-function withinScans(name, cost, oneScan, ceiling) {
-  const scans = cost / oneScan;
-  check(name, scans <= ceiling ? `at most ${ceiling} scans` : `${scans.toFixed(1)} scans`, `at most ${ceiling} scans`);
-}
-
 /** A scan whose comments, calls and groups count every element taken from them. */
 function counted(s) {
   const seen = { reads: 0 };
-  const watch = (list) =>
-    new Proxy(list, {
-      get(target, key, receiver) {
-        if (typeof key === "string" && /^\d+$/.test(key)) seen.reads += 1;
-        return Reflect.get(target, key, receiver);
-      },
-    });
+  const watch = (list) => counting(list, seen);
   return {
     seen,
     scan: { ...s, comments: watch(s.comments), nodes: watch(s.nodes), contentGroups: watch(s.contentGroups) },

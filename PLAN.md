@@ -194,6 +194,59 @@ path, under a comment that said the trim made it affordable.
       answer in its long-way definition (`wordsTheLongWay`), which has to change
       in the same commit — it was written to hold a refactor still, not to
       bless this.
+- [x] **no issue filed yet** — dimming outside the tag copied the document on
+      every keystroke and every caret move. Found by counting what a keystroke
+      copies out of the document in the built application at 634 KB: two
+      documents, where the scan owes one, and one per caret move, where nothing
+      is owed. `tagdim.ts::nestingAt` called `state.doc.toString()` for itself,
+      asked `scan` by that string — so the memo answered by comparing it with
+      the text of every scan it held — filtered all 20,250 frames for the `[`
+      ones, and filtered them again once per dimmed line on screen. The dimming
+      is on by default (`dimOutsideTag: 55`). With the caret in a footnote that
+      was **3.1–4.2 ms** of every keystroke and **3.3–3.6 ms** of every caret
+      move, by CPU profile; outside any tag, 0.4–0.6 ms of each.
+      **Closed**: it reads the document's shared scan (`scanDoc`) and never the
+      text, and the `[` tags of a scan are worked out once and kept with it
+      (`tagsOf`: each tag's parent and depth, one pass over the frames), so the
+      tag around a place is a bisection and a climb. A caret move now copies
+      nothing and reads no frame; a keystroke copies the document once, for the
+      scan. Measured in the built application (headless Chromium, unminified
+      bundle, caret in a footnote, the old and new bundles run alternately):
+      a caret move **5.2 → 1.5 ms** in prose mode and **3.1 → 0.3 ms** in
+      source mode, a keystroke **22.4 → 19.2 ms** and **12.0 → 9.0 ms**
+      (medians, averaged over four runs of each).
+      What the dimming still costs a keystroke is its one pass over the new
+      scan's frames, 0.18 ms in node: linear, and #238's with the rest.
+      The sweep: eight more call sites took a copy of their own — a click in
+      the text and a typed-over tag selection (`tagselect.ts`), a word-motion
+      key (`sourcemotion.ts`), every keystroke while the indent view is on
+      (`indent.ts`), each folded range's label (`ksav-lang.ts`), each
+      background document compiled (`compile.ts`), and `reveal.ts` and
+      `main.ts` once per command. All ask
+      `docTextOf` now, and `app/test/prohibitions.test.mjs` forbids
+      `doc.toString()` in `app/src` anywhere but there.
+      Fenced in `app/test/tagdimcost.test.mjs`: the #244 meter (now shared, in
+      `app/test/costs.mjs`) and a count of the frames read, a hundred caret
+      moves timed against one scan because neither count can see work on a list
+      already taken out of the scan, and the nesting held against its definition
+      written the long way at every position of three hundred documents of
+      bracket soup. Red on the old code in six places; twenty mutants, all
+      red.
+- [ ] **no issue filed yet — needs its own** — the orphan lint is quadratic.
+      `mode.ts::orphanChildren` asks `framesAt(scan, n.from)` for every `פריט`
+      and `תא` in the document, and `framesAt` walks the frame list from the
+      top each time. It runs in `bracket-lint.ts`'s linter, 600 ms after typing
+      stops — not per keystroke — on the main thread: 0.5 ms at 78 KB, 1.9 at
+      157, 7.6 at 317, **30 ms** at 634 KB (five scans' worth) and 125 ms at
+      1.3 MB, in node over the sefer fixture, with the scan already made.
+      To pick up cold: nodes and frames are both in document order, so one walk
+      with a stack of open frames answers every node; or give `spans.ts` the
+      index `tagdim.ts::tagsOf` builds (parent of each frame, found by
+      bisection and a climb) over every frame and not only the `[` ones, and
+      let `framesAt` use it — which also serves `ctxAt` and `modeAt`, the other
+      walks from the top. The resolving test is `tagdimcost.test.mjs`'s shape:
+      frames read per node counted at two sizes, the lint timed against a scan,
+      and the existing orphan cases as the oracle.
 - [ ] **#238** what a keystroke still reads of the whole document, after the two
       above. All of it is the shared scan or a pass over the scan's output, all
       of it linear, none a small fix: it ends when the scan is incremental or in
@@ -208,7 +261,8 @@ path, under a comment that said the trim made it affordable.
       the view plugins 5.3 (`bidi.ts` line directions 1.9 and isolates 1.2, the
       fold markers 1.0, the highlighter 0.6), the context strip's
       `structureNear` 1.7, the note index 1.3 — and **4.5 ms** a caret move,
-      1.9 of it `tagdim.ts::tagDimDecorations`. Growth across 19, 39, 78, 157
+      1.9 of it `tagdim.ts::tagDimDecorations`, which has since been closed
+      under its own entry above. Growth across 19, 39, 78, 157
       and 634 KB is no faster than linear; nothing on this path is superlinear
       any more.
       One member of the class sits outside this issue: the change gutter's

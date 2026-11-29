@@ -112,10 +112,11 @@ export async function run() {
   // removing the early return leaves the answer **identical** and every other
   // assertion here green — a mutation that passed.
   //
-  // What the early return actually buys is not entering `nestingAt` at all, which is
-  // a whole-document `scan()`. So it is measured: off against on, over a document big
-  // enough for the difference to be many times the noise, and asserted as a **ratio**
-  // so no absolute millisecond figure has to hold on somebody else's machine.
+  // What the early return actually buys is not entering `nestingAt` at all, nor the
+  // walk over the lines on screen that follows it. So it is measured: off against on,
+  // over a document big enough for the difference to be many times the noise, and
+  // asserted as a **ratio** so no absolute millisecond figure has to hold on somebody
+  // else's machine. What *on* may cost is `tagdimcost.test.mjs`'s.
   {
     const big = Array.from(
       { length: 400 },
@@ -131,8 +132,8 @@ export async function run() {
     };
     const off = perCall(20, () => tagDimDecorations(view, 0));
     const on = perCall(20, () => tagDimDecorations(view, 0.8));
-    // The floor is 3×. `scan()` over 400 lines is an order of magnitude more work
-    // than the viewport walk being skipped, so a removed early return cannot meet it.
+    // The floor is 3×. Dimming four hundred lines is orders of magnitude more work
+    // than returning an empty set, so a removed early return cannot meet it.
     ok(
       `off is far cheaper than on (\u00d7${(on / off).toFixed(1)})`,
       on / off > 3,

@@ -33,7 +33,7 @@
 //     here. A view that treats the two alike will be wrong on the printed page even
 //     when it looks right on screen.
 
-import { scan } from "./spans";
+import { docTextOf, scan, scanDoc } from "./spans";
 
 /** The dials, as the issue names them. */
 export interface IndentOptions {
@@ -418,10 +418,10 @@ function build(
 ): DecorationSet {
   if (!cfg.on || !width) return Decoration.none;
   const b = new RangeSetBuilder<Decoration>();
-  const doc = state.doc.toString();
+  const doc = docTextOf(state.doc);
   const plan = planIndent(doc, cfg, width);
   const breaksAt = new Set(plan.filter((l) => l.viewBreak).map((l) => l.from));
-  const s = scan(doc);
+  const s = scanDoc(state.doc);
 
   // # One sorted pass, not "blocks first, then padding"
   //

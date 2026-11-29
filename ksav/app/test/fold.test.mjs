@@ -252,6 +252,6 @@ const chip = (doc, from, to) => foldLength(doc, { from, to }).length;
   );
   ok(
     "the chip is built from foldLength, not from a fresh subtraction",
-    /foldLength\(state\.doc\.toString\(\), range\)/u.test(src),
+    /foldLength\(docTextOf\(state\.doc\), range\)/u.test(src),
   );
 }

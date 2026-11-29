@@ -15,6 +15,7 @@ import { t, tf } from "./i18n";
 import { el } from "./dom";
 import { openPanel, closePanel } from "./panels";
 import { printingAnchor } from "./deferred";
+import { docTextOf } from "./spans";
 import { bodyOnScreen } from "./compile";
 import { settings } from "./settings";
 import { currentPages, pageBox } from "./preview";
@@ -63,7 +64,7 @@ export async function revealCursor(opts: { quiet?: boolean; from?: number; ancho
   // marker, was the one thing this could not answer about. `printingAnchor`
   // hands back the prose that marker puts on the page; everywhere else it says
   // nothing and the caret speaks for itself.
-  const head = printingAnchor(runtime.view.state.doc.toString(), raw) ?? raw;
+  const head = printingAnchor(docTextOf(runtime.view.state.doc), raw) ?? raw;
   const line = runtime.view.state.doc.lineAt(head);
   if (!quiet) setStatus(t("revealWorking"));
   const points = await runtime.backend.reveal(

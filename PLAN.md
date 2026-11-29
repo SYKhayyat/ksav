@@ -48,6 +48,36 @@ path, under a comment that said the trim made it affordable.
       edits held against the from-scratch comparison) and the `known` cases in
       `app/test/diff.test.mjs`; red on the old code, where every ceiling on copied
       text breaks, and twelve mutants of the new code each turn it red.
+- [x] **no issue filed yet** — the next one of the same class, found by putting
+      the #244 meter on the editor's whole state stack (`buildExtensions(true)`
+      over the sefer fixture, no view). Prose mode draws every footnote as a
+      chip whose hover text is `spans.ts::plainTextIn(scan, from, to)`, and
+      that walked every comment, call and content group of the **document** to
+      find the markup inside one note — and filtered every group again for
+      every call with an argument list. One edit therefore read the document
+      once per note and grew with the cube of its size: **3.6 ms** at 19 KB,
+      **26 ms** at 39 KB, **197 ms** at 78 KB, **1.5 s** at 157 KB and
+      **97 s** at 634 KB, per keystroke, against 0.01 ms in source mode.
+      **Closed**: the markup of a scan is worked out once and kept with it
+      (`markupOf`), an argument list finds its groups by search, and a range is
+      a search into the merged list. After, at the same five sizes: 0.6, 0.8,
+      1.6, 3.0 and 12.5 ms. Fenced by `app/test/plaintextcost.test.mjs` — a
+      scan whose lists count what is taken from them (600 notes read the markup
+      35,426 times over before, under 8 after), and the words of 1,800 random
+      ranges held against the definition written out the long way.
+- [ ] **#238** what a keystroke still reads of the whole document, after the two
+      above. Measured at 634 KB in prose mode, 12.3 ms in the state stack:
+      the shared scan **5.4 ms** (lex 3.1, assembly 2.1) on one whole-document
+      string copy (649,522 characters, `docTextOf`, made once and shared);
+      the prose pass over every call and the rebuild of every decoration
+      **3.9 ms**; the note chips' words **2.6 ms** (1.5 for the one markup
+      pass, 1.0 for 4,860 strings). Outside the state, on every keystroke *and*
+      every caret move, the context strip's `structureNear` **1.9 ms** beyond
+      the scan. All linear, none a small fix: they end when the scan is
+      incremental or in the engine, which is this issue. Not measured here,
+      because they need a view: the highlighter's pass over every call
+      (`ksav-lang.ts::highlightDecorations`), the two bidi plugins, the
+      overview ruler, the minimap.
 
 ### Three jobs read #228 and #229 backwards, so CI was red without saying why
 

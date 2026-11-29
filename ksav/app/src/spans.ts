@@ -1888,15 +1888,30 @@ export function bodyAt(scan: Scan, pos: number): Group | null {
 // arriving one level up: the scanner was unified and the questions asked *of*
 // the scanner were not.
 
-/** Ranges of `text` that are markup rather than words, merged and sorted. */
-function markupRanges(scan: Scan, from: number, to: number): [number, number][] {
+/**
+ * Every range of a scan's text that is markup rather than words, merged and
+ * sorted.
+ *
+ * Of the whole document, and kept with the scan: finding the markup inside one
+ * range takes a pass over every comment, call and group whatever the range is,
+ * and prose mode asks for the words of each footnote on each edit. All the
+ * markup clipped to a range is the same set as each piece clipped to it, so one
+ * pass serves every range and a range is a search into it.
+ */
+const MARKUP = new WeakMap<Scan, [number, number][]>();
+
+function markupOf(scan: Scan): [number, number][] {
+  const kept = MARKUP.get(scan);
+  if (kept) return kept;
+  const end = scan.text.length;
   const out: [number, number][] = [];
   const add = (a: number, b: number) => {
-    const lo = Math.max(a, from);
-    const hi = Math.min(b, to);
+    const lo = Math.max(a, 0);
+    const hi = Math.min(b, end);
     if (hi > lo) out.push([lo, hi]);
   };
   for (const c of scan.comments) add(c.from, c.to);
+  const groups = scan.contentGroups;
   for (const n of scan.nodes) {
     // The `#` and the name. A bare call inside an argument list has no `#`,
     // and `from` is already its first letter.
@@ -1908,11 +1923,14 @@ function markupRanges(scan: Scan, from: number, to: number): [number, number][] 
     // paren up to the first content group inside it, and the rest is left to
     // the loop below.
     if (n.args) {
-      const inner = scan.contentGroups
-        .filter((g) => g.from > n.args!.from && g.to <= n.args!.to)
-        .sort((a, b) => a.from - b.from);
       let at = n.args.from - 1;
-      for (const g of inner) {
+      // `contentGroups` is in document order, so the groups inside this list
+      // are a run of it that begins at the first one opening after the paren.
+      const open = n.args.from;
+      for (let i = firstIndex(groups.length, (g) => groups[g].from > open); i < groups.length; i++) {
+        const g = groups[i];
+        if (g.from > n.args.to) break;
+        if (g.to > n.args.to) continue;
         add(at, g.from);
         at = g.to;
       }
@@ -1920,7 +1938,7 @@ function markupRanges(scan: Scan, from: number, to: number): [number, number][] 
     }
   }
   // The brackets around every content group, but not what is inside them.
-  for (const g of scan.contentGroups) {
+  for (const g of groups) {
     add(g.from - 1, g.from);
     add(g.to, g.to + 1);
   }
@@ -1931,7 +1949,20 @@ function markupRanges(scan: Scan, from: number, to: number): [number, number][] 
     if (last && r[0] <= last[1]) last[1] = Math.max(last[1], r[1]);
     else merged.push([r[0], r[1]]);
   }
+  MARKUP.set(scan, merged);
   return merged;
+}
+
+/** The first index below `n` at which `past` holds, for a `past` that never goes back to false. */
+function firstIndex(n: number, past: (i: number) => boolean): number {
+  let lo = 0;
+  let hi = n;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (past(mid)) hi = mid;
+    else lo = mid + 1;
+  }
+  return lo;
 }
 
 /**
@@ -1943,15 +1974,18 @@ function markupRanges(scan: Scan, from: number, to: number): [number, number][] 
  * them on the page anyway.
  *
  * `scan` is taken rather than made so a caller that already has one does not pay
- * for a second: the highlighter asks this of every visible footnote body on
- * every viewport change.
+ * for a second: prose mode asks this of every footnote body on every edit.
  */
 export function plainTextIn(scan: Scan, from: number, to: number): string {
+  const markup = markupOf(scan);
+  // Merged ranges do not overlap, so their ends are in order too: the first one
+  // that reaches past `from` is found by halving.
+  const first = firstIndex(markup.length, (i) => markup[i][1] > from);
   let out = "";
   let at = from;
-  for (const [a, b] of markupRanges(scan, from, to)) {
-    out += scan.text.slice(at, a) + " ";
-    at = Math.max(at, b);
+  for (let i = first; i < markup.length && markup[i][0] < to; i++) {
+    out += scan.text.slice(at, Math.max(markup[i][0], from)) + " ";
+    at = Math.max(at, Math.min(markup[i][1], to));
   }
   out += scan.text.slice(at, to);
   return (

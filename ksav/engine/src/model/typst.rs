@@ -6,6 +6,16 @@
 //! another order, comes out as different text that Typst lays out to the same
 //! pages; that is the property `tests/model.rs` checks.
 //!
+//! [`compile`] lays a model out by writing it and compiling what was written.
+//!
+//! # Typst is not the only reader
+//!
+//! The engine reads a body's text itself before Typst lays it out — the
+//! page-foot reserve in `geometry`, the body bands in `bodystream` — and those
+//! readers match text. [`measured_alike`] is what [`super::lower`] asks before
+//! it hands a model back: a body they would read differently rewritten is not
+//! rewritten.
+//!
 //! # Writing text back is the hard part
 //!
 //! [`Inline::Text`] holds characters as they print, so `*` is a star and not
@@ -15,9 +25,26 @@
 //! one place that knows, and the rule it follows is that lowering what it wrote
 //! gives back the same node.
 
+use std::collections::HashSet;
+
 use super::vocab;
-use super::{Block, BlockKind, Flow, Gap, Inline, Measure, Opt, Raw, RawShape, Unit, Value};
+use super::{
+    Block, BlockKind, Document, Flow, Gap, Inline, Measure, Opt, Raw, RawShape, Unit, Value,
+};
+use crate::assets::Assets;
 use crate::escape;
+use crate::{compile_parts, Compiled, Wants};
+
+/// Lay a document out from its model.
+///
+/// The pages are the pages [`compile_parts`] makes of the body the model was
+/// read from — as SVG and as PDF, byte for byte — which is what
+/// `tests/model.rs` holds this to. `assets` are the bytes behind the names in
+/// [`Document::assets`].
+#[must_use]
+pub fn compile(doc: &Document, assets: &Assets, wants: Wants) -> Compiled {
+    compile_parts(&emit(&doc.body), &doc.setup, assets, wants, &HashSet::new())
+}
 
 /// Write a body as Typst markup, for the prelude this engine compiles against.
 #[must_use]
@@ -27,9 +54,60 @@ pub fn emit(flow: &Flow) -> String {
         fresh: true,
         after: After::Nothing,
         open_comment: false,
+        open_line: false,
     };
     w.flow(flow);
     w.out
+}
+
+/// Does the engine read the same things off these two bodies?
+///
+/// Typst is not the only reader of a body. Before anything is laid out the
+/// engine takes, off the text, how much of the page foot the notes will need
+/// (`geometry`), which channels are bands beside the text (`bodystream`),
+/// whether the writer opened `#מסמך` themselves (`lang::prelude`), and whether
+/// the body is one it refuses outright (`shape`). Those readers match text —
+/// a declaration's name is what stands before its first comma — so two bodies
+/// that are one document to Typst can be two to them, and then they are two
+/// sets of pages. [`super::lower`] asks this of what it is about to return.
+#[must_use]
+pub(crate) fn measured_alike(a: &str, b: &str) -> bool {
+    use crate::lang::prelude::{inject_reserve_into_writer_masmer, inline_reserve_cm};
+    if a == b {
+        return true;
+    }
+    // The reserve is `min(fixed + share × sheet, 0.6 × sheet)`, so two that
+    // agree on no sheet and on two sheets too tall to be capped agree on all.
+    let reserve = |body: &str| {
+        [None, Some(1.0e6), Some(2.0e6)]
+            .map(|sheet| crate::geometry::auto_notes_region_cm_scan(body, sheet).to_bits())
+    };
+    let bands = |body: &str| match crate::bodystream::bands_in(body) {
+        Ok(bands) => Ok(bands
+            .iter()
+            .map(|b| {
+                (
+                    b.name.clone(),
+                    b.share.map(f64::to_bits),
+                    b.width_cm.to_bits(),
+                )
+            })
+            .collect::<Vec<_>>()),
+        Err(refused) => Err(refused
+            .iter()
+            .map(|d| d.message.clone())
+            .collect::<Vec<_>>()),
+    };
+    let wrapper = |body: &str| {
+        (
+            inline_reserve_cm(body).map(f64::to_bits),
+            inject_reserve_into_writer_masmer(body, "1cm") != body,
+        )
+    };
+    reserve(a) == reserve(b)
+        && bands(a) == bands(b)
+        && wrapper(a) == wrapper(b)
+        && crate::shape::refusal(a).is_some() == crate::shape::refusal(b).is_some()
 }
 
 /// What was written last, as far as the text after it has to care.
@@ -49,6 +127,12 @@ struct Writer {
     after: After,
     /// A `//` comment is open and has to be ended by a line end.
     open_comment: bool,
+    /// Line markup was written and nothing but comments and white space
+    /// since. An item takes in the lines after it that start past its marker,
+    /// and a comment does not start a line — what follows it does, at the
+    /// column it is in. So white space here is written as a line end, which
+    /// keeps what follows in column 0 and out of the item.
+    open_line: bool,
 }
 
 impl Writer {
@@ -68,7 +152,7 @@ impl Writer {
     fn gap(&mut self, gap: Gap, own_line: bool) {
         match gap {
             Gap::None => return,
-            Gap::Space if own_line || self.open_comment => self.push("\n"),
+            Gap::Space if own_line || self.open_comment || self.open_line => self.push("\n"),
             Gap::Space => self.push(" "),
             Gap::Break => self.push("\n\n"),
         }
@@ -81,10 +165,33 @@ impl Writer {
         // had only white space beside it. A line end and a space are the same
         // thing to Typst, and raw line markup means nothing anywhere else.
         let mut stood_alone = false;
-        for block in &flow.blocks {
+        for (i, block) in flow.blocks.iter().enumerate() {
             let stands_alone = !matches!(block.kind, BlockKind::Paragraph(_));
             self.gap(block.gap, stands_alone || stood_alone);
-            self.block(block);
+            if stands_alone {
+                self.open_line = false;
+            }
+            match &block.kind {
+                BlockKind::Raw(raw) if raw.shape == RawShape::Statement => {
+                    // A statement is ended by a `;` or by its line, and its
+                    // line end is the one line end that is not a space. So it
+                    // is what goes between a statement and something standing
+                    // directly against it, which may be markup that has to
+                    // start a line.
+                    let against = flow.blocks.get(i + 1).is_some_and(|b| b.gap == Gap::None);
+                    self.push(&raw.source);
+                    self.push(if against { "\n" } else { ";" });
+                    self.after = After::Nothing;
+                }
+                BlockKind::Paragraph(inlines) => {
+                    let line_follows = flow.blocks.get(i + 1).is_some_and(|next| {
+                        next.gap == Gap::None
+                            && matches!(&next.kind, BlockKind::Raw(raw) if raw.shape == RawShape::Line)
+                    });
+                    self.inlines(inlines, line_follows);
+                }
+                _ => self.block(block),
+            }
             stood_alone = stands_alone;
         }
         self.gap(flow.tail, stood_alone);
@@ -96,17 +203,19 @@ impl Writer {
         self.fresh = true;
         self.after = After::Nothing;
         self.open_comment = false;
+        self.open_line = false;
         body(self);
         if self.open_comment {
             self.push("\n");
             self.open_comment = false;
         }
+        self.open_line = false;
         self.push("]");
     }
 
     fn block(&mut self, block: &Block) {
         match &block.kind {
-            BlockKind::Paragraph(inlines) => self.inlines(inlines),
+            BlockKind::Paragraph(inlines) => self.inlines(inlines, false),
             BlockKind::Heading(h) => {
                 let mut args = Vec::new();
                 let name = match h.level {
@@ -117,7 +226,7 @@ impl Writer {
                     }
                 };
                 self.call(&name, args, &h.options, true);
-                self.bracketed(|w| w.inlines(&h.body));
+                self.bracketed(|w| w.inlines(&h.body, false));
                 self.after = After::Call;
             }
             BlockKind::List(list) => {
@@ -191,8 +300,23 @@ impl Writer {
         }
     }
 
-    fn inlines(&mut self, inlines: &[Inline]) {
+    /// `line_follows`: line markup stands directly against the end of this
+    /// run. It is line markup only at the start of a line, and comments are
+    /// all that may come between: so the white space before the comments this
+    /// run ends with is the line end.
+    fn inlines(&mut self, inlines: &[Inline], line_follows: bool) {
+        let ending = if line_follows {
+            inlines
+                .iter()
+                .rposition(|inline| !matches!(inline, Inline::Comment(_) | Inline::Space))
+                .map_or(0, |last| last + 1)
+        } else {
+            inlines.len()
+        };
         for (i, inline) in inlines.iter().enumerate() {
+            if !matches!(inline, Inline::Comment(_) | Inline::Space) {
+                self.open_line = false;
+            }
             match inline {
                 Inline::Text(text) => {
                     let before_raw = matches!(
@@ -204,19 +328,23 @@ impl Writer {
                     );
                     self.text(text, before_raw);
                 }
-                Inline::Space => self.gap(Gap::Space, false),
+                Inline::Space => self.gap(Gap::Space, i >= ending),
                 Inline::Quote { double } => {
                     self.push(if *double { "\"" } else { "'" });
                     self.after = After::Nothing;
                 }
                 Inline::Comment(comment) => {
+                    // A comment does not end the start of a line: `/**/= א`
+                    // is a heading.
+                    let fresh = self.fresh;
                     self.push(&comment.source);
+                    self.fresh = fresh;
                     self.open_comment = comment.line;
                     self.after = After::Nothing;
                 }
                 Inline::Marked(m) => {
                     self.call(m.mark.command(), Vec::new(), &m.options, true);
-                    self.bracketed(|w| w.inlines(&m.body));
+                    self.bracketed(|w| w.inlines(&m.body, false));
                     self.after = After::Call;
                 }
                 Inline::Note(n) => {
@@ -256,12 +384,16 @@ impl Writer {
         match raw.shape {
             // The `;` ends the expression whatever comes next, so nothing after
             // it can be read as its continuation.
-            RawShape::Code => {
+            RawShape::Code | RawShape::Statement => {
                 self.push(";");
                 self.after = After::Nothing;
             }
             RawShape::Inline => self.after = After::RawMarkup,
-            RawShape::Line | RawShape::Unparsed => self.after = After::Nothing,
+            RawShape::Line => {
+                self.after = After::Nothing;
+                self.open_line = true;
+            }
+            RawShape::Whole => self.after = After::Nothing,
         }
     }
 

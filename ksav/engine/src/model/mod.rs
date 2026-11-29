@@ -33,6 +33,27 @@
 //! declarations, `#הצג_אזור`, anchors and references, and images. Everything
 //! else — Typst's own markup shorthand, math, code, and every command not in
 //! [`vocab`] — is [`Raw`].
+//!
+//! # What is not taken apart at all
+//!
+//! A body comes back as one [`Raw`] of shape [`RawShape::Whole`], and so is
+//! written back as the text it was, in four cases. Each is a body that means
+//! something by *where its characters stand*, which a model written back from
+//! its fields cannot promise to keep:
+//!
+//! * Typst cannot parse it ([`RawWhy::Syntax`]).
+//! * A list item, numbered item or term starts in the middle of a line and a
+//!   line after it is indented — or stands against a comment — so that which
+//!   lines the item takes in depends on a column.
+//! * A `]` that closes nothing cuts line markup short.
+//! * The engine's own readers of the text — the page-foot reserve, the body
+//!   bands — read the body differently once it is rewritten
+//!   ([`RawWhy::Measured`]).
+//!
+//! # Laying a model out
+//!
+//! [`typst::compile`] is the compile by way of the model, and what it makes is
+//! what [`crate::compile_parts`] makes of the body the model was read from.
 
 mod lower;
 pub mod typst;
@@ -345,15 +366,19 @@ pub struct Raw {
 /// written back beside its neighbours.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RawShape {
-    /// `#…`: a statement or an expression in code. Stored without a closing `;`.
+    /// `#…`: an expression in code. Stored without a closing `;`.
     Code,
+    /// `#let`, `#set`, `#show`, `#import`, `#include`. Stored without a closing
+    /// `;`, and without the line end that closes one written without it: that
+    /// line end is not a space, so it is not a [`Gap`] either.
+    Statement,
     /// Markup that sits in a line: `*strong*`, `$x$`, a label, a link.
     Inline,
     /// Markup that only means what it means at the start of a line: `= …`,
     /// `- …`, `+ …`, `/ …`.
     Line,
-    /// A body Typst could not parse, whole.
-    Unparsed,
+    /// A whole body, kept as one piece and not taken apart.
+    Whole,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -370,6 +395,10 @@ pub enum RawWhy {
     Argument { command: String, what: String },
     /// The body does not parse.
     Syntax,
+    /// The engine measures this body off its text before it is laid out — how
+    /// much page foot its notes need, which channels are bands beside the
+    /// text — and measures it differently written any other way.
+    Measured,
 }
 
 /// What a model is made of: how many of each node, and how much is [`Raw`].

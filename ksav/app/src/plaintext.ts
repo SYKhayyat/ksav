@@ -32,10 +32,23 @@ import type { Scan } from "./spans";
  * pass serves every range and a range is a search into it.
  */
 const MARKUP = new WeakMap<Scan, [number, number][]>();
+let MARKUP_PASSES = 0;
+
+/**
+ * How many times the markup of a whole document has been worked out.
+ *
+ * A counter and not a timing, for the reason `scanMissCount` gives: the useful
+ * boundary is that a path does not make the pass at all, not how long the pass
+ * takes on the machine running the suite. Read by `plaintextcost.test.mjs`.
+ */
+export function markupPassCount(): number {
+  return MARKUP_PASSES;
+}
 
 function markupOf(scan: Scan): [number, number][] {
   const kept = MARKUP.get(scan);
   if (kept) return kept;
+  MARKUP_PASSES++;
   const end = scan.text.length;
   const out: [number, number][] = [];
   const add = (a: number, b: number) => {

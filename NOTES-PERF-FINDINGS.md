@@ -30,7 +30,8 @@ its status now. The plan's line for each is in [`PLAN.md`](PLAN.md) under
 | P1 | Tag dimming copied the document and walked every frame per line on screen | `tagdim.ts::nestingAt` | every keystroke and caret move | 3.1–4.2 ms a keystroke, 3.3–3.6 ms a caret move, caret in a footnote | **fixed** (`5550262`) |
 | P2 | Eight more readers took their own copy of the document | `tagselect.ts`, `sourcemotion.ts`, `indent.ts`, `ksav-lang.ts`, `compile.ts`, `reveal.ts`, `main.ts` | a click, a motion key, a fold, a command | one 649,491-character copy each | **fixed** (`5550262`) |
 | P3 | The orphan lint was quadratic | `mode.ts::orphanChildren`, `spans.ts::framesAt` | every pause | 30 ms; 122 ms at 1.3 MB | **fixed** (`57ba450`) |
-| P4 | The indent view measured the pane inside CodeMirror's content element, on or off | `indent.ts::charsWide` | after every keystroke and scroll | 1.9–3.7 ms after a keystroke, caret mid-document | **fixed** |
+| P4 | The indent view measured the pane inside CodeMirror's content element, on or off | `indent.ts::charsWide` | after every keystroke and scroll | 1.9–3.7 ms after a keystroke, caret mid-document | **fixed** (`252413e`) |
+| P5 | Prose mode worked out every footnote chip's hover text on every keystroke | `ksav-lang.ts::FootnoteWidget` | every keystroke in prose mode | 3.2 ms a keystroke | **fixed** |
 
 ## The findings
 
@@ -111,3 +112,27 @@ changed.
   reaches for `.cm-content` by selector or writes into `contentDOM`.
 - **Not fenced**: the observer flush itself, which only a browser can see. It
   was checked by hand in headless Chromium and is not part of the suite.
+
+### P5 · prose mode worked out every chip's hover text on every keystroke — fixed
+
+Prose mode draws each footnote as a numbered chip whose hover text is the
+note's words, and it makes every chip again on every edit. The words were
+worked out when the chip was made: `plainTextIn` for each of the document's
+4,860 notes, and before that one pass over the document's markup to cut them
+from — for hover texts nobody was looking at, when a screen shows a few dozen
+chips and an edit redraws almost none of them.
+
+- **Measured**, built application, 634 KB, prose mode, by CPU profile:
+  `plainTextIn` 2.0–2.1 ms and `markupOf` 1.1–1.2 ms of every keystroke. After,
+  neither appears; the prose field's share of a keystroke went 10.1 → 8.4 ms
+  and the keystroke's median 18.3 → 17.0 ms (old and new bundles alternately,
+  three runs each). The field alone in node: 12.7 → 10.4 ms at 634 KB and
+  1.5 → 1.1 ms at 78 KB.
+- **Fix**: a chip carries its note's markup and makes the words when it is
+  drawn. Two chips are the same chip when label and markup agree, which is
+  what lets CodeMirror keep a drawn chip standing.
+- **Left**: the first chip drawn from a new version of the document — on a
+  scroll, or when the edited line itself holds a chip that has to be redrawn —
+  still makes the one pass over that version's markup.
+- **Fence**: `ksav/app/test/plaintextcost.test.mjs` — `plaintext.ts` counts its
+  passes over a document's markup, and keystrokes in the prose field make none.

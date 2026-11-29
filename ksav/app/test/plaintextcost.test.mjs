@@ -30,11 +30,11 @@
 // clip it to the range asked about, merge — over ranges that cut through markup
 // as well as around it.
 
-import { check, ok, fakeView } from "./harness.mjs";
+import { check, ok, notOk, fakeView } from "./harness.mjs";
 import { counting, quickest, withinScans } from "./costs.mjs";
 import { scan } from "../.tmp-test/spans.mjs";
-import { plainTextIn, plainText } from "../.tmp-test/plaintext.mjs";
-import { proseMode } from "../.tmp-test/ksav-lang.mjs";
+import { plainTextIn, plainText, markupPassCount } from "../.tmp-test/plaintext.mjs";
+import { proseMode, FootnoteWidget } from "../.tmp-test/ksav-lang.mjs";
 import { sefer } from "../tools/seferfixture.mjs";
 
 /** A scan whose comments, calls and groups count every element taken from them. */
@@ -178,6 +178,80 @@ export function run() {
     const oneScan = quickest((r) => scan(doc + " ".repeat(r + 1)));
     ok("the prose field drew the notes as chips", view.state.field(proseMode).deco.size > 1000);
     withinScans("a keystroke in prose mode costs a few scans of the document", keystroke, oneScan, 10);
+  }
+
+  // ------------------------------------------------ the chips do not ask
+  //
+  // The pass over the notes was fast after the fix above, and it was still made
+  // on every keystroke: prose mode worked out the hover text of every chip in
+  // the document each time it drew them — 2.2 ms a keystroke at 634 KB, and
+  // 1.3 ms more for the markup list those words are cut from — when a screen
+  // shows a few dozen chips and an edit redraws almost none of them. A chip
+  // now carries its note's markup and makes the words when it is drawn, so a
+  // keystroke makes no pass over the document's markup at all. Counted, by the
+  // counter `plaintext.ts` keeps for it.
+  {
+    const view = fakeView(sefer(25), 0, [proseMode]);
+    const before = markupPassCount();
+    const at = view.state.doc.line(40).from + 3;
+    for (let i = 0; i < 5; i += 1) view.dispatch({ changes: { from: at + i, insert: "ב" } });
+    check("five keystrokes in prose mode make no pass over the document's markup", markupPassCount() - before, 0);
+
+    const chips = [];
+    for (const cursor = view.state.field(proseMode).deco.iter(); cursor.value; cursor.next()) {
+      const widget = cursor.value.spec.widget;
+      if (widget instanceof FootnoteWidget) chips.push(widget);
+    }
+    const s = scan(view.text());
+    const bodies = noteBodies(s);
+    check("every note in the document is drawn as a chip", chips.length, bodies.length);
+    const markup = (b) => s.text.slice(b.from, b.to);
+    check("and each chip carries its note's own markup", chips.findIndex((c, i) => c.source !== markup(bodies[i])), -1);
+    check("numbered in order", chips.slice(0, 3).map((c) => c.label), ["1", "2", "3"]);
+    check("still without a pass", markupPassCount() - before, 0);
+
+    // Drawn, a chip says its note's words — and that is where the pass is made.
+    const had = globalThis.document;
+    globalThis.document = { createElement: (tag) => ({ tag }) };
+    try {
+      const drawn = chips[0].toDOM();
+      check("a chip that is drawn carries its label", [drawn.tag, drawn.className, drawn.textContent], ["sup", "pm-fn", "1"]);
+      check("and its note's words on hover", drawn.title, "עיין שם באריכות, 0.0");
+      check("which is the one pass, made for the chip that was drawn", markupPassCount() - before, 1);
+      // Words, not markup: a note with a command in it, drawn.
+      const marked = fakeView("מילה#הערה[ראה #הדגשה[שם] היטב] סוף", 0, [proseMode]);
+      const titles = [];
+      for (const cursor = marked.state.field(proseMode).deco.iter(); cursor.value; cursor.next()) {
+        const widget = cursor.value.spec.widget;
+        if (widget instanceof FootnoteWidget) titles.push([widget.source, widget.toDOM().title]);
+      }
+      check("the markup is carried and the words are shown", titles, [["ראה #הדגשה[שם] היטב", "ראה שם היטב"]]);
+    } finally {
+      if (had === undefined) delete globalThis.document;
+      else globalThis.document = had;
+    }
+    check(
+      "and every chip's words are its note's words",
+      chips.findIndex((c, i) => c.words(c.source) !== plainTextIn(s, bodies[i].from, bodies[i].to)),
+      -1,
+    );
+
+    // Whether a drawn chip may stand is decided by what it carries.
+    const chip = chips[0];
+    ok("a chip is the same chip as one with its label and markup", chip.eq(new FootnoteWidget(chip.label, chip.source)));
+    notOk("and not as one with another label", chip.eq(new FootnoteWidget("7", chip.source)));
+    notOk("nor as one whose note reads differently", chip.eq(new FootnoteWidget(chip.label, chip.source + " ועוד")));
+
+    // A deferred note's marker is the same chip, with the body filed elsewhere.
+    const deferred = fakeView('גוף.#הערה_בשם("א") עוד.\n#גוף_הערה("א")[נדחה #הדגשה[מאוד]]\n', 0, [proseMode]);
+    const marks = [];
+    for (const cursor = deferred.state.field(proseMode).deco.iter(); cursor.value; cursor.next()) {
+      const widget = cursor.value.spec.widget;
+      if (widget instanceof FootnoteWidget) marks.push(widget);
+    }
+    const marker = marks.find((w) => w.source.includes("נדחה"));
+    ok("a deferred note's marker carries the filed body's markup", marker && marker.source === "נדחה #הדגשה[מאוד]");
+    check("and makes its words from it", marker && marker.words(marker.source), "נדחה מאוד");
   }
 
   // ------------------------------------------------ and the words are the words

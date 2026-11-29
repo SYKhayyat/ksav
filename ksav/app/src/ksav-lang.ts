@@ -285,20 +285,34 @@ class TextWidget extends WidgetType {
   }
 }
 
-// A numbered footnote marker chip (the body is hidden in prose mode).
-class FootnoteWidget extends WidgetType {
-  constructor(readonly label: string, readonly title: string) {
+/**
+ * A numbered footnote marker chip (the body is hidden in prose mode).
+ *
+ * `source` is what the hover text is made *from* — the note's own markup — and
+ * `words` makes it, when the chip is drawn. A sefer has thousands of notes and a
+ * screen shows a few dozen chips, and every edit makes every chip again; working
+ * out the words up front was a pass over every note in the document per
+ * keystroke for hover texts nobody was looking at. Two chips are the same chip
+ * when their labels and their sources agree: the words are a function of the
+ * source, so nothing is lost by comparing the cheaper thing.
+ */
+export class FootnoteWidget extends WidgetType {
+  constructor(
+    readonly label: string,
+    readonly source: string,
+    readonly words: (source: string) => string = (said) => said,
+  ) {
     super();
   }
   eq(o: FootnoteWidget) {
-    return o.label === this.label && o.title === this.title;
+    return o.label === this.label && o.source === this.source;
   }
   toDOM() {
     const s = document.createElement("sup");
     s.className = "pm-fn";
     s.textContent = this.label;
     // The note's own text, so a writer can read it without revealing markup.
-    s.title = this.title;
+    s.title = this.words(this.source);
     return s;
   }
 }
@@ -818,10 +832,7 @@ function proseDecorations(state: EditorState): ProseValue {
             from: s.from,
             to: s.to,
             deco: Decoration.replace({
-              widget: new FootnoteWidget(
-                label,
-                body == null ? "?" : plainText(body),
-              ),
+              widget: body == null ? new FootnoteWidget(label, "?") : new FootnoteWidget(label, body, plainText),
             }),
             side: 0,
           });
@@ -843,7 +854,8 @@ function proseDecorations(state: EditorState): ProseValue {
           deco: Decoration.replace({
             widget: new FootnoteWidget(
               noteLabel(kind.scheme, n),
-              plainTextIn(doc, body.from, body.to),
+              text.slice(body.from, body.to),
+              () => plainTextIn(doc, body.from, body.to),
             ),
           }),
           side: 0,

@@ -906,10 +906,13 @@ const RULES = [
     // counting what a keystroke copies out of the document in the built
     // application: two documents, where the scan owes one.
     //
-    // `sliceString(0)` is the same copy under its other name.
+    // `sliceString(0)` is the same copy under its other name, and
+    // `sliceString(from, doc.length)` is most of it: the fold service took
+    // one of those for every block-comment opener on screen, on every edit, to
+    // look for the closer.
     what: "the editor's document is flattened in one place, by docTextOf",
     where: /^ksav\/app\/src\/.*\.ts$/u,
-    match: /[dD]oc\s*\.\s*(?:toString\(\s*\)|sliceString\(\s*0\s*\))/u,
+    match: /[dD]oc\s*\.\s*(?:toString\(\s*\)|sliceString\(\s*0\s*\))|sliceString\([^()]*\.length\s*\)/u,
     allow: ["ksav/app/src/spans.ts"],
   },
   {

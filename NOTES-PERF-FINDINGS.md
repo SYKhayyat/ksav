@@ -32,8 +32,9 @@ its status now. The plan's line for each is in [`PLAN.md`](PLAN.md) under
 | P3 | The orphan lint was quadratic | `mode.ts::orphanChildren`, `spans.ts::framesAt` | every pause | 30 ms; 122 ms at 1.3 MB | **fixed** (`57ba450`) |
 | P4 | The indent view measured the pane inside CodeMirror's content element, on or off | `indent.ts::charsWide` | after every keystroke and scroll | 1.9–3.7 ms after a keystroke, caret mid-document | **fixed** (`252413e`) |
 | P5 | Prose mode worked out every footnote chip's hover text on every keystroke | `ksav-lang.ts::FootnoteWidget` | every keystroke in prose mode | 3.2 ms a keystroke | **fixed** (`a757685`) |
-| P6 | One comment anywhere made the line directions blank the whole document, a character at a time | `bidi.ts::withoutComments` | every keystroke and scroll | 6.9 ms in the application, 7.8–11.8 ms in node | **fixed** |
-| P7 | In prose mode the lines above the screen were resolved once per visible range | `bidi.ts::lineDecorations` | every keystroke and scroll, at any size | 1.6 ms | **fixed** |
+| P6 | One comment anywhere made the line directions blank the whole document, a character at a time | `bidi.ts::withoutComments` | every keystroke and scroll | 6.9 ms in the application, 7.8–11.8 ms in node | **fixed** (`07c493d`) |
+| P7 | In prose mode the lines above the screen were resolved once per visible range | `bidi.ts::lineDecorations` | every keystroke and scroll, at any size | 1.6 ms | **fixed** (`07c493d`) |
+| P8 | The fold service walked the scan's nodes from the top for every line it was asked about | `ksav-lang.ts::ksavFold` | every keystroke and scroll (the fold gutter), and fold-by-depth | 0.9–1.8 ms a screen; 49 ms to fold lists by depth | **fixed** |
 
 ## The findings
 
@@ -186,3 +187,25 @@ times over.
   above — where the old answer was already an approximation.
 - **Fence**: `ksav/app/test/bidicost.test.mjs` — lines looked up for a screen
   in a dozen pieces, and for a piece below a fold.
+
+### P8 · the fold service walked the nodes from the top for every line — fixed
+
+Every collapse goes through one fold service, and the fold gutter asks it about
+each line on screen on every edit and every scroll. A heading answers early. For
+any other line the service looked for a bracketed command on the line by walking
+the scan's nodes from the first one in the document, skipping every node above
+the line. Folding lists by depth asks about every list and item line in the
+document, so that was quadratic. And a line holding a block comment's opener
+copied the document from there to its end to look for the closer.
+
+- **Measured**, in node: a screen of fifty lines 0.94 ms mid-document and
+  1.78 ms at the end of a 634 KB sefer (0.23 and 0.39 at 78 KB); after, 0.013 ms
+  at either end and either size. Every list and item line of the sefer, as
+  fold-by-depth asks: 49.4 ms → 0.6 ms. In the built application the fold
+  markers were 1.0–1.2 ms of a keystroke.
+- **Fix**: the first node on the line is found by halving; the block comment's
+  closer is searched for in the document's shared text.
+- **Fence**: `ksav/app/test/fold.test.mjs` — nodes read and characters copied
+  for a prose line and a list line at the end of a sefer and a prose line at
+  its top, and a block comment's fold; `ksav/app/test/prohibitions.test.mjs`
+  now also forbids `sliceString(…, ….length)`.

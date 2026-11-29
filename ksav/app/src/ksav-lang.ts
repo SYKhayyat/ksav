@@ -1106,10 +1106,13 @@ export const ksavFold = foldService.of((state, lineStart) => {
   // 0b) block comment /* ... */ spanning lines
   const starIdx = text.indexOf("/*");
   if (starIdx >= 0 && text.indexOf("*/", starIdx) < 0) {
-    const rest = doc.sliceString(line.from + starIdx, doc.length);
-    const close = rest.indexOf("*/");
+    // Searched in the document's shared text, from the opener: the gutter asks
+    // this of every line on screen on every edit, and a copy of the document
+    // from here to its end, to search, is a copy per keystroke for as long as
+    // the opener is in view.
+    const close = docTextOf(doc).indexOf("*/", line.from + starIdx);
     if (close >= 0) {
-      const closePos = line.from + starIdx + close + 2;
+      const closePos = close + 2;
       if (closePos > line.to) return { from: line.from + starIdx + 2, to: closePos - 2 };
     }
   }
@@ -1136,8 +1139,21 @@ export const ksavFold = foldService.of((state, lineStart) => {
   }
 
   // 2) multi-line bracketed command fold (first such command on the line)
-  for (const n of s.nodes) {
-    if (n.from < line.from) continue;
+  //
+  // Nodes are in document order, so the first one on this line is found by
+  // halving. Walking to it from the top of the list cost every node above the
+  // line, for every line on screen, on every edit — and for every list in the
+  // document when they are folded by depth.
+  const nodes = s.nodes;
+  let lo = 0;
+  let hi = nodes.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (nodes[mid].from < line.from) lo = mid + 1;
+    else hi = mid;
+  }
+  for (let i = lo; i < nodes.length; i++) {
+    const n = nodes[i];
     if (n.from > line.to) break;
     // The argument list first, then the body: `#רשימה(` folds its items and
     // `#הערה[` folds its prose, and a call with both folds whichever opens first.

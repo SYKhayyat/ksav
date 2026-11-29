@@ -37,8 +37,29 @@ its status now. The plan's line for each is in [`PLAN.md`](PLAN.md) under
 | P8 | The fold service walked the scan's nodes from the top for every line it was asked about | `ksav-lang.ts::ksavFold` | every keystroke and scroll (the fold gutter), and fold-by-depth | 0.9–1.8 ms a screen; 49 ms to fold lists by depth | **fixed** (`f938995`) |
 | P9 | The bidi isolates were worked out for every call in the document and cut to the screen | `bidi.ts::isolateDecorations` | every keystroke and scroll | 1.1 ms | **fixed** (`65e55ce`) |
 | P10 | The syntax colours walked every call and comment in the document and kept the screen's | `ksav-lang.ts::highlightDecorations` | every keystroke and scroll | 0.4–0.6 ms | **fixed** (`65e55ce`) |
-| P11 | The spell check of one paragraph asked which parts of the whole document are prose | `spell.ts::proseRegions` | every pause, 700 ms after typing | 1.5 ms in node | **fixed** |
-| P12 | The word count listed every word in the document to count them | `layout.ts::countNow` | every pause, 200 ms after typing | 2.7 ms in node, more with its garbage | **fixed** |
+| P11 | The spell check of one paragraph asked which parts of the whole document are prose | `spell.ts::proseRegions` | every pause, 700 ms after typing | 1.5 ms in node | **fixed** (`a30b5c6`) |
+| P12 | The word count listed every word in the document to count them | `layout.ts::countNow` | every pause, 200 ms after typing | 2.7 ms in node, more with its garbage | **fixed** (`a30b5c6`) |
+
+## All twelve together
+
+`origin/main` (`19d88d4`) against this branch at `a30b5c6`, the two bundles run
+alternately, 100 keystrokes and 100 caret moves each, 634 KB with one comment
+in the document and the caret in a footnote. Two rounds of each in source mode;
+in prose mode three before and two after. The rounds agree to 0.6 ms.
+
+| | Before | After |
+|---|---|---|
+| A keystroke, prose mode | 28.6–29.2 ms | 12.5–12.7 ms |
+| A keystroke, source mode | 18.8–19.1 ms | 6.5–6.6 ms |
+| A caret move, prose mode | 4.9 ms | 1.3 ms |
+| A caret move, source mode | 3.0–3.1 ms | 0.2–0.3 ms |
+| Copies of the document per keystroke | 2 | 1 |
+| Copies of the document per caret move | 1 | 0 |
+
+What a prose keystroke still costs is the *Open* table's first five rows: the
+scan 5.8 ms, the prose pass over it 3.6, `structureNear` 1.7, the note index 1.4
+and CodeMirror's `RangeSet.compare` 1.3, as a profile over ten keystrokes has
+them.
 
 ## The findings
 
@@ -292,11 +313,11 @@ document, made once per version; none is superlinear.
 | O3 | The structure around the caret is built from the whole document | `structure.ts::structureNear` | every keystroke (the context strip) | 1.25 ms | Part of #238 |
 | O4 | The note index is built whole to ask about one note | `notes.ts::notesIn`, asked by `noteAt` | every keystroke (the context strip) | 1.05 ms | Named in #238 |
 | O5 | CodeMirror walks every widget and hidden range on every update | `@codemirror/state` `RangeSet.compare`, from `heightRelevantDecoChanges` | every keystroke and caret move in prose mode | 0.9–1.1 ms | Upstream: chunks holding point decorations are never skipped, and 6.7.6 is the same. Fewer point decorations in the prose set would shrink it |
-| O6 | The plain text of the whole document, for the count | `plaintext.ts::plainText`, from `countNow` | every pause | about 9 ms | Needs the count kept per paragraph, or made in idle time |
-| O7 | A spell check that failed is retried over the whole document | `spellcheck.ts::runSpellCheck` | every pause while the engine cannot be reached | 17 ms | The dirty region is only cleared by a check that succeeds |
+| O6 | The plain text of the whole document, for the count | `plaintext.ts::plainText`, from `countNow` | every pause | 6.5 ms in the application; 5.3 ms in node beyond the scan — the markup ranges 2.0, the text 2.7, the tally 0.6 | Counting without making the text would save about 2 ms of it; the rest needs the count kept per paragraph |
+| O7 | A spell check that failed is retried over the whole document | `spellcheck.ts::runSpellCheck` | every pause, only while the engine cannot be reached and the first whole-document check has never succeeded | 17 ms, and the request carries the document | The whole document is still owed a check, so the region is right; what is missing is a wait between attempts that fail |
 | O8 | The tag index for dimming is made per version | `tagdim.ts::tagsOf` | every keystroke | 0.18 ms in node | One pass over the frames; `spans.ts::frameParents` could serve it |
+| O9 | The lint for notes that are collected and never printed makes several passes over every call | `apparatus.ts::unrendered` — `docLang` 0.8 ms, `sites` and `occurrences` once per rule 1.4, `deferred.ts::callsOf` 0.5 | every pause | 2.6 ms in node, 4.6 ms in the application; 0.32 ms at 79 KB, so linear | Each pass filters all the nodes by name; one index of the nodes by name, kept with the scan, would serve them all |
 
-`AUDIT-perf-and-blocking.md` §A2, §A3, §A4 and §A11 were looked at again
-against the code as it stands and are fixed; §A8's loop is still there, with
-the reason it was kept written beside it. The rest of that audit was not
-re-checked here.
+`AUDIT-perf-and-blocking.md` §A was read again against the code as it stands.
+§A1–§A7 and §A9–§A11 are fixed; §A8's loop is still there, with the reason it
+was kept written beside it. §B, the things that block, was not re-checked here.

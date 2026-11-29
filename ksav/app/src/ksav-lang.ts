@@ -21,9 +21,8 @@ import {
   TIERS,
   TIER_FAMILY,
 } from "./note-commands";
+import { plainText, plainTextIn } from "./plaintext";
 import {
-  plainText,
-  plainTextIn,
   scan,
   splitArgs,
   topLevelColon,

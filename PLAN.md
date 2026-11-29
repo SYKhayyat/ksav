@@ -51,11 +51,12 @@ path, under a comment that said the trim made it affordable.
 - [x] **no issue filed yet** — the next one of the same class, found by putting
       the #244 meter on the editor's whole state stack (`buildExtensions(true)`
       over the sefer fixture, no view). Prose mode draws every footnote as a
-      chip whose hover text is `spans.ts::plainTextIn(scan, from, to)`, and
-      that walked every comment, call and content group of the **document** to
-      find the markup inside one note — and filtered every group again for
-      every call with an argument list. One edit therefore read the document
-      once per note and grew with the cube of its size: **3.6 ms** at 19 KB,
+      chip whose hover text is `plainTextIn(scan, from, to)` (then in `spans.ts`,
+      now `plaintext.ts`), and that walked every comment, call and content
+      group of the **document** to find the markup inside one note — and
+      filtered every group again for every call with an argument list. One
+      edit therefore read the document once per note and grew with the cube of
+      its size: **3.6 ms** at 19 KB,
       **26 ms** at 39 KB, **197 ms** at 78 KB, **1.5 s** at 157 KB and
       **97 s** at 634 KB, per keystroke, against 0.01 ms in source mode.
       **Closed**: the markup of a scan is worked out once and kept with it
@@ -66,18 +67,27 @@ path, under a comment that said the trim made it affordable.
       35,426 times over before, under 8 after), and the words of 1,800 random
       ranges held against the definition written out the long way.
 - [ ] **#238** what a keystroke still reads of the whole document, after the two
-      above. Measured at 634 KB in prose mode, 12.3 ms in the state stack:
-      the shared scan **5.4 ms** (lex 3.1, assembly 2.1) on one whole-document
-      string copy (649,522 characters, `docTextOf`, made once and shared);
-      the prose pass over every call and the rebuild of every decoration
-      **3.9 ms**; the note chips' words **2.6 ms** (1.5 for the one markup
-      pass, 1.0 for 4,860 strings). Outside the state, on every keystroke *and*
-      every caret move, the context strip's `structureNear` **1.9 ms** beyond
-      the scan. All linear, none a small fix: they end when the scan is
-      incremental or in the engine, which is this issue. Not measured here,
-      because they need a view: the highlighter's pass over every call
-      (`ksav-lang.ts::highlightDecorations`), the two bidi plugins, the
-      overview ruler, the minimap.
+      above. All of it is the shared scan or a pass over the scan's output, all
+      of it linear, none a small fix: it ends when the scan is incremental or in
+      the engine, which is this issue. Measured at 634 KB in prose mode.
+      *The state stack alone* (`buildExtensions(true)` in node): 12.3 ms — the
+      scan **5.4 ms** (lex 3.1, assembly 2.1) on one whole-document string copy
+      (649,522 characters, `docTextOf`, made once and shared), the prose pass
+      and the rebuild of every decoration **3.9 ms**, the note chips' words
+      **2.6 ms**. Source mode copies nothing and looks up 6 lines.
+      *The built application* (headless Chromium, unminified bundle, a CPU
+      profile over 30 dispatches): **20.2 ms** a keystroke — the state 11.7,
+      the view plugins 5.3 (`bidi.ts` line directions 1.9 and isolates 1.2, the
+      fold markers 1.0, the highlighter 0.6), the context strip's
+      `structureNear` 1.7, the note index 1.3 — and **4.5 ms** a caret move,
+      1.9 of it `tagdim.ts::tagDimDecorations`. Growth across 19, 39, 78, 157
+      and 634 KB is no faster than linear; nothing on this path is superlinear
+      any more.
+      One member of the class sits outside this issue and is bounded rather
+      than whole-document: when the document differs from its baseline in two
+      places, the change gutter reads the lines between them on every
+      keystroke (805 lookups for a second difference 800 lines away), up to
+      `diff.ts`'s `MAX_REGION_LINES`.
 
 ### Three jobs read #228 and #229 backwards, so CI was red without saying why
 

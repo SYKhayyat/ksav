@@ -18,7 +18,8 @@
 //   reject a deletion    → unwrap it   (the text stays after all)
 //   resolve a comment    → delete it   (a comment is never part of the text)
 
-import { plainText, scan, type Scan } from "./spans";
+import { plainText } from "./plaintext";
+import { scan, type Scan } from "./spans";
 
 export type MarkKind = "insert" | "delete" | "comment";
 export type Decision = "accept" | "reject";

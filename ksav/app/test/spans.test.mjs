@@ -22,6 +22,7 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 
 import * as spans from "../.tmp-test/spans.mjs";
+import { plainText } from "../.tmp-test/plaintext.mjs";
 import * as lists from "../.tmp-test/lists.mjs";
 import * as headings from "../.tmp-test/headings.mjs";
 import * as tables from "../.tmp-test/table.mjs";
@@ -275,7 +276,7 @@ export async function run() {
     check("both bodies are still content", s.contentGroups.length, 2);
     check(
       "and the words inside the parentheses are prose",
-      spans.plainText(paren).includes(`(רש"י)`),
+      plainText(paren).includes(`(רש"י)`),
       true,
     );
 

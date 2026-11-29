@@ -45,12 +45,14 @@
 // mirror's edit to the primary, because by the time a change has been recorded
 // on the primary it is too late to refuse it in the pane it came from.
 
-import { EditorState, StateEffect, StateField, type ChangeSet, type Extension } from "@codemirror/state";
+import { EditorState, StateEffect, StateField, type ChangeSet, type Extension, type Range } from "@codemirror/state";
 import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view";
 import { headings, sectionAt, sectionEnd, type HeadingInfo } from "./headings";
 import type { LineWindow } from "./preview";
 import { docTextOf, plainText } from "./spans";
 import { pinnedNote } from "./subrange";
+import { notesIn } from "./notes";
+import { notesInScope, sameScope, type Scope } from "./views";
 import { t } from "./i18n";
 
 /** The stretch of source a narrowed pane can see, and what to call it. */
@@ -73,14 +75,33 @@ export interface Span {
    * What the pane is narrowed to: a section (the default), or one note's body.
    *
    * A note's body starts and ends mid-line, so it is hidden with *inline*
-   * ranges where a section uses block ones — see `hidden`.
+   * ranges where a section uses block ones — see `hidden`. A list of notes
+   * (`notesSpan`) is several such bodies, in `pieces`.
    */
-  kind?: "note";
+  kind?: "note" | "notes";
+  /**
+   * A list of notes: the bodies the pane can see and edit, in document order,
+   * each with the header drawn in the gap before it. `from`/`to` are then the
+   * first piece's start and the last one's end.
+   */
+  pieces?: Piece[];
   /**
    * The pinned note is not in the document any more. The pane shows that, and
    * refuses every edit: it never guesses which note was meant.
    */
   gone?: true;
+  /** A list of notes the scope takes none of. Shown, and refuses, like `gone`. */
+  empty?: true;
+}
+
+/** One note's body in a list of notes, and what to call it above it. */
+export interface Piece {
+  from: number;
+  to: number;
+  /** The series and the note's running number in it: `הערה 3`. */
+  label: string;
+  /** Where the note's marker is: what a linked box scrolls to, and from. */
+  marker: number;
 }
 
 /**
@@ -89,12 +110,72 @@ export interface Span {
  * read, never by offset, so it survives any edit that keeps its marker — and
  * comes back when an undo restores one that was deleted.
  */
-export type NarrowTo = number | { note: string };
+export type NarrowTo = number | { note: string } | { notes: Scope };
 
 /** The note-pin id a pane is narrowed to, if it is narrowed to a note. */
 export function narrowedNote(state: EditorState): string | null {
   const at = state.field(narrowAnchor, false);
-  return at !== null && at !== undefined && typeof at === "object" ? at.note : null;
+  return at !== null && at !== undefined && typeof at === "object" && "note" in at ? at.note : null;
+}
+
+/** Two narrowings say the same thing. */
+export function sameNarrow(a: NarrowTo | null, b: NarrowTo | null): boolean {
+  if (a === null || b === null || typeof a === "number" || typeof b === "number") return a === b;
+  if ("note" in a || "note" in b) return "note" in a && "note" in b && a.note === b.note;
+  return sameScope(a.notes, b.notes);
+}
+
+/**
+ * The span of every note a scope takes: their bodies, as pieces.
+ *
+ * A note written inside another note that is also taken is part of its
+ * parent's piece, not a piece of its own — it is already on screen, inside the
+ * text it belongs to, and drawing it twice would be two editable copies of the
+ * same characters. A marker with no body yet has nothing to show. Pieces are in
+ * the order their bodies stand in the file, because that is the order
+ * decorations must be given in; a deferred note's body is at the end of the
+ * file and is shown there.
+ */
+export function notesSpan(doc: string, scope: Scope): Span {
+  const key = JSON.stringify(scope);
+  if (LIST_MEMO && LIST_MEMO.doc === doc && LIST_MEMO.key === key) return LIST_MEMO.span;
+  const all = notesIn(doc);
+  const taken = notesInScope(all, scope, { section: (title) => sectionNamed(doc, title) })
+    .filter((n) => n.hasBody)
+    .sort((a, b) => a.bodyFrom - b.bodyFrom);
+  // The running number of each note in its series, counted over the whole
+  // document in reading order — the number a writer would call it by.
+  const ordinal = new Map<object, number>();
+  const counts = new Map<string, number>();
+  for (const n of all) {
+    const k = counts.get(n.series) ?? 0;
+    counts.set(n.series, k + 1);
+    ordinal.set(n, k + 1);
+  }
+  const pieces: Piece[] = [];
+  for (const n of taken) {
+    const last = pieces[pieces.length - 1];
+    if (last && n.bodyFrom >= last.from && n.bodyTo <= last.to) continue;
+    pieces.push({ from: n.bodyFrom, to: n.bodyTo, marker: n.from, label: `${n.series} ${ordinal.get(n) ?? ""}`.trim() });
+  }
+  const span: Span = pieces.length
+    ? { from: pieces[0].from, to: pieces[pieces.length - 1].to, anchor: pieces[0].from, title: "", kind: "notes", pieces }
+    : { from: 0, to: 0, anchor: 0, title: "", kind: "notes", pieces, empty: true };
+  LIST_MEMO = { doc, key, span };
+  return span;
+}
+
+/**
+ * One slot, keyed on the text's identity and the scope: the decorations, the
+ * atomic ranges and the refusal all ask on the same version of the document.
+ */
+let LIST_MEMO: { doc: string; key: string; span: Span } | null = null;
+
+/** A section by its title, for a scope's `within`. */
+function sectionNamed(doc: string, title: string): { from: number; to: number } | null {
+  const all = headings(doc);
+  const h = all.find((x) => doc.slice(x.bodyFrom, x.bodyTo).trim() === title);
+  return h ? { from: h.from, to: sectionEnd(doc, h, all) } : null;
 }
 
 /** The span of the note pinned with `id`, or the "gone" span. */
@@ -162,7 +243,10 @@ function lineEnd(doc: string, pos: number): number {
  * otherwise would make the last character of every narrowed pane unreachable.
  */
 export function reaches(span: Span, from: number, to: number): boolean {
-  if (span.gone) return true;
+  if (span.gone || span.empty) return true;
+  // A list of notes: inside one of them. An edit that spans two notes would
+  // reach into the text between them, which the pane does not show.
+  if (span.pieces) return !span.pieces.some((p) => from >= p.from && to <= p.to);
   return from < span.from || to > span.to;
 }
 
@@ -190,7 +274,7 @@ export const narrowAnchor = StateField.define<NarrowTo | null>({
   create: () => null,
   update(value, tr) {
     for (const e of tr.effects) if (e.is(setNarrow)) return e.value;
-    // A pin is a name, not a position: nothing to map.
+    // A pin or a scope is a name, not a position: nothing to map.
     if (value === null || typeof value === "object") return value;
     return tr.changes.mapPos(value, -1);
   },
@@ -200,7 +284,9 @@ export const narrowAnchor = StateField.define<NarrowTo | null>({
 export function narrowedTo(state: EditorState): Span | null {
   const at = state.field(narrowAnchor, false);
   if (at === null || at === undefined) return null;
-  if (typeof at === "object") return noteSpan(docTextOf(state.doc), at.note);
+  if (typeof at === "object") {
+    return "note" in at ? noteSpan(docTextOf(state.doc), at.note) : notesSpan(docTextOf(state.doc), at.notes);
+  }
   // `docTextOf` and not `state.doc.toString()`: this runs on every change, and
   // that call allocates the whole sefer as a string each time. The memo is keyed
   // on the `Text` object, which is what makes the scan below free as well.
@@ -221,11 +307,21 @@ function hidden(state: EditorState): DecorationSet {
   const span = narrowedTo(state);
   if (!span) return Decoration.none;
   const len = state.doc.length;
-  if (span.gone) {
+  if (span.gone || span.empty) {
     // The whole document, behind one sentence. A block widget, so an empty
     // document still has somewhere to say it.
-    const gone = { widget: new GoneWidget(), block: true };
+    const gone = { widget: new GoneWidget(span.gone ? "noteBoxGone" : "notesBoxEmpty"), block: true };
     return Decoration.set(len > 0 ? [Decoration.replace(gone).range(0, len)] : [Decoration.widget({ ...gone, side: 1 }).range(0)]);
+  }
+  if (span.pieces) {
+    const out: Range<Decoration>[] = [];
+    let at = 0;
+    for (const p of span.pieces) {
+      gap(state, at, p.from, p.label, out);
+      at = p.to;
+    }
+    gap(state, at, len, null, out);
+    return Decoration.set(out);
   }
   if (span.kind === "note") {
     // Inline ranges: a note's body begins and ends mid-line, where a block
@@ -252,17 +348,76 @@ function hidden(state: EditorState): DecorationSet {
   return Decoration.set(deco);
 }
 
-/** "This note is gone", re-localised with everything else on screen. */
+/**
+ * Hide `[a, b)` in a list of notes, and put the next note's header there.
+ *
+ * Whole lines inside the gap are hidden with one **block** range, and only the
+ * ends of it — the tail of the line the last note ended on, the head of the
+ * line the next one starts on — with inline ones. All inline would be simpler
+ * and wrong: an inline range across a line break joins the two lines into one
+ * visual line, so a list of a thousand notes would be one line a thousand notes
+ * long — drawn whole, with no viewport to virtualise and no line height for the
+ * scroll link to aim at.
+ */
+function gap(state: EditorState, a: number, b: number, label: string | null, out: Range<Decoration>[]): void {
+  if (b <= a && label === null) return;
+  const doc = state.doc;
+  const la = doc.lineAt(a);
+  const lb = doc.lineAt(b);
+  const head = label === null ? null : new HeaderWidget(label);
+  if (la.number === lb.number) {
+    if (b > a) out.push(Decoration.replace(head ? { widget: head } : {}).range(a, b));
+    else if (head) out.push(Decoration.widget({ widget: head, side: -1 }).range(b));
+    return;
+  }
+  // The line the gap starts on: all of it when the gap starts the line.
+  const firstWhole = a === la.from;
+  if (!firstWhole && la.to > a) out.push(Decoration.replace({}).range(a, la.to));
+  const blockFrom = firstWhole ? la.from : la.to + 1;
+  // The line the gap ends on: all of it when the gap is the whole document's tail.
+  const lastWhole = label === null && b === lb.to;
+  const blockTo = lastWhole ? lb.to : lb.from - 1;
+  if (blockTo >= blockFrom) {
+    // A block range with no widget may not be empty; the header is the widget
+    // when there is one, and an empty line kept on screen is the price of none.
+    if (head) out.push(Decoration.replace({ widget: head, block: true }).range(blockFrom, blockTo));
+    else if (blockTo > blockFrom || doc.lineAt(blockFrom).length > 0) out.push(Decoration.replace({ block: true }).range(blockFrom, blockTo));
+  } else if (head) {
+    out.push(Decoration.widget({ widget: head, block: true, side: -1 }).range(lb.from));
+  }
+  if (!lastWhole && b > lb.from) out.push(Decoration.replace({}).range(lb.from, b));
+}
+
+/** "This note is gone" (or "no notes here"), re-localised with everything else on screen. */
 class GoneWidget extends WidgetType {
-  eq(): boolean {
-    return true;
+  constructor(readonly key: string) {
+    super();
+  }
+  eq(other: GoneWidget): boolean {
+    return other.key === this.key;
   }
   toDOM(): HTMLElement {
     const box = document.createElement("div");
     box.className = "note-box-gone";
-    box.setAttribute("data-i18n", "noteBoxGone");
-    box.textContent = t("noteBoxGone");
+    box.setAttribute("data-i18n", this.key);
+    box.textContent = t(this.key);
     return box;
+  }
+}
+
+/** A note's header in a list of notes: where one note ends and the next begins. */
+class HeaderWidget extends WidgetType {
+  constructor(readonly label: string) {
+    super();
+  }
+  eq(other: HeaderWidget): boolean {
+    return other.label === this.label;
+  }
+  toDOM(): HTMLElement {
+    const head = document.createElement("div");
+    head.className = "notes-box-head";
+    head.textContent = this.label;
+    return head;
   }
 }
 
@@ -275,8 +430,40 @@ class GoneWidget extends WidgetType {
  * below, silently does nothing. A hidden range you can still walk into is worse
  * than no hiding at all.
  */
+/**
+ * The leader's caret, in a list of notes: the note it is in is highlighted.
+ *
+ * A position, mapped through every change like the section anchor, because the
+ * leader's caret moves with the text it is in. Set by the scroll link
+ * (`panescroll.followCaretInNotes`), never by this pane's own caret.
+ */
+export const setLeaderCaret = StateEffect.define<number | null>();
+
+export const leaderCaret = StateField.define<number | null>({
+  create: () => null,
+  update(value, tr) {
+    for (const e of tr.effects) if (e.is(setLeaderCaret)) return e.value;
+    return value === null ? null : tr.changes.mapPos(value, 1);
+  },
+});
+
+/** The piece of a list of notes the leader's caret is in, if any. */
+export function caretPiece(span: Span | null, pos: number | null): Piece | null {
+  if (!span?.pieces || pos === null) return null;
+  return span.pieces.find((p) => pos >= p.from && pos <= p.to) ?? null;
+}
+
+function highlighted(state: EditorState): DecorationSet {
+  const p = caretPiece(narrowedTo(state), state.field(leaderCaret, false) ?? null);
+  return p && p.to > p.from ? Decoration.set([Decoration.mark({ class: "notes-box-caret" }).range(p.from, p.to)]) : Decoration.none;
+}
+
 export const narrowing: Extension = [
   narrowAnchor,
+  leaderCaret,
+  // Its own set, and not part of `hidden`: those ranges are atomic, and a
+  // highlighted note must stay editable.
+  EditorView.decorations.compute([narrowAnchor, leaderCaret, "doc"], highlighted),
   // Computed from the state rather than from a view plugin, and that is a
   // requirement rather than a preference: CodeMirror refuses block decorations
   // that replace line breaks when they come from a plugin, because a plugin
@@ -306,5 +493,11 @@ export function lineWindowOf(doc: string, span: Span, file: string | null = null
  * state — narrowed, caret outside — on screen for a frame.
  */
 export function insideSpan(span: Span, head: number): number {
+  // A list of notes: the note the caret is in, or the first one after it, or
+  // the last — never a gap, which is hidden.
+  if (span.pieces?.length) {
+    const p = span.pieces.find((x) => head <= x.to) ?? span.pieces[span.pieces.length - 1];
+    return Math.max(p.from, Math.min(p.to, head));
+  }
   return Math.max(span.from, Math.min(span.to, head));
 }

@@ -18,6 +18,10 @@ import {
   narrowedNote,
   narrowedTo,
   noteSpan,
+  notesSpan,
+  caretPiece,
+  setLeaderCaret,
+  leaderCaret,
   narrowing,
   reaches,
   setNarrow,
@@ -242,5 +246,47 @@ export async function run() {
   check("a gone note is one block that says so", goneRanges, [[0, gone.doc.length, true]]);
   const empty = EditorState.create({ doc: "", extensions: [narrowing] }).update({ effects: setNarrow.of({ note: "n1" }) }).state;
   check("…even in an empty document, where it is a widget at 0", ranges(empty), [[0, 0, true]]);
+
+  // A box that shows a list of notes: the bodies, in file order, each under a
+  // header; an edit inside one body is the writer's, one between them is not.
+  {
+    const LIST = "פתיחה #הערה[ראשונה] אמצע.\nשורה בלי הערות.\nועוד אחת #הערה[שנייה] וסוף.\nשורה אחרונה.";
+    const scope = { part: "notes" };
+    const list = notesSpan(LIST, scope);
+    ok("a list of notes is a notes span", list.kind === "notes" && !list.empty);
+    check("…of every body, in order", list.pieces.map((p) => LIST.slice(p.from, p.to)), ["ראשונה", "שנייה"]);
+    check("…each remembering its marker", list.pieces.map((p) => p.marker), [LIST.indexOf("#הערה[ר"), LIST.indexOf("#הערה[ש")]);
+    ok("…and labelled by series and number", list.pieces[0].label !== list.pieces[1].label && /1$/.test(list.pieces[0].label) && /2$/.test(list.pieces[1].label), list.pieces);
+    check("the same text and scope give the same span", notesSpan(LIST, { part: "notes" }), list);
+    const second = list.pieces[1];
+    notOk("typing inside a body is allowed", reaches(list, second.from + 1, second.from + 1));
+    ok("typing between two bodies is refused", reaches(list, LIST.indexOf("אמצע"), LIST.indexOf("אמצע")));
+    ok("an edit from one body into the next is refused", reaches(list, list.pieces[0].from, second.to));
+    const none = notesSpan("אין כאן הערות.", scope);
+    ok("no notes at all is the empty span", none.empty === true && none.pieces.length === 0);
+    ok("…which refuses every edit", reaches(none, 0, 0));
+
+    const st = EditorState.create({ doc: LIST, extensions: [narrowing] }).update({ effects: setNarrow.of({ notes: scope }) }).state;
+    check("narrowed to the list, the state says so", narrowedTo(st).pieces.length, 2);
+    const blocks = [];
+    for (const d of st.facet(EditorView.decorations)) {
+      if (typeof d === "function") continue;
+      for (const it = d.iter(); it.value; it.next()) if (it.value.spec.block) blocks.push(LIST.slice(it.from, it.to));
+    }
+    // The whole line with no note on it is hidden as a block, so the list is
+    // not one visual line a document long.
+    ok("a whole line between notes is hidden as a block", blocks.some((b) => b.includes("שורה בלי הערות")), blocks);
+    ok("…and so is the tail after the last one", blocks.some((b) => b.includes("שורה אחרונה")), blocks);
+    check("an inside caret stays put", insideSpan(narrowedTo(st), second.from + 1), second.from + 1);
+    check("one between notes goes to the next body", insideSpan(narrowedTo(st), LIST.indexOf("שורה בלי")), second.from);
+
+    // The leader's caret, highlighted in the note it is in, carried by edits.
+    check("the leader's caret picks its piece", caretPiece(list, second.from + 2), second);
+    check("…and none between notes", caretPiece(list, LIST.indexOf("שורה בלי")), null);
+    const lit = st.update({ effects: setLeaderCaret.of(second.from + 2) }).state;
+    const moved = lit.update({ changes: { from: 0, insert: "XX" } }).state;
+    check("the leader's caret moves with text typed above it", moved.field(leaderCaret), second.from + 4);
+    check("…and still picks the same note", moved.doc.sliceString(caretPiece(narrowedTo(moved), moved.field(leaderCaret)).from, caretPiece(narrowedTo(moved), moved.field(leaderCaret)).to), "שנייה");
+  }
 }
 }

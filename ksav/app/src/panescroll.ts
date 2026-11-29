@@ -19,6 +19,8 @@ import { pixelInPage } from "./jump";
 import { bodyOnScreen } from "./compile";
 import { printedPrefix, fractionAtLine, lineAtFraction, anchorFor, worthFollowing, withinBlock, interpolateAcrossLine, spotOfLine, firstInkLine, glideEase, endOfScroller } from "./scrollmap";
 import { docTextOf } from "./spans";
+import { caretPiece, setLeaderCaret, type Span } from "./narrowing";
+import type { EditorView } from "@codemirror/view";
 
 /**
  * Scroll, remembered per pane and optionally tied to a sibling's.
@@ -379,6 +381,33 @@ export function syncLinkedScroll(
   target: HTMLElement,
   dir: -1 | 0 | 1 = 0,
 ) {
+  // A list of notes is not a proportion of anything: its pixels are the bodies
+  // and none of the text between them. Linked to one, the other side is met at
+  // the *note* — the leader's point goes to the first note marked at or after
+  // it, and a note at the top of the list brings its marker to the leader.
+  const listTo = notesListOf(to.id);
+  const listFrom = notesListOf(from.id);
+  if (listTo && !listFrom) {
+    const view = panestate.paneViewOf(to.id)!;
+    const pos = leaderPos(from, top, matchFraction(dir), view.state.doc);
+    const piece = listTo.pieces!.find((p) => p.marker >= pos) ?? listTo.pieces![listTo.pieces!.length - 1];
+    target.scrollTop = clampScroll(pieceTop(view, piece.from) - matchFraction(dir) * target.clientHeight, target);
+    return;
+  }
+  if (listFrom && !listTo) {
+    const view = panestate.paneViewOf(from.id)!;
+    const mp = matchFraction(dir);
+    const at = view.lineBlockAtHeight(top + mp * view.scrollDOM.clientHeight).from;
+    const piece = caretPiece(listFrom, at) ?? listFrom.pieces!.find((p) => p.to >= at) ?? listFrom.pieces![listFrom.pieces!.length - 1];
+    if (panes.drawn(to) === "source") {
+      const toView = panestate.paneViewOf(to.id)!;
+      target.scrollTop = clampScroll(toView.lineBlockAt(piece.marker).top - mp * target.clientHeight, target);
+    } else {
+      const frac = fractionAtLine(printedMap(), view.state.doc.lineAt(piece.marker).number - 1);
+      target.scrollTop = clampScroll(frac * target.scrollHeight - mp * target.clientHeight, target);
+    }
+    return;
+  }
   if (panes.drawn(from) === panes.drawn(to)) {
     const src = panes.drawn(from) === "source" ? panestate.paneViewOf(from.id)!.scrollDOM : panestate.paneHostOf(from.id)!;
     target.scrollTop = (top / Math.max(1, src.scrollHeight)) * target.scrollHeight;
@@ -431,6 +460,55 @@ export function syncLinkedScroll(
     const block = view.lineBlockAt(doc.line(Math.max(1, Math.min(lineNo + 1, doc.lines))).from);
     const sourceY = block.top + within * block.height;
     target.scrollTop = clampScroll(sourceY - mp * target.clientHeight, target);
+  }
+}
+
+/** The list of notes pane `id` shows, or `null` when it shows anything else. */
+function notesListOf(id: string): Span | null {
+  const span = panestate.paneNarrow(id);
+  return span?.kind === "notes" && span.pieces?.length ? span : null;
+}
+
+/** The document position at the match point of a leader scrolled to `top`. */
+function leaderPos(from: panes.Leaf, top: number, mp: number, doc: { lines: number; line(n: number): { from: number } }): number {
+  if (panes.drawn(from) === "source") {
+    const view = panestate.paneViewOf(from.id)!;
+    return view.lineBlockAtHeight(top + mp * view.scrollDOM.clientHeight).from;
+  }
+  const host = panestate.paneHostOf(from.id)!;
+  const lineNo = lineAtFraction(printedMap(), (top + mp * host.clientHeight) / Math.max(1, host.scrollHeight));
+  return doc.line(Math.max(1, Math.min(lineNo + 1, doc.lines))).from;
+}
+
+/**
+ * Where a note's header begins in a list of notes. The header is drawn in the
+ * gap just before the body, so the block holding the position before the body
+ * is the header's — the whole-line widget, or the line both share.
+ */
+function pieceTop(view: EditorView, from: number): number {
+  return view.lineBlockAt(Math.max(0, from - 1)).top;
+}
+
+/**
+ * Tell every list of notes following `leader` where the leader's caret is, so
+ * the note it is in is highlighted there — and, when the caret moved without
+ * typing, bring that note into view.
+ */
+export function followCaretInNotes(leader: EditorView, scroll: boolean): void {
+  const id = [...panestate.paneViewEntries()].find(([, v]) => v === leader)?.[0];
+  if (!id) return;
+  const head = leader.state.selection.main.head;
+  for (const f of panes.followers(panestate.paneTree, id)) {
+    const list = notesListOf(f.id);
+    const view = panestate.paneViewOf(f.id);
+    if (!list || !view) continue;
+    view.dispatch({ effects: setLeaderCaret.of(head) });
+    const piece = scroll ? caretPiece(list, head) : null;
+    if (!piece || settings.followCaret === false) continue;
+    const y = clampScroll(pieceTop(view, piece.from) - matchFraction() * view.scrollDOM.clientHeight, view.scrollDOM);
+    scrollFloor = { pane: "caret", until: performance.now() + SCROLL_FLOOR_MS };
+    scrollWritten.set(f.id, y);
+    view.scrollDOM.scrollTop = y;
   }
 }
 

@@ -419,7 +419,9 @@ export function previewWindowOf(pane: panes.Leaf): { win: LineWindow; title: str
   if (!beside) return null;
   const v = paneViews.get(beside.id);
   const span = v ? narrowedTo(v.state) : null;
-  if (!v || !span) return null;
+  // A note, or a list of notes, has no pages of its own: a preview beside a
+  // note box shows the sefer, and the scroll link keeps it at the note.
+  if (!v || !span || span.kind) return null;
   const win = lineWindowOf(docTextOf(v.state.doc), span);
   const shift = preambleOffset();
   return {

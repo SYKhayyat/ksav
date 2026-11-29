@@ -41,7 +41,7 @@
 // chosen rather than arrived at.
 
 import { registerBuiltins } from "./views-builtin";
-import { linkRefusal, onePinned, viewRefusal, UNLINKED, type Link, type LinkMode, type Refusal, type View } from "./views";
+import { linkRefusal, notesList, onePinned, viewRefusal, UNLINKED, type Link, type LinkMode, type Refusal, type View } from "./views";
 
 /**
  * What draws a view today: one of the five renderers the window has.
@@ -81,9 +81,9 @@ export function rendererOf(view: View): Renderer | null {
   // a view the notes list can show yet.
   if (viewRefusal(view)) return null;
   const { part } = view.scope;
-  // A pinned note is a source box narrowed to that note (`narrowing.noteSpan`),
-  // in either mode.
-  const note = onePinned(view.scope) !== null;
+  // A pinned note, or a list of notes, is a source box narrowed to their
+  // bodies (`narrowing.noteSpan`, `narrowing.notesSpan`), in either mode.
+  const note = onePinned(view.scope) !== null || notesList(view.scope);
   if (view.mode === "source") return part === "file" || note ? "source" : null;
   // The writer is a source editor drawn as prose: the same box, the same one
   // history, a different drawing (`compartments.proseOrRaw("writer")`).

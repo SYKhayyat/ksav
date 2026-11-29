@@ -58,7 +58,8 @@ export async function run() {
     check("depth 0 is not a depth", r({ scope: { part: "notes", depth: 0 }, mode: "outline" }), "view.badDepth");
     check("an upside-down depth range is not one", r({ scope: { part: "notes", depth: [3, 2] }, mode: "outline" }), "view.badDepth");
     check("the notes list is an outline over the notes", r({ scope: { part: "notes" }, mode: "outline" }), null);
-    check("what is designed but not built says so", r({ scope: { part: "notes", depth: 2 }, mode: "source" }), "view.notYet");
+    for (const m of ["source", "writer"]) check(`a list of notes opens in ${m}`, r({ scope: { part: "notes", depth: 2 }, mode: m }), null);
+    check("what is designed but not built says so", r({ scope: { part: "notes", under: "caret" }, mode: "source" }), "view.notYet");
   }
 
   // ------------------------------------------------------------ links

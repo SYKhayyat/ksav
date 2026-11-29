@@ -312,6 +312,17 @@ export function onePinned(scope: Scope): string | null {
   return scope.series === undefined && scope.depth === undefined && scope.within === undefined ? u : null;
 }
 
+/**
+ * Whether a scope is a list of notes a source box can be narrowed to: a notes
+ * scope that is not one pin (`onePinned`) and does not follow a caret.
+ *
+ * `under: "caret"` is a list too, but whose caret is a link's question, and
+ * links that answer it are step 7's.
+ */
+export function notesList(scope: Scope): boolean {
+  return scope.part === "notes" && onePinned(scope) === null && scope.under !== "caret";
+}
+
 // ------------------------------------------------------------------ scope evaluation
 
 /** What a notes scope needs from outside the scope itself. */

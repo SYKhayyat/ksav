@@ -418,6 +418,11 @@ main { flex: 1; display: flex; min-height: 0; direction: ltr; }
 /* A note box whose note was deleted says so in the box, where the writer is
    looking, and in nothing louder: an undo brings the note back. */
 .note-box-gone { color: var(--muted); font-style: italic; padding: 1em; text-align: center; }
+/* A note's header in a list of notes: its own line, so each note reads as a row. */
+.notes-box-head { display: block; color: var(--muted); font-size: .85em; border-top: 1px solid var(--border, #8884); margin-top: .4em; padding-top: .2em; user-select: none; }
+.notes-box-head:first-child { border-top: none; margin-top: 0; }
+/* The note the leader's caret is in (the scroll link, Q4). */
+.notes-box-caret { background: var(--hl, #ffd70033); }
 
 /* A greyed control must also be an unclickable one. `opacity: .4` alone said
    "you cannot press this" and let you press it — see `iconBtn`, which now sets

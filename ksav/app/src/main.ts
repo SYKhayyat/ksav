@@ -81,7 +81,7 @@ import { scanForBackend } from "./scanmemo";
 import { applyPreview, drawCurrentInto } from "./preview";
 import { sourceViews, toEveryPane, wirePanes } from "./panestate";
 import { renderPanes, refreshPaneHeads } from "./panehost";
-import { invalidateScrollMap, followCaretInPreview } from "./panescroll";
+import { invalidateScrollMap, followCaretInPreview, followCaretInNotes } from "./panescroll";
 import { refreshPanes } from "./tabstrip";
 import * as keymodes from "./keymodes";
 import { troubleSaid } from "./diagnostics";
@@ -310,8 +310,8 @@ function makeState(body: string, prose: boolean | "writer", at?: number): Editor
       // The caret moved and the text did not — an arrow key, a click, a jump.
       // Bring the preview to it. Not on `docChanged`: typing moves the caret
       // every keystroke, and the compile-and-follow already handles that; doing
-      // it here too would fight the writer's own scroll.
-      if (u.selectionSet && !u.docChanged) followCaretInPreview();
+      // it here too would fight the writer's own scroll. A list of notes beside lights the caret's note.
+      if (u.selectionSet) { if (!u.docChanged) followCaretInPreview(); followCaretInNotes(u.view, !u.docChanged); }
       // The recorder's other half: what the writer typed. Read off the
       // transaction rather than off keydown, so an IME, a paste and a nikud
       // button all record as the text they produced rather than as the keys

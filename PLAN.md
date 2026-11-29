@@ -65,7 +65,11 @@ path, under a comment that said the trim made it affordable.
       1.6, 3.0 and 12.5 ms. Fenced by `app/test/plaintextcost.test.mjs` — a
       scan whose lists count what is taken from them (600 notes read the markup
       35,426 times over before, under 8 after), and the words of 1,800 random
-      ranges held against the definition written out the long way.
+      ranges held against the definition written out the long way. The count
+      cannot see inside the merged list it builds — walking that list from the
+      top for every note left it green — so a pass over 40,000 notes and a
+      keystroke in the prose field are also timed against a scan of the same
+      document (about 2 scans each; the ceiling is 10; broken, 70 and 350).
 - [x] **no issue filed yet** — two small edits far apart were drawn as one
       changed region covering everything between them. `diff.ts` refused any
       middle of more than 2,000 lines (`MAX_REGION_LINES`) and answered "all of

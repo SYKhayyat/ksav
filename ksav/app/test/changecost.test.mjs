@@ -172,8 +172,13 @@ export function run() {
   {
     const view = gutterOn(big);
     const at = view.state.doc.line(9000).from;
+    const baselineLines = view.state.field(changes).baselineLines;
 
     const first = costOf(view, { changes: { from: at, insert: "א" } });
+    // The meter watches the document. The other side of the comparison is a
+    // string, which it cannot watch — so that half is held by identity: the
+    // baseline's lines after a keystroke are the ones made when it landed.
+    check("the baseline is not split again by a keystroke", view.state.field(changes).baselineLines === baselineLines, true);
     atMost("the first keystroke copies almost none of a 634 KB sefer", first.chars, CHARS);
     atMost("and reads almost none of its 18,144 lines", first.lines, LINES);
     check("and marks the line it was on", view.state.field(changes).hunks, [

@@ -29,7 +29,7 @@ import { jumpTo } from "./runtime";
 import { contextBar } from "./contextbar";
 import { openPanel, togglePanel, panelHead, panelLede, overlayPanel, isPanelOpen, localise, rebuildOpenPanels } from "./panels";
 import { docTextOf } from "./spans";
-import { plainText } from "./plaintext";
+import { countsOf } from "./plaintext";
 import { settings, saveSettings } from "./settings";
 import * as save from "./save";
 import { scheduleCompile, compileNow } from "./compile";
@@ -55,9 +55,7 @@ import type { Settings } from "./settings";
 function countNow() {
   const el = document.getElementById("wordcount");
   if (!el || !runtime.view) return;
-  const text = plainText(docTextOf(runtime.view.state.doc));
-  const words = (text.match(/[^\s]+/g) || []).length;
-  const chars = text.replace(/\s+/g, " ").trim().length;
+  const { words, chars } = countsOf(docTextOf(runtime.view.state.doc));
   el.textContent = `${words} ${t("words")} · ${chars} ${t("chars")}`;
 }
 

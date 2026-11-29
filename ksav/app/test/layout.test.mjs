@@ -80,5 +80,6 @@ export async function run() {
   // (1.9 ms/keystroke at 64 KB). A debounce that lost its timer would still
   // count correctly, just on every keystroke, so the timer is what is fenced.
   ok("the word count is debounced", /setTimeout\(countNow/.test(LAYOUT));
+  ok("and is read off the plain text, not off a list of its words", /countsOf\(docTextOf\(/.test(LAYOUT) && !/\.match\(\/\[\^\\s\]/.test(LAYOUT));
   ok("...by a cleared timer", /clearTimeout\(countTimer\)/.test(LAYOUT));
 }

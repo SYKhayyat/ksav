@@ -1799,6 +1799,34 @@ export function nodesAcross(scan: Scan, from: number, to: number): Node[] {
   return out;
 }
 
+/**
+ * Every `[…]` group whose contents touch `[from, to]`, in document order.
+ *
+ * Groups nest, so — like calls — they are a run of the list that begins inside
+ * the stretch, plus the groups already open where it begins. Those are the `[`
+ * frames around `from`, and a frame that closes is one group.
+ */
+export function groupsAcross(scan: Scan, from: number, to: number): Group[] {
+  const groups = scan.contentGroups;
+  // The first group that begins at or after `from`.
+  let lo = 0;
+  let hi = groups.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (groups[mid].from < from) lo = mid + 1;
+    else hi = mid;
+  }
+  const out: Group[] = [];
+  for (const f of framesAt(scan, from)) {
+    // `open + 1 < from`: one that begins exactly at `from` is in the run below.
+    if (scan.text.charCodeAt(f.open) === 0x5b /* [ */ && f.open + 1 < from && scan.closes.get(f.open) === f.close) {
+      out.push({ from: f.open + 1, to: f.close });
+    }
+  }
+  for (let i = lo; i < groups.length && groups[i].from <= to; i++) out.push(groups[i]);
+  return out;
+}
+
 /** Every one of `ranges` — in order, not overlapping — that touches `[from, to]`. */
 export function rangesAcross<T extends { from: number; to: number }>(ranges: T[], from: number, to: number): T[] {
   // The first range that ends at or after `from`.

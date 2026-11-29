@@ -148,3 +148,29 @@ export function plainTextIn(scan: Scan, from: number, to: number): string {
 export function plainText(text: string): string {
   return plainTextIn(scan(text), 0, text.length);
 }
+
+/**
+ * How many words and characters a document would print.
+ *
+ * Counted off the plain text without making anything of it — see `tallyOf`.
+ */
+export function countsOf(text: string): { words: number; chars: number } {
+  return tallyOf(plainText(text));
+}
+
+/**
+ * The words and characters of a text `plainText` made.
+ *
+ * `plainTextIn` ends by collapsing every run of whitespace to one space and
+ * trimming, so the words are the spaces plus one and the characters are the
+ * length — which is what the status bar's count always meant, said without a
+ * list of every word in the sefer (a hundred thousand strings, made to be
+ * counted and dropped) and a second collapse of whitespace that had none left
+ * to collapse.
+ */
+export function tallyOf(plain: string): { words: number; chars: number } {
+  if (!plain) return { words: 0, chars: 0 };
+  let words = 1;
+  for (let i = 0; i < plain.length; i++) if (plain.charCodeAt(i) === 0x20) words++;
+  return { words, chars: plain.length };
+}

@@ -35,8 +35,10 @@ its status now. The plan's line for each is in [`PLAN.md`](PLAN.md) under
 | P6 | One comment anywhere made the line directions blank the whole document, a character at a time | `bidi.ts::withoutComments` | every keystroke and scroll | 6.9 ms in the application, 7.8–11.8 ms in node | **fixed** (`07c493d`) |
 | P7 | In prose mode the lines above the screen were resolved once per visible range | `bidi.ts::lineDecorations` | every keystroke and scroll, at any size | 1.6 ms | **fixed** (`07c493d`) |
 | P8 | The fold service walked the scan's nodes from the top for every line it was asked about | `ksav-lang.ts::ksavFold` | every keystroke and scroll (the fold gutter), and fold-by-depth | 0.9–1.8 ms a screen; 49 ms to fold lists by depth | **fixed** (`f938995`) |
-| P9 | The bidi isolates were worked out for every call in the document and cut to the screen | `bidi.ts::isolateDecorations` | every keystroke and scroll | 1.1 ms | **fixed** |
-| P10 | The syntax colours walked every call and comment in the document and kept the screen's | `ksav-lang.ts::highlightDecorations` | every keystroke and scroll | 0.4–0.6 ms | **fixed** |
+| P9 | The bidi isolates were worked out for every call in the document and cut to the screen | `bidi.ts::isolateDecorations` | every keystroke and scroll | 1.1 ms | **fixed** (`65e55ce`) |
+| P10 | The syntax colours walked every call and comment in the document and kept the screen's | `ksav-lang.ts::highlightDecorations` | every keystroke and scroll | 0.4–0.6 ms | **fixed** (`65e55ce`) |
+| P11 | The spell check of one paragraph asked which parts of the whole document are prose | `spell.ts::proseRegions` | every pause, 700 ms after typing | 1.5 ms in node | **fixed** |
+| P12 | The word count listed every word in the document to count them | `layout.ts::countNow` | every pause, 200 ms after typing | 2.7 ms in node, more with its garbage | **fixed** |
 
 ## The findings
 
@@ -238,3 +240,63 @@ and then kept the few that touched the screen.
   calls, comments, isolates and colours of a stretch held against the walk over
   everything, on a sefer with comments and English in it (whole screens and
   screens in pieces) and on bracket soup.
+
+### P11 · the spell check of one paragraph asked about the whole document — fixed
+
+The spell check runs when typing pauses and sends the engine the one paragraph
+that changed. `checkableText` was given that paragraph as a window, and the
+window bounded the string it built and nothing before it: `proseRegions`
+painted a mask one byte per character of the document — once per call and per
+bracket group — and read all of it back, to answer for a paragraph.
+
+- **Measured**, in node, scan already made: one paragraph's checkable text
+  0.33 ms at 78 KB and 1.55 ms at 634 KB; after, 0.007 and 0.002 ms. A check of
+  the whole document, which a changed word list asks for, is unchanged (8–11 ms
+  at 634 KB). The built application could not show the paragraph path here: it
+  was run without an engine, and a failed check is retried in full.
+- **Fix**: `proseRegions` takes the window. Only calls, groups and comments
+  whose extent reaches a stretch can decide what is prose inside it, and they
+  are found by `nodesAcross`, `groupsAcross` and `rangesAcross`.
+- **Fence**: `ksav/app/test/spellcost.test.mjs` — entries read for a paragraph
+  at the end of a sefer, a hundred paragraphs timed against a scan, and the
+  regions and text of a stretch held against the whole document's, cut, with
+  comments as prose and without, over a sefer and over bracket soup.
+
+### P12 · the word count listed every word to count them — fixed
+
+The status bar's count is made 200 ms after typing stops. It took the plain
+text and ran `match(/[^\s]+/g)` over it — an array of every word in the sefer,
+made to read its length — and then collapsed the whitespace of a text that
+`plainText` had just collapsed, to measure it.
+
+- **Measured**, in node, on the plain text of the 634 KB sefer (105,138 words):
+  2.75 ms the long way, 0.75 ms counting spaces. In the built application the
+  two regular expressions were 2.7 ms of a 17 ms `countNow`, before the array
+  and its garbage.
+- **Fix**: `plaintext.ts::tallyOf` — the words are the spaces plus one, the
+  characters are the length.
+- **Left**: making the plain text itself, about 9 ms at 634 KB, which is most
+  of what the count still costs a pause.
+- **Fence**: `ksav/app/test/plaintextcost.test.mjs` — the tally held against
+  the long way, and timed against a scan.
+
+## Open
+
+Seen while profiling and not fixed. Each is a pass over a whole version of the
+document, made once per version; none is superlinear.
+
+| # | Finding | Where | Runs | Cost at 634 KB | Why it is open |
+|---|---|---|---|---|---|
+| O1 | The scan itself | `spans.ts::scanUncached` | every keystroke | 4.9 ms | Issue #238, claimed on the `frontends` branch: an incremental scan, or the engine's |
+| O2 | Prose mode rebuilds every decoration | `ksav-lang.ts::proseDecorations` | every keystroke in prose mode | 3 ms beyond the scan | Part of #238: it is a pass over the scan's output |
+| O3 | The structure around the caret is built from the whole document | `structure.ts::structureNear` | every keystroke (the context strip) | 1.25 ms | Part of #238 |
+| O4 | The note index is built whole to ask about one note | `notes.ts::notesIn`, asked by `noteAt` | every keystroke (the context strip) | 1.05 ms | Named in #238 |
+| O5 | CodeMirror walks every widget and hidden range on every update | `@codemirror/state` `RangeSet.compare`, from `heightRelevantDecoChanges` | every keystroke and caret move in prose mode | 0.9–1.1 ms | Upstream: chunks holding point decorations are never skipped, and 6.7.6 is the same. Fewer point decorations in the prose set would shrink it |
+| O6 | The plain text of the whole document, for the count | `plaintext.ts::plainText`, from `countNow` | every pause | about 9 ms | Needs the count kept per paragraph, or made in idle time |
+| O7 | A spell check that failed is retried over the whole document | `spellcheck.ts::runSpellCheck` | every pause while the engine cannot be reached | 17 ms | The dirty region is only cleared by a check that succeeds |
+| O8 | The tag index for dimming is made per version | `tagdim.ts::tagsOf` | every keystroke | 0.18 ms in node | One pass over the frames; `spans.ts::frameParents` could serve it |
+
+`AUDIT-perf-and-blocking.md` §A2, §A3, §A4 and §A11 were looked at again
+against the code as it stands and are fixed; §A8's loop is still there, with
+the reason it was kept written beside it. The rest of that audit was not
+re-checked here.

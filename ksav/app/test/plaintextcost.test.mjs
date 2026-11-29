@@ -31,9 +31,9 @@
 // as well as around it.
 
 import { check, ok, notOk, fakeView } from "./harness.mjs";
-import { counting, quickest, withinScans } from "./costs.mjs";
+import { atMost, counting, quickest, withinScans } from "./costs.mjs";
 import { scan } from "../.tmp-test/spans.mjs";
-import { plainTextIn, plainText, markupPassCount } from "../.tmp-test/plaintext.mjs";
+import { plainTextIn, plainText, countsOf, tallyOf, markupPassCount } from "../.tmp-test/plaintext.mjs";
 import { proseMode, FootnoteWidget } from "../.tmp-test/ksav-lang.mjs";
 import { sefer } from "../tools/seferfixture.mjs";
 
@@ -252,6 +252,43 @@ export function run() {
     const marker = marks.find((w) => w.source.includes("נדחה"));
     ok("a deferred note's marker carries the filed body's markup", marker && marker.source === "נדחה #הדגשה[מאוד]");
     check("and makes its words from it", marker && marker.words(marker.source), "נדחה מאוד");
+  }
+
+  // ------------------------------------------------ the count
+  //
+  // The status bar's word count is made a fifth of a second after typing stops.
+  // It listed every word in the sefer to learn how many there were — a hundred
+  // thousand strings, made and dropped — and collapsed the whitespace of a text
+  // that `plainText` had just collapsed. The plain text already says both
+  // numbers: its spaces plus one, and its length. Held against the long way,
+  // and timed with the making of the plain text left out of both sides, since
+  // that part is the same.
+  {
+    const theLongWay = (plain) => ({
+      words: (plain.match(/[^\s]+/g) || []).length,
+      chars: plain.replace(/\s+/g, " ").trim().length,
+    });
+    const texts = [
+      "",
+      "   ",
+      "מילה",
+      "#הדגשה[א]#הדגשה[ב]",
+      "= כותרת\n\nשתי מילים // והערה\n\tועוד\u00a0אחת",
+      '#סימן("א", [דיני תפילה]) #צבע(rgb("#b91c1c"))[אדום]',
+      sefer(25),
+    ];
+    check("words and characters are what listing every word would say", texts.map(countsOf), texts.map((x) => theLongWay(plainText(x))));
+    check("an empty document has neither", countsOf(""), { words: 0, chars: 0 });
+    check("two commands side by side are two words", countsOf("#הדגשה[א]#הדגשה[ב]"), { words: 2, chars: 3 });
+
+    const big = sefer(810);
+    const plain = plainText(big);
+    const oneScan = quickest((r) => scan(big + " ".repeat(r + 1)));
+    const tally = quickest(() => tallyOf(plain), 9);
+    check("the sefer's count is the long way's too", tallyOf(plain), theLongWay(plain));
+    ok("and it has a hundred thousand words to count", tallyOf(plain).words > 100000);
+    // Honest, about a seventh of a scan; listing the words was over half of one.
+    atMost("counting them, once the plain text is made, costs a small part of a scan", tally / oneScan, 0.35, "scans");
   }
 
   // ------------------------------------------------ and the words are the words

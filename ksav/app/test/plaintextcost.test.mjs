@@ -14,15 +14,44 @@
 // tallied, and the claim is that a pass over all the notes reads the document's
 // markup a bounded number of times rather than once per note.
 //
+// **What the count cannot see**, and it was checked by breaking it: the lists are
+// read once to build one merged list of markup, and everything a note costs
+// after that happens inside that list and inside the text, where no wrapper
+// reaches. Finding a note's first range by walking the merged list from the top
+// — the same quadratic, one level in — left every count here green. So two
+// things are timed as well, each against a scan of the same document in the same
+// process, taking the quickest of several rounds, which is the shape
+// `paneRefresh.test.mjs` settled on after a bare stopwatch went red under load:
+// a pass over the notes, and the keystroke in prose mode that the finding was
+// made at. The honest costs are about two scans; the ceilings are ten.
+//
 // The other half holds the answer still. The words of a range are checked
 // against the definition written out the long way — collect every markup range,
 // clip it to the range asked about, merge — over ranges that cut through markup
 // as well as around it.
 
-import { check, ok } from "./harness.mjs";
+import { check, ok, fakeView } from "./harness.mjs";
 import { scan } from "../.tmp-test/spans.mjs";
 import { plainTextIn, plainText } from "../.tmp-test/plaintext.mjs";
+import { proseMode } from "../.tmp-test/ksav-lang.mjs";
 import { sefer } from "../tools/seferfixture.mjs";
+
+/** The quickest of several rounds: noise only ever adds. */
+function quickest(fn, rounds = 5) {
+  let best = Infinity;
+  for (let r = 0; r < rounds; r += 1) {
+    const began = performance.now();
+    fn(r);
+    best = Math.min(best, performance.now() - began);
+  }
+  return best;
+}
+
+/** `check`, for a ratio — so a red one prints the ratio and not `false`. */
+function withinScans(name, cost, oneScan, ceiling) {
+  const scans = cost / oneScan;
+  check(name, scans <= ceiling ? `at most ${ceiling} scans` : `${scans.toFixed(1)} scans`, `at most ${ceiling} scans`);
+}
 
 /** A scan whose comments, calls and groups count every element taken from them. */
 function counted(s) {
@@ -130,6 +159,47 @@ export function run() {
     const before = large.c.seen.reads;
     for (const b of large.bodies) plainTextIn(large.c.scan, b.from, b.to);
     check("asked again of the same scan, they read none of it", large.c.seen.reads - before, 0);
+  }
+
+  // ------------------------------------------------ what the count cannot see
+  //
+  // A fresh scan every round, as an edit makes one, so the merged list is built
+  // each time and what is timed is a whole pass — and a different text every
+  // round, because a scan is remembered by its text.
+  {
+    const notes = 40000;
+    const text = Array.from({ length: notes }, (_, i) => `#הערה[עיין ${i}]`).join(" ");
+    const bodies = noteBodies(scan(text));
+    check("forty thousand notes to ask about", bodies.length, notes);
+    const oneScan = quickest((r) => scan(text + " ".repeat(r + 1)));
+    // A pass that is already a hundred scans in has answered the question, and
+    // a broken one would otherwise take minutes to say so.
+    const enough = 100 * oneScan;
+    const pass = quickest((r) => {
+      const began = performance.now();
+      const fresh = scan(text + " ".repeat(r + 101));
+      for (let i = 0; i < bodies.length; i += 1) {
+        plainTextIn(fresh, bodies[i].from, bodies[i].to);
+        if (i % 64 === 0 && performance.now() - began > enough) break;
+      }
+    }, 3);
+    withinScans("the words of forty thousand notes cost a few scans of the document, scan included", pass, oneScan, 10);
+  }
+
+  {
+    // The keystroke itself, in the field that draws the chips, at the size where
+    // it took a second and a half.
+    const doc = sefer(202);
+    const view = fakeView(doc, 0, [proseMode]);
+    const at = view.state.doc.line(2000).from + 3;
+    let typed = 0;
+    const keystroke = quickest(() => {
+      view.dispatch({ changes: { from: at + typed, insert: "ב" } });
+      typed += 1;
+    });
+    const oneScan = quickest((r) => scan(doc + " ".repeat(r + 1)));
+    ok("the prose field drew the notes as chips", view.state.field(proseMode).deco.size > 1000);
+    withinScans("a keystroke in prose mode costs a few scans of the document", keystroke, oneScan, 10);
   }
 
   // ------------------------------------------------ and the words are the words

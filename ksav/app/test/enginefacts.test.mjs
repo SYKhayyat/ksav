@@ -767,12 +767,13 @@ export async function run() {
     check("adjacent calls stay two words", plainText("#הדגשה[א]#הדגשה[ב]"), "א ב");
     check("native heading markers go too", plainText("= כותרת\nגוף"), "כותרת גוף");
 
-    // The prohibition. `spans.ts` is the scanner and `plainText` is the answer;
-    // a module that writes `replace(/#…/)` has gone back to guessing where a
-    // command ends, which is the whole of §1 one level up.
+    // The prohibition. `spans.ts` is the scanner and `plainText`, in
+    // `plaintext.ts`, is the answer; any other module that writes
+    // `replace(/#…/)` has gone back to guessing where a command ends, which is
+    // the whole of §1 one level up.
     const offenders = [];
     for (const f of (await readdir(SRC)).filter((f) => f.endsWith(".ts"))) {
-      if (f === "spans.ts") continue;
+      if (f === "spans.ts" || f === "plaintext.ts") continue;
       const body = await readFile(path.join(SRC, f), "utf8");
       body.split("\n").forEach((line, i) => {
         const s = line.trim();
@@ -780,6 +781,6 @@ export async function run() {
         if (/\.replace\(\s*\/[^/]*#\[/.test(line)) offenders.push(`${f}:${i + 1}`);
       });
     }
-    check("only spans.ts strips markup with a regex", offenders, []);
+    check("only the scanner and plaintext.ts strip markup with a regex", offenders, []);
   }
 }

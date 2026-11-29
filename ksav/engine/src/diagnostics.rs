@@ -2341,13 +2341,29 @@ fn en_wrapper(binding: &LinkedNode) -> Option<(String, Vec<(String, String)>)> {
 ///     is an ordinary binding that happens to be spelled in English.
 #[must_use]
 pub fn command_aliases(prelude: &str) -> Vec<(String, String)> {
+    command_alias_shapes(prelude)
+        .into_iter()
+        .map(|(english, hebrew, _)| (english, hebrew))
+        .collect()
+}
+
+/// [`command_aliases`], with whether each alias is an `_en(…)` wrapper.
+///
+/// The third field is what the pairing alone cannot say and `model` has to
+/// know: a wrapper renames its named arguments through `_en_params`, a bare
+/// alias (`#let bold = הדגשה`) passes them through as written. Reading a
+/// document's English call back into the Hebrew command it means is only
+/// correct if the argument names are translated in exactly the cases the
+/// prelude translates them.
+#[must_use]
+pub fn command_alias_shapes(prelude: &str) -> Vec<(String, String, bool)> {
     let source = Source::detached(prelude.to_string());
     let mut out = Vec::new();
     collect_aliases(&LinkedNode::new(source.root()), &mut out);
     out
 }
 
-fn collect_aliases(node: &LinkedNode, out: &mut Vec<(String, String)>) {
+fn collect_aliases(node: &LinkedNode, out: &mut Vec<(String, String, bool)>) {
     for child in node.children() {
         if child.kind() == SyntaxKind::LetBinding {
             if let Some(pair) = alias_pair(&child) {
@@ -2358,8 +2374,8 @@ fn collect_aliases(node: &LinkedNode, out: &mut Vec<(String, String)>) {
     }
 }
 
-/// One `(english, hebrew)` alias from a `LetBinding`, or nothing.
-fn alias_pair(binding: &LinkedNode) -> Option<(String, String)> {
+/// One `(english, hebrew, wrapped)` alias from a `LetBinding`, or nothing.
+fn alias_pair(binding: &LinkedNode) -> Option<(String, String, bool)> {
     // Markup only. Typst's own distinction, not a pattern: a document-level
     // `#let` is a markup expression, so its parent is a `Markup` node, while a
     // `let` inside a function body sits under `Code`. A command a writer types
@@ -2393,19 +2409,19 @@ fn alias_pair(binding: &LinkedNode) -> Option<(String, String)> {
             after_eq = true;
         }
     }
-    let hebrew = match value? {
+    let (hebrew, wrapped) = match value? {
         // `#let bold = הדגשה` — the whole statement of the pairing.
-        v if v.kind() == SyntaxKind::Ident => v.get().leaf_text().to_string(),
+        v if v.kind() == SyntaxKind::Ident => (v.get().leaf_text().to_string(), false),
         // `#let band = _en(מדור_בדרגה, extra: (…))` — the first positional
         // argument of `_en` is the Hebrew command; a call to anything else is
         // an ordinary binding with an English name.
-        v if v.kind() == SyntaxKind::FuncCall => en_wrapper_command(&v)?,
+        v if v.kind() == SyntaxKind::FuncCall => (en_wrapper_command(&v)?, true),
         _ => return None,
     };
     if !is_hebrew_command_name(&hebrew) {
         return None;
     }
-    Some((english, hebrew))
+    Some((english, hebrew, wrapped))
 }
 
 /// The Hebrew command an `_en(…)` wrapper wraps, or nothing for any other call.

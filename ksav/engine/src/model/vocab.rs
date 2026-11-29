@@ -1,0 +1,261 @@
+//! Which commands the model types, and how a document may spell them.
+//!
+//! One table, keyed by the prelude's Hebrew name. The English spellings and
+//! the English parameter and value names are not repeated here: they are read
+//! out of the prelude's own tables, so a rename there cannot leave this file
+//! describing a command that no longer exists. `tests/model.rs` checks every
+//! name below against the prelude.
+
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
+use typst::syntax::ast;
+
+use super::{ListKind, Mark, Placement};
+
+/// What a command lowers to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Entry {
+    Mark(Mark),
+    /// A heading at a fixed level, or `None` for the command that takes it as
+    /// an argument.
+    Heading(Option<u32>),
+    List(ListKind),
+    Note,
+    Channel,
+    Region,
+    ShowRegion,
+    Anchor,
+    Reference,
+    Image,
+}
+
+/// Every command the model types, by its Hebrew name.
+pub const COMMANDS: &[(&str, Entry)] = &[
+    ("הדגשה", Entry::Mark(Mark::Bold)),
+    ("נטוי", Entry::Mark(Mark::Italic)),
+    ("קו_תחתון", Entry::Mark(Mark::Underline)),
+    ("קו_חוצה", Entry::Mark(Mark::Strike)),
+    ("סימון", Entry::Mark(Mark::Highlight)),
+    ("עילי", Entry::Mark(Mark::Superscript)),
+    ("תחתי", Entry::Mark(Mark::Subscript)),
+    ("רברבתי", Entry::Mark(Mark::SmallCaps)),
+    (HEADING, Entry::Heading(None)),
+    ("כותרת1", Entry::Heading(Some(1))),
+    ("כותרת2", Entry::Heading(Some(2))),
+    ("כותרת3", Entry::Heading(Some(3))),
+    ("כותרת4", Entry::Heading(Some(4))),
+    ("כותרת5", Entry::Heading(Some(5))),
+    ("כותרת6", Entry::Heading(Some(6))),
+    ("רשימה", Entry::List(ListKind::Bullet)),
+    ("ממוספרת", Entry::List(ListKind::Numbered)),
+    ("ממוספרת_עברית", Entry::List(ListKind::HebrewNumbered)),
+    ("הערה", Entry::Note),
+    ("ערוץ", Entry::Channel),
+    ("אזור", Entry::Region),
+    ("הצג_אזור", Entry::ShowRegion),
+    ("סמן", Entry::Anchor),
+    ("הפניה", Entry::Reference),
+    ("תמונה", Entry::Image),
+];
+
+/// The heading command that takes its level as an argument.
+pub const HEADING: &str = "כותרת";
+/// The command a list's items are written with, inside its argument list.
+pub const ITEM: &str = "פריט";
+
+// The parameters the typed fields are read from.
+pub const LEVEL: &str = "רמה";
+pub const CHANNEL: &str = "ערוץ";
+pub const REGION: &str = "אזור";
+pub const NAME: &str = "שם";
+pub const SOURCE: &str = "מקור";
+pub const PLACEMENT: &str = "מיקום";
+pub const HEIGHT: &str = "גובה";
+
+impl Mark {
+    /// The command that writes this mark.
+    #[must_use]
+    pub fn command(self) -> &'static str {
+        COMMANDS
+            .iter()
+            .find(|(_, e)| *e == Entry::Mark(self))
+            .map_or("", |(name, _)| name)
+    }
+}
+
+impl ListKind {
+    #[must_use]
+    pub fn command(self) -> &'static str {
+        COMMANDS
+            .iter()
+            .find(|(_, e)| *e == Entry::List(self))
+            .map_or("", |(name, _)| name)
+    }
+}
+
+impl Placement {
+    pub const ALL: &'static [Placement] = &[
+        Placement::Foot,
+        Placement::Top,
+        Placement::Side,
+        Placement::Outside,
+        Placement::Inside,
+        Placement::Right,
+        Placement::Left,
+        Placement::SectionEnd,
+        Placement::DocumentEnd,
+        Placement::File,
+        Placement::Body,
+    ];
+
+    /// The prelude's name for it, which is what a document writes.
+    #[must_use]
+    pub fn hebrew(self) -> &'static str {
+        match self {
+            Placement::Foot => "רגל",
+            Placement::Top => "למעלה",
+            Placement::Side => "צד",
+            Placement::Outside => "חוץ",
+            Placement::Inside => "פנים",
+            Placement::Right => "ימין",
+            Placement::Left => "שמאל",
+            Placement::SectionEnd => "סוף_מדור",
+            Placement::DocumentEnd => "סוף",
+            Placement::File => "קובץ",
+            Placement::Body => "גוף",
+        }
+    }
+
+    /// Read a placement as a document wrote it, in either language.
+    #[must_use]
+    pub fn read(written: &str) -> Option<Placement> {
+        let hebrew = tables().values.get(written).map_or(written, String::as_str);
+        Placement::ALL
+            .iter()
+            .copied()
+            .find(|p| p.hebrew() == hebrew)
+    }
+}
+
+/// A command name a document wrote, read as the command it means.
+#[derive(Debug, Clone, Copy)]
+pub struct Spelled {
+    pub hebrew: &'static str,
+    pub entry: Entry,
+    /// Written through an English wrapper, which renames its named arguments.
+    renames: bool,
+}
+
+/// The typed command `name` spells, in Hebrew or in English.
+#[must_use]
+pub fn spelled(name: &str) -> Option<Spelled> {
+    let (hebrew, renames) = match tables().aliases.get(name) {
+        Some((hebrew, wrapped)) => (hebrew.as_str(), *wrapped),
+        None => (name, false),
+    };
+    COMMANDS
+        .iter()
+        .find(|(known, _)| *known == hebrew)
+        .map(|(known, entry)| Spelled {
+            hebrew: known,
+            entry: *entry,
+            renames,
+        })
+}
+
+/// Is `name` either spelling of the list-item command?
+#[must_use]
+pub fn is_item(name: &str) -> bool {
+    name == ITEM || tables().aliases.get(name).is_some_and(|(he, _)| he == ITEM)
+}
+
+impl Spelled {
+    /// A named argument's Hebrew name: translated exactly where the prelude's
+    /// `_en` wrapper translates it, and as written everywhere else.
+    #[must_use]
+    pub fn parameter(&self, written: &str) -> String {
+        if !self.renames {
+            return written.to_string();
+        }
+        let t = tables();
+        t.extra
+            .get(self.hebrew)
+            .and_then(|own| own.get(written))
+            .or_else(|| t.params.get(written))
+            .cloned()
+            .unwrap_or_else(|| written.to_string())
+    }
+}
+
+struct Tables {
+    /// English command -> (Hebrew command, is an `_en` wrapper).
+    aliases: HashMap<String, (String, bool)>,
+    /// `_en_params`: English parameter -> Hebrew parameter.
+    params: HashMap<String, String>,
+    /// Each wrapper's own `extra:`, keyed by its Hebrew command.
+    extra: HashMap<String, HashMap<String, String>>,
+    /// `_en_values`: English value -> Hebrew value.
+    values: HashMap<String, String>,
+}
+
+fn tables() -> &'static Tables {
+    static IT: OnceLock<Tables> = OnceLock::new();
+    IT.get_or_init(|| {
+        let mut aliases = HashMap::new();
+        for (english, hebrew, wrapped) in crate::diagnostics::command_alias_shapes(crate::PRELUDE) {
+            // The first English spelling of a name wins, as it does for the
+            // generated client tables.
+            aliases.entry(english).or_insert((hebrew, wrapped));
+        }
+        let read = crate::diagnostics::param_tables(crate::PRELUDE);
+        let mut params = HashMap::new();
+        for (english, hebrew) in read.global {
+            // `_en_params` is a Typst dictionary: a repeated key keeps its last
+            // value.
+            params.insert(english, hebrew);
+        }
+        let mut extra: HashMap<String, HashMap<String, String>> = HashMap::new();
+        for (command, pairs) in read.by_command {
+            extra.entry(command).or_default().extend(pairs);
+        }
+        Tables {
+            aliases,
+            params,
+            extra,
+            values: english_values(),
+        }
+    })
+}
+
+/// `#let _en_values = (…)`, read off the prelude's own parse.
+fn english_values() -> HashMap<String, String> {
+    let mut out = HashMap::new();
+    let root = crate::lang::prelude::prelude_source().root();
+    let Some(markup) = root.cast::<ast::Markup>() else {
+        return out;
+    };
+    for expr in markup.exprs() {
+        let ast::Expr::LetBinding(binding) = expr else {
+            continue;
+        };
+        let ast::LetBindingKind::Normal(ast::Pattern::Normal(ast::Expr::Ident(name))) =
+            binding.kind()
+        else {
+            continue;
+        };
+        if name.as_str() != "_en_values" {
+            continue;
+        }
+        if let Some(ast::Expr::Dict(dict)) = binding.init() {
+            for item in dict.items() {
+                if let ast::DictItem::Named(named) = item {
+                    if let ast::Expr::Str(value) = named.expr() {
+                        out.insert(named.name().as_str().to_string(), value.get().to_string());
+                    }
+                }
+            }
+        }
+    }
+    out
+}

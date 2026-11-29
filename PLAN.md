@@ -29,6 +29,191 @@ everyone else. Linux packaging stays distro-neutral, with no Nix-only paths.
 Clear these before any milestone work. The older ledger, with the reasons each
 item was accepted at the time, is `decisions/2026-10-22-accepted-debts.md`.
 
+### The change gutter still read the whole document to mark one line
+
+`AUDIT-perf-and-blocking.md` §A1 named the cost and the first fix took half of
+it: the baseline is split once and kept. The other half stayed on the typing
+path, under a comment that said the trim made it affordable.
+
+- [x] **#244** every document-changing transaction flattened the document to a
+      string and split it into lines (`changes.ts`), and the prefix/suffix trim
+      in `diff.ts::lineHunksOf` then discarded everything outside the edit.
+      Counted at sefer size (634 KB, 18,144 lines): 649,492 characters copied
+      per keystroke. **Closed**: `lineHunksOf` takes `Lines` — a length and a
+      way to ask for one line — and the field hands it CodeMirror's `Text`
+      directly, with what the transaction left untouched (`stillShared`) as the
+      place the trim starts. Counted after: no characters copied and 5 line
+      lookups, the same in a sefer an eighth the size. Fenced by
+      `app/test/changecost.test.mjs` (a meter on `Text` itself, and 3,600 random
+      edits held against the from-scratch comparison) and the `known` cases in
+      `app/test/diff.test.mjs`; red on the old code, where every ceiling on copied
+      text breaks, and twelve mutants of the new code each turn it red.
+- [x] **no issue filed yet** — the next one of the same class, found by putting
+      the #244 meter on the editor's whole state stack (`buildExtensions(true)`
+      over the sefer fixture, no view). Prose mode draws every footnote as a
+      chip whose hover text is `plainTextIn(scan, from, to)` (then in `spans.ts`,
+      now `plaintext.ts`), and that walked every comment, call and content
+      group of the **document** to find the markup inside one note — and
+      filtered every group again for every call with an argument list. One
+      edit therefore read the document once per note and grew with the cube of
+      its size: **3.6 ms** at 19 KB,
+      **26 ms** at 39 KB, **197 ms** at 78 KB, **1.5 s** at 157 KB and
+      **97 s** at 634 KB, per keystroke, against 0.01 ms in source mode.
+      **Closed**: the markup of a scan is worked out once and kept with it
+      (`markupOf`), an argument list finds its groups by search, and a range is
+      a search into the merged list. After, at the same five sizes: 0.6, 0.8,
+      1.6, 3.0 and 12.5 ms. Fenced by `app/test/plaintextcost.test.mjs` — a
+      scan whose lists count what is taken from them (600 notes read the markup
+      35,426 times over before, under 8 after), and the words of 1,800 random
+      ranges held against the definition written out the long way. The count
+      cannot see inside the merged list it builds — walking that list from the
+      top for every note left it green — so a pass over 40,000 notes and a
+      keystroke in the prose field are also timed against a scan of the same
+      document (about 2 scans each; the ceiling is 10; broken, 70 and 350).
+- [x] **no issue filed yet** — two small edits far apart were drawn as one
+      changed region covering everything between them. `diff.ts` refused any
+      middle of more than 2,000 lines (`MAX_REGION_LINES`) and answered "all of
+      it changed", so a word fixed on line 400 and another on line 17,400 put a
+      mark and a background on 17,001 lines nobody touched — in the gutter, the
+      line highlight and the overview ruler. The cap was there because each row
+      of the search was as wide as the *region*; the search itself was already
+      bounded by distance. **Closed**: rows are as wide as the distance bound
+      (`MAX_EDIT_DISTANCE`, 256), the search reads lines where they lie instead
+      of copying the region out, and the size cap is gone. Two edits 17,000
+      lines apart are two one-line hunks; 100 scattered edits are 101 hunks
+      where they were one region of 17,192 lines. Fenced in
+      `app/test/diff.test.mjs` (the far-apart cases, the reads of the search
+      counted, and the widest row counted at the allocator) and
+      `app/test/changecost.test.mjs` (the field: the two lines marked, the
+      stretch read once, a wholly different baseline given up on within a few
+      hundred lines). Seven mutants red; an eighth, rows two slots narrower, is
+      equivalent.
+      **What it cost as it was committed**, measured again at 634 KB with the
+      overview ruler counted, which the first measurement left out — the ruler
+      draws every line of a hunk too. Per keystroke, field plus highlight plus
+      ruler: within the bound the fix was no dearer than the false region it
+      replaced (two edits 17,000 lines apart 2.3 → 1.8 ms, 100 scattered edits
+      2.4 → 2.3 ms, 125 of them 2.4 → 2.6 ms). Past the bound it was a plain
+      regression: the search ran on every keystroke, found nothing, and the
+      region was drawn as before — 2.4 → 5.0 ms just past the bound, 2.4 →
+      3.6 ms at 400 scattered edits, 2.5 → 3.0 ms after a word replaced
+      throughout, a chapter pasted in, or against another document. The next
+      entry is that regression closed.
+- [x] **no issue filed yet** — the far-apart fix searched on every keystroke in
+      a document past its bound. A search that stops at 256 line edits knows
+      only "more than 256", which the next keystroke could undo, so it was made
+      again each time: up to 2.5 ms a keystroke at 634 KB for a region that was
+      already on the screen. Realistic, not rare — a word replaced throughout, a
+      chapter pasted in and a word fixed below it, a comparison with an old
+      commit, automatic snapshots turned off. **Closed** by making the cap
+      adaptive instead of putting the size cap back: `diff.ts::lineHunksOf`
+      says how far apart the two documents are (`LineDiff.apart`), counting on
+      to 512 without keeping rows once no script can be drawn, and takes what a
+      caller already knows (`Known.apart`); out of reach, it answers without a
+      search. `changes.ts` keeps the count, the document's length then, and the
+      edits since as one composed change set, and `leastApart` turns those into
+      a floor: line edits are both documents' lines less twice the lines in
+      common, so edits can only have brought the two closer by taking lines
+      away or by leaving a line the baseline has somewhere. An ordinary
+      keystroke does neither and needs no search however near the bound the
+      document is. It stays exact — the answer is the from-scratch one, and a
+      document that comes back within reach is searched on the keystroke that
+      brings it back. Measured as above: every case past the bound is back at
+      what it cost before the far-apart fix (2.3–2.5 ms, all of it the drawing
+      of the region), and within the bound nothing changed. What is left over
+      the old code, once each and not per keystroke: a baseline landing out of
+      reach counts to 512 (0.5 → 1.7–2.7 ms), the first keystroke after it
+      makes the set of the baseline's lines (0.5–1.1 ms), and a keystroke that
+      could have brought the document back within reach — a changed line
+      emptied or put back near the bound, or more than 128 lines touched since
+      the count — searches once. Fenced in `app/test/diff.test.mjs` (what is
+      counted at each distance, what is believed and what is counted again, the
+      cases that need no search whatever was said) and
+      `app/test/changecost.test.mjs` (a keystroke out of reach reads at most
+      sixteen lines after another baseline, a replace-all, a pasted chapter and
+      an edit in two hundred places; out of reach by two line edits; back
+      within reach by lines put back one at a time, seven at once, three
+      hundred at once and by added lines taken away; and nine hundred seeded
+      edits held at the bound against the from-scratch answer). Twenty-seven
+      mutants, all red.
+- [x] **no issue filed yet** — the stretch between two edits was read a line
+      lookup at a time. `changes.ts::docLines` fetched each line with
+      `doc.line(n)`, a walk down CodeMirror's tree each, and kept it in a map:
+      1.75 ms for a 17,000-line stretch, and at 105 to 128 changed lines 0.2 ms
+      a keystroke more than the false region had cost before the far-apart fix.
+      **Closed**: lines are remembered in blocks of 64, looked up singly until
+      four in a row have had to be fetched and then walked a block at a time
+      with `iterLines`, in either direction. Per keystroke at 634 KB, field
+      plus highlight plus ruler, before the far-apart fix and now: two edits
+      17,000 lines apart 2.3 → 0.7 ms, 100 scattered edits 2.4 → 1.0 ms, 125 of
+      them 2.4 → 1.2 ms; one edit still looks up three lines; past the bound
+      unchanged. No measured case is dearer than before the far-apart fix.
+      Fenced in `app/test/changecost.test.mjs`, whose meter had to be corrected
+      first — it counted a line reached through `iterLines` up to three times —
+      and now tallies lookups apart from lines walked: the stretch is read
+      once with at most a sixteenth as many lookups as it has lines, and a
+      baseline landing walks in both directions. Ten mutants, all red.
+- [ ] **no issue filed yet — needs its own** — the change gutter re-reads the
+      stretch between the first and last difference on every keystroke. With
+      one difference a keystroke reads 3 lines; with two, 17,000 lines apart, it
+      reads 17,003, because `lineHunksOf` carries only how many lines match at
+      each *end* (`Shared { head, tail }`, `changes.ts::stillShared`) and the
+      search has to walk the unchanged lines between the differences to find
+      that they still match. To pick up cold: carry the matched runs instead of
+      the two ends. The edit script already knows them — every diagonal run in
+      `diff.ts::backtrack` is a stretch of baseline lines equal to document
+      lines — so `LineDiff` can return them as `{ a, b, length }[]`, and
+      `stillShared` can keep the runs a transaction did not touch (shifting the
+      ones below it by the lines added or removed). The search then treats a
+      carried run as known: in `editScript`'s inner loop, a position inside a
+      run jumps to the run's end without reading a line. That stays exact for
+      the same reason `known` does — it only skips comparisons that would have
+      answered "equal" — so `changecost.test.mjs`'s random-edit oracle still
+      applies unchanged, and the new fence is its far-apart case with the
+      ceiling moved from "the stretch" to "a few lines". What that would buy
+      at 634 KB is the 0.7 ms a keystroke costs with two edits 17,000 lines
+      apart, and 1.2 ms with 125. Separately, and larger: a region is drawn
+      line by line on every keystroke, by `changes.ts::build` and
+      `ruler.ts::marksIn`, which is the whole 2.4 ms of every case past the
+      bound, before the far-apart fix and after it.
+- [ ] **no issue filed yet — needs its own** — `plainText` drops the words after
+      a call nested in an argument list's content.
+      `plainText('#סימן("א", [דיני #הדגשה[תפילה] בבוקר])')` is `דיני תפילה`; it
+      should end `בבוקר`. In `plaintext.ts::markupOf` the walk over the content
+      groups inside an argument list masks from the end of one group to the
+      start of the next, and it visits *every* group in the list in document
+      order, nested ones included: after the outer `[דיני … בבוקר]` it visits
+      the inner `[תפילה]`, sets its position to the inner group's end, and the
+      closing mask then runs from there to the paren — over ` בבוקר`. The word
+      count, the notes pane's gist, the review excerpt and the note chips all
+      read `plainText`; the speller does not (`spell.ts` walks `contentGroups`
+      itself). The fix is to skip a group that starts before the current
+      position — it is inside the one just handled — which was tried and
+      reverted here: one line, and the sentence above comes back whole. The
+      resolving test is that sentence plus the same shape two levels deep. `plaintextcost.test.mjs` holds the present
+      answer in its long-way definition (`wordsTheLongWay`), which has to change
+      in the same commit — it was written to hold a refactor still, not to
+      bless this.
+- [ ] **#238** what a keystroke still reads of the whole document, after the two
+      above. All of it is the shared scan or a pass over the scan's output, all
+      of it linear, none a small fix: it ends when the scan is incremental or in
+      the engine, which is this issue. Measured at 634 KB in prose mode.
+      *The state stack alone* (`buildExtensions(true)` in node): 12.3 ms — the
+      scan **5.4 ms** (lex 3.1, assembly 2.1) on one whole-document string copy
+      (649,522 characters, `docTextOf`, made once and shared), the prose pass
+      and the rebuild of every decoration **3.9 ms**, the note chips' words
+      **2.6 ms**. Source mode copies nothing and looks up 6 lines.
+      *The built application* (headless Chromium, unminified bundle, a CPU
+      profile over 30 dispatches): **20.2 ms** a keystroke — the state 11.7,
+      the view plugins 5.3 (`bidi.ts` line directions 1.9 and isolates 1.2, the
+      fold markers 1.0, the highlighter 0.6), the context strip's
+      `structureNear` 1.7, the note index 1.3 — and **4.5 ms** a caret move,
+      1.9 of it `tagdim.ts::tagDimDecorations`. Growth across 19, 39, 78, 157
+      and 634 KB is no faster than linear; nothing on this path is superlinear
+      any more.
+      One member of the class sits outside this issue: the change gutter's
+      stretch between two differences, which has its own entry below.
+
 ### Three jobs read #228 and #229 backwards, so CI was red without saying why
 
 M0's exit line is *"CI on `main` is fully green"*, and it was not: every push

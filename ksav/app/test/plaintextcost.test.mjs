@@ -20,7 +20,8 @@
 // as well as around it.
 
 import { check, ok } from "./harness.mjs";
-import { scan, plainTextIn, plainText } from "../.tmp-test/spans.mjs";
+import { scan } from "../.tmp-test/spans.mjs";
+import { plainTextIn, plainText } from "../.tmp-test/plaintext.mjs";
 import { sefer } from "../tools/seferfixture.mjs";
 
 /** A scan whose comments, calls and groups count every element taken from them. */

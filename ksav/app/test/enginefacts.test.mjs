@@ -70,7 +70,7 @@ import { DEFAULTS, defaultPageSetup } from "../.tmp-test/settings.mjs";
 // it. `toMarkdown` is still Markdown's own.
 import { CLASSIFIED_NAMES } from "../.tmp-test/interchange.mjs";
 import { toMarkdown } from "../.tmp-test/markdown.mjs";
-import { plainText } from "../.tmp-test/spans.mjs";
+import { plainText } from "../.tmp-test/plaintext.mjs";
 import { commands } from "../tools/commands.mjs";
 import { dirOf } from "../tools/paths.mjs";
 

@@ -42,7 +42,7 @@
 // what a click does — a row carries a [`RowAction`] saying what it *is for*, and
 // the shell's six lines of `switch` perform it.
 
-import { plainText } from "./spans";
+import { plainText } from "./plaintext";
 import type { OutlineRow } from "./ksav-lang";
 import type { NoteSpan } from "./notes";
 import type { MarkSpan } from "./marks";

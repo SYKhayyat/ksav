@@ -66,6 +66,70 @@ path, under a comment that said the trim made it affordable.
       scan whose lists count what is taken from them (600 notes read the markup
       35,426 times over before, under 8 after), and the words of 1,800 random
       ranges held against the definition written out the long way.
+- [x] **no issue filed yet** — two small edits far apart were drawn as one
+      changed region covering everything between them. `diff.ts` refused any
+      middle of more than 2,000 lines (`MAX_REGION_LINES`) and answered "all of
+      it changed", so a word fixed on line 400 and another on line 17,400 put a
+      mark and a background on 17,001 lines nobody touched — in the gutter, the
+      line highlight and the overview ruler. The cap was there because each row
+      of the search was as wide as the *region*; the search itself was already
+      bounded by distance. **Closed**: rows are as wide as the distance bound
+      (`MAX_EDIT_DISTANCE`, 256), the search reads lines where they lie instead
+      of copying the region out, and the size cap is gone. Two edits 17,000
+      lines apart are two one-line hunks; 100 scattered edits are 101 hunks
+      where they were one region of 17,192 lines. Fenced in
+      `app/test/diff.test.mjs` (the far-apart cases, the reads of the search
+      counted, and the widest row counted at the allocator) and
+      `app/test/changecost.test.mjs` (the field: the two lines marked, the
+      stretch read once, a wholly different baseline given up on within a few
+      hundred lines). Seven mutants red; an eighth, rows two slots narrower, is
+      equivalent.
+      **What it costs, measured at 634 KB**, per keystroke, field plus the
+      highlight built from its hunks: two edits 17,000 lines apart 1.4 → 1.9 ms;
+      100 scattered edits 1.2 → 2.5 ms; and where the answer is still one
+      region — 400 scattered edits, past the distance bound — 1.3 → 2.5 ms for
+      the same drawing. A truthful gutter is paid for with up to 1.3 ms a
+      keystroke in a document with several differences; a document with one
+      difference still reads three lines.
+- [ ] **no issue filed yet — needs its own** — the change gutter re-reads the
+      stretch between the first and last difference on every keystroke. With
+      one difference a keystroke reads 3 lines; with two, 17,000 lines apart, it
+      reads 17,003, because `lineHunksOf` carries only how many lines match at
+      each *end* (`Shared { head, tail }`, `changes.ts::stillShared`) and the
+      search has to walk the unchanged lines between the differences to find
+      that they still match. To pick up cold: carry the matched runs instead of
+      the two ends. The edit script already knows them — every diagonal run in
+      `diff.ts::backtrack` is a stretch of baseline lines equal to document
+      lines — so `LineDiff` can return them as `{ a, b, length }[]`, and
+      `stillShared` can keep the runs a transaction did not touch (shifting the
+      ones below it by the lines added or removed). The search then treats a
+      carried run as known: in `editScript`'s inner loop, a position inside a
+      run jumps to the run's end without reading a line. That stays exact for
+      the same reason `known` does — it only skips comparisons that would have
+      answered "equal" — so `changecost.test.mjs`'s random-edit oracle still
+      applies unchanged, and the new fence is its far-apart case with the
+      ceiling moved from "the stretch" to "a few lines". Also wasted today: a
+      document more than 256 edits from its baseline is searched and given up
+      on at every keystroke (about 1.2 ms at 634 KB); a carried "gave up, and
+      the distance was at least this" would let most keystrokes skip it.
+- [ ] **no issue filed yet — needs its own** — `plainText` drops the words after
+      a call nested in an argument list's content.
+      `plainText('#סימן("א", [דיני #הדגשה[תפילה] בבוקר])')` is `דיני תפילה`; it
+      should end `בבוקר`. In `plaintext.ts::markupOf` the walk over the content
+      groups inside an argument list masks from the end of one group to the
+      start of the next, and it visits *every* group in the list in document
+      order, nested ones included: after the outer `[דיני … בבוקר]` it visits
+      the inner `[תפילה]`, sets its position to the inner group's end, and the
+      closing mask then runs from there to the paren — over ` בבוקר`. The word
+      count, the notes pane's gist, the review excerpt and the note chips all
+      read `plainText`; the speller does not (`spell.ts` walks `contentGroups`
+      itself). The fix is to skip a group that starts before the current
+      position — it is inside the one just handled — which was tried and
+      reverted here: one line, and the sentence above comes back whole. The
+      resolving test is that sentence plus the same shape two levels deep. `plaintextcost.test.mjs` holds the present
+      answer in its long-way definition (`wordsTheLongWay`), which has to change
+      in the same commit — it was written to hold a refactor still, not to
+      bless this.
 - [ ] **#238** what a keystroke still reads of the whole document, after the two
       above. All of it is the shared scan or a pass over the scan's output, all
       of it linear, none a small fix: it ends when the scan is incremental or in
@@ -83,11 +147,8 @@ path, under a comment that said the trim made it affordable.
       1.9 of it `tagdim.ts::tagDimDecorations`. Growth across 19, 39, 78, 157
       and 634 KB is no faster than linear; nothing on this path is superlinear
       any more.
-      One member of the class sits outside this issue and is bounded rather
-      than whole-document: when the document differs from its baseline in two
-      places, the change gutter reads the lines between them on every
-      keystroke (805 lookups for a second difference 800 lines away), up to
-      `diff.ts`'s `MAX_REGION_LINES`.
+      One member of the class sits outside this issue: the change gutter's
+      stretch between two differences, which has its own entry below.
 
 ### Three jobs read #228 and #229 backwards, so CI was red without saying why
 

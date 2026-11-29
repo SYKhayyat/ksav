@@ -42,9 +42,21 @@ export const setBaseline = StateEffect.define<string | null>();
  * `Text` is a tree whose leaves already hold each line as a string, so a line
  * fetched this way is a lookup and not a copy — unlike `toString().split("\n")`,
  * which copies the document and then makes every line of it a second time.
+ *
+ * A lookup is a walk down the tree, and a comparison that has to search asks
+ * for the same few hundred lines many times over, so a line is looked up once
+ * per comparison and remembered.
  */
 function docLines(doc: Text): Lines {
-  return { length: doc.lines, line: (index) => doc.line(index + 1).text };
+  const seen = new Map<number, string>();
+  return {
+    length: doc.lines,
+    line(index) {
+      let text = seen.get(index);
+      if (text === undefined) seen.set(index, (text = doc.line(index + 1).text));
+      return text;
+    },
+  };
 }
 
 /**

@@ -139,6 +139,7 @@ export function run() {
   notOk("a trailing newline is not invisible", lineHunks("a\nb", "a\nb\n").length === 0);
 
   knownSharedCases();
+  farApartCases();
   minimalChangeCases();
 }
 
@@ -149,23 +150,23 @@ export function run() {
 // the shared ends, weak or exact, has to give the hunks a comparison told
 // nothing gives. And what it is told has to be worth something — the lines it
 // vouches for are lines that are not read.
-function knownSharedCases() {
-  /** Lines that count how often they are asked for. */
-  const counted = (lines) => {
-    const seen = { reads: 0 };
-    return {
-      seen,
-      lines: {
-        length: lines.length,
-        line(i) {
-          seen.reads += 1;
-          if (i < 0 || i >= lines.length) throw new Error(`line ${i} of ${lines.length}`);
-          return lines[i];
-        },
+/** Lines that count how often they are asked for, and refuse a line that is not there. */
+function counted(lines) {
+  const seen = { reads: 0 };
+  return {
+    seen,
+    lines: {
+      length: lines.length,
+      line(i) {
+        seen.reads += 1;
+        if (i < 0 || i >= lines.length) throw new Error(`line ${i} of ${lines.length}`);
+        return lines[i];
       },
-    };
+    },
   };
+}
 
+function knownSharedCases() {
   {
     let seed = 244;
     const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
@@ -238,6 +239,154 @@ function knownSharedCases() {
     const same = lineHunksOf(linesOf(base), linesOf(base));
     check("identical documents have no hunks here either", same.hunks, []);
     check("and share every line at both ends", same.shared, { head: 5000, tail: 5000 });
+  }
+}
+
+// Two small edits a long way apart are two small edits.
+//
+// A writer fixes a word in siman 3 and another in siman 40, and the gutter drew
+// one mark down the whole of the sefer between them: the comparison refused any
+// middle of more than 2,000 lines and answered "all of it changed". That answer
+// is right for a region that was rewritten and wrong for this one, where it
+// marks thousands of lines nobody touched — and it is the ordinary case, not the
+// rare one, because a baseline is a snapshot and a sitting has more than one
+// edit in it.
+//
+// What bounds the work now is how different the two sides are, not how long the
+// region is. So the second half of this counts what the search reads, on the
+// inputs where that is hardest to keep small.
+function farApartCases() {
+  // Every other line blank, as a sefer's source is.
+  const base = Array.from({ length: 18000 }, (_, i) => (i % 2 ? "" : `שורה ${i}`));
+  const text = (lines) => lines.join("\n");
+
+  for (const [name, first, second] of [
+    ["3,000", 10, 3010],
+    ["17,000", 400, 17400],
+  ]) {
+    const cur = base.slice();
+    cur[first] = "תוקן";
+    cur[second] = "תוקן שוב";
+    check(`two one-line edits ${name} lines apart are two one-line hunks`, lineHunks(text(base), text(cur)), [
+      { from: first + 1, to: first + 1, kind: "changed" },
+      { from: second + 1, to: second + 1, kind: "changed" },
+    ]);
+  }
+
+  {
+    // The two documents are different lengths in between: a line added near the
+    // top, one removed near the bottom, and 16,000 lines that only moved down.
+    const cur = base.slice();
+    cur.splice(100, 0, "שורה חדשה");
+    cur.splice(16001, 1);
+    const hunks = lineHunks(text(base), text(cur));
+    // A removal is marked on the line the removed text sat above. That line is
+    // now at index 16001 — the one after it, moved up into its place — which is
+    // line 16,002.
+    check("a line added near the top and one removed near the bottom are those two", hunks, [
+      { from: 101, to: 101, kind: "added" },
+      { from: 16002, to: 16002, kind: "removed" },
+    ]);
+    check("and none of the lines between them is marked", changedLines(hunks), [101, 16002]);
+  }
+
+  {
+    // What that costs: the stretch between the two edits, read once from each
+    // side, and nothing outside it when the ends are already known.
+    const cur = base.slice();
+    cur[400] = "תוקן";
+    cur[17400] = "תוקן שוב";
+    const a = counted(base);
+    const b = counted(cur);
+    const found = lineHunksOf(a.lines, b.lines, { head: 400, tail: 599 });
+    check("told the ends, it finds the same two hunks", found.hunks.length, 2);
+    const span = 17400 - 400 + 1;
+    const reads = a.seen.reads + b.seen.reads;
+    check(
+      "reading the stretch between them once from each side",
+      reads <= 2 * span + 64 ? "at most twice the stretch" : `${reads} reads of a ${span}-line stretch`,
+      "at most twice the stretch",
+    );
+  }
+
+  {
+    // What the search allocates follows the distance it may travel and not the
+    // region it travels in. Counted at the allocator, because a row as wide as
+    // the region gives the same answer and copies the sefer once per step.
+    const cur = base.slice();
+    cur[400] = "תוקן";
+    cur[17400] = "תוקן שוב";
+    const Real = globalThis.Int32Array;
+    let widest = 0;
+    let rows = 0;
+    globalThis.Int32Array = class extends Real {
+      constructor(...args) {
+        super(...args);
+        rows += 1;
+        widest = Math.max(widest, this.length);
+      }
+    };
+    let hunks;
+    try {
+      hunks = lineHunksOf(linesOf(base), linesOf(cur)).hunks;
+    } finally {
+      globalThis.Int32Array = Real;
+    }
+    check("two edits 17,000 lines apart, searched", hunks.length, 2);
+    ok("in rows the allocator can see", rows > 0);
+    check(
+      "none of them as wide as the region",
+      widest <= 1024 ? "at most 1,024 wide" : `${widest} wide for a region of ${17001 * 2} lines`,
+      "at most 1,024 wide",
+    );
+  }
+
+  {
+    // What bounds the search is how different the two sides are, so what it
+    // costs has to be checked where that is hardest to keep small: one line
+    // repeated nearly everywhere, where every diagonal the search opens has
+    // equal lines to follow, with a hundred lines that differ. Every read here
+    // is half a comparison, because nothing is copied out first.
+    const n = 40000;
+    const a = counted(Array.from({ length: n }, (_, i) => (i % 800 === 0 ? `a${i}` : "x")));
+    const b = counted(Array.from({ length: n }, (_, i) => (i % 800 === 400 ? `b${i}` : "x")));
+    const found = lineHunksOf(a.lines, b.lines);
+    check("a hundred differences in 40,000 repeated lines are a hundred hunks", found.hunks.length, 100);
+    const perLine = (a.seen.reads + b.seen.reads) / (2 * n);
+    check(
+      "found within a few reads of each line",
+      perLine <= 4 ? "at most 4 reads a line" : `${perLine.toFixed(1)} reads a line`,
+      "at most 4 reads a line",
+    );
+  }
+
+  {
+    // And where the two sides have nothing in common, the search stops at its
+    // bound having looked at the top of the region, not at all of it.
+    const n = 18000;
+    const a = counted(Array.from({ length: n }, (_, i) => `ישן ${i}`));
+    const b = counted(Array.from({ length: n }, (_, i) => `חדש ${i}`));
+    const found = lineHunksOf(a.lines, b.lines);
+    check("a region with nothing in common is one region that changed", found.hunks, [{ from: 1, to: n, kind: "changed" }]);
+    const reads = a.seen.reads + b.seen.reads;
+    check(
+      "given up on without reading it through",
+      reads <= 8 * n ? "at most four reads a line" : `${reads} reads of ${2 * n} lines`,
+      "at most four reads a line",
+    );
+  }
+
+  {
+    // A small region that really is a tangle keeps its detail: the bound is on
+    // work per line, and must not coarsen what was drawn finely before.
+    let seed = 99;
+    const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+    const before = Array.from({ length: 300 }, (_, i) => `שורה ${i}`);
+    const after = before.slice();
+    for (let e = 0; e < 60; e++) after[Math.floor(rnd() * after.length)] = `שונה ${e}`;
+    const hunks = lineHunks(text(before), text(after));
+    const touched = after.filter((l, i) => l !== before[i]).length;
+    check("sixty scattered edits in 300 lines mark the edited lines and no others", changedLines(hunks).length, touched);
   }
 }
 

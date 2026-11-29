@@ -258,6 +258,43 @@ export function run() {
     ]);
   }
 
+  // ------------------------------------------------ two edits, far apart
+  //
+  // The state a sitting is usually in: something was changed up there, and the
+  // writer is typing down here. The gutter has to mark those two places and not
+  // the sefer between them, and what it reads to know that is the stretch
+  // between them — not free, and not more.
+  {
+    const view = gutterOn(big);
+    view.dispatch({ changes: { from: view.state.doc.line(400).from, insert: "ו" } });
+    const at = view.state.doc.line(17400).from;
+    const span = 17400 - 400 + 1;
+    let worst = 0;
+    for (let i = 0; i < 5; i += 1) {
+      worst = Math.max(worst, costOf(view, { changes: { from: at + i, insert: "ז" } }).lines);
+    }
+    check("typing 17,000 lines below an earlier edit marks the two lines", view.state.field(changes).hunks, [
+      { from: 400, to: 400, kind: "changed" },
+      { from: 17400, to: 17400, kind: "changed" },
+    ]);
+    atMost("and reads the stretch between them once, not the document twice", worst, span + 64);
+  }
+
+  // A baseline that is another document altogether. The comparison searches,
+  // finds no script within its bound and says the whole region changed — having
+  // looked at the top of the document, where a bounded search stays, and not at
+  // all of it.
+  {
+    const view = fakeView(big, 0, [changes]);
+    view.dispatch({ effects: setBaseline.of(big.split("\n").map((l, i) => `אחר ${i} ${l}`).join("\n")) });
+    const at = view.state.doc.line(9000).from;
+    const c = costOf(view, { changes: { from: at, insert: "ח" } });
+    check("against a wholly different baseline the whole document is one changed region", view.state.field(changes).hunks, [
+      { from: 1, to: lines, kind: "changed" },
+    ]);
+    atMost("found out by looking at a few hundred lines, each once", c.lines, 2000);
+  }
+
   // ------------------------------------------------ and it is still right
   //
   // Few distinct lines and many repeats, so a common prefix can swallow the

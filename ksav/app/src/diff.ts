@@ -31,13 +31,17 @@ export interface Hunk {
  * How much work is worth doing before giving up and saying "this whole region
  * changed".
  *
- * Myers' algorithm is O((N+M)·D) in time and stores one row per edit step, so an
- * unbounded run on two documents with nothing in common allocates in proportion
- * to their size — for a gutter decoration, which is a hint. Past these bounds
- * the honest answer is that the middle changed, and it costs the reader nothing
- * because a region that different has no fine structure worth drawing anyway.
+ * Myers' algorithm is O((N+M)·D) in time and stores one row per edit step, for a
+ * gutter decoration, which is a hint. Past these bounds the honest answer is
+ * that the middle changed, and it costs the reader nothing because a region
+ * that different has no fine structure worth drawing anyway.
+ *
+ * The bound is on the *difference* and not on the size of the region, because
+ * size says nothing about difference: two words changed at either end of a sefer
+ * are a region of the whole sefer and a script of four steps. Each stored row is
+ * as wide as the search can reach rather than as wide as the region, so what a
+ * search may allocate follows this number and not the document.
  */
-const MAX_REGION_LINES = 2000;
 const MAX_EDIT_DISTANCE = 256;
 
 /**
@@ -157,14 +161,15 @@ export function lineHunksOf(a: Lines, b: Lines, known: Shared = NOTHING_KNOWN): 
     return found([{ from: head + 1, to: head + 1, kind: "removed" }]);
   }
 
-  // Only the middle is ever made into arrays, and only when it is small enough
-  // to be described line by line.
-  const middle = (of: Lines, count: number) =>
-    Array.from({ length: count }, (_, i) => of.line(head + i));
-  const script =
-    midA + midB > MAX_REGION_LINES
-      ? null
-      : editScript(middle(a, midA), middle(b, midB), MAX_EDIT_DISTANCE);
+  // The middle is compared where it lies: the search fetches the lines on the
+  // paths it walks and no others, so nothing is copied out for it.
+  const script = editScript(
+    (i) => a.line(head + i),
+    midA,
+    (i) => b.line(head + i),
+    midB,
+    MAX_EDIT_DISTANCE,
+  );
   if (!script) {
     // Too big or too different to describe line by line. Saying "all of it" is
     // not a failure to be hidden — it is the true answer at this resolution.
@@ -186,16 +191,25 @@ interface Edit {
  * Returns `null` rather than the truth when the two sides are further apart than
  * `maxD` steps — the caller then draws the whole region, which is both cheaper
  * and, at gutter resolution, indistinguishable from the truth.
+ *
+ * `a` and `b` fetch a line of the region by its index in it; `n` and `m` are how
+ * many there are.
  */
-function editScript(a: string[], b: string[], maxD: number): Edit[] | null {
-  const n = a.length;
-  const m = b.length;
-  const max = n + m;
-  const off = max;
-  let v = new Int32Array(2 * max + 1);
+function editScript(
+  a: (i: number) => string,
+  n: number,
+  b: (i: number) => string,
+  m: number,
+  maxD: number,
+): Edit[] | null {
+  // A search of at most `reach` steps touches diagonals -reach..reach, whatever
+  // the size of the region.
+  const reach = Math.min(n + m, maxD);
+  const off = reach;
+  let v = new Int32Array(2 * reach + 1);
   const trace: Int32Array[] = [];
 
-  for (let d = 0; d <= Math.min(max, maxD); d++) {
+  for (let d = 0; d <= reach; d++) {
     trace.push(v.slice());
     for (let k = -d; k <= d; k += 2) {
       // Which of the two neighbours to extend from: down (an insertion) when we
@@ -203,7 +217,7 @@ function editScript(a: string[], b: string[], maxD: number): Edit[] | null {
       const down = k === -d || (k !== d && v[off + k - 1] < v[off + k + 1]);
       let x = down ? v[off + k + 1] : v[off + k - 1] + 1;
       let y = x - k;
-      while (x < n && y < m && a[x] === b[y]) {
+      while (x < n && y < m && a(x) === b(y)) {
         x++;
         y++;
       }

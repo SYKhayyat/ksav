@@ -34,7 +34,9 @@ its status now. The plan's line for each is in [`PLAN.md`](PLAN.md) under
 | P5 | Prose mode worked out every footnote chip's hover text on every keystroke | `ksav-lang.ts::FootnoteWidget` | every keystroke in prose mode | 3.2 ms a keystroke | **fixed** (`a757685`) |
 | P6 | One comment anywhere made the line directions blank the whole document, a character at a time | `bidi.ts::withoutComments` | every keystroke and scroll | 6.9 ms in the application, 7.8–11.8 ms in node | **fixed** (`07c493d`) |
 | P7 | In prose mode the lines above the screen were resolved once per visible range | `bidi.ts::lineDecorations` | every keystroke and scroll, at any size | 1.6 ms | **fixed** (`07c493d`) |
-| P8 | The fold service walked the scan's nodes from the top for every line it was asked about | `ksav-lang.ts::ksavFold` | every keystroke and scroll (the fold gutter), and fold-by-depth | 0.9–1.8 ms a screen; 49 ms to fold lists by depth | **fixed** |
+| P8 | The fold service walked the scan's nodes from the top for every line it was asked about | `ksav-lang.ts::ksavFold` | every keystroke and scroll (the fold gutter), and fold-by-depth | 0.9–1.8 ms a screen; 49 ms to fold lists by depth | **fixed** (`f938995`) |
+| P9 | The bidi isolates were worked out for every call in the document and cut to the screen | `bidi.ts::isolateDecorations` | every keystroke and scroll | 1.1 ms | **fixed** |
+| P10 | The syntax colours walked every call and comment in the document and kept the screen's | `ksav-lang.ts::highlightDecorations` | every keystroke and scroll | 0.4–0.6 ms | **fixed** |
 
 ## The findings
 
@@ -209,3 +211,30 @@ copied the document from there to its end to look for the closer.
   for a prose line and a list line at the end of a sefer and a prose line at
   its top, and a block comment's fold; `ksav/app/test/prohibitions.test.mjs`
   now also forbids `sliceString(…, ….length)`.
+
+### P9, P10 · the isolates and the syntax colours were made for the document and cut to the screen — fixed
+
+Two things are drawn over the text on every edit and every scroll: the bidi
+isolates, which also feed CodeMirror's caret measurement, and the syntax
+colours. Both walked every call and every comment in the document — the
+isolates slicing each call's head to find its direction and sorting the lot —
+and then kept the few that touched the screen.
+
+- **Measured**, built application, 634 KB, by CPU profile: `isolateDecorations`
+  1.13 ms and `highlightDecorations` 0.37–0.39 ms of every keystroke in prose
+  mode (the colours 0.6–0.7 ms in an earlier profile), and the same on every
+  scroll event. After, neither is listed; in node each is 0.009 ms a screen at
+  19 KB and at 634 KB alike. The prose keystroke's median went 14.1 → 13.0 ms.
+- **Fix**: `spans.ts::nodesAcross(scan, from, to)` finds the calls whose extent
+  touches a stretch — a run of the node list, plus the ancestors of the call
+  just before it — and `rangesAcross` does the same for comments. The colours
+  read those. The isolates are still decided by the whole document's rule (a
+  head inside another's is dropped), but the only heads that can reach a
+  stretch or contain one that does belong to those calls, so
+  `isolateSpansAcross` gives the whole document's answer for the stretch.
+  `isolateSpans` is the same function over the whole text.
+- **Fence**: `ksav/app/test/screencost.test.mjs` — calls and comments read for
+  a screen at the end of a sefer, fifty screens timed against a scan, and the
+  calls, comments, isolates and colours of a stretch held against the walk over
+  everything, on a sefer with comments and English in it (whole screens and
+  screens in pieces) and on bracket soup.

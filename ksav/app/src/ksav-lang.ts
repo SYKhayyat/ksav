@@ -31,6 +31,8 @@ import {
   type Node,
   type Scan,
   docTextOf,
+  nodesAcross,
+  rangesAcross,
   scanDoc,
 } from "./spans";
 
@@ -54,7 +56,7 @@ const cmdMark = Decoration.mark({ class: "ksav-cmd" });
 const bracketMark = Decoration.mark({ class: "ksav-bracket" });
 const commentMark = Decoration.mark({ class: "ksav-comment" });
 
-function highlightDecorations(view: EditorView): DecorationSet {
+export function highlightDecorations(view: Pick<EditorView, "state" | "visibleRanges">): DecorationSet {
   // Scan the **whole document**, then filter to what is on screen.
   //
   // This used to scan `doc.sliceString(from, to)` — the viewport — and
@@ -70,14 +72,20 @@ function highlightDecorations(view: EditorView): DecorationSet {
   const ranges: { from: number; to: number; deco: Decoration }[] = [];
   const s = scanDoc(view.state.doc);
   const visible = view.visibleRanges;
+  if (!visible.length) return Decoration.none;
   const onScreen = (from: number, to: number) =>
     visible.some((v) => from <= v.to && to >= v.from);
   const add = (from: number, to: number, deco: Decoration) => {
     if (onScreen(from, to)) ranges.push({ from, to, deco });
   };
-  for (const c of s.comments) add(c.from, c.to, commentMark);
+  // Only what touches the screen is looked at, and it is found rather than
+  // walked to: this runs on every edit and every scroll, and a sefer has
+  // fifteen thousand calls of which a screen shows a few dozen.
+  const top = visible[0].from;
+  const bottom = visible[visible.length - 1].to;
+  for (const c of rangesAcross(s.comments, top, bottom)) add(c.from, c.to, commentMark);
   // Commands inside comments are not nodes at all, so there is nothing to skip.
-  for (const n of s.nodes) {
+  for (const n of nodesAcross(s, top, bottom)) {
     add(n.from, n.nameTo, cmdMark);
     for (const b of n.bodies) {
       add(b.from - 1, b.from, bracketMark);

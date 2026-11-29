@@ -47,6 +47,22 @@ export function table(rows) {
  */
 export const SEFER_810 = sefer(810);
 
+/**
+ * A sefer whose writer left notes to themselves.
+ *
+ * An English comment before every chapter, one block comment that runs over
+ * three lines near the top, and — so that not every line reads the same way —
+ * an English sentence under every seventh siman. The plain fixture has no
+ * comment in it at all, which is how a cost that only a comment switches on
+ * went unmeasured.
+ */
+export function withNotesToSelf(text) {
+  return text
+    .replace(/^#כותרת1/gm, "// TODO check this chapter against the manuscript\n#כותרת1")
+    .replace("#כותרת2[סימן 3]", "/* a block comment\nthat runs over\nthree lines */\n#כותרת2[סימן 3]")
+    .replace(/^(#כותרת2\[סימן \d*7\])$/gm, "$1\n\nSee the responsa cited above.\n");
+}
+
 /** A list, for the "asking versus doing" table: one node per item. */
 export function list(items) {
   const body = Array.from({ length: items }, (_, i) => `  פריט[סעיף ${i}],`).join("\n");

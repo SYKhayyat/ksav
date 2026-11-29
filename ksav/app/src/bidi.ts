@@ -70,7 +70,7 @@ import type { DecorationSet, ViewUpdate } from "@codemirror/view";
 import { Direction } from "@codemirror/view";
 import { RangeSetBuilder } from "@codemirror/state";
 import type { Extension } from "@codemirror/state";
-import { assertScanText, scan, scanDoc, type Scan } from "./spans";
+import { assertScanText, nodesAcross, rangesAcross, scan, scanDoc, type Scan } from "./spans";
 
 export type Dir = "rtl" | "ltr";
 
@@ -256,8 +256,24 @@ export interface Isolate {
  */
 export function isolateSpans(text: string, s: Scan = scan(text)): Isolate[] {
   assertScanText(text, s);
+  return isolateSpansAcross(s, 0, text.length);
+}
+
+/**
+ * The isolates that touch `[from, to]` — what `isolateSpans` says of that
+ * stretch, without making the rest.
+ *
+ * Which runs are isolated is still decided by the whole document: a call's head
+ * is dropped when it sits inside another's, and the other may have begun a
+ * thousand lines up. But the only heads that can reach a stretch, or contain a
+ * head that does, belong to calls whose extent touches it, and those are found
+ * rather than walked to (`nodesAcross`). So the answer for the stretch is the
+ * whole document's answer, cut — at the cost of the stretch.
+ */
+export function isolateSpansAcross(s: Scan, from: number, to: number): Isolate[] {
+  const text = s.text;
   const spans: Isolate[] = [];
-  for (const c of s.comments) {
+  for (const c of rangesAcross(s.comments, from, to)) {
     // The marker is left outside the isolate, and that is the whole of the
     // reported defect. `//` is neutral in the bidi algorithm, so inside an
     // isolate it takes the *comment's* direction: an English note in a Hebrew
@@ -265,23 +281,23 @@ export function isolateSpans(text: string, s: Scan = scan(text)): Isolate[] {
     // them on the right, in the same document, on adjacent lines. Outside the
     // isolate they take the line's direction instead, which is where the line
     // starts — which is where they were typed, and the same side every time.
-    const from = c.from + 2;
-    const to = c.to - (text.startsWith("/*", c.from) && !c.unterminated ? 2 : 0);
-    if (to > from) spans.push({ from, to, dir: naturalDirection(text.slice(from, to)) });
+    const start = c.from + 2;
+    const end = c.to - (text.startsWith("/*", c.from) && !c.unterminated ? 2 : 0);
+    if (end > start) spans.push({ from: start, to: end, dir: naturalDirection(text.slice(start, end)) });
   }
-  for (const n of s.nodes) {
-    const to = n.args ? n.args.to + 1 : n.nameTo;
-    spans.push({ from: n.from, to, dir: naturalDirection(text.slice(n.from, to)) });
+  for (const n of nodesAcross(s, from, to)) {
+    const end = n.args ? n.args.to + 1 : n.nameTo;
+    spans.push({ from: n.from, to: end, dir: naturalDirection(text.slice(n.from, end)) });
   }
   spans.sort((a, b) => a.from - b.from || b.to - a.to);
   const kept: Isolate[] = [];
-  for (const s of spans) {
-    if (s.to <= s.from) continue;
+  for (const span of spans) {
+    if (span.to <= span.from) continue;
     const last = kept[kept.length - 1];
-    if (last && s.from < last.to) continue; // inside, or straddling, one already kept
-    kept.push(s);
+    if (last && span.from < last.to) continue; // inside, or straddling, one already kept
+    kept.push(span);
   }
-  return kept;
+  return kept.filter((span) => span.from <= to && span.to >= from);
 }
 
 // ------------------------------------------------------------- the CodeMirror
@@ -368,7 +384,7 @@ const ISOLATE_DECO = {
   auto: Decoration.mark({ class: "ksav-isolate", attributes: { dir: "auto" }, bidiIsolate: null }),
 };
 
-function isolateDecorations(view: EditorView): DecorationSet {
+export function isolateDecorations(view: Pick<EditorView, "state" | "visibleRanges">): DecorationSet {
   // Isolates are decided over the **whole document** and then filtered to what
   // is on screen, and here that is a correctness rule rather than a tidiness
   // one. This used to run `isolateSpans` over `doc.sliceString(from, to)`, so
@@ -382,7 +398,8 @@ function isolateDecorations(view: EditorView): DecorationSet {
   // slicing it did.
   const s = scanDoc(view.state.doc);
   const visible = view.visibleRanges;
-  const ranges = isolateSpans(s.text, s)
+  if (!visible.length) return Decoration.none;
+  const ranges = isolateSpansAcross(s, visible[0].from, visible[visible.length - 1].to)
     .filter((s) => visible.some((v) => s.from <= v.to && s.to >= v.from))
     .map((s) => ({
       from: s.from,

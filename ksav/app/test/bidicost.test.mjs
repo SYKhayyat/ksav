@@ -25,7 +25,7 @@ import { soup, stream } from "./soup.mjs";
 import { EditorState } from "@codemirror/state";
 import { lineDecorations, proseBetween, resolveLineDirections, withoutComments } from "../.tmp-test/bidi.mjs";
 import { scan, scanDoc } from "../.tmp-test/spans.mjs";
-import { SEFER_810 } from "../tools/seferfixture.mjs";
+import { SEFER_810, withNotesToSelf } from "../tools/seferfixture.mjs";
 
 /** Lines on screen, generously. */
 const ON_SCREEN = 50;
@@ -68,12 +68,7 @@ function directionsTheLongWay(text, s, first, fallback, count = ON_SCREEN) {
 }
 
 export function run() {
-  // A sefer whose writer left notes to themselves: an English comment before
-  // every chapter, one long block comment near the top, and — so that not every
-  // line reads the same way — an English sentence under every seventh siman.
-  const commented = SEFER_810.replace(/^#כותרת1/gm, "// TODO check this chapter against the manuscript\n#כותרת1")
-    .replace("#כותרת2[סימן 3]", "/* a block comment\nthat runs over\nthree lines */\n#כותרת2[סימן 3]")
-    .replace(/^(#כותרת2\[סימן \d*7\])$/gm, "$1\n\nSee the responsa cited above.\n");
+  const commented = withNotesToSelf(SEFER_810);
   const state = EditorState.create({ doc: commented });
   const held = scanDoc(state.doc);
   ok("the fixture has hundreds of comments", held.comments.length > 800);

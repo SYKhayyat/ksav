@@ -1761,6 +1761,59 @@ export function ctxAt(scan: Scan, pos: number): Ctx {
   return ctx;
 }
 
+// ------------------------------------------------------------------- windows
+//
+// What is on screen is a few dozen lines of a document that may be a thousand
+// pages, and the things drawn over it — syntax colours, bidi isolates — are
+// made again on every edit and every scroll. Each of them walked every call
+// and every comment in the document and kept the few that touched the screen.
+// Calls are in document order and nest, and comments are in document order and
+// do not overlap, so the ones that touch a stretch are found by halving.
+
+/**
+ * Every call whose extent touches `[from, to]`, in document order.
+ *
+ * Two kinds: the calls that begin inside the stretch, which are a run of
+ * `scan.nodes`; and the calls that began before it and have not ended — which
+ * are the last call to begin before the stretch and its ancestors, because a
+ * call that contains a place contains every call that begins before that place
+ * and reaches it. Touching counts at both ends, the way a decoration that ends
+ * where the screen begins still counts as on it.
+ */
+export function nodesAcross(scan: Scan, from: number, to: number): Node[] {
+  const nodes = scan.nodes;
+  // The first call that begins at or after `from`.
+  let lo = 0;
+  let hi = nodes.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (nodes[mid].from < from) lo = mid + 1;
+    else hi = mid;
+  }
+  const out: Node[] = [];
+  for (let n: Node | null = lo > 0 ? nodes[lo - 1] : null; n; n = n.parent) {
+    if (n.to >= from) out.push(n);
+  }
+  out.reverse();
+  for (let i = lo; i < nodes.length && nodes[i].from <= to; i++) out.push(nodes[i]);
+  return out;
+}
+
+/** Every one of `ranges` — in order, not overlapping — that touches `[from, to]`. */
+export function rangesAcross<T extends { from: number; to: number }>(ranges: T[], from: number, to: number): T[] {
+  // The first range that ends at or after `from`.
+  let lo = 0;
+  let hi = ranges.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (ranges[mid].to < from) lo = mid + 1;
+    else hi = mid;
+  }
+  const out: T[] = [];
+  for (let i = lo; i < ranges.length && ranges[i].from <= to; i++) out.push(ranges[i]);
+  return out;
+}
+
 // ------------------------------------------------------------------ helpers
 
 /**

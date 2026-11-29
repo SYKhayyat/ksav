@@ -23,6 +23,10 @@ const PIECES = [
   "#let ר = ", "#set text(", "#show: ",
   '"', "\\[", "`", "// הערה", "/* ", " */",
   "\n", "\n", "\n", "מילה ", "רש\"י ", " ",
+  // Whole constructs, so that some calls do close around others: an argument
+  // list holding calls, a content argument holding one, and a comment inside an
+  // argument list.
+  "#רשימה(פריט[א], פריט[ב])", '#סימן("א", [דיני #הדגשה[תפילה]])', "#טבלה(עמודות: 2, תא[א], // הערה\n תא[ב])",
 ];
 
 export function soup(next, pieces) {

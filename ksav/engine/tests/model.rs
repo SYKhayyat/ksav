@@ -16,7 +16,7 @@ use ksav_engine::model::{
     self, AssetKind, AssetRef, Block, BlockKind, Census, ChannelDecl, Document, Flow, Gap, Inline,
     ListKind, Mark, Marked, Measure, Note, Placement, Raw, RawShape, RawWhy, Unit,
 };
-use ksav_engine::{compile_parts, docfile, DocConfig, Wants};
+use ksav_engine::{compile_parts, docfile, Compiled, DocConfig, Wants};
 
 // ------------------------------------------------------------------ the pages
 
@@ -26,17 +26,28 @@ struct Pages {
     pdf: Vec<u8>,
 }
 
-/// Lay a body out, or `None` when it does not compile.
-fn try_pages(body: &str, cfg: &DocConfig, assets: &Assets) -> Option<Pages> {
-    let wants = Wants {
+fn wants() -> Wants {
+    Wants {
         pdf: true,
         ..Wants::default()
-    };
-    let out = compile_parts(body, cfg, assets, wants, &HashSet::new());
+    }
+}
+
+fn pages_of(out: Compiled) -> Option<Pages> {
     out.ok().then(|| Pages {
         svg: out.pages_svg,
         pdf: out.pdf.expect("a PDF was asked for"),
     })
+}
+
+/// Lay a body out, or `None` when it does not compile.
+fn try_pages(body: &str, cfg: &DocConfig, assets: &Assets) -> Option<Pages> {
+    pages_of(compile_parts(body, cfg, assets, wants(), &HashSet::new()))
+}
+
+/// Lay a document out from its model, or `None` when that does not compile.
+fn try_pages_from_the_model(doc: &Document, assets: &Assets) -> Option<Pages> {
+    pages_of(model::typst::compile(doc, assets, wants()))
 }
 
 /// Read `body` into the model, write it back, and require the same pages.
@@ -46,7 +57,7 @@ fn same_pages(what: &str, body: &str, cfg: &DocConfig, assets: &Assets) -> usize
     let written = emit(&doc.body);
     let before = try_pages(body, cfg, assets)
         .unwrap_or_else(|| panic!("{what}: the document itself does not compile"));
-    let after = try_pages(&written, &doc.setup, assets).unwrap_or_else(|| {
+    let after = try_pages_from_the_model(&doc, assets).unwrap_or_else(|| {
         panic!("{what}: written from the model it does not compile:\n{written}")
     });
     assert_eq!(
@@ -68,6 +79,23 @@ fn same_pages(what: &str, body: &str, cfg: &DocConfig, assets: &Assets) -> usize
     before.svg.len()
 }
 
+/// [`same_pages`] for a body that may be one the engine refuses: then it has
+/// to be refused written from the model as well. Returns whether there were
+/// pages to compare.
+fn same_pages_or_refused_alike(what: &str, body: &str, cfg: &DocConfig, assets: &Assets) -> bool {
+    if try_pages(body, cfg, assets).is_some() {
+        same_pages(what, body, cfg, assets);
+        return true;
+    }
+    let doc = Document::read(body, cfg, assets);
+    assert!(
+        try_pages_from_the_model(&doc, assets).is_none(),
+        "{what}: refused as written, accepted from the model\n{}",
+        emit(&doc.body)
+    );
+    false
+}
+
 /// Writing a model and reading that back gives the model again.
 fn reads_back(what: &str, body: &str) -> Flow {
     let flow = model::lower(body);
@@ -83,19 +111,24 @@ fn engine_dir() -> &'static Path {
     Path::new(env!("CARGO_MANIFEST_DIR"))
 }
 
+/// Every `.ksav` under `dir`, at any depth, as `(path from dir, text)`.
+fn documents_under(dir: &Path, prefix: &str, out: &mut Vec<(String, String)>) {
+    for entry in std::fs::read_dir(dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display())) {
+        let path: PathBuf = entry.expect("a directory entry").path();
+        let name = path.file_name().unwrap().to_string_lossy().to_string();
+        if path.is_dir() {
+            documents_under(&path, &format!("{prefix}{name}/"), out);
+        } else if path.extension().is_some_and(|e| e == "ksav") {
+            let text = std::fs::read_to_string(&path).expect("a corpus document");
+            out.push((format!("{prefix}{name}"), text));
+        }
+    }
+}
+
+/// The notes corpus, its `spill/` documents included.
 fn corpus() -> Vec<(String, String)> {
-    let mut out: Vec<(String, String)> = std::fs::read_dir(engine_dir().join("tests/notes-corpus"))
-        .expect("the notes corpus")
-        .map(|entry| entry.expect("a directory entry").path())
-        .filter(|path| path.extension().is_some_and(|e| e == "ksav"))
-        .map(|path: PathBuf| {
-            let name = path.file_name().unwrap().to_string_lossy().to_string();
-            (
-                name,
-                std::fs::read_to_string(&path).expect("a corpus document"),
-            )
-        })
-        .collect();
+    let mut out = Vec::new();
+    documents_under(&engine_dir().join("tests/notes-corpus"), "", &mut out);
     out.sort();
     assert!(!out.is_empty(), "the notes corpus is empty");
     out
@@ -245,21 +278,28 @@ fn the_notes_corpus_is_the_same_pages_written_from_the_model() {
         reads_back(&name, &body);
         // A corpus document that is there to show a refusal has no pages to
         // compare; written from the model it must be refused as well.
-        if try_pages(&body, &cfg, &Assets::default()).is_none() {
-            let written = emit(&model::lower(&body));
-            assert!(
-                try_pages(&written, &cfg, &Assets::default()).is_none(),
-                "{name}: refused as written, accepted from the model"
-            );
-            continue;
+        if same_pages_or_refused_alike(&name, &body, &cfg, &Assets::default()) {
+            compared += 1;
         }
-        same_pages(&name, &body, &cfg, &Assets::default());
-        compared += 1;
     }
     assert!(
-        compared >= 50,
+        compared >= 75,
         "only {compared} corpus documents were compared"
     );
+}
+
+/// The two documents the examples ship, read as the files they are.
+#[test]
+fn the_example_documents_are_the_same_pages_written_from_the_model() {
+    let mut files = Vec::new();
+    documents_under(&engine_dir().join("examples"), "examples/", &mut files);
+    assert!(!files.is_empty(), "the examples hold no document");
+    for (name, text) in files {
+        let doc = docfile::read(&text);
+        let source = doc.source();
+        reads_back(&name, &source);
+        same_pages(&name, &source, &doc.cfg, &doc.assets);
+    }
 }
 
 /// Every byte of a body is inside a block, or is the white space between two.
@@ -525,13 +565,13 @@ fn what_the_model_cannot_hold_is_kept_whole_and_says_why() {
         (
             "#let x = 1",
             "#let x = 1",
-            RawShape::Code,
+            RawShape::Statement,
             RawWhy::Code("let"),
         ),
         (
             "#set text(red)",
             "#set text(red)",
-            RawShape::Code,
+            RawShape::Statement,
             RawWhy::Code("set"),
         ),
         (
@@ -669,7 +709,7 @@ fn a_body_typst_cannot_parse_comes_back_whole() {
             flow.blocks.iter().map(|b| &b.kind).collect::<Vec<_>>(),
             vec![&BlockKind::Raw(Raw {
                 source: body.to_string(),
-                shape: RawShape::Unparsed,
+                shape: RawShape::Whole,
                 why: RawWhy::Syntax,
             })],
             "{body}"
@@ -774,18 +814,856 @@ fn a_setting_is_written_back_as_the_value_it_was() {
     for body in [
         "#ערוץ(\"א\", גובה: 2.50cm, טורים: 0x2, מספור: \"א\", שומר_מקום: true)",
         "#ערוץ(\"א \\\"ב\\\" \\\\\", גובה: 10%, גלישה: (\"דחיסה\", \"הקטנה\"), הקטנה_מזערית: 0.8)",
-        "#אזור(\"א\", כותרת: [ב #הדגשה[ג]], גלישה: (\"דחיסה\",), גובה: (3cm), פריסה: none)",
+        "#אזור(\"א\", כותרת: [ב #הדגשה[ג]], גלישה: (\"דחיסה\",), גובה: 3.0cm, פריסה: none)",
         "#כותרת(רמה: 8, בתוכן: false)[א]",
         "#ממוספרת(פריט[א], מספור: \"1.א.\", הזחה: 1.5em, הידוק: auto)",
         "#תמונה(\"א.png\", רוחב: 2.0, מפה: (א: 1, \"ב ג\": (:), ד: ()))",
     ] {
         let flow = reads_back(body, body);
         assert_eq!(Census::of(&flow).raw_nodes(), 0, "{body} was not typed");
+        same_pages_or_refused_alike(body, body, &DocConfig::default(), &Assets::default());
     }
     // A whole number written as a decimal stays a decimal: `2.0` and `2` are
     // different types to Typst.
     let written = emit(&model::lower("#תמונה(\"א.png\", רוחב: 2.0)"));
     assert!(written.contains("2.0"), "{written}");
+}
+
+// ------------------------------------------------- where a line end is not a space
+
+fn svg_of(body: &str) -> Vec<String> {
+    try_pages(body, &DocConfig::default(), &Assets::default())
+        .unwrap_or_else(|| panic!("{body:?} does not compile"))
+        .svg
+}
+
+/// `#let`, `#set`, `#show`: the line end that closes one is not a space, and a
+/// `;` closes one without being one either. Written back with a `;` and the
+/// line end kept, `א#let ב = 1⏎ג` printed `א ג`.
+#[test]
+fn a_statement_ends_at_its_line_and_that_line_end_is_not_a_space() {
+    // What the claim is about, seen on the page and not in the model.
+    assert_eq!(svg_of("א#let ב = []\nג"), svg_of("אג"));
+    assert_ne!(svg_of("א#let ב = []\nג"), svg_of("א ג"));
+    assert_eq!(svg_of("א#let ב = [];\nג"), svg_of("א ג"));
+
+    for body in [
+        "א#let ב = []\nג",
+        "א#let ב = [];\nג",
+        "א#let ב = []; ג",
+        "א#let ב = [];ג",
+        "א #let ב = []\nג",
+        "א#set text(size: 14pt)\nג",
+        "א#show \"ג\": [ד]\nג",
+        // The end of a body counts: a note that ends in a statement's line end
+        // does not end in a space.
+        "א#הערה[ב#set text(size: 8pt)\n]ג",
+        "א#הערה[ב#set text(size: 8pt);\n]ג",
+        // What follows may have to start a line, and a `;` would not let it.
+        "#let ב = []\n= ג",
+        "#let ב = []\n- ג\n- ד",
+        "א#let ב = []\n#let ג = []\nד",
+        // White space, and a comment, may stand before the `;`.
+        "א#let ב = [] ;ג",
+        "א#set text(size: 14pt) ; ג",
+        "א#let ב = [] /* למה */;ג",
+        "א#let ב = [] /* למה */ ;ג",
+        "א#let ב = [] /* למה */ /* כך */; ג",
+        "א#let ב = [] /* למה */\nג",
+        "א#let ב = [] // למה\nג",
+        // A line end is not a `;`: this one is a character.
+        "א#let ב = [] \n;ג",
+    ] {
+        reads_back(body, body);
+        same_pages(body, body, &DocConfig::default(), &Assets::default());
+    }
+
+    // In the model the line end belongs to the statement, as its `;` does.
+    let flow = model::lower("א#let ב = []\nג");
+    let gaps: Vec<Gap> = flow.blocks.iter().map(|b| b.gap).collect();
+    assert_eq!(gaps, [Gap::None, Gap::None, Gap::None]);
+    assert_eq!(flow.blocks[1].span, model::Span { from: 2, to: 15 });
+    let BlockKind::Raw(statement) = &flow.blocks[1].kind else {
+        panic!("not a statement: {flow:#?}");
+    };
+    assert_eq!(statement.source, "#let ב = []");
+    assert_eq!(statement.shape, RawShape::Statement);
+    // So does white space before the `;`, with the `;`.
+    let spaced = "#let ב = [] ;";
+    assert_eq!(model::lower(spaced).blocks[0].span.to, spaced.len());
+    // After a `;` it is a space again.
+    assert_eq!(model::lower("א#let ב = [];\nג").blocks[2].gap, Gap::Space);
+    // A comment before the `;` is kept, and the `;` it no longer needs is not.
+    assert_eq!(
+        emit(&model::lower("#let ב = [] /* למה */;ג")),
+        "#let ב = []\n/* למה */ג"
+    );
+}
+
+/// A comment is not text: it does not end the start of a line, and it does
+/// not start one. Typst's line markup — `=`, `-`, `+`, `/` — is read by where
+/// the line starts, so each of these moved a character into or out of markup.
+#[test]
+fn a_comment_does_not_start_a_line_and_does_not_end_one() {
+    for body in [
+        // After a comment a line is still at its start.
+        r"/**/\= א",
+        r"/**/\- א",
+        r"/**/\+ א",
+        r"/* א */ \= ב",
+        r"#הערה[/**/\= א]",
+        "/**/= א",
+        "ב\n/**/= א",
+        "ב\n/**/ /**/- א",
+        "5\n/**// מונח: הגדרה",
+        // An item takes in the lines after it that start past its marker, and
+        // what starts a line is what comes after a comment, where it stands.
+        "- א\n/**/\nב",
+        "- א\n\n/**/\nב",
+        "-\n/**/\nב",
+        "= א\n/**/\nב",
+        // Comments after an item on its line are that line's.
+        "- /**/\nב",
+        "+ /**/\rב",
+        "-/**/\nב",
+        "- א /**/\nב",
+        "= א /**/\nב",
+        "- א // למה\nב",
+        "#הערה[- /**/]",
+        "#הערה[+ // למה\n]",
+        "#רשימה(פריט[- /**/], פריט[ב])",
+    ] {
+        reads_back(body, body);
+        same_pages(body, body, &DocConfig::default(), &Assets::default());
+    }
+    // The item did not take the next line in, written back.
+    let written = emit(&model::lower("- א\n/**/\nב"));
+    assert_eq!(svg_of(&written), svg_of("- א\n\nב"));
+    assert_ne!(svg_of(&written), svg_of("- א\n  ב"));
+}
+
+fn kept_whole(body: &str) -> Option<RawWhy> {
+    match model::lower(body).blocks.as_slice() {
+        [Block {
+            kind: BlockKind::Raw(raw),
+            ..
+        }] if raw.shape == RawShape::Whole => {
+            assert_eq!(raw.source, body);
+            Some(raw.why.clone())
+        }
+        _ => None,
+    }
+}
+
+/// An item's marker is measured from the start of its line. In the middle of
+/// one — `#fnote[- א` — it stands after text the model writes in its own
+/// spelling, and `#הערה[- א` is one column shorter: a line indented between
+/// the two changes sides.
+#[test]
+fn an_item_measured_from_the_middle_of_a_line_is_kept_whole() {
+    let why = RawWhy::Markup("an item measured from the middle of a line");
+    for body in [
+        // Seven columns in, and a line indented by exactly seven.
+        "#fnote[- א\n       ב]",
+        "#fnote[- א\n  ב]",
+        "ג #הערה_ב[+ א\n     ב]",
+        "#רשימה(פריט[/ מונח: א\n      ב])",
+        "#הדגשה[ג] #sthrough[ד] #x[- א\n  ב]",
+        "/**/ - א\n      ב",
+        "#הערה[- א\n\n  ב]",
+        "#הערה[- א\n/**/ ב]",
+        // Against a comment there is no white space to make a line end of.
+        "     -\n/**/א",
+        "  - ב\n/*\n*/א",
+    ] {
+        assert_eq!(kept_whole(body), Some(why.clone()), "{body}");
+        assert_eq!(emit(&model::lower(body)), body);
+    }
+    // The pages that would have differed: one column decides whose line it is.
+    assert_ne!(
+        svg_of("#fnote[- א\n       ב]"),
+        svg_of("#הערה[- א\n       ב]")
+    );
+
+    // Where the next line starts in column 0 nothing can change sides, and
+    // where the marker starts its own line it is written starting its line.
+    for body in [
+        "#fnote[- א]\nב",
+        "#fnote[- א\nב]",
+        "#fnote[- א\n\nב]",
+        "#fnote[\n  - א\n    ב\n  ג\n]",
+        "  - א\n    ב\n   ג\nד",
+        "#רשימה(\n  פריט[- א],\n  פריט[ב],\n)",
+    ] {
+        assert_eq!(kept_whole(body), None, "{body}");
+        reads_back(body, body);
+        same_pages(body, body, &DocConfig::default(), &Assets::default());
+    }
+
+    // A `]` that closes nothing ends the line markup before it, and is a
+    // character beside it; escaped, it would be inside.
+    let stray = "[\n- א]\n\nב";
+    assert_eq!(
+        kept_whole(stray),
+        Some(RawWhy::Markup("a line ended by a ] that closes nothing"))
+    );
+}
+
+/// Typst is not the only reader of a body: before layout the engine reads the
+/// page-foot reserve and the body bands off the text, and it matches text. A
+/// value Typst reads the same and that reader does not is a different page.
+#[test]
+fn what_the_engine_reads_off_the_text_is_written_back_as_it_was() {
+    let argument = |what: &str| RawWhy::Argument {
+        command: "ערוץ".to_string(),
+        what: what.to_string(),
+    };
+    let note = "\nא#הערה(ערוץ: \"ע\")[ב] ג";
+    for (declaration, why) in [
+        // `("רגל")` is `"רגל"` to Typst. The reserve reads the parentheses.
+        (
+            "#ערוץ(\"ע\", מיקום: (\"רגל\"))",
+            argument("מיקום is not a plain value"),
+        ),
+        (
+            "#ערוץ(\"ע\", גובה: (5cm))",
+            argument("גובה is not a plain value"),
+        ),
+        // `\u{5d2}` is `ג` to Typst. The reserve reads the escape.
+        (
+            "#ערוץ(\"ע\", מיקום: \"ר\\u{5d2}ל\")",
+            argument("מיקום is not a plain value"),
+        ),
+        (
+            "#ערוץ(\"\\u{5e2}\")",
+            argument("its name is not a quoted name"),
+        ),
+        // The reserve takes the name from before the first comma.
+        (
+            "#ערוץ(מיקום: \"רגל\", \"ע\")",
+            argument("its name is not written first"),
+        ),
+    ] {
+        let body = format!("{declaration}{note}");
+        let census = Census::of(&reads_back(&body, &body));
+        assert_eq!(census.raw.get(&why), Some(&1), "{body}: {:?}", census.raw);
+        assert_eq!(census.typed.get("channel declaration"), None, "{body}");
+        assert_eq!(census.typed.get("note"), Some(&1), "{body}");
+        same_pages(&body, &body, &DocConfig::default(), &Assets::default());
+    }
+    // The page that would have differed.
+    assert_ne!(
+        svg_of(&format!("#ערוץ(\"ע\", מיקום: (\"רגל\")){note}")),
+        svg_of(&format!("#ערוץ(\"ע\", מיקום: \"רגל\"){note}"))
+    );
+
+    // A quoted name written the way the model writes one is a name.
+    for body in ["#ערוץ(\"א \\\"ב\\\" \\\\\")", "#סמן(\"א\\\\ב\")"] {
+        assert_eq!(Census::of(&reads_back(body, body)).raw_nodes(), 0, "{body}");
+    }
+    // A number that is not one is not a literal: `1e400pt` is infinite.
+    for body in [
+        "#ערוץ(\"ע\", גובה: 1e400pt)",
+        "#ערוץ(\"ע\", הקטנה_מזערית: 1e400)",
+    ] {
+        let census = Census::of(&reads_back(body, body));
+        assert_eq!(census.typed.get("channel declaration"), None, "{body}");
+        assert_eq!(census.raw_nodes(), 1, "{body}");
+    }
+
+    // And whatever else that reader matches: here prose it takes for a setting
+    // once the escape in it is gone. Nothing of such a body is rewritten.
+    let prose = "kind: \\pageband ב";
+    assert_eq!(kept_whole(prose), Some(RawWhy::Measured));
+    same_pages(prose, prose, &DocConfig::default(), &Assets::default());
+    assert_eq!(kept_whole("kind: pageband ב"), None);
+    assert_eq!(kept_whole("סוג: \\pageband ב"), Some(RawWhy::Measured));
+}
+
+// -------------------------------------------------------- generated documents
+
+fn generated_assets() -> Assets {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60" viewBox="0 0 120 60"><circle cx="30" cy="30" r="24" fill="#335"/></svg>"##;
+    Assets {
+        files: vec![Asset {
+            name: "d.svg".to_string(),
+            bytes: svg.as_bytes().to_vec().into(),
+        }],
+        fonts: Vec::new(),
+    }
+}
+
+/// xorshift: small, seeded, and the same on every machine.
+struct Rng(u64);
+
+impl Rng {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+    fn below(&mut self, n: usize) -> usize {
+        (self.next() % n as u64) as usize
+    }
+    fn pick<'a>(&mut self, items: &[&'a str]) -> &'a str {
+        items[self.below(items.len())]
+    }
+    fn chance(&mut self, pct: usize) -> bool {
+        self.below(100) < pct
+    }
+}
+
+/// Prose, with everything in it that Typst reads as something else somewhere.
+#[rustfmt::skip]
+const WORDS: &[&str] = &[
+    "בראשית",
+    "ברא",
+    "אלקים",
+    "את",
+    "השמים",
+    "word",
+    "Text",
+    "a",
+    "x",
+    "12",
+    "5",
+    "3.5",
+    "רש\"י",
+    "ע'",
+    "it's",
+    "\"quoted\"",
+    "'q'",
+    "--",
+    "---",
+    "-",
+    "...",
+    "..",
+    ".",
+    ",",
+    ":",
+    ";",
+    "!",
+    "?",
+    "-?",
+    "5-3",
+    "-5",
+    "א-ב",
+    "א--ב",
+    "1.",
+    "12.",
+    "1)",
+    "=",
+    "==",
+    "+",
+    "/",
+    "(",
+    ")",
+    "(א)",
+    "[ב]",
+    "~",
+    "א~ב",
+    "\\*",
+    "\\_",
+    "\\#",
+    "\\$",
+    "\\@",
+    "\\<",
+    "\\>",
+    "\\[",
+    "\\]",
+    "\\\\",
+    "\\~",
+    "\\`",
+    "\\/",
+    "\\-",
+    "\\=",
+    "\\+",
+    "\\.",
+    "\\;",
+    "\\(",
+    "\\u{20}",
+    "\\u{5d0}",
+    "\\u{a0}",
+    "\\ ",
+    "\\\"",
+    "\\'",
+    "a.b",
+    "e.g.",
+    "http:",
+    "www",
+    "=>",
+    "->",
+    "!=",
+    ">=",
+    ">>",
+    "|",
+    "&",
+    "%",
+    "^",
+    "{",
+    "}",
+    "a_b",
+    "2*3",
+    "בְּרֵא",
+    "\u{200f}",
+    "\u{5be}",
+    "א\u{5be}ב",
+    "-\u{2d}",
+    "\u{2014}",
+    "\u{a0}",
+    "\t",
+    "0x2",
+    "1e5",
+    "/**/",
+    "/* c */",
+    "/*\n*/",
+    "١٢",
+    "-١",
+];
+/// What stands between two things.
+const SEPS: &[&str] = &[
+    " ", " ", " ", " ", "", "", "\n", "\n\n", "  ", " \n", "\n  ", "\n\n\n", "\t", " \n \n ",
+    "\r\n",
+];
+#[rustfmt::skip]
+const MARKS: &[&str] = &[
+    "הדגשה",
+    "נטוי",
+    "קו_תחתון",
+    "קו_חוצה",
+    "סימון",
+    "עילי",
+    "תחתי",
+    "רברבתי",
+    "bold",
+    "italic",
+    "uline",
+    "sthrough",
+    "mark",
+    "sup",
+    "sub_",
+    "scaps",
+];
+/// What the model keeps verbatim, in a line.
+#[rustfmt::skip]
+const RAW_INLINE: &[&str] = &[
+    "*חזק*",
+    "_נטוי_",
+    "$x^2$",
+    "`קוד`",
+    "\\\n",
+    "\\ ",
+    "#מעבר_שורה",
+    "#v(2pt)",
+    "#h(1em)",
+    "#[גוש]",
+    "#{1+1}",
+    "#text(red)[אדום]",
+    "#שלי",
+    "#שלי;",
+    "#(1+2)",
+    "#\"מחרוזת\"",
+    "#if true [כן] else [לא]",
+    "#context text.lang",
+    "https://example.com/a",
+    "#emph[]",
+    "#strong[x]",
+    "#box[ב]",
+    "#3",
+    "#none",
+    "#lorem(4)",
+    "/* c */",
+    "// c\n",
+    "#הערה[- א\n  ב]",
+    "#fnote[- א\n        ב]",
+    "#fnote[- א]",
+    "#הדגשה[= א]",
+    "#x[- א\n     ב]",
+    "#הערה[+ א\n\nב]",
+    "#let ו = 4;",
+    "#set text(11pt);",
+    "#linebreak()",
+    "#הערה_ב[ב]",
+    "#smallcaps[x]",
+];
+/// What the model keeps verbatim, on a line of its own.
+#[rustfmt::skip]
+const RAW_LINE: &[&str] = &[
+    "= כותרת",
+    "== כותרת שניה",
+    "- א /**/",
+    "+ /**/",
+    "-",
+    "#let ג = 1 ;",
+    "#let ד = 2 /* c */;",
+    "#set text(size: 10pt) // c",
+    "#let ה = 3;",
+    "- א\n     ב\n  ג",
+    "  - א\n    ב\n   ג",
+    "/ מ: ה\n  עוד",
+    "= א /**/",
+    "1. א",
+    "/**/ - א\n   ב",
+    "- פריט",
+    "+ פריט",
+    "/ מונח: הגדרה",
+    "- א\n- ב",
+    "- א\n  - ב",
+    "+ א\n  המשך",
+    "#set text(size: 11pt)",
+    "#let ב = [ג]",
+    "#show \"qq\": [QQ]",
+    "#set par(leading: 0.7em)",
+    "#מעבר_עמוד",
+    "#קו_מפריד",
+    "#align(center)[מרכז]",
+    "#block[גוש]",
+    "#v(1em)",
+];
+#[rustfmt::skip]
+const OPTS: &[&str] = &[
+    "",
+    "",
+    "",
+    "(ערוץ: \"ביאור\")",
+    "(ערוץ: \"שער\")",
+    "(אזור: \"מקורות\")",
+    "(שם: \"נ1\")",
+    "(ערוץ: \"ביאור\", שם: \"נ2\")",
+];
+
+fn inline(r: &mut Rng, depth: usize, out: &mut String) {
+    let roll = r.below(100);
+    if roll < 55 || depth > 3 {
+        out.push_str(r.pick(WORDS));
+    } else if roll < 68 {
+        out.push('#');
+        out.push_str(r.pick(MARKS));
+        if r.chance(8) {
+            out.push_str("()");
+        }
+        out.push('[');
+        let n = 1 + r.below(3);
+        run(r, depth + 1, n, false, out);
+        out.push(']');
+    } else if roll < 80 {
+        out.push('#');
+        let en = r.chance(30);
+        out.push_str(if en { "fnote" } else { "הערה" });
+        if en {
+            out.push_str(r.pick(&[
+                "",
+                "",
+                "(channel: \"ביאור\")",
+                "(region: \"מקורות\")",
+                "(name: \"נ3\", channel: \"שער\")",
+            ]));
+        } else {
+            out.push_str(r.pick(OPTS));
+        }
+        out.push('[');
+        let n = 1 + r.below(4);
+        run(r, depth + 1, n, true, out);
+        out.push(']');
+    } else if roll < 84 {
+        out.push_str(r.pick(&[
+            "#סמן(\"ע\")",
+            "#anchor(\"ע\")",
+            "#הפניה(\"ע0\")",
+            "#xref(\"ע0\")",
+            "#הפניה((\"ע0\"))",
+        ]));
+    } else if roll < 87 {
+        out.push_str(r.pick(&[
+            "#תמונה(\"d.svg\", רוחב: 20%)",
+            "#img(\"d.svg\", width: 2cm)",
+            "#תמונה(\"d.svg\")",
+            "#תמונה(\"d.svg\", רוחב: 1.50cm)",
+        ]));
+    } else {
+        out.push_str(r.pick(RAW_INLINE));
+    }
+}
+
+fn block(r: &mut Rng, depth: usize, out: &mut String) {
+    match r.below(16) {
+        0 | 1 => {
+            out.push('#');
+            out.push_str(r.pick(&[
+                "כותרת1",
+                "כותרת2",
+                "כותרת3",
+                "h1",
+                "h2",
+                "h4",
+                "כותרת(רמה: 2)",
+                "hlevel(level: 3)",
+                "כותרת",
+                "כותרת2(בתוכן: false)",
+                "כותרת(רמה: 7)",
+            ]));
+            out.push('[');
+            let n = 1 + r.below(3);
+            run(r, depth + 1, n, false, out);
+            out.push(']');
+        }
+        2 | 3 => {
+            let en = r.chance(30);
+            out.push('#');
+            out.push_str(if en {
+                r.pick(&["bullets", "numbered", "henum"])
+            } else {
+                r.pick(&["רשימה", "ממוספרת", "ממוספרת_עברית"])
+            });
+            out.push('(');
+            if r.chance(15) {
+                out.push_str(if en { "start: 3, " } else { "התחלה: 2, " });
+            }
+            for i in 0..1 + r.below(3) {
+                if i > 0 {
+                    out.push_str(r.pick(&[", ", ",", ",\n  "]));
+                }
+                out.push_str(if en { "item[" } else { "פריט[" });
+                let n = 1 + r.below(3);
+                run(r, depth + 1, n, depth < 2, out);
+                out.push(']');
+            }
+            out.push_str(r.pick(&[")", ",)", ",\n)"]));
+        }
+        4 => out.push_str(r.pick(&[
+            "#ערוץ(\"נוסף\", מיקום: \"רגל\")",
+            "#channel(\"נוסף\", placement: \"foot\", height: 2cm)",
+            "#אזור(\"עוד\", מיקום: \"סוף\")",
+            "#region(\"עוד\", placement: \"document\", כותרת: [עוד *מקורות*])",
+        ])),
+        5 => out.push_str(r.pick(&["#הצג_אזור(\"מקורות\")", "#show_region(\"מקורות\")"])),
+        6 => {
+            // A channel with settings in assorted spellings, then a note on it.
+            let n = r.below(1000);
+            out.push_str(&format!("#{}(\"ע{n}\"", r.pick(&["ערוץ", "channel"])));
+            for _ in 0..r.below(5) {
+                out.push_str(r.pick(&[", ", ",", " , "]));
+                out.push_str(r.pick(&[
+                    "גובה: 2.50cm",
+                    "גובה: (3cm)",
+                    "גובה: 1e1mm",
+                    "גובה: 10%",
+                    "גובה: 0x2 * 1cm",
+                    "גובה: 1.5cm + 1pt",
+                    "טורים: 0x2",
+                    "טורים: 2",
+                    "טורים: (2)",
+                    "מספור: \"א\"",
+                    "מספור: \"1\"",
+                    "מספור: \"(1)\"",
+                    "שומר_מקום: true",
+                    "שומר_מקום: false",
+                    "גלישה: (\"דחיסה\", \"הקטנה\")",
+                    "גלישה: (\"דחיסה\",)",
+                    "הקטנה_מזערית: 0.8",
+                    "הקטנה_מזערית: 0.80",
+                    "הקטנה_מזערית: 8e-1",
+                    "הקטנה_מזערית: .8",
+                    "מיקום: \"רגל\"",
+                    "מיקום: \"foot\"",
+                    "מיקום: \"סוף\"",
+                    "מיקום: \"document\"",
+                    "מיקום: \"צד\"",
+                    "מיקום: \"side\"",
+                    "מיקום: \"למעלה\"",
+                    "מיקום: \"סוף_מדור\"",
+                    "מיקום: \"section\"",
+                    "מיקום: \"גוף\"",
+                    "מיקום: (\"רגל\")",
+                    "placement: \"foot\"",
+                    "height: 2cm",
+                    "columns: 2",
+                    "מקור: \"ביאור\"",
+                    "source: \"ביאור\"",
+                    "מיקום: \"ר\\u{5d2}ל\"",
+                    "מיקום: \"nowhere\"",
+                    "גובה: auto",
+                    "גובה: none",
+                    "/* c */ טורים: 2",
+                ]));
+            }
+            out.push_str(r.pick(&[")", ",)", " )", ");"]));
+            out.push_str(&format!("\nמלה#הערה(ערוץ: \"ע{n}\")[הערה על ע{n}.] ועוד"));
+        }
+        7 => {
+            let en = r.chance(40);
+            out.push_str(&format!(
+                "#{}(\"א{}\"",
+                if en { "region" } else { "אזור" },
+                r.below(1000)
+            ));
+            for _ in 0..r.below(4) {
+                out.push_str(", ");
+                out.push_str(r.pick(&[
+                    "מיקום: \"סוף\"",
+                    "מיקום: \"document\"",
+                    "מיקום: \"סוף_מדור\"",
+                    "כותרת: [ב #הדגשה[ג]]",
+                    "כותרת: [= ד]",
+                    "כותרת: [ה\n\nו]",
+                    "כותרת: none",
+                    "גובה: (3cm)",
+                    "גובה: 4.0cm",
+                    "פריסה: none",
+                    "גלישה: (\"דחיסה\",)",
+                    "כותרת: \"מחרוזת \\\"מצוטטת\\\" \\\\ \\n \\t \\u{5d0}\"",
+                    "כותרת: [#let ז = 1\nח]",
+                    "כותרת: [ט // c\n]",
+                ]));
+            }
+            out.push(')');
+        }
+        8 => {
+            out.push('#');
+            out.push_str(r.pick(&["ממוספרת", "numbered", "רשימה", "ממוספרת_עברית"]));
+            out.push('(');
+            for _ in 0..r.below(3) {
+                out.push_str(r.pick(&[
+                    "מספור: \"1.א.\"",
+                    "הזחה: 1.5em",
+                    "הידוק: auto",
+                    "הידוק: true",
+                    "התחלה: 3",
+                    "start: 0x3",
+                    "indent: 2.0em",
+                    "הזחה: 15e-1em",
+                ]));
+                out.push_str(", ");
+            }
+            let items = 1 + r.below(3);
+            for _ in 0..items {
+                let (open, close) = [
+                    ("פריט[", "]"),
+                    ("item[", "]"),
+                    ("פריט([", "])"),
+                    ("פריט [", "]"),
+                ][r.below(4)];
+                out.push_str(open);
+                let n = 1 + r.below(3);
+                run(r, depth + 2, n, false, out);
+                out.push_str(close);
+                out.push_str(", ");
+            }
+            out.push(')');
+        }
+        9 => {
+            // Text soup: characters straight from the keyboard.
+            const SOUP: &[&str] = &[
+                "א", "ב", "a", "b", "1", "2", " ", " ", " ", "\n", ".", ",", ":", ";", "!", "?",
+                "-", "-", "–", "—", "=", "+", "/", "(", ")", "'", "\"", "~", "^", "%", "&", "|",
+                "{", "}", ">", "\\", "\u{200f}", "״", "׳", "־", "\\*", "\\_", "\\#", "\\$", "\\@",
+                "\\<", "\\[", "\\]", "\\`", "*x*", "$x$", "#שלי", "/**/", ".", ".", "-", "1.",
+                "\t",
+            ];
+            for _ in 0..3 + r.below(14) {
+                out.push_str(r.pick(SOUP));
+            }
+        }
+        _ => out.push_str(r.pick(RAW_LINE)),
+    }
+}
+
+/// `n` things with separators. `blocks` allows block-level things.
+fn run(r: &mut Rng, depth: usize, n: usize, blocks: bool, out: &mut String) {
+    if r.chance(12) {
+        out.push_str(r.pick(SEPS));
+    }
+    for i in 0..n {
+        if i > 0 {
+            let sep = r.pick(SEPS);
+            if !blocks && sep.matches('\n').count() >= 2 {
+                out.push(' ');
+            } else {
+                out.push_str(sep);
+            }
+        }
+        if blocks && r.chance(18) {
+            if !out.ends_with('\n') && !out.ends_with('[') && r.chance(85) {
+                out.push('\n');
+            }
+            block(r, depth, out);
+            if r.chance(85) {
+                out.push('\n');
+            }
+        } else {
+            inline(r, depth, out);
+        }
+    }
+    if r.chance(12) {
+        out.push_str(r.pick(SEPS));
+    }
+}
+
+const HEAD: &str = "#ערוץ(\"ביאור\", מיקום: \"רגל\")\n#ערוץ(\"שער\", מקור: \"ביאור\", מיקום: \"סוף\")\n#אזור(\"מקורות\", מיקום: \"סוף\")\n#let שלי = [שלי]\n#סמן(\"ע0\")\n\n";
+
+/// One generated body. The same seed is the same body, always.
+fn generate(seed: u64) -> String {
+    let mut r = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+    for _ in 0..8 {
+        r.next();
+    }
+    let mut body = HEAD.to_string();
+    for _ in 0..2 + r.below(5) {
+        let n = 1 + r.below(6);
+        run(&mut r, 0, n, true, &mut body);
+        body.push_str(r.pick(&["\n\n", "\n\n", "\n", " ", ""]));
+    }
+    body
+}
+
+/// How many generated bodies the sweep reads.
+const GENERATED: u64 = 400;
+
+/// Bodies nobody wrote: the typed commands in both spellings, prose made of
+/// the characters Typst reads as something else, and raw Typst between them,
+/// put together by a seeded generator. Every defect the tests above name was
+/// found by this and not by the documents that ship, which do not put a
+/// comment before a list marker.
+#[test]
+fn generated_documents_are_the_same_pages_written_from_the_model() {
+    let (cfg, assets) = (DocConfig::default(), generated_assets());
+    let (mut compared, mut taken_apart) = (0, 0);
+    for seed in 0..GENERATED {
+        let body = generate(seed);
+        let what = format!("generated document {seed}:\n{body}\n");
+        let flow = reads_back(&what, &body);
+        // A panic in the PDF writer is a refusal, and has to be one both ways.
+        let pages =
+            std::panic::catch_unwind(|| same_pages_or_refused_alike(&what, &body, &cfg, &assets));
+        match pages {
+            Ok(true) => {
+                compared += 1;
+                let whole = matches!(
+                    flow.blocks.as_slice(),
+                    [Block { kind: BlockKind::Raw(raw), .. }] if raw.shape == RawShape::Whole
+                );
+                if !whole {
+                    taken_apart += 1;
+                }
+            }
+            Ok(false) => {}
+            Err(panic) => {
+                let said = panic
+                    .downcast_ref::<String>()
+                    .map(String::as_str)
+                    .or_else(|| panic.downcast_ref::<&str>().copied())
+                    .unwrap_or("");
+                assert!(!said.contains("generated document"), "{said}");
+            }
+        }
+    }
+    // The sweep is worth what it compared: bodies that compile, and that the
+    // model took apart rather than kept whole.
+    assert!(
+        taken_apart >= 120,
+        "{compared} of {GENERATED} compiled and only {taken_apart} were taken apart"
+    );
 }
 
 // ----------------------------------------------------------------- the fences

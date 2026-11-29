@@ -1,11 +1,16 @@
 //! Read a `.ksav` into the document model and say what came of it.
 //!
 //! `cargo run --example model -- file.ksav` prints what the model typed, what
-//! it kept verbatim and why, and whether the document written back from the
-//! model lays out to the same pages. Add `--typst` to print that written-back
-//! source instead.
+//! it kept verbatim and why, and whether the document laid out from the model
+//! is the same pages as the document laid out as written.
+//!
+//! * `--typst` prints the source the model writes instead.
+//! * `--out DIR` writes the pages laid out from the model into `DIR`, under
+//!   the names `ksav file.ksav DIR` gives them — `file.pdf` and
+//!   `file.page-N.svg` — so the two directories can be compared with `diff -r`.
 
 use std::collections::HashSet;
+use std::path::{Path, PathBuf};
 
 use ksav_engine::model::{typst, Census, Document, RawWhy};
 use ksav_engine::{compile_parts, docfile, Wants};
@@ -14,8 +19,16 @@ fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let show_source = args.iter().any(|a| a == "--typst");
     args.retain(|a| a != "--typst");
+    let out_dir: Option<PathBuf> = args.iter().position(|a| a == "--out").map(|at| {
+        args.remove(at);
+        if at >= args.len() {
+            eprintln!("--out takes a directory");
+            std::process::exit(2);
+        }
+        PathBuf::from(args.remove(at))
+    });
     let Some(path) = args.first() else {
-        eprintln!("usage: model <file.ksav> [--typst]");
+        eprintln!("usage: model <file.ksav> [--typst] [--out DIR]");
         std::process::exit(2);
     };
     let text = std::fs::read_to_string(path).expect("read");
@@ -25,6 +38,29 @@ fn main() {
     let written = typst::emit(&doc.body);
     if show_source {
         print!("{written}");
+        return;
+    }
+    if let Some(dir) = out_dir {
+        let out = typst::compile(&doc, &file.assets, Wants::export());
+        let Some(pdf) = &out.pdf else {
+            eprintln!("laid out from the model, the document does not compile");
+            std::process::exit(1);
+        };
+        let stem = Path::new(path)
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("document");
+        std::fs::create_dir_all(&dir).expect("create the directory");
+        std::fs::write(dir.join(format!("{stem}.pdf")), pdf).expect("write the PDF");
+        for (i, svg) in out.pages_svg.iter().enumerate() {
+            std::fs::write(dir.join(format!("{stem}.page-{}.svg", i + 1)), svg)
+                .expect("write a page");
+        }
+        println!(
+            "from the model: {} page(s) in {}",
+            out.pages_svg.len(),
+            dir.display()
+        );
         return;
     }
 
@@ -47,6 +83,9 @@ fn main() {
             RawWhy::Rebound(name) => format!("#{name}, which this document redefines"),
             RawWhy::Argument { command, what } => format!("#{command}: {what}"),
             RawWhy::Syntax => "the body does not parse".to_string(),
+            RawWhy::Measured => {
+                "the engine measures this body off its text, and differently rewritten".to_string()
+            }
         };
         println!("  {n:5}  {why}");
     }
@@ -56,7 +95,7 @@ fn main() {
         ..Wants::default()
     };
     let before = compile_parts(&source, &file.cfg, &file.assets, wants, &HashSet::new());
-    let after = compile_parts(&written, &doc.setup, &file.assets, wants, &HashSet::new());
+    let after = typst::compile(&doc, &file.assets, wants);
     if !before.ok() {
         println!("pages: the document does not compile, so there is nothing to compare");
         return;

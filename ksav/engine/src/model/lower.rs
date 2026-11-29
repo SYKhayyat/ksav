@@ -22,27 +22,146 @@ use super::{
 pub fn lower(source: &str) -> Flow {
     let root = typst::syntax::parse(source);
     if root.diagnosis().errors {
-        return Flow {
-            blocks: vec![Block {
-                gap: Gap::None,
-                span: Span {
-                    from: 0,
-                    to: source.len(),
-                },
-                kind: BlockKind::Raw(Raw {
-                    source: source.to_string(),
-                    shape: RawShape::Unparsed,
-                    why: RawWhy::Syntax,
-                }),
-            }],
-            tail: Gap::None,
-        };
+        return whole(source, RawWhy::Syntax);
+    }
+    if depends_on_columns(&LinkedNode::new(&root), source) {
+        return whole(
+            source,
+            RawWhy::Markup("an item measured from the middle of a line"),
+        );
+    }
+    if closed_by_a_stray_bracket(&LinkedNode::new(&root)) {
+        return whole(
+            source,
+            RawWhy::Markup("a line ended by a ] that closes nothing"),
+        );
     }
     let cx = Cx {
         source,
         rebound: Rebound::in_tree(&root),
     };
-    cx.flow(&LinkedNode::new(&root))
+    let flow = cx.flow(&LinkedNode::new(&root));
+    if !super::typst::measured_alike(source, &super::typst::emit(&flow)) {
+        return whole(source, RawWhy::Measured);
+    }
+    flow
+}
+
+/// A body kept as one piece.
+fn whole(source: &str, why: RawWhy) -> Flow {
+    Flow {
+        blocks: vec![Block {
+            gap: Gap::None,
+            span: Span {
+                from: 0,
+                to: source.len(),
+            },
+            kind: BlockKind::Raw(Raw {
+                source: source.to_string(),
+                shape: RawShape::Whole,
+                why,
+            }),
+        }],
+        tail: Gap::None,
+    }
+}
+
+/// Does what this body means depend on the column something starts in, in a
+/// way that writing it back could change?
+///
+/// A list item, a numbered item or a term takes in the lines after it that are
+/// indented past its marker, and the marker's column is counted from the start
+/// of its line. A marker that starts its line is written back starting its
+/// line, and nothing moves. One in the middle of a line — `#הערה[- א` — stands
+/// after text the model writes in its own spelling, which may be longer or
+/// shorter, and then an indented line after it may fall on the other side of
+/// the marker. Such a body is not taken apart at all.
+///
+/// Only the lines up to the first one that starts in column 0 can be taken in,
+/// and only inside the `[…]` the item is in.
+///
+/// `source[at..]` and the line it is on are read as text here, not as nodes,
+/// because a column is a property of the text.
+fn depends_on_columns(node: &LinkedNode, source: &str) -> bool {
+    use typst::syntax::is_newline;
+    if matches!(
+        node.kind(),
+        SyntaxKind::ListItem | SyntaxKind::EnumItem | SyntaxKind::TermItem
+    ) {
+        let at = node.offset();
+        let line = source[..at].rfind(is_newline).map_or(0, |n| n + 1);
+        let within = node.parent().map_or(source.len(), |p| p.range().end);
+        if !source[line..at].trim().is_empty() {
+            // The first line after the marker's that is not blank.
+            let next = source[at..within]
+                .split(is_newline)
+                .skip(1)
+                .find(|l| !l.trim().is_empty());
+            // A comment is not what starts a line either: what counts is the
+            // column of what comes after it.
+            if next.is_some_and(|l| l.starts_with(|c: char| c.is_whitespace() || c == '/')) {
+                return true;
+            }
+        }
+    }
+    // Below an item that starts its line, what the model writes starts its
+    // line as well, in column 0, and stays out of the item whatever column the
+    // marker was in. The one thing it cannot move there is what stands directly
+    // against a comment: `  -⏎/**/א` has `א` in column 4, out of an item whose
+    // marker is in column 2 and inside the same item written from column 0.
+    let (mut below_an_item, mut on_a_later_line, mut against_a_comment) = (false, false, false);
+    for child in node.children() {
+        match child.kind() {
+            SyntaxKind::ListItem | SyntaxKind::EnumItem | SyntaxKind::TermItem => {
+                (below_an_item, on_a_later_line, against_a_comment) = (true, false, false);
+            }
+            SyntaxKind::Space | SyntaxKind::Parbreak => {
+                on_a_later_line |= child.leaf_text().contains(is_newline);
+                against_a_comment = false;
+            }
+            SyntaxKind::LineComment | SyntaxKind::BlockComment => {
+                on_a_later_line |= child.leaf_text().contains(is_newline);
+                against_a_comment = true;
+            }
+            _ => {
+                if below_an_item && on_a_later_line && against_a_comment {
+                    return true;
+                }
+                below_an_item = false;
+            }
+        }
+    }
+    node.children()
+        .any(|child| depends_on_columns(&child, source))
+}
+
+/// Is there line markup that a `]` cuts short?
+///
+/// Outside any `[…]` a `]` is a character, except that it ends a heading or an
+/// item written before it on its line: `- א]` is an item holding `א` and then a
+/// `]` beside it. Written back as the character it is, `\]`, it would be inside
+/// the item. There is no way to write that `]` except as it stands, so such a
+/// body is not taken apart.
+fn closed_by_a_stray_bracket(node: &LinkedNode) -> bool {
+    let mut on_a_line = false;
+    for child in node.children() {
+        match child.kind() {
+            SyntaxKind::Heading
+            | SyntaxKind::ListItem
+            | SyntaxKind::EnumItem
+            | SyntaxKind::TermItem => on_a_line = true,
+            SyntaxKind::LineComment | SyntaxKind::BlockComment => {}
+            SyntaxKind::Space if !child.leaf_text().contains(typst::syntax::is_newline) => {}
+            // Whatever it is, it follows line markup on the markup's own line.
+            SyntaxKind::Space | SyntaxKind::Parbreak => on_a_line = false,
+            _ if on_a_line => return true,
+            _ => {}
+        }
+        if closed_by_a_stray_bracket(&child) {
+            return true;
+        }
+    }
+    false
 }
 
 /// The names a document binds for itself.
@@ -172,6 +291,8 @@ enum Lowered {
 
 /// A call's arguments, as the nodes that hold them.
 struct Args<'a> {
+    /// A setting is written before something that is not one.
+    setting_first: bool,
     positional: Vec<LinkedNode<'a>>,
     /// Under the command's Hebrew parameter names, in the order written.
     named: Vec<(String, LinkedNode<'a>)>,
@@ -207,25 +328,22 @@ fn span_of(node: &LinkedNode) -> Span {
     }
 }
 
-/// A value with any parentheses around it taken off: `(3cm)` is `3cm`.
-fn bare<'a>(node: &LinkedNode<'a>) -> LinkedNode<'a> {
-    let mut node = node.clone();
-    while node.kind() == SyntaxKind::Parenthesized {
-        let mut inner = node.children().filter(|c| !is_punctuation(c.kind()));
-        match (inner.next(), inner.next()) {
-            (Some(one), None) => node = one,
-            _ => break,
-        }
-    }
-    node
-}
-
+/// A string, when it is written the one way the model writes one.
+///
+/// The engine reads names and placements off a body's text before Typst does
+/// (`geometry`, `bodystream`), and it reads the characters between the quotes:
+/// `"ר\u{5d2}ל"` is `רגל` to Typst and is not to that reader. So a string the
+/// model would write back in other characters is not a literal it can hold.
 fn string(node: &LinkedNode) -> Option<String> {
-    bare(node).cast::<ast::Str>().map(|s| s.get().to_string())
+    let value = node.cast::<ast::Str>()?.get().to_string();
+    (crate::escape::string_literal(&value) == *node.leaf_text()).then_some(value)
 }
 
 fn measure(node: &LinkedNode) -> Option<Measure> {
-    let (value, unit) = bare(node).cast::<ast::Numeric>()?.get();
+    let (value, unit) = node.cast::<ast::Numeric>()?.get();
+    if !value.is_finite() {
+        return None;
+    }
     Some(Measure {
         value,
         unit: match unit {
@@ -295,6 +413,14 @@ impl Cx<'_> {
             match node.kind() {
                 SyntaxKind::Space => b.sep(Gap::Space),
                 SyntaxKind::Parbreak => b.sep(Gap::Break),
+                // The `;` of a statement that has a comment before it:
+                // `#let א = 1 /* למה */;`. It prints nothing, and the comment
+                // is already in the text, where the statement ended.
+                SyntaxKind::Semicolon => {
+                    if !b.para.is_empty() {
+                        b.para_span.to = span.to;
+                    }
+                }
                 SyntaxKind::Text => {
                     // Typst keeps a single space inside a text token when a
                     // letter follows it. It is still a space.
@@ -341,12 +467,28 @@ impl Cx<'_> {
                     // The `;` that ends an embedded expression is punctuation,
                     // not text, and is written back by the emitter where one is
                     // needed.
-                    if let Some(semi) = children.get(i + 1) {
-                        if semi.kind() == SyntaxKind::Semicolon {
-                            whole.to = semi.range().end;
-                            i += 1;
+                    let mut next = i + 1;
+                    if expr.kind().is_stmt() {
+                        // White space directly after a statement is how the
+                        // statement ends, or leads to the `;` that ends it.
+                        // Typst does not read it as a space
+                        // (`ast::Markup::exprs`), so it is not one here:
+                        // `א#let ב = 1⏎ג` prints `אג`.
+                        if let Some(space) =
+                            children.get(next).filter(|n| n.kind() == SyntaxKind::Space)
+                        {
+                            whole.to = space.range().end;
+                            next += 1;
                         }
                     }
+                    if let Some(semi) = children
+                        .get(next)
+                        .filter(|n| n.kind() == SyntaxKind::Semicolon)
+                    {
+                        whole.to = semi.range().end;
+                        next += 1;
+                    }
+                    i = next - 1;
                     match self.code(expr, span.from) {
                         Lowered::Inline(inline) => b.inline(inline, whole),
                         Lowered::Block(kind) => b.block(kind, whole),
@@ -356,20 +498,40 @@ impl Cx<'_> {
                 | SyntaxKind::ListItem
                 | SyntaxKind::EnumItem
                 | SyntaxKind::TermItem
-                | SyntaxKind::Shebang => b.block(
-                    BlockKind::Raw(Raw {
-                        source: self.source[span.from..span.to].to_string(),
-                        shape: RawShape::Line,
-                        why: RawWhy::Markup(match node.kind() {
-                            SyntaxKind::Heading => "heading",
-                            SyntaxKind::ListItem => "list item",
-                            SyntaxKind::EnumItem => "numbered item",
-                            SyntaxKind::TermItem => "term",
-                            _ => "shebang",
+                | SyntaxKind::Shebang => {
+                    // Comments after it on its line are part of the line.
+                    // Typst puts them inside the item or after it depending on
+                    // what the next line is, and they are the same comments
+                    // either way.
+                    let mut span = span;
+                    let mut end = i + 1;
+                    while let Some(next) = children.get(end) {
+                        match next.kind() {
+                            SyntaxKind::LineComment | SyntaxKind::BlockComment => {
+                                span.to = next.range().end;
+                                i = end;
+                            }
+                            SyntaxKind::Space
+                                if !next.leaf_text().contains(typst::syntax::is_newline) => {}
+                            _ => break,
+                        }
+                        end += 1;
+                    }
+                    b.block(
+                        BlockKind::Raw(Raw {
+                            source: self.source[span.from..span.to].to_string(),
+                            shape: RawShape::Line,
+                            why: RawWhy::Markup(match node.kind() {
+                                SyntaxKind::Heading => "heading",
+                                SyntaxKind::ListItem => "list item",
+                                SyntaxKind::EnumItem => "numbered item",
+                                SyntaxKind::TermItem => "term",
+                                _ => "shebang",
+                            }),
                         }),
-                    }),
-                    span,
-                ),
+                        span,
+                    );
+                }
                 other => b.inline(
                     Inline::Raw(Raw {
                         source: self.source[span.from..span.to].to_string(),
@@ -401,8 +563,12 @@ impl Cx<'_> {
             shape: RawShape::Code,
             why,
         };
-        let statement =
-            |what: &'static str| Lowered::Block(BlockKind::Raw(raw(RawWhy::Code(what))));
+        let statement = |what: &'static str| {
+            Lowered::Block(BlockKind::Raw(Raw {
+                shape: RawShape::Statement,
+                ..raw(RawWhy::Code(what))
+            }))
+        };
         let expression = |why: RawWhy| Lowered::Inline(Inline::Raw(raw(why)));
         match expr.kind() {
             SyntaxKind::FuncCall => self.call(expr).unwrap_or_else(expression),
@@ -460,7 +626,7 @@ impl Cx<'_> {
                 let level = match (fixed, args.take(vocab::LEVEL)) {
                     (Some(level), None) => level,
                     (None, None) => 1,
-                    (None, Some(node)) => bare(&node)
+                    (None, Some(node)) => node
                         .cast::<ast::Int>()
                         .and_then(|n| u32::try_from(n.get()).ok())
                         .ok_or_else(|| refuse("its level is not a whole number"))?,
@@ -559,6 +725,7 @@ impl Cx<'_> {
     /// A call's arguments, or what about them the model cannot hold.
     fn args<'a>(&self, call: &LinkedNode<'a>, spelled: &Spelled) -> Result<Args<'a>, String> {
         let mut out = Args {
+            setting_first: false,
             positional: Vec::new(),
             named: Vec::new(),
         };
@@ -586,7 +753,10 @@ impl Cx<'_> {
                     }
                     out.named.push((name, value));
                 }
-                _ => out.positional.push(arg),
+                _ => {
+                    out.setting_first |= !out.named.is_empty();
+                    out.positional.push(arg);
+                }
             }
         }
         Ok(out)
@@ -603,7 +773,13 @@ impl Cx<'_> {
     }
 
     /// The one quoted name a declaration, a reference or an image takes.
+    ///
+    /// Written first, which is where the model writes it: the engine's reserve
+    /// reads a declaration's name as whatever stands before the first comma.
     fn one_name(&self, args: &Args) -> Result<String, &'static str> {
+        if args.setting_first {
+            return Err("its name is not written first");
+        }
         match args.positional.as_slice() {
             [one] => string(one).ok_or("its name is not a quoted name"),
             _ => Err("it does not take exactly one name"),
@@ -654,17 +830,12 @@ impl Cx<'_> {
             SyntaxKind::Auto => Value::Auto,
             SyntaxKind::Bool => Value::Bool(node.cast::<ast::Bool>()?.get()),
             SyntaxKind::Int => Value::Int(node.cast::<ast::Int>()?.get()),
-            SyntaxKind::Float => Value::Float(node.cast::<ast::Float>()?.get()),
+            SyntaxKind::Float => {
+                Value::Float(Some(node.cast::<ast::Float>()?.get()).filter(|f| f.is_finite())?)
+            }
             SyntaxKind::Numeric => Value::Measure(measure(node)?),
             SyntaxKind::Str => Value::Str(string(node)?),
             SyntaxKind::ContentBlock => Value::Content(self.flow(&markup_of(node)?)),
-            SyntaxKind::Parenthesized => {
-                let inner = bare(node);
-                if inner.kind() == SyntaxKind::Parenthesized {
-                    return None;
-                }
-                self.value(&inner)?
-            }
             SyntaxKind::Array => Value::List(
                 node.children()
                     .filter(|c| !is_punctuation(c.kind()))

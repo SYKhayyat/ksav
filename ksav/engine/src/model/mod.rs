@@ -1,0 +1,488 @@
+//! The document model: what the writer did, with no renderer in it.
+//!
+//! A `.ksav` body is Typst markup, and until this module the only thing that
+//! could say what a document *is* was the Typst compiler laying it out. That is
+//! why a second output backend has nowhere to attach (#184): everything after
+//! `docfile::read` is Typst's.
+//!
+//! # Why it lives in the engine
+//!
+//! * Typst's parser is the only authority on what a body means, and it is
+//!   linked here. The editor's scanner (`app/src/spans.ts`) is checked against
+//!   it offline and cannot replace it.
+//! * The engine is the one crate the CLI, the server, the browser build, the
+//!   desktop shell and the Emacs client all go through, so a model here is one
+//!   model. In the editor it would be the editor's, and the CLI would need a
+//!   second.
+//! * The proof that the model loses nothing is a layout comparison, and layout
+//!   is here.
+//!
+//! # The rule every node obeys
+//!
+//! No type in this file names a Typst type, and no typed node carries Typst
+//! code. A construct is lowered to a typed node only when every part of it reads
+//! as a literal the node can hold; anything else is a [`Raw`] node holding the
+//! writer's source verbatim, with the reason. Nothing is dropped and nothing is
+//! guessed: [`lower`] followed by [`typst::emit`] lays out to the same pages as
+//! the body it started from, which `tests/model.rs` holds.
+//!
+//! # What is typed so far
+//!
+//! Prose, the eight inline marks, the numbered heading commands, the three list
+//! commands, `#הערה` with its channel, region and nesting, channel and region
+//! declarations, `#הצג_אזור`, anchors and references, and images. Everything
+//! else — Typst's own markup shorthand, math, code, and every command not in
+//! [`vocab`] — is [`Raw`].
+
+mod lower;
+pub mod typst;
+pub mod vocab;
+
+pub use lower::lower;
+
+use crate::assets::Assets;
+use crate::DocConfig;
+
+/// A document: its page setup, what it carries, and its text.
+#[derive(Debug, Clone)]
+pub struct Document {
+    /// The page setup. `DocConfig` is already renderer-neutral values, except
+    /// `pdf_standard`, `pdf_tagged` and `pdf_pages`, which are export options.
+    pub setup: DocConfig,
+    /// The files and fonts the document carries, by the name it uses for them.
+    pub assets: Vec<AssetRef>,
+    pub body: Flow,
+}
+
+impl Document {
+    /// Model a document from the three things a compile is given.
+    #[must_use]
+    pub fn read(source: &str, setup: &DocConfig, assets: &Assets) -> Self {
+        let files = assets.files.iter().map(|a| (AssetKind::File, a));
+        let fonts = assets.fonts.iter().map(|a| (AssetKind::Font, a));
+        Document {
+            setup: setup.clone(),
+            assets: files
+                .chain(fonts)
+                .map(|(kind, a)| AssetRef {
+                    name: a.name.clone(),
+                    kind,
+                })
+                .collect(),
+            body: lower(source),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AssetRef {
+    pub name: String,
+    pub kind: AssetKind,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AssetKind {
+    /// A file the text can place, which today means an image.
+    File,
+    Font,
+}
+
+/// A byte range of the source a model was lowered from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Span {
+    pub from: usize,
+    pub to: usize,
+}
+
+/// A run of blocks: a document body, a note body, a list item.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Flow {
+    pub blocks: Vec<Block>,
+    /// What the writer left after the last block.
+    pub tail: Gap,
+}
+
+/// How the writer separated a block from what came before it.
+///
+/// Kept because it is not always a paragraph break: a declaration and the
+/// sentence after it are routinely on adjacent lines, and making that a break
+/// is a different document.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub enum Gap {
+    /// Nothing between them.
+    #[default]
+    None,
+    /// White space within one paragraph, a line end included.
+    Space,
+    /// A blank line.
+    Break,
+}
+
+#[derive(Debug, Clone)]
+pub struct Block {
+    pub gap: Gap,
+    pub span: Span,
+    pub kind: BlockKind,
+}
+
+/// Two blocks are the same block wherever in a source they were found.
+impl PartialEq for Block {
+    fn eq(&self, other: &Self) -> bool {
+        self.gap == other.gap && self.kind == other.kind
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum BlockKind {
+    /// Prose. Never starts or ends with [`Inline::Space`]; that is a [`Gap`].
+    Paragraph(Vec<Inline>),
+    Heading(Heading),
+    List(List),
+    Channel(ChannelDecl),
+    Region(RegionDecl),
+    ShowRegion(ShowRegion),
+    Raw(Raw),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Inline {
+    /// Characters as they print, escapes and shorthands already resolved.
+    Text(String),
+    Space,
+    /// A typed quotation mark, whose printed shape follows the language.
+    Quote {
+        double: bool,
+    },
+    /// A source comment. It prints nothing and it is the writer's.
+    Comment(Comment),
+    Marked(Marked),
+    Note(Note),
+    Anchor(Anchor),
+    Reference(Reference),
+    Image(Image),
+    Raw(Raw),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Comment {
+    /// The comment as written, delimiters included.
+    pub source: String,
+    /// `// …`, which runs to the end of its line, as opposed to `/* … */`.
+    pub line: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Mark {
+    Bold,
+    /// `#נטוי`, which slants. Not Typst's `_emph_`, which asks the font for an
+    /// italic face the Hebrew families do not have.
+    Italic,
+    Underline,
+    Strike,
+    Highlight,
+    Superscript,
+    Subscript,
+    SmallCaps,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Marked {
+    pub mark: Mark,
+    pub options: Vec<Opt>,
+    pub body: Vec<Inline>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Heading {
+    pub level: u32,
+    pub options: Vec<Opt>,
+    pub body: Vec<Inline>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ListKind {
+    Bullet,
+    Numbered,
+    HebrewNumbered,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct List {
+    pub kind: ListKind,
+    pub options: Vec<Opt>,
+    pub items: Vec<Flow>,
+}
+
+/// A note, where the writer put it. Its nesting is the tree: a note on a note
+/// is a `Note` inside this one's `body`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Note {
+    /// The channel it is numbered in. `None` is the default channel.
+    pub channel: Option<String>,
+    /// The named region it is filed into, if the writer named one.
+    pub region: Option<String>,
+    /// The note's own name, which a reference to the note uses.
+    pub name: Option<String>,
+    pub options: Vec<Opt>,
+    pub body: Flow,
+}
+
+/// Where a channel or a region prints. The names are the prelude's
+/// `_ch_places`, and `tests/model.rs` holds the two together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Placement {
+    Foot,
+    Top,
+    Side,
+    Outside,
+    Inside,
+    Right,
+    Left,
+    SectionEnd,
+    DocumentEnd,
+    File,
+    Body,
+}
+
+/// A channel as the writer declared it. Every field is what was written, not
+/// what the renderer resolves it to: an absent placement is absent.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChannelDecl {
+    pub name: String,
+    /// The channel this one's notes are written on. `None` is the body text.
+    pub source: Option<String>,
+    pub placement: Option<Placement>,
+    pub region: Option<String>,
+    pub height: Option<Measure>,
+    pub options: Vec<Opt>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct RegionDecl {
+    pub name: String,
+    pub placement: Option<Placement>,
+    pub height: Option<Measure>,
+    pub options: Vec<Opt>,
+}
+
+/// "Print this region here."
+#[derive(Debug, Clone, PartialEq)]
+pub struct ShowRegion {
+    pub name: String,
+    pub options: Vec<Opt>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Anchor {
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reference {
+    pub name: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Image {
+    /// The name of an entry in [`Document::assets`].
+    pub asset: String,
+    pub options: Vec<Opt>,
+}
+
+/// A named setting on a node, under the command's Hebrew parameter name.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Opt {
+    pub name: String,
+    pub value: Value,
+}
+
+/// A literal. There is no variant for an expression: a setting whose value is
+/// computed makes the whole construct [`Raw`].
+#[derive(Debug, Clone, PartialEq)]
+pub enum Value {
+    None,
+    Auto,
+    Bool(bool),
+    Int(i64),
+    Float(f64),
+    Measure(Measure),
+    Str(String),
+    Content(Flow),
+    List(Vec<Value>),
+    Map(Vec<(String, Value)>),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Measure {
+    pub value: f64,
+    pub unit: Unit,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Unit {
+    /// 1/72 inch — a PostScript point, which is what the engine means by `pt`.
+    Pt,
+    Mm,
+    Cm,
+    In,
+    /// Relative to the font size in force.
+    Em,
+    Percent,
+    Fraction,
+    Deg,
+    Rad,
+}
+
+/// Source the model does not understand, kept exactly as written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Raw {
+    pub source: String,
+    pub shape: RawShape,
+    pub why: RawWhy,
+}
+
+/// What kind of source a [`Raw`] holds, which is what decides how it can be
+/// written back beside its neighbours.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RawShape {
+    /// `#…`: a statement or an expression in code. Stored without a closing `;`.
+    Code,
+    /// Markup that sits in a line: `*strong*`, `$x$`, a label, a link.
+    Inline,
+    /// Markup that only means what it means at the start of a line: `= …`,
+    /// `- …`, `+ …`, `/ …`.
+    Line,
+    /// A body Typst could not parse, whole.
+    Unparsed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum RawWhy {
+    /// Typst's own markup shorthand, by what it is.
+    Markup(&'static str),
+    /// A Typst statement or expression, by what it is.
+    Code(&'static str),
+    /// A call to a command this vocabulary does not model.
+    Command(String),
+    /// A command of the vocabulary that the document itself may have redefined.
+    Rebound(String),
+    /// A command of the vocabulary, written in a way a typed node cannot hold.
+    Argument { command: String, what: String },
+    /// The body does not parse.
+    Syntax,
+}
+
+/// What a model is made of: how many of each node, and how much is [`Raw`].
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Census {
+    pub typed: std::collections::BTreeMap<&'static str, usize>,
+    pub raw: std::collections::BTreeMap<RawWhy, usize>,
+    /// Bytes of source held verbatim in [`Raw`] nodes.
+    pub raw_bytes: usize,
+}
+
+impl Census {
+    #[must_use]
+    pub fn of(flow: &Flow) -> Self {
+        let mut c = Census::default();
+        c.flow(flow);
+        c
+    }
+
+    #[must_use]
+    pub fn typed_nodes(&self) -> usize {
+        self.typed.values().sum()
+    }
+
+    #[must_use]
+    pub fn raw_nodes(&self) -> usize {
+        self.raw.values().sum()
+    }
+
+    fn count(&mut self, name: &'static str) {
+        *self.typed.entry(name).or_default() += 1;
+    }
+
+    fn raw(&mut self, raw: &Raw) {
+        *self.raw.entry(raw.why.clone()).or_default() += 1;
+        self.raw_bytes += raw.source.len();
+    }
+
+    fn flow(&mut self, flow: &Flow) {
+        for block in &flow.blocks {
+            match &block.kind {
+                BlockKind::Paragraph(inlines) => {
+                    self.count("paragraph");
+                    self.inlines(inlines);
+                }
+                BlockKind::Heading(h) => {
+                    self.count("heading");
+                    self.options(&h.options);
+                    self.inlines(&h.body);
+                }
+                BlockKind::List(l) => {
+                    self.count("list");
+                    self.options(&l.options);
+                    for item in &l.items {
+                        self.count("list item");
+                        self.flow(item);
+                    }
+                }
+                BlockKind::Channel(d) => {
+                    self.count("channel declaration");
+                    self.options(&d.options);
+                }
+                BlockKind::Region(d) => {
+                    self.count("region declaration");
+                    self.options(&d.options);
+                }
+                BlockKind::ShowRegion(s) => {
+                    self.count("region shown");
+                    self.options(&s.options);
+                }
+                BlockKind::Raw(raw) => self.raw(raw),
+            }
+        }
+    }
+
+    fn inlines(&mut self, inlines: &[Inline]) {
+        for inline in inlines {
+            match inline {
+                Inline::Text(_) | Inline::Space | Inline::Quote { .. } => {}
+                Inline::Comment(_) => self.count("comment"),
+                Inline::Marked(m) => {
+                    self.count("mark");
+                    self.options(&m.options);
+                    self.inlines(&m.body);
+                }
+                Inline::Note(n) => {
+                    self.count("note");
+                    self.options(&n.options);
+                    self.flow(&n.body);
+                }
+                Inline::Anchor(_) => self.count("anchor"),
+                Inline::Reference(_) => self.count("reference"),
+                Inline::Image(i) => {
+                    self.count("image");
+                    self.options(&i.options);
+                }
+                Inline::Raw(raw) => self.raw(raw),
+            }
+        }
+    }
+
+    fn options(&mut self, options: &[Opt]) {
+        for opt in options {
+            self.value(&opt.value);
+        }
+    }
+
+    fn value(&mut self, value: &Value) {
+        match value {
+            Value::Content(flow) => self.flow(flow),
+            Value::List(items) => items.iter().for_each(|v| self.value(v)),
+            Value::Map(pairs) => pairs.iter().for_each(|(_, v)| self.value(v)),
+            _ => {}
+        }
+    }
+}

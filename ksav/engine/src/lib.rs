@@ -44,6 +44,9 @@ pub mod lang;
 /// The compile pipeline: the Typst world, the layout, and the pages written
 /// from it. `#218`'s curve and `#219`'s pane costs are this module's territory.
 pub mod layout;
+/// The document model: what the writer did, with no renderer in it — the seam a
+/// second output backend attaches to (#184).
+pub mod model;
 /// A body's shape, judged before it is laid out — the bracket ceilings `#213`
 /// measured, and the sentences a document past them is refused with.
 pub mod shape;

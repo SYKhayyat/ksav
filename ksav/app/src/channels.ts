@@ -25,8 +25,8 @@
 // sefer without touching one note.
 
 import { COMMAND_EN, VOCABULARY, bothSpellings } from "./engine.gen";
-import { scan, splitArgs } from "./spans";
-import type { Group, Node } from "./spans";
+import { nodesNamed, scan, splitArgs } from "./spans";
+import type { Group, Node, Scan } from "./spans";
 
 /** The command that declares a channel. */
 const CHANNEL_COMMAND = "ערוץ";
@@ -333,8 +333,8 @@ function firstPositional(doc: string, n: Node): string {
 /** Every `#ערוץ(…)` (or `#אזור(…)`) in the document, in reading order. */
 export function declarationsIn(doc: string, which: string): Declared[] {
   const out: Declared[] = [];
-  for (const n of scan(doc).nodes) {
-    if (!n.hash || !isCommand(n.name, which)) continue;
+  for (const n of nodesNamed(scan(doc), bothSpellings(which))) {
+    if (!n.hash) continue;
     const name = firstPositional(doc, n);
     if (!name) continue;
     out.push({ name, from: n.from, to: n.to, command: n.name, args: namedArgs(doc, n.args) });
@@ -441,13 +441,7 @@ export function channelsIn(doc: string): Channel[] {
  */
 export function usedChannels(doc: string): string[] {
   const out: string[] = [];
-  for (const n of scan(doc).nodes) {
-    if (!n.hash || !n.args) continue;
-    const raw = namedArgs(doc, n.args)["ערוץ"];
-    if (!raw) continue;
-    const name = unquote(raw);
-    if (name && !out.includes(name)) out.push(name);
-  }
+  for (const note of channelNotesIn(doc)) if (!out.includes(note.channel)) out.push(note.channel);
   return out;
 }
 
@@ -508,18 +502,38 @@ export interface ChannelNote {
  * has to land on a line. A note in the default channel is not here: it prints
  * itself, and there is nothing that could fail to render it.
  */
-export function channelNotesIn(doc: string): ChannelNote[] {
+export function channelNotesIn(doc: string): readonly ChannelNote[] {
+  const s = scan(doc);
+  const kept = CHANNEL_NOTES.get(s);
+  if (kept) return kept;
   const out: ChannelNote[] = [];
-  for (const n of scan(doc).nodes) {
+  for (const n of s.nodes) {
     if (!n.hash || !n.args) continue;
+    // Most calls with an argument list do not name a channel, and taking the
+    // list apart to learn that was most of what this cost.
+    const written = doc.slice(n.args.from, n.args.to);
+    if (!CHANNEL_KEYS.some((key) => written.includes(key))) continue;
     const raw = namedArgs(doc, n.args)["ערוץ"];
     if (!raw) continue;
     const channel = unquote(raw);
     if (!channel) continue;
     out.push({ channel, from: n.from, to: n.nameTo, command: n.name });
   }
+  CHANNEL_NOTES.set(s, out);
   return out;
 }
+
+/**
+ * The notes of a scan that name a channel.
+ *
+ * Kept with the scan because two readers ask in one breath — the lint wants the
+ * notes and the channel list wants their names — and each was taking apart the
+ * argument list of every call in the document to find them.
+ */
+const CHANNEL_NOTES = new WeakMap<Scan, readonly ChannelNote[]>();
+
+/** Every spelling `namedArgs` reads as `ערוץ`. */
+const CHANNEL_KEYS: readonly string[] = ["ערוץ", ...Object.keys(HE_ARGS).filter((key) => HE_ARGS[key] === "ערוץ")];
 
 /** Every region a `#הצג_אזור(…)` call prints, with the call's position. */
 export function regionsShownIn(doc: string): { region: string; from: number }[] {

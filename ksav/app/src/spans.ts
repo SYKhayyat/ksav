@@ -1959,6 +1959,50 @@ function nodeIndex(s: Scan): NodeIndex {
   return idx;
 }
 
+const BY_NAME = new WeakMap<Scan, Map<string, Node[]>>();
+
+/**
+ * Every call spelt with one of these names, in document order.
+ *
+ * "Where is `#הערות_בסוף` called" was asked by filtering the node list, once
+ * per question: the lint for notes that are collected and never printed asked
+ * four times, the deferred scan under it three times more, and the channel
+ * declarations three after that — each a pass over every call in the sefer to
+ * find a handful, or none. The calls of a scan by name are worked out in one
+ * pass and kept with it, so a question costs what it finds.
+ *
+ * Whether a call has its `#` is the asker's to check: the names are what is
+ * indexed, and a bare name inside an argument list is a call too.
+ */
+export function nodesNamed(s: Scan, names: readonly string[]): readonly Node[] {
+  let byName = BY_NAME.get(s);
+  if (!byName) {
+    byName = new Map();
+    for (const n of s.nodes) {
+      const held = byName.get(n.name);
+      if (held) held.push(n);
+      else byName.set(n.name, [n]);
+    }
+    BY_NAME.set(s, byName);
+  }
+  let only: Node[] | null = null;
+  let several: Node[] | null = null;
+  const asked = new Set<string>();
+  for (const name of names) {
+    if (asked.has(name)) continue;
+    asked.add(name);
+    const held = byName.get(name);
+    if (!held) continue;
+    if (!only) only = held;
+    else several = (several ?? only.slice()).concat(held);
+  }
+  if (!several) return only ?? [];
+  // Each name's calls are in the scan's order already; two names' are not in
+  // each other's. The scan's order is by `from`, and of two calls at one
+  // offset the parent comes first.
+  return several.sort((a, b) => a.from - b.from || a.depth - b.depth);
+}
+
 /** The node at this level containing `pos`, or none — one binary search. */
 function atLevel(nodes: Node[], pos: number): Node | null {
   let lo = 0;

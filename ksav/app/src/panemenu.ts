@@ -143,7 +143,7 @@ export function openPaneMenu(pane: panes.Leaf, at: HTMLElement) {
   const box = el("div", { class: "spell-menu pane-menu" }, rows) as HTMLElement;
   const anchor = at.getBoundingClientRect();
   box.style.visibility = "hidden";
-  mountPanel("pane-menu", box, document.body);
+  mountPanel("pane-menu", box, document.body, at);
   const size = box.getBoundingClientRect();
   const pad = 8;
   const left = Math.max(pad, Math.min(anchor.left, window.innerWidth - size.width - pad));

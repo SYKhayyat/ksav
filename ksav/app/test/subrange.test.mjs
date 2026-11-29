@@ -77,14 +77,21 @@ export async function run() {
     const two = "א #הערה[ראשונה] ב #הערה(שם: \"x\")[שנייה] ג.";
     const [n1, n2] = notes.notesIn(two);
     const id = sub.freshId(two, () => 0.5);
-    const p1 = sub.pinNote(two, n1, id);
+    const pin = (doc, n, i) => {
+      const c = sub.pinChange(doc, n, i);
+      return c && doc.slice(0, c.from) + c.insert + doc.slice(c.from);
+    };
+    const p1 = pin(two, n1, id);
     ok("a bare note takes an id", p1?.includes(`#הערה(מזהה: "${id}")[ראשונה]`), p1);
-    const p2 = sub.pinNote(two, n2, "n2");
+    const p2 = pin(two, n2, "n2");
     ok("a note with arguments takes it after them", p2?.includes(`#הערה(שם: "x", מזהה: "n2")[שנייה]`), p2);
     const moved = "פתיחה חדשה. " + p1;
     check("the pin finds its note after the text moves", sub.pinnedNote(moved, id)?.text, "ראשונה");
     check("…and still parses as the same notes", notes.notesIn(moved).length, 2);
     check("an id that is gone finds nothing", sub.pinnedNote(two, id), null);
+    check("a pinned note says its id", sub.pinOf(p1, notes.notesIn(p1)[0]), id);
+    check("an unpinned one has none", sub.pinOf(p1, notes.notesIn(p1)[1]), null);
+    check("an empty-argument head takes the id inside the parens", pin("#הערה()[x]", notes.notesIn("#הערה()[x]")[0], "q"), "#הערה(מזהה: \"q\")[x]");
     ok("fresh ids are not ones already used", sub.freshId(p1, (() => { let k = 0; return () => (k++ === 0 ? 0.5 : 0.25); })()) !== id);
   }
 }

@@ -415,6 +415,10 @@ main { flex: 1; display: flex; min-height: 0; direction: ltr; }
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 
+/* A note box whose note was deleted says so in the box, where the writer is
+   looking, and in nothing louder: an undo brings the note back. */
+.note-box-gone { color: var(--muted); font-style: italic; padding: 1em; text-align: center; }
+
 /* A greyed control must also be an unclickable one. `opacity: .4` alone said
    "you cannot press this" and let you press it — see `iconBtn`, which now sets
    the real attribute. `[disabled]` covers every button in the app, not only the

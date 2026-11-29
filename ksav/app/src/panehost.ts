@@ -27,7 +27,6 @@ import { settings, docConfig } from "./settings";
 import { t, tf } from "./i18n";
 import { el, glyphBtn } from "./dom";
 import { docTextOf } from "./spans";
-import { closeMenus } from "./panels";
 import { splitterFor } from "./panedrag";
 import { applyPreview, drawCurrentInto, currentPages, pageBox } from "./preview";
 import { isPlainClick, pageUnder, pointInPage, clickedChapter } from "./jump";
@@ -241,6 +240,7 @@ function renderLeaf(pane: panes.Leaf, held: Map<string, EditorState>): HTMLEleme
         seed?.selection.main.head,
       );
     const view = paneview.makePaneView(host, state);
+    paneview.narrowToScope(view, pane.view.scope);
     panestate.registerPaneView(pane.id, view);
     host.addEventListener("focusin", () => {
       panestate.setFocusedPane(pane.id);
@@ -425,17 +425,9 @@ function paneHead(pane: panes.Leaf): HTMLElement {
     glyphBtn(
       "⋯",
       t("paneMenu"),
-      (e: Event) => {
-        // **Stopped here.** `window`'s click listener calls
-        // `closeOnOutsideClick`, and the click that opens this menu is, to that
-        // listener, a click on a button that is not inside `.pane-menu` — so
-        // without this the menu is dismissed by the very gesture that opened it
-        // and the button does nothing at all. The header's dropdowns are closed
-        // by hand for the same reason: that sweep rides on the same listener.
-        e.stopPropagation();
-        closeMenus();
-        panemenu.openPaneMenu(pane, e.currentTarget as HTMLElement);
-      },
+      // The click that opens it reaches `window`'s outside-click sweep too;
+      // the menu names this button as its opener, so the sweep leaves it up.
+      (e: Event) => panemenu.openPaneMenu(pane, e.currentTarget as HTMLElement),
       "pane-btn",
       { "data-i18n-both": "paneMenu", "data-pane-act": "menu" },
     ),

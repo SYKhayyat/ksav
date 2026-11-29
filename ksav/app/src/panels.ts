@@ -344,11 +344,14 @@ export const PANELS: readonly Panel[] = [
     presence: "mounted",
     escape: true,
     exits: [{ via: "outside" }],
-    // The citation list below and the note menu above both borrow `.spell-menu`
-    // for its styling, so this one has to say it means the other kind. Each of
-    // them now has its own row, which is the point: a surface that is swept
-    // because of a class it wears for CSS is dismissible by accident.
-    selector: ".spell-menu:not(.mekoros):not(.note-menu)",
+    // Every pointer-anchored menu borrows `.spell-menu` for its box, so this
+    // one is found by a class only it wears. It used to be found by
+    // `.spell-menu` minus a list of the borrowers it knew about, and the list
+    // went stale the day the pane menus arrived: the spell menu's outside-click
+    // sweep removed *their* boxes, which is why ⊞ and the mode line opened
+    // nothing (#250). A surface swept because of a class it wears for CSS is
+    // dismissible by accident; an exclusion list only postpones the accident.
+    selector: ".spell-suggest",
   },
   {
     id: "mekoros",
@@ -467,6 +470,9 @@ export interface PanelHooks {
 
 const HOOKS = new Map<string, PanelHooks>();
 
+/** The control each mounted menu was opened from; see `mountPanel`. */
+const OPENERS = new Map<string, Element>();
+
 /** Attach the side effects for one surface. Throws on a name that is not one. */
 export function wirePanel(id: string, hooks: PanelHooks): void {
   panelOf(id);
@@ -528,6 +534,7 @@ export function closePanel(id: string): void {
     if (p.presence === "mounted") n.remove();
     else n.classList.remove("open");
   }
+  OPENERS.delete(id);
   HOOKS.get(id)?.close?.();
 }
 
@@ -578,8 +585,15 @@ export function togglePanel(id: string, ...on: [boolean?]): boolean {
  * done. Opening one closes any other of its kind first: two pointer-anchored
  * menus on screen at once is never what was meant, and the spell menu and the
  * citation list used to enforce that on each other by sharing a CSS class.
+ *
+ * `opener` is the control the menu was opened from. The click that opens a
+ * menu bubbles on to `window`, whose listener calls `closeOnOutsideClick` — and
+ * to that sweep the button is "outside", so a menu without an opener was
+ * dismissed by the very gesture that opened it (#250: ⊞ and the mode line's
+ * three parts did nothing at all). Named here once, rather than a
+ * `stopPropagation` at every call site that can be forgotten.
  */
-export function mountPanel(id: string, node: HTMLElement, host: HTMLElement): void {
+export function mountPanel(id: string, node: HTMLElement, host: HTMLElement, opener?: Element): void {
   const p = panelOf(id);
   if (p.presence !== "mounted") {
     throw new Error(`panels: "${id}" is always in the document — use openPanel`);
@@ -588,6 +602,7 @@ export function mountPanel(id: string, node: HTMLElement, host: HTMLElement): vo
   if (p.kind === "popup") for (const other of PANELS) if (other.kind === "popup") closePanel(other.id);
   node.classList.add("open");
   host.append(node);
+  if (opener) OPENERS.set(id, opener);
   HOOKS.get(id)?.open?.();
 }
 
@@ -643,6 +658,7 @@ export function closeOnOutsideClick(target: Element | null): void {
   for (const p of PANELS) {
     if (!hasExit(p, "outside") || !isPanelOpen(p.id)) continue;
     if (p.selector && target?.closest(p.selector)) continue;
+    if (target && OPENERS.get(p.id)?.contains(target)) continue;
     closePanel(p.id);
   }
 }

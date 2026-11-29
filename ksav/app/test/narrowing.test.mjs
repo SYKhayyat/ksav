@@ -8,13 +8,16 @@
 // hiding text a pane can still write into is not narrowing, it is a curtain.
 
 import { check, ok, notOk } from "./harness.mjs";
-import { EditorState } from "@codemirror/state";
+import { EditorState, ChangeSet } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
 import {
   changeReachesOut,
   insideSpan,
   lineWindowOf,
   narrowAnchor,
+  narrowedNote,
   narrowedTo,
+  noteSpan,
   narrowing,
   reaches,
   setNarrow,
@@ -35,6 +38,7 @@ const DOC = [
 ].join("\n");
 
 const at = (s) => DOC.indexOf(s);
+const docOf = (st) => st.doc.toString();
 
 export async function run() {
 
@@ -183,4 +187,60 @@ export async function run() {
   check("a chapter says which file it is", lineWindowOf(DOC, span, "פרק א.ksav").file, "פרק א.ksav");
 }
 
+
+// ------------------------------------------------- one note: the note box (step 5)
+//
+// A box showing one note is a source pane narrowed to that note's body, found
+// by its pin every time — never by offset — so the questions are: is it the
+// body and only the body, does it follow the note through edits around it, is
+// an edit outside refused, and when the marker is deleted does it say "gone"
+// rather than guess or throw.
+{
+  const NOTES = "פתיחה #הערה(מזהה: \"n1\")[גוף ההערה] אמצע #הערה[אחרת] סוף.\nשורה שנייה.";
+  const body = NOTES.indexOf("גוף ההערה");
+  const span = noteSpan(NOTES, "n1");
+  check("a pinned note's span is its body", NOTES.slice(span.from, span.to), "גוף ההערה");
+  check("…titled by its words", span.title, "גוף ההערה");
+  ok("…and it is a note span", span.kind === "note" && !span.gone);
+  check("an id nobody carries is gone", noteSpan(NOTES, "nope").gone, true);
+  ok("a gone span refuses even an insertion at its edge", reaches(noteSpan(NOTES, "nope"), 0, 0));
+
+  const state = EditorState.create({ doc: NOTES, extensions: [narrowing] }).update({ effects: setNarrow.of({ note: "n1" }) }).state;
+  check("the state knows which note", narrowedNote(state), "n1");
+  check("a section narrowing is not a note", narrowedNote(EditorState.create({ doc: DOC, extensions: [narrowing] }).update({ effects: setNarrow.of(spanAt(DOC, at("גוף הסימן השני")).anchor) }).state), null);
+
+  const typed = state.update({ changes: { from: body + 3, insert: "XYZ" } }).state;
+  check("typing inside grows the span", narrowedTo(typed).to - narrowedTo(typed).from, "גוף ההערה".length + 3);
+  notOk("…and is not refused", changeReachesOut(narrowedTo(state), ChangeSet.of([{ from: body + 3, insert: "x" }], NOTES.length)));
+  ok("an edit in the other note is refused", changeReachesOut(narrowedTo(state), ChangeSet.of([{ from: NOTES.indexOf("אחרת"), insert: "x" }], NOTES.length)));
+  ok("typing at either edge of the body is inside", !reaches(span, span.from, span.from) && !reaches(span, span.to, span.to));
+
+  const above = state.update({ changes: { from: 0, insert: "עוד טקסט " } }).state;
+  check("text typed above moves the note with it", docOf(above).slice(narrowedTo(above).from, narrowedTo(above).to), "גוף ההערה");
+
+  // The marker deleted, the way a writer does it in the other pane: the whole
+  // note, head and body. The box is gone and every edit in it refused.
+  const noteFrom = NOTES.indexOf("#הערה(");
+  const gone = state.update({ changes: { from: noteFrom, to: NOTES.indexOf(" אמצע") } }).state;
+  check("the marker deleted: the note is gone", narrowedTo(gone).gone, true);
+  ok("…and an edit there is refused", changeReachesOut(narrowedTo(gone), ChangeSet.of([{ from: 0, insert: "x" }], gone.doc.length)));
+  check("…and it comes back when the marker does", narrowedTo(gone.update({ changes: { from: noteFrom, insert: NOTES.slice(noteFrom, NOTES.indexOf(" אמצע")) } }).state).gone, undefined);
+
+  // The decorations: inline (a note body is mid-line, where a block range
+  // throws), covering exactly what is outside the body.
+  const ranges = (st) => {
+    const out = [];
+    for (const d of st.facet(EditorView.decorations)) {
+      const set = typeof d === "function" ? null : d;
+      if (!set) continue;
+      for (const it = set.iter(); it.value; it.next()) out.push([it.from, it.to, !!it.value.spec.block]);
+    }
+    return out;
+  };
+  check("the note box hides everything but the body, with inline ranges", ranges(state), [[0, span.from, false], [span.to, NOTES.length, false]]);
+  const goneRanges = ranges(gone);
+  check("a gone note is one block that says so", goneRanges, [[0, gone.doc.length, true]]);
+  const empty = EditorState.create({ doc: "", extensions: [narrowing] }).update({ effects: setNarrow.of({ note: "n1" }) }).state;
+  check("…even in an empty document, where it is a widget at 0", ranges(empty), [[0, 0, true]]);
+}
 }

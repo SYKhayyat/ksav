@@ -261,7 +261,7 @@ export function clearSpellCheck() {
 
 /** The suggestion menu for the squiggle at `pos`, anchored at the pointer. */
 export async function openSpellMenu(m: spell.Misspelling, x: number, y: number) {
-  const box = el("div", { class: "spell-menu", style: `left:${x}px; top:${y}px` }, [
+  const box = el("div", { class: "spell-menu spell-suggest", style: `left:${x}px; top:${y}px` }, [
     el("div", { class: "spell-word" }, [m.word]),
     el("div", { class: "spell-loading" }, ["…"]),
   ]);

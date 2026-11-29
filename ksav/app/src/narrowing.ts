@@ -46,10 +46,12 @@
 // on the primary it is too late to refuse it in the pane it came from.
 
 import { EditorState, StateEffect, StateField, type ChangeSet, type Extension } from "@codemirror/state";
-import { Decoration, EditorView, type DecorationSet } from "@codemirror/view";
+import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view";
 import { headings, sectionAt, sectionEnd, type HeadingInfo } from "./headings";
 import type { LineWindow } from "./preview";
-import { docTextOf } from "./spans";
+import { docTextOf, plainText } from "./spans";
+import { pinnedNote } from "./subrange";
+import { t } from "./i18n";
 
 /** The stretch of source a narrowed pane can see, and what to call it. */
 export interface Span {
@@ -67,6 +69,41 @@ export interface Span {
   anchor: number;
   /** The heading's title, for the pane's own strip. */
   title: string;
+  /**
+   * What the pane is narrowed to: a section (the default), or one note's body.
+   *
+   * A note's body starts and ends mid-line, so it is hidden with *inline*
+   * ranges where a section uses block ones — see `hidden`.
+   */
+  kind?: "note";
+  /**
+   * The pinned note is not in the document any more. The pane shows that, and
+   * refuses every edit: it never guesses which note was meant.
+   */
+  gone?: true;
+}
+
+/**
+ * What a pane can be narrowed to: the section a position is in, or the note
+ * pinned with an id (`subrange.pinNote`). A note is found by its pin on every
+ * read, never by offset, so it survives any edit that keeps its marker — and
+ * comes back when an undo restores one that was deleted.
+ */
+export type NarrowTo = number | { note: string };
+
+/** The note-pin id a pane is narrowed to, if it is narrowed to a note. */
+export function narrowedNote(state: EditorState): string | null {
+  const at = state.field(narrowAnchor, false);
+  return at !== null && at !== undefined && typeof at === "object" ? at.note : null;
+}
+
+/** The span of the note pinned with `id`, or the "gone" span. */
+export function noteSpan(doc: string, id: string): Span {
+  const n = pinnedNote(doc, id);
+  if (!n) return { from: 0, to: 0, anchor: 0, title: "", kind: "note", gone: true };
+  const words = plainText(doc.slice(n.bodyFrom, n.bodyTo)).replace(/\s+/g, " ").trim();
+  const title = words.length > 32 ? words.slice(0, 31).trimEnd() + "…" : words;
+  return { from: n.bodyFrom, to: n.bodyTo, anchor: n.from, title, kind: "note" };
 }
 
 /**
@@ -125,6 +162,7 @@ function lineEnd(doc: string, pos: number): number {
  * otherwise would make the last character of every narrowed pane unreachable.
  */
 export function reaches(span: Span, from: number, to: number): boolean {
+  if (span.gone) return true;
   return from < span.from || to > span.to;
 }
 
@@ -137,8 +175,8 @@ export function changeReachesOut(span: Span, changes: ChangeSet): boolean {
   return out;
 }
 
-/** Narrow to the section around a position, or widen with `null`. */
-export const setNarrow = StateEffect.define<number | null>();
+/** Narrow to the section around a position or to a pinned note, or widen with `null`. */
+export const setNarrow = StateEffect.define<NarrowTo | null>();
 
 /**
  * The anchor, mapped through every change that reaches this pane.
@@ -148,11 +186,12 @@ export const setNarrow = StateEffect.define<number | null>();
  * section being anchored. Getting that backwards means a paragraph typed at the
  * very top of siman 3 pushes the anchor into siman 4.
  */
-export const narrowAnchor = StateField.define<number | null>({
+export const narrowAnchor = StateField.define<NarrowTo | null>({
   create: () => null,
   update(value, tr) {
     for (const e of tr.effects) if (e.is(setNarrow)) return e.value;
-    if (value === null) return null;
+    // A pin is a name, not a position: nothing to map.
+    if (value === null || typeof value === "object") return value;
     return tr.changes.mapPos(value, -1);
   },
 });
@@ -161,6 +200,7 @@ export const narrowAnchor = StateField.define<number | null>({
 export function narrowedTo(state: EditorState): Span | null {
   const at = state.field(narrowAnchor, false);
   if (at === null || at === undefined) return null;
+  if (typeof at === "object") return noteSpan(docTextOf(state.doc), at.note);
   // `docTextOf` and not `state.doc.toString()`: this runs on every change, and
   // that call allocates the whole sefer as a string each time. The memo is keyed
   // on the `Text` object, which is what makes the scan below free as well.
@@ -180,6 +220,23 @@ export function narrowedTo(state: EditorState): Span | null {
 function hidden(state: EditorState): DecorationSet {
   const span = narrowedTo(state);
   if (!span) return Decoration.none;
+  const len = state.doc.length;
+  if (span.gone) {
+    // The whole document, behind one sentence. A block widget, so an empty
+    // document still has somewhere to say it.
+    const gone = { widget: new GoneWidget(), block: true };
+    return Decoration.set(len > 0 ? [Decoration.replace(gone).range(0, len)] : [Decoration.widget({ ...gone, side: 1 }).range(0)]);
+  }
+  if (span.kind === "note") {
+    // Inline ranges: a note's body begins and ends mid-line, where a block
+    // range throws. Allowed across line breaks because they come from a
+    // state field, not a plugin (the same reason as below).
+    const out = [];
+    const inline = Decoration.replace({});
+    if (span.from > 0) out.push(inline.range(0, span.from));
+    if (span.to < len) out.push(inline.range(span.to, len));
+    return Decoration.set(out);
+  }
   const deco = [];
   const block = Decoration.replace({ block: true });
   // The arithmetic either side is the line-boundary rule and not an off-by-one.
@@ -193,6 +250,20 @@ function hidden(state: EditorState): DecorationSet {
   if (above > 0) deco.push(block.range(0, above));
   if (below < state.doc.length) deco.push(block.range(below, state.doc.length));
   return Decoration.set(deco);
+}
+
+/** "This note is gone", re-localised with everything else on screen. */
+class GoneWidget extends WidgetType {
+  eq(): boolean {
+    return true;
+  }
+  toDOM(): HTMLElement {
+    const box = document.createElement("div");
+    box.className = "note-box-gone";
+    box.setAttribute("data-i18n", "noteBoxGone");
+    box.textContent = t("noteBoxGone");
+    return box;
+  }
 }
 
 /**

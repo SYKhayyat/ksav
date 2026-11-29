@@ -13,7 +13,7 @@
 // shows the whole grid and the refusal is lifted where the work lands, in one
 // place, instead of an entry appearing from nowhere.
 
-import { modeOf, registerLinkMode, registerMode, registerPart, type Refusal, type Scope } from "./views";
+import { modeOf, onePinned, registerLinkMode, registerMode, registerPart, type Refusal, type Scope } from "./views";
 
 const NOT_YET: Refusal = { key: "view.notYet" };
 
@@ -37,17 +37,19 @@ export function registerBuiltins(): void {
     id: "writer",
     name: "viewMode.writer",
     edits: true,
-    // Pageless rich prose over the body. A note's own writer is the
-    // single-range note box (step 5).
-    refuses: (s) => (s.part === "body" && !s.within ? null : s.part === "file" ? { key: "view.writerIsTheBodys" } : NOT_YET),
+    // Pageless rich prose over the body, or over one pinned note's body (the
+    // note box: a source pane narrowed to that note).
+    refuses: (s) =>
+      (s.part === "body" && !s.within) || onePinned(s) ? null : s.part === "file" ? { key: "view.writerIsTheBodys" } : NOT_YET,
   });
   registerMode({
     id: "source",
     name: "viewMode.source",
     edits: true,
-    // The raw text of the whole file is what a source box has always been. The
-    // body without its notes, and a note on its own, are projections (step 5).
-    refuses: (s) => (s.part === "file" ? null : NOT_YET),
+    // The raw text of the whole file is what a source box has always been; a
+    // pinned note is the same box narrowed to that note's body. The body
+    // without its notes is a projection, not built yet.
+    refuses: (s) => (s.part === "file" || onePinned(s) ? null : NOT_YET),
   });
   registerMode({
     id: "preview",

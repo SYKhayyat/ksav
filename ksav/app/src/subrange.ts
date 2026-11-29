@@ -73,22 +73,35 @@ export function forward(range: Range, changes: ChangeSet): ChangeSpec[] {
 // note's* source, as a hidden argument the template takes and ignores
 // (`מזהה:` on `#הערה` and `#הערה_בדרגה`). Unpinned notes carry none. A pin
 // whose id is gone finds nothing, and the box says "this note is gone".
+// A deferred note (`#הערה_בשם` + `#גוף_הערה`) takes no pin yet: the template
+// accepts `מזהה:` on the two inline forms only.
 
-/** The source with `id` written into the note's head, or null if it cannot carry one. */
-export function pinNote(doc: string, note: NoteSpan, id: string): string | null {
-  if (!note.hasBody || note.bodyFrom <= note.from) return null;
+/**
+ * The insertion that writes `id` into the note's head, or null if the head
+ * cannot carry one. One insertion, so it can be dispatched as one change.
+ */
+export function pinChange(doc: string, note: NoteSpan, id: string): { from: number; insert: string } | null {
+  if (!note.hasBody || note.bodyFrom <= note.from || note.deferred) return null;
   const head = doc.slice(note.from, note.bodyFrom);
   const arg = `מזהה: "${id}"`;
-  if (head.endsWith("()[")) return doc.slice(0, note.bodyFrom - 2) + arg + doc.slice(note.bodyFrom - 2);
-  if (head.endsWith(")[")) return doc.slice(0, note.bodyFrom - 2) + `, ${arg}` + doc.slice(note.bodyFrom - 2);
-  if (head.endsWith("[") && !head.includes("(")) return doc.slice(0, note.bodyFrom - 1) + `(${arg})` + doc.slice(note.bodyFrom - 1);
+  if (head.endsWith("()[")) return { from: note.bodyFrom - 2, insert: arg };
+  if (head.endsWith(")[")) return { from: note.bodyFrom - 2, insert: `, ${arg}` };
+  if (head.endsWith("[") && !head.includes("(")) return { from: note.bodyFrom - 1, insert: `(${arg})` };
   return null;
+}
+
+/** The id a note is already pinned with, or null. */
+export function pinOf(doc: string, note: NoteSpan): string | null {
+  if (note.deferred) return null;
+  return /מזהה:\s*"([^"]+)"/.exec(doc.slice(note.from, note.bodyFrom))?.[1] ?? null;
 }
 
 /** The note pinned with `id`, or null: never a guess. */
 export function pinnedNote(doc: string, id: string): NoteSpan | null {
   const arg = `מזהה: "${id}"`;
-  return notesIn(doc).find((n) => n.hasBody && doc.slice(n.from, n.bodyFrom).includes(arg)) ?? null;
+  // Not a deferred note: its "head" runs from the marker in the prose to the
+  // body at the end of the file, so every pin in between would be its own.
+  return notesIn(doc).find((n) => n.hasBody && !n.deferred && doc.slice(n.from, n.bodyFrom).includes(arg)) ?? null;
 }
 
 /** A fresh id: short, and not already in the document. */

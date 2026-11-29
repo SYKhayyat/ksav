@@ -18,7 +18,10 @@ import type { Refusal, Scope, View } from "./views";
 import { t, tf } from "./i18n";
 import { el } from "./dom";
 import { mountPanel, closePanel } from "./panels";
-import { setStatus } from "./runtime";
+import { setStatus, view as focusedView } from "./runtime";
+import { noteAt } from "./notes";
+import { docTextOf } from "./spans";
+import { freshId, pinChange, pinOf } from "./subrange";
 
 /** What the head needs of the window that draws it. */
 export interface ModeLineWiring {
@@ -125,7 +128,7 @@ function float(rows: Node[], at: HTMLElement): void {
   const box = el("div", { class: "spell-menu pane-menu" }, rows);
   const anchor = at.getBoundingClientRect();
   box.style.visibility = "hidden";
-  mountPanel("pane-menu", box, document.body);
+  mountPanel("pane-menu", box, document.body, at);
   const size = box.getBoundingClientRect();
   const pad = 8;
   box.style.left = `${Math.max(pad, Math.min(anchor.left, window.innerWidth - size.width - pad))}px`;
@@ -230,14 +233,56 @@ export function openBoxPicker(from: panes.Leaf, at: HTMLElement): void {
       }, [el("b", {}, scopeParts(scope)), ...(any ? [] : [el("span", { class: "menu-desc", "data-i18n": "view.notYet" }, [t("view.notYet")])])]),
     );
   }
+  // One note, the caret's: resolved now, pinned only when a mode is picked,
+  // so a menu dismissed halfway leaves the document as it was.
+  rows.push(
+    el("button", { class: "pal-item", "data-open-scope": "this-note", onClick: () => openThisNote(from, at) }, [
+      el("b", {}, [el("span", { class: "ml-piece", "data-i18n": "scope.thisNote" }, [t("scope.thisNote")])]),
+    ]),
+  );
   float(rows, at);
 }
 
-function openModeStage(from: panes.Leaf, scope: Scope, at: HTMLElement) {
+/** The editor `from` is, or the focused one when `from` draws no editor. */
+const editorOf = (from: panes.Leaf) => panestate.paneViewOf(from.id) ?? focusedView;
+
+/**
+ * The note at the caret as a one-note scope, and the change that pins it
+ * (null when it already carries a pin).
+ */
+export function thisNoteScope(doc: string, caret: number): { scope: Scope; pin: { from: number; insert: string } | null } | { refused: string } {
+  const note = noteAt(doc, caret);
+  if (!note || !note.hasBody) return { refused: "noteBoxNoNote" };
+  const had = pinOf(doc, note);
+  if (had) return { scope: { part: "notes", under: had }, pin: null };
+  const id = freshId(doc);
+  const pin = pinChange(doc, note, id);
+  return pin ? { scope: { part: "notes", under: id }, pin } : { refused: "noteBoxCannotPin" };
+}
+
+function openThisNote(from: panes.Leaf, at: HTMLElement) {
+  const v = editorOf(from);
+  const r = thisNoteScope(docTextOf(v.state.doc), v.state.selection.main.head);
+  if ("refused" in r) {
+    closePanel("pane-menu");
+    setStatus(t(r.refused), "warn");
+    return;
+  }
+  openModeStage(from, r.scope, at, () => {
+    // Written through `from`'s own editor, so a mirror forwards it to the
+    // primary and it is one change in the one history.
+    if (r.pin) v.dispatch({ changes: r.pin, userEvent: "input.pin" });
+  });
+}
+
+function openModeStage(from: panes.Leaf, scope: Scope, at: HTMLElement, before: () => void = () => {}) {
   const rows: Node[] = [el("div", { class: "menu-cat" }, scopeParts(scope))];
   for (const m of views.modes()) {
     const view: View = { scope: { ...scope, doc: from.view.scope.doc }, mode: m.id };
-    rows.push(row([t(m.name)], boxRefusal(view), { "data-open-mode": m.id }, () => openBox(from, view)));
+    rows.push(row([t(m.name)], boxRefusal(view), { "data-open-mode": m.id }, () => {
+      before();
+      openBox(from, view);
+    }));
   }
   float(rows, at);
 }

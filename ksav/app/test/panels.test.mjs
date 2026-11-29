@@ -121,6 +121,10 @@ class FakeEl {
   getAttribute(k) {
     return this.attrs.has(k) ? this.attrs.get(k) : null;
   }
+  contains(other) {
+    for (let n = other; n; n = n.parent) if (n === this) return true;
+    return false;
+  }
   addEventListener(type, fn) {
     this.handlers.set(type, [...(this.handlers.get(type) ?? []), fn]);
   }
@@ -582,7 +586,7 @@ withDom((root) => {
 
 withDom((root) => {
   const spell = new FakeEl("div");
-  spell.className = "spell-menu";
+  spell.className = "spell-menu spell-suggest";
   const inner = new FakeEl("button");
   spell.append(inner);
   mountPanel("spell-menu", spell, root);
@@ -594,9 +598,33 @@ withDom((root) => {
   notOk("a click outside it takes it away", isPanelOpen("spell-menu"));
 });
 
+// #250: the click that opens a menu bubbles on to the outside-click sweep, and
+// its target — the button, or a glyph inside it — is not inside the menu. A
+// menu that knows its opener survives that click; any other click still
+// dismisses it, the opener's next one included once it has been closed.
+withDom((root) => {
+  const button = new FakeEl("button");
+  const glyph = new FakeEl("span");
+  button.append(glyph);
+  root.append(button);
+  const menu = new FakeEl("div");
+  menu.className = "spell-menu pane-menu";
+  mountPanel("pane-menu", menu, root, button);
+  notOk("a pane menu, which borrows the spell menu's box, is not a spell menu", isPanelOpen("spell-menu"));
+  closeOnOutsideClick(glyph);
+  ok("the click that opened a menu does not close it", isPanelOpen("pane-menu"));
+  closeOnOutsideClick(root);
+  notOk("a click elsewhere still does", isPanelOpen("pane-menu"));
+  const again = new FakeEl("div");
+  again.className = "pane-menu";
+  mountPanel("pane-menu", again, root);
+  closeOnOutsideClick(button);
+  notOk("…and an opener is forgotten when its menu closes", isPanelOpen("pane-menu"));
+});
+
 withDom((root) => {
   const spell = new FakeEl("div");
-  spell.className = "spell-menu";
+  spell.className = "spell-menu spell-suggest";
   mountPanel("spell-menu", spell, root);
   const mekoros = new FakeEl("div");
   // The citation list borrows `.spell-menu` for its styling, which is how the
@@ -606,8 +634,8 @@ withDom((root) => {
   mountPanel("mekoros", mekoros, root);
   notOk("opening one anchored menu closes the other", isPanelOpen("spell-menu"));
   ok("and the new one is up", isPanelOpen("mekoros"));
-  // `.spell-menu:not(.mekoros)` is what keeps these two distinguishable, so a
-  // citation list is not silently counted as a spell menu.
+  // `.spell-suggest` is what keeps these two distinguishable, so a citation
+  // list is not silently counted as a spell menu.
   closeOnOutsideClick(mekoros.children[0] ?? mekoros);
   ok("a click inside the citation list leaves it alone", isPanelOpen("mekoros"));
 });

@@ -232,21 +232,26 @@ path, under a comment that said the trim made it affordable.
       written the long way at every position of three hundred documents of
       bracket soup. Red on the old code in six places; twenty mutants, all
       red.
-- [ ] **no issue filed yet — needs its own** — the orphan lint is quadratic.
-      `mode.ts::orphanChildren` asks `framesAt(scan, n.from)` for every `פריט`
-      and `תא` in the document, and `framesAt` walks the frame list from the
+- [x] **no issue filed yet** — the orphan lint was quadratic.
+      `mode.ts::orphanChildren` asked `framesAt(scan, n.from)` for every `פריט`
+      and `תא` in the document, and `framesAt` walked the frame list from the
       top each time. It runs in `bracket-lint.ts`'s linter, 600 ms after typing
-      stops — not per keystroke — on the main thread: 0.5 ms at 78 KB, 1.9 at
-      157, 7.6 at 317, **30 ms** at 634 KB (five scans' worth) and 125 ms at
-      1.3 MB, in node over the sefer fixture, with the scan already made.
-      To pick up cold: nodes and frames are both in document order, so one walk
-      with a stack of open frames answers every node; or give `spans.ts` the
-      index `tagdim.ts::tagsOf` builds (parent of each frame, found by
-      bisection and a climb) over every frame and not only the `[` ones, and
-      let `framesAt` use it — which also serves `ctxAt` and `modeAt`, the other
-      walks from the top. The resolving test is `tagdimcost.test.mjs`'s shape:
-      frames read per node counted at two sizes, the lint timed against a scan,
-      and the existing orphan cases as the oracle.
+      stops, on the main thread: 0.4 ms at 78 KB, 2.0 at 157, 7.4 at 317,
+      **29.8 ms** at 634 KB (six scans' worth) and 122 ms at 1.3 MB, in node
+      over the sefer fixture, with the scan already made.
+      **Closed**: `spans.ts::frameParents` works out once per scan which frame
+      each frame sits directly inside, and `framesAt` and `ctxAt` bisect for the
+      last frame to open before the place and climb — for every caller, `modeAt`
+      and `legalAt` included. After: 0.06, 0.09, 0.17, **0.37** and 1.1 ms. A
+      scan from the wire whose frames do not nest is noticed while the parents
+      are worked out and answered by the old walk. Fenced in
+      `app/test/framecost.test.mjs` (frames read per item, the lint timed
+      against a scan, both lookups held against the walk over bracket soup,
+      local and through `hydrateScan`); red on the old code, fourteen mutants
+      red.
+- [ ] **the list** — every performance finding from this line of work, fixed or
+      open, with its measurement and its fence, is kept in
+      `NOTES-PERF-FINDINGS.md`. An entry there that is still open is debt here.
 - [ ] **#238** what a keystroke still reads of the whole document, after the two
       above. All of it is the shared scan or a pass over the scan's output, all
       of it linear, none a small fix: it ends when the scan is incremental or in

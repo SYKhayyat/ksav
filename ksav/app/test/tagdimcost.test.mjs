@@ -31,6 +31,7 @@ import { EditorState } from "@codemirror/state";
 import { nestingAt, tagDimDecorations } from "../.tmp-test/tagdim.mjs";
 import { scan, scanDoc } from "../.tmp-test/spans.mjs";
 import { SEFER_810 } from "../tools/seferfixture.mjs";
+import { soup, stream } from "./soup.mjs";
 
 /** The dimming's default strength, as `editorstate.ts` hands it over. */
 const STRENGTH = 0.55;
@@ -89,32 +90,6 @@ function nestingAsAsked(state, pos) {
   const depths = [];
   for (let line = 1; line <= state.doc.lines; line += 1) depths.push(n.depthAtLine(line));
   return { caret: n.caret, caretDepth: n.caretDepth, depths };
-}
-
-/** A repeatable stream of numbers in [0, 1). */
-function stream(seed) {
-  let s = seed >>> 0;
-  return () => {
-    s = (s + 0x6d2b79f5) >>> 0;
-    let t = Math.imul(s ^ (s >>> 15), 1 | s);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-/** What bracket soup is made of. Openers outnumber closers, so tags stay open. */
-const PIECES = [
-  "[", "[", "]", "]", "(", ")", "{", "}",
-  "#הערה[", "#הערה[", "#הדגשה[", "#רשימה(", "פריט[",
-  "#let ר = ", "#set text(", "#show: ",
-  '"', "\\[", "`", "// הערה", "/* ", " */",
-  "\n", "\n", "\n", "מילה ", "רש\"י ", " ",
-];
-
-function soup(next, pieces) {
-  let out = "";
-  for (let i = 0; i < pieces; i += 1) out += PIECES[Math.floor(next() * PIECES.length)];
-  return out;
 }
 
 export function run() {

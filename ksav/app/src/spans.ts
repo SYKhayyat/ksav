@@ -1663,27 +1663,96 @@ function recoveryLex(entry: { recovery?: Lex }, text: string): Lex {
 //
 // `mode.ts` used to answer these by walking the document from character zero on
 // every call — its own scanner, its own `(` rule, and the two disagreed. They
-// are lookups over the frame list now, so the answer costs O(frames before pos)
-// on a memo hit rather than O(characters before pos) on a fresh walk, and there
-// is no second opinion left to diverge.
+// are lookups over the frame list now, and there is no second opinion left to
+// diverge.
+//
+// A lookup, not a walk. Frames arrive in the order they open, and two of them
+// either nest or stand apart, so each has one frame it sits directly inside.
+// With that worked out once per scan, the frames around a place are found by
+// bisecting for the last one to open before it and climbing: the cost is the
+// logarithm of the frame count plus the depth, where a walk from the top cost
+// every frame before the place — and a caller asking about every node in a
+// document paid that for each of them.
+
+const PARENTS = new WeakMap<Scan, Int32Array | null>();
 
 /**
- * The frames containing `pos`, outermost first.
+ * For each frame, the index of the frame it sits directly inside, or -1.
+ *
+ * `null` when the frames do not nest. The lexer's stack cannot produce that,
+ * but a scan can also arrive over the wire, where `hydrateScan` checks each
+ * frame and not how two of them stand to each other — and an index that
+ * assumed nesting would then answer wrongly where a walk answers rightly. The
+ * check is the loop's own comparison, so it is made here rather than trusted.
+ */
+export function frameParents(scan: Scan): Int32Array | null {
+  const hit = PARENTS.get(scan);
+  if (hit !== undefined) return hit;
+  const made = parentsOf(scan.frames);
+  PARENTS.set(scan, made);
+  return made;
+}
+
+function parentsOf(frames: Frame[]): Int32Array | null {
+  const parent = new Int32Array(frames.length);
+  // The innermost frame still open where the next one opens; its `parent`
+  // chain is the rest of the stack.
+  let around = -1;
+  for (let i = 0; i < frames.length; i++) {
+    const f = frames[i];
+    if (i > 0 && f.open <= frames[i - 1].open) return null;
+    while (around >= 0 && frames[around].close < f.open) around = parent[around];
+    if (around >= 0 && f.close > frames[around].close) return null;
+    parent[i] = around;
+    around = i;
+  }
+  return parent;
+}
+
+/**
+ * The index of the innermost frame around `pos`, or -1.
  *
  * Half-open the way an editor needs it: a caret *at* a closer is still inside
- * the group, and a caret one past it is not.
+ * the group, and a caret one past it is not. The last frame to open before
+ * `pos` is found by bisection; if it has closed already, whatever holds `pos`
+ * holds it too, so the answer is the first of its ancestors that has not.
  */
+function frameAround(scan: Scan, parent: Int32Array, pos: number): number {
+  const frames = scan.frames;
+  let lo = 0;
+  let hi = frames.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (frames[mid].open < pos) lo = mid + 1;
+    else hi = mid;
+  }
+  let i = lo - 1;
+  while (i >= 0 && frames[i].close < pos) i = parent[i];
+  return i;
+}
+
+/** The frames containing `pos`, outermost first. */
 export function framesAt(scan: Scan, pos: number): Frame[] {
   const out: Frame[] = [];
-  for (const f of scan.frames) {
-    if (f.open >= pos) break; // opens ascend, so nothing later can contain `pos`
-    if (f.close >= pos) out.push(f);
+  const parent = frameParents(scan);
+  if (!parent) {
+    for (const f of scan.frames) {
+      if (f.open >= pos) break; // opens ascend, so nothing later can contain `pos`
+      if (f.close >= pos) out.push(f);
+    }
+    return out;
   }
-  return out;
+  for (let i = frameAround(scan, parent, pos); i >= 0; i = parent[i]) out.push(scan.frames[i]);
+  return out.reverse();
 }
 
 /** Which of Typst's two worlds `pos` sits in. Top level is content. */
 export function ctxAt(scan: Scan, pos: number): Ctx {
+  const parent = frameParents(scan);
+  if (parent) {
+    const i = frameAround(scan, parent, pos);
+    return i < 0 ? "content" : scan.frames[i].ctx;
+  }
   let ctx: Ctx = "content";
   for (const f of scan.frames) {
     if (f.open >= pos) break;

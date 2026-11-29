@@ -45,6 +45,18 @@ export interface Hunk {
 const MAX_EDIT_DISTANCE = 256;
 
 /**
+ * How far a search that has passed {@link MAX_EDIT_DISTANCE} goes on counting.
+ *
+ * Past the bound there is no script to draw, and the search goes on only to
+ * learn *how far* past it the documents are, keeping no rows. That number is
+ * what a caller needs in order not to search again: a search that stopped at the
+ * bound knows only "more than 256", which the very next keystroke could undo,
+ * so every keystroke in a document past the bound would search and find nothing
+ * again. One that counted on knows there is room — see {@link Known.apart}.
+ */
+const MAX_COUNTED_DISTANCE = 2 * MAX_EDIT_DISTANCE;
+
+/**
  * The lines of `current` that differ from `baseline`.
  *
  * Empty when the two are identical, which is the common case and is why the
@@ -85,13 +97,34 @@ export interface Shared {
   tail: number;
 }
 
-/** What {@link lineHunksOf} found: the hunks, and how much it saw to be shared. */
+/**
+ * What a caller may already know about two documents before comparing them.
+ *
+ * `apart` is a number of line edits the two are known to be *at least* apart —
+ * lines removed plus lines added, which is what a search counts. Where it says
+ * they are out of reach of a search, none is made. That is the same answer and
+ * not an approximation of it: a search that cannot succeed would have said the
+ * whole middle changed too, after reading its way through the middle to find
+ * that out.
+ */
+export interface Known extends Shared {
+  apart?: number;
+}
+
+/** What {@link lineHunksOf} found: the hunks, and what it learned on the way. */
 export interface LineDiff {
   hunks: Hunk[];
   shared: Shared;
+  /**
+   * How many line edits apart the two documents are, counted exactly as far as
+   * a search goes and one more than that for "further". `null` when nothing was
+   * counted, because the caller's {@link Known.apart} already put them out of
+   * reach.
+   */
+  apart: number | null;
 }
 
-const NOTHING_KNOWN: Shared = { head: 0, tail: 0 };
+const NOTHING_KNOWN: Known = { head: 0, tail: 0, apart: 0 };
 
 /**
  * {@link lineHunks} for a caller that holds lines rather than strings, and may
@@ -105,9 +138,10 @@ const NOTHING_KNOWN: Shared = { head: 0, tail: 0 };
  *
  * `known` must be true: the result is the same as with nothing known only as
  * long as the lines it vouches for really are equal — which also means neither
- * number is larger than the shorter document.
+ * number is larger than the shorter document — and the documents really are as
+ * far apart as it says.
  */
-export function lineHunksOf(a: Lines, b: Lines, known: Shared = NOTHING_KNOWN): LineDiff {
+export function lineHunksOf(a: Lines, b: Lines, known: Known = NOTHING_KNOWN): LineDiff {
   // A deletion is drawn at the line the removed text sat above — and when the
   // removal was at the *end* of the document there is no such line, so the
   // marker lands one past the last one. Every hunk is clamped on the way out
@@ -150,32 +184,39 @@ export function lineHunksOf(a: Lines, b: Lines, known: Shared = NOTHING_KNOWN): 
   // beside itself instead of at the far end of the document.
   const identical = midA === 0 && midB === 0;
   const shared: Shared = identical ? { head: short, tail: short } : { head, tail };
-  const found = (hunks: Hunk[]): LineDiff => ({ hunks: out(hunks), shared });
+  const found = (hunks: Hunk[], apart: number | null): LineDiff => ({
+    hunks: out(hunks),
+    shared,
+    apart,
+  });
 
   // Nothing removed: everything in the middle of `current` is new.
   if (midA === 0) {
-    return found(identical ? [] : [{ from: head + 1, to: head + midB, kind: "added" }]);
+    return found(identical ? [] : [{ from: head + 1, to: head + midB, kind: "added" }], midB);
   }
   // Nothing added: the removal collapses to a marker where it happened.
   if (midB === 0) {
-    return found([{ from: head + 1, to: head + 1, kind: "removed" }]);
+    return found([{ from: head + 1, to: head + 1, kind: "removed" }], midA);
   }
+
+  // Too big or too different to describe line by line. Saying "all of it" is
+  // not a failure to be hidden — it is the true answer at this resolution.
+  const allOfIt: Hunk[] = [{ from: head + 1, to: head + midB, kind: "changed" }];
+  // Known to be out of reach: the search would end here anyway, having read the
+  // middle to get here.
+  if ((known.apart ?? 0) > MAX_EDIT_DISTANCE) return found(allOfIt, null);
 
   // The middle is compared where it lies: the search fetches the lines on the
   // paths it walks and no others, so nothing is copied out for it.
-  const script = editScript(
+  const { script, steps } = editScript(
     (i) => a.line(head + i),
     midA,
     (i) => b.line(head + i),
     midB,
     MAX_EDIT_DISTANCE,
+    MAX_COUNTED_DISTANCE,
   );
-  if (!script) {
-    // Too big or too different to describe line by line. Saying "all of it" is
-    // not a failure to be hidden — it is the true answer at this resolution.
-    return found([{ from: head + 1, to: head + midB, kind: "changed" }]);
-  }
-  return found(groupHunks(script, head));
+  return found(script ? groupHunks(script, head) : allOfIt, steps);
 }
 
 /** One elementary edit, in the trimmed region's own coordinates. */
@@ -188,9 +229,11 @@ interface Edit {
 /**
  * Myers' greedy shortest-edit-script, bounded.
  *
- * Returns `null` rather than the truth when the two sides are further apart than
- * `maxD` steps — the caller then draws the whole region, which is both cheaper
- * and, at gutter resolution, indistinguishable from the truth.
+ * `script` is `null` rather than the truth when the two sides are further apart
+ * than `maxD` steps — the caller then draws the whole region, which is both
+ * cheaper and, at gutter resolution, indistinguishable from the truth. `steps`
+ * is how many steps apart they are, counted on as far as `countD` and one more
+ * than that when they are further still.
  *
  * `a` and `b` fetch a line of the region by its index in it; `n` and `m` are how
  * many there are.
@@ -201,16 +244,19 @@ function editScript(
   b: (i: number) => string,
   m: number,
   maxD: number,
-): Edit[] | null {
+  countD: number,
+): { script: Edit[] | null; steps: number } {
   // A search of at most `reach` steps touches diagonals -reach..reach, whatever
-  // the size of the region.
-  const reach = Math.min(n + m, maxD);
+  // the size of the region, and a row is kept only for the steps a script could
+  // be read back from.
+  const kept = Math.min(n + m, maxD);
+  const reach = Math.min(n + m, countD);
   const off = reach;
-  let v = new Int32Array(2 * reach + 1);
+  const v = new Int32Array(2 * reach + 1);
   const trace: Int32Array[] = [];
 
   for (let d = 0; d <= reach; d++) {
-    trace.push(v.slice());
+    if (d <= kept) trace.push(v.slice(off - kept, off + kept + 1));
     for (let k = -d; k <= d; k += 2) {
       // Which of the two neighbours to extend from: down (an insertion) when we
       // are on the lower edge or the neighbour below reaches further.
@@ -222,11 +268,12 @@ function editScript(
         y++;
       }
       v[off + k] = x;
-      if (x >= n && y >= m) return backtrack(trace, n, m, off);
+      if (x >= n && y >= m) {
+        return { script: d <= kept ? backtrack(trace, n, m, kept) : null, steps: d };
+      }
     }
-    v = v.slice();
   }
-  return null;
+  return { script: null, steps: reach + 1 };
 }
 
 /** Walk the trace back to the elementary edits, in document order. */

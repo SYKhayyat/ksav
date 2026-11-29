@@ -140,6 +140,7 @@ export function run() {
 
   knownSharedCases();
   farApartCases();
+  knownApartCases();
   minimalChangeCases();
 }
 
@@ -317,13 +318,11 @@ function farApartCases() {
     cur[400] = "תוקן";
     cur[17400] = "תוקן שוב";
     const Real = globalThis.Int32Array;
-    let widest = 0;
-    let rows = 0;
+    const widths = [];
     globalThis.Int32Array = class extends Real {
       constructor(...args) {
         super(...args);
-        rows += 1;
-        widest = Math.max(widest, this.length);
+        widths.push(this.length);
       }
     };
     let hunks;
@@ -333,12 +332,16 @@ function farApartCases() {
       globalThis.Int32Array = Real;
     }
     check("two edits 17,000 lines apart, searched", hunks.length, 2);
-    ok("in rows the allocator can see", rows > 0);
+    ok("in rows the allocator can see", widths.length > 0);
+    // The row the search works in spans the diagonals it may count to, 512 each
+    // way; a row it keeps spans the ones a script can be read back from, 256.
+    const widest = Math.max(...widths);
     check(
       "none of them as wide as the region",
-      widest <= 1024 ? "at most 1,024 wide" : `${widest} wide for a region of ${17001 * 2} lines`,
-      "at most 1,024 wide",
+      widest <= 1025 ? "at most 1,025 wide" : `${widest} wide for a region of ${17001 * 2} lines`,
+      "at most 1,025 wide",
     );
+    check("and every row it keeps half that: only the one it works in is wider than 513", widths.filter((w) => w > 513).length, 1);
   }
 
   {
@@ -362,18 +365,24 @@ function farApartCases() {
 
   {
     // And where the two sides have nothing in common, the search stops at its
-    // bound having looked at the top of the region, not at all of it.
+    // bound having looked at the top of the region, not at all of it. What it
+    // reads is the triangle of steps it counts to — 512 of them, one comparison
+    // a diagonal — which is a number about the bound and not about the region.
+    const nothingShared = (n) => {
+      const a = counted(Array.from({ length: n }, (_, i) => `ישן ${i}`));
+      const b = counted(Array.from({ length: n }, (_, i) => `חדש ${i}`));
+      const found = lineHunksOf(a.lines, b.lines);
+      return { found, reads: a.seen.reads + b.seen.reads };
+    };
     const n = 18000;
-    const a = counted(Array.from({ length: n }, (_, i) => `ישן ${i}`));
-    const b = counted(Array.from({ length: n }, (_, i) => `חדש ${i}`));
-    const found = lineHunksOf(a.lines, b.lines);
+    const { found, reads } = nothingShared(n);
     check("a region with nothing in common is one region that changed", found.hunks, [{ from: 1, to: n, kind: "changed" }]);
-    const reads = a.seen.reads + b.seen.reads;
     check(
       "given up on without reading it through",
-      reads <= 8 * n ? "at most four reads a line" : `${reads} reads of ${2 * n} lines`,
-      "at most four reads a line",
+      reads <= 270000 ? "at most 270,000 reads" : `${reads} reads of ${2 * n} lines`,
+      "at most 270,000 reads",
     );
+    check("and for the same reads in a region four times the size", nothingShared(4 * n).reads, reads);
   }
 
   {
@@ -387,6 +396,98 @@ function farApartCases() {
     const hunks = lineHunks(text(before), text(after));
     const touched = after.filter((l, i) => l !== before[i]).length;
     check("sixty scattered edits in 300 lines mark the edited lines and no others", changedLines(hunks).length, touched);
+  }
+}
+
+// How far apart two documents are, counted and then taken on trust.
+//
+// The search is bounded by distance, so a pair past the bound costs a search
+// that finds nothing — and cost it on every keystroke, because a search that
+// stops at its bound learns only "further than that", which the next keystroke
+// could undo. So the comparison says how far apart the two are, counting on
+// past the point where it stops keeping a script, and a caller that knows they
+// are still out of reach says so and is believed without a line being read.
+//
+// Believed, so the first half of this is that a true statement changes nothing
+// about the answer, at the distances where being one off would.
+function knownApartCases() {
+  const base = Array.from({ length: 1200 }, (_, i) => (i % 2 ? "" : `שורה ${i}`));
+  /** `base` with `count` of its lines changed, spread through the middle. */
+  const changed = (count) => {
+    const cur = base.slice();
+    for (let e = 0; e < count; e++) cur[20 + e * 4] = `שונה ${e}`;
+    return cur;
+  };
+  const apartOf = (a, b) => lineHunksOf(linesOf(a), linesOf(b)).apart;
+
+  // ------------------------------------------------------------ what it counts
+  check("identical documents are no line edits apart", apartOf(base, base), 0);
+  check("one changed line is two: the line that was, and the line that is", apartOf(base, changed(1)), 2);
+  check("a line added is one", apartOf(base, [...base.slice(0, 9), "חדשה", ...base.slice(9)]), 1);
+  check("three lines removed are three", apartOf(base, [...base.slice(0, 9), ...base.slice(12)]), 3);
+  check("128 changed lines are 256, the furthest a script is kept for", apartOf(base, changed(128)), 256);
+  check("and are drawn line by line", lineHunksOf(linesOf(base), linesOf(changed(128))).hunks.length, 128);
+  {
+    const found = lineHunksOf(linesOf(base), linesOf(changed(129)));
+    check("129 are 258: counted exactly, past where a script is kept", found.apart, 258);
+    check("and drawn as the one region between the first and the last", found.hunks, [
+      { from: 21, to: 20 + 128 * 4 + 1, kind: "changed" },
+    ]);
+  }
+  check("256 changed lines are 512, the furthest it counts", apartOf(base, changed(256)), 512);
+  check("and past that it says only that they are further", apartOf(base, changed(280)), 513);
+
+  // ------------------------------------------------------------ what it is told
+  {
+    const cur = changed(140);
+    const blind = lineHunksOf(linesOf(base), linesOf(cur));
+    check("140 changed lines are 280 apart", blind.apart, 280);
+    const a = counted(base);
+    const b = counted(cur);
+    const told = lineHunksOf(a.lines, b.lines, { ...blind.shared, apart: 257 });
+    check("told they are out of reach, it says the same region changed", told.hunks, blind.hunks);
+    check("and that it counted nothing", told.apart, null);
+    check("having read the two lines that end the trim, from each side, and no others", a.seen.reads + b.seen.reads, 4);
+
+    // 256 is within reach: a search could succeed, so one is made.
+    const c = counted(base);
+    const d = counted(cur);
+    const within = lineHunksOf(c.lines, d.lines, { ...blind.shared, apart: 256 });
+    check("told only that they are at least 256 apart, it counts for itself", within.apart, 280);
+    ok("by reading", c.seen.reads + d.seen.reads > 1000);
+  }
+  {
+    // Out of reach of a search says nothing about the cases that need none.
+    const pasted = [...base.slice(0, 100), ...Array.from({ length: 400 }, (_, i) => `מודבק ${i}`), ...base.slice(100)];
+    const told = lineHunksOf(linesOf(base), linesOf(pasted), { head: 100, tail: 0, apart: 300 });
+    check("lines only added are an addition whatever was said about distance", told.hunks, [
+      { from: 101, to: 500, kind: "added" },
+    ]);
+    check("and are counted, as many as were added", told.apart, 400);
+    const cut = lineHunksOf(linesOf(pasted), linesOf(base), { head: 100, tail: 0, apart: 300 });
+    check("lines only removed are a removal", cut.hunks, [{ from: 101, to: 101, kind: "removed" }]);
+    check("counted the same way", cut.apart, 400);
+  }
+  {
+    // Every true statement, at every distance either side of the bound.
+    let wrong = null;
+    let pairs = 0;
+    let skipped = 0;
+    for (let count = 120; count <= 136 && !wrong; count++) {
+      const cur = changed(count);
+      const blind = lineHunksOf(linesOf(base), linesOf(cur));
+      if (blind.apart !== 2 * count) wrong = { count, apart: blind.apart };
+      for (const less of [0, 1, 2, 3, 9, 2 * count]) {
+        const told = lineHunksOf(linesOf(base), linesOf(cur), { head: 0, tail: 0, apart: blind.apart - less });
+        pairs++;
+        if (told.apart === null) skipped++;
+        if (JSON.stringify(told.hunks) !== JSON.stringify(blind.hunks)) wrong = { count, less, got: told.hunks.length };
+        if (told.apart !== null && told.apart !== blind.apart) wrong = { count, less, apart: told.apart };
+      }
+    }
+    check("whatever is truly known about distance, the hunks are the ones found knowing nothing", wrong, null);
+    check("over every distance from 240 to 272 and every weaker truth about it", pairs, 102);
+    ok("some of them believed and some counted again", skipped > 10 && skipped < pairs - 10);
   }
 }
 

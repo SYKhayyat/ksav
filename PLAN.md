@@ -88,13 +88,54 @@ path, under a comment that said the trim made it affordable.
       stretch read once, a wholly different baseline given up on within a few
       hundred lines). Seven mutants red; an eighth, rows two slots narrower, is
       equivalent.
-      **What it costs, measured at 634 KB**, per keystroke, field plus the
-      highlight built from its hunks: two edits 17,000 lines apart 1.4 → 1.9 ms;
-      100 scattered edits 1.2 → 2.5 ms; and where the answer is still one
-      region — 400 scattered edits, past the distance bound — 1.3 → 2.5 ms for
-      the same drawing. A truthful gutter is paid for with up to 1.3 ms a
-      keystroke in a document with several differences; a document with one
-      difference still reads three lines.
+      **What it cost as it was committed**, measured again at 634 KB with the
+      overview ruler counted, which the first measurement left out — the ruler
+      draws every line of a hunk too. Per keystroke, field plus highlight plus
+      ruler: within the bound the fix was no dearer than the false region it
+      replaced (two edits 17,000 lines apart 2.3 → 1.8 ms, 100 scattered edits
+      2.4 → 2.3 ms, 125 of them 2.4 → 2.6 ms). Past the bound it was a plain
+      regression: the search ran on every keystroke, found nothing, and the
+      region was drawn as before — 2.4 → 5.0 ms just past the bound, 2.4 →
+      3.6 ms at 400 scattered edits, 2.5 → 3.0 ms after a word replaced
+      throughout, a chapter pasted in, or against another document. The next
+      entry is that regression closed.
+- [x] **no issue filed yet** — the far-apart fix searched on every keystroke in
+      a document past its bound. A search that stops at 256 line edits knows
+      only "more than 256", which the next keystroke could undo, so it was made
+      again each time: up to 2.5 ms a keystroke at 634 KB for a region that was
+      already on the screen. Realistic, not rare — a word replaced throughout, a
+      chapter pasted in and a word fixed below it, a comparison with an old
+      commit, automatic snapshots turned off. **Closed** by making the cap
+      adaptive instead of putting the size cap back: `diff.ts::lineHunksOf`
+      says how far apart the two documents are (`LineDiff.apart`), counting on
+      to 512 without keeping rows once no script can be drawn, and takes what a
+      caller already knows (`Known.apart`); out of reach, it answers without a
+      search. `changes.ts` keeps the count, the document's length then, and the
+      edits since as one composed change set, and `leastApart` turns those into
+      a floor: line edits are both documents' lines less twice the lines in
+      common, so edits can only have brought the two closer by taking lines
+      away or by leaving a line the baseline has somewhere. An ordinary
+      keystroke does neither and needs no search however near the bound the
+      document is. It stays exact — the answer is the from-scratch one, and a
+      document that comes back within reach is searched on the keystroke that
+      brings it back. Measured as above: every case past the bound is back at
+      what it cost before the far-apart fix (2.3–2.5 ms, all of it the drawing
+      of the region), and within the bound nothing changed. What is left over
+      the old code, once each and not per keystroke: a baseline landing out of
+      reach counts to 512 (0.5 → 1.7–2.7 ms), the first keystroke after it
+      makes the set of the baseline's lines (0.5–1.1 ms), and a keystroke that
+      could have brought the document back within reach — a changed line
+      emptied or put back near the bound, or more than 128 lines touched since
+      the count — searches once. Fenced in `app/test/diff.test.mjs` (what is
+      counted at each distance, what is believed and what is counted again, the
+      cases that need no search whatever was said) and
+      `app/test/changecost.test.mjs` (a keystroke out of reach reads at most
+      sixteen lines after another baseline, a replace-all, a pasted chapter and
+      an edit in two hundred places; out of reach by two line edits; back
+      within reach by lines put back one at a time, seven at once, three
+      hundred at once and by added lines taken away; and nine hundred seeded
+      edits held at the bound against the from-scratch answer). Twenty-seven
+      mutants, all red.
 - [ ] **no issue filed yet — needs its own** — the change gutter re-reads the
       stretch between the first and last difference on every keystroke. With
       one difference a keystroke reads 3 lines; with two, 17,000 lines apart, it
@@ -112,10 +153,12 @@ path, under a comment that said the trim made it affordable.
       the same reason `known` does — it only skips comparisons that would have
       answered "equal" — so `changecost.test.mjs`'s random-edit oracle still
       applies unchanged, and the new fence is its far-apart case with the
-      ceiling moved from "the stretch" to "a few lines". Also wasted today: a
-      document more than 256 edits from its baseline is searched and given up
-      on at every keystroke (about 1.2 ms at 634 KB); a carried "gave up, and
-      the distance was at least this" would let most keystrokes skip it.
+      ceiling moved from "the stretch" to "a few lines". What that would buy
+      at 634 KB is the 1.8 ms a keystroke costs with two edits 17,000 lines
+      apart, and 2.5 ms with 125. Separately, and larger: a region is drawn
+      line by line on every keystroke, by `changes.ts::build` and
+      `ruler.ts::marksIn`, which is the whole 2.4 ms of every case past the
+      bound, before the far-apart fix and after it.
 - [ ] **no issue filed yet — needs its own** — `plainText` drops the words after
       a call nested in an argument list's content.
       `plainText('#סימן("א", [דיני #הדגשה[תפילה] בבוקר])')` is `דיני תפילה`; it

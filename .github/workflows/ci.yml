@@ -756,7 +756,7 @@ jobs:
       # runner, and that output dies with the job unless it is carried off.
       - name: Keep the render check's evidence
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: desktop-render-evidence
           path: ${{ runner.temp }}/ksav-render-evidence

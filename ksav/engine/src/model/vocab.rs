@@ -206,11 +206,14 @@ pub fn spelled(name: &str) -> Option<Spelled> {
             .find(|m| m.command() == hebrew)
             .map(|m| (m.command(), Entry::Mark(m)))
     };
-    typed.or_else(called).or_else(builtin).map(|(hebrew, entry)| Spelled {
-        hebrew,
-        entry,
-        renames,
-    })
+    typed
+        .or_else(called)
+        .or_else(builtin)
+        .map(|(hebrew, entry)| Spelled {
+            hebrew,
+            entry,
+            renames,
+        })
 }
 
 /// Is `name` either spelling of the list-item command?

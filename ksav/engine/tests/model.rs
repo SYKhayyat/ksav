@@ -2045,7 +2045,11 @@ fn strong_and_emphasis_markup_are_marks() {
         })
     };
     for inlines in [
-        vec![Inline::Text("א".into()), strong("ב"), Inline::Text("ג".into())],
+        vec![
+            Inline::Text("א".into()),
+            strong("ב"),
+            Inline::Text("ג".into()),
+        ],
         vec![strong("ב"), strong("ג")],
     ] {
         let flow = doc(inlines);

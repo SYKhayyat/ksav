@@ -330,7 +330,7 @@ async function launchBrowser(chromium) {
 function assertRealApp(html) {
   if (html.includes('rel="manifest"')) return;
   console.error(
-    "the server answered / with the fallback editor, not the app.\n" +
+    "the server answered / with no app: a 404 or the fallback editor.\n" +
       "  that binary was built without `--features embed-ui`, so `app/dist` is not inside it:\n" +
       "    cd ksav/app && npm run build\n" +
       "    cd ksav/engine && cargo build --release --features embed-ui",
@@ -346,6 +346,9 @@ async function waitForServer(url, ms = 40_000) {
       const res = await fetch(url);
       if (res.ok) return await res.text();
       last = `HTTP ${res.status}`;
+      // A binary built without `embed-ui` has no `/` at all: a 404 is an answer,
+      // and waiting forty seconds for a different one is not.
+      if (res.status === 404) assertRealApp("");
     } catch (e) {
       last = String(e.cause?.code ?? e.message);
     }
@@ -359,6 +362,11 @@ async function waitForServer(url, ms = 40_000) {
 
 let server = null;
 let browser = null;
+
+// Every way out of this script is a `process.exit`, and a child is not killed by
+// its parent leaving: a run that gave up on the server used to leave it holding
+// the port, so the next run failed to bind and said nothing about why.
+process.on("exit", () => server?.kill());
 
 async function main() {
   const url = EXTERNAL || `http://127.0.0.1:${PORT}`;
@@ -569,6 +577,24 @@ async function main() {
     };
   });
 
+  // The two windows the pane steps measure, as the writer's own named layouts.
+  //
+  // Ksav ships no arrangements any more: a document opens in the window its
+  // contents give, and a window worth keeping is saved under a name. So the
+  // run arrives with two saved already — written into settings before the first
+  // load, the way a writer's earlier session would have left them — and picks
+  // them from the layout picker by name, which is the path a writer takes.
+  await page.addInitScript(() => {
+    const raw = JSON.parse(localStorage.getItem("ksav.settings") ?? "{}");
+    if (!Array.isArray(raw.namedLayouts)) {
+      raw.namedLayouts = [
+        { id: "nl-sp", name: "Source and preview", from: null, tree: {"kind":"split","id":"p3","dir":"row","frac":0.5,"a":{"kind":"leaf","id":"p2","view":{"scope":{"part":"body"},"mode":"preview"},"link":{"leader":"p1","mode":"scroll"},"scrollTop":0},"b":{"kind":"leaf","id":"p1","view":{"scope":{"part":"file"},"mode":"source"},"link":{"leader":null,"mode":"unlinked"},"scrollTop":0}} },
+        { id: "nl-tp", name: "Two previews", from: null, tree: {"kind":"split","id":"p8","dir":"row","frac":0.5,"a":{"kind":"split","id":"p7","dir":"col","frac":0.5,"a":{"kind":"leaf","id":"p5","view":{"scope":{"part":"body"},"mode":"preview"},"link":{"leader":"p4","mode":"scroll"},"scrollTop":0},"b":{"kind":"leaf","id":"p6","view":{"scope":{"part":"body"},"mode":"preview"},"link":{"leader":null,"mode":"unlinked"},"scrollTop":0}},"b":{"kind":"leaf","id":"p4","view":{"scope":{"part":"file"},"mode":"source"},"link":{"leader":null,"mode":"unlinked"},"scrollTop":0}} },
+      ];
+      localStorage.setItem("ksav.settings", JSON.stringify(raw));
+    }
+  });
+
   // **After** the probes, so that this load and every reload are instrumented.
   await page.goto(url, { waitUntil: "domcontentloaded" });
 
@@ -721,7 +747,22 @@ async function main() {
     // and could in principle be decided differently.
     const all = page.locator(selector);
     if ((await all.count()) === 0) return { found: false, count: 0 };
+    // **A node the page has just replaced is not a measurement.** Pressing a
+    // pane button opens the pane and the chrome redraws a moment later; a
+    // measure that resolves the old button and reads it after the redraw gets
+    // what Chrome answers for a detached node — a 0×0 box at 0,0 and empty
+    // computed styles — and reported #256's step 9 as a button nobody could
+    // see. Resolve again until the node read is one still in the document.
+    for (let tries = 0; ; tries++) {
+      const m = await measureOnce(all);
+      if (m.connected || tries >= 20) return m;
+      await page.waitForTimeout(100);
+    }
+  }
+
+  async function measureOnce(all) {
     const count = await all.count();
+    if (count === 0) return { found: false, count: 0 };
     return await all.first().evaluate((el, n) => {
       /** `div#help-panel.drawer`, enough to find it in a stylesheet. */
       const name = (n) =>
@@ -757,6 +798,7 @@ async function main() {
       const vh = window.innerHeight;
       return {
         found: true,
+        connected: el.isConnected,
         count: n,
         what: name(el),
         w: Math.round(r.width),
@@ -783,6 +825,13 @@ async function main() {
    * because "it is not visible" is a bug report nobody can act on.
    */
   async function visible(name, selector) {
+    // A long menu scrolls inside its own 70vh box, as in any office suite; a
+    // person reaches a lower item by scrolling the menu to it. Do that, and only
+    // that: scrolling anything else would hide the off-screen bug this is for.
+    await page.evaluate((sel) => {
+      const el = document.querySelector(sel);
+      if (el && el.closest("[data-menu]")) el.scrollIntoView({ block: "nearest" });
+    }, selector).catch(() => {});
     const m = await measure(selector);
     if (!m.found) {
       check(`${name} is in the document`, false, `nothing matches ${selector}`);
@@ -851,12 +900,88 @@ async function main() {
    * fails on a bare `page.click` reappearing here.
    */
   async function clickVisible(name, selector) {
+    await unfold(selector);
     await visible(name, selector);
     // Shorter than the 30-second default on purpose: by the time this is
     // reached the element has already been measured and found to be on the
     // screen, so a click that cannot land is something covering it, and waiting
     // half a minute to say so only makes the run slower at being right.
     await page.click(selector, { timeout: 15_000 });
+  }
+
+  /**
+   * A ribbon button, reached the way a writer reaches it (#233, §4): on the open
+   * tab if it is there, else on the first tab that has it on a face, else in a
+   * group's `⋯`. Every tab and every menu opened on the way is a measured click,
+   * so a button that is on no tab is a timeout naming it, never a skip.
+   */
+  async function clickAction(name, id) {
+    const face = `.ribbon-panel [data-action="${id}"]`;
+    const shown = (sel) => page.locator(`${sel}:visible`).count().then((n) => n > 0);
+    // The visible one, measured and clicked. A button can stand in the panel
+    // twice — on its face and as a row in a closed `⋯` or `⚙` menu — and the
+    // first in document order may be the folded row, which measures 0×0 at 0,0
+    // and fails a button the writer can see and press (#256's step 9).
+    const seen = (sel) => `${sel}:visible`;
+    if (await shown(face)) return clickVisible(name, seen(face));
+    const tabs = await page.$$eval('.ribbon [role="tab"][data-tab]', (bs) =>
+      bs.filter((b) => b.offsetParent !== null).map((b) => b.getAttribute("data-tab")),
+    );
+    for (const tab of tabs) {
+      await page.click(`.ribbon [role="tab"][data-tab="${tab}"]`, { timeout: 15_000 });
+      if (await shown(face)) return clickVisible(name, seen(face));
+    }
+    for (const tab of tabs) {
+      await page.click(`.ribbon [role="tab"][data-tab="${tab}"]`, { timeout: 15_000 });
+      // `⋯` and `⚙` both open a menu of rows: the first holds what did not fit,
+      // the second the group's launchers (`LAUNCHER` in `placement.ts`) — which
+      // is where a surface like the notes chooser lives, and a pass over `⋯`
+      // alone reported it as a missing button.
+      const mores = await page.$$eval(
+        '.ribbon-panel .menu[data-menu^="more-"], .ribbon-panel .menu[data-menu^="gear-"]',
+        (ms) => ms.map((m) => m.getAttribute("data-menu")),
+      );
+      for (const m of mores) {
+        const menu = `.ribbon-panel .menu[data-menu="${m}"]`;
+        // A tab's panel is redrawn, but the other tabs' menus stay in the
+        // document behind it. Opening one of those is a click on something a
+        // person cannot see, and it waits out the timeout saying so.
+        if ((await page.locator(`${menu} > .menu-btn:visible`).count()) === 0) continue;
+        await page.click(`${menu} > .menu-btn`, { timeout: 15_000 });
+        const row = `${menu} [data-action="${id}"]`;
+        if (await shown(row)) return clickVisible(name, seen(row));
+        await page.keyboard.press("Escape");
+      }
+    }
+    throw new Error(`${name}: no ribbon tab or ⋯ holds [data-action="${id}"]`);
+  }
+
+  /** The control a recipe opens its surface with: a chip in the frame, or a ribbon button. */
+  async function openBy(entry) {
+    if (entry.how === HOW.action) return clickAction(`the ${entry.action} button`, entry.action);
+    return clickVisible(`the ${entry.chip} chip`, `[data-chip="${entry.chip}"]`);
+  }
+
+  /**
+   * The menu bar lives folded behind ☰ (#233): a menu is reached the way a
+   * writer reaches it, by opening ☰ first — measured, like every other click.
+   */
+  async function unfold(selector) {
+    const folded = await page
+      .evaluate((sel) => {
+        const bar = document.getElementById("shell-menubar");
+        const el = document.querySelector(sel);
+        return !!bar && !!el && bar.contains(el) && bar.getAttribute("data-folded") === "folded";
+      }, selector)
+      // A Playwright selector — `:has-text(…)`, `>> nth=0` — is not CSS, and
+      // `document.querySelector` throws on it rather than answering. That is not
+      // a fault in the caller: the whole point of the locator language is the
+      // selectors CSS cannot express. So a selector this cannot parse is one
+      // that is not in the menu bar, which is the same answer as `false`.
+      .catch(() => false);
+    if (!folded) return;
+    await visible("☰", ".shell-menu-btn");
+    await page.click(".shell-menu-btn", { timeout: 15_000 });
   }
 
   /**
@@ -1050,6 +1175,9 @@ async function main() {
     if (entry.how === HOW.chip && (await still())) {
       await tryExit("the chip again", `[data-chip="${entry.chip}"]`, { force: true });
     }
+    if (entry.how === HOW.action && (await still())) {
+      await tryExit("the button again", `.ribbon [data-action="${entry.action}"]:visible`, { force: true });
+    }
 
     // And the assertion, for the surfaces that can actually be dismissed.
     //
@@ -1069,6 +1197,7 @@ async function main() {
     const dismissible =
       p.escape ||
       entry.how === HOW.chip ||
+      entry.how === HOW.action ||
       p.exits.some((x) => x.via === "head" || x.via === "scrim");
     if (dismissible) {
       check(`${name} closes again`, !(await still()), `tried ${tried.join(", ")}; ${root} is still open`);
@@ -1117,25 +1246,38 @@ async function main() {
 
   step(0, "the application boots");
   current = "boot";
-  await page.waitForSelector("#app .toolbar", { timeout: 30_000 });
+  // **The window, stated.** Everything below measures a layout, and a layout is a
+  // function of the width: the ribbon folds its groups into `⋯` and then into one
+  // row of icons, and the panes re-arrange. Left to the browser's own default, the
+  // same script measures a different layout on every machine it runs on — and it
+  // did: `marksPane` was on the screen locally and a 0×0 hidden node on CI's
+  // 1280×720 runner, three failures from a window nobody chose.
+  //
+  // 1366×768 is the width the plan's screenshots are taken at, so a red run here
+  // is a claim about the same window as the pictures.
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.waitForSelector("#app .ribbon-panel", { timeout: 30_000 });
+  // **And the fonts, before anything is measured.**
+  //
+  // The ribbon decides what fits by measuring its own buttons, so a sweep that
+  // starts before the bundled faces are loaded measures a different row than the
+  // writer will see: on CI's runner the View tab spilled `marksPane` into `⋯`
+  // (0×0, hidden) while the same commit at the same width has it on the screen
+  // here. Two causes were candidates and the window was the first — pinned above,
+  // and it changed nothing. This is the second one, and it is the general form of
+  // the mistake: a measurement taken while the document is still arriving.
+  await page.evaluate(() => document.fonts?.ready);
   const boot = await settled(0);
   check("the first document compiles", boot.cls !== "err", `${boot.text} — ${boot.diagnostics}`);
-  // Waited for, not sampled.
-  //
-  // This read the page count at the instant the first compile finished and was
-  // **flaky**: boot has more than one compile in it — the welcome document, then
-  // whatever the writer had open — and `settled(0)` returns on the first of them,
-  // which can finish before a page node is in the document. It passed on one run
-  // and failed on the next with `0 pages`.
-  //
-  // A check that is right most of the time is worse than no check: this suite's
-  // whole claim is that a red run means something. So the boot step waits for the
-  // page the way a person does, and only the 30-second timeout can fail it.
-  await page
-    .waitForSelector(".preview-host .page", { timeout: 30_000 })
-    .catch(() => {});
-  const pages = await page.locator(".preview-host .page").count();
-  check("a page is rendered", pages > 0, `${pages} pages`);
+  // **A document opens as the derived default** (FRONTENDS §3): its body and its
+  // footnotes, both in the writer, and no preview — so there is no page to count
+  // here. Step 1 opens a layout with a preview in it, the way a writer who wants
+  // pages does, and every page count after that measures that window.
+  const derived = await page.evaluate(() => ({
+    panes: document.querySelectorAll(".pane").length,
+    previews: document.querySelectorAll(".preview-host").length,
+  }));
+  check("a document opens as its body and its footnotes", derived.panes === 2 && derived.previews === 0, JSON.stringify(derived));
   check(
     "it is talking to the server engine",
     (await page.locator("#engine-badge").textContent())?.includes("server"),
@@ -1150,7 +1292,8 @@ async function main() {
   // five of them since it was written, and could not have told you whether any
   // of them was on the screen.
   await withoutMotion(async () => {
-    for (const c of CORE) await visible(c.name, c.selector);
+    // The rendered page waits for step 1: the derived default has no preview.
+    for (const c of CORE) if (c.selector !== ".preview-host .page") await visible(c.name, c.selector);
   });
 
   // And the one surface whose only moment is now.
@@ -1179,9 +1322,17 @@ async function main() {
   step(1, "a new sefer, from the ספר template");
   current = "template";
   await page.waitForSelector('#welcome [data-template="sefer"]', { timeout: 10_000 });
-  const tpl = await act("loading the ספר template", () =>
-    clickVisible("the ספר template card", '#welcome [data-template="sefer"]'),
-  );
+  const tpl = await act("loading the ספר template", async () => {
+    await clickVisible("the ספר template card", '#welcome [data-template="sefer"]');
+    // A new document opens in the derived layout, which has no preview; the
+    // pages this step and the ones after it count are in "Source and preview".
+    await clickAction("the layout picker", "arrangement");
+    await clickVisible("the source-and-preview layout", '[data-named-layout="Source and preview"]');
+    await page.waitForSelector(".preview-host .page", { timeout: 30_000 });
+    // The picker opened its own tab; the steps after this one start on Home.
+    await clickVisible("the Home tab", '.ribbon-tab[data-tab="home"]');
+  });
+  await visible("a rendered page", ".preview-host .page");
   check("the welcome overlay is gone", (await page.locator("#welcome").count()) === 0);
   check("the sefer template is more than one page", (tpl?.pages ?? 0) >= 1, `${tpl?.pages}`);
 
@@ -1218,11 +1369,12 @@ async function main() {
   step(4, "a table, and then a row in it");
   current = "table";
   await newLine();
-  // The table's one home is the Table menu and tab (spec §5).
-  await act("choosing Table ▸ table", async () => {
-    await clickVisible("the Table menu", '[data-menu="table"] > .menu-btn');
-    await clickVisible("the table row", '[data-menu="table"] [data-action="table"]');
-  });
+  // The table's one home is the Insert tab (#233, §5). It used to be a Table
+  // *menu*, and that is still in the DOM — as the contextual menu, which is
+  // empty until the caret is already inside a table. Reaching for it is how a
+  // writer gets a table they cannot make, and the run read its emptiness as a
+  // missing row rather than as the move.
+  await act("choosing Insert ▸ table", () => clickAction("the table button", "table"));
   await act("typing in a cell", () => type("עמודה"));
   // Through the palette, which is where a structural operation lives: it is
   // offered only when the caret is actually inside a table, so finding it here
@@ -1240,14 +1392,55 @@ async function main() {
   current = "footnote";
   await newLine();
   await type("ועיין ברש\"י");
-  await act("clicking † in the ribbon", () =>
-    clickVisible("the † button", '.toolbar [data-action="footnote"]'),
-  );
+  // † is on the Home tab's Notes group, and the run is standing on another tab
+  // by now: `clickAction` opens the tab that holds the face (#233, §4) rather
+  // than reading the open panel and finding nothing.
+  await act("clicking † in the ribbon", () => clickAction("the † button", "footnote"));
   // A parenthesis and a gershayim in one Hebrew note is the §6 bug exactly: the
   // scanner used to read `(רש"י)` as an open string and mis-colour, mis-fold and
   // mis-complete everything after it. It is fixed and fenced offline; this is
   // the same sentence, typed into the real editor, compiled by the real engine.
   await act("typing a note with a gershayim in parentheses", () => type("שם (רש\"י) ד\"ה כך"));
+
+  // ----------------------------------------- 5b. the note goes where it is shown
+  //
+  // FRONTENDS §2, Q9 (`noteflow.ts`). In the window a document opens in — its
+  // body in the writer, its footnotes in a box beside it — a body box draws a
+  // note as its marker, so a note pressed there is typed in the footnotes box,
+  // and Esc takes the caret back to just after the marker. The source-and-preview
+  // window the steps above stand in cannot show this: a source box shows the
+  // note itself, and the caret rightly stays put.
+  step("5b", "a note pressed in the body is typed where the notes are");
+  current = "note flow";
+  const focusedBox = () =>
+    page.evaluate(() => document.querySelector(".cm-editor.cm-focused")?.closest("[data-pane]")?.getAttribute("data-pane") ?? null);
+  await clickAction("the layout picker", "arrangement");
+  await clickVisible("the layout derived from the document", '[data-layout="derived"]');
+  await page.waitForTimeout(600);
+  // The body box is the one whose mode line names the body.
+  const bodyBox = await page.evaluate(() =>
+    Array.from(document.querySelectorAll("[data-pane]")).find((p) => /^\s*גוף/.test(p.querySelector(".mode-line")?.textContent ?? ""))?.getAttribute("data-pane") ?? null,
+  );
+  check("the derived window has a body box", !!bodyBox, String(bodyBox));
+  if (bodyBox) {
+    await clickVisible("the body box", `[data-pane="${bodyBox}"] .cm-content`);
+    await press("Control+End");
+    await press("Enter");
+    await type("ועיין עוד");
+    // Not through `act`: this window has no preview, and `act` counts pages.
+    await clickAction("the † button", "footnote");
+    await page.waitForTimeout(300);
+    const noteBox = await focusedBox();
+    check("the caret went to another box", !!noteBox && noteBox !== bodyBox, `${bodyBox} → ${noteBox}`);
+    await type("שם");
+    await press("Escape");
+    await page.waitForTimeout(200);
+    check("Esc takes the caret back to the body box", (await focusedBox()) === bodyBox, String(await focusedBox()));
+  }
+  await clickAction("the layout picker", "arrangement");
+  await clickVisible("the source-and-preview layout", '[data-named-layout="Source and preview"]');
+  await page.waitForSelector(".preview-host .page", { timeout: 30_000 });
+  await clickVisible("the Home tab", '.ribbon-tab[data-tab="home"]');
 
   // ------------------------------------------------------------- 6. an endnote
 
@@ -1259,8 +1452,8 @@ async function main() {
   await newLine();
   // On Home the endnote sits behind the notes group's ⋯ (spec §5, `HOME`).
   await act("choosing ⋯ ▸ endnote in the toolbar", async () => {
-    await clickVisible("the notes group's ⋯", '.toolbar [data-menu="more-homeNotes"] > .menu-btn');
-    await clickVisible("the endnote row", '.toolbar [data-menu="more-homeNotes"] [data-action="endnote"]');
+    await clickVisible("the notes group's ⋯", '.ribbon-panel [data-menu="more-homeNotes"] > .menu-btn');
+    await clickVisible("the endnote row", '.ribbon-panel [data-menu="more-homeNotes"] [data-action="endnote"]');
   });
   await act("typing the endnote", () => type("מקור הדברים"));
 
@@ -1546,8 +1739,8 @@ async function main() {
     // `surfaces.mjs` about the five panels that proved this necessary.
     if (e.how !== HOW.class) {
       try {
-        if (e.how === HOW.chip) {
-          await clickVisible(`the ${e.chip} chip`, `[data-chip="${e.chip}"]`);
+        if (e.how === HOW.chip || e.how === HOW.action) {
+          await openBy(e);
           await page.waitForSelector(mounted ? root : `${root}.open`, { timeout: 10_000 });
         } else {
           await e.drive(driver);
@@ -1565,6 +1758,11 @@ async function main() {
           .evaluate(() => document.getElementById("status")?.textContent ?? "")
           .catch(() => "");
         const left = await recover().catch(() => []);
+        // `KSAV_ACCEPT_DEBUG=1` prints the whole trace under the one-line verdict.
+        // A timeout reduced to its first line has cost hours across this file —
+        // Playwright says *what* it was waiting for on the lines below it.
+        if (process.env.KSAV_ACCEPT_DEBUG) console.error(String(err.stack ?? err));
+        if (e.undrive) await e.undrive(driver).catch(() => {});
         check(
           `${p.id} can be opened`,
           false,
@@ -1617,6 +1815,18 @@ async function main() {
     } else {
       await putAway(p.id, e, root, mounted);
     }
+
+    // A recipe that changes something the writer *keeps* — a persisted setting,
+    // the ribbon's collapsed state — says how to put it back, and this is the
+    // only thing that ever does.
+    //
+    // It was declared in `surfaces.mjs` and never called, and that was not a
+    // tidy-up: the ribbon-panel recipe collapses the ribbon (§4) and leaves it
+    // collapsed, which is a setting, so from that surface on the panel is a
+    // popover and every face in it is off the screen. The two right-click
+    // recipes after it then timed out on a selector that was correct, and the
+    // minimap recipe left its setting on for the rest of the run.
+    if (e.undrive) await e.undrive(driver);
   }
 
   // The floor.
@@ -1669,13 +1879,12 @@ async function main() {
     // The chip comes from the same recipe step 8 opens it with, so there is one
     // statement of how each surface is reached rather than two that must agree.
     const entry = plan.find((e) => e.panel.id === id);
-    if (!entry || entry.how !== HOW.chip) {
-      check(`${id} can be opened for the empty check`, false, `no chip recipe for ${id}`);
+    if (!entry || (entry.how !== HOW.chip && entry.how !== HOW.action)) {
+      check(`${id} can be opened for the empty check`, false, `no chip or button recipe for ${id}`);
       continue;
     }
-    const chip = entry.chip;
     const root = `#${id}`;
-    await clickVisible(`the ${chip} chip`, `[data-chip="${chip}"]`);
+    await openBy(entry);
     try {
       await page.waitForSelector(`${root}.open ${EMPTY_ROW}`, { timeout: 10_000 });
     } catch {
@@ -2262,13 +2471,8 @@ async function main() {
     // passed on a chooser that inserted nothing at all.
     await newLine();
     await type("בחירה");
-    // Through the chip, which is the door a writer uses. It is not in the
-    // command palette — `notesChooser` is a chip id, not an action id, which a
-    // first draft of this step found out by searching the palette for it and
-    // timing out.
-    await act("opening the notes chooser", () =>
-      clickVisible("the notes chip", '[data-chip="notesChooser"]'),
-    );
+    // Through the ribbon, which is the door a writer uses.
+    await act("opening the notes chooser", () => clickAction("the notes chooser", "notesChooser"));
     await page.waitForSelector("#notes-chooser.open", { timeout: 10_000 });
 
     // The one question, whole. The count is asserted rather than "more than
@@ -2752,26 +2956,25 @@ async function main() {
     await press("Control+Home");
     await page.waitForTimeout(400);
     // A window that is known to hold a linked source and preview, rather than
-    // whichever arrangement the steps before this one left standing. The first
-    // built-in is `sourceAndPreview` — preview beside source, both linked.
+    // whichever layout the steps before this one left standing: the run's own
+    // "Source and preview" — preview beside source, both linked.
     const shell = await page.evaluate(() => ({
       source: document.querySelectorAll(".source-pane").length,
       preview: document.querySelectorAll(".preview-host").length,
-      chip: !!document.querySelector("[data-chip=arrangement]"),
-      chipbar: !!document.getElementById("chipbar"),
+      button: !!document.querySelector('[data-action="arrangement"]'),
       panes: Array.from(document.querySelectorAll(".pane")).map((p) => p.className).join(","),
     }));
     check("the window holds a source and a preview to measure", shell.source > 0 && shell.preview > 0, `the window here is ${JSON.stringify(shell)}`);
-    await clickVisible("the arrangement picker", '[data-chip="arrangement"]');
-    await clickVisible("the source-and-preview arrangement", "#arrangement-list .pal-item >> nth=0");
+    await clickAction("the layout picker", "arrangement");
+    await clickVisible("the source-and-preview layout", '[data-named-layout="Source and preview"]');
     await page.waitForSelector(".preview-host .page", { timeout: 30_000 });
     await page.waitForTimeout(400);
 
     // ------------------------------------------------- 7d. two previews, one follow
     //
-    // #197. `twoPreviews` ships, and it has two `.preview-host` elements — so
-    // `followCaretInPreview`, which used to collect those hosts and return unless
-    // there was exactly one, returned on every caret move in this arrangement.
+    // #197. Two previews, one following and one not, are two `.preview-host`
+    // elements — so `followCaretInPreview`, which used to collect those hosts and
+    // return unless there was exactly one, returned on every caret move there.
     // The linked preview stopped following and nothing said so, because a preview
     // that does not scroll looks exactly like one already where it should be.
     //
@@ -2789,27 +2992,27 @@ async function main() {
       await press("Escape");
       await page.waitForTimeout(200);
 
-      await clickVisible("the arrangement picker", '[data-chip="arrangement"]');
-      await page.waitForSelector('[data-arrangement="twoPreviews"]', { timeout: 10_000 });
-      await clickVisible("the two-previews arrangement", '[data-arrangement="twoPreviews"]');
+      await clickAction("the layout picker", "arrangement");
+      await page.waitForSelector('[data-named-layout="Two previews"]', { timeout: 10_000 });
+      await clickVisible("the two-previews layout", '[data-named-layout="Two previews"]');
       await page.waitForSelector(".preview-host .page", { timeout: 30_000 });
       await page.waitForTimeout(600);
 
-      // Which host is linked is read off the pane head's own link button — the
-      // same marker the writer sees — rather than off the order the previews
-      // happen to be rendered in.
+      // Which host is linked is read off the box's mode line — the link part
+      // the writer sees, marked when it follows a leader — rather than off the
+      // order the previews happen to be rendered in.
       const readPreviews = () =>
         page.evaluate(() =>
           Array.from(document.querySelectorAll(".preview-host")).map((h) => ({
             id: h.id,
             linked:
-              h.closest("[data-pane]")?.querySelector('[data-i18n-both="scrollLinked"]') !== null,
+              h.closest("[data-pane]")?.querySelector(".ml-link.ml-linked") != null,
             top: Math.round(h.scrollTop),
           })),
         );
 
       const before = await readPreviews();
-      check("the two-previews arrangement is on screen", before.length === 2, JSON.stringify(before));
+      check("the two-previews window is on screen", before.length === 2, JSON.stringify(before));
       check("exactly one of them is linked", before.filter((p) => p.linked).length === 1,
         JSON.stringify(before));
 
@@ -2845,8 +3048,8 @@ async function main() {
       await page.waitForTimeout(800);
 
       // Back to the arrangement the rest of this section measures.
-      await clickVisible("the arrangement picker", '[data-chip="arrangement"]');
-      await clickVisible("the source-and-preview arrangement", '[data-arrangement="sourceAndPreview"]');
+      await clickAction("the layout picker", "arrangement");
+      await clickVisible("the source-and-preview layout", '[data-named-layout="Source and preview"]');
       await page.waitForSelector(".preview-host .page", { timeout: 30_000 });
       await page.waitForTimeout(400);
     }
@@ -2903,9 +3106,16 @@ async function main() {
 
       // Anywhere that needs a correction will do, so the run looks for one rather
       // than depending on the model being wrong at one particular line.
+      //
+      // Each gesture is a fifth of the source's travel, not a fixed 2560px. The
+      // source is as tall as its text draws, and the fixed gesture was written
+      // against a source that drew prose: drawn raw it is about 3600px here, so the
+      // first gesture reached the bottom, where the settle *clamps* rather than
+      // corrects, and the other three started at the end and went nowhere.
+      const notch = Math.max(40, Math.floor((src.scrollHeight - src.clientHeight) / (5 * 16)));
       let settle = null;
       for (let attempt = 0; attempt < 4 && !settle; attempt += 1) {
-        const r = await gesture(16, 160);
+        const r = await gesture(16, notch);
         if (Math.abs(r.final - r.estimate) >= 24) settle = r;
       }
 
@@ -3004,8 +3214,8 @@ async function main() {
     await page.keyboard.insertText(sefer);
     await press("Control+Home");
     await page.waitForTimeout(400);
-    await clickVisible("the arrangement picker", '[data-chip="arrangement"]');
-    await clickVisible("the source-and-preview arrangement", "#arrangement-list .pal-item >> nth=0");
+    await clickAction("the layout picker", "arrangement");
+    await clickVisible("the source-and-preview layout", '[data-named-layout="Source and preview"]');
     await page.waitForSelector(".preview-host .page", { timeout: 30_000 });
     await page.waitForTimeout(500);
 
@@ -3033,7 +3243,7 @@ async function main() {
     let outlineOpen = false;
     const goToHeading = async (heading) => {
       if (!outlineOpen) {
-        await clickVisible("the outline chip", '[data-chip="outline"]');
+        await clickAction("the outline button", "outline");
         outlineOpen = true;
         await page.waitForSelector("#outline-list .outline-item", { timeout: 10_000 });
       }
@@ -3118,8 +3328,22 @@ async function main() {
       `${first?.scroll}px`,
     );
     // And the drawer goes away, so nothing after this block starts underneath it.
-    await press("Escape");
-    await page.waitForTimeout(250);
+    //
+    // Through its own way out, because Escape is not one: `panels.ts` declares
+    // `outline-drawer` with `escape: false` and `persisted: true` — it holds a
+    // layout choice and a keystroke beside the document must not discard it. The
+    // Escape that used to stand here was a dismissal of nothing. Measured on a
+    // red run: the drawer stayed, `top: 0; height: 100vh` over the start of the
+    // ribbon, and the next step's first click on a tab was intercepted by it
+    // until the click timed out.
+    await clickVisible("the outline drawer's ×", "#outline-drawer .styles-close");
+    // Read here rather than through the `showing` helper: this block has a local
+    // `showing` of its own (the pages in the pane), and the two ran into each
+    // other as `showing is not a function` at the first check that asked.
+    const drawerOpen = await page.evaluate(() =>
+      (document.querySelector("#outline-drawer")?.classList.contains("open") ?? false),
+    );
+    check("…and the outline drawer is put away", drawerOpen === false, String(drawerOpen));
   }
 
   // ------------------------------------------- UAT 5: the keycap, not the letter
@@ -3280,22 +3504,31 @@ async function main() {
   // tell whether prose mode is on. Measured in the built application, both halves
   // of that sentence are the same bug seen twice: `active` reached the DOM as
   // `.chip.active` and nothing else, so the button had a colour and no state.
+  // Prose mode is gone (writer is a box's mode now); the recorder is the toggle
+  // left whose icon and name both change, so it carries the check.
   //
-  // Two presses, so this ends where it started and no later reader inherits prose
-  // mode. What is asserted is the *agreement* — the class, the attribute and the
+  // Two presses, so this ends where it started and no later reader inherits a
+  // recording — an empty one, which stops with a status line and nothing saved. What is asserted is the *agreement* — the class, the attribute and the
   // glyph are three statements about one fact, and the failure mode is two of them
   // agreeing with each other and not with the third.
   {
-    const prose = '[data-chip="prose"]';
+    const rec = '[data-chip="record"]';
+    // Three statements about one fact: the pressed state, the class, and what the
+    // button *says* — which for an icon button is the name rather than a glyph in
+    // the text. It is read off `aria-label` (what a screen reader announces) and
+    // the icon's `data-icon` (what a sighted reader sees), because a check that
+    // read `textContent` here measured two empty strings against two empty
+    // strings and would have passed a button that says nothing at all.
     const read = async () => ({
-      pressed: await page.getAttribute(prose, "aria-pressed"),
-      cls: (await page.getAttribute(prose, "class")) ?? "",
-      glyph: ((await page.textContent(prose)) ?? "").trim(),
-      title: (await page.getAttribute(prose, "title")) ?? "",
+      pressed: await page.getAttribute(rec, "aria-pressed"),
+      cls: (await page.getAttribute(rec, "class")) ?? "",
+      icon: (await page.getAttribute(`${rec} svg`, "data-icon")) ?? "",
+      name: (await page.getAttribute(rec, "aria-label")) ?? "",
+      title: (await page.getAttribute(rec, "title")) ?? "",
     });
     const before = await read();
     check(
-      "the prose chip reports a pressed state rather than only a colour",
+      "the record chip reports a pressed state rather than only a colour",
       before.pressed === "true" || before.pressed === "false",
       `aria-pressed=${JSON.stringify(before.pressed)}`,
     );
@@ -3304,8 +3537,13 @@ async function main() {
       before.cls.split(/\s+/).includes("active") === (before.pressed === "true"),
       `${before.cls} says ${before.pressed}`,
     );
-    const look = [before.glyph, before.title];
-    await clickVisible("the prose chip", prose);
+    check(
+      "…and it is neither nameless nor wordless",
+      before.name.length > 0 && before.icon.length > 0,
+      `aria-label=${JSON.stringify(before.name)} icon=${JSON.stringify(before.icon)}`,
+    );
+    const look = [before.icon, before.name];
+    await clickVisible("the record chip", rec);
     const after = await read();
     check(
       "…and pressing it flips the state it reports",
@@ -3318,18 +3556,228 @@ async function main() {
       after.cls,
     );
     check(
-      "…and the glyph and tooltip name the mode it switches to",
-      after.glyph !== look[0] && after.title !== look[1],
-      `${look.join(" / ")} → ${after.glyph} / ${after.title}`,
+      "…and the icon, the name and the tooltip all name the mode it switches to",
+      after.icon !== look[0] && after.name !== look[1] && after.title === after.name,
+      `${look.join(" / ")} → ${after.icon} / ${after.name} / ${after.title}`,
     );
     // Back to where it was, asserted rather than assumed.
-    await clickVisible("the prose chip again", prose);
+    await clickVisible("the record chip again", rec);
     const again = await read();
     check(
       "…and pressing it again returns to the starting state",
       again.pressed === before.pressed,
       `${before.pressed} → ${again.pressed}`,
     );
+  }
+
+  // ------------------------------------------------- 21. the shell (#233)
+  //
+  // The shell was rebuilt from `placement.ts` in nine steps, each committed with
+  // the unit tests that went with it — and no run ever opened the result in a
+  // browser and asked whether any of it was on the screen. That is the gap this
+  // file exists for and the one it was in: `test/shelltabs.test.mjs` builds the
+  // tab row against a stub DOM, where every box has width and nothing has a
+  // stylesheet.
+  //
+  // It goes last because it changes the window's size and nothing after it does.
+  {
+    step(21, "the shell: the tab row, the backstage, the contextual tab, the fold and the tips");
+    current = "shell";
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.waitForTimeout(400);
+
+    // --- the tab row: one row, every tab on it, all of them named
+    //
+    // §7 says the row never wraps and scrolls sideways instead. Two rows would
+    // still "have a box", so the claim is that every tab starts at the same top.
+    //
+    // The tabs that are on the strip, not every tab button: a contextual tab
+    // (Table) is built once and then `hidden` until the caret is in its context,
+    // so counting it here measured a box of 0×0 at the top of the document and
+    // called a correct row two rows.
+    const row = await page.evaluate(() => {
+      const strip = document.querySelector(".ribbon-tabs");
+      const all = [...(strip?.querySelectorAll(".ribbon-tab") ?? [])];
+      const tabs = all.filter((t) => !t.hidden);
+      return {
+        named: (strip?.getAttribute("aria-label") ?? "").length > 0,
+        offstage: all.filter((t) => t.hidden).map((t) => t.getAttribute("data-tab")),
+        ids: tabs.map((t) => t.getAttribute("data-tab")),
+        tops: tabs.map((t) => Math.round(t.getBoundingClientRect().top)),
+        boxes: tabs.map((t) => {
+          const r = t.getBoundingClientRect();
+          return [Math.round(r.width), Math.round(r.height)];
+        }),
+      };
+    });
+    check("the tab row is on the screen with the tabs of §5 on it", row.ids.length >= 7, JSON.stringify(row.ids));
+    check("…all of them on one row", new Set(row.tops).size === 1, JSON.stringify(row.tops));
+    check("…and every tab has a box", row.boxes.every(([w, h]) => w > 0 && h > 0), JSON.stringify(row.boxes));
+    check("…and the row itself has a name", row.named);
+    check(
+      "…and the contextual tab waits off the row until the caret is in its context",
+      row.offstage.length === 0 || row.offstage.every((id) => id === "table" || id === "notes"),
+      JSON.stringify(row.offstage),
+    );
+    await visible("the tab row", ".ribbon-tabs");
+    await visible("File", ".ribbon-file");
+    await visible("the collapse button", ".ribbon-collapse");
+
+    // --- the Font group's two boxes (§5, §9 of the shell): on the screen and
+    // named, because a control that announces nothing is a control a screen
+    // reader cannot use and a sighted reader has to guess at.
+    await clickVisible("the Home tab", '.ribbon-tab[data-tab="home"]');
+    await visible("the font box", '[data-group="font"] #font-face-box');
+    await visible("the size box", '[data-group="font"] #font-size-box');
+    const unnamedBoxes = await nameless('[data-group="font"]');
+    check("the Font group has no control that announces nothing", unnamedBoxes.length === 0, unnamedBoxes.join(" "));
+
+    // --- the backstage (§9): File opens something that takes the window, not a
+    // corner of it, and Escape gives the document back.
+    await clickVisible("the File tab", ".ribbon-file");
+    await page.waitForSelector("#backstage", { timeout: 10_000 });
+    const stage = await page.evaluate(() => {
+      const r = document.querySelector("#backstage").getBoundingClientRect();
+      return { w: Math.round(r.width), h: Math.round(r.height), vw: window.innerWidth, vh: window.innerHeight };
+    });
+    check(
+      "the backstage takes the whole window rather than a corner of it",
+      stage.w >= stage.vw - 2 && stage.h >= stage.vh / 2,
+      JSON.stringify(stage),
+    );
+    await visible("the backstage's own tabs", ".backstage-tabs .backstage-tab");
+    await press("Escape");
+    // Waited for rather than read once 400ms later. The backstage is a mounted
+    // panel — `mountPanel` appends it and its way out removes it — so a single
+    // sample at a fixed delay measures one frame of a document that is being
+    // taken apart, and on a long sefer that frame is not the last one.
+    const leftStage = await page
+      .waitForFunction(() => !document.querySelector("#backstage"), { timeout: 5_000 })
+      .then(() => true, () => false);
+    const stillThere = await page.evaluate(() => ({
+      cls: document.querySelector("#backstage")?.className ?? null,
+      active: document.activeElement?.className ?? "",
+    }));
+    check("Escape leaves the backstage", leftStage, JSON.stringify(stillThere));
+    check(
+      "…and the document has the keyboard back",
+      await page.evaluate(() => !!document.activeElement?.closest(".cm-content, .cm-editor")),
+      await page.evaluate(() => document.activeElement?.className ?? ""),
+    );
+
+    // --- the contextual tab (§8): a table puts טבלה on the row, and it does
+    // not steal the tab the writer has open. Leaving the table takes it away.
+    await clickVisible("the Insert tab", '.ribbon-tab[data-tab="insert"]');
+    const tabBeforeTable = await page.evaluate(
+      () => document.querySelector('.ribbon-tab[aria-selected="true"]')?.getAttribute("data-tab"),
+    );
+    await act("inserting a table", () => clickAction("the table button", "table"));
+    await page.waitForTimeout(600);
+    const contextualTab = await page.evaluate(() => {
+      const t = document.querySelector('.ribbon-tab[data-tab="table"]');
+      if (!t) return null;
+      const r = t.getBoundingClientRect();
+      return { w: Math.round(r.width), h: Math.round(r.height), selected: t.getAttribute("aria-selected") };
+    });
+    check("a table puts the Table tab on the row", !!contextualTab && contextualTab.w > 0, JSON.stringify(contextualTab));
+    check("…and it does not take the tab the writer has open", contextualTab?.selected === "false", String(contextualTab?.selected));
+    // Out of the table, which takes two gestures and not one.
+    //
+    // The editor is clicked first because `press` goes wherever the focus is and
+    // the last thing clicked in this step was a ribbon button — `Control+Home`
+    // from the tab row moves nothing at all. Then a fresh line *below* the table,
+    // because a whole line of `#טבלה(...)` is a table and every caret in it is
+    // still in the context: measured, `Control+End` on a document whose only line
+    // is the macro leaves the tab exactly where it was, correctly.
+    await clickVisible("the editor", ".cm-content");
+    await press("Control+End");
+    await press("Enter");
+    await type("סוף");
+    await page.waitForTimeout(500);
+    // `hidden`, not gone: `shelltabs.ts` builds every tab once and sets
+    // `b.hidden = !onStrip(id)`, so the button is in the document with no box.
+    // What a writer can see is the claim, and `:visible` is the same test every
+    // other measurement in this file uses.
+    check(
+      "…and leaving the table takes the tab away again",
+      (await page.locator('.ribbon-tab[data-tab="table"]:visible').count()) === 0,
+    );
+    const tabNow = await page.evaluate(
+      () => document.querySelector('.ribbon-tab[aria-selected="true"]')?.getAttribute("data-tab"),
+    );
+    check("…and leaves the writer on the tab they were on", tabNow === tabBeforeTable, `${tabNow} vs ${tabBeforeTable}`);
+
+    // --- the fold (§7): `⌃` leaves the tab row and nothing else.
+    await clickVisible("the collapse button", ".ribbon-collapse");
+    await page.waitForTimeout(400);
+    const folded = await page.evaluate(() => ({
+      flag: document.querySelector(".ribbon")?.getAttribute("data-collapsed"),
+      panelOpen: document.querySelector("#ribbon-panel")?.classList.contains("open") ?? false,
+      tabs: document.querySelectorAll(".ribbon-tabs .ribbon-tab").length,
+    }));
+    check("⌃ folds the ribbon to its tab row", folded.flag === "true", JSON.stringify(folded));
+    check("…and puts the panel away", folded.panelOpen === false, JSON.stringify(folded));
+    check("…and the tabs are still on the row", folded.tabs >= 7, String(folded.tabs));
+    await visible("the folded tab row", ".ribbon-tabs");
+    await clickVisible("the expand button", ".ribbon-collapse");
+    await page.waitForTimeout(400);
+    const unfolded = await page.evaluate(
+      () => document.querySelector(".ribbon")?.getAttribute("data-collapsed"),
+    );
+    check("…and ⌃ brings it back", unfolded === "false", String(unfolded));
+
+    // --- the key tips (§8): Alt alone letters every tab, and Esc drops them.
+    await press("Alt");
+    await page.waitForSelector(".keytips .keytip", { timeout: 10_000 });
+    const tips = await page.evaluate(() =>
+      [...document.querySelectorAll(".keytips .keytip")].map((k) => {
+        const r = k.getBoundingClientRect();
+        return { text: k.textContent ?? "", dim: k.getAttribute("data-dim"), w: Math.round(r.width), h: Math.round(r.height) };
+      }),
+    );
+    check("Alt alone puts a tip on every tab", tips.length >= 7, tips.map((t) => t.text).join(" "));
+    check("…each with a letter and a box of its own", tips.every((t) => t.text.trim().length === 1 && t.w > 0 && t.h > 0), JSON.stringify(tips));
+    check("…and none is dimmed before a letter is typed", tips.every((t) => t.dim === "false"), JSON.stringify(tips.map((t) => t.dim)));
+    await press("Escape");
+    await page.waitForTimeout(300);
+    check("Escape takes the tips away", (await page.locator(".keytips").count()) === 0);
+
+    // --- the narrow ribbon (§7): the groups give way, then the ribbon itself.
+    //
+    // `test/shrink.test.mjs` holds the heights at five widths; what only the
+    // assembled application can say is that nothing sticks out of a real
+    // stylesheet at the widths the screenshots are taken at.
+    //
+    // Two widths, because there are two behaviours and one number would hide the
+    // other: above 640 the full ribbon stays and its groups fold into `⋯`, below
+    // it `SIMPLIFIED_BELOW` swaps in the one row of icons. The first draft of
+    // this check asked for the simplified row at 680 and was simply wrong about
+    // where the application changes — 92px of ribbon, correctly.
+    const narrowAt = async (width) => {
+      await page.setViewportSize({ width, height: 768 });
+      await page.waitForTimeout(700);
+      return page.evaluate(() => {
+        const ribbon = document.querySelector(".ribbon");
+        const panel = document.querySelector("#ribbon-panel");
+        return {
+          simplified: ribbon?.getAttribute("data-simplified"),
+          height: Math.round(panel?.getBoundingClientRect().height ?? 0),
+          overflow: Math.max(0, Math.round((panel?.scrollWidth ?? 0) - (panel?.clientWidth ?? 0))),
+          tabs: [...document.querySelectorAll(".ribbon-tabs .ribbon-tab")].filter((t) => !t.hidden).length,
+        };
+      });
+    };
+    const narrow = await narrowAt(680);
+    check("at 680px the ribbon still has its groups", narrow.simplified === "false", JSON.stringify(narrow));
+    check("…and nothing overflows it sideways", narrow.overflow <= 1, JSON.stringify(narrow));
+    check("…and every tab is still on the row", narrow.tabs >= 7, String(narrow.tabs));
+    const narrowest = await narrowAt(620);
+    check("…and below 640px it is the simplified one", narrowest.simplified === "true", JSON.stringify(narrowest));
+    check("…one row of icons rather than two", narrowest.height > 0 && narrowest.height <= 60, JSON.stringify(narrowest));
+    check("…with nothing overflowing it", narrowest.overflow <= 1, JSON.stringify(narrowest));
+    check("…and the tabs still on the row", narrowest.tabs >= 7, String(narrowest.tabs));
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.waitForTimeout(400);
   }
 
   // ----------------------------------------------------------------- the tally

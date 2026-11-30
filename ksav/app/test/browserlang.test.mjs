@@ -175,8 +175,13 @@ const READ = (markSource) => {
     new RegExp(`^[\u05D0-\u05EA]{1,3}(?:${markSource})*$`, "u").test(
       s.replace(/\s+/g, ""),
     );
+  // A notes box's mode line names its series the way the document spells it —
+  // `#הערה[…]` writes into the series "הערה" — so that word is the document's,
+  // in the document's language, whatever the interface speaks.
   const inDocument = (e) =>
-    !!e.closest?.(".cm-content") || !!e.closest?.(".outline-list");
+    !!e.closest?.(".cm-content") ||
+    !!e.closest?.(".outline-list") ||
+    !!e.closest?.('.ml-piece[data-i18n="scope.series"]');
   const out = { text: [], aria: [], title: [], placeholder: [] };
   for (const e of document.querySelectorAll("*")) {
     if (inDocument(e)) continue;
@@ -290,18 +295,28 @@ export async function run() {
     // file starts an engine. Asserting the ribbon for both would have made a
     // legitimate build look like #228 — the exact wrong diagnosis #229 is about.
     //
-    // What that costs, stated rather than hidden: **no workflow installs a
-    // browser**, so this file skips in CI, and the CI-side end-to-end fence is
-    // `desktop render scale` (`tools/render-check.mjs`, the `desktop shell` job).
-    // That is where #228 was found, as `ribbonGroups: 0`.
+    // What that costs, stated rather than hidden: with no engine in the bundle
+    // the rest of this half cannot run at all, and that is the line below rather
+    // than a comment. Every assertion left drives a control the registry makes —
+    // the language switch itself is one — so in an engine-less bundle there is
+    // nothing to switch and nothing to read afterwards. It used to carry on and
+    // fail on `getByLabel("שפה")` after thirty seconds, which is five such
+    // timeouts in CI's `editor` job for one fact about that build (see `docs`,
+    // #248). The browser half runs in `browser engine`, where the engine is in
+    // the bundle; and the CI-side end-to-end fence for the ribbon is `desktop
+    // render scale` (`tools/render-check.mjs`), which is where #228 was found as
+    // `ribbonGroups: 0`.
     if (engineInBundle()) {
       ok("the ribbon is built from the engine's registry", chrome0.groups > 0, `${chrome0.groups} groups`);
       check("and it is not the registry-failed notice", chrome0.failed, 0);
     } else {
       console.log(
-        "SKIPPED the ribbon: this dist keeps the engine at the other end of a wire, and no server " +
-          "runs in this test — build with `npm run build:wasm` to assert it (CI asserts it in `desktop render scale`)",
+        "SKIPPED the switch and everything after it: this dist keeps the engine at the other end " +
+          "of a wire, and no server runs in this test, so there is no registry and no control on " +
+          "this window that did not come from one — build with `npm run build:wasm` to drive them " +
+          "(CI drives them in `browser engine`)",
       );
+      return;
     }
     // The switch, pressed the way a writer presses it: the toolbar button whose
     // accessible name is "שפה". Found by its name in the *old* language on
@@ -413,6 +428,20 @@ export async function run() {
     // the text surfaces take the document's. This is the only place in the suite
     // where a real window can be asked, and it is the difference the fix makes.
     {
+      // A document opens as its body in a writer box with its notes beside it,
+      // and no preview — so the body's box is turned into one, from its mode
+      // line, *before* the flip: a preview that follows the document has to be
+      // on screen when the document changes, or there is nothing to follow.
+      const bodyPane = await page.evaluate(() =>
+        document
+          .querySelector('[data-ml="scope"] [data-i18n="scope.body"]')
+          ?.closest("section.pane")
+          ?.getAttribute("data-pane"),
+      );
+      check("the window has a body box", typeof bodyPane, "string");
+      await page.click(`section[data-pane="${bodyPane}"] [data-ml="mode"]`);
+      await page.click('[data-ml-mode="preview"]');
+      await page.waitForSelector(".preview-host");
       await page.getByLabel("Settings").first().click();
       await page.waitForTimeout(700);
       const direction = page
@@ -423,7 +452,7 @@ export async function run() {
       await page.waitForTimeout(900);
       const both = await page.evaluate(() => ({
         root: document.documentElement.dir,
-        text: [...document.querySelectorAll(".cm-content")].map((e) => e.getAttribute("dir")),
+        text: [...new Set([...document.querySelectorAll(".cm-content")].map((e) => e.getAttribute("dir")))],
         preview: [...document.querySelectorAll(".preview-host")].map((e) => e.style.direction),
       }));
       check("an English interface keeps reading left to right", both.root, "ltr");
@@ -450,7 +479,9 @@ export async function run() {
     // #122 is what moved the page's direction to the interface's.
     check(
       "the document keeps the direction it was set to",
-      await page.evaluate(() => [...document.querySelectorAll(".cm-content")].map((e) => e.getAttribute("dir"))),
+      await page.evaluate(() => [
+        ...new Set([...document.querySelectorAll(".cm-content")].map((e) => e.getAttribute("dir"))),
+      ]),
       ["rtl"],
     );
 
@@ -477,12 +508,14 @@ export async function run() {
       await first.waitForTimeout(3000);
       const opening = await first.evaluate(() => ({
         lang: document.documentElement.lang,
-        text: [...document.querySelectorAll(".cm-content")].map((e) => e.getAttribute("dir")),
-        preview: [...document.querySelectorAll(".preview-host")].map((e) => e.style.direction),
+        // Every text surface — a window has one per box, body and notes alike.
+        text: [...new Set([...document.querySelectorAll(".cm-content")].map((e) => e.getAttribute("dir")))],
       }));
+      // No preview here: a document opens without one now, and the welcome
+      // overlay of a first run covers the mode line that would make one. That a
+      // preview follows the document is asserted above, in the returning window.
       check("an English first run is an English interface", opening.lang, "en");
       check("and its starter document reads left to right", opening.text, ["ltr"]);
-      check("…as does the preview beside it", opening.preview, ["ltr"]);
       await context.close();
     }
   } finally {

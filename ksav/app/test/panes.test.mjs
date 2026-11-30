@@ -16,22 +16,36 @@
 // and a writer would experience that as the application forgetting where they
 // were every time they dragged a divider.
 //
-// It also replaces two chips that cycled. That is not a shape assertion, but it
-// is why the arrangements are data: a cycle is a picker with the options hidden.
 
 import { check, ok, notOk } from "./harness.mjs";
 import * as panes from "../.tmp-test/panes.mjs";
 
+
+/**
+ * A tree's structure, with the ids and the fractions left out: a box is its
+ * renderer's initial, and `!` when it scrolls with nothing. Who leads whom is
+ * left out, so the same window built from the other end is the same shape.
+ */
+function shapeOf(node, root = node) {
+  if (node.kind === "leaf") return panes.drawn(node)[0] + (panes.partners(root, node.id).length ? "" : "!");
+  return `(${node.dir}${shapeOf(node.a, root)}${shapeOf(node.b, root)})`;
+}
+
+/** A source, and a preview following it: the two-box window the tests are written around. */
+function pair() {
+  const s = panes.leaf("source");
+  return panes.splitOf("row", panes.leaf("preview", null, { link: { leader: s.id, mode: "scroll" } }), s);
+}
+
 export async function run() {
   panes._resetIds();
 
-  // ------------------------------------------------------------ the default
+  // ------------------------------------------------------------ the fixture
 
   {
-    const t = panes.defaultTree();
-    check("the window opens as a source beside a preview", panes.shapeOf(t), "(rowps)");
+    const t = pair();
+    check("the fixture is a source beside a preview", shapeOf(t), "(rowps)");
     check("which is two panes", panes.leaves(t).length, 2);
-    check("and it is a shipped arrangement", panes.arrangementOf(t), "sourceAndPreview");
   }
 
   // ------------------------------------------------------------ splitting
@@ -46,7 +60,7 @@ export async function run() {
     check("and an even share", two.frac, 0.5);
 
     const before = panes.split(one, one.id, "row", panes.leaf("preview"), true);
-    check("…or the new one first, when asked", before.a.role, "preview");
+    check("…or the new one first, when asked", panes.drawn(before.a), "preview");
     check("with the original second", before.b.id, one.id);
   }
 
@@ -56,12 +70,12 @@ export async function run() {
     let t = panes.leaf("source");
     const src = t.id;
     t = panes.split(t, src, "row", panes.leaf("preview"));
-    const p1 = panes.leaves(t).find((l) => l.role === "preview");
+    const p1 = panes.leaves(t).find((l) => panes.drawn(l) === "preview");
     t = panes.split(t, p1.id, "col", panes.leaf("preview"));
-    const p2 = panes.leaves(t).filter((l) => l.role === "preview")[1];
+    const p2 = panes.leaves(t).filter((l) => panes.drawn(l) === "preview")[1];
     t = panes.split(t, p2.id, "col", panes.leaf("preview"));
     check("three previews and a source", panes.leaves(t).length, 4);
-    check("…of which three are previews", panes.leaves(t).filter((l) => l.role === "preview").length, 3);
+    check("…of which three are previews", panes.leaves(t).filter((l) => panes.drawn(l) === "preview").length, 3);
   }
 
   // ------------------------------------------------------- structural sharing
@@ -129,74 +143,90 @@ export async function run() {
   // ---------------------------------------------------------- what a pane owns
 
   {
-    // Scroll, mode and the scroll link are per pane. That is the difference
-    // between "a second view" and "the same view twice".
+    // Scroll, view and the link are per box. That is the difference between
+    // "a second view" and "the same view twice".
     const a = panes.leaf("source");
-    const tree = panes.split(a, a.id, "col", panes.leaf("source", null, { linked: false }));
+    const tree = panes.split(a, a.id, "col", panes.leaf("source"));
     const [first, second] = panes.leaves(tree);
-    check("one pane follows its sibling", first.linked, true);
-    check("…and the other does not", second.linked, false);
+    check("a new box follows nothing until it is told to", first.link, { leader: null, mode: "unlinked" });
+    check("…and neither does the other", second.link.mode, "unlinked");
 
     const scrolled = panes.update(tree, first.id, { scrollTop: 120 });
     check("scroll is remembered per pane", panes.find(scrolled, first.id).scrollTop, 120);
     check("…and the sibling is where it was", panes.find(scrolled, second.id).scrollTop, 0);
 
-    const raw = panes.update(scrolled, first.id, { prose: false });
-    check("so is prose or raw", panes.find(raw, first.id).prose, false);
-    check("…without touching the other", panes.find(raw, second.id).prose, undefined);
+    const notes = panes.update(scrolled, first.id, { view: panes.VIEW.notes });
+    check("so is what it shows", panes.drawn(panes.find(notes, first.id)), "notes");
+    check("…without touching the other", panes.drawn(panes.find(notes, second.id)), "source");
   }
 
   {
-    // Which pane a linked pane follows: the one it shares a split with.
-    const a = panes.leaf("source");
-    const tree = panes.split(a, a.id, "row", panes.leaf("preview"));
-    const b = panes.leaves(tree)[1];
-    check("a pane's partner is across its own split", panes.sibling(tree, a.id).id, b.id);
-    check("…and it is symmetric", panes.sibling(tree, b.id).id, a.id);
-    check("a lone pane has no partner", panes.sibling(panes.leaf("source"), "nope"), undefined);
-  }
+    // Which box a box follows is its own `link.leader` — not the one it
+    // happens to share a split with, which stops meaning anything at three.
+    panes._resetIds();
+    const src = panes.leaf("source");
+    let t = panes.split(src, src.id, "row", panes.leaf("preview"));
+    const prev = panes.leaves(t)[1];
+    t = panes.split(t, prev.id, "col", panes.leaf("notes"));
+    const notes = panes.leaves(t)[2];
+    const f1 = panes.follow(t, prev.id, src.id, "scroll");
+    check("a preview follows the source", f1.refused, null);
+    t = f1.tree;
+    const f2 = panes.follow(t, notes.id, prev.id, "scroll");
+    check("…and a chain is allowed", f2.refused, null);
+    t = f2.tree;
+    check("its leader is the box it names", panes.leaderOf(t, notes.id).id, prev.id);
+    check("a leader knows its followers", panes.followers(t, src.id).map((l) => l.id), [prev.id]);
+    check("partners are the leader and the followers", panes.partners(t, prev.id).map((l) => l.id), [src.id, notes.id]);
+    check("a lone box has none", panes.partners(panes.leaf("source"), "nope"), []);
 
-  // ------------------------------------------------------------ arrangements
+    const loop = panes.follow(t, src.id, notes.id, "scroll");
+    check("closing the chain into a loop is refused, with the reason", loop.refused?.key, "view.linkCycle");
+    ok("…and the tree is untouched", loop.tree === t);
+    check("a box cannot follow itself", panes.follow(t, src.id, src.id, "scroll").refused?.key, "view.linkSelf");
+    check("unlinking always works", panes.find(panes.follow(t, notes.id, null, "unlinked").tree, notes.id).link.mode, "unlinked");
 
-  {
-    // Data, not a cycle. Each is a function so that two writers picking the same
-    // arrangement do not end up sharing pane ids.
-    ok("there are several to pick from", panes.ARRANGEMENTS.length >= 5);
-    const ids = panes.ARRANGEMENTS.map((a) => a.id);
-    check("…each named once", ids.filter((id, i) => ids.indexOf(id) !== i), []);
-    for (const a of panes.ARRANGEMENTS) {
-      const t = a.build();
-      ok(`${a.id} builds panes`, panes.leaves(t).length >= 1);
-      check(`${a.id} recognises itself`, panes.arrangementOf(t), a.id);
-      // Two calls must not share ids, or closing a pane in one window would
-      // close a pane in another.
-      const again = a.build();
-      check(`${a.id} builds fresh ids each time`, panes.leaves(t)[0].id === panes.leaves(again)[0].id, false);
-    }
-  }
-
-  {
-    // The one the margins asked for by name. The second source is unlinked,
-    // because looking somewhere else is the entire reason to open it.
-    const t = panes.ARRANGEMENTS.find((a) => a.id === "twoSources").build();
-    const sources = panes.leaves(t).filter((l) => l.role === "source");
-    check("two source panes", sources.length, 2);
-    check("…and the second scrolls on its own", sources[1].linked, false);
-  }
-
-  {
-    const t = panes.ARRANGEMENTS.find((a) => a.id === "twoPreviews").build();
-    check("two previews of one document", panes.leaves(t).filter((l) => l.role === "preview").length, 2);
+    // Closing a box in the middle of a chain hands its followers its leader —
+    // and keeps their link mode: they still scroll, with the box behind it.
+    const closed = panes.closePane(t, prev.id);
+    check("closing the middle relinks the follower to its leader", panes.find(closed, notes.id).link, { leader: src.id, mode: "scroll" });
+    const head = panes.closePane(t, src.id);
+    check("closing the head leaves its follower unlinked", panes.find(head, prev.id).link.mode, "unlinked");
+    check("…and the rest of the chain as it was", panes.find(head, notes.id).link.leader, prev.id);
+    // A move is not a close: what follows the moved box still follows it.
+    const moved = panes.remove(t, prev.id);
+    check("removing for a move relinks nobody", panes.find(moved, notes.id).link.leader, prev.id);
   }
 
   {
-    // A tree a writer built by hand is recognised if it happens to match, and
-    // stops being recognised the moment they change it — so the picker never
-    // claims they are in something they are not.
-    const t = panes.defaultTree();
-    check("a shipped arrangement is named", panes.arrangementOf(t), "sourceAndPreview");
-    const altered = panes.split(t, panes.leaves(t)[0].id, "col", panes.leaf("preview"));
-    check("…and an altered one is not", panes.arrangementOf(altered), null);
+    // Stored trees: kept when they are this version's, refused when they are not.
+    panes._resetIds();
+    const src = panes.leaf("source");
+    let t = panes.split(src, src.id, "row", panes.leaf("preview"));
+    const prev = panes.leaves(t)[1];
+    t = panes.follow(t, prev.id, src.id, "scroll").tree;
+    const stored = JSON.parse(JSON.stringify(t));
+    panes._resetIds();
+    const back = panes.validTree(stored);
+    check("a stored tree comes back with its ids, so focus survives a restart", panes.leaves(back).map((l) => l.id), panes.leaves(t).map((l) => l.id));
+    notOk("…and the next new box cannot take one of them", panes.leaves(back).some((l) => l.id === panes.leaf("source").id));
+    check("a link survives the round trip", panes.find(back, prev.id).link, { leader: src.id, mode: "scroll" });
+
+    const old = { kind: "split", id: "p1", dir: "row", frac: 0.5,
+      a: { kind: "leaf", id: "p2", role: "source", docId: null, scrollTop: 0, linked: true },
+      b: { kind: "leaf", id: "p3", role: "preview", docId: null, scrollTop: 0, linked: true } };
+    check("a tree from before boxes held views is refused", panes.validTree(old), null);
+    check("so is a box no renderer draws", panes.validTree({ kind: "leaf", id: "p1", view: { scope: { part: "notes", depth: 2 }, mode: "outline" }, link: { leader: null, mode: "unlinked" }, scrollTop: 0 }), null);
+    check("so is anything else", panes.validTree("nope"), null);
+    const twice = { ...stored, b: { ...stored.b, id: stored.a.id } };
+    check("…and a tree with one id twice", panes.validTree(twice), null);
+    const dangling = { ...stored, b: { ...stored.b, link: { leader: "p999", mode: "scroll" } } };
+    check("a link to a box not in the tree comes back unlinked", panes.validTree(dangling).b.link.mode, "unlinked");
+
+    const fresh = panes.freshIds(t);
+    notOk("fresh ids are fresh", panes.leaves(fresh).some((l) => panes.find(t, l.id)));
+    const [fs, fp] = panes.leaves(fresh);
+    check("…and the link is carried to the new names", fp.link.leader, fs.id);
   }
 
   // ------------------------------------------------------------ swapping
@@ -208,10 +238,10 @@ export async function run() {
   // rather than by which side of a split they happen to be on.
 
   {
-    const t = panes.defaultTree();
+    const t = pair();
     const [prev, src] = panes.leaves(t);
     const swapped = panes.swap(t, prev.id, src.id);
-    check("swapping two panes trades their places", panes.leaves(swapped).map((l) => l.role), [
+    check("swapping two panes trades their places", panes.leaves(swapped).map((l) => panes.drawn(l)), [
       "source",
       "preview",
     ]);
@@ -223,15 +253,15 @@ export async function run() {
     ok("both of them", panes.leaves(swapped)[1] === prev);
     check(
       "swapping twice is where you started",
-      panes.shapeOf(panes.swap(swapped, prev.id, src.id)),
-      panes.shapeOf(t),
+      shapeOf(panes.swap(swapped, prev.id, src.id)),
+      shapeOf(t),
     );
   }
 
   {
     // The size stays with the *place*, not with the pane — which is what makes a
     // swap reversible, and what every tiling window manager does.
-    const base = panes.defaultTree();
+    const base = pair();
     const sized = panes.resize(base, panes.splits(base)[0].id, 0.75);
     const [a, b] = panes.leaves(sized);
     const after = panes.swap(sized, a.id, b.id);
@@ -240,20 +270,19 @@ export async function run() {
   }
 
   {
-    const t = panes.defaultTree();
+    const t = pair();
     const [a] = panes.leaves(t);
     check("swapping a pane with itself is a no-op", panes.swap(t, a.id, a.id), t);
     check("…as is swapping with a pane that is not here", panes.swap(t, a.id, "nope"), t);
   }
 
   {
-    // Geometry. A row divided 0.5, then its right half split into two rows: the
-    // arrangement `twoPreviews` is, and the one where "which pane is on my
-    // right" has more than one candidate.
+    // Geometry. A row divided 0.5, then its right half split into two rows:
+    // the window where "which pane is on my right" has more than one candidate.
     let t = panes.leaf("source");
     const src = t.id;
     t = panes.split(t, src, "row", panes.leaf("preview")); // source | preview
-    const prev = panes.leaves(t).find((l) => l.role === "preview").id;
+    const prev = panes.leaves(t).find((l) => panes.drawn(l) === "preview").id;
     t = panes.split(t, prev, "col", panes.leaf("preview")); // …the preview stacked
     const lower = panes.leaves(t)[2].id;
 
@@ -277,7 +306,7 @@ export async function run() {
     // Right-to-left, where a flex row lays its first child out on the right. The
     // tree is identical and every answer flips, which is the whole reason the
     // direction is an argument rather than an assumption.
-    const t = panes.defaultTree();
+    const t = pair();
     const [prev, src] = panes.leaves(t);
     check("in LTR the first child is on the left", panes.rects(t)[0].x, 0);
     check("in RTL it is on the right", panes.rects(t, { rtl: true })[0].x, 0.5);
@@ -289,7 +318,7 @@ export async function run() {
   {
     // Under the narrow breakpoint every split is a column whatever it says, so a
     // window with no left and right must not answer for one.
-    const t = panes.defaultTree();
+    const t = pair();
     const [prev, src] = panes.leaves(t);
     check("stacked, the second pane is below", panes.neighbor(t, prev.id, "down", { stacked: true }), src.id);
     check("…and there is nothing beside it", panes.neighbor(t, prev.id, "right", { stacked: true }), undefined);
@@ -302,9 +331,10 @@ export async function run() {
     const a = panes.leaf("source");
     const t1 = panes.split(a, a.id, "row", panes.leaf("preview"));
     const t2 = panes.resize(t1, t1.id, 0.8);
-    check("moving a divider does not change the shape", panes.shapeOf(t2), panes.shapeOf(t1));
-    const unlinked = panes.update(t1, a.id, { linked: false });
-    notOk("unlinking does", panes.shapeOf(unlinked) === panes.shapeOf(t1));
+    check("moving a divider does not change the shape", shapeOf(t2), shapeOf(t1));
+    const b = panes.leaves(t1)[1];
+    const linked = panes.follow(t1, b.id, a.id, "scroll").tree;
+    notOk("linking does", shapeOf(linked) === shapeOf(t1));
   }
 
   // ------------------------------------------------------- zooming a region
@@ -358,7 +388,7 @@ export async function run() {
     check("a lone pane has nowhere to zoom to", panes.nextZoom(only, only.id, null), null);
     // And a pane that has been closed while zoomed. The stale id is over, not
     // broken — the alternative is a window showing a region that is gone.
-    const t = panes.defaultTree();
+    const t = pair();
     check("a pane that is no longer there zooms to nothing", panes.nextZoom(t, "p999", null), null);
     check("and no focused pane means no zoom", panes.nextZoom(t, null, "p1"), null);
   }

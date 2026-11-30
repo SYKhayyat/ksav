@@ -26,7 +26,7 @@ import { soup, stream } from "./soup.mjs";
 import { EditorState } from "@codemirror/state";
 import { isolateDecorations, isolateSpansAcross, naturalDirection } from "../.tmp-test/bidi.mjs";
 import { highlightDecorations } from "../.tmp-test/ksav-lang.mjs";
-import { nodesAcross, rangesAcross, scan, scanDoc } from "../.tmp-test/spans.mjs";
+import { nodesAcross, rangesAcross, scan, scanFromScratch, scanDoc } from "../.tmp-test/spans.mjs";
 import { SEFER_810, withNotesToSelf } from "../tools/seferfixture.mjs";
 
 const touches = (r, from, to) => r.from <= to && r.to >= from;
@@ -126,7 +126,7 @@ export function run() {
 
   // ------------------------------------------------ what the counts cannot see
   {
-    const oneScan = quickest((r) => scan(text + " ".repeat(r + 1)));
+    const oneScan = quickest(() => scanFromScratch(text));
     const screens = places.map((first) => ({ state, visibleRanges: screen(first, true) }));
     const fifty = quickest(() => {
       for (let i = 0; i < 50; i += 1) {

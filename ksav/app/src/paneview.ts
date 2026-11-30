@@ -12,7 +12,8 @@
 import { EditorView } from "@codemirror/view";
 import { EditorState, Transaction } from "@codemirror/state";
 import * as panestate from "./panestate";
-import { narrowedTo, changeReachesOut, spanAt, insideSpan, setNarrow } from "./narrowing";
+import { narrowedTo, narrowAnchor, sameNarrow, changeReachesOut, spanAt, insideSpan, setNarrow, type NarrowTo } from "./narrowing";
+import { notesList, onePinned, type Scope } from "./views";
 import { docTextOf } from "./spans";
 import { t, tf } from "./i18n";
 import { setStatus } from "./runtime";
@@ -64,7 +65,16 @@ export function makePaneView(host: HTMLElement, state: EditorState): EditorView 
       if (tr.docChanged && !panestate.mirroring && !panestate.forwarding) {
         const span = narrowedTo(view.state);
         if (span && changeReachesOut(span, tr.changes)) {
-          setStatus(tf("narrowedRefused", panestate.titleOfSpan(span)), "warn");
+          setStatus(
+            span.gone
+              ? t("noteBoxGone")
+              : span.empty
+                ? t("notesBoxEmpty")
+                : span.pieces
+                  ? t("notesBoxRefused")
+                  : tf("narrowedRefused", panestate.titleOfSpan(span)),
+            "warn",
+          );
           return;
         }
       }
@@ -110,6 +120,51 @@ export function makePaneView(host: HTMLElement, state: EditorState): EditorView 
   return view;
 }
 
+/** What a scope narrows a source box to: one note, a list of notes, or nothing. */
+function scopeNarrow(scope: Scope): NarrowTo | null {
+  const pin = onePinned(scope);
+  if (pin) return { note: pin };
+  if (notesList(scope)) {
+    // The document is the box's, not the narrowing's: the same box follows
+    // whichever document it shows.
+    const { doc: _doc, ...rest } = scope;
+    return { notes: rest };
+  }
+  return null;
+}
+
+/** Whether the pane is narrowed by its scope rather than by the writer. */
+function scopeDriven(at: NarrowTo | null | undefined): boolean {
+  return at !== null && at !== undefined && typeof at === "object";
+}
+
+/**
+ * Make a pane's narrowing say what its scope says.
+ *
+ * A box whose scope is one pinned note, or a list of notes, is narrowed to
+ * them; a box that was one and is not any more (its scope changed, and its
+ * state was carried across the redraw) is widened. A section narrowing on any
+ * other box is the writer's own and is left alone. Not recorded in history: it
+ * is the box's shape, not an edit.
+ */
+export function narrowToScope(v: EditorView, scope: Scope): void {
+  const want = scopeNarrow(scope);
+  const now = v.state.field(narrowAnchor, false) ?? null;
+  if (sameNarrow(want, now)) return;
+  if (!want) {
+    if (scopeDriven(now)) v.dispatch({ effects: setNarrow.of(null), annotations: Transaction.addToHistory.of(false) });
+    return;
+  }
+  const next = v.state.update({ effects: setNarrow.of(want) }).state;
+  const span = narrowedTo(next);
+  const head = v.state.selection.main.head;
+  v.dispatch({
+    effects: setNarrow.of(want),
+    ...(span && !span.gone && !span.empty ? { selection: { anchor: insideSpan(span, head) } } : {}),
+    annotations: Transaction.addToHistory.of(false),
+  });
+}
+
 /**
  * Lock the focused pane to the section the caret is in.
  *
@@ -119,6 +174,10 @@ export function makePaneView(host: HTMLElement, state: EditorState): EditorView 
  * frame every single time.
  */
 export function narrowHere(v: EditorView): void {
+  if (scopeDriven(v.state.field(narrowAnchor, false))) {
+    setStatus(t("noteBoxIsOneNote"), "warn");
+    return;
+  }
   const at = v.state.selection.main.head;
   const span = spanAt(docTextOf(v.state.doc), at);
   // Above the first heading there is no section, and saying so is the answer.
@@ -136,6 +195,10 @@ export function narrowHere(v: EditorView): void {
 
 /** Let it out again. */
 export function widenHere(v: EditorView): void {
+  if (scopeDriven(v.state.field(narrowAnchor, false))) {
+    setStatus(t("noteBoxIsOneNote"), "warn");
+    return;
+  }
   if (!narrowedTo(v.state)) {
     setStatus(t("notNarrowed"));
     return;

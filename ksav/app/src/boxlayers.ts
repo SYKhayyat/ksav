@@ -1,0 +1,89 @@
+// Commands, keys and the ribbon, resolved through the focused box (FRONTENDS §1,
+// Q8; step 8).
+//
+// `views.ts` owns the layers and how they stack — global < mode < scope < box —
+// and knows nothing about panes or editors. This module is the other half: it
+// says which box an editor *is*, asks the registry what that box's layers make
+// of a command or a key, and tells the chrome. Every way a command runs goes
+// through `actionsurface.runAction`, which asks `commandFor` first, so a remap
+// or a hide holds for the key, the ribbon, the palette and a macro alike — one
+// question, asked in one place.
+//
+// Kept out of `actionsurface.ts` because the chrome (the palette, the marks on
+// the ribbon) needs it too, and `actionsurface` imports half the application.
+
+import type { EditorView, KeyBinding } from "@codemirror/view";
+import * as panes from "./panes";
+import * as panestate from "./panestate";
+import * as views from "./views";
+
+/** The view a box with no pane behind it is taken to be: the whole file, raw. */
+const UNBOXED: views.View = { scope: { part: "file" }, mode: "source" };
+
+/** Which box an editor is, and what it shows. */
+export function contextOf(v: EditorView | null | undefined): views.LayerContext {
+  if (v) {
+    for (const [id, pv] of panestate.paneViewEntries()) {
+      if (pv !== v) continue;
+      const leaf = panes.find(panestate.paneTree, id);
+      if (leaf) return { box: id, view: leaf.view };
+    }
+  }
+  return { box: null, view: UNBOXED };
+}
+
+/** What runs when `id` is asked for in this editor's box, or null if its layers hide it. */
+export function commandFor(id: string, v: EditorView | null | undefined): string | null {
+  return views.commandIn(views.resolveLayers(contextOf(v)), id);
+}
+
+/**
+ * The keys the layers bind, for the shortcut keymap, above the shipped ones.
+ *
+ * Built once over every key any layer names, and resolved at the press: which
+ * box the key lands in is a fact about the moment, not about when the keymap
+ * was built. A key the box's layers do not name falls through to the shipped
+ * binding; one they unbind is swallowed, which is what unbinding means.
+ */
+export function layerKeys(run: (id: string, v: EditorView) => boolean): KeyBinding[] {
+  const named = new Set(views.layers().flatMap((l) => Object.keys(l.keys ?? {})));
+  return [...named].map((key) => ({
+    key,
+    preventDefault: true,
+    run: (v: EditorView) => {
+      const keys = views.resolveLayers(contextOf(v)).keys;
+      if (!keys.has(key)) return false;
+      const id = keys.get(key);
+      return id === null ? true : run(id!, v);
+    },
+  }));
+}
+
+/** The commands the focused box's layers hide, which only a layer naming them can. */
+export function hiddenIn(v: EditorView | null | undefined): string[] {
+  const r = views.resolveLayers(contextOf(v));
+  const named = new Set(views.layers().flatMap((l) => Object.keys(l.commands ?? {})));
+  return [...named].filter((id) => views.commandIn(r, id) === null).sort();
+}
+
+/**
+ * Take the commands the focused box's layers hide off every surface.
+ *
+ * `data-action` is the one vocabulary every surface already carries — the
+ * ribbon, the shell menu, the tab panels — so one rule per hidden command
+ * covers them all. A stylesheet rather than a mark on each control, because
+ * the ribbon redraws its panel on every tab it opens and a mark would go with
+ * the old one; the sheet outlives the redraw and changes with the focus.
+ */
+export function showFor(v: EditorView | null | undefined, doc: Document = document): void {
+  const css = hiddenIn(v)
+    .map((id) => `[data-action=${JSON.stringify(id)}]{display:none!important}`)
+    .join("\n");
+  let sheet = doc.getElementById("layer-hidden");
+  if (!sheet) {
+    sheet = doc.createElement("style");
+    sheet.id = "layer-hidden";
+    doc.head.append(sheet);
+  }
+  if (sheet.textContent !== css) sheet.textContent = css;
+}

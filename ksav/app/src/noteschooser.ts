@@ -34,6 +34,8 @@ import { BODY_HOMES, defersBody, type BodyHome, type Errand } from "./deferred";
 import * as docs from "./docs";
 import { el } from "./dom";
 import { scheduleCompile } from "./compile";
+import { contextOf } from "./boxlayers";
+import { followIntoNote } from "./noteflow";
 export function openNotesChooser() {
   closeMenus();
   openPanel("notes-chooser");
@@ -118,6 +120,8 @@ export function applyNotePick(
   // clicked, so the writer's next keystroke goes nowhere until they click back
   // in. Return the focus to where the caret already is.
   runtime.view.focus();
+  // …and then to the box that shows the note, when the one it was typed in does not.
+  followIntoNote(contextOf(runtime.view).box, runtime.view);
 }
 
 /**

@@ -326,10 +326,18 @@ export function spotOfLine(
  * top of the other, at the bottom is the bottom. `slack` is a pixel because
  * `scrollTop` is a float and a browser can stop half a pixel short of its own
  * maximum.
+ *
+ * `head` is the pane's own padding above its first line. A pane scrolled no
+ * further than that has not hidden any text, so it is still at its top — and
+ * that is where an editor's scroll-into-view leaves it: CodeMirror brings the
+ * first line in with a few pixels of margin, which stops inside the padding
+ * rather than at zero. Measured: the first heading's click left the source at
+ * `scrollTop` 2, one pixel past the old slack, so the preview was *mapped* to
+ * 7px instead of clamped to its top.
  */
-export function endOfScroller(top: number, max: number, slack = 1): "top" | "bottom" | null {
+export function endOfScroller(top: number, max: number, head = 0, slack = 1): "top" | "bottom" | null {
   if (max <= 0) return "top";
-  if (top <= slack) return "top";
+  if (top <= Math.max(0, head) + slack) return "top";
   if (top >= max - slack) return "bottom";
   return null;
 }

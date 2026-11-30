@@ -32,3 +32,10 @@ updates:
           - "*"
     commit-message:
       prefix: "ci"
+    # The Rust pin is a choice, not drift: it names the compiler the flake's dev
+    # shell carries, so CI and a contributor's machine build with the same one.
+    # dtolnay/rust-toolchain also tags versions before Rust ships them — #226
+    # moved it to 1.120.0, which every runner answered with a 404. It moves with
+    # the flake, by hand.
+    ignore:
+      - dependency-name: dtolnay/rust-toolchain

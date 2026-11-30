@@ -60,7 +60,7 @@ import { DEFAULT_INDENT, indentView } from "./indent";
 import { snippetTab } from "./insert";
 import { isPlainClick } from "./jump";
 import { hintFor } from "./keyhint";
-import { ksavFold, ksavFolding, ksavHighlighter, revealAll } from "./ksav-lang";
+import { ksavFold, ksavFolding, ksavHighlighter } from "./ksav-lang";
 import { minimapExtension } from "./minimap";
 import { narrowing } from "./narrowing";
 import { noteAt } from "./notes";
@@ -78,18 +78,11 @@ import { openSpellMenu } from "./spellcheck";
 import { searchPhrases } from "./starter";
 import { tagDim } from "./tagdim";
 import { tagSelectExtension } from "./tagselect";
-import { motionCompartment } from "./compartments";
 
 /** The one `main.ts` member an extension stack cannot import. */
 export interface StateDeps {
   /** The structure keymap; it resolves keys through `runStructureAction`. */
   structureKeymap: () => KeyBinding[];
-  /**
-   * The source's movement keys (#126). Empty while the setting is `"raw"`, so
-   * the editor's own arrow behaviours are exactly what remains — which is the
-   * promise the setting makes.
-   */
-  motionKeymap: () => KeyBinding[];
 }
 
 /**
@@ -99,7 +92,7 @@ export interface StateDeps {
  * state, and nothing outside this file reconfigures it (`reconfigureShortcuts`
  * goes through `compartments.ts`).
  */
-export function buildExtensions(prose: boolean, deps: StateDeps): Extension[] {
+export function buildExtensions(writer: boolean, deps: StateDeps): Extension[] {
   const structureCompartment = new Compartment();
   const extensions: Extension[] = [
     // In a compartment, and owned by `runtime.ts`, because a document swap
@@ -198,11 +191,6 @@ export function buildExtensions(prose: boolean, deps: StateDeps): Extension[] {
     // fall through untouched everywhere else, so Enter is still Enter in
     // ordinary prose.
     structureCompartment.of(Prec.high(keymap.of(deps.structureKeymap()))),
-    // Above the defaults, because `defaultKeymap` owns `Mod-ArrowLeft` and the
-    // arrow keys have to be this mode's while it is on. The compartment is the
-    // application's (`compartments.ts`), not this state's, so a setting change
-    // reaches every pane without rebuilding a document.
-    motionCompartment.of(Prec.high(keymap.of(deps.motionKeymap()))),
     keymap.of([
       ...closeBracketsKeymap,
       ...defaultKeymap,
@@ -229,7 +217,6 @@ export function buildExtensions(prose: boolean, deps: StateDeps): Extension[] {
     // delete and a move, neither of which asks this application anything.
     numberingMarks,
     deferredNotes,
-    revealAll,
     // A pane locked to one section. Per state and therefore per pane, which is
     // the whole feature: the point of narrowing is that the pane beside it is
     // still showing the whole sefer. See `narrowing.ts` for why the anchor
@@ -240,10 +227,9 @@ export function buildExtensions(prose: boolean, deps: StateDeps): Extension[] {
     // letter in it answers for itself, and the syntax is held apart from the
     // prose so a command stops migrating through the sentence it is in.
     bidiSupport(() => (docConfig().dir === "ltr" ? "ltr" : "rtl")),
-    // The parameter, not `proseHere()`: a state may be built for a document
-    // that is not the focused one, and asking "what mode is the screen in"
-    // would give it somebody else's answer.
-    proseCompartment.of(proseOrRaw(prose)),
+    // The parameter, not the focused box's mode: a state may be built for a
+    // box that is not the focused one, and it is that box's answer.
+    proseCompartment.of(proseOrRaw(writer)),
     themeCompartment.of(editorTheme(settings.theme === "dark")),
     spell.misspellings,
     spell.spellDecorations,

@@ -140,7 +140,7 @@ export async function runSpellCheck() {
   // The region **first**, and only then the text for it. This used to build the
   // whole document's checkable text and slice a paragraph out of it, which is
   // the one part of the incremental check that never became incremental —
-  // `AUDIT-perf-and-blocking.md` §A6 fixed the transfer and the engine's work
+  // the 2026-08-18 perf audit (retired; `git show a1d2f3b:AUDIT-perf-and-blocking.md`) §A6 fixed the transfer and the engine's work
   // and left the client's. See `checkableText`'s `window` parameter.
   const payload = spell.checkableText(
     realText,
@@ -261,7 +261,7 @@ export function clearSpellCheck() {
 
 /** The suggestion menu for the squiggle at `pos`, anchored at the pointer. */
 export async function openSpellMenu(m: spell.Misspelling, x: number, y: number) {
-  const box = el("div", { class: "spell-menu", style: `left:${x}px; top:${y}px` }, [
+  const box = el("div", { class: "spell-menu spell-suggest", style: `left:${x}px; top:${y}px` }, [
     el("div", { class: "spell-word" }, [m.word]),
     el("div", { class: "spell-loading" }, ["…"]),
   ]);

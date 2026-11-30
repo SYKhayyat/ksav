@@ -25,7 +25,7 @@
 import { check, ok } from "./harness.mjs";
 import { atMost, counting, quickest, withinScans } from "./costs.mjs";
 import { soup, stream } from "./soup.mjs";
-import { scan, framesAt, ctxAt, frameParents, scanWire, hydrateScan } from "../.tmp-test/spans.mjs";
+import { scan, scanFromScratch, framesAt, ctxAt, frameParents, scanWire, hydrateScan } from "../.tmp-test/spans.mjs";
 import { orphanChildren } from "../.tmp-test/mode.mjs";
 import { sefer } from "../tools/seferfixture.mjs";
 
@@ -86,7 +86,7 @@ export function run() {
   // out each time and what is timed is a whole lint.
   {
     const text = sefer(810);
-    const oneScan = quickest((r) => scan(text + " ".repeat(r + 1)));
+    const oneScan = quickest(() => scanFromScratch(text));
     const scans = Array.from({ length: 5 }, (_, r) => scan(text + " ".repeat(r + 101)));
     const lint = quickest((r) => orphanChildren(scans[r].text, scans[r]));
     withinScans("the orphan lint over a sefer costs less than one scan of it", lint, oneScan, 1);

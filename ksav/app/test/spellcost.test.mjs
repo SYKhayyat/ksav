@@ -22,7 +22,7 @@ import { check, ok } from "./harness.mjs";
 import { atMost, countedIn, quickest, withinScans } from "./costs.mjs";
 import { soup, stream } from "./soup.mjs";
 import { checkableText, proseRegions } from "../.tmp-test/spell.mjs";
-import { groupsAcross, scan } from "../.tmp-test/spans.mjs";
+import { groupsAcross, scan, scanFromScratch } from "../.tmp-test/spans.mjs";
 import { SEFER_810, withNotesToSelf } from "../tools/seferfixture.mjs";
 
 /** The whole document's regions, cut to a stretch. */
@@ -69,7 +69,7 @@ export function run() {
 
   // ------------------------------------------------ what the count cannot see
   {
-    const oneScan = quickest((r) => scan(text + " ".repeat(r + 1)));
+    const oneScan = quickest(() => scanFromScratch(text));
     const hundred = quickest(() => {
       for (let i = 0; i < 100; i += 1) checkableText(text, {}, paragraphs[i % paragraphs.length]);
     });

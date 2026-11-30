@@ -16,12 +16,13 @@
 // Nothing here needs anything from `main.ts`: every name below is a module
 // export, which is why this move required no wiring seam at all.
 
-import { buildHeader } from "./appheader";
+import { buildHeader, buildStatusTools } from "./appheader";
 import { rootDir } from "./direction";
 import { onAttachRef } from "./sourcenote-lint";
 import { getLang, isRtlUi, t } from "./i18n";
 import * as opendocs from "./opendocs";
 import * as panes from "./panes";
+import * as layouts from "./layouts";
 import * as tabs from "./tabs";
 import { el, glyphBtn } from "./dom";
 import * as runtime from "./runtime";
@@ -37,7 +38,7 @@ import { applyPreview } from "./preview";
 import { setPaneTree, setFocusedPane } from "./panestate";
 import { renderPanes } from "./panehost";
 import { retargetPanes, buildTabStrip, refreshTabStrip } from "./tabstrip";
-import { applyPageView } from "./panearrangements";
+import { applyPageView } from "./layoutpicker";
 import { nameMarks } from "./changes";
 import { offsetOf, setErrorLines } from "./errorlines";
 import { onGoToLine, onMarkLines } from "./diagview";
@@ -159,6 +160,10 @@ export function render() {
       el("span", { id: "status", class: "ok" }, [t("ready")]),
       el("span", { id: "wordcount", class: "wordcount" }),
       el("span", { id: "engine-badge", class: "engine-badge", title: "compute engine" }),
+      el("span", { class: "spacer" }),
+      // The controls that show a state — language, surface, recorder, nikud,
+      // theme, version control — where Word keeps its view toggles (#233, §4).
+      buildStatusTools(),
     ]),
     buildSettingsDrawer(),
     el("aside", { id: "outline-drawer", class: "drawer drawer-start", "aria-label": t("outline"), "data-i18n-label": "outline" }, [
@@ -348,7 +353,7 @@ export function render() {
   // they built is worth less than no arrangement at all.
   if (!tabs.restore(settings.tabs)) {
     tabs.reset();
-    tabs.add((settings.panes as panes.PaneNode | undefined) ?? panes.defaultTree());
+    tabs.add(panes.validTree(settings.panes) ?? layouts.layoutOf(runtime.currentDoc));
   }
   setPaneTree(tabs.current()!.tree);
   setFocusedPane(tabs.current()!.focusedPane);
@@ -360,7 +365,6 @@ export function render() {
     id: runtime.currentDoc.id,
     state: runtime.view.state,
     scrollTop: 0,
-    prose: !!settings.prose,
   });
   opendocs.focus(runtime.currentDoc.id);
   // And the panes say which document they are showing, so the tab strip can
@@ -401,6 +405,7 @@ export function rerenderChrome() {
   nameGutterMarks();
   const app = document.getElementById("app")!;
   app.querySelector("header")?.replaceWith(buildHeader());
+  document.getElementById("status-tools")?.replaceWith(buildStatusTools());
   // settings drawer keeps open state
   const drawerOpen = isPanelOpen("settings-drawer");
   document.getElementById("settings-drawer")!.replaceWith(buildSettingsDrawer());

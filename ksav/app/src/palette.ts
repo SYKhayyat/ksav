@@ -18,6 +18,7 @@ import { openPanel, closePanel } from "./panels";
 import { keybindings } from "./keyhint";
 import { getLang } from "./i18n";
 import { docTextOf } from "./spans";
+import { commandFor } from "./boxlayers";
 
 // ---------------------------------------------------------------- command palette
 export function openPalette() {
@@ -135,7 +136,9 @@ function paletteActions(): { id: string; label: string; key: string }[] {
       .filter((a) => a.enabled)
       .map((a) => a.action.id),
   );
-  return panelrows.paletteActionsAt(paletteWiring().shellActions().map((a) => ({
+  // What the focused box's layers hide is not offered (step 8).
+  const shown = paletteWiring().shellActions().filter((a) => commandFor(a.id, runtime.view) !== null);
+  return panelrows.paletteActionsAt(shown.map((a) => ({
     id: a.id,
     label: paletteWiring().macroName(a.id),
     key: kb[a.id] ?? "",

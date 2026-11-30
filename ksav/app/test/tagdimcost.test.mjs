@@ -29,7 +29,7 @@ import { check, ok } from "./harness.mjs";
 import { atMost, counting, countedIn, meter, quickest, withinScans } from "./costs.mjs";
 import { EditorState } from "@codemirror/state";
 import { nestingAt, tagDimDecorations } from "../.tmp-test/tagdim.mjs";
-import { scan, scanDoc } from "../.tmp-test/spans.mjs";
+import { scan, scanFromScratch, scanDoc } from "../.tmp-test/spans.mjs";
 import { SEFER_810 } from "../tools/seferfixture.mjs";
 import { soup, stream } from "./soup.mjs";
 
@@ -172,7 +172,7 @@ export function run() {
     let state = standingAt(inNote);
     scanDoc(state.doc);
     tagDimDecorations(screenAround(state), STRENGTH);
-    const oneScan = quickest((r) => scan(SEFER_810 + " ".repeat(r + 1)));
+    const oneScan = quickest(() => scanFromScratch(SEFER_810));
     const hundredMoves = quickest(() => {
       for (let i = 0; i < 100; i += 1) {
         state = state.update({ selection: { anchor: inNote + (i % 2) } }).state;

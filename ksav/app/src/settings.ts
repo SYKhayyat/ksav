@@ -80,18 +80,12 @@ export interface Settings {
    */
   tabs?: unknown;
   /**
-   * Arrangements the writer built and named, beside the ones Ksav ships.
-   *
-   * `unknown` for the same reason `panes` and `tabs` are: this module is loaded
-   * before anything that knows what a pane tree is, and the reader checks the
-   * shape rather than trusting storage.
-   *
-   * Kept because an arrangement is *work*. Six shipped shapes cover the common
-   * cases and nothing covers "the one I built for learning a sugya — gemara left,
-   * my notes right, the printed page underneath". Rebuilding that by hand every
-   * session is the sort of tax that makes a writer stop using the feature.
+   * The writer's named layouts (`layouts.NamedLayout`): windows kept under a
+   * name and applied to any document, series by role. A layout is *work* —
+   * "gemara left, my notes right, the printed page underneath" — and rebuilding
+   * it by hand every session is the tax that makes a writer stop using it.
    */
-  savedArrangements?: unknown;
+  namedLayouts?: unknown;
   /**
    * Whether the outline and the notes list **float over** the document or take
    * a pane of their own.
@@ -112,7 +106,6 @@ export interface Settings {
    * while typing is asking a real question. See `applyPageView` in `main.ts`.
    */
   pageView?: boolean;
-  prose: boolean;
   /**
    * The **preview's** zoom, despite the name.
    *
@@ -439,25 +432,8 @@ export interface Settings {
    * this value.
    */
   openIn?: "reuse" | "newTab" | "current";
-  /**
-   * What the caret steps over in the source: `"semantic"` or `"raw"`.
-   *
-   * UAT item 14, and the contract is `decisions/2026-11-17-source-navigation-spec.md`.
-   * `"semantic"` makes word movement stop at prose boundaries and skip typst
-   * scaffolding — `#`, command names, argument parentheses and their commas,
-   * body brackets, string literals, comments — while the *bodies* the brackets
-   * carry stay reachable, because a body is where the writer edits the words.
-   * `Alt+Arrow` is the escape hatch inside a semantic setup: one character at a
-   * time, exactly as before. `"raw"` is today's movement everywhere.
-   *
-   * **Shipped as `"raw"` on purpose.** The spec names `"semantic"` as the
-   * destination, and the last thing standing between this and that is a felt
-   * judgement — whether the stops are in the right places under a writer's
-   * fingers — which no test in this repository can make. Until that judgement
-   * exists, the default changes nothing, and the setting is how a writer who
-   * wants to try it turns it on.
-   */
-  sourceMotions?: "semantic" | "raw";
+  /** In the writer, what Backspace/Delete onto a note marker does (frontends §2). */
+  noteDelete?: "twoStep" | "immediate";
   /**
    * Where the two panes line up: the top, middle or bottom of the viewport. The
    * line at that point of the source is put at the same point of the preview —
@@ -708,12 +684,6 @@ export const DEFAULTS: Settings = {
   layout: "two",
   previewSide: "left",
   previewFrac: 0.5,
-  // Prose is the default view. Ksav is pitched as a replacement for Word, and
-  // opening a Word replacement in raw markup asks the writer to learn a syntax
-  // before they can type a sentence. Alt still reveals the markup, and the
-  // ＃ toggle in the header switches permanently — the markup is one key away,
-  // which is the right distance for the people who want it.
-  prose: true,
   zoom: 1,
   sourceZoom: 1,
   fitWidth: true,
@@ -765,7 +735,7 @@ export const DEFAULTS: Settings = {
   openIn: "current",
   // The destination per the spec, held back to the old behaviour until the
   // stops have been felt. See the field's own note.
-  sourceMotions: "raw",
+  noteDelete: "twoStep",
   // `direction`, and not `middle`, which is what it shipped as. The report is
   // about reading rather than about preference: a fixed anchor is wrong in one
   // of the two directions and the writer notices it every time they scroll back.
@@ -979,7 +949,7 @@ budgetFromSettings(() => settings.compileBudgetS);
  * what this key holds.
  *
  * What is in it: keybindings, macros, custom commands, snippets,
- * `savedArrangements` (whole pane trees), and `settings.tabs` — every tab's
+ * `namedLayouts` (whole pane trees), and `settings.tabs` — every tab's
  * serialised tree, rewritten by `rememberPanes()` on every splitter drag, link
  * toggle and document switch. localStorage is about five megabytes for the whole
  * origin and it is shared with `ksav.library`, `ksav.recovery` (a full document

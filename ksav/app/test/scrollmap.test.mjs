@@ -404,6 +404,12 @@ async function deferredBodyChecks() {
   // is the top that wins the name because the preview's top is where it opens.
   check("a one-screen document is its own top", endOfScroller(0, 0), "top");
   check("…and a pane with room to move is not an end", endOfScroller(3, 10), null);
+  // Inside the pane's own padding no line has been hidden, so it is still the
+  // top: where CodeMirror's scroll-into-view leaves the first line (#211's
+  // first-heading check, 2px down a source with 7px of padding).
+  check("scrolled inside the padding above the first line is the top", endOfScroller(2, 5000, 7), "top");
+  check("…to the padding's edge and its slack still is", endOfScroller(8, 5000, 7), "top");
+  check("…and past it a line has gone, so it is not", endOfScroller(9, 5000, 7), null);
 }
 
 // ---------------------------------------------------------------- the anchor

@@ -24,7 +24,7 @@ import { check, ok, notOk } from "./harness.mjs";
 import * as open from "../.tmp-test/opendocs.mjs";
 
 /** A stand-in for the editor state, which this module only ever stores. */
-const doc = (id, prose = true) => ({ id, state: { id }, scrollTop: 0, prose });
+const doc = (id, scrollTop = 0) => ({ id, state: { id }, scrollTop });
 
 export async function run() {
   // ------------------------------------------------------------------ opening
@@ -49,10 +49,10 @@ export async function run() {
     // The invariant. Two entries for one document is two carets and two undo
     // stacks over one text — the fork the whole model exists to prevent.
     open.reset();
-    open.put(doc("a", true));
-    open.put(doc("a", false));
+    open.put(doc("a", 10));
+    open.put(doc("a", 20));
     check("a document cannot be open twice", open.count(), 1);
-    check("and the later record wins", open.opened("a").prose, false);
+    check("and the later record wins", open.opened("a").scrollTop, 20);
   }
 
   // ------------------------------------------------------------------ order
@@ -149,19 +149,5 @@ export async function run() {
     open.focus("a");
     check("closing something already closed is not an error", open.close("zz"), "a");
     check("and does not disturb the set", open.count(), 1);
-  }
-
-  // --------------------------------------------------- per-document view state
-
-  {
-    // Prose or raw is a property of the document, which is the fix for "I closed
-    // this document and reopened it, and it went into prose mode". Two documents
-    // holding opposite answers at the same time is exactly the case an
-    // application-wide flag could not express.
-    open.reset();
-    open.put(doc("sefer", true));
-    open.put(doc("markup", false));
-    check("one is in prose", open.opened("sefer").prose, true);
-    check("...while the other is raw, at the same time", open.opened("markup").prose, false);
   }
 }

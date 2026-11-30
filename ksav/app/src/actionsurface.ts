@@ -58,9 +58,10 @@ import { renumberAll } from "./numbering-lint";
 import { revealCursor, revealPlaces } from "./reveal";
 import { selectTab, closeTab, newTab, newDocTab } from "./tabstrip";
 import * as runtime from "./runtime";
+import { commandFor } from "./boxlayers";
 import { setStatus } from "./runtime";
 import { settings, saveSettings, docConfig, setSetting } from "./settings";
-import { readShell, type ShellVariant } from "./shellsettings";
+import { readShell } from "./shellsettings";
 import { swapPaneToward } from "./panedrag";
 import { t, tf } from "./i18n";
 import { takeSnapshot } from "./snapshots";
@@ -153,11 +154,28 @@ export const BUILT_IN: { id: string; run: (v: EditorView) => boolean }[] = [
   { id: "gitPanel", run: () => (openGit(), true) },
   { id: "keysDrawer", run: () => (openKeys(), true) },
   { id: "ribbonCustomize", run: () => (runtime.openCustomize(), true) },
+  // Word's Ctrl+F1: the ribbon folds to its tab row, or comes back (§4). A
+  // setting, so the shell redraws from it and the next launch opens the same way.
+  {
+    id: "ribbonCollapse",
+    run: () => {
+      const shell = readShell(settings.shell);
+      setSetting("shell", { ...shell, collapsed: !shell.collapsed });
+      return true;
+    },
+  },
   // Which sefer a search reads is a setting, so which surface opens is too.
   // `source` is the default and is what this has always done — the editor's own
   // find panel over the buffer. The other two open the find drawer, which is
   // the only surface that can show a hit on a page.
   { id: "find", run: (v) => startFind(v) },
+  { id: "replace", run: (v) => startReplace(v) },
+  // The clipboard, as buttons (§5, Home ▸ Edit). The keys need nothing: the
+  // browser's own cut, copy and paste reach CodeMirror's handlers. A button is
+  // not a key, so it asks for the same events.
+  { id: "cut", run: (v) => clipboardOut(v, "cut") },
+  { id: "copy", run: (v) => clipboardOut(v, "copy") },
+  { id: "paste", run: (v) => (voidAction("general", () => pasteInto(v)), true) },
   { id: "foldAll", run: (v) => foldAll(v) },
   { id: "unfoldAll", run: (v) => unfoldAll(v) },
   // Lock this pane to the section the caret is in, and let it out again. On the
@@ -400,7 +418,6 @@ export const BUILT_IN: { id: string; run: (v: EditorView) => boolean }[] = [
       ["marksPane", "marksPane"],
       ["reviewPanel", "review"],
       ["toggleLang", "language"],
-      ["prose", "prose"],
       ["arrangement", "arrangement"],
       ["toggleTheme", "theme"],
       ["nikud", "nikud"],
@@ -408,21 +425,7 @@ export const BUILT_IN: { id: string; run: (v: EditorView) => boolean }[] = [
       ["settingsDrawer", "settings"],
     ] as const
   ).map(([id, chip]) => ({ id, run: () => (runtime.runHeader("chip", chip), true) })),
-  // Which shell is drawn (#233, §7) — from View as well as the drawer, because
-  // the furniture is something a writer changes while looking at it. The rest
-  // of the shell object rides along untouched.
-  ...(
-    [
-      ["shellMenus", "menus"],
-      ["shellToolbar", "toolbar"],
-      ["shellTabs", "tabs"],
-    ] as const
-  ).map(([id, variant]) => ({ id, run: () => (setShellVariant(variant), true) })),
 ];
-
-function setShellVariant(variant: ShellVariant): void {
-  setSetting("shell", { ...readShell(settings.shell), variant });
-}
 
 let inAction = 0;
 
@@ -441,7 +444,11 @@ export function actionById(id: string): { id: string; run: (v: EditorView) => bo
   return actions().find((a) => a.id === id);
 }
 
-export function runAction(id: string, v: EditorView = runtime.view): boolean {
+export function runAction(asked: string, v: EditorView = runtime.view): boolean {
+  // What the box this lands in makes of the command (step 8): itself, another
+  // command a layer remaps it to, or nothing where a layer hides it.
+  const id = commandFor(asked, v);
+  if (id === null) return false;
   // Once: `actionById` re-derives the whole action array (the per-document
   // style scan included), and this used to pay that twice — the guard and
   // the argument — on every invocation.
@@ -499,6 +506,56 @@ export function startFind(view: EditorView): boolean {
   if ((settings.searchScope ?? "source") === "source") return openSearchPanel(view);
   openPanel("find-drawer");
   return true;
+}
+
+/** Find, with the replace field focused: the search panel is both. */
+function startReplace(view: EditorView): boolean {
+  if (!openSearchPanel(view)) return false;
+  view.dom.querySelector<HTMLInputElement>(".cm-search input[name=replace]")?.focus();
+  return true;
+}
+
+/**
+ * Cut or copy the selection. `execCommand` raises the real event, so
+ * CodeMirror's own handler writes what it writes for a key; where the browser
+ * refuses it, the selected text goes to the clipboard plainly.
+ */
+function clipboardOut(view: EditorView, how: "cut" | "copy"): boolean {
+  view.focus();
+  if (document.execCommand(how)) return true;
+  const sel = view.state.selection.main;
+  if (sel.empty) return false;
+  void navigator.clipboard?.writeText(view.state.sliceDoc(sel.from, sel.to));
+  if (how === "cut") view.dispatch(view.state.replaceSelection(""));
+  return true;
+}
+
+/**
+ * Paste what the clipboard holds, through the editor's paste handler — the one
+ * that reads a Girsa packet and pastes into every caret — by raising a paste
+ * event carrying it. Only text and HTML: a button cannot read files.
+ */
+async function pasteInto(view: EditorView): Promise<void> {
+  view.focus();
+  const data = new DataTransfer();
+  // `read` is the newer half and not everywhere, nor always allowed; plain text
+  // is the fallback below, and the writer hears if that is refused too.
+  const items = (await navigator.clipboard?.read?.().catch(() => undefined)) ?? [];
+  for (const item of items) {
+    for (const type of item.types.filter((t) => t === "text/plain" || t === "text/html")) {
+      data.setData(type, await (await item.getType(type)).text());
+    }
+  }
+  if (!data.getData("text/plain")) {
+    const text = await navigator.clipboard?.readText?.().catch(() => "");
+    if (!text) {
+      setStatus(t("pasteDenied"), "warn");
+      return;
+    }
+    data.setData("text/plain", text);
+  }
+  const ev = new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true });
+  if (view.contentDOM.dispatchEvent(ev)) view.dispatch(view.state.replaceSelection(data.getData("text/plain")));
 }
 
 export function toggleMinimap(): void {

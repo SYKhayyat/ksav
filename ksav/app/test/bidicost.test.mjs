@@ -24,7 +24,7 @@ import { atMost, countedIn, meter, quickest, withinScans } from "./costs.mjs";
 import { soup, stream } from "./soup.mjs";
 import { EditorState } from "@codemirror/state";
 import { lineDecorations, proseBetween, resolveLineDirections, withoutComments } from "../.tmp-test/bidi.mjs";
-import { scan, scanDoc } from "../.tmp-test/spans.mjs";
+import { scan, scanFromScratch, scanDoc } from "../.tmp-test/spans.mjs";
 import { SEFER_810, withNotesToSelf } from "../tools/seferfixture.mjs";
 
 /** Lines on screen, generously. */
@@ -99,7 +99,7 @@ export function run() {
   // of the same document. Honest, ten are a fifth of a scan; blanking the
   // document for each made them twenty.
   {
-    const oneScan = quickest((r) => scan(commented + " ".repeat(r + 1)));
+    const oneScan = quickest(() => scanFromScratch(commented));
     const tenScreens = quickest(() => {
       for (let i = 0; i < 10; i += 1) lineDecorations(screenFrom(state, 2000 + i * 1500), "rtl");
     });

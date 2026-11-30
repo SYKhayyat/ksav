@@ -32,7 +32,7 @@
 
 import { check, ok, notOk, fakeView } from "./harness.mjs";
 import { atMost, counting, quickest, withinScans } from "./costs.mjs";
-import { scan } from "../.tmp-test/spans.mjs";
+import { scan, scanFromScratch } from "../.tmp-test/spans.mjs";
 import { plainTextIn, plainText, countsOf, tallyOf, markupPassCount } from "../.tmp-test/plaintext.mjs";
 import { proseMode, FootnoteWidget } from "../.tmp-test/ksav-lang.mjs";
 import { sefer } from "../tools/seferfixture.mjs";
@@ -149,7 +149,7 @@ export function run() {
     const text = Array.from({ length: notes }, (_, i) => `#הערה[עיין ${i}]`).join(" ");
     const bodies = noteBodies(scan(text));
     check("forty thousand notes to ask about", bodies.length, notes);
-    const oneScan = quickest((r) => scan(text + " ".repeat(r + 1)));
+    const oneScan = quickest(() => scanFromScratch(text));
     // A pass that is already a hundred scans in has answered the question, and
     // a broken one would otherwise take minutes to say so.
     const enough = 100 * oneScan;
@@ -175,7 +175,7 @@ export function run() {
       view.dispatch({ changes: { from: at + typed, insert: "ב" } });
       typed += 1;
     });
-    const oneScan = quickest((r) => scan(doc + " ".repeat(r + 1)));
+    const oneScan = quickest(() => scanFromScratch(doc));
     ok("the prose field drew the notes as chips", view.state.field(proseMode).deco.size > 1000);
     withinScans("a keystroke in prose mode costs a few scans of the document", keystroke, oneScan, 10);
   }
@@ -283,7 +283,7 @@ export function run() {
 
     const big = sefer(810);
     const plain = plainText(big);
-    const oneScan = quickest((r) => scan(big + " ".repeat(r + 1)));
+    const oneScan = quickest(() => scanFromScratch(big));
     const tally = quickest(() => tallyOf(plain), 9);
     check("the sefer's count is the long way's too", tallyOf(plain), theLongWay(plain));
     ok("and it has a hundred thousand words to count", tallyOf(plain).words > 100000);

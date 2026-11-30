@@ -98,7 +98,28 @@ export async function run() {
     // *unclosed* body is not a body — `spans` says so, and `Typst` says so — so
     // text typed by hand mid-bracket is a state with no answer to give.
     const plain = "שלום עולם";
-    await page.click(".cm-content");
+    // A document opens in the window its text gives: the body in a writer box,
+    // its notes beside it — and a writer box draws `#הדגשה[…]` as bold rather
+    // than as the snippet this reads back. So the body's box is turned to the
+    // source the way a writer does it, from its mode line, and everything below
+    // reads that box rather than "the first editor on the page".
+    const bodyPane = await page.evaluate(() =>
+      document
+        .querySelector('[data-ml="scope"] [data-i18n="scope.body"]')
+        ?.closest("section.pane")
+        ?.getAttribute("data-pane"),
+    );
+    check("the window has a body box", typeof bodyPane, "string");
+    const bodyBox = `section[data-pane="${bodyPane}"]`;
+    // The whole file, then its source: a body-only source box is not built yet
+    // (the menu says so and greys the row), and the file is the text this reads.
+    await page.click(`${bodyBox} [data-ml="scope"]`);
+    await page.click(`[data-ml-scope='{"part":"file"}']`);
+    await page.click(`${bodyBox} [data-ml="mode"]`);
+    await page.click('[data-ml-mode="source"]');
+    const source = `${bodyBox} .cm-content`;
+    await page.waitForSelector(source);
+    await page.click(source);
     await page.keyboard.press("Control+a");
     await page.keyboard.insertText(plain);
     check("plain text: nothing is pressed", await page.getAttribute(bold, "aria-pressed"), "false");
@@ -107,7 +128,7 @@ export async function run() {
     check("pressing Bold wraps the word and stays on", await page.getAttribute(bold, "aria-pressed"), "true");
     check(
       "…and the source is the closed snippet",
-      await page.evaluate(() => document.querySelector(".cm-content")?.textContent),
+      await page.evaluate((sel) => document.querySelector(sel)?.textContent, source),
       `${plain}#הדגשה[]`,
     );
     // End leaves the body. If the state does not follow the caret, the button
@@ -125,7 +146,7 @@ export async function run() {
     if (bundled) {
       check(
         "…because the caret is inside the command it inserted",
-        await page.evaluate(() => document.querySelector(".cm-content")?.textContent?.includes('#גופן_שונה("David Libre")[')),
+        await page.evaluate((sel) => document.querySelector(sel)?.textContent?.includes('#גופן_שונה("David Libre")['), source),
         true,
       );
     }

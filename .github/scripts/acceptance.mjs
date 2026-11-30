@@ -902,13 +902,18 @@ async function main() {
   async function clickAction(name, id) {
     const face = `.ribbon-panel [data-action="${id}"]`;
     const shown = (sel) => page.locator(`${sel}:visible`).count().then((n) => n > 0);
-    if (await shown(face)) return clickVisible(name, face);
+    // The visible one, measured and clicked. A button can stand in the panel
+    // twice — on its face and as a row in a closed `⋯` or `⚙` menu — and the
+    // first in document order may be the folded row, which measures 0×0 at 0,0
+    // and fails a button the writer can see and press (#256's step 9).
+    const seen = (sel) => `${sel}:visible`;
+    if (await shown(face)) return clickVisible(name, seen(face));
     const tabs = await page.$$eval('.ribbon [role="tab"][data-tab]', (bs) =>
       bs.filter((b) => b.offsetParent !== null).map((b) => b.getAttribute("data-tab")),
     );
     for (const tab of tabs) {
       await page.click(`.ribbon [role="tab"][data-tab="${tab}"]`, { timeout: 15_000 });
-      if (await shown(face)) return clickVisible(name, face);
+      if (await shown(face)) return clickVisible(name, seen(face));
     }
     for (const tab of tabs) {
       await page.click(`.ribbon [role="tab"][data-tab="${tab}"]`, { timeout: 15_000 });
@@ -928,7 +933,7 @@ async function main() {
         if ((await page.locator(`${menu} > .menu-btn:visible`).count()) === 0) continue;
         await page.click(`${menu} > .menu-btn`, { timeout: 15_000 });
         const row = `${menu} [data-action="${id}"]`;
-        if (await shown(row)) return clickVisible(name, row);
+        if (await shown(row)) return clickVisible(name, seen(row));
         await page.keyboard.press("Escape");
       }
     }

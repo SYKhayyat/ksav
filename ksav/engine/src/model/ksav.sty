@@ -33,8 +33,9 @@
 \RequirePackage[bidi=basic,layout=lists.counters.footnotes]{babel}
 \RequirePackage{ragged2e}
 \RequirePackage{graphicx}
-\RequirePackage{lua-ul}
 \RequirePackage{xcolor}
+\RequirePackage{luacolor} % lua-ul's colours need it, loaded before
+\RequirePackage{lua-ul}
 \RequirePackage[hidelinks]{hyperref}
 \ExpandArgs{e}\PassOptionsToPackage{series={\g__ksav_series_str},noend,noeledsec}{reledmac}
 \RequirePackage{reledmac}
@@ -46,6 +47,32 @@
     { \PackageWarning{ksav}{left~out:~#1~(#2)} }
     { \PackageError{ksav}{LaTeX~cannot~print~#1:~#2}
         {Use~\string\usepackage[refused=omit]{ksav}~to~leave~it~out.} }
+}
+
+% --- Fonts ------------------------------------------------------------------
+% \ksavfontfile{family}{file}{options}: the family is that file, with
+% fontspec's options naming its other faces. Ksav writes these to
+% ksav-fonts.tex for every font it hands LuaLaTeX, so the document's font is
+% loaded by file; a family not listed is looked up by name.
+\prop_new:N \g__ksav_font_file_prop
+\prop_new:N \g__ksav_font_options_prop
+\NewDocumentCommand\ksavfontfile{mmm}{
+  \prop_gput:Nnn \g__ksav_font_file_prop {#1} {#2}
+  \prop_gput:Nnn \g__ksav_font_options_prop {#1} {#3}
+}
+\tl_new:N \l__ksav_font_file_tl
+\tl_new:N \l__ksav_font_options_tl
+\cs_new_protected:Npn \__ksav_font:n #1 {
+  \prop_get:NnNTF \g__ksav_font_file_prop {#1} \l__ksav_font_file_tl
+    {
+      \prop_get:NnN \g__ksav_font_options_prop {#1} \l__ksav_font_options_tl
+      \use:e {
+        \exp_not:N \babelfont {rm}
+          [ Ligatures=TeXOff, \exp_not:V \l__ksav_font_options_tl ]
+          { \exp_not:V \l__ksav_font_file_tl }
+      }
+    }
+    { \babelfont{rm}[Ligatures=TeXOff]{#1} }
 }
 
 % --- Setup ----------------------------------------------------------------
@@ -67,7 +94,7 @@
       }
   },
   % No TeX ligatures: Typst sets -- and `` as written, and so does Ksav.
-  font .code:n = { \babelfont{rm}[Ligatures=TeXOff]{#1} },
+  font .code:n = { \__ksav_font:n {#1} },
   size .code:n = \dim_set:Nn \l__ksav_size_dim {#1},
   leading .tl_set:N = \l__ksav_leading_tl,
   parskip .code:n = \setlength\parskip{#1},
@@ -174,6 +201,9 @@
 
 \ExplSyntaxOff
 
+% Read with the document's catcodes, so a family's spaces are spaces.
+\InputIfFileExists{ksav-fonts.tex}{}{}
+
 % --- Hebrew numerals ----------------------------------------------------------
 % \ksavhebrew{n}: n in Hebrew letters with a geresh or gershayim, as Typst's
 % "א" numbering writes it (טו, טז for 15 and 16; thousands by a letter and a
@@ -220,4 +250,7 @@
 \newcommand\ksavhebrewlabel[1]{\expandafter\ksav@hebrewlabel\csname c@#1\endcsname}
 \newlist{ksavhebrewenumerate}{enumerate}{4}
 \setlist[ksavhebrewenumerate]{label=\ksavhebrewlabel*.}
+% A document with nothing to print (all of it left out, say) still prints one
+% page, as Typst's does: LuaLaTeX would otherwise ship an empty file.
+\AtEndDocument{\par\ifnum\c@page=\@ne\ifdim\pagegoal=\maxdimen\null\fi\fi}
 \endinput

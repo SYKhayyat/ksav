@@ -322,20 +322,17 @@ fn latex(
         eprintln!("warning: {}: LaTeX {done} {}: {why}", input.display(), gap.feature);
     }
     if source_only {
+        // The document is named after its source; everything beside it keeps
+        // the name it is read by, so `lualatex {stem}.tex` builds it.
         let tex_path = out_dir.join(format!("{stem}.tex"));
-        let written = std::fs::write(&tex_path, latex::emit(&doc, refused))
-            .and_then(|()| std::fs::write(out_dir.join("ksav.sty"), latex::KSAV_STY));
-        for file in assets.files.iter().chain(&assets.fonts) {
-            if let Some(name) = Path::new(&file.name).file_name() {
-                if let Err(e) = std::fs::write(out_dir.join(name), file.bytes.as_slice()) {
-                    eprintln!("error: cannot write {}: {e}", file.name);
-                    return ExitCode::from(1);
-                }
-            }
-        }
+        let files = latex::source_files(&doc, assets, refused);
+        let written = files.iter().try_for_each(|(name, bytes)| {
+            let path = if name == "document.tex" { tex_path.clone() } else { out_dir.join(name) };
+            std::fs::write(path, bytes)
+        });
         return match written {
             Ok(()) => {
-                println!("✓ wrote {} and ksav.sty", tex_path.display());
+                println!("✓ wrote {}, ksav.sty and {} more files", tex_path.display(), files.len() - 2);
                 ExitCode::SUCCESS
             }
             Err(e) => {

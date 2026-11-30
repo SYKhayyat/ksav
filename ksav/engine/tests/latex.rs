@@ -18,13 +18,32 @@
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 
-use ksav_engine::assets::Assets;
+use ksav_engine::assets::{Asset, Assets};
 use ksav_engine::model::latex::Refused;
 use ksav_engine::model::{latex, Document};
 use ksav_engine::{tex, DocConfig};
 
 fn fixture(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name)
+}
+
+/// The model document's one image, as `tests/model.rs` hands it over: an SVG,
+/// which graphicx cannot include and the writer hands LaTeX as a PDF.
+fn model_assets() -> Assets {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60" viewBox="0 0 120 60"><circle cx="30" cy="30" r="24" fill="#335"/><rect x="66" y="6" width="48" height="48" fill="#a53"/></svg>"##;
+    Assets {
+        files: vec![Asset { name: "diagram.svg".to_string(), bytes: svg.as_bytes().to_vec().into() }],
+        fonts: Vec::new(),
+    }
+}
+
+#[test]
+fn an_svg_is_handed_to_latex_as_a_pdf() {
+    let assets = model_assets();
+    let files = latex::source_files(&model_document(), &assets, Refused::Omit);
+    let (_, pdf) = files.iter().find(|(name, _)| name == "diagram.pdf").expect("diagram.pdf is written");
+    assert!(pdf.starts_with(b"%PDF"), "diagram.pdf is a PDF");
+    assert!(!files.iter().any(|(name, _)| name.ends_with(".svg")), "no SVG is handed over");
 }
 
 fn model_document() -> Document {
@@ -67,10 +86,11 @@ fn the_written_latex_loads_ksav_sty_and_nothing_raw() {
 #[test]
 fn every_package_ksav_sty_loads_is_one_detection_asks_for() {
     for line in latex::KSAV_STY.lines() {
+        let line = line.split('%').next().unwrap();
         let Some(rest) = line.split("\\RequirePackage").nth(1) else {
             continue;
         };
-        let name = rest.rsplit('{').next().unwrap().trim_end_matches('}').trim();
+        let name = rest.rsplit('{').next().unwrap().trim().trim_end_matches('}');
         assert!(
             tex::PACKAGES.contains(&format!("{name}.sty").as_str()),
             "ksav.sty loads {name}, which tex::PACKAGES does not check for",
@@ -103,8 +123,10 @@ fn cache(test: &str) -> PathBuf {
 fn the_model_document_builds_with_lualatex() {
     let Some(install) = install() else { return };
     let cache = cache("the_model_document_builds_with_lualatex");
+    // The model document keeps Typst it cannot type on purpose, which LaTeX
+    // refuses; what is left must build.
     let doc = model_document();
-    let built = match tex::build(&doc, &Assets::default(), &install, &cache, Refused::Stop, &AtomicBool::new(false)) {
+    let built = match tex::build(&doc, &model_assets(), &install, &cache, Refused::Omit, &AtomicBool::new(false)) {
         Ok(built) => built,
         Err(tex::BuildError::Failed { errors, .. }) => panic!("LuaLaTeX stopped:\n{}", errors.join("\n")),
         Err(e) => panic!("{e}"),
@@ -113,7 +135,7 @@ fn the_model_document_builds_with_lualatex() {
     assert!(built.passes >= 1);
 
     // An unchanged document is the PDF already built.
-    let again = tex::build(&doc, &Assets::default(), &install, &cache, Refused::Stop, &AtomicBool::new(false)).unwrap();
+    let again = tex::build(&doc, &model_assets(), &install, &cache, Refused::Omit, &AtomicBool::new(false)).unwrap();
     assert_eq!(again.passes, 0);
     assert_eq!(again.pdf, built.pdf);
     let _ = std::fs::remove_dir_all(&cache);
@@ -258,7 +280,8 @@ fn every_template_builds_with_lualatex_when_refusals_are_omitted() {
         let file = ksav_engine::docfile::read(&std::fs::read_to_string(path).unwrap());
         let doc = Document::read(&file.body, &file.cfg, &file.assets);
         match tex::build(&doc, &file.assets, &install, &cache, Refused::Omit, &AtomicBool::new(false)) {
-            Ok(built) => assert!(built.pdf.starts_with(b"%PDF")),
+            Ok(built) if built.pdf.starts_with(b"%PDF") => {}
+            Ok(built) => failed.push(format!("{}: not a PDF ({} bytes)", path.display(), built.pdf.len())),
             Err(tex::BuildError::Failed { errors, .. }) => {
                 failed.push(format!("{}:\n{}", path.display(), errors.join("\n")));
             }
@@ -267,4 +290,34 @@ fn every_template_builds_with_lualatex_when_refusals_are_omitted() {
     }
     let _ = std::fs::remove_dir_all(&cache);
     assert!(failed.is_empty(), "LuaLaTeX stopped on:\n{}", failed.join("\n\n"));
+}
+
+/// LuaLaTeX loads a font by file, from the map Ksav writes: each family's
+/// upright face with its bold beside it, read from the fonts themselves.
+#[test]
+fn the_font_map_names_each_familys_faces_by_file() {
+    let map = latex::font_map(&latex::font_files(&Assets::default()));
+    assert!(
+        map.contains("\\ksavfontfile{Frank Ruhl Hofshi}{FrankRuhlHofshi-Regular.otf}{Path=./,BoldFont=FrankRuhlHofshi-Bold.otf}"),
+        "{map}",
+    );
+    assert!(map.contains("{DavidLibre-Regular.ttf}{Path=./,BoldFont=DavidLibre-Bold.ttf}"), "{map}");
+}
+
+/// A document's font keeps its bytes but gets a name TeX reads as a file
+/// name when its own is not plain ASCII.
+#[test]
+fn a_font_with_a_hebrew_name_is_handed_over_under_a_plain_one() {
+    let bundled = ksav_engine::BUNDLED_FONTS[0].1;
+    let assets = Assets {
+        files: vec![],
+        fonts: vec![ksav_engine::assets::Asset {
+            name: "גופן שלי.otf".into(),
+            bytes: std::sync::Arc::new(bundled.to_vec()),
+        }],
+    };
+    let files = latex::font_files(&assets);
+    let (name, bytes) = files.last().unwrap();
+    assert!(name.starts_with("font-") && name.ends_with(".otf"), "{name}");
+    assert_eq!(*bytes, bundled);
 }

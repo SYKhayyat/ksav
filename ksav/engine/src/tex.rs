@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
+use std::borrow::Cow;
 
 use crate::assets::Assets;
 use crate::model::latex;
@@ -33,6 +34,7 @@ pub const PACKAGES: &[&str] = &[
     "enumitem.sty",
     "hyperref.sty",
     "xcolor.sty",
+    "luacolor.sty",
     "graphicx.sty",
     "luatexbase.sty",
     "xargs.sty",
@@ -131,11 +133,13 @@ pub fn build(
     refused: latex::Refused,
     cancel: &AtomicBool,
 ) -> Result<Built, BuildError> {
-    let source = latex::emit(doc, refused);
-    let key = job_key(&source, assets);
+    let files = latex::source_files(doc, assets, refused);
+    let key = job_key(&files);
     let dir = cache.join(format!("latex-{key:016x}"));
+    // `built.pdf` is copied only once a build has settled, so a run that was
+    // killed half way (its `document.pdf` cut short) is never served.
     if let (Ok(pdf), Ok(log)) = (
-        std::fs::read(dir.join("document.pdf")),
+        std::fs::read(dir.join("built.pdf")),
         std::fs::read_to_string(dir.join("document.log")),
     ) {
         return Ok(Built {
@@ -147,23 +151,15 @@ pub fn build(
     }
     std::fs::create_dir_all(&dir)?;
     let pdf_path = dir.join("document.pdf");
-    std::fs::write(dir.join("document.tex"), &source)?;
-    std::fs::write(dir.join("ksav.sty"), latex::KSAV_STY)?;
-    for (name, bytes) in crate::BUNDLED_FONTS {
+    for (name, bytes) in &files {
         std::fs::write(dir.join(name), bytes)?;
     }
-    for file in assets.files.iter().chain(&assets.fonts) {
-        // A name is the document's to choose: only its last component is
-        // used, so it cannot write outside the job directory.
-        let Some(name) = Path::new(&file.name).file_name() else {
-            continue;
-        };
-        std::fs::write(dir.join(name), file.bytes.as_slice())?;
-    }
     // luaotfload refuses a cache path with `..` in it ("no writeable cache
-    // path"), so the engine is given the job directory's real path.
+    // path"), so the engine is given real paths. Its font-name database lives
+    // in `TEXMFVAR`, shared by every job: built once (tens of seconds) and
+    // then read, not rebuilt on every pass of every build.
     let dir = dir.canonicalize()?;
-    let var = dir.join(".texmf-var");
+    let var = cache.canonicalize()?.join("texmf-var");
 
     let mut passes = 0;
     let mut previous_aux = None;
@@ -206,8 +202,10 @@ pub fn build(
         let aux = std::fs::read(dir.join("document.aux")).ok();
         let settled = !log.contains("Rerun") && aux == previous_aux;
         if settled || passes == MAX_PASSES {
+            let pdf = std::fs::read(&pdf_path)?;
+            std::fs::write(dir.join("built.pdf"), &pdf)?;
             return Ok(Built {
-                pdf: std::fs::read(&pdf_path)?,
+                pdf,
                 log,
                 passes,
                 dir,
@@ -232,14 +230,9 @@ pub fn errors(log: &str) -> Vec<String> {
         .collect()
 }
 
-fn job_key(source: &str, assets: &Assets) -> u64 {
+fn job_key(files: &[(String, Cow<'_, [u8]>)]) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    source.hash(&mut h);
-    latex::KSAV_STY.hash(&mut h);
-    for file in assets.files.iter().chain(&assets.fonts) {
-        file.name.hash(&mut h);
-        file.bytes.hash(&mut h);
-    }
+    files.hash(&mut h);
     h.finish()
 }

@@ -439,25 +439,6 @@ export interface Settings {
    * this value.
    */
   openIn?: "reuse" | "newTab" | "current";
-  /**
-   * What the caret steps over in the source: `"semantic"` or `"raw"`.
-   *
-   * UAT item 14, and the contract is `decisions/2026-11-17-source-navigation-spec.md`.
-   * `"semantic"` makes word movement stop at prose boundaries and skip typst
-   * scaffolding — `#`, command names, argument parentheses and their commas,
-   * body brackets, string literals, comments — while the *bodies* the brackets
-   * carry stay reachable, because a body is where the writer edits the words.
-   * `Alt+Arrow` is the escape hatch inside a semantic setup: one character at a
-   * time, exactly as before. `"raw"` is today's movement everywhere.
-   *
-   * **Shipped as `"raw"` on purpose.** The spec names `"semantic"` as the
-   * destination, and the last thing standing between this and that is a felt
-   * judgement — whether the stops are in the right places under a writer's
-   * fingers — which no test in this repository can make. Until that judgement
-   * exists, the default changes nothing, and the setting is how a writer who
-   * wants to try it turns it on.
-   */
-  sourceMotions?: "semantic" | "raw";
   /** In the writer, what Backspace/Delete onto a note marker does (frontends §2). */
   noteDelete?: "twoStep" | "immediate";
   /**
@@ -767,7 +748,6 @@ export const DEFAULTS: Settings = {
   openIn: "current",
   // The destination per the spec, held back to the old behaviour until the
   // stops have been felt. See the field's own note.
-  sourceMotions: "raw",
   noteDelete: "twoStep",
   // `direction`, and not `middle`, which is what it shipped as. The report is
   // about reading rather than about preference: a fixed anchor is wrong in one

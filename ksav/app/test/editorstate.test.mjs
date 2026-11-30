@@ -31,7 +31,6 @@ export async function run() {
     runAction: () => true,
     actionsForKeys: () => [],
     structureKeymap: () => [{ key: "Mod-Shift-z", run: () => true }],
-    motionExtension: () => [],
   });
 
   const { buildExtensions } = await import("../.tmp-test/editorstate.mjs");

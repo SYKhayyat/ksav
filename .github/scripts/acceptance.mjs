@@ -330,7 +330,7 @@ async function launchBrowser(chromium) {
 function assertRealApp(html) {
   if (html.includes('rel="manifest"')) return;
   console.error(
-    "the server answered / with the fallback editor, not the app.\n" +
+    "the server answered / with no app: a 404 or the fallback editor.\n" +
       "  that binary was built without `--features embed-ui`, so `app/dist` is not inside it:\n" +
       "    cd ksav/app && npm run build\n" +
       "    cd ksav/engine && cargo build --release --features embed-ui",
@@ -346,6 +346,9 @@ async function waitForServer(url, ms = 40_000) {
       const res = await fetch(url);
       if (res.ok) return await res.text();
       last = `HTTP ${res.status}`;
+      // A binary built without `embed-ui` has no `/` at all: a 404 is an answer,
+      // and waiting forty seconds for a different one is not.
+      if (res.status === 404) assertRealApp("");
     } catch (e) {
       last = String(e.cause?.code ?? e.message);
     }
@@ -359,6 +362,11 @@ async function waitForServer(url, ms = 40_000) {
 
 let server = null;
 let browser = null;
+
+// Every way out of this script is a `process.exit`, and a child is not killed by
+// its parent leaving: a run that gave up on the server used to leave it holding
+// the port, so the next run failed to bind and said nothing about why.
+process.on("exit", () => server?.kill());
 
 async function main() {
   const url = EXTERNAL || `http://127.0.0.1:${PORT}`;
@@ -2909,15 +2917,15 @@ async function main() {
       await page.waitForSelector(".preview-host .page", { timeout: 30_000 });
       await page.waitForTimeout(600);
 
-      // Which host is linked is read off the pane head's own link button — the
-      // same marker the writer sees — rather than off the order the previews
-      // happen to be rendered in.
+      // Which host is linked is read off the box's mode line — the link part
+      // the writer sees, marked when it follows a leader — rather than off the
+      // order the previews happen to be rendered in.
       const readPreviews = () =>
         page.evaluate(() =>
           Array.from(document.querySelectorAll(".preview-host")).map((h) => ({
             id: h.id,
             linked:
-              h.closest("[data-pane]")?.querySelector('[data-i18n-both="scrollLinked"]') !== null,
+              h.closest("[data-pane]")?.querySelector('[data-ml="link"].ml-linked') !== null,
             top: Math.round(h.scrollTop),
           })),
         );

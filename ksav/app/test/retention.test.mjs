@@ -192,7 +192,7 @@ export async function run() {
     ok("...and asks the engine when that table cannot place the line", /\.reveal\(/.test(settle));
     // A gesture that started while the compiler was thinking wins: a preview
     // that jumps a second after you have moved on is worse than a few pixels.
-    ok("...and a newer gesture beats a late answer", /scrollFloor\.pane !== from\.id/.test(settle));
+    ok("...and a newer gesture beats a late answer", /floorAgainst\(from\.id\)/.test(settle));
     // A correction applied whole is the jerk the report was about. It is applied
     // as a glide, and the glide records each frame's write so the pane's own
     // handler reads it as an echo rather than as a person scrolling.
@@ -205,7 +205,17 @@ export async function run() {
     // and the last screenful of a preview is lines plus a page's foot.
     ok(
       "...and the follow clamps at the ends instead of mapping them",
-      /endOfScroller\(top, view\.scrollDOM\.scrollHeight - view\.scrollDOM\.clientHeight\)/.test(PANESCROLL),
+      /endOfScroller\(top, view\.scrollDOM\.scrollHeight - view\.scrollDOM\.clientHeight, view\.documentPadding\.top\)/.test(PANESCROLL),
+    );
+    ok(
+      "...and a list of notes hears the leader's caret only after it has the leader's text",
+      /function followNotes\([\s\S]{0,900}if \(u\.docChanged\) queueMicrotask\(\(\) => followCaretInNotes\(u\.view, false\)\)/.test(PANESCROLL),
+    );
+    ok(
+      "...and a caret-follow holds the floor only against the box it wrote into",
+      /scrollFloor = \{ pane: "caret", until: performance\.now\(\) \+ SCROLL_FLOOR_MS, wrote: f\.id \}/.test(PANESCROLL) &&
+        /scrollFloor = \{ pane: "caret", until: performance\.now\(\) \+ SCROLL_FLOOR_MS, wrote: paneId \}/.test(PANESCROLL) &&
+        /return scrollFloor\.wrote === undefined \|\| scrollFloor\.wrote === id;/.test(PANESCROLL),
     );
   }
 }

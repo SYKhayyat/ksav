@@ -83,8 +83,23 @@ import type { EditorView, ViewUpdate } from "@codemirror/view";
  */
 const SCROLL_FLOOR_MS = 150;
 
-/** The pane whose scroll everything else is currently following. */
-let scrollFloor: { pane: string; until: number } | null = null;
+/**
+ * The pane whose scroll everything else is currently following.
+ *
+ * `wrote` narrows a floor that no pane holds — a caret-follow — to the one box
+ * that follow wrote into. A caret-follow moves one box, and the floor is there
+ * so that box's echo is not taken for a person; held against every box, it
+ * dropped the first scroll of somebody scrolling a different box within a
+ * moment of the caret moving, and an aligned list of notes stayed where it was
+ * while its leader went on without it.
+ */
+let scrollFloor: { pane: string; until: number; wrote?: string } | null = null;
+
+/** Whether the floor, if any, keeps `id` from leading just now. */
+function floorAgainst(id: string, now = performance.now()): boolean {
+  if (!scrollFloor || scrollFloor.pane === id || now >= scrollFloor.until) return false;
+  return scrollFloor.wrote === undefined || scrollFloor.wrote === id;
+}
 
 /**
  * What was last written into each pane's scroller, by us and not by a person.
@@ -133,7 +148,7 @@ export function wirePaneScroll(pane: panes.Leaf, host: HTMLElement) {
       // Somebody else is driving and this is not the value we wrote — a
       // rounding-off echo, or a follow that overshot into another follow.
       // Either way it is not a person, and treating it as one is the loop.
-      if (scrollFloor && scrollFloor.pane !== pane.id && now < scrollFloor.until) return;
+      if (floorAgainst(pane.id, now)) return;
 
       // **The dead zone.** A trackpad emits an event for a two-pixel drift and
       // following one is a preview that shivers while a hand rests on the pad.
@@ -301,14 +316,14 @@ async function settleNow(from: panes.Leaf, to: panes.Leaf, dir: -1 | 0 | 1) {
   // Somebody started scrolling while the compiler was thinking. Their gesture
   // wins: a preview that jumps a second after you have moved on is worse than
   // one that is a few pixels out.
-  if (scrollFloor && scrollFloor.pane !== from.id && performance.now() < scrollFloor.until) return;
+  if (floorAgainst(from.id)) return;
   const node = host.querySelector<HTMLElement>(`.page[data-page="${at.page}"]`);
   if (!node) return;
   const spotPx = pixelInPage(at, node.getBoundingClientRect(), box);
   const y = node.offsetTop + spotPx.y - mp * host.clientHeight;
   // At either end the settle answers with the endpoint the follow already chose,
   // so the two never disagree there. See `endOfScroller`.
-  const end = endOfScroller(view.scrollDOM.scrollTop, view.scrollDOM.scrollHeight - view.scrollDOM.clientHeight);
+  const end = endOfScroller(view.scrollDOM.scrollTop, view.scrollDOM.scrollHeight - view.scrollDOM.clientHeight, view.documentPadding.top);
   const want =
     end === "bottom" ? host.scrollHeight - host.clientHeight : end === "top" ? 0 : clampScroll(y, host);
   // The settle is a glide, not a jump: a correction of a few hundred pixels
@@ -438,7 +453,7 @@ export function syncLinkedScroll(
     // screenful of a source is lines and the last screenful of a preview is lines
     // plus a page's foot and the pane's padding. Clamped rather than mapped, so
     // the bottom of the sefer is the bottom of the pages.
-    const end = endOfScroller(top, view.scrollDOM.scrollHeight - view.scrollDOM.clientHeight);
+    const end = endOfScroller(top, view.scrollDOM.scrollHeight - view.scrollDOM.clientHeight, view.documentPadding.top);
     if (end) {
       target.scrollTop = end === "bottom" ? target.scrollHeight - target.clientHeight : 0;
       return;
@@ -502,7 +517,18 @@ let realignFrame = 0;
  * pads are pixels, and pixels change with every wrap.
  */
 export function followNotes(u: ViewUpdate): void {
-  if (u.selectionSet) followCaretInNotes(u.view, !u.docChanged);
+  // **After the mirror, when the text changed too.** This listener runs inside
+  // the leader's own update, and `mirrorChange` hands the change to the lists
+  // only once that update is done — so a caret sent from here is a position in
+  // a document the lists do not have yet. Typing at the very end of the body
+  // made it one past their end, the mirrored change then failed to map it, the
+  // list kept the old text, and the next keystroke crashed the editor with
+  // "Applying change set to a document with the wrong length". A microtask
+  // runs once the whole dispatch, mirror included, has returned.
+  if (u.selectionSet) {
+    if (u.docChanged) queueMicrotask(() => followCaretInNotes(u.view, false));
+    else followCaretInNotes(u.view, true);
+  }
   if (!u.docChanged && !u.geometryChanged && !u.viewportChanged) return;
   const id = [...panestate.paneViewEntries()].find(([, v]) => v === u.view)?.[0];
   if (!id) return;
@@ -611,7 +637,7 @@ function followCaretInNotes(leader: EditorView, scroll: boolean): void {
     // caret would be the one thing that breaks that.
     if (!piece || settings.followCaret === false || f.link.mode === "aligned") continue;
     const y = clampScroll(pieceTop(view, list!, list!.pieces!.indexOf(piece)) - matchFraction() * view.scrollDOM.clientHeight, view.scrollDOM);
-    scrollFloor = { pane: "caret", until: performance.now() + SCROLL_FLOOR_MS };
+    scrollFloor = { pane: "caret", until: performance.now() + SCROLL_FLOOR_MS, wrote: f.id };
     scrollWritten.set(f.id, y);
     view.scrollDOM.scrollTop = y;
   }
@@ -708,7 +734,11 @@ export function followCaretInPreview() {
     // fraction at that line's own prefix, and `clampScroll` bounds the rest.
     const block = view.lineBlockAt(head);
     const coords = view.coordsAtPos(head);
-    const within = coords ? withinBlock(coords.top, block) : 0;
+    // `coordsAtPos` answers on the screen and `lineBlockAt` in the document:
+    // the caret's y is taken into the document before the two are compared.
+    // Compared raw, the editor's own distance from the top of the window was
+    // most of a line block, and `within` clamped to 1 for every line near the top.
+    const within = coords ? withinBlock(coords.top - view.documentTop, block) : 0;
     const frac = interpolateAcrossLine(map, lineNo, within);
     const mp = matchFraction();
     const at = clampScroll(frac * host.scrollHeight - mp * host.clientHeight, host);
@@ -717,7 +747,7 @@ export function followCaretInPreview() {
     // person, the same way `bookLinkedScroll` does. `wirePaneScroll` keys on the
     // pane id, which is the host's element id with its prefix removed.
     const paneId = host.id.replace("pane-host-", "");
-    scrollFloor = { pane: "caret", until: performance.now() + SCROLL_FLOOR_MS };
+    scrollFloor = { pane: "caret", until: performance.now() + SCROLL_FLOOR_MS, wrote: paneId };
     scrollWritten.set(paneId, at);
     host.scrollTop = at;
   }, 100);

@@ -1240,35 +1240,15 @@ async function main() {
   await page.evaluate(() => document.fonts?.ready);
   const boot = await settled(0);
   check("the first document compiles", boot.cls !== "err", `${boot.text} — ${boot.diagnostics}`);
-  // Waited for, not sampled.
-  //
-  // This read the page count at the instant the first compile finished and was
-  // **flaky**: boot has more than one compile in it — the welcome document, then
-  // whatever the writer had open — and `settled(0)` returns on the first of them,
-  // which can finish before a page node is in the document. It passed on one run
-  // and failed on the next with `0 pages`.
-  //
-  // A check that is right most of the time is worse than no check: this suite's
-  // whole claim is that a red run means something. So the boot step waits for the
-  // page the way a person does, and only the 30-second timeout can fail it.
-  //
   // **A document opens as the derived default** (FRONTENDS §3): its body and its
-  // footnotes, both in the writer, and no preview. So the window is checked for
-  // being that first, and then the writer does what a writer who wants pages
-  // does — opens a layout with a preview in it from the picker. Every step after
-  // this one measures that window.
+  // footnotes, both in the writer, and no preview — so there is no page to count
+  // here. Step 1 opens a layout with a preview in it, the way a writer who wants
+  // pages does, and every page count after that measures that window.
   const derived = await page.evaluate(() => ({
     panes: document.querySelectorAll(".pane").length,
     previews: document.querySelectorAll(".preview-host").length,
   }));
   check("a document opens as its body and its footnotes", derived.panes === 2 && derived.previews === 0, JSON.stringify(derived));
-  await clickAction("the layout picker", "arrangement");
-  await clickVisible("the source-and-preview layout", '[data-named-layout="Source and preview"]');
-  await page
-    .waitForSelector(".preview-host .page", { timeout: 30_000 })
-    .catch(() => {});
-  const pages = await page.locator(".preview-host .page").count();
-  check("a page is rendered", pages > 0, `${pages} pages`);
   check(
     "it is talking to the server engine",
     (await page.locator("#engine-badge").textContent())?.includes("server"),
@@ -1283,7 +1263,8 @@ async function main() {
   // five of them since it was written, and could not have told you whether any
   // of them was on the screen.
   await withoutMotion(async () => {
-    for (const c of CORE) await visible(c.name, c.selector);
+    // The rendered page waits for step 1: the derived default has no preview.
+    for (const c of CORE) if (c.selector !== ".preview-host .page") await visible(c.name, c.selector);
   });
 
   // And the one surface whose only moment is now.
@@ -1312,9 +1293,17 @@ async function main() {
   step(1, "a new sefer, from the ספר template");
   current = "template";
   await page.waitForSelector('#welcome [data-template="sefer"]', { timeout: 10_000 });
-  const tpl = await act("loading the ספר template", () =>
-    clickVisible("the ספר template card", '#welcome [data-template="sefer"]'),
-  );
+  const tpl = await act("loading the ספר template", async () => {
+    await clickVisible("the ספר template card", '#welcome [data-template="sefer"]');
+    // A new document opens in the derived layout, which has no preview; the
+    // pages this step and the ones after it count are in "Source and preview".
+    await clickAction("the layout picker", "arrangement");
+    await clickVisible("the source-and-preview layout", '[data-named-layout="Source and preview"]');
+    await page.waitForSelector(".preview-host .page", { timeout: 30_000 });
+    // The picker opened its own tab; the steps after this one start on Home.
+    await clickVisible("the Home tab", '.ribbon-tab[data-tab="home"]');
+  });
+  await visible("a rendered page", ".preview-host .page");
   check("the welcome overlay is gone", (await page.locator("#welcome").count()) === 0);
   check("the sefer template is more than one page", (tpl?.pages ?? 0) >= 1, `${tpl?.pages}`);
 
@@ -1383,6 +1372,46 @@ async function main() {
   // mis-complete everything after it. It is fixed and fenced offline; this is
   // the same sentence, typed into the real editor, compiled by the real engine.
   await act("typing a note with a gershayim in parentheses", () => type("שם (רש\"י) ד\"ה כך"));
+
+  // ----------------------------------------- 5b. the note goes where it is shown
+  //
+  // FRONTENDS §2, Q9 (`noteflow.ts`). In the window a document opens in — its
+  // body in the writer, its footnotes in a box beside it — a body box draws a
+  // note as its marker, so a note pressed there is typed in the footnotes box,
+  // and Esc takes the caret back to just after the marker. The source-and-preview
+  // window the steps above stand in cannot show this: a source box shows the
+  // note itself, and the caret rightly stays put.
+  step("5b", "a note pressed in the body is typed where the notes are");
+  current = "note flow";
+  const focusedBox = () =>
+    page.evaluate(() => document.querySelector(".cm-editor.cm-focused")?.closest("[data-pane]")?.getAttribute("data-pane") ?? null);
+  await clickAction("the layout picker", "arrangement");
+  await clickVisible("the layout derived from the document", '[data-layout="derived"]');
+  await page.waitForTimeout(600);
+  // The body box is the one whose mode line names the body.
+  const bodyBox = await page.evaluate(() =>
+    Array.from(document.querySelectorAll("[data-pane]")).find((p) => /^\s*גוף/.test(p.querySelector(".mode-line")?.textContent ?? ""))?.getAttribute("data-pane") ?? null,
+  );
+  check("the derived window has a body box", !!bodyBox, String(bodyBox));
+  if (bodyBox) {
+    await clickVisible("the body box", `[data-pane="${bodyBox}"] .cm-content`);
+    await press("Control+End");
+    await press("Enter");
+    await type("ועיין עוד");
+    // Not through `act`: this window has no preview, and `act` counts pages.
+    await clickAction("the † button", "footnote");
+    await page.waitForTimeout(300);
+    const noteBox = await focusedBox();
+    check("the caret went to another box", !!noteBox && noteBox !== bodyBox, `${bodyBox} → ${noteBox}`);
+    await type("שם");
+    await press("Escape");
+    await page.waitForTimeout(200);
+    check("Esc takes the caret back to the body box", (await focusedBox()) === bodyBox, String(await focusedBox()));
+  }
+  await clickAction("the layout picker", "arrangement");
+  await clickVisible("the source-and-preview layout", '[data-named-layout="Source and preview"]');
+  await page.waitForSelector(".preview-host .page", { timeout: 30_000 });
+  await clickVisible("the Home tab", '.ribbon-tab[data-tab="home"]');
 
   // ------------------------------------------------------------- 6. an endnote
 
@@ -2940,15 +2969,15 @@ async function main() {
       await page.waitForSelector(".preview-host .page", { timeout: 30_000 });
       await page.waitForTimeout(600);
 
-      // Which host is linked is read off the pane head's own link button — the
-      // same marker the writer sees — rather than off the order the previews
+      // Which host is linked is read off its box's mode line — the link part,
+      // marked when it names a leader, the same marker the writer sees — rather than off the order the previews
       // happen to be rendered in.
       const readPreviews = () =>
         page.evaluate(() =>
           Array.from(document.querySelectorAll(".preview-host")).map((h) => ({
             id: h.id,
             linked:
-              h.closest("[data-pane]")?.querySelector('[data-i18n-both="scrollLinked"]') !== null,
+              h.closest("[data-pane]")?.querySelector(".ml-link.ml-linked") != null,
             top: Math.round(h.scrollTop),
           })),
         );
@@ -3048,9 +3077,16 @@ async function main() {
 
       // Anywhere that needs a correction will do, so the run looks for one rather
       // than depending on the model being wrong at one particular line.
+      //
+      // Each gesture is a fifth of the source's travel, not a fixed 2560px. The
+      // source is as tall as its text draws, and the fixed gesture was written
+      // against a source that drew prose: drawn raw it is about 3600px here, so the
+      // first gesture reached the bottom, where the settle *clamps* rather than
+      // corrects, and the other three started at the end and went nowhere.
+      const notch = Math.max(40, Math.floor((src.scrollHeight - src.clientHeight) / (5 * 16)));
       let settle = null;
       for (let attempt = 0; attempt < 4 && !settle; attempt += 1) {
-        const r = await gesture(16, 160);
+        const r = await gesture(16, notch);
         if (Math.abs(r.final - r.estimate) >= 24) settle = r;
       }
 

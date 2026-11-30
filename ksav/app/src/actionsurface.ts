@@ -58,6 +58,7 @@ import { renumberAll } from "./numbering-lint";
 import { revealCursor, revealPlaces } from "./reveal";
 import { selectTab, closeTab, newTab, newDocTab } from "./tabstrip";
 import * as runtime from "./runtime";
+import { commandFor } from "./boxlayers";
 import { setStatus } from "./runtime";
 import { settings, saveSettings, docConfig, setSetting } from "./settings";
 import { readShell } from "./shellsettings";
@@ -444,7 +445,11 @@ export function actionById(id: string): { id: string; run: (v: EditorView) => bo
   return actions().find((a) => a.id === id);
 }
 
-export function runAction(id: string, v: EditorView = runtime.view): boolean {
+export function runAction(asked: string, v: EditorView = runtime.view): boolean {
+  // What the box this lands in makes of the command (step 8): itself, another
+  // command a layer remaps it to, or nothing where a layer hides it.
+  const id = commandFor(asked, v);
+  if (id === null) return false;
   // Once: `actionById` re-derives the whole action array (the per-document
   // style scan included), and this used to pay that twice — the guard and
   // the argument — on every invocation.

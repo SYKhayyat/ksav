@@ -27,6 +27,7 @@ import * as keymodes from "./keymodes";
 import { focusCompartment, focusExtension } from "./focus";
 import { keybindings } from "./keyhint";
 import { aliasesInForce } from "./bindings";
+import { layerKeys } from "./boxlayers";
 import { scheduleCompile } from "./compile";
 import { t, tf, getLang } from "./i18n";
 import * as whitespace from "./whitespace";
@@ -197,7 +198,9 @@ export function buildShortcutKeymap(): KeyBinding[] {
   // under `M-x` — see `keymodes.registerCommands`.
   if (keymodes.activeMode() !== "default") return [];
   const kb = keybindings();
-  const bindings: KeyBinding[] = [...nikudKeymap(scheduleCompile)];
+  // The focused box's layers first: a key a layer binds or unbinds there is
+  // decided by the box, and one no layer names falls through to the table.
+  const bindings: KeyBinding[] = [...layerKeys((id, v) => compartmentsWiring().runAction(id, v)), ...nikudKeymap(scheduleCompile)];
   // Which aliases survive is `bindings.aliasesInForce`, not a `claimed` set built
   // here: it is the same rule the settings panel needs when it warns about a
   // conflict, and two copies of it is how one of them stops matching.

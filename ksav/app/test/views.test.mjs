@@ -108,7 +108,7 @@ export async function run() {
     const notes = at("p2", { scope: { part: "notes" }, mode: "outline" });
     check("in a notes scope the note command inserts a note on a note", views.commandIn(notes, "note.insert"), "note.insertOnNote");
     check("a scope layer can hide a command", views.commandIn(notes, "heading.insert"), null);
-    check("the layers in force, lowest first", notes.layers, ["t.global", "t.notes"]);
+    check("the layers in force, lowest first, Ksav's own among them", notes.layers, ["t.global", "ksav.notes", "t.notes"]);
     const prev = at("p3", { scope: { part: "body" }, mode: "preview" });
     check("in preview a typing key navigates", prev.keys.get("j"), "preview.down");
     check("and a mode can unbind a global key", prev.keys.get("Mod-n"), null);

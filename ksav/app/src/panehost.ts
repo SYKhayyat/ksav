@@ -17,6 +17,7 @@ import * as panestate from "./panestate";
 import * as paneview from "./paneview";
 import * as panedrag from "./panedrag";
 import * as panescroll from "./panescroll";
+import * as boxlayers from "./boxlayers";
 import * as panemenu from "./panemenu";
 import * as modeline from "./modeline";
 import * as tabstrip from "./tabstrip";
@@ -52,6 +53,8 @@ export function refreshPaneHeads(): void {
     const view = panestate.paneViewOf(pane.id);
     if (view) panescroll.linkChanged(pane.id, view);
   }
+  // A box re-scoped from its head keeps the focus and changes its layers.
+  boxlayers.showFor(runtime.view);
 }
 
 /**
@@ -146,6 +149,7 @@ export function renderPanes() {
   if (!panestate.focusedPane || !panestate.hasPaneView(panestate.focusedPane)) panestate.setFocusedPane(live[0]?.id ?? null);
   const v = panestate.focusedPane ? panestate.paneViewOf(panestate.focusedPane) : undefined;
   if (v) runtime.setView(v);
+  boxlayers.showFor(v);
   applyPreview();
   // Before the draw, not after: a preview that is following a narrowed siman
   // must not show the whole sefer for the frame between the two.
@@ -252,6 +256,7 @@ function renderLeaf(pane: panes.Leaf, held: Map<string, EditorState>): HTMLEleme
       panestate.setFocusedPane(pane.id);
       panestate.setActivePane(pane.id);
       runtime.setView(view);
+      boxlayers.showFor(view);
     });
   } else if (panes.drawn(pane) === "preview") {
     host.classList.add("preview-host");

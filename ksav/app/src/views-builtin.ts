@@ -13,7 +13,7 @@
 // shows the whole grid and the refusal is lifted where the work lands, in one
 // place, instead of an entry appearing from nowhere.
 
-import { modeOf, notesList, onePinned, registerLinkMode, registerMode, registerPart, type Refusal, type Scope } from "./views";
+import { modeOf, notesList, onePinned, registerLayer, registerLinkMode, registerMode, registerPart, type Refusal, type Scope } from "./views";
 
 const NOT_YET: Refusal = { key: "view.notYet" };
 
@@ -96,5 +96,15 @@ export function registerBuiltins(): void {
           : (follower.mode !== "source" && follower.mode !== "writer") || !notesList(follower.scope)
             ? NOT_YET
             : null,
+  });
+
+  // A box of notes is already narrowed — to the notes — so narrowing it again,
+  // or widening it, would take the box apart rather than change what it
+  // shows; and a table of contents is the document's, not a note's.
+  registerLayer({
+    id: "ksav.notes",
+    level: "scope",
+    when: (c) => c.view.scope.part === "notes",
+    commands: { narrow: null, widen: null, toc: null },
   });
 }

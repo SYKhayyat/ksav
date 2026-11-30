@@ -1,0 +1,353 @@
+# Backends — the plan (draft, 2026-11-30, not yet a decision record)
+
+The backend half of #184; `FRONTENDS.md` is the frontend half. Written
+question by question with the owner; answers are **Q1…Q6**.
+
+**The idea:** no engine is best at everything. Typst is instant, scriptable and
+runs in a browser tab. LuaLaTeX has reledmac, reledpar and forty years of
+packages. ConTeXt has one coherent system with grids, note classes and page
+areas. Ksav does not choose for the writer. It lets each **document** pick its
+engine, says plainly what that costs, and keeps every document a `.ksav`.
+
+**The one concept:** a Ksav command is a *name with an implementation per
+engine*. `ksav.typ` is the Typst implementation of the vocabulary; a LaTeX
+implementation and (maybe) a ConTeXt one sit beside it. A writer's own custom
+commands are rows in the same table. Everything below is that concept applied.
+
+---
+
+## 1. Decisions so far
+
+| | Question | Answer |
+|---|---|---|
+| Q1 | Where is the engine chosen? | **Per document**, with a compatibility report. The frontend may depend on the engine (§6). |
+| Q2 | A document holds something its engine cannot print. | **The writer picks**, per document: *refuse* (with the reason and the place) or *degrade* (nearest equivalent, with a list of what changed). Escape blocks exist either way (§4). |
+| Q3 | Where does TeX come from? | **Detect a system install**; otherwise a **button in Ksav downloads** the engine, one button per engine. Nothing downloads without the button. |
+| Q4 | Which engines? | **Phase 0 decides** LuaLaTeX vs ConTeXt, and the plan records each engine's strengths (§3), not only the note apparatus. |
+| Q5 | What is a LaTeX document's file? | **Always a `.ksav`**, the same format for every engine, and it keeps **full LaTeX power** (§4). No `.tex` documents. |
+| Q6 | What does the paged preview show for a slow engine? | **A user setting**: the chosen engine's real pages (default), or a Typst draft swapped for the real pages when they arrive. Picking the draft shows a **warning** that the pages will jump and differ (§7). |
+| Q7 | What does the file hold? | **Ksav commands.** Write one file; export it as Typst, LaTeX or ConTeXt (pages *or* standalone source). A file that uses only Ksav commands is **portable**; escape blocks, raw Typst code, or a command with no body for an engine make it engine-specific, and the report says which line does it (§4, §8a). |
+
+---
+
+## 2. The shape
+
+```
+ .ksav ──read──▶ Document model ──emit──▶ Typst   ──typst (in process)──▶ pages
+                 (engine/src/model)   ├──▶ LaTeX  ──lualatex (job)──────▶ pages
+                                      └──▶ ConTeXt──context (job)───────▶ pages
+                        │
+                        └──▶ capability check ──▶ compatibility report
+```
+
+What already exists: `engine/src/model/` reads a body into a renderer-neutral
+tree (`lower`), writes it back to Typst (`model::typst::emit`), and
+`tests/model.rs` proves the pages written from the model are the pages. Typed so
+far: prose, eight marks, numbered headings, three list kinds, notes with
+channel/region/nesting, channel and region declarations, `#הצג_אזור`, anchors,
+references and images. Everything else is `Raw`, with a reason.
+
+So the work is not "invent a model". It is:
+
+1. **Widen the typed vocabulary** until the templates (`engine/templates/*.ksav`)
+   lower with no `Raw` that a second engine needs to understand.
+2. **Add emitters** (LaTeX, then maybe ConTeXt) over the same tree.
+3. **Add capabilities**, so each engine says what it prints, approximates or refuses.
+4. **Run the slow engines as jobs**, out of process, cached and cancellable.
+
+The `.ksav` source stays the truth. The model is derived from it on every read,
+and is never stored.
+
+### Capabilities, not `if engine == latex`
+
+Each engine declares, per model feature, one of:
+
+- **native**: printed as asked;
+- **approximate(how)**: printed differently, with a sentence (e.g. *"two foot
+  series become fixed-height slots; nothing balances across pages"*);
+- **refused(why)**: cannot be printed.
+
+The feature list is the model's own vocabulary (node kinds, `Placement`s,
+channel options, marks), plus the intents §5 adds. A test holds the table and
+the emitters together. An emitter that handles a feature the table calls
+refused, or that panics on one it calls native, fails the build.
+
+The **compatibility report** is that table evaluated over one document: *"this
+document uses 2 foot series and line numbers; Typst approximates the first and
+refuses the second; LaTeX prints both"*. It is shown in the document settings
+next to the engine choice, and as a one-line hint when the document starts
+using a feature its engine does worse than another.
+
+---
+
+## 3. What each engine is good at
+
+The owner asked for strengths, not just the note apparatus. Items marked
+*verify* are claims Phase 0 must measure before anything is built on them.
+
+### Typst (the default; nothing changes for existing documents)
+
+- Compiles in **20–90 ms**, incrementally. It is the only engine fast enough to
+  preview while typing.
+- Runs **in the browser** (wasm) with nothing to install; the only engine there.
+- A real scripting language: templates are programs, and Ksav's 10.6k-line
+  prelude already exists and is fenced.
+- In-process, one binary, structured diagnostics with spans. The preview,
+  click-to-jump and error lines are built on it already.
+- Modern layout primitives (grid, place, measure).
+
+### LuaLaTeX + packages
+
+- **reledmac**: several page-foot series (A–E…), each **balanced across page
+  breaks**; long notes run on; line numbers; lemmata; a critical apparatus.
+  This removes `spec.md`'s ground rule ("one page-foot series"), the thing
+  `peirush.ksav` works around today by sending both streams to the end of
+  the page side by side.
+- **reledpar**: parallel texts kept in sync chunk by chunk, on facing columns
+  or pages (original ‖ translation).
+- **bigfoot / manyfoot**: an alternative multi-series foot apparatus
+  (paragraph-style notes). *Verify* which of the two behaves better in RTL.
+- **`\parshape` and friends (`cutwin`, `shapepar`)**: paragraph shapes with a
+  hole in them. This is the primitive for Vilna-style commentary wrapped around
+  a central block (#65). *Verify.*
+- **flowfram**: chained frames, the feature
+  `decisions/2026-08-21-what-the-engine-will-not-do.md` says Typst lacks. It is
+  relevant to #43 (top/bottom independent streams). *Verify.*
+- **microtype**: character protrusion and font expansion for better justified
+  columns.
+- **Lua callbacks** on the node list: Ksav could do its own Hebrew justification
+  (letter widening, as in ktav STaM) at the engine level. *Verify; a later idea.*
+- Ecosystem: biblatex, and an answer on TeX.SE for almost anything.
+
+### ConTeXt LMTX (only if Phase 0 earns it)
+
+- **One coherent system** (LuaMetaTeX), with no package-order conflicts; built-in
+  bidi (`\setupdirections[bidi=global]`).
+- **Note classes** (`\definenote`): several independent foot series. *Verify*
+  balancing and nesting across classes.
+- **Grid typesetting**: lines on a baseline grid, so text and commentary
+  columns line up line for line. *Verify with Hebrew.*
+- **Column sets and page areas**: fixed regions of a page with their own flows,
+  a second candidate for #43 and for the gemara page. *Verify.*
+- **Small standalone distribution**: the one non-Typst engine Ksav could
+  plausibly download in one piece (§8).
+- MetaFun graphics, XML input. *Probably out of scope; recorded.*
+
+### Costs, stated plainly
+
+| | Typst | LuaLaTeX | ConTeXt |
+|---|---|---|---|
+| Preview round-trip | 20–90 ms | seconds, several passes (line numbers need reruns) | seconds, multi-pass, *measure* |
+| Browser build | yes | no | no |
+| Install | none | TeX Live / MiKTeX, or the Ksav button | ConTeXt standalone, or the Ksav button |
+| Raw Typst in the body | yes | refused or degraded (Q2) | refused or degraded (Q2) |
+| Hebrew RTL | built in | LuaLaTeX + babel/polyglossia; reledmac's RTL `\sameword` requires LuaTeX | built in, *verify with notes* |
+
+**Tectonic is out**: it is XeTeX-only, and reledmac's RTL support needs LuaTeX.
+
+---
+
+## 4. Full engine power, still only a `.ksav` (Q5)
+
+The file never stops being a `.ksav`. Full LaTeX (or ConTeXt) power comes from
+three places, smallest first:
+
+1. **The shared vocabulary.** `#הערה(זרם: "מקורות")[…]` means the same thing
+   on every engine; each engine's implementation decides how. Most documents
+   never need more.
+2. **Per-engine command implementations.** A command row may carry a body per
+   engine. Ksav's own vocabulary is the first user. A writer's custom commands
+   (`customCommands`, already in the file format) gain the same: a Typst body
+   and a LaTeX body under one name. A command with no body for the document's
+   engine is a capability gap like any other (Q2 applies).
+3. **Escape blocks.** `#לטך[…]` / `#latex[…]` (and `#קונטקסט` / `#context`) hold
+   engine source verbatim, printed only by that engine. A **preamble** (packages,
+   `\setmainfont`, reledmac setup) lives in the document's settings under that
+   engine's name, beside the existing page setup. On any other engine an escape
+   block is a gap: refused or degraded per Q2, and "degraded" here means "left
+   out, and listed".
+
+In the model, an escape block is a new node, `Foreign { engine, source }`,
+distinct from `Raw` (which is always Typst the model could not type). A
+document's Typst `Raw` nodes are, to a LaTeX emitter, exactly what a `Foreign`
+LaTeX block is to the Typst emitter: someone else's source.
+
+**Portability is a reported property, not a hope.** The compatibility report
+opens with one line: *"portable: Typst, LaTeX, ConTeXt"* or *"Typst and LaTeX
+only — line 212 (`#latex[…]`)"*. Ksav commands are the way to stay portable,
+so the palette, toolbar and writer insert only Ksav commands; escape blocks are
+inserted only when asked for by name.
+
+Switching a document's engine is changing one setting. Whatever does not carry
+over shows up in the compatibility report *before* the switch, not after.
+
+---
+
+## 5. New vocabulary the second engine makes possible
+
+Today's vocabulary was written to what Typst can do. Some intents need words
+of their own, even though Typst will approximate or refuse them:
+
+- **Balanced foot series**: a channel option on the existing `Placement::Foot`
+  (e.g. `מאוזן: true`). LaTeX: a reledmac series; Typst: today's fixed slots or
+  end-of-section, with a sentence.
+- **Line numbers** and **lemmata** (`#למה[text][note]`): critical-edition
+  features. LaTeX native; Typst refuses until #184's "line numbers are a
+  question about Ksav's engine" is answered.
+- **Parallel texts in sync**: chunk markers pairing two flows (FRONTENDS.md Q11
+  already makes them separate documents). LaTeX: reledpar; Typst: side-by-side
+  streams, unsynced.
+- **Wrapped commentary** (#65): a central block and the text that flows round
+  it. LaTeX: `\parshape`; Typst: measured knees (#65's own proposal).
+
+Each new word goes through the normal registry (`commands.rs`), with a
+description, an English alias, and a capability row per engine.
+
+---
+
+## 6. The frontend depends on the engine (Q1)
+
+In FRONTENDS.md terms (views = scope × mode, in boxes), the engine changes:
+
+- **Completion, palette and toolbar** offer what the document's engine supports.
+  Commands the engine refuses are shown greyed with the reason, never hidden
+  (FRONTENDS.md's rule: impossible combinations are refused with a sentence).
+- **Source mode** still edits the `.ksav`. Typst *code* completion (`#let`,
+  `#set`, function calls outside the vocabulary) is offered only on Typst
+  documents, because elsewhere it would produce `Raw` the engine refuses.
+- **A new read-only mode, `emitted`**: `{part:"file"}` with mode `emitted` shows
+  the generated LaTeX/ConTeXt. It is how a power user checks what an escape
+  block lands next to, and how bugs get reported.
+- **Gap marks**: a construct the engine refuses (or degrades) gets a diagnostic
+  in the writer and source boxes at its span, the same channel compile errors
+  use.
+- **Mode line** shows the engine and, for job engines, the job state
+  (`LaTeX · compiling 2/3` / `pages 4 s old`).
+
+---
+
+## 7. Preview and running jobs (Q6)
+
+**Setting: preview pages from**
+
+- **the document's engine** (default): the paged preview shows the real pages.
+  A compile starts after a typing pause, the old pages stay up meanwhile, and
+  the mode line says how old they are.
+- **a Typst draft, then the engine**: instant Typst pages while typing, replaced
+  by the engine's pages when its compile finishes. Choosing it shows a warning:
+  *"The draft is laid out by a different engine. Page breaks, note placement and
+  line numbers will change when the real pages arrive."* Only offered when the
+  document has no refused features on Typst.
+
+**The job runner** (engine crate, Rust, used by `serve`, desktop and the CLI;
+never in wasm):
+
+- Out of process: `lualatex` (via `latexmk`) or `context`, with a timeout, and
+  cancelled when a newer edit supersedes it.
+- A **persistent build directory per document**, so reruns reuse `.aux` and
+  multi-pass engines converge in one pass on small edits. Outputs are cached by
+  content hash (emitted source + preamble + fonts + engine version).
+- **Errors map back to the `.ksav`.** The emitter records a span map
+  (output line → model `Span`); log errors and SyncTeX positions go through it,
+  so the error panel and click-to-jump work as they do for Typst.
+- **Pages for the preview**: PDF → per-page images. *Phase 0 measures* the
+  candidates (a Rust PDF renderer in process, `pdftocairo`/`mutool`, or a DVI
+  route with `dvisvgm`), for speed and for Hebrew fidelity.
+- **Fonts**: the emitter points the engine at the same font files Typst uses
+  (bundled and document assets), so comparisons between engines are fair.
+
+---
+
+## 8. Getting the engines (Q3)
+
+- **Detect** first: `lualatex`, `latexmk`, `kpsewhich` on PATH, then check each
+  required package (`reledmac`, `reledpar`, `polyglossia`/`babel-hebrew`,
+  `fontspec`, …). Report exactly what is missing and the one command that
+  installs it on this system (TeX Live `tlmgr`, MiKTeX, nix).
+- Otherwise, **an "Install LaTeX for Ksav" button**, and a separate one for
+  ConTeXt. It says the size and source before starting, downloads into Ksav's
+  own data folder (TeX Live's `install-tl` with a minimal profile plus the
+  package list; the ConTeXt standalone installer), verifies checksums, and can
+  be removed from the same page. The README's "uploads nothing" stays true, and
+  its "downloads nothing" gains one honest exception: the button.
+- **Browser build**: the engine choice shows LaTeX and ConTeXt as unavailable,
+  with the reason (*"needs the desktop app or `ksav serve`"*). A LaTeX document
+  opened in the browser still opens and edits; only its pages are unavailable,
+  or come from the Typst draft if the writer allows it.
+
+---
+
+## 8a. Export: pages or source, for any engine (Q7)
+
+From one `.ksav`, Export offers each engine the document is portable to:
+
+- **PDF** from that engine (whatever the document's own engine setting says).
+- **Source**: a standalone folder that compiles without Ksav, for a publisher,
+  a typesetter or an archive. A `.tex` with Ksav's LaTeX implementation as a
+  `ksav.sty` beside it, the preamble, the fonts and the assets; the ConTeXt
+  equivalent; or a `.typ` with `ksav.typ` beside it. A `README` in the folder
+  says the one command that builds it.
+
+Exported source is generated and one-way: it is not read back. The `.ksav` stays
+the file the writer edits.
+
+---
+
+## 9. Order of work
+
+Each step is its own PR, and the earlier ones are useful alone.
+
+0. **Spike (no Ksav code; stop if it fails).** #184's five tests, hand-written,
+   in LuaLaTeX + reledmac and in ConTeXt, from the same Hebrew text. Add the §3
+   *verify* items that matter most: bigfoot vs reledmac in RTL, `\parshape`
+   wrap, ConTeXt grid and page areas. Measure compile time and passes at 10,
+   100 and 500 pages, and the PDF→preview options. Needs a `nix develop` shell
+   with TeX Live and ConTeXt. Output: `decisions/2026-xx-xx-backends-spike.md`,
+   which also decides Q4 (whether ConTeXt goes ahead).
+1. **The capability table and `Foreign` node**, with Typst as the only engine.
+   The report already says something useful ("this `Raw` would not carry to
+   another engine").
+2. **Widen the model** until every template lowers to typed nodes, keeping the
+   pages-are-the-pages proof. This overlaps with #238 option 2 (the scan and
+   note index in Rust): build that index from the model, not beside it.
+3. **LaTeX emitter + job runner + detection.** CLI first (`ksav build
+   --engine latex`), then `serve`. Golden tests on emitted source, and CI
+   compiles the templates with TeX Live from the flake. The standalone source
+   export (§8a) comes in the same step, because the CI compile *is* that
+   export built outside Ksav.
+4. **Frontend**: engine setting, compatibility report, gap marks, filtered
+   completion, `emitted` mode, preview setting with its warning.
+5. **Per-engine command bodies and the preamble**, for Ksav's vocabulary and
+   then for writers' custom commands.
+6. **The §5 vocabulary** (balanced series first, then line numbers/lemmata,
+   then parallel texts), each with Typst's approximation or refusal.
+7. **The install buttons.**
+8. **ConTeXt emitter**, only if step 0 earned it. Same model, same capability
+   table. If it needs a second model, the model has leaked LaTeX assumptions,
+   and the fix goes there.
+
+---
+
+## 10. Open questions
+
+- **Default for the Q2 policy**: refuse or degrade? *Proposed: refuse*, because
+  a silently different book is worse than a sentence.
+- **Raw Typst in a LaTeX document**: refuse/degrade only, or also try a small
+  translation for common shorthand (`*bold*`, `_x_`, `- item`)? *Proposed:* the
+  model already types Typst's shorthand where it can; what remains is code, and
+  code is refused.
+- **Mixed engines in one book**: a sefer of several files, one chapter on LaTeX?
+  *Proposed: no*; the engine is per document, and a book is one document.
+- **Is "line numbers" a Typst feature to build** (#184's residue from #80), or a
+  LaTeX-only feature? Decide after step 6 shows how much it is used.
+- **#43 and #65**: if flowfram, `\parshape` or ConTeXt page areas solve them
+  natively, do they still get a Typst implementation, or does the capability
+  table say "LaTeX only"?
+
+## Related
+
+#184 (this plan), #80 and `decisions/2026-10-02-reledmac-verified-the-claims-are-false.md`
+(what was rejected and why), #238 (the Rust index; build it from the model),
+#43 and #65 (layouts a second engine may solve), #42 (the native frontend; it
+inherits all of this), `FRONTENDS.md`, `spec.md` (the one-foot-series ground
+rule), `PLAN.md` (the frontend/backend decision point after M2).

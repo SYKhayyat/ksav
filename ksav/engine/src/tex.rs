@@ -8,11 +8,11 @@
 //! an unchanged document is the PDF already there. A build can be cancelled:
 //! the engine is a child process, and cancelling kills it.
 
+use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
-use std::borrow::Cow;
 
 use crate::assets::Assets;
 use crate::model::latex;
@@ -93,7 +93,10 @@ pub enum BuildError {
     Io(std::io::Error),
     Cancelled,
     /// The engine stopped. The log's `!` lines say why.
-    Failed { log: String, errors: Vec<String> },
+    Failed {
+        log: String,
+        errors: Vec<String>,
+    },
 }
 
 impl std::fmt::Display for BuildError {

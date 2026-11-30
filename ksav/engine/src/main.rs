@@ -184,7 +184,9 @@ fn main() -> ExitCode {
 
     match engine {
         ksav_engine::model::Engine::Typst if source_only => {
-            eprintln!("error: --source is for another engine's source; a .ksav is the Typst source");
+            eprintln!(
+                "error: --source is for another engine's source; a .ksav is the Typst source"
+            );
             return ExitCode::from(2);
         }
         ksav_engine::model::Engine::Typst => {}
@@ -319,7 +321,11 @@ fn latex(
             latex::Refused::Stop => "refuses",
             latex::Refused::Omit => "leaves out",
         };
-        eprintln!("warning: {}: LaTeX {done} {}: {why}", input.display(), gap.feature);
+        eprintln!(
+            "warning: {}: LaTeX {done} {}: {why}",
+            input.display(),
+            gap.feature
+        );
     }
     if source_only {
         // The document is named after its source; everything beside it keeps
@@ -327,12 +333,20 @@ fn latex(
         let tex_path = out_dir.join(format!("{stem}.tex"));
         let files = latex::source_files(&doc, assets, refused);
         let written = files.iter().try_for_each(|(name, bytes)| {
-            let path = if name == "document.tex" { tex_path.clone() } else { out_dir.join(name) };
+            let path = if name == "document.tex" {
+                tex_path.clone()
+            } else {
+                out_dir.join(name)
+            };
             std::fs::write(path, bytes)
         });
         return match written {
             Ok(()) => {
-                println!("✓ wrote {}, ksav.sty and {} more files", tex_path.display(), files.len() - 2);
+                println!(
+                    "✓ wrote {}, ksav.sty and {} more files",
+                    tex_path.display(),
+                    files.len() - 2
+                );
                 ExitCode::SUCCESS
             }
             Err(e) => {

@@ -118,11 +118,11 @@ impl Channels {
         let mut regions = Vec::new();
         let mut shown = Vec::new();
         declarations(body, &mut declared, &mut regions, &mut shown);
-        let declared = declared
-            .into_iter()
-            .zip('B'..='Z')
-            .collect::<Vec<_>>();
-        let kept = regions.iter().map(|r: &RegionDecl| r.name.clone()).collect();
+        let declared = declared.into_iter().zip('B'..='Z').collect::<Vec<_>>();
+        let kept = regions
+            .iter()
+            .map(|r: &RegionDecl| r.name.clone())
+            .collect();
         let mut channels = Channels {
             declared,
             regions,
@@ -136,7 +136,10 @@ impl Channels {
 
     fn decl(&self, channel: Option<&str>) -> Option<&ChannelDecl> {
         let name = channel?;
-        self.declared.iter().map(|(d, _)| d).find(|d| d.name == name)
+        self.declared
+            .iter()
+            .map(|(d, _)| d)
+            .find(|d| d.name == name)
     }
 
     /// The series a note in this channel goes into. A channel the body never
@@ -388,7 +391,11 @@ impl Writer<'_> {
     /// section, then at the end of the document, then each on a sheet of its
     /// own, which is the order Typst's `#מסמך` prints them in.
     fn kept_at_end(&mut self) {
-        for place in [Placement::SectionEnd, Placement::DocumentEnd, Placement::File] {
+        for place in [
+            Placement::SectionEnd,
+            Placement::DocumentEnd,
+            Placement::File,
+        ] {
             let regions = self
                 .channels
                 .kept
@@ -645,7 +652,11 @@ pub fn text(s: &str) -> String {
 fn label(name: &str) -> String {
     let mut key = String::from("ksav:");
     for c in name.chars() {
-        key.push(if matches!(c, '{' | '}' | '\\' | '#' | '%' | ',') { '_' } else { c });
+        key.push(if matches!(c, '{' | '}' | '\\' | '#' | '%' | ',') {
+            '_'
+        } else {
+            c
+        });
     }
     key
 }
@@ -671,22 +682,32 @@ pub fn font_files(assets: &Assets) -> Vec<(String, &[u8])> {
     let plain = |name: &str| {
         !name.is_empty()
             && !name.starts_with('.')
-            && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.')
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.')
     };
-    let mut files: Vec<(String, &[u8])> =
-        crate::BUNDLED_FONTS.iter().map(|(name, bytes)| ((*name).to_owned(), *bytes)).collect();
+    let mut files: Vec<(String, &[u8])> = crate::BUNDLED_FONTS
+        .iter()
+        .map(|(name, bytes)| ((*name).to_owned(), *bytes))
+        .collect();
     for font in &assets.fonts {
-        let name = Path::new(&font.name).file_name().and_then(|n| n.to_str()).unwrap_or_default();
+        let name = Path::new(&font.name)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or_default();
         let name = if plain(name) {
             name.to_owned()
         } else {
             // FNV-1a, not the std hasher: the name must be the same in
             // every build of Ksav, so one document exports to the same bytes.
-            let hash = font
-                .bytes
-                .iter()
-                .fold(0xcbf2_9ce4_8422_2325_u64, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
-            let ext = Path::new(name).extension().and_then(|e| e.to_str()).filter(|e| plain(e)).unwrap_or("otf");
+            let hash = font.bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, &b| {
+                (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+            });
+            let ext = Path::new(name)
+                .extension()
+                .and_then(|e| e.to_str())
+                .filter(|e| plain(e))
+                .unwrap_or("otf");
             format!("font-{hash:016x}.{ext}")
         };
         files.push((name, font.bytes.as_slice()));
@@ -706,10 +727,13 @@ pub fn font_map(files: &[(String, &[u8])]) -> String {
     use typst::text::{FontInfo, FontStyle};
     // family → [upright, bold, italic, bold italic], each (distance from the
     // weight it stands for, file).
-    let mut families: std::collections::BTreeMap<String, [Option<(u16, &str)>; 4]> = Default::default();
+    let mut families: std::collections::BTreeMap<String, [Option<(u16, &str)>; 4]> =
+        Default::default();
     for (name, bytes) in files {
         // A collection's first face only: fontspec takes a file, not an index.
-        let Some(info) = FontInfo::iter(bytes).next() else { continue };
+        let Some(info) = FontInfo::iter(bytes).next() else {
+            continue;
+        };
         let weight = info.variant.weight.to_number();
         let bold = weight >= 600;
         let italic = info.variant.style != FontStyle::Normal;
@@ -720,15 +744,21 @@ pub fn font_map(files: &[(String, &[u8])]) -> String {
             faces[slot] = Some((distance, name));
         }
     }
-    let mut out = String::from("% Written by Ksav: each font family the document can name, by file.\n");
+    let mut out =
+        String::from("% Written by Ksav: each font family the document can name, by file.\n");
     for (family, faces) in &families {
         // TeX would read these as commands; no font family needs them.
         if family.contains(['\\', '{', '}', '%', '#']) {
             continue;
         }
-        let Some((_, upright)) = faces[0] else { continue };
+        let Some((_, upright)) = faces[0] else {
+            continue;
+        };
         let mut options = String::from("Path=./");
-        for (key, face) in ["BoldFont", "ItalicFont", "BoldItalicFont"].iter().zip(&faces[1..]) {
+        for (key, face) in ["BoldFont", "ItalicFont", "BoldItalicFont"]
+            .iter()
+            .zip(&faces[1..])
+        {
             if let Some((_, file)) = face {
                 let _ = write!(options, ",{key}={file}");
             }
@@ -746,15 +776,29 @@ pub fn font_map(files: &[(String, &[u8])]) -> String {
 /// images. Names are the document's to choose, so only a name's last
 /// component is used: nothing is written outside the directory it goes to.
 #[must_use]
-pub fn source_files<'a>(doc: &Document, assets: &'a Assets, refused: Refused) -> Vec<(String, Cow<'a, [u8]>)> {
+pub fn source_files<'a>(
+    doc: &Document,
+    assets: &'a Assets,
+    refused: Refused,
+) -> Vec<(String, Cow<'a, [u8]>)> {
     let fonts = font_files(assets);
     let mut files: Vec<(String, Cow<'a, [u8]>)> = vec![
-        ("document.tex".to_owned(), Cow::Owned(emit(doc, refused).into_bytes())),
+        (
+            "document.tex".to_owned(),
+            Cow::Owned(emit(doc, refused).into_bytes()),
+        ),
         ("ksav.sty".to_owned(), Cow::Borrowed(KSAV_STY.as_bytes())),
-        (FONT_MAP.to_owned(), Cow::Owned(font_map(&fonts).into_bytes())),
+        (
+            FONT_MAP.to_owned(),
+            Cow::Owned(font_map(&fonts).into_bytes()),
+        ),
     ];
     let faces: Vec<&[u8]> = fonts.iter().map(|(_, bytes)| *bytes).collect();
-    files.extend(fonts.into_iter().map(|(name, bytes)| (name, Cow::Borrowed(bytes))));
+    files.extend(
+        fonts
+            .into_iter()
+            .map(|(name, bytes)| (name, Cow::Borrowed(bytes))),
+    );
     for file in &assets.files {
         let name = image_file(&file.name);
         if name.is_empty() {
@@ -771,7 +815,9 @@ pub fn source_files<'a>(doc: &Document, assets: &'a Assets, refused: Refused) ->
 }
 
 fn is_svg(name: &str) -> bool {
-    Path::new(name).extension().is_some_and(|e| e.eq_ignore_ascii_case("svg"))
+    Path::new(name)
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("svg"))
 }
 
 /// The name a document's image is handed to LaTeX under: its last component,
@@ -782,7 +828,10 @@ pub fn image_file(asset: &str) -> String {
         return String::new();
     };
     if is_svg(name) {
-        Path::new(name).with_extension("pdf").to_string_lossy().into_owned()
+        Path::new(name)
+            .with_extension("pdf")
+            .to_string_lossy()
+            .into_owned()
     } else {
         name.to_owned()
     }

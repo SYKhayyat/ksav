@@ -140,13 +140,15 @@
 }
 
 % --- Channels: one reledmac series each -----------------------------------
-% \ksavchannel{letter}{name}{placement}
+% \ksavchannel{letter}{name}{placement}{arrangement}
 % A channel at the end of a section, of the document, or on a sheet of its
-% own is kept (below) and needs nothing here.
-\NewDocumentCommand\ksavchannel{mmm}{
+% own is kept (below) and needs nothing here. The arrangement is reledmac's:
+% normal, twocol, threecol, or paragraph for notes run in.
+\NewDocumentCommand\ksavchannel{mmmm}{
   \str_case:nnF {#3}
     { {foot}{} {section}{} {end}{} {file}{} }
     { \PackageWarning{ksav}{channel~#2:~placement~#3~is~set~at~the~foot~for~now} }
+  \arrangementX[#1]{#4}
 }
 
 % --- Kept notes: regions and end notes ---------------------------------------

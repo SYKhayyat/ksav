@@ -41,6 +41,11 @@ pub enum Feature {
     Channel(Option<Placement>),
     /// A region declared with this placement, or with none.
     Region(Option<Placement>),
+    /// A channel set in this many columns (`טורים`).
+    NoteColumns(i64),
+    /// A setting of a channel, by its Hebrew name: one of the prelude's
+    /// `_ch_own`, other than `טורים`, which is [`Feature::NoteColumns`].
+    ChannelOption(&'static str),
     ShowRegion,
     Anchor,
     Reference,
@@ -157,6 +162,20 @@ pub fn support(engine: Engine, feature: Feature) -> Support {
                 | Placement::Body,
             )),
         ) => Approximate("set at the page foot, as a series of its own, for now (#269)"),
+        // reledmac arranges a familiar series as `normal`, `twocol`,
+        // `threecol` or `paragraph` (`BACKENDS.md` §5, step 6).
+        (Latex, F::NoteColumns(1..=3)) => Native,
+        (Latex, F::NoteColumns(_)) => {
+            Approximate("reledmac sets a series in at most three columns: it is set in three")
+        }
+        (Latex, F::ChannelOption("כותרת")) => Native,
+        (Latex, F::ChannelOption("גלישה")) => Approximate(
+            "only the run-in move reaches LaTeX, as reledmac's paragraph arrangement, \
+             and it applies to every page rather than only to a full one",
+        ),
+        (Latex, F::ChannelOption(_)) => {
+            Approximate("this channel setting is not passed to LaTeX yet")
+        }
         (_, F::Region(_)) => Approximate(
             "its notes are collected and printed where it is shown, not in a frame of its own",
         ),
@@ -346,6 +365,14 @@ impl Walk {
             }
             BlockKind::Channel(d) => {
                 self.add(Feature::Channel(d.placement), Some(d.name.clone()));
+                if d.height.is_some() {
+                    self.add(Feature::ChannelOption("גובה"), Some(d.name.clone()));
+                }
+                for opt in &d.options {
+                    if let Some(f) = channel_setting(opt) {
+                        self.add(f, Some(d.name.clone()));
+                    }
+                }
                 self.options(&d.options);
             }
             BlockKind::Region(d) => {
@@ -446,6 +473,54 @@ impl Walk {
     }
 }
 
+/// What one option of a channel asks of an engine. `None` for a name the
+/// prelude does not take: Typst refuses that one itself.
+#[must_use]
+pub fn channel_setting(opt: &super::Opt) -> Option<Feature> {
+    match (opt.name.as_str(), &opt.value) {
+        ("טורים", Value::Int(n)) => Some(Feature::NoteColumns(*n)),
+        ("טורים", Value::Auto | Value::None) => None,
+        (name, _) => channel_options()
+            .iter()
+            .find(|o| **o == name)
+            .map(|o| Feature::ChannelOption(o)),
+    }
+}
+
+/// The settings a channel takes: the prelude's `_ch_own`, read off its source
+/// so the two cannot drift.
+#[must_use]
+pub fn channel_options() -> &'static [String] {
+    static OWN: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    OWN.get_or_init(|| {
+        use typst::syntax::ast;
+        let root = crate::lang::prelude::prelude_source().root();
+        let Some(markup) = root.cast::<ast::Markup>() else {
+            return Vec::new();
+        };
+        markup
+            .exprs()
+            .find_map(|expr| match expr {
+                ast::Expr::LetBinding(b) => match (b.kind(), b.init()) {
+                    (
+                        ast::LetBindingKind::Normal(ast::Pattern::Normal(ast::Expr::Ident(name))),
+                        Some(ast::Expr::Array(own)),
+                    ) if name.as_str() == "_ch_own" => Some(
+                        own.items()
+                            .filter_map(|item| match item {
+                                ast::ArrayItem::Pos(ast::Expr::Str(s)) => Some(s.get().to_string()),
+                                _ => None,
+                            })
+                            .collect(),
+                    ),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .unwrap_or_default()
+    })
+}
+
 /// What a piece of unread Typst is, in a few words.
 #[must_use]
 pub fn describe(why: &RawWhy) -> String {
@@ -475,6 +550,8 @@ impl std::fmt::Display for Feature {
             Feature::NestedNote => write!(f, "note inside a note"),
             Feature::Channel(None) => write!(f, "channel"),
             Feature::Channel(Some(p)) => write!(f, "channel placed {}", p.hebrew()),
+            Feature::NoteColumns(n) => write!(f, "channel in {n} columns"),
+            Feature::ChannelOption(name) => write!(f, "channel setting {name}"),
             Feature::Region(None) => write!(f, "region"),
             Feature::Region(Some(p)) => write!(f, "region placed {}", p.hebrew()),
             Feature::ShowRegion => write!(f, "region shown"),

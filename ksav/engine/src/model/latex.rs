@@ -337,9 +337,28 @@ fn preamble(setup: &DocConfig, channels: &Channels) -> String {
     for (decl, letter) in &channels.declared {
         let _ = write!(p, "\\ksavchannel{{{letter}}}{{{}}}", text(&decl.name));
         let placement = decl.placement.map_or("foot", placement_key);
-        let _ = writeln!(p, "{{{placement}}}");
+        let _ = writeln!(p, "{{{placement}}}{{{}}}", arrangement(&decl.options));
     }
     p
+}
+
+/// How reledmac arranges a channel's series: its `טורים`, up to three, and
+/// otherwise run in as one paragraph when the channel's `גלישה` lists `רצף`.
+/// Typst runs a channel in only when its region is full; reledmac's paragraph
+/// arrangement is for every page, and the report says so.
+fn arrangement(options: &[Opt]) -> &'static str {
+    let get = |name: &str| options.iter().find(|o| o.name == name).map(|o| &o.value);
+    match get("טורים") {
+        Some(Value::Int(2)) => return "twocol",
+        Some(Value::Int(n)) if *n > 2 => return "threecol",
+        _ => {}
+    }
+    let run_in = |v: &Value| matches!(v, Value::Str(s) if s == "רצף");
+    match get("גלישה") {
+        Some(Value::List(moves)) if moves.iter().any(run_in) => "paragraph",
+        Some(v) if run_in(v) => "paragraph",
+        _ => "normal",
+    }
 }
 
 /// The key `ksav.sty`'s `\ksavchannel` takes for a placement.

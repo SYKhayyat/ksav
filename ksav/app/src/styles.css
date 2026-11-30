@@ -389,6 +389,15 @@ main { flex: 1; display: flex; min-height: 0; direction: ltr; }
 .pane-split[data-dir="col"] > .splitter { cursor: row-resize; }
 .splitter:hover { background: var(--accent); }
 
+/* While the separator is being dragged: no text selection, and the cursor stays a
+   resize arrow even when the pointer has left the six pixels of the bar — which
+   it does immediately, because the bar moves under it. `dragging-pane` above is
+   the same statement for a carried pane. */
+body.dragging-split { user-select: none; }
+body.dragging-split .pane-split[data-dir="row"] { cursor: col-resize; }
+body.dragging-split .pane-split[data-dir="col"] { cursor: row-resize; }
+body.dragging-split * { user-select: none !important; }
+
 /* A pane's own strip: what it is, and the controls that belong to it rather than
    to the application. The scroll link is here because it is a property of *this*
    pane, and a per-pane property in an application-wide drawer is a setting

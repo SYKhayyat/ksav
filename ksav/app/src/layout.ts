@@ -354,7 +354,7 @@ export function render() {
   // they built is worth less than no arrangement at all.
   if (!tabs.restore(settings.tabs)) {
     tabs.reset();
-    tabs.add(panes.validTree(settings.panes) ?? layouts.layoutFor(runtime.currentDoc.body));
+    tabs.add(panes.validTree(settings.panes) ?? layouts.layoutOf(runtime.currentDoc));
   }
   setPaneTree(tabs.current()!.tree);
   setFocusedPane(tabs.current()!.focusedPane);

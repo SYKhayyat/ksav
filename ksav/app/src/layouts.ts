@@ -66,3 +66,36 @@ export function layoutFor(text: string): panes.PaneNode {
 export function plainLayout(): panes.PaneNode {
   return derivedLayout(factsOf([], []));
 }
+
+/**
+ * A window as it is kept with a document: every box showing whichever document
+ * it is opened with.
+ *
+ * A box pinned to another library document names an id that means nothing in
+ * the file's folder, in git, or on the next machine — so the pin is dropped and
+ * the box shows this document's part instead, which is the reading a pin falls
+ * back to anyway.
+ */
+export function portable(tree: panes.PaneNode): panes.PaneNode {
+  if (tree.kind === "split") return { ...tree, a: portable(tree.a), b: portable(tree.b) };
+  if (tree.view.scope.doc == null) return tree;
+  const { doc: _pinned, ...scope } = tree.view.scope;
+  return { ...tree, view: { ...tree.view, scope } };
+}
+
+/** The window a document opens in: the one it was saved with, or one from its text. */
+export function layoutOf(doc: { body: string; layout?: unknown }): panes.PaneNode {
+  const kept = panes.validTree(doc.layout);
+  return kept ? panes.freshIds(kept) : layoutFor(doc.body);
+}
+
+/** A kept layout read back from its file's text; null when it is not one. */
+export function parseLayout(text: string | null): unknown {
+  if (!text) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    // silent: a layout file someone broke by hand is a layout derived from the text.
+    return null;
+  }
+}

@@ -57,4 +57,25 @@ export function run() {
     const b = panes.leaves(layouts.plainLayout()).map((l) => l.id);
     ok("every layout is built with fresh ids", a.every((id) => !b.includes(id)));
   }
+
+  {
+    // The window a document was saved with.
+    const body = panes.leaf({ scope: { part: "body" }, mode: "writer" });
+    const other = panes.leaf({ scope: { doc: "elsewhere", part: "file" }, mode: "source" }, null, {
+      link: { leader: body.id, mode: "scroll" },
+    });
+    const saved = layouts.portable(panes.splitOf("col", body, other, 0.3));
+    check("a box pinned to another library document is kept unpinned", panes.leaves(saved)[1].view, { scope: { part: "file" }, mode: "source" });
+    check("…and the rest of the window as it was", [saved.dir, saved.frac], ["col", 0.3]);
+
+    const back = layouts.layoutOf({ body: "#fnote[a]", layout: JSON.parse(JSON.stringify(saved)) });
+    check("a document opens in the window it was saved with", panes.leaves(back).map((l) => l.view.mode), ["writer", "source"]);
+    ok("…with ids of its own", panes.leaves(back).every((l) => l.id !== body.id && l.id !== other.id));
+    check("…and its links carried to them", panes.leaves(back)[1].link.leader, panes.leaves(back)[0].id);
+
+    check("one saved without a window opens in the one its text gives", boxes(layouts.layoutOf({ body: "x" })), boxes(layouts.plainLayout()));
+    check("…and so does one whose window is not a window", boxes(layouts.layoutOf({ body: "x", layout: { kind: "nonsense" } })), boxes(layouts.plainLayout()));
+    check("a layout file that is not JSON is no layout", layouts.parseLayout("{"), null);
+    check("…and no file is none", layouts.parseLayout(null), null);
+  }
 }

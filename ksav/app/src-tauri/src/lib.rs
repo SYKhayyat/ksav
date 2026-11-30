@@ -542,6 +542,71 @@ fn write_allowed(allowed: &AllowedPaths, path: &str, contents: &str) -> Result<(
     write_beside(&p, contents).map_err(|e| e.to_string())
 }
 
+// ------------------------------------------------------------- the layout file
+//
+// A document's window — which boxes, showing what, side by side or stacked — is
+// part of the document the writer made, so it travels with the file: beside
+// `sefer.ksav` lies `sefer.ksav-layout.json`, which git carries along with it.
+//
+// The webview names the *document*, never the sibling. Both commands check the
+// document against the dialog allow-list and derive the sibling path here, so
+// the one file a layout call can touch is the one next to a file the writer
+// chose — not a path the page made up.
+
+/// The layout file that belongs to a document: `.ksav` swapped for
+/// `.ksav-layout.json`, or the suffix appended to any other name.
+fn layout_path(doc: &Path) -> PathBuf {
+    let name = doc
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "document".to_string());
+    let stem = name.strip_suffix(".ksav").unwrap_or(&name);
+    doc.with_file_name(format!("{stem}.ksav-layout.json"))
+}
+
+/// Read the layout beside a chosen document: `None` when there is none.
+fn layout_read(allowed: &AllowedPaths, path: &str) -> Result<Option<String>, String> {
+    let p = PathBuf::from(path);
+    if !allowed.permits(&p) {
+        return Err(format!(
+            "{REFUSED}: refusing to read beside a path that was not chosen in a dialog: {path}"
+        ));
+    }
+    match std::fs::read_to_string(layout_path(&p)) {
+        Ok(s) => Ok(Some(s)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
+/// Write the layout beside a chosen document, atomically like the document.
+fn layout_write(allowed: &AllowedPaths, path: &str, contents: &str) -> Result<(), String> {
+    let p = PathBuf::from(path);
+    if !allowed.permits(&p) {
+        return Err(format!(
+            "{REFUSED}: refusing to write beside a path that was not chosen in a dialog: {path}"
+        ));
+    }
+    write_beside(&layout_path(&p), contents).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn ksav_layout_read(
+    allowed: tauri::State<'_, AllowedPaths>,
+    path: String,
+) -> Result<Option<String>, String> {
+    layout_read(&allowed, &path)
+}
+
+#[tauri::command]
+async fn ksav_layout_write(
+    allowed: tauri::State<'_, AllowedPaths>,
+    path: String,
+    contents: String,
+) -> Result<(), String> {
+    layout_write(&allowed, &path, &contents)
+}
+
 /// May this path be written without a dialog?
 ///
 /// Asked by `files.hasWritePermission`, which had no way to ask and therefore
@@ -1082,8 +1147,8 @@ fn note_phase(_phase: &str) {}
 /// The shell's command list, written once.
 ///
 /// The render check needs one command the page can call to report what it thinks
-/// the display scale is. Listing these eleven a second time inside a `cfg` arm to
-/// add a twelfth entry is exactly the duplication this file's header is about, so
+/// the display scale is. Listing them all a second time inside a `cfg` arm to
+/// add one more entry is exactly the duplication this file's header is about, so
 /// the extra entry is a macro argument instead — absent in a shipped build,
 /// present in the check's build, and never transcribed twice.
 macro_rules! ksav_commands {
@@ -1096,6 +1161,8 @@ macro_rules! ksav_commands {
             ksav_save_file,
             ksav_save_export,
             ksav_write_file,
+            ksav_layout_read,
+            ksav_layout_write,
             ksav_path_allowed,
             ksav_confirm_write,
             ksav_dictionary_read,
@@ -1525,6 +1592,40 @@ mod window_geometry {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_layout_lies_beside_its_document_and_only_a_chosen_one() {
+        assert_eq!(
+            layout_path(Path::new("/a/sefer.ksav")),
+            PathBuf::from("/a/sefer.ksav-layout.json")
+        );
+        assert_eq!(
+            layout_path(Path::new("/a/notes.txt")),
+            PathBuf::from("/a/notes.txt.ksav-layout.json")
+        );
+
+        let dir = std::env::temp_dir().join("ksav-layout-beside");
+        std::fs::create_dir_all(&dir).unwrap();
+        let doc = dir.join("sefer.ksav");
+        std::fs::write(&doc, "").unwrap();
+        let _ = std::fs::remove_file(layout_path(&doc));
+        let path = doc.to_str().unwrap();
+
+        let allowed = AllowedPaths::default();
+        let err = layout_write(&allowed, path, "{}").expect_err("an unchosen document is refused");
+        assert!(err.starts_with(REFUSED), "{err}");
+        assert!(layout_read(&allowed, path).unwrap_err().starts_with(REFUSED));
+        assert!(!layout_path(&doc).exists(), "a refusal writes nothing");
+
+        allowed.allow(&doc);
+        assert_eq!(layout_read(&allowed, path).unwrap(), None, "no layout yet is not an error");
+        layout_write(&allowed, path, "{\"kind\":\"leaf\"}").unwrap();
+        assert_eq!(
+            layout_read(&allowed, path).unwrap().as_deref(),
+            Some("{\"kind\":\"leaf\"}")
+        );
+        assert_eq!(std::fs::read_to_string(&doc).unwrap(), "", "the document is untouched");
+    }
 
     #[test]
     fn an_export_writes_the_bytes_it_was_given() {

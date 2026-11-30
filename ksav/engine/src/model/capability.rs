@@ -69,6 +69,15 @@ pub enum Feature {
         positional: usize,
         named: bool,
     },
+    /// A call whose body the document gives itself: a command it defines
+    /// (`#let`), or one of the vocabulary whose LaTeX body it replaces. Each
+    /// engine prints it through the body the document gives that engine:
+    /// LaTeX's is the `\ksavdefine` in one of its `#לטך` blocks, if any.
+    Own {
+        latex: Option<super::latex::Body>,
+        positional: usize,
+        named: bool,
+    },
     /// An argument value of this shape, in a call.
     Argument(ArgShape),
     /// Typst the model could not type.
@@ -145,6 +154,29 @@ pub fn support(engine: Engine, feature: Feature) -> Support {
             _ => Native,
         },
         (Context, F::Signature { .. }) => Native,
+        (Latex, F::Own { latex: None, .. }) => Refused(
+            "no LaTeX body for this command of the document's; give it one with \\ksavdefine in a #לטך block",
+        ),
+        (
+            Latex,
+            F::Own {
+                latex: Some(b),
+                positional,
+                ..
+            },
+        ) if b.positional != positional => {
+            Refused("the document's LaTeX body for it takes another number of arguments")
+        }
+        (
+            Latex,
+            F::Own {
+                latex: Some(b),
+                named: true,
+                ..
+            },
+        ) if !b.named => Refused("the document's LaTeX body for it takes no named arguments"),
+        (Latex, F::Own { .. }) => Native,
+        (Context, F::Own { .. }) => Refused("no ConTeXt body for this command of the document's"),
         (_, F::Argument(ArgShape::List | ArgShape::Map)) => {
             Refused("a list or a dictionary as an argument has no TeX form yet")
         }
@@ -328,26 +360,67 @@ pub fn portable(body: &Flow) -> Vec<Engine> {
 /// Every feature a body uses, in order, with the top-level block it is in.
 #[must_use]
 pub fn uses(body: &Flow) -> Vec<(Feature, Span, Option<String>)> {
+    let own = own_bodies(body);
+    walk(body, &own.latex).out
+}
+
+/// The bodies a document gives commands for engines other than Typst.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct OwnBodies {
+    /// Every LaTeX escape block that declares a body (`\ksavdefine{…}`), in
+    /// order. The LaTeX writer moves them into the preamble, so a body is
+    /// declared before any call to it.
+    pub latex_sources: Vec<String>,
+    /// The bodies they declare, by command name. A later one wins, as in TeX.
+    pub latex: std::collections::BTreeMap<String, super::latex::Body>,
+}
+
+/// What [`OwnBodies`] a document declares.
+#[must_use]
+pub fn own_bodies(body: &Flow) -> OwnBodies {
+    let mut out = OwnBodies {
+        latex_sources: walk(body, &std::collections::BTreeMap::new()).latex,
+        ..OwnBodies::default()
+    };
+    out.latex_sources.retain(|s| super::latex::declares(s));
+    for source in &out.latex_sources {
+        for (name, b) in super::latex::declared(source) {
+            out.latex.insert(name.to_string(), b);
+        }
+    }
+    out
+}
+
+fn walk<'a>(
+    body: &Flow,
+    own: &'a std::collections::BTreeMap<String, super::latex::Body>,
+) -> Walk<'a> {
     let mut walk = Walk {
         out: Vec::new(),
         span: Span::default(),
         notes: 0,
+        own,
+        latex: Vec::new(),
     };
     for block in &body.blocks {
         walk.span = block.span;
         walk.block(&block.kind);
     }
-    walk.out
+    walk
 }
 
-struct Walk {
+struct Walk<'a> {
     out: Vec<(Feature, Span, Option<String>)>,
     span: Span,
     /// How many notes deep the walk is.
     notes: usize,
+    /// The document's own LaTeX bodies.
+    own: &'a std::collections::BTreeMap<String, super::latex::Body>,
+    /// The source of every LaTeX escape block, in order.
+    latex: Vec<String>,
 }
 
-impl Walk {
+impl Walk<'_> {
     fn add(&mut self, feature: Feature, detail: Option<String>) {
         self.out.push((feature, self.span, detail));
     }
@@ -414,6 +487,18 @@ impl Walk {
                 self.add(Feature::ShowRegion, Some(s.name.clone()));
                 self.options(&s.options);
             }
+            // A definition prints nothing; its calls are what each engine
+            // needs a body for.
+            BlockKind::Define(d) => {
+                for p in &d.params {
+                    if let super::Param::Named {
+                        default: Some(v), ..
+                    } = p
+                    {
+                        self.value(v);
+                    }
+                }
+            }
             BlockKind::Raw(raw) => self.add(Feature::TypstSource, Some(describe(&raw.why))),
         }
     }
@@ -449,28 +534,27 @@ impl Walk {
                     self.add(Feature::Image, Some(i.asset.clone()));
                     self.options(&i.options);
                 }
-                Inline::Foreign(f) => self.add(Feature::Foreign(f.engine), None),
+                Inline::Foreign(f) => {
+                    if f.engine == Engine::Latex {
+                        self.latex.push(f.source.clone());
+                    }
+                    self.add(Feature::Foreign(f.engine), None);
+                }
                 Inline::Call(c) => {
-                    self.add(Feature::Command(c.command), None);
                     let (positional, named) = c
                         .args
                         .as_ref()
                         .map_or((0, false), |a| (a.positional.len(), !a.named.is_empty()));
-                    self.add(
-                        Feature::Signature {
-                            command: c.command,
-                            positional,
-                            named,
-                        },
-                        None,
-                    );
+                    for feature in call_features(c, self.own, positional, named) {
+                        self.add(feature, Some(format!("#{}", c.command.name())));
+                    }
                     if let Some(args) = &c.args {
                         let values = args
                             .positional
                             .iter()
                             .chain(args.named.iter().map(|o| &o.value));
                         for v in values {
-                            self.argument(c.command, v);
+                            self.argument(c.command.name(), v);
                             self.value(v);
                         }
                     }
@@ -481,7 +565,7 @@ impl Walk {
     }
 
     /// The shape of one argument of a call, when not every engine writes it.
-    fn argument(&mut self, command: &'static str, value: &Value) {
+    fn argument(&mut self, command: &str, value: &Value) {
         if let Some(shape) = arg_shape(value) {
             self.add(Feature::Argument(shape), Some(format!("#{command}")));
         }
@@ -647,12 +731,39 @@ impl std::fmt::Display for Feature {
                 }
                 Ok(())
             }
+            Feature::Own { .. } => write!(f, "the document's own command"),
             Feature::Argument(ArgShape::List) => write!(f, "a list argument"),
             Feature::Argument(ArgShape::Map) => write!(f, "a dictionary argument"),
             Feature::Argument(ArgShape::Fraction) => write!(f, "a fraction argument"),
             Feature::Argument(ArgShape::Angle) => write!(f, "an angle argument"),
             Feature::TypstSource => write!(f, "Typst source"),
         }
+    }
+}
+
+/// What a call asks of an engine, before its arguments: a vocabulary command
+/// and its signature, or a body the document gives it ([`Feature::Own`]).
+#[must_use]
+pub fn call_features(
+    c: &super::Call,
+    own: &std::collections::BTreeMap<String, super::latex::Body>,
+    positional: usize,
+    named: bool,
+) -> Vec<Feature> {
+    match &c.command {
+        super::Command::Vocab(name) if !own.contains_key(*name) => vec![
+            Feature::Command(name),
+            Feature::Signature {
+                command: name,
+                positional,
+                named,
+            },
+        ],
+        command => vec![Feature::Own {
+            latex: own.get(command.name()).copied(),
+            positional,
+            named,
+        }],
     }
 }
 

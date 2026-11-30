@@ -661,10 +661,12 @@ fn what_the_model_cannot_hold_is_kept_whole_and_says_why() {
 }
 
 /// `#let הדגשה = …` makes `#הדגשה` the writer's own command. Typed, it would
-/// be written back under a name that now means something else.
+/// be written back under a name that now means something else. (A definition
+/// with parameters is a `Define`, and its calls are typed as the writer's:
+/// that is `a_documents_own_command_is_a_definition_and_its_calls_are_typed`.)
 #[test]
 fn a_command_the_document_redefines_is_not_typed() {
-    let body = "#let הדגשה(x) = [«#x»]\n#הדגשה[א] #bold[ב] #נטוי[ג]";
+    let body = "#let הדגשה = emph\n#הדגשה[א] #bold[ב] #נטוי[ג]";
     let census = Census::of(&model::lower(body));
     assert_eq!(
         census.raw.get(&RawWhy::Rebound("הדגשה".to_string())),
@@ -1878,7 +1880,7 @@ fn a_prelude_command_is_a_call() {
     assert_eq!(
         call("א #קו_מפריד ב"),
         vec![Call {
-            command: "קו_מפריד",
+            command: ksav_engine::model::Command::Vocab("קו_מפריד"),
             args: None
         }]
     );
@@ -2073,5 +2075,36 @@ fn every_prelude_function_is_a_call() {
         let census = Census::of(&flow);
         assert_eq!(census.raw_nodes(), 0, "{body}: {:?}", census.raw);
         same_pages(body, body, &DocConfig::default(), &Assets::default());
+    }
+}
+
+/// A top-level `#let` of a function with plain parameters is a definition
+/// the model holds, and calls after it are typed; Typst gets it back as
+/// written.
+#[test]
+fn a_documents_own_command_is_a_definition_and_its_calls_are_typed() {
+    use ksav_engine::model::{lower, BlockKind, Param};
+    let source = "#let שלי(גוף, צבע: \"אדום\") = text(fill: red)[#גוף]\n\nפסקה #שלי[שלום].\n";
+    let flow = lower(source);
+    let BlockKind::Define(d) = &flow.blocks[0].kind else {
+        panic!("{:?}", flow.blocks[0].kind)
+    };
+    assert_eq!(d.name, "שלי");
+    assert_eq!(d.params.len(), 2);
+    assert_eq!(d.params[0], Param::Positional("גוף".into()));
+    assert!(matches!(&d.params[1], Param::Named { name, default: Some(_) } if name == "צבע"));
+    let calls = format!("{:?}", flow.blocks[1]);
+    assert!(calls.contains("Own(\"שלי\")"), "{calls}");
+    assert!(!calls.contains("Raw"), "{calls}");
+    reads_back("a document's own command", source);
+
+    // A call before the definition, or to a name bound twice, stays Typst.
+    for source in [
+        "פסקה #שלי[שלום].\n\n#let שלי(גוף) = [#גוף]\n",
+        "#let שלי(גוף) = [#גוף]\n\n#let שלי(גוף) = [#גוף]\n\nפסקה #שלי[שלום].\n",
+    ] {
+        let flow = lower(source);
+        let all = format!("{flow:?}");
+        assert!(!all.contains("Own(\"שלי\")"), "{all}");
     }
 }

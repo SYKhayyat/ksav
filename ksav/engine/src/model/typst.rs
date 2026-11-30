@@ -29,8 +29,8 @@ use std::collections::HashSet;
 
 use super::vocab;
 use super::{
-    Block, BlockKind, Call, Document, Flow, Gap, Inline, ListEntry, Measure, Opt, Raw, RawShape,
-    Unit, Value,
+    Block, BlockKind, Call, Define, Document, Flow, Gap, Inline, ListEntry, Measure, Opt, Raw,
+    RawShape, Unit, Value,
 };
 use crate::assets::Assets;
 use crate::escape;
@@ -186,14 +186,19 @@ impl Writer {
                 self.open_line = false;
             }
             match &block.kind {
-                BlockKind::Raw(raw) if raw.shape == RawShape::Statement => {
+                BlockKind::Raw(Raw {
+                    source,
+                    shape: RawShape::Statement,
+                    ..
+                })
+                | BlockKind::Define(Define { source, .. }) => {
                     // A statement is ended by a `;` or by its line, and its
                     // line end is the one line end that is not a space. So it
                     // is what goes between a statement and something standing
                     // directly against it, which may be markup that has to
                     // start a line.
                     let against = flow.blocks.get(i + 1).is_some_and(|b| b.gap == Gap::None);
-                    self.push(&raw.source);
+                    self.push(source);
                     self.push(if against { "\n" } else { ";" });
                     self.after = After::Nothing;
                 }
@@ -321,6 +326,12 @@ impl Writer {
                 );
             }
             BlockKind::Raw(raw) => self.raw(raw),
+            // Written where statements are, in `flow`.
+            BlockKind::Define(d) => {
+                self.push(&d.source);
+                self.push(";");
+                self.after = After::Nothing;
+            }
         }
     }
 
@@ -446,7 +457,7 @@ impl Writer {
     /// in them.
     fn command(&mut self, c: &Call) {
         self.hash();
-        self.push(c.command);
+        self.push(c.command.name());
         let Some(args) = &c.args else {
             self.after = After::Bare;
             return;

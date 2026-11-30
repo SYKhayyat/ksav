@@ -4,16 +4,16 @@
 //! where a call ends or what is a string. What it decides is only which of the
 //! things Typst found the model has a typed node for.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use typst::syntax::ast;
 use typst::syntax::{LinkedNode, SyntaxKind, SyntaxNode};
 
-use super::vocab::{self, Entry, Spelled};
+use super::vocab::{self, Entry};
 use super::{
-    Anchor, Block, BlockKind, Call, ChannelDecl, Comment, Flow, Foreign, Gap, Heading, Image,
-    Inline, List, ListEntry, Marked, Measure, Note, Opt, Placement, Raw, RawShape, RawWhy,
-    Reference, RegionDecl, ShowRegion, Span, Unit, Value,
+    Anchor, Block, BlockKind, Call, ChannelDecl, Command, Comment, Define, Flow, Foreign, Gap,
+    Heading, Image, Inline, List, ListEntry, Marked, Measure, Note, Opt, Param, Placement, Raw,
+    RawShape, RawWhy, Reference, RegionDecl, ShowRegion, Span, Unit, Value,
 };
 
 /// Read a body into the model. Total: any text at all comes back as a flow,
@@ -36,9 +36,15 @@ pub fn lower(source: &str) -> Flow {
             RawWhy::Markup("a line ended by a ] that closes nothing"),
         );
     }
+    let rebound = Rebound::in_tree(&root);
+    let own = match rebound {
+        Rebound::Everything => HashMap::new(),
+        Rebound::Names(_) => own_commands(&LinkedNode::new(&root)),
+    };
     let cx = Cx {
         source,
-        rebound: Rebound::in_tree(&root),
+        rebound,
+        own,
     };
     let flow = cx.flow(&LinkedNode::new(&root));
     if !super::typst::measured_alike(source, &super::typst::emit(&flow)) {
@@ -318,6 +324,57 @@ impl<'a> Args<'a> {
 struct Cx<'s> {
     source: &'s str,
     rebound: Rebound,
+    /// The document's own commands, each with where its definition ends.
+    own: HashMap<String, usize>,
+}
+
+/// The commands a document defines for itself: a `#let name(…) = …` at its
+/// top level whose parameters are plain names, and which is the only binding
+/// of its name anywhere in the document. Typst scopes are narrower than the
+/// document, so a name bound twice is left to Typst ([`RawWhy::Rebound`]).
+/// Each maps to where its definition ends: a call before that calls whatever
+/// the name meant before it.
+fn own_commands(root: &LinkedNode) -> HashMap<String, usize> {
+    fn count(node: &SyntaxNode, counts: &mut HashMap<String, usize>) {
+        if let Some(binding) = node.cast::<ast::LetBinding>() {
+            for ident in binding.kind().bindings() {
+                *counts.entry(ident.as_str().to_string()).or_default() += 1;
+            }
+        }
+        node.children().for_each(|child| count(child, counts));
+    }
+    let mut counts = HashMap::new();
+    count(root.get(), &mut counts);
+    root.children()
+        .filter(|node| node.kind() == SyntaxKind::LetBinding)
+        .filter_map(|node| Some((definition(&node)?.0, node.range().end)))
+        .filter(|(name, _)| counts.get(name) == Some(&1))
+        .collect()
+}
+
+/// A `let name(…) = …` with plain parameters: its name, its closure's
+/// parameter nodes.
+fn definition<'a>(binding: &LinkedNode<'a>) -> Option<(String, Vec<LinkedNode<'a>>)> {
+    let closure = binding
+        .children()
+        .find(|c| c.kind() == SyntaxKind::Closure)?;
+    let name = closure
+        .children()
+        .find(|c| c.kind() == SyntaxKind::Ident)?
+        .leaf_text()
+        .to_string();
+    let params: Vec<LinkedNode> = closure
+        .children()
+        .find(|c| c.kind() == SyntaxKind::Params)?
+        .children()
+        .filter(|c| !is_punctuation(c.kind()) && !c.kind().is_trivia())
+        .collect();
+    let plain = params.iter().all(|p| match p.kind() {
+        SyntaxKind::Ident => true,
+        SyntaxKind::Named => p.cast::<ast::Named>().is_some(),
+        _ => false,
+    });
+    plain.then_some((name, params))
 }
 
 fn span_of(node: &LinkedNode) -> Span {
@@ -581,7 +638,10 @@ impl Cx<'_> {
             SyntaxKind::Ident => self
                 .bare(expr.leaf_text())
                 .map_or_else(expression, Lowered::Inline),
-            SyntaxKind::LetBinding => statement("let"),
+            SyntaxKind::LetBinding => match self.define(expr, hash) {
+                Some(define) => Lowered::Block(BlockKind::Define(define)),
+                None => statement("let"),
+            },
             SyntaxKind::SetRule => statement("set"),
             SyntaxKind::ShowRule => statement("show"),
             SyntaxKind::ModuleImport => statement("import"),
@@ -597,6 +657,57 @@ impl Cx<'_> {
         }
     }
 
+    /// One of the document's own command definitions, or nothing for any
+    /// other `let`.
+    fn define(&self, binding: &LinkedNode, hash: usize) -> Option<Define> {
+        let (name, nodes) = definition(binding)?;
+        if self.own.get(&name) != Some(&binding.range().end) {
+            return None;
+        }
+        let params = nodes
+            .iter()
+            .map(|node| match node.cast::<ast::Named>() {
+                None => Param::Positional(node.leaf_text().to_string()),
+                Some(named) => Param::Named {
+                    name: named.name().as_str().to_string(),
+                    default: node
+                        .children()
+                        .filter(|c| !is_punctuation(c.kind()) && !c.kind().is_trivia())
+                        .nth(1)
+                        .and_then(|value| self.value(&value)),
+                },
+            })
+            .collect();
+        Some(Define {
+            name,
+            params,
+            source: self.source[hash..binding.range().end].to_string(),
+        })
+    }
+
+    /// A call to one of the document's own commands, with literal arguments.
+    fn own_call(&self, call: &LinkedNode, written: String) -> Result<Lowered, RawWhy> {
+        let refuse = |what: &str| RawWhy::Argument {
+            command: written.clone(),
+            what: what.to_string(),
+        };
+        let args = self
+            .args(call, |name| name.to_string())
+            .map_err(|what| refuse(&what))?;
+        let mut positional = Vec::new();
+        for node in &args.positional {
+            positional.push(
+                self.value(node)
+                    .ok_or_else(|| refuse("an argument that is not a plain value"))?,
+            );
+        }
+        let named = self.options(args).map_err(|what| refuse(&what))?;
+        Ok(Lowered::Inline(Inline::Call(Call {
+            command: Command::Own(written.clone()),
+            args: Some(super::Args { positional, named }),
+        })))
+    }
+
     /// A bare command name, as a [`Call`] without arguments — or the reason it
     /// cannot be one.
     fn bare(&self, written: &str) -> Result<Inline, RawWhy> {
@@ -610,7 +721,7 @@ impl Cx<'_> {
             return Err(unread());
         }
         Ok(Inline::Call(Call {
-            command: spelled.hebrew,
+            command: Command::Vocab(spelled.hebrew),
             args: None,
         }))
     }
@@ -638,6 +749,13 @@ impl Cx<'_> {
             .filter(|c| c.kind() == SyntaxKind::Ident)
             .ok_or(RawWhy::Code("call"))?;
         let written = callee.leaf_text().to_string();
+        if self
+            .own
+            .get(&written)
+            .is_some_and(|&end| call.offset() >= end)
+        {
+            return self.own_call(call, written);
+        }
         let spelled = vocab::spelled(&written).ok_or_else(|| RawWhy::Command(written.clone()))?;
         if self.rebound.holds(&written) || self.rebound.holds(spelled.hebrew) {
             return Err(RawWhy::Rebound(written));
@@ -646,7 +764,9 @@ impl Cx<'_> {
             command: spelled.hebrew.to_string(),
             what: what.to_string(),
         };
-        let mut args = self.args(call, &spelled).map_err(|what| refuse(&what))?;
+        let mut args = self
+            .args(call, |name| spelled.parameter(name))
+            .map_err(|what| refuse(&what))?;
 
         let lowered = match spelled.entry {
             Entry::Mark(mark) => {
@@ -777,7 +897,7 @@ impl Cx<'_> {
                     );
                 }
                 Lowered::Inline(Inline::Call(Call {
-                    command: spelled.hebrew,
+                    command: Command::Vocab(spelled.hebrew),
                     args: Some(super::Args {
                         positional,
                         named: self.options(args).map_err(|what| refuse(&what))?,
@@ -789,7 +909,11 @@ impl Cx<'_> {
     }
 
     /// A call's arguments, or what about them the model cannot hold.
-    fn args<'a>(&self, call: &LinkedNode<'a>, spelled: &Spelled) -> Result<Args<'a>, String> {
+    fn args<'a>(
+        &self,
+        call: &LinkedNode<'a>,
+        parameter: impl Fn(&str) -> String,
+    ) -> Result<Args<'a>, String> {
         let mut out = Args {
             setting_first: false,
             positional: Vec::new(),
@@ -813,7 +937,7 @@ impl Cx<'_> {
                     else {
                         return Err("a setting that does not read as name: value".to_string());
                     };
-                    let name = spelled.parameter(name.leaf_text());
+                    let name = parameter(name.leaf_text());
                     if out.named.iter().any(|(n, _)| *n == name) {
                         return Err(format!("{name} is given twice"));
                     }

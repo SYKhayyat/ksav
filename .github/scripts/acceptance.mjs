@@ -747,7 +747,22 @@ async function main() {
     // and could in principle be decided differently.
     const all = page.locator(selector);
     if ((await all.count()) === 0) return { found: false, count: 0 };
+    // **A node the page has just replaced is not a measurement.** Pressing a
+    // pane button opens the pane and the chrome redraws a moment later; a
+    // measure that resolves the old button and reads it after the redraw gets
+    // what Chrome answers for a detached node — a 0×0 box at 0,0 and empty
+    // computed styles — and reported #256's step 9 as a button nobody could
+    // see. Resolve again until the node read is one still in the document.
+    for (let tries = 0; ; tries++) {
+      const m = await measureOnce(all);
+      if (m.connected || tries >= 20) return m;
+      await page.waitForTimeout(100);
+    }
+  }
+
+  async function measureOnce(all) {
     const count = await all.count();
+    if (count === 0) return { found: false, count: 0 };
     return await all.first().evaluate((el, n) => {
       /** `div#help-panel.drawer`, enough to find it in a stylesheet. */
       const name = (n) =>
@@ -783,6 +798,7 @@ async function main() {
       const vh = window.innerHeight;
       return {
         found: true,
+        connected: el.isConnected,
         count: n,
         what: name(el),
         w: Math.round(r.width),

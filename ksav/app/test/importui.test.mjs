@@ -97,6 +97,22 @@ const DISARM = () => {
   if (proto.__ksavOriginal) proto.click = proto.__ksavOriginal;
 };
 
+/** A file the open picker answers with, standing in for the system dialog. */
+const ARM_OPEN = ({ name, text }) => {
+  window.showOpenFilePicker = async () => [
+    {
+      kind: "file",
+      name,
+      getFile: async () => new File([text], name, { type: "text/plain" }),
+    },
+  ];
+};
+
+/** Put the picker back the way a dismissed dialog leaves it. */
+const DISARM_OPEN = () => {
+  window.showOpenFilePicker = () => Promise.reject(new DOMException("test", "AbortError"));
+};
+
 /** Everything this file judges, read out of the window in one go. */
 const READ = () => ({
   status: document.getElementById("status")?.textContent ?? "",
@@ -158,6 +174,16 @@ async function importVia(page, label, arm) {
   await page.locator(".menu-item", { hasText: label }).first().click();
   const seen = await settle(page);
   await page.evaluate(DISARM);
+  return seen;
+}
+
+async function openVia(page, file) {
+  await page.evaluate(ARM_OPEN, file);
+  if (await page.locator('#shell-menubar[data-folded="folded"]').count()) await page.click(".shell-menu-btn");
+  await page.click('.menu[data-menu="file"] .menu-btn');
+  await page.locator(".menu-item", { hasText: "פתיחה" }).first().click();
+  const seen = await settle(page);
+  await page.evaluate(DISARM_OPEN);
   return seen;
 }
 
@@ -320,6 +346,46 @@ export async function run() {
       `${beforeCancel.status} → ${cancelled.status}`,
     );
     check("the document is untouched by a cancel", cancelled.text, beforeCancel.text);
+
+    // -------------------------------------------------- Open on a file that is
+    // an import, not a document
+    //
+    // The UAT report: *"I tried import from org"* — and what the writer actually
+    // did, on the machine it was reported from, was **Open** on a `.org`. The
+    // file's own text became the document, the compiler refused its `[` at line
+    // 26, and the preview went empty, so the application looked like it had
+    // opened "the org mode doc" and nothing else. `importDoorFor` is the fix;
+    // this is the door it is about.
+    const beforeOpen = await page.evaluate(READ);
+    const orgOpen = await openVia(page, {
+      name: "רשימות.org",
+      text: "- סעיף ראשון\n- סעיף שני עם סוגר [fn:1]\n\n[fn:1] הערה\n",
+    });
+    notOk("opening a .org does not crash", orgOpen.crash);
+    ok(
+      "and it says the file is an import rather than a document",
+      orgOpen.status.includes("ייבוא מ־Org"),
+      orgOpen.status,
+    );
+    check("and nothing was opened in its place", orgOpen.text, beforeOpen.text);
+
+    // A `.docx` is the other import, and the other trap: it is not UTF-8, so on
+    // the desktop the read fails before any of this. Same sentence either way.
+    const wordOpen = await openVia(page, { name: "מכתב.docx", text: "PK\u0003\u0004" });
+    notOk("opening a .docx does not crash", wordOpen.crash);
+    ok(
+      "and it names the Word import too",
+      wordOpen.status.includes("ייבוא מ־Word"),
+      wordOpen.status,
+    );
+
+    // And the door that must still work: a `.ksav` is a document.
+    const real = await openVia(page, {
+      name: "מסמך.ksav",
+      text: "#שער[כותרת אמיתית]\n\nגוף המסמך.\n",
+    });
+    notOk("opening a .ksav does not crash", real.crash);
+    ok("and its words are on the page", real.text.includes("גוף המסמך"), real.text.slice(0, 80));
   } finally {
     await close();
   }

@@ -868,6 +868,10 @@ export const HE: Dict = {
   importOrg: "ייבוא מ־Org (.org)…",
   importing: "מייבא…",
   importFailed: "הייבוא נכשל",
+  openFailed: "לא ניתן היה לקרוא את הקובץ",
+  openIsAnImport:
+    "זהו קובץ שכתב מייבא ולא פותח — המסמך היה נפתח כטקסט של עצמו, והתצוגה המקדימה הייתה נכשלת.",
+  openUseInstead: "השתמשו ב",
   imported: "יובא: {0}",
   importedWithGaps: "יובא: {0} — לא עברו: {1}",
   saveAsTemplate: "שמור כתבנית",

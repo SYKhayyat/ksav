@@ -843,6 +843,10 @@ export const EN: Dict = {
   importOrg: "Import from Org (.org)…",
   importing: "Importing…",
   importFailed: "The import failed",
+  openFailed: "That file could not be read",
+  openIsAnImport:
+    "This is a file Ksav imports rather than opens — the document would arrive as its own text, and the preview would fail.",
+  openUseInstead: "Use",
   imported: "Imported {0}",
   importedWithGaps: "Imported {0} — did not come across: {1}",
   saveAsTemplate: "Save as template",

@@ -1614,17 +1614,27 @@ mod tests {
         let allowed = AllowedPaths::default();
         let err = layout_write(&allowed, path, "{}").expect_err("an unchosen document is refused");
         assert!(err.starts_with(REFUSED), "{err}");
-        assert!(layout_read(&allowed, path).unwrap_err().starts_with(REFUSED));
+        assert!(layout_read(&allowed, path)
+            .unwrap_err()
+            .starts_with(REFUSED));
         assert!(!layout_path(&doc).exists(), "a refusal writes nothing");
 
         allowed.allow(&doc);
-        assert_eq!(layout_read(&allowed, path).unwrap(), None, "no layout yet is not an error");
+        assert_eq!(
+            layout_read(&allowed, path).unwrap(),
+            None,
+            "no layout yet is not an error"
+        );
         layout_write(&allowed, path, "{\"kind\":\"leaf\"}").unwrap();
         assert_eq!(
             layout_read(&allowed, path).unwrap().as_deref(),
             Some("{\"kind\":\"leaf\"}")
         );
-        assert_eq!(std::fs::read_to_string(&doc).unwrap(), "", "the document is untouched");
+        assert_eq!(
+            std::fs::read_to_string(&doc).unwrap(),
+            "",
+            "the document is untouched"
+        );
     }
 
     #[test]

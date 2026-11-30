@@ -160,6 +160,7 @@ supersede an earlier one without rewriting it.
 | 2026-10-11 | [the-editor-scan-is-the-seam](2026-10-11-the-editor-scan-is-the-seam.md) |
 | 2026-10-13 | [a-scan-belongs-to-its-text](2026-10-13-a-scan-belongs-to-its-text.md) |
 | 2026-10-13 | [i18n-data-lives-apart](2026-10-13-i18n-data-lives-apart.md) |
+| 2026-11-30 | [the-table-was-wrong-not-the-keycap](2026-11-30-the-table-was-wrong-not-the-keycap.md) |
 
 The index is intentionally only a map: the linked file is the durable reasoning.
 The two whole-repository reports that had been retained as tool output are

@@ -38,6 +38,7 @@
 \RequirePackage{lua-ul}
 \RequirePackage[hidelinks]{hyperref}
 \RequirePackage{tcolorbox} % the block commands' boxes
+\RequirePackage{wrapfig} % ברך's knee
 \tcbuselibrary{skins}
 \ExpandArgs{e}\PassOptionsToPackage{series={\g__ksav_series_str},noend}{reledmac}
 \RequirePackage{reledmac}
@@ -444,6 +445,45 @@
 \ksavdefine{מעבר_פסקה}{}{ \par }
 % Typst's colbreak: the next column, or in one column the next page.
 \ksavdefine{מעבר_טור}{}{ \newpage }
+% A knee (ברך): the text runs beside its neighbour, רוחב wide, and on at full
+% width under it. Typst measures the prefix that fits; wrapfig wraps line by
+% line, which is the same page. Its sides are physical and babel's bidi
+% mirrors them, so under right-to-left {r} is the left, where Typst's grid
+% puts the neighbour. A text shorter than the neighbour still clears it:
+% the lines wrapfig has left to wrap are skipped, as Typst's grid row is.
+\tl_new:N \l__ksav_knee_width_tl
+\tl_new:N \l__ksav_knee_gap_tl
+\tl_new:N \l__ksav_knee_height_tl
+\keys_define:nn {ksav/knee}
+  {
+    רוחב .tl_set:N = \l__ksav_knee_width_tl,
+    מרווח .tl_set:N = \l__ksav_knee_gap_tl,
+    גובה .tl_set:N = \l__ksav_knee_height_tl,
+  }
+\ksavdefine{ברך}{O{}+m+m}{
+  \par \group_begin:
+    \keys_set:nn {ksav/knee} {רוחב=0.4\linewidth, מרווח=8bp, גובה=, #1}
+    \dim_set:Nn \l_tmpa_dim
+      { \linewidth - (\l__ksav_knee_width_tl) - (\l__ksav_knee_gap_tl) }
+    \setlength\columnsep{\l__ksav_knee_gap_tl}
+    \setlength\intextsep{0pt}
+    \tl_if_empty:NTF \l__ksav_knee_height_tl
+      { \tl_clear:N \l_tmpb_tl }
+      {
+        \tl_set:Ne \l_tmpb_tl
+          { [ \fp_eval:n { ceil( \dim_to_fp:n {\l__ksav_knee_height_tl}
+              / \dim_to_fp:n {\baselineskip} ) } ] }
+      }
+    \int_compare:nNnTF {\pardirection} = {1}
+      { \tl_set:Nn \l_tmpa_tl {r} } { \tl_set:Nn \l_tmpa_tl {l} }
+    \use:e { \exp_not:N \begin{wrapfigure} \l_tmpb_tl {\l_tmpa_tl} {\dim_use:N \l_tmpa_dim} }
+      \noindent #3
+    \end{wrapfigure}
+    \noindent #2 \par
+    \int_compare:nNnT {\value{WF@wrappedlines}} > {1}
+      { \skip_vertical:n { \baselineskip * (\value{WF@wrappedlines} - 1) } }
+    \WFclear
+  \group_end: \par }
 
 \ExplSyntaxOff
 

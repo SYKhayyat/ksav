@@ -40,6 +40,7 @@ pub const PACKAGES: &[&str] = &[
     "xargs.sty",
     "suffix.sty",
     "tcolorbox.sty",
+    "wrapfig.sty",
 ];
 
 /// A TeX installation, as far as a LaTeX build needs one.

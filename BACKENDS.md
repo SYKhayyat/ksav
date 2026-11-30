@@ -199,6 +199,11 @@ of their own, even though Typst will approximate or refuse them:
   streams, unsynced.
 - **Wrapped commentary** (#65): a central block and the text that flows round
   it. LaTeX: `\parshape`; Typst: measured knees (#65's own proposal).
+  **Done for one knee (step 6d):** `ברך` has a LaTeX body in `ksav.sty` that
+  sets the text beside its neighbour with wrapfig, line by line, and clears a
+  neighbour taller than the text. That is the page Typst's grid makes. The
+  neighbour sits on the reading side's far edge, as in Typst. A central block
+  with text on both sides (Vilna) is still `\parshape` work for later.
 
 Each new word goes through the normal registry (`commands.rs`), with a
 description, an English alias, and a capability row per engine.

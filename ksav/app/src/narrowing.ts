@@ -177,6 +177,30 @@ export function notesSpan(doc: string, scope: Scope, caret: number | null = null
   return span;
 }
 
+/**
+ * Does a box of notes show a body that lies inside `[from, to]`?
+ *
+ * The writer's drawing asks this of every note in the document — a note the
+ * box shows is drawn open, the rest as chips — so it is asked as often as
+ * there are notes, on every keystroke. Pieces stand in the order of the file
+ * and apart from each other (`notesSpan`), so the only one that can lie inside
+ * is the first to begin at or after `from`, and that one is found by halving:
+ * a walk over the pieces here is every note against every note.
+ */
+export function showsWithin(span: Span | null, from: number, to: number): boolean {
+  if (!span?.kind) return false;
+  const pieces = span.pieces;
+  if (!pieces) return span.from >= from && span.to <= to;
+  let lo = 0;
+  let hi = pieces.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (pieces[mid].from < from) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo < pieces.length && pieces[lo].to <= to;
+}
+
 /** The innermost note whose body holds `pos`, if any. */
 function innermostAt<N extends { bodyFrom: number; bodyTo: number; depth: number; hasBody: boolean }>(
   all: readonly N[],

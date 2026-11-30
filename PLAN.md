@@ -249,6 +249,20 @@ path, under a comment that said the trim made it affordable.
       against a scan, both lookups held against the walk over bracket soup,
       local and through `hydrateScan`); red on the old code, fourteen mutants
       red.
+- [x] **#238, one member of it** — a box of notes held every note against every
+      note. The writer's drawing (`ksav-lang.ts::proseDecorations`) draws a note
+      as a chip unless the box shows its body, and asked by walking the box's
+      list of bodies once per note in the document: 4,860 notes at 634 KB,
+      twelve million comparisons a keystroke, in the notes box that every
+      document now opens beside its body. Quadratic, and on the typing path
+      since the boxes (`dcdb802`).
+      **Closed**: `narrowing.ts::showsWithin` finds the one body that can lie
+      inside a note by halving. Measured in the built application (headless
+      Chromium, unminified bundle, the default window, 100 keystrokes in the
+      body, the old and new bundles run alternately five times each): a
+      keystroke **25.8 → 18.0 ms**. Fenced in `app/test/notesboxcost.test.mjs`;
+      red on the old code, eleven mutants red. P13 in `NOTES-PERF-FINDINGS.md`,
+      which also lists what the keystroke still costs.
 - [ ] **the list** — every performance finding from this line of work, fixed or
       open, with its measurement and its fence, is kept in
       `NOTES-PERF-FINDINGS.md`. An entry there that is still open is debt here.

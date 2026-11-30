@@ -40,6 +40,7 @@ tracked (#244).
 | P10 | The syntax colours walked every call and comment in the document and kept the screen's | `ksav-lang.ts::highlightDecorations` | every keystroke and scroll | 0.4–0.6 ms | **fixed** (`65e55ce`) |
 | P11 | The spell check of one paragraph asked which parts of the whole document are prose | `spell.ts::proseRegions` | every pause, 700 ms after typing | 1.5 ms in node | **fixed** (`a30b5c6`) |
 | P12 | The word count listed every word in the document to count them | `layout.ts::countNow` | every pause, 200 ms after typing | 2.7 ms in node, more with its garbage | **fixed** (`a30b5c6`) |
+| P13 | The writer's drawing asked every body a box of notes shows about every note in the document | `ksav-lang.ts::proseDecorations` (`opened`) | every keystroke, in every box that shows a list of notes | 8 ms of a 26 ms keystroke; quadratic in the notes | **fixed** (#238) |
 
 ## All twelve together
 
@@ -301,6 +302,42 @@ made to read its length — and then collapsed the whitespace of a text that
   of what the count still costs a pause.
 - **Fence**: `ksav/app/test/plaintextcost.test.mjs` — the tally held against
   the long way, and timed against a scan.
+
+### P13 · a box of notes held every note against every note — fixed
+
+A document opens in a window derived from it: the body in one box and each
+series of notes in a box beside it, and a keystroke in either is drawn in both.
+The writer's drawing collapses every note to a chip unless the box shows that
+note's body, and it asked by walking the box's list of bodies from the top
+(`shown.some(…)`) — once per note in the document. In a box of all the notes
+that is every note against every note: 4,860 notes in the 634 KB sefer, twelve
+million comparisons a keystroke. The one cost on the typing path that was not
+linear, and it arrived with the boxes (`dcdb802`), after the path was last
+measured.
+
+- **Measured**, in the built application, the default window (the body and one
+  box of notes), 100 keystrokes in the body mid-document, five rounds of each
+  bundle run alternately: a keystroke **25.8 ms → 18.0 ms** (medians of the
+  rounds; 24.6–27.1 before, 16.8–20.2 after). By CPU profile the drawing went
+  from 16.2 ms to 9.0 ms of it, across the two boxes. In node, the notes box's
+  state alone: 6.3 ms at 317 KB and 21.3 ms at 634 KB before, 4.1 and 9.4 ms
+  after.
+- **Fix**: `narrowing.ts::showsWithin`. The bodies of a list stand in file
+  order and apart, so the only one that can lie inside a note is the first to
+  begin at or after it, found by halving.
+- **Fence**: `ksav/app/test/notesboxcost.test.mjs` — the bodies read per note
+  over the sefer, a keystroke in a box of twenty thousand notes timed against a
+  scan (about four scans; thirty-one before), and the answer held against the
+  walk for every note of three hundred documents of bracket soup under five
+  kinds of list, and every stretch of the shorter ones, with the order it
+  leans on held for each list. Red on the old
+  code; eleven mutants red.
+- **Left**, per keystroke at 634 KB in the default window, by the same profile
+  (18.6 ms): the writer's drawing made whole in both boxes 9.0 ms, of which the
+  incremental scan is 2.2; CodeMirror's `RangeSet.compare` 4.1 (O5, now over
+  two boxes); the notes box following the caret 1.7
+  (`panescroll.ts::followCaretInNotes`); the context strip 1.5; the notes box's
+  hidden ranges and headers, made whole, 1.3 (`narrowing.ts::hidden`).
 
 ## Open
 

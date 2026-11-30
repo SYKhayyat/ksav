@@ -13,7 +13,7 @@ import { foldService, codeFolding } from "@codemirror/language";
 import { FOLD_OPEN, FOLD_CLOSE } from "./hiding";
 import { analyze } from "./brackets";
 import { t } from "./i18n";
-import { narrowedTo } from "./narrowing";
+import { narrowedTo, showsWithin } from "./narrowing";
 import { bothSpellings, withAliases } from "./engine.gen";
 import {
   DEFER_BODY_COMMANDS,
@@ -662,8 +662,7 @@ function proseDecorations(state: EditorState): ProseValue {
   // A box that shows notes shows their *bodies*: collapsing one to its chip
   // there would leave a header over a "2" and nothing to read or type into.
   const narrowed = narrowedTo(state);
-  const shown = narrowed?.kind ? (narrowed.pieces ?? [narrowed]) : [];
-  const opened = (from: number, to: number) => shown.some((p) => p.from >= from && p.to <= to);
+  const opened = (from: number, to: number) => showsWithin(narrowed, from, to);
 
   // ---- comments & fold-region markers: hidden in prose (Word-like) mode ----
   // These never render in the compiled output (Typst strips `//` and `/* */`),

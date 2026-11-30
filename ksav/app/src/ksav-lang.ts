@@ -2,9 +2,8 @@
 //   1. ksavHighlighter — colors `#command` tokens and brackets (raw/code mode).
 //   2. proseMode       — hides the command syntax and renders the content with
 //                        the real style (bold shows bold, headings look like
-//                        headings). The command under the cursor, or all
-//                        commands while Alt is held, reveal their raw markup so
-//                        you can always edit.
+//                        headings). Drawn for the writer mode only, whose
+//                        scaffolding is atomic, so nothing is ever revealed.
 
 import { EditorView, ViewPlugin, Decoration, ViewUpdate, WidgetType } from "@codemirror/view";
 import type { DecorationSet } from "@codemirror/view";
@@ -14,6 +13,7 @@ import { foldService, codeFolding } from "@codemirror/language";
 import { FOLD_OPEN, FOLD_CLOSE } from "./hiding";
 import { analyze } from "./brackets";
 import { t } from "./i18n";
+import { narrowedTo } from "./narrowing";
 import { bothSpellings, withAliases } from "./engine.gen";
 import {
   DEFER_BODY_COMMANDS,
@@ -264,16 +264,6 @@ export function atomicOf(deco: DecorationSet): RangeSet<Decoration> {
 export const writerAtomic = EditorView.atomicRanges.of((v) => {
   const f = v.state.field(proseMode, false);
   return f ? atomicOf(f.deco) : Decoration.none;
-});
-
-/** Toggle for "reveal all raw markup" (bound to the Alt key). */
-export const setRevealAll = StateEffect.define<boolean>();
-export const revealAll = StateField.define<boolean>({
-  create: () => false,
-  update(value, tr) {
-    for (const e of tr.effects) if (e.is(setRevealAll)) value = e.value;
-    return value;
-  },
 });
 
 // A small inline widget rendering a bullet or number in prose mode.
@@ -636,7 +626,6 @@ function proseDecorations(state: EditorState): ProseValue {
   // its scaffolding is atomic (`writerAtomic`), so there is nowhere for a
   // revealed command to be edited from in the first place.
   const writer = state.facet(writerFacet);
-  const reveal = !writer && state.field(revealAll, false);
   const sel = state.selection;
   const ranges: { from: number; to: number; deco: Decoration; side: number }[] = [];
   const touch: { from: number; to: number }[] = [];
@@ -647,8 +636,13 @@ function proseDecorations(state: EditorState): ProseValue {
     // whether a recompute is even necessary.
     if (writer) return false;
     touch.push({ from, to });
-    return reveal || sel.ranges.some((r) => r.from <= to && r.to >= from);
+    return sel.ranges.some((r) => r.from <= to && r.to >= from);
   };
+  // A box that shows notes shows their *bodies*: collapsing one to its chip
+  // there would leave a header over a "2" and nothing to read or type into.
+  const narrowed = narrowedTo(state);
+  const shown = narrowed?.kind ? (narrowed.pieces ?? [narrowed]) : [];
+  const opened = (from: number, to: number) => shown.some((p) => p.from >= from && p.to <= to);
 
   // ---- comments & fold-region markers: hidden in prose (Word-like) mode ----
   // These never render in the compiled output (Typst strips `//` and `/* */`),
@@ -871,7 +865,7 @@ function proseDecorations(state: EditorState): ProseValue {
     const body = s.bodies[0];
     if (kind && body) {
       const n = (fnCounts[kind.family] = (fnCounts[kind.family] ?? 0) + 1);
-      if (!touchedAt(s.from, s.to)) {
+      if (!touchedAt(s.from, s.to) && !opened(s.from, s.to)) {
         ranges.push({
           from: s.from,
           to: s.to,
@@ -1350,7 +1344,7 @@ export const proseMode = StateField.define<ProseValue>({
   update(prev, tr) {
     if (
       tr.docChanged ||
-      tr.effects.some((e) => e.is(setRevealAll) || e.is(drawProseReveal))
+      tr.effects.some((e) => e.is(drawProseReveal))
     )
       return proseDecorations(tr.state);
     if (tr.selection) {

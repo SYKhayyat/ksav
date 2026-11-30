@@ -4,7 +4,7 @@
 // # Why this file exists
 //
 // `settings.ts` decides everything a person has chosen about how they work —
-// theme, layout, prose mode, spell-check, sync scrolling, every keybinding, the
+// theme, layout, spell-check, sync scrolling, every keybinding, the
 // editing mode — and it had **no test file**. That is the tell this repository
 // has learned to read, and this is what was behind it:
 //
@@ -150,11 +150,11 @@ export async function run() {
   // ------------------------------------------------------ a preference survives
 
   {
-    const s = stored(JSON.stringify({ editingMode: "emacs", theme: "dark", prose: false }));
+    const s = stored(JSON.stringify({ editingMode: "emacs", theme: "dark", fitWidth: false }));
     check("no failure to report", settings.settingsLoadFailure(), null);
     check("the editing mode comes back", s.editingMode, "emacs");
     check("...and the theme", s.theme, "dark");
-    check("...and a false is not mistaken for absent", s.prose, false);
+    check("...and a false is not mistaken for absent", s.fitWidth, false);
     // The one that mattered: `boot` gates on exactly this expression.
     ok(
       "boot's own gate would apply the mode",
@@ -462,7 +462,7 @@ function everyPreferenceHasAControl() {
   // if any module the application ships names it.
   // `settings.ts` joined the list in wave 3 of #188: the write path moved there,
   // and with it the dispatcher arms that name a setting's value.
-  const srcs = ["main.ts", "settings.ts", "settingsdrawer.ts", "panedrag.ts", "panehost.ts", "panescroll.ts", "panemenu.ts", "panearrangements.ts", "tabstrip.ts"]
+  const srcs = ["main.ts", "settings.ts", "settingsdrawer.ts", "panedrag.ts", "panehost.ts", "panescroll.ts", "panemenu.ts", "layoutpicker.ts", "tabstrip.ts"]
     .map((f) => readFileSync(path.join(SRC, f), "utf8"))
     .join("\n");
   // The two that are not typed into a row and never will be. `layout` is which

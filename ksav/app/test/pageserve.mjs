@@ -256,7 +256,16 @@ export async function browser() {
  * overlay is right on a first visit and it covers the chrome, so it is seeded
  * away before the first byte.
  */
-export async function openApp({ wait = 2500, ribbon = false } = {}) {
+/** A window of one box: the whole file, raw. */
+export const ONE_SOURCE = {
+  kind: "leaf",
+  id: "p1",
+  view: { scope: { part: "file" }, mode: "source" },
+  link: { leader: null, mode: "unlinked" },
+  scrollTop: 0,
+};
+
+export async function openApp({ wait = 2500, ribbon = false, panes = null } = {}) {
   if (!existsSync(join(DIST, "index.html"))) return { skip: "no dist/ — run `npm run build` first" };
   // **`ribbon: true`, for the files whose subject is the ribbon.**
   //
@@ -287,6 +296,11 @@ export async function openApp({ wait = 2500, ribbon = false } = {}) {
   const { server, origin } = await serve(base);
   const page = await b.newPage();
   await page.addInitScript(() => localStorage.setItem("ksav.onboarded", "1"));
+  // **`panes`, for the files whose subject is a box and not the window.** The
+  // window a document opens in is derived from it (`layouts.ts`); a file about
+  // opening one box beside another starts from a window it names instead, so
+  // what it counts is the box it opened and not the default's.
+  if (panes) await page.addInitScript((p) => localStorage.setItem("ksav.settings", JSON.stringify({ panes: p })), panes);
   await page.goto(origin, { waitUntil: "networkidle" });
   await page.waitForTimeout(wait);
   const close = async () => {

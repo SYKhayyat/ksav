@@ -58,7 +58,6 @@ export type ChipId =
   | "review"
   | "git"
   | "language"
-  | "prose"
   | "arrangement"
   | "theme"
   | "nikud"
@@ -120,7 +119,6 @@ export interface Chip {
  */
 export interface HeaderState {
   theme: Settings["theme"];
-  prose: boolean;
   nikud: boolean;
   /** Recording a macro. A mode with no indicator is a mode people leave on. */
   recording: boolean;
@@ -211,17 +209,6 @@ export function chips(s: HeaderState): Chip[] {
     // The face is the language you would switch *to*, which is the one thing a
     // reader who cannot read the current one can still act on.
     { id: "language", place: "status", glyph: lang === "he" ? "EN" : "עב", title: t("language") },
-    // Prose mode hides the markup. The icon and the tooltip both name the mode
-    // the button switches *to*, and they have to agree.
-    {
-      id: "prose",
-      place: "status",
-      icon: s.prose ? "code" : "article",
-      glyph: s.prose ? "🅐" : "＃",
-      title: s.prose ? t("raw") : t("prose"),
-      active: s.prose,
-      toggle: true,
-    },
     {
       id: "record",
       place: "status",

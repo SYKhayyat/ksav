@@ -300,6 +300,29 @@ export function commandIn(r: Resolved, command: string): string | null {
   return at;
 }
 
+/**
+ * The pin id of a scope that is exactly one note, or null.
+ *
+ * Exactly: a pin with a series, a depth or a section on top is a filter over
+ * one note, which is that note or nothing — a question no box asks yet.
+ */
+export function onePinned(scope: Scope): string | null {
+  const u = scope.under;
+  if (scope.part !== "notes" || !u || u === "all" || u === "caret") return null;
+  return scope.series === undefined && scope.depth === undefined && scope.within === undefined ? u : null;
+}
+
+/**
+ * Whether a scope is a list of notes a source box can be narrowed to: a notes
+ * scope that is not one pin (`onePinned`).
+ *
+ * `under: "caret"` is a list too, anchored on the note the caret of the box
+ * this one follows is in — the link answers *whose caret*.
+ */
+export function notesList(scope: Scope): boolean {
+  return scope.part === "notes" && onePinned(scope) === null;
+}
+
 // ------------------------------------------------------------------ scope evaluation
 
 /** What a notes scope needs from outside the scope itself. */

@@ -39,13 +39,13 @@ at rather than by what is broken.
 
 It opens with one. Type into it.
 
-You are in **prose view**: what you type looks roughly like what you get. Hold
-**Alt** to see the markup underneath, let go and it is prose again. The `＃` button
-in the header switches permanently if you prefer the markup — and some people do,
-which is why it is one keypress away rather than a setting three menus deep.
+You are in the **writer**: what you type looks roughly like what you get, and the
+markup never shows. If you prefer the markup — and some people do — click the
+box's mode in its header (**Writer**) and choose **Source**; the box shows the
+same text as markup, and any box can be either.
 
 The toolbar inserts everything. You do not have to learn the markup to use the
-application, which is the whole reason prose view is the default: a Word
+application, which is the whole reason the writer is the default: a Word
 replacement that opens in raw syntax is asking you to learn a language before you
 can write a sentence.
 
@@ -180,15 +180,15 @@ a comment across the break —
 `//` comment will not do it: that one ends *at* the newline, so the newline is
 still there and still prints.
 
-In prose view a hidden break is invisible, as it should be; put the cursor in it
-(or hold Alt) and it comes back so you can delete it. One caveat: splitting a word
+In the writer a hidden break is invisible, as it should be; switch the box to
+**Source** and it is there to delete. One caveat: splitting a word
 across a hidden break splits it for the spell-checker too, which will then
 underline both halves. Between words, which is the usual case, nothing notices.
 
 The other direction — a **paragraph** break where a blank line will not do — is
 **`Ctrl+Alt+Enter`**, which writes `#מעבר_פסקה`. Inside a list item a blank line
 is read as the end of the *item*, and inside a note body the block swallows it;
-the command goes anywhere content goes and shows as a `¶` in prose view.
+the command goes anywhere content goes and shows as a `¶` in the writer.
 
 ## Three ways to mark off a span, and which one prints
 

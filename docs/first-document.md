@@ -12,13 +12,13 @@ a short one that shows what the commands look like. Type into it.
 
 ## 2. Type
 
-You are in **prose view**: what you type looks like what you get, and the page on
+You are in the **writer**: what you type looks like what you get, and the page on
 the right is the real typeset page, rebuilt as you type. Nothing to press.
 
 - **Enter** makes a paragraph. A blank line is fine; one Enter is enough.
 - **Ctrl+Z** undoes. **Ctrl+Y** redoes.
-- **Alt** (hold it) shows the markup underneath the prose. Let go and it is prose
-  again. You never have to type markup — the toolbar and the shortcuts insert it
+- **Source**, chosen from the box's mode in its header, shows the markup
+  underneath. You never have to type markup — the toolbar and the shortcuts insert it
   for you — but it is there and it is legible.
 
 Hebrew and English on one line is ordinary: type them, and the bidi direction

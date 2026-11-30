@@ -243,6 +243,35 @@ export async function reread(binding: FileBinding): Promise<string | null> {
   return null;
 }
 
+/**
+ * The layout file beside a desktop document, or null when there is none.
+ *
+ * Only the desktop tier has a sibling to read: a browser handle reaches one
+ * file and nothing next to it, so there the library is the layout's only home.
+ * The shell is handed the *document's* path and derives the sibling itself.
+ */
+export async function readLayoutBeside(binding: FileBinding): Promise<string | null> {
+  if (binding.kind !== "tauri" || !binding.path) return null;
+  try {
+    return await tauriInvoke<string | null>("ksav_layout_read", { path: binding.path });
+  } catch {
+    // silent: a layout that cannot be read is a layout derived from the text.
+    return null;
+  }
+}
+
+/** Write the layout beside a desktop document; false where there is no beside. */
+export async function writeLayoutBeside(binding: FileBinding, text: string): Promise<boolean> {
+  if (binding.kind !== "tauri" || !binding.path) return false;
+  try {
+    await tauriInvoke("ksav_layout_write", { path: binding.path, contents: text });
+    return true;
+  } catch {
+    // silent: the document itself was saved, and that is what Save reports.
+    return false;
+  }
+}
+
 /** Ask where to save, write there, and return the new binding. */
 export async function saveAs(suggestedName: string, text: string): Promise<FileBinding | null> {
   const name = suggestedName.endsWith("." + EXT) ? suggestedName : `${suggestedName}.${EXT}`;

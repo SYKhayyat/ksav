@@ -6,7 +6,7 @@
 // Defers: state and its persistence to `panestate`; the editing lane to
 // `paneview`; drag gestures to `panedrag`; the scroll link and the printed-map
 // follow to `panescroll`; the `⋯` menu to `panemenu`; arrangements and the
-// page view to `panearrangements`; tabs to `tabstrip`.
+// page view to `layoutpicker`; tabs to `tabstrip`.
 // Refuses: remembering anything but its render helpers. State is read and
 // written through panestate's exported functions, and everything the window
 // needs of main.ts arrives as wiring callbacks rather than imports.
@@ -17,6 +17,7 @@ import * as panestate from "./panestate";
 import * as paneview from "./paneview";
 import * as panedrag from "./panedrag";
 import * as panescroll from "./panescroll";
+import * as boxlayers from "./boxlayers";
 import * as panemenu from "./panemenu";
 import * as modeline from "./modeline";
 import * as tabstrip from "./tabstrip";
@@ -27,7 +28,6 @@ import { settings, docConfig } from "./settings";
 import { t, tf } from "./i18n";
 import { el, glyphBtn } from "./dom";
 import { docTextOf } from "./spans";
-import { closeMenus } from "./panels";
 import { splitterFor } from "./panedrag";
 import { applyPreview, drawCurrentInto, currentPages, pageBox } from "./preview";
 import { isPlainClick, pageUnder, pointInPage, clickedChapter } from "./jump";
@@ -49,7 +49,12 @@ export function refreshPaneHeads(): void {
   for (const pane of panes.leaves(panestate.paneTree)) {
     const head = document.querySelector<HTMLElement>(`[data-pane="${pane.id}"] > .pane-head`);
     if (head) head.replaceWith(paneHead(pane));
+    // Relinked without a redraw: a new leader, or aligned on or off.
+    const view = panestate.paneViewOf(pane.id);
+    if (view) panescroll.linkChanged(pane.id, view);
   }
+  // A box re-scoped from its head keeps the focus and changes its layers.
+  boxlayers.showFor(runtime.view);
 }
 
 /**
@@ -144,6 +149,7 @@ export function renderPanes() {
   if (!panestate.focusedPane || !panestate.hasPaneView(panestate.focusedPane)) panestate.setFocusedPane(live[0]?.id ?? null);
   const v = panestate.focusedPane ? panestate.paneViewOf(panestate.focusedPane) : undefined;
   if (v) runtime.setView(v);
+  boxlayers.showFor(v);
   applyPreview();
   // Before the draw, not after: a preview that is following a narrowed siman
   // must not show the whole sefer for the frame between the two.
@@ -237,15 +243,20 @@ function renderLeaf(pane: panes.Leaf, held: Map<string, EditorState>): HTMLEleme
       held.get(pane.id) ??
       panestate.paneWiring().makePaneState(
         seed ? docTextOf(seed.doc) : (liveTextAtRender ?? runtime.currentDoc.body),
-        pane.view.mode === "writer" ? "writer" : panestate.paneWiring().proseHere(),
+        pane.view.mode === "writer",
         seed?.selection.main.head,
       );
     const view = paneview.makePaneView(host, state);
+    // Before the narrowing: a list anchored on the caret needs its leader's
+    // caret to know which notes it shows, and so where its own caret belongs.
+    panescroll.linkChanged(pane.id, view);
+    paneview.narrowToScope(view, pane.view.scope);
     panestate.registerPaneView(pane.id, view);
     host.addEventListener("focusin", () => {
       panestate.setFocusedPane(pane.id);
       panestate.setActivePane(pane.id);
       runtime.setView(view);
+      boxlayers.showFor(view);
     });
   } else if (panes.drawn(pane) === "preview") {
     host.classList.add("preview-host");
@@ -425,17 +436,9 @@ function paneHead(pane: panes.Leaf): HTMLElement {
     glyphBtn(
       "⋯",
       t("paneMenu"),
-      (e: Event) => {
-        // **Stopped here.** `window`'s click listener calls
-        // `closeOnOutsideClick`, and the click that opens this menu is, to that
-        // listener, a click on a button that is not inside `.pane-menu` — so
-        // without this the menu is dismissed by the very gesture that opened it
-        // and the button does nothing at all. The header's dropdowns are closed
-        // by hand for the same reason: that sweep rides on the same listener.
-        e.stopPropagation();
-        closeMenus();
-        panemenu.openPaneMenu(pane, e.currentTarget as HTMLElement);
-      },
+      // The click that opens it reaches `window`'s outside-click sweep too;
+      // the menu names this button as its opener, so the sweep leaves it up.
+      (e: Event) => panemenu.openPaneMenu(pane, e.currentTarget as HTMLElement),
       "pane-btn",
       { "data-i18n-both": "paneMenu", "data-pane-act": "menu" },
     ),

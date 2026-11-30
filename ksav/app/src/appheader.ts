@@ -33,7 +33,6 @@ import {
   saveAsTemplate,
 } from "./templates";
 import { isRecording, toggleRecording } from "./macros";
-import { setProseHere, proseHere } from "./compartments";
 import { gitForHeader } from "./gitui";
 import {
   openFile,
@@ -52,7 +51,7 @@ import { openStyles } from "./stylespanel";
 import { toggleOutline, toggleNotesPane, toggleMarksPane } from "./rowlists";
 import { openReview } from "./reviewpanel";
 import { openGit } from "./gitui";
-import { openArrangements } from "./panearrangements";
+import { openLayouts } from "./layoutpicker";
 import { openHistory } from "./snapshots";
 import { openHelp } from "./help";
 import { toggleSettings } from "./settingsdrawer";
@@ -93,8 +92,7 @@ export const CHIP_RUN: Record<header.ChipId, () => void> = {
   review: openReview,
   git: openGit,
   language: () => headerWiring().setSetting("lang", getLang() === "he" ? "en" : "he"),
-  prose: () => setProseHere(!proseHere()),
-  arrangement: openArrangements,
+  arrangement: openLayouts,
   theme: () => headerWiring().setSetting("theme", settings.theme === "light" ? "dark" : "light"),
   nikud: () => headerWiring().toggleNikud(),
   history: openHistory,
@@ -163,7 +161,6 @@ runtime.onHeaderRuns({ chip: CHIP_RUN, file: FILE_RUN, export: EXPORT_RUN });
 function headerState(): header.HeaderState {
   return {
     theme: settings.theme,
-    prose: proseHere(),
     // `header.ts` takes booleans, because "is this toggle on" is a question
     // with two answers and `undefined` is not one of them.
     nikud: !!settings.nikud,

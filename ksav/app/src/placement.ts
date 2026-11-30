@@ -366,7 +366,6 @@ export const ACTION_PLACE: Readonly<Record<string, Place>> = {
   revealPlaces: { menu: "view", group: "zoom" },
   ribbonCustomize: { menu: "view", group: "ribbon" },
   ribbonCollapse: { menu: "view", group: "ribbon" },
-  prose: { menu: "view", group: "interface" },
   toggleTheme: { menu: "view", group: "interface" },
   toggleLang: { menu: "view", group: "interface" },
   nikud: { menu: "view", group: "interface" },

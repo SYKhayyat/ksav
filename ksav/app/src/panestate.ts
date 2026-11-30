@@ -12,6 +12,7 @@
 // is true rather than what the wave that wrote it intended.
 
 import * as panes from "./panes";
+import * as layouts from "./layouts";
 import * as paneplaces from "./paneplaces";
 import * as tabs from "./tabs";
 import * as runtime from "./runtime";
@@ -52,9 +53,7 @@ export interface PaneWiring {
   /** Rebuild every pane's head strip: panehost.refreshPaneHeads. */
   refreshHeads(): void;
   /** The state factory: main.ts's `makeState`. */
-  makePaneState(body: string, prose: boolean | "writer", at?: number): EditorState;
-  /** Whether the caret is in prose or raw markup: main.ts's `proseHere`. */
-  proseHere(): boolean;
+  makePaneState(body: string, writer: boolean, at?: number): EditorState;
   /** Re-apply the editing mode to every pane, through the save action. */
   applyEditingModes(): void;
   /** The open set's immediate side refills (outline, notes). */
@@ -102,7 +101,7 @@ export const paneWiring = (): PaneWiring => {
 //   the writer is typing in".
 
 /** The window's arrangement. */
-export let paneTree: panes.PaneNode = panes.defaultTree();
+export let paneTree: panes.PaneNode = layouts.plainLayout();
 /** Which pane the writer is in. */
 export let focusedPane: string | null = null;
 /**
@@ -419,7 +418,9 @@ export function previewWindowOf(pane: panes.Leaf): { win: LineWindow; title: str
   if (!beside) return null;
   const v = paneViews.get(beside.id);
   const span = v ? narrowedTo(v.state) : null;
-  if (!v || !span) return null;
+  // A note, or a list of notes, has no pages of its own: a preview beside a
+  // note box shows the sefer, and the scroll link keeps it at the note.
+  if (!v || !span || span.kind) return null;
   const win = lineWindowOf(docTextOf(v.state.doc), span);
   const shift = preambleOffset();
   return {

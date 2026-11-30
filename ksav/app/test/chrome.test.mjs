@@ -364,7 +364,7 @@ check(
 //
 // `active` was rendered as `.chip.active` and nothing else. The button looked
 // pressed and a screen reader was told nothing: `iconBtn` gave it an `aria-label`
-// and no state, so "is prose mode on" had an answer for everyone who could see
+// and no state, so "is nikud on" had an answer for everyone who could see
 // colour and none for anyone who could not. This is the second half of UAT 3 —
 // the first being that the chip used to be blue always.
 //
@@ -376,7 +376,7 @@ check(
 {
   const HEADER = SOURCES.get("header.ts");
   const toggles = [...HEADER.matchAll(/toggle: true/g)].length;
-  check("three chips are toggles and say so: prose, record, nikud", toggles, 3);
+  check("two chips are toggles and say so: record, nikud", toggles, 2);
   const gitChip = HEADER.slice(HEADER.indexOf('id: "git"'));
   ok(
     "…the version-control chip is a warning, not a pressed toggle",

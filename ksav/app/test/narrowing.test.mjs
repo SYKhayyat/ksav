@@ -8,13 +8,22 @@
 // hiding text a pane can still write into is not narrowing, it is a curtain.
 
 import { check, ok, notOk } from "./harness.mjs";
-import { EditorState } from "@codemirror/state";
+import { EditorState, ChangeSet } from "@codemirror/state";
+import { EditorView } from "@codemirror/view";
 import {
   changeReachesOut,
   insideSpan,
   lineWindowOf,
   narrowAnchor,
+  narrowedNote,
   narrowedTo,
+  noteSpan,
+  notesSpan,
+  caretPiece,
+  setLeaderCaret,
+  leaderCaret,
+  alignPads,
+  setAlignPads,
   narrowing,
   reaches,
   setNarrow,
@@ -35,6 +44,7 @@ const DOC = [
 ].join("\n");
 
 const at = (s) => DOC.indexOf(s);
+const docOf = (st) => st.doc.toString();
 
 export async function run() {
 
@@ -183,4 +193,136 @@ export async function run() {
   check("a chapter says which file it is", lineWindowOf(DOC, span, "פרק א.ksav").file, "פרק א.ksav");
 }
 
+
+// ------------------------------------------------- one note: the note box (step 5)
+//
+// A box showing one note is a source pane narrowed to that note's body, found
+// by its pin every time — never by offset — so the questions are: is it the
+// body and only the body, does it follow the note through edits around it, is
+// an edit outside refused, and when the marker is deleted does it say "gone"
+// rather than guess or throw.
+{
+  const NOTES = "פתיחה #הערה(מזהה: \"n1\")[גוף ההערה] אמצע #הערה[אחרת] סוף.\nשורה שנייה.";
+  const body = NOTES.indexOf("גוף ההערה");
+  const span = noteSpan(NOTES, "n1");
+  check("a pinned note's span is its body", NOTES.slice(span.from, span.to), "גוף ההערה");
+  check("…titled by its words", span.title, "גוף ההערה");
+  ok("…and it is a note span", span.kind === "note" && !span.gone);
+  check("an id nobody carries is gone", noteSpan(NOTES, "nope").gone, true);
+  ok("a gone span refuses even an insertion at its edge", reaches(noteSpan(NOTES, "nope"), 0, 0));
+
+  const state = EditorState.create({ doc: NOTES, extensions: [narrowing] }).update({ effects: setNarrow.of({ note: "n1" }) }).state;
+  check("the state knows which note", narrowedNote(state), "n1");
+  check("a section narrowing is not a note", narrowedNote(EditorState.create({ doc: DOC, extensions: [narrowing] }).update({ effects: setNarrow.of(spanAt(DOC, at("גוף הסימן השני")).anchor) }).state), null);
+
+  const typed = state.update({ changes: { from: body + 3, insert: "XYZ" } }).state;
+  check("typing inside grows the span", narrowedTo(typed).to - narrowedTo(typed).from, "גוף ההערה".length + 3);
+  notOk("…and is not refused", changeReachesOut(narrowedTo(state), ChangeSet.of([{ from: body + 3, insert: "x" }], NOTES.length)));
+  ok("an edit in the other note is refused", changeReachesOut(narrowedTo(state), ChangeSet.of([{ from: NOTES.indexOf("אחרת"), insert: "x" }], NOTES.length)));
+  ok("typing at either edge of the body is inside", !reaches(span, span.from, span.from) && !reaches(span, span.to, span.to));
+
+  const above = state.update({ changes: { from: 0, insert: "עוד טקסט " } }).state;
+  check("text typed above moves the note with it", docOf(above).slice(narrowedTo(above).from, narrowedTo(above).to), "גוף ההערה");
+
+  // The marker deleted, the way a writer does it in the other pane: the whole
+  // note, head and body. The box is gone and every edit in it refused.
+  const noteFrom = NOTES.indexOf("#הערה(");
+  const gone = state.update({ changes: { from: noteFrom, to: NOTES.indexOf(" אמצע") } }).state;
+  check("the marker deleted: the note is gone", narrowedTo(gone).gone, true);
+  ok("…and an edit there is refused", changeReachesOut(narrowedTo(gone), ChangeSet.of([{ from: 0, insert: "x" }], gone.doc.length)));
+  check("…and it comes back when the marker does", narrowedTo(gone.update({ changes: { from: noteFrom, insert: NOTES.slice(noteFrom, NOTES.indexOf(" אמצע")) } }).state).gone, undefined);
+
+  // The decorations: inline (a note body is mid-line, where a block range
+  // throws), covering exactly what is outside the body.
+  const ranges = (st) => {
+    const out = [];
+    for (const d of st.facet(EditorView.decorations)) {
+      const set = typeof d === "function" ? null : d;
+      if (!set) continue;
+      for (const it = set.iter(); it.value; it.next()) out.push([it.from, it.to, !!it.value.spec.block]);
+    }
+    return out;
+  };
+  check("the note box hides everything but the body, with inline ranges", ranges(state), [[0, span.from, false], [span.to, NOTES.length, false]]);
+  const goneRanges = ranges(gone);
+  check("a gone note is one block that says so", goneRanges, [[0, gone.doc.length, true]]);
+  const empty = EditorState.create({ doc: "", extensions: [narrowing] }).update({ effects: setNarrow.of({ note: "n1" }) }).state;
+  check("…even in an empty document, where it is a widget at 0", ranges(empty), [[0, 0, true]]);
+
+  // A box that shows a list of notes: the bodies, in file order, each under a
+  // header; an edit inside one body is the writer's, one between them is not.
+  {
+    const LIST = "פתיחה #הערה[ראשונה] אמצע.\nשורה בלי הערות.\nועוד אחת #הערה[שנייה] וסוף.\nשורה אחרונה.";
+    const scope = { part: "notes" };
+    const list = notesSpan(LIST, scope);
+    ok("a list of notes is a notes span", list.kind === "notes" && !list.empty);
+    check("…of every body, in order", list.pieces.map((p) => LIST.slice(p.from, p.to)), ["ראשונה", "שנייה"]);
+    check("…each remembering its marker", list.pieces.map((p) => p.marker), [LIST.indexOf("#הערה[ר"), LIST.indexOf("#הערה[ש")]);
+    ok("…and labelled by series and number", list.pieces[0].label !== list.pieces[1].label && /1$/.test(list.pieces[0].label) && /2$/.test(list.pieces[1].label), list.pieces);
+    check("the same text and scope give the same span", notesSpan(LIST, { part: "notes" }), list);
+    const second = list.pieces[1];
+    notOk("typing inside a body is allowed", reaches(list, second.from + 1, second.from + 1));
+    ok("typing between two bodies is refused", reaches(list, LIST.indexOf("אמצע"), LIST.indexOf("אמצע")));
+    ok("an edit from one body into the next is refused", reaches(list, list.pieces[0].from, second.to));
+    const none = notesSpan("אין כאן הערות.", scope);
+    ok("no notes at all is the empty span", none.empty === true && none.pieces.length === 0);
+    ok("…which refuses every edit", reaches(none, 0, 0));
+
+    const st = EditorState.create({ doc: LIST, extensions: [narrowing] }).update({ effects: setNarrow.of({ notes: scope }) }).state;
+    check("narrowed to the list, the state says so", narrowedTo(st).pieces.length, 2);
+    const blocks = [];
+    for (const d of st.facet(EditorView.decorations)) {
+      if (typeof d === "function") continue;
+      for (const it = d.iter(); it.value; it.next()) if (it.value.spec.block) blocks.push(LIST.slice(it.from, it.to));
+    }
+    // The whole line with no note on it is hidden as a block, so the list is
+    // not one visual line a document long.
+    ok("a whole line between notes is hidden as a block", blocks.some((b) => b.includes("שורה בלי הערות")), blocks);
+    ok("…and so is the tail after the last one", blocks.some((b) => b.includes("שורה אחרונה")), blocks);
+    check("an inside caret stays put", insideSpan(narrowedTo(st), second.from + 1), second.from + 1);
+    check("one between notes goes to the next body", insideSpan(narrowedTo(st), LIST.indexOf("שורה בלי")), second.from);
+
+    // The leader's caret, highlighted in the note it is in, carried by edits.
+    check("the leader's caret picks its piece", caretPiece(list, second.from + 2), second);
+    check("…and none between notes", caretPiece(list, LIST.indexOf("שורה בלי")), null);
+    const lit = st.update({ effects: setLeaderCaret.of(second.from + 2) }).state;
+    const moved = lit.update({ changes: { from: 0, insert: "XX" } }).state;
+    check("the leader's caret moves with text typed above it", moved.field(leaderCaret), second.from + 4);
+    check("…and still picks the same note", moved.doc.sliceString(caretPiece(narrowedTo(moved), moved.field(leaderCaret)).from, caretPiece(narrowedTo(moved), moved.field(leaderCaret)).to), "שנייה");
+  }
+
+  // `under: "caret"`: the notes on the note the leader's caret is in — empty,
+  // and saying why, while the caret is in none.
+  {
+    const NEST = "גוף #הערה[חיצונית #הערה[פנימית] עוד] אמצע #הערה[אחרת] סוף.";
+    const scope = { part: "notes", under: "caret" };
+    const away = notesSpan(NEST, scope, NEST.indexOf("גוף"));
+    ok("a caret in no note is an empty list that knows why", away.empty === true && away.away === true, away);
+    ok("…and so is no caret at all", notesSpan(NEST, scope, null).away === true);
+    const inOuter = notesSpan(NEST, scope, NEST.indexOf("חיצונית") + 1);
+    check("a caret in a note: the notes on that note", inOuter.pieces.map((p) => NEST.slice(p.from, p.to)), ["פנימית"]);
+    const inOther = notesSpan(NEST, scope, NEST.indexOf("אחרת") + 1);
+    ok("a note with no notes on it is empty, but not away", inOther.empty === true && !inOther.away, inOther);
+    let st = EditorState.create({ doc: NEST, extensions: [narrowing] }).update({ effects: setNarrow.of({ notes: scope }) }).state;
+    ok("narrowed with no leader caret yet, the box is away", narrowedTo(st).away === true);
+    st = st.update({ effects: setLeaderCaret.of(NEST.indexOf("חיצונית") + 1) }).state;
+    check("the leader's caret arriving opens the list", narrowedTo(st).pieces.length, 1);
+
+    // The pads that line an aligned list up: drawn on the headers, cleared
+    // when the narrowing changes.
+    const heads = (state) => {
+      const out = [];
+      for (const d of state.facet(EditorView.decorations)) {
+        if (typeof d === "function") continue;
+        for (const it = d.iter(); it.value; it.next()) if (it.value.spec.widget?.label !== undefined) out.push(it.value.spec.widget.pad);
+      }
+      return out;
+    };
+    check("no pads until something measures", heads(st), [0]);
+    const padded = st.update({ effects: setAlignPads.of([37]) }).state;
+    check("a pad is drawn on its header", heads(padded), [37]);
+    check("…and kept through an edit", padded.update({ changes: { from: 0, insert: "X" } }).state.field(alignPads), [37]);
+    check("…and dropped when the narrowing changes", padded.update({ effects: setNarrow.of({ notes: { part: "notes" } }) }).state.field(alignPads), []);
+  }
+}
 }

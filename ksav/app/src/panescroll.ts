@@ -19,6 +19,8 @@ import { pixelInPage } from "./jump";
 import { bodyOnScreen } from "./compile";
 import { printedPrefix, fractionAtLine, lineAtFraction, anchorFor, worthFollowing, withinBlock, interpolateAcrossLine, spotOfLine, firstInkLine, glideEase, endOfScroller } from "./scrollmap";
 import { docTextOf } from "./spans";
+import { alignPads, caretPiece, headerAt, setAlignPads, setLeaderCaret, type Span } from "./narrowing";
+import type { EditorView, ViewUpdate } from "@codemirror/view";
 
 /**
  * Scroll, remembered per pane and optionally tied to a sibling's.
@@ -81,8 +83,23 @@ import { docTextOf } from "./spans";
  */
 const SCROLL_FLOOR_MS = 150;
 
-/** The pane whose scroll everything else is currently following. */
-let scrollFloor: { pane: string; until: number } | null = null;
+/**
+ * The pane whose scroll everything else is currently following.
+ *
+ * `wrote` narrows a floor that no pane holds — a caret-follow — to the one box
+ * that follow wrote into. A caret-follow moves one box, and the floor is there
+ * so that box's echo is not taken for a person; held against every box, it
+ * dropped the first scroll of somebody scrolling a different box within a
+ * moment of the caret moving, and an aligned list of notes stayed where it was
+ * while its leader went on without it.
+ */
+let scrollFloor: { pane: string; until: number; wrote?: string } | null = null;
+
+/** Whether the floor, if any, keeps `id` from leading just now. */
+function floorAgainst(id: string, now = performance.now()): boolean {
+  if (!scrollFloor || scrollFloor.pane === id || now >= scrollFloor.until) return false;
+  return scrollFloor.wrote === undefined || scrollFloor.wrote === id;
+}
 
 /**
  * What was last written into each pane's scroller, by us and not by a person.
@@ -131,7 +148,7 @@ export function wirePaneScroll(pane: panes.Leaf, host: HTMLElement) {
       // Somebody else is driving and this is not the value we wrote — a
       // rounding-off echo, or a follow that overshot into another follow.
       // Either way it is not a person, and treating it as one is the loop.
-      if (scrollFloor && scrollFloor.pane !== pane.id && now < scrollFloor.until) return;
+      if (floorAgainst(pane.id, now)) return;
 
       // **The dead zone.** A trackpad emits an event for a two-pixel drift and
       // following one is a preview that shivers while a hand rests on the pad.
@@ -200,6 +217,13 @@ export function bookLinkedScroll(from: panes.Leaf, to: panes.Leaf, top: number, 
       // What we wrote, as the browser actually clamped it, so the echo is
       // recognised. See `scrollWritten`.
       scrollWritten.set(live.id, target.scrollTop);
+      // **Chains.** Notes on notes follow notes, which follow the body: the
+      // box just moved passes the movement on to its own partners, but never
+      // back to the one it came from. Links form a tree — `linkRefusal`
+      // refuses a loop — so this ends at the leaves.
+      for (const next of panes.partners(panestate.paneTree, live.id)) {
+        if (next.id !== job.from.id) bookLinkedScroll(live, next, target.scrollTop, job.dir ?? 0);
+      }
     }
   });
 }
@@ -292,14 +316,14 @@ async function settleNow(from: panes.Leaf, to: panes.Leaf, dir: -1 | 0 | 1) {
   // Somebody started scrolling while the compiler was thinking. Their gesture
   // wins: a preview that jumps a second after you have moved on is worse than
   // one that is a few pixels out.
-  if (scrollFloor && scrollFloor.pane !== from.id && performance.now() < scrollFloor.until) return;
+  if (floorAgainst(from.id)) return;
   const node = host.querySelector<HTMLElement>(`.page[data-page="${at.page}"]`);
   if (!node) return;
   const spotPx = pixelInPage(at, node.getBoundingClientRect(), box);
   const y = node.offsetTop + spotPx.y - mp * host.clientHeight;
   // At either end the settle answers with the endpoint the follow already chose,
   // so the two never disagree there. See `endOfScroller`.
-  const end = endOfScroller(view.scrollDOM.scrollTop, view.scrollDOM.scrollHeight - view.scrollDOM.clientHeight);
+  const end = endOfScroller(view.scrollDOM.scrollTop, view.scrollDOM.scrollHeight - view.scrollDOM.clientHeight, view.documentPadding.top);
   const want =
     end === "bottom" ? host.scrollHeight - host.clientHeight : end === "top" ? 0 : clampScroll(y, host);
   // The settle is a glide, not a jump: a correction of a few hundred pixels
@@ -379,6 +403,40 @@ export function syncLinkedScroll(
   target: HTMLElement,
   dir: -1 | 0 | 1 = 0,
 ) {
+  // Aligned: the follower has been padded so each note stands level with its
+  // marker (`realignNotes`), and the two scroll as one page — pixel for pixel.
+  if (alignedPair(from, to)) {
+    target.scrollTop = clampScroll(top, target);
+    return;
+  }
+  // A list of notes is not a proportion of anything: its pixels are the bodies
+  // and none of the text between them. Linked to one, the other side is met at
+  // the *note* — the leader's point goes to the first note marked at or after
+  // it, and a note at the top of the list brings its marker to the leader.
+  const listTo = notesListOf(to.id);
+  const listFrom = notesListOf(from.id);
+  if (listTo && !listFrom) {
+    const view = panestate.paneViewOf(to.id)!;
+    const pos = leaderPos(from, top, matchFraction(dir), view.state.doc);
+    const found = listTo.pieces!.findIndex((p) => p.marker >= pos);
+    const i = found < 0 ? listTo.pieces!.length - 1 : found;
+    target.scrollTop = clampScroll(pieceTop(view, listTo, i) - matchFraction(dir) * target.clientHeight, target);
+    return;
+  }
+  if (listFrom && !listTo) {
+    const view = panestate.paneViewOf(from.id)!;
+    const mp = matchFraction(dir);
+    const at = view.lineBlockAtHeight(top + mp * view.scrollDOM.clientHeight).from;
+    const piece = caretPiece(listFrom, at) ?? listFrom.pieces!.find((p) => p.to >= at) ?? listFrom.pieces![listFrom.pieces!.length - 1];
+    if (panes.drawn(to) === "source") {
+      const toView = panestate.paneViewOf(to.id)!;
+      target.scrollTop = clampScroll(toView.lineBlockAt(piece.marker).top - mp * target.clientHeight, target);
+    } else {
+      const frac = fractionAtLine(printedMap(), view.state.doc.lineAt(piece.marker).number - 1);
+      target.scrollTop = clampScroll(frac * target.scrollHeight - mp * target.clientHeight, target);
+    }
+    return;
+  }
   if (panes.drawn(from) === panes.drawn(to)) {
     const src = panes.drawn(from) === "source" ? panestate.paneViewOf(from.id)!.scrollDOM : panestate.paneHostOf(from.id)!;
     target.scrollTop = (top / Math.max(1, src.scrollHeight)) * target.scrollHeight;
@@ -395,7 +453,7 @@ export function syncLinkedScroll(
     // screenful of a source is lines and the last screenful of a preview is lines
     // plus a page's foot and the pane's padding. Clamped rather than mapped, so
     // the bottom of the sefer is the bottom of the pages.
-    const end = endOfScroller(top, view.scrollDOM.scrollHeight - view.scrollDOM.clientHeight);
+    const end = endOfScroller(top, view.scrollDOM.scrollHeight - view.scrollDOM.clientHeight, view.documentPadding.top);
     if (end) {
       target.scrollTop = end === "bottom" ? target.scrollHeight - target.clientHeight : 0;
       return;
@@ -434,6 +492,157 @@ export function syncLinkedScroll(
   }
 }
 
+/** The list of notes pane `id` shows, or `null` when it shows anything else. */
+function notesListOf(id: string): Span | null {
+  const span = panestate.paneNarrow(id);
+  return span?.kind === "notes" && span.pieces?.length ? span : null;
+}
+
+/** Whether one of the two follows the other in the `aligned` mode. */
+function alignedPair(a: panes.Leaf, b: panes.Leaf): boolean {
+  const on = (f: panes.Leaf, l: panes.Leaf) => f.link.mode === "aligned" && f.link.leader === l.id;
+  return on(a, b) || on(b, a);
+}
+
+/** The panes whose alignment must be measured again, on the next frame. */
+const realignBooked = new Set<string>();
+let realignFrame = 0;
+
+/**
+ * What an editor's update means for the lists of notes around it.
+ *
+ * The caret moved: its note lights, and comes into view (`followCaretInNotes`).
+ * The text or the geometry changed: every aligned list this pane leads, and
+ * this pane itself when it is one, is measured again on the next frame — the
+ * pads are pixels, and pixels change with every wrap.
+ */
+export function followNotes(u: ViewUpdate): void {
+  // **After the mirror, when the text changed too.** This listener runs inside
+  // the leader's own update, and `mirrorChange` hands the change to the lists
+  // only once that update is done — so a caret sent from here is a position in
+  // a document the lists do not have yet. Typing at the very end of the body
+  // made it one past their end, the mirrored change then failed to map it, the
+  // list kept the old text, and the next keystroke crashed the editor with
+  // "Applying change set to a document with the wrong length". A microtask
+  // runs once the whole dispatch, mirror included, has returned.
+  if (u.selectionSet) {
+    if (u.docChanged) queueMicrotask(() => followCaretInNotes(u.view, false));
+    else followCaretInNotes(u.view, true);
+  }
+  if (!u.docChanged && !u.geometryChanged && !u.viewportChanged) return;
+  const id = [...panestate.paneViewEntries()].find(([, v]) => v === u.view)?.[0];
+  if (!id) return;
+  const me = panes.find(panestate.paneTree, id);
+  if (me?.link.mode === "aligned") bookRealign(id);
+  for (const f of panes.followers(panestate.paneTree, id)) if (f.link.mode === "aligned") bookRealign(f.id);
+}
+
+/**
+ * A box was drawn, or its link changed: tell a list of notes where its
+ * leader's caret is, and pad it level with the leader — or drop the pads, when
+ * it is not aligned any more.
+ */
+export function linkChanged(id: string, view: EditorView): void {
+  const box = panes.find(panestate.paneTree, id);
+  const lead = panes.leaderOf(panestate.paneTree, id);
+  const leadView = lead && panestate.paneViewOf(lead.id);
+  const effects = [];
+  if (leadView) effects.push(setLeaderCaret.of(leadView.state.selection.main.head));
+  const aligned = box?.link.mode === "aligned";
+  if (!aligned && (view.state.field(alignPads, false)?.length ?? 0) > 0) effects.push(setAlignPads.of([]));
+  if (effects.length) view.dispatch({ effects });
+  if (aligned) bookRealign(id);
+}
+
+/** Measure an aligned list again on the next frame — after it opens, or anything moved. */
+function bookRealign(id: string): void {
+  realignBooked.add(id);
+  if (realignFrame) return;
+  realignFrame = requestAnimationFrame(() => {
+    realignFrame = 0;
+    const ids = [...realignBooked];
+    realignBooked.clear();
+    for (const box of ids) realignNotes(box);
+  });
+}
+
+/**
+ * Pad an aligned list of notes so each header stands level with its marker in
+ * the box it follows.
+ *
+ * Greedy, top to bottom: a note can only be pushed down, never pulled up, so a
+ * note whose marker is above the end of the note before it starts right after
+ * that note — two notes on one line of the body stack, the way they would on
+ * a page's margin. `natural` is where a header would stand with no pads at
+ * all; the pads already drawn are taken off before measuring, so measuring
+ * twice gives the same answer and the second dispatch never happens.
+ */
+function realignNotes(boxId: string): void {
+  const box = panes.find(panestate.paneTree, boxId);
+  const view = panestate.paneViewOf(boxId);
+  const leadLeaf = box && panes.leaderOf(panestate.paneTree, boxId);
+  const lead = leadLeaf && panestate.paneViewOf(leadLeaf.id);
+  const list = notesListOf(boxId);
+  if (!box || box.link.mode !== "aligned" || !view || !lead || !list) return;
+  const now = view.state.field(alignPads, false) ?? [];
+  const next: number[] = [];
+  let before = 0;
+  let extra = 0;
+  list.pieces!.forEach((p, i) => {
+    const natural = pieceTop(view, list, i) - before;
+    before += now[i] ?? 0;
+    const pad = Math.max(0, Math.round(lead.lineBlockAt(Math.min(p.marker, lead.state.doc.length)).top - (natural + extra)));
+    next.push(pad);
+    extra += pad;
+  });
+  if (next.length === now.length && next.every((v, i) => Math.abs(v - (now[i] ?? 0)) <= 1)) return;
+  view.dispatch({ effects: setAlignPads.of(next) });
+}
+
+/** The document position at the match point of a leader scrolled to `top`. */
+function leaderPos(from: panes.Leaf, top: number, mp: number, doc: { lines: number; line(n: number): { from: number } }): number {
+  if (panes.drawn(from) === "source") {
+    const view = panestate.paneViewOf(from.id)!;
+    return view.lineBlockAtHeight(top + mp * view.scrollDOM.clientHeight).from;
+  }
+  const host = panestate.paneHostOf(from.id)!;
+  const lineNo = lineAtFraction(printedMap(), (top + mp * host.clientHeight) / Math.max(1, host.scrollHeight));
+  return doc.line(Math.max(1, Math.min(lineNo + 1, doc.lines))).from;
+}
+
+/** Where the header of `list`'s piece `i` begins, in the box's own pixels. */
+function pieceTop(view: EditorView, list: Span, i: number): number {
+  const pieces = list.pieces!;
+  return view.lineBlockAt(headerAt(view.state.doc, i ? pieces[i - 1].to : 0, pieces[i].from)).top;
+}
+
+/**
+ * Tell every list of notes following `leader` where the leader's caret is, so
+ * the note it is in is highlighted there — and, when the caret moved without
+ * typing, bring that note into view.
+ */
+function followCaretInNotes(leader: EditorView, scroll: boolean): void {
+  const id = [...panestate.paneViewEntries()].find(([, v]) => v === leader)?.[0];
+  if (!id) return;
+  const head = leader.state.selection.main.head;
+  for (const f of panes.followers(panestate.paneTree, id)) {
+    const view = panestate.paneViewOf(f.id);
+    // Any list, empty ones too: a list anchored on the caret is empty until the
+    // caret is in a note, and has to hear that it now is.
+    if (!view || panestate.paneNarrow(f.id)?.kind !== "notes") continue;
+    view.dispatch({ effects: setLeaderCaret.of(head) });
+    const list = notesListOf(f.id);
+    const piece = scroll ? caretPiece(list, head) : null;
+    // An aligned list is already level with the leader; scrolling it to the
+    // caret would be the one thing that breaks that.
+    if (!piece || settings.followCaret === false || f.link.mode === "aligned") continue;
+    const y = clampScroll(pieceTop(view, list!, list!.pieces!.indexOf(piece)) - matchFraction() * view.scrollDOM.clientHeight, view.scrollDOM);
+    scrollFloor = { pane: "caret", until: performance.now() + SCROLL_FLOOR_MS, wrote: f.id };
+    scrollWritten.set(f.id, y);
+    view.scrollDOM.scrollTop = y;
+  }
+}
+
 export const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
 
 export const clampScroll = (y: number, el: HTMLElement) =>
@@ -459,9 +668,9 @@ let caretFollowTimer = 0;
  * The preview the caret is followed in, or `null` when there is not exactly one.
  *
  * This used to be `document.querySelectorAll(".preview-host")` and a `length !== 1`
- * guard, which read as caution and was a bug: the **shipped** `twoPreviews`
- * arrangement has two preview hosts, so the guard returned on every caret move
- * and the linked preview — the one the preset exists to make follow — silently
+ * guard, which read as caution and was a bug: a window with two previews, one
+ * following and one not, has two preview hosts, so the guard returned on every
+ * caret move and the linked preview — the one that is meant to follow — silently
  * stopped following. Nothing reported it, because a preview that does not scroll
  * looks exactly like a preview that is already where it should be (#197).
  *
@@ -525,7 +734,11 @@ export function followCaretInPreview() {
     // fraction at that line's own prefix, and `clampScroll` bounds the rest.
     const block = view.lineBlockAt(head);
     const coords = view.coordsAtPos(head);
-    const within = coords ? withinBlock(coords.top, block) : 0;
+    // `coordsAtPos` answers on the screen and `lineBlockAt` in the document:
+    // the caret's y is taken into the document before the two are compared.
+    // Compared raw, the editor's own distance from the top of the window was
+    // most of a line block, and `within` clamped to 1 for every line near the top.
+    const within = coords ? withinBlock(coords.top - view.documentTop, block) : 0;
     const frac = interpolateAcrossLine(map, lineNo, within);
     const mp = matchFraction();
     const at = clampScroll(frac * host.scrollHeight - mp * host.clientHeight, host);
@@ -534,7 +747,7 @@ export function followCaretInPreview() {
     // person, the same way `bookLinkedScroll` does. `wirePaneScroll` keys on the
     // pane id, which is the host's element id with its prefix removed.
     const paneId = host.id.replace("pane-host-", "");
-    scrollFloor = { pane: "caret", until: performance.now() + SCROLL_FLOOR_MS };
+    scrollFloor = { pane: "caret", until: performance.now() + SCROLL_FLOOR_MS, wrote: paneId };
     scrollWritten.set(paneId, at);
     host.scrollTop = at;
   }, 100);

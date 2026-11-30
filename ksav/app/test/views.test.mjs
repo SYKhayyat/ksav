@@ -58,7 +58,9 @@ export async function run() {
     check("depth 0 is not a depth", r({ scope: { part: "notes", depth: 0 }, mode: "outline" }), "view.badDepth");
     check("an upside-down depth range is not one", r({ scope: { part: "notes", depth: [3, 2] }, mode: "outline" }), "view.badDepth");
     check("the notes list is an outline over the notes", r({ scope: { part: "notes" }, mode: "outline" }), null);
-    check("what is designed but not built says so", r({ scope: { part: "notes", depth: 2 }, mode: "source" }), "view.notYet");
+    for (const m of ["source", "writer"]) check(`a list of notes opens in ${m}`, r({ scope: { part: "notes", depth: 2 }, mode: m }), null);
+    for (const m of ["source", "writer"]) check(`the notes on the caret's note open in ${m}`, r({ scope: { part: "notes", under: "caret" }, mode: m }), null);
+    check("what is designed but not built says so", r({ scope: { part: "body" }, mode: "source" }), "view.notYet");
   }
 
   // ------------------------------------------------------------ links
@@ -75,6 +77,12 @@ export async function run() {
     check("unlinking needs no leader", views.linkRefusal(foot, null, "unlinked", leaderOf), null);
     check("linking does", views.linkRefusal(foot, null, "scroll", leaderOf)?.key, "view.linkNeedsLeader");
     check("aligned is for notes beside a body", views.linkRefusal(body, foot, "aligned", () => null)?.key, "view.alignedNeedsNotes");
+    const list = { id: "d", view: { scope: { part: "notes" }, mode: "source" } };
+    const page = { id: "e", view: { scope: { part: "file" }, mode: "preview" } };
+    check("a list of notes aligns beside the text", views.linkRefusal(list, body, "aligned", () => null), null);
+    check("…and beside a list of notes, for notes on notes", views.linkRefusal({ ...list, id: "f" }, list, "aligned", () => null), null);
+    check("…but not beside a printed page", views.linkRefusal(list, page, "aligned", () => null)?.key, "view.alignedNeedsText");
+    check("an outline of notes does not align yet", views.linkRefusal(foot, body, "aligned", () => null)?.key, "view.notYet");
   }
 
   // ------------------------------------------------------------ layers
@@ -100,7 +108,7 @@ export async function run() {
     const notes = at("p2", { scope: { part: "notes" }, mode: "outline" });
     check("in a notes scope the note command inserts a note on a note", views.commandIn(notes, "note.insert"), "note.insertOnNote");
     check("a scope layer can hide a command", views.commandIn(notes, "heading.insert"), null);
-    check("the layers in force, lowest first", notes.layers, ["t.global", "t.notes"]);
+    check("the layers in force, lowest first, Ksav's own among them", notes.layers, ["t.global", "ksav.notes", "t.notes"]);
     const prev = at("p3", { scope: { part: "body" }, mode: "preview" });
     check("in preview a typing key navigates", prev.keys.get("j"), "preview.down");
     check("and a mode can unbind a global key", prev.keys.get("Mod-n"), null);

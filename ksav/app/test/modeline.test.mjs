@@ -59,7 +59,7 @@ export async function run() {
     );
     // Every scope the picker offers has a row for every mode, and every row it
     // cannot take has a reason a writer can read — never a blank.
-    for (const scope of modeline.SCOPES) {
+    for (const scope of [...modeline.SCOPES, { part: "notes", under: "n1" }, { part: "notes", under: "n1", depth: 2 }]) {
       for (const m of views.modes()) {
         const r = modeline.boxRefusal({ scope, mode: m.id });
         if (r) ok(`${JSON.stringify(scope)} × ${m.id} is refused in words`, modeline.reason(r).length > 3, modeline.reason(r));
@@ -67,13 +67,26 @@ export async function run() {
     }
     // What is allowed is exactly what something draws: a pair the registry
     // passes and no box can show would be a picker row that opens a blank.
-    for (const scope of modeline.SCOPES) {
+    for (const scope of [...modeline.SCOPES, { part: "notes", under: "n1" }, { part: "notes", under: "n1", depth: 2 }]) {
       for (const m of views.modes()) {
         const view = { scope, mode: m.id };
         check(`${JSON.stringify(scope)} × ${m.id}: allowed iff drawn`, modeline.boxRefusal(view) === null, panes.rendererOf(view) !== null);
       }
     }
-    ok("the picker offers more than today's boxes, so the grid shows what is coming", modeline.SCOPES.some((s) => views.modes().every((m) => modeline.boxRefusal({ scope: s, mode: m.id }))));
+    ok("the grid shows what is coming: some scope × mode is refused as not yet", modeline.SCOPES.some((s) => views.modes().some((m) => modeline.boxRefusal({ scope: s, mode: m.id })?.key === "view.notYet")));
+  }
+
+  // ------------------------------------------------------------ "this note"
+  {
+    const doc = "א #הערה[ראשונה] ב #הערה(מזהה: \"n7\")[שנייה] ג.";
+    const at = (w) => doc.indexOf(w) + 1;
+    const fresh = modeline.thisNoteScope(doc, at("ראשונה"));
+    ok("the caret's note opens as one pinned note", fresh.scope?.part === "notes" && /^n[0-9a-f]{5}$/.test(fresh.scope.under), fresh);
+    ok("…with the change that pins it", fresh.pin?.insert.includes(`מזהה: "${fresh.scope?.under}"`), fresh.pin);
+    check("a note already pinned keeps its id and writes nothing", modeline.thisNoteScope(doc, at("שנייה")), { scope: { part: "notes", under: "n7" }, pin: null });
+    check("a caret in prose is refused with a reason", modeline.thisNoteScope(doc, 0), { refused: "noteBoxNoNote" });
+    for (const m of ["source", "writer"]) check(`a pinned note opens in ${m}`, modeline.boxRefusal({ scope: { part: "notes", under: "n7" }, mode: m }), null);
+    check("…and has no pages of its own", modeline.boxRefusal({ scope: { part: "notes", under: "n7" }, mode: "preview" })?.key, "view.noteHasNoPages");
   }
 
   // ------------------------------------------------------------ the head

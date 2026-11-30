@@ -32,6 +32,8 @@ import { clearChromeNotice } from "./ribbon";
 import { takeSnapshot } from "./snapshots";
 import { gitMayHaveChanged, forgetGit } from "./gitui";
 import { tellGirsaWhereItIs } from "./girsa";
+import * as layouts from "./layouts";
+import * as panestate from "./panestate";
 /**
  * A document already bound to this exact file, if there is one.
  *
@@ -96,7 +98,31 @@ export async function openFile() {
   );
   await docs.setFileName(doc.id, opened.binding.name);
   await files.rememberBinding(doc.id, opened.binding);
+  await takeLayoutBeside(doc.id, opened.binding);
   await enterDoc(doc.id);
+}
+
+/**
+ * The window a file was saved with, from the layout file beside it.
+ *
+ * The file wins over the library's copy, for the reason the text does: it is
+ * what is on disk, and it is what git or another machine last put there.
+ */
+async function takeLayoutBeside(id: string, binding: files.FileBinding) {
+  const kept = layouts.parseLayout(await files.readLayoutBeside(binding));
+  if (kept) await docs.rememberLayout(id, kept);
+}
+
+/**
+ * Keep the window with the document: in the library always, and beside the
+ * file when there is a beside (the desktop build; a browser handle reaches one
+ * file and no other).
+ */
+async function keepLayout(binding: files.FileBinding | null) {
+  const layout = layouts.portable(panestate.paneTree);
+  runtime.currentDoc.layout = layout;
+  await docs.rememberLayout(runtime.currentDoc.id, layout);
+  if (binding) await files.writeLayoutBeside(binding, JSON.stringify(layout, null, 2) + "\n");
 }
 
 /**
@@ -121,6 +147,7 @@ export async function openFile() {
  * something better than a stamp — both texts.
  */
 async function openBound(id: string, opened: { text: string; binding: files.FileBinding }) {
+  await takeLayoutBeside(id, opened.binding);
   const stored = await docs.getDoc(id);
   const onDisk = docs.parseDoc(opened.text, "");
   if (stored && stored.body !== onDisk.body) {
@@ -202,6 +229,7 @@ export async function saveFile() {
       return;
     }
     if (written) {
+      await keepLayout(runtime.currentBinding);
       save.markFileSaved();
       await watch.markInSync(runtime.currentDoc.id, runtime.currentBinding);
       tellGirsaWhereItIs();
@@ -226,6 +254,7 @@ export async function saveFile() {
   // *"the first save prompts for a name even though the doc exists."* Binding the
   // document to a file on disk is a deliberate act with its own door — File →
   // Save as… — and is not what Ctrl+S is for.
+  await keepLayout(null);
   if (route === "pickAFile") {
     setStatus(t("savedToLibrary"), "ok", t("savedToLibraryWhy"));
     return;
@@ -456,6 +485,7 @@ export async function saveFileAs() {
   runtime.setCurrentBinding(binding);
   await docs.setFileName(runtime.currentDoc.id, binding.name);
   await files.rememberBinding(runtime.currentDoc.id, binding);
+  await keepLayout(binding);
   save.markFileSaved();
   await watch.markInSync(runtime.currentDoc.id, binding);
   tellGirsaWhereItIs();

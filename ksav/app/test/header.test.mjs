@@ -26,7 +26,6 @@ import { setLang, t } from "../.tmp-test/i18n.mjs";
 /** A base state with everything off, so a test states only what it varies. */
 const OFF = {
   theme: "light",
-  prose: false,
   nikud: false,
   recording: false,
 };
@@ -55,7 +54,7 @@ export async function run() {
     // Every other door is a ribbon button now, and the placements test owns it.
     const promised = [
       "save", "undo", "redo", "help", "settings",
-      "git", "language", "prose", "record", "nikud", "theme",
+      "git", "language", "record", "nikud", "theme",
     ];
     check(
       "every promised chip is in the bar",
@@ -78,34 +77,29 @@ export async function run() {
     check(
       "everything else reports a state, so it lives in the status bar",
       bar.filter((c) => c.place === "status").map((c) => c.id),
-      ["git", "language", "prose", "record", "nikud", "theme"],
+      ["git", "language", "record", "nikud", "theme"],
     );
-    check("…and a toggle there says so", bar.filter((c) => c.toggle).map((c) => c.id), ["prose", "record", "nikud"]);
+    check("…and a toggle there says so", bar.filter((c) => c.toggle).map((c) => c.id), ["record", "nikud"]);
   }
 
   // ------------------------------------------------ a toggle names its own state
 
   {
-    // The four toggles that change glyph. Each names the state it would switch
-    // *to*, which is the only rule that can be applied consistently — and the
-    // pair has to agree: `🅐` with "prose" would be a button whose picture and
-    // whose words describe opposite actions.
+    // The toggles that change glyph. Each names the state it would switch *to*,
+    // which is the only rule that can be applied consistently — and the pair has
+    // to agree: `⏹` with "record" would be a button whose picture and whose
+    // words describe opposite actions.
     check("light theme offers the moon", by({ ...OFF, theme: "light" }, "theme").glyph, "🌙");
     check("dark theme offers the sun", by({ ...OFF, theme: "dark" }, "theme").glyph, "☀");
-    check("code mode offers prose", by({ ...OFF, prose: false }, "prose").glyph, "＃");
-    check("prose mode offers code", by({ ...OFF, prose: true }, "prose").glyph, "🅐");
     check("idle offers record", by(OFF, "record").glyph, "⏺");
     check("recording offers stop", by({ ...OFF, recording: true }, "record").glyph, "⏹");
   }
   {
     // …and the *name* moves with the glyph. This is the assertion that would
     // have caught a toggle whose picture was updated and whose tooltip was not.
-    const code = by({ ...OFF, prose: false }, "prose").title;
-    const prose = by({ ...OFF, prose: true }, "prose").title;
-    ok("the prose toggle's name changes with it", code !== prose, `${code} / ${prose}`);
     const idle = by(OFF, "record").title;
     const on = by({ ...OFF, recording: true }, "record").title;
-    ok("so does the recorder's", idle !== on, `${idle} / ${on}`);
+    ok("the recorder's name changes with it", idle !== on, `${idle} / ${on}`);
   }
 
   // ------------------------------------------------------- on means on
@@ -113,7 +107,6 @@ export async function run() {
   {
     for (const [key, id] of [
       ["nikud", "nikud"],
-      ["prose", "prose"],
       ["recording", "record"],
     ]) {
       check(`${id} is not active when ${key} is off`, by(OFF, id).active ?? false, false);
@@ -157,7 +150,7 @@ export async function run() {
     );
     check(
       "…in any state",
-      chips({ ...OFF, prose: true, recording: true }).filter((c) => c.disabled).map((c) => c.id),
+      chips({ ...OFF, nikud: true, recording: true }).filter((c) => c.disabled).map((c) => c.id),
       [],
     );
   }
@@ -176,7 +169,6 @@ export async function run() {
     // over the whole bar in every state than over one chip's table.
     const states = [
       OFF,
-      { ...OFF, prose: true },
       { ...OFF, recording: true },
       { ...OFF, theme: "dark" },
       { ...OFF, nikud: true },

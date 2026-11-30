@@ -127,9 +127,10 @@ indent and outdent an item; in a table they move to the next and previous
 cell. The innermost one wins, so in a list inside a table cell they are the
 list's. Everywhere else they are the editor's own indent.
 
-**Alt** held down reveals the markup under the prose view. Let go and it is
-prose again — the markup is one key away, which is the right distance for the
-people who want it. The `＃` button in the header switches permanently.
+**Alt** alone, or **F10**, shows the ribbon's key tips: a letter on every tab
+and button, so the whole ribbon is reachable from the keyboard. The markup is
+not behind a key: a box shows it when its mode is **Source** — click the mode
+in the box's header to switch.
 
 **`#`** in the editor offers every command, in both languages, with what each
 one does. There are 164 of them and none is worth memorising.

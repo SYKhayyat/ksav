@@ -12,6 +12,7 @@
 
 import * as panestate from "./panestate";
 import * as panes from "./panes";
+import * as layouts from "./layouts";
 import { UNLINKED } from "./views";
 import * as tabs from "./tabs";
 import * as docs from "./docs";
@@ -236,9 +237,9 @@ export function retargetPanes(from: string | null, to: string) {
  * place". `newTab` shows what is already open, `openInNewTab` opens something
  * else into it, and `newDocTab` makes the document first.
  */
-function newTabShowing(docId: string) {
+function newTabShowing(docId: string, tree: panes.PaneNode) {
   tabs.stash(panestate.paneTree, panestate.focusedPane);
-  const tab = tabs.add(panes.defaultTree());
+  const tab = tabs.add(tree);
   panestate.setPaneTree(tab.tree);
   retargetPanes(null, docId);
   panestate.setFocusedPane(null);
@@ -249,7 +250,7 @@ function newTabShowing(docId: string) {
 
 /** A second arrangement onto the document already on screen. */
 export function newTab() {
-  newTabShowing(runtime.currentDoc.id);
+  newTabShowing(runtime.currentDoc.id, layouts.layoutOf(runtime.currentDoc));
   scheduleCompile();
 }
 
@@ -271,7 +272,10 @@ export function newTab() {
 export async function openInNewTab(docId: string) {
   closeMenus();
   const leaving = runtime.currentDoc?.id ?? null;
-  newTabShowing(docId);
+  // The window it was saved with, which is in the library and not in memory:
+  // a document that is not open yet has nothing on screen to read it off.
+  const arriving = await docs.getDoc(docId);
+  newTabShowing(docId, arriving ? layouts.layoutOf(arriving) : layouts.plainLayout());
   // The same window as `selectTab`'s, and it is why this is not simply awaited:
   // `newTabShowing` has already drawn the new arrangement, and until `openDoc`
   // gets past its awaits that arrangement is showing the sefer being left.

@@ -41,7 +41,7 @@
 // chosen rather than arrived at.
 
 import { registerBuiltins } from "./views-builtin";
-import { linkRefusal, viewRefusal, UNLINKED, type Link, type LinkMode, type Refusal, type View } from "./views";
+import { linkRefusal, notesList, onePinned, viewRefusal, UNLINKED, type Link, type LinkMode, type Refusal, type View } from "./views";
 
 /**
  * What draws a view today: one of the five renderers the window has.
@@ -81,10 +81,13 @@ export function rendererOf(view: View): Renderer | null {
   // a view the notes list can show yet.
   if (viewRefusal(view)) return null;
   const { part } = view.scope;
-  if (view.mode === "source") return part === "file" ? "source" : null;
+  // A pinned note, or a list of notes, is a source box narrowed to their
+  // bodies (`narrowing.noteSpan`, `narrowing.notesSpan`), in either mode.
+  const note = onePinned(view.scope) !== null || notesList(view.scope);
+  if (view.mode === "source") return part === "file" || note ? "source" : null;
   // The writer is a source editor drawn as prose: the same box, the same one
   // history, a different drawing (`compartments.proseOrRaw("writer")`).
-  if (view.mode === "writer") return part === "body" ? "source" : null;
+  if (view.mode === "writer") return part === "body" || note ? "source" : null;
   if (view.mode === "preview") return part === "body" ? "preview" : null;
   if (view.mode === "marks") return part === "body" ? "marks" : null;
   if (view.mode === "outline") return part === "body" ? "outline" : part === "notes" ? "notes" : null;
@@ -769,98 +772,8 @@ export function freshIds(tree: PaneNode): PaneNode {
   return relink(rename(tree));
 }
 
-// ---------------------------------------------------------------- arrangements
-//
-// The ones this application ships, offered as a **picker**. Not a cycle: a cycle
-// is a picker with the options hidden, and it makes a writer press a chip twice
-// to undo a choice they could see was wrong the moment it appeared.
-//
-// Each is a function rather than a value, because a tree carries pane ids and
-// two writers picking the same arrangement must not share them.
-
-export interface Arrangement {
-  /** Stable key, for the picker and for what is stored. */
-  id: string;
-  build: () => PaneNode;
+/** A row or a column of two nodes, `a` taking `frac` of it. */
+export function splitOf(dir: "row" | "col", a: PaneNode, b: PaneNode, frac = 0.5): Split {
+  return { kind: "split", id: paneId(), dir, frac, a, b };
 }
 
-/** A box following another one by scroll. */
-function after(l: Leaf, what: Renderer): Leaf {
-  return leaf(what, null, { link: { leader: l.id, mode: "scroll" } });
-}
-
-export const ARRANGEMENTS: Arrangement[] = [
-  // What this application has always opened as, now nameable: the source
-  // leads, the preview follows it.
-  {
-    id: "sourceAndPreview",
-    build: () => {
-      const s = leaf("source");
-      return splitOf("row", after(s, "preview"), s);
-    },
-  },
-  { id: "sourceOnly", build: () => leaf("source") },
-  { id: "previewOnly", build: () => leaf("preview") },
-  // The one the margins asked for by name: *"multiple previews or sources open
-  // at one time — meaning, all of the same doc, so you can look in one place as
-  // you type"*. The second source is unlinked, because looking somewhere else
-  // is the entire reason to open it.
-  {
-    id: "twoSources",
-    build: () => {
-      const s = leaf("source");
-      return splitOf("row", after(s, "preview"), splitOf("col", s, leaf("source")));
-    },
-  },
-  {
-    id: "twoPreviews",
-    build: () => {
-      const s = leaf("source");
-      return splitOf("row", splitOf("col", after(s, "preview"), leaf("preview")), s);
-    },
-  },
-  // Reading one place while typing in another, stacked rather than side by side
-  // — a sefer is a tall page and a wide screen has room for two of them.
-  {
-    id: "stacked",
-    build: () => {
-      const s = leaf("source");
-      return splitOf("col", after(s, "preview"), s);
-    },
-  },
-];
-
-function splitOf(dir: "row" | "col", a: PaneNode, b: PaneNode): Split {
-  return { kind: "split", id: paneId(), dir, frac: 0.5, a, b };
-}
-
-/** The arrangement this application opens with. */
-export function defaultTree(): PaneNode {
-  return ARRANGEMENTS[0].build();
-}
-
-/**
- * Which shipped arrangement a tree is, if it is one of them.
- *
- * By shape rather than by a remembered name, so a writer who builds the same
- * arrangement by hand is told they are in it — and one who alters a shipped
- * arrangement stops being told they are in something they are not.
- */
-export function arrangementOf(tree: PaneNode): string | null {
-  const shape = shapeOf(tree);
-  for (const a of ARRANGEMENTS) if (shapeOf(a.build()) === shape) return a.id;
-  return null;
-}
-
-/**
- * A tree's structure, with the ids and the fractions left out.
- *
- * A box is its renderer's initial, and `!` when it scrolls with nothing —
- * neither following a box nor followed by one. Who leads whom is left out,
- * so a writer who builds the same window by hand from the other end is still
- * told they are in it.
- */
-export function shapeOf(node: PaneNode, root: PaneNode = node): string {
-  if (node.kind === "leaf") return (drawn(node) ?? "?")[0] + (partners(root, node.id).length ? "" : "!");
-  return `(${node.dir}${shapeOf(node.a, root)}${shapeOf(node.b, root)})`;
-}

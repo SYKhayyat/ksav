@@ -13,7 +13,7 @@
 // shows the whole grid and the refusal is lifted where the work lands, in one
 // place, instead of an entry appearing from nowhere.
 
-import { modeOf, registerLinkMode, registerMode, registerPart, type Refusal, type Scope } from "./views";
+import { modeOf, notesList, onePinned, registerLayer, registerLinkMode, registerMode, registerPart, type Refusal, type Scope } from "./views";
 
 const NOT_YET: Refusal = { key: "view.notYet" };
 
@@ -37,17 +37,23 @@ export function registerBuiltins(): void {
     id: "writer",
     name: "viewMode.writer",
     edits: true,
-    // Pageless rich prose over the body. A note's own writer is the
-    // single-range note box (step 5).
-    refuses: (s) => (s.part === "body" && !s.within ? null : s.part === "file" ? { key: "view.writerIsTheBodys" } : NOT_YET),
+    // Pageless rich prose over the body, or over notes: one pinned note's
+    // body, or every note a scope takes (a source pane narrowed to them).
+    refuses: (s) =>
+      (s.part === "body" && !s.within) || onePinned(s) || notesList(s)
+        ? null
+        : s.part === "file"
+          ? { key: "view.writerIsTheBodys" }
+          : NOT_YET,
   });
   registerMode({
     id: "source",
     name: "viewMode.source",
     edits: true,
-    // The raw text of the whole file is what a source box has always been. The
-    // body without its notes, and a note on its own, are projections (step 5).
-    refuses: (s) => (s.part === "file" ? null : NOT_YET),
+    // The raw text of the whole file is what a source box has always been; a
+    // pinned note, or a list of notes, is the same box narrowed to their
+    // bodies. The body without its notes is a projection, not built yet.
+    refuses: (s) => (s.part === "file" || onePinned(s) || notesList(s) ? null : NOT_YET),
   });
   registerMode({
     id: "preview",
@@ -79,6 +85,26 @@ export function registerBuiltins(): void {
   registerLinkMode({
     id: "aligned",
     name: "link.aligned",
-    refuses: (follower) => (follower.scope.part !== "notes" ? { key: "view.alignedNeedsNotes" } : NOT_YET),
+    // A list of notes in an editor, padded level with the markers of a box that
+    // is text: a printed page has no line for a note to stand beside, and an
+    // outline's rows are not the notes' bodies.
+    refuses: (follower, leader) =>
+      follower.scope.part !== "notes"
+        ? { key: "view.alignedNeedsNotes" }
+        : leader.mode !== "source" && leader.mode !== "writer"
+          ? { key: "view.alignedNeedsText" }
+          : (follower.mode !== "source" && follower.mode !== "writer") || !notesList(follower.scope)
+            ? NOT_YET
+            : null,
+  });
+
+  // A box of notes is already narrowed — to the notes — so narrowing it again,
+  // or widening it, would take the box apart rather than change what it
+  // shows; and a table of contents is the document's, not a note's.
+  registerLayer({
+    id: "ksav.notes",
+    level: "scope",
+    when: (c) => c.view.scope.part === "notes",
+    commands: { narrow: null, widen: null, toc: null },
   });
 }

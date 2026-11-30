@@ -84,6 +84,13 @@ export interface KsavDoc {
    * `settings.docConfig`, which is the one place that decides.
    */
   config?: PageSetup;
+  /**
+   * The window this document was last saved with: a pane tree, as
+   * `layouts.portable` leaves it. Absent means *derive one from the text* —
+   * `layouts.layoutOf` is the one place that decides. Kept as `unknown`
+   * because it is read back through `panes.validTree`, never trusted.
+   */
+  layout?: unknown;
 }
 
 export interface LibraryEntry {
@@ -198,6 +205,13 @@ export async function rememberConfig(id: string, config: PageSetup): Promise<voi
   const doc = await store.get<KsavDoc>(DOCS, id);
   if (!doc) return;
   await store.put(DOCS, id, { ...doc, config, updated: Date.now() });
+}
+
+/** Keep the window this document was saved with (see `KsavDoc.layout`). */
+export async function rememberLayout(id: string, layout: unknown): Promise<void> {
+  const doc = await store.get<KsavDoc>(DOCS, id);
+  if (!doc) return;
+  await store.put(DOCS, id, { ...doc, layout });
 }
 
 export function newId(): string {

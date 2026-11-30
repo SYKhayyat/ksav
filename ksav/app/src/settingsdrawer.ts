@@ -871,14 +871,6 @@ export function buildSettingsDrawer(): HTMLElement {
       ["newTab", t("openIn.newTab")],
     ]),
     el("div", { class: "set-note" }, [t("openInNote")]),
-    // UAT 14's switch, next to the other question about how the source behaves
-    // under the hands. `"raw"` first because that is what the box does today and
-    // a list should open with the thing a writer already has.
-    selectRow("sourceMotionsLabel", "sourceMotions", [
-      ["raw", t("sourceMotions.raw")],
-      ["semantic", t("sourceMotions.semantic")],
-    ]),
-    el("div", { class: "set-note" }, [t("sourceMotionsNote")]),
     selectRow("noteDeleteLabel", "noteDelete", [
       ["twoStep", t("noteDelete.twoStep")],
       ["immediate", t("noteDelete.immediate")],

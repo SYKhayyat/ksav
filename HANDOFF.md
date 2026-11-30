@@ -4,7 +4,27 @@ The working brief for whoever picks Ksav up next. Read it start to finish before
 touching anything; it is short on purpose and every paragraph is here because
 something went wrong without it.
 
-## Latest — 2026-11-27, the branches are one: `consolidate/all`
+## Latest — 2026-11-30: only `main`
+
+`consolidate/all` merged into `main` as **PR #256**. It carried every branch
+merged on 11-27 (below) and frontends steps 5–9. Main had already taken the
+perf work (perf/tagdim-no-flatten, the engine document model, and the
+2026-11-29 wip), and the merge brought that in too. Every other branch, local
+and remote, is deleted, and so is every extra worktree. Nothing was lost: each
+deleted branch was checked against `main` first.
+
+Fixed on the way to green:
+- `acceptance.mjs` `measure()` re-finds a node the ribbon redrew; it used to
+  read a detached node as 0×0.
+- The README counts: **15,835 assertions across 194 files**, measured in
+  `browser engine`, the only job that runs the whole suite.
+- Every cost fence's "one scan" yardstick had been an incremental rescan since
+  9263a9f. It is now `scanFromScratch` (#258).
+
+Open: #257, macOS `compile_curve` flakes on the ratio. Next: #238 option 2;
+see `HANDOFF-frontends.md`.
+
+## Earlier — 2026-11-27, the branches are one: `consolidate/all`
 
 Six branches had grown out of `main` (109ddab) since 23 November, and four of
 them were answering the same questions twice. They are merged, in this order,

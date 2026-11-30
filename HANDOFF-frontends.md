@@ -1,15 +1,11 @@
 # Handoff: frontends (views in boxes)
 
-> **Which handoff is this?** This one is for the *frontends* work: branch
-> `frontends`, worktree `/home/shaul/ksav-frontends`, PR #245, written
-> 2026-11-24. It is **not** the shell/ribbon handoff (#233, branch
-> `shell-office`, in `/home/shaul/ksav`), which is in `HANDOFF.md`.
-
-**Branch `frontends`**, worktree `/home/shaul/ksav-frontends`, **PR #245**
-(not merged; the user reviews it). The plan is
-`decisions/2026-11-23-frontends-are-views-in-boxes.md`; read §1, §2, §4 and §5
-before writing anything. **Never touch `/home/shaul/ksav`.** That tree belongs
-to the other Claude, whose branch is `shell-office`. Do all work here.
+> **State at 2026-11-30.** Steps 1–9 are on `main`; they merged in PR #256,
+> which was `consolidate/all`. `main` is the only branch and the only worktree.
+> Work on a branch off `main` in `/home/shaul/ksav`, and merge through a PR when
+> CI is green. Only Claude works the repo now, so nothing needs claiming. The
+> plan is `decisions/2026-11-23-frontends-are-views-in-boxes.md`; read §1, §2,
+> §4 and §5 before writing anything.
 
 ### What is done (commit by commit)
 
@@ -26,45 +22,17 @@ to the other Claude, whose branch is `shell-office`. Do all work here.
 
 ### What is left, in order. Do one at a time, and commit each.
 
-1. **Step 5, wiring: a box that shows one note.** Take this route, because it
-   reuses tested code:
-   - Every source pane already holds the *whole* document, with changes
-     mirrored between panes (`paneview.ts::mirrorChange`, one history, on the
-     primary).
-   - `narrowing.ts` already hides everything outside one span and refuses edits
-     outside it (`paneview.ts` dispatch, `changeReachesOut`).
-   - So a "one note" box is a source pane narrowed to that note's body:
-     - Add a second kind of narrowing whose span is a note, found by its pin id
-       (`subrange.pinnedNote(doc, id)`), using `bodyFrom`..`bodyTo`.
-     - When `pinnedNote` returns null, the box shows "this note is gone" (new
-       i18n key, in both `i18n-en.ts` and `i18n-he.ts`). It never guesses.
-   - Open it from the scope `{ part: "notes", under: "<id>" }`:
-     - Make `panes.rendererOf` return `"source"` for that scope with mode
-       `source` or `writer`.
-     - Lift the `NOT_YET` for it in `views-builtin.ts`. The test
-       `modeline.test.mjs` "allowed iff drawn" forces these two to agree.
-   - Pin on open: `freshId` + `pinNote`, dispatched as one change.
-   - `subrange.follow` / `forward` are for a box whose document is *only* the
-     range. With the narrowing route you may not need them. That is fine; do
-     not delete them unless they end up unused (then `modulesurface` will tell
-     you).
-   - Tests: a note box opened, typed into, and the text visible in the primary.
-     The marker deleted in the primary makes the box say "gone" and never throw.
-2. **Step 6:** the multi-note view: a list of note editors for a scope (series,
-   depth), using `views.notesInScope`, with only the rows near the viewport live,
-   plus the `scroll` link.
-3. **Step 7:** the `aligned` link (a note box sits beside its marker), chains,
-   and `under:"caret"`.
-4. **Step 8:** commands, keys and the ribbon resolved through the focused box's
-   layers (`views.ts` layers).
-5. **Step 9:** the insert-note flow (§2), the derived default layout, and the
-   layout file `<name>.ksav-layout.json`. Only *after* the writer and the note
-   box can replace them, delete prose mode, `panes.ARRANGEMENTS` /
-   `panearrangements.ts`, and the semantic `sourceMotions` (`sourcemotion.ts`,
-   setting, drawer row, i18n, test). Update help and the acceptance journeys.
-6. **Step 10:** independent flows as linked documents. This waits on #43.
-7. **#238 option 2:** the scan moved to Rust, async. The user asked for both
-   options; option 1 is done.
+Steps 5–9 are done. Their commits are on `main` under the names `step 5`
+through `step 9e`. Step 9 deleted prose mode, the shipped arrangements and the
+source-motions setting. A document now opens in a window derived from it: a
+body box in writer mode, plus one box per notes series.
+
+1. **#238 option 2:** move the scan and the note index to Rust, async and
+   incremental. **Bench first.** Option 1, the incremental JS `rescan`, is on
+   `main`. Note that every cost fence in `app/test/*cost*.test.mjs` measures
+   against `scanFromScratch`. Since `rescan`, a perturbed `scan(text + " ")`
+   rescans only the tail and is no yardstick (#258).
+2. **Step 10:** independent flows as linked documents. This waits on #43.
 
 ### How to work here
 
@@ -77,15 +45,13 @@ to the other Claude, whose branch is `shell-office`. Do all work here.
 - **Repo rules the tests enforce:**
   - every `src` module must be imported by some test;
   - an export that only its own file reads fails `modulesurface`, so unexport it;
-  - only `spans.ts` may strip markup with a regex, so use `spans.plainText`;
+  - only `spans.ts`/`plaintext.ts` may strip markup with a regex, so use `plaintext.plainText`;
   - every new UI string needs keys in **both** `i18n-en.ts` and `i18n-he.ts`.
 - **Tests** import compiled modules from `../.tmp-test/<module>.mjs`, using
   `check(name, got, want)`, `ok` and `notOk` from `ksav/app/test/harness.mjs`. Copy
   `test/writer.test.mjs` for shape.
-- **Commits** end with the `Co-Authored-By:` trailer. Push to `frontends`,
-  which updates PR #245. Do not merge, and do not force-push.
-- **Another AI shares the repo.** Claim an issue before taking it, and never
-  edit `/home/shaul/ksav`.
+- **Commits** end with the `Co-Authored-By:` trailer. Branch off `main`, open
+  a PR, and merge it when CI is green. Do not force-push.
 
 ### Known gaps / risks
 

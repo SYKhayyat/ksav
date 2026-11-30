@@ -153,9 +153,10 @@ lines.push("indent and outdent an item; in a table they move to the next and pre
 lines.push("cell. The innermost one wins, so in a list inside a table cell they are the");
 lines.push("list's. Everywhere else they are the editor's own indent.");
 lines.push("");
-lines.push("**Alt** held down reveals the markup under the prose view. Let go and it is");
-lines.push("prose again — the markup is one key away, which is the right distance for the");
-lines.push("people who want it. The `＃` button in the header switches permanently.");
+lines.push("**Alt** alone, or **F10**, shows the ribbon's key tips: a letter on every tab");
+lines.push("and button, so the whole ribbon is reachable from the keyboard. The markup is");
+lines.push("not behind a key: a box shows it when its mode is **Source** — click the mode");
+lines.push("in the box's header to switch.");
 lines.push("");
 lines.push("**`#`** in the editor offers every command, in both languages, with what each");
 lines.push(`one does. There are ${await commandCount()} of them and none is worth memorising.`);

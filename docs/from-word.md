@@ -94,8 +94,9 @@ by its author and not by its use.
 
 ## The first ten minutes
 
-1. It opens in **prose view** — what you type looks like what you get. `Alt` reveals
-   the markup underneath; the `＃` button in the header switches permanently.
+1. It opens in the **writer** — what you type looks like what you get, and the
+   markup never shows. To see it, click the box's mode in its header (**Writer**)
+   and choose **Source**.
 2. `Ctrl+S` saves. It also saves itself as you type, and the unload guard means
    closing the tab asks first.
 3. `#` in the editor offers every command, in both languages, with what each does.

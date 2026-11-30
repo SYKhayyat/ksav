@@ -20,7 +20,7 @@ import * as opendocs from "./opendocs";
 import { anyPreviewNarrowed, applyPreview, drawPagesEverywhere, filePages } from "./preview";
 import { docConfig, docConfigFor, settings } from "./settings";
 import * as runtime from "./runtime";
-import { type AssembledSource, type CompileResult, type DocConfig } from "./api";
+import { type AssembledSource, type BuildResult, type CompileResult, type DocConfig, type Engine } from "./api";
 import { scanForBackend } from "./scanmemo";
 import { docTextOf } from "./spans";
 import type { Scan as SpanScan } from "./spans";
@@ -576,6 +576,36 @@ export async function sourceForExport(compact = false): Promise<AssembledSource 
       // — `engine/tests/assemble.rs` lays out both arrangements and compares the
       // text and the pages.
       compact ? { compact: true } : undefined,
+    );
+  } catch (e) {
+    const bad = troubleSaid(e, "compile");
+    runtime.setStatus(`${t("networkError")} — ${bad.said}`, "err", bad.detail);
+    return null;
+  }
+}
+
+/**
+ * The document printed by its own engine (`engine` in the document settings),
+ * through `/build`. The same body, chapters and assets `compileForExport`
+ * sends, so the two exports cannot be of different documents.
+ */
+export async function buildForExport(
+  format: "pdf" | "source" = "pdf",
+  /** An engine for this export only, over the document's own. */
+  engine?: Engine,
+): Promise<BuildResult | null> {
+  const backend = runtime.backend;
+  if (!backend) return null;
+  try {
+    const body = withPreamble(runtime.docText()).body;
+    return await backend.build(
+      body,
+      engine ? { ...docConfig(), engine } : docConfig(),
+      {
+        ...docs.requestAssets(runtime.currentDoc?.assets ?? []),
+        parts: await includedParts(body),
+      },
+      format,
     );
   } catch (e) {
     const bad = troubleSaid(e, "compile");

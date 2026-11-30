@@ -41,7 +41,7 @@ use std::path::Path;
 use super::capability::{self, support, Feature, Support};
 use super::{
     Block, BlockKind, ChannelDecl, Document, Engine, Flow, Gap, Inline, ListEntry, ListKind, Mark,
-    Note, Opt, Placement, RegionDecl, Value,
+    Note, Opt, Placement, RegionDecl, Unprintable, Value,
 };
 use crate::assets::Assets;
 use crate::DocConfig;
@@ -50,22 +50,14 @@ use crate::DocConfig;
 /// job runner, and by the source export.
 pub const KSAV_STY: &str = include_str!("ksav.sty");
 
-/// What a build does with a feature the capability table refuses on LaTeX
-/// (Q2: the writer chooses, per document).
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-pub enum Refused {
-    /// Stop the build at the first one, saying what and why.
-    #[default]
-    Stop,
-    /// Leave each out, with a warning in the log.
-    Omit,
-}
-
 /// Write a document as a LuaLaTeX source file.
 #[must_use]
-pub fn emit(doc: &Document, refused: Refused) -> String {
+///
+/// What happens to a feature LaTeX cannot print is the document's own
+/// `unprintable` setting.
+pub fn emit(doc: &Document) -> String {
     let channels = Channels::of(&doc.body);
-    let mut out = preamble(&doc.setup, &channels, refused);
+    let mut out = preamble(&doc.setup, &channels);
     let mut w = Writer {
         out: String::new(),
         channels: &channels,
@@ -287,7 +279,7 @@ fn declarations(
     }
 }
 
-fn preamble(setup: &DocConfig, channels: &Channels, refused: Refused) -> String {
+fn preamble(setup: &DocConfig, channels: &Channels) -> String {
     let mut p = String::new();
     let _ = writeln!(p, "\\documentclass{{article}}");
     // Page and type.
@@ -310,9 +302,9 @@ fn preamble(setup: &DocConfig, channels: &Channels, refused: Refused) -> String 
     let _ = writeln!(p, "\\usepackage[{}]{{geometry}}", geometry.join(","));
 
     let letters: Vec<String> = channels.letters().map(String::from).collect();
-    let omit = match refused {
-        Refused::Stop => "",
-        Refused::Omit => "refused=omit,",
+    let omit = match setup.unprintable {
+        Unprintable::Stop => "",
+        Unprintable::Omit => "refused=omit,",
     };
     let _ = writeln!(
         p,
@@ -776,16 +768,12 @@ pub fn font_map(files: &[(String, &[u8])]) -> String {
 /// images. Names are the document's to choose, so only a name's last
 /// component is used: nothing is written outside the directory it goes to.
 #[must_use]
-pub fn source_files<'a>(
-    doc: &Document,
-    assets: &'a Assets,
-    refused: Refused,
-) -> Vec<(String, Cow<'a, [u8]>)> {
+pub fn source_files<'a>(doc: &Document, assets: &'a Assets) -> Vec<(String, Cow<'a, [u8]>)> {
     let fonts = font_files(assets);
     let mut files: Vec<(String, Cow<'a, [u8]>)> = vec![
         (
             "document.tex".to_owned(),
-            Cow::Owned(emit(doc, refused).into_bytes()),
+            Cow::Owned(emit(doc).into_bytes()),
         ),
         ("ksav.sty".to_owned(), Cow::Borrowed(KSAV_STY.as_bytes())),
         (

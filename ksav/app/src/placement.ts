@@ -288,6 +288,7 @@ export const ACTION_PLACE: Readonly<Record<string, Place>> = {
   exportText: { menu: "file", group: "export" },
   exportTypst: { menu: "file", group: "export" },
   exportTypstCompact: { menu: "file", group: "export" },
+  exportLatex: { menu: "file", group: "export" },
   print: { menu: "file", group: "export" },
   // Documents
   lastDoc: { menu: "docs", group: "docTabs" },

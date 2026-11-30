@@ -95,3 +95,47 @@ fn each_engine_prints_only_its_own_source() {
     }
     assert_eq!(Engine::read("lualatex"), Some(Engine::Latex));
 }
+
+/// The engine and the unprintable choice are the document's own settings
+/// (BACKENDS.md Q1, Q2), read like every other one.
+#[test]
+fn the_engine_and_the_unprintable_choice_are_document_settings() {
+    use ksav_engine::model::Unprintable;
+    use ksav_engine::DocConfig;
+
+    let cfg = DocConfig::default();
+    assert_eq!(
+        (cfg.engine, cfg.unprintable),
+        (Engine::Typst, Unprintable::Stop)
+    );
+
+    let cfg = DocConfig::from_json(&serde_json::json!({"engine": "LaTeX", "unprintable": "omit"}));
+    assert_eq!(
+        (cfg.engine, cfg.unprintable),
+        (Engine::Latex, Unprintable::Omit)
+    );
+    assert!(cfg.spec_refusals.is_empty());
+
+    // Serialised as written, so the app's defaults (facts.gen.json) read them back.
+    let back = DocConfig::from_json(&serde_json::to_value(&cfg).unwrap());
+    assert_eq!(
+        (back.engine, back.unprintable),
+        (Engine::Latex, Unprintable::Omit)
+    );
+}
+
+/// A word the setting does not know is named, not dropped: a document set to
+/// an engine that is not there must not print through Typst in silence.
+#[test]
+fn an_unknown_engine_or_choice_is_refused_out_loud() {
+    use ksav_engine::DocConfig;
+
+    let cfg = DocConfig::from_json(&serde_json::json!({"engine": "word", "unprintable": "maybe"}));
+    assert_eq!(cfg.engine, Engine::Typst);
+    let keys: Vec<_> = cfg
+        .spec_refusals
+        .iter()
+        .map(|r| (r.key.as_str(), r.asked.as_str()))
+        .collect();
+    assert_eq!(keys, [("engine", "word"), ("unprintable", "maybe")]);
+}

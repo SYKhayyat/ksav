@@ -930,6 +930,15 @@ export const EN: Dict = {
   "headAlign.outside": "Outside edge",
   "headAlign.inside": "Inside edge",
   // file metadata & PDF export
+  engineTitle: "Printing engine",
+  engine: "Engine",
+  unprintable: "What the engine cannot print",
+  "unprintable.stop": "Stop and say why",
+  "unprintable.omit": "Leave it out and list it",
+  engineNote: "The preview is always Typst. Export PDF prints with this engine; LuaLaTeX needs TeX Live on this machine.",
+  engineMissing: "No {0} was found on this machine",
+  engineLacks: "This TeX installation lacks {0}",
+  engineReport: "Printed with {0}: {1} left out, {2} printed differently",
   pdfTitle: "The PDF file",
   docTitle: "Title",
   docAuthor: "Author",
@@ -1024,6 +1033,10 @@ export const EN: Dict = {
   exportText: "Plain text",
   exportTypst: "Typst source (self-contained)",
   exportTypstCompact: "Typst source (compact)",
+  exportLatex: "LaTeX source (.zip)",
+  latexSource: "Wrote {0} — {1} files: document.tex, the ksav.sty it loads, and what it names. Build it with lualatex.",
+  latexSourceGaps:
+    "Wrote {0} — {1} files. LaTeX leaves out {2} things and prints {3} differently — set the document's printing engine to LaTeX and the editor marks where.",
   typstSelfContained:
     "Wrote {0} — {1}, self-contained: the whole Ksav prelude is inside it, so it compiles anywhere without Ksav. The compact export writes the same document as two smaller files.",
   typstCompactPair:

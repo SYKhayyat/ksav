@@ -133,10 +133,9 @@ pub fn build(
     assets: &Assets,
     install: &Install,
     cache: &Path,
-    refused: latex::Refused,
     cancel: &AtomicBool,
 ) -> Result<Built, BuildError> {
-    let files = latex::source_files(doc, assets, refused);
+    let files = latex::source_files(doc, assets);
     let key = job_key(&files);
     let dir = cache.join(format!("latex-{key:016x}"));
     // `built.pdf` is copied only once a build has settled, so a run that was

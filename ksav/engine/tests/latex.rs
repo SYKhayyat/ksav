@@ -19,7 +19,6 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 
 use ksav_engine::assets::{Asset, Assets};
-use ksav_engine::model::latex::Refused;
 use ksav_engine::model::{latex, Document};
 use ksav_engine::{tex, DocConfig};
 
@@ -45,7 +44,7 @@ fn model_assets() -> Assets {
 #[test]
 fn an_svg_is_handed_to_latex_as_a_pdf() {
     let assets = model_assets();
-    let files = latex::source_files(&model_document(), &assets, Refused::Omit);
+    let files = latex::source_files(&model_document(), &assets);
     let (_, pdf) = files
         .iter()
         .find(|(name, _)| name == "diagram.pdf")
@@ -62,9 +61,20 @@ fn model_document() -> Document {
     Document::read(&source, &DocConfig::default(), &Assets::default())
 }
 
+/// The model document as a writer who leaves out what LaTeX cannot print has
+/// it: it keeps Typst it cannot type on purpose, which LaTeX refuses.
+fn printable_model_document() -> Document {
+    let source = std::fs::read_to_string(fixture("model-document.ksav")).unwrap();
+    let cfg = DocConfig {
+        unprintable: ksav_engine::model::Unprintable::Omit,
+        ..DocConfig::default()
+    };
+    Document::read(&source, &cfg, &Assets::default())
+}
+
 #[test]
 fn the_written_latex_is_the_golden_file() {
-    let wanted = latex::emit(&model_document(), Refused::Stop);
+    let wanted = latex::emit(&model_document());
     let path = fixture("latex/model-document.tex");
     if std::env::var_os("KSAV_BLESS").is_some() {
         assert!(
@@ -86,7 +96,7 @@ fn the_written_latex_is_the_golden_file() {
 
 #[test]
 fn the_written_latex_loads_ksav_sty_and_nothing_raw() {
-    let tex = latex::emit(&model_document(), Refused::Stop);
+    let tex = latex::emit(&model_document());
     assert!(tex.contains("\\usepackage"), "{tex}");
     assert!(tex.contains("{ksav}"), "{tex}");
     assert!(tex.contains("\\begin{document}") && tex.trim_end().ends_with("\\end{document}"));
@@ -114,9 +124,11 @@ fn every_package_ksav_sty_loads_is_one_detection_asks_for() {
         );
         checked += 1;
     }
-    // A `\RequirePackage` spelled some other way would make this loop pass on
-    // nothing: ksav.sty loads well over this many.
-    assert!(checked >= 8, "only {checked} packages read off ksav.sty");
+    // A reader that stopped finding `\RequirePackage` would check nothing and pass.
+    assert!(
+        checked >= 8,
+        "only {checked} packages were read out of ksav.sty"
+    );
 }
 
 fn install() -> Option<tex::Install> {
@@ -146,13 +158,12 @@ fn the_model_document_builds_with_lualatex() {
     let cache = cache("the_model_document_builds_with_lualatex");
     // The model document keeps Typst it cannot type on purpose, which LaTeX
     // refuses; what is left must build.
-    let doc = model_document();
+    let doc = printable_model_document();
     let built = match tex::build(
         &doc,
         &model_assets(),
         &install,
         &cache,
-        Refused::Omit,
         &AtomicBool::new(false),
     ) {
         Ok(built) => built,
@@ -170,7 +181,6 @@ fn the_model_document_builds_with_lualatex() {
         &model_assets(),
         &install,
         &cache,
-        Refused::Omit,
         &AtomicBool::new(false),
     )
     .unwrap();
@@ -185,14 +195,7 @@ fn a_cancelled_build_stops_and_leaves_no_pdf() {
     let cache = cache("a_cancelled_build_stops_and_leaves_no_pdf");
     let doc = Document::read("א", &DocConfig::default(), &Assets::default());
     let cancel = AtomicBool::new(true);
-    match tex::build(
-        &doc,
-        &Assets::default(),
-        &install,
-        &cache,
-        Refused::Stop,
-        &cancel,
-    ) {
+    match tex::build(&doc, &Assets::default(), &install, &cache, &cancel) {
         Err(tex::BuildError::Cancelled) => {}
         other => panic!("expected Cancelled, got {other:?}"),
     }
@@ -216,10 +219,11 @@ l.12 \\nosuchcommand
 }
 
 fn written(source: &str) -> String {
-    latex::emit(
-        &Document::read(source, &DocConfig::default(), &Assets::default()),
-        Refused::Stop,
-    )
+    latex::emit(&Document::read(
+        source,
+        &DocConfig::default(),
+        &Assets::default(),
+    ))
 }
 
 /// The body alone, between `\begin{document}` and `\end{document}`.
@@ -300,12 +304,7 @@ fn the_writer_refuses_only_what_the_table_refuses() {
         .iter()
         .filter(|g| matches!(g.support, Support::Refused(_)))
         .count();
-    assert_eq!(
-        latex::emit(&doc, Refused::Stop)
-            .matches("\\ksavrefused{")
-            .count(),
-        refused
-    );
+    assert_eq!(latex::emit(&doc).matches("\\ksavrefused{").count(), refused);
 }
 
 #[test]
@@ -323,7 +322,6 @@ fn kept_notes_build_with_lualatex() {
         &Assets::default(),
         &install,
         &cache,
-        Refused::Stop,
         &AtomicBool::new(false),
     ) {
         Ok(built) => assert!(built.pdf.starts_with(b"%PDF")),
@@ -353,14 +351,14 @@ fn every_template_builds_with_lualatex_when_refusals_are_omitted() {
     assert!(!paths.is_empty());
     let mut failed = Vec::new();
     for path in &paths {
-        let file = ksav_engine::docfile::read(&std::fs::read_to_string(path).unwrap());
+        let mut file = ksav_engine::docfile::read(&std::fs::read_to_string(path).unwrap());
+        file.cfg.unprintable = ksav_engine::model::Unprintable::Omit;
         let doc = Document::read(&file.body, &file.cfg, &file.assets);
         match tex::build(
             &doc,
             &file.assets,
             &install,
             &cache,
-            Refused::Omit,
             &AtomicBool::new(false),
         ) {
             Ok(built) if built.pdf.starts_with(b"%PDF") => {}

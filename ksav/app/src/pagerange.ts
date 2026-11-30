@@ -157,6 +157,7 @@ const WHY_NOT: Readonly<Record<string, string>> = {
   // The compact arrangement is the same source in two files, so it has exactly
   // as little to do with pages (#130).
   exportTypstCompact: "noPagesSource",
+  exportLatex: "noPagesSource",
 };
 
 /** Does this route take a page range? */

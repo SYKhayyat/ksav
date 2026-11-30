@@ -237,6 +237,63 @@ before either started."
       (with-temp-file file (insert source)))
     (message "Ksav: wrote %s — %d characters of Typst" file (length source))))
 
+;;;###autoload
+(defun ksav-build (target &optional source)
+  "Print this document with its own engine and write the result to TARGET.
+
+The engine is the document's — `מנוע' in its settings — and not the Typst
+preview: LuaLaTeX for a document that asks for it.  TARGET is a PDF; with a
+prefix argument, SOURCE, it is a directory and the files the engine is handed
+are written there instead (`document.tex', `ksav.sty' and the fonts, for
+LaTeX), which is what to read when the engine prints something you did not
+write.
+
+What the engine cannot print as written — the capability report — is shown
+either way, with the line each gap came from; a document whose policy is to
+stop on such a gap stops, and the report is the reason."
+  (interactive
+   (let ((src current-prefix-arg))
+     (list (if src
+               (read-directory-name "Write the engine's source to: ")
+             (read-file-name "Write PDF to: " nil nil nil
+                             (concat (file-name-base (or (buffer-file-name) "document")) ".pdf")))
+           src)))
+  (let* ((answer (ksav-call "build" (ksav-request (if source '((format . "source")) nil))))
+         (report (append (alist-get 'report answer) nil))
+         (gaps (mapcar (lambda (g)
+                         (format "%d: %s%s — %s (%s)"
+                                 (alist-get 'line g)
+                                 (alist-get 'feature g)
+                                 (let ((d (alist-get 'detail g))) (if (stringp d) (concat " " d) ""))
+                                 (alist-get 'why g)
+                                 (alist-get 'kind g)))
+                       report))
+         (errors (append (alist-get 'errors answer) nil))
+         (engine (alist-get 'engine answer)))
+    (cond
+     ((not (eq (alist-get 'ok answer) t))
+      (ksav--show-trouble (format "%s did not print the document" engine)
+                          (append errors gaps))
+      (user-error "Ksav: %s did not print the document" engine))
+     (source
+      (make-directory target t)
+      (dolist (f (append (alist-get 'files answer) nil))
+        (let ((file (expand-file-name (alist-get 'name f) target))
+              (text (alist-get 'text f)))
+          (if (stringp text)
+              (let ((coding-system-for-write 'utf-8-unix))
+                (with-temp-file file (insert text)))
+            (let ((coding-system-for-write 'no-conversion))
+              (with-temp-file file (insert (base64-decode-string (alist-get 'base64 f))))))))
+      (message "Ksav: wrote %s's source to %s" engine target))
+     (t
+      (let ((coding-system-for-write 'no-conversion))
+        (with-temp-file target (insert (base64-decode-string (alist-get 'pdf_base64 answer)))))
+      (message "Ksav: %s wrote %s" engine target)))
+    (if gaps
+        (ksav--show-trouble (format "%s printed the document, with %d gaps" engine (length gaps)) gaps)
+      (ksav--kill-trouble))))
+
 ;;;; -------------------------------------------------------- between the two
 
 (defun ksav--page-at-point ()

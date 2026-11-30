@@ -150,6 +150,7 @@ export const EXPORT_RUN: Record<header.ExportId, () => void> = {
   exportText: () => voidAction("general", () => exports.exportText()),
   exportTypst: () => voidAction("general", () => exports.exportTypst()),
   exportTypstCompact: () => voidAction("general", () => exports.exportTypstCompact()),
+  exportLatex: () => voidAction("general", () => exports.exportLatex()),
   print: exports.doPrint,
 };
 

@@ -61,6 +61,7 @@ That is the whole install. `.ksav` files now open in `ksav-mode`:
 | `C-c C-c` | typeset, and show the page |
 | `C-c C-e` | export a PDF |
 | `C-c C-t` | write the assembled Typst source |
+| `C-c C-b` | print with the document's own engine (LuaLaTeX…) and write the PDF; with `C-u`, the source it is handed |
 | `C-c C-n` | start a new document from one of the engine's templates |
 | `C-c C-r` | show where the line at point printed on the page |
 | `C-c C-k` | stop the engine |
@@ -122,7 +123,7 @@ it at one you are already running — a desktop Ksav, or another Emacs — with
 
 ### Every service, and where it is
 
-The engine answers nineteen services and this package reaches all nineteen. That
+The engine answers twenty services and this package reaches all twenty. That
 is a claim `ksav/app/test/emacs.test.mjs` holds, with an exemption list that is
 **empty** — because the version before this one reached three of them, and a
 client that quietly cannot do thirteen of the things the product does cannot
@@ -133,6 +134,7 @@ the first as the second, every time.
 |---|---|
 | `compile` | `C-c C-c`, and `C-c C-e` |
 | `assemble` | `C-c C-t` |
+| `build` | `C-c C-b` |
 | `jump` | clicking a word in `*ksav page*` |
 | `reveal` | `C-c C-r` |
 | `places` | `M-x ksav-places` — every place a line printed, for a part included more than once |

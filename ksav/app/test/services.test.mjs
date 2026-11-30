@@ -115,6 +115,10 @@ const CALLS = [
   // here is what every other row asserts: that this method reaches `/git` by
   // POST, on all three transports, and does not throw on the way.
   ["git", (b) => b.git("status", "C:/seforim/ברכות.ksav"), { ok: true, git: "2.54", root: null }],
+  // The engine's own PDF, or the source it hands its engine. The answer names
+  // the engine and the policy, and its report is the capability gaps — empty
+  // here, which is the ordinary answer for a document Typst prints whole.
+  ["build", (b) => b.build("שלום", {}), { ok: true, engine: "typst", unprintable: "stop", report: [], files: [] }],
 ];
 
 export async function run() {

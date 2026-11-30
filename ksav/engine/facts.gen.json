@@ -1,5 +1,7 @@
 {
   "doc_defaults": {
+    "engine": "typst",
+    "unprintable": "stop",
     "font": "Frank Ruhl Hofshi",
     "size_pt": 12.0,
     "margin_cm": 2.5,
@@ -1659,6 +1661,13 @@
       "method": "post",
       "path": "/assemble",
       "cost": "quick",
+      "reach": "all"
+    },
+    {
+      "name": "build",
+      "method": "post",
+      "path": "/build",
+      "cost": "work",
       "reach": "all"
     },
     {

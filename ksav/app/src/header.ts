@@ -313,6 +313,9 @@ export const EXPORTS = [
   // which of those it was — the UAT report's *"outrageously large"*.
   "exportTypst",
   "exportTypstCompact",
+  // The document as another engine reads it (BACKENDS.md step 4): LaTeX
+  // source, whatever engine the document prints with.
+  "exportLatex",
   "print",
 ] as const;
 

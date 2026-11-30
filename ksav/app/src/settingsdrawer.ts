@@ -701,6 +701,17 @@ export function buildSettingsDrawer(): HTMLElement {
     textRow("headerEven", "header_even", ""),
     textRow("footerOdd", "footer_odd", ""),
     textRow("footerEven", "footer_even", ""),
+    el("h3", { style: "margin-top:18px" }, [t("engineTitle")]),
+    selectRow("engine", "engine", [
+      ["typst", "Typst"],
+      ["latex", "LuaLaTeX"],
+      ["context", "ConTeXt"],
+    ]),
+    selectRow("unprintable", "unprintable", [
+      ["stop", t("unprintable.stop")],
+      ["omit", t("unprintable.omit")],
+    ]),
+    el("div", { class: "set-note" }, [t("engineNote")]),
     el("h3", { style: "margin-top:18px" }, [t("pdfTitle")]),
     textRow("docTitle", "title", ""),
     textRow("docAuthor", "author", ""),

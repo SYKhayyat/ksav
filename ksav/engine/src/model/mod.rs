@@ -212,9 +212,12 @@ pub struct Args {
     pub named: Vec<Opt>,
 }
 
-/// An engine a document can be printed by (`BACKENDS.md`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+/// An engine a document can be printed by (`BACKENDS.md`). A document
+/// setting (`"engine"`), so it is serialised the way a setting is written.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Engine {
+    #[default]
     Typst,
     Latex,
     Context,
@@ -240,6 +243,39 @@ impl Engine {
         Engine::ALL.iter().copied().find(|e| {
             e.name().to_ascii_lowercase() == w || (w == "lualatex" && *e == Engine::Latex)
         })
+    }
+}
+
+/// What a build does with a feature its engine cannot print (Q2: the writer
+/// chooses, per document, in the `"unprintable"` setting). Typst prints
+/// everything, so it is a choice for LaTeX and ConTeXt.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Unprintable {
+    /// Stop the build at the first one, saying what and why.
+    #[default]
+    Stop,
+    /// Leave each out, with a warning.
+    Omit,
+}
+
+impl Unprintable {
+    pub const ALL: &'static [Unprintable] = &[Unprintable::Stop, Unprintable::Omit];
+
+    /// The setting's own spelling.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Unprintable::Stop => "stop",
+            Unprintable::Omit => "omit",
+        }
+    }
+
+    /// Read the setting, in any case.
+    #[must_use]
+    pub fn read(written: &str) -> Option<Unprintable> {
+        let w = written.trim().to_ascii_lowercase();
+        Unprintable::ALL.iter().copied().find(|u| u.name() == w)
     }
 }
 

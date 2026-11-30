@@ -50,10 +50,16 @@ pub struct DocConfig {
     ///
     /// Separate from [`refusals`] because those are numeric by construction —
     /// `asked` and `used` are `f64` and the sentence in `refusal_diagnostic` is
-    /// about centimetres. There is exactly one caller today (`pdf_pages`), and it
+    /// about centimetres. Its first caller was `pdf_pages`, and it
     /// arrived because a token it could not read was **dropped in silence**.
     #[serde(skip)]
     pub spec_refusals: Vec<SpecRefusal>,
+    /// The engine that prints the document (`BACKENDS.md` Q1). Typst also
+    /// draws the editor's preview, whichever engine prints.
+    pub engine: crate::model::Engine,
+    /// What a build does with a feature `engine` cannot print (Q2): stop and
+    /// say so, or leave it out with a warning.
+    pub unprintable: crate::model::Unprintable,
     pub font: String,
     pub size_pt: f64,
     pub margin_cm: f64,
@@ -216,6 +222,8 @@ impl Default for DocConfig {
         DocConfig {
             refusals: Vec::new(),
             spec_refusals: Vec::new(),
+            engine: crate::model::Engine::Typst,
+            unprintable: crate::model::Unprintable::Stop,
             font: "Frank Ruhl Hofshi".to_string(),
             size_pt: 12.0,
             margin_cm: 2.5,
@@ -382,7 +390,7 @@ pub(crate) fn refusal_diagnostic(r: &Refusal) -> Diagnostic {
 /// can fix.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct SpecRefusal {
-    /// The field as the request named it — always `pdf_pages` today.
+    /// The field as the request named it, e.g. `pdf_pages` or `engine`.
     pub key: String,
     /// The token, quoted exactly as the writer wrote it.
     pub asked: String,
@@ -869,6 +877,32 @@ impl DocConfig {
             // `from_json` — cannot say different things about the same token.
             for token in parse_page_spec(p).bad {
                 cfg.spec_refusals.push(page_spec_refusal(&cfg, token));
+            }
+        }
+        // A word this engine does not know is named, not dropped: a document
+        // set to an engine that is not there would otherwise print through
+        // Typst and look as though it had been printed by the one it asked for.
+        if let Some(e) = v.get("engine").and_then(|x| x.as_str()) {
+            match crate::model::Engine::read(e.trim()) {
+                Some(engine) => cfg.engine = engine,
+                None => cfg.spec_refusals.push(SpecRefusal {
+                    key: "engine".into(),
+                    asked: e.to_string(),
+                    used: "the document is printed by Typst; the engines are typst, latex, context"
+                        .into(),
+                }),
+            }
+        }
+        if let Some(u) = v.get("unprintable").and_then(|x| x.as_str()) {
+            match crate::model::Unprintable::read(u) {
+                Some(choice) => cfg.unprintable = choice,
+                None => cfg.spec_refusals.push(SpecRefusal {
+                    key: "unprintable".into(),
+                    asked: u.to_string(),
+                    used:
+                        "a build stops at what its engine cannot print; the choices are stop, omit"
+                            .into(),
+                }),
             }
         }
         if let Some(o) = v.get("prevent_orphans").and_then(|x| x.as_bool()) {

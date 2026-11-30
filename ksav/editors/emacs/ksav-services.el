@@ -23,6 +23,7 @@
   '(
     ("compile" "POST" "/compile" nil)
     ("assemble" "POST" "/assemble" nil)
+    ("build" "POST" "/build" nil)
     ("jump" "POST" "/jump" nil)
     ("reveal" "POST" "/reveal" nil)
     ("places" "POST" "/places" nil)

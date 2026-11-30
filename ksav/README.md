@@ -30,9 +30,10 @@ go out of date.
 
 ### The first five minutes
 
-Open it and type. Ksav starts in **prose mode**, so what you see is the document
-rather than the markup — hold `Alt` to reveal the commands underneath, or press
-the `＃` chip to stay in the raw source. The page on the left is real Typst
+Open it and type. Each box says on its mode line what it shows and how: a
+**writer** box shows the document rather than the markup, with the commands'
+scaffolding atomic, so the caret steps over it as a word processor's would; a
+**source** box is the raw source. Pick either from the mode line. The page on the left is real Typst
 output, recompiled as you type.
 
 Everything structural works the way a word processor works:
@@ -533,10 +534,10 @@ the reasoning, not the reference, and this file is long enough.
 `ksav/app/` is a Vite + TypeScript single-page app (CodeMirror 6):
 
 - **Ksav syntax highlighting** for `#command[...]` in the editor.
-- **Prose mode** — hides the command syntax and renders content with the real
-  style (bold looks bold, headings look like headings). The command under the
-  cursor, and everything while **Alt** is held, reveal their raw markup so you
-  can always edit.
+- **Writer boxes** — hide the command syntax and render content with the real
+  style (bold looks bold, headings look like headings). The scaffolding is
+  atomic, so the caret steps over it; to edit the markup itself, open a source
+  box beside it on the same document.
 - **Live preview** — real Typst SVG, ~20-90ms round-trip.
 - **Word-like toolbar**, **command palette** (Ctrl+K, searches all 164 commands
   in Hebrew or English), **templates** menu, **export** menu (PDF / **Word** /
@@ -673,7 +674,7 @@ One is Emacs inside Ksav; this is Ksav inside Emacs.
 - [x] 12 templates (all compile)
 - [x] Command + template registries (JSON)
 - [x] PDF / SVG / Typst-source export, live diagnostics
-- [x] **Full SPA** — CodeMirror 6, command palette, prose mode, bilingual UI,
+- [x] **Full SPA** — CodeMirror 6, command palette, writer boxes, bilingual UI,
       settings, themes, templates, exports (M2)
 - [x] **WASM** — real Typst in the browser, no server; auto backend selection (M3)
 - [x] Cross-platform (Linux / macOS / Windows), fonts embedded

@@ -5,7 +5,6 @@ import { applyTheme, applySourceZoom, updateCounts, rerenderChrome } from "./lay
 import { wireHeader } from "./appheader";
 import { EditorState } from "@codemirror/state";
 import type { KeyBinding } from "@codemirror/view";
-import { setRevealAll } from "./ksav-lang";
 import { tagContaining, selectTag } from "./tagselect";
 import { minimapIsOpen, wireMinimapPanel } from "./minimapstrip";
 import { scheduleRenumber } from "./numbering-lint";
@@ -113,7 +112,7 @@ import { resetHydra, wireHydra } from "./hydra";
 import { revealCursor, renderPlaces } from "./reveal";
 import { docLang, wireInsert } from "./insert";
 import { renderPaletteList, wirePalette } from "./palette";
-import { syncGlobals, setEditingMode, reconfigureShortcuts, proseHere, whose, phraseCompartment, themeCompartment, dirCompartment, autoCompartment, pairCompartment, whitespaceCompartment, editorTheme, reprose, autoExtension, pairExtension, whitespaceExtension } from "./compartments";
+import { syncGlobals, fitDrawings, setEditingMode, reconfigureShortcuts, whose, phraseCompartment, themeCompartment, dirCompartment, autoCompartment, pairCompartment, whitespaceCompartment, editorTheme, autoExtension, pairExtension, whitespaceExtension } from "./compartments";
 import { focusCompartment, focusExtension } from "./focus";
 import { wireCompartments } from "./compartments";
 import "./keytips"; // Alt alone or F10: the ribbon's key tips (§8); it wires itself.
@@ -286,16 +285,15 @@ function structureKeymap() {
  * document" finding, expressed as a constructor call. A state per open document
  * is CodeMirror's own answer, and `opendocs.ts` is where they are kept.
  *
- * `prose` is a parameter rather than a read of `settings.prose` because it is a
- * property of the document now: a writer marking up somebody else's source and
- * one composing a sefer want opposite answers and may hold both open at once.
- * The setting remains the default a newly opened document starts from.
+ * `writer` is the mode of the box the state is drawn in, not of the document:
+ * one document can be open in a writer box and a source box at once, and
+ * `fitDrawings` gives each the drawing its own mode asks for.
  *
  * `at` is where the caret starts, and it is optional because most callers are
  * opening a document rather than opening a second window onto one somebody is
  * already reading. A split is the case that needs it: see `renderLeaf`.
  */
-function makeState(body: string, prose: boolean | "writer", at?: number): EditorState {
+function makeState(body: string, writer: boolean, at?: number): EditorState {
   return EditorState.create({
     doc: body,
     ...(at === undefined ? {} : { selection: { anchor: Math.max(0, Math.min(at, body.length)) } }),
@@ -303,7 +301,7 @@ function makeState(body: string, prose: boolean | "writer", at?: number): Editor
     // about what the editor *is* can be imported and tested. What stays here is
     // the listener below, because it is behaviour: it schedules, marks dirty and
     // renumbers, and every one of those is a `main.ts` function.
-    extensions: [...buildExtensions(prose, { structureKeymap }),
+    extensions: [...buildExtensions(writer, { structureKeymap }),
     EditorView.updateListener.of((u) => {
       if (u.docChanged || u.selectionSet) updateContextBar();
       // The caret moved and the text did not — an arrow key, a click, a jump.
@@ -761,7 +759,7 @@ function columnStepFor(id: string): string {
  * tooltip that are two hand-written lists are two lists that disagree.
  */
 // ---------------------------------------------------------------- boot
-// global keys: Ctrl/Cmd+K palette; Alt reveals raw markup in prose mode
+// global keys: Ctrl/Cmd+K palette
 /**
  * What a settings change moves, once the value itself is written.
  *
@@ -803,11 +801,8 @@ function applySettingChange(key: import("./settings").Field, value: unknown): vo
     // did not do. Found by pressing it: the page went dark, the editor went
     // dark, and the chip went on saying 🌙 — "switch to dark" — for as long as
     // the session lasted, because nothing rebuilt the header. Its four siblings
-    // (`lang`, `prose`, `layout`, `editingMode`) all rerender; this one was the
+    // (`lang`, `layout`, `editingMode`) all rerender; this one was the
     // odd one out, and it is the toggle a writer presses first.
-    rerenderChrome();
-  } else if (key === "prose") {
-    reprose();
     rerenderChrome();
   } else if (key === "dir") {
     toEveryPane(dirCompartment.reconfigure(EditorView.contentAttributes.of({ dir: docConfig().dir })));
@@ -963,16 +958,11 @@ function wireKeys() {
       // was no. `closeOnEscape` reads `PANELS`, so a new modal is covered by
       // being declared.
       handleEscape(closeOnEscape, () => runtime.view?.focus());
-    } else if (e.key === "Alt" && proseHere()) {
-      runtime.view.dispatch({ effects: setRevealAll.of(true) });
     } else {
       // Last, so nothing above it changes, and only when the editor did not get
       // the event itself. See `runShortcutOutsideEditor`.
       runShortcutOutsideEditor(e);
     }
-  });
-  window.addEventListener("keyup", (e) => {
-    if (e.key === "Alt" && proseHere()) runtime.view.dispatch({ effects: setRevealAll.of(false) });
   });
   window.addEventListener("click", (e) => {
     closeMenus();
@@ -1158,10 +1148,11 @@ function installHooks() {
   // The pane system's wiring: the callbacks that stay in main.ts, registered
   // once, so the pane modules read nothing more of this file than this list.
   wirePanes({
-    rebuildPanes: () => renderPanes(),
+    // A box whose mode changed keeps its held state, which carries the old
+    // drawing: fit every box to its mode after the panes are drawn.
+    rebuildPanes: () => (renderPanes(), fitDrawings()),
     refreshHeads: () => refreshPaneHeads(),
-    makePaneState: (body, prose, at) => makeState(body, prose, at),
-    proseHere: () => proseHere(),
+    makePaneState: (body, writer, at) => makeState(body, writer, at),
     applyEditingModes: () => voidAction("save_file", () => setEditingMode(settings.editingMode)),
     fillSidePanes: () => {
       renderOutline();

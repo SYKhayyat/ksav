@@ -112,7 +112,6 @@ export interface Settings {
    * while typing is asking a real question. See `applyPageView` in `main.ts`.
    */
   pageView?: boolean;
-  prose: boolean;
   /**
    * The **preview's** zoom, despite the name.
    *
@@ -691,12 +690,6 @@ export const DEFAULTS: Settings = {
   layout: "two",
   previewSide: "left",
   previewFrac: 0.5,
-  // Prose is the default view. Ksav is pitched as a replacement for Word, and
-  // opening a Word replacement in raw markup asks the writer to learn a syntax
-  // before they can type a sentence. Alt still reveals the markup, and the
-  // ＃ toggle in the header switches permanently — the markup is one key away,
-  // which is the right distance for the people who want it.
-  prose: true,
   zoom: 1,
   sourceZoom: 1,
   fitWidth: true,

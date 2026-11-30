@@ -2,9 +2,8 @@
 //   1. ksavHighlighter — colors `#command` tokens and brackets (raw/code mode).
 //   2. proseMode       — hides the command syntax and renders the content with
 //                        the real style (bold shows bold, headings look like
-//                        headings). The command under the cursor, or all
-//                        commands while Alt is held, reveal their raw markup so
-//                        you can always edit.
+//                        headings). Drawn for the writer mode only, whose
+//                        scaffolding is atomic, so nothing is ever revealed.
 
 import { EditorView, ViewPlugin, Decoration, ViewUpdate, WidgetType } from "@codemirror/view";
 import type { DecorationSet } from "@codemirror/view";
@@ -265,16 +264,6 @@ export function atomicOf(deco: DecorationSet): RangeSet<Decoration> {
 export const writerAtomic = EditorView.atomicRanges.of((v) => {
   const f = v.state.field(proseMode, false);
   return f ? atomicOf(f.deco) : Decoration.none;
-});
-
-/** Toggle for "reveal all raw markup" (bound to the Alt key). */
-export const setRevealAll = StateEffect.define<boolean>();
-export const revealAll = StateField.define<boolean>({
-  create: () => false,
-  update(value, tr) {
-    for (const e of tr.effects) if (e.is(setRevealAll)) value = e.value;
-    return value;
-  },
 });
 
 // A small inline widget rendering a bullet or number in prose mode.
@@ -637,7 +626,6 @@ function proseDecorations(state: EditorState): ProseValue {
   // its scaffolding is atomic (`writerAtomic`), so there is nowhere for a
   // revealed command to be edited from in the first place.
   const writer = state.facet(writerFacet);
-  const reveal = !writer && state.field(revealAll, false);
   const sel = state.selection;
   const ranges: { from: number; to: number; deco: Decoration; side: number }[] = [];
   const touch: { from: number; to: number }[] = [];
@@ -648,7 +636,7 @@ function proseDecorations(state: EditorState): ProseValue {
     // whether a recompute is even necessary.
     if (writer) return false;
     touch.push({ from, to });
-    return reveal || sel.ranges.some((r) => r.from <= to && r.to >= from);
+    return sel.ranges.some((r) => r.from <= to && r.to >= from);
   };
   // A box that shows notes shows their *bodies*: collapsing one to its chip
   // there would leave a header over a "2" and nothing to read or type into.
@@ -1356,7 +1344,7 @@ export const proseMode = StateField.define<ProseValue>({
   update(prev, tr) {
     if (
       tr.docChanged ||
-      tr.effects.some((e) => e.is(setRevealAll) || e.is(drawProseReveal))
+      tr.effects.some((e) => e.is(drawProseReveal))
     )
       return proseDecorations(tr.state);
     if (tr.selection) {

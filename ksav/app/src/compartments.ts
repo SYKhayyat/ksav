@@ -18,8 +18,7 @@ import { EditorView, keymap, type KeyBinding } from "@codemirror/view";
 import { Compartment, Prec, EditorState } from "@codemirror/state";
 import { autocompletion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
 import * as runtime from "./runtime";
-import { rerenderChrome } from "./runtime";
-import { settings, docConfig, saveSettings } from "./settings";
+import { settings, docConfig } from "./settings";
 import { voidAction } from "./asyncaction";
 import { sourceViews, paneTree, paneViewOf } from "./panestate";
 import * as panes from "./panes";
@@ -31,7 +30,6 @@ import { layerKeys } from "./boxlayers";
 import { scheduleCompile } from "./compile";
 import { t, tf, getLang } from "./i18n";
 import * as whitespace from "./whitespace";
-import * as opendocs from "./opendocs";
 import { nikudKeymap } from "./nikud";
 import { proseMode, proseReveal, writerAtomic, writerFacet } from "./ksav-lang";
 import { pairedDelimiters } from "./brackets";
@@ -116,6 +114,7 @@ export function syncGlobals() {
   // outgoing document's direction — a Hebrew sefer's panes rendering an English
   // one right-to-left, in the half of the window nobody was looking at.
   for (const v of sourceViews()) v.dispatch({ effects });
+  fitDrawings();
   // The editing mode is loaded asynchronously, so it is applied rather than
   // reconfigured inline — `applyMode` awaits the import and dispatches itself.
   voidAction("save_file", () => setEditingMode(settings.editingMode));
@@ -281,77 +280,46 @@ export function autoExtension() {
 }
 
 /**
- * What goes in the prose compartment: the "looks like Word" view, or the raw
+ * What goes in the prose compartment: the writer's drawing, or the source
  * view's own extras.
  *
- * One compartment holds both because they must never both be installed. Prose
- * mode hides command syntax with replace decorations and the bidi-mark chips
- * replace single characters; a control character inside hidden syntax would be
- * replaced twice, which CodeMirror does not merely draw oddly — it rejects the
- * whole decoration set and the editor goes blank. Putting them in one slot makes
- * that impossible instead of forbidden.
+ * A box's mode decides it, and nothing else: writer is the source drawn as
+ * prose, source is the source as it is written. There used to be a third
+ * answer — prose *mode*, a per-document toggle that drew a source box as prose
+ * with the markup revealed under the caret — and it was the writer with worse
+ * rules, so it went (FRONTENDS step 9).
+ *
+ * One compartment holds both because they must never both be installed. The
+ * prose drawing hides command syntax with replace decorations and the bidi-mark
+ * chips replace single characters; a control character inside hidden syntax
+ * would be replaced twice, which CodeMirror does not merely draw oddly — it
+ * rejects the whole decoration set and the editor goes blank. Putting them in
+ * one slot makes that impossible instead of forbidden.
  */
 /** Backspace/Delete onto a note's marker, by the `noteDelete` setting (§2). */
 const writerKeys = Prec.high(
   keymap.of(noteDeleteKeys(() => settings.noteDelete ?? "twoStep", (words) => runtime.setStatus(tf("noteDelete.again", words)))),
 );
 
-export function proseOrRaw(prose: boolean | "writer" = proseHere()) {
-  // The writer is the prose drawing with nothing revealed and the scaffolding
-  // atomic: the same slot, for the same reason — it, too, must never meet the
-  // bidi-mark chips.
-  if (prose === "writer") return [writerFacet.of(true), proseMode, proseReveal, writerAtomic, writerKeys];
-  // The field and the plugin that drives its deferred reveal go in together:
-  // `proseReveal` is the only thing that draws what a cursor move owes, so a
-  // prose view installed without it would hide a command under the caret and
-  // never take it back. They are one extension for the same reason the two
-  // halves of this compartment are one slot — the pairing is enforced by there
-  // being nowhere to install one of them alone.
-  return prose ? [proseMode, proseReveal] : visibleBidiMarks(bidiMarkName);
+export function proseOrRaw(writer: boolean) {
+  // `proseReveal` is the only thing that draws what a cursor move owes, so the
+  // field and its plugin go in together; atomic scaffolding and the note keys
+  // are what make the drawing a writer's and not a reader's.
+  return writer ? [writerFacet.of(true), proseMode, proseReveal, writerAtomic, writerKeys] : visibleBidiMarks(bidiMarkName);
 }
 
 /**
- * Prose or raw, for the document on screen.
+ * Give every source-drawn box the drawing its own mode asks for.
  *
- * `settings.prose` is now the default a *newly opened* document starts from,
- * not the answer for the one in front of you. That is the fix for *"I closed
- * this document and reopened it, and it went into prose mode"*: the mode was an
- * application-wide flag, so it could not be remembered per document because
- * there was nowhere for it to be remembered.
- *
- * Falls back to the setting before anything is open, which is the state `boot`
- * is in when it builds the first editor.
+ * A state carries the compartment values it was built with, and a document
+ * switch hands one state to every pane (`showInEveryPane`), so a writer box
+ * beside a source box gets the other's drawing until this runs. `syncGlobals`
+ * calls it for that reason; anything that changes a box's mode calls it too.
  */
-export function proseHere(): boolean {
-  const id = opendocs.focusedId();
-  const doc = id ? opendocs.opened(id) : undefined;
-  return doc ? doc.prose : !!settings.prose;
-}
-
-/** Set prose or raw for the document on screen, and remember it there. */
-export function setProseHere(prose: boolean) {
-  const id = opendocs.focusedId();
-  const doc = id ? opendocs.opened(id) : undefined;
-  if (doc) doc.prose = prose;
-  // Still written to settings, because it is the default the *next* document
-  // opens with, and a writer who works in raw should not have to say so again
-  // for every document they open.
-  settings.prose = prose;
-  saveSettings();
-  // Every pane, for the reason `toEveryPane` gives: this is the document's own
-  // answer and a split shows one document twice (#170).
-  reprose(prose);
-  rerenderChrome();
-}
-
-/**
- * Every source box to prose or raw — except the writer boxes, whose mode is
- * their own and not the document's toggle.
- */
-export function reprose(prose = proseHere()): void {
+export function fitDrawings(): void {
   for (const l of panes.leaves(paneTree)) {
     if (panes.drawn(l) !== "source") continue;
-    paneViewOf(l.id)?.dispatch({ effects: proseCompartment.reconfigure(proseOrRaw(l.view.mode === "writer" ? "writer" : prose)) });
+    paneViewOf(l.id)?.dispatch({ effects: proseCompartment.reconfigure(proseOrRaw(l.view.mode === "writer")) });
   }
 }
 

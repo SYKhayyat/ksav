@@ -20,7 +20,6 @@ export const TABLER: Readonly<Record<string, readonly (readonly [string, Readonl
   "arrow-forward-up": [["path",{"d":"M15 14l4 -4l-4 -4"}],["path",{"d":"M19 10h-11a4 4 0 1 0 0 8h1"}]],
   "arrow-left": [["path",{"d":"M5 12l14 0"}],["path",{"d":"M5 12l6 6"}],["path",{"d":"M5 12l6 -6"}]],
   "arrows-exchange": [["path",{"d":"M7 10h14l-4 -4"}],["path",{"d":"M17 14h-14l4 4"}]],
-  "article": [["path",{"d":"M3 6a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2l0 -12"}],["path",{"d":"M7 8h10"}],["path",{"d":"M7 12h10"}],["path",{"d":"M7 16h10"}]],
   "blockquote": [["path",{"d":"M6 15h15"}],["path",{"d":"M21 19h-15"}],["path",{"d":"M15 11h6"}],["path",{"d":"M21 7h-6"}],["path",{"d":"M9 9h1a1 1 0 1 1 -1 1v-2.5a2 2 0 0 1 2 -2"}],["path",{"d":"M3 9h1a1 1 0 1 1 -1 1v-2.5a2 2 0 0 1 2 -2"}]],
   "bold": [["path",{"d":"M7 5h6a3.5 3.5 0 0 1 0 7h-6l0 -7"}],["path",{"d":"M13 12h1a3.5 3.5 0 0 1 0 7h-7v-7"}]],
   "book": [["path",{"d":"M3 19a9 9 0 0 1 9 0a9 9 0 0 1 9 0"}],["path",{"d":"M3 6a9 9 0 0 1 9 0a9 9 0 0 1 9 0"}],["path",{"d":"M3 6l0 13"}],["path",{"d":"M12 6l0 13"}],["path",{"d":"M21 6l0 13"}]],

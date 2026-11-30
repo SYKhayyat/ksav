@@ -92,7 +92,7 @@ export async function run() {
 
   panestate.wirePanes({
     rebuildPanes: () => {}, refreshHeads: () => {}, makePaneState: () => {},
-    proseHere: () => false, applyEditingModes: () => {}, fillSidePanes: () => {},
+    applyEditingModes: () => {}, fillSidePanes: () => {},
     refreshSidePanes: () => {}, openDocHanded: async () => {}, askText: async () => null,
   });
   ok("after registration the wiring answers", typeof panestate.paneWiring().rebuildPanes === "function");

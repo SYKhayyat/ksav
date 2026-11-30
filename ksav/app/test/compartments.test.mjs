@@ -11,7 +11,6 @@ import {
   structureCompartment,
   editorTheme,
   proseOrRaw,
-  proseHere,
   whose,
   buildShortcutKeymap,
 } from "../.tmp-test/compartments.mjs";
@@ -66,10 +65,10 @@ export async function run() {
 
   ok("the editor theme builds for both themes", !!editorTheme(true) && !!editorTheme(false));
   ok(
-    "prose or raw: the prose view carries its reveal partner, the raw view does not",
-    Array.isArray(proseOrRaw(true)) && proseOrRaw(true).length === 2,
+    "prose or raw: a writer box carries the writer stack, a source box does not",
+    Array.isArray(proseOrRaw(true)) && proseOrRaw(true).length === 5 &&
+      ![proseOrRaw(false)].flat(Infinity).includes(proseOrRaw(true)[1]),
   );
-  ok("prose here is a question with a boolean answer", typeof proseHere() === "boolean");
   ok(
     "`whose` names the document's own and the writer's own, not the registry's",
     whose("document") !== "" && whose("yours") !== "" && whose("registry") === "",

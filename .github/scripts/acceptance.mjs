@@ -3408,13 +3408,15 @@ async function main() {
   // tell whether prose mode is on. Measured in the built application, both halves
   // of that sentence are the same bug seen twice: `active` reached the DOM as
   // `.chip.active` and nothing else, so the button had a colour and no state.
+  // Prose mode is gone (writer is a box's mode now); the recorder is the toggle
+  // left whose icon and name both change, so it carries the check.
   //
-  // Two presses, so this ends where it started and no later reader inherits prose
-  // mode. What is asserted is the *agreement* — the class, the attribute and the
+  // Two presses, so this ends where it started and no later reader inherits a
+  // recording — an empty one, which stops with a status line and nothing saved. What is asserted is the *agreement* — the class, the attribute and the
   // glyph are three statements about one fact, and the failure mode is two of them
   // agreeing with each other and not with the third.
   {
-    const prose = '[data-chip="prose"]';
+    const rec = '[data-chip="record"]';
     // Three statements about one fact: the pressed state, the class, and what the
     // button *says* — which for an icon button is the name rather than a glyph in
     // the text. It is read off `aria-label` (what a screen reader announces) and
@@ -3422,15 +3424,15 @@ async function main() {
     // read `textContent` here measured two empty strings against two empty
     // strings and would have passed a button that says nothing at all.
     const read = async () => ({
-      pressed: await page.getAttribute(prose, "aria-pressed"),
-      cls: (await page.getAttribute(prose, "class")) ?? "",
-      icon: (await page.getAttribute(`${prose} svg`, "data-icon")) ?? "",
-      name: (await page.getAttribute(prose, "aria-label")) ?? "",
-      title: (await page.getAttribute(prose, "title")) ?? "",
+      pressed: await page.getAttribute(rec, "aria-pressed"),
+      cls: (await page.getAttribute(rec, "class")) ?? "",
+      icon: (await page.getAttribute(`${rec} svg`, "data-icon")) ?? "",
+      name: (await page.getAttribute(rec, "aria-label")) ?? "",
+      title: (await page.getAttribute(rec, "title")) ?? "",
     });
     const before = await read();
     check(
-      "the prose chip reports a pressed state rather than only a colour",
+      "the record chip reports a pressed state rather than only a colour",
       before.pressed === "true" || before.pressed === "false",
       `aria-pressed=${JSON.stringify(before.pressed)}`,
     );
@@ -3445,7 +3447,7 @@ async function main() {
       `aria-label=${JSON.stringify(before.name)} icon=${JSON.stringify(before.icon)}`,
     );
     const look = [before.icon, before.name];
-    await clickVisible("the prose chip", prose);
+    await clickVisible("the record chip", rec);
     const after = await read();
     check(
       "…and pressing it flips the state it reports",
@@ -3463,7 +3465,7 @@ async function main() {
       `${look.join(" / ")} → ${after.icon} / ${after.name} / ${after.title}`,
     );
     // Back to where it was, asserted rather than assumed.
-    await clickVisible("the prose chip again", prose);
+    await clickVisible("the record chip again", rec);
     const again = await read();
     check(
       "…and pressing it again returns to the starting state",

@@ -151,7 +151,6 @@ export const ICON_OF: Readonly<Record<string, IconId>> = {
   keysDrawer: "keyboard",
   toggleTheme: "sun",
   toggleLang: "language",
-  prose: "article",
   nikud: "ksav:nikud",
 };
 
@@ -171,7 +170,6 @@ export const UI_ICONS = {
   stop: "player-stop",
   record: "player-record",
   code: "code",
-  prose: "article",
   files: "files",
   template: "template",
   palette: "paint",

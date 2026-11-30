@@ -67,15 +67,6 @@ export interface OpenDoc {
   state: EditorState;
   /** Where the source was scrolled to. Not in the state; the view owns it. */
   scrollTop: number;
-  /**
-   * Prose or raw, for this document.
-   *
-   * Per document rather than per application, which is the fix for *"I closed
-   * this document and reopened it, and it went into prose mode"*. A writer
-   * marking up somebody else's source and a writer composing a sefer want
-   * opposite answers, and they may well be holding both at once.
-   */
-  prose: boolean;
 }
 
 /**

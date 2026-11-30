@@ -33,7 +33,6 @@ import {
   saveAsTemplate,
 } from "./templates";
 import { isRecording, toggleRecording } from "./macros";
-import { setProseHere, proseHere } from "./compartments";
 import { gitForHeader } from "./gitui";
 import {
   openFile,
@@ -93,7 +92,6 @@ export const CHIP_RUN: Record<header.ChipId, () => void> = {
   review: openReview,
   git: openGit,
   language: () => headerWiring().setSetting("lang", getLang() === "he" ? "en" : "he"),
-  prose: () => setProseHere(!proseHere()),
   arrangement: openArrangements,
   theme: () => headerWiring().setSetting("theme", settings.theme === "light" ? "dark" : "light"),
   nikud: () => headerWiring().toggleNikud(),
@@ -163,7 +161,6 @@ runtime.onHeaderRuns({ chip: CHIP_RUN, file: FILE_RUN, export: EXPORT_RUN });
 function headerState(): header.HeaderState {
   return {
     theme: settings.theme,
-    prose: proseHere(),
     // `header.ts` takes booleans, because "is this toggle on" is a question
     // with two answers and `undefined` is not one of them.
     nikud: !!settings.nikud,

@@ -418,7 +418,6 @@ export const BUILT_IN: { id: string; run: (v: EditorView) => boolean }[] = [
       ["marksPane", "marksPane"],
       ["reviewPanel", "review"],
       ["toggleLang", "language"],
-      ["prose", "prose"],
       ["arrangement", "arrangement"],
       ["toggleTheme", "theme"],
       ["nikud", "nikud"],

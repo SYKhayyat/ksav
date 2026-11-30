@@ -365,7 +365,6 @@ export function render() {
     id: runtime.currentDoc.id,
     state: runtime.view.state,
     scrollTop: 0,
-    prose: !!settings.prose,
   });
   opendocs.focus(runtime.currentDoc.id);
   // And the panes say which document they are showing, so the tab strip can

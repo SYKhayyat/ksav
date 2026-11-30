@@ -35,7 +35,6 @@ import * as header from "./header";
 import { el } from "./dom";
 import { t, tf } from "./i18n";
 import { ask, askText } from "./formmodal";
-import { settings } from "./settings";
 import * as paneplaces from "./paneplaces";
 
 /**
@@ -44,7 +43,7 @@ import * as paneplaces from "./paneplaces";
  * holding) and the application-compartment reconfiguration a swap must run.
  */
 export interface DocswitchWiring {
-  makeState(body: string, prose: boolean, at?: number): EditorState;
+  makeState(body: string, writer: boolean, at?: number): EditorState;
   syncGlobals(): void;
 }
 
@@ -119,7 +118,8 @@ export async function openDoc(id: string, opts: { handedOver?: boolean } = {}) {
   // apparatus — and carrying it here would hide a true thing about this one.
   forgetDismissed();
   if (!opendocs.isOpen(id)) {
-    opendocs.put({ id, state: docswitchWiring().makeState(next.body, !!settings.prose), scrollTop: 0, prose: !!settings.prose });
+    // Built raw; `syncGlobals` below gives each box the drawing its mode asks for.
+    opendocs.put({ id, state: docswitchWiring().makeState(next.body, false), scrollTop: 0 });
   }
   const entry = opendocs.focus(id)!;
   showInEveryPane(entry.state);

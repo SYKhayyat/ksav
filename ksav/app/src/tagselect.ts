@@ -28,8 +28,8 @@
 // why `documentation.test.mjs` now checks that every test file named in the
 // sources exists.)
 
-import { scan, type Frame } from "./spans";
-import type { Extension, TransactionSpec } from "@codemirror/state";
+import { docTextOf, scan, type Frame } from "./spans";
+import type { EditorState, Extension, TransactionSpec } from "@codemirror/state";
 import { EditorSelection, StateEffect, StateField } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 
@@ -121,6 +121,11 @@ export function tagContaining(doc: string, pos: number): TagRange | null {
     if (!best || tag.body.to - tag.body.from <= best.body.to - best.body.from) best = tag;
   }
   return best;
+}
+
+/** The innermost tag around the caret of `state` — what the selection keys ask. */
+export function tagAroundCaret(state: EditorState): TagRange | null {
+  return tagContaining(docTextOf(state.doc), state.selection.main.head);
 }
 
 /**
@@ -275,7 +280,7 @@ export function tagSelectExtension(mode: () => TagSelection): Extension {
           ? view.posAtCoords({ x: event.clientX, y: event.clientY })
           : null;
         if (pos == null) return false;
-        const doc = view.state.doc.toString();
+        const doc = docTextOf(view.state.doc);
         const tag = tagAtOpener(doc, pos);
         if (!tag) return false;
         event.preventDefault();
@@ -289,7 +294,7 @@ export function tagSelectExtension(mode: () => TagSelection): Extension {
       // Only ours, and only if the writer has not moved the caret since.
       if (from !== marked.from || to !== marked.to) return false;
       const tag =
-        marked.mode === "whole" ? tagContaining(view.state.doc.toString(), from) : null;
+        marked.mode === "whole" ? tagContaining(docTextOf(view.state.doc), from) : null;
       if (!tag) return false;
       const spec = typingRestoresBrackets(tag, marked.mode, text);
       if (!spec) return false;

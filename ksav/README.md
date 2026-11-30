@@ -828,7 +828,7 @@ about:
 | `fmt` | kind | `rustfmt`, over all three Rust trees |
 | `editor` | both | the typechecker, the linter, then 15,559 assertions across 187 files |
 | `browser` | both | the same suite where the engine is inside the bundle, so its five browser halves run |
-| `engine` | both | formatting, lints, then 1225 tests across 93 binaries |
+| `engine` | both | formatting, lints, then 1251 tests across 94 binaries |
 | `shell` | both | the desktop shell: formatting, lints, the path allowlist and the Girsa desk |
 | `emacs` | both | the Emacs package: a byte-compile, then its own ERT suite offline and live |
 | `wasm` | tree | formatting; the browser engine is built and run in CI, not here |

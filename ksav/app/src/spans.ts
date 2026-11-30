@@ -1965,33 +1965,183 @@ function rescan(text: string): Scan | null {
 //
 // `mode.ts` used to answer these by walking the document from character zero on
 // every call — its own scanner, its own `(` rule, and the two disagreed. They
-// are lookups over the frame list now, so the answer costs O(frames before pos)
-// on a memo hit rather than O(characters before pos) on a fresh walk, and there
-// is no second opinion left to diverge.
+// are lookups over the frame list now, and there is no second opinion left to
+// diverge.
+//
+// A lookup, not a walk. Frames arrive in the order they open, and two of them
+// either nest or stand apart, so each has one frame it sits directly inside.
+// With that worked out once per scan, the frames around a place are found by
+// bisecting for the last one to open before it and climbing: the cost is the
+// logarithm of the frame count plus the depth, where a walk from the top cost
+// every frame before the place — and a caller asking about every node in a
+// document paid that for each of them.
+
+const PARENTS = new WeakMap<Scan, Int32Array | null>();
 
 /**
- * The frames containing `pos`, outermost first.
+ * For each frame, the index of the frame it sits directly inside, or -1.
+ *
+ * `null` when the frames do not nest. The lexer's stack cannot produce that,
+ * but a scan can also arrive over the wire, where `hydrateScan` checks each
+ * frame and not how two of them stand to each other — and an index that
+ * assumed nesting would then answer wrongly where a walk answers rightly. The
+ * check is the loop's own comparison, so it is made here rather than trusted.
+ */
+export function frameParents(scan: Scan): Int32Array | null {
+  const hit = PARENTS.get(scan);
+  if (hit !== undefined) return hit;
+  const made = parentsOf(scan.frames);
+  PARENTS.set(scan, made);
+  return made;
+}
+
+function parentsOf(frames: Frame[]): Int32Array | null {
+  const parent = new Int32Array(frames.length);
+  // The innermost frame still open where the next one opens; its `parent`
+  // chain is the rest of the stack.
+  let around = -1;
+  for (let i = 0; i < frames.length; i++) {
+    const f = frames[i];
+    if (i > 0 && f.open <= frames[i - 1].open) return null;
+    while (around >= 0 && frames[around].close < f.open) around = parent[around];
+    if (around >= 0 && f.close > frames[around].close) return null;
+    parent[i] = around;
+    around = i;
+  }
+  return parent;
+}
+
+/**
+ * The index of the innermost frame around `pos`, or -1.
  *
  * Half-open the way an editor needs it: a caret *at* a closer is still inside
- * the group, and a caret one past it is not.
+ * the group, and a caret one past it is not. The last frame to open before
+ * `pos` is found by bisection; if it has closed already, whatever holds `pos`
+ * holds it too, so the answer is the first of its ancestors that has not.
  */
+function frameAround(scan: Scan, parent: Int32Array, pos: number): number {
+  const frames = scan.frames;
+  let lo = 0;
+  let hi = frames.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (frames[mid].open < pos) lo = mid + 1;
+    else hi = mid;
+  }
+  let i = lo - 1;
+  while (i >= 0 && frames[i].close < pos) i = parent[i];
+  return i;
+}
+
+/** The frames containing `pos`, outermost first. */
 export function framesAt(scan: Scan, pos: number): Frame[] {
   const out: Frame[] = [];
-  for (const f of scan.frames) {
-    if (f.open >= pos) break; // opens ascend, so nothing later can contain `pos`
-    if (f.close >= pos) out.push(f);
+  const parent = frameParents(scan);
+  if (!parent) {
+    for (const f of scan.frames) {
+      if (f.open >= pos) break; // opens ascend, so nothing later can contain `pos`
+      if (f.close >= pos) out.push(f);
+    }
+    return out;
   }
-  return out;
+  for (let i = frameAround(scan, parent, pos); i >= 0; i = parent[i]) out.push(scan.frames[i]);
+  return out.reverse();
 }
 
 /** Which of Typst's two worlds `pos` sits in. Top level is content. */
 export function ctxAt(scan: Scan, pos: number): Ctx {
+  const parent = frameParents(scan);
+  if (parent) {
+    const i = frameAround(scan, parent, pos);
+    return i < 0 ? "content" : scan.frames[i].ctx;
+  }
   let ctx: Ctx = "content";
   for (const f of scan.frames) {
     if (f.open >= pos) break;
     if (f.close >= pos) ctx = f.ctx; // the last one that contains `pos` is the innermost
   }
   return ctx;
+}
+
+// ------------------------------------------------------------------- windows
+//
+// What is on screen is a few dozen lines of a document that may be a thousand
+// pages, and the things drawn over it — syntax colours, bidi isolates — are
+// made again on every edit and every scroll. Each of them walked every call
+// and every comment in the document and kept the few that touched the screen.
+// Calls are in document order and nest, and comments are in document order and
+// do not overlap, so the ones that touch a stretch are found by halving.
+
+/**
+ * Every call whose extent touches `[from, to]`, in document order.
+ *
+ * Two kinds: the calls that begin inside the stretch, which are a run of
+ * `scan.nodes`; and the calls that began before it and have not ended — which
+ * are the last call to begin before the stretch and its ancestors, because a
+ * call that contains a place contains every call that begins before that place
+ * and reaches it. Touching counts at both ends, the way a decoration that ends
+ * where the screen begins still counts as on it.
+ */
+export function nodesAcross(scan: Scan, from: number, to: number): Node[] {
+  const nodes = scan.nodes;
+  // The first call that begins at or after `from`.
+  let lo = 0;
+  let hi = nodes.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (nodes[mid].from < from) lo = mid + 1;
+    else hi = mid;
+  }
+  const out: Node[] = [];
+  for (let n: Node | null = lo > 0 ? nodes[lo - 1] : null; n; n = n.parent) {
+    if (n.to >= from) out.push(n);
+  }
+  out.reverse();
+  for (let i = lo; i < nodes.length && nodes[i].from <= to; i++) out.push(nodes[i]);
+  return out;
+}
+
+/**
+ * Every `[…]` group whose contents touch `[from, to]`, in document order.
+ *
+ * Groups nest, so — like calls — they are a run of the list that begins inside
+ * the stretch, plus the groups already open where it begins. Those are the `[`
+ * frames around `from`, and a frame that closes is one group.
+ */
+export function groupsAcross(scan: Scan, from: number, to: number): Group[] {
+  const groups = scan.contentGroups;
+  // The first group that begins at or after `from`.
+  let lo = 0;
+  let hi = groups.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (groups[mid].from < from) lo = mid + 1;
+    else hi = mid;
+  }
+  const out: Group[] = [];
+  for (const f of framesAt(scan, from)) {
+    // `open + 1 < from`: one that begins exactly at `from` is in the run below.
+    if (scan.text.charCodeAt(f.open) === 0x5b /* [ */ && f.open + 1 < from && scan.closes.get(f.open) === f.close) {
+      out.push({ from: f.open + 1, to: f.close });
+    }
+  }
+  for (let i = lo; i < groups.length && groups[i].from <= to; i++) out.push(groups[i]);
+  return out;
+}
+
+/** Every one of `ranges` — in order, not overlapping — that touches `[from, to]`. */
+export function rangesAcross<T extends { from: number; to: number }>(ranges: T[], from: number, to: number): T[] {
+  // The first range that ends at or after `from`.
+  let lo = 0;
+  let hi = ranges.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (ranges[mid].to < from) lo = mid + 1;
+    else hi = mid;
+  }
+  const out: T[] = [];
+  for (let i = lo; i < ranges.length && ranges[i].from <= to; i++) out.push(ranges[i]);
+  return out;
 }
 
 // ------------------------------------------------------------------ helpers
@@ -2111,6 +2261,50 @@ function nodeIndex(s: Scan): NodeIndex {
   return idx;
 }
 
+const BY_NAME = new WeakMap<Scan, Map<string, Node[]>>();
+
+/**
+ * Every call spelt with one of these names, in document order.
+ *
+ * "Where is `#הערות_בסוף` called" was asked by filtering the node list, once
+ * per question: the lint for notes that are collected and never printed asked
+ * four times, the deferred scan under it three times more, and the channel
+ * declarations three after that — each a pass over every call in the sefer to
+ * find a handful, or none. The calls of a scan by name are worked out in one
+ * pass and kept with it, so a question costs what it finds.
+ *
+ * Whether a call has its `#` is the asker's to check: the names are what is
+ * indexed, and a bare name inside an argument list is a call too.
+ */
+export function nodesNamed(s: Scan, names: readonly string[]): readonly Node[] {
+  let byName = BY_NAME.get(s);
+  if (!byName) {
+    byName = new Map();
+    for (const n of s.nodes) {
+      const held = byName.get(n.name);
+      if (held) held.push(n);
+      else byName.set(n.name, [n]);
+    }
+    BY_NAME.set(s, byName);
+  }
+  let only: Node[] | null = null;
+  let several: Node[] | null = null;
+  const asked = new Set<string>();
+  for (const name of names) {
+    if (asked.has(name)) continue;
+    asked.add(name);
+    const held = byName.get(name);
+    if (!held) continue;
+    if (!only) only = held;
+    else several = (several ?? only.slice()).concat(held);
+  }
+  if (!several) return only ?? [];
+  // Each name's calls are in the scan's order already; two names' are not in
+  // each other's. The scan's order is by `from`, and of two calls at one
+  // offset the parent comes first.
+  return several.sort((a, b) => a.from - b.from || a.depth - b.depth);
+}
+
 /** The node at this level containing `pos`, or none — one binary search. */
 function atLevel(nodes: Node[], pos: number): Node | null {
   let lo = 0;
@@ -2202,102 +2396,6 @@ export function bodyAt(scan: Scan, pos: number): Group | null {
     for (const b of n.bodies) if (pos >= b.from && pos <= b.to) return b;
   }
   return null;
-}
-
-// ------------------------------------------------------------------ prose
-//
-// "Strip the markup, leave the words" was asked in four places and answered
-// four different ways: `countableText` (the word count), the notes pane's gist,
-// the note-chooser's live preview, `review.ts`'s excerpt, and two more inside
-// the highlighter's footnote widgets. Six regexes, one question — and each was
-// wrong in its own direction. Two never removed comments, so `// עוד מעט` was
-// counted as three words a writer had not written. Three used `\([^()]*\)` to
-// eat an argument list, which stops at the first inner `)` — so
-// `#צבע(rgb("#b91c1c"))[…]` left a stray `)` in the count and in the preview.
-// One removed `|` from the document because a *snippet* format uses it. And
-// none of them knew a string from a bracket, which is the whole finding of §1
-// arriving one level up: the scanner was unified and the questions asked *of*
-// the scanner were not.
-
-/** Ranges of `text` that are markup rather than words, merged and sorted. */
-function markupRanges(scan: Scan, from: number, to: number): [number, number][] {
-  const out: [number, number][] = [];
-  const add = (a: number, b: number) => {
-    const lo = Math.max(a, from);
-    const hi = Math.min(b, to);
-    if (hi > lo) out.push([lo, hi]);
-  };
-  for (const c of scan.comments) add(c.from, c.to);
-  for (const n of scan.nodes) {
-    // The `#` and the name. A bare call inside an argument list has no `#`,
-    // and `from` is already its first letter.
-    add(n.from, n.nameTo);
-    // The argument list, brackets and all: it carries settings, colours, stream
-    // names and daf numbers, none of which are the document's prose. A `[…]`
-    // *inside* it is content and is left alone — `#סימן("א", [דיני תפילה])`
-    // prints those words — so the argument list is masked from its opening
-    // paren up to the first content group inside it, and the rest is left to
-    // the loop below.
-    if (n.args) {
-      const inner = scan.contentGroups
-        .filter((g) => g.from > n.args!.from && g.to <= n.args!.to)
-        .sort((a, b) => a.from - b.from);
-      let at = n.args.from - 1;
-      for (const g of inner) {
-        add(at, g.from);
-        at = g.to;
-      }
-      add(at, n.args.to + 1);
-    }
-  }
-  // The brackets around every content group, but not what is inside them.
-  for (const g of scan.contentGroups) {
-    add(g.from - 1, g.from);
-    add(g.to, g.to + 1);
-  }
-  out.sort((a, b) => a[0] - b[0]);
-  const merged: [number, number][] = [];
-  for (const r of out) {
-    const last = merged[merged.length - 1];
-    if (last && r[0] <= last[1]) last[1] = Math.max(last[1], r[1]);
-    else merged.push([r[0], r[1]]);
-  }
-  return merged;
-}
-
-/**
- * The words a range of the document would print, with the markup taken out.
- *
- * Everything that is not prose becomes a single space — never nothing — because
- * `#הדגשה[א]#הדגשה[ב]` is two words and deleting the markup outright would
- * make it one. Runs of whitespace then collapse, which is what Typst does to
- * them on the page anyway.
- *
- * `scan` is taken rather than made so a caller that already has one does not pay
- * for a second: the highlighter asks this of every visible footnote body on
- * every viewport change.
- */
-export function plainTextIn(scan: Scan, from: number, to: number): string {
-  let out = "";
-  let at = from;
-  for (const [a, b] of markupRanges(scan, from, to)) {
-    out += scan.text.slice(at, a) + " ";
-    at = Math.max(at, b);
-  }
-  out += scan.text.slice(at, to);
-  return (
-    out
-      // Typst's own native heading markers, which are markup in every sense a
-      // reader cares about even though they are not calls.
-      .replace(/^\s*=+\s/gm, " ")
-      .replace(/\s+/g, " ")
-      .trim()
-  );
-}
-
-/** The words a document would print, with the markup taken out. */
-export function plainText(text: string): string {
-  return plainTextIn(scan(text), 0, text.length);
 }
 
 export { NAME_CH, NAME_START };

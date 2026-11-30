@@ -886,6 +886,59 @@ const RULES = [
     },
     allow: [],
   },
+  {
+    // The class: **a reader takes its own copy of the editor's document.**
+    //
+    // `docTextOf` flattens one version of the document once and hands every
+    // reader the same string, which is also what lets `scan`'s memo answer with
+    // a pointer comparison instead of a comparison of the text. A reader that
+    // calls `doc.toString()` for itself pays the copy again, and then pays for
+    // being compared with every scan held — and nothing says so, because the
+    // answer is the same.
+    //
+    // Nine call sites did, in a sefer of 649,491 characters: `tagdim.ts` on every
+    // keystroke and every caret move, with the dimming on by default;
+    // `tagselect.ts` on every click in the text; `sourcemotion.ts` on every
+    // word-motion key; `indent.ts` on every keystroke while the indent view is
+    // on; `ksav-lang.ts` once per folded range, so folding every heading copied
+    // the sefer once per heading; `compile.ts` once per background document
+    // compiled; and `reveal.ts` and `main.ts` once per command. Found by
+    // counting what a keystroke copies out of the document in the built
+    // application: two documents, where the scan owes one.
+    //
+    // `sliceString(0)` is the same copy under its other name, and
+    // `sliceString(from, doc.length)` is most of it: the fold service took
+    // one of those for every block-comment opener on screen, on every edit, to
+    // look for the closer.
+    what: "the editor's document is flattened in one place, by docTextOf",
+    where: /^ksav\/app\/src\/.*\.ts$/u,
+    match: /[dD]oc\s*\.\s*(?:toString\(\s*\)|sliceString\(\s*0\s*\))|sliceString\([^()]*\.length\s*\)/u,
+    allow: ["ksav/app/src/spans.ts"],
+  },
+  {
+    // The class: **something other than CodeMirror writes into CodeMirror's
+    // content element.**
+    //
+    // CodeMirror watches that element for mutations it did not make, because
+    // that is what typing looks like to it: the browser edits the DOM, the
+    // observer fires, and the editor reads the text back out of the DOM to find
+    // what changed. Anything else that adds or removes a child there is taken
+    // for typing and answered the same way — and for a child of the content
+    // element itself the place to read from runs to the end of the document.
+    //
+    // `indent.ts` measured the pane's width by appending a probe span there and
+    // removing it, after every update that moved the geometry, whether the
+    // indent view was on or not. Counted in the built application at 634 KB:
+    // one observer flush with records after every keystroke, 1.9–3.7 ms each,
+    // spent copying the document from the caret's screen to its end and
+    // comparing it with itself.
+    //
+    // The element is CodeMirror's. A measurement goes beside it.
+    what: "nothing but CodeMirror writes into CodeMirror's content element",
+    where: /^ksav\/app\/src\/.*\.ts$/u,
+    match: /querySelector(?:All)?(?:<[^>]*>)?\(\s*["'`][^"'`]*\.cm-(?:content|line)\b|contentDOM\s*\.\s*(?:append|appendChild|prepend|insertBefore|replaceChildren|insertAdjacent\w+|innerHTML|textContent\s*=)/u,
+    allow: [],
+  },
 ];
 
 /**

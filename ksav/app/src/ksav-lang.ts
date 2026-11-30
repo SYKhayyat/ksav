@@ -21,9 +21,8 @@ import {
   TIERS,
   TIER_FAMILY,
 } from "./note-commands";
+import { plainText, plainTextIn } from "./plaintext";
 import {
-  plainText,
-  plainTextIn,
   scan,
   splitArgs,
   topLevelColon,
@@ -32,6 +31,8 @@ import {
   type Node,
   type Scan,
   docTextOf,
+  nodesAcross,
+  rangesAcross,
   scanDoc,
 } from "./spans";
 
@@ -55,7 +56,7 @@ const cmdMark = Decoration.mark({ class: "ksav-cmd" });
 const bracketMark = Decoration.mark({ class: "ksav-bracket" });
 const commentMark = Decoration.mark({ class: "ksav-comment" });
 
-function highlightDecorations(view: EditorView): DecorationSet {
+export function highlightDecorations(view: Pick<EditorView, "state" | "visibleRanges">): DecorationSet {
   // Scan the **whole document**, then filter to what is on screen.
   //
   // This used to scan `doc.sliceString(from, to)` — the viewport — and
@@ -71,14 +72,20 @@ function highlightDecorations(view: EditorView): DecorationSet {
   const ranges: { from: number; to: number; deco: Decoration }[] = [];
   const s = scanDoc(view.state.doc);
   const visible = view.visibleRanges;
+  if (!visible.length) return Decoration.none;
   const onScreen = (from: number, to: number) =>
     visible.some((v) => from <= v.to && to >= v.from);
   const add = (from: number, to: number, deco: Decoration) => {
     if (onScreen(from, to)) ranges.push({ from, to, deco });
   };
-  for (const c of s.comments) add(c.from, c.to, commentMark);
+  // Only what touches the screen is looked at, and it is found rather than
+  // walked to: this runs on every edit and every scroll, and a sefer has
+  // fifteen thousand calls of which a screen shows a few dozen.
+  const top = visible[0].from;
+  const bottom = visible[visible.length - 1].to;
+  for (const c of rangesAcross(s.comments, top, bottom)) add(c.from, c.to, commentMark);
   // Commands inside comments are not nodes at all, so there is nothing to skip.
-  for (const n of s.nodes) {
+  for (const n of nodesAcross(s, top, bottom)) {
     add(n.from, n.nameTo, cmdMark);
     for (const b of n.bodies) {
       add(b.from - 1, b.from, bracketMark);
@@ -305,20 +312,34 @@ class TextWidget extends WidgetType {
   }
 }
 
-// A numbered footnote marker chip (the body is hidden in prose mode).
-class FootnoteWidget extends WidgetType {
-  constructor(readonly label: string, readonly title: string) {
+/**
+ * A numbered footnote marker chip (the body is hidden in prose mode).
+ *
+ * `source` is what the hover text is made *from* — the note's own markup — and
+ * `words` makes it, when the chip is drawn. A sefer has thousands of notes and a
+ * screen shows a few dozen chips, and every edit makes every chip again; working
+ * out the words up front was a pass over every note in the document per
+ * keystroke for hover texts nobody was looking at. Two chips are the same chip
+ * when their labels and their sources agree: the words are a function of the
+ * source, so nothing is lost by comparing the cheaper thing.
+ */
+export class FootnoteWidget extends WidgetType {
+  constructor(
+    readonly label: string,
+    readonly source: string,
+    readonly words: (source: string) => string = (said) => said,
+  ) {
     super();
   }
   eq(o: FootnoteWidget) {
-    return o.label === this.label && o.title === this.title;
+    return o.label === this.label && o.source === this.source;
   }
   toDOM() {
     const s = document.createElement("sup");
     s.className = "pm-fn";
     s.textContent = this.label;
     // The note's own text, so a writer can read it without revealing markup.
-    s.title = this.title;
+    s.title = this.words(this.source);
     return s;
   }
 }
@@ -847,10 +868,7 @@ function proseDecorations(state: EditorState): ProseValue {
             from: s.from,
             to: s.to,
             deco: Decoration.replace({
-              widget: new FootnoteWidget(
-                label,
-                body == null ? "?" : plainText(body),
-              ),
+              widget: body == null ? new FootnoteWidget(label, "?") : new FootnoteWidget(label, body, plainText),
             }),
             side: 0,
           });
@@ -872,7 +890,8 @@ function proseDecorations(state: EditorState): ProseValue {
           deco: Decoration.replace({
             widget: new FootnoteWidget(
               noteLabel(kind.scheme, n),
-              plainTextIn(doc, body.from, body.to),
+              text.slice(body.from, body.to),
+              () => plainTextIn(doc, body.from, body.to),
             ),
           }),
           side: 0,
@@ -1123,10 +1142,13 @@ export const ksavFold = foldService.of((state, lineStart) => {
   // 0b) block comment /* ... */ spanning lines
   const starIdx = text.indexOf("/*");
   if (starIdx >= 0 && text.indexOf("*/", starIdx) < 0) {
-    const rest = doc.sliceString(line.from + starIdx, doc.length);
-    const close = rest.indexOf("*/");
+    // Searched in the document's shared text, from the opener: the gutter asks
+    // this of every line on screen on every edit, and a copy of the document
+    // from here to its end, to search, is a copy per keystroke for as long as
+    // the opener is in view.
+    const close = docTextOf(doc).indexOf("*/", line.from + starIdx);
     if (close >= 0) {
-      const closePos = line.from + starIdx + close + 2;
+      const closePos = close + 2;
       if (closePos > line.to) return { from: line.from + starIdx + 2, to: closePos - 2 };
     }
   }
@@ -1153,8 +1175,21 @@ export const ksavFold = foldService.of((state, lineStart) => {
   }
 
   // 2) multi-line bracketed command fold (first such command on the line)
-  for (const n of s.nodes) {
-    if (n.from < line.from) continue;
+  //
+  // Nodes are in document order, so the first one on this line is found by
+  // halving. Walking to it from the top of the list cost every node above the
+  // line, for every line on screen, on every edit — and for every list in the
+  // document when they are folded by depth.
+  const nodes = s.nodes;
+  let lo = 0;
+  let hi = nodes.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (nodes[mid].from < line.from) lo = mid + 1;
+    else hi = mid;
+  }
+  for (let i = lo; i < nodes.length; i++) {
+    const n = nodes[i];
     if (n.from > line.to) break;
     // The argument list first, then the body: `#רשימה(` folds its items and
     // `#הערה[` folds its prose, and a call with both folds whichever opens first.
@@ -1186,7 +1221,7 @@ function foldLabelText(state: EditorState, range: { from: number; to: number }):
     if (cmd) return cmd[1] + " …";
     return "…";
   })();
-  return { label, ...foldLength(state.doc.toString(), range) };
+  return { label, ...foldLength(docTextOf(state.doc), range) };
 }
 
 /** A folded chip's label, and how much it is hiding. */

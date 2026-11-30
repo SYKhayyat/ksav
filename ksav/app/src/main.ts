@@ -5,7 +5,7 @@ import { applyTheme, applySourceZoom, updateCounts, rerenderChrome } from "./lay
 import { wireHeader } from "./appheader";
 import { EditorState } from "@codemirror/state";
 import type { KeyBinding } from "@codemirror/view";
-import { tagContaining, selectTag } from "./tagselect";
+import { tagAroundCaret, selectTag } from "./tagselect";
 import { minimapIsOpen, wireMinimapPanel } from "./minimapstrip";
 import { scheduleRenumber } from "./numbering-lint";
 import * as panelviews from "./panelviews";
@@ -267,7 +267,7 @@ function structureKeymap() {
     out.push({
       key,
       run: (view) => {
-        const tag = tagContaining(view.state.doc.toString(), view.state.selection.main.head);
+        const tag = tagAroundCaret(view.state);
         if (!tag) return false;
         selectTag(view, tag, mode);
         return true;

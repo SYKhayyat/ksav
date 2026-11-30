@@ -1,6 +1,9 @@
 import { check, ok } from "./harness.mjs";
+import { atMost, countedIn, meter } from "./costs.mjs";
 import { readFileSync } from "node:fs";
 import { ksavFold } from "../.tmp-test/ksav-lang.mjs";
+import { scanDoc } from "../.tmp-test/spans.mjs";
+import { SEFER_810 } from "../tools/seferfixture.mjs";
 import { EditorState } from "@codemirror/state";
 import { foldService } from "@codemirror/language";
 
@@ -162,6 +165,74 @@ export async function run() {
       `100 chapters ${small.toFixed(4)}ms, 400 chapters ${big.toFixed(4)}ms`,
     );
   }
+
+  // ------------------------------------------------ and the cost of the other lines
+  //
+  // The section fold above answers before the service looks for a bracketed
+  // command — so a heading was the one kind of line it was cheap for. Every
+  // other line walked the scan's nodes from the top of the document to reach
+  // the ones on it: every node above the line, for every line on screen, on
+  // every edit (the fold gutter asks about each), and for every list in the
+  // document when lists are folded by depth. Counted, as `changecost.test.mjs`
+  // counts: what is read out of the scan's node list, and out of the document.
+  {
+    const state = EditorState.create({ doc: SEFER_810, extensions: [ksavFold] });
+    const doc = state.doc;
+    const service = state.facet(foldService)[0];
+    const lineOf = (needle) => doc.lineAt(SEFER_810.lastIndexOf(needle));
+    // Once, to make what a scan keeps: the headings by line.
+    service(state, doc.line(1).from, doc.line(1).to);
+
+    const asked = (line) => {
+      const nodes = countedIn(scanDoc(doc), "nodes");
+      const m = meter();
+      let range;
+      try {
+        range = service(state, line.from, line.to);
+      } finally {
+        m.stop();
+        nodes.stop();
+      }
+      return { range, reads: nodes.seen.reads, of: nodes.length, chars: m.tally.chars };
+    };
+
+    const prose = asked(lineOf("דברי הפוסקים"));
+    check("a line of prose near the end of a sefer folds nothing", prose.range, null);
+    atMost("and finds that out in a few dozen nodes, not the fifteen thousand above it", prose.reads, 40, "nodes read");
+
+    const list = asked(lineOf("#רשימה("));
+    ok("the last list folds its items", list.range && list.range.to > list.range.from);
+    atMost("found in a few dozen nodes as well", list.reads, 40, "nodes read");
+    check("neither copies anything out of the document", [prose.chars, list.chars], [0, 0]);
+
+    // And from the other end: a line near the top does not go on to read the
+    // nodes below it once it has passed its own.
+    const early = asked(doc.lineAt(SEFER_810.indexOf("דברי הפוסקים")));
+    check("a line of prose near the top folds nothing either", early.range, null);
+    atMost("and stops reading at the end of its own line", early.reads, 40, "nodes read");
+  }
+
+  {
+    // A block comment's opener asks where it closes, and the answer is found in
+    // the text the document already shares — not in a copy of everything below.
+    const text = SEFER_810.replace("#כותרת2[סימן 3]", "/* קודמת */\n#כותרת2[סימן 3]").replace(
+      "#כותרת2[סימן 400]",
+      "/* הערה ארוכה\nעל פני שורות\n*/\n#כותרת2[סימן 400]",
+    );
+    const state = EditorState.create({ doc: text, extensions: [ksavFold] });
+    const service = state.facet(foldService)[0];
+    const line = state.doc.lineAt(text.indexOf("/* הערה ארוכה"));
+    scanDoc(state.doc);
+    const m = meter();
+    let range;
+    try {
+      range = service(state, line.from, line.to);
+    } finally {
+      m.stop();
+    }
+    check("a block comment folds from its opener to its closer", text.slice(range.from, range.to), " הערה ארוכה\nעל פני שורות\n");
+    check("without copying the rest of the document to find it", m.tally.chars, 0);
+  }
 }
 
 // #87 — the length of what a fold is hiding.
@@ -252,6 +323,6 @@ const chip = (doc, from, to) => foldLength(doc, { from, to }).length;
   );
   ok(
     "the chip is built from foldLength, not from a fresh subtraction",
-    /foldLength\(state\.doc\.toString\(\), range\)/u.test(src),
+    /foldLength\(docTextOf\(state\.doc\), range\)/u.test(src),
   );
 }

@@ -27,6 +27,7 @@
 import { headingsFromScan, sectionAt, sectionEnd, type HeadingInfo } from "./headings";
 import {
   assertScanText,
+  nodesNamed,
   langOf,
   scan as scanSpans,
   splitArgsRaw,
@@ -146,8 +147,8 @@ export interface Def {
 }
 
 export interface Scan {
-  refs: Ref[];
-  defs: Def[];
+  readonly refs: readonly Readonly<Ref>[];
+  readonly defs: readonly Readonly<Def>[];
   /** The `#גופי_הערות[…]` region, when the document has one. */
   region: { from: number; to: number; innerFrom: number; innerTo: number } | null;
 }
@@ -229,14 +230,24 @@ function callsOf(
 ): { from: number; nameTo: number; hash: boolean }[] {
   // Comments are `spans.ts`'s business too — a `#גוף_הערה` inside `// …` is
   // prose about a command, and it has never been a call.
-  return spans
-    .nodes.filter((n) => names.includes(n.name))
-    .map((n) => ({ from: n.from, nameTo: n.nameTo, hash: n.hash }));
+  return nodesNamed(spans, names).map((n) => ({ from: n.from, nameTo: n.nameTo, hash: n.hash }));
 }
+
+/**
+ * What `scan` said of a document, kept with the scan of its text.
+ *
+ * Asked several times a pause — by this module's own lint, twice by the lint
+ * for notes that are never printed, by the note index and by the panes — and
+ * each time read off the same calls. Nothing that takes it writes to it, which
+ * the type now says.
+ */
+const SCANNED = new WeakMap<SpanScan, Scan>();
 
 /** Every deferred-note marker, body and region in a document. */
 export function scan(text: string, spans: SpanScan = scanSpans(text)): Scan {
   assertScanText(text, spans);
+  const kept = SCANNED.get(spans);
+  if (kept) return kept;
   const refs: Ref[] = [];
   const defs: Def[] = [];
   let region: Scan["region"] = null;
@@ -351,7 +362,9 @@ export function scan(text: string, spans: SpanScan = scanSpans(text)): Scan {
     }
   }
 
-  return { refs, defs, region };
+  const made = { refs, defs, region };
+  SCANNED.set(spans, made);
+  return made;
 }
 
 // ---------------------------------------------------------------- the lint

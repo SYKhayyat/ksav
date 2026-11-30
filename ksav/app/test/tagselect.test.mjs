@@ -20,7 +20,8 @@
 import { check, ok } from "./harness.mjs";
 import { readFileSync } from "node:fs";
 import { scan, delimiters } from "../.tmp-test/spans.mjs";
-import { tagAtOpener, tagContaining, rangeFor, typingRestoresBrackets } from "../.tmp-test/tagselect.mjs";
+import { EditorState } from "@codemirror/state";
+import { tagAtOpener, tagContaining, tagAroundCaret, rangeFor, typingRestoresBrackets } from "../.tmp-test/tagselect.mjs";
 
 export async function run() {
 
@@ -116,6 +117,11 @@ export async function run() {
       { from: inner + 1, to: doc.indexOf("]") });
     ok("the outer one is still reachable from its own text",
       tagContaining(doc, doc.indexOf("ראש") + 1).body.from < inner);
+    // What the selection keys ask: the same question, of the editor's own caret.
+    const state = EditorState.create({ doc, selection: { anchor: inner + 1 } });
+    check("and the caret's tag is that one", tagAroundCaret(state), tag);
+    check("as prose around a caret is in none",
+      tagAroundCaret(EditorState.create({ doc: "טקסט רגיל בלי תג", selection: { anchor: 5 } })), null);
   }
 
   {

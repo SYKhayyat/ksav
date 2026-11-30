@@ -88,6 +88,16 @@ and does not belong here.
    From: #148. Pay when: a binding table entry actually needs a character key
    outside the editor.
    **filed as #164** (2026-10-25).
+   **Paid in part 2026-11-30**: the record was wrong for one class and is a
+   mechanism for it now. Read by position, a Latin layout that moves letters
+   (German, French, Dvorak) ran a different action outside the editor than in
+   it — Ctrl+Z on a German keyboard was `undo` in the editor and `redo`
+   outside. `bindings.eventToKey` reads a key that types a Latin letter or a
+   digit as that character and every other key by position, and
+   `keylayout.test.mjs` puts the same keydowns through CodeMirror and through
+   it, per layout. Still by record, because what the keyboard sends is not
+   knowable without one: punctuation chords on a layout that moves them, and
+   Alt chords off a US layout — both named at `eventToKey`.
 
 8. **The download-tier binding persisted in HANDLES** duplicates a fact
    `LibraryEntry.fileName` holds — the right artifact is `kind` on the library

@@ -11,6 +11,7 @@
 import { check, ok, notOk } from "./harness.mjs";
 import { readFileSync } from "node:fs";
 import {
+  eventToKey,
   DEFAULT_KEYS,
   KEY_ALIASES,
   RENAMED_ACTIONS,
@@ -253,24 +254,20 @@ export function run() {
     check(`every action is named in ${lang}`, unnamed, []);
   }
 
-  // --------------------------------------- the keycap, not the character (UAT 5)
+  // ------------------------------------------ which key a press is (UAT 5, #164)
   //
-  // A binding answers to the keycap (`KeyboardEvent.code`) and a chord is printed
-  // as a keycap (`Ctrl+Shift+M`), so a layout that changes `KeyboardEvent.key` —
-  // an English layout on a binding thought of as Hebrew — must not change which
-  // binding fires. The regression is a resolver that reads `event.key`, which is
-  // exactly what the interface is *named* after, so it cannot be spotted by
-  // reading the code; it is refused by a fence that names the keycap as the
-  // question. The behavioural half lives in the assembled-app UAT 5 block, which
-  // dispatches a keydown whose `key` and `code` disagree in both directions.
+  // UAT 5's report was a Hebrew layout: the keycap printed `M` types `צ`, and
+  // the chord printed beside the menu item has to answer to it all the same. A
+  // resolver that reads only `event.key` fails that, and one that reads only
+  // `event.code` fails the writer whose layout moves the Latin letters — the
+  // keycap `Z` on a German keyboard is not where `KeyZ` is. So a key that types
+  // a Latin letter or a digit is that character, and every other key is its
+  // position. `keylayout.test.mjs` holds the rule against CodeMirror, layout by
+  // layout; what is held here is the two halves of the rule, on the chord UAT 5
+  // was reported against.
   {
-    const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
-    const at = main.indexOf("function eventToKey");
-    const body = main.slice(at, main.indexOf("function codeToKey", at));
-    ok("eventToKey reads the keycap", /const code = e\.code/u.test(body));
-    notOk("and never the character the layout prints", /e\.key/u.test(body));
-    const codeToKey = main.slice(main.indexOf("function codeToKey"));
-    ok("a letter keycap maps to its own letter", /code\.startsWith\("Key"\)\).*slice\(3\)\.toLowerCase\(\)/u.test(codeToKey));
-    ok("a bracket keycap maps to the bracket", /BracketLeft: "\["/u.test(codeToKey));
+    const press = { ctrlKey: true, metaKey: false, altKey: true, shiftKey: true };
+    check("a key that types no Latin letter is its position", eventToKey({ ...press, key: "צ", code: "KeyM" }), "Mod-Alt-Shift-m");
+    check("a key that types a Latin letter is that letter", eventToKey({ ...press, key: "M", code: "Semicolon" }), "Mod-Alt-Shift-m");
   }
 }

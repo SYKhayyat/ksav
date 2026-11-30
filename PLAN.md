@@ -552,7 +552,7 @@ waiting on a feature.
 ### Standing, waiting on their pay condition
 
 - [ ] #163 multi-preview sync.
-- [ ] #164 the `e.code` / `e.key` split.
+- [ ] #164 the `e.code` / `e.key` split — letters and digits are held by `keylayout.test.mjs` (2026-11-30); punctuation and Alt chords off a US layout need a real keyboard.
 - [x] **#208** the speller does not know 117 Hebrew words the interface itself
 - [x] #209 the Linux apt dependency list is written three times and kept equal by a
       comment in each copy. Found by the `lamdan` triage. The fence is a set comparison

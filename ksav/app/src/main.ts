@@ -12,7 +12,7 @@ import * as panelviews from "./panelviews";
 import { setLang, t, tf } from "./i18n";
 import type { Lang } from "./i18n";
 import * as docs from "./docs";
-import { aliasesInForce } from "./bindings";
+import { actionOnChord, eventToKey } from "./bindings";
 import * as sefarim from "./sefarim";
 import * as spell from "./spell";
 import { clearSpellCheck, forceFullSpellCheck, markSpellDirty, scheduleSpellCheck } from "./spellcheck";
@@ -163,65 +163,6 @@ import "./keytips"; // Alt alone or F10: the ribbon's key tips (§8); it wires i
  * built (the palette and the keymap are both assembled early), and reading the
  * document then is a crash on the first keystroke of the session.
  */
-/** Convert a keydown event to a CodeMirror key string ("Mod-Shift-k").
- *
- * **From `e.code`, deliberately, and the cost is on record.** `e.code` is the
- * physical key, so a chord means the same keycap on every layout — a Hebrew
- * writer pressing the key printed `B` gets the binding printed beside the menu
- * item. CodeMirror's own keymaps match `e.key`, which *is* layout-dependent:
- * on the same layout CM reads that press as its Hebrew letter. So the two
- * resolvers in this application disagree about what a press *is* — this one
- * names keycaps, CM names characters — and a binding whose `DEFAULT_KEYS`
- * value is a character with no keycap identity (`"-"`, `"?"`) resolves only
- * on the layout that produced it. The table in `bindings.ts` is written in
- * letters and digits, which is what keeps the two honest; a character-key
- * binding added there will work in the editor and not outside it, and
- * `runShortcutOutsideEditor`'s comment is where the mode rule lives.
- */
-function eventToKey(e: KeyboardEvent): string | null {
-  const code = e.code;
-  if (["ControlLeft", "ControlRight", "MetaLeft", "MetaRight", "AltLeft", "AltRight", "ShiftLeft", "ShiftRight"].includes(code)) return null;
-  const parts: string[] = [];
-  if (e.ctrlKey || e.metaKey) parts.push("Mod");
-  if (e.altKey) parts.push("Alt");
-  if (e.shiftKey) parts.push("Shift");
-  parts.push(codeToKey(code));
-  return parts.join("-");
-}
-/** Convert a physical key code to the logical key name CodeMirror expects. */
-function codeToKey(code: string): string {
-  if (code.startsWith("Key")) return code.slice(3).toLowerCase();
-  if (code.startsWith("Digit")) return code.slice(5);
-  if (code.startsWith("F") && /^F\d+$/.test(code)) return code;
-  if (code.startsWith("Arrow")) return code;
-  const special: Record<string, string> = {
-    BracketLeft: "[",
-    BracketRight: "]",
-    Backslash: "\\",
-    Semicolon: ";",
-    Quote: "'",
-    Comma: ",",
-    Period: ".",
-    Slash: "/",
-    Backquote: "`",
-    Minus: "-",
-    Equal: "=",
-    Space: "Space",
-    Enter: "Enter",
-    Tab: "Tab",
-    Escape: "Escape",
-    Backspace: "Backspace",
-    Delete: "Delete",
-    Insert: "Insert",
-    Home: "Home",
-    End: "End",
-    PageUp: "PageUp",
-    PageDown: "PageDown",
-    CapsLock: "CapsLock",
-    ContextMenu: "ContextMenu",
-  };
-  return special[code] ?? code;
-}
 // What commands this document has is `commands.ts`'s question, and the compiler,
 // the completions and the palette all ask it there. `userCommandNames` used to live
 // here, read `settings.customCommands` only — disagreeing with `compile.ts` about a
@@ -932,10 +873,7 @@ function runShortcutOutsideEditor(e: KeyboardEvent): boolean {
   if (!e.ctrlKey && !e.metaKey && !e.altKey) return false;
   const key = eventToKey(e);
   if (!key) return false;
-  const kb = keybindings();
-  const aliases = aliasesInForce(kb);
-  let id = Object.keys(kb).find((k) => kb[k] === key);
-  if (!id) id = Object.keys(aliases).find((k) => aliases[k].includes(key));
+  const id = actionOnChord(keybindings(), key);
   if (!id || !actionById(id)) return false;
   e.preventDefault();
   runAction(id, runtime.view);

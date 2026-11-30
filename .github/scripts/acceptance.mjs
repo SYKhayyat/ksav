@@ -3350,17 +3350,20 @@ async function main() {
   //
   // The report: shortcuts worked in Word and LibreOffice but not in Ksav with an
   // English keyboard layout. A binding is printed beside its menu item as a keycap
-  // — `Ctrl+Alt+Shift+M` — so what it must answer to is the *physical* key
-  // (`KeyboardEvent.code`), not the character the layout puts on it
-  // (`KeyboardEvent.key`), which is a different letter on every layout.
+  // — `Ctrl+Alt+Shift+M` — so what it must answer to is the key *printed* `M`:
+  // by position (`KeyboardEvent.code`) when the layout puts a Hebrew letter on
+  // it, and by the letter itself when the layout is a Latin one that moved it
+  // (#164 — the editor's own resolver reads it that way, and one press has to be
+  // one chord on both sides of the focus).
   //
   // This is testable without a Hebrew keyboard machine, and better than testing
   // with one: dispatch keydowns whose `key` and `code` **disagree**, which is the
-  // state any layout mismatch produces. Both directions, because a resolver that
-  // reads `key` passes half of this and fails the other half:
+  // state any layout mismatch produces. Both kinds, because a resolver that
+  // reads only one of the two fields passes half of this and fails the other:
   //
-  //   * the right keycap with the wrong character must fire;
-  //   * the right character on the wrong keycap must not.
+  //   * the right position with a Hebrew character must fire;
+  //   * the Latin letter on a different position must fire, and the position
+  //     that letter has on a US keyboard, typing another letter, must not.
   {
     const keydown = (attrs) =>
       page.evaluate(
@@ -3401,13 +3404,25 @@ async function main() {
       "closed again",
     );
 
-    // The half a `key`-based resolver fails: the right character, the wrong keycap.
-    await keydown({ code: "KeyN", key: "m", ctrlKey: true, altKey: true, shiftKey: true });
+    // The half a `code`-only resolver fails: a Latin layout that moved the
+    // letter. The keycap printed M is the chord, wherever it sits…
+    const moved = { code: "Semicolon", key: "M", ctrlKey: true, altKey: true, shiftKey: true };
+    await keydown(moved);
     await page.waitForTimeout(150);
     check(
-      "a matching character on a different keycap does not fire it",
+      "the Latin letter fires its chord from wherever the layout put it",
+      (await minimapOpen()) === true,
+      `minimap open after Ctrl+Alt+Shift+Semicolon with key="M"`,
+    );
+    await keydown(moved);
+    await page.waitForTimeout(150);
+    // …and the key in M's US position, which types something else there, is not.
+    await keydown({ code: "KeyM", key: "N", ctrlKey: true, altKey: true, shiftKey: true });
+    await page.waitForTimeout(150);
+    check(
+      "a position that types a different Latin letter does not fire it",
       (await minimapOpen()) === false,
-      `stayed closed after Ctrl+Alt+Shift+KeyN with key="m"`,
+      `stayed closed after Ctrl+Alt+Shift+KeyM with key="N"`,
     );
 
     // Modifiers are assembled, not assumed: the bare keycap is nobody's shortcut,

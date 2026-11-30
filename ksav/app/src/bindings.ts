@@ -470,6 +470,98 @@ export function whoHolds(
   return found ? found[0] : null;
 }
 
+/** What of a keydown names the chord: the two readings of the key, and the modifiers. */
+export type KeyPress = Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "metaKey" | "altKey" | "shiftKey">;
+
+/**
+ * A keydown as the chord the table would spell: `Mod-Shift-k`.
+ *
+ * This is the reading of a press *outside* the editor, and of a press captured
+ * in Settings. Inside the editor the reading is CodeMirror's, which is handed
+ * the table's strings and cannot be asked to read them another way. One press
+ * has to be one chord in both places, so the rule here is CodeMirror's, as far
+ * as it can be known without the keyboard in hand (#164):
+ *
+ * - **A key that types a Latin letter or a digit is that letter or digit**,
+ *   wherever the layout put it. On a German keyboard the keycap `Z` is `Mod-z`
+ *   though it sits where a US keyboard has `Y`; read by position, Ctrl+Z
+ *   outside the editor was `redo` while the same press in the editor was
+ *   `undo`. This is what CodeMirror matches first.
+ * - **Any other key is its position.** A Hebrew writer pressing the keycap
+ *   printed `B` types `נ`, and it is still `Mod-b` — CodeMirror gets there by
+ *   falling back to the key's base name, this gets there by `code`. A shifted
+ *   digit lands here too, so `Mod-Shift-8` is not `Mod-*`.
+ *
+ * `keylayout.test.mjs` puts the same keydowns through CodeMirror and through
+ * this, layout by layout, and they must agree. What it cannot hold, because
+ * what the keyboard sends is not knowable from here, is still read by position
+ * and may differ from the editor:
+ *
+ * - **Punctuation on a layout that moves it** (`hideLine` and its two
+ *   siblings on `/`, `narrow` and `widen` on `,` and `.`, the bracket chords).
+ *   CodeMirror matches the *character* first: on a Hebrew layout the key that
+ *   types `/` is the one printed `Q`, and the one in the slash position types
+ *   `.`. Which key code each reports there differs by browser and system.
+ * - **Alt chords off a US layout.** Ctrl+Alt is AltGr on Windows, where
+ *   CodeMirror declines its fallback and matches only the character; ⌥ on a
+ *   Mac types a character of its own. What character each produces on a
+ *   Hebrew or a Dvorak layout is the layout's own table.
+ */
+export function eventToKey(e: KeyPress): string | null {
+  const code = e.code;
+  if (["ControlLeft", "ControlRight", "MetaLeft", "MetaRight", "AltLeft", "AltRight", "ShiftLeft", "ShiftRight"].includes(code)) return null;
+  const parts: string[] = [];
+  if (e.ctrlKey || e.metaKey) parts.push("Mod");
+  if (e.altKey) parts.push("Alt");
+  if (e.shiftKey) parts.push("Shift");
+  parts.push(/^[A-Za-z0-9]$/.test(e.key ?? "") ? e.key.toLowerCase() : codeToKey(code));
+  return parts.join("-");
+}
+/** A key position as the table names it — what that position types on a US layout. */
+export function codeToKey(code: string): string {
+  if (code.startsWith("Key")) return code.slice(3).toLowerCase();
+  if (code.startsWith("Digit")) return code.slice(5);
+  if (code.startsWith("F") && /^F\d+$/.test(code)) return code;
+  if (code.startsWith("Arrow")) return code;
+  const special: Record<string, string> = {
+    BracketLeft: "[",
+    BracketRight: "]",
+    Backslash: "\\",
+    Semicolon: ";",
+    Quote: "'",
+    Comma: ",",
+    Period: ".",
+    Slash: "/",
+    Backquote: "`",
+    Minus: "-",
+    Equal: "=",
+    Space: "Space",
+    Enter: "Enter",
+    Tab: "Tab",
+    Escape: "Escape",
+    Backspace: "Backspace",
+    Delete: "Delete",
+    Insert: "Insert",
+    Home: "Home",
+    End: "End",
+    PageUp: "PageUp",
+    PageDown: "PageDown",
+    CapsLock: "CapsLock",
+    ContextMenu: "ContextMenu",
+  };
+  return special[code] ?? code;
+}
+/**
+ * Which action a chord runs: the one bound to it, or failing that the one that
+ * still answers to it as an alias.
+ */
+export function actionOnChord(bound: Record<string, string>, key: string): string | undefined {
+  const held = Object.keys(bound).find((id) => bound[id] === key);
+  if (held) return held;
+  const aliases = aliasesInForce(bound);
+  return Object.keys(aliases).find((id) => aliases[id].includes(key));
+}
+
 /**
  * A binding as a person reads it: `Ctrl+Shift+F`, not `Mod-Shift-f`.
  *

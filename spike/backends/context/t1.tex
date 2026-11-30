@@ -1,0 +1,16 @@
+\setuppapersize[A5]
+\definefontfamily[ksav][rm][Frank Ruhl Hofshi]
+\setupbodyfont[ksav,11pt]
+\mainlanguage[he]
+\setupdirections[bidi=global,method=three]
+\setupalign[r2l]
+\definenote[A]
+\definenote[B]
+\definenote[C]
+\setupnotation[A][numberconversion=hebrewnumerals]
+\setupnotation[B][numberconversion=set 2]
+\setupnote[B][paragraph=yes]
+\setupnotation[C][numberconversion=numbers]
+\starttext
+אאא\A{פירוש ראשון\note[b1]}\setnotetext[B][b1]{תת הערה\note[c1]}\setnotetext[C][c1]{מקור פנימי}\C{מקור חיצוני} בבב\A{פירוש שני}\B{הערה ישירה}.
+\stoptext

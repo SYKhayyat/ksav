@@ -23,7 +23,7 @@ commands are rows in the same table. Everything below is that concept applied.
 | Q1 | Where is the engine chosen? | **Per document**, with a compatibility report. The frontend may depend on the engine (§6). |
 | Q2 | A document holds something its engine cannot print. | **The writer picks**, per document: *refuse* (with the reason and the place) or *degrade* (nearest equivalent, with a list of what changed). Escape blocks exist either way (§4). |
 | Q3 | Where does TeX come from? | **Detect a system install**; otherwise a **button in Ksav downloads** the engine, one button per engine. Nothing downloads without the button. |
-| Q4 | Which engines? | **Phase 0 decides** LuaLaTeX vs ConTeXt, and the plan records each engine's strengths (§3), not only the note apparatus. |
+| Q4 | Which engines? | **Both: LuaLaTeX first, ConTeXt after** (Phase 0, `decisions/2026-11-30-backends-spike.md`). The plan records each engine's strengths (§3), not only the note apparatus. A note inside a note is hoisted by the emitter in both. |
 | Q5 | What is a LaTeX document's file? | **Always a `.ksav`**, the same format for every engine, and it keeps **full LaTeX power** (§4). No `.tex` documents. |
 | Q6 | What does the paged preview show for a slow engine? | **A user setting**: the chosen engine's real pages (default), or a Typst draft swapped for the real pages when they arrive. Picking the draft shows a **warning** that the pages will jump and differ (§7). |
 | Q7 | What does the file hold? | **Ksav commands.** Write one file; export it as Typst, LaTeX or ConTeXt (pages *or* standalone source). A file that uses only Ksav commands is **portable**; escape blocks, raw Typst code, or a command with no body for an engine make it engine-specific, and the report says which line does it (§4, §8a). |
@@ -304,6 +304,7 @@ Each step is its own PR, and the earlier ones are useful alone.
    100 and 500 pages, and the PDF→preview options. Needs a `nix develop` shell
    with TeX Live and ConTeXt. Output: `decisions/2026-xx-xx-backends-spike.md`,
    which also decides Q4 (whether ConTeXt goes ahead).
+   **Done:** `decisions/2026-11-30-backends-spike.md`; ConTeXt goes ahead.
 1. **The capability table and `Foreign` node**, with Typst as the only engine.
    The report already says something useful ("this `Raw` would not carry to
    another engine").

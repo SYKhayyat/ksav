@@ -93,6 +93,7 @@ const INVENTORY = {
   "src/compile.ts:runCompile": "guarded; a superseded compile cancels rather than rejects",
   "src/compile.ts:compileUnfocused": "guarded; the same walk, reached the same way",
   "src/actionsurface.ts:refreshSources": "guarded; reports through troubleSaid and setStatus",
+  "src/texpanel.ts:refresh": "guarded; a failed answer is drawn into the panel, and render only builds elements",
   "src/boot.ts:refreshBaseline": "guarded; a stale baseline is a Girsa answer, not a crash",
   "src/noteschooser.ts:runErrand": "guarded; a background errand reports its own failure",
   "src/docswitch.ts:saveNow": "guarded; reports a failed save as a notice, which is the point",

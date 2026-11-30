@@ -160,6 +160,10 @@ pub mod templates;
 /// nothing to run.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod tex;
+/// Ksav's own TeX Live, installed by a button and never without one
+/// (`BACKENDS.md` §8). Native-only, for the reason `tex` is.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod texinstall;
 
 // The HTTP server uses tiny_http (net/threads) and can't target wasm.
 #[cfg(not(target_arch = "wasm32"))]

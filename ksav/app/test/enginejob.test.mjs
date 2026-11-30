@@ -29,6 +29,13 @@ export async function run() {
   job.jobEnded("latex", answer({ cancelled: true, ok: false }));
   check("a cancelled build is not a failure", job.jobState().phase, "cancelled");
 
+  job.jobEnded("latex", answer({ ok: false, install: "latex" }));
+  check("no TeX: the chip says what is needed", job.jobLabel("latex", job.jobState()), "LuaLaTeX · needs TeX");
+  job.jobEnded("latex", answer({ ok: false, missing: ["reledmac"] }));
+  check("…and so does a TeX that lacks packages", job.jobState().needsTex, true);
+  job.jobStarted("latex");
+  check("a new build forgets it until it answers", job.jobState().needsTex, false);
+
   job.jobEnded("latex", null);
   check("no answer at all is a failure", job.jobLabel("latex", job.jobState()), "LuaLaTeX · failed");
 }

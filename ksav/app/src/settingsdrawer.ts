@@ -47,6 +47,7 @@ import { voidAction } from "./asyncaction";
 import * as runtime from "./runtime";
 import { pickFile } from "./dom";
 import { togglePanel, closePanel } from "./panels";
+import { texPanel } from "./texpanel";
 
 // # The wiring
 //
@@ -713,6 +714,7 @@ export function buildSettingsDrawer(): HTMLElement {
       ["omit", t("unprintable.omit")],
     ]),
     el("div", { class: "set-note" }, [t("engineNote")]),
+    texPanel(),
     el("h3", { style: "margin-top:18px" }, [t("pdfTitle")]),
     textRow("docTitle", "title", ""),
     textRow("docAuthor", "author", ""),

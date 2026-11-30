@@ -119,7 +119,9 @@ fn every_package_ksav_sty_loads_is_one_detection_asks_for() {
             .trim()
             .trim_end_matches('}');
         assert!(
-            tex::PACKAGES.contains(&format!("{name}.sty").as_str()),
+            tex::PACKAGES
+                .iter()
+                .any(|(file, _)| *file == format!("{name}.sty")),
             "ksav.sty loads {name}, which tex::PACKAGES does not check for",
         );
         checked += 1;

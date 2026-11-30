@@ -11,6 +11,8 @@ import type { BuildResult, Engine } from "./api";
 import { el } from "./dom";
 import { t, tf } from "./i18n";
 import { docConfig } from "./settings";
+import { isPanelOpen, openPanel } from "./panels";
+import { showTexPanel } from "./texpanel";
 
 export type JobPhase = "building" | "done" | "failed" | "cancelled";
 
@@ -21,6 +23,9 @@ export interface JobState {
   refused: number;
   /** Constructs it prints differently. */
   approximate: number;
+  /** The engine was not found, or its installation lacks packages: the chip
+   *  says so and opens Settings ▸ Printing engine, where the fix is. */
+  needsTex: boolean;
 }
 
 let state: JobState | null = null;
@@ -32,7 +37,13 @@ export function jobState(): JobState | null {
 
 /** A build was asked of `engine`. */
 export function jobStarted(engine: Engine): void {
-  state = { engine, phase: "building", refused: state?.refused ?? 0, approximate: state?.approximate ?? 0 };
+  state = {
+    engine,
+    phase: "building",
+    refused: state?.refused ?? 0,
+    approximate: state?.approximate ?? 0,
+    needsTex: false,
+  };
   redraw();
 }
 
@@ -43,6 +54,7 @@ export function jobEnded(engine: Engine, res: BuildResult | null): void {
     phase: !res ? "failed" : res.cancelled ? "cancelled" : res.ok ? "done" : "failed",
     refused: res?.report.filter((g) => g.kind === "refused").length ?? 0,
     approximate: res?.report.filter((g) => g.kind === "approximate").length ?? 0,
+    needsTex: !!res && (!!res.install || !!res.missing?.length),
   };
   redraw();
 }
@@ -58,6 +70,7 @@ export function jobLabel(engine: Engine, s: JobState | null): string {
   if (!s || s.engine !== engine) return name;
   if (s.phase === "building") return `${name} · ${t("jobBuilding")}`;
   if (s.phase === "cancelled") return `${name} · ${t("jobCancelled")}`;
+  if (s.needsTex) return `${name} · ${t("jobNeedsTex")}`;
   if (s.phase === "failed") return `${name} · ${t("jobFailed")}`;
   const gaps = s.refused + s.approximate;
   return gaps ? `${name} · ${tf("jobGaps", gaps)}` : name;
@@ -66,7 +79,21 @@ export function jobLabel(engine: Engine, s: JobState | null): string {
 /** The chip a box's mode line carries: it keeps itself current. */
 export function engineChip(): HTMLElement {
   const engine = docConfig().engine ?? "typst";
-  return el("span", { class: `ml-engine ml-job-${state?.engine === engine ? state.phase : "none"}` }, [jobLabel(engine, state)]);
+  const mine = state?.engine === engine ? state : null;
+  const chip = el("span", { class: `ml-engine ml-job-${mine?.phase ?? "none"}` }, [jobLabel(engine, state)]);
+  if (mine?.needsTex) {
+    chip.classList.add("ml-job-needs-tex");
+    chip.setAttribute("role", "button");
+    chip.title = t("jobNeedsTexHint");
+    chip.addEventListener("click", openTexSettings);
+  }
+  return chip;
+}
+
+/** Settings ▸ Printing engine, where the TeX panel says what to do. */
+function openTexSettings(): void {
+  if (!isPanelOpen("settings-drawer")) openPanel("settings-drawer");
+  requestAnimationFrame(showTexPanel);
 }
 
 function redraw(): void {

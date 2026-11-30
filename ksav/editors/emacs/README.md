@@ -62,6 +62,7 @@ That is the whole install. `.ksav` files now open in `ksav-mode`:
 | `C-c C-e` | export a PDF |
 | `C-c C-t` | write the assembled Typst source |
 | `C-c C-b` | print with the document's own engine (LuaLaTeX…) and write the PDF; with `C-u`, the source it is handed |
+| `C-c C-l` | the TeX a LuaLaTeX build would run and what it lacks; with `C-u`, install, cancel or remove Ksav's own TeX Live |
 | `C-c C-n` | start a new document from one of the engine's templates |
 | `C-c C-r` | show where the line at point printed on the page |
 | `C-c C-k` | stop the engine |
@@ -135,6 +136,7 @@ the first as the second, every time.
 | `compile` | `C-c C-c`, and `C-c C-e` |
 | `assemble` | `C-c C-t` |
 | `build` | `C-c C-b` |
+| `tex` | `C-c C-l` |
 | `jump` | clicking a word in `*ksav page*` |
 | `reveal` | `C-c C-r` |
 | `places` | `M-x ksav-places` — every place a line printed, for a part included more than once |

@@ -341,6 +341,20 @@ Each step is its own PR, and the earlier ones are useful alone.
 6. **The §5 vocabulary** (balanced series first, then line numbers/lemmata,
    then parallel texts), each with Typst's approximation or refusal.
 7. **The install buttons.**
+   **Done for LaTeX:** `tex::detect` looks for Ksav's own TeX Live first
+   (`<data dir>/ksav/tex`, or `KSAV_TEX_HOME`), then `lualatex` on PATH, and
+   names where it came from (`Source`: Ksav, TeX Live, MiKTeX, nix, other)
+   so `Install::fix` can give the one command that adds what is missing on
+   *that* installation. `texinstall.rs` is the button: it fetches
+   `install-tl` from the CTAN mirror, checks it against the mirror's SHA-512,
+   installs `scheme-basic` with no docs or sources and no changes outside its
+   folder, then `tlmgr install`s the flake's package list (`TL_PACKAGES`,
+   which a test holds equal to `flake.nix`). It runs on a thread of its own
+   behind the native-only `tex` service (status, install, cancel, remove) and
+   `ksav tex [install|remove]`. Settings ▸ Printing engine shows it
+   (`texpanel.ts`), and the engine chip turns into "needs TeX" and opens it
+   when a build answers `install` or `missing`. A browser tab says LaTeX
+   needs the app. ConTeXt's button comes with step 8.
 8. **ConTeXt emitter**, only if step 0 earned it. Same model, same capability
    table. If it needs a second model, the model has leaked LaTeX assumptions,
    and the fix goes there.

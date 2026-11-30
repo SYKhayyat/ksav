@@ -9,7 +9,7 @@
 // service reaches all four builds by being added once, in Rust.
 
 /** Every service the engine can be asked for. A typo here is a `tsc` error. */
-export type ServiceName = "compile" | "assemble" | "build" | "jump" | "reveal" | "places" | "spell" | "suggest" | "scan" | "commands" | "templates" | "sefarim" | "inbox" | "mekoros" | "linkify" | "refresh" | "clipboard-source" | "saved-here" | "git";
+export type ServiceName = "compile" | "assemble" | "build" | "jump" | "reveal" | "places" | "spell" | "suggest" | "scan" | "commands" | "templates" | "sefarim" | "inbox" | "mekoros" | "linkify" | "refresh" | "clipboard-source" | "saved-here" | "git" | "tex";
 
 export interface ServiceDef {
   readonly name: ServiceName;
@@ -43,6 +43,7 @@ export const SERVICES: readonly ServiceDef[] = [
   { name: "clipboard-source", method: "POST", path: "/clipboard-source", cost: "quick", nativeOnly: true },
   { name: "saved-here", method: "POST", path: "/saved-here", cost: "work", nativeOnly: true },
   { name: "git", method: "POST", path: "/git", cost: "work", nativeOnly: true },
+  { name: "tex", method: "POST", path: "/tex", cost: "work", nativeOnly: true },
 ];
 
 /** The path each service answers on, for the two builds that speak HTTP. */

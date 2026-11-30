@@ -1,0 +1,197 @@
+//! Getting LaTeX (`BACKENDS.md` §8, §9 step 7): where Ksav finds a TeX, whose
+//! it is, the one command that adds what it lacks, and the install the button
+//! runs. Nothing here downloads: the install itself is
+//! `#[ignore]`d, and run by hand with `--ignored`.
+
+#![cfg(not(target_arch = "wasm32"))]
+
+use std::path::{Path, PathBuf};
+
+use ksav_engine::{tex, texinstall};
+
+/// The flake's `texliveFor` list, which is the TeX CI builds with.
+fn flake_packages() -> Vec<String> {
+    let flake =
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../flake.nix"))
+            .unwrap();
+    let start = flake
+        .find("withPackages (ps: with ps; [")
+        .expect("texliveFor");
+    let body = &flake[start..];
+    let body = &body[body.find('[').unwrap() + 1..body.find("]);").unwrap()];
+    body.split_whitespace().map(str::to_owned).collect()
+}
+
+#[test]
+fn the_button_installs_what_ci_builds_with() {
+    let mut flake = flake_packages();
+    flake.sort();
+    let mut ours: Vec<String> = tex::TL_PACKAGES.iter().map(|s| (*s).to_owned()).collect();
+    ours.sort();
+    assert_eq!(
+        ours, flake,
+        "tex::TL_PACKAGES and the flake's texliveFor differ"
+    );
+}
+
+#[test]
+fn every_checked_file_comes_in_a_package_the_button_installs() {
+    for (file, pkg) in tex::PACKAGES {
+        assert!(
+            tex::TL_PACKAGES.contains(pkg),
+            "{file} comes in {pkg}, which the button does not install"
+        );
+    }
+}
+
+fn install(lualatex: &str, source: tex::Source, missing: &[&'static str]) -> tex::Install {
+    tex::Install {
+        lualatex: PathBuf::from(lualatex),
+        source,
+        missing: missing.to_vec(),
+    }
+}
+
+#[test]
+fn the_fix_is_one_command_for_the_tex_there_is() {
+    let missing = ["reledmac.sty", "suffix.sty", "xargs.sty"];
+    let tl = install(
+        "/usr/local/texlive/2025/bin/x86_64-linux/lualatex",
+        tex::Source::TexLive,
+        &missing,
+    );
+    assert_eq!(tl.missing_packages(), ["reledmac", "xargs", "bigfoot"]);
+    assert_eq!(
+        tl.fix().unwrap(),
+        "/usr/local/texlive/2025/bin/x86_64-linux/tlmgr install reledmac xargs bigfoot"
+    );
+    let mik = install(
+        "C:/MiKTeX/miktex/bin/x64/lualatex",
+        tex::Source::MikTex,
+        &missing,
+    );
+    assert_eq!(
+        mik.fix().unwrap(),
+        "miktex packages install reledmac xargs bigfoot"
+    );
+    let nix = install(
+        "/nix/store/x-texlive/bin/lualatex",
+        tex::Source::Nix,
+        &missing,
+    );
+    assert!(nix.fix().unwrap().contains("#texlive"));
+    let none = install("/usr/bin/lualatex", tex::Source::System, &[]);
+    assert_eq!(none.fix(), None);
+}
+
+#[test]
+fn whose_tex_it_is_is_read_off_where_it_lives() {
+    assert_eq!(
+        tex::source_of(Path::new("/nix/store/abc-texlive/bin/lualatex"), false),
+        tex::Source::Nix
+    );
+    assert_eq!(
+        tex::source_of(Path::new("/opt/MiKTeX/bin/lualatex"), false),
+        tex::Source::MikTex
+    );
+    assert_eq!(
+        tex::source_of(Path::new("/nowhere/bin/lualatex"), false),
+        tex::Source::System
+    );
+    assert_eq!(
+        tex::source_of(Path::new("/nix/store/abc-texlive/bin/lualatex"), true),
+        tex::Source::Ksav
+    );
+}
+
+#[test]
+fn the_profile_keeps_everything_in_ksavs_folder() {
+    let home = Path::new("/data/ksav/tex");
+    let profile = texinstall::profile(home);
+    assert!(
+        profile.contains("selected_scheme scheme-basic\n"),
+        "{profile}"
+    );
+    assert!(profile.contains("TEXDIR /data/ksav/tex\n"), "{profile}");
+    assert!(profile.contains("instopt_adjustpath 0\n"), "{profile}");
+    assert!(
+        profile.contains("tlpdbopt_install_docfiles 0\n"),
+        "{profile}"
+    );
+    for line in profile.lines().filter(|l| l.starts_with("TEXMF")) {
+        assert!(
+            line.contains("/data/ksav/tex/"),
+            "{line} is outside Ksav's folder"
+        );
+    }
+}
+
+/// Ksav's own TeX wins over the PATH, and its `kpsewhich` is the one asked.
+/// One test sets `KSAV_TEX_HOME`, so nothing else here reads it.
+#[cfg(unix)]
+#[test]
+fn ksavs_own_tex_is_found_first() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = std::env::temp_dir().join(format!("ksav-tex-home-{}", std::process::id()));
+    let bin = home.join("bin").join("x86_64-linux");
+    std::fs::create_dir_all(&bin).unwrap();
+    let script = |name: &str, body: &str| {
+        let p = bin.join(name);
+        std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    script("lualatex", "exit 0");
+    // Every package but wrapfig.
+    let found: String = tex::PACKAGES
+        .iter()
+        .filter(|(f, _)| *f != "wrapfig.sty")
+        .map(|(f, _)| format!("echo /t/{f}\n"))
+        .collect();
+    script("kpsewhich", &found);
+    std::env::set_var("KSAV_TEX_HOME", &home);
+    let got = tex::detect().expect("Ksav's own lualatex");
+    assert_eq!(got.lualatex, bin.join("lualatex"));
+    assert_eq!(got.source, tex::Source::Ksav);
+    assert_eq!(got.missing, ["wrapfig.sty"]);
+    assert_eq!(
+        got.fix().unwrap(),
+        format!("{} install wrapfig", bin.join("tlmgr").display())
+    );
+    let status = texinstall::status();
+    assert_eq!(status["own"], true);
+    assert_eq!(status["source"], "ksav");
+    assert_eq!(status["install"]["state"], "idle");
+    // Remove takes it away, and the status says so.
+    let after = texinstall::tex_request(r#"{"do":"remove"}"#).unwrap();
+    assert_eq!(after["own"], false);
+    assert!(!home.exists());
+    std::env::remove_var("KSAV_TEX_HOME");
+}
+
+#[test]
+fn an_unknown_action_is_refused() {
+    assert!(texinstall::tex_request(r#"{"do":"explode"}"#).is_err());
+}
+
+/// The real install, from CTAN. Minutes and a few hundred megabytes, so only
+/// when asked for.
+/// The real thing: a download of TeX Live, so it is run by hand, not by the
+/// suite — `cargo test --test texinstall -- --ignored`.
+#[test]
+#[ignore = "downloads TeX Live; run it by hand with --ignored"]
+fn the_button_installs_a_tex_that_builds() {
+    // Under KSAV_TEX_HOME if set, else the real data folder.
+    texinstall::start();
+    loop {
+        match texinstall::state() {
+            texinstall::State::Running { .. } => {
+                std::thread::sleep(std::time::Duration::from_secs(5));
+            }
+            texinstall::State::Done => break,
+            other => panic!("{other:?}"),
+        }
+    }
+    let found = tex::detect().unwrap();
+    assert_eq!(found.source, tex::Source::Ksav);
+    assert!(found.missing.is_empty(), "{:?}", found.missing);
+}

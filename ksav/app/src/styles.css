@@ -1042,6 +1042,14 @@ body.dragging-pane * { cursor: grabbing !important; }
 .asset-row { justify-content: space-between; }
 .asset-name { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .set-note { font-size: 12px; color: var(--muted); margin: 6px 0; }
+/* Settings ▸ Printing engine: the TeX this machine has (texpanel.ts). */
+.tex-panel { display: flex; flex-direction: column; gap: 6px; margin: 8px 0; }
+.tex-panel .tex-found, .tex-panel .tex-missing, .tex-panel .tex-step { font-size: 13px; overflow-wrap: anywhere; }
+.tex-panel .tex-error { color: var(--err, #b00); font-size: 13px; }
+.tex-panel .tex-fix-row { display: flex; gap: 6px; align-items: center; }
+.tex-panel .tex-fix { flex: 1; direction: ltr; text-align: left; font-size: 12px; overflow-wrap: anywhere; user-select: all; }
+.tex-panel .tex-log { direction: ltr; text-align: left; font-size: 11px; max-height: 10em; overflow: auto; margin: 0; white-space: pre-wrap; }
+.tex-panel .tex-action { align-self: flex-start; }
 /* A sub-heading inside a drawer section or a form modal. The style dialog needs
    one because three of its ten knobs are a different kind of question — they
    make the style a paragraph style — and a flat list of ten said nothing. */
@@ -1924,6 +1932,7 @@ p.note-caveat.blocks { background: var(--warn-soft, var(--accent-soft)); font-we
 .ml-engine { color: var(--muted); padding: 1px 4px; }
 .ml-job-building { font-style: italic; }
 .ml-job-failed { color: var(--err, #b00); }
+.ml-job-needs-tex { color: var(--err, #b00); cursor: pointer; text-decoration: underline dotted; }
 .ml-sep { color: var(--muted); }
 .ml-link { color: var(--muted); }
 .ml-link.ml-linked { color: inherit; }

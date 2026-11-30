@@ -1479,6 +1479,7 @@ export const EN: Dict = {
   "sc.closeTab": "Close this arrangement (the documents stay open)",
   "sc.newDocTab": "A blank document in a new arrangement",
   "sc.pane.zoom": "Show this pane alone, then with its split",
+  "sc.splitBeside": "Split this pane: another box on this document",
   "sc.pane.swapLeft": "Swap this pane with the one on its left",
   "sc.pane.swapRight": "Swap this pane with the one on its right",
   "sc.pane.swapUp": "Swap this pane with the one above it",

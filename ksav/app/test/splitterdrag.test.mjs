@@ -62,18 +62,12 @@ export async function run() {
   try {
     const bar = page.locator(".splitter").first();
     if (!(await bar.count())) {
-      // One pane is the default for a document with no notes, so a second box is
-      // opened the way a writer opens one: the `⊞` in the pane's strip, which
-      // asks for a scope and then a mode. That is the only door to a split.
-      await page.locator(".pane-btn", { hasText: "⊞" }).first().click();
-      const scope = page.locator("[data-open-scope]").first();
-      if (!(await scope.count())) {
-        console.log("SKIPPED splitterdrag: the pane strip offers no second box");
-        return;
-      }
-      await scope.click();
-      await page.locator('[data-open-mode="source"]').first().click();
-      await page.waitForSelector(".splitter");
+      // One pane is the default for a document with no notes. The split is asked
+      // for the way a writer asks for it — `Ctrl+Alt+\`, the binding added with
+      // this test — and the `⊞` in the pane strip is the same call.
+      await page.click(".cm-content");
+      await page.keyboard.press("Control+Alt+\\");
+      await page.waitForSelector(".splitter", { timeout: 5000 });
     }
 
     const before = await page.evaluate(FRACS);

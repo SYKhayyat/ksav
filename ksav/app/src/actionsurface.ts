@@ -63,6 +63,7 @@ import { setStatus } from "./runtime";
 import { settings, saveSettings, docConfig, setSetting } from "./settings";
 import { readShell } from "./shellsettings";
 import { swapPaneToward } from "./panedrag";
+import { openBoxBesideActive } from "./modeline";
 import { t, tf } from "./i18n";
 import { takeSnapshot } from "./snapshots";
 import { toggleIsolate } from "./bidi";
@@ -345,6 +346,9 @@ export const BUILT_IN: { id: string; run: (v: EditorView) => boolean }[] = [
   { id: "closeDoc", run: () => (voidAction("save_file", () => closeOpenDoc(runtime.currentDoc.id)), true) },
   { id: "newTab", run: () => (newTab(), true) },
   { id: "pane.zoom", run: () => (cyclePaneZoom(), true) },
+  // Another box on the same document, beside the one the writer is in — the
+  // keyboard's split. `⊞` in the pane strip stays, and is the same function.
+  { id: "splitBeside", run: () => openBoxBesideActive() },
   { id: "newDocTab", run: () => (voidAction("save_file", () => newDocTab()), true) },
   { id: "closeTab", run: () => (closeTab(tabs.activeIndex()), true) },
   // Round, in both directions. Round because a key that stops at the end is a

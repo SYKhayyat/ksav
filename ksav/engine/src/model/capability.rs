@@ -20,7 +20,9 @@
 //! established and what steps 3 and 8 build against; each emitter's test holds
 //! it to its column when it lands.
 
-use super::{BlockKind, Engine, Flow, Inline, ListKind, Mark, Placement, RawWhy, Span, Value};
+use super::{
+    BlockKind, Engine, Flow, Inline, ListEntry, ListKind, Mark, Placement, RawWhy, Span, Value,
+};
 
 /// One thing a document can ask an engine for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -44,6 +46,8 @@ pub enum Feature {
     Image,
     /// An escape block of this engine's source.
     Foreign(Engine),
+    /// A command of the vocabulary with no node of its own, by its Hebrew name.
+    Command(&'static str),
     /// Typst the model could not type.
     TypstSource,
 }
@@ -82,6 +86,11 @@ pub fn support(engine: Engine, feature: Feature) -> Support {
         (_, F::Foreign(Typst)) => Refused("Typst source: only Typst prints it"),
 
         (Typst, _) => Native,
+
+        // Each engine prints a command through a body of its own for it
+        // (`BACKENDS.md` §6, step 5), and none has one yet.
+        (Latex, F::Command(_)) => Refused("no LaTeX body for this command yet"),
+        (Context, F::Command(_)) => Refused("no ConTeXt body for this command yet"),
 
         (_, F::TypstSource) => Refused("Typst source the model could not read as a Ksav command"),
 
@@ -207,7 +216,12 @@ impl Walk {
             BlockKind::List(l) => {
                 self.add(Feature::List(l.kind), None);
                 self.options(&l.options);
-                l.items.iter().for_each(|item| self.flow(item));
+                for entry in &l.items {
+                    match entry {
+                        ListEntry::Item(item) => self.flow(item),
+                        ListEntry::Other(inline) => self.inlines(std::slice::from_ref(inline)),
+                    }
+                }
             }
             BlockKind::Channel(d) => {
                 self.add(Feature::Channel(d.placement), Some(d.name.clone()));
@@ -257,6 +271,13 @@ impl Walk {
                     self.options(&i.options);
                 }
                 Inline::Foreign(f) => self.add(Feature::Foreign(f.engine), None),
+                Inline::Call(c) => {
+                    self.add(Feature::Command(c.command), None);
+                    if let Some(args) = &c.args {
+                        args.positional.iter().for_each(|v| self.value(v));
+                        self.options(&args.named);
+                    }
+                }
                 Inline::Raw(raw) => self.add(Feature::TypstSource, Some(describe(&raw.why))),
             }
         }
@@ -271,6 +292,7 @@ impl Walk {
     fn value(&mut self, value: &Value) {
         match value {
             Value::Content(flow) => self.flow(flow),
+            Value::Inline(inline) => self.inlines(std::slice::from_ref(inline)),
             Value::List(items) => items.iter().for_each(|v| self.value(v)),
             Value::Map(pairs) => pairs.iter().for_each(|(_, v)| self.value(v)),
             _ => {}
@@ -298,7 +320,10 @@ impl std::fmt::Display for Feature {
             Feature::Paragraph => write!(f, "paragraph"),
             Feature::Heading => write!(f, "heading"),
             Feature::List(k) => write!(f, "list (#{})", k.command()),
-            Feature::Mark(m) => write!(f, "#{}", m.command()),
+            Feature::Mark(m) => match m.delimiter() {
+                Some(d) => write!(f, "{d}{}{d}", m.command()),
+                None => write!(f, "#{}", m.command()),
+            },
             Feature::Quote => write!(f, "quotation mark"),
             Feature::Note => write!(f, "note"),
             Feature::NestedNote => write!(f, "note inside a note"),
@@ -311,6 +336,7 @@ impl std::fmt::Display for Feature {
             Feature::Reference => write!(f, "reference"),
             Feature::Image => write!(f, "image"),
             Feature::Foreign(e) => write!(f, "{} escape block", e.name()),
+            Feature::Command(name) => write!(f, "#{name}"),
             Feature::TypstSource => write!(f, "Typst source"),
         }
     }

@@ -55,18 +55,20 @@ fn an_escape_block_is_a_gap_everywhere_but_its_engine() {
     assert_eq!(portable(&flow), vec![Engine::Latex]);
 }
 
-/// Unread Typst carries to no other engine, which is the first useful thing
-/// the report says before any other engine exists.
+/// Unread Typst carries to no other engine, and neither does a prelude
+/// command no other engine has a body for yet: the first useful things the
+/// report says before any other engine exists.
 #[test]
 fn unread_typst_is_typst_only() {
     let flow = model::lower("#let x = 1\n\nטקסט #כתב_רשי[א]\n");
     assert_eq!(portable(&flow), vec![Engine::Typst]);
     let latex = Report::of(&flow, Engine::Latex);
     assert_eq!(latex.refused().count(), 2);
+    assert!(latex.gaps.iter().any(|g| g.feature == Feature::TypstSource));
     assert!(latex
         .gaps
         .iter()
-        .any(|g| g.detail.as_deref().is_some_and(|d| d.contains("כתב_רשי"))));
+        .any(|g| g.feature == Feature::Command("כתב_רשי")));
 }
 
 /// A plain document — prose, headings, notes, a note on a note — is portable

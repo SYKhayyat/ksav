@@ -316,6 +316,14 @@ Each step is its own PR, and the earlier ones are useful alone.
 2. **Widen the model** until every template lowers to typed nodes, keeping the
    pages-are-the-pages proof. This overlaps with #238 option 2 (the scan and
    note index in Rust): build that index from the model, not beside it.
+   **Done (the model part):** any command in the registry that has no node
+   of its own is `Inline::Call`, a name with literal arguments. A literal can
+   be a command written in code (`Value::Inline`: a table's `תא[…]`). A bare
+   `#קו_מפריד` keeps its end, and a list holds entries that are not items
+   (`ListEntry::Other`, #265). On LaTeX and ConTeXt a call is
+   `Feature::Command(name)`, refused until step 5 gives it a body, so
+   `ksav report --engine latex` is now step 5's to-do list. The scan and note
+   index from the model (#238 option 2) is still to do.
 3. **LaTeX emitter + job runner + detection.** CLI first (`ksav build
    --engine latex`), then `serve`. Golden tests on emitted source, and CI
    compiles the templates with TeX Live from the flake. The standalone source

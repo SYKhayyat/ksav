@@ -30,10 +30,12 @@
 //!
 //! Prose, the eight inline marks, the numbered heading commands, the three list
 //! commands, `#הערה` with its channel, region and nesting, channel and region
-//! declarations, `#הצג_אזור`, anchors and references, images, and escape
-//! blocks of another engine's source (`#לטך`, `#קונטקסט`: [`Foreign`]). Everything
-//! else — Typst's own markup shorthand, math, code, and every command not in
-//! [`vocab`] — is [`Raw`].
+//! declarations, `#הצג_אזור`, anchors and references, images, escape
+//! blocks of another engine's source (`#לטך`, `#קונטקסט`: [`Foreign`]), and a
+//! call of any other command of Ksav's vocabulary whose arguments are literals
+//! ([`Call`]). Everything else — Typst's own markup shorthand, math, code, a
+//! command the document defines itself, and an argument that has to be
+//! evaluated — is [`Raw`].
 //!
 //! # What is not taken apart at all
 //!
@@ -184,7 +186,29 @@ pub enum Inline {
     Reference(Reference),
     Image(Image),
     Foreign(Foreign),
+    Call(Call),
     Raw(Raw),
+}
+
+/// A call to a command of Ksav's vocabulary that has no node of its own:
+/// `#שער[…]`, `#מרכז[…]`, `#קו_מפריד`. The model holds what was asked for —
+/// which command, with which literal arguments — and leaves what it means to
+/// each engine: Typst runs the prelude's body, and another engine prints it
+/// only if it has a body of its own for the command (`BACKENDS.md` §6).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Call {
+    /// The command's Hebrew name, whichever spelling the writer used.
+    pub command: &'static str,
+    /// `None` for the bare name, `#קו_מפריד`, which is the command's value
+    /// rather than a call of it.
+    pub args: Option<Args>,
+}
+
+/// A call's arguments, every one a literal.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Args {
+    pub positional: Vec<Value>,
+    pub named: Vec<Opt>,
 }
 
 /// An engine a document can be printed by (`BACKENDS.md`).
@@ -252,6 +276,10 @@ pub enum Mark {
     Superscript,
     Subscript,
     SmallCaps,
+    /// Typst's `*strong*` markup: the next weight up.
+    Strong,
+    /// Typst's `_emph_` markup: the italic face, where the font has one.
+    Emphasis,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -279,7 +307,16 @@ pub enum ListKind {
 pub struct List {
     pub kind: ListKind,
     pub options: Vec<Opt>,
-    pub items: Vec<Flow>,
+    pub items: Vec<ListEntry>,
+}
+
+/// What a list's argument list holds: items, and between them whatever prints
+/// nothing of its own there — another engine's source, a command.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ListEntry {
+    Item(Flow),
+    /// Only [`Inline::Foreign`] or [`Inline::Call`].
+    Other(Inline),
 }
 
 /// A note, where the writer put it. Its nesting is the tree: a note on a note
@@ -377,6 +414,9 @@ pub enum Value {
     Measure(Measure),
     Str(String),
     Content(Flow),
+    /// A command written as an argument in code — `תא[1]` in a table,
+    /// `קו_מפריד` in a list. Never [`Inline::Raw`] or plain text.
+    Inline(Box<Inline>),
     List(Vec<Value>),
     Map(Vec<(String, Value)>),
 }
@@ -500,9 +540,14 @@ impl Census {
                 BlockKind::List(l) => {
                     self.count("list");
                     self.options(&l.options);
-                    for item in &l.items {
-                        self.count("list item");
-                        self.flow(item);
+                    for entry in &l.items {
+                        match entry {
+                            ListEntry::Item(item) => {
+                                self.count("list item");
+                                self.flow(item);
+                            }
+                            ListEntry::Other(inline) => self.inlines(std::slice::from_ref(inline)),
+                        }
                     }
                 }
                 BlockKind::Channel(d) => {
@@ -540,6 +585,13 @@ impl Census {
                 Inline::Anchor(_) => self.count("anchor"),
                 Inline::Reference(_) => self.count("reference"),
                 Inline::Foreign(_) => self.count("foreign"),
+                Inline::Call(c) => {
+                    self.count("command");
+                    if let Some(args) = &c.args {
+                        args.positional.iter().for_each(|v| self.value(v));
+                        self.options(&args.named);
+                    }
+                }
                 Inline::Image(i) => {
                     self.count("image");
                     self.options(&i.options);
@@ -558,6 +610,7 @@ impl Census {
     fn value(&mut self, value: &Value) {
         match value {
             Value::Content(flow) => self.flow(flow),
+            Value::Inline(inline) => self.inlines(std::slice::from_ref(inline)),
             Value::List(items) => items.iter().for_each(|v| self.value(v)),
             Value::Map(pairs) => pairs.iter().for_each(|(_, v)| self.value(v)),
             _ => {}

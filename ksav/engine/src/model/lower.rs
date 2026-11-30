@@ -11,9 +11,9 @@ use typst::syntax::{LinkedNode, SyntaxKind, SyntaxNode};
 
 use super::vocab::{self, Entry, Spelled};
 use super::{
-    Anchor, Block, BlockKind, ChannelDecl, Comment, Flow, Foreign, Gap, Heading, Image, Inline,
-    List, Marked, Measure, Note, Opt, Placement, Raw, RawShape, RawWhy, Reference, RegionDecl,
-    ShowRegion, Span, Unit, Value,
+    Anchor, Block, BlockKind, Call, ChannelDecl, Comment, Flow, Foreign, Gap, Heading, Image,
+    Inline, List, ListEntry, Marked, Measure, Note, Opt, Placement, Raw, RawShape, RawWhy,
+    Reference, RegionDecl, ShowRegion, Span, Unit, Value,
 };
 
 /// Read a body into the model. Total: any text at all comes back as a flow,
@@ -532,6 +532,11 @@ impl Cx<'_> {
                         span,
                     );
                 }
+                SyntaxKind::Strong | SyntaxKind::Emph if self.delimited(node).is_some() => {
+                    if let Some(marked) = self.delimited(node) {
+                        b.inline(marked, span);
+                    }
+                }
                 other => b.inline(
                     Inline::Raw(Raw {
                         source: self.source[span.from..span.to].to_string(),
@@ -572,9 +577,10 @@ impl Cx<'_> {
         let expression = |why: RawWhy| Lowered::Inline(Inline::Raw(raw(why)));
         match expr.kind() {
             SyntaxKind::FuncCall => self.call(expr).unwrap_or_else(expression),
-            // A bare name: `#מעבר_עמוד`. A command, as far as the writer is
-            // concerned, and not one the model types yet.
-            SyntaxKind::Ident => expression(RawWhy::Command(expr.leaf_text().to_string())),
+            // A bare name: `#מעבר_עמוד`, the command's value.
+            SyntaxKind::Ident => self
+                .bare(expr.leaf_text())
+                .map_or_else(expression, Lowered::Inline),
             SyntaxKind::LetBinding => statement("let"),
             SyntaxKind::SetRule => statement("set"),
             SyntaxKind::ShowRule => statement("show"),
@@ -589,6 +595,39 @@ impl Cx<'_> {
             SyntaxKind::FieldAccess => expression(RawWhy::Code("field access")),
             _ => expression(RawWhy::Code("expression")),
         }
+    }
+
+    /// A bare command name, as a [`Call`] without arguments — or the reason it
+    /// cannot be one.
+    fn bare(&self, written: &str) -> Result<Inline, RawWhy> {
+        let unread = || RawWhy::Command(written.to_string());
+        let spelled = vocab::spelled(written).ok_or_else(unread)?;
+        if self.rebound.holds(written) || self.rebound.holds(spelled.hebrew) {
+            return Err(RawWhy::Rebound(written.to_string()));
+        }
+        // A typed command's value is a function, not what the node means.
+        if spelled.entry != Entry::Call {
+            return Err(unread());
+        }
+        Ok(Inline::Call(Call {
+            command: spelled.hebrew,
+            args: None,
+        }))
+    }
+
+    /// `*strong*` or `_emph_` markup, as a mark over one run of prose.
+    fn delimited(&self, node: &LinkedNode) -> Option<Inline> {
+        let mark = match node.kind() {
+            SyntaxKind::Strong => super::Mark::Strong,
+            SyntaxKind::Emph => super::Mark::Emphasis,
+            _ => return None,
+        };
+        let markup = node.children().find(|c| c.kind() == SyntaxKind::Markup)?;
+        Some(Inline::Marked(Marked {
+            mark,
+            options: Vec::new(),
+            body: inline_run(self.flow(&markup))?,
+        }))
     }
 
     /// A call, as a typed node — or the reason it cannot be one.
@@ -642,7 +681,7 @@ impl Cx<'_> {
                 let mut items = Vec::new();
                 for node in &args.positional {
                     items.push(
-                        self.item(node)
+                        self.list_entry(node)
                             .ok_or_else(|| refuse("an entry that is not an item"))?,
                     );
                 }
@@ -729,6 +768,22 @@ impl Cx<'_> {
                 .ok_or_else(|| refuse("its source is not one string or raw block"))?;
                 Lowered::Inline(Inline::Foreign(Foreign { engine, source }))
             }
+            Entry::Call => {
+                let mut positional = Vec::new();
+                for node in &args.positional {
+                    positional.push(
+                        self.value(node)
+                            .ok_or_else(|| refuse("an argument that is not a plain value"))?,
+                    );
+                }
+                Lowered::Inline(Inline::Call(Call {
+                    command: spelled.hebrew,
+                    args: Some(super::Args {
+                        positional,
+                        named: self.options(args).map_err(|what| refuse(&what))?,
+                    }),
+                }))
+            }
         };
         Ok(lowered)
     }
@@ -797,6 +852,37 @@ impl Cx<'_> {
         }
     }
 
+    /// One entry of a list's argument list: an item, or a call that prints
+    /// nothing of its own there.
+    fn list_entry(&self, node: &LinkedNode) -> Option<ListEntry> {
+        if let Some(item) = self.item(node) {
+            return Some(ListEntry::Item(item));
+        }
+        self.in_code(node).map(ListEntry::Other)
+    }
+
+    /// A command written in code, as an argument: what it would be after a
+    /// `#` in markup, if that is an inline node the model has a type for.
+    fn in_code(&self, node: &LinkedNode) -> Option<Inline> {
+        let inline = match node.kind() {
+            SyntaxKind::FuncCall => match self.call(node) {
+                Ok(Lowered::Inline(inline)) => inline,
+                _ => return None,
+            },
+            SyntaxKind::Ident => self.bare(node.leaf_text()).ok()?,
+            _ => return None,
+        };
+        (!matches!(
+            inline,
+            Inline::Raw(_)
+                | Inline::Text(_)
+                | Inline::Space
+                | Inline::Comment(_)
+                | Inline::Quote { .. }
+        ))
+        .then_some(inline)
+    }
+
     /// `פריט[…]`, inside a list's argument list.
     fn item(&self, node: &LinkedNode) -> Option<Flow> {
         if node.kind() != SyntaxKind::FuncCall {
@@ -847,6 +933,9 @@ impl Cx<'_> {
             SyntaxKind::Numeric => Value::Measure(measure(node)?),
             SyntaxKind::Str => Value::Str(string(node)?),
             SyntaxKind::ContentBlock => Value::Content(self.flow(&markup_of(node)?)),
+            SyntaxKind::FuncCall | SyntaxKind::Ident => {
+                Value::Inline(Box::new(self.in_code(node)?))
+            }
             SyntaxKind::Array => Value::List(
                 node.children()
                     .filter(|c| !is_punctuation(c.kind()))

@@ -2,6 +2,7 @@
 //!
 //! Usage:
 //!   ksav <input.ksav> [output_dir]
+//!   ksav report <input.ksav> [--engine typst|latex|context]
 //!
 //! Writes `<name>.pdf` and `<name>.page-N.svg` into the output dir
 //! (default: alongside the input) and prints any compiler diagnostics.
@@ -24,6 +25,10 @@ fn usage(to: &mut dyn Write) {
     let _ = writeln!(
         to,
         "  ksav <input.ksav> [output_dir]   compile to PDF + SVG"
+    );
+    let _ = writeln!(
+        to,
+        "  ksav report <input.ksav> [--engine E]\n                                   what each engine prints of it (E: typst, latex, context)"
     );
     let _ = writeln!(
         to,
@@ -53,6 +58,10 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
         Some(_) => {}
+    }
+
+    if args[1] == "report" {
+        return report(&args[2..]);
     }
 
     if args[1] == "serve" {
@@ -234,5 +243,98 @@ fn main() -> ExitCode {
             result.diagnostics.len()
         );
         ExitCode::from(1)
+    }
+}
+
+/// `ksav report`: the capability table read over one document
+/// (`BACKENDS.md` §2). Exits 1 when the chosen engine refuses something in it,
+/// so a build script can ask before it builds.
+fn report(args: &[String]) -> ExitCode {
+    use ksav_engine::model::capability::{portable, Report, Support};
+    use ksav_engine::model::{self, Engine};
+
+    let mut input = None;
+    let mut engine = None;
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        if let Some(name) = arg
+            .strip_prefix("--engine=")
+            .or_else(|| (arg == "--engine").then(|| it.next().map(String::as_str).unwrap_or("")))
+        {
+            match Engine::read(name) {
+                Some(e) => engine = Some(e),
+                None => {
+                    eprintln!("error: unknown engine {name:?}; one of typst, latex, context");
+                    return ExitCode::from(2);
+                }
+            }
+        } else if arg.starts_with('-') || input.is_some() {
+            eprintln!("error: unexpected argument {arg}");
+            usage(&mut std::io::stderr());
+            return ExitCode::from(2);
+        } else {
+            input = Some(PathBuf::from(arg));
+        }
+    }
+    let Some(input) = input else {
+        usage(&mut std::io::stderr());
+        return ExitCode::from(2);
+    };
+    let text = match std::fs::read_to_string(&input) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("error: cannot read {}: {e}", input.display());
+            return ExitCode::from(2);
+        }
+    };
+    let body = docfile::read(&text).body;
+    let flow = model::lower(&body);
+    let line = |at: usize| body[..at.min(body.len())].matches('\n').count() + 1;
+
+    let names: Vec<_> = portable(&flow).iter().map(|e| e.name()).collect();
+    println!(
+        "portable to: {}",
+        if names.is_empty() {
+            "none".to_string()
+        } else {
+            names.join(", ")
+        }
+    );
+    let engines: Vec<Engine> = engine.map_or_else(|| Engine::ALL.to_vec(), |e| vec![e]);
+    let mut refused = false;
+    for e in engines {
+        let report = Report::of(&flow, e);
+        // Only the Typst emitter exists so far (`BACKENDS.md` §9, step 3).
+        let name = match e {
+            Engine::Typst => e.name().to_string(),
+            _ => format!("{} (not built yet)", e.name()),
+        };
+        if report.is_clean() {
+            println!("{name}: prints everything as written");
+            continue;
+        }
+        println!("{name}:");
+        for gap in &report.gaps {
+            let (kind, why) = match gap.support {
+                Support::Refused(why) => ("refused", why),
+                Support::Approximate(how) => ("approximate", how),
+                Support::Native => continue,
+            };
+            let what = gap.detail.as_ref().map_or_else(
+                || gap.feature.to_string(),
+                |d| format!("{} — {d}", gap.feature),
+            );
+            println!(
+                "  {}:{}: {kind}: {what}: {why}",
+                input.display(),
+                line(gap.span.from)
+            );
+        }
+        refused |= engine.is_some() && report.refused().next().is_some();
+    }
+    if refused {
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
     }
 }

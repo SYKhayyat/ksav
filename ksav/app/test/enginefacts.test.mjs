@@ -563,6 +563,9 @@ export async function run() {
         // read off the stream it points into. Giving it a look of its own would
         // be a second authority for one number.
         "הפניה_להערה",
+        // Another engine's source. On Typst it prints nothing; on its own
+        // engine it prints whatever that source draws, styled by that source.
+        "לטך", "קונטקסט",
       ],
       "a configuration or an index": [
         "תוכן", "רשימת_סימונים", "מפתח_מקורות",

@@ -1035,6 +1035,24 @@
       "deprecated": false
     },
     {
+      "he": "לטך",
+      "en": "latex",
+      "category": "block",
+      "desc_he": "קוד LaTeX כלשונו — רק מנוע LaTeX מדפיס אותו",
+      "desc_en": "LaTeX source, verbatim — printed only by the LaTeX engine",
+      "insert": "#לטך(```latex |```)",
+      "deprecated": false
+    },
+    {
+      "he": "קונטקסט",
+      "en": "ConTeXt",
+      "category": "block",
+      "desc_he": "קוד ConTeXt כלשונו — רק מנוע ConTeXt מדפיס אותו",
+      "desc_en": "ConTeXt source, verbatim — printed only by the ConTeXt engine",
+      "insert": "#קונטקסט(```context |```)",
+      "deprecated": false
+    },
+    {
       "he": "הגדרות_תמונה",
       "en": "image_config",
       "category": "image",
@@ -3385,6 +3403,14 @@
     [
       "xref",
       "הפניה"
+    ],
+    [
+      "latex",
+      "לטך"
+    ],
+    [
+      "ConTeXt",
+      "קונטקסט"
     ],
     [
       "noteref",

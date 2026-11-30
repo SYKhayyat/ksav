@@ -86,7 +86,7 @@ status line says both that and where the conversion happens, so the extension is
 a promise rather than a surprise.
 
 And the last row is the one that should decide it. Ksav compiles, spell-checks
-Hebrew and English, has 167 bilingual commands and twelve templates that all build.
+Hebrew and English, has 169 bilingual commands and twelve templates that all build.
 Nobody has written a sefer in it. Everything here is a promise that has been tested
 by its author and not by its use.
 

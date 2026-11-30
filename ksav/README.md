@@ -506,7 +506,7 @@ the reasoning, not the reference, and this file is long enough.
 
 ## Features (engine)
 
-- **167 commands**, each bilingual (Hebrew + English), across styles, headings,
+- **169 commands**, each bilingual (Hebrew + English), across styles, headings,
   alignment, direction (RTL/LTR runs), lists, definition lists, tables, the whole
   note apparatus, blocks (quote / callout / warning / success / framed box),
   layout, images, cross-references, **review** (`הוספה`, `מחיקה`, `הערת_עורך`),
@@ -539,7 +539,7 @@ the reasoning, not the reference, and this file is long enough.
   atomic, so the caret steps over it; to edit the markup itself, open a source
   box beside it on the same document.
 - **Live preview** — real Typst SVG, ~20-90ms round-trip.
-- **Word-like toolbar**, **command palette** (Ctrl+K, searches all 164 commands
+- **Word-like toolbar**, **command palette** (Ctrl+K, searches all 166 commands
   in Hebrew or English), **templates** menu, **export** menu (PDF / **Word** /
   HTML / Markdown / text / Typst / print).
 - **Bracket healing** (`app/src/brackets.ts`) — Typst can only report an unclosed
@@ -828,7 +828,7 @@ about:
 | `fmt` | kind | `rustfmt`, over all three Rust trees |
 | `editor` | both | the typechecker, the linter, then 15,835 assertions across 194 files |
 | `browser` | both | the same suite where the engine is inside the bundle, so its five browser halves run |
-| `engine` | both | formatting, lints, then 1251 tests across 94 binaries |
+| `engine` | both | formatting, lints, then 1258 tests across 95 binaries |
 | `shell` | both | the desktop shell: formatting, lints, the path allowlist and the Girsa desk |
 | `emacs` | both | the Emacs package: a byte-compile, then its own ERT suite offline and live |
 | `wasm` | tree | formatting; the browser engine is built and run in CI, not here |
@@ -910,7 +910,7 @@ bar is where most of this product's bugs are visible.
 
 Everything above this line reads. It reads extremely well — an insertion grid
 that compiles every legal insertion the UI can produce, an oracle that checks the
-editor's scanner against Typst's own parser over **4,399**<!--=oracleDocuments--> documents, a fence that
+editor's scanner against Typst's own parser over **4,451**<!--=oracleDocuments--> documents, a fence that
 fails when a number in this file stops being true. All of it is *about parts*.
 
 The bugs a reader meets are the ones in the seams — a button wired to nothing, a

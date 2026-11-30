@@ -374,6 +374,12 @@ impl Writer {
                     &image.options,
                     false,
                 ),
+                Inline::Foreign(f) => self.call(
+                    f.engine.command().unwrap_or_default(),
+                    vec![escape::string_literal(&f.source)],
+                    &[],
+                    false,
+                ),
                 Inline::Raw(raw) => self.raw(raw),
             }
         }

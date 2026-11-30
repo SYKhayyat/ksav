@@ -62,11 +62,18 @@ export async function run() {
   try {
     const bar = page.locator(".splitter").first();
     if (!(await bar.count())) {
-      // One pane, so there is no separator to drag. Said out loud rather than
-      // passed over: a skipped fence that looks like a green one is how the
-      // ribbon's checks stayed empty for a wave.
-      console.log("SKIPPED splitterdrag: this layout has no separator (one pane)");
-      return;
+      // One pane is the default for a document with no notes, so a second box is
+      // opened the way a writer opens one: the `⊞` in the pane's strip, which
+      // asks for a scope and then a mode. That is the only door to a split.
+      await page.locator(".pane-btn", { hasText: "⊞" }).first().click();
+      const scope = page.locator("[data-open-scope]").first();
+      if (!(await scope.count())) {
+        console.log("SKIPPED splitterdrag: the pane strip offers no second box");
+        return;
+      }
+      await scope.click();
+      await page.locator('[data-open-mode="source"]').first().click();
+      await page.waitForSelector(".splitter");
     }
 
     const before = await page.evaluate(FRACS);

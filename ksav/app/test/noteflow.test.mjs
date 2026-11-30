@@ -34,7 +34,9 @@ export function run() {
   }
 
   {
-    const t = layouts.plainLayout();
+    // A document that *has* a note, because a document with none is the body
+    // alone — there is no notes box to type from.
+    const t = layouts.layoutFor("טקסט#הערה[א]");
     const notesBox = panes.leaves(t)[1];
     const { tree } = noteflow.withBoxFor(t, notesBox.id, inner);
     const leaves = panes.leaves(tree);

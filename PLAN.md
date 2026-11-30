@@ -263,6 +263,26 @@ path, under a comment that said the trim made it affordable.
       keystroke **25.8 → 18.0 ms**. Fenced in `app/test/notesboxcost.test.mjs`;
       red on the old code, eleven mutants red. P13 in `NOTES-PERF-FINDINGS.md`,
       which also lists what the keystroke still costs.
+- [x] **#238, the drawing** — the writer's drawing was made again for the whole
+      document on every edit, in every box: every call walked, three masks the
+      length of the text, thirty thousand decorations at 634 KB, twice.
+      **Closed**: the incremental scan says which stretch an edit reached
+      (`spans.ts::editBetween`), and `ksav-lang.ts::redrawn` draws that stretch
+      and keeps the rest of the old drawing, moved; it draws the document when
+      the notes in the stretch are not as many as they were, a deferred note is
+      in it, the box shows other bodies, or the scan was not made from this
+      drawing's. A chip now outlives its version of the document, so it holds
+      a copy of its note's markup and nothing of the scan. Measured as the
+      entry above: a keystroke **17.7 → 10.7 ms**. Fenced in
+      `app/test/drawcost.test.mjs`, the drawing held against the document
+      drawn from nothing after every one of some 1,900 random edits. P14 in
+      `NOTES-PERF-FINDINGS.md`.
+- [x] **#238, the scan's place** — anything else scanned between two keystrokes
+      (a note's words, a title) made the next keystroke a whole scan, because
+      an edit was scanned from the memo's last entry whatever it was. **Closed**:
+      from the last scan of a document-sized text (`spans.ts`, `RESUME`); 7.1 →
+      3.2 ms in node at 634 KB with one small scan between. Fenced in
+      `app/test/scanincremental.test.mjs`. P15.
 - [ ] **the list** — every performance finding from this line of work, fixed or
       open, with its measurement and its fence, is kept in
       `NOTES-PERF-FINDINGS.md`. An entry there that is still open is debt here.

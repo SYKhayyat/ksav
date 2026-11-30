@@ -7,13 +7,13 @@
 
 import { EditorView, ViewPlugin, Decoration, ViewUpdate, WidgetType } from "@codemirror/view";
 import type { DecorationSet } from "@codemirror/view";
-import { Facet, RangeSetBuilder, StateEffect, StateField, type RangeSet } from "@codemirror/state";
+import { ChangeDesc, Facet, RangeSetBuilder, StateEffect, StateField, type RangeSet } from "@codemirror/state";
 import type { EditorState, EditorSelection } from "@codemirror/state";
 import { foldService, codeFolding } from "@codemirror/language";
 import { FOLD_OPEN, FOLD_CLOSE } from "./hiding";
 import { analyze } from "./brackets";
 import { t } from "./i18n";
-import { narrowedTo, showsWithin } from "./narrowing";
+import { narrowedTo, setNarrow, showsWithin, type Span } from "./narrowing";
 import { bothSpellings, withAliases } from "./engine.gen";
 import {
   DEFER_BODY_COMMANDS,
@@ -21,7 +21,7 @@ import {
   TIERS,
   TIER_FAMILY,
 } from "./note-commands";
-import { plainText, plainTextIn } from "./plaintext";
+import { plainTextApart } from "./plaintext";
 import {
   scan,
   splitArgs,
@@ -31,6 +31,7 @@ import {
   type Node,
   type Scan,
   docTextOf,
+  editBetween,
   nodesAcross,
   rangesAcross,
   scanDoc,
@@ -313,6 +314,23 @@ class TextWidget extends WidgetType {
 }
 
 /**
+ * A string with its own characters, cut loose from the string it was sliced
+ * out of.
+ *
+ * A slice is a window onto its parent in every engine this runs in, and the
+ * parent here is the whole document. A chip is kept from one version of the
+ * document to the next for as long as nobody types near it (`redrawn`), so a
+ * chip holding a slice would hold that version's text — a megabyte each, one
+ * for every paragraph edited since. Joining two halves is the spelling that
+ * copies in both V8 and JavaScriptCore: `(" " + s).slice(1)` lets go of the
+ * parent in the first and not in the second.
+ */
+function ownCopy(s: string): string {
+  const half = s.length >> 1;
+  return [s.slice(0, half), s.slice(half)].join("");
+}
+
+/**
  * A numbered footnote marker chip (the body is hidden in prose mode).
  *
  * `source` is what the hover text is made *from* — the note's own markup — and
@@ -322,14 +340,20 @@ class TextWidget extends WidgetType {
  * keystroke for hover texts nobody was looking at. Two chips are the same chip
  * when their labels and their sources agree: the words are a function of the
  * source, so nothing is lost by comparing the cheaper thing.
+ *
+ * Of the source and nothing else — not of the scan the chip was made from, nor
+ * of where the note stood in it. A chip outlives both (`redrawn`), and one
+ * that held its scan would hold that version of the document with it.
  */
 export class FootnoteWidget extends WidgetType {
+  readonly source: string;
   constructor(
     readonly label: string,
-    readonly source: string,
+    source: string,
     readonly words: (source: string) => string = (said) => said,
   ) {
     super();
+    this.source = ownCopy(source);
   }
   eq(o: FootnoteWidget) {
     return o.label === this.label && o.source === this.source;
@@ -620,6 +644,18 @@ interface ProseValue {
    * Set by the field, cleared by the recompute, and acted on by `proseReveal`.
    */
   stale: boolean;
+  /** What the drawing was made from, for the next edit to draw only its own stretch (`redrawn`). */
+  basis: Basis;
+}
+
+/** What a whole drawing stands on. */
+interface Basis {
+  scan: Scan;
+  writer: boolean;
+  /** The bodies the box showed open. */
+  shown: readonly Extent[];
+  /** Where each numbered note begins, by series, in document order. */
+  counted: Record<string, number[]>;
 }
 
 /**
@@ -642,35 +678,84 @@ function overlapsSel(sel: EditorSelection, from: number, to: number): boolean {
   return sel.ranges.some((r) => r.from <= to && r.to >= from);
 }
 
-function proseDecorations(state: EditorState): ProseValue {
-  // The writer never shows markup — not under the caret, not with Alt held:
-  // its scaffolding is atomic (`writerAtomic`), so there is nowhere for a
-  // revealed command to be edited from in the first place.
-  const writer = state.facet(writerFacet);
-  const sel = state.selection;
-  const ranges: { from: number; to: number; deco: Decoration; side: number }[] = [];
-  const touch: { from: number; to: number }[] = [];
-  const text = docTextOf(state.doc);
-  const touchedAt = (from: number, to: number) => {
-    // Every span asked about here is one a cursor move could reveal or hide;
-    // recording them lets the field decide, on the next selection change,
-    // whether a recompute is even necessary.
-    if (writer) return false;
-    touch.push({ from, to });
-    return sel.ranges.some((r) => r.from <= to && r.to >= from);
-  };
-  // A box that shows notes shows their *bodies*: collapsing one to its chip
-  // there would leave a header over a "2" and nothing to read or type into.
-  const narrowed = narrowedTo(state);
-  const opened = (from: number, to: number) => showsWithin(narrowed, from, to);
+/** One decoration of the drawing, before the set is made. */
+interface Drawing {
+  from: number;
+  to: number;
+  deco: Decoration;
+  side: number;
+}
+
+/**
+ * A stretch of the document to draw: its extent, and the calls and comments
+ * that begin in it. The whole document is one; so is what an edit reached
+ * (`spans.ts::ScanEdit`), and nothing crosses the ends of either.
+ */
+interface Stretch {
+  from: number;
+  to: number;
+  nodes: readonly Node[];
+  comments: readonly Group[];
+}
+
+/** What a stretch draws: its decorations, and where each numbered note in it begins, by series. */
+interface Drawn {
+  ranges: Drawing[];
+  counted: Record<string, number[]>;
+}
+
+/** What is asked about the text around a stretch while it is drawn. */
+interface Surroundings {
+  /** The whole document: deferred notes are drawn, and only then. */
+  whole: boolean;
+  /** How many notes of each series stand before the stretch. */
+  before: Record<string, number>;
+  /** Whether the caret is on a span, in a drawing that reveals what it touches. */
+  touchedAt: (from: number, to: number) => boolean;
+  /** Whether the box shows a note's body, and so draws it open. */
+  opened: (from: number, to: number) => boolean;
+}
+
+/** The first index whose key is at least `at`, in a list in ascending order. */
+function firstAtLeast<T>(list: readonly T[], at: number, key: (item: T) => number): number {
+  let lo = 0;
+  let hi = list.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (key(list[mid]) < at) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+const fromOf = (r: { from: number }) => r.from;
+const itself = (n: number) => n;
+
+const isDeferred = (n: Node) => DEFER_REF_NAMES.has(n.name) || DEFER_BODY_NAMES.has(n.name);
+
+/**
+ * Draw one stretch of a document.
+ *
+ * Null when the stretch is not the whole document and holds a deferred note:
+ * a marker's chip and its body's number are each worked out from the other,
+ * wherever in the file the other is.
+ */
+function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surroundings): Drawn | null {
+  const { touchedAt, opened } = around;
+  const text = doc.text;
+  const ranges: Drawing[] = [];
+  const allCmds = w.nodes;
+  if (!around.whole && allCmds.some(isDeferred)) return null;
+  // The masks cover the stretch and nothing else: a position is looked up
+  // `base` back from where it stands in the document.
+  const base = w.from;
+  const size = w.to - w.from + 1;
 
   // ---- comments & fold-region markers: hidden in prose (Word-like) mode ----
   // These never render in the compiled output (Typst strips `//` and `/* */`),
   // so in prose mode we hide them too — the region's body then reads as plain
   // text with no visible collapse markers, matching the printed page. A marker
   // is revealed when the cursor touches it or Alt is held, so it stays editable.
-  const doc = scan(text);
-  const comments = doc.comments;
+  const comments = w.comments;
   // Nothing needs an `inComment` predicate any more: a command inside a comment
   // is not a node, so the four "skip this if it is commented out" guards that
   // used to sit in this function have no case left to catch.
@@ -681,7 +766,6 @@ function proseDecorations(state: EditorState): ProseValue {
   // even a comment) must NOT emit its own decoration, or two `replace` ranges
   // overlap and CodeMirror throws ("Ran out of text content"). We compute the
   // outermost footnote spans up front and skip anything that falls inside one.
-  const allCmds = doc.nodes;
   const topFn: Node[] = [];
   let fnCover = -1;
   for (const n of allCmds) {
@@ -690,21 +774,21 @@ function proseDecorations(state: EditorState): ProseValue {
     topFn.push(n);
     fnCover = n.to;
   }
-  const fnMask = new Uint8Array(text.length + 1);
-  for (const n of topFn) paint(fnMask, n.from + 1, n.to); // (from, to)
-  const insideFootnote = (pos: number) => fnMask[pos] === 1;
+  const fnMask = new Uint8Array(size);
+  for (const n of topFn) paint(fnMask, n.from + 1 - base, n.to - base); // (from, to)
+  const insideFootnote = (pos: number) => fnMask[pos - base] === 1;
 
   // ---- list coverage (outermost lists), used to keep a nested table raw ----
   const listSpans: { from: number; to: number }[] = [];
-  for (const n of doc.nodes) {
+  for (const n of allCmds) {
     if (n.role !== "list" || !n.args) continue;
     if (insideFootnote(n.from)) continue;
     if (n.from < (listSpans[listSpans.length - 1]?.to ?? -1)) continue; // nested
     listSpans.push({ from: n.from, to: n.args.to });
   }
-  const listMask = new Uint8Array(text.length + 1);
-  for (const s of listSpans) paint(listMask, s.from + 1, s.to + 1); // (from, to]
-  const insideList = (pos: number) => listMask[pos] === 1;
+  const listMask = new Uint8Array(size);
+  for (const s of listSpans) paint(listMask, s.from + 1 - base, s.to + 1 - base); // (from, to]
+  const insideList = (pos: number) => listMask[pos - base] === 1;
 
   // ---- tables: render `#טבלה(…)` as a real grid (a block widget) ----
   // Block widgets and line-break-spanning replaces are only legal from a
@@ -712,7 +796,7 @@ function proseDecorations(state: EditorState): ProseValue {
   // is rendered only when it stands on its own line(s) and isn't inside a
   // footnote/list/comment or under the cursor; otherwise it stays editable raw.
   const tableSpans: { from: number; to: number }[] = [];
-  for (const n of doc.nodes) {
+  for (const n of allCmds) {
     if (n.role !== "table" || !n.args) continue;
     const cmdStart = n.from;
     if (insideFootnote(cmdStart) || insideList(cmdStart)) continue;
@@ -734,9 +818,9 @@ function proseDecorations(state: EditorState): ProseValue {
     });
     tableSpans.push({ from: startLine.from, to: endLine.to });
   }
-  const tableMask = new Uint8Array(text.length + 1);
-  for (const s of tableSpans) paint(tableMask, s.from, s.to + 1); // [from, to]
-  const insideTable = (pos: number) => tableMask[pos] === 1;
+  const tableMask = new Uint8Array(size);
+  for (const s of tableSpans) paint(tableMask, s.from - base, s.to + 1 - base); // [from, to]
+  const insideTable = (pos: number) => tableMask[pos - base] === 1;
 
   for (const c of comments) {
     if (touchedAt(c.from, c.to)) continue;
@@ -761,7 +845,7 @@ function proseDecorations(state: EditorState): ProseValue {
   // Every list kind, in both languages, because the names come from the same
   // table `lists.ts` writes with. `#ממוספרת_עברית` used to render as raw markup
   // here while the ribbon happily produced it.
-  for (const n of doc.nodes) {
+  for (const n of allCmds) {
     if (n.role !== "list" || !n.args) continue;
     const cmdStart = n.from;
     if (insideFootnote(cmdStart) || insideTable(cmdStart)) continue; // covered by another widget
@@ -830,7 +914,13 @@ function proseDecorations(state: EditorState): ProseValue {
   const deferLabels = new Map<string, string>();
 
   // One counter per apparatus, not one for the whole document.
-  const fnCounts: Record<string, number> = {};
+  const counted: Record<string, number[]> = {};
+  /** The next number in a series, with the note at `at` counted in. */
+  const numbered = (family: string, at: number): number => {
+    const here = (counted[family] ??= []);
+    here.push(at);
+    return (around.before[family] ?? 0) + here.length;
+  };
   for (const s of allCmds) {
     if (insideFootnote(s.from) || insideTable(s.from)) continue; // covered by another widget
     if (!s.hash) continue; // a bare call is decorated by its container (a list, a table)
@@ -858,8 +948,7 @@ function proseDecorations(state: EditorState): ProseValue {
         // `סוג` defaults to a plain footnote, so an unrecognised layout counts in
         // the native series rather than starting a sequence of its own.
         const k = (layout != null ? NOTE_KINDS[layout] : null) ?? NOTE_KINDS["הערה"];
-        const n = (fnCounts[k.family] = (fnCounts[k.family] ?? 0) + 1);
-        const label = noteLabel(k.scheme, n);
+        const label = noteLabel(k.scheme, numbered(k.family, s.from));
         deferLabels.set(name, label);
         if (!touchedAt(s.from, s.to)) {
           const body = deferBodies.get(name);
@@ -867,7 +956,7 @@ function proseDecorations(state: EditorState): ProseValue {
             from: s.from,
             to: s.to,
             deco: Decoration.replace({
-              widget: body == null ? new FootnoteWidget(label, "?") : new FootnoteWidget(label, body, plainText),
+              widget: body == null ? new FootnoteWidget(label, "?") : new FootnoteWidget(label, body, plainTextApart),
             }),
             side: 0,
           });
@@ -881,17 +970,13 @@ function proseDecorations(state: EditorState): ProseValue {
     const kind = NOTE_KINDS[s.name];
     const body = s.bodies[0];
     if (kind && body) {
-      const n = (fnCounts[kind.family] = (fnCounts[kind.family] ?? 0) + 1);
+      const n = numbered(kind.family, s.from);
       if (!touchedAt(s.from, s.to) && !opened(s.from, s.to)) {
         ranges.push({
           from: s.from,
           to: s.to,
           deco: Decoration.replace({
-            widget: new FootnoteWidget(
-              noteLabel(kind.scheme, n),
-              text.slice(body.from, body.to),
-              () => plainTextIn(doc, body.from, body.to),
-            ),
+            widget: new FootnoteWidget(noteLabel(kind.scheme, n), text.slice(body.from, body.to), plainTextApart),
           }),
           side: 0,
         });
@@ -956,11 +1041,156 @@ function proseDecorations(state: EditorState): ProseValue {
   }
 
   ranges.sort((a, b) => a.from - b.from || a.side - b.side);
+  return { ranges, counted };
+}
+
+/** A stretch of text. */
+interface Extent {
+  from: number;
+  to: number;
+}
+
+/**
+ * Whether two lists of bodies are the same list outside the stretch
+ * `[head, tail)` of the older text, the later ones moved by `delta`.
+ */
+function sameOutside(was: readonly Extent[], now: readonly Extent[], head: number, tail: number, delta: number): boolean {
+  if (!was.length && !now.length) return true;
+  const lo = firstAtLeast(was, head, fromOf);
+  if (firstAtLeast(now, head, fromOf) !== lo) return false;
+  for (let i = 0; i < lo; i++) if (was[i].from !== now[i].from || was[i].to !== now[i].to) return false;
+  const hi = firstAtLeast(was, tail, fromOf);
+  let j = firstAtLeast(now, tail + delta, fromOf);
+  if (was.length - hi !== now.length - j) return false;
+  for (let i = hi; i < was.length; i++, j++) {
+    if (was[i].from + delta !== now[j].from || was[i].to + delta !== now[j].to) return false;
+  }
+  return true;
+}
+
+/** The bodies a box shows open, as the drawing asks about them. */
+function shownIn(narrowed: Span | null): readonly Extent[] {
+  return narrowed?.kind ? (narrowed.pieces ?? [narrowed]) : NOTHING_SHOWN;
+}
+const NOTHING_SHOWN: readonly Extent[] = [];
+
+function proseDecorations(state: EditorState): ProseValue {
+  // The writer never shows markup — not under the caret, not with Alt held:
+  // its scaffolding is atomic (`writerAtomic`), so there is nowhere for a
+  // revealed command to be edited from in the first place.
+  const writer = state.facet(writerFacet);
+  const sel = state.selection;
+  const touch: { from: number; to: number }[] = [];
+  const touchedAt = (from: number, to: number) => {
+    // Every span asked about here is one a cursor move could reveal or hide;
+    // recording them lets the field decide, on the next selection change,
+    // whether a recompute is even necessary.
+    if (writer) return false;
+    touch.push({ from, to });
+    return sel.ranges.some((r) => r.from <= to && r.to >= from);
+  };
+  // A box that shows notes shows their *bodies*: collapsing one to its chip
+  // there would leave a header over a "2" and nothing to read or type into.
+  const narrowed = narrowedTo(state);
+  const opened = (from: number, to: number) => showsWithin(narrowed, from, to);
+  const doc = scan(docTextOf(state.doc));
+  const whole = { from: 0, to: doc.text.length, nodes: doc.nodes, comments: doc.comments };
+  const drawn = drawStretch(state, doc, whole, { whole: true, before: {}, touchedAt, opened })!;
   const deco = Decoration.set(
-    ranges.map((r) => r.deco.range(r.from, r.to)),
+    drawn.ranges.map((r) => r.deco.range(r.from, r.to)),
     true,
   );
-  return { deco, touch, at: sel, stale: false };
+  return { deco, touch, at: sel, stale: false, basis: { scan: doc, writer, shown: shownIn(narrowed), counted: drawn.counted } };
+}
+
+/**
+ * The drawing after an edit, made from the drawing before it: the stretch the
+ * edit reached is drawn again and the rest is kept, moved.
+ *
+ * A keystroke changes one paragraph, and drawing the document again for it —
+ * every call, three masks the length of the text, every decoration — costs a
+ * sefer more than its scan does, once in every box that shows it. What the
+ * incremental scan knows makes that unnecessary: outside the stretch it
+ * scanned again, the calls are the same calls (`spans.ts::editBetween`), so
+ * their decorations are the same decorations.
+ *
+ * Null whenever the old drawing cannot be trusted to say what the new one is
+ * outside that stretch, and the caller draws the document:
+ *
+ *  - the scan was not made from the scan this drawing was made from;
+ *  - the drawing reveals what the caret touches (only the writer's does not);
+ *  - a deferred note is in the stretch, before or after;
+ *  - the notes in the stretch are not as many as they were, series by series,
+ *    so every chip after them has another number;
+ *  - the box shows other bodies open than it did, outside the stretch.
+ */
+function redrawn(prev: ProseValue, state: EditorState): ProseValue | null {
+  const was = prev.basis;
+  if (!was.writer || !state.facet(writerFacet)) return null;
+  const doc = scan(docTextOf(state.doc));
+  const edit = editBetween(was.scan, doc);
+  if (!edit) return null;
+  const { head, delta } = edit;
+  const oldTail = edit.tail;
+  const tail = oldTail + delta;
+  const gone = was.scan.nodes;
+  for (let i = firstAtLeast(gone, head, fromOf); i < gone.length && gone[i].from < oldTail; i++) if (isDeferred(gone[i])) return null;
+
+  const narrowed = narrowedTo(state);
+  const shown = shownIn(narrowed);
+  if (!sameOutside(was.shown, shown, head, oldTail, delta)) return null;
+
+  const before: Record<string, number> = {};
+  for (const family in was.counted) before[family] = firstAtLeast(was.counted[family], head, itself);
+  const stretch = {
+    from: head,
+    to: tail,
+    nodes: doc.nodes.slice(firstAtLeast(doc.nodes, head, fromOf), firstAtLeast(doc.nodes, tail, fromOf)),
+    comments: doc.comments.slice(firstAtLeast(doc.comments, head, fromOf), firstAtLeast(doc.comments, tail, fromOf)),
+  };
+  const drawn = drawStretch(state, doc, stretch, {
+    whole: false,
+    before,
+    touchedAt: () => false,
+    opened: (from, to) => showsWithin(narrowed, from, to),
+  });
+  if (!drawn) return null;
+
+  const counted: Record<string, number[]> = {};
+  for (const family of new Set([...Object.keys(was.counted), ...Object.keys(drawn.counted)])) {
+    const old = was.counted[family] ?? [];
+    const here = drawn.counted[family] ?? [];
+    const lo = firstAtLeast(old, head, itself);
+    const hi = firstAtLeast(old, oldTail, itself);
+    if (hi - lo !== here.length) return null;
+    if (delta === 0 && here.every((at, i) => at === old[lo + i])) {
+      counted[family] = old;
+      continue;
+    }
+    const now = old.slice(0, lo);
+    for (const at of here) now.push(at);
+    for (let i = hi; i < old.length; i++) now.push(old[i] + delta);
+    counted[family] = now;
+  }
+
+  const oldLength = was.scan.text.length;
+  // The old drawing, moved as if the whole stretch had been typed over.
+  const sections: number[] = [];
+  if (head > 0) sections.push(head, -1);
+  sections.push(oldTail - head, tail - head);
+  if (oldLength > oldTail) sections.push(oldLength - oldTail, -1);
+  const moved = prev.deco.map(ChangeDesc.fromJSON(sections));
+  // What is left of the stretch's own decorations goes, up to its last line
+  // break and no further: the next line's first decoration begins right
+  // after it.
+  const deco = moved.update({
+    filterFrom: head,
+    filterTo: Math.max(head, tail - 1),
+    filter: () => false,
+    add: drawn.ranges.map((r) => r.deco.range(r.from, r.to)),
+    sort: true,
+  });
+  return { deco, touch: [], at: state.selection, stale: false, basis: { scan: doc, writer: true, shown, counted } };
 }
 
 // ---- folding (org-mode style: headings + lists + any multi-line command) ----
@@ -1376,11 +1606,9 @@ export const proseReveal = ViewPlugin.fromClass(
 export const proseMode = StateField.define<ProseValue>({
   create: (state) => proseDecorations(state),
   update(prev, tr) {
-    if (
-      tr.docChanged ||
-      tr.effects.some((e) => e.is(drawProseReveal))
-    )
-      return proseDecorations(tr.state);
+    if (tr.docChanged) return redrawn(prev, tr.state) ?? proseDecorations(tr.state);
+    // A box narrowed to other notes shows other bodies open.
+    if (tr.effects.some((e) => e.is(drawProseReveal) || e.is(setNarrow))) return proseDecorations(tr.state);
     if (tr.selection) {
       // A cursor move only changes the view if it reveals or hides a span. If no
       // reveal-sensitive span's overlap with the selection actually flipped, the

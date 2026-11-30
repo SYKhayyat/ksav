@@ -128,6 +128,22 @@ export async function run() {
     ok("a same-length edit shares the tail as well", c.nodes[c.nodes.length - 1] === b.nodes[b.nodes.length - 1]);
   }
 
+  // Something else scanned between two edits does not lose the place. The memo
+  // is everybody's — a note's words, a title, a table cell are scanned through
+  // it — and the next edit used to be scanned from whichever came last: the
+  // document as an "edit" of a title, lexed whole.
+  {
+    spans.clearScanCache();
+    const doc = sefer(200);
+    const a = spans.scan(doc);
+    const mid = doc.indexOf("\n", doc.length >> 1) + 1;
+    for (let i = 0; i < 6; i++) spans.scan(`כותרת קטנה ${i} #הדגשה[x]`);
+    const edited = doc.slice(0, mid) + "א" + doc.slice(mid);
+    const b = spans.scan(edited);
+    ok("six small scans later, the edit is still an edit: the prefix is the same objects", b.nodes[0] === a.nodes[0]);
+    check("and it is the fresh scan", firstDifference(plain(b), plain(spans.scanFromScratch(edited))), null);
+  }
+
   // An edit that unbalances the document is the recovery pass's, which is whole.
   {
     spans.clearScanCache();

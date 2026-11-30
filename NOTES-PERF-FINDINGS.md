@@ -41,6 +41,8 @@ tracked (#244).
 | P11 | The spell check of one paragraph asked which parts of the whole document are prose | `spell.ts::proseRegions` | every pause, 700 ms after typing | 1.5 ms in node | **fixed** (`a30b5c6`) |
 | P12 | The word count listed every word in the document to count them | `layout.ts::countNow` | every pause, 200 ms after typing | 2.7 ms in node, more with its garbage | **fixed** (`a30b5c6`) |
 | P13 | The writer's drawing asked every body a box of notes shows about every note in the document | `ksav-lang.ts::proseDecorations` (`opened`) | every keystroke, in every box that shows a list of notes | 8 ms of a 26 ms keystroke; quadratic in the notes | **fixed** (#238) |
+| P14 | The writer's drawing was made again for the whole document on every edit, once in every box | `ksav-lang.ts::proseDecorations` | every keystroke, in every writer box | 6.8 ms of an 18 ms keystroke, beyond the scan | **fixed** (#238) |
+| P15 | Anything else scanned between two keystrokes made the next one a whole scan | `spans.ts::rescan` | every keystroke after a pane, a title or a chip asked for the words of a small string | 7.1 ms for a 3.6 ms scan, in node | **fixed** (#238) |
 
 ## All twelve together
 
@@ -332,12 +334,77 @@ measured.
   kinds of list, and every stretch of the shorter ones, with the order it
   leans on held for each list. Red on the old
   code; eleven mutants red.
-- **Left**, per keystroke at 634 KB in the default window, by the same profile
-  (18.6 ms): the writer's drawing made whole in both boxes 9.0 ms, of which the
-  incremental scan is 2.2; CodeMirror's `RangeSet.compare` 4.1 (O5, now over
-  two boxes); the notes box following the caret 1.7
-  (`panescroll.ts::followCaretInNotes`); the context strip 1.5; the notes box's
-  hidden ranges and headers, made whole, 1.3 (`narrowing.ts::hidden`).
+- **Left** then, per keystroke at 634 KB in the default window, by the same
+  profile (18.6 ms): the writer's drawing made whole in both boxes 9.0 ms, of
+  which the incremental scan is 2.2 — P14, below.
+
+### P14 · the writer's drawing was made again for the whole document — fixed
+
+The writer's box draws the document as the page: notes as chips, lists with
+their bullets, tables as grids, markup hidden. For every edit it walked every
+call in the document, filled three masks the length of the text and made every
+decoration again — thirty thousand at 634 KB — and it did so in every box,
+because each box has a drawing of its own. This was O2 of the *Open* table,
+left there as "a pass over the scan's output" that would end when the scan was
+incremental. The scan became incremental (`9263a9f`) and the drawing did not
+follow.
+
+- **Measured**, as P13 was, the bundle with P13 against the bundle with this:
+  a keystroke **17.7 ms → 10.7 ms** (medians of five rounds of each, run
+  alternately; 16.9–17.9 before, 10.3–10.9 after). By CPU profile the drawing
+  beyond the scan went from 6.8 ms to under 1 ms across the two boxes.
+- **Fix**: `spans.ts::editBetween` says what an incremental scan is of the scan
+  before it — one stretch scanned again, both ends line starts that nothing
+  crosses, the rest moved. `ksav-lang.ts::redrawn` draws that stretch
+  (`drawStretch`, which the whole document also goes through, as one stretch)
+  and keeps the rest of the old drawing, moved. It draws the document instead
+  whenever the old drawing cannot say what the new one is elsewhere: the scan
+  was not made from this drawing's scan, the notes in the stretch are not as
+  many as they were (every later chip has another number), a deferred note is
+  in the stretch, the box shows other bodies open than it did, or the drawing
+  is not the writer's.
+- **What had to change with it**: a chip now outlives the version of the
+  document it was made in, so it may hold nothing of that version.
+  `FootnoteWidget` takes a copy of its note's markup that is not a slice of
+  the document's string, and its hover words are made from that markup alone
+  (`plaintext.ts::plainTextApart`) and not from the scan. And a box narrowed to
+  other notes is drawn again when it is narrowed; it used to wait for the next
+  edit.
+- **Fence**: `ksav/app/test/drawcost.test.mjs` — the decorations made for a
+  keystroke in a sefer, in the body's box and in the notes', and the copies of
+  the document; and the answer held against the document drawn from nothing
+  after each of some 1,900 random edits chained in boxes of four kinds over
+  three documents, with edits that add and remove notes, break and mend
+  brackets and touch deferred notes among them. Twenty-eight mutants, all red.
+- **Left**, per keystroke at 634 KB in the default window, by profile
+  (12.0 ms): CodeMirror's `RangeSet.compare` 4.0 (O5, over two boxes — a kept
+  decoration is the same object in the same chunk, and chunks that hold a
+  replaced range are compared all the same); the incremental scan 2.4; the
+  context strip 1.8 (`structureNear` 1.5, O3); the notes box following the
+  caret 1.7 (`panescroll.ts::followCaretInNotes`); the notes box's hidden
+  ranges and headers, made whole, 1.2 (`narrowing.ts::hidden`), and its list of
+  notes 0.9 (`narrowing.ts::notesSpan`).
+
+### P15 · anything else scanned between two keystrokes made the next one a whole scan — fixed
+
+An edit is scanned from the scan before it, and "the scan before it" was the
+last entry of a memo that every small string goes through as well: a note's
+words for a pane, a title, a table cell. One of those between two keystrokes
+and the second was scanned as an edit of the small string — the whole document
+lexed as the changed stretch, and dearer than a scan from nothing. The suite
+did it to itself while P14 was being fenced, by making an empty editor between
+two edits.
+
+- **Measured**, in node, a keystroke's scan at 634 KB: 3.6 ms with nothing
+  between, 7.1 ms with one small string scanned between, against 5.0 ms from
+  nothing; after, 3.7 ms with nothing between and 3.2 ms with one. The
+  default window scans nothing between keystrokes, so the built application's
+  figure does not move.
+- **Fix**: `spans.ts` keeps the last scan of a text long enough to be edited
+  incrementally (`RESUME`), and an edit is scanned from that.
+- **Fence**: `ksav/app/test/scanincremental.test.mjs` — six small scans, then
+  an edit whose prefix is still the old scan's own objects; and
+  `drawcost.test.mjs` asks a chip for its words between edits.
 
 ## Open
 
@@ -347,7 +414,6 @@ document, made once per version; none is superlinear.
 | # | Finding | Where | Runs | Cost at 634 KB | Why it is open |
 |---|---|---|---|---|---|
 | O1 | The scan itself | `spans.ts::scanUncached` | every keystroke | 4.9 ms | Issue #238, claimed on the `frontends` branch: an incremental scan, or the engine's |
-| O2 | Prose mode rebuilds every decoration | `ksav-lang.ts::proseDecorations` | every keystroke in prose mode | 3 ms beyond the scan | Part of #238: it is a pass over the scan's output |
 | O3 | The structure around the caret is built from the whole document | `structure.ts::structureNear` | every keystroke (the context strip) | 1.25 ms | Part of #238 |
 | O4 | The note index is built whole to ask about one note | `notes.ts::notesIn`, asked by `noteAt` | every keystroke (the context strip) | 1.05 ms | Named in #238 |
 | O5 | CodeMirror walks every widget and hidden range on every update | `@codemirror/state` `RangeSet.compare`, from `heightRelevantDecoChanges` | every keystroke and caret move in prose mode | 0.9–1.1 ms | Upstream: chunks holding point decorations are never skipped, and 6.7.6 is the same. Fewer point decorations in the prose set would shrink it |

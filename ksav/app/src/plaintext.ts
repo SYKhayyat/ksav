@@ -18,7 +18,7 @@
 // arriving one level up: the scanner was unified and the questions asked *of*
 // the scanner were not.
 
-import { scan } from "./spans";
+import { scan, scanFromScratch } from "./spans";
 import type { Scan } from "./spans";
 
 /**
@@ -147,6 +147,19 @@ export function plainTextIn(scan: Scan, from: number, to: number): string {
 /** The words a document would print, with the markup taken out. */
 export function plainText(text: string): string {
   return plainTextIn(scan(text), 0, text.length);
+}
+
+/**
+ * The words of markup that stands apart from any document: a note's own
+ * source, held by its chip.
+ *
+ * Scanned for itself and not remembered. The scan's memo holds a handful of
+ * texts and the next edit is scanned from the last of them, so a chip asking
+ * through it, between two keystrokes, would have the writer's document
+ * scanned whole on the second.
+ */
+export function plainTextApart(source: string): string {
+  return plainTextIn(scanFromScratch(source), 0, source.length);
 }
 
 /**

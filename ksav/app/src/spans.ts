@@ -1453,6 +1453,7 @@ export function scan(text: string): Scan {
       // Most-recent last, so the eviction below drops the coldest entry.
       const hit = CACHE.splice(i, 1)[0];
       CACHE.push(hit);
+      if (text.length >= INCREMENTAL_FROM) RESUME = hit;
       return hit;
     }
   }
@@ -1460,8 +1461,20 @@ export function scan(text: string): Scan {
   const fresh = rescan(text) ?? scanUncached(text);
   CACHE.push(fresh);
   if (CACHE.length > CACHE_SIZE) CACHE.shift();
+  if (text.length >= INCREMENTAL_FROM) RESUME = fresh;
   return fresh;
 }
+
+/**
+ * The scan the next edit is scanned from: the last one asked for whose text is
+ * long enough to be edited incrementally.
+ *
+ * Not simply the last one asked for. The memo above is shared with every
+ * small string anything scans — a note's words for a pane, a title, a cell —
+ * and one of those between two keystrokes would make the second keystroke an
+ * "edit" of a title: the whole document lexed as the changed stretch.
+ */
+let RESUME: Scan | null = null;
 
 const CACHE_SIZE = 4;
 const CACHE: Scan[] = [];
@@ -1587,6 +1600,7 @@ export function scanDoc(doc: { toString(): string }): Scan {
 export function clearScanCache(): void {
   CACHE.length = 0;
   LEX_CACHE.length = 0;
+  RESUME = null;
   KEYED = new WeakMap();
   TEXTS = new WeakMap();
   DELIM_KEYED = new WeakMap();
@@ -1735,7 +1749,8 @@ function scanUncached(text: string): Scan {
 
 /**
  * The scan of `text` from nothing, reading and writing no cache — the oracle
- * the incremental path is held to, and nothing else's to call.
+ * the incremental path is held to, and the scan of a string that is not a
+ * document (`plaintext.ts::plainTextApart`).
  */
 export function scanFromScratch(text: string): Scan {
   const strict = lexCore(text, { recover: false });
@@ -1890,9 +1905,9 @@ function moveNode(o: Node, delta: number): Node {
  */
 function rescan(text: string): Scan | null {
   if (text.length < INCREMENTAL_FROM) return null;
-  const was = CACHE[CACHE.length - 1];
+  const was = RESUME;
   const lex = was && LEX_OF.get(was);
-  if (!lex) return null;
+  if (!was || !lex) return null;
   const old = was.text;
 
   // The edit: what is left between the longest common prefix and suffix.
@@ -1958,7 +1973,44 @@ function rescan(text: string): Scan | null {
   demandByStart(fresh);
   demandDelims(fresh, strict, text);
   LEX_OF.set(fresh, strict);
+  let mark = MARK_OF.get(was);
+  if (!mark) MARK_OF.set(was, (mark = {}));
+  EDIT_OF.set(fresh, { was: mark, head, tail: Math.min(tail, old.length), delta });
   return fresh;
+}
+
+/**
+ * What an incremental scan is, said of the scan it was made from: the same
+ * scan with the stretch `[head, tail)` of its text scanned again, and
+ * everything from `tail` on moved by `delta`. Both ends are line starts, and no
+ * call, comment or group crosses either.
+ */
+export interface ScanEdit {
+  head: number;
+  tail: number;
+  delta: number;
+}
+
+/**
+ * Which scan an edit was made from, by a mark and not by the scan: an edit
+ * that held its scan would keep every version of the document alive behind the
+ * newest one.
+ */
+const MARK_OF = new WeakMap<Scan, object>();
+const EDIT_OF = new WeakMap<Scan, ScanEdit & { was: object }>();
+
+/**
+ * The edit that made `now` out of `was`, or null when it was not made from it
+ * — scanned whole, or from some other scan.
+ *
+ * For whoever keeps something worked out from a scan (the writer's drawing):
+ * what lies outside the stretch is the same in both, moved, so only the
+ * stretch has to be worked out again.
+ */
+export function editBetween(was: Scan, now: Scan): ScanEdit | null {
+  const edit = EDIT_OF.get(now);
+  if (!edit || edit.was !== MARK_OF.get(was)) return null;
+  return { head: edit.head, tail: edit.tail, delta: edit.delta };
 }
 
 // ------------------------------------------------------------------- context

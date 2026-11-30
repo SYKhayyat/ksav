@@ -1,0 +1,364 @@
+// What the writer's drawing costs a keystroke.
+//
+// The writer's box draws the document as the page: notes as numbered chips,
+// lists with their bullets, tables as grids, markup hidden. It drew all of it
+// again for every edit — every call in the document, three masks the length of
+// the text, thirty thousand decorations at 634 KB — and a document opens with
+// a box of notes beside its body, each with a drawing of its own, so it did so
+// twice: 6.8 ms of an 18 ms keystroke in the built application, beyond the
+// scan.
+//
+// The scan already knows better. After an edit it is the scan before it with
+// one stretch scanned again (`spans.ts::editBetween`), so the drawing is the
+// drawing before it with that stretch drawn again and the rest kept, moved
+// (`ksav-lang.ts::redrawn`).
+//
+// Counted: the decorations of a drawing that were not in the drawing before
+// it. A decoration kept is the same object moved, so the ones made for a
+// keystroke can be told apart, and in a sefer they are a paragraph's worth — in
+// the body's box and in the notes'.
+//
+// The other half holds the answer still, and it is most of this file: boxes of
+// every kind are edited at random, each edit drawn from the last one's
+// drawing, and every drawing is held against the document drawn from nothing —
+// decoration by decoration, and the count of notes it keeps for the next one.
+// Edits that add a note, take one out, break a bracket or touch a deferred
+// note cannot be drawn from the last drawing; they are in the mix, and the
+// tally says how many of the rest were.
+//
+// A chip now outlives the version of the document it was made in, so what it
+// holds is fenced too: its words come from its own markup by a function no
+// chip owns, and asking for them leaves the scan's memo alone.
+
+import { check, ok } from "./harness.mjs";
+import { atMost, meter } from "./costs.mjs";
+import { EditorState } from "@codemirror/state";
+import { FootnoteWidget, proseMode, writerFacet } from "../.tmp-test/ksav-lang.mjs";
+import { leaderCaret, narrowAnchor, narrowing, setLeaderCaret, setNarrow, spanAt } from "../.tmp-test/narrowing.mjs";
+import { notesIn } from "../.tmp-test/notes.mjs";
+import { plainTextApart, plainTextIn } from "../.tmp-test/plaintext.mjs";
+import { clearScanCache, editBetween, scan, scanMissCount } from "../.tmp-test/spans.mjs";
+import { SEFER_810, list, sefer, table } from "../tools/seferfixture.mjs";
+
+const WRITER = [writerFacet.of(true), narrowing, proseMode];
+
+/**
+ * How many decorations of `after` were made for it, and not kept from
+ * `before`. The one decoration that hides markup is shared by every drawing
+ * and is never counted; a mark, a chip, a bullet or a grid is made each time
+ * it is drawn.
+ */
+function madeAnew(before, after) {
+  const kept = new Set();
+  for (const it = before.field(proseMode).deco.iter(); it.value; it.next()) kept.add(it.value);
+  let made = 0;
+  for (const it = after.field(proseMode).deco.iter(); it.value; it.next()) if (!kept.has(it.value)) made += 1;
+  return made;
+}
+
+/** A drawing as plain data: where each decoration is and what it shows. */
+function drawingOf(state) {
+  const out = [];
+  for (const it = state.field(proseMode).deco.iter(); it.value; it.next()) {
+    const { widget, block } = it.value.spec;
+    const shows = widget
+      ? [widget.constructor.name, widget.label, widget.source, widget.text, widget.cls, widget.html]
+      : [it.value.spec.class ?? "hidden"];
+    out.push([it.from, it.to, block === true, ...shows]);
+  }
+  // Two decorations at one place stand in the order they were added, which is
+  // not part of what is drawn.
+  return out.map((r) => JSON.stringify(r)).sort();
+}
+
+/** The notes a drawing counted, series by series. */
+function countedIn(state) {
+  const counted = state.field(proseMode).basis.counted;
+  return JSON.stringify(Object.keys(counted).sort().map((k) => [k, counted[k]]));
+}
+
+/** The same document in the same box, drawn from nothing. */
+function drawnWhole(state) {
+  const fresh = EditorState.create({ doc: state.doc, extensions: WRITER });
+  const at = state.field(narrowAnchor);
+  if (at === null) return fresh;
+  return fresh.update({ effects: [setLeaderCaret.of(state.field(leaderCaret)), setNarrow.of(at)] }).state;
+}
+
+/** The first thing two drawings disagree about, or null. */
+function disagreement(got, want) {
+  const a = drawingOf(got);
+  const b = drawingOf(want);
+  for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
+    if (a[i] !== b[i]) return { at: i, got: a[i] ?? null, want: b[i] ?? null };
+  }
+  const counted = [countedIn(got), countedIn(want)];
+  return counted[0] === counted[1] ? null : { counted };
+}
+
+function rng(seed) {
+  let s = seed >>> 0;
+  return () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return s >>> 8;
+  };
+}
+
+/** What is typed and pasted: whole things, so a document mostly stays balanced. */
+const WHOLE = [
+  "א", "ב", "מילה ", " ", "\n", "\n\n",
+  "#הדגשה[מודגש]", "#גמרא[ברכות][ב.]", "#הערה[עיין שם]", "#הערה[חיצונית #הערה[פנימית] עוד]",
+  "#מדור_א[במדור]", "#הערתסיום[בסוף]", "#מעבר_עמוד", "#קו_מפריד\n",
+  " // הערה לעצמי\n", "/* חסום\nעוד */", "\n#כותרת2[סימן חדש]\n", "רש\"י ",
+  `\n${table(2)}\n`, `\n${list(2)}\n`, "\n#רשימה(\n  פריט[א #הערה[ברשימה]],\n)\n",
+  '#הערה_בשם("ד1")', '\n#גוף_הערה("ד1")[גוף נדחה]\n',
+];
+/** What breaks a document, and what mends it. */
+const HALVES = ["#הערה[", "]", "#רשימה(", ")", "[", "/*", "*/"];
+
+/** One edit of `state`, as changes. */
+function edit(state, next) {
+  const text = state.doc.toString();
+  const s = scan(text);
+  const kind = next() % 10;
+  const anywhere = () => next() % (text.length + 1);
+  const lineStart = () => state.doc.line(1 + (next() % state.doc.lines)).from;
+  const piece = () => WHOLE[next() % WHOLE.length];
+  if (kind <= 2) return { from: anywhere(), insert: piece() };
+  if (kind === 3) return { from: lineStart(), insert: piece() };
+  if (kind === 4 && s.roots.length) {
+    // A whole call, taken out or typed over.
+    const n = s.roots[next() % s.roots.length];
+    return { from: n.from, to: n.to, insert: next() % 2 ? "" : piece() };
+  }
+  if (kind === 5) {
+    // A line break taken out, so two lines join; or a whole line.
+    const line = state.doc.line(1 + (next() % state.doc.lines));
+    if (next() % 2 && line.to < text.length) return { from: line.to, to: line.to + 1 };
+    return { from: line.from, to: Math.min(text.length, line.to + 1) };
+  }
+  if (kind === 6) return { from: next() % 3 === 0 ? 0 : text.length, insert: piece() };
+  if (kind === 7) return { from: anywhere(), insert: HALVES[next() % HALVES.length] };
+  // A few characters, wherever they are.
+  const from = anywhere();
+  return { from, to: Math.min(text.length, from + (next() % 4)), insert: next() % 2 ? "א" : "" };
+}
+
+/**
+ * Edit one box at random, each edit drawn from the last drawing, and hold
+ * every drawing against the document drawn from nothing.
+ */
+function chain(start, narrow, seed, steps) {
+  const next = rng(seed);
+  clearScanCache();
+  let state = EditorState.create({ doc: start, extensions: WRITER });
+  if (narrow !== null) state = state.update({ effects: setNarrow.of(narrow(start)) }).state;
+  const tally = { wrong: null, kept: 0, steps: 0 };
+  const step = (changes) => {
+    const before = state;
+    state = state.update({ changes }).state;
+    tally.steps += 1;
+    // Drawn from the last drawing, when far fewer were made than there are.
+    if (madeAnew(before, state) * 4 < state.field(proseMode).deco.size) tally.kept += 1;
+    const wrong = tally.wrong ? null : disagreement(state, drawnWhole(state));
+    if (wrong) tally.wrong = { seed, step: tally.steps, ...wrong };
+    return editBetween(before.field(proseMode).basis.scan, state.field(proseMode).basis.scan) !== null;
+  };
+  for (let i = 0; i < steps; i += 1) {
+    const text = state.doc.toString();
+    // An edit the scan could not take as an edit broke a bracket. It is put
+    // back whole — the document replaced by what it was — so the next edits
+    // are of a document that can be edited again.
+    if (!step(edit(state, next))) step({ from: 0, to: state.doc.length, insert: text });
+  }
+  return tally;
+}
+
+export function run() {
+  // ------------------------------------------------ the answer, held still
+  const docs = {
+    sefer: sefer(30),
+    "tables and lists": Array.from({ length: 90 }, (_, i) => `#כותרת1[${i}]\n\n${table(3)}\n${list(3)}\nשורה ${i} #הערה[בשורה ${i}] סוף.\n`).join("\n"),
+    "notes of every kind": Array.from(
+      { length: 200 },
+      (_, i) =>
+        `פסקה ${i} #הערה[הערה ${i} #הערה_על_הערה[עליה]] ו#מדור_א[מדור ${i}] ו#הערתסיום[סוף ${i}] // הערה\n` +
+        (i % 9 === 0 ? `/* חסום\nעוד */ ו#גמרא[שבת][כא.] #מעבר_עמוד\n` : "") +
+        (i % 40 === 7 ? `סימן #הערה_בשם("נ${i}") כאן.\n\n#גוף_הערה("נ${i}")[גוף ${i}]\n` : ""),
+    ).join("\n"),
+  };
+  const boxes = {
+    "the body": null,
+    "all the notes": () => ({ notes: { part: "notes" } }),
+    "the notes on notes": () => ({ notes: { part: "notes", depth: 2 } }),
+    "one section": (text) => spanAt(text, text.length >> 1)?.anchor ?? 0,
+  };
+  for (const [name, doc] of Object.entries(docs)) {
+    ok(`${name}: big enough to be scanned incrementally`, doc.length >= 16_384, doc.length);
+    for (const [box, narrow] of Object.entries(boxes)) {
+      let wrong = null;
+      let kept = 0;
+      let steps = 0;
+      for (let seed = 1; seed <= 3; seed += 1) {
+        const tally = chain(doc, narrow, seed * 7919 + name.length, 50);
+        wrong ??= tally.wrong;
+        kept += tally.kept;
+        steps += tally.steps;
+      }
+      check(`${name}, ${box}: every drawing after an edit is the document drawn from nothing`, wrong, null);
+      ok(`${name}, ${box}: and a good part of them were made from the drawing before`, kept * 3 > steps, `${kept} of ${steps}`);
+    }
+  }
+
+  // ------------------------------------------------ the edits it cannot keep
+  //
+  // Each of these changes what is drawn far from where it was typed.
+  {
+    const doc = docs.sefer;
+    const mid = doc.indexOf("דברי הפוסקים", doc.length >> 1);
+    const labels = (state) => {
+      const out = [];
+      for (const it = state.field(proseMode).deco.iter(); it.value; it.next()) {
+        if (it.value.spec.widget instanceof FootnoteWidget) out.push(it.value.spec.widget.label);
+      }
+      return out;
+    };
+    clearScanCache();
+    const start = EditorState.create({ doc, extensions: WRITER });
+    const numbers = labels(start).length;
+    const typed = start.update({ changes: { from: mid, insert: "א" } }).state;
+    check("a letter typed leaves every chip its number", labels(typed), labels(start));
+    const added = typed.update({ changes: { from: mid, insert: "#הערה[חדשה]" } }).state;
+    check("a note added is a chip more", labels(added).length, numbers + 1);
+    check("and every chip after it is numbered again", labels(added).at(-1), String(numbers + 1));
+    check("as the document drawn from nothing has them", disagreement(added, drawnWhole(added)), null);
+    const open = added.update({ changes: { from: mid, insert: "#הערה[" } }).state;
+    check("a note left open is drawn as the whole document is", disagreement(open, drawnWhole(open)), null);
+    const closed = open.update({ changes: { from: mid + 8, insert: "]" } }).state;
+    check("and closed again", disagreement(closed, drawnWhole(closed)), null);
+    const named = closed.update({ changes: { from: doc.length >> 2, insert: '#הערה_בשם("ד") ' } }).state;
+    const defined = named.update({ changes: { from: named.doc.length, insert: '\n#גוף_הערה("ד")[גוף נדחה]\n' } }).state;
+    check("a deferred note's body, written at the end, reaches its marker's chip", disagreement(defined, drawnWhole(defined)), null);
+    const reworded = defined.update({ changes: { from: defined.doc.length - 3, insert: "א" } }).state;
+    check("and so does a letter typed in it", disagreement(reworded, drawnWhole(reworded)), null);
+
+    // The narrowing itself: a box turned to the notes shows them open at once.
+    const turned = closed.update({ effects: setNarrow.of({ notes: { part: "notes" } }) }).state;
+    check("a box narrowed to the notes draws none of them as a chip, before anything is typed", labels(turned), []);
+    const back = turned.update({ effects: setNarrow.of(null) }).state;
+    check("and widened again, all of them", labels(back).length, numbers + 1);
+  }
+
+  // ------------------------------------------------ whose drawing it is
+  //
+  // The scan before an edit is not always the scan this box drew from: two
+  // documents typed in by turns are each scanned as an edit of the other.
+  {
+    clearScanCache();
+    const one = docs.sefer;
+    const other = docs.sefer.replace("פרק 3", "פרק שלישי #הערה[נוספת]");
+    let a = EditorState.create({ doc: one, extensions: WRITER });
+    let b = EditorState.create({ doc: other, extensions: WRITER });
+    let wrong = null;
+    for (let i = 0; i < 6; i += 1) {
+      a = a.update({ changes: { from: 4000 + i, insert: "א" } }).state;
+      b = b.update({ changes: { from: 9000 + i, insert: "ב" } }).state;
+      wrong ??= disagreement(a, drawnWhole(a)) ?? disagreement(b, drawnWhole(b));
+    }
+    check("two documents typed in by turns are each drawn as their own", wrong, null);
+  }
+
+  // A box of the notes on the note the body's caret is in shows other bodies
+  // when that caret moves, and is not drawn again until something is typed.
+  // What is typed then is typed somewhere else, and the bodies that changed
+  // are far from it — before it, or after.
+  {
+    clearScanCache();
+    const doc = docs["notes of every kind"];
+    const outer = notesIn(doc).filter((n) => n.depth === 0 && n.hasBody && doc.slice(n.bodyFrom, n.bodyTo).includes("#הערה_על_הערה["));
+    ok("the document has notes with notes on them", outer.length > 100, outer.length);
+    const mid = doc.indexOf("פסקה", doc.length >> 1) + 2;
+    let state = EditorState.create({ doc, extensions: WRITER }).update({
+      effects: setNarrow.of({ notes: { part: "notes", under: "caret" } }),
+    }).state;
+    const wrong = [];
+    let typed = 0;
+    for (const [where, note] of [["early", outer[2]], ["early, in another", outer[5]], ["late", outer.at(-5)], ["late, in another", outer.at(-2)], ["in none", null]]) {
+      // Positions before the middle have not moved; the ones after it have, by what was typed.
+      const caret = note === null ? null : note.bodyFrom + 1 + (note.from > mid ? typed : 0);
+      state = state.update({ effects: setLeaderCaret.of(caret) }).state;
+      state = state.update({ changes: { from: mid + typed, insert: "א" } }).state;
+      typed += 1;
+      const d = disagreement(state, drawnWhole(state));
+      if (d) wrong.push({ where, ...d });
+    }
+    check("typing after the body's caret moved to another note draws the bodies that box shows now", wrong, []);
+  }
+
+  // A drawing that shows the markup under the caret is not the writer's, and
+  // what it shows depends on where the caret is: it is drawn whole.
+  {
+    clearScanCache();
+    const doc = docs.sefer;
+    const inBold = doc.indexOf("#הדגשה[שולחן ערוך]", doc.length >> 1) + 9;
+    const READER = [narrowing, proseMode];
+    let state = EditorState.create({ doc, selection: { anchor: inBold }, extensions: READER });
+    state = state.update({ changes: { from: inBold, insert: "א" }, selection: { anchor: inBold + 1 } }).state;
+    const fresh = EditorState.create({ doc: state.doc, selection: { anchor: inBold + 1 }, extensions: READER });
+    check("typing inside a command that is shown leaves it shown", drawingOf(state), drawingOf(fresh));
+    const hidden = EditorState.create({ doc: state.doc, selection: { anchor: doc.indexOf("דברי הפוסקים") + 2 }, extensions: READER });
+    ok("which is not what a caret elsewhere draws", drawingOf(hidden).length > drawingOf(fresh).length);
+  }
+
+  // ------------------------------------------------ what a chip holds
+  {
+    const doc = docs["notes of every kind"];
+    clearScanCache();
+    const state = EditorState.create({ doc, extensions: WRITER });
+    const chips = [];
+    for (const it = state.field(proseMode).deco.iter(); it.value; it.next()) {
+      if (it.value.spec.widget instanceof FootnoteWidget) chips.push({ from: it.from, widget: it.value.spec.widget });
+    }
+    const s = scan(doc);
+    const inline = notesIn(doc).filter((n) => n.hasBody && s.byStart.get(n.from)?.bodies[0]?.from === n.bodyFrom);
+    const byStart = new Map(inline.map((n) => [n.from, n]));
+    const drawn = chips.filter((c) => byStart.has(c.from));
+    ok("the document's notes are drawn as chips", drawn.length > 300, drawn.length);
+    check("a chip's words are made by a function no chip owns", drawn.findIndex((c) => c.widget.words !== plainTextApart), -1);
+    const misses = scanMissCount();
+    const differs = drawn.findIndex((c) => {
+      const n = byStart.get(c.from);
+      return c.widget.words(c.widget.source) !== plainTextIn(s, n.bodyFrom, n.bodyTo);
+    });
+    check("and they are the words the note has where it stands", differs, -1);
+    check("asking for them scans nothing into the memo the next edit is scanned from", scanMissCount() - misses, 0);
+  }
+
+  // ------------------------------------------------ a keystroke, counted
+  for (const [box, narrow] of [["the body's box", null], ["a box of all the notes", { notes: { part: "notes" } }]]) {
+    clearScanCache();
+    let state = EditorState.create({ doc: SEFER_810, extensions: WRITER });
+    if (narrow) state = state.update({ effects: setNarrow.of(narrow) }).state;
+    const there = state.field(proseMode).deco.size;
+    ok(`${box} draws the sefer in thousands of decorations`, there > 10_000, there);
+    const whole = madeAnew(EditorState.create({ doc: "", extensions: WRITER }), state);
+    ok("thousands of them made for it", whole > 5_000, whole);
+    const at = SEFER_810.indexOf("עיין שם באריכות", SEFER_810.length >> 1) + 8;
+    const keys = 10;
+    let made = 0;
+    const m = meter();
+    try {
+      for (let i = 0; i < keys; i += 1) {
+        const before = state;
+        state = state.update({ changes: { from: at + i, insert: "א" } }).state;
+        made += madeAnew(before, state);
+      }
+    } finally {
+      m.stop();
+    }
+    atMost(`a keystroke in ${box} makes a paragraph's decorations, not the sefer's`, made / keys, 40, "decorations");
+    atMost("and copies the document once, for the scan", m.tally.chars / keys / state.doc.length, 1.01, "copies");
+    check("and the drawing is the size it was", state.field(proseMode).deco.size, there);
+    check("and is the sefer drawn from nothing", disagreement(state, drawnWhole(state)), null);
+  }
+}

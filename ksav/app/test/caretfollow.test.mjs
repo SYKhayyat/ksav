@@ -21,13 +21,20 @@ import { followedPreview } from "../.tmp-test/panescroll.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 
+
+/** A source, and a preview following it: the two-box window the tests are written around. */
+function pair() {
+  const s = panes.leaf("source");
+  return panes.splitOf("row", panes.leaf("preview", null, { link: { leader: s.id, mode: "scroll" } }), s);
+}
+
 export async function run() {
   // ------------------------------------------------- 1. the plain arrangement
   //
   // One source, one preview: the arrangement every follow since the feature
   // began was written for, and the answer is unchanged — the one preview.
   {
-    const tree = panes.defaultTree();
+    const tree = pair();
     const pane = followedPreview(tree);
     ok("the default tree has a follow target", !!pane);
     check("…which is the preview", pane && panes.drawn(pane), "preview");

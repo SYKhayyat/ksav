@@ -22,6 +22,7 @@ import { onAttachRef } from "./sourcenote-lint";
 import { getLang, isRtlUi, t } from "./i18n";
 import * as opendocs from "./opendocs";
 import * as panes from "./panes";
+import * as layouts from "./layouts";
 import * as tabs from "./tabs";
 import { el, glyphBtn } from "./dom";
 import * as runtime from "./runtime";
@@ -353,7 +354,7 @@ export function render() {
   // they built is worth less than no arrangement at all.
   if (!tabs.restore(settings.tabs)) {
     tabs.reset();
-    tabs.add(panes.validTree(settings.panes) ?? panes.defaultTree());
+    tabs.add(panes.validTree(settings.panes) ?? layouts.layoutFor(runtime.currentDoc.body));
   }
   setPaneTree(tabs.current()!.tree);
   setFocusedPane(tabs.current()!.focusedPane);

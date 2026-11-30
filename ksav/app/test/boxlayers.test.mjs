@@ -85,6 +85,6 @@ export function run() {
     check("focusing the body shows them again", doc.getElementById("layer-hidden").textContent, "");
   } finally {
     panestate.forgetPaneViews();
-    panestate.setPaneTree(panes.defaultTree());
+    panestate.setPaneTree(panes.leaf("source"));
   }
 }

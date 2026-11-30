@@ -11,7 +11,7 @@
 // on either bundle.
 
 import { check, ok, notOk } from "./harness.mjs";
-import { openApp } from "./pageserve.mjs";
+import { ONE_SOURCE, openApp } from "./pageserve.mjs";
 
 const DOC = "פתיחה #הערה[גוף ההערה] סוף.";
 
@@ -32,7 +32,7 @@ const READ = (VIEWS_SRC) => {
 };
 
 export async function run() {
-  const app = await openApp();
+  const app = await openApp({ panes: ONE_SOURCE });
   if (app.skip) {
     console.log(`SKIPPED notebox: ${app.skip}`);
     return;

@@ -432,6 +432,11 @@ export function channelsIn(doc: string): Channel[] {
   }));
 }
 
+/** The series a document declares with `#ערוץ(…)`, in the order it declares them. */
+export function declaredChannels(doc: string): string[] {
+  return [...new Set(declarationsIn(doc, CHANNEL_COMMAND).map((d) => d.name))];
+}
+
 /**
  * The channels notes are actually written into, in reading order.
  *

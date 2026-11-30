@@ -833,13 +833,9 @@ export const ARRANGEMENTS: Arrangement[] = [
   },
 ];
 
-function splitOf(dir: "row" | "col", a: PaneNode, b: PaneNode): Split {
-  return { kind: "split", id: paneId(), dir, frac: 0.5, a, b };
-}
-
-/** The arrangement this application opens with. */
-export function defaultTree(): PaneNode {
-  return ARRANGEMENTS[0].build();
+/** A row or a column of two nodes, `a` taking `frac` of it. */
+export function splitOf(dir: "row" | "col", a: PaneNode, b: PaneNode, frac = 0.5): Split {
+  return { kind: "split", id: paneId(), dir, frac, a, b };
 }
 
 /**

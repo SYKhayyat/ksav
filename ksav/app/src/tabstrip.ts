@@ -12,6 +12,8 @@
 
 import * as panestate from "./panestate";
 import * as panes from "./panes";
+import * as layouts from "./layouts";
+import * as opendocs from "./opendocs";
 import { UNLINKED } from "./views";
 import * as tabs from "./tabs";
 import * as docs from "./docs";
@@ -238,7 +240,7 @@ export function retargetPanes(from: string | null, to: string) {
  */
 function newTabShowing(docId: string) {
   tabs.stash(panestate.paneTree, panestate.focusedPane);
-  const tab = tabs.add(panes.defaultTree());
+  const tab = tabs.add(layouts.layoutFor(opendocs.opened(docId)?.state.doc.toString() ?? runtime.currentDoc.body));
   panestate.setPaneTree(tab.tree);
   retargetPanes(null, docId);
   panestate.setFocusedPane(null);

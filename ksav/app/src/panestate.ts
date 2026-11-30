@@ -12,6 +12,7 @@
 // is true rather than what the wave that wrote it intended.
 
 import * as panes from "./panes";
+import * as layouts from "./layouts";
 import * as paneplaces from "./paneplaces";
 import * as tabs from "./tabs";
 import * as runtime from "./runtime";
@@ -100,7 +101,7 @@ export const paneWiring = (): PaneWiring => {
 //   the writer is typing in".
 
 /** The window's arrangement. */
-export let paneTree: panes.PaneNode = panes.defaultTree();
+export let paneTree: panes.PaneNode = layouts.plainLayout();
 /** Which pane the writer is in. */
 export let focusedPane: string | null = null;
 /**

@@ -22,14 +22,21 @@
 import { check, ok, notOk } from "./harness.mjs";
 import * as panes from "../.tmp-test/panes.mjs";
 
+
+/** A source, and a preview following it: the two-box window the tests are written around. */
+function pair() {
+  const s = panes.leaf("source");
+  return panes.splitOf("row", panes.leaf("preview", null, { link: { leader: s.id, mode: "scroll" } }), s);
+}
+
 export async function run() {
   panes._resetIds();
 
-  // ------------------------------------------------------------ the default
+  // ------------------------------------------------------------ the fixture
 
   {
-    const t = panes.defaultTree();
-    check("the window opens as a source beside a preview", panes.shapeOf(t), "(rowps)");
+    const t = pair();
+    check("the fixture is a source beside a preview", panes.shapeOf(t), "(rowps)");
     check("which is two panes", panes.leaves(t).length, 2);
     check("and it is a shipped arrangement", panes.arrangementOf(t), "sourceAndPreview");
   }
@@ -252,7 +259,7 @@ export async function run() {
     // A tree a writer built by hand is recognised if it happens to match, and
     // stops being recognised the moment they change it — so the picker never
     // claims they are in something they are not.
-    const t = panes.defaultTree();
+    const t = pair();
     check("a shipped arrangement is named", panes.arrangementOf(t), "sourceAndPreview");
     const altered = panes.split(t, panes.leaves(t)[1].id, "col", panes.leaf("preview"));
     check("…and an altered one is not", panes.arrangementOf(altered), null);
@@ -267,7 +274,7 @@ export async function run() {
   // rather than by which side of a split they happen to be on.
 
   {
-    const t = panes.defaultTree();
+    const t = pair();
     const [prev, src] = panes.leaves(t);
     const swapped = panes.swap(t, prev.id, src.id);
     check("swapping two panes trades their places", panes.leaves(swapped).map((l) => panes.drawn(l)), [
@@ -290,7 +297,7 @@ export async function run() {
   {
     // The size stays with the *place*, not with the pane — which is what makes a
     // swap reversible, and what every tiling window manager does.
-    const base = panes.defaultTree();
+    const base = pair();
     const sized = panes.resize(base, panes.splits(base)[0].id, 0.75);
     const [a, b] = panes.leaves(sized);
     const after = panes.swap(sized, a.id, b.id);
@@ -299,7 +306,7 @@ export async function run() {
   }
 
   {
-    const t = panes.defaultTree();
+    const t = pair();
     const [a] = panes.leaves(t);
     check("swapping a pane with itself is a no-op", panes.swap(t, a.id, a.id), t);
     check("…as is swapping with a pane that is not here", panes.swap(t, a.id, "nope"), t);
@@ -336,7 +343,7 @@ export async function run() {
     // Right-to-left, where a flex row lays its first child out on the right. The
     // tree is identical and every answer flips, which is the whole reason the
     // direction is an argument rather than an assumption.
-    const t = panes.defaultTree();
+    const t = pair();
     const [prev, src] = panes.leaves(t);
     check("in LTR the first child is on the left", panes.rects(t)[0].x, 0);
     check("in RTL it is on the right", panes.rects(t, { rtl: true })[0].x, 0.5);
@@ -348,7 +355,7 @@ export async function run() {
   {
     // Under the narrow breakpoint every split is a column whatever it says, so a
     // window with no left and right must not answer for one.
-    const t = panes.defaultTree();
+    const t = pair();
     const [prev, src] = panes.leaves(t);
     check("stacked, the second pane is below", panes.neighbor(t, prev.id, "down", { stacked: true }), src.id);
     check("…and there is nothing beside it", panes.neighbor(t, prev.id, "right", { stacked: true }), undefined);
@@ -418,7 +425,7 @@ export async function run() {
     check("a lone pane has nowhere to zoom to", panes.nextZoom(only, only.id, null), null);
     // And a pane that has been closed while zoomed. The stale id is over, not
     // broken — the alternative is a window showing a region that is gone.
-    const t = panes.defaultTree();
+    const t = pair();
     check("a pane that is no longer there zooms to nothing", panes.nextZoom(t, "p999", null), null);
     check("and no focused pane means no zoom", panes.nextZoom(t, null, "p1"), null);
   }

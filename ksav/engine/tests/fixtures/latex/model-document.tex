@@ -2,6 +2,25 @@
 \usepackage[a4paper,top=2.5cm,bottom=2.5cm,inner=2.5cm,outer=2.5cm]{geometry}
 \usepackage[series={A,B,C}]{ksav}
 \ksavsetup{lang=,font={Frank Ruhl Hofshi},size=12pt,leading=0.75em,parskip=1.2em,indent=0em,justify=true,hebrewnumbering=false,numbering=true,columns=1}
+\ksavlook{ציון}{גודל={0.85em},צבע={{gray}{0.373}},סוגריים=true}
+\ksavlook{גמרא}{סגנון={italic}}
+\ksavlook{דיבור_המתחיל}{משקל={bold}}
+\ksavlook{פסוק}{סגנון={italic}}
+\ksavlook{ציון_מקור}{סגנון={italic}}
+\ksavlook{מראה_מקום}{גודל={0.92em}}
+\ksavlook{סעיף}{משקל={bold}}
+\ksavlook{אות}{משקל={bold}}
+\ksavlook{הערת_צד}{גוון={{HTML}{EFF6FF}},קו={{HTML}{2563EB}},מרווח={12bp},רדיוס={6bp},רוחב={1\linewidth}}
+\ksavlook{אזהרה}{גוון={{HTML}{FEF2F2}},קו={{HTML}{DC2626}},מרווח={12bp},רדיוס={6bp},רוחב={1\linewidth}}
+\ksavlook{הצלחה}{גוון={{HTML}{F0FDF4}},קו={{HTML}{16A34A}},מרווח={12bp},רדיוס={6bp},רוחב={1\linewidth}}
+\ksavlook{תיבה}{מסגרת={0.75bp},מסגרת_צבע={{gray}{0.588}},מרווח={12bp},רדיוס={6bp},רוחב={1\linewidth}}
+\ksavlook{שער}{גודל={2em},משקל={bold},יישור={center}}
+\ksavlook{תת_שער}{גודל={1.2em},צבע={{gray}{0.431}},יישור={center}}
+\ksavlook{מקור}{גודל={0.85em},סגנון={italic},צבע={{gray}{0.353}}}
+\ksavlook{הוספה}{צבע={{HTML}{15803D}},קו_תחתון=true}
+\ksavlook{מחיקה}{צבע={{HTML}{B91C1C}},קו_חוצה=true}
+\ksavlook{הערת_עורך}{צבע={{HTML}{B45309}}}
+\ksavlook{קו_מפריד}{עובי={0.5bp},צבע={{gray}{0.706}},רוחב={1\linewidth}}
 \ksavchannel{B}{ביאור}{foot}
 \ksavchannel{C}{שער}{end}
 \begin{document}
@@ -54,7 +73,7 @@ A document is \textbf{Hebrew-first}, not \textsl{Hebrew-only}: the same commands
 
 וזה ביאור הציור\ksavendnote{A}{A0}{מורה נבוכים חלק ב פרק ל.}: שהעיגול הוא הרקיע והריבוע הוא הארץ\ksavendnote{A}{A0}{אבן עזרא בראשית א, ב.}. וכאן דברים שהמודל אינו מכיר ושומר כלשונם: \textbf{חזק}, נוסחה \ksavrefused{Typst source}{Typst source the model could not read as a Ksav command}, וקו מפריד.
 
-\ksavrefused{\#קו\_מפריד}{no LaTeX body for this command yet}
+\ksavcall{קו_מפריד}[]
 
 \ksavrefused{Typst source}{Typst source the model could not read as a Ksav command}
 \ksavrefused{Typst source}{Typst source the model could not read as a Ksav command}

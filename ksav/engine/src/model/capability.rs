@@ -21,7 +21,8 @@
 //! it to its column when it lands.
 
 use super::{
-    BlockKind, Engine, Flow, Inline, ListEntry, ListKind, Mark, Placement, RawWhy, Span, Value,
+    BlockKind, Engine, Flow, Inline, ListEntry, ListKind, Mark, Placement, RawWhy, Span, Unit,
+    Value,
 };
 
 /// One thing a document can ask an engine for.
@@ -48,8 +49,31 @@ pub enum Feature {
     Foreign(Engine),
     /// A command of the vocabulary with no node of its own, by its Hebrew name.
     Command(&'static str),
+    /// How a call to a command is written: its count of positional arguments,
+    /// and whether it names any. An engine's body for the command takes one
+    /// shape; a call of another is not one it can pass on.
+    Signature {
+        command: &'static str,
+        positional: usize,
+        named: bool,
+    },
+    /// An argument value of this shape, in a call.
+    Argument(ArgShape),
     /// Typst the model could not type.
     TypstSource,
+}
+
+/// The argument values not every engine has a way to write.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ArgShape {
+    /// `(a, b)`
+    List,
+    /// `(k: v)`
+    Map,
+    /// `1fr`: a share of what is left, which only a layout that shares has.
+    Fraction,
+    /// `90deg`
+    Angle,
 }
 
 /// What an engine does with a [`Feature`].
@@ -88,9 +112,34 @@ pub fn support(engine: Engine, feature: Feature) -> Support {
         (Typst, _) => Native,
 
         // Each engine prints a command through a body of its own for it
-        // (`BACKENDS.md` §6, step 5), and none has one yet.
+        // (`BACKENDS.md` §6, step 5): LaTeX's are the `\ksavdefine`s in
+        // ksav.sty, and ConTeXt has none yet.
+        (Latex, F::Command(c)) if super::latex::body(c).is_some() => Native,
         (Latex, F::Command(_)) => Refused("no LaTeX body for this command yet"),
         (Context, F::Command(_)) => Refused("no ConTeXt body for this command yet"),
+        // A command with no body is refused as a command, once.
+        (
+            Latex,
+            F::Signature {
+                command,
+                positional,
+                named,
+            },
+        ) => match super::latex::body(command) {
+            Some(b) if b.positional != positional => {
+                Refused("its LaTeX body takes another number of arguments")
+            }
+            Some(b) if named && !b.named => Refused("its LaTeX body takes no named arguments"),
+            _ => Native,
+        },
+        (Context, F::Signature { .. }) => Native,
+        (_, F::Argument(ArgShape::List | ArgShape::Map)) => {
+            Refused("a list or a dictionary as an argument has no TeX form yet")
+        }
+        (_, F::Argument(ArgShape::Fraction)) => {
+            Refused("a fraction of the free space has no TeX form as an argument")
+        }
+        (_, F::Argument(ArgShape::Angle)) => Refused("an angle has no TeX form as an argument"),
 
         (_, F::TypstSource) => Refused("Typst source the model could not read as a Ksav command"),
 
@@ -345,13 +394,38 @@ impl Walk {
                 Inline::Foreign(f) => self.add(Feature::Foreign(f.engine), None),
                 Inline::Call(c) => {
                     self.add(Feature::Command(c.command), None);
+                    let (positional, named) = c
+                        .args
+                        .as_ref()
+                        .map_or((0, false), |a| (a.positional.len(), !a.named.is_empty()));
+                    self.add(
+                        Feature::Signature {
+                            command: c.command,
+                            positional,
+                            named,
+                        },
+                        None,
+                    );
                     if let Some(args) = &c.args {
-                        args.positional.iter().for_each(|v| self.value(v));
-                        self.options(&args.named);
+                        let values = args
+                            .positional
+                            .iter()
+                            .chain(args.named.iter().map(|o| &o.value));
+                        for v in values {
+                            self.argument(c.command, v);
+                            self.value(v);
+                        }
                     }
                 }
                 Inline::Raw(raw) => self.add(Feature::TypstSource, Some(describe(&raw.why))),
             }
+        }
+    }
+
+    /// The shape of one argument of a call, when not every engine writes it.
+    fn argument(&mut self, command: &'static str, value: &Value) {
+        if let Some(shape) = arg_shape(value) {
+            self.add(Feature::Argument(shape), Some(format!("#{command}")));
         }
     }
 
@@ -409,7 +483,37 @@ impl std::fmt::Display for Feature {
             Feature::Image => write!(f, "image"),
             Feature::Foreign(e) => write!(f, "{} escape block", e.name()),
             Feature::Command(name) => write!(f, "#{name}"),
+            Feature::Signature {
+                command,
+                positional,
+                named,
+            } => {
+                write!(f, "#{command} with {positional} positional argument")?;
+                if *positional != 1 {
+                    write!(f, "s")?;
+                }
+                if *named {
+                    write!(f, " and named ones")?;
+                }
+                Ok(())
+            }
+            Feature::Argument(ArgShape::List) => write!(f, "a list argument"),
+            Feature::Argument(ArgShape::Map) => write!(f, "a dictionary argument"),
+            Feature::Argument(ArgShape::Fraction) => write!(f, "a fraction argument"),
+            Feature::Argument(ArgShape::Angle) => write!(f, "an angle argument"),
             Feature::TypstSource => write!(f, "Typst source"),
         }
     }
+}
+
+/// The shape of an argument, when not every engine writes it.
+#[must_use]
+pub fn arg_shape(value: &Value) -> Option<ArgShape> {
+    Some(match value {
+        Value::List(_) => ArgShape::List,
+        Value::Map(_) => ArgShape::Map,
+        Value::Measure(m) if m.unit == Unit::Fraction => ArgShape::Fraction,
+        Value::Measure(m) if matches!(m.unit, Unit::Deg | Unit::Rad) => ArgShape::Angle,
+        _ => return None,
+    })
 }

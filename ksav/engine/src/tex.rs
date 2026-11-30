@@ -39,6 +39,7 @@ pub const PACKAGES: &[&str] = &[
     "luatexbase.sty",
     "xargs.sty",
     "suffix.sty",
+    "tcolorbox.sty",
 ];
 
 /// A TeX installation, as far as a LaTeX build needs one.

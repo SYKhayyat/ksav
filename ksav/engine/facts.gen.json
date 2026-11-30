@@ -1595,12 +1595,6 @@
     },
     {
       "command": "גדול",
-      "engine": "latex",
-      "kind": "refused",
-      "why": "no LaTeX body for this command yet"
-    },
-    {
-      "command": "גדול",
       "engine": "context",
       "kind": "refused",
       "why": "no ConTeXt body for this command yet"
@@ -1691,21 +1685,9 @@
     },
     {
       "command": "שער",
-      "engine": "latex",
-      "kind": "refused",
-      "why": "no LaTeX body for this command yet"
-    },
-    {
-      "command": "שער",
       "engine": "context",
       "kind": "refused",
       "why": "no ConTeXt body for this command yet"
-    },
-    {
-      "command": "תת_שער",
-      "engine": "latex",
-      "kind": "refused",
-      "why": "no LaTeX body for this command yet"
     },
     {
       "command": "תת_שער",
@@ -1859,12 +1841,6 @@
     },
     {
       "command": "מרכז",
-      "engine": "latex",
-      "kind": "refused",
-      "why": "no LaTeX body for this command yet"
-    },
-    {
-      "command": "מרכז",
       "engine": "context",
       "kind": "refused",
       "why": "no ConTeXt body for this command yet"
@@ -1883,21 +1859,9 @@
     },
     {
       "command": "שמאל",
-      "engine": "latex",
-      "kind": "refused",
-      "why": "no LaTeX body for this command yet"
-    },
-    {
-      "command": "שמאל",
       "engine": "context",
       "kind": "refused",
       "why": "no ConTeXt body for this command yet"
-    },
-    {
-      "command": "משמאל_לימין",
-      "engine": "latex",
-      "kind": "refused",
-      "why": "no LaTeX body for this command yet"
     },
     {
       "command": "משמאל_לימין",
@@ -2459,21 +2423,9 @@
     },
     {
       "command": "ציטוט",
-      "engine": "latex",
-      "kind": "refused",
-      "why": "no LaTeX body for this command yet"
-    },
-    {
-      "command": "ציטוט",
       "engine": "context",
       "kind": "refused",
       "why": "no ConTeXt body for this command yet"
-    },
-    {
-      "command": "הערת_צד",
-      "engine": "latex",
-      "kind": "refused",
-      "why": "no LaTeX body for this command yet"
     },
     {
       "command": "הערת_צד",
@@ -2483,21 +2435,9 @@
     },
     {
       "command": "אזהרה",
-      "engine": "latex",
-      "kind": "refused",
-      "why": "no LaTeX body for this command yet"
-    },
-    {
-      "command": "אזהרה",
       "engine": "context",
       "kind": "refused",
       "why": "no ConTeXt body for this command yet"
-    },
-    {
-      "command": "הצלחה",
-      "engine": "latex",
-      "kind": "refused",
-      "why": "no LaTeX body for this command yet"
     },
     {
       "command": "הצלחה",
@@ -2507,33 +2447,15 @@
     },
     {
       "command": "תיבה",
-      "engine": "latex",
-      "kind": "refused",
-      "why": "no LaTeX body for this command yet"
-    },
-    {
-      "command": "תיבה",
       "engine": "context",
       "kind": "refused",
       "why": "no ConTeXt body for this command yet"
     },
     {
       "command": "מקור",
-      "engine": "latex",
-      "kind": "refused",
-      "why": "no LaTeX body for this command yet"
-    },
-    {
-      "command": "מקור",
       "engine": "context",
       "kind": "refused",
       "why": "no ConTeXt body for this command yet"
-    },
-    {
-      "command": "קו_מפריד",
-      "engine": "latex",
-      "kind": "refused",
-      "why": "no LaTeX body for this command yet"
     },
     {
       "command": "קו_מפריד",
@@ -2555,12 +2477,6 @@
     },
     {
       "command": "מרווח",
-      "engine": "latex",
-      "kind": "refused",
-      "why": "no LaTeX body for this command yet"
-    },
-    {
-      "command": "מרווח",
       "engine": "context",
       "kind": "refused",
       "why": "no ConTeXt body for this command yet"
@@ -2576,12 +2492,6 @@
       "engine": "context",
       "kind": "refused",
       "why": "no ConTeXt body for this command yet"
-    },
-    {
-      "command": "הזחה",
-      "engine": "latex",
-      "kind": "refused",
-      "why": "no LaTeX body for this command yet"
     },
     {
       "command": "הזחה",
@@ -2603,12 +2513,6 @@
     },
     {
       "command": "חסר",
-      "engine": "latex",
-      "kind": "refused",
-      "why": "no LaTeX body for this command yet"
-    },
-    {
-      "command": "חסר",
       "engine": "context",
       "kind": "refused",
       "why": "no ConTeXt body for this command yet"
@@ -2627,33 +2531,15 @@
     },
     {
       "command": "מעבר_פסקה",
-      "engine": "latex",
-      "kind": "refused",
-      "why": "no LaTeX body for this command yet"
-    },
-    {
-      "command": "מעבר_פסקה",
       "engine": "context",
       "kind": "refused",
       "why": "no ConTeXt body for this command yet"
     },
     {
       "command": "מעבר_טור",
-      "engine": "latex",
-      "kind": "refused",
-      "why": "no LaTeX body for this command yet"
-    },
-    {
-      "command": "מעבר_טור",
       "engine": "context",
       "kind": "refused",
       "why": "no ConTeXt body for this command yet"
-    },
-    {
-      "command": "רווח_אופקי",
-      "engine": "latex",
-      "kind": "refused",
-      "why": "no LaTeX body for this command yet"
     },
     {
       "command": "רווח_אופקי",
@@ -2711,21 +2597,9 @@
     },
     {
       "command": "סעיף",
-      "engine": "latex",
-      "kind": "refused",
-      "why": "no LaTeX body for this command yet"
-    },
-    {
-      "command": "סעיף",
       "engine": "context",
       "kind": "refused",
       "why": "no ConTeXt body for this command yet"
-    },
-    {
-      "command": "פסוק",
-      "engine": "latex",
-      "kind": "refused",
-      "why": "no LaTeX body for this command yet"
     },
     {
       "command": "פסוק",

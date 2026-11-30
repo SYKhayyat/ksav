@@ -14,7 +14,8 @@
 
 import type { EditorView, KeyBinding } from "@codemirror/view";
 import { deleteNote, notesIn, type NoteSpan } from "./notes";
-import { docTextOf, plainText, scan } from "./spans";
+import { docTextOf, scan } from "./spans";
+import { plainText } from "./plaintext";
 
 type NoteDelete = "twoStep" | "immediate";
 

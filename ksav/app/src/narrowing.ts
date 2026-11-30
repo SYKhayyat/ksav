@@ -49,7 +49,8 @@ import { EditorState, StateEffect, StateField, type ChangeSet, type Extension, t
 import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view";
 import { headings, sectionAt, sectionEnd, type HeadingInfo } from "./headings";
 import type { LineWindow } from "./preview";
-import { docTextOf, plainText } from "./spans";
+import { docTextOf } from "./spans";
+import { plainText } from "./plaintext";
 import { pinnedNote } from "./subrange";
 import { notesIn } from "./notes";
 import { notesInScope, sameScope, type Scope } from "./views";

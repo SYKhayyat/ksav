@@ -4,8 +4,9 @@ Every performance problem found in the editor while working down the typing
 path, fixed or not, with where it is, what it cost when it was measured, and
 what holds the fix in place. This page is edited in place: an entry's status is
 its status now. The plan's line for each is in [`PLAN.md`](PLAN.md) under
-*Debt*; the method and the older findings this continues are in
-[`AUDIT-perf-and-blocking.md`](AUDIT-perf-and-blocking.md).
+*Debt*; the method and the older findings this continues were in
+`AUDIT-perf-and-blocking.md`, retired once every finding in it was fixed or
+tracked (#244).
 
 ## How the numbers were taken
 

@@ -1,0 +1,9 @@
+# build outputs; the sources are gen.py, shell.nix and the hand-written .tex
+*
+!.gitignore
+!gen.py
+!shell.nix
+!verify/
+!verify/*.tex
+!context/
+!context/t1.tex

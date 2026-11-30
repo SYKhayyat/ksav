@@ -28,7 +28,7 @@ rather than leaving two actions on one key.
 | `Ctrl+Alt+U` | Unwrap it, keeping the words | הסרת המסגרת, והשארת התוכן |
 | `Ctrl+Alt+Backspace` | Remove it and its contents | מחיקת הפקודה על תוכנה |
 | `Ctrl+Shift+G` | Fold | קיפול |
-| `Ctrl+/` | Hide line | הסתרת שורה |
+| `Ctrl+Shift+H` | Hide line | הסתרת שורה |
 | `Ctrl+Shift+/` | Hide passage | הסתרת קטע |
 | `Ctrl+Alt+/` | Hidden line break | מעבר שורה נסתר |
 | `Ctrl+Alt+Shift+Enter` | Line break | מעבר שורה |

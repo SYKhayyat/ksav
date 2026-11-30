@@ -192,12 +192,12 @@ the command goes anywhere content goes and shows as a `¶` in the writer.
 
 ## Three ways to mark off a span, and which one prints
 
-The other two keys on the slash are the same idea one storey up, and the only
+Hiding a line or a passage is the same idea one storey up, and the only
 thing worth remembering about all three is **what reaches the page**:
 
 | | Keys | In the file | On the page |
 |---|---|---|---|
-| **Hide line** | `Ctrl+/` | `// …` | nothing |
+| **Hide line** | `Ctrl+Shift+H` | `// …` | nothing |
 | **Hide passage** | `Ctrl+Shift+/` | `/* … */` | nothing |
 | **Fold** | `Ctrl+Shift+G` | `//{ … //}` | **all of it** |
 

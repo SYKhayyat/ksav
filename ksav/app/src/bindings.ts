@@ -83,11 +83,29 @@ export const DEFAULT_KEYS: Record<string, string> = {
   // A fold: the writer marks off a span so it can be collapsed, and every word
   // of it still prints. Was `region`, which named the one thing it is not.
   fold: "Mod-Shift-g",
-  // The three of them share the slash, because they are one question — *does
-  // this reach the page?* — asked three ways. `Mod-/` is the line toggle
-  // everywhere there is an editor, and it used to hide a *passage* here; the
-  // line form, which is what a writer reaches for, had no key at all.
-  hideLine: "Mod-/",
+  // Three ways of asking one question: does this reach the page?
+  //
+  // `hideLine` is on `Mod-Shift-h`, which is Word's key for hidden text, and
+  // not on `Mod-/` beside its two siblings, where it was (#164). `/` has no key
+  // of its own on most keyboards outside the US: the German, Swiss, Spanish,
+  // Italian and Nordic layouts type it with Shift+7. So `Mod-/` and
+  // `Mod-Shift-7` (`numbered`) were one physical press there, and the two
+  // readers of this table took it apart differently. CodeMirror matches the
+  // character first, so on Windows and Linux the press hid the line in the
+  // editor while the menu and the window resolver called it the numbered list;
+  // on a Mac CodeMirror ignores the character under Cmd+Shift, so there the
+  // press could not hide a line at all.
+  //
+  // Drawing the keycaps per layout does not help: it would print Ctrl+Shift+7
+  // beside both actions. One of the two had to move, and only this one can.
+  // With `Mod-/` unbound the press falls back to the digit and both readers say
+  // `numbered`; with `numbered` moved instead, the editor still hides a line on
+  // a press the resolver reads as nothing. For the same reason `Mod-/` must not
+  // come back as an alias: an alias is matched exactly as a binding is.
+  // `keylayout.test.mjs` holds this on any machine.
+  hideLine: "Mod-Shift-h",
+  // These two are still on the slash, so on those layouts they are still among
+  // the chords `eventToKey` lists as open.
   hideBlock: "Mod-Shift-/",
   // The third of the family: this one hides a *line break* rather than text.
   hiddenBreak: "Mod-Alt-/",
@@ -497,8 +515,10 @@ export type KeyPress = Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "metaKey
  * what the keyboard sends is not knowable from here, is still read by position
  * and may differ from the editor:
  *
- * - **Punctuation on a layout that moves it** (`hideLine` and its two
- *   siblings on `/`, `narrow` and `widen` on `,` and `.`, the bracket chords).
+ * - **Punctuation on a layout that moves it** (`hideBlock` and `hiddenBreak`
+ *   on `/`, `narrow` and `widen` on `,` and `.`, the zoom pair on `=` and `-`,
+ *   the bracket chords). `hideLine` was one of these and left `/` because the
+ *   press that types it elsewhere is another binding's; see the table.
  *   CodeMirror matches the *character* first: on a Hebrew layout the key that
  *   types `/` is the one printed `Q`, and the one in the slash position types
  *   `.`. Which key code each reports there differs by browser and system.

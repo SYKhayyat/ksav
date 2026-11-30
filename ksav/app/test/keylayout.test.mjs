@@ -151,6 +151,15 @@ export async function run() {
       const inside = inEditor(e);
       const out = outside(e);
       if (inside !== want) misread.push(`${chord}: the editor runs ${inside}, the table says ${want}`);
+      // The same question put to the table alone, because CodeMirror's answer
+      // depends on the machine running this: on a Mac it ignores `key` under
+      // Cmd+Shift, so a run there never reads a shifted press the way Windows
+      // and Linux do. A press that types a character the table binds as well is
+      // two chords on one of them, whichever machine this is.
+      const typed = e.key.length === 1 && !/[a-z0-9]/i.test(e.key)
+        ? actionOnChord(bound, [...mods.filter((m) => m !== "Shift"), e.key].join("-"))
+        : undefined;
+      if (typed && typed !== want) misread.push(`${chord}: the press types ${e.key}, and Mod-${e.key} is ${typed}`);
       if (out !== inside) split.push(`${chord}: ${inside} in the editor, ${out} outside it`);
       if (eventToKey(e) !== chord) misnamed.push(`${chord} is recorded as ${eventToKey(e)}`);
     }

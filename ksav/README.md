@@ -274,7 +274,7 @@ about them is what reaches the page:
 
 | | Keys | In the file | On the page |
 |---|---|---|---|
-| **Hide line** | `Ctrl+/` | `// …` | nothing |
+| **Hide line** | `Ctrl+Shift+H` | `// …` | nothing |
 | **Hide passage** | `Ctrl+Shift+/` | `/* … */` | nothing |
 | **Fold** | `Ctrl+Shift+G` | `//{ … //}` | **all of it** |
 

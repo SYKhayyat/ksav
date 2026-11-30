@@ -98,6 +98,19 @@ and does not belong here.
    it, per layout. Still by record, because what the keyboard sends is not
    knowable without one: punctuation chords on a layout that moves them, and
    Alt chords off a US layout — both named at `eventToKey`.
+   **One punctuation chord settled the same day**, because the mechanism
+   found it: on a QWERTZ layout `/` is typed with Shift+7, so `Mod-/`
+   (`hideLine`) and `Mod-Shift-7` (`numbered`) were one press. In the editor on
+   Windows and Linux it hid the line; outside the editor, and on a Mac, it was
+   the numbered list. The question was whether the keycaps should be drawn per
+   layout or the table was wrong, and the table was wrong: drawn per layout,
+   both actions show Ctrl+Shift+7, and no drawing gives one press two
+   meanings. `hideLine` moved to `Mod-Shift-h`; moving `numbered` instead
+   would have left the same press hiding a line in the editor and doing
+   nothing outside it. The rule this leaves for the table: a chord on a
+   character that some layout types with Shift is the same press as the
+   shifted key under it, so it may not share the table with that key's chord.
+   `hideBlock` and `hiddenBreak` are still on `/` and still open.
 
 8. **The download-tier binding persisted in HANDLES** duplicates a fact
    `LibraryEntry.fileName` holds — the right artifact is `kind` on the library

@@ -85,6 +85,16 @@ export function registerBuiltins(): void {
   registerLinkMode({
     id: "aligned",
     name: "link.aligned",
-    refuses: (follower) => (follower.scope.part !== "notes" ? { key: "view.alignedNeedsNotes" } : NOT_YET),
+    // A list of notes in an editor, padded level with the markers of a box that
+    // is text: a printed page has no line for a note to stand beside, and an
+    // outline's rows are not the notes' bodies.
+    refuses: (follower, leader) =>
+      follower.scope.part !== "notes"
+        ? { key: "view.alignedNeedsNotes" }
+        : leader.mode !== "source" && leader.mode !== "writer"
+          ? { key: "view.alignedNeedsText" }
+          : (follower.mode !== "source" && follower.mode !== "writer") || !notesList(follower.scope)
+            ? NOT_YET
+            : null,
   });
 }

@@ -48,6 +48,9 @@ export function refreshPaneHeads(): void {
   for (const pane of panes.leaves(panestate.paneTree)) {
     const head = document.querySelector<HTMLElement>(`[data-pane="${pane.id}"] > .pane-head`);
     if (head) head.replaceWith(paneHead(pane));
+    // Relinked without a redraw: a new leader, or aligned on or off.
+    const view = panestate.paneViewOf(pane.id);
+    if (view) panescroll.linkChanged(pane.id, view);
   }
 }
 
@@ -240,6 +243,9 @@ function renderLeaf(pane: panes.Leaf, held: Map<string, EditorState>): HTMLEleme
         seed?.selection.main.head,
       );
     const view = paneview.makePaneView(host, state);
+    // Before the narrowing: a list anchored on the caret needs its leader's
+    // caret to know which notes it shows, and so where its own caret belongs.
+    panescroll.linkChanged(pane.id, view);
     paneview.narrowToScope(view, pane.view.scope);
     panestate.registerPaneView(pane.id, view);
     host.addEventListener("focusin", () => {

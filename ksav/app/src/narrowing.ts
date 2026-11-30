@@ -45,7 +45,7 @@
 // mirror's edit to the primary, because by the time a change has been recorded
 // on the primary it is too late to refuse it in the pane it came from.
 
-import { EditorState, StateEffect, StateField, type ChangeSet, type Extension, type Range } from "@codemirror/state";
+import { EditorState, StateEffect, StateField, type ChangeSet, type Extension, type Range, type Text } from "@codemirror/state";
 import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view";
 import { headings, sectionAt, sectionEnd, type HeadingInfo } from "./headings";
 import type { LineWindow } from "./preview";
@@ -92,6 +92,8 @@ export interface Span {
   gone?: true;
   /** A list of notes the scope takes none of. Shown, and refuses, like `gone`. */
   empty?: true;
+  /** An `under: "caret"` list whose leader's caret is in no note. */
+  away?: true;
 }
 
 /** One note's body in a list of notes, and what to call it above it. */
@@ -136,11 +138,20 @@ export function sameNarrow(a: NarrowTo | null, b: NarrowTo | null): boolean {
  * decorations must be given in; a deferred note's body is at the end of the
  * file and is shown there.
  */
-export function notesSpan(doc: string, scope: Scope): Span {
-  const key = JSON.stringify(scope);
-  if (LIST_MEMO && LIST_MEMO.doc === doc && LIST_MEMO.key === key) return LIST_MEMO.span;
+export function notesSpan(doc: string, scope: Scope, caret: number | null = null): Span {
   const all = notesIn(doc);
-  const taken = notesInScope(all, scope, { section: (title) => sectionNamed(doc, title) })
+  // `under: "caret"` is anchored on the innermost note whose body holds the
+  // leader's caret; the memo is keyed on that note, not on the caret, so a
+  // caret moving inside one note costs nothing.
+  const caretNote = scope.under === "caret" ? innermostAt(all, caret) : null;
+  const key = JSON.stringify(scope) + (caretNote ? `@${caretNote.from}` : "");
+  if (LIST_MEMO && LIST_MEMO.doc === doc && LIST_MEMO.key === key) return LIST_MEMO.span;
+  if (scope.under === "caret" && !caretNote) {
+    const span: Span = { from: 0, to: 0, anchor: 0, title: "", kind: "notes", pieces: [], empty: true, away: true };
+    LIST_MEMO = { doc, key, span };
+    return span;
+  }
+  const taken = notesInScope(all, scope, { section: (title) => sectionNamed(doc, title), caretNote })
     .filter((n) => n.hasBody)
     .sort((a, b) => a.bodyFrom - b.bodyFrom);
   // The running number of each note in its series, counted over the whole
@@ -163,6 +174,17 @@ export function notesSpan(doc: string, scope: Scope): Span {
     : { from: 0, to: 0, anchor: 0, title: "", kind: "notes", pieces, empty: true };
   LIST_MEMO = { doc, key, span };
   return span;
+}
+
+/** The innermost note whose body holds `pos`, if any. */
+function innermostAt<N extends { bodyFrom: number; bodyTo: number; depth: number; hasBody: boolean }>(
+  all: readonly N[],
+  pos: number | null,
+): N | null {
+  if (pos === null) return null;
+  let best: N | null = null;
+  for (const n of all) if (n.hasBody && pos >= n.bodyFrom && pos <= n.bodyTo && (!best || n.depth > best.depth)) best = n;
+  return best;
 }
 
 /**
@@ -285,7 +307,7 @@ export function narrowedTo(state: EditorState): Span | null {
   const at = state.field(narrowAnchor, false);
   if (at === null || at === undefined) return null;
   if (typeof at === "object") {
-    return "note" in at ? noteSpan(docTextOf(state.doc), at.note) : notesSpan(docTextOf(state.doc), at.notes);
+    return "note" in at ? noteSpan(docTextOf(state.doc), at.note) : notesSpan(docTextOf(state.doc), at.notes, state.field(leaderCaret, false) ?? null);
   }
   // `docTextOf` and not `state.doc.toString()`: this runs on every change, and
   // that call allocates the whole sefer as a string each time. The memo is keyed
@@ -310,16 +332,17 @@ function hidden(state: EditorState): DecorationSet {
   if (span.gone || span.empty) {
     // The whole document, behind one sentence. A block widget, so an empty
     // document still has somewhere to say it.
-    const gone = { widget: new GoneWidget(span.gone ? "noteBoxGone" : "notesBoxEmpty"), block: true };
+    const gone = { widget: new GoneWidget(span.gone ? "noteBoxGone" : span.away ? "notesBoxNoCaret" : "notesBoxEmpty"), block: true };
     return Decoration.set(len > 0 ? [Decoration.replace(gone).range(0, len)] : [Decoration.widget({ ...gone, side: 1 }).range(0)]);
   }
   if (span.pieces) {
     const out: Range<Decoration>[] = [];
+    const pads = state.field(alignPads, false) ?? [];
     let at = 0;
-    for (const p of span.pieces) {
-      gap(state, at, p.from, p.label, out);
+    span.pieces.forEach((p, i) => {
+      gap(state, at, p.from, new HeaderWidget(p.label, pads[i] ?? 0), out);
       at = p.to;
-    }
+    });
     gap(state, at, len, null, out);
     return Decoration.set(out);
   }
@@ -359,12 +382,11 @@ function hidden(state: EditorState): DecorationSet {
  * long — drawn whole, with no viewport to virtualise and no line height for the
  * scroll link to aim at.
  */
-function gap(state: EditorState, a: number, b: number, label: string | null, out: Range<Decoration>[]): void {
-  if (b <= a && label === null) return;
+function gap(state: EditorState, a: number, b: number, head: HeaderWidget | null, out: Range<Decoration>[]): void {
+  if (b <= a && head === null) return;
   const doc = state.doc;
   const la = doc.lineAt(a);
   const lb = doc.lineAt(b);
-  const head = label === null ? null : new HeaderWidget(label);
   if (la.number === lb.number) {
     if (b > a) out.push(Decoration.replace(head ? { widget: head } : {}).range(a, b));
     else if (head) out.push(Decoration.widget({ widget: head, side: -1 }).range(b));
@@ -375,7 +397,7 @@ function gap(state: EditorState, a: number, b: number, label: string | null, out
   if (!firstWhole && la.to > a) out.push(Decoration.replace({}).range(a, la.to));
   const blockFrom = firstWhole ? la.from : la.to + 1;
   // The line the gap ends on: all of it when the gap is the whole document's tail.
-  const lastWhole = label === null && b === lb.to;
+  const lastWhole = head === null && b === lb.to;
   const blockTo = lastWhole ? lb.to : lb.from - 1;
   if (blockTo >= blockFrom) {
     // A block range with no widget may not be empty; the header is the widget
@@ -386,6 +408,20 @@ function gap(state: EditorState, a: number, b: number, label: string | null, out
     out.push(Decoration.widget({ widget: head, block: true, side: -1 }).range(lb.from));
   }
   if (!lastWhole && b > lb.from) out.push(Decoration.replace({}).range(lb.from, b));
+}
+
+/**
+ * Where the header `gap(a, b, …)` draws stands: a position whose line block
+ * begins where the header begins. The same three cases as `gap`'s — inline on
+ * the body's line, a block over the lines between, a block widget at the
+ * body's line — so a measure taken here never includes the header's own pad.
+ */
+export function headerAt(doc: Text, a: number, b: number): number {
+  const la = doc.lineAt(a);
+  const lb = doc.lineAt(b);
+  if (la.number === lb.number) return b;
+  const blockFrom = a === la.from ? la.from : la.to + 1;
+  return lb.from - 1 >= blockFrom ? blockFrom : lb.from;
 }
 
 /** "This note is gone" (or "no notes here"), re-localised with everything else on screen. */
@@ -407,17 +443,28 @@ class GoneWidget extends WidgetType {
 
 /** A note's header in a list of notes: where one note ends and the next begins. */
 class HeaderWidget extends WidgetType {
-  constructor(readonly label: string) {
+  /** `pad` is the space above the header that lines it up with its marker. */
+  constructor(
+    readonly label: string,
+    readonly pad: number,
+  ) {
     super();
   }
   eq(other: HeaderWidget): boolean {
-    return other.label === this.label;
+    return other.label === this.label && other.pad === this.pad;
   }
   toDOM(): HTMLElement {
     const head = document.createElement("div");
     head.className = "notes-box-head";
-    head.textContent = this.label;
+    this.updateDOM(head);
     return head;
+  }
+  // Re-padded in place: an aligned list re-pads on every change of the
+  // leader's geometry, and a new element each time would flash.
+  updateDOM(dom: HTMLElement): boolean {
+    dom.textContent = this.label;
+    dom.style.paddingTop = this.pad ? `${this.pad}px` : "";
+    return true;
   }
 }
 
@@ -447,6 +494,23 @@ export const leaderCaret = StateField.define<number | null>({
   },
 });
 
+/**
+ * The space above each header of an aligned list of notes, in pixels, by
+ * piece: what lines each note up with its marker in the box it follows. Set by
+ * `panescroll.realignNotes`, which measures both boxes; cleared when the
+ * narrowing changes, because the pieces are other pieces then.
+ */
+export const setAlignPads = StateEffect.define<readonly number[]>();
+
+export const alignPads = StateField.define<readonly number[]>({
+  create: () => [],
+  update(value, tr) {
+    for (const e of tr.effects) if (e.is(setAlignPads)) return e.value;
+    for (const e of tr.effects) if (e.is(setNarrow)) return [];
+    return value;
+  },
+});
+
 /** The piece of a list of notes the leader's caret is in, if any. */
 export function caretPiece(span: Span | null, pos: number | null): Piece | null {
   if (!span?.pieces || pos === null) return null;
@@ -461,6 +525,7 @@ function highlighted(state: EditorState): DecorationSet {
 export const narrowing: Extension = [
   narrowAnchor,
   leaderCaret,
+  alignPads,
   // Its own set, and not part of `hidden`: those ranges are atomic, and a
   // highlighted note must stay editable.
   EditorView.decorations.compute([narrowAnchor, leaderCaret, "doc"], highlighted),
@@ -469,7 +534,7 @@ export const narrowing: Extension = [
   // that replace line breaks when they come from a plugin, because a plugin
   // cannot be consulted before the viewport is measured. These hide most of the
   // document, which is nothing but line breaks.
-  EditorView.decorations.compute([narrowAnchor, "doc"], hidden),
+  EditorView.decorations.compute([narrowAnchor, leaderCaret, alignPads, "doc"], hidden),
   EditorView.atomicRanges.of((view) => hidden(view.state)),
 ];
 

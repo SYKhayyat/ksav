@@ -314,13 +314,13 @@ export function onePinned(scope: Scope): string | null {
 
 /**
  * Whether a scope is a list of notes a source box can be narrowed to: a notes
- * scope that is not one pin (`onePinned`) and does not follow a caret.
+ * scope that is not one pin (`onePinned`).
  *
- * `under: "caret"` is a list too, but whose caret is a link's question, and
- * links that answer it are step 7's.
+ * `under: "caret"` is a list too, anchored on the note the caret of the box
+ * this one follows is in — the link answers *whose caret*.
  */
 export function notesList(scope: Scope): boolean {
-  return scope.part === "notes" && onePinned(scope) === null && scope.under !== "caret";
+  return scope.part === "notes" && onePinned(scope) === null;
 }
 
 // ------------------------------------------------------------------ scope evaluation

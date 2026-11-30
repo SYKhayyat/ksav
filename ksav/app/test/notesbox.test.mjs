@@ -4,8 +4,8 @@
 // block ranges on a bare `EditorState`. This file proves what a writer sees:
 // "the notes" opens from the ⊞ menu as the bodies under their headers and
 // nothing else, typing in one lands in the document, typing between them is
-// refused with a sentence, and the caret moving in the leader lights the note
-// it is in.
+// refused with a sentence, the caret moving in the leader lights the note it is
+// in, and linked `aligned` each note stands level with its marker.
 //
 // The engine is not needed — the box is the editor's own work — so this runs
 // on either bundle.
@@ -89,6 +89,33 @@ export async function run() {
     await page.waitForFunction(() => document.querySelectorAll("[data-pane] .notes-box-caret").length > 0, null, { timeout: 3000 }).catch(() => {});
     const lit = await read();
     check("the leader's caret lights its note in the list", lit.lit.join(""), "ראשונה");
+
+    // Aligned: each note stands level with its marker, and the two scroll as
+    // one page. Far apart, so the second header needs a pad to get there.
+    const FAR = "פתיחה #הערה[ראשונה] אמצע.\n" + "שורה.\n".repeat(40) + "ועוד #הערה[שנייה] סוף.\n" + "שורה.\n".repeat(40);
+    await inView(0, (v, doc) => v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: doc } }), FAR);
+    const box = await page.evaluate(() => [...document.querySelectorAll("[data-pane]")].filter((p) => p.querySelector(".cm-content"))[1].dataset.pane);
+    await page.click(`[data-pane="${box}"] [data-ml="link"]`);
+    await page.click('[data-ml-link^="aligned:"]:not([disabled])');
+    await page.waitForFunction(() => [...document.querySelectorAll(".notes-box-head")].some((h) => parseFloat(h.style.paddingTop) > 0), null, { timeout: 3000 }).catch(() => {});
+    const level = await inView(1, (v, far) => {
+      const lead = [...document.querySelectorAll("[data-pane] .cm-content")].map((c) => c.cmView?.rootView?.view)[0];
+      const y = (view, el) => el.getBoundingClientRect().top - view.scrollDOM.getBoundingClientRect().top + view.scrollDOM.scrollTop;
+      const head = [...v.dom.querySelectorAll(".notes-box-head")][1];
+      const marker = lead.coordsAtPos(far.indexOf("#הערה[ש"));
+      return {
+        head: head ? y(v, head) + parseFloat(head.style.paddingTop || "0") : null,
+        marker: marker ? marker.top - lead.scrollDOM.getBoundingClientRect().top + lead.scrollDOM.scrollTop : null,
+      };
+    }, FAR);
+    ok("aligned, the second note stands level with its marker", level.head !== null && level.marker !== null && Math.abs(level.head - level.marker) <= 8, level);
+    await inView(0, (v) => { v.scrollDOM.scrollTop = 200; });
+    await page.waitForFunction(() => {
+      const vs = [...document.querySelectorAll("[data-pane] .cm-content")].map((c) => c.cmView?.rootView?.view);
+      return vs[1] && Math.abs(vs[1].scrollDOM.scrollTop - vs[0].scrollDOM.scrollTop) <= 1;
+    }, null, { timeout: 3000 }).catch(() => {});
+    const tops = await page.evaluate((src) => new Function(`return (${src})()`)().map((v) => v.scrollDOM.scrollTop), VIEWS.toString());
+    ok("…and the two scroll pixel for pixel", tops[0] > 0 && Math.abs(tops[1] - tops[0]) <= 1, tops);
 
     notOk("nothing crashed", lit.crash);
     check("no page errors on the way", errors, []);

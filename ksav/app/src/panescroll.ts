@@ -19,8 +19,8 @@ import { pixelInPage } from "./jump";
 import { bodyOnScreen } from "./compile";
 import { printedPrefix, fractionAtLine, lineAtFraction, anchorFor, worthFollowing, withinBlock, interpolateAcrossLine, spotOfLine, firstInkLine, glideEase, endOfScroller } from "./scrollmap";
 import { docTextOf } from "./spans";
-import { caretPiece, setLeaderCaret, type Span } from "./narrowing";
-import type { EditorView } from "@codemirror/view";
+import { alignPads, caretPiece, headerAt, setAlignPads, setLeaderCaret, type Span } from "./narrowing";
+import type { EditorView, ViewUpdate } from "@codemirror/view";
 
 /**
  * Scroll, remembered per pane and optionally tied to a sibling's.
@@ -202,6 +202,13 @@ export function bookLinkedScroll(from: panes.Leaf, to: panes.Leaf, top: number, 
       // What we wrote, as the browser actually clamped it, so the echo is
       // recognised. See `scrollWritten`.
       scrollWritten.set(live.id, target.scrollTop);
+      // **Chains.** Notes on notes follow notes, which follow the body: the
+      // box just moved passes the movement on to its own partners, but never
+      // back to the one it came from. Links form a tree — `linkRefusal`
+      // refuses a loop — so this ends at the leaves.
+      for (const next of panes.partners(panestate.paneTree, live.id)) {
+        if (next.id !== job.from.id) bookLinkedScroll(live, next, target.scrollTop, job.dir ?? 0);
+      }
     }
   });
 }
@@ -381,6 +388,12 @@ export function syncLinkedScroll(
   target: HTMLElement,
   dir: -1 | 0 | 1 = 0,
 ) {
+  // Aligned: the follower has been padded so each note stands level with its
+  // marker (`realignNotes`), and the two scroll as one page — pixel for pixel.
+  if (alignedPair(from, to)) {
+    target.scrollTop = clampScroll(top, target);
+    return;
+  }
   // A list of notes is not a proportion of anything: its pixels are the bodies
   // and none of the text between them. Linked to one, the other side is met at
   // the *note* — the leader's point goes to the first note marked at or after
@@ -390,8 +403,9 @@ export function syncLinkedScroll(
   if (listTo && !listFrom) {
     const view = panestate.paneViewOf(to.id)!;
     const pos = leaderPos(from, top, matchFraction(dir), view.state.doc);
-    const piece = listTo.pieces!.find((p) => p.marker >= pos) ?? listTo.pieces![listTo.pieces!.length - 1];
-    target.scrollTop = clampScroll(pieceTop(view, piece.from) - matchFraction(dir) * target.clientHeight, target);
+    const found = listTo.pieces!.findIndex((p) => p.marker >= pos);
+    const i = found < 0 ? listTo.pieces!.length - 1 : found;
+    target.scrollTop = clampScroll(pieceTop(view, listTo, i) - matchFraction(dir) * target.clientHeight, target);
     return;
   }
   if (listFrom && !listTo) {
@@ -469,6 +483,96 @@ function notesListOf(id: string): Span | null {
   return span?.kind === "notes" && span.pieces?.length ? span : null;
 }
 
+/** Whether one of the two follows the other in the `aligned` mode. */
+function alignedPair(a: panes.Leaf, b: panes.Leaf): boolean {
+  const on = (f: panes.Leaf, l: panes.Leaf) => f.link.mode === "aligned" && f.link.leader === l.id;
+  return on(a, b) || on(b, a);
+}
+
+/** The panes whose alignment must be measured again, on the next frame. */
+const realignBooked = new Set<string>();
+let realignFrame = 0;
+
+/**
+ * What an editor's update means for the lists of notes around it.
+ *
+ * The caret moved: its note lights, and comes into view (`followCaretInNotes`).
+ * The text or the geometry changed: every aligned list this pane leads, and
+ * this pane itself when it is one, is measured again on the next frame — the
+ * pads are pixels, and pixels change with every wrap.
+ */
+export function followNotes(u: ViewUpdate): void {
+  if (u.selectionSet) followCaretInNotes(u.view, !u.docChanged);
+  if (!u.docChanged && !u.geometryChanged && !u.viewportChanged) return;
+  const id = [...panestate.paneViewEntries()].find(([, v]) => v === u.view)?.[0];
+  if (!id) return;
+  const me = panes.find(panestate.paneTree, id);
+  if (me?.link.mode === "aligned") bookRealign(id);
+  for (const f of panes.followers(panestate.paneTree, id)) if (f.link.mode === "aligned") bookRealign(f.id);
+}
+
+/**
+ * A box was drawn, or its link changed: tell a list of notes where its
+ * leader's caret is, and pad it level with the leader — or drop the pads, when
+ * it is not aligned any more.
+ */
+export function linkChanged(id: string, view: EditorView): void {
+  const box = panes.find(panestate.paneTree, id);
+  const lead = panes.leaderOf(panestate.paneTree, id);
+  const leadView = lead && panestate.paneViewOf(lead.id);
+  const effects = [];
+  if (leadView) effects.push(setLeaderCaret.of(leadView.state.selection.main.head));
+  const aligned = box?.link.mode === "aligned";
+  if (!aligned && (view.state.field(alignPads, false)?.length ?? 0) > 0) effects.push(setAlignPads.of([]));
+  if (effects.length) view.dispatch({ effects });
+  if (aligned) bookRealign(id);
+}
+
+/** Measure an aligned list again on the next frame — after it opens, or anything moved. */
+function bookRealign(id: string): void {
+  realignBooked.add(id);
+  if (realignFrame) return;
+  realignFrame = requestAnimationFrame(() => {
+    realignFrame = 0;
+    const ids = [...realignBooked];
+    realignBooked.clear();
+    for (const box of ids) realignNotes(box);
+  });
+}
+
+/**
+ * Pad an aligned list of notes so each header stands level with its marker in
+ * the box it follows.
+ *
+ * Greedy, top to bottom: a note can only be pushed down, never pulled up, so a
+ * note whose marker is above the end of the note before it starts right after
+ * that note — two notes on one line of the body stack, the way they would on
+ * a page's margin. `natural` is where a header would stand with no pads at
+ * all; the pads already drawn are taken off before measuring, so measuring
+ * twice gives the same answer and the second dispatch never happens.
+ */
+function realignNotes(boxId: string): void {
+  const box = panes.find(panestate.paneTree, boxId);
+  const view = panestate.paneViewOf(boxId);
+  const leadLeaf = box && panes.leaderOf(panestate.paneTree, boxId);
+  const lead = leadLeaf && panestate.paneViewOf(leadLeaf.id);
+  const list = notesListOf(boxId);
+  if (!box || box.link.mode !== "aligned" || !view || !lead || !list) return;
+  const now = view.state.field(alignPads, false) ?? [];
+  const next: number[] = [];
+  let before = 0;
+  let extra = 0;
+  list.pieces!.forEach((p, i) => {
+    const natural = pieceTop(view, list, i) - before;
+    before += now[i] ?? 0;
+    const pad = Math.max(0, Math.round(lead.lineBlockAt(Math.min(p.marker, lead.state.doc.length)).top - (natural + extra)));
+    next.push(pad);
+    extra += pad;
+  });
+  if (next.length === now.length && next.every((v, i) => Math.abs(v - (now[i] ?? 0)) <= 1)) return;
+  view.dispatch({ effects: setAlignPads.of(next) });
+}
+
 /** The document position at the match point of a leader scrolled to `top`. */
 function leaderPos(from: panes.Leaf, top: number, mp: number, doc: { lines: number; line(n: number): { from: number } }): number {
   if (panes.drawn(from) === "source") {
@@ -480,13 +584,10 @@ function leaderPos(from: panes.Leaf, top: number, mp: number, doc: { lines: numb
   return doc.line(Math.max(1, Math.min(lineNo + 1, doc.lines))).from;
 }
 
-/**
- * Where a note's header begins in a list of notes. The header is drawn in the
- * gap just before the body, so the block holding the position before the body
- * is the header's — the whole-line widget, or the line both share.
- */
-function pieceTop(view: EditorView, from: number): number {
-  return view.lineBlockAt(Math.max(0, from - 1)).top;
+/** Where the header of `list`'s piece `i` begins, in the box's own pixels. */
+function pieceTop(view: EditorView, list: Span, i: number): number {
+  const pieces = list.pieces!;
+  return view.lineBlockAt(headerAt(view.state.doc, i ? pieces[i - 1].to : 0, pieces[i].from)).top;
 }
 
 /**
@@ -494,18 +595,22 @@ function pieceTop(view: EditorView, from: number): number {
  * the note it is in is highlighted there — and, when the caret moved without
  * typing, bring that note into view.
  */
-export function followCaretInNotes(leader: EditorView, scroll: boolean): void {
+function followCaretInNotes(leader: EditorView, scroll: boolean): void {
   const id = [...panestate.paneViewEntries()].find(([, v]) => v === leader)?.[0];
   if (!id) return;
   const head = leader.state.selection.main.head;
   for (const f of panes.followers(panestate.paneTree, id)) {
-    const list = notesListOf(f.id);
     const view = panestate.paneViewOf(f.id);
-    if (!list || !view) continue;
+    // Any list, empty ones too: a list anchored on the caret is empty until the
+    // caret is in a note, and has to hear that it now is.
+    if (!view || panestate.paneNarrow(f.id)?.kind !== "notes") continue;
     view.dispatch({ effects: setLeaderCaret.of(head) });
+    const list = notesListOf(f.id);
     const piece = scroll ? caretPiece(list, head) : null;
-    if (!piece || settings.followCaret === false) continue;
-    const y = clampScroll(pieceTop(view, piece.from) - matchFraction() * view.scrollDOM.clientHeight, view.scrollDOM);
+    // An aligned list is already level with the leader; scrolling it to the
+    // caret would be the one thing that breaks that.
+    if (!piece || settings.followCaret === false || f.link.mode === "aligned") continue;
+    const y = clampScroll(pieceTop(view, list!, list!.pieces!.indexOf(piece)) - matchFraction() * view.scrollDOM.clientHeight, view.scrollDOM);
     scrollFloor = { pane: "caret", until: performance.now() + SCROLL_FLOOR_MS };
     scrollWritten.set(f.id, y);
     view.scrollDOM.scrollTop = y;

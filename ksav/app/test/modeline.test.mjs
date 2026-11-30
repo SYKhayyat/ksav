@@ -73,7 +73,7 @@ export async function run() {
         check(`${JSON.stringify(scope)} × ${m.id}: allowed iff drawn`, modeline.boxRefusal(view) === null, panes.rendererOf(view) !== null);
       }
     }
-    ok("the picker offers more than today's boxes, so the grid shows what is coming", modeline.SCOPES.some((s) => views.modes().every((m) => modeline.boxRefusal({ scope: s, mode: m.id }))));
+    ok("the grid shows what is coming: some scope × mode is refused as not yet", modeline.SCOPES.some((s) => views.modes().some((m) => modeline.boxRefusal({ scope: s, mode: m.id })?.key === "view.notYet")));
   }
 
   // ------------------------------------------------------------ "this note"

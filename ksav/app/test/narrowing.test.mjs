@@ -22,6 +22,8 @@ import {
   caretPiece,
   setLeaderCaret,
   leaderCaret,
+  alignPads,
+  setAlignPads,
   narrowing,
   reaches,
   setNarrow,
@@ -287,6 +289,40 @@ export async function run() {
     const moved = lit.update({ changes: { from: 0, insert: "XX" } }).state;
     check("the leader's caret moves with text typed above it", moved.field(leaderCaret), second.from + 4);
     check("…and still picks the same note", moved.doc.sliceString(caretPiece(narrowedTo(moved), moved.field(leaderCaret)).from, caretPiece(narrowedTo(moved), moved.field(leaderCaret)).to), "שנייה");
+  }
+
+  // `under: "caret"`: the notes on the note the leader's caret is in — empty,
+  // and saying why, while the caret is in none.
+  {
+    const NEST = "גוף #הערה[חיצונית #הערה[פנימית] עוד] אמצע #הערה[אחרת] סוף.";
+    const scope = { part: "notes", under: "caret" };
+    const away = notesSpan(NEST, scope, NEST.indexOf("גוף"));
+    ok("a caret in no note is an empty list that knows why", away.empty === true && away.away === true, away);
+    ok("…and so is no caret at all", notesSpan(NEST, scope, null).away === true);
+    const inOuter = notesSpan(NEST, scope, NEST.indexOf("חיצונית") + 1);
+    check("a caret in a note: the notes on that note", inOuter.pieces.map((p) => NEST.slice(p.from, p.to)), ["פנימית"]);
+    const inOther = notesSpan(NEST, scope, NEST.indexOf("אחרת") + 1);
+    ok("a note with no notes on it is empty, but not away", inOther.empty === true && !inOther.away, inOther);
+    let st = EditorState.create({ doc: NEST, extensions: [narrowing] }).update({ effects: setNarrow.of({ notes: scope }) }).state;
+    ok("narrowed with no leader caret yet, the box is away", narrowedTo(st).away === true);
+    st = st.update({ effects: setLeaderCaret.of(NEST.indexOf("חיצונית") + 1) }).state;
+    check("the leader's caret arriving opens the list", narrowedTo(st).pieces.length, 1);
+
+    // The pads that line an aligned list up: drawn on the headers, cleared
+    // when the narrowing changes.
+    const heads = (state) => {
+      const out = [];
+      for (const d of state.facet(EditorView.decorations)) {
+        if (typeof d === "function") continue;
+        for (const it = d.iter(); it.value; it.next()) if (it.value.spec.widget?.label !== undefined) out.push(it.value.spec.widget.pad);
+      }
+      return out;
+    };
+    check("no pads until something measures", heads(st), [0]);
+    const padded = st.update({ effects: setAlignPads.of([37]) }).state;
+    check("a pad is drawn on its header", heads(padded), [37]);
+    check("…and kept through an edit", padded.update({ changes: { from: 0, insert: "X" } }).state.field(alignPads), [37]);
+    check("…and dropped when the narrowing changes", padded.update({ effects: setNarrow.of({ notes: { part: "notes" } }) }).state.field(alignPads), []);
   }
 }
 }

@@ -1,0 +1,317 @@
+//! What each engine does with each thing a document can say (`BACKENDS.md` §2).
+//!
+//! One table, [`support`], keyed by engine and [`Feature`]. A feature is a
+//! piece of the model's own vocabulary: a node kind, a mark, a list kind, a
+//! placement, an escape block's engine. Each engine prints it as asked
+//! ([`Support::Native`]), prints it differently and says how
+//! ([`Support::Approximate`]), or cannot print it ([`Support::Refused`]).
+//!
+//! [`Report`] is the table read over one document: every use of a feature the
+//! engine does not print natively, with where it is. It is what the
+//! compatibility report in the document settings shows, and what `ksav report`
+//! prints.
+//!
+//! # Holding the table to the emitters
+//!
+//! Only the Typst emitter exists so far, and `tests/capability.rs` holds it to
+//! the Typst column: every template's features are native on Typst except
+//! another engine's escape blocks, which print nothing. The LaTeX and ConTeXt
+//! columns are what the spike (`decisions/2026-11-30-backends-spike.md`)
+//! established and what steps 3 and 8 build against; each emitter's test holds
+//! it to its column when it lands.
+
+use super::{BlockKind, Engine, Flow, Inline, ListKind, Mark, Placement, RawWhy, Span, Value};
+
+/// One thing a document can ask an engine for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Feature {
+    Paragraph,
+    Heading,
+    List(ListKind),
+    Mark(Mark),
+    /// A typed quotation mark, shaped by the language.
+    Quote,
+    Note,
+    /// A note written inside another note's text.
+    NestedNote,
+    /// A channel declared with this placement, or with none (the default).
+    Channel(Option<Placement>),
+    /// A region declared with this placement, or with none.
+    Region(Option<Placement>),
+    ShowRegion,
+    Anchor,
+    Reference,
+    Image,
+    /// An escape block of this engine's source.
+    Foreign(Engine),
+    /// Typst the model could not type.
+    TypstSource,
+}
+
+/// What an engine does with a [`Feature`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Support {
+    /// Printed as asked.
+    Native,
+    /// Printed differently: the sentence says how.
+    Approximate(&'static str),
+    /// Cannot be printed: the sentence says why. Whether the document then
+    /// stops or leaves it out and lists it is the writer's choice (Q2).
+    Refused(&'static str),
+}
+
+impl Support {
+    #[must_use]
+    pub fn is_native(self) -> bool {
+        self == Support::Native
+    }
+}
+
+/// The table.
+#[must_use]
+pub fn support(engine: Engine, feature: Feature) -> Support {
+    use Engine::{Context, Latex, Typst};
+    use Feature as F;
+    use Support::{Approximate, Native, Refused};
+    match (engine, feature) {
+        (_, F::Foreign(e)) if e == engine => Native,
+        (_, F::Foreign(Latex)) => Refused("LaTeX source: only LaTeX prints it"),
+        (_, F::Foreign(Context)) => Refused("ConTeXt source: only ConTeXt prints it"),
+        // Unreachable through a document: Typst has no escape block, because
+        // Typst in a body is the body. Kept total for the table's sake.
+        (_, F::Foreign(Typst)) => Refused("Typst source: only Typst prints it"),
+
+        (Typst, _) => Native,
+
+        (_, F::TypstSource) => Refused("Typst source the model could not read as a Ksav command"),
+
+        (_, F::Channel(Some(Placement::Top)) | F::Region(Some(Placement::Top))) => {
+            Approximate("a band above the text is set at the page foot, as a series of its own")
+        }
+        (_, F::Region(_)) => Approximate(
+            "its notes are collected and printed where it is shown, not in a frame of its own",
+        ),
+        (Latex | Context, _) => Native,
+    }
+}
+
+/// One feature used where an engine does not print it natively.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Gap {
+    pub feature: Feature,
+    pub support: Support,
+    /// The top-level block it is in. Inline nodes carry no span of their own.
+    pub span: Span,
+    /// What it is, when the feature alone does not say: the command an
+    /// unread call is to, or the kind of Typst code.
+    pub detail: Option<String>,
+}
+
+/// A document's features, read against one engine.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Report {
+    pub engine: Engine,
+    pub gaps: Vec<Gap>,
+}
+
+impl Report {
+    #[must_use]
+    pub fn of(body: &Flow, engine: Engine) -> Report {
+        let mut gaps = Vec::new();
+        for (feature, span, detail) in uses(body) {
+            let support = support(engine, feature);
+            if !support.is_native() {
+                gaps.push(Gap {
+                    feature,
+                    support,
+                    span,
+                    detail,
+                });
+            }
+        }
+        Report { engine, gaps }
+    }
+
+    /// Does the engine print everything the document asks for, as asked?
+    #[must_use]
+    pub fn is_clean(&self) -> bool {
+        self.gaps.is_empty()
+    }
+
+    pub fn refused(&self) -> impl Iterator<Item = &Gap> {
+        self.gaps
+            .iter()
+            .filter(|g| matches!(g.support, Support::Refused(_)))
+    }
+}
+
+/// The engines that refuse nothing in this document. Approximations do not
+/// make a document unportable; they are listed, not refused.
+#[must_use]
+pub fn portable(body: &Flow) -> Vec<Engine> {
+    let used = uses(body);
+    Engine::ALL
+        .iter()
+        .copied()
+        .filter(|&e| {
+            used.iter()
+                .all(|(f, _, _)| !matches!(support(e, *f), Support::Refused(_)))
+        })
+        .collect()
+}
+
+/// Every feature a body uses, in order, with the top-level block it is in.
+#[must_use]
+pub fn uses(body: &Flow) -> Vec<(Feature, Span, Option<String>)> {
+    let mut walk = Walk {
+        out: Vec::new(),
+        span: Span::default(),
+        notes: 0,
+    };
+    for block in &body.blocks {
+        walk.span = block.span;
+        walk.block(&block.kind);
+    }
+    walk.out
+}
+
+struct Walk {
+    out: Vec<(Feature, Span, Option<String>)>,
+    span: Span,
+    /// How many notes deep the walk is.
+    notes: usize,
+}
+
+impl Walk {
+    fn add(&mut self, feature: Feature, detail: Option<String>) {
+        self.out.push((feature, self.span, detail));
+    }
+
+    fn flow(&mut self, flow: &Flow) {
+        for block in &flow.blocks {
+            self.block(&block.kind);
+        }
+    }
+
+    fn block(&mut self, kind: &BlockKind) {
+        match kind {
+            BlockKind::Paragraph(inlines) => {
+                self.add(Feature::Paragraph, None);
+                self.inlines(inlines);
+            }
+            BlockKind::Heading(h) => {
+                self.add(Feature::Heading, None);
+                self.options(&h.options);
+                self.inlines(&h.body);
+            }
+            BlockKind::List(l) => {
+                self.add(Feature::List(l.kind), None);
+                self.options(&l.options);
+                l.items.iter().for_each(|item| self.flow(item));
+            }
+            BlockKind::Channel(d) => {
+                self.add(Feature::Channel(d.placement), Some(d.name.clone()));
+                self.options(&d.options);
+            }
+            BlockKind::Region(d) => {
+                self.add(Feature::Region(d.placement), Some(d.name.clone()));
+                self.options(&d.options);
+            }
+            BlockKind::ShowRegion(s) => {
+                self.add(Feature::ShowRegion, Some(s.name.clone()));
+                self.options(&s.options);
+            }
+            BlockKind::Raw(raw) => self.add(Feature::TypstSource, Some(describe(&raw.why))),
+        }
+    }
+
+    fn inlines(&mut self, inlines: &[Inline]) {
+        for inline in inlines {
+            match inline {
+                Inline::Text(_) | Inline::Space | Inline::Comment(_) => {}
+                Inline::Quote { .. } => self.add(Feature::Quote, None),
+                Inline::Marked(m) => {
+                    self.add(Feature::Mark(m.mark), None);
+                    self.options(&m.options);
+                    self.inlines(&m.body);
+                }
+                Inline::Note(n) => {
+                    let nested = self.notes > 0;
+                    self.add(
+                        if nested {
+                            Feature::NestedNote
+                        } else {
+                            Feature::Note
+                        },
+                        None,
+                    );
+                    self.options(&n.options);
+                    self.notes += 1;
+                    self.flow(&n.body);
+                    self.notes -= 1;
+                }
+                Inline::Anchor(a) => self.add(Feature::Anchor, Some(a.name.clone())),
+                Inline::Reference(r) => self.add(Feature::Reference, Some(r.name.clone())),
+                Inline::Image(i) => {
+                    self.add(Feature::Image, Some(i.asset.clone()));
+                    self.options(&i.options);
+                }
+                Inline::Foreign(f) => self.add(Feature::Foreign(f.engine), None),
+                Inline::Raw(raw) => self.add(Feature::TypstSource, Some(describe(&raw.why))),
+            }
+        }
+    }
+
+    fn options(&mut self, options: &[super::Opt]) {
+        for opt in options {
+            self.value(&opt.value);
+        }
+    }
+
+    fn value(&mut self, value: &Value) {
+        match value {
+            Value::Content(flow) => self.flow(flow),
+            Value::List(items) => items.iter().for_each(|v| self.value(v)),
+            Value::Map(pairs) => pairs.iter().for_each(|(_, v)| self.value(v)),
+            _ => {}
+        }
+    }
+}
+
+/// What a piece of unread Typst is, in a few words.
+#[must_use]
+pub fn describe(why: &RawWhy) -> String {
+    match why {
+        RawWhy::Markup(what) => format!("Typst markup: {what}"),
+        RawWhy::Code(what) => format!("Typst code: {what}"),
+        RawWhy::Command(name) => format!("#{name}, a command the model does not read yet"),
+        RawWhy::Rebound(name) => format!("#{name}, redefined in this document"),
+        RawWhy::Argument { command, what } => format!("#{command}: {what}"),
+        RawWhy::Syntax => "a body Typst cannot parse".to_string(),
+        RawWhy::Measured => "a body the engine measures as written".to_string(),
+    }
+}
+
+impl std::fmt::Display for Feature {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Feature::Paragraph => write!(f, "paragraph"),
+            Feature::Heading => write!(f, "heading"),
+            Feature::List(k) => write!(f, "list (#{})", k.command()),
+            Feature::Mark(m) => write!(f, "#{}", m.command()),
+            Feature::Quote => write!(f, "quotation mark"),
+            Feature::Note => write!(f, "note"),
+            Feature::NestedNote => write!(f, "note inside a note"),
+            Feature::Channel(None) => write!(f, "channel"),
+            Feature::Channel(Some(p)) => write!(f, "channel placed {}", p.hebrew()),
+            Feature::Region(None) => write!(f, "region"),
+            Feature::Region(Some(p)) => write!(f, "region placed {}", p.hebrew()),
+            Feature::ShowRegion => write!(f, "region shown"),
+            Feature::Anchor => write!(f, "anchor"),
+            Feature::Reference => write!(f, "reference"),
+            Feature::Image => write!(f, "image"),
+            Feature::Foreign(e) => write!(f, "{} escape block", e.name()),
+            Feature::TypstSource => write!(f, "Typst source"),
+        }
+    }
+}

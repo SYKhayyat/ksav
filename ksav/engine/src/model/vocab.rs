@@ -11,7 +11,7 @@ use std::sync::OnceLock;
 
 use typst::syntax::ast;
 
-use super::{ListKind, Mark, Placement};
+use super::{Engine, ListKind, Mark, Placement};
 
 /// What a command lowers to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,6 +28,8 @@ pub enum Entry {
     Anchor,
     Reference,
     Image,
+    /// An escape block: that engine's source, verbatim.
+    Foreign(Engine),
 }
 
 /// Every command the model types, by its Hebrew name.
@@ -57,6 +59,8 @@ pub const COMMANDS: &[(&str, Entry)] = &[
     ("סמן", Entry::Anchor),
     ("הפניה", Entry::Reference),
     ("תמונה", Entry::Image),
+    ("לטך", Entry::Foreign(Engine::Latex)),
+    ("קונטקסט", Entry::Foreign(Engine::Context)),
 ];
 
 /// The heading command that takes its level as an argument.
@@ -81,6 +85,18 @@ impl Mark {
             .iter()
             .find(|(_, e)| *e == Entry::Mark(self))
             .map_or("", |(name, _)| name)
+    }
+}
+
+impl Engine {
+    /// The escape-block command for this engine's source, if it has one.
+    /// Typst has none: Typst in a body is the body.
+    #[must_use]
+    pub fn command(self) -> Option<&'static str> {
+        COMMANDS
+            .iter()
+            .find(|(_, e)| *e == Entry::Foreign(self))
+            .map(|(name, _)| *name)
     }
 }
 

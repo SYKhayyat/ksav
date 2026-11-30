@@ -481,6 +481,8 @@ fn either_spelling_is_one_node() {
             "#img(\"a.png\", width: 40%)",
             "#תמונה(\"a.png\", רוחב: 40%)",
         ),
+        ("#latex(\"\\\\x\")", "#לטך(`\\x`)"),
+        ("#ConTeXt[```\\x```]", "#קונטקסט(\"\\\\x\")"),
     ] {
         let (en, he) = (model::lower(english), model::lower(hebrew));
         assert!(
@@ -1800,4 +1802,74 @@ fn a_mark_holds_what_is_inside_it() {
             ],
         })]
     );
+}
+
+// ------------------------------------------------------------- escape blocks
+
+/// An escape block is another engine's source, read as that engine is to read
+/// it — and on Typst it prints nothing, so the page is the page without it.
+#[test]
+fn an_escape_block_is_the_other_engines_source() {
+    use ksav_engine::model::{Engine, Foreign};
+    let foreign = |body: &str| -> Vec<Foreign> {
+        paragraph(&reads_back(body, body))
+            .iter()
+            .filter_map(|i| match i {
+                Inline::Foreign(f) => Some(f.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    for (body, engine, source) in [
+        (
+            "x #לטך(\"\\\\footnoteB{a}\") y",
+            Engine::Latex,
+            "\\footnoteB{a}",
+        ),
+        ("x #latex(`\\hfill`) y", Engine::Latex, "\\hfill"),
+        (
+            "#לטך(```latex\n  \\begin{pairs}\n  \\end{pairs}\n  ```)",
+            Engine::Latex,
+            "\\begin{pairs}\n\\end{pairs}",
+        ),
+        (
+            "#קונטקסט[ ```\\note[b1]``` ]",
+            Engine::Context,
+            "\\note[b1]",
+        ),
+    ] {
+        assert_eq!(
+            foreign(body),
+            vec![Foreign {
+                engine,
+                source: source.to_string()
+            }],
+            "{body}"
+        );
+        let cfg = DocConfig::default();
+        same_pages(body, &format!("טקסט {body} טקסט"), &cfg, &Assets::default());
+        let census = Census::of(&model::lower(body));
+        assert_eq!(census.raw_nodes(), 0, "{body}: {:?}", census.raw);
+    }
+}
+
+/// Markup is not source: `[\x]` would reach the other engine as `x`. The model
+/// keeps it unread, and Typst stops on it rather than printing nothing.
+#[test]
+fn an_escape_block_of_markup_is_refused() {
+    for body in [
+        "#לטך[\\textbf{x}]",
+        "#latex(\"a\", \"b\")",
+        "#לטך(מקור: \"x\")",
+    ] {
+        let flow = model::lower(body);
+        assert_eq!(Census::of(&flow).raw_nodes(), 1, "{body} was typed");
+    }
+    assert!(try_pages(
+        "#לטך[\\textbf{x}]",
+        &DocConfig::default(),
+        &Assets::default()
+    )
+    .is_none());
+    assert!(try_pages("#לטך[*x*]", &DocConfig::default(), &Assets::default()).is_none());
 }

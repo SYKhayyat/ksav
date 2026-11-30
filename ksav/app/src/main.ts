@@ -736,9 +736,9 @@ function columnStepFor(id: string): string {
 //
 // The page view survived, because it is a different question wearing the same
 // word: how one pane is *drawn*, not how the window is divided. It is
-// `settings.pageView` and `applyPageView` now, and it sits in the arrangement
-// picker beside the arrangements because from a writer's side it is the same
-// kind of choice.
+// `settings.pageView` and `applyPageView` now, and it sits in the layout picker
+// beside the layouts because from a writer's side it is the same kind of
+// choice.
 //
 // The layout chip also switched **prose mode on** as a side effect of reaching
 // page view. The margin comment was *"this seems to turn on prose mode — a side

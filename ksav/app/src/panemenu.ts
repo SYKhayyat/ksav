@@ -3,7 +3,7 @@
 // Owns: the `⋯` menu — swap by pane number, move to an edge, move to another
 // tab, save this arrangement — and the role names a list asks for.
 // Defers: the operations themselves (swap to `panedrag`, tab moves to
-// `tabstrip`, saving to `panearrangements`); the tree and its numbers to
+// `tabstrip`, saving to `layoutpicker`); the tree and its numbers to
 // `panestate`; the menu mount to `panels`.
 // Refuses: arranging anything itself. It reads the arrangement to describe it,
 // and every row is a callback into the module that owns the verb.
@@ -12,7 +12,7 @@ import * as panestate from "./panestate";
 import { PANE_ROLE_NAME } from "./panestate";
 import * as panedrag from "./panedrag";
 import * as tabstrip from "./tabstrip";
-import * as panearrangements from "./panearrangements";
+import * as layoutpicker from "./layoutpicker";
 import * as panes from "./panes";
 import * as tabs from "./tabs";
 import * as docs from "./docs";
@@ -129,11 +129,11 @@ export function openPaneMenu(pane: panes.Leaf, at: HTMLElement) {
       "data-save-arrangement": "",
       onClick: () => {
         closeFloating();
-        voidAction("save_file", () => panearrangements.saveArrangementHere());
+        voidAction("save_file", () => layoutpicker.saveLayoutHere());
       },
     }, [
-      el("b", {}, [t("saveArrangement")]),
-      el("span", { class: "menu-desc" }, [t("saveArrangementDesc")]),
+      el("b", {}, [t("saveLayout")]),
+      el("span", { class: "menu-desc" }, [t("saveLayoutDesc")]),
     ]),
   );
 

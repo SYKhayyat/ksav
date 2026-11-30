@@ -4,7 +4,7 @@
 //
 // The pane system moved out of `main.ts` as seven modules plus the state leaf:
 // `panestate`, `paneview`, `panehost`, `panedrag`, `panescroll`, `panemenu`,
-// `panearrangements`, `tabstrip`. One fence covers all eight because they are
+// `layoutpicker`, `tabstrip`. One fence covers all eight because they are
 // one system — the split's whole design is that they read each other only
 // through `panestate` and the wiring object, and that is exactly what these
 // assertions hold:
@@ -26,7 +26,7 @@ import * as panehost from "../.tmp-test/panehost.mjs";
 import * as panedrag from "../.tmp-test/panedrag.mjs";
 import * as panescroll from "../.tmp-test/panescroll.mjs";
 import * as panemenu from "../.tmp-test/panemenu.mjs";
-import * as panearrangements from "../.tmp-test/panearrangements.mjs";
+import * as layoutpicker from "../.tmp-test/layoutpicker.mjs";
 import * as tabstrip from "../.tmp-test/tabstrip.mjs";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -57,13 +57,13 @@ export async function run() {
       "clamp01", "clampScroll", "cancelCaretFollow",
     ],
     panemenu: ["openPaneMenu"],
-    panearrangements: ["saveArrangementHere", "openArrangements", "applyPageView"],
+    layoutpicker: ["saveLayoutHere", "openLayouts", "applyPageView"],
     tabstrip: [
       "movePaneToTab", "buildTabStrip", "refreshTabStrip", "retargetPanes", "newTab",
       "openInNewTab", "newDocTab", "enterDoc", "selectTab", "closeTab", "refreshPanes",
     ],
   };
-  const mods = { panestate, paneview, panehost, panedrag, panescroll, panemenu, panearrangements, tabstrip };
+  const mods = { panestate, paneview, panehost, panedrag, panescroll, panemenu, layoutpicker, tabstrip };
   // The six state exports are `export let` bindings — asserted as *present*
   // rather than as functions; everything else on the lists is a function.
   const STATE = new Set(["paneTree", "focusedPane", "zoomedNode", "activePane", "mirroring", "forwarding"]);
@@ -122,7 +122,7 @@ export async function run() {
   // and none of them imports `./main`.
   const files = [
     "panestate.ts", "paneview.ts", "panehost.ts", "panedrag.ts",
-    "panescroll.ts", "panemenu.ts", "panearrangements.ts", "tabstrip.ts",
+    "panescroll.ts", "panemenu.ts", "layoutpicker.ts", "tabstrip.ts",
   ];
   for (const f of files) {
     notOk(`${f} does not import ./main`, src(f).includes('from "./main"'));

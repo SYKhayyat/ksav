@@ -12,6 +12,7 @@
 // as without an editor; `layoutFor` reads those facts off the text.
 
 import * as panes from "./panes";
+import type * as views from "./views";
 import { DEFAULT_CHANNEL, declaredChannels } from "./channels";
 import { notesIn, type NoteSpan } from "./notes";
 
@@ -78,9 +79,7 @@ export function plainLayout(): panes.PaneNode {
  */
 export function portable(tree: panes.PaneNode): panes.PaneNode {
   if (tree.kind === "split") return { ...tree, a: portable(tree.a), b: portable(tree.b) };
-  if (tree.view.scope.doc == null) return tree;
-  const { doc: _pinned, ...scope } = tree.view.scope;
-  return { ...tree, view: { ...tree.view, scope } };
+  return panes.docOf(tree) === null ? tree : panes.withDoc(tree, null);
 }
 
 /** The window a document opens in: the one it was saved with, or one from its text. */
@@ -98,4 +97,98 @@ export function parseLayout(text: string | null): unknown {
     // silent: a layout file someone broke by hand is a layout derived from the text.
     return null;
   }
+}
+
+// ---------------------------------------------------------------- named layouts
+//
+// A window the writer keeps under a name — "kuntres with commentary" — and
+// applies to any document. A series is named by its *role* in the document it
+// was saved from, its place in `factsOf`'s order, rather than by its name: the
+// commentary box of one sefer is the commentary box of the next one, whatever
+// that sefer calls it. A role the arriving document has no series for takes its
+// box with it.
+
+/** A box's series, as a named layout keeps them: places in the series order. */
+interface RoleScope extends Omit<views.Scope, "series"> {
+  roles?: number[];
+}
+
+/** A window kept under a name. */
+export interface NamedLayout {
+  id: string;
+  name: string;
+  /** The tree, with series by role (see above). Read back through `panes.validTree`. */
+  tree: unknown;
+  /** The document it was saved from, whose pinned notes mean something only there. */
+  from: string | null;
+}
+
+/** The series a document has boxes for, in the order roles count them. */
+function seriesOf(text: string): string[] {
+  return factsOf(notesIn(text), declaredChannels(text)).series;
+}
+
+/** Map every leaf's scope; a scope mapped to null takes its box with it. */
+function mapScopes(tree: panes.PaneNode, f: (s: views.Scope) => views.Scope | null): panes.PaneNode {
+  let t = tree;
+  for (const l of panes.leaves(tree)) {
+    const scope = f(l.view.scope);
+    t = scope ? panes.update(t, l.id, { view: { ...l.view, scope } }) : panes.closePane(t, l.id);
+  }
+  return t;
+}
+
+/** The window as it stands, kept under a name: unpinned, series by role. */
+export function named(name: string, tree: panes.PaneNode, text: string, from: string | null): NamedLayout {
+  const order = seriesOf(text);
+  const kept = mapScopes(panes.freshIds(portable(tree)), (s) => {
+    if (!s.series) return s;
+    const { series, ...rest } = s;
+    const roles = series.map((x) => order.indexOf(x)).filter((i) => i >= 0);
+    return { ...rest, roles } as views.Scope;
+  });
+  return { id: `nl${Date.now().toString(36)}`, name, tree: kept, from };
+}
+
+/**
+ * A named layout, applied to one document.
+ *
+ * Roles become that document's series; a box whose roles it has none of is
+ * closed, and a window that closes to nothing is the document's own derived
+ * one. A box pinned to a note keeps its pin only in the document the pin was
+ * made in.
+ */
+export function applied(n: NamedLayout, text: string, docId: string | null): panes.PaneNode {
+  const raw = panes.validTree(n.tree);
+  if (!raw) return layoutFor(text);
+  const order = seriesOf(text);
+  let dropped = 0;
+  const tree = mapScopes(raw, (s) => {
+    const { roles, ...rest } = s as RoleScope;
+    let scope: views.Scope = rest;
+    if (roles) {
+      const series = roles.map((i) => order[i]).filter((x): x is string => x !== undefined);
+      if (!series.length) return dropped++, null;
+      scope = { ...scope, series };
+    }
+    const pinned = scope.under !== undefined && scope.under !== "all" && scope.under !== "caret";
+    if (pinned && n.from !== docId) {
+      const { under: _pin, ...unpinned } = scope;
+      scope = unpinned;
+    }
+    return scope;
+  });
+  // Every box's role missing is no window for this document, and the last box
+  // is one `closePane` will not close.
+  if (dropped === panes.leaves(raw).length) return layoutFor(text);
+  return panes.freshIds(tree);
+}
+
+/** The named layouts settings holds, the ones this version can read. */
+export function namedLayouts(raw: unknown): NamedLayout[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(
+    (a): a is NamedLayout =>
+      !!a && typeof a === "object" && typeof (a as NamedLayout).name === "string" && typeof (a as NamedLayout).id === "string",
+  );
 }

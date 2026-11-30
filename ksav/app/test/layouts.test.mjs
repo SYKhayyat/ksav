@@ -78,4 +78,35 @@ export function run() {
     check("a layout file that is not JSON is no layout", layouts.parseLayout("{"), null);
     check("…and no file is none", layouts.parseLayout(null), null);
   }
+  {
+    // A window kept under a name, for any document.
+    const from = '#ערוץ("מקורות")\nטקסט#הערה(ערוץ: "ביאור")[גוף] ועוד#הערה[א]';
+    const n = layouts.named("three", layouts.layoutFor(from), from, "d1");
+    const kept = JSON.parse(JSON.stringify(n));
+    check("a named layout keeps its series by role, not by name", panes.leaves(kept.tree).slice(1).map((l) => l.view.scope.roles), [[0], [1], [2]]);
+    check("…and survives being stored", layouts.namedLayouts([kept, { junk: 1 }, null]).map((x) => x.name), ["three"]);
+
+    const other = 'טקסט#הערה(ערוץ: "רשי")[x] ועוד#הערה[y]';
+    const t = layouts.applied(kept, other, "d2");
+    check(
+      "applied elsewhere, each role finds that document's series",
+      boxes(t).slice(1).map(([, s]) => s.series),
+      [["רשי"], ["הערה"]],
+    );
+    ok("…a role it has no series for takes its box with it", boxes(t).length === 3);
+    ok("…and the boxes left still follow the body", followsBody(t));
+
+    // A box pinned to one note.
+    const body = panes.leaf({ scope: { part: "body" }, mode: "writer" });
+    const pin = panes.leaf({ scope: { part: "notes", under: "n7" }, mode: "writer" });
+    const p = JSON.parse(JSON.stringify(layouts.named("pin", panes.splitOf("row", body, pin), from, "d1")));
+    check("a pin holds in the document it was made in", panes.leaves(layouts.applied(p, from, "d1"))[1].view.scope.under, "n7");
+    check("…and is let go anywhere else", panes.leaves(layouts.applied(p, from, "d2"))[1].view.scope, { part: "notes" });
+
+    // Nothing left of it.
+    const lone = panes.leaf({ scope: { part: "notes", series: ["מקורות"] }, mode: "writer" });
+    const gone = JSON.parse(JSON.stringify(layouts.named("lone", lone, from, "d1")));
+    check("a layout with no box for this document is the document's own", boxes(layouts.applied(gone, other, "d2")), boxes(layouts.layoutFor(other)));
+    check("…and so is one that is not a window", boxes(layouts.applied({ ...gone, tree: 7 }, other, "d2")), boxes(layouts.layoutFor(other)));
+  }
 }

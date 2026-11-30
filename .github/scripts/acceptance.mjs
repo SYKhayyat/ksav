@@ -569,6 +569,24 @@ async function main() {
     };
   });
 
+  // The two windows the pane steps measure, as the writer's own named layouts.
+  //
+  // Ksav ships no arrangements any more: a document opens in the window its
+  // contents give, and a window worth keeping is saved under a name. So the
+  // run arrives with two saved already — written into settings before the first
+  // load, the way a writer's earlier session would have left them — and picks
+  // them from the layout picker by name, which is the path a writer takes.
+  await page.addInitScript(() => {
+    const raw = JSON.parse(localStorage.getItem("ksav.settings") ?? "{}");
+    if (!Array.isArray(raw.namedLayouts)) {
+      raw.namedLayouts = [
+        { id: "nl-sp", name: "Source and preview", from: null, tree: {"kind":"split","id":"p3","dir":"row","frac":0.5,"a":{"kind":"leaf","id":"p2","view":{"scope":{"part":"body"},"mode":"preview"},"link":{"leader":"p1","mode":"scroll"},"scrollTop":0},"b":{"kind":"leaf","id":"p1","view":{"scope":{"part":"file"},"mode":"source"},"link":{"leader":null,"mode":"unlinked"},"scrollTop":0}} },
+        { id: "nl-tp", name: "Two previews", from: null, tree: {"kind":"split","id":"p8","dir":"row","frac":0.5,"a":{"kind":"split","id":"p7","dir":"col","frac":0.5,"a":{"kind":"leaf","id":"p5","view":{"scope":{"part":"body"},"mode":"preview"},"link":{"leader":"p4","mode":"scroll"},"scrollTop":0},"b":{"kind":"leaf","id":"p6","view":{"scope":{"part":"body"},"mode":"preview"},"link":{"leader":null,"mode":"unlinked"},"scrollTop":0}},"b":{"kind":"leaf","id":"p4","view":{"scope":{"part":"file"},"mode":"source"},"link":{"leader":null,"mode":"unlinked"},"scrollTop":0}} },
+      ];
+      localStorage.setItem("ksav.settings", JSON.stringify(raw));
+    }
+  });
+
   // **After** the probes, so that this load and every reload are instrumented.
   await page.goto(url, { waitUntil: "domcontentloaded" });
 
@@ -2876,16 +2894,16 @@ async function main() {
       panes: Array.from(document.querySelectorAll(".pane")).map((p) => p.className).join(","),
     }));
     check("the window holds a source and a preview to measure", shell.source > 0 && shell.preview > 0, `the window here is ${JSON.stringify(shell)}`);
-    await clickAction("the arrangement picker", "arrangement");
-    await clickVisible("the source-and-preview arrangement", "#arrangement-list .pal-item >> nth=0");
+    await clickAction("the layout picker", "arrangement");
+    await clickVisible("the source-and-preview layout", '[data-named-layout="Source and preview"]');
     await page.waitForSelector(".preview-host .page", { timeout: 30_000 });
     await page.waitForTimeout(400);
 
     // ------------------------------------------------- 7d. two previews, one follow
     //
-    // #197. `twoPreviews` ships, and it has two `.preview-host` elements — so
-    // `followCaretInPreview`, which used to collect those hosts and return unless
-    // there was exactly one, returned on every caret move in this arrangement.
+    // #197. Two previews, one following and one not, are two `.preview-host`
+    // elements — so `followCaretInPreview`, which used to collect those hosts and
+    // return unless there was exactly one, returned on every caret move there.
     // The linked preview stopped following and nothing said so, because a preview
     // that does not scroll looks exactly like one already where it should be.
     //
@@ -2903,9 +2921,9 @@ async function main() {
       await press("Escape");
       await page.waitForTimeout(200);
 
-      await clickAction("the arrangement picker", "arrangement");
-      await page.waitForSelector('[data-arrangement="twoPreviews"]', { timeout: 10_000 });
-      await clickVisible("the two-previews arrangement", '[data-arrangement="twoPreviews"]');
+      await clickAction("the layout picker", "arrangement");
+      await page.waitForSelector('[data-named-layout="Two previews"]', { timeout: 10_000 });
+      await clickVisible("the two-previews layout", '[data-named-layout="Two previews"]');
       await page.waitForSelector(".preview-host .page", { timeout: 30_000 });
       await page.waitForTimeout(600);
 
@@ -2923,7 +2941,7 @@ async function main() {
         );
 
       const before = await readPreviews();
-      check("the two-previews arrangement is on screen", before.length === 2, JSON.stringify(before));
+      check("the two-previews window is on screen", before.length === 2, JSON.stringify(before));
       check("exactly one of them is linked", before.filter((p) => p.linked).length === 1,
         JSON.stringify(before));
 
@@ -2959,8 +2977,8 @@ async function main() {
       await page.waitForTimeout(800);
 
       // Back to the arrangement the rest of this section measures.
-      await clickAction("the arrangement picker", "arrangement");
-      await clickVisible("the source-and-preview arrangement", '[data-arrangement="sourceAndPreview"]');
+      await clickAction("the layout picker", "arrangement");
+      await clickVisible("the source-and-preview layout", '[data-named-layout="Source and preview"]');
       await page.waitForSelector(".preview-host .page", { timeout: 30_000 });
       await page.waitForTimeout(400);
     }
@@ -3118,8 +3136,8 @@ async function main() {
     await page.keyboard.insertText(sefer);
     await press("Control+Home");
     await page.waitForTimeout(400);
-    await clickAction("the arrangement picker", "arrangement");
-    await clickVisible("the source-and-preview arrangement", "#arrangement-list .pal-item >> nth=0");
+    await clickAction("the layout picker", "arrangement");
+    await clickVisible("the source-and-preview layout", '[data-named-layout="Source and preview"]');
     await page.waitForSelector(".preview-host .page", { timeout: 30_000 });
     await page.waitForTimeout(500);
 

@@ -6,7 +6,7 @@
 // Defers: state and its persistence to `panestate`; the editing lane to
 // `paneview`; drag gestures to `panedrag`; the scroll link and the printed-map
 // follow to `panescroll`; the `⋯` menu to `panemenu`; arrangements and the
-// page view to `panearrangements`; tabs to `tabstrip`.
+// page view to `layoutpicker`; tabs to `tabstrip`.
 // Refuses: remembering anything but its render helpers. State is read and
 // written through panestate's exported functions, and everything the window
 // needs of main.ts arrives as wiring callbacks rather than imports.

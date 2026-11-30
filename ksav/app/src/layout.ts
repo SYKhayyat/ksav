@@ -37,7 +37,7 @@ import { applyPreview } from "./preview";
 import { setPaneTree, setFocusedPane } from "./panestate";
 import { renderPanes } from "./panehost";
 import { retargetPanes, buildTabStrip, refreshTabStrip } from "./tabstrip";
-import { applyPageView } from "./panearrangements";
+import { applyPageView } from "./layoutpicker";
 import { nameMarks } from "./changes";
 import { offsetOf, setErrorLines } from "./errorlines";
 import { onGoToLine, onMarkLines } from "./diagview";

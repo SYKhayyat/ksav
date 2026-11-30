@@ -642,9 +642,9 @@ let caretFollowTimer = 0;
  * The preview the caret is followed in, or `null` when there is not exactly one.
  *
  * This used to be `document.querySelectorAll(".preview-host")` and a `length !== 1`
- * guard, which read as caution and was a bug: the **shipped** `twoPreviews`
- * arrangement has two preview hosts, so the guard returned on every caret move
- * and the linked preview — the one the preset exists to make follow — silently
+ * guard, which read as caution and was a bug: a window with two previews, one
+ * following and one not, has two preview hosts, so the guard returned on every
+ * caret move and the linked preview — the one that is meant to follow — silently
  * stopped following. Nothing reported it, because a preview that does not scroll
  * looks exactly like a preview that is already where it should be (#197).
  *

@@ -80,18 +80,12 @@ export interface Settings {
    */
   tabs?: unknown;
   /**
-   * Arrangements the writer built and named, beside the ones Ksav ships.
-   *
-   * `unknown` for the same reason `panes` and `tabs` are: this module is loaded
-   * before anything that knows what a pane tree is, and the reader checks the
-   * shape rather than trusting storage.
-   *
-   * Kept because an arrangement is *work*. Six shipped shapes cover the common
-   * cases and nothing covers "the one I built for learning a sugya — gemara left,
-   * my notes right, the printed page underneath". Rebuilding that by hand every
-   * session is the sort of tax that makes a writer stop using the feature.
+   * The writer's named layouts (`layouts.NamedLayout`): windows kept under a
+   * name and applied to any document, series by role. A layout is *work* —
+   * "gemara left, my notes right, the printed page underneath" — and rebuilding
+   * it by hand every session is the tax that makes a writer stop using it.
    */
-  savedArrangements?: unknown;
+  namedLayouts?: unknown;
   /**
    * Whether the outline and the notes list **float over** the document or take
    * a pane of their own.
@@ -955,7 +949,7 @@ budgetFromSettings(() => settings.compileBudgetS);
  * what this key holds.
  *
  * What is in it: keybindings, macros, custom commands, snippets,
- * `savedArrangements` (whole pane trees), and `settings.tabs` — every tab's
+ * `namedLayouts` (whole pane trees), and `settings.tabs` — every tab's
  * serialised tree, rewritten by `rememberPanes()` on every splitter drag, link
  * toggle and document switch. localStorage is about five megabytes for the whole
  * origin and it is shared with `ksav.library`, `ksav.recovery` (a full document

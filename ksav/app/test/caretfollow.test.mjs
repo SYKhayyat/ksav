@@ -2,7 +2,7 @@
 //
 // #197's fence. The bug was a DOM guard: `followCaretInPreview` collected
 // `.preview-host` elements and returned when there were not exactly one, so the
-// shipped `twoPreviews` arrangement — two preview hosts, by construction — made
+// two-preview window — two preview hosts, by construction — made
 // the linked preview silently stop following, since a preview that does not
 // scroll looks exactly like a preview that is already where it should be.
 //
@@ -41,19 +41,21 @@ export async function run() {
     check("…and it is linked", pane && panes.partners(tree, pane.id).length > 0, true);
   }
 
-  // ------------------------------------------------- 2. the shipped twoPreviews
+  // ------------------------------------------------- 2. two previews
   //
-  // The bug, as an arrangement: `twoPreviews` is pure data in `panes.ts` and it
-  // ships in ARRANGEMENTS. Its second preview is explicitly unlinked, so the
-  // answer here must not be "nothing to follow" — the whole point of the preset
-  // is one preview that follows. This assertion is the one that was red the day
-  // the guard counted DOM boxes instead of tree links.
+  // The bug, as a window: a source, a preview following it, and a second
+  // preview beneath that one, explicitly unlinked. The answer here must not be
+  // "nothing to follow" — one preview does follow. This assertion is the one
+  // that was red the day the guard counted DOM boxes instead of tree links.
   {
-    const two = panes.ARRANGEMENTS.find((a) => a.id === "twoPreviews");
-    ok("the twoPreviews arrangement ships", !!two);
-    const tree = two.build();
+    const s = panes.leaf("source");
+    const tree = panes.splitOf(
+      "row",
+      panes.splitOf("col", panes.leaf("preview", null, { link: { leader: s.id, mode: "scroll" } }), panes.leaf("preview")),
+      s,
+    );
     const pane = followedPreview(tree);
-    ok("twoPreviews still has exactly one follow target", !!pane, String(pane?.id));
+    ok("two previews still have exactly one follow target", !!pane, String(pane?.id));
     check("…and it is the linked preview, not the unlinked one", pane && panes.leaderOf(tree, pane.id) !== undefined, true);
     // The reverse: the unlinked preview is the second one in the column, and a
     // follow that ever picked it would be the same bug wearing the other hat.
@@ -70,8 +72,8 @@ export async function run() {
   {
     const only = panes.leaf("source");
     check("a tree without a preview follows nothing", followedPreview(only), null);
-    // Written as the tree's own literal shape: `splitOf` is private to
-    // `panes.ts` and the point of this case is the *data*, not the builder.
+    // Written as the tree's own literal shape: the point of this case is the
+    // *data*, not the builder.
     const box = (dir, a, b) => ({ kind: "split", id: `s-${dir}-${a.id ?? "x"}`, dir, frac: 0.5, a, b });
     const src = panes.leaf("source");
     const following = () => panes.leaf("preview", null, { link: { leader: src.id, mode: "scroll" } });

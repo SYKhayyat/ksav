@@ -51,7 +51,7 @@ import { openStyles } from "./stylespanel";
 import { toggleOutline, toggleNotesPane, toggleMarksPane } from "./rowlists";
 import { openReview } from "./reviewpanel";
 import { openGit } from "./gitui";
-import { openArrangements } from "./panearrangements";
+import { openLayouts } from "./layoutpicker";
 import { openHistory } from "./snapshots";
 import { openHelp } from "./help";
 import { toggleSettings } from "./settingsdrawer";
@@ -92,7 +92,7 @@ export const CHIP_RUN: Record<header.ChipId, () => void> = {
   review: openReview,
   git: openGit,
   language: () => headerWiring().setSetting("lang", getLang() === "he" ? "en" : "he"),
-  arrangement: openArrangements,
+  arrangement: openLayouts,
   theme: () => headerWiring().setSetting("theme", settings.theme === "light" ? "dark" : "light"),
   nikud: () => headerWiring().toggleNikud(),
   history: openHistory,

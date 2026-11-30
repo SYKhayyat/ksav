@@ -16,12 +16,20 @@
 // and a writer would experience that as the application forgetting where they
 // were every time they dragged a divider.
 //
-// It also replaces two chips that cycled. That is not a shape assertion, but it
-// is why the arrangements are data: a cycle is a picker with the options hidden.
 
 import { check, ok, notOk } from "./harness.mjs";
 import * as panes from "../.tmp-test/panes.mjs";
 
+
+/**
+ * A tree's structure, with the ids and the fractions left out: a box is its
+ * renderer's initial, and `!` when it scrolls with nothing. Who leads whom is
+ * left out, so the same window built from the other end is the same shape.
+ */
+function shapeOf(node, root = node) {
+  if (node.kind === "leaf") return panes.drawn(node)[0] + (panes.partners(root, node.id).length ? "" : "!");
+  return `(${node.dir}${shapeOf(node.a, root)}${shapeOf(node.b, root)})`;
+}
 
 /** A source, and a preview following it: the two-box window the tests are written around. */
 function pair() {
@@ -36,9 +44,8 @@ export async function run() {
 
   {
     const t = pair();
-    check("the fixture is a source beside a preview", panes.shapeOf(t), "(rowps)");
+    check("the fixture is a source beside a preview", shapeOf(t), "(rowps)");
     check("which is two panes", panes.leaves(t).length, 2);
-    check("and it is a shipped arrangement", panes.arrangementOf(t), "sourceAndPreview");
   }
 
   // ------------------------------------------------------------ splitting
@@ -222,49 +229,6 @@ export async function run() {
     check("…and the link is carried to the new names", fp.link.leader, fs.id);
   }
 
-  // ------------------------------------------------------------ arrangements
-
-  {
-    // Data, not a cycle. Each is a function so that two writers picking the same
-    // arrangement do not end up sharing pane ids.
-    ok("there are several to pick from", panes.ARRANGEMENTS.length >= 5);
-    const ids = panes.ARRANGEMENTS.map((a) => a.id);
-    check("…each named once", ids.filter((id, i) => ids.indexOf(id) !== i), []);
-    for (const a of panes.ARRANGEMENTS) {
-      const t = a.build();
-      ok(`${a.id} builds panes`, panes.leaves(t).length >= 1);
-      check(`${a.id} recognises itself`, panes.arrangementOf(t), a.id);
-      // Two calls must not share ids, or closing a pane in one window would
-      // close a pane in another.
-      const again = a.build();
-      check(`${a.id} builds fresh ids each time`, panes.leaves(t)[0].id === panes.leaves(again)[0].id, false);
-    }
-  }
-
-  {
-    // The one the margins asked for by name. The second source is unlinked,
-    // because looking somewhere else is the entire reason to open it.
-    const t = panes.ARRANGEMENTS.find((a) => a.id === "twoSources").build();
-    const sources = panes.leaves(t).filter((l) => panes.drawn(l) === "source");
-    check("two source panes", sources.length, 2);
-    check("…and the second scrolls on its own", sources[1].link.mode, "unlinked");
-  }
-
-  {
-    const t = panes.ARRANGEMENTS.find((a) => a.id === "twoPreviews").build();
-    check("two previews of one document", panes.leaves(t).filter((l) => panes.drawn(l) === "preview").length, 2);
-  }
-
-  {
-    // A tree a writer built by hand is recognised if it happens to match, and
-    // stops being recognised the moment they change it — so the picker never
-    // claims they are in something they are not.
-    const t = pair();
-    check("a shipped arrangement is named", panes.arrangementOf(t), "sourceAndPreview");
-    const altered = panes.split(t, panes.leaves(t)[1].id, "col", panes.leaf("preview"));
-    check("…and an altered one is not", panes.arrangementOf(altered), null);
-  }
-
   // ------------------------------------------------------------ swapping
   //
   // *"There is no way to swap right and left (swap panes)"*, and then, asked
@@ -289,8 +253,8 @@ export async function run() {
     ok("both of them", panes.leaves(swapped)[1] === prev);
     check(
       "swapping twice is where you started",
-      panes.shapeOf(panes.swap(swapped, prev.id, src.id)),
-      panes.shapeOf(t),
+      shapeOf(panes.swap(swapped, prev.id, src.id)),
+      shapeOf(t),
     );
   }
 
@@ -313,9 +277,8 @@ export async function run() {
   }
 
   {
-    // Geometry. A row divided 0.5, then its right half split into two rows: the
-    // arrangement `twoPreviews` is, and the one where "which pane is on my
-    // right" has more than one candidate.
+    // Geometry. A row divided 0.5, then its right half split into two rows:
+    // the window where "which pane is on my right" has more than one candidate.
     let t = panes.leaf("source");
     const src = t.id;
     t = panes.split(t, src, "row", panes.leaf("preview")); // source | preview
@@ -368,10 +331,10 @@ export async function run() {
     const a = panes.leaf("source");
     const t1 = panes.split(a, a.id, "row", panes.leaf("preview"));
     const t2 = panes.resize(t1, t1.id, 0.8);
-    check("moving a divider does not change the shape", panes.shapeOf(t2), panes.shapeOf(t1));
+    check("moving a divider does not change the shape", shapeOf(t2), shapeOf(t1));
     const b = panes.leaves(t1)[1];
     const linked = panes.follow(t1, b.id, a.id, "scroll").tree;
-    notOk("linking does", panes.shapeOf(linked) === panes.shapeOf(t1));
+    notOk("linking does", shapeOf(linked) === shapeOf(t1));
   }
 
   // ------------------------------------------------------- zooming a region

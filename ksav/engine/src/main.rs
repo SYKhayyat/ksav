@@ -1,7 +1,7 @@
 //! Ksav CLI — compile a `.ksav` Hebrew document to PDF + SVG.
 //!
 //! Usage:
-//!   ksav <input.ksav> [output_dir]
+//!   ksav <input.ksav> [output_dir] [--engine typst|latex] [--source] [--omit-refused]
 //!   ksav report <input.ksav> [--engine typst|latex|context]
 //!
 //! Writes `<name>.pdf` and `<name>.page-N.svg` into the output dir
@@ -24,7 +24,7 @@ fn usage(to: &mut dyn Write) {
     let _ = writeln!(to, "usage:");
     let _ = writeln!(
         to,
-        "  ksav <input.ksav> [output_dir]   compile to PDF + SVG"
+        "  ksav <input.ksav> [output_dir] [--engine E] [--source] [--omit-refused]\n                                   compile to PDF + SVG; with E=latex, to PDF\n                                   through LuaLaTeX, or to .tex + ksav.sty (--source);\n                                   --omit-refused leaves out what LaTeX\n                                   cannot print instead of stopping"
     );
     let _ = writeln!(
         to,
@@ -68,6 +68,39 @@ fn main() -> ExitCode {
         let addr = args.get(2).map(String::as_str).unwrap_or("127.0.0.1:7878");
         ksav_engine::server::serve(addr);
         return ExitCode::SUCCESS;
+    }
+
+    // `--engine E` and `--source` may stand anywhere; what is left is the
+    // input and the output directory, read as before.
+    let mut engine = ksav_engine::model::Engine::Typst;
+    let mut source_only = false;
+    let mut refused = ksav_engine::model::latex::Refused::Stop;
+    let mut rest = vec![args[0].clone()];
+    let mut it = args[1..].iter();
+    while let Some(arg) = it.next() {
+        if let Some(name) = arg
+            .strip_prefix("--engine=")
+            .or_else(|| (arg == "--engine").then(|| it.next().map_or("", String::as_str)))
+        {
+            match ksav_engine::model::Engine::read(name) {
+                Some(e) => engine = e,
+                None => {
+                    eprintln!("error: unknown engine {name:?}; one of typst, latex, context");
+                    return ExitCode::from(2);
+                }
+            }
+        } else if arg == "--source" {
+            source_only = true;
+        } else if arg == "--omit-refused" {
+            refused = ksav_engine::model::latex::Refused::Omit;
+        } else {
+            rest.push(arg.clone());
+        }
+    }
+    let args = rest;
+    if args.len() < 2 {
+        usage(&mut std::io::stderr());
+        return ExitCode::from(2);
     }
 
     let input = PathBuf::from(&args[1]);
@@ -147,6 +180,21 @@ fn main() -> ExitCode {
     // reach anything else on the disk, and the compile sits behind a timeout.
     for advice in doc.advisories() {
         eprintln!("warning: {} {advice}", input.display());
+    }
+
+    match engine {
+        ksav_engine::model::Engine::Typst if source_only => {
+            eprintln!("error: --source is for another engine's source; a .ksav is the Typst source");
+            return ExitCode::from(2);
+        }
+        ksav_engine::model::Engine::Typst => {}
+        ksav_engine::model::Engine::Latex => {
+            return latex(&input, &out_dir, stem, &doc, source_only, refused);
+        }
+        ksav_engine::model::Engine::Context => {
+            eprintln!("error: the ConTeXt writer is not built yet (BACKENDS.md §9 step 8)");
+            return ExitCode::from(2);
+        }
     }
 
     let started = std::time::Instant::now();
@@ -246,6 +294,100 @@ fn main() -> ExitCode {
     }
 }
 
+/// `ksav --engine latex`: the document written as LaTeX and built with the
+/// system's LuaLaTeX, or with `--source`, the `.tex` and `ksav.sty` written
+/// beside each other as a standalone export.
+fn latex(
+    input: &Path,
+    out_dir: &Path,
+    stem: &str,
+    file: &docfile::DocFile,
+    source_only: bool,
+    refused: ksav_engine::model::latex::Refused,
+) -> ExitCode {
+    use ksav_engine::model::{latex, Document};
+    use ksav_engine::tex;
+
+    let assets = &file.assets;
+    let doc = Document::read(&file.source(), &file.cfg, assets);
+    for gap in latex::refusals(&doc) {
+        let why = match gap.support {
+            ksav_engine::model::capability::Support::Refused(why) => why,
+            _ => continue,
+        };
+        let done = match refused {
+            latex::Refused::Stop => "refuses",
+            latex::Refused::Omit => "leaves out",
+        };
+        eprintln!("warning: {}: LaTeX {done} {}: {why}", input.display(), gap.feature);
+    }
+    if source_only {
+        let tex_path = out_dir.join(format!("{stem}.tex"));
+        let written = std::fs::write(&tex_path, latex::emit(&doc, refused))
+            .and_then(|()| std::fs::write(out_dir.join("ksav.sty"), latex::KSAV_STY));
+        for file in assets.files.iter().chain(&assets.fonts) {
+            if let Some(name) = Path::new(&file.name).file_name() {
+                if let Err(e) = std::fs::write(out_dir.join(name), file.bytes.as_slice()) {
+                    eprintln!("error: cannot write {}: {e}", file.name);
+                    return ExitCode::from(1);
+                }
+            }
+        }
+        return match written {
+            Ok(()) => {
+                println!("✓ wrote {} and ksav.sty", tex_path.display());
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("error: cannot write {}: {e}", tex_path.display());
+                ExitCode::from(1)
+            }
+        };
+    }
+    let Some(install) = tex::detect() else {
+        eprintln!("error: no lualatex on the PATH; install TeX Live, or use --source");
+        return ExitCode::from(1);
+    };
+    if !install.missing.is_empty() {
+        eprintln!(
+            "warning: this TeX installation lacks {}",
+            install.missing.join(", ")
+        );
+    }
+    let cache = std::env::temp_dir().join("ksav-tex");
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let started = std::time::Instant::now();
+    match tex::build(&doc, assets, &install, &cache, refused, &cancel) {
+        Ok(built) => {
+            let pdf_path = out_dir.join(format!("{stem}.pdf"));
+            if let Err(e) = std::fs::write(&pdf_path, &built.pdf) {
+                eprintln!("error: cannot write {}: {e}", pdf_path.display());
+                return ExitCode::from(1);
+            }
+            println!(
+                "✓ built {} with LuaLaTeX → {} ({} pass(es), {} bytes PDF) in {:.0}ms",
+                input.display(),
+                pdf_path.display(),
+                built.passes,
+                built.pdf.len(),
+                started.elapsed().as_secs_f64() * 1000.0,
+            );
+            ExitCode::SUCCESS
+        }
+        Err(tex::BuildError::Failed { errors, .. }) => {
+            for e in &errors {
+                eprintln!("{e}");
+            }
+            eprintln!("✗ LuaLaTeX stopped ({} error(s))", errors.len());
+            ExitCode::from(1)
+        }
+        Err(e) => {
+            eprintln!("✗ {e}");
+            ExitCode::from(1)
+        }
+    }
+}
+
 /// `ksav report`: the capability table read over one document
 /// (`BACKENDS.md` §2). Exits 1 when the chosen engine refuses something in it,
 /// so a build script can ask before it builds.
@@ -304,10 +446,10 @@ fn report(args: &[String]) -> ExitCode {
     let mut refused = false;
     for e in engines {
         let report = Report::of(&flow, e);
-        // Only the Typst emitter exists so far (`BACKENDS.md` §9, step 3).
+        // The ConTeXt writer is step 8 of `BACKENDS.md` §9.
         let name = match e {
-            Engine::Typst => e.name().to_string(),
-            _ => format!("{} (not built yet)", e.name()),
+            Engine::Context => format!("{} (not built yet)", e.name()),
+            _ => e.name().to_string(),
         };
         if report.is_clean() {
             println!("{name}: prints everything as written");

@@ -169,6 +169,36 @@ jobs:
           CARGO_PROFILE_BENCH_LTO: "false"
         run: node tools/gate.mjs engine --release --require
 
+  # The LaTeX engine (`BACKENDS.md` §9 step 3): the documents built with
+  # LuaLaTeX, not only written as LaTeX. TeX Live is the flake's
+  # `packages.texlive`, the set the `tex` dev shell has on a desk, and only its
+  # `bin` goes on the PATH: the Rust toolchain stays the pinned one.
+  latex:
+    name: latex
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.97.1
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./ksav/engine -> target"
+          cache-on-failure: true
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+      - uses: cachix/install-nix-action@v31
+      - name: TeX Live
+        run: |
+          nix build .#texlive --out-link "$RUNNER_TEMP/texlive"
+          echo "$RUNNER_TEMP/texlive/bin" >> "$GITHUB_PATH"
+      - name: Check
+        working-directory: ./ksav
+        env:
+          CARGO_PROFILE_RELEASE_LTO: "false"
+          CARGO_PROFILE_BENCH_LTO: "false"
+        run: node tools/gate.mjs latex --release --require
+
   # Formatting, across every Rust tree in this repository.
   #
   # The engine job has been installing `rustfmt` as a component since it was

@@ -192,6 +192,22 @@ export const CHECKS = [
     releasable: true,
     why: "The compiler, the registries and every fence written against them.",
   },
+  // The LaTeX engine's builds (`BACKENDS.md` §9 step 3). `engine-tests` runs
+  // the same file, and there its builds skip on a machine with no TeX; here
+  // `KSAV_REQUIRE_TEX` makes a skip a failure, so this check passing means
+  // LuaLaTeX built the documents. The flake's `tex` shell has the TeX.
+  {
+    id: "engine-latex",
+    group: "latex",
+    tree: "engine",
+    name: "engine builds with LuaLaTeX",
+    cwd: "engine",
+    needs: { bin: "lualatex" },
+    env: { KSAV_REQUIRE_TEX: "1" },
+    command: ["cargo", "test", "--test", "latex"],
+    releasable: true,
+    why: "A writer whose output no TeX ever ran is a writer of plausible-looking text.",
+  },
   {
     id: "engine-wasm",
     group: "engine",
@@ -387,6 +403,7 @@ export const GROUP_NOTES = {
   shell: "the desktop shell — needs WebKitGTK, which is the `desktop` dev shell",
   emacs: "the Emacs package: byte-compile, then the suite offline and live",
   wasm: "the wasm build of the engine, in the browser and on a wire",
+  latex: "the LaTeX engine's builds — needs LuaLaTeX, which is the `tex` dev shell",
 };
 
 /** The flags, so that a typo is an error rather than a quietly weaker run. */

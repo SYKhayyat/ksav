@@ -48,6 +48,8 @@ export interface DocConfig {
   para_spacing_em: number;
   first_line_indent_em: number;
   columns: number;
+  /** Number every n-th line in the margin; 0 numbers none. */
+  line_numbers: number;
   paper: string;
   /**
    * A page size in centimetres, when a named paper is not what is wanted.

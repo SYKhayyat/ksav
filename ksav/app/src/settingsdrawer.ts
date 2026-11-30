@@ -645,6 +645,7 @@ export function buildSettingsDrawer(): HTMLElement {
     numberRow("paraSpacing", "para_spacing_em", 0, 3, 0.1),
     numberRow("firstIndent", "first_line_indent_em", 0, 4, 0.25),
     numberRow("columns", "columns", 1, 3, 1),
+    numberRow("lineNumbers", "line_numbers", 0, 20, 1),
     textRow("headerText", "header", ""),
     textRow("footerText", "footer", ""),
     // > *"Header and footer content lives in the settings drawer, which makes

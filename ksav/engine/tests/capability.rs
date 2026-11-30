@@ -182,3 +182,52 @@ fn the_channel_settings_are_read_off_the_prelude() {
         assert!(own.iter().any(|o| o == name), "{name} in {own:?}");
     }
 }
+
+/// A channel's `ראש` is reported part by part: LaTeX heads a note at the
+/// page foot by its line and quotation, and says what it leaves out.
+#[test]
+fn an_entry_head_is_reported_part_by_part() {
+    let flow = model::lower(
+        "#ערוץ(\"ב\", ראש: (\"שורה\", \"ציטוט\"))\n\n\
+         #ערוץ(\"ג\", מיקום: \"סוף\", ראש: (\"עמוד\", \"ציטוט\"))\n\n\
+         #ערוץ(\"ד\", ראש: \"תווית\")\n",
+    );
+    let uses: Vec<_> = capability::uses(&flow)
+        .into_iter()
+        .map(|(f, _, _)| f)
+        .collect();
+    let head = |part, kept| Feature::EntryHead { part, kept };
+    for f in [
+        head("שורה", false),
+        head("ציטוט", false),
+        head("עמוד", true),
+        head("ציטוט", true),
+        head("תווית", false),
+    ] {
+        assert!(uses.contains(&f), "{f:?} in {uses:?}");
+    }
+    assert!(
+        !uses
+            .iter()
+            .any(|f| matches!(f, Feature::ChannelOption("ראש"))),
+        "{uses:?}"
+    );
+    let latex = Report::of(&flow, Engine::Latex);
+    let gaps: Vec<_> = latex.gaps.iter().map(|g| g.feature).collect();
+    assert!(!gaps.contains(&head("שורה", false)), "{gaps:?}");
+    assert!(!gaps.contains(&head("ציטוט", false)), "{gaps:?}");
+    assert!(gaps.contains(&head("ציטוט", true)), "{gaps:?}");
+    assert!(gaps.contains(&head("עמוד", true)), "{gaps:?}");
+    assert!(gaps.contains(&head("תווית", false)), "{gaps:?}");
+    assert!(Report::of(&flow, Engine::Typst).gaps.is_empty());
+}
+
+/// The parts are the prelude's own.
+#[test]
+fn the_entry_head_parts_are_read_off_the_prelude() {
+    let parts = capability::entry_head_parts();
+    for name in ["מספר", "תווית", "ציטוט", "עמוד", "דף", "סימן", "שורה"]
+    {
+        assert!(parts.iter().any(|p| p == name), "{name} in {parts:?}");
+    }
+}

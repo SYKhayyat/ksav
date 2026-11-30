@@ -165,6 +165,9 @@ pub struct DocConfig {
     pub first_line_indent_em: f64,
     /// Number of text columns (1 = single column).
     pub columns: u32,
+    /// Number every n-th line in the margin; 0 numbers none. A channel whose
+    /// entries are headed by their line (`ראש: "שורה"`) needs it on.
+    pub line_numbers: u32,
     /// Paper size (Typst name: "a4", "us-letter", "a5", ...).
     pub paper: String,
     /// A page size in centimetres, when a named paper is not what is wanted.
@@ -258,6 +261,7 @@ impl Default for DocConfig {
             para_spacing_em: 1.2,
             first_line_indent_em: 0.0,
             columns: 1,
+            line_numbers: 0,
             paper: "a4".to_string(),
             // A named paper, so nothing changes for a document that never asks.
             page_width_cm: None,
@@ -651,6 +655,9 @@ impl DocConfig {
         // letters; the layout succeeds and the document is unreadable.
         if let Some(c) = clamped(&mut cfg, v, "columns", 1.0, 12.0) {
             cfg.columns = c as u32;
+        }
+        if let Some(n) = clamped(&mut cfg, v, "line_numbers", 0.0, 100.0) {
+            cfg.line_numbers = n as u32;
         }
         if let Some(p) = v.get("paper").and_then(|x| x.as_str()) {
             let clean = sanitize_paper(p);

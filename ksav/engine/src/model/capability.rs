@@ -46,6 +46,13 @@ pub enum Feature {
     /// A setting of a channel, by its Hebrew name: one of the prelude's
     /// `_ch_own`, other than `טורים`, which is [`Feature::NoteColumns`].
     ChannelOption(&'static str),
+    /// One part of what heads a channel's entries (`ראש`), by its Hebrew
+    /// name, and whether the channel's notes are collected (kept for a
+    /// region) or set at the page foot.
+    EntryHead {
+        part: &'static str,
+        kept: bool,
+    },
     ShowRegion,
     Anchor,
     Reference,
@@ -173,9 +180,18 @@ pub fn support(engine: Engine, feature: Feature) -> Support {
             "only the run-in move reaches LaTeX, as reledmac's paragraph arrangement, \
              and it applies to every page rather than only to a full one",
         ),
-        (Latex, F::ChannelOption(_)) => {
-            Approximate("this channel setting is not passed to LaTeX yet")
+        (Latex, F::EntryHead { part: "מספר", .. }) => Native,
+        (Latex, F::EntryHead { part: "ציטוט" | "שורה", kept: false }) => Native,
+        (Latex, F::EntryHead { part: "תווית", .. }) => {
+            Approximate("a channel's label is not printed in LaTeX yet")
         }
+        (Latex, F::EntryHead { kept: true, .. }) => {
+            Approximate("collected notes in LaTeX are headed by their number only")
+        }
+        (Latex, F::EntryHead { .. }) => Approximate(
+            "an entry at the page foot is addressed by line or quotation in LaTeX, not by page, daf or siman",
+        ),
+        (Latex, F::ChannelOption(_)) => Approximate("this channel setting is not passed to LaTeX yet"),
         (_, F::Region(_)) => Approximate(
             "its notes are collected and printed where it is shown, not in a frame of its own",
         ),
@@ -369,6 +385,21 @@ impl Walk {
                     self.add(Feature::ChannelOption("גובה"), Some(d.name.clone()));
                 }
                 for opt in &d.options {
+                    if opt.name == "ראש" {
+                        let kept = d.region.is_some()
+                            || d.placement.is_some_and(|p| {
+                                matches!(
+                                    p,
+                                    Placement::SectionEnd
+                                        | Placement::DocumentEnd
+                                        | Placement::File
+                                )
+                            });
+                        for part in entry_head(&opt.value) {
+                            self.add(Feature::EntryHead { part, kept }, Some(d.name.clone()));
+                        }
+                        continue;
+                    }
                     if let Some(f) = channel_setting(opt) {
                         self.add(f, Some(d.name.clone()));
                     }
@@ -492,33 +523,71 @@ pub fn channel_setting(opt: &super::Opt) -> Option<Feature> {
 #[must_use]
 pub fn channel_options() -> &'static [String] {
     static OWN: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
-    OWN.get_or_init(|| {
-        use typst::syntax::ast;
-        let root = crate::lang::prelude::prelude_source().root();
-        let Some(markup) = root.cast::<ast::Markup>() else {
-            return Vec::new();
-        };
-        markup
-            .exprs()
-            .find_map(|expr| match expr {
-                ast::Expr::LetBinding(b) => match (b.kind(), b.init()) {
-                    (
-                        ast::LetBindingKind::Normal(ast::Pattern::Normal(ast::Expr::Ident(name))),
-                        Some(ast::Expr::Array(own)),
-                    ) if name.as_str() == "_ch_own" => Some(
-                        own.items()
-                            .filter_map(|item| match item {
-                                ast::ArrayItem::Pos(ast::Expr::Str(s)) => Some(s.get().to_string()),
-                                _ => None,
-                            })
-                            .collect(),
-                    ),
-                    _ => None,
-                },
+    OWN.get_or_init(|| prelude_strings("_ch_own"))
+}
+
+/// What may head a channel's entries: the prelude's `_eh_parts` and the
+/// addresses in `_xa_kinds`.
+#[must_use]
+pub fn entry_head_parts() -> &'static [String] {
+    static PARTS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    PARTS.get_or_init(|| {
+        let mut parts = prelude_strings("_eh_parts");
+        parts.extend(prelude_strings("_xa_kinds"));
+        parts
+    })
+}
+
+/// The parts a `ראש` value names, in order: one name or a list of them. A
+/// name the prelude does not take is left out; Typst refuses it itself.
+#[must_use]
+pub fn entry_head(value: &Value) -> Vec<&'static str> {
+    let names: Vec<&str> = match value {
+        Value::Str(s) => vec![s.as_str()],
+        Value::List(items) => items
+            .iter()
+            .filter_map(|v| match v {
+                Value::Str(s) => Some(s.as_str()),
                 _ => None,
             })
-            .unwrap_or_default()
-    })
+            .collect(),
+        _ => Vec::new(),
+    };
+    names
+        .into_iter()
+        .filter_map(|n| entry_head_parts().iter().find(|p| *p == n))
+        .map(String::as_str)
+        .collect()
+}
+
+/// A top-level `#let name = ("…", …)` of the prelude, as its strings.
+fn prelude_strings(name: &str) -> Vec<String> {
+    use typst::syntax::ast;
+    let root = crate::lang::prelude::prelude_source().root();
+    let Some(markup) = root.cast::<ast::Markup>() else {
+        return Vec::new();
+    };
+    markup
+        .exprs()
+        .find_map(|expr| match expr {
+            ast::Expr::LetBinding(b) => match (b.kind(), b.init()) {
+                (
+                    ast::LetBindingKind::Normal(ast::Pattern::Normal(ast::Expr::Ident(id))),
+                    Some(ast::Expr::Array(items)),
+                ) if id.as_str() == name => Some(
+                    items
+                        .items()
+                        .filter_map(|item| match item {
+                            ast::ArrayItem::Pos(ast::Expr::Str(s)) => Some(s.get().to_string()),
+                            _ => None,
+                        })
+                        .collect(),
+                ),
+                _ => None,
+            },
+            _ => None,
+        })
+        .unwrap_or_default()
 }
 
 /// What a piece of unread Typst is, in a few words.
@@ -552,6 +621,10 @@ impl std::fmt::Display for Feature {
             Feature::Channel(Some(p)) => write!(f, "channel placed {}", p.hebrew()),
             Feature::NoteColumns(n) => write!(f, "channel in {n} columns"),
             Feature::ChannelOption(name) => write!(f, "channel setting {name}"),
+            Feature::EntryHead { part, kept: false } => write!(f, "entry head {part}"),
+            Feature::EntryHead { part, kept: true } => {
+                write!(f, "entry head {part} in collected notes")
+            }
             Feature::Region(None) => write!(f, "region"),
             Feature::Region(Some(p)) => write!(f, "region placed {}", p.hebrew()),
             Feature::ShowRegion => write!(f, "region shown"),

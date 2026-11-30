@@ -783,6 +783,7 @@ export const PAGE_FIELDS = [
   "para_spacing_em",
   "first_line_indent_em",
   "columns",
+  "line_numbers",
   "paper",
   // A page size in centimetres, for the sizes no standard names — a sefer is
   // routinely printed at 17×24 or 20×27, and the only answer used to be the

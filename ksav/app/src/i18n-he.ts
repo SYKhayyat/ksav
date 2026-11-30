@@ -930,6 +930,7 @@ export const HE: Dict = {
   paraSpacing: "ריווח בין פסקאות",
   firstIndent: "הזחת שורה ראשונה",
   columns: "טורים",
+  lineNumbers: "מספור שורות: כל כמה שורות (0 = בלי)",
   paper: "גודל דף",
   hebrewNumbering: "מספור עברי (א,ב,ג)",
   headerText: "כותרת עליונה",

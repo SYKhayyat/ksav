@@ -225,12 +225,28 @@ pub fn errors(log: &str) -> Vec<String> {
     lines
         .iter()
         .enumerate()
-        .filter(|(_, l)| l.starts_with('!') || l.contains(".tex:") && l.contains(": "))
+        .filter(|(_, l)| l.starts_with('!') || file_line_error(l))
         .map(|(i, l)| match lines.get(i + 1) {
             Some(next) if next.starts_with("l.") => format!("{l} {next}"),
             _ => (*l).to_string(),
         })
         .collect()
+}
+
+/// `-file-line-error`'s `file:line: message`, in whichever file TeX was
+/// reading: the document, or an auxiliary one like reledmac's `document.1`.
+fn file_line_error(line: &str) -> bool {
+    let mut parts = line.splitn(3, ':');
+    match (parts.next(), parts.next(), parts.next()) {
+        (Some(file), Some(n), Some(rest)) => {
+            !file.is_empty()
+                && !file.contains(' ')
+                && !n.is_empty()
+                && n.bytes().all(|b| b.is_ascii_digit())
+                && rest.starts_with(' ')
+        }
+        _ => false,
+    }
 }
 
 fn job_key(files: &[(String, Cow<'_, [u8]>)]) -> u64 {

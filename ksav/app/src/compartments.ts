@@ -38,6 +38,7 @@ import { insertionAt } from "./mode";
 import { docLang } from "./insert";
 import { docTextOf } from "./spans";
 import { noteDeleteKeys } from "./notedelete";
+import { escapeBack } from "./noteflow";
 import * as commands from "./commands";
 import * as structure from "./structure";
 import { BIDI_MARKS, visibleBidiMarks } from "./bidi";
@@ -188,7 +189,7 @@ export function buildShortcutKeymap(): KeyBinding[] {
   const kb = keybindings();
   // The focused box's layers first: a key a layer binds or unbinds there is
   // decided by the box, and one no layer names falls through to the table.
-  const bindings: KeyBinding[] = [...layerKeys((id, v) => compartmentsWiring().runAction(id, v)), ...nikudKeymap(scheduleCompile)];
+  const bindings: KeyBinding[] = [...layerKeys((id, v) => compartmentsWiring().runAction(id, v)), ...nikudKeymap(scheduleCompile), escapeBack];
   // Which aliases survive is `bindings.aliasesInForce`, not a `claimed` set built
   // here: it is the same rule the settings panel needs when it warns about a
   // conflict, and two copies of it is how one of them stops matching.

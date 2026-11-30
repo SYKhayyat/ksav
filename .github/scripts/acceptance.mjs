@@ -1251,6 +1251,19 @@ async function main() {
   // A check that is right most of the time is worse than no check: this suite's
   // whole claim is that a red run means something. So the boot step waits for the
   // page the way a person does, and only the 30-second timeout can fail it.
+  //
+  // **A document opens as the derived default** (FRONTENDS §3): its body and its
+  // footnotes, both in the writer, and no preview. So the window is checked for
+  // being that first, and then the writer does what a writer who wants pages
+  // does — opens a layout with a preview in it from the picker. Every step after
+  // this one measures that window.
+  const derived = await page.evaluate(() => ({
+    panes: document.querySelectorAll(".pane").length,
+    previews: document.querySelectorAll(".preview-host").length,
+  }));
+  check("a document opens as its body and its footnotes", derived.panes === 2 && derived.previews === 0, JSON.stringify(derived));
+  await clickAction("the layout picker", "arrangement");
+  await clickVisible("the source-and-preview layout", '[data-named-layout="Source and preview"]');
   await page
     .waitForSelector(".preview-host .page", { timeout: 30_000 })
     .catch(() => {});
@@ -2885,8 +2898,8 @@ async function main() {
     await press("Control+Home");
     await page.waitForTimeout(400);
     // A window that is known to hold a linked source and preview, rather than
-    // whichever arrangement the steps before this one left standing. The first
-    // built-in is `sourceAndPreview` — preview beside source, both linked.
+    // whichever layout the steps before this one left standing: the run's own
+    // "Source and preview" — preview beside source, both linked.
     const shell = await page.evaluate(() => ({
       source: document.querySelectorAll(".source-pane").length,
       preview: document.querySelectorAll(".preview-host").length,

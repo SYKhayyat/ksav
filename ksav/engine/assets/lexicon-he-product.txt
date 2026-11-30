@@ -12,7 +12,7 @@
 # corpus layers already hold are repeated here on purpose — a product word must
 # not depend on a setting somebody else chose.
 #
-# 2735 entries, no bands (nothing here is a corpus frequency).
+# 2742 entries, no bands (nothing here is a corpus frequency).
 אבל
 אבן
 אברהם
@@ -55,6 +55,7 @@
 אחת
 אי
 איות
+איזה
 איחוד
 איטית
 איך
@@ -162,6 +163,7 @@
 בוטל
 בוטלה
 בולעת
+בונה
 בזה
 בזמן
 בחזרה
@@ -1516,6 +1518,7 @@
 למילה
 למילון
 למלא
+למנוע
 למסמך
 למסמכים
 למספר
@@ -2249,6 +2252,7 @@
 פיקסלים
 פירוש
 פירושו
+פלט
 פנוי
 פנימה
 פנימיים
@@ -2262,6 +2266,7 @@
 פעיל
 פעם
 פעמים
+פערים
 פצלו
 פקודה
 פקודות
@@ -2370,6 +2375,7 @@
 קריאות
 קשורה
 קשר
+ראו
 ראש
 ראשון
 ראשונה
@@ -2646,6 +2652,7 @@
 שניצל
 שנכרך
 שנכתב
+שנכתבו
 שנמצא
 שנעשית
 שנצטוו

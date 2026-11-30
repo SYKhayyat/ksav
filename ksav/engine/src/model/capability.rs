@@ -115,6 +115,67 @@ pub fn support(engine: Engine, feature: Feature) -> Support {
     }
 }
 
+impl Feature {
+    /// What a command of the vocabulary asks for, by how the model reads it.
+    #[must_use]
+    pub fn of_entry(hebrew: &'static str, entry: super::vocab::Entry) -> Feature {
+        use super::vocab::Entry as E;
+        match entry {
+            E::Mark(m) => Feature::Mark(m),
+            E::Heading(_) => Feature::Heading,
+            E::List(k) => Feature::List(k),
+            E::Note => Feature::Note,
+            E::Channel => Feature::Channel(None),
+            E::Region => Feature::Region(None),
+            E::ShowRegion => Feature::ShowRegion,
+            E::Anchor => Feature::Anchor,
+            E::Reference => Feature::Reference,
+            E::Image => Feature::Image,
+            E::Foreign(e) => Feature::Foreign(e),
+            E::Call => Feature::Command(hebrew),
+        }
+    }
+}
+
+/// A palette command an engine does not print as asked: what the editor's
+/// completion and palette show beside it when the document is set by that
+/// engine, read from the table so they cannot disagree with a build.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct CommandSupport {
+    /// The command's Hebrew name.
+    pub command: &'static str,
+    pub engine: Engine,
+    /// `"refused"` or `"approximate"`, as a build's report says it.
+    pub kind: &'static str,
+    pub why: &'static str,
+}
+
+/// Every palette command on every engine, where it is not native. A command
+/// the model does not read is Typst source to every other engine.
+#[must_use]
+pub fn command_support() -> Vec<CommandSupport> {
+    let mut out = Vec::new();
+    for command in crate::commands::COMMANDS {
+        let feature = super::vocab::spelled(command.he).map_or(Feature::TypstSource, |s| {
+            Feature::of_entry(s.hebrew, s.entry)
+        });
+        for &engine in Engine::ALL {
+            let (kind, why) = match support(engine, feature) {
+                Support::Native => continue,
+                Support::Approximate(why) => ("approximate", why),
+                Support::Refused(why) => ("refused", why),
+            };
+            out.push(CommandSupport {
+                command: command.he,
+                engine,
+                kind,
+                why,
+            });
+        }
+    }
+    out
+}
+
 /// One feature used where an engine does not print it natively.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Gap {

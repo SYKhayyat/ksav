@@ -12,8 +12,10 @@ import {
   editorTheme,
   proseOrRaw,
   whose,
+  commandGap,
   buildShortcutKeymap,
 } from "../.tmp-test/compartments.mjs";
+import { COMMAND_SUPPORT } from "../.tmp-test/engine.gen.mjs";
 
 // The notebook's machinery — the audit's #161 move.
 //
@@ -86,4 +88,23 @@ export async function run() {
   });
   const keys = buildShortcutKeymap();
   ok("the shortcut keymap builds to a list", Array.isArray(keys));
+
+  // ------------------------------------------------------------ engine gaps
+  {
+    // Completion dims what the document's engine cannot print as written. The
+    // table is the engine's own (`command_support` in facts), so these are
+    // checked against it rather than against a list copied here.
+    const latex = Object.entries(COMMAND_SUPPORT).filter(([, by]) => by.latex);
+    ok("LaTeX leaves some registry command unprinted", latex.length > 0);
+    const [name, by] = latex[0];
+    check("…and completion is told so, with the reason", commandGap(name, "latex"), by.latex);
+    ok("…every gap says why", latex.every(([, b]) => b.latex.why.length > 0));
+    // Typst prints every command but another engine's escape block.
+    check(
+      "Typst, the reference engine, refuses only other engines' source",
+      Object.entries(COMMAND_SUPPORT).filter(([, b]) => b.typst).map(([name]) => name).sort(),
+      ["לטך", "קונטקסט"].sort(),
+    );
+    check("a command with no entry prints", commandGap("no such command", "latex"), null);
+  }
 }

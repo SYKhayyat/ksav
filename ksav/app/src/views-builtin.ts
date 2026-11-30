@@ -80,6 +80,15 @@ export function registerBuiltins(): void {
     refuses: (s) => (s.part === "notes" ? { key: "view.marksAreTheBodys" } : s.within ? NOT_YET : null),
   });
 
+  registerMode({
+    id: "emitted",
+    name: "viewMode.emitted",
+    edits: false,
+    // What the document's engine is handed (`document.tex`, or the Typst source):
+    // read-only, of the whole body, since a build is of the whole body.
+    refuses: (s) => (s.part === "body" && !s.within ? null : NOT_YET),
+  });
+
   registerLinkMode({ id: "unlinked", name: "link.unlinked" });
   registerLinkMode({ id: "scroll", name: "link.scroll" });
   registerLinkMode({

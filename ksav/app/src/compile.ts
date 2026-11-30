@@ -7,6 +7,7 @@
 // the two never touch. A render is a convenience; a save is the writer's work.
 
 import { analyze } from "./brackets";
+import { jobStarted, jobEnded } from "./enginejob";
 import { isPanelOpen } from "./panels";
 import * as commands from "./commands";
 import { troubleSaid } from "./diagnostics";
@@ -596,9 +597,11 @@ export async function buildForExport(
 ): Promise<BuildResult | null> {
   const backend = runtime.backend;
   if (!backend) return null;
+  const by = engine ?? docConfig().engine ?? "typst";
+  jobStarted(by);
   try {
     const body = withPreamble(runtime.docText()).body;
-    return await backend.build(
+    const res = await backend.build(
       body,
       engine ? { ...docConfig(), engine } : docConfig(),
       {
@@ -607,7 +610,10 @@ export async function buildForExport(
       },
       format,
     );
+    jobEnded(by, res);
+    return res;
   } catch (e) {
+    jobEnded(by, null);
     const bad = troubleSaid(e, "compile");
     runtime.setStatus(`${t("networkError")} — ${bad.said}`, "err", bad.detail);
     return null;

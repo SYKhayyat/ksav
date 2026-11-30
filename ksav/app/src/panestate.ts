@@ -37,6 +37,7 @@ export const PANE_ROLE_NAME: Record<string, string> = {
   outline: "outlinePane",
   notes: "notesPaneRole",
   marks: "marksPane",
+  emitted: "emittedPane",
 };
 
 // ------------------------------------------------------------------- wiring

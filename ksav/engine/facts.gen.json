@@ -1568,6 +1568,1784 @@
       "deprecated": false
     }
   ],
+  "command_support": [
+    {
+      "command": "עיצוב",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "עיצוב",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "כתב_רשי",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "כתב_רשי",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "גדול",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "גדול",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "קטן",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "קטן",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "צבע",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "צבע",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "רקע",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "רקע",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "גופן_שונה",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "גופן_שונה",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "קוד",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "קוד",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "גודל_גופן",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "גודל_גופן",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "מרווח_אותיות",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "מרווח_אותיות",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "שער",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "שער",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "תת_שער",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "תת_שער",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "כותרת_בהערה",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "כותרת_בהערה",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_כותרת_בהערה",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_כותרת_בהערה",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_כותרות",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_כותרות",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_כותרת1",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_כותרת1",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_כותרת2",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_כותרת2",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_כותרת3",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_כותרת3",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_כותרת4",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_כותרת4",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_כותרת5",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_כותרת5",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_כותרת6",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_כותרת6",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_כותרת7",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_כותרת7",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_כותרת8",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_כותרת8",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_כותרת9",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_כותרת9",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "מרכז",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "מרכז",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "ימין",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "ימין",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "שמאל",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "שמאל",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "משמאל_לימין",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "משמאל_לימין",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "מימין_לשמאל",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "מימין_לשמאל",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "פריט",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "פריט",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "רשימת_הגדרות",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "רשימת_הגדרות",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_רשימות",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_רשימות",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "טבלה",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "טבלה",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "תא",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "תא",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "כותרת_תא",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "כותרת_תא",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_טבלאות",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_טבלאות",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "מיזוג",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "מיזוג",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "אזור",
+      "engine": "latex",
+      "kind": "approximate",
+      "why": "its notes are collected and printed where it is shown, not in a frame of its own"
+    },
+    {
+      "command": "אזור",
+      "engine": "context",
+      "kind": "approximate",
+      "why": "its notes are collected and printed where it is shown, not in a frame of its own"
+    },
+    {
+      "command": "הערה_על_הערה",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הערה_על_הערה",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הערה_א",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הערה_א",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הערה_ב",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הערה_ב",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הערה_ג",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הערה_ג",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הערה_בדרגה",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הערה_בדרגה",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_הערות",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_הערות",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_טקסט_הערות",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_טקסט_הערות",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_מספור",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_מספור",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "התחל_מספור",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "התחל_מספור",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "המשך_מספור",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "המשך_מספור",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "מונה",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "מונה",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_מונה",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_מונה",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הפניה_להערה",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הפניה_להערה",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "מדור_א",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "מדור_א",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "מדור_ב",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "מדור_ב",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "מדור_ג",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "מדור_ג",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "מדור_בדרגה",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "מדור_בדרגה",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הערות_מדורגות",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הערות_מדורגות",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_מדורגות",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_מדורגות",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הערתסיום",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הערתסיום",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_הערתסיום",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_הערתסיום",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הערות_בסוף",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הערות_בסוף",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_הערות_סיום",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_הערות_סיום",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הערות_בסוף_צד",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הערות_בסוף_צד",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "מדף_א",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "מדף_א",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "מדף_ב",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "מדף_ב",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "מדף_ג",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "מדף_ג",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "מדף_בדרגה",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "מדף_בדרגה",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_מדפים",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_מדפים",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הערה_זרם",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הערה_זרם",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הערת_תוכן",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הערת_תוכן",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הערת_מקור",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הערת_מקור",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_זרמים",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_זרמים",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הערה_בשם",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הערה_בשם",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "גוף_הערה",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "גוף_הערה",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "גופי_הערות",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "גופי_הערות",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "ציטוט",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "ציטוט",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הערת_צד",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הערת_צד",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "אזהרה",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "אזהרה",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הצלחה",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הצלחה",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "תיבה",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "תיבה",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "מקור",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "מקור",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "קו_מפריד",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "קו_מפריד",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_קו_מפריד",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_קו_מפריד",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "מרווח",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "מרווח",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "מעבר_עמוד",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "מעבר_עמוד",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הזחה",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הזחה",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "טורים_בלוק",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "טורים_בלוק",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "חסר",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "חסר",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "מעבר_שורה",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "מעבר_שורה",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "מעבר_פסקה",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "מעבר_פסקה",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "מעבר_טור",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "מעבר_טור",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "רווח_אופקי",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "רווח_אופקי",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "לטך",
+      "engine": "typst",
+      "kind": "refused",
+      "why": "LaTeX source: only LaTeX prints it"
+    },
+    {
+      "command": "לטך",
+      "engine": "context",
+      "kind": "refused",
+      "why": "LaTeX source: only LaTeX prints it"
+    },
+    {
+      "command": "קונטקסט",
+      "engine": "typst",
+      "kind": "refused",
+      "why": "ConTeXt source: only ConTeXt prints it"
+    },
+    {
+      "command": "קונטקסט",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "ConTeXt source: only ConTeXt prints it"
+    },
+    {
+      "command": "הגדרות_תמונה",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_תמונה",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "סימן",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "סימן",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "סעיף",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "סעיף",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "פסוק",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "פסוק",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "מראה_מקום",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "מראה_מקום",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "ציון",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "ציון",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "גמרא",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "גמרא",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "אות",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "אות",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "דיבור_המתחיל",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "דיבור_המתחיל",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "ציון_מקור",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "ציון_מקור",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "כלול",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "כלול",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "מפתח_מקורות",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "מפתח_מקורות",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "ערך",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "ערך",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "מפתח_ענינים",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "מפתח_ענינים",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "רשימת_סימונים",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "רשימת_סימונים",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_סימונים",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_סימונים",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_סימן",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_סימן",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_סעיף",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_סעיף",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_אות",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_אות",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_מראה_מקום",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_מראה_מקום",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_ציון",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_ציון",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_גמרא",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_גמרא",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_דיבור_המתחיל",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_דיבור_המתחיל",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_פסוק",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_פסוק",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_ציון_מקור",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_ציון_מקור",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_ערך",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_ערך",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_ציטוט",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_ציטוט",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_הערת_צד",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_הערת_צד",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_אזהרה",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_אזהרה",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_הצלחה",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_הצלחה",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_תיבה",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_תיבה",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_מקור",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_מקור",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_שער",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_שער",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_תת_שער",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_תת_שער",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "עם_פירוש",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "עם_פירוש",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "עם_הערות_צד",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "עם_הערות_צד",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הערת_גיליון",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הערת_גיליון",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "עם_הערות_דו_צד",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "עם_הערות_דו_צד",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הערת_ימין",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הערת_ימין",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הערת_שמאל",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הערת_שמאל",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הוספה",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הוספה",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "מחיקה",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "מחיקה",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הערת_עורך",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הערת_עורך",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_סקירה",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_סקירה",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_הוספה",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_הוספה",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_מחיקה",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_מחיקה",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_הערת_עורך",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_הערת_עורך",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "מקטע_עמוד",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "מקטע_עמוד",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "כותרת_עליונה",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "כותרת_עליונה",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "כותרת_תחתונה",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "כותרת_תחתונה",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "נוסחה",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "נוסחה",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "נוסחה_בשורה",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "נוסחה_בשורה",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_נוסחה",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_נוסחה",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "הגדרות_נוסחה_בשורה",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "הגדרות_נוסחה_בשורה",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "תוכן",
+      "engine": "latex",
+      "kind": "refused",
+      "why": "no LaTeX body for this command yet"
+    },
+    {
+      "command": "תוכן",
+      "engine": "context",
+      "kind": "refused",
+      "why": "no ConTeXt body for this command yet"
+    }
+  ],
   "notices": [
     {
       "kind": "font",

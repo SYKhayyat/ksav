@@ -746,7 +746,7 @@ One is Emacs inside Ksav; this is Ksav inside Emacs.
 - [x] **Licensed** — MIT OR Apache-2.0, with the bundled fonts' OFL/GUST notices
       shipped in the installers *and* rendered in the app. See [Licence](#licence).
 - [x] **CI, running and green** — `ci.yml` runs on every push and is green across
-      all ten jobs: the typechecker and 15,887 editor assertions across 194 files,
+      all eleven jobs: the typechecker and 15,896 editor assertions across 194 files,
       1202 tests in the engine, formatting and `clippy -D warnings`, the engine
       again on macOS **and on Windows**, a build-and-run check of the browser (wasm)
       engine, the assembled application in a real browser, the Emacs package
@@ -819,18 +819,19 @@ node tools/gate.mjs engine                  # or one part of it
 cd app && npm test -- panels spans          # the inner loop: those files, by substring
 ```
 
-The gate runs seventeen checks. A name selects them on either of two axes — the
+The gate runs eighteen checks. A name selects them on either of two axes — the
 **kind** of check, which is what CI splits jobs on, or the **tree** the check is
 about:
 
 | name | kind | what it runs |
 |---|---|---|
 | `fmt` | kind | `rustfmt`, over all three Rust trees |
-| `editor` | both | the typechecker, the linter, then 15,887 assertions across 194 files |
+| `editor` | both | the typechecker, the linter, then 15,896 assertions across 194 files |
 | `browser` | both | the same suite where the engine is inside the bundle, so its five browser halves run |
-| `engine` | both | formatting, lints, then 1265 tests across 95 binaries |
+| `engine` | both | formatting, lints, then 1282 tests across 96 binaries |
 | `shell` | both | the desktop shell: formatting, lints, the path allowlist and the Girsa desk |
 | `emacs` | both | the Emacs package: a byte-compile, then its own ERT suite offline and live |
+| `latex` | kind | the LaTeX engine's builds through LuaLaTeX, which is the `tex` dev shell |
 | `wasm` | tree | formatting; the browser engine is built and run in CI, not here |
 
 Two axes because a name that reads as "check the engine" has to check the engine:
@@ -838,7 +839,7 @@ with kind as the only axis, `fmt` and `engine` are siblings, and asking for
 `engine` runs clippy and the engine tests while skipping a one-second
 `cargo fmt -- --check` **on the same crate**.
 
-**A partial run says so.** Selecting a name is normal — CI does it in eight jobs —
+**A partial run says so.** Selecting a name is normal — CI does it in nine jobs —
 but the run ends by naming every check it did not run, because "the gate is green
 — 2 checks" is a two-check answer wearing the sentence for the whole gate.
 

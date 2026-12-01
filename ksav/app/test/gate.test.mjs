@@ -551,6 +551,12 @@ export async function run() {
     check("a desk without the library passes", verdict(skip, false), 0);
     check("…and fails when the run requires it", verdict(skip, true), 1);
     check("a real failure fails either way", [verdict(broke, false), verdict(broke, true)], [1, 1]);
+    // A check reached only through its tree is not held to `--require`: its group
+    // needs a shell this run was not asked to be in.
+    const tex = CHECKS.find((c) => c.id === "engine-latex");
+    const texSkip = [{ check: tex, ok: true, secs: 0, shown: "", unmeasured: tex.needs }];
+    check("…naming the check's group requires it", verdict(texSkip, true, ["latex"]), 1);
+    check("…reaching it by its tree alone does not", verdict(texSkip, true, ["engine"]), 0);
   }
 
   // ------------------------------------------------- a need that is not a library
@@ -757,6 +763,10 @@ export async function run() {
   let invocations = 0;
   const unrequired = [];
   const excused = [];
+  // Groups some invocation names with `--require`: `--require` holds a run only
+  // to the groups it names, so a check with a need is required somewhere only
+  // if its group is named on a requiring line.
+  const requiredGroups = new Set();
   for (const [, line] of wLines) {
     if (!line.includes(RUNNER)) continue;
     invocations += 1;
@@ -771,7 +781,10 @@ export async function run() {
     // by guessing, and a check it could not measure is a check it did not run. On
     // CI that is a broken image, not a desk with the wrong shell open, so every
     // invocation there requires what it selects (#181).
-    if (bare.split(/\s+/).includes("--require")) continue;
+    if (bare.split(/\s+/).includes("--require")) {
+      for (const g of named.length ? named : NAMES) requiredGroups.add(g);
+      continue;
+    }
     // One job is the exception, and it has to ask for the exception itself. The
     // Emacs job that runs the *offline* half on an Emacs newer than the floor
     // has no engine on purpose — the fault it was written for is one where no
@@ -798,6 +811,16 @@ export async function run() {
   );
 
   ok("the workflow calls the runner", invocations > 0);
+
+  // A check reached only by its tree is not required there (`required` in the
+  // runner), so one that needs something must be required by a job naming its
+  // group — or an engine job's `--require` would be the only thing standing for
+  // it, and that one now lets it go.
+  check(
+    "every check with a need is required by a job that names its group",
+    CHECKS.filter((c) => c.needs && !requiredGroups.has(c.group) && !excused.some(([, n]) => n.includes(c))).map((c) => c.id),
+    [],
+  );
 
   // A name in the workflow that the runner does not have selects nothing at
   // all, and a step that runs nothing exits 0. That is the failure shape G3 is

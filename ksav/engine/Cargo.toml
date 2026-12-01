@@ -22,6 +22,10 @@ typst-layout = "0.15"
 typst-pdf = "0.15"
 typst-svg = "0.15"
 typst-html = "0.15"
+# SVG images become PDF for LuaLaTeX, which cannot include SVG (already in the tree through typst-pdf).
+krilla = { version = "0.8", default-features = false, features = ["raster-images"] }
+krilla-svg = "0.8"
+usvg = "0.47"
 typst-as-lib = { version = "0.16", features = ["typst-html"] }
 ecow = "0.2"
 serde = { version = "1", features = ["derive"] }

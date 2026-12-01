@@ -1,0 +1,256 @@
+% ksav.sty — what a Ksav document needs from LuaLaTeX (BACKENDS.md §9 step 3).
+%
+% Loaded by every document Ksav writes for LaTeX, and shipped beside it in a
+% source export. Options:
+%   series={A,B,…}   the reledmac series, one per channel (A is the default)
+%   refused=stop     stop on a feature LaTeX cannot print (the default)
+%   refused=omit     leave it out, with a warning in the log
+\NeedsTeXFormat{LaTeX2e}[2022/06/01]
+\ProvidesPackage{ksav}[2026/11/30 Ksav for LuaLaTeX]
+\ExplSyntaxOn
+
+\RequirePackage{iftex}
+\RequireLuaTeX
+
+\str_new:N \g__ksav_series_str
+\str_gset:Nn \g__ksav_series_str {A}
+\bool_new:N \g__ksav_omit_bool
+\DeclareKeys[ksav]{
+  series.code = \str_gset:Nn \g__ksav_series_str {#1},
+  refused.choices:nn = {stop,omit}{
+    \bool_gset:Nn \g__ksav_omit_bool { \int_compare_p:n { \l_keys_choice_int = 2 } }
+  },
+}
+\ProcessKeyOptions[ksav]
+\clist_new:N \g__ksav_series_clist
+\clist_gset:Ne \g__ksav_series_clist {\g__ksav_series_str}
+
+% babel's basic bidi, not polyglossia's luabidi: it keeps numbers left to
+% right inside Hebrew (054-123 stays 054-123) and lays lists, counters and
+% footnotes out right to left.
+\RequirePackage{fontspec}
+\RequirePackage{enumitem} % before babel, whose layout=lists patches it
+\RequirePackage[bidi=basic,layout=lists.counters.footnotes]{babel}
+\RequirePackage{ragged2e}
+\RequirePackage{graphicx}
+\RequirePackage{xcolor}
+\RequirePackage{luacolor} % lua-ul's colours need it, loaded before
+\RequirePackage{lua-ul}
+\RequirePackage[hidelinks]{hyperref}
+\ExpandArgs{e}\PassOptionsToPackage{series={\g__ksav_series_str},noend,noeledsec}{reledmac}
+\RequirePackage{reledmac}
+
+% --- Refusals -------------------------------------------------------------
+% \ksavrefused{what}{why}: a feature the model holds and LaTeX cannot print.
+\NewDocumentCommand\ksavrefused{mm}{
+  \bool_if:NTF \g__ksav_omit_bool
+    { \PackageWarning{ksav}{left~out:~#1~(#2)} }
+    { \PackageError{ksav}{LaTeX~cannot~print~#1:~#2}
+        {Use~\string\usepackage[refused=omit]{ksav}~to~leave~it~out.} }
+}
+
+% --- Fonts ------------------------------------------------------------------
+% \ksavfontfile{family}{file}{options}: the family is that file, with
+% fontspec's options naming its other faces. Ksav writes these to
+% ksav-fonts.tex for every font it hands LuaLaTeX, so the document's font is
+% loaded by file; a family not listed is looked up by name.
+\prop_new:N \g__ksav_font_file_prop
+\prop_new:N \g__ksav_font_options_prop
+\NewDocumentCommand\ksavfontfile{mmm}{
+  \prop_gput:Nnn \g__ksav_font_file_prop {#1} {#2}
+  \prop_gput:Nnn \g__ksav_font_options_prop {#1} {#3}
+}
+\tl_new:N \l__ksav_font_file_tl
+\tl_new:N \l__ksav_font_options_tl
+\cs_new_protected:Npn \__ksav_font:n #1 {
+  \prop_get:NnNTF \g__ksav_font_file_prop {#1} \l__ksav_font_file_tl
+    {
+      \prop_get:NnN \g__ksav_font_options_prop {#1} \l__ksav_font_options_tl
+      \use:e {
+        \exp_not:N \babelfont {rm}
+          [ Ligatures=TeXOff, \exp_not:V \l__ksav_font_options_tl ]
+          { \exp_not:V \l__ksav_font_file_tl }
+      }
+    }
+    { \babelfont{rm}[Ligatures=TeXOff]{#1} }
+}
+
+% --- Setup ----------------------------------------------------------------
+\bool_new:N \l__ksav_hebnum_bool
+\bool_new:N \l__ksav_justify_bool
+\bool_set_true:N \l__ksav_justify_bool
+\dim_new:N \l__ksav_size_dim
+\dim_set:Nn \l__ksav_size_dim {11pt}
+\tl_new:N \l__ksav_leading_tl
+\tl_set:Nn \l__ksav_leading_tl {0.65em}
+\keys_define:nn {ksav/setup} {
+  lang .code:n = {
+    \str_case:nnF {#1}
+      { {en}{ \babelprovide[import,main]{english} \babelprovide[import]{hebrew} } }
+      {
+        \babelprovide[import,main]{hebrew} \babelprovide[import]{english}
+        % reledmac reads polyglossia's switch for its own RTL paths.
+        \use:c {@RTLtrue}
+      }
+  },
+  % No TeX ligatures: Typst sets -- and `` as written, and so does Ksav.
+  font .code:n = { \__ksav_font:n {#1} },
+  size .code:n = \dim_set:Nn \l__ksav_size_dim {#1},
+  leading .tl_set:N = \l__ksav_leading_tl,
+  parskip .code:n = \setlength\parskip{#1},
+  indent .code:n = \setlength\parindent{#1},
+  justify .bool_set:N = \l__ksav_justify_bool,
+  hebrewnumbering .bool_set:N = \l__ksav_hebnum_bool,
+  numbering .code:n = { \str_if_eq:nnF {#1}{true} { \setcounter{secnumdepth}{-\maxdimen} } },
+  columns .code:n = { \int_compare:nT {#1 > 1} { \AtBeginDocument{\twocolumn} } },
+}
+\NewDocumentCommand\ksavsetup{m}{ \keys_set:nn {ksav/setup}{#1} }
+
+% Typst's leading is the gap between lines; TeX's \baselineskip is the
+% distance between baselines. The gap is in em of the body size, so the size
+% is selected first.
+\cs_new_protected:Npn \__ksav_hebrew_series:n #1
+  { \cs_set:cpn {thefootnote#1} { \ksavhebrew{\value{footnote#1}} } }
+% The rule above each series starts where the text does: at the right in
+% Hebrew, at the left in English. The box takes the text's direction, so the
+% rule comes first and the fill after it.
+\cs_new_protected:Npn \__ksav_series_rule:n #1
+  {
+    \cs_set:cpn {footnoterule#1}
+      {
+        \kern -3pt
+        \hbox to \columnwidth { \vrule width .4\columnwidth height .4pt depth 0pt \hfill }
+        \kern 2.6pt
+      }
+  }
+\AtBeginDocument{
+  \fontsize{\dim_use:N \l__ksav_size_dim}{\dim_use:N \l__ksav_size_dim}
+  \selectfont
+  \fontsize{\dim_use:N \l__ksav_size_dim}
+    {\dim_eval:n {\l__ksav_size_dim + \l__ksav_leading_tl}}
+  \selectfont
+  \bool_if:NF \l__ksav_justify_bool { \RaggedRight }
+  \clist_map_function:NN \g__ksav_series_clist \__ksav_series_rule:n
+  \bool_if:NT \l__ksav_hebnum_bool {
+    \cs_set:Npn \thepage { \ksavhebrew{\value{page}} }
+    \clist_map_function:NN \g__ksav_series_clist \__ksav_hebrew_series:n
+  }
+}
+
+% --- Channels: one reledmac series each -----------------------------------
+% \ksavchannel{letter}{name}{placement}
+% A channel at the end of a section, of the document, or on a sheet of its
+% own is kept (below) and needs nothing here.
+\NewDocumentCommand\ksavchannel{mmm}{
+  \str_case:nnF {#3}
+    { {foot}{} {section}{} {end}{} {file}{} }
+    { \PackageWarning{ksav}{channel~#2:~placement~#3~is~set~at~the~foot~for~now} }
+}
+
+% --- Kept notes: regions and end notes ---------------------------------------
+% A note in a region, or in a channel placed at the end of a section or the
+% document, is not a reledmac note: reledmac's endnotes hang off numbered
+% lines. \ksavendnote{series}{bin}{text} sets the series' next number as the
+% mark and keeps the text in the bin, one bin per region and series;
+% \ksavendnotes{bin} prints what is kept and empties it. Numbers count per
+% series, in Hebrew letters under hebrewnumbering.
+\cs_new:Npn \__ksav_end_number:n #1
+  {
+    \bool_if:NTF \l__ksav_hebnum_bool
+      { \ksavhebrew{\int_use:c {g__ksav_end_#1_int}} }
+      { \int_use:c {g__ksav_end_#1_int} }
+  }
+\NewDocumentCommand\ksavendnote{mm+m}{
+  \int_if_exist:cF {g__ksav_end_#1_int} { \int_new:c {g__ksav_end_#1_int} }
+  \tl_if_exist:cF {g__ksav_bin_#2_tl} { \tl_new:c {g__ksav_bin_#2_tl} }
+  \int_gincr:c {g__ksav_end_#1_int}
+  \tl_set:Ne \l_tmpa_tl { \__ksav_end_number:n {#1} }
+  \textsuperscript{\l_tmpa_tl}
+  \tl_gput_right:ce {g__ksav_bin_#2_tl}
+    { \exp_not:N \item [ \l_tmpa_tl ] \exp_not:n {#3} }
+}
+\NewDocumentCommand\ksavendnotes{m}{
+  \tl_if_exist:cT {g__ksav_bin_#1_tl}
+    {
+      \tl_if_empty:cF {g__ksav_bin_#1_tl}
+        {
+          \begin{description}[font=\normalfont, nosep]
+            \tl_use:c {g__ksav_bin_#1_tl}
+          \end{description}
+          \tl_gclear:c {g__ksav_bin_#1_tl}
+        }
+    }
+}
+% A region on a sheet of its own starts one, with a page count of its own,
+% as a companion volume does in Typst.
+\NewDocumentCommand\ksavsheet{}{ \clearpage \setcounter{page}{1} }
+\NewDocumentCommand\ksavregiontitle{+m}{
+  \par\medskip\noindent{\small\bfseries #1}\par\nobreak\smallskip
+}
+
+% --- Quotation marks, by language ------------------------------------------
+\NewDocumentCommand\ksavlqq{}{\iflanguage{hebrew}{\symbol{"22}}{\textquotedblleft}}
+\NewDocumentCommand\ksavrqq{}{\iflanguage{hebrew}{\symbol{"22}}{\textquotedblright}}
+\NewDocumentCommand\ksavlq{}{\iflanguage{hebrew}{\symbol{"27}}{\textquoteleft}}
+\NewDocumentCommand\ksavrq{}{\iflanguage{hebrew}{\symbol{"27}}{\textquoteright}}
+
+% --- Anchors, references, images --------------------------------------------
+\NewDocumentCommand\ksavanchor{m}{\phantomsection\label{#1}}
+\NewDocumentCommand\ksavref{m}{\pageref{#1}}
+\NewDocumentCommand\ksavimage{m}{\includegraphics[width=\linewidth]{#1}}
+
+\ExplSyntaxOff
+
+% Read with the document's catcodes, so a family's spaces are spaces.
+\InputIfFileExists{ksav-fonts.tex}{}{}
+
+% --- Hebrew numerals ----------------------------------------------------------
+% \ksavhebrew{n}: n in Hebrew letters with a geresh or gershayim, as Typst's
+% "א" numbering writes it (טו, טז for 15 and 16; thousands by a letter and a
+% geresh). polyglossia's \hebrewnumeral leaves the marks out.
+\directlua{
+  ksav = ksav or {}
+  local ones = {"א","ב","ג","ד","ה","ו","ז","ח","ט"}
+  local tens = {"י","כ","ל","מ","נ","ס","ע","פ","צ"}
+  local hundreds = {"ק","ר","ש","ת"}
+  local function below1000(n)
+    local s = {}
+    local h = n // 100
+    while h > 4 do s[rawlen(s) + 1] = "ת"; h = h - 4 end
+    if h > 0 then s[rawlen(s) + 1] = hundreds[h] end
+    n = math.fmod(n, 100)
+    if n == 15 then s[rawlen(s) + 1] = "ט"; s[rawlen(s) + 1] = "ו"
+    elseif n == 16 then s[rawlen(s) + 1] = "ט"; s[rawlen(s) + 1] = "ז"
+    else
+      if n >= 10 then s[rawlen(s) + 1] = tens[n // 10] end
+      if math.fmod(n, 10) > 0 then s[rawlen(s) + 1] = ones[math.fmod(n, 10)] end
+    end
+    return s
+  end
+  function ksav.hebrew(n)
+    n = math.floor(tonumber(n) or 0)
+    if n <= 0 then return tostring(n) end
+    local out = ""
+    if n >= 1000 then
+      out = table.concat(below1000(n // 1000)) .. "׳"
+      n = math.fmod(n, 1000)
+      if n == 0 then return out end
+    end
+    local s = below1000(n)
+    if rawlen(s) == 1 then return out .. s[1] .. "׳" end
+    table.insert(s, rawlen(s), "״")
+    return out .. table.concat(s)
+  end
+}
+\newcommand\ksavhebrew[1]{\directlua{tex.sprint(ksav.hebrew(\number#1))}}
+
+% --- Lists ------------------------------------------------------------------
+\newcommand\ksav@hebrewlabel[1]{\ksavhebrew{#1}}
+\AddEnumerateCounter{\ksavhebrewlabel}{\ksav@hebrewlabel}{תתקצט}
+\newcommand\ksavhebrewlabel[1]{\expandafter\ksav@hebrewlabel\csname c@#1\endcsname}
+\newlist{ksavhebrewenumerate}{enumerate}{4}
+\setlist[ksavhebrewenumerate]{label=\ksavhebrewlabel*.}
+% A document with nothing to print (all of it left out, say) still prints one
+% page, as Typst's does: LuaLaTeX would otherwise ship an empty file.
+\AtEndDocument{\par\ifnum\c@page=\@ne\ifdim\pagegoal=\maxdimen\null\fi\fi}
+\endinput

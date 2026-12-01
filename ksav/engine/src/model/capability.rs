@@ -97,6 +97,17 @@ pub fn support(engine: Engine, feature: Feature) -> Support {
         (_, F::Channel(Some(Placement::Top)) | F::Region(Some(Placement::Top))) => {
             Approximate("a band above the text is set at the page foot, as a series of its own")
         }
+        (
+            _,
+            F::Channel(Some(
+                Placement::Side
+                | Placement::Outside
+                | Placement::Inside
+                | Placement::Right
+                | Placement::Left
+                | Placement::Body,
+            )),
+        ) => Approximate("set at the page foot, as a series of its own, for now (#269)"),
         (_, F::Region(_)) => Approximate(
             "its notes are collected and printed where it is shown, not in a frame of its own",
         ),

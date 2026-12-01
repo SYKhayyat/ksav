@@ -192,6 +192,22 @@ export const CHECKS = [
     releasable: true,
     why: "The compiler, the registries and every fence written against them.",
   },
+  // The LaTeX engine's builds (`BACKENDS.md` §9 step 3). `engine-tests` runs
+  // the same file, and there its builds skip on a machine with no TeX; here
+  // `KSAV_REQUIRE_TEX` makes a skip a failure, so this check passing means
+  // LuaLaTeX built the documents. The flake's `tex` shell has the TeX.
+  {
+    id: "engine-latex",
+    group: "latex",
+    tree: "engine",
+    name: "engine builds with LuaLaTeX",
+    cwd: "engine",
+    needs: { bin: "lualatex" },
+    env: { KSAV_REQUIRE_TEX: "1" },
+    command: ["cargo", "test", "--test", "latex"],
+    releasable: true,
+    why: "A writer whose output no TeX ever ran is a writer of plausible-looking text.",
+  },
   {
     id: "engine-wasm",
     group: "engine",
@@ -387,6 +403,7 @@ export const GROUP_NOTES = {
   shell: "the desktop shell — needs WebKitGTK, which is the `desktop` dev shell",
   emacs: "the Emacs package: byte-compile, then the suite offline and live",
   wasm: "the wasm build of the engine, in the browser and on a wire",
+  latex: "the LaTeX engine's builds — needs LuaLaTeX, which is the `tex` dev shell",
 };
 
 /** The flags, so that a typo is an error rather than a quietly weaker run. */
@@ -572,10 +589,26 @@ export function howToRun(check, names, platform = process.platform) {
  * — unless the run was asked to require it, which is what CI does, because a
  * runner without WebKitGTK is a broken runner (#181).
  */
-export function verdict(results, require) {
+export function verdict(results, require, names = []) {
   if (results.some((r) => !r.ok)) return 1;
-  if (require && results.some((r) => r.unmeasured)) return 1;
+  if (require && results.some((r) => r.unmeasured && required(r.check, names))) return 1;
   return 0;
+}
+
+/**
+ * Whether `--require` holds this run to a check: when the run named the
+ * check's group, or named nothing and is the whole gate.
+ *
+ * A check reached only through its tree is about that tree, and it runs when the
+ * machine can build it, but its group may need a shell the run was never in.
+ * `engine-latex` is about the engine and needs LuaLaTeX: the three engine jobs
+ * select it by tree and have no TeX, and requiring it there turned three
+ * platforms red over a fact about their runners. The `latex` job names the
+ * group, runs in the `tex` shell and requires it, and `gate.test` holds every
+ * check with a need to some job that names its group with `--require`.
+ */
+export function required(check, names) {
+  return !names.length || names.includes(check.group);
 }
 
 /**
@@ -769,8 +802,8 @@ function main() {
   const skipped = CHECKS.filter((c) => !chosen.includes(c));
   for (const line of summarise(results, skipped, wanted)) console.log(line);
 
-  const unmeasured = results.filter((r) => r.unmeasured);
-  const code = verdict(results, require);
+  const unmeasured = results.filter((r) => r.unmeasured && required(r.check, wanted));
+  const code = verdict(results, require, wanted);
   if (code && unmeasured.length && !results.some((r) => !r.ok)) {
     console.log(
       `\n--require: ${unmeasured.length} check(s) could not be measured in this shell,` +

@@ -153,6 +153,11 @@ pub mod services;
 pub mod source;
 pub mod spell;
 pub mod templates;
+/// Running a TeX engine on a document the model wrote (`BACKENDS.md` §7):
+/// finding it, and building out of process. Native-only: a browser tab has
+/// nothing to run.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod tex;
 
 // The HTTP server uses tiny_http (net/threads) and can't target wasm.
 #[cfg(not(target_arch = "wasm32"))]
@@ -169,6 +174,17 @@ const FONT_CASCADIA: &[u8] = include_bytes!("../assets/fonts/CascadiaMono.ttf");
 /// fails outright with "no font could be found". It is the largest thing the
 /// engine bundles (1.3 MB) and the only way `#נוסחה` can work out of the box.
 const FONT_NEWCM_MATH: &[u8] = include_bytes!("../assets/fonts/NewCMMath-Regular.otf");
+
+/// The bundled fonts, by their file names: what another engine is handed so
+/// it sets the same faces Typst does.
+pub const BUNDLED_FONTS: &[(&str, &[u8])] = &[
+    ("FrankRuhlHofshi-Regular.otf", FONT_FRANK_REG),
+    ("FrankRuhlHofshi-Bold.otf", FONT_FRANK_BOLD),
+    ("DavidLibre-Regular.ttf", FONT_DAVID_REG),
+    ("DavidLibre-Bold.ttf", FONT_DAVID_BOLD),
+    ("CascadiaMono.ttf", FONT_CASCADIA),
+    ("NewCMMath-Regular.otf", FONT_NEWCM_MATH),
+];
 
 const BAND_COMMANDS: &[&str] = &["מדף_", "pageband"];
 const BAND_CONFIG: &[&str] = &["הגדרות_מדפים", "pagebands_config"];

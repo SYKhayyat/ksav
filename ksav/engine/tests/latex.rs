@@ -579,3 +579,38 @@ fn a_document_replaces_a_body_in_an_escape_block() {
     }
     let _ = std::fs::remove_dir_all(&cache);
 }
+
+/// A channel's columns, or its run-in move, are reledmac's arrangement of
+/// its series, and LuaLaTeX sets them.
+#[test]
+fn a_channel_is_arranged_as_its_columns_say() {
+    let source = "#ערוץ(\"ב\", טורים: 2)\n\n#ערוץ(\"ג\", טורים: 3)\n\n\
+        #ערוץ(\"ד\", גלישה: (\"רצף\",))\n\n#ערוץ(\"ה\")\n\n\
+        מלים#הערה(ערוץ: \"ב\")[א]#הערה(ערוץ: \"ג\")[ב]#הערה(ערוץ: \"ד\")[ג]#הערה(ערוץ: \"ה\")[ד].\n";
+    let tex = written(source);
+    for line in [
+        "\\ksavchannel{B}{ב}{foot}{twocol}",
+        "\\ksavchannel{C}{ג}{foot}{threecol}",
+        "\\ksavchannel{D}{ד}{foot}{paragraph}",
+        "\\ksavchannel{E}{ה}{foot}{normal}",
+    ] {
+        assert!(tex.contains(line), "{line} in {tex}");
+    }
+    let Some(install) = install() else { return };
+    let cache = cache("a_channel_is_arranged_as_its_columns_say");
+    let doc = Document::read(source, &DocConfig::default(), &Assets::default());
+    match tex::build(
+        &doc,
+        &Assets::default(),
+        &install,
+        &cache,
+        &AtomicBool::new(false),
+    ) {
+        Ok(built) => assert!(built.pdf.starts_with(b"%PDF"), "not a PDF"),
+        Err(tex::BuildError::Failed { errors, .. }) => {
+            panic!("LuaLaTeX stopped:\n{}\n{tex}", errors.join("\n"))
+        }
+        Err(e) => panic!("{e}"),
+    }
+    let _ = std::fs::remove_dir_all(&cache);
+}

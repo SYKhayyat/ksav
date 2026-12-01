@@ -139,3 +139,46 @@ fn an_unknown_engine_or_choice_is_refused_out_loud() {
         .collect();
     assert_eq!(keys, [("engine", "word"), ("unprintable", "maybe")]);
 }
+
+/// A channel's settings are each a feature of their own, so a report says
+/// which ones an engine passes on: LaTeX arranges up to three columns, and
+/// says what it does with the rest instead of dropping them in silence.
+#[test]
+fn a_channel_setting_is_reported_by_name() {
+    let flow =
+        model::lower("#ערוץ(\"ב\", טורים: 2, גודל: 0.8, גובה: 3cm)\n\n#ערוץ(\"ג\", טורים: 5)\n");
+    let uses = capability::uses(&flow);
+    for f in [
+        Feature::NoteColumns(2),
+        Feature::NoteColumns(5),
+        Feature::ChannelOption("גודל"),
+        Feature::ChannelOption("גובה"),
+    ] {
+        assert!(uses.iter().any(|(u, _, _)| *u == f), "{f:?} in {uses:?}");
+    }
+    let latex = Report::of(&flow, Engine::Latex);
+    let approximate: Vec<_> = latex.gaps.iter().map(|g| g.feature).collect();
+    assert!(
+        !approximate.contains(&Feature::NoteColumns(2)),
+        "{approximate:?}"
+    );
+    assert!(
+        approximate.contains(&Feature::NoteColumns(5)),
+        "{approximate:?}"
+    );
+    assert!(
+        approximate.contains(&Feature::ChannelOption("גודל")),
+        "{approximate:?}"
+    );
+    assert_eq!(latex.refused().count(), 0);
+    assert!(Report::of(&flow, Engine::Typst).gaps.is_empty());
+}
+
+/// The names a channel takes are the prelude's own list.
+#[test]
+fn the_channel_settings_are_read_off_the_prelude() {
+    let own = capability::channel_options();
+    for name in ["טורים", "גלישה", "כותרת", "גודל", "מספור"] {
+        assert!(own.iter().any(|o| o == name), "{name} in {own:?}");
+    }
+}

@@ -14,7 +14,7 @@ import * as panes from "./panes";
 import * as runtime from "./runtime";
 import * as docs from "./docs";
 import { settings, docConfig } from "./settings";
-import { currentPages, currentPageText, pageBox } from "./preview";
+import { currentPages, currentPageText, pageBox, takeKeptPlace } from "./preview";
 import { pixelInPage } from "./jump";
 import { bodyOnScreen } from "./compile";
 import { printedPrefix, fractionAtLine, lineAtFraction, anchorFor, worthFollowing, withinBlock, interpolateAcrossLine, spotOfLine, firstInkLine, glideEase, endOfScroller } from "./scrollmap";
@@ -86,19 +86,21 @@ const SCROLL_FLOOR_MS = 150;
 /**
  * The pane whose scroll everything else is currently following.
  *
- * `wrote` narrows a floor that no pane holds — a caret-follow — to the one box
- * that follow wrote into. A caret-follow moves one box, and the floor is there
- * so that box's echo is not taken for a person; held against every box, it
- * dropped the first scroll of somebody scrolling a different box within a
- * moment of the caret moving, and an aligned list of notes stayed where it was
- * while its leader went on without it.
+ * `wrote` narrows a floor that no pane holds — a caret-follow — to the boxes
+ * that follow wrote into. The floor is there so those boxes' echoes are not
+ * taken for a person; held against every box, it dropped the first scroll of
+ * somebody scrolling a different box within a moment of the caret moving, and
+ * an aligned list of notes stayed where it was while its leader went on
+ * without it. A list rather than one id, because a caret-follow moves every
+ * preview of the caret's source (#163) and a floor naming only the last of
+ * them would let another's rounded-off echo lead.
  */
-let scrollFloor: { pane: string; until: number; wrote?: string } | null = null;
+let scrollFloor: { pane: string; until: number; wrote?: readonly string[] } | null = null;
 
 /** Whether the floor, if any, keeps `id` from leading just now. */
 function floorAgainst(id: string, now = performance.now()): boolean {
   if (!scrollFloor || scrollFloor.pane === id || now >= scrollFloor.until) return false;
-  return scrollFloor.wrote === undefined || scrollFloor.wrote === id;
+  return scrollFloor.wrote === undefined || scrollFloor.wrote.includes(id);
 }
 
 /**
@@ -142,6 +144,15 @@ export function wirePaneScroll(pane: panes.Leaf, host: HTMLElement) {
       const echo = scrollWritten.get(pane.id);
       if (echo !== undefined && Math.abs(top - echo) <= 1) {
         scrollWritten.delete(pane.id);
+        pane.scrollTop = top;
+        return;
+      }
+      // A preview holding its reader's place across a redraw: the pages above
+      // them changed and the pane was moved by exactly that much. Nobody
+      // scrolled, so nothing follows — a linked source dragged along by it
+      // would be moved by an edit made somewhere else.
+      const kept = takeKeptPlace(host);
+      if (kept !== undefined && Math.abs(top - kept) <= 1) {
         pane.scrollTop = top;
         return;
       }
@@ -338,13 +349,34 @@ const GLIDE_MS = 200;
 /** A correction this small is not worth a glide: the eye cannot see it. */
 const GLIDE_MIN = 6;
 
-let glideFrame = 0;
+/**
+ * The glide each pane is in the middle of, by pane.
+ *
+ * One frame for the whole window was one glide for the whole window: two
+ * previews of one source settle at the same moment, the second glide cancelled
+ * the first, and one preview landed where the compiler said while the other
+ * stayed on its estimate — pages apart on a long sefer, with nothing moving to
+ * say so (#163).
+ */
+const glides = new Map<string, number>();
 
-/** Stop the settle glide — somebody has taken the pane, or booked a new follow. */
-function cancelGlide() {
-  if (!glideFrame) return;
-  cancelAnimationFrame(glideFrame);
-  glideFrame = 0;
+/**
+ * Stop a settle glide — somebody has taken the pane, or booked a new follow.
+ *
+ * Every glide when no pane is named: a hand on the window, or a newer follow,
+ * outranks all of them. One pane's when it is: a pane's new glide replaces its
+ * own old one and nobody else's.
+ */
+function cancelGlide(paneId?: string) {
+  if (paneId === undefined) {
+    for (const frame of glides.values()) cancelAnimationFrame(frame);
+    glides.clear();
+    return;
+  }
+  const frame = glides.get(paneId);
+  if (frame === undefined) return;
+  cancelAnimationFrame(frame);
+  glides.delete(paneId);
 }
 
 /**
@@ -357,8 +389,8 @@ function cancelGlide() {
  * mid-settle; applied as an ease-in-out over `GLIDE_MS` it reads as the pane
  * settling beside the gesture, which is what it is.
  */
-function glideTo(paneId: string, host: HTMLElement, want: number) {
-  cancelGlide();
+export function glideTo(paneId: string, host: HTMLElement, want: number) {
+  cancelGlide(paneId);
   const from = host.scrollTop;
   const delta = want - from;
   // Already there, or a hairline: a 200ms glide for four pixels is a preview
@@ -381,10 +413,10 @@ function glideTo(paneId: string, host: HTMLElement, want: number) {
     // recognised as an echo rather than a person. Same as the single write
     // before it.
     scrollWritten.set(paneId, host.scrollTop);
-    if (k < 1) glideFrame = requestAnimationFrame(step);
-    else glideFrame = 0;
+    if (k < 1) glides.set(paneId, requestAnimationFrame(step));
+    else glides.delete(paneId);
   };
-  glideFrame = requestAnimationFrame(step);
+  glides.set(paneId, requestAnimationFrame(step));
 }
 
 /**
@@ -637,7 +669,7 @@ function followCaretInNotes(leader: EditorView, scroll: boolean): void {
     // caret would be the one thing that breaks that.
     if (!piece || settings.followCaret === false || f.link.mode === "aligned") continue;
     const y = clampScroll(pieceTop(view, list!, list!.pieces!.indexOf(piece)) - matchFraction() * view.scrollDOM.clientHeight, view.scrollDOM);
-    scrollFloor = { pane: "caret", until: performance.now() + SCROLL_FLOOR_MS, wrote: f.id };
+    scrollFloor = { pane: "caret", until: performance.now() + SCROLL_FLOOR_MS, wrote: [f.id] };
     scrollWritten.set(f.id, y);
     view.scrollDOM.scrollTop = y;
   }
@@ -659,40 +691,59 @@ export const clampScroll = (y: number, el: HTMLElement) =>
  * is safe to run on every cursor move. The exact, glyph-level answer is the
  * click-to-reveal, which is worth the layout because a click asks for it.
  *
- * Only the plain one-source-one-preview arrangement; a split window has more than
- * one of each and the scroll-floor follow already keeps those in step.
+ * Every preview that scrolls with the caret's source is moved, each to the same
+ * printed fraction in its own pixels. See `followedPreviews`.
  */
 let caretFollowTimer = 0;
 
-/**
- * The preview the caret is followed in, or `null` when there is not exactly one.
- *
- * This used to be `document.querySelectorAll(".preview-host")` and a `length !== 1`
- * guard, which read as caution and was a bug: a window with two previews, one
- * following and one not, has two preview hosts, so the guard returned on every
- * caret move and the linked preview — the one that is meant to follow — silently
- * stopped following. Nothing reported it, because a preview that does not scroll
- * looks exactly like a preview that is already where it should be (#197).
- *
- * The answer comes from the pane tree, not the DOM: a preview is *linked* or it
- * is not, and `panes` states that per leaf. Exactly one linked preview is the
- * arrangement this follow is written for; none means nothing to follow, and more
- * than one is #163's open question — two linked previews, each following its own
- * source — which this must not guess at. Returning nothing in that case keeps
- * today's behaviour rather than inventing a second one, and the guard is now
- * about the *tree's* shape instead of about how many boxes happen to be painted.
- *
- * The host is then looked up by pane id, which is the same pairing
- * `panehost.ts` writes when it renders the leaf (`pane-host-${pane.id}`).
- */
-export function followedPreview(tree: panes.PaneNode): panes.Leaf | null {
-  const linked = panes.leaves(tree).filter((l) => panes.drawn(l) === "preview" && panes.partners(tree, l.id).length > 0);
-  return linked.length === 1 ? linked[0] : null;
+/** Every box that scrolls with `id`, directly or through a chain of links, `id` included. */
+function linkGroup(tree: panes.PaneNode, id: string): Set<string> {
+  const seen = new Set([id]);
+  const queue = [id];
+  for (const at of queue) {
+    for (const p of panes.partners(tree, at)) {
+      if (!seen.has(p.id)) {
+        seen.add(p.id);
+        queue.push(p.id);
+      }
+    }
+  }
+  return seen;
 }
 
-function followedPreviewHost(): HTMLElement | null {
-  const pane = followedPreview(panestate.paneTree);
-  return pane ? document.getElementById(`pane-host-${pane.id}`) : null;
+/**
+ * The previews the caret is followed in: none, one, or several.
+ *
+ * The answer comes from the pane tree, not the DOM. A `.preview-host` count and
+ * a `length !== 1` guard read as caution and was a bug: a window with two
+ * previews, one following and one not, has two hosts, so the linked preview
+ * silently stopped following — and a preview that does not scroll looks exactly
+ * like one that is already where it should be (#197).
+ *
+ * A preview is *linked* or it is not, and `panes` states that per leaf. One
+ * linked preview is followed, as it always was. With more than one (#163) the
+ * tree alone cannot say which, but the caret can: it stands in one source pane,
+ * and the previews that scroll with *that* pane — its followers, and theirs —
+ * are previews of what is being typed. All of them follow, so two previews of
+ * one source stay in step; a preview linked to some other source keeps to its
+ * own. With no caret pane to ask about there is nothing to go on, and the
+ * answer is none rather than a guess.
+ *
+ * The hosts are then looked up by pane id, which is the same pairing
+ * `panehost.ts` writes when it renders the leaf (`pane-host-${pane.id}`).
+ */
+export function followedPreviews(tree: panes.PaneNode, caretPane: string | null): panes.Leaf[] {
+  const linked = panes.leaves(tree).filter((l) => panes.drawn(l) === "preview" && panes.partners(tree, l.id).length > 0);
+  if (linked.length <= 1) return linked;
+  if (!caretPane || !panes.find(tree, caretPane)) return [];
+  const group = linkGroup(tree, caretPane);
+  return linked.filter((l) => group.has(l.id));
+}
+
+function followedPreviewHosts(): HTMLElement[] {
+  return followedPreviews(panestate.paneTree, panestate.focusedPane)
+    .map((pane) => document.getElementById(`pane-host-${pane.id}`))
+    .filter((host): host is HTMLElement => !!host);
 }
 
 export function followCaretInPreview() {
@@ -711,8 +762,8 @@ export function followCaretInPreview() {
       caretFollowTimer = window.setTimeout(() => followCaretInPreview(), 60);
       return;
     }
-    const host = followedPreviewHost();
-    if (!host) return;
+    const hosts = followedPreviewHosts();
+    if (!hosts.length) return;
     const view = runtime.view;
     if (!view) return;
     const head = view.state.selection.main.head;
@@ -741,15 +792,21 @@ export function followCaretInPreview() {
     const within = coords ? withinBlock(coords.top - view.documentTop, block) : 0;
     const frac = interpolateAcrossLine(map, lineNo, within);
     const mp = matchFraction();
-    const at = clampScroll(frac * host.scrollHeight - mp * host.clientHeight, host);
-    // Claim the floor and record the write so the preview's own scroll event —
-    // which this assignment provokes — is recognised as an echo rather than a
+    // Claim the floor and record each write so a preview's own scroll event —
+    // which the assignment provokes — is recognised as an echo rather than a
     // person, the same way `bookLinkedScroll` does. `wirePaneScroll` keys on the
     // pane id, which is the host's element id with its prefix removed.
-    const paneId = host.id.replace("pane-host-", "");
-    scrollFloor = { pane: "caret", until: performance.now() + SCROLL_FLOOR_MS, wrote: paneId };
-    scrollWritten.set(paneId, at);
-    host.scrollTop = at;
+    //
+    // One fraction, and each preview's own pixels: two previews of one source
+    // differ in height and zoom, so the same `scrollTop` would be two different
+    // places in the sefer.
+    const wrote = hosts.map((host) => host.id.replace("pane-host-", ""));
+    scrollFloor = { pane: "caret", until: performance.now() + SCROLL_FLOOR_MS, wrote };
+    hosts.forEach((host, i) => {
+      const at = clampScroll(frac * host.scrollHeight - mp * host.clientHeight, host);
+      scrollWritten.set(wrote[i], at);
+      host.scrollTop = at;
+    });
   }, 100);
 }
 

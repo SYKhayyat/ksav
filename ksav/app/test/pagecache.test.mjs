@@ -12,7 +12,22 @@
 // discovers when they print.
 
 import { check, ok, notOk } from "./harness.mjs";
-import { drawPages, drawCurrentInto, pageAspect, previewStyle, previewGeometry, KEEP_PAGES } from "../.tmp-test/preview.mjs";
+import {
+  drawPages,
+  drawCurrentInto,
+  carryPages,
+  pagePlace,
+  putPagePlace,
+  pageAspect,
+  previewStyle,
+  previewGeometry,
+  takeKeptPlace,
+  KEEP_PAGES,
+} from "../.tmp-test/preview.mjs";
+import { readFileSync } from "node:fs";
+import * as panes from "../.tmp-test/panes.mjs";
+import * as panestate from "../.tmp-test/panestate.mjs";
+import { wirePaneScroll } from "../.tmp-test/panescroll.mjs";
 import { CompileCache } from "../.tmp-test/compilecache.mjs";
 
 /** A `#preview`-shaped host from the harness's minimal DOM. */
@@ -197,6 +212,276 @@ export async function run() {
     check("a middle removal restores order", shown(h), ["A", "B", "C"]);
     ok("removal keeps the first unchanged page node", h.children[0] === afterInsert[0]);
     ok("removal keeps the following unchanged page nodes", h.children[1] === afterInsert[2] && h.children[2] === afterInsert[3]);
+  }
+
+  // ------------------------------------- two previews, and an edit above both
+  //
+  // Two previews of one document are two readers. Here one is on the fourth
+  // page in a narrow pane and the other on the sixth in a wide one, so a page is
+  // 400 pixels in the first and 1000 in the second — and then the document is
+  // edited above both of them.
+  //
+  // What each must keep is its own: the page it was on, and how far into it.
+  // What they must agree on is the document: one compile, so the same pages in
+  // the same order under the same numbers. The naive spellings each get one of
+  // those by giving up the other — leave every offset alone and both readers
+  // slide back a page when one is added above; copy one pane's correction into
+  // the other and the second lands 600 pixels from where it was reading.
+  {
+    const preview = (pageHeight) => Object.assign(host(), { pageHeight, clientHeight: 600 });
+    const seeAll = (h) => globalThis.IntersectionObserver.live.findLast((o) => o.options.root === h).report(() => true);
+    /** Draw one compile into both, the way `drawPagesEverywhere` does. */
+    const compile = (names) => {
+      drawPages(a, names.map((n) => n.toUpperCase()), names);
+      drawCurrentInto(b);
+      seeAll(a);
+      seeAll(b);
+    };
+    /** The page a preview is on, and how far into it: its place. */
+    const placeIn = (h) => {
+      const i = Math.floor(h.scrollTop / h.pageHeight);
+      return { node: h.children[i], says: h.children[i].innerHTML, number: h.children[i].dataset.page, into: h.scrollTop - i * h.pageHeight };
+    };
+    const a = preview(400);
+    const b = preview(1000);
+    const before8 = ["p0", "p1", "p2", "p3", "p4", "p5", "p6", "p7"];
+    compile(before8);
+    a.scrollTop = 3 * 400 + 50;
+    b.scrollTop = 5 * 1000 + 120;
+    const [wasA, wasB] = [placeIn(a), placeIn(b)];
+    check("the first preview starts on the fourth page", [wasA.says, wasA.into], ["P3", 50]);
+    check("…and the second on the sixth", [wasB.says, wasB.into], ["P5", 120]);
+
+    // 1. A word typed on the second page. What that page says changes; where the
+    // pages stand does not. Nobody moves — and nobody is measured, because this
+    // is the draw that follows every pause in typing.
+    const measured = globalThis.FakeElement.measured;
+    compile(["p0", "p1-edited", "p2", "p3", "p4", "p5", "p6", "p7"]);
+    check("an edit that moves no page leaves the first preview's offset alone", a.scrollTop, 1250);
+    check("…and the second's", b.scrollTop, 5120);
+    check("…and costs no layout read in either", globalThis.FakeElement.measured - measured, 0);
+    check("…while both show the edited page", [a.children[1].innerHTML, b.children[1].innerHTML], ["P1-EDITED", "P1-EDITED"]);
+
+    // 2. The edit runs onto a new page: one more page, above both readers.
+    compile(["p0", "p1-edited", "p1-more", "p2", "p3", "p4", "p5", "p6", "p7"]);
+    const [nowA, nowB] = [placeIn(a), placeIn(b)];
+    ok("a page added above: the first preview is still on the page it was on", nowA.node === wasA.node, `${nowA.says} at ${a.scrollTop}`);
+    check("…the same distance into it", nowA.into, 50);
+    ok("…and so is the second, on its own page", nowB.node === wasB.node, `${nowB.says} at ${b.scrollTop}`);
+    check("…its own distance into it", nowB.into, 120);
+    // Each moved by one page *of its own*. This is the pair of numbers a shared
+    // correction cannot produce.
+    check("each moved by a page of its own height, not the other's", [a.scrollTop - 1250, b.scrollTop - 5120], [400, 1000]);
+    // Where they must agree: the same document, numbered the same way. The page
+    // each reader is on has the same new number in both panes' terms.
+    check("both hold the same pages in the same order", a.children.map((c) => c.innerHTML), b.children.map((c) => c.innerHTML));
+    check("…numbered alike", a.children.map((c) => c.dataset.page), b.children.map((c) => c.dataset.page));
+    check("…so the pages they are on are now the fifth and the seventh", [nowA.number, nowB.number], ["4", "6"]);
+    check("…and the added page is where the document has it, in both", [a.children[2].innerHTML, b.children[2].innerHTML], ["P1-MORE", "P1-MORE"]);
+
+    // The move is the pane's own, and it says so once — which is how the scroll
+    // listener tells it from a hand. `panescroll` reads this; see below.
+    check("the first preview reports the offset it was moved to", takeKeptPlace(a), 1650);
+    check("…once", takeKeptPlace(a), undefined);
+    check("…and the second reports its own", takeKeptPlace(b), 6120);
+
+    // 3. The page is taken away again, and both come back to where they began.
+    compile(["p0", "p1-edited", "p2", "p3", "p4", "p5", "p6", "p7"]);
+    check("a page removed above brings each back by a page of its own", [a.scrollTop, b.scrollTop], [1250, 5120]);
+    ok("…still on their own pages", placeIn(a).node === wasA.node && placeIn(b).node === wasB.node);
+    takeKeptPlace(a);
+    takeKeptPlace(b);
+
+    // 4. Everything reflows: no page is byte-for-byte what it was, and one more
+    // has been added at the end. Nothing identifies a page across that, so the
+    // honest place is the page *number* — each reader stays on the page they
+    // were counting, at the offset they had.
+    compile(["q0", "q1", "q2", "q3", "q4", "q5", "q6", "q7", "q8"]);
+    check("a reflow of every page keeps each preview at its own offset", [a.scrollTop, b.scrollTop], [1250, 5120]);
+    check("…on the same page number as before", [placeIn(a).number, placeIn(b).number], ["3", "5"]);
+    check("…and the two still agree on what that document is", a.children.map((c) => c.innerHTML), b.children.map((c) => c.innerHTML));
+
+    // 5. The start of the document is a place too. A reader at the very top who
+    // is given a new first page is shown it, not held on the old one.
+    a.scrollTop = 0;
+    compile(["q-new", "q0", "q1", "q2", "q3", "q4", "q5", "q6", "q7", "q8"]);
+    check("a preview at the very top stays at the top", a.scrollTop, 0);
+    check("…while the other, further down, keeps its page", [b.scrollTop, placeIn(b).says], [6120, "Q5"]);
+    takeKeptPlace(b);
+  }
+
+  // The same move, as the scroll listener hears it. A preview linked to a source
+  // is moved by a page to keep its reader's place; the browser reports that as a
+  // scroll event, and a scroll event nobody explains is a person — the preview
+  // would take the lead and the source would be scrolled to match, by an edit
+  // made somewhere else entirely.
+  {
+    const source = panes.leaf("source");
+    const pane = panes.leaf("preview", null, { link: { leader: source.id, mode: "scroll" } });
+    const tree = panes.splitOf("row", pane, source);
+    const h = Object.assign(host(), { pageHeight: 400, clientHeight: 600 });
+    let heard = null;
+    h.addEventListener = (_name, fn) => {
+      heard = fn;
+    };
+    const was = { tree: panestate.paneTree, frame: globalThis.requestAnimationFrame };
+    // Counted and kept, so the frame can be run at the end: `panescroll` books
+    // one frame at a time, and a frame that never ran would hold every later
+    // booking in this process behind it.
+    const frames = [];
+    globalThis.requestAnimationFrame = (fn) => frames.push(fn);
+    try {
+      panestate.setPaneTree(tree);
+      wirePaneScroll(pane, h);
+      drawPages(h, ["A", "B", "C", "D"], ["a", "b", "c", "d"]);
+      h.scrollTop = 2 * 400 + 30;
+      pane.scrollTop = h.scrollTop;
+      drawPages(h, ["A", "X", "B", "C", "D"], ["a", "x", "b", "c", "d"]);
+      check("the linked preview kept its place", h.scrollTop, 1230);
+      heard();
+      check("its own move books no follow in the source", frames.length, 0);
+      check("…and the pane records where it now is", pane.scrollTop, 1230);
+      // The control: the listener is live, and a hand does lead.
+      h.scrollTop = 1500;
+      heard();
+      check("a hand on the same preview still leads", frames.length, 1);
+    } finally {
+      for (const frame of frames) frame();
+      panestate.setPaneTree(was.tree);
+      if (was.frame === undefined) delete globalThis.requestAnimationFrame;
+      else globalThis.requestAnimationFrame = was.frame;
+    }
+  }
+
+  // ------------------------------------- a preview opened after the edit
+  //
+  // The other order. One preview is open, parked on a page; the document is
+  // edited; *then* a second preview is opened beside it. Opening a pane rebuilds
+  // the window, so every pane — the one that was already there included — gets
+  // a new host.
+  //
+  // The late one must land in step: the document as it is now, not as it was
+  // when the first was opened, under the same page numbers. And it must cost
+  // what one new pane costs. The first preview had its pages drawn already, and
+  // a rebuild that hands it an empty host draws every one of them again for a
+  // document that has not changed — in the application, nine pages parsed and
+  // laid out to open a pane beside them.
+  {
+    const preview = (pageHeight) => Object.assign(host(), { pageHeight, clientHeight: 600, scrollTop: 0 });
+    const watching = (h) => globalThis.IntersectionObserver.live.findLast((o) => o.options.root === h);
+    const see = (h, upTo) => watching(h).report((n) => Number(n.dataset.page) < upTo);
+    const upper = (names) => names.map((n) => n.toUpperCase());
+
+    const first = preview(400);
+    drawPages(first, upper(["p0", "p1", "p2", "p3", "p4", "p5"]), ["p0", "p1", "p2", "p3", "p4", "p5"]);
+    see(first, 6);
+    first.scrollTop = 3 * 400 + 100;
+    // The edit, before the second preview exists: the second page changes and
+    // runs onto a new one.
+    const edited = ["p0", "p1-edited", "p1-more", "p2", "p3", "p4", "p5"];
+    drawPages(first, upper(edited), edited);
+    see(first, 7);
+    takeKeptPlace(first);
+    const boxes = [...first.children];
+    const writes = boxes.map((c) => c.writes);
+    const on = pagePlace(first);
+    check("the first preview is a quarter of the way down the fifth page", on, { page: 4, into: 0.25 });
+
+    // The rebuild. Half the width for each, so a page is 250 pixels and not 400.
+    const kept = preview(250);
+    const late = preview(250);
+    check("the first preview's pages are handed to its new host", carryPages(first, kept), true);
+    drawCurrentInto(kept);
+    drawCurrentInto(late);
+
+    // Without a full redraw.
+    ok("the first preview holds the very boxes it had", kept.children.length === boxes.length && kept.children.every((c, i) => c === boxes[i]));
+    check("…and not one of them was written again", kept.children.map((c) => c.writes), writes);
+    check("…still showing the edited document", kept.children.map((c) => c.innerHTML), upper(edited));
+    check("the old host has nothing left to hand over", carryPages(first, preview(250)), false);
+
+    // Its place, in the pane it now has. The offset it was at — 1700 — is past
+    // the end of the pages at this width; the page and the share of it are not.
+    check("its place goes back as a page, not as an offset", putPagePlace(kept, on), true);
+    check("…the same page, the same share of the way down", pagePlace(kept), { page: 4, into: 0.25 });
+    check("…which is a different offset in a pane half as wide", kept.scrollTop, 4 * 250 + 62.5);
+
+    // In step.
+    check("the late preview has a box for every page of the edited document", late.children.length, 7);
+    check("…numbered as the first preview numbers them", late.children.map((c) => c.dataset.page), kept.children.map((c) => c.dataset.page));
+    check("…and has drawn nothing nobody is looking at", shown(late), ["", "", "", "", "", "", ""]);
+    see(late, 2);
+    check("what it draws is the document after the edit", shown(late).slice(0, 3), ["P0", "P1-EDITED", ""]);
+    check("…and only the pages its own reader is near", late.children.map((c) => c.writes), [1, 1, 0, 0, 0, 0, 0]);
+    check("…which cost the first preview nothing", kept.children.map((c) => c.writes), writes);
+
+    // The handed-over pages are watched from the new host. A page the first
+    // preview's reader had not reached is still drawn when they get there —
+    // an observer left rooted at the old host would never say so.
+    drawPages(kept, upper([...edited, "p6"]), [...edited, "p6"]);
+    drawCurrentInto(late);
+    check("a page added later is not drawn before anyone is near it", shown(kept)[7], "");
+    see(kept, 8);
+    check("…and is, when the first preview's reader gets there", shown(kept)[7], "P6");
+    check("…with a box for it in the late preview too", late.children.length, 8);
+
+    // The arrangement change schedules a compile of its own. Same document, so
+    // it is free — in both.
+    const after = [kept, late].map((h) => h.children.map((c) => c.writes));
+    drawPages(kept, upper([...edited, "p6"]), [...edited, "p6"]);
+    drawCurrentInto(late);
+    check("the compile that follows the opening rewrites nothing in either", [kept, late].map((h) => h.children.map((c) => c.writes)), after);
+
+    // And the next edit lands in both, the late one as much as the first.
+    const again = ["p0", "p1-edited-again", "p1-more", "p2", "p3", "p4", "p5", "p6"];
+    drawPages(kept, upper(again), again);
+    drawCurrentInto(late);
+    check("the next edit reaches the late preview as it reaches the first", [shown(kept)[1], shown(late)[1]], ["P1-EDITED-AGAIN", "P1-EDITED-AGAIN"]);
+  }
+
+  // Pages still waiting to be drawn go with the boxes. The drain that was
+  // booked names the old host, finds nothing there and stops — so without a
+  // booking under the new one, a page the reader is looking at stays blank
+  // until something else happens to ask for it.
+  {
+    const idle = [];
+    const wasIdle = globalThis.requestIdleCallback;
+    globalThis.requestIdleCallback = (fn) => idle.push(fn);
+    try {
+      const h = host();
+      drawPages(h, ["A", "B"], ["a", "b"]);
+      globalThis.IntersectionObserver.live.findLast((o) => o.options.root === h).report(() => true);
+      check("two pages are wanted and not yet drawn", shown(h), ["", ""]);
+      const next = host();
+      carryPages(h, next);
+      while (idle.length) idle.shift()({ didTimeout: false, timeRemaining: () => 50 });
+      check("pages waiting at the handover are drawn under the new host", shown(next), ["A", "B"]);
+    } finally {
+      globalThis.requestIdleCallback = wasIdle;
+    }
+  }
+
+  // What cannot be handed over is not: a preview drawn without names has no
+  // windowing, and the caller draws the new host from nothing, as it always did.
+  {
+    const h = host();
+    drawPages(h, ["A", "B"]);
+    const next = host();
+    check("a preview drawn without names hands nothing over", carryPages(h, next), false);
+    check("…and the new host is left for an ordinary draw", next.children.length, 0);
+    check("a pane with no layout has no page place to give", pagePlace(host()), null);
+    check("…and a page that is not there is not gone to", putPagePlace(Object.assign(host(), { pageHeight: 400 }), { page: 3, into: 0 }), false);
+  }
+
+  // The window's half, read rather than run: `renderPanes` needs a browser. It
+  // must hand over on the rebuild and put a preview back by page.
+  {
+    const panehost = readFileSync(new URL("../src/panehost.ts", import.meta.url), "utf8").replace(/\/\/.*$/gm, "");
+    ok(
+      "a rebuilt preview takes its pages from the host it replaces",
+      /const was = document\.getElementById\(host\.id\);\s*if \(was && was !== host\) carryPages\(was, host\);/.test(panehost),
+    );
+    ok("…and is put back at its page, falling back to the offset", /if \(!on \|\| !putPagePlace\(host, on\)\) host\.scrollTop = at;/.test(panehost));
   }
 
   {

@@ -212,10 +212,10 @@ export async function run() {
       /function followNotes\([\s\S]{0,900}if \(u\.docChanged\) queueMicrotask\(\(\) => followCaretInNotes\(u\.view, false\)\)/.test(PANESCROLL),
     );
     ok(
-      "...and a caret-follow holds the floor only against the box it wrote into",
-      /scrollFloor = \{ pane: "caret", until: performance\.now\(\) \+ SCROLL_FLOOR_MS, wrote: f\.id \}/.test(PANESCROLL) &&
-        /scrollFloor = \{ pane: "caret", until: performance\.now\(\) \+ SCROLL_FLOOR_MS, wrote: paneId \}/.test(PANESCROLL) &&
-        /return scrollFloor\.wrote === undefined \|\| scrollFloor\.wrote === id;/.test(PANESCROLL),
+      "...and a caret-follow holds the floor only against the boxes it wrote into",
+      /scrollFloor = \{ pane: "caret", until: performance\.now\(\) \+ SCROLL_FLOOR_MS, wrote: \[f\.id\] \}/.test(PANESCROLL) &&
+        /const wrote = hosts\.map\(\(host\) => host\.id\.replace\("pane-host-", ""\)\);\s*scrollFloor = \{ pane: "caret", until: performance\.now\(\) \+ SCROLL_FLOOR_MS, wrote \}/.test(PANESCROLL) &&
+        /return scrollFloor\.wrote === undefined \|\| scrollFloor\.wrote\.includes\(id\);/.test(PANESCROLL),
     );
   }
 }

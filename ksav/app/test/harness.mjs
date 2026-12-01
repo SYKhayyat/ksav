@@ -129,7 +129,32 @@ class FakeElement {
     const i = this.parent?.children.indexOf(this) ?? -1;
     if (i >= 0) this.parent.children.splice(i, 1);
   }
+  get parentElement() {
+    return this.parent ?? null;
+  }
+  /**
+   * Where the box is on the screen — for a host a test has given a `pageHeight`.
+   *
+   * Every page in such a host is that tall, they stack with no gap, hidden ones
+   * take no room, and the host's top edge is the top of the screen: enough
+   * geometry to ask *which page is the reader on, and how far into it*, which
+   * is the question a scroll offset alone cannot answer once a page is added
+   * above. A host with no `pageHeight` has no layout and answers `NaN`, which
+   * is what the code under test must take for "nothing to measure".
+   *
+   * Counted, because a layout read is a cost and "this draw measured nothing"
+   * is an assertion somebody needs to be able to make.
+   */
+  getBoundingClientRect() {
+    FakeElement.measured++;
+    if (this.pageHeight !== undefined) return { top: 0, bottom: this.clientHeight ?? 0 };
+    const tall = this.parent?.pageHeight;
+    if (tall === undefined) return { top: NaN, bottom: NaN };
+    const top = this.parent.children.filter((c) => !c.hidden).indexOf(this) * tall - (this.parent.scrollTop ?? 0);
+    return { top, bottom: top + tall };
+  }
 }
+FakeElement.measured = 0;
 
 // Deliberately *not* installed as `globalThis.document`. A `document` existing at
 // all is enough to convince `@codemirror/view` it is in a browser, and it then

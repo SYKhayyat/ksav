@@ -336,6 +336,12 @@ interface Windowed {
   /** Stable page identities, retained across insertions and moves. */
   keys: string[];
   nextKey: number;
+  /**
+   * What decides where each box stands — its identity, its shape, whether it is
+   * hidden — as of the last draw. A draw that leaves this alone has moved no
+   * page, and `render` does not measure for one. See `placeOf`.
+   */
+  layout: string[];
   pagesReconciler: KeyedReconciler<PageModel, HTMLElement>;
   changed: Set<HTMLElement>;
   observer: IntersectionObserver | null;
@@ -751,6 +757,117 @@ function flattenedPage(w: Windowed, i: number): string {
   return out;
 }
 
+/** A page box the reader is at, and how far below the pane's top edge it starts. */
+interface Place {
+  node: HTMLElement;
+  gap: number;
+}
+
+/**
+ * Where the reader of this pane is: the first page showing in it.
+ *
+ * A scroll offset is a number of pixels from the top of the pages, and it is a
+ * *place* only for as long as nothing above it changes height. A page added
+ * above the reader — a siman earlier in the sefer that ran onto one more page —
+ * leaves the offset where it was and puts a different page under it. So the
+ * place is held as a page box and the distance to it, which survive that.
+ *
+ * Per pane, and it has to be: two previews of one document are two readers, at
+ * two places, in panes of two sizes. The same added page is a different number
+ * of pixels in each, and neither's correction means anything in the other.
+ *
+ * `null` at the very top — the start of the document is a place too, and a new
+ * first page belongs on screen there — and for a pane with no layout to ask.
+ */
+function placeOf(host: HTMLElement, nodes: readonly HTMLElement[]): Place | null {
+  if (!(host.scrollTop > 0) || typeof host.getBoundingClientRect !== "function") return null;
+  const top = host.getBoundingClientRect().top;
+  for (const node of nodes) {
+    if (node.hidden) continue;
+    const box = node.getBoundingClientRect();
+    if (!Number.isFinite(box.bottom)) return null;
+    if (box.bottom > top) return { node, gap: box.top - top };
+  }
+  return null;
+}
+
+/** A reader's place in a preview: a page, and how far down it as a share of its height. */
+export interface PagePlace {
+  page: number;
+  into: number;
+}
+
+/**
+ * Where the reader of this preview is, in pages rather than pixels.
+ *
+ * For a place that has to survive the pane changing *size*: opening a second
+ * preview beside this one halves its width, every page in it is half as tall,
+ * and the offset it was scrolled to is now somewhere else in the document. A
+ * page and a share of that page mean the same thing at any width.
+ *
+ * `null` for a pane with no pages or no layout to ask.
+ */
+export function pagePlace(host: HTMLElement): PagePlace | null {
+  if (typeof host.getBoundingClientRect !== "function") return null;
+  const top = host.getBoundingClientRect().top;
+  for (let page = 0; page < host.children.length; page++) {
+    const node = host.children[page] as HTMLElement;
+    if (node.hidden) continue;
+    const box = node.getBoundingClientRect();
+    if (!Number.isFinite(box.bottom)) return null;
+    if (box.bottom > top) return { page, into: (top - box.top) / (box.bottom - box.top) };
+  }
+  return null;
+}
+
+/** Put a preview's reader back at a place `pagePlace` gave. `false` when that page is not there to go to. */
+export function putPagePlace(host: HTMLElement, place: PagePlace): boolean {
+  const node = host.children[place.page] as HTMLElement | undefined;
+  if (!node || node.hidden || typeof node.getBoundingClientRect !== "function") return false;
+  const box = node.getBoundingClientRect();
+  if (!Number.isFinite(box.bottom)) return false;
+  host.scrollTop += box.top - host.getBoundingClientRect().top + place.into * (box.bottom - box.top);
+  return true;
+}
+
+/**
+ * What each pane was last scrolled to in order to keep its place.
+ *
+ * The write provokes a scroll event, and to `panescroll` an unexplained scroll
+ * event is a person: the pane would take the floor and whatever it is linked to
+ * would follow it, for a movement nobody made. `takeKeptPlace` is how the
+ * listener learns the event is this one.
+ */
+const keptPlaces = new WeakMap<Element, number>();
+
+/** Put the reader's page back where it was, if the draw moved it. */
+function keepPlace(host: HTMLElement, place: Place): void {
+  // The page they were on is gone, or hidden by a narrowing: there is nothing
+  // to hold on to, and the offset stays where it was.
+  if (place.node.parentElement !== host || place.node.hidden) return;
+  const moved = place.node.getBoundingClientRect().top - host.getBoundingClientRect().top - place.gap;
+  // Measured, not assumed: an engine that anchors scrolling by itself may have
+  // corrected already, and then there is nothing left to add.
+  if (!(Math.abs(moved) >= 1)) return;
+  const was = host.scrollTop;
+  host.scrollTop += moved;
+  // Read back, because the browser clamps a scroll to the range there is — and
+  // a write it clamped to nothing provokes no event to be explained.
+  if (host.scrollTop !== was) keptPlaces.set(host, host.scrollTop);
+}
+
+/**
+ * The offset this pane was moved to so its reader kept their place, once.
+ *
+ * `undefined` when no such write is outstanding. Taken rather than read: it
+ * explains one scroll event, and the next one at the same offset is a person.
+ */
+export function takeKeptPlace(host: Element): number | undefined {
+  const at = keptPlaces.get(host);
+  keptPlaces.delete(host);
+  return at;
+}
+
 /**
  * Give the next page set stable identities. Hashes match pages that moved;
  * unmatched pages reuse their old slot so an edited page is updated in place.
@@ -1056,6 +1173,82 @@ export function currentPageText(): readonly (readonly PrintedLine[])[] {
   return currentText;
 }
 
+/**
+ * Hand a preview's pages to the box that replaces it, drawn as they are.
+ *
+ * An arrangement change rebuilds every pane, so opening a second preview used
+ * to give the *first* one a new, empty host — and every page its reader was
+ * near was parsed and laid out again, for a document that had not changed. The
+ * page boxes are the expensive thing a preview holds and nothing about them
+ * belongs to the host, so they move: the same nodes, holding the same drawing,
+ * under the same names. Only a preview that is actually new draws anything.
+ *
+ * `false` when there is nothing trustworthy to hand over — the pane never drew
+ * through the windowing, or something else has replaced its nodes — and the
+ * caller draws the new host from scratch, as it always did.
+ *
+ * The scroll offset is not carried: it is the host's, the caller already
+ * restores it, and a box that is not on screen yet has none to set.
+ */
+export function carryPages(from: HTMLElement, to: HTMLElement): boolean {
+  const w = windows.get(from);
+  if (!w || from === to) return false;
+  if (w.nodes.length !== from.children.length || w.nodes.some((n, i) => n !== from.children[i])) return false;
+  windows.delete(from);
+  keptPlaces.delete(from);
+  w.observer?.disconnect();
+  to.replaceChildren(...w.nodes);
+  w.observer = watchPages(to);
+  for (const node of w.nodes) w.observer.observe(node);
+  windows.set(to, w);
+  // A drain booked for the old host finds no window there and does nothing, so
+  // the pages still waiting are booked again under the host that has them.
+  w.draining = false;
+  if (w.wanted.size) book(to);
+  return true;
+}
+
+/**
+ * Watch which of a pane's pages are near its viewport.
+ *
+ * Rooted at the host, which is why it is made again when the pages change
+ * hosts (`carryPages`): an observer cannot be given a new root.
+ */
+function watchPages(host: HTMLElement): IntersectionObserver {
+  return new IntersectionObserver(
+    (entries) => {
+      const state = windows.get(host);
+      if (!state) return;
+      let book_ = false;
+      for (const e of entries) {
+        const node = e.target as HTMLElement;
+        const i = Number(node.dataset.page);
+        // A node this pane no longer owns — removed, or left over from a pane
+        // something else rebuilt. Reporting it would write the page into a
+        // node nobody can see and, worse, mark the page as drawn.
+        if (!(i >= 0) || state.nodes[i] !== node) continue;
+        // **Recorded, not drawn.** This callback runs in the frame the reader
+        // is scrolling; drawing a page here is the 335 ms that made the
+        // preview stutter at every page boundary. `drain` does it in idle
+        // time. A page that leaves keeps its drawing — see `evictIfCrowded`
+        // for the only reason one is ever given up.
+        if (e.isIntersecting) {
+          state.near.add(i);
+          if (state.showing[i] !== state.hashes[i]) {
+            state.wanted.add(i);
+            book_ = true;
+          }
+        } else {
+          state.near.delete(i);
+          state.wanted.delete(i);
+        }
+      }
+      if (book_) book(host);
+    },
+    { root: host, rootMargin: KEEP_MARGIN },
+  );
+}
+
 function render(host: HTMLElement, pages: string[], hashes?: string[]) {
   // Which of them this host is showing. `null` is every page.
   //
@@ -1142,6 +1335,7 @@ function render(host: HTMLElement, pages: string[], hashes?: string[]) {
       showing: [],
       keys: [],
       nextKey: 0,
+      layout: [],
       pagesReconciler,
       changed: new Set(),
       observer: null,
@@ -1149,38 +1343,7 @@ function render(host: HTMLElement, pages: string[], hashes?: string[]) {
       wanted: new Set(),
       draining: false,
     };
-    w.observer = new IntersectionObserver(
-      (entries) => {
-        const state = windows.get(host);
-        if (!state) return;
-        let book_ = false;
-        for (const e of entries) {
-          const node = e.target as HTMLElement;
-          const i = Number(node.dataset.page);
-          // A node this pane no longer owns — removed, or left over from a pane
-          // something else rebuilt. Reporting it would write the page into a
-          // node nobody can see and, worse, mark the page as drawn.
-          if (!(i >= 0) || state.nodes[i] !== node) continue;
-          // **Recorded, not drawn.** This callback runs in the frame the reader
-          // is scrolling; drawing a page here is the 335 ms that made the
-          // preview stutter at every page boundary. `drain` does it in idle
-          // time. A page that leaves keeps its drawing — see `evictIfCrowded`
-          // for the only reason one is ever given up.
-          if (e.isIntersecting) {
-            state.near.add(i);
-            if (state.showing[i] !== state.hashes[i]) {
-              state.wanted.add(i);
-              book_ = true;
-            }
-          } else {
-            state.near.delete(i);
-            state.wanted.delete(i);
-          }
-        }
-        if (book_) book(host);
-      },
-      { root: host, rootMargin: KEEP_MARGIN },
-    );
+    w.observer = watchPages(host);
     windows.set(host, w);
   }
 
@@ -1196,6 +1359,7 @@ function render(host: HTMLElement, pages: string[], hashes?: string[]) {
     host.replaceChildren();
     w.nodes = [];
     w.showing = [];
+    w.layout = [];
     // The bookings went with the nodes they named. A drain that survived this
     // would look up `w.nodes[i]` for a page index that now means a different
     // page, which is the one thing the identity check exists to prevent.
@@ -1222,6 +1386,13 @@ function render(host: HTMLElement, pages: string[], hashes?: string[]) {
   const oldNear = new Set([...w.near].map((i) => w.keys[i]).filter((key): key is string => !!key));
   w.changed.clear();
   const models = pageModels(w, pages, hashes, only);
+  // Measured only for a draw that moves a page. The compile after a keystroke
+  // changes what one page *says* and where none of them stand, and a layout
+  // read in that frame is a cost the writer pays for nothing.
+  const layout = models.map((model) => `${model.key}|${model.aspect}|${model.hidden}`);
+  const moves = layout.length !== w.layout.length || layout.some((at, i) => at !== w.layout[i]);
+  const place = moves ? placeOf(host, w.nodes) : null;
+  w.layout = layout;
   const nodes = w.pagesReconciler.reconcile(host, models);
   w.nodes = nodes;
   w.keys = models.map((model) => model.key);
@@ -1262,6 +1433,7 @@ function render(host: HTMLElement, pages: string[], hashes?: string[]) {
       empty(w, node, i);
     }
   }
+  if (place) keepPlace(host, place);
   if (w.wanted.size) book(host);
   sayWindow(host, only);
 }

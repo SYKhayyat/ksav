@@ -29,7 +29,7 @@ import { t, tf } from "./i18n";
 import { el, glyphBtn } from "./dom";
 import { docTextOf } from "./spans";
 import { splitterFor } from "./panedrag";
-import { applyPreview, drawCurrentInto, currentPages, pageBox } from "./preview";
+import { applyPreview, carryPages, drawCurrentInto, currentPages, pageBox, pagePlace, putPagePlace, type PagePlace } from "./preview";
 import { isPlainClick, pageUnder, pointInPage, clickedChapter } from "./jump";
 import { linkAt, followLink } from "./openlink";
 import { lineInDocument } from "./diagview";
@@ -95,10 +95,17 @@ export function renderPanes() {
   // once the new tree is on screen.
   const wasAt = new Map<string, number>();
   for (const [id, v] of panestate.paneViewEntries()) wasAt.set(id, v.scrollDOM.scrollTop);
+  // A preview's place is a page, not an offset: the rebuild is usually a pane
+  // opening or closing beside it, which changes its width and so the height of
+  // every page in it. See `pagePlace`.
+  const wasOn = new Map<string, PagePlace>();
   for (const pane of panes.leaves(panestate.paneTree)) {
     if (panes.drawn(pane) === "source") continue;
     const host = panestate.paneHostOf(pane.id);
-    if (host) wasAt.set(pane.id, host.scrollTop);
+    if (!host) continue;
+    wasAt.set(pane.id, host.scrollTop);
+    const on = panes.drawn(pane) === "preview" ? pagePlace(host) : null;
+    if (on) wasOn.set(pane.id, on);
   }
   for (const v of panestate.paneViewsAll()) v.destroy();
   panestate.forgetPaneViews();
@@ -165,7 +172,8 @@ export function renderPanes() {
     if (at === undefined || panes.drawn(pane) === "source") continue;
     const host = panestate.paneHostOf(pane.id);
     if (!host) continue;
-    host.scrollTop = at;
+    const on = wasOn.get(pane.id);
+    if (!on || !putPagePlace(host, on)) host.scrollTop = at;
     // And it must not read as a person scrolling, or the pane it is linked to
     // will follow it and both will end up somewhere neither was.
     panescroll.noteScrollWrite(pane.id, host.scrollTop);
@@ -283,6 +291,11 @@ function renderLeaf(pane: panes.Leaf, held: Map<string, EditorState>): HTMLEleme
       ]),
     );
     wirePreviewClicks(host);
+    // A preview that was already open keeps the pages it has drawn. The old
+    // host is still in the document here — this tree is built detached — and
+    // only a preview with no old host draws anything. See `carryPages`.
+    const was = document.getElementById(host.id);
+    if (was && was !== host) carryPages(was, host);
   } else {
     // The outline and the notes list, as panes rather than as drawers over the
     // document. The list itself is the same list, drawn into every home it has.

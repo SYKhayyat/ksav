@@ -61,9 +61,13 @@ fn the_fix_is_one_command_for_the_tex_there_is() {
         &missing,
     );
     assert_eq!(tl.missing_packages(), ["reledmac", "xargs", "bigfoot"]);
+    // The `tlmgr` beside the TeX that was found, spelled the way this platform
+    // runs it: `tlmgr.bat` on Windows.
+    let tlmgr = std::path::Path::new("/usr/local/texlive/2025/bin/x86_64-linux")
+        .join(if cfg!(windows) { "tlmgr.bat" } else { "tlmgr" });
     assert_eq!(
         tl.fix().unwrap(),
-        "/usr/local/texlive/2025/bin/x86_64-linux/tlmgr install reledmac xargs bigfoot"
+        format!("{} install reledmac xargs bigfoot", tlmgr.display())
     );
     let mik = install(
         "C:/MiKTeX/miktex/bin/x64/lualatex",

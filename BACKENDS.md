@@ -307,6 +307,12 @@ Each step is its own PR, and the earlier ones are useful alone.
 1. **The capability table and `Foreign` node**, with Typst as the only engine.
    The report already says something useful ("this `Raw` would not carry to
    another engine").
+   **Done:** `engine/src/model/capability.rs` (the table, `Report`,
+   `portable`), the escape blocks `#לטך`/`#latex` and `#קונטקסט`/`#ConTeXt`
+   as `Inline::Foreign` (source verbatim, a string or a raw block; markup is
+   refused in the model and stops the Typst build), and `ksav report <file>
+   [--engine E]`, which exits 1 when that engine refuses something.
+   `tests/capability.rs` holds the Typst column to every template.
 2. **Widen the model** until every template lowers to typed nodes, keeping the
    pages-are-the-pages proof. This overlaps with #238 option 2 (the scan and
    note index in Rust): build that index from the model, not beside it.

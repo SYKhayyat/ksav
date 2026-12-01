@@ -30,7 +30,8 @@
 //!
 //! Prose, the eight inline marks, the numbered heading commands, the three list
 //! commands, `#הערה` with its channel, region and nesting, channel and region
-//! declarations, `#הצג_אזור`, anchors and references, and images. Everything
+//! declarations, `#הצג_אזור`, anchors and references, images, and escape
+//! blocks of another engine's source (`#לטך`, `#קונטקסט`: [`Foreign`]). Everything
 //! else — Typst's own markup shorthand, math, code, and every command not in
 //! [`vocab`] — is [`Raw`].
 //!
@@ -55,6 +56,7 @@
 //! [`typst::compile`] is the compile by way of the model, and what it makes is
 //! what [`crate::compile_parts`] makes of the body the model was read from.
 
+pub mod capability;
 mod lower;
 pub mod typst;
 pub mod vocab;
@@ -181,7 +183,53 @@ pub enum Inline {
     Anchor(Anchor),
     Reference(Reference),
     Image(Image),
+    Foreign(Foreign),
     Raw(Raw),
+}
+
+/// An engine a document can be printed by (`BACKENDS.md`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Engine {
+    Typst,
+    Latex,
+    Context,
+}
+
+impl Engine {
+    pub const ALL: &'static [Engine] = &[Engine::Typst, Engine::Latex, Engine::Context];
+
+    /// The engine's own name, as a writer would say it.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Engine::Typst => "Typst",
+            Engine::Latex => "LaTeX",
+            Engine::Context => "ConTeXt",
+        }
+    }
+
+    /// Read an engine named on a command line or in a setting, in any case.
+    #[must_use]
+    pub fn read(written: &str) -> Option<Engine> {
+        let w = written.to_ascii_lowercase();
+        Engine::ALL.iter().copied().find(|e| {
+            e.name().to_ascii_lowercase() == w || (w == "lualatex" && *e == Engine::Latex)
+        })
+    }
+}
+
+/// Another engine's source, written by the writer in an escape block
+/// (`#לטך(…)`, `#קונטקסט(…)`) and printed only by that engine.
+///
+/// Not a [`Raw`]: a `Raw` is Typst the model could not type, and this is a
+/// block the writer meant for one engine. To a LaTeX emitter a `Raw` is exactly
+/// what a LaTeX `Foreign` is to Typst — someone else's source.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Foreign {
+    pub engine: Engine,
+    /// The source as the engine is to read it: the string's characters, or the
+    /// raw block's lines joined by line ends.
+    pub source: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -491,6 +539,7 @@ impl Census {
                 }
                 Inline::Anchor(_) => self.count("anchor"),
                 Inline::Reference(_) => self.count("reference"),
+                Inline::Foreign(_) => self.count("foreign"),
                 Inline::Image(i) => {
                     self.count("image");
                     self.options(&i.options);

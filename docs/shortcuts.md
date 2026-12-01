@@ -133,7 +133,7 @@ not behind a key: a box shows it when its mode is **Source** — click the mode
 in the box's header to switch.
 
 **`#`** in the editor offers every command, in both languages, with what each
-one does. There are 164 of them and none is worth memorising.
+one does. There are 166 of them and none is worth memorising.
 
 **Vim and Emacs mode take the whole keyboard.** With either one on, not one
 combination in the table above is installed — that is how the mode wins, rather

@@ -298,6 +298,11 @@ pub static COMMANDS: &[Command] = &[
     cmd!("רווח_אופקי", "hspace", "layout", "רווח אופקי", "Horizontal space", "#רווח_אופקי(מידה: 1em)"),
     // ---- images ----
     cmd!("תמונה", "img", "image", "הוספת תמונה", "Insert an image", "#תמונה(\"|\", רוחב: 60%)"),
+    // ---- another engine's source (BACKENDS.md §4) ----
+    // Escape blocks: printed only by their own engine, and listed by the
+    // compatibility report everywhere else. Offered by name, never by default.
+    cmd!("לטך", "latex", "block", "קוד LaTeX כלשונו — רק מנוע LaTeX מדפיס אותו", "LaTeX source, verbatim — printed only by the LaTeX engine", "#לטך(```latex |```)"),
+    cmd!("קונטקסט", "ConTeXt", "block", "קוד ConTeXt כלשונו — רק מנוע ConTeXt מדפיס אותו", "ConTeXt source, verbatim — printed only by the ConTeXt engine", "#קונטקסט(```context |```)"),
     cmd!("הגדרות_תמונה", "image_config", "image", "עיצוב התמונות והכיתובים", "How pictures and their captions are set", "#הגדרות_תמונה(רוחב: 60%, יישור: \"center\")|"),
     // ---- torah / yeshiva ----
     cmd!("סימן", "siman", "torah", "כותרת סימן", "Siman heading", "#סימן[א׳][|]"),

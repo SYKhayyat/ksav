@@ -198,6 +198,8 @@ export const COMMAND_EN: Readonly<Record<string, string>> = {
   "גופי_הערות": "note_bodies",
   "סמן": "anchor",
   "הפניה": "xref",
+  "לטך": "latex",
+  "קונטקסט": "ConTeXt",
   "הפניה_להערה": "noteref",
   "טבלה": "mktable",
   "תא": "cell",

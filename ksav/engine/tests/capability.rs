@@ -1,0 +1,95 @@
+//! The capability table, held to the one emitter that exists (`BACKENDS.md` §2).
+
+use std::path::Path;
+
+use ksav_engine::model::capability::{self, portable, support, Feature, Report, Support};
+use ksav_engine::model::{self, Engine};
+
+fn templates() -> Vec<(String, String)> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("templates");
+    let mut out: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "ksav"))
+        .map(|p| {
+            let text = std::fs::read_to_string(&p).unwrap();
+            let body = ksav_engine::docfile::read(&text).body;
+            (p.file_name().unwrap().to_string_lossy().into_owned(), body)
+        })
+        .collect();
+    out.sort();
+    assert!(!out.is_empty());
+    out
+}
+
+/// Typst prints every template as it is: nothing in one is refused or
+/// approximated, because there is no escape block in a template.
+#[test]
+fn typst_prints_every_template_natively() {
+    for (name, body) in templates() {
+        let report = Report::of(&model::lower(&body), Engine::Typst);
+        assert!(report.is_clean(), "{name}: {:?}", report.gaps);
+    }
+}
+
+/// The one thing Typst does not print is another engine's source, and the
+/// report says where it is.
+#[test]
+fn an_escape_block_is_a_gap_everywhere_but_its_engine() {
+    let body = "פסקה\n\nטקסט #לטך(`\\hfill`) טקסט\n";
+    let flow = model::lower(body);
+    let typst = Report::of(&flow, Engine::Typst);
+    assert_eq!(typst.gaps.len(), 1);
+    let gap = &typst.gaps[0];
+    assert_eq!(gap.feature, Feature::Foreign(Engine::Latex));
+    assert!(matches!(gap.support, Support::Refused(_)));
+    assert_eq!(
+        &body[gap.span.from..gap.span.to],
+        "טקסט #לטך(`\\hfill`) טקסט"
+    );
+    assert!(Report::of(&flow, Engine::Latex)
+        .gaps
+        .iter()
+        .all(|g| g.feature != Feature::Foreign(Engine::Latex)));
+    assert_eq!(portable(&flow), vec![Engine::Latex]);
+}
+
+/// Unread Typst carries to no other engine, which is the first useful thing
+/// the report says before any other engine exists.
+#[test]
+fn unread_typst_is_typst_only() {
+    let flow = model::lower("#let x = 1\n\nטקסט #כתב_רשי[א]\n");
+    assert_eq!(portable(&flow), vec![Engine::Typst]);
+    let latex = Report::of(&flow, Engine::Latex);
+    assert_eq!(latex.refused().count(), 2);
+    assert!(latex
+        .gaps
+        .iter()
+        .any(|g| g.detail.as_deref().is_some_and(|d| d.contains("כתב_רשי"))));
+}
+
+/// A plain document — prose, headings, notes, a note on a note — is portable
+/// to all three: the spike printed each of these in each engine.
+#[test]
+fn the_shared_vocabulary_is_portable() {
+    let flow = model::lower(
+        "#כותרת1[א]\n\nטקסט#הערה[פירוש#הערה(ערוץ: \"ב\")[עיין]] #הדגשה[ב] #סמן(\"x\") #הפניה(\"x\")\n",
+    );
+    assert_eq!(portable(&flow), Engine::ALL);
+    let uses = capability::uses(&flow);
+    assert!(uses.iter().any(|(f, _, _)| *f == Feature::NestedNote));
+}
+
+/// Every engine prints its own escape blocks, and refuses every other's.
+#[test]
+fn each_engine_prints_only_its_own_source() {
+    for &e in Engine::ALL {
+        for &f in Engine::ALL {
+            let s = support(e, Feature::Foreign(f));
+            assert_eq!(s.is_native(), e == f, "{e:?} on {f:?}: {s:?}");
+        }
+        assert_eq!(Engine::read(e.name()), Some(e));
+    }
+    assert_eq!(Engine::read("lualatex"), Some(Engine::Latex));
+}

@@ -11,8 +11,8 @@ use typst::syntax::{LinkedNode, SyntaxKind, SyntaxNode};
 
 use super::vocab::{self, Entry, Spelled};
 use super::{
-    Anchor, Block, BlockKind, ChannelDecl, Comment, Flow, Gap, Heading, Image, Inline, List,
-    Marked, Measure, Note, Opt, Placement, Raw, RawShape, RawWhy, Reference, RegionDecl,
+    Anchor, Block, BlockKind, ChannelDecl, Comment, Flow, Foreign, Gap, Heading, Image, Inline,
+    List, Marked, Measure, Note, Opt, Placement, Raw, RawShape, RawWhy, Reference, RegionDecl,
     ShowRegion, Span, Unit, Value,
 };
 
@@ -718,6 +718,17 @@ impl Cx<'_> {
                     options: self.options(args).map_err(|what| refuse(&what))?,
                 }))
             }
+            Entry::Foreign(engine) => {
+                if !args.named.is_empty() {
+                    return Err(refuse("it takes no settings"));
+                }
+                let source = match args.positional.as_slice() {
+                    [one] => foreign_source(one),
+                    _ => None,
+                }
+                .ok_or_else(|| refuse("its source is not one string or raw block"))?;
+                Lowered::Inline(Inline::Foreign(Foreign { engine, source }))
+            }
         };
         Ok(lowered)
     }
@@ -861,6 +872,34 @@ impl Cx<'_> {
             }
             _ => return None,
         })
+    }
+}
+
+/// An escape block's source: a string, a raw block, or a `[…]` holding only a
+/// raw block. The text is what Typst itself would hand the command.
+fn foreign_source(node: &LinkedNode) -> Option<String> {
+    let raw_text = |n: &LinkedNode| {
+        let raw = n.cast::<ast::Raw>()?;
+        Some(
+            raw.lines()
+                .map(|l| l.get().to_string())
+                .collect::<Vec<_>>()
+                .join("\n"),
+        )
+    };
+    match node.kind() {
+        SyntaxKind::Str => string(node),
+        SyntaxKind::Raw => raw_text(node),
+        SyntaxKind::ContentBlock => {
+            let markup = markup_of(node)?;
+            // Space around the block is not source; a comment would be dropped.
+            let mut parts = markup.children().filter(|c| c.kind() != SyntaxKind::Space);
+            match (parts.next(), parts.next()) {
+                (Some(one), None) if one.kind() == SyntaxKind::Raw => raw_text(&one),
+                _ => None,
+            }
+        }
+        _ => None,
     }
 }
 

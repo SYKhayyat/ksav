@@ -326,18 +326,39 @@ path, under a comment that said the trim made it affordable.
       whose rounds overlap. Fenced in
       `app/test/notesboxcost.test.mjs`; red without the fix, nine of ten
       mutants red and the tenth equivalent. P19 in `NOTES-PERF-FINDINGS.md`.
+- [x] **the index of notes, made whole for every keystroke** — read off every
+      call in the document for each version of it, and asked for by the
+      context strip after every keystroke, so paid in every window: 1.0 to
+      1.2 ms of a keystroke at 634 KB in each of the seven windows the bench
+      types in, a fifth of one in a box of raw text. **Closed**: the index
+      after an edit is made from the index before it
+      (`notes.ts::indexAfter`), the stretch the edit reached read off the scan
+      again, the notes before it kept and the ones after moved; whole only
+      when a deferred note begins in the stretch or a note stands in a
+      deferred body. Measured with `app/tools/bench-keystroke.mjs --window
+      all`, the bundles alternated five times: **7.54 → 6.45 ms** in the
+      default window and 4.75 → 3.64 in a box of raw text; the page is the
+      same in every window. Fenced in `app/test/noteindexcost.test.mjs`;
+      twenty-two of twenty-three mutants red, the other out of a test's
+      sight. P20 in `NOTES-PERF-FINDINGS.md`, which was O4.
+- [x] **the windows that are not the default, benched** —
+      `app/tools/bench-keystroke.mjs --window` types in seven: none costs much
+      more than the default one, a second list adds 0.7 ms, and a narrowed
+      box makes the window cheaper. *The windows* in
+      `NOTES-PERF-FINDINGS.md`.
 - [ ] **the list** — every performance finding from this line of work, fixed or
       open, with its measurement and its fence, is kept in
       `NOTES-PERF-FINDINGS.md`. An entry there that is still open is debt here.
 - [ ] **the order** — the open findings in the order they are to be taken, what
       each unblocks and the proof each owes, with the ones not worth doing:
-      `docs/PLAN-2026-12-01-perf.md`. Its second and third items come before
-      any further pass on the typing path: a bench of the windows that are not
-      the default, and a ruling on the keystroke budget.
+      `docs/PLAN-2026-12-01-perf.md`. Its third item comes before any further
+      pass on the typing path: a ruling on the keystroke budget, which is the
+      owner's to give. The page carries a draft and the numbers it needs, and
+      an audit of every mark of "done" on it.
 - [ ] **#238** what a keystroke still reads of the whole document, after the two
       above. *The figures in this entry are from before the boxes and the
       incremental scan; the current ones are the Open table of
-      `NOTES-PERF-FINDINGS.md` (about 7.5 ms a keystroke; the scan is 1.7 of it).* All of it is the shared scan or a pass over the scan's output, all
+      `NOTES-PERF-FINDINGS.md` (about 6.5 ms a keystroke; the scan is 1.7 of it).* All of it is the shared scan or a pass over the scan's output, all
       of it linear, none a small fix: it ends when the scan is incremental or in
       the engine, which is this issue. Measured at 634 KB in prose mode.
       *The state stack alone* (`buildExtensions(true)` in node): 12.3 ms — the

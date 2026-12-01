@@ -2057,6 +2057,36 @@ export function editBetween(was: Scan, now: Scan): ScanEdit | null {
   return { head: edit.head, tail: edit.tail, delta: edit.delta };
 }
 
+/**
+ * Whether the next edit of this scan's text will be scanned from it.
+ *
+ * For whoever keeps something from one scan to the next: what was worked out
+ * from this scan is what the next version's can be made from, and what was
+ * worked out from any other scan is not.
+ */
+export function resumable(scan: Scan): boolean {
+  return scan === RESUME;
+}
+
+/**
+ * A string with its own characters, cut loose from the string it was sliced
+ * out of.
+ *
+ * A slice is a window onto its parent in every engine this runs in, and the
+ * parent here is the whole document. What is kept from one version of the
+ * document to the next for as long as nobody types near it — a chip of the
+ * writer's drawing (`ksav-lang.ts::redrawn`), a note of the index
+ * (`notes.ts::indexAfter`) — would, holding a slice, hold that version's
+ * text: a megabyte each, one for every paragraph edited since. Joining two
+ * halves is the spelling that
+ * copies in both V8 and JavaScriptCore: `(" " + s).slice(1)` lets go of the
+ * parent in the first and not in the second.
+ */
+export function ownCopy(s: string): string {
+  const half = s.length >> 1;
+  return [s.slice(0, half), s.slice(half)].join("");
+}
+
 // ------------------------------------------------------------------- context
 //
 // `mode.ts` used to answer these by walking the document from character zero on

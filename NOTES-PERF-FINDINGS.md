@@ -21,6 +21,14 @@ tracked (#244).
   `vite build`, a CPU profile over synchronous `view.dispatch` calls, with the
   old and new bundles run alternately — single runs on this machine differ by
   15% from load alone.
+- **The window** is part of what is measured, since a keystroke is paid once
+  per box. Up to P19 every figure is for the window the sefer opens in, its
+  body and one list of notes. `tools/bench-keystroke.mjs --window` types in six
+  others as well; *The windows* below has what each costs.
+- **A commit named beside "fixed"** is the commit on `main` that holds the fix.
+  The first twelve were named, until 1 December 2026, by the hashes they had
+  on the branch they were written on, which was rebased before it was merged;
+  none of those eight hashes is in this repository.
 - **A pause** is what runs after typing stops: the compile at 250 ms, the lints
   at 600–1200 ms, the spell check, the word count and the panes.
 
@@ -28,29 +36,30 @@ tracked (#244).
 
 | # | Finding | Where | Runs | Cost at 634 KB | Status |
 |---|---|---|---|---|---|
-| P1 | Tag dimming copied the document and walked every frame per line on screen | `tagdim.ts::nestingAt` | every keystroke and caret move | 3.1–4.2 ms a keystroke, 3.3–3.6 ms a caret move, caret in a footnote | **fixed** (`5550262`) |
-| P2 | Eight more readers took their own copy of the document | `tagselect.ts`, `sourcemotion.ts`, `indent.ts`, `ksav-lang.ts`, `compile.ts`, `reveal.ts`, `main.ts` | a click, a motion key, a fold, a command | one 649,491-character copy each | **fixed** (`5550262`) |
-| P3 | The orphan lint was quadratic | `mode.ts::orphanChildren`, `spans.ts::framesAt` | every pause | 30 ms; 122 ms at 1.3 MB | **fixed** (`57ba450`) |
-| P4 | The indent view measured the pane inside CodeMirror's content element, on or off | `indent.ts::charsWide` | after every keystroke and scroll | 1.9–3.7 ms after a keystroke, caret mid-document | **fixed** (`252413e`) |
-| P5 | Prose mode worked out every footnote chip's hover text on every keystroke | `ksav-lang.ts::FootnoteWidget` | every keystroke in prose mode | 3.2 ms a keystroke | **fixed** (`a757685`) |
-| P6 | One comment anywhere made the line directions blank the whole document, a character at a time | `bidi.ts::withoutComments` | every keystroke and scroll | 6.9 ms in the application, 7.8–11.8 ms in node | **fixed** (`07c493d`) |
-| P7 | In prose mode the lines above the screen were resolved once per visible range | `bidi.ts::lineDecorations` | every keystroke and scroll, at any size | 1.6 ms | **fixed** (`07c493d`) |
-| P8 | The fold service walked the scan's nodes from the top for every line it was asked about | `ksav-lang.ts::ksavFold` | every keystroke and scroll (the fold gutter), and fold-by-depth | 0.9–1.8 ms a screen; 49 ms to fold lists by depth | **fixed** (`f938995`) |
-| P9 | The bidi isolates were worked out for every call in the document and cut to the screen | `bidi.ts::isolateDecorations` | every keystroke and scroll | 1.1 ms | **fixed** (`65e55ce`) |
-| P10 | The syntax colours walked every call and comment in the document and kept the screen's | `ksav-lang.ts::highlightDecorations` | every keystroke and scroll | 0.4–0.6 ms | **fixed** (`65e55ce`) |
-| P11 | The spell check of one paragraph asked which parts of the whole document are prose | `spell.ts::proseRegions` | every pause, 700 ms after typing | 1.5 ms in node | **fixed** (`a30b5c6`) |
-| P12 | The word count listed every word in the document to count them | `layout.ts::countNow` | every pause, 200 ms after typing | 2.7 ms in node, more with its garbage | **fixed** (`a30b5c6`) |
-| P13 | The writer's drawing asked every body a box of notes shows about every note in the document | `ksav-lang.ts::proseDecorations` (`opened`) | every keystroke, in every box that shows a list of notes | 8 ms of a 26 ms keystroke; quadratic in the notes | **fixed** (#238) |
-| P14 | The writer's drawing was made again for the whole document on every edit, once in every box | `ksav-lang.ts::proseDecorations` | every keystroke, in every writer box | 6.8 ms of an 18 ms keystroke, beyond the scan | **fixed** (#238) |
-| P15 | Anything else scanned between two keystrokes made the next one a whole scan | `spans.ts::rescan` | every keystroke after a pane, a title or a chip asked for the words of a small string | 7.1 ms for a 3.6 ms scan, in node | **fixed** (#238) |
-| P16 | A box of notes held the drawing of all the text it hides | `ksav-lang.ts::proseDecorations`, `redrawn` | every update of a box that shows a list of notes: a keystroke anywhere, a move of the body's caret | 19,602 of the 34,183 replaced ranges CodeMirror walks there; with P17, 2.8 ms of a 12.6 ms keystroke | **fixed** |
-| P17 | A box of notes was told the body's caret after every keystroke, though it had worked it out | `panescroll.ts::followCaretInNotes` | every keystroke in the body, as a second update of every list that follows it | 1.6 ms of a 12.6 ms keystroke | **fixed** |
-| P18 | A list of notes was made whole for every keystroke: its bodies listed, and a header and the hidden ranges made for every one | `narrowing.ts::notesSpan`, `hidden` | every keystroke, in every box that shows a list of notes; what it hides again on every move of the body's caret | 2.2 ms of a 10.0 ms keystroke | **fixed** |
-| P19 | Every box but the first took its own copy of the document, and what is kept by the text was found by comparing the two | `spans.ts::docTextOf`, `notes.ts::notesIn`, `narrowing.ts::notesSpan`, on the `Text` a mirrored change makes | every keystroke, in every box but the first to ask | about 0.5 ms of an 8.0 ms keystroke by profile | **fixed** |
+| P1 | Tag dimming copied the document and walked every frame per line on screen | `tagdim.ts::nestingAt` | every keystroke and caret move | 3.1–4.2 ms a keystroke, 3.3–3.6 ms a caret move, caret in a footnote | **fixed** (`11d2440`) |
+| P2 | Eight more readers took their own copy of the document | `tagselect.ts`, `sourcemotion.ts`, `indent.ts`, `ksav-lang.ts`, `compile.ts`, `reveal.ts`, `main.ts` | a click, a motion key, a fold, a command | one 649,491-character copy each | **fixed** (`11d2440`) |
+| P3 | The orphan lint was quadratic | `mode.ts::orphanChildren`, `spans.ts::framesAt` | every pause | 30 ms; 122 ms at 1.3 MB | **fixed** (`d6137a4`) |
+| P4 | The indent view measured the pane inside CodeMirror's content element, on or off | `indent.ts::charsWide` | after every keystroke and scroll | 1.9–3.7 ms after a keystroke, caret mid-document | **fixed** (`6130e9b`) |
+| P5 | Prose mode worked out every footnote chip's hover text on every keystroke | `ksav-lang.ts::FootnoteWidget` | every keystroke in prose mode | 3.2 ms a keystroke | **fixed** (`cab9f48`) |
+| P6 | One comment anywhere made the line directions blank the whole document, a character at a time | `bidi.ts::withoutComments` | every keystroke and scroll | 6.9 ms in the application, 7.8–11.8 ms in node | **fixed** (`16503a9`) |
+| P7 | In prose mode the lines above the screen were resolved once per visible range | `bidi.ts::lineDecorations` | every keystroke and scroll, at any size | 1.6 ms | **fixed** (`16503a9`) |
+| P8 | The fold service walked the scan's nodes from the top for every line it was asked about | `ksav-lang.ts::ksavFold` | every keystroke and scroll (the fold gutter), and fold-by-depth | 0.9–1.8 ms a screen; 49 ms to fold lists by depth | **fixed** (`3b30c4d`) |
+| P9 | The bidi isolates were worked out for every call in the document and cut to the screen | `bidi.ts::isolateDecorations` | every keystroke and scroll | 1.1 ms | **fixed** (`08cd1fd`) |
+| P10 | The syntax colours walked every call and comment in the document and kept the screen's | `ksav-lang.ts::highlightDecorations` | every keystroke and scroll | 0.4–0.6 ms | **fixed** (`08cd1fd`) |
+| P11 | The spell check of one paragraph asked which parts of the whole document are prose | `spell.ts::proseRegions` | every pause, 700 ms after typing | 1.5 ms in node | **fixed** (`2c2ff56`) |
+| P12 | The word count listed every word in the document to count them | `layout.ts::countNow` | every pause, 200 ms after typing | 2.7 ms in node, more with its garbage | **fixed** (`2c2ff56`) |
+| P13 | The writer's drawing asked every body a box of notes shows about every note in the document | `ksav-lang.ts::proseDecorations` (`opened`) | every keystroke, in every box that shows a list of notes | 8 ms of a 26 ms keystroke; quadratic in the notes | **fixed** (#238, `2ff2213`) |
+| P14 | The writer's drawing was made again for the whole document on every edit, once in every box | `ksav-lang.ts::proseDecorations` | every keystroke, in every writer box | 6.8 ms of an 18 ms keystroke, beyond the scan | **fixed** (#238, `e4d7a3a`) |
+| P15 | Anything else scanned between two keystrokes made the next one a whole scan | `spans.ts::rescan` | every keystroke after a pane, a title or a chip asked for the words of a small string | 7.1 ms for a 3.6 ms scan, in node | **fixed** (#238, `e4d7a3a`) |
+| P16 | A box of notes held the drawing of all the text it hides | `ksav-lang.ts::proseDecorations`, `redrawn` | every update of a box that shows a list of notes: a keystroke anywhere, a move of the body's caret | 19,602 of the 34,183 replaced ranges CodeMirror walks there; with P17, 2.8 ms of a 12.6 ms keystroke | **fixed** (`c6f4331`) |
+| P17 | A box of notes was told the body's caret after every keystroke, though it had worked it out | `panescroll.ts::followCaretInNotes` | every keystroke in the body, as a second update of every list that follows it | 1.6 ms of a 12.6 ms keystroke | **fixed** (`c6f4331`) |
+| P18 | A list of notes was made whole for every keystroke: its bodies listed, and a header and the hidden ranges made for every one | `narrowing.ts::notesSpan`, `hidden` | every keystroke, in every box that shows a list of notes; what it hides again on every move of the body's caret | 2.2 ms of a 10.0 ms keystroke | **fixed** (`d31309f`) |
+| P19 | Every box but the first took its own copy of the document, and what is kept by the text was found by comparing the two | `spans.ts::docTextOf`, `notes.ts::notesIn`, `narrowing.ts::notesSpan`, on the `Text` a mirrored change makes | every keystroke, in every box but the first to ask | about 0.5 ms of an 8.0 ms keystroke by profile | **fixed** (`979c31c`) |
+| P20 | The index of notes was made from every call in the document for every keystroke | `notes.ts::notesOf`, asked by `noteAt` (the context strip) and by every list of notes | every keystroke, in every window | 1.0–1.2 ms of a keystroke in each of seven windows: 7.5 ms in the default one, 4.8 in a box of raw text | **fixed** |
 
 ## All twelve together
 
-`origin/main` (`19d88d4`) against this branch at `a30b5c6`, the two bundles run
+`origin/main` (`19d88d4`) against this branch at `4a49032`, the two bundles run
 alternately, 100 keystrokes and 100 caret moves each, 634 KB with one comment
 in the document and the caret in a footnote. Two rounds of each in source mode;
 in prose mode three before and two after. The rounds agree to 0.6 ms.
@@ -64,10 +73,54 @@ in prose mode three before and two after. The rounds agree to 0.6 ms.
 | Copies of the document per keystroke | 2 | 1 |
 | Copies of the document per caret move | 1 | 0 |
 
-What a prose keystroke still costs is the *Open* table's first five rows: the
+Measured again on 1 December 2026, for the audit of
+[`docs/PLAN-2026-12-01-perf.md`](docs/PLAN-2026-12-01-perf.md): bundles built
+from `19d88d4` and `4a49032`, three alternated rounds, the same document and
+caret. A keystroke in prose mode 28.9–29.0 → 12.8–13.1 ms and a caret move
+5.6 → 1.9–2.0; in source mode a keystroke 18.4–22.7 → 7.4–9.4 ms over two
+runs, the second on a loaded machine, and a caret move 3.0–4.0 → 0.3–0.4.
+The prose figures are the table's. The source keystroke after reads a
+millisecond or two above the table's 6.5–6.6 and was not run down.
+
+What a prose keystroke still cost then is the *Open* table's first five rows: the
 scan 5.8 ms, the prose pass over it 3.6, `structureNear` 1.7, the note index 1.4
-and CodeMirror's `RangeSet.compare` 1.3, as a profile over ten keystrokes has
-them.
+and CodeMirror's `RangeSet.compare` 1.3, as a profile over ten keystrokes had
+them. Prose mode has since been deleted (`c694dbd`); the writer's box is what
+P13 onwards measure.
+
+## P13 to P19, commit by commit
+
+Measured on 1 December 2026 for the audit of
+[`docs/PLAN-2026-12-01-perf.md`](docs/PLAN-2026-12-01-perf.md): a bundle built
+from each commit, the seven run alternately four times each with
+`tools/bench-keystroke.mjs --profile`, the default window, 200 keystrokes a
+round, on a quiet machine (load average under 2). The clock is a keystroke
+with what it queues; the other columns are a function with everything it
+calls, by CPU profile. Milliseconds a keystroke, medians.
+
+| Bundle | Holds | Clock | Its rounds | Whole drawing | `redrawn` | CodeMirror's walk | The list told the caret | `hidden` | `narrowedTo` | `docTextOf` |
+|---|---|---|---|---|---|---|---|---|---|---|
+| `441aeaf` | the boxes, before any of these | 26.56 | 26.18–27.43 | 14.26 | — | 4.24 | 1.85 | 1.25 | 0.90 | 0.22 |
+| `2ff2213` | P13 | 20.77 | 20.67–20.82 | 8.70 | — | 4.17 | 1.84 | 1.25 | 0.88 | 0.22 |
+| `e4d7a3a` | P14, P15 | 13.09 | 13.03–13.38 | 0 | 2.91 | 4.09 | 1.89 | 1.25 | 0.81 | 0.21 |
+| `7c0318c` | #164 and #163, nothing of these | 13.06 | 12.93–13.20 | 0 | 2.93 | 4.02 | 1.85 | 1.25 | 0.80 | 0.20 |
+| `c6f4331` | P16, P17 | 10.20 | 10.12–10.45 | 0 | 2.90 | 1.56 | 0.15 | 1.26 | 0.81 | 0.22 |
+| `d31309f` | P18 | 7.85 | 7.83–7.89 | 0 | 2.19 | 1.39 | 0 | 0 | 0.34 | 0.21 |
+| `979c31c` | P19 | 7.35 | 7.33–7.41 | 0 | 2.14 | 1.40 | 0 | 0 | 0.02 | 0.11 |
+
+`redrawn` is the first to ask for the scan, so it carries the scan's 1.7 ms.
+
+Each entry's own figure against this table: P14 with P15 7.0 ms recorded and
+7.7 here; P16 with P17 2.8 and 2.9; P18 2.1 and 2.35; P19 0.55 by profile and
+0.50 here by the clock, with no round of one bundle inside the other's range,
+which is the quiet run its entry says was owed. P13 is recorded as 7.8 ms by
+the clock and 7.2 by profile and reads 5.8 and 5.6 here: the fix is real and
+its entry overstates it by about 2 ms, from rounds that spread over 2.5 ms before and 3.4 after.
+
+Each fix was also taken out of the source as it stands, one at a time, and
+its fence asked: all seven go red (`notesboxcost.test.mjs` for P13, P16, P17,
+P18 and P19; `drawcost.test.mjs` for P14, P15 and P18;
+`scanincremental.test.mjs` for P15).
 
 ## The findings
 
@@ -556,7 +609,9 @@ same scan.
   ranges overlap: at that load the clock agrees in direction and does not
   settle the size, and the profile is what the figure rests on. Taking
   the profile's figure from the 8.0 ms the bench read before, a keystroke is
-  now about 7.5 ms.
+  now about 7.5 ms. The quiet run was taken afterwards, bundles built from
+  `d31309f` and `979c31c`: **7.85 → 7.35 ms**, four alternated rounds each,
+  7.83–7.89 before and 7.33–7.41 after (*P13 to P19, commit by commit*).
 - **Fix**: `paneview.ts::mirrored` and `spans.ts::holdsTextOf`. The mirror
   applies one change to two documents that were equal, so it knows the two
   results are equal, and says so before the box is asked anything. A document
@@ -585,6 +640,120 @@ same scan.
   CodeMirror's walk of both boxes' ranges 1.4 and its heights. The Open table
   has each, and the plan has the order.
 
+### P20 · the index of notes was made whole for every keystroke — fixed
+
+The index of a document's notes (`notes.ts::notesIn`) is kept for one version
+of the text, and a keystroke is another version. So every keystroke made it
+again from every call in the document: a span for each of the sefer's 4,860
+notes, the deferred calls looked for, a map of all 15,390 calls made to find
+each note's parent, and the lot arranged. The context strip asks for it after
+every keystroke, to say which note the caret is in (`noteAt`), so it was paid
+in every window, a box of raw text included; a list of notes asks too and
+shared the build. This was O4 of the *Open* table and item 4 of
+[`docs/PLAN-2026-12-01-perf.md`](docs/PLAN-2026-12-01-perf.md). It was taken
+before that plan's third item, the ruling on a budget, because the bench of
+the windows (below) showed it in full in every one of them, so no ruling
+about which window counts could leave it out.
+
+- **Measured**, in the built application with `tools/bench-keystroke.mjs
+  --window all`, the bundles built from `979c31c` and from this change run
+  alternately, 200 keystrokes a round. By the clock, medians of five rounds, a
+  keystroke in the default window **7.54 → 6.45 ms** (quickest 7.19 → 6.26),
+  and by the quickest round 0.9 to 1.3 ms less in each of the seven; *The
+  windows* has the table. By CPU profile, medians of three rounds, in the
+  default window: `noteAt` with what it calls **1.12 → 0.08 ms**, the context
+  strip's `structureNear` 1.35 → 0.33; the index itself 1.06 → 0.06, all of it
+  `indexAfter`, and no index made whole in any window. Much the same in all
+  seven: `noteAt` 1.06–1.21 before and 0.08–0.09 after. The scan, the drawing and CodeMirror's walk are as they
+  were, and so is the page: the DOM of every box after 240 keystrokes is
+  identical in the old bundle and the new, in each window (`--dom`).
+- **Fix**: `notes.ts::indexAfter`. The incremental scan says which stretch of
+  the text an edit reached (`spans.ts::editBetween`), no call crosses either
+  end of it, and outside it the calls are the same calls. The notes before
+  the stretch are kept as they are, the stretch's are read off the scan
+  again, each a step deeper than the note around it, and the ones after are
+  moved. Notes may come and go in the stretch, since nothing in the index is
+  numbered. A deferred note's two ends are moved each by itself: its marker
+  may stand before the edit and its prose after. The index is made whole, as
+  before, when the old one cannot say what the new one is: the scan was not
+  made from the scan the index was read off; a deferred note, marker or
+  body, begins in the stretch, before the edit or after it; or some note
+  stands in the body of a deferred note, since the index is then not in the
+  order of the file. The index the next is made from is the last one read
+  off a scan the next scan will be made from (`spans.ts::resumable`), so a
+  title or a snippet indexed between two keystrokes does not send the next
+  back to the whole document.
+- **What had to change with it**: a note kept from one version to the next
+  keeps its words, and a slice of a document holds the document. A note made
+  by `indexAfter` takes its words as a copy (`spans.ts::ownCopy`, moved there
+  from the drawing, which has the same need), so what an index holds of old
+  versions is one document, the last to be indexed whole, and not one for
+  every paragraph edited since.
+- **Fence**: `ksav/app/test/noteindexcost.test.mjs`. Indexes made whole and
+  notes read off a scan are counted (`wholeIndexCount`, `notesIndexedCount`):
+  a letter typed in the body or in a note, a note typed or taken out, a
+  letter typed over another and forty letters in a row make no index whole
+  and read their paragraph's notes; a note before the edit is the same
+  object and a note after it stands moved. Every index is held against the
+  index made from nothing (`notesFromNothing`), note by note and field by
+  field: after each of those edits, with a deferred note's marker and body
+  on either side of the edit, after each edit it cannot be kept through, and
+  after 2,400 edits at random in five documents, bracket soup among them.
+  Twenty-three mutants, twenty-two red. The one that passes drops the copy
+  of a note's words, which changes what is held in memory and nothing a test
+  can read.
+- **Not done**: a document with a note written inside a deferred note's body
+  is indexed whole for every keystroke, as before. So is one with deferred
+  bodies at its end while a bracket above them stands open, since the
+  stretch then runs down to them.
+- **Left**, per keystroke at 634 KB in the default window, by the same
+  profile (6.4 ms by the clock): the scan 1.7, CodeMirror's walk of both
+  boxes' ranges 1.4 and its heights 0.75, the context strip 0.33. The Open
+  table has each.
+
+## The windows
+
+What a keystroke costs in windows other than the one a document opens in:
+item 2 of [`docs/PLAN-2026-12-01-perf.md`](docs/PLAN-2026-12-01-perf.md).
+`tools/bench-keystroke.mjs --window all`, 200 keystrokes in the body
+mid-document, the bundle before P20 (`979c31c`) and the bundle with it run
+alternately. The clock is the median of five rounds with the quickest round
+after it; the profile columns are medians of three more rounds, the function
+with everything it calls. Milliseconds a keystroke.
+
+| Window | Boxes | Before P20 | With P20 | The mirror into the other boxes | CodeMirror's walk and heights | Of its own |
+|---|---|---|---|---|---|---|
+| `default`: the body and the list of its notes | 2 | 7.54, 7.19 | 6.45, 6.26 | 1.25 | 1.43 and 0.72 | |
+| `two-lists`: a sefer with two series, the body and a list for each (700 KB) | 3 | 9.91, 8.33 | 7.08, 7.00 | 1.82 | 1.44 and 0.73 | |
+| `one-of-two`: that sefer with one of its lists closed | 2 | 7.59, 7.35 | 6.40, 6.10 | 1.04 | 1.15 and 0.61 | |
+| `section`: default, the body's box narrowed to the caret's section | 2 | 6.02, 5.92 | 4.92, 4.88 | 1.26 | 0.51 and 0.26 | `narrowedTo` 2.25, the first there to ask for the scan (1.7) |
+| `section-notes`: the body and a list of one section's notes | 2 | 6.60, 6.58 | 5.90, 5.59 | 0.54 | 0.84 and 0.52 | the list made whole, `narrowedTo` 0.21 |
+| `note`: default and a third box pinned to one note | 3 | 7.83, 7.79 | 6.71, 6.66 | 1.69 | 1.33 and 0.76 | `pinnedNote` 0.21 |
+| `source`: one box over the raw file | 1 | 4.75, 4.67 | 3.64, 3.55 | — | 0.02 and 0 | |
+
+The `two-lists` rounds before P20 were disturbed (8.33 to 11.33); the three
+profile rounds of the same pair read 8.43 → 7.06.
+
+What the table says:
+
+- **No window measured costs much more than the default one.** The dearest
+  is a third box that shows a second list: 0.7 ms over the same document with
+  that list closed, by the clock, and 0.8 by profile in the mirror, 0.3 of it
+  CodeMirror's walk of the list's ranges and 0.1 its heights. Every window is
+  now under 7.1 ms at this size.
+- **A narrowed box is cheaper, not dearer.** The body narrowed to a section
+  is 1.5 ms under the default window: the two ranges that hide the rest of
+  the document cover the drawing beneath them, and CodeMirror's walk goes
+  from 1.4 ms to 0.5 and its heights from 0.7 to 0.26. A box pinned to one
+  note adds 0.26 ms, of which 0.21 is finding the pinned note again (O12).
+  The *Not done* of P16, a narrowed box still holding the drawing of what it
+  hides, costs nothing that this bench can see.
+- **A list of one section's notes** is made whole for every keystroke, the
+  *Not done* of P18: 0.21 ms, in a window that is 0.55 ms under the default.
+- **A box of raw text** was 4.75 ms, where the state of a source box alone
+  forces nothing: the scan 1.7 and the context strip 1.3 were paid there as
+  everywhere. It is 3.64 with P20.
+
 ## Open
 
 Seen while profiling and not fixed. Each is a pass over a whole version of the
@@ -593,13 +762,13 @@ document, made once per version; none is superlinear.
 | # | Finding | Where | Runs | Cost at 634 KB | Why it is open |
 |---|---|---|---|---|---|
 | O1 | The scan itself | `spans.ts::rescan` | every keystroke | 2.0 ms, of which 0.7 is `spliceLex` (4.9 ms before the scan was incremental, `9263a9f`) | Incremental, and still linear in the document: what is left of #238's "option 2" would have to beat 2.0 ms, not 4.9 |
-| O3 | The structure around the caret is built from the whole document | `structure.ts::structureNear`, from `updateContextBar` | every keystroke (the context strip) | 1.35 ms, of which O4 is 1.1 | Needs the structure kept per stretch, as the drawing is since P14 |
-| O4 | The note index is built whole to ask about one note | `notes.ts::notesOf`, asked by `noteAt` | every keystroke (the context strip) | 1.1 ms | The incremental scan says which stretch changed (`spans.ts::editBetween`); the index could keep the rest |
+| O3 | The structure around the caret is built from the whole document | `structure.ts::structureNear`, from `updateContextBar` | every keystroke (the context strip) | 0.33 ms since P20 took the note index out of it (1.35 before) | Needs the structure kept per stretch, as the drawing is since P14. Under the spread of the bench between rounds on a loaded machine |
 | O5 | CodeMirror walks every replaced range a box holds on every update of the box | `@codemirror/state` `RangeSet.compare`, from `heightRelevantDecoChanges` | every keystroke, caret move and effect, in every box | 0.8 ms in the body's box (24,462 ranges) and 0.6 ms in a list of notes (14,581) since P16 and P17; its height map another 0.5 and 0.25 | Upstream: a chunk that holds a replaced range is never shared between the old set and the new (`findSharedChunks`, 6.7.0), so identical sets are walked too. Only fewer ranges, or fewer updates, shrink it |
 | O6 | The plain text of the whole document, for the count | `plaintext.ts::plainText`, from `countNow` | every pause | 6.5 ms in the application; 5.3 ms in node beyond the scan — the markup ranges 2.0, the text 2.7, the tally 0.6 | Counting without making the text would save about 2 ms of it; the rest needs the count kept per paragraph |
 | O7 | A spell check that failed is retried over the whole document | `spellcheck.ts::runSpellCheck` | every pause, only while the engine cannot be reached and the first whole-document check has never succeeded | 17 ms, and the request carries the document | The whole document is still owed a check, so the region is right; what is missing is a wait between attempts that fail |
 | O8 | The tag index for dimming is made per version | `tagdim.ts::tagsOf` | every keystroke | 0.18 ms in node | One pass over the frames; `spans.ts::frameParents` could serve it |
 | O9 | The lint for notes that are collected and never printed makes several passes over every call | `apparatus.ts::unrendered` — `docLang` 0.8 ms, `sites` and `occurrences` once per rule 1.4, `deferred.ts::callsOf` 0.5 | every pause | 2.6 ms in node, 4.6 ms in the application; 0.32 ms at 79 KB, so linear | Each pass filters all the nodes by name; one index of the nodes by name, kept with the scan, would serve them all |
+| O12 | A box pinned to one note finds its note again by reading the head of every note before it | `subrange.ts::pinnedNote`, from `narrowing.ts::noteSpan` | every keystroke, in a window with a box pinned to a note | 0.21 ms, the pinned note mid-document | Seen in the `note` window. The index of notes is kept through an edit since P20; the pin could be kept with it |
 
 `AUDIT-perf-and-blocking.md` §A was read again against the code as it stands.
 §A1–§A7 and §A9–§A11 are fixed; §A8's loop is still there, with the reason it

@@ -63,6 +63,45 @@ export function withNotesToSelf(text) {
     .replace(/^(#כותרת2\[סימן \d*7\])$/gm, "$1\n\nSee the responsa cited above.\n");
 }
 
+/**
+ * A sefer with two series of notes.
+ *
+ * Every second note that closes a paragraph goes to a series of its own, so
+ * the window the document opens in has a list for each
+ * (`src/layouts.ts::layoutFor`) and a keystroke is mirrored into three boxes.
+ * The note is found by where it stands, a call that ends a line it did not
+ * begin. The notes are as many as they were; the text is 21 characters longer
+ * for each one moved, 700 KB where `sefer(810)` is 634.
+ */
+export function withTwoSeries(text) {
+  let seen = 0;
+  return text.replace(/(?<=\S)#[^\s#[(]+\[([^\][]*)\]$/gm, (whole, body) =>
+    seen++ % 2 ? `#fnote(channel: "sources")[${body}]` : whole,
+  );
+}
+
+/**
+ * A sefer some of whose notes are written the deferred way, each with a note
+ * on it.
+ *
+ * Every sixtieth note that closes a paragraph is left as a marker, and its
+ * prose goes to the end of the file with a note written in it: 81 of them in
+ * `sefer(810)`. A note in a far body is filed under the marker and not where
+ * its characters are, so the index of notes is not in the order of the file
+ * (`src/notes.ts::arrange`).
+ */
+export function withNotesInFarBodies(text) {
+  let seen = 0;
+  const bodies = [];
+  const marked = text.replace(/(?<=\S)#[^\s#[(]+\[([^\][]*)\]$/gm, (whole, body) => {
+    if (seen++ % 60 !== 7) return whole;
+    const name = `far ${bodies.length}`;
+    bodies.push(`#note_body("${name}")[${body} #fnote[and a note on it]]`);
+    return `#note_named("${name}")`;
+  });
+  return `${marked}\n\n${bodies.join("\n\n")}\n`;
+}
+
 /** A list, for the "asking versus doing" table: one node per item. */
 export function list(items) {
   const body = Array.from({ length: items }, (_, i) => `  פריט[סעיף ${i}],`).join("\n");

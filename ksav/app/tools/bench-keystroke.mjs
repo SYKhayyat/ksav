@@ -18,6 +18,25 @@
 // cost and the view's update, not layout or paint.
 //
 // Options:
+//   --window a,b   the windows to type in (default: `default`; `all` is every
+//                  one). Every figure in the findings page up to P19 is for
+//                  the window a document opens in, and a keystroke is paid
+//                  once per box, so a window is part of what is measured:
+//                    default        the body and the list of its notes
+//                    two-lists      a sefer with two series of notes, as it
+//                                   opens: the body and a list for each
+//                    one-of-two     that sefer with one of its lists closed,
+//                                   so the third box can be told from the
+//                                   51 KB the second series adds
+//                    section        default, the body's box narrowed to the
+//                                   section the caret is in
+//                    section-notes  the body and a list of one section's notes
+//                    note           default, and a third box pinned to one note
+//                    source         one box over the raw file
+//                    far-notes      default, 81 of the sefer's notes written the
+//                                   deferred way, each with a note in its far
+//                                   body: the index of notes is then not in
+//                                   the order of the file
 //   --rounds N     how many times each bundle is run (default 5)
 //   --keys N       keystrokes timed in a run (default 200)
 //   --sections N   size of the sefer (default 810: 634 KB)
@@ -35,7 +54,7 @@ import { readFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { extname, join, normalize, resolve } from "node:path";
 import { baseOf, browser } from "../test/pageserve.mjs";
-import { sefer } from "./seferfixture.mjs";
+import { sefer, withNotesInFarBodies, withTwoSeries } from "./seferfixture.mjs";
 
 const args = process.argv.slice(2);
 const flag = (name, fallback) => {
@@ -58,10 +77,11 @@ const WATCH = String(flag("watch", "hidden,hide,rehidden,notesSpan,notesOf,resca
 const TOP = Number(flag("top", 0));
 const PROFILE = has("profile") || TOP > 0;
 const DOM = has("dom");
+const WINDOW = String(flag("window", "default"));
 const DISTS = args.map((d) => resolve(d));
 
 if (!DISTS.length) {
-  console.error("usage: node tools/bench-keystroke.mjs <dist> [<dist> ...] [--rounds N] [--keys N] [--profile]");
+  console.error("usage: node tools/bench-keystroke.mjs <dist> [<dist> ...] [--window a,b|all] [--rounds N] [--keys N] [--profile]");
   process.exit(2);
 }
 for (const d of DISTS) {
@@ -109,30 +129,130 @@ function boxes() {
   return { views, body };
 }
 
-/** One run: the application opened on the sefer, typed into, timed. */
-async function run(b, dir, text) {
+// ------------------------------------------------------------------ the windows
+
+/** Where the typing goes: mid-document, in the prose of a paragraph of the body. */
+function caretIn(text) {
+  let at = text.indexOf("\n\n", text.length >> 1) + 2;
+  while (/[#\s)]/.test(text[at])) at = text.indexOf("\n", at) + 1;
+  return at + 5;
+}
+
+/** The title of the section a position is in: the last heading above it. */
+function sectionAt(text, at) {
+  let title = null;
+  for (const m of text.matchAll(/^#[^\s#[(]+\[([^\][]*)\]$/gm)) {
+    if (m.index > at) break;
+    title = m[1].trim();
+  }
+  if (title === null) throw new Error("no heading stands above the caret");
+  return title;
+}
+
+/** Inside the body of the first note written after a position. */
+function noteAfter(text, at) {
+  // A call that ends a line it did not begin, as `seferfixture.mjs` finds one.
+  const m = /(?<=\S)#[^\s#[(]+\[(?=[^\][]*\]$)/gm;
+  m.lastIndex = at;
+  const found = m.exec(text);
+  if (!found) throw new Error("no note is written after the caret");
+  return found.index + found[0].length + 2;
+}
+
+// A stored window, as `src/panes.ts::validTree` reads one back.
+const box = (id, scope, mode, leader = null) => ({
+  kind: "leaf", id, view: { scope, mode }, scrollTop: 0,
+  link: leader ? { leader, mode: "scroll" } : { leader: null, mode: "unlinked" },
+});
+const beside = (a, b) => ({ kind: "split", id: "p9", dir: "row", frac: 0.62, a, b });
+const bodyAnd = (scope) => beside(box("p1", { part: "body" }, "writer"), box("p2", scope, "writer", "p1"));
+
+/**
+ * The windows. `text` makes the document from the sefer, `panes` is a window
+ * kept in the settings (without one the application derives the window from
+ * the document, `src/layouts.ts::layoutFor`), and `arrange` is what a writer
+ * does to the window once it is open, done through the page as they would.
+ */
+const WINDOWS = {
+  default: {},
+  "two-lists": { text: withTwoSeries },
+  "one-of-two": { text: withTwoSeries, panes: () => bodyAnd({ part: "notes", series: ["sources"], depth: 1 }) },
+  section: {
+    arrange: async (page, pane) => {
+      await page.click(`[data-pane="${pane}"] [data-narrow="off"]`);
+      await page.waitForSelector(`[data-pane="${pane}"] [data-narrow="on"]`, { timeout: 5000 });
+    },
+  },
+  "section-notes": { panes: (text, at) => bodyAnd({ part: "notes", within: sectionAt(text, at) }) },
+  note: {
+    arrange: async (page, pane, text, at) => {
+      const had = await page.evaluate(() => document.querySelectorAll(".cm-content").length);
+      // The box is opened on the note the caret is in, and pins it: the
+      // document is one argument longer for it, after where the typing goes.
+      await page.evaluate(`window.__bench.body.dispatch({ selection: { anchor: ${noteAfter(text, at)} } })`);
+      await page.click(`[data-pane="${pane}"] [data-pane-act="open-box"]`);
+      await page.click('[data-open-scope="this-note"]');
+      await page.click('[data-open-mode="writer"]');
+      await page.waitForFunction((n) => document.querySelectorAll(".cm-content").length === n + 1, had, { timeout: 5000 });
+    },
+  },
+  source: { panes: () => box("p1", { part: "file" }, "source") },
+  "far-notes": { text: withNotesInFarBodies },
+};
+
+const NAMES = WINDOW === "all" ? Object.keys(WINDOWS) : WINDOW.split(",");
+for (const name of NAMES) {
+  if (!WINDOWS[name]) {
+    console.error(`no window is called ${name}: ${Object.keys(WINDOWS).join(", ")}, or all`);
+    process.exit(2);
+  }
+}
+
+/** In the page: the editor of the box with this id. */
+const VIEW_OF = `((id) => document.querySelector('[data-pane="' + id + '"] .cm-content').cmView.view)`;
+
+/** One run: the application opened on the sefer in a window, typed into, timed. */
+async function run(b, dir, win, text) {
   const { server, origin } = await serve(dir);
   const page = await b.newPage();
+  const at = caretIn(text);
   try {
-    await page.addInitScript((doc) => {
-      localStorage.setItem("ksav.onboarded", "1");
-      localStorage.setItem("ksav.doc", doc);
-    }, text);
+    await page.addInitScript(
+      ([doc, panes]) => {
+        localStorage.setItem("ksav.onboarded", "1");
+        localStorage.setItem("ksav.doc", doc);
+        if (panes) localStorage.setItem("ksav.settings", JSON.stringify({ panes }));
+      },
+      [text, win.panes ? win.panes(text, at) : null],
+    );
     await page.goto(origin, { waitUntil: "networkidle" });
     await page.waitForTimeout(2500);
-    const info = await page.evaluate(`(${boxes})().views.map((v) => ({ chars: v.state.doc.length, heads: v.dom.querySelectorAll(".notes-box-head").length }))`);
-    if (!info.length || info[0].chars < text.length / 2) throw new Error(`the application did not open the sefer: ${JSON.stringify(info)}`);
-    // The caret goes mid-document, into the prose of a paragraph of the body.
-    await page.evaluate(`(() => {
+    const opened = await page.evaluate(`(${boxes})().views.map((v) => v.state.doc.length)`);
+    if (!opened.length || opened[0] < text.length / 2) throw new Error(`the application did not open the sefer: ${JSON.stringify(opened)}`);
+    const pane = await page.evaluate(`(() => {
       const { body } = (${boxes})();
-      const text = body.state.doc.toString();
-      let at = text.indexOf("\\n\\n", text.length >> 1) + 2;
-      while (/[#\\s)]/.test(text[at])) at = text.indexOf("\\n", at) + 1;
       body.focus();
-      body.dispatch({ selection: { anchor: at + 5 }, scrollIntoView: true });
+      body.dispatch({ selection: { anchor: ${at} }, scrollIntoView: true });
       window.__bench = { body };
+      return body.dom.closest("[data-pane]").dataset.pane;
     })()`);
+    if (win.arrange) {
+      await win.arrange(page, pane, text, at);
+      // The window may have been drawn again: the body's box is asked for by
+      // its id, and the caret put back where the typing goes.
+      await page.evaluate(`(() => {
+        const body = ${VIEW_OF}(${JSON.stringify(pane)});
+        body.focus();
+        body.dispatch({ selection: { anchor: ${at} }, scrollIntoView: true });
+        window.__bench = { body };
+      })()`);
+    }
     await page.waitForTimeout(800);
+    const info = await page.evaluate(`(${boxes})().views.map((v) => ({
+      chars: v.state.doc.length,
+      heads: v.dom.querySelectorAll(".notes-box-head").length,
+      lines: v.contentDOM.querySelectorAll(".cm-line").length,
+    }))`);
     const type = (keys) =>
       page.evaluate(`(async () => {
         const view = window.__bench.body;
@@ -212,30 +332,56 @@ if (!b) {
   console.error(`no browser: ${why}`);
   process.exit(1);
 }
-const text = sefer(SECTIONS);
-console.log(`sefer(${SECTIONS}): ${(text.length / 1024).toFixed(0)} KB (${text.length} characters), ${KEYS} keystrokes a run, ${ROUNDS} rounds, bundles alternated`);
-const times = DISTS.map(() => []);
-const watched = DISTS.map(() => new Map());
-const owned = DISTS.map(() => new Map());
+const plain = sefer(SECTIONS);
+console.log(`sefer(${SECTIONS}), ${KEYS} keystrokes a run, ${ROUNDS} rounds, bundles alternated`);
+const summary = [];
 try {
-  for (let round = 0; round < ROUNDS; round++) {
+  for (const name of NAMES) {
+    const win = WINDOWS[name];
+    const text = win.text ? win.text(plain) : plain;
+    console.log(`\nwindow ${name}: ${(text.length / 1024).toFixed(0)} KB (${text.length} characters)`);
+    const times = DISTS.map(() => []);
+    const watched = DISTS.map(() => new Map());
+    const owned = DISTS.map(() => new Map());
+    for (let round = 0; round < ROUNDS; round++) {
+      for (let d = 0; d < DISTS.length; d++) {
+        const { ms, info, profile, drawn } = await run(b, DISTS[d], win, text);
+        if (round === 0) console.log(`  ${DISTS[d]}: ${info.length} boxes, ${info.map((i) => `${i.lines} lines and ${i.heads} note headers drawn`).join("; ")}`);
+        if (drawn) console.log(`  ${DISTS[d]}: after ${KEYS + 40} keystrokes the boxes draw ${drawn.join(" and ")}`);
+        times[d].push(ms);
+        if (profile) {
+          const { own, withCalls } = tally(profile);
+          for (const fn of WATCH) {
+            const list = watched[d].get(fn) ?? [];
+            list.push((withCalls.get(fn) ?? 0) / 1000 / KEYS);
+            watched[d].set(fn, list);
+          }
+          for (const [fn, us] of own) {
+            const list = owned[d].get(fn) ?? [];
+            list.push(us / 1000 / KEYS);
+            owned[d].set(fn, list);
+          }
+        }
+      }
+    }
+    console.log("  ms a keystroke");
     for (let d = 0; d < DISTS.length; d++) {
-      const { ms, info, profile, drawn } = await run(b, DISTS[d], text);
-      if (round === 0) console.log(`  ${DISTS[d]}: ${info.length} boxes, ${info.map((i) => `${i.chars} characters and ${i.heads} note headers drawn`).join("; ")}`);
-      if (drawn) console.log(`  ${DISTS[d]}: after ${KEYS + 40} keystrokes the boxes draw ${drawn.join(" and ")}`);
-      times[d].push(ms);
-      if (profile) {
-        const { own, withCalls } = tally(profile);
-        for (const name of WATCH) {
-          const list = watched[d].get(name) ?? [];
-          list.push((withCalls.get(name) ?? 0) / 1000 / KEYS);
-          watched[d].set(name, list);
-        }
-        for (const [name, us] of own) {
-          const list = owned[d].get(name) ?? [];
-          list.push(us / 1000 / KEYS);
-          owned[d].set(name, list);
-        }
+      console.log(`    ${DISTS[d]}\n      median ${fmt(median(times[d]))}   quickest ${fmt(Math.min(...times[d]))}   rounds ${times[d].map(fmt).join(" ")}`);
+      summary.push([name, DISTS[d], median(times[d]), Math.min(...times[d])]);
+    }
+    if (PROFILE) {
+      console.log("  ms a keystroke by profile, with everything each calls (median of the rounds)");
+      for (let d = 0; d < DISTS.length; d++) {
+        console.log(`    ${DISTS[d]}`);
+        for (const fn of WATCH) console.log(`      ${fn.padEnd(16)} ${fmt(median(watched[d].get(fn) ?? [0]))}`);
+      }
+    }
+    if (TOP > 0) {
+      console.log(`  ms a keystroke by profile, each function's own time, the ${TOP} largest (median of the rounds)`);
+      for (let d = 0; d < DISTS.length; d++) {
+        console.log(`    ${DISTS[d]}`);
+        const rows = [...owned[d]].map(([fn, list]) => [fn, median(list)]).sort((x, y) => y[1] - x[1]).slice(0, TOP);
+        for (const [fn, ms] of rows) console.log(`      ${fn.padEnd(28)} ${fmt(ms)}`);
       }
     }
   }
@@ -243,22 +389,7 @@ try {
   await b.close().catch(() => {});
 }
 
-console.log("\nms a keystroke");
-for (let d = 0; d < DISTS.length; d++) {
-  console.log(`  ${DISTS[d]}\n    median ${fmt(median(times[d]))}   quickest ${fmt(Math.min(...times[d]))}   rounds ${times[d].map(fmt).join(" ")}`);
-}
-if (PROFILE) {
-  console.log("\nms a keystroke by profile, with everything each calls (median of the rounds)");
-  for (let d = 0; d < DISTS.length; d++) {
-    console.log(`  ${DISTS[d]}`);
-    for (const name of WATCH) console.log(`    ${name.padEnd(16)} ${fmt(median(watched[d].get(name) ?? [0]))}`);
-  }
-}
-if (TOP > 0) {
-  console.log(`\nms a keystroke by profile, each function's own time, the ${TOP} largest (median of the rounds)`);
-  for (let d = 0; d < DISTS.length; d++) {
-    console.log(`  ${DISTS[d]}`);
-    const rows = [...owned[d]].map(([name, list]) => [name, median(list)]).sort((x, y) => y[1] - x[1]).slice(0, TOP);
-    for (const [name, ms] of rows) console.log(`    ${name.padEnd(28)} ${fmt(ms)}`);
-  }
+if (NAMES.length > 1) {
+  console.log("\nms a keystroke, every window (median, quickest)");
+  for (const [name, dist, mid, low] of summary) console.log(`  ${name.padEnd(14)} ${fmt(mid).padStart(6)} ${fmt(low).padStart(6)}   ${dist}`);
 }

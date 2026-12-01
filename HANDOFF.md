@@ -23,15 +23,17 @@ Fixed on the way to green:
 
 Open: #257, macOS `compile_curve` flakes on the ratio.
 
-Next (measured 2026-12-01, after P18): not "#238 option 2". A keystroke at
-634 KB in the default window is 7.9 ms, down from 10.0: the box of notes no
-longer makes its list again (P18 in `NOTES-PERF-FINDINGS.md`, which was O10).
-What option 2 would move to Rust is 2.7 ms of it: the scan 1.7, the note index
-1.0. The largest passes left are the scan (O1), the context strip's structure
-and note index, 1.3 together (O3, O4), and CodeMirror's walk of both boxes'
-ranges, 1.4, which is upstream (O5); the cheapest to take is the box of notes'
-own copy of the document, about 0.5 (O11). Bench first, with
-`ksav/app/tools/bench-keystroke.mjs`: its header says how.
+Next (measured 2026-12-01, after P20): a ruling, not a pass. A keystroke at
+634 KB is 6.45 ms in the default window, 7.1 in the dearest of the seven
+windows the bench types in and 3.6 in a box of raw text: the note index is
+kept through an edit (P20 in `NOTES-PERF-FINDINGS.md`, which was O4), and
+the box of notes' own copy of the document is gone (P19, which was O11).
+What is left on the typing path is the scan, 1.7 (O1), and CodeMirror's walk
+of the boxes' ranges with its heights, 2.1, which is upstream (O5).
+`docs/PLAN-2026-12-01-perf.md` has the order and a draft of the ruling it
+waits on: what the keystroke budget is, at what size, in which window. Bench
+first, with `ksav/app/tools/bench-keystroke.mjs --window all`: its header
+says how.
 
 ## Earlier — 2026-11-27, the branches are one: `consolidate/all`
 

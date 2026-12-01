@@ -33,6 +33,7 @@ import {
   docTextOf,
   editBetween,
   nodesAcross,
+  ownCopy,
   rangesAcross,
   scanDoc,
 } from "./spans";
@@ -311,23 +312,6 @@ class TextWidget extends WidgetType {
     s.textContent = this.text;
     return s;
   }
-}
-
-/**
- * A string with its own characters, cut loose from the string it was sliced
- * out of.
- *
- * A slice is a window onto its parent in every engine this runs in, and the
- * parent here is the whole document. A chip is kept from one version of the
- * document to the next for as long as nobody types near it (`redrawn`), so a
- * chip holding a slice would hold that version's text — a megabyte each, one
- * for every paragraph edited since. Joining two halves is the spelling that
- * copies in both V8 and JavaScriptCore: `(" " + s).slice(1)` lets go of the
- * parent in the first and not in the second.
- */
-function ownCopy(s: string): string {
-  const half = s.length >> 1;
-  return [s.slice(0, half), s.slice(half)].join("");
 }
 
 /**

@@ -426,9 +426,12 @@ fn a_font_with_a_hebrew_name_is_handed_over_under_a_plain_one() {
 
 #[test]
 fn every_body_in_ksav_sty_is_a_ksav_command() {
+    // The built-in commands, and the prelude's own (like ברך).
+    let aliases = ksav_engine::diagnostics::command_aliases(include_str!("../typst/ksav.typ"));
     let names: Vec<&str> = ksav_engine::commands::COMMANDS
         .iter()
         .map(|c| c.he)
+        .chain(aliases.iter().map(|(_, he)| he.as_str()))
         .collect();
     let bodies = latex::bodies();
     // A reader that stopped finding `\ksavdefine` would check nothing and pass.
@@ -795,4 +798,37 @@ fn a_documents_body_for_a_vocabulary_command_is_the_one_called() {
     let (preamble, _) = tex.split_once("\\begin{document}").unwrap();
     assert!(preamble.contains("\\ksavdefine{מרכז}{O{}+m}"), "{tex}");
     assert_eq!(body_of(&tex).trim(), "\\ksavcall{מרכז}[]{שלום}");
+}
+
+/// A knee (ברך): the text runs beside its neighbour and on under it, and a
+/// short text still clears a tall neighbour. LuaLaTeX sets it with wrapfig.
+#[test]
+fn a_knee_is_wrapped_around_its_neighbour() {
+    let source = "לפני.\n\n#ברך([בראשית ברא אלהים את השמים ואת הארץ והארץ היתה תהו ובהו], \
+        תיבה[משנה])\n\nאחרי.\n\n#ברך(רוחב: 50%, גובה: 3cm)[קצר][#תיבה[שכן]]\n";
+    let tex = written(source);
+    let body = body_of(&tex);
+    assert!(!body.contains("\\ksavrefused"), "{body}");
+    assert!(body.contains("\\ksavcall{ברך}[]{"), "{body}");
+    assert!(
+        body.contains("\\ksavcall{ברך}[רוחב={0.5\\linewidth},גובה={3cm}]{קצר}"),
+        "{body}"
+    );
+    let Some(install) = install() else { return };
+    let cache = cache("a_knee_is_wrapped_around_its_neighbour");
+    let doc = Document::read(source, &DocConfig::default(), &Assets::default());
+    match tex::build(
+        &doc,
+        &Assets::default(),
+        &install,
+        &cache,
+        &AtomicBool::new(false),
+    ) {
+        Ok(built) => assert!(built.pdf.starts_with(b"%PDF"), "not a PDF"),
+        Err(tex::BuildError::Failed { errors, .. }) => {
+            panic!("LuaLaTeX stopped:\n{}\n{tex}", errors.join("\n"))
+        }
+        Err(e) => panic!("{e}"),
+    }
+    let _ = std::fs::remove_dir_all(&cache);
 }

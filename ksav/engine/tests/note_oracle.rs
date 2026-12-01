@@ -136,7 +136,15 @@ fn what_a_keystroke_costs_at_the_size_of_a_sefer() {
     let opened = open.elapsed();
     let notes = rows(&doc).len();
     // Type into the middle of a paragraph: after the first space past the half.
-    let half = text.len() / 2;
+    //
+    // The half of this text is a byte offset, and the corpus is Hebrew, so it
+    // lands inside a character more often than not: slicing there panicked with
+    // "start byte index 324944 is not a char boundary" the first time this ran.
+    // Step forward to the next boundary, which is at most three bytes away, and
+    // then look for the space from there.
+    let half = (text.len() / 2..text.len())
+        .find(|i| text.is_char_boundary(*i))
+        .expect("a character boundary past the middle");
     let at = half + text[half..].find(' ').expect("a space");
     let at = utf16_len(&text[..at]);
     let rounds = 200;

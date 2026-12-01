@@ -169,7 +169,7 @@ export function mirrorWhenReady(
     update(u) {
       if (closed) return;
       if (mirror) mirror.update(u);
-      else if (u.docChanged) start(u.state.doc as Doc);
+      else if (u.docChanged) start(u.state.doc);
     },
     close() {
       closed = true;

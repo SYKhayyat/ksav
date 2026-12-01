@@ -1,0 +1,262 @@
+//! The ConTeXt writer and the job runner that builds with it (`BACKENDS.md`
+//! §9 step 8).
+//!
+//! As for LaTeX, the writer is held to a committed golden file,
+//! `fixtures/context/model-document.tex`:
+//!
+//! ```text
+//! cargo test --test context                  # is it current?
+//! KSAV_BLESS=1 cargo test --test context     # make it current
+//! ```
+//!
+//! The builds need a TeX Live with ConTeXt beside `lualatex`. Where there is
+//! none they say so and pass, unless `KSAV_REQUIRE_TEX` is set.
+//!
+//! ConTeXt makes its format on the first build in a fresh cache, which takes
+//! minutes; so the builds here share one cache, kept between runs, and take
+//! turns on it.
+
+use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
+use std::sync::Mutex;
+
+use ksav_engine::assets::{Asset, Assets};
+use ksav_engine::model::{context, Document, Engine, Unprintable};
+use ksav_engine::{tex, DocConfig};
+
+fn fixture(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(name)
+}
+
+fn model_assets() -> Assets {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60" viewBox="0 0 120 60"><circle cx="30" cy="30" r="24" fill="#335"/><rect x="66" y="6" width="48" height="48" fill="#a53"/></svg>"##;
+    Assets {
+        files: vec![Asset {
+            name: "diagram.svg".to_string(),
+            bytes: svg.as_bytes().to_vec().into(),
+        }],
+        fonts: Vec::new(),
+    }
+}
+
+fn read(source: &str, unprintable: Unprintable) -> Document {
+    let cfg = DocConfig {
+        unprintable,
+        ..DocConfig::default()
+    };
+    Document::read(source, &cfg, &Assets::default())
+}
+
+fn model_document() -> Document {
+    let source = std::fs::read_to_string(fixture("model-document.ksav")).unwrap();
+    read(&source, Unprintable::Stop)
+}
+
+#[test]
+fn the_written_context_is_the_golden_file() {
+    let wanted = context::emit(&model_document());
+    let path = fixture("context/model-document.tex");
+    if std::env::var_os("KSAV_BLESS").is_some() {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "KSAV_BLESS is set in CI: regenerate on a desk and commit the result",
+        );
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, &wanted).unwrap();
+        eprintln!("wrote {}", path.display());
+    }
+    let have = std::fs::read_to_string(&path).unwrap_or_default();
+    assert!(
+        have == wanted,
+        "{} is not what the ConTeXt writer writes; \
+         run `KSAV_BLESS=1 cargo test --test context` and read the diff",
+        path.display(),
+    );
+}
+
+#[test]
+fn the_written_context_loads_the_environment_and_nothing_raw() {
+    let tex = context::emit(&model_document());
+    assert!(tex.contains("\\environment ksav-env"), "{tex}");
+    assert!(tex.contains("\\starttext") && tex.trim_end().ends_with("\\stoptext"));
+    assert!(!tex.contains("#let"), "{tex}");
+    assert!(!tex.contains("\\begin{"), "no LaTeX in ConTeXt: {tex}");
+}
+
+#[test]
+fn the_writer_refuses_only_what_the_table_refuses() {
+    use ksav_engine::model::capability::{Report, Support};
+    let doc = model_document();
+    let refused = Report::of(&doc.body, Engine::Context)
+        .gaps
+        .iter()
+        .filter(|g| matches!(g.support, Support::Refused(_)))
+        .count();
+    assert_eq!(
+        context::emit(&doc).matches("\\ksavrefused{").count(),
+        refused
+    );
+}
+
+#[test]
+fn each_channel_is_a_note_series_of_its_own() {
+    let doc = read(
+        "#ערוץ(\"ב\", טורים: 2)\n#ערוץ(\"ג\", גלישה: (\"רצף\",))\n\n\
+         מלים#הערה[א]#הערה(ערוץ: \"ב\")[ב]#הערה(ערוץ: \"ג\")[ג].\n",
+        Unprintable::Stop,
+    );
+    let tex = context::emit(&doc);
+    for line in [
+        // Right to left before any series is made: each takes its rule then.
+        "\\ksavrighttoleftnotes\n\\definenote[ksavnoteA]",
+        "\\definenote[ksavnoteB]",
+        "\\setupnote[ksavnoteB][n=2]",
+        "\\setupnote[ksavnoteC][paragraph=yes]",
+        "\\ksavnoteA{א}\\ksavnoteB{ב}\\ksavnoteC{ג}",
+    ] {
+        assert!(tex.contains(line), "{line} in {tex}");
+    }
+}
+
+#[test]
+fn a_note_inside_a_note_follows_the_outer_one() {
+    let doc = read(
+        "מלים#הערה[בחוץ#הערה[בפנים#הערה[עמוק]]] ועוד.\n",
+        Unprintable::Stop,
+    );
+    let body = context::emit_body(&doc.body);
+    assert!(
+        body.contains(
+            "\\ksavnoteA{בחוץ\\note[ksavinner1]}\
+             \\setnotetext[ksavnoteA][ksavinner1]{בפנים\\note[ksavinner2]}\
+             \\setnotetext[ksavnoteA][ksavinner2]{עמוק}"
+        ),
+        "{body}"
+    );
+}
+
+#[test]
+fn specials_print_as_written() {
+    let doc = read("a|b {c} 50% \\#1 \\$2 --- ''\n", Unprintable::Stop);
+    let body = context::emit_body(&doc.body);
+    for want in [
+        "\\letterbar{}",
+        "\\letterleftbrace{}",
+        "\\letterpercent{}",
+        "\\letterhash{}",
+        "\\letterdollar{}",
+    ] {
+        assert!(body.contains(want), "{want} in {body}");
+    }
+}
+
+/// The TeX to build with, and the one cache every build here shares, taken
+/// in turn: a fresh cache makes ConTeXt's format, and two builds making it
+/// at once would each make it.
+fn install() -> Option<(tex::Install, std::sync::MutexGuard<'static, ()>)> {
+    static TURN: Mutex<()> = Mutex::new(());
+    let found = tex::detect().filter(|i| tex::context_binary(i).is_some());
+    if found.is_none() {
+        assert!(
+            std::env::var_os("KSAV_REQUIRE_TEX").is_none(),
+            "KSAV_REQUIRE_TEX is set and there is no ConTeXt beside lualatex: {:?}",
+            tex::detect(),
+        );
+        eprintln!("skipped: no ConTeXt beside lualatex");
+    }
+    let turn = TURN
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    found.map(|i| (i, turn))
+}
+
+fn cache() -> PathBuf {
+    let dir = std::env::temp_dir().join("ksav-context-tests");
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+/// Built with ConTeXt when it is here; the errors and the source on failure.
+fn builds(doc: &Document, assets: &Assets) -> Option<tex::Built> {
+    let (install, _turn) = install()?;
+    match tex::build_context(doc, assets, &install, &cache(), &AtomicBool::new(false)) {
+        Ok(built) => {
+            assert!(built.pdf.starts_with(b"%PDF"), "not a PDF");
+            Some(built)
+        }
+        Err(tex::BuildError::Failed { errors, .. }) => panic!(
+            "ConTeXt stopped:\n{}\n{}",
+            errors.join("\n"),
+            context::emit(doc)
+        ),
+        Err(e) => panic!("{e}"),
+    }
+}
+
+#[test]
+fn the_model_document_builds_with_context() {
+    let source = std::fs::read_to_string(fixture("model-document.ksav")).unwrap();
+    let doc = read(&source, Unprintable::Omit);
+    if builds(&doc, &model_assets()).is_none() {
+        return;
+    }
+    // An unchanged document is the PDF already built.
+    let again = builds(&doc, &model_assets()).unwrap();
+    assert_eq!(again.passes, 0);
+}
+
+#[test]
+fn notes_of_every_kind_build_with_context() {
+    let doc = read(
+        "#ערוץ(\"ב\", טורים: 2)\n#ערוץ(\"ג\", גלישה: (\"רצף\",))\n\
+         #ערוץ(\"ביאור\", מיקום: \"סוף\")\n\
+         #אזור(\"מקורות\", מיקום: \"סוף_מדור\", כותרת: [מקורות])\n\n\
+         #כותרת1[כותרת]\n\n\
+         מלים#הערה[בחוץ#הערה[בפנים]]#הערה(ערוץ: \"ב\")[ב]#הערה(ערוץ: \"ג\")[ג] \
+         ועוד#הערה(ערוץ: \"ביאור\")[בסוף]#הערה(אזור: \"מקורות\")[מקור] a|b {c} 50%.\n\n\
+         #רשימה(פריט[פריט], פריט[עוד])\n",
+        Unprintable::Stop,
+    );
+    builds(&doc, &Assets::default());
+}
+
+#[test]
+fn hebrew_numbering_and_numbered_lines_build_with_context() {
+    let cfg = DocConfig {
+        hebrew_numbering: true,
+        line_numbers: 5,
+        ..DocConfig::default()
+    };
+    let doc = Document::read(
+        "#כותרת1[כותרת]\n\nפסקה#הערה[הערה] ועוד.\n\n#ממוספרת_עברית(פריט[אחד], פריט[שתיים])\n",
+        &cfg,
+        &Assets::default(),
+    );
+    builds(&doc, &Assets::default());
+}
+
+#[test]
+fn a_refusal_stops_the_build_and_says_why() {
+    let Some((install, _turn)) = install() else {
+        return;
+    };
+    let doc = read("א #let x = 1\n", Unprintable::Stop);
+    assert!(context::emit(&doc).contains("\\ksavrefused{"));
+    match tex::build_context(
+        &doc,
+        &Assets::default(),
+        &install,
+        &cache(),
+        &AtomicBool::new(false),
+    ) {
+        Err(tex::BuildError::Failed { errors, .. }) => assert!(
+            errors
+                .iter()
+                .any(|e| e.contains("ksav: ConTeXt cannot print")),
+            "{errors:?}"
+        ),
+        other => panic!("expected the refusal to stop ConTeXt, got {other:?}"),
+    }
+}

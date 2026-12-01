@@ -357,7 +357,19 @@ Each step is its own PR, and the earlier ones are useful alone.
    needs the app. ConTeXt's button comes with step 8.
 8. **ConTeXt emitter**, only if step 0 earned it. Same model, same capability
    table. If it needs a second model, the model has leaked LaTeX assumptions,
-   and the fix goes there.
+   and the fix goes there. *Done:* `engine/src/model/context.rs` writes the same model
+   with `ksav-env.tex`; the channel bookkeeping both TeX writers share moved
+   to `engine/src/model/channels.rs`. Channels are ConTeXt note series of their own
+   (`\definenote` with no parent, so each counts alone), with columns and
+   run-in as series settings; a note in a note is `\note[ref]` plus a
+   `\setnotetext` after the outer one. A critical channel is approximated
+   (a marked note led by its quotation), and command bodies are refused
+   until #280. **Deviation from §8:** no separate ConTeXt button or
+   standalone installer. TeX Live's `context` package (LuaMetaTeX, `mtxrun`)
+   is added to `TL_PACKAGES` and the flake, so the one button installs both
+   engines, and the runner finds `context` beside `lualatex`. One TeX, one
+   update path; the standalone installer would be a second downloader to
+   verify and remove for the same engine.
 
 ---
 

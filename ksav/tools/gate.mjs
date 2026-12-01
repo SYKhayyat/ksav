@@ -208,6 +208,21 @@ export const CHECKS = [
     releasable: true,
     why: "A writer whose output no TeX ever ran is a writer of plausible-looking text.",
   },
+  // The same for ConTeXt (BACKENDS.md step 8): its own test file, its own
+  // binary, and its own first run, which makes the format (about two minutes in
+  // a fresh cache). The `tex` shell's TeX Live carries the `context` package.
+  {
+    id: "engine-context",
+    group: "latex",
+    tree: "engine",
+    name: "engine builds with ConTeXt",
+    cwd: "engine",
+    needs: { bin: ["lualatex", "context"] },
+    env: { KSAV_REQUIRE_TEX: "1" },
+    command: ["cargo", "test", "--test", "context"],
+    releasable: true,
+    why: "The second TeX writer, held to the same rule: a TeX ran what it wrote.",
+  },
   {
     id: "engine-wasm",
     group: "engine",
@@ -403,7 +418,7 @@ export const GROUP_NOTES = {
   shell: "the desktop shell — needs WebKitGTK, which is the `desktop` dev shell",
   emacs: "the Emacs package: byte-compile, then the suite offline and live",
   wasm: "the wasm build of the engine, in the browser and on a wire",
-  latex: "the LaTeX engine's builds — needs LuaLaTeX, which is the `tex` dev shell",
+  latex: "the TeX engines' builds, LuaLaTeX and ConTeXt — the `tex` dev shell",
 };
 
 /** The flags, so that a typo is an error rather than a quietly weaker run. */

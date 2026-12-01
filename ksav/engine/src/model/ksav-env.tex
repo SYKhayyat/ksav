@@ -1,0 +1,134 @@
+% ksav-env.tex: what a ConTeXt document written by Ksav loads
+% (BACKENDS.md §9 step 8), as ksav.sty is for LuaLaTeX.
+%
+% The writer sets the page, the type and the note series itself, in the
+% document's own setup lines; this environment holds only the macros its body
+% calls. It is written beside document.tex by every build and by the source
+% export, so the exported source builds as Ksav's own build does.
+
+\startenvironment ksav-env
+
+\unprotect
+
+% --- Refusals -------------------------------------------------------------
+% \ksavrefused{what}{why}: a feature the model holds and ConTeXt cannot
+% print. It stops the run; \ksavomitrefused makes it leave the feature out.
+\protected\def\ksavrefused#1#2%
+  {\errmessage{ksav: ConTeXt cannot print #1: #2. Put \string\ksavomitrefused\space
+     after \string\environment\space ksav-env to leave it out}}
+\protected\def\ksavomitrefused
+  {\protected\def\ksavrefused##1##2{\writestatus{ksav}{left out: ##1 (##2)}}}
+
+% --- Numbers --------------------------------------------------------------
+% Under hebrewnumbering, page and note numbers are Hebrew letters.
+\defineconversion[ksavhebrew][\hebrewnumerals]
+\newconditional\ksavhebrewnumbers
+\def\ksavnumber#1{\ifconditional\ksavhebrewnumbers\hebrewnumerals{#1}\else#1\fi}
+
+% --- Fonts ----------------------------------------------------------------
+% No TeX ligatures and no quote replacement: Typst sets -- and `` as written,
+% and so does Ksav. ConTeXt's own default turns both on.
+\definefontfeature
+  [ksav]
+  [mode=node,script=auto,language=dflt,
+   kern=yes,liga=yes,mark=yes,mkmk=yes,ccmp=yes,locl=yes,calt=yes,clig=yes]
+
+% \ksavfont{family}{size}: the body font. Ksav's font map (ksav-fonts.tex)
+% gives every family it hands ConTeXt a typescript by file and names it
+% under ksavfamily:<family>; a family it does not list is ConTeXt's default.
+\protected\def\ksavfont#1#2%
+  {\ifcsname ksavfamily:#1\endcsname
+     \edef\ksav_tmp{\noexpand\setupbodyfont[\csname ksavfamily:#1\endcsname,#2]}%
+     \ksav_tmp
+   \else
+     \writestatus{ksav}{no font file for the family #1: ConTeXt's default is used}%
+     \setupbodyfont[#2]%
+   \fi}
+
+% --- Marks ----------------------------------------------------------------
+\definehighlight[ksavhighlight][background=color,backgroundcolor=yellow]
+
+% --- Notes, right to left ----------------------------------------------------
+% \ksavrighttoleftnotes, before the series are defined: note text right to
+% left, the rule at the right, and a series in columns starting at the right.
+% ConTeXt packs note columns in a box whose direction is its own and never
+% the text's, so the flush below packs them right to left when asked.
+\newconditional\ksavrtlnotes
+\def\strc_notes_flush_inserts_columns
+  {\begingroup
+   \ifconditional\ksavrtlnotes
+     \enforced\edef\hpack{\normalhpack\s!direction\directionrighttoleft}%
+   \fi
+   \setnotehsize
+   \startsimplecolumns[\c!distance=\noteparameter\c!columndistance,\c!n=\noteparameter\c!n,\c!width=\noteparameter\c!width]%
+     \strc_notes_flush_global
+   \stopsimplecolumns
+   \endgroup}
+\protected\def\ksavrighttoleftnotes
+  {\settrue\ksavrtlnotes
+   \setupnotes
+     [align={r2l},
+      rule=command,
+      rulecommand={\hbox to \hsize{\hss\normalnoterule}}]}
+
+% --- Kept notes: regions and end notes --------------------------------------
+% A note in a region, or in a channel placed at the end of a section or the
+% document, is kept rather than set at the foot. \ksavendnote{series}{bin}{text}
+% sets the series' next number as the mark and keeps the text in the bin, one
+% bin per region and series; \ksavendnotes{bin} prints what is kept and
+% empties it. Numbers count per series, in Hebrew letters under
+% hebrewnumbering. (\normalunexpanded, as ConTeXt's \unexpanded is \protected.)
+\protected\def\ksavendnote#1#2#3%
+  {\ifcsname ksav_end_#1\endcsname\else
+     \expandafter\newcount\csname ksav_end_#1\endcsname
+   \fi
+   \ifcsname ksav_bin_#2\endcsname\else
+     \expandafter\gdef\csname ksav_bin_#2\endcsname{}%
+   \fi
+   \global\advance\csname ksav_end_#1\endcsname\plusone
+   \edef\ksav_tmp{\ksavnumber{\the\csname ksav_end_#1\endcsname}}%
+   \high{\ksav_tmp}%
+   \expandafter\xdef\csname ksav_bin_#2\endcsname
+     {\normalunexpanded\expandafter\expandafter\expandafter{\csname ksav_bin_#2\endcsname}%
+      \noexpand\ksavendentry{\ksav_tmp}{\normalunexpanded{#3}}}}
+
+\protected\def\ksavendentry#1#2%
+  {\par\noindent\hbox to 1.5em{#1\hss}#2\par}
+
+\protected\def\ksavendnotes#1%
+  {\ifcsname ksav_bin_#1\endcsname
+     \begingroup
+       \small
+       \csname ksav_bin_#1\endcsname
+       \par
+     \endgroup
+     \expandafter\global\expandafter\let\csname ksav_bin_#1\endcsname\empty
+   \fi}
+
+% A region on a sheet of its own starts one, with a page count of its own,
+% as a companion volume does in Typst.
+\protected\def\ksavsheet{\page\setuserpagenumber[number=1]}
+\protected\def\ksavregiontitle#1%
+  {\par\blank[medium]\noindent{\small\bf #1}\par\nobreak\blank[small]}
+
+% A critical note, which ConTeXt sets as a marked note: its quotation first.
+\protected\def\ksavlemma#1{#1\thinspace]\enspace}
+
+% --- Quotation marks, by language ------------------------------------------
+\def\ksav_hebrew{he}
+\protected\def\ksav_quote#1#2%
+  {\edef\ksav_tmp{\currentlanguage}%
+   \ifx\ksav_tmp\ksav_hebrew\char#1\else\char#2\fi}
+\protected\def\ksavlqq{\ksav_quote{"22}{"201C}}
+\protected\def\ksavrqq{\ksav_quote{"22}{"201D}}
+\protected\def\ksavlq {\ksav_quote{"27}{"2018}}
+\protected\def\ksavrq {\ksav_quote{"27}{"2019}}
+
+% --- Anchors, references, images --------------------------------------------
+\protected\def\ksavanchor#1{\pagereference[#1]}
+\protected\def\ksavref#1{\at[#1]}
+\protected\def\ksavimage#1{\externalfigure[#1][width=\hsize]}
+
+\protect
+
+\stopenvironment

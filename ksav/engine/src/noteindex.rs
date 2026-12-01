@@ -338,7 +338,7 @@ fn inside(block: &LinkedNode) -> Range<usize> {
     let range = block.range();
     let closed = block
         .children()
-        .last()
+        .next_back()
         .is_some_and(|c| c.kind() == SyntaxKind::RightBracket);
     (range.start + 1)..(if closed { range.end - 1 } else { range.end })
 }

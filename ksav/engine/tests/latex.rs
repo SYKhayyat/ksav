@@ -416,3 +416,166 @@ fn a_font_with_a_hebrew_name_is_handed_over_under_a_plain_one() {
     );
     assert_eq!(*bytes, bundled);
 }
+
+#[test]
+fn every_body_in_ksav_sty_is_a_ksav_command() {
+    let names: Vec<&str> = ksav_engine::commands::COMMANDS
+        .iter()
+        .map(|c| c.he)
+        .collect();
+    let bodies = latex::bodies();
+    // A reader that stopped finding `\ksavdefine` would check nothing and pass.
+    assert!(
+        bodies.len() >= 20,
+        "only {} bodies were read out of ksav.sty",
+        bodies.len()
+    );
+    for name in bodies.keys() {
+        assert!(
+            names.contains(name),
+            "ksav.sty defines {name}, which is no Ksav command"
+        );
+    }
+}
+
+#[test]
+fn a_body_reads_its_shape_off_its_spec() {
+    let shape = |name| latex::body(name).map(|b| (b.positional, b.named));
+    assert_eq!(shape("שער"), Some((1, true)));
+    assert_eq!(shape("סעיף"), Some((2, true)));
+    assert_eq!(shape("מרכז"), Some((1, false)));
+    assert_eq!(shape("מעבר_פסקה"), Some((0, false)));
+    assert_eq!(shape("לא_קיים"), None);
+}
+
+#[test]
+fn a_command_with_a_body_is_called_with_its_arguments() {
+    let body = |source: &str| body_of(&written(source)).trim().to_string();
+    assert_eq!(body("#מרכז[שלום]"), "\\ksavcall{מרכז}{שלום}");
+    // A body that takes named arguments always gets its `[…]`, so a `[`
+    // written after it is never read as one.
+    assert_eq!(body("#שער[כותרת]"), "\\ksavcall{שער}[]{כותרת}");
+    assert_eq!(body("#מרווח(מידה: 2cm)"), "\\ksavcall{מרווח}[מידה={2cm}]");
+    // Typst's point is TeX's big point; a share of the line, of \linewidth.
+    assert_eq!(body("#חסר(רוחב: 12pt)"), "\\ksavcall{חסר}[רוחב={12bp}]");
+    assert_eq!(
+        body("#חסר(רוחב: 50%)"),
+        "\\ksavcall{חסר}[רוחב={0.5\\linewidth}]"
+    );
+    assert_eq!(body("#סעיף(\"א\")[גוף]"), "\\ksavcall{סעיף}[]{א}{גוף}");
+}
+
+#[test]
+fn a_call_its_body_cannot_take_is_refused_and_says_why() {
+    use ksav_engine::model::capability::{support, Feature, Support};
+    use ksav_engine::model::Engine;
+    let shape = |positional, named| {
+        support(
+            Engine::Latex,
+            Feature::Signature {
+                command: "מרכז",
+                positional,
+                named,
+            },
+        )
+    };
+    assert_eq!(shape(1, false), Support::Native);
+    assert!(matches!(shape(2, false), Support::Refused(_)));
+    assert!(matches!(shape(1, true), Support::Refused(_)));
+    let tex = written("#מרווח(מידה: 1fr)");
+    assert!(body_of(&tex).contains("\\ksavrefused{"), "{tex}");
+    assert!(!body_of(&tex).contains("\\ksavcall"), "{tex}");
+}
+
+#[test]
+fn the_look_register_is_handed_to_ksav_sty() {
+    let tex = written("שלום");
+    let looks: Vec<&str> = tex
+        .lines()
+        .filter(|l| l.starts_with("\\ksavlook{"))
+        .collect();
+    assert!(looks.contains(
+        &"\\ksavlook{הערת_צד}{גוון={{HTML}{EFF6FF}},קו={{HTML}{2563EB}},מרווח={12bp},רדיוס={6bp},רוחב={1\\linewidth}}"
+    ), "{looks:#?}");
+    assert!(looks.contains(
+        &"\\ksavlook{תיבה}{מסגרת={0.75bp},מסגרת_צבע={{gray}{0.588}},מרווח={12bp},רדיוס={6bp},רוחב={1\\linewidth}}"
+    ), "{looks:#?}");
+    assert!(
+        looks.contains(&"\\ksavlook{ציון}{גודל={0.85em},צבע={{gray}{0.373}},סוגריים=true}"),
+        "{looks:#?}"
+    );
+    // A class the register leaves empty gets no line.
+    assert!(
+        !looks.iter().any(|l| l.starts_with("\\ksavlook{ערך}")),
+        "{looks:#?}"
+    );
+}
+
+#[test]
+fn every_command_body_builds_with_lualatex() {
+    let Some(install) = install() else { return };
+    let cache = cache("every_command_body_builds_with_lualatex");
+    let source = "#שער[שער] #תת_שער[תת שער] #מקור[מקור]\n\n\
+        #הערת_צד[הערה] #אזהרה[אזהרה] #הצלחה[הצלחה] #תיבה(מרווח: 4pt, רדיוס: 0pt)[תיבה]\n\n\
+        #ציטוט[ציטוט] #סעיף(\"א\")[סעיף] #פסוק(\"בראשית א, א\")[בראשית ברא]\n\n\
+        #מרכז[מרכז] #שמאל[שמאל] #משמאל_לימין[left to right] #גדול[גדול] #הזחה[הזחה]\n\n\
+        א#רווח_אופקי(מידה: 2em)ב #מרווח(מידה: 1cm) #חסר() #קו_מפריד #מעבר_פסקה ג #מעבר_טור ד";
+    let doc = Document::read(source, &DocConfig::default(), &Assets::default());
+    let tex = latex::emit(&doc);
+    assert!(!tex.contains("\\ksavrefused"), "{tex}");
+    match tex::build(
+        &doc,
+        &Assets::default(),
+        &install,
+        &cache,
+        &AtomicBool::new(false),
+    ) {
+        Ok(built) => assert!(built.pdf.starts_with(b"%PDF"), "not a PDF"),
+        Err(tex::BuildError::Failed { errors, .. }) => {
+            panic!("LuaLaTeX stopped:\n{}\n{tex}", errors.join("\n"))
+        }
+        Err(e) => panic!("{e}"),
+    }
+    let _ = std::fs::remove_dir_all(&cache);
+}
+
+#[test]
+fn completion_does_not_dim_a_command_with_a_body() {
+    use ksav_engine::model::capability::command_support;
+    use ksav_engine::model::Engine;
+    let dimmed: Vec<&str> = command_support()
+        .into_iter()
+        .filter(|s| s.engine == Engine::Latex)
+        .map(|s| s.command)
+        .collect();
+    for name in latex::bodies().keys() {
+        assert!(
+            !dimmed.contains(name),
+            "{name} has a LaTeX body but completion dims it"
+        );
+    }
+}
+
+#[test]
+fn a_document_replaces_a_body_in_an_escape_block() {
+    let Some(install) = install() else { return };
+    let cache = cache("a_document_replaces_a_body_in_an_escape_block");
+    let source = "#לטך(`\\ksavdefine{מרכז}{+m}{[[#1]]}`)\n\n#מרכז[שלום]";
+    let doc = Document::read(source, &DocConfig::default(), &Assets::default());
+    let tex = latex::emit(&doc);
+    assert!(tex.contains("\\ksavdefine{מרכז}"), "{tex}");
+    match tex::build(
+        &doc,
+        &Assets::default(),
+        &install,
+        &cache,
+        &AtomicBool::new(false),
+    ) {
+        Ok(built) => assert!(built.pdf.starts_with(b"%PDF"), "not a PDF"),
+        Err(tex::BuildError::Failed { errors, .. }) => {
+            panic!("LuaLaTeX stopped:\n{}\n{tex}", errors.join("\n"))
+        }
+        Err(e) => panic!("{e}"),
+    }
+    let _ = std::fs::remove_dir_all(&cache);
+}

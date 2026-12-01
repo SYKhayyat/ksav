@@ -37,6 +37,8 @@
 \RequirePackage{luacolor} % lua-ul's colours need it, loaded before
 \RequirePackage{lua-ul}
 \RequirePackage[hidelinks]{hyperref}
+\RequirePackage{tcolorbox} % the block commands' boxes
+\tcbuselibrary{skins}
 \ExpandArgs{e}\PassOptionsToPackage{series={\g__ksav_series_str},noend,noeledsec}{reledmac}
 \RequirePackage{reledmac}
 
@@ -198,6 +200,238 @@
 \NewDocumentCommand\ksavanchor{m}{\phantomsection\label{#1}}
 \NewDocumentCommand\ksavref{m}{\pageref{#1}}
 \NewDocumentCommand\ksavimage{m}{\includegraphics[width=\linewidth]{#1}}
+
+% --- Commands -----------------------------------------------------------------
+% \ksavdefine{name}{xparse spec}{body} gives a Ksav command a LaTeX body, and
+% \ksavcall{name}[named]{positional}… calls it. The named arguments come in
+% one optional argument, first; then one mandatory argument per positional
+% one, which is how Ksav reads a command's arity. A body defined here is one
+% the capability table calls native: a line starting \ksavdefine is the whole
+% of declaring it. A document may define one again, in a #לטך block, and its
+% body wins: that is how a writer replaces how LaTeX prints a Ksav command.
+\NewDocumentCommand\ksavdefine{mm+m}{ \exp_args:Nc \DeclareDocumentCommand{ksav~cmd~#1}{#2}{#3} }
+\NewDocumentCommand\ksavcall{m}{
+  \cs_if_exist_use:cF {ksav~cmd~#1} { \ksavrefused{#1}{no~LaTeX~body} }
+}
+
+% --- Looks ----------------------------------------------------------------------
+% The look register of ksav.typ (_mk_defaults): \ksavlook{class}{key=value,…}
+% is a class's look, which Ksav writes into each document's preamble from the
+% prelude, so the two engines read one table. A call's own named arguments
+% override it. Keys are the prelude's knobs. A colour is a model and a value,
+% {HTML}{2563EB} or {gray}{0.5}; a stroke is its width under its own key and
+% its colour under <key>_צבע.
+\prop_new:N \g__ksav_looks_prop
+\NewDocumentCommand\ksavlook{mm}{ \prop_gput:Nnn \g__ksav_looks_prop {#1}{#2} }
+\clist_const:Nn \c__ksav_look_clist
+  {
+    size/גודל, style/סגנון, weight/משקל, color/צבע, under/קו_תחתון,
+    strike/קו_חוצה, parens/סוגריים, fill/גוון, accent/קו, frame/מסגרת,
+    framecolor/מסגרת_צבע, inset/מרווח, radius/רדיוס, width/רוחב,
+    align/יישור, thick/עובי, measure/מידה
+  }
+\cs_new_protected:Npn \__ksav_look_key:w #1/#2 \q_stop
+  {
+    \tl_new:c {l__ksav_look_#1_tl}
+    \keys_define:nn {ksav/look} { #2 .tl_set:c = {l__ksav_look_#1_tl} }
+  }
+\clist_map_inline:Nn \c__ksav_look_clist { \__ksav_look_key:w #1 \q_stop }
+% A knob LaTeX does not draw is ignored here; the writer reports it.
+\keys_define:nn {ksav/look} { unknown .code:n = {} }
+\cs_new_protected:Npn \__ksav_look_clear:w #1/#2 \q_stop { \tl_clear:c {l__ksav_look_#1_tl} }
+% Class, then the call's own: the second wins, as in _mk_conf.
+\cs_new_protected:Npn \__ksav_look_set:nn #1#2
+  {
+    \clist_map_inline:Nn \c__ksav_look_clist { \__ksav_look_clear:w ##1 \q_stop }
+    \prop_get:NnNT \g__ksav_looks_prop {#1} \l_tmpa_tl
+      { \exp_args:NnV \keys_set:nn {ksav/look} \l_tmpa_tl }
+    \keys_set:nn {ksav/look} {#2}
+  }
+% \__ksav_color:nN {name}{tl}: name the colour the tl holds ({model}{value}).
+\cs_new_protected:Npn \__ksav_color:nN #1#2
+  { \use:e { \exp_not:N \definecolor {#1} \exp_not:V #2 } }
+\prg_new_conditional:Npnn \__ksav_true:N #1 { T, F, TF }
+  { \str_if_eq:eeTF { \tl_to_str:N #1 } {true} \prg_return_true: \prg_return_false: }
+% Typst's alignments are physical. Under babel's basic bidi \leftskip and
+% \rightskip are the paragraph's start and end, so "left" is \RaggedLeft
+% (flush with the end) in a right-to-left paragraph and \RaggedRight in a
+% left-to-right one.
+\cs_new_protected:Npn \__ksav_flush_left:
+  { \int_compare:nNnTF {\pardirection} = {1} {\RaggedLeft} {\RaggedRight} }
+\cs_new_protected:Npn \__ksav_flush_right:
+  { \int_compare:nNnTF {\pardirection} = {1} {\RaggedRight} {\RaggedLeft} }
+\cs_new_protected:Npn \__ksav_flush:n #1
+  {
+    \str_case_e:nn {#1}
+      {
+        {center}{\centering} {מרכז}{\centering} {אמצע}{\centering}
+        {left}{\__ksav_flush_left:} {שמאל}{\__ksav_flush_left:}
+        {right}{\__ksav_flush_right:} {ימין}{\__ksav_flush_right:}
+      }
+  }
+\dim_new:N \l__ksav_look_dim
+\cs_new_protected:Npn \__ksav_size:n #1
+  {
+    \dim_set:Nn \l__ksav_look_dim {#1}
+    \fontsize{\l__ksav_look_dim}{\dim_eval:n {1.2\l__ksav_look_dim}}\selectfont
+  }
+% _mk_render: the text knobs, on a body.
+\cs_new_protected:Npn \__ksav_render:n #1
+  {
+    \tl_if_empty:NF \l__ksav_look_size_tl { \__ksav_size:n {\l__ksav_look_size_tl} }
+    \str_case_e:nn {\l__ksav_look_weight_tl}
+      { {bold}{\bfseries} {semibold}{\bfseries} {extrabold}{\bfseries}
+        {black}{\bfseries} {regular}{\mdseries} {normal}{\mdseries} }
+    \str_case_e:nn {\l__ksav_look_style_tl}
+      { {italic}{\itshape} {oblique}{\slshape} {normal}{\upshape} }
+    \tl_if_empty:NF \l__ksav_look_color_tl
+      { \__ksav_color:nN {ksav@text} \l__ksav_look_color_tl \color{ksav@text} }
+    \__ksav_true:NT \l__ksav_look_parens_tl { ( }
+    \__ksav_true:NTF \l__ksav_look_under_tl
+      { \underLine{#1} }
+      { \__ksav_true:NTF \l__ksav_look_strike_tl { \strikeThrough{#1} } {#1} }
+    \__ksav_true:NT \l__ksav_look_parens_tl { ) }
+  }
+% _mk_frame: the block knobs. No block knob set, no box: the body as it is.
+\bool_new:N \l__ksav_framed_bool
+\tl_new:N \l__ksav_tcb_tl
+\cs_new_protected:Npn \__ksav_frame:n #1
+  {
+    \bool_set_false:N \l__ksav_framed_bool
+    \clist_map_inline:nn { fill, accent, frame, framecolor, inset, radius, width }
+      { \tl_if_empty:cF {l__ksav_look_##1_tl} { \bool_set_true:N \l__ksav_framed_bool } }
+    \bool_if:NTF \l__ksav_framed_bool
+      {
+        \tl_set:Nn \l__ksav_tcb_tl
+          {
+            enhanced, boxsep=0pt, arc=0pt, boxrule=0pt, colframe=white,
+            colback=white, opacityback=0, opacityframe=0,
+            left=0pt, right=0pt, top=0pt, bottom=0pt
+          }
+        \tl_if_empty:NF \l__ksav_look_fill_tl
+          {
+            \__ksav_color:nN {ksav@fill} \l__ksav_look_fill_tl
+            \tl_put_right:Nn \l__ksav_tcb_tl { , colback=ksav@fill, opacityback=1 }
+          }
+        \tl_if_empty:NF \l__ksav_look_inset_tl
+          {
+            \tl_put_right:Ne \l__ksav_tcb_tl
+              {
+                , left=\l__ksav_look_inset_tl, right=\l__ksav_look_inset_tl,
+                top=\l__ksav_look_inset_tl, bottom=\l__ksav_look_inset_tl
+              }
+          }
+        \tl_if_empty:NF \l__ksav_look_radius_tl
+          { \tl_put_right:Ne \l__ksav_tcb_tl { , arc=\l__ksav_look_radius_tl } }
+        \tl_if_empty:NF \l__ksav_look_width_tl
+          { \tl_put_right:Ne \l__ksav_tcb_tl { , width=\l__ksav_look_width_tl } }
+        % A border all round (מסגרת, a stroke), or else the accent edge (קו, a
+        % colour), which Typst draws on the physical right: (right: 3pt + קו).
+        \bool_if:nTF
+          { ! \tl_if_empty_p:N \l__ksav_look_frame_tl || ! \tl_if_empty_p:N \l__ksav_look_framecolor_tl }
+          {
+            \tl_if_empty:NT \l__ksav_look_frame_tl { \tl_set:Nn \l__ksav_look_frame_tl {1bp} }
+            \tl_if_empty:NTF \l__ksav_look_framecolor_tl
+              { \tl_put_right:Nn \l__ksav_tcb_tl { , colframe=black } }
+              {
+                \__ksav_color:nN {ksav@rule} \l__ksav_look_framecolor_tl
+                \tl_put_right:Nn \l__ksav_tcb_tl { , colframe=ksav@rule }
+              }
+            \tl_put_right:Ne \l__ksav_tcb_tl
+              { , opacityframe=1, boxrule=\l__ksav_look_frame_tl }
+          }
+          {
+            \tl_if_empty:NF \l__ksav_look_accent_tl
+              {
+                \__ksav_color:nN {ksav@rule} \l__ksav_look_accent_tl
+                \tl_put_right:Nn \l__ksav_tcb_tl
+                  { , colframe=ksav@rule, opacityframe=1, rightrule=3bp }
+              }
+          }
+        \exp_args:NV \__ksav_tcb:nn \l__ksav_tcb_tl {#1}
+      }
+      {#1}
+  }
+% tcolorbox draws with pgf, which knows only left to right: in a right-to-left
+% paragraph the box is laid out left to right and its content gets the
+% paragraph's direction back.
+\cs_new_protected:Npn \__ksav_tcb:nn #1#2
+  {
+    \int_compare:nNnTF {\pardirection} = {1}
+      {
+        \group_begin: \pardir TLT \textdir TLT
+        \begin{tcolorbox}[#1, before~upper={\pardir TRT \textdir TRT}] #2 \end{tcolorbox}
+        \group_end:
+      }
+      { \begin{tcolorbox}[#1] #2 \end{tcolorbox} }
+  }
+% \ksavmark{class}{overrides}{body}: a class's look on a run of text.
+\NewDocumentCommand\ksavmark{mm+m}
+  { \group_begin: \__ksav_look_set:nn {#1}{#2} \__ksav_render:n {#3} \group_end: }
+% \ksavblock{class}{overrides}{body}: a block command, drawn as _mk_draw
+% draws it, aligned as its יישור says.
+\NewDocumentCommand\ksavblock{mm+m}
+  {
+    \par \group_begin:
+      \__ksav_look_set:nn {#1}{#2}
+      \tl_if_empty:NF \l__ksav_look_align_tl
+        { \exp_args:NV \__ksav_flush:n \l__ksav_look_align_tl }
+      \__ksav_frame:n { \__ksav_render:n {#3} \par }
+    \group_end: \par
+  }
+
+% --- The prelude's commands, as LaTeX --------------------------------------------
+\ksavdefine{שער}{O{}+m}{ \ksavblock{שער}{#1}{#2} }
+\ksavdefine{תת_שער}{O{}+m}{ \ksavblock{תת_שער}{#1}{#2} }
+\ksavdefine{מקור}{O{}+m}{ \ksavblock{מקור}{#1}{#2} }
+\ksavdefine{הערת_צד}{O{}+m}{ \ksavblock{הערת_צד}{#1}{#2} }
+\ksavdefine{אזהרה}{O{}+m}{ \ksavblock{אזהרה}{#1}{#2} }
+\ksavdefine{הצלחה}{O{}+m}{ \ksavblock{הצלחה}{#1}{#2} }
+\ksavdefine{תיבה}{O{}+m}{ \ksavblock{תיבה}{#1}{#2} }
+\ksavdefine{ציטוט}{O{}+m}{ \ksavblock{ציטוט}{#1}{#2} }
+% A seif: its letter in the class's look, then the text runs on.
+\ksavdefine{סעיף}{O{}m+m}{ \par \ksavmark{סעיף}{#1}{#2.}~#3 \par }
+% A pasuk: the quotation in its class's look, its reference after it in
+% parentheses, smaller and grey.
+\ksavdefine{פסוק}{O{}m+m}{
+  \ksavmark{פסוק}{#1}{#3}~{\__ksav_size:n {0.82em} \color[gray]{0.373}(#2)} }
+\ksavdefine{מרכז}{+m}{ \par{\centering #1\par} }
+\ksavdefine{שמאל}{+m}{ \par{\__ksav_flush_left: #1\par} }
+\ksavdefine{משמאל_לימין}{+m}{ {\textdir TLT #1} }
+\ksavdefine{גדול}{+m}{ {\__ksav_size:n {1.4em} #1} }
+% Typst's pad(right: 1.5em) is the physical right: the start of a
+% right-to-left paragraph, which babel's basic bidi calls \leftskip.
+\ksavdefine{הזחה}{+m}{
+  \par \group_begin:
+    \int_compare:nNnTF {\pardirection} = {1}
+      { \skip_add:Nn \leftskip {1.5em} } { \skip_add:Nn \rightskip {1.5em} }
+    #1 \par
+  \group_end: }
+\ksavdefine{מרווח}{O{}}{
+  \group_begin: \keys_set:nn {ksav/look} {מידה=1em, #1}
+  \vspace{\l__ksav_look_measure_tl} \group_end: }
+\ksavdefine{רווח_אופקי}{O{}}{
+  \group_begin: \keys_set:nn {ksav/look} {מידה=1em, #1}
+  \hspace{\l__ksav_look_measure_tl} \group_end: }
+% A blank to fill in: a box that wide, ruled under, as Typst's box with
+% stroke: (bottom: 0.6pt + luma(60)).
+\ksavdefine{חסר}{O{}}{
+  \group_begin: \keys_set:nn {ksav/look} {רוחב=3em, #1}
+  {\color[gray]{0.235}\rule[-0.3ex]{\l__ksav_look_width_tl}{0.6bp}} \group_end: }
+% The rule: its own knobs, from the register like any class.
+\ksavdefine{קו_מפריד}{O{}}{
+  \par \group_begin: \__ksav_look_set:nn {קו_מפריד}{#1}
+    \tl_if_empty:NT \l__ksav_look_width_tl { \tl_set:Nn \l__ksav_look_width_tl {\linewidth} }
+    \tl_if_empty:NT \l__ksav_look_thick_tl { \tl_set:Nn \l__ksav_look_thick_tl {0.5bp} }
+    \tl_if_empty:NTF \l__ksav_look_align_tl
+      { \centering } { \exp_args:NV \__ksav_flush:n \l__ksav_look_align_tl }
+    \tl_if_empty:NF \l__ksav_look_color_tl
+      { \__ksav_color:nN {ksav@rule} \l__ksav_look_color_tl \color{ksav@rule} }
+    \noindent\rule{\l__ksav_look_width_tl}{\l__ksav_look_thick_tl}\par
+  \group_end: }
+\ksavdefine{מעבר_פסקה}{}{ \par }
+% Typst's colbreak: the next column, or in one column the next page.
+\ksavdefine{מעבר_טור}{}{ \newpage }
 
 \ExplSyntaxOff
 

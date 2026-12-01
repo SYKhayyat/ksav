@@ -40,8 +40,8 @@ use std::path::Path;
 
 use super::capability::{self, support, Feature, Support};
 use super::{
-    Block, BlockKind, ChannelDecl, Document, Engine, Flow, Gap, Inline, ListEntry, ListKind, Mark,
-    Note, Opt, Placement, RegionDecl, Unprintable, Value,
+    Args, Block, BlockKind, Call, ChannelDecl, Document, Engine, Flow, Gap, Inline, ListEntry,
+    ListKind, Mark, Measure, Note, Opt, Placement, RegionDecl, Unit, Unprintable, Value,
 };
 use crate::assets::Assets;
 use crate::DocConfig;
@@ -325,6 +325,7 @@ fn preamble(setup: &DocConfig, channels: &Channels) -> String {
         setup.numbering,
         setup.columns.max(1),
     );
+    p.push_str(looks());
     if !setup.title.is_empty() || !setup.author.is_empty() {
         let _ = writeln!(
             p,
@@ -437,6 +438,86 @@ impl Writer<'_> {
             text(&feature.to_string()),
             text(why)
         );
+    }
+
+    /// A command, as `ksav.sty` defines it: `\ksavcall{name}[key={v},…]{…}…`.
+    /// What its body cannot take is refused, and says why.
+    fn call(&mut self, c: &Call) {
+        let empty = Args::default();
+        let args = c.args.as_ref().unwrap_or(&empty);
+        // Every refusal the capability table reports for this call, in its
+        // order: the command, its signature, then each argument's shape.
+        let values = args
+            .positional
+            .iter()
+            .chain(args.named.iter().map(|o| &o.value));
+        let refused: Vec<Feature> = [
+            Feature::Command(c.command),
+            Feature::Signature {
+                command: c.command,
+                positional: args.positional.len(),
+                named: !args.named.is_empty(),
+            },
+        ]
+        .into_iter()
+        .chain(
+            values
+                .filter_map(capability::arg_shape)
+                .map(Feature::Argument),
+        )
+        .filter(|f| matches!(support(Engine::Latex, *f), Support::Refused(_)))
+        .collect();
+        let body = match body(c.command) {
+            Some(body) if refused.is_empty() => body,
+            _ => {
+                for feature in refused {
+                    self.refused(feature);
+                }
+                return;
+            }
+        };
+        let _ = write!(self.out, "\\ksavcall{{{}}}", c.command);
+        if body.named {
+            self.push("[");
+            for (i, opt) in args.named.iter().enumerate() {
+                if i > 0 {
+                    self.push(",");
+                }
+                let _ = write!(self.out, "{}={{", opt.name);
+                self.argument(&opt.value);
+                self.push("}");
+            }
+            self.push("]");
+        }
+        for v in &args.positional {
+            self.push("{");
+            self.argument(v);
+            self.push("}");
+        }
+    }
+
+    /// One argument's value, as the body takes it.
+    fn argument(&mut self, value: &Value) {
+        match value {
+            Value::None | Value::Auto => {}
+            Value::Bool(b) => self.push(if *b { "true" } else { "false" }),
+            Value::Int(n) => {
+                let _ = write!(self.out, "{n}");
+            }
+            Value::Float(f) => {
+                let _ = write!(self.out, "{f}");
+            }
+            Value::Measure(m) => {
+                if let Some(l) = length(*m) {
+                    self.push(&l);
+                }
+            }
+            Value::Str(s) => self.push(&text(s)),
+            Value::Content(flow) => self.flow(flow),
+            Value::Inline(inline) => self.inlines(std::slice::from_ref(inline)),
+            // Refused before the call is written.
+            Value::List(_) | Value::Map(_) => {}
+        }
     }
 
     fn flow(&mut self, flow: &Flow) {
@@ -601,7 +682,7 @@ impl Writer<'_> {
                 }
                 Inline::Foreign(f) if f.engine == Engine::Latex => self.push(&f.source),
                 Inline::Foreign(f) => self.refused(Feature::Foreign(f.engine)),
-                Inline::Call(c) => self.refused(Feature::Command(c.command)),
+                Inline::Call(c) => self.call(c),
                 Inline::Raw(_) => self.refused(Feature::TypstSource),
             }
         }
@@ -848,4 +929,191 @@ pub fn svg_to_pdf(svg: &[u8], fonts: &[&[u8]]) -> Option<Vec<u8>> {
     surface.finish();
     page.finish();
     document.finish().ok()
+}
+
+/// What `ksav.sty` gives a command: its body's shape, read off its
+/// `\ksavdefine{name}{spec}` line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Body {
+    /// One mandatory argument (`m`, `+m`) per positional argument.
+    pub positional: usize,
+    /// An optional argument (`O{}`) first, which holds the named ones.
+    pub named: bool,
+}
+
+/// Every command `ksav.sty` has a body for, by its Hebrew name. A line that
+/// starts `\ksavdefine{` is the whole of declaring one, so the capability
+/// table and the writer read the package itself and cannot drift from it.
+#[must_use]
+pub fn bodies() -> &'static std::collections::BTreeMap<&'static str, Body> {
+    static BODIES: std::sync::OnceLock<std::collections::BTreeMap<&'static str, Body>> =
+        std::sync::OnceLock::new();
+    BODIES.get_or_init(|| {
+        KSAV_STY
+            .lines()
+            .filter_map(|line| {
+                let rest = line.strip_prefix("\\ksavdefine{")?;
+                let (name, rest) = rest.split_once('}')?;
+                let spec = rest.strip_prefix('{')?;
+                // The spec, to its closing brace; `O{…}`'s default nests.
+                let (mut depth, mut positional, mut named) = (0usize, 0, false);
+                for c in spec.chars() {
+                    match c {
+                        '{' => depth += 1,
+                        '}' if depth == 0 => break,
+                        '}' => depth -= 1,
+                        'm' if depth == 0 => positional += 1,
+                        'O' if depth == 0 => named = true,
+                        _ => {}
+                    }
+                }
+                Some((name, Body { positional, named }))
+            })
+            .collect()
+    })
+}
+
+/// The body `ksav.sty` has for a command, if any.
+#[must_use]
+pub fn body(command: &str) -> Option<Body> {
+    bodies().get(command).copied()
+}
+
+/// A length as TeX writes it. Typst's `pt` is the PostScript point, TeX's
+/// `bp`; a share of the line is a share of `\linewidth`. A fraction or an
+/// angle has no length to be.
+#[must_use]
+pub fn length(m: Measure) -> Option<String> {
+    let v = m.value;
+    Some(match m.unit {
+        Unit::Pt => format!("{v}bp"),
+        Unit::Mm => format!("{v}mm"),
+        Unit::Cm => format!("{v}cm"),
+        Unit::In => format!("{v}in"),
+        Unit::Em => format!("{v}em"),
+        Unit::Percent => format!("{}\\linewidth", v / 100.0),
+        Unit::Fraction | Unit::Deg | Unit::Rad => return None,
+    })
+}
+
+/// The `\ksavlook` lines: the prelude's look register (`_mk_defaults`), read
+/// off its own parse, as `ksav.sty`'s keys take it. A class with nothing set
+/// gets no line, and a value LaTeX has no form for is left out of its line.
+#[must_use]
+pub fn looks() -> &'static str {
+    static LOOKS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    LOOKS.get_or_init(|| {
+        use typst::syntax::ast;
+        let root = crate::lang::prelude::prelude_source().root();
+        let mut out = String::new();
+        let Some(markup) = root.cast::<ast::Markup>() else {
+            return out;
+        };
+        let register = markup.exprs().find_map(|expr| match expr {
+            ast::Expr::LetBinding(b) => match (b.kind(), b.init()) {
+                (
+                    ast::LetBindingKind::Normal(ast::Pattern::Normal(ast::Expr::Ident(name))),
+                    Some(ast::Expr::Dict(dict)),
+                ) if name.as_str() == "_mk_defaults" => Some(dict),
+                _ => None,
+            },
+            _ => None,
+        });
+        for item in register.into_iter().flat_map(|d| d.items()) {
+            let ast::DictItem::Keyed(keyed) = item else {
+                continue;
+            };
+            let (ast::Expr::Str(class), ast::Expr::Dict(look)) = (keyed.key(), keyed.expr()) else {
+                continue;
+            };
+            let keys: Vec<String> = look
+                .items()
+                .filter_map(|knob| match knob {
+                    ast::DictItem::Named(n) => look_value(n.name().as_str(), n.expr()),
+                    _ => None,
+                })
+                .collect();
+            if !keys.is_empty() {
+                let _ = writeln!(out, "\\ksavlook{{{}}}{{{}}}", class.get(), keys.join(","));
+            }
+        }
+        out
+    })
+}
+
+/// One knob of the register as `key=value` for `ksav.sty`, or none when
+/// LaTeX has no form for it.
+fn look_value(key: &str, expr: typst::syntax::ast::Expr) -> Option<String> {
+    use typst::syntax::ast;
+    match expr {
+        ast::Expr::Numeric(n) => Some(format!("{key}={{{}}}", length(numeric(n))?)),
+        ast::Expr::Str(s) => Some(format!("{key}={{{}}}", text(s.get().as_str()))),
+        ast::Expr::Bool(b) => Some(format!("{key}={}", b.get())),
+        ast::Expr::FuncCall(_) => Some(format!("{key}={{{}}}", colour(expr)?)),
+        // A stroke, `0.75pt + luma(150)`: its width under the key, its colour
+        // under `<key>_צבע`.
+        ast::Expr::Binary(b) if b.op() == ast::BinOp::Add => {
+            let (ast::Expr::Numeric(w), c) = (b.lhs(), b.rhs()) else {
+                return None;
+            };
+            Some(format!(
+                "{key}={{{}}},{key}_צבע={{{}}}",
+                length(numeric(w))?,
+                colour(c)?
+            ))
+        }
+        _ => None,
+    }
+}
+
+fn numeric(n: typst::syntax::ast::Numeric) -> Measure {
+    use typst::syntax::ast::Unit as U;
+    let (value, unit) = n.get();
+    Measure {
+        value,
+        unit: match unit {
+            U::Pt => Unit::Pt,
+            U::Mm => Unit::Mm,
+            U::Cm => Unit::Cm,
+            U::In => Unit::In,
+            U::Em => Unit::Em,
+            U::Percent => Unit::Percent,
+            U::Fr => Unit::Fraction,
+            U::Deg => Unit::Deg,
+            U::Rad => Unit::Rad,
+        },
+    }
+}
+
+/// `rgb("#2563eb")` as `{HTML}{2563EB}`, `luma(150)` as `{gray}{0.588}`.
+fn colour(expr: typst::syntax::ast::Expr) -> Option<String> {
+    use typst::syntax::ast;
+    let ast::Expr::FuncCall(call) = expr else {
+        return None;
+    };
+    let ast::Expr::Ident(callee) = call.callee() else {
+        return None;
+    };
+    let mut args = call.args().items();
+    let Some(ast::Arg::Pos(arg)) = args.next() else {
+        return None;
+    };
+    if args.next().is_some() {
+        return None;
+    }
+    match (callee.as_str(), arg) {
+        ("rgb", ast::Expr::Str(s)) => {
+            let hex = s.get();
+            let hex = hex.strip_prefix('#')?;
+            (hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()))
+                .then(|| format!("{{HTML}}{{{}}}", hex.to_ascii_uppercase()))
+        }
+        ("luma", ast::Expr::Int(n)) => {
+            let n = n.get();
+            (0..=255)
+                .contains(&n)
+                .then(|| format!("{{gray}}{{{:.3}}}", n as f64 / 255.0))
+        }
+        _ => None,
+    }
 }

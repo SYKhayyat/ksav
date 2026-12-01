@@ -63,6 +63,7 @@
         ragged2e iftex geometry enumitem hyperref xcolor graphics graphics-def
         lua-ul luacolor
         reledmac xstring etoolbox xkeyval xargs bigfoot
+        tcolorbox pgf tikzfill pdfcol
       ]);
     in
     {

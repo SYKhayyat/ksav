@@ -746,7 +746,7 @@ One is Emacs inside Ksav; this is Ksav inside Emacs.
 - [x] **Licensed** — MIT OR Apache-2.0, with the bundled fonts' OFL/GUST notices
       shipped in the installers *and* rendered in the app. See [Licence](#licence).
 - [x] **CI, running and green** — `ci.yml` runs on every push and is green across
-      all eleven jobs: the typechecker and 15,835 editor assertions across 194 files,
+      all eleven jobs: the typechecker and 16,004 editor assertions across 198 files,
       1334 tests in the engine, formatting and `clippy -D warnings`, the engine
       again on macOS **and on Windows**, a build-and-run check of the browser (wasm)
       engine, the assembled application in a real browser, the Emacs package
@@ -826,7 +826,7 @@ about:
 | name | kind | what it runs |
 |---|---|---|
 | `fmt` | kind | `rustfmt`, over all three Rust trees |
-| `editor` | both | the typechecker, the linter, then 15,999 assertions across 198 files |
+| `editor` | both | the typechecker, the linter, then 16,004 assertions across 198 files |
 | `browser` | both | the same suite where the engine is inside the bundle, so its five browser halves run |
 | `engine` | both | formatting, lints, then 1334 tests across 99 binaries |
 | `shell` | both | the desktop shell: formatting, lints, the path allowlist and the Girsa desk |

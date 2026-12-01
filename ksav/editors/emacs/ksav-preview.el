@@ -294,6 +294,54 @@ stop on such a gap stops, and the report is the reason."
         (ksav--show-trouble (format "%s printed the document, with %d gaps" engine (length gaps)) gaps)
       (ksav--kill-trouble))))
 
+;;;; ------------------------------------------------------------- the TeX
+
+(defvar ksav--tex-timer nil
+  "The timer following an install of Ksav's own TeX Live, while one runs.")
+
+;;;###autoload
+(defun ksav-tex (&optional action)
+  "Show the TeX a LuaLaTeX build would run, and act on Ksav's own TeX Live.
+
+`*ksav tex*' says which `lualatex' a build would use and where it came from,
+what that installation lacks and the one command that adds it.  With a prefix
+argument, ACTION is asked for: `install' fetches TeX Live into Ksav's own
+folder (no PATH changes, nothing outside it), `cancel' stops an install that
+is running, and `remove' deletes Ksav's own TeX Live.  While an install runs
+the buffer follows it, once a second, as the application's panel does."
+  (interactive
+   (list (if current-prefix-arg
+             (completing-read "TeX: " '("status" "install" "cancel" "remove") nil t)
+           "status")))
+  (let* ((answer (ksav-ask "tex" `((do . ,(or action "status")))))
+         (install (alist-get 'install answer))
+         (state (alist-get 'state install))
+         (missing (append (alist-get 'missing answer) nil)))
+    (with-current-buffer (get-buffer-create "*ksav tex*")
+      (let ((inhibit-read-only t))
+        (erase-buffer)
+        (insert (if-let ((found (alist-get 'found answer)))
+                    (format "lualatex: %s (%s)\n" found (alist-get 'source answer))
+                  "No lualatex: C-u M-x ksav-tex RET install installs Ksav's own TeX Live.\n"))
+        (when missing
+          (insert (format "It lacks: %s\n" (string-join missing " "))))
+        (when-let ((fix (alist-get 'fix answer)))
+          (insert (format "To add them: %s\n" fix)))
+        (insert (format "Ksav's own TeX Live: %s%s\n"
+                        (if (eq (alist-get 'own answer) t) "installed" "not installed")
+                        (if-let ((home (alist-get 'home answer))) (format " (%s)" home) "")))
+        (insert (format "Install: %s%s\n" state
+                        (if-let ((e (alist-get 'error install))) (format " — %s" e) "")))
+        (dolist (line (append (alist-get 'log install) nil))
+          (insert line "\n")))
+      (special-mode)
+      (display-buffer (current-buffer)))
+    (when (timerp ksav--tex-timer) (cancel-timer ksav--tex-timer))
+    (setq ksav--tex-timer
+          (and (equal state "running")
+               (run-at-time 1 nil #'ksav-tex "status")))
+    answer))
+
 ;;;; -------------------------------------------------------- between the two
 
 (defun ksav--page-at-point ()

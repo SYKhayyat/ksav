@@ -746,8 +746,8 @@ One is Emacs inside Ksav; this is Ksav inside Emacs.
 - [x] **Licensed** — MIT OR Apache-2.0, with the bundled fonts' OFL/GUST notices
       shipped in the installers *and* rendered in the app. See [Licence](#licence).
 - [x] **CI, running and green** — `ci.yml` runs on every push and is green across
-      all eleven jobs: the typechecker and 15,966 editor assertions across 197 files,
-      1312 tests in the engine, formatting and `clippy -D warnings`, the engine
+      all eleven jobs: the typechecker and 15,999 editor assertions across 198 files,
+      1320 tests in the engine, formatting and `clippy -D warnings`, the engine
       again on macOS **and on Windows**, a build-and-run check of the browser (wasm)
       engine, the assembled application in a real browser, the Emacs package
       against a live engine on the Emacs version it declares, the same package on
@@ -826,9 +826,9 @@ about:
 | name | kind | what it runs |
 |---|---|---|
 | `fmt` | kind | `rustfmt`, over all three Rust trees |
-| `editor` | both | the typechecker, the linter, then 15,966 assertions across 197 files |
+| `editor` | both | the typechecker, the linter, then 15,999 assertions across 198 files |
 | `browser` | both | the same suite where the engine is inside the bundle, so its five browser halves run |
-| `engine` | both | formatting, lints, then 1312 tests across 97 binaries |
+| `engine` | both | formatting, lints, then 1320 tests across 98 binaries |
 | `shell` | both | the desktop shell: formatting, lints, the path allowlist and the Girsa desk |
 | `emacs` | both | the Emacs package: a byte-compile, then its own ERT suite offline and live |
 | `latex` | kind | the LaTeX engine's builds through LuaLaTeX, which is the `tex` dev shell |
@@ -1193,6 +1193,7 @@ registry**, `engine/src/services.rs`, and none of them keeps a list of its own:
 | `clipboard-source` | `POST /clipboard-source` | `{}` → `{markup}`, the Source Packet Girsa put on the clipboard, already rendered — or `{markup: null}`, which is the ordinary answer and means *paste as text* |
 | `saved-here` | `POST /saved-here` | `{path, name, forget}` → `{told}`, telling Girsa where a document is so *where did I use this* can find it. `told: false` means the library is not open, which is not an error |
 | `git` | `POST /git` | `{path, op, …}` → version control for the document at `path`, on the git already installed. One service carrying an operation name; the operations are `engine/src/git.rs`'s `OPERATIONS`, generated into the client as `GitOp` |
+| `tex` | `POST /tex` | `{do}`, one of `status`, `install`, `cancel`, `remove`, → `{found, source, missing[], fix, home, own, size_mb, source_url, install}` — the `lualatex` a LuaLaTeX build would run and where it came from, the packages it lacks and the one command that adds them, and Ksav's own TeX Live: `install` fetches it into Ksav's data folder on a thread of its own, `install.state` follows it (`running` with its log, `done`, `failed`, `cancelled`), `cancel` stops it and `remove` deletes it. Native only |
 
 `GET /` and everything else is the built editor, served as static files.
 

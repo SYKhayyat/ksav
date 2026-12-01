@@ -2,7 +2,7 @@
 //
 // # The finding (#108)
 //
-// `KSAV_TOKEN` makes `X-Ksav-Token` mandatory on seven `Native` services
+// `KSAV_TOKEN` makes `X-Ksav-Token` mandatory on eight `Native` services
 // (`server.rs`'s `native_allowed`, reach `Native` in `services.rs`). No
 // TypeScript file mentioned the header at all. The desktop build talks to the
 // in-process backend and never notices; a browser client reaches a gated
@@ -25,7 +25,7 @@
 //      there is none (the ordinary single-user case sends no header);
 //   2. the header's name is the one the engine checks, spelled once;
 //   3. an `HttpBackend` request actually carries it — and carries it on the
-//      seven `nativeOnly` services by name, read from the generated registry,
+//      eight `nativeOnly` services by name, read from the generated registry,
 //      not from a hand-kept list in this file.
 
 import { check, ok } from "./harness.mjs";
@@ -44,7 +44,7 @@ function page(attrs) {
   };
 }
 
-/** The seven services the engine gates, read from the generated registry. */
+/** The eight services the engine gates, read from the generated registry. */
 const gated = Object.entries(SERVICE)
   .filter(([, def]) => def.nativeOnly)
   .map(([name]) => name)
@@ -61,13 +61,15 @@ export async function run() {
   check("a token becomes exactly one header", tokenHeader("s3cret"), { "X-Ksav-Token": "s3cret" });
   check("no token sends no header at all", tokenHeader(""), {});
 
-  // ------------------------------------- the seven gated services send it
+  // ------------------------------------- the eight gated services send it
 
-  ok("the engine gates seven services", gated.length === 7, gated.join(", "));
+  ok("the engine gates eight services", gated.length === 8, gated.join(", "));
   check(
     "the gate list is the one the issue named",
     gated,
-    ["clipboard-source", "git", "inbox", "linkify", "mekoros", "refresh", "saved-here"],
+    // `tex` joined them with BACKENDS.md step 7: it downloads TeX Live and
+    // deletes a folder, which a page from anywhere must not be able to ask for.
+    ["clipboard-source", "git", "inbox", "linkify", "mekoros", "refresh", "saved-here", "tex"],
   );
 
   {
@@ -98,7 +100,7 @@ export async function run() {
     }
   }
 
-  // ------------------------------------------------ and the seven are real
+  // ------------------------------------------------ and the eight are real
 
   // `nativeOnly` is generated from `services.rs`'s `Reach::Native`, so this
   // pins the client story to the engine's own list rather than to a copy of it.

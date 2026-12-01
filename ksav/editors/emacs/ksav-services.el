@@ -39,7 +39,8 @@
     ("refresh" "POST" "/refresh" t)
     ("clipboard-source" "POST" "/clipboard-source" t)
     ("saved-here" "POST" "/saved-here" t)
-    ("git" "POST" "/git" t))
+    ("git" "POST" "/git" t)
+    ("tex" "POST" "/tex" t))
   "Every service the engine answers: name, method, path, and needs-the-machine.
 
 The fourth column is `Reach::Native' in the engine registry — a service

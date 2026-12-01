@@ -32,6 +32,10 @@ fn usage(to: &mut dyn Write) {
     );
     let _ = writeln!(
         to,
+        "  ksav tex [install|remove]\n                                   what LaTeX this machine has and what it lacks;\n                                   install puts TeX Live in Ksav's own folder"
+    );
+    let _ = writeln!(
+        to,
         "  ksav serve [addr]                launch the web editor (default 127.0.0.1:7878)"
     );
     let _ = writeln!(to, "  ksav --help                      this text");
@@ -62,6 +66,10 @@ fn main() -> ExitCode {
 
     if args[1] == "report" {
         return report(&args[2..]);
+    }
+
+    if args[1] == "tex" {
+        return tex_command(args.get(2).map(String::as_str));
     }
 
     if args[1] == "serve" {
@@ -363,7 +371,9 @@ fn latex(
         };
     }
     let Some(install) = tex::detect() else {
-        eprintln!("error: no lualatex on the PATH; install TeX Live, or use --source");
+        eprintln!(
+            "error: no LuaLaTeX on this machine; `ksav tex install` puts one in Ksav's own folder, or use --source"
+        );
         return ExitCode::from(1);
     };
     if !install.missing.is_empty() {
@@ -371,6 +381,9 @@ fn latex(
             "warning: this TeX installation lacks {}",
             install.missing.join(", ")
         );
+        if let Some(fix) = install.fix() {
+            eprintln!("  to add them: {fix}");
+        }
     }
     let cache = std::env::temp_dir().join("ksav-tex");
     let cancel = std::sync::atomic::AtomicBool::new(false);
@@ -496,5 +509,76 @@ fn report(args: &[String]) -> ExitCode {
         ExitCode::from(1)
     } else {
         ExitCode::SUCCESS
+    }
+}
+
+/// `ksav tex`: what LaTeX there is, and Ksav's own install of it (§8).
+fn tex_command(action: Option<&str>) -> ExitCode {
+    use ksav_engine::tex;
+    use ksav_engine::texinstall::{self, State};
+    match action {
+        None | Some("status") => {}
+        Some("install") => {
+            eprintln!(
+                "installing TeX Live (about {} MB) from {} into {}",
+                texinstall::SIZE_MB,
+                texinstall::MIRROR,
+                tex::home().map_or_else(|| "?".into(), |h| h.display().to_string())
+            );
+            texinstall::start();
+            let mut shown = 0;
+            let mut last_step = String::new();
+            loop {
+                match texinstall::state() {
+                    State::Running { step, log } => {
+                        if step != last_step {
+                            eprintln!("· {step}");
+                            last_step = step;
+                        }
+                        shown = shown.min(log.len());
+                        for l in &log[shown..] {
+                            eprintln!("  {l}");
+                        }
+                        shown = log.len();
+                        std::thread::sleep(std::time::Duration::from_millis(500));
+                    }
+                    State::Done => break,
+                    State::Failed { error, .. } => {
+                        eprintln!("error: {error}");
+                        return ExitCode::from(1);
+                    }
+                    State::Cancelled | State::Idle => return ExitCode::from(1),
+                }
+            }
+        }
+        Some("remove") => {
+            if let Err(e) = texinstall::remove() {
+                eprintln!("error: {e}");
+                return ExitCode::from(1);
+            }
+        }
+        Some(other) => {
+            eprintln!("error: unknown `ksav tex {other}`; try status, install or remove");
+            return ExitCode::from(2);
+        }
+    }
+    match tex::detect() {
+        None => {
+            println!("no LuaLaTeX; `ksav tex install` puts TeX Live in Ksav's own folder");
+            ExitCode::from(1)
+        }
+        Some(found) => {
+            println!("{} ({:?})", found.lualatex.display(), found.source);
+            if found.missing.is_empty() {
+                println!("it has everything Ksav uses");
+                ExitCode::SUCCESS
+            } else {
+                println!("it lacks {}", found.missing.join(", "));
+                if let Some(fix) = found.fix() {
+                    println!("to add them: {fix}");
+                }
+                ExitCode::from(1)
+            }
+        }
     }
 }

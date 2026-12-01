@@ -3434,6 +3434,13 @@
       "path": "/git",
       "cost": "work",
       "reach": "native"
+    },
+    {
+      "name": "tex",
+      "method": "post",
+      "path": "/tex",
+      "cost": "work",
+      "reach": "native"
     }
   ],
   "git_ops": [

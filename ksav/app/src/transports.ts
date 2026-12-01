@@ -35,6 +35,8 @@ import type {
   CompileResult,
   DocConfig,
   GitAnswer,
+  TexAction,
+  TexStatus,
   Dictionary,
   KeptDictionary,
   Linkified,
@@ -341,6 +343,10 @@ abstract class ServiceClient {
       return { ok: false, error: `unknown git operation: ${op}` } as GitAnswer;
     }
     return this.ask("git", { op, path, ...extra });
+  }
+
+  async tex(action: TexAction): Promise<TexStatus> {
+    return this.ask("tex", { do: action });
   }
 
   async inbox(took: string[] = []): Promise<Arrival[]> {

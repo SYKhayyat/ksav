@@ -32,4 +32,5 @@ export const SERVICE_PATHS = [
   "/clipboard-source",
   "/saved-here",
   "/git",
+  "/tex",
 ];

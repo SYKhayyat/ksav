@@ -952,6 +952,37 @@ export interface BuildResult {
   cancelled?: boolean;
 }
 
+/** Where the TeX that `/build` uses came from (§8). */
+export type TexSource = "ksav" | "texlive" | "miktex" | "nix" | "system";
+
+/** Ksav's own TeX Live install, as the engine's job reports it. */
+export type TexInstallState =
+  | { state: "idle" }
+  | { state: "running"; step: string; log: string[] }
+  | { state: "done" }
+  | { state: "failed"; error: string; log: string[] }
+  | { state: "cancelled" };
+
+/** What `/tex` answers: the TeX this machine has, and Ksav's own install. */
+export interface TexStatus {
+  /** The `lualatex` a build would run, or null when there is none. */
+  found: string | null;
+  source: TexSource | null;
+  /** Packages that installation lacks. */
+  missing: string[];
+  /** The command that installs them, for the installation that was found. */
+  fix: string | null;
+  /** Where Ksav keeps its own TeX Live. */
+  home: string | null;
+  /** Whether Ksav's own TeX Live is installed. */
+  own: boolean;
+  size_mb: number;
+  source_url: string;
+  install: TexInstallState;
+}
+
+export type TexAction = "status" | "install" | "cancel" | "remove";
+
 export interface Backend {
   readonly kind: string; // "server" | "wasm"
   compile(body: string, cfg: DocConfig, assets?: RequestAssets, opts?: CompileOpts): Promise<CompileResult>;
@@ -1050,6 +1081,13 @@ export interface Backend {
    * has three different answers to give a reader.
    */
   git(op: GitOp, path: string, extra?: Record<string, unknown>): Promise<GitAnswer>;
+  /**
+   * The TeX this machine has, and Ksav's own install of it: `status` asks,
+   * `install` starts the download (it runs on in the engine; ask `status` to
+   * follow it), `cancel` stops it, `remove` deletes Ksav's own copy. A browser
+   * tab has no machine to install on, and the wasm build refuses.
+   */
+  tex(action: TexAction): Promise<TexStatus>;
 }
 
 /** One shared scan for lints, preview and export warnings —

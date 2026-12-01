@@ -736,3 +736,63 @@ fn a_critical_note_inside_a_note_follows_it() {
         &DocConfig::default(),
     );
 }
+
+/// A command the document defines (`#let`) prints in LaTeX through the body
+/// the document gives it in a `#לטך` block, which the writer moves into the
+/// preamble so it is declared before any call.
+#[test]
+fn a_documents_own_command_prints_through_its_latex_body() {
+    let source = "#let שלי(גוף, צבע: \"אדום\") = text(fill: red)[#גוף]\n\n\
+        #לטך(`\\ksavdefine{שלי}{O{}+m}{\\textbf{#2}}`)\n\n\
+        פסקה #שלי[שלום] ועוד #שלי(צבע: \"כחול\")[עולם].\n";
+    let tex = written(source);
+    let (preamble, _) = tex.split_once("\\begin{document}").unwrap();
+    let after_ksav = preamble.split_once("]{ksav}").unwrap().1;
+    assert!(after_ksav.contains("\\ksavdefine{שלי}{O{}+m}"), "{tex}");
+    let body = body_of(&tex);
+    assert!(!body.contains("\\ksavdefine"), "{body}");
+    assert!(!body.contains("\\ksavrefused"), "{body}");
+    assert!(body.contains("\\ksavcall{שלי}[]{שלום}"), "{body}");
+    assert!(body.contains("\\ksavcall{שלי}[צבע={כחול}]{עולם}"), "{body}");
+
+    let Some(install) = install() else { return };
+    let cache = cache("a_documents_own_command_prints_through_its_latex_body");
+    let doc = Document::read(source, &DocConfig::default(), &Assets::default());
+    match tex::build(
+        &doc,
+        &Assets::default(),
+        &install,
+        &cache,
+        &AtomicBool::new(false),
+    ) {
+        Ok(built) => assert!(built.pdf.starts_with(b"%PDF"), "not a PDF"),
+        Err(tex::BuildError::Failed { errors, .. }) => {
+            panic!("LuaLaTeX stopped:\n{}\n{tex}", errors.join("\n"))
+        }
+        Err(e) => panic!("{e}"),
+    }
+    let _ = std::fs::remove_dir_all(&cache);
+}
+
+/// Without a LaTeX body, a call to the document's own command is refused,
+/// and the refusal says how to give it one.
+#[test]
+fn a_documents_own_command_without_a_body_is_refused() {
+    let tex = written("#let שלי(גוף) = [#גוף]\n\nפסקה #שלי[שלום].\n");
+    let body = body_of(&tex);
+    assert!(body.contains("\\ksavrefused"), "{body}");
+    assert!(body.contains("ksavdefine"), "{body}");
+    assert!(!body.contains("\\ksavcall"), "{body}");
+}
+
+/// A document's body for a vocabulary command replaces ksav.sty's, and the
+/// call is judged by the document's spec.
+#[test]
+fn a_documents_body_for_a_vocabulary_command_is_the_one_called() {
+    // ksav.sty's מרכז takes one argument; the document's takes a named one
+    // too, so the writer gives it its `[…]`.
+    let tex = written("#לטך(`\\ksavdefine{מרכז}{O{}+m}{[[#2]]}`)\n\n#מרכז[שלום]\n");
+    let (preamble, _) = tex.split_once("\\begin{document}").unwrap();
+    assert!(preamble.contains("\\ksavdefine{מרכז}{O{}+m}"), "{tex}");
+    assert_eq!(body_of(&tex).trim(), "\\ksavcall{מרכז}[]{שלום}");
+}

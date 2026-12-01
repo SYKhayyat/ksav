@@ -231,3 +231,59 @@ fn the_entry_head_parts_are_read_off_the_prelude() {
         assert!(parts.iter().any(|p| p == name), "{name} in {parts:?}");
     }
 }
+
+/// A command the document defines is its own: Typst prints it, LaTeX only
+/// through a body the document gives it, and the report names the command.
+#[test]
+fn a_documents_own_command_is_reported_by_its_body() {
+    use ksav_engine::model::latex::Body;
+    let own = |source: &str, engine| {
+        Report::of(&model::lower(source), engine)
+            .gaps
+            .into_iter()
+            .filter(|g| matches!(g.feature, Feature::Own { .. }))
+            .collect::<Vec<_>>()
+    };
+    let bare = "#let שלי(גוף) = [#גוף]\n\nפסקה #שלי[שלום].\n";
+    assert!(own(bare, Engine::Typst).is_empty());
+    let gaps = own(bare, Engine::Latex);
+    assert_eq!(gaps.len(), 1, "{gaps:?}");
+    assert_eq!(
+        gaps[0].feature,
+        Feature::Own {
+            latex: None,
+            positional: 1,
+            named: false
+        }
+    );
+    assert_eq!(gaps[0].detail.as_deref(), Some("#שלי"));
+    assert!(matches!(gaps[0].support, Support::Refused(why) if why.contains("\\ksavdefine")));
+
+    let bodied =
+        "#let שלי(גוף) = [#גוף]\n\n#לטך(`\\ksavdefine{שלי}{+m}{#1}`)\n\nפסקה #שלי[שלום].\n";
+    assert!(own(bodied, Engine::Latex).is_empty());
+
+    // A body of another shape is refused, and says so.
+    let two = Feature::Own {
+        latex: Some(Body {
+            positional: 2,
+            named: false,
+        }),
+        positional: 1,
+        named: false,
+    };
+    assert!(matches!(support(Engine::Latex, two), Support::Refused(_)));
+    assert!(matches!(support(Engine::Context, two), Support::Refused(_)));
+}
+
+/// The bodies a document declares are read off its `#לטך` blocks, a later
+/// one winning, and only the blocks that declare one are moved.
+#[test]
+fn a_documents_bodies_are_read_off_its_escape_blocks() {
+    let source = "#לטך(`\\ksavdefine{א}{m}{#1}`)\n\n#לטך(`\\hfill`)\n\n\
+        #לטך(`  \\ksavdefine{א}{O{}mm}{#2#3}`)\n";
+    let own = capability::own_bodies(&model::lower(source));
+    assert_eq!(own.latex_sources.len(), 2, "{own:?}");
+    let a = own.latex["א"];
+    assert_eq!((a.positional, a.named), (2, true));
+}

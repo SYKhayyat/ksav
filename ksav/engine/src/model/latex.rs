@@ -50,8 +50,8 @@ use std::path::Path;
 
 use super::capability::{self, support, Feature, Support};
 use super::{
-    Args, Block, BlockKind, Call, ChannelDecl, Document, Engine, Flow, Gap, Inline, ListEntry,
-    ListKind, Mark, Measure, Note, Opt, Placement, RegionDecl, Unit, Unprintable, Value,
+    Args, Block, BlockKind, Call, ChannelDecl, Command, Document, Engine, Flow, Gap, Inline,
+    ListEntry, ListKind, Mark, Measure, Note, Opt, Placement, RegionDecl, Unit, Unprintable, Value,
 };
 use crate::assets::Assets;
 use crate::DocConfig;
@@ -120,6 +120,8 @@ struct Channels {
     kept: Vec<String>,
     /// Every (region, series) a note is kept in.
     bins: Vec<(usize, char)>,
+    /// The bodies the document gives commands in its own LaTeX.
+    own: capability::OwnBodies,
 }
 
 impl Channels {
@@ -139,6 +141,7 @@ impl Channels {
             shown,
             kept,
             bins: Vec::new(),
+            own: capability::own_bodies(body),
         };
         channels.find_bins(body);
         channels
@@ -369,6 +372,12 @@ fn preamble(setup: &DocConfig, channels: &Channels) -> String {
         "\\usepackage[{omit}series={{{}}}]{{ksav}}",
         letters.join(",")
     );
+    // The document's own bodies, before any call to them, and after
+    // ksav.sty's, which they may replace.
+    for source in &channels.own.latex_sources {
+        p.push_str(source.trim_matches('\n'));
+        p.push('\n');
+    }
     let _ = writeln!(
         p,
         "\\ksavsetup{{lang={},font={{{}}},size={}pt,leading={}em,parskip={}em,indent={}em,justify={},hebrewnumbering={},numbering={},columns={}}}",
@@ -549,23 +558,23 @@ impl Writer<'_> {
             .positional
             .iter()
             .chain(args.named.iter().map(|o| &o.value));
-        let refused: Vec<Feature> = [
-            Feature::Command(c.command),
-            Feature::Signature {
-                command: c.command,
-                positional: args.positional.len(),
-                named: !args.named.is_empty(),
-            },
-        ]
-        .into_iter()
-        .chain(
-            values
-                .filter_map(capability::arg_shape)
-                .map(Feature::Argument),
-        )
-        .filter(|f| matches!(support(Engine::Latex, *f), Support::Refused(_)))
-        .collect();
-        let body = match body(c.command) {
+        let own = &self.channels.own.latex;
+        let refused: Vec<Feature> =
+            capability::call_features(c, own, args.positional.len(), !args.named.is_empty())
+                .into_iter()
+                .chain(
+                    values
+                        .filter_map(capability::arg_shape)
+                        .map(Feature::Argument),
+                )
+                .filter(|f| matches!(support(Engine::Latex, *f), Support::Refused(_)))
+                .collect();
+        let name = c.command.name();
+        let found = match &c.command {
+            Command::Vocab(_) => own.get(name).copied().or_else(|| body(name)),
+            Command::Own(_) => own.get(name).copied(),
+        };
+        let body = match found {
             Some(body) if refused.is_empty() => body,
             _ => {
                 for feature in refused {
@@ -574,7 +583,7 @@ impl Writer<'_> {
                 return;
             }
         };
-        let _ = write!(self.out, "\\ksavcall{{{}}}", c.command);
+        let _ = write!(self.out, "\\ksavcall{{{name}}}");
         if body.named {
             self.push("[");
             for (i, opt) in args.named.iter().enumerate() {
@@ -678,6 +687,9 @@ impl Writer<'_> {
                 let asked = title(&show.options);
                 self.show(&show.name, asked);
             }
+            // A definition prints nothing: its calls print through the
+            // body the document gives LaTeX, if any.
+            BlockKind::Define(_) => {}
             BlockKind::Raw(_) => self.refused(Feature::TypstSource),
         }
     }
@@ -857,6 +869,8 @@ impl Writer<'_> {
                 Inline::Image(image) => {
                     let _ = write!(self.out, "\\ksavimage{{{}}}", image_file(&image.asset));
                 }
+                // A block that declares bodies is in the preamble.
+                Inline::Foreign(f) if f.engine == Engine::Latex && declares(&f.source) => {}
                 Inline::Foreign(f) if f.engine == Engine::Latex => self.push(&f.source),
                 Inline::Foreign(f) => self.refused(Feature::Foreign(f.engine)),
                 Inline::Call(c) => self.call(c),
@@ -1108,9 +1122,9 @@ pub fn svg_to_pdf(svg: &[u8], fonts: &[&[u8]]) -> Option<Vec<u8>> {
     document.finish().ok()
 }
 
-/// What `ksav.sty` gives a command: its body's shape, read off its
-/// `\ksavdefine{name}{spec}` line.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What `ksav.sty`, or a document's own LaTeX, gives a command: its body's
+/// shape, read off its `\ksavdefine{name}{spec}` line.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Body {
     /// One mandatory argument (`m`, `+m`) per positional argument.
     pub positional: usize,
@@ -1125,29 +1139,37 @@ pub struct Body {
 pub fn bodies() -> &'static std::collections::BTreeMap<&'static str, Body> {
     static BODIES: std::sync::OnceLock<std::collections::BTreeMap<&'static str, Body>> =
         std::sync::OnceLock::new();
-    BODIES.get_or_init(|| {
-        KSAV_STY
-            .lines()
-            .filter_map(|line| {
-                let rest = line.strip_prefix("\\ksavdefine{")?;
-                let (name, rest) = rest.split_once('}')?;
-                let spec = rest.strip_prefix('{')?;
-                // The spec, to its closing brace; `O{…}`'s default nests.
-                let (mut depth, mut positional, mut named) = (0usize, 0, false);
-                for c in spec.chars() {
-                    match c {
-                        '{' => depth += 1,
-                        '}' if depth == 0 => break,
-                        '}' => depth -= 1,
-                        'm' if depth == 0 => positional += 1,
-                        'O' if depth == 0 => named = true,
-                        _ => {}
-                    }
-                }
-                Some((name, Body { positional, named }))
-            })
-            .collect()
+    BODIES.get_or_init(|| declared(KSAV_STY).collect())
+}
+
+/// Every body a LaTeX source declares: each line that starts (after
+/// indentation) `\ksavdefine{name}{spec}`, in order.
+pub fn declared(source: &str) -> impl Iterator<Item = (&str, Body)> {
+    source.lines().filter_map(|line| {
+        let rest = line.trim_start().strip_prefix("\\ksavdefine{")?;
+        let (name, rest) = rest.split_once('}')?;
+        let spec = rest.strip_prefix('{')?;
+        // The spec, to its closing brace; `O{…}`'s default nests.
+        let (mut depth, mut positional, mut named) = (0usize, 0, false);
+        for c in spec.chars() {
+            match c {
+                '{' => depth += 1,
+                '}' if depth == 0 => break,
+                '}' => depth -= 1,
+                'm' if depth == 0 => positional += 1,
+                'O' if depth == 0 => named = true,
+                _ => {}
+            }
+        }
+        Some((name, Body { positional, named }))
     })
+}
+
+/// Whether a LaTeX escape block declares a body. Such a block belongs in the
+/// preamble, and the writer puts it there.
+#[must_use]
+pub fn declares(source: &str) -> bool {
+    declared(source).next().is_some()
 }
 
 /// The body `ksav.sty` has for a command, if any.

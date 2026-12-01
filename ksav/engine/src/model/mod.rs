@@ -167,7 +167,34 @@ pub enum BlockKind {
     Channel(ChannelDecl),
     Region(RegionDecl),
     ShowRegion(ShowRegion),
+    /// The document's own command: `#let שלי(א, ב: 1) = …`.
+    Define(Define),
     Raw(Raw),
+}
+
+/// A command the document defines for itself, at its top level, with plain
+/// parameters: `#let שלי(א, ב: 1) = …`. Its body is Typst, which only Typst
+/// runs; another engine prints a call to it through a body the writer gives
+/// that engine (`\ksavdefine` in a `#לטך` block, `BACKENDS.md` §9 step 5).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Define {
+    pub name: String,
+    pub params: Vec<Param>,
+    /// The whole statement as written, from its `#`, without a closing `;`:
+    /// Typst gets it back byte for byte.
+    pub source: String,
+}
+
+/// One parameter of a [`Define`].
+#[derive(Debug, Clone, PartialEq)]
+pub enum Param {
+    Positional(String),
+    /// `name: default`. The default is `None` when it is not a literal, which
+    /// only Typst can read.
+    Named {
+        name: String,
+        default: Option<Value>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -198,11 +225,31 @@ pub enum Inline {
 /// only if it has a body of its own for the command (`BACKENDS.md` §6).
 #[derive(Debug, Clone, PartialEq)]
 pub struct Call {
-    /// The command's Hebrew name, whichever spelling the writer used.
-    pub command: &'static str,
+    pub command: Command,
     /// `None` for the bare name, `#קו_מפריד`, which is the command's value
     /// rather than a call of it.
     pub args: Option<Args>,
+}
+
+/// Whose command a [`Call`] calls.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Command {
+    /// One of Ksav's vocabulary, by its Hebrew name, whichever spelling the
+    /// writer used.
+    Vocab(&'static str),
+    /// One the document defines for itself ([`Define`]), which may shadow a
+    /// name of the vocabulary.
+    Own(String),
+}
+
+impl Command {
+    #[must_use]
+    pub fn name(&self) -> &str {
+        match self {
+            Command::Vocab(name) => name,
+            Command::Own(name) => name,
+        }
+    }
 }
 
 /// A call's arguments, every one a literal.
@@ -599,6 +646,17 @@ impl Census {
                     self.count("region shown");
                     self.options(&s.options);
                 }
+                BlockKind::Define(d) => {
+                    self.count("command definition");
+                    for p in &d.params {
+                        if let Param::Named {
+                            default: Some(v), ..
+                        } = p
+                        {
+                            self.value(v);
+                        }
+                    }
+                }
                 BlockKind::Raw(raw) => self.raw(raw),
             }
         }
@@ -623,7 +681,10 @@ impl Census {
                 Inline::Reference(_) => self.count("reference"),
                 Inline::Foreign(_) => self.count("foreign"),
                 Inline::Call(c) => {
-                    self.count("command");
+                    self.count(match c.command {
+                        Command::Vocab(_) => "command",
+                        Command::Own(_) => "own command",
+                    });
                     if let Some(args) = &c.args {
                         args.positional.iter().for_each(|v| self.value(v));
                         self.options(&args.named);

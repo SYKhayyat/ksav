@@ -201,6 +201,32 @@ export function showsWithin(span: Span | null, from: number, to: number): boolea
   return lo < pieces.length && pieces[lo].to <= to;
 }
 
+/**
+ * Is any of `[from, to]` on screen in a box narrowed to `span`?
+ *
+ * A list of notes hides everything between its bodies (`hidden`), and in a
+ * sefer that is nearly all of the text. The writer's drawing asks this of
+ * each decoration it makes, so that a list holds the ones in and around its
+ * bodies and not the body text's as well: CodeMirror walks every replaced
+ * range a box holds on every update of it, seen or not. A stretch that only
+ * touches a body counts as on screen. Any other box is asked nothing: this
+ * says yes.
+ */
+export function showsAny(span: Span | null, from: number, to: number): boolean {
+  const pieces = span?.pieces;
+  if (!pieces) return true;
+  // In file order and apart, so the ends ascend as the starts do: the first
+  // body to end at or after `from` is the only one that can reach the stretch.
+  let lo = 0;
+  let hi = pieces.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (pieces[mid].to < from) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo < pieces.length && pieces[lo].from <= to;
+}
+
 /** The innermost note whose body holds `pos`, if any. */
 function innermostAt<N extends { bodyFrom: number; bodyTo: number; depth: number; hasBody: boolean }>(
   all: readonly N[],

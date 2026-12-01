@@ -33,7 +33,7 @@
 import { check, ok } from "./harness.mjs";
 import { atMost, meter } from "./costs.mjs";
 import { EditorState } from "@codemirror/state";
-import { FootnoteWidget, proseMode, writerFacet } from "../.tmp-test/ksav-lang.mjs";
+import { FootnoteWidget, proseMode, wholeDrawCount, writerFacet } from "../.tmp-test/ksav-lang.mjs";
 import { leaderCaret, narrowAnchor, narrowing, setLeaderCaret, setNarrow, spanAt } from "../.tmp-test/narrowing.mjs";
 import { notesIn } from "../.tmp-test/notes.mjs";
 import { plainTextApart, plainTextIn } from "../.tmp-test/plaintext.mjs";
@@ -156,10 +156,13 @@ function chain(start, narrow, seed, steps) {
   const tally = { wrong: null, kept: 0, steps: 0 };
   const step = (changes) => {
     const before = state;
+    const whole = wholeDrawCount();
     state = state.update({ changes }).state;
     tally.steps += 1;
-    // Drawn from the last drawing, when far fewer were made than there are.
-    if (madeAnew(before, state) * 4 < state.field(proseMode).deco.size) tally.kept += 1;
+    // Drawn from the last drawing, when the document was not drawn for it.
+    // Counted, and not read off how many decorations were made: a list of
+    // notes holds only what reaches its bodies, which may be none at all.
+    if (wholeDrawCount() === whole) tally.kept += 1;
     const wrong = tally.wrong ? null : disagreement(state, drawnWhole(state));
     if (wrong) tally.wrong = { seed, step: tally.steps, ...wrong };
     return editBetween(before.field(proseMode).basis.scan, state.field(proseMode).basis.scan) !== null;
@@ -269,9 +272,10 @@ export function run() {
   }
 
   // A box of the notes on the note the body's caret is in shows other bodies
-  // when that caret moves, and is not drawn again until something is typed.
-  // What is typed then is typed somewhere else, and the bodies that changed
-  // are far from it — before it, or after.
+  // when that caret moves, and is drawn again then: it holds only what reaches
+  // the bodies it shows, and these are other bodies. What is typed next is
+  // typed somewhere else, and the bodies that changed are far from it — before
+  // it, or after.
   {
     clearScanCache();
     const doc = docs["notes of every kind"];
@@ -282,16 +286,23 @@ export function run() {
       effects: setNarrow.of({ notes: { part: "notes", under: "caret" } }),
     }).state;
     const wrong = [];
+    const stale = [];
     let typed = 0;
     for (const [where, note] of [["early", outer[2]], ["early, in another", outer[5]], ["late", outer.at(-5)], ["late, in another", outer.at(-2)], ["in none", null]]) {
       // Positions before the middle have not moved; the ones after it have, by what was typed.
       const caret = note === null ? null : note.bodyFrom + 1 + (note.from > mid ? typed : 0);
       state = state.update({ effects: setLeaderCaret.of(caret) }).state;
+      const s = disagreement(state, drawnWhole(state));
+      if (s) stale.push({ where, ...s });
+      const told = wholeDrawCount();
+      state = state.update({ effects: setLeaderCaret.of(caret === null ? null : caret + 1) }).state;
+      if (wholeDrawCount() !== told) stale.push({ where, drawnAgainInsideTheSameNote: true });
       state = state.update({ changes: { from: mid + typed, insert: "א" } }).state;
       typed += 1;
       const d = disagreement(state, drawnWhole(state));
       if (d) wrong.push({ where, ...d });
     }
+    check("the body's caret moves to another note and the box draws the bodies it shows now, once", stale, []);
     check("typing after the body's caret moved to another note draws the bodies that box shows now", wrong, []);
   }
 
@@ -335,14 +346,32 @@ export function run() {
   }
 
   // ------------------------------------------------ a keystroke, counted
+  {
+    // The tally the rest of this file leans on: a document drawn from nothing
+    // adds one to it, and so does an edit the last drawing cannot answer for.
+    const before = wholeDrawCount();
+    const fresh = EditorState.create({ doc: sefer(30), extensions: WRITER });
+    check("a document drawn from nothing is counted once", wholeDrawCount() - before, 1);
+    const over = fresh.update({ changes: { from: 0, to: fresh.doc.length, insert: sefer(31) } }).state;
+    check("and once more when all of it is typed over", [wholeDrawCount() - before, over.doc.length > fresh.doc.length], [2, true]);
+  }
   for (const [box, narrow] of [["the body's box", null], ["a box of all the notes", { notes: { part: "notes" } }]]) {
     clearScanCache();
     let state = EditorState.create({ doc: SEFER_810, extensions: WRITER });
     if (narrow) state = state.update({ effects: setNarrow.of(narrow) }).state;
     const there = state.field(proseMode).deco.size;
-    ok(`${box} draws the sefer in thousands of decorations`, there > 10_000, there);
-    const whole = madeAnew(EditorState.create({ doc: "", extensions: WRITER }), state);
-    ok("thousands of them made for it", whole > 5_000, whole);
+    if (narrow) {
+      // The sefer's notes stand apart from its markup, and a list of them
+      // hides everything else: the thousands of decorations the body's box
+      // holds are none of the list's (`notesboxcost.test.mjs` holds the two
+      // drawings against each other).
+      check(`${box} holds none of the sefer's decorations: they are all in the text it hides`, there, 0);
+    } else {
+      ok(`${box} draws the sefer in thousands of decorations`, there > 10_000, there);
+      const whole = madeAnew(EditorState.create({ doc: "", extensions: WRITER }), state);
+      ok("thousands of them made for it", whole > 5_000, whole);
+    }
+    const drawnWholeBefore = wholeDrawCount();
     const at = SEFER_810.indexOf("עיין שם באריכות", SEFER_810.length >> 1) + 8;
     const keys = 10;
     let made = 0;
@@ -356,6 +385,7 @@ export function run() {
     } finally {
       m.stop();
     }
+    check(`no keystroke in ${box} draws the sefer`, wholeDrawCount() - drawnWholeBefore, 0);
     atMost(`a keystroke in ${box} makes a paragraph's decorations, not the sefer's`, made / keys, 40, "decorations");
     atMost("and copies the document once, for the scan", m.tally.chars / keys / state.doc.length, 1.01, "copies");
     check("and the drawing is the size it was", state.field(proseMode).deco.size, there);

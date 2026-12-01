@@ -19,7 +19,7 @@ import { pixelInPage } from "./jump";
 import { bodyOnScreen } from "./compile";
 import { printedPrefix, fractionAtLine, lineAtFraction, anchorFor, worthFollowing, withinBlock, interpolateAcrossLine, spotOfLine, firstInkLine, glideEase, endOfScroller } from "./scrollmap";
 import { docTextOf } from "./spans";
-import { alignPads, caretPiece, headerAt, setAlignPads, setLeaderCaret, type Span } from "./narrowing";
+import { alignPads, caretPiece, headerAt, leaderCaret, setAlignPads, setLeaderCaret, type Span } from "./narrowing";
 import type { EditorView, ViewUpdate } from "@codemirror/view";
 
 /**
@@ -662,7 +662,12 @@ function followCaretInNotes(leader: EditorView, scroll: boolean): void {
     // Any list, empty ones too: a list anchored on the caret is empty until the
     // caret is in a note, and has to hear that it now is.
     if (!view || panestate.paneNarrow(f.id)?.kind !== "notes") continue;
-    view.dispatch({ effects: setLeaderCaret.of(head) });
+    // Only when it is news. Typing moves the caret a list holds along with
+    // the text (`leaderCaret` is mapped through the mirrored change), so after
+    // a keystroke the list has this caret already — and an update that changes
+    // nothing still has CodeMirror walk every range the list hides, which is
+    // most of the document, a second time for the one keystroke.
+    if (view.state.field(leaderCaret, false) !== head) view.dispatch({ effects: setLeaderCaret.of(head) });
     const list = notesListOf(f.id);
     const piece = scroll ? caretPiece(list, head) : null;
     // An aligned list is already level with the leader; scrolling it to the

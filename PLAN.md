@@ -283,11 +283,29 @@ path, under a comment that said the trim made it affordable.
       from the last scan of a document-sized text (`spans.ts`, `RESUME`); 7.1 →
       3.2 ms in node at 634 KB with one small scan between. Fenced in
       `app/test/scanincremental.test.mjs`. P15.
+- [x] **#238, what a box of notes holds and is told** — measured again on
+      `main` after #238, #164 and #163: the largest pass over the whole
+      document left on a keystroke was not this repository's code but
+      CodeMirror's, which walks every replaced range a box holds on every
+      update of it — and a box of notes held the drawing of all the text it
+      hides (19,602 ranges beside its own 14,581 at 634 KB) and was updated
+      twice a keystroke, the second time to be told a caret it already held.
+      **Closed**: a list holds the decorations that reach a body it shows
+      (`narrowing.ts::showsAny`, `ksav-lang.ts::inSight`) and is told only a
+      caret it does not hold (`panescroll.ts::followCaretInNotes`). Measured
+      as the entries above, with what a keystroke queues counted in: **12.6 →
+      9.8 ms**; the page is the same, byte for byte. Fenced in
+      `app/test/notesboxcost.test.mjs` and `drawcost.test.mjs`; eleven mutants
+      red. P16 and P17 in `NOTES-PERF-FINDINGS.md`; what is left is its Open
+      table, and the largest of it is O10: the list itself, made whole for
+      every keystroke.
 - [ ] **the list** — every performance finding from this line of work, fixed or
       open, with its measurement and its fence, is kept in
       `NOTES-PERF-FINDINGS.md`. An entry there that is still open is debt here.
 - [ ] **#238** what a keystroke still reads of the whole document, after the two
-      above. All of it is the shared scan or a pass over the scan's output, all
+      above. *The figures in this entry are from before the boxes and the
+      incremental scan; the current ones are the Open table of
+      `NOTES-PERF-FINDINGS.md` (9.8 ms a keystroke; the scan is 2.0 of it).* All of it is the shared scan or a pass over the scan's output, all
       of it linear, none a small fix: it ends when the scan is incremental or in
       the engine, which is this issue. Measured at 634 KB in prose mode.
       *The state stack alone* (`buildExtensions(true)` in node): 12.3 ms — the

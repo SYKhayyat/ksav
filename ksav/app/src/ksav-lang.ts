@@ -13,7 +13,7 @@ import { foldService, codeFolding } from "@codemirror/language";
 import { FOLD_OPEN, FOLD_CLOSE } from "./hiding";
 import { analyze } from "./brackets";
 import { t } from "./i18n";
-import { narrowedTo, setNarrow, showsWithin, type Span } from "./narrowing";
+import { narrowedTo, setLeaderCaret, setNarrow, showsAny, showsWithin, type Span } from "./narrowing";
 import { bothSpellings, withAliases } from "./engine.gen";
 import {
   DEFER_BODY_COMMANDS,
@@ -1074,7 +1074,34 @@ function shownIn(narrowed: Span | null): readonly Extent[] {
 }
 const NOTHING_SHOWN: readonly Extent[] = [];
 
+/**
+ * What a box holds of a drawing: all of it, unless the box is a list of notes.
+ *
+ * A list shows the bodies of its notes and hides the rest of the document
+ * behind the headers between them. The decorations of the hidden text were
+ * held all the same — twenty thousand hidden brackets, bullets and grids at
+ * 634 KB, under blocks nothing is drawn beneath — and CodeMirror walks every
+ * replaced range of a box on every update of it. A list holds what is in or
+ * against a body it shows, and no more.
+ */
+function inSight(ranges: readonly Drawing[], narrowed: Span | null): readonly Drawing[] {
+  return narrowed?.pieces ? ranges.filter((r) => showsAny(narrowed, r.from, r.to)) : ranges;
+}
+
+let WHOLE_DRAWS = 0;
+
+/**
+ * How many times a document has been drawn whole. A counter and not a timing,
+ * as `spans.ts::scanMissCount` is: what the drawing's fence asks is that a
+ * keystroke adds nothing to it, and a box of notes may hold too few
+ * decorations for their number to say which way they were made.
+ */
+export function wholeDrawCount(): number {
+  return WHOLE_DRAWS;
+}
+
 function proseDecorations(state: EditorState): ProseValue {
+  WHOLE_DRAWS += 1;
   // The writer never shows markup — not under the caret, not with Alt held:
   // its scaffolding is atomic (`writerAtomic`), so there is nowhere for a
   // revealed command to be edited from in the first place.
@@ -1097,7 +1124,7 @@ function proseDecorations(state: EditorState): ProseValue {
   const whole = { from: 0, to: doc.text.length, nodes: doc.nodes, comments: doc.comments };
   const drawn = drawStretch(state, doc, whole, { whole: true, before: {}, touchedAt, opened })!;
   const deco = Decoration.set(
-    drawn.ranges.map((r) => r.deco.range(r.from, r.to)),
+    inSight(drawn.ranges, narrowed).map((r) => r.deco.range(r.from, r.to)),
     true,
   );
   return { deco, touch, at: sel, stale: false, basis: { scan: doc, writer, shown: shownIn(narrowed), counted: drawn.counted } };
@@ -1187,7 +1214,7 @@ function redrawn(prev: ProseValue, state: EditorState): ProseValue | null {
     filterFrom: head,
     filterTo: Math.max(head, tail - 1),
     filter: () => false,
-    add: drawn.ranges.map((r) => r.deco.range(r.from, r.to)),
+    add: inSight(drawn.ranges, narrowed).map((r) => r.deco.range(r.from, r.to)),
     sort: true,
   });
   return { deco, touch: [], at: state.selection, stale: false, basis: { scan: doc, writer: true, shown, counted } };
@@ -1609,6 +1636,13 @@ export const proseMode = StateField.define<ProseValue>({
     if (tr.docChanged) return redrawn(prev, tr.state) ?? proseDecorations(tr.state);
     // A box narrowed to other notes shows other bodies open.
     if (tr.effects.some((e) => e.is(drawProseReveal) || e.is(setNarrow))) return proseDecorations(tr.state);
+    // So does a list of the notes on the note the body's caret is in, when
+    // that caret goes to another note: the drawing holds only what is in the
+    // bodies shown, and these are other bodies.
+    if (tr.effects.some((e) => e.is(setLeaderCaret))) {
+      const shown = shownIn(narrowedTo(tr.state));
+      if (shown !== prev.basis.shown && !sameOutside(prev.basis.shown, shown, 0, 0, 0)) return proseDecorations(tr.state);
+    }
     if (tr.selection) {
       // A cursor move only changes the view if it reveals or hides a span. If no
       // reveal-sensitive span's overlap with the selection actually flipped, the

@@ -43,6 +43,8 @@ tracked (#244).
 | P13 | The writer's drawing asked every body a box of notes shows about every note in the document | `ksav-lang.ts::proseDecorations` (`opened`) | every keystroke, in every box that shows a list of notes | 8 ms of a 26 ms keystroke; quadratic in the notes | **fixed** (#238) |
 | P14 | The writer's drawing was made again for the whole document on every edit, once in every box | `ksav-lang.ts::proseDecorations` | every keystroke, in every writer box | 6.8 ms of an 18 ms keystroke, beyond the scan | **fixed** (#238) |
 | P15 | Anything else scanned between two keystrokes made the next one a whole scan | `spans.ts::rescan` | every keystroke after a pane, a title or a chip asked for the words of a small string | 7.1 ms for a 3.6 ms scan, in node | **fixed** (#238) |
+| P16 | A box of notes held the drawing of all the text it hides | `ksav-lang.ts::proseDecorations`, `redrawn` | every update of a box that shows a list of notes: a keystroke anywhere, a move of the body's caret | 19,602 of the 34,183 replaced ranges CodeMirror walks there; with P17, 2.8 ms of a 12.6 ms keystroke | **fixed** |
+| P17 | A box of notes was told the body's caret after every keystroke, though it had worked it out | `panescroll.ts::followCaretInNotes` | every keystroke in the body, as a second update of every list that follows it | 1.6 ms of a 12.6 ms keystroke | **fixed** |
 
 ## All twelve together
 
@@ -406,6 +408,69 @@ two edits.
   an edit whose prefix is still the old scan's own objects; and
   `drawcost.test.mjs` asks a chip for its words between edits.
 
+### P16 · a box of notes held the drawing of the text it hides — fixed
+
+A list of notes shows the bodies of its notes and hides the rest of the
+document behind the headers between them (`narrowing.ts::hidden`). The writer's
+drawing was made for the whole document all the same, in that box as in the
+body's: at 634 KB, 19,602 hidden brackets, bullets and grids under blocks
+nothing is drawn beneath, beside the 14,581 ranges of the list itself. They
+cost nothing to draw since P14, and they are not free to hold: on every update
+of a box CodeMirror walks every replaced range the box holds, changed or not
+(O5), so the list paid for the body's markup on every keystroke and every move
+of the body's caret.
+
+- **Measured**, in the built application (headless Chromium, unminified
+  bundle, the default window, 100 keystrokes in the body mid-document, the old
+  and new bundles run alternately five times each), this and P17 together. A
+  keystroke with what it queues to run when its handler returns: **12.6 ms →
+  9.8 ms** (medians of the rounds; 12.4–12.9 before, 9.5–10.0 after). The
+  dispatch alone, which is what P13 and P14 report: 10.7 → 9.7 ms. By CPU
+  profile, CodeMirror's walk in the list's box: 1.54 ms for the mirrored change
+  and 1.32 ms for the second update before; 0.62 ms and nothing after.
+- **Fix**: `narrowing.ts::showsAny` and `ksav-lang.ts::inSight`. A list holds
+  the decorations that are in or against a body it shows — bold around a note
+  still reaches into it — and none of the rest. The page is the same: the DOM
+  of every box, read out of the built application before and after, on opening
+  and after typing, is identical byte for byte. A list of the notes on the note
+  the body's caret is in shows other bodies when that caret goes to another
+  note, so its drawing is made again then; before, it was left as it was until
+  something was typed, with the note just shown still drawn as a chip.
+- **Fence**: `ksav/app/test/notesboxcost.test.mjs` — the list's drawing held
+  against the body's drawing of the same document, decoration by decoration,
+  under four kinds of list and after the caret goes on to other notes; the
+  short question held against the walk for every stretch of the soup.
+  `drawcost.test.mjs` counts the documents drawn whole
+  (`ksav-lang.ts::wholeDrawCount`), since a list may now hold too few
+  decorations for their number to say how they were made. Eleven mutants red.
+- **Not done**: a box narrowed to one section, or to one pinned note, still
+  holds the drawing of everything it hides. Neither is in the default window.
+
+### P17 · a box of notes was told a caret it already held — fixed
+
+A list of notes lights the note the body's caret is in, so it is told where
+that caret is (`setLeaderCaret`). After a keystroke it was told in a microtask,
+once the change had been mirrored into it — a second update of the list for the
+one keystroke. The position it holds is mapped through the mirrored change, so
+after typing or deleting at the caret it held the right one already; the second
+update changed nothing and CodeMirror walked all 34,183 ranges again to find
+that out. It ran after the dispatch had returned, so the figures in P13 and P14
+never included it.
+
+- **Measured**, as P16, this change alone, three alternated rounds: a keystroke
+  **12.4 ms → 10.8 ms**. By profile the second update was 1.58 ms.
+- **Fix**: `panescroll.ts::followCaretInNotes` tells a list only a caret it
+  does not hold.
+- **Fence**: `notesboxcost.test.mjs` — a body and a list on stand-in views:
+  five letters typed and two taken back tell the list nothing and leave it
+  holding the caret; a caret moved alone, or left by an edit where the text did
+  not carry it, is told once.
+- **Left**, per keystroke at 634 KB in the default window, by the same profile
+  (8.9 ms inside the dispatch): the body's box 5.4 — the incremental scan 2.0,
+  the context strip 1.5, CodeMirror's walk 0.8 and its heights 0.5; the list's
+  box 3.5 — its headers and hidden ranges made whole 1.4, its list of bodies
+  0.8, CodeMirror's walk 0.6. The Open table has each.
+
 ## Open
 
 Seen while profiling and not fixed. Each is a pass over a whole version of the
@@ -413,14 +478,15 @@ document, made once per version; none is superlinear.
 
 | # | Finding | Where | Runs | Cost at 634 KB | Why it is open |
 |---|---|---|---|---|---|
-| O1 | The scan itself | `spans.ts::scanUncached` | every keystroke | 4.9 ms | Issue #238, claimed on the `frontends` branch: an incremental scan, or the engine's |
-| O3 | The structure around the caret is built from the whole document | `structure.ts::structureNear` | every keystroke (the context strip) | 1.25 ms | Part of #238 |
-| O4 | The note index is built whole to ask about one note | `notes.ts::notesIn`, asked by `noteAt` | every keystroke (the context strip) | 1.05 ms | Named in #238 |
-| O5 | CodeMirror walks every widget and hidden range on every update | `@codemirror/state` `RangeSet.compare`, from `heightRelevantDecoChanges` | every keystroke and caret move in prose mode | 0.9–1.1 ms | Upstream: chunks holding point decorations are never skipped, and 6.7.6 is the same. Fewer point decorations in the prose set would shrink it |
+| O1 | The scan itself | `spans.ts::rescan` | every keystroke | 2.0 ms, of which 0.7 is `spliceLex` (4.9 ms before the scan was incremental, `9263a9f`) | Incremental, and still linear in the document: what is left of #238's "option 2" would have to beat 2.0 ms, not 4.9 |
+| O3 | The structure around the caret is built from the whole document | `structure.ts::structureNear`, from `updateContextBar` | every keystroke (the context strip) | 1.35 ms, of which O4 is 1.1 | Needs the structure kept per stretch, as the drawing is since P14 |
+| O4 | The note index is built whole to ask about one note | `notes.ts::notesOf`, asked by `noteAt` | every keystroke (the context strip) | 1.1 ms | The incremental scan says which stretch changed (`spans.ts::editBetween`); the index could keep the rest |
+| O5 | CodeMirror walks every replaced range a box holds on every update of the box | `@codemirror/state` `RangeSet.compare`, from `heightRelevantDecoChanges` | every keystroke, caret move and effect, in every box | 0.8 ms in the body's box (24,462 ranges) and 0.6 ms in a list of notes (14,581) since P16 and P17; its height map another 0.5 and 0.25 | Upstream: a chunk that holds a replaced range is never shared between the old set and the new (`findSharedChunks`, 6.7.0), so identical sets are walked too. Only fewer ranges, or fewer updates, shrink it |
 | O6 | The plain text of the whole document, for the count | `plaintext.ts::plainText`, from `countNow` | every pause | 6.5 ms in the application; 5.3 ms in node beyond the scan — the markup ranges 2.0, the text 2.7, the tally 0.6 | Counting without making the text would save about 2 ms of it; the rest needs the count kept per paragraph |
 | O7 | A spell check that failed is retried over the whole document | `spellcheck.ts::runSpellCheck` | every pause, only while the engine cannot be reached and the first whole-document check has never succeeded | 17 ms, and the request carries the document | The whole document is still owed a check, so the region is right; what is missing is a wait between attempts that fail |
 | O8 | The tag index for dimming is made per version | `tagdim.ts::tagsOf` | every keystroke | 0.18 ms in node | One pass over the frames; `spans.ts::frameParents` could serve it |
 | O9 | The lint for notes that are collected and never printed makes several passes over every call | `apparatus.ts::unrendered` — `docLang` 0.8 ms, `sites` and `occurrences` once per rule 1.4, `deferred.ts::callsOf` 0.5 | every pause | 2.6 ms in node, 4.6 ms in the application; 0.32 ms at 79 KB, so linear | Each pass filters all the nodes by name; one index of the nodes by name, kept with the scan, would serve them all |
+| O10 | A list of notes is made whole for every keystroke: every header, every hidden range, and the list of bodies under them | `narrowing.ts::hidden` (1.4 ms) and `notesSpan` by way of `narrowedTo` (0.8 ms) | every keystroke, in every box that shows a list of notes | 2.2 ms, and with O5's walk of what it makes 2.8 ms: the largest thing left on a keystroke | Not started. Outside the edited stretch the headers and ranges are the old ones moved, as the drawing's are since P14 (`ksav-lang.ts::redrawn`): making only the stretch again would save the 2.2 ms, and O5's 0.6 would stay |
 
 `AUDIT-perf-and-blocking.md` §A was read again against the code as it stands.
 §A1–§A7 and §A9–§A11 are fixed; §A8's loop is still there, with the reason it

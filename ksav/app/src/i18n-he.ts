@@ -964,6 +964,15 @@ export const HE: Dict = {
   "headAlign.outside": "בצד החיצוני",
   "headAlign.inside": "בצד הפנימי",
   // מידע הקובץ וייצוא PDF
+  engineTitle: "מנוע ההדפסה",
+  engine: "מנוע",
+  unprintable: "מה שהמנוע אינו יכול להדפיס",
+  "unprintable.stop": "לעצור ולומר מדוע",
+  "unprintable.omit": "להשמיט ולפרט",
+  engineNote: "התצוגה המקדימה היא תמיד Typst. ייצוא PDF מדפיס במנוע זה; LuaLaTeX דורש TeX Live במחשב.",
+  engineMissing: "לא נמצא {0} במחשב זה",
+  engineLacks: "בהתקנת TeX חסרים {0}",
+  engineReport: "הודפס ב־{0}: {1} הושמטו, {2} הודפסו אחרת",
   pdfTitle: "קובץ ה־PDF",
   docTitle: "שם הספר",
   docAuthor: "המחבר",
@@ -1062,6 +1071,10 @@ export const HE: Dict = {
   exportText: "טקסט רגיל",
   exportTypst: "מקור Typst (קובץ עצמאי)",
   exportTypstCompact: "מקור Typst (חסכוני)",
+  exportLatex: "מקור LaTeX (‎.zip)",
+  latexSource: "‏{0} נשמר — {1} קבצים: document.tex, קובץ ksav.sty שהוא טוען, ומה שהוא מזכיר. יש לבנות אותו עם lualatex.",
+  latexSourceGaps:
+    "‏{0} נשמר — {1} קבצים. LaTeX משמיט {2} דברים ומדפיס {3} אחרת — כשמנוע ההדפסה של המסמך הוא LaTeX, העורך מסמן איפה.",
   typstSelfContained:
     "‏{0} נשמר — {1}, קובץ עצמאי: כל הפתיח של Ksav נמצא בתוכו, ולכן הוא מתקמפל בכל מקום גם בלי Ksav. הייצוא החסכוני כותב את אותו מסמך כשני קבצים קטנים.",
   typstCompactPair:

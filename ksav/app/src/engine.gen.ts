@@ -17,6 +17,8 @@
  * which is a different instruction from any number. (margin_top_cm, margin_bottom_cm, margin_inner_cm, margin_outer_cm, page_width_cm, page_height_cm, notes_region_cm)
  */
 export const DOC_DEFAULTS = {
+  engine: "typst",
+  unprintable: "stop",
   font: "Frank Ruhl Hofshi",
   size_pt: 12,
   margin_cm: 2.5,

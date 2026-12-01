@@ -166,6 +166,8 @@ const fn svc(
 pub const SERVICES: &[Service] = &[
     svc("compile", Post, "/compile", Layout, All, crate::compile_request),
     svc("assemble", Post, "/assemble", Quick, All, crate::assemble_request),
+    // The export, by the document's own engine; `/compile` stays the Typst preview.
+    svc("build", Post, "/build", Work, All, crate::build::build_request),
     svc("jump", Post, "/jump", Layout, All, crate::jump::jump_request),
     svc("reveal", Post, "/reveal", Layout, All, crate::jump::reveal_request),
     svc("places", Post, "/places", Layout, All, crate::jump::places_request),

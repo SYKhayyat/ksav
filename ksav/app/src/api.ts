@@ -114,6 +114,13 @@ export interface DocConfig {
   keywords?: string[];
   /** A PDF standard to enforce, spelled as Typst spells it: `a-2b`, `ua-1`, … */
   pdf_standard?: string;
+  /**
+   * The engine that prints the document (BACKENDS.md Q1). The preview is
+   * always Typst; an export asks `/build`, which runs this one.
+   */
+  engine?: Engine;
+  /** What an export does with a construct its engine cannot print (Q2). */
+  unprintable?: Unprintable;
   /** Emit the PDF accessibility tree. On by default, as in Typst. */
   pdf_tagged?: boolean;
   /**
@@ -908,6 +915,41 @@ export interface CompileOpts {
   signal?: AbortSignal;
 }
 
+export type Engine = "typst" | "latex" | "context";
+export type Unprintable = "stop" | "omit";
+
+/** One construct the document's engine does not print as written. */
+export interface BuildGap {
+  kind: "refused" | "approximate";
+  feature: string;
+  detail: string | null;
+  why: string;
+  line: number;
+  from: number;
+  to: number;
+}
+
+/**
+ * `/build`'s answer: the document printed by its own engine. `report` is there
+ * whether or not the build succeeded — it is the reason a stopped build stopped.
+ */
+export interface BuildResult {
+  ok: boolean;
+  engine: Engine;
+  unprintable: Unprintable;
+  report: BuildGap[];
+  pdf_base64?: string | null;
+  /** `format: "source"`: the files the engine reads — text, or bytes as base64. */
+  files?: { name: string; text?: string; base64?: string }[];
+  errors?: string[];
+  /** Set when no installation of this engine was found: which one to offer. */
+  install?: Engine;
+  /** Packages the installation lacks (§8). */
+  missing?: string[];
+  passes?: number;
+  cancelled?: boolean;
+}
+
 export interface Backend {
   readonly kind: string; // "server" | "wasm"
   compile(body: string, cfg: DocConfig, assets?: RequestAssets, opts?: CompileOpts): Promise<CompileResult>;
@@ -936,6 +978,12 @@ export interface Backend {
    * currently compile. The caller leaves the cursor alone in every one of those
    * cases, which is why they need not be told apart.
    */
+  /**
+   * The document printed by **its own engine** — `cfg.engine` — rather than the
+   * Typst preview. Native builds only: a browser tab has no TeX to run, and the
+   * wasm build answers with a sentence saying so.
+   */
+  build(body: string, cfg: DocConfig, assets?: RequestAssets, format?: "pdf" | "source"): Promise<BuildResult>;
   jump(body: string, cfg: DocConfig, at: PagePoint, assets?: RequestAssets): Promise<Located | null>;
   /**
    * Forward search: where on the page did this land?

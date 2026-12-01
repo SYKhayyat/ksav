@@ -23,6 +23,7 @@ import { SERVICE, SERVICE_PATH, type GitOp, type ServiceName } from "./services.
 import { isOp } from "./git";
 import type {
   AssembledSource,
+  BuildResult,
   AssembleOpts,
   Arrival,
   Backend,
@@ -249,6 +250,12 @@ abstract class ServiceClient {
       // answer — the panes show nothing placed rather than placing it by guess.
       return { places: [], first: null, file: null, line: at.line };
     }
+  }
+
+  /** The export by the document's own engine. No timeout: a LuaLaTeX build of
+   *  a sefer takes as long as it takes, and a new build stops the old one. */
+  async build(body: string, cfg: DocConfig, assets = NO_ASSETS, format: "pdf" | "source" = "pdf"): Promise<BuildResult> {
+    return this.ask("build", { body, ...cfg, ...assets, format });
   }
 
   /** No timeout anywhere below: none of these lays a document out. */

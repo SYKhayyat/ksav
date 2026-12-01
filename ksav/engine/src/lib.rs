@@ -90,6 +90,8 @@ pub(crate) use layout::*;
 pub(crate) use lang::commands::*;
 #[allow(unused_imports)]
 pub(crate) use lang::prelude::*;
+/// `POST /build`: the document printed by its own engine.
+pub mod build;
 /// The tables the app generates its own copies from, as serialised values
 /// rather than as Rust source text for a regex to pick at.
 pub mod facts;

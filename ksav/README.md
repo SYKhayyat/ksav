@@ -746,12 +746,12 @@ One is Emacs inside Ksav; this is Ksav inside Emacs.
 - [x] **Licensed** — MIT OR Apache-2.0, with the bundled fonts' OFL/GUST notices
       shipped in the installers *and* rendered in the app. See [Licence](#licence).
 - [x] **CI, running and green** — `ci.yml` runs on every push and is green across
-      all eleven jobs: the typechecker and 15,896 editor assertions across 194 files,
-      1202 tests in the engine, formatting and `clippy -D warnings`, the engine
+      all eleven jobs: the typechecker and 15,920 editor assertions across 195 files,
+      1289 tests in the engine, formatting and `clippy -D warnings`, the engine
       again on macOS **and on Windows**, a build-and-run check of the browser (wasm)
       engine, the assembled application in a real browser, the Emacs package
       against a live engine on the Emacs version it declares, the same package on
-      a current Emacs, and the desktop shell. See [Test](#test) and [Use it](#use-it).
+      a current Emacs, the desktop shell, and the LaTeX engine's builds through LuaLaTeX. See [Test](#test) and [Use it](#use-it).
 - [x] **Installers, produced by a runner on every platform.** `release.yml`
       builds `windows-latest`, `ubuntu-22.04` and *both* macOS architectures, so
       the `.msi`, `.exe`, `.deb`, `.AppImage` and both `.dmg`s are real files on
@@ -826,9 +826,9 @@ about:
 | name | kind | what it runs |
 |---|---|---|
 | `fmt` | kind | `rustfmt`, over all three Rust trees |
-| `editor` | both | the typechecker, the linter, then 15,896 assertions across 194 files |
+| `editor` | both | the typechecker, the linter, then 15,920 assertions across 195 files |
 | `browser` | both | the same suite where the engine is inside the bundle, so its five browser halves run |
-| `engine` | both | formatting, lints, then 1282 tests across 96 binaries |
+| `engine` | both | formatting, lints, then 1289 tests across 97 binaries |
 | `shell` | both | the desktop shell: formatting, lints, the path allowlist and the Girsa desk |
 | `emacs` | both | the Emacs package: a byte-compile, then its own ERT suite offline and live |
 | `latex` | kind | the LaTeX engine's builds through LuaLaTeX, which is the `tex` dev shell |
@@ -1176,6 +1176,7 @@ registry**, `engine/src/services.rs`, and none of them keeps a list of its own:
 |---|---|---|
 | `compile` | `POST /compile` | `{body, font, size_pt, margin_cm, dir, numbering, justify, line_spacing_em, columns}` → `{ok, pages_svg[], pdf_base64, diagnostics[], typst_source}` |
 | `assemble` | `POST /assemble` | `{body, parts, …DocConfig}` → `{ok, typst_source, diagnostics[]}` — the same source a compile would carry, without the compile, so "Export .typ" does not pay for a full render and a PDF to read one field off |
+| `build` | `POST /build` | `{body, parts, format?, …DocConfig}` → `{ok, engine, unprintable, report[], pdf_base64?, files[]?, errors[]?, install?, missing[]?, passes?, cancelled?}` — the document printed by **its own engine** (`engine`: Typst or LuaLaTeX), or with `format: "source"` the files that engine is handed. `report` is the capability gaps, there whether or not the build succeeded: under `unprintable: "stop"` it is why it stopped. Native only for LuaLaTeX; the browser build answers a TeX engine with a sentence saying so |
 | `jump` | `POST /jump` | inverse search: `{body, page, x_pt, y_pt, …DocConfig}` → `{line, column}`, or `{}` for a point the writer did not type (a margin, a running head, a note-band rule) |
 | `reveal` | `POST /reveal` | forward search: `{body, line, column, …DocConfig}` → `{points: [{page, x_pt, y_pt}]}`, empty when it printed nowhere and several when it printed more than once |
 | `places` | `POST /places` | every place a line was printed, in reading order: `{body, line, column, …DocConfig}` → `{places: [line], first: line \| null}` — the list `reveal` uses only the first of, for a part included more than once. `first` is `reveal`'s own answer rather than `places[0]`, so a client does not reimplement *"first is reading order"* across the wire; `null` means the line is in no part, which is a different answer from one that is the main body |

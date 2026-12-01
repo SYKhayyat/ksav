@@ -66,8 +66,8 @@ pub(crate) fn malformed_request(reason_he: &str, reason_en: &str) -> Reply {
 /// assembly answers with no source — and neither should be describing the
 /// other's response.
 pub(crate) struct Unreadable {
-    he: String,
-    en: String,
+    pub(crate) he: String,
+    pub(crate) en: String,
 }
 
 /// The document a request describes, and nothing about what to do with it.
@@ -81,10 +81,10 @@ pub(crate) struct Unreadable {
 pub(crate) struct DocumentRequest {
     /// The request itself, for the fields that are about the *call* rather than
     /// about the document: `want_pdf`, `have_pages`, `format`.
-    v: serde_json::Value,
+    pub(crate) v: serde_json::Value,
     /// The body with `#כלול` resolved, and the line map back to each chapter.
-    expanded: include::Expanded,
-    cfg: DocConfig,
+    pub(crate) expanded: include::Expanded,
+    pub(crate) cfg: DocConfig,
 }
 
 /// Read the document out of a request, or say why it could not be read.
@@ -207,6 +207,46 @@ pub fn assemble_request(input_json: &str) -> Reply {
     }))
 }
 
+/// What the document's engine does not print as written, as diagnostics at the
+/// line and column it is written on: a warning for what is printed
+/// differently, and — when the document says to stop there — an error for
+/// what is refused. Nothing for a Typst document, which the preview prints.
+pub(crate) fn gap_marks(body: &str, cfg: &DocConfig, assets: &Assets) -> Vec<Diagnostic> {
+    use crate::model::capability::{Report, Support};
+    use crate::model::{Document, Engine, Unprintable};
+    if cfg.engine == Engine::Typst {
+        return Vec::new();
+    }
+    let doc = Document::read(body, cfg, assets);
+    Report::of(&doc.body, cfg.engine)
+        .gaps
+        .into_iter()
+        .filter_map(|gap| {
+            let (severity, verb, why) = match gap.support {
+                Support::Refused(why) if cfg.unprintable == Unprintable::Stop => {
+                    ("error", "cannot print", why)
+                }
+                Support::Refused(why) => ("warning", "leaves out", why),
+                Support::Approximate(how) => ("warning", "prints differently", how),
+                Support::Native => return None,
+            };
+            let at = gap.span.from.min(body.len());
+            let start = body[..at].rfind('\n').map_or(0, |i| i + 1);
+            let what = gap.detail.as_ref().map_or_else(
+                || gap.feature.to_string(),
+                |d| format!("{} — {d}", gap.feature),
+            );
+            let mut d = Diagnostic::ours(
+                severity,
+                format!("{} {verb} {what}: {why}", cfg.engine.name()),
+            );
+            d.line = Some(body[..at].matches('\n').count() + 1);
+            d.column = Some(body[start..at].chars().count() + 1);
+            Some(d)
+        })
+        .collect()
+}
+
 pub fn compile_request(input_json: &str) -> Reply {
     use base64::Engine as _;
     let DocumentRequest { v, expanded, cfg } = match read_document(input_json) {
@@ -272,6 +312,12 @@ pub fn compile_request(input_json: &str) -> Reply {
         })
         .unwrap_or_default();
     let mut result = compile_parts(body, &cfg, &assets, wants, &have);
+    // Gap marks (BACKENDS.md §6): a document printed by another engine is
+    // still previewed by Typst, and what that engine refuses or prints
+    // differently is marked where it is written, through the channel compile
+    // errors use. Before the relabelling below, so a gap in a chapter is marked
+    // in that chapter.
+    result.diagnostics.extend(gap_marks(body, &cfg, &assets));
     // Back into each chapter's own coordinates, and say out loud what the
     // expansion could not do — a name nothing answers to, a loop.
     include::relabel(&expanded, &mut result.diagnostics);

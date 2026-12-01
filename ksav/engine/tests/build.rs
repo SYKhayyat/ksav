@@ -1,0 +1,96 @@
+//! `POST /build`: the document printed by the engine its settings name
+//! (BACKENDS.md step 4).
+
+use serde_json::{json, Value};
+
+fn build(request: Value) -> Value {
+    serde_json::from_str(&ksav_engine::build::build_request(&request.to_string()).json()).unwrap()
+}
+
+#[test]
+fn a_typst_document_builds_in_process() {
+    let out = build(json!({ "body": "שלום עולם\n" }));
+    assert_eq!(out["engine"], "typst");
+    assert_eq!(out["ok"], true, "{out}");
+    assert!(out["pdf_base64"].as_str().is_some_and(|p| !p.is_empty()));
+    assert_eq!(out["report"], json!([]));
+}
+
+#[test]
+fn the_source_of_a_latex_document_is_every_file_its_build_reads() {
+    let out = build(json!({ "body": "שלום עולם\n", "engine": "latex", "format": "source" }));
+    assert_eq!(out["ok"], true, "{out}");
+    let names: Vec<_> = out["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["name"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(names[..3], ["document.tex", "ksav.sty", "ksav-fonts.tex"]);
+    // The fonts the build loads by file ship with it, so the source builds.
+    assert!(
+        names.iter().any(|n| n == "FrankRuhlHofshi-Regular.otf"),
+        "{names:?}"
+    );
+    assert!(out["files"][0]["text"]
+        .as_str()
+        .unwrap()
+        .contains("\\begin{document}"));
+}
+
+/// Q2: a document that says *stop* stops before any engine runs, and the
+/// report is the reason — so this holds on a machine with no TeX at all.
+#[test]
+fn a_latex_build_stops_at_what_latex_cannot_print_when_the_document_says_so() {
+    let body = "#let x = 1\n\nשלום\n";
+    let out = build(json!({ "body": body, "engine": "latex", "unprintable": "stop" }));
+    assert_eq!(out["ok"], false, "{out}");
+    assert_eq!(out["unprintable"], "stop");
+    let report = out["report"].as_array().unwrap();
+    assert!(
+        report
+            .iter()
+            .any(|g| g["kind"] == "refused" && g["line"] == 1),
+        "{out}"
+    );
+    assert!(out["pdf_base64"].is_null());
+}
+
+#[test]
+fn context_is_reported_but_not_built_yet() {
+    let out = build(json!({ "body": "שלום\n", "engine": "context" }));
+    assert_eq!(out["ok"], false);
+    assert_eq!(out["engine"], "context");
+    assert!(out["report"].is_array());
+}
+
+/// BACKENDS.md §6: the Typst preview of a LaTeX document marks what LaTeX
+/// will not print, at the line it is written on.
+#[test]
+fn the_preview_marks_what_the_documents_engine_cannot_print() {
+    let body = "שלום\n\n#let x = 1\n";
+    let compile = |extra: Value| -> Value {
+        let mut request = json!({ "body": body });
+        request
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        serde_json::from_str(&ksav_engine::compile_request(&request.to_string()).json()).unwrap()
+    };
+    let marked = |out: &Value, severity: &str| {
+        out["diagnostics"].as_array().unwrap().iter().any(|d| {
+            d["severity"] == severity
+                && d["line"] == 3
+                && d["message"].as_str().unwrap().starts_with("LaTeX")
+        })
+    };
+    let typst = compile(json!({}));
+    assert!(
+        !marked(&typst, "error") && !marked(&typst, "warning"),
+        "{typst}"
+    );
+    let stop = compile(json!({ "engine": "latex" }));
+    assert!(marked(&stop, "error"), "{stop}");
+    let omit = compile(json!({ "engine": "latex", "unprintable": "omit" }));
+    assert!(marked(&omit, "warning"), "{omit}");
+}

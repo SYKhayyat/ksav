@@ -1,7 +1,7 @@
 //! Ksav CLI — compile a `.ksav` Hebrew document to PDF + SVG.
 //!
 //! Usage:
-//!   ksav <input.ksav> [output_dir] [--engine typst|latex] [--source] [--omit-refused]
+//!   ksav <input.ksav> [output_dir] [--engine typst|latex] [--source] [--omit-unprintable]
 //!   ksav report <input.ksav> [--engine typst|latex|context]
 //!
 //! Writes `<name>.pdf` and `<name>.page-N.svg` into the output dir
@@ -24,7 +24,7 @@ fn usage(to: &mut dyn Write) {
     let _ = writeln!(to, "usage:");
     let _ = writeln!(
         to,
-        "  ksav <input.ksav> [output_dir] [--engine E] [--source] [--omit-refused]\n                                   compile to PDF + SVG; with E=latex, to PDF\n                                   through LuaLaTeX, or to .tex + ksav.sty (--source);\n                                   --omit-refused leaves out what LaTeX\n                                   cannot print instead of stopping"
+        "  ksav <input.ksav> [output_dir] [--engine E] [--source] [--omit-unprintable]\n                                   compile to PDF + SVG; with E=latex, to PDF\n                                   through LuaLaTeX, or to .tex + ksav.sty (--source);\n                                   E defaults to the document's engine setting;\n                                   --omit-unprintable leaves out what the engine\n                                   cannot print instead of stopping"
     );
     let _ = writeln!(
         to,
@@ -72,9 +72,10 @@ fn main() -> ExitCode {
 
     // `--engine E` and `--source` may stand anywhere; what is left is the
     // input and the output directory, read as before.
-    let mut engine = ksav_engine::model::Engine::Typst;
+    // Both override the document's own settings (`engine`, `unprintable`).
+    let mut engine_flag = None;
     let mut source_only = false;
-    let mut refused = ksav_engine::model::latex::Refused::Stop;
+    let mut unprintable_flag = None;
     let mut rest = vec![args[0].clone()];
     let mut it = args[1..].iter();
     while let Some(arg) = it.next() {
@@ -83,7 +84,7 @@ fn main() -> ExitCode {
             .or_else(|| (arg == "--engine").then(|| it.next().map_or("", String::as_str)))
         {
             match ksav_engine::model::Engine::read(name) {
-                Some(e) => engine = e,
+                Some(e) => engine_flag = Some(e),
                 None => {
                     eprintln!("error: unknown engine {name:?}; one of typst, latex, context");
                     return ExitCode::from(2);
@@ -91,8 +92,8 @@ fn main() -> ExitCode {
             }
         } else if arg == "--source" {
             source_only = true;
-        } else if arg == "--omit-refused" {
-            refused = ksav_engine::model::latex::Refused::Omit;
+        } else if arg == "--omit-unprintable" {
+            unprintable_flag = Some(ksav_engine::model::Unprintable::Omit);
         } else {
             rest.push(arg.clone());
         }
@@ -161,7 +162,14 @@ fn main() -> ExitCode {
     // `DocConfig::default()`, so a sefer set to A5 with a gutter came out of the
     // CLI as shipped-default A4 — a PDF that disagreed with the application's
     // preview and said nothing about why.
-    let doc = docfile::read(&body);
+    let mut doc = docfile::read(&body);
+    if let Some(e) = engine_flag {
+        doc.cfg.engine = e;
+    }
+    if let Some(u) = unprintable_flag {
+        doc.cfg.unprintable = u;
+    }
+    let engine = doc.cfg.engine;
     let source = doc.source();
 
     // A hash with no bytes behind it cannot happen in a file the editor wrote —
@@ -191,7 +199,7 @@ fn main() -> ExitCode {
         }
         ksav_engine::model::Engine::Typst => {}
         ksav_engine::model::Engine::Latex => {
-            return latex(&input, &out_dir, stem, &doc, source_only, refused);
+            return latex(&input, &out_dir, stem, &doc, source_only);
         }
         ksav_engine::model::Engine::Context => {
             eprintln!("error: the ConTeXt writer is not built yet (BACKENDS.md §9 step 8)");
@@ -305,7 +313,6 @@ fn latex(
     stem: &str,
     file: &docfile::DocFile,
     source_only: bool,
-    refused: ksav_engine::model::latex::Refused,
 ) -> ExitCode {
     use ksav_engine::model::{latex, Document};
     use ksav_engine::tex;
@@ -317,9 +324,9 @@ fn latex(
             ksav_engine::model::capability::Support::Refused(why) => why,
             _ => continue,
         };
-        let done = match refused {
-            latex::Refused::Stop => "refuses",
-            latex::Refused::Omit => "leaves out",
+        let done = match doc.setup.unprintable {
+            ksav_engine::model::Unprintable::Stop => "refuses",
+            ksav_engine::model::Unprintable::Omit => "leaves out",
         };
         eprintln!(
             "warning: {}: LaTeX {done} {}: {why}",
@@ -331,7 +338,7 @@ fn latex(
         // The document is named after its source; everything beside it keeps
         // the name it is read by, so `lualatex {stem}.tex` builds it.
         let tex_path = out_dir.join(format!("{stem}.tex"));
-        let files = latex::source_files(&doc, assets, refused);
+        let files = latex::source_files(&doc, assets);
         let written = files.iter().try_for_each(|(name, bytes)| {
             let path = if name == "document.tex" {
                 tex_path.clone()
@@ -368,7 +375,7 @@ fn latex(
     let cache = std::env::temp_dir().join("ksav-tex");
     let cancel = std::sync::atomic::AtomicBool::new(false);
     let started = std::time::Instant::now();
-    match tex::build(&doc, assets, &install, &cache, refused, &cancel) {
+    match tex::build(&doc, assets, &install, &cache, &cancel) {
         Ok(built) => {
             let pdf_path = out_dir.join(format!("{stem}.pdf"));
             if let Err(e) = std::fs::write(&pdf_path, &built.pdf) {

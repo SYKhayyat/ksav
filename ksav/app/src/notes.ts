@@ -283,6 +283,18 @@ export interface NoteSpan {
  */
 let NOTE_INDEX: { text: string; index: readonly NoteSpan[] } | null = null;
 
+/**
+ * Put an index somebody else built into the slot (#238): the engine's, by way
+ * of `indexmirror.ts`. Every `notesIn` on the same text then reads it instead of
+ * walking the scan — the twelve synchronous callers change nothing to get it.
+ *
+ * The caller vouches that `index` is the index of `doc`; `note_oracle.rs` is
+ * what vouches that the engine's is the one `notesOf` would have built.
+ */
+export function installIndex(doc: string, index: NoteSpan[]): void {
+  NOTE_INDEX = { text: doc, index: Object.freeze(index) };
+}
+
 export function notesIn(doc: string): readonly NoteSpan[] {
   if (NOTE_INDEX?.text === doc) return NOTE_INDEX.index;
   return notesOf(doc, scanSpans(doc));

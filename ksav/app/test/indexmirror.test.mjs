@@ -1,0 +1,249 @@
+import { ok, check } from "./harness.mjs";
+import { EditorState } from "@codemirror/state";
+import { mirrorNotes, editsOf, spansOf } from "../.tmp-test/indexmirror.mjs";
+import { notesIn } from "../.tmp-test/notes.mjs";
+
+// The editor's half of the engine's note index (#238): every change reaches the
+// engine in order and in the right coordinates, and only an answer about the
+// text on screen becomes the index `notesIn` reads.
+
+/** An engine that keeps the text the way `noteindex.rs` does, and answers with
+ *  one row naming the text it saw, so a test can tell whose answer landed. */
+function fakeEngine({ failOn = () => false, lie = () => false } = {}) {
+  const docs = new Map();
+  const calls = [];
+  return {
+    docs,
+    calls,
+    async notes(req) {
+      calls.push(req);
+      if (failOn(req, calls.length)) throw new Error("the wire broke");
+      if (req.close) {
+        docs.delete(req.doc);
+        return { length: 0, notes: [] };
+      }
+      let text = req.text ?? docs.get(req.doc);
+      if (text === undefined) throw new Error(`no document ${req.doc}`);
+      if (req.edit)
+        text =
+          text.slice(0, req.edit.from) +
+          req.edit.insert +
+          text.slice(req.edit.to);
+      docs.set(req.doc, text);
+      const length = lie(req) ? text.length + 1 : text.length;
+      return { length, notes: [row(text)] };
+    },
+  };
+}
+
+const row = (text) => ({
+  markerFrom: 0,
+  markerTo: 1,
+  bodyFrom: 1,
+  bodyTo: 1,
+  hasBody: false,
+  command: "הערה",
+  text,
+  depth: 0,
+  series: "",
+  deferred: null,
+});
+
+/** A view's update after `spec`s, each its own transaction. */
+function step(state, ...specs) {
+  const transactions = [];
+  for (const spec of specs) {
+    const tr = state.update(spec);
+    transactions.push(tr);
+    state = tr.state;
+  }
+  return {
+    state,
+    update: {
+      docChanged: transactions.some((t) => t.docChanged),
+      transactions,
+      state,
+    },
+  };
+}
+
+const installed = (state) => notesIn(state.doc.toString())[0]?.text;
+
+export async function run() {
+  {
+    const engine = fakeEngine();
+    let state = EditorState.create({ doc: "שלום עולם" });
+    const m = mirrorNotes(engine, state.doc, "a");
+    await m.settled();
+    check("opening sends the whole text", engine.calls[0], {
+      doc: "a",
+      text: "שלום עולם",
+    });
+    check(
+      "and its answer is the index of that text",
+      installed(state),
+      "שלום עולם",
+    );
+
+    // Three changes in one transaction, given front to back in the old text's
+    // coordinates: they only land right applied back to front.
+    ({ state } = (() => {
+      const r = step(state, {
+        changes: [
+          { from: 0, insert: "<" },
+          { from: 4, to: 5, insert: "_" },
+          { from: 9, insert: ">" },
+        ],
+      });
+      m.update(r.update);
+      return r;
+    })());
+    await m.settled();
+    check(
+      "a transaction of several changes leaves the engine's text the editor's",
+      engine.docs.get("a"),
+      state.doc.toString(),
+    );
+    check(
+      "and the index installed is the new text's",
+      installed(state),
+      state.doc.toString(),
+    );
+    check("each change went as one edit", engine.calls.length, 4);
+
+    // Two updates before either is answered: both reach the engine in order.
+    const r1 = step(state, { changes: { from: 0, insert: "א" } });
+    m.update(r1.update);
+    const r2 = step(
+      r1.state,
+      { changes: { from: 1, insert: "ב" } },
+      { changes: { from: 0, to: 1 } },
+    );
+    m.update(r2.update);
+    state = r2.state;
+    await m.settled();
+    check(
+      "updates sent back to back arrive in order",
+      engine.docs.get("a"),
+      state.doc.toString(),
+    );
+    check(
+      "and the last answer is the one installed",
+      installed(state),
+      state.doc.toString(),
+    );
+
+    const before = engine.calls.length;
+    m.update({ docChanged: false, transactions: [], state });
+    await m.settled();
+    check(
+      "an update that changed nothing costs nothing",
+      engine.calls.length,
+      before,
+    );
+
+    m.close();
+    m.update(step(state, { changes: { from: 0, insert: "x" } }).update);
+    await m.settled();
+    check(
+      "closing forgets the document in the engine",
+      engine.docs.has("a"),
+      false,
+    );
+    check("and nothing is sent after it", engine.calls.at(-1), {
+      doc: "a",
+      close: true,
+    });
+  }
+
+  {
+    // An answer about a version the writer has typed past is not installed.
+    let release;
+    const gate = new Promise((r) => (release = r));
+    const engine = fakeEngine();
+    const slow = {
+      notes: async (req) =>
+        req.text ? (await gate, engine.notes(req)) : engine.notes(req),
+    };
+    const s0 = EditorState.create({ doc: "ישן" });
+    const m = mirrorNotes(slow, s0.doc, "b");
+    const r = step(s0, { changes: { from: 3, insert: " וחדש" } });
+    m.update(r.update);
+    release();
+    await m.settled();
+    check(
+      "the current text's answer is installed",
+      installed(r.state),
+      "ישן וחדש",
+    );
+  }
+
+  {
+    // A request that fails makes the next change start over with the whole text.
+    const engine = fakeEngine({ failOn: (req) => req.edit?.insert === "!" });
+    const s0 = EditorState.create({ doc: "abc" });
+    const m = mirrorNotes(engine, s0.doc, "c");
+    const r1 = step(s0, { changes: { from: 3, insert: "!" } });
+    m.update(r1.update);
+    await m.settled();
+    const r2 = step(r1.state, { changes: { from: 0, insert: "-" } });
+    m.update(r2.update);
+    await m.settled();
+    check(
+      "after a failure the next change resends the text",
+      engine.calls.at(-1),
+      { doc: "c", text: "-abc!" },
+    );
+    check("and the index is right again", installed(r2.state), "-abc!");
+  }
+
+  {
+    // An answer whose length is not the text's means the engine disagrees.
+    let lying = true;
+    const engine = fakeEngine({ lie: (req) => req.edit && lying });
+    const s0 = EditorState.create({ doc: "abc" });
+    const m = mirrorNotes(engine, s0.doc, "d");
+    const r1 = step(s0, { changes: { from: 0, insert: "1" } });
+    m.update(r1.update);
+    await m.settled();
+    ok(
+      "an answer of the wrong length is not installed",
+      installed(r1.state) !== "1abc" || notesIn("1abc").length !== 1,
+    );
+    lying = false;
+    const r2 = step(r1.state, { changes: { from: 0, insert: "2" } });
+    m.update(r2.update);
+    await m.settled();
+    check("and the next change starts over", engine.calls.at(-1), {
+      doc: "d",
+      text: "21abc",
+    });
+  }
+
+  {
+    check(
+      "edits come back to front",
+      editsOf(
+        EditorState.create({ doc: "abcd" }).update({
+          changes: [
+            { from: 1, insert: "x" },
+            { from: 3, to: 4 },
+          ],
+        }).changes,
+      ),
+      [
+        { from: 3, to: 4, insert: "" },
+        { from: 1, to: 1, insert: "x" },
+      ],
+    );
+    const wire = [
+      { ...row("t"), deferred: { name: "n", defFrom: 1, defTo: 2 } },
+    ];
+    const spans = spansOf(wire);
+    check("rows become spans field for field", spans, wire);
+    ok(
+      "sharing nothing with the wire",
+      spans[0] !== wire[0] && spans[0].deferred !== wire[0].deferred,
+    );
+  }
+}

@@ -1,6 +1,6 @@
 import { ok, check } from "./harness.mjs";
 import { EditorState } from "@codemirror/state";
-import { mirrorNotes, editsOf, spansOf } from "../.tmp-test/indexmirror.mjs";
+import { mirrorNotes, mirrorWhenReady, editsOf, spansOf } from "../.tmp-test/indexmirror.mjs";
 import { notesIn } from "../.tmp-test/notes.mjs";
 
 // The editor's half of the engine's note index (#238): every change reaches the
@@ -246,4 +246,34 @@ export async function run() {
       spans[0] !== wire[0] && spans[0].deferred !== wire[0].deferred,
     );
   }
+
+  {
+    // The engine arrives after the editor: nothing is sent until it does, and
+    // then the first change opens the document whole, as it is by then.
+    const engine = fakeEngine();
+    let ready = null;
+    let state = EditorState.create({ doc: "א" });
+    const m = mirrorWhenReady(() => ready, state.doc);
+    let s1 = step(state, { changes: { from: 1, insert: "ב" } });
+    m.update(s1.update);
+    check("nothing is sent before there is an engine", engine.calls.length, 0);
+    ready = engine;
+    const s2 = step(s1.state, { selection: { anchor: 0 } });
+    m.update(s2.update);
+    check("a caret move does not start it", engine.calls.length, 0);
+    const s3 = step(s2.state, { changes: { from: 2, insert: "ג" } });
+    m.update(s3.update);
+    await new Promise((r) => setTimeout(r, 0));
+    check("the first change opens the text as it is then", engine.calls.map((c) => c.text), ["אבג"]);
+    m.close();
+    const s4 = step(s3.state, { changes: { from: 0, insert: "!" } });
+    m.update(s4.update);
+    await new Promise((r) => setTimeout(r, 0));
+    check(
+      "closing forgets it in the engine and sends nothing after",
+      engine.calls.map((c) => Object.keys(c).filter((k) => k !== "doc").join()),
+      ["text", "close"],
+    );
+  }
+
 }

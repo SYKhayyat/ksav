@@ -18,6 +18,7 @@
 
 import { SERVICE, type GitOp } from "./services.gen";
 import { type Scan, type ScanWire } from "./spans";
+import type { NotesAnswer, NotesRequest } from "./noteindex";
 
 export interface DocConfig {
   font: string;
@@ -1043,6 +1044,8 @@ export interface Backend {
   places(body: string, cfg: DocConfig, at: BodySpot, assets?: RequestAssets): Promise<Places>;
   /** Structural facts from the Rust scanner, for consumers that can await. */
   scan(text: string, opts?: { signal?: AbortSignal }): Promise<ScanResult>;
+  /** The engine's note index for an open document, kept edit by edit (#238). */
+  notes(req: NotesRequest): Promise<NotesAnswer>;
   /** Check text against both lexicons plus the writer's own words. */
   /**
    * `hebrew` chooses the halves of the bundled dictionary to check against —

@@ -22,6 +22,7 @@ export const SERVICE_PATHS = [
   "/spell",
   "/suggest",
   "/scan",
+  "/notes",
   "/commands",
   "/templates",
   "/sefarim",

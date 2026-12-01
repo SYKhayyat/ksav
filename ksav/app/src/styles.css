@@ -1901,6 +1901,19 @@ p.note-caveat.blocks { background: var(--warn-soft, var(--accent-soft)); font-we
    has. What differs is that this one takes space instead of covering the thing
    it is about, which is what the margins asked for twice. */
 .panel-pane { padding: 6px 4px; background: var(--panel); }
+/* What the document's engine is handed: read-only source, left to right whatever the UI's direction. */
+/* A command the document's engine refuses or approximates: offered, dimmed. */
+.cm-tooltip-autocomplete .ksav-completion-approximate { opacity: 0.75; }
+.cm-tooltip-autocomplete .ksav-completion-refused { opacity: 0.5; text-decoration: line-through; }
+
+.emitted-host { overflow: auto; padding: 6px 8px; background: var(--panel); }
+.emitted-file { margin-block-end: 6px; }
+.emitted-report { margin-block-end: 6px; font-size: 12px; }
+.emitted-report ul { margin: 4px 0; padding-inline-start: 18px; }
+.emitted-gap-refused b { color: var(--err, #b42318); }
+.emitted-gap-line { font-family: var(--mono); opacity: 0.7; }
+.emitted-error { font-family: var(--mono); font-size: 12px; color: var(--err, #b42318); white-space: pre-wrap; }
+.emitted-text { margin: 0; font-family: var(--mono); font-size: 12px; line-height: 1.5; white-space: pre; tab-size: 2; text-align: left; unicode-bidi: plaintext; }
 .pane-name { flex: 1; }
 /* The mode line: scope · mode · link, each part a quiet button that opens the
    menu changing it. Quiet because it is read far more than it is clicked. */
@@ -1908,6 +1921,9 @@ p.note-caveat.blocks { background: var(--warn-soft, var(--accent-soft)); font-we
 .ml-part { background: none; border: 0; padding: 1px 4px; border-radius: 4px; color: inherit; font: inherit; cursor: pointer; }
 .ml-part:hover { background: var(--hover, rgba(0,0,0,.06)); }
 .ml-scope .ml-piece + .ml-piece::before { content: " · "; }
+.ml-engine { color: var(--muted); padding: 1px 4px; }
+.ml-job-building { font-style: italic; }
+.ml-job-failed { color: var(--err, #b00); }
 .ml-sep { color: var(--muted); }
 .ml-link { color: var(--muted); }
 .ml-link.ml-linked { color: inherit; }

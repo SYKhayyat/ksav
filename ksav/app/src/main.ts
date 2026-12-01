@@ -76,6 +76,7 @@ import { savedNameMap } from "./macros";
 import * as save from "./save";
 import { scheduleSave, reportSaveFailure } from "./save";
 import { scheduleCompile, compileNow, onStale, onAfterCompile, onSchedule } from "./compile";
+import { fillEmittedPanes } from "./emitted";
 import { scanForBackend } from "./scanmemo";
 import { applyPreview, drawCurrentInto } from "./preview";
 import { sourceViews, toEveryPane, wirePanes } from "./panestate";
@@ -1157,6 +1158,7 @@ function installHooks() {
     fillSidePanes: () => {
       renderOutline();
       renderNotesPane();
+      voidAction("general", () => fillEmittedPanes());
     },
     refreshSidePanes: () => {
       // **The scan is asked for, not taken.** `scanForBackend` is the shared memo,
@@ -1339,6 +1341,9 @@ function installHooks() {
   // behind the page.
   onAfterCompile(() => {
     if (settings.notesPane) renderNotesPane();
+    // The engine's source follows the document on the compile's beat, not each
+    // keystroke's; asked only while an emitted pane is open.
+    voidAction("general", () => fillEmittedPanes());
   });
 }
 const REGISTRY_RETRY_MS = 2000;

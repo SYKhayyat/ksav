@@ -16,7 +16,8 @@
 
 import { EditorView, keymap, type KeyBinding } from "@codemirror/view";
 import { Compartment, Prec, EditorState } from "@codemirror/state";
-import { autocompletion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
+import { autocompletion, type Completion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
+import { COMMAND_SUPPORT, type CommandGap } from "./engine.gen";
 import * as runtime from "./runtime";
 import { settings, docConfig } from "./settings";
 import { voidAction } from "./asyncaction";
@@ -277,7 +278,7 @@ export const whitespaceCompartment = new Compartment();
 export function autoExtension() {
   return settings.autocomplete === false
     ? []
-    : autocompletion({ override: [ksavCompletions], icons: false });
+    : autocompletion({ override: [ksavCompletions], icons: false, optionClass: gapClass });
 }
 
 /**
@@ -331,6 +332,23 @@ export function whose(from: "registry" | "document" | "yours"): string {
   return "";
 }
 
+/**
+ * What the document's engine does with a command it does not print as
+ * written, or nothing when it prints it. From the capability table, generated,
+ * so completion asks no one per keystroke.
+ */
+export function commandGap(name: string, engine: string): CommandGap | null {
+  return COMMAND_SUPPORT[name]?.[engine as "typst" | "latex" | "context"] ?? null;
+}
+
+/** The gap each offered option was found with, for its class. */
+const gaps = new WeakMap<Completion, CommandGap>();
+
+function gapClass(c: Completion): string {
+  const g = gaps.get(c);
+  return g ? `ksav-completion-${g.kind}` : "";
+}
+
 // Command autocomplete: typing `#` offers Ksav commands from the registry plus
 // any user-defined commands. Not a dictionary — only triggers on `#`.
 function ksavCompletions(context: CompletionContext): CompletionResult | null {
@@ -361,20 +379,35 @@ function ksavCompletions(context: CompletionContext): CompletionResult | null {
   // name that will be in the source a moment later — and the *other* spelling
   // in the detail column, because a bilingual registry's second name is worth
   // knowing and this is the one surface with room to show it.
+  //
+  // A command the document's engine refuses or approximates is still offered —
+  // dimmed, its reason in the info, sorted after the ones it prints — because
+  // the writer may want it anyway, under `omit` or for another engine.
   const writing = docLang();
+  const engine = docConfig().engine ?? "typst";
   const options = commands
     .available(runtime.commandsReg)
     .filter((c) => commands.matches(c, q))
     .map((c) => {
       const here = writing === "he" ? c.name : (c.en ?? c.name);
       const other = writing === "he" ? c.en : c.name;
-      return {
+      const gap = c.from === "registry" ? commandGap(c.name, engine) : null;
+      const info = c.from === "registry" ? (getLang() === "he" ? c.desc_he : c.desc_en) : whose(c.from);
+      const option: Completion = {
         label: "#" + here,
         detail: (c.from === "registry" ? other : undefined) ?? whose(c.from),
-        info: c.from === "registry" ? (getLang() === "he" ? c.desc_he : c.desc_en) : whose(c.from),
+        info: gap ? `${tf(`commandGap.${gap.kind}`, engine)}: ${gap.why}\n\n${info}` : info,
         apply: insertApply(c.insert),
       };
+      if (gap) gaps.set(option, gap);
+      return option;
     });
+  // `filter: false` keeps the order given, so the sinking is done here.
+  const rank = (o: Completion) => {
+    const kind = gaps.get(o)?.kind;
+    return kind === "refused" ? 2 : kind === "approximate" ? 1 : 0;
+  };
+  options.sort((a, b) => rank(a) - rank(b));
   return { from: word.from, options, filter: false };
 }
 

@@ -283,6 +283,9 @@ function renderLeaf(pane: panes.Leaf, held: Map<string, EditorState>): HTMLEleme
       ]),
     );
     wirePreviewClicks(host);
+  } else if (panes.drawn(pane) === "emitted") {
+    // Filled once on screen, like the lists below: `emitted.fillEmittedPanes`.
+    host.classList.add("emitted-host");
   } else {
     // The outline and the notes list, as panes rather than as drawers over the
     // document. The list itself is the same list, drawn into every home it has.

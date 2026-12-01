@@ -96,6 +96,7 @@ fn the_written_latex_loads_ksav_sty_and_nothing_raw() {
 
 #[test]
 fn every_package_ksav_sty_loads_is_one_detection_asks_for() {
+    let mut checked = 0;
     for line in latex::KSAV_STY.lines() {
         let line = line.split('%').next().unwrap();
         let Some(rest) = line.split("\\RequirePackage").nth(1) else {
@@ -111,7 +112,11 @@ fn every_package_ksav_sty_loads_is_one_detection_asks_for() {
             tex::PACKAGES.contains(&format!("{name}.sty").as_str()),
             "ksav.sty loads {name}, which tex::PACKAGES does not check for",
         );
+        checked += 1;
     }
+    // A `\RequirePackage` spelled some other way would make this loop pass on
+    // nothing: ksav.sty loads well over this many.
+    assert!(checked >= 8, "only {checked} packages read off ksav.sty");
 }
 
 fn install() -> Option<tex::Install> {

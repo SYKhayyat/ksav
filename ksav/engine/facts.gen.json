@@ -3366,6 +3366,13 @@
       "reach": "all"
     },
     {
+      "name": "notes",
+      "method": "post",
+      "path": "/notes",
+      "cost": "work",
+      "reach": "all"
+    },
+    {
       "name": "commands",
       "method": "get",
       "path": "/commands",

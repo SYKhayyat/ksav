@@ -108,6 +108,8 @@ pub mod jump;
 /// The deployment limits a server operator can move without a rebuild: the git
 /// deadline, the compile slots, the body ceiling and the asset cache cap (#110).
 pub mod knobs;
+/// Every note in an open document, kept edit by edit (#238).
+pub mod noteindex;
 /// What the engine embeds and the notice each embedding owes — one table, tied
 /// to the `include_bytes!` lines below and to `THIRD-PARTY-NOTICES.md`.
 pub mod notemarks;

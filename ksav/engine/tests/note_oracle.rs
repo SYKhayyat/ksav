@@ -1,0 +1,162 @@
+//! The engine's note index, held to the editor's (#238).
+//!
+//! `noteindex.rs` reads notes off Typst's syntax tree and keeps them edit by
+//! edit; `app/src/notes.ts` is the index the editor has used until now. While
+//! both exist they must agree, note for note and offset for offset, on every
+//! document in the repository. `app/tools/emit-note-oracle.mjs` writes what the
+//! TypeScript believes, with the rules the app sends; this reads it back and
+//! asks the engine the same question — once from scratch, and once after the
+//! document has been cut and pasted back together, so the incremental path is
+//! held to the same answers as the whole one.
+
+use ksav_engine::noteindex::{Doc, Rules};
+use serde_json::Value;
+
+const FIXTURE: &str = include_str!("fixtures/note-oracle.json");
+
+fn fixture() -> (Rules, Vec<Value>) {
+    let v: Value = serde_json::from_str(FIXTURE).expect("note-oracle.json parses");
+    let rules = serde_json::from_value(v["rules"].clone()).expect("the rules deserialize");
+    let docs = v["docs"].as_array().expect("docs").clone();
+    (rules, docs)
+}
+
+/// The engine's own copy of the rules, for a client that sends none, is the
+/// app's: both are written by the same run of `emit-note-oracle.mjs`, and this
+/// is what notices one of them edited by hand.
+#[test]
+fn the_engines_rules_are_the_apps() {
+    let v: Value = serde_json::from_str(FIXTURE).expect("note-oracle.json parses");
+    let own: Value = serde_json::from_str(include_str!("../assets/note-rules.json"))
+        .expect("note-rules.json parses");
+    assert_eq!(
+        own, v["rules"],
+        "rerun `node tools/emit-note-oracle.mjs` in app/"
+    );
+}
+
+/// The engine's rows, without `text`: the fixture leaves it out, since it is
+/// the document between two offsets the rows already carry.
+fn rows(doc: &Doc) -> Vec<Value> {
+    let mut notes = doc.answer(None)["notes"].as_array().expect("notes").clone();
+    for n in &mut notes {
+        n.as_object_mut()
+            .expect("a row is an object")
+            .remove("text");
+    }
+    notes
+}
+
+fn utf16_len(s: &str) -> usize {
+    s.encode_utf16().count()
+}
+
+/// Report every disagreement, not the first: a rule that is wrong is wrong on
+/// a hundred documents, and the pattern is the diagnosis.
+fn check(what: &str, build: impl Fn(&str, &Rules) -> Doc) {
+    let (rules, docs) = fixture();
+    let mut bad = Vec::new();
+    for d in &docs {
+        let id = d["id"].as_str().expect("id");
+        let text = d["text"].as_str().expect("text");
+        let want = d["notes"].as_array().expect("notes");
+        let got = rows(&build(text, &rules));
+        if &got != want {
+            bad.push(format!(
+                "{id}\n  notes.ts:  {}\n  engine:    {}",
+                serde_json::to_string(want).unwrap(),
+                serde_json::to_string(&got).unwrap()
+            ));
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "{what}: {} of {} documents disagree with notes.ts:\n\n{}",
+        bad.len(),
+        docs.len(),
+        bad.iter()
+            .take(25)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("\n\n")
+    );
+}
+
+#[test]
+fn the_engine_finds_the_notes_the_editor_finds() {
+    check("from scratch", |text, rules| Doc::new(text, rules.clone()));
+}
+
+/// The middle third deleted and typed back: every note that straddles the cut
+/// is torn open and closed again, which is the edit an incremental index gets
+/// wrong if it gets any wrong.
+#[test]
+fn an_edited_document_is_indexed_as_if_it_were_new() {
+    check("after an edit", |text, rules| {
+        let chars: Vec<char> = text.chars().collect();
+        let (a, b) = (chars.len() / 3, chars.len() * 2 / 3);
+        let head: String = chars[..a].iter().collect();
+        let middle: String = chars[a..b].iter().collect();
+        let tail: String = chars[b..].iter().collect();
+        let mut doc = Doc::new(&format!("{head}{tail}"), rules.clone());
+        let at = utf16_len(&head);
+        doc.edit(at, at, &middle).expect("the edit applies");
+        doc
+    });
+}
+
+/// What the `notes` service costs at the size of a real sefer — #238's step 0,
+/// for a quiet machine only:
+///
+///   cargo test --release --test note_oracle -- --ignored --nocapture
+///
+/// The document is the corpus's note-bearing documents joined until it is as
+/// long as the app bench's largest sefer (634 KB), so it is dense in notes the
+/// way a sefer is. It prints the cost of opening it, and of one keystroke typed
+/// into the middle of it: the second number is the one that has to fit inside a
+/// frame for the editor to ask the engine on every keystroke.
+#[test]
+#[ignore = "a timing, not a check: run it on a quiet machine"]
+fn what_a_keystroke_costs_at_the_size_of_a_sefer() {
+    use std::time::Instant;
+    const SIZE: usize = 634 * 1024;
+    let (rules, docs) = fixture();
+    let mut text = String::new();
+    'fill: loop {
+        for d in &docs {
+            text.push_str(d["text"].as_str().expect("text"));
+            text.push_str("\n\n");
+            if text.len() >= SIZE {
+                break 'fill;
+            }
+        }
+    }
+    let open = Instant::now();
+    let mut doc = Doc::new(&text, rules.clone());
+    let opened = open.elapsed();
+    let notes = rows(&doc).len();
+    // Type into the middle of a paragraph: after the first space past the half.
+    //
+    // The half of this text is a byte offset, and the corpus is Hebrew, so it
+    // lands inside a character more often than not: slicing there panicked with
+    // "start byte index 324944 is not a char boundary" the first time this ran.
+    // Step forward to the next boundary, which is at most three bytes away, and
+    // then look for the space from there.
+    let half = (text.len() / 2..text.len())
+        .find(|i| text.is_char_boundary(*i))
+        .expect("a character boundary past the middle");
+    let at = half + text[half..].find(' ').expect("a space");
+    let at = utf16_len(&text[..at]);
+    let rounds = 200;
+    let typing = Instant::now();
+    for i in 0..rounds {
+        let at = at + i;
+        doc.edit(at, at, "א").expect("the edit applies");
+        doc.answer(None);
+    }
+    let per_key = typing.elapsed() / rounds as u32;
+    println!(
+        "{} KB, {notes} notes: open {opened:?}, one keystroke with its answer {per_key:?}",
+        text.len() / 1024
+    );
+}

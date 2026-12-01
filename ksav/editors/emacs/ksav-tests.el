@@ -64,6 +64,21 @@
   "A typo in elisp is an error at the call, not a URL of nil and a 404."
   (should-error (ksav-service-path "nonesuch")))
 
+(ert-deftest ksav-utf16-offsets-become-positions ()
+  "The engine's offsets are JavaScript's, and a character past the BMP is two.
+
+`ksav-notes' jumps by them, so an offset after 𝔸 must land after 𝔸, and one in
+a document with no such character must cost no table."
+  (let ((plain (ksav--utf16-positions "אב#הערה")))
+    (should (= (funcall plain 0) 1))
+    (should (= (funcall plain 2) 3)))
+  (let ((wide (ksav--utf16-positions "𝔸#הערה[ב]")))
+    (should (= (funcall wide 0) 1))
+    (should (= (funcall wide 2) 2))
+    (should (= (funcall wide 3) 3))
+    ;; The end of the text, as `length' gives it.
+    (should (= (funcall wide 10) 10))))
+
 (ert-deftest ksav-every-service-has-a-door ()
   "Every service in the registry is asked for somewhere in this package.
 

@@ -143,6 +143,7 @@ the first as the second, every time.
 | `spell` | `C-c C-s` |
 | `suggest` | `C-c C-w` |
 | `scan` | `M-x ksav-scan` |
+| `notes` | `M-x ksav-notes` — every note in the buffer, nested under its parent, each a button to it |
 | `commands` | `C-c C-i` |
 | `templates` | `C-c C-n` |
 | `sefarim` | `C-c C-f`, and `completion-at-point` |

@@ -34,7 +34,7 @@ import { check, ok } from "./harness.mjs";
 import { atMost, meter } from "./costs.mjs";
 import { EditorState } from "@codemirror/state";
 import { FootnoteWidget, proseMode, wholeDrawCount, writerFacet } from "../.tmp-test/ksav-lang.mjs";
-import { leaderCaret, narrowAnchor, narrowing, setLeaderCaret, setNarrow, spanAt } from "../.tmp-test/narrowing.mjs";
+import { hiding, leaderCaret, narrowAnchor, narrowedTo, narrowing, notesSpanFromNothing, setLeaderCaret, setNarrow, spanAt, wholeListCount } from "../.tmp-test/narrowing.mjs";
 import { notesIn } from "../.tmp-test/notes.mjs";
 import { plainTextApart, plainTextIn } from "../.tmp-test/plaintext.mjs";
 import { clearScanCache, editBetween, scan, scanMissCount } from "../.tmp-test/spans.mjs";
@@ -96,6 +96,34 @@ function disagreement(got, want) {
   return counted[0] === counted[1] ? null : { counted };
 }
 
+/** What a box hides as plain data: where each range is, and the header it shows. */
+function hidingOf(state) {
+  const out = [];
+  for (const it = state.field(hiding).deco.iter(); it.value; it.next()) {
+    const { widget, block } = it.value.spec;
+    out.push(JSON.stringify([it.from, it.to, block === true, it.value.startSide, widget ? [widget.constructor.name, widget.label, widget.pad, widget.key] : null]));
+  }
+  return out;
+}
+
+/**
+ * The first thing a list of notes and the same list made from nothing
+ * disagree about, or null: its bodies, then what it hides between them.
+ */
+function listDisagreement(state) {
+  const at = state.field(narrowAnchor);
+  if (at === null || typeof at !== "object" || !("notes" in at)) return null;
+  const got = JSON.stringify(narrowedTo(state));
+  const want = JSON.stringify(notesSpanFromNothing(state.doc.toString(), at.notes, state.field(leaderCaret)));
+  if (got !== want) return { list: { got: got.slice(0, 400), want: want.slice(0, 400) } };
+  const a = hidingOf(state);
+  const b = hidingOf(drawnWhole(state));
+  for (let i = 0; i < Math.max(a.length, b.length); i += 1) {
+    if (a[i] !== b[i]) return { hidden: i, got: a[i] ?? null, want: b[i] ?? null };
+  }
+  return null;
+}
+
 function rng(seed) {
   let s = seed >>> 0;
   return () => {
@@ -153,16 +181,23 @@ function chain(start, narrow, seed, steps) {
   clearScanCache();
   let state = EditorState.create({ doc: start, extensions: WRITER });
   if (narrow !== null) state = state.update({ effects: setNarrow.of(narrow(start)) }).state;
-  const tally = { wrong: null, kept: 0, steps: 0 };
+  const tally = { wrong: null, kept: 0, steps: 0, listWrong: null, listKept: 0 };
   const step = (changes) => {
     const before = state;
     const whole = wholeDrawCount();
+    const wholeList = wholeListCount();
     state = state.update({ changes }).state;
     tally.steps += 1;
+    // The list of notes, the same way: made from the list before it when no
+    // list was made whole for the edit.
+    if (wholeListCount() === wholeList) tally.listKept += 1;
     // Drawn from the last drawing, when the document was not drawn for it.
     // Counted, and not read off how many decorations were made: a list of
     // notes holds only what reaches its bodies, which may be none at all.
     if (wholeDrawCount() === whole) tally.kept += 1;
+    // And the list made from nothing, whichever way it was made.
+    const listWrong = tally.listWrong ? null : listDisagreement(state);
+    if (listWrong) tally.listWrong = { seed, step: tally.steps, ...listWrong };
     const wrong = tally.wrong ? null : disagreement(state, drawnWhole(state));
     if (wrong) tally.wrong = { seed, step: tally.steps, ...wrong };
     return editBetween(before.field(proseMode).basis.scan, state.field(proseMode).basis.scan) !== null;
@@ -202,14 +237,22 @@ export function run() {
       let wrong = null;
       let kept = 0;
       let steps = 0;
+      let listWrong = null;
+      let listKept = 0;
       for (let seed = 1; seed <= 3; seed += 1) {
         const tally = chain(doc, narrow, seed * 7919 + name.length, 50);
         wrong ??= tally.wrong;
         kept += tally.kept;
         steps += tally.steps;
+        listWrong ??= tally.listWrong;
+        listKept += tally.listKept;
       }
       check(`${name}, ${box}: every drawing after an edit is the document drawn from nothing`, wrong, null);
       ok(`${name}, ${box}: and a good part of them were made from the drawing before`, kept * 3 > steps, `${kept} of ${steps}`);
+      if (box.includes("notes")) {
+        check(`${name}, ${box}: every list after an edit is the list made from nothing, and hides what that hides`, listWrong, null);
+        ok(`${name}, ${box}: and a good part of them were made from the list before`, listKept * 3 > steps, `${listKept} of ${steps}`);
+      }
     }
   }
 

@@ -45,14 +45,15 @@
 // mirror's edit to the primary, because by the time a change has been recorded
 // on the primary it is too late to refuse it in the pane it came from.
 
-import { EditorState, StateEffect, StateField, type ChangeSet, type Extension, type Range, type Text } from "@codemirror/state";
+import { ChangeDesc, EditorState, StateEffect, StateField, type ChangeSet, type Extension, type Range, type Text } from "@codemirror/state";
 import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view";
 import { headings, sectionAt, sectionEnd, type HeadingInfo } from "./headings";
 import type { LineWindow } from "./preview";
-import { docTextOf } from "./spans";
+import { docTextOf, editBetween, scan, type Scan } from "./spans";
 import { plainText } from "./plaintext";
 import { pinnedNote } from "./subrange";
-import { notesIn } from "./notes";
+import { notesIn, type NoteSpan } from "./notes";
+import { DEFER_BODY_COMMANDS, DEFER_REF_COMMANDS } from "./note-commands";
 import { notesInScope, sameScope, type Scope } from "./views";
 import { t } from "./i18n";
 
@@ -138,43 +139,232 @@ export function sameNarrow(a: NarrowTo | null, b: NarrowTo | null): boolean {
  * the order their bodies stand in the file, because that is the order
  * decorations must be given in; a deferred note's body is at the end of the
  * file and is shown there.
+ *
+ * Made once for a version of the document and a scope, and after an edit made
+ * from the list before it (`listAfter`) wherever that list can be trusted.
  */
 export function notesSpan(doc: string, scope: Scope, caret: number | null = null): Span {
-  const all = notesIn(doc);
+  const key = JSON.stringify(scope);
+  const held = LISTS.get(key);
+  // Asked many times of one version, by a box that hands over the same string
+  // each time: answered before the index of notes is asked for at all, since
+  // the index may be holding another box's copy of the same text and would
+  // compare the two to find that out.
+  const same = held !== undefined && held.doc === doc;
+  const all = same ? held.all : notesIn(doc);
   // `under: "caret"` is anchored on the innermost note whose body holds the
   // leader's caret; the memo is keyed on that note, not on the caret, so a
   // caret moving inside one note costs nothing.
   const caretNote = scope.under === "caret" ? innermostAt(all, caret) : null;
-  const key = JSON.stringify(scope) + (caretNote ? `@${caretNote.from}` : "");
-  if (LIST_MEMO && LIST_MEMO.doc === doc && LIST_MEMO.key === key) return LIST_MEMO.span;
+  if (same && held.caretNote === caretNote) return held.span;
+  const now = scan(doc);
+  const made = (held && !same ? listAfter(held, scope, now, all) : null) ?? wholeList(doc, scope, all, caretNote);
+  LISTS.delete(key);
+  LISTS.set(key, { doc, scan: now, all, caretNote, ...made });
+  if (LISTS.size > LISTS_KEPT) LISTS.delete(LISTS.keys().next().value!);
+  return made.span;
+}
+
+/**
+ * The same list, made from the document and from nothing else.
+ *
+ * What `notesSpan` is held against: it answers from the list before wherever
+ * it can, and this never does.
+ */
+export function notesSpanFromNothing(doc: string, scope: Scope, caret: number | null = null): Span {
+  const all = notesIn(doc);
+  return wholeList(doc, scope, all, scope.under === "caret" ? innermostAt(all, caret) : null).span;
+}
+
+/** A list, and what the next one is made from. */
+interface Made {
+  span: Span;
+  /** The running number of each note in its series, by its place in the index. */
+  ordinal: readonly number[];
+  /** The index stands in the order of the file: every marker after the last. */
+  inOrder: boolean;
+  /** Some body stands before its own marker, as a deferred note's may. */
+  far: boolean;
+}
+
+function wholeList(doc: string, scope: Scope, all: readonly NoteSpan[], caretNote: NoteSpan | null): Made {
+  WHOLE_LISTS += 1;
   if (scope.under === "caret" && !caretNote) {
     const span: Span = { from: 0, to: 0, anchor: 0, title: "", kind: "notes", pieces: [], empty: true, away: true };
-    LIST_MEMO = { doc, key, span };
-    return span;
+    return { span, ordinal: [], inOrder: false, far: false };
   }
   const taken = notesInScope(all, scope, { section: (title) => sectionNamed(doc, title), caretNote })
     .filter((n) => n.hasBody)
     .sort((a, b) => a.bodyFrom - b.bodyFrom);
   // The running number of each note in its series, counted over the whole
   // document in reading order — the number a writer would call it by.
-  const ordinal = new Map<object, number>();
+  const ordinal = new Array<number>(all.length);
+  const numbered = new Map<NoteSpan, number>();
   const counts = new Map<string, number>();
-  for (const n of all) {
-    const k = counts.get(n.series) ?? 0;
-    counts.set(n.series, k + 1);
-    ordinal.set(n, k + 1);
+  let inOrder = true;
+  for (let i = 0; i < all.length; i++) {
+    const n = all[i];
+    const k = (counts.get(n.series) ?? 0) + 1;
+    counts.set(n.series, k);
+    numbered.set(n, k);
+    ordinal[i] = k;
+    if (i > 0 && n.from <= all[i - 1].from) inOrder = false;
   }
   const pieces: Piece[] = [];
+  let far = false;
   for (const n of taken) {
     const last = pieces[pieces.length - 1];
     if (last && n.bodyFrom >= last.from && n.bodyTo <= last.to) continue;
-    pieces.push({ from: n.bodyFrom, to: n.bodyTo, marker: n.from, label: `${n.series} ${ordinal.get(n) ?? ""}`.trim() });
+    pieces.push(pieceOf(n, numbered.get(n)));
+    if (n.from > n.bodyFrom) far = true;
   }
-  const span: Span = pieces.length
+  return { span: spanOfPieces(pieces), ordinal, inOrder, far };
+}
+
+function pieceOf(n: NoteSpan, ordinal: number | undefined): Piece {
+  return { from: n.bodyFrom, to: n.bodyTo, marker: n.from, label: `${n.series} ${ordinal ?? ""}`.trim() };
+}
+
+function spanOfPieces(pieces: Piece[]): Span {
+  return pieces.length
     ? { from: pieces[0].from, to: pieces[pieces.length - 1].to, anchor: pieces[0].from, title: "", kind: "notes", pieces }
     : { from: 0, to: 0, anchor: 0, title: "", kind: "notes", pieces, empty: true };
-  LIST_MEMO = { doc, key, span };
-  return span;
+}
+
+/**
+ * The list after an edit, made from the list before it: the notes in the
+ * stretch the edit reached are listed again and the rest are kept, moved.
+ *
+ * A keystroke changes one paragraph, and listing a sefer's notes again for it
+ * — every note asked whether the scope takes it, sorted, numbered, and a piece
+ * made for each — is a pass over all of them in every box that shows a list.
+ * What the incremental scan knows makes that unnecessary, as it does for the
+ * writer's drawing (`ksav-lang.ts::redrawn`): outside the stretch it scanned
+ * again the calls are the same calls (`spans.ts::editBetween`), so the notes
+ * are the same notes.
+ *
+ * Null whenever the old list cannot be trusted to say what the new one is
+ * outside that stretch, and the caller lists the document:
+ *
+ *  - the scope asks about more than a note itself: a section, or the caret;
+ *  - the scan was not made from the scan this list was made from;
+ *  - a deferred note is in the stretch, before or after: its other half is
+ *    somewhere else, and has or loses a body there;
+ *  - the notes in the stretch are not as many as they were, or not in the
+ *    same series one for one, so every note after them has another number;
+ *  - the index of notes is not in the order of the file, as it is not where
+ *    a note stands in a deferred body: the stretch's notes are found by
+ *    halving.
+ */
+function listAfter(held: Held, scope: Scope, now: Scan, all: readonly NoteSpan[]): Made | null {
+  if (scope.within !== undefined || (scope.under ?? "all") !== "all") return null;
+  const was = held.span.pieces;
+  if (!held.inOrder || !was || all.length !== held.all.length) return null;
+  const edit = editBetween(held.scan, now);
+  if (!edit) return null;
+  const { head, delta } = edit;
+  const oldTail = edit.tail;
+  const tail = oldTail + delta;
+  if (deferredIn(held.scan, head, oldTail) || deferredIn(now, head, tail)) return null;
+
+  const lo = firstAtLeast(held.all, head, markerOf);
+  const hi = firstAtLeast(held.all, oldTail, markerOf);
+  const numbered = new Map<NoteSpan, number>();
+  for (let i = lo; i < hi; i++) {
+    if (all[i].series !== held.all[i].series) return null;
+    numbered.set(all[i], held.ordinal[i]);
+  }
+
+  const a = firstAtLeast(was, head, fromOf);
+  const b = firstAtLeast(was, oldTail, fromOf);
+  const fresh: Piece[] = [];
+  const taken = notesInScope(all.slice(lo, hi), scope)
+    .filter((n) => n.hasBody)
+    .sort((x, y) => x.bodyFrom - y.bodyFrom);
+  for (const n of taken) {
+    const last = fresh[fresh.length - 1];
+    if (last && n.bodyFrom >= last.from && n.bodyTo <= last.to) continue;
+    fresh.push(pieceOf(n, numbered.get(n)));
+  }
+  // What the scan promises of its calls, asked of the bodies: none crosses an
+  // end of the stretch. A note left open is all of it to the end of the
+  // document, and the scan takes the stretch that far for it.
+  if (a > 0 && was[a - 1].to > head) return null;
+  if (b > a && was[b - 1].to > oldTail) return null;
+  if (fresh.length && (fresh[0].from < head || fresh[fresh.length - 1].to > tail)) return null;
+
+  // A marker stands where its body does, unless the note is deferred: then it
+  // may be on the other side of the stretch, and moves or stays on its own.
+  const moved = (p: Piece, by: number): Piece => {
+    const marker = p.marker >= oldTail ? p.marker + delta : p.marker;
+    return by === 0 && marker === p.marker ? p : { from: p.from + by, to: p.to + by, marker, label: p.label };
+  };
+  const pieces = held.far && delta !== 0 ? was.slice(0, a).map((p) => moved(p, 0)) : was.slice(0, a);
+  for (const p of fresh) pieces.push(p);
+  for (let i = b; i < was.length; i++) pieces.push(moved(was[i], delta));
+  const span = spanOfPieces(pieces);
+  LIST_EDITS.set(span, { was: held.span, head, tail: oldTail, delta, a, b, fresh: fresh.length });
+  return { span, ordinal: held.ordinal, inOrder: true, far: held.far };
+}
+
+/**
+ * What `listAfter` did to make one list out of another: the stretch
+ * `[head, tail)` of the older text was scanned again and everything from
+ * `tail` on moved by `delta`; the older list's pieces `[a, b)` stood in it, and
+ * `fresh` pieces stand there now.
+ */
+interface ListEdit {
+  head: number;
+  tail: number;
+  delta: number;
+  a: number;
+  b: number;
+  fresh: number;
+}
+
+const LIST_EDITS = new WeakMap<Span, ListEdit & { was: Span }>();
+
+/** The edit that made the list `now` out of the list `was`, or null when it was not made from it. */
+function listEditBetween(was: Span | null, now: Span | null): ListEdit | null {
+  const edit = now ? LIST_EDITS.get(now) : undefined;
+  return edit && edit.was === was ? edit : null;
+}
+
+const DEFERRED = new Set([...DEFER_REF_COMMANDS, ...DEFER_BODY_COMMANDS]);
+
+/** Does a call of a deferred note, marker or body, begin in `[from, to)`? */
+function deferredIn(s: Scan, from: number, to: number): boolean {
+  const nodes = s.nodes;
+  for (let i = firstAtLeast(nodes, from, fromOf); i < nodes.length && nodes[i].from < to; i++) {
+    if (DEFERRED.has(nodes[i].name)) return true;
+  }
+  return false;
+}
+
+/** The first index whose key is at least `at`, in a list in ascending order. */
+function firstAtLeast<T>(list: readonly T[], at: number, key: (item: T) => number): number {
+  let lo = 0;
+  let hi = list.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (key(list[mid]) < at) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+const fromOf = (r: { from: number }) => r.from;
+const markerOf = (n: NoteSpan) => n.from;
+
+let WHOLE_LISTS = 0;
+
+/**
+ * How many times a list of notes has been made whole: its bodies listed from
+ * the document, or its headers and hidden ranges made for every one of them.
+ * A counter and not a timing, as `ksav-lang.ts::wholeDrawCount` is: what the
+ * fence asks is that a keystroke adds nothing to it.
+ */
+export function wholeListCount(): number {
+  return WHOLE_LISTS;
 }
 
 /**
@@ -238,11 +428,24 @@ function innermostAt<N extends { bodyFrom: number; bodyTo: number; depth: number
   return best;
 }
 
+/** What `notesSpan` last made for a scope, and what it was made from. */
+interface Held extends Made {
+  doc: string;
+  scan: Scan;
+  all: readonly NoteSpan[];
+  caretNote: NoteSpan | null;
+}
+
 /**
- * One slot, keyed on the text's identity and the scope: the decorations, the
- * atomic ranges and the refusal all ask on the same version of the document.
+ * One list a scope, each for the version of the document it was last asked
+ * about: the decorations, the atomic ranges and the refusal all ask on the
+ * same version, and the next version's list is made from this one. A scope
+ * and not one slot, because a window may hold a list for every series and
+ * each would put the other's out.
  */
-let LIST_MEMO: { doc: string; key: string; span: Span } | null = null;
+const LISTS = new Map<string, Held>();
+/** More scopes than a window shows lists; the least lately made goes first. */
+const LISTS_KEPT = 8;
 
 /** A section by its title, for a scope's `within`. */
 function sectionNamed(doc: string, title: string): { from: number; to: number } | null {
@@ -376,8 +579,7 @@ export function narrowedTo(state: EditorState): Span | null {
  * comment came to be indistinguishable, which is a mistake this repository has
  * already paid for once.
  */
-function hidden(state: EditorState): DecorationSet {
-  const span = narrowedTo(state);
+function hiddenBy(state: EditorState, span: Span | null, pads: readonly number[]): DecorationSet {
   if (!span) return Decoration.none;
   const len = state.doc.length;
   if (span.gone || span.empty) {
@@ -387,8 +589,8 @@ function hidden(state: EditorState): DecorationSet {
     return Decoration.set(len > 0 ? [Decoration.replace(gone).range(0, len)] : [Decoration.widget({ ...gone, side: 1 }).range(0)]);
   }
   if (span.pieces) {
+    WHOLE_LISTS += 1;
     const out: Range<Decoration>[] = [];
-    const pads = state.field(alignPads, false) ?? [];
     let at = 0;
     span.pieces.forEach((p, i) => {
       gap(state, at, p.from, new HeaderWidget(p.label, pads[i] ?? 0), out);
@@ -421,6 +623,110 @@ function hidden(state: EditorState): DecorationSet {
   if (below < state.doc.length) deco.push(block.range(below, state.doc.length));
   return Decoration.set(deco);
 }
+
+/** What a narrowed pane hides, and what that was worked out from. */
+interface Hiding {
+  span: Span | null;
+  pads: readonly number[];
+  deco: DecorationSet;
+}
+
+const NO_PADS: readonly number[] = [];
+
+/** What a pane hides, worked out from its state and nothing before it. */
+function hidden(state: EditorState): Hiding {
+  const span = narrowedTo(state);
+  const pads = state.field(alignPads, false) ?? NO_PADS;
+  return { span, pads, deco: hiddenBy(state, span, pads) };
+}
+
+/**
+ * What a list of notes hides after an edit, made from what it hid before it:
+ * the gaps the edit reached are made again and the rest are kept, moved.
+ *
+ * A list hides the text between its bodies behind a header for each, three
+ * ranges a note, and making them all again for a keystroke — two line lookups,
+ * a widget and the ranges, for every note of a sefer — cost more than listing
+ * the notes did. Where the list itself was made from the list before
+ * (`listAfter`), every gap that lies outside the stretch the edit reached
+ * stands between the same two bodies as it did, so its ranges are the ranges
+ * it had.
+ *
+ * Null when the list was not made from the one this hiding was made for, or
+ * when the notes after the stretch are other notes by number than they were —
+ * a body more or fewer in it — and each has a pad of its own to stand under.
+ */
+function rehidden(prev: Hiding, state: EditorState, span: Span | null, pads: readonly number[]): Hiding | null {
+  const edit = listEditBetween(prev.span, span);
+  const was = prev.span?.pieces;
+  const now = span?.pieces;
+  // A list with no bodies hides the document behind one sentence: nothing to keep.
+  if (!edit || !was?.length || !now?.length || pads !== prev.pads) return null;
+  const more = edit.fresh - (edit.b - edit.a);
+  if (more !== 0 && pads.length > 0) return null;
+  // The gaps made again are those from the last body before the stretch to
+  // the first after it: `[from, to]` of the text. A gap's ranges lie inside
+  // the gap, and no range of another gap lies inside these — one that touches
+  // them, across a body with nothing in it, begins or ends outside.
+  const first = edit.a;
+  const last = edit.b;
+  const len = state.doc.length;
+  const from = first > 0 ? was[first - 1].to : 0;
+  const to = last < was.length ? was[last].from + edit.delta : len;
+
+  const add: Range<Decoration>[] = [];
+  let at = from;
+  for (let g = first; g <= last + more; g++) {
+    const p = now[g];
+    if (!p) {
+      gap(state, at, len, null, add);
+      break;
+    }
+    gap(state, at, p.from, new HeaderWidget(p.label, pads[g] ?? 0), add);
+    at = p.to;
+  }
+
+  // The old ranges, moved as if the whole stretch had been typed over.
+  const oldLength = len - edit.delta;
+  const sections: number[] = [];
+  if (edit.head > 0) sections.push(edit.head, -1);
+  sections.push(edit.tail - edit.head, edit.tail + edit.delta - edit.head);
+  if (oldLength > edit.tail) sections.push(oldLength - edit.tail, -1);
+  const deco = prev.deco.map(ChangeDesc.fromJSON(sections)).update({
+    filterFrom: from,
+    filterTo: to,
+    filter: (f, t) => f < from || t > to,
+    add,
+  });
+  return { span, pads, deco };
+}
+
+/**
+ * What a narrowed pane hides, kept from one version of the document to the
+ * next.
+ *
+ * A field and not a computed facet, so that an edit has the hiding before it
+ * to make the next from (`rehidden`). It is made again for what a computed
+ * facet would be: the narrowing, the leader's caret, the pads or the text.
+ */
+export const hiding = StateField.define<Hiding>({
+  create: (state) => hidden(state),
+  update(prev, tr) {
+    const before = tr.startState;
+    const state = tr.state;
+    const told =
+      before.field(narrowAnchor) !== state.field(narrowAnchor) ||
+      before.field(leaderCaret) !== state.field(leaderCaret) ||
+      before.field(alignPads) !== state.field(alignPads);
+    if (!tr.docChanged && !told) return prev;
+    const span = narrowedTo(state);
+    const pads = state.field(alignPads);
+    // A caret the list is told and does not hang on leaves it the list it was.
+    if (!tr.docChanged && span === prev.span && pads === prev.pads) return prev;
+    if (span === null && prev.span === null) return prev;
+    return (tr.docChanged ? rehidden(prev, state, span, pads) : null) ?? hidden(state);
+  },
+});
 
 /**
  * Hide `[a, b)` in a list of notes, and put the next note's header there.
@@ -580,13 +886,14 @@ export const narrowing: Extension = [
   // Its own set, and not part of `hidden`: those ranges are atomic, and a
   // highlighted note must stay editable.
   EditorView.decorations.compute([narrowAnchor, leaderCaret, "doc"], highlighted),
-  // Computed from the state rather than from a view plugin, and that is a
+  // Held in the state rather than made by a view plugin, and that is a
   // requirement rather than a preference: CodeMirror refuses block decorations
   // that replace line breaks when they come from a plugin, because a plugin
   // cannot be consulted before the viewport is measured. These hide most of the
   // document, which is nothing but line breaks.
-  EditorView.decorations.compute([narrowAnchor, leaderCaret, alignPads, "doc"], hidden),
-  EditorView.atomicRanges.of((view) => hidden(view.state)),
+  hiding,
+  EditorView.decorations.from(hiding, (held) => held.deco),
+  EditorView.atomicRanges.of((view) => view.state.field(hiding).deco),
 ];
 
 /**

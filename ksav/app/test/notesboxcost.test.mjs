@@ -37,19 +37,47 @@
 // against the body's, decoration by decoration, for what it must keep and
 // what it must not (`narrowing.ts::showsAny`, `ksav-lang.ts::inSight`), and
 // the telling is counted (`panescroll.ts::followNotes`).
+//
+// The third cost was the list itself. Its bodies were listed from the
+// document for every keystroke — every note asked whether the scope takes
+// it, sorted, numbered — and what hides the text between them was made for
+// every one: a header and three ranges a note, fifteen thousand ranges at
+// 634 KB, 2.2 ms of a 10.0 ms keystroke in the built application and the
+// largest pass over the whole document left on one; 7.9 ms without it. An
+// edit reaches one stretch of the text, and outside it the notes are the same
+// notes (`narrowing.ts::listAfter`, `rehidden`). So the making is counted
+// (`wholeListCount`): a keystroke makes no list whole, and what it does make
+// is held against the list made from nothing — here for the edits a list can
+// be kept through and the ones it cannot, and in `drawcost.test.mjs` for
+// edits at random.
 
 import { check, ok } from "./harness.mjs";
 import { atMost, counting, quickest, withinScans } from "./costs.mjs";
 import { soup, stream } from "./soup.mjs";
 import { EditorState } from "@codemirror/state";
 import { proseMode, writerFacet } from "../.tmp-test/ksav-lang.mjs";
-import { leaderCaret, narrowedTo, narrowing, noteSpan, notesSpan, setLeaderCaret, setNarrow, showsAny, showsWithin, spanAt } from "../.tmp-test/narrowing.mjs";
+import {
+  hiding,
+  leaderCaret,
+  narrowedTo,
+  narrowing,
+  noteSpan,
+  notesSpan,
+  notesSpanFromNothing,
+  setAlignPads,
+  setLeaderCaret,
+  setNarrow,
+  showsAny,
+  showsWithin,
+  spanAt,
+  wholeListCount,
+} from "../.tmp-test/narrowing.mjs";
 import { notesIn } from "../.tmp-test/notes.mjs";
 import * as panes from "../.tmp-test/panes.mjs";
 import * as panescroll from "../.tmp-test/panescroll.mjs";
 import * as panestate from "../.tmp-test/panestate.mjs";
 import { settings } from "../.tmp-test/settings.mjs";
-import { scanFromScratch } from "../.tmp-test/spans.mjs";
+import { clearScanCache, scanFromScratch } from "../.tmp-test/spans.mjs";
 import { SEFER_810, sefer, table } from "../tools/seferfixture.mjs";
 
 /** The definition, the long way: every body the box shows, asked in turn. */
@@ -313,6 +341,305 @@ export async function run() {
       panestate.forgetPaneViews();
       for (const [id, v] of was.views) panestate.registerPaneView(id, v);
       panestate.setPaneTree(was.tree);
+    }
+  }
+
+  // ------------------------------------------------ the list after an edit
+  {
+    /** What a box hides as plain data: where each range is, and the header it shows. */
+    const hidden = (state) => {
+      const out = [];
+      for (const it = state.field(hiding).deco.iter(); it.value; it.next()) {
+        const { widget, block } = it.value.spec;
+        out.push(JSON.stringify([it.from, it.to, block === true, it.value.startSide, widget ? [widget.label, widget.pad] : null]));
+      }
+      return out;
+    };
+    /** How many of the ranges a box hides behind were made for `after`, and not kept from `before`. */
+    const madeAnew = (before, after) => {
+      const kept = new Set();
+      for (const it = before.field(hiding).deco.iter(); it.value; it.next()) kept.add(it.value);
+      let made = 0;
+      for (const it = after.field(hiding).deco.iter(); it.value; it.next()) if (!kept.has(it.value)) made += 1;
+      return made;
+    };
+    /** The same box over the same document, made from nothing and told what this one was. */
+    const fromNothing = (state, scope) => {
+      const fresh = notesBox(state.doc, scope);
+      return fresh.update({ effects: [setLeaderCaret.of(state.field(leaderCaret)), setAlignPads.of(state.field(hiding).pads)] }).state;
+    };
+    /** The first thing a list and the list made from nothing disagree about, or null. */
+    const apart = (state, scope) => {
+      const got = JSON.stringify(narrowedTo(state).pieces);
+      const want = JSON.stringify(notesSpanFromNothing(state.doc.toString(), scope, state.field(leaderCaret)).pieces);
+      if (got !== want) return { bodies: [got.length, want.length] };
+      const a = hidden(state);
+      const b = hidden(fromNothing(state, scope));
+      for (let i = 0; i < Math.max(a.length, b.length); i += 1) if (a[i] !== b[i]) return { at: i, got: a[i] ?? null, want: b[i] ?? null };
+      return null;
+    };
+    /** `keys` letters typed one at a time from `at`: the lists made whole for them, and the ranges made. */
+    const typing = (start, at, keys) => {
+      let state = start;
+      const whole = wholeListCount();
+      let made = 0;
+      for (let i = 0; i < keys; i += 1) {
+        const before = state;
+        state = state.update({ changes: { from: at + i, insert: "x" } }).state;
+        made += madeAnew(before, state);
+      }
+      return { state, whole: wholeListCount() - whole, made: made / keys };
+    };
+
+    const ALL = { part: "notes" };
+    const notes = notesIn(SEFER_810);
+    const note = notes[notes.length >> 1];
+    clearScanCache();
+    const start = notesBox(SEFER_810, ALL);
+    const there = start.field(hiding).deco.size;
+    ok("a box of the sefer's notes hides the text behind thousands of ranges", there > 3 * notes.length - 4, there);
+
+    const body = typing(start, note.from - 3, 10);
+    check("ten letters typed in the body's text make no list whole", body.whole, 0);
+    atMost("and each makes the ranges around one note, not the sefer's", body.made, 8, "ranges");
+    check("the list is the list made from nothing", apart(body.state, ALL), null);
+    const inside = typing(body.state, note.bodyFrom + 10 + 2, 10);
+    check("nor do ten typed in a note the list shows", inside.whole, 0);
+    atMost("which make the ranges either side of it", inside.made, 8, "ranges");
+    check("and the list is the list made from nothing", apart(inside.state, ALL), null);
+    check("with as many ranges as it had", inside.state.field(hiding).deco.size, there);
+
+    // The body's caret moves and the list is told. A list of all the notes
+    // does not hang on it, and hides what it hid.
+    {
+      const whole = wholeListCount();
+      const told = inside.state.update({ effects: setLeaderCaret.of(note.from - 40) }).state;
+      check("a caret told to a list of every note makes none whole", wholeListCount() - whole, 0);
+      ok("and leaves what it hides as it was", told.field(hiding) === inside.state.field(hiding));
+    }
+
+    // A note more: every note after it has another number, on its header.
+    {
+      const whole = wholeListCount();
+      const added = inside.state.update({ changes: { from: note.from - 3, insert: "#fnote[one more]" } }).state;
+      ok("a note typed in makes the list whole", wholeListCount() - whole > 0, wholeListCount() - whole);
+      check("with a body more", narrowedTo(added).pieces.length, notes.length + 1);
+      check("and is the list made from nothing", apart(added, ALL), null);
+      const last = (state) => narrowedTo(state).pieces.at(-1).label.split(" ").at(-1);
+      check("its last note is numbered one on", Number(last(added)), Number(last(inside.state)) + 1);
+      const back = added.update({ changes: { from: note.from - 3, to: note.from - 3 + "#fnote[one more]".length } }).state;
+      check("and taken out again, the list is the one before it", JSON.stringify(narrowedTo(back).pieces), JSON.stringify(narrowedTo(inside.state).pieces));
+      check("made from nothing", apart(back, ALL), null);
+      const more = typing(back, note.from - 3, 3);
+      check("and the next letters make no list whole again", more.whole, 0);
+      check("nor a wrong one", apart(more.state, ALL), null);
+    }
+
+    // A note that is never closed runs to the end of the document, over every
+    // note after it; closing it gives them back.
+    {
+      const opened = inside.state.update({ changes: { from: note.from - 3, insert: "#fnote[" } }).state;
+      check("a note opened and not closed is the list made from nothing", apart(opened, ALL), null);
+      ok("which has lost the notes after it", narrowedTo(opened).pieces.length < notes.length, narrowedTo(opened).pieces.length);
+      const typed = opened.update({ changes: { from: note.from + 4, insert: "x" } }).state;
+      check("and so is a letter typed in it", apart(typed, ALL), null);
+      const closed = typed.update({ changes: { from: note.from + 5, insert: "]" } }).state;
+      check("and the note closed", apart(closed, ALL), null);
+      ok("which has them back", narrowedTo(closed).pieces.length > notes.length, narrowedTo(closed).pieces.length);
+    }
+
+    // A deferred note has its body somewhere else: an edit beside the marker
+    // or in the body is an edit of a note that is not all there.
+    {
+      const named = inside.state.update({ changes: { from: note.from - 3, insert: '#note_named("d1") ' } }).state;
+      check("a marker with no body yet is the list made from nothing", apart(named, ALL), null);
+      const defined = named.update({ changes: { from: named.doc.length, insert: '\n\n#note_body("d1")[put off]\n' } }).state;
+      check("and so is its body, written at the end", apart(defined, ALL), null);
+      check("which the list shows", narrowedTo(defined).pieces.at(-1).to, defined.doc.length - 2);
+      const reworded = defined.update({ changes: { from: defined.doc.length - 3, insert: "x" } }).state;
+      check("and a letter typed in that body", apart(reworded, ALL), null);
+      const beside = reworded.update({ changes: { from: note.from - 4, insert: "x" } }).state;
+      check("and one typed beside its marker", apart(beside, ALL), null);
+      const far = typing(beside, notes[10].bodyFrom + 2, 3);
+      check("letters typed far from both make no list whole", far.whole, 0);
+      check("and the list made from nothing, the body at the end moved with them", apart(far.state, ALL), null);
+    }
+
+    // An aligned list pads each header by its place in the list.
+    {
+      const pads = narrowedTo(inside.state).pieces.map((_, i) => i % 7);
+      const whole = wholeListCount();
+      const padded = inside.state.update({ effects: setAlignPads.of(pads) }).state;
+      check("a list told its pads has every header made for it, and that is counted", wholeListCount() - whole, 1);
+      check("it is the list made from nothing, padded", apart(padded, ALL), null);
+      const typed = typing(padded, note.bodyFrom + 2, 3);
+      check("letters typed under them make no list whole", typed.whole, 0);
+      check("and keep every pad", apart(typed.state, ALL), null);
+      const both = typed.state.update({ changes: { from: note.bodyFrom + 2, insert: "x" }, effects: setAlignPads.of(pads.map((pad) => pad + 1)) }).state;
+      check("a letter and other pads at once, and every header has the new one", apart(both, ALL), null);
+      const added = both.update({ changes: { from: note.from - 3, insert: "#fnote[one more]" } }).state;
+      check("a note more, and every header after it has the next one's pad, as a list made from nothing has", apart(added, ALL), null);
+    }
+
+    // Two notes side by side, and then one inside the other: as many notes,
+    // and a body fewer in the list. Every header after has another pad.
+    {
+      const text = Array.from({ length: 700 }, (_, i) => `Words ${i} #fnote[first ${i}] #fnote[second ${i}] end.`).join("\n");
+      clearScanCache();
+      const plain = notesBox(text, ALL);
+      const from = text.indexOf("] #fnote[second 300]");
+      const nest = { from, to: from + "] #fnote[second 300]".length, insert: " #fnote[second 300]]" };
+      const nested = typing(plain, 0, 1).state.update({ changes: { ...nest, from: nest.from + 1, to: nest.to + 1 } }).state;
+      check("a note put inside the one before it is one body fewer", narrowedTo(nested).pieces.length, 1399);
+      check("in the list made from nothing", apart(nested, ALL), null);
+      const padded = plain.update({ effects: setAlignPads.of(narrowedTo(plain).pieces.map((_, i) => 1 + (i % 5))) }).state;
+      const under = padded.update({ changes: nest }).state;
+      check("and under pads, each header after it has the pad of its new place", apart(under, ALL), null);
+    }
+
+    // A note of one series made a note of another: as many notes, and every
+    // one after it in either series has another number.
+    {
+      const text = Array.from({ length: 700 }, (_, i) => `Words ${i} #fnote[foot ${i}] and #fnote(channel: "sources")[source ${i}] more.`).join("\n");
+      clearScanCache();
+      const start = typing(notesBox(text, ALL), 0, 1).state;
+      const from = start.doc.toString().indexOf("#fnote[foot 300]");
+      const whole = wholeListCount();
+      const turned = start.update({ changes: { from: from + "#fnote".length, insert: '(channel: "sources")' } }).state;
+      ok("a footnote sent to the sources makes the list whole", wholeListCount() - whole > 0, wholeListCount() - whole);
+      check("which is the list made from nothing", apart(turned, ALL), null);
+      const numbers = (state) => narrowedTo(state).pieces.slice(-2).map((p) => Number(p.label.split(" ").at(-1)));
+      check("with one footnote fewer and one source more", [numbers(start), numbers(turned)], [[700, 700], [699, 701]]);
+    }
+
+    // A note in a deferred body is listed under the marker, far from where it
+    // stands: the index is not in the order of the file.
+    {
+      const lines = Array.from({ length: 700 }, (_, i) => `Words ${i} #fnote[kept ${i}] more.`);
+      // In the middle of the index, where a search by halving looks first.
+      lines[349] += ' And #note_named("d1") here.';
+      lines.push("", '#note_body("d1")[put off #fnote[inside it] there]', "");
+      const text = lines.join("\n");
+      clearScanCache();
+      const start = notesBox(text, ALL);
+      check("the note in the deferred body is listed before the notes that stand before it", notesIn(text).findIndex((n) => n.from > text.indexOf("put off")), 351);
+      let wrong = null;
+      let state = start;
+      for (const word of ["kept 50", "kept 600", "kept 699"]) {
+        state = state.update({ changes: { from: state.doc.toString().indexOf(word), insert: "x" } }).state;
+        wrong ??= apart(state, ALL);
+      }
+      check("letters typed before the marker, after it, and before the body leave the list made from nothing", wrong, null);
+
+      // And a body that stands before its marker: a letter between the two
+      // moves the marker and not the body.
+      const early = ['#note_body("e1")[written first]', "", ...lines.slice(0, 700)];
+      early[500] += ' And #note_named("e1") here.';
+      clearScanCache();
+      const first = notesBox(early.join("\n"), ALL);
+      const marker = (s) => narrowedTo(s).pieces[0].marker;
+      ok("a body written before its marker is the list's first", marker(first) > narrowedTo(first).pieces[5].from, marker(first));
+      const typed = typing(first, first.doc.toString().indexOf("kept 200"), 2);
+      check("two letters between the body and its marker make no list whole", typed.whole, 0);
+      check("and move the marker", marker(typed.state), marker(first) + 2);
+      check("as in the list made from nothing", apart(typed.state, ALL), null);
+    }
+
+    // A list of one section's notes, and a list of the notes on the note the
+    // body's caret is in: what they take is not a matter of the note alone.
+    {
+      const text = Array.from({ length: 12 }, (_, s) => `#h1[Part ${s}]\n\n` + Array.from({ length: 60 }, (_, i) => `Words #fnote[outer ${s}.${i} #subnote[inner ${s}.${i}] after] more.`).join("\n")).join("\n\n");
+      const PART = { part: "notes", within: "Part 3" };
+      clearScanCache();
+      const part = notesBox(text, PART);
+      check("a list of one section shows that section's notes", narrowedTo(part).pieces.length, 60);
+      let state = part;
+      let wrong = null;
+      for (const word of ["outer 3.30", "inner 3.59", "outer 2.10", "outer 7.7"]) {
+        state = state.update({ changes: { from: state.doc.toString().indexOf(word), insert: "x" } }).state;
+        wrong ??= apart(state, PART);
+      }
+      check("and after letters typed in it and around it, it is the list made from nothing", wrong, null);
+
+      const UNDER = { part: "notes", under: "caret" };
+      const at = text.indexOf("outer 5.20");
+      clearScanCache();
+      const under = notesBox(text, UNDER).update({ effects: setLeaderCaret.of(at + 2) }).state;
+      check("a list under the caret's note shows the notes on it", narrowedTo(under).pieces.length, 1);
+      state = under;
+      wrong = null;
+      for (const word of ["inner 5.20", "outer 5.20", "outer 1.1"]) {
+        state = state.update({ changes: { from: state.doc.toString().indexOf(word), insert: "x" } }).state;
+        wrong ??= apart(state, UNDER);
+      }
+      check("and after letters typed in it, in its note and far away, it is the list made from nothing", wrong, null);
+      check("still of one note", narrowedTo(state).pieces.length, 1);
+    }
+
+    // A body with nothing in it has ranges touching it on both sides.
+    {
+      const lines = Array.from({ length: 700 }, (_, i) => `#fnote[] words ${i} and #fnote[kept ${i}] more #fnote[]`);
+      const text = lines.join("\n");
+      ok("the document of empty notes is big enough to be scanned incrementally", text.length >= 16_384, text.length);
+      clearScanCache();
+      let state = notesBox(text, ALL);
+      // Counted around the edit alone: the list it is held against is made whole.
+      let whole = 0;
+      let wrong = null;
+      // Before the empty note a line begins with, right after it, in a word,
+      // and after the empty note the line ends with.
+      const spots = [(l) => l.from, (l) => l.from + l.text.indexOf("]") + 1, (l) => l.from + l.text.indexOf("words") + 2, (l) => l.to];
+      for (const line of [0, 1, 350, 698, 699]) {
+        for (const spot of spots) {
+          const at = spot(state.doc.line(line + 1));
+          const typed = typing(state, at, 1);
+          state = typed.state;
+          whole += typed.whole;
+          wrong ??= apart(state, ALL) && { line, at, ...apart(state, ALL) };
+        }
+      }
+      check("every note of the document is still one", narrowedTo(state).pieces.length, 2100);
+      check("letters typed between empty notes, at both ends of the document and inside it, leave the list made from nothing", wrong, null);
+      check("and make no list whole", whole, 0);
+    }
+
+    // Two lists over one document, as a window with two series has: each is
+    // made from its own list before, not from the other's.
+    {
+      const text = Array.from({ length: 500 }, (_, i) => `Words ${i} #fnote[outer ${i} #subnote[inner ${i}] after] and more.`).join("\n");
+      const ONES = { part: "notes", depth: 1 };
+      const TWOS = { part: "notes", depth: 2 };
+      clearScanCache();
+      let ones = notesBox(text, ONES);
+      let twos = notesBox(text, TWOS);
+      check("a list of the notes and a list of the notes on them show as many", [narrowedTo(ones).pieces.length, narrowedTo(twos).pieces.length], [500, 500]);
+      let whole = 0;
+      let wrong = null;
+      const at = text.indexOf("inner 250");
+      for (let i = 0; i < 6; i += 1) {
+        const changes = { from: at + i, insert: "x" };
+        const before = wholeListCount();
+        ones = ones.update({ changes }).state;
+        twos = twos.update({ changes }).state;
+        whole += wholeListCount() - before;
+        wrong ??= apart(ones, ONES) ?? apart(twos, TWOS);
+      }
+      check("six letters typed into both, and neither list is made whole", whole, 0);
+      check("nor wrong", wrong, null);
+    }
+
+    // A list that shows no notes yet, and then one.
+    {
+      const TWOS = { part: "notes", depth: 2 };
+      clearScanCache();
+      const none = notesBox(SEFER_810, TWOS);
+      ok("the sefer has no notes on notes", narrowedTo(none).empty === true);
+      const typed = typing(none, note.bodyFrom + 2, 3);
+      check("letters typed under a list of none make no list whole", typed.whole, 0);
+      check("and it is the list made from nothing", apart(typed.state, TWOS), null);
+      const first = typed.state.update({ changes: { from: note.bodyFrom + 2, insert: "#subnote[the first]" } }).state;
+      check("the first note on a note is shown", narrowedTo(first).pieces.length, 1);
+      check("as a list made from nothing shows it", apart(first, TWOS), null);
     }
   }
 

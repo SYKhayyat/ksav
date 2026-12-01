@@ -23,14 +23,15 @@ Fixed on the way to green:
 
 Open: #257, macOS `compile_curve` flakes on the ratio.
 
-Next (measured 2026-12-01, on `main` after #238, #164 and #163): not "#238
-option 2". A keystroke at 634 KB in the default window is 9.8 ms, and what
-option 2 would move to Rust is 3.1 ms of it: the scan 2.0, the note index 1.1.
-The largest pass over the whole document left on a keystroke is the box of
-notes making its list again — every header, every hidden range and the list of
-bodies, 2.2 ms (`narrowing.ts::hidden`, `notesSpan`): O10 in
-`NOTES-PERF-FINDINGS.md`, whose Open table has the rest in order. Bench first,
-as that page says how.
+Next (measured 2026-12-01, after P18): not "#238 option 2". A keystroke at
+634 KB in the default window is 7.9 ms, down from 10.0: the box of notes no
+longer makes its list again (P18 in `NOTES-PERF-FINDINGS.md`, which was O10).
+What option 2 would move to Rust is 2.7 ms of it: the scan 1.7, the note index
+1.0. The largest passes left are the scan (O1), the context strip's structure
+and note index, 1.3 together (O3, O4), and CodeMirror's walk of both boxes'
+ranges, 1.4, which is upstream (O5); the cheapest to take is the box of notes'
+own copy of the document, about 0.5 (O11). Bench first, with
+`ksav/app/tools/bench-keystroke.mjs`: its header says how.
 
 ## Earlier — 2026-11-27, the branches are one: `consolidate/all`
 

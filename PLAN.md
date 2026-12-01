@@ -297,15 +297,28 @@ path, under a comment that said the trim made it affordable.
       9.8 ms**; the page is the same, byte for byte. Fenced in
       `app/test/notesboxcost.test.mjs` and `drawcost.test.mjs`; eleven mutants
       red. P16 and P17 in `NOTES-PERF-FINDINGS.md`; what is left is its Open
-      table, and the largest of it is O10: the list itself, made whole for
+      table, and the largest of it was O10: the list itself, made whole for
       every keystroke.
+- [x] **the list of notes, made whole for every keystroke** — its bodies
+      listed from the document and a header and the hidden ranges made for
+      every one, in every box that shows a list: 2.2 ms of a 10.0 ms keystroke
+      at 634 KB, the largest pass over the whole document left on one.
+      **Closed**: the list after an edit is made from the list before it
+      (`narrowing.ts::listAfter`, `rehidden`), the stretch the edit reached
+      listed again and the rest kept, moved; whole only when a note comes or
+      goes, a deferred note is in the stretch, or the scope asks about a
+      section or the caret. Measured with `app/tools/bench-keystroke.mjs`, the
+      bundles alternated seven times: **10.0 → 7.9 ms**; the page is the
+      same. Fenced in `app/test/notesboxcost.test.mjs` and
+      `drawcost.test.mjs`; twenty-two of twenty-five mutants red, the other
+      three unreachable. P18 in `NOTES-PERF-FINDINGS.md`.
 - [ ] **the list** — every performance finding from this line of work, fixed or
       open, with its measurement and its fence, is kept in
       `NOTES-PERF-FINDINGS.md`. An entry there that is still open is debt here.
 - [ ] **#238** what a keystroke still reads of the whole document, after the two
       above. *The figures in this entry are from before the boxes and the
       incremental scan; the current ones are the Open table of
-      `NOTES-PERF-FINDINGS.md` (9.8 ms a keystroke; the scan is 2.0 of it).* All of it is the shared scan or a pass over the scan's output, all
+      `NOTES-PERF-FINDINGS.md` (7.9 ms a keystroke; the scan is 1.7 of it).* All of it is the shared scan or a pass over the scan's output, all
       of it linear, none a small fix: it ends when the scan is incremental or in
       the engine, which is this issue. Measured at 634 KB in prose mode.
       *The state stack alone* (`buildExtensions(true)` in node): 12.3 ms — the

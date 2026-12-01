@@ -45,6 +45,7 @@ tracked (#244).
 | P15 | Anything else scanned between two keystrokes made the next one a whole scan | `spans.ts::rescan` | every keystroke after a pane, a title or a chip asked for the words of a small string | 7.1 ms for a 3.6 ms scan, in node | **fixed** (#238) |
 | P16 | A box of notes held the drawing of all the text it hides | `ksav-lang.ts::proseDecorations`, `redrawn` | every update of a box that shows a list of notes: a keystroke anywhere, a move of the body's caret | 19,602 of the 34,183 replaced ranges CodeMirror walks there; with P17, 2.8 ms of a 12.6 ms keystroke | **fixed** |
 | P17 | A box of notes was told the body's caret after every keystroke, though it had worked it out | `panescroll.ts::followCaretInNotes` | every keystroke in the body, as a second update of every list that follows it | 1.6 ms of a 12.6 ms keystroke | **fixed** |
+| P18 | A list of notes was made whole for every keystroke: its bodies listed, and a header and the hidden ranges made for every one | `narrowing.ts::notesSpan`, `hidden` | every keystroke, in every box that shows a list of notes; what it hides again on every move of the body's caret | 2.2 ms of a 10.0 ms keystroke | **fixed** |
 
 ## All twelve together
 
@@ -471,6 +472,63 @@ never included it.
   box 3.5 — its headers and hidden ranges made whole 1.4, its list of bodies
   0.8, CodeMirror's walk 0.6. The Open table has each.
 
+### P18 · a list of notes was made whole for every keystroke — fixed
+
+A box of notes is two things worked out from the document: the bodies it
+shows (`narrowing.ts::notesSpan` — every note asked whether the scope takes it,
+the taken ones sorted, every note numbered in its series, a piece made for
+each) and what hides the text between them (`hidden` — for every body two line
+lookups, a header and up to three ranges: 14,581 ranges at 634 KB). Both were
+made again for every version of the document, and the second again for every
+move of the body's caret, which the list is told and a list of every note does
+not hang on. This was O10 of the *Open* table, the largest pass over the whole
+document left on a keystroke.
+
+- **Measured**, in the built application with `tools/bench-keystroke.mjs`
+  (headless Chromium, unminified bundle, the default window, 200 keystrokes in
+  the body mid-document with what each queues, the old and new bundles run
+  alternately seven times each): **10.0 ms → 7.9 ms** a keystroke (medians
+  10.04 and 7.87; 9.84–10.32 before, 7.70–8.21 after). By CPU profile:
+  `hidden` 1.25 ms and `narrowedTo` 0.79 ms before; `rehidden` 0.01 ms and
+  `narrowedTo` 0.35 ms after, of which `listAfter` is 0.02.
+- **Fix**: `narrowing.ts::listAfter` and `rehidden`. The incremental scan says
+  which stretch of the text an edit reached (`spans.ts::editBetween`), and
+  outside it the notes are the same notes: the list keeps its pieces before the
+  stretch, lists the stretch's notes again, and moves the pieces after it; what
+  it hides is kept in a field (`hiding`) and only the gaps between the last
+  body before the stretch and the first after it are made again. The list is
+  made whole, as before, when the old one cannot say what the new one is: a
+  note more or fewer in the stretch or one in another series (every number
+  after it changes), a deferred note in the stretch, a scope that asks about a
+  section or the caret, an index of notes not in the order of the file, pads
+  that no longer fall on the same headers. A list is kept for each scope and
+  not in one slot, so two lists in a window do not put each other's out; and a
+  box that asks again about a version it has asked about is answered before
+  the index of notes is looked at. The page is the same: the DOM of both
+  boxes after 240 keystrokes, read out of the old bundle and the new, is
+  identical (`--dom`).
+- **Fence**: `ksav/app/test/notesboxcost.test.mjs` and `drawcost.test.mjs`.
+  The making is counted (`narrowing.ts::wholeListCount`): typing in the body's
+  text or in a note makes no list whole and a handful of ranges, with one list
+  or two, under pads, beside empty bodies, and under a list that shows nothing
+  yet; a caret told to a list of every note leaves what it hides untouched.
+  Every list is held against the list made from nothing
+  (`notesSpanFromNothing`) and a box made from nothing: after 450 edits at
+  random in each of three documents under two kinds of list, and after each of
+  the edits a list cannot be kept through. Twenty-five mutants, twenty-two
+  red; the three that pass remove checks that no body crosses an end of the
+  stretch, which the scan does not let happen — it takes the stretch over a
+  whole call, and to the end of the document for one left open.
+- **Not done**: a list of one section's notes, or of the notes on the caret's
+  note, is still listed whole for every keystroke; neither is in the default
+  window, and both are short lists. The list's box still takes its own copy of
+  the document and has it compared with the body's (O11).
+- **Left**, per keystroke at 634 KB in the default window, by the same
+  profile: the scan 1.7, the context strip 1.3 (the note index 1.0 of it),
+  CodeMirror's walk of both boxes' ranges 1.4 and its heights 0.75, and in
+  the list's box about 0.5 for its own copy of the text (O11). The Open table
+  has each.
+
 ## Open
 
 Seen while profiling and not fixed. Each is a pass over a whole version of the
@@ -486,7 +544,7 @@ document, made once per version; none is superlinear.
 | O7 | A spell check that failed is retried over the whole document | `spellcheck.ts::runSpellCheck` | every pause, only while the engine cannot be reached and the first whole-document check has never succeeded | 17 ms, and the request carries the document | The whole document is still owed a check, so the region is right; what is missing is a wait between attempts that fail |
 | O8 | The tag index for dimming is made per version | `tagdim.ts::tagsOf` | every keystroke | 0.18 ms in node | One pass over the frames; `spans.ts::frameParents` could serve it |
 | O9 | The lint for notes that are collected and never printed makes several passes over every call | `apparatus.ts::unrendered` — `docLang` 0.8 ms, `sites` and `occurrences` once per rule 1.4, `deferred.ts::callsOf` 0.5 | every pause | 2.6 ms in node, 4.6 ms in the application; 0.32 ms at 79 KB, so linear | Each pass filters all the nodes by name; one index of the nodes by name, kept with the scan, would serve them all |
-| O10 | A list of notes is made whole for every keystroke: every header, every hidden range, and the list of bodies under them | `narrowing.ts::hidden` (1.4 ms) and `notesSpan` by way of `narrowedTo` (0.8 ms) | every keystroke, in every box that shows a list of notes | 2.2 ms, and with O5's walk of what it makes 2.8 ms: the largest thing left on a keystroke | Not started. Outside the edited stretch the headers and ranges are the old ones moved, as the drawing's are since P14 (`ksav-lang.ts::redrawn`): making only the stretch again would save the 2.2 ms, and O5's 0.6 would stay |
+| O11 | A box of notes holds a copy of the document of its own, and what is kept by the text is compared with it | `spans.ts::docTextOf` on the box's own `Text`; then `notes.ts::notesIn` and `spans.ts::scan`, which find the body's copy by comparing the two | every keystroke, in every box but the first to ask | about 0.5 ms a box by profile: the copy 0.11 (two copies a keystroke, counted in the built application), the note index's comparison 0.14, the list's 0.1, and the scan's on each later lookup | Seen while fixing P18. A change mirrored into a box makes a `Text` equal to the body's and not the same object, so `docTextOf` flattens it again and every memo keyed on the string compares 649,491 characters to find its entry. The mirror could hand the box the body's string for the new `Text` |
 
 `AUDIT-perf-and-blocking.md` §A was read again against the code as it stands.
 §A1–§A7 and §A9–§A11 are fixed; §A8's loop is still there, with the reason it

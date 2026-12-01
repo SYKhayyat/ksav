@@ -46,6 +46,7 @@ tracked (#244).
 | P16 | A box of notes held the drawing of all the text it hides | `ksav-lang.ts::proseDecorations`, `redrawn` | every update of a box that shows a list of notes: a keystroke anywhere, a move of the body's caret | 19,602 of the 34,183 replaced ranges CodeMirror walks there; with P17, 2.8 ms of a 12.6 ms keystroke | **fixed** |
 | P17 | A box of notes was told the body's caret after every keystroke, though it had worked it out | `panescroll.ts::followCaretInNotes` | every keystroke in the body, as a second update of every list that follows it | 1.6 ms of a 12.6 ms keystroke | **fixed** |
 | P18 | A list of notes was made whole for every keystroke: its bodies listed, and a header and the hidden ranges made for every one | `narrowing.ts::notesSpan`, `hidden` | every keystroke, in every box that shows a list of notes; what it hides again on every move of the body's caret | 2.2 ms of a 10.0 ms keystroke | **fixed** |
+| P19 | Every box but the first took its own copy of the document, and what is kept by the text was found by comparing the two | `spans.ts::docTextOf`, `notes.ts::notesIn`, `narrowing.ts::notesSpan`, on the `Text` a mirrored change makes | every keystroke, in every box but the first to ask | about 0.5 ms of an 8.0 ms keystroke by profile | **fixed** |
 
 ## All twelve together
 
@@ -521,13 +522,68 @@ document left on a keystroke.
   whole call, and to the end of the document for one left open.
 - **Not done**: a list of one section's notes, or of the notes on the caret's
   note, is still listed whole for every keystroke; neither is in the default
-  window, and both are short lists. The list's box still takes its own copy of
-  the document and has it compared with the body's (O11).
+  window, and both are short lists. The list's box still took its own copy of
+  the document and had it compared with the body's (P19, below).
 - **Left**, per keystroke at 634 KB in the default window, by the same
   profile: the scan 1.7, the context strip 1.3 (the note index 1.0 of it),
   CodeMirror's walk of both boxes' ranges 1.4 and its heights 0.75, and in
-  the list's box about 0.5 for its own copy of the text (O11). The Open table
+  the list's box about 0.5 for its own copy of the text (P19). The Open table
   has each.
+
+### P19 · every box but the first took its own copy of the document — fixed
+
+Every box in a window is an editor over the whole document, and a change typed
+in one is applied to the others. Applying it makes a `Text` equal to the first
+box's and not the same object. Everything here that is kept by version is kept
+by that object or by the string made from it, so the second box was a stranger
+on every keystroke: `docTextOf` flattened the document again, and then the
+note index, the list of notes and the scan each found the first box's entry by
+comparing two strings the length of the document. This was O11 of the *Open*
+table, seen while fixing P18. It is first in
+[`docs/PLAN-2026-12-01-perf.md`](docs/PLAN-2026-12-01-perf.md) because what is
+kept beside the scan from here on is only kept once if every box reaches the
+same scan.
+
+- **Measured**, in the built application with `tools/bench-keystroke.mjs`, as
+  P18 was, on a machine other people were loading (load average 7 to 12 throughout).
+  By CPU profile, three alternated rounds of each bundle, medians: `docTextOf`
+  **0.24 → 0.12 ms** a keystroke, two copies of the document to one;
+  `narrowedTo` **0.42 → 0.03**, of which `notesSpan` 0.29 → 0.03 and `notesIn`
+  0.17 → 0.00; `scanOf` 0.06 → 0.00. Together about 0.55 ms, as O11
+  estimated; the scan, the note index and CodeMirror's walk are as they were.
+  By the clock, nine alternated rounds of 200 keystrokes: **8.37 → 8.09 ms**
+  (medians; quickest 7.94 → 7.57; 7.94–8.88 before, 7.57–8.60 after). The
+  ranges overlap: at that load the clock agrees in direction and does not
+  settle the size, and the profile is what the figure rests on. Taking
+  the profile's figure from the 8.0 ms the bench read before, a keystroke is
+  now about 7.5 ms.
+- **Fix**: `paneview.ts::mirrored` and `spans.ts::holdsTextOf`. The mirror
+  applies one change to two documents that were equal, so it knows the two
+  results are equal, and says so before the box is asked anything. A document
+  that has been said to hold another's text is answered as the other by
+  `docTextOf`, `scanOf` and `delimitersOf`: one string, one scan. A claim that
+  cannot be true, a different length or line count, is not taken, and that
+  document is flattened for itself as before. The page is the same: the DOM
+  of both boxes after 240 keystrokes is identical in the old bundle and the
+  new (`--dom`).
+- **Fence**: `ksav/app/test/notesboxcost.test.mjs` — the copies of the sefer a
+  keystroke takes across the body's box and a list, one with the mirror and
+  two with a change handed over bare; the list's scan the body's own object;
+  the list and what it hides held against a box that copied for itself and
+  against the list made from nothing; a claim followed through a document
+  that was itself told, and through a first that is told of another later;
+  a longer document and one in other lines refused.
+  Red without the fix. Ten mutants: nine red, one of them by never
+  returning (the first document sent round to itself); the tenth keeps a
+  claim to the document it was made about rather than to the first, which
+  only makes the way to the first longer.
+- **Not done**: two boxes made from the same text when a document is opened
+  may still each flatten it once, at opening. Not looked at; it is not on a
+  keystroke.
+- **Left**, per keystroke at 634 KB in the default window, by the same
+  profile: the scan 1.7, the context strip 1.3 (the note index 1.0 of it),
+  CodeMirror's walk of both boxes' ranges 1.4 and its heights. The Open table
+  has each, and the plan has the order.
 
 ## Open
 
@@ -544,8 +600,10 @@ document, made once per version; none is superlinear.
 | O7 | A spell check that failed is retried over the whole document | `spellcheck.ts::runSpellCheck` | every pause, only while the engine cannot be reached and the first whole-document check has never succeeded | 17 ms, and the request carries the document | The whole document is still owed a check, so the region is right; what is missing is a wait between attempts that fail |
 | O8 | The tag index for dimming is made per version | `tagdim.ts::tagsOf` | every keystroke | 0.18 ms in node | One pass over the frames; `spans.ts::frameParents` could serve it |
 | O9 | The lint for notes that are collected and never printed makes several passes over every call | `apparatus.ts::unrendered` — `docLang` 0.8 ms, `sites` and `occurrences` once per rule 1.4, `deferred.ts::callsOf` 0.5 | every pause | 2.6 ms in node, 4.6 ms in the application; 0.32 ms at 79 KB, so linear | Each pass filters all the nodes by name; one index of the nodes by name, kept with the scan, would serve them all |
-| O11 | A box of notes holds a copy of the document of its own, and what is kept by the text is compared with it | `spans.ts::docTextOf` on the box's own `Text`; then `notes.ts::notesIn` and `spans.ts::scan`, which find the body's copy by comparing the two | every keystroke, in every box but the first to ask | about 0.5 ms a box by profile: the copy 0.11 (two copies a keystroke, counted in the built application), the note index's comparison 0.14, the list's 0.1, and the scan's on each later lookup | Seen while fixing P18. A change mirrored into a box makes a `Text` equal to the body's and not the same object, so `docTextOf` flattens it again and every memo keyed on the string compares 649,491 characters to find its entry. The mirror could hand the box the body's string for the new `Text` |
 
 `AUDIT-perf-and-blocking.md` §A was read again against the code as it stands.
 §A1–§A7 and §A9–§A11 are fixed; §A8's loop is still there, with the reason it
-was kept written beside it. §B, the things that block, was not re-checked here.
+was kept written beside it. §B, the things that block, was read again on
+1 December 2026 for [`docs/PLAN-2026-12-01-perf.md`](docs/PLAN-2026-12-01-perf.md):
+§B1–§B8 are each answered in the source as it stands. That was a reading by
+symbol; which test holds each was not looked up.

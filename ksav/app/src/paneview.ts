@@ -14,7 +14,7 @@ import { EditorState, Transaction } from "@codemirror/state";
 import * as panestate from "./panestate";
 import { narrowedTo, narrowAnchor, sameNarrow, changeReachesOut, spanAt, insideSpan, setNarrow, type NarrowTo } from "./narrowing";
 import { notesList, onePinned, type Scope } from "./views";
-import { docTextOf } from "./spans";
+import { docTextOf, holdsTextOf } from "./spans";
 import { t, tf } from "./i18n";
 import { setStatus } from "./runtime";
 
@@ -26,13 +26,26 @@ import { setStatus } from "./runtime";
  * recorded it too would build a second stack that diverges the moment anybody
  * undoes anything.
  */
+/**
+ * The transaction that puts one box's change into another box.
+ *
+ * The two boxes held the same text and are given the same change, so the text
+ * this makes is the text `tr` made; `holdsTextOf` is told, and the box reads
+ * the first box's string and scan instead of making and matching its own.
+ */
+export function mirrored(state: EditorState, tr: Transaction): Transaction {
+  const into = state.update({ changes: tr.changes, annotations: Transaction.addToHistory.of(false) });
+  holdsTextOf(into.newDoc, tr.newDoc);
+  return into;
+}
+
 function mirrorChange(from: EditorView, tr: Transaction) {
   if (!tr.docChanged || panestate.mirroring) return;
   panestate.setMirroring(true);
   try {
     for (const v of panestate.paneViewsAll()) {
       if (v === from) continue;
-      v.dispatch({ changes: tr.changes, annotations: Transaction.addToHistory.of(false) });
+      v.dispatch(mirrored(v.state, tr));
     }
   } finally {
     panestate.setMirroring(false);

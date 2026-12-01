@@ -1536,11 +1536,53 @@ export function assertScanText(text: string, supplied: Scan): Scan {
 let KEYED = new WeakMap<object, Scan>();
 
 export function scanOf(key: object, text: () => string): Scan {
+  key = firstOf(key);
   const hit = KEYED.get(key);
   if (hit) return hit;
   const fresh = scan(text());
   KEYED.set(key, fresh);
   return fresh;
+}
+
+/**
+ * Say that one document holds the text another already holds.
+ *
+ * Every box in a window is an editor over the whole document, and a change
+ * made in one is applied to each of the others. Applying it makes a `Text`
+ * that is equal to the first box's and is not the same object. Keyed on the
+ * object, such a document is a stranger: it is flattened again, and each memo
+ * that answers by the string — the scan's, the note index's, a list's — finds
+ * the first box's entry only by comparing two strings of the whole document's
+ * length, character by character.
+ *
+ * Whoever applies the change knows the two are equal, and says so here before
+ * the box is asked anything. The later document is then answered as the
+ * earlier one: one string and one scan for a version, however many boxes hold
+ * it.
+ *
+ * A claim that cannot be true is not taken — the two differ in length or in
+ * lines — and that document is flattened for itself. Equal length is not
+ * equal text: the claim is the caller's to make only where one change has
+ * been applied to two documents that were equal.
+ */
+let SAME = new WeakMap<object, object>();
+
+export function holdsTextOf(doc: Sized, source: Sized): void {
+  const first = firstOf(source);
+  if (first === doc || doc.length !== source.length || doc.lines !== source.lines) return;
+  SAME.set(doc, first);
+}
+
+/** The first document that held this one's text: itself, unless it was said to hold another's. */
+function firstOf<T extends object>(doc: T): T {
+  let first: object = doc;
+  for (let said = SAME.get(first); said !== undefined; said = SAME.get(first)) first = said;
+  return first as T;
+}
+
+interface Sized {
+  readonly length: number;
+  readonly lines: number;
 }
 
 /**
@@ -1584,6 +1626,7 @@ export function docTextOf(doc: { toString(): string } | string): string {
   // A string caller gets no memo, which is the honest cost of not having a
   // `Text` to key on.
   if (typeof doc === "string") return doc;
+  doc = firstOf(doc);
   const hit = TEXTS.get(doc);
   if (hit !== undefined) return hit;
   const fresh = doc.toString();
@@ -1603,6 +1646,7 @@ export function clearScanCache(): void {
   RESUME = null;
   KEYED = new WeakMap();
   TEXTS = new WeakMap();
+  SAME = new WeakMap();
   DELIM_KEYED = new WeakMap();
   resetScanInstrumentation();
 }
@@ -2261,10 +2305,11 @@ export function delimiters(text: string): Delimiters {
 let DELIM_KEYED = new WeakMap<object, Delimiters>();
 
 export function delimitersOf(doc: { toString(): string }): Delimiters {
-  const hit = DELIM_KEYED.get(doc);
+  const key = firstOf(doc);
+  const hit = DELIM_KEYED.get(key);
   if (hit) return hit;
   const fresh = delimiters(docTextOf(doc));
-  DELIM_KEYED.set(doc, fresh);
+  DELIM_KEYED.set(key, fresh);
   return fresh;
 }
 

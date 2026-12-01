@@ -312,13 +312,32 @@ path, under a comment that said the trim made it affordable.
       same. Fenced in `app/test/notesboxcost.test.mjs` and
       `drawcost.test.mjs`; twenty-two of twenty-five mutants red, the other
       three unreachable. P18 in `NOTES-PERF-FINDINGS.md`.
+- [x] **one text for every box** — a change mirrored into a box made a `Text`
+      equal to the first box's and not the same object, so every box after the
+      first flattened the document again on every keystroke, and the note
+      index, the list of notes and the scan each found the first box's entry
+      by comparing two strings the length of the document. **Closed**:
+      `paneview.ts::mirrored` tells `spans.ts::holdsTextOf` that the two hold
+      the same text, and `docTextOf`, `scanOf` and `delimitersOf` answer the
+      later document as the earlier one. Measured with
+      `app/tools/bench-keystroke.mjs`: by CPU profile about 0.55 ms of a keystroke (`docTextOf`
+      0.24 → 0.12, `narrowedTo` 0.42 → 0.03, `scanOf` 0.06 → 0.00); by the
+      clock **8.37 → 8.09 ms**, nine alternated rounds on a loaded machine
+      whose rounds overlap. Fenced in
+      `app/test/notesboxcost.test.mjs`; red without the fix, nine of ten
+      mutants red and the tenth equivalent. P19 in `NOTES-PERF-FINDINGS.md`.
 - [ ] **the list** — every performance finding from this line of work, fixed or
       open, with its measurement and its fence, is kept in
       `NOTES-PERF-FINDINGS.md`. An entry there that is still open is debt here.
+- [ ] **the order** — the open findings in the order they are to be taken, what
+      each unblocks and the proof each owes, with the ones not worth doing:
+      `docs/PLAN-2026-12-01-perf.md`. Its second and third items come before
+      any further pass on the typing path: a bench of the windows that are not
+      the default, and a ruling on the keystroke budget.
 - [ ] **#238** what a keystroke still reads of the whole document, after the two
       above. *The figures in this entry are from before the boxes and the
       incremental scan; the current ones are the Open table of
-      `NOTES-PERF-FINDINGS.md` (7.9 ms a keystroke; the scan is 1.7 of it).* All of it is the shared scan or a pass over the scan's output, all
+      `NOTES-PERF-FINDINGS.md` (about 7.5 ms a keystroke; the scan is 1.7 of it).* All of it is the shared scan or a pass over the scan's output, all
       of it linear, none a small fix: it ends when the scan is incremental or in
       the engine, which is this issue. Measured at 634 KB in prose mode.
       *The state stack alone* (`buildExtensions(true)` in node): 12.3 ms — the

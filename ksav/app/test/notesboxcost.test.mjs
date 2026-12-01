@@ -50,11 +50,20 @@
 // is held against the list made from nothing — here for the edits a list can
 // be kept through and the ones it cannot, and in `drawcost.test.mjs` for
 // edits at random.
+//
+// The fourth was the text. A change typed in one box is applied to the other,
+// and makes there a text equal to the first box's that is another object: the
+// list flattened the document for itself on every keystroke, and each memo
+// kept by the string then found the body's entry by comparing the two, the
+// length of the document each time. The mirror knows the two are equal and
+// says so (`paneview.ts::mirrored`, `spans.ts::holdsTextOf`). So the copies
+// are counted, with and without the telling, and a claim that cannot be true
+// is shown to be refused.
 
 import { check, ok } from "./harness.mjs";
-import { atMost, counting, quickest, withinScans } from "./costs.mjs";
+import { atMost, counting, meter, quickest, withinScans } from "./costs.mjs";
 import { soup, stream } from "./soup.mjs";
-import { EditorState } from "@codemirror/state";
+import { EditorState, Text } from "@codemirror/state";
 import { proseMode, writerFacet } from "../.tmp-test/ksav-lang.mjs";
 import {
   hiding,
@@ -77,7 +86,8 @@ import * as panes from "../.tmp-test/panes.mjs";
 import * as panescroll from "../.tmp-test/panescroll.mjs";
 import * as panestate from "../.tmp-test/panestate.mjs";
 import { settings } from "../.tmp-test/settings.mjs";
-import { clearScanCache, scanFromScratch } from "../.tmp-test/spans.mjs";
+import { mirrored } from "../.tmp-test/paneview.mjs";
+import { clearScanCache, delimitersOf, docTextOf, holdsTextOf, scanDoc, scanFromScratch, scanOf } from "../.tmp-test/spans.mjs";
 import { SEFER_810, sefer, table } from "../tools/seferfixture.mjs";
 
 /** The definition, the long way: every body the box shows, asked in turn. */
@@ -641,6 +651,81 @@ export async function run() {
       check("the first note on a note is shown", narrowedTo(first).pieces.length, 1);
       check("as a list made from nothing shows it", apart(first, TWOS), null);
     }
+  }
+
+  // ------------------------------------------------ one text for two boxes
+  {
+    const scope = { part: "notes" };
+    const at = SEFER_810.indexOf("\n\n", SEFER_810.length >> 1) - 3;
+    const keys = 6;
+    /** Keystrokes in the body's box, each put into the list by `mirror`; the copies of the document they take. */
+    const typed = (mirror) => {
+      clearScanCache();
+      let body = EditorState.create({ doc: SEFER_810, extensions: [writerFacet.of(true), narrowing, proseMode] });
+      let list = notesBox(SEFER_810, scope);
+      const m = meter();
+      try {
+        for (let i = 0; i < keys; i += 1) {
+          const tr = body.update({ changes: { from: at + i, insert: "x" } });
+          body = tr.state;
+          list = mirror(list, tr).state;
+        }
+      } finally {
+        m.stop();
+      }
+      return { body, list, copies: m.tally.chars / keys / body.doc.length };
+    };
+    const untold = typed((list, tr) => list.update({ changes: tr.changes }));
+    const told = typed(mirrored);
+    ok("a box handed the change and nothing else copies the document for itself: two copies a keystroke", untold.copies > 1.9, untold.copies);
+    atMost("a keystroke in a window of two boxes copies the document once", told.copies, 1.01, "copies");
+    ok("and the list reads the body's scan, not one matched to it", scanDoc(told.list.doc) === scanDoc(told.body.doc));
+    check("the text the list is answered with is the text it holds", docTextOf(told.list.doc) === told.list.doc.toString(), true);
+    check("and it shows what a box that copied for itself shows", JSON.stringify(narrowedTo(told.list).pieces), JSON.stringify(narrowedTo(untold.list).pieces));
+    check("and hides what that box hides", rowsOf(told.list), rowsOf(untold.list));
+    check("and is the list made from nothing", JSON.stringify(narrowedTo(told.list).pieces), JSON.stringify(notesSpanFromNothing(told.list.doc.toString(), scope).pieces));
+
+    // A claim is taken only where it can be true, and followed to the first
+    // document that held the text.
+    const lines = SEFER_810.split("\n").slice(0, 400);
+    const first = Text.of(lines);
+    const second = Text.of(lines);
+    const third = Text.of(lines);
+    clearScanCache();
+    holdsTextOf(second, first);
+    holdsTextOf(third, second);
+    const scanned = scanDoc(first);
+    const m = meter();
+    let asked = 0;
+    try {
+      check("a document said to hold another's text is answered with it", docTextOf(third) === first.toString(), true);
+      ok("and with the other's scan, without being asked for its text", scanOf(third, () => ((asked += 1), third.toString())) === scanned && asked === 0, asked);
+      ok("and with the other's delimiters", delimitersOf(third) === delimitersOf(first));
+    } finally {
+      m.stop();
+    }
+    check("through a document that was itself told, and never flattened", m.tally.chars, first.length);
+    holdsTextOf(first, third);
+    check("and the first is not sent round to itself", docTextOf(first) === docTextOf(second), true);
+    const [early, heard, later] = [Text.of(lines), Text.of(lines), Text.of(lines)];
+    holdsTextOf(heard, early);
+    holdsTextOf(early, later);
+    const again = meter();
+    try {
+      docTextOf(later);
+      docTextOf(heard);
+    } finally {
+      again.stop();
+    }
+    check("a first that is told of another later takes those told of it along", again.tally.chars, later.length);
+
+    const longer = Text.of(["one", "twos"]);
+    const broken = Text.of(["on", "e", "wo"]);
+    const short = Text.of(["one", "two"]);
+    holdsTextOf(longer, short);
+    holdsTextOf(broken, short);
+    check("a longer document is not taken for a shorter one", docTextOf(longer), "one\ntwos");
+    check("nor one of the same length in other lines", docTextOf(broken), "on\ne\nwo");
   }
 
   // ------------------------------------------------ a keystroke, timed

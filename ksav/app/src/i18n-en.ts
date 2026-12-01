@@ -898,6 +898,7 @@ export const EN: Dict = {
   paraSpacing: "Paragraph spacing",
   firstIndent: "First-line indent",
   columns: "Columns",
+  lineNumbers: "Number every n-th line (0 = none)",
   paper: "Paper size",
   hebrewNumbering: "Hebrew numbering (א,ב,ג)",
   headerText: "Header",

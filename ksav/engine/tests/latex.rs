@@ -216,6 +216,13 @@ l.12 \\nosuchcommand
         "./document.tex:12: Undefined control sequence. l.12 \\nosuchcommand"
     );
     assert_eq!(errors[1], "! Emergency stop.");
+    // An error in a file TeX reads beside the document, like reledmac's.
+    let aux = tex::errors("./document.1:4: Extra }, or forgotten \\endgroup.\nl.4 }\n");
+    assert_eq!(
+        aux,
+        ["./document.1:4: Extra }, or forgotten \\endgroup. l.4 }"]
+    );
+    assert!(tex::errors("Overfull \\hbox (badness 10000) in paragraph at lines 3--4\n").is_empty());
 }
 
 fn written(source: &str) -> String {
@@ -589,10 +596,10 @@ fn a_channel_is_arranged_as_its_columns_say() {
         מלים#הערה(ערוץ: \"ב\")[א]#הערה(ערוץ: \"ג\")[ב]#הערה(ערוץ: \"ד\")[ג]#הערה(ערוץ: \"ה\")[ד].\n";
     let tex = written(source);
     for line in [
-        "\\ksavchannel{B}{ב}{foot}{twocol}",
-        "\\ksavchannel{C}{ג}{foot}{threecol}",
-        "\\ksavchannel{D}{ד}{foot}{paragraph}",
-        "\\ksavchannel{E}{ה}{foot}{normal}",
+        "\\ksavchannel{B}{ב}{foot}{twocol}{familiar}",
+        "\\ksavchannel{C}{ג}{foot}{threecol}{familiar}",
+        "\\ksavchannel{D}{ד}{foot}{paragraph}{familiar}",
+        "\\ksavchannel{E}{ה}{foot}{normal}{familiar}",
     ] {
         assert!(tex.contains(line), "{line} in {tex}");
     }
@@ -613,4 +620,119 @@ fn a_channel_is_arranged_as_its_columns_say() {
         Err(e) => panic!("{e}"),
     }
     let _ = std::fs::remove_dir_all(&cache);
+}
+
+/// Built with LuaLaTeX when TeX is here; the source on failure.
+fn builds(test: &str, source: &str, config: &DocConfig) {
+    let Some(install) = install() else { return };
+    let cache = cache(test);
+    let doc = Document::read(source, config, &Assets::default());
+    match tex::build(
+        &doc,
+        &Assets::default(),
+        &install,
+        &cache,
+        &AtomicBool::new(false),
+    ) {
+        Ok(built) => assert!(built.pdf.starts_with(b"%PDF"), "not a PDF"),
+        Err(tex::BuildError::Failed { errors, .. }) => panic!(
+            "LuaLaTeX stopped:\n{}\n{}",
+            errors.join("\n"),
+            latex::emit(&doc)
+        ),
+        Err(e) => panic!("{e}"),
+    }
+    let _ = std::fs::remove_dir_all(&cache);
+}
+
+#[test]
+fn numbered_lines_are_reledmacs_numbered_text() {
+    let source = "#כותרת1[כותרת]\n\nפסקה ראשונה#הערה[הערה].\n\n#רשימה(פריט[פריט], פריט[עוד])\n\nפסקה שנייה.\n";
+    let config = DocConfig {
+        line_numbers: 5,
+        ..DocConfig::default()
+    };
+    let doc = Document::read(source, &config, &Assets::default());
+    let tex = latex::emit(&doc);
+    assert!(
+        tex.contains("\\firstlinenum{5}\\linenumincrement{5}"),
+        "{tex}"
+    );
+    let body = body_of(&tex);
+    assert!(body.trim_start().starts_with("\\beginnumbering"), "{body}");
+    assert!(body.contains("\\eledsection{כותרת}"), "{body}");
+    assert!(
+        body.contains("\\pstart פסקה ראשונה\\footnoteA{הערה}.\\pend"),
+        "{body}"
+    );
+    assert!(body.contains("\\pstart \\begin{itemize}"), "{body}");
+    assert!(body.trim_end().ends_with("\\endnumbering"), "{body}");
+    assert!(
+        !written(source).contains("\\beginnumbering"),
+        "unnumbered by default"
+    );
+    builds(
+        "numbered_lines_are_reledmacs_numbered_text",
+        source,
+        &config,
+    );
+}
+
+#[test]
+fn a_channel_headed_by_line_and_quotation_is_a_critical_series() {
+    let source = "#ערוץ(\"נוסחאות\", ראש: (\"שורה\", \"ציטוט\"))\n\n\
+        #ערוץ(\"ציונים\", ראש: ())\n\n\
+        שמע#הערה(ערוץ: \"נוסחאות\", ציטוט: \"שמע\")[גרסה אחרת] ישראל#הערה(ערוץ: \"ציונים\")[מקור] \
+        ואהבת#הערה[רגילה].\n";
+    let tex = written(source);
+    assert!(
+        tex.contains("\\ksavchannel{B}{נוסחאות}{foot}{normal}{critical}"),
+        "{tex}"
+    );
+    assert!(
+        tex.contains("\\ksavchannel{C}{ציונים}{foot}{normal}{critical}"),
+        "{tex}"
+    );
+    assert!(
+        tex.contains("\\ksavhidelinenumbers"),
+        "lines numbered but not shown: {tex}"
+    );
+    let body = body_of(&tex);
+    assert!(
+        body.contains("שמע\\edtext{}{\\lemma{שמע}\\Bfootnote{גרסה אחרת}}"),
+        "{body}"
+    );
+    assert!(
+        body.contains("\\edtext{}{\\lemma{}\\Cfootnote[nonum,nosep]{מקור}}"),
+        "{body}"
+    );
+    assert!(body.contains("\\footnoteA{רגילה}"), "{body}");
+    let config = DocConfig {
+        line_numbers: 1,
+        ..DocConfig::default()
+    };
+    let numbered = latex::emit(&Document::read(source, &config, &Assets::default()));
+    assert!(!numbered.contains("\\ksavhidelinenumbers"), "{numbered}");
+    builds(
+        "a_channel_headed_by_line_and_quotation_is_a_critical_series",
+        source,
+        &config,
+    );
+}
+
+#[test]
+fn a_critical_note_inside_a_note_follows_it() {
+    let source =
+        "#ערוץ(\"ב\", ראש: (\"שורה\",))\n\nמלה#הערה[חיצונית#הערה(ערוץ: \"ב\")[פנימית]] אחריה.\n";
+    let body = body_of(&written(source)).to_string();
+    let outer = body.find("\\footnoteA{").expect(&body);
+    let inner = body
+        .find("\\edtext{}{\\lemma{}\\Bfootnote[nosep]{פנימית}}")
+        .expect(&body);
+    assert!(outer < inner, "{body}");
+    builds(
+        "a_critical_note_inside_a_note_follows_it",
+        source,
+        &DocConfig::default(),
+    );
 }

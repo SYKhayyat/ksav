@@ -33,6 +33,16 @@
 //! `#הצג_אזור` shows prints after the body by its placement, as Typst's
 //! `#מסמך` prints it. A region is not drawn in a frame of its own; the
 //! capability table says so.
+//!
+//! # Numbered lines and lemmata
+//!
+//! With line numbers on (`DocConfig::line_numbers`), or with any channel whose
+//! entries are not headed by a number, the body is reledmac's numbered text:
+//! `\beginnumbering`, each top-level block a `\pstart … \pend` and each
+//! heading `\eledsection` and its kin. A channel whose `ראש` leaves out
+//! `"מספר"` is a reledmac **critical** series: its notes put no mark in the
+//! text and are `\edtext{}{\lemma{quote}\Afootnote[…]{…}}`, headed by the
+//! line (`"שורה"`) and the note's `ציטוט` (`"ציטוט"`) as the channel asks.
 
 use std::borrow::Cow;
 use std::fmt::Write as _;
@@ -58,16 +68,10 @@ pub const KSAV_STY: &str = include_str!("ksav.sty");
 pub fn emit(doc: &Document) -> String {
     let channels = Channels::of(&doc.body);
     let mut out = preamble(&doc.setup, &channels);
-    let mut w = Writer {
-        out: String::new(),
-        channels: &channels,
-        depth: 0,
-        hoisted: Vec::new(),
-    };
-    w.flow(&doc.body);
-    w.kept_at_end();
+    let numbered = doc.setup.line_numbers > 0 || channels.any_critical();
+    let body = body_text(&doc.body, &channels, numbered);
     out.push_str("\\begin{document}\n");
-    out.push_str(w.out.trim_matches('\n'));
+    out.push_str(body.trim_matches('\n'));
     out.push_str("\n\\end{document}\n");
     out
 }
@@ -77,13 +81,27 @@ pub fn emit(doc: &Document) -> String {
 #[must_use]
 pub fn emit_body(body: &Flow) -> String {
     let channels = Channels::of(body);
+    body_text(body, &channels, channels.any_critical())
+}
+
+/// The body, numbered as reledmac's text when `numbered`, then what is kept
+/// for the end.
+fn body_text(body: &Flow, channels: &Channels, numbered: bool) -> String {
     let mut w = Writer {
         out: String::new(),
-        channels: &channels,
+        channels,
         depth: 0,
         hoisted: Vec::new(),
+        numbered,
+        in_text: false,
     };
+    if numbered {
+        w.push("\\beginnumbering\n");
+    }
     w.flow(body);
+    if numbered {
+        w.push("\n\\endnumbering\n");
+    }
     w.kept_at_end();
     w.out
 }
@@ -140,6 +158,27 @@ impl Channels {
         channel
             .and_then(|name| self.declared.iter().find(|(d, _)| d.name == name))
             .map_or('A', |(_, letter)| *letter)
+    }
+
+    /// What heads a channel's entries, when it is a critical series: its
+    /// `ראש` leaves out the number. `None` for a numbered channel.
+    fn head(&self, channel: Option<&str>) -> Option<Head> {
+        head(&self.decl(channel)?.options)
+    }
+
+    /// Whether any channel set at the page foot is a critical series, which
+    /// needs the text numbered.
+    fn any_critical(&self) -> bool {
+        self.declared
+            .iter()
+            .any(|(d, _)| head(&d.options).is_some() && !self.is_kept(d))
+    }
+
+    fn is_kept(&self, d: &ChannelDecl) -> bool {
+        d.region
+            .as_ref()
+            .is_some_and(|r| self.regions.iter().any(|x| &x.name == r))
+            || d.placement.is_some_and(collects)
     }
 
     fn letters(&self) -> impl Iterator<Item = char> + '_ {
@@ -279,6 +318,25 @@ fn declarations(
     }
 }
 
+/// What a critical series heads its entries with.
+#[derive(Debug, Clone, Copy)]
+struct Head {
+    /// The line the note is on (`"שורה"`).
+    line: bool,
+    /// The note's `ציטוט` (`"ציטוט"`).
+    quote: bool,
+}
+
+/// A channel's `ראש`, when it leaves out the number: the channel is then a
+/// critical series. Unset, it is the prelude's default, which numbers.
+fn head(options: &[Opt]) -> Option<Head> {
+    let parts = capability::entry_head(&options.iter().find(|o| o.name == "ראש")?.value);
+    (!parts.contains(&"מספר")).then(|| Head {
+        line: parts.contains(&"שורה"),
+        quote: parts.contains(&"ציטוט"),
+    })
+}
+
 fn preamble(setup: &DocConfig, channels: &Channels) -> String {
     let mut p = String::new();
     let _ = writeln!(p, "\\documentclass{{article}}");
@@ -325,6 +383,14 @@ fn preamble(setup: &DocConfig, channels: &Channels) -> String {
         setup.numbering,
         setup.columns.max(1),
     );
+    if setup.line_numbers > 0 {
+        let n = setup.line_numbers;
+        let _ = writeln!(p, "\\firstlinenum{{{n}}}\\linenumincrement{{{n}}}");
+    } else if channels.any_critical() {
+        // Numbered for the lemmata, which need line numbers kept, but not
+        // printed in the margin.
+        let _ = writeln!(p, "\\ksavhidelinenumbers");
+    }
     p.push_str(looks());
     if !setup.title.is_empty() || !setup.author.is_empty() {
         let _ = writeln!(
@@ -337,7 +403,16 @@ fn preamble(setup: &DocConfig, channels: &Channels) -> String {
     for (decl, letter) in &channels.declared {
         let _ = write!(p, "\\ksavchannel{{{letter}}}{{{}}}", text(&decl.name));
         let placement = decl.placement.map_or("foot", placement_key);
-        let _ = writeln!(p, "{{{placement}}}{{{}}}", arrangement(&decl.options));
+        let kind = if head(&decl.options).is_some() {
+            "critical"
+        } else {
+            "familiar"
+        };
+        let _ = writeln!(
+            p,
+            "{{{placement}}}{{{}}}{{{kind}}}",
+            arrangement(&decl.options)
+        );
     }
     p
 }
@@ -384,6 +459,10 @@ struct Writer<'a> {
     /// The texts of notes written inside the outermost note, in order, to be
     /// written after it.
     hoisted: Vec<String>,
+    /// Whether the body is reledmac's numbered text.
+    numbered: bool,
+    /// Whether a `\pstart` is open, or the writer is inside a heading.
+    in_text: bool,
 }
 
 impl Writer<'_> {
@@ -548,6 +627,10 @@ impl Writer<'_> {
     }
 
     fn block(&mut self, block: &Block) {
+        if self.numbered && !self.in_text {
+            self.numbered_block(block);
+            return;
+        }
         match &block.kind {
             BlockKind::Paragraph(inlines) => self.inlines(inlines),
             BlockKind::Heading(h) => {
@@ -597,6 +680,60 @@ impl Writer<'_> {
             }
             BlockKind::Raw(_) => self.refused(Feature::TypstSource),
         }
+    }
+
+    /// A top-level block of numbered text: a heading as reledmac's, a
+    /// declaration as it is, and anything else in a `\pstart … \pend`.
+    fn numbered_block(&mut self, block: &Block) {
+        self.in_text = true;
+        match &block.kind {
+            BlockKind::Channel(_) | BlockKind::Region(_) => self.block(block),
+            BlockKind::Heading(h) if h.level <= 3 => {
+                let command = ["eledsection", "eledsubsection", "eledsubsubsection"]
+                    [h.level.max(1) as usize - 1];
+                let _ = write!(self.out, "\\{command}{{");
+                self.inlines(&h.body);
+                self.push("}");
+            }
+            _ => {
+                self.push("\\pstart ");
+                self.block(block);
+                self.push("\\pend");
+            }
+        }
+        self.in_text = false;
+    }
+
+    /// A note in a critical series: no mark, its text in reledmac's critical
+    /// footnote, headed as the channel asks.
+    fn lemma(&self, series: char, head: Head, note: &Note, body: &str) -> String {
+        let quote = note
+            .options
+            .iter()
+            .find_map(|o| match (&*o.name, &o.value) {
+                ("ציטוט", Value::Str(s)) => Some(text(s)),
+                _ => None,
+            });
+        let mut options = vec![];
+        if !head.line {
+            options.push("nonum");
+        }
+        let lemma = match quote {
+            Some(q) if head.quote => q,
+            _ => {
+                options.push("nosep");
+                String::new()
+            }
+        };
+        let options = if options.is_empty() {
+            String::new()
+        } else {
+            format!("[{}]", options.join(","))
+        };
+        format!(
+            "\\edtext{{}}{{\\lemma{{{lemma}}}\\{series}footnote{options}{{{}}}}}",
+            body.trim_matches('\n')
+        )
     }
 
     fn inlines(&mut self, inlines: &[Inline]) {
@@ -663,6 +800,27 @@ impl Writer<'_> {
                         self.hoisted = hoisted;
                         self.push(body.trim_matches('\n'));
                         self.push("}");
+                    } else if let Some(head) = self.channels.head(n.channel.as_deref()) {
+                        // Critical: no mark, so nothing to split. Inside
+                        // another note it follows the outermost one, as a
+                        // hoisted text does.
+                        self.depth += 1;
+                        let outer = std::mem::take(&mut self.out);
+                        let slot = self.hoisted.len();
+                        self.hoisted.push(String::new());
+                        self.flow(&n.body);
+                        let body = std::mem::replace(&mut self.out, outer);
+                        self.depth -= 1;
+                        let text = self.lemma(series, head, n, &body);
+                        if self.depth == 0 {
+                            self.hoisted.remove(slot);
+                            self.push(&text);
+                            for text in std::mem::take(&mut self.hoisted) {
+                                self.push(&text);
+                            }
+                        } else {
+                            self.hoisted[slot] = text;
+                        }
                     } else if self.depth == 0 {
                         let _ = write!(self.out, "\\footnote{series}{{");
                         self.depth += 1;

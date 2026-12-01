@@ -746,8 +746,8 @@ One is Emacs inside Ksav; this is Ksav inside Emacs.
 - [x] **Licensed** — MIT OR Apache-2.0, with the bundled fonts' OFL/GUST notices
       shipped in the installers *and* rendered in the app. See [Licence](#licence).
 - [x] **CI, running and green** — `ci.yml` runs on every push and is green across
-      all eleven jobs: the typechecker and 15,965 editor assertions across 197 files,
-      1300 tests in the engine, formatting and `clippy -D warnings`, the engine
+      all eleven jobs: the typechecker and 15,966 editor assertions across 197 files,
+      1305 tests in the engine, formatting and `clippy -D warnings`, the engine
       again on macOS **and on Windows**, a build-and-run check of the browser (wasm)
       engine, the assembled application in a real browser, the Emacs package
       against a live engine on the Emacs version it declares, the same package on
@@ -826,9 +826,9 @@ about:
 | name | kind | what it runs |
 |---|---|---|
 | `fmt` | kind | `rustfmt`, over all three Rust trees |
-| `editor` | both | the typechecker, the linter, then 15,965 assertions across 197 files |
+| `editor` | both | the typechecker, the linter, then 15,966 assertions across 197 files |
 | `browser` | both | the same suite where the engine is inside the bundle, so its five browser halves run |
-| `engine` | both | formatting, lints, then 1300 tests across 97 binaries |
+| `engine` | both | formatting, lints, then 1305 tests across 97 binaries |
 | `shell` | both | the desktop shell: formatting, lints, the path allowlist and the Girsa desk |
 | `emacs` | both | the Emacs package: a byte-compile, then its own ERT suite offline and live |
 | `latex` | kind | the LaTeX engine's builds through LuaLaTeX, which is the `tex` dev shell |

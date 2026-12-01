@@ -39,7 +39,7 @@
 \RequirePackage[hidelinks]{hyperref}
 \RequirePackage{tcolorbox} % the block commands' boxes
 \tcbuselibrary{skins}
-\ExpandArgs{e}\PassOptionsToPackage{series={\g__ksav_series_str},noend,noeledsec}{reledmac}
+\ExpandArgs{e}\PassOptionsToPackage{series={\g__ksav_series_str},noend}{reledmac}
 \RequirePackage{reledmac}
 
 % --- Refusals -------------------------------------------------------------
@@ -91,8 +91,6 @@
       { {en}{ \babelprovide[import,main]{english} \babelprovide[import]{hebrew} } }
       {
         \babelprovide[import,main]{hebrew} \babelprovide[import]{english}
-        % reledmac reads polyglossia's switch for its own RTL paths.
-        \use:c {@RTLtrue}
       }
   },
   % No TeX ligatures: Typst sets -- and `` as written, and so does Ksav.
@@ -140,15 +138,27 @@
 }
 
 % --- Channels: one reledmac series each -----------------------------------
-% \ksavchannel{letter}{name}{placement}{arrangement}
+% \ksavchannel{letter}{name}{placement}{arrangement}{kind}
 % A channel at the end of a section, of the document, or on a sheet of its
 % own is kept (below) and needs nothing here. The arrangement is reledmac's:
-% normal, twocol, threecol, or paragraph for notes run in.
-\NewDocumentCommand\ksavchannel{mmmm}{
+% normal, twocol, threecol, or paragraph for notes run in. The kind is
+% familiar (marked, numbered notes) or critical (lemmata on numbered lines,
+% no mark in the text), and the arrangement is that kind's.
+\NewDocumentCommand\ksavchannel{mmmmm}{
   \str_case:nnF {#3}
     { {foot}{} {section}{} {end}{} {file}{} }
     { \PackageWarning{ksav}{channel~#2:~placement~#3~is~set~at~the~foot~for~now} }
-  \arrangementX[#1]{#4}
+  \str_if_eq:nnTF {#5} {critical}
+    { \Xarrangement[#1]{#4} }
+    { \arrangementX[#1]{#4} }
+}
+
+% Numbered text whose line numbers are not printed in the margin: what a
+% critical series needs when the document does not number its lines. The
+% notes still print theirs when the channel asks.
+\NewDocumentCommand\ksavhidelinenumbers{}{
+  \RenewDocumentCommand\leftlinenum{}{}
+  \RenewDocumentCommand\rightlinenum{}{}
 }
 
 % --- Kept notes: regions and end notes ---------------------------------------

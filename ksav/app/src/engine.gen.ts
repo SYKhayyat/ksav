@@ -45,6 +45,7 @@ export const DOC_DEFAULTS = {
   para_spacing_em: 1.2,
   first_line_indent_em: 0,
   columns: 1,
+  line_numbers: 0,
   paper: "a4",
   hebrew_numbering: false,
   header: "",

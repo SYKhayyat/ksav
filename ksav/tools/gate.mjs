@@ -589,10 +589,26 @@ export function howToRun(check, names, platform = process.platform) {
  * — unless the run was asked to require it, which is what CI does, because a
  * runner without WebKitGTK is a broken runner (#181).
  */
-export function verdict(results, require) {
+export function verdict(results, require, names = []) {
   if (results.some((r) => !r.ok)) return 1;
-  if (require && results.some((r) => r.unmeasured)) return 1;
+  if (require && results.some((r) => r.unmeasured && required(r.check, names))) return 1;
   return 0;
+}
+
+/**
+ * Whether `--require` holds this run to a check: when the run named the
+ * check's group, or named nothing and is the whole gate.
+ *
+ * A check reached only through its tree is about that tree, and it runs when the
+ * machine can build it, but its group may need a shell the run was never in.
+ * `engine-latex` is about the engine and needs LuaLaTeX: the three engine jobs
+ * select it by tree and have no TeX, and requiring it there turned three
+ * platforms red over a fact about their runners. The `latex` job names the
+ * group, runs in the `tex` shell and requires it, and `gate.test` holds every
+ * check with a need to some job that names its group with `--require`.
+ */
+export function required(check, names) {
+  return !names.length || names.includes(check.group);
 }
 
 /**
@@ -786,8 +802,8 @@ function main() {
   const skipped = CHECKS.filter((c) => !chosen.includes(c));
   for (const line of summarise(results, skipped, wanted)) console.log(line);
 
-  const unmeasured = results.filter((r) => r.unmeasured);
-  const code = verdict(results, require);
+  const unmeasured = results.filter((r) => r.unmeasured && required(r.check, wanted));
+  const code = verdict(results, require, wanted);
   if (code && unmeasured.length && !results.some((r) => !r.ok)) {
     console.log(
       `\n--require: ${unmeasured.length} check(s) could not be measured in this shell,` +

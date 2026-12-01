@@ -16,7 +16,7 @@
 import { ViewPlugin, type EditorView, type ViewUpdate } from "@codemirror/view";
 import type { Backend } from "./api";
 import type { NoteRowWire, NotesAnswer } from "./noteindex";
-import { installIndex, type NoteSpan } from "./notes";
+import { carryIndex, installIndex, type NoteSpan } from "./notes";
 import { docTextOf } from "./spans";
 
 /** A document as CodeMirror holds it: one object per version. */
@@ -120,9 +120,13 @@ export function mirrorNotes(
     update(u) {
       if (closed || !u.docChanged) return;
       const doc = u.state.doc as Doc;
+      const was = latest;
       latest = doc;
       if (lost) return open(doc);
       const edits = u.transactions.flatMap((tr) => editsOf(tr.changes));
+      // Until the engine answers, a keystroke in prose carries the index
+      // instead of making the next `notesIn` walk the text (`shiftIndex`).
+      carryIndex(docTextOf(was), edits, docTextOf(doc));
       chain = chain.then(async () => {
         // Lost while this waited: the next change starts over, and these edits
         // are in the coordinates of a document the engine does not have.

@@ -13,10 +13,10 @@
 // This file refuses to answer for: what a note is (`noteindex.rs`, by the rules
 // `noteindex.ts` writes) or how the request travels (`transports.ts`).
 
-import type { ViewUpdate } from "@codemirror/view";
+import { ViewPlugin, type EditorView, type ViewUpdate } from "@codemirror/view";
 import type { Backend } from "./api";
 import type { NoteRowWire, NotesAnswer } from "./noteindex";
-import { installIndex, type NoteSpan } from "./notes";
+import { carryIndex, installIndex, type NoteSpan } from "./notes";
 import { docTextOf } from "./spans";
 
 /** A document as CodeMirror holds it: one object per version. */
@@ -120,9 +120,13 @@ export function mirrorNotes(
     update(u) {
       if (closed || !u.docChanged) return;
       const doc = u.state.doc as Doc;
+      const was = latest;
       latest = doc;
       if (lost) return open(doc);
       const edits = u.transactions.flatMap((tr) => editsOf(tr.changes));
+      // Until the engine answers, a keystroke in prose carries the index
+      // instead of making the next `notesIn` walk the text (`shiftIndex`).
+      carryIndex(docTextOf(was), edits, docTextOf(doc));
       chain = chain.then(async () => {
         // Lost while this waited: the next change starts over, and these edits
         // are in the coordinates of a document the engine does not have.
@@ -147,4 +151,41 @@ export function mirrorNotes(
     },
     settled: () => chain.then(() => {}),
   };
+}
+
+/**
+ * A mirror that waits for its engine. `backend` is asked, not held, because the
+ * engine can arrive after the first editor does: a document opened before it
+ * starts mirroring on its first change, with the whole text as it is then.
+ */
+export function mirrorWhenReady(
+  backend: () => Pick<Backend, "notes"> | undefined,
+  initial: Doc,
+): Pick<NoteMirror, "update" | "close"> {
+  let mirror: NoteMirror | null = null;
+  let closed = false;
+  const start = (doc: Doc) => {
+    const b = backend();
+    if (b) mirror = mirrorNotes(b, doc);
+  };
+  start(initial);
+  return {
+    update(u) {
+      if (closed) return;
+      if (mirror) mirror.update(u);
+      else if (u.docChanged) start(u.state.doc);
+    },
+    close() {
+      closed = true;
+      mirror?.close();
+    },
+  };
+}
+
+/** The mirror as an editor extension: one per view, closed with the view. */
+export function noteMirror(backend: () => Pick<Backend, "notes"> | undefined) {
+  return ViewPlugin.define((view: EditorView) => {
+    const m = mirrorWhenReady(backend, view.state.doc);
+    return { update: (u: ViewUpdate) => m.update(u), destroy: () => m.close() };
+  });
 }

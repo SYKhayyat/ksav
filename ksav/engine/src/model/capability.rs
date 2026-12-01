@@ -134,7 +134,7 @@ pub fn support(engine: Engine, feature: Feature) -> Support {
 
         // Each engine prints a command through a body of its own for it
         // (`BACKENDS.md` §6, step 5): LaTeX's are the `\ksavdefine`s in
-        // ksav.sty, and ConTeXt has none yet.
+        // ksav.sty, and ConTeXt has none yet (#280).
         (Latex, F::Command(c)) if super::latex::body(c).is_some() => Native,
         (Latex, F::Command(_)) => Refused("no LaTeX body for this command yet"),
         (Context, F::Command(_)) => Refused("no ConTeXt body for this command yet"),
@@ -224,6 +224,26 @@ pub fn support(engine: Engine, feature: Feature) -> Support {
             "an entry at the page foot is addressed by line or quotation in LaTeX, not by page, daf or siman",
         ),
         (Latex, F::ChannelOption(_)) => Approximate("this channel setting is not passed to LaTeX yet"),
+        // A ConTeXt note series takes any number of columns (`n=`), and runs
+        // in with `paragraph=yes` (`BACKENDS.md` §9 step 8).
+        (Context, F::NoteColumns(_)) => Native,
+        (Context, F::ChannelOption("גלישה")) => Approximate(
+            "only the run-in move reaches ConTeXt, as the series' paragraph setting, \
+             and it applies to every page rather than only to a full one",
+        ),
+        (Context, F::EntryHead { part: "מספר", .. }) => Native,
+        (Context, F::EntryHead { kept: true, .. }) => {
+            Approximate("collected notes in ConTeXt are headed by their number only")
+        }
+        (Context, F::EntryHead { part: "ציטוט", .. }) => Approximate(
+            "ConTeXt sets a critical note as a marked, numbered note, its quotation leading the text",
+        ),
+        (Context, F::EntryHead { .. }) => Approximate(
+            "ConTeXt sets a critical note as a marked, numbered note: it is not addressed by line, page, daf or siman",
+        ),
+        (Context, F::ChannelOption(_)) => {
+            Approximate("this channel setting is not passed to ConTeXt yet")
+        }
         (_, F::Region(_)) => Approximate(
             "its notes are collected and printed where it is shown, not in a frame of its own",
         ),

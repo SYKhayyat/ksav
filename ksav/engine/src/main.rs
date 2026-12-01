@@ -206,12 +206,8 @@ fn main() -> ExitCode {
             return ExitCode::from(2);
         }
         ksav_engine::model::Engine::Typst => {}
-        ksav_engine::model::Engine::Latex => {
-            return latex(&input, &out_dir, stem, &doc, source_only);
-        }
-        ksav_engine::model::Engine::Context => {
-            eprintln!("error: the ConTeXt writer is not built yet (BACKENDS.md §9 step 8)");
-            return ExitCode::from(2);
+        e @ (ksav_engine::model::Engine::Latex | ksav_engine::model::Engine::Context) => {
+            return tex_build(e, &input, &out_dir, stem, &doc, source_only);
         }
     }
 
@@ -315,19 +311,27 @@ fn main() -> ExitCode {
 /// `ksav --engine latex`: the document written as LaTeX and built with the
 /// system's LuaLaTeX, or with `--source`, the `.tex` and `ksav.sty` written
 /// beside each other as a standalone export.
-fn latex(
+fn tex_build(
+    engine: ksav_engine::model::Engine,
     input: &Path,
     out_dir: &Path,
     stem: &str,
     file: &docfile::DocFile,
     source_only: bool,
 ) -> ExitCode {
-    use ksav_engine::model::{latex, Document};
+    use ksav_engine::model::{context, latex, Document, Engine};
     use ksav_engine::tex;
 
+    let context = engine == Engine::Context;
+    let name = if context { "ConTeXt" } else { "LuaLaTeX" };
     let assets = &file.assets;
     let doc = Document::read(&file.source(), &file.cfg, assets);
-    for gap in latex::refusals(&doc) {
+    let refusals = if context {
+        context::refusals(&doc)
+    } else {
+        latex::refusals(&doc)
+    };
+    for gap in refusals {
         let why = match gap.support {
             ksav_engine::model::capability::Support::Refused(why) => why,
             _ => continue,
@@ -337,16 +341,22 @@ fn latex(
             ksav_engine::model::Unprintable::Omit => "leaves out",
         };
         eprintln!(
-            "warning: {}: LaTeX {done} {}: {why}",
+            "warning: {}: {} {done} {}: {why}",
             input.display(),
+            engine.name(),
             gap.feature
         );
     }
     if source_only {
         // The document is named after its source; everything beside it keeps
-        // the name it is read by, so `lualatex {stem}.tex` builds it.
+        // the name it is read by, so `lualatex {stem}.tex` (or `context
+        // {stem}.tex`) builds it.
         let tex_path = out_dir.join(format!("{stem}.tex"));
-        let files = latex::source_files(&doc, assets);
+        let files = if context {
+            context::source_files(&doc, assets)
+        } else {
+            latex::source_files(&doc, assets)
+        };
         let written = files.iter().try_for_each(|(name, bytes)| {
             let path = if name == "document.tex" {
                 tex_path.clone()
@@ -358,8 +368,9 @@ fn latex(
         return match written {
             Ok(()) => {
                 println!(
-                    "✓ wrote {}, ksav.sty and {} more files",
+                    "✓ wrote {}, {} and {} more files",
                     tex_path.display(),
+                    if context { "ksav-env.tex" } else { "ksav.sty" },
                     files.len() - 2
                 );
                 ExitCode::SUCCESS
@@ -388,7 +399,19 @@ fn latex(
     let cache = std::env::temp_dir().join("ksav-tex");
     let cancel = std::sync::atomic::AtomicBool::new(false);
     let started = std::time::Instant::now();
-    match tex::build(&doc, assets, &install, &cache, &cancel) {
+    if context && tex::context_binary(&install).is_none() {
+        eprintln!(
+            "error: this TeX has no ConTeXt beside {}; add TeX Live's collection-context, or use --source",
+            install.lualatex.display()
+        );
+        return ExitCode::from(1);
+    }
+    let built = if context {
+        tex::build_context(&doc, assets, &install, &cache, &cancel)
+    } else {
+        tex::build(&doc, assets, &install, &cache, &cancel)
+    };
+    match built {
         Ok(built) => {
             let pdf_path = out_dir.join(format!("{stem}.pdf"));
             if let Err(e) = std::fs::write(&pdf_path, &built.pdf) {
@@ -396,7 +419,7 @@ fn latex(
                 return ExitCode::from(1);
             }
             println!(
-                "✓ built {} with LuaLaTeX → {} ({} pass(es), {} bytes PDF) in {:.0}ms",
+                "✓ built {} with {name} → {} ({} pass(es), {} bytes PDF) in {:.0}ms",
                 input.display(),
                 pdf_path.display(),
                 built.passes,
@@ -409,7 +432,7 @@ fn latex(
             for e in &errors {
                 eprintln!("{e}");
             }
-            eprintln!("✗ LuaLaTeX stopped ({} error(s))", errors.len());
+            eprintln!("✗ {name} stopped ({} error(s))", errors.len());
             ExitCode::from(1)
         }
         Err(e) => {
@@ -477,11 +500,7 @@ fn report(args: &[String]) -> ExitCode {
     let mut refused = false;
     for e in engines {
         let report = Report::of(&flow, e);
-        // The ConTeXt writer is step 8 of `BACKENDS.md` §9.
-        let name = match e {
-            Engine::Context => format!("{} (not built yet)", e.name()),
-            _ => e.name().to_string(),
-        };
+        let name = e.name();
         if report.is_clean() {
             println!("{name}: prints everything as written");
             continue;

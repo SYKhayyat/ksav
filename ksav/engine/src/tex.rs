@@ -41,6 +41,9 @@ pub const PACKAGES: &[(&str, &str)] = &[
     ("suffix.sty", "bigfoot"),
     ("tcolorbox.sty", "tcolorbox"),
     ("wrapfig.sty", "wrapfig"),
+    // ConTeXt's format source: present when the `context` package is, and
+    // with it the `context` runner `build_context` looks for.
+    ("context.mkxl", "context"),
 ];
 
 /// What a TeX Live for Ksav holds on top of `scheme-basic`: the flake's
@@ -79,6 +82,9 @@ pub const TL_PACKAGES: &[&str] = &[
     "tikzfill",
     "pdfcol",
     "wrapfig",
+    // ConTeXt (LuaMetaTeX), the third engine: its `context`, `mtxrun` and
+    // `luametatex` sit beside `lualatex` (§9 step 8).
+    "context",
 ];
 
 /// Whose TeX it is, which decides the one command that adds what is missing.
@@ -257,8 +263,10 @@ pub enum BuildError {
     NoEngine,
     Io(std::io::Error),
     Cancelled,
-    /// The engine stopped. The log's `!` lines say why.
+    /// The engine stopped. The log's error lines say why.
     Failed {
+        /// "LuaLaTeX" or "ConTeXt".
+        engine: &'static str,
         log: String,
         errors: Vec<String>,
     },
@@ -267,11 +275,11 @@ pub enum BuildError {
 impl std::fmt::Display for BuildError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            BuildError::NoEngine => write!(f, "no LuaLaTeX on the PATH"),
+            BuildError::NoEngine => write!(f, "no LuaLaTeX or ConTeXt on the PATH"),
             BuildError::Io(e) => write!(f, "{e}"),
             BuildError::Cancelled => write!(f, "cancelled"),
-            BuildError::Failed { errors, .. } => {
-                write!(f, "LuaLaTeX stopped: {}", errors.join("; "))
+            BuildError::Failed { engine, errors, .. } => {
+                write!(f, "{engine} stopped: {}", errors.join("; "))
             }
         }
     }
@@ -362,6 +370,7 @@ pub fn build(
         if !status.success() {
             let _ = std::fs::remove_file(&pdf_path);
             return Err(BuildError::Failed {
+                engine: "LuaLaTeX",
                 errors: errors(&log),
                 log,
             });
@@ -380,6 +389,134 @@ pub fn build(
         }
         previous_aux = aux;
     }
+}
+
+/// The `context` beside an installation's `lualatex`: one TeX Live holds
+/// both, and `collection-context` is what adds it.
+#[must_use]
+pub fn context_binary(install: &Install) -> Option<PathBuf> {
+    Some(install.lualatex.with_file_name(exe("context"))).filter(|p| p.is_file())
+}
+
+/// Build a document with ConTeXt (LuaMetaTeX) in a job directory under
+/// `cache`, as [`build`] does with LuaLaTeX.
+///
+/// ConTeXt runs its own passes until its references settle, so a build is
+/// one run. Its file database and formats live in `TEXMFCACHE`, shared by
+/// every job: the first build makes the format (about two minutes), and the
+/// next ones read it. Fonts are named by file and found in the job
+/// directory.
+pub fn build_context(
+    doc: &Document,
+    assets: &Assets,
+    install: &Install,
+    cache: &Path,
+    cancel: &AtomicBool,
+) -> Result<Built, BuildError> {
+    let context = context_binary(install).ok_or(BuildError::NoEngine)?;
+    let files = crate::model::context::source_files(doc, assets);
+    let key = job_key(&files);
+    let dir = cache.join(format!("context-{key:016x}"));
+    if let (Ok(pdf), Ok(log)) = (
+        std::fs::read(dir.join("built.pdf")),
+        std::fs::read_to_string(dir.join("document.log")),
+    ) {
+        return Ok(Built {
+            pdf,
+            log,
+            passes: 0,
+            dir,
+        });
+    }
+    std::fs::create_dir_all(&dir)?;
+    for (name, bytes) in &files {
+        std::fs::write(dir.join(name), bytes)?;
+    }
+    let dir = dir.canonicalize()?;
+    let texmf_cache = cache.canonicalize()?.join("context-cache");
+    let pdf_path = dir.join("document.pdf");
+
+    let run = |program: &Path, args: &[&str]| -> Result<std::process::ExitStatus, BuildError> {
+        let mut child = Command::new(program)
+            .args(args)
+            .current_dir(&dir)
+            .env("TEXMFCACHE", &texmf_cache)
+            .env("OSFONTDIR", &dir)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()?;
+        loop {
+            if cancel.load(Ordering::Relaxed) {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = std::fs::remove_file(&pdf_path);
+                return Err(BuildError::Cancelled);
+            }
+            if let Some(status) = child.try_wait()? {
+                return Ok(status);
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    // A fresh cache has no file database, and ConTeXt finds nothing without
+    // one: `mtxrun --generate` makes it, once.
+    if !texmf_cache.is_dir() {
+        std::fs::create_dir_all(&texmf_cache)?;
+        let mtxrun = context.with_file_name(exe("mtxrun"));
+        if !run(&mtxrun, &["--generate"])?.success() {
+            let _ = std::fs::remove_dir_all(&texmf_cache);
+            return Err(BuildError::Failed {
+                engine: "ConTeXt",
+                log: String::new(),
+                errors: vec!["mtxrun --generate could not make ConTeXt's file database".to_owned()],
+            });
+        }
+    }
+    // No purge: the job directory is Ksav's own, and the log it would
+    // delete is what a cached build answers with.
+    let status = run(&context, &["--batchmode", "--nonstopmode", "document.tex"])?;
+    let log = std::fs::read_to_string(dir.join("document.log")).unwrap_or_default();
+    if !status.success() {
+        let _ = std::fs::remove_file(&pdf_path);
+        return Err(BuildError::Failed {
+            engine: "ConTeXt",
+            errors: context_errors(&log),
+            log,
+        });
+    }
+    let pdf = std::fs::read(&pdf_path)?;
+    std::fs::write(dir.join("built.pdf"), &pdf)?;
+    // ConTeXt counts its own passes, and its log does not say how many.
+    Ok(Built {
+        pdf,
+        log,
+        passes: 1,
+        dir,
+    })
+}
+
+/// The errors of a ConTeXt log: its `tex error` lines, each without the
+/// prefix that says it is one.
+#[must_use]
+pub fn context_errors(log: &str) -> Vec<String> {
+    let errors: Vec<String> = log
+        .lines()
+        .filter(|l| l.contains("tex error") && l.contains('>'))
+        .map(|l| {
+            l.split_once('>')
+                .map_or(l, |(_, rest)| rest)
+                .trim()
+                .to_owned()
+        })
+        .collect();
+    let mut seen = Vec::new();
+    for e in errors {
+        if !seen.contains(&e) {
+            seen.push(e);
+        }
+    }
+    seen
 }
 
 /// The `!` lines of a TeX log, with the line after each, which is where.

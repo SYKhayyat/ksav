@@ -59,6 +59,8 @@
 //! what [`crate::compile_parts`] makes of the body the model was read from.
 
 pub mod capability;
+mod channels;
+pub mod context;
 pub mod latex;
 mod lower;
 pub mod typst;

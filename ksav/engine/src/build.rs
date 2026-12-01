@@ -128,12 +128,16 @@ pub fn build_request(input_json: &str) -> Reply {
                 }),
             ))
         }
-        Engine::Latex => {
+        tex @ (Engine::Latex | Engine::Context) => {
             let refused = gaps.iter().any(|g| g["kind"] == "refused");
             if source_only {
                 // What the application's own build reads, so the export
                 // builds the same: text as text, fonts and images as bytes.
-                let files: Vec<_> = latex::source_files(&doc, &assets)
+                let files = match tex {
+                    Engine::Context => crate::model::context::source_files(&doc, &assets),
+                    _ => latex::source_files(&doc, &assets),
+                };
+                let files: Vec<_> = files
                     .into_iter()
                     .map(|(name, bytes)| {
                         if name.ends_with(".tex") || name.ends_with(".sty") {
@@ -151,23 +155,16 @@ pub fn build_request(input_json: &str) -> Reply {
                     serde_json::json!({ "ok": true, "files": files }),
                 ));
             }
-            run_latex(&doc, &assets, &cfg, refused, base, with)
+            run_tex(tex, &doc, &assets, &cfg, refused, base, with)
         }
-        // BACKENDS.md §9 step 8.
-        Engine::Context => Reply::ok(with(
-            base,
-            serde_json::json!({
-                "ok": false,
-                "errors": ["the ConTeXt writer is not built yet; the report says what it would print"],
-            }),
-        )),
     }
 }
 
-/// The one request only the installed application can answer: LuaLaTeX run on
-/// this machine.
+/// The one request only the installed application can answer: LuaLaTeX or
+/// ConTeXt run on this machine.
 #[cfg(not(target_arch = "wasm32"))]
-fn run_latex(
+fn run_tex(
+    engine: Engine,
     doc: &Document,
     assets: &crate::assets::Assets,
     cfg: &crate::DocConfig,
@@ -182,7 +179,7 @@ fn run_latex(
             base,
             serde_json::json!({
                 "ok": false,
-                "errors": ["LaTeX cannot print everything in this document, and the document says to stop at what its engine cannot print"],
+                "errors": [format!("{} cannot print everything in this document, and the document says to stop at what its engine cannot print", engine.name())],
             }),
         ));
     }
@@ -196,9 +193,24 @@ fn run_latex(
             }),
         ));
     };
+    if engine == Engine::Context && crate::tex::context_binary(&install).is_none() {
+        return Reply::ok(with(
+            base,
+            serde_json::json!({
+                "ok": false,
+                "install": "context",
+                "missing": ["context"],
+                "errors": ["this TeX has no ConTeXt; TeX Live's collection-context adds it"],
+            }),
+        ));
+    }
     let cache = std::env::temp_dir().join("ksav-tex");
     let cancel = start();
-    match crate::tex::build(doc, assets, &install, &cache, &cancel) {
+    let built = match engine {
+        Engine::Context => crate::tex::build_context(doc, assets, &install, &cache, &cancel),
+        _ => crate::tex::build(doc, assets, &install, &cache, &cancel),
+    };
+    match built {
         Ok(built) => Reply::ok(with(
             base,
             serde_json::json!({
@@ -224,7 +236,8 @@ fn run_latex(
 }
 
 #[cfg(target_arch = "wasm32")]
-fn run_latex(
+fn run_tex(
+    engine: Engine,
     _: &Document,
     _: &crate::assets::Assets,
     _: &crate::DocConfig,
@@ -236,7 +249,7 @@ fn run_latex(
         base,
         serde_json::json!({
             "ok": false,
-            "errors": ["running LuaLaTeX needs the installed application; the LaTeX source exports from here"],
+            "errors": [format!("running {} needs the installed application; its source exports from here", engine.name())],
         }),
     ))
 }

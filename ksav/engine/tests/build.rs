@@ -57,11 +57,19 @@ fn a_latex_build_stops_at_what_latex_cannot_print_when_the_document_says_so() {
 }
 
 #[test]
-fn context_is_reported_but_not_built_yet() {
-    let out = build(json!({ "body": "שלום\n", "engine": "context" }));
-    assert_eq!(out["ok"], false);
+fn the_source_of_a_context_document_loads_its_environment() {
+    let out = build(json!({ "body": "שלום\n", "engine": "context", "format": "source" }));
+    assert_eq!(out["ok"], true, "{out}");
     assert_eq!(out["engine"], "context");
-    assert!(out["report"].is_array());
+    let names: Vec<_> = out["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["name"].as_str().unwrap().to_owned())
+        .collect();
+    assert!(names.iter().any(|n| n == "ksav-env.tex"), "{names:?}");
+    let tex = out["files"][0]["text"].as_str().unwrap();
+    assert!(tex.contains("\\environment ksav-env"), "{tex}");
 }
 
 /// BACKENDS.md §6: the Typst preview of a LaTeX document marks what LaTeX

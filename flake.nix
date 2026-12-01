@@ -65,6 +65,7 @@
         reledmac xstring etoolbox xkeyval xargs bigfoot
         tcolorbox pgf tikzfill pdfcol
         wrapfig
+        context
       ]);
     in
     {

@@ -64,8 +64,27 @@ export async function docBoundTo(binding: files.FileBinding): Promise<string | n
 
 export async function openFile() {
   closeMenus();
-  const opened = await files.openFile();
+  let opened: files.OpenedFile | null;
+  try {
+    opened = await files.openFile();
+  } catch (e) {
+    // A file that cannot be read is a sentence, not an unhandled rejection. A
+    // `.docx` is the ordinary case: it is not UTF-8, so the read fails inside
+    // the shell and the writer used to see nothing at all happen.
+    const bad = troubleSaid(e, "general");
+    holdStatus(`${t("openFailed")} — ${bad.said}`, "err", bad.detail);
+    return;
+  }
   if (!opened) return;
+  // A file this application *imports* is not one it opens. Saying which door it
+  // needs is the whole fix for "the org file opened as itself and showed no
+  // preview": the alternative is compiling somebody's `.org` as markup and
+  // presenting the failure as an empty page.
+  const door = importDoorFor(opened.binding.name);
+  if (door) {
+    holdStatus(`${t("openIsAnImport")} ${t("openUseInstead")} ${t(door)}`, "warn");
+    return;
+  }
   await flushSaves();
   // Opening the same file twice used to make a second document bound to the same
   // path, filling the library with duplicates of one sefer. If one is already
@@ -358,6 +377,28 @@ export const importWord = async () =>
   importAs(".docx", async (f) => docx.importDocx(new Uint8Array(await f.arrayBuffer())));
 
 export const importOrg = async () => importAs(".org", async (f) => org.fromOrg(await f.text()));
+
+/**
+ * The door a file name belongs to, when it is not a Ksav document at all.
+ *
+ * **Open** takes text and treats it as a document, which is right for `.ksav`,
+ * `.typ` and `.txt` and wrong for everything this application imports. A `.org`
+ * picked in **Open** used to be read as Ksav markup: the writer's own bullet
+ * list arrived in the source pane, the compiler refused the file's `[` on line
+ * 26, and the preview — the one thing that would have said *this is not a
+ * document* — was the empty pane underneath it. A `.docx` was worse: it is not
+ * UTF-8, so the read itself failed and nothing on screen said why.
+ *
+ * So the two formats that have a door of their own are named here, and **Open**
+ * points at it rather than half-opening the file. Named by extension and not by
+ * content because the answer has to arrive before the bytes are read.
+ */
+export function importDoorFor(name: string): "importWord" | "importOrg" | null {
+  const ext = /\.([^.]+)$/.exec(name.toLowerCase())?.[1];
+  if (ext === "docx") return "importWord";
+  if (ext === "org") return "importOrg";
+  return null;
+}
 
 
 /**

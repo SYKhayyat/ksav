@@ -13,7 +13,7 @@
 
 import * as panes from "./panes";
 import type * as views from "./views";
-import { DEFAULT_CHANNEL, declaredChannels } from "./channels";
+import { declaredChannels } from "./channels";
 import { notesIn, type NoteSpan } from "./notes";
 
 /** What the derived layout needs to know about a document. */
@@ -30,7 +30,11 @@ export function factsOf(spans: readonly NoteSpan[], declared: readonly string[])
   const add = (s: string) => series.includes(s) || series.push(s);
   for (const n of [...spans].sort((a, b) => a.from - b.from)) if (n.depth === 0) add(n.series);
   declared.forEach(add);
-  if (!series.length) add(DEFAULT_CHANNEL);
+  // **No notes, no box.** This used to add the default channel when a document
+  // had none, so every plain document opened with an empty column beside it —
+  // and since both boxes draw prose in the same type, the writer saw "two
+  // panes, and I cannot tell which is which". The window is the body and the
+  // notes *there are*; a document with no notes is one box.
   return { series, nested: spans.some((n) => n.depth > 0) };
 }
 
@@ -49,8 +53,20 @@ function derivedLayout(facts: LayoutFacts): panes.PaneNode {
     panes.leaf({ scope: { part: "notes", series: [s], depth: 1 }, mode: "writer" }, null, follow),
   );
   if (facts.nested) boxes.push(panes.leaf({ scope: { part: "notes", depth: 2 }, mode: "writer" }, null, follow));
-  return panes.splitOf("row", body, column(boxes), 0.62);
+  // A document with no notes is the body alone — the one box, not a body and an
+  // empty column. `column` would have nothing to stack.
+  if (!boxes.length) return body;
+  return panes.splitOf("row", body, column(boxes), BODY_SHARE);
 }
+
+/**
+ * How much of the window the body takes.
+ *
+ * The body is the writing and the notes are the apparatus beside it, so the
+ * body gets the larger share — 0.62 was close enough to half that two boxes of
+ * prose read as "the same", which is the report this answers.
+ */
+const BODY_SHARE = 0.7;
 
 /** Boxes stacked top to bottom, each the same height. */
 function column(boxes: panes.Leaf[]): panes.PaneNode {

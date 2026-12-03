@@ -18,13 +18,22 @@ export function run() {
 
   {
     const t = layouts.plainLayout();
-    check("a plain document opens as its body and its footnotes", boxes(t), [
+    check("a document with no notes opens as its body alone", boxes(t), [["writer", { part: "body" }]]);
+    check("a plain document is the same", boxes(layouts.layoutFor("שלום")), boxes(t));
+  }
+
+  {
+    // The notes are the *apparatus beside* the writing, so they get a column and
+    // not half the window: 0.62 read as "two panes that look the same" — the
+    // body and its footnotes were the same width and the same type.
+    const t = layouts.layoutFor("טקסט#הערה[א]");
+    check("a document with a note opens as its body and its footnotes", boxes(t), [
       ["writer", { part: "body" }],
       ["writer", { part: "notes", series: ["הערה"], depth: 1 }],
     ]);
     ok("…the footnotes following the body by scroll", followsBody(t));
     check("…side by side", t.kind === "split" && t.dir, "row");
-    check("a document with no notes yet is the same", boxes(layouts.layoutFor("שלום")), boxes(t));
+    ok("…and the body is the larger of the two", t.kind === "split" && t.frac > 0.65, t.kind === "split" ? t.frac : "no split");
   }
 
   {

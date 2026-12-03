@@ -233,8 +233,18 @@ export function splitterFor(node: panes.Split): HTMLElement {
     "data-i18n-label": "previewSide",
   });
   let dragging = false;
-  const onMove = (e: PointerEvent) => {
-    if (!dragging) return;
+  /**
+   * The move being applied, and the frame it is waiting for.
+   *
+   * A pointer that is dragged delivers more moves than a display has frames, and
+   * every one of them used to be applied: two panes re-flexed, and every page in
+   * the preview re-laid out at a new width, per event. One write per frame is
+   * what the screen can show, and the rest were work nobody saw. (Reported as
+   * *"the separator was laggy and then stuck"*.)
+   */
+  let pending: PointerEvent | null = null;
+  let frame = 0;
+  const apply = (e: PointerEvent) => {
     const box = bar.parentElement!.getBoundingClientRect();
     const frac =
       node.dir === "row" ? (e.clientX - box.left) / box.width : (e.clientY - box.top) / box.height;
@@ -245,19 +255,60 @@ export function splitterFor(node: panes.Split): HTMLElement {
     (bar.previousElementSibling as HTMLElement).style.flex = `${live.frac} 1 0`;
     (bar.nextElementSibling as HTMLElement).style.flex = `${1 - live.frac} 1 0`;
   };
-  const onUp = () => {
+  const flush = () => {
+    frame = 0;
+    const e = pending;
+    pending = null;
+    if (e && dragging) apply(e);
+  };
+  const onMove = (e: PointerEvent) => {
+    if (!dragging) return;
+    pending = e;
+    if (!frame) frame = requestAnimationFrame(flush);
+  };
+  /**
+   * End the drag — from the release, from a cancelled pointer, or from the
+   * window losing focus, because any of those can be the last thing that happens.
+   *
+   * **A drag that never hears its release never ends.** `pointerup` is delivered
+   * to whatever is under the pointer when it happens, and mid-drag that is a
+   * pane, not this bar — so the listener ran only when the release happened to
+   * land back on the six pixels it started on. Every case where it did not left
+   * `dragging` true, and from then on **every mouse move resized the window under
+   * the writer's hand**: panes chasing the cursor, the whole preview re-laid out
+   * on each move, and the splitter itself staying under the pointer so the resize
+   * cursor never went away. That is the report, and it is one missing capture.
+   */
+  const onUp = (e?: Event) => {
     dragging = false;
-    document.body.style.userSelect = "";
+    pending = null;
+    if (frame) {
+      cancelAnimationFrame(frame);
+      frame = 0;
+    }
+    document.body.classList.remove("dragging-split");
     window.removeEventListener("pointermove", onMove);
     window.removeEventListener("pointerup", onUp);
+    window.removeEventListener("pointercancel", onUp);
+    window.removeEventListener("blur", onUp);
+    // `blur` arrives as a `FocusEvent`, so the pointer is only there to be
+    // released when the event that ended the drag had one.
+    const id = e && "pointerId" in e ? (e as PointerEvent).pointerId : null;
+    if (id !== null && bar.hasPointerCapture?.(id)) bar.releasePointerCapture(id);
     panestate.rememberPanes();
   };
   bar.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0) return;
     dragging = true;
-    (e).preventDefault();
-    document.body.style.userSelect = "none";
+    e.preventDefault();
+    // Captured, so this bar hears the release wherever the pointer happens to be
+    // when it comes — which is what makes the drag end at all.
+    bar.setPointerCapture?.(e.pointerId);
+    document.body.classList.add("dragging-split");
     window.addEventListener("pointermove", onMove);
     window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+    window.addEventListener("blur", onUp);
   });
   return bar;
 }

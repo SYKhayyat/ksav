@@ -75,6 +75,63 @@ entry to read next depends on which build you are in:
 - **The browser build** talks to an engine over the loopback interface, and the
   next entry is about exactly that.
 
+### **Open**, **Import ▸ Word** and **Import ▸ Org** freeze, then the window vanishes
+
+All three end in the same place — GTK's file chooser — so all three fail the
+same way, and it is not a bug in any of them.
+
+A file chooser is built before it is shown, and building it asks GTK's settings
+for the size and mode the chooser was last left in. That question creates a
+`GSettings` object, and on a machine where GLib can find **no GSettings schemas
+at all**, GLib answers it with a `GLib-GIO-ERROR`. That message class is fatal by
+definition: `g_log_default_handler` aborts the process. So the window sits
+blocked inside the GTK call while the dialog is still being built — the freeze —
+and then the process is gone — the abort, `SIGABRT`, a core dump in the desktop's
+crash handler, and not one line in any Ksav log.
+
+**A distro install never sees this**, because `/usr/share/glib-2.0/schemas` is on
+GLib's default path. A store-based install — Nix, an AppImage, a tarball — keeps
+the schemas *beside the libraries*, under
+`share/gsettings-schemas/<package>/glib-2.0/schemas`, and only a launcher that
+adds that `share` to `XDG_DATA_DIRS` makes them visible. Launch the same binary
+by hand, or through a `.desktop` file written by an unpacked build, and they are
+invisible.
+
+Check it in two commands:
+
+```sh
+ls /nix/store/*gtk+3*/share/gsettings-schemas/*/glib-2.0/schemas/gschemas.compiled
+gsettings list-schemas | head -1        # prints nothing, or "no schemas installed"
+```
+
+If the first finds a cache and the second finds nothing, that is this entry.
+
+**Ksav now looks for them itself**, before it starts, in this order: an explicit
+`KSAV_GSETTINGS_SCHEMA_DIR`, then whatever the environment already offers, then
+beside the executable, then beside the GTK library the process actually loaded.
+It says which of those answered on stderr at startup:
+
+```
+ksav: file dialogs will read GSettings schemas from /nix/store/…/glib-2.0/schemas
+ksav: no GSettings schemas found, so opening or importing a file will abort the application …
+```
+
+On a build older than that, set it yourself and the dialogs work again:
+
+```sh
+GSETTINGS_SCHEMA_DIR=/nix/store/*gtk+3*/share/gsettings-schemas/*/glib-2.0/schemas ksav
+```
+
+The same variable in the `Exec=` line of a `.desktop` entry is the same fix for a
+launcher. The rule itself lives in one file,
+[`ksav/app/src-tauri/src/schemas.rs`](../ksav/app/src-tauri/src/schemas.rs), and
+its header is the argument for why it is decided there and not in a packaging
+script.
+
+**Your text is safe.** This happens while a chooser is opening, so the document
+you were writing was autosaved before it, and the import that failed had not
+changed anything yet.
+
 ### The browser build cannot reach the engine
 
 The editor and the engine are two processes talking over HTTP on the loopback

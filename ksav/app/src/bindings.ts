@@ -384,6 +384,11 @@ export const DEFAULT_KEYS: Record<string, string> = {
   // often. `z` for zoom, in the modifier group that already holds every other
   // thing done to a pane.
   "pane.zoom": "Mod-Alt-z",
+  // `Mod-Alt-\`, and not `Mod-\` alone: `Mod-\` is clear-formatting in Word and
+  // LibreOffice, and a writer coming from either would press it expecting their
+  // italics back rather than a second box. The modifier group is the one every
+  // other thing done to a pane already uses.
+  splitBeside: "Mod-Alt-\\",
   "pane.swapLeft": "Mod-Alt-Shift-ArrowLeft",
   "pane.swapRight": "Mod-Alt-Shift-ArrowRight",
   "pane.swapUp": "Mod-Alt-Shift-ArrowUp",

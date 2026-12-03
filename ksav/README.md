@@ -748,8 +748,6 @@ One is Emacs inside Ksav; this is Ksav inside Emacs.
 - [x] **CI, running and green** — `ci.yml` runs on every push and is green across
       all eleven jobs: the typechecker and 16,221 editor assertions across 201 files,
       1347 tests in the engine, formatting and `clippy -D warnings`, the engine
-      1202 tests in the engine, formatting and `clippy -D warnings`, the engine
->>>>>>> readme-assertions
       again on macOS **and on Windows**, a build-and-run check of the browser (wasm)
       engine, the assembled application in a real browser, the Emacs package
       against a live engine on the Emacs version it declares, the same package on

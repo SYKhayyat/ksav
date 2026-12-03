@@ -160,8 +160,13 @@ export async function run() {
     notOk("a different depth is a different scope", views.sameScope({ part: "notes", depth: 1 }, { part: "notes", depth: 2 }));
     check(
       "the mode line reads the scope the way a writer says it",
-      views.scopeLabel({ part: "notes", series: ["הערה"], depth: 2, under: "caret" }).map((p) => p.key),
+      views.scopeLabel({ part: "notes", series: ["ביאור"], depth: 2, under: "caret" }).map((p) => p.key),
       ["scope.series", "scope.depth", "scope.underCaret"],
+    );
+    check(
+      "…and the default channel by the part's own name, not the Hebrew command",
+      views.scopeLabel({ part: "notes", series: ["הערה"], depth: 1 }).map((p) => p.key),
+      ["scope.notes"],
     );
     check("a body scope is named by its part", views.scopeLabel({ part: "body" }), [{ key: "scope.body" }]);
   }

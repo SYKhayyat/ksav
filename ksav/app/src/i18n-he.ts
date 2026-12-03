@@ -868,6 +868,10 @@ export const HE: Dict = {
   importOrg: "ייבוא מ־Org (.org)…",
   importing: "מייבא…",
   importFailed: "הייבוא נכשל",
+  openFailed: "לא ניתן היה לקרוא את הקובץ",
+  openIsAnImport:
+    "זהו קובץ שכתב מייבא ולא פותח — המסמך היה נפתח כטקסט של עצמו, והתצוגה המקדימה הייתה נכשלת.",
+  openUseInstead: "השתמשו ב",
   imported: "יובא: {0}",
   importedWithGaps: "יובא: {0} — לא עברו: {1}",
   saveAsTemplate: "שמור כתבנית",
@@ -1523,6 +1527,7 @@ export const HE: Dict = {
   "sc.closeTab": "סגירת הסידור (המסמכים נשארים פתוחים)",
   "sc.newDocTab": "מסמך חדש בסידור חדש",
   "sc.pane.zoom": "הגדלת החלונית (ולאחר מכן עם הפיצול שלה)",
+  "sc.splitBeside": "פיצול החלונית: חלון נוסף על אותו מסמך",
   "sc.pane.swapLeft": "החלפת החלונית עם זו שמשמאל",
   "sc.pane.swapRight": "החלפת החלונית עם זו שמימין",
   "sc.pane.swapUp": "החלפת החלונית עם זו שמעל",

@@ -296,3 +296,22 @@ function openBox(from: panes.Leaf, view: View, dir: "row" | "col" = "row"): void
   panestate.setTree(tree);
   panestate.setActivePane(box.id);
 }
+
+/**
+ * A second box on this document, beside the one the writer is in.
+ *
+ * The `⊞` in a pane's strip was the *only* door to a split, and a strip is not
+ * where a writer looks for a command — asked, in those words: *"do you know how
+ * I open a new pane? it should be simple"*. So the same box a `⊞` makes, from
+ * the keyboard and from **View ▸ another pane**: the same scope and the same
+ * mode as the box it is beside, which is what a split means here — the writer
+ * then says what the new box shows on its own mode line.
+ */
+export function openBoxBesideActive(): boolean {
+  const id = panestate.currentPane();
+  const from = id ? panes.find(panestate.paneTree, id) : undefined;
+  if (!from) return false;
+  openBox(from, { ...from.view, scope: { ...from.view.scope } });
+  setStatus(t("splitBeside"), "ok");
+  return true;
+}

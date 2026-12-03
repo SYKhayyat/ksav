@@ -24,6 +24,9 @@
 // draw the answer.
 
 import type { NoteSpan } from "./notes";
+// The one constant needed to stop naming the default channel: `הערה` is the
+// command a writer types, not a name the interface should print.
+import { DEFAULT_CHANNEL } from "./channels";
 
 // ------------------------------------------------------------------ the data
 
@@ -399,7 +402,13 @@ function normal(s: Scope): unknown {
 export function scopeLabel(scope: Scope): Refusal[] {
   const out: Refusal[] = [];
   if (scope.part === "notes") {
-    if (scope.series?.length) out.push({ key: "scope.series", args: [scope.series.join(" · ")] });
+    // **The default channel is not a name.** `הערה` is the command a writer types
+    // — `#הערה[אבג]` — and printing it as the box's name put a Hebrew word in the
+    // strip of every English window, for the one box whose meaning is already
+    // said by the part. A series a document actually *declared* (`#ערוץ("ביאור")`)
+    // is a name and stays one.
+    const named = (scope.series ?? []).filter((s) => s !== DEFAULT_CHANNEL);
+    if (named.length) out.push({ key: "scope.series", args: [named.join(" · ")] });
     else out.push({ key: "scope.notes" });
     const d = scope.depth;
     if (d !== undefined && d !== 1) {

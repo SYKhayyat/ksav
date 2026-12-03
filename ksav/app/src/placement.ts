@@ -353,6 +353,7 @@ export const ACTION_PLACE: Readonly<Record<string, Place>> = {
   "pane.swapUp": { menu: "view", group: "panes" },
   "pane.swapDown": { menu: "view", group: "panes" },
   minimap: { menu: "view", group: "panes" },
+  splitBeside: { menu: "view", group: "panes" },
   "pane.zoom": { menu: "view", group: "panes" },
   narrow: { menu: "view", group: "panes" },
   widen: { menu: "view", group: "panes" },

@@ -8486,7 +8486,11 @@
   }
 }
 /// Every positional argument of a parent, as its children.
-#let _kd_all(args, parent) = args.map(c => _kd_items(c, parent)).flatten()
+///
+/// A `none` argument is no child: it is what a command that prints nothing
+/// returns — an escape block of another engine's source, written between two
+/// items — and it is skipped here and in `_kd_kinds` alike.
+#let _kd_all(args, parent) = args.filter(c => c != none).map(c => _kd_items(c, parent)).flatten()
 
 /// What kind each of a parent's children was written as, in the same order
 /// `_kd_all` returns them.
@@ -8498,7 +8502,7 @@
 /// the two lists the same length and in the same order.
 #let _kd_kinds(args, parent) = {
   let out = ()
-  for c in args {
+  for c in args.filter(c => c != none) {
     let k = _kd_kind(c)
     if k != none {
       out.push(k)
@@ -9283,6 +9287,29 @@
 #let הפניה(שם) = _xref_number(_as_string(שם))
 #let anchor = סמן
 #let xref = הפניה
+
+// ---- בלוקי מנוע · another engine's source, verbatim (BACKENDS.md §4) ----
+// `#לטך(```\footnoteB{…}```)` holds LaTeX that only the LaTeX engine prints;
+// `#קונטקסט(…)` the same for ConTeXt. The source is a string or a raw block,
+// because a `[…]` body is Typst markup and would read `\x` as an escape.
+//
+// On Typst they print nothing: an escape block is someone else's source, and
+// the compatibility report (`ksav report`, `model::capability`) lists each one
+// as left out. Anything other than a string or a raw block stops the compile
+// here, rather than reaching the other engine mangled.
+#let _foreign(engine, מקור) = {
+  let ok = type(מקור) == str or (type(מקור) == content and (
+    מקור.func() == raw or (מקור.has("children") and מקור.children.filter(c => c != [ ]).len() == 1 and מקור.children.find(c => c != [ ]).func() == raw)
+  ))
+  if not ok {
+    panic("#" + engine + ": the source must be a string or a raw block (```…```), not Typst markup")
+  }
+  none
+}
+#let לטך(מקור) = _foreign("לטך", מקור)
+#let קונטקסט(מקור) = _foreign("קונטקסט", מקור)
+#let latex = לטך
+#let ConTeXt = קונטקסט
 
 // הפניה_להערה("פלוני") — the number a named note turned out to be.
 //

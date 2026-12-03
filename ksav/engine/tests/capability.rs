@@ -1,0 +1,289 @@
+//! The capability table, held to the one emitter that exists (`BACKENDS.md` §2).
+
+use std::path::Path;
+
+use ksav_engine::model::capability::{self, portable, support, Feature, Report, Support};
+use ksav_engine::model::{self, Engine};
+
+fn templates() -> Vec<(String, String)> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("templates");
+    let mut out: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "ksav"))
+        .map(|p| {
+            let text = std::fs::read_to_string(&p).unwrap();
+            let body = ksav_engine::docfile::read(&text).body;
+            (p.file_name().unwrap().to_string_lossy().into_owned(), body)
+        })
+        .collect();
+    out.sort();
+    assert!(!out.is_empty());
+    out
+}
+
+/// Typst prints every template as it is: nothing in one is refused or
+/// approximated, because there is no escape block in a template.
+#[test]
+fn typst_prints_every_template_natively() {
+    for (name, body) in templates() {
+        let report = Report::of(&model::lower(&body), Engine::Typst);
+        assert!(report.is_clean(), "{name}: {:?}", report.gaps);
+    }
+}
+
+/// The one thing Typst does not print is another engine's source, and the
+/// report says where it is.
+#[test]
+fn an_escape_block_is_a_gap_everywhere_but_its_engine() {
+    let body = "פסקה\n\nטקסט #לטך(`\\hfill`) טקסט\n";
+    let flow = model::lower(body);
+    let typst = Report::of(&flow, Engine::Typst);
+    assert_eq!(typst.gaps.len(), 1);
+    let gap = &typst.gaps[0];
+    assert_eq!(gap.feature, Feature::Foreign(Engine::Latex));
+    assert!(matches!(gap.support, Support::Refused(_)));
+    assert_eq!(
+        &body[gap.span.from..gap.span.to],
+        "טקסט #לטך(`\\hfill`) טקסט"
+    );
+    assert!(Report::of(&flow, Engine::Latex)
+        .gaps
+        .iter()
+        .all(|g| g.feature != Feature::Foreign(Engine::Latex)));
+    assert_eq!(portable(&flow), vec![Engine::Latex]);
+}
+
+/// Unread Typst carries to no other engine, and neither does a prelude
+/// command no other engine has a body for yet: the first useful things the
+/// report says before any other engine exists.
+#[test]
+fn unread_typst_is_typst_only() {
+    let flow = model::lower("#let x = 1\n\nטקסט #כתב_רשי[א]\n");
+    assert_eq!(portable(&flow), vec![Engine::Typst]);
+    let latex = Report::of(&flow, Engine::Latex);
+    assert_eq!(latex.refused().count(), 2);
+    assert!(latex.gaps.iter().any(|g| g.feature == Feature::TypstSource));
+    assert!(latex
+        .gaps
+        .iter()
+        .any(|g| g.feature == Feature::Command("כתב_רשי")));
+}
+
+/// A plain document — prose, headings, notes, a note on a note — is portable
+/// to all three: the spike printed each of these in each engine.
+#[test]
+fn the_shared_vocabulary_is_portable() {
+    let flow = model::lower(
+        "#כותרת1[א]\n\nטקסט#הערה[פירוש#הערה(ערוץ: \"ב\")[עיין]] #הדגשה[ב] #סמן(\"x\") #הפניה(\"x\")\n",
+    );
+    assert_eq!(portable(&flow), Engine::ALL);
+    let uses = capability::uses(&flow);
+    assert!(uses.iter().any(|(f, _, _)| *f == Feature::NestedNote));
+}
+
+/// Every engine prints its own escape blocks, and refuses every other's.
+#[test]
+fn each_engine_prints_only_its_own_source() {
+    for &e in Engine::ALL {
+        for &f in Engine::ALL {
+            let s = support(e, Feature::Foreign(f));
+            assert_eq!(s.is_native(), e == f, "{e:?} on {f:?}: {s:?}");
+        }
+        assert_eq!(Engine::read(e.name()), Some(e));
+    }
+    assert_eq!(Engine::read("lualatex"), Some(Engine::Latex));
+}
+
+/// The engine and the unprintable choice are the document's own settings
+/// (BACKENDS.md Q1, Q2), read like every other one.
+#[test]
+fn the_engine_and_the_unprintable_choice_are_document_settings() {
+    use ksav_engine::model::Unprintable;
+    use ksav_engine::DocConfig;
+
+    let cfg = DocConfig::default();
+    assert_eq!(
+        (cfg.engine, cfg.unprintable),
+        (Engine::Typst, Unprintable::Stop)
+    );
+
+    let cfg = DocConfig::from_json(&serde_json::json!({"engine": "LaTeX", "unprintable": "omit"}));
+    assert_eq!(
+        (cfg.engine, cfg.unprintable),
+        (Engine::Latex, Unprintable::Omit)
+    );
+    assert!(cfg.spec_refusals.is_empty());
+
+    // Serialised as written, so the app's defaults (facts.gen.json) read them back.
+    let back = DocConfig::from_json(&serde_json::to_value(&cfg).unwrap());
+    assert_eq!(
+        (back.engine, back.unprintable),
+        (Engine::Latex, Unprintable::Omit)
+    );
+}
+
+/// A word the setting does not know is named, not dropped: a document set to
+/// an engine that is not there must not print through Typst in silence.
+#[test]
+fn an_unknown_engine_or_choice_is_refused_out_loud() {
+    use ksav_engine::DocConfig;
+
+    let cfg = DocConfig::from_json(&serde_json::json!({"engine": "word", "unprintable": "maybe"}));
+    assert_eq!(cfg.engine, Engine::Typst);
+    let keys: Vec<_> = cfg
+        .spec_refusals
+        .iter()
+        .map(|r| (r.key.as_str(), r.asked.as_str()))
+        .collect();
+    assert_eq!(keys, [("engine", "word"), ("unprintable", "maybe")]);
+}
+
+/// A channel's settings are each a feature of their own, so a report says
+/// which ones an engine passes on: LaTeX arranges up to three columns, and
+/// says what it does with the rest instead of dropping them in silence.
+#[test]
+fn a_channel_setting_is_reported_by_name() {
+    let flow =
+        model::lower("#ערוץ(\"ב\", טורים: 2, גודל: 0.8, גובה: 3cm)\n\n#ערוץ(\"ג\", טורים: 5)\n");
+    let uses = capability::uses(&flow);
+    for f in [
+        Feature::NoteColumns(2),
+        Feature::NoteColumns(5),
+        Feature::ChannelOption("גודל"),
+        Feature::ChannelOption("גובה"),
+    ] {
+        assert!(uses.iter().any(|(u, _, _)| *u == f), "{f:?} in {uses:?}");
+    }
+    let latex = Report::of(&flow, Engine::Latex);
+    let approximate: Vec<_> = latex.gaps.iter().map(|g| g.feature).collect();
+    assert!(
+        !approximate.contains(&Feature::NoteColumns(2)),
+        "{approximate:?}"
+    );
+    assert!(
+        approximate.contains(&Feature::NoteColumns(5)),
+        "{approximate:?}"
+    );
+    assert!(
+        approximate.contains(&Feature::ChannelOption("גודל")),
+        "{approximate:?}"
+    );
+    assert_eq!(latex.refused().count(), 0);
+    assert!(Report::of(&flow, Engine::Typst).gaps.is_empty());
+}
+
+/// The names a channel takes are the prelude's own list.
+#[test]
+fn the_channel_settings_are_read_off_the_prelude() {
+    let own = capability::channel_options();
+    for name in ["טורים", "גלישה", "כותרת", "גודל", "מספור"] {
+        assert!(own.iter().any(|o| o == name), "{name} in {own:?}");
+    }
+}
+
+/// A channel's `ראש` is reported part by part: LaTeX heads a note at the
+/// page foot by its line and quotation, and says what it leaves out.
+#[test]
+fn an_entry_head_is_reported_part_by_part() {
+    let flow = model::lower(
+        "#ערוץ(\"ב\", ראש: (\"שורה\", \"ציטוט\"))\n\n\
+         #ערוץ(\"ג\", מיקום: \"סוף\", ראש: (\"עמוד\", \"ציטוט\"))\n\n\
+         #ערוץ(\"ד\", ראש: \"תווית\")\n",
+    );
+    let uses: Vec<_> = capability::uses(&flow)
+        .into_iter()
+        .map(|(f, _, _)| f)
+        .collect();
+    let head = |part, kept| Feature::EntryHead { part, kept };
+    for f in [
+        head("שורה", false),
+        head("ציטוט", false),
+        head("עמוד", true),
+        head("ציטוט", true),
+        head("תווית", false),
+    ] {
+        assert!(uses.contains(&f), "{f:?} in {uses:?}");
+    }
+    assert!(
+        !uses
+            .iter()
+            .any(|f| matches!(f, Feature::ChannelOption("ראש"))),
+        "{uses:?}"
+    );
+    let latex = Report::of(&flow, Engine::Latex);
+    let gaps: Vec<_> = latex.gaps.iter().map(|g| g.feature).collect();
+    assert!(!gaps.contains(&head("שורה", false)), "{gaps:?}");
+    assert!(!gaps.contains(&head("ציטוט", false)), "{gaps:?}");
+    assert!(gaps.contains(&head("ציטוט", true)), "{gaps:?}");
+    assert!(gaps.contains(&head("עמוד", true)), "{gaps:?}");
+    assert!(gaps.contains(&head("תווית", false)), "{gaps:?}");
+    assert!(Report::of(&flow, Engine::Typst).gaps.is_empty());
+}
+
+/// The parts are the prelude's own.
+#[test]
+fn the_entry_head_parts_are_read_off_the_prelude() {
+    let parts = capability::entry_head_parts();
+    for name in ["מספר", "תווית", "ציטוט", "עמוד", "דף", "סימן", "שורה"]
+    {
+        assert!(parts.iter().any(|p| p == name), "{name} in {parts:?}");
+    }
+}
+
+/// A command the document defines is its own: Typst prints it, LaTeX only
+/// through a body the document gives it, and the report names the command.
+#[test]
+fn a_documents_own_command_is_reported_by_its_body() {
+    use ksav_engine::model::latex::Body;
+    let own = |source: &str, engine| {
+        Report::of(&model::lower(source), engine)
+            .gaps
+            .into_iter()
+            .filter(|g| matches!(g.feature, Feature::Own { .. }))
+            .collect::<Vec<_>>()
+    };
+    let bare = "#let שלי(גוף) = [#גוף]\n\nפסקה #שלי[שלום].\n";
+    assert!(own(bare, Engine::Typst).is_empty());
+    let gaps = own(bare, Engine::Latex);
+    assert_eq!(gaps.len(), 1, "{gaps:?}");
+    assert_eq!(
+        gaps[0].feature,
+        Feature::Own {
+            latex: None,
+            positional: 1,
+            named: false
+        }
+    );
+    assert_eq!(gaps[0].detail.as_deref(), Some("#שלי"));
+    assert!(matches!(gaps[0].support, Support::Refused(why) if why.contains("\\ksavdefine")));
+
+    let bodied =
+        "#let שלי(גוף) = [#גוף]\n\n#לטך(`\\ksavdefine{שלי}{+m}{#1}`)\n\nפסקה #שלי[שלום].\n";
+    assert!(own(bodied, Engine::Latex).is_empty());
+
+    // A body of another shape is refused, and says so.
+    let two = Feature::Own {
+        latex: Some(Body {
+            positional: 2,
+            named: false,
+        }),
+        positional: 1,
+        named: false,
+    };
+    assert!(matches!(support(Engine::Latex, two), Support::Refused(_)));
+    assert!(matches!(support(Engine::Context, two), Support::Refused(_)));
+}
+
+/// The bodies a document declares are read off its `#לטך` blocks, a later
+/// one winning, and only the blocks that declare one are moved.
+#[test]
+fn a_documents_bodies_are_read_off_its_escape_blocks() {
+    let source = "#לטך(`\\ksavdefine{א}{m}{#1}`)\n\n#לטך(`\\hfill`)\n\n\
+        #לטך(`  \\ksavdefine{א}{O{}mm}{#2#3}`)\n";
+    let own = capability::own_bodies(&model::lower(source));
+    assert_eq!(own.latex_sources.len(), 2, "{own:?}");
+    let a = own.latex["א"];
+    assert_eq!((a.positional, a.named), (2, true));
+}

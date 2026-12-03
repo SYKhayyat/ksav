@@ -166,12 +166,15 @@ const fn svc(
 pub const SERVICES: &[Service] = &[
     svc("compile", Post, "/compile", Layout, All, crate::compile_request),
     svc("assemble", Post, "/assemble", Quick, All, crate::assemble_request),
+    // The export, by the document's own engine; `/compile` stays the Typst preview.
+    svc("build", Post, "/build", Work, All, crate::build::build_request),
     svc("jump", Post, "/jump", Layout, All, crate::jump::jump_request),
     svc("reveal", Post, "/reveal", Layout, All, crate::jump::reveal_request),
     svc("places", Post, "/places", Layout, All, crate::jump::places_request),
     svc("spell", Post, "/spell", Work, All, crate::spell::spell_request),
     svc("suggest", Post, "/suggest", Work, All, crate::spell::suggest_request),
     svc("scan", Post, "/scan", Work, All, crate::scan::scan_request),
+    svc("notes", Post, "/notes", Work, All, crate::noteindex::notes_request),
     svc("commands", Get, "/commands", Quick, All, commands),
     svc("templates", Get, "/templates", Quick, All, templates),
     svc("sefarim", Get, "/sefarim", Quick, All, sefarim),
@@ -214,6 +217,11 @@ pub const SERVICES: &[Service] = &[
     // `Quick`: `push` leaves the machine and `status` starts a process, and a
     // `Quick` service runs on the thread that draws the desktop window.
     svc("git", Post, "/git", Work, Native, disk::git),
+    // What TeX this machine has, and Ksav's own install of it (§8): status,
+    // install, cancel, remove. An install runs on a thread of its own and this
+    // answers with its state at once; `Work` all the same, because the status
+    // asks `kpsewhich`, a process, and `Quick` runs on the window's thread.
+    svc("tex", Post, "/tex", Work, Native, disk::tex),
 ];
 
 /// The service with this name, if there is one.
@@ -478,6 +486,22 @@ mod disk {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn git(body: &str) -> super::Reply {
         super::Reply::relayed(crate::git::git_request(body))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn tex(body: &str) -> super::Reply {
+        match crate::texinstall::tex_request(body) {
+            Ok(v) => super::Reply::ok(v),
+            Err(e) => super::Reply::fail(e),
+        }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub fn tex(_: &str) -> super::Reply {
+        super::Reply::fail(
+            "LaTeX רץ ביישום המותקן או ב־ksav serve · \
+             LaTeX needs the desktop app or `ksav serve`",
+        )
     }
 
     #[cfg(target_arch = "wasm32")]
@@ -785,6 +809,7 @@ mod tests {
             "clipboard-source",
             "saved-here",
             "git",
+            "tex",
         ] {
             assert!(find(name).is_some(), "{name} is missing from the registry");
         }
@@ -876,7 +901,7 @@ mod tests {
             "saved-here",
         ];
         // A folder on disk and a program to run in it.
-        let needs_the_machine = ["git"];
+        let needs_the_machine = ["git", "tex"];
 
         for name in needs_girsa {
             assert_eq!(find(name).unwrap().reach, Native, "{name} reaches Girsa");

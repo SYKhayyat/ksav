@@ -29,7 +29,8 @@ use std::collections::HashSet;
 
 use super::vocab;
 use super::{
-    Block, BlockKind, Document, Flow, Gap, Inline, Measure, Opt, Raw, RawShape, Unit, Value,
+    Block, BlockKind, Call, Define, Document, Flow, Gap, Inline, ListEntry, Measure, Opt, Raw,
+    RawShape, Unit, Value,
 };
 use crate::assets::Assets;
 use crate::escape;
@@ -55,6 +56,8 @@ pub fn emit(flow: &Flow) -> String {
         after: After::Nothing,
         open_comment: false,
         open_line: false,
+        code: false,
+        delimiters: Vec::new(),
     };
     w.flow(flow);
     w.out
@@ -116,8 +119,14 @@ enum After {
     Nothing,
     /// A call. `(`, `.` and `;` directly after one continue it.
     Call,
+    /// A bare name, which a name character, `(`, `[`, `.` or `;` directly
+    /// after it continues.
+    Bare,
     /// Verbatim markup, which may end in anything.
     RawMarkup,
+    /// A closing `*` or `_`, which a letter directly after it would make
+    /// part of a word, and so not a delimiter.
+    Delimiter,
 }
 
 struct Writer {
@@ -133,6 +142,11 @@ struct Writer {
     /// column it is in. So white space here is written as a line end, which
     /// keeps what follows in column 0 and out of the item.
     open_line: bool,
+    /// Writing in code, inside a list's argument list, where a call has no `#`.
+    code: bool,
+    /// The `*` and `_` open around what is being written. One inside its own
+    /// kind would close it, so a mark there is written as its function.
+    delimiters: Vec<char>,
 }
 
 impl Writer {
@@ -172,14 +186,19 @@ impl Writer {
                 self.open_line = false;
             }
             match &block.kind {
-                BlockKind::Raw(raw) if raw.shape == RawShape::Statement => {
+                BlockKind::Raw(Raw {
+                    source,
+                    shape: RawShape::Statement,
+                    ..
+                })
+                | BlockKind::Define(Define { source, .. }) => {
                     // A statement is ended by a `;` or by its line, and its
                     // line end is the one line end that is not a space. So it
                     // is what goes between a statement and something standing
                     // directly against it, which may be markup that has to
                     // start a line.
                     let against = flow.blocks.get(i + 1).is_some_and(|b| b.gap == Gap::None);
-                    self.push(&raw.source);
+                    self.push(source);
                     self.push(if against { "\n" } else { ";" });
                     self.after = After::Nothing;
                 }
@@ -199,6 +218,8 @@ impl Writer {
 
     /// `[`, a body, `]`.
     fn bracketed(&mut self, body: impl FnOnce(&mut Self)) {
+        let code = std::mem::replace(&mut self.code, false);
+        let delimiters = std::mem::take(&mut self.delimiters);
         self.push("[");
         self.fresh = true;
         self.after = After::Nothing;
@@ -211,6 +232,8 @@ impl Writer {
         }
         self.open_line = false;
         self.push("]");
+        self.code = code;
+        self.delimiters = delimiters;
     }
 
     fn block(&mut self, block: &Block) {
@@ -238,10 +261,16 @@ impl Writer {
                     self.separator(&mut first);
                     self.option(opt);
                 }
-                for item in &list.items {
+                for entry in &list.items {
                     self.separator(&mut first);
-                    self.push(vocab::ITEM);
-                    self.bracketed(|w| w.flow(item));
+                    match entry {
+                        ListEntry::Item(item) => {
+                            self.push(vocab::ITEM);
+                            self.bracketed(|w| w.flow(item));
+                        }
+                        // In code, where a call takes no `#`.
+                        ListEntry::Other(inline) => self.in_code(inline),
+                    }
                 }
                 self.push(")");
                 self.after = After::Call;
@@ -297,6 +326,12 @@ impl Writer {
                 );
             }
             BlockKind::Raw(raw) => self.raw(raw),
+            // Written where statements are, in `flow`.
+            BlockKind::Define(d) => {
+                self.push(&d.source);
+                self.push(";");
+                self.after = After::Nothing;
+            }
         }
     }
 
@@ -342,11 +377,41 @@ impl Writer {
                     self.open_comment = comment.line;
                     self.after = After::Nothing;
                 }
-                Inline::Marked(m) => {
-                    self.call(m.mark.command(), Vec::new(), &m.options, true);
-                    self.bracketed(|w| w.inlines(&m.body, false));
-                    self.after = After::Call;
-                }
+                Inline::Marked(m) => match m.mark.delimiter() {
+                    // A delimiter inside a word is a character of it, so
+                    // next to a letter or a digit, on either side, the mark is
+                    // written as its function: `*x*5` does not close.
+                    Some(d)
+                        if !self.code
+                            && !self.delimiters.contains(&d)
+                            && m.options.is_empty()
+                            && !matches!(m.body.last(), None | Some(Inline::Raw(_)))
+                            && !self.out.ends_with(char::is_alphanumeric)
+                            && !matches!(
+                                inlines.get(i + 1),
+                                Some(Inline::Text(t)) if t.starts_with(char::is_alphanumeric)
+                            )
+                            && !matches!(self.after, After::Call | After::Bare) =>
+                    {
+                        let delimiter = d.to_string();
+                        self.push(&delimiter);
+                        self.after = After::Nothing;
+                        self.delimiters.push(d);
+                        self.inlines(&m.body, false);
+                        self.delimiters.pop();
+                        if self.open_comment {
+                            self.push("\n");
+                            self.open_comment = false;
+                        }
+                        self.push(&delimiter);
+                        self.after = After::Delimiter;
+                    }
+                    _ => {
+                        self.call(m.mark.command(), Vec::new(), &m.options, true);
+                        self.bracketed(|w| w.inlines(&m.body, false));
+                        self.after = After::Call;
+                    }
+                },
                 Inline::Note(n) => {
                     let mut args = Vec::new();
                     for (param, value) in [
@@ -374,8 +439,66 @@ impl Writer {
                     &image.options,
                     false,
                 ),
+                Inline::Foreign(f) => self.call(
+                    f.engine.command().unwrap_or_default(),
+                    vec![escape::string_literal(&f.source)],
+                    &[],
+                    false,
+                ),
+                Inline::Call(c) => self.command(c),
                 Inline::Raw(raw) => self.raw(raw),
             }
+        }
+    }
+
+    /// `#name`, `#name(…)`, or `#name(…)[…][…]`: the arguments after the last
+    /// one that is not content go in brackets after the parentheses, which is
+    /// where a writer puts them, and the parentheses go when nothing is left
+    /// in them.
+    fn command(&mut self, c: &Call) {
+        self.hash();
+        self.push(c.command.name());
+        let Some(args) = &c.args else {
+            self.after = After::Bare;
+            return;
+        };
+        let trailing = args
+            .positional
+            .iter()
+            .rev()
+            .take_while(|v| matches!(v, Value::Content(_)))
+            .count();
+        let inside = args.positional.len() - trailing;
+        if inside > 0 || !args.named.is_empty() || trailing == 0 {
+            self.push("(");
+            let mut first = true;
+            for value in &args.positional[..inside] {
+                self.separator(&mut first);
+                self.value(value);
+            }
+            for opt in &args.named {
+                self.separator(&mut first);
+                self.option(opt);
+            }
+            self.push(")");
+        }
+        for value in &args.positional[inside..] {
+            self.value(value);
+        }
+        self.after = After::Call;
+    }
+
+    /// A command written in code, where it takes no `#`.
+    fn in_code(&mut self, inline: &Inline) {
+        let was = std::mem::replace(&mut self.code, true);
+        self.inlines(std::slice::from_ref(inline), false);
+        self.code = was;
+    }
+
+    /// The `#` that starts a call in markup.
+    fn hash(&mut self) {
+        if !self.code {
+            self.push("#");
         }
     }
 
@@ -407,7 +530,7 @@ impl Writer {
     /// `#name(written, …, option: value, …)`. A command that takes a `[…]`
     /// body is written without the parentheses when there is nothing in them.
     fn call(&mut self, name: &str, written: Vec<String>, options: &[Opt], body: bool) {
-        self.push("#");
+        self.hash();
         self.push(name);
         if !(body && written.is_empty() && options.is_empty()) {
             self.push("(");
@@ -449,6 +572,7 @@ impl Writer {
             Value::Measure(m) => self.push(&measure(*m)),
             Value::Str(s) => self.push(&escape::string_literal(s)),
             Value::Content(flow) => self.bracketed(|w| w.flow(flow)),
+            Value::Inline(inline) => self.in_code(inline),
             Value::List(items) => {
                 self.push("(");
                 let mut first = true;
@@ -493,8 +617,12 @@ impl Writer {
         for (i, &c) in chars.iter().enumerate() {
             let first = i == 0;
             let next = chars.get(i + 1).copied();
-            let forced =
-                (first && self.after == After::RawMarkup) || (before_raw && i + 1 == chars.len());
+            let forced = (first && self.after == After::RawMarkup)
+                || (before_raw && i + 1 == chars.len())
+                || (first
+                    && self.after == After::Bare
+                    && (c.is_alphanumeric() || "_-([.;".contains(c)))
+                || (first && self.after == After::Delimiter && c.is_alphanumeric());
             if forced || c.is_whitespace() || c.is_control() {
                 out.push_str(&escaped(c));
                 continue;
@@ -512,8 +640,14 @@ impl Writer {
                         || (next == Some('.') && chars.get(i + 2) == Some(&'.'))
                         || (fresh && leading_digits > 0 && i == leading_digits)
                 }
+                // `-?` and `--` are shorthands anywhere; `-1` only where a
+                // token starts, so `054-123` is the text it looks like, and
+                // writing it `054\-123` is not the same PDF.
                 '-' => {
-                    (first && fresh) || next.is_some_and(|n| n == '-' || n == '?' || n.is_numeric())
+                    (first && fresh)
+                        || next.is_some_and(|n| n == '-' || n == '?')
+                        || (next.is_some_and(char::is_numeric)
+                            && (first || !chars[i - 1].is_alphanumeric()))
                 }
                 '=' | '+' => first && fresh,
                 _ => false,

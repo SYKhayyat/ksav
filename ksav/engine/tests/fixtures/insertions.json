@@ -994,6 +994,24 @@
   {
    "ctx": "prose",
    "lang": "he",
+   "cmd": "לטך",
+   "en": "latex",
+   "legal": true,
+   "reason": null,
+   "source": "שורה של פרוזה ובה מלים#לטך(```latex ```)אחרות להמשך."
+  },
+  {
+   "ctx": "prose",
+   "lang": "he",
+   "cmd": "קונטקסט",
+   "en": "ConTeXt",
+   "legal": true,
+   "reason": null,
+   "source": "שורה של פרוזה ובה מלים#קונטקסט(```context ```)אחרות להמשך."
+  },
+  {
+   "ctx": "prose",
+   "lang": "he",
    "cmd": "הגדרות_תמונה",
    "en": "image_config",
    "legal": true,
@@ -2493,6 +2511,24 @@
    "legal": true,
    "reason": null,
    "source": "A line of prose with some wor#img(\"\", width: 60%)ds to continue."
+  },
+  {
+   "ctx": "prose",
+   "lang": "en",
+   "cmd": "לטך",
+   "en": "latex",
+   "legal": true,
+   "reason": null,
+   "source": "A line of prose with some wor#latex(```latex ```)ds to continue."
+  },
+  {
+   "ctx": "prose",
+   "lang": "en",
+   "cmd": "קונטקסט",
+   "en": "ConTeXt",
+   "legal": true,
+   "reason": null,
+   "source": "A line of prose with some wor#ConTeXt(```context ```)ds to continue."
   },
   {
    "ctx": "prose",
@@ -4000,6 +4036,24 @@
   {
    "ctx": "heading-body",
    "lang": "he",
+   "cmd": "לטך",
+   "en": "latex",
+   "legal": true,
+   "reason": null,
+   "source": "#כותרת1[פרק #לטך(```latex ```)ראשון]\n\nגוף."
+  },
+  {
+   "ctx": "heading-body",
+   "lang": "he",
+   "cmd": "קונטקסט",
+   "en": "ConTeXt",
+   "legal": true,
+   "reason": null,
+   "source": "#כותרת1[פרק #קונטקסט(```context ```)ראשון]\n\nגוף."
+  },
+  {
+   "ctx": "heading-body",
+   "lang": "he",
    "cmd": "הגדרות_תמונה",
    "en": "image_config",
    "legal": true,
@@ -5499,6 +5553,24 @@
    "legal": true,
    "reason": null,
    "source": "#h1[Chapter #img(\"\", width: 60%)One]\n\nBody."
+  },
+  {
+   "ctx": "heading-body",
+   "lang": "en",
+   "cmd": "לטך",
+   "en": "latex",
+   "legal": true,
+   "reason": null,
+   "source": "#h1[Chapter #latex(```latex ```)One]\n\nBody."
+  },
+  {
+   "ctx": "heading-body",
+   "lang": "en",
+   "cmd": "קונטקסט",
+   "en": "ConTeXt",
+   "legal": true,
+   "reason": null,
+   "source": "#h1[Chapter #ConTeXt(```context ```)One]\n\nBody."
   },
   {
    "ctx": "heading-body",
@@ -7006,6 +7078,24 @@
   {
    "ctx": "note-body",
    "lang": "he",
+   "cmd": "לטך",
+   "en": "latex",
+   "legal": true,
+   "reason": null,
+   "source": "טקסט#הערה[הערה #לטך(```latex ```)פנימית] המשך."
+  },
+  {
+   "ctx": "note-body",
+   "lang": "he",
+   "cmd": "קונטקסט",
+   "en": "ConTeXt",
+   "legal": true,
+   "reason": null,
+   "source": "טקסט#הערה[הערה #קונטקסט(```context ```)פנימית] המשך."
+  },
+  {
+   "ctx": "note-body",
+   "lang": "he",
    "cmd": "הגדרות_תמונה",
    "en": "image_config",
    "legal": true,
@@ -8505,6 +8595,24 @@
    "legal": true,
    "reason": null,
    "source": "Text#fnote[a note #img(\"\", width: 60%)inside] continues."
+  },
+  {
+   "ctx": "note-body",
+   "lang": "en",
+   "cmd": "לטך",
+   "en": "latex",
+   "legal": true,
+   "reason": null,
+   "source": "Text#fnote[a note #latex(```latex ```)inside] continues."
+  },
+  {
+   "ctx": "note-body",
+   "lang": "en",
+   "cmd": "קונטקסט",
+   "en": "ConTeXt",
+   "legal": true,
+   "reason": null,
+   "source": "Text#fnote[a note #ConTeXt(```context ```)inside] continues."
   },
   {
    "ctx": "note-body",
@@ -10012,6 +10120,24 @@
   {
    "ctx": "list-in-item",
    "lang": "he",
+   "cmd": "לטך",
+   "en": "latex",
+   "legal": true,
+   "reason": null,
+   "source": "#רשימה(\n  פריט[ראשון #לטך(```latex ```)כאן],\n  פריט[שני],\n)"
+  },
+  {
+   "ctx": "list-in-item",
+   "lang": "he",
+   "cmd": "קונטקסט",
+   "en": "ConTeXt",
+   "legal": true,
+   "reason": null,
+   "source": "#רשימה(\n  פריט[ראשון #קונטקסט(```context ```)כאן],\n  פריט[שני],\n)"
+  },
+  {
+   "ctx": "list-in-item",
+   "lang": "he",
    "cmd": "הגדרות_תמונה",
    "en": "image_config",
    "legal": true,
@@ -11511,6 +11637,24 @@
    "legal": true,
    "reason": null,
    "source": "#bullets(\n  item[first #img(\"\", width: 60%)here],\n  item[second],\n)"
+  },
+  {
+   "ctx": "list-in-item",
+   "lang": "en",
+   "cmd": "לטך",
+   "en": "latex",
+   "legal": true,
+   "reason": null,
+   "source": "#bullets(\n  item[first #latex(```latex ```)here],\n  item[second],\n)"
+  },
+  {
+   "ctx": "list-in-item",
+   "lang": "en",
+   "cmd": "קונטקסט",
+   "en": "ConTeXt",
+   "legal": true,
+   "reason": null,
+   "source": "#bullets(\n  item[first #ConTeXt(```context ```)here],\n  item[second],\n)"
   },
   {
    "ctx": "list-in-item",
@@ -13018,6 +13162,24 @@
   {
    "ctx": "list-between-items",
    "lang": "he",
+   "cmd": "לטך",
+   "en": "latex",
+   "legal": true,
+   "reason": null,
+   "source": "#רשימה(\n  פריט[ראשון],לטך(```latex ```),\n  פריט[שני],\n)"
+  },
+  {
+   "ctx": "list-between-items",
+   "lang": "he",
+   "cmd": "קונטקסט",
+   "en": "ConTeXt",
+   "legal": true,
+   "reason": null,
+   "source": "#רשימה(\n  פריט[ראשון],קונטקסט(```context ```),\n  פריט[שני],\n)"
+  },
+  {
+   "ctx": "list-between-items",
+   "lang": "he",
    "cmd": "הגדרות_תמונה",
    "en": "image_config",
    "legal": true,
@@ -14517,6 +14679,24 @@
    "legal": true,
    "reason": null,
    "source": "#bullets(\n  item[first],img(\"\", width: 60%),\n  item[second],\n)"
+  },
+  {
+   "ctx": "list-between-items",
+   "lang": "en",
+   "cmd": "לטך",
+   "en": "latex",
+   "legal": true,
+   "reason": null,
+   "source": "#bullets(\n  item[first],latex(```latex ```),\n  item[second],\n)"
+  },
+  {
+   "ctx": "list-between-items",
+   "lang": "en",
+   "cmd": "קונטקסט",
+   "en": "ConTeXt",
+   "legal": true,
+   "reason": null,
+   "source": "#bullets(\n  item[first],ConTeXt(```context ```),\n  item[second],\n)"
   },
   {
    "ctx": "list-between-items",
@@ -16024,6 +16204,24 @@
   {
    "ctx": "list-after-open",
    "lang": "he",
+   "cmd": "לטך",
+   "en": "latex",
+   "legal": true,
+   "reason": null,
+   "source": "#רשימה(לטך(```latex ```),\n  פריט[ראשון],\n  פריט[שני],\n)"
+  },
+  {
+   "ctx": "list-after-open",
+   "lang": "he",
+   "cmd": "קונטקסט",
+   "en": "ConTeXt",
+   "legal": true,
+   "reason": null,
+   "source": "#רשימה(קונטקסט(```context ```),\n  פריט[ראשון],\n  פריט[שני],\n)"
+  },
+  {
+   "ctx": "list-after-open",
+   "lang": "he",
    "cmd": "הגדרות_תמונה",
    "en": "image_config",
    "legal": true,
@@ -17523,6 +17721,24 @@
    "legal": true,
    "reason": null,
    "source": "#bullets(img(\"\", width: 60%),\n  item[first],\n  item[second],\n)"
+  },
+  {
+   "ctx": "list-after-open",
+   "lang": "en",
+   "cmd": "לטך",
+   "en": "latex",
+   "legal": true,
+   "reason": null,
+   "source": "#bullets(latex(```latex ```),\n  item[first],\n  item[second],\n)"
+  },
+  {
+   "ctx": "list-after-open",
+   "lang": "en",
+   "cmd": "קונטקסט",
+   "en": "ConTeXt",
+   "legal": true,
+   "reason": null,
+   "source": "#bullets(ConTeXt(```context ```),\n  item[first],\n  item[second],\n)"
   },
   {
    "ctx": "list-after-open",
@@ -19030,6 +19246,24 @@
   {
    "ctx": "table-in-cell",
    "lang": "he",
+   "cmd": "לטך",
+   "en": "latex",
+   "legal": true,
+   "reason": null,
+   "source": "#טבלה(עמודות: (1fr, 1fr),\n  תא[אחד #לטך(```latex ```)כאן], תא[שתים],\n)"
+  },
+  {
+   "ctx": "table-in-cell",
+   "lang": "he",
+   "cmd": "קונטקסט",
+   "en": "ConTeXt",
+   "legal": true,
+   "reason": null,
+   "source": "#טבלה(עמודות: (1fr, 1fr),\n  תא[אחד #קונטקסט(```context ```)כאן], תא[שתים],\n)"
+  },
+  {
+   "ctx": "table-in-cell",
+   "lang": "he",
    "cmd": "הגדרות_תמונה",
    "en": "image_config",
    "legal": true,
@@ -20529,6 +20763,24 @@
    "legal": true,
    "reason": null,
    "source": "#mktable(columns: (1fr, 1fr),\n  cell[one #img(\"\", width: 60%)here], cell[two],\n)"
+  },
+  {
+   "ctx": "table-in-cell",
+   "lang": "en",
+   "cmd": "לטך",
+   "en": "latex",
+   "legal": true,
+   "reason": null,
+   "source": "#mktable(columns: (1fr, 1fr),\n  cell[one #latex(```latex ```)here], cell[two],\n)"
+  },
+  {
+   "ctx": "table-in-cell",
+   "lang": "en",
+   "cmd": "קונטקסט",
+   "en": "ConTeXt",
+   "legal": true,
+   "reason": null,
+   "source": "#mktable(columns: (1fr, 1fr),\n  cell[one #ConTeXt(```context ```)here], cell[two],\n)"
   },
   {
    "ctx": "table-in-cell",
@@ -22036,6 +22288,24 @@
   {
    "ctx": "table-between-cells",
    "lang": "he",
+   "cmd": "לטך",
+   "en": "latex",
+   "legal": true,
+   "reason": null,
+   "source": "#טבלה(עמודות: (1fr, 1fr),\n  תא[אחד],לטך(```latex ```), תא[שתים],\n)"
+  },
+  {
+   "ctx": "table-between-cells",
+   "lang": "he",
+   "cmd": "קונטקסט",
+   "en": "ConTeXt",
+   "legal": true,
+   "reason": null,
+   "source": "#טבלה(עמודות: (1fr, 1fr),\n  תא[אחד],קונטקסט(```context ```), תא[שתים],\n)"
+  },
+  {
+   "ctx": "table-between-cells",
+   "lang": "he",
    "cmd": "הגדרות_תמונה",
    "en": "image_config",
    "legal": true,
@@ -23535,6 +23805,24 @@
    "legal": true,
    "reason": null,
    "source": "#mktable(columns: (1fr, 1fr),\n  cell[one],img(\"\", width: 60%), cell[two],\n)"
+  },
+  {
+   "ctx": "table-between-cells",
+   "lang": "en",
+   "cmd": "לטך",
+   "en": "latex",
+   "legal": true,
+   "reason": null,
+   "source": "#mktable(columns: (1fr, 1fr),\n  cell[one],latex(```latex ```), cell[two],\n)"
+  },
+  {
+   "ctx": "table-between-cells",
+   "lang": "en",
+   "cmd": "קונטקסט",
+   "en": "ConTeXt",
+   "legal": true,
+   "reason": null,
+   "source": "#mktable(columns: (1fr, 1fr),\n  cell[one],ConTeXt(```context ```), cell[two],\n)"
   },
   {
    "ctx": "table-between-cells",
@@ -25042,6 +25330,24 @@
   {
    "ctx": "nested-deep",
    "lang": "he",
+   "cmd": "לטך",
+   "en": "latex",
+   "legal": true,
+   "reason": null,
+   "source": "#רשימה(\n  פריט[ראשון #הערה[בהערה #לטך(```latex ```)כאן] סוף],\n)"
+  },
+  {
+   "ctx": "nested-deep",
+   "lang": "he",
+   "cmd": "קונטקסט",
+   "en": "ConTeXt",
+   "legal": true,
+   "reason": null,
+   "source": "#רשימה(\n  פריט[ראשון #הערה[בהערה #קונטקסט(```context ```)כאן] סוף],\n)"
+  },
+  {
+   "ctx": "nested-deep",
+   "lang": "he",
    "cmd": "הגדרות_תמונה",
    "en": "image_config",
    "legal": true,
@@ -26541,6 +26847,24 @@
    "legal": true,
    "reason": null,
    "source": "#bullets(\n  item[first #fnote[in a note #img(\"\", width: 60%)here] end],\n)"
+  },
+  {
+   "ctx": "nested-deep",
+   "lang": "en",
+   "cmd": "לטך",
+   "en": "latex",
+   "legal": true,
+   "reason": null,
+   "source": "#bullets(\n  item[first #fnote[in a note #latex(```latex ```)here] end],\n)"
+  },
+  {
+   "ctx": "nested-deep",
+   "lang": "en",
+   "cmd": "קונטקסט",
+   "en": "ConTeXt",
+   "legal": true,
+   "reason": null,
+   "source": "#bullets(\n  item[first #fnote[in a note #ConTeXt(```context ```)here] end],\n)"
   },
   {
    "ctx": "nested-deep",
@@ -28048,6 +28372,24 @@
   {
    "ctx": "deep-heading-body",
    "lang": "he",
+   "cmd": "לטך",
+   "en": "latex",
+   "legal": true,
+   "reason": null,
+   "source": "#כותרת4[פרק #לטך(```latex ```)רביעי]\n\nגוף."
+  },
+  {
+   "ctx": "deep-heading-body",
+   "lang": "he",
+   "cmd": "קונטקסט",
+   "en": "ConTeXt",
+   "legal": true,
+   "reason": null,
+   "source": "#כותרת4[פרק #קונטקסט(```context ```)רביעי]\n\nגוף."
+  },
+  {
+   "ctx": "deep-heading-body",
+   "lang": "he",
    "cmd": "הגדרות_תמונה",
    "en": "image_config",
    "legal": true,
@@ -29547,6 +29889,24 @@
    "legal": true,
    "reason": null,
    "source": "#h4[Section #img(\"\", width: 60%)Four]\n\nBody."
+  },
+  {
+   "ctx": "deep-heading-body",
+   "lang": "en",
+   "cmd": "לטך",
+   "en": "latex",
+   "legal": true,
+   "reason": null,
+   "source": "#h4[Section #latex(```latex ```)Four]\n\nBody."
+  },
+  {
+   "ctx": "deep-heading-body",
+   "lang": "en",
+   "cmd": "קונטקסט",
+   "en": "ConTeXt",
+   "legal": true,
+   "reason": null,
+   "source": "#h4[Section #ConTeXt(```context ```)Four]\n\nBody."
   },
   {
    "ctx": "deep-heading-body",
@@ -31054,6 +31414,24 @@
   {
    "ctx": "siman-body",
    "lang": "he",
+   "cmd": "לטך",
+   "en": "latex",
+   "legal": true,
+   "reason": null,
+   "source": "#סימן[א׳][דיני #לטך(```latex ```)תפילה]"
+  },
+  {
+   "ctx": "siman-body",
+   "lang": "he",
+   "cmd": "קונטקסט",
+   "en": "ConTeXt",
+   "legal": true,
+   "reason": null,
+   "source": "#סימן[א׳][דיני #קונטקסט(```context ```)תפילה]"
+  },
+  {
+   "ctx": "siman-body",
+   "lang": "he",
    "cmd": "הגדרות_תמונה",
    "en": "image_config",
    "legal": true,
@@ -32553,6 +32931,24 @@
    "legal": true,
    "reason": null,
    "source": "#siman[1][The laws of #img(\"\", width: 60%)prayer]"
+  },
+  {
+   "ctx": "siman-body",
+   "lang": "en",
+   "cmd": "לטך",
+   "en": "latex",
+   "legal": true,
+   "reason": null,
+   "source": "#siman[1][The laws of #latex(```latex ```)prayer]"
+  },
+  {
+   "ctx": "siman-body",
+   "lang": "en",
+   "cmd": "קונטקסט",
+   "en": "ConTeXt",
+   "legal": true,
+   "reason": null,
+   "source": "#siman[1][The laws of #ConTeXt(```context ```)prayer]"
   },
   {
    "ctx": "siman-body",
@@ -34060,6 +34456,24 @@
   {
    "ctx": "title-body",
    "lang": "he",
+   "cmd": "לטך",
+   "en": "latex",
+   "legal": true,
+   "reason": null,
+   "source": "#שער[כותרת #לטך(```latex ```)ראשית]\n\nגוף."
+  },
+  {
+   "ctx": "title-body",
+   "lang": "he",
+   "cmd": "קונטקסט",
+   "en": "ConTeXt",
+   "legal": true,
+   "reason": null,
+   "source": "#שער[כותרת #קונטקסט(```context ```)ראשית]\n\nגוף."
+  },
+  {
+   "ctx": "title-body",
+   "lang": "he",
    "cmd": "הגדרות_תמונה",
    "en": "image_config",
    "legal": true,
@@ -35559,6 +35973,24 @@
    "legal": true,
    "reason": null,
    "source": "#title[The #img(\"\", width: 60%)Title]\n\nBody."
+  },
+  {
+   "ctx": "title-body",
+   "lang": "en",
+   "cmd": "לטך",
+   "en": "latex",
+   "legal": true,
+   "reason": null,
+   "source": "#title[The #latex(```latex ```)Title]\n\nBody."
+  },
+  {
+   "ctx": "title-body",
+   "lang": "en",
+   "cmd": "קונטקסט",
+   "en": "ConTeXt",
+   "legal": true,
+   "reason": null,
+   "source": "#title[The #ConTeXt(```context ```)Title]\n\nBody."
   },
   {
    "ctx": "title-body",
@@ -37066,6 +37498,24 @@
   {
    "ctx": "note-heading-body",
    "lang": "he",
+   "cmd": "לטך",
+   "en": "latex",
+   "legal": true,
+   "reason": null,
+   "source": "#הערה[#כותרת_בהערה[ראשי#לטך(```latex ```)ת] גוף ההערה]"
+  },
+  {
+   "ctx": "note-heading-body",
+   "lang": "he",
+   "cmd": "קונטקסט",
+   "en": "ConTeXt",
+   "legal": true,
+   "reason": null,
+   "source": "#הערה[#כותרת_בהערה[ראשי#קונטקסט(```context ```)ת] גוף ההערה]"
+  },
+  {
+   "ctx": "note-heading-body",
+   "lang": "he",
    "cmd": "הגדרות_תמונה",
    "en": "image_config",
    "legal": true,
@@ -38565,6 +39015,24 @@
    "legal": true,
    "reason": null,
    "source": "#fnote[#note_heading[Head#img(\"\", width: 60%)ing] the note body]"
+  },
+  {
+   "ctx": "note-heading-body",
+   "lang": "en",
+   "cmd": "לטך",
+   "en": "latex",
+   "legal": true,
+   "reason": null,
+   "source": "#fnote[#note_heading[Head#latex(```latex ```)ing] the note body]"
+  },
+  {
+   "ctx": "note-heading-body",
+   "lang": "en",
+   "cmd": "קונטקסט",
+   "en": "ConTeXt",
+   "legal": true,
+   "reason": null,
+   "source": "#fnote[#note_heading[Head#ConTeXt(```context ```)ing] the note body]"
   },
   {
    "ctx": "note-heading-body",

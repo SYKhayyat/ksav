@@ -23,12 +23,14 @@
   '(
     ("compile" "POST" "/compile" nil)
     ("assemble" "POST" "/assemble" nil)
+    ("build" "POST" "/build" nil)
     ("jump" "POST" "/jump" nil)
     ("reveal" "POST" "/reveal" nil)
     ("places" "POST" "/places" nil)
     ("spell" "POST" "/spell" nil)
     ("suggest" "POST" "/suggest" nil)
     ("scan" "POST" "/scan" nil)
+    ("notes" "POST" "/notes" nil)
     ("commands" "GET" "/commands" nil)
     ("templates" "GET" "/templates" nil)
     ("sefarim" "GET" "/sefarim" nil)
@@ -38,7 +40,8 @@
     ("refresh" "POST" "/refresh" t)
     ("clipboard-source" "POST" "/clipboard-source" t)
     ("saved-here" "POST" "/saved-here" t)
-    ("git" "POST" "/git" t))
+    ("git" "POST" "/git" t)
+    ("tex" "POST" "/tex" t))
   "Every service the engine answers: name, method, path, and needs-the-machine.
 
 The fourth column is `Reach::Native' in the engine registry — a service

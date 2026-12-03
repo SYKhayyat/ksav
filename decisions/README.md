@@ -154,6 +154,7 @@ supersede an earlier one without rewriting it.
 | 2026-11-22 | [the-disk-had-no-room-and-the-save-had-no-copy](2026-11-22-the-disk-had-no-room-and-the-save-had-no-copy.md) |
 | 2026-11-23 | [the-shell-is-built-from-placements](2026-11-23-the-shell-is-built-from-placements.md) |
 | 2026-11-24 | [the-skip-that-named-itself](2026-11-24-the-skip-that-named-itself.md) |
+| 2026-12-01 | [the-miss-path-is-the-walk](2026-12-01-the-miss-path-is-the-walk.md) |
 | 2026-11-23 | [the-shell-is-an-office-ribbon](2026-11-23-the-shell-is-an-office-ribbon.md) |
 | 2026-11-23 | [the-emacs-package-joins-the-gate](2026-11-23-the-emacs-package-joins-the-gate.md) |
 | 2026-11-23 | [frontends-are-views-in-boxes](2026-11-23-frontends-are-views-in-boxes.md) |

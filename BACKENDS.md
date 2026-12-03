@@ -199,6 +199,11 @@ of their own, even though Typst will approximate or refuse them:
   streams, unsynced.
 - **Wrapped commentary** (#65): a central block and the text that flows round
   it. LaTeX: `\parshape`; Typst: measured knees (#65's own proposal).
+  **Done for one knee (step 6d):** `ברך` has a LaTeX body in `ksav.sty` that
+  sets the text beside its neighbour with wrapfig, line by line, and clears a
+  neighbour taller than the text. That is the page Typst's grid makes. The
+  neighbour sits on the reading side's far edge, as in Typst. A central block
+  with text on both sides (Vilna) is still `\parshape` work for later.
 
 Each new word goes through the normal registry (`commands.rs`), with a
 description, an English alias, and a capability row per engine.
@@ -307,9 +312,23 @@ Each step is its own PR, and the earlier ones are useful alone.
 1. **The capability table and `Foreign` node**, with Typst as the only engine.
    The report already says something useful ("this `Raw` would not carry to
    another engine").
+   **Done:** `engine/src/model/capability.rs` (the table, `Report`,
+   `portable`), the escape blocks `#לטך`/`#latex` and `#קונטקסט`/`#ConTeXt`
+   as `Inline::Foreign` (source verbatim, a string or a raw block; markup is
+   refused in the model and stops the Typst build), and `ksav report <file>
+   [--engine E]`, which exits 1 when that engine refuses something.
+   `tests/capability.rs` holds the Typst column to every template.
 2. **Widen the model** until every template lowers to typed nodes, keeping the
    pages-are-the-pages proof. This overlaps with #238 option 2 (the scan and
    note index in Rust): build that index from the model, not beside it.
+   **Done (the model part):** any command in the registry that has no node
+   of its own is `Inline::Call`, a name with literal arguments. A literal can
+   be a command written in code (`Value::Inline`: a table's `תא[…]`). A bare
+   `#קו_מפריד` keeps its end, and a list holds entries that are not items
+   (`ListEntry::Other`, #265). On LaTeX and ConTeXt a call is
+   `Feature::Command(name)`, refused until step 5 gives it a body, so
+   `ksav report --engine latex` is now step 5's to-do list. The scan and note
+   index from the model (#238 option 2) is still to do.
 3. **LaTeX emitter + job runner + detection.** CLI first (`ksav build
    --engine latex`), then `serve`. Golden tests on emitted source, and CI
    compiles the templates with TeX Live from the flake. The standalone source
@@ -322,9 +341,35 @@ Each step is its own PR, and the earlier ones are useful alone.
 6. **The §5 vocabulary** (balanced series first, then line numbers/lemmata,
    then parallel texts), each with Typst's approximation or refusal.
 7. **The install buttons.**
+   **Done for LaTeX:** `tex::detect` looks for Ksav's own TeX Live first
+   (`<data dir>/ksav/tex`, or `KSAV_TEX_HOME`), then `lualatex` on PATH, and
+   names where it came from (`Source`: Ksav, TeX Live, MiKTeX, nix, other)
+   so `Install::fix` can give the one command that adds what is missing on
+   *that* installation. `texinstall.rs` is the button: it fetches
+   `install-tl` from the CTAN mirror, checks it against the mirror's SHA-512,
+   installs `scheme-basic` with no docs or sources and no changes outside its
+   folder, then `tlmgr install`s the flake's package list (`TL_PACKAGES`,
+   which a test holds equal to `flake.nix`). It runs on a thread of its own
+   behind the native-only `tex` service (status, install, cancel, remove) and
+   `ksav tex [install|remove]`. Settings ▸ Printing engine shows it
+   (`texpanel.ts`), and the engine chip turns into "needs TeX" and opens it
+   when a build answers `install` or `missing`. A browser tab says LaTeX
+   needs the app. ConTeXt's button comes with step 8.
 8. **ConTeXt emitter**, only if step 0 earned it. Same model, same capability
    table. If it needs a second model, the model has leaked LaTeX assumptions,
-   and the fix goes there.
+   and the fix goes there. *Done:* `engine/src/model/context.rs` writes the same model
+   with `ksav-env.tex`; the channel bookkeeping both TeX writers share moved
+   to `engine/src/model/channels.rs`. Channels are ConTeXt note series of their own
+   (`\definenote` with no parent, so each counts alone), with columns and
+   run-in as series settings; a note in a note is `\note[ref]` plus a
+   `\setnotetext` after the outer one. A critical channel is approximated
+   (a marked note led by its quotation), and command bodies are refused
+   until #280. **Deviation from §8:** no separate ConTeXt button or
+   standalone installer. TeX Live's `context` package (LuaMetaTeX, `mtxrun`)
+   is added to `TL_PACKAGES` and the flake, so the one button installs both
+   engines, and the runner finds `context` beside `lualatex`. One TeX, one
+   update path; the standalone installer would be a second downloader to
+   verify and remove for the same engine.
 
 ---
 

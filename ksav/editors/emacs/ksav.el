@@ -129,6 +129,8 @@ wrong exactly when a Hebrew paragraph happens to begin with a command name."
     (define-key map (kbd "C-c C-c") #'ksav-compile)
     (define-key map (kbd "C-c C-e") #'ksav-export-pdf)
     (define-key map (kbd "C-c C-t") #'ksav-export-typst)
+    (define-key map (kbd "C-c C-b") #'ksav-build)
+    (define-key map (kbd "C-c C-l") #'ksav-tex)
     (define-key map (kbd "C-c C-n") #'ksav-new-from-template)
     (define-key map (kbd "C-c C-i") #'ksav-insert-command)
     (define-key map (kbd "C-c C-f") #'ksav-insert-sefer)

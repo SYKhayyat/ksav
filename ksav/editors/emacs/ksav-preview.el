@@ -237,6 +237,111 @@ before either started."
       (with-temp-file file (insert source)))
     (message "Ksav: wrote %s — %d characters of Typst" file (length source))))
 
+;;;###autoload
+(defun ksav-build (target &optional source)
+  "Print this document with its own engine and write the result to TARGET.
+
+The engine is the document's — `מנוע' in its settings — and not the Typst
+preview: LuaLaTeX for a document that asks for it.  TARGET is a PDF; with a
+prefix argument, SOURCE, it is a directory and the files the engine is handed
+are written there instead (`document.tex', `ksav.sty' and the fonts, for
+LaTeX), which is what to read when the engine prints something you did not
+write.
+
+What the engine cannot print as written — the capability report — is shown
+either way, with the line each gap came from; a document whose policy is to
+stop on such a gap stops, and the report is the reason."
+  (interactive
+   (let ((src current-prefix-arg))
+     (list (if src
+               (read-directory-name "Write the engine's source to: ")
+             (read-file-name "Write PDF to: " nil nil nil
+                             (concat (file-name-base (or (buffer-file-name) "document")) ".pdf")))
+           src)))
+  (let* ((answer (ksav-call "build" (ksav-request (if source '((format . "source")) nil))))
+         (report (append (alist-get 'report answer) nil))
+         (gaps (mapcar (lambda (g)
+                         (format "%d: %s%s — %s (%s)"
+                                 (alist-get 'line g)
+                                 (alist-get 'feature g)
+                                 (let ((d (alist-get 'detail g))) (if (stringp d) (concat " " d) ""))
+                                 (alist-get 'why g)
+                                 (alist-get 'kind g)))
+                       report))
+         (errors (append (alist-get 'errors answer) nil))
+         (engine (alist-get 'engine answer)))
+    (cond
+     ((not (eq (alist-get 'ok answer) t))
+      (ksav--show-trouble (format "%s did not print the document" engine)
+                          (append errors gaps))
+      (user-error "Ksav: %s did not print the document" engine))
+     (source
+      (make-directory target t)
+      (dolist (f (append (alist-get 'files answer) nil))
+        (let ((file (expand-file-name (alist-get 'name f) target))
+              (text (alist-get 'text f)))
+          (if (stringp text)
+              (let ((coding-system-for-write 'utf-8-unix))
+                (with-temp-file file (insert text)))
+            (let ((coding-system-for-write 'no-conversion))
+              (with-temp-file file (insert (base64-decode-string (alist-get 'base64 f))))))))
+      (message "Ksav: wrote %s's source to %s" engine target))
+     (t
+      (let ((coding-system-for-write 'no-conversion))
+        (with-temp-file target (insert (base64-decode-string (alist-get 'pdf_base64 answer)))))
+      (message "Ksav: %s wrote %s" engine target)))
+    (if gaps
+        (ksav--show-trouble (format "%s printed the document, with %d gaps" engine (length gaps)) gaps)
+      (ksav--kill-trouble))))
+
+;;;; ------------------------------------------------------------- the TeX
+
+(defvar ksav--tex-timer nil
+  "The timer following an install of Ksav's own TeX Live, while one runs.")
+
+;;;###autoload
+(defun ksav-tex (&optional action)
+  "Show the TeX a LuaLaTeX build would run, and act on Ksav's own TeX Live.
+
+`*ksav tex*' says which `lualatex' a build would use and where it came from,
+what that installation lacks and the one command that adds it.  With a prefix
+argument, ACTION is asked for: `install' fetches TeX Live into Ksav's own
+folder (no PATH changes, nothing outside it), `cancel' stops an install that
+is running, and `remove' deletes Ksav's own TeX Live.  While an install runs
+the buffer follows it, once a second, as the application's panel does."
+  (interactive
+   (list (if current-prefix-arg
+             (completing-read "TeX: " '("status" "install" "cancel" "remove") nil t)
+           "status")))
+  (let* ((answer (ksav-ask "tex" `((do . ,(or action "status")))))
+         (install (alist-get 'install answer))
+         (state (alist-get 'state install))
+         (missing (append (alist-get 'missing answer) nil)))
+    (with-current-buffer (get-buffer-create "*ksav tex*")
+      (let ((inhibit-read-only t))
+        (erase-buffer)
+        (insert (if-let ((found (alist-get 'found answer)))
+                    (format "lualatex: %s (%s)\n" found (alist-get 'source answer))
+                  "No lualatex: C-u M-x ksav-tex RET install installs Ksav's own TeX Live.\n"))
+        (when missing
+          (insert (format "It lacks: %s\n" (string-join missing " "))))
+        (when-let ((fix (alist-get 'fix answer)))
+          (insert (format "To add them: %s\n" fix)))
+        (insert (format "Ksav's own TeX Live: %s%s\n"
+                        (if (eq (alist-get 'own answer) t) "installed" "not installed")
+                        (if-let ((home (alist-get 'home answer))) (format " (%s)" home) "")))
+        (insert (format "Install: %s%s\n" state
+                        (if-let ((e (alist-get 'error install))) (format " — %s" e) "")))
+        (dolist (line (append (alist-get 'log install) nil))
+          (insert line "\n")))
+      (special-mode)
+      (display-buffer (current-buffer)))
+    (when (timerp ksav--tex-timer) (cancel-timer ksav--tex-timer))
+    (setq ksav--tex-timer
+          (and (equal state "running")
+               (run-at-time 1 nil #'ksav-tex "status")))
+    answer))
+
 ;;;; -------------------------------------------------------- between the two
 
 (defun ksav--page-at-point ()

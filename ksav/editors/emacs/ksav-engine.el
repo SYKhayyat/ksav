@@ -331,6 +331,68 @@ browser's editor uses the same `scan' service for asynchronous work, while
 CodeMirror-only decoration paths remain synchronous in TypeScript."
   (ksav-call "scan" `((text . ,text))))
 
+(defun ksav--utf16-positions (text)
+  "A function from a UTF-16 offset in TEXT to its buffer position.
+
+The engine counts as JavaScript does, so a character outside the BMP is two
+units there and one here.  Most documents have none, and for those the offset
+is the position less one; the rest get a table, built in one pass."
+  (if (not (string-match-p "[\U00010000-\U0010FFFF]" text))
+      (lambda (offset) (1+ offset))
+    (let ((table (make-vector (1+ (* 2 (length text))) 0))
+          (unit 0))
+      (dotimes (i (length text))
+        (aset table unit i)
+        (when (> (aref text i) #xFFFF)
+          (setq unit (1+ unit))
+          (aset table unit i))
+        (setq unit (1+ unit)))
+      (aset table unit (length text))
+      (lambda (offset) (1+ (aref table (min offset unit)))))))
+
+(defun ksav-notes ()
+  "List the notes in this buffer, each a button to where it stands.
+
+The `notes' service reads them off Typst's own syntax tree, by the same rules
+the app's editor does — nested notes under their parents, each in its series,
+a deferred body named under its marker — so this list and the app's notes
+drawer cannot disagree.  The document is opened, answered and closed in one go:
+the engine keeps nothing for a buffer that is not asking."
+  (interactive)
+  (let* ((source (current-buffer))
+         (text (save-restriction
+                 (widen)
+                 (buffer-substring-no-properties (point-min) (point-max))))
+         (doc (format "emacs:%s" (buffer-name)))
+         (answer (unwind-protect
+                     (ksav-ask "notes" `((doc . ,doc) (text . ,text)))
+                   (ksav-call "notes" `((doc . ,doc) (close . t)))))
+         (at (ksav--utf16-positions text))
+         (notes (alist-get 'notes answer)))
+    (with-current-buffer (get-buffer-create "*ksav notes*")
+      (let ((inhibit-read-only t))
+        (erase-buffer)
+        (insert (format "%d notes in %s\n\n" (length notes) (buffer-name source)))
+        (dolist (note notes)
+          (let* ((from (funcall at (alist-get 'from note)))
+                 (deferred (alist-get 'deferred note))
+                 (body (replace-regexp-in-string
+                        "[ \t\n]+" " " (or (alist-get 'text note) ""))))
+            (insert (make-string (* 2 (or (alist-get 'depth note) 0)) ?\s))
+            (insert-text-button
+             (format "%s %s" (alist-get 'series note) (alist-get 'command note))
+             'action (lambda (_)
+                       (pop-to-buffer source)
+                       (widen)
+                       (goto-char from))
+             'help-echo "Go to the note")
+            (when deferred
+              (insert (format " ← %s" (alist-get 'name deferred))))
+            (insert "  " (truncate-string-to-width body 60 nil nil "…") "\n")))
+        (goto-char (point-min))
+        (special-mode))
+      (display-buffer (current-buffer)))))
+
 (defun ksav--refused (answer)
   "The engine's own words when ANSWER is a refusal, or nil when it is not.
 

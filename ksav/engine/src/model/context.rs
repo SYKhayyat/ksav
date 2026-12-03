@@ -1,0 +1,766 @@
+//! The model, written as a ConTeXt (LuaMetaTeX) document (`BACKENDS.md` §9
+//! step 8).
+//!
+//! The writer sets the page, the type and the note series in the document's
+//! own setup lines, and leaves to `ksav-env.tex` only the macros the body
+//! calls. Like the LaTeX writer, it writes every node it can and
+//! `\ksavrefused{what}{why}` for each feature [`super::capability`] says
+//! ConTeXt refuses, which stops the run, or is left out when the document asks
+//! (`\ksavomitrefused`). The emitted source is the standalone export as well.
+//!
+//! # Channels are note series
+//!
+//! As in LaTeX, the default channel is series `A` and each declared channel
+//! the next letter; in ConTeXt the series is `\definenote[ksavnoteA]`, and its
+//! columns (`n=`) and run-in (`paragraph=yes`) are the series' own settings.
+//! A critical channel (its `ראש` leaves out the number) has no unmarked
+//! lemma in ConTeXt's notes: its notes are set as marked notes, the
+//! quotation leading the text, and the report says so.
+//!
+//! # Notes inside notes
+//!
+//! A note's text cannot hold another note's insert. The inner mark is
+//! `\note[ref]`, and its text follows the outermost note as
+//! `\setnotetext[series][ref]{…}`, in the order the marks were written.
+//!
+//! # Regions keep their notes
+//!
+//! As in LaTeX (see [`super::latex`]): a note kept for a region is
+//! `\ksavendnote{series}{bin}{…}` and prints where the region is shown, or
+//! after the body by its placement.
+
+use std::borrow::Cow;
+use std::fmt::Write as _;
+
+use super::capability::{self, support, Feature, Support};
+use super::channels::{title, Channels, Head};
+use super::latex::{font_files, image_file, svg_to_pdf};
+use super::{
+    Args, Block, BlockKind, Call, Document, Engine, Flow, Gap, Inline, ListEntry, ListKind, Mark,
+    Note, Opt, Placement, Unprintable, Value,
+};
+use crate::assets::Assets;
+use crate::DocConfig;
+
+/// The environment every emitted document loads, written beside it.
+pub const KSAV_ENV: &str = include_str!("ksav-env.tex");
+
+/// The file [`font_map`] is written to, which the document reads.
+pub const FONT_MAP: &str = "ksav-fonts.tex";
+
+/// Write a document as a ConTeXt source file.
+#[must_use]
+pub fn emit(doc: &Document) -> String {
+    let channels = Channels::of(&doc.body);
+    let mut out = setup(&doc.setup, &channels);
+    out.push_str("\\starttext\n");
+    let columns = doc.setup.columns.max(1);
+    if columns > 1 {
+        let _ = writeln!(out, "\\startcolumns[n={columns}]");
+    }
+    out.push_str(body_text(&doc.body, &channels, doc.setup.line_numbers).trim_matches('\n'));
+    out.push('\n');
+    if columns > 1 {
+        out.push_str("\\stopcolumns\n");
+    }
+    out.push_str("\\stoptext\n");
+    out
+}
+
+/// The body alone, as it stands between `\starttext` and `\stoptext`. For
+/// tests and for the `emitted` view.
+#[must_use]
+pub fn emit_body(body: &Flow) -> String {
+    let channels = Channels::of(body);
+    body_text(body, &channels, 0)
+}
+
+/// The body, its lines numbered every `step` when it is not 0, then what is
+/// kept for the end.
+fn body_text(body: &Flow, channels: &Channels, step: u32) -> String {
+    let mut w = Writer {
+        out: String::new(),
+        channels,
+        depth: 0,
+        hoisted: Vec::new(),
+        refs: 0,
+    };
+    if step > 0 {
+        let _ = writeln!(w.out, "\\startlinenumbering[step={step}]");
+    }
+    w.flow(body);
+    if step > 0 {
+        w.push("\n\\stoplinenumbering\n");
+    }
+    w.kept_at_end();
+    w.out
+}
+
+/// The setup lines: the environment, the page, the type, and a note series
+/// for each channel.
+fn setup(setup: &DocConfig, channels: &Channels) -> String {
+    let mut p = String::new();
+    p.push_str("% Written by Ksav for ConTeXt (LuaMetaTeX).\n");
+    p.push_str("\\environment ksav-env\n");
+    if setup.unprintable == Unprintable::Omit {
+        p.push_str("\\ksavomitrefused\n");
+    }
+    let _ = writeln!(p, "\\input {FONT_MAP}");
+
+    // Page.
+    match (setup.page_width_cm, setup.page_height_cm) {
+        (Some(w), Some(h)) => {
+            let _ = writeln!(p, "\\definepapersize[ksav][width={w}cm,height={h}cm]");
+            p.push_str("\\setuppapersize[ksav][ksav]\n");
+        }
+        _ => {
+            let paper = paper(&setup.paper);
+            let _ = writeln!(p, "\\setuppapersize[{paper}][{paper}]");
+        }
+    }
+    let m = setup.margin_cm;
+    let inner = setup.margin_inner_cm.unwrap_or(m) + setup.gutter_cm.max(0.0);
+    let footer = if setup.numbering { "2em" } else { "0pt" };
+    let _ = writeln!(
+        p,
+        "\\setuplayout[backspace={inner}cm,cutspace={}cm,topspace={}cm,bottomspace={}cm,\
+         width=middle,height=middle,header=0pt,headerdistance=0pt,footer={footer},footerdistance=0pt]",
+        setup.margin_outer_cm.unwrap_or(m),
+        setup.margin_top_cm.unwrap_or(m),
+        setup.margin_bottom_cm.unwrap_or(m),
+    );
+    let sides = if setup.two_sided {
+        "alternative=doublesided,"
+    } else {
+        ""
+    };
+    let _ = writeln!(p, "\\setuppagenumbering[{sides}location={{footer,middle}}]");
+
+    // Language and direction.
+    if setup.lang == "en" {
+        p.push_str("\\mainlanguage[en]\n");
+    } else {
+        p.push_str("\\mainlanguage[he]\n\\setupdirections[bidi=global,method=three]\n");
+    }
+    let align = match (setup.lang == "en", setup.justify) {
+        (true, true) => "",
+        (true, false) => "raggedright",
+        (false, true) => "r2l",
+        (false, false) => "r2l,raggedleft",
+    };
+    if !align.is_empty() {
+        let _ = writeln!(p, "\\setupalign[{align}]");
+    }
+
+    // Type. Typst's leading is the gap between lines; ConTeXt's line is the
+    // distance between baselines, in points of the body size.
+    let size = setup.size_pt;
+    let _ = writeln!(p, "\\ksavfont{{{}}}{{{size}pt}}", setup.font);
+    let _ = writeln!(
+        p,
+        "\\setupinterlinespace[line={}pt]",
+        round(size * (1.0 + setup.line_spacing_em))
+    );
+    let _ = writeln!(p, "\\setupwhitespace[{}em]", setup.para_spacing_em);
+    if setup.first_line_indent_em > 0.0 {
+        let _ = writeln!(p, "\\setupindenting[yes,{}em]", setup.first_line_indent_em);
+    }
+    if !setup.numbering {
+        p.push_str(
+            "\\setuphead[section,subsection,subsubsection,subsubsubsection,subsubsubsubsection][number=no]\n",
+        );
+    }
+    if setup.hebrew_numbering {
+        p.push_str(
+            "\\settrue\\ksavhebrewnumbers\n\\setupuserpagenumber[numberconversion=ksavhebrew]\n",
+        );
+    }
+    if !setup.title.is_empty() || !setup.author.is_empty() {
+        let _ = writeln!(
+            p,
+            "\\setupinteraction[state=start,title={{{}}},author={{{}}}]",
+            text(&setup.title),
+            text(&setup.author)
+        );
+    }
+
+    // A note series per channel; set right to left before they are defined,
+    // as each series takes its rule when it is made.
+    if setup.lang != "en" {
+        p.push_str("\\ksavrighttoleftnotes\n");
+    }
+    for letter in channels.letters() {
+        let _ = writeln!(p, "\\definenote[ksavnote{letter}]");
+        if setup.hebrew_numbering {
+            let _ = writeln!(
+                p,
+                "\\setupnotation[ksavnote{letter}][numberconversion=ksavhebrew]"
+            );
+        }
+    }
+    for (decl, letter) in &channels.declared {
+        let _ = writeln!(p, "% ערוץ {} = series {letter}", decl.name);
+        let settings = series_settings(&decl.options);
+        if !settings.is_empty() {
+            let _ = writeln!(p, "\\setupnote[ksavnote{letter}][{settings}]");
+        }
+    }
+    p
+}
+
+/// A paper name as ConTeXt names it: `A4`, `B5`, `letter`.
+fn paper(name: &str) -> String {
+    let lower = name.to_ascii_lowercase();
+    match lower.as_str() {
+        "us-letter" | "letter" => "letter".to_owned(),
+        "us-legal" | "legal" => "legal".to_owned(),
+        _ => lower.to_ascii_uppercase(),
+    }
+}
+
+fn round(v: f64) -> f64 {
+    (v * 100.0).round() / 100.0
+}
+
+/// A series' own settings: its `טורים` as columns, and run in as a
+/// paragraph when its `גלישה` lists `רצף`.
+fn series_settings(options: &[Opt]) -> String {
+    let get = |name: &str| options.iter().find(|o| o.name == name).map(|o| &o.value);
+    let mut settings = Vec::new();
+    if let Some(Value::Int(n)) = get("טורים") {
+        if *n > 1 {
+            settings.push(format!("n={n}"));
+        }
+    }
+    let run_in = |v: &Value| matches!(v, Value::Str(s) if s == "רצף");
+    let runs_in = match get("גלישה") {
+        Some(Value::List(moves)) => moves.iter().any(run_in),
+        Some(v) => run_in(v),
+        None => false,
+    };
+    if runs_in {
+        settings.push("paragraph=yes".to_owned());
+    }
+    settings.join(",")
+}
+
+struct Writer<'a> {
+    out: String,
+    channels: &'a Channels,
+    /// How many notes deep the writer is.
+    depth: usize,
+    /// The texts of notes written inside the outermost note, in order, to be
+    /// written after it.
+    hoisted: Vec<String>,
+    /// How many inner notes have been given a reference.
+    refs: usize,
+}
+
+impl Writer<'_> {
+    fn push(&mut self, s: &str) {
+        self.out.push_str(s);
+    }
+
+    fn gap(&mut self, gap: Gap) {
+        match gap {
+            Gap::None => {}
+            Gap::Space => self.push("\n"),
+            Gap::Break => self.push("\n\n"),
+        }
+    }
+
+    /// What no `#הצג_אזור` printed, in the order Typst's `#מסמך` prints it.
+    fn kept_at_end(&mut self) {
+        for place in [
+            Placement::SectionEnd,
+            Placement::DocumentEnd,
+            Placement::File,
+        ] {
+            let regions = self
+                .channels
+                .kept
+                .iter()
+                .filter(|r| {
+                    !self.channels.shown.contains(r) && self.channels.placement(r) == Some(place)
+                })
+                .cloned()
+                .collect::<Vec<_>>();
+            for region in regions {
+                self.push("\n");
+                self.show(&region, None);
+            }
+        }
+    }
+
+    /// Print what is kept for a region: its title, then each channel's notes.
+    /// A region with nothing kept prints nothing, not even its title.
+    fn show(&mut self, region: &str, asked: Option<&Flow>) {
+        let channels = self.channels;
+        let bins = channels.bins_of(region);
+        if bins.is_empty() {
+            return;
+        }
+        if channels.placement(region) == Some(Placement::File) {
+            self.push("\\ksavsheet");
+        }
+        let decl = channels.regions.iter().find(|r| r.name == region);
+        if let Some(head) = asked.or_else(|| decl.and_then(|d| title(&d.options))) {
+            self.push("\\ksavregiontitle{");
+            self.flow(head);
+            self.push("}");
+        }
+        for bin in bins {
+            let _ = write!(self.out, "\\ksavendnotes{{{bin}}}");
+        }
+    }
+
+    fn refused(&mut self, feature: Feature) {
+        let why = match support(Engine::Context, feature) {
+            Support::Refused(why) => why,
+            _ => "",
+        };
+        let _ = write!(
+            self.out,
+            "\\ksavrefused{{{}}}{{{}}}",
+            text(&feature.to_string()),
+            text(why)
+        );
+    }
+
+    /// A command: ConTeXt has no bodies for commands yet, so each refusal
+    /// the capability table reports for the call is written, in its order.
+    fn call(&mut self, c: &Call) {
+        let empty = Args::default();
+        let args = c.args.as_ref().unwrap_or(&empty);
+        let values = args
+            .positional
+            .iter()
+            .chain(args.named.iter().map(|o| &o.value));
+        let own = &self.channels.own.latex;
+        let refused: Vec<Feature> =
+            capability::call_features(c, own, args.positional.len(), !args.named.is_empty())
+                .into_iter()
+                .chain(
+                    values
+                        .filter_map(capability::arg_shape)
+                        .map(Feature::Argument),
+                )
+                .filter(|f| matches!(support(Engine::Context, *f), Support::Refused(_)))
+                .collect();
+        for feature in refused {
+            self.refused(feature);
+        }
+    }
+
+    fn flow(&mut self, flow: &Flow) {
+        for block in &flow.blocks {
+            self.gap(block.gap);
+            self.block(block);
+        }
+        self.gap(flow.tail);
+    }
+
+    fn block(&mut self, block: &Block) {
+        match &block.kind {
+            BlockKind::Paragraph(inlines) => self.inlines(inlines),
+            BlockKind::Heading(h) => {
+                let command = match h.level {
+                    1 => "section",
+                    2 => "subsection",
+                    3 => "subsubsection",
+                    4 => "subsubsubsection",
+                    _ => "subsubsubsubsection",
+                };
+                let _ = write!(self.out, "\\{command}{{");
+                self.inlines(&h.body);
+                self.push("}");
+            }
+            BlockKind::List(list) => {
+                let kind = match list.kind {
+                    ListKind::Bullet => "",
+                    ListKind::Numbered => "[n]",
+                    ListKind::HebrewNumbered => "[hebrewnumerals]",
+                };
+                let _ = writeln!(self.out, "\\startitemize{kind}");
+                for entry in &list.items {
+                    match entry {
+                        ListEntry::Item(item) => {
+                            self.push("\\item ");
+                            self.flow(item);
+                            self.push("\n");
+                        }
+                        ListEntry::Other(inline) => {
+                            self.inlines(std::slice::from_ref(inline));
+                            self.push("\n");
+                        }
+                    }
+                }
+                self.push("\\stopitemize");
+            }
+            // The setup declared it.
+            BlockKind::Channel(d) => {
+                let letter = self.channels.series(Some(&d.name));
+                let _ = writeln!(self.out, "% ערוץ {} = series {letter}", d.name);
+            }
+            BlockKind::Region(_) | BlockKind::Define(_) => {}
+            BlockKind::ShowRegion(show) => {
+                let asked = title(&show.options);
+                self.show(&show.name, asked);
+            }
+            BlockKind::Raw(_) => self.refused(Feature::TypstSource),
+        }
+    }
+
+    /// A note's text, written apart from the text around it.
+    fn note_text(&mut self, note: &Note) -> String {
+        self.depth += 1;
+        let outer = std::mem::take(&mut self.out);
+        self.flow(&note.body);
+        let body = std::mem::replace(&mut self.out, outer);
+        self.depth -= 1;
+        body.trim_matches('\n').to_owned()
+    }
+
+    /// A critical channel's note: its quotation, when the channel heads its
+    /// entries with one, leads the text.
+    fn lemma(head: Option<Head>, note: &Note, body: String) -> String {
+        let quote = note
+            .options
+            .iter()
+            .find_map(|o| match (&*o.name, &o.value) {
+                ("ציטוט", Value::Str(s)) => Some(text(s)),
+                _ => None,
+            });
+        match (head, quote) {
+            (Some(h), Some(q)) if h.quote => format!("\\ksavlemma{{{q}}}{body}"),
+            _ => body,
+        }
+    }
+
+    fn note(&mut self, n: &Note) {
+        let series = self.channels.series(n.channel.as_deref());
+        let head = self.channels.head(n.channel.as_deref());
+        if let Some(region) = self.channels.region_of(n) {
+            // Kept, not inserted, so never hoisted; and a note inside it is a
+            // note in kept text, not in an insert.
+            let bin = self.channels.bin(&region, series);
+            let depth = std::mem::replace(&mut self.depth, 0);
+            let hoisted = std::mem::take(&mut self.hoisted);
+            let outer = std::mem::take(&mut self.out);
+            self.flow(&n.body);
+            for text in std::mem::take(&mut self.hoisted) {
+                self.out.push_str(&text);
+            }
+            let body = std::mem::replace(&mut self.out, outer);
+            self.depth = depth;
+            self.hoisted = hoisted;
+            let _ = write!(
+                self.out,
+                "\\ksavendnote{{{series}}}{{{bin}}}{{{}}}",
+                body.trim_matches('\n')
+            );
+        } else if self.depth == 0 {
+            let body = self.note_text(n);
+            let body = Self::lemma(head, n, body);
+            let _ = write!(self.out, "\\ksavnote{series}{{{body}}}");
+            for text in std::mem::take(&mut self.hoisted) {
+                self.push(&text);
+            }
+        } else {
+            self.refs += 1;
+            let reference = format!("ksavinner{}", self.refs);
+            let _ = write!(self.out, "\\note[{reference}]");
+            // Reserve the slot first, so a note inside this one follows it.
+            let slot = self.hoisted.len();
+            self.hoisted.push(String::new());
+            let body = self.note_text(n);
+            let body = Self::lemma(head, n, body);
+            self.hoisted[slot] = format!("\\setnotetext[ksavnote{series}][{reference}]{{{body}}}");
+        }
+    }
+
+    fn inlines(&mut self, inlines: &[Inline]) {
+        for (i, inline) in inlines.iter().enumerate() {
+            match inline {
+                Inline::Text(t) => self.push(&text(t)),
+                Inline::Space => self.push(" "),
+                Inline::Quote { double } => {
+                    let opens = i == 0
+                        || match &inlines[i - 1] {
+                            Inline::Space => true,
+                            Inline::Text(t) => t.ends_with(['(', '[', '{', ' ']),
+                            _ => false,
+                        };
+                    self.push(match (double, opens) {
+                        (true, true) => "\\ksavlqq{}",
+                        (true, false) => "\\ksavrqq{}",
+                        (false, true) => "\\ksavlq{}",
+                        (false, false) => "\\ksavrq{}",
+                    });
+                }
+                Inline::Comment(c) => {
+                    for line in c.source.lines() {
+                        self.push("%");
+                        self.push(line);
+                        self.push("\n");
+                    }
+                }
+                Inline::Marked(m) => {
+                    let (open, close) = match m.mark {
+                        Mark::Bold | Mark::Strong => ("{\\bf ", "}"),
+                        Mark::Italic => ("{\\sl ", "}"),
+                        Mark::Emphasis => ("\\emph{", "}"),
+                        Mark::Underline => ("\\underbar{", "}"),
+                        Mark::Strike => ("\\overstrike{", "}"),
+                        Mark::Highlight => ("\\ksavhighlight{", "}"),
+                        Mark::Superscript => ("\\high{", "}"),
+                        Mark::Subscript => ("\\low{", "}"),
+                        Mark::SmallCaps => ("{\\sc ", "}"),
+                    };
+                    self.push(open);
+                    self.inlines(&m.body);
+                    self.push(close);
+                }
+                Inline::Note(n) => self.note(n),
+                Inline::Anchor(a) => {
+                    let _ = write!(self.out, "\\ksavanchor{{{}}}", label(&a.name));
+                }
+                Inline::Reference(r) => {
+                    let _ = write!(self.out, "\\ksavref{{{}}}", label(&r.name));
+                }
+                Inline::Image(image) => {
+                    let _ = write!(self.out, "\\ksavimage{{{}}}", image_file(&image.asset));
+                }
+                Inline::Foreign(f) if f.engine == Engine::Context => self.push(&f.source),
+                Inline::Foreign(f) => self.refused(Feature::Foreign(f.engine)),
+                Inline::Call(c) => self.call(c),
+                Inline::Raw(_) => self.refused(Feature::TypstSource),
+            }
+        }
+    }
+}
+
+/// Characters as they print, written so ConTeXt prints them: its specials,
+/// `|` among them, as the letters ConTeXt names. Ligatures need nothing: the
+/// `ksav` font feature turns them off.
+#[must_use]
+pub fn text(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '\\' => out.push_str("\\letterbackslash{}"),
+            '{' => out.push_str("\\letterleftbrace{}"),
+            '}' => out.push_str("\\letterrightbrace{}"),
+            '#' => out.push_str("\\letterhash{}"),
+            '$' => out.push_str("\\letterdollar{}"),
+            '%' => out.push_str("\\letterpercent{}"),
+            '&' => out.push_str("\\letterampersand{}"),
+            '_' => out.push_str("\\letterunderscore{}"),
+            '~' => out.push_str("\\lettertilde{}"),
+            '^' => out.push_str("\\letterhat{}"),
+            '|' => out.push_str("\\letterbar{}"),
+            '\u{a0}' => out.push('~'),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// A name as a reference key: `ksav-` and the name, with what ConTeXt reads
+/// in a reference (a prefix's `:`, a list's `,`, the brackets) replaced.
+fn label(name: &str) -> String {
+    let mut key = String::from("ksav-");
+    for c in name.chars() {
+        key.push(
+            if matches!(
+                c,
+                '{' | '}' | '[' | ']' | '\\' | '#' | '%' | ',' | ':' | '|'
+            ) {
+                '_'
+            } else {
+                c
+            },
+        );
+    }
+    key
+}
+
+/// The features this document uses that ConTeXt refuses.
+#[must_use]
+pub fn refusals(doc: &Document) -> Vec<capability::Gap> {
+    capability::Report::of(&doc.body, Engine::Context)
+        .refused()
+        .cloned()
+        .collect()
+}
+
+/// Each family's faces as a typescript by file, and the family's name mapped
+/// to it, which `\ksavfont` reads. By file, as for LaTeX: a family looked up
+/// by name would need ConTeXt's font database to index the job directory.
+#[must_use]
+pub fn font_map(files: &[(String, &[u8])]) -> String {
+    use typst::text::{FontInfo, FontStyle};
+    let mut families: std::collections::BTreeMap<String, [Option<(u16, &str)>; 4]> =
+        Default::default();
+    for (name, bytes) in files {
+        let Some(info) = FontInfo::iter(bytes).next() else {
+            continue;
+        };
+        let weight = info.variant.weight.to_number();
+        let bold = weight >= 600;
+        let italic = info.variant.style != FontStyle::Normal;
+        let slot = usize::from(bold) + 2 * usize::from(italic);
+        let distance = weight.abs_diff(if bold { 700 } else { 400 });
+        let faces = families.entry(info.family).or_default();
+        if faces[slot].is_none_or(|(d, _)| distance < d) {
+            faces[slot] = Some((distance, name));
+        }
+    }
+    let mut out =
+        String::from("% Written by Ksav: each font family the document can name, by file.\n");
+    let mut index = 0;
+    for (family, faces) in &families {
+        if family.contains(['\\', '{', '}', '%', '#', '[', ']']) {
+            continue;
+        }
+        let Some((_, upright)) = faces[0] else {
+            continue;
+        };
+        let bold = faces[1].map_or(upright, |(_, f)| f);
+        let italic = faces[2].map(|(_, f)| f);
+        let bold_italic = faces[3].map(|(_, f)| f);
+        let face = format!("ksavface{index}");
+        index += 1;
+        let _ = writeln!(out, "\\starttypescript[serif][{face}]");
+        let _ = writeln!(
+            out,
+            "  \\definefontsynonym[Serif][file:{upright}][features=ksav]"
+        );
+        let _ = writeln!(
+            out,
+            "  \\definefontsynonym[SerifBold][file:{bold}][features=ksav]"
+        );
+        match italic {
+            Some(f) => {
+                let _ = writeln!(
+                    out,
+                    "  \\definefontsynonym[SerifItalic][file:{f}][features=ksav]"
+                );
+                let _ = writeln!(
+                    out,
+                    "  \\definefontsynonym[SerifSlanted][file:{f}][features=ksav]"
+                );
+            }
+            None => {
+                out.push_str("  \\definefontsynonym[SerifItalic][Serif]\n");
+                out.push_str("  \\definefontsynonym[SerifSlanted][Serif]\n");
+            }
+        }
+        match bold_italic {
+            Some(f) => {
+                let _ = writeln!(
+                    out,
+                    "  \\definefontsynonym[SerifBoldItalic][file:{f}][features=ksav]"
+                );
+                let _ = writeln!(
+                    out,
+                    "  \\definefontsynonym[SerifBoldSlanted][file:{f}][features=ksav]"
+                );
+            }
+            None => {
+                out.push_str("  \\definefontsynonym[SerifBoldItalic][SerifBold]\n");
+                out.push_str("  \\definefontsynonym[SerifBoldSlanted][SerifBold]\n");
+            }
+        }
+        out.push_str("\\stoptypescript\n");
+        let _ = writeln!(
+            out,
+            "\\definetypeface[{face}][rm][serif][{face}][default][features=ksav]"
+        );
+        let _ = writeln!(
+            out,
+            "\\expandafter\\def\\csname ksavfamily:{family}\\endcsname{{{face}}}"
+        );
+    }
+    out
+}
+
+/// Every file a ConTeXt build reads, under the name it reads it by: what the
+/// job runner writes into its job directory, and what a source export ships.
+#[must_use]
+pub fn source_files<'a>(doc: &Document, assets: &'a Assets) -> Vec<(String, Cow<'a, [u8]>)> {
+    let fonts = font_files(assets);
+    let mut files: Vec<(String, Cow<'a, [u8]>)> = vec![
+        (
+            "document.tex".to_owned(),
+            Cow::Owned(emit(doc).into_bytes()),
+        ),
+        (
+            "ksav-env.tex".to_owned(),
+            Cow::Borrowed(KSAV_ENV.as_bytes()),
+        ),
+        (
+            FONT_MAP.to_owned(),
+            Cow::Owned(font_map(&fonts).into_bytes()),
+        ),
+    ];
+    let faces: Vec<&[u8]> = fonts.iter().map(|(_, bytes)| *bytes).collect();
+    files.extend(
+        fonts
+            .into_iter()
+            .map(|(name, bytes)| (name, Cow::Borrowed(bytes))),
+    );
+    for file in &assets.files {
+        let name = image_file(&file.name);
+        if name.is_empty() {
+            continue;
+        }
+        let svg = std::path::Path::new(&file.name)
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("svg"));
+        let bytes = if svg {
+            svg_to_pdf(&file.bytes, &faces).map_or(Cow::Borrowed(file.bytes.as_slice()), Cow::Owned)
+        } else {
+            Cow::Borrowed(file.bytes.as_slice())
+        };
+        files.push((name, bytes));
+    }
+    files
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn specials_are_letters() {
+        assert_eq!(text("a|b_c"), "a\\letterbar{}b\\letterunderscore{}c");
+        assert_eq!(text("--"), "--");
+    }
+
+    #[test]
+    fn a_label_holds_no_reference_syntax() {
+        assert_eq!(label("a:b[c]"), "ksav-a_b_c_");
+    }
+
+    #[test]
+    fn papers_are_contexts_names() {
+        assert_eq!(paper("a4"), "A4");
+        assert_eq!(paper("us-letter"), "letter");
+    }
+
+    #[test]
+    fn a_channel_takes_its_columns_and_run_in() {
+        let opts = vec![
+            Opt {
+                name: "טורים".into(),
+                value: Value::Int(4),
+            },
+            Opt {
+                name: "גלישה".into(),
+                value: Value::Str("רצף".into()),
+            },
+        ];
+        assert_eq!(series_settings(&opts), "n=4,paragraph=yes");
+    }
+}

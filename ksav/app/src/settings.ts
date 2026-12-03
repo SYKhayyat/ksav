@@ -783,6 +783,7 @@ export const PAGE_FIELDS = [
   "para_spacing_em",
   "first_line_indent_em",
   "columns",
+  "line_numbers",
   "paper",
   // A page size in centimetres, for the sizes no standard names — a sefer is
   // routinely printed at 17×24 or 20×27, and the only answer used to be the
@@ -828,6 +829,11 @@ export const PAGE_FIELDS = [
   "keywords",
   "pdf_standard",
   "pdf_tagged",
+  // Which engine prints the sefer, and what it does with what that engine
+  // cannot print (BACKENDS.md Q1, Q2): facts about the document, so a sefer set
+  // for LaTeX opens set for LaTeX on any machine.
+  "engine",
+  "unprintable",
   "prevent_orphans",
   // One page, as tall as the sefer is. A property of *the document* and not of
   // the preview: the same sefer printed is the one exported, and a mode that

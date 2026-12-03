@@ -23,6 +23,7 @@ import { SERVICE, SERVICE_PATH, type GitOp, type ServiceName } from "./services.
 import { isOp } from "./git";
 import type {
   AssembledSource,
+  BuildResult,
   AssembleOpts,
   Arrival,
   Backend,
@@ -34,6 +35,8 @@ import type {
   CompileResult,
   DocConfig,
   GitAnswer,
+  TexAction,
+  TexStatus,
   Dictionary,
   KeptDictionary,
   Linkified,
@@ -59,6 +62,7 @@ import type {
 } from "./api";
 import { NO_ASSETS, type RequestAssets } from "./api";
 import { hydrateScan, type ScanWire } from "./spans";
+import type { NotesAnswer, NotesRequest } from "./noteindex";
 import { CompileCache } from "./compilecache";
 import { tokenFromPage, tokenHeader } from "./served";
 import { compileDeadlineMs } from "./compiletime";
@@ -251,6 +255,12 @@ abstract class ServiceClient {
     }
   }
 
+  /** The export by the document's own engine. No timeout: a LuaLaTeX build of
+   *  a sefer takes as long as it takes, and a new build stops the old one. */
+  async build(body: string, cfg: DocConfig, assets = NO_ASSETS, format: "pdf" | "source" = "pdf"): Promise<BuildResult> {
+    return this.ask("build", { body, ...cfg, ...assets, format });
+  }
+
   /** No timeout anywhere below: none of these lays a document out. */
   async assemble(
     body: string,
@@ -295,6 +305,10 @@ abstract class ServiceClient {
     return { ...result, scan };
   }
 
+  async notes(req: NotesRequest): Promise<NotesAnswer> {
+    return this.ask<NotesAnswer>("notes", req);
+  }
+
   /**
    * The registry, read out of the object that carries it.
    *
@@ -334,6 +348,10 @@ abstract class ServiceClient {
       return { ok: false, error: `unknown git operation: ${op}` } as GitAnswer;
     }
     return this.ask("git", { op, path, ...extra });
+  }
+
+  async tex(action: TexAction): Promise<TexStatus> {
+    return this.ask("tex", { do: action });
   }
 
   async inbox(took: string[] = []): Promise<Arrival[]> {

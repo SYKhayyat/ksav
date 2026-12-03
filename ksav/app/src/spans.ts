@@ -775,46 +775,51 @@ function lexCore(
       }
     }
 
-    if (ctx === "content") {
-      // ---- raw, where nothing is a command ----
-      //
-      // A run of backticks opens a raw block and the next run of the same length
-      // closes it, and everything between is *literal text* — that is Typst's
-      // rule, and this scanner did not have it. So `` `#הדגשה[x]` `` was read as
-      // a call: coloured as one, folded as one, offered completions as one,
-      // counted by the notes pane when the sample happened to contain `#הערה`,
-      // and converted by the Markdown and Org exporters into emphasis a reader
-      // never asked for. Every one of those is a document that shows its own
-      // documentation wrong.
-      //
-      // Skipped the way a comment is skipped — by moving `i` past it — so no
-      // head, delimiter or group inside it exists to be filtered out later. The
-      // region is recorded separately rather than added to `comments`, because a
-      // code sample **prints**: `plainText` must keep it, and colouring it as a
-      // comment would grey out the one thing the writer put there to be read.
-      if (c === 0x60 /* ` */) {
-        let run = 1;
-        while (text.charCodeAt(i + run) === 0x60) run++;
-        const fence = "`".repeat(run);
-        // The closer is a run of *exactly* this length: in ```` ```…``` ```` a
-        // stray double backtick inside is not the end.
-        let end = -1;
-        for (let at = text.indexOf(fence, i + run); at >= 0; at = text.indexOf(fence, at + 1)) {
-          if (text.charCodeAt(at + run) === 0x60) continue;
-          end = at + run;
-          break;
-        }
-        if (end < 0) {
-          // Unterminated, and it runs to the end of the document — which is what
-          // Typst does with it too, so the editor and the compiler agree about
-          // where the writer's mistake begins.
-          raws.push({ from: i, to: n, unterminated: true });
-          break;
-        }
-        raws.push({ from: i, to: end });
-        i = end - 1;
-        continue;
+    // ---- raw, where nothing is a command ----
+    //
+    // A run of backticks opens a raw block and the next run of the same length
+    // closes it, and everything between is *literal text* — that is Typst's
+    // rule, and this scanner did not have it. So `` `#הדגשה[x]` `` was read as
+    // a call: coloured as one, folded as one, offered completions as one,
+    // counted by the notes pane when the sample happened to contain `#הערה`,
+    // and converted by the Markdown and Org exporters into emphasis a reader
+    // never asked for. Every one of those is a document that shows its own
+    // documentation wrong.
+    //
+    // Skipped the way a comment is skipped — by moving `i` past it — so no
+    // head, delimiter or group inside it exists to be filtered out later. The
+    // region is recorded separately rather than added to `comments`, because a
+    // code sample **prints**: `plainText` must keep it, and colouring it as a
+    // comment would grey out the one thing the writer put there to be read.
+    //
+    // In both contexts: a raw block is an expression too, so
+    // `#לטך(```latex …```)` holds one in code, and a `)` or `"` inside it is
+    // as inert there as a `]` is in content.
+    if (c === 0x60 /* ` */) {
+      let run = 1;
+      while (text.charCodeAt(i + run) === 0x60) run++;
+      const fence = "`".repeat(run);
+      // The closer is a run of *exactly* this length: in ```` ```…``` ```` a
+      // stray double backtick inside is not the end.
+      let end = -1;
+      for (let at = text.indexOf(fence, i + run); at >= 0; at = text.indexOf(fence, at + 1)) {
+        if (text.charCodeAt(at + run) === 0x60) continue;
+        end = at + run;
+        break;
       }
+      if (end < 0) {
+        // Unterminated, and it runs to the end of the document — which is what
+        // Typst does with it too, so the editor and the compiler agree about
+        // where the writer's mistake begins.
+        raws.push({ from: i, to: n, unterminated: true });
+        break;
+      }
+      raws.push({ from: i, to: end });
+      i = end - 1;
+      continue;
+    }
+
+    if (ctx === "content") {
       // A backslash escapes the character after it, so `\]` is a literal `]` and
       // not a closer. `headings.ts` and `lists.ts` knew this; the other eight did
       // not, which is why the same document had two different shapes.

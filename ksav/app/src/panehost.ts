@@ -291,12 +291,17 @@ function renderLeaf(pane: panes.Leaf, held: Map<string, EditorState>): HTMLEleme
       ]),
     );
     wirePreviewClicks(host);
+  } else if (panes.drawn(pane) === "emitted") {
+    // Filled once on screen, like the lists below: `emitted.fillEmittedPanes`.
+    host.classList.add("emitted-host");
+  } else {
     // A preview that was already open keeps the pages it has drawn. The old
     // host is still in the document here — this tree is built detached — and
     // only a preview with no old host draws anything. See `carryPages`.
     const was = document.getElementById(host.id);
     if (was && was !== host) carryPages(was, host);
-  } else {
+    // The outline and the notes list, as panes rather than as drawers over the
+    // document. The list itself is the same list, drawn into every home it has.
     // The outline and the notes list, as panes rather than as drawers over the
     // document. The list itself is the same list, drawn into every home it has.
     //

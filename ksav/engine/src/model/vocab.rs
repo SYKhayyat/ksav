@@ -11,7 +11,7 @@ use std::sync::OnceLock;
 
 use typst::syntax::ast;
 
-use super::{ListKind, Mark, Placement};
+use super::{Engine, ListKind, Mark, Placement};
 
 /// What a command lowers to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,6 +28,12 @@ pub enum Entry {
     Anchor,
     Reference,
     Image,
+    /// An escape block: that engine's source, verbatim.
+    Foreign(Engine),
+    /// Any other function the prelude defines for documents (the palette's
+    /// `crate::commands::COMMANDS` and the rest, such as `#הגדרה` or
+    /// `#מראה_מקומות`): a [`super::Call`].
+    Call,
 }
 
 /// Every command the model types, by its Hebrew name.
@@ -57,6 +63,8 @@ pub const COMMANDS: &[(&str, Entry)] = &[
     ("סמן", Entry::Anchor),
     ("הפניה", Entry::Reference),
     ("תמונה", Entry::Image),
+    ("לטך", Entry::Foreign(Engine::Latex)),
+    ("קונטקסט", Entry::Foreign(Engine::Context)),
 ];
 
 /// The heading command that takes its level as an argument.
@@ -77,10 +85,37 @@ impl Mark {
     /// The command that writes this mark.
     #[must_use]
     pub fn command(self) -> &'static str {
+        match self {
+            Mark::Strong => "strong",
+            Mark::Emphasis => "emph",
+            _ => COMMANDS
+                .iter()
+                .find(|(_, e)| *e == Entry::Mark(self))
+                .map_or("", |(name, _)| name),
+        }
+    }
+
+    /// The markup delimiter a mark is written with, for the two that Typst's
+    /// own markup writes.
+    #[must_use]
+    pub fn delimiter(self) -> Option<char> {
+        match self {
+            Mark::Strong => Some('*'),
+            Mark::Emphasis => Some('_'),
+            _ => None,
+        }
+    }
+}
+
+impl Engine {
+    /// The escape-block command for this engine's source, if it has one.
+    /// Typst has none: Typst in a body is the body.
+    #[must_use]
+    pub fn command(self) -> Option<&'static str> {
         COMMANDS
             .iter()
-            .find(|(_, e)| *e == Entry::Mark(self))
-            .map_or("", |(name, _)| name)
+            .find(|(_, e)| *e == Entry::Foreign(self))
+            .map(|(name, _)| *name)
     }
 }
 
@@ -154,12 +189,29 @@ pub fn spelled(name: &str) -> Option<Spelled> {
         Some((hebrew, wrapped)) => (hebrew.as_str(), *wrapped),
         None => (name, false),
     };
-    COMMANDS
+    let typed = COMMANDS
         .iter()
         .find(|(known, _)| *known == hebrew)
-        .map(|(known, entry)| Spelled {
-            hebrew: known,
-            entry: *entry,
+        .map(|(known, entry)| (*known, *entry));
+    let called = || {
+        tables()
+            .functions
+            .get(hebrew)
+            .map(|known| (known.as_str(), Entry::Call))
+    };
+    // Typst's own functions for its `*` and `_` markup.
+    let builtin = || {
+        [Mark::Strong, Mark::Emphasis]
+            .into_iter()
+            .find(|m| m.command() == hebrew)
+            .map(|m| (m.command(), Entry::Mark(m)))
+    };
+    typed
+        .or_else(called)
+        .or_else(builtin)
+        .map(|(hebrew, entry)| Spelled {
+            hebrew,
+            entry,
             renames,
         })
 }
@@ -197,6 +249,9 @@ struct Tables {
     extra: HashMap<String, HashMap<String, String>>,
     /// `_en_values`: English value -> Hebrew value.
     values: HashMap<String, String>,
+    /// Every function the prelude defines for documents to call: each
+    /// top-level `#let name(…)` whose name does not start with `_`.
+    functions: std::collections::HashSet<String>,
 }
 
 fn tables() -> &'static Tables {
@@ -224,8 +279,48 @@ fn tables() -> &'static Tables {
             params,
             extra,
             values: english_values(),
+            functions: prelude_functions(),
         }
     })
+}
+
+/// The prelude's public commands, read off its own parse: every function,
+/// and every value that is not plain data, such as `#let קו_מפריד = context
+/// {…}`, which a document writes bare.
+fn prelude_functions() -> std::collections::HashSet<String> {
+    let root = crate::lang::prelude::prelude_source().root();
+    let Some(markup) = root.cast::<ast::Markup>() else {
+        return std::collections::HashSet::new();
+    };
+    markup
+        .exprs()
+        .filter_map(|expr| match expr {
+            ast::Expr::LetBinding(binding) => match binding.kind() {
+                ast::LetBindingKind::Closure(name) => Some(name.as_str().to_string()),
+                ast::LetBindingKind::Normal(ast::Pattern::Normal(ast::Expr::Ident(name)))
+                    if !binding.init().is_some_and(|init| {
+                        matches!(
+                            init,
+                            ast::Expr::Dict(_)
+                                | ast::Expr::Array(_)
+                                | ast::Expr::Str(_)
+                                | ast::Expr::Int(_)
+                                | ast::Expr::Float(_)
+                                | ast::Expr::Bool(_)
+                                | ast::Expr::None(_)
+                                | ast::Expr::Auto(_)
+                                | ast::Expr::Numeric(_)
+                        )
+                    }) =>
+                {
+                    Some(name.as_str().to_string())
+                }
+                _ => None,
+            },
+            _ => None,
+        })
+        .filter(|name| !name.starts_with('_'))
+        .collect()
 }
 
 /// `#let _en_values = (…)`, read off the prelude's own parse.

@@ -15,12 +15,14 @@
 export const SERVICE_PATHS = [
   "/compile",
   "/assemble",
+  "/build",
   "/jump",
   "/reveal",
   "/places",
   "/spell",
   "/suggest",
   "/scan",
+  "/notes",
   "/commands",
   "/templates",
   "/sefarim",
@@ -31,4 +33,5 @@ export const SERVICE_PATHS = [
   "/clipboard-source",
   "/saved-here",
   "/git",
+  "/tex",
 ];

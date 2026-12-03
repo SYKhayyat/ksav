@@ -47,6 +47,7 @@ import { voidAction } from "./asyncaction";
 import * as runtime from "./runtime";
 import { pickFile } from "./dom";
 import { togglePanel, closePanel } from "./panels";
+import { texPanel } from "./texpanel";
 
 // # The wiring
 //
@@ -645,6 +646,7 @@ export function buildSettingsDrawer(): HTMLElement {
     numberRow("paraSpacing", "para_spacing_em", 0, 3, 0.1),
     numberRow("firstIndent", "first_line_indent_em", 0, 4, 0.25),
     numberRow("columns", "columns", 1, 3, 1),
+    numberRow("lineNumbers", "line_numbers", 0, 20, 1),
     textRow("headerText", "header", ""),
     textRow("footerText", "footer", ""),
     // > *"Header and footer content lives in the settings drawer, which makes
@@ -701,6 +703,18 @@ export function buildSettingsDrawer(): HTMLElement {
     textRow("headerEven", "header_even", ""),
     textRow("footerOdd", "footer_odd", ""),
     textRow("footerEven", "footer_even", ""),
+    el("h3", { style: "margin-top:18px" }, [t("engineTitle")]),
+    selectRow("engine", "engine", [
+      ["typst", "Typst"],
+      ["latex", "LuaLaTeX"],
+      ["context", "ConTeXt"],
+    ]),
+    selectRow("unprintable", "unprintable", [
+      ["stop", t("unprintable.stop")],
+      ["omit", t("unprintable.omit")],
+    ]),
+    el("div", { class: "set-note" }, [t("engineNote")]),
+    texPanel(),
     el("h3", { style: "margin-top:18px" }, [t("pdfTitle")]),
     textRow("docTitle", "title", ""),
     textRow("docAuthor", "author", ""),

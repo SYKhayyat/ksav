@@ -203,7 +203,7 @@ pub(crate) fn show_rule_with(body: &str, cfg: &DocConfig, band_of: Option<&str>)
          מניעת_יתומים: {orphans}, רציף: {continuous}, \
          כרך_נפרד: {separate_volume}, \
          יישור: {justify}, ריווח_שורות: {leading}em, ריווח_פסקאות: {para}em, \
-         הזחה_ראשונה: {indent}em, טורים: {columns}, אזור_הערות: {region}, \
+         הזחה_ראשונה: {indent}em, טורים: {columns}, מספור_שורות: {lines}, אזור_הערות: {region}, \
          זרם_גוף: {band})",
         font = typst_str(&cfg.font),
         size = cfg.size_pt,
@@ -257,6 +257,10 @@ pub(crate) fn show_rule_with(body: &str, cfg: &DocConfig, band_of: Option<&str>)
         para = cfg.para_spacing_em,
         indent = cfg.first_line_indent_em,
         columns = columns,
+        lines = match cfg.line_numbers {
+            0 => "false".to_string(),
+            n => n.to_string(),
+        },
         // The sheet is handed in because a `%` region height is a percentage of
         // it, and Rust is the half of this that has to turn the writer's `15%`
         // into the centimetres it takes off the bottom margin.

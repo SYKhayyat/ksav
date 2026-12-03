@@ -1,0 +1,100 @@
+\documentclass{article}
+\usepackage[a4paper,top=2.5cm,bottom=2.5cm,inner=2.5cm,outer=2.5cm]{geometry}
+\usepackage[series={A,B,C}]{ksav}
+\ksavsetup{lang=,font={Frank Ruhl Hofshi},size=12pt,leading=0.75em,parskip=1.2em,indent=0em,justify=true,hebrewnumbering=false,numbering=true,columns=1}
+\ksavlook{ציון}{גודל={0.85em},צבע={{gray}{0.373}},סוגריים=true}
+\ksavlook{גמרא}{סגנון={italic}}
+\ksavlook{דיבור_המתחיל}{משקל={bold}}
+\ksavlook{פסוק}{סגנון={italic}}
+\ksavlook{ציון_מקור}{סגנון={italic}}
+\ksavlook{מראה_מקום}{גודל={0.92em}}
+\ksavlook{סעיף}{משקל={bold}}
+\ksavlook{אות}{משקל={bold}}
+\ksavlook{הערת_צד}{גוון={{HTML}{EFF6FF}},קו={{HTML}{2563EB}},מרווח={12bp},רדיוס={6bp},רוחב={1\linewidth}}
+\ksavlook{אזהרה}{גוון={{HTML}{FEF2F2}},קו={{HTML}{DC2626}},מרווח={12bp},רדיוס={6bp},רוחב={1\linewidth}}
+\ksavlook{הצלחה}{גוון={{HTML}{F0FDF4}},קו={{HTML}{16A34A}},מרווח={12bp},רדיוס={6bp},רוחב={1\linewidth}}
+\ksavlook{תיבה}{מסגרת={0.75bp},מסגרת_צבע={{gray}{0.588}},מרווח={12bp},רדיוס={6bp},רוחב={1\linewidth}}
+\ksavlook{שער}{גודל={2em},משקל={bold},יישור={center}}
+\ksavlook{תת_שער}{גודל={1.2em},צבע={{gray}{0.431}},יישור={center}}
+\ksavlook{מקור}{גודל={0.85em},סגנון={italic},צבע={{gray}{0.353}}}
+\ksavlook{הוספה}{צבע={{HTML}{15803D}},קו_תחתון=true}
+\ksavlook{מחיקה}{צבע={{HTML}{B91C1C}},קו_חוצה=true}
+\ksavlook{הערת_עורך}{צבע={{HTML}{B45309}}}
+\ksavlook{קו_מפריד}{עובי={0.5bp},צבע={{gray}{0.706}},רוחב={1\linewidth}}
+\ksavchannel{B}{ביאור}{foot}{normal}{familiar}
+\ksavchannel{C}{שער}{end}{normal}{familiar}
+\begin{document}
+%// The document `tests/model.rs` reads into the model and writes back.
+ %// Every construct the model types is here, in both spellings, and so are a few
+ %// it does not type, so that what is kept verbatim is exercised beside what is not.
+
+% ערוץ ביאור = series B
+
+% ערוץ שער = series C
+
+
+\ksavrefused{Typst source}{Typst source the model could not read as a Ksav command}
+
+\section{פתיחה לספר \ksavrefused{Typst source}{Typst source the model could not read as a Ksav command}}
+
+בראשית ברא אלקים את השמים ואת הארץ\footnoteA{עיין רש\ksavrqq{}י על אתר, שכתב \textbf{אין המקרא הזה אומר אלא דרשני}\footnoteAmark{}.}\footnoteAtext{והוא מבראשית רבה, ועיין עוד \textsl{שם} באריכות.}, והארץ היתה תהו ובהו וחשך על פני תהום. \ksavlqq{}ויאמר אלקים יהי אור\ksavrqq{} – ויהי אור, וירא אלקים את האור כי טוב\footnoteB{ביאור העניין: שהאור הראשון נגנז לצדיקים\ksavendnote{C}{C1}{חגיגה יב עמוד א, ועיין במה שכתב הרמב\ksavrqq{}ן.} לעתיד לבוא.}.
+
+%// הערה לעצמי: לבדוק את הציטוט לפני הדפוס
+ ויבדל אלקים בין האור ובין החשך, ויקרא אלקים לאור יום ולחשך קרא לילה %/* בלי פסיק */
+ ויהי ערב ויהי בקר יום אחד. היסוד הראשון \ksavanchor{ksav:יסוד} הוא שהבריאה \underLine{יש מאין}, ולא \strikeThrough{יש מיש}, ועל כך נאמר \highLight{בראשית ברא}. העיקר הוא הסעיף \#1 ולא סעיף *2*, והמחיר 5\$ בלבד.
+
+\subsection{The English half}
+
+A document is \textbf{Hebrew-first}, not \textsl{Hebrew-only}: the same commands have \underLine{English names}, and \strikeThrough{nothing} changes on the page. Water is H\textsubscript{2}O and the area is r\textsuperscript{2}, while \textsc{small capitals} and a \highLight{highlight} are marks like any other. See anchor \ksavref{ksav:יסוד} above, which is the same place \ksavref{ksav:יסוד} names. It\ksavrq{}s the writer\ksavrq{}s \ksavlqq{}own\ksavrqq{} text – quoted, dashed… and left alone.
+
+\subsubsection{רשימות}
+
+\begin{itemize}
+\item הפריט הראשון, ובו \textbf{הדגשה}
+\item הפריט השני\footnoteA{הערה בתוך פריט.}, ובתוכו רשימה:
+
+\begin{enumerate}
+\item first inner
+\item second inner
+\end{enumerate}
+
+\item הפריט השלישי
+\end{itemize}
+
+\begin{ksavhebrewenumerate}
+\item אחת
+\item שתים
+\item שלוש
+\end{ksavhebrewenumerate}
+
+\subsection{תמונה ומקורות}
+
+\ksavimage{diagram.pdf}
+
+וזה ביאור הציור\ksavendnote{A}{A0}{מורה נבוכים חלק ב פרק ל.}: שהעיגול הוא הרקיע והריבוע הוא הארץ\ksavendnote{A}{A0}{אבן עזרא בראשית א, ב.}. וכאן דברים שהמודל אינו מכיר ושומר כלשונם: \textbf{חזק}, נוסחה \ksavrefused{Typst source}{Typst source the model could not read as a Ksav command}, וקו מפריד.
+
+\ksavcall{קו_מפריד}[]
+
+\ksavrefused{Typst source}{Typst source the model could not read as a Ksav command}
+\ksavrefused{Typst source}{Typst source the model could not read as a Ksav command}
+
+\section{גוף הספר}
+
+ויאמר אלקים יהי רקיע בתוך המים ויהי מבדיל בין מים למים. ויעש אלקים את הרקיע ויבדל בין המים אשר מתחת לרקיע ובין המים אשר מעל לרקיע ויהי כן\footnoteB{הרקיע הוא המבדיל, ולא המים עצמם.}. ויקרא אלקים לרקיע שמים ויהי ערב ויהי בקר יום שני. ויאמר אלקים יקוו המים מתחת השמים אל מקום אחד ותראה היבשה ויהי כן. ויקרא אלקים ליבשה ארץ ולמקוה המים קרא ימים וירא אלקים כי טוב.
+
+ויאמר אלקים תדשא הארץ דשא עשב מזריע זרע עץ פרי עשה פרי למינו אשר זרעו בו על הארץ ויהי כן\footnoteA{עיין חולין ס עמוד א, שנשאו דשאים קל וחומר בעצמן.}. ותוצא הארץ דשא עשב מזריע זרע למינהו ועץ עשה פרי אשר זרעו בו למינהו וירא אלקים כי טוב. ויהי ערב ויהי בקר יום שלישי.
+
+ויאמר אלקים יהי מארת ברקיע השמים להבדיל בין היום ובין הלילה והיו לאתת ולמועדים ולימים ושנים. והיו למאורת ברקיע השמים להאיר על הארץ ויהי כן. ויעש אלקים את שני המארת הגדלים את המאור הגדל לממשלת היום ואת המאור הקטן לממשלת הלילה ואת הכוכבים\footnoteB{שני המאורות נבראו שווים, ונתמעטה הלבנה\ksavendnote{C}{C1}{חולין ס עמוד ב.}.}. ויתן אתם אלקים ברקיע השמים להאיר על הארץ, ולמשל ביום ובלילה ולהבדיל בין האור ובין החשך וירא אלקים כי טוב.
+
+\subsection{A second English section}
+
+And God said, Let the waters bring forth abundantly the moving creature that hath life, and fowl that may fly above the earth in the open firmament of heaven\footnoteA{A footnote written with the English command, in an English paragraph inside a right-to-left book.}. And God created great whales, and every living creature that moveth, which the waters brought forth abundantly, after their kind, and every winged fowl after his kind: and God saw that it was good. And God blessed them, saying, Be fruitful, and multiply, and fill the waters in the seas, and let fowl multiply in the earth.
+
+ויאמר אלקים תוצא הארץ נפש חיה למינה בהמה ורמש וחיתו ארץ למינה ויהי כן. ויעש אלקים את חית הארץ למינה ואת הבהמה למינה ואת כל רמש האדמה למינהו וירא אלקים כי טוב. ויאמר אלקים נעשה אדם בצלמנו כדמותנו\footnoteA{עיין רש\ksavrqq{}י, שנמלך בפמליא שלו.}, וירדו בדגת הים ובעוף השמים ובבהמה ובכל הארץ ובכל הרמש הרמש על הארץ. ויברא אלקים את האדם בצלמו בצלם אלקים ברא אתו זכר ונקבה ברא אתם.
+
+ויברך אתם אלקים ויאמר להם אלקים פרו ורבו ומלאו את הארץ וכבשה, ורדו בדגת הים ובעוף השמים ובכל חיה הרמשת על הארץ. ויאמר אלקים הנה נתתי לכם את כל עשב זרע זרע אשר על פני כל הארץ ואת כל העץ אשר בו פרי עץ זרע זרע לכם יהיה לאכלה\footnoteB{לא הותר לאדם הראשון בשר לאכילה.}. ולכל חית הארץ ולכל עוף השמים ולכל רומש על הארץ אשר בו נפש חיה את כל ירק עשב לאכלה ויהי כן. וירא אלקים את כל אשר עשה והנה טוב מאד ויהי ערב ויהי בקר יום הששי.
+
+\ksavregiontitle{מראי \textbf{מקומות}}\ksavendnotes{A0}
+
+\ksavendnotes{C1}
+\end{document}

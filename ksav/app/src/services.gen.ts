@@ -9,7 +9,7 @@
 // service reaches all four builds by being added once, in Rust.
 
 /** Every service the engine can be asked for. A typo here is a `tsc` error. */
-export type ServiceName = "compile" | "assemble" | "jump" | "reveal" | "places" | "spell" | "suggest" | "scan" | "commands" | "templates" | "sefarim" | "inbox" | "mekoros" | "linkify" | "refresh" | "clipboard-source" | "saved-here" | "git";
+export type ServiceName = "compile" | "assemble" | "build" | "jump" | "reveal" | "places" | "spell" | "suggest" | "scan" | "notes" | "commands" | "templates" | "sefarim" | "inbox" | "mekoros" | "linkify" | "refresh" | "clipboard-source" | "saved-here" | "git" | "tex";
 
 export interface ServiceDef {
   readonly name: ServiceName;
@@ -26,12 +26,14 @@ export interface ServiceDef {
 export const SERVICES: readonly ServiceDef[] = [
   { name: "compile", method: "POST", path: "/compile", cost: "layout", nativeOnly: false },
   { name: "assemble", method: "POST", path: "/assemble", cost: "quick", nativeOnly: false },
+  { name: "build", method: "POST", path: "/build", cost: "work", nativeOnly: false },
   { name: "jump", method: "POST", path: "/jump", cost: "layout", nativeOnly: false },
   { name: "reveal", method: "POST", path: "/reveal", cost: "layout", nativeOnly: false },
   { name: "places", method: "POST", path: "/places", cost: "layout", nativeOnly: false },
   { name: "spell", method: "POST", path: "/spell", cost: "work", nativeOnly: false },
   { name: "suggest", method: "POST", path: "/suggest", cost: "work", nativeOnly: false },
   { name: "scan", method: "POST", path: "/scan", cost: "work", nativeOnly: false },
+  { name: "notes", method: "POST", path: "/notes", cost: "work", nativeOnly: false },
   { name: "commands", method: "GET", path: "/commands", cost: "quick", nativeOnly: false },
   { name: "templates", method: "GET", path: "/templates", cost: "quick", nativeOnly: false },
   { name: "sefarim", method: "GET", path: "/sefarim", cost: "quick", nativeOnly: false },
@@ -42,6 +44,7 @@ export const SERVICES: readonly ServiceDef[] = [
   { name: "clipboard-source", method: "POST", path: "/clipboard-source", cost: "quick", nativeOnly: true },
   { name: "saved-here", method: "POST", path: "/saved-here", cost: "work", nativeOnly: true },
   { name: "git", method: "POST", path: "/git", cost: "work", nativeOnly: true },
+  { name: "tex", method: "POST", path: "/tex", cost: "work", nativeOnly: true },
 ];
 
 /** The path each service answers on, for the two builds that speak HTTP. */

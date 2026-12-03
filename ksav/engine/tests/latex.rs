@@ -1,0 +1,836 @@
+//! The LaTeX writer and the job runner that builds with it (`BACKENDS.md` §9
+//! step 3).
+//!
+//! The writer is held to a committed golden file, the way `facts` holds the
+//! facts: the `.tex` for `fixtures/model-document.ksav` is in
+//! `fixtures/latex/model-document.tex`, and
+//!
+//! ```text
+//! cargo test --test latex                  # is it current?
+//! KSAV_BLESS=1 cargo test --test latex     # make it current
+//! ```
+//!
+//! The builds need a TeX Live with every package `tex::PACKAGES` names. Where
+//! there is none they say so and pass, unless `KSAV_REQUIRE_TEX` is set, which
+//! the CI job with TeX in it sets, so that a runner without TeX cannot look
+//! like one where the builds passed.
+
+use std::path::PathBuf;
+use std::sync::atomic::AtomicBool;
+
+use ksav_engine::assets::{Asset, Assets};
+use ksav_engine::model::{latex, Document};
+use ksav_engine::{tex, DocConfig};
+
+fn fixture(name: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(name)
+}
+
+/// The model document's one image, as `tests/model.rs` hands it over: an SVG,
+/// which graphicx cannot include and the writer hands LaTeX as a PDF.
+fn model_assets() -> Assets {
+    let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60" viewBox="0 0 120 60"><circle cx="30" cy="30" r="24" fill="#335"/><rect x="66" y="6" width="48" height="48" fill="#a53"/></svg>"##;
+    Assets {
+        files: vec![Asset {
+            name: "diagram.svg".to_string(),
+            bytes: svg.as_bytes().to_vec().into(),
+        }],
+        fonts: Vec::new(),
+    }
+}
+
+#[test]
+fn an_svg_is_handed_to_latex_as_a_pdf() {
+    let assets = model_assets();
+    let files = latex::source_files(&model_document(), &assets);
+    let (_, pdf) = files
+        .iter()
+        .find(|(name, _)| name == "diagram.pdf")
+        .expect("diagram.pdf is written");
+    assert!(pdf.starts_with(b"%PDF"), "diagram.pdf is a PDF");
+    assert!(
+        !files.iter().any(|(name, _)| name.ends_with(".svg")),
+        "no SVG is handed over"
+    );
+}
+
+fn model_document() -> Document {
+    let source = std::fs::read_to_string(fixture("model-document.ksav")).unwrap();
+    Document::read(&source, &DocConfig::default(), &Assets::default())
+}
+
+/// The model document as a writer who leaves out what LaTeX cannot print has
+/// it: it keeps Typst it cannot type on purpose, which LaTeX refuses.
+fn printable_model_document() -> Document {
+    let source = std::fs::read_to_string(fixture("model-document.ksav")).unwrap();
+    let cfg = DocConfig {
+        unprintable: ksav_engine::model::Unprintable::Omit,
+        ..DocConfig::default()
+    };
+    Document::read(&source, &cfg, &Assets::default())
+}
+
+#[test]
+fn the_written_latex_is_the_golden_file() {
+    let wanted = latex::emit(&model_document());
+    let path = fixture("latex/model-document.tex");
+    if std::env::var_os("KSAV_BLESS").is_some() {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "KSAV_BLESS is set in CI: regenerate on a desk and commit the result",
+        );
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, &wanted).unwrap();
+        eprintln!("wrote {}", path.display());
+    }
+    let have = std::fs::read_to_string(&path).unwrap_or_default();
+    assert!(
+        have == wanted,
+        "{} is not what the LaTeX writer writes; \
+         run `KSAV_BLESS=1 cargo test --test latex` and read the diff",
+        path.display(),
+    );
+}
+
+#[test]
+fn the_written_latex_loads_ksav_sty_and_nothing_raw() {
+    let tex = latex::emit(&model_document());
+    assert!(tex.contains("\\usepackage"), "{tex}");
+    assert!(tex.contains("{ksav}"), "{tex}");
+    assert!(tex.contains("\\begin{document}") && tex.trim_end().ends_with("\\end{document}"));
+    // The Typst the model keeps verbatim is refused, never pasted into TeX.
+    assert!(!tex.contains("#let"), "{tex}");
+}
+
+#[test]
+fn every_package_ksav_sty_loads_is_one_detection_asks_for() {
+    let mut checked = 0;
+    for line in latex::KSAV_STY.lines() {
+        let line = line.split('%').next().unwrap();
+        let Some(rest) = line.split("\\RequirePackage").nth(1) else {
+            continue;
+        };
+        let name = rest
+            .rsplit('{')
+            .next()
+            .unwrap()
+            .trim()
+            .trim_end_matches('}');
+        assert!(
+            tex::PACKAGES
+                .iter()
+                .any(|(file, _)| *file == format!("{name}.sty")),
+            "ksav.sty loads {name}, which tex::PACKAGES does not check for",
+        );
+        checked += 1;
+    }
+    // A reader that stopped finding `\RequirePackage` would check nothing and pass.
+    assert!(
+        checked >= 8,
+        "only {checked} packages were read out of ksav.sty"
+    );
+}
+
+fn install() -> Option<tex::Install> {
+    let found = tex::detect().filter(|i| i.missing.is_empty());
+    if found.is_none() {
+        assert!(
+            std::env::var_os("KSAV_REQUIRE_TEX").is_none(),
+            "KSAV_REQUIRE_TEX is set and there is no complete TeX Live: {:?}",
+            tex::detect(),
+        );
+        eprintln!("skipped: no lualatex with every package in tex::PACKAGES");
+    }
+    found
+}
+
+/// A cache of the test's own: the tests run side by side, and each removes
+/// its cache when it is done.
+fn cache(test: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("ksav-tex-{test}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn the_model_document_builds_with_lualatex() {
+    let Some(install) = install() else { return };
+    let cache = cache("the_model_document_builds_with_lualatex");
+    // The model document keeps Typst it cannot type on purpose, which LaTeX
+    // refuses; what is left must build.
+    let doc = printable_model_document();
+    let built = match tex::build(
+        &doc,
+        &model_assets(),
+        &install,
+        &cache,
+        &AtomicBool::new(false),
+    ) {
+        Ok(built) => built,
+        Err(tex::BuildError::Failed { errors, .. }) => {
+            panic!("LuaLaTeX stopped:\n{}", errors.join("\n"))
+        }
+        Err(e) => panic!("{e}"),
+    };
+    assert!(built.pdf.starts_with(b"%PDF"), "not a PDF");
+    assert!(built.passes >= 1);
+
+    // An unchanged document is the PDF already built.
+    let again = tex::build(
+        &doc,
+        &model_assets(),
+        &install,
+        &cache,
+        &AtomicBool::new(false),
+    )
+    .unwrap();
+    assert_eq!(again.passes, 0);
+    assert_eq!(again.pdf, built.pdf);
+    let _ = std::fs::remove_dir_all(&cache);
+}
+
+#[test]
+fn a_cancelled_build_stops_and_leaves_no_pdf() {
+    let Some(install) = install() else { return };
+    let cache = cache("a_cancelled_build_stops_and_leaves_no_pdf");
+    let doc = Document::read("א", &DocConfig::default(), &Assets::default());
+    let cancel = AtomicBool::new(true);
+    match tex::build(&doc, &Assets::default(), &install, &cache, &cancel) {
+        Err(tex::BuildError::Cancelled) => {}
+        other => panic!("expected Cancelled, got {other:?}"),
+    }
+    let _ = std::fs::remove_dir_all(&cache);
+}
+
+#[test]
+fn a_failed_build_says_why() {
+    let log = "\
+This is LuaHBTeX
+./document.tex:12: Undefined control sequence.
+l.12 \\nosuchcommand
+! Emergency stop.
+";
+    let errors = tex::errors(log);
+    assert_eq!(
+        errors[0],
+        "./document.tex:12: Undefined control sequence. l.12 \\nosuchcommand"
+    );
+    assert_eq!(errors[1], "! Emergency stop.");
+    // An error in a file TeX reads beside the document, like reledmac's.
+    let aux = tex::errors("./document.1:4: Extra }, or forgotten \\endgroup.\nl.4 }\n");
+    assert_eq!(
+        aux,
+        ["./document.1:4: Extra }, or forgotten \\endgroup. l.4 }"]
+    );
+    assert!(tex::errors("Overfull \\hbox (badness 10000) in paragraph at lines 3--4\n").is_empty());
+}
+
+fn written(source: &str) -> String {
+    latex::emit(&Document::read(
+        source,
+        &DocConfig::default(),
+        &Assets::default(),
+    ))
+}
+
+/// The body alone, between `\begin{document}` and `\end{document}`.
+fn body_of(tex: &str) -> &str {
+    let start = tex.find("\\begin{document}").unwrap() + "\\begin{document}".len();
+    let end = tex.rfind("\\end{document}").unwrap();
+    &tex[start..end]
+}
+
+#[test]
+fn a_channel_at_the_end_is_kept_and_printed_there() {
+    let tex = written(
+        "#ערוץ(\"ביאור\", מיקום: \"סוף\")\n\nמלים#הערה(ערוץ: \"ביאור\")[בסוף]ועוד#הערה[למטה].\n",
+    );
+    let body = body_of(&tex);
+    assert!(body.contains("\\ksavendnote{B}{B0}{בסוף}"), "{body}");
+    assert!(body.contains("\\footnoteA{למטה}"), "{body}");
+    assert!(body.trim_end().ends_with("\\ksavendnotes{B0}"), "{body}");
+    assert!(!tex.contains("\\ksavrefused"), "{tex}");
+}
+
+#[test]
+fn a_region_shown_by_hand_is_printed_there_and_not_again() {
+    let tex = written(
+        "#ערוץ(\"ביאור\", מיקום: \"סוף_מדור\")\n\nמלים#הערה(ערוץ: \"ביאור\")[א].\n\n#הצג_אזור(\"ביאור\")\n\nעוד.\n",
+    );
+    let body = body_of(&tex);
+    assert_eq!(body.matches("\\ksavendnotes{B0}").count(), 1, "{body}");
+    assert!(
+        body.find("\\ksavendnotes{B0}").unwrap() < body.find("עוד").unwrap(),
+        "{body}"
+    );
+}
+
+#[test]
+fn a_declared_region_keeps_the_notes_filed_into_it() {
+    let tex = written(
+        "#אזור(\"מקורות\", מיקום: \"סוף\", כותרת: [מראי מקומות])\n\nמלים#הערה(אזור: \"מקורות\")[מקור].\n",
+    );
+    let body = body_of(&tex);
+    assert!(body.contains("\\ksavendnote{A}{A0}{מקור}"), "{body}");
+    assert!(
+        body.contains("\\ksavregiontitle{מראי מקומות}\\ksavendnotes{A0}"),
+        "{body}"
+    );
+    assert!(!tex.contains("\\ksavrefused"), "{tex}");
+}
+
+#[test]
+fn a_region_on_a_sheet_of_its_own_starts_one() {
+    let tex = written("#ערוץ(\"נספח\", מיקום: \"קובץ\")\n\nמלים#הערה(ערוץ: \"נספח\")[א].\n");
+    assert!(
+        body_of(&tex).contains("\\ksavsheet\\ksavendnotes{B0}"),
+        "{tex}"
+    );
+}
+
+#[test]
+fn a_note_inside_a_kept_note_is_not_hoisted() {
+    let tex =
+        written("#ערוץ(\"ביאור\", מיקום: \"סוף\")\n\nמלים#הערה(ערוץ: \"ביאור\")[א#הערה[ב]].\n");
+    // Kept text is not an insert, so the note in it is an ordinary note.
+    assert!(
+        body_of(&tex).contains("\\ksavendnote{B}{B0}{א\\footnoteA{ב}}"),
+        "{tex}"
+    );
+}
+
+/// The writer refuses exactly what the capability table refuses (#267): a
+/// feature the table prints in any way is never `\ksavrefused`.
+#[test]
+fn the_writer_refuses_only_what_the_table_refuses() {
+    use ksav_engine::model::capability::{Report, Support};
+    use ksav_engine::model::Engine;
+    let doc = model_document();
+    let refused = Report::of(&doc.body, Engine::Latex)
+        .gaps
+        .iter()
+        .filter(|g| matches!(g.support, Support::Refused(_)))
+        .count();
+    assert_eq!(latex::emit(&doc).matches("\\ksavrefused{").count(), refused);
+}
+
+#[test]
+fn kept_notes_build_with_lualatex() {
+    let Some(install) = install() else { return };
+    let cache = cache("kept_notes_build_with_lualatex");
+    let doc = Document::read(
+        "#ערוץ(\"ביאור\", מיקום: \"סוף\")\n#ערוץ(\"נספח\", מיקום: \"קובץ\")\n#אזור(\"מקורות\", מיקום: \"סוף_מדור\", כותרת: [מקורות])\n\n\
+         מלים#הערה(ערוץ: \"ביאור\")[בסוף#הערה[למטה]] ועוד#הערה(אזור: \"מקורות\")[מקור]#הערה(ערוץ: \"נספח\")[נספח].\n",
+        &DocConfig::default(),
+        &Assets::default(),
+    );
+    match tex::build(
+        &doc,
+        &Assets::default(),
+        &install,
+        &cache,
+        &AtomicBool::new(false),
+    ) {
+        Ok(built) => assert!(built.pdf.starts_with(b"%PDF")),
+        Err(tex::BuildError::Failed { errors, .. }) => {
+            panic!("LuaLaTeX stopped:\n{}", errors.join("\n"))
+        }
+        Err(e) => panic!("{e}"),
+    }
+    let _ = std::fs::remove_dir_all(&cache);
+}
+
+/// Every shipped template builds with LuaLaTeX when refused features are left
+/// out (`refused=omit`): what the writer prints, it prints without an error.
+/// Prelude commands are refused until step 5 gives them LaTeX bodies.
+#[test]
+fn every_template_builds_with_lualatex_when_refusals_are_omitted() {
+    let Some(install) = install() else { return };
+    let cache = cache("every_template_builds_with_lualatex_when_refusals_are_omitted");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("templates");
+    let mut paths: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "ksav"))
+        .collect();
+    paths.sort();
+    assert!(!paths.is_empty());
+    let mut failed = Vec::new();
+    for path in &paths {
+        let mut file = ksav_engine::docfile::read(&std::fs::read_to_string(path).unwrap());
+        file.cfg.unprintable = ksav_engine::model::Unprintable::Omit;
+        let doc = Document::read(&file.body, &file.cfg, &file.assets);
+        match tex::build(
+            &doc,
+            &file.assets,
+            &install,
+            &cache,
+            &AtomicBool::new(false),
+        ) {
+            Ok(built) if built.pdf.starts_with(b"%PDF") => {}
+            Ok(built) => failed.push(format!(
+                "{}: not a PDF ({} bytes)",
+                path.display(),
+                built.pdf.len()
+            )),
+            Err(tex::BuildError::Failed { errors, .. }) => {
+                failed.push(format!("{}:\n{}", path.display(), errors.join("\n")));
+            }
+            Err(e) => failed.push(format!("{}: {e}", path.display())),
+        }
+    }
+    let _ = std::fs::remove_dir_all(&cache);
+    assert!(
+        failed.is_empty(),
+        "LuaLaTeX stopped on:\n{}",
+        failed.join("\n\n")
+    );
+}
+
+/// LuaLaTeX loads a font by file, from the map Ksav writes: each family's
+/// upright face with its bold beside it, read from the fonts themselves.
+#[test]
+fn the_font_map_names_each_familys_faces_by_file() {
+    let map = latex::font_map(&latex::font_files(&Assets::default()));
+    assert!(
+        map.contains("\\ksavfontfile{Frank Ruhl Hofshi}{FrankRuhlHofshi-Regular.otf}{Path=./,BoldFont=FrankRuhlHofshi-Bold.otf}"),
+        "{map}",
+    );
+    assert!(
+        map.contains("{DavidLibre-Regular.ttf}{Path=./,BoldFont=DavidLibre-Bold.ttf}"),
+        "{map}"
+    );
+}
+
+/// A document's font keeps its bytes but gets a name TeX reads as a file
+/// name when its own is not plain ASCII.
+#[test]
+fn a_font_with_a_hebrew_name_is_handed_over_under_a_plain_one() {
+    let bundled = ksav_engine::BUNDLED_FONTS[0].1;
+    let assets = Assets {
+        files: vec![],
+        fonts: vec![ksav_engine::assets::Asset {
+            name: "גופן שלי.otf".into(),
+            bytes: std::sync::Arc::new(bundled.to_vec()),
+        }],
+    };
+    let files = latex::font_files(&assets);
+    let (name, bytes) = files.last().unwrap();
+    assert!(
+        name.starts_with("font-") && name.ends_with(".otf"),
+        "{name}"
+    );
+    assert_eq!(*bytes, bundled);
+}
+
+#[test]
+fn every_body_in_ksav_sty_is_a_ksav_command() {
+    // The built-in commands, and the prelude's own (like ברך).
+    let aliases = ksav_engine::diagnostics::command_aliases(include_str!("../typst/ksav.typ"));
+    let names: Vec<&str> = ksav_engine::commands::COMMANDS
+        .iter()
+        .map(|c| c.he)
+        .chain(aliases.iter().map(|(_, he)| he.as_str()))
+        .collect();
+    let bodies = latex::bodies();
+    // A reader that stopped finding `\ksavdefine` would check nothing and pass.
+    assert!(
+        bodies.len() >= 20,
+        "only {} bodies were read out of ksav.sty",
+        bodies.len()
+    );
+    for name in bodies.keys() {
+        assert!(
+            names.contains(name),
+            "ksav.sty defines {name}, which is no Ksav command"
+        );
+    }
+}
+
+#[test]
+fn a_body_reads_its_shape_off_its_spec() {
+    let shape = |name| latex::body(name).map(|b| (b.positional, b.named));
+    assert_eq!(shape("שער"), Some((1, true)));
+    assert_eq!(shape("סעיף"), Some((2, true)));
+    assert_eq!(shape("מרכז"), Some((1, false)));
+    assert_eq!(shape("מעבר_פסקה"), Some((0, false)));
+    assert_eq!(shape("לא_קיים"), None);
+}
+
+#[test]
+fn a_command_with_a_body_is_called_with_its_arguments() {
+    let body = |source: &str| body_of(&written(source)).trim().to_string();
+    assert_eq!(body("#מרכז[שלום]"), "\\ksavcall{מרכז}{שלום}");
+    // A body that takes named arguments always gets its `[…]`, so a `[`
+    // written after it is never read as one.
+    assert_eq!(body("#שער[כותרת]"), "\\ksavcall{שער}[]{כותרת}");
+    assert_eq!(body("#מרווח(מידה: 2cm)"), "\\ksavcall{מרווח}[מידה={2cm}]");
+    // Typst's point is TeX's big point; a share of the line, of \linewidth.
+    assert_eq!(body("#חסר(רוחב: 12pt)"), "\\ksavcall{חסר}[רוחב={12bp}]");
+    assert_eq!(
+        body("#חסר(רוחב: 50%)"),
+        "\\ksavcall{חסר}[רוחב={0.5\\linewidth}]"
+    );
+    assert_eq!(body("#סעיף(\"א\")[גוף]"), "\\ksavcall{סעיף}[]{א}{גוף}");
+}
+
+#[test]
+fn a_call_its_body_cannot_take_is_refused_and_says_why() {
+    use ksav_engine::model::capability::{support, Feature, Support};
+    use ksav_engine::model::Engine;
+    let shape = |positional, named| {
+        support(
+            Engine::Latex,
+            Feature::Signature {
+                command: "מרכז",
+                positional,
+                named,
+            },
+        )
+    };
+    assert_eq!(shape(1, false), Support::Native);
+    assert!(matches!(shape(2, false), Support::Refused(_)));
+    assert!(matches!(shape(1, true), Support::Refused(_)));
+    let tex = written("#מרווח(מידה: 1fr)");
+    assert!(body_of(&tex).contains("\\ksavrefused{"), "{tex}");
+    assert!(!body_of(&tex).contains("\\ksavcall"), "{tex}");
+}
+
+#[test]
+fn the_look_register_is_handed_to_ksav_sty() {
+    let tex = written("שלום");
+    let looks: Vec<&str> = tex
+        .lines()
+        .filter(|l| l.starts_with("\\ksavlook{"))
+        .collect();
+    assert!(looks.contains(
+        &"\\ksavlook{הערת_צד}{גוון={{HTML}{EFF6FF}},קו={{HTML}{2563EB}},מרווח={12bp},רדיוס={6bp},רוחב={1\\linewidth}}"
+    ), "{looks:#?}");
+    assert!(looks.contains(
+        &"\\ksavlook{תיבה}{מסגרת={0.75bp},מסגרת_צבע={{gray}{0.588}},מרווח={12bp},רדיוס={6bp},רוחב={1\\linewidth}}"
+    ), "{looks:#?}");
+    assert!(
+        looks.contains(&"\\ksavlook{ציון}{גודל={0.85em},צבע={{gray}{0.373}},סוגריים=true}"),
+        "{looks:#?}"
+    );
+    // A class the register leaves empty gets no line.
+    assert!(
+        !looks.iter().any(|l| l.starts_with("\\ksavlook{ערך}")),
+        "{looks:#?}"
+    );
+}
+
+#[test]
+fn every_command_body_builds_with_lualatex() {
+    let Some(install) = install() else { return };
+    let cache = cache("every_command_body_builds_with_lualatex");
+    let source = "#שער[שער] #תת_שער[תת שער] #מקור[מקור]\n\n\
+        #הערת_צד[הערה] #אזהרה[אזהרה] #הצלחה[הצלחה] #תיבה(מרווח: 4pt, רדיוס: 0pt)[תיבה]\n\n\
+        #ציטוט[ציטוט] #סעיף(\"א\")[סעיף] #פסוק(\"בראשית א, א\")[בראשית ברא]\n\n\
+        #מרכז[מרכז] #שמאל[שמאל] #משמאל_לימין[left to right] #גדול[גדול] #הזחה[הזחה]\n\n\
+        א#רווח_אופקי(מידה: 2em)ב #מרווח(מידה: 1cm) #חסר() #קו_מפריד #מעבר_פסקה ג #מעבר_טור ד";
+    let doc = Document::read(source, &DocConfig::default(), &Assets::default());
+    let tex = latex::emit(&doc);
+    assert!(!tex.contains("\\ksavrefused"), "{tex}");
+    match tex::build(
+        &doc,
+        &Assets::default(),
+        &install,
+        &cache,
+        &AtomicBool::new(false),
+    ) {
+        Ok(built) => assert!(built.pdf.starts_with(b"%PDF"), "not a PDF"),
+        Err(tex::BuildError::Failed { errors, .. }) => {
+            panic!("LuaLaTeX stopped:\n{}\n{tex}", errors.join("\n"))
+        }
+        Err(e) => panic!("{e}"),
+    }
+    let _ = std::fs::remove_dir_all(&cache);
+}
+
+#[test]
+fn completion_does_not_dim_a_command_with_a_body() {
+    use ksav_engine::model::capability::command_support;
+    use ksav_engine::model::Engine;
+    let dimmed: Vec<&str> = command_support()
+        .into_iter()
+        .filter(|s| s.engine == Engine::Latex)
+        .map(|s| s.command)
+        .collect();
+    for name in latex::bodies().keys() {
+        assert!(
+            !dimmed.contains(name),
+            "{name} has a LaTeX body but completion dims it"
+        );
+    }
+}
+
+#[test]
+fn a_document_replaces_a_body_in_an_escape_block() {
+    let Some(install) = install() else { return };
+    let cache = cache("a_document_replaces_a_body_in_an_escape_block");
+    let source = "#לטך(`\\ksavdefine{מרכז}{+m}{[[#1]]}`)\n\n#מרכז[שלום]";
+    let doc = Document::read(source, &DocConfig::default(), &Assets::default());
+    let tex = latex::emit(&doc);
+    assert!(tex.contains("\\ksavdefine{מרכז}"), "{tex}");
+    match tex::build(
+        &doc,
+        &Assets::default(),
+        &install,
+        &cache,
+        &AtomicBool::new(false),
+    ) {
+        Ok(built) => assert!(built.pdf.starts_with(b"%PDF"), "not a PDF"),
+        Err(tex::BuildError::Failed { errors, .. }) => {
+            panic!("LuaLaTeX stopped:\n{}\n{tex}", errors.join("\n"))
+        }
+        Err(e) => panic!("{e}"),
+    }
+    let _ = std::fs::remove_dir_all(&cache);
+}
+
+/// A channel's columns, or its run-in move, are reledmac's arrangement of
+/// its series, and LuaLaTeX sets them.
+#[test]
+fn a_channel_is_arranged_as_its_columns_say() {
+    let source = "#ערוץ(\"ב\", טורים: 2)\n\n#ערוץ(\"ג\", טורים: 3)\n\n\
+        #ערוץ(\"ד\", גלישה: (\"רצף\",))\n\n#ערוץ(\"ה\")\n\n\
+        מלים#הערה(ערוץ: \"ב\")[א]#הערה(ערוץ: \"ג\")[ב]#הערה(ערוץ: \"ד\")[ג]#הערה(ערוץ: \"ה\")[ד].\n";
+    let tex = written(source);
+    for line in [
+        "\\ksavchannel{B}{ב}{foot}{twocol}{familiar}",
+        "\\ksavchannel{C}{ג}{foot}{threecol}{familiar}",
+        "\\ksavchannel{D}{ד}{foot}{paragraph}{familiar}",
+        "\\ksavchannel{E}{ה}{foot}{normal}{familiar}",
+    ] {
+        assert!(tex.contains(line), "{line} in {tex}");
+    }
+    let Some(install) = install() else { return };
+    let cache = cache("a_channel_is_arranged_as_its_columns_say");
+    let doc = Document::read(source, &DocConfig::default(), &Assets::default());
+    match tex::build(
+        &doc,
+        &Assets::default(),
+        &install,
+        &cache,
+        &AtomicBool::new(false),
+    ) {
+        Ok(built) => assert!(built.pdf.starts_with(b"%PDF"), "not a PDF"),
+        Err(tex::BuildError::Failed { errors, .. }) => {
+            panic!("LuaLaTeX stopped:\n{}\n{tex}", errors.join("\n"))
+        }
+        Err(e) => panic!("{e}"),
+    }
+    let _ = std::fs::remove_dir_all(&cache);
+}
+
+/// Built with LuaLaTeX when TeX is here; the source on failure.
+fn builds(test: &str, source: &str, config: &DocConfig) {
+    let Some(install) = install() else { return };
+    let cache = cache(test);
+    let doc = Document::read(source, config, &Assets::default());
+    match tex::build(
+        &doc,
+        &Assets::default(),
+        &install,
+        &cache,
+        &AtomicBool::new(false),
+    ) {
+        Ok(built) => assert!(built.pdf.starts_with(b"%PDF"), "not a PDF"),
+        Err(tex::BuildError::Failed { errors, .. }) => panic!(
+            "LuaLaTeX stopped:\n{}\n{}",
+            errors.join("\n"),
+            latex::emit(&doc)
+        ),
+        Err(e) => panic!("{e}"),
+    }
+    let _ = std::fs::remove_dir_all(&cache);
+}
+
+#[test]
+fn numbered_lines_are_reledmacs_numbered_text() {
+    let source = "#כותרת1[כותרת]\n\nפסקה ראשונה#הערה[הערה].\n\n#רשימה(פריט[פריט], פריט[עוד])\n\nפסקה שנייה.\n";
+    let config = DocConfig {
+        line_numbers: 5,
+        ..DocConfig::default()
+    };
+    let doc = Document::read(source, &config, &Assets::default());
+    let tex = latex::emit(&doc);
+    assert!(
+        tex.contains("\\firstlinenum{5}\\linenumincrement{5}"),
+        "{tex}"
+    );
+    let body = body_of(&tex);
+    assert!(body.trim_start().starts_with("\\beginnumbering"), "{body}");
+    assert!(body.contains("\\eledsection{כותרת}"), "{body}");
+    assert!(
+        body.contains("\\pstart פסקה ראשונה\\footnoteA{הערה}.\\pend"),
+        "{body}"
+    );
+    assert!(body.contains("\\pstart \\begin{itemize}"), "{body}");
+    assert!(body.trim_end().ends_with("\\endnumbering"), "{body}");
+    assert!(
+        !written(source).contains("\\beginnumbering"),
+        "unnumbered by default"
+    );
+    builds(
+        "numbered_lines_are_reledmacs_numbered_text",
+        source,
+        &config,
+    );
+}
+
+#[test]
+fn a_channel_headed_by_line_and_quotation_is_a_critical_series() {
+    let source = "#ערוץ(\"נוסחאות\", ראש: (\"שורה\", \"ציטוט\"))\n\n\
+        #ערוץ(\"ציונים\", ראש: ())\n\n\
+        שמע#הערה(ערוץ: \"נוסחאות\", ציטוט: \"שמע\")[גרסה אחרת] ישראל#הערה(ערוץ: \"ציונים\")[מקור] \
+        ואהבת#הערה[רגילה].\n";
+    let tex = written(source);
+    assert!(
+        tex.contains("\\ksavchannel{B}{נוסחאות}{foot}{normal}{critical}"),
+        "{tex}"
+    );
+    assert!(
+        tex.contains("\\ksavchannel{C}{ציונים}{foot}{normal}{critical}"),
+        "{tex}"
+    );
+    assert!(
+        tex.contains("\\ksavhidelinenumbers"),
+        "lines numbered but not shown: {tex}"
+    );
+    let body = body_of(&tex);
+    assert!(
+        body.contains("שמע\\edtext{}{\\lemma{שמע}\\Bfootnote{גרסה אחרת}}"),
+        "{body}"
+    );
+    assert!(
+        body.contains("\\edtext{}{\\lemma{}\\Cfootnote[nonum,nosep]{מקור}}"),
+        "{body}"
+    );
+    assert!(body.contains("\\footnoteA{רגילה}"), "{body}");
+    let config = DocConfig {
+        line_numbers: 1,
+        ..DocConfig::default()
+    };
+    let numbered = latex::emit(&Document::read(source, &config, &Assets::default()));
+    assert!(!numbered.contains("\\ksavhidelinenumbers"), "{numbered}");
+    builds(
+        "a_channel_headed_by_line_and_quotation_is_a_critical_series",
+        source,
+        &config,
+    );
+}
+
+#[test]
+fn a_critical_note_inside_a_note_follows_it() {
+    let source =
+        "#ערוץ(\"ב\", ראש: (\"שורה\",))\n\nמלה#הערה[חיצונית#הערה(ערוץ: \"ב\")[פנימית]] אחריה.\n";
+    let body = body_of(&written(source)).to_string();
+    let outer = body.find("\\footnoteA{").expect(&body);
+    let inner = body
+        .find("\\edtext{}{\\lemma{}\\Bfootnote[nosep]{פנימית}}")
+        .expect(&body);
+    assert!(outer < inner, "{body}");
+    builds(
+        "a_critical_note_inside_a_note_follows_it",
+        source,
+        &DocConfig::default(),
+    );
+}
+
+/// A command the document defines (`#let`) prints in LaTeX through the body
+/// the document gives it in a `#לטך` block, which the writer moves into the
+/// preamble so it is declared before any call.
+#[test]
+fn a_documents_own_command_prints_through_its_latex_body() {
+    let source = "#let שלי(גוף, צבע: \"אדום\") = text(fill: red)[#גוף]\n\n\
+        #לטך(`\\ksavdefine{שלי}{O{}+m}{\\textbf{#2}}`)\n\n\
+        פסקה #שלי[שלום] ועוד #שלי(צבע: \"כחול\")[עולם].\n";
+    let tex = written(source);
+    let (preamble, _) = tex.split_once("\\begin{document}").unwrap();
+    let after_ksav = preamble.split_once("]{ksav}").unwrap().1;
+    assert!(after_ksav.contains("\\ksavdefine{שלי}{O{}+m}"), "{tex}");
+    let body = body_of(&tex);
+    assert!(!body.contains("\\ksavdefine"), "{body}");
+    assert!(!body.contains("\\ksavrefused"), "{body}");
+    assert!(body.contains("\\ksavcall{שלי}[]{שלום}"), "{body}");
+    assert!(body.contains("\\ksavcall{שלי}[צבע={כחול}]{עולם}"), "{body}");
+
+    let Some(install) = install() else { return };
+    let cache = cache("a_documents_own_command_prints_through_its_latex_body");
+    let doc = Document::read(source, &DocConfig::default(), &Assets::default());
+    match tex::build(
+        &doc,
+        &Assets::default(),
+        &install,
+        &cache,
+        &AtomicBool::new(false),
+    ) {
+        Ok(built) => assert!(built.pdf.starts_with(b"%PDF"), "not a PDF"),
+        Err(tex::BuildError::Failed { errors, .. }) => {
+            panic!("LuaLaTeX stopped:\n{}\n{tex}", errors.join("\n"))
+        }
+        Err(e) => panic!("{e}"),
+    }
+    let _ = std::fs::remove_dir_all(&cache);
+}
+
+/// Without a LaTeX body, a call to the document's own command is refused,
+/// and the refusal says how to give it one.
+#[test]
+fn a_documents_own_command_without_a_body_is_refused() {
+    let tex = written("#let שלי(גוף) = [#גוף]\n\nפסקה #שלי[שלום].\n");
+    let body = body_of(&tex);
+    assert!(body.contains("\\ksavrefused"), "{body}");
+    assert!(body.contains("ksavdefine"), "{body}");
+    assert!(!body.contains("\\ksavcall"), "{body}");
+}
+
+/// A document's body for a vocabulary command replaces ksav.sty's, and the
+/// call is judged by the document's spec.
+#[test]
+fn a_documents_body_for_a_vocabulary_command_is_the_one_called() {
+    // ksav.sty's מרכז takes one argument; the document's takes a named one
+    // too, so the writer gives it its `[…]`.
+    let tex = written("#לטך(`\\ksavdefine{מרכז}{O{}+m}{[[#2]]}`)\n\n#מרכז[שלום]\n");
+    let (preamble, _) = tex.split_once("\\begin{document}").unwrap();
+    assert!(preamble.contains("\\ksavdefine{מרכז}{O{}+m}"), "{tex}");
+    assert_eq!(body_of(&tex).trim(), "\\ksavcall{מרכז}[]{שלום}");
+}
+
+/// A knee (ברך): the text runs beside its neighbour and on under it, and a
+/// short text still clears a tall neighbour. LuaLaTeX sets it with wrapfig.
+#[test]
+fn a_knee_is_wrapped_around_its_neighbour() {
+    let source = "לפני.\n\n#ברך([בראשית ברא אלהים את השמים ואת הארץ והארץ היתה תהו ובהו], \
+        תיבה[משנה])\n\nאחרי.\n\n#ברך(רוחב: 50%, גובה: 3cm)[קצר][#תיבה[שכן]]\n";
+    let tex = written(source);
+    let body = body_of(&tex);
+    assert!(!body.contains("\\ksavrefused"), "{body}");
+    assert!(body.contains("\\ksavcall{ברך}[]{"), "{body}");
+    assert!(
+        body.contains("\\ksavcall{ברך}[רוחב={0.5\\linewidth},גובה={3cm}]{קצר}"),
+        "{body}"
+    );
+    let Some(install) = install() else { return };
+    let cache = cache("a_knee_is_wrapped_around_its_neighbour");
+    let doc = Document::read(source, &DocConfig::default(), &Assets::default());
+    match tex::build(
+        &doc,
+        &Assets::default(),
+        &install,
+        &cache,
+        &AtomicBool::new(false),
+    ) {
+        Ok(built) => assert!(built.pdf.starts_with(b"%PDF"), "not a PDF"),
+        Err(tex::BuildError::Failed { errors, .. }) => {
+            panic!("LuaLaTeX stopped:\n{}\n{tex}", errors.join("\n"))
+        }
+        Err(e) => panic!("{e}"),
+    }
+    let _ = std::fs::remove_dir_all(&cache);
+}

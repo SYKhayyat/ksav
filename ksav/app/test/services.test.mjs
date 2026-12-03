@@ -89,6 +89,7 @@ const CALLS = [
   ["spell", (b) => b.spell("שלום", ""), { misspellings: [] }],
   ["suggest", (b) => b.suggest("שלום", ""), { suggestions: [] }],
   ["scan", (b) => b.scan("abc#f[x]"), scanWire("abc#f[x]")],
+  ["notes", (b) => b.notes({ doc: "a", text: "#הערה[x]" }), { length: 8, notes: [] }],
   // The engine's own envelope, not the shape the client hopes for. A registry is a
   // *list*, and the body's one shape is an object, so the list travels under its
   // own name (#228). This row used to answer `[]` — the empty array a healthy
@@ -115,6 +116,15 @@ const CALLS = [
   // here is what every other row asserts: that this method reaches `/git` by
   // POST, on all three transports, and does not throw on the way.
   ["git", (b) => b.git("status", "C:/seforim/ברכות.ksav"), { ok: true, git: "2.54", root: null }],
+  [
+    "tex",
+    (b) => b.tex("status"),
+    { found: null, source: null, missing: [], fix: null, home: null, own: false, size_mb: 0, source_url: "", install: { state: "idle" } },
+  ],
+  // The engine's own PDF, or the source it hands its engine. The answer names
+  // the engine and the policy, and its report is the capability gaps — empty
+  // here, which is the ordinary answer for a document Typst prints whole.
+  ["build", (b) => b.build("שלום", {}), { ok: true, engine: "typst", unprintable: "stop", report: [], files: [] }],
 ];
 
 export async function run() {

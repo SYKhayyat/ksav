@@ -303,21 +303,25 @@ fn scan_pass(text: &str, recover: bool) -> Facts {
             }
         }
 
-        if context == Context::Content {
-            if c == b'`' {
-                let mut run = 1;
-                while i + run < n && bytes[i + run] == b'`' {
-                    run += 1;
-                }
-                if let Some(end) = raw_end(text, i, run) {
-                    push_range(&mut facts.raws, i, end, false);
-                    i = end;
-                } else {
-                    push_range(&mut facts.raws, i, n, true);
-                    break;
-                }
-                continue;
+        // A raw block in either context: it is an expression too, so
+        // `#לטך(```latex …```)` holds one in code, and a `)` or `"` inside it
+        // is as inert there as a `]` is in content.
+        if c == b'`' {
+            let mut run = 1;
+            while i + run < n && bytes[i + run] == b'`' {
+                run += 1;
             }
+            if let Some(end) = raw_end(text, i, run) {
+                push_range(&mut facts.raws, i, end, false);
+                i = end;
+            } else {
+                push_range(&mut facts.raws, i, n, true);
+                break;
+            }
+            continue;
+        }
+
+        if context == Context::Content {
             if c == b'\\' {
                 i += 1;
                 if i < n {

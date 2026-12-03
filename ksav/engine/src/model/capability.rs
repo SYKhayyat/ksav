@@ -1,0 +1,800 @@
+//! What each engine does with each thing a document can say (`BACKENDS.md` §2).
+//!
+//! One table, [`support`], keyed by engine and [`Feature`]. A feature is a
+//! piece of the model's own vocabulary: a node kind, a mark, a list kind, a
+//! placement, an escape block's engine. Each engine prints it as asked
+//! ([`Support::Native`]), prints it differently and says how
+//! ([`Support::Approximate`]), or cannot print it ([`Support::Refused`]).
+//!
+//! [`Report`] is the table read over one document: every use of a feature the
+//! engine does not print natively, with where it is. It is what the
+//! compatibility report in the document settings shows, and what `ksav report`
+//! prints.
+//!
+//! # Holding the table to the emitters
+//!
+//! Only the Typst emitter exists so far, and `tests/capability.rs` holds it to
+//! the Typst column: every template's features are native on Typst except
+//! another engine's escape blocks, which print nothing. The LaTeX and ConTeXt
+//! columns are what the spike (`decisions/2026-11-30-backends-spike.md`)
+//! established and what steps 3 and 8 build against; each emitter's test holds
+//! it to its column when it lands.
+
+use super::{
+    BlockKind, Engine, Flow, Inline, ListEntry, ListKind, Mark, Placement, RawWhy, Span, Unit,
+    Value,
+};
+
+/// One thing a document can ask an engine for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Feature {
+    Paragraph,
+    Heading,
+    List(ListKind),
+    Mark(Mark),
+    /// A typed quotation mark, shaped by the language.
+    Quote,
+    Note,
+    /// A note written inside another note's text.
+    NestedNote,
+    /// A channel declared with this placement, or with none (the default).
+    Channel(Option<Placement>),
+    /// A region declared with this placement, or with none.
+    Region(Option<Placement>),
+    /// A channel set in this many columns (`טורים`).
+    NoteColumns(i64),
+    /// A setting of a channel, by its Hebrew name: one of the prelude's
+    /// `_ch_own`, other than `טורים`, which is [`Feature::NoteColumns`].
+    ChannelOption(&'static str),
+    /// One part of what heads a channel's entries (`ראש`), by its Hebrew
+    /// name, and whether the channel's notes are collected (kept for a
+    /// region) or set at the page foot.
+    EntryHead {
+        part: &'static str,
+        kept: bool,
+    },
+    ShowRegion,
+    Anchor,
+    Reference,
+    Image,
+    /// An escape block of this engine's source.
+    Foreign(Engine),
+    /// A command of the vocabulary with no node of its own, by its Hebrew name.
+    Command(&'static str),
+    /// How a call to a command is written: its count of positional arguments,
+    /// and whether it names any. An engine's body for the command takes one
+    /// shape; a call of another is not one it can pass on.
+    Signature {
+        command: &'static str,
+        positional: usize,
+        named: bool,
+    },
+    /// A call whose body the document gives itself: a command it defines
+    /// (`#let`), or one of the vocabulary whose LaTeX body it replaces. Each
+    /// engine prints it through the body the document gives that engine:
+    /// LaTeX's is the `\ksavdefine` in one of its `#לטך` blocks, if any.
+    Own {
+        latex: Option<super::latex::Body>,
+        positional: usize,
+        named: bool,
+    },
+    /// An argument value of this shape, in a call.
+    Argument(ArgShape),
+    /// Typst the model could not type.
+    TypstSource,
+}
+
+/// The argument values not every engine has a way to write.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ArgShape {
+    /// `(a, b)`
+    List,
+    /// `(k: v)`
+    Map,
+    /// `1fr`: a share of what is left, which only a layout that shares has.
+    Fraction,
+    /// `90deg`
+    Angle,
+}
+
+/// What an engine does with a [`Feature`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Support {
+    /// Printed as asked.
+    Native,
+    /// Printed differently: the sentence says how.
+    Approximate(&'static str),
+    /// Cannot be printed: the sentence says why. Whether the document then
+    /// stops or leaves it out and lists it is the writer's choice (Q2).
+    Refused(&'static str),
+}
+
+impl Support {
+    #[must_use]
+    pub fn is_native(self) -> bool {
+        self == Support::Native
+    }
+}
+
+/// The table.
+#[must_use]
+pub fn support(engine: Engine, feature: Feature) -> Support {
+    use Engine::{Context, Latex, Typst};
+    use Feature as F;
+    use Support::{Approximate, Native, Refused};
+    match (engine, feature) {
+        (_, F::Foreign(e)) if e == engine => Native,
+        (_, F::Foreign(Latex)) => Refused("LaTeX source: only LaTeX prints it"),
+        (_, F::Foreign(Context)) => Refused("ConTeXt source: only ConTeXt prints it"),
+        // Unreachable through a document: Typst has no escape block, because
+        // Typst in a body is the body. Kept total for the table's sake.
+        (_, F::Foreign(Typst)) => Refused("Typst source: only Typst prints it"),
+
+        (Typst, _) => Native,
+
+        // Each engine prints a command through a body of its own for it
+        // (`BACKENDS.md` §6, step 5): LaTeX's are the `\ksavdefine`s in
+        // ksav.sty, and ConTeXt has none yet (#280).
+        (Latex, F::Command(c)) if super::latex::body(c).is_some() => Native,
+        (Latex, F::Command(_)) => Refused("no LaTeX body for this command yet"),
+        (Context, F::Command(_)) => Refused("no ConTeXt body for this command yet"),
+        // A command with no body is refused as a command, once.
+        (
+            Latex,
+            F::Signature {
+                command,
+                positional,
+                named,
+            },
+        ) => match super::latex::body(command) {
+            Some(b) if b.positional != positional => {
+                Refused("its LaTeX body takes another number of arguments")
+            }
+            Some(b) if named && !b.named => Refused("its LaTeX body takes no named arguments"),
+            _ => Native,
+        },
+        (Context, F::Signature { .. }) => Native,
+        (Latex, F::Own { latex: None, .. }) => Refused(
+            "no LaTeX body for this command of the document's; give it one with \\ksavdefine in a #לטך block",
+        ),
+        (
+            Latex,
+            F::Own {
+                latex: Some(b),
+                positional,
+                ..
+            },
+        ) if b.positional != positional => {
+            Refused("the document's LaTeX body for it takes another number of arguments")
+        }
+        (
+            Latex,
+            F::Own {
+                latex: Some(b),
+                named: true,
+                ..
+            },
+        ) if !b.named => Refused("the document's LaTeX body for it takes no named arguments"),
+        (Latex, F::Own { .. }) => Native,
+        (Context, F::Own { .. }) => Refused("no ConTeXt body for this command of the document's"),
+        (_, F::Argument(ArgShape::List | ArgShape::Map)) => {
+            Refused("a list or a dictionary as an argument has no TeX form yet")
+        }
+        (_, F::Argument(ArgShape::Fraction)) => {
+            Refused("a fraction of the free space has no TeX form as an argument")
+        }
+        (_, F::Argument(ArgShape::Angle)) => Refused("an angle has no TeX form as an argument"),
+
+        (_, F::TypstSource) => Refused("Typst source the model could not read as a Ksav command"),
+
+        (_, F::Channel(Some(Placement::Top)) | F::Region(Some(Placement::Top))) => {
+            Approximate("a band above the text is set at the page foot, as a series of its own")
+        }
+        (
+            _,
+            F::Channel(Some(
+                Placement::Side
+                | Placement::Outside
+                | Placement::Inside
+                | Placement::Right
+                | Placement::Left
+                | Placement::Body,
+            )),
+        ) => Approximate("set at the page foot, as a series of its own, for now (#269)"),
+        // reledmac arranges a familiar series as `normal`, `twocol`,
+        // `threecol` or `paragraph` (`BACKENDS.md` §5, step 6).
+        (Latex, F::NoteColumns(1..=3)) => Native,
+        (Latex, F::NoteColumns(_)) => {
+            Approximate("reledmac sets a series in at most three columns: it is set in three")
+        }
+        (Latex, F::ChannelOption("כותרת")) => Native,
+        (Latex, F::ChannelOption("גלישה")) => Approximate(
+            "only the run-in move reaches LaTeX, as reledmac's paragraph arrangement, \
+             and it applies to every page rather than only to a full one",
+        ),
+        (Latex, F::EntryHead { part: "מספר", .. }) => Native,
+        (Latex, F::EntryHead { part: "ציטוט" | "שורה", kept: false }) => Native,
+        (Latex, F::EntryHead { part: "תווית", .. }) => {
+            Approximate("a channel's label is not printed in LaTeX yet")
+        }
+        (Latex, F::EntryHead { kept: true, .. }) => {
+            Approximate("collected notes in LaTeX are headed by their number only")
+        }
+        (Latex, F::EntryHead { .. }) => Approximate(
+            "an entry at the page foot is addressed by line or quotation in LaTeX, not by page, daf or siman",
+        ),
+        (Latex, F::ChannelOption(_)) => Approximate("this channel setting is not passed to LaTeX yet"),
+        // A ConTeXt note series takes any number of columns (`n=`), and runs
+        // in with `paragraph=yes` (`BACKENDS.md` §9 step 8).
+        (Context, F::NoteColumns(_)) => Native,
+        (Context, F::ChannelOption("גלישה")) => Approximate(
+            "only the run-in move reaches ConTeXt, as the series' paragraph setting, \
+             and it applies to every page rather than only to a full one",
+        ),
+        (Context, F::EntryHead { part: "מספר", .. }) => Native,
+        (Context, F::EntryHead { kept: true, .. }) => {
+            Approximate("collected notes in ConTeXt are headed by their number only")
+        }
+        (Context, F::EntryHead { part: "ציטוט", .. }) => Approximate(
+            "ConTeXt sets a critical note as a marked, numbered note, its quotation leading the text",
+        ),
+        (Context, F::EntryHead { .. }) => Approximate(
+            "ConTeXt sets a critical note as a marked, numbered note: it is not addressed by line, page, daf or siman",
+        ),
+        (Context, F::ChannelOption(_)) => {
+            Approximate("this channel setting is not passed to ConTeXt yet")
+        }
+        (_, F::Region(_)) => Approximate(
+            "its notes are collected and printed where it is shown, not in a frame of its own",
+        ),
+        (Latex | Context, _) => Native,
+    }
+}
+
+impl Feature {
+    /// What a command of the vocabulary asks for, by how the model reads it.
+    #[must_use]
+    pub fn of_entry(hebrew: &'static str, entry: super::vocab::Entry) -> Feature {
+        use super::vocab::Entry as E;
+        match entry {
+            E::Mark(m) => Feature::Mark(m),
+            E::Heading(_) => Feature::Heading,
+            E::List(k) => Feature::List(k),
+            E::Note => Feature::Note,
+            E::Channel => Feature::Channel(None),
+            E::Region => Feature::Region(None),
+            E::ShowRegion => Feature::ShowRegion,
+            E::Anchor => Feature::Anchor,
+            E::Reference => Feature::Reference,
+            E::Image => Feature::Image,
+            E::Foreign(e) => Feature::Foreign(e),
+            E::Call => Feature::Command(hebrew),
+        }
+    }
+}
+
+/// A palette command an engine does not print as asked: what the editor's
+/// completion and palette show beside it when the document is set by that
+/// engine, read from the table so they cannot disagree with a build.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct CommandSupport {
+    /// The command's Hebrew name.
+    pub command: &'static str,
+    pub engine: Engine,
+    /// `"refused"` or `"approximate"`, as a build's report says it.
+    pub kind: &'static str,
+    pub why: &'static str,
+}
+
+/// Every palette command on every engine, where it is not native. A command
+/// the model does not read is Typst source to every other engine.
+#[must_use]
+pub fn command_support() -> Vec<CommandSupport> {
+    let mut out = Vec::new();
+    for command in crate::commands::COMMANDS {
+        let feature = super::vocab::spelled(command.he).map_or(Feature::TypstSource, |s| {
+            Feature::of_entry(s.hebrew, s.entry)
+        });
+        for &engine in Engine::ALL {
+            let (kind, why) = match support(engine, feature) {
+                Support::Native => continue,
+                Support::Approximate(why) => ("approximate", why),
+                Support::Refused(why) => ("refused", why),
+            };
+            out.push(CommandSupport {
+                command: command.he,
+                engine,
+                kind,
+                why,
+            });
+        }
+    }
+    out
+}
+
+/// One feature used where an engine does not print it natively.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Gap {
+    pub feature: Feature,
+    pub support: Support,
+    /// The top-level block it is in. Inline nodes carry no span of their own.
+    pub span: Span,
+    /// What it is, when the feature alone does not say: the command an
+    /// unread call is to, or the kind of Typst code.
+    pub detail: Option<String>,
+}
+
+/// A document's features, read against one engine.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Report {
+    pub engine: Engine,
+    pub gaps: Vec<Gap>,
+}
+
+impl Report {
+    #[must_use]
+    pub fn of(body: &Flow, engine: Engine) -> Report {
+        let mut gaps = Vec::new();
+        for (feature, span, detail) in uses(body) {
+            let support = support(engine, feature);
+            if !support.is_native() {
+                gaps.push(Gap {
+                    feature,
+                    support,
+                    span,
+                    detail,
+                });
+            }
+        }
+        Report { engine, gaps }
+    }
+
+    /// Does the engine print everything the document asks for, as asked?
+    #[must_use]
+    pub fn is_clean(&self) -> bool {
+        self.gaps.is_empty()
+    }
+
+    pub fn refused(&self) -> impl Iterator<Item = &Gap> {
+        self.gaps
+            .iter()
+            .filter(|g| matches!(g.support, Support::Refused(_)))
+    }
+}
+
+/// The engines that refuse nothing in this document. Approximations do not
+/// make a document unportable; they are listed, not refused.
+#[must_use]
+pub fn portable(body: &Flow) -> Vec<Engine> {
+    let used = uses(body);
+    Engine::ALL
+        .iter()
+        .copied()
+        .filter(|&e| {
+            used.iter()
+                .all(|(f, _, _)| !matches!(support(e, *f), Support::Refused(_)))
+        })
+        .collect()
+}
+
+/// Every feature a body uses, in order, with the top-level block it is in.
+#[must_use]
+pub fn uses(body: &Flow) -> Vec<(Feature, Span, Option<String>)> {
+    let own = own_bodies(body);
+    walk(body, &own.latex).out
+}
+
+/// The bodies a document gives commands for engines other than Typst.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct OwnBodies {
+    /// Every LaTeX escape block that declares a body (`\ksavdefine{…}`), in
+    /// order. The LaTeX writer moves them into the preamble, so a body is
+    /// declared before any call to it.
+    pub latex_sources: Vec<String>,
+    /// The bodies they declare, by command name. A later one wins, as in TeX.
+    pub latex: std::collections::BTreeMap<String, super::latex::Body>,
+}
+
+/// What [`OwnBodies`] a document declares.
+#[must_use]
+pub fn own_bodies(body: &Flow) -> OwnBodies {
+    let mut out = OwnBodies {
+        latex_sources: walk(body, &std::collections::BTreeMap::new()).latex,
+        ..OwnBodies::default()
+    };
+    out.latex_sources.retain(|s| super::latex::declares(s));
+    for source in &out.latex_sources {
+        for (name, b) in super::latex::declared(source) {
+            out.latex.insert(name.to_string(), b);
+        }
+    }
+    out
+}
+
+fn walk<'a>(
+    body: &Flow,
+    own: &'a std::collections::BTreeMap<String, super::latex::Body>,
+) -> Walk<'a> {
+    let mut walk = Walk {
+        out: Vec::new(),
+        span: Span::default(),
+        notes: 0,
+        own,
+        latex: Vec::new(),
+    };
+    for block in &body.blocks {
+        walk.span = block.span;
+        walk.block(&block.kind);
+    }
+    walk
+}
+
+struct Walk<'a> {
+    out: Vec<(Feature, Span, Option<String>)>,
+    span: Span,
+    /// How many notes deep the walk is.
+    notes: usize,
+    /// The document's own LaTeX bodies.
+    own: &'a std::collections::BTreeMap<String, super::latex::Body>,
+    /// The source of every LaTeX escape block, in order.
+    latex: Vec<String>,
+}
+
+impl Walk<'_> {
+    fn add(&mut self, feature: Feature, detail: Option<String>) {
+        self.out.push((feature, self.span, detail));
+    }
+
+    fn flow(&mut self, flow: &Flow) {
+        for block in &flow.blocks {
+            self.block(&block.kind);
+        }
+    }
+
+    fn block(&mut self, kind: &BlockKind) {
+        match kind {
+            BlockKind::Paragraph(inlines) => {
+                self.add(Feature::Paragraph, None);
+                self.inlines(inlines);
+            }
+            BlockKind::Heading(h) => {
+                self.add(Feature::Heading, None);
+                self.options(&h.options);
+                self.inlines(&h.body);
+            }
+            BlockKind::List(l) => {
+                self.add(Feature::List(l.kind), None);
+                self.options(&l.options);
+                for entry in &l.items {
+                    match entry {
+                        ListEntry::Item(item) => self.flow(item),
+                        ListEntry::Other(inline) => self.inlines(std::slice::from_ref(inline)),
+                    }
+                }
+            }
+            BlockKind::Channel(d) => {
+                self.add(Feature::Channel(d.placement), Some(d.name.clone()));
+                if d.height.is_some() {
+                    self.add(Feature::ChannelOption("גובה"), Some(d.name.clone()));
+                }
+                for opt in &d.options {
+                    if opt.name == "ראש" {
+                        let kept = d.region.is_some()
+                            || d.placement.is_some_and(|p| {
+                                matches!(
+                                    p,
+                                    Placement::SectionEnd
+                                        | Placement::DocumentEnd
+                                        | Placement::File
+                                )
+                            });
+                        for part in entry_head(&opt.value) {
+                            self.add(Feature::EntryHead { part, kept }, Some(d.name.clone()));
+                        }
+                        continue;
+                    }
+                    if let Some(f) = channel_setting(opt) {
+                        self.add(f, Some(d.name.clone()));
+                    }
+                }
+                self.options(&d.options);
+            }
+            BlockKind::Region(d) => {
+                self.add(Feature::Region(d.placement), Some(d.name.clone()));
+                self.options(&d.options);
+            }
+            BlockKind::ShowRegion(s) => {
+                self.add(Feature::ShowRegion, Some(s.name.clone()));
+                self.options(&s.options);
+            }
+            // A definition prints nothing; its calls are what each engine
+            // needs a body for.
+            BlockKind::Define(d) => {
+                for p in &d.params {
+                    if let super::Param::Named {
+                        default: Some(v), ..
+                    } = p
+                    {
+                        self.value(v);
+                    }
+                }
+            }
+            BlockKind::Raw(raw) => self.add(Feature::TypstSource, Some(describe(&raw.why))),
+        }
+    }
+
+    fn inlines(&mut self, inlines: &[Inline]) {
+        for inline in inlines {
+            match inline {
+                Inline::Text(_) | Inline::Space | Inline::Comment(_) => {}
+                Inline::Quote { .. } => self.add(Feature::Quote, None),
+                Inline::Marked(m) => {
+                    self.add(Feature::Mark(m.mark), None);
+                    self.options(&m.options);
+                    self.inlines(&m.body);
+                }
+                Inline::Note(n) => {
+                    let nested = self.notes > 0;
+                    self.add(
+                        if nested {
+                            Feature::NestedNote
+                        } else {
+                            Feature::Note
+                        },
+                        None,
+                    );
+                    self.options(&n.options);
+                    self.notes += 1;
+                    self.flow(&n.body);
+                    self.notes -= 1;
+                }
+                Inline::Anchor(a) => self.add(Feature::Anchor, Some(a.name.clone())),
+                Inline::Reference(r) => self.add(Feature::Reference, Some(r.name.clone())),
+                Inline::Image(i) => {
+                    self.add(Feature::Image, Some(i.asset.clone()));
+                    self.options(&i.options);
+                }
+                Inline::Foreign(f) => {
+                    if f.engine == Engine::Latex {
+                        self.latex.push(f.source.clone());
+                    }
+                    self.add(Feature::Foreign(f.engine), None);
+                }
+                Inline::Call(c) => {
+                    let (positional, named) = c
+                        .args
+                        .as_ref()
+                        .map_or((0, false), |a| (a.positional.len(), !a.named.is_empty()));
+                    for feature in call_features(c, self.own, positional, named) {
+                        self.add(feature, Some(format!("#{}", c.command.name())));
+                    }
+                    if let Some(args) = &c.args {
+                        let values = args
+                            .positional
+                            .iter()
+                            .chain(args.named.iter().map(|o| &o.value));
+                        for v in values {
+                            self.argument(c.command.name(), v);
+                            self.value(v);
+                        }
+                    }
+                }
+                Inline::Raw(raw) => self.add(Feature::TypstSource, Some(describe(&raw.why))),
+            }
+        }
+    }
+
+    /// The shape of one argument of a call, when not every engine writes it.
+    fn argument(&mut self, command: &str, value: &Value) {
+        if let Some(shape) = arg_shape(value) {
+            self.add(Feature::Argument(shape), Some(format!("#{command}")));
+        }
+    }
+
+    fn options(&mut self, options: &[super::Opt]) {
+        for opt in options {
+            self.value(&opt.value);
+        }
+    }
+
+    fn value(&mut self, value: &Value) {
+        match value {
+            Value::Content(flow) => self.flow(flow),
+            Value::Inline(inline) => self.inlines(std::slice::from_ref(inline)),
+            Value::List(items) => items.iter().for_each(|v| self.value(v)),
+            Value::Map(pairs) => pairs.iter().for_each(|(_, v)| self.value(v)),
+            _ => {}
+        }
+    }
+}
+
+/// What one option of a channel asks of an engine. `None` for a name the
+/// prelude does not take: Typst refuses that one itself.
+#[must_use]
+pub fn channel_setting(opt: &super::Opt) -> Option<Feature> {
+    match (opt.name.as_str(), &opt.value) {
+        ("טורים", Value::Int(n)) => Some(Feature::NoteColumns(*n)),
+        ("טורים", Value::Auto | Value::None) => None,
+        (name, _) => channel_options()
+            .iter()
+            .find(|o| **o == name)
+            .map(|o| Feature::ChannelOption(o)),
+    }
+}
+
+/// The settings a channel takes: the prelude's `_ch_own`, read off its source
+/// so the two cannot drift.
+#[must_use]
+pub fn channel_options() -> &'static [String] {
+    static OWN: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    OWN.get_or_init(|| prelude_strings("_ch_own"))
+}
+
+/// What may head a channel's entries: the prelude's `_eh_parts` and the
+/// addresses in `_xa_kinds`.
+#[must_use]
+pub fn entry_head_parts() -> &'static [String] {
+    static PARTS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    PARTS.get_or_init(|| {
+        let mut parts = prelude_strings("_eh_parts");
+        parts.extend(prelude_strings("_xa_kinds"));
+        parts
+    })
+}
+
+/// The parts a `ראש` value names, in order: one name or a list of them. A
+/// name the prelude does not take is left out; Typst refuses it itself.
+#[must_use]
+pub fn entry_head(value: &Value) -> Vec<&'static str> {
+    let names: Vec<&str> = match value {
+        Value::Str(s) => vec![s.as_str()],
+        Value::List(items) => items
+            .iter()
+            .filter_map(|v| match v {
+                Value::Str(s) => Some(s.as_str()),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    names
+        .into_iter()
+        .filter_map(|n| entry_head_parts().iter().find(|p| *p == n))
+        .map(String::as_str)
+        .collect()
+}
+
+/// A top-level `#let name = ("…", …)` of the prelude, as its strings.
+fn prelude_strings(name: &str) -> Vec<String> {
+    use typst::syntax::ast;
+    let root = crate::lang::prelude::prelude_source().root();
+    let Some(markup) = root.cast::<ast::Markup>() else {
+        return Vec::new();
+    };
+    markup
+        .exprs()
+        .find_map(|expr| match expr {
+            ast::Expr::LetBinding(b) => match (b.kind(), b.init()) {
+                (
+                    ast::LetBindingKind::Normal(ast::Pattern::Normal(ast::Expr::Ident(id))),
+                    Some(ast::Expr::Array(items)),
+                ) if id.as_str() == name => Some(
+                    items
+                        .items()
+                        .filter_map(|item| match item {
+                            ast::ArrayItem::Pos(ast::Expr::Str(s)) => Some(s.get().to_string()),
+                            _ => None,
+                        })
+                        .collect(),
+                ),
+                _ => None,
+            },
+            _ => None,
+        })
+        .unwrap_or_default()
+}
+
+/// What a piece of unread Typst is, in a few words.
+#[must_use]
+pub fn describe(why: &RawWhy) -> String {
+    match why {
+        RawWhy::Markup(what) => format!("Typst markup: {what}"),
+        RawWhy::Code(what) => format!("Typst code: {what}"),
+        RawWhy::Command(name) => format!("#{name}, a command the model does not read yet"),
+        RawWhy::Rebound(name) => format!("#{name}, redefined in this document"),
+        RawWhy::Argument { command, what } => format!("#{command}: {what}"),
+        RawWhy::Syntax => "a body Typst cannot parse".to_string(),
+        RawWhy::Measured => "a body the engine measures as written".to_string(),
+    }
+}
+
+impl std::fmt::Display for Feature {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Feature::Paragraph => write!(f, "paragraph"),
+            Feature::Heading => write!(f, "heading"),
+            Feature::List(k) => write!(f, "list (#{})", k.command()),
+            Feature::Mark(m) => match m.delimiter() {
+                Some(d) => write!(f, "{d}{}{d}", m.command()),
+                None => write!(f, "#{}", m.command()),
+            },
+            Feature::Quote => write!(f, "quotation mark"),
+            Feature::Note => write!(f, "note"),
+            Feature::NestedNote => write!(f, "note inside a note"),
+            Feature::Channel(None) => write!(f, "channel"),
+            Feature::Channel(Some(p)) => write!(f, "channel placed {}", p.hebrew()),
+            Feature::NoteColumns(n) => write!(f, "channel in {n} columns"),
+            Feature::ChannelOption(name) => write!(f, "channel setting {name}"),
+            Feature::EntryHead { part, kept: false } => write!(f, "entry head {part}"),
+            Feature::EntryHead { part, kept: true } => {
+                write!(f, "entry head {part} in collected notes")
+            }
+            Feature::Region(None) => write!(f, "region"),
+            Feature::Region(Some(p)) => write!(f, "region placed {}", p.hebrew()),
+            Feature::ShowRegion => write!(f, "region shown"),
+            Feature::Anchor => write!(f, "anchor"),
+            Feature::Reference => write!(f, "reference"),
+            Feature::Image => write!(f, "image"),
+            Feature::Foreign(e) => write!(f, "{} escape block", e.name()),
+            Feature::Command(name) => write!(f, "#{name}"),
+            Feature::Signature {
+                command,
+                positional,
+                named,
+            } => {
+                write!(f, "#{command} with {positional} positional argument")?;
+                if *positional != 1 {
+                    write!(f, "s")?;
+                }
+                if *named {
+                    write!(f, " and named ones")?;
+                }
+                Ok(())
+            }
+            Feature::Own { .. } => write!(f, "the document's own command"),
+            Feature::Argument(ArgShape::List) => write!(f, "a list argument"),
+            Feature::Argument(ArgShape::Map) => write!(f, "a dictionary argument"),
+            Feature::Argument(ArgShape::Fraction) => write!(f, "a fraction argument"),
+            Feature::Argument(ArgShape::Angle) => write!(f, "an angle argument"),
+            Feature::TypstSource => write!(f, "Typst source"),
+        }
+    }
+}
+
+/// What a call asks of an engine, before its arguments: a vocabulary command
+/// and its signature, or a body the document gives it ([`Feature::Own`]).
+#[must_use]
+pub fn call_features(
+    c: &super::Call,
+    own: &std::collections::BTreeMap<String, super::latex::Body>,
+    positional: usize,
+    named: bool,
+) -> Vec<Feature> {
+    match &c.command {
+        super::Command::Vocab(name) if !own.contains_key(*name) => vec![
+            Feature::Command(name),
+            Feature::Signature {
+                command: name,
+                positional,
+                named,
+            },
+        ],
+        command => vec![Feature::Own {
+            latex: own.get(command.name()).copied(),
+            positional,
+            named,
+        }],
+    }
+}
+
+/// The shape of an argument, when not every engine writes it.
+#[must_use]
+pub fn arg_shape(value: &Value) -> Option<ArgShape> {
+    Some(match value {
+        Value::List(_) => ArgShape::List,
+        Value::Map(_) => ArgShape::Map,
+        Value::Measure(m) if m.unit == Unit::Fraction => ArgShape::Fraction,
+        Value::Measure(m) if matches!(m.unit, Unit::Deg | Unit::Rad) => ArgShape::Angle,
+        _ => return None,
+    })
+}

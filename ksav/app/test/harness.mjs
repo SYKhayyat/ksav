@@ -218,7 +218,8 @@ globalThis.requestIdleCallback = (fn) => {
 globalThis.cancelIdleCallback = () => {};
 
 /**
- * Wipe both stores so tests cannot leak state into each other.
+ * Wipe both stores, and put the interface back in Hebrew, so tests cannot leak
+ * state into each other.
  *
  * The buckets are emptied rather than the database deleted. `deleteDatabase`
  * blocks for as long as any connection is open, and `store.ts` deliberately
@@ -251,6 +252,12 @@ export async function resetStorage() {
     tx.onerror = tx.onabort = () => reject(tx.error);
   });
   db.close();
+  // Every file shares one `i18n` module, so a file that switched to English
+  // handed English to the next one by name. `enginejob` sorts just before
+  // `exports`, whose Hebrew assertions then failed in the full run and passed
+  // alone (#278). Hebrew is where the application boots.
+  const { setLang } = await import("../.tmp-test/i18n.mjs");
+  setLang("he");
 }
 
 // ---------------------------------------------------------------- the chrome

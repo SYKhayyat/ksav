@@ -332,6 +332,148 @@ export function notesIndexedCount(): number {
   return NOTES_INDEXED;
 }
 
+/**
+ * Put an index somebody else built into the slot (#238): the engine's, by way
+ * of `indexmirror.ts`. Every `notesIn` on the same text then reads it instead of
+ * walking the scan — the twelve synchronous callers change nothing to get it.
+ *
+ * The caller vouches that `index` is the index of `doc`; `note_oracle.rs` is
+ * what vouches that the engine's is the one `notesOf` would have built.
+ */
+export function installIndex(doc: string, index: NoteSpan[]): void {
+  NOTE_INDEX = { text: doc, index: Object.freeze(index) };
+}
+
+/** One change, in the coordinates of the text before it. */
+export interface TextEdit {
+  from: number;
+  to: number;
+  insert: string;
+}
+
+/**
+ * Characters an edit may add or remove and still leave every note where it
+ * was: letters, marks, digits, spaces and the punctuation prose is made of.
+ * Everything else (`#`, brackets, quotes, `\`, `$`, `*`, `_`, `/`, `<`, `=`,
+ * `@` …) can open or close markup, so an edit carrying one is not shifted.
+ */
+const PROSE = /^[\p{L}\p{M}\p{N}\s.,;:!?'‘’“”„–—־׳״%-]*$/u;
+/** What an identifier is made of, `-` and `_` included as Typst has them. */
+const IDENT = /[\p{L}\p{M}\p{N}_-]/u;
+
+/** Whether the word around `[a, b)` of `text` is, or could become, a call. */
+function touchesCall(text: string, a: number, b: number): boolean {
+  let lo = a;
+  while (lo > 0 && IDENT.test(text[lo - 1])) lo--;
+  let hi = b;
+  while (hi < text.length && IDENT.test(text[hi])) hi++;
+  return text[lo - 1] === "#" || "[(.".includes(text[hi] ?? " ");
+}
+
+/** Whether `[a, b)` (or, when empty, the point `a`) reaches into the characters `[lo, hi)`. */
+function reaches(a: number, b: number, lo: number, hi: number): boolean {
+  return a === b ? lo < a && a < hi : a < hi && b > lo;
+}
+
+/**
+ * The index of the text after `edits`, worked out from the index before them
+ * without reading the text again, or `null` when an edit could have changed
+ * what is a note (#238).
+ *
+ * This is the keystroke between the engine's answers: a letter typed in prose
+ * or in a note's body moves every offset after it and lengthens the body it is
+ * in, and nothing else. An edit is not shifted when it adds or removes a markup
+ * character, reaches into a note's head (`#הערה(…)[`), closing bracket or
+ * deferred body's head, touches a word that a `#` precedes or a bracket
+ * follows, or types at the end of a note that runs off the end of the text.
+ * The caller then asks the engine or walks the text, as it would have anyway.
+ *
+ * `edits` apply one after another, each in the coordinates the one before it
+ * left (`indexmirror.editsOf` gives them that way). `noteshift.test.mjs` holds
+ * this to `notesOf` on edits all over `note_oracle`'s corpus.
+ */
+export function shiftIndex(
+  before: string,
+  index: readonly NoteSpan[],
+  edits: readonly TextEdit[],
+  after: string,
+): NoteSpan[] | null {
+  let text = before;
+  const spans = index.map((s) => ({
+    ...s,
+    deferred: s.deferred && { ...s.deferred },
+  }));
+  for (const [i, { from: a, to: b, insert }] of edits.entries()) {
+    if (!PROSE.test(insert) || !PROSE.test(text.slice(a, b))) return null;
+    // The last edit leaves `after` itself, so a keystroke builds no text.
+    const last = i === edits.length - 1;
+    if (last && after.length !== text.length + insert.length - (b - a)) return null;
+    const next = last ? after : text.slice(0, a) + insert + text.slice(b);
+    // A raw block's fence, an escape and a comment's slashes change meaning
+    // when what stands between them, or next to them, changes.
+    if (/[`\\/]/.test((text[a - 1] ?? "") + (text[b] ?? ""))) return null;
+    // A line break ends a `//` comment, so one typed or deleted on a line
+    // with a slash before it can bring markup out of the comment or into it.
+    const line = text.slice(text.lastIndexOf("\n", a - 1) + 1, a);
+    if ((insert + text.slice(a, b)).includes("\n") && line.includes("/")) return null;
+    if (touchesCall(text, a, b) || touchesCall(next, a, a + insert.length)) return null;
+    for (const s of spans) {
+      const heads: [number, number][] = !s.hasBody
+        ? [[s.from, s.to]]
+        : s.deferred
+          ? [
+              [s.from, s.to],
+              [s.deferred.defFrom, s.bodyFrom],
+              [s.bodyTo, s.deferred.defTo],
+            ]
+          : [
+              [s.from, s.bodyFrom],
+              [s.bodyTo, s.to],
+            ];
+      if (heads.some(([lo, hi]) => reaches(a, b, lo, hi))) return null;
+      if (s.to === text.length && b === text.length) return null;
+      // Offsets inside what was removed would have nowhere to go.
+      const all = [s.from, s.to, s.bodyFrom, s.bodyTo];
+      if (s.deferred) all.push(s.deferred.defFrom, s.deferred.defTo);
+      if (all.some((p) => a < p && p < b)) return null;
+    }
+    const delta = insert.length - (b - a);
+    // An edit at a boundary lands on the side the text it adds belongs to: a
+    // letter typed at a marker's `#` goes before the note, one typed before a
+    // `]` into the body, one typed after a `]` or `[` outside or inside it.
+    // (Nothing lies strictly inside `(a, b)`.)
+    const right = (p: number) => (p >= b ? p + delta : p);
+    const left = (p: number) => (p > a ? p + delta : p);
+    for (const s of spans) {
+      s.from = right(s.from);
+      s.to = left(s.to);
+      s.bodyFrom = left(s.bodyFrom);
+      s.bodyTo = s.hasBody ? right(s.bodyTo) : left(s.bodyTo);
+      if (s.deferred) {
+        s.deferred.defFrom = right(s.deferred.defFrom);
+        s.deferred.defTo = left(s.deferred.defTo);
+      }
+    }
+    text = next;
+  }
+  if (text.length !== after.length) return null;
+  for (const s of spans) s.text = s.hasBody ? after.slice(s.bodyFrom, s.bodyTo) : "";
+  return spans;
+}
+
+/**
+ * Carry the installed index across `edits` when `shiftIndex` can (#238): the
+ * keystroke's `notesIn` then reads it instead of walking the text, until the
+ * engine's answer for the same text replaces it. True when it did.
+ */
+export function carryIndex(before: string, edits: readonly TextEdit[], after: string): boolean {
+  if (NOTE_INDEX?.text !== before) return false;
+  const shifted = shiftIndex(before, NOTE_INDEX.index, edits, after);
+  if (!shifted) return false;
+  NOTE_INDEX = { text: after, index: Object.freeze(shifted) };
+  return true;
+}
+
 export function notesIn(doc: string): readonly NoteSpan[] {
   if (NOTE_INDEX?.text === doc) return NOTE_INDEX.index;
   return notesOf(doc, scanSpans(doc));

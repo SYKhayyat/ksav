@@ -15,11 +15,12 @@ import {
   TIER_CHANNELS,
   type DestinationId,
 } from "./channels";
-import { compileForExport, reflowableHtml, sourceForExport } from "./compile";
+import { buildForExport, compileForExport, reflowableHtml, sourceForExport } from "./compile";
 import { escapeAttr } from "./dom";
 import { PAPERS, paperName } from "./engine.gen";
 import { saveExportAs } from "./files";
 import { voidAction } from "./asyncaction";
+import { zip } from "./zip";
 import { t, tf } from "./i18n";
 import { toMarkdown, toPlainText } from "./markdown";
 import { toOrg } from "./org";
@@ -148,6 +149,7 @@ function fileKind(name: string): { filter: string; extensions: string[] } {
   const labels: Record<string, string> = {
     pdf: "PDF",
     typ: "Typst source",
+    zip: "ZIP archive",
     html: "HTML page",
     doc: "Word document",
     md: "Markdown",
@@ -236,6 +238,11 @@ export async function exportPdf() {
     return;
   }
   runtime.setStatus(t("rendering"), "");
+  const engine = docConfig().engine ?? "typst";
+  if (engine !== "typst") {
+    await exportByEngine();
+    return;
+  }
   const res = await compileForExport(rangeText ? { pdf_pages: rangeText } : undefined);
   if (!res?.pdf_base64) {
     // A PDF/A export can be refused for a real, nameable reason — an
@@ -263,6 +270,89 @@ export async function exportPdf() {
   const note = res.diagnostics?.find((d) => d.severity === "warning")?.message;
   if (note) runtime.setStatus(`⚠ ${note}`, "warn");
   else await warnIfHealed();
+}
+
+/**
+ * The PDF by the document's own engine (LaTeX, and ConTeXt once it is built).
+ *
+ * The report comes back whether or not the build did: it is the list of what
+ * the engine refuses or prints differently, and on a stopped build it is the
+ * reason. It is said on the status line and listed in full in its detail, so a
+ * writer who chose `omit` still learns what was left out of the file.
+ */
+async function exportByEngine() {
+  const res = await buildForExport("pdf");
+  if (!res) return;
+  const refused = res.report.filter((g) => g.kind === "refused");
+  const approximate = res.report.filter((g) => g.kind === "approximate");
+  const listed = res.report
+    .map((g) => `${g.line}: ${g.kind === "refused" ? "✗" : "≈"} ${g.feature}${g.detail ? ` — ${g.detail}` : ""}: ${g.why}`)
+    .join("\n");
+  if (!res.ok || !res.pdf_base64) {
+    if (res.cancelled) return;
+    const why = res.install
+      ? tf("engineMissing", res.engine)
+      : (res.errors?.[0] ?? t("compileError"));
+    const errors = [...(res.errors ?? []), ...(res.missing?.length ? [tf("engineLacks", res.missing.join(", "))] : [])];
+    runtime.setStatus(`✗ ${why}`, "err", [errors.join("\n"), listed].filter(Boolean).join("\n\n") || undefined);
+    return;
+  }
+  const bin = atob(res.pdf_base64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  await handOver(runtime.fileStem() + ".pdf", new Blob([bytes], { type: "application/pdf" }));
+  if (refused.length || approximate.length) {
+    runtime.setStatus(`⚠ ${tf("engineReport", res.engine, String(refused.length), String(approximate.length))}`, "warn", listed);
+  }
+}
+
+/**
+ * The document as LaTeX: `document.tex`, the `ksav.sty` it loads, and the
+ * images and fonts it names, in one `.zip` (BACKENDS.md step 4).
+ *
+ * Whatever the document's own engine is — a writer printing with Typst can
+ * still hand a publisher LaTeX. One archive and not a dialog per file, because
+ * the files are only useful together, and the compact Typst pair (#130) already
+ * showed what two dialogs cost. Needs no TeX: the engine writes the source on
+ * every target, the browser included.
+ *
+ * What LaTeX cannot print is in the report, and the status line counts it, so
+ * a `.tex` that left a construct out says so before anyone opens it.
+ */
+export async function exportLatex() {
+  runtime.closeMenus();
+  await flushSaves();
+  runtime.setStatus(t("rendering"), "");
+  const res = await buildForExport("source", "latex");
+  if (!res) return;
+  if (!res.ok || !res.files) {
+    runtime.setStatus(`✗ ${res.errors?.[0] ?? t("compileError")}`, "err");
+    return;
+  }
+  const encoder = new TextEncoder();
+  const entries = res.files.map((f) => ({
+    name: f.name,
+    bytes: f.text !== undefined ? encoder.encode(f.text) : base64Bytes(f.base64 ?? ""),
+  }));
+  const name = runtime.fileStem() + "-latex.zip";
+  const refused = res.report.filter((g) => g.kind === "refused").length;
+  const approximate = res.report.filter((g) => g.kind === "approximate").length;
+  const gaps = refused + approximate;
+  await handOver(
+    name,
+    new Blob([zip(entries)], { type: "application/zip" }),
+    gaps
+      ? tf("latexSourceGaps", name, String(entries.length), String(refused), String(approximate))
+      : tf("latexSource", name, String(entries.length)),
+    gaps ? "warn" : "ok",
+  );
+}
+
+function base64Bytes(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
 }
 
 // `exportPdfPages` used to live here: a second export route whose only

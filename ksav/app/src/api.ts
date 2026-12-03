@@ -18,6 +18,7 @@
 
 import { SERVICE, type GitOp } from "./services.gen";
 import { type Scan, type ScanWire } from "./spans";
+import type { NotesAnswer, NotesRequest } from "./noteindex";
 
 export interface DocConfig {
   font: string;
@@ -48,6 +49,8 @@ export interface DocConfig {
   para_spacing_em: number;
   first_line_indent_em: number;
   columns: number;
+  /** Number every n-th line in the margin; 0 numbers none. */
+  line_numbers: number;
   paper: string;
   /**
    * A page size in centimetres, when a named paper is not what is wanted.
@@ -114,6 +117,13 @@ export interface DocConfig {
   keywords?: string[];
   /** A PDF standard to enforce, spelled as Typst spells it: `a-2b`, `ua-1`, … */
   pdf_standard?: string;
+  /**
+   * The engine that prints the document (BACKENDS.md Q1). The preview is
+   * always Typst; an export asks `/build`, which runs this one.
+   */
+  engine?: Engine;
+  /** What an export does with a construct its engine cannot print (Q2). */
+  unprintable?: Unprintable;
   /** Emit the PDF accessibility tree. On by default, as in Typst. */
   pdf_tagged?: boolean;
   /**
@@ -908,6 +918,72 @@ export interface CompileOpts {
   signal?: AbortSignal;
 }
 
+export type Engine = "typst" | "latex" | "context";
+export type Unprintable = "stop" | "omit";
+
+/** One construct the document's engine does not print as written. */
+export interface BuildGap {
+  kind: "refused" | "approximate";
+  feature: string;
+  detail: string | null;
+  why: string;
+  line: number;
+  from: number;
+  to: number;
+}
+
+/**
+ * `/build`'s answer: the document printed by its own engine. `report` is there
+ * whether or not the build succeeded — it is the reason a stopped build stopped.
+ */
+export interface BuildResult {
+  ok: boolean;
+  engine: Engine;
+  unprintable: Unprintable;
+  report: BuildGap[];
+  pdf_base64?: string | null;
+  /** `format: "source"`: the files the engine reads — text, or bytes as base64. */
+  files?: { name: string; text?: string; base64?: string }[];
+  errors?: string[];
+  /** Set when no installation of this engine was found: which one to offer. */
+  install?: Engine;
+  /** Packages the installation lacks (§8). */
+  missing?: string[];
+  passes?: number;
+  cancelled?: boolean;
+}
+
+/** Where the TeX that `/build` uses came from (§8). */
+export type TexSource = "ksav" | "texlive" | "miktex" | "nix" | "system";
+
+/** Ksav's own TeX Live install, as the engine's job reports it. */
+export type TexInstallState =
+  | { state: "idle" }
+  | { state: "running"; step: string; log: string[] }
+  | { state: "done" }
+  | { state: "failed"; error: string; log: string[] }
+  | { state: "cancelled" };
+
+/** What `/tex` answers: the TeX this machine has, and Ksav's own install. */
+export interface TexStatus {
+  /** The `lualatex` a build would run, or null when there is none. */
+  found: string | null;
+  source: TexSource | null;
+  /** Packages that installation lacks. */
+  missing: string[];
+  /** The command that installs them, for the installation that was found. */
+  fix: string | null;
+  /** Where Ksav keeps its own TeX Live. */
+  home: string | null;
+  /** Whether Ksav's own TeX Live is installed. */
+  own: boolean;
+  size_mb: number;
+  source_url: string;
+  install: TexInstallState;
+}
+
+export type TexAction = "status" | "install" | "cancel" | "remove";
+
 export interface Backend {
   readonly kind: string; // "server" | "wasm"
   compile(body: string, cfg: DocConfig, assets?: RequestAssets, opts?: CompileOpts): Promise<CompileResult>;
@@ -936,6 +1012,12 @@ export interface Backend {
    * currently compile. The caller leaves the cursor alone in every one of those
    * cases, which is why they need not be told apart.
    */
+  /**
+   * The document printed by **its own engine** — `cfg.engine` — rather than the
+   * Typst preview. Native builds only: a browser tab has no TeX to run, and the
+   * wasm build answers with a sentence saying so.
+   */
+  build(body: string, cfg: DocConfig, assets?: RequestAssets, format?: "pdf" | "source"): Promise<BuildResult>;
   jump(body: string, cfg: DocConfig, at: PagePoint, assets?: RequestAssets): Promise<Located | null>;
   /**
    * Forward search: where on the page did this land?
@@ -962,6 +1044,8 @@ export interface Backend {
   places(body: string, cfg: DocConfig, at: BodySpot, assets?: RequestAssets): Promise<Places>;
   /** Structural facts from the Rust scanner, for consumers that can await. */
   scan(text: string, opts?: { signal?: AbortSignal }): Promise<ScanResult>;
+  /** The engine's note index for an open document, kept edit by edit (#238). */
+  notes(req: NotesRequest): Promise<NotesAnswer>;
   /** Check text against both lexicons plus the writer's own words. */
   /**
    * `hebrew` chooses the halves of the bundled dictionary to check against —
@@ -1000,6 +1084,13 @@ export interface Backend {
    * has three different answers to give a reader.
    */
   git(op: GitOp, path: string, extra?: Record<string, unknown>): Promise<GitAnswer>;
+  /**
+   * The TeX this machine has, and Ksav's own install of it: `status` asks,
+   * `install` starts the download (it runs on in the engine; ask `status` to
+   * follow it), `cancel` stops it, `remove` deletes Ksav's own copy. A browser
+   * tab has no machine to install on, and the wasm build refuses.
+   */
+  tex(action: TexAction): Promise<TexStatus>;
 }
 
 /** One shared scan for lints, preview and export warnings —

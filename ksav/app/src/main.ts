@@ -76,7 +76,9 @@ import { savedNameMap } from "./macros";
 import * as save from "./save";
 import { scheduleSave, reportSaveFailure } from "./save";
 import { scheduleCompile, compileNow, onStale, onAfterCompile, onSchedule } from "./compile";
+import { fillEmittedPanes } from "./emitted";
 import { scanForBackend } from "./scanmemo";
+import { noteMirror } from "./indexmirror";
 import { applyPreview, drawCurrentInto } from "./preview";
 import { sourceViews, toEveryPane, wirePanes } from "./panestate";
 import { renderPanes, refreshPaneHeads } from "./panehost";
@@ -243,6 +245,9 @@ function makeState(body: string, writer: boolean, at?: number): EditorState {
     // the listener below, because it is behaviour: it schedules, marks dirty and
     // renumbers, and every one of those is a `main.ts` function.
     extensions: [...buildExtensions(writer, { structureKeymap }),
+    // The engine keeps this document's notes edit by edit, and its answer
+    // becomes the index every `notesIn` reads (#238).
+    noteMirror(() => runtime.backend),
     EditorView.updateListener.of((u) => {
       if (u.docChanged || u.selectionSet) updateContextBar();
       // The caret moved and the text did not — an arrow key, a click, a jump.
@@ -1095,6 +1100,7 @@ function installHooks() {
     fillSidePanes: () => {
       renderOutline();
       renderNotesPane();
+      voidAction("general", () => fillEmittedPanes());
     },
     refreshSidePanes: () => {
       // **The scan is asked for, not taken.** `scanForBackend` is the shared memo,
@@ -1277,6 +1283,9 @@ function installHooks() {
   // behind the page.
   onAfterCompile(() => {
     if (settings.notesPane) renderNotesPane();
+    // The engine's source follows the document on the compile's beat, not each
+    // keystroke's; asked only while an emitted pane is open.
+    voidAction("general", () => fillEmittedPanes());
   });
 }
 const REGISTRY_RETRY_MS = 2000;

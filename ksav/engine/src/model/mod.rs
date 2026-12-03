@@ -30,9 +30,12 @@
 //!
 //! Prose, the eight inline marks, the numbered heading commands, the three list
 //! commands, `#הערה` with its channel, region and nesting, channel and region
-//! declarations, `#הצג_אזור`, anchors and references, and images. Everything
-//! else — Typst's own markup shorthand, math, code, and every command not in
-//! [`vocab`] — is [`Raw`].
+//! declarations, `#הצג_אזור`, anchors and references, images, escape
+//! blocks of another engine's source (`#לטך`, `#קונטקסט`: [`Foreign`]), and a
+//! call of any other command of Ksav's vocabulary whose arguments are literals
+//! ([`Call`]). Everything else — Typst's own markup shorthand, math, code, a
+//! command the document defines itself, and an argument that has to be
+//! evaluated — is [`Raw`].
 //!
 //! # What is not taken apart at all
 //!
@@ -55,6 +58,10 @@
 //! [`typst::compile`] is the compile by way of the model, and what it makes is
 //! what [`crate::compile_parts`] makes of the body the model was read from.
 
+pub mod capability;
+mod channels;
+pub mod context;
+pub mod latex;
 mod lower;
 pub mod typst;
 pub mod vocab;
@@ -162,7 +169,34 @@ pub enum BlockKind {
     Channel(ChannelDecl),
     Region(RegionDecl),
     ShowRegion(ShowRegion),
+    /// The document's own command: `#let שלי(א, ב: 1) = …`.
+    Define(Define),
     Raw(Raw),
+}
+
+/// A command the document defines for itself, at its top level, with plain
+/// parameters: `#let שלי(א, ב: 1) = …`. Its body is Typst, which only Typst
+/// runs; another engine prints a call to it through a body the writer gives
+/// that engine (`\ksavdefine` in a `#לטך` block, `BACKENDS.md` §9 step 5).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Define {
+    pub name: String,
+    pub params: Vec<Param>,
+    /// The whole statement as written, from its `#`, without a closing `;`:
+    /// Typst gets it back byte for byte.
+    pub source: String,
+}
+
+/// One parameter of a [`Define`].
+#[derive(Debug, Clone, PartialEq)]
+pub enum Param {
+    Positional(String),
+    /// `name: default`. The default is `None` when it is not a literal, which
+    /// only Typst can read.
+    Named {
+        name: String,
+        default: Option<Value>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -181,7 +215,131 @@ pub enum Inline {
     Anchor(Anchor),
     Reference(Reference),
     Image(Image),
+    Foreign(Foreign),
+    Call(Call),
     Raw(Raw),
+}
+
+/// A call to a command of Ksav's vocabulary that has no node of its own:
+/// `#שער[…]`, `#מרכז[…]`, `#קו_מפריד`. The model holds what was asked for —
+/// which command, with which literal arguments — and leaves what it means to
+/// each engine: Typst runs the prelude's body, and another engine prints it
+/// only if it has a body of its own for the command (`BACKENDS.md` §6).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Call {
+    pub command: Command,
+    /// `None` for the bare name, `#קו_מפריד`, which is the command's value
+    /// rather than a call of it.
+    pub args: Option<Args>,
+}
+
+/// Whose command a [`Call`] calls.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Command {
+    /// One of Ksav's vocabulary, by its Hebrew name, whichever spelling the
+    /// writer used.
+    Vocab(&'static str),
+    /// One the document defines for itself ([`Define`]), which may shadow a
+    /// name of the vocabulary.
+    Own(String),
+}
+
+impl Command {
+    #[must_use]
+    pub fn name(&self) -> &str {
+        match self {
+            Command::Vocab(name) => name,
+            Command::Own(name) => name,
+        }
+    }
+}
+
+/// A call's arguments, every one a literal.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Args {
+    pub positional: Vec<Value>,
+    pub named: Vec<Opt>,
+}
+
+/// An engine a document can be printed by (`BACKENDS.md`). A document
+/// setting (`"engine"`), so it is serialised the way a setting is written.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, PartialOrd, Ord, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Engine {
+    #[default]
+    Typst,
+    Latex,
+    Context,
+}
+
+impl Engine {
+    pub const ALL: &'static [Engine] = &[Engine::Typst, Engine::Latex, Engine::Context];
+
+    /// The engine's own name, as a writer would say it.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Engine::Typst => "Typst",
+            Engine::Latex => "LaTeX",
+            Engine::Context => "ConTeXt",
+        }
+    }
+
+    /// Read an engine named on a command line or in a setting, in any case.
+    #[must_use]
+    pub fn read(written: &str) -> Option<Engine> {
+        let w = written.to_ascii_lowercase();
+        Engine::ALL.iter().copied().find(|e| {
+            e.name().to_ascii_lowercase() == w || (w == "lualatex" && *e == Engine::Latex)
+        })
+    }
+}
+
+/// What a build does with a feature its engine cannot print (Q2: the writer
+/// chooses, per document, in the `"unprintable"` setting). Typst prints
+/// everything, so it is a choice for LaTeX and ConTeXt.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Unprintable {
+    /// Stop the build at the first one, saying what and why.
+    #[default]
+    Stop,
+    /// Leave each out, with a warning.
+    Omit,
+}
+
+impl Unprintable {
+    pub const ALL: &'static [Unprintable] = &[Unprintable::Stop, Unprintable::Omit];
+
+    /// The setting's own spelling.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Unprintable::Stop => "stop",
+            Unprintable::Omit => "omit",
+        }
+    }
+
+    /// Read the setting, in any case.
+    #[must_use]
+    pub fn read(written: &str) -> Option<Unprintable> {
+        let w = written.trim().to_ascii_lowercase();
+        Unprintable::ALL.iter().copied().find(|u| u.name() == w)
+    }
+}
+
+/// Another engine's source, written by the writer in an escape block
+/// (`#לטך(…)`, `#קונטקסט(…)`) and printed only by that engine.
+///
+/// Not a [`Raw`]: a `Raw` is Typst the model could not type, and this is a
+/// block the writer meant for one engine. To a LaTeX emitter a `Raw` is exactly
+/// what a LaTeX `Foreign` is to Typst — someone else's source.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Foreign {
+    pub engine: Engine,
+    /// The source as the engine is to read it: the string's characters, or the
+    /// raw block's lines joined by line ends.
+    pub source: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -204,6 +362,10 @@ pub enum Mark {
     Superscript,
     Subscript,
     SmallCaps,
+    /// Typst's `*strong*` markup: the next weight up.
+    Strong,
+    /// Typst's `_emph_` markup: the italic face, where the font has one.
+    Emphasis,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -231,7 +393,16 @@ pub enum ListKind {
 pub struct List {
     pub kind: ListKind,
     pub options: Vec<Opt>,
-    pub items: Vec<Flow>,
+    pub items: Vec<ListEntry>,
+}
+
+/// What a list's argument list holds: items, and between them whatever prints
+/// nothing of its own there — another engine's source, a command.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ListEntry {
+    Item(Flow),
+    /// Only [`Inline::Foreign`] or [`Inline::Call`].
+    Other(Inline),
 }
 
 /// A note, where the writer put it. Its nesting is the tree: a note on a note
@@ -329,6 +500,9 @@ pub enum Value {
     Measure(Measure),
     Str(String),
     Content(Flow),
+    /// A command written as an argument in code — `תא[1]` in a table,
+    /// `קו_מפריד` in a list. Never [`Inline::Raw`] or plain text.
+    Inline(Box<Inline>),
     List(Vec<Value>),
     Map(Vec<(String, Value)>),
 }
@@ -452,9 +626,14 @@ impl Census {
                 BlockKind::List(l) => {
                     self.count("list");
                     self.options(&l.options);
-                    for item in &l.items {
-                        self.count("list item");
-                        self.flow(item);
+                    for entry in &l.items {
+                        match entry {
+                            ListEntry::Item(item) => {
+                                self.count("list item");
+                                self.flow(item);
+                            }
+                            ListEntry::Other(inline) => self.inlines(std::slice::from_ref(inline)),
+                        }
                     }
                 }
                 BlockKind::Channel(d) => {
@@ -468,6 +647,17 @@ impl Census {
                 BlockKind::ShowRegion(s) => {
                     self.count("region shown");
                     self.options(&s.options);
+                }
+                BlockKind::Define(d) => {
+                    self.count("command definition");
+                    for p in &d.params {
+                        if let Param::Named {
+                            default: Some(v), ..
+                        } = p
+                        {
+                            self.value(v);
+                        }
+                    }
                 }
                 BlockKind::Raw(raw) => self.raw(raw),
             }
@@ -491,6 +681,17 @@ impl Census {
                 }
                 Inline::Anchor(_) => self.count("anchor"),
                 Inline::Reference(_) => self.count("reference"),
+                Inline::Foreign(_) => self.count("foreign"),
+                Inline::Call(c) => {
+                    self.count(match c.command {
+                        Command::Vocab(_) => "command",
+                        Command::Own(_) => "own command",
+                    });
+                    if let Some(args) = &c.args {
+                        args.positional.iter().for_each(|v| self.value(v));
+                        self.options(&args.named);
+                    }
+                }
                 Inline::Image(i) => {
                     self.count("image");
                     self.options(&i.options);
@@ -509,6 +710,7 @@ impl Census {
     fn value(&mut self, value: &Value) {
         match value {
             Value::Content(flow) => self.flow(flow),
+            Value::Inline(inline) => self.inlines(std::slice::from_ref(inline)),
             Value::List(items) => items.iter().for_each(|v| self.value(v)),
             Value::Map(pairs) => pairs.iter().for_each(|(_, v)| self.value(v)),
             _ => {}

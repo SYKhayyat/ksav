@@ -506,7 +506,7 @@ the reasoning, not the reference, and this file is long enough.
 
 ## Features (engine)
 
-- **167 commands**, each bilingual (Hebrew + English), across styles, headings,
+- **169 commands**, each bilingual (Hebrew + English), across styles, headings,
   alignment, direction (RTL/LTR runs), lists, definition lists, tables, the whole
   note apparatus, blocks (quote / callout / warning / success / framed box),
   layout, images, cross-references, **review** (`הוספה`, `מחיקה`, `הערת_עורך`),
@@ -539,7 +539,7 @@ the reasoning, not the reference, and this file is long enough.
   atomic, so the caret steps over it; to edit the markup itself, open a source
   box beside it on the same document.
 - **Live preview** — real Typst SVG, ~20-90ms round-trip.
-- **Word-like toolbar**, **command palette** (Ctrl+K, searches all 164 commands
+- **Word-like toolbar**, **command palette** (Ctrl+K, searches all 166 commands
   in Hebrew or English), **templates** menu, **export** menu (PDF / **Word** /
   HTML / Markdown / text / Typst / print).
 - **Bracket healing** (`app/src/brackets.ts`) — Typst can only report an unclosed
@@ -746,12 +746,12 @@ One is Emacs inside Ksav; this is Ksav inside Emacs.
 - [x] **Licensed** — MIT OR Apache-2.0, with the bundled fonts' OFL/GUST notices
       shipped in the installers *and* rendered in the app. See [Licence](#licence).
 - [x] **CI, running and green** — `ci.yml` runs on every push and is green across
-      all ten jobs: the typechecker and 16,221 editor assertions across 198 files,
-      1202 tests in the engine, formatting and `clippy -D warnings`, the engine
+      all eleven jobs: the typechecker and 16,221 editor assertions across 201 files,
+      1347 tests in the engine, formatting and `clippy -D warnings`, the engine
       again on macOS **and on Windows**, a build-and-run check of the browser (wasm)
       engine, the assembled application in a real browser, the Emacs package
       against a live engine on the Emacs version it declares, the same package on
-      a current Emacs, and the desktop shell. See [Test](#test) and [Use it](#use-it).
+      a current Emacs, the desktop shell, and the LaTeX engine's builds through LuaLaTeX. See [Test](#test) and [Use it](#use-it).
 - [x] **Installers, produced by a runner on every platform.** `release.yml`
       builds `windows-latest`, `ubuntu-22.04` and *both* macOS architectures, so
       the `.msi`, `.exe`, `.deb`, `.AppImage` and both `.dmg`s are real files on
@@ -819,18 +819,19 @@ node tools/gate.mjs engine                  # or one part of it
 cd app && npm test -- panels spans          # the inner loop: those files, by substring
 ```
 
-The gate runs seventeen checks. A name selects them on either of two axes — the
+The gate runs nineteen checks. A name selects them on either of two axes — the
 **kind** of check, which is what CI splits jobs on, or the **tree** the check is
 about:
 
 | name | kind | what it runs |
 |---|---|---|
 | `fmt` | kind | `rustfmt`, over all three Rust trees |
-| `editor` | both | the typechecker, the linter, then 16,221 assertions across 198 files |
+| `editor` | both | the typechecker, the linter, then 16,221 assertions across 201 files |
 | `browser` | both | the same suite where the engine is inside the bundle, so its five browser halves run |
-| `engine` | both | formatting, lints, then 1251 tests across 94 binaries |
+| `engine` | both | formatting, lints, then 1347 tests across 100 binaries |
 | `shell` | both | the desktop shell: formatting, lints, the path allowlist and the Girsa desk |
 | `emacs` | both | the Emacs package: a byte-compile, then its own ERT suite offline and live |
+| `latex` | kind | the engine's TeX builds, through LuaLaTeX and through ConTeXt, which is the `tex` dev shell |
 | `wasm` | tree | formatting; the browser engine is built and run in CI, not here |
 
 Two axes because a name that reads as "check the engine" has to check the engine:
@@ -838,7 +839,7 @@ with kind as the only axis, `fmt` and `engine` are siblings, and asking for
 `engine` runs clippy and the engine tests while skipping a one-second
 `cargo fmt -- --check` **on the same crate**.
 
-**A partial run says so.** Selecting a name is normal — CI does it in eight jobs —
+**A partial run says so.** Selecting a name is normal — CI does it in nine jobs —
 but the run ends by naming every check it did not run, because "the gate is green
 — 2 checks" is a two-check answer wearing the sentence for the whole gate.
 
@@ -853,7 +854,9 @@ nix develop .#desktop --command bash -c "cd ksav && node tools/gate.mjs shell"
 
 `--require` turns those into failures, and CI passes it: a runner with no
 WebKitGTK is a broken runner, while a desk where the same commit is green under
-`.#desktop` is not (#181).
+`.#desktop` is not (#181). It holds a run to the kinds it names: `engine` also
+reaches the two TeX builds through their tree, and runs them where TeX is, but
+the engine jobs have none, so the `latex` job is the one that requires them.
 
 **One command, deliberately.** `tools/gate.mjs` is the one place a check command
 is written; the workflow selects by name rather than spelling the steps out a
@@ -910,7 +913,7 @@ bar is where most of this product's bugs are visible.
 
 Everything above this line reads. It reads extremely well — an insertion grid
 that compiles every legal insertion the UI can produce, an oracle that checks the
-editor's scanner against Typst's own parser over **4,399**<!--=oracleDocuments--> documents, a fence that
+editor's scanner against Typst's own parser over **4,451**<!--=oracleDocuments--> documents, a fence that
 fails when a number in this file stops being true. All of it is *about parts*.
 
 The bugs a reader meets are the ones in the seams — a button wired to nothing, a
@@ -1175,12 +1178,14 @@ registry**, `engine/src/services.rs`, and none of them keeps a list of its own:
 |---|---|---|
 | `compile` | `POST /compile` | `{body, font, size_pt, margin_cm, dir, numbering, justify, line_spacing_em, columns}` → `{ok, pages_svg[], pdf_base64, diagnostics[], typst_source}` |
 | `assemble` | `POST /assemble` | `{body, parts, …DocConfig}` → `{ok, typst_source, diagnostics[]}` — the same source a compile would carry, without the compile, so "Export .typ" does not pay for a full render and a PDF to read one field off |
+| `build` | `POST /build` | `{body, parts, format?, …DocConfig}` → `{ok, engine, unprintable, report[], pdf_base64?, files[]?, errors[]?, install?, missing[]?, passes?, cancelled?}` — the document printed by **its own engine** (`engine`: Typst or LuaLaTeX), or with `format: "source"` the files that engine is handed. `report` is the capability gaps, there whether or not the build succeeded: under `unprintable: "stop"` it is why it stopped. Native only for LuaLaTeX; the browser build answers a TeX engine with a sentence saying so |
 | `jump` | `POST /jump` | inverse search: `{body, page, x_pt, y_pt, …DocConfig}` → `{line, column}`, or `{}` for a point the writer did not type (a margin, a running head, a note-band rule) |
 | `reveal` | `POST /reveal` | forward search: `{body, line, column, …DocConfig}` → `{points: [{page, x_pt, y_pt}]}`, empty when it printed nowhere and several when it printed more than once |
 | `places` | `POST /places` | every place a line was printed, in reading order: `{body, line, column, …DocConfig}` → `{places: [line], first: line \| null}` — the list `reveal` uses only the first of, for a part included more than once. `first` is `reveal`'s own answer rather than `places[0]`, so a client does not reimplement *"first is reading order"* across the wire; `null` means the line is in no part, which is a different answer from one that is the main body |
 | `spell` | `POST /spell` | `{text, user_words, suggest}` → `{misspellings[], lexicon_sizes}` |
 | `suggest` | `POST /suggest` | `{word, user_words}` → `{suggestions[]}` |
 | `scan` | `POST /scan` | `{text}` → `{version, text_length, delims[], comments[]}` with JavaScript UTF-16 offsets |
+| `notes` | `POST /notes` | `{doc, text?, rules?, edit?: {from, to, insert}, close?}` → `{length, notes[], reparsed?}`: the notes in a document the engine keeps open, edit by edit, read off Typst's syntax tree, with JavaScript UTF-16 offsets; without `rules` it reads by the app's own (#238) |
 | `commands` | `GET /commands` | the command registry (JSON) |
 | `templates` | `GET /templates` | the template registry (JSON, includes each body) |
 | `sefarim` | `GET /sefarim` | the sefer catalogue, for citation autocomplete |
@@ -1191,6 +1196,7 @@ registry**, `engine/src/services.rs`, and none of them keeps a list of its own:
 | `clipboard-source` | `POST /clipboard-source` | `{}` → `{markup}`, the Source Packet Girsa put on the clipboard, already rendered — or `{markup: null}`, which is the ordinary answer and means *paste as text* |
 | `saved-here` | `POST /saved-here` | `{path, name, forget}` → `{told}`, telling Girsa where a document is so *where did I use this* can find it. `told: false` means the library is not open, which is not an error |
 | `git` | `POST /git` | `{path, op, …}` → version control for the document at `path`, on the git already installed. One service carrying an operation name; the operations are `engine/src/git.rs`'s `OPERATIONS`, generated into the client as `GitOp` |
+| `tex` | `POST /tex` | `{do}`, one of `status`, `install`, `cancel`, `remove`, → `{found, source, missing[], fix, home, own, size_mb, source_url, install}` — the `lualatex` a LuaLaTeX build would run and where it came from, the packages it lacks and the one command that adds them, and Ksav's own TeX Live: `install` fetches it into Ksav's data folder on a thread of its own, `install.state` follows it (`running` with its log, `done`, `failed`, `cancelled`), `cancel` stops it and `remove` deletes it. Native only |
 
 `GET /` and everything else is the built editor, served as static files.
 

@@ -215,12 +215,13 @@ fn the_fixture_is_typed_where_the_model_has_a_type() {
     let typed: BTreeMap<&str, usize> = [
         ("anchor", 1),
         ("channel declaration", 2),
+        ("command", 1),
         ("comment", 5),
         ("heading", 6),
         ("image", 1),
         ("list", 3),
         ("list item", 8),
-        ("mark", 15),
+        ("mark", 16),
         ("note", 14),
         ("paragraph", 36),
         ("reference", 2),
@@ -234,9 +235,7 @@ fn the_fixture_is_typed_where_the_model_has_a_type() {
     let raw: BTreeMap<RawWhy, usize> = [
         (RawWhy::Markup("list item"), 2),
         (RawWhy::Markup("math"), 1),
-        (RawWhy::Markup("strong"), 1),
         (RawWhy::Code("let"), 1),
-        (RawWhy::Command("קו_מפריד".to_string()), 1),
         (RawWhy::Command("שם_הספר".to_string()), 1),
     ]
     .into_iter()
@@ -481,6 +480,8 @@ fn either_spelling_is_one_node() {
             "#img(\"a.png\", width: 40%)",
             "#תמונה(\"a.png\", רוחב: 40%)",
         ),
+        ("#latex(\"\\\\x\")", "#לטך(`\\x`)"),
+        ("#ConTeXt[```\\x```]", "#קונטקסט(\"\\\\x\")"),
     ] {
         let (en, he) = (model::lower(english), model::lower(hebrew));
         assert!(
@@ -508,18 +509,6 @@ fn what_the_model_cannot_hold_is_kept_whole_and_says_why() {
     };
     let command = |name: &str| RawWhy::Command(name.to_string());
     for (body, source, shape, why) in [
-        (
-            "א *חזק* ב",
-            "*חזק*",
-            RawShape::Inline,
-            RawWhy::Markup("strong"),
-        ),
-        (
-            "א _נטוי_ ב",
-            "_נטוי_",
-            RawShape::Inline,
-            RawWhy::Markup("emphasis"),
-        ),
         (
             "א $x^2$ ב",
             "$x^2$",
@@ -581,22 +570,22 @@ fn what_the_model_cannot_hold_is_kept_whole_and_says_why() {
             RawWhy::Code("context"),
         ),
         (
-            "#מעבר_עמוד",
-            "#מעבר_עמוד",
+            "#לא_פקודה",
+            "#לא_פקודה",
             RawShape::Code,
-            command("מעבר_עמוד"),
+            command("לא_פקודה"),
         ),
         (
-            "#הערה_ב[א]",
-            "#הערה_ב[א]",
+            "#לא_פקודה[א]",
+            "#לא_פקודה[א]",
             RawShape::Code,
-            command("הערה_ב"),
+            command("לא_פקודה"),
         ),
         (
-            "#טבלה(תא[1]);",
-            "#טבלה(תא[1])",
+            "#טבלה(1 + 2);",
+            "#טבלה(1 + 2)",
             RawShape::Code,
-            command("טבלה"),
+            argument("טבלה", "an argument that is not a plain value"),
         ),
         (
             "#הערה(ערוץ: שם_הערוץ)[א]",
@@ -672,10 +661,12 @@ fn what_the_model_cannot_hold_is_kept_whole_and_says_why() {
 }
 
 /// `#let הדגשה = …` makes `#הדגשה` the writer's own command. Typed, it would
-/// be written back under a name that now means something else.
+/// be written back under a name that now means something else. (A definition
+/// with parameters is a `Define`, and its calls are typed as the writer's:
+/// that is `a_documents_own_command_is_a_definition_and_its_calls_are_typed`.)
 #[test]
 fn a_command_the_document_redefines_is_not_typed() {
-    let body = "#let הדגשה(x) = [«#x»]\n#הדגשה[א] #bold[ב] #נטוי[ג]";
+    let body = "#let הדגשה = emph\n#הדגשה[א] #bold[ב] #נטוי[ג]";
     let census = Census::of(&model::lower(body));
     assert_eq!(
         census.raw.get(&RawWhy::Rebound("הדגשה".to_string())),
@@ -1248,8 +1239,6 @@ const MARKS: &[&str] = &[
 /// What the model keeps verbatim, in a line.
 #[rustfmt::skip]
 const RAW_INLINE: &[&str] = &[
-    "*חזק*",
-    "_נטוי_",
     "$x^2$",
     "`קוד`",
     "\\\n",
@@ -1800,4 +1789,322 @@ fn a_mark_holds_what_is_inside_it() {
             ],
         })]
     );
+}
+
+// ------------------------------------------------------------- escape blocks
+
+/// An escape block is another engine's source, read as that engine is to read
+/// it — and on Typst it prints nothing, so the page is the page without it.
+#[test]
+fn an_escape_block_is_the_other_engines_source() {
+    use ksav_engine::model::{Engine, Foreign};
+    let foreign = |body: &str| -> Vec<Foreign> {
+        paragraph(&reads_back(body, body))
+            .iter()
+            .filter_map(|i| match i {
+                Inline::Foreign(f) => Some(f.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    for (body, engine, source) in [
+        (
+            "x #לטך(\"\\\\footnoteB{a}\") y",
+            Engine::Latex,
+            "\\footnoteB{a}",
+        ),
+        ("x #latex(`\\hfill`) y", Engine::Latex, "\\hfill"),
+        (
+            "#לטך(```latex\n  \\begin{pairs}\n  \\end{pairs}\n  ```)",
+            Engine::Latex,
+            "\\begin{pairs}\n\\end{pairs}",
+        ),
+        (
+            "#קונטקסט[ ```\\note[b1]``` ]",
+            Engine::Context,
+            "\\note[b1]",
+        ),
+    ] {
+        assert_eq!(
+            foreign(body),
+            vec![Foreign {
+                engine,
+                source: source.to_string()
+            }],
+            "{body}"
+        );
+        let cfg = DocConfig::default();
+        same_pages(body, &format!("טקסט {body} טקסט"), &cfg, &Assets::default());
+        let census = Census::of(&model::lower(body));
+        assert_eq!(census.raw_nodes(), 0, "{body}: {:?}", census.raw);
+    }
+}
+
+/// Markup is not source: `[\x]` would reach the other engine as `x`. The model
+/// keeps it unread, and Typst stops on it rather than printing nothing.
+#[test]
+fn an_escape_block_of_markup_is_refused() {
+    for body in [
+        "#לטך[\\textbf{x}]",
+        "#latex(\"a\", \"b\")",
+        "#לטך(מקור: \"x\")",
+    ] {
+        let flow = model::lower(body);
+        assert_eq!(Census::of(&flow).raw_nodes(), 1, "{body} was typed");
+    }
+    assert!(try_pages(
+        "#לטך[\\textbf{x}]",
+        &DocConfig::default(),
+        &Assets::default()
+    )
+    .is_none());
+    assert!(try_pages("#לטך[*x*]", &DocConfig::default(), &Assets::default()).is_none());
+}
+
+// ------------------------------------------------------------- other commands
+
+/// Every prelude command the model has no node of its own for is a call: its
+/// name and its plain arguments, written back as they came.
+#[test]
+fn a_prelude_command_is_a_call() {
+    use ksav_engine::model::{Args, Call, Value};
+    let call = |body: &str| -> Vec<Call> {
+        paragraph(&reads_back(body, body))
+            .iter()
+            .filter_map(|i| match i {
+                Inline::Call(c) => Some(c.clone()),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(
+        call("א #קו_מפריד ב"),
+        vec![Call {
+            command: ksav_engine::model::Command::Vocab("קו_מפריד"),
+            args: None
+        }]
+    );
+    // The English spelling is the same command.
+    assert_eq!(call("א #hrule ב"), call("א #קו_מפריד ב"));
+    let centred = call("#מרכז[א *ב*]");
+    assert_eq!(centred.len(), 1);
+    assert!(matches!(
+        centred[0].args.as_ref().map(|a| a.positional.as_slice()),
+        Some([Value::Content(_)])
+    ));
+    assert!(matches!(
+        call("א #מרווח(מידה: 1em) ב")[0].args.as_ref(),
+        Some(Args { positional, named }) if positional.is_empty()
+            && matches!(named.as_slice(), [o] if matches!(o.value, Value::Measure(_)))
+    ));
+    let cfg = DocConfig::default();
+    let assets = Assets::default();
+    for body in [
+        "א #קו_מפריד ב",
+        "א #קו_מפריד, ב",
+        "#משמאל_לימין[054-123-4567] -1 א-1",
+        "#מרכז[א]",
+        "#שער[ספר]\n#תת_שער[חלק]",
+        "א #מרווח(מידה: 2em) ב",
+        "#מקור[בראשית ברא]",
+    ] {
+        let flow = reads_back(body, body);
+        let census = Census::of(&flow);
+        assert_eq!(census.raw_nodes(), 0, "{body}: {:?}", census.raw);
+        assert!(census.typed.contains_key("command"), "{body}");
+        same_pages(body, &format!("טקסט\n\n{body}\n\nטקסט"), &cfg, &assets);
+    }
+}
+
+/// A call written from the model reads back as the same call, whatever comes
+/// after its name.
+#[test]
+fn a_bare_command_keeps_its_end() {
+    for body in [
+        "א #קו_מפריד-ב",
+        "א #קו_מפריד.ב",
+        "א #קו_מפריד(ב",
+        "א #קו_מפריד[ב",
+        "א #קו_מפריד;ב",
+        "א #קו_מפריד ב",
+    ] {
+        let flow = model::lower(body);
+        let written = emit(&flow);
+        assert_eq!(model::lower(&written), flow, "{body} → {written}");
+    }
+}
+
+/// An argument the model cannot hold as a value keeps the whole call Typst.
+#[test]
+fn a_command_with_an_evaluated_argument_is_not_typed() {
+    for body in ["#מרווח(מידה: 1em + 2pt)", "#מרכז(x)[א]", "#טבלה(1 + 2)"] {
+        let census = Census::of(&model::lower(body));
+        assert_eq!(census.raw_nodes(), 1, "{body} was typed");
+        assert_eq!(census.typed.get("command"), None, "{body}");
+    }
+}
+
+/// A command written as an argument is a value of its own: a table's cells.
+#[test]
+fn a_command_as_an_argument_is_typed() {
+    use ksav_engine::model::Value;
+    let body = "#טבלה(תא[א], תא[ב], קו_מפריד)";
+    let flow = model::lower(body);
+    let census = Census::of(&flow);
+    assert_eq!(census.raw_nodes(), 0, "{body}");
+    assert_eq!(census.typed.get("command"), Some(&4), "{body}");
+    let BlockKind::Paragraph(inlines) = &flow.blocks[0].kind else {
+        panic!("{flow:?}")
+    };
+    let Inline::Call(table) = &inlines[0] else {
+        panic!("{inlines:?}")
+    };
+    let positional = &table.args.as_ref().unwrap().positional;
+    assert!(
+        matches!(
+            &positional[..],
+            [Value::Inline(_), Value::Inline(_), Value::Inline(_)]
+        ),
+        "{positional:?}"
+    );
+    same_pages(body, body, &DocConfig::default(), &Assets::default());
+}
+
+/// An escape block or a command among list items is a list entry of its own,
+/// and the list is still a list (#265).
+#[test]
+fn a_list_holds_what_is_not_an_item() {
+    use ksav_engine::model::ListEntry;
+    let body = "#רשימה(\n  פריט[א],\n  לטך(\"\\\\hfill\"),\n  קו_מפריד,\n  פריט[ב],\n)";
+    let flow = reads_back(body, body);
+    let census = Census::of(&flow);
+    assert_eq!(census.raw_nodes(), 0, "{:?}", census.raw);
+    let BlockKind::List(list) = &flow.blocks[0].kind else {
+        panic!("not a list: {flow:?}");
+    };
+    assert!(matches!(
+        list.items.as_slice(),
+        [
+            ListEntry::Item(_),
+            ListEntry::Other(Inline::Foreign(_)),
+            ListEntry::Other(Inline::Call(_)),
+            ListEntry::Item(_),
+        ]
+    ));
+    same_pages(
+        "a list with an escape block",
+        body,
+        &DocConfig::default(),
+        &Assets::default(),
+    );
+}
+
+/// Typst's own `*strong*` and `_emph_` markup is a mark, written back as
+/// markup where markup reads back as it, and as the function where a
+/// delimiter would be a character of a word or would close an outer one.
+#[test]
+fn strong_and_emphasis_markup_are_marks() {
+    use ksav_engine::model::{Mark, Marked};
+    let marks = |body: &str| -> Vec<Mark> {
+        paragraph(&reads_back(body, body))
+            .iter()
+            .filter_map(|i| match i {
+                Inline::Marked(Marked { mark, .. }) => Some(*mark),
+                _ => None,
+            })
+            .collect()
+    };
+    assert_eq!(marks("א *ב* ג"), vec![Mark::Strong]);
+    assert_eq!(marks("a _b_ c"), vec![Mark::Emphasis]);
+    let cfg = DocConfig::default();
+    let assets = Assets::default();
+    for body in [
+        "א *ב* ג",
+        "a _b_ c",
+        "*א _ב_ ג*",
+        "*א #strong[ב] ג*",
+        "#strong[א]ב",
+        "א#strong[ב]",
+        "*א #הערה[*ב*] ג*",
+        "*א // הערה\n ב*",
+    ] {
+        let flow = reads_back(body, body);
+        let census = Census::of(&flow);
+        assert_eq!(census.raw_nodes(), 0, "{body}: {:?}", census.raw);
+        same_pages(body, &format!("טקסט\n\n{body}\n\nטקסט"), &cfg, &assets);
+    }
+    // Model edits can put a mark where its delimiter would not read back.
+    let doc = |inlines: Vec<Inline>| {
+        let mut flow = model::lower("א");
+        flow.blocks[0].kind = BlockKind::Paragraph(inlines);
+        flow
+    };
+    let strong = |text: &str| {
+        Inline::Marked(Marked {
+            mark: Mark::Strong,
+            options: Vec::new(),
+            body: vec![Inline::Text(text.to_string())],
+        })
+    };
+    for inlines in [
+        vec![
+            Inline::Text("א".into()),
+            strong("ב"),
+            Inline::Text("ג".into()),
+        ],
+        vec![strong("ב"), strong("ג")],
+    ] {
+        let flow = doc(inlines);
+        let written = emit(&flow);
+        assert_eq!(
+            paragraph(&model::lower(&written)),
+            paragraph(&flow),
+            "{written}"
+        );
+    }
+}
+
+/// Every public function of the prelude is a call, not only the palette's.
+#[test]
+fn every_prelude_function_is_a_call() {
+    for body in [
+        "#רשימת_הגדרות(הגדרה[מונח][פירוש], הגדרה[עוד][ועוד])",
+        "#מראה_מקומות(כותרת: [מראי המקומות])",
+    ] {
+        let flow = reads_back(body, body);
+        let census = Census::of(&flow);
+        assert_eq!(census.raw_nodes(), 0, "{body}: {:?}", census.raw);
+        same_pages(body, body, &DocConfig::default(), &Assets::default());
+    }
+}
+
+/// A top-level `#let` of a function with plain parameters is a definition
+/// the model holds, and calls after it are typed; Typst gets it back as
+/// written.
+#[test]
+fn a_documents_own_command_is_a_definition_and_its_calls_are_typed() {
+    use ksav_engine::model::{lower, BlockKind, Param};
+    let source = "#let שלי(גוף, צבע: \"אדום\") = text(fill: red)[#גוף]\n\nפסקה #שלי[שלום].\n";
+    let flow = lower(source);
+    let BlockKind::Define(d) = &flow.blocks[0].kind else {
+        panic!("{:?}", flow.blocks[0].kind)
+    };
+    assert_eq!(d.name, "שלי");
+    assert_eq!(d.params.len(), 2);
+    assert_eq!(d.params[0], Param::Positional("גוף".into()));
+    assert!(matches!(&d.params[1], Param::Named { name, default: Some(_) } if name == "צבע"));
+    let calls = format!("{:?}", flow.blocks[1]);
+    assert!(calls.contains("Own(\"שלי\")"), "{calls}");
+    assert!(!calls.contains("Raw"), "{calls}");
+    reads_back("a document's own command", source);
+
+    // A call before the definition, or to a name bound twice, stays Typst.
+    for source in [
+        "פסקה #שלי[שלום].\n\n#let שלי(גוף) = [#גוף]\n",
+        "#let שלי(גוף) = [#גוף]\n\n#let שלי(גוף) = [#גוף]\n\nפסקה #שלי[שלום].\n",
+    ] {
+        let flow = lower(source);
+        let all = format!("{flow:?}");
+        assert!(!all.contains("Own(\"שלי\")"), "{all}");
+    }
 }

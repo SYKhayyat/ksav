@@ -7,6 +7,7 @@
 // the two never touch. A render is a convenience; a save is the writer's work.
 
 import { analyze } from "./brackets";
+import { jobStarted, jobEnded } from "./enginejob";
 import { isPanelOpen } from "./panels";
 import * as commands from "./commands";
 import { troubleSaid } from "./diagnostics";
@@ -20,7 +21,7 @@ import * as opendocs from "./opendocs";
 import { anyPreviewNarrowed, applyPreview, drawPagesEverywhere, filePages } from "./preview";
 import { docConfig, docConfigFor, settings } from "./settings";
 import * as runtime from "./runtime";
-import { type AssembledSource, type CompileResult, type DocConfig } from "./api";
+import { type AssembledSource, type BuildResult, type CompileResult, type DocConfig, type Engine } from "./api";
 import { scanForBackend } from "./scanmemo";
 import { docTextOf } from "./spans";
 import type { Scan as SpanScan } from "./spans";
@@ -578,6 +579,41 @@ export async function sourceForExport(compact = false): Promise<AssembledSource 
       compact ? { compact: true } : undefined,
     );
   } catch (e) {
+    const bad = troubleSaid(e, "compile");
+    runtime.setStatus(`${t("networkError")} — ${bad.said}`, "err", bad.detail);
+    return null;
+  }
+}
+
+/**
+ * The document printed by its own engine (`engine` in the document settings),
+ * through `/build`. The same body, chapters and assets `compileForExport`
+ * sends, so the two exports cannot be of different documents.
+ */
+export async function buildForExport(
+  format: "pdf" | "source" = "pdf",
+  /** An engine for this export only, over the document's own. */
+  engine?: Engine,
+): Promise<BuildResult | null> {
+  const backend = runtime.backend;
+  if (!backend) return null;
+  const by = engine ?? docConfig().engine ?? "typst";
+  jobStarted(by);
+  try {
+    const body = withPreamble(runtime.docText()).body;
+    const res = await backend.build(
+      body,
+      engine ? { ...docConfig(), engine } : docConfig(),
+      {
+        ...docs.requestAssets(runtime.currentDoc?.assets ?? []),
+        parts: await includedParts(body),
+      },
+      format,
+    );
+    jobEnded(by, res);
+    return res;
+  } catch (e) {
+    jobEnded(by, null);
     const bad = troubleSaid(e, "compile");
     runtime.setStatus(`${t("networkError")} — ${bad.said}`, "err", bad.detail);
     return null;

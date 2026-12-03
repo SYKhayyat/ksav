@@ -50,10 +50,16 @@ pub struct DocConfig {
     ///
     /// Separate from [`refusals`] because those are numeric by construction —
     /// `asked` and `used` are `f64` and the sentence in `refusal_diagnostic` is
-    /// about centimetres. There is exactly one caller today (`pdf_pages`), and it
+    /// about centimetres. Its first caller was `pdf_pages`, and it
     /// arrived because a token it could not read was **dropped in silence**.
     #[serde(skip)]
     pub spec_refusals: Vec<SpecRefusal>,
+    /// The engine that prints the document (`BACKENDS.md` Q1). Typst also
+    /// draws the editor's preview, whichever engine prints.
+    pub engine: crate::model::Engine,
+    /// What a build does with a feature `engine` cannot print (Q2): stop and
+    /// say so, or leave it out with a warning.
+    pub unprintable: crate::model::Unprintable,
     pub font: String,
     pub size_pt: f64,
     pub margin_cm: f64,
@@ -159,6 +165,9 @@ pub struct DocConfig {
     pub first_line_indent_em: f64,
     /// Number of text columns (1 = single column).
     pub columns: u32,
+    /// Number every n-th line in the margin; 0 numbers none. A channel whose
+    /// entries are headed by their line (`ראש: "שורה"`) needs it on.
+    pub line_numbers: u32,
     /// Paper size (Typst name: "a4", "us-letter", "a5", ...).
     pub paper: String,
     /// A page size in centimetres, when a named paper is not what is wanted.
@@ -216,6 +225,8 @@ impl Default for DocConfig {
         DocConfig {
             refusals: Vec::new(),
             spec_refusals: Vec::new(),
+            engine: crate::model::Engine::Typst,
+            unprintable: crate::model::Unprintable::Stop,
             font: "Frank Ruhl Hofshi".to_string(),
             size_pt: 12.0,
             margin_cm: 2.5,
@@ -250,6 +261,7 @@ impl Default for DocConfig {
             para_spacing_em: 1.2,
             first_line_indent_em: 0.0,
             columns: 1,
+            line_numbers: 0,
             paper: "a4".to_string(),
             // A named paper, so nothing changes for a document that never asks.
             page_width_cm: None,
@@ -382,7 +394,7 @@ pub(crate) fn refusal_diagnostic(r: &Refusal) -> Diagnostic {
 /// can fix.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct SpecRefusal {
-    /// The field as the request named it — always `pdf_pages` today.
+    /// The field as the request named it, e.g. `pdf_pages` or `engine`.
     pub key: String,
     /// The token, quoted exactly as the writer wrote it.
     pub asked: String,
@@ -644,6 +656,9 @@ impl DocConfig {
         if let Some(c) = clamped(&mut cfg, v, "columns", 1.0, 12.0) {
             cfg.columns = c as u32;
         }
+        if let Some(n) = clamped(&mut cfg, v, "line_numbers", 0.0, 100.0) {
+            cfg.line_numbers = n as u32;
+        }
         if let Some(p) = v.get("paper").and_then(|x| x.as_str()) {
             let clean = sanitize_paper(p);
             if !clean.is_empty() {
@@ -869,6 +884,32 @@ impl DocConfig {
             // `from_json` — cannot say different things about the same token.
             for token in parse_page_spec(p).bad {
                 cfg.spec_refusals.push(page_spec_refusal(&cfg, token));
+            }
+        }
+        // A word this engine does not know is named, not dropped: a document
+        // set to an engine that is not there would otherwise print through
+        // Typst and look as though it had been printed by the one it asked for.
+        if let Some(e) = v.get("engine").and_then(|x| x.as_str()) {
+            match crate::model::Engine::read(e.trim()) {
+                Some(engine) => cfg.engine = engine,
+                None => cfg.spec_refusals.push(SpecRefusal {
+                    key: "engine".into(),
+                    asked: e.to_string(),
+                    used: "the document is printed by Typst; the engines are typst, latex, context"
+                        .into(),
+                }),
+            }
+        }
+        if let Some(u) = v.get("unprintable").and_then(|x| x.as_str()) {
+            match crate::model::Unprintable::read(u) {
+                Some(choice) => cfg.unprintable = choice,
+                None => cfg.spec_refusals.push(SpecRefusal {
+                    key: "unprintable".into(),
+                    asked: u.to_string(),
+                    used:
+                        "a build stops at what its engine cannot print; the choices are stop, omit"
+                            .into(),
+                }),
             }
         }
         if let Some(o) = v.get("prevent_orphans").and_then(|x| x.as_bool()) {

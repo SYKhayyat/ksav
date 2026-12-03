@@ -53,6 +53,20 @@
       # story and runs on GitHub's runners, not on this.
       systems = [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ];
       forAll = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
+
+      # LuaLaTeX for the LaTeX engine (`BACKENDS.md` §9 step 3): the smallest
+      # TeX Live in which every file `tex::PACKAGES` names is found. A package
+      # of its own, so CI can put TeX on the PATH without a whole dev shell.
+      texliveFor = pkgs: pkgs.texliveBasic.withPackages (ps: with ps; [
+        luatex luaotfload luatexbase latex-bin l3kernel l3packages
+        fontspec babel babel-hebrew babel-english
+        ragged2e iftex geometry enumitem hyperref xcolor graphics graphics-def
+        lua-ul luacolor
+        reledmac xstring etoolbox xkeyval xargs bigfoot
+        tcolorbox pgf tikzfill pdfcol
+        wrapfig
+        context
+      ]);
     in
     {
       devShells = forAll (pkgs:
@@ -110,6 +124,8 @@
           # the same variable, so the two harnesses find one browser.
           ++ pkgs.lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.chromium ];
 
+          texlive = texliveFor pkgs;
+
           # The Emacs client has its own test suite (`ksav/editors/emacs`), and
           # it looks for the engine on `exec-path` rather than in an environment
           # variable — so `cargo build` first, then put `target/debug` on PATH.
@@ -165,7 +181,14 @@
           default = shell "default" [ emacs ];
 
           desktop = shell "desktop" ([ emacs ] ++ desktopPkgs);
+
+          # The default shell plus `packages.texlive`, so `cargo test --test
+          # latex` builds rather than skips. Its own shell because even the
+          # smallest TeX Live is a few hundred megabytes.
+          tex = shell "tex" [ texlive ];
         });
+
+      packages = forAll (pkgs: { texlive = texliveFor pkgs; });
 
       formatter = forAll (pkgs: pkgs.nixpkgs-fmt);
     };

@@ -17,6 +17,7 @@ import * as views from "./views";
 import type { Refusal, Scope, View } from "./views";
 import { t, tf } from "./i18n";
 import { el } from "./dom";
+import { engineChip } from "./enginejob";
 import { mountPanel, closePanel } from "./panels";
 import { setStatus, view as focusedView } from "./runtime";
 import { noteAt } from "./notes";
@@ -104,6 +105,8 @@ export function modeLine(pane: panes.Leaf, wire: ModeLineWiring): HTMLElement {
       ]),
     );
   }
+  // A box that shows the engine's work names the engine and what its build is doing.
+  if (v.mode === "preview" || v.mode === "emitted") kids.push(el("span", { class: "ml-sep" }, ["·"]), engineChip());
   return el("span", { class: "pane-name mode-line" }, kids);
 }
 

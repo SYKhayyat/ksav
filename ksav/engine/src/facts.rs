@@ -259,6 +259,10 @@ pub struct Facts {
     /// stand in for.
     pub doc_defaults: DocConfig,
     pub commands: &'static [Command],
+    /// Each palette command an engine does not print as asked, and why: the
+    /// capability table read over the palette, so the editor can dim what the
+    /// document's engine refuses without a request per keystroke.
+    pub command_support: Vec<crate::model::capability::CommandSupport>,
     pub notices: &'static [Notice],
     pub services: Vec<ServiceFact>,
     /// The operations the `git` service answers.
@@ -391,6 +395,7 @@ pub fn facts() -> Facts {
     Facts {
         doc_defaults: DocConfig::default(),
         commands: COMMANDS,
+        command_support: crate::model::capability::command_support(),
         notices: NOTICES,
         services: SERVICES.iter().map(ServiceFact::of).collect(),
         git_ops: git_ops(),

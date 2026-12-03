@@ -4019,6 +4019,16 @@
   let runins = (:)
   let caps = (:)
   let wants = (:)
+  // Each entry's height as written — full size, no tracking — by its index.
+  //
+  // Measured once here and read by everything below that asks at that setting:
+  // what the group wants, whether it fits, whether its first entry alone is
+  // too tall, and the placing. Each of those used to measure for itself, so a
+  // page that simply fits measured every entry three times over, and this
+  // function is run for every page before the one being drawn, on every page
+  // (`_ap_on_page`). A run-in group has no entry heights: it is one paragraph
+  // and is measured whole.
+  let plain = (:)
   for k in order {
     let g = gof.at(k)
     let moves = policy_of(g)
@@ -4034,7 +4044,19 @@
     caps.insert(k, cap_of(g))
     wants.insert(
       k,
-      _ap_demand(all, by.at(k), cfg, g, 1.0, 0pt, gaps.at(k), runins.at(k)),
+      if runins.at(k) {
+        _ap_demand(all, by.at(k), cfg, g, 1.0, 0pt, gaps.at(k), true)
+      } else {
+        // The same sum `_ap_demand` makes, in the same order, so the two
+        // cannot differ by a rounding.
+        let t = 0pt
+        for j in by.at(k) {
+          let h = _ap_entry_height(all, j, cfg, g, 1.0, 0pt)
+          plain.insert(str(j), h)
+          t += h + gaps.at(k)
+        }
+        t
+      },
     )
   }
   // Redistribution is a property of the page, not of one band: it only means
@@ -4089,8 +4111,22 @@
     let sc = 1.0
     let tr = 0pt
     let bounded = cap != none and cap > 0pt
+    // One entry's height at a setting, and a run's demand at one: out of
+    // `plain` when the setting is the one it was measured at, and measured
+    // otherwise.
+    let kept(s, t) = not runin and s == 1.0 and t == 0pt
+    let height(j, s, t) = if kept(s, t) { plain.at(str(j)) } else {
+      _ap_entry_height(all, j, cfg, g, s, t)
+    }
+    let demand(run, s, t) = if kept(s, t) {
+      let d = 0pt
+      for j in run { d += plain.at(str(j)) + gap }
+      d
+    } else {
+      _ap_demand(all, run, cfg, g, s, t, gap, runin)
+    }
     if bounded {
-      let fits(s, t) = _ap_demand(all, idxs, cfg, g, s, t, gap, runin) <= cap
+      let fits(s, t) = demand(idxs, s, t) <= cap
       let apply(list, s0, t0) = {
         let s = s0
         let t = t0
@@ -4119,7 +4155,7 @@
       // Only then are the moves written after `עמוד_הבא` worth spending.
       let lone = (
         idxs.len() > 0
-          and _ap_demand(all, (idxs.first(),), cfg, g, sc, tr, gap, runin) > cap
+          and demand((idxs.first(),), sc, tr) > cap
       )
       if lone and post.len() > 0 {
         let (s2, t2) = apply(post, sc, tr)
@@ -4157,7 +4193,7 @@
       let hh = if runin {
         _ap_demand(all, mine + (j,), cfg, g, sc, tr, gap, true)
       } else {
-        u + _ap_entry_height(all, j, cfg, g, sc, tr) + gap
+        u + height(j, sc, tr) + gap
       }
       if bounded and mine.len() > 0 and hh > cap and can_spill {
         rest.push(j)
@@ -4314,9 +4350,15 @@
       i += 1
     }
     // A group whose region is still spilling an earlier note shows nothing else
-    // this page. Its candidates wait rather than being dropped.
-    let held = cands.filter(j => busy.at(str(all.at(j).value.group), default: 0) > pg)
-    let cands = cands.filter(j => busy.at(str(all.at(j).value.group), default: 0) <= pg)
+    // this page. Its candidates wait rather than being dropped. With no region
+    // spilling there is nobody to hold, and asking every candidate twice was a
+    // cost on every page of every walk.
+    let held = if busy.len() == 0 { () } else {
+      cands.filter(j => busy.at(str(all.at(j).value.group), default: 0) > pg)
+    }
+    let cands = if busy.len() == 0 { cands } else {
+      cands.filter(j => busy.at(str(all.at(j).value.group), default: 0) <= pg)
+    }
     let f = _ap_fill(all, cands, cfg, cap_of, policy_of)
     for j in f.placed {
       let k = str(all.at(j).value.group)

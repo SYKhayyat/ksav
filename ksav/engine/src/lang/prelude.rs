@@ -152,7 +152,17 @@ pub fn span_line(raw: std::num::NonZeroU64) -> (String, u32) {
         _ => return ("<document>".to_string(), 0),
     };
     let line = src.lines().byte_to_line(start).unwrap_or(0) + 1;
-    (PRELUDE_PATH.to_string(), line as u32)
+    // The module is the table of sefarim and then the prelude
+    // (`prelude_text`), so a line of the module is not a line of `ksav.typ`:
+    // every number this gave was too high by the length of the table, and a
+    // reader who opened the file at that line found some other function.
+    static TABLE: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    let table = *TABLE.get_or_init(|| sefarim::typst_table().matches('\n').count() + 1);
+    if line <= table {
+        ("the table of sefarim".to_string(), line as u32)
+    } else {
+        (PRELUDE_PATH.to_string(), (line - table) as u32)
+    }
 }
 
 /// The prelude module's text: catalogue, then prelude.

@@ -12,7 +12,7 @@
 # corpus layers already hold are repeated here on purpose — a product word must
 # not depend on a setting somebody else chose.
 #
-# 2755 entries, no bands (nothing here is a corpus frequency).
+# 2759 entries, no bands (nothing here is a corpus frequency).
 אבל
 אבן
 אברהם
@@ -595,6 +595,7 @@
 היינו
 הייצוא
 היישור
+הייתה
 היכן
 הימני
 הימניים
@@ -1317,6 +1318,7 @@
 כזה
 כזוג
 כח
+כטקסט
 כיוון
 כיווניות
 כיווץ
@@ -2040,6 +2042,7 @@
 נכנס
 נכשל
 נכשלה
+נכשלת
 נכתב
 נכתבו
 נכתבים
@@ -2585,6 +2588,7 @@
 שכל
 שכן
 שכפול
+שכתב
 שכתבת
 של
 שלא

@@ -65,3 +65,5 @@ ksav/engine/tools/.corpus-cache/
 # in the tree rather than the system temp directory so a long run's evidence
 # survives a reboot, and ignored so a `git add -A` never sweeps it in.
 /.scratch/
+
+/spike/

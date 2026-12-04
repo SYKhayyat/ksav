@@ -289,7 +289,7 @@ export interface NoteSpan {
  * of the version before is kept and the next is made from it (`indexAfter`),
  * not from every call in the document.
  */
-let NOTE_INDEX: Indexed | null = null;
+let NOTE_INDEX: Dated | null = null;
 
 /**
  * The index the next edit's is made from: the last one read off a scan the
@@ -299,10 +299,21 @@ let NOTE_INDEX: Indexed | null = null;
  */
 let BASE: Indexed | null = null;
 
-/** An index, and what the next version's needs of it. */
-interface Indexed {
+/**
+ * An index and the text it is of, with nothing said of how it was made.
+ *
+ * What `notesIn` reads and `installIndex`/`carryIndex` write: an index the
+ * engine built, or one shifted across a keystroke, is complete on its own. It
+ * is `Indexed` below, what `BASE` holds, that adds the scan and the tally the
+ * next edit's index is made from.
+ */
+interface Dated {
   text: string;
   index: readonly NoteSpan[];
+}
+
+/** An index, and what the next version's needs of it. */
+interface Indexed extends Dated {
   /** The scan the index was read off. */
   scan: Scan;
   /**

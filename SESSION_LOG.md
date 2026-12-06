@@ -10965,3 +10965,49 @@ a definition list exporting its own commas, became **#217** and was fixed in
 #225, which is its regression net. HANDOFF.md is one sitting stale.
 
 — B
+
+---
+
+## 2026-12-06 · one branch, and the two checks CI has been red on
+
+The consolidation the 2026-12-05 handoff note left open was finished, and the
+repository is one branch again — `main`, locally and on `origin`, in sync.
+
+### What the tree got
+
+- `fix/span-line` landed as two commits plus a merge (`4086131`): the foot
+  apparatus measuring each note once instead of three times (63,080 →
+  29,880 height records over 80 pages of three notes; 818 → 636 ms and
+  3,050 → 2,278 ms at 160), with the count taken by `tests/apparatus_cost.rs`;
+  and `span_line` naming a line of `ksav.typ` rather than a line of the module,
+  fenced by a sweep of every parsed node of the module in
+  `src/lang/prelude.rs`.
+- The WIP branch's own note — *no test yet, park it until one exists* — is the
+  one thing that was actually outstanding, and the fence is that test.
+- `main` was 100 commits behind the branch and merged clean.
+- `ksav/README.md`'s engine count moved to the measured 1350 tests across 101
+  binaries.
+
+### What was deleted, and why it was safe
+
+`fix/span-line` on the remote; the local branch; and four stale
+remote-tracking refs from remotes that no longer exist
+(`refs/remotes/{mac,mack,salv164,salv164b}`). The `mac/ksav` one held 7 commits
+`main` did not reach by hash — the change gutter, `plaintext.ts`, the cost
+fences — and `git cherry main mac/ksav` reports all seven patch-equivalent to
+commits already on `main`. The other three held nothing `main` lacks.
+
+### The gate, run for the first time on the consolidated tree
+
+Fourteen of nineteen green. Not measured here, and not failures: the three
+desktop-shell checks (no WebKitGTK in the default shell) and — until they were
+run in `nix develop .#tex` — the two TeX builds, which came back green in 118 s
+and 6.6 s. Two checks failed, and both had been red for at least three pushes
+before this sitting: see #336 and #337.
+
+Measured, for the next reading of the counts: `engine tests` 1800 s for the
+whole suite; the cold wasm bundle 1,091 s end to end (`node tools/wasmbuild.mjs`,
+wasm-opt included). The suite is 206 files and 16,492 passing assertions plus
+the four in #336; `ksav/README.md` still claims 16,221 across 201, and the fence
+that would say so is skipped on any red run — folded into #327 with today's
+numbers.

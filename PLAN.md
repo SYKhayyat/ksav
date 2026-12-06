@@ -665,6 +665,22 @@ waiting on a feature.
 
 Exit: CI on `main` is fully green, and every check that CI reports actually ran.
 
+- [ ] #336 a reload forgets the interface language and the document's direction,
+      so CI's `browser engine` job is red on `main` — `#135`'s third acceptance
+      item, false again. The four assertions already exist in
+      `app/test/browserlang.test.mjs` (`:459`, `:474`, `:475`, `:480`) and fail
+      the same way on a `VITE_WASM=1` bundle of `4086131` here as in CI (run
+      47651910186), and on the two commits before it. The first of them fails
+      **before** the reload, so the direction is not reaching the text surface
+      while the app is live either. Not narrowed: the write, where the interface
+      language is kept (`app/src/boot.ts:120`), or the document's own page setup
+      now that documents live in IndexedDB (`app/src/docs.ts:276`).
+- [ ] #337 CI's `the assembled app` job is red on `main` by one check, and the
+      check is the stale half: `.github/scripts/acceptance.mjs:1280` wants two
+      panes where `9dc3393` decided that a document with no notes opens as one
+      box (`app/src/layouts.ts:33`). Pin the rule, not the number: one box
+      before step 5's footnote and two after, in the same file.
+
 - [x] #189 desktop shell job is red: the webview never reaches `setup` on the runner. #171's layers 1–2 and its reporting are done (`37cd10f`), which is how this was narrowed to the webview rather than the page. The failing run now collects WebKit's own log by itself — a forced timeout measures `app.err.log` at 0 bytes against 2,525 with the webview's logging on. **It was the session bus.** WebKit's log was 629 bytes and none of them from WebKit, so the milestones (`6332c3b`) were added and said `run` twice and `built` never: the shell was inside `tauri::Builder::build()`, whose first plugin is `single_instance` and whose first act on Linux is to reach a session bus a bare runner does not have. `dbus-run-session` around `xvfb-run` (`b6cd646`) turned the job green in run 44159670457, 70s, whole run green.
 - [x] #171 the umbrella #189 was carved out of. Its remaining scope was #189, which the session-bus fix closed (run 44159670457 green); this closes when the owner closes #189.
 - [x] #193 the measurement layer assumes Linux three ways: the gate skips `shell-clippy`/`shell-tests` on Windows although both pass there (measured), the render check refuses to start where a display always exists, and it looks for `app` rather than `app.exe`. Together: no shell check at all on the owner's main platform.

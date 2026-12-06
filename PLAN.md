@@ -838,6 +838,7 @@ and Windows, for **two weeks** without losing text, and the second UAT pass
   still refused by the operating system rather than silently replaced by a rename. The
   other five cases could never have shown it: they all fail *before* the file is
   truncated.
+- [ ] #338 a height in lines has two spellings and the two sides believe different ones: `ksav/engine/src/geometry.rs:63` accepts `שורות(…)` **and** `lines(…)` (blessed by `ksav/engine/src/unit_tests.rs:2001`), while the prelude binds one and its alias (`ksav/engine/typst/ksav.typ:3003`) and has no `lines` — so `lines(4)` takes a reserve off the margin in Rust and arrives at Typst as a name that does not exist. Found while measuring (#P7); needs one side's decision and a test that lays out all three spellings.
 - [ ] #14 second human UAT pass by the owner, on the real installed build.
 - [ ] Tag v0.2.x as the "daily driver" release.
 

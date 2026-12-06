@@ -187,7 +187,7 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
-      - uses: cachix/install-nix-action@v31
+      - uses: cachix/install-nix-action@v32
       - name: TeX Live
         run: |
           nix build .#texlive --out-link "$RUNNER_TEMP/texlive"

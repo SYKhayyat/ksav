@@ -33,6 +33,14 @@
 //!
 //! `--summary` prints the total time under each span name, which is usually the
 //! whole answer and needs no viewer.
+//!
+//! A trace path of `-` writes no file. The trace of a 160-page sefer with a
+//! foot region is 1.4 GB and takes two minutes to write, and a run that only
+//! wants the compile time or the summary has no use for it:
+//!
+//! ```sh
+//! cargo run --release --example timing -- doc.ksav - --summary
+//! ```
 
 use ksav_engine::{compile_doc, DocConfig};
 use std::collections::BTreeMap;
@@ -41,7 +49,7 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     let path = args
         .get(1)
-        .expect("usage: timing <doc.ksav> [trace.json] [--summary]");
+        .expect("usage: timing <doc.ksav> [trace.json | -] [--summary]");
     let out = args
         .get(2)
         .filter(|s| !s.starts_with("--"))
@@ -58,13 +66,20 @@ fn main() {
     assert!(doc.is_ok(), "{path} did not compile: {:?}", doc.err());
     println!("compiled in {:.1}ms", elapsed.as_secs_f64() * 1000.0);
 
+    let keep = out != "-";
+    if !keep && !summary {
+        return;
+    }
+
     // Resolved to a line of the prelude by `ksav_engine::span_line`, because the
     // span *name* alone says "a function was called" and the question is which.
     let mut buf = Vec::new();
     typst_timing::export_json(&mut buf, ksav_engine::span_line)
         .expect("the trace could not be written");
-    std::fs::write(&out, &buf).unwrap_or_else(|e| panic!("write {out}: {e}"));
-    println!("trace: {out} ({} KB)", buf.len() / 1024);
+    if keep {
+        std::fs::write(&out, &buf).unwrap_or_else(|e| panic!("write {out}: {e}"));
+        println!("trace: {out} ({} KB)", buf.len() / 1024);
+    }
 
     if !summary {
         return;
@@ -87,8 +102,9 @@ fn main() {
             // prelude, and the line is the only thing that separates them.
             let name = e["name"].as_str().unwrap_or("?");
             let line = e["args"]["line"].as_u64().unwrap_or(0);
+            let file = e["args"]["file"].as_str().unwrap_or("?");
             let key = if line > 0 {
-                format!("{name} @ksav.typ:{line}")
+                format!("{name} @{file}:{line}")
             } else {
                 name.to_string()
             };
@@ -108,7 +124,7 @@ fn main() {
         "{:<34} {:>12} {:>10}",
         "span (inclusive)", "total ms", "calls"
     );
-    for (name, (us, n)) in rows.iter().take(25) {
+    for (name, (us, n)) in rows.iter().take(40) {
         println!("{name:<34} {:>12.1} {n:>10}", us / 1000.0);
     }
 }

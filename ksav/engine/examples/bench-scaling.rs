@@ -62,6 +62,31 @@ fn paged_notes(pages: usize, per_page: usize, with_notes: bool) -> String {
     s
 }
 
+/// Many pages, each with notes in the side column: the other walk E5 named.
+/// A page's column is drawn from the page's foreground, and the foreground
+/// places every note up to its own page before it draws the ones that are its.
+///
+/// One wrapper per page, because a page break is not allowed inside one.
+fn paged_side_notes(pages: usize, per_page: usize, with_notes: bool) -> String {
+    let mut s = String::new();
+    for p in 1..=pages {
+        s.push_str("#sidenotes[\n");
+        for i in 1..=per_page {
+            if with_notes {
+                s.push_str(&format!(
+                    "Passage {p}-{i}, short, before its note#sidenote[Note {p}/{i} at the side.] and a few more words of the body after it to fill a line.\n\n"
+                ));
+            } else {
+                s.push_str(&format!(
+                    "Passage {p}-{i}, short, with no note at all and a few more words of the body after it to fill a line.\n\n"
+                ));
+            }
+        }
+        s.push_str("]\n#pbreak\n");
+    }
+    s
+}
+
 fn timed(name: &str, body: &str) {
     let t = Instant::now();
     let out = compile_doc(body, &DocConfig::default());
@@ -79,6 +104,24 @@ fn timed(name: &str, body: &str) {
 }
 
 fn main() {
+    // `bench-scaling walks` prints only the two apparatus walks, at the sizes
+    // where their growth shows; `bench-scaling write <dir>` writes those
+    // documents as files, for `examples/timing.rs` to read.
+    let args: Vec<String> = std::env::args().collect();
+    match args.get(1).map(String::as_str) {
+        Some("walks") => return walks(),
+        Some("write") => {
+            let dir = args.get(2).expect("usage: bench-scaling write <dir>");
+            for pages in [40usize, 80, 160] {
+                for (name, body) in walk_shapes(pages) {
+                    let path = format!("{dir}/{name}-{pages}.ksav");
+                    std::fs::write(&path, body).unwrap_or_else(|e| panic!("write {path}: {e}"));
+                }
+            }
+            return;
+        }
+        _ => {}
+    }
     println!("single 2 MB word (audit: ~10 s):");
     timed("  one-word 2 MB", &one_word(2));
     println!("collected endnotes (audit: 240 in 225 ms):");
@@ -92,5 +135,28 @@ fn main() {
             &paged_notes(pages, 4, true),
         );
         timed(&format!("  {pages}p bare"), &paged_notes(pages, 4, false));
+    }
+}
+
+/// The shapes of plan item 7 (1 December 2026), each beside the same pages
+/// with no notes: three notes a page into a foot band that holds them, so
+/// nothing carries; four a page, which is the shape above; four a page in the
+/// side column.
+fn walk_shapes(pages: usize) -> Vec<(&'static str, String)> {
+    vec![
+        ("foot-3", paged_notes(pages, 3, true)),
+        ("foot-4", paged_notes(pages, 4, true)),
+        ("foot-bare", paged_notes(pages, 4, false)),
+        ("side-4", paged_side_notes(pages, 4, true)),
+        ("side-bare", paged_side_notes(pages, 4, false)),
+    ]
+}
+
+fn walks() {
+    println!("the foot and side walks, by page count (linear growth doubles a row):");
+    for pages in [40usize, 80, 160] {
+        for (name, body) in walk_shapes(pages) {
+            timed(&format!("  {name} {pages}p"), &body);
+        }
     }
 }

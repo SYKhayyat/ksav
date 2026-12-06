@@ -152,7 +152,17 @@ pub fn span_line(raw: std::num::NonZeroU64) -> (String, u32) {
         _ => return ("<document>".to_string(), 0),
     };
     let line = src.lines().byte_to_line(start).unwrap_or(0) + 1;
-    (PRELUDE_PATH.to_string(), line as u32)
+    // The module is the table of sefarim and then the prelude
+    // (`prelude_text`), so a line of the module is not a line of `ksav.typ`:
+    // every number this gave was too high by the length of the table, and a
+    // reader who opened the file at that line found some other function.
+    static TABLE: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    let table = *TABLE.get_or_init(|| sefarim::typst_table().matches('\n').count() + 1);
+    if line <= table {
+        ("the table of sefarim".to_string(), line as u32)
+    } else {
+        (PRELUDE_PATH.to_string(), (line - table) as u32)
+    }
 }
 
 /// The prelude module's text: catalogue, then prelude.
@@ -741,5 +751,116 @@ pub fn package_resolvers() -> Vec<typst_as_lib::file_resolver::FileSystemResolve
                 .local_package_root(local.to_path_buf()),
         ],
         None => vec![bundled],
+    }
+}
+
+#[cfg(test)]
+mod span_lines {
+    //! `span_line` names a line a reader can open.
+    //!
+    //! The module is the table of sefarim and then `ksav.typ` — one file, two
+    //! texts — so the byte offset a span carries is a line of the *module* and
+    //! not a line of `ksav.typ`. `span_line` said "a line of `ksav.typ`" and
+    //! gave the module's number: every line it named was too high by the length
+    //! of the table, and a reader who opened the file to look at a hot line in
+    //! `examples/timing.rs`'s trace found some other function.
+    //!
+    //! Found while measuring (P7 of `docs/PLAN-2026-12-01-perf.md`), so the
+    //! numbers it read were right and only their labels were wrong. The fence
+    //! is a sweep of the whole module through Typst's own parser: every node of
+    //! it, its line computed from the file's bytes, against what `span_line`
+    //! says. Mutating `(line - table)` back to `line` fails it on the first
+    //! node of the prelude, by the table's 250 lines.
+
+    use super::*;
+
+    /// The module text, as one string: the table, a newline, the prelude.
+    ///
+    /// Asserted rather than assumed, because the arithmetic below — that a
+    /// byte of the module is a byte of the file plus the table and one newline
+    /// — is only true for this arrangement.
+    #[test]
+    fn the_module_is_the_table_then_the_file() {
+        let table = sefarim::typst_table();
+        assert_eq!(
+            prelude_text(),
+            format!("{table}\n{PRELUDE}\n"),
+            "the module's arrangement changed; every line in `span_lines` is \
+             computed from it, so fix both"
+        );
+    }
+
+    /// Every node of the module, through the parser, held to its own line.
+    #[test]
+    fn a_span_names_a_line_of_the_file_a_reader_opens() {
+        let src = prelude_source();
+        let table = sefarim::typst_table();
+        // The table's last line is the one the newline after it ends, which is
+        // the same count `span_line` makes.
+        let table_lines = table.matches('\n').count() + 1;
+        let prelude_at = table.len() + 1;
+
+        // The newline offsets of each text, once, so a line is a binary search
+        // and not a count per node.
+        let lines_of = |text: &str| -> Vec<usize> {
+            text.bytes()
+                .enumerate()
+                .filter(|(_, b)| *b == b'\n')
+                .map(|(i, _)| i)
+                .collect()
+        };
+        let newlines = lines_of(src.text());
+        let file_lines = lines_of(PRELUDE);
+
+        let (mut in_table, mut in_file) = (0usize, 0usize);
+        let mut stack = vec![typst::syntax::LinkedNode::new(src.root())];
+        while let Some(node) = stack.pop() {
+            stack.extend(node.children());
+            let span = node.get().span();
+            if span.is_detached() {
+                continue;
+            }
+            let start = match span.get() {
+                typst::syntax::SpanKind::Number { id, num } if id == src.id() => {
+                    match src.range(num, None) {
+                        Some(r) => r.start,
+                        None => continue,
+                    }
+                }
+                typst::syntax::SpanKind::Range { id, range } if id == src.id() => range.start,
+                _ => continue,
+            };
+
+            // One-based line of the module, counted from the bytes rather than
+            // with `Source::lines` — the arithmetic must not share a helper
+            // with the thing it is checking.
+            let module_line = newlines.partition_point(|&at| at < start) + 1;
+            let (file, line) = span_line(span.into_raw());
+
+            if module_line <= table_lines {
+                in_table += 1;
+                assert_eq!(
+                    line as usize, module_line,
+                    "a table line at byte {start} was reported as line {line} of {file}"
+                );
+                assert_ne!(
+                    file, PRELUDE_PATH,
+                    "a line of the table of sefarim was reported as a line of {PRELUDE_PATH}"
+                );
+                continue;
+            }
+
+            in_file += 1;
+            let at = start - prelude_at;
+            let expected = file_lines.partition_point(|&i| i < at) + 1;
+            assert_eq!(
+                (file.as_str(), line as usize),
+                (PRELUDE_PATH, expected),
+                "the node at byte {at} of the file (module line {module_line}) was \
+                 reported as {file}:{line}"
+            );
+        }
+        assert!(in_table > 0, "no span of the table of sefarim was checked");
+        assert!(in_file > 0, "no span of the file was checked");
     }
 }

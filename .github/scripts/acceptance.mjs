@@ -1269,15 +1269,18 @@ async function main() {
   await page.evaluate(() => document.fonts?.ready);
   const boot = await settled(0);
   check("the first document compiles", boot.cls !== "err", `${boot.text} — ${boot.diagnostics}`);
-  // **A document opens as the derived default** (FRONTENDS §3): its body and its
-  // footnotes, both in the writer, and no preview — so there is no page to count
-  // here. Step 1 opens a layout with a preview in it, the way a writer who wants
-  // pages does, and every page count after that measures that window.
+  // **A document opens as the derived default** (FRONTENDS §3), and the derived
+  // default follows the document: **no notes, no box** (`layouts.ts:33-40`, the
+  // ruling in `9dc3393`), so the document that boots here is its body alone and
+  // there is no page to count either. This check asked for two panes and held
+  // `the assembled app` red over a deliberate change — the surface asserting a
+  // number somebody typed rather than the rule the writer can see. The other
+  // half of the rule is measured at step 5b, on a document that has a footnote.
   const derived = await page.evaluate(() => ({
     panes: document.querySelectorAll(".pane").length,
     previews: document.querySelectorAll(".preview-host").length,
   }));
-  check("a document opens as its body and its footnotes", derived.panes === 2 && derived.previews === 0, JSON.stringify(derived));
+  check("a document with no notes opens as its body alone", derived.panes === 1 && derived.previews === 0, JSON.stringify(derived));
   check(
     "it is talking to the server engine",
     (await page.locator("#engine-badge").textContent())?.includes("server"),
@@ -1417,6 +1420,19 @@ async function main() {
   await clickAction("the layout picker", "arrangement");
   await clickVisible("the layout derived from the document", '[data-layout="derived"]');
   await page.waitForTimeout(600);
+  // **The other half of the derived default's rule.** The boot check above holds
+  // one box for a document with no notes; this document has a footnote, typed at
+  // step 5, so the same layout must now stand as two boxes. Together they are the
+  // pair that says the default follows the document rather than a number.
+  const derivedWithNotes = await page.evaluate(() => ({
+    panes: document.querySelectorAll(".pane").length,
+    previews: document.querySelectorAll(".preview-host").length,
+  }));
+  check(
+    "a document with a footnote opens as its body and its footnotes",
+    derivedWithNotes.panes === 2 && derivedWithNotes.previews === 0,
+    JSON.stringify(derivedWithNotes),
+  );
   // The body box is the one whose mode line names the body.
   const bodyBox = await page.evaluate(() =>
     Array.from(document.querySelectorAll("[data-pane]")).find((p) => /^\s*גוף/.test(p.querySelector(".mode-line")?.textContent ?? ""))?.getAttribute("data-pane") ?? null,

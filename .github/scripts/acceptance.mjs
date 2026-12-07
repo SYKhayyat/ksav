@@ -1421,16 +1421,21 @@ async function main() {
   await clickVisible("the layout derived from the document", '[data-layout="derived"]');
   await page.waitForTimeout(600);
   // **The other half of the derived default's rule.** The boot check above holds
-  // one box for a document with no notes; this document has a footnote, typed at
-  // step 5, so the same layout must now stand as two boxes. Together they are the
-  // pair that says the default follows the document rather than a number.
+  // one box for a document with no notes; this document has notes, typed at step
+  // 5, so the same layout must now stand as more than one box. Together they are
+  // the pair that says the default follows the document rather than a number.
+  //
+  // Not `2`: how many boxes a document gets is one per *series* it writes notes
+  // in (`layouts.ts:49-62`), plus one when a note sits on a note, and this sample
+  // declares more than one channel. The number this check can honestly assert is
+  // the one the ruling makes: more boxes than a document with no notes.
   const derivedWithNotes = await page.evaluate(() => ({
     panes: document.querySelectorAll(".pane").length,
     previews: document.querySelectorAll(".preview-host").length,
   }));
   check(
-    "a document with a footnote opens as its body and its footnotes",
-    derivedWithNotes.panes === 2 && derivedWithNotes.previews === 0,
+    "a document with notes opens as its body and its notes",
+    derivedWithNotes.panes > 1 && derivedWithNotes.previews === 0,
     JSON.stringify(derivedWithNotes),
   );
   // The body box is the one whose mode line names the body.

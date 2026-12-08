@@ -850,6 +850,11 @@ and Windows, for **two weeks** without losing text, and the second UAT pass
   - [ ] #344 note chips stand apart from their word (`.pm-fn` padding + margin read as spaces).
   - [ ] #348 typing in the notes box fades the body the note is about.
   - [ ] #349 derived layout: the body says "not linked" while the box says it scrolls with it.
+  - [ ] #353 Org import: a footnote cited inside a footnote leaks as `[fn:36]`; its text becomes a free note on an extra last page.
+  - Window management, same bar — the pane tree is rich for the mouse and bare for everything else (#314 asks whether it should exist; these assume it stays):
+    - [ ] #352 the arrangement belongs to the document: last used, else derived (the rule behind #341).
+    - [ ] #350 split-down, close, move-between, balance have no command ids; F6 / Shift-F6 to jump body ⇄ notes box.
+    - [ ] #351 seven bare glyphs on every pane header → the box's name, ⋯ and ×; words in the menu.
 - [ ] #14 second human UAT pass by the owner, on the real installed build.
 - [ ] Tag v0.2.x as the "daily driver" release.
 
@@ -868,6 +873,12 @@ Decide together, because the frontend and backend choices constrain each other:
   inherits it.
 - Workflow and views: Leo-style outline workflow (#11), prose-only view (#118).
 - Backend: Typst only, or add LuaLaTeX + reledmac / ConTeXt, and a structured editor (#184).
+  Evidence from the real perek (2026-12-07; Typst 11 pp / 1.7 s, LuaLaTeX 12 pp / 107 s cold,
+  ConTeXt 16 pp / 35 s) — fix before comparing output, and weigh in #305:
+  - [ ] #354 both TeX writers number every heading: `numbering` means page numbers to Typst.
+  - [ ] #355 LaTeX prints a tofu box for the U+200F that starts every Org-imported note.
+  - [ ] #356 ConTeXt never breaks a note across pages, and its headings are body-sized.
+  - [ ] #357 every no-engine message says LuaLaTeX, even for `--engine context`.
 
 Output: a dated record in `decisions/`. If the result is a rewrite, insert
 the rewrite as its own milestone here, before M3, and re-scope M3 to audit the new

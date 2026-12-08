@@ -201,7 +201,12 @@ export function updateContextBar() {
         ? tf("tableAt", String(at.row), String(at.col), String(at.rows), String(at.cols))
         : at.structure === "heading"
           ? tf("headingAt", String(at.row), String(at.rows), String(at.col))
-          : tf("listAt", String(at.row), String(at.rows), String(at.col)),
+          : at.structure === "note"
+            ? // It fell through to the list label: a caret in a note said
+              // "list · item 1/1", in the notes box above all, where every
+              // caret is in a note.
+              tf("noteAt", String(at.row))
+            : tf("listAt", String(at.row), String(at.rows), String(at.col)),
     ]),
   ];
 

@@ -45,7 +45,7 @@
 // mirror's edit to the primary, because by the time a change has been recorded
 // on the primary it is too late to refuse it in the pane it came from.
 
-import { ChangeDesc, EditorState, StateEffect, StateField, type ChangeSet, type Extension, type Range, type Text } from "@codemirror/state";
+import { ChangeDesc, EditorState, Prec, StateEffect, StateField, type ChangeSet, type Extension, type Range, type Text } from "@codemirror/state";
 import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemirror/view";
 import { headings, sectionAt, sectionEnd, type HeadingInfo } from "./headings";
 import type { LineWindow } from "./preview";
@@ -874,18 +874,112 @@ export function caretPiece(span: Span | null, pos: number | null): Piece | null 
   return span.pieces.find((p) => pos >= p.from && pos <= p.to) ?? null;
 }
 
+/**
+ * The note a caret in the *text* means: the one whose body it is in, else the
+ * last marker on its line at or before it, else the first one after it.
+ *
+ * In the body a note is a chip, so the leader's caret is never inside one
+ * there: it sits beside the chip it was clicked next to. Asking only "which body
+ * holds the caret" lit nothing for a caret in the text, which read as the box
+ * not following at all.
+ */
+export function notePieceNear(span: Span | null, pos: number | null, doc: EditorState["doc"]): Piece | null {
+  if (!span?.pieces || pos === null || pos > doc.length) return null;
+  const inside = caretPiece(span, pos);
+  if (inside) return inside;
+  // A click on a chip puts the caret on whichever side of it was nearer: either
+  // side is that chip's note, and the side before it must not mean the note
+  // before. The whole command, `#הערה[` to `]`, counts.
+  const onChip = span.pieces.find((p) => p.from >= p.marker && p.from - p.marker < 200 && pos >= p.marker && pos <= p.to + 1);
+  if (onChip) return onChip;
+  const line = doc.lineAt(pos);
+  let before: Piece | null = null;
+  let after: Piece | null = null;
+  for (const p of span.pieces) {
+    if (p.marker < line.from || p.marker > line.to) continue;
+    if (p.marker <= pos) {
+      if (!before || p.marker > before.marker) before = p;
+    } else if (!after || p.marker < after.marker) after = p;
+  }
+  return before ?? after;
+}
+
+/**
+ * Where this list's own caret was last put by hand: a click or an arrow key in
+ * the box itself. It wins over the leader's caret until the leader's caret moves
+ * again, so the note lit is the note last pointed at, wherever that was.
+ */
+export const ownPick = StateField.define<number | null>({
+  create: () => null,
+  update(value, tr) {
+    for (const e of tr.effects) if (e.is(setLeaderCaret) || e.is(setNarrow)) return null;
+    if (tr.selection && (tr.isUserEvent("select") || tr.isUserEvent("input") || tr.isUserEvent("delete"))) {
+      return tr.selection.main.head;
+    }
+    return value === null ? null : tr.changes.mapPos(value, 1);
+  },
+});
+
+/** The note a list of notes lights: the one last pointed at, here or in its leader. */
+export function currentNote(state: EditorState): Piece | null {
+  const span = narrowedTo(state);
+  const own = state.field(ownPick, false) ?? null;
+  if (own !== null) return caretPiece(span, own);
+  return notePieceNear(span, state.field(leaderCaret, false) ?? null, state.doc);
+}
+
 function highlighted(state: EditorState): DecorationSet {
-  const p = caretPiece(narrowedTo(state), state.field(leaderCaret, false) ?? null);
+  const p = currentNote(state);
   return p && p.to > p.from ? Decoration.set([Decoration.mark({ class: "notes-box-caret" }).range(p.from, p.to)]) : Decoration.none;
+}
+
+/**
+ * The note just gone to from a list of notes, in the box that list follows: its
+ * chip is lit until the caret there is moved by hand.
+ */
+export const setLitNote = StateEffect.define<{ from: number; to: number } | null>();
+
+const litNote = StateField.define<{ from: number; to: number } | null>({
+  create: () => null,
+  update(value, tr) {
+    for (const e of tr.effects) if (e.is(setLitNote)) return e.value;
+    if (value === null) return null;
+    if (tr.selection && tr.isUserEvent("select")) return null;
+    const from = tr.changes.mapPos(value.from, 1);
+    const to = tr.changes.mapPos(value.to, -1);
+    return to > from ? { from, to } : null;
+  },
+  // Lowest, and inclusive: CodeMirror wraps a replaced range (the chip) only in
+  // marks ranked *below* the decoration doing the replacing (`activeForPoint`),
+  // and only in one already open where the chip starts. Short of either, the
+  // mark is there and wraps nothing.
+  provide: (f) =>
+    Prec.lowest(
+      EditorView.decorations.from(f, (v) =>
+        v ? Decoration.set([Decoration.mark({ class: "note-chip-lit", inclusive: true }).range(v.from, v.to)]) : Decoration.none,
+      ),
+    ),
+});
+
+/** Is this pane a list of notes? Cheap: reads the anchor, never builds the list. */
+function isNotesList(state: EditorState): boolean {
+  const at = state.field(narrowAnchor, false);
+  return typeof at === "object" && at !== null && "notes" in at;
 }
 
 export const narrowing: Extension = [
   narrowAnchor,
   leaderCaret,
+  ownPick,
+  litNote,
   alignPads,
+  // A list of notes is read one note at a time: the editor-wide "active line"
+  // band and the dimming of text outside the caret's tag both act on *source*
+  // lines, which here hold several notes at once (styles.css, `.cm-notes-list`).
+  EditorView.editorAttributes.of((view) => (isNotesList(view.state) ? { class: "cm-notes-list" } : null)),
   // Its own set, and not part of `hidden`: those ranges are atomic, and a
   // highlighted note must stay editable.
-  EditorView.decorations.compute([narrowAnchor, leaderCaret, "doc"], highlighted),
+  EditorView.decorations.compute([narrowAnchor, leaderCaret, ownPick, "doc"], highlighted),
   // Held in the state rather than made by a view plugin, and that is a
   // requirement rather than a preference: CodeMirror refuses block decorations
   // that replace line breaks when they come from a plugin, because a plugin

@@ -698,6 +698,8 @@ interface Surroundings {
   touchedAt: (from: number, to: number) => boolean;
   /** Whether the box shows a note's body, and so draws it open. */
   opened: (from: number, to: number) => boolean;
+  /** Whether `at` is in the body of a note the box shows open. */
+  inOpenNote: (at: number) => boolean;
 }
 
 /** The first index whose key is at least `at`, in a list in ascending order. */
@@ -754,6 +756,9 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
   let fnCover = -1;
   for (const n of allCmds) {
     if (!FOOTNOTE_NAMES.has(n.name) || n.bodies.length === 0) continue;
+    // A note this view is narrowed into (a notes box) is not a chip here: it is
+    // the text being read, so its bold, emphasis and nested notes draw as prose.
+    if (opened(n.from, n.to)) continue;
     if (n.from < fnCover) continue; // nested
     topFn.push(n);
     fnCover = n.to;
@@ -902,6 +907,13 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
   /** The next number in a series, with the note at `at` counted in. */
   const numbered = (family: string, at: number): number => {
     const here = (counted[family] ??= []);
+    // A note nested in one this view reads open is drawn, as a chip in that
+    // note's text, but takes no number of the sequence: the body has it inside
+    // its parent's chip, uncounted, and a list that counted it would number
+    // every later chip one more than the body does. It shares its parent's.
+    // Asked of the box, not of this stretch: after an edit the stretch can begin
+    // inside the open note, and the note itself is then not among its nodes.
+    if (around.inOpenNote(at)) return (around.before[family] ?? 0) + here.length;
     here.push(at);
     return (around.before[family] ?? 0) + here.length;
   };
@@ -1058,6 +1070,16 @@ function shownIn(narrowed: Span | null): readonly Extent[] {
 }
 const NOTHING_SHOWN: readonly Extent[] = [];
 
+/** Whether a position is in a note body that a box narrowed to `narrowed` shows. */
+function inOpenNoteOf(narrowed: Span | null): (at: number) => boolean {
+  if (narrowed?.kind !== "note" && narrowed?.kind !== "notes") return () => false;
+  const shown = shownIn(narrowed);
+  return (at) => {
+    const i = firstAtLeast(shown, at + 1, (e) => e.from) - 1;
+    return i >= 0 && at < shown[i].to;
+  };
+}
+
 /**
  * What a box holds of a drawing: all of it, unless the box is a list of notes.
  *
@@ -1106,7 +1128,8 @@ function proseDecorations(state: EditorState): ProseValue {
   const opened = (from: number, to: number) => showsWithin(narrowed, from, to);
   const doc = scan(docTextOf(state.doc));
   const whole = { from: 0, to: doc.text.length, nodes: doc.nodes, comments: doc.comments };
-  const drawn = drawStretch(state, doc, whole, { whole: true, before: {}, touchedAt, opened })!;
+  const inOpenNote = inOpenNoteOf(narrowed);
+  const drawn = drawStretch(state, doc, whole, { whole: true, before: {}, touchedAt, opened, inOpenNote })!;
   const deco = Decoration.set(
     inSight(drawn.ranges, narrowed).map((r) => r.deco.range(r.from, r.to)),
     true,
@@ -1164,6 +1187,7 @@ function redrawn(prev: ProseValue, state: EditorState): ProseValue | null {
     before,
     touchedAt: () => false,
     opened: (from, to) => showsWithin(narrowed, from, to),
+    inOpenNote: inOpenNoteOf(narrowed),
   });
   if (!drawn) return null;
 

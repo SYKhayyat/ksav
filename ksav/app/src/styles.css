@@ -432,6 +432,14 @@ body.dragging-split * { user-select: none !important; }
 .notes-box-head:first-child { border-top: none; margin-top: 0; }
 /* The note the leader's caret is in (the scroll link, Q4). */
 .notes-box-caret { background: var(--hl, #ffd70033); }
+/* A list of notes holds many notes on one source line, so the line-wide
+   "active line" band lit every note of a paragraph, and the tag dimming greyed
+   the other notes as if they were someone else's text. One note is lit, by
+   `.notes-box-caret`; the rest read plainly. (narrowing.ts, `cm-notes-list`.) */
+.cm-notes-list .cm-activeLine { background: transparent; }
+.cm-notes-list .cm-line { opacity: 1 !important; }
+/* The chip a click in a list of notes went to, in the box that list follows. */
+.note-chip-lit, .note-chip-lit .pm-fn { background: var(--pm-mark-bg); color: var(--pm-mark-ink); border-radius: 3px; }
 
 /* A greyed control must also be an unclickable one. `opacity: .4` alone said
    "you cannot press this" and let you press it — see `iconBtn`, which now sets

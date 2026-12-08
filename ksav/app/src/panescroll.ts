@@ -19,8 +19,9 @@ import { pixelInPage } from "./jump";
 import { bodyOnScreen } from "./compile";
 import { printedPrefix, fractionAtLine, lineAtFraction, anchorFor, worthFollowing, withinBlock, interpolateAcrossLine, spotOfLine, firstInkLine, glideEase, endOfScroller } from "./scrollmap";
 import { docTextOf } from "./spans";
-import { alignPads, caretPiece, headerAt, leaderCaret, setAlignPads, setLeaderCaret, type Span } from "./narrowing";
-import type { EditorView, ViewUpdate } from "@codemirror/view";
+import { alignPads, caretPiece, currentNote, headerAt, leaderCaret, notePieceNear, ownPick, setAlignPads, setLeaderCaret, setLitNote, type Span } from "./narrowing";
+import { EditorView, type ViewUpdate } from "@codemirror/view";
+import { Annotation } from "@codemirror/state";
 
 /**
  * Scroll, remembered per pane and optionally tied to a sibling's.
@@ -558,8 +559,10 @@ export function followNotes(u: ViewUpdate): void {
   // "Applying change set to a document with the wrong length". A microtask
   // runs once the whole dispatch, mirror included, has returned.
   if (u.selectionSet) {
+    const sent = u.transactions.some((tr) => tr.annotation(goneToNote));
     if (u.docChanged) queueMicrotask(() => followCaretInNotes(u.view, false));
-    else followCaretInNotes(u.view, true);
+    else followCaretInNotes(u.view, !sent);
+    if (!u.docChanged && u.transactions.some((tr) => tr.isUserEvent("select"))) goToNoteInLeader(u.view);
   }
   if (!u.docChanged && !u.geometryChanged && !u.viewportChanged) return;
   const id = [...panestate.paneViewEntries()].find(([, v]) => v === u.view)?.[0];
@@ -648,6 +651,40 @@ function pieceTop(view: EditorView, list: Span, i: number): number {
   return view.lineBlockAt(headerAt(view.state.doc, i ? pieces[i - 1].to : 0, pieces[i].from)).top;
 }
 
+/** Marks a caret move in a leader that a click in one of its lists of notes made. */
+const goneToNote = Annotation.define<boolean>();
+
+/**
+ * A note was pointed at in a list of notes: take its leader to the note's
+ * marker, caret just after the chip and the chip lit, so a click on a note in
+ * the box is a way to *go to* it, as it is in every apparatus that pairs notes
+ * with text.
+ *
+ * Deferred to a microtask: this runs inside the list's own update, and the
+ * leader's caret moving sends the list its new caret straight back
+ * (`followCaretInNotes`), which CodeMirror refuses mid-update.
+ */
+function goToNoteInLeader(list: EditorView): void {
+  const id = [...panestate.paneViewEntries()].find(([, v]) => v === list)?.[0];
+  if (!id || panestate.paneNarrow(id)?.kind !== "notes") return;
+  const piece = currentNote(list.state);
+  const lead = panes.leaderOf(panestate.paneTree, id);
+  const leader = lead && panestate.paneViewOf(lead.id);
+  if (!piece || !leader) return;
+  queueMicrotask(() => {
+    const doc = leader.state.doc;
+    // The `]` that closes the body, and the caret just past it: beside the chip,
+    // never inside it.
+    const end = Math.min(doc.length, piece.to + 1);
+    const from = Math.min(piece.marker, end);
+    leader.dispatch({
+      selection: { anchor: end },
+      effects: [EditorView.scrollIntoView(end, { y: "center" }), setLitNote.of({ from, to: end })],
+      annotations: goneToNote.of(true),
+    });
+  });
+}
+
 /**
  * Tell every list of notes following `leader` where the leader's caret is, so
  * the note it is in is highlighted there — and, when the caret moved without
@@ -667,9 +704,11 @@ function followCaretInNotes(leader: EditorView, scroll: boolean): void {
     // a keystroke the list has this caret already — and an update that changes
     // nothing still has CodeMirror walk every range the list hides, which is
     // most of the document, a second time for the one keystroke.
-    if (view.state.field(leaderCaret, false) !== head) view.dispatch({ effects: setLeaderCaret.of(head) });
+    if (view.state.field(leaderCaret, false) !== head || view.state.field(ownPick, false) != null) {
+      view.dispatch({ effects: setLeaderCaret.of(head) });
+    }
     const list = notesListOf(f.id);
-    const piece = scroll ? caretPiece(list, head) : null;
+    const piece = scroll ? notePieceNear(list, head, view.state.doc) : null;
     // An aligned list is already level with the leader; scrolling it to the
     // caret would be the one thing that breaks that.
     if (!piece || settings.followCaret === false || f.link.mode === "aligned") continue;

@@ -130,17 +130,38 @@ function rowsOf(state, keep = () => true) {
   return out.sort();
 }
 
+/** Lies wholly inside a body the list shows. */
+const withinShown = (pieces, from, to) => pieces.some((p) => from >= p.from && to <= p.to);
+
 /**
  * What a list of notes holds of a drawing, the long way: the body's own
  * drawing of the same document, without the chip of any note the list shows
  * open, and without whatever reaches no body the list shows.
+ *
+ * Outside the bodies it shows, that is. *Inside* one the body has nothing to
+ * hold it against: the body draws the note as a chip and masks everything in
+ * it, and the list, reading the note, draws its emphasis, its bold and the
+ * notes nested in it as prose (UAT 2026-12-07: `#הדגשה` drew raw in the box).
+ * Those rows are compared by `innerRows` instead.
  */
 function heldTheLongWay(body, list) {
   const pieces = narrowedTo(list).pieces;
   return rowsOf(body, (from, to, widget) => {
     const open = widget?.constructor?.name === "FootnoteWidget" && pieces.some((p) => p.from >= from && p.to <= to);
-    return !open && pieces.some((p) => p.from <= to && p.to >= from);
+    return !open && pieces.some((p) => p.from <= to && p.to >= from) && !withinShown(pieces, from, to);
   });
+}
+
+/** The list's own drawing, outside the bodies it shows: what `heldTheLongWay` answers for. */
+function outerRows(list) {
+  const pieces = narrowedTo(list).pieces;
+  return rowsOf(list, (from, to) => !withinShown(pieces, from, to));
+}
+
+/** The list's drawing inside the bodies it shows. */
+function innerRows(list) {
+  const pieces = narrowedTo(list).pieces;
+  return rowsOf(list, (from, to) => withinShown(pieces, from, to));
 }
 
 /** A box of notes over `doc`, in the writer's drawing, as the window makes one. */
@@ -269,10 +290,14 @@ export async function run() {
         const pieces = narrowedTo(list).pieces;
         ok(`${name}, ${box}: the list shows notes`, pieces.length > 0, pieces.length);
         const want = heldTheLongWay(body, list);
-        const got = rowsOf(list);
+        const got = outerRows(list);
         const at = got.findIndex((row, i) => row !== want[i]);
         check(`${name}, ${box}: the list holds the body's drawing where it reaches a body shown, and no more`, at < 0 && got.length === want.length ? null : { at, got: got[at] ?? null, want: want[Math.max(0, at)] ?? null, sizes: [got.length, want.length] }, null);
         atMost(`${name}, ${box}: which is a small part of the ${there} the body's box holds`, got.length / there, 0.2, "of them");
+        // Inside a body shown, the note is read, not chipped: no masked
+        // stretch, and every row the list draws there lies in a body it shows.
+        const inner = innerRows(list);
+        ok(`${name}, ${box}: inside the bodies it shows, the list draws a note's own markup`, inner.length > 0 || !/#[^\s\[(]+\[/.test(pieces.map((p) => doc.slice(p.from, p.to)).join("")), inner.length);
         if (caret === null) continue;
         // The body's caret goes on to other notes, and nothing is typed: the
         // list shows other bodies, and holds what reaches those.
@@ -280,7 +305,7 @@ export async function run() {
         const moved = [];
         for (const n of [outer[1], outer[2], outer.at(-1), outer[0]]) {
           list = list.update({ effects: setLeaderCaret.of(n.bodyFrom + 1) }).state;
-          const now = rowsOf(list);
+          const now = outerRows(list);
           if (JSON.stringify(now) !== JSON.stringify(heldTheLongWay(body, list))) moved.push(doc.slice(n.from, n.from + 40));
         }
         ok("the caret's notes are in bold and out of it", new Set(outer.slice(0, 3).map((n) => rowsOf(list.update({ effects: setLeaderCaret.of(n.bodyFrom + 1) }).state).length)).size > 1);
@@ -319,7 +344,7 @@ export async function run() {
       const tr = leader.state.update(spec);
       leader.state = tr.state;
       if (tr.docChanged) follower.state = follower.state.update({ changes: tr.changes }).state;
-      panescroll.followNotes({ view: leader, selectionSet: !!tr.selection, docChanged: tr.docChanged, geometryChanged: false, viewportChanged: false });
+      panescroll.followNotes({ view: leader, transactions: [tr], selectionSet: !!tr.selection, docChanged: tr.docChanged, geometryChanged: false, viewportChanged: false });
       await null;
     };
     try {

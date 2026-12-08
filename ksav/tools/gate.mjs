@@ -173,6 +173,30 @@ export const CHECKS = [
       "because the second copy of a command is the drift the sweep in `gate.test.mjs` exists " +
       "to catch.",
   },
+  // The rules over the whole app, in the bundle the browser job builds: every
+  // control runs a command and every command has a key (#360), and random
+  // walks through the commands keep a reload, a document's arrangement and the
+  // caret where they belong (#359). `KSAV_RULES_SEED=random` is the nightly run.
+  {
+    id: "browser-surfaces",
+    group: "browser",
+    tree: "editor",
+    name: "every control is a command with a key",
+    cwd: "app",
+    command: ["node", "test/rules/surfaces.mjs"],
+    why: "Four pane actions were mouse-only and nothing said so (#350).",
+  },
+  {
+    id: "browser-explore",
+    group: "browser",
+    tree: "editor",
+    name: "random command walks keep the rules",
+    cwd: "app",
+    command: ["node", "test/rules/explore.mjs"],
+    why:
+      "Each browser test is one path somebody thought of; a reload that forgot the language " +
+      "(#336) and a document that lost its arrangement (#352) were on paths nobody had.",
+  },
   {
     id: "engine-clippy",
     group: "engine",
@@ -222,6 +246,25 @@ export const CHECKS = [
     command: ["cargo", "test", "--test", "context"],
     releasable: true,
     why: "The second TeX writer, held to the same rule: a TeX ran what it wrote.",
+  },
+  // One real document through all three engines, compared from the PDFs
+  // (#358): page count, headings, numbering, notes and missing glyphs, with
+  // Typst as the reference, and each TeX engine run with no TeX to find. Known
+  // breaks are listed by issue in `app/test/rules/expected.mjs`.
+  {
+    id: "engine-corpus",
+    group: "latex",
+    tree: "engine",
+    name: "a real document agrees across engines",
+    // In `engine`, because the engine is its subject; the runner finds the app's
+    // Org reader and the corpus from its own path.
+    cwd: "engine",
+    needs: { bin: ["lualatex", "context"], built: "engine/target/release/ksav" },
+    env: { KSAV_REQUIRE_TEX: "1" },
+    command: ["node", "../app/test/rules/engines.mjs"],
+    why:
+      "Every engine test compared one engine with a hand-made fixture, and a minute with a " +
+      "real perek found five bugs they had all passed (#353-#357).",
   },
   {
     id: "engine-wasm",

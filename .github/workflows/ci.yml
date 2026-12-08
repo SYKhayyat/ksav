@@ -65,11 +65,17 @@ on:
     tags: ["**"]
   pull_request:
   workflow_dispatch:
+  # Nightly, the rule checks in `app/test/rules/` walk the app from a new
+  # random seed each night (#359); every other job runs as on a push. A seed
+  # that finds something is printed, so the run can be replayed by hand.
+  schedule:
+    - cron: "17 2 * * *"
 
 concurrency:
   # A new push supersedes the run in flight for the same branch. There is no
   # value in finishing a check of code that has already been replaced.
-  group: ci-${{ github.ref }}
+  # The nightly run has a group of its own, so a push does not cancel it.
+  group: ci-${{ github.ref }}-${{ github.event_name == 'schedule' }}
   cancel-in-progress: true
 
 jobs:
@@ -192,6 +198,11 @@ jobs:
         run: |
           nix build .#texlive --out-link "$RUNNER_TEMP/texlive"
           echo "$RUNNER_TEMP/texlive/bin" >> "$GITHUB_PATH"
+      # `engine-corpus` imports its document with the app's own Org reader,
+      # which it bundles with esbuild.
+      - name: Install the app's tools
+        working-directory: ./ksav/app
+        run: npm ci
       - name: Check
         working-directory: ./ksav
         env:
@@ -436,6 +447,10 @@ jobs:
       # no download — and one full `node test/run.mjs`.
       - name: Drive the offline bundle in a browser
         working-directory: ./ksav
+        env:
+          # A fixed seed on a push, a new one each night (#359).
+          KSAV_RULES_SEED: ${{ github.event_name == 'schedule' && 'random' || '' }}
+          KSAV_RULES_WALKS: ${{ github.event_name == 'schedule' && '15' || '' }}
         run: node tools/gate.mjs browser --require
 
   # The half of the process that was missing.

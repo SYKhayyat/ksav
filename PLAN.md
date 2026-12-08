@@ -879,6 +879,9 @@ Decide together, because the frontend and backend choices constrain each other:
   - [ ] #355 LaTeX prints a tofu box for the U+200F that starts every Org-imported note.
   - [ ] #356 ConTeXt never breaks a note across pages, and its headings are body-sized.
   - [ ] #357 every no-engine message says LuaLaTeX, even for `--engine context`.
+  - [ ] #361 LaTeX sets level-2 headings at body size: the class loads at 10pt, ksav.sty enlarges only the body.
+  - [ ] #362 85 commands have no key and none is marked as deliberately keyless: DEFAULT_KEYS has no entry and no list of reasons exists.
+  - [ ] #363 header chips, heading context bar, tab strip and mode line carry no command id: built with onClick only, no data-action.
 
 Output: a dated record in `decisions/`. If the result is a rewrite, insert
 the rewrite as its own milestone here, before M3, and re-scope M3 to audit the new

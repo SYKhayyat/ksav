@@ -371,11 +371,12 @@ function paneHead(pane: panes.Leaf): HTMLElement {
   // sefer actually has. The control is present with one pane as well as with
   // four: working on one siman without the rest of the sefer under the caret is
   // a reason to narrow that has nothing to do with splitting the window.
-  // Not on a list of notes: that box *is* its scope, it has no section title to
-  // name ("untitled heading" is what it said), and widening it would turn the
-  // notes box into a second copy of the body. Its head already says what it is.
+  // Not on a box of notes, a list or one pinned note: that box *is* its scope,
+  // it has no section title to name ("untitled heading" is what it said), and
+  // widening it would turn the box into a second copy of the body. Its head
+  // already says what it is.
   const narrowedSpan = panes.drawn(pane) === "source" ? panestate.paneNarrow(pane.id) : null;
-  if (panes.drawn(pane) === "source" && narrowedSpan?.kind !== "notes") {
+  if (panes.drawn(pane) === "source" && !narrowedSpan?.kind) {
     const span = narrowedSpan;
     kids.push(
       glyphBtn(

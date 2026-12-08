@@ -55,6 +55,7 @@ export async function run() {
         band: [...box.querySelectorAll(".cm-activeLine")].map((l) => getComputedStyle(l).backgroundColor),
         dim: [...box.querySelectorAll(".cm-line")].map((l) => getComputedStyle(l).opacity).filter((o) => o !== "1"),
         chip: [...document.querySelectorAll('[data-pane="p2"] [data-narrow]')].length,
+        untitled: /untitled heading|כותרת ללא שם/u.test(document.body.innerText),
         lead: view("p1").state.selection.main.head,
         chipLit: [...document.querySelectorAll('[data-pane="p1"] .note-chip-lit')].map((c) => c.textContent).join(""),
         context: document.querySelector(".context-bar-label")?.textContent ?? "",
@@ -92,6 +93,7 @@ export async function run() {
     ok("the box draws a note's emphasis as emphasis", opened.shown.includes("מודגש") && opened.shown.includes("נטויה"), opened.shown);
     notOk("…never as raw markup", /#|הדגשה\[|נטוי\[/.test(opened.shown), opened.shown);
     check("the notes box has no widen chip", opened.chip, 0);
+    check("…and nothing on screen calls it an untitled heading", opened.untitled, false);
 
     // A click on the second note: that note, and only it, lights.
     const second = await at("p2", "שנייה");

@@ -839,6 +839,17 @@ and Windows, for **two weeks** without losing text, and the second UAT pass
   other five cases could never have shown it: they all fail *before* the file is
   truncated.
 - [ ] #338 a height in lines has two spellings and the two sides believe different ones: `ksav/engine/src/geometry.rs:63` accepts `שורות(…)` **and** `lines(…)` (blessed by `ksav/engine/src/unit_tests.rs:2001`), while the prelude binds one and its alias (`ksav/engine/typst/ksav.typ:3003`) and has no `lines` — so `lines(4)` takes a reserve off the margin in Rust and arrives at Typst as a name that does not exist. Found while measuring (#P7); needs one side's decision and a test that lays out all three spellings.
+- **The 2026-12-07 UI audit** — run on the owner's real perek (Siach Shai mishnayos, Shabbos 1, 95 notes, via *Import from Org*); the bar is "a pleasure, not clunky". Correctness first, then feel:
+  - [ ] #340 notes box: End / Shift+Arrow / a caption click leave the caret between notes and every keystroke is refused.
+  - [ ] #341 open or import into the current tab keeps the old arrangement — a document with notes gets no notes box.
+  - [ ] #342 the writer draws escape backslashes (`\[א\]`) — same family as the raw `הדגשה`.
+  - [ ] #343 a note anchored in a heading is drawn heading-sized in the notes box, caption too.
+  - [ ] #347 after an import the counter still describes the previous document.
+  - [ ] #346 the import report puts English into the Hebrew UI.
+  - [ ] #345 the context bar comes and goes with the caret and shifts the workspace ~40px; offers heading numbering on an empty line.
+  - [ ] #344 note chips stand apart from their word (`.pm-fn` padding + margin read as spaces).
+  - [ ] #348 typing in the notes box fades the body the note is about.
+  - [ ] #349 derived layout: the body says "not linked" while the box says it scrolls with it.
 - [ ] #14 second human UAT pass by the owner, on the real installed build.
 - [ ] Tag v0.2.x as the "daily driver" release.
 

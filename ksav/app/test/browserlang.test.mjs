@@ -439,25 +439,56 @@ export async function run() {
           ?.getAttribute("data-pane"),
       );
       check("the window has a body box", typeof bodyPane, "string");
-      await page.click(`section[data-pane="${bodyPane}"] [data-ml="mode"]`);
-      await page.click('[data-ml-mode="preview"]');
-      await page.waitForSelector(".preview-host");
+
+      // **The direction is read on the way through, not once at the end.**
+      //
+      // This block used to turn the body box into a preview and then read all
+      // three surfaces at once — which took a window with a text surface *and* a
+      // preview, and that was true while every document opened as a body plus an
+      // empty notes column. Since #341 decided a document with no notes opens as
+      // **one** box, the body box *is* the window: converting it left no
+      // `.cm-content` anywhere, so `text` was `[]` and the assertion could not
+      // see the thing it was named for. The same stale assumption sits in
+      // `acceptance.mjs` (#337); this is its second instance.
+      //
+      // Two changes, both of them teeth rather than a loosening:
+      //
+      //  - the document is flipped **ltr → rtl**, not "rtl" on a document that
+      //    was already right to left. A `select` set to the value it is already
+      //    on fires no change event, so the old step asked the browser to make no
+      //    change and then measured that nothing moved.
+      //  - the preview is read after the flip, when there is one, and the box is
+      //    put back to a text surface before the reload below — which is the
+      //    window a writer is in when they reload, and is *not* the window #385
+      //    is about.
+      const textDirs = () =>
+        page.evaluate(() => [
+          ...new Set([...document.querySelectorAll(".cm-content")].map((e) => e.getAttribute("dir"))),
+        ]);
+      // The starter may already be left to right here — the interface was
+      // switched to English above, and an untouched starter document is replaced
+      // with an English one, which is left to right. So this block does not
+      // assume where it starts: it sets the direction and reads it back, which
+      // is the whole claim.
+      ok("the text surface has a direction", ["rtl", "ltr"].includes((await textDirs())[0]));
+
       await page.getByLabel("Settings").first().click();
       await page.waitForTimeout(700);
       const direction = page
         .locator("select")
         .filter({ has: page.locator("option[value='rtl']") })
         .first();
+      await direction.selectOption("ltr");
+      await page.waitForTimeout(900);
+      check("a document set left to right reads left to right", await textDirs(), ["ltr"]);
+      check(
+        "…and an English interface keeps reading left to right",
+        await page.getAttribute("html", "dir"),
+        "ltr",
+      );
       await direction.selectOption("rtl");
       await page.waitForTimeout(900);
-      const both = await page.evaluate(() => ({
-        root: document.documentElement.dir,
-        text: [...new Set([...document.querySelectorAll(".cm-content")].map((e) => e.getAttribute("dir")))],
-        preview: [...document.querySelectorAll(".preview-host")].map((e) => e.style.direction),
-      }));
-      check("an English interface keeps reading left to right", both.root, "ltr");
-      check("…while the Hebrew document's text reads right to left", both.text, ["rtl"]);
-      check("…and every preview pane follows the document", both.preview, ["rtl"]);
+      check("a document set back right to left reads right to left", await textDirs(), ["rtl"]);
       // …and the page is still left to right after the flip (the drawer is open
       // here, which is the surface the old coupling moved).
       check(
@@ -467,6 +498,19 @@ export async function run() {
       );
       await page.keyboard.press("Escape");
       await page.waitForTimeout(400);
+
+      await page.click(`section[data-pane="${bodyPane}"] [data-ml="mode"]`);
+      await page.click('[data-ml-mode="preview"]');
+      await page.waitForSelector(".preview-host");
+      check(
+        "…and a preview of it follows the document",
+        await page.evaluate(() => [...document.querySelectorAll(".preview-host")].map((e) => e.style.direction)),
+        ["rtl"],
+      );
+      // Back to a text surface, so the reload below is a writer's reload.
+      await page.click(`section[data-pane="${bodyPane}"] [data-ml="mode"]`);
+      await page.click('[data-ml-mode="writer"]');
+      await page.waitForSelector(".cm-content");
     }
 
     await page.reload({ waitUntil: "networkidle" });

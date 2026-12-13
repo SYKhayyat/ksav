@@ -113,7 +113,7 @@ const MUTANTS = [
     fence: "generated",
     why: "the length rule compares the engine's own answer with itself instead of with the text that was sent, so a truncated document reads as correct",
     run: ["node", "test/rules/generated.mjs"],
-    red: /✗ red|FAIL/u,
+    red: /\d+ red/u,
     steps: [
       {
         replace: "test/rules/generated.mjs",

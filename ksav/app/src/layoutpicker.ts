@@ -25,7 +25,8 @@ import { docTextOf } from "./spans";
 /** The text of the document on screen, as typed rather than as last stored. */
 function textHere(): string {
   const doc = runtime.currentDoc;
-  return docTextOf(opendocs.opened(doc.id)?.state.doc ?? doc.body);
+  // The held state when an editor has one, the stored body when none has (#385).
+  return docTextOf(opendocs.opened(doc.id)?.state?.doc ?? doc.body);
 }
 
 /** Show this window instead, out of the page view. */

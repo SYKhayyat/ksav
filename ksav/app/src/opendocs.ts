@@ -63,8 +63,17 @@ export interface OpenDoc {
    * Replaced wholesale on every switch away, because the live state is the
    * view's and this is the copy that survives while another document is on
    * screen.
+   *
+   * **`null` means no editor has held this document in this window yet**, and it
+   * is the honest answer rather than an absence to paper over: a window can open
+   * with no writer box at all — one box in preview, which is the window a writer
+   * who left theirs that way comes back to (#385). There is then no state to
+   * hold, and asking the view for one threw inside `render`, which aborted boot
+   * before the registries were fetched: the toolbar came back empty and nothing
+   * ever fetched it again. Every reader builds the state from the body instead,
+   * which is what a document that has never been focused gets anyway.
    */
-  state: EditorState;
+  state: EditorState | null;
   /** Where the source was scrolled to. Not in the state; the view owns it. */
   scrollTop: number;
 }

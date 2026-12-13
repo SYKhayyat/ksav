@@ -210,7 +210,11 @@ export async function compileUnfocused(): Promise<number> {
       if (generation !== startedAt || opendocs.focusedId() !== focused) break;
       const stored = await docs.getDoc(entry.id);
       if (!stored) continue;
-      const text = docTextOf(entry.state.doc);
+      // An open record with no state is one no editor has held — the window
+      // opened straight into a preview box (#385) — and its newest text is the
+      // stored body, which is the same answer `planFor` would get for a document
+      // nobody has typed in.
+      const text = entry.state ? docTextOf(entry.state.doc) : stored.body;
       const { body } = planFor(text);
       const res = await backend.compile(
         body,

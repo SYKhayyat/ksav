@@ -122,9 +122,12 @@ export async function openDoc(id: string, opts: { handedOver?: boolean } = {}) {
     opendocs.put({ id, state: docswitchWiring().makeState(next.body, false), scrollTop: 0 });
   }
   const entry = opendocs.focus(id)!;
-  showInEveryPane(entry.state);
+  // `null` is a document in the open set that no editor has held yet — the
+  // document a window opened with, when that window's only box is a preview
+  // (#385). Built raw here for the same reason the line above builds it raw.
+  showInEveryPane(entry.state ?? docswitchWiring().makeState(next.body, false));
   docswitchWiring().syncGlobals();
-  runtime.view.scrollDOM.scrollTop = entry.scrollTop;
+  if (runtime.view) runtime.view.scrollDOM.scrollTop = entry.scrollTop;
   // …and then each pane that has been in this document before goes back to
   // where it was, which the line above can only answer for the focused one.
   restorePlaces(id);
@@ -311,6 +314,10 @@ export async function refreshBaseline() {
     // to it; a gutter is not the place to raise it a second time.
     baseline = null;
   }
+  // A window with no writer box has no gutter to paint (#385). The baseline is
+  // read again when an editor appears — `enterDoc` reaches this by the same
+  // route — so nothing is lost by saying so here instead of throwing.
+  if (!runtime.view) return;
   runtime.view.dispatch({ effects: setBaseline.of(baseline) });
 }
 

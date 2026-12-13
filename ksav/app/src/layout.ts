@@ -361,9 +361,13 @@ export function render() {
   // The document boot built the editor around is open, and is the focused one.
   // Said here rather than inside `makeEditor` because the open set is a fact
   // about the application, and the editor is one view onto it.
+  // …and the state it is held with, which a window with no writer box does not
+  // have: a single box in preview opens no editor at all (#385), and this line
+  // used to read `runtime.view.state` and throw. `null` is that fact; see
+  // `OpenDoc.state`.
   opendocs.put({
     id: runtime.currentDoc.id,
-    state: runtime.view.state,
+    state: runtime.view ? runtime.view.state : null,
     scrollTop: 0,
   });
   opendocs.focus(runtime.currentDoc.id);
@@ -378,10 +382,14 @@ export function render() {
   // go and get one, because that is a network errand to Girsa.
   onAttachRef(attachRefToNote);
   onGoToLine((line, column) => {
+    if (!runtime.view) return; // no writer box, no line to go to (#385)
     const at = offsetOf(runtime.view, line, column);
     if (at != null) jumpTo(at);
   });
-  onMarkLines((lines) => runtime.view.dispatch({ effects: setErrorLines.of(lines) }));
+  // A window with no writer box has nowhere to put a mark (#385): the compile
+  // still answers, and its errors reach the diagnostics list, which is not the
+  // editor. The next compile paints them when there is an editor to paint.
+  onMarkLines((lines) => runtime.view?.dispatch({ effects: setErrorLines.of(lines) }));
   save.onFileWritten(() => tellGirsaWhereItIs());
   applyTheme();
   applySourceZoom();

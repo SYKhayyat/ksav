@@ -265,7 +265,7 @@ export const ONE_SOURCE = {
   scrollTop: 0,
 };
 
-export async function openApp({ wait = 2500, ribbon = false, panes = null } = {}) {
+export async function openApp({ wait = 2500, ribbon = false, panes = null, settings = null } = {}) {
   if (!existsSync(join(DIST, "index.html"))) return { skip: "no dist/ — run `npm run build` first" };
   // **`ribbon: true`, for the files whose subject is the ribbon.**
   //
@@ -300,7 +300,17 @@ export async function openApp({ wait = 2500, ribbon = false, panes = null } = {}
   // window a document opens in is derived from it (`layouts.ts`); a file about
   // opening one box beside another starts from a window it names instead, so
   // what it counts is the box it opened and not the default's.
-  if (panes) await page.addInitScript((p) => localStorage.setItem("ksav.settings", JSON.stringify({ panes: p })), panes);
+  //
+  // `settings` for the files whose subject is a *stored preference* rather than a
+  // box — the seed has to be in `localStorage` **before** the first byte, because
+  // the application writes its settings back on boot and anything injected into a
+  // window that has already started is overwritten before the reload reads it
+  // (measured while writing #385's fence: a `lang: "en"` seeded after load came
+  // back as `he`, which looked like a product bug and was the probe).
+  if (panes || settings) {
+    const seed = { ...(settings ?? {}), ...(panes ? { panes } : {}) };
+    await page.addInitScript((s) => localStorage.setItem("ksav.settings", JSON.stringify(s)), seed);
+  }
   await page.goto(origin, { waitUntil: "networkidle" });
   await page.waitForTimeout(wait);
   const close = async () => {

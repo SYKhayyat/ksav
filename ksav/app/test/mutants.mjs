@@ -109,6 +109,21 @@ const MUTANTS = [
     ],
   },
   {
+    id: "previewboot-no-view-state",
+    fence: "previewboot",
+    why: "a window whose only box is a preview has no editor to ask, and asking it threw inside boot — which came back as an empty toolbar, a Hebrew interface over an English setting, and a status line saying the operation failed (#385)",
+    run: ["node", "test/run.mjs", "previewboot"],
+    needs: ["KSAV_CHROMIUM"],
+    rebuild: "build:wasm",
+    steps: [
+      {
+        replace: "src/layout.ts",
+        from: "state: runtime.view ? runtime.view.state : null,",
+        to: "state: runtime.view!.state,",
+      },
+    ],
+  },
+  {
     id: "generated-wrong-length",
     fence: "generated",
     why: "the length rule compares the engine's own answer with itself instead of with the text that was sent, so a truncated document reads as correct",
@@ -191,6 +206,17 @@ function apply(mutant) {
     }
     let output = "";
     let red = false;
+    // A fence that measures the **built** application needs the mutation built
+    // into it. Without this the browser files skip on a stale `dist/` and the
+    // mutant reads as a survivor — a green tick over nothing, which is the fault
+    // this runner exists to find.
+    if (mutant.rebuild) {
+      try {
+        execFileSync("npm", ["run", mutant.rebuild], { cwd: APP, encoding: "utf8", stdio: "pipe" });
+      } catch (e) {
+        return { red: false, output: `${e.stdout ?? ""}${e.stderr ?? ""}`, why: `rebuilding ${mutant.rebuild} failed` };
+      }
+    }
     try {
       execFileSync(mutant.run[0], mutant.run.slice(1), { cwd: APP, encoding: "utf8", stdio: "pipe" });
     } catch (e) {
@@ -229,6 +255,16 @@ let killed = 0;
 const survived = [];
 const skipped = [];
 for (const m of chosen) {
+  // A fence that needs something this machine does not have cannot be mutated
+  // here. Said out loud rather than measured as a survivor — a mutant applied to
+  // a check that skips for want of a browser is a green tick over nothing, which
+  // is the same fault this runner exists to find.
+  const missing = (m.needs ?? []).filter((name) => !process.env[name] && !existsSync(name));
+  if (missing.length) {
+    skipped.push(`${m.id}: needs ${missing.join(", ")}`);
+    console.log(`~ ${m.id} — skipped: needs ${missing.join(", ")}`);
+    continue;
+  }
   const { red, output, why } = apply(m);
   if (why) {
     skipped.push(`${m.id}: ${why}`);

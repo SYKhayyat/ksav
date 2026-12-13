@@ -215,6 +215,21 @@ export const CHECKS = [
       "#364 and #353 were found by a person reading an imported document, and the round " +
       "trip found four more that nobody had looked at.",
   },
+  // Two scanners, one document: the TypeScript scan and the engine's, held equal
+  // over the corpus (#367). It needs the engine binary, so it runs in the job
+  // that builds one; anywhere else it says so and exits 0, and `--require` is
+  // what turns that into a failure in the run that claims to measure it.
+  {
+    id: "corpus-scanners",
+    group: "latex",
+    tree: "editor",
+    name: "the two scanners say the same thing about every document",
+    cwd: "app",
+    command: ["node", "test/rules/scanners.mjs"],
+    why:
+      "The engine's scan mirrors `spans.ts` by hand, and nothing had ever compared them. " +
+      "This is also the oracle that lets the TypeScript scanner be retired (#368).",
+  },
   {
     id: "browser-explore",
     group: "browser",

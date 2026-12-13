@@ -37,6 +37,9 @@
 //
 // # mutants: the check goes red when —
 //
+// Executable: `node test/mutants.mjs grammar` applies each one and expects red
+// (`test/mutants.mjs`, #371).
+//
 //   1. a copy of the escape set is written by hand — verified 2026-12-13 with
 //      `src/probe-esc.ts` holding `"#[]$*_<>@"`: 1 red;
 //   2. a list of four command names is declared in a file that is not an

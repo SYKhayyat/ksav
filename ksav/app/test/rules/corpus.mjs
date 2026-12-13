@@ -24,6 +24,9 @@
 //
 // # mutants: the check goes red when —
 //
+// Executable: `node test/mutants.mjs corpus` applies each one and expects red
+// (`test/mutants.mjs`, #371).
+//
 //   1. a row is dropped from `SOURCES.md` — verified 2026-12-13 by deleting
 //      `synth-tiny.org`'s row: two checks red, naming it;
 //   2. a document is moved out of the folder — verified the same way, by

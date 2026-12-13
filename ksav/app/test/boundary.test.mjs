@@ -40,6 +40,9 @@
 //
 // # mutants: the check goes red when —
 //
+// Executable: `node test/mutants.mjs boundary` applies each one and expects red
+// (`test/mutants.mjs`, #371).
+//
 //   1. a module is added that imports the grammar — verified 2026-12-13 by
 //      writing `src/probe-new-reader.ts` with one import: 1 red;
 //   2. a debt entry names a service the engine does not have — verified by

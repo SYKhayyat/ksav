@@ -215,6 +215,18 @@ export const CHECKS = [
       "#364 and #353 were found by a person reading an imported document, and the round " +
       "trip found four more that nobody had looked at.",
   },
+  // The fences, shown red on demand (#371). Every `# mutants:` header in this
+  // repository is a claim that the check beside it can fail; this applies each
+  // claim and expects it to, and fails on a mutation that survives.
+  {
+    id: "editor-mutants",
+    group: "editor",
+    tree: "editor",
+    name: "every declared mutation still turns its fence red",
+    cwd: "app",
+    command: ["node", "test/mutants.mjs"],
+    why: "Three of these were verified by hand once. A fence that stops being able to go red is the failure this whole plan is about.",
+  },
   // `UAT.org`, made executable: every complaint the owner wrote after using the
   // product has a row naming what carries it — an issue, a wish, or nothing at
   // all (#369). A new line with no row is red, which is what keeps the list a

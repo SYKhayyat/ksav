@@ -1,0 +1,342 @@
+// The importer, held against the document it read: nothing lost, nothing moved,
+// and the same document after a round trip (#366).
+//
+//   node test/rules/roundtrip.mjs                    the corpus
+//   node test/rules/roundtrip.mjs gittin             one document's results
+//   KSAV_CORPUS_DIR=… node test/rules/roundtrip.mjs  the whole bale
+//
+// # Why
+//
+// #364 and #353 are both ways the Org reader loses a note and puts its words
+// somewhere else, and both were found by a person reading the imported document.
+// The rule underneath them can be written down and held over every document:
+// **what a reader does with a document's notes is keep them whole and keep them
+// in the notes.** #342 is the same shape one step out — the escapes the reader
+// adds to keep a bracket from being markup — and the round trip is what turns
+// those escapes into a bug the writer sees.
+//
+// The facts are read off the Org file itself, not off the ksav the reader
+// produced, because that is the only version of the truth the reader cannot
+// influence.
+//
+// # The rules
+//
+//   1. no Org syntax is left in the body — a `[fn:N]` that survives the import
+//      is a citation the reader did not resolve (#353);
+//   2. no line of a footnote definition stands outside a note — a definition
+//      runs from `[fn:label]` to the next definition, the next heading, or two
+//      blank lines, and every line of it belongs to that note (#364; this is the
+//      rule that measured 101 of 141 lines in the body on the opening perek);
+//   3. no definition is dropped — the words of every definition are in a note;
+//   4. the title is a title when it comes back, not a level-1 heading;
+//   5. a round trip keeps the text: `fromOrg(toOrg(fromOrg(org).body))` says the
+//      same words as the first import, inside the notes and outside them;
+//   6. the heading tree survives it: the same levels with the same text.
+//
+// A rule that fails is listed in `expected.mjs` under its issue, or it is red.
+// Nothing here needs an engine or a browser, which is why it runs in seconds.
+
+import { build } from "esbuild";
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { judge } from "./expected.mjs";
+import { corpus } from "./corpus.mjs";
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+/** `ksav/app` */
+const APP = path.resolve(HERE, "../..");
+const FILTER = process.argv[2] ?? "";
+
+// ---------------------------------------------------------------- the analysis
+
+const DEF = /^\[fn:([^\]]+)\]\s*(.*)$/u;
+const HEADING = /^(\*+)\s+(.*)$/u;
+
+
+/**
+ * What the Org file itself says: its definitions with every continuation line,
+ * its headings, and every note it cites.
+ *
+ * The definition boundary is Org's own: the next definition, the next heading,
+ * or two consecutive blank lines. That is the rule #364 proposes, written once
+ * here so the reader and the check cannot disagree about where a note ends.
+ */
+export function readOrg(text) {
+  const lines = text.split("\n");
+  const definitions = [];
+  const headings = [];
+  for (let i = 0; i < lines.length; i++) {
+    const h = HEADING.exec(lines[i]);
+    if (h) headings.push({ level: h[1].length, text: h[2].trim() });
+    const d = DEF.exec(lines[i]);
+    if (!d) continue;
+    const body = [d[2]];
+    let blanks = 0;
+    for (let j = i + 1; j < lines.length; j++) {
+      const l = lines[j];
+      if (DEF.test(l) || HEADING.test(l)) break;
+      if (!l.trim()) {
+        if (++blanks === 2) break;
+        body.push("");
+        continue;
+      }
+      blanks = 0;
+      body.push(l);
+    }
+    definitions.push({ label: d[1], body: body.join("\n").trim() });
+  }
+  return { definitions, headings };
+}
+
+/**
+ * The words of a stretch, for comparing two versions of it: no escapes, no
+ * markup, no command names, one space between words.
+ *
+ * The command name has to go, or every comparison of two versions of a document
+ * reports `#שער[x]` against `#כותרת1[x]` as a lost word when the word `x` is
+ * there in both — one finding (the title comes back as a heading) written once
+ * per document instead of once.
+ */
+export const words = (s) =>
+  s
+    .replace(/\\/gu, "")
+    .replace(/#[\u05d0-\u05ea_0-9A-Za-z]+/gu, " ")
+    .replace(/[#`*_=|[\]\\]/gu, "")
+    .replace(/\s+/gu, " ")
+    .trim();
+
+/**
+ * The title a document carries, or `null`. Org's `#+TITLE:` imports as `#שער`,
+ * and a round trip through `toOrg` puts it back as a level-1 heading — so both
+ * are read the same way here, and the difference is reported by the rule that
+ * asks about the title rather than by every comparison of the text.
+ */
+export function titleOf(body) {
+  const m = /^\s*#(שער|כותרת1)\[([^\]]*)\]/u.exec(body);
+  return m ? { command: m[1], words: words(m[2]) } : null;
+}
+
+/**
+ * The spans of the notes in a body: `{ start, end }`, `end` being the `]` that
+ * closes the note.
+ *
+ * An index walk and not a `#הערה\[(.*?)\]` pattern, because a note's body holds
+ * brackets of its own — emphasis, a nested note, a formula — and a pattern that
+ * stops at the first `]` reports a note as truncated when it is whole. The
+ * first version of this file did exactly that, and turned two hundred notes into
+ * two hundred false findings. The same bug the product's `named_arg` had (#57),
+ * in the check written to catch it.
+ *
+ * A `[` counts unless it is escaped — and a quote is a string only inside a call's
+ * argument list, where `#נוסחה("[x]")` lives. A `"` in a note's own prose does
+ * not open a string: `רי"ד` is an abbreviation, not a delimiter, and treating it
+ * as one made the note's own closing `]` invisible. That is the same distinction
+ * #57 draws for the engine's `named_arg`, and this file needed it too.
+ */
+export function noteSpans(body) {
+  const spans = [];
+  const open = "#הערה[";
+  for (let i = body.indexOf(open); i >= 0; i = body.indexOf(open, i + open.length)) {
+    let depth = 0;
+    let parens = 0;
+    let quoted = false;
+    for (let j = i + open.length - 1; j < body.length; j++) {
+      const c = body[j];
+      if (c === "\\") {
+        j++;
+        continue;
+      }
+      if (c === "(") parens++;
+      else if (c === ")") parens = Math.max(0, parens - 1);
+      else if (c === '"' && parens > 0) quoted = !quoted;
+      else if (!quoted && c === "[") depth++;
+      else if (!quoted && c === "]" && --depth === 0) {
+        spans.push({ start: i, end: j + 1 });
+        break;
+      }
+    }
+  }
+  return spans;
+}
+
+/** The notes of a ksav body, in order, unescaped. */
+export function notesOf(body) {
+  return noteSpans(body).map((s) => body.slice(s.start + "#הערה[".length, s.end - 1).trim());
+}
+
+/** Everything a document says that is not inside a note. */
+export function outsideNotes(body) {
+  let out = "";
+  let at = 0;
+  for (const s of noteSpans(body)) {
+    out += body.slice(at, s.start) + " ";
+    at = s.end;
+  }
+  return words(out + body.slice(at));
+}
+
+/** The first place two texts part, with a little either side. */
+function whereTheyPart(a, b) {
+  let i = 0;
+  while (i < a.length && a[i] === b[i]) i++;
+  return `${JSON.stringify(a.slice(Math.max(0, i - 25), i + 35))} → ${JSON.stringify(b.slice(Math.max(0, i - 25), i + 35))}`;
+}
+
+// ---------------------------------------------------------------- the rules
+
+/**
+ * The rules, each `(org, first, second) => { ok, detail }`.
+ *
+ * `org` is what the file says, `first` the import of it, `second` the import of
+ * the round trip through `toOrg`.
+ */
+const RULES = [
+  {
+    name: "no Org syntax is left",
+    test: (_org, first) => {
+      const left = [...first.body.replace(/\\/gu, "").matchAll(/\[fn:[^\]]*\]/gu)].map((m) => m[0]);
+      return { ok: left.length === 0, detail: left.slice(0, 5).join(" ") };
+    },
+  },
+  {
+    name: "no line of a footnote definition stands outside a note",
+    test: (org, first) => {
+      const outside = outsideNotes(first.body);
+      const lost = [];
+      for (const d of org.definitions) {
+        for (const line of d.body.split("\n")) {
+          const w = words(line).replace(/^[+\-]\s*/u, "");
+          if (w.length < 12) continue;
+          if (outside.includes(w.slice(0, 30))) lost.push(`${d.label}: ${w.slice(0, 40)}`);
+        }
+      }
+      return { ok: lost.length === 0, detail: lost.length ? `${lost.length} line(s), e.g. ${lost.slice(0, 3).join(" · ")}` : "" };
+    },
+  },
+  {
+    name: "no definition is dropped",
+    // The first line of a definition and no more: an uncited note that vanished
+    // entirely is this rule's finding, and a note whose *continuation* lines
+    // went to the body is the rule above's. Asking for the whole definition
+    // here would report one bug twice, which is how a fence reports nothing.
+    test: (org, first) => {
+      const inside = words(notesOf(first.body).join("\n"));
+      const lost = org.definitions.filter((d) => {
+        const w = words(d.body.split("\n")[0]).slice(0, 30);
+        return w.length > 4 && !inside.includes(w);
+      });
+      return { ok: lost.length === 0, detail: `${lost.length} of ${org.definitions.length} definition(s) lost, e.g. ${lost.slice(0, 2).map((d) => d.label).join(", ")}` };
+    },
+  },
+  {
+    name: "the title comes back as a title",
+    test: (_org, first, second) => {
+      const a = titleOf(first.body);
+      const b = titleOf(second.body);
+      if (!a) return { ok: true };
+      const said = b ? `as #${b.command}` : "no title at all";
+      return { ok: !!b && b.command === a.command && b.words === a.words, detail: b && b.command === a.command && b.words === a.words ? "" : `#${a.command} came back ${said}` };
+    },
+  },
+  {
+    name: "a round trip keeps the text",
+    test: (_org, first, second) => {
+      const said = [];
+      const a = outsideNotes(first.body);
+      const b = outsideNotes(second.body);
+      if (a !== b) said.push(whereTheyPart(a, b));
+      const an = notesOf(first.body).map(words);
+      const bn = notesOf(second.body).map(words);
+      if (an.length !== bn.length) said.push(`notes ${an.length} → ${bn.length}`);
+      const changed = an.filter((n, i) => bn[i] !== n);
+      if (an.length === bn.length && changed.length) said.push(`${changed.length} note(s) changed, e.g. ${JSON.stringify(changed[0].slice(0, 40))} → ${JSON.stringify((bn[an.indexOf(changed[0])] ?? "").slice(0, 40))}`);
+      return { ok: said.length === 0, detail: said.join("; ") };
+    },
+  },
+  {
+    name: "a round trip keeps the markup",
+    // The words can survive while the writing does not: an emphasis that comes
+    // back as plain text, or a list item that comes back as a `פריט` command in
+    // the middle of a sentence, is the same words and a different page. So the
+    // commands are compared, in order, in the body and in every note.
+    test: (_org, first, second) => {
+      // The title's own command is the title rule's finding (`#שער` comes back
+      // `#כותרת1`), so it is taken off the front of both sequences here.
+      const commands = (s) =>
+        [...s.matchAll(/#([\u05d0-\u05ea_0-9A-Za-z]+)[\[(]/gu)]
+          .map((m) => m[1])
+          .filter((c, i) => !(i === 0 && (c === "שער" || c === "כותרת1")))
+          .join(" ");
+      const said = [];
+      const a = commands(first.body);
+      const b = commands(second.body);
+      if (a !== b) said.push(whereTheyPart(a, b));
+      return { ok: said.length === 0, detail: said.join("; ") };
+    },
+  },
+  {
+    name: "the heading tree survives the round trip",
+    test: (org, first, second) => {
+      // Two things are not this rule's findings, and both would drown it:
+      // a citation in a heading's text becomes a note, so the marker goes from
+      // both sides; and a title that came back as a level-1 heading is the
+      // title rule's, so that heading is dropped here rather than counted
+      // twice.
+      const heading = (h) => words(h.text.replace(/\[fn:[^\]]*\]/gu, " "));
+      const title = titleOf(first.body)?.words;
+      const after = readOrg(toOrgFn(second.body)).headings.filter((h) => !(title && h.level === 1 && heading(h) === title));
+      const want = org.headings.map((h) => `${h.level}:${heading(h)}`).join(" | ");
+      const got = after.map((h) => `${h.level}:${heading(h)}`).join(" | ");
+      return { ok: want === got, detail: want === got ? "" : `${want.slice(0, 90)} → ${got.slice(0, 90)}` };
+    },
+  },
+];
+
+/** The heading rule reads headings off Org text; the round trip ends in ksav. */
+let toOrgFn = null;
+
+// ---------------------------------------------------------------- the run
+
+async function org() {
+  const out = path.join(APP, ".tmp-test", "rules-org.mjs");
+  await build({
+    entryPoints: [path.join(APP, "src/org.ts")],
+    outfile: out,
+    bundle: true,
+    format: "esm",
+    platform: "node",
+    logLevel: "error",
+  });
+  const mod = await import(pathToFileURL(out).href);
+  return { fromOrg: mod.fromOrg, toOrg: mod.toOrg };
+}
+
+/** Everything above is a library: this file is also the oracle for other checks. */
+async function main() {
+  const { fromOrg, toOrg } = await org();
+  toOrgFn = toOrg;
+
+  const results = [];
+  const record = (id, { ok, detail }) => {
+    if (FILTER && !id.includes(FILTER)) return;
+    results.push({ id, ok, detail });
+    if (ok) console.log(`  ✓ ${id}`);
+  };
+
+  const docs = corpus();
+  console.log(`roundtrip: ${docs.length} documents × ${RULES.length} rules, importer only`);
+  for (const doc of docs) {
+    const text = readFileSync(doc.org, "utf8");
+    const org = readOrg(text);
+    const first = fromOrg(text);
+    const second = fromOrg(toOrg(first.body));
+    for (const rule of RULES) {
+      record(`roundtrip · ${doc.name} · ${rule.name}`, rule.test(org, first, second));
+    }
+  }
+
+  process.exit(judge("roundtrip", results, { complete: !FILTER }) ? 1 : 0);
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main();

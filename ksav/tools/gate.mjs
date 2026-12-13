@@ -201,6 +201,20 @@ export const CHECKS = [
       "A document with no row is a shape nobody wrote down; a row with no document is a " +
       "claim that stopped being true. The ceiling on every rule check is this folder.",
   },
+  // The importer held over the whole corpus: no note text outside a note, no
+  // note dropped, a title that stays a title, and a round trip through Org that
+  // says the same words and the same markup (#366). No engine, no browser.
+  {
+    id: "editor-roundtrip",
+    group: "editor",
+    tree: "editor",
+    name: "the importer keeps every note, and a round trip keeps the document",
+    cwd: "app",
+    command: ["node", "test/rules/roundtrip.mjs"],
+    why:
+      "#364 and #353 were found by a person reading an imported document, and the round " +
+      "trip found four more that nobody had looked at.",
+  },
   {
     id: "browser-explore",
     group: "browser",

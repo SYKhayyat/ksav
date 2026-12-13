@@ -84,6 +84,83 @@ export const EXPECTED = [
     issue: 357,
     why: "every no-engine message says LuaLaTeX",
   },
+  // ---- roundtrip (#366) ----
+  //
+  // Five findings over the corpus, each its own issue. The ids carry the
+  // document because the count of documents that show a finding is the thing
+  // worth watching: #364 measured one perek when it was filed and now shows on
+  // seven documents, which is the argument for the corpus in the first place.
+  {
+    id: "roundtrip · siach-shai-shabbos-perek-1 · no Org syntax is left",
+    issue: 353,
+    why: "fn:36 is cited inside fn:35's definition and stays a literal [fn:36]",
+  },
+  {
+    id: "roundtrip · synth-note-in-note · no Org syntax is left",
+    issue: 353,
+    why: "written to reproduce #353: a cite inside a definition, and the same note cited twice",
+  },
+  {
+    id: "roundtrip · siach-shai-shabbos-perek-1 · no definition is dropped",
+    issue: 353,
+    why: "fn:36 is the nested cite: it has no definition of its own, so no note carries a first line",
+  },
+  {
+    id: "roundtrip · biurim-tos · no definition is dropped",
+    issue: 377,
+    why: "4 of 358: the cause is not narrowed, and its first heading imports with the emphasis at the wrong offsets",
+  },
+  ...[
+    "siach-shai-shabbos-perek-1",
+    "avodah-zarah-mishnayos",
+    "gittin-perek-1",
+    "sikkum-basar-chalav",
+    "biurim-tos",
+    "synth-multiline-note",
+    "synth-nested-lists",
+  ].map((doc) => ({
+    id: `roundtrip · ${doc} · no line of a footnote definition stands outside a note`,
+    issue: 364,
+    why: "a definition keeps only its first line; the rest lands in the body",
+  })),
+  {
+    id: "roundtrip · biurim-tos · the heading tree survives the round trip",
+    issue: 377,
+    why: "this document's headings do not come back the same, and its first one imports with the emphasis at the wrong offsets",
+  },
+  // #375: an escape the importer adds is Org's own display-math syntax.
+  ...[
+    ["uat", "a round trip keeps the text", "a bracket in the notes' prose comes back as #נוסחה(\"…\")"],
+    ["uat", "a round trip keeps the markup", "the same, seen as a נוסחה added to the command sequence"],
+    ["chabura-aw", "a round trip keeps the text", "מק’ שאם … comes back as מק’ ש (\"אם …\")"],
+    ["chabura-aw", "a round trip keeps the markup", "the same, as a נוסחה in the sequence"],
+    ["biurim-tos", "a round trip keeps the text", "121 notes changed by the same escape"],
+    ["biurim-tos", "a round trip keeps the markup", "the same, as נוסחה tokens in the sequence"],
+  ].map(([doc, rule, why]) => ({ id: `roundtrip · ${doc} · ${rule}`, issue: 375, why })),
+  // #374: the export writes ksav markup, so the import reads it as text.
+  ...[
+    ["siach-shai-shabbos-perek-1", "a round trip keeps the text", "a note's text comes back with a command inside it"],
+    ["siach-shai-shabbos-perek-1", "a round trip keeps the markup", "58 notes changed and the command sequence with them"],
+    ["photography2", "a round trip keeps the text", "a list item comes back as the word פריט inside the sentence"],
+    ["photography2", "a round trip keeps the markup", "the רשימה command that marked the list is gone"],
+    ["photography2", "the heading tree survives the round trip", "the level-1 heading Part 1 … does not come back"],
+    ["sikkum-basar-chalav", "the heading tree survives the round trip", "the level-1 heading איסורי בשר בחלב: does not come back"],
+    ["synth-note-in-note", "a round trip keeps the text", "the notes whose text holds a nested cite come back different"],
+    ["synth-note-in-note", "a round trip keeps the markup", "the same, as a command sequence that differs"],
+  ].map(([doc, rule, why]) => ({ id: `roundtrip · ${doc} · ${rule}`, issue: 374, why })),
+  // #376: a title comes back as a level-1 heading.
+  ...[
+    "synth-tiny",
+    "synth-deep-headings",
+    "synth-mixed-rtl-ltr",
+    "synth-multiline-note",
+    "synth-nested-lists",
+    "synth-note-in-note",
+  ].map((doc) => ({
+    id: `roundtrip · ${doc} · the title comes back as a title`,
+    issue: 376,
+    why: "#+TITLE: imports as #שער and `toOrg` writes it as `* …`, so it comes back #כותרת1",
+  })),
   // ---- explore (#359) ----
   {
     id: "explore · a document comes back in the arrangement it was left in",

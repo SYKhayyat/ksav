@@ -118,6 +118,12 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const rows = sources();
   const onDisk = readdirSync(CORPUS_FOLDER).filter((f) => f.endsWith(".org")).sort();
   const named = rows.map((r) => path.basename(r.file)).sort();
+  // With `KSAV_CORPUS_DIR` set the population is that directory, and the page and
+  // the folder are not what it is measured against: the bale has no rows and no
+  // budget, and asking it for either would fail a run that is doing what it says.
+  const bale = process.env.KSAV_CORPUS_DIR;
+  const listed = bale ? readdirSync(bale).filter((f) => f.endsWith(".org")).sort() : onDisk;
+  if (bale) console.log(`  - corpus: measuring ${listed.length} documents from KSAV_CORPUS_DIR=${bale}; the page and the budget apply to the committed folder only`);
 
   // 1. the table, the page and the folder are the same set, in both directions
   record(
@@ -132,9 +138,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   );
   const inTable = new Set(table.map((d) => path.basename(d.org)));
   record(
-    "corpus · every document in the folder is measured by the rules",
-    onDisk.every((f) => inTable.has(f)),
-    onDisk.filter((f) => !inTable.has(f)).join(", "),
+    `corpus · every document in ${bale ? "the directory" : "the folder"} is measured by the rules`,
+    listed.every((f) => inTable.has(f)),
+    listed.filter((f) => !inTable.has(f)).join(", "),
   );
   record(
     "corpus · every document the rules measure is on disk",

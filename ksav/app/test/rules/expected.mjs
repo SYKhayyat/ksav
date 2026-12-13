@@ -84,6 +84,222 @@ export const EXPECTED = [
     issue: 357,
     why: "every no-engine message says LuaLaTeX",
   },
+  // ---- engines, after the corpus grew to fourteen (#365, #370) ----
+  //
+  // The first run over the new documents found 42 breaks; each is one of six
+  // issues filed the same day (#378-#383), and each line here says which shape
+  // of the document found it.
+
+  {
+    id: "engines · avodah-zarah-mishnayos · context · headings are not numbered",
+    issue: 354,
+    why: "`numbering` (page numbers) also switches section numbers on",
+  },
+  {
+    id: "engines · avodah-zarah-mishnayos · context · page count is within reach of Typst\'s",
+    issue: 356,
+    why: "ConTeXt never breaks a note across pages",
+  },
+  {
+    id: "engines · avodah-zarah-mishnayos · latex · headings are not numbered",
+    issue: 354,
+    why: "`numbering` (page numbers) also switches section numbers on",
+  },
+  {
+    id: "engines · biurim-tos · context · builds",
+    issue: 378,
+    why: "its import is broken: Typst refuses the ksav it was built from, and both TeX writers refuse a Typst-source node in it",
+  },
+  {
+    id: "engines · biurim-tos · latex · builds",
+    issue: 378,
+    why: "its import is broken: Typst refuses the ksav it was built from, and both TeX writers refuse a Typst-source node in it",
+  },
+  {
+    id: "engines · biurim-tos · typst · builds",
+    issue: 378,
+    why: "its import is broken: Typst refuses the ksav it was built from, and both TeX writers refuse a Typst-source node in it",
+  },
+  {
+    id: "engines · chabura-aw · context · each heading level has its own size, above the body\'s",
+    issue: 361,
+    why: "the class loads at 10pt and ksav.sty enlarges only the body",
+  },
+  {
+    id: "engines · chabura-aw · context · headings are not numbered",
+    issue: 354,
+    why: "`numbering` (page numbers) also switches section numbers on",
+  },
+  {
+    id: "engines · chabura-aw · latex · each heading level has its own size, above the body\'s",
+    issue: 361,
+    why: "the class loads at 10pt and ksav.sty enlarges only the body",
+  },
+  {
+    id: "engines · chabura-aw · latex · headings are not numbered",
+    issue: 354,
+    why: "`numbering` (page numbers) also switches section numbers on",
+  },
+  {
+    id: "engines · gittin-perek-1 · context · every glyph is in its font",
+    issue: 355,
+    why: "notes imported from Org begin with U+200F, which the font lacks",
+  },
+  {
+    id: "engines · gittin-perek-1 · context · page count is within reach of Typst\'s",
+    issue: 356,
+    why: "ConTeXt never breaks a note across pages",
+  },
+  {
+    id: "engines · gittin-perek-1 · latex · every glyph is in its font",
+    issue: 355,
+    why: "notes imported from Org begin with U+200F, which the font lacks",
+  },
+  {
+    id: "engines · gittin-perek-1 · latex · page count is within reach of Typst\'s",
+    issue: 383,
+    why: "LuaLaTeX runs 38 pages against Typst\'s 27 on this perek",
+  },
+  {
+    id: "engines · photography2 · context · builds",
+    issue: 380,
+    why: "the table and the Typst-source refusals: this document cannot be printed by this writer at all",
+  },
+  {
+    id: "engines · photography2 · latex · builds",
+    issue: 380,
+    why: "the table and the Typst-source refusals: this document cannot be printed by this writer at all",
+  },
+  {
+    id: "engines · photography2 · typst · each heading level has its own size, above the body\'s",
+    issue: 381,
+    why: "the reference itself: levels 3-6 are set at the level-2 size, and level 3 larger than level 2 on photography2",
+  },
+  {
+    id: "engines · shas-2-tables · context · builds",
+    issue: 380,
+    why: "the table and the Typst-source refusals: this document cannot be printed by this writer at all",
+  },
+  {
+    id: "engines · shas-2-tables · latex · builds",
+    issue: 380,
+    why: "the table and the Typst-source refusals: this document cannot be printed by this writer at all",
+  },
+  {
+    id: "engines · sikkum-basar-chalav · context · each heading level has its own size, above the body\'s",
+    issue: 361,
+    why: "the class loads at 10pt and ksav.sty enlarges only the body",
+  },
+  {
+    id: "engines · sikkum-basar-chalav · context · every heading is printed",
+    issue: 382,
+    why: "66 of 741 headings are not in the PDF; measured, not narrowed",
+  },
+  {
+    id: "engines · sikkum-basar-chalav · context · headings are not numbered",
+    issue: 354,
+    why: "`numbering` (page numbers) also switches section numbers on",
+  },
+  {
+    id: "engines · sikkum-basar-chalav · latex · each heading level has its own size, above the body\'s",
+    issue: 361,
+    why: "the class loads at 10pt and ksav.sty enlarges only the body",
+  },
+  {
+    id: "engines · sikkum-basar-chalav · latex · every glyph is in its font",
+    issue: 355,
+    why: "notes imported from Org begin with U+200F, which the font lacks",
+  },
+  {
+    id: "engines · sikkum-basar-chalav · latex · every heading is printed",
+    issue: 382,
+    why: "66 of 741 headings are not in the PDF; measured, not narrowed",
+  },
+  {
+    id: "engines · sikkum-basar-chalav · latex · headings are not numbered",
+    issue: 354,
+    why: "`numbering` (page numbers) also switches section numbers on",
+  },
+  {
+    id: "engines · sikkum-basar-chalav · typst · each heading level has its own size, above the body\'s",
+    issue: 381,
+    why: "the reference itself: levels 3-6 are set at the level-2 size, and level 3 larger than level 2 on photography2",
+  },
+  {
+    id: "engines · sikkum-basar-chalav · typst · every heading is printed",
+    issue: 382,
+    why: "66 of 741 headings are not in the PDF; measured, not narrowed",
+  },
+  {
+    id: "engines · synth-deep-headings · context · builds",
+    issue: 379,
+    why: "ConTeXt has no body for #שער, which is what a title imports as",
+  },
+  {
+    id: "engines · synth-deep-headings · latex · each heading level has its own size, above the body\'s",
+    issue: 361,
+    why: "the class loads at 10pt and ksav.sty enlarges only the body",
+  },
+  {
+    id: "engines · synth-deep-headings · latex · headings are not numbered",
+    issue: 354,
+    why: "`numbering` (page numbers) also switches section numbers on",
+  },
+  {
+    id: "engines · synth-mixed-rtl-ltr · context · builds",
+    issue: 379,
+    why: "ConTeXt has no body for #שער, which is what a title imports as",
+  },
+  {
+    id: "engines · synth-multiline-note · context · builds",
+    issue: 379,
+    why: "ConTeXt has no body for #שער, which is what a title imports as",
+  },
+  {
+    id: "engines · synth-multiline-note · latex · headings are not numbered",
+    issue: 354,
+    why: "`numbering` (page numbers) also switches section numbers on",
+  },
+  {
+    id: "engines · synth-nested-lists · context · builds",
+    issue: 379,
+    why: "ConTeXt has no body for #שער, which is what a title imports as",
+  },
+  {
+    id: "engines · synth-note-in-note · context · builds",
+    issue: 379,
+    why: "ConTeXt has no body for #שער, which is what a title imports as",
+  },
+  {
+    id: "engines · synth-note-in-note · import · no Org syntax is left",
+    issue: 353,
+    why: "a footnote cited inside another footnote stays a literal [fn:N]",
+  },
+  {
+    id: "engines · synth-note-in-note · latex · headings are not numbered",
+    issue: 354,
+    why: "`numbering` (page numbers) also switches section numbers on",
+  },
+  {
+    id: "engines · synth-note-in-note · latex · no source syntax is printed",
+    issue: 353,
+    why: "a footnote cited inside another footnote is printed as its label",
+  },
+  {
+    id: "engines · synth-note-in-note · typst · every note is printed",
+    issue: 353,
+    why: "a footnote cited inside another footnote is printed as its label",
+  },
+  {
+    id: "engines · synth-note-in-note · typst · no source syntax is printed",
+    issue: 353,
+    why: "a footnote cited inside another footnote is printed as its label",
+  },
+  {
+    id: "engines · synth-tiny · context · builds",
+    issue: 379,
+    why: "ConTeXt has no body for #שער, which is what a title imports as",
+  },
   // ---- roundtrip (#366) ----
   //
   // Five findings over the corpus, each its own issue. The ids carry the

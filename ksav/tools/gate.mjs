@@ -215,6 +215,19 @@ export const CHECKS = [
       "#364 and #353 were found by a person reading an imported document, and the round " +
       "trip found four more that nobody had looked at.",
   },
+  // `UAT.org`, made executable: every complaint the owner wrote after using the
+  // product has a row naming what carries it — an issue, a wish, or nothing at
+  // all (#369). A new line with no row is red, which is what keeps the list a
+  // work list instead of a document.
+  {
+    id: "editor-uat",
+    group: "editor",
+    tree: "editor",
+    name: "every complaint in UAT.org is carried by something or says it is not",
+    cwd: "app",
+    command: ["node", "test/rules/uat.mjs"],
+    why: "34 complaints from real use, none of them executable until now.",
+  },
   // Two scanners, one document: the TypeScript scan and the engine's, held equal
   // over the corpus (#367). It needs the engine binary, so it runs in the job
   // that builds one; anywhere else it says so and exits 0, and `--require` is

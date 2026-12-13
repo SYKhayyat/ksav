@@ -11,6 +11,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "test": "node test/run.mjs",
+    "fuzz": "KSAV_FUZZ=400 node test/rules/generated.mjs",
     "lint": "eslint src",
     "accept": "node ../../.github/scripts/acceptance.mjs",
     "bench": "node tools/bench-structure.mjs",

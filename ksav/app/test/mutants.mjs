@@ -109,6 +109,22 @@ const MUTANTS = [
     ],
   },
   {
+    id: "generated-wrong-length",
+    fence: "generated",
+    why: "the length rule compares the engine's own answer with itself instead of with the text that was sent, so a truncated document reads as correct",
+    run: ["node", "test/rules/generated.mjs"],
+    red: /✗ red|FAIL/u,
+    steps: [
+      {
+        replace: "test/rules/generated.mjs",
+        from: "const limit = doc.text.length; // UTF-16 units, which is what the wire speaks",
+        to: "const limit = doc.text.length + 1; // UTF-16 units, which is what the wire speaks",
+      },
+    ],
+    // The engine is not on every machine, so this one may be skipped rather than
+    // failed when there is no binary — the run says why.
+  },
+  {
     id: "corpus-missing-row",
     fence: "corpus",
     why: "a document is in the corpus folder and nothing records where it came from, so nobody can tell a real sefer from a fixture",

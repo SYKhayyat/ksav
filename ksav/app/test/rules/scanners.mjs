@@ -42,19 +42,16 @@
 //
 // A rule that fails is listed in `expected.mjs` under its issue, or it is red.
 
-import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { judge } from "./expected.mjs";
 import { corpus } from "./corpus.mjs";
+import { engineServer } from "./engine.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 /** `ksav/app` */
 const APP = path.resolve(HERE, "../..");
-/** `ksav/` */
-const KSAV = path.resolve(APP, "..");
 const FILTER = process.argv[2] ?? "";
 const REQUIRED = !!process.env.KSAV_REQUIRE_ENGINE;
 
@@ -85,29 +82,13 @@ async function buildSide(entry, name) {
 const { scan: localScan } = await buildSide("spans", "rules-spans.mjs");
 const { fromOrg } = await buildSide("org", "rules-org.mjs");
 
-/** The engine's scan, over the loopback, with the server started here. */
-async function engineScan() {
-  if (process.env.KSAV_SCAN_URL) return { url: process.env.KSAV_SCAN_URL, stop: () => {} };
-  const bin = existsSync(path.join(KSAV, "engine/target/release/ksav"))
-    ? path.join(KSAV, "engine/target/release/ksav")
-    : null;
-  if (!bin) return null;
-  const port = 7900 + (process.pid % 100);
-  const url = `http://127.0.0.1:${port}`;
-  const child = spawn(bin, ["serve", `127.0.0.1:${port}`], { stdio: "ignore" });
-  const stop = () => child.kill();
-  for (let i = 0; i < 120; i++) {
-    try {
-      const r = await fetch(`${url}/commands`, { signal: AbortSignal.timeout(1000) });
-      if (r.ok) return { url, stop };
-    } catch {
-      /* silent: the server has not bound its port yet */
-    }
-    await new Promise((r) => setTimeout(r, 250));
-  }
-  stop();
-  return null;
-}
+/**
+ * The engine's scan, over the loopback, with the server started here.
+ *
+ * The server itself lives in `engine.mjs` because #372's fuzz fence needs the same
+ * one; two copies of a port formula is two chances to collide.
+ */
+const engineScan = engineServer;
 
 // ---------------------------------------------------------------- the comparison
 

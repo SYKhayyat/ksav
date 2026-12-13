@@ -215,6 +215,19 @@ export const CHECKS = [
       "#364 and #353 were found by a person reading an imported document, and the round " +
       "trip found four more that nobody had looked at.",
   },
+  // Generated documents (#372): one-place mutations of the corpus, asking the
+  // engine and the TypeScript scanner to survive shapes no real sefer contains —
+  // the half-written note, the bracket with no partner, the heading inside a note.
+  // `KSAV_FUZZ=400` at nightly scale; 24 per push.
+  {
+    id: "editor-generated",
+    group: "latex",
+    tree: "editor",
+    name: "the engine and the scanner survive generated documents",
+    cwd: "app",
+    command: ["node", "test/rules/generated.mjs"],
+    why: "Every other rule check measures documents people wrote; a keystroke produces shapes none of them contain.",
+  },
   // The fences, shown red on demand (#371). Every `# mutants:` header in this
   // repository is a claim that the check beside it can fail; this applies each
   // claim and expects it to, and fails on a mutation that survives.

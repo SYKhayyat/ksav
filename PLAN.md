@@ -29,6 +29,22 @@ everyone else. Linux packaging stays distro-neutral, with no Nix-only paths.
 Clear these before any milestone work. The older ledger, with the reasons each
 item was accepted at the time, is `decisions/2026-10-22-accepted-debts.md`.
 
+### The checks are shaped so a writer's first-minute bug cannot be seen
+
+Twenty-five issues from the 2026-12-08 use session (#336–#364) are visible to a
+writer and were green through a full gate. The plan for the kind of check that
+would have caught them, the eight layers it is built from and the order they land
+in is `TEST-PLAN.md`; the stance is `decisions/2026-12-13-the-test-plan.md`.
+
+- [ ] **twelve steps, one issue each** — the corpus of real documents, the
+      importer round trip, the two scanners compared, the boundary ratchet that
+      keeps the model in Rust, `UAT.org` as rows, six new state rules in the
+      random walks, the surface map in five windows, the engine comparison's
+      apparatus rules, one mutant per fence, the two generated-document families,
+      and the retirement of `plaintext.ts`. Order and exit test per step:
+      `TEST-PLAN.md` §5. Debt here until every layer is in the gate or the
+      nightly.
+
 ### The change gutter still read the whole document to mark one line
 
 `AUDIT-perf-and-blocking.md` §A1 named the cost and the first fix took half of
@@ -881,7 +897,7 @@ Decide together, because the frontend and backend choices constrain each other:
   - [ ] #356 ConTeXt never breaks a note across pages, and its headings are body-sized.
   - [ ] #357 every no-engine message says LuaLaTeX, even for `--engine context`.
   - [ ] #361 LaTeX sets level-2 headings at body size: the class loads at 10pt, ksav.sty enlarges only the body.
-  - [ ] #362 85 commands have no key and none is marked as deliberately keyless: DEFAULT_KEYS has no entry and no list of reasons exists.
+  - [ ] #362 85 of the registry's entries have no key and none is marked as deliberately keyless: DEFAULT_KEYS has no entry and no list of reasons exists.
   - [ ] #363 header chips, heading context bar, tab strip and mode line carry no command id: built with onClick only, no data-action.
 
 Output: a dated record in `decisions/`. If the result is a rewrite, insert

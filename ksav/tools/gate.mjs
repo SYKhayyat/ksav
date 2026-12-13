@@ -186,6 +186,21 @@ export const CHECKS = [
     command: ["node", "test/rules/surfaces.mjs"],
     why: "Four pane actions were mouse-only and nothing said so (#350).",
   },
+  // The corpus the rule checks read over: the table in `corpus.mjs`, the page
+  // that says what each document is for, and the folder, held to each other in
+  // both directions, plus the size budget that keeps the clone quick (#365).
+  // No browser and no TeX: it is a source sweep with a stat.
+  {
+    id: "editor-corpus",
+    group: "editor",
+    tree: "editor",
+    name: "the corpus is whole and says what each document is for",
+    cwd: "app",
+    command: ["node", "test/rules/corpus.mjs"],
+    why:
+      "A document with no row is a shape nobody wrote down; a row with no document is a " +
+      "claim that stopped being true. The ceiling on every rule check is this folder.",
+  },
   {
     id: "browser-explore",
     group: "browser",

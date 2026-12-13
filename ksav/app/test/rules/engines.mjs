@@ -42,6 +42,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { readPdf } from "./pdf.mjs";
 import { judge } from "./expected.mjs";
+import { corpus } from "./corpus.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const APP = path.resolve(HERE, "../..");
@@ -52,18 +53,18 @@ const FILTER = process.argv[2] ?? "";
 // ---- the tables ---------------------------------------------------------
 
 /**
- * The corpus: the owner's own documents, unedited. Add a row to add one.
+ * The corpus: real documents, one per shape that breaks something (#365).
  *
- * - `siach-shai-shabbos-perek-1`: Siach Shai on Shabbos, perek 1, as written
- *   in Org. 95 notes, a footnote cited inside another (fn:35 → fn:36), and
- *   notes that begin with U+200F, because they were typed in an RTL editor.
- * - `uat`: the owner's acceptance notes, in English, also in Org. It is the
- *   left-to-right document in the corpus.
+ * The table lives in `corpus.mjs`, because the folder, the page saying what each
+ * document is for (`corpus/SOURCES.md`) and the size budget are one thing, and
+ * three files cannot be allowed to disagree about it. `KSAV_CORPUS_DIR` swaps
+ * the population for a whole bale without touching this file.
+ *
+ * Two documents were enough to find five engine bugs that no hand-made fixture
+ * had (#353, #355, #356, #357, #361). The ceiling on what these rules can find
+ * is this table, not the rules.
  */
-const CORPUS = [
-  { name: "siach-shai-shabbos-perek-1", org: path.join(HERE, "corpus/siach-shai-shabbos-perek-1.org") },
-  { name: "uat", org: path.join(REPO, "UAT.org") },
-];
+const CORPUS = corpus();
 
 /** The engines, by the name `--engine` takes. The first is the reference. */
 const ENGINES = [

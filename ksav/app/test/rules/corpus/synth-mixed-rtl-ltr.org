@@ -1,0 +1,13 @@
+#+TITLE: Hebrew body with English, numbers, quotes and parentheses
+
+הדין מפורש בשולחן ערוך (אורח חיים סימן תכ"ה סעיף ג') ובמשנה ברורה שם.
+
+השיעור הוא 9 אינץ' בקירוב, ולעומתו 22.86 ס"מ — ויש אומרים 24 ס"מ.
+
+המושג "string theory" אינו מתורגם כאן, והוא מופיע בתוך מרכאות כפולות ("quoted").
+
+טלפון לדוגמה: 03-1234567, פקס: (03) 765-4321, ותאריך: 13/12/2026.
+
+#+begin_quote
+ציטוט ארוך באנגלית: "The quick brown fox jumps over the lazy dog, twice."
+#+end_quote

@@ -462,13 +462,35 @@ starts, and each names the fence it lands.
 | 11 | generated documents: the grammar walk, nightly (#372) | L5 | the registry's own table becomes the population |
 | 12 | retire `plaintext.ts` to the engine (#373) | L7 | the first M that goes back where it belongs |
 
-**Landed.** Step 1 (#365) is the gate's `editor-corpus` and step 2 (#366) is
-`editor-roundtrip`, both green with their known breaks listed. The corpus run at
-step 1's exit — fourteen documents × three engines — found 42 breaks and filed
-six issues (#378–#383), none of them a restatement of the five the two-document
-corpus had found. Step 8 (#370) is still open: those 42 came from the *existing*
-rules over the new population, and the apparatus rules (a note's page, its
-breaks, its marker, what a knob means) are not written yet.
+**Landed**, each in the gate with its known breaks listed:
+
+| # | fence | what it found |
+|---|---|---|
+| 1 (#365) | `editor-corpus` | 14 documents, 1.2 MB of a 2 MB budget, a row each |
+| 2 (#366) | `editor-roundtrip` | #374–#377 |
+| 3 (#367) | `editor-scanners` | six of seven facts agree on all 15 documents; the seventh is #384 |
+| 4 (#368) | `boundary` + `grammar` | 82 modules read the grammar, 5 are debt, 1 has no service |
+| 5 (#369) | `editor-uat` | 34 complaints; 8 carried by an issue, 25 nobody watching |
+| 9 (#371) | `editor-mutants` | the offering-list mutant survived until its names were real |
+| 10 (#372) | `editor-generated` | 400 mutations, nothing refused, nothing thrown |
+
+Step 3's oracle is why step 4 could be written: the boundary's `MODEL` entries can
+be *retired* only when a second implementation is compared and agrees, and that is
+what `scanners.mjs` does.
+
+Step 11's nightly half is `npm run fuzz` (400 mutations) rather than a second
+check — the same rule, a bigger population, and no gate time.
+
+Step 8 (#370) is still open: those 42 breaks came from the *existing* rules over
+the new population, and the apparatus rules (a note's page, its breaks, its
+marker, what a knob means) are not written yet.
+
+**One more thing landed outside the plan's numbering**: the suite is green end to
+end for the first time (`fac2397`) — 209 files, 16,569 assertions, 0 failed —
+which is what let the documentation fence speak again and name two counts in
+`ksav/README.md` that were 348 assertions and eight files behind. Two of the four
+reds were the check (#337's shape) and two were a new bug (#385: a reload with the
+window in preview comes back with an empty toolbar).
 
 Steps 1–5 are machinery; 6–8 are the ones that close open bugs; 9 makes them
 stick; 10–12 are the growth.

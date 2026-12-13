@@ -462,6 +462,14 @@ starts, and each names the fence it lands.
 | 11 | generated documents: the grammar walk, nightly (#372) | L5 | the registry's own table becomes the population |
 | 12 | retire `plaintext.ts` to the engine (#373) | L7 | the first M that goes back where it belongs |
 
+**Landed.** Step 1 (#365) is the gate's `editor-corpus` and step 2 (#366) is
+`editor-roundtrip`, both green with their known breaks listed. The corpus run at
+step 1's exit — fourteen documents × three engines — found 42 breaks and filed
+six issues (#378–#383), none of them a restatement of the five the two-document
+corpus had found. Step 8 (#370) is still open: those 42 came from the *existing*
+rules over the new population, and the apparatus rules (a note's page, its
+breaks, its marker, what a knob means) are not written yet.
+
 Steps 1–5 are machinery; 6–8 are the ones that close open bugs; 9 makes them
 stick; 10–12 are the growth.
 

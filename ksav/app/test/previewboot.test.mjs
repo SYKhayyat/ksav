@@ -49,6 +49,7 @@ import { check, ok, summary } from "./harness.mjs";
 import { DIST, assertFreshBuild, browser, openApp } from "./pageserve.mjs";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 
 /** One box, in preview. What a writer comes back to after leaving it that way. */
 const PREVIEW_ONLY = {
@@ -106,8 +107,17 @@ async function reloadInto(app, { lang }) {
   const before = await read(page);
   await page.reload({ waitUntil: "networkidle" });
   await ribbon();
+  // **The compile's verdict, as a condition.** Read once at a fixed moment, the
+  // status line is whatever the last tick wrote — under the full suite the first
+  // compile was still `rendering` here and the assertion named the product for a
+  // race. Wait for a verdict (`✓` or `✗`) and let a window that never reaches one
+  // fail the ribbon wait above, which names the window rather than the compile.
+  await page
+    .waitForFunction(() => /^[✓✗]/u.test(document.getElementById("status")?.textContent?.trim() ?? ""), undefined, {
+      timeout: 20_000,
+    })
+    .catch(() => {});
   const after = await read(page);
-  await page.waitForTimeout(500); // anything thrown after the first paint
   return { before, after, errors, lang };
 }
 
@@ -167,5 +177,12 @@ export async function run() {
   } finally {
     await b.close();
   }
+}
+
+// Run directly (`node test/previewboot.test.mjs`), and not when the suite imports
+// this module and calls `run()` itself: `summary` counts the whole process, so
+// calling it from inside a suite run reports the suite's tally as this file's.
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
+  await run();
   process.exitCode = summary("previewboot") ? 1 : 0;
 }

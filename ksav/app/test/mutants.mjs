@@ -226,6 +226,17 @@ function apply(mutant) {
     return { red, output };
   } finally {
     for (const [abs, before] of saved) writeFileSync(abs, before);
+    // Restoring the source makes it newer than the bundle the mutant built into
+    // it, and every browser fence refuses to measure a stale build — so a run
+    // that rebuilt once and stopped would leave eleven files throwing
+    // "refusing to measure a stale build" for the next person. Build back.
+    if (mutant.rebuild) {
+      try {
+        execFileSync("npm", ["run", mutant.rebuild], { cwd: APP, encoding: "utf8", stdio: "pipe" });
+      } catch {
+        console.log(`  (the rebuild after restoring ${mutant.id} failed — rebuild before trusting a browser fence)`);
+      }
+    }
     for (const a of added) {
       if (typeof a === "string") rmSync(a, { force: true });
       else {

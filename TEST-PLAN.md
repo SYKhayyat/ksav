@@ -486,11 +486,12 @@ the new population, and the apparatus rules (a note's page, its breaks, its
 marker, what a knob means) are not written yet.
 
 **One more thing landed outside the plan's numbering**: the suite is green end to
-end for the first time (`fac2397`) — 209 files, 16,569 assertions, 0 failed —
-which is what let the documentation fence speak again and name two counts in
-`ksav/README.md` that were 348 assertions and eight files behind. Two of the four
+end for the first time (`fac2397`), which is what let the documentation fence
+speak again and name two counts in `ksav/README.md` that had been left eight files
+behind. (The totals live in that README, where a fence re-measures them; restating
+them here is how a document acquires a number nothing checks.) Two of the four
 reds were the check (#337's shape) and two were a new bug (#385: a reload with the
-window in preview comes back with an empty toolbar).
+window in preview came back with an empty toolbar and no way to get it).
 
 Steps 1–5 are machinery; 6–8 are the ones that close open bugs; 9 makes them
 stick; 10–12 are the growth.

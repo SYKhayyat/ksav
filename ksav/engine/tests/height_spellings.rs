@@ -79,7 +79,11 @@ const KNOWN: &[&str] = &["lines_of(4)", "lines(4)"];
 #[test]
 fn every_spelling_of_a_height_in_lines_means_the_same_room() {
     let reference = document("שורות(4)");
-    assert_eq!(first_error(&reference), None, "the Hebrew spelling itself does not compile");
+    assert_eq!(
+        first_error(&reference),
+        None,
+        "the Hebrew spelling itself does not compile"
+    );
     let room = auto_notes_region_cm(&reference);
     let drawn = note_at(&reference).expect("the note under שורות(4) is drawn");
 
@@ -90,10 +94,16 @@ fn every_spelling_of_a_height_in_lines_means_the_same_room() {
         match (wrong.is_empty(), known) {
             (true, false) | (false, true) => {}
             (false, false) => red.push(format!("{spelling}, a new break: {}", wrong.join("; "))),
-            (true, true) => red.push(format!("{spelling} passes, but #338 says it fails: take it off KNOWN")),
+            (true, true) => red.push(format!(
+                "{spelling} passes, but #338 says it fails: take it off KNOWN"
+            )),
         }
     }
-    assert!(red.is_empty(), "a height in lines means different things by spelling:\n  {}", red.join("\n  "));
+    assert!(
+        red.is_empty(),
+        "a height in lines means different things by spelling:\n  {}",
+        red.join("\n  ")
+    );
 }
 
 /// How `spelling` differs from `שורות(4)`, which reserves `room` and draws at `drawn`.
@@ -101,7 +111,12 @@ fn disagreements(spelling: &str, room: f64, drawn: (usize, f64)) -> Vec<String> 
     disagreements_from(spelling, "שורות(4)", room, drawn)
 }
 
-fn disagreements_from(spelling: &str, reference: &str, room: f64, drawn: (usize, f64)) -> Vec<String> {
+fn disagreements_from(
+    spelling: &str,
+    reference: &str,
+    room: f64,
+    drawn: (usize, f64),
+) -> Vec<String> {
     let body = document(spelling);
     if let Some(e) = first_error(&body) {
         return vec![format!("does not compile — {e}")];
@@ -109,11 +124,15 @@ fn disagreements_from(spelling: &str, reference: &str, room: f64, drawn: (usize,
     let mut wrong = Vec::new();
     let r = auto_notes_region_cm(&body);
     if (r - room).abs() > 0.01 {
-        wrong.push(format!("reserves {r:.3}cm, {reference} reserves {room:.3}cm"));
+        wrong.push(format!(
+            "reserves {r:.3}cm, {reference} reserves {room:.3}cm"
+        ));
     }
     match note_at(&body) {
         Some(at) if at.0 == drawn.0 && (at.1 - drawn.1).abs() < 0.5 => {}
-        other => wrong.push(format!("note drawn at {other:?}, under {reference} at {drawn:?}")),
+        other => wrong.push(format!(
+            "note drawn at {other:?}, under {reference} at {drawn:?}"
+        )),
     }
     wrong
 }
@@ -126,7 +145,14 @@ fn disagreements_from(spelling: &str, reference: &str, room: f64, drawn: (usize,
 /// Not 3cm: an undeclared height falls back to a 3cm reserve, so against 3cm a
 /// spelling Rust cannot read at all agreed by accident (the first draft of this
 /// test passed `2cm + 10mm` that way).
-const LENGTHS: &[&str] = &["50mm", "141.7323pt", "1.968504in", "16.83502%", "11.81102em", "4cm + 10mm"];
+const LENGTHS: &[&str] = &[
+    "50mm",
+    "141.7323pt",
+    "1.968504in",
+    "16.83502%",
+    "11.81102em",
+    "4cm + 10mm",
+];
 
 /// Spellings that disagree today, each with the issue that carries it.
 const KNOWN_LENGTHS: &[(&str, u32)] = &[("11.81102em", 389), ("4cm + 10mm", 389)];
@@ -134,20 +160,33 @@ const KNOWN_LENGTHS: &[(&str, u32)] = &[("11.81102em", 389), ("4cm + 10mm", 389)
 #[test]
 fn every_spelling_of_a_height_as_a_length_means_the_same_room() {
     let reference = document("5cm");
-    assert_eq!(first_error(&reference), None, "the 5cm spelling itself does not compile");
+    assert_eq!(
+        first_error(&reference),
+        None,
+        "the 5cm spelling itself does not compile"
+    );
     let room = auto_notes_region_cm(&reference);
     let drawn = note_at(&reference).expect("the note under 5cm is drawn");
 
     let mut red = Vec::new();
     for &spelling in LENGTHS {
         let wrong = disagreements_from(spelling, "5cm", room, drawn);
-        match (wrong.is_empty(), KNOWN_LENGTHS.iter().find(|(s, _)| *s == spelling)) {
+        match (
+            wrong.is_empty(),
+            KNOWN_LENGTHS.iter().find(|(s, _)| *s == spelling),
+        ) {
             (true, None) | (false, Some(_)) => {}
             (false, None) => red.push(format!("{spelling}, a new break: {}", wrong.join("; "))),
-            (true, Some((_, n))) => red.push(format!("{spelling} passes, but #{n} says it fails: take it off KNOWN_LENGTHS")),
+            (true, Some((_, n))) => red.push(format!(
+                "{spelling} passes, but #{n} says it fails: take it off KNOWN_LENGTHS"
+            )),
         }
     }
-    assert!(red.is_empty(), "a height means different things by spelling:\n  {}", red.join("\n  "));
+    assert!(
+        red.is_empty(),
+        "a height means different things by spelling:\n  {}",
+        red.join("\n  ")
+    );
 }
 
 /// The inline reserve, `#מסמך(אזור_הערות: X)`, is a height too. Each spelling
@@ -167,7 +206,11 @@ const RESERVES: &[(&str, &str)] = &[
 ];
 
 /// Spellings the reserve does not take today, each with its issue.
-const KNOWN_RESERVES: &[(&str, u32)] = &[("3.367003%", 390), ("2.362205em", 390), ("0.5cm + 5mm", 390)];
+const KNOWN_RESERVES: &[(&str, u32)] = &[
+    ("3.367003%", 390),
+    ("2.362205em", 390),
+    ("0.5cm + 5mm", 390),
+];
 
 fn over_asked(reserve: &str) -> String {
     format!(
@@ -184,25 +227,51 @@ fn under_refuse(reserve: &str) -> Result<bool, String> {
     };
     match probe::layout(&over_asked(reserve), &cfg) {
         Ok(_) => Ok(false),
-        Err(ds) if ds.iter().any(|d| d.about.as_deref() == Some("אזור_הערות") && d.raw.starts_with("reserve ")) => Ok(true),
-        Err(ds) => Err(ds.iter().map(|d| d.message.clone()).collect::<Vec<_>>().join(" / ")),
+        Err(ds)
+            if ds.iter().any(|d| {
+                d.about.as_deref() == Some("אזור_הערות") && d.raw.starts_with("reserve ")
+            }) =>
+        {
+            Ok(true)
+        }
+        Err(ds) => Err(ds
+            .iter()
+            .map(|d| d.message.clone())
+            .collect::<Vec<_>>()
+            .join(" / ")),
     }
 }
 
 #[test]
 fn every_spelling_of_an_inline_reserve_is_seen_by_the_refuse_policy() {
     // The controls: the policy refuses a plain 1cm and lets a plain 10cm through.
-    assert_eq!(under_refuse("1cm"), Ok(true), "a plain 1cm is not refused: placements.rs says it is");
-    assert_eq!(under_refuse("10cm"), Ok(false), "a plain 10cm does not compile");
+    assert_eq!(
+        under_refuse("1cm"),
+        Ok(true),
+        "a plain 1cm is not refused: placements.rs says it is"
+    );
+    assert_eq!(
+        under_refuse("10cm"),
+        Ok(false),
+        "a plain 10cm does not compile"
+    );
     let mut red = Vec::new();
     for &(small, large) in RESERVES {
         let (s, l) = (under_refuse(small), under_refuse(large));
         let seen = s == Ok(true) && l == Ok(false);
         match (seen, KNOWN_RESERVES.iter().find(|(k, _)| *k == small)) {
             (true, None) | (false, Some(_)) => {}
-            (false, None) => red.push(format!("{small} / {large}, a new break: small {s:?}, large {l:?}")),
-            (true, Some((_, n))) => red.push(format!("{small} passes, but #{n} says it fails: take it off KNOWN_RESERVES")),
+            (false, None) => red.push(format!(
+                "{small} / {large}, a new break: small {s:?}, large {l:?}"
+            )),
+            (true, Some((_, n))) => red.push(format!(
+                "{small} passes, but #{n} says it fails: take it off KNOWN_RESERVES"
+            )),
         }
     }
-    assert!(red.is_empty(), "the reserve means different things by spelling:\n  {}", red.join("\n  "));
+    assert!(
+        red.is_empty(),
+        "the reserve means different things by spelling:\n  {}",
+        red.join("\n  ")
+    );
 }

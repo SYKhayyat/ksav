@@ -170,8 +170,9 @@ const MUTANTS = [
         to: "const limit = doc.text.length + 1; // UTF-16 units, which is what the wire speaks",
       },
     ],
-    // The engine is not on every machine, so this one may be skipped rather than
-    // failed when there is no binary — the run says why.
+    // The engine is not on every machine (the editor job has none), so this one
+    // is skipped, out loud, where there is no binary.
+    needs: ["../engine/target/release/ksav"],
   },
   {
     id: "corpus-missing-row",

@@ -43,7 +43,7 @@
 // check cannot be added to the gate and quietly go unrun on the remote.
 
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -82,6 +82,14 @@ export const KSAV = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
  * every check about the engine crate; `gate.mjs fmt` is still every formatting
  * check across the three Rust trees, which is what `ci.yml`'s cheap job wants.
  */
+// The bundle the browser checks drive: the wasm build. The editor job builds the
+// wire bundle instead, where they cannot open the app at all, so there they are
+// unmeasured rather than failed; the browser job builds this and requires them.
+const WASM_BUNDLE = { built: "app/dist/assets/*.wasm" };
+// The release engine, built by the cargo checks earlier in the same run. Checks
+// that need it come after them in this list, which is the order they run in.
+const RELEASE_ENGINE = { built: "engine/target/release/ksav" };
+
 export const CHECKS = [
   {
     id: "fmt-engine",
@@ -163,11 +171,12 @@ export const CHECKS = [
     tree: "editor",
     name: "browser suite",
     cwd: "app",
+    needs: WASM_BUNDLE,
     command: ["node", "test/run.mjs"],
     why:
       "The whole suite against the `dist/` this machine has, which is the only way to run " +
       "the browser halves at all. `editor suite` is the same command in a job that builds the " +
-      "wire bundle, where five files skip out loud because the ribbon and the Org parser are " +
+      "wire bundle, where six files skip out loud because the ribbon and the Org parser are " +
       "the engine's (#248) — so that tally is short and `run.mjs` will not check the " +
       "documentation's counts against it. A group of its own rather than a workflow step, " +
       "because the second copy of a command is the drift the sweep in `gate.test.mjs` exists " +
@@ -183,6 +192,7 @@ export const CHECKS = [
     tree: "editor",
     name: "every control is a command with a key",
     cwd: "app",
+    needs: WASM_BUNDLE,
     command: ["node", "test/rules/surfaces.mjs"],
     why: "Four pane actions were mouse-only and nothing said so (#350).",
   },
@@ -195,6 +205,7 @@ export const CHECKS = [
     tree: "editor",
     name: "what a writer sees in the first minute with a real document",
     cwd: "app",
+    needs: WASM_BUNDLE,
     command: ["node", "test/rules/firstminute.mjs"],
     why: "A dozen bugs found in a minute of looking, through a green gate, and none of their proposed tests written.",
   },
@@ -208,6 +219,7 @@ export const CHECKS = [
     tree: "editor",
     name: "every File-menu action, from every state a writer reaches it in, fails nothing and answers",
     cwd: "app",
+    needs: WASM_BUNDLE,
     command: ["node", "test/rules/fileactions.mjs"],
     why: "An import that crashed from the menu, an Open that half-read a .org and exports that said nothing were each an action reached from a state no test had put it in.",
   },
@@ -220,6 +232,7 @@ export const CHECKS = [
     tree: "editor",
     name: "every setting a writer changes is still changed after a reload",
     cwd: "app",
+    needs: WASM_BUNDLE,
     command: ["node", "test/rules/reload.mjs"],
     why: "A reload came back with no toolbar and the wrong language (#385), and only that one path had a fence: no check asked whether the other settings come back.",
   },
@@ -231,6 +244,7 @@ export const CHECKS = [
     tree: "editor",
     name: "a split, dragged window comes back the same after a reload",
     cwd: "app",
+    needs: WASM_BUNDLE,
     command: ["node", "test/rules/arrangement.mjs"],
     why: "browser-reload holds the drawer's settings and browser-keeping the text; nothing asked whether the window's boxes and splitters come back, and previewboot.test.mjs holds only a tree it was given.",
   },
@@ -242,6 +256,7 @@ export const CHECKS = [
     tree: "editor",
     name: "the preview follows the caret and the scroll without jumping",
     cwd: "app",
+    needs: WASM_BUNDLE,
     command: ["node", "test/rules/scroll.mjs"],
     why: "UAT 1, 32 and 33 were all scroll bugs the arithmetic tests (caretfollow, scrollmap) could not see: they stand in two boxes with no compiled preview and no real line heights.",
   },
@@ -253,6 +268,7 @@ export const CHECKS = [
     tree: "editor",
     name: "every corpus document's preview has the PDF's page count",
     cwd: "app",
+    needs: WASM_BUNDLE,
     command: ["node", "test/rules/previewpages.mjs"],
     why: "The preview is Typst in WebAssembly and the PDF is the binary's Typst; nothing compared the two, so a writer could proof eleven pages and print twelve with every check green.",
   },
@@ -264,6 +280,7 @@ export const CHECKS = [
     tree: "editor",
     name: "a writer box draws no command name and no escape backslash, in every corpus document",
     cwd: "app",
+    needs: WASM_BUNDLE,
     command: ["node", "test/rules/drawn.mjs"],
     why: "firstminute looked for drawn escapes in one perek; the hiding rules live in TypeScript beside the scanner, and nothing held them to it over the corpus (#342).",
   },
@@ -275,6 +292,7 @@ export const CHECKS = [
     tree: "editor",
     name: "every control and every panel is on the window and on top, at five sizes",
     cwd: "app",
+    needs: WASM_BUNDLE,
     command: ["node", "test/rules/covered.mjs"],
     why: "UAT 11 (#124) was a control under another and #360 a bar off the edge of a narrow window; each was fixed where it was found, and no check asked the question at every size and for every panel.",
   },
@@ -286,6 +304,7 @@ export const CHECKS = [
     tree: "editor",
     name: "every toggle looks different on and off",
     cwd: "app",
+    needs: WASM_BUNDLE,
     command: ["node", "test/rules/toggles.mjs"],
     why: "A chip that was on and drawn as off was pressed again and turned off (UAT 3, 6); aria-pressed told a screen reader, and nothing asked what a sighted writer sees.",
   },
@@ -297,6 +316,7 @@ export const CHECKS = [
     tree: "editor",
     name: "every modal is a named dialog and takes the keyboard",
     cwd: "app",
+    needs: WASM_BUNDLE,
     command: ["node", "test/rules/dialogs.mjs"],
     why: "Every overlay was a bare div: no dialog announced, and in three of them the keyboard stayed in the document, so typing went under the box (#399, #401). Nothing opened them to ask.",
   },
@@ -308,6 +328,7 @@ export const CHECKS = [
     tree: "editor",
     name: "a reload, a crash and Save As keep the text",
     cwd: "app",
+    needs: WASM_BUNDLE,
     command: ["node", "test/rules/keeping.mjs"],
     why: "Every other browser check asks what the window does with a document; none asked whether it was still there afterwards, which is the writer's first fear.",
   },
@@ -320,6 +341,7 @@ export const CHECKS = [
     tree: "editor",
     name: "an English document opens left to right",
     cwd: "app",
+    needs: WASM_BUNDLE,
     command: ["node", "test/rules/direction.mjs"],
     why: "Every other browser check opens Hebrew; the first English document a writer opened came up right to left (UAT 30) and nothing asked.",
   },
@@ -329,6 +351,7 @@ export const CHECKS = [
     tree: "editor",
     name: "Enter and brackets do what they show, pressed in the app",
     cwd: "app",
+    needs: WASM_BUNDLE,
     command: ["node", "test/rules/typing.mjs"],
     why: "UAT 10's fix was right in lists.ts and the app still wrote פריט on Enter inside a note: the unit tests call the module, and only a pressed key shows whether the key reaches it.",
   },
@@ -360,19 +383,6 @@ export const CHECKS = [
     why:
       "#364 and #353 were found by a person reading an imported document, and the round " +
       "trip found four more that nobody had looked at.",
-  },
-  // Generated documents (#372): one-place mutations of the corpus, asking the
-  // engine and the TypeScript scanner to survive shapes no real sefer contains —
-  // the half-written note, the bracket with no partner, the heading inside a note.
-  // `KSAV_FUZZ=400` at nightly scale; 24 per push.
-  {
-    id: "editor-generated",
-    group: "latex",
-    tree: "editor",
-    name: "the engine and the scanner survive generated documents",
-    cwd: "app",
-    command: ["node", "test/rules/generated.mjs"],
-    why: "Every other rule check measures documents people wrote; a keystroke produces shapes none of them contain.",
   },
   // The fences, shown red on demand (#371). Every `# mutants:` header in this
   // repository is a claim that the check beside it can fail; this applies each
@@ -443,27 +453,13 @@ export const CHECKS = [
       "The direction guess counted ksav's own Hebrew markup, so an English list or table opened " +
       "right to left (#404); the corpus's one English document had prose enough to hide it.",
   },
-  // Two scanners, one document: the TypeScript scan and the engine's, held equal
-  // over the corpus (#367). It needs the engine binary, so it runs in the job
-  // that builds one; anywhere else it says so and exits 0, and `--require` is
-  // what turns that into a failure in the run that claims to measure it.
-  {
-    id: "corpus-scanners",
-    group: "latex",
-    tree: "editor",
-    name: "the two scanners say the same thing about every document",
-    cwd: "app",
-    command: ["node", "test/rules/scanners.mjs"],
-    why:
-      "The engine's scan mirrors `spans.ts` by hand, and nothing had ever compared them. " +
-      "This is also the oracle that lets the TypeScript scanner be retired (#368).",
-  },
   {
     id: "browser-explore",
     group: "browser",
     tree: "editor",
     name: "random command walks keep the rules",
     cwd: "app",
+    needs: WASM_BUNDLE,
     command: ["node", "test/rules/explore.mjs"],
     why:
       "Each browser test is one path somebody thought of; a reload that forgot the language " +
@@ -544,14 +540,44 @@ export const CHECKS = [
   {
     id: "latex-pdfdir",
     group: "latex",
-    tree: "engine",
+    tree: "editor",
     name: "the PDF is printed in the document's direction",
     cwd: "app",
-    needs: { built: "engine/target/release/ksav" },
+    needs: RELEASE_ENGINE,
     command: ["node", "test/rules/pdfdir.mjs"],
     why:
       "Every direction check read the HTML or the editor; nothing looked at the printed page, " +
       "where the Typst prelude sets the direction on its own.",
+  },
+  // Generated documents (#372): one-place mutations of the corpus, asking the
+  // engine and the TypeScript scanner to survive shapes no real sefer contains —
+  // the half-written note, the bracket with no partner, the heading inside a note.
+  // `KSAV_FUZZ=400` at nightly scale; 24 per push.
+  {
+    id: "editor-generated",
+    group: "latex",
+    tree: "editor",
+    name: "the engine and the scanner survive generated documents",
+    cwd: "app",
+    needs: RELEASE_ENGINE,
+    command: ["node", "test/rules/generated.mjs"],
+    why: "Every other rule check measures documents people wrote; a keystroke produces shapes none of them contain.",
+  },
+  // Two scanners, one document: the TypeScript scan and the engine's, held equal
+  // over the corpus (#367). It needs the engine binary, so it runs in the job
+  // that builds one; anywhere else it says so and exits 0, and `--require` is
+  // what turns that into a failure in the run that claims to measure it.
+  {
+    id: "corpus-scanners",
+    group: "latex",
+    tree: "editor",
+    name: "the two scanners say the same thing about every document",
+    cwd: "app",
+    needs: RELEASE_ENGINE,
+    command: ["node", "test/rules/scanners.mjs"],
+    why:
+      "The engine's scan mirrors `spans.ts` by hand, and nothing had ever compared them. " +
+      "This is also the oracle that lets the TypeScript scanner be retired (#368).",
   },
   {
     id: "engine-wasm",
@@ -849,6 +875,10 @@ export function missingNeed(
     if (check.needs.built && !built) return check.needs;
     return null;
   }
+  // A build product alone: the release engine, or the wasm bundle the browser
+  // checks drive. Not a library, so `pkg-config` is never asked about it.
+  if (check.needs.built && !providedByBuild(check.needs, platform)) return check.needs;
+  if (!check.needs.pkg) return null;
   if (has(check.needs.pkg)) return null;
   return check.needs;
 }
@@ -883,6 +913,13 @@ export function onPath(bin, pathVar = process.env.PATH ?? "", platform = process
 export function providedByBuild(needs, platform = process.platform) {
   if (!needs?.built) return null;
   const base = path.join(KSAV, needs.built);
+  // `dir/*.wasm`: a file the bundler names with a hash, so only its kind is known.
+  if (path.basename(base).startsWith("*")) {
+    const dir = path.dirname(base);
+    const tail = path.basename(base).slice(1);
+    const hit = existsSync(dir) && readdirSync(dir).find((f) => f.endsWith(tail));
+    return hit ? path.join(dir, hit) : null;
+  }
   const file = platform === "win32" && !base.endsWith(".exe") ? `${base}.exe` : base;
   return existsSync(file) ? file : null;
 }
@@ -918,7 +955,7 @@ export function howToRun(check, names, platform = process.platform) {
   // `nix develop` is advice about a *system library* and the dev shell that
   // carries it. A missing program or an unbuilt binary is fixed by installing the
   // program or running the build, neither of which a dev shell knows about.
-  if (check.needs.bin) return inner;
+  if (check.needs.bin || !check.needs.shell) return inner;
   if (platform !== "linux") return inner;
   const group = names?.length ? names.join(" ") : check.group;
   return (

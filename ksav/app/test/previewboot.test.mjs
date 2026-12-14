@@ -46,8 +46,9 @@
 // returns (`pageserve.mjs` carries the same three).
 
 import { check, ok, summary } from "./harness.mjs";
-import { DIST, assertFreshBuild, browser, openApp } from "./pageserve.mjs";
-import { existsSync } from "node:fs";
+import { DIST, assertFreshBuild, browser, engineInBundle, openApp } from "./pageserve.mjs";
+import { ROOT } from "./docfacts.mjs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -127,6 +128,14 @@ export async function run() {
     return;
   }
   if (!assertFreshBuild()) return;
+  // The wire bundle has no ribbon to check, and its skip says the browser engine
+  // job checks it instead. That much it can assert, so the skip is not silent.
+  if (!engineInBundle()) {
+    const ci = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8");
+    console.log("SKIPPED previewboot (browser): this bundle keeps the engine at the other end of a wire, so there is no ribbon");
+    ok("previewboot: a CI job runs the browser group, where this file has a ribbon", /gate\.mjs browser --require/u.test(ci));
+    return;
+  }
   const { b, why } = await browser();
   if (!b) {
     console.log(`SKIPPED previewboot: ${why}`);
@@ -138,14 +147,11 @@ export async function run() {
       ["preview", PREVIEW_ONLY],
       ["source", SOURCE_ONLY],
     ]) {
-      const app = await openApp({ panes, settings: { lang: "en" }, wait: 0 });
+      // `ribbon: true`: the wire bundle has no commands and so no ribbon, and
+      // `base` is "/" in every bundle, so it could not say which one this is.
+      const app = await openApp({ panes, settings: { lang: "en" }, wait: 0, ribbon: true });
       if (app.skip) {
         console.log(`SKIPPED previewboot: ${app.skip}`);
-        return;
-      }
-      if (!app.base) {
-        console.log(`SKIPPED previewboot: no wasm engine in this bundle, so no ribbon to come back to`);
-        await app.close();
         return;
       }
       try {

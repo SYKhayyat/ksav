@@ -380,11 +380,6 @@ export const EXPECTED = [
     why: "on an empty line the bar offers heading level and numbering",
   },
   {
-    id: "firstminute · the body keeps its contrast while the notes box is typed in (#348)",
-    issue: 348,
-    why: "with the caret in the box, 18 of the body's 19 drawn lines are at opacity 0.45",
-  },
-  {
     id: "firstminute · typing in the notes box after End in a note anchored in a heading is not refused (#340)",
     issue: 340,
     why: "End leaves the note, and the keystroke is refused",

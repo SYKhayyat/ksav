@@ -638,6 +638,23 @@ export async function run() {
       "a binary that was never built is not found",
       providedByBuild({ built: "engine/target/never-built-here/ksav" }) === null,
     );
+    // A build product and nothing else. `missingNeed` read `built` only beside a
+    // `bin`, so a check that needed the release engine alone asked pkg-config
+    // about `undefined` — and every browser check ran in the editor job, whose
+    // bundle has no wasm, and failed there instead of saying it could not run.
+    const builtOnly = { id: "t", group: "t", needs: { built: "engine/target/never-built-here/ksav" } };
+    ok("a build product that is missing is a reason to skip", missingNeed(builtOnly, () => true, "linux") !== null);
+    ok(
+      "…and one that is here is not",
+      missingNeed({ ...builtOnly, needs: { built: "tools/gate.mjs" } }, () => false, "linux") === null,
+    );
+    // The bundler hashes the wasm's name, so the need names its kind.
+    ok("a `*` in the name matches a file of that kind", providedByBuild({ built: "tools/*.mjs" }) !== null);
+    ok("…and nothing of that kind is not found", providedByBuild({ built: "tools/*.never" }) === null);
+    ok(
+      "every browser check needs the wasm bundle",
+      CHECKS.filter((c) => c.group === "browser").every((c) => c.needs?.built?.endsWith("*.wasm")),
+    );
 
     // The live half cannot go back to skipping: the skip is honest, and a green
     // tick over fifteen tests that did not run is what #91 is about.

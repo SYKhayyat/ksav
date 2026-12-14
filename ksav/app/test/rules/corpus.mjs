@@ -56,6 +56,10 @@ export const BUDGET = 2 * 1024 * 1024;
 /**
  * The corpus. One row per shape, `why` being what put the document here.
  *
+ * `dir` is the direction a reader would set the document in, judged by a person
+ * from its prose: `docdir.mjs` holds the importers' guess to it. `synth-tiny`
+ * has none: an English title over a Hebrew line has no answer a rule could hold.
+ *
  * With `KSAV_CORPUS_DIR` set the population is every Org file in that
  * directory instead — the whole bale, without committing it.
  */
@@ -70,23 +74,23 @@ export function corpus() {
   const own = (f) => path.join(CORPUS_FOLDER, f);
   return [
     // The owner's own documents, unedited.
-    { name: "siach-shai-shabbos-perek-1", org: own("siach-shai-shabbos-perek-1.org"), why: "95 notes on a perek, a note cited inside a note, an RLM at the start of every note" },
-    { name: "chabura-aw", org: own("chabura-aw.org"), why: "the smallest real document: 1 KB, 8 notes" },
-    { name: "avodah-zarah-mishnayos", org: own("avodah-zarah-mishnayos.org"), why: "mishnayos density: 482 notes with almost no prose between them" },
-    { name: "gittin-perek-1", org: own("gittin-perek-1.org"), why: "95 list items and 72 notes in one stretch of text" },
-    { name: "sikkum-basar-chalav", org: own("sikkum-basar-chalav.org"), why: "eight heading levels, 253 notes" },
-    { name: "biurim-tos", org: own("biurim-tos.org"), why: "sefer size: 587 KB, 716 notes — a note that must break across a page (#356)" },
-    { name: "shas-2-tables", org: own("shas-2-tables.org"), why: "nearly all table: 40 tables in 5 KB" },
-    { name: "photography2", org: own("photography2.org"), why: "276 KB of tables and lists at three levels, in English" },
-    { name: "uat", org: path.join(REPO, "UAT.org"), why: "the acceptance notes: English, left to right, prose only" },
+    { name: "siach-shai-shabbos-perek-1", dir: "rtl", org: own("siach-shai-shabbos-perek-1.org"), why: "95 notes on a perek, a note cited inside a note, an RLM at the start of every note" },
+    { name: "chabura-aw", dir: "rtl", org: own("chabura-aw.org"), why: "the smallest real document: 1 KB, 8 notes" },
+    { name: "avodah-zarah-mishnayos", dir: "rtl", org: own("avodah-zarah-mishnayos.org"), why: "mishnayos density: 482 notes with almost no prose between them" },
+    { name: "gittin-perek-1", dir: "rtl", org: own("gittin-perek-1.org"), why: "95 list items and 72 notes in one stretch of text" },
+    { name: "sikkum-basar-chalav", dir: "rtl", org: own("sikkum-basar-chalav.org"), why: "eight heading levels, 253 notes" },
+    { name: "biurim-tos", dir: "rtl", org: own("biurim-tos.org"), why: "sefer size: 587 KB, 716 notes — a note that must break across a page (#356)" },
+    { name: "shas-2-tables", dir: "rtl", org: own("shas-2-tables.org"), why: "nearly all table: 40 tables in 5 KB" },
+    { name: "photography2", dir: "ltr", org: own("photography2.org"), why: "276 KB of tables and lists at three levels, in English" },
+    { name: "uat", dir: "ltr", org: path.join(REPO, "UAT.org"), why: "the acceptance notes: English, left to right, prose only" },
     // Ours, for a shape the bale does not carry. `SOURCES.md` says so.
-    { name: "synth-multiline-note", org: own("synth-multiline-note.org"), why: "a note with two paragraphs and a `+` list in it (#364)" },
-    { name: "synth-note-in-note", org: own("synth-note-in-note.org"), why: "a note cited inside another note, twice (#353)" },
-    { name: "synth-nested-lists", org: own("synth-nested-lists.org"), why: "four levels of three list kinds, and a list in a note" },
-    { name: "synth-deep-headings", org: own("synth-deep-headings.org"), why: "five heading levels with a note anchored in a heading (#343)" },
-    { name: "synth-mixed-rtl-ltr", org: own("synth-mixed-rtl-ltr.org"), why: "Hebrew with embedded English, quotes, parentheses, a number and a date" },
+    { name: "synth-multiline-note", dir: "rtl", org: own("synth-multiline-note.org"), why: "a note with two paragraphs and a `+` list in it (#364)" },
+    { name: "synth-note-in-note", dir: "rtl", org: own("synth-note-in-note.org"), why: "a note cited inside another note, twice (#353)" },
+    { name: "synth-nested-lists", dir: "rtl", org: own("synth-nested-lists.org"), why: "four levels of three list kinds, and a list in a note" },
+    { name: "synth-deep-headings", dir: "rtl", org: own("synth-deep-headings.org"), why: "five heading levels with a note anchored in a heading (#343)" },
+    { name: "synth-mixed-rtl-ltr", dir: "rtl", org: own("synth-mixed-rtl-ltr.org"), why: "Hebrew with embedded English, quotes, parentheses, a number and a date" },
     { name: "synth-tiny", org: own("synth-tiny.org"), why: "a title and one line: everything that divides by length" },
-    { name: "synth-long-note", org: own("synth-long-note.org"), why: "two notes each longer than a page: a note must break" },
+    { name: "synth-long-note", dir: "rtl", org: own("synth-long-note.org"), why: "two notes each longer than a page: a note must break" },
   ];
 }
 

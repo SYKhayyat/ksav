@@ -1,5 +1,5 @@
-// Nothing a writer needs is off the window or under something else
-// (TEST-STAGES 4 E).
+// Nothing a writer needs is off the window or under something else, in the
+// Hebrew interface and in the English one (TEST-STAGES 4 E and 4 G).
 //
 //   node test/rules/covered.mjs
 //
@@ -26,13 +26,21 @@
 //
 // A failure names the control (its id, label or text) and what covers it.
 //
+// All of it runs twice: in the Hebrew interface (the default; its ids carry no
+// prefix) and in the English one (ids start "in English ·"). The English run
+// also checks that the frame itself is laid out left to right, since a frame
+// that mirrors the wrong way puts every drawer on the far side of the window.
+//
 // # mutants: verified 2026-12-14 —
 //
-//   - the product as it is: 22 checks, 22 pass.
+//   - the product as it is: 45 checks, 45 pass (22 Hebrew, 22 English, one
+//     "nothing threw").
 //   - `styles.css`: the drawers lose their layer (`z-index: -1`,
 //     `covered-drawer-under-the-panes`): the rule goes red.
 //   - `styles.css`: a drawer 1700px wide
 //     (`covered-drawer-wider-than-the-window`): the rule goes red.
+//   - `direction.ts`: `rootDir` answers rtl for the English interface too
+//     (`covered-english-frame-laid-out-rtl`): the English half goes red.
 //   Executable: `node test/mutants.mjs covered` (needs `KSAV_CHROMIUM`).
 //
 // Not in it yet: popups that need a place in the text (the spelling menu, the
@@ -185,67 +193,89 @@ const panelPlace = (page, id) =>
   }, id);
 
 const errors = [];
-const context = await app.browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block" });
-await context.addInitScript(() => localStorage.setItem("ksav.onboarded", "1"));
-const page = await context.newPage();
-page.on("pageerror", (e) => errors.push(String(e.message ?? e).split("\n")[0]));
-page.on("dialog", (d) => void d.accept().catch(() => {}));
-await page.goto(app.origin, { waitUntil: "networkidle" });
-await page.waitForTimeout(1500);
-
-for (const [w, h] of SIZES) {
-  await page.setViewportSize({ width: w, height: h });
-  await page.waitForTimeout(600);
-  const bad = await coveredControls(page);
-  record(`at ${w}×${h} every control of the frame is on the window and on top`, bad.length === 0, bad.slice(0, 6).join("; ") + (bad.length > 6 ? ` (+${bad.length - 6})` : ""));
-}
-
 const { keys } = await registry();
-await page.setViewportSize({ width: 1440, height: 900 });
-for (const [action, id] of PANELS) {
-  const bad = [];
+
+/**
+ * The interface languages, each with the prefix its checks carry. Hebrew is the
+ * window as it opens, so its checks keep the ids they had; English turns the
+ * whole frame over (TEST-STAGES 4 G), and a drawer that sits on the start side
+ * moves to the other edge of the window.
+ */
+const LANGS = [
+  ["he", ""],
+  ["en", "in English · "],
+];
+
+async function measure(lang, prefix) {
+  const context = await app.browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block" });
+  await context.addInitScript((lang) => {
+    localStorage.setItem("ksav.onboarded", "1");
+    if (!localStorage.getItem("ksav.settings")) localStorage.setItem("ksav.settings", JSON.stringify({ lang }));
+  }, lang);
+  const page = await context.newPage();
+  page.on("pageerror", (e) => errors.push(`${lang}: ${String(e.message ?? e).split("\n")[0]}`));
+  page.on("dialog", (d) => void d.accept().catch(() => {}));
+  await page.goto(app.origin, { waitUntil: "networkidle" });
+  await page.waitForTimeout(1500);
+  const uiDir = await page.evaluate(() => getComputedStyle(document.body).direction);
+  record(`${prefix}the frame is laid out ${lang === "en" ? "ltr" : "rtl"}`, uiDir === (lang === "en" ? "ltr" : "rtl"), `body is ${uiDir}`);
+
   for (const [w, h] of SIZES) {
     await page.setViewportSize({ width: w, height: h });
-    for (let i = 0; i < 3; i++) await page.keyboard.press("Escape");
-    await page.waitForTimeout(250);
-    await page.locator("[data-pane] .cm-content").first().click({ timeout: 3000 }).catch(() => {});
-    await page.keyboard.press(chord(keys.palette));
-    const opened = await page
-      .locator("#palette-input")
-      .fill(action, { timeout: 3000 })
-      .then(() => page.locator(`#palette-list [data-action="${action}"]`).first().click({ timeout: 3000 }))
-      .then(() => true, () => false);
-    if (!opened) {
-      bad.push(`${w}×${h}: no palette row for ${action}`);
-      continue;
+    await page.waitForTimeout(600);
+    const bad = await coveredControls(page);
+    record(`${prefix}at ${w}×${h} every control of the frame is on the window and on top`, bad.length === 0, bad.slice(0, 6).join("; ") + (bad.length > 6 ? ` (+${bad.length - 6})` : ""));
+  }
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  for (const [action, id] of PANELS) {
+    const bad = [];
+    for (const [w, h] of SIZES) {
+      await page.setViewportSize({ width: w, height: h });
+      for (let i = 0; i < 3; i++) await page.keyboard.press("Escape");
+      await page.waitForTimeout(250);
+      await page.locator("[data-pane] .cm-content").first().click({ timeout: 3000 }).catch(() => {});
+      await page.keyboard.press(chord(keys.palette));
+      const opened = await page
+        .locator("#palette-input")
+        .fill(action, { timeout: 3000 })
+        .then(() => page.locator(`#palette-list [data-action="${action}"]`).first().click({ timeout: 3000 }))
+        .then(() => true, () => false);
+      if (!opened) {
+        bad.push(`${w}×${h}: no palette row for ${action}`);
+        continue;
+      }
+      await page.waitForTimeout(450);
+      // The outline, notes and marks panes stay open through Escape on purpose
+      // (panels.ts: persisted), so the press may have closed one left open.
+      if (await isClosed(page, id)) {
+        await page.keyboard.press(chord(keys.palette));
+        await page.locator("#palette-input").fill(action, { timeout: 3000 }).catch(() => {});
+        await page.locator(`#palette-list [data-action="${action}"]`).first().click({ timeout: 3000 }).catch(() => {});
+        await page.waitForTimeout(450);
+      }
+      const place = await panelPlace(page, id);
+      if (place) bad.push(`${w}×${h}: ${place}`);
+      const under = await coveredControls(page, id);
+      if (under.length) bad.push(`${w}×${h}: ${under.slice(0, 3).join(", ")}`);
     }
-    await page.waitForTimeout(450);
-    // The outline, notes and marks panes stay open through Escape on purpose
-    // (panels.ts: persisted), so the press may have closed one left open.
-    if (await isClosed(page, id)) {
+    if (!(await isClosed(page, id))) {
       await page.keyboard.press(chord(keys.palette));
       await page.locator("#palette-input").fill(action, { timeout: 3000 }).catch(() => {});
       await page.locator(`#palette-list [data-action="${action}"]`).first().click({ timeout: 3000 }).catch(() => {});
-      await page.waitForTimeout(450);
+      await page.waitForTimeout(300);
     }
-    const place = await panelPlace(page, id);
-    if (place) bad.push(`${w}×${h}: ${place}`);
-    const under = await coveredControls(page, id);
-    if (under.length) bad.push(`${w}×${h}: ${under.slice(0, 3).join(", ")}`);
+    record(`${prefix}${id} opened at every size is on the window and on top`, bad.length === 0, bad.slice(0, 4).join(" | ") + (bad.length > 4 ? ` (+${bad.length - 4})` : ""));
   }
-  if (!(await isClosed(page, id))) {
-    await page.keyboard.press(chord(keys.palette));
-    await page.locator("#palette-input").fill(action, { timeout: 3000 }).catch(() => {});
-    await page.locator(`#palette-list [data-action="${action}"]`).first().click({ timeout: 3000 }).catch(() => {});
-    await page.waitForTimeout(300);
-  }
-  record(`${id} opened at every size is on the window and on top`, bad.length === 0, bad.slice(0, 4).join(" | ") + (bad.length > 4 ? ` (+${bad.length - 4})` : ""));
+  for (let i = 0; i < 3; i++) await page.keyboard.press("Escape");
+
+  await context.close();
 }
-for (let i = 0; i < 3; i++) await page.keyboard.press("Escape");
+
+for (const [lang, prefix] of LANGS) await measure(lang, prefix);
 
 record("nothing threw", errors.length === 0, errors.slice(0, 3).join(" | "));
 
-await context.close();
 await app.close();
 const red = judge("covered", results, { complete: true });
 process.exit(red ? 1 : 0);

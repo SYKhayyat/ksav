@@ -54,11 +54,11 @@ spelling), not over one hand-made example.
 
 | stage | A breaks | B spellings | C two answers | D survives | E can see | F real docs | G direction |
 |---|---|---|---|---|---|---|---|
-| 1 input | ½ `browser-fileactions` (#398) | ½ `editor-spellings` (Org; #396) | ½ `editor-roundtrip` (Org only) | ✓ `editor-roundtrip` (rule 7) | ½ `browser-typing` (Enter, Ctrl+Enter, brackets) | ✓ corpus | ✓ `keylayout` (letters, digits), `browser-direction` (caret) |
-| 2 understanding | ✓ `editor-generated` | ½ `height_spellings.rs` (heights, the reserve) | ✓ `corpus-scanners`, `boundary` | — | ½ diagnostics | ✓ | **gap** |
-| 3 showing input | ½ explore | **gap** | **gap** (view vs model) | ½ firstminute (#347) | ½ `browser-firstminute` | ½ (one document) | ✓ `browser-direction` |
-| 4 controls | ½ explore | — | ½ firstminute (#349), `browser-reload` (drawer vs settings, #400) | ✓ `browser-reload` (#400) | ½ `browser-surfaces`, `browser-toggles`, `browser-dialogs` (#399, #401), `browser-covered` | ½ | **gap** |
-| 5 showing output | **gap** | — | **gap** (preview vs PDF) | — | ✓ `browser-scroll` (#402, #403) | **gap** | **gap** |
+| 1 input | ½ `browser-fileactions` (#398) | ½ `editor-spellings` (Org; #396) | ½ `editor-roundtrip` (Org only) | ✓ `editor-roundtrip` (rule 7) | ½ `browser-typing` (Enter, Ctrl+Enter, brackets, paste) | ✓ corpus | ✓ `keylayout` (letters, digits), `browser-direction` (caret) |
+| 2 understanding | ✓ `editor-generated` | ½ `height_spellings.rs` (heights, the reserve) | ✓ `corpus-scanners`, `boundary` | — | ½ diagnostics | ✓ | ½ `editor-docdir` (#404; the rule is still TypeScript) |
+| 3 showing input | ½ explore | ✓ `browser-drawn` (spellings pass) | ½ `browser-drawn` (#342, #405, #406) | ½ firstminute (#347) | ½ `browser-firstminute` | ½ (one document) | ✓ `browser-direction` |
+| 4 controls | ½ explore | — | ½ firstminute (#349), `browser-reload` (drawer vs settings, #400) | ✓ `browser-reload` (#400) | ½ `browser-surfaces`, `browser-toggles`, `browser-dialogs` (#399, #401), `browser-covered` | ½ | ✓ `browser-covered` in English |
+| 5 showing output | ✓ `browser-previewpages` (it compiles) | — | ½ `browser-previewpages` (page count, not each note's page) | — | ✓ `browser-scroll` (#402, #403) | ✓ `browser-previewpages` (corpus but biurim-tos, #378) | ✓ `latex-pdfdir` |
 | 6 files | ½ engine tests | ½ `uatlive` (#388) | ✓ `engine-corpus` | ✓ Org `editor-roundtrip` (#393, #394) | ½ engines (heading sizes) | ✓ (PDF), ½ `editor-exports` (not HTML, Word: #395) | **gap** (HTML, LTR docs: #395) |
 | 7 keeping | ✓ `browser-keeping` (a killed tab) | — | — | ✓ `browser-keeping` (text), `browser-reload` (settings), `browser-arrangement` (window) | ½ `browser-arrangement` (boxes, splitters) | ✓ `browser-keeping` (whole corpus) | — |
 
@@ -91,8 +91,19 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
   over the corpus (the way `scanners.mjs` did it), then deleted. Next up:
   `plaintext.ts` (#373), then the export walker in `interchange.ts` (#388's
   root cause).
-- **G:** the same corpus with an English document and a mixed one, so direction
-  is a fact the model reports, not one the view guesses (UAT 30).
+- **G: a document opens in its prose's direction.** ½ `editor-docdir`
+  (`test/rules/docdir.mjs`). Every corpus document whose direction a person
+  has judged (`dir` in `corpus.mjs`; 15 of 16, since `synth-tiny` is an English
+  title over a Hebrew line) imports with that direction. Every shape an
+  importer writes markup for (Org: prose, headings, table, two lists,
+  emphasis, notes, a centred block, a quote; Word: prose, headings, table,
+  centred lines), written once in English and once in Hebrew, opens LTR and
+  RTL. 41 checks, 33 pass. The 8 that fail are #404: `mostlyHebrew` counts the
+  *converted* text, and ksav's Hebrew command names (`פריט`, `תא`, `#מרכז`)
+  outvote an English item shorter than its wrapping. Half, because the rule
+  lives in `interchange.ts`: direction is still a fact the view guesses, not
+  one the model reports (UAT 30). When it moves to the engine, this file is
+  the comparison.
 
 ### 1. Getting input
 
@@ -130,7 +141,10 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
   Ctrl+Enter inside a note, both in a paragraph and in a bullet, starts a new
   paragraph inside that note (UAT 9; the key is `note.paraInNote`'s
   `Mod-Enter`). The caret after Hebrew (UAT 8) is covered by
-  `browser-direction`. Still open: paste.
+  `browser-direction`.
+  - Paste: the text goes in at the caret, once. It replaces a selection, and one undo takes it away. The ribbon's paste button reads the real clipboard.
+  - Mutant: `typing-paste-button-pastes-twice`.
+  - Still open: a paste of HTML from Word or a web page.
 - **C, D:** Word import round trip over the corpus, as Org has now (#366).
 
 ### 3. Showing the input
@@ -139,6 +153,18 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
   reports in a corpus document (note, heading, escaped character, region), the
   source pane draws it the agreed way, and draws nothing the model did not
   report (#342, #364).
+  ½ `browser-drawn` (`test/rules/drawn.mjs`). Covers the hidden-markup half.
+  - It imports each corpus document in writer mode and scrolls the whole source pane.
+  - It skips the caret's line, then checks that no drawn line shows a command name the model reported (`#name`) or an escape backslash (`\[`, `\]`, `\#`, `\\`).
+  - Escapes are red where #342 is open (5 documents), and in synth-mixed-rtl-ltr under #392.
+  - Command names drawn: biurim-tos under #405 (a bare `(` in a note keeps its `]` from closing), and photography2 under #406 (Org import reads `1/8000s` as italics).
+  - Every note is one chip: the box with the most chips holds as many as the scan has notes (not counting notes inside notes or tables).
+  - Styled text is drawn in its class: a body's first word sits in `pm-bold` for `#הדגשה`, `pm-h2` for a level-2 heading, and so on. The table is written in the test, not read from the app.
+  - Mutants: `drawn-command-name-shown`, `drawn-note-drawn-raw`, `drawn-italic-drawn-bold` (3 killed).
+- **B: each spelling of a command draws the same way.** ✓ `browser-drawn`, spellings pass.
+  - 32 commands in a writer box, Hebrew then English (`COMMAND_EN`, `paramsOf`): styles, notes, breaks, headings 1–6 and `#כותרת(רמה:)`, both lists with their items, a table with its cells.
+  - Each pair must draw the same lines: text (digits dropped), `pm-` classes, chips, no `#`.
+  - Parameters are sampled (`רמה`, `עמודות`), not all of `PARAM_EN`.
 - **E:** firstminute's checks (gaps, sizes, fading, nothing moves when the caret
   moves) run over every corpus document, not only the perek.
 - **G: an English document opens LTR.** ✓ `browser-direction`
@@ -194,6 +220,14 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
   #401, found by this file: the switcher, the arrangements and the history open
   with the keyboard still in the document, and what the writer types goes in
   under the box.
+- **G: the English interface is laid out the other way, and nothing is
+  covered in it.** ✓ `browser-covered`: `covered.mjs` runs everything above a
+  second time with the interface in English (seeded `lang: "en"`), and first
+  asks that the frame itself is laid out left to right. 45 checks with the
+  Hebrew half, all pass. The mutant `covered-english-frame-laid-out-rtl`
+  (`rootDir` answering rtl for English) turns the English half red. Not asked
+  yet: that what a drawer says is in English (the key checks above cover the
+  dictionaries, not what reaches the screen).
 - **D: every control is the same after a reload.** ✓ `browser-reload`
   (`test/rules/reload.mjs`): every control in the settings drawer (99 today,
   found by their `data-setting` names, so a new row is checked without a line
@@ -230,8 +264,29 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
   bottom of its page (#402: the follow multiplies a printed-character share by
   the whole paper's height), and Select All puts it on the last page (#403: the
   follow reads the selection's head).
-- **C:** the preview's pages agree with the exported PDF's (same page count, same
-  page for every note).
+- **A, C, F: the preview has the PDF's pages.** ✓ `browser-previewpages`
+  (`test/rules/previewpages.mjs`). Every corpus document but `biurim-tos`
+  (#378: its preview takes minutes) is imported through File ▸ Import from Org
+  in a window of its own, and its preview counted once it has held still for
+  four seconds. The same Org file goes through `src/org.ts` and the release
+  binary's `--engine typst`, and the PDF's pages are counted. Per document:
+  the import lands, the preview shows pages, the PDF builds, the two counts
+  are equal, nothing threw. 75 checks, 75 pass: the WebAssembly Typst and the
+  binary's agree today (synth-long-note is 3 and 3, the rest of the synth
+  files 1 and 1). The mutant `previewpages-pdf-page-dropped` (the PDF one page
+  short) is killed. Still open for C: the same page for every note, which
+  needs the preview's note positions against the PDF's.
+- **G: the PDF is printed in its direction.** ✓ `latex-pdfdir`
+  (`test/rules/pdfdir.mjs`). Each document is built with the release binary's
+  Typst. The rule finds the short lines (under 60% of the text width) and
+  counts how many touch each edge. The edge where lines start must win.
+  - Coverage: the corpus rows with a direction, plus prose, headings, a list
+    and notes in English (ltr) and Hebrew (rtl), with the direction set so
+    #404 does not interfere. Left out: `shas-2-tables` (an rtl table's
+    wrapped cells are on the left), `synth-nested-lists` (every line is
+    indented) and `biurim-tos`.
+  - Result: 20 checks pass.
+  - Mutant: `pdfdir-ltr-typeset-rtl` (the prelude passes `rtl`).
 
 ### 6. Producing files
 

@@ -368,7 +368,9 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: swatinem/rust-cache@v2
         with:
-          workspaces: "./ksav/wasm -> target"
+          workspaces: |
+            ./ksav/wasm -> target
+            ./ksav/engine -> target
           cache-on-failure: true
       - uses: actions/setup-node@v7
         with:
@@ -445,6 +447,13 @@ jobs:
       # suite's own numbers are actually witnessed in CI. It costs the same
       # browser `playwright-core` drives on the Chrome the runner already ships —
       # no download — and one full `node test/run.mjs`.
+      # `browser-previewpages` holds the preview's page count to the PDF the
+      # release binary prints, so this job builds that binary too.
+      - name: Build the release engine
+        working-directory: ./ksav/engine
+        env:
+          CARGO_PROFILE_RELEASE_LTO: "false"
+        run: cargo build --release
       - name: Drive the offline bundle in a browser
         working-directory: ./ksav
         env:

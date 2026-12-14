@@ -29,7 +29,10 @@
 //      paragraph inside the note: a blank line between the note's brackets,
 //      one note, one bullet (UAT 9: "no way to make a new paragraph in a
 //      footnote"; the key is `note.paraInNote`'s `Mod-Enter`);
-//   8. nothing threw.
+//   8. a paste goes in at the caret once and over a selection (the editor
+//      holds one caret: no `allowMultipleSelections`);
+//      one undo takes it away; the ribbon's paste button reads the clipboard;
+//   9. nothing threw.
 //
 // # mutants: verified 2026-12-14 —
 //
@@ -40,6 +43,9 @@
 //   second lock on the same door.
 //   `bindings.ts`: `note.paraInNote` loses `Mod-Enter`
 //   (`typing-ctrl-enter-unbound-in-a-note`): check 7 goes red.
+//   `actionsurface.ts`: the paste button inserts the clipboard even after
+//   the editor took the event (`typing-paste-button-pastes-twice`, killed):
+//   check 8's button case goes red.
 
 import { judge } from "./expected.mjs";
 import { openApp } from "../pageserve.mjs";
@@ -157,6 +163,47 @@ try {
       shape.test(d) && count(d, "#הערה[") === 1 && count(d, "פריט") === bullets,
       JSON.stringify(d),
     );
+  }
+
+  // 8. Paste: the clipboard's text goes where the caret is, once.
+  const paste = (text) =>
+    page.evaluate((text) => {
+      const view = document.querySelector("[data-pane] .cm-content").cmView.rootView.view;
+      const data = new DataTransfer();
+      data.setData("text/plain", text);
+      view.contentDOM.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+    }, text);
+  const CLIP = "מילים חדשות";
+  {
+    await put("ראשון שני", 6);
+    await paste(CLIP);
+    const d = await doc();
+    record("a paste goes in at the caret, once", d === `ראשון ${CLIP}שני`, JSON.stringify(d));
+    await page.keyboard.press("Control+z");
+    const back = await doc();
+    record("…and one undo takes it away", back === "ראשון שני", JSON.stringify(back));
+  }
+  {
+    const text = "לפני ישן אחרי";
+    await put(text, 0);
+    await page.evaluate((r) => {
+      const view = document.querySelector("[data-pane] .cm-content").cmView.rootView.view;
+      view.dispatch({ selection: { anchor: r[0], head: r[1] } });
+    }, [text.indexOf("ישן"), text.indexOf("ישן") + 3]);
+    await paste(CLIP);
+    const d = await doc();
+    record("a paste over a selection replaces it", d === `לפני ${CLIP} אחרי`, JSON.stringify(d));
+  }
+  {
+    // The ribbon's paste button reads the real clipboard.
+    await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: app.origin });
+    await page.evaluate((t) => navigator.clipboard.writeText(t), CLIP);
+    await put("ראשון שני", 6);
+    const button = page.locator('[data-action="paste"]:visible').first();
+    const clicked = await button.click({ timeout: 3000 }).then(() => true, () => false);
+    await page.waitForTimeout(300);
+    const d = await doc();
+    record("the paste button pastes the clipboard at the caret, once", clicked && d === `ראשון ${CLIP}שני`, clicked ? JSON.stringify(d) : "no visible paste button");
   }
 } catch (e) {
   record("the run finished", false, String(e?.message ?? e).split("\n")[0]);

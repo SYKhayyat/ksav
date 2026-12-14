@@ -245,6 +245,28 @@ export const CHECKS = [
     command: ["node", "test/rules/scroll.mjs"],
     why: "UAT 1, 32 and 33 were all scroll bugs the arithmetic tests (caretfollow, scrollmap) could not see: they stand in two boxes with no compiled preview and no real line heights.",
   },
+  // The preview a writer proofs has the pages the PDF will have, for every
+  // corpus document but biurim-tos (#378) (TEST-STAGES 5 A, C, F).
+  {
+    id: "browser-previewpages",
+    group: "browser",
+    tree: "editor",
+    name: "every corpus document's preview has the PDF's page count",
+    cwd: "app",
+    command: ["node", "test/rules/previewpages.mjs"],
+    why: "The preview is Typst in WebAssembly and the PDF is the binary's Typst; nothing compared the two, so a writer could proof eleven pages and print twelve with every check green.",
+  },
+  // The writer draws none of the markup the model consumed, over the corpus
+  // (TEST-STAGES 3 C).
+  {
+    id: "browser-drawn",
+    group: "browser",
+    tree: "editor",
+    name: "a writer box draws no command name and no escape backslash, in every corpus document",
+    cwd: "app",
+    command: ["node", "test/rules/drawn.mjs"],
+    why: "firstminute looked for drawn escapes in one perek; the hiding rules live in TypeScript beside the scanner, and nothing held them to it over the corpus (#342).",
+  },
   // Nothing a writer needs is off the window or under something else, at five
   // window sizes, with every panel opened in turn (TEST-STAGES 4 E; UAT 11).
   {
@@ -410,6 +432,17 @@ export const CHECKS = [
       "The corpus holds the spellings its writers happened to use; a file that uses another " +
       "one put its note in the body text (#396), and no corpus check could see it.",
   },
+  {
+    id: "editor-docdir",
+    group: "editor",
+    tree: "editor",
+    name: "an imported document opens in the direction of its prose, in every shape and both languages",
+    cwd: "app",
+    command: ["node", "test/rules/docdir.mjs"],
+    why:
+      "The direction guess counted ksav's own Hebrew markup, so an English list or table opened " +
+      "right to left (#404); the corpus's one English document had prose enough to hide it.",
+  },
   // Two scanners, one document: the TypeScript scan and the engine's, held equal
   // over the corpus (#367). It needs the engine binary, so it runs in the job
   // that builds one; anywhere else it says so and exits 0, and `--require` is
@@ -504,6 +537,21 @@ export const CHECKS = [
     why:
       "Every engine test compared one engine with a hand-made fixture, and a minute with a " +
       "real perek found five bugs they had all passed (#353-#357).",
+  },
+  // The printed page's direction, read off the PDF: the short lines of an ltr
+  // document end at the left edge, of an rtl one at the right. Needs the
+  // release binary, which this job's cargo tests have built.
+  {
+    id: "latex-pdfdir",
+    group: "latex",
+    tree: "engine",
+    name: "the PDF is printed in the document's direction",
+    cwd: "app",
+    needs: { built: "engine/target/release/ksav" },
+    command: ["node", "test/rules/pdfdir.mjs"],
+    why:
+      "Every direction check read the HTML or the editor; nothing looked at the printed page, " +
+      "where the Typst prelude sets the direction on its own.",
   },
   {
     id: "engine-wasm",

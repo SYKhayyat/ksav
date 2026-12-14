@@ -2,6 +2,13 @@
 //
 //   node test/mutants.mjs          # every mutant, in order
 //   node test/mutants.mjs grammar  # the ones whose fence id matches
+//   node test/mutants.mjs grammar --apart  # the same, in a copy of the repo
+//
+// `--apart` copies the repository (rsync, without .git, node_modules or the
+// engine's target) to $TMPDIR/ksav-mutants and runs there, so a check can run in
+// the real tree at the same time: a mutant edits `src/` and rebuilds `dist/`,
+// and a check running beside it in place would measure the mutation. Two
+// `--apart` runs still share the one copy and must not overlap.
 //
 // # Why a runner and not a promise
 //
@@ -38,13 +45,40 @@
 // from `TEST-PLAN.md` step 10: a nightly fence is a fence nobody looks at on the
 // day it breaks.
 
-import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync, writeFileSync, renameSync, statSync, utimesSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync, renameSync, statSync, utimesSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { dirOf } from "../tools/paths.mjs";
 
 const HERE = dirOf(import.meta.url);
 const APP = path.resolve(HERE, "..");
+
+if (process.argv.includes("--apart") && !process.env.KSAV_MUTANT_APART) {
+  const root = path.resolve(APP, "../..");
+  const copy = path.join(process.env.TMPDIR || tmpdir(), "ksav-mutants");
+  // --delete leaves the excluded paths alone, so the copy keeps its own
+  // node_modules link and its own engine target between runs.
+  execFileSync("rsync", ["-a", "--delete", "--exclude=/.git", "--exclude=/ksav/app/node_modules",
+    "--exclude=/ksav/engine/target", `${root}/`, `${copy}/`], { stdio: "inherit" });
+  const app = path.join(copy, "ksav/app");
+  if (!existsSync(path.join(app, "node_modules"))) symlinkSync(path.join(APP, "node_modules"), path.join(app, "node_modules"));
+  // The release engine, as a copy: a `build:engine` mutant overwrites the
+  // copy's binary, never the real one.
+  const engine = path.join(root, "ksav/engine/target/release/ksav");
+  if (existsSync(engine)) {
+    const into = path.join(copy, "ksav/engine/target/release");
+    mkdirSync(into, { recursive: true });
+    copyFileSync(engine, path.join(into, "ksav"));
+    const t = statSync(engine);
+    utimesSync(path.join(into, "ksav"), t.atime, t.mtime);
+  }
+  const args = process.argv.slice(2).filter((a) => a !== "--apart");
+  const r = spawnSync(process.execPath, [path.join(app, "test/mutants.mjs"), ...args], {
+    cwd: app, stdio: "inherit", env: { ...process.env, KSAV_MUTANT_APART: copy },
+  });
+  process.exit(r.status ?? 1);
+}
 
 /**
  * The mutants.
@@ -265,6 +299,22 @@ const MUTANTS = [
     red: /✗ spellings/u,
     steps: [{ replace: "src/org.ts", from: ".replace(/\\[fn:([^\\]:]+)\\]/g, (_m, label: string) => {", to: ".replace(/\\[fn:([0-9]+)\\]/g, (_m, label: string) => {" }],
   },  {
+    id: "docdir-hebrew-unless-latin-is-a-hundred-to-one",
+    fence: "docdir",
+    why: "the guess leans so far to Hebrew that only a document with a hundred Latin letters for each Hebrew one opens LTR: the English corpus documents carry thousands of markup letters, so they open RTL",
+    run: ["node", "test/rules/docdir.mjs"],
+    red: /✗ docdir/u,
+    steps: [{ replace: "src/interchange.ts", from: "return hebrew >= latin;", to: "return hebrew >= latin / 100;" }],
+  },
+  {
+    id: "docdir-markup-uncounted",
+    fence: "docdir",
+    why: "the fix for #404, faked: command names and argument keys do not vote. The eight #404 entries then pass, and a listed entry that passes is red",
+    run: ["node", "test/rules/docdir.mjs"],
+    red: /passes, but #404/u,
+    steps: [{ replace: "src/interchange.ts", from: "  for (const ch of text) {", to: "  for (const ch of text.replace(/#?[\\u0590-\\u05ff_]+\\d*(?=[[(])|[\\u0590-\\u05ff_]+:/gu, \"\")) {" }],
+  },
+  {
     id: "messagekeys-refusal-misspelt",
     fence: "messagekeys",
     why: "a list command refused outside a list names its reason with a key no dictionary has, and the writer reads `why.notIn.lst` in the status line: `t(why)` has no literal for i18nkeys to check",
@@ -298,6 +348,16 @@ const MUTANTS = [
     steps: [{ replace: "src/bindings.ts", from: '"note.paraInNote": "Mod-Enter",', to: '"note.paraInNote": "Mod-Alt-Shift-F11",' }],
   },
   {
+    id: "typing-paste-button-pastes-twice",
+    fence: "typing",
+    why: "The paste button inserts the clipboard itself even when the editor already took the paste event, so a writer gets the text twice; nothing below the window presses the button",
+    run: ["node", "test/rules/typing.mjs"],
+    red: /✗ typing · the paste button/u,
+    needs: ["KSAV_CHROMIUM"],
+    rebuild: "build:wasm",
+    steps: [{ replace: "src/actionsurface.ts", from: "if (view.contentDOM.dispatchEvent(ev)) view.dispatch", to: "if (view.contentDOM.dispatchEvent(ev) || true) view.dispatch" }],
+  },
+  {
     id: "arrangement-drag-forgotten-on-reload",
     fence: "arrangement",
     why: "A stored split comes back at half and half whatever the writer dragged it to: the boxes and what they show survive, only the splitter does not, which is the one part previewboot.test.mjs never moves",
@@ -316,6 +376,67 @@ const MUTANTS = [
     needs: ["KSAV_CHROMIUM"],
     rebuild: "build:wasm",
     steps: [{ replace: "src/styles.css", from: "height: 100vh; width: 300px; z-index: var(--z-drawer);", to: "height: 100vh; width: 300px; z-index: -1;" }],
+  },
+  {
+    id: "previewpages-pdf-page-dropped",
+    fence: "previewpages",
+    why: "The PDF has one page fewer than the preview a writer proofed: every document longer than a page goes red on its count",
+    run: ["node", "test/rules/previewpages.mjs", "synth-long-note"],
+    red: /✗ previewpages ·.*page count/u,
+    needs: ["KSAV_CHROMIUM"],
+    steps: [{ replace: "test/rules/pdf.mjs", from: "  walk(dictOf(root).Pages, null);\n  return pages;", to: "  walk(dictOf(root).Pages, null);\n  return pages.slice(0, -1);" }],
+  },
+  {
+    id: "pdfdir-ltr-typeset-rtl",
+    fence: "pdfdir",
+    why: "The Typst prelude ignores the document's direction, so an English document is printed right to left: its short lines end at the right edge",
+    run: ["node", "test/rules/pdfdir.mjs", "in English"],
+    red: /✗ pdfdir · .* in English runs ltr/u,
+    rebuild: "build:engine",
+    steps: [{ replace: "../engine/src/lang/prelude.rs", from: 'let dir = if cfg.dir == "ltr" { "ltr" } else { "rtl" };', to: 'let dir = if cfg.dir == "ltr" { "rtl" } else { "rtl" };' }],
+  },
+  {
+    id: "drawn-command-name-shown",
+    fence: "drawn",
+    why: "Prose mode hides a command's brackets but leaves its `#name` drawn, the family of #342: the writer reads markup on every line",
+    // synth-mixed-rtl-ltr: its `#נטוי` and `#ציטוט` sit in drawn prose. A
+    // chabura import shows notes as chips and no heading line, so nothing in it
+    // reaches this path.
+    run: ["node", "test/rules/drawn.mjs", "synth-mixed-rtl-ltr"],
+    red: /✗ drawn · synth-mixed-rtl-ltr · draws no command name/u,
+    needs: ["KSAV_CHROMIUM"],
+    rebuild: "build:wasm",
+    steps: [{ replace: "src/ksav-lang.ts", from: "    ranges.push({ from: s.from, to: body.from, deco: hide, side: -1 });", to: "    ranges.push({ from: s.nameTo, to: body.from, deco: hide, side: -1 });" }],
+  },
+  {
+    id: "drawn-note-drawn-raw",
+    fence: "drawn",
+    why: "A note is drawn as its markup and body, not as a chip: the writer reads `#הערה[…]` in the sentence",
+    run: ["node", "test/rules/drawn.mjs", "synth-note-in-note"],
+    red: /✗ drawn · synth-note-in-note · every note is one chip/u,
+    needs: ["KSAV_CHROMIUM"],
+    rebuild: "build:wasm",
+    steps: [{ replace: "src/ksav-lang.ts", from: "      if (!touchedAt(s.from, s.to) && !opened(s.from, s.to)) {", to: "      if (false) {" }],
+  },
+  {
+    id: "drawn-italic-drawn-bold",
+    fence: "drawn",
+    why: "Prose mode gives italics the bold class: the writer sees one style where the page prints another",
+    run: ["node", "test/rules/drawn.mjs", "synth-mixed-rtl-ltr"],
+    red: /✗ drawn · synth-mixed-rtl-ltr · styled text drawn in its class/u,
+    needs: ["KSAV_CHROMIUM"],
+    rebuild: "build:wasm",
+    steps: [{ replace: "src/ksav-lang.ts", from: '  נטוי: "pm-italic",', to: '  נטוי: "pm-bold",' }],
+  },
+  {
+    id: "covered-english-frame-laid-out-rtl",
+    fence: "covered",
+    why: "The interface's direction ignores the interface's language, so an English writer gets a frame laid out right to left (TEST-STAGES 4 G): the English half must go red",
+    run: ["node", "test/rules/covered.mjs"],
+    red: /✗ covered · in English · the frame is laid out ltr/u,
+    needs: ["KSAV_CHROMIUM"],
+    rebuild: "build:wasm",
+    steps: [{ replace: "src/direction.ts", from: '  return rtlUi ? "rtl" : "ltr";', to: '  return rtlUi ? "rtl" : "rtl";' }],
   },
   {
     id: "covered-drawer-wider-than-the-window",
@@ -352,7 +473,7 @@ const MUTANTS = [
 /** `git status --porcelain` for one path: empty means clean. */
 function dirty(rel) {
   try {
-    return execFileSync("git", ["status", "--porcelain", "--", rel], { cwd: APP, encoding: "utf8" }).trim();
+    return execFileSync("git", ["status", "--porcelain", "--", rel], { cwd: APP, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
   } catch {
     return "";
   }
@@ -463,7 +584,7 @@ function namesFence(output, mutant) {
   return pattern.test(output);
 }
 
-const only = process.argv[2];
+const only = process.argv.slice(2).find((a) => a !== "--apart");
 const chosen = only ? MUTANTS.filter((m) => m.id.includes(only) || m.fence.includes(only)) : MUTANTS;
 
 let killed = 0;

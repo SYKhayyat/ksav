@@ -746,7 +746,7 @@ One is Emacs inside Ksav; this is Ksav inside Emacs.
 - [x] **Licensed** — MIT OR Apache-2.0, with the bundled fonts' OFL/GUST notices
       shipped in the installers *and* rendered in the app. See [Licence](#licence).
 - [x] **CI, running and green** — `ci.yml` runs on every push and is green across
-      all eleven jobs: the typechecker and 16,588 editor assertions across 210 files,
+      all eleven jobs: the typechecker and 16,623 editor assertions across 210 files,
       1347 tests in the engine, formatting and `clippy -D warnings`, the engine
       again on macOS **and on Windows**, a build-and-run check of the browser (wasm)
       engine, the assembled application in a real browser, the Emacs package
@@ -819,14 +819,14 @@ node tools/gate.mjs engine                  # or one part of it
 cd app && npm test -- panels spans          # the inner loop: those files, by substring
 ```
 
-The gate runs 33 checks. A name selects them on either of two axes — the
+The gate runs 35 checks. A name selects them on either of two axes — the
 **kind** of check, which is what CI splits jobs on, or the **tree** the check is
 about:
 
 | name | kind | what it runs |
 |---|---|---|
 | `fmt` | kind | `rustfmt`, over all three Rust trees |
-| `editor` | both | the typechecker, the linter, then 16,588 assertions across 210 files |
+| `editor` | both | the typechecker, the linter, then 16,623 assertions across 210 files |
 | `browser` | both | the same suite where the engine is inside the bundle, so its five browser halves run |
 | `engine` | both | formatting, lints, then 1354 tests across 102 binaries |
 | `shell` | both | the desktop shell: formatting, lints, the path allowlist and the Girsa desk |

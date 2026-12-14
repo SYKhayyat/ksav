@@ -197,6 +197,29 @@ const MUTANTS = [
     steps: [{ replace: "src/files.ts", from: "  a.download = file.name;\n  a.click();\n  setTimeout", to: "  a.download = file.name;\n  setTimeout" }],
   },
   {
+    id: "reload-settings-never-written",
+    fence: "reload",
+    why: "the settings are kept in memory and never written, so every setting a writer changes looks set and is gone on the next start",
+    run: ["node", "test/rules/reload.mjs"],
+    red: /✗ reload/u,
+    needs: ["KSAV_CHROMIUM"],
+    rebuild: "build:wasm",
+    steps: [{ replace: "src/settings.ts", from: "  try {\n    localStorage.setItem(KEY, JSON.stringify(settings));", to: "  try {\n    if (Math.random() < 2) return; localStorage.setItem(KEY, JSON.stringify(settings));" }],
+  },
+  {
+    id: "toggles-chip-on-looks-off",
+    fence: "toggles",
+    why: "a header toggle drawn the same on and off: the writer cannot tell the nikud bar is on, and presses it again. A chip is a `tb-btn` too, so both on-looks go: `.chip.active` alone changes nothing on screen (tried: it survived, rightly)",
+    run: ["node", "test/rules/toggles.mjs"],
+    red: /✗ toggles/u,
+    needs: ["KSAV_CHROMIUM"],
+    rebuild: "build:wasm",
+    steps: [
+      { replace: "src/styles.css", from: ".chip.active { background: var(--accent); color: #fff; border-color: var(--accent); }", to: ".chip.active { }" },
+      { replace: "src/styles.css", from: '.tb-btn[aria-pressed="true"] { background: var(--accent); color: #fff; border-color: var(--accent); }', to: '.tb-btn[aria-pressed="true"] { }' },
+    ],
+  },
+  {
     id: "roundtrip-note-grows-each-trip",
     fence: "roundtrip",
     why: "every Org export puts a backslash in front of a note, and the import escapes it: the words survive (rule 5 drops backslashes), and the note grows on every save and reopen, which is #393's shape",
@@ -237,8 +260,12 @@ function apply(mutant) {
     for (const step of mutant.steps) {
       const file = step.add ?? step.replace ?? step.move ?? step.dropLine;
       if (!file) return { red: false, why: `a step with no file: ${JSON.stringify(step)}` };
-      if (dirty(file)) return { red: false, why: `${file} has uncommitted changes` };
       const abs = path.join(APP, file);
+      // A second step on a file this mutant already changed finds it "dirty"
+      // by its own hand: that is not someone's work to protect. And only the
+      // first, clean copy is saved, or the restore would put back step one.
+      const ours = saved.some(([a]) => a === abs);
+      if (!ours && dirty(file)) return { red: false, why: `${file} has uncommitted changes` };
       if (step.add) {
         if (existsSync(abs)) return { red: false, why: `${file} already exists` };
         writeFileSync(abs, step.content);
@@ -247,7 +274,7 @@ function apply(mutant) {
       }
       if (!existsSync(abs)) return { red: false, why: `${file} does not exist` };
       const before = readFileSync(abs, "utf8");
-      saved.push([abs, before]);
+      if (!ours) saved.push([abs, before]);
       if (step.replace) {
         if (!before.includes(step.from)) return { red: false, why: `${file} does not contain ${JSON.stringify(step.from)}` };
         writeFileSync(abs, before.replace(step.from, step.to));

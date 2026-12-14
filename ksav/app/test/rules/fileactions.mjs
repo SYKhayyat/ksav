@@ -70,8 +70,9 @@ import { judge } from "./expected.mjs";
 import { CORPUS_FOLDER } from "./corpus.mjs";
 import { openApp } from "../pageserve.mjs";
 import { docx } from "../tinydocx.mjs";
+import { dirOf } from "../../tools/paths.mjs";
 
-const APP = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
+const APP = path.resolve(dirOf(import.meta.url), "../..");
 const PEREK = readFileSync(path.join(CORPUS_FOLDER, "siach-shai-shabbos-perek-1.org"));
 const KSAV = "שורה ראשונה של מסמך שנפתח מן הדיסק.\n";
 
@@ -213,7 +214,7 @@ async function reach(page, state) {
         await page.locator('.menu-item[data-action="importOrg"]').first().click({ timeout: 10_000 });
         break;
       } catch (e) {
-        if (tries === 3) throw new Error(`could not reach Import Org to set up the imported state: ${String(e?.message ?? e).split("\n")[0]}`);
+        if (tries === 3) throw new Error(`Import Org stayed out of reach while setting up the imported state: ${String(e?.message ?? e).split("\n")[0]}`);
       }
     }
     await page.waitForFunction(() => (document.getElementById("status")?.textContent ?? "").startsWith("יובא"), null, { timeout: 15_000 });

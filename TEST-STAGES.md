@@ -57,7 +57,7 @@ spelling), not over one hand-made example.
 | 1 input | ½ `browser-fileactions` (#398) | ½ `editor-spellings` (Org; #396) | ½ `editor-roundtrip` (Org only) | ✓ `editor-roundtrip` (rule 7) | **gap** | ✓ corpus | **gap** (keyboard) |
 | 2 understanding | ✓ `editor-generated` | ½ `height_spellings.rs` (heights, the reserve) | ✓ `corpus-scanners`, `boundary` | — | ½ diagnostics | ✓ | **gap** |
 | 3 showing input | ½ explore | **gap** | **gap** (view vs model) | ½ firstminute (#347) | ½ `browser-firstminute` | ½ (one document) | **gap** (caret side) |
-| 4 controls | ½ explore | — | ½ firstminute (#349) | **gap** (#385) | ½ `browser-surfaces` | ½ | **gap** |
+| 4 controls | ½ explore | — | ½ firstminute (#349), `browser-reload` (drawer vs settings, #400) | ✓ `browser-reload` (#400) | ½ `browser-surfaces`, `browser-toggles` | ½ | **gap** |
 | 5 showing output | **gap** | — | **gap** (preview vs PDF) | — | **gap** (scroll) | **gap** | **gap** |
 | 6 files | ½ engine tests | ½ `uatlive` (#388) | ✓ `engine-corpus` | ✓ Org `editor-roundtrip` (#393, #394) | ½ engines (heading sizes) | ✓ (PDF), ½ `editor-exports` (not HTML, Word: #395) | **gap** (HTML, LTR docs: #395) |
 | 7 keeping | **gap** (save as) | — | — | ½ firstminute reload | **gap** | **gap** | — |
@@ -135,8 +135,14 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
 
 ### 4. Showing controls
 
-- **E: on looks different from off.** Every toggle, measured in both states
-  (UAT 3, 6).
+- **E: on looks different from off.** ✓ `browser-toggles`
+  (`test/rules/toggles.mjs`), UAT 3, 6. The header's toggle chips
+  (`[data-chip][aria-pressed]`: record and nikud) are pressed for real, measured,
+  and pressed back: the press flips `aria-pressed`, the two looks differ, and the
+  second press restores the first. The ribbon's toggle buttons (7, on every tab)
+  follow the caret, so their attribute is set and the look measured. 17 checks,
+  all pass. Choices drawn as `.on` (the note presets, the style presets) are not
+  toggles and are not asked yet.
 - **E: nothing is covered.** Every panel and popup opened in turn, in five window
   sizes: its box is not under the preview or off-screen (UAT 11, #360).
 - **E: messages are words.** Every status and error string the app can show is
@@ -144,7 +150,20 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
 - **E: a modal is a dialog.** Every overlay the app opens (the form, the palette,
   the switcher and seven more) is announced as a modal dialog with a name. None is
   today: `overlayPanel` builds a bare `div` (#399).
-- **D:** every control is the same after a reload (#385).
+- **D: every control is the same after a reload.** ✓ `browser-reload`
+  (`test/rules/reload.mjs`): every control in the settings drawer (99 today,
+  found by their `data-setting` names, so a new row is checked without a line
+  changing) is set to a value it did not have, through its own events, and
+  the window is reloaded. Each must take the change and come back with it:
+  264 checks with the 4 C half below, 262 pass. The two that fail are #400: the Escape that closes the
+  drawer also closes the minimap strip, whose close writes the setting off, and
+  the drawer goes on showing it ticked. #385's own path (a preview-only window)
+  has its fence in `previewboot.test.mjs`.
+- **C: the drawer agrees with the settings.** Half of it, in the same file:
+  before the reload every drawer control named after a stored setting must show
+  what `ksav.settings` holds. It caught #400's second fault (a ticked box over
+  `minimap: false`) without being aimed at it. Page setup, which lives in the
+  document, is not asked yet.
 - Panes and tabs: a random walk of split, swap and move keeps one copy of each
   document (UAT 35).
 

@@ -697,6 +697,17 @@ export const EXPECTED = [
     issue: 398,
     why: "the browser refuses the open dialog (SecurityError) and the bare catch in files.ts reads it as a cancel: nothing is said",
   },
+  // ---- reload (TEST-STAGES 4 D) ----
+  {
+    id: "reload · minimap · survives a reload",
+    issue: 400,
+    why: "the strip is escape: true, so the Escape that closes the settings drawer closes it too, and its close writes minimap = false",
+  },
+  {
+    id: "reload · minimap · the drawer agrees with the stored setting",
+    issue: 400,
+    why: "checkRow reads the value once when the row is built, so the strip's close leaves the checkbox ticked over minimap = false",
+  },
 ];
 
 /**

@@ -211,6 +211,29 @@ export const CHECKS = [
     command: ["node", "test/rules/fileactions.mjs"],
     why: "An import that crashed from the menu, an Open that half-read a .org and exports that said nothing were each an action reached from a state no test had put it in.",
   },
+  // Every control in the settings drawer, changed and reloaded: it takes the
+  // change, and the reload brings it back (TEST-STAGES.md 4 D, the rule
+  // behind #385).
+  {
+    id: "browser-reload",
+    group: "browser",
+    tree: "editor",
+    name: "every setting a writer changes is still changed after a reload",
+    cwd: "app",
+    command: ["node", "test/rules/reload.mjs"],
+    why: "A reload came back with no toolbar and the wrong language (#385), and only that one path had a fence: no check asked whether the other settings come back.",
+  },
+  // Every toggle a writer can press, on and off: the two looks differ
+  // (TEST-STAGES.md 4 E, UAT 3 and 6).
+  {
+    id: "browser-toggles",
+    group: "browser",
+    tree: "editor",
+    name: "every toggle looks different on and off",
+    cwd: "app",
+    command: ["node", "test/rules/toggles.mjs"],
+    why: "A chip that was on and drawn as off was pressed again and turned off (UAT 3, 6); aria-pressed told a screen reader, and nothing asked what a sighted writer sees.",
+  },
   // The corpus the rule checks read over: the table in `corpus.mjs`, the page
   // that says what each document is for, and the folder, held to each other in
   // both directions, plus the size budget that keeps the clone quick (#365).

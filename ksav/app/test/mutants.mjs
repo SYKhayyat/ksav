@@ -409,6 +409,16 @@ const MUTANTS = [
     steps: [{ replace: "src/styles.css", from: ".notes-box-head:first-child { border-top: none; margin-top: 0; }", to: ".notes-box-head:first-child { border-top: none; margin-top: 0; font-size: 1.2em; }" }],
   },
   {
+    id: "survives-startup-joins-paragraphs",
+    fence: "survives",
+    why: "The document read back at startup is not the one stored, the family of #347: a reload shows the writer a different text",
+    run: ["node", "test/rules/survives.mjs", "synth-tiny"],
+    red: /✗ survives · synth-tiny · a reload draws the same lines/u,
+    needs: ["KSAV_CHROMIUM"],
+    rebuild: "build:wasm",
+    steps: [{ replace: "src/docs.ts", from: "      if (!index.some((e) => e.id === doc.id)) await rebuildIndex();\n      return doc;", to: "      if (!index.some((e) => e.id === doc.id)) await rebuildIndex();\n      return { ...doc, body: doc.body.replace(/\\n\\n/u, \"\\n\") };" }],
+  },
+  {
     id: "drawn-command-name-shown",
     fence: "drawn",
     why: "Prose mode hides a command's brackets but leaves its `#name` drawn, the family of #342: the writer reads markup on every line",

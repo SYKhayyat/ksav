@@ -56,7 +56,7 @@ spelling), not over one hand-made example.
 |---|---|---|---|---|---|---|---|
 | 1 input | ½ `browser-fileactions` (#398) | ½ `editor-spellings` (Org; #396) | ½ `editor-roundtrip` (Org only) | ✓ `editor-roundtrip` (rule 7) | ½ `browser-typing` (Enter, Ctrl+Enter, brackets, paste) | ✓ corpus | ✓ `keylayout` (letters, digits), `browser-direction` (caret) |
 | 2 understanding | ✓ `editor-generated` | ½ `height_spellings.rs` (heights, the reserve) | ✓ `corpus-scanners`, `boundary` | — | ½ diagnostics | ✓ | ½ `editor-docdir` (#404; the rule is still TypeScript) |
-| 3 showing input | ½ explore | ✓ `browser-drawn` (spellings pass) | ½ `browser-drawn` (#342, #405, #406) | ½ firstminute (#347) | ½ `browser-firstminute` | ✓ `browser-firstlook` (#343, #344, #345, #348) | ✓ `browser-direction` |
+| 3 showing input | ½ explore | ✓ `browser-drawn` (spellings pass) | ½ `browser-drawn` (#342, #405, #406) | ✓ `browser-survives` (#347) | ½ `browser-firstminute` | ✓ `browser-firstlook` (#343, #344, #345, #348) | ✓ `browser-direction` |
 | 4 controls | ½ explore | — | ½ firstminute (#349), `browser-reload` (drawer vs settings, #400) | ✓ `browser-reload` (#400) | ½ `browser-surfaces`, `browser-toggles`, `browser-dialogs` (#399, #401), `browser-covered` | ½ | ✓ `browser-covered` in English |
 | 5 showing output | ✓ `browser-previewpages` (it compiles) | — | ½ `browser-previewpages` (page count, not each note's page) | — | ✓ `browser-scroll` (#402, #403) | ✓ `browser-previewpages` (corpus but biurim-tos, #378) | ✓ `latex-pdfdir` |
 | 6 files | ½ engine tests | ½ `uatlive` (#388) | ✓ `engine-corpus` | ✓ Org `editor-roundtrip` (#393, #394) | ½ engines (heading sizes) | ✓ (PDF), ½ `editor-exports` (not HTML, Word: #395) | **gap** (HTML, LTR docs: #395) |
@@ -165,6 +165,11 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
   - Every writer-box command, Hebrew then English (`COMMAND_EN`, `paramsOf`): styles, notes, breaks, headings 1–6 and `#כותרת(רמה:)`, both lists with their items, a table with its cells.
   - Each pair must draw the same lines: text (digits dropped), `pm-` classes, chips, no `#`.
   - Parameters are sampled (`רמה`, `עמודות`), not all of `PARAM_EN`.
+- **D: a reload draws what the import drew.** ✓ `browser-survives`
+  (`test/rules/survives.mjs`), every corpus document imported into a window that had the start document open.
+  - The word count right after the import equals the count after a reload. Red on all 16 under #347 (`view.setState` runs no update listener).
+  - Every pane's top 40 drawn lines (text, `pm-` classes, chips) are the same after the reload. Passes on all 16.
+  - Mutant: `survives-startup-joins-paragraphs`.
 - **F: what a writer sees first holds in every document.** ✓ `browser-firstlook`
   (`test/rules/firstlook.mjs`): caption sizes, chip gaps, the text holding still as the caret moves, and the body keeping its contrast while the box is typed in.
   - It covers every corpus document, not only the perek. #348 is red on every document with notes (10).

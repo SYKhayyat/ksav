@@ -225,6 +225,17 @@ export const CHECKS = [
     command: ["node", "test/rules/firstlook.mjs"],
     why: "firstminute found a dozen bugs in one document; nothing asked whether the others show them too.",
   },
+  // 3 D: what a document draws after its import is what it draws after a reload.
+  {
+    id: "browser-survives",
+    group: "browser",
+    tree: "editor",
+    name: "a reload draws what the import drew",
+    cwd: "app",
+    needs: WASM_BUNDLE,
+    command: ["node", "test/rules/survives.mjs"],
+    why: "#347: a count left over from the document before was read as this one's until a reload.",
+  },
   {
     id: "browser-fileactions",
     group: "browser",

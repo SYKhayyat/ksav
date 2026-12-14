@@ -423,6 +423,15 @@ export const EXPECTED = [
     issue: 348,
     why: "a keystroke forwarded from the box carries the box's caret into the body (paneview.ts:105), and the body dims outside that note",
   })),
+  // ---- survives (#347) ----
+  ...["avodah-zarah-mishnayos", "biurim-tos", "chabura-aw", "gittin-perek-1", "photography2",
+    "shas-2-tables", "siach-shai-shabbos-perek-1", "sikkum-basar-chalav", "synth-deep-headings",
+    "synth-long-note", "synth-mixed-rtl-ltr", "synth-multiline-note", "synth-nested-lists",
+    "synth-note-in-note", "synth-tiny", "uat"].map((doc) => ({
+    id: `survives · ${doc} · the count after the import is the count after a reload (#347)`,
+    issue: 347,
+    why: "openDoc installs the document with view.setState, which runs no update listener, so updateCounts never runs",
+  })),
   // ---- uatlive (#369) ----
   //
   // UAT.org's complaints asked again of today's code, spelled the way the writer

@@ -86,13 +86,11 @@ export const EXPECTED = [
   },
   // ---- scanners (#367) ----
   //
-  // Six of seven facts agree on all fifteen documents; one document disagrees on
-  // one of them, which is why the comparison is worth its minute.
-  {
-    id: "scanners · biurim-tos · the delimiters agree",
-    issue: 384,
-    why: "the engine records 49 fewer openings than the TypeScript: the first is a `(` in prose at 84148",
-  },
+  // Seven facts agree on all fifteen documents as of #384. The entry that used
+  // to sit here is the reason the comparison is worth its minute: the engine
+  // reported 49 fewer openings on biurim-tos, because it took both halves of
+  // the delimiter list from the recovery pass while the `frames` beside it came
+  // from the strict one. See `scan.rs::openers_are_strict_and_closers_are_recovery`.
   // ---- engines, after the corpus grew to fourteen (#365, #370) ----
   //
   // The first run over the new documents found 42 breaks; each is one of six

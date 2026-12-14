@@ -468,7 +468,7 @@ starts, and each names the fence it lands.
 |---|---|---|
 | 1 (#365) | `editor-corpus` | 14 documents, 1.2 MB of a 2 MB budget, a row each |
 | 2 (#366) | `editor-roundtrip` | #374–#377 |
-| 3 (#367) | `editor-scanners` | six of seven facts agree on all 15 documents; the seventh is #384 |
+| 3 (#367) | `editor-scanners` | six of seven facts agreed on all 15 documents, and the seventh (#384) was the engine taking both halves of the delimiter list from the recovery pass while its `frames` came from the strict one — fixed, so all seven agree |
 | 4 (#368) | `boundary` + `grammar` | 82 modules read the grammar, 5 are debt, 1 has no service |
 | 5 (#369) | `editor-uat` | 34 complaints; 8 carried by an issue, 25 nobody watching |
 | 9 (#371) | `editor-mutants` | the offering-list mutant survived until its names were real |

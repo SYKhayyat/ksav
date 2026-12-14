@@ -189,16 +189,21 @@ fn utf16_offsets(text: &str, strict: &mut Facts, recovery: Option<&mut Facts>) -
         offsets.push(&mut frame.open);
         offsets.push(&mut frame.close);
     }
-    let delims = if let Some(recovery) = recovery {
+    // #384: the reply's openers now come from `strict.delims` and its closers
+    // from `recovery.delims`, so both lists carry offsets that have to be
+    // converted. Converting only the recovery ones left every opener reported in
+    // **bytes** beside closers reported in UTF-16 — a five-character shift on the
+    // first Hebrew heading — which `scanners.mjs` caught on three documents.
+    if let Some(recovery) = recovery {
         for range in &mut recovery.comments {
             offsets.push(&mut range.from);
             offsets.push(&mut range.to);
         }
-        &mut recovery.delims
-    } else {
-        &mut strict.delims
-    };
-    for delimiter in delims {
+        for delimiter in &mut recovery.delims {
+            offsets.push(&mut delimiter.pos);
+        }
+    }
+    for delimiter in &mut strict.delims {
         offsets.push(&mut delimiter.pos);
     }
     convert_utf16_offsets(text, offsets)
@@ -551,9 +556,43 @@ fn scan_text(text: &str) -> Value {
     let text_length = utf16_offsets(text, &mut strict, recovery.as_mut());
     let recovery = recovery.as_ref().unwrap_or(&strict);
 
-    let delims: Vec<Value> = recovery
-        .delims
-        .iter()
+    // #384: openers from the strict pass, closers from the recovery one.
+    //
+    // `spans.ts` reports exactly that split, and the reason is that the lint
+    // reads `frames` — which are strict — together with this list. Taking both
+    // halves from the recovery pass made the two fields contradict each other:
+    // on biurim-tos the recovery pass, mis-tracked into code, called a run of
+    // prose quotes a string and swallowed 1,254 characters, so this list lost
+    // 49 brackets that the `frames` next to it still had. The user-visible
+    // shape of that is a writer's parenthesis the editor never pairs.
+    //
+    // `frames` are strict because they describe the document as written; the
+    // closers are recovery because they are what the bracket lint matches
+    // against. A position is an opener or a closer according to its character
+    // alone, so the two halves cannot collide and a merge by position is exact.
+    let mut merged: Vec<&Delimiter> = Vec::with_capacity(strict.delims.len());
+    let mut openers = strict.delims.iter().filter(|d| d.opener).peekable();
+    let mut closers = recovery.delims.iter().filter(|d| !d.opener).peekable();
+    loop {
+        let next = match (openers.peek(), closers.peek()) {
+            (Some(o), Some(c)) => {
+                if o.pos <= c.pos {
+                    openers.next()
+                } else {
+                    closers.next()
+                }
+            }
+            (Some(_), None) => openers.next(),
+            (None, Some(_)) => closers.next(),
+            (None, None) => break,
+        };
+        if let Some(delimiter) = next {
+            merged.push(delimiter);
+        }
+    }
+
+    let delims: Vec<Value> = merged
+        .into_iter()
         .map(|delimiter| {
             json!({
                 "pos": delimiter.pos,
@@ -662,6 +701,46 @@ mod tests {
         );
     }
 
+    /// #384: on an unbalanced document the openers come from the strict pass
+    /// and the closers from the recovery one — the split `spans.ts` reports and
+    /// `scan-oracle.json` pins. Taking both halves from recovery let a
+    /// mis-tracked recovery pass swallow a stretch as a string and then deny
+    /// brackets that the `frames` in the same answer still had.
+    #[test]
+    fn openers_are_strict_and_closers_are_recovery() {
+        // `#` `(` `(` `]` `)` `"` `(` — the `]` answers no `[`, so recovery pops
+        // one frame and, left to itself, ends up in code, where the `"` opens a
+        // string over the last `(`. The strict pass, with the brackets still
+        // open, is in code there too — the two passes disagree, and the answer
+        // has to say which one the openers come from.
+        let value = response("#((])\"(");
+        let delims: Vec<(u64, &str, bool)> = value["delims"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| {
+                (
+                    d["pos"].as_u64().unwrap(),
+                    d["ch"].as_str().unwrap(),
+                    d["opener"].as_bool().unwrap(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            delims,
+            vec![
+                (1, "(", true),
+                (2, "(", true),
+                (3, "]", false),
+                (4, ")", false),
+            ],
+            "no opener may be reported for a bracket the recovery pass never saw"
+        );
+        // The strict pass's own reading of that `"`, so the test shows the two
+        // fields agree on where the text stopped being code.
+        assert_eq!(value["strings"][0]["from"], 6);
+    }
+
     #[test]
     fn utf16_offsets_cover_hebrew_astral_text_and_lengths() {
         let value = response("אב😀#f[ג]");
@@ -717,7 +796,10 @@ mod tests {
     }
 
     #[test]
-    fn malformed_closer_uses_recovery_delims_but_strict_facts() {
+    // The name says the split exactly as #384 settled it: a malformed closer is
+    // the recovery pass's to report, the frames and openers beside it are the
+    // strict pass's, and the two halves are merged into one ascending list.
+    fn malformed_closer_keeps_recovery_closers_and_strict_frames() {
         let value = response("#f(] #g[x]");
         let rows = value["delims"].as_array().unwrap();
         assert_eq!(rows[1]["ch"], "]");

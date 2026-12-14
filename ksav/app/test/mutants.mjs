@@ -39,7 +39,7 @@
 // day it breaks.
 
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, rmSync, writeFileSync, renameSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync, renameSync, statSync, utimesSync } from "node:fs";
 import path from "node:path";
 import { dirOf } from "../tools/paths.mjs";
 
@@ -220,6 +220,36 @@ const MUTANTS = [
     ],
   },
   {
+    id: "dialogs-palette-leaves-focus-behind",
+    fence: "dialogs",
+    why: "the palette opens with the caret still in the document: what the writer types to find a command goes into the text behind the box (#401's shape, on the one modal that is right today)",
+    run: ["node", "test/rules/dialogs.mjs"],
+    red: /✗ dialogs:/u,
+    needs: ["KSAV_CHROMIUM"],
+    rebuild: "build:wasm",
+    steps: [{ replace: "src/main.ts", from: "      // with the caret still in the document is a command palette nobody uses.\n      input.focus();", to: "      // with the caret still in the document is a command palette nobody uses." }],
+  },
+  {
+    id: "direction-everything-is-hebrew",
+    fence: "direction",
+    why: "an imported document's direction is not read off its text: everything is declared Hebrew, and an English document opens right to left (UAT 30)",
+    run: ["node", "test/rules/direction.mjs"],
+    red: /✗ direction:/u,
+    needs: ["KSAV_CHROMIUM"],
+    rebuild: "build:wasm",
+    steps: [{ replace: "src/interchange.ts", from: "  return hebrew >= latin;", to: "  return hebrew >= latin || true;" }],
+  },
+  {
+    id: "keeping-edits-never-stored",
+    fence: "keeping",
+    why: "the library keeps a document as it was first written and drops every later write: the import survives a reload, and everything typed after it is gone",
+    run: ["node", "test/rules/keeping.mjs", "synth-tiny"],
+    red: /✗ keeping/u,
+    needs: ["KSAV_CHROMIUM"],
+    rebuild: "build:wasm",
+    steps: [{ replace: "src/docs.ts", from: "  await store.put(DOCS, saved.id, { ...saved, assets: thin });", to: "  if (existing && Math.random() < 2) return;\n  await store.put(DOCS, saved.id, { ...saved, assets: thin });" }],
+  },
+  {
     id: "roundtrip-note-grows-each-trip",
     fence: "roundtrip",
     why: "every Org export puts a backslash in front of a note, and the import escapes it: the words survive (rule 5 drops backslashes), and the note grows on every save and reopen, which is #393's shape",
@@ -234,6 +264,88 @@ const MUTANTS = [
     run: ["node", "test/rules/spellings.mjs"],
     red: /✗ spellings/u,
     steps: [{ replace: "src/org.ts", from: ".replace(/\\[fn:([^\\]:]+)\\]/g, (_m, label: string) => {", to: ".replace(/\\[fn:([0-9]+)\\]/g, (_m, label: string) => {" }],
+  },  {
+    id: "messagekeys-refusal-misspelt",
+    fence: "messagekeys",
+    why: "a list command refused outside a list names its reason with a key no dictionary has, and the writer reads `why.notIn.lst` in the status line: `t(why)` has no literal for i18nkeys to check",
+    run: ["node", "test/run.mjs", "messagekeys"],
+    steps: [{ replace: "src/structure.ts", from: 'why: "why.notIn.list"', to: 'why: "why.notIn.lst"' }],
+  },
+  {
+    id: "messagekeys-style-error-misspelt",
+    fence: "messagekeys",
+    why: "naming a style after one that exists answers with the raw key `styleNameTakn` instead of a sentence",
+    run: ["node", "test/run.mjs", "messagekeys"],
+    steps: [{ replace: "src/styles.ts", from: 'return "styleNameTaken"', to: 'return "styleNameTakn"' }],
+  },  {
+    id: "typing-enter-splits-inside-a-note",
+    fence: "typing",
+    why: "canSplitItem says yes inside a note in a bullet, so Enter adds `פריט[]` to the bottom of the list and moves the caret there, which is UAT 10 as the writer reported it, while lists.test.mjs's module checks of itemAt stay green",
+    run: ["node", "test/rules/typing.mjs"],
+    red: /✗ typing:/u,
+    needs: ["KSAV_CHROMIUM"],
+    rebuild: "build:wasm",
+    steps: [{ replace: "src/lists.ts", from: "  if (itemAt(list, pos, doc)) return true;\n  return itemAt(list, pos) === null;", to: "  if (itemAt(list, pos, doc)) return true;\n  return itemAt(list, pos) === null || pos >= 0;" }],
+  },
+  {
+    id: "typing-ctrl-enter-unbound-in-a-note",
+    fence: "typing",
+    why: "Ctrl+Enter inside a note no longer reaches note.paraInNote, so a footnote cannot hold a second paragraph (UAT 9), while notes.test.mjs's module checks of paraInNote stay green",
+    run: ["node", "test/rules/typing.mjs"],
+    red: /✗ typing:/u,
+    needs: ["KSAV_CHROMIUM"],
+    rebuild: "build:wasm",
+    steps: [{ replace: "src/bindings.ts", from: '"note.paraInNote": "Mod-Enter",', to: '"note.paraInNote": "Mod-Alt-Shift-F11",' }],
+  },
+  {
+    id: "arrangement-drag-forgotten-on-reload",
+    fence: "arrangement",
+    why: "A stored split comes back at half and half whatever the writer dragged it to: the boxes and what they show survive, only the splitter does not, which is the one part previewboot.test.mjs never moves",
+    run: ["node", "test/rules/arrangement.mjs"],
+    red: /✗ arrangement:/u,
+    needs: ["KSAV_CHROMIUM"],
+    rebuild: "build:wasm",
+    steps: [{ replace: "src/panes.ts", from: "      ? { ...n, a: relink(n.a), b: relink(n.b) }", to: "      ? { ...n, frac: 0.5, a: relink(n.a), b: relink(n.b) }" }],
+  },
+  {
+    id: "covered-drawer-under-the-panes",
+    fence: "covered",
+    why: "The drawers lose their layer and open under the editor and the pages: on the window, and no use to a writer (UAT 11's shape, for every drawer at once)",
+    run: ["node", "test/rules/covered.mjs"],
+    red: /✗ covered:/u,
+    needs: ["KSAV_CHROMIUM"],
+    rebuild: "build:wasm",
+    steps: [{ replace: "src/styles.css", from: "height: 100vh; width: 300px; z-index: var(--z-drawer);", to: "height: 100vh; width: 300px; z-index: -1;" }],
+  },
+  {
+    id: "covered-drawer-wider-than-the-window",
+    fence: "covered",
+    why: "A drawer as wide as a desktop runs off the edge of a smaller window (#360's shape): every size but the widest must go red",
+    run: ["node", "test/rules/covered.mjs"],
+    red: /✗ covered:/u,
+    needs: ["KSAV_CHROMIUM"],
+    rebuild: "build:wasm",
+    steps: [{ replace: "src/styles.css", from: "height: 100vh; width: 300px; z-index", to: "height: 100vh; width: 1700px; z-index" }],
+  },
+  {
+    id: "scroll-bottom-not-clamped",
+    fence: "scroll",
+    why: "The source at its last line no longer counts as the bottom, so the preview is mapped there by proportion and stops short of its last page (UAT 32). Breaking only the follow's clamp in syncLinkedScroll survives, and rightly: the settle clamps the same end again, and both ask endOfScroller",
+    run: ["node", "test/rules/scroll.mjs"],
+    red: /✗ scroll:/u,
+    needs: ["KSAV_CHROMIUM"],
+    rebuild: "build:wasm",
+    steps: [{ replace: "src/scrollmap.ts", from: "  if (top >= max - slack) return \"bottom\";", to: "  if (top >= max + slack) return \"bottom\";" }],
+  },
+  {
+    id: "scroll-caret-follow-never-runs",
+    fence: "scroll",
+    why: "The preview no longer follows the caret at all: caretfollow.test.mjs computes the target with no app around it and stays green",
+    run: ["node", "test/rules/scroll.mjs"],
+    red: /✗ scroll:/u,
+    needs: ["KSAV_CHROMIUM"],
+    rebuild: "build:wasm",
+    steps: [{ replace: "src/panescroll.ts", from: "  if (settings.followCaret === false) return;\n  clearTimeout(caretFollowTimer);", to: "  if (settings.followCaret === false || performance.now() >= 0) return;\n  clearTimeout(caretFollowTimer);" }],
   },
 ];
 
@@ -274,7 +386,7 @@ function apply(mutant) {
       }
       if (!existsSync(abs)) return { red: false, why: `${file} does not exist` };
       const before = readFileSync(abs, "utf8");
-      if (!ours) saved.push([abs, before]);
+      if (!ours) saved.push([abs, before, statSync(abs)]);
       if (step.replace) {
         if (!before.includes(step.from)) return { red: false, why: `${file} does not contain ${JSON.stringify(step.from)}` };
         writeFileSync(abs, before.replace(step.from, step.to));
@@ -309,7 +421,15 @@ function apply(mutant) {
     }
     return { red, output };
   } finally {
-    for (const [abs, before] of saved) writeFileSync(abs, before);
+    // The bytes and the **times**. A mutant whose fence is a node test does not
+    // rebuild, and a source file written back with today's time is newer than
+    // the bundle: the next browser fence refuses "a stale build" over a file
+    // whose content never changed. Found when the full suite after the
+    // `messagekeys` mutants threw eleven times over `styles.ts`.
+    for (const [abs, before, stat] of saved) {
+      writeFileSync(abs, before);
+      utimesSync(abs, stat.atime, stat.mtime);
+    }
     // Restoring the source makes it newer than the bundle the mutant built into
     // it, and every browser fence refuses to measure a stale build — so a run
     // that rebuilt once and stopped would leave eleven files throwing

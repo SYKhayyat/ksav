@@ -223,6 +223,39 @@ export const CHECKS = [
     command: ["node", "test/rules/reload.mjs"],
     why: "A reload came back with no toolbar and the wrong language (#385), and only that one path had a fence: no check asked whether the other settings come back.",
   },
+  // The window a writer arranged — boxes, what each shows, where the splitter
+  // was dragged — is the window they get back (TEST-STAGES 7 D, 7 E).
+  {
+    id: "browser-arrangement",
+    group: "browser",
+    tree: "editor",
+    name: "a split, dragged window comes back the same after a reload",
+    cwd: "app",
+    command: ["node", "test/rules/arrangement.mjs"],
+    why: "browser-reload holds the drawer's settings and browser-keeping the text; nothing asked whether the window's boxes and splitters come back, and previewboot.test.mjs holds only a tree it was given.",
+  },
+  // The preview follows the caret and the scroll the agreed way, in the running
+  // app with a compiled preview (TEST-STAGES 5 E; UAT 1, 32, 33).
+  {
+    id: "browser-scroll",
+    group: "browser",
+    tree: "editor",
+    name: "the preview follows the caret and the scroll without jumping",
+    cwd: "app",
+    command: ["node", "test/rules/scroll.mjs"],
+    why: "UAT 1, 32 and 33 were all scroll bugs the arithmetic tests (caretfollow, scrollmap) could not see: they stand in two boxes with no compiled preview and no real line heights.",
+  },
+  // Nothing a writer needs is off the window or under something else, at five
+  // window sizes, with every panel opened in turn (TEST-STAGES 4 E; UAT 11).
+  {
+    id: "browser-covered",
+    group: "browser",
+    tree: "editor",
+    name: "every control and every panel is on the window and on top, at five sizes",
+    cwd: "app",
+    command: ["node", "test/rules/covered.mjs"],
+    why: "UAT 11 (#124) was a control under another and #360 a bar off the edge of a narrow window; each was fixed where it was found, and no check asked the question at every size and for every panel.",
+  },
   // Every toggle a writer can press, on and off: the two looks differ
   // (TEST-STAGES.md 4 E, UAT 3 and 6).
   {
@@ -233,6 +266,49 @@ export const CHECKS = [
     cwd: "app",
     command: ["node", "test/rules/toggles.mjs"],
     why: "A chip that was on and drawn as off was pressed again and turned off (UAT 3, 6); aria-pressed told a screen reader, and nothing asked what a sighted writer sees.",
+  },
+  // A box that shuts the page says so, and holds the keyboard (TEST-STAGES 4 E,
+  // #399, #401).
+  {
+    id: "browser-dialogs",
+    group: "browser",
+    tree: "editor",
+    name: "every modal is a named dialog and takes the keyboard",
+    cwd: "app",
+    command: ["node", "test/rules/dialogs.mjs"],
+    why: "Every overlay was a bare div: no dialog announced, and in three of them the keyboard stayed in the document, so typing went under the box (#399, #401). Nothing opened them to ask.",
+  },
+  // The document is still there afterwards: a reload, a killed tab, Save As
+  // and Open, over the corpus (TEST-STAGES 7 A, 7 D).
+  {
+    id: "browser-keeping",
+    group: "browser",
+    tree: "editor",
+    name: "a reload, a crash and Save As keep the text",
+    cwd: "app",
+    command: ["node", "test/rules/keeping.mjs"],
+    why: "Every other browser check asks what the window does with a document; none asked whether it was still there afterwards, which is the writer's first fear.",
+  },
+  // An English document reads left to right, a Hebrew one right to left, in
+  // the source and the preview, and the caret and the alignment row follow
+  // (TEST-STAGES 3 G; UAT 8, 30, 31).
+  {
+    id: "browser-direction",
+    group: "browser",
+    tree: "editor",
+    name: "an English document opens left to right",
+    cwd: "app",
+    command: ["node", "test/rules/direction.mjs"],
+    why: "Every other browser check opens Hebrew; the first English document a writer opened came up right to left (UAT 30) and nothing asked.",
+  },
+  {
+    id: "browser-typing",
+    group: "browser",
+    tree: "editor",
+    name: "Enter and brackets do what they show, pressed in the app",
+    cwd: "app",
+    command: ["node", "test/rules/typing.mjs"],
+    why: "UAT 10's fix was right in lists.ts and the app still wrote פריט on Enter inside a note: the unit tests call the module, and only a pressed key shows whether the key reaches it.",
   },
   // The corpus the rule checks read over: the table in `corpus.mjs`, the page
   // that says what each document is for, and the folder, held to each other in

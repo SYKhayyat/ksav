@@ -54,13 +54,13 @@ spelling), not over one hand-made example.
 
 | stage | A breaks | B spellings | C two answers | D survives | E can see | F real docs | G direction |
 |---|---|---|---|---|---|---|---|
-| 1 input | ½ `browser-fileactions` (#398) | ½ `editor-spellings` (Org; #396) | ½ `editor-roundtrip` (Org only) | ✓ `editor-roundtrip` (rule 7) | **gap** | ✓ corpus | **gap** (keyboard) |
+| 1 input | ½ `browser-fileactions` (#398) | ½ `editor-spellings` (Org; #396) | ½ `editor-roundtrip` (Org only) | ✓ `editor-roundtrip` (rule 7) | ½ `browser-typing` (Enter, Ctrl+Enter, brackets) | ✓ corpus | ✓ `keylayout` (letters, digits), `browser-direction` (caret) |
 | 2 understanding | ✓ `editor-generated` | ½ `height_spellings.rs` (heights, the reserve) | ✓ `corpus-scanners`, `boundary` | — | ½ diagnostics | ✓ | **gap** |
-| 3 showing input | ½ explore | **gap** | **gap** (view vs model) | ½ firstminute (#347) | ½ `browser-firstminute` | ½ (one document) | **gap** (caret side) |
-| 4 controls | ½ explore | — | ½ firstminute (#349), `browser-reload` (drawer vs settings, #400) | ✓ `browser-reload` (#400) | ½ `browser-surfaces`, `browser-toggles` | ½ | **gap** |
-| 5 showing output | **gap** | — | **gap** (preview vs PDF) | — | **gap** (scroll) | **gap** | **gap** |
+| 3 showing input | ½ explore | **gap** | **gap** (view vs model) | ½ firstminute (#347) | ½ `browser-firstminute` | ½ (one document) | ✓ `browser-direction` |
+| 4 controls | ½ explore | — | ½ firstminute (#349), `browser-reload` (drawer vs settings, #400) | ✓ `browser-reload` (#400) | ½ `browser-surfaces`, `browser-toggles`, `browser-dialogs` (#399, #401), `browser-covered` | ½ | **gap** |
+| 5 showing output | **gap** | — | **gap** (preview vs PDF) | — | ✓ `browser-scroll` (#402, #403) | **gap** | **gap** |
 | 6 files | ½ engine tests | ½ `uatlive` (#388) | ✓ `engine-corpus` | ✓ Org `editor-roundtrip` (#393, #394) | ½ engines (heading sizes) | ✓ (PDF), ½ `editor-exports` (not HTML, Word: #395) | **gap** (HTML, LTR docs: #395) |
-| 7 keeping | **gap** (save as) | — | — | ½ firstminute reload | **gap** | **gap** | — |
+| 7 keeping | ✓ `browser-keeping` (a killed tab) | — | — | ✓ `browser-keeping` (text), `browser-reload` (settings), `browser-arrangement` (window) | ½ `browser-arrangement` (boxes, splitters) | ✓ `browser-keeping` (whole corpus) | — |
 
 ## What fills the gaps, by stage
 
@@ -115,11 +115,22 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
   (`test/rules/spellings.mjs`) holds the Org families (note, code, heading). Each
   other spelling must import to exactly what the plain one does. Four Org
   spellings fail today (#396, #364); Markdown and Word spellings are still a gap.
-- **B, G: the key table.** Every command's key, pressed with the Hebrew layout
-  and with the English one, does the same thing (UAT 5, #164).
-- **E: typing does what it shows.** A rule per context: Enter in a paragraph, a
-  list, a note, a note inside a list (UAT 9, 10); every bracket typed alone (UAT
-  12); the caret after typing Hebrew sits to the left of the last letter (UAT 8).
+- **B, G: the key table.** ✓ `keylayout.test.mjs` (in the unit suite, so in
+  the gate): every shipped chord's keydown is put through CodeMirror itself and
+  through the app's own resolver, on QWERTY, QWERTZ, AZERTY, Dvorak and Hebrew,
+  and both must name the same action (UAT 5, #164). Letters and digits only:
+  what punctuation keys and Alt chords report off a US layout is up to the
+  browser and the system, and `bindings.eventToKey` lists the chords that leaves
+  open.
+- **E: typing does what it shows.** ½ `browser-typing`
+  (`test/rules/typing.mjs`): real keys in the running app. Enter in a
+  paragraph, in a bullet, in a note inside a bullet (UAT 10) and in a note in a
+  paragraph; each of `[ ( {` typed alone brings its closer and the closer typed
+  next steps over it; a `]` typed after an open `[` writes one `]` (UAT 12).
+  Ctrl+Enter inside a note, both in a paragraph and in a bullet, starts a new
+  paragraph inside that note (UAT 9; the key is `note.paraInNote`'s
+  `Mod-Enter`). The caret after Hebrew (UAT 8) is covered by
+  `browser-direction`. Still open: paste.
 - **C, D:** Word import round trip over the corpus, as Org has now (#366).
 
 ### 3. Showing the input
@@ -130,8 +141,16 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
   report (#342, #364).
 - **E:** firstminute's checks (gaps, sizes, fading, nothing moves when the caret
   moves) run over every corpus document, not only the perek.
-- **G:** an English document opens LTR, and its caret and alignment buttons
-  follow (UAT 30, 31).
+- **G: an English document opens LTR.** ✓ `browser-direction`
+  (`test/rules/direction.mjs`), UAT 8, 30, 31. An English, a Hebrew and a mixed
+  corpus document, imported through File ▸ Import from Org, open with the source
+  pane and the preview in their own direction, and the caret after a typed word
+  sits past its last letter. The alignment row reads left, centre, right from
+  left to right, and Settings ▸ Direction turns the source pane over. 12 checks,
+  12 pass. Two things it found that were not bugs: `synth-tiny` is mostly Latin
+  letters by count (its title is English), so it opens LTR by the rule; and the
+  preview takes a new document's direction only when that document's first
+  compile lands, showing the previous pages in their own direction until then.
 
 ### 4. Showing controls
 
@@ -143,13 +162,38 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
   follow the caret, so their attribute is set and the look measured. 17 checks,
   all pass. Choices drawn as `.on` (the note presets, the style presets) are not
   toggles and are not asked yet.
-- **E: nothing is covered.** Every panel and popup opened in turn, in five window
-  sizes: its box is not under the preview or off-screen (UAT 11, #360).
-- **E: messages are words.** Every status and error string the app can show is
-  listed. Each names the thing and what to do (UAT 17, #346).
-- **E: a modal is a dialog.** Every overlay the app opens (the form, the palette,
-  the switcher and seven more) is announced as a modal dialog with a name. None is
-  today: `overlayPanel` builds a bare `div` (#399).
+- **E: nothing is covered.** ✓ `covered.mjs` (gate `browser-covered`). At
+  1920×1080, 1440×900, 1280×720, 1024×768 and 800×600, every visible control of
+  the frame (outside the text and the pages) is on the window and is what a
+  click at its middle lands on; then 16 panels, each opened from the palette at
+  every size, are on the window, on top, and none of their own controls is
+  under something else. 22 checks, all pass. What it allows: a control a
+  scrolling box clips, or a row under its own box's sticky head, is a scroll
+  away, not covered; a closed drawer waits off the window by design. Not in it
+  yet: popups that need a place in the text (the spelling menu, the note menu,
+  the hydra) and `find-drawer`, which the palette's `find` does not open.
+- **E: messages are words.** ½. `i18nkeys.test.mjs` checks every literal
+  `t("…")`; `messagekeys.test.mjs` (new) checks the keys that travel as data
+  and reach `t(why)`, `t(answer.reason)`, `tf(r.key)`, `t(bad)`: every `why:`,
+  `reason:`, `refused:` value, every `{ key: "view.…" }` refusal, and what
+  `stateKey`, `styleNameError` and the shell menu return. All of them are in
+  both dictionaries today. The import report's dropped-feature names are
+  English (#346, held by `browser-firstminute`). The engine's own warnings are
+  written in both languages on purpose (`he · en`), so they are not a gap.
+  Still open: an external engine's error line (LaTeX's log) is shown as it
+  comes. UAT 17's copy-a-link message is now `shareNoHost` ("this build has no
+  hosted copy for a link to point at — send the file instead"), which names
+  the thing and what to do.
+- **E: a modal is a dialog.** ✓ `browser-dialogs` (`test/rules/dialogs.mjs`).
+  Each modal an action opens (palette, switcher, arrangements, history, the
+  rename form) is opened by its key or through the palette, and the welcome by
+  a first visit. Focus must be inside the box, in a `role="dialog"` with
+  `aria-modal="true"` and a name. Then every `.overlay` built, open or not, is
+  read for the same three, which covers the four only rare state opens. 58
+  checks, 10 pass. 45 are #399: `overlayPanel` builds a bare `div`. Three are
+  #401, found by this file: the switcher, the arrangements and the history open
+  with the keyboard still in the document, and what the writer types goes in
+  under the box.
 - **D: every control is the same after a reload.** ✓ `browser-reload`
   (`test/rules/reload.mjs`): every control in the settings drawer (99 today,
   found by their `data-setting` names, so a new row is checked without a line
@@ -169,9 +213,23 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
 
 ### 5. Showing the output
 
-- **E: the scroll rule.** The preview moves only when the caret's page leaves
-  the view. It never jumps to the end; it can always reach the top (UAT 1, 32,
-  33). Measured as positions over a scripted walk, not by eye.
+- **E: the scroll rule.** The preview follows the caret, and the source's
+  scroll when the two are linked. The rule (#119, #137,
+  `decisions/2026-11-13-a-correct-settle-is-a-glide.md`):
+  - the caret at the end of a short document does not pin the preview to its
+    bottom (UAT 1);
+  - Select All does not move the preview (UAT 33);
+  - a caret walking down never moves the preview up;
+  - scrolling the source to the top reaches the preview's top, and to the
+    bottom reaches its bottom (UAT 32).
+  Measured as positions over a scripted walk, not by eye. ✓ `browser-scroll`
+  (`test/rules/scroll.mjs`): a source box and a linked preview, seeded into the
+  window, with a real compile. 9 checks, 7 pass. The two that fail are UAT 1
+  and UAT 33, both believed fixed with #119 and both still there:
+  a three-line document with the caret on its last line puts the preview at the
+  bottom of its page (#402: the follow multiplies a printed-character share by
+  the whole paper's height), and Select All puts it on the last page (#403: the
+  follow reads the selection's head).
 - **C:** the preview's pages agree with the exported PDF's (same page count, same
   page for every note).
 
@@ -201,8 +259,21 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
 ### 7. Keeping it
 
 - **D:** save, reload and save as keep the text, the settings and the window
-  arrangement, byte for byte, over the corpus.
-- **A:** a crash mid-edit loses nothing typed (a killed tab is reopened).
+  arrangement, byte for byte, over the corpus. ✓ for the text: `browser-keeping`
+  (`test/rules/keeping.mjs`) imports every corpus document, then reloads, and
+  then Save As and Open, comparing the editor's own text byte for byte each time.
+  The settings are `browser-reload`'s (#400). The window arrangement is
+  `browser-arrangement` (`test/rules/arrangement.mjs`): from a fresh window, a
+  split across and a split down made with the pane head's own buttons, and the
+  first splitter dragged; after a reload, the same boxes must show the same
+  thing, each within 2% of where it was. 10 checks, 10 pass. Tabs are not in
+  it yet.
+- **A:** a crash mid-edit loses nothing typed. ✓ `browser-keeping`: after a
+  typed line and the autosave's pause, the tab's renderer is crashed and a new
+  tab must hold the line. Over the 15 corpus documents: 60 checks, 60 pass.
+  Service workers are blocked in its browser context. The wasm build's worker
+  died with the crashed renderer, and the next tab's navigation then never
+  committed.
 
 ## How we know a check is real
 

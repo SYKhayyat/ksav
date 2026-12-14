@@ -333,8 +333,11 @@ export function nothingIsCopiedBackIn() {
   //     dead, or one the page ships and the shell refuses. Nothing it reads
   //     reaches the bundle; it can only refuse. (`open.rs` reads the page back,
   //     so the same agreement is held from the other side, under `cargo test`.)
+  //   - `mutants.mjs` **writes** a deliberate bug into an engine `.rs` file,
+  //     runs a fence, and restores the file. It reads no value out of the Rust;
+  //     the mutant must make a check red, or the mutant run fails.
   {
-    const allowed = ["facts.mjs", "docfacts.mjs", "wire.test.mjs", "skips.test.mjs", "openlink.test.mjs"];
+    const allowed = ["facts.mjs", "docfacts.mjs", "wire.test.mjs", "skips.test.mjs", "openlink.test.mjs", "mutants.mjs"];
     const guilty = files
       .filter(([f]) => !allowed.includes(path.basename(f)))
       .filter(([, s]) => /\.rs"|\.rs'|\.rs`/.test(s))

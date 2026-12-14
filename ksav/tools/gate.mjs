@@ -213,6 +213,18 @@ export const CHECKS = [
   // typed, an emptied and an imported document, with the File System Access
   // pickers and without them: none may fail, and each must answer with
   // something a writer can see (TEST-STAGES.md 1 A).
+  // The same first-minute measurements, over every corpus document rather than
+  // the one perek: the window each document is derived into, looked at.
+  {
+    id: "browser-firstlook",
+    group: "browser",
+    tree: "editor",
+    name: "what a writer sees first, in every document",
+    cwd: "app",
+    needs: WASM_BUNDLE,
+    command: ["node", "test/rules/firstlook.mjs"],
+    why: "firstminute found a dozen bugs in one document; nothing asked whether the others show them too.",
+  },
   {
     id: "browser-fileactions",
     group: "browser",

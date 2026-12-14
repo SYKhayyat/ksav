@@ -56,7 +56,7 @@ spelling), not over one hand-made example.
 |---|---|---|---|---|---|---|---|
 | 1 input | ½ `browser-fileactions` (#398) | ½ `editor-spellings` (Org; #396) | ½ `editor-roundtrip` (Org only) | ✓ `editor-roundtrip` (rule 7) | ½ `browser-typing` (Enter, Ctrl+Enter, brackets, paste) | ✓ corpus | ✓ `keylayout` (letters, digits), `browser-direction` (caret) |
 | 2 understanding | ✓ `editor-generated` | ½ `height_spellings.rs` (heights, the reserve) | ✓ `corpus-scanners`, `boundary` | — | ½ diagnostics | ✓ | ½ `editor-docdir` (#404; the rule is still TypeScript) |
-| 3 showing input | ½ explore | ✓ `browser-drawn` (spellings pass) | ½ `browser-drawn` (#342, #405, #406) | ½ firstminute (#347) | ½ `browser-firstminute` | ½ (one document) | ✓ `browser-direction` |
+| 3 showing input | ½ explore | ✓ `browser-drawn` (spellings pass) | ½ `browser-drawn` (#342, #405, #406) | ½ firstminute (#347) | ½ `browser-firstminute` | ✓ `browser-firstlook` (#343, #344, #345, #348) | ✓ `browser-direction` |
 | 4 controls | ½ explore | — | ½ firstminute (#349), `browser-reload` (drawer vs settings, #400) | ✓ `browser-reload` (#400) | ½ `browser-surfaces`, `browser-toggles`, `browser-dialogs` (#399, #401), `browser-covered` | ½ | ✓ `browser-covered` in English |
 | 5 showing output | ✓ `browser-previewpages` (it compiles) | — | ½ `browser-previewpages` (page count, not each note's page) | — | ✓ `browser-scroll` (#402, #403) | ✓ `browser-previewpages` (corpus but biurim-tos, #378) | ✓ `latex-pdfdir` |
 | 6 files | ½ engine tests | ½ `uatlive` (#388) | ✓ `engine-corpus` | ✓ Org `editor-roundtrip` (#393, #394) | ½ engines (heading sizes) | ✓ (PDF), ½ `editor-exports` (not HTML, Word: #395) | **gap** (HTML, LTR docs: #395) |
@@ -162,11 +162,15 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
   - Styled text is drawn in its class: a body's first word sits in `pm-bold` for `#הדגשה`, `pm-h2` for a level-2 heading, and so on. The table is written in the test, not read from the app.
   - Mutants: `drawn-command-name-shown`, `drawn-note-drawn-raw`, `drawn-italic-drawn-bold` (3 killed).
 - **B: each spelling of a command draws the same way.** ✓ `browser-drawn`, spellings pass.
-  - 32 commands in a writer box, Hebrew then English (`COMMAND_EN`, `paramsOf`): styles, notes, breaks, headings 1–6 and `#כותרת(רמה:)`, both lists with their items, a table with its cells.
+  - Every writer-box command, Hebrew then English (`COMMAND_EN`, `paramsOf`): styles, notes, breaks, headings 1–6 and `#כותרת(רמה:)`, both lists with their items, a table with its cells.
   - Each pair must draw the same lines: text (digits dropped), `pm-` classes, chips, no `#`.
   - Parameters are sampled (`רמה`, `עמודות`), not all of `PARAM_EN`.
-- **E:** firstminute's checks (gaps, sizes, fading, nothing moves when the caret
-  moves) run over every corpus document, not only the perek.
+- **F: what a writer sees first holds in every document.** ✓ `browser-firstlook`
+  (`test/rules/firstlook.mjs`): caption sizes, chip gaps, the text holding still as the caret moves, and the body keeping its contrast while the box is typed in.
+  - It covers every corpus document, not only the perek. #348 is red on every document with notes (10).
+  - Caption size is compared against the size most captions have.
+  - A document with no chip after a letter is logged as unmeasured, not counted.
+  - Mutant: `firstlook-first-caption-own-size` (1 killed). #348 has none: it is red everywhere.
 - **G: an English document opens LTR.** ✓ `browser-direction`
   (`test/rules/direction.mjs`), UAT 8, 30, 31. An English, a Hebrew and a mixed
   corpus document, imported through File ▸ Import from Org, open with the source

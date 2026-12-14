@@ -325,6 +325,11 @@ export const EXPECTED = [
     issue: 354,
     why: "numbering (page numbers) also switches heading numbers 1, 1.1 in the TeX writers",
   })),
+  {
+    id: "engines · sikkum-basar-chalav · latex · no page is empty but for its number",
+    issue: 407,
+    why: "the document is all headings, and LaTeX allows no break between two display headings, so page 60 ships empty",
+  },
   // ---- firstminute (#340–#351) ----
   //
   // The owner's first minute with the perek, replayed through the File menu at
@@ -389,6 +394,35 @@ export const EXPECTED = [
     issue: 340,
     why: "a selection across two captions, and the keystroke is refused",
   },
+  // ---- firstlook (#343, #344, #345, #348) ----
+  //
+  // firstminute's sights asked of every corpus document, not only the perek.
+  ...["siach-shai-shabbos-perek-1", "sikkum-basar-chalav"].map((doc) => ({
+    id: `firstlook · ${doc} · every note caption is one size (#343)`,
+    issue: 343,
+    why: "a caption is drawn at the size of the line its note is anchored in",
+  })),
+  ...["avodah-zarah-mishnayos", "biurim-tos", "gittin-perek-1", "siach-shai-shabbos-perek-1",
+    "synth-deep-headings", "synth-long-note", "synth-multiline-note", "synth-nested-lists",
+    "synth-note-in-note"].map((doc) => ({
+    id: `firstlook · ${doc} · a note chip stands against its word (#344)`,
+    issue: 344,
+    why: "the chip's padding and margin put 4px between the word and the digit",
+  })),
+  ...["avodah-zarah-mishnayos", "biurim-tos", "chabura-aw", "gittin-perek-1", "photography2",
+    "siach-shai-shabbos-perek-1", "sikkum-basar-chalav", "synth-deep-headings", "synth-long-note",
+    "synth-multiline-note", "synth-nested-lists", "synth-note-in-note", "uat"].map((doc) => ({
+    id: `firstlook · ${doc} · the text does not move as the caret moves (#345)`,
+    issue: 345,
+    why: "the context bar appears on the first caret move and pushes the text down 39px",
+  })),
+  ...["avodah-zarah-mishnayos", "biurim-tos", "chabura-aw", "gittin-perek-1", "siach-shai-shabbos-perek-1",
+    "sikkum-basar-chalav", "synth-deep-headings", "synth-long-note", "synth-multiline-note",
+    "synth-note-in-note"].map((doc) => ({
+    id: `firstlook · ${doc} · the body keeps its contrast while the box is typed in (#348)`,
+    issue: 348,
+    why: "a keystroke forwarded from the box carries the box's caret into the body (paneview.ts:105), and the body dims outside that note",
+  })),
   // ---- uatlive (#369) ----
   //
   // UAT.org's complaints asked again of today's code, spelled the way the writer

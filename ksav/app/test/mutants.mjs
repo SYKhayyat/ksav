@@ -397,6 +397,18 @@ const MUTANTS = [
     steps: [{ replace: "../engine/src/lang/prelude.rs", from: 'let dir = if cfg.dir == "ltr" { "ltr" } else { "rtl" };', to: 'let dir = if cfg.dir == "ltr" { "rtl" } else { "rtl" };' }],
   },
   {
+    id: "firstlook-first-caption-own-size",
+    fence: "firstlook",
+    why: "One note caption drawn at its own size, #343's shape: the box reads as two kinds of note",
+    // Not #348: it is red on every document with notes today, so a mutant
+    // there cannot be told from the product.
+    run: ["node", "test/rules/firstlook.mjs", "chabura-aw"],
+    red: /✗ firstlook · chabura-aw · every note caption is one size/u,
+    needs: ["KSAV_CHROMIUM"],
+    rebuild: "build:wasm",
+    steps: [{ replace: "src/styles.css", from: ".notes-box-head:first-child { border-top: none; margin-top: 0; }", to: ".notes-box-head:first-child { border-top: none; margin-top: 0; font-size: 1.2em; }" }],
+  },
+  {
     id: "drawn-command-name-shown",
     fence: "drawn",
     why: "Prose mode hides a command's brackets but leaves its `#name` drawn, the family of #342: the writer reads markup on every line",

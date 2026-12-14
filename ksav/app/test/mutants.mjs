@@ -33,7 +33,7 @@
 //
 // # What it costs
 //
-// Five mutants, each one `node test/run.mjs <file>` — a few seconds each. That is
+// Fifteen mutants, each one fence's own run — a few seconds each. That is
 // cheap enough to run on every push rather than nightly, which is the deviation
 // from `TEST-PLAN.md` step 10: a nightly fence is a fence nobody looks at on the
 // day it breaks.
@@ -154,6 +154,63 @@ const MUTANTS = [
     run: ["node", "test/rules/corpus.mjs"],
     red: /✗|FAIL/u,
     steps: [{ move: "test/rules/corpus/synth-tiny.org", to: "test/rules/corpus/synth-tiny.org.moved" }],
+  },
+  {
+    id: "uatlive-plain-break-marker",
+    fence: "uatlive",
+    why: "the plain-text export leaves a backslash for a forced break, so UAT 20 comes back for the spelling #129 fixed",
+    run: ["node", "test/rules/uatlive.mjs"],
+    red: /✗ uatlive/u,
+    steps: [{ replace: "src/markdown.ts", from: '  linebreak: "\\n",', to: '  linebreak: "\\\\\\n",' }],
+  },  {
+    id: "exports-plain-drops-note",
+    fence: "exports",
+    why: "the plain-text export drops what a note says, and a writer's .txt is missing every note with no sign of it",
+    run: ["node", "test/rules/exports.mjs"],
+    red: /✗ exports/u,
+    steps: [{ replace: "src/markdown.ts", from: "note: (text) => ` (${text})`,", to: 'note: () => "",' }],
+  },
+  {
+    id: "exports-markdown-short-a-note",
+    fence: "exports",
+    why: "the Markdown export writes one definition fewer than it cites, so the last note points at nothing",
+    run: ["node", "test/rules/exports.mjs"],
+    red: /✗ exports/u,
+    steps: [{ replace: "src/markdown.ts", from: "all.map((n, k) => `[^${k + 1}]: ${n}`)", to: "all.slice(0, -1).map((n, k) => `[^${k + 1}]: ${n}`)" }],
+  },
+  {
+    id: "exports-plain-keeps-heading-command",
+    fence: "exports",
+    why: "the plain-text export writes a heading as ksav spells it, `#כותרת1[…]`, and the writer's .txt shows markup",
+    run: ["node", "test/rules/exports.mjs"],
+    red: /✗ exports/u,
+    steps: [{ replace: "src/markdown.ts", from: "heading: (_level, text) => `\\n\\n${text}\\n\\n`,", to: "heading: (level, text) => `\\n\\n#כותרת${level}[${text}]\\n\\n`," }],
+  },
+  {
+    id: "fileactions-download-never-clicked",
+    fence: "fileactions",
+    why: "in a browser without the save picker (Firefox, Safari) every export builds its file and never downloads it, so the writer presses Export and gets nothing",
+    run: ["node", "test/rules/fileactions.mjs"],
+    red: /✗ fileactions/u,
+    needs: ["KSAV_CHROMIUM"],
+    rebuild: "build:wasm",
+    steps: [{ replace: "src/files.ts", from: "  a.download = file.name;\n  a.click();\n  setTimeout", to: "  a.download = file.name;\n  setTimeout" }],
+  },
+  {
+    id: "roundtrip-note-grows-each-trip",
+    fence: "roundtrip",
+    why: "every Org export puts a backslash in front of a note, and the import escapes it: the words survive (rule 5 drops backslashes), and the note grows on every save and reopen, which is #393's shape",
+    run: ["node", "test/rules/roundtrip.mjs"],
+    red: /✗ roundtrip/u,
+    steps: [{ replace: "src/org.ts", from: "`[fn:${k + 1}] ${n}`", to: "`[fn:${k + 1}] \\\\${n}`" }],
+  },
+  {
+    id: "spellings-numbered-labels-only",
+    fence: "spellings",
+    why: "the reader takes a citation's label as digits only, so `[fn:rava]` is not a note: the corpus spells its labels as numbers and stays green",
+    run: ["node", "test/rules/spellings.mjs"],
+    red: /✗ spellings/u,
+    steps: [{ replace: "src/org.ts", from: ".replace(/\\[fn:([^\\]:]+)\\]/g, (_m, label: string) => {", to: ".replace(/\\[fn:([0-9]+)\\]/g, (_m, label: string) => {" }],
   },
 ];
 

@@ -32,7 +32,7 @@
 // red.
 
 import { check, ok, summary } from "../harness.mjs";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { dirOf } from "../../tools/paths.mjs";
@@ -57,43 +57,64 @@ export function complaints(text) {
  * asking one question: does an open issue carry this? Where the answer needed a
  * judgement I could not make from the tree, the row says `nothing` rather than
  * guessing.
+ *
+ * `closed: N` names the November "[UAT N]" issue that was closed as fixed. A
+ * closed issue is a claim, not a watcher: row 20's was closed and is broken
+ * again (#388). test/rules/uatlive.mjs re-asks the rows a module can answer;
+ * the count printed below is how many claims nothing re-asks yet.
  */
 const ROWS = [
-  { line: 1, starts: "When scrolling up in the source", carrier: "nothing", note: "the scroll policy fights the caret; nobody has an issue for it" },
-  { line: 2, starts: "Every time I click a heading", carrier: 345, note: "the heading context bar appears and shifts the workspace" },
-  { line: 3, starts: "The prose mode button", carrier: "nothing", note: "the A is always lit, so on and off look the same" },
-  { line: 4, starts: "I tried import from org", carrier: "nothing", note: "a fatal crash on the menu item; #365's corpus work is the nearest thing to it" },
-  { line: 5, starts: "shortcut keys seem not to work", carrier: 164, note: "the e.code / e.key split is decided by record only" },
-  { line: 6, starts: "The scroll speed through settings", carrier: "nothing", note: "typewriter mode on or off cannot be told apart" },
-  { line: 7, starts: "There should be a shortcut", carrier: "wish", note: "asking for a key to leave a bracket; no bug either way" },
-  { line: 8, starts: "Even when typing hebrew", carrier: "nothing", note: "the caret sits on the wrong side of the last letter in the source" },
-  { line: 9, starts: "I can't figure out how to make a new paragraph", carrier: "nothing", note: "no way into a paragraph inside a note item" },
-  { line: 10, starts: "Pressing enter in the middle of a footnote", carrier: "nothing", note: "Enter in a note inside a list writes the word פריט into it" },
-  { line: 11, starts: "Error messages, when clicking on the red", carrier: "nothing", note: "the diagnostics panel is covered by the preview" },
-  { line: 12, starts: "There is no way to type", carrier: "nothing", note: "a bracket cannot be closed alone: both are always typed" },
-  { line: 13, starts: "When I click file - open", carrier: "nothing", note: "a crash on File → Open" },
+  { line: 1, starts: "When scrolling up in the source", closed: 119, carrier: "nothing", note: "the scroll policy fights the caret; nobody has an issue for it" },
+  { line: 2, starts: "Every time I click a heading", closed: 134, carrier: 345, note: "the heading context bar appears and shifts the workspace" },
+  { line: 3, starts: "The prose mode button", closed: 134, carrier: "nothing", note: "the A is always lit, so on and off look the same" },
+  { line: 4, starts: "I tried import from org", closed: 134, carrier: "nothing", note: "a fatal crash on the menu item; #365's corpus work is the nearest thing to it" },
+  { line: 5, starts: "shortcut keys seem not to work", closed: 134, carrier: 164, note: "the e.code / e.key split is decided by record only" },
+  { line: 6, starts: "The scroll speed through settings", closed: 170, carrier: "nothing", note: "typewriter mode on or off cannot be told apart" },
+  { line: 7, starts: "There should be a shortcut", closed: 121, carrier: "wish", note: "asking for a key to leave a bracket; no bug either way" },
+  { line: 8, starts: "Even when typing hebrew", closed: 122, carrier: "nothing", note: "the caret sits on the wrong side of the last letter in the source" },
+  { line: 9, starts: "I can't figure out how to make a new paragraph", closed: 123, carrier: "nothing", note: "no way into a paragraph inside a note item" },
+  { line: 10, starts: "Pressing enter in the middle of a footnote", closed: 134, carrier: "nothing", note: "Enter in a note inside a list writes the word פריט into it" },
+  { line: 11, starts: "Error messages, when clicking on the red", closed: 124, carrier: "nothing", note: "the diagnostics panel is covered by the preview" },
+  { line: 12, starts: "There is no way to type", closed: 134, carrier: "nothing", note: "a bracket cannot be closed alone: both are always typed" },
+  { line: 13, starts: "When I click file - open", closed: 125, carrier: "nothing", note: "a crash on File → Open" },
   { line: 14, starts: "Enhancement - I think unless a mode is enabled", carrier: 126, note: "source navigation should optionally skip Typst markup" },
-  { line: 15, starts: "Save as crashes ksav", carrier: "nothing", note: "a crash on Save As" },
-  { line: 16, starts: "Import from word crashes ksav", carrier: "nothing", note: "a crash on Word import; #366 now measures what the importer does, not whether it crashes" },
-  { line: 17, starts: "The copy a link error message", carrier: "nothing", note: "the no-Girsa message is cryptic" },
-  { line: 18, starts: "In export as pdf", carrier: "nothing", note: "no choice of where a PDF goes" },
+  { line: 15, starts: "Save as crashes ksav", closed: 125, carrier: "nothing", note: "a crash on Save As" },
+  { line: 16, starts: "Import from word crashes ksav", closed: 134, carrier: "nothing", note: "a crash on Word import; #366 now measures what the importer does, not whether it crashes" },
+  { line: 17, starts: "The copy a link error message", closed: 134, carrier: "nothing", note: "the no-Girsa message is cryptic" },
+  { line: 18, starts: "In export as pdf", closed: 127, carrier: "nothing", note: "no choice of where a PDF goes" },
   { line: 19, starts: "There are a bunch of ways to make a new document", carrier: 128, note: "document identity and the Documents/File menus are duplicated" },
-  { line: 20, starts: "In the exported txt file", carrier: "nothing", note: "header breaks and the slashes that made them survive into text, md and org exports" },
-  { line: 21, starts: "The exported typst file", carrier: "nothing", note: "the emitted Typst is enormous; no issue measures its size" },
-  { line: 22, starts: "It saves a .doc", carrier: "nothing", note: "Word export writes .doc for a .docx file" },
-  { line: 23, starts: "The html exported is LTR", carrier: "nothing", note: "HTML export ignores the document's direction" },
+  { line: 20, starts: "In the exported txt file", closed: 129, carrier: 388, note: "#129 fixed the command spelling; the writer's `\\` still leaks, asked by uatlive.mjs" },
+  { line: 21, starts: "The exported typst file", closed: 130, carrier: "nothing", note: "the emitted Typst is enormous; no issue measures its size" },
+  { line: 22, starts: "It saves a .doc", closed: 131, carrier: "nothing", note: "Word export writes .doc for a .docx file" },
+  { line: 23, starts: "The html exported is LTR", closed: 132, carrier: "nothing", note: "HTML export ignores the document's direction" },
   { line: 24, starts: "At least in the provided article template", carrier: "nothing", note: "the endnote sits against the last line of text" },
   { line: 25, starts: "The notion of document name and file name", carrier: 128, note: "the same duplication seen from the writer's side" },
   { line: 26, starts: "Many things (like new doc, save as)", carrier: 128, note: "duplicated menu items, and both Save As paths crash" },
   { line: 27, starts: "It is not easy to tell what the different icons do", carrier: 128, note: "icon-only rows in the document menu" },
-  { line: 28, starts: "Now, ksav will not open", carrier: "nothing", note: "the application would not start at all" },
-  { line: 30, starts: "An english ksav doc open RTL", carrier: "nothing", note: "an English document opens right to left" },
-  { line: 31, starts: "The right align button is the one on the left", carrier: "nothing", note: "the alignment control is mirrored, and the setting to force LTR did not take" },
-  { line: 32, starts: "Scrolling in the source makes jerky scrolling", carrier: "nothing", note: "the preview follows the source badly, and never reaches its top" },
+  { line: 28, starts: "Now, ksav will not open", closed: 195, carrier: "nothing", note: "the application would not start at all" },
+  { line: 30, starts: "An english ksav doc open RTL", closed: 135, carrier: "nothing", note: "an English document opens right to left" },
+  { line: 31, starts: "The right align button is the one on the left", closed: 136, carrier: "nothing", note: "the alignment control is mirrored, and the setting to force LTR did not take" },
+  { line: 32, starts: "Scrolling in the source makes jerky scrolling", closed: 137, carrier: "nothing", note: "the preview follows the source badly, and never reaches its top" },
   { line: 33, starts: "When I select all", carrier: "nothing", note: "select-all scrolls the preview to the end" },
-  { line: 34, starts: "It is easy to swap or split", carrier: 352, note: "opening another document in a tab; the arrangement half is #352's" },
-  { line: 35, starts: "Move to a new tab often does not work", carrier: "nothing", note: "moving a pane between tabs duplicates or destroys; no issue covers it" },
+  { line: 34, starts: "It is easy to swap or split", closed: 138, carrier: 352, note: "opening another document in a tab; the arrangement half is #352's" },
+  { line: 35, starts: "Move to a new tab often does not work", closed: 139, carrier: "nothing", note: "moving a pane between tabs duplicates or destroys; no issue covers it" },
 ];
+
+/** Every test's text, minus the files that only list issues (this one, expected.mjs). */
+function testTexts() {
+  const out = [];
+  const walk = (dir, ext) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) { if (!["corpus", "node_modules", "fixtures"].includes(e.name)) walk(p, ext); }
+      else if (ext.test(e.name) && !["uat.mjs", "expected.mjs"].includes(e.name)) out.push(readFileSync(p, "utf8"));
+    }
+  };
+  walk(path.join(HERE, ".."), /\.mjs$/u);
+  walk(path.join(HERE, "../../../engine/tests"), /\.rs$/u);
+  walk(path.join(HERE, "../../../engine/src"), /\.rs$/u);
+  return out;
+}
 
 export async function run() {
   const text = readFileSync(UAT, "utf8");
@@ -120,11 +141,30 @@ export async function run() {
   const silent = ROWS.filter((r) => typeof r.carrier === "string" && !r.note?.trim());
   check("uat · a row with no issue says why in one line", silent.map((r) => `line ${r.line}`), []);
 
+  // 4. a November fix is a claim, and a claim is recorded, not trusted (#388)
+  const badClosed = ROWS.filter((r) => "closed" in r && !Number.isInteger(r.closed));
+  check("uat · a row's closed issue is an issue number", badClosed.map((r) => `line ${r.line}`), []);
+
+  // Measured, not written down: which tests name the closed issue (the fixer's
+  // question), and whether uatlive.mjs re-asks the row in the writer's words.
+  // Row 20 is why the two are counted apart: #129 was named in
+  // markdown.test.mjs and still broke for the writer's `\\`.
+  const tests = testTexts();
+  const live = readFileSync(path.join(HERE, "uatlive.mjs"), "utf8");
+  const closed = ROWS.filter((r) => Number.isInteger(r.closed));
+  const fenced = closed.filter((r) => tests.some((t) => new RegExp(`#${r.closed}\\b`, "u").test(t)));
+  const reasked = closed.filter((r) => live.includes(`uatlive · ${r.line} ·`));
+  const bare = closed.filter((r) => !fenced.includes(r) && !reasked.includes(r));
+  ok("uat · the measurement sees the one row uatlive re-asks", reasked.some((r) => r.line === 20), reasked.map((r) => r.line).join(","));
+
   const carried = ROWS.filter((r) => Number.isInteger(r.carrier)).length;
   const wishes = ROWS.filter((r) => r.carrier === "wish").length;
   const unwatched = ROWS.filter((r) => r.carrier === "nothing").length;
   console.log(
-    `  ${ROWS.length} complaints — carried by an issue: ${carried}, wishes: ${wishes}, nobody watching: ${unwatched}`,
+    `  ${ROWS.length} complaints — carried by an issue: ${carried}, wishes: ${wishes}, nobody watching: ${unwatched}\n` +
+      `  ${closed.length} closed as fixed — a test names the issue: ${fenced.length}, ` +
+      `re-asked in the writer's words: ${reasked.length}, a claim only: ${bare.length}` +
+      (bare.length ? ` (rows ${bare.map((r) => `${r.line}/#${r.closed}`).join(", ")})` : ""),
   );
   process.exitCode = summary("uat") ? 1 : 0;
 }

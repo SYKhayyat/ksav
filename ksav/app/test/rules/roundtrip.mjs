@@ -31,10 +31,21 @@
 //   4. the title is a title when it comes back, not a level-1 heading;
 //   5. a round trip keeps the text: `fromOrg(toOrg(fromOrg(org).body))` says the
 //      same words as the first import, inside the notes and outside them;
-//   6. the heading tree survives it: the same levels with the same text.
+//   6. the heading tree survives it: the same levels with the same text;
+//   7. it settles: a second round trip gives back exactly what the first did.
+//      Rules 5 and 6 compare words, so an escape that doubles on every pass
+//      (`\#` → `\\\#`) or a formula that leaves its sentence and comes back
+//      as its own paragraph passes them both, and the writer who saves to Org
+//      twice finds the page different each time.
 //
 // A rule that fails is listed in `expected.mjs` under its issue, or it is red.
 // Nothing here needs an engine or a browser, which is why it runs in seconds.
+//
+// # mutants:
+//
+//   `roundtrip-note-grows-each-trip` (test/mutants.mjs) puts a backslash in front
+//   of every note in the Org export: red on rule 7 alone, six documents, and on
+//   no other rule, which is the reason rule 7 exists (#393, #394).
 
 import { build } from "esbuild";
 import { readFileSync } from "node:fs";
@@ -291,10 +302,20 @@ const RULES = [
       return { ok: want === got, detail: want === got ? "" : `${want.slice(0, 90)} → ${got.slice(0, 90)}` };
     },
   },
+  {
+    name: "a second round trip changes nothing",
+    test: (_org, _first, second) => {
+      const third = fromOrgFn(toOrgFn(second.body)).body;
+      if (third === second.body) return { ok: true, detail: "" };
+      return { ok: false, detail: whereTheyPart(second.body, third) };
+    },
+  },
 ];
 
 /** The heading rule reads headings off Org text; the round trip ends in ksav. */
 let toOrgFn = null;
+/** The settling rule needs a third trip. */
+let fromOrgFn = null;
 
 // ---------------------------------------------------------------- the run
 
@@ -316,6 +337,7 @@ async function org() {
 async function main() {
   const { fromOrg, toOrg } = await org();
   toOrgFn = toOrg;
+  fromOrgFn = fromOrg;
 
   const results = [];
   const record = (id, { ok, detail }) => {

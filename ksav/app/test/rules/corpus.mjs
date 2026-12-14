@@ -86,6 +86,7 @@ export function corpus() {
     { name: "synth-deep-headings", org: own("synth-deep-headings.org"), why: "five heading levels with a note anchored in a heading (#343)" },
     { name: "synth-mixed-rtl-ltr", org: own("synth-mixed-rtl-ltr.org"), why: "Hebrew with embedded English, quotes, parentheses, a number and a date" },
     { name: "synth-tiny", org: own("synth-tiny.org"), why: "a title and one line: everything that divides by length" },
+    { name: "synth-long-note", org: own("synth-long-note.org"), why: "two notes each longer than a page: a note must break" },
   ];
 }
 

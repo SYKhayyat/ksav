@@ -472,6 +472,7 @@ starts, and each names the fence it lands.
 | 4 (#368) | `boundary` + `grammar` | 82 modules read the grammar, 5 are debt, 1 has no service |
 | 5 (#369) | `editor-uat` | 34 complaints; 8 carried by an issue, 25 nobody watching |
 | 9 (#371) | `editor-mutants` | the offering-list mutant survived until its names were real |
+| 8 (#370), in part | `engines` | Typst, the reference, prints notes a page early by two routes (#386 sticky headings, #387 a relayout); both TeX writers read `numbering` as heading numbers, and LaTeX never empties the page style (#354) |
 | 10 (#372) | `editor-generated` | 400 mutations, nothing refused, nothing thrown |
 
 Step 3's oracle is why step 4 could be written: the boundary's `MODEL` entries can
@@ -481,9 +482,13 @@ what `scanners.mjs` does.
 Step 11's nightly half is `npm run fuzz` (400 mutations) rather than a second
 check — the same rule, a bigger population, and no gate time.
 
-Step 8 (#370) is still open: those 42 breaks came from the *existing* rules over
-the new population, and the apparatus rules (a note's page, its breaks, its
-marker, what a knob means) are not written yet.
+Step 8 (#370) is in part: a note's page (on its anchor's page or the next),
+that no note is printed twice, that an engine breaks notes across pages where
+Typst does, and what `numbering` means (a built pair per engine, on and off) are
+rules over the corpus in `engines.mjs`, and `pdf.mjs` now reads Typst's
+`ActualText` and each run's position so a page can be read in both directions.
+Still to write: the `lines` knob as a height, an unknown knob name as a
+diagnostic, and the note marker (#331).
 
 **One more thing landed outside the plan's numbering**: the suite is green end to
 end for the first time (`fac2397`), which is what let the documentation fence
@@ -528,6 +533,11 @@ stick; 10–12 are the growth.
   another member.
 
 ## 8. Next
+
+**By stage.** `TEST-STAGES.md` reads this plan the other way round: for each
+stage a document goes through (input, understanding, showing it, controls,
+the preview, files, keeping it), which test goes red for each kind of problem,
+and which cells nothing watches yet. New work is ordered from there.
 
 The record of the stance is `decisions/2026-12-13-the-test-plan.md`, and the
 debt it names is the first section of `PLAN.md`. Every step in §5 is filed

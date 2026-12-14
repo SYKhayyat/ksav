@@ -251,6 +251,16 @@ function fontOf(get, ref) {
   return { twoByte, map };
 }
 
+/** A PDF text string: UTF-16BE behind its byte-order mark, else bytes. */
+function utf16(buf) {
+  if (buf[0] === 0xfe && buf[1] === 0xff) {
+    let out = "";
+    for (let i = 2; i + 1 < buf.length; i += 2) out += String.fromCharCode(buf.readUInt16BE(i));
+    return out;
+  }
+  return buf.toString("latin1");
+}
+
 // ---- pages --------------------------------------------------------------
 
 const mul = (a, b) => [
@@ -264,10 +274,18 @@ const mul = (a, b) => [
 const ID = [1, 0, 0, 1, 0, 0];
 
 /**
- * The runs of text on one page: `{ size, text, notdef }`, in content order.
- * `size` is the size the glyphs are drawn at, which is the font size times the
- * text and graphics matrices' scale: ConTeXt sets every font at 10 and scales
- * it with the matrix, so `Tf` alone would call every run body text.
+ * The runs of text on one page: `{ size, text, notdef, glyphs, x, y }`, in
+ * content order. `size` is the size the glyphs are drawn at, which is the font
+ * size times the text and graphics matrices' scale: ConTeXt sets every font at
+ * 10 and scales it with the matrix, so `Tf` alone would call every run body
+ * text. `x` and `y` are where the run starts on the page, in points from the
+ * bottom left, which is what puts a run on a line and a line on the page (#370).
+ *
+ * A marked-content span with an `/ActualText` replaces the text of the glyphs
+ * inside it, once. Typst wraps every pointed cluster in one, because its
+ * ToUnicode maps the mark's glyph to the whole cluster (`לִ`) and the base
+ * glyph to its letter again (`ל`): read glyph by glyph, every pointed letter
+ * came out twice. poppler honours the span, and so does this reader.
  */
 function runsOf(get, page, resources) {
   const fonts = new Map();
@@ -283,10 +301,14 @@ function runsOf(get, page, resources) {
     font = null,
     fsize = 0,
     leading = 0;
+  // The marked-content spans open here: each the ActualText it carries (or
+  // the one around it), and whether that text has been given to a run yet.
+  const marked = [];
   const args = [];
   const show = (bytes) => {
     if (!font) return;
-    const scale = Math.sqrt(Math.abs(mul(tm, ctm)[0] * mul(tm, ctm)[3] - mul(tm, ctm)[1] * mul(tm, ctm)[2]));
+    const m = mul(tm, ctm);
+    const scale = Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]));
     const size = Math.round(fsize * scale * 100) / 100;
     let text = "",
       notdef = 0,
@@ -298,7 +320,12 @@ function runsOf(get, page, resources) {
       if (font.twoByte && code === 0) notdef++;
       text += font.map.get(code) ?? "";
     }
-    runs.push({ size, text, notdef, glyphs });
+    const span = marked[marked.length - 1];
+    if (span?.actual != null) {
+      text = span.done ? "" : span.actual;
+      span.done = true;
+    }
+    runs.push({ size, text, notdef, glyphs, x: Math.round(m[4] * 10) / 10, y: Math.round(m[5] * 10) / 10 });
   };
   for (;;) {
     const t = lx.object();
@@ -347,6 +374,19 @@ function runsOf(get, page, resources) {
       case "TJ":
         show(Buffer.concat((a[0] ?? []).filter((x) => Buffer.isBuffer(x))));
         break;
+      case "BMC":
+      case "BDC": {
+        const props = t.s === "BDC" ? a[1] : null;
+        const raw = props && typeof props === "object" && !(props instanceof Name) ? props.ActualText : undefined;
+        const outer = marked[marked.length - 1];
+        // A span inside an ActualText span is covered by the outer text.
+        if (outer?.actual != null) marked.push(outer);
+        else marked.push({ actual: Buffer.isBuffer(raw) ? utf16(raw) : null, done: false });
+        break;
+      }
+      case "EMC":
+        marked.pop();
+        break;
       case "BI": {
         // An inline image: skip to EI.
         const end = lx.b.indexOf("EI", lx.i);
@@ -363,7 +403,7 @@ function runsOf(get, page, resources) {
  * The pages of a PDF, in order, each a list of runs.
  *
  * @param {string} file
- * @returns {{ size: number, text: string, notdef: number, glyphs: number }[][]}
+ * @returns {{ size: number, text: string, notdef: number, glyphs: number, x: number, y: number }[][]}
  */
 export function readPdf(file) {
   const buf = readFileSync(file);

@@ -186,6 +186,31 @@ export const CHECKS = [
     command: ["node", "test/rules/surfaces.mjs"],
     why: "Four pane actions were mouse-only and nothing said so (#350).",
   },
+  // The owner's first minute, replayed: the perek imported through the File
+  // menu at 1440×900, and each bug found by looking at it (#340–#351) asked of
+  // the window as a measurement — a gap in pixels, an opacity, a word count.
+  {
+    id: "browser-firstminute",
+    group: "browser",
+    tree: "editor",
+    name: "what a writer sees in the first minute with a real document",
+    cwd: "app",
+    command: ["node", "test/rules/firstminute.mjs"],
+    why: "A dozen bugs found in a minute of looking, through a green gate, and none of their proposed tests written.",
+  },
+  // Every File-menu action (the list is `placement.ts`'s), from a fresh, a
+  // typed, an emptied and an imported document, with the File System Access
+  // pickers and without them: none may fail, and each must answer with
+  // something a writer can see (TEST-STAGES.md 1 A).
+  {
+    id: "browser-fileactions",
+    group: "browser",
+    tree: "editor",
+    name: "every File-menu action, from every state a writer reaches it in, fails nothing and answers",
+    cwd: "app",
+    command: ["node", "test/rules/fileactions.mjs"],
+    why: "An import that crashed from the menu, an Open that half-read a .org and exports that said nothing were each an action reached from a state no test had put it in.",
+  },
   // The corpus the rule checks read over: the table in `corpus.mjs`, the page
   // that says what each document is for, and the folder, held to each other in
   // both directions, plus the size budget that keeps the clone quick (#365).
@@ -252,6 +277,39 @@ export const CHECKS = [
     cwd: "app",
     command: ["node", "test/rules/uat.mjs"],
     why: "34 complaints from real use, none of them executable until now.",
+  },
+  // The same complaints, asked again of the code: a closed issue is a claim,
+  // and UAT 20's (#129) held only for the spelling its fence used (#388).
+  {
+    id: "editor-uatlive",
+    group: "editor",
+    tree: "editor",
+    name: "the UAT complaints a module can answer are gone, in the writer's spelling",
+    cwd: "app",
+    command: ["node", "test/rules/uatlive.mjs"],
+    why: "A fix fenced in one spelling left the writer's spelling broken.",
+  },
+  // The writer's words, asked of every export over the whole corpus: UAT 20
+  // was two lines; the rule is every document, in text, Markdown and Org.
+  {
+    id: "editor-exports",
+    group: "editor",
+    tree: "editor",
+    name: "every export carries the writer's words and notes, and none of ksav's markup",
+    cwd: "app",
+    command: ["node", "test/rules/exports.mjs"],
+    why: "An export was checked on two lines; a real document lost notes to Org (#391) and printed backslashes (#392).",
+  },
+  {
+    id: "editor-spellings",
+    group: "editor",
+    tree: "editor",
+    name: "every Org spelling of a note, an emphasis and a heading imports as its plain form does",
+    cwd: "app",
+    command: ["node", "test/rules/spellings.mjs"],
+    why:
+      "The corpus holds the spellings its writers happened to use; a file that uses another " +
+      "one put its note in the body text (#396), and no corpus check could see it.",
   },
   // Two scanners, one document: the TypeScript scan and the engine's, held equal
   // over the corpus (#367). It needs the engine binary, so it runs in the job

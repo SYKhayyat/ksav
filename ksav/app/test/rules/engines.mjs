@@ -34,6 +34,36 @@
 // or `nix build .#texlive`. Without TeX it says so and stops, and it fails when
 // `KSAV_REQUIRE_TEX` is set, which is what CI sets.
 
+// # mutants: the check goes red when —
+//
+// Verified 2026-12-14 on a three-document corpus (avodah-zarah, gittin,
+// sikkum through `KSAV_CORPUS_DIR`), each against the unmutated run of the
+// same corpus. Not in `test/mutants.mjs`: one run is a TeX build of every
+// document in three engines.
+//
+//   1. the page a note is anchored on is read one page off: red, and judge
+//      reports "passes, but" for #386 and #387 — their checks were measuring
+//      the anchor, so moving it moved them;
+//   2. a note is counted as printed twice: new breaks in every engine;
+//   3. heading numbering is ignored: "passes, but #354";
+//   4. `pagesOf` finds nothing: new breaks in every engine.
+//
+// The break rule ("notes break across pages where Typst's do"), verified the
+// same day on `synth-long-note` alone:
+//
+//   5. the engine under test is read as breaking no note (`mine = 0`): red,
+//      "0 note(s) run onto the next page; Typst 2". Before that document it
+//      survived. Typst splits no note in any real document it builds (sikkum's
+//      101 long notes and the perek's 41 each sit whole on one page, and
+//      biurim-tos does not build, #378), so the rule had nothing to judge.
+//
+// The empty-page rule ("no page is empty but for its number"), the same day on
+// `synth-long-note`:
+//
+//   6. no page is ever counted as empty (`empty = []`): red, "passes, but
+//      #397 says it fails", where ConTeXt's last two pages hold only their
+//      numbers.
+
 import { build } from "esbuild";
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -103,6 +133,17 @@ const RULES = [
     },
   },
   {
+    name: "no page is empty but for its number",
+    // Six pages of text and then two with nothing but their numbers (#397):
+    // every word was printed, so no other rule saw it, and the page count only
+    // did because the book was short. A document may ask for a blank page, so
+    // Typst's empty pages are allowed; any more are the engine's own.
+    test: (m, ref) => ({
+      ok: m.empty.length <= ref.empty.length,
+      detail: `empty: ${m.empty.length ? `page ${m.empty.join(", ")}` : "none"}; Typst ${ref.empty.length ? `page ${ref.empty.join(", ")}` : "none"}`,
+    }),
+  },
+  {
     name: "every heading is printed",
     test: (m, ref, src) => {
       const lost = src.headings.filter((h) => !m.findHeading(h));
@@ -146,6 +187,63 @@ const RULES = [
     },
   },
   {
+    name: "every note starts on its anchor's page or the next",
+    // A note's text belongs at the foot of the page its marker is on; a long
+    // one may start there and run on, and an engine that cannot fit it may
+    // start it overleaf. Never earlier, and never two pages on (#370; #386
+    // is Typst leaving a run of headings' notes behind on the page before).
+    //
+    // Judged over the notes `placedNotes` can place: the anchor and the key
+    // both found, once each. That population has to be most of the plain
+    // notes, or a reader that finds nothing would pass every document.
+    test: (m, ref, src) => {
+      const wrong = [];
+      let found = 0;
+      for (const n of src.placed) {
+        const a = m.pagesOf(n.anchor),
+          s = m.pagesOf(n.key);
+        if (a.length !== 1 || s.length !== 1) continue;
+        found++;
+        if (s[0] < a[0] || s[0] > a[0] + 1) wrong.push(`${n.key} on p${s[0]}, its anchor on p${a[0]}`);
+      }
+      const enough = found * 2 >= src.placed.length;
+      return {
+        ok: enough && wrong.length === 0,
+        detail: `${found} of ${src.placed.length} placed notes found` + (enough ? "" : " (fewer than half: the reading, not the engine, is what failed)") + (wrong.length ? `; ${wrong.length} misplaced: ${wrong.slice(0, 3).join("; ")}` : ""),
+      };
+    },
+  },
+  {
+    name: "no note is printed twice",
+    // A note's opening letters are unique in the source, so finding them on two
+    // pages, or twice on one, is the engine printing it twice (#370).
+    test: (m, ref, src) => {
+      const twice = src.placed.filter((n) => m.counts(n.key).reduce((x, y) => x + y, 0) > 1);
+      return { ok: twice.length === 0, detail: `${src.placed.length} notes counted; twice: ${twice.slice(0, 3).map((n) => `${n.key} on p${m.pagesOf(n.key)}`).join(", ")}` };
+    },
+  },
+  {
+    name: "notes break across pages where Typst's do",
+    // A note too long for what is left of its page starts there and runs on
+    // overleaf. An engine that never breaks a note pushes each one whole to a
+    // later page and grows the book (#356: ConTeXt's 16 pages against Typst's
+    // 11). Breaks fall in different places in different engines, so the count
+    // is compared, not the notes: none at all, where Typst breaks some, fails.
+    // Judged over `whole`: notes whose first and last words each occur once,
+    // anchored or not. A note found only by its anchor cannot say where it ends.
+    test: (m, ref, src) => {
+      const broken = (x) =>
+        src.whole.filter((n) => {
+          const s = x.pagesOf(n.key),
+            t = x.pagesOf(n.tail);
+          return n.length >= 24 && s.length === 1 && t.length === 1 && t[0] > s[0];
+        }).length;
+      const mine = broken(m),
+        typst = broken(ref);
+      return { ok: !(typst >= 2 && mine === 0), detail: `${mine} note(s) run onto the next page; Typst ${typst}` };
+    },
+  },
+  {
     name: "no source syntax is printed",
     test: (m) => {
       // Typst's text comes out in visual order, so a right-to-left line holds
@@ -184,7 +282,11 @@ function factsOf(ksav) {
   const headings = [];
   for (const level of [1, 2, 3, 4, 5, 6])
     for (const text of calls(ksav, `כותרת${level}`)) {
-      const plain = text.replace(/#[^\[\s]+\[[\s\S]*\]/g, "");
+      // The heading's printed words: its notes go (they print at the foot),
+      // and any other command keeps its text — see `placedNotes`.
+      let inner = text;
+      for (const note of calls(text, "הערה")) inner = inner.replace(`#הערה[${note}]`, "");
+      const plain = inner.replace(/#[^\s\[\(\]]+\([^)]*\)/g, "").replace(/#[^\s\[\(\]]+/g, "").replace(/[\[\]]/g, "").replace(/\s+/g, " ");
       if (letters(plain).length >= 2) headings.push({ level, text: plain.trim(), key: letters(plain) });
     }
   // A note is found by the first letters of its own text, before any note
@@ -193,7 +295,60 @@ function factsOf(ksav) {
   const notes = calls(ksav, "הערה")
     .map((t) => letters(t.replace(/#[^\[\s]+\[[\s\S]*\]/g, "")).slice(0, 12))
     .filter((k) => k.length >= 6);
-  return { headings, notes };
+  const { placed, whole } = placedNotes(ksav);
+  return { headings, notes, placed, whole };
+}
+
+/**
+ * The top-level notes whose place on the page can be judged (#370): each with
+ * its anchor (the letters just before its marker), its key (the first twelve
+ * letters of its own text) and its tail (the last twelve).
+ *
+ * Only a note with a **plain** anchor is judged: at least six letters of
+ * running text between its marker and the nearest `#`, bracket, parenthesis or
+ * line end. A wider anchor would take in command names and code (`פריט` inside
+ * `#ממוספרת(…)`) or the end of the note before it, and those are not on the
+ * page in that order. Anchor, key and tail must each occur once in the whole
+ * source, so finding one on a page cannot mean some other copy. A note whose
+ * anchor sits inside another note is left out: its page is its parent's.
+ */
+function placedNotes(ksav) {
+  const OPEN = "#הערה[";
+  const out = [];
+  let notes = 0; // how many notes the scan is inside
+  const stack = []; // per open bracket: whether it opened a note
+  for (let i = 0; i < ksav.length; i++) {
+    const c = ksav[i];
+    if (c === "\\") {
+      i++;
+      continue;
+    }
+    if (ksav.startsWith(OPEN, i)) {
+      if (notes === 0) {
+        const before = ksav.slice(0, i);
+        const cut = Math.max(...["#", "[", "]", "(", ")", "\n"].map((s) => before.lastIndexOf(s)));
+        const anchor = letters(before.slice(cut + 1)).slice(-8);
+        const own = calls(ksav.slice(i), "הערה")[0] ?? "";
+        // What the note prints: a note inside it prints elsewhere and goes, a
+        // command's arguments in parentheses go, and every other command keeps
+        // its text and loses only its name. (A greedy `#x[…]` here once ate
+        // every note that opens with `#הדגשה[`, which is nearly all of a real
+        // perek's, and left the break rule judging nothing.)
+        let inner = own;
+        for (const nested of calls(own, "הערה")) inner = inner.replace(`#הערה[${nested}]`, "");
+        const plain = letters(inner.replace(/#[^\s\[\(\]]+\([^)]*\)/g, "").replace(/#[^\s\[\(\]]+/g, ""));
+        out.push({ anchor, key: plain.slice(0, 12), tail: plain.slice(-12), length: plain.length });
+      }
+      notes++;
+      stack.push(true);
+      i += OPEN.length - 1;
+    } else if (c === "[") stack.push(false);
+    else if (c === "]" && stack.pop()) notes--;
+  }
+  const all = letters(ksav);
+  const once = (s) => s.length >= 6 && all.indexOf(s) >= 0 && all.indexOf(s) === all.lastIndexOf(s);
+  const marked = out.map((n) => ({ ...n, keyOnce: once(n.key), tailOnce: once(n.tail) }));
+  return { placed: marked.filter((n) => once(n.anchor) && n.keyOnce), whole: marked.filter((n) => n.keyOnce && n.tailOnce) };
 }
 
 // ---- the build ----------------------------------------------------------
@@ -273,41 +428,59 @@ function summarise(pages, missing) {
   const text = chars.map((c) => c[0]).join("");
   const plain = letters(text);
   const plainRev = reverse(plain);
-  // Where each letter of `plain` sits in `chars`, to read sizes and neighbours.
-  const at = [];
-  chars.forEach((c, i) => /[א-תA-Za-z]/.test(c[0]) && at.push(i));
+  // A heading is looked for in four readings of the letters, each with the
+  // size of every character: the content stream forwards and backwards, and
+  // line by line in the TeX engines' logical order and in Typst's visual one,
+  // which stores each right-to-left run reversed but writes the runs in
+  // reading order, so neither stream reading spells a heading of two runs
+  // (#382 was that: "מהו בשר:" printed, and not found).
+  const keep = (r, out) => {
+    for (const ch of r.text.normalize("NFD")) if (/[א-תA-Za-z0-9.]/.test(ch)) out.push([ch, r.size]);
+  };
+  const byLines = (order, flip) =>
+    pages.flatMap((page) =>
+      pageLines(page).flatMap((l) => {
+        const out = [];
+        for (const r of l.runs.slice().sort(order)) keep(r, out);
+        return flip ? out.reverse() : out;
+      }),
+    );
+  const readings = [chars, chars.slice().reverse(), byLines((a, b) => b.x - a.x, false), byLines((a, b) => a.x - b.x, true)].map((cs) => {
+    const at = []; // where each letter of the reading's letters sits in `cs`
+    cs.forEach((c, i) => /[א-תA-Za-z]/.test(c[0]) && at.push(i));
+    return { cs, at, hay: at.map((i) => cs[i][0]).join("") };
+  });
   const cache = new Map();
   /** A heading's printed size, and the number standing against it if any. */
   const findHeading = (h) => {
     if (cache.has(h.key)) return cache.get(h.key);
     let found = null;
-    for (const [hay, flip] of [
-      [plain, false],
-      [plainRev, true],
-    ]) {
+    for (const { cs, at, hay } of readings) {
       for (let k = hay.indexOf(h.key); k >= 0; k = hay.indexOf(h.key, k + 1)) {
-        const span = flip ? [plain.length - k - h.key.length, plain.length - k] : [k, k + h.key.length];
-        const first = at[span[0]],
-          last = at[span[1] - 1];
-        const size = Math.max(...chars.slice(first, last + 1).map((c) => c[1]));
+        const first = at[k],
+          last = at[k + h.key.length - 1];
+        const size = Math.max(...cs.slice(first, last + 1).map((c) => c[1]));
         // The number set at the heading's own size, right against it.
         const sameSize = (c) => c && /[0-9.]/.test(c[0]) && Math.abs(c[1] - size) < 0.1;
         let a = first,
           b = last;
-        while (sameSize(chars[a - 1])) a--;
-        while (sameSize(chars[b + 1])) b++;
+        while (sameSize(cs[a - 1])) a--;
+        while (sameSize(cs[b + 1])) b++;
         const digits = (x) => x.map((c) => c[0]).join("").replace(/^\.+|\.+$/g, "");
-        const number = /\d/.test(digits(chars.slice(a, first))) ? digits(chars.slice(a, first)) : /\d/.test(digits(chars.slice(last + 1, b + 1))) ? digits(chars.slice(last + 1, b + 1)) : null;
+        const number = /\d/.test(digits(cs.slice(a, first))) ? digits(cs.slice(a, first)) : /\d/.test(digits(cs.slice(last + 1, b + 1))) ? digits(cs.slice(last + 1, b + 1)) : null;
         // The first copy set above the body is the heading; failing that, the
         // first copy at all (a heading set at body size is still a heading).
         if (!found || (found.size <= body + 0.1 && size > body + 0.1)) found = { size, number };
         if (size > body + 0.1) break;
       }
-      if (found) break;
+      if (found && found.size > body + 0.1) break;
     }
     cache.set(h.key, found);
     return found;
   };
+  const read = pages.map(pageLetters);
+  /** How many times each page prints `key` (either reading of its lines). */
+  const counts = (key) => read.map(({ logical, visual }) => Math.max(occurrences(logical, key), occurrences(visual, key)));
   return {
     pages: pages.length,
     notdef,
@@ -316,6 +489,50 @@ function summarise(pages, missing) {
     raw,
     findHeading,
     has: (key) => plain.includes(key) || plainRev.includes(key),
+    counts,
+    /** The 1-based pages that print `key`. */
+    pagesOf: (key) => counts(key).flatMap((n, i) => (n ? [i + 1] : [])),
+    /** The page that numbers itself: one run, alone, that is its own page number. */
+    pageNumbered: pages.map((runs, i) => runs.some((r) => r.text.trim() === String(i + 1))),
+    /** The 1-based pages with no letter on them: blank, or a page number alone. */
+    empty: pages.flatMap((runs, i) => (runs.some((r) => /[א-תA-Za-z]/.test(r.text)) ? [] : [i + 1])),
+  };
+}
+
+const occurrences = (hay, key) => {
+  let n = 0;
+  for (let k = hay.indexOf(key); k >= 0; k = hay.indexOf(key, k + 1)) n++;
+  return n;
+};
+
+/** A page's runs grouped into lines by their baseline, top line first. */
+function pageLines(runs) {
+  const sorted = runs.filter((r) => r.text).sort((a, b) => b.y - a.y);
+  const lines = [];
+  for (const r of sorted) {
+    const line = lines[lines.length - 1];
+    if (line && line.y - r.y < Math.max(r.size, line.size) * 0.5) {
+      line.runs.push(r);
+      line.size = Math.max(line.size, r.size);
+    } else lines.push({ y: r.y, size: r.size, runs: [r] });
+  }
+  return lines;
+}
+
+/**
+ * One page's letters, line by line, in both readings (#370). The runs are
+ * grouped into lines by their baseline, and each line is read right to left
+ * by position (the TeX engines' logical order) and left to right reversed
+ * (Typst's visual order, in which each run of right-to-left text is already
+ * reversed). A string that crosses a line ending is found as long as both
+ * lines read the same way, which a page of one direction does.
+ */
+function pageLetters(runs) {
+  const lines = pageLines(runs);
+  const join = (rs) => rs.map((r) => letters(r.text)).join("");
+  return {
+    logical: lines.map((l) => join(l.runs.slice().sort((a, b) => b.x - a.x))).join(""),
+    visual: lines.map((l) => reverse(join(l.runs.slice().sort((a, b) => a.x - b.x)))).join(""),
   };
 }
 
@@ -376,6 +593,49 @@ for (const doc of CORPUS) {
       if (ref.failed) record(id, { ok: false, detail: `no Typst PDF to compare with: ${ref.failed}` });
       else record(id, rule.test(m, ref, src));
     }
+  }
+}
+
+// The page-number knob (#370, #354): `numbering` is "show page numbers" and
+// nothing else. One document with no digits in it is built with it on and off
+// by every engine: on, every page prints its own number; off, none does; and
+// the headings carry the same numbers (none, as written) either way. Under the
+// TeX engines the knob once numbered the headings as well.
+{
+  const knob = path.join(work, "knob-numbering");
+  mkdirSync(knob, { recursive: true });
+  const para = "הגמרא מקשה מן הברייתא על דברי ריש לקיש ומתרצת שאין הכי נמי אלא שצריך לחלק בין שני הדינים כפי שביארו הראשונים בכמה מקומות. ".repeat(6);
+  let body = "";
+  for (const chapter of ["ראשון", "שני", "שלישי"]) {
+    body += `#כותרת1[פרק ${chapter}]\n\n`;
+    for (const part of ["אלף", "בית"]) body += `#כותרת2[משנה ${part} של פרק ${chapter}]\n\n${para}\n\n${para}\n\n`;
+  }
+  const src = factsOf(body);
+  for (const e of ENGINES) {
+    const built = {};
+    for (const on of [true, false]) {
+      const dir = path.join(knob, `${e.id}-${on}`);
+      mkdirSync(dir, { recursive: true });
+      const file = path.join(dir, "knob.ksav");
+      writeFileSync(file, JSON.stringify({ format: "ksav-document", title: "knob", body, config: { dir: "rtl", numbering: on } }));
+      built[on] = measure(bin, file, e, dir);
+    }
+    const id = `engines · knob numbering · ${e.id}`;
+    const failed = built[true].failed ?? built[false].failed;
+    if (failed) {
+      record(`${id} · builds`, { ok: false, detail: failed });
+      continue;
+    }
+    const on = built[true],
+      off = built[false];
+    const count = (m) => m.pageNumbered.filter(Boolean).length;
+    record(`${id} · on, every page prints its number`, { ok: on.pages >= 2 && count(on) === on.pages, detail: `${count(on)} of ${on.pages} pages` });
+    record(`${id} · off, no page prints a number`, { ok: count(off) === 0, detail: `${count(off)} of ${off.pages} pages` });
+    const moved = src.headings.filter((h) => (on.findHeading(h)?.number ?? null) !== (off.findHeading(h)?.number ?? null));
+    record(`${id} · the headings are the same either way`, {
+      ok: moved.length === 0,
+      detail: moved.map((h) => `${h.text}: "${on.findHeading(h)?.number ?? ""}" on, "${off.findHeading(h)?.number ?? ""}" off`).join("; "),
+    });
   }
 }
 

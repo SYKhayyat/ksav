@@ -198,11 +198,6 @@ export const EXPECTED = [
     why: "the class loads at 10pt and ksav.sty enlarges only the body",
   },
   {
-    id: "engines · sikkum-basar-chalav · context · every heading is printed",
-    issue: 382,
-    why: "66 of 741 headings are not in the PDF; measured, not narrowed",
-  },
-  {
     id: "engines · sikkum-basar-chalav · context · headings are not numbered",
     issue: 354,
     why: "`numbering` (page numbers) also switches section numbers on",
@@ -218,11 +213,6 @@ export const EXPECTED = [
     why: "notes imported from Org begin with U+200F, which the font lacks",
   },
   {
-    id: "engines · sikkum-basar-chalav · latex · every heading is printed",
-    issue: 382,
-    why: "66 of 741 headings are not in the PDF; measured, not narrowed",
-  },
-  {
     id: "engines · sikkum-basar-chalav · latex · headings are not numbered",
     issue: 354,
     why: "`numbering` (page numbers) also switches section numbers on",
@@ -231,11 +221,6 @@ export const EXPECTED = [
     id: "engines · sikkum-basar-chalav · typst · each heading level has its own size, above the body\'s",
     issue: 381,
     why: "the reference itself: levels 3-6 are set at the level-2 size, and level 3 larger than level 2 on photography2",
-  },
-  {
-    id: "engines · sikkum-basar-chalav · typst · every heading is printed",
-    issue: 382,
-    why: "66 of 741 headings are not in the PDF; measured, not narrowed",
   },
   {
     id: "engines · synth-deep-headings · context · builds",
@@ -307,6 +292,128 @@ export const EXPECTED = [
     issue: 379,
     why: "ConTeXt has no body for #שער, which is what a title imports as",
   },
+
+  // ---- engines, the note apparatus and the numbering knob (#370) ----
+  //
+  // The first run of the placement rules found Typst, the reference, putting
+  // notes a page early, by two routes, and both TeX writers reading `numbering`
+  // as heading numbers. Typst's placement is upstream: both reproduce with the
+  // plain Typst CLI.
+
+  {
+    id: "engines · sikkum-basar-chalav · typst · every note starts on its anchor's page or the next",
+    issue: 386,
+    why: "a run of headings migrates to the next page and leaves its notes' entries behind: 34 notes a page or more early",
+  },
+  {
+    id: "engines · siach-shai-shabbos-perek-1 · typst · every note starts on its anchor's page or the next",
+    issue: 386,
+    why: "heading משנה ג moves to p3 with its first line; notes 40-42 stay on p2",
+  },
+  {
+    id: "engines · avodah-zarah-mishnayos · typst · every note starts on its anchor's page or the next",
+    issue: 387,
+    why: "a line with seven notes moves to p7 after a relayout and leaves note 123 on p6; again on p12-13",
+  },
+  {
+    id: "engines · knob numbering · latex · off, no page prints a number",
+    issue: 354,
+    why: "ksav.sty reads numbering=false as no section numbers only; the page style is never emptied",
+  },
+  ...["latex", "context"].map((engine) => ({
+    id: `engines · knob numbering · ${engine} · the headings are the same either way`,
+    issue: 354,
+    why: "numbering (page numbers) also switches heading numbers 1, 1.1 in the TeX writers",
+  })),
+  // ---- firstminute (#340–#351) ----
+  //
+  // The owner's first minute with the perek, replayed through the File menu at
+  // 1440×900. Each line is one of the bugs the owner saw at once; the fix turns it green.
+  {
+    id: "firstminute · a document with notes opens with its notes box (#341)",
+    issue: 341,
+    why: "an import into the current tab keeps the one-pane arrangement; the box appears only after a reload",
+  },
+  {
+    id: "firstminute · the import report is in the interface's language (#346)",
+    issue: 346,
+    why: "the report lists what did not import in English: 'לא עברו: nested list levels'",
+  },
+  {
+    id: "firstminute · the word count right after an import is the imported document's (#347)",
+    issue: 347,
+    why: "the count still reads the previous document's 65 words until a reload shows 4094",
+  },
+  {
+    id: "firstminute · the writer draws an escaped bracket without its backslash (#342)",
+    issue: 342,
+    why: "22 escaped brackets are drawn with their backslash: \\[א\\]",
+  },
+  {
+    id: "firstminute · a pane header holds at most three controls (#351)",
+    issue: 351,
+    why: "the notes box's header carries eight controls",
+  },
+  {
+    id: "firstminute · no pane says 'not linked' while another follows it (#349)",
+    issue: 349,
+    why: "the body says לא מקושר while the box says it scrolls with the body",
+  },
+  {
+    id: "firstminute · every note caption in the box is one size (#343)",
+    issue: 343,
+    why: "a note anchored in a heading has its caption at heading size, 17.2px against 12.75px",
+  },
+  {
+    id: "firstminute · a note chip stands against its word, not a space away (#344)",
+    issue: 344,
+    why: "the chip's padding and margin put 4px between the word and the digit",
+  },
+  {
+    id: "firstminute · the text does not move as the caret moves (#345)",
+    issue: 345,
+    why: "the context bar appears on the first caret move and pushes the text down 39px",
+  },
+  {
+    id: "firstminute · an empty line is not offered heading actions (#345)",
+    issue: 345,
+    why: "on an empty line the bar offers heading level and numbering",
+  },
+  {
+    id: "firstminute · the body keeps its contrast while the notes box is typed in (#348)",
+    issue: 348,
+    why: "with the caret in the box, 18 of the body's 19 drawn lines are at opacity 0.45",
+  },
+  {
+    id: "firstminute · typing in the notes box after End in a note anchored in a heading is not refused (#340)",
+    issue: 340,
+    why: "End leaves the note, and the keystroke is refused",
+  },
+  {
+    id: "firstminute · typing in the notes box after Shift+Arrow across two notes is not refused (#340)",
+    issue: 340,
+    why: "a selection across two captions, and the keystroke is refused",
+  },
+  // ---- uatlive (#369) ----
+  //
+  // UAT.org's complaints asked again of today's code, spelled the way the writer
+  // met them. #129 closed UAT 20 for the command spelling only.
+  {
+    id: "uatlive · 20 · text · a forced break written as the Typst backslash leaves no mark",
+    issue: 388,
+    why: "the export walker knows only #מעבר_שורה, so Typst's \\ is printed in the text file",
+  },
+  {
+    id: "uatlive · 20 · org · a forced break written as the Typst backslash leaves no mark",
+    issue: 388,
+    why: "one backslash reaches Org, whose break is two",
+  },
+  {
+    id: "uatlive · 20 · markdown · a forced break written as the command leaves no mark",
+    issue: 388,
+    why: "Markdown gets a bare newline, a soft break that renders as a space",
+  },
+
   // ---- roundtrip (#366) ----
   //
   // Five findings over the corpus, each its own issue. The ids carry the
@@ -518,6 +625,78 @@ export const EXPECTED = [
     issue: 363,
     why: "the control runs code directly and carries no data-action",
   })),
+  ...["siach-shai-shabbos-perek-1", "sikkum-basar-chalav", "synth-note-in-note"].map((doc) => ({
+    id: `exports · ${doc} · org · every note arrives`,
+    issue: 391,
+    why: "a paragraph that opens with a note (here, one #353's import freed) exports its marker at column 0, which Org reads as a second definition",
+  })),
+  {
+    id: "exports · synth-mixed-rtl-ltr · text · no command is left",
+    issue: 392,
+    why: "Org's forced break `\\\\` imports as escaped text, so the address's lines end in printed backslashes",
+  },
+  ...["synth-multiline-note", "synth-note-in-note", "synth-mixed-rtl-ltr", "uat"].map((doc) => ({ id: `roundtrip · ${doc} · a second round trip changes nothing`, issue: 393, why: "toOrg writes ksav's escape backslashes into the Org, and fromOrg escapes them again: they double on every trip" })),
+  ...["siach-shai-shabbos-perek-1", "chabura-aw", "biurim-tos"].map((doc) => ({ id: `roundtrip · ${doc} · a second round trip changes nothing`, issue: 394, why: "toOrg sets a formula as its own paragraph, splitting the sentence, or pushing it out of its note" })),
+  { id: "roundtrip · photography2 · a second round trip changes nothing", issue: 375, why: "an escaped bracket comes back as #נוסחה on each trip" },
+  { id: "spellings · note · inline, anonymous", issue: 396, why: "[fn:: …] keeps the space after ::, so the note opens with a space" },
+  { id: "spellings · note · inline, named", issue: 396, why: "[fn:name: …] matches neither footnote pattern, and lands in the body as escaped text" },
+  { id: "spellings · heading · with a priority", issue: 396, why: "a [#A] cookie stays in the heading's text" },
+  { id: "spellings · note · the definition over two lines", issue: 364, why: "a definition keeps only its first line; the rest lands in the body" },
+  {
+    id: "engines · synth-long-note · context · page count is within reach of Typst's",
+    issue: 397,
+    why: "six pages of text, then two empty but for their numbers: 8 against Typst's 3",
+  },
+  {
+    id: "engines · synth-long-note · context · no page is empty but for its number",
+    issue: 397,
+    why: "pages 7 and 8 hold only their numbers",
+  },
+  {
+    id: "fileactions · refusing · typed · saveAs · answers",
+    issue: 398,
+    why: "the browser refuses the save dialog (SecurityError) and the bare catch in files.ts reads it as a cancel: nothing is said",
+  },
+  {
+    id: "fileactions · refusing · typed · exportWord · answers",
+    issue: 398,
+    why: "the browser refuses the save dialog (SecurityError) and the bare catch in files.ts reads it as a cancel: nothing is said",
+  },
+  {
+    id: "fileactions · refusing · typed · exportMarkdown · answers",
+    issue: 398,
+    why: "the browser refuses the save dialog (SecurityError) and the bare catch in files.ts reads it as a cancel: nothing is said",
+  },
+  {
+    id: "fileactions · refusing · typed · exportOrg · answers",
+    issue: 398,
+    why: "the browser refuses the save dialog (SecurityError) and the bare catch in files.ts reads it as a cancel: nothing is said",
+  },
+  {
+    id: "fileactions · refusing · typed · exportText · answers",
+    issue: 398,
+    why: "the browser refuses the save dialog (SecurityError) and the bare catch in files.ts reads it as a cancel: nothing is said",
+  },
+  {
+    id: "fileactions · refusing · typed · exportTypst · answers",
+    issue: 398,
+    why: "the browser refuses the save dialog (SecurityError) and the bare catch in files.ts reads it as a cancel: nothing is said",
+  },
+  {
+    id: "fileactions · refusing · typed · exportTypstCompact · answers",
+    issue: 398,
+    why: "the browser refuses the save dialog (SecurityError) and the bare catch in files.ts reads it as a cancel: nothing is said",
+  },
+  {
+    id: "fileactions · refusing · typed · exportLatex · answers",
+    issue: 398,
+    why: "the browser refuses the save dialog (SecurityError) and the bare catch in files.ts reads it as a cancel: nothing is said",
+  },
+  {
+    id: "fileactions · refusing · typed · open · answers",
+    issue: 398,
+    why: "the browser refuses the open dialog (SecurityError) and the bare catch in files.ts reads it as a cancel: nothing is said",
+  },
 ];
 
 /**

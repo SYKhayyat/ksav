@@ -561,7 +561,7 @@ export const EXPECTED = [
     // explore on every run, so the break does not hang on the seed.
     id: "explore · a reload keeps the text",
     issue: 414,
-    steps: "markDelete newDoc endnote @reload",
+    steps: "endnote newDoc endnote @reload",
     why: "a document switch gives an open notes box the whole document; a reload narrows it again",
   },
   // ---- keeping: the file line (7 E) ----

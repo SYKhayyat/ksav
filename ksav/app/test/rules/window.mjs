@@ -11,6 +11,7 @@
 // dialog stubs: they capture what is written, too.
 
 import { readFileSync } from "node:fs";
+import { chord } from "./app.mjs";
 import path from "node:path";
 
 /** The file dialog, answered by the check: `window.__next` is the file to give. */
@@ -112,3 +113,95 @@ export async function settledPreview(page, { still = 4, limit = 180_000 } = {}) 
   }
   return last;
 }
+
+/** Do one command the way a writer would, as `explore.mjs` does: its key, else a
+ * visible button, else the command list. `@escape` presses Escape. */
+export async function act(page, reg, id) {
+  if (id === "@escape") return page.keyboard.press("Escape");
+  if (reg.keys[id]) return page.keyboard.press(chord(reg.keys[id]));
+  const door = page.locator(`[data-action="${id}"]:visible`).first();
+  if (await door.count()) return door.click({ timeout: 2000 }).catch(() => {});
+  await page.keyboard.press(chord(reg.keys.commandsDrawer));
+  await page.locator(`#commands-drawer [data-action="${id}"]`).first().click({ timeout: 2000 }).catch(() => {});
+}
+
+// The settings drawer, shared by `reload.mjs` (4 D) and `pagesetup.mjs` (4 C).
+
+/** Open the settings drawer through the File menu, as a writer does. */
+export async function openDrawer(page) {
+  await page.keyboard.press("Escape");
+  const open = () => page.evaluate(() => !!document.getElementById("settings-drawer")?.classList.contains("open"));
+  if (await open()) return;
+  await page.locator(".ribbon-head > .ribbon-file[data-backstage]").click({ timeout: 10_000 });
+  await page.locator('.backstage-tab[data-section="settings"]').click({ timeout: 10_000 });
+  await page.waitForFunction(() => document.getElementById("settings-drawer")?.classList.contains("open"), null, {
+    timeout: 10_000,
+  });
+  await page.waitForTimeout(300);
+}
+
+/**
+ * Every control in the drawer, keyed `name` or `name#n` when a name repeats.
+ * A checkbox reads as "on"/"off", anything else as its value.
+ */
+export const READ_DRAWER = () => {
+  const out = {};
+  const seen = {};
+  for (const c of document.querySelectorAll("#settings-drawer [data-setting]")) {
+    const name = c.getAttribute("data-setting");
+    const n = (seen[name] = (seen[name] ?? 0) + 1);
+    const key = n === 1 ? name : `${name}#${n}`;
+    const kind = c.tagName === "INPUT" ? c.type : c.tagName.toLowerCase();
+    const value = kind === "checkbox" ? (c.checked ? "on" : "off") : String(c.value ?? "");
+    out[key] = { kind, value };
+  }
+  return out;
+};
+
+/**
+ * Change one control to a value it does not have, through its own events.
+ * Returns the value asked for, or null when there is no other value to ask.
+ */
+export const CHANGE_CONTROL = (key) => {
+  const [name, nth] = key.split("#");
+  const all = [...document.querySelectorAll("#settings-drawer [data-setting]")].filter(
+    (c) => c.getAttribute("data-setting") === name,
+  );
+  const c = all[(Number(nth) || 1) - 1];
+  if (!c) return null;
+  const fire = () => {
+    c.dispatchEvent(new Event("input", { bubbles: true }));
+    c.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  if (c.tagName === "SELECT") {
+    const other = [...c.options].find((o) => o.value !== c.value && !o.disabled);
+    if (!other) return null;
+    c.value = other.value;
+    fire();
+    return other.value;
+  }
+  if (c.type === "checkbox") {
+    c.checked = !c.checked;
+    fire();
+    return c.checked ? "on" : "off";
+  }
+  if (c.type === "number" || c.type === "range") {
+    const step = Number(c.step) > 0 ? Number(c.step) : 1;
+    const min = c.min === "" ? -Infinity : Number(c.min);
+    const max = c.max === "" ? Infinity : Number(c.max);
+    const now = c.value === "" ? (Number.isFinite(min) ? min : 0) : Number(c.value);
+    let next = now + step <= max ? now + step : now - step;
+    if (next < min) return null;
+    // Step arithmetic in floats: 0.1 + 0.2 is not 0.3, and the box would say so.
+    next = Number(next.toFixed(6));
+    c.value = String(next);
+    fire();
+    return c.value;
+  }
+  if (c.type === "text" || c.tagName === "TEXTAREA" || c.type === "search" || c.type === "") {
+    c.value = c.value === "ksav" ? "ksav two" : "ksav";
+    fire();
+    return c.value;
+  }
+  return null;
+};

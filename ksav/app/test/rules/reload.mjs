@@ -51,90 +51,12 @@
 
 import { judge } from "./expected.mjs";
 import { openApp } from "../pageserve.mjs";
+import { openDrawer, READ_DRAWER as READ, CHANGE_CONTROL as CHANGE } from "./window.mjs";
 
 const results = [];
 const record = (id, ok, detail) => {
   results.push({ id: `reload · ${id}`, ok: !!ok, detail });
   console.log(`  ${ok ? "✓" : "✗"} reload · ${id}${ok || !detail ? "" : `  — ${detail}`}`);
-};
-
-/** Open the settings drawer through the File menu, as a writer does. */
-async function openDrawer(page) {
-  await page.keyboard.press("Escape");
-  const open = () => page.evaluate(() => !!document.getElementById("settings-drawer")?.classList.contains("open"));
-  if (await open()) return;
-  await page.locator(".ribbon-head > .ribbon-file[data-backstage]").click({ timeout: 10_000 });
-  await page.locator('.backstage-tab[data-section="settings"]').click({ timeout: 10_000 });
-  await page.waitForFunction(() => document.getElementById("settings-drawer")?.classList.contains("open"), null, {
-    timeout: 10_000,
-  });
-  await page.waitForTimeout(300);
-}
-
-/**
- * Every control in the drawer, keyed `name` or `name#n` when a name repeats.
- * A checkbox reads as "on"/"off", anything else as its value.
- */
-const READ = () => {
-  const out = {};
-  const seen = {};
-  for (const c of document.querySelectorAll("#settings-drawer [data-setting]")) {
-    const name = c.getAttribute("data-setting");
-    const n = (seen[name] = (seen[name] ?? 0) + 1);
-    const key = n === 1 ? name : `${name}#${n}`;
-    const kind = c.tagName === "INPUT" ? c.type : c.tagName.toLowerCase();
-    const value = kind === "checkbox" ? (c.checked ? "on" : "off") : String(c.value ?? "");
-    out[key] = { kind, value };
-  }
-  return out;
-};
-
-/**
- * Change one control to a value it does not have, through its own events.
- * Returns the value asked for, or null when there is no other value to ask.
- */
-const CHANGE = (key) => {
-  const [name, nth] = key.split("#");
-  const all = [...document.querySelectorAll("#settings-drawer [data-setting]")].filter(
-    (c) => c.getAttribute("data-setting") === name,
-  );
-  const c = all[(Number(nth) || 1) - 1];
-  if (!c) return null;
-  const fire = () => {
-    c.dispatchEvent(new Event("input", { bubbles: true }));
-    c.dispatchEvent(new Event("change", { bubbles: true }));
-  };
-  if (c.tagName === "SELECT") {
-    const other = [...c.options].find((o) => o.value !== c.value && !o.disabled);
-    if (!other) return null;
-    c.value = other.value;
-    fire();
-    return other.value;
-  }
-  if (c.type === "checkbox") {
-    c.checked = !c.checked;
-    fire();
-    return c.checked ? "on" : "off";
-  }
-  if (c.type === "number" || c.type === "range") {
-    const step = Number(c.step) > 0 ? Number(c.step) : 1;
-    const min = c.min === "" ? -Infinity : Number(c.min);
-    const max = c.max === "" ? Infinity : Number(c.max);
-    const now = c.value === "" ? (Number.isFinite(min) ? min : 0) : Number(c.value);
-    let next = now + step <= max ? now + step : now - step;
-    if (next < min) return null;
-    // Step arithmetic in floats: 0.1 + 0.2 is not 0.3, and the box would say so.
-    next = Number(next.toFixed(6));
-    c.value = String(next);
-    fire();
-    return c.value;
-  }
-  if (c.type === "text" || c.tagName === "TEXTAREA" || c.type === "search" || c.type === "") {
-    c.value = c.value === "ksav" ? "ksav two" : "ksav";
-    fire();
-    return c.value;
-  }
-  return null;
 };
 
 const app = await openApp({ ribbon: true, wait: 1500 });

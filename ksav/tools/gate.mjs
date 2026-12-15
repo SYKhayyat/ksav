@@ -225,6 +225,17 @@ export const CHECKS = [
     command: ["node", "test/rules/firstlook.mjs"],
     why: "firstminute found a dozen bugs in one document; nothing asked whether the others show them too.",
   },
+  // 3 A: no way of showing a document throws.
+  {
+    id: "browser-showing",
+    group: "browser",
+    tree: "editor",
+    name: "no way of showing a document throws",
+    cwd: "app",
+    needs: WASM_BUNDLE,
+    command: ["node", "test/rules/showing.mjs"],
+    why: "A display command that throws does nothing for the writer, and CodeMirror only logs it: nothing else would tell.",
+  },
   // 3 D: what a document draws after its import is what it draws after a reload.
   {
     id: "browser-survives",
@@ -258,6 +269,17 @@ export const CHECKS = [
     needs: WASM_BUNDLE,
     command: ["node", "test/rules/reload.mjs"],
     why: "A reload came back with no toolbar and the wrong language (#385), and only that one path had a fence: no check asked whether the other settings come back.",
+  },
+  // 4 C, the page half: the drawer's page setup is the open document's.
+  {
+    id: "browser-pagesetup",
+    group: "browser",
+    tree: "editor",
+    name: "the drawer's page setup is the open document's, however it was reached",
+    cwd: "app",
+    needs: WASM_BUNDLE,
+    command: ["node", "test/rules/pagesetup.mjs"],
+    why: "Page setup lives in the document (B26), so a switch, a new document or a reload that showed another document's page would lay out one sefer with another's margins.",
   },
   // The window a writer arranged — boxes, what each shows, where the splitter
   // was dragged — is the window they get back (TEST-STAGES 7 D, 7 E).

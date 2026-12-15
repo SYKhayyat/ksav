@@ -56,8 +56,8 @@ spelling), not over one hand-made example.
 |---|---|---|---|---|---|---|---|
 | 1 input | ½ `browser-fileactions` (#398) | ½ `editor-spellings` (Org; #396) | ½ `editor-roundtrip` (Org only) | ✓ `editor-roundtrip` (rule 7) | ½ `browser-typing` (Enter, Ctrl+Enter, brackets, paste) | ✓ corpus | ✓ `keylayout` (letters, digits), `browser-direction` (caret) |
 | 2 understanding | ✓ `editor-generated` | ½ `height_spellings.rs` (heights, the reserve) | ✓ `corpus-scanners`, `boundary` | — | ½ diagnostics | ✓ | ½ `editor-docdir` (#404; the rule is still TypeScript) |
-| 3 showing input | ½ explore | ✓ `browser-drawn` (spellings pass) | ½ `browser-drawn` (#342, #405, #406) | ✓ `browser-survives` (#347) | ½ `browser-firstminute` | ✓ `browser-firstlook` (#343, #344, #345, #348) | ✓ `browser-direction` |
-| 4 controls | ½ explore | — | ½ firstminute (#349), `browser-reload` (drawer vs settings, #400) | ✓ `browser-reload` (#400) | ½ `browser-surfaces`, `browser-toggles`, `browser-dialogs` (#399, #401), `browser-covered` | ½ | ✓ `browser-covered` in English |
+| 3 showing input | ✓ `browser-showing` | ✓ `browser-drawn` (spellings pass) | ½ `browser-drawn` (#342, #405, #406) | ✓ `browser-survives` (#347) | ½ `browser-firstminute` | ✓ `browser-firstlook` (#343, #344, #345, #348) | ✓ `browser-direction` |
+| 4 controls | ½ explore | — | ½ firstminute (#349), `browser-reload` (drawer vs settings, #400), `browser-pagesetup` (#408) | ✓ `browser-reload` (#400) | ½ `browser-surfaces`, `browser-toggles`, `browser-dialogs` (#399, #401), `browser-covered` | ½ | ✓ `browser-covered` in English |
 | 5 showing output | ✓ `browser-previewpages` (it compiles) | — | ½ `browser-previewpages` (page count, not each note's page) | — | ✓ `browser-scroll` (#402, #403) | ✓ `browser-previewpages` (corpus but biurim-tos, #378) | ✓ `latex-pdfdir` |
 | 6 files | ½ engine tests | ½ `uatlive` (#388) | ✓ `engine-corpus` | ✓ Org `editor-roundtrip` (#393, #394) | ½ engines (heading sizes) | ✓ (PDF), ½ `editor-exports` (not HTML, Word: #395) | **gap** (HTML, LTR docs: #395) |
 | 7 keeping | ✓ `browser-keeping` (a killed tab) | — | — | ✓ `browser-keeping` (text), `browser-reload` (settings), `browser-arrangement` (window) | ½ `browser-arrangement` (boxes, splitters) | ✓ `browser-keeping` (whole corpus) | — |
@@ -149,6 +149,12 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
 
 ### 3. Showing the input
 
+- **A: no way of showing a document throws.** ✓ `browser-showing`
+  (`test/rules/showing.mjs`), every corpus document imported.
+  - 12 display commands (minimap, fold, fold all, narrow, notes drawn, isolate, reveal caret, reveal places, zoom, pane zoom, split), each with the caret in a paragraph, a heading and a note, run as a writer would: key, else button, else the command list.
+  - Each scrolls the panes to the end and back, then is undone.
+  - A page error or a `console.error` is red: CodeMirror only logs what a key's command throws.
+  - Mutant: `showing-narrow-throws-in-heading`.
 - **C: the view draws what the model says.** For every construct the model
   reports in a corpus document (note, heading, escaped character, region), the
   source pane draws it the agreed way, and draws nothing the model did not
@@ -249,8 +255,13 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
 - **C: the drawer agrees with the settings.** Half of it, in the same file:
   before the reload every drawer control named after a stored setting must show
   what `ksav.settings` holds. It caught #400's second fault (a ticked box over
-  `minimap: false`) without being aimed at it. Page setup, which lives in the
-  document, is not asked yet.
+  `minimap: false`) without being aimed at it.
+  The page half is ✓ `browser-pagesetup` (`test/rules/pagesetup.mjs`): every
+  page-setup row (36, read from `PAGE_FIELDS`) is changed on A, then a new
+  document B must show the new-document page, `lastDoc` back on A must show
+  A's, and a reload on A must show the same. 115 checks, 114 pass. The one red
+  is #408: `lastDoc` straight after an Escape does nothing for 2 s
+  (CodeMirror's tab focus mode). Mutant `pagesetup-new-doc-takes-last-page`.
 - Panes and tabs: a random walk of split, swap and move keeps one copy of each
   document (UAT 35).
 

@@ -746,6 +746,12 @@ export const EXPECTED = [
     issue: 400,
     why: "checkRow reads the value once when the row is built, so the strip's close leaves the checkbox ticked over minimap = false",
   },
+  // ---- pagesetup (TEST-STAGES 4 C) ----
+  {
+    id: "pagesetup · lastDoc goes back to A straight after an Escape",
+    issue: 408,
+    why: "CodeMirror's tab focus mode: an Escape in the editor makes it ignore every Tab keydown for 2 s, modifiers or not, so Mod-Alt-Tab never reaches the shortcut keymap",
+  },
   // ---- dialogs (TEST-STAGES 4 E) ----
   { id: "dialogs · palette · is a dialog", issue: 399, why: "overlayPanel builds a bare div.overlay, with no role=dialog" },
   { id: "dialogs · palette · shuts the page behind (aria-modal)", issue: 399, why: "overlayPanel sets no aria-modal, so the page behind is not shut to a screen reader" },

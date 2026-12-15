@@ -269,6 +269,27 @@ try {
       });
       return `${faded.length} of ${lines.length} lines faded`;
     }, id);
+  /**
+   * Read a measurement until two readings in a row agree, and hand back the last.
+   *
+   * The fade this block measures is applied after the caret arrives, so a fixed
+   * wait measures whichever side of the transition the machine happened to be on:
+   * the same build read "0 of 19 faded" here and "18 of 19" in CI, minutes apart
+   * (2026-12-15). Two equal readings in a row is a *settle*, not a duration — and
+   * the loop is bounded, so a reading that never settles says so instead of
+   * hanging the fence.
+   */
+  const settled = async (read, limit = 12) => {
+    let last = await read();
+    for (let i = 0; i < limit; i++) {
+      await page.waitForTimeout(150);
+      const now = await read();
+      if (now === last) return now;
+      last = now;
+    }
+    return `${last} (did not settle)`;
+  };
+
   // the baseline: the caret in a plain paragraph of the body (the walk above left it in a note)
   await page.evaluate(
     ([viewSrc, id, at]) => {
@@ -278,14 +299,30 @@ try {
     },
     [VIEW.toString(), body.id, stops.paragraph],
   );
-  await page.waitForTimeout(600);
-  const focused = await ink(body.id);
+  const focused = await settled(() => ink(body.id));
   // the dimming is the body lines' opacity: click a caption, as a writer does
   await page.locator(`[data-pane="${box.id}"] .notes-box-head`).nth(5).click();
   await page.keyboard.type("ט");
-  await page.waitForTimeout(600);
-  const away = await ink(body.id);
-  record("the body keeps its contrast while the notes box is typed in (#348)", focused === away, `body focused ${focused} · typing in the box ${away}`);
+  const away = await settled(() => ink(body.id));
+
+  // The premise, stated before the claim. `dimOutsideTag` is what drives the fade
+  // and it is a *setting*: at 0 nothing is ever dimmed, so `focused === away` is
+  // true on a machine where the feature is off and the row is a green tick over
+  // nothing. This row read "fails here, passes in CI" on one build (2026-12-15),
+  // which is exactly what a setting-dependent measurement looks like from the
+  // outside — so the setting is read and reported with the numbers.
+  const dim = await page.evaluate(() => {
+    try {
+      return JSON.parse(localStorage.getItem("ksav.settings") || "{}").dimOutsideTag ?? "(not stored)";
+    } catch {
+      return "(unreadable)";
+    }
+  });
+  record(
+    "the body keeps its contrast while the notes box is typed in (#348)",
+    focused === away,
+    `body focused ${focused} · typing in the box ${away} · dimOutsideTag ${dim}${dim === 0 ? " (the fade is off, so this row cannot fail)" : ""}`,
+  );
   await page.keyboard.press("Control+z");
 
   // #340: the caret can leave a note in the box, and then typing is refused.

@@ -22,19 +22,20 @@ import { countCompile, counters, exposeCounters } from "../.tmp-test/counters.mj
 import { check, ok } from "./harness.mjs";
 
 export async function run() {
-  // ------------------------------------------------ 1. zero, not undefined
+  // ------------------------------------------------ 1. numbers, never undefined
+  //
+  // This claimed `0` until CI said otherwise: the test build bundles every
+  // `src/*.ts` with **one shared copy** of each module (`test/run.mjs`, `bundle:
+  // true` without `splitting`), so `compile.ts` has usually registered its sources
+  // before this file runs and "before anything registers them" is not a fact a
+  // test can have. What it *can* have is the property the false green needs: a
+  // tally that is `undefined` makes `x.lex > 10` false, and every ratchet over
+  // these numbers would pass while measuring nothing.
   {
-    const before = counters();
-    ok(
-      "the counters answer zero before anything registers them",
-      before.lex === 0 && before.scanMiss === 0 && before.markup === 0,
-      JSON.stringify(before),
-    );
-    ok(
-      "…and the layout tally is a number too, so `compiles: undefined` cannot happen",
-      Number.isInteger(before.compiles),
-      String(before.compiles),
-    );
+    const now = counters();
+    const allNumbers = [now.compiles, now.lex, now.scanMiss, now.markup].every((n) => Number.isInteger(n));
+    ok("every tally is a number, so a ratchet over them cannot pass on `undefined`", allNumbers, JSON.stringify(now));
+    check("the layout tally starts from a number the module owns", Number.isInteger(now.compiles), true);
   }
 
   // ------------------------------------------------ 2. the sources are read fresh

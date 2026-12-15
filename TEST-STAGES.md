@@ -55,7 +55,7 @@ spelling), not over one hand-made example.
 | stage | A breaks | B spellings | C two answers | D survives | E can see | F real docs | G direction |
 |---|---|---|---|---|---|---|---|
 | 1 input | ½ `browser-fileactions` (#398) | ✓ `editor-spellings` (Org #396; Word #420, #421, #422) | ✓ `editor-roundtrip` (Org), `editor-wordimport` (Word; #418, #419) | ✓ `editor-roundtrip` (rule 7) | ✓ `browser-typing` (Enter, Ctrl+Enter, brackets, paste, HTML paste) | ✓ corpus | ✓ `keylayout` (letters, digits), `browser-direction` (caret) |
-| 2 understanding | ✓ `editor-generated` | ½ `height_spellings.rs` (heights, the reserve) | ✓ `corpus-scanners`, `boundary`, `editor-owners` (18 of 22 decisions outside the core, #442/#443/#444), `editor-readers` (42 readers, 19 of them model; a new one is red), `engine-minigui` (a second GUI: 6 of 10), `browser-incremental` (typing costs work; #445) | ✓ `corpus-understood` (#436) | ✓ `browser-diagnostics` (#378) | ✓ | ½ `editor-docdir` (#404; the rule is still TypeScript) |
+| 2 understanding | ✓ `editor-generated` | ½ `height_spellings.rs` (heights, the reserve) | ✓ `corpus-scanners`, `boundary`, `editor-owners` (18 of 22 decisions outside the core, #442/#443/#444), `editor-readers` (42 readers, 17 of them model; a new one is red), `engine-minigui` (a second GUI: 6 of 10), `browser-incremental` (typing costs work; #445), `browser-undoable` (26 pass, 1 red: #447) | ✓ `corpus-understood` (#436) | ✓ `browser-diagnostics` (#378) | ✓ | ½ `editor-docdir` (#404; the rule is still TypeScript) |
 | 3 showing input | ✓ `browser-showing` | ✓ `browser-drawn` (spellings pass) | ½ `browser-drawn` (#342, #405, #406) | ✓ `browser-survives` (#347) | ✓ `browser-legible`, `browser-firstminute` | ✓ `browser-firstlook` (#343, #344, #345, #348) | ✓ `browser-direction` |
 | 4 controls | ✓ `browser-explore` (exports, menus; #411), `browser-panewalk` (pane menu, UAT 35) | ✓ `browser-doors` (key, menu, palette, button; #429, #430, #431) | ½ firstminute (#349), `browser-reload` (drawer vs settings, #400), `browser-pagesetup` (#408), `latex-marksprint` (B and I against the page; #405, #425, #426) | ✓ `browser-reload` (#400) | ½ `browser-surfaces`, `browser-toggles`, `browser-dialogs` (#399, #401), `browser-covered`; ✓ `browser-popups` (#438) | ✓ `browser-covered` on three corpus documents | ✓ `browser-covered` in English |
 | 5 showing output | ✓ `browser-previewpages` (it compiles) | ✓ `latex-printspellings` (#435) | ✓ `browser-previewpages` (page count), `browser-notepages` (each note's page) | ✓ `browser-previewreload` (#433) | ✓ `browser-scroll` (#402, #403) | ✓ `browser-previewpages` (corpus but biurim-tos, #378) | ✓ `latex-pdfdir` |
@@ -284,6 +284,27 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
   - Each scrolls the panes to the end and back, then is undone.
   - A page error or a `console.error` is red: CodeMirror only logs what a key's command throws.
   - Mutant: `showing-narrow-throws-in-heading`.
+- **D: one Ctrl+Z takes back one thing the writer did.** ✓ `browser-undoable`
+  (`test/rules/undoable.mjs`), seven operations through the app's own commands.
+  - The operations: a typed character, Enter in a paragraph, Enter in the middle
+    of a bullet, a multi-character insert, a note from the ribbon, the bold
+    command over a selection, and deleting a range.
+  - For each: the text changes, **one** undo puts it back exactly, **one** redo
+    returns it. Then the two rules a writer relies on without naming them: typing
+    after an undo keeps the undone text undone, and undo after opening another
+    document does not bring the old text into the new one's identity — the bug
+    `test/undo.test.mjs` describes, asked through the UI rather than of states.
+  - **Red, and it is the point of the fence:** Ctrl+Z in the box a note opens does
+    nothing at all (**#447**). The box is given a fresh state with an empty
+    history (`panehost.ts:250-256`) and changes are mirrored into it without
+    history (`paneview.ts:37`), so the caret sits where undo is dead until the
+    writer clicks back into the text. The baseline row — the same undo with the
+    caret back in the source pane — is green, so a red says which half is broken.
+  - One gesture, two bindings: `bindings.ts:170` and CodeMirror's `historyKeymap`
+    (`editorstate.ts:197`). A mutant pointed at either survives, because either
+    is enough for a Ctrl+Z (**#448**).
+  - Mutant: `undoable-the-document-has-no-history` (the state is built without
+    `history()`) — killed.
 - **C: the view draws what the model says.** For every construct the model
   reports in a corpus document (note, heading, escaped character, region), the
   source pane draws it the agreed way, and draws nothing the model did not

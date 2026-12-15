@@ -170,7 +170,7 @@ const MUTANTS = [
     // A rule fence's red is `✗ undoable · …`, not `undoable.test.mjs`.
     red: /✗ undoable · .* · one undo puts the text back exactly/u,
     needs: ["KSAV_CHROMIUM"],
-    rebuild: "build",
+    rebuild: "build:wasm",
     steps: [
       {
         replace: "src/editorstate.ts",

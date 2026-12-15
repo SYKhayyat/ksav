@@ -163,9 +163,9 @@ const MUTANTS = [
     ],
   },
   {
-    id: "undoable-the-undo-action-does-nothing",
+    id: "undoable-the-undo-key-is-gone",
     fence: "undoable",
-    why: "the editor's history is intact and the writer's Ctrl+Z reaches an action that does nothing: every operation lands and cannot be taken back — the silent-dead-undo of #447 arriving everywhere",
+    why: "the editor is built without CodeMirror's history keymap, and the writer's Ctrl+Z reaches nothing — every operation lands and cannot be taken back: #447's silent dead undo, everywhere",
     run: ["node", "test/rules/undoable.mjs"],
     // A rule fence's red is `✗ undoable · …`, not `undoable.test.mjs`.
     red: /✗ undoable · .* · one undo puts the text back exactly/u,
@@ -173,15 +173,14 @@ const MUTANTS = [
     rebuild: "build:wasm",
     steps: [
       {
-        // The gesture reaches the app's own action (`bindings.ts:170` → this
-        // table) before CodeMirror's `historyKeymap`, so removing the keymap left
-        // the fence green — a survivor that measured the *second* binding. The
-        // action is where the writer's key actually lands.
-        replace: "src/actionsurface.ts",
-        from: '  { id: "undo", run: (v) => undo(v) },',
-        // `undo` stays referenced, because `tsc --noEmit` fails on an unused import
-        // and a build that fails is a skipped mutant, not a killed one.
-        to: '  { id: "undo", run: () => (void undo, false) },',
+        // Measured both ways: with the app's own action (`actionsurface.ts:146`)
+        // replaced by a no-op the fence stayed green, so it is CodeMirror's keymap
+        // that answers Ctrl+Z and the app's binding is the shadowed one (#448).
+        // The filter keeps `historyKeymap` referenced, because `tsc --noEmit` fails
+        // on an unused import and a build that fails is a skipped mutant.
+        replace: "src/editorstate.ts",
+        from: "      ...historyKeymap,",
+        to: "      ...historyKeymap.filter(() => false),",
       },
     ],
   },

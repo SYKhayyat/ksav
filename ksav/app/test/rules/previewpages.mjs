@@ -16,7 +16,8 @@
 // Each corpus document is imported twice, the way a writer imports it:
 //
 //   1. in the app, through File ▸ Import from Org, in a window of its own, and
-//      its preview read (the pane's, or the 📄 button's); once it has pages and
+//      a preview box opened (◫, then the mode line's *preview*: `showPreview`)
+//      and read; once it has pages and
 //      the count has held still for a few seconds, the pages are counted;
 //   2. through the same Org reader (`src/org.ts`), saved as a .ksav, and built
 //      by the release binary with `--engine typst`; the PDF's pages counted.

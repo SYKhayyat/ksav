@@ -27,6 +27,12 @@
 
 /** @type {{ id: string, issue: number, why: string, steps?: string, start?: string }[]} */
 export const EXPECTED = [
+  // ---- previewreload.mjs (#433) ----
+  {
+    id: "previewreload · every preview is back at the place it was reloaded at",
+    issue: 433,
+    why: "paneplaces.ts keeps each box's place in a Map in memory, and the boot applies no leaf scrollTop: a reload opens every preview at page 1",
+  },
   // ---- doors.mjs (#429, #430, #431) ----
   ...["zoomIn", "zoomOut"].map((id) => ({
     id: `doors · ${id} · its menu row does what its key does`,
@@ -559,6 +565,77 @@ export const EXPECTED = [
     id: `roundtrip · ${doc} · the title comes back as a title`,
     issue: 376,
     why: "#+TITLE: imports as #שער and `toOrg` writes it as `* …`, so it comes back #כותרת1",
+  })),
+  // ---- understood (2 D): the engine's reading across an Org round trip ----
+  ...["synth-tiny", "synth-deep-headings", "synth-mixed-rtl-ltr", "synth-multiline-note", "synth-nested-lists", "synth-note-in-note"].map((doc) => ({
+    id: `understood · ${doc} · the same commands after a round trip`,
+    issue: 376,
+    why: "#שער comes back as #כותרת1",
+  })),
+  ...[
+    ["siach-shai-shabbos-perek-1", "commands", "an escaped bracket comes back as #נוסחה"],
+    ["chabura-aw", "commands", "an escaped bracket comes back as #נוסחה"],
+    ["biurim-tos", "commands", "escaped brackets come back as #נוסחה"],
+    ["uat", "commands", "an escaped bracket comes back as #נוסחה"],
+    ["synth-note-in-note", "notes", "a note's \\[fn:3\\] comes back as #נוסחה(\"fn:3\")"],
+  ].map(([doc, what, why]) => ({ id: `understood · ${doc} · the same ${what} after a round trip`, issue: 375, why })),
+  { id: "understood · siach-shai-shabbos-perek-1 · the same notes after a round trip", issue: 374, why: "a note's text comes back with ksav markup in it" },
+  { id: "understood · photography2 · the same commands after a round trip", issue: 374, why: "the רשימה that marked a list is gone" },
+  { id: "understood · biurim-tos · the same notes after a round trip", issue: 436, why: "a ( left open in a list item's note swallows the list, so toOrg writes it raw and the note comes back #הערה[]" },
+  // ---- keptspellings (TEST-STAGES 7 B) ----
+  ...[
+    "keptspellings · biurim-tos · bom · builds",
+    "keptspellings · biurim-tos · crlf · builds",
+    "keptspellings · biurim-tos · json · builds",
+    "keptspellings · biurim-tos · json, bom · builds",
+    "keptspellings · biurim-tos · json, crlf · builds",
+    "keptspellings · biurim-tos · json, full · builds",
+    "keptspellings · biurim-tos · plain · builds",
+  ].map((id) => ({
+    id,
+    issue: 378,
+    why: "its import is broken: a note followed by ( reads as more arguments, and Typst refuses the page, however it is kept",
+  })),
+  ...[
+    "keptspellings · avodah-zarah-mishnayos · json, bom · builds",
+    "keptspellings · chabura-aw · json, bom · prints what plain prints",
+    "keptspellings · gittin-perek-1 · json, bom · builds",
+    "keptspellings · photography2 · json, bom · builds",
+    "keptspellings · shas-2-tables · json, bom · builds",
+    "keptspellings · siach-shai-shabbos-perek-1 · json, bom · builds",
+    "keptspellings · sikkum-basar-chalav · json, bom · builds",
+    "keptspellings · synth-deep-headings · json, bom · prints what plain prints",
+    "keptspellings · synth-long-note · json, bom · prints what plain prints",
+    "keptspellings · synth-mixed-rtl-ltr · json, bom · prints what plain prints",
+    "keptspellings · synth-multiline-note · json, bom · builds",
+    "keptspellings · synth-nested-lists · json, bom · builds",
+    "keptspellings · synth-note-in-note · json, bom · prints what plain prints",
+    "keptspellings · synth-tiny · json, bom · prints what plain prints",
+    "keptspellings · uat · json, bom · builds",
+  ].map((id) => ({
+    id,
+    issue: 437,
+    why: "the engine's JSON test does not skip a byte-order mark, so a BOM'd wrapper is read as plain text and its JSON goes to Typst",
+  })),
+  ...[
+    "keptspellings · avodah-zarah-mishnayos · bom · prints what plain prints",
+    "keptspellings · chabura-aw · bom · prints what plain prints",
+    "keptspellings · gittin-perek-1 · bom · prints what plain prints",
+    "keptspellings · photography2 · bom · prints what plain prints",
+    "keptspellings · shas-2-tables · bom · prints what plain prints",
+    "keptspellings · siach-shai-shabbos-perek-1 · bom · prints what plain prints",
+    "keptspellings · synth-deep-headings · bom · prints what plain prints",
+    "keptspellings · synth-long-note · bom · prints what plain prints",
+    "keptspellings · synth-mixed-rtl-ltr · bom · prints what plain prints",
+    "keptspellings · synth-multiline-note · bom · prints what plain prints",
+    "keptspellings · synth-nested-lists · bom · prints what plain prints",
+    "keptspellings · synth-note-in-note · bom · prints what plain prints",
+    "keptspellings · synth-tiny · bom · prints what plain prints",
+    "keptspellings · uat · bom · prints what plain prints",
+  ].map((id) => ({
+    id,
+    issue: 437,
+    why: "the engine keeps a leading byte-order mark as a character, a paragraph of its own above the first heading",
   })),
   // ---- explore (#359) ----
   {

@@ -47,10 +47,15 @@
 //      writing `src/probe-new-reader.ts` with one import: 1 red;
 //   2. a debt entry names a service the engine does not have — verified by
 //      pointing `spans.ts` at `nosuch`: 1 red.
+//   3. a converter grows — `boundary-converter-grows` writes a fourth dialect
+//      into `markdown.ts`: 1 red, verified 2026-12-15;
+//   4. a second module guesses the direction of the prose —
+//      `boundary-direction-guessed-twice` gives `markdown.ts` its own
+//      `mostlyHebrew`: 1 red, verified 2026-12-15.
 //
-// The third (somebody raises `READERS`) cannot be demonstrated from outside the
-// file, which is why the number lives in a one-line constant under its own
-// comment.
+// Raising a number (`READERS`, `CONVERTER_LINES`, a converter's own lines)
+// cannot be demonstrated from outside the file, which is why each lives in a
+// constant under its own comment.
 
 import { check, ok } from "./harness.mjs";
 import { readFileSync, readdirSync } from "node:fs";
@@ -109,6 +114,30 @@ const MODEL = [
     why: "which deferred note goes where, decided in TypeScript; the engine lays deferred notes out",
   },
 ];
+
+/**
+ * Format conversion in TypeScript: the model's answer, written in the view.
+ *
+ * Measured 15 December 2026 as code lines — no comments, no blanks. The cap is
+ * not a claim that 882 is right; it is the line a new dialect has to stop at and
+ * argue with, and all four belong in the engine (#368).
+ */
+const CONVERTERS = [
+  { file: "interchange", lines: 224, issue: 368, why: "what each construct is, and the walk between the model and a dialect" },
+  { file: "org", lines: 257, issue: 368, why: "Org mode in and out" },
+  { file: "docx", lines: 327, issue: 368, why: "a Word document in: the zip, `word/document.xml`, runs, tables, notes" },
+  { file: "markdown", lines: 74, issue: 368, why: "the Markdown and plain-text dialects out" },
+];
+
+/** The four together, as measured. It may fall, and lowering it is part of the commit. */
+const CONVERTER_LINES = 882;
+
+/** A line that carries code: not blank, not a comment. Used only by the converters. */
+const codeLines = (body) =>
+  body.split("\n").filter((line) => {
+    const t = line.trim();
+    return t && !t.startsWith("//") && !t.startsWith("/*") && !t.startsWith("*");
+  }).length;
 
 /** The tooth. Raising it is the change this file exists to make visible. */
 const READERS = 82;
@@ -183,4 +212,42 @@ export async function run() {
   check("boundary · a module on the debt list is a module, not a re-export", reexports.map((m) => m.file), []);
 
   ok(`boundary · the debt has not grown past ${DEBT}`, MODEL.length <= DEBT, `${MODEL.length} entries`);
+
+  // ---- format conversion: the model the count above cannot see ----
+  //
+  // `org.ts`, `docx.ts` and `markdown.ts` import `interchange.ts`, which imports the
+  // grammar not at all: it is a table of what a construct *is* plus the walk over
+  // the document. So 882 lines that turn a document into another format, in the
+  // view, are invisible to a number that counts importers of `spans.ts`.
+  const code = new Map(SOURCES.map(([f, body]) => [f.replace(/\.ts$/u, ""), codeLines(body)]));
+  check(
+    "boundary · no converter grows past the lines it had when it was measured",
+    CONVERTERS.filter((c) => (code.get(c.file) ?? Infinity) > c.lines).map(
+      (c) => `${c.file}.ts: ${code.get(c.file)} > ${c.lines}`,
+    ),
+    [],
+  );
+  const converting = CONVERTERS.reduce((n, c) => n + (code.get(c.file) ?? 0), 0);
+  ok(
+    `boundary · no more than ${CONVERTER_LINES} lines of format conversion in TypeScript`,
+    converting <= CONVERTER_LINES,
+    `${converting} today. A new dialect is a decision: write it in the engine, or raise the number in this commit. ` +
+      `Lower it when a converter moves; a stale number is the same failure as a stale claim.`,
+  );
+  check(
+    "boundary · every converter names the issue that retires it",
+    CONVERTERS.filter((c) => !Number.isInteger(c.issue) || c.issue <= 0).map((c) => c.file),
+    [],
+  );
+
+  // ---- the direction of the prose: one guess, in one place ----
+  //
+  // `mostlyHebrew` is a model rule — what language a document is mostly in — and
+  // it is wrong on short English lists (#404). `docx.ts`, `org.ts` and `docs.ts`
+  // all ask it; a second copy is how the two answers to one question start.
+  check(
+    "boundary · the direction of a document is guessed in exactly one place",
+    SOURCES.filter(([, body]) => /export function mostlyHebrew\b/u.test(body)).map(([f]) => f),
+    ["interchange.ts"],
+  );
 }

@@ -95,8 +95,24 @@ export async function importFile(page, file, action = "importOrg") {
   return landed ? null : await page.evaluate(() => document.getElementById("status")?.textContent ?? "");
 }
 
-/** Show the preview: the 📄 button, when the window has no preview pane. */
+/**
+ * Show the preview the way a writer opens one: split the box, set the new
+ * box's mode to preview. A fresh window is the source alone (decisions/
+ * 2026-11-23, "preview and source are not in the default"), and its 📄 button
+ * is hidden there, so a check that only pressed 📄 counted the hidden floating
+ * preview's page slots, which are never drawn. The 📄 button is still the route
+ * on a window too narrow to show the split buttons.
+ */
 export async function showPreview(page) {
+  if (await page.locator(".preview-host").count()) return;
+  const split = page.locator('[data-pane-act="split-across"]').first();
+  if (await split.isVisible()) {
+    await split.click({ timeout: 10_000 });
+    await page.locator('[data-ml="mode"]').last().click({ timeout: 10_000 });
+    await page.locator('[data-ml-mode="preview"]').first().click({ timeout: 10_000 });
+    await page.locator(".preview-host").first().waitFor({ timeout: 10_000 });
+    return;
+  }
   const button = page.locator(".float-preview-btn").first();
   if (await button.isVisible()) await button.click({ timeout: 10_000 });
 }
@@ -109,7 +125,13 @@ export const PREVIEW_PAGES = () => {
   const hosts = [...document.querySelectorAll(".preview-host"), document.getElementById("preview-modal-body")].filter(Boolean);
   const counted = hosts.map((host) => {
     const pages = [...host.querySelectorAll(".page[data-page]")];
-    return { pages: pages.length, hidden: pages.filter((p) => p.hidden).length, text: (host.textContent ?? "").trim().slice(0, 120) };
+    return {
+      pages: pages.length,
+      hidden: pages.filter((p) => p.hidden).length,
+      // Drawn: holds its SVG. A page slot can exist before (or without) its drawing.
+      drawn: pages.filter((p) => p.querySelector("svg")).length,
+      text: (host.textContent ?? "").trim().slice(0, 120),
+    };
   });
   return counted.find((c) => c.pages > 0) ?? counted[0] ?? { pages: 0, hidden: 0, text: "(no preview on the window)" };
 };

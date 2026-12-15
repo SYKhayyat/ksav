@@ -55,12 +55,12 @@ spelling), not over one hand-made example.
 | stage | A breaks | B spellings | C two answers | D survives | E can see | F real docs | G direction |
 |---|---|---|---|---|---|---|---|
 | 1 input | ½ `browser-fileactions` (#398) | ✓ `editor-spellings` (Org #396; Word #420, #421, #422) | ✓ `editor-roundtrip` (Org), `editor-wordimport` (Word; #418, #419) | ✓ `editor-roundtrip` (rule 7) | ✓ `browser-typing` (Enter, Ctrl+Enter, brackets, paste, HTML paste) | ✓ corpus | ✓ `keylayout` (letters, digits), `browser-direction` (caret) |
-| 2 understanding | ✓ `editor-generated` | ½ `height_spellings.rs` (heights, the reserve) | ✓ `corpus-scanners`, `boundary` | — | ✓ `browser-diagnostics` (#378) | ✓ | ½ `editor-docdir` (#404; the rule is still TypeScript) |
+| 2 understanding | ✓ `editor-generated` | ½ `height_spellings.rs` (heights, the reserve) | ✓ `corpus-scanners`, `boundary` | ✓ `corpus-understood` (#436) | ✓ `browser-diagnostics` (#378) | ✓ | ½ `editor-docdir` (#404; the rule is still TypeScript) |
 | 3 showing input | ✓ `browser-showing` | ✓ `browser-drawn` (spellings pass) | ½ `browser-drawn` (#342, #405, #406) | ✓ `browser-survives` (#347) | ✓ `browser-legible`, `browser-firstminute` | ✓ `browser-firstlook` (#343, #344, #345, #348) | ✓ `browser-direction` |
 | 4 controls | ✓ `browser-explore` (exports, menus; #411), `browser-panewalk` (pane menu, UAT 35) | ✓ `browser-doors` (key, menu, palette, button; #429, #430, #431) | ½ firstminute (#349), `browser-reload` (drawer vs settings, #400), `browser-pagesetup` (#408), `latex-marksprint` (B and I against the page; #405, #425, #426) | ✓ `browser-reload` (#400) | ½ `browser-surfaces`, `browser-toggles`, `browser-dialogs` (#399, #401), `browser-covered` | ½ | ✓ `browser-covered` in English |
-| 5 showing output | ✓ `browser-previewpages` (it compiles) | — | ✓ `browser-previewpages` (page count), `browser-notepages` (each note's page) | — | ✓ `browser-scroll` (#402, #403) | ✓ `browser-previewpages` (corpus but biurim-tos, #378) | ✓ `latex-pdfdir` |
+| 5 showing output | ✓ `browser-previewpages` (it compiles) | ✓ `latex-printspellings` (#435) | ✓ `browser-previewpages` (page count), `browser-notepages` (each note's page) | ✓ `browser-previewreload` (#433) | ✓ `browser-scroll` (#402, #403) | ✓ `browser-previewpages` (corpus but biurim-tos, #378) | ✓ `latex-pdfdir` |
 | 6 files | ✓ `editor-generated` (exports, PDF, HTML of broken ksav) | ½ `uatlive` (#388) | ✓ `engine-corpus` | ✓ Org `editor-roundtrip` (#393, #394) | ✓ `latex-linegaps` (#424), engines (heading sizes), `assemble.rs` (UAT 21) | ✓ (PDF), ✓ `editor-exports`, `latex-htmlexport` (HTML, Word; #410) | ✓ `latex-pdfdir`, `latex-htmlexport` |
-| 7 keeping | ✓ `browser-keeping` (a killed tab) | — | ✓ `browser-panewalk` (each pane in one tab) | ✓ `browser-keeping` (text), `browser-reload` (settings), `browser-arrangement` (window, tabs) | ½ `browser-arrangement` (boxes, splitters), `browser-keeping` (the saved line) | ✓ `browser-keeping` (whole corpus) | ✓ `browser-keeping` (inferred and set by hand) |
+| 7 keeping | ✓ `browser-keeping` (a killed tab) | ✓ `latex-keptspellings` (#437) | ✓ `browser-panewalk` (each pane in one tab) | ✓ `browser-keeping` (text), `browser-reload` (settings), `browser-arrangement` (window, tabs) | ½ `browser-arrangement` (boxes, splitters), `browser-keeping` (the saved line) | ✓ `browser-keeping` (whole corpus) | ✓ `browser-keeping` (inferred and set by hand) |
 
 ## What fills the gaps, by stage
 
@@ -93,6 +93,27 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
   over the corpus (the way `scanners.mjs` did it), then deleted. Next up:
   `plaintext.ts` (#373), then the export walker in `interchange.ts` (#388's
   root cause).
+  - Four teeth, two of them new (2026-12-15): the number of modules reading the
+    grammar may not rise; a debt entry must name a service the engine's own
+    registry has.
+  - **Format conversion** (`interchange.ts`, `org.ts`, `docx.ts`,
+    `markdown.ts`) is 882 code lines that the readers count cannot see, because
+    they import `interchange.ts` and not the grammar. Each file has its own cap
+    and the four have a sum; a new dialect is red until it is written in the
+    engine or the number is raised in the same commit.
+  - **The direction of the prose** (`mostlyHebrew`) must be guessed in exactly
+    one place: a second converter answering it for itself is the two-answers
+    failure that #404 is already an instance of.
+  - Mutants: `boundary-converter-grows`, `boundary-direction-guessed-twice`.
+- **D: the engine reads the same document after an Org round trip.** ✓
+  `corpus-understood` (`test/rules/understood.mjs`). For each corpus doc it
+  asks `/notes` and `/scan` about `fromOrg(org)` and about
+  `fromOrg(toOrg(…))`. The two must have the same notes (command, depth,
+  series, body, words) and the same frames (name, context). It does not
+  compare offsets; `editor-roundtrip` owns the words. Incremental edits
+  against a fresh parse are `engine/tests/note_oracle.rs`. New finding: #436,
+  a stray `(` in a body swallows the call in both scanners. Everything else
+  is expected under #374, #375 and #376. Mutant `understood-org-notes-inline`.
 - **E: each error shows, says its line, and goes there.** ✓
   `browser-diagnostics` (`test/rules/diagnostics.mjs`). In each corpus
   document, an unknown command is put at the start of a paragraph, once in
@@ -337,6 +358,18 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
   bottom of its page (#402: the follow multiplies a printed-character share by
   the whole paper's height), and Select All puts it on the last page (#403: the
   follow reads the selection's head).
+- **B: both spellings print the same.** ✓ `latex-printspellings`
+  (`test/rules/printspellings.mjs`).
+  - The `SPELLED` blocks (`test/rules/spelled.mjs`, shared with `browser-drawn`), each built as an rtl PDF in Hebrew and in English.
+  - Asks: both build, no `#` printed, the same runs page by page (text, size, place).
+  - Found #435: a bare `#חסר` prints the word, and a bare `#blank` prints a closure. The check writes `#חסר()`.
+  - Mutant: `printspellings-english-bold-unknown`.
+- **D: the preview is the same after a reload.** ✓ `browser-previewreload`
+  (`test/rules/previewreload.mjs`), every corpus document but `biurim-tos` (#378).
+  - Opens a preview box as a writer does: ◫, then the mode line's *preview*. A fresh window is the source alone, by design.
+  - Scrolls the box to its middle, then reloads. Asks: the box is still there, the page count is the same, every page drawn both times hashes the same, nothing threw.
+  - One check over all documents: each preview is back within 24 px of its place. Expected under #433, because a reload opens every box at the top.
+  - Mutant: `previewreload-boot-drops-the-window`.
 - **A, C, F: the preview has the PDF's pages.** ✓ `browser-previewpages`
   (`test/rules/previewpages.mjs`). Every corpus document but `biurim-tos`
   (#378: its preview takes minutes) is imported through File ▸ Import from Org
@@ -432,6 +465,20 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
   Service workers are blocked in its browser context. The wasm build's worker
   died with the crashed renderer, and the next tab's navigation then never
   committed.
+- **B: every spelling of a kept file is the same document.** ✓
+  `latex-keptspellings` (`test/rules/keptspellings.mjs`). Each corpus body is
+  written seven ways: plain, CRLF, a BOM, the JSON wrapper, the wrapper in full
+  (title, empty fields, the shipped page setup), the wrapper over CRLF, and the
+  wrapper behind a BOM. Each is printed with the release binary, and each must
+  print what plain prints, run by run. The app's reader (`Blob.text()`, then
+  `parseDoc`) must give the plain body back from each spelling. 305 checks,
+  269 pass, 36 expected:
+  - #437: a BOM reaches the engine as content. A BOM'd wrapper is read as
+    plain text; a plain file starts one line low.
+  - #378: biurim-tos does not build, however it is kept.
+  CRLF and both wrapper spellings pass everywhere. The app reads all seven.
+  Mutants `keptspellings-json-body-ignored` (engine) and
+  `keptspellings-app-json-body-ignored` (app).
 - **G: the direction is kept.** ✓ `browser-keeping` step 5. After the
   reload, the kill, and Save As then Open, the source pane's `dir` and computed
   `direction` match what they were before. On each document the direction is

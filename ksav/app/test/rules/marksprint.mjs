@@ -25,7 +25,7 @@
 //   - every italic word prints italic;
 //   - a word the source never puts inside a command does not print italic.
 //   Bold the other way is not asked: headings print bold with no `#הדגשה`, and
-//   `#מקור`, `#גמרא` and `#פסוק` print italic by their style (ksav.typ `_ks_skew`).
+//   `#מקור`, `#גמרא` and `#פסוק` print italic by their style (ksav.typ `_ks_skew`); whether I should light there is #432.
 // - A failing word is shown with its wrappers in the source and its face on
 //   the page: `ברוך [הדגשה < מרכז → FrankRuhlHofshi-Regular]`.
 // - Documents: the corpus, except `biurim-tos` (#378), and the templates.

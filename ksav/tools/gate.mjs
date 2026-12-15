@@ -329,6 +329,18 @@ export const CHECKS = [
     command: ["node", "test/rules/previewpages.mjs"],
     why: "The preview is Typst in WebAssembly and the PDF is the binary's Typst; nothing compared the two, so a writer could proof eleven pages and print twelve with every check green.",
   },
+  // The preview comes back after a reload: its box, its pages drawn the same,
+  // and its place (#433). Every corpus document but biurim-tos (#378) (TEST-STAGES 5 D).
+  {
+    id: "browser-previewreload",
+    group: "browser",
+    tree: "editor",
+    name: "every corpus document's preview is the same after a reload",
+    cwd: "app",
+    needs: WASM_BUNDLE,
+    command: ["node", "test/rules/previewreload.mjs"],
+    why: "browser-survives compares the source boxes and browser-arrangement the boxes; nothing compared the pages a writer was proofing before and after a reload.",
+  },
   // Each note line the preview prints is on the same page of the PDF: every
   // corpus document with notes but biurim-tos (#378) (TEST-STAGES 5 C).
   {
@@ -663,6 +675,33 @@ export const CHECKS = [
       "Every direction check read the HTML or the editor; nothing looked at the printed page, " +
       "where the Typst prelude sets the direction on its own.",
   },
+  // Both spellings of a command print the same PDF. Needs the release binary.
+  {
+    id: "latex-printspellings",
+    group: "latex",
+    tree: "editor",
+    name: "both spellings of a command print the same",
+    cwd: "app",
+    needs: RELEASE_ENGINE,
+    command: ["node", "test/rules/printspellings.mjs"],
+    why:
+      "drawn.mjs compares the spellings in the writer; the printed page comes from the prelude's own " +
+      "English names, and nothing built a PDF from them.",
+  },
+  // One document kept in each way the engine reads a file — plain, CRLF, a
+  // BOM, the JSON wrapper — prints the same pages. Needs the release binary.
+  {
+    id: "latex-keptspellings",
+    group: "latex",
+    tree: "editor",
+    name: "each way of keeping a file prints the same",
+    cwd: "app",
+    needs: RELEASE_ENGINE,
+    command: ["node", "test/rules/keptspellings.mjs"],
+    why:
+      "The app saves the JSON wrapper and other tools save plain text; docfile.rs reads both, " +
+      "and nothing printed one document from each to compare. A BOM is #437.",
+  },
   // No two printed lines collide, read off the PDFs of the templates and the
   // corpus. Needs the release binary.
   {
@@ -732,6 +771,18 @@ export const CHECKS = [
     why:
       "The engine's scan mirrors `spans.ts` by hand, and nothing had ever compared them. " +
       "This is also the oracle that lets the TypeScript scanner be retired (#368).",
+  },
+  {
+    id: "corpus-understood",
+    group: "latex",
+    tree: "editor",
+    name: "the engine reads the same notes and commands after an Org round trip",
+    cwd: "app",
+    needs: RELEASE_ENGINE,
+    command: ["node", "test/rules/understood.mjs"],
+    why:
+      "roundtrip.mjs keeps the words, read by the TypeScript; stage 2 is the engine's, and a note can keep " +
+      "its words and still stop being a note (#436).",
   },
   {
     id: "engine-wasm",

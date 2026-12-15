@@ -25,7 +25,7 @@
 //   - nothing threw.
 //
 // Then the spellings pass (TEST-STAGES 3 B): one block per spelling of each
-// command in `SPELLED` (styles, notes, breaks, headings, lists, a table),
+// command in `SPELLED` (`spelled.mjs`: styles, notes, breaks, headings, lists, a table),
 // Hebrew then English (`COMMAND_EN`, `paramsOf`), put in a writer box. Each
 // pair must draw alike, line by line: the same text with digits dropped (a
 // chip's number differs), the same `pm-` classes, the same chips, and no `#`.
@@ -55,6 +55,7 @@ import { build } from "esbuild";
 import { corpus } from "./corpus.mjs";
 import { APP } from "./engine.mjs";
 import { judge } from "./expected.mjs";
+import { spellingBlocks } from "./spelled.mjs";
 import { openApp } from "../pageserve.mjs";
 import { importFile, openWindow } from "./window.mjs";
 
@@ -190,31 +191,10 @@ if (app.skip) {
 
 // ---- spellings (3 B) -------------------------------------------------------
 
-/** Commands whose two spellings must draw alike, each with what goes after it. */
-// Each entry writes one block in either spelling: `t(name)` is the command's
-// name in that spelling, `p(command, param)` a parameter's.
-const inline = (n, tail) => [n, (t) => `לפני #${t(n)}${tail} אחרי`];
-const list = (n) => [n, (t) => `#${t(n)}(\n  ${t("פריט")}[אחד]\n  ${t("פריט")}[שתיים]\n)`];
-const SPELLED = [
-  ...["הדגשה", "נטוי", "קו_תחתון", "קו_חוצה", "קוד", "ציטוט", "מרכז", "סימון", "גדול", "קטן", "עילי", "תחתי", "שער"].map((n) => inline(n, "[מילה אחת]")),
-  ...["הערה", "הערה_על_הערה", "מראה_מקום", "הערתסיום", "הערת_גיליון", "הערת_עורך"].map((n) => inline(n, "[גוף ההערה]")),
-  ...["מעבר_שורה", "קו_מפריד", "חסר"].map((n) => inline(n, "")),
-  ...[1, 2, 3, 4, 5, 6].map((k) => [`כותרת${k}`, (t) => `#${t(`כותרת${k}`)}[כותרת קצרה]`]),
-  ["כותרת", (t, p) => `#${t("כותרת")}(${p("כותרת", "רמה")}: 2)[כותרת קצרה]`],
-  list("רשימה"),
-  list("ממוספרת"),
-  ["טבלה", (t, p) => `#${t("טבלה")}(${p("טבלה", "עמודות")}: 2, ${t("כותרת_תא")}[א], ${t("כותרת_תא")}[ב], ${t("תא")}[ג], ${t("תא")}[ד])`],
-];
-
 async function spellings() {
   // Every name a block uses must have an English spelling, or the English block
   // would quietly be the Hebrew one and the pair would pass over nothing.
-  const blocks = SPELLED.map(([he, write]) => {
-    const missing = [];
-    const t = (n) => COMMAND_EN[n] ?? (missing.push(n), n);
-    const p = (c, n) => paramsOf(c)[n] ?? (missing.push(`${c}(${n})`), n);
-    return { he, en: COMMAND_EN[he] ?? he, heText: write((n) => n, (_, n) => n), enText: write(t, p), missing };
-  });
+  const blocks = spellingBlocks(COMMAND_EN, paramsOf);
   for (const b of blocks.filter((x) => x.missing.length)) record(`spellings · #${b.he} has an English spelling`, false, b.missing.join(", "));
   const pairs = blocks.filter((b) => !b.missing.length);
   // Line 1 is plain; each spelling is its own paragraph, and its lines are

@@ -434,3 +434,21 @@ export function readPdf(file) {
   walk(dictOf(root).Pages, null);
   return pages;
 }
+
+/** One run, as two prints are compared: its text, size and place, to 0.1 pt. */
+const runKey = (r) => `${r.text} @${r.size.toFixed(1)} (${r.x.toFixed(1)}, ${r.y.toFixed(1)})`;
+
+/**
+ * The first place two prints (as `readPdf` gives them) differ, or "" when
+ * they are the same, page by page and run by run.
+ */
+export function printDifference(a, b, [aName, bName] = ["the first", "the second"]) {
+  if (a.length !== b.length) return `${aName} has ${a.length} pages, ${bName} ${b.length}`;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i].map(runKey);
+    const y = b[i].map(runKey);
+    for (let j = 0; j < Math.max(x.length, y.length); j++)
+      if (x[j] !== y[j]) return `page ${i + 1}, run ${j + 1}: ${aName} ${x[j] ?? "nothing"}, ${bName} ${y[j] ?? "nothing"}`;
+  }
+  return "";
+}

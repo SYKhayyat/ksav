@@ -27,7 +27,7 @@
 //
 // Needs: `KSAV_CHROMIUM` and a fresh `dist/` (`npm run build:wasm`).
 //
-// # mutants: written 2026-12-15, not yet run — the kill is pending
+// # mutants: verified 2026-12-15 — 1 killed, 0 survived
 //
 //   - `previewreload-boot-drops-the-window` makes the boot ignore the stored
 //     tabs and open the document's own layout, as a lost arrangement would. Run

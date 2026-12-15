@@ -60,7 +60,7 @@ spelling), not over one hand-made example.
 | 4 controls | ✓ `browser-explore` (exports, menus; #411), `browser-panewalk` (pane menu, UAT 35) | — | ½ firstminute (#349), `browser-reload` (drawer vs settings, #400), `browser-pagesetup` (#408), `latex-marksprint` (B and I against the page; #405, #425, #426) | ✓ `browser-reload` (#400) | ½ `browser-surfaces`, `browser-toggles`, `browser-dialogs` (#399, #401), `browser-covered` | ½ | ✓ `browser-covered` in English |
 | 5 showing output | ✓ `browser-previewpages` (it compiles) | — | ✓ `browser-previewpages` (page count), `browser-notepages` (each note's page) | — | ✓ `browser-scroll` (#402, #403) | ✓ `browser-previewpages` (corpus but biurim-tos, #378) | ✓ `latex-pdfdir` |
 | 6 files | ✓ `editor-generated` (exports, PDF, HTML of broken ksav) | ½ `uatlive` (#388) | ✓ `engine-corpus` | ✓ Org `editor-roundtrip` (#393, #394) | ✓ `latex-linegaps` (#424), engines (heading sizes), `assemble.rs` (UAT 21) | ✓ (PDF), ✓ `editor-exports`, `latex-htmlexport` (HTML, Word; #410) | ✓ `latex-pdfdir`, `latex-htmlexport` |
-| 7 keeping | ✓ `browser-keeping` (a killed tab) | — | ✓ `browser-panewalk` (each pane in one tab) | ✓ `browser-keeping` (text), `browser-reload` (settings), `browser-arrangement` (window, tabs) | ½ `browser-arrangement` (boxes, splitters), `browser-keeping` (the saved line) | ✓ `browser-keeping` (whole corpus) | — |
+| 7 keeping | ✓ `browser-keeping` (a killed tab) | — | ✓ `browser-panewalk` (each pane in one tab) | ✓ `browser-keeping` (text), `browser-reload` (settings), `browser-arrangement` (window, tabs) | ½ `browser-arrangement` (boxes, splitters), `browser-keeping` (the saved line) | ✓ `browser-keeping` (whole corpus) | ✓ `browser-keeping` (inferred and set by hand) |
 
 ## What fills the gaps, by stage
 
@@ -423,6 +423,14 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
   Service workers are blocked in its browser context. The wasm build's worker
   died with the crashed renderer, and the next tab's navigation then never
   committed.
+- **G: the direction is kept.** ✓ `browser-keeping` step 5. After the
+  reload, the kill, and Save As then Open, the source pane's `dir` and computed
+  `direction` match what they were before. On each document the direction is
+  the one read off the text. On the first document (Hebrew) it is set to LTR
+  by hand right after the import. On avodah-zarah-mishnayos, gittin-perek-1
+  and photography2: 10 checks, 10 pass. Mutant
+  `keeping-direction-not-remembered`. Not checked: the preview's direction
+  after a reload.
 - **E: the writer can see whether it is kept.** ½ `browser-keeping` step 4,
   on the first document, between Save As and Open. Four looks:
   - after Save As, the line under the title names the file;

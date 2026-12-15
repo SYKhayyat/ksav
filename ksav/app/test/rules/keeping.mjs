@@ -1,4 +1,4 @@
-// Keeping it: a document comes back as it was (TEST-STAGES 7 D, 7 A, 7 E).
+// Keeping it: a document comes back as it was (TEST-STAGES 7 D, 7 A, 7 E, 7 G).
 //
 //   node test/rules/keeping.mjs [corpus-name ...]
 //
@@ -20,6 +20,9 @@
 //      the title names the file after Save As, says "not saved" whole after a
 //      keystroke, loses it on Save, and at 800 px the words are still on
 //      screen (7 E).
+//   5. after each of 1–3, the source pane runs in the same direction as before
+//      (7 G): the one read off the text, and on the first document the other
+//      one, set by hand in Settings ▸ Direction right after the import.
 //
 // Text is compared as the editor's own document (`state.doc`), not as the
 // screen, which hides markup on purpose.
@@ -36,6 +39,9 @@
 //   - an edit does not redraw the title bar: `markFileDirty` in `save.ts`
 //     skips `updateTitleBar` (`keeping-unsaved-never-drawn`): "not saved,
 //     whole" goes red;
+//   - a page setup change is drawn and never stored: `setPageSetup` in
+//     `main.ts` skips `rememberConfig` (`keeping-direction-not-remembered`):
+//     "a reload keeps the direction set by hand" goes red;
 //   - a listed line in `expected.mjs` for this runner is deleted: the check it
 //     covered is a new break and `judge` is red.
 
@@ -109,6 +115,25 @@ const DIALOGS = () => {
 /** The editor's document in the first pane, as text. Run in the page. */
 const TEXT = () =>
   document.querySelector("[data-pane] .cm-content")?.cmView?.rootView?.view?.state.doc.toString() ?? null;
+
+/** The source pane's direction: its `dir` and its computed `direction`, as `rtl`, `ltr` or `a/b` when they differ. */
+const DIR = () => {
+  const c = document.querySelector("[data-pane] .cm-content");
+  if (!c) return null;
+  const attr = c.getAttribute("dir");
+  const computed = getComputedStyle(c).direction;
+  return attr === computed ? attr : `${attr}/${computed}`;
+};
+
+/** Settings ▸ Direction set to `dir` by hand, as `direction.mjs` does it. */
+async function setDirection(dir) {
+  await page.locator('[data-chip="settings"]').first().click({ timeout: 5000 });
+  const sel = page.locator("#settings-drawer select").filter({ has: page.locator('option[value="ltr"]') }).first();
+  const set = await sel.selectOption(dir, { timeout: 5000 }).then(() => true, (e) => String(e?.message ?? e).split("\n")[0]);
+  await page.waitForTimeout(800);
+  await page.keyboard.press("Escape");
+  return set;
+}
 
 /** Where two texts first part, for a red's detail. */
 const parting = (a, b) => {
@@ -187,6 +212,21 @@ try {
       record(`${tag} · imports`, false, `status: ${await page.evaluate(() => document.getElementById("status")?.textContent ?? "")}`);
       continue;
     }
+    // The direction each step must keep (7 G): the one read off the text, and
+    // on the first document the other one, set by hand, which only the
+    // document's own page setup can carry.
+    let dir = await page.evaluate(DIR);
+    if (name === DOCS[0]) {
+      const want = dir === "rtl" ? "ltr" : "rtl";
+      const set = await setDirection(want);
+      dir = await page.evaluate(DIR);
+      record(`${tag} · Settings ▸ Direction by hand turns the pane to ${want}`, set === true && dir === want, set === true ? `dir ${dir}` : `no direction control: ${set}`);
+      dir = want;
+    }
+    const keepsDir = async (step) => {
+      const now = await page.evaluate(DIR);
+      record(`${tag} · ${step} keeps the direction${name === DOCS[0] ? " set by hand" : ""}`, now === dir, `was ${dir}, now ${now}`);
+    };
 
     // ---- 1. a reload ----
     await page.reload({ waitUntil: "load" });
@@ -194,6 +234,7 @@ try {
     await page.waitForTimeout(1000);
     const reloaded = await page.evaluate(TEXT);
     record(`${tag} · a reload keeps the text`, reloaded === imported, parting(imported, reloaded));
+    await keepsDir("a reload");
 
     // ---- 2. a hard kill after the autosave's pause ----
     const line = `שורה שנכתבה לפני הקריסה ${tag}`;
@@ -216,6 +257,7 @@ try {
     await page.waitForTimeout(1000);
     const revived = await page.evaluate(TEXT);
     record(`${tag} · a killed tab keeps what was typed`, revived === typed, parting(typed, revived));
+    await keepsDir("a killed tab");
 
     // ---- 3. Save As, then Open what was written ----
     let kept = revived ?? typed;
@@ -243,6 +285,7 @@ try {
       await page.waitForTimeout(2500);
       const reopened = await page.evaluate(TEXT);
       record(`${tag} · Save As, then Open, gives the text back`, reopened === kept, parting(kept, reopened));
+      await keepsDir("Save As, then Open,");
     }
 
     record(`${tag} · nothing threw`, errors.length === thrown, errors.slice(thrown).join(" | "));

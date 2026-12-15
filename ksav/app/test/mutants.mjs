@@ -295,6 +295,16 @@ const MUTANTS = [
     steps: [{ replace: "src/save.ts", from: "  if (!was) updateTitleBar();", to: "  if (!was && Math.random() > 2) updateTitleBar();" }],
   },
   {
+    id: "keeping-direction-not-remembered",
+    fence: "keeping",
+    why: "a page setup change is drawn and never stored: Settings ▸ Direction turns the pane over, and a reload turns it back",
+    run: ["node", "test/rules/keeping.mjs", "avodah"],
+    red: /✗ keeping · avodah-zarah-mishnayos · a reload keeps the direction set by hand/u,
+    needs: ["KSAV_CHROMIUM"],
+    rebuild: "build:wasm",
+    steps: [{ replace: "src/main.ts", from: "      runtime.setCurrentDoc({ ...doc, config });\n      void docs.rememberConfig(doc.id, config).catch(reportSaveFailure);", to: "      runtime.setCurrentDoc({ ...doc, config });" }],
+  },
+  {
     id: "wordimport-footnote-loses-its-tail",
     fence: "wordimport",
     why: "A Word footnote of several paragraphs keeps only its first: the note is there and its marker too, so nothing but a word-by-word reading sees the rest is gone",

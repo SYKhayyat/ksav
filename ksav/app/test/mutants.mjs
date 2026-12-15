@@ -143,6 +143,22 @@ const MUTANTS = [
     ],
   },
   {
+    id: "popups-pane-menu-off-the-window",
+    fence: "popups",
+    why: "the pane menu is anchored at its button and never clamped, so on the right-hand box it opens past the right edge — a menu that pane never has",
+    run: ["node", "test/rules/popups.mjs", "pane-menu"],
+    red: /✗ popups · pane-menu at 1440×900/u,
+    needs: ["KSAV_CHROMIUM"],
+    rebuild: "build:wasm",
+    steps: [
+      {
+        replace: "src/panemenu.ts",
+        from: "  const left = Math.max(pad, Math.min(anchor.left, window.innerWidth - size.width - pad));",
+        to: "  const left = anchor.left;",
+      },
+    ],
+  },
+  {
     id: "boundary-converter-grows",
     fence: "boundary",
     why: "a fifth dialect is written in the view: the conversion count has no cap on the file it lands in, so the model grows where nothing was counting",

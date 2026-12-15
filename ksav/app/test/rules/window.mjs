@@ -105,12 +105,16 @@ export async function importFile(page, file, action = "importOrg") {
  */
 export async function showPreview(page) {
   if (await page.locator(".preview-host").count()) return;
+  // 20 s, not 10: these three clicks are on a window that is still compiling the
+  // document it just imported, and a big document under another browser's load
+  // took the split buttons past ten (2026-12-15: five of fifteen corpus
+  // documents timed out in one run, each green in a run of its own).
   const split = page.locator('[data-pane-act="split-across"]').first();
   if (await split.isVisible()) {
-    await split.click({ timeout: 10_000 });
-    await page.locator('[data-ml="mode"]').last().click({ timeout: 10_000 });
-    await page.locator('[data-ml-mode="preview"]').first().click({ timeout: 10_000 });
-    await page.locator(".preview-host").first().waitFor({ timeout: 10_000 });
+    await split.click({ timeout: 20_000 });
+    await page.locator('[data-ml="mode"]').last().click({ timeout: 20_000 });
+    await page.locator('[data-ml-mode="preview"]').first().click({ timeout: 20_000 });
+    await page.locator(".preview-host").first().waitFor({ timeout: 20_000 });
     return;
   }
   const button = page.locator(".float-preview-btn").first();
@@ -264,6 +268,34 @@ async function coveredBy(loc) {
 // The settings drawer, shared by `reload.mjs` (4 D) and `pagesetup.mjs` (4 C).
 
 /** Open the settings drawer through the File menu, as a writer does. */
+/**
+ * Where a box found by `selector` is: on the window, and what a click at its
+ * middle lands on. A popup has no id of its own — the registry names the class
+ * it wears — so this takes the selector, not an id.
+ *
+ * Returns "" when the box is where it should be, else what is wrong.
+ */
+export const placeOf = (page, selector) =>
+  page.evaluate((selector) => {
+    const box = document.querySelector(selector);
+    if (!box) return "no box";
+    const r = box.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) return "not shown";
+    const W = window.innerWidth;
+    const H = window.innerHeight;
+    const out = [];
+    if (r.left < -1 || r.top < -1 || r.right > W + 1 || r.bottom > H + 1) {
+      out.push(
+        `runs off the window (${Math.round(r.left)},${Math.round(r.top)})–(${Math.round(r.right)},${Math.round(r.bottom)}) of ${W}×${H}`,
+      );
+    }
+    const cx = Math.min(Math.max((r.left + r.right) / 2, 0), W - 1);
+    const cy = Math.min(Math.max((r.top + r.bottom) / 2, 0), H - 1);
+    const top = document.elementFromPoint(cx, cy);
+    if (top && !box.contains(top)) out.push(`under ${top.id ? "#" + top.id : top.className || top.tagName}`);
+    return out.join("; ");
+  }, selector);
+
 export async function openDrawer(page) {
   await page.keyboard.press("Escape");
   const open = () => page.evaluate(() => !!document.getElementById("settings-drawer")?.classList.contains("open"));

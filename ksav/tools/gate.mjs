@@ -341,6 +341,18 @@ export const CHECKS = [
     command: ["node", "test/rules/previewreload.mjs"],
     why: "browser-survives compares the source boxes and browser-arrangement the boxes; nothing compared the pages a writer was proofing before and after a reload.",
   },
+  // Every popup a writer opens is on the window and on top: the chrome
+  // registry's seven popups, each by its own door (TEST-STAGES 4 E).
+  {
+    id: "browser-popups",
+    group: "browser",
+    tree: "editor",
+    name: "every popup a writer opens is on the window and on top",
+    cwd: "app",
+    needs: WASM_BUNDLE,
+    command: ["node", "test/rules/popups.mjs"],
+    why: "browser-covered left out the popups that need a place in the text, and a menu anchored at a pointer near an edge is where an off-window box happens.",
+  },
   // Each note line the preview prints is on the same page of the PDF: every
   // corpus document with notes but biurim-tos (#378) (TEST-STAGES 5 C).
   {

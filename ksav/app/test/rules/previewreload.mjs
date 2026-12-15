@@ -87,7 +87,10 @@ async function aroundReload(doc) {
     const failed = await importFile(page, doc.org, "importOrg");
     if (failed !== null) return { failed: `the import did not land: ${failed}`, errors };
     await showPreview(page);
-    const first = await settledPreview(page);
+    // Five minutes, not three: photography2 renders 138 pages, and under load
+    // three was not enough for the first compile of it (the corpus run of
+    // 2026-12-15 called that "no preview pages").
+    const first = await settledPreview(page, { limit: 300_000 });
     if (!first.pages) return { failed: `no preview pages: ${first.text}`, errors };
     await page.evaluate(() => {
       const h = document.querySelector(".preview-host");
@@ -105,7 +108,15 @@ async function aroundReload(doc) {
     // A click that times out is one document's answer, not the end of the run:
     // before this, a window whose import never landed killed all fifteen and
     // said nothing about the fourteen it never reached (2026-12-15, chabura-aw).
-    return { failed: `the window threw: ${String(e?.message ?? e).split("\n")[0]}`, errors };
+    // Playwright's first line is "Timeout 10000ms exceeded"; the line that says
+    // *what* it was waiting for is the one worth keeping.
+    const why = String(e?.message ?? e)
+      .split("\n")
+      .map((l) => l.trim())
+      .filter((l) => /^(Timeout|waiting for|locator\.|strict mode)/u.test(l))
+      .slice(0, 2)
+      .join(" | ");
+    return { failed: `the window threw: ${why || String(e?.message ?? e).split("\n")[0]}`, errors };
   } finally {
     await close();
   }

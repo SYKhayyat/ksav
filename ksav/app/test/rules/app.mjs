@@ -16,10 +16,13 @@ import { APP, openApp } from "../pageserve.mjs";
 
 const OUT = path.join(APP, ".tmp-test", "rules");
 
-/** `{ ids, keys }`: every action id the app can run, and its shipped keys. */
+/**
+ * `{ ids, keys, popups }`: every action id the app can run, its shipped keys, and
+ * every surface the chrome registry calls a popup, with the selector it wears.
+ */
 export async function registry() {
   await build({
-    entryPoints: ["actionsurface", "bindings"].map((m) => path.join(APP, "src", `${m}.ts`)),
+    entryPoints: ["actionsurface", "bindings", "panels"].map((m) => path.join(APP, "src", `${m}.ts`)),
     outdir: OUT,
     outExtension: { ".js": ".mjs" },
     format: "esm",
@@ -34,7 +37,11 @@ export async function registry() {
   const { DEFAULT_KEYS } = await import(pathToFileURL(path.join(OUT, "bindings.mjs")).href);
   const first = (k) => (Array.isArray(k) ? k[0] : k);
   const keys = Object.fromEntries(Object.entries(DEFAULT_KEYS).map(([id, k]) => [id, first(k)]));
-  return { ids: BUILT_IN.map((a) => a.id), keys };
+  // A popup is a box with no id of its own: it is mounted, read and dismissed in
+  // one gesture, and the registry names the class it wears instead.
+  const { PANELS } = await import(pathToFileURL(path.join(OUT, "panels.mjs")).href);
+  const popups = PANELS.filter((p) => p.kind === "popup").map((p) => ({ id: p.id, selector: p.selector }));
+  return { ids: BUILT_IN.map((a) => a.id), keys, popups };
 }
 
 /** CodeMirror's spelling of a key (`Mod-Alt-\`) in Playwright's (`Control+Alt+\`). */

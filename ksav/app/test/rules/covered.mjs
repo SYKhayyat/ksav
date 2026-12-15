@@ -43,8 +43,9 @@
 //     (`covered-english-frame-laid-out-rtl`): the English half goes red.
 //   Executable: `node test/mutants.mjs covered` (needs `KSAV_CHROMIUM`).
 //
-// Not in it yet: popups that need a place in the text (the spelling menu, the
-// note menu, the hydra), and `find-drawer`.
+// Not in it yet: popups that need a place in the text — the spelling menu and
+// the mekoros popup, which `browser-popups` opens and says why it cannot — and
+// `find-drawer`.
 
 import { judge } from "./expected.mjs";
 import { openApp } from "../pageserve.mjs";

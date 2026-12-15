@@ -27,6 +27,12 @@
 
 /** @type {{ id: string, issue: number, why: string, steps?: string, start?: string }[]} */
 export const EXPECTED = [
+  // ---- popups.mjs (#438) ----
+  {
+    id: "popups · ribbon-menu at 1440×900, opened by a right-click on a face in the ribbon, is on the window and on top",
+    issue: 438,
+    why: "`popup()` (src/ribboncustomize.ts:618) writes the pointer's x into style.left with no clamp; panemenu.ts:141 clamps, so the same box placed from a face 122 px from the edge runs off it",
+  },
   // ---- previewreload.mjs (#433) ----
   {
     id: "previewreload · every preview is back at the place it was reloaded at",

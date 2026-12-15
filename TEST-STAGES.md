@@ -57,7 +57,7 @@ spelling), not over one hand-made example.
 | 1 input | ½ `browser-fileactions` (#398) | ✓ `editor-spellings` (Org #396; Word #420, #421, #422) | ✓ `editor-roundtrip` (Org), `editor-wordimport` (Word; #418, #419) | ✓ `editor-roundtrip` (rule 7) | ✓ `browser-typing` (Enter, Ctrl+Enter, brackets, paste, HTML paste) | ✓ corpus | ✓ `keylayout` (letters, digits), `browser-direction` (caret) |
 | 2 understanding | ✓ `editor-generated` | ½ `height_spellings.rs` (heights, the reserve) | ✓ `corpus-scanners`, `boundary` | ✓ `corpus-understood` (#436) | ✓ `browser-diagnostics` (#378) | ✓ | ½ `editor-docdir` (#404; the rule is still TypeScript) |
 | 3 showing input | ✓ `browser-showing` | ✓ `browser-drawn` (spellings pass) | ½ `browser-drawn` (#342, #405, #406) | ✓ `browser-survives` (#347) | ✓ `browser-legible`, `browser-firstminute` | ✓ `browser-firstlook` (#343, #344, #345, #348) | ✓ `browser-direction` |
-| 4 controls | ✓ `browser-explore` (exports, menus; #411), `browser-panewalk` (pane menu, UAT 35) | ✓ `browser-doors` (key, menu, palette, button; #429, #430, #431) | ½ firstminute (#349), `browser-reload` (drawer vs settings, #400), `browser-pagesetup` (#408), `latex-marksprint` (B and I against the page; #405, #425, #426) | ✓ `browser-reload` (#400) | ½ `browser-surfaces`, `browser-toggles`, `browser-dialogs` (#399, #401), `browser-covered` | ½ | ✓ `browser-covered` in English |
+| 4 controls | ✓ `browser-explore` (exports, menus; #411), `browser-panewalk` (pane menu, UAT 35) | ✓ `browser-doors` (key, menu, palette, button; #429, #430, #431) | ½ firstminute (#349), `browser-reload` (drawer vs settings, #400), `browser-pagesetup` (#408), `latex-marksprint` (B and I against the page; #405, #425, #426) | ✓ `browser-reload` (#400) | ½ `browser-surfaces`, `browser-toggles`, `browser-dialogs` (#399, #401), `browser-covered`; ✓ `browser-popups` (#438) | ½ | ✓ `browser-covered` in English |
 | 5 showing output | ✓ `browser-previewpages` (it compiles) | ✓ `latex-printspellings` (#435) | ✓ `browser-previewpages` (page count), `browser-notepages` (each note's page) | ✓ `browser-previewreload` (#433) | ✓ `browser-scroll` (#402, #403) | ✓ `browser-previewpages` (corpus but biurim-tos, #378) | ✓ `latex-pdfdir` |
 | 6 files | ✓ `editor-generated` (exports, PDF, HTML of broken ksav) | ½ `uatlive` (#388) | ✓ `engine-corpus` | ✓ Org `editor-roundtrip` (#393, #394) | ✓ `latex-linegaps` (#424), engines (heading sizes), `assemble.rs` (UAT 21) | ✓ (PDF), ✓ `editor-exports`, `latex-htmlexport` (HTML, Word; #410) | ✓ `latex-pdfdir`, `latex-htmlexport` |
 | 7 keeping | ✓ `browser-keeping` (a killed tab) | ✓ `latex-keptspellings` (#437) | ✓ `browser-panewalk` (each pane in one tab) | ✓ `browser-keeping` (text), `browser-reload` (settings), `browser-arrangement` (window, tabs) | ½ `browser-arrangement` (boxes, splitters), `browser-keeping` (the saved line) | ✓ `browser-keeping` (whole corpus) | ✓ `browser-keeping` (inferred and set by hand) |
@@ -284,6 +284,25 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
   comes. UAT 17's copy-a-link message is now `shareNoHost` ("this build has no
   hosted copy for a link to point at — send the file instead"), which names
   the thing and what to do.
+- **E: a popup is on the window.** ✓ `browser-popups` (`test/rules/popups.mjs`).
+  - The population is the chrome registry: every surface `src/panels.ts` calls a
+    `popup` (7 today), with the class it wears, and each opened by a door a
+    writer has — the box's ⋯, a ribbon tab's head, a right-click on a face in
+    the ribbon, a right-click on a note in the source.
+  - At 1440×900 and 800×600: the box is on the window, and the element at its
+    own middle is the box or inside it.
+  - 17 checks: 16 pass, 1 expected under **#438** — a ribbon face near the right
+    edge gets a menu 122 px past it (`popup()` in `src/ribboncustomize.ts:618`
+    writes the pointer's x with no clamp; `panemenu.ts:141` clamps).
+  - What it allows: three popups have no door yet and say why, each named by the
+    registry rather than by a list here — `minimap` (measured by
+    `browser-covered` from the palette), `spell-menu` (needs a word the
+    lexicon flags) and `mekoros` (needs a document with a citation). A popup in
+    neither list is red: that is the ratchet.
+  - Traps: the door for a note has to widen the box to the file first, because a
+    body-scoped box refuses `source` on purpose (`views-builtin.ts:50`); Escape
+    twice before each door, or the previous box covers the next door's control.
+  - Mutant: `popups-pane-menu-off-the-window`.
 - **E: a modal is a dialog.** ✓ `browser-dialogs` (`test/rules/dialogs.mjs`).
   Each modal an action opens (palette, switcher, arrangements, history, the
   rename form) is opened by its key or through the palette, and the welcome by

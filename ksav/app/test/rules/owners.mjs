@@ -40,13 +40,14 @@
 // client's second answer to a question the core already answers) and #444 (the
 // editing rules). The listed count is the distance; the target is zero.
 //
-// # mutants: written 2026-12-15, not yet run
+// # mutants: verified 2026-12-15 — 2 killed, 0 survived
 //
 //   - `owners-service-the-engine-lacks` points a question at a service name no
-//     `services.rs` row declares: that question's row goes red;
-//   - `owners-core-decides-looks` writes `style="left:0"` into an engine source
+//     `services.rs` row declares (`spell` → `lexicon`): that question's row goes
+//     red;
+//   - `owners-core-decides-looks` puts `<div class="pane">` into an engine source
 //     file: the presentation row goes red.
-//   Executable: `node test/mutants.mjs owners`.
+//   Executable: `node test/mutants.mjs owners-service-the-engine-lacks`.
 
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";

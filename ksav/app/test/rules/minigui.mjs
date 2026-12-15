@@ -32,11 +32,12 @@
 //
 // Needs: `KSAV_CHROMIUM` and a fresh release binary.
 //
-// # mutants: written 2026-12-15, not yet run
+// # mutants: verified 2026-12-15 — 1 killed, 0 survived
 //
 //   - `minigui-imports-the-app` adds `import "../../app/src/api.ts"` to the page:
 //     the first row of this file goes red, which is the whole point of the page.
-//   Executable: `node test/mutants.mjs minigui` (needs `KSAV_CHROMIUM`).
+//   Executable: `node test/mutants.mjs minigui-imports-the-app` (needs
+//   `KSAV_CHROMIUM`).
 
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";

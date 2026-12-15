@@ -32,6 +32,9 @@
 //     right edge, which is what an unclamped pointer anchor does.
 //   Executable: `node test/mutants.mjs popups` (needs `KSAV_CHROMIUM`).
 
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import { corpus } from "./corpus.mjs";
 import { judge } from "./expected.mjs";
 import { openApp } from "../pageserve.mjs";
@@ -65,6 +68,24 @@ const DOORS = {
       if (await head.isVisible()) await head.click({ timeout: 5000 }).catch(() => {});
     },
     open: (page) => page.locator("#ribbon-panel [data-action]").first().click({ button: "right", timeout: 5000 }),
+  },
+  "spell-menu": {
+    how: "a right-click on a word the lexicon flags",
+    prepare: async (page) => {
+      // A word no lexicon holds, in a sentence that compiles: the squiggle is the
+      // engine's answer, not a fixture's claim about one. Measured 2026-12-15 —
+      // one `.cm-spell-error` three seconds after the import, in the browser
+      // build, with no setting touched.
+      writeFileSync(SPELL_FILE, "* בדיקה\n\nהגמרא אומרת בבבב שאמר ומכאן ראיה.\n");
+      const failed = await importFile(page, SPELL_FILE, "importOrg");
+      if (failed !== null) throw new Error(`the import did not land: ${failed}`);
+      await page.locator(".cm-spell-error").first().waitFor({ timeout: 30_000 });
+    },
+    open: async (page) => {
+      const box = await page.locator(".cm-spell-error").first().boundingBox({ timeout: 5000 });
+      if (!box) throw new Error("the squiggle has no box");
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: "right" });
+    },
   },
   "note-menu": {
     how: "a right-click on a note in the source",
@@ -134,9 +155,11 @@ const DOORS = {
  */
 const NO_DOOR = {
   minimap: "opened from the palette, so `browser-covered` measures it there; a palette row is not a pointer anchor",
-  "spell-menu": "the door is a right-click on a word the engine's lexicon flags, and no fixture carries a guaranteed misspelling yet",
-  mekoros: "needs a document that carries a mekoros citation, and no corpus document does",
+  mekoros: "needs the Girsa application: in a browser tab `sourcesOf` is null, so the door says girsaNeedsApp and mounts nothing (girsa.ts:349); its placement clamps like the pane menu's, by reading",
 };
+
+/** A document carrying a word no lexicon holds, written where a temp file can hold it. */
+const SPELL_FILE = path.join(mkdtempSync(path.join(tmpdir(), "ksav-popups-")), "spell.org");
 
 const SIZES = [
   [1440, 900],

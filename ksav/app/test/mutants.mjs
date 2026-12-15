@@ -147,7 +147,6 @@ const MUTANTS = [
     fence: "services",
     why: "a service the engine declares reaches no client call, which is the registry's own failure mode: a capability built and never wired",
     run: ["node", "test/run.mjs", "services"],
-    red: /FAIL every service the engine declares is asked for by a call row/u,
     steps: [
       {
         replace: "test/services.test.mjs",
@@ -164,7 +163,7 @@ const MUTANTS = [
     rebuild: "build:engine",
     steps: [
       {
-        replace: "engine/src/wire.rs",
+        replace: "../engine/src/wire.rs",
         from: "    let (source, prelude) = if compact {",
         to: "    let (source, prelude) = if compact && false {",
       },

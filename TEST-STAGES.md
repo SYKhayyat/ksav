@@ -302,14 +302,21 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
     the ribbon, a right-click on a note in the source.
   - At 1440×900 and 800×600: the box is on the window, and the element at its
     own middle is the box or inside it.
-  - 17 checks: 16 pass, 1 expected under **#438** — a ribbon face near the right
-    edge gets a menu 122 px past it (`popup()` in `src/ribboncustomize.ts:618`
-    writes the pointer's x with no clamp; `panemenu.ts:141` clamps).
-  - What it allows: three popups have no door yet and say why, each named by the
+  - 17 checks: 13 pass, 4 expected — one finding, three sites, and it is one
+    missing helper: a popup placed at a pointer is never clamped (#438 the
+    ribbon's face menu, 122 px past the right edge, `ribboncustomize.ts:618`;
+    #440 the spelling menu, 55 px past, `spellcheck.ts:263`; #441 the note menu,
+    22 px past the bottom, `rowlists.ts:295`). `panemenu.ts:141` is the one that
+    clamps, so the fix is to call what is already written.
+  - The spelling menu's door is a real squiggle: the rule writes a document
+    carrying a word no lexicon holds, imports it, and waits for the engine's own
+    `.cm-spell-error` — three seconds, measured — before right-clicking it.
+  - What it allows: two popups have no door and say why, each named by the
     registry rather than by a list here — `minimap` (measured by
-    `browser-covered` from the palette), `spell-menu` (needs a word the
-    lexicon flags) and `mekoros` (needs a document with a citation). A popup in
-    neither list is red: that is the ratchet.
+    `browser-covered` from the palette) and `mekoros` (needs the Girsa
+    application: in a browser tab `sourcesOf` is null, so the door says
+    `girsaNeedsApp` and mounts nothing, `girsa.ts:349`). A popup in neither list
+    is red: that is the ratchet.
   - Traps: the door for a note has to widen the box to the file first, because a
     body-scoped box refuses `source` on purpose (`views-builtin.ts:50`); Escape
     twice before each door, or the previous box covers the next door's control.

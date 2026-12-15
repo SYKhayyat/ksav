@@ -27,11 +27,21 @@
 
 /** @type {{ id: string, issue: number, why: string, steps?: string, start?: string }[]} */
 export const EXPECTED = [
-  // ---- popups.mjs (#438) ----
+  // ---- popups.mjs (#438, #440) ----
   {
     id: "popups · ribbon-menu at 1440×900, opened by a right-click on a face in the ribbon, is on the window and on top",
     issue: 438,
     why: "`popup()` (src/ribboncustomize.ts:618) writes the pointer's x into style.left with no clamp; panemenu.ts:141 clamps, so the same box placed from a face 122 px from the edge runs off it",
+  },
+  ...["1440×900", "800×600"].map((size) => ({
+    id: `popups · spell-menu at ${size}, opened by a right-click on a word the lexicon flags, is on the window and on top`,
+    issue: 440,
+    why: "openSpellMenu (src/spellcheck.ts:263) sets left/top from the pointer before mounting, so a squiggle in the right half gets a menu 55 px past the edge — the same missing clamp as #438, at the second call site",
+  })),
+  {
+    id: "popups · note-menu at 800×600, opened by a right-click on a note in the source, is on the window and on top",
+    issue: 441,
+    why: "openNoteMenu (src/rowlists.ts:295) sets left/top from the pointer, so a note low on a 600 px window gets a menu 22 px past the bottom — no flip, no clamp",
   },
   // ---- previewreload.mjs (#433) ----
   {

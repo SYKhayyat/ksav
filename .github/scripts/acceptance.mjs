@@ -916,6 +916,21 @@ async function main() {
    * so a button that is on no tab is a timeout naming it, never a skip.
    */
   async function clickAction(name, id) {
+    // Searched again until a deadline, not once. A step that has just clicked
+    // something asynchronous (a template card: `loadTemplate` runs behind
+    // `voidAction`) reaches here while the ribbon is still being drawn for the
+    // new document, and one look found no tab and threw (run 49465769870,
+    // after 40 checks, on a commit that changed no app code).
+    const deadline = Date.now() + 15_000;
+    for (;;) {
+      if (await findAction(name, id)) return;
+      if (Date.now() > deadline) throw new Error(`${name}: no ribbon tab or ⋯ holds [data-action="${id}"]`);
+      await page.waitForTimeout(250);
+    }
+  }
+
+  /** One pass of `clickAction`: true once the button is clicked, false when no tab or menu holds it. */
+  async function findAction(name, id) {
     const face = `.ribbon-panel [data-action="${id}"]`;
     const shown = (sel) => page.locator(`${sel}:visible`).count().then((n) => n > 0);
     // The visible one, measured and clicked. A button can stand in the panel
@@ -923,13 +938,13 @@ async function main() {
     // first in document order may be the folded row, which measures 0×0 at 0,0
     // and fails a button the writer can see and press (#256's step 9).
     const seen = (sel) => `${sel}:visible`;
-    if (await shown(face)) return clickVisible(name, seen(face));
+    if (await shown(face)) return clickVisible(name, seen(face)).then(() => true);
     const tabs = await page.$$eval('.ribbon [role="tab"][data-tab]', (bs) =>
       bs.filter((b) => b.offsetParent !== null).map((b) => b.getAttribute("data-tab")),
     );
     for (const tab of tabs) {
       await page.click(`.ribbon [role="tab"][data-tab="${tab}"]`, { timeout: 15_000 });
-      if (await shown(face)) return clickVisible(name, seen(face));
+      if (await shown(face)) return clickVisible(name, seen(face)).then(() => true);
     }
     for (const tab of tabs) {
       await page.click(`.ribbon [role="tab"][data-tab="${tab}"]`, { timeout: 15_000 });
@@ -949,11 +964,11 @@ async function main() {
         if ((await page.locator(`${menu} > .menu-btn:visible`).count()) === 0) continue;
         await page.click(`${menu} > .menu-btn`, { timeout: 15_000 });
         const row = `${menu} [data-action="${id}"]`;
-        if (await shown(row)) return clickVisible(name, seen(row));
+        if (await shown(row)) return clickVisible(name, seen(row)).then(() => true);
         await page.keyboard.press("Escape");
       }
     }
-    throw new Error(`${name}: no ribbon tab or ⋯ holds [data-action="${id}"]`);
+    return false;
   }
 
   /** The control a recipe opens its surface with: a chip in the frame, or a ribbon button. */

@@ -135,7 +135,7 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
   what punctuation keys and Alt chords report off a US layout is up to the
   browser and the system, and `bindings.eventToKey` lists the chords that leaves
   open.
-- **E: typing does what it shows.** ½ `browser-typing`
+- **E: typing does what it shows.** ✓ `browser-typing`
   (`test/rules/typing.mjs`): real keys in the running app. Enter in a
   paragraph, in a bullet, in a note inside a bullet (UAT 10) and in a note in a
   paragraph; each of `[ ( {` typed alone brings its closer and the closer typed

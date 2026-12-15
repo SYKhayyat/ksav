@@ -175,7 +175,9 @@ const MUTANTS = [
       {
         replace: "src/editorstate.ts",
         from: "      ...historyKeymap,",
-        to: "      ...[],",
+        // Kept *used*, because `tsc --noEmit` fails on an unused import and a
+        // build that fails is a skipped mutant, not a killed one (measured here).
+        to: "      ...historyKeymap.filter(() => false),",
       },
     ],
   },

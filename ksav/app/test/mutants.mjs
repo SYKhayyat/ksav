@@ -170,9 +170,9 @@ const MUTANTS = [
     red: /✗ owners · every module that holds part of the model names a decision that moves it/u,
     steps: [
       {
-        replace: 'export const CLASSIFIED = {',
-        with: 'export const CLASSIFIED = {\n  probereader: { kind: "model", issue: 1, why: "a document question with no decision named for it" },',
-        file: "test/rules/ownership.mjs",
+        replace: "test/rules/ownership.mjs",
+        from: "export const CLASSIFIED = {",
+        to: 'export const CLASSIFIED = {\n  probereader: { kind: "model", issue: 1, why: "a document question with no decision named for it" },',
       },
     ],
   },

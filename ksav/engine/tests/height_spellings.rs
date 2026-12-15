@@ -49,8 +49,10 @@
 //! The fourth test asks it of a band or stream heights list (#423), each
 //! spelling first and then second beside 5cm. `geometry.rs` cuts the list at
 //! its first `)`, so a spelling in lines written first loses the 5cm after it;
-//! a sum and `lines_of` fall to the default, as above. Its mutant, verified
-//! 2026-12-15: `KNOWN_LISTS` emptied is red with ten new breaks.
+//! a sum and `lines_of` fall to the default, as above. Its mutants, verified
+//! 2026-12-15: `KNOWN_LISTS` emptied is red with ten new breaks, and
+//! `heights-list-cut-at-last-paren` in `app/test/mutants.mjs` (the list cut
+//! at its last `)`, `rfind`) is red with "passes, but #423 says it fails".
 
 use ksav_engine::{auto_notes_region_cm, compile, probe, DocConfig};
 
@@ -313,16 +315,36 @@ const LISTS: &[(&str, &str)] = &[
 
 /// Failures expected today, as (list, spelling, check, issue).
 const KNOWN_LISTS: &[(&str, &str, &str, u32)] = &[
-    ("bands", "1cm + 10mm", "reserves the plain spelling's room", 389),
+    (
+        "bands",
+        "1cm + 10mm",
+        "reserves the plain spelling's room",
+        389,
+    ),
     ("bands", "שורות(4)", "its place does not matter", 423),
     ("bands", "lines(4)", "compiles", 338),
     ("bands", "lines(4)", "its place does not matter", 423),
-    ("bands", "lines_of(4)", "reserves the plain spelling's room", 338),
-    ("streams", "1cm + 10mm", "reserves the plain spelling's room", 389),
+    (
+        "bands",
+        "lines_of(4)",
+        "reserves the plain spelling's room",
+        338,
+    ),
+    (
+        "streams",
+        "1cm + 10mm",
+        "reserves the plain spelling's room",
+        389,
+    ),
     ("streams", "שורות(4)", "its place does not matter", 423),
     ("streams", "lines(4)", "compiles", 338),
     ("streams", "lines(4)", "its place does not matter", 423),
-    ("streams", "lines_of(4)", "reserves the plain spelling's room", 338),
+    (
+        "streams",
+        "lines_of(4)",
+        "reserves the plain spelling's room",
+        338,
+    ),
 ];
 
 fn listed(form: &str, a: &str, b: &str) -> String {
@@ -341,14 +363,18 @@ fn every_spelling_in_a_heights_list_means_the_same_room() {
             let want = if spelling.contains('(') { lines } else { plain };
             let (r1, r2) = (auto_notes_region_cm(&first), auto_notes_region_cm(&second));
             let checks = [
-                ("compiles", first_error(&first).or_else(|| first_error(&second))),
+                (
+                    "compiles",
+                    first_error(&first).or_else(|| first_error(&second)),
+                ),
                 (
                     "its place does not matter",
                     ((r1 - r2).abs() > 0.01).then(|| format!("first {r1:.3}cm, second {r2:.3}cm")),
                 ),
                 (
                     "reserves the plain spelling's room",
-                    ((r2 - want).abs() > 0.01).then(|| format!("{r2:.3}cm, the plain spelling {want:.3}cm")),
+                    ((r2 - want).abs() > 0.01)
+                        .then(|| format!("{r2:.3}cm, the plain spelling {want:.3}cm")),
                 ),
             ];
             for (check, wrong) in checks {

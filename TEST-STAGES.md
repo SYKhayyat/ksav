@@ -55,7 +55,7 @@ spelling), not over one hand-made example.
 | stage | A breaks | B spellings | C two answers | D survives | E can see | F real docs | G direction |
 |---|---|---|---|---|---|---|---|
 | 1 input | ½ `browser-fileactions` (#398) | ✓ `editor-spellings` (Org #396; Word #420, #421, #422) | ✓ `editor-roundtrip` (Org), `editor-wordimport` (Word; #418, #419) | ✓ `editor-roundtrip` (rule 7) | ✓ `browser-typing` (Enter, Ctrl+Enter, brackets, paste, HTML paste) | ✓ corpus | ✓ `keylayout` (letters, digits), `browser-direction` (caret) |
-| 2 understanding | ✓ `editor-generated` | ½ `height_spellings.rs` (heights, the reserve) | ✓ `corpus-scanners`, `boundary` | ✓ `corpus-understood` (#436) | ✓ `browser-diagnostics` (#378) | ✓ | ½ `editor-docdir` (#404; the rule is still TypeScript) |
+| 2 understanding | ✓ `editor-generated` | ½ `height_spellings.rs` (heights, the reserve) | ✓ `corpus-scanners`, `boundary`, `editor-owners` (18 of 22 decisions outside the core, #442/#443/#444), `engine-minigui` (a second GUI: 6 of 10) | ✓ `corpus-understood` (#436) | ✓ `browser-diagnostics` (#378) | ✓ | ½ `editor-docdir` (#404; the rule is still TypeScript) |
 | 3 showing input | ✓ `browser-showing` | ✓ `browser-drawn` (spellings pass) | ½ `browser-drawn` (#342, #405, #406) | ✓ `browser-survives` (#347) | ✓ `browser-legible`, `browser-firstminute` | ✓ `browser-firstlook` (#343, #344, #345, #348) | ✓ `browser-direction` |
 | 4 controls | ✓ `browser-explore` (exports, menus; #411), `browser-panewalk` (pane menu, UAT 35) | ✓ `browser-doors` (key, menu, palette, button; #429, #430, #431) | ½ firstminute (#349), `browser-reload` (drawer vs settings, #400), `browser-pagesetup` (#408), `latex-marksprint` (B and I against the page; #405, #425, #426) | ✓ `browser-reload` (#400) | ½ `browser-surfaces`, `browser-toggles`, `browser-dialogs` (#399, #401), `browser-covered`; ✓ `browser-popups` (#438) | ✓ `browser-covered` on three corpus documents | ✓ `browser-covered` in English |
 | 5 showing output | ✓ `browser-previewpages` (it compiles) | ✓ `latex-printspellings` (#435) | ✓ `browser-previewpages` (page count), `browser-notepages` (each note's page) | ✓ `browser-previewreload` (#433) | ✓ `browser-scroll` (#402, #403) | ✓ `browser-previewpages` (corpus but biurim-tos, #378) | ✓ `latex-pdfdir` |
@@ -88,32 +88,55 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
   own error, which the first draft of the test counted as a refusal (#390).
   It also asks it of a band or stream heights list. The list is cut at its
   first `)`, so `(שורות(4), 5cm)` loses the 5cm (#423).
-- **C: no grammar outside Rust.** The `boundary` ratchet (#368) only ever
-  shrinks. Each module retired to the engine is first compared with the engine
-  over the corpus (the way `scanners.mjs` did it), then deleted. Next up:
-  `plaintext.ts` (#373), then the export walker in `interchange.ts` (#388's
-  root cause).
-  - Four teeth, two of them new (2026-12-15): the number of modules reading the
-    grammar may not rise; a debt entry must name a service the engine's own
-    registry has.
-  - **Format conversion** (`interchange.ts`, `org.ts`, `docx.ts`,
-    `markdown.ts`) is 882 code lines that the readers count cannot see, because
-    they import `interchange.ts` and not the grammar. Each file has its own cap
-    and the four have a sum; a new dialect is red until it is written in the
-    engine or the number is raised in the same commit.
-  - **The direction of the prose** (`mostlyHebrew`) must be guessed in exactly
-    one place: a second converter answering it for itself is the two-answers
-    failure that #404 is already an instance of.
-  - **The wire, both directions.** `services.test.mjs` already held "every method
-    of `Backend` and `Sources` is driven here" and "every call names a service the
-    engine has", over all three transports. The other direction was nobody's
-    question and is now asked: every service `services.rs` declares is asked for
-    by a call row, and no row names a service the engine does not have. A service
-    built and never wired is the registry's own failure mode (#228).
-  - Still with no engine answer, so no comparison can be written yet: `plaintext.ts`
-    (#373 — no service returns the words of a range) and the direction guess
-    (#404 — the engine takes a direction as config and never infers one). Both
-    are "build this first", not "move this", and both are recorded on their issues.
+- **C: the core owns every decision about a document.** ✓ `editor-owners`
+  (`test/rules/owners.mjs`) and `engine-minigui` (`test/rules/minigui.mjs`): the
+  target, not the ratchet.
+  - The rule: the client is a *rendering of answers*. Every decision about what a
+    document means or should become is the engine's; every decision about what
+    the screen looks like is the client's; nothing may be both. The bias is
+    model-heavy on purpose — when a decision can plausibly live in the core, this
+    file asks for it to.
+  - **22 decisions named**, each with the service that must answer it and the
+    client code that answers it today, in four groups: what the document is (12),
+    what an edit means (5), what is valid (2), and the vocabulary/lexicons (3, the
+    only ones the core owns today besides `compile`'s pages and `places`).
+  - **18 of 22 are still made outside the core.** That number is the burn-down:
+    74 checks, 42 pass, 32 listed under #442 (build the service), #443 (delete
+    the client's second answer) and #444 (the editing rules), target 0.
+  - **The other direction is asserted too:** the core carries no CSS, no class
+    names, no stacking order, no pointer rules, no pixel measurements — a core
+    that decides looks is a core a second GUI cannot reuse.
+  - **A second GUI, written to prove it** (`tools/minigui/index.html`): one HTML
+    file, no build step, not one line from `app/src`, served from its own origin
+    and allowed onto the engine by `KSAV_ALLOWED_ORIGINS`. It opens a file, shows
+    the markup, the notes and the pages, and saves Markdown. 10 checks: 6 pass, 4
+    expected under #442 — and the four reds are the measured answer to "can a
+    different GUI be bolted on": it can, minus the words, the direction, and the
+    conversion in and out.
+  - Traps worth keeping: `/notes` is the one *stateful* service (an id and the
+    text once, then edits), which is the shape a typing client needs; `/scan` is
+    one-shot, so a second GUI on a big document has no incremental markup to ask
+    for — that is why `spans.ts` exists. And a 404 without CORS headers makes
+    `fetch` *reject*, so a missing service and a refused origin look alike to a
+    page unless it catches.
+  - Why these tests are TypeScript while the model's tests are not: ownership is
+    the one question that must see both sides at once. The moment a decision is
+    the core's, its own tests are the core's, in `engine/tests`.
+  - Mutants: `owners-service-the-engine-lacks`,
+    `owners-core-decides-looks`, `minigui-imports-the-app`.
+- **C2: the ratchet under that target.** `boundary` (#368) may only shrink: the
+  number of modules reading the grammar (82), the debt list with the service that
+  retires each entry, format conversion counted per file and in total (882 code
+  lines over `interchange`/`org`/`docx`/`markdown`), and the direction of the
+  prose guessed in exactly one place.
+  - **The wire, both directions:** every `Backend`/`Sources` method is driven and
+    every call names a service the engine has (`services.test.mjs`), and every
+    service the engine declares is asked for by a call row, with no row naming a
+    service it lacks. A service built and never wired is the registry's own
+    failure mode (#228).
+  - Still with no engine answer, so no comparison can be written yet: the words
+    of a range (#373/#442) and the direction (#404/#442). Both are "build this
+    first", not "move this", and both are recorded on their issues.
   - Mutants: `boundary-converter-grows`, `boundary-direction-guessed-twice`,
     `services-service-nobody-asks`.
 - **D: the engine reads the same document after an Org round trip.** ✓

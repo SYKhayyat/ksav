@@ -43,6 +43,60 @@ export const EXPECTED = [
     issue: 441,
     why: "openNoteMenu (src/rowlists.ts:295) sets left/top from the pointer, so a note low on a 600 px window gets a menu 22 px past the bottom — no flip, no clamp",
   },
+  // ---- owners.mjs (#442, #443, #444) ----
+  //
+  // The target: every decision about a document is made once, by the core, and
+  // the client only decides how it looks. Each entry is one decision the client
+  // still makes, and it goes green only when the service is built (#442), the
+  // client's copy is deleted (#443), or the editing rule moves into the engine
+  // (#444). The count is the distance; the target is zero.
+  { id: "owners · what the document's markup is · the view does not answer it too", issue: 443, why: "spans.ts (a second lexer, 2,533 lines)" },
+  { id: "owners · which notes it has, and where each one stands · the view does not answer it too", issue: 443, why: "notes.ts (the note index, rebuilt per keystroke)" },
+  { id: "owners · the words a range holds · the core answers it", issue: 442, why: "no service answers this; the view does (plaintext.ts:170 countsOf (#373))" },
+  { id: "owners · the words a range holds · the view does not answer it too", issue: 442, why: "plaintext.ts:170 countsOf (#373)" },
+  { id: "owners · where the headings are, in order · the core answers it", issue: 442, why: "no service answers this; the view does (ksav-lang.ts:1267 outline)" },
+  { id: "owners · where the headings are, in order · the view does not answer it too", issue: 442, why: "ksav-lang.ts:1267 outline" },
+  { id: "owners · which ranges are notes, headings, emphasis — and of which kind · the core answers it", issue: 442, why: "no service answers this; the view does (marks.ts:266 marksIn)" },
+  { id: "owners · which ranges are notes, headings, emphasis — and of which kind · the view does not answer it too", issue: 442, why: "marks.ts:266 marksIn" },
+  { id: "owners · which note the caret is inside · the core answers it", issue: 442, why: "no service answers this; the view does (narrowing.ts:146 notesSpan)" },
+  { id: "owners · which note the caret is inside · the view does not answer it too", issue: 442, why: "narrowing.ts:146 notesSpan" },
+  { id: "owners · which way the prose runs · the core answers it", issue: 442, why: "no service answers this; the view does (interchange.ts:227 mostlyHebrew (#404))" },
+  { id: "owners · which way the prose runs · the view does not answer it too", issue: 442, why: "interchange.ts:227 mostlyHebrew (#404)" },
+  { id: "owners · how a numbered list counts · the core answers it", issue: 442, why: "compile decides it and does not hand it over" },
+  { id: "owners · how a numbered list counts · the view does not answer it too", issue: 442, why: "numbering.ts:297 sequence" },
+  { id: "owners · which page a deferred note prints on · the core answers it", issue: 442, why: "compile decides it and does not hand it over" },
+  { id: "owners · which page a deferred note prints on · the view does not answer it too", issue: 442, why: "deferred.ts:465 jump" },
+  { id: "owners · where in the pages a source position lands · the view does not answer it too", issue: 443, why: "preview.ts (the caret's page, computed beside the layout)" },
+  { id: "owners · what the document is in another format, in and out · the core answers it", issue: 442, why: "no service answers this; the view does (interchange.ts, org.ts, docx.ts, markdown.ts (882 code lines))" },
+  { id: "owners · what the document is in another format, in and out · the view does not answer it too", issue: 442, why: "interchange.ts, org.ts, docx.ts, markdown.ts (882 code lines)" },
+  { id: "owners · what Enter, Tab and Backspace do in a list · the core answers it", issue: 444, why: "no service answers this; the view does (lists.ts:234 addItem · :286 splitItem · indent · outdent · move · setKind · deleteItem)" },
+  { id: "owners · what Enter, Tab and Backspace do in a list · the view does not answer it too", issue: 444, why: "lists.ts:234 addItem · :286 splitItem · indent · outdent · move · setKind · deleteItem" },
+  { id: "owners · what a command or snippet becomes at the caret · the core answers it", issue: 444, why: "no service answers this; the view does (insert.ts:93 plan · :226 tieredNoteHere · :59 commandOf)" },
+  { id: "owners · what a command or snippet becomes at the caret · the view does not answer it too", issue: 444, why: "insert.ts:93 plan · :226 tieredNoteHere · :59 commandOf" },
+  { id: "owners · which bracket closes which, and when a closer is refused · the core answers it", issue: 444, why: "no service answers this; the view does (brackets.ts:124 enclosingGroups · :186 moveOutTarget · bracket-lint.ts)" },
+  { id: "owners · which bracket closes which, and when a closer is refused · the view does not answer it too", issue: 444, why: "brackets.ts:124 enclosingGroups · :186 moveOutTarget · bracket-lint.ts" },
+  { id: "owners · what promoting or demoting a heading does to its subtree · the core answers it", issue: 444, why: "no service answers this; the view does (headings.ts:208 promote · :213 demote · :622 levelUnder)" },
+  { id: "owners · what promoting or demoting a heading does to its subtree · the view does not answer it too", issue: 444, why: "headings.ts:208 promote · :213 demote · :622 levelUnder" },
+  { id: "owners · which operation is available at this caret · the core answers it", issue: 444, why: "no service answers this; the view does (structure.ts:1056 structureAt)" },
+  { id: "owners · which operation is available at this caret · the view does not answer it too", issue: 444, why: "structure.ts:1056 structureAt" },
+  { id: "owners · whether a parameter, a height or a page-setup value is acceptable · the core answers it", issue: 442, why: "compile decides it and does not hand it over" },
+  { id: "owners · whether a parameter, a height or a page-setup value is acceptable · the view does not answer it too", issue: 442, why: "settings.ts, pagefields, styles.ts (refusals computed beside the compile)" },
+  { id: "owners · what is wrong, where, and in which words · the view does not answer it too", issue: 443, why: "bracket-lint.ts (a linter over the client's own parse)" },
+  // ---- minigui.mjs (#442) ----
+  //
+  // A second GUI (`tools/minigui/index.html`) against the wire alone. Its panel
+  // shows what the core answers: markup, notes and pages are green; these four
+  // are the services a second client would have to write the model for.
+  ...[
+    ["the page can ask for the words", "no service returns the words of a range; /words is the proposed contract, plaintext.ts:170 the answer today"],
+    ["the page can ask which way the prose runs", "no service decides the direction; /direction is the proposed contract, interchange.ts:227 the answer today"],
+    ["a writer can open an Org file on this page", "no service converts into ksav; /format is the proposed contract, org.ts the reader today"],
+    ["the page can write the document back out", "no service converts out of ksav; /format (to: markdown) is the proposed contract, markdown.ts the writer today"],
+  ].map(([what, why]) => ({
+    id: `minigui · ${what}`,
+    issue: 442,
+    why,
+  })),
   // ---- previewreload.mjs (#433) ----
   {
     id: "previewreload · every preview is back at the place it was reloaded at",

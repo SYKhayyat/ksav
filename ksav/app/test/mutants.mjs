@@ -143,6 +143,37 @@ const MUTANTS = [
     ],
   },
   {
+    id: "owners-service-the-engine-lacks",
+    fence: "owners",
+    why: "a question is answered by a service name no services.rs row declares, so the claim 'the core answers this' is a sentence and not a fact",
+    run: ["node", "test/rules/owners.mjs"],
+    red: /✗ owners · the words a range holds · the core answers it/u,
+    steps: [
+      {
+        replace: "test/rules/owners.mjs",
+        from: '    question: "whether a word is one the lexicon knows",\n    engine: "spell",',
+        to: '    question: "whether a word is one the lexicon knows",\n    engine: "lexicon",',
+      },
+    ],
+  },
+  {
+    id: "owners-core-decides-looks",
+    fence: "owners",
+    why: "the engine starts carrying CSS, so a second GUI inherits this one's look and the core is no longer reusable",
+    run: ["node", "test/rules/owners.mjs"],
+    red: /✗ owners · the core carries no a CSS class name/u,
+    steps: [{ replace: "../engine/src/knobs.rs", from: "//! ", to: "//! <div class=\"pane\">\n//! " }],
+  },
+  {
+    id: "minigui-imports-the-app",
+    fence: "minigui",
+    why: "the 'second GUI' starts importing the app's own source, which is the thing that made it a proof",
+    run: ["node", "test/rules/minigui.mjs"],
+    red: /✗ minigui · the page imports nothing from the app/u,
+    needs: ["KSAV_CHROMIUM"],
+    steps: [{ replace: "../tools/minigui/index.html", from: "<script>", to: '<script>import "../../app/src/api.ts";' }],
+  },
+  {
     id: "services-service-nobody-asks",
     fence: "services",
     why: "a service the engine declares reaches no client call, which is the registry's own failure mode: a capability built and never wired",
@@ -588,7 +619,7 @@ const MUTANTS = [
     red: /✗ previewreload · synth-long-note · the window still has its preview box/u,
     needs: ["KSAV_CHROMIUM"],
     rebuild: "build:wasm",
-    steps: [{ replace: "src/layout.ts", from: "  if (!tabs.restore(settings.tabs)) {\n    tabs.reset();\n    tabs.add(panes.validTree(settings.panes) ?? layouts.layoutOf(runtime.currentDoc));", to: "  if (true) {\n    tabs.reset();\n    tabs.add(layouts.layoutOf(runtime.currentDoc));" }],
+    steps: [{ replace: "src/layout.ts", from: "  if (!tabs.restore(settings.tabs)) {", to: "  if (true || !tabs.restore(settings.tabs)) {" }],
   },
   {
     id: "notepages-pdf-pages-shifted",

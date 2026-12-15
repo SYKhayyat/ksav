@@ -1,0 +1,161 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<title>ksav · a second client</title>
+<!--
+  A minimal second GUI for the ksav core (#368, #442).
+
+  # Why this file exists
+
+  "It should be trivial to bolt on a different GUI" is a claim about the core, and
+  the only way to test a claim about a core is to write a client against it that
+  knows nothing else. This is that client: one HTML file, no build step, no
+  imports — not one line from `app/src`. It talks to the engine over HTTP and
+  draws what it is told.
+
+  # What it does, and what that proves
+
+  Open an Org file, read the words, the notes, the direction, the page count, and
+  write the document back out as Markdown. Each of those is one fetch, and the
+  panel says which ones the core does not answer:
+
+      ✓ notes — 1 · the core answered
+      ✗ words — the core has no /words; this client would have to count them,
+                which is exactly the model-in-the-GUI this proves against
+
+  A red line here is not a bug in this page. It is a missing service, and it is
+  the list of what a second front end cannot do without writing the model again.
+
+  # On origins
+
+  The engine allows another origin only when told to (`KSAV_ALLOWED_ORIGINS`), so
+  this page is served from its own port and the engine is started with that port
+  in the list — which is itself the mechanism a second GUI needs, and is tested
+
+  # Run by
+
+  `node test/rules/minigui.mjs` — which serves this file, starts the engine with
+  the page's origin allowed, drives the page in Chromium, and reads the panel.
+-->
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 0; padding: 16px; display: grid; gap: 12px; grid-template-columns: 1fr 320px; }
+  textarea { width: 100%; height: 60vh; font: 14px/1.45 ui-monospace, monospace; padding: 8px; box-sizing: border-box; }
+  #panel { border-inline-start: 1px solid #8884; padding-inline-start: 12px; }
+  #panel li { list-style: none; margin: 4px 0; }
+  .ok { color: #2b7a3d; }
+  .no { color: #b03030; }
+  .said { opacity: 0.75; font-size: 13px; }
+  label { display: block; margin-bottom: 6px; }
+  h1 { font-size: 15px; margin: 0; }
+</style>
+</head>
+<body>
+<div>
+  <h1>ksav · a second client</h1>
+  <p class="said">No import from <code>app/src</code>. Everything below came over the wire.</p>
+  <label>Open an Org file: <input id="file" type="file" accept=".org,.txt" /></label>
+  <textarea id="text" spellcheck="false" placeholder="the document, in ksav markup"></textarea>
+  <p><button id="save">save as Markdown</button> <button id="reload">ask again</button></p>
+</div>
+<ul id="panel"></ul>
+<script>
+  // The engine's base URL comes from the query string, so this page can be
+  // pointed at a running core without knowing anything about it.
+  const ENGINE = new URLSearchParams(location.search).get("engine") || location.origin;
+  const $ = (id) => document.getElementById(id);
+
+  /** One service, as a second client would call it: JSON over HTTP, nothing else. */
+  async function ask(path, body, method = "POST") {
+    // A service the core does not have answers 404 without CORS headers, so the
+    // *fetch* rejects rather than returning a status: both shapes mean the same
+    // thing to this page — the core has no such answer — and both have to be one
+    // line in the panel rather than an exception that stops the whole look.
+    try {
+      const r = await fetch(ENGINE + path, {
+        method,
+        headers: { "content-type": "application/json" },
+        body: method === "GET" ? undefined : JSON.stringify(body),
+        signal: AbortSignal.timeout(120000),
+      });
+      if (!r.ok) return { missing: `${path} · HTTP ${r.status}` };
+      try { return await r.json(); } catch { return { missing: `${path} · not JSON` }; }
+    } catch (e) {
+      return { missing: `${path} · ${String(e?.message ?? e).split("\n")[0].slice(0, 80)}` };
+    }
+  }
+
+  function row(id, ok, said) {
+    const li = document.createElement("li");
+    li.id = id;
+    li.className = ok ? "ok" : "no";
+    li.textContent = `${ok ? "✓" : "✗"} ${said}`;
+    $("panel").append(li);
+    return li;
+  }
+
+  /** The whole journey, asked of the core and of nothing else. */
+  async function look() {
+    const text = $("text").value;
+    $("panel").textContent = "";
+    document.body.dataset.looked = "0";
+    const scan = await ask("/scan", { text });
+    row("scan", !scan.missing && Array.isArray(scan.frames), scan.missing ?? `markup — ${(scan.frames || []).length} frames`);
+    // `/notes` is the one service that keeps the document open: it takes an id and
+    // the text once, and afterwards takes edits (`{doc, edit: {from, to, insert}}`)
+    // and answers with the note rows. That is the shape a typing client needs, and
+    // this page uses it the way one would.
+    const notes = await ask("/notes", { doc: "minigui", text });
+    row("notes", !notes.missing && Array.isArray(notes.notes), notes.missing ?? `notes — ${(notes.notes || []).length}`);
+    const words = await ask("/words", { text });
+    row("words", !words.missing && typeof words.plain === "string", words.missing ?? `words — ${words.words ?? "?"}`);
+    const dir = await ask("/direction", { text });
+    row("direction", !dir.missing && !!dir.dir, dir.missing ?? `direction — ${dir.dir}`);
+    const pages = await ask("/compile", { body: text, dir: dir.dir || "rtl", want_text: true });
+    row("pages", !pages.missing && Array.isArray(pages.pages_svg), pages.missing ?? `pages — ${(pages.pages_svg || []).length}`);
+    document.body.dataset.looked = "1";
+    document.body.dataset.lookedAt = String(Date.now());
+  }
+
+  $("file").addEventListener("change", async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const org = await file.text();
+    const got = await ask("/format", { from: "org", to: "ksav", text: org });
+    if (got.missing) {
+      // The honest answer: this client cannot open what a writer has, because the
+      // core cannot read it. The Org text is shown so the page is still usable.
+      $("text").value = org;
+      document.body.dataset.opened = "0";
+    } else {
+      $("text").value = got.text;
+      document.body.dataset.opened = "1";
+    }
+    await look();
+    // After `look()`, which clears the panel: a row added before it is a row the
+    // page throws away.
+    row(
+      "open",
+      got.missing === undefined,
+      got.missing
+        ? "open — the core has no /format; this client would need its own Org reader"
+        : `open — ${got.text.length} characters of ksav markup`,
+    );
+  });
+
+  $("reload").addEventListener("click", () => void look());
+
+  $("save").addEventListener("click", async () => {
+    const got = await ask("/format", { from: "ksav", to: "markdown", text: $("text").value });
+    if (got.missing) {
+      row("save", false, `save — the core has no /format; this client would have to write a Markdown walker`);
+      document.body.dataset.saved = "0";
+      return;
+    }
+    row("save", true, `save — ${got.text.length} characters of Markdown`);
+    document.body.dataset.saved = "1";
+  });
+</script>
+</body>
+</html>

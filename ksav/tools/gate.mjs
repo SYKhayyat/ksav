@@ -754,6 +754,33 @@ export const CHECKS = [
       "The text, Markdown and Org exports were read over the corpus; the HTML and Word exports " +
       "were not, and they dropped every title and centred line (#410).",
   },
+  // Every decision about a document is made by the core, and the client only
+  // decides how it looks (TEST-STAGES 2 C, #368, #442/#443/#444).
+  {
+    id: "editor-owners",
+    group: "editor",
+    tree: "editor",
+    name: "one owner for every decision about a document, and it is the engine",
+    cwd: "app",
+    command: ["node", "test/rules/owners.mjs"],
+    why:
+      "The boundary ratchet said 'no worse than today'. The target is that the client decides nothing " +
+      "about the document — not the words, not the direction, not what Enter does.",
+  },
+  // A second GUI, written against the wire and nothing else: one HTML file with
+  // no import from `app/src`, served from its own origin (TEST-STAGES 2 C).
+  {
+    id: "engine-minigui",
+    group: "latex",
+    tree: "editor",
+    name: "a client with no code from this app can open, read and save a document",
+    cwd: "app",
+    needs: RELEASE_ENGINE,
+    command: ["node", "test/rules/minigui.mjs"],
+    why:
+      "'Trivial to bolt on a different GUI' is a claim about the core, and the only way to test it is to " +
+      "write a client that knows nothing else. Its panel is the list of what the core cannot answer.",
+  },
   // The .typ a writer keeps is their document plus one header, and the 528 KB
   // prelude is the same bytes for every document (TEST-STAGES 6 B, UAT 22).
   {

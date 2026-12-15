@@ -158,6 +158,21 @@ export const EXPECTED = [
     issue: 447,
     why: "the note button opens a box for the note (noteflow.ts:96-101), panehost.ts:250-256 gives that box a fresh EditorState with an empty history, and paneview.ts:37 mirrors changes into it with addToHistory:false — so Ctrl+Z in the box the writer is typing in does nothing",
   },
+  // ---- registries.mjs (#450, #451) ----
+  {
+    id: "registries · every setting is read by something other than the drawer that draws it",
+    issue: 450,
+    why:
+      "settings.previewSide is in the type, in DEFAULTS at 685 and drawn in the drawer, and " +
+      "nothing reads it — the only other mentions are a comment and an aria-label (#434's class)",
+  },
+  {
+    id: "registries · every interface string is named somewhere in the code",
+    issue: 451,
+    why:
+      "foldLede, noErrors, onePanel, rcNarrow, tableMenu and twoPanel appear nowhere in src/ in " +
+      "either language: no call site can reach them, literal or assembled",
+  },
   // ---- owners.mjs (#446) ----
   {
     id: "owners · every module that holds part of the model names a decision that moves it",

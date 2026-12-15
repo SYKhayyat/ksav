@@ -770,6 +770,20 @@ export const CHECKS = [
   // Typing and previewing stay cheap, asserted as work rather than as time
   // (TEST-STAGES 2 C; the counts are the same on an idle machine and a loaded one).
   {
+    id: "editor-registries",
+    group: "editor",
+    tree: "editor",
+    name: "no setting and no string outlives the code that used it",
+    cwd: "app",
+    command: ["node", "test/rules/registries.mjs"],
+    why:
+      "A dead setting is invisible to every other check: it is typed, defaulted, stored, " +
+      "drawn and reloaded, and the one line that would have read it is what is missing " +
+      "(#434 took an hour to find by hand; it is now one row). The same question in the " +
+      "dictionaries finds copy nobody can reach — and strings a call site asks for that " +
+      "do not exist, which print a raw key at the writer.",
+  },
+  {
     id: "rules-lint",
     group: "fmt",
     tree: "editor",

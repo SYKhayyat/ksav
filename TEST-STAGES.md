@@ -189,6 +189,31 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
     first cut of this was a `rotates: true` flag on one entry, which fixed that
     line and would have been forgotten on the next — the names are the rule's own
     statement, so nothing has to be remembered.
+- **C5: no setting and no string outlives the code that used it.** ✓ `editor-registries`
+  (`test/rules/registries.mjs`), two registries walked as populations.
+  - **Settings** — the 57 keys of `DEFAULTS`. Each must be *read* somewhere other
+    than the module that declares it (`settings.key`, `s.key`, `cfg.key`,
+    `docConfig().key`, or destructured from one of those); a key that is typed,
+    defaulted, stored and drawn, and read by nothing, is a control that does
+    nothing. **#434** was found by hand in an hour; **#450** (`previewSide`) fell
+    out of the first run in seven seconds. The same fence asks that every default
+    is a declared field and that every field with no default is *optional* — a
+    required field with no default is `undefined` by promise.
+  - **Strings** — the 1,779 keys of both dictionaries. Every key must exist in
+    Hebrew and in English, be non-empty, and be **named by the code**: as a
+    literal, or as parts a call site assembles (`t("structure." + kind)`,
+    `t(cmd + "Lede")`, `t("headingLevel" + n)`). **#451** is the six that appear
+    nowhere. The reverse question is asked too — a call site naming a key that does
+    not exist prints a raw dotted identifier at the writer — and the first run of
+    that half found only a *comment* (`actions.ts:252` explains that
+    `t("sc.style.PIRUSH")` would print the raw key), which is why the scanner strips
+    comments before reading call sites.
+  - What it does not see: a key reached only through a string built from data at
+    runtime (`t(map[someSetting])` where `map` holds keys of another name); the
+    drawer's own binding is checked in one direction only (a row naming a key that
+    is not a setting is reported, a setting with no row is not — `theme`, `lang`
+    and the drag-placed panels are drawn by other surfaces).
+
   - **A fence that names an undeclared variable is red before it runs.** `node
     --check` parses and resolves nothing, so a rule using a name its own file had
     renamed parsed clean and threw `ReferenceError` minutes into a CI job (two

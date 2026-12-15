@@ -28,7 +28,7 @@ spelling), not over one hand-made example.
 
 | # | stage | what happens there | owner (MVC) |
 |---|---|---|---|
-| 1 | **Getting input** | typing (keys, both keyboard languages, brackets, Enter, paste); importing Org, Word, Markdown; opening a file | view takes it in, model decides what it means |
+| 1 | **Getting input** | typing (keys, both keyboard languages, brackets, Enter, paste); importing Org and Word (Markdown is export only, `fileui.ts:377-379`); opening a file | view takes it in, model decides what it means |
 | 2 | **Understanding it** | parsing: what is a note, a heading, a height, an error | **model, Rust only** |
 | 3 | **Showing the input** | the source pane: chips, hidden markup, fading, caret, direction | view draws what the model says |
 | 4 | **Showing controls** | menus, toolbar, context bar, status line, settings, panes and tabs | view; every control is a command |
@@ -54,7 +54,7 @@ spelling), not over one hand-made example.
 
 | stage | A breaks | B spellings | C two answers | D survives | E can see | F real docs | G direction |
 |---|---|---|---|---|---|---|---|
-| 1 input | ½ `browser-fileactions` (#398) | ½ `editor-spellings` (Org; #396) | ½ `editor-roundtrip` (Org), `editor-wordimport` (Word; #418, #419); Markdown next | ✓ `editor-roundtrip` (rule 7) | ✓ `browser-typing` (Enter, Ctrl+Enter, brackets, paste, HTML paste) | ✓ corpus | ✓ `keylayout` (letters, digits), `browser-direction` (caret) |
+| 1 input | ½ `browser-fileactions` (#398) | ✓ `editor-spellings` (Org #396; Word #420, #421, #422) | ✓ `editor-roundtrip` (Org), `editor-wordimport` (Word; #418, #419) | ✓ `editor-roundtrip` (rule 7) | ✓ `browser-typing` (Enter, Ctrl+Enter, brackets, paste, HTML paste) | ✓ corpus | ✓ `keylayout` (letters, digits), `browser-direction` (caret) |
 | 2 understanding | ✓ `editor-generated` | ½ `height_spellings.rs` (heights, the reserve) | ✓ `corpus-scanners`, `boundary` | — | ½ diagnostics | ✓ | ½ `editor-docdir` (#404; the rule is still TypeScript) |
 | 3 showing input | ✓ `browser-showing` | ✓ `browser-drawn` (spellings pass) | ½ `browser-drawn` (#342, #405, #406) | ✓ `browser-survives` (#347) | ½ `browser-firstminute` | ✓ `browser-firstlook` (#343, #344, #345, #348) | ✓ `browser-direction` |
 | 4 controls | ✓ `browser-explore` (exports, menus; #411) | — | ½ firstminute (#349), `browser-reload` (drawer vs settings, #400), `browser-pagesetup` (#408) | ✓ `browser-reload` (#400) | ½ `browser-surfaces`, `browser-toggles`, `browser-dialogs` (#399, #401), `browser-covered` | ½ | ✓ `browser-covered` in English |
@@ -122,10 +122,12 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
   are #398: when the dialog is refused, Open, Save As and seven exports say
   nothing, because `files.ts` reads any picker error as a cancel. Markdown has
   no importer yet.
-- **B: every spelling of a thing reads as the same thing.** ½: `editor-spellings`
-  (`test/rules/spellings.mjs`) holds the Org families (note, code, heading). Each
-  other spelling must import to exactly what the plain one does. Four Org
-  spellings fail today (#396, #364); Markdown and Word spellings are still a gap.
+- **B: every spelling of a thing reads as the same thing.** ✓ `editor-spellings`
+  (`test/rules/spellings.mjs`). Each other spelling must import to exactly what the plain one does.
+  - Org: note, code, heading. Four fail (#396, #364).
+  - Word, each a small .docx written by the rule: heading (localized style id, based on Heading 1), note (endnote), bold (`w:val` 1/on, a character style), not bold (`w:val` 0/off). Five fail: styles.xml is never read (#420), endnotes vanish (#421), `off` reads as on (#422).
+  - Mutants: `spellings-numbered-labels-only`, `spellings-word-one-is-off`.
+  - Markdown has no import, so it has no spellings.
 - **B, G: the key table.** ✓ `keylayout.test.mjs` (in the unit suite, so in
   the gate): every shipped chord's keydown is put through CodeMirror itself and
   through the app's own resolver, on QWERTY, QWERTZ, AZERTY, Dvorak and Hebrew,
@@ -146,11 +148,10 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
   - Mutant: `typing-paste-button-pastes-twice`.
   - A paste from Word or a web page (text/html beside text/plain, `\r\n`) goes in as its plain text, once, and one undo takes it away. An HTML-only paste puts in no tag.
   - Mutant: `typing-paste-takes-the-html`.
-- **C:** ½ `editor-wordimport` (`test/rules/wordimport.mjs`, needs pandoc). Pandoc makes each corpus document into a .docx; its XML says what the import must give back.
+- **C:** ✓ `editor-wordimport` (`test/rules/wordimport.mjs`, needs pandoc). Pandoc makes each corpus document into a .docx; its XML says what the import must give back.
   - Every cited footnote is a note and says its footnote's words. Outside the notes, the words are the document's. The heading tree and the title come back. A nested list stays one list, and a level it flattens is reported.
   - Red: a Title paragraph becomes `#כותרת1`, not `#שער` (#418, 6 docs). Nested lists split one list per level and the report says nothing (#419, 5 docs).
   - Mutant: `wordimport-footnote-loses-its-tail`.
-  - Next: a Markdown import over the corpus.
 
 ### 3. Showing the input
 

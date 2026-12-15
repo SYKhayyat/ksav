@@ -837,6 +837,14 @@ export const EXPECTED = [
     issue: 410,
     why: "the title is drawn through align, and Typst's HTML export drops align and what is in it",
   })),
+  // ---- spellings.mjs, the Word families ----
+  ...[
+    ["word heading · a localized style id", 420, "styles.xml is never read, so berschrift1 named heading 1 is no heading"],
+    ["word heading · a style based on Heading 1", 420, "basedOn is never followed"],
+    ["word bold · a bold character style", 420, "w:rStyle is never resolved"],
+    ["word note · an endnote", 421, "endnotes.xml is never read; text and marker vanish, dropped is []"],
+    ['word not bold · w:val="off"', 422, "flagOn counts only 0, false and none as off"],
+  ].map(([rest, issue, why]) => ({ id: `spellings · ${rest}`, issue, why })),
   // ---- wordimport.mjs ----
   // #418: a Word Title paragraph becomes #כותרת1, where Org's #+TITLE gives #שער.
   ...["synth-multiline-note", "synth-note-in-note", "synth-nested-lists", "synth-deep-headings", "synth-mixed-rtl-ltr", "synth-tiny"].map((doc) => ({

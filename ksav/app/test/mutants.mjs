@@ -317,7 +317,16 @@ const MUTANTS = [
     run: ["node", "test/rules/spellings.mjs"],
     red: /✗ spellings/u,
     steps: [{ replace: "src/org.ts", from: ".replace(/\\[fn:([^\\]:]+)\\]/g, (_m, label: string) => {", to: ".replace(/\\[fn:([0-9]+)\\]/g, (_m, label: string) => {" }],
-  },  {
+  },
+  {
+    id: "spellings-word-one-is-off",
+    fence: "spellings",
+    why: "the Word reader takes w:val=\"1\" as off, so a run Word marked bold that way comes in plain: pandoc writes a bare <w:b/>, so no corpus document says it",
+    run: ["node", "test/rules/spellings.mjs", "word bold"],
+    red: /✗ spellings · word bold · w:val="1"/u,
+    steps: [{ replace: "src/docx.ts", from: 'return v !== "0" && v !== "false" && v !== "none";', to: 'return v !== "0" && v !== "1" && v !== "false" && v !== "none";' }],
+  },
+  {
     id: "docdir-hebrew-unless-latin-is-a-hundred-to-one",
     fence: "docdir",
     why: "the guess leans so far to Hebrew that only a document with a hundred Latin letters for each Hebrew one opens LTR: the English corpus documents carry thousands of markup letters, so they open RTL",

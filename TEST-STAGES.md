@@ -57,7 +57,7 @@ spelling), not over one hand-made example.
 | 1 input | ½ `browser-fileactions` (#398) | ✓ `editor-spellings` (Org #396; Word #420, #421, #422) | ✓ `editor-roundtrip` (Org), `editor-wordimport` (Word; #418, #419) | ✓ `editor-roundtrip` (rule 7) | ✓ `browser-typing` (Enter, Ctrl+Enter, brackets, paste, HTML paste) | ✓ corpus | ✓ `keylayout` (letters, digits), `browser-direction` (caret) |
 | 2 understanding | ✓ `editor-generated` | ½ `height_spellings.rs` (heights, the reserve) | ✓ `corpus-scanners`, `boundary` | ✓ `corpus-understood` (#436) | ✓ `browser-diagnostics` (#378) | ✓ | ½ `editor-docdir` (#404; the rule is still TypeScript) |
 | 3 showing input | ✓ `browser-showing` | ✓ `browser-drawn` (spellings pass) | ½ `browser-drawn` (#342, #405, #406) | ✓ `browser-survives` (#347) | ✓ `browser-legible`, `browser-firstminute` | ✓ `browser-firstlook` (#343, #344, #345, #348) | ✓ `browser-direction` |
-| 4 controls | ✓ `browser-explore` (exports, menus; #411), `browser-panewalk` (pane menu, UAT 35) | ✓ `browser-doors` (key, menu, palette, button; #429, #430, #431) | ½ firstminute (#349), `browser-reload` (drawer vs settings, #400), `browser-pagesetup` (#408), `latex-marksprint` (B and I against the page; #405, #425, #426) | ✓ `browser-reload` (#400) | ½ `browser-surfaces`, `browser-toggles`, `browser-dialogs` (#399, #401), `browser-covered`; ✓ `browser-popups` (#438) | ½ | ✓ `browser-covered` in English |
+| 4 controls | ✓ `browser-explore` (exports, menus; #411), `browser-panewalk` (pane menu, UAT 35) | ✓ `browser-doors` (key, menu, palette, button; #429, #430, #431) | ½ firstminute (#349), `browser-reload` (drawer vs settings, #400), `browser-pagesetup` (#408), `latex-marksprint` (B and I against the page; #405, #425, #426) | ✓ `browser-reload` (#400) | ½ `browser-surfaces`, `browser-toggles`, `browser-dialogs` (#399, #401), `browser-covered`; ✓ `browser-popups` (#438) | ✓ `browser-covered` on three corpus documents | ✓ `browser-covered` in English |
 | 5 showing output | ✓ `browser-previewpages` (it compiles) | ✓ `latex-printspellings` (#435) | ✓ `browser-previewpages` (page count), `browser-notepages` (each note's page) | ✓ `browser-previewreload` (#433) | ✓ `browser-scroll` (#402, #403) | ✓ `browser-previewpages` (corpus but biurim-tos, #378) | ✓ `latex-pdfdir` |
 | 6 files | ✓ `editor-generated` (exports, PDF, HTML of broken ksav) | ✓ `editor-uatlive` (10 constructs × 3 formats × corpus; #388, #439), `engine-typfile` (the .typ is the document plus a header), `exports.test.mjs` (the Word extension contract) | ✓ `engine-corpus` | ✓ Org `editor-roundtrip` (#393, #394) | ✓ `latex-linegaps` (#424), engines (heading sizes), `assemble.rs` (UAT 21) | ✓ (PDF), ✓ `editor-exports`, `latex-htmlexport` (HTML, Word; #410) | ✓ `latex-pdfdir`, `latex-htmlexport` |
 | 7 keeping | ✓ `browser-keeping` (a killed tab) | ✓ `latex-keptspellings` (#437) | ✓ `browser-panewalk` (each pane in one tab) | ✓ `browser-keeping` (text), `browser-reload` (settings), `browser-arrangement` (window, tabs) | ½ `browser-arrangement` (boxes, splitters), `browser-keeping` (the saved line) | ✓ `browser-keeping` (whole corpus) | ✓ `browser-keeping` (inferred and set by hand) |
@@ -331,6 +331,18 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
   #401, found by this file: the switcher, the arrangements and the history open
   with the keyboard still in the document, and what the writer types goes in
   under the box.
+- **F: the frame holds on a real document, not only on an empty one.** ✓
+  `browser-covered`'s third leg. Every other rule here measures the document the
+  window opens with — an empty one — and the frame's controls are laid out around
+  whatever the document puts on screen.
+  - Three corpus documents, each chosen for a shape that moves the frame about:
+    `gittin-perek-1` (a long sefer's outline), `shas-2-tables` (a wide table) and
+    `photography2` (a title that wraps).
+  - Same sweep as above: every visible control of the frame is on the window and
+    is what a click at its middle lands on. 3 checks, all pass; 48 in the file.
+  - Trap: `importFile` answers the status line, and on a sefer the compile's own
+    line (`✓ 1 עמ׳ · 1667ms`) replaces it before it can be read — so what landed
+    is asked of the text in the editor instead.
 - **G: the English interface is laid out the other way, and nothing is
   covered in it.** ✓ `browser-covered`: `covered.mjs` runs everything above a
   second time with the interface in English (seeded `lang: "en"`), and first

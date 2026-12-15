@@ -50,6 +50,8 @@
 import { judge } from "./expected.mjs";
 import { openApp } from "../pageserve.mjs";
 import { registry, chord } from "./app.mjs";
+import { importFile } from "./window.mjs";
+import { corpus } from "./corpus.mjs";
 
 /**
  * Each panel, and the command that opens it from the palette. Found by
@@ -274,6 +276,52 @@ async function measure(lang, prefix) {
 }
 
 for (const [lang, prefix] of LANGS) await measure(lang, prefix);
+
+/**
+ * The same question on a real document (TEST-STAGES 4 F).
+ *
+ * Every rule above measures the document the window opens with — an empty one —
+ * and the frame's controls are laid out around whatever the document puts on
+ * screen: a long sefer's outline, a wide table, a title that wraps. So the same
+ * sweep runs on three corpus documents, each chosen for one of those shapes.
+ */
+const DOCS = ["gittin-perek-1", "shas-2-tables", "photography2"];
+async function onDocuments() {
+  const context = await app.browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block" });
+  await context.addInitScript(() => localStorage.setItem("ksav.onboarded", "1"));
+  const page = await context.newPage();
+  page.on("pageerror", (e) => errors.push(`document: ${String(e.message ?? e).split("\n")[0]}`));
+  await page.goto(app.origin, { waitUntil: "networkidle" });
+  await page.waitForTimeout(1500);
+  try {
+    for (const name of DOCS) {
+      const doc = corpus().find((d) => d.name === name);
+      const bad = [];
+      if (!doc) bad.push("no such corpus document");
+      else {
+        // `importFile` answers the status line, and on a sefer the status is
+        // replaced by the compile's own line (`✓ 1 עמ׳ · 1667ms`) before it can
+        // be read — measured on gittin-perek-1, 2026-12-15. So what landed is
+        // asked of the text itself: the editor holds the document's first words
+        // or it does not.
+        await importFile(page, doc.org, "importOrg");
+        await page.waitForTimeout(2500);
+        const landed = await page.evaluate(() => (document.querySelector(".cm-content")?.textContent ?? "").trim().length > 40);
+        if (!landed) bad.push("the document is not in the editor");
+        else bad.push(...(await coveredControls(page)));
+      }
+      record(
+        `imported ${name} · every control of the frame is on the window and on top`,
+        bad.length === 0,
+        bad.slice(0, 6).join("; ") + (bad.length > 6 ? ` (+${bad.length - 6})` : ""),
+      );
+    }
+  } finally {
+    await context.close();
+  }
+}
+
+await onDocuments();
 
 record("nothing threw", errors.length === 0, errors.slice(0, 3).join(" | "));
 

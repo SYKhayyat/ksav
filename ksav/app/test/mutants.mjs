@@ -160,6 +160,7 @@ const MUTANTS = [
     fence: "typfile",
     why: "the compact branch of /assemble is taken for nobody, so the 'small' export inlines the 528 KB prelude like the whole one — UAT 22's complaint, back",
     run: ["node", "test/rules/typfile.mjs", "synth-tiny"],
+    red: /✗ typfile · synth-tiny · the compact file is the document plus a header/u,
     rebuild: "build:engine",
     steps: [
       {

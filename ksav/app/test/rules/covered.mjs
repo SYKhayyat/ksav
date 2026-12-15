@@ -47,10 +47,11 @@
 // the mekoros popup, which `browser-popups` opens and says why it cannot — and
 // `find-drawer`.
 
+import { readFileSync } from "node:fs";
 import { judge } from "./expected.mjs";
 import { openApp } from "../pageserve.mjs";
 import { registry, chord } from "./app.mjs";
-import { importFile } from "./window.mjs";
+import { ANSWER_FILE_DIALOG, importFile } from "./window.mjs";
 import { corpus } from "./corpus.mjs";
 
 /**
@@ -289,6 +290,11 @@ const DOCS = ["gittin-perek-1", "shas-2-tables", "photography2"];
 async function onDocuments() {
   const context = await app.browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block" });
   await context.addInitScript(() => localStorage.setItem("ksav.onboarded", "1"));
+  // Without this the import opens a real file dialog that nothing answers: the
+  // status never says "יובא", `importFile` waits its full 30 s and returns the
+  // status text, and the check below passed on the *starter* document's length.
+  // Measured 2026-12-15 — the three corpus checks had been sweeping the starter.
+  await context.addInitScript(ANSWER_FILE_DIALOG);
   const page = await context.newPage();
   page.on("pageerror", (e) => errors.push(`document: ${String(e.message ?? e).split("\n")[0]}`));
   await page.goto(app.origin, { waitUntil: "networkidle" });
@@ -304,10 +310,19 @@ async function onDocuments() {
         // be read — measured on gittin-perek-1, 2026-12-15. So what landed is
         // asked of the text itself: the editor holds the document's first words
         // or it does not.
-        await importFile(page, doc.org, "importOrg");
+        const answer = await importFile(page, doc.org, "importOrg");
         await page.waitForTimeout(2500);
-        const landed = await page.evaluate(() => (document.querySelector(".cm-content")?.textContent ?? "").trim().length > 40);
-        if (!landed) bad.push("the document is not in the editor");
+        // The document's own words, not its length — and read from the editor's
+        // **text**, not from its DOM: a CodeMirror content element holds only the
+        // lines it has drawn, so a long sefer's `.cm-content` never has the whole
+        // text in it. The word asked for is the document's longest plain word,
+        // which survives the Org import (a `#+title:` line does not).
+        const words = (readFileSync(doc.org, "utf8").match(/[\p{L}]{6,}/gu) ?? []).sort((a, b) => b.length - a.length)[0] ?? "";
+        const landed = await page.evaluate(
+          (w) => (document.querySelector("[data-pane] .cm-content")?.cmView?.rootView?.view?.state.doc.toString() ?? "").includes(w),
+          words,
+        );
+        if (!landed) bad.push(`the document is not in the editor${answer ? ` (status: ${answer})` : ""}`);
         else bad.push(...(await coveredControls(page)));
       }
       record(

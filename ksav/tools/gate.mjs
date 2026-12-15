@@ -410,6 +410,18 @@ export const CHECKS = [
     command: ["node", "test/rules/dialogs.mjs"],
     why: "Every overlay was a bare div: no dialog announced, and in three of them the keyboard stayed in the document, so typing went under the box (#399, #401). Nothing opened them to ask.",
   },
+  // Every way in to a command does what its key does: the menu row, the
+  // palette and the button, each from the same start (TEST-STAGES 4 B).
+  {
+    id: "browser-doors",
+    group: "browser-slow",
+    tree: "editor",
+    name: "a command's menu row, palette row and button do what its key does",
+    cwd: "app",
+    needs: WASM_BUNDLE,
+    command: ["node", "test/rules/doors.mjs"],
+    why: "browser-explore presses each command one way. Nothing asked whether View ▸ Zoom in does what Ctrl+= does, and it did not (#429).",
+  },
   // The document is still there afterwards: a reload, a killed tab, Save As
   // and Open, over the corpus (TEST-STAGES 7 A, 7 D).
   {

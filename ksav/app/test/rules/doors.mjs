@@ -1,0 +1,189 @@
+// Doors: every way in to a command does the same thing (TEST-STAGES 4 B).
+//
+//   node test/rules/doors.mjs [command-id ...]
+//
+// # Why
+//
+// A command is one thing with several spellings: its key, its row in a menu,
+// its row in the command list, a button on the window. The writer picks
+// whichever is nearest and expects the same result. #428 found a key that ran
+// another command inside the editor (Mod-Alt-Shift-w closed the document with
+// Caps Lock on), and nothing compared the doors with each other.
+//
+// # What it does
+//
+// The population is every command with a key (`bindings.ts`) and a row in
+// one of the menus of a running window. For each one, a fresh window per door, from the same start:
+// a short Hebrew text, the word "מילה" selected, the caret in the editor. The
+// command runs once by its key, by its menu row, by the command list, and by a
+// button when one is on the window. A second later the window is read: the
+// text and the selection, the tabs and the active one, the kinds of pane on
+// screen, which drawers and dialogs are open, and the root element's
+// attributes. Every door must leave what the key left.
+//
+// Not asked: whether what the key does is right; only that the doors agree.
+// Focus is not compared: a menu click takes it off the editor.
+//
+// # mutants: the check goes red when —
+//
+//   - the product as it is (2026-12-15): see TEST-STAGES.md 4 for the count
+//     and `expected.mjs` for any listed issue;
+//   - a menu row runs another command: the `footnote` row of the menu runs
+//     `endnote` (`doors-menu-row-runs-its-neighbour`). Executable:
+//     `node test/mutants.mjs doors` (needs `KSAV_CHROMIUM`; rebuilds the bundle);
+//   - a listed line in `expected.mjs` for this runner is deleted: the check it
+//     covered is a new break and `judge` is red.
+
+import { judge } from "./expected.mjs";
+import { openApp } from "../pageserve.mjs";
+import { registry } from "./app.mjs";
+import { ROUTES, openWindow } from "./window.mjs";
+
+const results = [];
+const record = (id, ok, detail) => {
+  results.push({ id: `doors · ${id}`, ok: !!ok, detail });
+  console.log(`  ${ok ? "✓" : "✗"} doors · ${id}${ok || !detail ? "" : `  — ${detail}`}`);
+};
+
+/** Where each command starts, and the word selected there. A structural
+ * operation starts inside its structure, in a middle item, so every move it
+ * has can act (a list item sits in a nested list, so it can also go out):
+ * in plain prose it greys out and its key falls through to
+ * ordinary editing, which says nothing about its doors. */
+const STARTS = {
+  "": ["שורה ראשונה עם מילה אחת.\n\nשורה שנייה.\n", "מילה"],
+  list: ["#רשימה(\n  פריט[חיצוני\n    #רשימה(\n      פריט[ראשון],\n      פריט[שני],\n      פריט[שלישי],\n    )],\n  פריט[אחרון],\n)\n", "שני"],
+  table: ["#טבלה(עמודות: 3,\n  תא[אלף], תא[בית], תא[גימל],\n  תא[דלת], תא[מרכז], תא[וו],\n  תא[זין], תא[חית], תא[טית],\n)\n", "מרכז"],
+  heading: ["#כותרת1[ראשי]\n\nגוף.\n\n#כותרת2[משנה]\n\nעוד.\n\n#כותרת2[אמצע]\n\nעוד גוף.\n\n#כותרת2[אחרון]\n\nסוף.\n", "אמצע"],
+  note: ["גוף הפסק.\n#הערה[גוף ההערה כאן,\nשורה שניה] המשך.\n", "כאן"],
+};
+const startOf = (id) => STARTS[id.split(".")[0]] ?? STARTS[""];
+
+/** What the window is left as, read in the page: only what every door should agree on. */
+const LOOK = () => {
+  const on = (e) => {
+    const r = e.getBoundingClientRect();
+    const s = getComputedStyle(e);
+    return r.width > 0 && r.height > 0 && r.right > 0 && r.bottom > 0 && r.left < innerWidth && r.top < innerHeight && s.visibility !== "hidden" && s.display !== "none";
+  };
+  const view = document.querySelector("section.source-pane .cm-content")?.cmView?.rootView?.view;
+  const sel = view?.state.selection.main;
+  const stored = JSON.parse(localStorage.getItem("ksav.settings") ?? "{}").tabs ?? { tabs: [], active: 0 };
+  const panes = [...document.querySelectorAll("section.pane[data-pane]")].filter(on)
+    .map((s) => (s.classList.contains("preview-pane") ? "preview" : s.classList.contains("source-pane") ? "source" : "other"));
+  const open = [...document.querySelectorAll('[id$="-drawer"], [id$="-panel"], [id$="-modal"], [id$="-dialog"], dialog[open], [role="dialog"]')]
+    .filter(on)
+    .map((e) => e.id || e.getAttribute("aria-label") || e.tagName.toLowerCase())
+    .sort();
+  const root = document.documentElement;
+  return {
+    text: view?.state.doc.toString() ?? null,
+    selection: sel ? `${sel.anchor}–${sel.head}` : null,
+    tabs: `${stored.tabs.length} (active ${stored.active})`,
+    panes: panes.join(" "),
+    open: [...new Set(open)].join(" "),
+    root: [...root.attributes].filter((a) => a.name !== "style" || a.value).map((a) => `${a.name}=${a.value}`).sort().join(" "),
+  };
+};
+
+/** The fields two looks part on, for a red's detail. */
+const parting = (a, b, [as, bs] = ["by key", "here"]) =>
+  Object.keys(a).filter((k) => a[k] !== b[k]).map((k) => `${k}: ${JSON.stringify(a[k])} ${as}, ${JSON.stringify(b[k])} ${bs}`).join("; ");
+
+const app = await openApp({ ribbon: true, wait: 1500 });
+if (app.skip) {
+  console.log(`✗ doors: no app to open: ${app.skip}`);
+  process.exit(1);
+}
+const reg = await registry();
+const only = process.argv.slice(2);
+/**
+ * Which menu draws each command's row, read off a running window: a door to a
+ * registry command is drawn in the command's menu, not where `ACTION_PLACE`
+ * would put it, so the source is not the place to ask.
+ */
+const MENU = await (async () => {
+  const { page, close } = await openWindow(app);
+  try {
+    if (await page.locator('#shell-menubar[data-folded="folded"]').count()) await page.click(".shell-menu-btn", { timeout: 2000 }).catch(() => {});
+    const out = {};
+    for (const menu of await page.locator(".menu[data-menu]").evaluateAll((ms) => ms.map((m) => m.dataset.menu))) {
+      await page.locator(`.menu[data-menu="${menu}"] .menu-btn`).first().click({ timeout: 2000 }).catch(() => {});
+      for (const id of await page.locator(".menu-item[data-action]:visible").evaluateAll((rs) => rs.map((r) => r.dataset.action))) out[id] ??= menu;
+      await page.keyboard.press("Escape");
+    }
+    return out;
+  } finally {
+    await close();
+  }
+})();
+const IDS = reg.ids.filter((id) => reg.keys[id] && MENU[id]).filter((id) => !only.length || only.includes(id));
+console.log(`doors: ${IDS.length} commands with a key and a menu row`);
+
+/** A fresh window at the start, then one door, then what it left. */
+async function through(id, door) {
+  const { page, errors, close } = await openWindow(app);
+  try {
+    await page.locator("section.source-pane .cm-content").first().click();
+    await page.evaluate(([text, word]) => {
+      const view = document.querySelector("section.source-pane .cm-content").cmView.rootView.view;
+      const at = text.indexOf(word);
+      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text }, selection: { anchor: at, head: at + word.length } });
+      view.focus();
+    }, startOf(id));
+    await page.waitForTimeout(800);
+    if (door !== "nothing") {
+      const done = await ROUTES[door](page, reg, id);
+      if (!done) return { none: true };
+      if (done.menu?.disabled) return { disabled: done.menu.disabled };
+      if (!done.pressed) return { refused: done.menu?.under ?? "the click did not land" };
+    }
+    await page.waitForTimeout(1000);
+    return { look: await page.evaluate(LOOK), errors: [...errors] };
+  } catch (e) {
+    return { refused: String(e?.message ?? e).split("\n")[0] };
+  } finally {
+    await close();
+  }
+}
+
+/** What each start looks like, with no door pressed: read once per start, when needed. */
+const starts = new Map();
+
+try {
+  for (const id of IDS) {
+    const byKey = await through(id, "key");
+    if (!byKey.look) {
+      record(`${id} · its key runs`, false, byKey.refused ?? "no key");
+      continue;
+    }
+    for (const door of ["menu", "palette", "button"]) {
+      const got = await through(id, door);
+      if (got.none && door === "button") continue;
+      const label = { menu: "its menu row", palette: "the command list", button: "its button" }[door];
+      // A greyed row says the command cannot act here; then its key must not
+      // act either.
+      if (got.disabled) {
+        const from = startOf(id);
+        if (!starts.has(from)) starts.set(from, (await through(id, "nothing")).look);
+        const differ = parting(starts.get(from), byKey.look, ["at the start", "after the key"]);
+        record(`${id} · ${label} is greyed out, and its key does nothing either`, !differ, differ && `${got.disabled}; ${differ}`);
+        continue;
+      }
+      if (!got.look) {
+        record(`${id} · ${label} can be pressed`, false, got.refused ?? `${MENU[id]} menu has no row for it`);
+        continue;
+      }
+      const differ = parting(byKey.look, got.look);
+      record(`${id} · ${label} does what its key does`, !differ, differ);
+    }
+  }
+} catch (e) {
+  record("the walk finished", false, String(e?.message ?? e).split("\n")[0]);
+} finally {
+  await app.close();
+}
+
+const red = judge("doors", results, { complete: !only.length });
+console.log(`\ndoors: ${results.length} checks, ${results.filter((r) => r.ok).length} pass, ${red} red`);
+process.exit(red ? 1 : 0);

@@ -27,6 +27,22 @@
 
 /** @type {{ id: string, issue: number, why: string, steps?: string, start?: string }[]} */
 export const EXPECTED = [
+  // ---- doors.mjs (#429, #430, #431) ----
+  ...["zoomIn", "zoomOut"].map((id) => ({
+    id: `doors · ${id} · its menu row does what its key does`,
+    issue: 429,
+    why: "stepZoom asks surfaceOf(view.hasFocus); a menu click takes focus off the editor, so the row zooms the preview, which is not on screen",
+  })),
+  ...["its menu row", "the command list"].map((door) => ({
+    id: `doors · moveOutOfBracket · ${door} does what its key does`,
+    issue: 430,
+    why: "outside a bracket the action returns false and Mod-] falls through to CodeMirror's indentMore, so only the key indents the line",
+  })),
+  {
+    id: "doors · tieredNote · its menu row is greyed out, and its key does nothing either",
+    issue: 431,
+    why: "shellmenu.ts's whyNot greys the row outside a note; the action has no such rule, so the key inserts a tier-1 note",
+  },
   // ---- linegaps.mjs (#424) ----
   ...["article", "article-en"].map((t) => ({
     id: `linegaps · template ${t} · no line collides with the one above`,

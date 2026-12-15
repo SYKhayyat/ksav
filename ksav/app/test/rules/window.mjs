@@ -135,55 +135,95 @@ export async function act(page, reg, id) {
 }
 
 /** Which menu holds each command, as `placement.ts` gives it. */
+// Read from `ACTION_PLACE` alone: `PLACE_OF_CATEGORY` above it has the same
+// shape, and its keys are categories (`table`, `footnote`), not action ids.
+const PLACEMENT = readFileSync(new URL("../../src/placement.ts", import.meta.url), "utf8");
 const MENU = Object.fromEntries(
-  [...readFileSync(new URL("../../src/placement.ts", import.meta.url), "utf8").matchAll(/^\s+([\w.]+): \{ menu: "(\w+)"/gm)]
+  [...PLACEMENT.slice(PLACEMENT.indexOf("export const ACTION_PLACE")).split("\n};")[0].matchAll(/^\s+([\w.]+): \{ menu: "(\w+)"/gm)]
     .map((m) => [m[1], m[2]]),
 );
 
 /**
- * Press one command the way a writer reaches it: its key, a button on the
- * window, the menu that holds it, the command list (Mod-Shift-k). Resolves to
- * `{ pressed }`, and on the menu route `menu: { under }`, naming what covers
- * the menu when a writer's click would not land on it.
+ * The writer's ways in to one command, each on its own: `key`, `button` (on the
+ * window), `menu` (the menu that holds it), `palette` (the action palette,
+ * Mod-k). Each resolves to `{ pressed }`, or to null when the command has
+ * no such way in. The menu route adds `menu: { under }`, naming what covers the
+ * menu when a writer's click would not land on it.
  */
-export async function press(page, reg, id) {
-  // The writer's ways in, in the order they reach for them: the key, a button
-  // on screen, the menu that holds it, and the command list (Mod-Shift-k).
-  if (reg.keys[id]) return page.keyboard.press(chord(reg.keys[id])).then(() => ({ pressed: true }));
-  // On the window, not only drawn: a closed drawer waits off the window and
-  // keeps its rows (the ribbon customizer lists every command), and a click
-  // there is not a writer's click.
-  const doors = page.locator(`[data-action="${id}"]:visible`);
-  const view = page.viewportSize();
-  for (let k = 0, n = await doors.count(); k < n; k++) {
-    const b = await doors.nth(k).boundingBox().catch(() => null);
-    if (b && b.x >= 0 && b.y >= 0 && b.x + b.width <= view.width && b.y + b.height <= view.height)
-      return doors.nth(k).click({ timeout: 2000 }).then(() => ({ pressed: true }), () => ({ pressed: false }));
-  }
-  if (MENU[id]) {
+export const ROUTES = {
+  async key(page, reg, id) {
+    if (!reg.keys[id]) return null;
+    await page.keyboard.press(chord(reg.keys[id]));
+    return { pressed: true };
+  },
+  async button(page, reg, id) {
+    // On the window, not only drawn: a closed drawer waits off the window and
+    // keeps its rows (the ribbon customizer lists every command), and a click
+    // there is not a writer's click.
+    const doors = page.locator(`[data-action="${id}"]:visible`);
+    const view = page.viewportSize();
+    for (let k = 0, n = await doors.count(); k < n; k++) {
+      const b = await doors.nth(k).boundingBox().catch(() => null);
+      if (b && b.x >= 0 && b.y >= 0 && b.x + b.width <= view.width && b.y + b.height <= view.height)
+        return doors.nth(k).click({ timeout: 2000 }).then(() => ({ pressed: true }), () => ({ pressed: false }));
+    }
+    return null;
+  },
+  async menu(page, reg, id) {
     // A menu the writer opens must be in front of what is already open (the
     // rule styles.css states over its z-index scale), or its rows are drawn
     // and cannot be pressed.
     if (await page.locator('#shell-menubar[data-folded="folded"]').count()) await page.click(".shell-menu-btn", { timeout: 2000 }).catch(() => {});
-    const btn = page.locator(`.menu[data-menu="${MENU[id]}"] .menu-btn`).first();
-    let under = await coveredBy(btn);
-    if (!under) {
+    // `MENU` is placement.ts's hand-written place. A door to a registry command
+    // is drawn in the command's menu instead (`placed`), so the writer who
+    // does not find it there looks in the other menus.
+    const others = await page.locator(".menu[data-menu]").evaluateAll((ms) => ms.map((m) => m.dataset.menu));
+    let under = null;
+    for (const menu of MENU[id] ? [MENU[id], ...others.filter((m) => m !== MENU[id])] : others) {
+      const btn = page.locator(`.menu[data-menu="${menu}"] .menu-btn`).first();
+      under = await coveredBy(btn);
+      if (under) break;
       await btn.click({ timeout: 2000 }).catch(() => {});
       const row = page.locator(`.menu-item[data-action="${id}"]`).first();
       if (await row.isVisible().catch(() => false)) {
+        // A row greyed out with its reason on screen is the menu saying no.
+        if (await row.getAttribute("disabled")) {
+          const why = await row.getAttribute("title");
+          await page.keyboard.press("Escape");
+          return { pressed: false, menu: { disabled: why || "greyed out" } };
+        }
         // A long menu scrolls inside its list (Tools: 860 px in 538 at
         // 1366×768); the writer scrolls to the row before pressing it.
         await row.scrollIntoViewIfNeeded({ timeout: 2000 }).catch(() => {});
         under = await coveredBy(row);
         if (!under) return row.click({ timeout: 2000 }).then(() => ({ pressed: true, menu: {} }), () => ({ pressed: false, menu: {} }));
+        break;
       }
+      await page.keyboard.press("Escape");
     }
     await page.keyboard.press("Escape");
-    if (under) return { pressed: false, menu: { under } };
+    return under ? { pressed: false, menu: { under } } : null;
+  },
+  // The action palette (Mod-k), filtered by the id. The commands drawer
+  // (Mod-Shift-k) lists document commands to insert and holds no actions.
+  async palette(page, reg, id) {
+    await page.keyboard.press(chord(reg.keys.palette));
+    return page.locator("#palette-input").fill(id, { timeout: 2000 })
+      .then(() => page.locator(`#palette-list [data-action="${id}"]`).first().click({ timeout: 2000 }))
+      .then(() => ({ pressed: true }), async () => { await page.keyboard.press("Escape"); return { pressed: false }; });
+  },
+};
+
+/**
+ * Press one command the way a writer reaches it: the first of `ROUTES` that
+ * has a way in, in the order a writer reaches for them.
+ */
+export async function press(page, reg, id) {
+  for (const route of [ROUTES.key, ROUTES.button, ROUTES.menu]) {
+    const done = await route(page, reg, id);
+    if (done) return done;
   }
-  await page.keyboard.press(chord(reg.keys.commandsDrawer));
-  return page.locator(`#commands-drawer [data-action="${id}"]`).first().click({ timeout: 2000 })
-    .then(() => ({ pressed: true }), () => ({ pressed: false }));
+  return ROUTES.palette(page, reg, id);
 }
 
 /** What covers the middle of `loc`, or null when the writer's click lands on it. */

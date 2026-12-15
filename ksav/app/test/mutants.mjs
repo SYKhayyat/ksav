@@ -295,6 +295,16 @@ const MUTANTS = [
     steps: [{ replace: "src/save.ts", from: "  if (!was) updateTitleBar();", to: "  if (!was && Math.random() > 2) updateTitleBar();" }],
   },
   {
+    id: "doors-menu-row-runs-its-neighbour",
+    fence: "doors",
+    why: "a menu row runs the command beside it: Insert ▸ Footnote inserts an endnote, while its key still inserts a footnote",
+    run: ["node", "test/rules/doors.mjs", "footnote"],
+    red: /✗ doors · footnote · its menu row does what its key does/u,
+    needs: ["KSAV_CHROMIUM"],
+    rebuild: "build:wasm",
+    steps: [{ replace: "src/shellmenu.ts", from: "\n  runAction(a.id);\n}", to: "\n  runAction(a.id === \"footnote\" ? \"endnote\" : a.id);\n}" }],
+  },
+  {
     id: "keeping-direction-not-remembered",
     fence: "keeping",
     why: "a page setup change is drawn and never stored: Settings ▸ Direction turns the pane over, and a reload turns it back",

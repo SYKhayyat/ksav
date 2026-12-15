@@ -57,7 +57,7 @@ spelling), not over one hand-made example.
 | 1 input | ½ `browser-fileactions` (#398) | ✓ `editor-spellings` (Org #396; Word #420, #421, #422) | ✓ `editor-roundtrip` (Org), `editor-wordimport` (Word; #418, #419) | ✓ `editor-roundtrip` (rule 7) | ✓ `browser-typing` (Enter, Ctrl+Enter, brackets, paste, HTML paste) | ✓ corpus | ✓ `keylayout` (letters, digits), `browser-direction` (caret) |
 | 2 understanding | ✓ `editor-generated` | ½ `height_spellings.rs` (heights, the reserve) | ✓ `corpus-scanners`, `boundary` | — | ✓ `browser-diagnostics` (#378) | ✓ | ½ `editor-docdir` (#404; the rule is still TypeScript) |
 | 3 showing input | ✓ `browser-showing` | ✓ `browser-drawn` (spellings pass) | ½ `browser-drawn` (#342, #405, #406) | ✓ `browser-survives` (#347) | ✓ `browser-legible`, `browser-firstminute` | ✓ `browser-firstlook` (#343, #344, #345, #348) | ✓ `browser-direction` |
-| 4 controls | ✓ `browser-explore` (exports, menus; #411), `browser-panewalk` (pane menu, UAT 35) | — | ½ firstminute (#349), `browser-reload` (drawer vs settings, #400), `browser-pagesetup` (#408), `latex-marksprint` (B and I against the page; #405, #425, #426) | ✓ `browser-reload` (#400) | ½ `browser-surfaces`, `browser-toggles`, `browser-dialogs` (#399, #401), `browser-covered` | ½ | ✓ `browser-covered` in English |
+| 4 controls | ✓ `browser-explore` (exports, menus; #411), `browser-panewalk` (pane menu, UAT 35) | ✓ `browser-doors` (key, menu, palette, button; #429, #430, #431) | ½ firstminute (#349), `browser-reload` (drawer vs settings, #400), `browser-pagesetup` (#408), `latex-marksprint` (B and I against the page; #405, #425, #426) | ✓ `browser-reload` (#400) | ½ `browser-surfaces`, `browser-toggles`, `browser-dialogs` (#399, #401), `browser-covered` | ½ | ✓ `browser-covered` in English |
 | 5 showing output | ✓ `browser-previewpages` (it compiles) | — | ✓ `browser-previewpages` (page count), `browser-notepages` (each note's page) | — | ✓ `browser-scroll` (#402, #403) | ✓ `browser-previewpages` (corpus but biurim-tos, #378) | ✓ `latex-pdfdir` |
 | 6 files | ✓ `editor-generated` (exports, PDF, HTML of broken ksav) | ½ `uatlive` (#388) | ✓ `engine-corpus` | ✓ Org `editor-roundtrip` (#393, #394) | ✓ `latex-linegaps` (#424), engines (heading sizes), `assemble.rs` (UAT 21) | ✓ (PDF), ✓ `editor-exports`, `latex-htmlexport` (HTML, Word; #410) | ✓ `latex-pdfdir`, `latex-htmlexport` |
 | 7 keeping | ✓ `browser-keeping` (a killed tab) | — | ✓ `browser-panewalk` (each pane in one tab) | ✓ `browser-keeping` (text), `browser-reload` (settings), `browser-arrangement` (window, tabs) | ½ `browser-arrangement` (boxes, splitters), `browser-keeping` (the saved line) | ✓ `browser-keeping` (whole corpus) | ✓ `browser-keeping` (inferred and set by hand) |
@@ -224,6 +224,15 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
   is open (#411: a drawer covers it). Every second walk starts on a corpus
   document. Listed breaks are replayed from their `steps` after the walks
   (#414: a document switch widens an open notes box). Seed 359, 8 walks: 7 pass, 2 expected (#411, #414), 0 red; the arrangement rule is not reached.
+- **B: every way in does the same.** ✓ `doors.mjs` (gate `browser-doors`).
+  - Who: every command with a key and a menu row in a running window.
+  - Each door gets a fresh window, from the same start: a Hebrew text with a word selected. A list, table, heading or note operation starts inside a middle item of its structure.
+  - The doors are the key, the menu row, the palette (Ctrl+K), and a button when there is one.
+  - Each must leave what the key left: text, selection, tabs, panes, open drawers, root attributes.
+  - A greyed row passes only if the key does nothing either.
+  - Expected: #429, #430, #431.
+  - Mutant: `doors-menu-row-runs-its-neighbour`.
+  - Not checked: focus, the status line, whether the key's result is right.
 - **E: on looks different from off.** ✓ `browser-toggles`
   (`test/rules/toggles.mjs`), UAT 3, 6. The header's toggle chips
   (`[data-chip][aria-pressed]`: record and nikud) are pressed for real, measured,

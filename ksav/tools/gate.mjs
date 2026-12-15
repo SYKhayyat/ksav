@@ -770,6 +770,20 @@ export const CHECKS = [
   // Typing and previewing stay cheap, asserted as work rather than as time
   // (TEST-STAGES 2 C; the counts are the same on an idle machine and a loaded one).
   {
+    id: "rules-lint",
+    group: "fmt",
+    tree: "editor",
+    name: "no fence names a variable nobody declared",
+    cwd: "app",
+    command: ["npx", "eslint", "test/rules", "tools"],
+    why:
+      "`node --check` parses a fence and does not resolve a name, so a rule that used a " +
+      "variable its own file had renamed parsed clean and threw `ReferenceError: " +
+      "POPULATION is not defined` inside a CI job — two fences at once, minutes into a " +
+      "run (2026-12-15). `no-undef` is the one rule that answers exactly that; the rest " +
+      "of the recommended set is off for these files, on purpose.",
+  },
+  {
     id: "browser-undoable",
     group: "browser",
     tree: "editor",

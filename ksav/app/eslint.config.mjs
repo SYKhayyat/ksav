@@ -11,6 +11,7 @@
 // a reason in one line; a rule that cannot answer "which bug does this prevent"
 // does not belong here.
 import js from "@eslint/js";
+import globals from "globals";
 import tseslint from "typescript-eslint";
 
 export default tseslint.config(
@@ -73,6 +74,50 @@ export default tseslint.config(
       // and reports false positives on it.
       "no-unused-vars": "off",
       "no-undef": "off",
+    },
+  },
+
+  {
+    // The fences themselves, which the lint pass never read until they lied to CI.
+    //
+    // `test/rules/*.mjs` are hand-written programs of a few hundred lines each, run
+    // by the gate on every push, and **`node --check` does not resolve a name**: a
+    // rule that used a variable its own file had renamed (or never declared) parsed
+    // clean and threw `ReferenceError: POPULATION is not defined` inside a CI job,
+    // on two fences at once, minutes into a run (2026-12-15). `no-undef` is the one
+    // rule that answers exactly that, and it is the only reason this block exists.
+    //
+    // Node globals, because a fence is a node program — `console`, `process`,
+    // `fetch`, `AbortSignal`, the `TextDecoder` side of the world. Unused locals are
+    // allowed with a leading `_`, which is how several fences name a value they
+    // keep for a reader rather than for the machine.
+    files: ["test/**/*.mjs", "tools/**/*.mjs"],
+    // Both worlds in one file: a fence's own code is node, and the body of every
+    // `page.evaluate(() => …)` is the browser. Declaring both is what makes
+    // `no-undef` mean "a name nobody declared anywhere" rather than "a name this
+    // half of the file cannot see".
+    languageOptions: { globals: { ...globals.node, ...globals.browser } },
+    rules: {
+      "no-undef": "error",
+      "no-console": "off",
+      "no-unused-vars": ["off"],
+      "@typescript-eslint/no-unused-vars": "off",
+      // The rest of `js.configs.recommended` is noise in a fence and not what this
+      // block is for: `no-useless-escape` fires on every deliberately-escaped
+      // regex, `no-irregular-whitespace` on the Hebrew text a fence checks for, and
+      // `no-unused-expressions` on the `cond && record(…)` shape the fences use.
+      // **`no-undef` is the guard**; a second one arrives when a fence is written
+      // that needs it.
+      "no-useless-escape": "off",
+      "no-regex-spaces": "off",
+      "no-irregular-whitespace": "off",
+      "no-unused-expressions": "off",
+      "@typescript-eslint/no-unused-expressions": "off",
+      "no-control-regex": "off",
+      "no-empty": "off",
+      "no-fallthrough": "off",
+      "no-cond-assign": "off",
+      "no-constant-condition": "off",
     },
   },
 

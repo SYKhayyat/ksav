@@ -137,7 +137,7 @@ async function aroundReload(doc) {
   }
 }
 
-console.log(`  ${budget.populationNote("previewreload", POPULATION)}`);
+console.log(`  ${budget.populationNote("previewreload", population)}`);
 record("the population measured this push", true, budget.populationNote("previewreload", population));
 console.log(`previewreload: ${DOCS.length} documents (left out: ${[...PREVIEW_CEILING].map(([n, why]) => `${n}, ${why}`).join("; ")})`);
 const lost = [];

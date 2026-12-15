@@ -183,6 +183,18 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
   - **Flakiness as a number.** Every retry in `fileMenu` is counted; the rules that
     use it record `no click in this run needed a second try`, a check that may only
     fall. A green kept by a third attempt is no longer invisible.
+  - **A deferral is a fact the judge is told, not a stale claim.** Each rotating
+    rule passes its deferred document names to `judge`, and a listed check whose
+    document is away is reported as *not measured this push* instead of red. The
+    first cut of this was a `rotates: true` flag on one entry, which fixed that
+    line and would have been forgotten on the next — the names are the rule's own
+    statement, so nothing has to be remembered.
+  - **A fence that names an undeclared variable is red before it runs.** `node
+    --check` parses and resolves nothing, so a rule using a name its own file had
+    renamed parsed clean and threw `ReferenceError` minutes into a CI job (two
+    fences at once, 2026-12-15). `rules-lint` runs `no-undef` over
+    `test/rules` and `tools`; the rest of the recommended set is off for those
+    files on purpose. Proved with a scratch file: an undeclared name is one error.
 - **C2: the ratchet under that target.** `boundary` (#368) may only shrink: the
   number of modules reading the grammar (82), the debt list with the service that
   retires each entry, format conversion counted per file and in total (882 code

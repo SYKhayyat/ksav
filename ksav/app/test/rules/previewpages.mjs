@@ -122,7 +122,7 @@ async function previewPages(doc) {
 
 // ---- run -----------------------------------------------------------------
 
-console.log(`  ${budget.populationNote("previewpages", POPULATION)}`);
+console.log(`  ${budget.populationNote("previewpages", population)}`);
 record("the population measured this push", true, budget.populationNote("previewpages", population));
 console.log(`previewpages: ${DOCS.length} documents (left out: ${[...PREVIEW_CEILING].map(([n, why]) => `${n}, ${why}`).join("; ")})`);
 try {

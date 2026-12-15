@@ -150,6 +150,6 @@ try {
   await app.close();
 }
 
-const red = judge("previewpages", results, { complete: !FILTER });
+const red = judge("previewpages", results, { complete: !FILTER, deferred: population.deferred.map((d) => d.name) });
 console.log(`\npreviewpages: ${results.length} checks, ${results.filter((r) => r.ok).length} pass, ${red} red`);
 process.exit(red ? 1 : 0);

@@ -1103,7 +1103,7 @@ export const EXPECTED = [
  *   entry that matched no result is stale rather than merely not reached
  * @returns {number} the number of reds
  */
-export function judge(runner, results, { complete }) {
+export function judge(runner, results, { complete, deferred = [] }) {
   const mine = EXPECTED.filter((e) => e.id.startsWith(`${runner} · `));
   const byId = new Map(mine.map((e) => [e.id, e]));
   let red = 0,
@@ -1129,18 +1129,27 @@ export function judge(runner, results, { complete }) {
   }
   if (complete) {
     const seen = new Set(results.map((r) => r.id));
-    // An entry may say `rotates: true` when its check runs over a *rotation* of the
-    // heavy documents (`budget.mjs`) rather than every push. A missing id is then
-    // not a stale claim: it is a document whose turn has not come. Everything else
-    // still has to be there — the point of this half of `judge` is that a fence
-    // which quietly stops running its check is red, and rotation is the one honest
-    // reason a check can be absent.
-    for (const e of mine.filter((e) => !seen.has(e.id) && !e.rotates)) {
+    // A listed check can be **absent** for one honest reason: its document is on
+    // another rotation (`budget.mjs`), because a push measures the heavy documents
+    // a quarter at a time. The rule says which those are — it records a population
+    // row — and passes the names in here, so the match is exact and this cannot be
+    // used to hide a check that stopped running for a *different* reason.
+    //
+    // An entry may also say `rotates: true` (the first cut of this, kept for the
+    // entries that are about a document no rotation row names). Prefer the names.
+    const away = [];
+    for (const e of mine.filter((e) => !seen.has(e.id))) {
+      const onAnotherRotation = deferred.find((doc) => e.id.includes(`· ${doc} ·`)) !== undefined;
+      if (onAnotherRotation || e.rotates) {
+        away.push(`${e.id} (${onAnotherRotation ?? "rotation"})`);
+        continue;
+      }
       red++;
       console.log(`  ✗ ${e.id}   listed for #${e.issue}, but no rule has this id any more`);
     }
-    const away = mine.filter((e) => !seen.has(e.id) && e.rotates).length;
-    if (away) console.log(`  … ${away} listed check(s) not measured this push: their document is on another rotation`);
+    if (away.length) {
+      console.log(`  … ${away.length} listed check(s) not measured this push, their documents deferred: ${away.map((a) => a.replace(/^.*· ([^·]+) ·.*$/, "$1")).join(", ")}`);
+    }
   }
   console.log(`${red ? "✗" : "✓"} ${runner}: ${passed} passed, ${xfail} expected (known issues), ${red} red`);
   return red;

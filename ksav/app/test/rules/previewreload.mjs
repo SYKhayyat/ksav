@@ -172,6 +172,6 @@ try {
   await app.close();
 }
 
-const red = judge("previewreload", results, { complete: !FILTER });
+const red = judge("previewreload", results, { complete: !FILTER, deferred: population.deferred.map((d) => d.name) });
 console.log(`\npreviewreload: ${results.length} checks, ${results.filter((r) => r.ok).length} pass, ${red} red`);
 process.exit(red ? 1 : 0);

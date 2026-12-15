@@ -257,4 +257,4 @@ try {
   await app.close();
 }
 
-process.exit(judge("notepages", results, { complete: !FILTER }) ? 1 : 0);
+process.exit(judge("notepages", results, { complete: !FILTER, deferred: POPULATION.deferred.map((d) => d.name) }) ? 1 : 0);

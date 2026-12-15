@@ -83,13 +83,14 @@ const ITALIC = new Set(bothSpellings("נטוי"));
 const work = mkdtempSync(path.join(tmpdir(), "ksav-marksprint-"));
 
 const templates = path.join(KSAV, "engine/templates");
+// The heavy documents come round a quarter at a time (`budget.mjs`); the judge is
+// told which are away, so a listed check cannot look like a stale claim.
+const POPULATION = budget.expensiveNow(corpus());
 const DOCS = [
   // Every corpus document, heavy ones on their rotation (`budget.mjs`): the 587 KB
   // sefer used to be filtered out of this rule, so a third of the corpus had no
   // measure of what a printed mark looks like.
-  ...budget
-    .expensiveNow(corpus())
-    .now.map((d) => ({ name: d.name, body: fromOrg(readFileSync(d.org, "utf8")).body, dir: d.dir })),
+  ...POPULATION.now.map((d) => ({ name: d.name, body: fromOrg(readFileSync(d.org, "utf8")).body, dir: d.dir })),
   ...readdirSync(templates)
     .filter((f) => f.endsWith(".ksav"))
     .sort()
@@ -222,6 +223,6 @@ for (const doc of DOCS) {
   }
 }
 
-const red = judge("marksprint", results, { complete: !FILTER });
+const red = judge("marksprint", results, { complete: !FILTER, deferred: POPULATION.deferred.map((d) => d.name) });
 console.log(`\nmarksprint: ${results.length} checks, ${results.filter((r) => r.ok).length} pass, ${red} red`);
 process.exit(red ? 1 : 0);

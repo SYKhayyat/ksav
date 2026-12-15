@@ -57,6 +57,9 @@ const { fromOrg } = await import(pathToFileURL(orgOut).href);
 const work = mkdtempSync(path.join(tmpdir(), "ksav-linegaps-"));
 
 const templates = path.join(KSAV, "engine/templates");
+// The heavy documents come round a quarter at a time (`budget.mjs`); the judge is
+// told which are away, so a listed check cannot look like a stale claim.
+const POPULATION = budget.expensiveNow(corpus());
 const DOCS = [
   ...readdirSync(templates)
     .filter((f) => f.endsWith(".ksav"))
@@ -66,9 +69,7 @@ const DOCS = [
   // heavy ones (over 64 KB) rotate through this fence one quarter of the corpus per
   // push rather than being dropped (`budget.mjs`). `biurim-tos` used to be filtered
   // out here, which made 44% of the corpus' bytes unmeasured in this rule.
-  ...budget
-    .expensiveNow(corpus())
-    .now.map((d) => ({ name: d.name, body: fromOrg(readFileSync(d.org, "utf8")).body, dir: d.dir })),
+  ...POPULATION.now.map((d) => ({ name: d.name, body: fromOrg(readFileSync(d.org, "utf8")).body, dir: d.dir })),
 ].filter((d) => d.name.includes(FILTER));
 
 /** The page's lines, top to bottom: `{ y, size, x0, x1, letters, text }`. */
@@ -124,6 +125,6 @@ for (const doc of DOCS) {
   }
 }
 
-const red = judge("linegaps", results, { complete: !FILTER });
+const red = judge("linegaps", results, { complete: !FILTER, deferred: POPULATION.deferred.map((d) => d.name) });
 console.log(`\nlinegaps: ${results.length} checks, ${results.filter((r) => r.ok).length} pass, ${red} red`);
 process.exit(red ? 1 : 0);

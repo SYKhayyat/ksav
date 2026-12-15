@@ -45,6 +45,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { judge } from "./expected.mjs";
+import { browser as launchBrowser } from "../pageserve.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const APP = path.resolve(HERE, "../..");
@@ -102,8 +103,20 @@ for (let i = 0; i < 240; i++) {
 }
 
 // ---- 3. drive it like a writer ----
-const { chromium } = await import("playwright-core");
-const browser = await chromium.launch({ executablePath: process.env.KSAV_CHROMIUM, args: ["--no-sandbox"] });
+//
+// The browser comes from `pageserve.browser()`, which tries the one this machine
+// names, then the three channels the runner already has, then playwright's own
+// download — in that order, and for the reason written there at length: a CI
+// runner downloads no browser, so asking playwright for `executablePath()` here
+// threw `Executable doesn't exist at …/chrome-headless-shell` and took the `latex`
+// job down on every push (2026-12-15). A fence that cannot start its browser must
+// say so as a *skip with a reason*, never as a crash in the middle of a gate.
+const launched = await launchBrowser();
+if (launched.why) {
+  console.log(`✗ minigui: no browser to drive it with: ${launched.why}`);
+  process.exit(1);
+}
+const browser = launched.b;
 const page = await browser.newPage();
 const resources = [];
 page.on("request", (r) => resources.push(r.url()));

@@ -55,8 +55,8 @@ spelling), not over one hand-made example.
 | stage | A breaks | B spellings | C two answers | D survives | E can see | F real docs | G direction |
 |---|---|---|---|---|---|---|---|
 | 1 input | ½ `browser-fileactions` (#398) | ✓ `editor-spellings` (Org #396; Word #420, #421, #422) | ✓ `editor-roundtrip` (Org), `editor-wordimport` (Word; #418, #419) | ✓ `editor-roundtrip` (rule 7) | ✓ `browser-typing` (Enter, Ctrl+Enter, brackets, paste, HTML paste) | ✓ corpus | ✓ `keylayout` (letters, digits), `browser-direction` (caret) |
-| 2 understanding | ✓ `editor-generated` | ½ `height_spellings.rs` (heights, the reserve) | ✓ `corpus-scanners`, `boundary` | — | ½ diagnostics | ✓ | ½ `editor-docdir` (#404; the rule is still TypeScript) |
-| 3 showing input | ✓ `browser-showing` | ✓ `browser-drawn` (spellings pass) | ½ `browser-drawn` (#342, #405, #406) | ✓ `browser-survives` (#347) | ½ `browser-firstminute` | ✓ `browser-firstlook` (#343, #344, #345, #348) | ✓ `browser-direction` |
+| 2 understanding | ✓ `editor-generated` | ½ `height_spellings.rs` (heights, the reserve) | ✓ `corpus-scanners`, `boundary` | — | ✓ `browser-diagnostics` (#378) | ✓ | ½ `editor-docdir` (#404; the rule is still TypeScript) |
+| 3 showing input | ✓ `browser-showing` | ✓ `browser-drawn` (spellings pass) | ½ `browser-drawn` (#342, #405, #406) | ✓ `browser-survives` (#347) | ✓ `browser-legible`, `browser-firstminute` | ✓ `browser-firstlook` (#343, #344, #345, #348) | ✓ `browser-direction` |
 | 4 controls | ✓ `browser-explore` (exports, menus; #411) | — | ½ firstminute (#349), `browser-reload` (drawer vs settings, #400), `browser-pagesetup` (#408) | ✓ `browser-reload` (#400) | ½ `browser-surfaces`, `browser-toggles`, `browser-dialogs` (#399, #401), `browser-covered` | ½ | ✓ `browser-covered` in English |
 | 5 showing output | ✓ `browser-previewpages` (it compiles) | — | ½ `browser-previewpages` (page count, not each note's page) | — | ✓ `browser-scroll` (#402, #403) | ✓ `browser-previewpages` (corpus but biurim-tos, #378) | ✓ `latex-pdfdir` |
 | 6 files | ✓ `editor-generated` (exports, PDF, HTML of broken ksav) | ½ `uatlive` (#388) | ✓ `engine-corpus` | ✓ Org `editor-roundtrip` (#393, #394) | ½ engines (heading sizes) | ✓ (PDF), ✓ `editor-exports`, `latex-htmlexport` (HTML, Word; #410) | ✓ `latex-pdfdir`, `latex-htmlexport` |
@@ -86,11 +86,20 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
   too small must be refused by the policy itself, and ten times larger must
   compile. `%`, `em` and a sum do neither. They stop the compile with Typst's
   own error, which the first draft of the test counted as a refusal (#390).
+  It also asks it of a band or stream heights list. The list is cut at its
+  first `)`, so `(שורות(4), 5cm)` loses the 5cm (#423).
 - **C: no grammar outside Rust.** The `boundary` ratchet (#368) only ever
   shrinks. Each module retired to the engine is first compared with the engine
   over the corpus (the way `scanners.mjs` did it), then deleted. Next up:
   `plaintext.ts` (#373), then the export walker in `interchange.ts` (#388's
   root cause).
+- **E: each error shows, says its line, and goes there.** ✓
+  `browser-diagnostics` (`test/rules/diagnostics.mjs`). In each corpus
+  document, an unknown command is put at the start of a paragraph, once in
+  Hebrew and once in Latin. Its row must show, uncovered, and say the
+  mistake's line. That line must be marked, and no other line. A click must
+  put the caret there. biurim-tos is expected under #378: its parse errors
+  stop the compile first. Mutant `diagnostics-line-off-by-one`.
 - **G: a document opens in its prose's direction.** ½ `editor-docdir`
   (`test/rules/docdir.mjs`). Every corpus document whose direction a person
   has judged (`dir` in `corpus.mjs`; 15 of 16, since `synth-tiny` is an English
@@ -182,6 +191,12 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
   - The word count right after the import equals the count after a reload. Red on all 16 under #347 (`view.setState` runs no update listener).
   - Every pane's top 40 drawn lines (text, `pm-` classes, chips) are the same after the reload. Passes on all 16.
   - Mutant: `survives-startup-joins-paragraphs`.
+- **E: every drawn word can be read.** ✓ `browser-legible`
+  (`test/rules/legible.mjs`), every corpus document, light theme and dark.
+  - Each pane is scrolled through. Every drawn text, table cells included, must meet WCAG contrast against what is behind it, opacity counted: 4.5:1, or 3:1 when large.
+  - No line's text runs past the pane's sides.
+  - 160 checks, all pass.
+  - Mutant: `legible-dark-ink-dim`.
 - **F: what a writer sees first holds in every document.** ✓ `browser-firstlook`
   (`test/rules/firstlook.mjs`): caption sizes, chip gaps, the text holding still as the caret moves, and the body keeping its contrast while the box is typed in.
   - It covers every corpus document, not only the perek. #348 is red on every document with notes (10).

@@ -45,6 +45,12 @@
 //! draft, which counted any error as a refusal and had no large control, is
 //! red with "passes, but #390 says it fails" for all three: it took each
 //! crash for a refusal.
+//!
+//! The fourth test asks it of a band or stream heights list (#423), each
+//! spelling first and then second beside 5cm. `geometry.rs` cuts the list at
+//! its first `)`, so a spelling in lines written first loses the 5cm after it;
+//! a sum and `lines_of` fall to the default, as above. Its mutant, verified
+//! 2026-12-15: `KNOWN_LISTS` emptied is red with ten new breaks.
 
 use ksav_engine::{auto_notes_region_cm, compile, probe, DocConfig};
 
@@ -272,6 +278,97 @@ fn every_spelling_of_an_inline_reserve_is_seen_by_the_refuse_policy() {
     assert!(
         red.is_empty(),
         "the reserve means different things by spelling:\n  {}",
+        red.join("\n  ")
+    );
+}
+
+/// A band or stream heights list holds heights too (#423). Each spelling of
+/// 2cm, and each spelling of four lines, is written first and then second in
+/// a two-entry list beside 5cm. Asked of each: it compiles, its place in the
+/// list does not change the reserve, and the reserve is the plain spelling's
+/// (`2cm`, or `שורות(4)` written second).
+const LIST_SPELLINGS: &[&str] = &[
+    "2cm",
+    "20mm",
+    "56.69291pt",
+    "0.7874016in",
+    "6.734007%",
+    "1cm + 10mm",
+    "שורות(4)",
+    "lines(4)",
+    "lines_of(4)",
+];
+
+/// The two calls that take a heights list, as (name, the document around `{a}` and `{b}`).
+const LISTS: &[(&str, &str)] = &[
+    (
+        "bands",
+        "#הגדרות_מדפים(גבהים: ({a}, {b}))\nפתיחה#מדף_א[ביאור#מדף_ב[הערה על הביאור]].\n",
+    ),
+    (
+        "streams",
+        "#הגדרות_זרמים(גבהים: (\"מקורות\": {a}, \"תוכן\": {b}))\nפתיחה#הערת_תוכן[ביאור] ומקור#הערת_מקור[ב\"ב ט'].\n",
+    ),
+];
+
+/// Failures expected today, as (list, spelling, check, issue).
+const KNOWN_LISTS: &[(&str, &str, &str, u32)] = &[
+    ("bands", "1cm + 10mm", "reserves the plain spelling's room", 389),
+    ("bands", "שורות(4)", "its place does not matter", 423),
+    ("bands", "lines(4)", "compiles", 338),
+    ("bands", "lines(4)", "its place does not matter", 423),
+    ("bands", "lines_of(4)", "reserves the plain spelling's room", 338),
+    ("streams", "1cm + 10mm", "reserves the plain spelling's room", 389),
+    ("streams", "שורות(4)", "its place does not matter", 423),
+    ("streams", "lines(4)", "compiles", 338),
+    ("streams", "lines(4)", "its place does not matter", 423),
+    ("streams", "lines_of(4)", "reserves the plain spelling's room", 338),
+];
+
+fn listed(form: &str, a: &str, b: &str) -> String {
+    form.replace("{a}", a).replace("{b}", b)
+}
+
+#[test]
+fn every_spelling_in_a_heights_list_means_the_same_room() {
+    let mut red = Vec::new();
+    for &(list, form) in LISTS {
+        let plain = auto_notes_region_cm(&listed(form, "2cm", "5cm"));
+        let lines = auto_notes_region_cm(&listed(form, "5cm", "שורות(4)"));
+        for &spelling in LIST_SPELLINGS {
+            let first = listed(form, spelling, "5cm");
+            let second = listed(form, "5cm", spelling);
+            let want = if spelling.contains('(') { lines } else { plain };
+            let (r1, r2) = (auto_notes_region_cm(&first), auto_notes_region_cm(&second));
+            let checks = [
+                ("compiles", first_error(&first).or_else(|| first_error(&second))),
+                (
+                    "its place does not matter",
+                    ((r1 - r2).abs() > 0.01).then(|| format!("first {r1:.3}cm, second {r2:.3}cm")),
+                ),
+                (
+                    "reserves the plain spelling's room",
+                    ((r2 - want).abs() > 0.01).then(|| format!("{r2:.3}cm, the plain spelling {want:.3}cm")),
+                ),
+            ];
+            for (check, wrong) in checks {
+                let known = KNOWN_LISTS
+                    .iter()
+                    .find(|k| k.0 == list && k.1 == spelling && k.2 == check);
+                match (wrong, known) {
+                    (None, None) | (Some(_), Some(_)) => {}
+                    (Some(w), None) => red.push(format!("{list} · {spelling} · {check}, a new break: {w}")),
+                    (None, Some(k)) => red.push(format!(
+                        "{list} · {spelling} · {check} passes, but #{} says it fails: take it off KNOWN_LISTS",
+                        k.3
+                    )),
+                }
+            }
+        }
+    }
+    assert!(
+        red.is_empty(),
+        "a height in a heights list means different things by spelling:\n  {}",
         red.join("\n  ")
     );
 }

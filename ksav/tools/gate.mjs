@@ -317,6 +317,27 @@ export const CHECKS = [
     command: ["node", "test/rules/previewpages.mjs"],
     why: "The preview is Typst in WebAssembly and the PDF is the binary's Typst; nothing compared the two, so a writer could proof eleven pages and print twelve with every check green.",
   },
+  {
+    id: "browser-diagnostics",
+    group: "browser-slow",
+    tree: "editor",
+    name: "each compile error shows, says its line, marks it, and goes there",
+    cwd: "app",
+    needs: WASM_BUNDLE,
+    command: ["node", "test/rules/diagnostics.mjs"],
+    why: "The engine names a mistake's line, but nothing checked that the writer sees the row, that the line it names and marks is the mistake's own, or that a click lands there.",
+  },
+  // Every drawn word can be read, light and dark, over the corpus (TEST-STAGES 3 E).
+  {
+    id: "browser-legible",
+    group: "browser-slow",
+    tree: "editor",
+    name: "every drawn word has its contrast and no line is cut off, in both themes",
+    cwd: "app",
+    needs: WASM_BUNDLE,
+    command: ["node", "test/rules/legible.mjs"],
+    why: "Each theme's colours were chosen by eye on one document; nothing measured a note, a heading or a quote against what is behind it, so a dark-theme class could go unreadable with every check green.",
+  },
   // The writer draws none of the markup the model consumed, over the corpus
   // (TEST-STAGES 3 C).
   {

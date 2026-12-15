@@ -863,6 +863,13 @@ export const EXPECTED = [
     { id: `wordimport · ${doc} · a nested list is one list`, issue: 419, why },
     { id: `wordimport · ${doc} · a flattened list level is reported`, issue: 419, why: "dropped is [] where org.ts says nested list levels" },
   ]),
+  // ---- diagnostics.mjs (TEST-STAGES 2 E) ----
+  // #378: biurim-tos already stops at its parse errors, so a later unknown command is never named.
+  ...["Hebrew at line 2839", "Latin at line 927"].map((at) => ({
+    id: `diagnostics · biurim-tos · ${at} · a row names it`,
+    issue: 378,
+    why: "the import's broken notes stop the compile first, and their errors are the only rows",
+  })),
 ];
 
 /**

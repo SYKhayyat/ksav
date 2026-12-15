@@ -451,6 +451,15 @@ const MUTANTS = [
     steps: [{ replace: "test/rules/pdf.mjs", from: "  walk(dictOf(root).Pages, null);\n  return pages;", to: "  walk(dictOf(root).Pages, null);\n  return pages.slice(0, -1);" }],
   },
   {
+    id: "notepages-pdf-pages-shifted",
+    fence: "notepages",
+    why: "The PDF sets everything a page off from the preview, as a note that moves a page in print would: the notes the preview shows on its last page are on no page of the PDF that agrees",
+    run: ["node", "test/rules/notepages.mjs", "synth-long-note"],
+    red: /✗ notepages · synth-long-note · every note is on its preview page in the PDF/u,
+    needs: ["KSAV_CHROMIUM"],
+    steps: [{ replace: "test/rules/pdf.mjs", from: "  walk(dictOf(root).Pages, null);\n  return pages;", to: "  walk(dictOf(root).Pages, null);\n  return pages.slice(1);" }],
+  },
+  {
     id: "pdfdir-ltr-typeset-rtl",
     fence: "pdfdir",
     why: "The Typst prelude ignores the document's direction, so an English document is printed right to left: its short lines end at the right edge",
@@ -458,6 +467,14 @@ const MUTANTS = [
     red: /✗ pdfdir · .* in English runs ltr/u,
     rebuild: "build:engine",
     steps: [{ replace: "../engine/src/lang/prelude.rs", from: 'let dir = if cfg.dir == "ltr" { "ltr" } else { "rtl" };', to: 'let dir = if cfg.dir == "ltr" { "rtl" } else { "rtl" };' }],
+  },
+  {
+    id: "heights-list-cut-at-last-paren",
+    fence: "height_spellings",
+    why: "The heights list read to its last `)`, the shape of #423's fix: a list that starts with a height in lines keeps the height after it, and the #423 rows must leave KNOWN_LISTS",
+    run: ["cargo", "test", "--release", "--manifest-path", "../engine/Cargo.toml", "--test", "height_spellings", "heights_list"],
+    red: /passes, but #423 says it fails: take it off KNOWN_LISTS/u,
+    steps: [{ replace: "../engine/src/geometry.rs", from: "let Some(close) = open.find(')') else {", to: "let Some(close) = open.rfind(')') else {" }],
   },
   {
     id: "generated-html-fails-silently",

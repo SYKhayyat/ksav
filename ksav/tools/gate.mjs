@@ -317,6 +317,18 @@ export const CHECKS = [
     command: ["node", "test/rules/previewpages.mjs"],
     why: "The preview is Typst in WebAssembly and the PDF is the binary's Typst; nothing compared the two, so a writer could proof eleven pages and print twelve with every check green.",
   },
+  // Each note line the preview prints is on the same page of the PDF: every
+  // corpus document with notes but biurim-tos (#378) (TEST-STAGES 5 C).
+  {
+    id: "browser-notepages",
+    group: "browser",
+    tree: "editor",
+    name: "every note the preview prints is on the same page of the PDF",
+    cwd: "app",
+    needs: WASM_BUNDLE,
+    command: ["node", "test/rules/notepages.mjs"],
+    why: "Equal page counts still let a note sit on page 4 of the preview and page 5 of the PDF; a writer who proofed it under its line would print it a page late.",
+  },
   {
     id: "browser-diagnostics",
     group: "browser-slow",

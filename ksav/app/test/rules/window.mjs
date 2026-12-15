@@ -32,7 +32,7 @@ export const ANSWER_FILE_DIALOG = () => {
  * A fresh window (its own storage) past the welcome, with the file dialog
  * answered by `importFile`. `lang` seeds the interface language.
  */
-export async function openWindow(app, { width = 1440, height = 900, lang = null } = {}) {
+export async function openWindow(app, { width = 1440, height = 900, lang = null, init = [] } = {}) {
   const context = await app.browser.newContext({ viewport: { width, height }, serviceWorkers: "block" });
   await context.addInitScript(() => localStorage.setItem("ksav.onboarded", "1"));
   if (lang) {
@@ -41,6 +41,8 @@ export async function openWindow(app, { width = 1440, height = 900, lang = null 
     }, lang);
   }
   await context.addInitScript(ANSWER_FILE_DIALOG);
+  // `init`: scripts a rule needs in the page before the app's own run.
+  for (const script of init) await context.addInitScript(script);
   const errors = [];
   const page = await context.newPage();
   page.on("pageerror", (e) => errors.push(String(e.message ?? e).split("\n")[0]));
@@ -55,13 +57,25 @@ export async function fileMenu(page, id) {
   // A click on the menu button can land while the page is still busy with the
   // last document and toggle nothing, so the menu is opened again, up to three
   // times, until the item shows.
+  // The File button can be hidden too: the bar folded again between the ☰
+  // press and the click (seen three times on a fresh window, 2026-12-15). So
+  // the File click is retried as well, and the last failure says what the bar
+  // showed.
   const item = page.locator(`.menu-item[data-action="${id}"]`).first();
   for (let attempt = 1; ; attempt++) {
     await page.keyboard.press("Escape");
     if (await page.locator('#shell-menubar[data-folded="folded"]').count()) await page.click(".shell-menu-btn");
-    await page.click('.menu[data-menu="file"] .menu-btn', { timeout: 10_000 });
-    const shown = await item.waitFor({ state: "visible", timeout: 5_000 }).then(() => true, () => false);
-    if (shown || attempt === 3) break;
+    const opened = await page.click('.menu[data-menu="file"] .menu-btn', { timeout: 5_000 }).then(() => true, () => false);
+    const shown = opened && (await item.waitFor({ state: "visible", timeout: 5_000 }).then(() => true, () => false));
+    if (shown) break;
+    if (attempt === 3) {
+      const bar = await page.evaluate(() => ({
+        bars: document.querySelectorAll("#shell-menubar").length,
+        folded: document.getElementById("shell-menubar")?.dataset.folded ?? "(no bar)",
+        toggle: document.querySelector(".shell-menu-btn")?.getAttribute("aria-expanded") ?? "(no ☰)",
+      }));
+      throw new Error(`fileMenu: ${opened ? `the File menu opened but has no visible ${id}` : "the File button never took a click"} after 3 tries; the bar: ${JSON.stringify(bar)}`);
+    }
   }
   await item.click({ timeout: 10_000 });
 }

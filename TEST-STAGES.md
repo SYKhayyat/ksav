@@ -58,7 +58,7 @@ spelling), not over one hand-made example.
 | 2 understanding | ✓ `editor-generated` | ½ `height_spellings.rs` (heights, the reserve) | ✓ `corpus-scanners`, `boundary` | — | ✓ `browser-diagnostics` (#378) | ✓ | ½ `editor-docdir` (#404; the rule is still TypeScript) |
 | 3 showing input | ✓ `browser-showing` | ✓ `browser-drawn` (spellings pass) | ½ `browser-drawn` (#342, #405, #406) | ✓ `browser-survives` (#347) | ✓ `browser-legible`, `browser-firstminute` | ✓ `browser-firstlook` (#343, #344, #345, #348) | ✓ `browser-direction` |
 | 4 controls | ✓ `browser-explore` (exports, menus; #411) | — | ½ firstminute (#349), `browser-reload` (drawer vs settings, #400), `browser-pagesetup` (#408) | ✓ `browser-reload` (#400) | ½ `browser-surfaces`, `browser-toggles`, `browser-dialogs` (#399, #401), `browser-covered` | ½ | ✓ `browser-covered` in English |
-| 5 showing output | ✓ `browser-previewpages` (it compiles) | — | ½ `browser-previewpages` (page count, not each note's page) | — | ✓ `browser-scroll` (#402, #403) | ✓ `browser-previewpages` (corpus but biurim-tos, #378) | ✓ `latex-pdfdir` |
+| 5 showing output | ✓ `browser-previewpages` (it compiles) | — | ✓ `browser-previewpages` (page count), `browser-notepages` (each note's page) | — | ✓ `browser-scroll` (#402, #403) | ✓ `browser-previewpages` (corpus but biurim-tos, #378) | ✓ `latex-pdfdir` |
 | 6 files | ✓ `editor-generated` (exports, PDF, HTML of broken ksav) | ½ `uatlive` (#388) | ✓ `engine-corpus` | ✓ Org `editor-roundtrip` (#393, #394) | ½ engines (heading sizes) | ✓ (PDF), ✓ `editor-exports`, `latex-htmlexport` (HTML, Word; #410) | ✓ `latex-pdfdir`, `latex-htmlexport` |
 | 7 keeping | ✓ `browser-keeping` (a killed tab) | — | — | ✓ `browser-keeping` (text), `browser-reload` (settings), `browser-arrangement` (window, tabs) | ½ `browser-arrangement` (boxes, splitters), `browser-keeping` (the saved line) | ✓ `browser-keeping` (whole corpus) | — |
 
@@ -323,8 +323,18 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
   are equal, nothing threw. 75 checks, 75 pass: the WebAssembly Typst and the
   binary's agree today (synth-long-note is 3 and 3, the rest of the synth
   files 1 and 1). The mutant `previewpages-pdf-page-dropped` (the PDF one page
-  short) is killed. Still open for C: the same page for every note, which
-  needs the preview's note positions against the PDF's.
+  short) is killed.
+- **C: each note is on the same page in the preview and the PDF.** ✓
+  `browser-notepages` (`test/rules/notepages.mjs`).
+  - Population: the corpus documents with an inline note, but `biurim-tos`
+    (#378).
+  - Preview side: the rule resends the preview's own compile with
+    `want_text`, then reads the printed note lines and their pages.
+  - PDF side: the binary's Typst PDF. Each note line has to be found on the
+    same page.
+  - Result: 70 checks pass over 10 documents; synth-long-note has 107 note
+    lines on 3 pages.
+  - Mutant: `notepages-pdf-pages-shifted` (the PDF's first page dropped).
 - **G: the PDF is printed in its direction.** ✓ `latex-pdfdir`
   (`test/rules/pdfdir.mjs`). Each document is built with the release binary's
   Typst. The rule finds the short lines (under 60% of the text width) and

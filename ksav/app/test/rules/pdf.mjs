@@ -248,7 +248,9 @@ function fontOf(get, ref) {
         }
       }
   }
-  return { twoByte, map };
+  // `ABCDEF+Name-Bold`: the subset tag is the writer's file, not the face.
+  const name = (f.BaseFont?.s ?? "").replace(/^[A-Z]{6}\+/, "");
+  return { twoByte, map, name };
 }
 
 /** A PDF text string: UTF-16BE behind its byte-order mark, else bytes. */
@@ -274,12 +276,15 @@ const mul = (a, b) => [
 const ID = [1, 0, 0, 1, 0, 0];
 
 /**
- * The runs of text on one page: `{ size, text, notdef, glyphs, x, y }`, in
+ * The runs of text on one page: `{ size, text, notdef, glyphs, font, slant, x, y }`, in
  * content order. `size` is the size the glyphs are drawn at, which is the font
  * size times the text and graphics matrices' scale: ConTeXt sets every font at
  * 10 and scales it with the matrix, so `Tf` alone would call every run body
  * text. `x` and `y` are where the run starts on the page, in points from the
  * bottom left, which is what puts a run on a line and a line on the page (#370).
+ * `font` is the face's PostScript name without its subset tag. `slant` is the
+ * run's horizontal shear: 0 upright, about 0.2 when Typst slants a face that has
+ * no italic of its own.
  *
  * A marked-content span with an `/ActualText` replaces the text of the glyphs
  * inside it, once. Typst wraps every pointed cluster in one, because its
@@ -325,7 +330,7 @@ function runsOf(get, page, resources) {
       text = span.done ? "" : span.actual;
       span.done = true;
     }
-    runs.push({ size, text, notdef, glyphs, x: Math.round(m[4] * 10) / 10, y: Math.round(m[5] * 10) / 10 });
+    runs.push({ size, text, notdef, glyphs, font: font.name, slant: Math.round((m[2] / (m[3] || 1)) * 100) / 100, x: Math.round(m[4] * 10) / 10, y: Math.round(m[5] * 10) / 10 });
   };
   for (;;) {
     const t = lx.object();

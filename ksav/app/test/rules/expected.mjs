@@ -27,6 +27,28 @@
 
 /** @type {{ id: string, issue: number, why: string, steps?: string, start?: string }[]} */
 export const EXPECTED = [
+  // ---- linegaps.mjs (#424) ----
+  ...["article", "article-en"].map((t) => ({
+    id: `linegaps · template ${t} · no line collides with the one above`,
+    issue: 424,
+    why: "#גופי_הערות is a block with spacing: 0pt, so the closing #מקור line is set 6.7pt under the last body line",
+  })),
+  // ---- marksprint.mjs (#425) ----
+  {
+    id: "marksprint · template kesubah · every bold word prints bold",
+    issue: 425,
+    why: "Typst puts a mark glyph set off the baseline in its own text object without ActualText, so בן, בת, והכל read back with the cluster doubled",
+  },
+  {
+    id: "marksprint · sikkum-basar-chalav · every bold word prints bold",
+    issue: 426,
+    why: "a #הערה inside #הדגשה prints regular in the footnote, and wrappersIn (which the ribbon and this check read) counts the bold around it",
+  },
+  {
+    id: "marksprint · photography2 · every italic word prints italic",
+    issue: 405,
+    why: "#406's import leaves `1#נטוי[8000s … (1]500`; the `(` takes the `]`, the call has no body, and inBody reads it as half-typed to the end of the document",
+  },
   // ---- engines.mjs (#358) ----
   {
     id: "engines · siach-shai-shabbos-perek-1 · import · no Org syntax is left",

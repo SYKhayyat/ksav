@@ -639,6 +639,32 @@ export const CHECKS = [
       "Every direction check read the HTML or the editor; nothing looked at the printed page, " +
       "where the Typst prelude sets the direction on its own.",
   },
+  // No two printed lines collide, read off the PDFs of the templates and the
+  // corpus. Needs the release binary.
+  {
+    id: "latex-linegaps",
+    group: "latex",
+    tree: "editor",
+    name: "no printed line collides with the one above",
+    cwd: "app",
+    needs: RELEASE_ENGINE,
+    command: ["node", "test/rules/linegaps.mjs"],
+    why:
+      "A line set on top of another is still text, so every text check passed while the " +
+      "Article's closing source sat 6.7pt under its last line (#424).",
+  },
+  {
+    id: "latex-marksprint",
+    group: "latex",
+    tree: "editor",
+    name: "bold and italic print as the ribbon says they are",
+    cwd: "app",
+    needs: RELEASE_ENGINE,
+    command: ["node", "test/rules/marksprint.mjs"],
+    why:
+      "The ribbon lights B and I from the markup, the page sets them in the engine; " +
+      "nothing compared the two answers.",
+  },
   // The HTML and Word exports, over the corpus: the release binary's
   // `/compile` is `compile_html`, which the node side could not reach (#395).
   {

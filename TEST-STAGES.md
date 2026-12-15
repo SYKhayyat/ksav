@@ -57,9 +57,9 @@ spelling), not over one hand-made example.
 | 1 input | ½ `browser-fileactions` (#398) | ✓ `editor-spellings` (Org #396; Word #420, #421, #422) | ✓ `editor-roundtrip` (Org), `editor-wordimport` (Word; #418, #419) | ✓ `editor-roundtrip` (rule 7) | ✓ `browser-typing` (Enter, Ctrl+Enter, brackets, paste, HTML paste) | ✓ corpus | ✓ `keylayout` (letters, digits), `browser-direction` (caret) |
 | 2 understanding | ✓ `editor-generated` | ½ `height_spellings.rs` (heights, the reserve) | ✓ `corpus-scanners`, `boundary` | — | ✓ `browser-diagnostics` (#378) | ✓ | ½ `editor-docdir` (#404; the rule is still TypeScript) |
 | 3 showing input | ✓ `browser-showing` | ✓ `browser-drawn` (spellings pass) | ½ `browser-drawn` (#342, #405, #406) | ✓ `browser-survives` (#347) | ✓ `browser-legible`, `browser-firstminute` | ✓ `browser-firstlook` (#343, #344, #345, #348) | ✓ `browser-direction` |
-| 4 controls | ✓ `browser-explore` (exports, menus; #411) | — | ½ firstminute (#349), `browser-reload` (drawer vs settings, #400), `browser-pagesetup` (#408) | ✓ `browser-reload` (#400) | ½ `browser-surfaces`, `browser-toggles`, `browser-dialogs` (#399, #401), `browser-covered` | ½ | ✓ `browser-covered` in English |
+| 4 controls | ✓ `browser-explore` (exports, menus; #411) | — | ½ firstminute (#349), `browser-reload` (drawer vs settings, #400), `browser-pagesetup` (#408), `latex-marksprint` (B and I against the page; #405, #425, #426) | ✓ `browser-reload` (#400) | ½ `browser-surfaces`, `browser-toggles`, `browser-dialogs` (#399, #401), `browser-covered` | ½ | ✓ `browser-covered` in English |
 | 5 showing output | ✓ `browser-previewpages` (it compiles) | — | ✓ `browser-previewpages` (page count), `browser-notepages` (each note's page) | — | ✓ `browser-scroll` (#402, #403) | ✓ `browser-previewpages` (corpus but biurim-tos, #378) | ✓ `latex-pdfdir` |
-| 6 files | ✓ `editor-generated` (exports, PDF, HTML of broken ksav) | ½ `uatlive` (#388) | ✓ `engine-corpus` | ✓ Org `editor-roundtrip` (#393, #394) | ½ engines (heading sizes) | ✓ (PDF), ✓ `editor-exports`, `latex-htmlexport` (HTML, Word; #410) | ✓ `latex-pdfdir`, `latex-htmlexport` |
+| 6 files | ✓ `editor-generated` (exports, PDF, HTML of broken ksav) | ½ `uatlive` (#388) | ✓ `engine-corpus` | ✓ Org `editor-roundtrip` (#393, #394) | ✓ `latex-linegaps` (#424), engines (heading sizes), `assemble.rs` (UAT 21) | ✓ (PDF), ✓ `editor-exports`, `latex-htmlexport` (HTML, Word; #410) | ✓ `latex-pdfdir`, `latex-htmlexport` |
 | 7 keeping | ✓ `browser-keeping` (a killed tab) | — | — | ✓ `browser-keeping` (text), `browser-reload` (settings), `browser-arrangement` (window, tabs) | ½ `browser-arrangement` (boxes, splitters), `browser-keeping` (the saved line) | ✓ `browser-keeping` (whole corpus) | — |
 
 ## What fills the gaps, by stage
@@ -291,6 +291,15 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
   A's, and a reload on A must show the same. 115 checks, 114 pass. The one red
   is #408: `lastDoc` straight after an Escape does nothing for 2 s
   (CodeMirror's tab focus mode). Mutant `pagesetup-new-doc-takes-last-page`.
+- **C: the ribbon's B and I agree with the page.** ✓ `latex-marksprint`
+  (`test/rules/marksprint.mjs`): the ribbon lights B and I from the markup, and
+  the engine sets the face. For each corpus document and template, every word
+  inside `#הדגשה` must print in a Bold face, and every word inside `#נטוי` must
+  print slanted. A word that is never inside a command must print upright. Bold
+  is not checked the other way, because headings are bold. `#מקור`, `#גמרא`
+  and `#פסוק` print italic by style (`_ks_skew`). Pointed text comes one glyph
+  cluster to a run, so runs are joined by font, slant and line first.
+  81 checks, 78 pass, 3 expected: #425 (kesubah), #426 (sikkum), #405 (photography2). Mutant `marksprint-italic-upright` (`#נטוי` = `body`).
 - Panes and tabs: a random walk of split, swap and move keeps one copy of each
   document (UAT 35).
 
@@ -376,8 +385,16 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
   every note arrives, and `<html dir>` matches the document (UAT 23). Its first run
   found #410: the title, the subtitle and every centred line are dropped.
   Mutant: `htmlexport-opens-rtl`.
-- **E:** an endnote is not crammed against the text (UAT 24), and the Typst
-  export is not padded with the whole prelude (UAT 21). Both are measured.
+- **E: no printed line collides with the one above.** ✓ `latex-linegaps`
+  (`test/rules/linegaps.mjs`).
+  - Population: the templates, and the corpus except `biurim-tos`.
+  - Rule: the baseline gap between two overlapping lines is at least 0.8 of the
+    lower line's size. Body 1.41, notes 1.16; the lowest that passes is 0.88.
+  - Found #424 (UAT 24): the Article's closing source sits 6.7pt under its last
+    line (0.66).
+  - Mutant: `linegaps-body-leading-negative`.
+  - UAT 21 (the compact Typst export has no prelude) is measured by
+    `engine/tests/assemble.rs`; the heading sizes by `engines.mjs`.
 
 ### 7. Keeping it
 

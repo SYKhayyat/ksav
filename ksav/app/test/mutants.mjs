@@ -163,16 +163,20 @@ const MUTANTS = [
     ],
   },
   {
-    id: "owners-a-model-module-nobody-asks-about",
+    id: "owners-a-question-names-a-module-that-is-not-there",
     fence: "owners",
-    why: "a module is classified model in one table and named by no question in the other — the drift the cross-check exists to catch, and the reason both tables live in ownership.mjs",
+    why: "a question names a module nobody can find, so the table has already drifted from the tree it describes — a stale claim in the list that decides what the client owns",
     run: ["node", "test/rules/owners.mjs"],
-    red: /✗ owners · every module that holds part of the model names a decision that moves it/u,
+    red: /✗ owners · every module a question names exists/u,
+    // The first cross-check (every model module names a question) is listed under
+    // #446, so a mutation that makes *it* fail is reported as expected and would
+    // "survive". A mutant has to break a check that is green today: this one puts a
+    // module that does not exist into a question's answer.
     steps: [
       {
         replace: "test/rules/ownership.mjs",
-        from: "export const CLASSIFIED = {",
-        to: 'export const CLASSIFIED = {\n  probereader: { kind: "model", issue: 1, why: "a document question with no decision named for it" },',
+        from: "export const QUESTIONS = [",
+        to: 'export const QUESTIONS = [\n  { question: "probe: is this module there", engine: null, exposed: true, view: ["nosuchmodule.ts decides it"], issue: 1 },',
       },
     ],
   },

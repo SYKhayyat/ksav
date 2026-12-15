@@ -57,30 +57,36 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const APP = path.resolve(HERE, "../..");
 const FILTER = process.argv[2] ?? "";
 
-async function load(entry, name) {
+export async function load(entry, name) {
   const out = path.join(APP, ".tmp-test", `exports-${name}.mjs`);
   await build({ entryPoints: [path.join(APP, entry)], outfile: out, bundle: true, format: "esm", platform: "node", logLevel: "error" });
   return import(pathToFileURL(out).href);
 }
 
 /** A word: a run of letters (with the geresh and gershayim inside a word). */
-const WORD = /[\p{L}][\p{L}\p{M}'"״׳]*[\p{L}\p{M}]|[\p{L}]/gu;
-const words = (s) => (s.normalize("NFC").match(WORD) ?? []).map((w) => w.replace(/['"״׳]/g, ""));
+export const WORD = /[\p{L}][\p{L}\p{M}'"״׳]*[\p{L}\p{M}]|[\p{L}]/gu;
+export const words = (s) => (s.normalize("NFC").match(WORD) ?? []).map((w) => w.replace(/['"״׳]/g, ""));
 
 /** The command names the source uses: `#` and a name, before `[`, `(` or a space. */
-const commandNames = (src) => new Set([...src.matchAll(/#([\p{L}_][\p{L}\p{N}_]*)/gu)].map((m) => m[1]));
+export const commandNames = (src) => new Set([...src.matchAll(/#([\p{L}_][\p{L}\p{N}_]*)/gu)].map((m) => m[1]));
 
 /**
  * The words the writer wrote: the source with each command's parenthesized
  * arguments and its name taken out. An argument is a setting (`אזור: "ב"`),
  * not text, so an export may drop it.
  */
-function writersWords(src) {
+export function writersWords(src) {
   let s = src;
   // Arguments, innermost first, so `#x(a: (1, 2))` goes whole.
   for (let prev = ""; prev !== s; ) {
     prev = s;
     s = s.replace(/(#[\p{L}_][\p{L}\p{N}_]*)\([^()]*\)/gu, "$1");
+  }
+  // A named argument that opens a call too deep to go whole (`#טבלה(עמודות: 4,
+  // תא[… (max 3200) …], …)`): its name and plain value go, the cells stay.
+  for (let prev = ""; prev !== s; ) {
+    prev = s;
+    s = s.replace(/(#[\p{L}_][\p{L}\p{N}_]*\(\s*)[\p{L}_][\p{L}\p{N}_-]*:\s*[^,()[\]]*,?/gu, "$1");
   }
   // A name goes with nothing in its place: `ש#הדגשה[אכילתו]` is the one word
   // `שאכילתו`. A call inside a command's brackets has no `#` (`פריט[…]` in a
@@ -94,7 +100,7 @@ function writersWords(src) {
  * export's letters run together, where a source that glues two words
  * (`ISO]Thumbnail`) or a command's name between them put it.
  */
-const hasWord = (have, run) => (w) => have.has(w) || run.includes(w);
+export const hasWord = (have, run) => (w) => have.has(w) || run.includes(w);
 
 const FORMATS = {
   text: { fn: "toPlainText", notes: null },

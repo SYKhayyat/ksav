@@ -1,4 +1,4 @@
-// Keeping it: a document comes back as it was (TEST-STAGES 7 D, 7 A).
+// Keeping it: a document comes back as it was (TEST-STAGES 7 D, 7 A, 7 E).
 //
 //   node test/rules/keeping.mjs [corpus-name ...]
 //
@@ -16,6 +16,10 @@
 //      write is synchronous enough to win that race, and `crash.ts` says so;
 //   3. Save As, then Open of what was written: the same text again (7 D). A
 //      file that does not read back as the document is a save that lost it.
+//   4. on the first document only, between Save As and Open: the line under
+//      the title names the file after Save As, says "not saved" whole after a
+//      keystroke, loses it on Save, and at 800 px the words are still on
+//      screen (7 E).
 //
 // Text is compared as the editor's own document (`state.doc`), not as the
 // screen, which hides markup on purpose.
@@ -29,6 +33,9 @@
 //     reload; the line typed before the kill does not. Executable:
 //     `node test/mutants.mjs keeping` (needs `KSAV_CHROMIUM`; rebuilds the
 //     bundle; runs on `synth-tiny` alone);
+//   - an edit does not redraw the title bar: `markFileDirty` in `save.ts`
+//     skips `updateTitleBar` (`keeping-unsaved-never-drawn`): "not saved,
+//     whole" goes red;
 //   - a listed line in `expected.mjs` for this runner is deleted: the check it
 //     covered is a new break and `judge` is red.
 
@@ -211,8 +218,9 @@ try {
     record(`${tag} · a killed tab keeps what was typed`, revived === typed, parting(typed, revived));
 
     // ---- 3. Save As, then Open what was written ----
-    const kept = revived ?? typed;
+    let kept = revived ?? typed;
     await page.evaluate(() => sessionStorage.removeItem("keeping.written"));
+    const unbound = await page.evaluate(FILE_LINE);
     await act("saveAs");
     const wrote = await page
       .waitForFunction(() => sessionStorage.getItem("keeping.written"), null, { timeout: 20_000 })
@@ -220,6 +228,15 @@ try {
     if (!wrote) {
       record(`${tag} · Save As writes a file`, false, await page.evaluate(() => document.getElementById("status")?.textContent ?? ""));
     } else {
+      // ---- 4. the writer can see whether the file is saved (7 E), once ----
+      // Here, while the document is bound to the handle Save As gave it: Open
+      // goes through the file input, and its binding is a copy, which has no
+      // unsaved state to show. Step 4's Saves write the file again, so what
+      // Open reads back is the text as step 4 left it.
+      if (name === DOCS[0]) {
+        await savedMark("the file line", unbound);
+        kept = await page.evaluate(TEXT);
+      }
       const written = await page.evaluate(() => JSON.parse(sessionStorage.getItem("keeping.written")));
       await offer({ ...written, name: `reopened-${written.name}` });
       await act("open");
@@ -227,6 +244,7 @@ try {
       const reopened = await page.evaluate(TEXT);
       record(`${tag} · Save As, then Open, gives the text back`, reopened === kept, parting(kept, reopened));
     }
+
     record(`${tag} · nothing threw`, errors.length === thrown, errors.slice(thrown).join(" | "));
   }
 } catch (e) {
@@ -234,6 +252,90 @@ try {
 } finally {
   await page.close().catch(() => {});
   await app.close();
+}
+
+/**
+ * The file line under the title, as the writer sees it: its words, whether it
+ * is drawn at all, and whether the ellipsis cut its end (where the state word
+ * is). Run in the page.
+ */
+function FILE_LINE() {
+  const el = document.getElementById("doc-file");
+  if (!el) return null;
+  const r = el.getBoundingClientRect();
+  return {
+    text: el.textContent ?? "",
+    shown: getComputedStyle(el).display !== "none" && r.width > 0 && r.height > 0 && r.top >= 0 && r.bottom <= innerHeight,
+    cut: el.scrollWidth > el.clientWidth + 1,
+    tab: document.title,
+  };
+}
+
+/**
+ * Four looks at the line under the title, in no language's words: each
+ * compares two lines, not a string. `before` is the line before Save As.
+ *
+ *   - after Save As it names the file (it is not the unbound line any more);
+ *   - after a keystroke it reads otherwise, whole and on screen;
+ *   - a Save takes the state words off again: the saved line is the start of
+ *     the unsaved one;
+ *   - at 800 px the state words are still on screen somewhere.
+ */
+async function savedMark(tag, before) {
+  const say = (l) => (l ? `${JSON.stringify(l.text)}${l.shown ? "" : " (not drawn)"}${l.cut ? " (cut by the ellipsis)" : ""}` : "no file line");
+  await page.waitForTimeout(1000);
+  const bound = await page.evaluate(FILE_LINE);
+  record(`${tag} · after Save As the file line names the file`, before && bound && bound.text !== before.text, `before: ${say(before)}, after: ${say(bound)}`);
+
+  const type = async () => {
+    await page.click("[data-pane] .cm-content");
+    await page.keyboard.press("Control+End");
+    await page.keyboard.insertText("א");
+    await page.waitForTimeout(1000);
+    return page.evaluate(FILE_LINE);
+  };
+  const saved = async () => {
+    await act("save");
+    await page.waitForTimeout(1500);
+    return page.evaluate(FILE_LINE);
+  };
+
+  const dirty = await type();
+  const clean = await saved();
+  record(
+    `${tag} · after a keystroke the file line says it is not saved, whole`,
+    // Changed from the line just before the keystroke, too: with #416 that line
+    // is the unbound one, and an unsaved line never drawn would still differ
+    // from the saved one.
+    dirty && clean && bound && dirty.text !== clean.text && dirty.text !== bound.text && dirty.shown && !dirty.cut,
+    `before: ${say(bound)}, typed: ${say(dirty)}, saved: ${say(clean)}`,
+  );
+  record(
+    `${tag} · a Save takes the unsaved words off`,
+    dirty && clean && dirty.text !== clean.text && dirty.text.startsWith(clean.text),
+    `typed: ${say(dirty)}, saved: ${say(clean)}`,
+  );
+
+  // A narrow window: the line is hidden there (styles.css, max-width 900px).
+  // Something on screen must still say it; the tab title is not on screen in
+  // an installed window.
+  const word = dirty && clean ? dirty.text.slice(clean.text.length).replace(/^\s*·\s*/u, "").trim() : "";
+  await type();
+  await page.setViewportSize({ width: 800, height: 900 });
+  await page.waitForTimeout(500);
+  const narrow = await page.evaluate((w) => {
+    if (!w) return false;
+    return [...document.querySelectorAll("body *")].some((e) => {
+      const r = e.getBoundingClientRect();
+      const css = getComputedStyle(e);
+      return r.width > 0 && r.height > 0 && r.bottom > 0 && r.top < innerHeight && css.visibility !== "hidden" && css.display !== "none" &&
+        [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.includes(w));
+    });
+  }, word);
+  record(`${tag} · at 800 px the window still says it is not saved`, narrow, word ? `nothing on screen says ${JSON.stringify(word)}` : "no unsaved words to look for");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.waitForTimeout(500);
+  await saved();
 }
 
 const red = judge("keeping", results, { complete: !only.length });

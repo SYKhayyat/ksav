@@ -653,7 +653,7 @@ export async function run() {
     ok("…and nothing of that kind is not found", providedByBuild({ built: "tools/*.never" }) === null);
     ok(
       "every browser check needs the wasm bundle",
-      CHECKS.filter((c) => c.group === "browser").every((c) => c.needs?.built?.endsWith("*.wasm")),
+      CHECKS.filter((c) => c.group.startsWith("browser")).every((c) => c.needs?.built?.endsWith("*.wasm")),
     );
 
     // The live half cannot go back to skipping: the skip is honest, and a green

@@ -54,13 +54,13 @@ spelling), not over one hand-made example.
 
 | stage | A breaks | B spellings | C two answers | D survives | E can see | F real docs | G direction |
 |---|---|---|---|---|---|---|---|
-| 1 input | ½ `browser-fileactions` (#398) | ½ `editor-spellings` (Org; #396) | ½ `editor-roundtrip` (Org only) | ✓ `editor-roundtrip` (rule 7) | ½ `browser-typing` (Enter, Ctrl+Enter, brackets, paste) | ✓ corpus | ✓ `keylayout` (letters, digits), `browser-direction` (caret) |
+| 1 input | ½ `browser-fileactions` (#398) | ½ `editor-spellings` (Org; #396) | ½ `editor-roundtrip` (Org only) | ✓ `editor-roundtrip` (rule 7) | ✓ `browser-typing` (Enter, Ctrl+Enter, brackets, paste, HTML paste) | ✓ corpus | ✓ `keylayout` (letters, digits), `browser-direction` (caret) |
 | 2 understanding | ✓ `editor-generated` | ½ `height_spellings.rs` (heights, the reserve) | ✓ `corpus-scanners`, `boundary` | — | ½ diagnostics | ✓ | ½ `editor-docdir` (#404; the rule is still TypeScript) |
 | 3 showing input | ✓ `browser-showing` | ✓ `browser-drawn` (spellings pass) | ½ `browser-drawn` (#342, #405, #406) | ✓ `browser-survives` (#347) | ½ `browser-firstminute` | ✓ `browser-firstlook` (#343, #344, #345, #348) | ✓ `browser-direction` |
-| 4 controls | ½ explore | — | ½ firstminute (#349), `browser-reload` (drawer vs settings, #400), `browser-pagesetup` (#408) | ✓ `browser-reload` (#400) | ½ `browser-surfaces`, `browser-toggles`, `browser-dialogs` (#399, #401), `browser-covered` | ½ | ✓ `browser-covered` in English |
+| 4 controls | ✓ `browser-explore` (exports, menus; #411) | — | ½ firstminute (#349), `browser-reload` (drawer vs settings, #400), `browser-pagesetup` (#408) | ✓ `browser-reload` (#400) | ½ `browser-surfaces`, `browser-toggles`, `browser-dialogs` (#399, #401), `browser-covered` | ½ | ✓ `browser-covered` in English |
 | 5 showing output | ✓ `browser-previewpages` (it compiles) | — | ½ `browser-previewpages` (page count, not each note's page) | — | ✓ `browser-scroll` (#402, #403) | ✓ `browser-previewpages` (corpus but biurim-tos, #378) | ✓ `latex-pdfdir` |
-| 6 files | ½ engine tests | ½ `uatlive` (#388) | ✓ `engine-corpus` | ✓ Org `editor-roundtrip` (#393, #394) | ½ engines (heading sizes) | ✓ (PDF), ½ `editor-exports` (not HTML, Word: #395) | **gap** (HTML, LTR docs: #395) |
-| 7 keeping | ✓ `browser-keeping` (a killed tab) | — | — | ✓ `browser-keeping` (text), `browser-reload` (settings), `browser-arrangement` (window, tabs) | ½ `browser-arrangement` (boxes, splitters) | ✓ `browser-keeping` (whole corpus) | — |
+| 6 files | ✓ `editor-generated` (exports, PDF, HTML of broken ksav) | ½ `uatlive` (#388) | ✓ `engine-corpus` | ✓ Org `editor-roundtrip` (#393, #394) | ½ engines (heading sizes) | ✓ (PDF), ✓ `editor-exports`, `latex-htmlexport` (HTML, Word; #410) | ✓ `latex-pdfdir`, `latex-htmlexport` |
+| 7 keeping | ✓ `browser-keeping` (a killed tab) | — | — | ✓ `browser-keeping` (text), `browser-reload` (settings), `browser-arrangement` (window, tabs) | ½ `browser-arrangement` (boxes, splitters), `browser-keeping` (the saved line) | ✓ `browser-keeping` (whole corpus) | — |
 
 ## What fills the gaps, by stage
 
@@ -144,14 +144,15 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
   `browser-direction`.
   - Paste: the text goes in at the caret, once. It replaces a selection, and one undo takes it away. The ribbon's paste button reads the real clipboard.
   - Mutant: `typing-paste-button-pastes-twice`.
-  - Still open: a paste of HTML from Word or a web page.
+  - A paste from Word or a web page (text/html beside text/plain, `\r\n`) goes in as its plain text, once, and one undo takes it away. An HTML-only paste puts in no tag.
+  - Mutant: `typing-paste-takes-the-html`.
 - **C, D:** Word import round trip over the corpus, as Org has now (#366).
 
 ### 3. Showing the input
 
 - **A: no way of showing a document throws.** ✓ `browser-showing`
   (`test/rules/showing.mjs`), every corpus document imported.
-  - 12 display commands (minimap, fold, fold all, narrow, notes drawn, isolate, reveal caret, reveal places, zoom, pane zoom, split), each with the caret in a paragraph, a heading and a note, run as a writer would: key, else button, else the command list.
+  - The display commands (minimap, fold, fold all, narrow, notes drawn, isolate, reveal caret, reveal places, zoom, pane zoom, split), each with the caret in a paragraph, a heading and a note, run as a writer would: key, else button, else the command list.
   - Each scrolls the panes to the end and back, then is undone.
   - A page error or a `console.error` is red: CodeMirror only logs what a key's command throws.
   - Mutant: `showing-narrow-throws-in-heading`.
@@ -195,6 +196,14 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
 
 ### 4. Showing controls
 
+- **A: a control does what it says.** ✓ `explore.mjs` (gate `browser-explore`).
+  Seeded walks press commands the way a writer reaches them: key, button on
+  the window, menubar, command list. One step in 8 is also an export; with
+  the save dialog stubbed, it must write a file of some bytes or say why not
+  in the status line. A menu opened from the menubar must be in front of what
+  is open (#411: a drawer covers it). Every second walk starts on a corpus
+  document. Listed breaks are replayed from their `steps` after the walks
+  (#414: a document switch widens an open notes box). Seed 359, 8 walks: 7 pass, 2 expected (#411, #414), 0 red; the arrangement rule is not reached.
 - **E: on looks different from off.** ✓ `browser-toggles`
   (`test/rules/toggles.mjs`), UAT 3, 6. The header's toggle chips
   (`[data-chip][aria-pressed]`: record and nikud) are pressed for real, measured,
@@ -310,6 +319,10 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
 
 ### 6. Producing files
 
+- **A: a broken document.** `editor-generated` makes the same breaks in the ksav
+  the writer edits: a line deleted, a bracket dropped, a note in a note. It asks
+  that the text, Markdown and Org exports do not throw, and that the PDF and HTML
+  builds come back with a page or with a reason. Mutant: `generated-html-fails-silently`.
 - **F: exports over the corpus.** Done for text, Markdown and Org:
   `test/rules/exports.mjs`, gate check `editor-exports`. No command is left,
   no word is lost, and every note arrives, over every corpus document. Its
@@ -327,7 +340,12 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
   every save and reopen: escapes double (#393), a formula leaves its sentence or
   its note (#394), an escaped bracket becomes a formula (#375). Markdown has no
   importer, so there is nothing to round-trip yet.
-- **G:** HTML and Word carry the document's direction (UAT 23). Blocked on #395: the CLI cannot write HTML, so a corpus check has no way to reach `compile_html`.
+- **F, G: HTML and Word.** `latex-htmlexport` sends every corpus document to the
+  release binary's `/compile` with `format: "html"`, which runs `compile_html`, so
+  #395 no longer blocks it. It checks that nothing is lost, no command is left,
+  every note arrives, and `<html dir>` matches the document (UAT 23). Its first run
+  found #410: the title, the subtitle and every centred line are dropped.
+  Mutant: `htmlexport-opens-rtl`.
 - **E:** an endnote is not crammed against the text (UAT 24), and the Typst
   export is not padded with the whole prelude (UAT 21). Both are measured.
 
@@ -352,6 +370,15 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
   Service workers are blocked in its browser context. The wasm build's worker
   died with the crashed renderer, and the next tab's navigation then never
   committed.
+- **E: the writer can see whether it is kept.** ½ `browser-keeping` step 4,
+  on the first document, between Save As and Open. Four looks:
+  - after Save As, the line under the title names the file;
+  - after a keystroke, it says "not saved", whole, not cut by its ellipsis;
+  - Save takes those words off;
+  - at 800 px something on screen still says it.
+  Mutant `keeping-unsaved-never-drawn`. On synth-tiny: 6 pass, 2 expected
+  (#416: Save As leaves "no file yet"; #417: under 900 px nothing says "not
+  saved").
 
 ## How we know a check is real
 

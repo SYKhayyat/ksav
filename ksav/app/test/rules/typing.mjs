@@ -32,6 +32,8 @@
 //   8. a paste goes in at the caret once and over a selection (the editor
 //      holds one caret: no `allowMultipleSelections`);
 //      one undo takes it away; the ribbon's paste button reads the clipboard;
+//      a paste from Word or a web page (text/html beside text/plain, `\r\n`)
+//      goes in as its plain text, and an HTML-only one puts in no tag;
 //   9. nothing threw.
 //
 // # mutants: verified 2026-12-14 —
@@ -46,6 +48,8 @@
 //   `actionsurface.ts`: the paste button inserts the clipboard even after
 //   the editor took the event (`typing-paste-button-pastes-twice`, killed):
 //   check 8's button case goes red.
+//   `editorstate.ts`: the paste handler reads text/html and runs for every
+//   backend (`typing-paste-takes-the-html`): check 8's Word case goes red.
 
 import { judge } from "./expected.mjs";
 import { openApp } from "../pageserve.mjs";
@@ -166,13 +170,14 @@ try {
   }
 
   // 8. Paste: the clipboard's text goes where the caret is, once.
-  const paste = (text) =>
-    page.evaluate((text) => {
+  const paste = (text, html) =>
+    page.evaluate(([text, html]) => {
       const view = document.querySelector("[data-pane] .cm-content").cmView.rootView.view;
       const data = new DataTransfer();
-      data.setData("text/plain", text);
+      if (text !== null) data.setData("text/plain", text);
+      if (html) data.setData("text/html", html);
       view.contentDOM.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
-    }, text);
+    }, [text, html]);
   const CLIP = "מילים חדשות";
   {
     await put("ראשון שני", 6);
@@ -193,6 +198,35 @@ try {
     await paste(CLIP);
     const d = await doc();
     record("a paste over a selection replaces it", d === `לפני ${CLIP} אחרי`, JSON.stringify(d));
+  }
+  {
+    // A paste from Word or a web page carries text/html beside text/plain,
+    // with Windows line ends. The writer gets the plain text: no tag, no
+    // entity, no `\r`, and the two lines stay two lines.
+    const html =
+      '<html><body><!--StartFragment--><p class="MsoNormal" dir="rtl"><b>מילים</b>&nbsp;<span style="color:red">חדשות</span></p>' +
+      '<p class="MsoNormal" dir="rtl">שורה&nbsp;שנייה</p><!--EndFragment--></body></html>';
+    const plain = "מילים חדשות\r\nשורה שנייה";
+    await put("ראשון שני", 6);
+    await paste(plain, html);
+    const d = await doc();
+    record(
+      "a paste from Word or a web page goes in as its plain text, once",
+      d === "ראשון מילים חדשות\nשורה שנייהשני",
+      JSON.stringify(d),
+    );
+    await page.keyboard.press("Control+z");
+    const back = await doc();
+    record("…and one undo takes the whole of it away", back === "ראשון שני", JSON.stringify(back));
+  }
+  {
+    // A clipboard with HTML and no plain text: whatever goes in, no markup
+    // of the page's goes with it.
+    await put("ראשון שני", 6);
+    await paste(null, "<p><b>מילים</b>&nbsp;חדשות</p>");
+    await page.waitForTimeout(200);
+    const d = await doc();
+    record("an HTML-only paste puts in no tag and no entity", !/[<>]|&nbsp;|&\w+;/u.test(d) && d.startsWith("ראשון ") && d.endsWith("שני"), JSON.stringify(d));
   }
   {
     // The ribbon's paste button reads the real clipboard.

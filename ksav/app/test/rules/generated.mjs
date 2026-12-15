@@ -32,9 +32,19 @@
 //   5. the TypeScript scanner survives the same documents, and answers the same
 //      `text_length` — the view is on the keystroke path too, and a throw there
 //      is a dead editor
+//   6. the text, Markdown and Org exports survive the same breaks made in the
+//      ksav the writer edits (TEST-STAGES 6 A)
+//   7. the engine's PDF and HTML builds of those answer: a page, or a failure
+//      with a diagnostic that says why — never silence, a dead server or a hang
 //
 // A panic in the engine is rule 1 with a detail that says `panic`, and it takes
 // the server down with it, which the next document reports as a refusal.
+//
+// # mutants: verified 2026-12-14, both killed
+//
+//   - the length rule compares the engine with itself (`generated-wrong-length`);
+//   - `wire.rs`: a failed HTML build answers with no diagnostic
+//     (`generated-html-fails-silently`): rule 7 goes red.
 //
 // # Reproducing a failure
 //
@@ -69,7 +79,8 @@ async function buildSide(entry, name) {
   return import(pathToFileURL(out).href);
 }
 const { scan: localScan } = await buildSide("spans", "rules-spans.mjs");
-const { fromOrg } = await buildSide("org", "rules-org.mjs");
+const { fromOrg, toOrg } = await buildSide("org", "rules-org.mjs");
+const { toPlainText, toMarkdown } = await buildSide("markdown", "rules-markdown.mjs");
 
 // ---------------------------------------------------------------- the generator
 
@@ -138,16 +149,16 @@ const MUTATIONS = {
  * the index in this list rather than the document's — which is what makes the
  * reproduction line (`name#i`) enough to rebuild the same broken text.
  */
-function generate(docs, budget) {
+function generate(docs, budget, source = (doc) => readFileSync(doc.org, "utf8")) {
   const out = [];
   const names = Object.keys(MUTATIONS);
   for (let i = 0; out.length < budget && i < budget * 4; i++) {
     const doc = docs[i % docs.length];
-    const lines = readFileSync(doc.org, "utf8").split("\n");
+    const lines = source(doc).split("\n");
     const op = names[i % names.length];
     const made = MUTATIONS[op](lines, seeded(1000 + i));
     if (!made) continue;
-    out.push({ seed: i, name: doc.name, op, where: made[0], text: made[1] });
+    out.push({ seed: i, name: doc.name, dir: doc.dir, op, where: made[0], text: made[1] });
   }
   return out;
 }
@@ -224,12 +235,55 @@ for (const doc of made) {
   }
 }
 
+// ---------------------------------------------------------------- the files (6 A)
+
+// The same breaks, made in the ksav the writer edits rather than in the Org it
+// came from, and every file asked of it: the three exports the app writes
+// itself, and the engine's PDF and HTML. A broken document may fail to build;
+// it may not throw, kill the server or go unanswered.
+const imported = new Map(docs.map((d) => {
+  const { body, dir } = fromOrg(readFileSync(d.org, "utf8"));
+  return [d.name, { body, dir }];
+}));
+// A compile is seconds where a scan is milliseconds: the nightly's 400 would be
+// twenty minutes, so the files see at most 48.
+const broken = generate(docs, Math.min(BUDGET, 48), (d) => imported.get(d.name).body).map((g) => ({ ...g, dir: imported.get(g.name).dir }));
+const exportThrew = [];
+const compileUnanswered = [];
+for (const doc of broken) {
+  const id = `${doc.name}#${doc.seed} ${doc.op} ${doc.where} (ksav)`;
+  for (const [name, fn] of [["text", toPlainText], ["markdown", toMarkdown], ["org", toOrg]]) {
+    try {
+      fn(doc.text);
+    } catch (e) {
+      exportThrew.push(`${id} ${name}: ${String(e.message ?? e).slice(0, 120)}`);
+    }
+  }
+  for (const format of ["pdf", "html"]) {
+    try {
+      const r = await fetch(`${engine.url}/compile`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ body: doc.text, dir: doc.dir, ...(format === "html" ? { format } : {}) }),
+        signal: AbortSignal.timeout(120_000),
+      });
+      const j = await r.json();
+      const answered = j.ok ? (format === "html" ? !!j.html : true) : (j.diagnostics?.length ?? 0) > 0;
+      if (!answered) compileUnanswered.push(`${id} ${format}: ${JSON.stringify(j).slice(0, 120)}`);
+    } catch (e) {
+      compileUnanswered.push(`${id} ${format}: ${String(e.message ?? e).slice(0, 120)}`);
+    }
+  }
+}
+
 collect("the engine answers every generated document", refused);
 collect("every offset lies inside the text it was given", outside);
 collect("every range runs from its start to its end", backwards);
 collect("text_length is the length of the text sent", wrongLength);
 collect("the TypeScript scanner survives the same documents", viewThrew);
+collect("every export survives a broken document", exportThrew);
+collect("the engine builds or explains every broken document, in PDF and HTML", compileUnanswered);
 
 engine.stop();
-const verdict = judge("generated", results, { complete: results.length === 5 });
+const verdict = judge("generated", results, { complete: results.length === 7 });
 process.exitCode = verdict ? 1 : 0;

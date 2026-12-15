@@ -358,9 +358,18 @@ jobs:
         run: node tools/gate.mjs engine --release --require
 
   wasm:
-    name: browser engine
+    name: browser engine (${{ matrix.half }})
     runs-on: ubuntu-22.04
     timeout-minutes: 45
+    # Two halves of the browser gate, each on its own runner. One job ran them
+    # all and outgrew its 45 minutes (run 49426276512 was killed mid-explore
+    # with ~36 minutes of browser checks behind it), so the longest rules are a
+    # group of their own. Each half builds the same bundle; the cache keeps
+    # that to the relink.
+    strategy:
+      fail-fast: false
+      matrix:
+        half: [browser, browser-slow]
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.97.1
@@ -449,18 +458,25 @@ jobs:
       # no download — and one full `node test/run.mjs`.
       # `browser-previewpages` holds the preview's page count to the PDF the
       # release binary prints, so this job builds that binary too.
+      # Only `browser-previewpages`, in the first half, reads the release binary.
       - name: Build the release engine
+        if: matrix.half == 'browser'
         working-directory: ./ksav/engine
         env:
           CARGO_PROFILE_RELEASE_LTO: "false"
         run: cargo build --release
       - name: Drive the offline bundle in a browser
+        if: matrix.half == 'browser'
+        working-directory: ./ksav
+        run: node tools/gate.mjs browser --require
+      - name: Drive the offline bundle in a browser, the longest rules
+        if: matrix.half == 'browser-slow'
         working-directory: ./ksav
         env:
           # A fixed seed on a push, a new one each night (#359).
           KSAV_RULES_SEED: ${{ github.event_name == 'schedule' && 'random' || '' }}
           KSAV_RULES_WALKS: ${{ github.event_name == 'schedule' && '15' || '' }}
-        run: node tools/gate.mjs browser --require
+        run: node tools/gate.mjs browser-slow --require
 
   # The half of the process that was missing.
   #

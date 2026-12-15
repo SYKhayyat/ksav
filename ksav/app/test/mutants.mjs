@@ -285,6 +285,16 @@ const MUTANTS = [
     steps: [{ replace: "src/docs.ts", from: "  await store.put(DOCS, saved.id, { ...saved, assets: thin });", to: "  if (existing && Math.random() < 2) return;\n  await store.put(DOCS, saved.id, { ...saved, assets: thin });" }],
   },
   {
+    id: "keeping-unsaved-never-drawn",
+    fence: "keeping",
+    why: "an edit marks the file dirty and does not redraw the title bar: the file is behind and the line under the title still reads as saved",
+    run: ["node", "test/rules/keeping.mjs", "synth-tiny"],
+    red: /✗ keeping · the file line · after a keystroke/u,
+    needs: ["KSAV_CHROMIUM"],
+    rebuild: "build:wasm",
+    steps: [{ replace: "src/save.ts", from: "  if (!was) updateTitleBar();", to: "  if (!was && Math.random() > 2) updateTitleBar();" }],
+  },
+  {
     id: "roundtrip-note-grows-each-trip",
     fence: "roundtrip",
     why: "every Org export puts a backslash in front of a note, and the import escapes it: the words survive (rule 5 drops backslashes), and the note grows on every save and reopen, which is #393's shape",
@@ -359,6 +369,32 @@ const MUTANTS = [
     steps: [{ replace: "src/actionsurface.ts", from: "if (view.contentDOM.dispatchEvent(ev)) view.dispatch", to: "if (view.contentDOM.dispatchEvent(ev) || true) view.dispatch" }],
   },
   {
+    id: "typing-paste-takes-the-html",
+    fence: "typing",
+    why: "The paste handler reads the clipboard's text/html flavour and runs for every backend, so a paste from Word or a web page puts the page's tags and entities into the document",
+    run: ["node", "test/rules/typing.mjs"],
+    red: /✗ typing · a paste from Word or a web page/u,
+    needs: ["KSAV_CHROMIUM"],
+    rebuild: "build:wasm",
+    steps: [
+      { replace: "src/editorstate.ts", from: 'const plain = e.clipboardData?.getData("text/plain") ?? "";', to: 'const plain = e.clipboardData?.getData("text/html") || (e.clipboardData?.getData("text/plain") ?? "");' },
+      { replace: "src/editorstate.ts", from: "if (!sources || !plain) return false;", to: "if (!plain) return false;" },
+      { replace: "src/editorstate.ts", from: "          .clipboardSource()", to: "          ?.clipboardSource()" },
+    ],
+  },
+  {
+    id: "explore-export-writes-nothing",
+    fence: "explore",
+    why: "An export says ✓ exported and never hands the file to the save dialog, so the writer is told of a file that is not on the disk",
+    run: ["node", "test/rules/explore.mjs"],
+    red: /✗ explore · an export hands over a file or says why not/u,
+    needs: ["KSAV_CHROMIUM"],
+    rebuild: "build:wasm",
+    steps: [
+      { replace: "src/exports.ts", from: "  const outcome = await saveExportAs({", to: '  const outcome: string = "saved"; void ({' },
+    ],
+  },
+  {
     id: "arrangement-drag-forgotten-on-reload",
     fence: "arrangement",
     why: "A stored split comes back at half and half whatever the writer dragged it to: the boxes and what they show survive, only the splitter does not, which is the one part previewboot.test.mjs never moves",
@@ -405,6 +441,25 @@ const MUTANTS = [
     red: /✗ pdfdir · .* in English runs ltr/u,
     rebuild: "build:engine",
     steps: [{ replace: "../engine/src/lang/prelude.rs", from: 'let dir = if cfg.dir == "ltr" { "ltr" } else { "rtl" };', to: 'let dir = if cfg.dir == "ltr" { "rtl" } else { "rtl" };' }],
+  },
+  {
+    id: "generated-html-fails-silently",
+    fence: "generated",
+    why: "A broken document's HTML build fails with no diagnostic: Export Word says nothing and the writer cannot tell what to fix",
+    run: ["node", "test/rules/generated.mjs"],
+    red: /✗ generated · the engine builds or explains every broken document/u,
+    needs: ["../engine/target/release/ksav"],
+    rebuild: "build:engine",
+    steps: [{ replace: "../engine/src/wire.rs", from: '"html": serde_json::Value::Null,\n                "diagnostics": diags,', to: '"html": serde_json::Value::Null,\n                "diagnostics": diags.iter().take(0).collect::<Vec<_>>(),' }],
+  },
+  {
+    id: "htmlexport-opens-rtl",
+    fence: "htmlexport",
+    why: "The HTML export stamps every page right to left, so an English document opens backwards in a browser and in Word",
+    run: ["node", "test/rules/htmlexport.mjs", "photography2"],
+    red: /✗ htmlexport · photography2 · it opens ltr/u,
+    rebuild: "build:engine",
+    steps: [{ replace: "../engine/src/wire.rs", from: 'pub fn with_document_direction(html: &str, cfg: &DocConfig) -> String {\n    let dir = if cfg.dir == "ltr" { "ltr" } else { "rtl" };', to: 'pub fn with_document_direction(html: &str, cfg: &DocConfig) -> String {\n    let dir = if cfg.dir == "ltr" { "rtl" } else { "rtl" };' }],
   },
   {
     id: "firstlook-first-caption-own-size",
@@ -671,7 +726,7 @@ for (const m of chosen) {
   if (!namesFence(output, m)) {
     survived.push(m.id);
     console.log(`✗ ${m.id} — red, but not from ${m.fence}.test.mjs:`);
-    for (const line of output.split("\n").filter((l) => l.startsWith("✗") || l.startsWith("FAIL")).slice(0, 4)) {
+    for (const line of output.split("\n").filter((l) => /^\s*(✗|FAIL)/u.test(l)).slice(0, 8)) {
       console.log(`    ${line}`);
     }
     continue;

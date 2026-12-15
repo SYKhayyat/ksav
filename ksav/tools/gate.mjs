@@ -228,7 +228,7 @@ export const CHECKS = [
   // 3 A: no way of showing a document throws.
   {
     id: "browser-showing",
-    group: "browser",
+    group: "browser-slow",
     tree: "editor",
     name: "no way of showing a document throws",
     cwd: "app",
@@ -333,7 +333,7 @@ export const CHECKS = [
   // window sizes, with every panel opened in turn (TEST-STAGES 4 E; UAT 11).
   {
     id: "browser-covered",
-    group: "browser",
+    group: "browser-slow",
     tree: "editor",
     name: "every control and every panel is on the window and on top, at five sizes",
     cwd: "app",
@@ -369,7 +369,7 @@ export const CHECKS = [
   // and Open, over the corpus (TEST-STAGES 7 A, 7 D).
   {
     id: "browser-keeping",
-    group: "browser",
+    group: "browser-slow",
     tree: "editor",
     name: "a reload, a crash and Save As keep the text",
     cwd: "app",
@@ -500,7 +500,7 @@ export const CHECKS = [
   },
   {
     id: "browser-explore",
-    group: "browser",
+    group: "browser-slow",
     tree: "editor",
     name: "random command walks keep the rules",
     cwd: "app",
@@ -593,6 +593,20 @@ export const CHECKS = [
     why:
       "Every direction check read the HTML or the editor; nothing looked at the printed page, " +
       "where the Typst prelude sets the direction on its own.",
+  },
+  // The HTML and Word exports, over the corpus: the release binary's
+  // `/compile` is `compile_html`, which the node side could not reach (#395).
+  {
+    id: "latex-htmlexport",
+    group: "latex",
+    tree: "editor",
+    name: "the HTML export carries every word and note, in the document's direction",
+    cwd: "app",
+    needs: RELEASE_ENGINE,
+    command: ["node", "test/rules/htmlexport.mjs"],
+    why:
+      "The text, Markdown and Org exports were read over the corpus; the HTML and Word exports " +
+      "were not, and they dropped every title and centred line (#410).",
   },
   // Generated documents (#372): one-place mutations of the corpus, asking the
   // engine and the TypeScript scanner to survive shapes no real sefer contains —
@@ -815,6 +829,7 @@ export const GROUP_NOTES = {
   fmt: "formatting, in all three Rust trees",
   editor: "the application: import graph, typecheck, lints, the whole suite",
   browser: "the whole suite again, in the one job whose bundle carries the engine",
+  "browser-slow": "the longest browser rules, in a CI job of their own so neither job outgrows its time limit",
   engine: "the engine crate: lints, tests, and the wasm target still compiles",
   shell: "the desktop shell — needs WebKitGTK, which is the `desktop` dev shell",
   emacs: "the Emacs package: byte-compile, then the suite offline and live",

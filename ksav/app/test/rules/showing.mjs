@@ -101,9 +101,10 @@ try {
       console.log(`    ${N}: caret at ${Object.keys(places).join(", ")}`);
       for (const [id, back] of Object.entries(SHOW)) {
         const before = errors.length;
+        let missed = 0;
         for (const at of Object.values(places)) {
           await page.evaluate(CARET, at);
-          await act(page, reg, id);
+          if (!(await act(page, reg, id))?.pressed) missed++;
           await page.waitForTimeout(300);
           for (const f of [1, 0.5, 0]) {
             await page.evaluate(SCROLL, f);
@@ -115,6 +116,8 @@ try {
           }
           await page.keyboard.press("Escape");
         }
+        // A command no door reaches would pass "throws nothing" over nothing.
+        record(`${N} · ${id} is pressed`, missed === 0, missed ? `${missed} of ${Object.keys(places).length} presses found no door` : "");
         record(`${N} · ${id} throws nothing`, errors.length === before, [...new Set(errors.slice(before))].slice(0, 3).join(" | "));
       }
     } catch (e) {

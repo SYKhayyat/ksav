@@ -15,7 +15,7 @@ import { chord } from "./app.mjs";
 import path from "node:path";
 
 /** The file dialog, answered by the check: `window.__next` is the file to give. */
-const ANSWER_FILE_DIALOG = () => {
+export const ANSWER_FILE_DIALOG = () => {
   const input = HTMLInputElement.prototype;
   const click = input.click;
   input.click = function () {
@@ -114,16 +114,76 @@ export async function settledPreview(page, { still = 4, limit = 180_000 } = {}) 
   return last;
 }
 
-/** Do one command the way a writer would, as `explore.mjs` does: its key, else a
- * visible button, else the command list. `@escape` presses Escape. */
+/** Do one command the way a writer would (see `press`). `@escape` presses Escape. */
 export async function act(page, reg, id) {
   if (id === "@escape") return page.keyboard.press("Escape");
-  if (reg.keys[id]) return page.keyboard.press(chord(reg.keys[id]));
-  const door = page.locator(`[data-action="${id}"]:visible`).first();
-  if (await door.count()) return door.click({ timeout: 2000 }).catch(() => {});
-  await page.keyboard.press(chord(reg.keys.commandsDrawer));
-  await page.locator(`#commands-drawer [data-action="${id}"]`).first().click({ timeout: 2000 }).catch(() => {});
+  return press(page, reg, id);
 }
+
+/** Which menu holds each command, as `placement.ts` gives it. */
+const MENU = Object.fromEntries(
+  [...readFileSync(new URL("../../src/placement.ts", import.meta.url), "utf8").matchAll(/^\s+([\w.]+): \{ menu: "(\w+)"/gm)]
+    .map((m) => [m[1], m[2]]),
+);
+
+/**
+ * Press one command the way a writer reaches it: its key, a button on the
+ * window, the menu that holds it, the command list (Mod-Shift-k). Resolves to
+ * `{ pressed }`, and on the menu route `menu: { under }`, naming what covers
+ * the menu when a writer's click would not land on it.
+ */
+export async function press(page, reg, id) {
+  // The writer's ways in, in the order they reach for them: the key, a button
+  // on screen, the menu that holds it, and the command list (Mod-Shift-k).
+  if (reg.keys[id]) return page.keyboard.press(chord(reg.keys[id])).then(() => ({ pressed: true }));
+  // On the window, not only drawn: a closed drawer waits off the window and
+  // keeps its rows (the ribbon customizer lists every command), and a click
+  // there is not a writer's click.
+  const doors = page.locator(`[data-action="${id}"]:visible`);
+  const view = page.viewportSize();
+  for (let k = 0, n = await doors.count(); k < n; k++) {
+    const b = await doors.nth(k).boundingBox().catch(() => null);
+    if (b && b.x >= 0 && b.y >= 0 && b.x + b.width <= view.width && b.y + b.height <= view.height)
+      return doors.nth(k).click({ timeout: 2000 }).then(() => ({ pressed: true }), () => ({ pressed: false }));
+  }
+  if (MENU[id]) {
+    // A menu the writer opens must be in front of what is already open (the
+    // rule styles.css states over its z-index scale), or its rows are drawn
+    // and cannot be pressed.
+    if (await page.locator('#shell-menubar[data-folded="folded"]').count()) await page.click(".shell-menu-btn", { timeout: 2000 }).catch(() => {});
+    const btn = page.locator(`.menu[data-menu="${MENU[id]}"] .menu-btn`).first();
+    let under = await coveredBy(btn);
+    if (!under) {
+      await btn.click({ timeout: 2000 }).catch(() => {});
+      const row = page.locator(`.menu-item[data-action="${id}"]`).first();
+      if (await row.isVisible().catch(() => false)) {
+        // A long menu scrolls inside its list (Tools: 860 px in 538 at
+        // 1366×768); the writer scrolls to the row before pressing it.
+        await row.scrollIntoViewIfNeeded({ timeout: 2000 }).catch(() => {});
+        under = await coveredBy(row);
+        if (!under) return row.click({ timeout: 2000 }).then(() => ({ pressed: true, menu: {} }), () => ({ pressed: false, menu: {} }));
+      }
+    }
+    await page.keyboard.press("Escape");
+    if (under) return { pressed: false, menu: { under } };
+  }
+  await page.keyboard.press(chord(reg.keys.commandsDrawer));
+  return page.locator(`#commands-drawer [data-action="${id}"]`).first().click({ timeout: 2000 })
+    .then(() => ({ pressed: true }), () => ({ pressed: false }));
+}
+
+/** What covers the middle of `loc`, or null when the writer's click lands on it. */
+async function coveredBy(loc) {
+  const b = await loc.boundingBox().catch(() => null);
+  if (!b) return null;
+  return loc.evaluate((t, [x, y]) => {
+    const e = document.elementFromPoint(x, y);
+    if (!e || t.contains(e)) return null;
+    const host = e.closest("[id]");
+    return `${t.textContent.trim()} is under ${host ? "#" + host.id : e.tagName.toLowerCase()}`;
+  }, [b.x + b.width / 2, b.y + b.height / 2]).catch(() => null);
+}
+
 
 // The settings drawer, shared by `reload.mjs` (4 D) and `pagesetup.mjs` (4 C).
 

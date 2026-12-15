@@ -20,8 +20,12 @@
 // An entry names one result by its id, which is what the runner prints beside
 // every rule. The ids are data, so a new corpus document or a new engine adds
 // results and not code (#32).
+//
+// An explore entry may also give `steps` (and `start`, a corpus name): explore
+// replays them on every run, so the third case does not depend on whether the
+// seeded walks happened to reach the break.
 
-/** @type {{ id: string, issue: number, why: string }[]} */
+/** @type {{ id: string, issue: number, why: string, steps?: string, start?: string }[]} */
 export const EXPECTED = [
   // ---- engines.mjs (#358) ----
   {
@@ -536,14 +540,29 @@ export const EXPECTED = [
     why: "opening a document keeps the tab's panes, not the ones it was left in",
   },
   {
-    id: "explore · a reload keeps the language",
-    issue: 336,
-    why: "a reload forgets the interface language",
+    id: "explore · a menu the writer opens is in front",
+    issue: 411,
+    why: "an open drawer (z 50, top 0) covers the menubar and its lists (z 40)",
+    steps: "notesPane exportText",
   },
   {
-    id: "explore · a reload keeps the direction",
-    issue: 336,
-    why: "a reload forgets the document's direction",
+    // Mutes the whole rule (#412) until #414 is fixed. `steps` is replayed by
+    // explore on every run, so the break does not hang on the seed.
+    id: "explore · a reload keeps the text",
+    issue: 414,
+    steps: "markDelete newDoc endnote @reload",
+    why: "a document switch gives an open notes box the whole document; a reload narrows it again",
+  },
+  // ---- keeping: the file line (7 E) ----
+  {
+    id: "keeping · the file line · after Save As the file line names the file",
+    issue: 416,
+    why: "saveFileAs leaves the redraw to markFileSaved, which redraws only a document that was dirty this session",
+  },
+  {
+    id: "keeping · the file line · at 800 px the window still says it is not saved",
+    issue: 417,
+    why: "under 900 px the file line is display:none, and no other element on screen carries the state",
   },
   // ---- surfaces (#360) ----
   ...[
@@ -821,6 +840,14 @@ export const EXPECTED = [
   { id: "drawn · synth-mixed-rtl-ltr · draws no escape backslash", issue: 392, why: "Org import escapes a line-ending \\\\ (forced break) instead of turning it into a break" },
   { id: "drawn · biurim-tos · draws no command name", issue: 405, why: "a bare ( in a note's prose stays on the scanner stack, so the ] never closes and the command has no body to hide around" },
   { id: "drawn · photography2 · draws no command name", issue: 406, why: "Org import reads / inside 1/8000s and On/Off as italics, and the #נטוי[ it opens crosses the list it sits in" },
+  // ---- htmlexport (TEST-STAGES 6 F, 6 G) ----
+  { id: "htmlexport · biurim-tos · it builds", issue: 378, why: "its import is broken: a note followed by ( reads as more arguments, and Typst refuses the page" },
+  ...["synth-deep-headings", "synth-mixed-rtl-ltr", "synth-multiline-note", "synth-nested-lists", "synth-note-in-note",
+    "synth-tiny"].map((doc) => ({
+    id: `htmlexport · ${doc} · no word is lost`,
+    issue: 410,
+    why: "the title is drawn through align, and Typst's HTML export drops align and what is in it",
+  })),
 ];
 
 /**

@@ -369,6 +369,16 @@ const MUTANTS = [
     steps: [{ replace: "src/panes.ts", from: "      ? { ...n, a: relink(n.a), b: relink(n.b) }", to: "      ? { ...n, frac: 0.5, a: relink(n.a), b: relink(n.b) }" }],
   },
   {
+    id: "arrangement-reload-activates-last-tab",
+    fence: "arrangement",
+    why: "A reload comes back on the last tab rather than the one the writer was in: every tab survives, only which one is in front does not",
+    run: ["node", "test/rules/arrangement.mjs"],
+    red: /✗ arrangement · …the same one is active/u,
+    needs: ["KSAV_CHROMIUM"],
+    rebuild: "build:wasm",
+    steps: [{ replace: "src/tabs.ts", from: "  active = typeof d.active === \"number\" && d.active >= 0 && d.active < tabs.length ? d.active : 0;", to: "  active = tabs.length - 1;" }],
+  },
+  {
     id: "covered-drawer-under-the-panes",
     fence: "covered",
     why: "The drawers lose their layer and open under the editor and the pages: on the window, and no use to a writer (UAT 11's shape, for every drawer at once)",

@@ -30,16 +30,27 @@
 //
 // # mutants: verified 2026-12-14 —
 //
-//   - the product as it is: 10 checks, 10 pass.
+//   - the product as it is: 20 checks, 20 pass.
 //   - `panes.ts`: `validTree` gives every stored split `frac: 0.5`
 //     (`arrangement-drag-forgotten-on-reload`): "each where it was" goes red,
 //     while the box count and what each shows stay green. Executable:
 //     `node test/mutants.mjs arrangement` (needs `KSAV_CHROMIUM`).
+//   - `tabs.ts`: `restore` makes the last tab active, whatever was stored
+//     (`arrangement-reload-activates-last-tab`): "the same one is active"
+//     goes red.
 //
-// Tabs are not in it yet: a second tab and which one was active.
+// Then tabs, through the keys and the strip:
+//
+//   5. `newDocTab` makes a second tab with a document of its own;
+//   6. a click on the first tab makes it active again, with its document and
+//      its boxes;
+//   7. reload: as many tabs, the same one active and showing the same
+//      document, and the second still holds its own.
 
 import { judge } from "./expected.mjs";
 import { openApp } from "../pageserve.mjs";
+import { registry } from "./app.mjs";
+import { act } from "./window.mjs";
 
 const results = [];
 const record = (id, ok, detail) => {
@@ -85,6 +96,12 @@ const sourceText = () =>
   page.evaluate(() => document.querySelector("[data-pane] .cm-content")?.cmView?.rootView?.view?.state.doc.toString() ?? null);
 
 const TEXT = "חלון שנשמר: שורה ראשונה.\n\nושורה שנייה.";
+const TAB2 = "לשונית שנייה, ומסמך משלה.";
+/** The tab strip: each tab's label, and which is active. */
+const strip = () =>
+  page.evaluate(() =>
+    [...document.querySelectorAll("#tabstrip .tab")].map((t) => ({ label: t.querySelector(".tab-main")?.textContent ?? "", active: t.classList.contains("active") })),
+  );
 
 try {
   await page.locator("[data-pane] .cm-content").first().click();
@@ -147,6 +164,41 @@ try {
   record("…each where it was, within 2% of the window", samePlaces, `before ${brief(dragged)}; after ${brief(after)}`);
   const text = await sourceText();
   record("…and the text is still there", text === TEXT, JSON.stringify(text));
+
+  // 5–7. Tabs: a second arrangement with a document of its own, the first tab
+  // made active again, and a reload.
+  const reg = await registry();
+  await act(page, reg, "newDocTab");
+  await page.waitForTimeout(1500);
+  const opened = await strip();
+  record("newDocTab adds a tab", opened.length === 2, JSON.stringify(opened));
+  await page.locator("[data-pane] .cm-content").first().click();
+  await page.evaluate((text) => {
+    const view = document.querySelector("[data-pane] .cm-content").cmView.rootView.view;
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });
+  }, TAB2);
+  await page.waitForTimeout(800);
+  record("…showing its own document", (await sourceText()) === TAB2, JSON.stringify(await sourceText()));
+  await page.locator("#tabstrip .tab .tab-main").first().click();
+  await page.waitForTimeout(1500);
+  const backToFirst = await strip();
+  record("clicking the first tab makes it active", backToFirst.findIndex((t) => t.active) === 0, JSON.stringify(backToFirst));
+  record("…and shows the first document again", (await sourceText()) === TEXT, JSON.stringify(await sourceText()));
+  const firstShape = await windowShape();
+  record("…in the arrangement it had", firstShape.length === dragged.length, `${dragged.length} → ${firstShape.length}: ${brief(firstShape)}`);
+
+  await page.waitForTimeout(1500);
+  const thrownBeforeTabs = errors.length;
+  await page.reload({ waitUntil: "networkidle" });
+  await page.waitForTimeout(2500);
+  const tabsAfter = await strip();
+  record("after a reload the tabs throw nothing", errors.length === thrownBeforeTabs, errors.slice(thrownBeforeTabs).join("; "));
+  record("after a reload there are as many tabs", tabsAfter.length === backToFirst.length, `${JSON.stringify(backToFirst)} → ${JSON.stringify(tabsAfter)}`);
+  record("…the same one is active", tabsAfter.findIndex((t) => t.active) === backToFirst.findIndex((t) => t.active), `${JSON.stringify(backToFirst)} → ${JSON.stringify(tabsAfter)}`);
+  record("…showing the same document", (await sourceText()) === TEXT, JSON.stringify(await sourceText()));
+  await page.locator("#tabstrip .tab .tab-main").nth(1).click();
+  await page.waitForTimeout(1500);
+  record("…and the second tab still holds its own", (await sourceText()) === TAB2, JSON.stringify(await sourceText()));
 } catch (e) {
   record("the run finished", false, String(e?.message ?? e).split("\n")[0]);
 }

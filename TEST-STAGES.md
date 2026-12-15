@@ -60,7 +60,7 @@ spelling), not over one hand-made example.
 | 4 controls | ½ explore | — | ½ firstminute (#349), `browser-reload` (drawer vs settings, #400), `browser-pagesetup` (#408) | ✓ `browser-reload` (#400) | ½ `browser-surfaces`, `browser-toggles`, `browser-dialogs` (#399, #401), `browser-covered` | ½ | ✓ `browser-covered` in English |
 | 5 showing output | ✓ `browser-previewpages` (it compiles) | — | ½ `browser-previewpages` (page count, not each note's page) | — | ✓ `browser-scroll` (#402, #403) | ✓ `browser-previewpages` (corpus but biurim-tos, #378) | ✓ `latex-pdfdir` |
 | 6 files | ½ engine tests | ½ `uatlive` (#388) | ✓ `engine-corpus` | ✓ Org `editor-roundtrip` (#393, #394) | ½ engines (heading sizes) | ✓ (PDF), ½ `editor-exports` (not HTML, Word: #395) | **gap** (HTML, LTR docs: #395) |
-| 7 keeping | ✓ `browser-keeping` (a killed tab) | — | — | ✓ `browser-keeping` (text), `browser-reload` (settings), `browser-arrangement` (window) | ½ `browser-arrangement` (boxes, splitters) | ✓ `browser-keeping` (whole corpus) | — |
+| 7 keeping | ✓ `browser-keeping` (a killed tab) | — | — | ✓ `browser-keeping` (text), `browser-reload` (settings), `browser-arrangement` (window, tabs) | ½ `browser-arrangement` (boxes, splitters) | ✓ `browser-keeping` (whole corpus) | — |
 
 ## What fills the gaps, by stage
 
@@ -341,8 +341,11 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
   `browser-arrangement` (`test/rules/arrangement.mjs`): from a fresh window, a
   split across and a split down made with the pane head's own buttons, and the
   first splitter dragged; after a reload, the same boxes must show the same
-  thing, each within 2% of where it was. 10 checks, 10 pass. Tabs are not in
-  it yet.
+  thing, each within 2% of where it was. Then tabs: `newDocTab` makes a
+  second tab with its own document, a click goes back to the first, and after
+  a reload there must be as many tabs, the same one active, each showing its own
+  document. 20 checks, 20 pass. Mutants `arrangement-drag-forgotten-on-reload`
+  and `arrangement-reload-activates-last-tab`.
 - **A:** a crash mid-edit loses nothing typed. ✓ `browser-keeping`: after a
   typed line and the autosave's pause, the tab's renderer is crashed and a new
   tab must hold the line. Over the 15 corpus documents: 60 checks, 60 pass.

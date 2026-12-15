@@ -179,7 +179,9 @@ const MUTANTS = [
         // action is where the writer's key actually lands.
         replace: "src/actionsurface.ts",
         from: '  { id: "undo", run: (v) => undo(v) },',
-        to: '  { id: "undo", run: () => false },',
+        // `undo` stays referenced, because `tsc --noEmit` fails on an unused import
+        // and a build that fails is a skipped mutant, not a killed one.
+        to: '  { id: "undo", run: () => (void undo, false) },',
       },
     ],
   },

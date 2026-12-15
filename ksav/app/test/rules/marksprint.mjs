@@ -28,7 +28,9 @@
 //   `#מקור`, `#גמרא` and `#פסוק` print italic by their style (ksav.typ `_ks_skew`); whether I should light there is #432.
 // - A failing word is shown with its wrappers in the source and its face on
 //   the page: `ברוך [הדגשה < מרכז → FrankRuhlHofshi-Regular]`.
-// - Documents: the corpus, except `biurim-tos` (#378), and the templates.
+// - Documents: the whole corpus and the templates; the heavy documents rotate
+//   (`budget.mjs`), so `biurim-tos` is measured once every four pushes rather than
+//   never.
 //
 // # Found
 //
@@ -47,6 +49,8 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { corpus } from "./corpus.mjs";
+import * as budget from "./budget.mjs";
+
 import { APP, KSAV } from "./engine.mjs";
 import { judge } from "./expected.mjs";
 import { readPdf } from "./pdf.mjs";
@@ -80,9 +84,12 @@ const work = mkdtempSync(path.join(tmpdir(), "ksav-marksprint-"));
 
 const templates = path.join(KSAV, "engine/templates");
 const DOCS = [
-  ...corpus()
-    .filter((d) => d.name !== "biurim-tos")
-    .map((d) => ({ name: d.name, body: fromOrg(readFileSync(d.org, "utf8")).body, dir: d.dir })),
+  // Every corpus document, heavy ones on their rotation (`budget.mjs`): the 587 KB
+  // sefer used to be filtered out of this rule, so a third of the corpus had no
+  // measure of what a printed mark looks like.
+  ...budget
+    .expensiveNow(corpus())
+    .now.map((d) => ({ name: d.name, body: fromOrg(readFileSync(d.org, "utf8")).body, dir: d.dir })),
   ...readdirSync(templates)
     .filter((f) => f.endsWith(".ksav"))
     .sort()

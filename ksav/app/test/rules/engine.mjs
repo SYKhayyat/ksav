@@ -13,6 +13,7 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { takeHeavy } from "./budget.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 /** `ksav/app` */
@@ -25,10 +26,16 @@ export async function engineServer() {
   if (process.env.KSAV_SCAN_URL) return { url: process.env.KSAV_SCAN_URL, stop: () => {} };
   const bin = path.join(KSAV, "engine/target/release/ksav");
   if (!existsSync(bin)) return null;
+  // One engine run at a time on this machine (`rules/budget.mjs`): a layout is CPU
+  // the browser fences need, and two at once is how a 10 s click became a flake.
+  const unlock = await takeHeavy({ what: "the engine binary" });
   const port = 7900 + (process.pid % 100);
   const url = `http://127.0.0.1:${port}`;
   const child = spawn(bin, ["serve", `127.0.0.1:${port}`], { stdio: "ignore" });
-  const stop = () => child.kill();
+  const stop = () => {
+    child.kill();
+    unlock();
+  };
   for (let i = 0; i < 120; i++) {
     try {
       const r = await fetch(`${url}/commands`, { signal: AbortSignal.timeout(1000) });

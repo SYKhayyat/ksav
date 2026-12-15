@@ -40,6 +40,8 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { corpus } from "./corpus.mjs";
+import * as budget from "./budget.mjs";
+
 import { APP, KSAV } from "./engine.mjs";
 import { judge } from "./expected.mjs";
 import { readPdf } from "./pdf.mjs";
@@ -136,8 +138,10 @@ function check(id, dir, m) {
   if (ok) console.log(`  ✓ ${full}   (${m.left} left, ${m.right} right of ${m.short})`);
 }
 
-for (const doc of corpus()) {
-  if (!doc.dir || SILENT.has(doc.name) || doc.name === "biurim-tos") continue;
+// `biurim-tos` was excluded here for its size; it is the largest real sefer in the
+// corpus, so it is measured on its rotation instead (`budget.mjs`).
+const POPULATION = budget.expensiveNow(corpus().filter((d) => d.dir && !SILENT.has(d.name)));
+for (const doc of POPULATION.now) {
   if (FILTER && !`pdfdir · corpus · ${doc.name} runs ${doc.dir}`.includes(FILTER)) continue;
   check(`corpus · ${doc.name} runs ${doc.dir}`, doc.dir, measure(doc.name, readFileSync(doc.org, "utf8"), doc.dir));
 }

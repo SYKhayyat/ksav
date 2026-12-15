@@ -17,6 +17,7 @@ import { readFile, stat } from "node:fs/promises";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { extname, join, dirname, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { takeHeavy } from "./rules/budget.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 export const APP = resolve(HERE, "..");
@@ -267,6 +268,10 @@ export const ONE_SOURCE = {
 
 export async function openApp({ wait = 2500, ribbon = false, panes = null, settings = null } = {}) {
   if (!existsSync(join(DIST, "index.html"))) return { skip: "no dist/ — run `npm run build` first" };
+  // One browser run at a time on this machine (`rules/budget.mjs`, the heavy
+  // lock): five corpus documents went red inside a run that overlapped an engine
+  // rebuild on 2026-12-15, every one of them green alone. Held until `close()`.
+  const unlock = await takeHeavy({ what: "a browser run" });
   // **`ribbon: true`, for the files whose subject is the ribbon.**
   //
   // Two builds are legitimate. `npm run build:wasm` puts the engine *in* the
@@ -317,6 +322,7 @@ export async function openApp({ wait = 2500, ribbon = false, panes = null, setti
     await page.close().catch(() => {});
     await b.close().catch(() => {});
     server.close();
+    unlock();
   };
   return { page, browser: b, server, origin, base, offenders, close };
 }

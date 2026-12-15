@@ -767,6 +767,34 @@ export const CHECKS = [
       "The boundary ratchet said 'no worse than today'. The target is that the client decides nothing " +
       "about the document — not the words, not the direction, not what Enter does.",
   },
+  // Typing and previewing stay cheap, asserted as work rather than as time
+  // (TEST-STAGES 2 C; the counts are the same on an idle machine and a loaded one).
+  {
+    id: "browser-incremental",
+    group: "browser",
+    tree: "editor",
+    name: "a keystroke costs what changed, not the whole document",
+    cwd: "app",
+    needs: WASM_BUNDLE,
+    command: ["node", "test/rules/incremental.mjs"],
+    why:
+      "Nothing measured the typing path's work, so a preview could re-walk a 500 KB sefer per " +
+      "keystroke with every check green — and does: six characters cost six whole-document scans (#445).",
+  },
+  // Nothing new reads the document without someone classifying it: the population
+  // is computed from the tree, the classification is written by hand with a
+  // category, and the count may only fall (TEST-STAGES 2 C, #368).
+  {
+    id: "editor-readers",
+    group: "editor",
+    tree: "editor",
+    name: "every module that reads the document is classified, and the model count only falls",
+    cwd: "app",
+    command: ["node", "test/rules/readers.mjs"],
+    why:
+      "`boundary` counts grammar importers and `owners` names the decisions, and both have hand-written " +
+      "populations: a new module answering a document question would be on neither list.",
+  },
   // A second GUI, written against the wire and nothing else: one HTML file with
   // no import from `app/src`, served from its own origin (TEST-STAGES 2 C).
   {
@@ -1037,7 +1065,7 @@ export const GROUP_NOTES = {
 };
 
 /** The flags, so that a typo is an error rather than a quietly weaker run. */
-export const FLAGS = ["--release", "--require", "--help", "-h"];
+export const FLAGS = ["--release", "--require", "--deep", "--help", "-h"];
 
 /**
  * What `node tools/gate.mjs --help` prints.
@@ -1061,6 +1089,7 @@ export function usage() {
     "  node tools/gate.mjs <name> …         part of it",
     "  node tools/gate.mjs [name …] --require   a check this shell cannot build is a failure",
     "  node tools/gate.mjs [name …] --release   the cargo checks that take it, with it",
+    "  node tools/gate.mjs [name …] --deep      the whole population, not this push's rotation",
     "",
     "A name is a group (a kind of check) or a tree (a body of code). Naming a",
     "tree runs every check about that tree, formatting included.",
@@ -1350,7 +1379,7 @@ export const GATE_VERBS = [
 ];
 
 /** One check, run where it belongs. Returns the seconds it took, or null if it failed. */
-function runCheck(check, release) {
+function runCheck(check, release, deep = false) {
   const cwd = path.join(KSAV, check.cwd);
   const argv = [...check.command];
   if (release && check.releasable) argv.push("--release");
@@ -1363,6 +1392,11 @@ function runCheck(check, release) {
   // directory the build put it in has to be in front of `PATH` — spelled once,
   // here, instead of in every job and every reader's shell history.
   const env = { ...process.env, ...(check.env ?? {}) };
+  // `--deep` measures the whole population: the heavy documents a normal push
+  // rotates through one quarter at a time (`test/rules/budget.mjs`), and the
+  // absolute timings a normal run only reports. This is the run that belongs on a
+  // schedule or before a release, not on every push.
+  if (deep) env.KSAV_POPULATION = "all";
   const built = providedByBuild(check.needs);
   if (built) env.PATH = `${path.dirname(built)}${path.delimiter}${env.PATH ?? ""}`;
 
@@ -1386,6 +1420,7 @@ function runCheck(check, release) {
 function main() {
   const args = process.argv.slice(2);
   const release = args.includes("--release");
+  const deep = args.includes("--deep");
   // `--require` makes a check this shell cannot build a failure. CI passes it,
   // because a runner with no WebKitGTK is a broken runner and should say so;
   // a desk where the same commit is green under `nix develop .#desktop` is not,
@@ -1436,7 +1471,7 @@ function main() {
       results.push({ check, secs: 0, ok: true, shown: check.command.join(" "), unmeasured: need });
       continue;
     }
-    results.push(runCheck(check, release));
+    results.push(runCheck(check, release, deep));
   }
 
   console.log("\n" + "-".repeat(60));

@@ -82,6 +82,16 @@ export const EXPECTED = [
   { id: "owners · whether a parameter, a height or a page-setup value is acceptable · the core answers it", issue: 442, why: "compile decides it and does not hand it over" },
   { id: "owners · whether a parameter, a height or a page-setup value is acceptable · the view does not answer it too", issue: 442, why: "settings.ts, pagefields, styles.ts (refusals computed beside the compile)" },
   { id: "owners · what is wrong, where, and in which words · the view does not answer it too", issue: 443, why: "bracket-lint.ts (a linter over the client's own parse)" },
+  // ---- incremental.mjs (#445) ----
+  //
+  // Work, not time: the typing path re-derives the document instead of being told
+  // what changed. Measured 2026-12-15 on gittin-perek-1 (120 KB): six characters,
+  // six whole-document scans.
+  {
+    id: "incremental · typing takes no whole-document scan",
+    issue: 445,
+    why: "the client re-scans from scratch per keystroke (spans.ts:1495 scanMissCount); the engine's incremental note index (#238) is not what the typing path uses",
+  },
   // ---- minigui.mjs (#442) ----
   //
   // A second GUI (`tools/minigui/index.html`) against the wire alone. Its panel
@@ -139,6 +149,7 @@ export const EXPECTED = [
   {
     id: "marksprint · photography2 · every italic word prints italic",
     issue: 405,
+    rotates: true,
     why: "#406's import leaves `1#נטוי[8000s … (1]500`; the `(` takes the `]`, the call has no body, and inBody reads it as half-typed to the end of the document",
   },
   // ---- engines.mjs (#358) ----
@@ -1097,10 +1108,18 @@ export function judge(runner, results, { complete }) {
   }
   if (complete) {
     const seen = new Set(results.map((r) => r.id));
-    for (const e of mine.filter((e) => !seen.has(e.id))) {
+    // An entry may say `rotates: true` when its check runs over a *rotation* of the
+    // heavy documents (`budget.mjs`) rather than every push. A missing id is then
+    // not a stale claim: it is a document whose turn has not come. Everything else
+    // still has to be there — the point of this half of `judge` is that a fence
+    // which quietly stops running its check is red, and rotation is the one honest
+    // reason a check can be absent.
+    for (const e of mine.filter((e) => !seen.has(e.id) && !e.rotates)) {
       red++;
       console.log(`  ✗ ${e.id}   listed for #${e.issue}, but no rule has this id any more`);
     }
+    const away = mine.filter((e) => !seen.has(e.id) && e.rotates).length;
+    if (away) console.log(`  … ${away} listed check(s) not measured this push: their document is on another rotation`);
   }
   console.log(`${red ? "✗" : "✓"} ${runner}: ${passed} passed, ${xfail} expected (known issues), ${red} red`);
   return red;

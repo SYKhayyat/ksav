@@ -7,6 +7,7 @@
 // the two never touch. A render is a convenience; a save is the writer's work.
 
 import { analyze } from "./brackets";
+import { countCompile } from "./counters";
 import { jobStarted, jobEnded } from "./enginejob";
 import { isPanelOpen } from "./panels";
 import * as commands from "./commands";
@@ -338,6 +339,10 @@ export function bodyOnScreen(): RenderPlan {
 export async function runCompile() {
   const backend = runtime.backend;
   if (!backend) return; // still initializing (createBackend not resolved yet)
+  // Counted here and not at the debounce: this is the moment the document is
+  // actually sent to be laid out, which is what a fence that asks "one compile
+  // per burst" means by a compile (`src/counters.ts`).
+  countCompile();
   const mine = ++generation;
   // **Which sefer this layout is of.**
   //

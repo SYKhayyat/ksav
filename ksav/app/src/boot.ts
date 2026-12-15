@@ -17,6 +17,7 @@
 // and this calls it at the one moment there is something to draw.
 
 import { makeWiring } from "./wiring";
+import { exposeCounters } from "./counters";
 
 import * as crash from "./crash";
 import * as docs from "./docs";
@@ -85,6 +86,10 @@ export function scheduleAutoSnapshots() {
 }
 
 export async function boot() {
+  // First, so a fence can read the counts before any work happens: they are the
+  // only way to say "typing stays cheap" without asserting milliseconds on a
+  // machine it does not own (`src/counters.ts`).
+  exposeCounters();
   wiring().installHooks();
   // The interface language, before anything reads it — and this line did not
   // exist. `setLang` was called from exactly one place, `setSetting("lang", …)`,

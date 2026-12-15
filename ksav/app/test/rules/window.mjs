@@ -53,6 +53,22 @@ export async function openWindow(app, { width = 1440, height = 900, lang = null,
 }
 
 /** Pick an item of the File menu by its action id, unfolding the menu bar first. */
+/**
+ * Clicks that had to be made twice, for the fences that say so out loud.
+ *
+ * A helper that retries keeps a fence green through machine load, which is right —
+ * but a retry is still something that went wrong, and a suite where the same click
+ * needs three tries on every push is one that will one day need four. So every
+ * retry is counted, and a rule records `no click needed a second try`: a check that
+ * may only fall, which turns flakiness into a number on the wall.
+ */
+let RETRIES = 0;
+
+/** How many clicks a helper had to make twice (or more) in this process. */
+export function retries() {
+  return RETRIES;
+}
+
 export async function fileMenu(page, id) {
   // A click on the menu button can land while the page is still busy with the
   // last document and toggle nothing, so the menu is opened again, up to three
@@ -67,7 +83,11 @@ export async function fileMenu(page, id) {
     if (await page.locator('#shell-menubar[data-folded="folded"]').count()) await page.click(".shell-menu-btn");
     const opened = await page.click('.menu[data-menu="file"] .menu-btn', { timeout: 5_000 }).then(() => true, () => false);
     const shown = opened && (await item.waitFor({ state: "visible", timeout: 5_000 }).then(() => true, () => false));
-    if (shown) break;
+    if (shown) {
+      if (attempt > 1) RETRIES++; // the menu took a second press: counted, not hidden
+      break;
+    }
+    RETRIES++;
     if (attempt === 3) {
       const bar = await page.evaluate(() => ({
         bars: document.querySelectorAll("#shell-menubar").length,
@@ -103,18 +123,41 @@ export async function importFile(page, file, action = "importOrg") {
  * preview's page slots, which are never drawn. The 📄 button is still the route
  * on a window too narrow to show the split buttons.
  */
-export async function showPreview(page) {
+/**
+ * How slow this machine is, right now, as a multiplier on this fence's own waits.
+ *
+ * A fixed 10 seconds assumes an idle box. On 2026-12-15 five corpus documents
+ * timed out in one run and every one of them was green alone — the machine was
+ * busy, not the product. So a rule measures a reference cost in the page it is
+ * about to drive and multiplies its waits by the ratio: load moves the
+ * measurement and the work together, and the ratio survives it.
+ *
+ * Clamped between 1 and 6, so a wild reading cannot buy a ten-minute wait.
+ */
+export async function loadFactor(page) {
+  const ms = await page.evaluate(() => {
+    const t0 = performance.now();
+    let x = 0;
+    for (let i = 0; i < 300_000; i++) x = (x + (i % 7)) | 0;
+    return performance.now() - t0 + (x & 0);
+  });
+  // A few milliseconds on an idle machine; the divisor is the reference, not a budget.
+  return Math.min(6, Math.max(1, ms / 4));
+}
+
+export async function showPreview(page, { load = 1 } = {}) {
   if (await page.locator(".preview-host").count()) return;
   // 20 s, not 10: these three clicks are on a window that is still compiling the
   // document it just imported, and a big document under another browser's load
   // took the split buttons past ten (2026-12-15: five of fifteen corpus
   // documents timed out in one run, each green in a run of its own).
+  const wait = Math.round(20_000 * load);
   const split = page.locator('[data-pane-act="split-across"]').first();
   if (await split.isVisible()) {
-    await split.click({ timeout: 20_000 });
-    await page.locator('[data-ml="mode"]').last().click({ timeout: 20_000 });
-    await page.locator('[data-ml-mode="preview"]').first().click({ timeout: 20_000 });
-    await page.locator(".preview-host").first().waitFor({ timeout: 20_000 });
+    await split.click({ timeout: wait });
+    await page.locator('[data-ml="mode"]').last().click({ timeout: wait });
+    await page.locator('[data-ml-mode="preview"]').first().click({ timeout: wait });
+    await page.locator(".preview-host").first().waitFor({ timeout: wait });
     return;
   }
   const button = page.locator(".float-preview-btn").first();
@@ -141,7 +184,8 @@ export const PREVIEW_PAGES = () => {
 };
 
 /** Wait until the preview has pages and the count holds for `still` seconds. */
-export async function settledPreview(page, { still = 4, limit = 180_000 } = {}) {
+export async function settledPreview(page, { still = 4, limit = 180_000, load = 1 } = {}) {
+  limit = Math.round(limit * load);
   let last = null;
   let held = 0;
   for (let waited = 0; waited < limit; waited += 1000) {

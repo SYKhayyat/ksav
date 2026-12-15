@@ -34,7 +34,8 @@
 // preview's text has note lines, the PDF builds, every note line is found in
 // the PDF, every note line is on its preview page in the PDF, nothing threw.
 //
-// `biurim-tos` is left out (#378: its preview takes minutes).
+// The whole corpus, heavy documents on their rotation (`budget.mjs`): `biurim-tos`
+// has 716 notes and used to be left out for its preview's cost, which is #445's.
 //
 // Needs: `KSAV_CHROMIUM`, a fresh `dist/` (`npm run build:wasm`) and the
 // release binary (`cargo build --release` in `engine/`).
@@ -52,10 +53,10 @@ import { APP, KSAV } from "./engine.mjs";
 import { judge } from "./expected.mjs";
 import { readPdf } from "./pdf.mjs";
 import { openApp } from "../pageserve.mjs";
-import { importFile, openWindow, settledPreview, showPreview } from "./window.mjs";
+import { importFile, loadFactor, openWindow, retries, settledPreview, showPreview } from "./window.mjs";
+import * as budget from "./budget.mjs";
 
 const FILTER = process.argv[2] ?? "";
-const SKIP = new Map([["biurim-tos", "#378: its preview takes minutes"]]);
 const NOTE = "#הערה[";
 
 const results = [];
@@ -74,8 +75,13 @@ await build({ entryPoints: [path.join(APP, "src/org.ts")], outfile: orgOut, bund
 const { fromOrg } = await import(pathToFileURL(orgOut).href);
 const work = mkdtempSync(path.join(tmpdir(), "ksav-notepages-"));
 
-const DOCS = corpus()
-  .filter((d) => d.name.includes(FILTER) && !SKIP.has(d.name))
+// Every corpus document with a note, heavy ones on their rotation (`budget.mjs`):
+// `biurim-tos` was filtered out of this rule for its preview's cost, which is the
+// walk #445 measures — and it is the document with 716 notes in it.
+const POPULATION = budget.expensiveNow(corpus().filter((d) => d.name.includes(FILTER)));
+console.log(`  ${budget.populationNote("notepages", POPULATION)}`);
+record("the population measured this push", true, budget.populationNote("notepages", POPULATION));
+const DOCS = POPULATION.now
   .map((d) => ({ ...d, ...fromOrg(readFileSync(d.org, "utf8")) }))
   .filter((d) => d.body.includes(NOTE));
 
@@ -200,7 +206,7 @@ async function previewText(doc) {
 
 // ---- run -----------------------------------------------------------------
 
-console.log(`notepages: ${DOCS.length} documents with notes (left out: ${[...SKIP].map(([n, why]) => `${n}, ${why}`).join("; ")})`);
+console.log(`notepages: ${DOCS.length} documents with notes, of ${POPULATION.now.length} measured this push`);
 try {
   for (const doc of DOCS) {
     const rtl = doc.dir !== "ltr";

@@ -47,15 +47,21 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { corpus } from "./corpus.mjs";
+import * as budget from "./budget.mjs";
+
 import { APP, KSAV } from "./engine.mjs";
 import { judge } from "./expected.mjs";
 import { readPdf } from "./pdf.mjs";
 import { openApp } from "../pageserve.mjs";
-import { importFile, openWindow, settledPreview, showPreview } from "./window.mjs";
+import { importFile, loadFactor, openWindow, retries, settledPreview, showPreview } from "./window.mjs";
 
 const FILTER = process.argv[2] ?? "";
-const SKIP = new Map([["biurim-tos", "#378: its preview takes minutes"]]);
-const DOCS = corpus().filter((d) => d.name.includes(FILTER) && !SKIP.has(d.name));
+const PREVIEW_CEILING = new Map([
+  ["biurim-tos", "587 KB; its preview does not settle in five minutes (#378 builds it to a PDF, but the preview is the walk #445 measures)"],
+]);
+const WANTED = corpus().filter((d) => d.name.includes(FILTER) && !PREVIEW_CEILING.has(d.name));
+const population = budget.expensiveNow(WANTED);
+const DOCS = population.now;
 
 const results = [];
 const record = (id, ok, detail = "") => {
@@ -105,8 +111,10 @@ async function previewPages(doc) {
   try {
     const failed = await importFile(page, doc.org, "importOrg");
     if (failed !== null) return { failed: `the import did not land: ${failed}`, errors };
-    await showPreview(page);
-    return { ...(await settledPreview(page)), errors };
+    await showPreview(page, { load: await loadFactor(page) });
+    // The settle limit follows this machine's load, so a busy box slows the wait
+    // rather than failing the document (`loadFactor`).
+    return { ...(await settledPreview(page, { load: await loadFactor(page) })), errors };
   } finally {
     await close();
   }
@@ -114,7 +122,9 @@ async function previewPages(doc) {
 
 // ---- run -----------------------------------------------------------------
 
-console.log(`previewpages: ${DOCS.length} documents (left out: ${[...SKIP].map(([n, why]) => `${n}, ${why}`).join("; ")})`);
+console.log(`  ${budget.populationNote("previewpages", POPULATION)}`);
+record("the population measured this push", true, budget.populationNote("previewpages", population));
+console.log(`previewpages: ${DOCS.length} documents (left out: ${[...PREVIEW_CEILING].map(([n, why]) => `${n}, ${why}`).join("; ")})`);
 try {
   for (const doc of DOCS) {
     const pdf = pdfPages(doc);
@@ -133,6 +143,9 @@ try {
     }
     record(`${doc.name} · nothing threw`, shown.errors.length === 0, shown.errors.join(" | "));
   }
+  // Retries keep this fence green through load and are still something that went
+  // wrong: counted here, and this row may only fall (`window.mjs retries`).
+  record("no click in this run needed a second try", retries() === 0, `${retries()} click(s) had to be made twice`);
 } finally {
   await app.close();
 }

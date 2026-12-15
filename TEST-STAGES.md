@@ -55,7 +55,7 @@ spelling), not over one hand-made example.
 | stage | A breaks | B spellings | C two answers | D survives | E can see | F real docs | G direction |
 |---|---|---|---|---|---|---|---|
 | 1 input | ½ `browser-fileactions` (#398) | ✓ `editor-spellings` (Org #396; Word #420, #421, #422) | ✓ `editor-roundtrip` (Org), `editor-wordimport` (Word; #418, #419) | ✓ `editor-roundtrip` (rule 7) | ✓ `browser-typing` (Enter, Ctrl+Enter, brackets, paste, HTML paste) | ✓ corpus | ✓ `keylayout` (letters, digits), `browser-direction` (caret) |
-| 2 understanding | ✓ `editor-generated` | ½ `height_spellings.rs` (heights, the reserve) | ✓ `corpus-scanners`, `boundary`, `editor-owners` (18 of 22 decisions outside the core, #442/#443/#444), `engine-minigui` (a second GUI: 6 of 10) | ✓ `corpus-understood` (#436) | ✓ `browser-diagnostics` (#378) | ✓ | ½ `editor-docdir` (#404; the rule is still TypeScript) |
+| 2 understanding | ✓ `editor-generated` | ½ `height_spellings.rs` (heights, the reserve) | ✓ `corpus-scanners`, `boundary`, `editor-owners` (18 of 22 decisions outside the core, #442/#443/#444), `editor-readers` (42 readers, 19 of them model; a new one is red), `engine-minigui` (a second GUI: 6 of 10), `browser-incremental` (typing costs work; #445) | ✓ `corpus-understood` (#436) | ✓ `browser-diagnostics` (#378) | ✓ | ½ `editor-docdir` (#404; the rule is still TypeScript) |
 | 3 showing input | ✓ `browser-showing` | ✓ `browser-drawn` (spellings pass) | ½ `browser-drawn` (#342, #405, #406) | ✓ `browser-survives` (#347) | ✓ `browser-legible`, `browser-firstminute` | ✓ `browser-firstlook` (#343, #344, #345, #348) | ✓ `browser-direction` |
 | 4 controls | ✓ `browser-explore` (exports, menus; #411), `browser-panewalk` (pane menu, UAT 35) | ✓ `browser-doors` (key, menu, palette, button; #429, #430, #431) | ½ firstminute (#349), `browser-reload` (drawer vs settings, #400), `browser-pagesetup` (#408), `latex-marksprint` (B and I against the page; #405, #425, #426) | ✓ `browser-reload` (#400) | ½ `browser-surfaces`, `browser-toggles`, `browser-dialogs` (#399, #401), `browser-covered`; ✓ `browser-popups` (#438) | ✓ `browser-covered` on three corpus documents | ✓ `browser-covered` in English |
 | 5 showing output | ✓ `browser-previewpages` (it compiles) | ✓ `latex-printspellings` (#435) | ✓ `browser-previewpages` (page count), `browser-notepages` (each note's page) | ✓ `browser-previewreload` (#433) | ✓ `browser-scroll` (#402, #403) | ✓ `browser-previewpages` (corpus but biurim-tos, #378) | ✓ `latex-pdfdir` |
@@ -124,6 +124,59 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
     the core's, its own tests are the core's, in `engine/tests`.
   - Mutants: `owners-service-the-engine-lacks`,
     `owners-core-decides-looks`, `minigui-imports-the-app`.
+- **C1: nothing new reads the document without being classified.** ✓ `editor-readers`
+  (`test/rules/readers.mjs`). The fence that closes the door the model used to
+  arrive through.
+  - The population is **computed from the tree**, not written by hand: every
+    module in `app/src` that reads the document (`docTextOf`, `sliceDoc(`, `scan(`,
+    `plainText(`) and does not build DOM. 42 modules today.
+  - Every one must be **classified here** with a category — `model`, `render`,
+    `cache`, `transport`, `plumbing`, `linter` — and a `model` entry must name the
+    issue that moves it. A new module that answers a document question is red on
+    the push that adds it, which is the moment the decision is cheap.
+  - 19 of the 42 are `model`. That count and the total are ratchets that may only
+    fall; a stale entry is red (a module that stopped reading, or a name that no
+    longer exists).
+  - What it does not see, and why that is written down: a module that draws through
+    CodeMirror *decorations* rather than the DOM (`narrowing.ts`, `paneview.ts`)
+    is a renderer this rule cannot recognise, so those sit inside `owners`
+    instead. Two fences, two ends of one question.
+  - Mutant: `readers-a-new-reader-arrives` — a module added by the runner that
+    reads the document and draws nothing — killed.
+- **C3: a keystroke costs what changed, not the document.** ✓ `browser-incremental`
+  (`test/rules/incremental.mjs`), asserted as **work, never as time**.
+  - `src/counters.ts` puts the editor's own tallies on the window — layouts asked
+    for, lexer passes, whole-document scans, markup walks (`customizeState()` in
+    `ribboncustomize.ts:689` is the precedent for a hook that exists for a fence).
+  - Ratchets, measured 2026-12-15: one layout per burst of typing (with and
+    without a preview), ≤10 lexer passes, ≤2 markup walks, ≤12 whole-document
+    scans per page when a preview opens.
+  - **The target is red and listed:** `typing takes no whole-document scan` —
+    six characters cost six whole-document scans on a 120 KB sefer (**#445**), and
+    opening a preview cost 212 for a 27-page document.
+  - Why not milliseconds: five corpus documents went red on 2026-12-15 for a fixed
+    10 s timeout under load, every one green alone. The counts above are identical
+    on an idle machine and a loaded one.
+  - Mutant: `incremental-compile-per-keystroke` (debounce set to 0) — killed.
+- **C4: the population, and the machine.** `test/rules/budget.mjs`, used by every
+  fence that was excluding a document or assuming an idle box.
+  - **Tiers, not exclusions.** Every document is measured by the cheap half of a
+    rule every push; the expensive half runs over a rotation of the heavy ones
+    (over 64 KB), chosen from the commit id, so the whole corpus is covered within
+    four pushes and no push pays the worst case. `KSAV_POPULATION=all` runs
+    everything (the deep gate), and each rule records which documents it deferred
+    and when they come round — a deferral is reported, never silent.
+  - **The heavy lock.** Opening a browser, starting the engine binary and
+    rebuilding either take an on-disk lock, so no two heavy jobs run at once; it is
+    re-entrant per process (a rule that needs both doors must not wait on itself),
+    and a lock whose holder died is taken over. This is the mechanism that would
+    have prevented the flakes of 2026-12-15.
+  - **Load, measured rather than assumed.** `loadFactor(page)` times a reference
+    loop in the page it is about to drive and multiplies the fence's waits by the
+    ratio, clamped 1–6. Load moves the reference and the work together.
+  - **Flakiness as a number.** Every retry in `fileMenu` is counted; the rules that
+    use it record `no click in this run needed a second try`, a check that may only
+    fall. A green kept by a third attempt is no longer invisible.
 - **C2: the ratchet under that target.** `boundary` (#368) may only shrink: the
   number of modules reading the grammar (82), the debt list with the service that
   retires each entry, format conversion counted per file and in total (882 code
@@ -443,26 +496,28 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
   - One check over all documents: each preview is back within 24 px of its place. Expected under #433, because a reload opens every box at the top.
   - Mutant: `previewreload-boot-drops-the-window`.
 - **A, C, F: the preview has the PDF's pages.** ✓ `browser-previewpages`
-  (`test/rules/previewpages.mjs`). Every corpus document but `biurim-tos`
-  (#378: its preview takes minutes) is imported through File ▸ Import from Org
+  (`test/rules/previewpages.mjs`). The corpus, every document, with the heavy
+  ones (over 64 KB) on the rotation `budget.mjs` keeps — `biurim-tos` is the one
+  document whose *preview* does not settle at all in five minutes, and it says so
+  with the measurement (#445). Each is imported through File ▸ Import from Org
   in a window of its own, and its preview counted once it has held still for
   four seconds. The same Org file goes through `src/org.ts` and the release
   binary's `--engine typst`, and the PDF's pages are counted. Per document:
   the import lands, the preview shows pages, the PDF builds, the two counts
-  are equal, nothing threw. 75 checks, 75 pass: the WebAssembly Typst and the
+  are equal, nothing threw. 62 checks on a push's rotation, all pass: the WebAssembly Typst and the
   binary's agree today (synth-long-note is 3 and 3, the rest of the synth
   files 1 and 1). The mutant `previewpages-pdf-page-dropped` (the PDF one page
   short) is killed.
 - **C: each note is on the same page in the preview and the PDF.** ✓
   `browser-notepages` (`test/rules/notepages.mjs`).
-  - Population: the corpus documents with an inline note, but `biurim-tos`
-    (#378).
+  - Population: every corpus document with an inline note; the heavy ones rotate
+    (`budget.mjs`), so `biurim-tos`' 716 notes are measured once every four pushes.
   - Preview side: the rule resends the preview's own compile with
     `want_text`, then reads the printed note lines and their pages.
   - PDF side: the binary's Typst PDF. Each note line has to be found on the
     same page.
-  - Result: 70 checks pass over 10 documents; synth-long-note has 107 note
-    lines on 3 pages.
+  - Result: 57 checks pass on a push's rotation (10 documents; synth-long-note
+    has 107 note lines on 3 pages).
   - Mutant: `notepages-pdf-pages-shifted` (the PDF's first page dropped).
 - **G: the PDF is printed in its direction.** ✓ `latex-pdfdir`
   (`test/rules/pdfdir.mjs`). Each document is built with the release binary's
@@ -473,7 +528,8 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
     #404 does not interfere. Left out: `shas-2-tables` (an rtl table's
     wrapped cells are on the left), `synth-nested-lists` (every line is
     indented) and `biurim-tos`.
-  - Result: 20 checks pass.
+  - Result: 17 checks pass on a push's rotation (the heavy documents come round
+    every four pushes).
   - Mutant: `pdfdir-ltr-typeset-rtl` (the prelude passes `rtl`).
 
 ### 6. Producing files

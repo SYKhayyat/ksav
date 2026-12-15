@@ -20,7 +20,9 @@
 // - For each pair of lines one above the other that overlap across the page,
 //   the gap is the baseline distance over the lower line's size. It must be
 //   at least 0.8.
-// - Documents: the templates, and the corpus except `biurim-tos` (#378).
+// - Documents: the templates and the whole corpus. The heavy documents (over
+//   64 KB) come round on a rotation, one quarter of them per push (`budget.mjs`),
+//   so no push pays for `biurim-tos`' 587 KB and no document is dropped.
 //
 // Measured 2026-12-15: body 1.41, notes 1.16, headings over body 1.04–1.32,
 // commentary bands 0.91 (10.8pt on a 10pt step, by design), kesubah 0.88
@@ -36,6 +38,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { corpus } from "./corpus.mjs";
+import * as budget from "./budget.mjs";
 import { APP, KSAV } from "./engine.mjs";
 import { judge } from "./expected.mjs";
 import { readPdf } from "./pdf.mjs";
@@ -59,9 +62,13 @@ const DOCS = [
     .filter((f) => f.endsWith(".ksav"))
     .sort()
     .map((f) => ({ name: `template ${f.replace(/\.ksav$/, "")}`, body: readFileSync(path.join(templates, f), "utf8") })),
-  ...corpus()
-    .filter((d) => d.name !== "biurim-tos")
-    .map((d) => ({ name: d.name, body: fromOrg(readFileSync(d.org, "utf8")).body, dir: d.dir })),
+  // The corpus is a population, not a sample: every document is measured, and the
+  // heavy ones (over 64 KB) rotate through this fence one quarter of the corpus per
+  // push rather than being dropped (`budget.mjs`). `biurim-tos` used to be filtered
+  // out here, which made 44% of the corpus' bytes unmeasured in this rule.
+  ...budget
+    .expensiveNow(corpus())
+    .now.map((d) => ({ name: d.name, body: fromOrg(readFileSync(d.org, "utf8")).body, dir: d.dir })),
 ].filter((d) => d.name.includes(FILTER));
 
 /** The page's lines, top to bottom: `{ y, size, x0, x1, letters, text }`. */

@@ -43,13 +43,25 @@
 // a green over thirteen documents nobody looked at.
 
 import { corpus } from "./corpus.mjs";
+import * as budget from "./budget.mjs";
 import { judge } from "./expected.mjs";
 import { openApp } from "../pageserve.mjs";
-import { importFile, openWindow, settledPreview, showPreview } from "./window.mjs";
+import { importFile, loadFactor, openWindow, retries, settledPreview, showPreview } from "./window.mjs";
 
 const FILTER = process.argv[2] ?? "";
-const SKIP = new Map([["biurim-tos", "#378: its preview takes minutes"]]);
-const DOCS = corpus().filter((d) => d.name.includes(FILTER) && !SKIP.has(d.name));
+/**
+ * Documents whose *preview* cannot settle inside this fence's own limit, with the
+ * measurement that says so. Not a cost class — `budget.mjs` rotates the heavy
+ * documents — this is for the ones that genuinely do not finish: `biurim-tos` is
+ * 587 KB, and its preview is the walk #445 measures (212 whole-document walks
+ * for a 27-page sefer, five times the text here).
+ */
+const PREVIEW_CEILING = new Map([
+  ["biurim-tos", "587 KB; its preview does not settle in five minutes — the walk #445 measures, at five times the text"],
+]);
+const WANTED = corpus().filter((d) => d.name.includes(FILTER) && !PREVIEW_CEILING.has(d.name));
+const population = budget.expensiveNow(WANTED);
+const DOCS = population.now;
 const NEAR = 24;
 
 const results = [];
@@ -86,11 +98,14 @@ async function aroundReload(doc) {
   try {
     const failed = await importFile(page, doc.org, "importOrg");
     if (failed !== null) return { failed: `the import did not land: ${failed}`, errors };
-    await showPreview(page);
+    // This machine, now: a fixed timeout assumes an idle box, and on 2026-12-15 a
+    // busy one turned five green documents red (`loadFactor`).
+    const load = await loadFactor(page);
+    await showPreview(page, { load });
     // Five minutes, not three: photography2 renders 138 pages, and under load
     // three was not enough for the first compile of it (the corpus run of
     // 2026-12-15 called that "no preview pages").
-    const first = await settledPreview(page, { limit: 300_000 });
+    const first = await settledPreview(page, { limit: 300_000, load });
     if (!first.pages) return { failed: `no preview pages: ${first.text}`, errors };
     await page.evaluate(() => {
       const h = document.querySelector(".preview-host");
@@ -101,7 +116,7 @@ async function aroundReload(doc) {
     const before = await page.evaluate(SNAP);
     await page.reload({ waitUntil: "networkidle" });
     await page.waitForTimeout(1500);
-    await settledPreview(page, { limit: 120_000 });
+    await settledPreview(page, { limit: 120_000, load });
     await page.waitForTimeout(1500);
     return { before, after: await page.evaluate(SNAP), errors };
   } catch (e) {
@@ -122,7 +137,9 @@ async function aroundReload(doc) {
   }
 }
 
-console.log(`previewreload: ${DOCS.length} documents (left out: ${[...SKIP].map(([n, why]) => `${n}, ${why}`).join("; ")})`);
+console.log(`  ${budget.populationNote("previewreload", POPULATION)}`);
+record("the population measured this push", true, budget.populationNote("previewreload", population));
+console.log(`previewreload: ${DOCS.length} documents (left out: ${[...PREVIEW_CEILING].map(([n, why]) => `${n}, ${why}`).join("; ")})`);
 const lost = [];
 let scrolled = 0;
 try {
@@ -147,6 +164,10 @@ try {
     record(`${doc.name} · nothing threw`, r.errors.length === 0, r.errors.join(" | "));
   }
   if (scrolled) record("every preview is back at the place it was reloaded at", lost.length === 0, lost.join("; "));
+  // A retry keeps this fence green through load, and it is still something that
+  // went wrong: a click that needed a second press is counted, and this row may
+  // only fall (`window.mjs retries`).
+  record("no click in this run needed a second try", retries() === 0, `${retries()} click(s) had to be made twice`);
 } finally {
   await app.close();
 }

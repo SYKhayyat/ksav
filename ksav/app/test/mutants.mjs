@@ -50,6 +50,7 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync,
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { dirOf } from "../tools/paths.mjs";
+import { takeHeavySync } from "./rules/budget.mjs";
 
 const HERE = dirOf(import.meta.url);
 const APP = path.resolve(HERE, "..");
@@ -139,6 +140,38 @@ const MUTANTS = [
         replace: "test/boundary.test.mjs",
         from: '    file: "plaintext",\n    service: null,',
         to: '    file: "markup",\n    service: null,',
+      },
+    ],
+  },
+  {
+    id: "incremental-compile-per-keystroke",
+    fence: "incremental",
+    why: "the compile debounce is zero, so a burst of typing lays the document out once per keystroke — the writer pays a full layout for every character",
+    run: ["node", "test/rules/incremental.mjs"],
+    // The default pattern is `<fence>.test.mjs`, and this fence is a rule: its red
+    // is `✗ incremental · …`. Without this line the mutant "survives" a red it
+    // caused, which is the same false green the runner exists to prevent.
+    red: /✗ incremental · a burst of typing asks for at most 1 layout/u,
+    needs: ["KSAV_CHROMIUM"],
+    rebuild: "build:wasm",
+    steps: [
+      {
+        replace: "src/compile.ts",
+        from: 'const delay = settings.previewDelay === "relaxed" ? 1200 : 250;',
+        to: 'const delay = 0;',
+      },
+    ],
+  },
+  {
+    id: "readers-a-new-reader-arrives",
+    fence: "readers",
+    why: "a new module reads the document and draws nothing, and nobody classified it — which is the door the model used to arrive through unannounced",
+    run: ["node", "test/rules/readers.mjs"],
+    red: /✗ readers · every module that reads the document is classified here/u,
+    steps: [
+      {
+        add: "src/probe-reader.ts",
+        content: 'import { scan } from "./spans";\nexport const notes = (text: string) => scan(text).nodes.filter((n) => n.name === "הערה").length;\n',
       },
     ],
   },
@@ -905,10 +938,15 @@ function apply(mutant) {
     // mutant reads as a survivor — a green tick over nothing, which is the fault
     // this runner exists to find.
     if (mutant.rebuild) {
+      // The heavy lock (`rules/budget.mjs`): a rebuild beside a browser run is what
+      // turned five corpus documents red on 2026-12-15, every one green alone.
+      const unlockBuild = takeHeavySync({ what: `rebuilding for ${mutant.id}` });
       try {
         execFileSync("npm", ["run", mutant.rebuild], { cwd: APP, encoding: "utf8", stdio: "pipe" });
       } catch (e) {
         return { red: false, output: `${e.stdout ?? ""}${e.stderr ?? ""}`, why: `rebuilding ${mutant.rebuild} failed` };
+      } finally {
+        unlockBuild();
       }
     }
     try {
@@ -933,10 +971,13 @@ function apply(mutant) {
     // that rebuilt once and stopped would leave eleven files throwing
     // "refusing to measure a stale build" for the next person. Build back.
     if (mutant.rebuild) {
+      const unlockBuild = takeHeavySync({ what: `rebuilding after ${mutant.id}` });
       try {
         execFileSync("npm", ["run", mutant.rebuild], { cwd: APP, encoding: "utf8", stdio: "pipe" });
       } catch {
         console.log(`  (the rebuild after restoring ${mutant.id} failed — rebuild before trusting a browser fence)`);
+      } finally {
+        unlockBuild();
       }
     }
     for (const a of added) {

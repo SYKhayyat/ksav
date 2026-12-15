@@ -54,7 +54,7 @@ spelling), not over one hand-made example.
 
 | stage | A breaks | B spellings | C two answers | D survives | E can see | F real docs | G direction |
 |---|---|---|---|---|---|---|---|
-| 1 input | ½ `browser-fileactions` (#398) | ½ `editor-spellings` (Org; #396) | ½ `editor-roundtrip` (Org only) | ✓ `editor-roundtrip` (rule 7) | ✓ `browser-typing` (Enter, Ctrl+Enter, brackets, paste, HTML paste) | ✓ corpus | ✓ `keylayout` (letters, digits), `browser-direction` (caret) |
+| 1 input | ½ `browser-fileactions` (#398) | ½ `editor-spellings` (Org; #396) | ½ `editor-roundtrip` (Org), `editor-wordimport` (Word; #418, #419); Markdown next | ✓ `editor-roundtrip` (rule 7) | ✓ `browser-typing` (Enter, Ctrl+Enter, brackets, paste, HTML paste) | ✓ corpus | ✓ `keylayout` (letters, digits), `browser-direction` (caret) |
 | 2 understanding | ✓ `editor-generated` | ½ `height_spellings.rs` (heights, the reserve) | ✓ `corpus-scanners`, `boundary` | — | ½ diagnostics | ✓ | ½ `editor-docdir` (#404; the rule is still TypeScript) |
 | 3 showing input | ✓ `browser-showing` | ✓ `browser-drawn` (spellings pass) | ½ `browser-drawn` (#342, #405, #406) | ✓ `browser-survives` (#347) | ½ `browser-firstminute` | ✓ `browser-firstlook` (#343, #344, #345, #348) | ✓ `browser-direction` |
 | 4 controls | ✓ `browser-explore` (exports, menus; #411) | — | ½ firstminute (#349), `browser-reload` (drawer vs settings, #400), `browser-pagesetup` (#408) | ✓ `browser-reload` (#400) | ½ `browser-surfaces`, `browser-toggles`, `browser-dialogs` (#399, #401), `browser-covered` | ½ | ✓ `browser-covered` in English |
@@ -146,7 +146,11 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
   - Mutant: `typing-paste-button-pastes-twice`.
   - A paste from Word or a web page (text/html beside text/plain, `\r\n`) goes in as its plain text, once, and one undo takes it away. An HTML-only paste puts in no tag.
   - Mutant: `typing-paste-takes-the-html`.
-- **C, D:** Word import round trip over the corpus, as Org has now (#366).
+- **C:** ½ `editor-wordimport` (`test/rules/wordimport.mjs`, needs pandoc). Pandoc makes each corpus document into a .docx; its XML says what the import must give back.
+  - Every cited footnote is a note and says its footnote's words. Outside the notes, the words are the document's. The heading tree and the title come back. A nested list stays one list, and a level it flattens is reported.
+  - Red: a Title paragraph becomes `#כותרת1`, not `#שער` (#418, 6 docs). Nested lists split one list per level and the report says nothing (#419, 5 docs).
+  - Mutant: `wordimport-footnote-loses-its-tail`.
+  - Next: a Markdown import over the corpus.
 
 ### 3. Showing the input
 

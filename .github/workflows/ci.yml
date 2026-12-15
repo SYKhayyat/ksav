@@ -106,6 +106,14 @@ jobs:
       - name: Build
         working-directory: ./ksav/app
         run: npx vite build
+      # editor-wordimport makes its .docx files with pandoc and reads them with
+      # unzip. The release is pinned: apt's 2.9 writes Word XML of its own, and
+      # the rule's facts are read off that XML.
+      - name: Install pandoc
+        run: |
+          curl -fsSL --retry 3 -o /tmp/pandoc.deb https://github.com/jgm/pandoc/releases/download/3.7.0.2/pandoc-3.7.0.2-1-amd64.deb
+          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=20 update
+          sudo apt-get install -y /tmp/pandoc.deb unzip
       - name: Check
         working-directory: ./ksav
         run: node tools/gate.mjs editor --require

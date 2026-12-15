@@ -429,6 +429,18 @@ export const CHECKS = [
       "#364 and #353 were found by a person reading an imported document, and the round " +
       "trip found four more that nobody had looked at.",
   },
+  {
+    id: "editor-wordimport",
+    group: "editor",
+    tree: "editor",
+    name: "a Word document imports with its notes, words, headings, title and lists",
+    cwd: "app",
+    command: ["node", "test/rules/wordimport.mjs"],
+    needs: { bin: "pandoc" },
+    why:
+      "The Word reader had no check against a real .docx: every corpus document is made " +
+      "into Word by pandoc, and its XML says what the import must give back (#418, #419).",
+  },
   // The fences, shown red on demand (#371). Every `# mutants:` header in this
   // repository is a claim that the check beside it can fail; this applies each
   // claim and expects it to, and fails on a mutation that survives.

@@ -295,6 +295,14 @@ const MUTANTS = [
     steps: [{ replace: "src/save.ts", from: "  if (!was) updateTitleBar();", to: "  if (!was && Math.random() > 2) updateTitleBar();" }],
   },
   {
+    id: "wordimport-footnote-loses-its-tail",
+    fence: "wordimport",
+    why: "A Word footnote of several paragraphs keeps only its first: the note is there and its marker too, so nothing but a word-by-word reading sees the rest is gone",
+    run: ["node", "test/rules/wordimport.mjs"],
+    red: /✗ wordimport · .* · each note says its footnote's words/u,
+    steps: [{ replace: "src/docx.ts", from: 'kids(note, "w:p")', to: 'kids(note, "w:p").slice(0, 1)' }],
+  },
+  {
     id: "roundtrip-note-grows-each-trip",
     fence: "roundtrip",
     why: "every Org export puts a backslash in front of a note, and the import escapes it: the words survive (rule 5 drops backslashes), and the note grows on every save and reopen, which is #393's shape",

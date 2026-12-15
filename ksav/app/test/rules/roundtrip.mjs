@@ -143,14 +143,19 @@ export function titleOf(body) {
  * argument list, where `#נוסחה("[x]")` lives. A `"` in a note's own prose does
  * not open a string: `רי"ד` is an abbreviation, not a delimiter, and treating it
  * as one made the note's own closing `]` invisible. That is the same distinction
- * #57 draws for the engine's `named_arg`, and this file needed it too.
+ * #57 draws for the engine's `named_arg`, and this file needed it too. "A call's
+ * argument list" means a paren opened right after `#name`: a prose paren like
+ * `(כן כ' רש"י)` is not one, and reading its `"` as a string swallowed the rest
+ * of a note and made #353, #364 and #377 look like lost definitions.
  */
 export function noteSpans(body) {
   const spans = [];
   const open = "#הערה[";
   for (let i = body.indexOf(open); i >= 0; i = body.indexOf(open, i + open.length)) {
     let depth = 0;
-    let parens = 0;
+    // One entry per open paren: is it a call's (`#name(`)? Only there is a
+    // `"` a string — a paren in prose, `(כן כ' רש"י)`, holds an abbreviation.
+    const parens = [];
     let quoted = false;
     for (let j = i + open.length - 1; j < body.length; j++) {
       const c = body[j];
@@ -158,9 +163,9 @@ export function noteSpans(body) {
         j++;
         continue;
       }
-      if (c === "(") parens++;
-      else if (c === ")") parens = Math.max(0, parens - 1);
-      else if (c === '"' && parens > 0) quoted = !quoted;
+      if (c === "(" && !quoted) parens.push(/#[\p{L}\p{N}_]+$/u.test(body.slice(Math.max(0, j - 40), j)));
+      else if (c === ")" && !quoted) parens.pop();
+      else if (c === '"' && parens.includes(true)) quoted = !quoted;
       else if (!quoted && c === "[") depth++;
       else if (!quoted && c === "]" && --depth === 0) {
         spans.push({ start: i, end: j + 1 });

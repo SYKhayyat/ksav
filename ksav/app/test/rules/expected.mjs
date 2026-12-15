@@ -472,19 +472,8 @@ export const EXPECTED = [
     issue: 353,
     why: "written to reproduce #353: a cite inside a definition, and the same note cited twice",
   },
-  {
-    id: "roundtrip · siach-shai-shabbos-perek-1 · no definition is dropped",
-    issue: 353,
-    why: "fn:36 is the nested cite: it has no definition of its own, so no note carries a first line",
-  },
-  {
-    id: "roundtrip · biurim-tos · no definition is dropped",
-    issue: 377,
-    why: "4 of 358: the cause is not narrowed, and its first heading imports with the emphasis at the wrong offsets",
-  },
   ...[
     "siach-shai-shabbos-perek-1",
-    "avodah-zarah-mishnayos",
     "gittin-perek-1",
     "sikkum-basar-chalav",
     "biurim-tos",
@@ -848,6 +837,24 @@ export const EXPECTED = [
     issue: 410,
     why: "the title is drawn through align, and Typst's HTML export drops align and what is in it",
   })),
+  // ---- wordimport.mjs ----
+  // #418: a Word Title paragraph becomes #כותרת1, where Org's #+TITLE gives #שער.
+  ...["synth-multiline-note", "synth-note-in-note", "synth-nested-lists", "synth-deep-headings", "synth-mixed-rtl-ltr", "synth-tiny"].map((doc) => ({
+    id: `wordimport · ${doc} · the Title paragraph is the title`,
+    issue: 418,
+    why: "HEADING_LEVELS maps title to heading level 1",
+  })),
+  // #419: w:ilvl is never read; a numId change closes the list, and nothing is reported.
+  ...[
+    ["avodah-zarah-mishnayos", "19 lists come back as 21"],
+    ["gittin-perek-1", "97 lists come back as 126"],
+    ["biurim-tos", "72 lists come back as 110"],
+    ["photography2", "255 lists come back as 267"],
+    ["synth-nested-lists", "4 lists come back as 11"],
+  ].flatMap(([doc, why]) => [
+    { id: `wordimport · ${doc} · a nested list is one list`, issue: 419, why },
+    { id: `wordimport · ${doc} · a flattened list level is reported`, issue: 419, why: "dropped is [] where org.ts says nested list levels" },
+  ]),
 ];
 
 /**

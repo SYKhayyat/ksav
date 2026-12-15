@@ -120,12 +120,14 @@ for (const seed of SEEDS) {
     /** tab id → the text its source panes must show. */
     const textOf = { [s.tabs[0].id]: TEXT.first, [s.tabs[1].id]: TEXT.second };
     const walk = [];
+    /** What the moves were, so a pass says what it covered. */
+    const tally = { "move-tab": 0, refused: 0, "preview to another document": 0, preview: 0, "move-new": 0, swap: 0, edge: 0, close: 0 };
 
     for (let step = 1; step <= STEPS; step++) {
       const before = s;
       const here = before.tabs[before.active];
       const others = before.tabs.map((t, i) => i).filter((i) => i !== before.active);
-      const choices = ["split-across", "split-down", "tab"];
+      const choices = ["split-across", "split-down", "tab", "preview"];
       if (here.panes.length > 1) choices.push("close", "swap", "edge");
       if (here.panes.length > 1) choices.push("move-new", "move-tab", "move-tab");
       const kind = pick(choices);
@@ -146,6 +148,11 @@ for (const seed of SEEDS) {
       let target = null;
       if (kind === "split-across" || kind === "split-down" || kind === "close") {
         await section.locator(`[data-pane-act="${kind}"]`).click();
+      } else if (kind === "preview") {
+        // ⊞ → the body → pages: a preview beside this box, naming its document.
+        await section.locator('[data-pane-act="open-box"]').click();
+        await page.locator(`[data-open-scope='{"part":"body"}']`).first().click();
+        await page.locator('[data-open-mode="preview"]').first().click();
       } else if (kind === "swap") {
         did += ` ${await menu("[data-swap-with]")}`;
       } else if (kind === "edge") {
@@ -190,11 +197,12 @@ for (const seed of SEEDS) {
       // The step did what it says.
       const count = (st) => st.tabs.reduce((n, t) => n + t.panes.length, 0);
       const delta = count(s) - count(before);
-      const want = kind.startsWith("split") ? 1 : kind === "close" ? -1 : 0;
+      const want = kind.startsWith("split") || kind === "preview" ? 1 : kind === "close" ? -1 : 0;
       if (delta !== want) fail(step, `${label}: ${delta >= 0 ? "+" : ""}${delta} panes, expected ${want >= 0 ? "+" : ""}${want}`);
       if (kind === "swap" || kind === "edge") {
         if ([...now.panes].sort().join() !== [...here.panes].sort().join()) fail(step, `${label}: the tab's panes changed from ${here.panes} to ${now.panes}`);
       }
+      if (kind in tally && kind !== "move-tab") tally[kind]++;
       if (kind === "move-new") {
         if (s.tabs.length !== before.tabs.length + 1) fail(step, `${label}: ${before.tabs.length} → ${s.tabs.length} tabs`);
         else if (now.panes.join() !== pane) fail(step, `${label}: the new tab holds ${now.panes}, not just ${pane}`);
@@ -207,6 +215,9 @@ for (const seed of SEEDS) {
         const to = before.tabs[target];
         const after = s.tabs.find((t) => t.id === to.id);
         const refused = s.tabs.find((t) => t.id === here.id)?.panes.includes(pane);
+        tally["move-tab"]++;
+        if (refused) tally.refused++;
+        else if (before.kinds[paneIndex] === "preview" && textOf[here.id] !== textOf[to.id]) tally["preview to another document"]++;
         if (!refused) {
           const lost = to.panes.filter((p) => !after?.panes.includes(p));
           if (lost.length) fail(step, `${label}: the tab it went into lost ${lost.join(", ")}`);
@@ -226,6 +237,7 @@ for (const seed of SEEDS) {
       if (errors.length) fail(step, `${label}: threw ${errors.join("; ")}`);
       if (fails.length >= 6) break;
     }
+    console.log(`    seed ${seed} moves: ${Object.entries(tally).map(([k, n]) => `${k} ${n}`).join(", ")}`);
     record(`seed ${seed} · ${STEPS} steps keep every pane once and every tab its document`, fails.length === 0, `${fails.slice(0, 6).join(" | ")}  [walk: ${walk.join(" → ")}]`);
   } catch (e) {
     record(`seed ${seed} · the walk finished`, false, `${String(e?.message ?? e).split("\n")[0]}; ${fails.join(" | ")}`);

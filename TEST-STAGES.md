@@ -301,7 +301,8 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
   cluster to a run, so runs are joined by font, slant and line first.
   81 checks, 78 pass, 3 expected: #425 (kesubah), #426 (sikkum), #405 (photography2). Mutant `marksprint-italic-upright` (`#נטוי` = `body`).
 - ✓ Panes and tabs, `browser-panewalk` (`test/rules/panewalk.mjs`, UAT 35):
-  - Two tabs, each with its own document. Then 40 seeded steps through the pane head and its ⋯ menu: split, close, swap, move to an edge, move to a new tab or to an existing one, and a tab click.
+  - Two tabs, each with its own document. Then 40 seeded steps through the pane head and its ⋯ menu: split, open a preview (⊞), close, swap, move to an edge, move to a new tab or to an existing one, and a tab click.
+  - Each seed prints its moves. Seeds 1–3 carry a preview into the other document's tab 3 times, and the target keeps its text. Not checked: which pages the moved preview draws.
   - After each step: every pane is stored in exactly one tab, and the window draws the active tab's panes.
   - The strip matches the stored tabs. Splits add one pane, close removes one, swap and edge keep the set.
   - A pane moved to a tab is added there, and nothing it held is lost. Every source pane shows its tab's own text.

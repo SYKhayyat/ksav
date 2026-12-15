@@ -143,6 +143,20 @@ const MUTANTS = [
     ],
   },
   {
+    id: "services-service-nobody-asks",
+    fence: "services",
+    why: "a service the engine declares reaches no client call, which is the registry's own failure mode: a capability built and never wired",
+    run: ["node", "test/run.mjs", "services"],
+    red: /FAIL every service the engine declares is asked for by a call row/u,
+    steps: [
+      {
+        replace: "test/services.test.mjs",
+        from: "  [\n    \"tex\",\n    (b) => b.tex(\"status\"),",
+        to: "  [\n    \"tex-status\",\n    (b) => b.tex(\"status\"),",
+      },
+    ],
+  },
+  {
     id: "typfile-compact-carries-the-prelude",
     fence: "typfile",
     why: "the compact branch of /assemble is taken for nobody, so the 'small' export inlines the 528 KB prelude like the whole one — UAT 22's complaint, back",

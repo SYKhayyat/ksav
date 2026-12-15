@@ -104,7 +104,18 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
   - **The direction of the prose** (`mostlyHebrew`) must be guessed in exactly
     one place: a second converter answering it for itself is the two-answers
     failure that #404 is already an instance of.
-  - Mutants: `boundary-converter-grows`, `boundary-direction-guessed-twice`.
+  - **The wire, both directions.** `services.test.mjs` already held "every method
+    of `Backend` and `Sources` is driven here" and "every call names a service the
+    engine has", over all three transports. The other direction was nobody's
+    question and is now asked: every service `services.rs` declares is asked for
+    by a call row, and no row names a service the engine does not have. A service
+    built and never wired is the registry's own failure mode (#228).
+  - Still with no engine answer, so no comparison can be written yet: `plaintext.ts`
+    (#373 — no service returns the words of a range) and the direction guess
+    (#404 — the engine takes a direction as config and never infers one). Both
+    are "build this first", not "move this", and both are recorded on their issues.
+  - Mutants: `boundary-converter-grows`, `boundary-direction-guessed-twice`,
+    `services-service-nobody-asks`.
 - **D: the engine reads the same document after an Org round trip.** ✓
   `corpus-understood` (`test/rules/understood.mjs`). For each corpus doc it
   asks `/notes` and `/scan` about `fromOrg(org)` and about

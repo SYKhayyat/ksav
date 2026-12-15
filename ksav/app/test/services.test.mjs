@@ -818,4 +818,28 @@ export async function run() {
     ok("the interfaces were really read", declared.size > 10);
   }
 
+  // ------------------------------------------------- the other direction
+  //
+  // Every row above drives a service the editor has a method for. The engine's
+  // own list was nobody's question: a service `services.rs` declares that no row
+  // reaches is either dead code or a feature built and never wired — and the
+  // registry was written because exactly that had happened (`sefarim` reached the
+  // wasm worker under a name it had no entry for, and citation autocomplete was
+  // dead for a month, #228). Computed rather than remembered, so a new service
+  // arrives with a client call or with this file red.
+  {
+    const asked = new Set(CALLS.map(([service]) => service));
+    check(
+      "every service the engine declares is asked for by a call row",
+      Object.keys(SERVICE).filter((name) => !asked.has(name)),
+      [],
+    );
+    check(
+      "and no row names a service the engine does not have",
+      [...asked].filter((name) => !SERVICE[name]),
+      [],
+    );
+    ok("the service list was really read", Object.keys(SERVICE).length > 15);
+  }
+
 }

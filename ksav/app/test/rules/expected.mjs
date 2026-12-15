@@ -535,6 +535,15 @@ export const EXPECTED = [
     issue: 340,
     why: "a selection across two captions, and the keystroke is refused",
   },
+  // ---- firstminute (#348) ----
+  {
+    id: "firstminute · the body keeps its contrast while the notes box is typed in (#348)",
+    issue: 348,
+    why:
+      "the same open bug the firstlook rows carry, measured from the first minute: with the caret " +
+      "in a paragraph 0 of 19 body lines are faded, and with focus in the notes box 18 of 19 are — " +
+      "clicking a note caption and typing dims the very text being annotated",
+  },
   // ---- firstlook (#343, #344, #345, #348) ----
   //
   // firstminute's sights asked of every corpus document, not only the perek.

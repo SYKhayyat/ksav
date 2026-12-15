@@ -19,8 +19,16 @@
 // a way for a *browser* fence to read the page's own copy, which is the copy that
 // did the work. `customizeState()` in `ribboncustomize.ts:689` is the precedent:
 // a named export whose doc comment says it is for a fence.
-import { lexPassCount, scanMissCount } from "./spans";
-import { markupPassCount } from "./plaintext";
+//
+// # Why this module imports no grammar
+//
+// The first version read `lexPassCount` from `spans.ts` and `markupPassCount`
+// from `plaintext.ts` itself, which made it the 83rd module importing the
+// grammar — and `boundary.test.mjs` counts exactly those, because the count is
+// the measure of how much of the model still lives in the view. A module that
+// *tallies work* answers no document question and must not pay that price, so the
+// reading functions are handed in by the one caller that already imports both
+// (`compile.ts`) and this file keeps only the arithmetic.
 
 export interface WorkCounters {
   /** Times the editor asked for a layout of the document on screen. */
@@ -46,9 +54,23 @@ export function countCompile(): void {
   LAYOUTS++;
 }
 
-/** What the editor has done so far, as counts. */
+/** Where the three taller counts live. Handed in, not imported — see the header. */
+export interface Sources {
+  lex: () => number;
+  scanMiss: () => number;
+  markup: () => number;
+}
+
+let SOURCES: Sources | null = null;
+
+/** What the editor has done so far, as counts. Zero before the sources arrive. */
 export function counters(): WorkCounters {
-  return { compiles: LAYOUTS, lex: lexPassCount(), scanMiss: scanMissCount(), markup: markupPassCount() };
+  return {
+    compiles: LAYOUTS,
+    lex: SOURCES?.lex() ?? 0,
+    scanMiss: SOURCES?.scanMiss() ?? 0,
+    markup: SOURCES?.markup() ?? 0,
+  };
 }
 
 /**
@@ -57,6 +79,10 @@ export function counters(): WorkCounters {
  * The whole surface, deliberately: a fence reads it twice and compares, so there
  * is nothing here to keep in step with a product decision.
  */
-export function exposeCounters(): void {
-  (window as unknown as { __ksavCounters?: () => WorkCounters }).__ksavCounters = counters;
+export function exposeCounters(sources: Sources): void {
+  SOURCES = sources;
+  // `globalThis`, not `window`: the same function is registered in the page and
+  // called by `test/counters.test.mjs` under node, where the instrument itself has
+  // to be proved before any fence reads it.
+  (globalThis as unknown as { __ksavCounters?: () => WorkCounters }).__ksavCounters = counters;
 }

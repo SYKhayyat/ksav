@@ -59,6 +59,16 @@ const EXEMPT = [
     why: "The same `Uint8Array` one line later, into `Blob`'s part list — same lib mismatch.",
   },
   {
+    file: "counters.ts",
+    at: "as unknown as { __ksavCounters?: () => WorkCounters }",
+    count: 1,
+    why:
+      "The work counters are hung on `globalThis` so a browser fence can read the " +
+      "page's own copy; no type describes a global this application adds at boot, " +
+      "and the alternative is a `declare global` that claims the property always " +
+      "exists. Read by `test/counters.test.mjs` and `test/rules/incremental.mjs`.",
+  },
+  {
     file: "reconcile.ts",
     at: "as unknown as { children?: ArrayLike<Node> }",
     count: 1,
@@ -116,7 +126,7 @@ const EXEMPT = [
 ];
 
 /** How many `as unknown as` the tree has, as a claim rather than a tally. */
-const TOTAL_CASTS = 12;
+const TOTAL_CASTS = 13;
 
 /** Source with `//` and `/* … *\/` comments removed. */
 function stripped(text) {

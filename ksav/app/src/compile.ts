@@ -7,7 +7,7 @@
 // the two never touch. A render is a convenience; a save is the writer's work.
 
 import { analyze } from "./brackets";
-import { countCompile } from "./counters";
+import { countCompile, exposeCounters } from "./counters";
 import { jobStarted, jobEnded } from "./enginejob";
 import { isPanelOpen } from "./panels";
 import * as commands from "./commands";
@@ -24,8 +24,15 @@ import { docConfig, docConfigFor, settings } from "./settings";
 import * as runtime from "./runtime";
 import { type AssembledSource, type BuildResult, type CompileResult, type DocConfig, type Engine } from "./api";
 import { scanForBackend } from "./scanmemo";
-import { docTextOf } from "./spans";
+import { docTextOf, lexPassCount, scanMissCount } from "./spans";
 import type { Scan as SpanScan } from "./spans";
+import { markupPassCount } from "./plaintext";
+
+// The work counters, registered here because this module already imports both
+// sources of the taller counts and `counters.ts` deliberately imports neither
+// (see its header: the boundary fence counts the modules that import the
+// grammar, and a tally is not a reading of the document).
+exposeCounters({ lex: lexPassCount, scanMiss: scanMissCount, markup: markupPassCount });
 
 /** Called after a compile lands, so the shell can refresh what depends on it. */
 let afterCompile: () => void = () => {};

@@ -163,9 +163,9 @@ const MUTANTS = [
     ],
   },
   {
-    id: "undoable-the-undo-key-is-gone",
+    id: "undoable-the-document-has-no-history",
     fence: "undoable",
-    why: "the editor is built without CodeMirror's history keymap, and the writer's Ctrl+Z reaches nothing — every operation lands and cannot be taken back: #447's silent dead undo, everywhere",
+    why: "every document's state is built without a history: every operation lands, every Ctrl+Z is a silent no-op — #447's dead undo as a property of the editor rather than of one box",
     run: ["node", "test/rules/undoable.mjs"],
     // A rule fence's red is `✗ undoable · …`, not `undoable.test.mjs`.
     red: /✗ undoable · .* · one undo puts the text back exactly/u,
@@ -173,14 +173,14 @@ const MUTANTS = [
     rebuild: "build:wasm",
     steps: [
       {
-        // Measured both ways: with the app's own action (`actionsurface.ts:146`)
-        // replaced by a no-op the fence stayed green, so it is CodeMirror's keymap
-        // that answers Ctrl+Z and the app's binding is the shadowed one (#448).
-        // The filter keeps `historyKeymap` referenced, because `tsc --noEmit` fails
-        // on an unused import and a build that fails is a skipped mutant.
-        replace: "src/editorstate.ts",
-        from: "      ...historyKeymap,",
-        to: "      ...historyKeymap.filter(() => false),",
+        // Two narrower mutants survived, and both are worth writing down: removing
+        // CodeMirror's `historyKeymap` (editorstate.ts:197) and stubbing the app's
+        // undo action (`actionsurface.ts:146`) each left the writer able to undo,
+        // so neither is *the* path a Ctrl+Z takes (#448 lists the duplication).
+        // This mutant removes the thing they both call.
+        replace: "src/runtime.ts",
+        from: "export function historyExtension(): Extension {\n  return history();",
+        to: "export function historyExtension(): Extension {\n  return (void history, []);",
       },
     ],
   },

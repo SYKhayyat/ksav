@@ -163,18 +163,19 @@ const MUTANTS = [
     ],
   },
   {
-    id: "undoable-the-editor-has-no-history",
+    id: "undoable-the-undo-key-is-gone",
     fence: "undoable",
-    why: "the editor is built without a history extension: every edit still lands and every Ctrl+Z is silently a no-op — the shape of #447 arriving everywhere at once",
+    why: "the editor's history is intact and the writer's Ctrl+Z reaches nothing: every operation lands and cannot be taken back — the silent-dead-undo of #447 arriving everywhere",
     run: ["node", "test/rules/undoable.mjs"],
     // A rule fence's red is `✗ undoable · …`, not `undoable.test.mjs`.
     red: /✗ undoable · .* · one undo puts the text back exactly/u,
     needs: ["KSAV_CHROMIUM"],
+    rebuild: "build",
     steps: [
       {
-        replace: "src/runtime.ts",
-        from: "export function historyExtension(): Extension {\n  return history();",
-        to: "export function historyExtension(): Extension {\n  return [];",
+        replace: "src/editorstate.ts",
+        from: "      ...historyKeymap,",
+        to: "      ...[],",
       },
     ],
   },

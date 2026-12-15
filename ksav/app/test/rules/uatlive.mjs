@@ -40,6 +40,8 @@ import { build } from "esbuild";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { judge } from "./expected.mjs";
+import { corpus } from "./corpus.mjs";
+import { readFileSync } from "node:fs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const APP = path.resolve(HERE, "../..");
@@ -59,12 +61,41 @@ const BREAKS = {
 
 /** What a forced break may become in each format, and nothing else. */
 const FORMATS = {
-  text: { fn: "toPlainText", ok: (s) => /^שורה ראשונה *\nשורה שנייה\s*$/u.test(s) },
+  // Plain text has no markup, so it has no escapes either: a backslash in a .txt
+  // is a character the writer did not write, which is UAT 20's whole complaint.
+  text: { fn: "toPlainText", escapes: false, ok: (s) => /^שורה ראשונה *\nשורה שנייה\s*$/u.test(s) },
   // Markdown has a hard break: two spaces or a backslash at the end of the line.
-  markdown: { fn: "toMarkdown", ok: (s) => /^שורה ראשונה(  | ?\\)\nשורה שנייה\s*$/u.test(s) },
+  markdown: { fn: "toMarkdown", escapes: true, ok: (s) => /^שורה ראשונה(  | ?\\)\nשורה שנייה\s*$/u.test(s) },
   // Org's is two backslashes; one is a stray character.
-  org: { fn: "toOrg", ok: (s) => /^שורה ראשונה ?\\\\\nשורה שנייה\s*$/u.test(s) },
+  org: { fn: "toOrg", escapes: true, ok: (s) => /^שורה ראשונה ?\\\\\nשורה שנייה\s*$/u.test(s) },
 };
+
+/**
+ * The writer's constructs, one word inside each, written the way a writer writes
+ * them. What is asked is not each dialect's spelling — that is `exports.mjs`'s
+ * question — but that *no* spelling of a command reaches a file the writer
+ * keeps. A writer who exports a heading and finds `#כותרת1` in their text file
+ * has lost the difference between the document and the markup it is written in.
+ */
+const SHAPES = [
+  { what: "a title", src: "#שער[אלף]\n", words: ["אלף"] },
+  { what: "a heading", src: "#כותרת1[אלף]\n", words: ["אלף"] },
+  { what: "bold", src: "מילה #הדגשה[אלף] מילה\n", words: ["אלף", "מילה"] },
+  { what: "italic", src: "מילה #נטוי[אלף] מילה\n", words: ["אלף"] },
+  { what: "an underline", src: "מילה #קו_תחתון[אלף] מילה\n", words: ["אלף"] },
+  { what: "a note", src: "מילה#הערה[אלף] מילה\n", words: ["אלף"] },
+  { what: "a list", src: "#רשימה(\nפריט[אלף],\nפריט[בית],\n)\n", words: ["אלף", "בית"] },
+  { what: "a quote", src: "#ציטוט[אלף]\n", words: ["אלף"] },
+  { what: "centred text", src: "#מרכז[אלף]\n", words: ["אלף"] },
+  { what: "an escaped #", src: "מילה \\# אלף\n", words: ["אלף"] },
+];
+
+/**
+ * A command name, as it would appear if a dialect forgot to write the construct:
+ * `#` followed by a letter of either alphabet. `# ` is a Markdown heading, and
+ * not confusing the two is the whole reason this is a character class.
+ */
+const COMMAND_NAME = /#[\u0590-\u05FFa-zA-Z]/u;
 
 async function main() {
   const md = await load("src/markdown.ts", "markdown");
@@ -84,6 +115,41 @@ async function main() {
     for (const [format, { fn, ok }] of Object.entries(FORMATS)) {
       const out = fns[fn](src);
       record(`uatlive · 20 · ${format} · a forced break written as ${spelling} leaves no mark`, ok(out), JSON.stringify(out));
+    }
+  }
+
+  // UAT 20 over a population: every construct the writer has, in every text
+  // format the product offers.
+  for (const shape of SHAPES) {
+    for (const [format, { fn, escapes }] of Object.entries(FORMATS)) {
+      const out = fns[fn](shape.src);
+      const missing = shape.words.filter((w) => !out.includes(w));
+      const leaked = COMMAND_NAME.exec(out)?.[0] ?? "";
+      // A backslash is Markdown's and Org's own escape (`\#` renders as `#`); in
+      // a text file there is nothing to escape and it is the writer's character
+      // doubled (#439).
+      const slash = !escapes && out.includes("\\") ? "a backslash" : "";
+      record(
+        `uatlive · 20 · ${format} · ${shape.what} keeps its words and no command name`,
+        missing.length === 0 && !leaked && !slash,
+        [missing.length ? `lost ${missing.join(", ")}` : "", leaked ? `prints ${leaked}` : "", slash]
+          .filter(Boolean)
+          .join("; ") + ` in ${JSON.stringify(out)}`,
+      );
+    }
+  }
+
+  // And over the corpus, which is where a construct nobody thought of lives.
+  for (const doc of corpus()) {
+    const src = org.fromOrg(readFileSync(doc.org, "utf8")).body;
+    for (const [format, { fn }] of Object.entries(FORMATS)) {
+      const out = fns[fn](src);
+      const leaked = COMMAND_NAME.exec(out)?.[0] ?? "";
+      record(
+        `uatlive · 20 · ${format} · ${doc.name} is written without a command name`,
+        out.trim().length > 0 && !leaked,
+        leaked ? `prints ${leaked}` : `the file is empty (${out.length} chars)`,
+      );
     }
   }
 

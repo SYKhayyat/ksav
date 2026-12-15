@@ -754,6 +754,20 @@ export const CHECKS = [
       "The text, Markdown and Org exports were read over the corpus; the HTML and Word exports " +
       "were not, and they dropped every title and centred line (#410).",
   },
+  // The .typ a writer keeps is their document plus one header, and the 528 KB
+  // prelude is the same bytes for every document (TEST-STAGES 6 B, UAT 22).
+  {
+    id: "engine-typfile",
+    group: "latex",
+    tree: "editor",
+    name: "the exported .typ is the document plus a header, not a second prelude",
+    cwd: "app",
+    needs: RELEASE_ENGINE,
+    command: ["node", "test/rules/typfile.mjs"],
+    why:
+      "UAT 22 said the exported typst file is outrageously large; nothing asked what the document's " +
+      "own part of it weighs, so a prelude inlined per export would be invisible.",
+  },
   // Generated documents (#372): one-place mutations of the corpus, asking the
   // engine and the TypeScript scanner to survive shapes no real sefer contains —
   // the half-written note, the bracket with no partner, the heading inside a note.

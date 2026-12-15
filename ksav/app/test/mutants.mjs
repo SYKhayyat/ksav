@@ -143,6 +143,20 @@ const MUTANTS = [
     ],
   },
   {
+    id: "typfile-compact-carries-the-prelude",
+    fence: "typfile",
+    why: "the compact branch of /assemble is taken for nobody, so the 'small' export inlines the 528 KB prelude like the whole one — UAT 22's complaint, back",
+    run: ["node", "test/rules/typfile.mjs", "synth-tiny"],
+    rebuild: "build:engine",
+    steps: [
+      {
+        replace: "engine/src/wire.rs",
+        from: "    let (source, prelude) = if compact {",
+        to: "    let (source, prelude) = if compact && false {",
+      },
+    ],
+  },
+  {
     id: "popups-pane-menu-off-the-window",
     fence: "popups",
     why: "the pane menu is anchored at its button and never clamped, so on the right-hand box it opens past the right edge — a menu that pane never has",

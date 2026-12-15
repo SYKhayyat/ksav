@@ -505,6 +505,11 @@ export const EXPECTED = [
     issue: 388,
     why: "Markdown gets a bare newline, a soft break that renders as a space",
   },
+  {
+    id: "uatlive · 20 · text · an escaped # keeps its words and no command name",
+    issue: 439,
+    why: "interchange.ts:390 copies the source verbatim, so the writer's `\\#` reaches a .txt with its backslash; markdown and org keep theirs on purpose and pass",
+  },
 
   // ---- roundtrip (#366) ----
   //

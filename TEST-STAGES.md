@@ -59,7 +59,7 @@ spelling), not over one hand-made example.
 | 3 showing input | ✓ `browser-showing` | ✓ `browser-drawn` (spellings pass) | ½ `browser-drawn` (#342, #405, #406) | ✓ `browser-survives` (#347) | ✓ `browser-legible`, `browser-firstminute` | ✓ `browser-firstlook` (#343, #344, #345, #348) | ✓ `browser-direction` |
 | 4 controls | ✓ `browser-explore` (exports, menus; #411), `browser-panewalk` (pane menu, UAT 35) | ✓ `browser-doors` (key, menu, palette, button; #429, #430, #431) | ½ firstminute (#349), `browser-reload` (drawer vs settings, #400), `browser-pagesetup` (#408), `latex-marksprint` (B and I against the page; #405, #425, #426) | ✓ `browser-reload` (#400) | ½ `browser-surfaces`, `browser-toggles`, `browser-dialogs` (#399, #401), `browser-covered`; ✓ `browser-popups` (#438) | ½ | ✓ `browser-covered` in English |
 | 5 showing output | ✓ `browser-previewpages` (it compiles) | ✓ `latex-printspellings` (#435) | ✓ `browser-previewpages` (page count), `browser-notepages` (each note's page) | ✓ `browser-previewreload` (#433) | ✓ `browser-scroll` (#402, #403) | ✓ `browser-previewpages` (corpus but biurim-tos, #378) | ✓ `latex-pdfdir` |
-| 6 files | ✓ `editor-generated` (exports, PDF, HTML of broken ksav) | ½ `uatlive` (#388) | ✓ `engine-corpus` | ✓ Org `editor-roundtrip` (#393, #394) | ✓ `latex-linegaps` (#424), engines (heading sizes), `assemble.rs` (UAT 21) | ✓ (PDF), ✓ `editor-exports`, `latex-htmlexport` (HTML, Word; #410) | ✓ `latex-pdfdir`, `latex-htmlexport` |
+| 6 files | ✓ `editor-generated` (exports, PDF, HTML of broken ksav) | ✓ `editor-uatlive` (10 constructs × 3 formats × corpus; #388, #439), `engine-typfile` (the .typ is the document plus a header), `exports.test.mjs` (the Word extension contract) | ✓ `engine-corpus` | ✓ Org `editor-roundtrip` (#393, #394) | ✓ `latex-linegaps` (#424), engines (heading sizes), `assemble.rs` (UAT 21) | ✓ (PDF), ✓ `editor-exports`, `latex-htmlexport` (HTML, Word; #410) | ✓ `latex-pdfdir`, `latex-htmlexport` |
 | 7 keeping | ✓ `browser-keeping` (a killed tab) | ✓ `latex-keptspellings` (#437) | ✓ `browser-panewalk` (each pane in one tab) | ✓ `browser-keeping` (text), `browser-reload` (settings), `browser-arrangement` (window, tabs) | ½ `browser-arrangement` (boxes, splitters), `browser-keeping` (the saved line) | ✓ `browser-keeping` (whole corpus) | ✓ `browser-keeping` (inferred and set by hand) |
 
 ## What fills the gaps, by stage
@@ -435,6 +435,38 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
   first run found #391 (a paragraph that opens with a note becomes a second Org
   definition) and #392 (Org's `\\` imports as printed backslashes). Still to
   come: HTML and Word, which are written in the browser.
+- **B: no spelling of a command reaches the file.** ✓ `editor-uatlive`
+  (`test/rules/uatlive.mjs`), widened on 2026-12-15 from one forced break to a
+  population.
+  - 10 writer constructs (title, heading, bold, italic, underline, note, list,
+    quote, centred text, an escaped `#`) × 3 text formats (text, Markdown, Org):
+    the words are in the file, no `#command` name is, and no backslash is in a
+    file that has nothing to escape.
+  - The same three formats over all 15 corpus documents, from `synth-tiny` to
+    `photography2`: no command name survives into any of them.
+  - 84 checks: 80 pass, 4 expected — #388 (a Typst `\` break leaks into .txt
+    and .org, and Markdown drops the command's break) and #439 (an escaped
+    character keeps its backslash in the text export; Markdown and Org keep
+    theirs on purpose, which is what makes the listing precise).
+  - Mutant: `uatlive-plain-break-marker` (already in `test/mutants.mjs`).
+- **B: the .typ the writer keeps is their document, not the library.** ✓
+  `engine-typfile` (`test/rules/typfile.mjs`). UAT 22, "the exported typst file
+  is outrageously large".
+  - Every corpus document is assembled twice by `POST /assemble`: whole, and
+    compact (#130).
+  - Measured: a whole export is ~530 KB whatever the document, because the
+    prelude is inlined; the compact one is the source plus a **fixed 703-byte
+    header**, with the prelude handed over beside it as a sibling `ksav.typ`.
+  - Rows: the compact body is at most 1 KB over the document; the whole export
+    is larger than the compact one and the prelude is not empty; one prelude,
+    the same bytes, for every document; and the prelude stays under 530,000
+    bytes.
+  - 50 checks, 50 pass.
+  - Mutant: `typfile-compact-carries-the-prelude`.
+- **B: the Word file says what it is.** ✓ `exports.test.mjs`, the contract #131
+  wrote down: a `.doc` name, `application/msword`, and a label naming the
+  extension in both languages. UAT 24 asked for `.docx`; the answer is the
+  contract, not the extension, and it is now fenced rather than remembered.
 - **F: a note that must break.** `synth-long-note.org` has two notes longer than
   a page. Typst builds no real document in which it splits a note (biurim-tos
   does not build, #378), so the engines' break rule had nothing to judge until

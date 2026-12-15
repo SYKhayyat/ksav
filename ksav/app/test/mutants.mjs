@@ -1060,7 +1060,9 @@ for (const m of chosen) {
     continue;
   }
   killed++;
-  console.log(`✓ ${m.id} — ${m.fence}.test.mjs went red`);
+  // Say which red was matched: `m.red` is a rule fence's own id, and calling it
+  // `<fence>.test.mjs` claims a file that had nothing to do with the kill.
+  console.log(`✓ ${m.id} — ${m.red ? `the fence's own red (${m.red.source})` : `${m.fence}.test.mjs went red`}`);
 }
 
 // The restore is checked, not assumed: a file this run added must be gone.

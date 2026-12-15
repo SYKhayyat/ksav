@@ -134,9 +134,15 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
     `cache`, `transport`, `plumbing`, `linter` — and a `model` entry must name the
     issue that moves it. A new module that answers a document question is red on
     the push that adds it, which is the moment the decision is cheap.
-  - 19 of the 42 are `model`. That count and the total are ratchets that may only
+  - 17 of the 42 are `model`. That count and the total are ratchets that may only
     fall; a stale entry is red (a module that stopped reading, or a name that no
     longer exists).
+  - The table is shared with `owners` (one data file, `test/rules/ownership.mjs`), and the two fences
+    check each other: every `model` module must be named by a decision question,
+    every module a question names must exist, and no question may be answered by
+    offset arithmetic. That cross-check is red today — **#446**: seven model
+    modules (3,609 lines: `noteflow`, `notedelete`, `editorcommands`,
+    `tagselect`, `actionsurface`, `table`, `styles`) are named by no question at all.
   - What it does not see, and why that is written down: a module that draws through
     CodeMirror *decorations* rather than the DOM (`narrowing.ts`, `paneview.ts`)
     is a renderer this rule cannot recognise, so those sit inside `owners`

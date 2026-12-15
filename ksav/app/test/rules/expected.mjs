@@ -152,6 +152,12 @@ export const EXPECTED = [
     rotates: true,
     why: "#406's import leaves `1#נטוי[8000s … (1]500`; the `(` takes the `]`, the call has no body, and inBody reads it as half-typed to the end of the document",
   },
+  // ---- undoable.mjs (#447) ----
+  {
+    id: "undoable · a note from the ribbon · undo works where the caret was left, without clicking back",
+    issue: 447,
+    why: "the note button opens a box for the note (noteflow.ts:96-101), panehost.ts:250-256 gives that box a fresh EditorState with an empty history, and paneview.ts:37 mirrors changes into it with addToHistory:false — so Ctrl+Z in the box the writer is typing in does nothing",
+  },
   // ---- owners.mjs (#446) ----
   {
     id: "owners · every module that holds part of the model names a decision that moves it",

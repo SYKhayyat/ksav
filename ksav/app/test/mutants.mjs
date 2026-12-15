@@ -163,6 +163,22 @@ const MUTANTS = [
     ],
   },
   {
+    id: "undoable-the-editor-has-no-history",
+    fence: "undoable",
+    why: "the editor is built without a history extension: every edit still lands and every Ctrl+Z is silently a no-op — the shape of #447 arriving everywhere at once",
+    run: ["node", "test/rules/undoable.mjs"],
+    // A rule fence's red is `✗ undoable · …`, not `undoable.test.mjs`.
+    red: /✗ undoable · .* · one undo puts the text back exactly/u,
+    needs: ["KSAV_CHROMIUM"],
+    steps: [
+      {
+        replace: "src/runtime.ts",
+        from: "export function historyExtension(): Extension {\n  return history();",
+        to: "export function historyExtension(): Extension {\n  return [];",
+      },
+    ],
+  },
+  {
     id: "owners-a-question-names-a-module-that-is-not-there",
     fence: "owners",
     why: "a question names a module nobody can find, so the table has already drifted from the tree it describes — a stale claim in the list that decides what the client owns",

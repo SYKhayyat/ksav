@@ -770,6 +770,19 @@ export const CHECKS = [
   // Typing and previewing stay cheap, asserted as work rather than as time
   // (TEST-STAGES 2 C; the counts are the same on an idle machine and a loaded one).
   {
+    id: "browser-undoable",
+    group: "browser",
+    tree: "editor",
+    name: "one Ctrl+Z takes back one thing the writer did",
+    cwd: "app",
+    needs: WASM_BUNDLE,
+    command: ["node", "test/rules/undoable.mjs"],
+    why:
+      "The undo stack is the difference between a document and one a writer can afford to type " +
+      "into. `undo.test.mjs` proves the hard rule over states; nothing drove the app's own " +
+      "commands and pressed Ctrl+Z where the caret actually is — which is where #447 lives.",
+  },
+  {
     id: "browser-incremental",
     group: "browser",
     tree: "editor",

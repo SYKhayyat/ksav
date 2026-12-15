@@ -57,10 +57,10 @@ spelling), not over one hand-made example.
 | 1 input | ½ `browser-fileactions` (#398) | ✓ `editor-spellings` (Org #396; Word #420, #421, #422) | ✓ `editor-roundtrip` (Org), `editor-wordimport` (Word; #418, #419) | ✓ `editor-roundtrip` (rule 7) | ✓ `browser-typing` (Enter, Ctrl+Enter, brackets, paste, HTML paste) | ✓ corpus | ✓ `keylayout` (letters, digits), `browser-direction` (caret) |
 | 2 understanding | ✓ `editor-generated` | ½ `height_spellings.rs` (heights, the reserve) | ✓ `corpus-scanners`, `boundary` | — | ✓ `browser-diagnostics` (#378) | ✓ | ½ `editor-docdir` (#404; the rule is still TypeScript) |
 | 3 showing input | ✓ `browser-showing` | ✓ `browser-drawn` (spellings pass) | ½ `browser-drawn` (#342, #405, #406) | ✓ `browser-survives` (#347) | ✓ `browser-legible`, `browser-firstminute` | ✓ `browser-firstlook` (#343, #344, #345, #348) | ✓ `browser-direction` |
-| 4 controls | ✓ `browser-explore` (exports, menus; #411) | — | ½ firstminute (#349), `browser-reload` (drawer vs settings, #400), `browser-pagesetup` (#408), `latex-marksprint` (B and I against the page; #405, #425, #426) | ✓ `browser-reload` (#400) | ½ `browser-surfaces`, `browser-toggles`, `browser-dialogs` (#399, #401), `browser-covered` | ½ | ✓ `browser-covered` in English |
+| 4 controls | ✓ `browser-explore` (exports, menus; #411), `browser-panewalk` (pane menu, UAT 35) | — | ½ firstminute (#349), `browser-reload` (drawer vs settings, #400), `browser-pagesetup` (#408), `latex-marksprint` (B and I against the page; #405, #425, #426) | ✓ `browser-reload` (#400) | ½ `browser-surfaces`, `browser-toggles`, `browser-dialogs` (#399, #401), `browser-covered` | ½ | ✓ `browser-covered` in English |
 | 5 showing output | ✓ `browser-previewpages` (it compiles) | — | ✓ `browser-previewpages` (page count), `browser-notepages` (each note's page) | — | ✓ `browser-scroll` (#402, #403) | ✓ `browser-previewpages` (corpus but biurim-tos, #378) | ✓ `latex-pdfdir` |
 | 6 files | ✓ `editor-generated` (exports, PDF, HTML of broken ksav) | ½ `uatlive` (#388) | ✓ `engine-corpus` | ✓ Org `editor-roundtrip` (#393, #394) | ✓ `latex-linegaps` (#424), engines (heading sizes), `assemble.rs` (UAT 21) | ✓ (PDF), ✓ `editor-exports`, `latex-htmlexport` (HTML, Word; #410) | ✓ `latex-pdfdir`, `latex-htmlexport` |
-| 7 keeping | ✓ `browser-keeping` (a killed tab) | — | — | ✓ `browser-keeping` (text), `browser-reload` (settings), `browser-arrangement` (window, tabs) | ½ `browser-arrangement` (boxes, splitters), `browser-keeping` (the saved line) | ✓ `browser-keeping` (whole corpus) | — |
+| 7 keeping | ✓ `browser-keeping` (a killed tab) | — | ✓ `browser-panewalk` (each pane in one tab) | ✓ `browser-keeping` (text), `browser-reload` (settings), `browser-arrangement` (window, tabs) | ½ `browser-arrangement` (boxes, splitters), `browser-keeping` (the saved line) | ✓ `browser-keeping` (whole corpus) | — |
 
 ## What fills the gaps, by stage
 
@@ -300,8 +300,13 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
   and `#פסוק` print italic by style (`_ks_skew`). Pointed text comes one glyph
   cluster to a run, so runs are joined by font, slant and line first.
   81 checks, 78 pass, 3 expected: #425 (kesubah), #426 (sikkum), #405 (photography2). Mutant `marksprint-italic-upright` (`#נטוי` = `body`).
-- Panes and tabs: a random walk of split, swap and move keeps one copy of each
-  document (UAT 35).
+- ✓ Panes and tabs, `browser-panewalk` (`test/rules/panewalk.mjs`, UAT 35):
+  - Two tabs, each with its own document. Then 40 seeded steps through the pane head and its ⋯ menu: split, close, swap, move to an edge, move to a new tab or to an existing one, and a tab click.
+  - After each step: every pane is stored in exactly one tab, and the window draws the active tab's panes.
+  - The strip matches the stored tabs. Splits add one pane, close removes one, swap and edge keep the set.
+  - A pane moved to a tab is added there, and nothing it held is lost. Every source pane shows its tab's own text.
+  - Seeds 1–3: 6 checks, 6 pass. Mutant `panewalk-moved-pane-stays-behind`.
+  - Found on the way: Shift+letter chords sent as `t`+Shift (Caps Lock) run their unshifted twin in the editor (#428).
 
 ### 5. Showing the output
 

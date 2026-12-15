@@ -432,6 +432,16 @@ const MUTANTS = [
     steps: [{ replace: "src/tabs.ts", from: "  active = typeof d.active === \"number\" && d.active >= 0 && d.active < tabs.length ? d.active : 0;", to: "  active = tabs.length - 1;" }],
   },
   {
+    id: "panewalk-moved-pane-stays-behind",
+    fence: "panewalk",
+    why: "A pane moved to another tab is not taken out of the one it left: it is stored in both, the shape of UAT 35's \"brought it with another copy\"",
+    run: ["node", "test/rules/panewalk.mjs"],
+    red: /✗ panewalk · seed \d+ · \d+ steps keep every pane once/u,
+    needs: ["KSAV_CHROMIUM"],
+    rebuild: "build:wasm",
+    steps: [{ replace: "src/tabstrip.ts", from: "  panestate.setPaneTree(without);", to: "  panestate.setPaneTree(panestate.paneTree);" }],
+  },
+  {
     id: "covered-drawer-under-the-panes",
     fence: "covered",
     why: "The drawers lose their layer and open under the editor and the pages: on the window, and no use to a writer (UAT 11's shape, for every drawer at once)",

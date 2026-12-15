@@ -293,6 +293,18 @@ export const CHECKS = [
     command: ["node", "test/rules/arrangement.mjs"],
     why: "browser-reload holds the drawer's settings and browser-keeping the text; nothing asked whether the window's boxes and splitters come back, and previewboot.test.mjs holds only a tree it was given.",
   },
+  // A seeded walk of split, swap, move and close through the pane menu keeps
+  // every pane in one tab and every tab its own document (TEST-STAGES 4 A, 7 C).
+  {
+    id: "browser-panewalk",
+    group: "browser",
+    tree: "editor",
+    name: "a random walk of pane moves keeps every pane once and every tab its document",
+    cwd: "app",
+    needs: WASM_BUNDLE,
+    command: ["node", "test/rules/panewalk.mjs"],
+    why: "UAT 35: a pane moved to a tab arrived twice, or knocked out what the tab showed. browser-arrangement makes one split and one second tab; nothing walked the pane menu.",
+  },
   // The preview follows the caret and the scroll the agreed way, in the running
   // app with a compiled preview (TEST-STAGES 5 E; UAT 1, 32, 33).
   {

@@ -41,6 +41,11 @@ export async function registry() {
 export function chord(key) {
   const parts = key.split(/-(?!$)/);
   const name = { Mod: "Control", Ctrl: "Control", Cmd: "Meta" };
+  // A shifted letter is sent as the capital a keyboard types. Playwright sends
+  // `Shift+t` as key "t" with Shift held — what Caps Lock does — and CodeMirror
+  // reads that as the chord without Shift: Mod-Alt-Shift-t ran Mod-Alt-t.
+  const last = parts.length - 1;
+  if (parts.includes("Shift") && /^[a-z]$/.test(parts[last])) parts[last] = parts[last].toUpperCase();
   return parts.map((p) => name[p] ?? p).join("+");
 }
 

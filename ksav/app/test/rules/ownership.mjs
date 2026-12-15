@@ -1,0 +1,252 @@
+// The two tables the ownership fences share, so that they check each other.
+//
+// `readers.mjs` asks which modules read the document, and `owners.mjs` asks which
+// decisions the client still makes. Both tables are written by hand — that is
+// unavoidable, because a decision's owner is a judgement — and a hand-written table
+// that nothing contradicts drifts: a module classified `model` here can be missing
+// from every question there, or a question can name a module nobody classifies.
+//
+// So the tables live in one place and each fence checks the other's half:
+//
+//   - every module whose classification is `model` is named by some question
+//     (`owners`), because a module that holds part of the model must have a
+//     decision that moves it;
+//   - every module a question names is classified `model` or `render`, because a
+//     question about a decision cannot be answered by plumbing.
+//
+// # Why the classification has categories and not reasons alone
+//
+// `model` — answers a document question. `render` — draws, through CodeMirror's
+// decoration API rather than the DOM, which is why the population rule in
+// `readers.mjs` does not catch it. `cache` — keeps an answer for the view's pace.
+// `transport` — moves text or answers between the wire and the app. `plumbing` —
+// offsets, focus and layout arithmetic. `linter` — a parse finding as a
+// diagnostic range.
+
+export const KINDS = ["model", "render", "cache", "transport", "plumbing", "linter"];
+
+export const CLASSIFIED = {
+  // ---- the model, in the view: each names the issue that moves it ----
+  spans: { kind: "model", issue: 443, why: "the lexer and the whole-document scan" },
+  notes: { kind: "model", issue: 443, why: "the note index" },
+  plaintext: { kind: "model", issue: 442, why: "the words of a range" },
+  numbering: { kind: "model", issue: 442, why: "list numbers and declared counters" },
+  deferred: { kind: "model", issue: 442, why: "which page a deferred note prints on" },
+  marks: { kind: "model", issue: 442, why: "which ranges are notes, headings, emphasis" },
+  interchange: { kind: "model", issue: 442, why: "the walk between the model and a dialect" },
+  lists: { kind: "model", issue: 444, why: "what Enter, Tab and Backspace do in a list" },
+  insert: { kind: "model", issue: 444, why: "what a command or snippet becomes at the caret" },
+  headings: { kind: "model", issue: 444, why: "promote and demote, and the level under the caret" },
+  noteflow: { kind: "model", issue: 444, why: "where a note goes when it is hung, moved or split" },
+  notedelete: { kind: "model", issue: 444, why: "which bytes Backspace takes when it lands on a marker" },
+  // `BUILT_IN` is the command vocabulary — what the palette lists, what a key can
+  // be bound to. The engine has that table (`/commands`), so this one is a second
+  // answer rather than a move (#443).
+  actionsurface: { kind: "model", issue: 443, why: "the command vocabulary, which the core also has" },
+  tagselect: { kind: "model", issue: 442, why: "which tag a caret's word is, and what it may become" },
+  styles: { kind: "model", issue: 442, why: "what a style class means, and which are declared" },
+  editorcommands: { kind: "model", issue: 444, why: "the document commands a key can run" },
+
+  // ---- the wiring, which reads the text and decides nothing ----
+  // ---- renderers that draw through decorations, not DOM ----
+  paneview: { kind: "render", issue: null, why: "the lines of a source box, as CodeMirror decorations" },
+  reviewpanel: { kind: "render", issue: null, why: "the review panel's rows" },
+
+  // ---- and the rest of the wiring ----
+  table: { kind: "model", issue: 444, why: "what a table cell edit means" },
+  panescroll: { kind: "plumbing", issue: null, why: "a source offset as a scroll place" },
+  panestate: { kind: "plumbing", issue: null, why: "the pane tree, its zoom and its focus" },
+  scrollmap: { kind: "plumbing", issue: null, why: "the mapping between a caret and a scroll place" },
+  templates: { kind: "plumbing", issue: null, why: "the template catalogue, read off the engine" },
+  compile: { kind: "plumbing", issue: null, why: "schedules a compile and hands it the text; what it hands over is the writer's settings" },
+  scanmemo: { kind: "cache", issue: null, why: "keeps a scan for the typing path" },
+  runtime: { kind: "transport", issue: null, why: "holds the view and the backend for its callers" },
+  indexmirror: { kind: "transport", issue: null, why: "the client half of the engine's note index: opens the document, sends edits" },
+  transports: { kind: "transport", issue: null, why: "HTTP, the desktop command and the wasm worker" },
+  api: { kind: "transport", issue: null, why: "the types of the wire" },
+  channels: { kind: "transport", issue: null, why: "the wire's channels and their queues" },
+  compartments: { kind: "plumbing", issue: null, why: "editor state slots" },
+  entity: { kind: "plumbing", issue: null, why: "entities to characters" },
+  citation: { kind: "plumbing", issue: null, why: "a citation's reference and its place" },
+  review: { kind: "plumbing", issue: null, why: "an excerpt for the review panel" },
+  panelrows: { kind: "plumbing", issue: null, why: "rows for a panel, from a list another module built" },
+  editorstate: { kind: "plumbing", issue: null, why: "the editor's extensions and its key handlers" },
+  mode: { kind: "plumbing", issue: null, why: "the nikkud mode a caret is in" },
+  lintkit: { kind: "linter", issue: null, why: "a parse finding as a diagnostic" },
+  "bracket-lint": { kind: "linter", issue: 443, why: "unclosed brackets, from the client's own parse" },
+  "apparatus-lint": { kind: "linter", issue: 443, why: "apparatus findings, from the client's own parse" },
+  "numbering-lint": { kind: "linter", issue: 443, why: "numbering findings, from the client's own parse" },
+  "sourcenote-lint": { kind: "linter", issue: 443, why: "source notes, from the client's own parse" },
+};
+
+export const QUESTIONS = [
+  // ---- what the document is ----
+  {
+    id: "markup",
+    question: "what the document's markup is",
+    engine: "scan",
+    view: ["spans.ts (a second lexer, 2,533 lines)"],
+    issue: 443,
+  },
+  {
+    id: "notes",
+    question: "which notes it has, and where each one stands",
+    engine: "notes",
+    view: ["notes.ts (the note index, rebuilt per keystroke)"],
+    issue: 443,
+  },
+  {
+    id: "words",
+    question: "the words a range holds",
+    engine: null,
+    view: ["plaintext.ts:170 countsOf (#373)"],
+    issue: 442,
+  },
+  {
+    id: "headings",
+    question: "where the headings are, in order",
+    engine: null,
+    view: ["ksav-lang.ts:1267 outline"],
+    issue: 442,
+  },
+  {
+    id: "marks",
+    question: "which ranges are notes, headings, emphasis — and of which kind",
+    engine: null,
+    view: ["marks.ts:266 marksIn"],
+    issue: 442,
+  },
+  {
+    id: "narrowing",
+    question: "which note the caret is inside",
+    engine: null,
+    view: ["narrowing.ts:146 notesSpan"],
+    issue: 442,
+  },
+  {
+    id: "direction",
+    question: "which way the prose runs",
+    engine: null,
+    view: ["interchange.ts:227 mostlyHebrew (#404)"],
+    issue: 442,
+  },
+  {
+    id: "numbering",
+    question: "how a numbered list counts",
+    engine: "compile",
+    exposed: false,
+    view: ["numbering.ts:297 sequence"],
+    issue: 442,
+  },
+  {
+    id: "deferred",
+    question: "which page a deferred note prints on",
+    engine: "compile",
+    exposed: false,
+    view: ["deferred.ts:465 jump"],
+    issue: 442,
+  },
+  {
+    id: "pages",
+    question: "the pages it prints, and the text on them",
+    engine: "compile",
+    view: [],
+    issue: null,
+  },
+  {
+    id: "places",
+    question: "where in the pages a source position lands",
+    engine: "places",
+    view: ["preview.ts (the caret's page, computed beside the layout)"],
+    issue: 443,
+  },
+  {
+    id: "formats",
+    question: "what the document is in another format, in and out",
+    engine: null,
+    view: ["interchange.ts, org.ts, docx.ts, markdown.ts (882 code lines)"],
+    issue: 442,
+  },
+
+  // ---- what an edit means ----
+  //
+  // These are already pure functions — `(text, pos) → Edit` — which is a service
+  // signature written in TypeScript. A second GUI would have to write every one
+  // of them again tomorrow, and then the two would disagree about what Enter does
+  // in a note.
+  {
+    id: "edit-list",
+    question: "what Enter, Tab and Backspace do in a list",
+    engine: null,
+    view: ["lists.ts:234 addItem · :286 splitItem · indent · outdent · move · setKind · deleteItem"],
+    issue: 444,
+  },
+  {
+    id: "edit-insert",
+    question: "what a command or snippet becomes at the caret",
+    engine: null,
+    view: ["insert.ts:93 plan · :226 tieredNoteHere · :59 commandOf"],
+    issue: 444,
+  },
+  {
+    id: "edit-brackets",
+    question: "which bracket closes which, and when a closer is refused",
+    engine: null,
+    view: ["brackets.ts:124 enclosingGroups · :186 moveOutTarget · bracket-lint.ts"],
+    issue: 444,
+  },
+  {
+    id: "edit-headings",
+    question: "what promoting or demoting a heading does to its subtree",
+    engine: null,
+    view: ["headings.ts:208 promote · :213 demote · :622 levelUnder"],
+    issue: 444,
+  },
+  {
+    id: "structure",
+    question: "which operation is available at this caret",
+    engine: null,
+    view: ["structure.ts:1056 structureAt"],
+    issue: 444,
+  },
+
+  // ---- what is valid ----
+  {
+    id: "validity",
+    question: "whether a parameter, a height or a page-setup value is acceptable",
+    engine: "compile",
+    exposed: false,
+    view: ["settings.ts, pagefields, styles.ts (refusals computed beside the compile)"],
+    issue: 442,
+  },
+  {
+    id: "diagnostics",
+    question: "what is wrong, where, and in which words",
+    engine: "compile",
+    view: ["bracket-lint.ts (a linter over the client's own parse)"],
+    issue: 443,
+  },
+
+  // ---- the vocabulary and the lexicons ----
+  {
+    id: "vocabulary",
+    question: "what a command is called, in both languages",
+    engine: "commands",
+    view: [],
+    issue: null,
+  },
+  {
+    id: "spelling",
+    question: "whether a word is one the lexicon knows",
+    engine: "spell",
+    view: [],
+    issue: null,
+  },
+  {
+    id: "templates",
+    question: "what a template's document says",
+    engine: "templates",
+    view: [],
+    issue: null,
+  },
+];

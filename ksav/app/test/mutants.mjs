@@ -163,6 +163,20 @@ const MUTANTS = [
     ],
   },
   {
+    id: "owners-a-model-module-nobody-asks-about",
+    fence: "owners",
+    why: "a module is classified model in one table and named by no question in the other — the drift the cross-check exists to catch, and the reason both tables live in ownership.mjs",
+    run: ["node", "test/rules/owners.mjs"],
+    red: /✗ owners · every module that holds part of the model names a decision that moves it/u,
+    steps: [
+      {
+        replace: 'export const CLASSIFIED = {',
+        with: 'export const CLASSIFIED = {\n  probereader: { kind: "model", issue: 1, why: "a document question with no decision named for it" },',
+        file: "test/rules/ownership.mjs",
+      },
+    ],
+  },
+  {
     id: "readers-a-new-reader-arrives",
     fence: "readers",
     why: "a new module reads the document and draws nothing, and nobody classified it — which is the door the model used to arrive through unannounced",

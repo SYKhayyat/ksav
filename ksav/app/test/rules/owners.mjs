@@ -53,6 +53,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { judge } from "./expected.mjs";
+import { CLASSIFIED, QUESTIONS as MODEL } from "./ownership.mjs";
 import { SERVICES } from "../../.tmp-test/services.gen.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -68,177 +69,7 @@ const ENGINE = path.join(HERE, "../../../engine/src");
  * throws the answer away with the pages. `view` is the client code that answers
  * it today — empty is the target.
  */
-const MODEL = [
-  // ---- what the document is ----
-  {
-    id: "markup",
-    question: "what the document's markup is",
-    engine: "scan",
-    view: ["spans.ts (a second lexer, 2,533 lines)"],
-    issue: 443,
-  },
-  {
-    id: "notes",
-    question: "which notes it has, and where each one stands",
-    engine: "notes",
-    view: ["notes.ts (the note index, rebuilt per keystroke)"],
-    issue: 443,
-  },
-  {
-    id: "words",
-    question: "the words a range holds",
-    engine: null,
-    view: ["plaintext.ts:170 countsOf (#373)"],
-    issue: 442,
-  },
-  {
-    id: "headings",
-    question: "where the headings are, in order",
-    engine: null,
-    view: ["ksav-lang.ts:1267 outline"],
-    issue: 442,
-  },
-  {
-    id: "marks",
-    question: "which ranges are notes, headings, emphasis — and of which kind",
-    engine: null,
-    view: ["marks.ts:266 marksIn"],
-    issue: 442,
-  },
-  {
-    id: "narrowing",
-    question: "which note the caret is inside",
-    engine: null,
-    view: ["narrowing.ts:146 notesSpan"],
-    issue: 442,
-  },
-  {
-    id: "direction",
-    question: "which way the prose runs",
-    engine: null,
-    view: ["interchange.ts:227 mostlyHebrew (#404)"],
-    issue: 442,
-  },
-  {
-    id: "numbering",
-    question: "how a numbered list counts",
-    engine: "compile",
-    exposed: false,
-    view: ["numbering.ts:297 sequence"],
-    issue: 442,
-  },
-  {
-    id: "deferred",
-    question: "which page a deferred note prints on",
-    engine: "compile",
-    exposed: false,
-    view: ["deferred.ts:465 jump"],
-    issue: 442,
-  },
-  {
-    id: "pages",
-    question: "the pages it prints, and the text on them",
-    engine: "compile",
-    view: [],
-    issue: null,
-  },
-  {
-    id: "places",
-    question: "where in the pages a source position lands",
-    engine: "places",
-    view: ["preview.ts (the caret's page, computed beside the layout)"],
-    issue: 443,
-  },
-  {
-    id: "formats",
-    question: "what the document is in another format, in and out",
-    engine: null,
-    view: ["interchange.ts, org.ts, docx.ts, markdown.ts (882 code lines)"],
-    issue: 442,
-  },
 
-  // ---- what an edit means ----
-  //
-  // These are already pure functions — `(text, pos) → Edit` — which is a service
-  // signature written in TypeScript. A second GUI would have to write every one
-  // of them again tomorrow, and then the two would disagree about what Enter does
-  // in a note.
-  {
-    id: "edit-list",
-    question: "what Enter, Tab and Backspace do in a list",
-    engine: null,
-    view: ["lists.ts:234 addItem · :286 splitItem · indent · outdent · move · setKind · deleteItem"],
-    issue: 444,
-  },
-  {
-    id: "edit-insert",
-    question: "what a command or snippet becomes at the caret",
-    engine: null,
-    view: ["insert.ts:93 plan · :226 tieredNoteHere · :59 commandOf"],
-    issue: 444,
-  },
-  {
-    id: "edit-brackets",
-    question: "which bracket closes which, and when a closer is refused",
-    engine: null,
-    view: ["brackets.ts:124 enclosingGroups · :186 moveOutTarget · bracket-lint.ts"],
-    issue: 444,
-  },
-  {
-    id: "edit-headings",
-    question: "what promoting or demoting a heading does to its subtree",
-    engine: null,
-    view: ["headings.ts:208 promote · :213 demote · :622 levelUnder"],
-    issue: 444,
-  },
-  {
-    id: "structure",
-    question: "which operation is available at this caret",
-    engine: null,
-    view: ["structure.ts:1056 structureAt"],
-    issue: 444,
-  },
-
-  // ---- what is valid ----
-  {
-    id: "validity",
-    question: "whether a parameter, a height or a page-setup value is acceptable",
-    engine: "compile",
-    exposed: false,
-    view: ["settings.ts, pagefields, styles.ts (refusals computed beside the compile)"],
-    issue: 442,
-  },
-  {
-    id: "diagnostics",
-    question: "what is wrong, where, and in which words",
-    engine: "compile",
-    view: ["bracket-lint.ts (a linter over the client's own parse)"],
-    issue: 443,
-  },
-
-  // ---- the vocabulary and the lexicons ----
-  {
-    id: "vocabulary",
-    question: "what a command is called, in both languages",
-    engine: "commands",
-    view: [],
-    issue: null,
-  },
-  {
-    id: "spelling",
-    question: "whether a word is one the lexicon knows",
-    engine: "spell",
-    view: [],
-    issue: null,
-  },
-  {
-    id: "templates",
-    question: "what a template's document says",
-    engine: "templates",
-    view: [],
-    issue: null,
-  },
-];
 
 /**
  * What the client must keep, and what the core must therefore never carry.
@@ -283,6 +114,52 @@ for (const q of MODEL) {
     "a client implementation with no issue is debt nobody has agreed to",
   );
 }
+
+// ---- the two hand-written tables check each other ----
+//
+// `readers.mjs` classifies every module that reads the document; this file lists
+// every decision the client still makes. Both tables are judgements written by
+// hand (`ownership.mjs`), so neither can be trusted alone: a module can hold part
+// of the model and be named by no question, and a question can name a module
+// nobody classifies. Both are red here, which is what keeps the two populations
+// from drifting apart — the failure mode a hand-written list always has.
+const NAMED = (str) => /\b([a-z0-9-]+)\.ts\b/u.exec(str)?.[1] ?? null;
+const inQuestions = new Set(MODEL.flatMap((q) => q.view.map(NAMED)).filter(Boolean));
+const modelModules = Object.entries(CLASSIFIED)
+  .filter(([, c]) => c.kind === "model")
+  .map(([m]) => m);
+
+const unasked = modelModules.filter((m) => !inQuestions.has(m));
+record(
+  "every module that holds part of the model names a decision that moves it",
+  unasked.length === 0,
+  unasked.length ? `${unasked.join(", ")} — classified model in readers.mjs, named by no question here` : modelModules.join(", "),
+);
+
+// The second and third checks are about **existence and kind**, not classification.
+// A question may name a module `readers.mjs` does not classify — `ksav-lang.ts` is
+// the grammar and answers no document question, `narrowing.ts` and `preview.ts` draw
+// through CodeMirror's decorations rather than the DOM, `settings.ts` is a page — and
+// that is the correct classification for them. What would be wrong is a question
+// naming a module that is not there (a stale claim) or a `plumbing` module (offset
+// arithmetic cannot answer a decision about what a document means).
+const SRC = path.join(HERE, "../../src");
+const present = new Set(
+  readdirSync(SRC, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? readdirSync(path.join(SRC, e.name)) : [e.name])),
+);
+const missing = [...inQuestions].filter((m) => !present.has(`${m}.ts`));
+record(
+  "every module a question names exists",
+  missing.length === 0,
+  missing.length ? `no ${missing.map((m) => `${m}.ts`).join(", ")} in app/src` : `${inQuestions.size} modules named`,
+);
+
+const arithmetic = [...inQuestions].filter((m) => CLASSIFIED[m]?.kind === "plumbing");
+record(
+  "no question is answered by offset arithmetic",
+  arithmetic.length === 0,
+  arithmetic.length ? `${arithmetic.join(", ")} — classified plumbing in readers.mjs` : `${inQuestions.size} modules, none plumbing`,
+);
 
 // ---- the other direction: the core decides data, never looks ----
 //

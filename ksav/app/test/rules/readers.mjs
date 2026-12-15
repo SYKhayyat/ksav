@@ -59,6 +59,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { judge } from "./expected.mjs";
+import { CLASSIFIED, KINDS } from "./ownership.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SRC = path.join(HERE, "../../src");
@@ -66,68 +67,7 @@ const SRC = path.join(HERE, "../../src");
 const READS = /docTextOf|sliceDoc\(|\bscan\(|plainText\(/u;
 const DRAWS = /\bel\(|createElement|classList|innerHTML|append\(/u;
 
-const KINDS = ["model", "render", "cache", "transport", "plumbing", "linter"];
 
-/**
- * Every module that reads the document without drawing, classified.
- *
- * The classification is the cost of a new reader: one line here, one category,
- * and — for `model` — the issue that moves it into the engine. A module that
- * arrives without a line is the fence's red.
- */
-const CLASSIFIED = {
-  // ---- the model, in the view: each names the issue that moves it ----
-  spans: { kind: "model", issue: 443, why: "the lexer and the whole-document scan" },
-  notes: { kind: "model", issue: 443, why: "the note index" },
-  plaintext: { kind: "model", issue: 442, why: "the words of a range" },
-  numbering: { kind: "model", issue: 442, why: "list numbers and declared counters" },
-  deferred: { kind: "model", issue: 442, why: "which page a deferred note prints on" },
-  marks: { kind: "model", issue: 442, why: "which ranges are notes, headings, emphasis" },
-  interchange: { kind: "model", issue: 442, why: "the walk between the model and a dialect" },
-  lists: { kind: "model", issue: 444, why: "what Enter, Tab and Backspace do in a list" },
-  insert: { kind: "model", issue: 444, why: "what a command or snippet becomes at the caret" },
-  headings: { kind: "model", issue: 444, why: "promote and demote, and the level under the caret" },
-  noteflow: { kind: "model", issue: 444, why: "where a note goes when it is hung, moved or split" },
-  notedelete: { kind: "model", issue: 444, why: "which bytes Backspace takes when it lands on a marker" },
-  // `BUILT_IN` is the command vocabulary — what the palette lists, what a key can
-  // be bound to. The engine has that table (`/commands`), so this one is a second
-  // answer rather than a move (#443).
-  actionsurface: { kind: "model", issue: 443, why: "the command vocabulary, which the core also has" },
-  tagselect: { kind: "model", issue: 442, why: "which tag a caret's word is, and what it may become" },
-  styles: { kind: "model", issue: 442, why: "what a style class means, and which are declared" },
-  editorcommands: { kind: "model", issue: 444, why: "the document commands a key can run" },
-
-  // ---- the wiring, which reads the text and decides nothing ----
-  // ---- renderers that draw through decorations, not DOM ----
-  paneview: { kind: "render", issue: null, why: "the lines of a source box, as CodeMirror decorations" },
-  reviewpanel: { kind: "render", issue: null, why: "the review panel's rows" },
-
-  // ---- and the rest of the wiring ----
-  table: { kind: "model", issue: 444, why: "what a table cell edit means" },
-  panescroll: { kind: "plumbing", issue: null, why: "a source offset as a scroll place" },
-  panestate: { kind: "plumbing", issue: null, why: "the pane tree, its zoom and its focus" },
-  scrollmap: { kind: "plumbing", issue: null, why: "the mapping between a caret and a scroll place" },
-  templates: { kind: "plumbing", issue: null, why: "the template catalogue, read off the engine" },
-  compile: { kind: "plumbing", issue: null, why: "schedules a compile and hands it the text; what it hands over is the writer's settings" },
-  scanmemo: { kind: "cache", issue: null, why: "keeps a scan for the typing path" },
-  runtime: { kind: "transport", issue: null, why: "holds the view and the backend for its callers" },
-  indexmirror: { kind: "transport", issue: null, why: "the client half of the engine's note index: opens the document, sends edits" },
-  transports: { kind: "transport", issue: null, why: "HTTP, the desktop command and the wasm worker" },
-  api: { kind: "transport", issue: null, why: "the types of the wire" },
-  channels: { kind: "transport", issue: null, why: "the wire's channels and their queues" },
-  compartments: { kind: "plumbing", issue: null, why: "editor state slots" },
-  entity: { kind: "plumbing", issue: null, why: "entities to characters" },
-  citation: { kind: "plumbing", issue: null, why: "a citation's reference and its place" },
-  review: { kind: "plumbing", issue: null, why: "an excerpt for the review panel" },
-  panelrows: { kind: "plumbing", issue: null, why: "rows for a panel, from a list another module built" },
-  editorstate: { kind: "plumbing", issue: null, why: "the editor's extensions and its key handlers" },
-  mode: { kind: "plumbing", issue: null, why: "the nikkud mode a caret is in" },
-  lintkit: { kind: "linter", issue: null, why: "a parse finding as a diagnostic" },
-  "bracket-lint": { kind: "linter", issue: 443, why: "unclosed brackets, from the client's own parse" },
-  "apparatus-lint": { kind: "linter", issue: 443, why: "apparatus findings, from the client's own parse" },
-  "numbering-lint": { kind: "linter", issue: 443, why: "numbering findings, from the client's own parse" },
-  "sourcenote-lint": { kind: "linter", issue: 443, why: "source notes, from the client's own parse" },
-};
 
 const sources = readdirSync(SRC)
   .filter((f) => f.endsWith(".ts") && !f.startsWith("i18n-"))

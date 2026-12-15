@@ -152,6 +152,12 @@ export const EXPECTED = [
     rotates: true,
     why: "#406's import leaves `1#נטוי[8000s … (1]500`; the `(` takes the `]`, the call has no body, and inBody reads it as half-typed to the end of the document",
   },
+  // ---- owners.mjs (#446) ----
+  {
+    id: "owners · every module that holds part of the model names a decision that moves it",
+    issue: 446,
+    why: "7 of the 17 model modules in readers.mjs are named by no question in ownership.mjs: noteflow, notedelete, editorcommands, tagselect, actionsurface, table, styles (3,609 lines). The two hand-written tables check each other now, and this is what the check found",
+  },
   // ---- engines.mjs (#358) ----
   {
     id: "engines · siach-shai-shabbos-perek-1 · import · no Org syntax is left",

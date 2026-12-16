@@ -45,7 +45,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { judge } from "./expected.mjs";
-import { SERVICES } from "../../.tmp-test/services.gen.mjs";
+import { load } from "../../tools/load.mjs";
 import { browser as launchBrowser } from "../pageserve.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -150,7 +150,15 @@ const ASKED = [
   ).values(),
 ];
 
-/** The engine's services, from the generated list the app itself is built against. */
+/**
+ * The engine's services, from the generated list the app itself is built against.
+ *
+ * Bundled on demand (`tools/load.mjs`) rather than imported from `.tmp-test/`, which
+ * exists only after `test/run.mjs` has been run: in a job that invokes this fence
+ * directly the import threw `ERR_MODULE_NOT_FOUND` and took the whole `latex` job down
+ * (CI, 2026-12-15). A fence has to be runnable on its own.
+ */
+const { SERVICES } = await load("services.gen");
 const HAVE = new Set(SERVICES.map((s) => s.path));
 
 /**

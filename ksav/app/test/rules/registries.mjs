@@ -51,11 +51,18 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { DICTS } from "../../.tmp-test/i18n.mjs";
-import { DEFAULTS } from "../../.tmp-test/settings.mjs";
+import { loadMany } from "../../tools/load.mjs";
 import { judge } from "./expected.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
+
+// Bundled on demand, not imported from `.tmp-test/`: that directory exists only after
+// `test/run.mjs` has built it, and a fence that cannot run on its own takes a CI job
+// down with `ERR_MODULE_NOT_FOUND` before it measures anything (measured 2026-12-15 on
+// `minigui.mjs`; this file had the same import).
+const loaded = await loadMany(["i18n", "settings"]);
+const DICTS = loaded.i18n.DICTS;
+const DEFAULTS = loaded.settings.DEFAULTS;
 const SRC = path.resolve(HERE, "../../src");
 const FILTER = process.argv[2] ?? "";
 

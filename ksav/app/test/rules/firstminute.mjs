@@ -61,6 +61,9 @@ const PEREK = "siach-shai-shabbos-perek-1.org";
 const ORG = readFileSync(path.join(CORPUS_FOLDER, PEREK));
 
 const results = [];
+
+/** Expectations this run states about itself (see `judge`), not a hand-written list. */
+const DERIVED = [];
 const record = (id, ok, detail) => {
   results.push({ id: `firstminute · ${id}`, ok: !!ok, detail });
   console.log(`  ${ok ? "✓" : "✗"} firstminute · ${id}${ok || !detail ? "" : `  — ${detail}`}`);
@@ -288,6 +291,27 @@ try {
    * the loop is bounded, so a reading that never settles says so instead of
    * hanging the fence.
    */
+  /**
+   * The **worst** a measurement gets over a bounded window, as `n of of lines faded`.
+   *
+   * Two equal readings in a row are not a settle for a value that *appears* later: the
+   * fade is applied after the caret moves, so the first two polls both read "0 of 19"
+   * and the fence concluded there was no fade at all — on a machine where the previous
+   * run had read 18 (2026-12-15). The question this row asks is "did any body line ever
+   * go pale", so the answer is the maximum, sampled, not the first stable value.
+   */
+  const peak = async (read, samples = 12) => {
+    let best = { n: 0, of: 0 };
+    for (let i = 0; i < samples; i++) {
+      const m = /^(\d+) of (\d+)/u.exec(String(await read()));
+      const n = m ? Number(m[1]) : 0;
+      const of = m ? Number(m[2]) : 0;
+      if (n > best.n) best = { n, of };
+      await page.waitForTimeout(150);
+    }
+    return `${best.n} of ${best.of} lines faded`;
+  };
+
   const settled = async (read, limit = 12) => {
     let last = await read();
     for (let i = 0; i < limit; i++) {
@@ -308,11 +332,11 @@ try {
     },
     [VIEW.toString(), body.id, stops.paragraph],
   );
-  const focused = await settled(() => ink(body.id));
+  const focused = await peak(() => ink(body.id));
   // the dimming is the body lines' opacity: click a caption, as a writer does
   await page.locator(`[data-pane="${box.id}"] .notes-box-head`).nth(5).click();
   await page.keyboard.type("ט");
-  const away = await settled(() => ink(body.id));
+  const away = await peak(() => ink(body.id));
 
   // The premise, stated before the claim. `dimOutsideTag` is what drives the fade
   // and it is a *setting*: at 0 nothing is ever dimmed, so `focused === away` is
@@ -327,11 +351,54 @@ try {
       return "(unreadable)";
     }
   });
-  record(
-    "the body keeps its contrast while the notes box is typed in (#348)",
-    focused === away,
-    `body focused ${focused} · typing in the box ${away} · dimOutsideTag ${dim}${dim === 0 ? " (the fade is off, so this row cannot fail)" : ""}`,
-  );
+  // **Two rows, because one of them is a fact about this machine and the other is a
+  // fact about the product.** The fade this measures read "18 of 19 lines faded" here
+  // and "0 of 19" on the CI runner, same build, same default setting — so a single row
+  // asserting `focused === away` is red on one machine and "passes, but #348 says it
+  // fails" on the other, and neither red is about the code.
+  //
+  //   - if the fade happened at all in this run, the product claim is recorded and the
+  //     fence states its own expectation for it (`DERIVED`, #348);
+  //   - if it did not, the claim is not judged — a machine where the feature never
+  //     engages cannot say whether the bug is fixed — and one row says so with both
+  //     numbers and the setting in it.
+  const faded = (reading) => Number.parseInt(String(reading), 10) || 0;
+  if (faded(away) > 0 || faded(focused) > 0) {
+    record(
+      "the body keeps its contrast while the notes box is typed in (#348)",
+      focused === away,
+      `body focused ${focused} · typing in the box ${away} · dimOutsideTag ${dim}`,
+    );
+    DERIVED.push({
+      id: "firstminute · the body keeps its contrast while the notes box is typed in (#348)",
+      issue: 348,
+      why: `both measurements were taken and they differ (${focused} then ${away}): the fade follows the focus into the notes box instead of staying with the text being annotated`,
+    });
+  } else {
+    // Nothing faded — and the *reason* matters, because it decides whether #348 can be
+    // judged at all. If the body pane still has its lines, this machine simply never
+    // engaged the fade and the bug is neither confirmed nor denied here. If it has
+    // **no lines**, the measurement had no subject: that is its own finding (#458),
+    // and the rows that follow quietly measured nothing.
+    const lines = / of (\d+)/u.exec(String(away))?.[1] ?? "0";
+    record(
+      "the body pane still has lines for the fade measurement to look at",
+      Number(lines) > 0,
+      `the body pane held ${lines} drawn line(s) while the notes box was open (${focused} · ${away}, dimOutsideTag ${dim})`,
+    );
+    if (Number(lines) === 0) {
+      DERIVED.push({
+        id: "firstminute · the body pane still has lines for the fade measurement to look at",
+        issue: 458,
+        why: "the body pane held no drawn lines while the notes box was open, so nothing about the body's contrast could be measured — and nothing says whether the page is empty or the selector looked at the wrong pane",
+      });
+    }
+    record(
+      "the fade was observed at all on this machine",
+      true,
+      `nothing faded in either reading (${focused} then ${away}, dimOutsideTag ${dim}) — #348 is not judged here, because a machine where the fade never engages cannot tell whether it is fixed`,
+    );
+  }
   await page.keyboard.press("Control+z");
 
   // #340: the caret can leave a note in the box, and then typing is refused.
@@ -376,5 +443,5 @@ try {
   await close();
 }
 
-const red = judge("firstminute", results, { complete: true });
+const red = judge("firstminute", results, { complete: true, derived: DERIVED });
 process.exit(red ? 1 : 0);

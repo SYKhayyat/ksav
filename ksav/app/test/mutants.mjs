@@ -240,7 +240,11 @@ const MUTANTS = [
     red: /✗ owners · the words a range holds · the core answers it/u,
     steps: [
       {
-        replace: "test/rules/owners.mjs",
+        // The questions moved into `test/rules/ownership.mjs` (one table, two fences),
+        // and this mutant kept pointing at the file it used to live in: it reported
+        // "does not exist" and was counted as skipped — a guard that had stopped
+        // guarding, found by the whole gate on 2026-12-15.
+        replace: "test/rules/ownership.mjs",
         from: '    question: "whether a word is one the lexicon knows",\n    engine: "spell",',
         to: '    question: "whether a word is one the lexicon knows",\n    engine: "lexicon",',
       },
@@ -1007,7 +1011,12 @@ function apply(mutant) {
       }
     }
     try {
-      execFileSync(mutant.run[0], mutant.run.slice(1), { cwd: APP, encoding: "utf8", stdio: "pipe" });
+      execFileSync(mutant.run[0], mutant.run.slice(1), {
+        cwd: APP,
+        encoding: "utf8",
+        stdio: "pipe",
+        env: { ...process.env, ...(rotates(mutant) ? { KSAV_POPULATION: "all" } : {}) },
+      });
     } catch (e) {
       red = true;
       output = `${e.stdout ?? ""}${e.stderr ?? ""}`;
@@ -1054,6 +1063,26 @@ function apply(mutant) {
  * own findings `✗ red` — so the pattern is the mutant's to state when the fence is
  * not a `*.test.mjs` file.
  */
+/**
+ * Does this mutant's fence measure a **rotation** of its documents?
+ *
+ * If it does, the mutant has to see the whole population: a row for a document that is
+ * deferred to another rotation cannot be reached, and a mutant that cannot reach its
+ * row is reported as a survivor. `marksprint` "survived" the whole gate on 2026-12-15
+ * for exactly that reason — the italic row it aims at was photography2's, and
+ * photography2 was away.
+ *
+ * Asked of the fence's own source rather than written next to each mutant, so the
+ * answer stays right when a fence starts or stops using `rules/budget.mjs`.
+ */
+function rotates(mutant) {
+  for (const rel of [`test/rules/${mutant.fence}.mjs`, `${mutant.fence}.test.mjs`, `test/rules/${mutant.fence}.test.mjs`]) {
+    const abs = path.join(APP, rel);
+    if (existsSync(abs) && readFileSync(abs, "utf8").includes("budget.mjs")) return true;
+  }
+  return false;
+}
+
 function namesFence(output, mutant) {
   const pattern = mutant.red ?? new RegExp(`✗ ${mutant.fence}\\.test\\.mjs`, "u");
   return pattern.test(output);

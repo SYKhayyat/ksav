@@ -167,6 +167,13 @@ const thrown = [];
  * This is the editor's half of the rule the engine's tests hold with a counted
  * floor (`assert!(checked > 0)`): a check that cannot run must fail, not pass.
  */
+// The suite is a batch job and means to queue: a browser file here can sit behind a
+// gate that is already running on this machine, and giving up after two minutes turns
+// somebody else's build into this suite's failure (measured 2026-12-15, three files:
+// `backstage`, `importui`, `notebox`, all "waited 2 minutes for the heavy lock").
+// `takeHeavy` reads this; the gate sets it for its own children too.
+process.env.KSAV_HEAVY_WAIT_MS ??= String(25 * 60_000);
+
 const silent = [];
 
 for (const f of files) {

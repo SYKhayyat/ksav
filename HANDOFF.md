@@ -4,6 +4,40 @@ The working brief for whoever picks Ksav up next. Read it start to finish before
 touching anything; it is short on purpose and every paragraph is here because
 something went wrong without it.
 
+## Latest — 2026-12-16: the instruments, and what they found
+
+This pass was **not** about features. It built the machinery that finds defects, and
+filed what the machinery found; nothing in `src/` was changed to fix a reported bug.
+
+**What was built** (all in `gate`, 73 checks):
+`test/rules/budget.mjs` (population tiers + rotation + the heavy lock + `loadFactor`),
+`registries.mjs` (settings keys and interface strings walked as populations),
+`readers.mjs` (every module that reads a document, classified), `incremental.mjs` with
+`src/counters.ts` (typing measured as *work*), `undoable.mjs` (one Ctrl+Z per operation),
+`interference.mjs` (two things at once), `ownership.mjs` (the two ownership tables check
+each other), `expected-audit.mjs` (do the issues the suite defers to still exist?), and
+`minigui` deriving its own expected failures from the page's own service calls.
+
+**What it found**, all filed: **#445** (a keystroke re-scans the whole document; six
+characters, six whole-document scans), **#446** (7 model modules, 3,609 lines, named by
+no ownership question), **#447** (Ctrl+Z is dead in the box a note opens), **#448**
+(Mod-z is bound twice), **#450** (`previewSide` is stored, drawn and read by nothing),
+**#451** (six strings no code names), **#452–#454, #456, #458, #459** (needs
+verification), **#449** and **#457** (fences that measured nothing / could not run).
+
+**CI state at the close:** on `1a57ebcf`, **10 of 11 jobs green**, including `latex` and
+`browser engine (browser)` which were red earlier in the day. `browser engine
+(browser-slow)` has not completed in CI: its runs kept being superseded or cancelled.
+The same seven fences pass **locally** on the same tree (`showing`, `diagnostics`,
+`legible`, `covered`, `doors`, `keeping`, `explore`), so the gap is CI evidence, not
+coverage.
+
+**The lesson worth carrying forward:** in this pass the gate caught *the instruments*
+more often than it caught the product — a row deferred to another rotation, a fence
+importing a directory another command builds, a crash counted as fourteen missing
+checks, a pane with no lines, a static `expected.mjs` entry for a machine-dependent
+measurement. When reading a red from these fences, first ask what the fence measured.
+
 ## Latest — 2026-11-30: only `main`
 
 `consolidate/all` merged into `main` as **PR #256**. It carried every branch

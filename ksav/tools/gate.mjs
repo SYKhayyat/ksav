@@ -785,11 +785,17 @@ export const CHECKS = [
   },
   {
     id: "rules-lint",
-    group: "fmt",
+    // The **editor** group, not `fmt`: this needs the app's `node_modules`, and the
+    // formatting job does not install them. In `fmt` it ran `npx eslint`, downloaded
+    // eslint 10, and died on `Cannot find package '@eslint/js'` — a check whose red was
+    // about the job it was in, not about any fence (found by CI on 2026-12-15).
+    // `--no-install`, so a checkout without the packages says that in one line instead
+    // of fetching a different major.
+    group: "editor",
     tree: "editor",
     name: "no fence names a variable nobody declared",
     cwd: "app",
-    command: ["npx", "eslint", "test/rules", "tools"],
+    command: ["npx", "--no-install", "eslint", "test/rules", "tools"],
     why:
       "`node --check` parses a fence and does not resolve a name, so a rule that used a " +
       "variable its own file had renamed parsed clean and threw `ReferenceError: " +

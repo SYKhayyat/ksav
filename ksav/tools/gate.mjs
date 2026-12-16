@@ -798,6 +798,19 @@ export const CHECKS = [
       "of the recommended set is off for these files, on purpose.",
   },
   {
+    id: "browser-interference",
+    group: "browser",
+    tree: "editor",
+    name: "two things at once do not lose the writer's work",
+    cwd: "app",
+    needs: WASM_BUNDLE,
+    command: ["node", "test/rules/interference.mjs"],
+    why:
+      "Every other browser fence waits before it looks, which is exactly what hides a reload " +
+      "during a compile, an undo while the preview is being laid out, and a second window on the " +
+      "same sefer. The undo fence measures one thread of actions; this measures two.",
+  },
+  {
     id: "browser-undoable",
     group: "browser",
     tree: "editor",
@@ -1438,6 +1451,10 @@ function runCheck(check, release, deep = false) {
   // absolute timings a normal run only reports. This is the run that belongs on a
   // schedule or before a release, not on every push.
   if (deep) env.KSAV_POPULATION = "all";
+  // The gate means to queue: two heavy checks in a row are the same machine, and a
+  // fence inside it should wait for its turn rather than give up after a couple of
+  // minutes (see `takeHeavy` in `rules/budget.mjs`).
+  env.KSAV_HEAVY_WAIT_MS = String(25 * 60_000);
   const built = providedByBuild(check.needs);
   if (built) env.PATH = `${path.dirname(built)}${path.delimiter}${env.PATH ?? ""}`;
 

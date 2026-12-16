@@ -214,6 +214,12 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
     is not a setting is reported, a setting with no row is not — `theme`, `lang`
     and the drag-placed panels are drawn by other surfaces).
 
+  - **A deferred row's issue is asked about, on demand.** `node tools/expected-audit.mjs`
+    looks up every issue number `expected.mjs` defers to and says which are open,
+    closed or missing — CI cannot ask (no tracker, no token) and the suite can only see
+    the other half (a row that starts passing). Today: 52 issues, all open, none
+    missing. A **closed** one is the smell: either the fix landed and the row is stale,
+    or the fix did not do what its title said.
   - **A fence that names an undeclared variable is red before it runs.** `node
     --check` parses and resolves nothing, so a rule using a name its own file had
     renamed parsed clean and threw `ReferenceError` minutes into a CI job (two

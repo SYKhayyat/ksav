@@ -227,7 +227,11 @@ export function takeHeavySync({ what = "a rebuild", waitMs = 25 * 60_000, staleM
  * behind a lock nobody will release — a timeout names the lock it waited on,
  * which is a finding, and silence is not.
  */
-export async function takeHeavy({ what = "a heavy check", waitMs = 25 * 60_000, staleMs = 40 * 60_000 } = {}) {
+export async function takeHeavy({ what = "a heavy check", waitMs = Number(process.env.KSAV_HEAVY_WAIT_MS ?? 2 * 60_000), staleMs = 40 * 60_000 } = {}) {
+  // Two minutes, not twenty-five: a person who starts a fence beside a running gate
+  // gets a sentence naming the holder and a turn back, instead of a quarter of an hour
+  // spent not knowing (measured 2026-12-15 — a rule waited 25 minutes and then threw).
+  // The gate itself passes a longer wait, because it *means* to queue.
   const started = Date.now();
   for (;;) {
     try {

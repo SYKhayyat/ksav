@@ -185,6 +185,23 @@ const MUTANTS = [
     ],
   },
   {
+    id: "interference-a-layout-is-never-asked-for",
+    fence: "interference",
+    why: "the debounced layout is skipped entirely, so the page keeps showing the text the writer has already undone — the " +
+      "state `interference` measures as 'a layout is produced for the text left on screen'",
+    run: ["node", "test/rules/interference.mjs"],
+    red: /✗ interference · undo during a compile · a layout is produced for the text left on screen/u,
+    needs: ["KSAV_CHROMIUM"],
+    rebuild: "build:wasm",
+    steps: [
+      {
+        replace: "src/compile.ts",
+        from: "export function scheduleCompile() {\n  clearTimeout(timer);",
+        to: "export function scheduleCompile() {\n  if (timer) return; // mutant: the layout is never asked for again\n  clearTimeout(timer);",
+      },
+    ],
+  },
+  {
     id: "owners-a-question-names-a-module-that-is-not-there",
     fence: "owners",
     why: "a question names a module nobody can find, so the table has already drifted from the tree it describes — a stale claim in the list that decides what the client owns",

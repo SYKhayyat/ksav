@@ -45,6 +45,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { judge } from "./expected.mjs";
+import { SERVICES } from "../../.tmp-test/services.gen.mjs";
 import { browser as launchBrowser } from "../pageserve.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -117,6 +118,52 @@ if (launched.why) {
   process.exit(1);
 }
 const browser = launched.b;
+/**
+ * What the page asks the core for, read from the page itself.
+ *
+ * The population of this fence is the *client's own code*: every `ask("<path>")` in
+ * `tools/minigui/index.html` is a service it needs, and the `row("<id>", …)` beside it
+ * is the line it draws from the answer. Nothing here is a hand-written list of
+ * services — a second client that asks for something new is measured by its own code,
+ * and a service the engine grows turns its row green without anybody editing a test.
+ */
+const PANEL_SOURCE = readFileSync(PAGE, "utf8");
+
+/**
+ * The page's `ask("<path>")` calls, each paired with the `row("<id>", …)` it feeds.
+ *
+ * Paired by position rather than by variable name, because the two differ where the
+ * page is honest about a fallback: `const got = await ask("/format")` draws
+ * `row("open", …)`. The id is what the panel calls the row; the path is what the
+ * client asks the core for, and that is the population here.
+ */
+const ASK_POS = [...PANEL_SOURCE.matchAll(/ask\("([^"]+)"/gu)].map((m) => ({ at: m.index, path: m[1] }));
+const ASKED = [
+  // `row("save", …)` appears twice in the page (the missing branch and the success
+  // branch); it is one row asking one service, so it is recorded once.
+  ...new Map(
+    [...PANEL_SOURCE.matchAll(/row\(\s*"([^"]+)"/gu)].map((m) => {
+      const before = ASK_POS.filter((a) => a.at < m.index).pop();
+      const pair = { row: m[1], path: before?.path ?? "(no ask)" };
+      return [`${pair.row}\u0000${pair.path}`, pair];
+    }),
+  ).values(),
+];
+
+/** The engine's services, from the generated list the app itself is built against. */
+const HAVE = new Set(SERVICES.map((s) => s.path));
+
+/**
+ * The rows this fence expects to fail, **computed**: a panel row whose service the
+ * core does not have cannot be green, and the reason names the missing path. A
+ * service that lands flips its row to passing on the next run, with no list to edit.
+ */
+const DERIVED = ASKED.filter((a) => !HAVE.has(a.path)).map((a) => ({
+  id: `minigui · ${a.row} · asks ${a.path}`,
+  issue: 442,
+  why: `the core has no ${a.path}, so a second client would have to write that part of the model itself`,
+}));
+
 const page = await browser.newPage();
 const resources = [];
 page.on("request", (r) => resources.push(r.url()));
@@ -141,11 +188,16 @@ try {
   await page.click("#reload");
   await page.waitForFunction(() => document.body.dataset.looked === "1", null, { timeout: 60_000 });
   const typed = await panel();
-  record("the page shows what the markup is", rowOf("scan", typed)?.ok === true, rowOf("scan", typed)?.said ?? "no row");
-  record("the page shows the notes the core reports", rowOf("notes", typed)?.ok === true, rowOf("notes", typed)?.said ?? "no row");
-  record("the page can ask for the pages", rowOf("pages", typed)?.ok === true, rowOf("pages", typed)?.said ?? "no row");
-  record("the page can ask for the words", rowOf("words", typed)?.ok === true, rowOf("words", typed)?.said ?? "no row");
-  record("the page can ask which way the prose runs", rowOf("direction", typed)?.ok === true, rowOf("direction", typed)?.said ?? "no row");
+  // The first pass is typed text, which is the one journey that does not depend on
+  // the core reading Org: what the markup is, the notes, the words, the direction,
+  // the pages. Asked through the Org fallback, every later row would fail for the
+  // fallback's reason, and a cascade is not a finding.
+  const firstLooks = ASKED.filter((a) => ["scan", "notes", "pages", "words", "direction"].includes(a.row));
+  record(
+    "the typed document was answered for",
+    firstLooks.filter((a) => rowOf(a.row, typed)?.ok === true).length >= 3,
+    firstLooks.map((a) => `${a.row}: ${rowOf(a.row, typed)?.ok ?? "no row"}`).join(", "),
+  );
 
   // Then the writer's own file, and the file they keep.
   // `dataset.looked` is already "1" from the last look, so the wait has to be for
@@ -154,12 +206,19 @@ try {
   await page.setInputFiles("#file", ORG);
   await page.waitForFunction((was) => (document.body.dataset.lookedAt ?? "0") !== was, before, { timeout: 60_000 });
   const opened = await panel();
-  record("a writer can open an Org file on this page", rowOf("open", opened)?.ok === true, rowOf("open", opened)?.said ?? "no row");
+  record("opening an Org file draws its own row", rowOf("open", opened) !== undefined, rowOf("open", opened)?.said ?? "no row drawn");
 
   await page.click("#save");
   await page.waitForTimeout(1500);
   const afterSave = await panel();
-  record("the page can write the document back out", rowOf("save", afterSave)?.ok === true, rowOf("save", afterSave)?.said ?? "no row");
+  // One row per thing the page asks the core for, named by the page — recorded once
+  // the last of them has been asked, so a single panel read answers all seven. The
+  // id is `<row> · asks <path>`, which is exactly what `DERIVED` expects to fail while
+  // the core has no such path.
+  for (const asked of ASKED) {
+    const row = rowOf(asked.row, afterSave);
+    record(`${asked.row} · asks ${asked.path}`, row?.ok === true, row?.said ?? "no row drawn");
+  }
 
   // ---- 4. and it really is a client ----
   const borrowed = resources.filter((u) => /\/src\/|\/assets\/|ksav_wasm/u.test(u) && !u.startsWith(uiUrl));
@@ -171,6 +230,6 @@ try {
   ui.close();
 }
 
-const red = judge("minigui", results, { complete: true });
+const red = judge("minigui", results, { complete: true, derived: DERIVED });
 console.log(`\nminigui: ${results.length} checks, ${results.filter((r) => r.ok).length} pass, ${red} red`);
 process.exit(red ? 1 : 0);

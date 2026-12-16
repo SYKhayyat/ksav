@@ -94,19 +94,10 @@ export const EXPECTED = [
   },
   // ---- minigui.mjs (#442) ----
   //
-  // A second GUI (`tools/minigui/index.html`) against the wire alone. Its panel
-  // shows what the core answers: markup, notes and pages are green; these four
-  // are the services a second client would have to write the model for.
-  ...[
-    ["the page can ask for the words", "no service returns the words of a range; /words is the proposed contract, plaintext.ts:170 the answer today"],
-    ["the page can ask which way the prose runs", "no service decides the direction; /direction is the proposed contract, interchange.ts:227 the answer today"],
-    ["a writer can open an Org file on this page", "no service converts into ksav; /format is the proposed contract, org.ts the reader today"],
-    ["the page can write the document back out", "no service converts out of ksav; /format (to: markdown) is the proposed contract, markdown.ts the writer today"],
-  ].map(([what, why]) => ({
-    id: `minigui · ${what}`,
-    issue: 442,
-    why,
-  })),
+  // Nothing listed here on purpose: `minigui.mjs` computes its own expectation from
+  // the page's `ask("<path>")` calls and the engine's service list, so a row is
+  // expected to fail exactly while the core lacks the service it asks for. A service
+  // that lands needs no edit here — which is the point of deriving it.
   // ---- previewreload.mjs (#433) ----
   {
     id: "previewreload · every preview is back at the place it was reloaded at",
@@ -157,6 +148,25 @@ export const EXPECTED = [
     id: "undoable · a note from the ribbon · undo works where the caret was left, without clicking back",
     issue: 447,
     why: "the note button opens a box for the note (noteflow.ts:96-101), panehost.ts:250-256 gives that box a fresh EditorState with an empty history, and paneview.ts:37 mirrors changes into it with addToHistory:false — so Ctrl+Z in the box the writer is typing in does nothing",
+  },
+  // ---- interference.mjs (#452, #453: both need verification) ----
+  {
+    id: "interference · undo during a compile · the source goes back exactly",
+    issue: 453,
+    why:
+      "one Ctrl+Z after typing removes the typing *and* the whole-document replacement the fence made " +
+      "first, landing on the stored copy — measured three runs, and the setup is not yet the writer's " +
+      "own route (#453 says what would settle it)",
+  },
+  {
+    id: "interference · a second window · the edit lands in the first window",
+    issue: 452,
+    why: "the same scenario's insert arrived truncated (15 of 33 characters, three runs); in isolation it lands whole, so the measurement is not yet trustworthy enough to call it a bug",
+  },
+  {
+    id: "interference · a second window · a window opened afterwards shows the edit",
+    issue: 452,
+    why: "there is nothing to hand over while the insert is truncated — the same measurement as the row above",
   },
   // ---- registries.mjs (#450, #451) ----
   {
@@ -1118,8 +1128,17 @@ export const EXPECTED = [
  *   entry that matched no result is stale rather than merely not reached
  * @returns {number} the number of reds
  */
-export function judge(runner, results, { complete, deferred = [] }) {
-  const mine = EXPECTED.filter((e) => e.id.startsWith(`${runner} · `));
+export function judge(runner, results, { complete, deferred = [], derived = [] }) {
+  // `derived` is how a rule states its own expectation from a **registry** instead of
+  // from a hand-written list: `minigui` reads the panel it drew and the engine's
+  // service list, and every row whose service the core does not have is expected to
+  // fail because of that — computed on each run. A service that lands flips its row
+  // to passing, and the rule says "passes, but derived says it fails" exactly as a
+  // listed entry would, so nothing is hidden by the derivation.
+  const mine = [
+    ...derived.map((d) => ({ ...d, derived: true })),
+    ...EXPECTED.filter((e) => e.id.startsWith(`${runner} · `) && !derived.some((d) => d.id === e.id)),
+  ];
   const byId = new Map(mine.map((e) => [e.id, e]));
   let red = 0,
     passed = 0,
@@ -1130,7 +1149,7 @@ export function judge(runner, results, { complete, deferred = [] }) {
     if (r.ok && !known) passed++;
     else if (!r.ok && known) {
       xfail++;
-      console.log(`  ~ ${r.id}   expected, #${known.issue}${detail}`);
+      console.log(`  ~ ${r.id}   expected${known.derived ? " (from the registry)" : ""}, #${known.issue}${detail}`);
     } else if (!r.ok) {
       red++;
       console.log(`  ✗ ${r.id}${detail}\n      a new break: file an issue and list it in test/rules/expected.mjs`);

@@ -55,6 +55,7 @@ import path from "node:path";
 import { judge } from "./expected.mjs";
 import { CORPUS_FOLDER } from "./corpus.mjs";
 import { openApp } from "../pageserve.mjs";
+import { loadFactor } from "./window.mjs";
 
 const PEREK = "siach-shai-shabbos-perek-1.org";
 const ORG = readFileSync(path.join(CORPUS_FOLDER, PEREK));
@@ -105,6 +106,14 @@ const { page, close } = app;
 const errors = [];
 page.on("pageerror", (e) => errors.push(String(e.message ?? e).split("\n")[0]));
 await page.setViewportSize({ width: 1440, height: 900 });
+
+// **Every locator action waits a multiple of the machine's measured load.** Playwright's
+// default is 30 s of wall clock, which is a threshold on how busy the box is: this
+// fence timed out on its first click in a gate run beside two other browser jobs
+// (2026-12-15), and one crash then read as fourteen missing checks (#455).
+const load = await loadFactor(page);
+page.setDefaultTimeout(Math.round(30_000 * load));
+record("the machine's load was measured", load >= 1, `load factor ${load.toFixed(2)}`);
 
 try {
   // ---- 1. the import, through the menu ----

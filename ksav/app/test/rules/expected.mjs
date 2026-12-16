@@ -1163,6 +1163,21 @@ export function judge(runner, results, { complete, deferred = [], derived = [] }
   }
   if (complete) {
     const seen = new Set(results.map((r) => r.id));
+    // A fence that recorded **none** of its listed checks did not get that far: it
+    // threw, or its browser never came up. Saying "listed for #341, but no rule has
+    // this id any more" fourteen times is fourteen lies about why — measured on
+    // 2026-12-15, when `firstminute`'s walk timed out under load and the judge turned
+    // one crash into fifteen reds. One row, and it says what happened.
+    const mineSeen = mine.filter((e) => seen.has(e.id)).length;
+    if (mineSeen === 0 && mine.length > 0) {
+      red++;
+      console.log(
+        `  ✗ ${runner} recorded none of its ${mine.length} listed checks — the fence did not get through\n` +
+          `      a run that throws records what it managed and nothing else; read the failure above this line`,
+      );
+      console.log(`${red ? "✗" : "✓"} ${runner}: ${passed} passed, ${xfail} expected (known issues), ${red} red`);
+      return red;
+    }
     // A listed check can be **absent** for one honest reason: its document is on
     // another rotation (`budget.mjs`), because a push measures the heavy documents
     // a quarter at a time. The rule says which those are — it records a population

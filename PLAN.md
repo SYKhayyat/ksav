@@ -22,6 +22,11 @@ archived verbatim in `decisions/2026-11-15-the-plan-before-the-milestones.md`.
 Targets: NixOS and Windows for the owner, then generic Linux and Windows for
 everyone else. Linux packaging stays distro-neutral, with no Nix-only paths.
 
+**The open-issue queue is [`ISSUE-CLUSTERS.md`](ISSUE-CLUSTERS.md).** Every open
+issue sits in exactly one cluster there, in the order clusters are worked, and
+each cluster is a GitHub label (`cluster/<id>`). The milestones below are the
+long-range phases; that page is what is actually next.
+
 ---
 
 ## Debt — always first

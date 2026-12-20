@@ -101,11 +101,6 @@ export const EXPECTED = [
   // ---- previewreload.mjs (#433) ----
   // ---- doors.mjs (#430, #431) ----
   // ---- linegaps.mjs (#424) ----
-  ...["article", "article-en"].map((t) => ({
-    id: `linegaps · template ${t} · no line collides with the one above`,
-    issue: 424,
-    why: "#גופי_הערות is a block with spacing: 0pt, so the closing #מקור line is set 6.7pt under the last body line",
-  })),
   // ---- marksprint.mjs (#425) ----
   {
     id: "marksprint · template kesubah · every bold word prints bold",
@@ -244,11 +239,6 @@ export const EXPECTED = [
     why: "the table and the Typst-source refusals: this document cannot be printed by this writer at all",
   },
   {
-    id: "engines · photography2 · typst · each heading level has its own size, above the body\'s",
-    issue: 381,
-    why: "the reference itself: levels 3-6 are set at the level-2 size, and level 3 larger than level 2 on photography2",
-  },
-  {
     id: "engines · shas-2-tables · context · builds",
     issue: 380,
     why: "the table and the Typst-source refusals: this document cannot be printed by this writer at all",
@@ -272,11 +262,6 @@ export const EXPECTED = [
     id: "engines · sikkum-basar-chalav · latex · every glyph is in its font",
     issue: 355,
     why: "notes imported from Org begin with U+200F, which the font lacks",
-  },
-  {
-    id: "engines · sikkum-basar-chalav · typst · each heading level has its own size, above the body\'s",
-    issue: 381,
-    why: "the reference itself: levels 3-6 are set at the level-2 size, and level 3 larger than level 2 on photography2",
   },
   {
     id: "engines · synth-deep-headings · context · builds",

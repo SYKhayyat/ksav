@@ -551,3 +551,25 @@ fn section_scoped_endnotes_still_scope_when_the_bodies_are_deferred() {
         "chapter ב's note is not in chapter ב"
     );
 }
+
+#[test]
+fn a_note_bodies_block_leaves_the_paragraph_spacing_alone() {
+    // #424: the zero-height wrapper's `spacing: 0pt` replaced the paragraph
+    // spacing on both sides, so the line after `#גופי_הערות` touched the line
+    // before it. Its neighbours must print at the same distance as without it.
+    let gap = |src: &str| {
+        let runs = render(src);
+        let lines = visual_lines(&runs);
+        let first = line_with(&lines, "שורה ראשונה").y;
+        let last = line_with(&lines, "פסקה אחרונה").y;
+        last - first
+    };
+    let plain = gap("שורה ראשונה#הערה[הערה.]\n\nפסקה אחרונה.\n");
+    let deferred = gap(
+        "שורה ראשונה#הערה_בשם(\"x\").\n\n#גופי_הערות[\n#גוף_הערה(\"x\")[גוף ההערה.]\n]\n\nפסקה אחרונה.\n",
+    );
+    assert!(
+        (plain - deferred).abs() <= 1.0,
+        "the note-bodies block changed the paragraph gap: {plain:.1} → {deferred:.1}"
+    );
+}

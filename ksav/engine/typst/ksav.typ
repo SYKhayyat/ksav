@@ -9337,8 +9337,11 @@
 // גופי_הערות[...] — an optional wrapper for the block of definitions at the end
 // of the document. It renders its contents in a zero-height context so that a
 // long run of definitions can never push a stray blank page, and it gives the
-// editor one canonical place to file a new body.
-#let גופי_הערות(body) = block(height: 0pt, spacing: 0pt, body)
+// editor one canonical place to file a new body. `spacing: 0pt` used to zero
+// the paragraph spacing on both sides too, so the line after the block touched
+// the line before it (#424); a `place`d zero-height block takes no room in the
+// flow and leaves its neighbours' spacing alone.
+#let גופי_הערות(body) = place(block(height: 0pt, body))
 #let note_body = _en(גוף_הערה)
 #let note_named = _en(הערה_בשם)
 #let note_bodies = גופי_הערות

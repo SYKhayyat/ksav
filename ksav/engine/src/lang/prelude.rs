@@ -21,7 +21,8 @@
 
 use crate::escape;
 use crate::geometry::{
-    auto_notes_region_cm_sheet, length_cm, paper_width_cm_typst, sheet_height_cm,
+    auto_notes_region_cm_sheet, length_cm, paper_height_cm_typst, paper_width_cm_typst,
+    sheet_height_cm,
 };
 use crate::{
     effective_lang, sanitize_head_align, sanitize_text_align, sefarim, typst_paper, DocConfig,
@@ -200,7 +201,7 @@ pub(crate) fn show_rule_with(body: &str, cfg: &DocConfig, band_of: Option<&str>)
         "#show: מסמך.with(\
          גופן: {font}, גודל: {size}pt, שוליים: {margin}cm, כיוון: {dir}, שפה: {lang}, \
          מספור: {numbering}, מספור_עברי: {hebrew_num}, נייר: {paper}, \
-         נייר_רוחב: {paper_w}, \
+         נייר_רוחב: {paper_w}, נייר_גובה: {paper_h}, \
          רוחב_עמוד: {page_w}, גובה_עמוד: {page_h}, \
          כותרת_עליונה: {header}, כותרת_תחתונה: {footer}, \
          שוליים_עליון: {m_top}, שוליים_תחתון: {m_bot}, \
@@ -247,6 +248,7 @@ pub(crate) fn show_rule_with(body: &str, cfg: &DocConfig, band_of: Option<&str>)
         },
         paper = typst_str(&typst_paper(&cfg.paper)),
         paper_w = paper_width_cm_typst(&cfg.paper),
+        paper_h = paper_height_cm_typst(&cfg.paper),
         header = typst_str_or_none(&cfg.header),
         footer = typst_str_or_none(&cfg.footer),
         // One parameter carrying both readings of one control: `true`/`false`
@@ -451,7 +453,7 @@ pub(crate) const MASMER_NAMES: [&str; 2] = ["מסמך", "masmer"];
 /// because the fallback is the bug.
 pub(crate) fn find_writer_masmer(body: &str) -> Option<WriterMasmer> {
     use typst::syntax::{LinkedNode, SyntaxKind};
-    fn walk(node: &LinkedNode) -> Option<WriterMasmer> {
+    fn walk(node: &LinkedNode, body: &str) -> Option<WriterMasmer> {
         if node.kind() == SyntaxKind::FuncCall {
             let mut kids = node.children().filter(|c| !c.kind().is_trivia());
             if let Some(head) = kids.next() {
@@ -499,9 +501,19 @@ pub(crate) fn find_writer_masmer(body: &str) -> Option<WriterMasmer> {
                                 // recognised, which is what stops `inject` from
                                 // writing a second copy of it.
                                 let value = parts.get(2);
+                                // The value's text is the source it spans — not
+                                // `leaf_text`, which is empty for an inner node
+                                // and `5cm + 5cm` is a `Binary` node: the reserve
+                                // came back "" and `inject` then wrote a second
+                                // `אזור_הערות` ahead of the writer's own, a
+                                // duplicate argument the writer never wrote (#390).
                                 let text = value
-                                    .map(|v| v.get().leaf_text().to_string())
-                                    .unwrap_or_default();
+                                    .and_then(|v| {
+                                        let r = v.range();
+                                        body.get(r.start..r.end)
+                                    })
+                                    .unwrap_or_default()
+                                    .to_string();
                                 // **`range()`, not `offset() + leaf_text().len()`.**
                                 // A value is a `Measure`, `Ratio` or `Decimal`
                                 // — inner nodes with several children — and
@@ -543,10 +555,10 @@ pub(crate) fn find_writer_masmer(body: &str) -> Option<WriterMasmer> {
                 }
             }
         }
-        node.children().find_map(|c| walk(&c))
+        node.children().find_map(|c| walk(&c, body))
     }
     let root = typst::syntax::parse(body);
-    walk(&LinkedNode::new(&root))
+    walk(&LinkedNode::new(&root), body)
 }
 
 /// The reserve a writer fixed *inline* in the body — `#מסמך(אזור_הערות:

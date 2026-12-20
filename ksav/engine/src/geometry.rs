@@ -51,16 +51,35 @@ use crate::{
 /// meet here; change one, change both.
 pub(crate) const DEFAULT_LINE_CM: f64 = 12.0 * (1.0 + 0.75) * 2.54 / 72.0;
 
+/// One em of the shipped default text size, in cm — 12pt, the same default the
+/// prelude's `to-absolute()` resolves an `em` against.
+pub(crate) const DEFAULT_SIZE_PT: f64 = 12.0;
+
+/// 12pt in centimetres.
+const DEFAULT_EM_CM: f64 = DEFAULT_SIZE_PT * 2.54 / 72.0;
+
 pub(crate) fn length_cm(s: &str, page_h_cm: Option<f64>) -> Option<f64> {
     let s = s.trim();
     if let Some(n) = s.strip_suffix('%') {
         let h = page_h_cm?;
         return n.trim().parse::<f64>().ok().map(|v| v / 100.0 * h);
     }
-    // A count of lines, in either spelling — resolved against the same
-    // default line the drawn slot falls back to, so the reserve the Rust
-    // side takes off the margin and the block Typst draws agree.
-    for name in ["שורות", "lines"] {
+    // A sum of lengths, `5cm + 5mm` (#389): every part has to read, or the whole
+    // is unknown — a sum half-read would reserve less than the writer asked for.
+    if let Some((a, b)) = s.split_once('+') {
+        let (a, b) = (a.trim(), b.trim());
+        if !a.is_empty() && !b.is_empty() {
+            return match (length_cm(a, page_h_cm), length_cm(b, page_h_cm)) {
+                (Some(x), Some(y)) => Some(x + y),
+                _ => None,
+            };
+        }
+    }
+    // A count of lines, in every spelling the prelude binds (`שורות`, `lines_of`
+    // and `lines`) — resolved against the same default line the drawn slot falls
+    // back to, so the reserve the Rust side takes off the margin and the block
+    // Typst draws agree (#338).
+    for name in ["שורות", "lines_of", "lines"] {
         if let Some(rest) = s.strip_prefix(name) {
             let inner = rest.trim().strip_prefix('(')?;
             let n = inner.trim_end_matches(')').trim().parse::<f64>().ok()?;
@@ -72,9 +91,25 @@ pub(crate) fn length_cm(s: &str, page_h_cm: Option<f64>) -> Option<f64> {
         ("mm", 10.0),
         ("pt", 72.0 / 2.54),
         ("in", 1.0 / 2.54),
+        ("em", 1.0 / DEFAULT_EM_CM),
     ] {
         if let Some(n) = s.strip_suffix(unit) {
             return n.trim().parse::<f64>().ok().map(|v| v / per_cm);
+        }
+    }
+    None
+}
+
+/// The index of the `)` that closes a `(` whose inside is `s` — counting
+/// nesting, so `שורות(4), 5cm` is cut at the list's own `)` (#423).
+fn closing_paren(s: &str) -> Option<usize> {
+    let mut open = 0usize;
+    for (i, c) in s.char_indices() {
+        match c {
+            '(' => open += 1,
+            ')' if open == 0 => return Some(i),
+            ')' => open -= 1,
+            _ => {}
         }
     }
     None
@@ -136,6 +171,14 @@ pub(crate) fn sheet_cm_of(cfg: &DocConfig) -> (f64, f64) {
 pub fn paper_width_cm_typst(paper: &str) -> String {
     let w = paper_cm_of(paper).map(|(w, _)| w).unwrap_or(21.0);
     format!("{w}cm")
+}
+
+/// The named paper's height as Typst source, the twin of
+/// [`paper_width_cm_typst`]: a `%` reserve is a share of the sheet, and the
+/// prelude needs the sheet before the page is set (#390).
+pub fn paper_height_cm_typst(paper: &str) -> String {
+    let h = paper_cm_of(paper).map(|(_, h)| h).unwrap_or(29.7);
+    format!("{h}cm")
 }
 
 /// The named paper's dimensions as a CSS `size` value, for the Word export.
@@ -618,7 +661,7 @@ pub(crate) fn declared_region_cm(
                 let Some(open) = after.strip_prefix('(') else {
                     continue;
                 };
-                let Some(close) = open.find(')') else {
+                let Some(close) = closing_paren(open) else {
                     continue;
                 };
                 let items: Vec<&str> = open[..close]

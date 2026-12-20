@@ -16,6 +16,7 @@
  * and a call counts only when the caret is inside one of its bodies.
  */
 
+import { opensNoteBody } from "./note-commands";
 import { type Scan, inBody } from "./spans";
 
 /** One wrapper the caret is inside: its name as written, and its argument text. */
@@ -52,7 +53,15 @@ export function wrappersIn(scan: Scan, pos: number): Wrapper[] {
   // `scan.nodes` is in document order, so the innermost holder is the last one —
   // which is the answer the surfaces want first, and the boxes below want the
   // nearest `#גופן_שונה`.
-  return out.reverse();
+  out.reverse();
+  // **A note's body is set at page level, not where its call sits** (#426): the
+  // prelude sets a footnote entry on the page, so `#הדגשה[… #הערה[…]]` prints
+  // the note's text regular. Stop at the innermost out-of-flow command, keeping
+  // it and dropping every wrapper outside it — the text inside `#הערה` is not
+  // inside the bold. The set comes from `note-commands.ts`, the one list of what
+  // opens a note body, rather than a second list here.
+  const out_of_flow = out.findIndex((w) => opensNoteBody(w.name));
+  return out_of_flow === -1 ? out : out.slice(0, out_of_flow + 1);
 }
 
 /** The first quoted string in an argument list: `"David Libre"` → `David Libre`. */

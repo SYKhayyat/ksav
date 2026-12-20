@@ -15,8 +15,10 @@ import type { Lang } from "./i18n";
 import { budgetFromSettings } from "./compiletime";
 import { readShell, SHELL_DEFAULTS, type ShellSettings } from "./shellsettings";
 
-export type Layout = "two" | "page" | "source";
-export type PreviewSide = "left" | "right" | "top" | "bottom";
+// `Layout` and `PreviewSide` are gone (#434, #450): the pane tree owns how the
+// window is divided, and `pageView` is the one thing `Layout` still meant. A
+// reader of `DEFAULTS` who saw `layout: "two"` believed a fresh window opened
+// source + preview, and it opens the source alone.
 
 // **This no longer extends `DocConfig`,** and that is the fix rather than a
 // tidy-up.
@@ -52,9 +54,6 @@ export interface Settings {
    */
   newDocument?: PageSetup;
   theme: "light" | "dark";
-  layout: Layout;
-  previewSide?: PreviewSide; // which side the preview sits on in split view
-  previewFrac?: number; // fraction of the split given to the preview (0–1)
   /**
    * The window's arrangement: a tree of panes (`panes.ts`).
    *
@@ -681,9 +680,6 @@ export const DEFAULTS: Settings = {
   // document looks like, and the shipped defaults answer for them.
   lang: "he",
   theme: "light",
-  layout: "two",
-  previewSide: "left",
-  previewFrac: 0.5,
   zoom: 1,
   sourceZoom: 1,
   fitWidth: true,
@@ -914,7 +910,17 @@ export function loadSettings(): Settings {
 
   loadFailure = null;
   const s = { ...DEFAULTS, ...raw } as Settings & Record<string, unknown>;
-  if ((s.layout as string) === "one") s.layout = "source"; // migrate old value
+  // `layout` is retired (#434): the pane tree divides the window and `pageView`
+  // is the one thing the old value could still mean. A blob that said `"page"`
+  // and has no `pageView` of its own keeps that answer once; `"one"` was already
+  // rewritten to `"source"` by an earlier build, so it means nothing now. The
+  // field is dropped rather than carried forever. `previewSide` and `previewFrac`
+  // went with it (#450): the tree keeps each split's own fraction, and no code
+  // read the side.
+  if (s.pageView === undefined && raw.layout === "page") s.pageView = true;
+  delete s.layout;
+  delete s.previewSide;
+  delete s.previewFrac;
 
   // A settings blob written before page setup stopped living here has the
   // thirty page fields at its top level. They meant *what a new document

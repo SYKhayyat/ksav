@@ -22,10 +22,9 @@ import { EditorSelection, EditorState, Prec, Compartment } from "@codemirror/sta
 import { EditorView, keymap, drawSelection, highlightActiveLine } from "@codemirror/view";
 import type { KeyBinding } from "@codemirror/view";
 import type { Extension } from "@codemirror/state";
-import { bracketMatching, foldGutter, foldKeymap } from "@codemirror/language";
-import { closeBrackets, closeBracketsKeymap, completionKeymap } from "@codemirror/autocomplete";
-import { defaultKeymap, historyKeymap, indentWithTab } from "@codemirror/commands";
-import { search, searchKeymap } from "@codemirror/search";
+import { bracketMatching, foldGutter } from "@codemirror/language";
+import { closeBrackets } from "@codemirror/autocomplete";
+import { search } from "@codemirror/search";
 
 import * as hiding from "./hiding";
 import * as spell from "./spell";
@@ -40,6 +39,8 @@ import {
   buildShortcutKeymap,
   dirCompartment,
   editorTheme,
+  builtinsCompartment,
+  builtinKeymaps,
   pairCompartment,
   pairExtension,
   phraseCompartment,
@@ -57,7 +58,6 @@ import { errorLineDecorations, errorLines } from "./errorlines";
 import { focusCompartment, focusExtension } from "./focus";
 import { t, tf } from "./i18n";
 import { DEFAULT_INDENT, indentView } from "./indent";
-import { snippetTab } from "./insert";
 import { isPlainClick } from "./jump";
 import { hintFor } from "./keyhint";
 import { ksavFold, ksavFolding, ksavHighlighter } from "./ksav-lang";
@@ -191,16 +191,9 @@ export function buildExtensions(writer: boolean, deps: StateDeps): Extension[] {
     // fall through untouched everywhere else, so Enter is still Enter in
     // ordinary prose.
     structureCompartment.of(Prec.high(keymap.of(deps.structureKeymap()))),
-    keymap.of([
-      ...closeBracketsKeymap,
-      ...defaultKeymap,
-      ...historyKeymap,
-      ...searchKeymap,
-      ...completionKeymap,
-      ...foldKeymap,
-      snippetTab,
-      indentWithTab,
-    ]),
+    // The built-ins in a compartment of their own, filtered to the chords ksav
+    // does not claim (#430): see `builtinKeymaps`.
+    builtinsCompartment.of(keymap.of(builtinKeymaps())),
     EditorView.lineWrapping,
     ksavHighlighter,
     ksavFold,

@@ -110,16 +110,6 @@ export const EXPECTED = [
     issue: 429,
     why: "stepZoom asks surfaceOf(view.hasFocus); a menu click takes focus off the editor, so the row zooms the preview, which is not on screen",
   })),
-  ...["its menu row", "the command list"].map((door) => ({
-    id: `doors · moveOutOfBracket · ${door} does what its key does`,
-    issue: 430,
-    why: "outside a bracket the action returns false and Mod-] falls through to CodeMirror's indentMore, so only the key indents the line",
-  })),
-  {
-    id: "doors · tieredNote · its menu row is greyed out, and its key does nothing either",
-    issue: 431,
-    why: "shellmenu.ts's whyNot greys the row outside a note; the action has no such rule, so the key inserts a tier-1 note",
-  },
   // ---- linegaps.mjs (#424) ----
   ...["article", "article-en"].map((t) => ({
     id: `linegaps · template ${t} · no line collides with the one above`,
@@ -131,11 +121,6 @@ export const EXPECTED = [
     id: "marksprint · template kesubah · every bold word prints bold",
     issue: 425,
     why: "Typst puts a mark glyph set off the baseline in its own text object without ActualText, so בן, בת, והכל read back with the cluster doubled",
-  },
-  {
-    id: "marksprint · sikkum-basar-chalav · every bold word prints bold",
-    issue: 426,
-    why: "a #הערה inside #הדגשה prints regular in the footnote, and wrappersIn (which the ribbon and this check read) counts the bold around it",
   },
   {
     id: "marksprint · photography2 · every italic word prints italic",
@@ -167,21 +152,6 @@ export const EXPECTED = [
     id: "interference · a second window · a window opened afterwards shows the edit",
     issue: 452,
     why: "there is nothing to hand over while the insert is truncated — the same measurement as the row above",
-  },
-  // ---- registries.mjs (#450, #451) ----
-  {
-    id: "registries · every setting is read by something other than the drawer that draws it",
-    issue: 450,
-    why:
-      "settings.previewSide is in the type, in DEFAULTS at 685 and drawn in the drawer, and " +
-      "nothing reads it — the only other mentions are a comment and an aria-label (#434's class)",
-  },
-  {
-    id: "registries · every interface string is named somewhere in the code",
-    issue: 451,
-    why:
-      "foldLede, noErrors, onePanel, rcNarrow, tableMenu and twoPanel appear nowhere in src/ in " +
-      "either language: no call site can reach them, literal or assembled",
   },
   // ---- owners.mjs (#446) ----
   {
@@ -610,21 +580,6 @@ export const EXPECTED = [
   //
   // UAT.org's complaints asked again of today's code, spelled the way the writer
   // met them. #129 closed UAT 20 for the command spelling only.
-  {
-    id: "uatlive · 20 · text · a forced break written as the Typst backslash leaves no mark",
-    issue: 388,
-    why: "the export walker knows only #מעבר_שורה, so Typst's \\ is printed in the text file",
-  },
-  {
-    id: "uatlive · 20 · org · a forced break written as the Typst backslash leaves no mark",
-    issue: 388,
-    why: "one backslash reaches Org, whose break is two",
-  },
-  {
-    id: "uatlive · 20 · markdown · a forced break written as the command leaves no mark",
-    issue: 388,
-    why: "Markdown gets a bare newline, a soft break that renders as a space",
-  },
   // ---- roundtrip (#366) ----
   //
   // #353 (a cite inside a definition), #364 (a definition keeps only its first
@@ -722,16 +677,6 @@ export const EXPECTED = [
     why: "a document switch gives an open notes box the whole document; a reload narrows it again",
   },
   // ---- keeping: the file line (7 E) ----
-  {
-    id: "keeping · the file line · after Save As the file line names the file",
-    issue: 416,
-    why: "saveFileAs leaves the redraw to markFileSaved, which redraws only a document that was dirty this session",
-  },
-  {
-    id: "keeping · the file line · at 800 px the window still says it is not saved",
-    issue: 417,
-    why: "under 900 px the file line is display:none, and no other element on screen carries the state",
-  },
   // ---- surfaces (#360) ----
   ...[
     "renumber",
@@ -860,51 +805,6 @@ export const EXPECTED = [
     issue: 397,
     why: "pages 7 and 8 hold only their numbers",
   },
-  {
-    id: "fileactions · refusing · typed · saveAs · answers",
-    issue: 398,
-    why: "the browser refuses the save dialog (SecurityError) and the bare catch in files.ts reads it as a cancel: nothing is said",
-  },
-  {
-    id: "fileactions · refusing · typed · exportWord · answers",
-    issue: 398,
-    why: "the browser refuses the save dialog (SecurityError) and the bare catch in files.ts reads it as a cancel: nothing is said",
-  },
-  {
-    id: "fileactions · refusing · typed · exportMarkdown · answers",
-    issue: 398,
-    why: "the browser refuses the save dialog (SecurityError) and the bare catch in files.ts reads it as a cancel: nothing is said",
-  },
-  {
-    id: "fileactions · refusing · typed · exportOrg · answers",
-    issue: 398,
-    why: "the browser refuses the save dialog (SecurityError) and the bare catch in files.ts reads it as a cancel: nothing is said",
-  },
-  {
-    id: "fileactions · refusing · typed · exportText · answers",
-    issue: 398,
-    why: "the browser refuses the save dialog (SecurityError) and the bare catch in files.ts reads it as a cancel: nothing is said",
-  },
-  {
-    id: "fileactions · refusing · typed · exportTypst · answers",
-    issue: 398,
-    why: "the browser refuses the save dialog (SecurityError) and the bare catch in files.ts reads it as a cancel: nothing is said",
-  },
-  {
-    id: "fileactions · refusing · typed · exportTypstCompact · answers",
-    issue: 398,
-    why: "the browser refuses the save dialog (SecurityError) and the bare catch in files.ts reads it as a cancel: nothing is said",
-  },
-  {
-    id: "fileactions · refusing · typed · exportLatex · answers",
-    issue: 398,
-    why: "the browser refuses the save dialog (SecurityError) and the bare catch in files.ts reads it as a cancel: nothing is said",
-  },
-  {
-    id: "fileactions · refusing · typed · open · answers",
-    issue: 398,
-    why: "the browser refuses the open dialog (SecurityError) and the bare catch in files.ts reads it as a cancel: nothing is said",
-  },
   // ---- reload (TEST-STAGES 4 D) ----
   {
     id: "reload · minimap · survives a reload",
@@ -975,14 +875,6 @@ export const EXPECTED = [
   { id: "scroll · a short document with the caret at its end does not pin the preview to its bottom (UAT 1)", issue: 402, why: "followCaretInPreview multiplies a printed-character share by the preview's whole height, blank paper included: a short document's last line is share ~1, the bottom of the page" },
   { id: "scroll · Select All does not move the preview (UAT 33)", issue: 403, why: "followCaretInPreview follows selection.main.head on every selection change, and Select All puts the head at the end of the document" },
   // docdir.mjs — an imported document opens in its prose's direction (TEST-STAGES 2 G).
-  { id: "docdir · org · table · in English opens ltr", issue: 404, why: "mostlyHebrew counts the converted text, and ksav's Hebrew command names outvote short English items" },
-  { id: "docdir · org · list · in English opens ltr", issue: 404, why: "mostlyHebrew counts the converted text, and ksav's Hebrew command names outvote short English items" },
-  { id: "docdir · org · numbered list · in English opens ltr", issue: 404, why: "mostlyHebrew counts the converted text, and ksav's Hebrew command names outvote short English items" },
-  { id: "docdir · org · emphasis · in English opens ltr", issue: 404, why: "mostlyHebrew counts the converted text, and ksav's Hebrew command names outvote short English items" },
-  { id: "docdir · org · a centred block · in English opens ltr", issue: 404, why: "mostlyHebrew counts the converted text, and ksav's Hebrew command names outvote short English items" },
-  { id: "docdir · org · a quote · in English opens ltr", issue: 404, why: "mostlyHebrew counts the converted text, and ksav's Hebrew command names outvote short English items" },
-  { id: "docdir · word · table · in English opens ltr", issue: 404, why: "mostlyHebrew counts the converted text, and ksav's Hebrew command names outvote short English items" },
-  { id: "docdir · word · centred lines · in English opens ltr", issue: 404, why: "mostlyHebrew counts the converted text, and ksav's Hebrew command names outvote short English items" },
   { id: "drawn · siach-shai-shabbos-perek-1 · draws no escape backslash", issue: 342, why: "the writer view hides escapes only around commands it draws; an escaped bracket in prose keeps its backslash" },
   { id: "drawn · chabura-aw · draws no escape backslash", issue: 342, why: "the writer view hides escapes only around commands it draws; an escaped bracket in prose keeps its backslash" },
   { id: "drawn · biurim-tos · draws no escape backslash", issue: 342, why: "the writer view hides escapes only around commands it draws; an escaped bracket in prose keeps its backslash" },

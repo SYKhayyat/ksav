@@ -24,7 +24,7 @@ import * as runtime from "./runtime";
 import * as spell from "./spell";
 import { el } from "./dom";
 import { getLang, t, tf } from "./i18n";
-import { closePanel, mountPanel } from "./panels";
+import { closePanel, mountPanel, placeAtPointer } from "./panels";
 import { settings } from "./settings";
 import { docTextOf } from "./spans";
 import { hintFor } from "./keyhint";
@@ -261,11 +261,14 @@ export function clearSpellCheck() {
 
 /** The suggestion menu for the squiggle at `pos`, anchored at the pointer. */
 export async function openSpellMenu(m: spell.Misspelling, x: number, y: number) {
-  const box = el("div", { class: "spell-menu spell-suggest", style: `left:${x}px; top:${y}px` }, [
+  const box = el("div", { class: "spell-menu spell-suggest" }, [
     el("div", { class: "spell-word" }, [m.word]),
     el("div", { class: "spell-loading" }, ["…"]),
   ]);
   mountPanel("spell-menu", box, document.body);
+  // Measured and pulled back onto the window; placed again once the rows are in,
+  // because the suggestion list is wider and taller than the loading box (#440).
+  placeAtPointer(box, x, y);
 
   let suggestions: string[] = [];
   try {
@@ -326,6 +329,7 @@ export async function openSpellMenu(m: spell.Misspelling, x: number, y: number) 
       runtime.view.focus();
     } }, ["＋ " + t("addToDictionary")]),
   );
+  placeAtPointer(box, x, y);
 }
 
 export function closeSpellMenu() {

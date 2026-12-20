@@ -606,6 +606,28 @@ export function mountPanel(id: string, node: HTMLElement, host: HTMLElement, ope
   HOOKS.get(id)?.open?.();
 }
 
+/**
+ * Put a pointer-anchored popup inside the window.
+ *
+ * Three menus each wrote the pointer's `x, y` straight into `style.left/top` and
+ * nothing else — the ribbon's right-click menu, the spelling menu and the note
+ * menu — so a menu opened near an edge ran off it and the rows past the edge
+ * could not be clicked (#438, #440, #441). Mount the box first (it has to be in
+ * the document to be measured), then call this: `left` is clamped to the window
+ * and `top` flips above the pointer when the box would pass the bottom, which is
+ * what `panemenu.ts` was already doing by hand.
+ */
+export function placeAtPointer(node: HTMLElement, x: number, y: number, pad = 8): void {
+  const size = node.getBoundingClientRect();
+  const left = Math.max(pad, Math.min(x, window.innerWidth - size.width - pad));
+  const top =
+    y + size.height + pad <= window.innerHeight
+      ? y
+      : Math.max(pad, y - size.height - pad);
+  node.style.left = `${left}px`;
+  node.style.top = `${top}px`;
+}
+
 // ---------------------------------------------------------------- the sweeps
 
 /**

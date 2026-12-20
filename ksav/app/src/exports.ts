@@ -19,6 +19,7 @@ import { buildForExport, compileForExport, reflowableHtml, sourceForExport } fro
 import { escapeAttr } from "./dom";
 import { PAPERS, paperName } from "./engine.gen";
 import { saveExportAs } from "./files";
+import { troubleSaid } from "./diagnostics";
 import { voidAction } from "./asyncaction";
 import { zip } from "./zip";
 import { t, tf } from "./i18n";
@@ -119,12 +120,21 @@ async function handOver(
   said = tf("exported", name),
   kind: "ok" | "warn" = "ok",
 ) {
-  const outcome = await saveExportAs({
-    name,
-    bytes: new Uint8Array(await blob.arrayBuffer()),
-    mime: blob.type || "application/octet-stream",
-    ...fileKind(name),
-  });
+  let outcome: Awaited<ReturnType<typeof saveExportAs>>;
+  try {
+    outcome = await saveExportAs({
+      name,
+      bytes: new Uint8Array(await blob.arrayBuffer()),
+      mime: blob.type || "application/octet-stream",
+      ...fileKind(name),
+    });
+  } catch (e) {
+    // A refused dialog is not a cancel (#398): say what the browser said
+    // instead of leaving the last status line standing.
+    const bad = troubleSaid(e, "save_file");
+    runtime.setStatus(`${t("saveFailed")} — ${bad.said}`, "err", bad.detail);
+    return;
+  }
   // Cancelled: nothing was written and nothing is announced. The status is
   // cleared rather than left alone, because the line it would otherwise leave is
   // the route's own *rendering…* — which is how #127's sibling bug read for
@@ -182,22 +192,30 @@ async function handOverPair(first: BlobFile, second: BlobFile, said: string) {
   // avoid (#130). Asking twice is the honest price of a pair on desktop; a
   // browser without the picker downloads both and asks nothing.
   const encoder = new TextEncoder();
-  const one = await saveExportAs({
-    name: first.name,
-    bytes: encoder.encode(first.text),
-    mime: text.type,
-    ...fileKind(first.name),
-  });
-  if (one === "cancelled") {
-    runtime.setStatus("", "");
+  let one: Awaited<ReturnType<typeof saveExportAs>>;
+  let two: Awaited<ReturnType<typeof saveExportAs>>;
+  try {
+    one = await saveExportAs({
+      name: first.name,
+      bytes: encoder.encode(first.text),
+      mime: text.type,
+      ...fileKind(first.name),
+    });
+    if (one === "cancelled") {
+      runtime.setStatus("", "");
+      return;
+    }
+    two = await saveExportAs({
+      name: second.name,
+      bytes: encoder.encode(second.text),
+      mime: text.type,
+      ...fileKind(second.name),
+    });
+  } catch (e) {
+    const bad = troubleSaid(e, "save_file");
+    runtime.setStatus(`${t("saveFailed")} — ${bad.said}`, "err", bad.detail);
     return;
   }
-  const two = await saveExportAs({
-    name: second.name,
-    bytes: encoder.encode(second.text),
-    mime: text.type,
-    ...fileKind(second.name),
-  });
   if (two === "cancelled") {
     runtime.setStatus("", "");
     return;

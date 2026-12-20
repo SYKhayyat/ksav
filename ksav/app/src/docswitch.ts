@@ -23,6 +23,9 @@ import * as watch from "./watch";
 import { spellCheckFromScratch } from "./spellcheck";
 import { forgetDismissed } from "./diagview";
 import { rememberPlaces, restorePlaces, showInEveryPane, restorePreviewPlaces, rememberPanes } from "./panestate";
+import * as panestate from "./panestate";
+import * as panes from "./panes";
+import * as paneview from "./paneview";
 import { rememberPages, showPagesFor, forgetPages } from "./preview";
 import { retargetPanes, refreshTabStrip, enterDoc } from "./tabstrip";
 import { refreshPaneHeads } from "./panehost";
@@ -36,6 +39,7 @@ import { el } from "./dom";
 import { t, tf } from "./i18n";
 import { ask, askText } from "./formmodal";
 import * as paneplaces from "./paneplaces";
+import { updateCounts } from "./layout";
 
 /**
  * What the switch machine borrows from the shell: the state factory (the
@@ -126,11 +130,25 @@ export async function openDoc(id: string, opts: { handedOver?: boolean } = {}) {
   // document a window opened with, when that window's only box is a preview
   // (#385). Built raw here for the same reason the line above builds it raw.
   showInEveryPane(entry.state ?? docswitchWiring().makeState(next.body, false));
+  // **A state put into every pane carries the focused pane's scope** (#414).
+  // `setState` swaps the whole `EditorState`, narrowing included, so a notes box
+  // beside the body came up showing the whole incoming document until the next
+  // full render. `panehost.ts` puts each new pane's scope back when it draws
+  // one; a document switch has to do the same for every box it restates.
+  for (const leaf of panes.leaves(panestate.paneTree)) {
+    if (panes.drawn(leaf) !== "source") continue;
+    const v = panestate.paneViewOf(leaf.id);
+    if (v) paneview.narrowToScope(v, leaf.view.scope);
+  }
   docswitchWiring().syncGlobals();
   if (runtime.view) runtime.view.scrollDOM.scrollTop = entry.scrollTop;
   // …and then each pane that has been in this document before goes back to
   // where it was, which the line above can only answer for the focused one.
   restorePlaces(id);
+  // The word and character count describes the text on screen, and a document
+  // opened or imported reached no keystroke to ask for it (#347): the status bar
+  // went on counting the document that was closed.
+  updateCounts();
   runtime.setSwitching(false);
   // The binding and the "as we found it" mtime stamp have no bearing on what is
   // drawn — `markInSync` in particular is a real filesystem stat, over IPC on
@@ -418,7 +436,19 @@ export function updateTitleBar() {
   el0.textContent = name.title;
   const sub0 = document.getElementById("doc-file");
   if (sub0) {
-    sub0.textContent = name.line;
+    // The name and the state are two spans, not one string (#417): `.doc-file`
+    // ellipsizes, and the state is at the end of the line — a long file name
+    // cut the words "not saved" off first, which is the one part that must
+    // survive. The name shrinks, the state does not.
+    sub0.textContent = "";
+    if (name.file) {
+      sub0.append(
+        el("span", { class: "doc-file-name" }, [`${t("fileNameLabel")}: ${name.file}`]),
+        ...(name.stateText ? [el("span", { class: "doc-file-state" }, [` · ${name.stateText}`])] : []),
+      );
+    } else {
+      sub0.textContent = name.line;
+    }
     // The class stays, because the stylesheet colours the unsaved line with it,
     // and the tooltip keeps the *machine's* own reason (the full path, or why a
     // copy cannot be written back). Both are detail; neither is the only place

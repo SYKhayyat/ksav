@@ -233,6 +233,12 @@ fn defined_let_names(preamble: &str) -> Vec<String> {
 /// text document that happens to begin with a brace. Refusing it would be
 /// refusing a legitimate file on the strength of its first character.
 pub fn read(text: &str) -> DocFile {
+    // **One leading byte-order mark is not content** (#437). Rust's `trim_start`
+    // strips `White_Space`, and U+FEFF is not one, so a BOM'd JSON wrapper was
+    // read as plain text and its whole `{"format": …}` printed as the body — and
+    // a plain file started one line low. The browser drops it in `Blob.text()`,
+    // which is why only the command line ever saw this.
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     // The cheap test first, and it is the common case: a sefer is plain text.
     // `trim_start` rather than a raw index because `serializeDoc`'s output is
     // pretty-printed by whoever last saved it and a leading newline is legal

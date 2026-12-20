@@ -75,6 +75,15 @@ export function modeLine(pane: panes.Leaf, wire: ModeLineWiring): HTMLElement {
   const v = pane.view;
   const lead = panes.leaderOf(panestate.paneTree, pane.id);
   const many = panes.leaves(panestate.paneTree).length > 1;
+  // **A pane another pane follows is not "unlinked"** (#349). In the derived
+  // layout the notes box says "scrolls with → 1" while the body beside it said
+  // "unlinked", which the writer read as the link being broken. The link is
+  // one-way; the followed pane says who follows it.
+  const followers = lead
+    ? []
+    : panes.leaves(panestate.paneTree).filter(
+        (l) => l.id !== pane.id && l.link?.leader === pane.id && l.link.mode !== "unlinked",
+      );
   const kids: Node[] = [
     el("button", {
       class: "ml-part ml-scope",
@@ -95,13 +104,19 @@ export function modeLine(pane: panes.Leaf, wire: ModeLineWiring): HTMLElement {
     kids.push(
       el("span", { class: "ml-sep" }, ["·"]),
       el("button", {
-        class: "ml-part ml-link" + (lead ? " ml-linked" : ""),
+        class: "ml-part ml-link" + (lead || followers.length ? " ml-linked" : ""),
         "data-ml": "link",
         "data-link": pane.link.mode,
         onClick: (e: MouseEvent) => openLinkMenu(pane, e.currentTarget as HTMLElement, wire),
       }, [
-        el("span", { "data-i18n": linkName(lead ? pane.link.mode : "unlinked") }, [t(linkName(lead ? pane.link.mode : "unlinked"))]),
-        ...(lead ? [el("span", { class: "ml-leader" }, [` → ${panestate.paneNumberOf(lead.id)}`])] : []),
+        el("span", { "data-i18n": lead ? linkName(pane.link.mode) : followers.length ? "link.followedBy" : linkName("unlinked") }, [
+          t(lead ? linkName(pane.link.mode) : followers.length ? "link.followedBy" : linkName("unlinked")),
+        ]),
+        ...(lead
+          ? [el("span", { class: "ml-leader" }, [` → ${panestate.paneNumberOf(lead.id)}`])]
+          : followers.length
+            ? [el("span", { class: "ml-leader" }, [` ← ${followers.map((f) => panestate.paneNumberOf(f.id)).join(", ")}`])]
+            : []),
       ]),
     );
   }

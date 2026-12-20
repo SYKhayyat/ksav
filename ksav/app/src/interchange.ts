@@ -225,16 +225,26 @@ export interface ImportResult {
 
 /** Is this mostly Hebrew? Decides an imported document's direction. */
 export function mostlyHebrew(text: string): boolean {
+  // Count the **writer's** letters, not ksav's own command names. Ksav is
+  // spelled in Hebrew, so every item an importer wraps (`פריט[…]`, `תא[…]`,
+  // `#כוחרת1[…]`) added Hebrew letters the writer never typed — and an English
+  // document that is mostly structure (a table, a checklist, an outline) had
+  // its markup outvote its prose and opened right to left (#404).
+  const ink = text
+    .replace(/#\p{L}[\p{L}\p{N}_]*/gu, " ")
+    // A structural child written bare inside an argument list: `פריט[…]`, `תא[…]`.
+    .replace(/(?<![\p{L}\p{M}])[\p{L}_][\p{L}\p{N}_]*(?=\[)/gu, " ")
+    // A named argument at the head of an argument list: `עמודות: 2`, `רמה: 9`.
+    .replace(/(?<=[(,]\s*)[\p{L}_][\p{L}\p{N}_-]*(?=\s*:)/gu, " ");
   let hebrew = 0;
   let latin = 0;
-  for (const ch of text) {
+  for (const ch of ink) {
     const c = ch.codePointAt(0) ?? 0;
     if (c >= 0x0590 && c <= 0x05ff) hebrew++;
     else if ((c >= 65 && c <= 90) || (c >= 97 && c <= 122)) latin++;
   }
-  // Ties go to Hebrew: this is a Hebrew-first application, and the command names
-  // in the converted markup are themselves Hebrew letters — so a document with
-  // no prose at all should not be declared English by its own markup.
+  // Ties go to Hebrew: this is a Hebrew-first application, and a document with
+  // no prose at all should not be declared English.
   return hebrew >= latin;
 }
 
@@ -401,6 +411,18 @@ export function render(source: string, d: Dialect): string {
         // what it actually produces. Found by writing the same assertion for a
         // second format.
         if (!listKind && !between) {
+          // Typst's own line break: a backslash at the end of a line (`\` + ⏎).
+          // The walker knew the break only as `#מעבר_שורה`, so the spelling the
+          // writer actually typed went out as a stray backslash (#388).
+          if (src[i] === "\\") {
+            let nl = i + 1;
+            while (nl < to && (src[nl] === " " || src[nl] === "\t")) nl++;
+            if (nl < to && src[nl] === "\n") {
+              out += d.atom("linebreak");
+              i = nl + 1;
+              continue;
+            }
+          }
           // A backslash in the source is Ksav's escape, not a character the
           // writer typed: `\#`, `\[`, `\*`. Writing it out again put Ksav's
           // spelling into the export and doubled it on every trip back in

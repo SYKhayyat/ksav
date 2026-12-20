@@ -392,6 +392,8 @@ export interface DocName {
   line: string;
   /** The accessible name of the button: the action and its subject. */
   label: string;
+  /** The state words alone (`not saved`, `copy`), or `""` when saved or unbound. */
+  stateText: string;
 }
 
 /**
@@ -412,10 +414,15 @@ export function docTitle(
   // label around an empty value is the "two unlabeled values" complaint again.
   // So it degrades to `none` rather than rendering `File: `.
   const kind: DocFileState = fileName ? state : "none";
+  const stateText =
+    kind === "saved" || kind === "none"
+      ? ""
+      : kind === "copy"
+        ? t("stateCopy")
+        : t("stateUnsaved");
   const line =
     kind === "none"
       ? t("stateNoFile")
-      : `${t("fileNameLabel")}: ${fileName}` +
-        (kind === "saved" ? "" : ` · ${kind === "copy" ? t("stateCopy") : t("stateUnsaved")}`);
-  return { title: name, file: fileName, line, label: `${t("rename")}: ${name}` };
+      : `${t("fileNameLabel")}: ${fileName}` + (stateText ? ` · ${stateText}` : "");
+  return { title: name, file: fileName, line, label: `${t("rename")}: ${name}`, stateText };
 }

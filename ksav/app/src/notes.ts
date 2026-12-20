@@ -166,6 +166,19 @@ export function noteDepthAt(doc: string, pos: number): number {
  * `#fnote[…]` around the caret counted as zero, so this wrote tier א from inside
  * a note.
  */
+/**
+ * Does a note on a note make sense at `pos` — is the caret inside a note?
+ *
+ * **One answer for every door (#431).** The context menu greyed *Note on a note*
+ * outside a note while Ctrl+Shift+N and the palette row wrapped the selection
+ * in a plain `#הערה[…]`, and `tieredNoteAt` quietly read depth 0 as tier א. The
+ * menu's rule was the right one; it lived in the one door that happened to say
+ * it. The action, the key, the palette and the menu ask this now.
+ */
+export function canTierNoteAt(doc: string, pos: number): boolean {
+  return noteDepthAt(doc, pos) > 0;
+}
+
 export function tieredNoteAt(doc: string, pos: number, lang: "he" | "en" = "he"): string {
   const tier = Math.min(noteDepthAt(doc, pos) + 1, TIERS.length);
   return `#${tierCommand(tier, lang)}[|]`;

@@ -15,6 +15,10 @@
 // dependency is deliberate and one-directional.
 
 import { EditorView, keymap, type KeyBinding } from "@codemirror/view";
+import { defaultKeymap, historyKeymap, indentWithTab } from "@codemirror/commands";
+import { searchKeymap } from "@codemirror/search";
+import { closeBracketsKeymap, completionKeymap } from "@codemirror/autocomplete";
+import { foldKeymap } from "@codemirror/language";
 import { Compartment, Prec, EditorState } from "@codemirror/state";
 import { autocompletion, type Completion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
 import { COMMAND_SUPPORT, type CommandGap } from "./engine.gen";
@@ -36,7 +40,7 @@ import { proseMode, proseReveal, writerAtomic, writerFacet } from "./ksav-lang";
 import { pairedDelimiters } from "./brackets";
 import * as sefarim from "./sefarim";
 import { insertionAt } from "./mode";
-import { docLang } from "./insert";
+import { docLang, snippetTab } from "./insert";
 import { docTextOf } from "./spans";
 import { noteDeleteKeys } from "./notedelete";
 import { escapeBack } from "./noteflow";
@@ -214,9 +218,66 @@ export function buildShortcutKeymap(): KeyBinding[] {
   return bindings;
 }
 export const shortcutCompartment = new Compartment();
+export const builtinsCompartment = new Compartment();
+
+/**
+ * One CodeMirror key chord as one spelling, so two keymaps can be compared.
+ *
+ * A key ksav binds belongs to ksav (#430): it used to fall through to whatever
+ * CodeMirror had on the same chord the moment the action returned false — so
+ * Ctrl+] outside a bracket indented the line (`indentMore`), Ctrl+Shift+K
+ * deleted the line (`deleteLine`), and Ctrl+I selected the parent syntax node.
+ * `defaultKeymap` and its siblings are merged into one table with ours, and a
+ * key's commands run in turn until one returns true.
+ *
+ * `Mod` is `Ctrl` except on a Mac, and modifier order is not part of a chord's
+ * meaning, so both are normalised before comparing.
+ */
+function chordKey(spec: string): string {
+  const isMac =
+    typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform ?? "");
+  return spec
+    .split(" ")
+    .map((chord) => {
+      const parts = chord.split("-");
+      const key = parts.pop() ?? "";
+      const mods = new Set<string>();
+      for (const m of parts) {
+        if (m === "Mod") mods.add(isMac ? "Meta" : "Ctrl");
+        else mods.add(m);
+      }
+      const order = ["Ctrl", "Alt", "Shift", "Meta"].filter((m) => mods.has(m));
+      return [...order, key.length === 1 ? key.toLowerCase() : key].join("-");
+    })
+    .join(" ");
+}
+
+/**
+ * The built-in CodeMirror keymaps, minus every chord ksav binds itself.
+ *
+ * A key the writer rebound in Settings is claimed too — both live bindings and
+ * the aliases in force — so rebinding a key cannot make an old action fall
+ * through to CodeMirror either.
+ */
+export function builtinKeymaps(): KeyBinding[] {
+  const kb = keybindings();
+  const claimed = new Set<string>();
+  for (const k of Object.values(kb)) if (k) claimed.add(chordKey(k));
+  for (const list of Object.values(aliasesInForce(kb))) for (const k of list) claimed.add(chordKey(k));
+  const maps = [closeBracketsKeymap, defaultKeymap, historyKeymap, searchKeymap, completionKeymap, foldKeymap];
+  return [
+    ...maps.flat().filter((b) => !b.key || !claimed.has(chordKey(b.key))),
+    snippetTab,
+    indentWithTab,
+  ];
+}
+
 export function reconfigureShortcuts() {
   const effects = [
     shortcutCompartment.reconfigure(Prec.highest(keymap.of(buildShortcutKeymap()))),
+    // The built-ins follow the same list: a key the writer just claimed has to
+    // stop falling through to CodeMirror, and one let go can fall through again.
+    builtinsCompartment.reconfigure(keymap.of(builtinKeymaps())),
     // Both, or rebinding Tab in Settings would change the shortcut list and
     // leave the editor still doing the old thing.
     structureCompartment.reconfigure(Prec.high(keymap.of(compartmentsWiring().structureKeymap()))),

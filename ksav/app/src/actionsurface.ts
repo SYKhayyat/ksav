@@ -41,6 +41,7 @@ import { moveOutTarget } from "./brackets";
 import { narrowHere, widenHere } from "./paneview";
 import * as macros from "./macros";
 import { noteAction, toggleRecording, savedMacros, playMacro } from "./macros";
+import { canTierNoteAt } from "./notes";
 import { openCommands } from "./commandsdrawer";
 import { openFile, saveFile } from "./fileui";
 import { openGit } from "./gitui";
@@ -98,7 +99,16 @@ export const BUILT_IN: { id: string; run: (v: EditorView) => boolean }[] = [
     id: "tieredNote",
     run: () => {
       const st = runtime.view.state;
-      insertSnippet(tieredNoteHere(docTextOf(st.doc), st.selection.main.from));
+      const doc = docTextOf(st.doc);
+      const at = st.selection.main.from;
+      // The menu's rule, asked by the key and the palette too (#431): a note on
+      // a note needs a note to hang on, and outside one there is nothing to
+      // hang it from.
+      if (!canTierNoteAt(doc, at)) {
+        setStatus(t("whyNoteOnNoteNeedsANote"), "warn");
+        return false;
+      }
+      insertSnippet(tieredNoteHere(doc, at));
       return true;
     },
   },

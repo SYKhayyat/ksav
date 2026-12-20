@@ -108,7 +108,7 @@
      so they sit above the text and below anything the writer opened. */
   --z-editor-marks: 2;      /* jump marks, sticky heads inside a scroller */
   --z-cm-panels: 5;         /* CodeMirror's find bar and friends */
-  --z-menu: 40;             /* the toolbar's dropdown menus */
+  --z-menu: 55;             /* the toolbar's dropdown menus, over the drawers (#411) */
   --z-float-btn: 45;        /* the floating preview button */
   --z-hydra: 47;            /* the transient keymap, docked above the status */
   --z-backstage: 48;        /* File's page: over the shell, under what it opens */
@@ -1050,7 +1050,13 @@ body.dragging-pane * { cursor: grabbing !important; }
 .doc-title { font-weight: 600; font-size: 13px; line-height: 1.2;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .doc-file { color: var(--muted); font-size: 10px; line-height: 1.2;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+  display: flex; white-space: nowrap; overflow: hidden; max-width: 100%; }
+/* The name gives way first; the state words at its end never do (#417). */
+.doc-file-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.doc-file-state { flex: none; white-space: nowrap; }
+/* The class was toggled and styled by nothing: an unsaved line looked like a
+   saved one but for its trailing words (#417). */
+.doc-file.dirty { color: var(--err, #b00); }
 
 /* ---- library menu ------------------------------------------------------ */
 .menu-item.active { background: var(--accent-soft); }
@@ -1101,6 +1107,10 @@ button.mini:hover { background: var(--accent-soft); border-color: var(--accent);
   .title-row { gap: 4px; }
   .title-row .brand { display: none; }
   .title-row .doc-file { display: none; }
+  /* An unsaved document keeps the line: at this width it is the only place on
+     the page that says the file is behind, and an installed window's title
+     bar cannot say it (#417). */
+  .title-row .doc-file.dirty { display: flex; }
 
   /* The split becomes vertical regardless of the chosen preview side: side by
      side is unreadable once each pane is under ~450px. */
@@ -2063,7 +2073,10 @@ p.note-caveat.blocks { background: var(--warn-soft, var(--accent-soft)); font-we
    panel never share a line with the identity or the chips. No horizontal
    scrolling strip (§7): the tabs wrap. */
 .menubar[data-folded="folded"] { display: none; }
-.menubar[data-folded="open"] { flex-basis: 100%; }
+/* Opened after a drawer, so in front of it (#411): a drawer covers the whole
+   height and used to lie over the menubar, so File and its exports could not be
+   clicked while the notes pane was open. */
+.menubar[data-folded="open"] { flex-basis: 100%; position: relative; z-index: calc(var(--z-drawer) + 2); }
 .ribbon { flex-basis: 100%; display: flex; flex-direction: column; gap: 4px; position: relative; }
 /* One row that scrolls, as Office and LibreOffice draw it: tabs that wrap push the
    whole ribbon down by a row each time one is added (a contextual tab does). The

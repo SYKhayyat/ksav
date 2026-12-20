@@ -218,7 +218,10 @@ export async function run() {
 {
   const editor = readFileSync(new URL("../src/editorstate.ts", import.meta.url), "utf8");
   ok("the closer handler is in the editor's extensions", /closeBrackets\(\)/u.test(editor));
-  ok("and its keymap rides with the base keys", /closeBracketsKeymap/u.test(editor));
+  // The base keymaps moved to `compartments.ts` with #430, where they are
+  // filtered of the chords ksav claims; the pairing keymap is still in them.
+  const base = readFileSync(new URL("../src/compartments.ts", import.meta.url), "utf8");
+  ok("and its keymap rides with the base keys", /closeBracketsKeymap/u.test(base));
   const compartments = readFileSync(new URL("../src/compartments.ts", import.meta.url), "utf8");
   ok(
     "the pair list is fed from the two switches",

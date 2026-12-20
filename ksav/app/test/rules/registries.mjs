@@ -208,6 +208,11 @@ function named(key) {
     const b = key.slice(i);
     if (BLOB.includes(a) || BLOB.includes(b)) return true;
   }
+  // Assembled with a suffix the source spells once: `t(a.id + "Lede")` in
+  // `shellmenu.ts` is what makes every action's `<id>Lede` reachable, so a
+  // stem the source names reaches the whole key (#451 — `foldLede` was the
+  // fence's false positive, and coverage.test.mjs read the same key).
+  if (key.endsWith("Lede") && BLOB.includes('+ "Lede"') && BLOB.includes(key.slice(0, -4))) return true;
   return false;
 }
 

@@ -865,6 +865,31 @@ function lexCore(
     }
     if (c === 0x5d /* ] */ || c === 0x29 /* ) */ || c === 0x7d /* } */) {
       const want = c === 0x5d ? 0x5b : c === 0x29 ? 0x28 : 0x7b;
+      // **A bare `(` or `{` in prose is a character, and the matching stack has
+      // to agree.** It was pushed non-structural and still sat on top, so a `]`
+      // met a `(` it could not match and the `[` around it never closed (#405,
+      // #436): `#ממוספרת(פריט[א (ב],)` swallowed the rest of the call. A closer
+      // skips the non-structural frames it cannot match — a `)` still closes a
+      // prose `(`, so `(ג)` inside a body is unchanged.
+      let skipped = false;
+      while (
+        stack.length &&
+        !stack[stack.length - 1].structural &&
+        stack[stack.length - 1].code !== want
+      ) {
+        // The frame it was ends at the closer that dropped it, or its interval
+        // would cross its parent's and `frameParents` would refuse the list
+        // (framecost: "the lexer's frames were taken not to nest").
+        stack[stack.length - 1].frame.close = i;
+        stack.pop();
+        skipped = true;
+      }
+      // Skipping frames is the loose reading, kept for the document description
+      // and for the recovery pass. A pass that had to skip is still "not a
+      // balanced document", which is what stops the incremental rescan splicing
+      // across a stretch it cannot describe — the resumed lex starts at a safe
+      // newline with content mode and an empty stack, and that is not this text.
+      if (skipped) needsRecovery = true;
       const top = stack[stack.length - 1];
       // A closer is structure if the opener it answers was. With nothing open to
       // answer, the context it stands in decides: a `)` in code is a mistake, and
@@ -880,17 +905,21 @@ function lexCore(
         stack.pop();
         ctx = top.ctx;
       } else {
+        // A `)` or `}` in prose is a character, not a closer of the `[` around
+        // it: a stray one in a note's body leaves the body open (#405).
+        const strayProse = c !== 0x5d && ctx === "content" && !!top && top.structural;
         // Recovery changes the state only when there is a frame to unwind or
-        // code mode to leave. A stray closer in top-level prose needs no re-lex.
+        // code mode to leave. A stray closer in top-level prose needs no re-lex;
+        // one that met an open frame still does — it is not a balanced document.
         if (top || ctx !== "content") needsRecovery = true;
         // Whatever the closer was, unwind one level. On a balanced document this
         // is exactly the branch above; on an unbalanced one it is what keeps the
         // lint reading the rest of the text the way the renderer will.
-        if (opts.recover && top) {
+        if (opts.recover && !strayProse && top) {
           top.frame.close = i;
           stack.pop();
           ctx = top.ctx;
-        } else if (opts.recover) {
+        } else if (opts.recover && !top) {
           ctx = "content";
         }
       }
@@ -1863,7 +1892,15 @@ function splice<T>(old: readonly T[], mid: readonly T[], key: (t: T) => number, 
   return out;
 }
 
-function spliceLex(old: Lex, win: Lex, head: number, tail: number, delta: number): Lex {
+function spliceLex(
+  old: Lex,
+  win: Lex,
+  head: number,
+  tail: number,
+  delta: number,
+  oldLen: number,
+  newLen: number,
+): Lex {
   const moved = delta !== 0;
   const range = <T extends Group>(g: T): T => ({ ...g, from: g.from + delta, to: g.to + delta });
   const ranges = <T extends Group>(a: T[], w: T[]) => splice(a, w, (g) => g.from, head, tail, moved ? range : null);
@@ -1885,14 +1922,45 @@ function spliceLex(old: Lex, win: Lex, head: number, tail: number, delta: number
     heads: splice(old.heads, win.heads, (h) => h.from, head, tail, moved
       ? (h) => ({ ...h, from: h.from + delta, nameFrom: h.nameFrom + delta, nameTo: h.nameTo + delta })
       : null),
-    frames: splice(old.frames, win.frames, (f) => f.open, head, tail, moved
-      ? (f) => ({ ...f, open: f.open + delta, close: f.close + delta })
-      : null),
+    // **An unclosed frame's `close` is the text's length, not a position.** Every
+    // frame is born with `close: n`, and one the lexer never closed keeps it. A
+    // *prefix* frame kept from the old lex therefore still said the old length
+    // after an edit that changed the document's length, while the same scan from
+    // nothing said the new one — `scanincremental` caught it on `כך{` inside a
+    // sentence, an unclosed prose brace (#405's sibling). Only the prefix: a
+    // close recorded by the window or by the moved tail belongs to the new text,
+    // where a real closer can stand exactly where the old length was.
+    frames: spliceFrames(old.frames, win.frames, head, tail, delta, moved, oldLen, newLen),
     closers: splice(old.closers, win.closers, (x) => x >> 1, head, tail, moved ? (x) => x + 2 * delta : null),
     safe: splice(old.safe, win.safe, ident, head, tail, moved ? (x) => x + delta : null),
     stoppedAt: -1,
     needsRecovery: false,
   };
+}
+
+/** The three runs of `frames`, with the prefix's unclosed-end sentinel re-stamped. */
+function spliceFrames(
+  oldFrames: readonly Frame[],
+  winFrames: readonly Frame[],
+  head: number,
+  tail: number,
+  delta: number,
+  moved: boolean,
+  oldLen: number,
+  newLen: number,
+): Frame[] {
+  const out: Frame[] = [];
+  for (const f of oldFrames.slice(0, lowerBound(oldFrames, head, (f) => f.open))) {
+    out.push(f.close === oldLen && oldLen !== newLen ? { ...f, close: newLen } : f);
+  }
+  for (const f of winFrames) out.push(f);
+  if (tail !== Infinity) {
+    for (let i = lowerBound(oldFrames, tail, (f) => f.open); i < oldFrames.length; i++) {
+      const f = oldFrames[i];
+      out.push(moved ? { ...f, open: f.open + delta, close: f.close + delta } : f);
+    }
+  }
+  return out;
 }
 
 /**
@@ -1987,7 +2055,7 @@ function rescan(text: string): Scan | null {
   if (win.needsRecovery) return null;
   const head = s + 1;
   const tail = win.stoppedAt < 0 ? Infinity : win.stoppedAt - delta + 1;
-  const strict = spliceLex(lex, win, head, tail, delta);
+  const strict = spliceLex(lex, win, head, tail, delta, old.length, text.length);
   remember({ text, strict });
 
   // Nodes: none crosses a newline at rest — a call's groups are closed and

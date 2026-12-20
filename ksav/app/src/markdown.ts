@@ -50,7 +50,12 @@ const BREAKS: Record<AtomKind, string> = {
   // A page break and a rule are the same mark here. Markdown has no pages, and
   // a horizontal rule is what a reader meets a page break as.
   pagebreak: "\n\n---\n\n",
-  linebreak: "  \n",
+  // A trailing backslash, not two trailing spaces: the export tidies every
+  // line's ending spaces away (`interchange.ts`, `.replace(/[ \t]+$/gm, "")`),
+  // which took Markdown's "two spaces" hard break with it and left a soft break
+  // that renders as a space (#388). CommonMark's other hard break is a backslash
+  // at the end of the line, and it survives the tidy.
+  linebreak: "\\\n",
   colbreak: "\n\n",
   // `______` was a second thematic break spelled with underscores: a gap is
   // vertical space, Markdown cannot say vertical space, and a rule says something

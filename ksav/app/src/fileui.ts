@@ -26,7 +26,7 @@ import { t, tf } from "./i18n";
 import { settings, ownPageSetup, docConfig } from "./settings";
 import { troubleSaid } from "./diagnostics";
 import { enterDoc } from "./tabstrip";
-import { loadBody } from "./docswitch";
+import { loadBody, updateTitleBar } from "./docswitch";
 import { ask, askText } from "./formmodal";
 import { clearChromeNotice } from "./ribbon";
 import { takeSnapshot } from "./snapshots";
@@ -528,10 +528,14 @@ export async function saveFileAs() {
   await files.rememberBinding(runtime.currentDoc.id, binding);
   await keepLayout(binding);
   save.markFileSaved();
+  updateTitleBar();
   await watch.markInSync(runtime.currentDoc.id, binding);
   tellGirsaWhereItIs();
-  // The title bar is save's hook's job (`save.onUpdateTitleBar` fired above);
-  // a second call here refreshed it twice under two ownership stories.
+  // **A change of binding redraws the title, whether or not anything was
+  // dirty** (#416): `markFileSaved` only redraws `if (dirtyDocs.delete(doc))`,
+  // and after a reload nothing has been typed, so the line kept saying "no file
+  // yet" while the status said saved. Redrawing twice is harmless; not redrawing
+  // is a line that lies.
   // A Save-As binds the document to a *different* place on disk, which may be a
   // different repository or none at all.
   forgetGit();

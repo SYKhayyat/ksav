@@ -14,6 +14,8 @@
 import { EditorView } from "@codemirror/view";
 import { EditorState } from "@codemirror/state";
 import * as panestate from "./panestate";
+import { updateContextBar } from "./contextbar";
+import { proseCompartment, proseOrRaw } from "./compartments";
 import * as paneview from "./paneview";
 import * as panedrag from "./panedrag";
 import * as panescroll from "./panescroll";
@@ -155,7 +157,12 @@ export function renderPanes() {
   const live = panes.leaves(panestate.paneTree).filter((l) => panes.drawn(l) === "source");
   if (!panestate.focusedPane || !panestate.hasPaneView(panestate.focusedPane)) panestate.setFocusedPane(live[0]?.id ?? null);
   const v = panestate.focusedPane ? panestate.paneViewOf(panestate.focusedPane) : undefined;
-  if (v) runtime.setView(v);
+  if (v) {
+    runtime.setView(v);
+    // A view built from a state rather than from a transaction fires no update
+    // (#415): the caret's readouts have to be asked for once after it is up.
+    updateContextBar();
+  }
   boxlayers.showFor(v);
   applyPreview();
   // Before the draw, not after: a preview that is following a narrowed siman
@@ -247,13 +254,27 @@ function renderLeaf(pane: panes.Leaf, held: Map<string, EditorState>): HTMLEleme
     // `focusedPane` at the arriving tab's pane before the rebuild and that id
     // was never in `held`; the words then come from what was on the screen a
     // moment ago, and only failing both from the store.
+    //
+    // **And the history with it (#447).** A pane built fresh from the words got
+    // a fresh, empty history, so the box the ribbon opens for a note — where the
+    // writer's caret is left and where they type — had nothing to undo: Ctrl+Z
+    // in it changed nothing. Taking the state the focused pane holds, with only
+    // the caret and the box's own mode changed, is the same rule as
+    // `showInEveryPane`: one document, one undo history, wherever the caret is.
+    // The mode is the one thing this box was asked for and the seed was not.
+    const writer = pane.view.mode === "writer";
     const state =
       held.get(pane.id) ??
-      panestate.paneWiring().makePaneState(
-        seed ? docTextOf(seed.doc) : (liveTextAtRender ?? runtime.currentDoc.body),
-        pane.view.mode === "writer",
-        seed?.selection.main.head,
-      );
+      (seed
+        ? seed.update({
+            selection: { anchor: Math.max(0, Math.min(seed.selection.main.head, seed.doc.length)) },
+            effects: proseCompartment.reconfigure(proseOrRaw(writer)),
+          }).state
+        : panestate.paneWiring().makePaneState(
+            liveTextAtRender ?? runtime.currentDoc.body,
+            writer,
+            undefined,
+          ));
     const view = paneview.makePaneView(host, state);
     // Before the narrowing: a list anchored on the caret needs its leader's
     // caret to know which notes it shows, and so where its own caret belongs.

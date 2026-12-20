@@ -167,7 +167,7 @@ export async function run() {
     // older build must not blank the fields it had never heard of.
     const s = stored(JSON.stringify({ theme: "dark" }));
     check("what was stored wins", s.theme, "dark");
-    check("and what was not falls back", s.layout, "two");
+    check("and what was not falls back", s.autoSnapshot, true);
     check("...including one that is not in the blob at all", s.spellcheck, true);
   }
 
@@ -227,11 +227,22 @@ export async function run() {
   }
 
   {
-    // The old `layout: "one"` value, migrated. Same argument: this line is above
-    // the throw, so it did run — but it is the only part of the loader that did,
-    // and a test that only covered it would have been green throughout.
-    const s = stored(JSON.stringify({ layout: "one" }));
-    check("the retired layout value is migrated", s.layout, "source");
+    // `layout` is retired (#434). `"page"` was the one value that still meant
+    // something — `pageView` — so it migrates once and the key is dropped.
+    // `"one"` (an earlier spelling of `"source"`) meant nothing by then, and
+    // that too is dropped rather than carried in every blob forever.
+    const page = stored(JSON.stringify({ layout: "page" }));
+    check("a blob that said layout: page keeps page view", page.pageView, true);
+    check("and the retired key is dropped", page.layout, undefined);
+    const one = stored(JSON.stringify({ layout: "one" }));
+    check("layout: one no longer sets anything", one.pageView, undefined);
+    check("and is dropped too", one.layout, undefined);
+    const kept = stored(JSON.stringify({ layout: "page", pageView: false }));
+    check("an explicit pageView wins over the old layout", kept.pageView, false);
+    // And the two settings that were stored and read by nothing (#450).
+    const side = stored(JSON.stringify({ previewSide: "right", previewFrac: 0.3 }));
+    check("previewSide is dropped", side.previewSide, undefined);
+    check("previewFrac is dropped", side.previewFrac, undefined);
   }
 
   // ------------------------------------------------ a failure has somewhere to go
@@ -465,15 +476,12 @@ function everyPreferenceHasAControl() {
   const srcs = ["main.ts", "settings.ts", "settingsdrawer.ts", "panedrag.ts", "panehost.ts", "panescroll.ts", "panemenu.ts", "layoutpicker.ts", "tabstrip.ts"]
     .map((f) => readFileSync(path.join(SRC, f), "utf8"))
     .join("\n");
-  // The two that are not typed into a row and never will be. `layout` is which
-  // arrangement of panes is on screen — chosen from the view menu by pressing
-  // the arrangement itself — and `previewFrac` is where the divider between the
-  // source and the page was left, which is set by dragging it. Naming them here
-  // is the point: an exemption anybody can read beats a check nobody wrote.
-  // `minimapAt` joins them for the same reason `previewFrac` is here: it is set by
-  // **dragging** (#89's strip), not by a control in a drawer. Naming it is the
-  // point — an exemption anybody can read beats a check nobody wrote.
-  const NOT_A_ROW = ["layout", "previewFrac", "minimapAt"];
+  // The one preference that is not typed into a row and never will be:
+  // `minimapAt` is set by **dragging** (#89's strip), not by a control in a
+  // drawer. Naming it here is the point — an exemption anybody can read beats a
+  // check nobody wrote. `layout`, `previewSide` and `previewFrac` are gone
+  // (#434, #450) rather than exempted: nothing read them.
+  const NOT_A_ROW = ["minimapAt"];
   const missing = Object.keys(settings.DEFAULTS).filter(
     (key) => !NOT_A_ROW.includes(key) && !srcs.includes(`"${key}"`),
   );

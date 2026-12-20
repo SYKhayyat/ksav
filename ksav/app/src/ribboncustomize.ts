@@ -22,7 +22,7 @@ import { currentPlaced, shellLabel } from "./shellmenu";
 import { defaultLayout, exportLayout, groupLabel, importLayout, migrate, tabName } from "./ribbonlayout";
 import * as E from "./ribbonedit";
 import type { Node as TreeNode } from "./ribbonedit";
-import { closeMenus, closePanel, isPanelOpen, mountPanel, openPanel } from "./panels";
+import { closeMenus, closePanel, isPanelOpen, mountPanel, openPanel, placeAtPointer } from "./panels";
 import * as files from "./files";
 import { askText } from "./formmodal";
 import { voidAction } from "./asyncaction";
@@ -630,9 +630,10 @@ function popup(rows: MenuRow[], x: number, y: number): HTMLElement {
       }, [t(r.key)]),
   );
   const box = el("div", { class: "spell-menu ribbon-menu", role: "menu" }, items);
-  box.style.left = `${x}px`;
-  box.style.top = `${y}px`;
+  // Mounted first, then placed: the box has to be measured to be clamped, and
+  // near the right edge it used to open 122 px off the window (#438).
   mountPanel("ribbon-menu", box, document.body);
+  placeAtPointer(box, x, y);
   items[0]?.focus?.();
   return box;
 }

@@ -19,7 +19,7 @@ import { docTextOf, type Scan } from "./spans";
 import * as runtime from "./runtime";
 import * as panelrows from "./panelrows";
 import type { PanelRow, PanelList } from "./panelrows";
-import { togglePanel, mountPanel } from "./panels";
+import { togglePanel, mountPanel, placeAtPointer } from "./panels";
 import { setTree, paneTree } from "./panestate";
 import { marksIn, marksOf } from "./marks";
 import { notesIn, notesOf, markersFor, noteAt, noteDestination, destinationTargets, retargetNote, scaffold, deleteNote } from "./notes";
@@ -292,13 +292,14 @@ export function openNoteMenu(e: MouseEvent, at: number) {
     ),
   ]);
   menu.style.position = "fixed";
-  menu.style.left = `${e.clientX}px`;
-  menu.style.top = `${e.clientY}px`;
   // Through the registry, not `document.body.append`. It was dismissible all
   // along — but only because `.spell-menu`, which it wears for its styling, is
   // what the spell menu's sweep selects on. See the `note-menu` row in
   // `panels.ts` for why that is a fragility rather than a fix.
   mountPanel("note-menu", menu, document.body);
+  // After mounting, so the box can be measured and clamped: low on a 600 px
+  // window it used to open 22 px past the bottom (#441).
+  placeAtPointer(menu, e.clientX, e.clientY);
 }
 
 

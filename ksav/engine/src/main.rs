@@ -114,7 +114,10 @@ fn main() -> ExitCode {
 
     let input = PathBuf::from(&args[1]);
     let body = match std::fs::read_to_string(&input) {
-        Ok(s) => s,
+        // A byte-order mark is not content (#437): `trim_start` does not strip
+        // U+FEFF, so a file saved by Notepad started one line low or, wrapped in
+        // JSON, printed its own wrapper.
+        Ok(s) => s.strip_prefix('\u{feff}').unwrap_or(&s).to_string(),
         Err(e) => {
             eprintln!("error: cannot read {}: {e}", input.display());
             return ExitCode::from(2);
@@ -477,7 +480,7 @@ fn report(args: &[String]) -> ExitCode {
         return ExitCode::from(2);
     };
     let text = match std::fs::read_to_string(&input) {
-        Ok(s) => s,
+        Ok(s) => s.strip_prefix('\u{feff}').unwrap_or(&s).to_string(),
         Err(e) => {
             eprintln!("error: cannot read {}: {e}", input.display());
             return ExitCode::from(2);

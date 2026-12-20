@@ -391,6 +391,17 @@ fn scan_pass(text: &str, recover: bool) -> Facts {
 
         if closer(c) {
             let want = opener_for(c);
+            // A bare `(` or `{` in prose is a character, and the matching stack
+            // has to agree: a closer skips the non-structural frames it cannot
+            // match, or a `]` met a `(` it could not match and the `[` around it
+            // never closed (#405, #436). A `)` still closes a prose `(`, so
+            // `(ג)` inside a body is unchanged.
+            while stack
+                .last()
+                .is_some_and(|open| !open.structural && open.ch != want)
+            {
+                stack.pop();
+            }
             let top = stack.last().copied();
             let structural = c == b']'
                 || top.is_some_and(|open| open.ch == want && open.structural)
@@ -418,10 +429,15 @@ fn scan_pass(text: &str, recover: bool) -> Facts {
                 }
                 context = open.restore;
             } else {
-                if top.is_some() || context != Context::Content {
+                // A `)` or `}` in prose is a character, not a closer of the `[`
+                // around it: a stray one in a note's body leaves the body open
+                // (#405).
+                let stray_prose =
+                    c != b']' && context == Context::Content && top.is_some_and(|o| o.structural);
+                if !stray_prose && (top.is_some() || context != Context::Content) {
                     facts.needs_recovery = true;
                 }
-                if recover {
+                if recover && !stray_prose {
                     if let Some(open) = stack.pop() {
                         facts.frames[open.frame].close = i;
                         context = open.restore;

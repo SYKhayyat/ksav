@@ -236,3 +236,21 @@ fn the_page_setup_is_read_from_the_same_keys() {
         "only {checked} page-setup values were compared — the corpus has stopped carrying any"
     );
 }
+
+/// A byte-order mark is not content (#437).
+///
+/// Rust's `trim_start` strips `White_Space` and U+FEFF is not one, so a BOM'd
+/// JSON wrapper went to `plain(text)` and its whole `{"format": …}` printed as
+/// the body, while a plain file started one line low. The browser dropped the
+/// BOM in `Blob.text()`, so only the command line ever met it — and the oracle
+/// could not see it because both sides were handed the same Rust `String`.
+#[test]
+fn a_byte_order_mark_is_not_content() {
+    let wrapped = "\u{feff}{\"format\":\"ksav-document\",\"body\":\"שלום\"}";
+    let got = docfile::read(wrapped);
+    assert_eq!(got.body, "שלום", "a BOM'd wrapper was read as plain text");
+    let plain = "\u{feff}שלום";
+    assert_eq!(docfile::read(plain).body, "שלום", "a BOM reached the page");
+    // One BOM, not a run of them: a second is the writer's own character.
+    assert_eq!(docfile::read("\u{feff}\u{feff}שלום").body, "\u{feff}שלום");
+}

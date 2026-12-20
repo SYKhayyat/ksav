@@ -16,6 +16,7 @@ import * as layouts from "./layouts";
 import * as paneplaces from "./paneplaces";
 import * as tabs from "./tabs";
 import * as runtime from "./runtime";
+import { updateContextBar } from "./contextbar";
 import { t } from "./i18n";
 import { narrowedTo, lineWindowOf, type Span } from "./narrowing";
 import { narrowPreview, hasPageLines } from "./preview";
@@ -261,9 +262,16 @@ export function showInEveryPane(state: EditorState): void {
   if (!views.length) {
     // Before the first render there are no panes, only the boot view.
     runtime.view.setState(state);
+    updateContextBar();
     return;
   }
   for (const v of views) v.setState(state);
+  // A state put into a view rather than reached by a transaction fires no
+  // update, so the context bar, the contextual tabs, the alignment buttons and
+  // the heading level were never computed for that caret: a reload left the bar
+  // closed and empty until the writer moved by one character (#415). The
+  // listener in `main.ts` is not the only place the readouts have to run.
+  updateContextBar();
 }
 
 /**

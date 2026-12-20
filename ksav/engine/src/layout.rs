@@ -762,6 +762,10 @@ pub fn compile_parts(
     // the partition `show_rule` already built for the reserve, so it costs
     // nothing extra.
     let stray = unknown_destinations(body, &parse::apparatus_shape(body));
+    // A bare `#חסר` / `#blank` prints the function's name instead of a blank,
+    // with no diagnostic (#435). A question about the writer's text, so it is a
+    // warning said beside the others rather than an error that stops the page.
+    let bare = crate::diagnostics::bare_fill_blank(body);
 
     match output {
         Ok(doc) => {
@@ -773,6 +777,7 @@ pub fn compile_parts(
             diagnostics.extend(italic.clone());
             diagnostics.extend(dangling.clone());
             diagnostics.extend(stray.clone());
+            diagnostics.extend(bare.clone());
             // What the request asked for and did not get. The document compiled;
             // a setting in it did not take effect. A writer who changed a margin
             // and got the old page back has to be told that here rather than
@@ -873,6 +878,7 @@ pub fn compile_parts(
             diagnostics.extend(italic);
             diagnostics.extend(dangling);
             diagnostics.extend(stray);
+            diagnostics.extend(bare);
             // A refused setting is worth saying even when the document did not
             // compile: the refusal may be the *reason* it did not, and a writer
             // who cannot see which of their settings was dropped has nothing to

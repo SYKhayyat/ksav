@@ -3002,6 +3002,10 @@
 // asking the writer to do it by hand was the whole of the difficulty.
 #let שורות(מספר) = (שורות: מספר)
 #let lines_of(n) = שורות(n)
+// The English spelling the engine's own `length_cm` accepts (#338): a document
+// that said `גובה: lines(4)` had its margin reduced by Rust and then reached
+// Typst as a name that did not exist.
+#let lines(n) = שורות(n)
 
 /// How tall one line of a given apparatus is.
 ///
@@ -3073,12 +3077,33 @@
     // The caller's line when it knows one — a region knows its own apparatus's
     // size — and the surrounding text's when it does not.
     h.שורות * (if קו != none { קו } else { par.leading.to-absolute() + text.size.to-absolute() })
-  } else if type(h) != ratio {
-    h
-  } else if type(page.height) == length {
-    h * page.height
+  } else if type(h) == length {
+    // An `em` is resolved against the text size here. It used to be handed on as
+    // it stood and later compared with an absolute length, which stopped the
+    // compile with "cannot compare 7.09em with 92.13pt" (#389).
+    h.abs + h.em * text.size.to-absolute()
+  } else if type(h) == ratio {
+    if type(page.height) == length { h * page.height } else { auto }
   } else {
     auto
+  }
+}
+
+/// A length as the page reads it, outside a context block: an `em` against the
+/// default text size, a `%` against the sheet the caller hands in (the engine
+/// sends it as `נייר_גובה`, so the reserve can be resolved before `set page`
+/// runs). Anything else is `0pt`, which is what "no reserve" means (#390).
+#let _ap_abs_len(v, sheet, size: 12pt) = {
+  if type(v) == length {
+    // By hand, not `to-absolute()`: this runs in the wrapper before `set page`,
+    // where no context is known, and Typst stops the compile for a method that
+    // needs one (#390). The `em` part is a multiple of the text size, which the
+    // caller hands in (`גודל`).
+    v.abs + v.em * size
+  } else if type(v) == ratio {
+    if sheet != none and type(sheet) == length { v * sheet } else { 0pt }
+  } else {
+    0pt
   }
 }
 
@@ -7441,6 +7466,10 @@
   // how it reaches the page, so the two cannot drift because there is nothing
   // to drift from.
   נייר_רוחב: 21cm,
+  // And its height, for the same reason: a reserve written as a percentage of
+  // the sheet has to be resolved before `set page` can add it to the bottom
+  // margin, and `page.height` is only readable inside `context` (#390).
+  נייר_גובה: 29.7cm,
   // A page size in centimetres, when a named paper is not what is wanted.
   //
   // **Both or neither.** Typst's `width`/`height` override `paper:` entirely,
@@ -7566,7 +7595,12 @@
   body,
 ) = {
   let np = if מספור_עברי { "א" } else { "1" }
-  let reserve = if אזור_הערות == none { 0pt } else { אזור_הערות }
+  // Resolved once, here, to an absolute length: a `%` of the sheet, an `em`
+  // against the text size. Left as written, `_ap_room` compared a ratio or an em
+  // with `0pt` and the compile stopped with "cannot compare ratio and length"
+  // under every reserve policy (#390).
+  let _sheet_h = if גובה_עמוד != none { גובה_עמוד } else if רציף { none } else { נייר_גובה }
+  let reserve = if אזור_הערות == none { 0pt } else { _ap_abs_len(אזור_הערות, _sheet_h, גודל) }
   // The side reserve goes on the **outside** edge, which is where a margin
   // apparatus belongs in a bound sefer: the inner edge is the gutter, and a note
   // printed into it disappears into the binding.

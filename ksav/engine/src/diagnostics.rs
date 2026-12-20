@@ -362,6 +362,92 @@ fn bare_hex_after_hash(line: &str) -> Option<&str> {
     found
 }
 
+/// A bare `#חסר` or `#blank` is a function value, not a call (#435).
+///
+/// `#let חסר(רוחב: 3em) = box(…)` is a function, so `#חסר` without `()` prints
+/// the function's name as a word, and `#blank` — a closure over it — prints
+/// `(..) => ..`. The document compiles and nothing is said. The writer typed
+/// the spelling the four commands around it in the palette use (`#קו_מפריד`,
+/// `#מעבר_שורה`, …), which take no arguments; this one does.
+///
+/// A **warning**, not an error: the document still builds and the writer is
+/// entitled to keep working. The scan is over the writer's own text, skips
+/// comments, strings and raw blocks, and asks the one question that separates a
+/// call from a value: does `(` or `[` follow the name?
+pub fn bare_fill_blank(body: &str) -> Vec<Diagnostic> {
+    let mut out = Vec::new();
+    let bytes = body.as_bytes();
+    let mut i = 0usize;
+    let skip_past = |from: usize, needle: &[u8]| -> usize {
+        let mut j = from;
+        while j + needle.len() <= bytes.len() {
+            if &bytes[j..j + needle.len()] == needle {
+                return j + needle.len();
+            }
+            j += 1;
+        }
+        bytes.len()
+    };
+    while i < bytes.len() {
+        let c = bytes[i];
+        if c == b'/' && bytes.get(i + 1) == Some(&b'/') && (i == 0 || bytes[i - 1] != b':') {
+            i = body[i..].find('\n').map_or(body.len(), |k| i + k);
+            continue;
+        }
+        if c == b'/' && bytes.get(i + 1) == Some(&b'*') {
+            i = skip_past(i + 2, b"*/");
+            continue;
+        }
+        if c == b'`' {
+            // A raw block: one or three backticks, closed by the same run.
+            let run = if bytes.get(i + 1) == Some(&b'`') && bytes.get(i + 2) == Some(&b'`') { 3 } else { 1 };
+            let close: &[u8] = if run == 3 { b"```" } else { b"`" };
+            i = skip_past(i + run, close);
+            continue;
+        }
+        if c == b'"' {
+            let mut j = i + 1;
+            while j < bytes.len() && bytes[j] != b'"' {
+                if bytes[j] == b'\\' { j += 1; }
+                j += 1;
+            }
+            i = (j + 1).min(bytes.len());
+            continue;
+        }
+        if c == b'#' {
+            let mut j = i + 1;
+            while j < bytes.len() {
+                let ch = body[j..].chars().next().unwrap();
+                if ch.is_alphanumeric() || ch == '_' { j += ch.len_utf8(); } else { break; }
+            }
+            let name = &body[i + 1..j];
+            if name == "חסר" || name == "blank" {
+                let mut k = j;
+                while k < bytes.len() && (bytes[k] == b' ' || bytes[k] == b'\t') { k += 1; }
+                let called = matches!(bytes.get(k), Some(b'(') | Some(b'['));
+                if !called {
+                    let (line, column) = line_column(body, i);
+                    let mut said = Diagnostic::ours(
+                        "warning",
+                        format!(
+                            "‏#{name} בלי סוגריים הוא שם של פונקציה, לא שורה ממולאת — כתבו #{name}() · \
+                             #{name} without () is the function itself, not a fill-in blank — write #{name}()"
+                        ),
+                    );
+                    said.line = Some(line);
+                    said.column = Some(column);
+                    said.about = Some(format!("#{name}"));
+                    out.push(said);
+                }
+            }
+            i = j;
+            continue;
+        }
+        i += 1;
+    }
+    out
+}
+
 /// #74 — a block that cannot split, and does not fit, loses its content **quietly**
 ///
 /// `breakable: false` on a block taller than the text area is a legitimate
@@ -1462,6 +1548,20 @@ mod tests {
         let he = "שלום עולם";
         let byte_of_fifth_char = he.char_indices().nth(5).unwrap().0;
         assert_eq!(line_column(he, byte_of_fifth_char), (1, 6));
+    }
+
+    #[test]
+    fn a_bare_fill_blank_is_named_and_a_called_one_is_not() {
+        // `#חסר` with no `()` prints the function's name as a word and `#blank`
+        // prints the closure (#435). One warning each; `#חסר()` is the call.
+        let bare = super::bare_fill_blank("לפני #חסר אחרי ולפני #blank אחרי");
+        assert_eq!(bare.len(), 2, "one per bare spelling");
+        assert_eq!(bare[0].severity, "warning");
+        assert_eq!(bare[0].line, Some(1));
+        assert_eq!(bare[0].about.as_deref(), Some("#חסר"));
+        assert!(super::bare_fill_blank("לפני #חסר() ולפני #blank() אחרי").is_empty());
+        // Comments, strings and raw blocks are not calls.
+        assert!(super::bare_fill_blank("// #חסר\n\"#blank\"\n`#חסר`").is_empty());
     }
 
     #[test]

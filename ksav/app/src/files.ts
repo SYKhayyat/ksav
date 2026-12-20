@@ -98,6 +98,23 @@ function baseName(p: string): string {
   return i >= 0 ? p.slice(i + 1) : p;
 }
 
+// ---------------------------------------------------------------- the pickers
+//
+// A file dialog says "no" in one way and "I could not" in another (#398):
+// `showSaveFilePicker` and `showOpenFilePicker` throw an `AbortError` when the
+// writer presses Cancel, and something else — a `SecurityError` for an expired
+// user gesture or a system folder, a `TypeError` for options the browser
+// rejects — when the browser itself refuses. Every catch around the pickers was
+// bare and read both as a dismissal, so nine File-menu actions went silent.
+/**
+ * Did the writer dismiss the dialog?
+ *
+ * `AbortError` is the cancel; anything else is a failure that has to be said.
+ */
+function isCancel(e: unknown): boolean {
+  return typeof e === "object" && e !== null && (e as { name?: unknown }).name === "AbortError";
+}
+
 // ---------------------------------------------------------------- open
 
 export async function openFile(): Promise<OpenedFile | null> {
@@ -119,8 +136,10 @@ export async function openFile(): Promise<OpenedFile | null> {
       });
       const file = await handle.getFile();
       return { text: await file.text(), binding: { kind: "handle", name: handle.name, handle } };
-    } catch {
-      return null; // silent: the picker was dismissed
+    } catch (e) {
+      // silent only for a dismissal: a refused picker is a sentence (#398)
+      if (isCancel(e)) return null;
+      throw e;
     }
   }
   return openViaInput();
@@ -292,8 +311,10 @@ export async function saveAs(suggestedName: string, text: string): Promise<FileB
         suggestedName: name,
         types: [{ description: "Ksav document", accept: { "text/plain": [".ksav"] } }],
       });
-    } catch {
-      return null; // silent: dismissed, which is not a failure
+    } catch (e) {
+      // `AbortError` is the dismissed dialog; a browser refusal is not (#398)
+      if (isCancel(e)) return null;
+      throw e;
     }
     const binding: FileBinding = { kind: "handle", name: handle.name, handle };
     // **The write is outside the `catch` that means "dismissed".**
@@ -372,11 +393,12 @@ export async function saveExportAs(file: ExportFile): Promise<SaveOutcome> {
       await writable.write(file.bytes as unknown as BufferSource);
       await writable.close();
       return "saved";
-    } catch {
-      // silent: the picker throws on dismissal, and it is the only throw that means
-      // "no" — so a real failure is indistinguishable from a cancel here. Both
-      // leave nothing written and nothing said, which is the safe reading.
-      return "cancelled";
+    } catch (e) {
+      // The picker's `AbortError` is the dismissed dialog; anything else is a
+      // failure the writer has to hear about (#398) — a refused picker used to
+      // be read as a cancel and the export went silent.
+      if (isCancel(e)) return "cancelled";
+      throw e;
     }
   }
   const a = document.createElement("a");

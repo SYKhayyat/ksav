@@ -94,7 +94,9 @@ export async function run() {
     // Markdown, a paragraph in plain text, and (before `toOrg`'s collapse) a
     // stray `\\` above a blank line in Org.
     const src = "שורה ראשונה#מעבר_שורה\nשורה שנייה";
-    check("markdown: a forced break is not a paragraph", toMarkdown(src).trim(), "שורה ראשונה\nשורה שנייה");
+    // A Markdown hard break is a trailing backslash, not two trailing spaces:
+    // the export strips trailing whitespace (#388).
+    check("markdown: a forced break is not a paragraph", toMarkdown(src).trim(), "שורה ראשונה\\\nשורה שנייה");
     check("plain: a forced break is a newline", toPlainText(src).trim(), "שורה ראשונה\nשורה שנייה");
     check("org: a forced break is Org's backslashes", toOrg(src).trim(), "שורה ראשונה\\\\\nשורה שנייה");
     // And a writer who left a blank line after the marker still gets the break,

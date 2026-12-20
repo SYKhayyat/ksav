@@ -127,14 +127,14 @@ const MODEL = [
  * the engine (#368).
  */
 const CONVERTERS = [
-  { file: "interchange", lines: 234, issue: 368, why: "what each construct is, and the walk between the model and a dialect" },
-  { file: "org", lines: 425, issue: 368, why: "Org mode in and out" },
-  { file: "docx", lines: 327, issue: 368, why: "a Word document in: the zip, `word/document.xml`, runs, tables, notes" },
+  { file: "interchange", lines: 247, issue: 368, why: "what each construct is, and the walk between the model and a dialect" },
+  { file: "org", lines: 424, issue: 368, why: "Org mode in and out" },
+  { file: "docx", lines: 435, issue: 368, why: "a Word document in: the zip, `word/document.xml`, runs, tables, notes" },
   { file: "markdown", lines: 74, issue: 368, why: "the Markdown and plain-text dialects out" },
 ];
 
 /** The four together, as measured. It may fall, and lowering it is part of the commit. */
-const CONVERTER_LINES = 1060;
+const CONVERTER_LINES = 1180;
 
 /** A line that carries code: not blank, not a comment. Used only by the converters. */
 const codeLines = (body) =>

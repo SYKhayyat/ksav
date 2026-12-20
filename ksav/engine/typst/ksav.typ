@@ -10685,3 +10685,23 @@
 #let dh = _en(דיבור_המתחיל)
 #let gemara = _en(גמרא)
 
+
+// Typst's HTML export ignores `align` and drops the element with its content
+// (#410): `#שער`, `#תת_שער`, `#מרכז`, `#ימין`, `#שמאל` and every look that sets
+// `יישור` end in `align(…)`, so a document's title and every centred passage
+// were missing from the HTML export — and from the Word export built from it —
+// with only a warning nobody saw. In reflowable HTML the same statement is CSS,
+// and the content stays.
+#show align: it => {
+  if target() == "html" {
+    let a = it.alignment
+    let css = if a == center { "center" } else if a == right { "right" } else if a == left { "left" } else if a == start { "start" } else if a == end { "end" } else { none }
+    if css != none {
+      html.elem("div", attrs: (style: "text-align: " + css), it.body)
+    } else {
+      it.body
+    }
+  } else {
+    it
+  }
+}

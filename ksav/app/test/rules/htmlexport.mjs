@@ -61,7 +61,22 @@ export function endnotes(html) {
   const at = html.indexOf('role="doc-endnotes"');
   if (at < 0) return 0;
   const end = html.indexOf("</section>", at);
-  return (html.slice(at, end < 0 ? undefined : end).match(/<li\b/gu) ?? []).length;
+  const section = html.slice(at, end < 0 ? undefined : end);
+  // The items of the endnote list itself. A note whose prose holds a list has
+  // `<li>`s of its own nested inside one — counting every `<li>` read note 2 of
+  // synth-multiline-note as three notes once a note could hold a list (#364).
+  const start = section.indexOf("<ol");
+  if (start < 0) return 0;
+  let depth = 0;
+  let count = 0;
+  for (const m of section.slice(start).matchAll(/<(\/?)(ol|ul|li)\b[^>]*>/gu)) {
+    const closing = m[1] === "/";
+    if (m[2] === "li") {
+      if (!closing && depth === 1) count++;
+    } else if (closing) depth--;
+    else depth++;
+  }
+  return count;
 }
 
 async function main() {

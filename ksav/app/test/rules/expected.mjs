@@ -1000,31 +1000,13 @@ export const EXPECTED = [
     why: "the title is drawn through align, and Typst's HTML export drops align and what is in it",
   })),
   // ---- spellings.mjs, the Word families ----
-  ...[
-    ["word heading · a localized style id", 420, "styles.xml is never read, so berschrift1 named heading 1 is no heading"],
-    ["word heading · a style based on Heading 1", 420, "basedOn is never followed"],
-    ["word bold · a bold character style", 420, "w:rStyle is never resolved"],
-    ["word note · an endnote", 421, "endnotes.xml is never read; text and marker vanish, dropped is []"],
-    ['word not bold · w:val="off"', 422, "flagOn counts only 0, false and none as off"],
-  ].map(([rest, issue, why]) => ({ id: `spellings · ${rest}`, issue, why })),
+  // #420, #421 and #422 are fixed: styles.xml is read (localized ids, basedOn,
+  // character styles), endnotes import as notes, and `off` is off. Their lines
+  // are gone.
   // ---- wordimport.mjs ----
-  // #418: a Word Title paragraph becomes #כותרת1, where Org's #+TITLE gives #שער.
-  ...["synth-multiline-note", "synth-note-in-note", "synth-nested-lists", "synth-deep-headings", "synth-mixed-rtl-ltr", "synth-tiny"].map((doc) => ({
-    id: `wordimport · ${doc} · the Title paragraph is the title`,
-    issue: 418,
-    why: "HEADING_LEVELS maps title to heading level 1",
-  })),
-  // #419: w:ilvl is never read; a numId change closes the list, and nothing is reported.
-  ...[
-    ["avodah-zarah-mishnayos", "19 lists come back as 21"],
-    ["gittin-perek-1", "97 lists come back as 126"],
-    ["biurim-tos", "72 lists come back as 110"],
-    ["photography2", "255 lists come back as 267"],
-    ["synth-nested-lists", "4 lists come back as 11"],
-  ].flatMap(([doc, why]) => [
-    { id: `wordimport · ${doc} · a nested list is one list`, issue: 419, why },
-    { id: `wordimport · ${doc} · a flattened list level is reported`, issue: 419, why: "dropped is [] where org.ts says nested list levels" },
-  ]),
+  // #418 and #419 are fixed: a Title/Subtitle paragraph is `#שער`/`#תת_שער`, and
+  // `w:ilvl` keeps a sub-item in the list it is indented under while the report
+  // says `nested list levels`. Their lines are gone.
   // ---- diagnostics.mjs (TEST-STAGES 2 E) ----
   // #378: biurim-tos already stops at its parse errors, so a later unknown command is never named.
   ...["Hebrew at line 2839", "Latin at line 927"].map((at) => ({

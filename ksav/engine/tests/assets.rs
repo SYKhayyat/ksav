@@ -587,7 +587,7 @@ fn html_export_is_real_web_content_not_page_pictures() {
     // "Export HTML" used to wrap the rendered SVG page images in a little HTML —
     // fixed-size pictures of pages, not something reflowable, copyable or
     // readable on a phone.
-    let html = ksav_engine::compile_html(
+    let (html, _) = ksav_engine::compile_html(
         "#כותרת1[פרק ראשון]\n\nטקסט עם #הדגשה[הדגשה] ו#נטוי[הטיה].\n\n\
          #רשימה(פריט[אלף], פריט[בית])",
         &DocConfig::default(),
@@ -640,7 +640,7 @@ fn every_body_of_a_multi_body_command_reaches_the_word_export() {
         #רשימת_הגדרות(\n  הגדרה[מונח][ההסבר המלא],\n)\n\n\
         #טבלה(עמודות: 2)[#כותרת_תא[ראש] #כותרת_תא[שני] #תא[גוף] #תא[סוף]]\n\n\
         טקסט עם הערה#הערה[גוף ההערה].\n";
-    let html = ksav_engine::compile_html(doc, &DocConfig::default(), &Assets::default())
+    let (html, _) = ksav_engine::compile_html(doc, &DocConfig::default(), &Assets::default())
         .unwrap_or_else(|d| panic!("html export failed: {d:?}"));
     // The text, with tags off: a word split by markup is still the same word for
     // a reader, and an export that only carries it inside an attribute is not.
@@ -693,7 +693,7 @@ fn the_html_export_states_the_documents_direction_on_its_root_element() {
     // fallback, `<body dir>` on the Word envelope, and nothing here. This is the
     // one the engine owns, stated where the document's configuration already is,
     // so every caller of `format: "html"` gets it.
-    let hebrew = ksav_engine::compile_html(
+    let (hebrew, _) = ksav_engine::compile_html(
         "#כותרת1[פרק]\n\nטקסט עברית.",
         &DocConfig::default(),
         &Assets::default(),
@@ -711,7 +711,7 @@ fn the_html_export_states_the_documents_direction_on_its_root_element() {
         dir: "ltr".to_string(),
         ..DocConfig::default()
     };
-    let html = ksav_engine::compile_html("An English page.\n", &english, &Assets::default())
+    let (html, _) = ksav_engine::compile_html("An English page.\n", &english, &Assets::default())
         .unwrap_or_else(|d| panic!("html export failed: {d:?}"));
     let root = root_element(&html);
     assert!(

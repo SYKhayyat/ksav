@@ -207,31 +207,136 @@ function findAll(node: XmlNode, tag: string): XmlNode[] {
 
 const HEADING_LEVELS: Record<string, number> = {
   heading1: 1, heading2: 2, heading3: 3, heading4: 4, heading5: 5, heading6: 6,
-  title: 1, subtitle: 2,
 };
+
+/** The two paragraph styles that are the title page, as Org's `#+TITLE` is. */
+const TITLE_STYLES: Record<string, string> = { title: "שער", subtitle: "תת_שער" };
+
+/**
+ * One entry of `word/styles.xml`.
+ *
+ * Word names a heading by the style's *name* (`heading 1`) and its id is the
+ * writer's Word's: a German Word writes `berschrift1`, and a house style
+ * `Chapter` inherits `Heading1` through `basedOn`. The importer matched the raw
+ * id against `heading1`…`heading6`, so every heading in such a file came in as
+ * body text (#420).
+ */
+interface StyleDef {
+  id: string;
+  name: string;
+  basedOn: string | null;
+  outlineLvl: string | null;
+  rPr: XmlNode | null;
+}
+
+type Styles = Map<string, StyleDef>;
+
+/** `word/styles.xml`, by `w:styleId`. */
+function parseStyles(xml: string): Styles {
+  const out: Styles = new Map();
+  if (!xml) return out;
+  const root = parseXml(xml);
+  for (const st of findAll(root, "w:style")) {
+    const id = st.attrs["w:styleId"] ?? "";
+    if (!id) continue;
+    const pPr = kids(st, "w:pPr")[0] ?? null;
+    const outline = pPr ? val(kids(pPr, "w:outlineLvl")[0] ?? null) : null;
+    out.set(id, {
+      id,
+      name: val(kids(st, "w:name")[0] ?? null) ?? "",
+      basedOn: val(kids(st, "w:basedOn")[0] ?? null),
+      outlineLvl: outline,
+      rPr: kids(st, "w:rPr")[0] ?? null,
+    });
+  }
+  return out;
+}
+
+/**
+ * The heading level a paragraph style means, or null.
+ *
+ * Walks the style's own `basedOn` chain: the name `heading N` first, then a
+ * `w:outlineLvl` (0-based, and 9 is Word's "body text"), then the id as a
+ * fallback for a document that came with no styles part.
+ */
+function headingLevelOf(styleId: string, styles: Styles): number | null {
+  const seen = new Set<string>();
+  for (let id: string | null = styleId; id && !seen.has(id); ) {
+    seen.add(id);
+    const st = styles.get(id);
+    if (!st) break;
+    const named = /^heading\s*([1-6])$/iu.exec(st.name.trim());
+    if (named) return Number(named[1]);
+    if (st.outlineLvl !== null && /^\d+$/u.test(st.outlineLvl)) {
+      const n = Number(st.outlineLvl);
+      if (n < 6) return n + 1;
+      if (n !== 9) break;
+    }
+    id = st.basedOn;
+  }
+  return HEADING_LEVELS[styleId.replace(/\s/gu, "").toLowerCase()] ?? null;
+}
+
+/** Is a `w:val` of a toggle property on? `off` is off as truly as `0` is. */
+function onValue(v: string | undefined): boolean {
+  // ST_OnOff is true/false/on/off/1/0 (ECMA-376 §22.9.2.7); `none` belongs to
+  // `w:u`'s underline enum and means the same thing there (#422).
+  return v !== "0" && v !== "false" && v !== "off" && v !== "none";
+}
+
+/**
+ * A toggle property of a run: its own `w:rPr` if it says anything at all,
+ * otherwise the `w:rStyle` chain's — `Strong` is bold because its style says
+ * so, not because the run repeats it (#420).
+ */
+function toggleOn(rPr: XmlNode | null, tag: string, styles: Styles): boolean {
+  if (rPr) {
+    const own = kids(rPr, tag)[0];
+    if (own) return onValue(own.attrs["w:val"]);
+  }
+  const seen = new Set<string>();
+  let id = rPr ? val(kids(rPr, "w:rStyle")[0] ?? null) : null;
+  while (id && !seen.has(id)) {
+    seen.add(id);
+    const st = styles.get(id);
+    if (!st) break;
+    if (st.rPr) {
+      const inherited = kids(st.rPr, tag)[0];
+      if (inherited) return onValue(inherited.attrs["w:val"]);
+    }
+    id = st.basedOn;
+  }
+  return false;
+}
+
+/** A valued run property (`w:vertAlign`) through the same chain. */
+function runValue(rPr: XmlNode | null, tag: string, styles: Styles): string | null {
+  if (rPr) {
+    const own = kids(rPr, tag)[0];
+    if (own) return own.attrs["w:val"] ?? "";
+  }
+  const seen = new Set<string>();
+  let id = rPr ? val(kids(rPr, "w:rStyle")[0] ?? null) : null;
+  while (id && !seen.has(id)) {
+    seen.add(id);
+    const st = styles.get(id);
+    if (!st) break;
+    if (st.rPr) {
+      const inherited = kids(st.rPr, tag)[0];
+      if (inherited) return inherited.attrs["w:val"] ?? "";
+    }
+    id = st.basedOn;
+  }
+  return null;
+}
 
 /** The `w:val` of a property element, or null when the element is absent. */
 function val(node: XmlNode | null): string | null {
   return node ? (node.attrs["w:val"] ?? "") : null;
 }
 
-/**
- * Is a boolean run property on?
- *
- * `<w:b/>` means on, `<w:b w:val="0"/>` means off. Reading presence alone would
- * turn every "explicitly not bold" run bold — which Word writes constantly,
- * because that is how it cancels a style's own bold.
- */
-function flagOn(rPr: XmlNode | null, tag: string): boolean {
-  if (!rPr) return false;
-  const el = kids(rPr, tag)[0];
-  if (!el) return false;
-  const v = el.attrs["w:val"];
-  return v !== "0" && v !== "false" && v !== "none";
-}
-
 /** One run's text, wrapped in whatever the run's properties ask for. */
-function convertRun(run: XmlNode): string {
+function convertRun(run: XmlNode, styles: Styles): string {
   const rPr = kids(run, "w:rPr")[0] ?? null;
   // Escaped text and generated commands, kept apart until the end.
   //
@@ -268,41 +373,50 @@ function convertRun(run: XmlNode): string {
   if (!parts.length) return "";
   let out = parts.join("");
   // Innermost first, so the nesting reads the way it was written.
-  const vert = rPr ? val(kids(rPr, "w:vertAlign")[0] ?? null) : null;
+  const vert = runValue(rPr, "w:vertAlign", styles);
   if (vert === "superscript") out = `#עילי[${out}]`;
   else if (vert === "subscript") out = `#תחתי[${out}]`;
-  if (flagOn(rPr, "w:strike")) out = `#קו_חוצה[${out}]`;
-  if (flagOn(rPr, "w:u")) out = `#קו_תחתון[${out}]`;
-  if (flagOn(rPr, "w:i")) out = `#נטוי[${out}]`;
-  if (flagOn(rPr, "w:b")) out = `#הדגשה[${out}]`;
+  if (toggleOn(rPr, "w:strike", styles)) out = `#קו_חוצה[${out}]`;
+  if (toggleOn(rPr, "w:u", styles)) out = `#קו_תחתון[${out}]`;
+  if (toggleOn(rPr, "w:i", styles)) out = `#נטוי[${out}]`;
+  if (toggleOn(rPr, "w:b", styles)) out = `#הדגשה[${out}]`;
   return out;
 }
 
 /** The text of a `w:t`, honouring `xml:space="preserve"`. */
 function textOf(node: XmlNode): string {
-  const raw = node.children.filter((c): c is string => typeof c === "string").join("");
-  return node.attrs["xml:space"] === "preserve" ? raw : raw;
+  // `xml:space="preserve"` is what makes the leading and trailing spaces of a
+  // run significant, and both arms of the ternary that used to say so returned
+  // the same string — the text is taken whole either way.
+  return node.children.filter((c): c is string => typeof c === "string").join("");
 }
 
+/**
+ * A note's prose by key: `footnote:3` and `endnote:3` live in two id spaces of
+ * their own, so one map cannot hold both.
+ */
+type Notes = Map<string, string>;
+
 /** A paragraph's runs, converted and concatenated, footnote markers included. */
-function paragraphText(p: XmlNode, footnotes: Map<string, string>): string {
+function paragraphText(p: XmlNode, notes: Notes, styles: Styles): string {
   let out = "";
   for (const child of p.children) {
     if (typeof child === "string") continue;
     if (child.tag === "w:r") {
-      const ref = find(child, "w:footnoteReference");
+      const ref = find(child, "w:footnoteReference") ?? find(child, "w:endnoteReference");
       if (ref) {
+        const kind = ref.tag === "w:endnoteReference" ? "endnote" : "footnote";
         const id = ref.attrs["w:id"] ?? "";
-        const note = footnotes.get(id);
+        const note = notes.get(`${kind}:${id}`);
         // A reference to a footnote that is not in footnotes.xml is Word's own
         // separator entries (-1 and 0). Dropping the marker is right; printing
         // an empty footnote would put a stray number on the page.
         if (note) out += `#הערה[${note}]`;
         continue;
       }
-      out += convertRun(child);
+      out += convertRun(child, styles);
     } else if (child.tag === "w:hyperlink") {
-      for (const r of kids(child, "w:r")) out += convertRun(r);
+      for (const r of kids(child, "w:r")) out += convertRun(r, styles);
     }
   }
   return out;
@@ -326,10 +440,16 @@ export function convertDocument(
   documentXml: string,
   footnotesXml = "",
   numberingXml = "",
+  stylesXml = "",
+  endnotesXml = "",
 ): ImportResult {
   const doc = parseXml(documentXml);
   const dropped = new Set<string>();
-  const footnotes = collectFootnotes(footnotesXml);
+  const styles = parseStyles(stylesXml);
+  const notes = collectFootnotes(footnotesXml, "w:footnote", "footnote");
+  for (const [id, text] of collectFootnotes(endnotesXml, "w:endnote", "endnote")) notes.set(id, text);
+  // Ksav has one kind of note; an endnote becomes one where it stands.
+  if ([...notes.keys()].some((k) => k.startsWith("endnote:"))) dropped.add("endnotes became footnotes");
   const ordered = orderedNumIds(numberingXml);
   const body = kids(doc, "w:document")[0] ?? doc;
   const bodyEl = find(body, "w:body") ?? body;
@@ -348,7 +468,7 @@ export function convertDocument(
     if (typeof block === "string") continue;
     if (block.tag === "w:tbl") {
       flushList();
-      out.push(convertTable(block, footnotes));
+      out.push(convertTable(block, notes, styles));
       continue;
     }
     if (block.tag !== "w:p") {
@@ -356,14 +476,22 @@ export function convertDocument(
       continue;
     }
     const pPr = kids(block, "w:pPr")[0] ?? null;
-    const text = paragraphText(block, footnotes);
+    const text = paragraphText(block, notes, styles);
     const numPr = pPr ? kids(pPr, "w:numPr")[0] : null;
 
     if (numPr) {
       const numId = val(kids(numPr, "w:numId")[0] ?? null) ?? "";
-      if (list.numId !== null && list.numId !== numId) flushList();
-      list.numId = numId;
-      list.ordered = ordered.has(numId);
+      const level = Number(val(kids(numPr, "w:ilvl")[0] ?? null) ?? "0") || 0;
+      // A sub-item belongs to the list it is indented under: a change of
+      // `w:numId` at a deeper level is how Word writes a sub-list, not a new
+      // list (#419). Ksav's lists are one level, so the depth flattens and the
+      // report says so, in the words the Org reader uses.
+      if (level > 0) dropped.add("nested list levels");
+      if (level === 0 && list.numId !== null && list.numId !== numId) flushList();
+      if (list.numId === null) {
+        list.numId = numId;
+        list.ordered = ordered.has(numId);
+      }
       if (text) list.items.push(text);
       continue;
     }
@@ -375,10 +503,19 @@ export function convertDocument(
       continue;
     }
 
-    const style = (val(pPr ? (kids(pPr, "w:pStyle")[0] ?? null) : null) ?? "").toLowerCase();
-    const level = HEADING_LEVELS[style.replace(/\s/g, "")];
+    const styleId = val(pPr ? (kids(pPr, "w:pStyle")[0] ?? null) : null) ?? "";
+    const style = styleId.toLowerCase();
+    // A Title or Subtitle paragraph is the title page, as `#+TITLE` is from
+    // Org — not the first chapter (#418).
+    const title = TITLE_STYLES[style.replace(/\s/g, "")];
+    if (title) {
+      out.push(`#${title}[${text}]`);
+      continue;
+    }
+    const level = headingLevelOf(styleId, styles);
     if (level) {
-      out.push(`#כותרת${level}[${text}]`);
+      // Six named commands, then the generic one — as the Org reader does.
+      out.push(level <= 6 ? `#כותרת${level}[${text}]` : `#כותרת(רמה: ${level})[${text}]`);
       continue;
     }
     const align = val(pPr ? (kids(pPr, "w:jc")[0] ?? null) : null);
@@ -398,21 +535,21 @@ export function convertDocument(
   return { body: text + "\n", dir: mostlyHebrew(text) ? "rtl" : "ltr", dropped: [...dropped] };
 }
 
-/** Footnote bodies by id, flattened to a single line of markup each. */
-function collectFootnotes(xml: string): Map<string, string> {
+/** Footnote (or endnote) bodies by `kind:id`, flattened to a single line of markup each. */
+function collectFootnotes(xml: string, tag: string, kind: string, styles: Styles = new Map()): Map<string, string> {
   const out = new Map<string, string>();
   if (!xml) return out;
   const root = parseXml(xml);
-  for (const note of findAll(root, "w:footnote")) {
+  for (const note of findAll(root, tag)) {
     const id = note.attrs["w:id"] ?? "";
     // Word's separator and continuation entries carry ids -1 and 0 and hold a
     // horizontal rule, not a note.
     if (id === "-1" || id === "0") continue;
     const text = kids(note, "w:p")
-      .map((p) => paragraphText(p, out))
+      .map((p) => paragraphText(p, out, styles))
       .filter(Boolean)
       .join(" ");
-    if (text) out.set(id, text);
+    if (text) out.set(`${kind}:${id}`, text);
   }
   return out;
 }
@@ -443,7 +580,7 @@ function orderedNumIds(xml: string): Set<string> {
   return out;
 }
 
-function convertTable(tbl: XmlNode, footnotes: Map<string, string>): string {
+function convertTable(tbl: XmlNode, notes: Notes, styles: Styles): string {
   const rows = kids(tbl, "w:tr");
   if (!rows.length) return "";
   const columns = Math.max(...rows.map((r) => kids(r, "w:tc").length));
@@ -452,7 +589,7 @@ function convertTable(tbl: XmlNode, footnotes: Map<string, string>): string {
     const tcs = kids(row, "w:tc");
     for (let i = 0; i < columns; i++) {
       const tc = tcs[i];
-      const text = tc ? kids(tc, "w:p").map((p) => paragraphText(p, footnotes)).join(" ") : "";
+      const text = tc ? kids(tc, "w:p").map((p) => paragraphText(p, notes, styles)).join(" ") : "";
       cells.push(`תא[${text}]`);
     }
   }
@@ -469,12 +606,26 @@ export async function importDocx(bytes: Uint8Array): Promise<ImportResult> {
   // and font in the sefer, and this used to inflate all of them — into a map that
   // only ever answered three questions. Inflating an entry nobody reads is also
   // how a bomb in `word/media/` became the application's problem.
-  const files = await unzip(bytes, { only: ["word/document.xml", "word/footnotes.xml", "word/numbering.xml"] });
+  const files = await unzip(bytes, {
+    only: [
+      "word/document.xml",
+      "word/footnotes.xml",
+      "word/endnotes.xml",
+      "word/numbering.xml",
+      "word/styles.xml",
+    ],
+  });
   const read = (name: string) => {
     const raw = files.get(name);
     return raw ? new TextDecoder().decode(raw) : "";
   };
   const documentXml = read("word/document.xml");
   if (!documentXml) throw new Error("no word/document.xml — is this a .docx?");
-  return convertDocument(documentXml, read("word/footnotes.xml"), read("word/numbering.xml"));
+  return convertDocument(
+    documentXml,
+    read("word/footnotes.xml"),
+    read("word/numbering.xml"),
+    read("word/styles.xml"),
+    read("word/endnotes.xml"),
+  );
 }

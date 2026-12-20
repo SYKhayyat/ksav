@@ -262,8 +262,8 @@ pub fn compile_request(input_json: &str) -> Reply {
     // `{"format": "html"}` asks for the web export instead of a paged render.
     if v.get("format").and_then(|x| x.as_str()) == Some("html") {
         return Reply::ok(match compile_html(body, &cfg, &assets) {
-            Ok(html) => {
-                serde_json::json!({ "ok": true, "html": html, "diagnostics": [], "missing_assets": missing_assets, "asset_cache": "sha256" })
+            Ok((html, warnings)) => {
+                serde_json::json!({ "ok": true, "html": html, "diagnostics": warnings, "missing_assets": missing_assets, "asset_cache": "sha256" })
             }
             Err(diags) => serde_json::json!({
                 "ok": false,
@@ -425,7 +425,7 @@ pub fn compile_html(
     body: &str,
     cfg: &DocConfig,
     assets: &Assets,
-) -> Result<String, Vec<Diagnostic>> {
+) -> Result<(String, Vec<Diagnostic>), Vec<Diagnostic>> {
     let source = main_source(body, cfg);
     let located = Located::of(&source, body);
     // `engine_for`, not a second copy of its body.
@@ -446,7 +446,15 @@ pub fn compile_html(
     let Warned { output, warnings } = engine.compile::<typst_html::HtmlDocument>();
     match output {
         Ok(doc) => match typst_html::html(&doc, &typst_html::HtmlOptions::default()) {
-            Ok(s) => Ok(with_document_direction(&s, cfg)),
+            // The warnings travel with the HTML. Typst's HTML backend says
+            // `warn!("{} was ignored during HTML export")` for an element it has
+            // no case for, and this route used to throw that away: a title and
+            // every centred passage left the export with nothing said anywhere
+            // (#410). The paged route has always handed its diagnostics back.
+            Ok(s) => Ok((
+                with_document_direction(&s, cfg),
+                located.all(&warnings, "warning"),
+            )),
             Err(diags) => Err(located.all(&diags, "error")),
         },
         Err(err) => {

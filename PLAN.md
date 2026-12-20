@@ -876,7 +876,7 @@ and Windows, for **two weeks** without losing text, and the second UAT pass
   - Window management, same bar — the pane tree is rich for the mouse and bare for everything else (#314 asks whether it should exist; these assume it stays):
     - [ ] #352 the arrangement belongs to the document: last used, else derived (the rule behind #341).
     - [x] #350 split-down, close, move-between, balance have no command ids; F6 / Shift-F6 to jump body ⇄ notes box.
-    - [ ] #351 seven bare glyphs on every pane header → the box's name, ⋯ and ×; words in the menu.
+    - [x] #351 seven bare glyphs on every pane header → the box's name, ⋯ and ×; words in the menu.
 - [ ] #14 second human UAT pass by the owner, on the real installed build.
 - [ ] Tag v0.2.x as the "daily driver" release.
 

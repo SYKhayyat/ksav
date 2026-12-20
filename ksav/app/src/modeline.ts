@@ -85,13 +85,13 @@ export function modeLine(pane: panes.Leaf, wire: ModeLineWiring): HTMLElement {
         (l) => l.id !== pane.id && l.link?.leader === pane.id && l.link.mode !== "unlinked",
       );
   const kids: Node[] = [
-    el("button", {
+    el("span", {
       class: "ml-part ml-scope",
       "data-ml": "scope",
       onClick: (e: MouseEvent) => openScopeMenu(pane, e.currentTarget as HTMLElement),
     }, scopeParts(v.scope)),
     el("span", { class: "ml-sep" }, ["·"]),
-    el("button", {
+    el("span", {
       class: "ml-part ml-mode",
       "data-ml": "mode",
       "data-i18n": modeName(v.mode),
@@ -103,7 +103,7 @@ export function modeLine(pane: panes.Leaf, wire: ModeLineWiring): HTMLElement {
   if (many) {
     kids.push(
       el("span", { class: "ml-sep" }, ["·"]),
-      el("button", {
+      el("span", {
         class: "ml-part ml-link" + (lead || followers.length ? " ml-linked" : ""),
         "data-ml": "link",
         "data-link": pane.link.mode,

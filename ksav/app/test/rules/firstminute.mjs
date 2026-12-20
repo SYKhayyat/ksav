@@ -159,6 +159,23 @@ try {
     imported.panes.every((p) => p.controls <= 3),
     imported.panes.map((p) => `${p.id}: ${p.controls}`).join(", "),
   );
+  await page.locator(`[data-pane="${imported.panes[0].id}"] [data-pane-act="menu"]`).first().click();
+  const paneMenu = await page.evaluate(() =>
+    [...document.querySelectorAll(".pane-menu [data-pane-act]")].map((b) => ({
+      act: b.getAttribute("data-pane-act"),
+      text: b.textContent.trim(),
+      hint: b.querySelector(".menu-desc")?.textContent?.trim() ?? "",
+    })),
+  );
+  await page.keyboard.press("Escape");
+  const hasAct = (act) => paneMenu.some((r) => r.act === act && r.text.length > 0);
+  record(
+    "the pane menu names split, zoom and narrow, with the keys beside them (#351)",
+    hasAct("split-across") && hasAct("split-down") && hasAct("zoom") && hasAct("narrow") &&
+      paneMenu.some((r) => r.act === "zoom" && r.hint.length > 0) &&
+      paneMenu.some((r) => r.act === "narrow" && r.hint.length > 0),
+    paneMenu.map((r) => `${r.act}:${r.text}${r.hint ? ` [${r.hint}]` : ""}`).join(" | "),
+  );
 
   // ---- 3. the derived layout: body and notes box ----
   // #341's own repro: with the stored arrangement gone, the window is derived

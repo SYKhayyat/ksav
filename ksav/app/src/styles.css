@@ -2001,6 +2001,8 @@ p.note-caveat.blocks { background: var(--warn-soft, var(--accent-soft)); font-we
 .pane-hidden { display: none !important; }
 .pane-zoomed { flex: 1 1 auto !important; }
 .pane-btn.pane-zoom-on { color: var(--accent); }
+.pane-picker { display: inline-flex; align-items: center; gap: 3px; color: var(--fg); font-weight: 600; }
+.pane-picker-caret { color: var(--muted); font-size: 10px; }
 
 /* The find drawer's scope chooser: the setting, on the surface it governs. */
 .find-scope {

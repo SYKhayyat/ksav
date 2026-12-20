@@ -115,12 +115,14 @@ try {
   record("a fresh window shows at least one box", first.length >= 1, brief(first));
 
   // 1. Split across, then split the new box down.
-  await page.locator('section.pane[data-pane] [data-pane-act="split-across"]').first().click();
+  await page.locator('section.pane[data-pane] [data-pane-act="menu"]').first().click();
+  await page.locator('.pane-menu [data-pane-act="split-across"]').first().click();
   await page.waitForTimeout(800);
   const across = await windowShape();
   record("splitting across adds a box", across.length === first.length + 1, `${first.length} → ${across.length}: ${brief(across)}`);
 
-  await page.locator('section.pane[data-pane] [data-pane-act="split-down"]').last().click();
+  await page.locator('section.pane[data-pane] [data-pane-act="menu"]').last().click();
+  await page.locator('.pane-menu [data-pane-act="split-down"]').first().click();
   await page.waitForTimeout(800);
   const down = await windowShape();
   record("splitting down adds a box", down.length === across.length + 1, `${across.length} → ${down.length}: ${brief(down)}`);

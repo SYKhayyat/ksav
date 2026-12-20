@@ -13,6 +13,8 @@ import { PANE_ROLE_NAME } from "./panestate";
 import * as panedrag from "./panedrag";
 import * as tabstrip from "./tabstrip";
 import * as layoutpicker from "./layoutpicker";
+import * as paneview from "./paneview";
+import { hintFor } from "./keyhint";
 import * as panes from "./panes";
 import * as tabs from "./tabs";
 import * as docs from "./docs";
@@ -42,7 +44,12 @@ import { voidAction } from "./asyncaction";
  * the arrangement as it stands right now, and a menu built once would offer to
  * swap with panes that have since been closed.
  */
-export function openPaneMenu(pane: panes.Leaf, at: HTMLElement) {
+export interface PaneMenuActions {
+  split: (dir: "row" | "col") => void;
+  zoom: () => void;
+}
+
+export function openPaneMenu(pane: panes.Leaf, at: HTMLElement, actions: PaneMenuActions) {
   const others = panes.leaves(panestate.paneTree).filter((l) => l.id !== pane.id);
   const layout = panestate.paneLayout();
   // The edge forms, not the list forms: these land inside a sentence.
@@ -53,6 +60,54 @@ export function openPaneMenu(pane: panes.Leaf, at: HTMLElement) {
     ["down", "edge.bottom"],
   ];
   const rows: Node[] = [];
+  const actRow = (
+    label: string,
+    hint: string,
+    attrs: Record<string, string>,
+    run: () => void,
+  ) =>
+    el("button", {
+      class: "pal-item",
+      ...attrs,
+      onClick: () => {
+        closeFloating();
+        run();
+      },
+    }, [
+      el("b", {}, [label]),
+      ...(hint ? [el("span", { class: "menu-desc" }, [hint])] : []),
+    ]);
+
+  // Arranging the box, in words, with the keys that do the same thing (#351).
+  rows.push(el("div", { class: "menu-cat", "data-i18n": "paneMenu" }, [t("paneMenu")]));
+  rows.push(
+    actRow(t("sc.pane.splitAcross"), hintFor("pane.splitAcross"), { "data-pane-act": "split-across" }, () =>
+      actions.split("row"),
+    ),
+    actRow(t("sc.pane.splitDown"), hintFor("pane.splitDown"), { "data-pane-act": "split-down" }, () =>
+      actions.split("col"),
+    ),
+    actRow(
+      panestate.zoomedNode ? t("unzoomPane") : t("sc.pane.zoom"),
+      hintFor("pane.zoom"),
+      { "data-pane-act": "zoom" },
+      actions.zoom,
+    ),
+  );
+  if (panes.drawn(pane) === "source") {
+    const narrow = panestate.paneNarrow(pane.id);
+    const view = panestate.paneViewOf(pane.id);
+    rows.push(
+      narrow
+        ? actRow(t("sc.widen"), hintFor("widen"), { "data-pane-act": "narrow" }, () => {
+            if (view) paneview.widenHere(view);
+          })
+        : actRow(t("sc.narrow"), hintFor("narrow"), { "data-pane-act": "narrow" }, () => {
+            if (view) paneview.narrowHere(view);
+          }),
+    );
+  }
+  rows.push(el("div", { class: "menu-sep" }));
 
   // Swap with any pane, by number.
   if (others.length) {

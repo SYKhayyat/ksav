@@ -146,8 +146,11 @@ for (const seed of SEEDS) {
       };
       let did = kind;
       let target = null;
-      if (kind === "split-across" || kind === "split-down" || kind === "close") {
-        await section.locator(`[data-pane-act="${kind}"]`).click();
+      if (kind === "split-across" || kind === "split-down") {
+        await section.locator('[data-pane-act="menu"]').click();
+        await page.locator(`.pane-menu [data-pane-act="${kind}"]`).first().click();
+      } else if (kind === "close") {
+        await section.locator('[data-pane-act="close"]').click();
       } else if (kind === "preview") {
         // ⊞ → the body → pages: a preview beside this box, naming its document.
         await section.locator('[data-pane-act="open-box"]').click();

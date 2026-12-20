@@ -361,11 +361,6 @@ export const EXPECTED = [
     issue: 407,
     why: "the document is all headings, and LaTeX allows no break between two display headings, so page 60 ships empty",
   },
-  {
-    id: "firstminute · a pane header holds at most three controls (#351)",
-    issue: 351,
-    why: "the notes box's header carries eight controls",
-  },
   // ---- firstminute (#348) ----
   //
   // Nothing listed here on purpose: the fence measures the fade, and only when the fade
@@ -566,6 +561,9 @@ export const EXPECTED = [
     "reviewPanel",
     "toggleLang",
     "arrangement",
+    "pane.close",
+    "pane.splitAcross",
+    "pane.splitDown",
     "toggleTheme",
     "nikud",
     "history",
@@ -575,7 +573,7 @@ export const EXPECTED = [
     issue: 362,
     why: "no key, and not listed as deliberately keyless",
   })),
-  ...["open-box", "split-across", "split-down", "zoom", "menu", "close"].map((act) => ({
+  ...["open-box", "menu", "close"].map((act) => ({
     id: `surfaces · control pane-act=${act} · runs a registry command`,
     issue: 350,
     why: "the pane strip's buttons run their code directly, with no command id",
@@ -590,10 +588,6 @@ export const EXPECTED = [
     ...["Promote", "Demote", ..."123456789".split("").map((n) => `Level${n}`), "MoveUp", "MoveDown", "Delete", "InContents"].map((h) => `i18n=heading${h}`),
     "i18n=closeTab",
     "i18n=newTab",
-    "i18n=narrowLede",
-    "mode-line=scope",
-    "mode-line=mode",
-    "mode-line=link",
     'doc-title-btn "שינוי שם: ללא שם"',
     'tb-btn  "עריכת הסגנון שכאן"',
   ].map((name) => ({

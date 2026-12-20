@@ -153,12 +153,14 @@ export async function showPreview(page, { load = 1 } = {}) {
   // documents timed out in one run, each green in a run of its own).
   const wait = Math.round(20_000 * load);
   const split = page.locator('[data-pane-act="split-across"]').first();
-  if (await split.isVisible()) {
-    // The split inserts the new box beside the one it splits; the notes box can
-    // be the last box in the DOM already, so its mode button is not the new
-    // box's button. Remember the boxes there were and use the one that appeared.
+  if (await page.locator('[data-pane-act="menu"]').count()) {
+    // The split menu row lives in ⋯, and inserts the new box beside the one it
+    // splits; the notes box can be the last box in the DOM already, so its mode
+    // button is not the new box's button. Remember the boxes there were and use
+    // the one that appeared.
     const before = await page.locator("[data-node]").evaluateAll((els) => els.map((e) => e.getAttribute("data-node")));
-    await split.click({ timeout: wait });
+    await page.locator('[data-pane-act="menu"]').first().click({ timeout: wait });
+    await page.locator('.pane-menu [data-pane-act="split-across"]').first().click({ timeout: wait });
     const added = await page.evaluate((ids) => {
       const node = [...document.querySelectorAll("[data-node]")].find(
         (n) => !ids.includes(n.getAttribute("data-node")) && n.querySelector('[data-ml="mode"]'),

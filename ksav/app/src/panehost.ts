@@ -384,40 +384,20 @@ function paneHead(pane: panes.Leaf): HTMLElement {
     }, [
       String(panestate.paneNumberOf(pane.id)),
     ]),
+    el("button", {
+      class: "pane-btn pane-picker",
+      title: t("ml.openTitle"),
+      "data-i18n-both": "ml.openTitle",
+      "data-pane-act": "open-box",
+      onClick: (e: Event) => modeline.openBoxPicker(pane, e.currentTarget as HTMLElement),
+    }, [
+      el("span", { class: "pane-picker-name" }, [
+        t(pane.view.scope.part === "notes" ? "scope.notes" : pane.view.scope.part === "file" ? "scope.file" : "scope.body"),
+      ]),
+      el("span", { class: "pane-picker-caret" }, ["▾"]),
+    ]),
     modeline.modeLine(pane, { relinked: refreshPaneHeads }),
   ];
-  // Narrowing, and it is **named rather than iconified**. A glyph can say *this
-  // pane is restricted*; only the title can say *to what*, and that is the one
-  // question a writer looking at a pane showing four paragraphs of a 300-page
-  // sefer actually has. The control is present with one pane as well as with
-  // four: working on one siman without the rest of the sefer under the caret is
-  // a reason to narrow that has nothing to do with splitting the window.
-  // Not on a box of notes, a list or one pinned note: that box *is* its scope,
-  // it has no section title to name ("untitled heading" is what it said), and
-  // widening it would turn the box into a second copy of the body. Its head
-  // already says what it is.
-  const narrowedSpan = panes.drawn(pane) === "source" ? panestate.paneNarrow(pane.id) : null;
-  if (panes.drawn(pane) === "source" && !narrowedSpan?.kind) {
-    const span = narrowedSpan;
-    kids.push(
-      glyphBtn(
-        span ? `⊡ ${panestate.titleOfSpan(span)} ×` : "⊡",
-        span ? t("widenLede") : t("narrowLede"),
-        () => {
-          const v = panestate.paneViewOf(pane.id);
-          if (!v) return;
-          if (span) paneview.widenHere(v);
-          else paneview.narrowHere(v);
-        },
-        "pane-btn" + (span ? " pane-narrowed" : ""),
-        // The state, on the element, because it is the one thing about a pane
-        // that cannot be read off its contents: a pane showing four paragraphs
-        // is either a short document or a narrowed one, and nothing on screen
-        // told the two apart. `.github/scripts/acceptance.mjs` drives by this.
-        { "data-i18n-both": span ? "widenLede" : "narrowLede", "data-narrow": span ? "on" : "off" },
-      ),
-    );
-  }
   // A preview following a narrowed pane shows four pages where a sefer was, and
   // until this element nothing on screen admitted to it. Left empty here and
   // written by `preview.ts` after each draw: the siman's name does not change
@@ -433,56 +413,17 @@ function paneHead(pane: panes.Leaf): HTMLElement {
       }),
     );
   }
-  // Each control names itself. The strip is the one place in the application
-  // whose buttons are pure glyph, so the only other thing that could identify
-  // them is the `title`, which is translated — and a fence that reads a Hebrew
-  // title is a fence that goes quiet the day the run is driven in English.
-  // Open a box beside this one: the window's `switch-to-buffer`. The link that
-  // used to sit here is the mode line's third part now, where it names *which*
-  // box this one follows rather than only whether it follows one.
+  // The box's name is the picker (replacing the bare ⊞), and the rest of
+  // arranging lives in ⋯ as words (#351).
   kids.push(
-    glyphBtn("⊞", t("ml.openTitle"), (e) => modeline.openBoxPicker(pane, e.currentTarget as HTMLElement), "pane-btn", {
-      "data-i18n-both": "ml.openTitle",
-      "data-pane-act": "open-box",
-    }),
-  );
-  // **Both splits, always.**
-  //
-  // There used to be one button, it was only offered once the window already had
-  // two panes, and it only ever made one of the two splits. All three of those
-  // were reported at once: *"I can't see how to split it vertically, only
-  // horizontally"*. The tree has handled both directions since it was written
-  // (`panes.split` takes a `dir`); nothing in the window ever asked for the
-  // other one. A single pane can be split too, which is the case a writer is
-  // most likely to want it in.
-  kids.push(
-    glyphBtn("◫", t("splitAcross"), () => splitHere(pane, "row"), "pane-btn", { "data-i18n-both": "splitAcross",
-      "data-pane-act": "split-across",
-    }),
-    glyphBtn("⊟", t("splitDown"), () => splitHere(pane, "col"), "pane-btn", { "data-i18n-both": "splitDown",
-      "data-pane-act": "split-down",
-    }),
-    // Zoom, beside the splits, because it is the same question answered the
-    // other way: those two make the window smaller pieces, this one shows one
-    // piece at a time. The glyph changes to say which state pressing it leaves,
-    // so a zoomed window is legible from the pane it zoomed rather than only
-    // from the fact that the others are missing.
-    glyphBtn(
-      panestate.zoomedNode ? "⤡" : "⛶",
-      panestate.zoomedNode ? t("unzoomPane") : t("zoomPane"),
-      () => {
-        panestate.setActivePane(pane.id);
-        cyclePaneZoom();
-      },
-      "pane-btn" + (panestate.zoomedNode ? " pane-zoom-on" : ""),
-      { "data-i18n-both": "zoomPane", "data-pane-act": "zoom" },
-    ),
     glyphBtn(
       "⋯",
       t("paneMenu"),
-      // The click that opens it reaches `window`'s outside-click sweep too;
-      // the menu names this button as its opener, so the sweep leaves it up.
-      (e: Event) => panemenu.openPaneMenu(pane, e.currentTarget as HTMLElement),
+      (e: Event) =>
+        panemenu.openPaneMenu(pane, e.currentTarget as HTMLElement, {
+          split: (dir) => splitHere(pane, dir),
+          zoom: cyclePaneZoom,
+        }),
       "pane-btn",
       { "data-i18n-both": "paneMenu", "data-pane-act": "menu" },
     ),

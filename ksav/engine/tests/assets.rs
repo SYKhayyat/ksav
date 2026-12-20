@@ -739,6 +739,26 @@ fn the_direction_helper_leaves_a_document_it_does_not_understand_alone() {
 }
 
 #[test]
+fn an_aligned_title_survives_html_export() {
+    // #410: Typst's HTML backend ignores `align` and drops its content, so a
+    // title, a subtitle and every centred passage left the export. The show
+    // rule in the document wrapper turns the alignment into CSS instead.
+    let (html, warnings) = ksav_engine::compile_html(
+        "#שער[כותרת ראשית]\n\n#מרכז[שורה ממורכזת]\n\nסוף.",
+        &DocConfig::default(),
+        &Assets::default(),
+    )
+    .unwrap_or_else(|d| panic!("html export failed: {d:?}"));
+    assert!(html.contains("כותרת ראשית"), "title lost: {html}");
+    assert!(html.contains("שורה ממורכזת"), "centred passage lost: {html}");
+    assert!(html.contains("text-align: center"), "alignment became no CSS: {html}");
+    assert!(
+        !warnings.iter().any(|d| d.message.contains("align was ignored")),
+        "the export still reports align as ignored: {warnings:?}"
+    );
+}
+
+#[test]
 fn an_html_request_returns_html_rather_than_pages() {
     let req = serde_json::json!({ "body": "#כותרת2[כותרת]", "format": "html" }).to_string();
     let out: serde_json::Value =

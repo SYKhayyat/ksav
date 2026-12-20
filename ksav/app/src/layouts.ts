@@ -115,9 +115,9 @@ export function shape(tree: panes.PaneNode): string {
   if (tree.kind === "split") {
     return `S:${tree.dir}:${tree.frac}(${shape(tree.a)},${shape(tree.b)})`;
   }
-  const scope = { ...(tree.view.scope as unknown as Record<string, unknown>) };
-  delete scope.doc;
-  return `L:${tree.view.mode}:${JSON.stringify(scope)}`;
+  const s = tree.view.scope;
+  // The document pin is deliberately not part of the shape (#352); the rest is.
+  return `L:${tree.view.mode}:${JSON.stringify([s.part, s.series ?? null, s.depth ?? null, s.under ?? null, s.within ?? null])}`;
 }
 
 /** A kept layout read back from its file's text; null when it is not one. */

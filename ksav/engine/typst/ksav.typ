@@ -7879,6 +7879,24 @@
   _bl_ratio_st.update(רשת_יחס)
   _pg_two_sided.update(דו_צדדי)
   set footnote.entry(gap: ריווח_הערות)
+  // Typst's HTML export ignores `align` and drops the element with its content
+  // (#410): `#שער`, `#תת_שער`, `#מרכז`, `#ימין`, `#שמאל` and every look that
+  // sets `יישור` end in `align(…)`, so a document's title and every centred
+  // passage were missing from the HTML export. A show rule inside `מסמך`
+  // reaches the document's own content; the same rule at the module top level
+  // does not, because the document is a separate Typst file that imports the
+  // prelude. In reflowable HTML the statement is CSS, and the content stays.
+  show align: it => if target() == "html" {
+    html.elem(
+      "div",
+      attrs: (
+        style: "text-align: " + if it.alignment == center { "center" } else if it.alignment == right { "right" } else if it.alignment == left { "left" } else if it.alignment == start { "start" } else if it.alignment == end { "end" } else { "start" },
+      ),
+      it.body,
+    )
+  } else {
+    it
+  }
   // Keep the heading counter stepping (so #הגדרות_כותרות(מספור: …) can display a
   // number) while suppressing Typst's own number — _hd_show renders headings
   // itself and only prints a number when the config asks for one.
@@ -10723,23 +10741,3 @@
 #let gemara = _en(גמרא)
 
 
-// Typst's HTML export ignores `align` and drops the element with its content
-// (#410): `#שער`, `#תת_שער`, `#מרכז`, `#ימין`, `#שמאל` and every look that sets
-// `יישור` end in `align(…)`, so a document's title and every centred passage
-// were missing from the HTML export — and from the Word export built from it —
-// with only a warning nobody saw. In reflowable HTML the same statement is CSS,
-// and the content stays.
-// Written without `let` inside the rule: `every_top_level_let_names_itself`
-// reads every `LetBinding` with no binding above it as a top-level binding, and
-// a `let` in a `#show` rule's body is not one.
-#show align: it => if target() == "html" {
-  html.elem(
-    "div",
-    attrs: (
-      style: "text-align: " + if it.alignment == center { "center" } else if it.alignment == right { "right" } else if it.alignment == left { "left" } else if it.alignment == start { "start" } else if it.alignment == end { "end" } else { "start" },
-    ),
-    it.body,
-  )
-} else {
-  it
-}

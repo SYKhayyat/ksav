@@ -594,12 +594,6 @@ export const EXPECTED = [
   { id: "drawn · photography2 · draws no command name", issue: 406, why: "Org import reads / inside 1/8000s and On/Off as italics, and the #נטוי[ it opens crosses the list it sits in" },
   // ---- htmlexport (TEST-STAGES 6 F, 6 G) ----
   { id: "htmlexport · biurim-tos · it builds", issue: 378, why: "its import is broken: a note followed by ( reads as more arguments, and Typst refuses the page" },
-  ...["synth-deep-headings", "synth-mixed-rtl-ltr", "synth-multiline-note", "synth-nested-lists", "synth-note-in-note",
-    "synth-tiny"].map((doc) => ({
-    id: `htmlexport · ${doc} · no word is lost`,
-    issue: 410,
-    why: "the title is drawn through align, and Typst's HTML export drops align and what is in it",
-  })),
   // ---- spellings.mjs, the Word families ----
   // #420, #421 and #422 are fixed: styles.xml is read (localized ids, basedOn,
   // character styles), endnotes import as notes, and `off` is off. Their lines

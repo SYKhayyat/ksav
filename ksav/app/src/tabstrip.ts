@@ -315,6 +315,29 @@ export async function enterDoc(docId: string) {
   // already reading every time you click its own row in the switcher.
   if (how !== "newTab" && runtime.currentDoc?.id === docId) return;
   if (how === "current") {
+    // A document with notes arriving into a plain one-box window gets its
+    // derived arrangement (body + notes box), instead of keeping the empty one
+    // the tab happened to have (#341). A window the writer arranged is left
+    // alone; this only replaces the default single-body box.
+    const leavesNow = panes.leaves(panestate.paneTree);
+    const plainBox =
+      leavesNow.length === 1 &&
+      leavesNow[0].view.mode === "writer" &&
+      (leavesNow[0].view.scope as { part?: string }).part === "body";
+    if (plainBox && panestate.paneTree.kind === "leaf") {
+      const arriving = await docs.getDoc(docId);
+      if (arriving) {
+        const next = layouts.layoutOf(arriving);
+        if (panes.leaves(next).length > 1) {
+          handOverPages(runtime.currentDoc?.id ?? null, docId);
+          panestate.setPaneTree(next);
+          panestate.setFocusedPane(null);
+          panestate.paneWiring().rebuildPanes();
+          refreshTabStrip();
+          panestate.rememberPanes();
+        }
+      }
+    }
     await runtime.openDoc(docId);
     return;
   }

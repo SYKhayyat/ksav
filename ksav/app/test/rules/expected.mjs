@@ -154,16 +154,6 @@ export const EXPECTED = [
     why: "notes imported from Org begin with U+200F, and LuaLaTeX draws it as .notdef",
   },
   {
-    id: "engines · siach-shai-shabbos-perek-1 · latex · headings are not numbered",
-    issue: 354,
-    why: "`numbering` (page numbers) also switches \\section numbers on",
-  },
-  {
-    id: "engines · siach-shai-shabbos-perek-1 · context · headings are not numbered",
-    issue: 354,
-    why: "`numbering` (page numbers) also switches ConTeXt's head numbers on",
-  },
-  {
     id: "engines · siach-shai-shabbos-perek-1 · context · page count is within reach of Typst's",
     issue: 356,
     why: "ConTeXt never breaks a note across pages: 16 pages against Typst's 11",
@@ -199,37 +189,9 @@ export const EXPECTED = [
     why: "UAT.org has a horizontal rule, and ConTeXt has no body for #קו_מפריד yet",
   },
   {
-    id: "engines · no TeX · context · the message names the engine that was asked for",
-    issue: 357,
-    why: "every no-engine message says LuaLaTeX",
-  },
-  // ---- scanners (#367) ----
-  //
-  // Seven facts agree on all fifteen documents as of #384. The entry that used
-  // to sit here is the reason the comparison is worth its minute: the engine
-  // reported 49 fewer openings on biurim-tos, because it took both halves of
-  // the delimiter list from the recovery pass while the `frames` beside it came
-  // from the strict one. See `scan.rs::openers_are_strict_and_closers_are_recovery`.
-  // ---- engines, after the corpus grew to fourteen (#365, #370) ----
-  //
-  // The first run over the new documents found 42 breaks; each is one of six
-  // issues filed the same day (#378-#383), and each line here says which shape
-  // of the document found it.
-
-  {
-    id: "engines · avodah-zarah-mishnayos · context · headings are not numbered",
-    issue: 354,
-    why: "`numbering` (page numbers) also switches section numbers on",
-  },
-  {
     id: "engines · avodah-zarah-mishnayos · context · page count is within reach of Typst\'s",
     issue: 356,
     why: "ConTeXt never breaks a note across pages",
-  },
-  {
-    id: "engines · avodah-zarah-mishnayos · latex · headings are not numbered",
-    issue: 354,
-    why: "`numbering` (page numbers) also switches section numbers on",
   },
   {
     id: "engines · biurim-tos · context · builds",
@@ -252,19 +214,9 @@ export const EXPECTED = [
     why: "the class loads at 10pt and ksav.sty enlarges only the body",
   },
   {
-    id: "engines · chabura-aw · context · headings are not numbered",
-    issue: 354,
-    why: "`numbering` (page numbers) also switches section numbers on",
-  },
-  {
     id: "engines · chabura-aw · latex · each heading level has its own size, above the body\'s",
     issue: 361,
     why: "the class loads at 10pt and ksav.sty enlarges only the body",
-  },
-  {
-    id: "engines · chabura-aw · latex · headings are not numbered",
-    issue: 354,
-    why: "`numbering` (page numbers) also switches section numbers on",
   },
   {
     id: "engines · gittin-perek-1 · context · every glyph is in its font",
@@ -317,11 +269,6 @@ export const EXPECTED = [
     why: "the class loads at 10pt and ksav.sty enlarges only the body",
   },
   {
-    id: "engines · sikkum-basar-chalav · context · headings are not numbered",
-    issue: 354,
-    why: "`numbering` (page numbers) also switches section numbers on",
-  },
-  {
     id: "engines · sikkum-basar-chalav · latex · each heading level has its own size, above the body\'s",
     issue: 361,
     why: "the class loads at 10pt and ksav.sty enlarges only the body",
@@ -330,11 +277,6 @@ export const EXPECTED = [
     id: "engines · sikkum-basar-chalav · latex · every glyph is in its font",
     issue: 355,
     why: "notes imported from Org begin with U+200F, which the font lacks",
-  },
-  {
-    id: "engines · sikkum-basar-chalav · latex · headings are not numbered",
-    issue: 354,
-    why: "`numbering` (page numbers) also switches section numbers on",
   },
   {
     id: "engines · sikkum-basar-chalav · typst · each heading level has its own size, above the body\'s",
@@ -352,11 +294,6 @@ export const EXPECTED = [
     why: "the class loads at 10pt and ksav.sty enlarges only the body",
   },
   {
-    id: "engines · synth-deep-headings · latex · headings are not numbered",
-    issue: 354,
-    why: "`numbering` (page numbers) also switches section numbers on",
-  },
-  {
     id: "engines · synth-mixed-rtl-ltr · context · builds",
     issue: 379,
     why: "ConTeXt has no body for #שער, which is what a title imports as",
@@ -365,11 +302,6 @@ export const EXPECTED = [
     id: "engines · synth-multiline-note · context · builds",
     issue: 379,
     why: "ConTeXt has no body for #שער, which is what a title imports as",
-  },
-  {
-    id: "engines · synth-multiline-note · latex · headings are not numbered",
-    issue: 354,
-    why: "`numbering` (page numbers) also switches section numbers on",
   },
   {
     id: "engines · synth-nested-lists · context · builds",
@@ -385,11 +317,6 @@ export const EXPECTED = [
     id: "engines · synth-note-in-note · import · no Org syntax is left",
     issue: 353,
     why: "a footnote cited inside another footnote stays a literal [fn:N]",
-  },
-  {
-    id: "engines · synth-note-in-note · latex · headings are not numbered",
-    issue: 354,
-    why: "`numbering` (page numbers) also switches section numbers on",
   },
   {
     id: "engines · synth-note-in-note · latex · no source syntax is printed",
@@ -435,28 +362,9 @@ export const EXPECTED = [
     why: "a line with seven notes moves to p7 after a relayout and leaves note 123 on p6; again on p12-13",
   },
   {
-    id: "engines · knob numbering · latex · off, no page prints a number",
-    issue: 354,
-    why: "ksav.sty reads numbering=false as no section numbers only; the page style is never emptied",
-  },
-  ...["latex", "context"].map((engine) => ({
-    id: `engines · knob numbering · ${engine} · the headings are the same either way`,
-    issue: 354,
-    why: "numbering (page numbers) also switches heading numbers 1, 1.1 in the TeX writers",
-  })),
-  {
     id: "engines · sikkum-basar-chalav · latex · no page is empty but for its number",
     issue: 407,
     why: "the document is all headings, and LaTeX allows no break between two display headings, so page 60 ships empty",
-  },
-  // ---- firstminute (#340–#351) ----
-  //
-  // The owner's first minute with the perek, replayed through the File menu at
-  // 1440×900. Each line is one of the bugs the owner saw at once; the fix turns it green.
-  {
-    id: "firstminute · a document with notes opens with its notes box (#341)",
-    issue: 341,
-    why: "an import into the current tab keeps the one-pane arrangement; the box appears only after a reload",
   },
   {
     id: "firstminute · a pane header holds at most three controls (#351)",
@@ -723,7 +631,6 @@ export const EXPECTED = [
   // ---- dialogs (TEST-STAGES 4 E) ----
   // scroll.mjs — the preview follows the caret (TEST-STAGES 5 E).
   { id: "scroll · a short document with the caret at its end does not pin the preview to its bottom (UAT 1)", issue: 402, why: "followCaretInPreview multiplies a printed-character share by the preview's whole height, blank paper included: a short document's last line is share ~1, the bottom of the page" },
-  { id: "scroll · Select All does not move the preview (UAT 33)", issue: 403, why: "followCaretInPreview follows selection.main.head on every selection change, and Select All puts the head at the end of the document" },
   // docdir.mjs — an imported document opens in its prose's direction (TEST-STAGES 2 G).
   { id: "drawn · synth-mixed-rtl-ltr · draws no escape backslash", issue: 392, why: "Org import escapes a line-ending \\\\ (forced break) instead of turning it into a break" },
   { id: "drawn · photography2 · draws no command name", issue: 406, why: "Org import reads / inside 1/8000s and On/Off as italics, and the #נטוי[ it opens crosses the list it sits in" },
@@ -751,6 +658,7 @@ export const EXPECTED = [
     why: "the import's broken notes stop the compile first, and their errors are the only rows",
   })),
 ];
+
 
 /**
  * Print each result and decide the run.

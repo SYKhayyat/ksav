@@ -169,11 +169,11 @@ fn setup(setup: &DocConfig, channels: &Channels) -> String {
     if setup.first_line_indent_em > 0.0 {
         let _ = writeln!(p, "\\setupindenting[yes,{}em]", setup.first_line_indent_em);
     }
-    if !setup.numbering {
-        p.push_str(
-            "\\setuphead[section,subsection,subsubsection,subsubsubsection,subsubsubsubsection][number=no]\n",
-        );
-    }
+    // Headings are never numbered (#354); `numbering` is the page-number
+    // setting, already reflected in the footer's height above.
+    p.push_str(
+        "\\setuphead[section,subsection,subsubsection,subsubsubsection,subsubsubsubsection][number=no]\n",
+    );
     if setup.hebrew_numbering {
         p.push_str(
             "\\settrue\\ksavhebrewnumbers\n\\setupuserpagenumber[numberconversion=ksavhebrew]\n",

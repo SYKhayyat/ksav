@@ -55,8 +55,8 @@ function editorAt(lineNo, count = 200) {
   return {
     documentTop: 0,
     state: {
-      doc: { lines: count, toString: () => text, lineAt: (pos) => ({ number: at(pos) + 1 }) },
-      selection: { main: { head: lineNo * (width + 3) } },
+      doc: { lines: count, length: text.length, toString: () => text, lineAt: (pos) => ({ number: at(pos) + 1 }) },
+      selection: { main: { head: lineNo * (width + 3), anchor: lineNo * (width + 3), from: lineNo * (width + 3), to: lineNo * (width + 3), empty: true } },
     },
     lineBlockAt: (pos) => ({ top: at(pos) * 20, height: 20 }),
     coordsAtPos: (pos) => ({ top: at(pos) * 20 }),
@@ -239,6 +239,23 @@ export async function run() {
       await sleep(450);
       check("the caret moves on and the first preview goes with it", middleOf(hosts[0]).toFixed(3), "0.750");
       check("…and the second, still level with the first", middleOf(hosts[1]).toFixed(6), middleOf(hosts[0]).toFixed(6));
+
+      // Select All moves the head to the end of the document; it is not a
+      // caret travelling to read the last page (#403).
+      const beforeAll = hosts[0].scrollTop;
+      const all = editorAt(199);
+      const docText = all.state.doc.toString();
+      all.state.selection.main = {
+        head: docText.length,
+        anchor: 0,
+        from: 0,
+        to: docText.length,
+        empty: false,
+      };
+      runtime.setView(all);
+      panescroll.followCaretInPreview();
+      await sleep(450);
+      check("Select All leaves the preview where it was", hosts[0].scrollTop, beforeAll);
     } finally {
       panescroll.cancelCaretFollow();
       panestate.setPaneTree(was.tree);

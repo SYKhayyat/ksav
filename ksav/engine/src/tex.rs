@@ -260,7 +260,9 @@ pub struct Built {
 
 #[derive(Debug)]
 pub enum BuildError {
-    NoEngine,
+    /// The engine that was asked for, by its display name ("LuaLaTeX" or
+    /// "ConTeXt"), was not found on this machine.
+    NoEngine(&'static str),
     Io(std::io::Error),
     Cancelled,
     /// The engine stopped. The log's error lines say why.
@@ -275,7 +277,7 @@ pub enum BuildError {
 impl std::fmt::Display for BuildError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            BuildError::NoEngine => write!(f, "no LuaLaTeX or ConTeXt on the PATH"),
+            BuildError::NoEngine(name) => write!(f, "no {name} on the PATH"),
             BuildError::Io(e) => write!(f, "{e}"),
             BuildError::Cancelled => write!(f, "cancelled"),
             BuildError::Failed { engine, errors, .. } => {
@@ -413,7 +415,7 @@ pub fn build_context(
     cache: &Path,
     cancel: &AtomicBool,
 ) -> Result<Built, BuildError> {
-    let context = context_binary(install).ok_or(BuildError::NoEngine)?;
+    let context = context_binary(install).ok_or(BuildError::NoEngine("ConTeXt"))?;
     let files = crate::model::context::source_files(doc, assets);
     let key = job_key(&files);
     let dir = cache.join(format!("context-{key:016x}"));

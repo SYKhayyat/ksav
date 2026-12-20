@@ -834,3 +834,23 @@ fn a_knee_is_wrapped_around_its_neighbour() {
     }
     let _ = std::fs::remove_dir_all(&cache);
 }
+
+/// `numbering` is page numbers, not section numbers (#354), and the knee's
+/// vertical skip is evaluated before it reaches `\skip_vertical:n` (#333).
+#[test]
+fn headings_are_never_numbered_and_the_knee_skip_is_a_dimension() {
+    let sty = include_str!("../src/model/ksav.sty");
+    assert!(
+        sty.contains("\\setcounter{secnumdepth}{-\\maxdimen}")
+            && sty.contains("\\bool_if:NF \\l__ksav_pagenumbers_bool { \\pagestyle{empty} }"),
+        "ksav.sty must always suppress heading numbers and use the numbering flag for pages"
+    );
+    assert!(
+        !sty.contains("\\skip_vertical:n { \\baselineskip *"),
+        "a dimension expression left inside skip_vertical prints `* (...)`"
+    );
+    assert!(
+        sty.contains("\\dim_set:Nn \\l_tmpa_dim\n          { \\baselineskip * (\\value{WF@wrappedlines} - 1) }"),
+        "the knee skip is evaluated into a dimension first"
+    );
+}

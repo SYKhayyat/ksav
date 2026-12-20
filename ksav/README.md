@@ -829,7 +829,7 @@ about:
 | `editor` | both | the typechecker, the linter, then 16,840 assertions across 212 files |
 | `browser` | both | the same suite where the engine is inside the bundle, so its five browser halves run |
 | `browser-slow` | kind | the longest browser rules (showing, keeping, covered, explore), in a second CI job |
-| `engine` | both | formatting, lints, then 1360 tests across 102 binaries |
+| `engine` | both | formatting, lints, then 1363 tests across 102 binaries |
 | `shell` | both | the desktop shell: formatting, lints, the path allowlist and the Girsa desk |
 | `emacs` | both | the Emacs package: a byte-compile, then its own ERT suite offline and live |
 | `latex` | kind | the engine's TeX builds, through LuaLaTeX and through ConTeXt, which is the `tex` dev shell |

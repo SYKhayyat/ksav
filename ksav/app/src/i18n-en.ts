@@ -1926,6 +1926,7 @@ export const EN: Dict = {
   dropFields: "fields",
   dropEndnotes: "endnotes became footnotes",
   dropBeganBlocks: "#+begin_{0} blocks",
+  italicFromClass: "italic from {0}",
   "dialog.form": "Details",
   "dialog.switcher": "Open documents",
 };

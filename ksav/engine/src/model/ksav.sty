@@ -82,6 +82,8 @@
 \bool_new:N \l__ksav_hebnum_bool
 \bool_new:N \l__ksav_justify_bool
 \bool_set_true:N \l__ksav_justify_bool
+\bool_new:N \l__ksav_pagenumbers_bool
+\bool_set_true:N \l__ksav_pagenumbers_bool
 \dim_new:N \l__ksav_size_dim
 \dim_set:Nn \l__ksav_size_dim {11pt}
 \tl_new:N \l__ksav_leading_tl
@@ -102,7 +104,14 @@
   indent .code:n = \setlength\parindent{#1},
   justify .bool_set:N = \l__ksav_justify_bool,
   hebrewnumbering .bool_set:N = \l__ksav_hebnum_bool,
-  numbering .code:n = { \str_if_eq:nnF {#1}{true} { \setcounter{secnumdepth}{-\maxdimen} } },
+  % `numbering` is "show page numbers" (DocConfig::numbering); heading
+  % numbering is not a Ksav setting and Typst headings are never numbered
+  % (#354). The counter below is switched off for every document.
+  numbering .code:n = {
+    \str_if_eq:nnTF {#1}{true}
+      { \bool_set_true:N \l__ksav_pagenumbers_bool }
+      { \bool_set_false:N \l__ksav_pagenumbers_bool }
+  },
   columns .code:n = { \int_compare:nT {#1 > 1} { \AtBeginDocument{\twocolumn} } },
 }
 \NewDocumentCommand\ksavsetup{m}{ \keys_set:nn {ksav/setup}{#1} }
@@ -125,6 +134,8 @@
       }
   }
 \AtBeginDocument{
+  \setcounter{secnumdepth}{-\maxdimen}
+  \bool_if:NF \l__ksav_pagenumbers_bool { \pagestyle{empty} }
   \fontsize{\dim_use:N \l__ksav_size_dim}{\dim_use:N \l__ksav_size_dim}
   \selectfont
   \fontsize{\dim_use:N \l__ksav_size_dim}
@@ -481,7 +492,14 @@
     \end{wrapfigure}
     \noindent #2 \par
     \int_compare:nNnT {\value{WF@wrappedlines}} > {1}
-      { \skip_vertical:n { \baselineskip * (\value{WF@wrappedlines} - 1) } }
+      {
+        % \skip_vertical:n hands its argument to \vskip, which reads a
+        % dimension and stops at the register; `\baselineskip * (2)` used to
+        % leave `* (2)` to be typeset on the page (#333). Evaluate first.
+        \dim_set:Nn \l_tmpa_dim
+          { \baselineskip * (\value{WF@wrappedlines} - 1) }
+        \skip_vertical:n { \l_tmpa_dim }
+      }
     \WFclear
   \group_end: \par }
 

@@ -416,7 +416,7 @@ fn tex_build(
     }
     let Some(install) = tex::detect() else {
         eprintln!(
-            "error: no LuaLaTeX on this machine; `ksav tex install` puts one in Ksav's own folder, or use --source"
+            "error: no {name} on this machine; `ksav tex install` puts a TeX Live with it in Ksav's own folder, or use --source"
         );
         return ExitCode::from(1);
     };
@@ -616,7 +616,9 @@ fn tex_command(action: Option<&str>) -> ExitCode {
     }
     match tex::detect() {
         None => {
-            println!("no LuaLaTeX; `ksav tex install` puts TeX Live in Ksav's own folder");
+            println!(
+                "no TeX (LuaLaTeX or ConTeXt); `ksav tex install` puts TeX Live in Ksav's own folder"
+            );
             ExitCode::from(1)
         }
         Some(found) => {

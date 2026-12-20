@@ -184,12 +184,16 @@ fn run_tex(
         ));
     }
     let Some(install) = crate::tex::detect() else {
+        let needed = match engine {
+            Engine::Context => "ConTeXt",
+            _ => "LuaLaTeX",
+        };
         return Reply::ok(with(
             base,
             serde_json::json!({
                 "ok": false,
                 "install": "latex",
-                "errors": ["no LuaLaTeX was found on this machine"],
+                "errors": [format!("no {needed} was found on this machine")],
             }),
         ));
     };

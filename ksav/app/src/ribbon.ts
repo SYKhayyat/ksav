@@ -304,8 +304,35 @@ export function refreshAlignState(): void {
     const c = runtime.commandsReg.find((r) => r.he === name || r.en === name);
     if (c) inside.add(c.he);
   }
-  for (const btn of toggles) setPressed(btn, inside.has(btn.getAttribute("data-command") ?? ""));
+  // Marks that print italic by their class rather than by #נטוי (#432): the
+  // ribbon's I stays unlit (it says whether #נטוי wraps the text), and its
+  // tooltip says where the slant comes from, so the page and the button are
+  // not two unexplained answers.
+  const italicFrom = calls.find((w) => ITALIC_BY_CLASS.has(w.name));
+  for (const btn of toggles) {
+    const cmd = btn.getAttribute("data-command") ?? "";
+    const on = inside.has(cmd);
+    setPressed(btn, on);
+    if (cmd === "נטוי") {
+      const h = btn as HTMLElement;
+      if (!h.dataset.ribbonTitle) h.dataset.ribbonTitle = btn.getAttribute("title") ?? "";
+      const base = h.dataset.ribbonTitle;
+      const next = !on && italicFrom ? `${base} — ${tf("italicFromClass", `#${italicFrom.name}`)}` : base;
+      if (btn.getAttribute("title") !== next) btn.setAttribute("title", next);
+    }
+  }
 }
+
+/** The mark commands whose class prints italic (see `typst/ksav.typ`). */
+const ITALIC_BY_CLASS: ReadonlySet<string> = new Set([
+  "גמרא",
+  "gemara",
+  "פסוק",
+  "verse",
+  "ציון_מקור",
+  "sourcenote",
+  "מקור",
+]);
 
 function setPressed(btn: Element, on: boolean): void {
   if ((btn.getAttribute("aria-pressed") === "true") !== on) btn.setAttribute("aria-pressed", String(on));

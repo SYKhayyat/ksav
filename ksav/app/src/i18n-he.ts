@@ -1986,6 +1986,7 @@ export const HE: Dict = {
   dropFields: "שדות",
   dropEndnotes: "הערות סיום הומרו להערות שוליים",
   dropBeganBlocks: "בלוקי #+begin_{0}",
+  italicFromClass: "נטוי מתוך {0}",
   "dialog.form": "פרטים",
   "dialog.switcher": "מסמכים פתוחים",
 };

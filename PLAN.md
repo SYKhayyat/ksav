@@ -862,20 +862,20 @@ and Windows, for **two weeks** without losing text, and the second UAT pass
 - [x] #338 a height in lines has two spellings and the two sides believe different ones: `ksav/engine/src/geometry.rs:63` accepts `שורות(…)` **and** `lines(…)` (blessed by `ksav/engine/src/unit_tests.rs:2001`), while the prelude binds one and its alias (`ksav/engine/typst/ksav.typ:3003`) and has no `lines` — so `lines(4)` takes a reserve off the margin in Rust and arrives at Typst as a name that does not exist. Found while measuring (#P7); needs one side's decision and a test that lays out all three spellings.
 - **The 2026-12-07 UI audit** — run on the owner's real perek (Siach Shai mishnayos, Shabbos 1, 95 notes, via *Import from Org*); the bar is "a pleasure, not clunky". Correctness first, then feel:
   - [x] #340 notes box: End / Shift+Arrow / a caption click leave the caret between notes and every keystroke is refused.
-  - [ ] #341 open or import into the current tab keeps the old arrangement — a document with notes gets no notes box.
+  - [x] #341 open or import into the current tab keeps the old arrangement — a document with notes gets no notes box.
   - [x] #342 the writer draws escape backslashes (`\[א\]`) — same family as the raw `הדגשה`.
   - [ ] #343 a note anchored in a heading is drawn heading-sized in the notes box, caption too.
   - [x] #347 after an import the counter still describes the previous document.
-  - [ ] #346 the import report puts English into the Hebrew UI.
+  - [x] #346 the import report puts English into the Hebrew UI.
   - [ ] #345 the context bar comes and goes with the caret and shifts the workspace ~40px; offers heading numbering on an empty line.
   - [x] #344 note chips stand apart from their word (`.pm-fn` padding + margin read as spaces).
-  - [ ] #348 typing in the notes box fades the body the note is about.
+  - [x] #348 typing in the notes box fades the body the note is about.
   - [x] #349 derived layout: the body says "not linked" while the box says it scrolls with it.
   - [x] #353 Org import: a footnote cited inside a footnote leaks as `[fn:36]`; its text becomes a free note on an extra last page.
   - [x] #364 Org import: a footnote definition keeps only its first line; the rest lands in the body (93 lines in Shabbos perek 1). Fix with #353 — both are reading the definition body.
   - Window management, same bar — the pane tree is rich for the mouse and bare for everything else (#314 asks whether it should exist; these assume it stays):
     - [ ] #352 the arrangement belongs to the document: last used, else derived (the rule behind #341).
-    - [ ] #350 split-down, close, move-between, balance have no command ids; F6 / Shift-F6 to jump body ⇄ notes box.
+    - [x] #350 split-down, close, move-between, balance have no command ids; F6 / Shift-F6 to jump body ⇄ notes box.
     - [ ] #351 seven bare glyphs on every pane header → the box's name, ⋯ and ×; words in the menu.
 - [ ] #14 second human UAT pass by the owner, on the real installed build.
 - [ ] Tag v0.2.x as the "daily driver" release.
@@ -897,10 +897,10 @@ Decide together, because the frontend and backend choices constrain each other:
 - Backend: Typst only, or add LuaLaTeX + reledmac / ConTeXt, and a structured editor (#184).
   Evidence from the real perek (2026-12-07; Typst 11 pp / 1.7 s, LuaLaTeX 12 pp / 107 s cold,
   ConTeXt 16 pp / 35 s) — fix before comparing output, and weigh in #305:
-  - [ ] #354 both TeX writers number every heading: `numbering` means page numbers to Typst.
+  - [x] #354 both TeX writers number every heading: `numbering` means page numbers to Typst.
   - [ ] #355 LaTeX prints a tofu box for the U+200F that starts every Org-imported note.
   - [ ] #356 ConTeXt never breaks a note across pages, and its headings are body-sized.
-  - [ ] #357 every no-engine message says LuaLaTeX, even for `--engine context`.
+  - [x] #357 every no-engine message says LuaLaTeX, even for `--engine context`.
   - [ ] #361 LaTeX sets level-2 headings at body size: the class loads at 10pt, ksav.sty enlarges only the body.
   - [ ] #362 85 of the registry's entries have no key and none is marked as deliberately keyless: DEFAULT_KEYS has no entry and no list of reasons exists.
   - [ ] #363 header chips, heading context bar, tab strip and mode line carry no command id: built with onClick only, no data-action.

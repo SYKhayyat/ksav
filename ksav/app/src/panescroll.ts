@@ -810,7 +810,13 @@ export function followCaretInPreview() {
     if (!hosts.length) return;
     const view = runtime.view;
     if (!view) return;
-    const head = view.state.selection.main.head;
+    // Select All puts the head at the end of the document; that is not a caret
+    // moving somewhere to read, and following it threw the preview to the last
+    // page (#403). A selection that spans the whole text leaves the preview
+    // where it was.
+    const sel = view.state.selection.main;
+    if (!sel.empty && sel.from === 0 && sel.to === view.state.doc.length) return;
+    const head = sel.head;
     const lineNo = view.state.doc.lineAt(head).number - 1;
     const map = printedMap();
     // Interpolate between this line and the next by how far down the line

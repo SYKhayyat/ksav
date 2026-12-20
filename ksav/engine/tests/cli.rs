@@ -142,3 +142,33 @@ fn html_writes_the_reflowable_page_with_its_words_and_notes() {
         "the page says its direction"
     );
 }
+
+#[test]
+fn a_missing_tex_names_the_engine_that_was_asked_for() {
+    let dir = Scratch::new("no-tex");
+    let input = dir.path().join("sefer.ksav");
+    std::fs::write(&input, "שלום\n").expect("the input document");
+    for (engine, wanted, unwanted) in [
+        ("context", "ConTeXt", "LuaLaTeX"),
+        ("latex", "LuaLaTeX", "ConTeXt"),
+    ] {
+        let out = ksav()
+            .arg(&input)
+            .arg(dir.path().join("out"))
+            .arg("--engine")
+            .arg(engine)
+            .env("PATH", "")
+            .env("KSAV_TEX_HOME", dir.path().join("no-tex-live"))
+            .output()
+            .expect("the binary runs");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            !out.status.success(),
+            "no TeX, so the build fails:\n{stderr}"
+        );
+        assert!(
+            stderr.contains(wanted) && !stderr.contains(unwanted),
+            "--engine {engine} must name {wanted} and not {unwanted}:\n{stderr}"
+        );
+    }
+}

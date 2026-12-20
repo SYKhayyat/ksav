@@ -260,3 +260,17 @@ fn a_refusal_stops_the_build_and_says_why() {
         other => panic!("expected the refusal to stop ConTeXt, got {other:?}"),
     }
 }
+
+#[test]
+fn context_headings_are_never_numbered_even_when_page_numbers_are_on() {
+    let cfg = DocConfig {
+        numbering: true,
+        ..DocConfig::default()
+    };
+    let doc = Document::read("טקסט\n", &cfg, &Assets::default());
+    let tex = context::emit(&doc);
+    assert!(
+        tex.contains("\\setuphead[section,subsection,subsubsection,subsubsubsection,subsubsubsubsection][number=no]"),
+        "headings must not be numbered when numbering (page numbers) is on:\n{tex}"
+    );
+}

@@ -63,13 +63,14 @@ export async function run() {
 
   // ------------------------------------- the eight gated services send it
 
-  ok("the engine gates eight services", gated.length === 8, gated.join(", "));
+  ok("the engine gates nine services", gated.length === 9, gated.join(", "));
   check(
     "the gate list is the one the issue named",
     gated,
     // `tex` joined them with BACKENDS.md step 7: it downloads TeX Live and
     // deletes a folder, which a page from anywhere must not be able to ask for.
-    ["clipboard-source", "git", "inbox", "linkify", "mekoros", "refresh", "saved-here", "tex"],
+    // `build-tex` joined them with #324: it is the only door that starts TeX.
+    ["build-tex", "clipboard-source", "git", "inbox", "linkify", "mekoros", "refresh", "saved-here", "tex"],
   );
 
   {

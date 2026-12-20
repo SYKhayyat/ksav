@@ -24,6 +24,7 @@
     ("compile" "POST" "/compile" nil)
     ("assemble" "POST" "/assemble" nil)
     ("build" "POST" "/build" nil)
+    ("build-tex" "POST" "/build-tex" t)
     ("jump" "POST" "/jump" nil)
     ("reveal" "POST" "/reveal" nil)
     ("places" "POST" "/places" nil)

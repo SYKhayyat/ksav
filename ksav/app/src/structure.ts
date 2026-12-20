@@ -1071,8 +1071,10 @@ function structureOf(ctx: StructureContext): Structure | null {
   if (spans.length) return spans.sort((a, b) => b.from - a.from)[0].structure;
   // A heading last, and deliberately so: every position after the first heading
   // is inside *some* section, so it would otherwise claim the caret everywhere
-  // and no list or table would ever get the ribbon.
-  if (ctx.section()) return "heading";
+  // and no list or table would ever get the ribbon. A blank line is not a
+  // heading either (#345): the ribbon offered heading numbering on the empty
+  // line between two mishnayos because the section above claimed it.
+  if (ctx.section() && ctx.line().trim() !== "") return "heading";
   return null;
 }
 

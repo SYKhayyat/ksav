@@ -288,14 +288,17 @@ export function rememberPlaces(docId: string | null): void {
     const v = panes.drawn(l) === "source" ? paneViews.get(l.id) : undefined;
     if (panes.drawn(l) === "source" && !v) continue;
     const sel = v?.state.selection.main;
+    // A preview has no caret. Its live scroller is the host; `l.scrollTop` is
+    // only the last value renderPanes put there and is stale as soon as the
+    // writer scrolls, so reading it would save page one every time.
+    const host = v ? undefined : paneHostOf(l.id);
     paneplaces.remember(l.id, docId, {
       anchor: sel?.anchor ?? 0,
       head: sel?.head ?? 0,
-      // A preview has no caret, and `l.scrollTop` is what `wirePaneScroll`
-      // keeps for it. Every pane role is remembered, not only the two that can
-      // be typed in: coming back to a sefer with the source at siman fifty and
-      // the printed page at page one is the same complaint one pane over.
-      scrollTop: v ? v.scrollDOM.scrollTop : l.scrollTop,
+      // Every pane role is remembered, not only the two that can be typed in:
+      // coming back to a sefer with the source at siman fifty and the printed
+      // page at page one is the same complaint one pane over.
+      scrollTop: v ? v.scrollDOM.scrollTop : host ? host.scrollTop : l.scrollTop,
     });
   }
 }
@@ -336,15 +339,50 @@ export function restorePlaces(docId: string): void {
  * none — a document being opened for the first time this session has no page to
  * return to, and the top of a blank pane is the honest answer.
  */
-export function restorePreviewPlaces(docId: string): void {
+export function restorePreviewPlaces(docId: string): boolean {
+  let wanted = false;
+  let done = true;
   for (const l of panes.leaves(paneTree)) {
     if (panes.drawn(l) === "source") continue;
     const place = paneplaces.recall(l.id, docId);
+    if (!place) continue;
+    wanted = true;
     const host = paneHostOf(l.id);
-    if (!place || !host || !host.scrollHeight) continue;
+    // Not yet: the pages may be half-drawn, so the host cannot reach the
+    // offset — the draw hook runs again and clears the pending place only when
+    // the browser accepted it. A clamped scrollTop is not a restored place.
+    if (!host || !host.scrollHeight) {
+      done = false;
+      continue;
+    }
     l.scrollTop = place.scrollTop;
     host.scrollTop = place.scrollTop;
+    if (Math.abs(host.scrollTop - place.scrollTop) > 1) done = false;
   }
+  return wanted && done;
+}
+
+/** A preview place waiting for the pages that make scrolling possible (#433). */
+let pendingPreview: string | null = null;
+
+/** Try to put previews back now, and if they have no pages yet, after the draw. */
+export function restorePreviewPlacesSoon(docId: string): void {
+  const wanted = panes
+    .leaves(paneTree)
+    .some((l) => panes.drawn(l) !== "source" && paneplaces.recall(l.id, docId) !== undefined);
+  pendingPreview = wanted ? docId : null;
+  if (pendingPreview && restorePreviewPlaces(docId)) pendingPreview = null;
+}
+
+/** Called after fresh pages are drawn; applies a boot reload's saved scroll. */
+export function restorePreviewPlacesOnDraw(docId: string): void {
+  if (pendingPreview !== docId) return;
+  if (restorePreviewPlaces(docId)) pendingPreview = null;
+}
+
+/** Whether a boot's preview place is still waiting for all its pages. */
+export function previewPlacePending(): boolean {
+  return pendingPreview !== null;
 }
 
 /** The view that owns a document's history: the first source pane showing it. */

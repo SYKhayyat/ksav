@@ -1112,6 +1112,13 @@ export function previewHosts(): HTMLElement[] {
  * which page*, when one was asked for — which is when a preview on screen is
  * narrowed, and not otherwise.
  */
+let pagesDrawnHook: (() => void) | null = null;
+
+/** Register the one caller that restores preview places after a draw (#433). */
+export function onPagesDrawn(fn: () => void): void {
+  pagesDrawnHook = fn;
+}
+
 export function drawPagesEverywhere(
   pages: string[],
   hashes?: string[],
@@ -1134,6 +1141,7 @@ export function drawPagesEverywhere(
   // *which* of the pages to show — one compile, and a window per pane.
   render(hosts[0], pages, hashes);
   for (const host of hosts.slice(1)) drawCurrentInto(host);
+  pagesDrawnHook?.();
 }
 
 /**

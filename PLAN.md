@@ -864,10 +864,10 @@ and Windows, for **two weeks** without losing text, and the second UAT pass
   - [x] #340 notes box: End / Shift+Arrow / a caption click leave the caret between notes and every keystroke is refused.
   - [x] #341 open or import into the current tab keeps the old arrangement — a document with notes gets no notes box.
   - [x] #342 the writer draws escape backslashes (`\[א\]`) — same family as the raw `הדגשה`.
-  - [ ] #343 a note anchored in a heading is drawn heading-sized in the notes box, caption too.
+  - [x] #343 a note anchored in a heading is drawn heading-sized in the notes box, caption too.
   - [x] #347 after an import the counter still describes the previous document.
   - [x] #346 the import report puts English into the Hebrew UI.
-  - [ ] #345 the context bar comes and goes with the caret and shifts the workspace ~40px; offers heading numbering on an empty line.
+  - [x] #345 the context bar comes and goes with the caret and shifts the workspace ~40px; offers heading numbering on an empty line.
   - [x] #344 note chips stand apart from their word (`.pm-fn` padding + margin read as spaces).
   - [x] #348 typing in the notes box fades the body the note is about.
   - [x] #349 derived layout: the body says "not linked" while the box says it scrolls with it.

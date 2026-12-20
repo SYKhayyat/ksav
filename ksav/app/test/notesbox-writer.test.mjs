@@ -31,6 +31,8 @@ const DOC = `= פרק
 פסקה עם הערה #הערה[ראשונה עם #הדגשה[מודגש] בתוכה.] ועוד מילים #הערה[שנייה, #נטוי[נטויה].] ושלישית #הערה[שלישית.] בסוף.
 
 פסקה אחרת #הערה[רביעית.] סוף.
+
+#כותרת2[משנה א#הערה[הערת כותרת]]
 `;
 
 const VIEW = (id) => document.querySelector(`[data-pane="${id}"] .cm-content`)?.cmView?.rootView?.view;
@@ -49,6 +51,16 @@ export async function run() {
     page.evaluate((viewSrc) => {
       const view = new Function("id", `return (${viewSrc})(id)`);
       const box = document.querySelector('[data-pane="p2"]');
+      const styleOf = (text) => {
+        const w = document.createTreeWalker(box.querySelector(".cm-content"), NodeFilter.SHOW_TEXT);
+        for (let n; (n = w.nextNode()); ) {
+          if (n.data.includes(text) && n.parentElement) {
+            const st = getComputedStyle(n.parentElement);
+            return { size: st.fontSize, weight: st.fontWeight };
+          }
+        }
+        return null;
+      };
       return {
         shown: box.querySelector(".cm-content").textContent,
         lit: [...box.querySelectorAll(".notes-box-caret")].map((h) => h.textContent).join(""),
@@ -59,6 +71,9 @@ export async function run() {
         lead: view("p1").state.selection.main.head,
         chipLit: [...document.querySelectorAll('[data-pane="p1"] .note-chip-lit')].map((c) => c.textContent).join(""),
         context: document.querySelector(".context-bar-label")?.textContent ?? "",
+        bodyNoteStyle: styleOf("שלישית."),
+        headNoteStyle: styleOf("הערת כותרת"),
+        heads: [...box.querySelectorAll(".notes-box-head")].map((h) => ({ text: h.textContent, size: getComputedStyle(h).fontSize })),
       };
     }, VIEW.toString());
   // The screen point of `word` in pane `id`'s drawn text.
@@ -88,9 +103,16 @@ export async function run() {
       },
       [VIEW.toString(), DOC],
     );
-    await page.waitForFunction(() => document.querySelectorAll('[data-pane="p2"] .notes-box-head').length === 4, null, { timeout: 5000 });
+    await page.waitForFunction(() => document.querySelectorAll('[data-pane="p2"] .notes-box-head').length === 5, null, { timeout: 5000 });
     const opened = await read();
     ok("the box draws a note's emphasis as emphasis", opened.shown.includes("מודגש") && opened.shown.includes("נטויה"), opened.shown);
+    // #343: a note anchored in a heading is drawn as body text, and every
+    // caption is the same small grey label with the same logical order.
+    ok("both notes are in the box", !!opened.bodyNoteStyle && !!opened.headNoteStyle, JSON.stringify([opened.bodyNoteStyle, opened.headNoteStyle]));
+    check("a note on a heading line draws at body size", opened.headNoteStyle?.size, opened.bodyNoteStyle?.size);
+    check("…and at body weight", opened.headNoteStyle?.weight, opened.bodyNoteStyle?.weight);
+    ok("every caption reads הערה N", opened.heads.every((h) => /^הערה \d+$/.test(h.text.trim())), JSON.stringify(opened.heads));
+    check("every caption has one font size", new Set(opened.heads.map((h) => h.size)).size, 1);
     notOk("…never as raw markup", /#|הדגשה\[|נטוי\[/.test(opened.shown), opened.shown);
     check("the notes box has no widen chip", opened.chip, 0);
     check("…and nothing on screen calls it an untitled heading", opened.untitled, false);

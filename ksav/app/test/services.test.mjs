@@ -125,6 +125,9 @@ const CALLS = [
   // the engine and the policy, and its report is the capability gaps — empty
   // here, which is the ordinary answer for a document Typst prints whole.
   ["build", (b) => b.build("שלום", {}), { ok: true, engine: "typst", unprintable: "stop", report: [], files: [] }],
+  // The TeX PDF door is separate from `/build` because only it starts LuaLaTeX
+  // or ConTeXt (#324); the same method chooses it by the document's engine.
+  ["build-tex", (b) => b.build("שלום", { engine: "latex" }), { ok: true, engine: "latex", unprintable: "stop", report: [], files: [] }],
 ];
 
 export async function run() {

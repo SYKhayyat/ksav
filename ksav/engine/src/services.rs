@@ -168,6 +168,9 @@ pub const SERVICES: &[Service] = &[
     svc("assemble", Post, "/assemble", Quick, All, crate::assemble_request),
     // The export, by the document's own engine; `/compile` stays the Typst preview.
     svc("build", Post, "/build", Work, All, crate::build::build_request),
+    // Running TeX is loopback-only (#292); `build` itself still answers the
+    // source of any engine and the Typst export for a tablet on the LAN.
+    svc("build-tex", Post, "/build-tex", Work, Native, crate::build::build_tex_request),
     svc("jump", Post, "/jump", Layout, All, crate::jump::jump_request),
     svc("reveal", Post, "/reveal", Layout, All, crate::jump::reveal_request),
     svc("places", Post, "/places", Layout, All, crate::jump::places_request),

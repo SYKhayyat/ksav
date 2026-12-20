@@ -29,22 +29,123 @@ use crate::services::Reply;
 use crate::wire::{read_document, DocumentRequest};
 use crate::{compile_parts, Wants};
 
-/// The build that is running, if one is. A new request stops it: an export
-/// asked for again is asked for *instead*, and two LuaLaTeX runs over the same
-/// job directory would only fight.
+/// One running build, keyed by the document it is building (#293). An export
+/// asked for again cancels that document's previous run and waits for it to
+/// acknowledge before starting another in the same job directory, while an
+/// export of a different document runs beside it.
 #[cfg(not(target_arch = "wasm32"))]
-static RUNNING: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
+struct Running {
+    cancel: Arc<AtomicBool>,
+    done: (Mutex<bool>, std::sync::Condvar),
+}
 
 #[cfg(not(target_arch = "wasm32"))]
-fn start() -> Arc<AtomicBool> {
-    let mine = Arc::new(AtomicBool::new(false));
+impl Running {
+    fn new() -> Self {
+        Self {
+            cancel: Arc::new(AtomicBool::new(false)),
+            done: (Mutex::new(false), std::sync::Condvar::new()),
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+static RUNNING: Mutex<Option<std::collections::HashMap<String, Arc<Running>>>> =
+    Mutex::new(None);
+
+/// Serialises the start handshake so two starts for the same key cannot both
+/// see no previous run.
+#[cfg(not(target_arch = "wasm32"))]
+static START: Mutex<()> = Mutex::new(());
+
+/// A started build's guard: exposes the cancel flag and clears the registry
+/// entry and wakes any same-key start waiting on it when dropped.
+#[cfg(not(target_arch = "wasm32"))]
+struct Job {
+    key: String,
+    running: Arc<Running>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Job {
+    fn cancel(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.running.cancel)
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Drop for Job {
+    fn drop(&mut self) {
+        {
+            let (lock, cv) = &self.running.done;
+            if let Ok(mut done) = lock.lock() {
+                *done = true;
+                cv.notify_all();
+            }
+        }
+        let mut running = RUNNING
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(map) = running.as_mut() {
+            if map
+                .get(&self.key)
+                .is_some_and(|r| Arc::ptr_eq(r, &self.running))
+            {
+                map.remove(&self.key);
+            }
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn start(key: &str) -> Job {
+    let _serial = START
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let previous = {
+        let mut running = RUNNING
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        running
+            .get_or_insert_with(std::collections::HashMap::new)
+            .remove(key)
+    };
+    if let Some(previous) = previous {
+        previous.cancel.store(true, Ordering::Relaxed);
+        let (lock, cv) = &previous.done;
+        let mut done = lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while !*done {
+            let left = until.saturating_duration_since(std::time::Instant::now());
+            if left.is_zero() {
+                break;
+            }
+            let (guard, _) = cv
+                .wait_timeout(done, left)
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            done = guard;
+        }
+    }
+    let mine = Arc::new(Running::new());
     let mut running = RUNNING
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some(previous) = running.replace(Arc::clone(&mine)) {
-        previous.store(true, Ordering::Relaxed);
+    running
+        .get_or_insert_with(std::collections::HashMap::new)
+        .insert(key.to_owned(), Arc::clone(&mine));
+    Job {
+        key: key.to_owned(),
+        running: mine,
     }
-    mine
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn fnv(text: &str) -> u64 {
+    text.as_bytes().iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, &b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    })
 }
 
 /// The report, as the client shows it: one row per construct the engine does
@@ -74,6 +175,18 @@ fn report(doc: &Document, body: &str, engine: Engine) -> Vec<serde_json::Value> 
 }
 
 pub fn build_request(input_json: &str) -> Reply {
+    build_common(input_json, false)
+}
+
+/// `/build-tex`: the same answer as [`build_request`], for a caller that is
+/// allowed to run the document's TeX (#330). `/build` itself refuses that
+/// branch — its harmless `format: "source"` export is reachable from a tablet
+/// on the LAN, and it must not share a door with a process (#292, #330).
+pub fn build_tex_request(input_json: &str) -> Reply {
+    build_common(input_json, true)
+}
+
+fn build_common(input_json: &str, allow_tex: bool) -> Reply {
     let DocumentRequest { v, expanded, cfg } = match read_document(input_json) {
         Ok(d) => d,
         Err(why) => return crate::wire::malformed_request(&why.he, &why.en),
@@ -155,7 +268,8 @@ pub fn build_request(input_json: &str) -> Reply {
                     serde_json::json!({ "ok": true, "files": files }),
                 ));
             }
-            run_tex(tex, &doc, &assets, &cfg, refused, base, with)
+            let key = format!("{}:{:016x}", tex.name(), fnv(body));
+            run_tex(tex, &doc, &assets, &cfg, refused, base, with, &key, allow_tex)
         }
     }
 }
@@ -171,6 +285,8 @@ fn run_tex(
     refused: bool,
     base: serde_json::Value,
     with: impl Fn(serde_json::Value, serde_json::Value) -> serde_json::Value,
+    key: &str,
+    allow_tex: bool,
 ) -> Reply {
     // Stopping is the writer's choice (Q2), and it is made before a
     // single pass runs: the report already says why.
@@ -182,6 +298,9 @@ fn run_tex(
                 "errors": [format!("{} cannot print everything in this document, and the document says to stop at what its engine cannot print", engine.name())],
             }),
         ));
+    }
+    if !allow_tex {
+        return Reply::fail("running TeX is loopback-only; ask /build-tex from the application");
     }
     let Some(install) = crate::tex::detect() else {
         let needed = match engine {
@@ -208,8 +327,9 @@ fn run_tex(
             }),
         ));
     }
-    let cache = std::env::temp_dir().join("ksav-tex");
-    let cancel = start();
+    let cache = crate::tex::cache_dir();
+    let job = start(key);
+    let cancel = job.cancel();
     let built = match engine {
         Engine::Context => crate::tex::build_context(doc, assets, &install, &cache, &cancel),
         _ => crate::tex::build(doc, assets, &install, &cache, &cancel),
@@ -232,6 +352,13 @@ fn run_tex(
             base,
             serde_json::json!({ "ok": false, "cancelled": true, "errors": [] }),
         )),
+        Err(crate::tex::BuildError::Timeout(engine)) => Reply::ok(with(
+            base,
+            serde_json::json!({
+                "ok": false,
+                "errors": [format!("{engine} did not finish before the build deadline")],
+            }),
+        )),
         Err(e) => Reply::ok(with(
             base,
             serde_json::json!({ "ok": false, "errors": [e.to_string()] }),
@@ -248,6 +375,8 @@ fn run_tex(
     _: bool,
     base: serde_json::Value,
     with: impl Fn(serde_json::Value, serde_json::Value) -> serde_json::Value,
+    _: &str,
+    _: bool,
 ) -> Reply {
     Reply::ok(with(
         base,
@@ -256,4 +385,41 @@ fn run_tex(
             "errors": [format!("running {} needs the installed application; its source exports from here", engine.name())],
         }),
     ))
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+
+    /// Exporting another document does not cancel the first (#293).
+    #[test]
+    fn starts_for_different_documents_do_not_cancel_each_other() {
+        let a = start("test-a");
+        let b = start("test-b");
+        assert!(!a.cancel().load(Ordering::Relaxed));
+        assert!(!b.cancel().load(Ordering::Relaxed));
+    }
+
+    /// Re-asking the same export cancels the old run and waits for it to
+    /// acknowledge before returning.
+    #[test]
+    fn a_repeated_export_cancels_and_waits_for_the_previous_one() {
+        let first = start("test-same");
+        let old_cancel = first.cancel();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let handle = std::thread::spawn(move || {
+            drop(first);
+            tx.send(()).unwrap();
+        });
+        let began = std::time::Instant::now();
+        let second = start("test-same");
+        assert!(old_cancel.load(Ordering::Relaxed), "the old run is cancelled");
+        rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap();
+        assert!(
+            began.elapsed() >= std::time::Duration::from_millis(1),
+            "start waited for the previous guard to drop"
+        );
+        assert!(!second.cancel().load(Ordering::Relaxed));
+        handle.join().unwrap();
+    }
 }

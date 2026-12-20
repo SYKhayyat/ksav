@@ -137,7 +137,7 @@ function silentCatches() {
  * dismissal, and telling `AbortError` from a refusal turned them into catches
  * that say what went wrong. A catch that rethrows is not silent.
  */
-const TOTAL = 50;
+const TOTAL = 52;
 
 export async function run() {
   const silent = silentCatches();

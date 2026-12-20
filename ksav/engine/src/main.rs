@@ -429,7 +429,7 @@ fn tex_build(
             eprintln!("  to add them: {fix}");
         }
     }
-    let cache = std::env::temp_dir().join("ksav-tex");
+    let cache = tex::cache_dir();
     let cancel = std::sync::atomic::AtomicBool::new(false);
     let started = std::time::Instant::now();
     if context && tex::context_binary(&install).is_none() {

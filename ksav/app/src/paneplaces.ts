@@ -58,11 +58,63 @@ export interface Place {
  */
 const places = new Map<string, Map<string, Place>>();
 
+/** Where the table is kept between reloads (#433). */
+const KEY = "ksav.panePlaces";
+
+let loaded = false;
+
+/** Read the table saved by the last session, once at boot. */
+export function loadSaved(): void {
+  if (loaded) return;
+  loaded = true;
+  try {
+    const raw = typeof localStorage === "undefined" ? null : localStorage.getItem(KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object") return;
+    for (const [pane, byDoc] of Object.entries(parsed as Record<string, unknown>)) {
+      if (!byDoc || typeof byDoc !== "object") continue;
+      const row = new Map<string, Place>();
+      for (const [doc, place] of Object.entries(byDoc as Record<string, unknown>)) {
+        const p = place as Partial<Place> | null;
+        if (
+          p &&
+          typeof p.anchor === "number" &&
+          typeof p.head === "number" &&
+          typeof p.scrollTop === "number" &&
+          Number.isFinite(p.anchor) &&
+          Number.isFinite(p.head) &&
+          Number.isFinite(p.scrollTop)
+        ) {
+          row.set(doc, { anchor: p.anchor, head: p.head, scrollTop: p.scrollTop });
+        }
+      }
+      if (row.size) places.set(pane, row);
+    }
+  } catch {
+    // silent: a corrupt or unavailable saved table is a cache miss, never a
+    // reason not to open the document; the pane opens at the document's caret.
+  }
+}
+
+/** Write the table, so a reload comes back to the same place (#433). */
+export function save(): void {
+  try {
+    if (typeof localStorage === "undefined") return;
+    const out: Record<string, Record<string, Place>> = {};
+    for (const [pane, byDoc] of places) out[pane] = Object.fromEntries(byDoc);
+    localStorage.setItem(KEY, JSON.stringify(out));
+  } catch {
+    // silent: a full or unavailable localStorage loses places, never text.
+  }
+}
+
 /** Remember where PANE is standing in DOC. */
 export function remember(pane: string, doc: string, place: Place): void {
   let byDoc = places.get(pane);
   if (!byDoc) places.set(pane, (byDoc = new Map()));
   byDoc.set(doc, place);
+  save();
 }
 
 /**
@@ -94,6 +146,7 @@ export function within(place: Place, length: number): Place {
 /** Forget a pane — it has been closed, or its arrangement replaced. */
 export function forgetPane(pane: string): void {
   places.delete(pane);
+  save();
 }
 
 /**
@@ -107,6 +160,7 @@ export function forgetPane(pane: string): void {
  */
 export function forgetDoc(doc: string): void {
   for (const byDoc of places.values()) byDoc.delete(doc);
+  save();
 }
 
 /**
@@ -131,4 +185,5 @@ export function panesRemembering(doc: string): string[] {
 /** Forget everything. For tests, and for a window rebuilt from nothing. */
 export function reset(): void {
   places.clear();
+  save();
 }

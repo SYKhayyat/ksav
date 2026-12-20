@@ -199,3 +199,30 @@ fn the_button_installs_a_tex_that_builds() {
     assert_eq!(found.source, tex::Source::Ksav);
     assert!(found.missing.is_empty(), "{:?}", found.missing);
 }
+
+/// #324: a home with a space or a Hebrew letter still makes a profile whose
+/// every path line is one field, and the safe path itself is untouched.
+#[test]
+fn a_profile_survives_a_home_with_a_space_or_a_hebrew_letter() {
+    for home in [
+        Path::new("/home/a user/.local/share/ksav/tex"),
+        Path::new("/home/משה/.local/share/ksav/tex"),
+        Path::new("/home/a#b/.local/share/ksav/tex"),
+    ] {
+        let profile = texinstall::profile(home);
+        for line in profile.lines().filter(|l| l.starts_with("TEX")) {
+            assert_eq!(
+                line.split_whitespace().count(),
+                2,
+                "line is not key and one field: {line}"
+            );
+        }
+        assert!(
+            profile.contains("TEXDIR "),
+            "the profile still installs into a directory:\n{profile}"
+        );
+    }
+    let safe = Path::new("/data/ksav/tex");
+    assert!(texinstall::profile(safe).contains("TEXDIR /data/ksav/tex\n"));
+    assert_eq!(tex::safe_home(safe.to_path_buf()), safe);
+}

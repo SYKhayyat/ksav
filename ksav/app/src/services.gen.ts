@@ -9,7 +9,7 @@
 // service reaches all four builds by being added once, in Rust.
 
 /** Every service the engine can be asked for. A typo here is a `tsc` error. */
-export type ServiceName = "compile" | "assemble" | "build" | "jump" | "reveal" | "places" | "spell" | "suggest" | "scan" | "notes" | "commands" | "templates" | "sefarim" | "inbox" | "mekoros" | "linkify" | "refresh" | "clipboard-source" | "saved-here" | "git" | "tex";
+export type ServiceName = "compile" | "assemble" | "build" | "build-tex" | "jump" | "reveal" | "places" | "spell" | "suggest" | "scan" | "notes" | "commands" | "templates" | "sefarim" | "inbox" | "mekoros" | "linkify" | "refresh" | "clipboard-source" | "saved-here" | "git" | "tex";
 
 export interface ServiceDef {
   readonly name: ServiceName;
@@ -27,6 +27,7 @@ export const SERVICES: readonly ServiceDef[] = [
   { name: "compile", method: "POST", path: "/compile", cost: "layout", nativeOnly: false },
   { name: "assemble", method: "POST", path: "/assemble", cost: "quick", nativeOnly: false },
   { name: "build", method: "POST", path: "/build", cost: "work", nativeOnly: false },
+  { name: "build-tex", method: "POST", path: "/build-tex", cost: "work", nativeOnly: true },
   { name: "jump", method: "POST", path: "/jump", cost: "layout", nativeOnly: false },
   { name: "reveal", method: "POST", path: "/reveal", cost: "layout", nativeOnly: false },
   { name: "places", method: "POST", path: "/places", cost: "layout", nativeOnly: false },

@@ -22,7 +22,7 @@ import * as files from "./files";
 import * as watch from "./watch";
 import { spellCheckFromScratch } from "./spellcheck";
 import { forgetDismissed } from "./diagview";
-import { rememberPlaces, restorePlaces, showInEveryPane, restorePreviewPlaces, rememberPanes } from "./panestate";
+import { rememberPlaces, restorePlaces, showInEveryPane, restorePreviewPlacesSoon, rememberPanes } from "./panestate";
 import * as panestate from "./panestate";
 import * as panes from "./panes";
 import * as paneview from "./paneview";
@@ -37,6 +37,7 @@ import { voidAction } from "./asyncaction";
 import * as header from "./header";
 import { el } from "./dom";
 import { t, tf } from "./i18n";
+import { warnForeignCode } from "./codeNotice";
 import { ask, askText } from "./formmodal";
 import * as paneplaces from "./paneplaces";
 import { updateCounts } from "./layout";
@@ -114,6 +115,7 @@ export async function openDoc(id: string, opts: { handedOver?: boolean } = {}) {
   }
   runtime.setCurrentDoc(next);
   docs.setCurrentId(next.id);
+  warnForeignCode(next.body);
   // The incoming document is a different text; its first spell check must be a
   // full one, and the outgoing document's dirty region has no meaning here.
   spellCheckFromScratch();
@@ -204,7 +206,7 @@ export async function openDoc(id: string, opts: { handedOver?: boolean } = {}) {
   showPagesFor(id);
   // After the pages are drawn, for the reason `restorePreviewPlaces` gives:
   // there is nothing to scroll through until they are.
-  restorePreviewPlaces(id);
+  restorePreviewPlacesSoon(id);
   scheduleCompile();
 }
 

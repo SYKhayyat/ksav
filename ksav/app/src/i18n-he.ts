@@ -1987,6 +1987,7 @@ export const HE: Dict = {
   dropEndnotes: "הערות סיום הומרו להערות שוליים",
   dropBeganBlocks: "בלוקי #+begin_{0}",
   italicFromClass: "נטוי מתוך {0}",
+  runsEngineCode: "המסמך הזה מכיל קוד {0} — הוא רץ בעת ההדפסה",
   "dialog.form": "פרטים",
   "dialog.switcher": "מסמכים פתוחים",
 };

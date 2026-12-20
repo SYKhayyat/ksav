@@ -104,6 +104,29 @@ export async function run() {
     ok("…and leaves the same pane's other documents", !!places.recall("p1", "beis"));
   }
 
+  // #433: the table survives a reload by being read back from localStorage.
+  {
+    const hadLocalStorage = globalThis.localStorage;
+    const store = new Map();
+    globalThis.localStorage = {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => store.set(k, String(v)),
+      removeItem: (k) => store.delete(k),
+    };
+    store.set(
+      "ksav.panePlaces",
+      JSON.stringify({ reloaded: { doc: { anchor: 7, head: 9, scrollTop: 120 } } }),
+    );
+    places.loadSaved();
+    const p = places.recall("reloaded", "doc");
+    check("a saved place is read back at boot", p?.anchor, 7);
+    check("…with its selection head", p?.head, 9);
+    check("…and its scroll", p?.scrollTop, 120);
+    places.forgetPane("reloaded");
+    if (hadLocalStorage) globalThis.localStorage = hadLocalStorage;
+    else delete globalThis.localStorage;
+  }
+
   // The sweep the wiring uses: which panes are known at all, so a pane that
   // went with an arrangement change can be forgotten without every way of
   // closing one having to say so.
@@ -148,7 +171,7 @@ export async function run() {
     // scroll is per pane and was not per document either — and it is restored
     // *after* the pages are drawn, because a scroll into an empty element is
     // silently clamped to zero.
-    const previews = openDoc.indexOf("restorePreviewPlaces(");
+    const previews = openDoc.indexOf("restorePreviewPlacesSoon(");
     const pages = openDoc.indexOf("showPagesFor(");
     ok("the previews are put back too", previews >= 0);
     ok("…once there are pages to scroll through", previews > pages);

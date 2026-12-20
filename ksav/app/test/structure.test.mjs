@@ -143,6 +143,18 @@ export async function run() {
 }
 
 check("prose offers none", availableAt("טקסט", 2).length, 0);
+{
+  // #345: the empty line after a heading is not a heading on screen either.
+  const H = "#כותרת2[משנה]\n\nטקסט\n";
+  const blank = H.indexOf("\n\n") + 1;
+  const atBlank = availableAt(H, blank);
+  check(
+    "an empty line between paragraphs offers no heading actions",
+    atBlank.filter(({ action }) => action.structure === "heading").length,
+    0,
+  );
+  ok("…while the heading line itself still does", availableAt(H, H.indexOf("משנה")).some(({ action }) => action.structure === "heading"));
+}
 
 // ---------------------------------------------------------------- enabled means it works
 //

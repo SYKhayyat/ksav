@@ -258,7 +258,14 @@ stop on such a gap stops, and the report is the reason."
              (read-file-name "Write PDF to: " nil nil nil
                              (concat (file-name-base (or (buffer-file-name) "document")) ".pdf")))
            src)))
-  (let* ((answer (ksav-call "build" (ksav-request (if source '((format . "source")) nil))))
+  ;; A PDF build of a TeX document goes through `build-tex': `/build' refuses
+  ;; to start LuaLaTeX or ConTeXt from anywhere but the loopback door (#324).
+  (let* ((req (ksav-request (if source '((format . "source")) nil)))
+         (tex (member (alist-get 'engine req) '("latex" "context")))
+         (answer (cond
+                  (source (ksav-call "build" req))
+                  (tex (ksav-call "build-tex" req))
+                  (t (ksav-call "build" req))))
          (report (append (alist-get 'report answer) nil))
          (gaps (mapcar (lambda (g)
                          (format "%d: %s%s — %s (%s)"

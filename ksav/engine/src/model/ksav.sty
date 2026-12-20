@@ -557,4 +557,9 @@
 % A document with nothing to print (all of it left out, say) still prints one
 % page, as Typst's does: LuaLaTeX would otherwise ship an empty file.
 \AtEndDocument{\par\ifnum\c@page=\@ne\ifdim\pagegoal=\maxdimen\null\fi\fi}
+
+% --- Sandbox (#292) ----------------------------------------------------------
+% Loaded from the file beside this one; it holds document Lua to the job
+% directory and font cache (see ksav-sandbox.lua).
+\directlua{dofile("ksav-sandbox.lua")}
 \endinput

@@ -46,6 +46,7 @@ pub fn archive() -> &'static str {
 /// sources, nothing touched outside it (no PATH change, no menu entries).
 #[must_use]
 pub fn profile(home: &Path) -> String {
+    let home = tex::safe_home(home.to_path_buf());
     let dir = home.display();
     format!(
         "selected_scheme scheme-basic\n\

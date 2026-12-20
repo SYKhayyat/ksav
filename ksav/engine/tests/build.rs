@@ -7,6 +7,10 @@ fn build(request: Value) -> Value {
     serde_json::from_str(&ksav_engine::build::build_request(&request.to_string()).json()).unwrap()
 }
 
+fn build_tex(request: Value) -> Value {
+    serde_json::from_str(&ksav_engine::build::build_tex_request(&request.to_string()).json()).unwrap()
+}
+
 #[test]
 fn a_typst_document_builds_in_process() {
     let out = build(json!({ "body": "שלום עולם\n" }));
@@ -101,4 +105,31 @@ fn the_preview_marks_what_the_documents_engine_cannot_print() {
     assert!(marked(&stop, "error"), "{stop}");
     let omit = compile(json!({ "engine": "latex", "unprintable": "omit" }));
     assert!(marked(&omit, "warning"), "{omit}");
+}
+
+/// #330: the service a LAN caller can reach never starts TeX, while the
+/// source export stays open and the native door reaches the running branch.
+#[test]
+fn build_refuses_to_run_tex_and_build_tex_is_the_door_that_runs_it() {
+    let out = build(serde_json::json!({
+        "body": "שלום\n", "engine": "latex", "format": "pdf"
+    }));
+    assert!(
+        out["error"].as_str().is_some_and(|e| e.contains("build-tex")),
+        "{out}"
+    );
+    // The source export is still reachable through `/build`.
+    let source = build(serde_json::json!({
+        "body": "שלום\n", "engine": "latex", "format": "source"
+    }));
+    assert_eq!(source["ok"], true, "{source}");
+    // And the native door gets past the refusal (it may then say there is no
+    // TeX on this machine, which is a different answer).
+    let native = build_tex(serde_json::json!({
+        "body": "שלום\n", "engine": "latex", "format": "pdf", "unprintable": "omit"
+    }));
+    assert!(
+        native["error"].as_str() != Some("running TeX is loopback-only; ask /build-tex from the application"),
+        "{native}"
+    );
 }

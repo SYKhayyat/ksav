@@ -3324,6 +3324,13 @@
       "reach": "all"
     },
     {
+      "name": "build-tex",
+      "method": "post",
+      "path": "/build-tex",
+      "cost": "work",
+      "reach": "native"
+    },
+    {
       "name": "jump",
       "method": "post",
       "path": "/jump",

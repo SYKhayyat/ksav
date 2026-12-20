@@ -99,11 +99,6 @@ export const EXPECTED = [
   // expected to fail exactly while the core lacks the service it asks for. A service
   // that lands needs no edit here — which is the point of deriving it.
   // ---- previewreload.mjs (#433) ----
-  {
-    id: "previewreload · every preview is back at the place it was reloaded at",
-    issue: 433,
-    why: "paneplaces.ts keeps each box's place in a Map in memory, and the boot applies no leaf scrollTop: a reload opens every preview at page 1",
-  },
   // ---- doors.mjs (#430, #431) ----
   // ---- linegaps.mjs (#424) ----
   ...["article", "article-en"].map((t) => ({
@@ -370,16 +365,6 @@ export const EXPECTED = [
     id: "firstminute · a pane header holds at most three controls (#351)",
     issue: 351,
     why: "the notes box's header carries eight controls",
-  },
-  {
-    id: "firstminute · every note caption in the box is one size (#343)",
-    issue: 343,
-    why: "a note anchored in a heading has its caption at heading size, 17.2px against 12.75px",
-  },
-  {
-    id: "firstminute · an empty line is not offered heading actions (#345)",
-    issue: 345,
-    why: "on an empty line the bar offers heading level and numbering",
   },
   // ---- firstminute (#348) ----
   //

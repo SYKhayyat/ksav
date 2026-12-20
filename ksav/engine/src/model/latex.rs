@@ -61,6 +61,9 @@ use crate::DocConfig;
 /// job runner, and by the source export.
 pub const KSAV_STY: &str = include_str!("ksav.sty");
 
+/// The Lua that holds a document's own code away from the filesystem (#292).
+pub const KSAV_SANDBOX_LUA: &str = include_str!("ksav-sandbox.lua");
+
 /// Write a document as a LuaLaTeX source file.
 #[must_use]
 ///
@@ -819,6 +822,10 @@ pub fn source_files<'a>(doc: &Document, assets: &'a Assets) -> Vec<(String, Cow<
             FONT_MAP.to_owned(),
             Cow::Owned(font_map(&fonts).into_bytes()),
         ),
+        (
+            "ksav-sandbox.lua".to_owned(),
+            Cow::Borrowed(KSAV_SANDBOX_LUA.as_bytes()),
+        ),
     ];
     let faces: Vec<&[u8]> = fonts.iter().map(|(_, bytes)| *bytes).collect();
     files.extend(
@@ -847,20 +854,64 @@ fn is_svg(name: &str) -> bool {
         .is_some_and(|e| e.eq_ignore_ascii_case("svg"))
 }
 
-/// The name a document's image is handed to LaTeX under: its last component,
-/// and an SVG (which graphicx cannot include) as the PDF `source_files` makes of it.
+/// Names the build writes itself, which an image must never take (#294).
+const GENERATED_FILES: &[&str] = &[
+    "document.tex",
+    "document.pdf",
+    "document.log",
+    "document.aux",
+    "document.out",
+    "built.pdf",
+    "ksav.sty",
+    "ksav-fonts.tex",
+    "ksav-env.tex",
+];
+
+/// The name a document's image is handed to LaTeX under.
+///
+/// A plain, unique basename stays as it is, and an SVG (which graphicx cannot
+/// include) is handed over as the PDF `source_files` makes of it. Anything
+/// else — a path, an unsafe character, or a name the build itself writes — is
+/// `img-<fnv>.<ext>` (#294), the rule `font_files` already follows, so a
+/// filename can neither inject TeX nor replace `document.tex` and two images
+/// in different folders cannot collide.
 #[must_use]
 pub fn image_file(asset: &str) -> String {
     let Some(name) = Path::new(asset).file_name().and_then(|n| n.to_str()) else {
         return String::new();
     };
-    if is_svg(name) {
+    let plain = |name: &str| {
+        !name.is_empty()
+            && !name.starts_with('.')
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.')
+    };
+    let simple = !asset.contains(['/', '\\'])
+        && plain(name)
+        && !GENERATED_FILES.contains(&name);
+    let ext = if is_svg(name) {
+        "pdf".to_owned()
+    } else {
         Path::new(name)
-            .with_extension("pdf")
+            .extension()
+            .and_then(|e| e.to_str())
+            .filter(|e| plain(e))
+            .unwrap_or("bin")
+            .to_owned()
+    };
+    if simple {
+        Path::new(name)
+            .with_extension(ext)
             .to_string_lossy()
             .into_owned()
     } else {
-        name.to_owned()
+        // FNV-1a over the whole asset name: stable across builds and enough
+        // to keep `x/a.png` and `y/a.png` apart.
+        let hash = asset.as_bytes().iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, &b| {
+            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+        });
+        format!("img-{hash:016x}.{ext}")
     }
 }
 

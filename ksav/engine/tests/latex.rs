@@ -17,6 +17,7 @@
 
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
+use std::time::{Duration, Instant};
 
 use ksav_engine::assets::{Asset, Assets};
 use ksav_engine::model::{latex, Document};
@@ -853,4 +854,142 @@ fn headings_are_never_numbered_and_the_knee_skip_is_a_dimension() {
         sty.contains("\\dim_set:Nn \\l_tmpa_dim\n          { \\baselineskip * (\\value{WF@wrappedlines} - 1) }"),
         "the knee skip is evaluated into a dimension first"
     );
+}
+
+/// #294: an image's name cannot inject TeX, replace a generated file, or
+/// collide with another folder's image; the writer and `source_files` agree.
+#[test]
+fn image_names_are_plain_unique_and_never_a_generated_file() {
+    let names = ["a b%#.png", "x/a.png", "y/a.png", "document.tex"];
+    let assets = Assets {
+        files: names
+            .iter()
+            .enumerate()
+            .map(|(i, name)| ksav_engine::assets::Asset {
+                name: (*name).to_owned(),
+                bytes: std::sync::Arc::new(vec![b'a' + i as u8; 8]),
+            })
+            .collect(),
+        fonts: Vec::new(),
+    };
+    let files = latex::source_files(&Document::read("שלום\n", &DocConfig::default(), &assets), &assets);
+    let mut image_names: Vec<String> = names.iter().map(|n| latex::image_file(n)).collect();
+    image_names.sort();
+    image_names.dedup();
+    assert_eq!(image_names.len(), names.len(), "four distinct names");
+    for name in &image_names {
+        assert!(
+            name.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.'),
+            "plain name: {name}"
+        );
+        assert!(
+            files.iter().any(|(n, _)| n == name),
+            "{name} is handed to TeX"
+        );
+    }
+    let generated: Vec<_> = files.iter().filter(|(n, _)| n == "document.tex").collect();
+    assert_eq!(generated.len(), 1, "only the generated document.tex");
+    assert!(
+        String::from_utf8_lossy(&generated[0].1).contains("\\begin{document}"),
+        "generated document.tex is the writer's"
+    );
+    let tex = latex::emit(&Document::read(
+        "#תמונה(\"x/a.png\")\n\n#תמונה(\"y/a.png\")\n",
+        &DocConfig::default(),
+        &assets,
+    ));
+    assert!(tex.contains(&format!("\\ksavimage{{{}}}", latex::image_file("x/a.png"))), "{tex}");
+    assert!(tex.contains(&format!("\\ksavimage{{{}}}", latex::image_file("y/a.png"))), "{tex}");
+}
+
+/// #292: a document's own Lua cannot open a file in a restricted build.
+#[test]
+fn a_latex_escape_cannot_open_a_file() {
+    let Some(install) = install() else { return };
+    let cache = cache("a_latex_escape_cannot_open_a_file");
+    let target = cache.join("pwned.txt");
+    let _ = std::fs::remove_file(&target);
+    let body = format!(
+        "#לטך(`\\directlua{{local f=io.open([[{}]], 'w') if f then f:write('pwn') f:close() end}}`)\n\nשלום\n",
+        target.display()
+    );
+    let doc = Document::read(&body, &DocConfig::default(), &Assets::default());
+    let _ = tex::build(&doc, &Assets::default(), &install, &cache, &AtomicBool::new(false));
+    assert!(!target.exists(), "Lua in an escape block opened a file");
+    let _ = std::fs::remove_dir_all(&cache);
+}
+
+/// #293: a build past its deadline is killed and says so, rather than pinning
+/// a thread forever.
+#[cfg(unix)]
+#[test]
+fn a_build_past_its_deadline_is_stopped() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let base = cache("a_build_past_its_deadline_is_stopped");
+    let fake = base.join("lualatex");
+    std::fs::write(&fake, "#!/bin/sh\nsleep 5\n").unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let install = tex::Install {
+        lualatex: fake,
+        source: tex::Source::System,
+        missing: Vec::new(),
+    };
+    let jobs = base.join("jobs");
+    std::fs::create_dir_all(&jobs).unwrap();
+    let doc = Document::read("שלום\n", &DocConfig::default(), &Assets::default());
+    let started = Instant::now();
+    match tex::build_with_deadline(
+        &doc,
+        &Assets::default(),
+        &install,
+        &jobs,
+        &AtomicBool::new(false),
+        Duration::from_millis(150),
+    ) {
+        Err(tex::BuildError::Timeout("LuaLaTeX")) => {}
+        other => panic!("expected Timeout, got {other:?}"),
+    }
+    assert!(started.elapsed() < Duration::from_secs(3));
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// #293: the cache is capped by pruning the oldest job directories.
+#[test]
+fn old_job_dirs_are_pruned() {
+    let cache = cache("old_job_dirs_are_pruned");
+    for i in 0..20 {
+        let d = cache.join(format!("latex-{i:016x}"));
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("x"), b"x").unwrap();
+    }
+    let keep = cache.join("shared");
+    std::fs::create_dir_all(&keep).unwrap();
+    tex::prune_jobs(&cache, 4, None);
+    let left = std::fs::read_dir(&cache)
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|e| e.path().is_dir() && e.file_name().to_string_lossy().starts_with("latex-"))
+        .count();
+    assert_eq!(left, 4);
+    assert!(keep.is_dir(), "non-job directories are untouched");
+    let _ = std::fs::remove_dir_all(&cache);
+}
+
+/// #292: the TeX cache is per-user and 0700, not a fixed name in /tmp.
+#[test]
+fn the_tex_cache_is_per_user_and_private() {
+    let dir = tex::cache_dir();
+    assert!(dir.ends_with(Path::new("ksav").join("tex")), "cache path {}", dir.display());
+    assert!(
+        !dir.starts_with(std::env::temp_dir()),
+        "the TeX cache is per user, not the shared temp dir: {}",
+        dir.display()
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let mode = std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o700, "cache dir mode {mode:o}");
+    }
 }

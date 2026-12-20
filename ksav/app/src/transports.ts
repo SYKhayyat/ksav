@@ -258,7 +258,12 @@ abstract class ServiceClient {
   /** The export by the document's own engine. No timeout: a LuaLaTeX build of
    *  a sefer takes as long as it takes, and a new build stops the old one. */
   async build(body: string, cfg: DocConfig, assets = NO_ASSETS, format: "pdf" | "source" = "pdf"): Promise<BuildResult> {
-    return this.ask("build", { body, ...cfg, ...assets, format });
+    // Running TeX is loopback-only (#292), so only a PDF export by a TeX
+    // engine takes the native service; the source of every engine and the
+    // Typst export stay on `build` and answer a tablet on the LAN.
+    const service: ServiceName =
+      format === "pdf" && (cfg.engine === "latex" || cfg.engine === "context") ? "build-tex" : "build";
+    return this.ask(service, { body, ...cfg, ...assets, format });
   }
 
   /** No timeout anywhere below: none of these lays a document out. */

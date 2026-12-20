@@ -12,7 +12,7 @@ use std::borrow::Cow;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crate::assets::Assets;
 use crate::model::latex;
@@ -165,7 +165,38 @@ pub fn home() -> Option<PathBuf> {
     } else {
         env("XDG_DATA_HOME").or_else(|| env("HOME").map(|h| h.join(".local/share")))?
     };
-    Some(data.join("ksav").join("tex"))
+    Some(safe_home(data.join("ksav").join("tex")))
+}
+
+/// A path `install-tl`'s line-oriented profile can take as one field (#324).
+///
+/// A user name with a space or a non-ASCII character cannot go into `TEXDIR`
+/// raw, so such a home is replaced by a fixed, hashed directory under a root
+/// whose path is plain ASCII. A path already safe is kept as it is, so every
+/// ordinary install stays where the writer expects it.
+#[must_use]
+pub fn safe_home(home: PathBuf) -> PathBuf {
+    let raw = home.to_string_lossy();
+    let safe = !raw.is_empty()
+        && !raw.starts_with('.')
+        && raw.bytes().all(|b| {
+            b.is_ascii_alphanumeric()
+                || matches!(b, b'-' | b'.' | b'_' | b'/' | b'\\' | b':')
+        });
+    if safe {
+        return home;
+    }
+    let hash = raw.as_bytes().iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, &b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    });
+    let root = if cfg!(windows) {
+        std::env::var_os("SystemDrive")
+            .map(|d| PathBuf::from(d).join("ksav-tex"))
+            .unwrap_or_else(|| PathBuf::from("C:\\ksav-tex"))
+    } else {
+        PathBuf::from("/tmp/ksav-tex")
+    };
+    root.join(format!("h-{hash:016x}"))
 }
 
 /// The `lualatex` of Ksav's own TeX Live, if the button installed one. TeX
@@ -265,6 +296,8 @@ pub enum BuildError {
     NoEngine(&'static str),
     Io(std::io::Error),
     Cancelled,
+    /// The build ran past its deadline and was killed (#293).
+    Timeout(&'static str),
     /// The engine stopped. The log's error lines say why.
     Failed {
         /// "LuaLaTeX" or "ConTeXt".
@@ -280,6 +313,7 @@ impl std::fmt::Display for BuildError {
             BuildError::NoEngine(name) => write!(f, "no {name} on the PATH"),
             BuildError::Io(e) => write!(f, "{e}"),
             BuildError::Cancelled => write!(f, "cancelled"),
+            BuildError::Timeout(engine) => write!(f, "{engine} did not finish before the build deadline"),
             BuildError::Failed { engine, errors, .. } => {
                 write!(f, "{engine} stopped: {}", errors.join("; "))
             }
@@ -290,6 +324,81 @@ impl std::fmt::Display for BuildError {
 impl From<std::io::Error> for BuildError {
     fn from(e: std::io::Error) -> Self {
         BuildError::Io(e)
+    }
+}
+
+/// Where TeX's own job and font caches live: a directory of this user's,
+/// mode 0700 on Unix, never a fixed name in the shared temp directory (#292).
+///
+/// `KSAV_CACHE_HOME` is not a new knob: it follows `XDG_CACHE_HOME`, then
+/// `HOME/.cache`, then the platform equivalent, and only falls back to the
+/// temp directory when none of those is set.
+#[must_use]
+pub fn cache_dir() -> PathBuf {
+    let env = |k: &str| std::env::var_os(k).map(PathBuf::from);
+    let base = if cfg!(windows) {
+        env("LOCALAPPDATA").or_else(|| env("APPDATA"))
+    } else if cfg!(target_os = "macos") {
+        env("HOME").map(|h| h.join("Library/Caches"))
+    } else {
+        env("XDG_CACHE_HOME").or_else(|| env("HOME").map(|h| h.join(".cache")))
+    };
+    let dir = match base {
+        Some(base) => base.join("ksav").join("tex"),
+        None => std::env::temp_dir().join(format!("ksav-tex-{}", std::process::id())),
+    };
+    if let Err(_e) = std::fs::create_dir_all(&dir) {
+        // silent: the build's own create_dir_all reports a cache it cannot make
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let _ = std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700));
+    }
+    dir
+}
+
+/// The default TeX build deadline: five minutes, enough for the first
+/// ConTeXt format build (about two) and bounded (#293).
+pub const DEFAULT_DEADLINE: Duration = Duration::from_secs(300);
+
+/// The TeX build deadline from `KSAV_TEX_TIMEOUT_MS`, or [`DEFAULT_DEADLINE`].
+#[must_use]
+pub fn deadline() -> Duration {
+    crate::knobs::millis("KSAV_TEX_TIMEOUT_MS", DEFAULT_DEADLINE)
+}
+
+/// How many job directories each engine keeps in the cache (#293).
+pub const KEEP_JOBS: usize = 12;
+
+/// Remove old `latex-*` and `context-*` job directories, keeping the newest
+/// `keep` by modification time and whichever directory is `current`.
+pub fn prune_jobs(cache: &Path, keep: usize, current: Option<&Path>) {
+    let Ok(entries) = std::fs::read_dir(cache) else {
+        return;
+    };
+    let mut jobs: Vec<(std::time::SystemTime, PathBuf)> = entries
+        .filter_map(Result::ok)
+        .filter(|e| {
+            let name = e.file_name();
+            let name = name.to_string_lossy();
+            (name.starts_with("latex-") || name.starts_with("context-"))
+                && e.path().is_dir()
+        })
+        .map(|e| {
+            let mtime = e
+                .metadata()
+                .and_then(|m| m.modified())
+                .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+            (mtime, e.path())
+        })
+        .collect();
+    jobs.sort_by(|a, b| b.0.cmp(&a.0));
+    for (_, path) in jobs.into_iter().skip(keep) {
+        if current.is_some_and(|c| c == path) {
+            continue;
+        }
+        let _ = std::fs::remove_dir_all(path);
     }
 }
 
@@ -310,6 +419,20 @@ pub fn build(
     cache: &Path,
     cancel: &AtomicBool,
 ) -> Result<Built, BuildError> {
+    build_with_deadline(doc, assets, install, cache, cancel, deadline())
+}
+
+/// [`build`] with an explicit deadline, for tests and for the service that
+/// needs its own bound (#293).
+pub fn build_with_deadline(
+    doc: &Document,
+    assets: &Assets,
+    install: &Install,
+    cache: &Path,
+    cancel: &AtomicBool,
+    limit: Duration,
+) -> Result<Built, BuildError> {
+    let started = Instant::now();
     let files = latex::source_files(doc, assets);
     let key = job_key(&files);
     let dir = cache.join(format!("latex-{key:016x}"));
@@ -344,6 +467,7 @@ pub fn build(
         passes += 1;
         let mut child = Command::new(&install.lualatex)
             .args([
+                "--nosocket",
                 "-interaction=nonstopmode",
                 "-halt-on-error",
                 "-file-line-error",
@@ -352,6 +476,9 @@ pub fn build(
             .current_dir(&dir)
             .env("OSFONTDIR", &dir)
             .env("TEXMFVAR", &var)
+            .env("KSAV_TEX_JOB_DIR", &dir)
+            .env("shell_escape", "f")
+            .env("openout_any", "p")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -362,6 +489,12 @@ pub fn build(
                 let _ = child.wait();
                 let _ = std::fs::remove_file(&pdf_path);
                 return Err(BuildError::Cancelled);
+            }
+            if started.elapsed() > limit {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = std::fs::remove_file(&pdf_path);
+                return Err(BuildError::Timeout("LuaLaTeX"));
             }
             if let Some(status) = child.try_wait()? {
                 break status;
@@ -382,6 +515,7 @@ pub fn build(
         if settled || passes == MAX_PASSES {
             let pdf = std::fs::read(&pdf_path)?;
             std::fs::write(dir.join("built.pdf"), &pdf)?;
+            prune_jobs(cache, KEEP_JOBS, Some(&dir));
             return Ok(Built {
                 pdf,
                 log,
@@ -415,6 +549,19 @@ pub fn build_context(
     cache: &Path,
     cancel: &AtomicBool,
 ) -> Result<Built, BuildError> {
+    build_context_with_deadline(doc, assets, install, cache, cancel, deadline())
+}
+
+/// [`build_context`] with an explicit deadline (#293).
+pub fn build_context_with_deadline(
+    doc: &Document,
+    assets: &Assets,
+    install: &Install,
+    cache: &Path,
+    cancel: &AtomicBool,
+    limit: Duration,
+) -> Result<Built, BuildError> {
+    let started = Instant::now();
     let context = context_binary(install).ok_or(BuildError::NoEngine("ConTeXt"))?;
     let files = crate::model::context::source_files(doc, assets);
     let key = job_key(&files);
@@ -444,6 +591,9 @@ pub fn build_context(
             .current_dir(&dir)
             .env("TEXMFCACHE", &texmf_cache)
             .env("OSFONTDIR", &dir)
+            .env("shell_escape", "f")
+            .env("openout_any", "p")
+            .env("openin_any", "p")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -454,6 +604,12 @@ pub fn build_context(
                 let _ = child.wait();
                 let _ = std::fs::remove_file(&pdf_path);
                 return Err(BuildError::Cancelled);
+            }
+            if started.elapsed() > limit {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = std::fs::remove_file(&pdf_path);
+                return Err(BuildError::Timeout("ConTeXt"));
             }
             if let Some(status) = child.try_wait()? {
                 return Ok(status);
@@ -477,7 +633,10 @@ pub fn build_context(
     }
     // No purge: the job directory is Ksav's own, and the log it would
     // delete is what a cached build answers with.
-    let status = run(&context, &["--batchmode", "--nonstopmode", "document.tex"])?;
+    let status = run(
+        &context,
+        &["--sandbox", "--batchmode", "--nonstopmode", "document.tex"],
+    )?;
     let log = std::fs::read_to_string(dir.join("document.log")).unwrap_or_default();
     if !status.success() {
         let _ = std::fs::remove_file(&pdf_path);
@@ -489,6 +648,7 @@ pub fn build_context(
     }
     let pdf = std::fs::read(&pdf_path)?;
     std::fs::write(dir.join("built.pdf"), &pdf)?;
+    prune_jobs(cache, KEEP_JOBS, Some(&dir));
     // ConTeXt counts its own passes, and its log does not say how many.
     Ok(Built {
         pdf,

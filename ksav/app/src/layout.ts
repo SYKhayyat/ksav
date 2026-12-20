@@ -34,8 +34,9 @@ import { countsOf } from "./plaintext";
 import { settings, saveSettings } from "./settings";
 import * as save from "./save";
 import { scheduleCompile, compileNow } from "./compile";
-import { applyPreview } from "./preview";
-import { setPaneTree, setFocusedPane } from "./panestate";
+import { applyPreview, onPagesDrawn } from "./preview";
+import { setPaneTree, setFocusedPane, restorePlaces, restorePreviewPlacesSoon, restorePreviewPlacesOnDraw, rememberPlaces, previewPlacePending } from "./panestate";
+import * as paneplaces from "./paneplaces";
 import { renderPanes } from "./panehost";
 import { retargetPanes, buildTabStrip, refreshTabStrip } from "./tabstrip";
 import { applyPageView } from "./layoutpicker";
@@ -50,6 +51,7 @@ import { buildSettingsDrawer } from "./settingsdrawer";
 import { takeSnapshot } from "./snapshots";
 import { buildCommandsDrawer } from "./commandsdrawer";
 import { tellGirsaWhereItIs, attachRefToNote } from "./girsa";
+import { warnForeignCode } from "./codeNotice";
 import { paletteKey, renderPaletteList } from "./palette";
 import type { Settings } from "./settings";
 
@@ -357,6 +359,13 @@ export function render() {
   }
   setPaneTree(tabs.current()!.tree);
   setFocusedPane(tabs.current()!.focusedPane);
+  // A reload comes back to the places the last session left (#433): the saved
+  // table is read before the first draw and applied once the views exist.
+  paneplaces.loadSaved();
+  onPagesDrawn(() => {
+    const id = runtime.currentDoc?.id;
+    if (id) restorePreviewPlacesOnDraw(id);
+  });
   renderPanes();
   // The document boot built the editor around is open, and is the focused one.
   // Said here rather than inside `makeEditor` because the open set is a fact
@@ -371,6 +380,34 @@ export function render() {
     scrollTop: 0,
   });
   opendocs.focus(runtime.currentDoc.id);
+  restorePlaces(runtime.currentDoc.id);
+  restorePreviewPlacesSoon(runtime.currentDoc.id);
+  warnForeignCode(runtime.currentDoc.body);
+  // A reload or a closed tab is the moment the table has to be on disk: a
+  // switch saves it, but a writer who only scrolls and reloads never switches.
+  const flushPlaces = () => {
+    // A clamped half-drawn preview is not where the writer was: do not write
+    // its temporary scrollTop over the place the reload is still restoring.
+    if (previewPlacePending()) return;
+    rememberPlaces(runtime.currentDoc?.id ?? null);
+    paneplaces.save();
+  };
+  window.addEventListener?.("pagehide", flushPlaces);
+  window.addEventListener?.("beforeunload", flushPlaces);
+  document.addEventListener?.("visibilitychange", () => {
+    if (document.visibilityState === "hidden") flushPlaces();
+  });
+  // A scrolled preview moves its host, not a CodeMirror view, so nothing else
+  // tells the table; keep the saved table current after a scroll settles.
+  let saveTimer: ReturnType<typeof setTimeout> | undefined;
+  document.addEventListener?.(
+    "scroll",
+    () => {
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(flushPlaces, 150);
+    },
+    true,
+  );
   // And the panes say which document they are showing, so the tab strip can
   // name itself the moment there is more than one tab.
   retargetPanes(null, runtime.currentDoc.id);

@@ -988,6 +988,10 @@ mod tests {
             native.contains(&"inbox"),
             "the Girsa desk needs the installed app"
         );
+        assert!(
+            native.contains(&"build-tex"),
+            "running TeX is loopback-only (#292)"
+        );
         // And the compile path is *not* gated: a tablet reading the sefer over a
         // bound address still gets the whole editor.
         let compile = SERVICES

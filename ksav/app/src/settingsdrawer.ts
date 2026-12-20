@@ -432,6 +432,21 @@ function listRow(labelKey: string, key: Field) {
   return el("label", { class: "set-row" }, [el("span", {}, [t(labelKey)]), input]);
 }
 
+/**
+ * Bring the open drawer's checkboxes back in line with the settings (#400).
+ *
+ * A control changed from another path — the minimap strip's ×, a command —
+ * leaves the drawer showing the value it read when the row was built.
+ */
+export function syncSettingsDrawer(): void {
+  const drawer = document.getElementById("settings-drawer");
+  if (!drawer) return;
+  drawer.querySelectorAll<HTMLInputElement>('input[type="checkbox"][data-setting]').forEach((input) => {
+    const key = input.dataset.setting as Field | undefined;
+    if (key) input.checked = !!settingsWiring().live(key);
+  });
+}
+
 function checkRow(labelKey: string, key: Field) {
   const input = el("input", {
     type: "checkbox",

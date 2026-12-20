@@ -12,7 +12,7 @@ import * as panelviews from "./panelviews";
 import { setLang, t, tf } from "./i18n";
 import type { Lang } from "./i18n";
 import * as docs from "./docs";
-import { actionOnChord, eventToKey } from "./bindings";
+import { actionOnChord, eventToKey, fixShiftLetter } from "./bindings";
 import * as sefarim from "./sefarim";
 import * as spell from "./spell";
 import { clearSpellCheck, forceFullSpellCheck, markSpellDirty, scheduleSpellCheck } from "./spellcheck";
@@ -885,6 +885,21 @@ function runShortcutOutsideEditor(e: KeyboardEvent): boolean {
   return true;
 }
 function wireKeys() {
+  // Capture, before CodeMirror's content handler sees the press.
+  window.addEventListener(
+    "keydown",
+    (e) => {
+      // Caps Lock + Shift sends a lowercase letter with Shift held (#428).
+      fixShiftLetter(e);
+      // CodeMirror's tab focus mode ignores every Tab keydown for 2 s after
+      // Escape, modified or not (#408). A modified Tab is a command, not focus
+      // movement, so clear the window before CodeMirror reads it.
+      if (e.key === "Tab" && (e.ctrlKey || e.altKey || e.metaKey)) {
+        for (const v of sourceViews()) v.setTabFocusMode(false);
+      }
+    },
+    true,
+  );
   window.addEventListener("keydown", (e) => {
     // The two Girsa errands used to be answered here, by comparing `e.key` to a
     // letter. They are `citePhrase` and `linkifyCitations` in `DEFAULT_KEYS`

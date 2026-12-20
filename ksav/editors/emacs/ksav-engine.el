@@ -221,6 +221,42 @@ download.  So the status is read, and a refusal is reported as a refusal."
           (if tag (concat "download/" tag) "latest/download")
           (ksav-release-asset row)))
 
+(defun ksav-release-checksum-url (tag)
+  "Where the release's SHA256SUMS file is, at TAG or the newest release."
+  (format "https://github.com/%s/releases/%s/SHA256SUMS"
+          ksav-release-repository
+          (if tag (concat "download/" tag) "latest/download")))
+
+(defun ksav--sha256-file (file)
+  "The SHA-256 of FILE, as lowercase hex."
+  (let ((coding-system-for-read 'no-conversion))
+    (with-temp-buffer
+      (set-buffer-multibyte nil)
+      (insert-file-contents-literally file)
+      (secure-hash 'sha256 (current-buffer)))))
+
+(defun ksav--checksum-line (sums asset)
+  "The digest SHA256SUMS' text SUMS gives for ASSET, or nil."
+  (let ((case-fold-search nil)
+        found)
+    (dolist (line (split-string sums "\n" t))
+      (when (string-match "\\`\\([0-9a-fA-F]+\\)[ \t][ *]\\(.+\\)\\'" line)
+        (when (equal (match-string 2 line) asset)
+          (setq found (downcase (match-string 1 line))))))
+    found))
+
+(defun ksav--verify-download (file asset sums)
+  "Refuse FILE unless SUMS' digest for ASSET matches its bytes (#298)."
+  (let ((want (ksav--checksum-line sums asset))
+        (got (ksav--sha256-file file)))
+    (cond
+     ((null want)
+      (user-error "Ksav: the release publishes no checksum for %s — refusing to run it" asset))
+     ((not (equal want got))
+      (user-error "Ksav: the checksum of %s is %s, and the release says %s — refusing to run it"
+                  asset got want))
+     (t got))))
+
 ;;;###autoload
 (defun ksav-install-engine (&optional tag)
   "Download the Ksav engine for this machine into `ksav-install-directory'.
@@ -254,6 +290,20 @@ this one."
       (message "Ksav: downloading %s — a whole typesetting engine, so give it a moment"
                (ksav-release-asset row))
       (ksav--download url part)
+      ;; Verify before it is renamed into place (#298): a checksum file from
+      ;; the same release, fetched over HTTPS, catches a swapped or truncated
+      ;; asset before an executable file exists under the installed name.
+      (let ((sums-file (concat dest ".sums")))
+        (unwind-protect
+            (progn
+              (ksav--download (ksav-release-checksum-url tag) sums-file)
+              (ksav--verify-download
+               part
+               (ksav-release-asset row)
+               (with-temp-buffer
+                 (insert-file-contents sums-file)
+                 (buffer-string))))
+          (ignore-errors (delete-file sums-file))))
       (rename-file part dest t)
       (set-file-modes dest #o755)
       (message "Ksav: the engine is installed at %s" dest)

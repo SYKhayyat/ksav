@@ -1019,6 +1019,31 @@ same question without leaving the machine."
             (should-not (file-exists-p file)))
         (ignore-errors (delete-file file))))))
 
+(ert-deftest ksav-a-download-is-checked-against-the-releases-checksum ()
+  "The release's SHA256SUMS is checked before the binary is renamed in (#298)."
+  (let* ((file (make-temp-file "ksav-checksum"))
+         (digest (ksav--sha256-file file))
+         (sums (format "%s  ksav-engine-linux-x86_64\n%s  other-asset\n"
+                       digest digest)))
+    (unwind-protect
+        (progn
+          (should (equal (ksav--checksum-line sums "ksav-engine-linux-x86_64") digest))
+          (should (equal (ksav--checksum-line sums "missing-asset") nil))
+          (should (equal (ksav--verify-download file "ksav-engine-linux-x86_64" sums)
+                         digest))
+          (let ((message (cadr (should-error
+                                (ksav--verify-download file "other-asset"
+                                                       (replace-regexp-in-string
+                                                        (regexp-quote digest)
+                                                        (make-string 64 ?0) sums))
+                                :type 'user-error))))
+            (should (string-match-p "checksum" message)))
+          (let ((message (cadr (should-error
+                                (ksav--verify-download file "missing-asset" sums)
+                                :type 'user-error))))
+            (should (string-match-p "no checksum" message))))
+      (ignore-errors (delete-file file)))))
+
 (provide 'ksav-tests)
 ;;; ksav-tests.el ends here
 

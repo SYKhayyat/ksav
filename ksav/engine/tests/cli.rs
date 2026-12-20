@@ -118,3 +118,27 @@ fn a_page_image_that_can_be_written_still_says_which_pages_were_produced() {
     );
     assert!(String::from_utf8_lossy(&out.stdout).contains("✓ compiled"));
 }
+
+#[test]
+fn html_writes_the_reflowable_page_with_its_words_and_notes() {
+    let dir = Scratch::new("html");
+    let input = dir.path().join("sefer.ksav");
+    std::fs::write(&input, "#שער[פרק ראשון]\nטקסט בגוף#הערה[זו הערת שוליים].\n")
+        .expect("the input document");
+    let out = ksav()
+        .arg(&input)
+        .arg(dir.path().join("out"))
+        .arg("--html")
+        .output()
+        .expect("the binary runs");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "the HTML export failed:\n{stderr}");
+    let html = std::fs::read_to_string(dir.path().join("out").join("sefer.html"))
+        .expect("sefer.html was written");
+    assert!(html.contains("טקסט בגוף"), "the body's words arrive");
+    assert!(html.contains("זו הערת שוליים"), "the note's words arrive");
+    assert!(
+        html.contains("<html") && html.contains("dir="),
+        "the page says its direction"
+    );
+}

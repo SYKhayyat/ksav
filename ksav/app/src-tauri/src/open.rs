@@ -101,9 +101,14 @@ pub fn refusal(url: &str) -> Option<String> {
 /// `cmd /C`; the empty pair of quotes is the window title, without which `start`
 /// reads a URL containing a space as the title and opens nothing.
 pub fn spawn(url: &str) -> Result<(), String> {
+    // `rundll32` rather than `cmd /C start` (#300): cmd parses `&`, `|`, `^`,
+    // `<`, `>` and `%VAR%` as its own syntax, so a URL with an `&` ran a second
+    // command. rundll32 receives the URL as one argument and hands it to the
+    // shell's file handler without a command interpreter in between.
     #[cfg(target_os = "windows")]
-    let spawned = std::process::Command::new("cmd")
-        .args(["/C", "start", "", url])
+    let spawned = std::process::Command::new("rundll32")
+        .args(["url.dll,FileProtocolHandler"])
+        .arg(url)
         .spawn();
     #[cfg(target_os = "macos")]
     let spawned = std::process::Command::new("open").arg(url).spawn();

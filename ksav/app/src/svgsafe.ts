@@ -143,6 +143,15 @@ export const DENIED_SVG_ELEMENTS: ReadonlySet<string> = new Set([
 const DANGEROUS_URL = /^\s*(?:javascript|vbscript|data:text\/html)/iu;
 
 /**
+ * The URL a browser would parse: C0 controls and whitespace are stripped
+ * before the scheme is read. `java<TAB>script:` runs as `javascript:` in a
+ * browser, and the cleaner's own parser kept it (#302).
+ */
+function probeUrl(href: string): string {
+  return href.replace(/[\u0000-\u0020\u007f]+/g, "");
+}
+
+/**
  * The destinations a **link** in a document may point at.
  *
  * A `#link("…")` reaches the preview as an `<a>` around the transparent hit-area
@@ -175,7 +184,7 @@ const LINK_SCHEME = /^(?:https?|mailto|tel):/iu;
  * and by the router that acts on it.
  */
 export function linkable(href: string): boolean {
-  const t = href.trim();
+  const t = probeUrl(href);
   const scheme = /^([A-Za-z][A-Za-z0-9+.-]*):/u.exec(t);
   if (!scheme) return true; // relative, or a `#` fragment
   return LINK_SCHEME.test(t);
@@ -210,7 +219,7 @@ function attrValue(value: string): string {
 
 /** Whether an attribute's *value* is safe, for the attributes that carry a URL. */
 function safeValue(name: string, value: string): boolean {
-  if (name === "href" || name === "xlink:href") return !DANGEROUS_URL.test(value);
+  if (name === "href" || name === "xlink:href") return !DANGEROUS_URL.test(probeUrl(value));
   return true;
 }
 

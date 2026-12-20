@@ -320,4 +320,18 @@ export async function run() {
     ok("the engine's answer still lands", notesIn(text2)[0]?.engine === true);
     check("for the text after the `#`", at(notesIn(text2)), [6, 16, 12, 15, "גוף"]);
   }
+  {
+    // Two tabs must not share a document name (#296): the default key carries
+    // a per-page prefix, so the first editor of every page is not `editor:1`.
+    const engine = fakeEngine();
+    // A text no other test uses: `installIndex` keeps the last answer in a
+    // module global, and `"שלום"` is `layouts.test.mjs`'s plain document.
+    const state = EditorState.create({ doc: "בדיקת מפתח ייחודית" });
+    const m = mirrorNotes(engine, state.doc);
+    await m.settled();
+    ok("the default document key is not the old per-page editor:1", engine.calls[0].doc !== "editor:1");
+    ok("and it keeps the editor:N suffix", /^editor:[^:]+:\d+$/.test(engine.calls[0].doc));
+    m.close();
+  }
+
 }

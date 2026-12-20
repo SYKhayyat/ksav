@@ -71,6 +71,17 @@ export function editsOf(changes: {
 let opened = 0;
 
 /**
+ * This page's identity for the engine's document table (#296).
+ *
+ * The counter below starts at 0 in every tab, so two tabs on one `ksav serve`
+ * both called their first editor `editor:1` and overwrote each other's document
+ * in the engine. A random per-page prefix makes the name unique across tabs.
+ */
+const PAGE =
+  globalThis.crypto?.randomUUID?.() ??
+  `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+
+/**
  * Keep the engine's index of one editor's document.
  *
  * Requests go out strictly in order on one chain, because each edit is in the
@@ -82,7 +93,7 @@ let opened = 0;
 export function mirrorNotes(
   backend: Pick<Backend, "notes">,
   initial: Doc,
-  key = `editor:${++opened}`,
+  key = `editor:${PAGE}:${++opened}`,
 ): NoteMirror {
   let chain: Promise<unknown> = Promise.resolve();
   let latest: Doc = initial;

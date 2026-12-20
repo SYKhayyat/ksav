@@ -34,6 +34,7 @@ export async function run() {
   // The one line of policy the module exists for.
   check("the caret in the text means the text", zoom.surfaceOf(true), "source");
   check("anywhere else means the page", zoom.surfaceOf(false), "preview");
+  check("with no preview pane, the menu row zooms the text", zoom.surfaceOf(false, false), "source");
 }
 
 // ---------------------------------------------------------------- the bounds

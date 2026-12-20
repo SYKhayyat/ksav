@@ -209,10 +209,16 @@ export function tagDim(read: () => number): Extension {
     class {
       decorations: DecorationSet;
       constructor(view: EditorView) {
-        this.decorations = tagDimDecorations(view, read());
+        // An unfocused pane does not fade its text (#348): the writer is
+        // reading the body while typing a note in the box beside it.
+        this.decorations = view.hasFocus ? tagDimDecorations(view, read()) : RangeSet.empty;
       }
       update(u: ViewUpdate) {
-        if (u.docChanged || u.selectionSet || u.viewportChanged) {
+        if (u.focusChanged && !u.view.hasFocus) {
+          this.decorations = RangeSet.empty;
+          return;
+        }
+        if (u.docChanged || u.selectionSet || u.viewportChanged || u.focusChanged) {
           this.decorations = tagDimDecorations(u.view, read());
         }
       }

@@ -154,6 +154,19 @@ fn git_run(dir: &Path, args: &[&str]) -> Result<Run, String> {
         // has any use for.
         "-c",
         "protocol.ext.allow=never",
+        // And two more repository settings that run commands (#295): a shared
+        // sefer can carry a `.git/config` or `.git/hooks`, and `status` alone
+        // triggers `core.fsmonitor` and a commit/merge/switch runs the hooks.
+        // A path that is a file, not a directory, cannot hold a hook; `false`
+        // is git's spelling for "no fsmonitor".
+        "-c",
+        "core.fsmonitor=false",
+        "-c",
+        if cfg!(windows) {
+            "core.hooksPath=NUL"
+        } else {
+            "core.hooksPath=/dev/null"
+        },
     ]);
     cmd.args(args);
     cmd.env("GIT_TERMINAL_PROMPT", "0");
@@ -1493,6 +1506,26 @@ mod tests {
         assert_eq!(files[0]["kind"], "untracked");
         assert_eq!(st["this"]["path"], "ברכות.ksav");
         assert_eq!(st["this"]["tracked"], false);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_repositorys_own_hooks_never_run() {
+        use std::os::unix::fs::PermissionsExt;
+        let repo = Repo::new("hooks");
+        repo.write("א");
+        let marker = repo.0.join("hook-ran");
+        let hook = repo.0.join(".git").join("hooks").join("pre-commit");
+        std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+        std::fs::write(
+            &hook,
+            format!("#!/bin/sh\ntouch '{}'\nexit 0\n", marker.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let made = repo.ask(serde_json::json!({ "op": "commit", "message": "בלי הוק" }));
+        assert_eq!(made["ok"], true, "{made}");
+        assert!(!marker.exists(), "the repository's pre-commit hook ran");
     }
 
     #[test]

@@ -88,10 +88,14 @@ export const FIELD_OF: Readonly<Record<Surface, "sourceZoom" | "zoom">> = {
 };
 
 /**
- * Which surface a zoom command means, given whether the caret is in the text.
+ * Which surface a zoom command means, given whether the caret is in the text
+ * and whether a preview is on screen (#429).
  *
- * The one line of policy this module exists for. See the header.
+ * Zooming a surface nobody is looking at is never what the menu row meant: in a
+ * window with no preview pane, View ▸ Zoom in zoomed the hidden preview and the
+ * text stayed put. The one line of policy this module exists for. See the header.
  */
-export function surfaceOf(caretInText: boolean): Surface {
+export function surfaceOf(caretInText: boolean, previewShown = true): Surface {
+  if (!previewShown) return "source";
   return caretInText ? "source" : "preview";
 }

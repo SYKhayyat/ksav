@@ -258,7 +258,17 @@ export const PANELS: readonly Panel[] = [
   // scrim behind it, because behind it is the document. A panel that dims the page to
   // announce itself has decided it is a modal, and this is not one — it is a strip you
   // put somewhere and drag around.
-  { id: "minimap", kind: "popup", presence: "mounted", escape: true, exits: [{ via: "head" }] },
+  {
+    id: "minimap",
+    kind: "popup",
+    presence: "mounted",
+    // A persisted layout choice (`settings.minimap`), like the three side
+    // drawers: closes on its own × or command, and Escape must not discard it
+    // (#400).
+    escape: false,
+    persisted: true,
+    exits: [{ via: "head" }],
+  },
   // The arrangements this application ships, as a picker. Replaces two chips
   // that cycled; see the comment on the chip in .
   { id: "arrangement", kind: "modal", presence: "class", escape: true, exits: [{ via: "scrim" }] },
@@ -473,6 +483,17 @@ const HOOKS = new Map<string, PanelHooks>();
 /** The control each mounted menu was opened from; see `mountPanel`. */
 const OPENERS = new Map<string, Element>();
 
+/** Where focus was when each modal opened, and its Tab trap (#401). */
+const DIALOG_OPENERS = new Map<string, Element | null>();
+const DIALOG_TRAPS = new Map<string, (e: KeyboardEvent) => void>();
+
+/** The focusable controls inside a modal, in tab order. */
+function focusablesIn(node: Element): HTMLElement[] {
+  return [...node.querySelectorAll<HTMLElement>(
+    'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+  )].filter((e) => e.offsetParent !== null || e === document.activeElement);
+}
+
 /** Attach the side effects for one surface. Throws on a name that is not one. */
 export function wirePanel(id: string, hooks: PanelHooks): void {
   panelOf(id);
@@ -513,8 +534,55 @@ export function openPanel(id: string): void {
   if (p.presence === "mounted") {
     throw new Error(`panels: "${id}" is built when shown — use mountPanel`);
   }
+  const wasOpen = isPanelOpen(id);
+  if (p.kind === "modal" && !wasOpen) {
+    const active = document.activeElement;
+    // Duck-typed rather than `instanceof HTMLElement`, so the node harness's
+    // fake elements (no `HTMLElement` global) are still handled.
+    const canFocus = active && typeof (active as { focus?: unknown }).focus === "function";
+    DIALOG_OPENERS.set(id, canFocus ? (active as Element) : null);
+  }
   for (const n of nodesOf(p)) n.classList.add("open");
   HOOKS.get(id)?.open?.();
+  // A modal owns the keyboard while it is open (#401): typing must not go into
+  // the document behind the box. The palette's own hook has already focused
+  // its input; every other modal gets its first control, or the box itself.
+  if (p.kind === "modal" && !wasOpen) {
+    const node = nodesOf(p)[0];
+    if (node && !node.contains(document.activeElement)) {
+      const first = focusablesIn(node)[0];
+      if (first) first.focus();
+      else {
+        const box = node.firstElementChild as HTMLElement | null;
+        if (box) {
+          if (!box.hasAttribute("tabindex")) box.setAttribute("tabindex", "-1");
+          box.focus();
+        }
+      }
+    }
+    if (node) {
+      const trap = (e: KeyboardEvent) => {
+        if (e.key !== "Tab" || !isPanelOpen(id)) return;
+        const f = focusablesIn(node);
+        if (!f.length) {
+          e.preventDefault();
+          return;
+        }
+        const at = f.indexOf(document.activeElement as HTMLElement);
+        if (e.shiftKey) {
+          if (at <= 0) {
+            e.preventDefault();
+            f[f.length - 1].focus();
+          }
+        } else if (at === -1 || at === f.length - 1) {
+          e.preventDefault();
+          f[0].focus();
+        }
+      };
+      document.addEventListener?.("keydown", trap, true);
+      DIALOG_TRAPS.set(id, trap);
+    }
+  }
 }
 
 /**
@@ -536,6 +604,14 @@ export function closePanel(id: string): void {
   }
   OPENERS.delete(id);
   HOOKS.get(id)?.close?.();
+  const trap = DIALOG_TRAPS.get(id);
+  if (trap) {
+    document.removeEventListener?.("keydown", trap, true);
+    DIALOG_TRAPS.delete(id);
+  }
+  const opener = DIALOG_OPENERS.get(id);
+  DIALOG_OPENERS.delete(id);
+  if (opener && opener.isConnected) (opener as HTMLElement).focus?.();
 }
 
 /**
@@ -907,6 +983,20 @@ export function localise(root: ParentNode = document): void {
  * which is what makes a click on the panel's own contents fall through to the
  * contents. Written once here rather than five times with five ids in it.
  */
+/** What a screen reader calls each modal, from the panel it is (#399). */
+const DIALOG_NAMES: Readonly<Record<string, string>> = {
+  "form-modal": "dialog.form",
+  palette: "btn.palette",
+  switcher: "dialog.switcher",
+  arrangement: "btn.arrangement",
+  "notes-chooser": "notesChooserTitle",
+  "preview-modal": "preview",
+  "history-modal": "btn.history",
+  "places-chooser": "revealPlaces",
+  "refresh-panel": "refreshTitle",
+  welcome: "welcomeTitle",
+};
+
 export function overlayPanel(
   id: string,
   boxClass: string,
@@ -916,11 +1006,16 @@ export function overlayPanel(
   if (!hasExit(p, "scrim")) {
     throw new Error(`panels: "${id}" does not claim a scrim exit, so it must not build one`);
   }
+  const name = DIALOG_NAMES[id] ?? id;
   return el(
     "div",
     {
       id,
       class: "overlay",
+      role: "dialog",
+      "aria-modal": "true",
+      "aria-label": t(name),
+      "data-i18n-label": name,
       onClick: (e: Event) => {
         if ((e.target as HTMLElement).id === id) closePanel(id);
       },

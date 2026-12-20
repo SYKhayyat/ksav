@@ -249,7 +249,10 @@ for (const p of PANELS) {
   // Escape. This is the assertion the hydra failed against HEAD: it is the one
   // panel here that owns the keyboard outright, and it was the one the
   // hand-written list of twelve close calls had left out.
-  if (p.kind === "modal" || p.kind === "popup") {
+  // A persisted layout choice is the exception (#400): Escape belongs to the
+  // drawer or menu the writer is standing in, and closing the strip too would
+  // discard the choice.
+  if ((p.kind === "modal" || p.kind === "popup") && !p.persisted) {
     ok(`${p.id}: a covering surface answers Escape`, p.escape);
   }
   // And the converse, which is the assertion with teeth: `escape: false` has to

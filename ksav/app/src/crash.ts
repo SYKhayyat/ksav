@@ -123,6 +123,21 @@ type Reporter = (error: unknown, detail: string) => void;
 
 let reported = false;
 
+/** The installed handler, for errors caught outside the window (#409). */
+let sink: ((error: unknown) => void) | null = null;
+
+/**
+ * Send an error caught by CodeMirror to the crash handler (#409).
+ *
+ * CodeMirror catches exceptions from key-bound commands and update listeners
+ * and logs them to a console a writer does not have open. The editor installs
+ * `EditorView.exceptionSink` and calls this, so an exception on the save path
+ * reaches the panel that exists for it.
+ */
+export function report(error: unknown): void {
+  sink?.(error);
+}
+
 /**
  * Catch what nobody else did.
  *
@@ -155,11 +170,13 @@ export function install(
     }
   };
 
+  sink = handle;
   const onError = (e: ErrorEvent) => handle(e.error ?? e.message);
   const onRejection = (e: PromiseRejectionEvent) => handle(e.reason);
   window.addEventListener("error", onError);
   window.addEventListener("unhandledrejection", onRejection);
   return () => {
+    if (sink === handle) sink = null;
     window.removeEventListener("error", onError);
     window.removeEventListener("unhandledrejection", onRejection);
   };

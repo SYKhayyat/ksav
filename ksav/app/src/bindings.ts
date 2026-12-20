@@ -384,6 +384,8 @@ export const DEFAULT_KEYS: Record<string, string> = {
   // often. `z` for zoom, in the modifier group that already holds every other
   // thing done to a pane.
   "pane.zoom": "Mod-Alt-z",
+  "pane.focusNext": "F6",
+  "pane.focusPrev": "Shift-F6",
   // `Mod-Alt-\`, and not `Mod-\` alone: `Mod-\` is clear-formatting in Word and
   // LibreOffice, and a writer coming from either would press it expecting their
   // italics back rather than a second box. The modifier group is the one every
@@ -532,6 +534,27 @@ export type KeyPress = Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "metaKey
  *   Mac types a character of its own. What character each produces on a
  *   Hebrew or a Dvorak layout is the layout's own table.
  */
+/**
+ * Caps Lock with Shift sends a lowercase `key` with `shiftKey` set (#428).
+ *
+ * CodeMirror reads a printable key by its character and leaves Shift out of
+ * the chord for it, so `t`+Shift ran `Mod-Alt-t` (newTab) instead of
+ * `Mod-Alt-Shift-t` (newDocTab). Uppercasing the letter before CodeMirror sees
+ * the event makes both readers name the same chord.
+ */
+export function fixShiftLetter(e: { key?: string; shiftKey?: boolean }): string | null {
+  const key = e.key;
+  if (!e.shiftKey || !key || key.length !== 1 || key < "a" || key > "z") return null;
+  const upper = key.toUpperCase();
+  try {
+    Object.defineProperty(e, "key", { value: upper, configurable: true });
+  } catch {
+    // silent: an event that refuses the redefinition keeps its old key; the
+    // keymap's fallback still reads the code.
+  }
+  return upper;
+}
+
 export function eventToKey(e: KeyPress): string | null {
   const code = e.code;
   if (["ControlLeft", "ControlRight", "MetaLeft", "MetaRight", "AltLeft", "AltRight", "ShiftLeft", "ShiftRight"].includes(code)) return null;

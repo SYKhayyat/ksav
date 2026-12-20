@@ -106,6 +106,8 @@ export async function run() {
   for (const refused of [
     "file:///etc/passwd",
     "javascript:alert(1)",
+    "java\tscript:alert(1)",
+    "\u0001javascript:alert(1)",
     "data:text/html,x",
     "blob:https://example.com/u",
     "vscode://file/x",

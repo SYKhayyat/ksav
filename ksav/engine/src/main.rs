@@ -1,7 +1,7 @@
 //! Ksav CLI — compile a `.ksav` Hebrew document to PDF + SVG.
 //!
 //! Usage:
-//!   ksav <input.ksav> [output_dir] [--engine typst|latex] [--source] [--omit-unprintable]
+//!   ksav <input.ksav> [output_dir] [--engine typst|latex] [--source] [--html] [--omit-unprintable]
 //!   ksav report <input.ksav> [--engine typst|latex|context]
 //!
 //! Writes `<name>.pdf` and `<name>.page-N.svg` into the output dir
@@ -24,7 +24,7 @@ fn usage(to: &mut dyn Write) {
     let _ = writeln!(to, "usage:");
     let _ = writeln!(
         to,
-        "  ksav <input.ksav> [output_dir] [--engine E] [--source] [--omit-unprintable]\n                                   compile to PDF + SVG; with E=latex, to PDF\n                                   through LuaLaTeX, or to .tex + ksav.sty (--source);\n                                   E defaults to the document's engine setting;\n                                   --omit-unprintable leaves out what the engine\n                                   cannot print instead of stopping"
+        "  ksav <input.ksav> [output_dir] [--engine E] [--source] [--html] [--omit-unprintable]\n                                   compile to PDF + SVG; with E=latex, to PDF\n                                   through LuaLaTeX, or to .tex + ksav.sty (--source);\n                                   E defaults to the document's engine setting;\n                                   --html writes reflowable HTML (<name>.html);\n                                   --omit-unprintable leaves out what the engine\n                                   cannot print instead of stopping"
     );
     let _ = writeln!(
         to,
@@ -83,6 +83,7 @@ fn main() -> ExitCode {
     // Both override the document's own settings (`engine`, `unprintable`).
     let mut engine_flag = None;
     let mut source_only = false;
+    let mut html_only = false;
     let mut unprintable_flag = None;
     let mut rest = vec![args[0].clone()];
     let mut it = args[1..].iter();
@@ -100,6 +101,8 @@ fn main() -> ExitCode {
             }
         } else if arg == "--source" {
             source_only = true;
+        } else if arg == "--html" {
+            html_only = true;
         } else if arg == "--omit-unprintable" {
             unprintable_flag = Some(ksav_engine::model::Unprintable::Omit);
         } else {
@@ -199,6 +202,33 @@ fn main() -> ExitCode {
     // reach anything else on the disk, and the compile sits behind a timeout.
     for advice in doc.advisories() {
         eprintln!("warning: {} {advice}", input.display());
+    }
+
+    if html_only {
+        // The reflowable export, through the same `compile_html` the app's
+        // Export ▸ HTML and Export ▸ Word use (#395). A CLI door is what lets a
+        // test check the HTML and Word exports on a real document.
+        let whose = input.display().to_string();
+        match ksav_engine::wire::compile_html(&source, &doc.cfg, &doc.assets) {
+            Ok((html, warnings)) => {
+                for d in &warnings {
+                    eprintln!("{}", d.one_line(&whose));
+                }
+                let html_path = out_dir.join(format!("{stem}.html"));
+                if let Err(e) = std::fs::write(&html_path, &html) {
+                    eprintln!("error: cannot write {}: {e}", html_path.display());
+                    return ExitCode::from(1);
+                }
+                println!("✓ wrote {} ({} bytes)", html_path.display(), html.len());
+                return ExitCode::SUCCESS;
+            }
+            Err(diags) => {
+                for d in &diags {
+                    eprintln!("{}", d.one_line(&whose));
+                }
+                return ExitCode::from(1);
+            }
+        }
     }
 
     match engine {

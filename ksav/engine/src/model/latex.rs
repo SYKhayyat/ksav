@@ -148,8 +148,8 @@ fn preamble(setup: &DocConfig, channels: &Channels) -> String {
     let _ = writeln!(
         p,
         "\\ksavsetup{{lang={},font={{{}}},size={}pt,leading={}em,parskip={}em,indent={}em,justify={},hebrewnumbering={},numbering={},columns={}}}",
-        setup.lang,
-        setup.font,
+        text(&setup.lang),
+        text(&setup.font),
         setup.size_pt,
         setup.line_spacing_em,
         setup.para_spacing_em,

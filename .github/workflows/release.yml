@@ -62,8 +62,8 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -79,15 +79,12 @@ jobs:
       # `engine` names a tree, so it selects the engine's formatting check as
       # well as its lints and tests. Both components declared rather than
       # inherited from whatever the runner image happens to carry.
-      - uses: dtolnay/rust-toolchain@1.97.1
+      - uses: dtolnay/rust-toolchain@da2b554c362a8fbda0a607a8a294b84449b1f5a4 # 1.97.1
         with:
           components: clippy, rustfmt
           # `engine` now includes `engine-wasm`, which asks the compiler for the
           # browser target on every platform (#172).
           targets: wasm32-unknown-unknown
-      - uses: swatinem/rust-cache@v2
-        with:
-          workspaces: "./ksav/engine -> target"
       # The engine, in release, because a debug Typst lays documents out slowly
       # enough to change what this step costs. `opt-level = 3` is the whole of
       # that reason, and it is untouched; the link-time optimisation is turned
@@ -132,7 +129,7 @@ jobs:
       # hole and hit it first, and nothing had noticed because neither had ever
       # run. The manifests now pin those crates by commit, so cargo fetches them
       # like any other dependency. See `ksav/engine/Cargo.toml`.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       # webkit2gtk is the webview Tauri renders into on Linux; the ayatana
       # appindicator and librsvg are what the .deb and .AppImage bundlers link
@@ -141,12 +138,12 @@ jobs:
       - name: Linux build dependencies
         if: matrix.platform == 'ubuntu-22.04'
         run: |
-          sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=20 update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev \
+          sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 update
+          sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 install -y libwebkit2gtk-4.1-dev \
             librsvg2-dev patchelf build-essential curl wget file \
             libssl-dev libgtk-3-dev libayatana-appindicator3-dev
 
-      - uses: dtolnay/rust-toolchain@1.97.1
+      - uses: dtolnay/rust-toolchain@da2b554c362a8fbda0a607a8a294b84449b1f5a4 # 1.97.1
         with:
           # The matrix triple is the shell's, and `wasm32-unknown-unknown` is the
           # engine check's: that check selects `engine-wasm` on every platform,
@@ -157,13 +154,11 @@ jobs:
           # formatting and lints along with its tests.
           components: clippy, rustfmt
 
-      # The Rust cache is worth having: this workspace builds the whole Typst
-      # compiler, which is not a quick compile from cold.
-      - uses: swatinem/rust-cache@v2
-        with:
-          workspaces: "./ksav/app/src-tauri -> target"
+      # No shared rust-cache here on purpose (#301): release artifacts are
+      # built from cold, and a cache other workflows write to is a supply-chain
+      # path into a release.
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: .nvmrc
 
@@ -198,7 +193,7 @@ jobs:
           CARGO_PROFILE_BENCH_LTO: "false"
         run: node tools/gate.mjs engine --release --require
 
-      - uses: tauri-apps/tauri-action@v1
+      - uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb # v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Signing is not configured. Unsigned, Windows SmartScreen shows
@@ -283,8 +278,8 @@ jobs:
     outputs:
       matrix: ${{ steps.read.outputs.matrix }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: .nvmrc
       - id: read
@@ -308,19 +303,15 @@ jobs:
     runs-on: ${{ matrix.target.runner }}
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: ksav/app/package-lock.json
-      - uses: dtolnay/rust-toolchain@1.97.1
+      - uses: dtolnay/rust-toolchain@da2b554c362a8fbda0a607a8a294b84449b1f5a4 # 1.97.1
         with:
           targets: ${{ matrix.target.triple }}
-      - uses: swatinem/rust-cache@v2
-        with:
-          workspaces: "./ksav/engine -> target"
-          cache-on-failure: true
 
       - name: Install front-end dependencies
         working-directory: ./ksav/app
@@ -409,12 +400,14 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: .nvmrc
       - name: Install Emacs
-        run: sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=20 update && sudo apt-get install -y emacs-nox
+        run: |
+          sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 update
+          sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 install -y emacs-nox
 
       - name: Build the tarball
         id: pack
@@ -442,3 +435,32 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release upload "${{ github.ref_name }}" "${{ steps.pack.outputs.tar }}" --clobber
+
+  # A checksum for every asset in the release (#298). The Emacs installer
+  # checks a downloaded engine against it before renaming it into place.
+  checksums:
+    name: checksums for the release
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [build, engine]
+    permissions:
+      contents: write
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - name: Publish SHA256SUMS
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="${{ github.ref_name }}"
+          mkdir -p dist
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" \
+            --jq '.assets[] | "\(.id) \(.name)"' |
+          while read -r id name; do
+            [ "$name" = "SHA256SUMS" ] && continue
+            gh api -H "Accept: application/octet-stream" \
+              "repos/$GITHUB_REPOSITORY/releases/assets/$id" > "dist/$name"
+          done
+          (cd dist && sha256sum -- * > SHA256SUMS)
+          gh release upload "$tag" dist/SHA256SUMS --clobber

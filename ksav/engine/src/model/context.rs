@@ -155,7 +155,11 @@ fn setup(setup: &DocConfig, channels: &Channels) -> String {
     // Type. Typst's leading is the gap between lines; ConTeXt's line is the
     // distance between baselines, in points of the body size.
     let size = setup.size_pt;
-    let _ = writeln!(p, "\\ksavfont{{{}}}{{{size}pt}}", setup.font);
+    let _ = writeln!(
+        p,
+        "\\ksavfont{{{}}}{{{size}pt}}",
+        crate::model::latex::text(&setup.font)
+    );
     let _ = writeln!(
         p,
         "\\setupinterlinespace[line={}pt]",

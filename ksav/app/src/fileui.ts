@@ -368,9 +368,44 @@ export async function importAs(
   // milliseconds later — so the one thing the report exists to say, *what did not
   // come across*, was erased before it could be read. Released by the next edit.
   holdStatus(
-    result.dropped.length ? tf("importedWithGaps", title, result.dropped.join(", ")) : tf("imported", title),
+    result.dropped.length
+      ? tf("importedWithGaps", title, result.dropped.map(droppedLabel).join(", "))
+      : tf("imported", title),
     result.dropped.length ? "warn" : "ok",
   );
+}
+
+/**
+ * The import report names each dropped thing in the interface's language (#346).
+ *
+ * The converter keeps its own token for each gap — the tests assert those —
+ * and the report translates the token here, where the interface language is
+ * known. An unknown token is shown as itself rather than swallowed.
+ */
+const DROPPED_KEYS: Readonly<Record<string, string>> = {
+  "nested list levels": "dropNestedListLevels",
+  links: "dropLinks",
+  "property drawers": "dropPropertyDrawers",
+  "#+keyword lines": "dropKeywordLines",
+  "TODO keywords": "dropTodoKeywords",
+  "heading priorities": "dropHeadingPriorities",
+  "heading tags": "dropHeadingTags",
+  "table header rules": "dropTableHeaderRules",
+  "definition lists": "dropDefinitionLists",
+  "footnote references that cite each other": "dropFootnoteCycle",
+  "footnote references with no definition": "dropFootnoteUnresolved",
+  images: "dropImages",
+  sdt: "dropSdt",
+  fields: "dropFields",
+  "endnotes became footnotes": "dropEndnotes",
+};
+
+function droppedLabel(reason: string): string {
+  const key = DROPPED_KEYS[reason];
+  if (key) return t(key);
+  const began = /^#\+begin_(.+) blocks$/.exec(reason);
+  if (began) return tf("dropBeganBlocks", began[1]);
+  return reason;
 }
 
 export const importWord = async () =>

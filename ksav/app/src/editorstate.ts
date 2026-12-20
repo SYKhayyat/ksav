@@ -69,6 +69,7 @@ import { revealFromSourceClick } from "./reveal";
 import { openNoteMenu } from "./rowlists";
 import { overviewRuler } from "./ruler";
 import * as runtime from "./runtime";
+import { report } from "./crash";
 import { setStatus } from "./runtime";
 import * as keymodes from "./keymodes";
 import { docConfig, settings } from "./settings";
@@ -98,6 +99,9 @@ export function buildExtensions(writer: boolean, deps: StateDeps): Extension[] {
     // In a compartment, and owned by `runtime.ts`, because a document swap
     // has to be able to throw the stack away. See `swapDocument` there.
     runtime.historyExtension(),
+    // Exceptions inside CodeMirror (key-bound commands, update listeners) reach
+    // the crash panel instead of only the console (#409).
+    EditorView.exceptionSink.of((e) => report(e)),
     drawSelection(),
     highlightActiveLine(),
     ksavFolding,

@@ -27,7 +27,7 @@
 // bindings that leaves open.
 
 import { check } from "./harness.mjs";
-import { DEFAULT_KEYS, KEY_ALIASES, actionOnChord, codeToKey, eventToKey } from "../.tmp-test/bindings.mjs";
+import { DEFAULT_KEYS, KEY_ALIASES, actionOnChord, codeToKey, eventToKey, fixShiftLetter } from "../.tmp-test/bindings.mjs";
 import { keymap, runScopeHandlers } from "@codemirror/view";
 import { EditorState } from "@codemirror/state";
 
@@ -214,4 +214,14 @@ export async function run() {
     "Mod-Shift-8",
   );
   check("a modifier alone is not a chord", eventToKey({ ...mod, key: "Control", code: "ControlLeft" }), null);
+}
+
+
+// Caps Lock with Shift sends a lowercase key with shiftKey set (#428). The
+// editor must read the same chord the window resolver does.
+{
+  const ev = { key: "t", code: "KeyT", shiftKey: true, ctrlKey: true, altKey: true };
+  check("Caps Lock + Shift normalises the letter", fixShiftLetter(ev), "T");
+  check("and the event now carries the uppercase key", ev.key, "T");
+  check("so the resolver names newDocTab", actionOnChord(DEFAULT_KEYS, eventToKey(ev)), "newDocTab");
 }

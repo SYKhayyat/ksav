@@ -400,7 +400,11 @@ pub fn bare_fill_blank(body: &str) -> Vec<Diagnostic> {
         }
         if c == b'`' {
             // A raw block: one or three backticks, closed by the same run.
-            let run = if bytes.get(i + 1) == Some(&b'`') && bytes.get(i + 2) == Some(&b'`') { 3 } else { 1 };
+            let run = if bytes.get(i + 1) == Some(&b'`') && bytes.get(i + 2) == Some(&b'`') {
+                3
+            } else {
+                1
+            };
             let close: &[u8] = if run == 3 { b"```" } else { b"`" };
             i = skip_past(i + run, close);
             continue;
@@ -408,7 +412,9 @@ pub fn bare_fill_blank(body: &str) -> Vec<Diagnostic> {
         if c == b'"' {
             let mut j = i + 1;
             while j < bytes.len() && bytes[j] != b'"' {
-                if bytes[j] == b'\\' { j += 1; }
+                if bytes[j] == b'\\' {
+                    j += 1;
+                }
                 j += 1;
             }
             i = (j + 1).min(bytes.len());
@@ -418,12 +424,18 @@ pub fn bare_fill_blank(body: &str) -> Vec<Diagnostic> {
             let mut j = i + 1;
             while j < bytes.len() {
                 let ch = body[j..].chars().next().unwrap();
-                if ch.is_alphanumeric() || ch == '_' { j += ch.len_utf8(); } else { break; }
+                if ch.is_alphanumeric() || ch == '_' {
+                    j += ch.len_utf8();
+                } else {
+                    break;
+                }
             }
             let name = &body[i + 1..j];
             if name == "חסר" || name == "blank" {
                 let mut k = j;
-                while k < bytes.len() && (bytes[k] == b' ' || bytes[k] == b'\t') { k += 1; }
+                while k < bytes.len() && (bytes[k] == b' ' || bytes[k] == b'\t') {
+                    k += 1;
+                }
                 let called = matches!(bytes.get(k), Some(b'(') | Some(b'['));
                 if !called {
                     let (line, column) = line_column(body, i);

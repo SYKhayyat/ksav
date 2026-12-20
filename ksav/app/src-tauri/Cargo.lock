@@ -2881,6 +2881,8 @@ dependencies = [
  "girsa-post",
  "girsa-ref",
  "girsa-source",
+ "krilla",
+ "krilla-svg",
  "serde",
  "serde_json",
  "sha2",
@@ -2893,6 +2895,7 @@ dependencies = [
  "typst-pdf",
  "typst-svg",
  "typst-timing",
+ "usvg",
 ]
 
 [[package]]

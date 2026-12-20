@@ -506,20 +506,40 @@ fn write_beside(path: &Path, contents: impl AsRef<[u8]>) -> std::io::Result<()> 
     if path.exists() {
         std::fs::OpenOptions::new().write(true).open(path)?;
     }
-    let dir = match path.parent() {
+    // A save through a symlink writes the file it points at, not a regular
+    // file where the link was (#299).
+    let target = if std::fs::symlink_metadata(path)
+        .map(|m| m.file_type().is_symlink())
+        .unwrap_or(false)
+    {
+        std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+    } else {
+        path.to_path_buf()
+    };
+    let dir = match target.parent() {
         Some(d) if !d.as_os_str().is_empty() => d,
         _ => Path::new("."),
     };
-    let name = path
+    let name = target
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| "document".to_string());
-    let temp = dir.join(format!(".{name}.saving-{}", std::process::id()));
+    // Per-call sequence, not only the pid (#299): autosave and Ctrl+S in one
+    // process share the pid, and two writes to one temp file interleave.
+    static SAVING: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = SAVING.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let temp = dir.join(format!(".{name}.saving-{}-{seq}", std::process::id()));
+    let existing = std::fs::metadata(&target).ok();
     if let Err(e) = std::fs::write(&temp, contents) {
         let _ = std::fs::remove_file(&temp);
         return Err(e);
     }
-    if let Err(e) = std::fs::rename(&temp, path) {
+    // A temp file is created with the default mode; keep the document's own
+    // mode rather than silently replacing it with 0644 (#299).
+    if let Some(meta) = &existing {
+        let _ = std::fs::set_permissions(&temp, meta.permissions());
+    }
+    if let Err(e) = std::fs::rename(&temp, &target) {
         let _ = std::fs::remove_file(&temp);
         return Err(e);
     }
@@ -1651,6 +1671,32 @@ mod tests {
         let encoded = base64::engine::general_purpose::STANDARD.encode(&bytes);
         let decoded = decode_base64(&encoded).expect("our own encoding decodes");
         assert_eq!(decoded, bytes);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_save_keeps_the_files_mode_and_its_symlink() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        let dir = std::env::temp_dir().join(format!("ksav-write-beside-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let real = dir.join("real.ksav");
+        std::fs::write(&real, "ישן").unwrap();
+        std::fs::set_permissions(&real, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let link = dir.join("link.ksav");
+        symlink(&real, &link).unwrap();
+
+        write_beside(&link, "חדש").unwrap();
+        assert!(std::fs::symlink_metadata(&link)
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        assert_eq!(std::fs::read_to_string(&real).unwrap(), "חדש");
+        assert_eq!(
+            std::fs::metadata(&real).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

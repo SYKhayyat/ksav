@@ -104,12 +104,7 @@ export const EXPECTED = [
     issue: 433,
     why: "paneplaces.ts keeps each box's place in a Map in memory, and the boot applies no leaf scrollTop: a reload opens every preview at page 1",
   },
-  // ---- doors.mjs (#429, #430, #431) ----
-  ...["zoomIn", "zoomOut"].map((id) => ({
-    id: `doors · ${id} · its menu row does what its key does`,
-    issue: 429,
-    why: "stepZoom asks surfaceOf(view.hasFocus); a menu click takes focus off the editor, so the row zooms the preview, which is not on screen",
-  })),
+  // ---- doors.mjs (#430, #431) ----
   // ---- linegaps.mjs (#424) ----
   ...["article", "article-en"].map((t) => ({
     id: `linegaps · template ${t} · no line collides with the one above`,
@@ -121,18 +116,6 @@ export const EXPECTED = [
     id: "marksprint · template kesubah · every bold word prints bold",
     issue: 425,
     why: "Typst puts a mark glyph set off the baseline in its own text object without ActualText, so בן, בת, והכל read back with the cluster doubled",
-  },
-  {
-    id: "marksprint · photography2 · every italic word prints italic",
-    issue: 405,
-    rotates: true,
-    why: "#406's import leaves `1#נטוי[8000s … (1]500`; the `(` takes the `]`, the call has no body, and inBody reads it as half-typed to the end of the document",
-  },
-  // ---- undoable.mjs (#447) ----
-  {
-    id: "undoable · a note from the ribbon · undo works where the caret was left, without clicking back",
-    issue: 447,
-    why: "the note button opens a box for the note (noteflow.ts:96-101), panehost.ts:250-256 gives that box a fresh EditorState with an empty history, and paneview.ts:37 mirrors changes into it with addToHistory:false — so Ctrl+Z in the box the writer is typing in does nothing",
   },
   // ---- interference.mjs (#452, #453: both need verification) ----
   {
@@ -476,24 +459,9 @@ export const EXPECTED = [
     why: "an import into the current tab keeps the one-pane arrangement; the box appears only after a reload",
   },
   {
-    id: "firstminute · the import report is in the interface's language (#346)",
-    issue: 346,
-    why: "the report lists what did not import in English: 'לא עברו: nested list levels'",
-  },
-  {
-    id: "firstminute · the word count right after an import is the imported document's (#347)",
-    issue: 347,
-    why: "the count still reads the previous document's 65 words until a reload shows 4094",
-  },
-  {
     id: "firstminute · a pane header holds at most three controls (#351)",
     issue: 351,
     why: "the notes box's header carries eight controls",
-  },
-  {
-    id: "firstminute · no pane says 'not linked' while another follows it (#349)",
-    issue: 349,
-    why: "the body says לא מקושר while the box says it scrolls with the body",
   },
   {
     id: "firstminute · every note caption in the box is one size (#343)",
@@ -501,29 +469,9 @@ export const EXPECTED = [
     why: "a note anchored in a heading has its caption at heading size, 17.2px against 12.75px",
   },
   {
-    id: "firstminute · a note chip stands against its word, not a space away (#344)",
-    issue: 344,
-    why: "the chip's padding and margin put 4px between the word and the digit",
-  },
-  {
-    id: "firstminute · the text does not move as the caret moves (#345)",
-    issue: 345,
-    why: "the context bar appears on the first caret move and pushes the text down 39px",
-  },
-  {
     id: "firstminute · an empty line is not offered heading actions (#345)",
     issue: 345,
     why: "on an empty line the bar offers heading level and numbering",
-  },
-  {
-    id: "firstminute · typing in the notes box after End in a note anchored in a heading is not refused (#340)",
-    issue: 340,
-    why: "End leaves the note, and the keystroke is refused",
-  },
-  {
-    id: "firstminute · typing in the notes box after Shift+Arrow across two notes is not refused (#340)",
-    issue: 340,
-    why: "a selection across two captions, and the keystroke is refused",
   },
   // ---- firstminute (#348) ----
   //
@@ -540,36 +488,6 @@ export const EXPECTED = [
     id: `firstlook · ${doc} · every note caption is one size (#343)`,
     issue: 343,
     why: "a caption is drawn at the size of the line its note is anchored in",
-  })),
-  ...["avodah-zarah-mishnayos", "biurim-tos", "gittin-perek-1", "siach-shai-shabbos-perek-1",
-    "synth-deep-headings", "synth-long-note", "synth-multiline-note", "synth-nested-lists",
-    "synth-note-in-note"].map((doc) => ({
-    id: `firstlook · ${doc} · a note chip stands against its word (#344)`,
-    issue: 344,
-    why: "the chip's padding and margin put 4px between the word and the digit",
-  })),
-  ...["avodah-zarah-mishnayos", "biurim-tos", "chabura-aw", "gittin-perek-1", "photography2",
-    "siach-shai-shabbos-perek-1", "sikkum-basar-chalav", "synth-deep-headings", "synth-long-note",
-    "synth-multiline-note", "synth-nested-lists", "synth-note-in-note", "uat"].map((doc) => ({
-    id: `firstlook · ${doc} · the text does not move as the caret moves (#345)`,
-    issue: 345,
-    why: "the context bar appears on the first caret move and pushes the text down 39px",
-  })),
-  ...["avodah-zarah-mishnayos", "biurim-tos", "chabura-aw", "gittin-perek-1", "siach-shai-shabbos-perek-1",
-    "sikkum-basar-chalav", "synth-deep-headings", "synth-long-note", "synth-multiline-note",
-    "synth-note-in-note"].map((doc) => ({
-    id: `firstlook · ${doc} · the body keeps its contrast while the box is typed in (#348)`,
-    issue: 348,
-    why: "a keystroke forwarded from the box carries the box's caret into the body (paneview.ts:105), and the body dims outside that note",
-  })),
-  // ---- survives (#347) ----
-  ...["avodah-zarah-mishnayos", "biurim-tos", "chabura-aw", "gittin-perek-1", "photography2",
-    "shas-2-tables", "siach-shai-shabbos-perek-1", "sikkum-basar-chalav", "synth-deep-headings",
-    "synth-long-note", "synth-mixed-rtl-ltr", "synth-multiline-note", "synth-nested-lists",
-    "synth-note-in-note", "synth-tiny", "uat"].map((doc) => ({
-    id: `survives · ${doc} · the count after the import is the count after a reload (#347)`,
-    issue: 347,
-    why: "openDoc installs the document with view.setState, which runs no update listener, so updateCounts never runs",
   })),
   // ---- uatlive (#369) ----
   //
@@ -801,77 +719,13 @@ export const EXPECTED = [
     why: "pages 7 and 8 hold only their numbers",
   },
   // ---- reload (TEST-STAGES 4 D) ----
-  {
-    id: "reload · minimap · survives a reload",
-    issue: 400,
-    why: "the strip is escape: true, so the Escape that closes the settings drawer closes it too, and its close writes minimap = false",
-  },
-  {
-    id: "reload · minimap · the drawer agrees with the stored setting",
-    issue: 400,
-    why: "checkRow reads the value once when the row is built, so the strip's close leaves the checkbox ticked over minimap = false",
-  },
   // ---- pagesetup (TEST-STAGES 4 C) ----
-  {
-    id: "pagesetup · lastDoc goes back to A straight after an Escape",
-    issue: 408,
-    why: "CodeMirror's tab focus mode: an Escape in the editor makes it ignore every Tab keydown for 2 s, modifiers or not, so Mod-Alt-Tab never reaches the shortcut keymap",
-  },
   // ---- dialogs (TEST-STAGES 4 E) ----
-  { id: "dialogs · palette · is a dialog", issue: 399, why: "overlayPanel builds a bare div.overlay, with no role=dialog" },
-  { id: "dialogs · palette · shuts the page behind (aria-modal)", issue: 399, why: "overlayPanel sets no aria-modal, so the page behind is not shut to a screen reader" },
-  { id: "dialogs · palette · has a name", issue: 399, why: "overlayPanel gives the box no aria-label and no aria-labelledby" },
-  { id: "dialogs · switcher · is a dialog", issue: 399, why: "overlayPanel builds a bare div.overlay, with no role=dialog" },
-  { id: "dialogs · switcher · shuts the page behind (aria-modal)", issue: 399, why: "overlayPanel sets no aria-modal, so the page behind is not shut to a screen reader" },
-  { id: "dialogs · switcher · has a name", issue: 399, why: "overlayPanel gives the box no aria-label and no aria-labelledby" },
-  { id: "dialogs · arrangement · is a dialog", issue: 399, why: "overlayPanel builds a bare div.overlay, with no role=dialog" },
-  { id: "dialogs · arrangement · shuts the page behind (aria-modal)", issue: 399, why: "overlayPanel sets no aria-modal, so the page behind is not shut to a screen reader" },
-  { id: "dialogs · arrangement · has a name", issue: 399, why: "overlayPanel gives the box no aria-label and no aria-labelledby" },
-  { id: "dialogs · history · is a dialog", issue: 399, why: "overlayPanel builds a bare div.overlay, with no role=dialog" },
-  { id: "dialogs · history · shuts the page behind (aria-modal)", issue: 399, why: "overlayPanel sets no aria-modal, so the page behind is not shut to a screen reader" },
-  { id: "dialogs · history · has a name", issue: 399, why: "overlayPanel gives the box no aria-label and no aria-labelledby" },
-  { id: "dialogs · renameDoc · is a dialog", issue: 399, why: "overlayPanel builds a bare div.overlay, with no role=dialog" },
-  { id: "dialogs · renameDoc · shuts the page behind (aria-modal)", issue: 399, why: "overlayPanel sets no aria-modal, so the page behind is not shut to a screen reader" },
-  { id: "dialogs · renameDoc · has a name", issue: 399, why: "overlayPanel gives the box no aria-label and no aria-labelledby" },
-  { id: "dialogs · #form-modal (built) · is a dialog", issue: 399, why: "overlayPanel builds a bare div.overlay, with no role=dialog" },
-  { id: "dialogs · #form-modal (built) · shuts the page behind (aria-modal)", issue: 399, why: "overlayPanel sets no aria-modal, so the page behind is not shut to a screen reader" },
-  { id: "dialogs · #form-modal (built) · has a name", issue: 399, why: "overlayPanel gives the box no aria-label and no aria-labelledby" },
-  { id: "dialogs · #notes-chooser (built) · is a dialog", issue: 399, why: "overlayPanel builds a bare div.overlay, with no role=dialog" },
-  { id: "dialogs · #notes-chooser (built) · shuts the page behind (aria-modal)", issue: 399, why: "overlayPanel sets no aria-modal, so the page behind is not shut to a screen reader" },
-  { id: "dialogs · #notes-chooser (built) · has a name", issue: 399, why: "overlayPanel gives the box no aria-label and no aria-labelledby" },
-  { id: "dialogs · #palette (built) · is a dialog", issue: 399, why: "overlayPanel builds a bare div.overlay, with no role=dialog" },
-  { id: "dialogs · #palette (built) · shuts the page behind (aria-modal)", issue: 399, why: "overlayPanel sets no aria-modal, so the page behind is not shut to a screen reader" },
-  { id: "dialogs · #palette (built) · has a name", issue: 399, why: "overlayPanel gives the box no aria-label and no aria-labelledby" },
-  { id: "dialogs · #switcher (built) · is a dialog", issue: 399, why: "overlayPanel builds a bare div.overlay, with no role=dialog" },
-  { id: "dialogs · #switcher (built) · shuts the page behind (aria-modal)", issue: 399, why: "overlayPanel sets no aria-modal, so the page behind is not shut to a screen reader" },
-  { id: "dialogs · #switcher (built) · has a name", issue: 399, why: "overlayPanel gives the box no aria-label and no aria-labelledby" },
-  { id: "dialogs · #arrangement (built) · is a dialog", issue: 399, why: "overlayPanel builds a bare div.overlay, with no role=dialog" },
-  { id: "dialogs · #arrangement (built) · shuts the page behind (aria-modal)", issue: 399, why: "overlayPanel sets no aria-modal, so the page behind is not shut to a screen reader" },
-  { id: "dialogs · #arrangement (built) · has a name", issue: 399, why: "overlayPanel gives the box no aria-label and no aria-labelledby" },
-  { id: "dialogs · #preview-modal (built) · is a dialog", issue: 399, why: "overlayPanel builds a bare div.overlay, with no role=dialog" },
-  { id: "dialogs · #preview-modal (built) · shuts the page behind (aria-modal)", issue: 399, why: "overlayPanel sets no aria-modal, so the page behind is not shut to a screen reader" },
-  { id: "dialogs · #preview-modal (built) · has a name", issue: 399, why: "overlayPanel gives the box no aria-label and no aria-labelledby" },
-  { id: "dialogs · #history-modal (built) · is a dialog", issue: 399, why: "overlayPanel builds a bare div.overlay, with no role=dialog" },
-  { id: "dialogs · #history-modal (built) · shuts the page behind (aria-modal)", issue: 399, why: "overlayPanel sets no aria-modal, so the page behind is not shut to a screen reader" },
-  { id: "dialogs · #history-modal (built) · has a name", issue: 399, why: "overlayPanel gives the box no aria-label and no aria-labelledby" },
-  { id: "dialogs · #places-chooser (built) · is a dialog", issue: 399, why: "overlayPanel builds a bare div.overlay, with no role=dialog" },
-  { id: "dialogs · #places-chooser (built) · shuts the page behind (aria-modal)", issue: 399, why: "overlayPanel sets no aria-modal, so the page behind is not shut to a screen reader" },
-  { id: "dialogs · #places-chooser (built) · has a name", issue: 399, why: "overlayPanel gives the box no aria-label and no aria-labelledby" },
-  { id: "dialogs · #refresh-panel (built) · is a dialog", issue: 399, why: "overlayPanel builds a bare div.overlay, with no role=dialog" },
-  { id: "dialogs · #refresh-panel (built) · shuts the page behind (aria-modal)", issue: 399, why: "overlayPanel sets no aria-modal, so the page behind is not shut to a screen reader" },
-  { id: "dialogs · #refresh-panel (built) · has a name", issue: 399, why: "overlayPanel gives the box no aria-label and no aria-labelledby" },
-  { id: "dialogs · welcome · is a dialog", issue: 399, why: "overlayPanel builds a bare div.overlay, with no role=dialog" },
-  { id: "dialogs · welcome · shuts the page behind (aria-modal)", issue: 399, why: "overlayPanel sets no aria-modal, so the page behind is not shut to a screen reader" },
-  { id: "dialogs · welcome · has a name", issue: 399, why: "overlayPanel gives the box no aria-label and no aria-labelledby" },
-  { id: "dialogs · switcher · focus is inside the box", issue: 401, why: "openPanel moves no focus into a modal, and docswitch.ts does not either: typing goes into the document behind" },
-  { id: "dialogs · arrangement · focus is inside the box", issue: 401, why: "openPanel moves no focus into a modal, and layoutpicker.ts does not either: typing goes into the document behind" },
-  { id: "dialogs · history · focus is inside the box", issue: 401, why: "openPanel moves no focus into a modal, and main.ts's history-modal hook does not either: typing goes into the document behind" },
   // scroll.mjs — the preview follows the caret (TEST-STAGES 5 E).
   { id: "scroll · a short document with the caret at its end does not pin the preview to its bottom (UAT 1)", issue: 402, why: "followCaretInPreview multiplies a printed-character share by the preview's whole height, blank paper included: a short document's last line is share ~1, the bottom of the page" },
   { id: "scroll · Select All does not move the preview (UAT 33)", issue: 403, why: "followCaretInPreview follows selection.main.head on every selection change, and Select All puts the head at the end of the document" },
   // docdir.mjs — an imported document opens in its prose's direction (TEST-STAGES 2 G).
   { id: "drawn · synth-mixed-rtl-ltr · draws no escape backslash", issue: 392, why: "Org import escapes a line-ending \\\\ (forced break) instead of turning it into a break" },
-  { id: "drawn · biurim-tos · draws no command name", issue: 405, why: "a bare ( in a note's prose stays on the scanner stack, so the ] never closes and the command has no body to hide around" },
   { id: "drawn · photography2 · draws no command name", issue: 406, why: "Org import reads / inside 1/8000s and On/Off as italics, and the #נטוי[ it opens crosses the list it sits in" },
   // ---- htmlexport (TEST-STAGES 6 F, 6 G) ----
   { id: "htmlexport · biurim-tos · it builds", issue: 378, why: "its import is broken: a note followed by ( reads as more arguments, and Typst refuses the page" },

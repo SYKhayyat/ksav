@@ -22,6 +22,7 @@ import {
   worthOffering,
   describe,
   install,
+  report,
   _resetReported,
 } from "../.tmp-test/crash.mjs";
 
@@ -144,8 +145,26 @@ export async function run() {
       untrash();
       _resetReported();
     }
+  // ------------------------------------------- CodeMirror's own exceptions
+  {
+    // An exception CodeMirror catches itself (a key-bound command, an update
+    // listener) reaches the same handler the window's error events do (#409).
+    _resetReported();
+    const shown = [];
+    const stop = install(
+      () => ({ title: "t", body: "b" }),
+      (e, detail) => shown.push([e, detail]),
+    );
+    report(new Error("נפל"));
+    check("report sends an exception to the crash handler", shown.length, 1);
+    check("with its message", shown[0]?.[0] instanceof Error && shown[0][0].message, "נפל");
+    stop();
+    report(new Error("אחרי הסגירה"));
+    check("and after uninstall it does not", shown.length, 1);
+  }
   } finally {
     localStorage.clear();
     chrome.restore();
   }
+
 }

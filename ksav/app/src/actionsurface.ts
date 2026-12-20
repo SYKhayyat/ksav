@@ -17,12 +17,15 @@
 
 import * as heads from "./headings";
 import * as panes from "./panes";
+import * as panestate from "./panestate";
+import { paneTree, paneLayout as paneLayoutNow } from "./panestate";
 import * as spell from "./spell";
 import * as structure from "./structure";
 import * as styles from "./styles";
 import * as tabs from "./tabs";
 import * as zoom from "./zoom";
 import { ACTION_COMMAND, BREAK_COMMAND, PLACED_COMMANDS, runRegisteredAction } from "./actions";
+import { syncSettingsDrawer } from "./settingsdrawer";
 import { EditorView } from "@codemirror/view";
 import { LIST_DEPTHS } from "./lists";
 import { applyCustomStyle } from "./customstyles";
@@ -356,6 +359,14 @@ export const BUILT_IN: { id: string; run: (v: EditorView) => boolean }[] = [
   { id: "closeDoc", run: () => (voidAction("save_file", () => closeOpenDoc(runtime.currentDoc.id)), true) },
   { id: "newTab", run: () => (newTab(), true) },
   { id: "pane.zoom", run: () => (cyclePaneZoom(), true) },
+  // Focus the next/previous box in screen order, split and close the box the
+  // writer is in (#350). F6 / Shift-F6 is what every other editor uses to jump
+  // between the body and the notes box; the rest are bindable with no default.
+  { id: "pane.focusNext", run: () => focusPaneStep(1) },
+  { id: "pane.focusPrev", run: () => focusPaneStep(-1) },
+  { id: "pane.close", run: () => closePaneHere() },
+  { id: "pane.splitAcross", run: () => splitPaneHere("row") },
+  { id: "pane.splitDown", run: () => splitPaneHere("col") },
   // Another box on the same document, beside the one the writer is in — the
   // keyboard's split. `⊞` in the pane strip stays, and is the same function.
   { id: "splitBeside", run: () => openBoxBesideActive() },
@@ -581,6 +592,7 @@ export function toggleMinimap(): void {
     settings.minimap = true;
   }
   saveSettings();
+  syncSettingsDrawer();
 }
 
 export function minimapDeps() {
@@ -595,6 +607,7 @@ export function minimapDeps() {
       closeMinimap();
       settings.minimap = false;
       saveSettings();
+      syncSettingsDrawer();
     },
   };
 }
@@ -633,8 +646,55 @@ export function moveOutOfBracket(v: EditorView, toNextLine: boolean, all = false
   return true;
 }
 
+/** Screen order of the boxes, the way `panes.rects` lays them out. */
+function paneOrder(): string[] {
+  const rects = panes.rects(paneTree, panestateLayout());
+  const rtl = panestateLayout().rtl ?? false;
+  return [...rects]
+    .sort((a, b) => Math.abs(a.y - b.y) > 1e-6 ? a.y - b.y : rtl ? b.x - a.x : a.x - b.x)
+    .map((r) => r.id);
+}
+
+function panestateLayout(): panes.Layout {
+  return paneLayoutNow();
+}
+
+function focusPaneStep(step: 1 | -1): boolean {
+  const order = paneOrder();
+  if (order.length < 2) return false;
+  const at = Math.max(0, order.indexOf(panestate.activePane ?? panestate.focusedPane ?? order[0]));
+  const next = order[(at + step + order.length) % order.length];
+  const view = panestate.paneViewOf(next);
+  if (view) {
+    panestate.setFocusedPane(next);
+    panestate.setActivePane(next);
+    view.focus();
+  } else {
+    panestate.setActivePane(next);
+    const host = panestate.paneHostOf(next);
+    host?.focus?.();
+  }
+  return true;
+}
+
+function closePaneHere(): boolean {
+  const id = panestate.activePane ?? panestate.focusedPane;
+  if (!id || panes.leaves(paneTree).length < 2) return false;
+  panestate.setTree(panes.closePane(paneTree, id));
+  return true;
+}
+
+function splitPaneHere(dir: "row" | "col"): boolean {
+  const id = panestate.activePane ?? panestate.focusedPane;
+  const pane = id ? panes.find(paneTree, id) : undefined;
+  if (!pane) return false;
+  panestate.setTree(panes.split(paneTree, pane.id, dir, panes.leaf(pane.view)));
+  return true;
+}
+
 function stepZoom(by: number): boolean {
-  const surface = zoom.surfaceOf(!!runtime.view?.hasFocus);
+  const previewShown = panes.leaves(paneTree).some((l) => panes.drawn(l) === "preview");
+  const surface = zoom.surfaceOf(!!runtime.view?.hasFocus, previewShown);
   const field = zoom.FIELD_OF[surface];
   const now = (settings[field] ?? zoom.DEFAULT);
   const next = by === 0 ? zoom.DEFAULT : zoom.step(now, by);

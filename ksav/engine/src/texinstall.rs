@@ -228,14 +228,34 @@ fn install(home: &Path, work: &Path, cancel: &AtomicBool) -> Result<(), String> 
     let local = work.join(archive);
     exec(
         Command::new("curl")
-            .args(["--fail", "--location", "--silent", "--show-error", "-o"])
+            .args([
+                "--fail",
+                "--location",
+                "--silent",
+                "--show-error",
+                "--proto",
+                "=https",
+                "--proto-redir",
+                "=https",
+                "-o",
+            ])
             .arg(&local)
             .arg(&url),
         cancel,
     )?;
     exec(
         Command::new("curl")
-            .args(["--fail", "--location", "--silent", "--show-error", "-o"])
+            .args([
+                "--fail",
+                "--location",
+                "--silent",
+                "--show-error",
+                "--proto",
+                "=https",
+                "--proto-redir",
+                "=https",
+                "-o",
+            ])
             .arg(work.join("sum"))
             .arg(format!("{url}.sha512")),
         cancel,

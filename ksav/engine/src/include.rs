@@ -137,6 +137,12 @@ impl Expanded {
 /// backstop, not the mechanism.
 const MAX_DEPTH: usize = 8;
 
+/// The hard ceiling on the expanded text's **size**, independent of line count
+/// (#297). A document can raise its own line limits, and a part of one huge
+/// line repeated by doubling can pass those limits and still be gigabytes; this
+/// is the one number the document cannot change.
+const MAX_BYTES: usize = 64 * 1024 * 1024;
+
 /// The two ceilings on an expanded document (#63).
 ///
 /// **Two, and not one, because they answer different questions.** The soft limit
@@ -342,6 +348,17 @@ fn expand_into(
             }
             return;
         }
+        if out.text.len().saturating_add(line.len() + 1) > MAX_BYTES {
+            if !walk.stopped {
+                walk.stopped = true;
+                out.problems.push(format!(
+                    "הרחבה נעצרה אחרי {} בייטים — הגבלת הגודל עברה · \
+                     expansion stopped after {} bytes — the include size limit was passed",
+                    MAX_BYTES, MAX_BYTES
+                ));
+            }
+            return;
+        }
         if out.origins.len() >= walk.limits.warn && !walk.warned {
             walk.warned = true;
             out.problems.push(format!(
@@ -496,6 +513,32 @@ mod tests {
             .iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect()
+    }
+
+    #[test]
+    fn a_byte_budget_stops_what_the_line_budget_misses() {
+        // Eight doublings of a 1 MB line: 256 MB attempted, 256 lines — far
+        // under the line ceilings, and the byte ceiling stops it (#297).
+        let big = "x".repeat(1024 * 1024);
+        let mut map = parts(&[("p0", &big)]);
+        for i in 1..=7 {
+            let prev = format!("p{}", i - 1);
+            let body = format!("#כלול(\"{prev}\")\n#כלול(\"{prev}\")");
+            map.insert(format!("p{i}"), body);
+        }
+        let out = expand("#כלול(\"p7\")", &map, Limits::unlimited());
+        assert!(
+            out.problems.iter().any(|p| p.contains("size limit")),
+            "{:?}",
+            out.problems
+        );
+        assert!(
+            out.text.len() <= MAX_BYTES + 2 * 1024 * 1024,
+            "{}",
+            out.text.len()
+        );
+        // And it stopped, not merely warned: far fewer than 256 lines.
+        assert!(out.origins.len() < 64, "{}", out.origins.len());
     }
 
     #[test]

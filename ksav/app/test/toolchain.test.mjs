@@ -89,8 +89,16 @@ export async function run() {
   const tomlChannel = toml.match(/channel\s*=\s*"([^"]+)"/)?.[1];
   check("rust/rust-toolchain.toml names a real version", /^\d+\.\d+\.\d+$/.test(tomlChannel ?? ""), true);
 
+  // A pinned commit SHA carries its version in a trailing comment (#301):
+  // `dtolnay/rust-toolchain@<40 hex> # 1.97.1`.
   const actionVersions = [
-    ...new Set(workflows.flatMap((w) => [...w.matchAll(/dtolnay\/rust-toolchain@([^\s"]+)/g)].map((m) => m[1]))),
+    ...new Set(
+      workflows.flatMap((w) =>
+        [...w.matchAll(/dtolnay\/rust-toolchain@([^\s"]+)(?:\s+#\s*(\S+))?/g)].map((m) =>
+          /^[0-9a-f]{40}$/.test(m[1]) && m[2] ? m[2] : m[1],
+        ),
+      ),
+    ),
   ];
   check("rust/every workflow pins the same toolchain", actionVersions, [tomlChannel]);
   check("rust/no workflow says 'stable' instead of a version", actionVersions.includes("stable"), false);

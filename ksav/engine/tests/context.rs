@@ -286,8 +286,14 @@ fn context_headings_are_never_numbered_even_when_page_numbers_are_on() {
     };
     let doc = Document::read("טקסט\n", &cfg, &Assets::default());
     let tex = context::emit(&doc);
-    assert!(
-        tex.contains("\\setuphead[section,subsection,subsubsection,subsubsubsection,subsubsubsubsection][number=no]"),
-        "headings must not be numbered when numbering (page numbers) is on:\n{tex}"
-    );
+    for line in [
+        "\\setuphead[section][number=no",
+        "\\setuphead[subsection][number=no",
+        "\\setuphead[subsubsection,subsubsubsection,subsubsubsubsection][number=no]",
+    ] {
+        assert!(
+            tex.contains(line),
+            "headings must not be numbered when numbering (page numbers) is on ({line}):\n{tex}"
+        );
+    }
 }

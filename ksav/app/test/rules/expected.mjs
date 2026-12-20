@@ -134,11 +134,6 @@ export const EXPECTED = [
   },
   // ---- engines.mjs (#358) ----
   {
-    id: "engines · siach-shai-shabbos-perek-1 · import · no Org syntax is left",
-    issue: 353,
-    why: "fn:36 is cited inside fn:35's definition and stays a literal [fn:36]",
-  },
-  {
     id: "engines · siach-shai-shabbos-perek-1 · latex · every glyph is in its font",
     issue: 355,
     why: "notes imported from Org begin with U+200F, and LuaLaTeX draws it as .notdef",
@@ -152,21 +147,6 @@ export const EXPECTED = [
     id: "engines · siach-shai-shabbos-perek-1 · context · each heading level has its own size, above the body's",
     issue: 356,
     why: "ConTeXt sets both heading levels at one size",
-  },
-  {
-    id: "engines · siach-shai-shabbos-perek-1 · typst · no source syntax is printed",
-    issue: 353,
-    why: "the nested footnote's label is printed as text, fn:36",
-  },
-  {
-    id: "engines · siach-shai-shabbos-perek-1 · latex · no source syntax is printed",
-    issue: 353,
-    why: "the nested footnote's label is printed as text, [fn:36]",
-  },
-  {
-    id: "engines · siach-shai-shabbos-perek-1 · context · no source syntax is printed",
-    issue: 353,
-    why: "the nested footnote's label is printed as text, [fn:36]",
   },
   {
     id: "engines · siach-shai-shabbos-perek-1 · latex · each heading level has its own size, above the body's",
@@ -264,59 +244,9 @@ export const EXPECTED = [
     why: "notes imported from Org begin with U+200F, which the font lacks",
   },
   {
-    id: "engines · synth-deep-headings · context · builds",
-    issue: 379,
-    why: "ConTeXt has no body for #שער, which is what a title imports as",
-  },
-  {
     id: "engines · synth-deep-headings · latex · each heading level has its own size, above the body\'s",
     issue: 361,
     why: "the class loads at 10pt and ksav.sty enlarges only the body",
-  },
-  {
-    id: "engines · synth-mixed-rtl-ltr · context · builds",
-    issue: 379,
-    why: "ConTeXt has no body for #שער, which is what a title imports as",
-  },
-  {
-    id: "engines · synth-multiline-note · context · builds",
-    issue: 379,
-    why: "ConTeXt has no body for #שער, which is what a title imports as",
-  },
-  {
-    id: "engines · synth-nested-lists · context · builds",
-    issue: 379,
-    why: "ConTeXt has no body for #שער, which is what a title imports as",
-  },
-  {
-    id: "engines · synth-note-in-note · context · builds",
-    issue: 379,
-    why: "ConTeXt has no body for #שער, which is what a title imports as",
-  },
-  {
-    id: "engines · synth-note-in-note · import · no Org syntax is left",
-    issue: 353,
-    why: "a footnote cited inside another footnote stays a literal [fn:N]",
-  },
-  {
-    id: "engines · synth-note-in-note · latex · no source syntax is printed",
-    issue: 353,
-    why: "a footnote cited inside another footnote is printed as its label",
-  },
-  {
-    id: "engines · synth-note-in-note · typst · every note is printed",
-    issue: 353,
-    why: "a footnote cited inside another footnote is printed as its label",
-  },
-  {
-    id: "engines · synth-note-in-note · typst · no source syntax is printed",
-    issue: 353,
-    why: "a footnote cited inside another footnote is printed as its label",
-  },
-  {
-    id: "engines · synth-tiny · context · builds",
-    issue: 379,
-    why: "ConTeXt has no body for #שער, which is what a title imports as",
   },
 
   // ---- engines, the note apparatus and the numbering knob (#370) ----
@@ -370,23 +300,13 @@ export const EXPECTED = [
   //
   // #353 (a cite inside a definition), #364 (a definition keeps only its first
   // line), #374 (the export writes ksav markup), #375 (an escape becomes a
-  // formula), #376 (a title comes back as a heading) and #393/#394 are fixed:
-  // their lines are gone, and what is left is the one document whose round trip
-  // still differs — and it is the scanner (#405, #436), not the Org reader.
-  {
-    id: "roundtrip · biurim-tos · the heading tree survives the round trip",
-    issue: 377,
-    why: "one heading's note carries a bare ( and a quote, and the scanner that reads the export back swallows the heading (#405)",
-  },
-  ...[
-    ["biurim-tos", "a round trip keeps the text", "the same heading's note is good on import and lost on the next one (#405)"],
-    ["biurim-tos", "a round trip keeps the markup", "the same, as a command sequence that differs (#405)"],
-  ].map(([doc, rule, why]) => ({ id: `roundtrip · ${doc} · ${rule}`, issue: 375, why })),
+  // formula), #376 (a title comes back as a heading), #377 (a heading survives
+  // the round trip), #393/#394 and the scanner (#405, #436) are fixed: none of
+  // the round-trip or understood rules has a line left, and every corpus
+  // document is green on both.
   // ---- understood (2 D): the engine's reading across an Org round trip ----
-  ...[
-    ["biurim-tos", "commands", "the same heading (#405, #436)"],
-    ["biurim-tos", "notes", "the same heading's note (#405, #436)"],
-  ].map(([doc, what, why]) => ({ id: `understood · ${doc} · the same ${what} after a round trip`, issue: what === "notes" ? 436 : 375, why })),
+  //
+  // Its only lines were biurim-tos's two, fixed with the scanner (#405, #436).
   // ---- keptspellings (TEST-STAGES 7 B) ----
   ...[
     "keptspellings · biurim-tos · bom · builds",

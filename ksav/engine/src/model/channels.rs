@@ -8,6 +8,32 @@ use super::{
     BlockKind, ChannelDecl, Flow, Inline, ListEntry, Note, Opt, Placement, RegionDecl, Value,
 };
 
+/// A name as a reference key: one answer for both TeX writers (#331).
+/// ConTeXt reads a prefix's `:`, a list's `,`, brackets and `|` in a reference,
+/// so those are replaced along with the TeX specials. LaTeX takes the same key,
+/// so a document's anchor resolves to one name whichever engine printed it.
+pub(super) fn label(name: &str) -> String {
+    let mut key = String::from("ksav-");
+    for c in name.chars() {
+        key.push(
+            if matches!(
+                c,
+                '{' | '}' | '[' | ']' | '\\' | '#' | '%' | ',' | ':' | '|'
+            ) {
+                '_'
+            } else {
+                c
+            },
+        );
+    }
+    key
+}
+
+/// Whether a font family can be named in a TeX font map (#331).
+pub(super) fn family_name_ok(name: &str) -> bool {
+    !name.contains(['\\', '{', '}', '%', '#', '[', ']'])
+}
+
 /// Where a body's notes go: the channels it declares, each with its series
 /// letter, and the regions its kept notes are printed in.
 pub(super) struct Channels {

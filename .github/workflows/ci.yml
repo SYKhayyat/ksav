@@ -85,6 +85,17 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      # A stacked PR is checked on a merge with its parent branch, not with main,
+      # so its README assertion count is measured against a tree main may have
+      # left behind (#327). Merge main into the head before measuring; then the
+      # count in the PR is the count main will see when the stack lands.
+      - name: Measure against main
+        if: github.event_name == 'pull_request' && github.base_ref != 'main'
+        run: |
+          git fetch --no-tags origin main
+          git merge --no-edit origin/main
       - uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
@@ -380,6 +391,16 @@ jobs:
         half: [browser, browser-slow]
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      # Same as the editor job (#327): the full suite and its assertion-count
+      # fence run here, and a stacked PR must be measured on main, not on its
+      # parent branch.
+      - name: Measure against main
+        if: github.event_name == 'pull_request' && github.base_ref != 'main'
+        run: |
+          git fetch --no-tags origin main
+          git merge --no-edit origin/main
       - uses: dtolnay/rust-toolchain@1.97.1
         with:
           targets: wasm32-unknown-unknown
@@ -399,11 +420,14 @@ jobs:
       # That action is a JavaScript action pinned to the Node 20 runtime, which
       # GitHub is removing, and its newest release is from 2023 — so it was
       # named in the deprecation annotation on every run of this workflow and
-      # nothing upstream is going to fix it. What it does underneath is run this
-      # script, which fetches the prebuilt binary for the runner; doing it here
-      # is the same install with one fewer third party in the chain.
+      # nothing upstream is going to fix it. The old replacement fetched and
+      # piped `install.sh` from a moving URL, with no version and no digest: when
+      # the endpoint answered 618 this step died and the only job that enforces
+      # the README's assertion counts reported nothing (#326). Install a pinned
+      # crate from crates.io instead; the lockfile and version are in the tree,
+      # and there is no remote script to execute.
       - name: Install wasm-pack
-        run: curl -sSfL https://rustwasm.github.io/wasm-pack/installer/init.sh | sh
+        run: cargo install wasm-pack --version 0.13.1 --locked
 
       # The in-browser build is one of the three ways Ksav ships, and it was the
       # only one nothing checked: `app/src/wasmpkg/` is git-ignored and built

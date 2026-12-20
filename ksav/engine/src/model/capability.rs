@@ -134,9 +134,10 @@ pub fn support(engine: Engine, feature: Feature) -> Support {
 
         // Each engine prints a command through a body of its own for it
         // (`BACKENDS.md` §6, step 5): LaTeX's are the `\ksavdefine`s in
-        // ksav.sty, and ConTeXt has none yet (#280).
+        // ksav.sty, ConTeXt's the `\ksavdefine` lines in ksav-env.tex.
         (Latex, F::Command(c)) if super::latex::body(c).is_some() => Native,
         (Latex, F::Command(_)) => Refused("no LaTeX body for this command yet"),
+        (Context, F::Command(c)) if super::context::body(c).is_some() => Native,
         (Context, F::Command(_)) => Refused("no ConTeXt body for this command yet"),
         // A command with no body is refused as a command, once.
         (
@@ -153,7 +154,22 @@ pub fn support(engine: Engine, feature: Feature) -> Support {
             Some(b) if named && !b.named => Refused("its LaTeX body takes no named arguments"),
             _ => Native,
         },
-        (Context, F::Signature { .. }) => Native,
+        (
+            Context,
+            F::Signature {
+                command,
+                positional,
+                named,
+            },
+        ) => match super::context::body(command) {
+            Some(b) if b.positional != positional => {
+                Refused("its ConTeXt body takes another number of arguments")
+            }
+            Some(b) if named && !b.named => {
+                Refused("its ConTeXt body takes no named arguments")
+            }
+            _ => Native,
+        },
         (Latex, F::Own { latex: None, .. }) => Refused(
             "no LaTeX body for this command of the document's; give it one with \\ksavdefine in a #לטך block",
         ),

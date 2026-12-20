@@ -1062,7 +1062,7 @@ export const CHECKS = [
     needs: { bin: "emacs", built: "engine/target/release/ksav" },
     env: { KSAV_EMACS_LIVE: "1" },
     command: ["emacs", "-Q", "--batch", "-L", ".", "-l", "ksav.el", "-l", "ksav-tests.el", "-f", "ert-run-tests-batch-and-exit"],
-    why: "Fifteen tests skip without an engine, and the one that catches a dead front end is among them.",
+    why: "Sixteen tests skip without an engine, and the one that catches a dead front end is among them.",
   },
 ];
 

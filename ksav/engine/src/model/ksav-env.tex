@@ -48,6 +48,22 @@
 % --- Marks ----------------------------------------------------------------
 \definehighlight[ksavhighlight][background=color,backgroundcolor=yellow]
 
+% --- Commands -------------------------------------------------------------
+% \ksavcall{name}[named]{positional}… calls a command's ConTeXt body. A
+% `% \ksavdefine{name}{spec}` line is what the capability table reads (the
+% same `\ksavdefine` spelling LaTeX uses), and the macro beside it is the body.
+% A body takes the named arguments in one bracketed argument first, as the
+% writer emits them, then one brace group per positional argument.
+\protected\def\ksavcall#1{\csname ksav_cmd_#1\endcsname}
+% \ksavdefine{שער}{O{}+m}
+\expandafter\gdef\csname ksav_cmd_שער\endcsname[#1]#2{%
+  \par\begingroup\bfd #2\par\endgroup}
+% \ksavdefine{ציטוט}{O{}+m}
+\expandafter\gdef\csname ksav_cmd_ציטוט\endcsname[#1]#2{%
+  \par\begingroup\noindent #2\par\endgroup}
+% \ksavdefine{מעבר_שורה}{}
+\expandafter\gdef\csname ksav_cmd_מעבר_שורה\endcsname{\crlf}
+
 % --- Notes, right to left ----------------------------------------------------
 % \ksavrighttoleftnotes, before the series are defined: note text right to
 % left, the rule at the right, and a series in columns starting at the right.

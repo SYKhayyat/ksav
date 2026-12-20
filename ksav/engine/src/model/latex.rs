@@ -49,7 +49,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use super::capability::{self, support, Feature, Support};
-use super::channels::{head, title, Channels, Head};
+use super::channels::{family_name_ok, head, label, title, Channels, Head};
 use super::{
     Args, Block, BlockKind, Call, Command, Document, Engine, Flow, Gap, Inline, ListEntry,
     ListKind, Mark, Measure, Note, Opt, Placement, Unit, Unprintable, Value,
@@ -684,20 +684,6 @@ pub fn text(s: &str) -> String {
     out
 }
 
-/// A name as a `\label` key: `ksav:` and the name, which LuaLaTeX takes in
-/// any script. Only the characters a key cannot hold are replaced.
-fn label(name: &str) -> String {
-    let mut key = String::from("ksav:");
-    for c in name.chars() {
-        key.push(if matches!(c, '{' | '}' | '\\' | '#' | '%' | ',') {
-            '_'
-        } else {
-            c
-        });
-    }
-    key
-}
-
 /// The features this document uses that LaTeX refuses. The writer's
 /// `refused=omit` leaves them out; otherwise the build stops on the first.
 #[must_use]
@@ -785,7 +771,7 @@ pub fn font_map(files: &[(String, &[u8])]) -> String {
         String::from("% Written by Ksav: each font family the document can name, by file.\n");
     for (family, faces) in &families {
         // TeX would read these as commands; no font family needs them.
-        if family.contains(['\\', '{', '}', '%', '#']) {
+        if !family_name_ok(family) {
             continue;
         }
         let Some((_, upright)) = faces[0] else {

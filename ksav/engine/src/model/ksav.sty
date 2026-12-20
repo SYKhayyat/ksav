@@ -558,6 +558,22 @@
 % page, as Typst's does: LuaLaTeX would otherwise ship an empty file.
 \AtEndDocument{\par\ifnum\c@page=\@ne\ifdim\pagegoal=\maxdimen\null\fi\fi}
 
+% --- Headings may break between each other (#407) ----------------------------
+% \@afterheading sets \@nobreak true after every display heading so a heading
+% is not stranded at the foot of a page. Between two consecutive headings that
+% also removes the only legal break: LaTeX's \@startsection skips its own
+% penalty and vertical space while \@nobreak is true, so a heading-only
+% document (sikkum-basar-chalav) becomes one unbreakable block and TeX ships an
+% empty page when it overflows. Put a finite penalty back only in that case;
+% the heading still keeps with the body that follows it.
+\makeatletter
+\let\ksav@orig@startsection\@startsection
+\def\@startsection#1#2#3#4#5#6{%
+  \par
+  \if@nobreak\penalty\@secpenalty\fi
+  \ksav@orig@startsection{#1}{#2}{#3}{#4}{#5}{#6}}
+\makeatother
+
 % --- Sandbox (#292) ----------------------------------------------------------
 % Loaded from the file beside this one; it holds document Lua to the job
 % directory and font cache (see ksav-sandbox.lua).

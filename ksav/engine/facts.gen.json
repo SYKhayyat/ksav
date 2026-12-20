@@ -1685,12 +1685,6 @@
       "why": "no ConTeXt body for this command yet"
     },
     {
-      "command": "שער",
-      "engine": "context",
-      "kind": "refused",
-      "why": "no ConTeXt body for this command yet"
-    },
-    {
       "command": "תת_שער",
       "engine": "context",
       "kind": "refused",
@@ -2423,12 +2417,6 @@
       "why": "no ConTeXt body for this command yet"
     },
     {
-      "command": "ציטוט",
-      "engine": "context",
-      "kind": "refused",
-      "why": "no ConTeXt body for this command yet"
-    },
-    {
       "command": "הערת_צד",
       "engine": "context",
       "kind": "refused",
@@ -2523,12 +2511,6 @@
       "engine": "latex",
       "kind": "refused",
       "why": "no LaTeX body for this command yet"
-    },
-    {
-      "command": "מעבר_שורה",
-      "engine": "context",
-      "kind": "refused",
-      "why": "no ConTeXt body for this command yet"
     },
     {
       "command": "מעבר_פסקה",

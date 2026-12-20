@@ -591,6 +591,21 @@ green throughout."
 
 ;;;; ---------------------------------------------------------------- with an engine
 
+;; #252: the live tests must run against the engine this tree built, not
+;; whatever older `ksav' happens to come first on `exec-path' (a desk with a
+;; stale ~/.local/bin desktop install used to start that one, in a window,
+;; and report its results as this tree's). The tree's release binary wins when
+;; it is there; the live test below says which program and version ran.
+(defconst ksav-tests--tree-engine
+  (let* ((here (file-name-directory
+                (expand-file-name (or load-file-name buffer-file-name "ksav-tests.el"))))
+         (binary (expand-file-name "../../engine/target/release/ksav" here)))
+    (and (file-executable-p binary) binary))
+  "This tree's built `ksav' binary, or nil when it has not been built.")
+
+(when ksav-tests--tree-engine
+  (add-to-list 'exec-path (file-name-directory ksav-tests--tree-engine)))
+
 (defun ksav-tests--engine-wanted-p ()
   "Should the live tests run, and is that a choice or a requirement?
 
@@ -633,6 +648,21 @@ offline half is the fix: a half asked for by name is the half that runs."
   `(if (not (ksav-tests--engine-wanted-p))
        (ert-skip (ksav-tests--engine-skip-reason))
      (unwind-protect (progn ,@body) (ksav-stop))))
+
+(ert-deftest ksav-live-runs-the-engine-this-tree-built ()
+  "Name the engine and version the live tests run, and prefer this tree's own.
+The old failure was silent: a month-old installed binary answered every live
+test and nothing in the output said which one it was (#252)."
+  (ksav-tests--with-engine
+    (let* ((program (ksav-engine-program))
+           (version (with-temp-buffer
+                      (call-process program nil t nil "--version")
+                      (replace-regexp-in-string "[\n\r]+\\'" "" (buffer-string)))))
+      (message "Ksav Emacs live tests run %s (%s)" program version)
+      (should (string-prefix-p "ksav " version))
+      (when ksav-tests--tree-engine
+        (should (equal (file-truename program)
+                       (file-truename ksav-tests--tree-engine)))))))
 
 (ert-deftest ksav-live-compiles-a-document ()
   (ksav-tests--with-engine

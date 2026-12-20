@@ -488,7 +488,15 @@ function summarise(pages, missing) {
     body,
     raw,
     findHeading,
-    has: (key) => plain.includes(key) || plainRev.includes(key),
+    // Each page's line-local readings too (#353): Typst lays a nested note's
+    // marker as its own run in the middle of an RTL line, so the raw stream
+    // spells `ועיינו` then its marker then `שם` — neither the whole-page forward
+    // nor its reverse puts the note's words together, while the line read
+    // visually does.
+    has: (key) =>
+      plain.includes(key) ||
+      plainRev.includes(key) ||
+      read.some(({ logical, visual }) => logical.includes(key) || visual.includes(key)),
     counts,
     /** The 1-based pages that print `key`. */
     pagesOf: (key) => counts(key).flatMap((n, i) => (n ? [i + 1] : [])),

@@ -33,11 +33,11 @@ use std::borrow::Cow;
 use std::fmt::Write as _;
 
 use super::capability::{self, support, Feature, Support};
-use super::channels::{title, Channels, Head};
-use super::latex::{font_files, image_file, svg_to_pdf};
+use super::channels::{family_name_ok, label, title, Channels, Head};
+use super::latex::{font_files, image_file, length, svg_to_pdf, Body};
 use super::{
-    Args, Block, BlockKind, Call, Document, Engine, Flow, Gap, Inline, ListEntry, ListKind, Mark,
-    Note, Opt, Placement, Unprintable, Value,
+    Args, Block, BlockKind, Call, Command, Document, Engine, Flow, Gap, Inline, ListEntry,
+    ListKind, Mark, Note, Opt, Placement, Unprintable, Value,
 };
 use crate::assets::Assets;
 use crate::DocConfig;
@@ -336,8 +336,8 @@ impl Writer<'_> {
         );
     }
 
-    /// A command: ConTeXt has no bodies for commands yet, so each refusal
-    /// the capability table reports for the call is written, in its order.
+    /// A command: the body `ksav-env.tex` defines for it, or each refusal the
+    /// capability table reports for the call, in its order.
     fn call(&mut self, c: &Call) {
         let empty = Args::default();
         let args = c.args.as_ref().unwrap_or(&empty);
@@ -356,8 +356,61 @@ impl Writer<'_> {
                 )
                 .filter(|f| matches!(support(Engine::Context, *f), Support::Refused(_)))
                 .collect();
-        for feature in refused {
-            self.refused(feature);
+        let name = c.command.name();
+        let found = match &c.command {
+            Command::Vocab(_) => body(name),
+            Command::Own(_) => None,
+        };
+        let body = match found {
+            Some(body) if refused.is_empty() => body,
+            _ => {
+                for feature in refused {
+                    self.refused(feature);
+                }
+                return;
+            }
+        };
+        let _ = write!(self.out, "\\ksavcall{{{name}}}");
+        if body.named {
+            self.push("[");
+            for (i, opt) in args.named.iter().enumerate() {
+                if i > 0 {
+                    self.push(",");
+                }
+                let _ = write!(self.out, "{}={{", opt.name);
+                self.argument(&opt.value);
+                self.push("}");
+            }
+            self.push("]");
+        }
+        for v in &args.positional {
+            self.push("{");
+            self.argument(v);
+            self.push("}");
+        }
+    }
+
+    /// One argument's value, as a body takes it.
+    fn argument(&mut self, value: &Value) {
+        match value {
+            Value::None | Value::Auto => {}
+            Value::Bool(b) => self.push(if *b { "true" } else { "false" }),
+            Value::Int(n) => {
+                let _ = write!(self.out, "{n}");
+            }
+            Value::Float(f) => {
+                let _ = write!(self.out, "{f}");
+            }
+            Value::Measure(m) => {
+                if let Some(l) = length(*m) {
+                    self.push(&l);
+                }
+            }
+            Value::Str(s) => self.push(&text(s)),
+            Value::Content(flow) => self.flow(flow),
+            Value::Inline(inline) => self.inlines(std::slice::from_ref(inline)),
+            // Refused before the call is written.
+            Value::List(_) | Value::Map(_) => {}
         }
     }
 
@@ -578,23 +631,42 @@ pub fn text(s: &str) -> String {
     out
 }
 
-/// A name as a reference key: `ksav-` and the name, with what ConTeXt reads
-/// in a reference (a prefix's `:`, a list's `,`, the brackets) replaced.
-fn label(name: &str) -> String {
-    let mut key = String::from("ksav-");
-    for c in name.chars() {
-        key.push(
-            if matches!(
-                c,
-                '{' | '}' | '[' | ']' | '\\' | '#' | '%' | ',' | ':' | '|'
-            ) {
-                '_'
-            } else {
-                c
-            },
-        );
-    }
-    key
+/// Every command `ksav-env.tex` has a body for, by its Hebrew name. A line
+/// starting `% \ksavdefine{` is the whole of declaring one, so the
+/// capability table and the writer read the environment itself and cannot
+/// drift from it.
+#[must_use]
+pub fn bodies() -> &'static std::collections::BTreeMap<&'static str, Body> {
+    static BODIES: std::sync::OnceLock<std::collections::BTreeMap<&'static str, Body>> =
+        std::sync::OnceLock::new();
+    BODIES.get_or_init(|| {
+        KSAV_ENV
+            .lines()
+            .filter_map(|line| {
+                let rest = line.trim_start().strip_prefix("% \\ksavdefine{")?;
+                let (name, rest) = rest.split_once('}')?;
+                let spec = rest.strip_prefix('{')?;
+                let (mut depth, mut positional, mut named) = (0usize, 0, false);
+                for c in spec.chars() {
+                    match c {
+                        '{' => depth += 1,
+                        '}' if depth == 0 => break,
+                        '}' => depth -= 1,
+                        'm' if depth == 0 => positional += 1,
+                        'O' if depth == 0 => named = true,
+                        _ => {}
+                    }
+                }
+                Some((name, Body { positional, named }))
+            })
+            .collect()
+    })
+}
+
+/// The body `ksav-env.tex` has for a command, if any.
+#[must_use]
+pub fn body(command: &str) -> Option<Body> {
+    bodies().get(command).copied()
 }
 
 /// The features this document uses that ConTeXt refuses.
@@ -632,7 +704,7 @@ pub fn font_map(files: &[(String, &[u8])]) -> String {
         String::from("% Written by Ksav: each font family the document can name, by file.\n");
     let mut index = 0;
     for (family, faces) in &families {
-        if family.contains(['\\', '{', '}', '%', '#', '[', ']']) {
+        if !family_name_ok(family) {
             continue;
         }
         let Some((_, upright)) = faces[0] else {

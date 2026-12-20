@@ -20,7 +20,7 @@ use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use ksav_engine::assets::{Asset, Assets};
-use ksav_engine::model::{latex, Document};
+use ksav_engine::model::{context, latex, Document};
 use ksav_engine::{tex, DocConfig};
 
 fn fixture(name: &str) -> PathBuf {
@@ -205,6 +205,36 @@ fn the_model_document_builds_with_lualatex() {
     .unwrap();
     assert_eq!(again.passes, 0);
     assert_eq!(again.pdf, built.pdf);
+    let _ = std::fs::remove_dir_all(&cache);
+}
+
+/// #407: an outline of headings may break between two headings. LaTeX's
+/// `\@afterheading` forbids a break after a heading (so it keeps with the body
+/// that follows); between two headings that made the whole outline one
+/// unbreakable block and the overflow shipped an empty page.
+#[test]
+fn an_outline_of_headings_breaks_between_them_with_no_overfull_page() {
+    let Some(install) = install() else { return };
+    let cache = cache("an_outline_of_headings_breaks_between_them_with_no_overfull_page");
+    let mut body = String::new();
+    for n in 1..=120 {
+        body.push_str(&format!("#כותרת2[כותרת {n}]\n\n"));
+    }
+    let doc = Document::read(&body, &DocConfig::default(), &Assets::default());
+    let built = tex::build(
+        &doc,
+        &Assets::default(),
+        &install,
+        &cache,
+        &AtomicBool::new(false),
+    )
+    .unwrap_or_else(|e| panic!("LuaLaTeX stopped: {e}"));
+    assert!(
+        !built.log.contains("Overfull \\vbox"),
+        "the heading run overflowed the page again: {}",
+        built.log.lines().filter(|l| l.contains("Overfull")).collect::<Vec<_>>().join(" / ")
+    );
+    assert!(built.pdf.starts_with(b"%PDF"), "not a PDF");
     let _ = std::fs::remove_dir_all(&cache);
 }
 
@@ -870,6 +900,45 @@ fn headings_are_never_numbered_and_the_knee_skip_is_a_dimension() {
         sty.contains("\\dim_set:Nn \\l_tmpa_dim\n          { \\baselineskip * (\\value{WF@wrappedlines} - 1) }"),
         "the knee skip is evaluated into a dimension first"
     );
+}
+
+/// #332: a note two deep keeps all three texts, in order, in the LaTeX the
+/// writer emits. The inner note is hoisted after the outer note and its own
+/// inner note follows it, not the other way round.
+#[test]
+fn a_note_two_deep_prints_all_three_texts_in_latex() {
+    let tex = written("מלים#הערה[אחת#הערה[שתיים#הערה[שלוש]]] ועוד.\n");
+    let body = body_of(&tex).to_string();
+    for text in ["אחת", "שתיים", "שלוש"] {
+        assert!(body.contains(text), "{text} missing from {body}");
+    }
+    let two = body.find("\\footnoteAtext{שתיים\\footnoteAmark{}}").expect(&body);
+    let three = body.find("\\footnoteAtext{שלוש}").expect(&body);
+    assert!(two < three, "{body}");
+    assert!(!tex.contains("\\ksavrefused"), "{tex}");
+}
+
+/// #331: an anchor is one identifier under both TeX writers, including every
+/// character each dialect reads specially.
+#[test]
+fn both_tex_writers_name_an_anchor_the_same() {
+    let name = "a:b,c[d]|e#f%g\\h{i}j";
+    let typed = name.replace('\\', "\\\\");
+    let body = format!("#סמן(\"{typed}\") #הפניה(\"{typed}\")\n");
+    let doc = Document::read(&body, &DocConfig::default(), &Assets::default());
+    let grab = |tex: &str, open: &str| {
+        let at = tex.find(open).unwrap_or_else(|| panic!("{open} in {tex}")) + open.len();
+        let end = tex[at..].find('}').unwrap() + at;
+        tex[at..end].to_owned()
+    };
+    let l = latex::emit(&doc);
+    let c = context::emit(&doc);
+    let (la, lr) = (grab(&l, "\\ksavanchor{"), grab(&l, "\\ksavref{"));
+    let (ca, cr) = (grab(&c, "\\ksavanchor{"), grab(&c, "\\ksavref{"));
+    assert_eq!(la, lr);
+    assert_eq!(ca, cr);
+    assert_eq!(la, ca, "LaTeX and ConTeXt name one anchor differently");
+    assert_eq!(la, "ksav-a_b_c_d__e_f_g_h_i_j");
 }
 
 /// #294: an image's name cannot inject TeX, replace a generated file, or

@@ -625,6 +625,20 @@ mod tests {
     }
 
     #[test]
+    fn a_note_two_deep_is_three_levels() {
+        // #332: the slot bookkeeping in both TeX writers is invisible at depth
+        // 1, so the index is held at depth 2 as well.
+        assert_eq!(
+            rows("א#הערה[ב#הערה[ג#הערה[ד]]]"),
+            vec![
+                ("הערה".into(), 0, "ב#הערה[ג#הערה[ד]]".into(), "ראשי".into()),
+                ("הערה".into(), 1, "ג#הערה[ד]".into(), "ראשי".into()),
+                ("הערה".into(), 2, "ד".into(), "ראשי".into()),
+            ]
+        );
+    }
+
+    #[test]
     fn a_stream_names_its_channel_first() {
         assert_eq!(rows("#הערה_זרם(\"פירוש\")[א]")[0].3, "פירוש");
     }

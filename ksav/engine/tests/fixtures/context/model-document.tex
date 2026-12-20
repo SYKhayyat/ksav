@@ -10,11 +10,16 @@
 \ksavfont{Frank Ruhl Hofshi}{12pt}
 \setupinterlinespace[line=21pt]
 \setupwhitespace[1.2em]
-\setuphead[section,subsection,subsubsection,subsubsubsection,subsubsubsubsection][number=no]
+\setuphead[section][number=no,style=\bfd]
+\setuphead[subsection][number=no,style=\bfc]
+\setuphead[subsubsection,subsubsubsection,subsubsubsubsection][number=no]
 \ksavrighttoleftnotes
 \definenote[ksavnoteA]
+\setupnote[ksavnoteA][split=tolerant]
 \definenote[ksavnoteB]
+\setupnote[ksavnoteB][split=tolerant]
 \definenote[ksavnoteC]
+\setupnote[ksavnoteC][split=tolerant]
 % ערוץ ביאור = series B
 % ערוץ שער = series C
 \starttext

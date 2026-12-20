@@ -74,6 +74,22 @@ fn printable_model_document() -> Document {
 }
 
 #[test]
+fn bidi_marks_are_dropped_before_the_tex_writers() {
+    let raw = "\u{200f}א\u{200e}\u{202b}ב\u{2067}ג";
+    assert_eq!(latex::text(raw), "אבג");
+    assert_eq!(ksav_engine::model::context::text(raw), "אבג");
+}
+
+#[test]
+fn latex_headings_are_set_above_the_body_size() {
+    let out = latex::emit(&model_document());
+    assert!(
+        out.contains("\\documentclass[12pt]{article}"),
+        "the class sets the heading sizes; 10pt made level 2 body-sized (#361)"
+    );
+}
+
+#[test]
 fn the_written_latex_is_the_golden_file() {
     let wanted = latex::emit(&model_document());
     let path = fixture("latex/model-document.tex");
@@ -980,7 +996,11 @@ fn old_job_dirs_are_pruned() {
 #[test]
 fn the_tex_cache_is_per_user_and_private() {
     let dir = tex::cache_dir();
-    assert!(dir.ends_with(Path::new("ksav").join("tex")), "cache path {}", dir.display());
+    assert!(
+        dir.ends_with(std::path::Path::new("ksav").join("tex")),
+        "cache path {}",
+        dir.display()
+    );
     assert!(
         !dir.starts_with(std::env::temp_dir()),
         "the TeX cache is per user, not the shared temp dir: {}",

@@ -171,8 +171,10 @@ fn setup(setup: &DocConfig, channels: &Channels) -> String {
     }
     // Headings are never numbered (#354); `numbering` is the page-number
     // setting, already reflected in the footer's height above.
+    p.push_str("\\setuphead[section][number=no,style=\\bfd]\n");
+    p.push_str("\\setuphead[subsection][number=no,style=\\bfc]\n");
     p.push_str(
-        "\\setuphead[section,subsection,subsubsection,subsubsubsection,subsubsubsubsection][number=no]\n",
+        "\\setuphead[subsubsection,subsubsubsection,subsubsubsubsection][number=no]\n",
     );
     if setup.hebrew_numbering {
         p.push_str(
@@ -195,6 +197,9 @@ fn setup(setup: &DocConfig, channels: &Channels) -> String {
     }
     for letter in channels.letters() {
         let _ = writeln!(p, "\\definenote[ksavnote{letter}]");
+        // A long note continues across the break instead of pinning a page's
+        // body to a few lines (#356).
+        let _ = writeln!(p, "\\setupnote[ksavnote{letter}][split=tolerant]");
         if setup.hebrew_numbering {
             let _ = writeln!(
                 p,
@@ -564,6 +569,9 @@ pub fn text(s: &str) -> String {
             '^' => out.push_str("\\letterhat{}"),
             '|' => out.push_str("\\letterbar{}"),
             '\u{a0}' => out.push('~'),
+            // Direction is set by the environment; an invisible bidi mark would
+            // print as a missing glyph in the bundled font (#355).
+            '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => {},
             _ => out.push(c),
         }
     }

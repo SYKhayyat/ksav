@@ -55,6 +55,23 @@ fn model_document() -> Document {
 }
 
 #[test]
+fn context_notes_split_and_headings_are_styled() {
+    let out = context::emit(&model_document());
+    assert!(
+        out.contains("\\setupnote[ksavnoteA][split=tolerant]"),
+        "notes must be allowed to continue across pages (#356)"
+    );
+    assert!(
+        out.contains("\\setuphead[section][number=no,style=\\bfd]"),
+        "level 1 headings need a bold style above the body (#356)"
+    );
+    assert!(
+        out.contains("\\setuphead[subsection][number=no,style=\\bfc]"),
+        "level 2 headings need a bold style above the body (#356)"
+    );
+}
+
+#[test]
 fn the_written_context_is_the_golden_file() {
     let wanted = context::emit(&model_document());
     let path = fixture("context/model-document.tex");

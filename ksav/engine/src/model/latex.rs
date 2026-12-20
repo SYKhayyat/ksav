@@ -112,7 +112,7 @@ fn body_text(body: &Flow, channels: &Channels, numbered: bool) -> String {
 
 fn preamble(setup: &DocConfig, channels: &Channels) -> String {
     let mut p = String::new();
-    let _ = writeln!(p, "\\documentclass{{article}}");
+    let _ = writeln!(p, "\\documentclass[12pt]{{article}}");
     // Page and type.
     let mut geometry = vec![];
     match (setup.page_width_cm, setup.page_height_cm) {
@@ -674,6 +674,9 @@ pub fn text(s: &str) -> String {
             }
             '-' if prev == Some('-') => out.push_str("{}-"),
             '\u{a0}' => out.push('~'),
+            // Babel already sets the direction; the font has no glyph for the
+            // invisible marks Org editors leave at the start of a note (#355).
+            '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => {},
             _ => out.push(c),
         }
         prev = Some(c);

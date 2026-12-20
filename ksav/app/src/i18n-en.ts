@@ -783,7 +783,6 @@ export const EN: Dict = {
   hideBlock: "Hide passage",
   hideBlockLede: "Everything between the marks stays in the file and never reaches the page.",
   fold: "Fold",
-  foldLede: "Collapse it while you write. The text prints in full, and the marks never reach the page.",
   foldLevels: "Fold by heading level",
   foldListDepths: "Fold lists by depth",
   foldListDepth: "Fold lists from depth {0}",

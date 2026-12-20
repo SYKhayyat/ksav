@@ -14,7 +14,10 @@ import {
   whose,
   commandGap,
   buildShortcutKeymap,
+  builtinKeymaps,
 } from "../.tmp-test/compartments.mjs";
+import { DEFAULT_KEYS, KEY_ALIASES } from "../.tmp-test/bindings.mjs";
+import { actionById } from "../.tmp-test/structure.mjs";
 import { COMMAND_SUPPORT } from "../.tmp-test/engine.gen.mjs";
 
 // The notebook's machinery — the audit's #161 move.
@@ -88,6 +91,25 @@ export async function run() {
   });
   const keys = buildShortcutKeymap();
   ok("the shortcut keymap builds to a list", Array.isArray(keys));
+  {
+    // #448: one gesture, one answer. The app's table owns undo/redo, and no
+    // CodeMirror built-in may run beside it on the same chord.
+    const owned = new Set();
+    for (const [id, k] of Object.entries(DEFAULT_KEYS)) {
+      // Structure keys are context fallbacks by design: they decline outside
+      // their structure so the ordinary Tab/Enter reaches CodeMirror.
+      if (actionById(id)) continue;
+      for (const c of Array.isArray(k) ? k : [k]) owned.add(c);
+      for (const c of KEY_ALIASES[id] ?? []) owned.add(c);
+    }
+    const built = builtinKeymaps().flatMap((b) => (b.key ? b.key.split(" ") : []));
+    const dup = [...new Set(built.filter((k) => owned.has(k)))];
+    check("no CodeMirror built-in keeps a key the app table owns (#448)", dup, []);
+    ok(
+      "…so undo and redo are answered in one place",
+      !built.includes("Mod-z") && !built.includes("Mod-y") && !built.includes("Mod-Shift-z"),
+    );
+  }
 
   // ------------------------------------------------------------ engine gaps
   {

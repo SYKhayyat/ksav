@@ -231,6 +231,97 @@ export async function run() {
     ok("the list came back", back.includes("#רשימה(") && back.includes("פריט[אלף]"));
   }
 
+  // ------------------------------------------- the round trip's own findings
+  //
+  // One block per issue that the corpus round-trip check found (#353, #364,
+  // #375, #376, #391, #392, #393, #394, #396, #406), each the smallest shape
+  // that shows it, so a reader does not have to run the corpus to see the fix.
+
+  // #376: a document's title is Org's `#+TITLE:`, and stays one.
+  {
+    const first = fromOrg("#+TITLE: כותרת\n\nגוף.\n").body;
+    check("a title imports as #שער", first.trim().split("\n")[0], "#שער[כותרת]");
+    check("…and exports as #+TITLE", toOrg(first).split("\n")[0], "#+TITLE: כותרת");
+    check("…and comes back a title", fromOrg(toOrg(first)).body, first);
+  }
+
+  // #353: a note cited inside a definition is a note inside that note.
+  {
+    const r = fromOrg("x[fn:1]\n\n[fn:1] a[fn:2]\n[fn:2] b\n");
+    check("a cite inside a definition becomes a nested note", r.body.trim(), "x#הערה[a#הערה[b]]");
+    notOk("no literal [fn: is left", r.body.includes("[fn:"));
+    const cyc = fromOrg("x[fn:1]\n\n[fn:1] a[fn:2]\n[fn:2] b[fn:1]\n");
+    ok("a cycle is named in the report", cyc.dropped.includes("footnote references that cite each other"));
+    ok("…and the document keeps its words", cyc.body.includes("x") && cyc.body.includes("b"));
+  }
+
+  // #364: a definition keeps every line it runs through.
+  {
+    const r = fromOrg("טקסט[fn:1].\n\n[fn:1] שורה ראשונה.\nשורה שנייה.\n");
+    check("a two-line definition is one note", r.body.trim(), "טקסט#הערה[שורה ראשונה. שורה שנייה.].");
+    const listy = fromOrg("x[fn:1]\n\n[fn:1] פתיחה.\n+ פריט א\n+ פריט ב\n\nסוף.\n");
+    const notes = listy.body.match(/#הערה\[[\s\S]*\]/u)?.[0] ?? "";
+    ok("a list inside a definition stays in the note", notes.includes("#רשימה(") && notes.includes("פריט[פריט א]"));
+    ok("and so does the paragraph after it", notes.includes("סוף."));
+    notOk("nothing of the definition stands in the body", listy.body.replace(notes, "").includes("פריט"));
+  }
+
+  // #375 / #393: an escape is the writer's bracket or hash, not Org syntax, and
+  // it neither becomes a formula nor doubles on the next trip.
+  {
+    const first = fromOrg("טקסט [ סוגר ] עוד\n").body;
+    check("a bracket imports escaped", first, "טקסט \\[ סוגר \\] עוד\n");
+    const org = toOrg(first);
+    check("…and exports as the character itself", org.trim(), "טקסט [ סוגר ] עוד");
+    check("…and comes back the same", fromOrg(org).body, first);
+    const esc = "א \\#353 ב";
+    check("ksav's own escapes survive a round trip once", fromOrg(toOrg(esc)).body.trim(), esc);
+    check("…and settle: a second trip changes nothing", fromOrg(toOrg(fromOrg(toOrg(esc)).body)).body, fromOrg(toOrg(esc)).body);
+  }
+
+  // #394: a formula stays where it was written, in its sentence and in its note.
+  {
+    const inline = toOrg('מק’ ש#נוסחה("אם אין")ק’ איך');
+    notOk("a formula in a sentence takes no paragraph of its own", inline.includes("\n\n"));
+    const inNote = fromOrg(toOrg('גורמים#הערה[ארבע איסורים. #נוסחה("א")] השבת')).body;
+    ok("a formula in a note stays in the note", /#הערה\[[^\]]*#נוסחה\("א"\)[^\]]*\]/u.test(inNote));
+  }
+
+  // #391: a note at the start of a paragraph is not a definition to Org.
+  {
+    const out = toOrg("#הערה[שלום] עולם ומלואו.");
+    ok("a paragraph that opens with a note writes no definition marker", !/^\[fn:\d+\]/mu.test(out));
+    check("…and re-imports as the same paragraph", fromOrg(out).body.trim(), "#הערה[שלום] עולם ומלואו.");
+  }
+
+  // #392: `\\\\` at the end of a line is Org's forced break, not two
+  // backslashes the writer typed.
+  {
+    const r = fromOrg("הכתובת:\\\\\nרחוב 12\\\\\nירושלים\n");
+    ok("a forced break becomes a break", r.body.includes("#מעבר_שורה"));
+    notOk("…and no backslash is printed", r.body.includes("\\\\"));
+    check("…in one paragraph", r.body.trim().split("\n\n").length, 1);
+    ok("…and exports as the break again", toOrg(r.body).includes("\\\\\nרחוב 12"));
+  }
+
+  // #396: the inline spellings of a note, and a heading's priority cookie.
+  {
+    const plain = fromOrg("אמר רבא[fn:1] כך.\n\n[fn:1] עיין שם.\n").body;
+    check("a named inline note imports as a note", fromOrg("אמר רבא[fn:rava: עיין שם.] כך.\n").body, plain);
+    check("…and so does an anonymous inline note, without its space", fromOrg("אמר רבא[fn:: עיין שם.] כך.\n").body, plain);
+    check("a priority cookie is dropped from a heading", fromOrg("* [#A] פרק א\nטקסט.\n").body, fromOrg("* פרק א\nטקסט.\n").body);
+  }
+
+  // #406: a slash or a star inside a word is a character, not emphasis.
+  {
+    const r = fromOrg("1/8000s On/Off **bold** والنتيجة\n").body;
+    notOk("a slash inside a word opens no italic", r.includes("#נטוי["));
+    notOk("a doubled star is not read as bold", r.includes("#הדגשה["));
+    ok("the words are kept", r.includes("1/8000s") && r.includes("On/Off"));
+    const real = fromOrg("יש *כאן* מילה\n").body;
+    ok("real emphasis still converts", real.includes("#הדגשה[כאן]"));
+  }
+
   // ------------------------------------------------- no dialect leaks Ksav markup
   //
   // The contract `interchange.ts` states and could not check while there was one

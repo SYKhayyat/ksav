@@ -118,19 +118,23 @@ const MODEL = [
 /**
  * Format conversion in TypeScript: the model's answer, written in the view.
  *
- * Measured 15 December 2026 as code lines — no comments, no blanks. The cap is
- * not a claim that 882 is right; it is the line a new dialect has to stop at and
- * argue with, and all four belong in the engine (#368).
+ * Measured as code lines — no comments, no blanks; 15 December 2026, and raised
+ * once, on 18 December, for the Org round-trip fixes (#353, #364, #374, #375,
+ * #376, #391–#396, #406): the importer reads a definition whole, resolves a
+ * citation inside one, and the exporter has to unescape, write a title and keep
+ * a note off column 0. The cap is not a claim that the number is right; it is
+ * the line a new dialect has to stop at and argue with, and all four belong in
+ * the engine (#368).
  */
 const CONVERTERS = [
-  { file: "interchange", lines: 224, issue: 368, why: "what each construct is, and the walk between the model and a dialect" },
-  { file: "org", lines: 257, issue: 368, why: "Org mode in and out" },
+  { file: "interchange", lines: 234, issue: 368, why: "what each construct is, and the walk between the model and a dialect" },
+  { file: "org", lines: 425, issue: 368, why: "Org mode in and out" },
   { file: "docx", lines: 327, issue: 368, why: "a Word document in: the zip, `word/document.xml`, runs, tables, notes" },
   { file: "markdown", lines: 74, issue: 368, why: "the Markdown and plain-text dialects out" },
 ];
 
 /** The four together, as measured. It may fall, and lowering it is part of the commit. */
-const CONVERTER_LINES = 882;
+const CONVERTER_LINES = 1060;
 
 /** A line that carries code: not blank, not a comment. Used only by the converters. */
 const codeLines = (body) =>

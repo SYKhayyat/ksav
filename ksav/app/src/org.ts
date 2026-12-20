@@ -82,7 +82,6 @@ export const ORG: Dialect = {
   heading: (level, text) => `\n\n${"*".repeat(Math.max(level, 1))} ${text}\n\n`,
   emphasis: (kind, text) => WRAP[kind] + text + WRAP[kind],
   listItem: (i, kind, text) => (kind === "number" ? `${i}. ` : "- ") + text + "\n",
-  note: (text, collect) => `[fn:${collect(text)}]`,
   notes: (all) => "\n\n" + all.map((n, k) => `[fn:${k + 1}] ${n}`).join("\n") + "\n",
   /**
    * An Org table, with a rule under the head only if there was a head.
@@ -108,7 +107,23 @@ export const ORG: Dialect = {
       : `\n\n#+begin_quote\n${second}\n#+end_quote\n\n${first}\n`,
   // `\[…\]` and `$…$` are Org's LaTeX fragments, which is what its exporters and
   // its own preview both read.
-  formula: (math, display) => (display ? `\n\n\\[${math}\\]\n\n` : `$${math}$`),
+  //
+  // A display formula keeps its paragraph to itself only when it already stood
+  // in one. Writing `\n\n\[…\]\n\n` unconditionally split the sentence it was
+  // written in and pulled it out of the note it was written in (#394): the
+  // importer reads `\[…\]` in running text as an inline formula, so the export
+  // has nothing to gain by moving it.
+  formula: (math, display) => (display ? `\\[${math}\\]` : `$${math}$`),
+  // A document's title has a spelling of its own in Org, and writing it as a
+  // level-1 heading lost it: `#+TITLE:` came back `#כותרת1` (#376).
+  title: (level, text) => (level <= 1 ? `\n\n#+TITLE: ${text}\n\n` : `\n\n#+SUBTITLE: ${text}\n\n`),
+  /**
+   * `[fn:1]` is a definition in Org when it starts a line, and nothing in the
+   * syntax tells the two apart — a paragraph that opens with a note exported
+   * its marker at column 0 and re-imported as a second definition (#391).
+   * The inline form says the same thing anywhere.
+   */
+  note: (text, collect, atLineStart) => (atLineStart ? `[fn::${text}]` : `[fn:${collect(text)}]`),
   image: (name) => `[[file:${name}]]`,
   xref: () => "(§)",
 };
@@ -129,18 +144,44 @@ export function toOrg(source: string): string {
 
 // ---------------------------------------------------------------- coming in
 
+/**
+ * One inline markup pattern.
+ *
+ * Two rules, both Org's own: the delimiters hug their content (no space just
+ * inside them), and they stand on a border — start of line or whitespace or an
+ * opening bracket before, end of line or whitespace or punctuation after. The
+ * hug was here from the first version and the border was not, so `1/8000s`,
+ * `On/Off` and `M/S` each opened an italic that closed somewhere later in the
+ * paragraph (#406). A slash inside a word is a slash, not a marker.
+ */
+function inlinePattern(delim: string, hebrewBorder = false): RegExp {
+  const d = delim.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // Start of line, whitespace, or an opening bracket before; end of line,
+  // whitespace, or punctuation after. Escaped the short way: the `u` flag
+  // rejects an identity escape like `\'`.
+  //
+  // `/` also takes a Hebrew letter as a border, and only `/`. Org's own sets do
+  // not hold a letter, but in a sefer a prefix letter (`ו`, `ה`, `ב`) glued to
+  // an italic word is ordinary: `ו/נטוי/` is how this application exports
+  // `ו#נטוי[נטוי]`, and reading it back as prose broke the round trip. The same
+  // leniency for `*` made `/*א*/` and `/*ב*/` pair across a comma — a star
+  // after a letter is too common to open an emphasis on.
+  const hebrew = hebrewBorder ? "\\u05d0-\\u05ea" : "";
+  const before = `(^|[\\s\\-({'"${hebrew}])`;
+  const after = `(?=$|[\\s\\-.,;:!?'")\\]}\\]${hebrew}])`;
+  return new RegExp(`${before}${d}([^\\s${d}](?:[^${d}]*[^\\s${d}])?)${d}${after}`, "gu");
+}
+
 /** Inline markup, resolved after the block structure is known. */
 const INLINE: [RegExp, string][] = [
   // Order matters only in that `=verbatim=` and `~code~` must be taken before
-  // anything can be found inside them; each pattern requires the delimiters to
-  // hug their content, which is Org's own rule and what keeps `a * b` from
-  // being read as an unterminated bold.
-  [/=([^\s=](?:[^=]*[^\s=])?)=/g, "קוד"],
-  [/~([^\s~](?:[^~]*[^\s~])?)~/g, "קוד"],
-  [/\*([^\s*](?:[^*]*[^\s*])?)\*/g, "הדגשה"],
-  [/\/([^\s/](?:[^/]*[^\s/])?)\//g, "נטוי"],
-  [/\+([^\s+](?:[^+]*[^\s+])?)\+/g, "קו_חוצה"],
-  [/_([^\s_](?:[^_]*[^\s_])?)_/g, "קו_תחתון"],
+  // anything can be found inside them.
+  [inlinePattern("="), "קוד"],
+  [inlinePattern("~"), "קוד"],
+  [inlinePattern("*"), "הדגשה"],
+  [inlinePattern("/", true), "נטוי"],
+  [inlinePattern("+"), "קו_חוצה"],
+  [inlinePattern("_"), "קו_תחתון"],
 ];
 
 /**
@@ -160,44 +201,196 @@ const INLINE: [RegExp, string][] = [
 const M = "\u0000";
 const markup = (s: string) => M + s + M;
 
+/** What a run of Org text needs to know about the document it is part of. */
+interface FootnoteContext {
+  /** Every definition by label, as the lines it was written in. */
+  footnotes: Map<string, string[]>;
+  dropped: Set<string>;
+  /** The labels a citation actually reached. */
+  cited: Set<string>;
+  /** The definitions being expanded right now, so a cycle can be named. */
+  resolving: Set<string>;
+}
+
+/**
+ * The finished text of a raw conversion: the marked parts go in as they stand
+ * and everything between them is escaped for Typst markup.
+ *
+ * This runs **once**, at whatever level is going to print. A nested note is
+ * converted raw and spliced into its parent, whose own escape pass then treats
+ * the whole note — markers and all — as one balanced thing. Escaping the inner
+ * note on its own escaped its command name a second time (#353).
+ */
+function escape(raw: string): string {
+  return raw
+    .split(M)
+    .map((part, i) => (i % 2 === 1 ? part : typstContent(part)))
+    .join("");
+}
+
+/** A paragraph's lines, raw: forced breaks, markup markers, no escaping yet. */
+function paragraphToKsav(lines: string[], ctx: FootnoteContext): string {
+  let out = "";
+  let afterBreak = false;
+  for (const raw of lines) {
+    const line = raw.trimEnd();
+    // `\\` at the end of a line is Org's forced break (#392). Reading it as
+    // prose escaped both backslashes, printed them, and ended the paragraph.
+    const forced = line.endsWith("\\\\");
+    const text = forced ? line.slice(0, -2) : line;
+    const piece = rawKsav(text, ctx) + (forced ? markup("#מעבר_שורה") : "");
+    if (out === "") out = piece;
+    // A soft newline in Org prints as a space. After a forced break it is the
+    // break's own end — the command needs a separator before the next letter,
+    // and a space there would print one.
+    else out += (afterBreak ? "\n" : " ") + piece;
+    afterBreak = forced;
+  }
+  return out;
+}
+
+/**
+ * A footnote definition's lines as the body of a `#הערה[…]` (#364, #353).
+ *
+ * A definition is not one line: it runs to the next definition, the next
+ * heading, or two blank lines, and what is inside it is read with the same
+ * rules as the document's own body — paragraphs, `+` lists, emphasis, and a
+ * citation of another note, which becomes a note inside this one.
+ */
+function definitionBody(lines: string[], ctx: FootnoteContext): string {
+  const blocks: string[] = [];
+  let para: string[] = [];
+  let items: string[] = [];
+  let ordered = false;
+  const flushPara = () => {
+    if (!para.length) return;
+    blocks.push(paragraphToKsav(para, ctx));
+    para = [];
+  };
+  const flushList = () => {
+    if (!items.length) return;
+    const command = ordered ? "ממוספרת" : "רשימה";
+    // The call's own punctuation is markup; only the items are the writer's
+    // words, and they carry their own markers already.
+    blocks.push(
+      markup(`#${command}(\n`) +
+        items.map((i) => "  " + markup("פריט[") + i + markup("],")).join("\n") +
+        "\n" +
+        markup(")"),
+    );
+    items = [];
+    ordered = false;
+  };
+  for (const raw of lines) {
+    const line = raw.trimEnd();
+    if (!line.trim()) {
+      flushPara();
+      flushList();
+      continue;
+    }
+    const item = /^(\s*)(?:([-+*])|(\d+)[.)])\s+(.*)$/.exec(line);
+    if (item && (item[3] || item[2] !== "*" || item[1].length > 0)) {
+      flushPara();
+      ordered = !!item[3];
+      items.push(rawKsav(item[4], ctx));
+      continue;
+    }
+    flushList();
+    para.push(line);
+  }
+  flushPara();
+  flushList();
+  return blocks.join("\n\n");
+}
+
+/** One note as Ksav markup: `#הערה[…]` around its converted body. */
+const noteOf = (body: string) => `${markup("#הערה[")}${body}${markup("]")}`;
+
+/** The note an inline `[fn::…]` or `[fn:name: …]` carries, where it stands. */
+function inlineNote(text: string, ctx: FootnoteContext): string {
+  return noteOf(rawKsav(text.trim(), ctx));
+}
+
+/** The note a `[fn:label]` points at, or the reason there is none. */
+function referencedNote(label: string, ctx: FootnoteContext): string {
+  // A cycle (`fn:1` cites `fn:2` cites `fn:1`) has nowhere to stop, so it is
+  // cut and named rather than followed until the stack runs out.
+  if (ctx.resolving.has(label)) {
+    ctx.dropped.add("footnote references that cite each other");
+    return "";
+  }
+  const lines = ctx.footnotes.get(label);
+  if (lines == null) {
+    // A reference with no definition: Org allows it and prints the label.
+    // Dropping it silently would take away a sentence's only sign that
+    // something was meant to be said here.
+    ctx.dropped.add("footnote references with no definition");
+    return "";
+  }
+  // Remember that this definition was *used*, so the ones that were not can
+  // be answered for at the end of the document (see `fromOrg`).
+  ctx.cited.add(label);
+  ctx.resolving.add(label);
+  const body = definitionBody(lines, ctx);
+  ctx.resolving.delete(label);
+  return noteOf(body);
+}
+
+/**
+ * The three shapes of `[fn:…]`, matched at the bracket. A note's text may hold
+ * brackets of its own (`[fn:: ראה [שם]]`), which the first version's `[^\]]+`
+ * cut in half; one level of nesting is what that costs instead of a second
+ * bracket-depth walker, which `spans.ts` owns.
+ */
+const ANON_INLINE = /\[fn::((?:[^[\]]|\[[^[\]]*\])*)\]/uy;
+const NAMED_INLINE = /\[fn:([^\]:\s][^\]:]*):\s*((?:[^[\]]|\[[^[\]]*\])*)\]/uy;
+const LABEL_REF = /\[fn:([^\]:]+)\]/uy;
+
+/**
+ * Every `[fn:…]` in a line, resolved: an inline note stays where it stands, a
+ * labelled citation becomes the note it names.
+ */
+function resolveFootnotes(line: string, ctx: FootnoteContext): string {
+  let out = "";
+  let i = 0;
+  for (let at = line.indexOf("[fn:", i); at >= 0; at = line.indexOf("[fn:", i)) {
+    out += line.slice(i, at);
+    let m: RegExpExecArray | null;
+    ANON_INLINE.lastIndex = at;
+    if ((m = ANON_INLINE.exec(line))) {
+      out += inlineNote(m[1], ctx);
+      i = at + m[0].length;
+      continue;
+    }
+    NAMED_INLINE.lastIndex = at;
+    if ((m = NAMED_INLINE.exec(line))) {
+      out += inlineNote(m[2], ctx);
+      i = at + m[0].length;
+      continue;
+    }
+    LABEL_REF.lastIndex = at;
+    if ((m = LABEL_REF.exec(line))) {
+      out += referencedNote(m[1].trim(), ctx);
+      i = at + m[0].length;
+      continue;
+    }
+    // An unclosed `[fn:` is not markup; it is prose, and is escaped as such.
+    out += line.slice(at, at + 4);
+    i = at + 4;
+  }
+  out += line.slice(i);
+  return out;
+}
+
 /**
  * One run of Org text as Ksav markup, footnotes and all.
  *
- * Ordered, and the order is the argument: footnote *bodies* are spliced in
- * before the inline passes run, so a note containing `*bold*` gets its bold —
- * splicing them afterwards was the first version and it produced notes whose
- * text was neither converted nor escaped.
- *
- * The emphasis rules are approximate, deliberately. Org's real ones turn on the
- * characters either side of the delimiters and on a five-line variable nobody
- * has ever set; reimplementing that would be a parser for a dialect of a
- * dialect. What is here takes the common case and refuses the ambiguous one,
- * which is why each pattern insists on a non-space at both ends.
+ * Ordered, and the order is the argument: footnotes are resolved first, before
+ * the inline passes run, so a note containing `*bold*` gets its bold — and a
+ * citation inside a definition is resolved when the definition is expanded.
  */
-function textToKsav(
-  line: string,
-  footnotes: Map<string, string>,
-  dropped: Set<string>,
-  cited: Set<string>,
-): string {
-  // Footnotes first, and unmarked in the middle, so the body travels through
-  // every pass below exactly as the sentence around it does.
-  let out = line
-    .replace(/\[fn::([^\]]+)\]/g, (_m, t: string) => `${markup("#הערה[")}${t}${markup("]")}`)
-    .replace(/\[fn:([^\]:]+)\]/g, (_m, label: string) => {
-      const body = footnotes.get(label);
-      if (body == null) {
-        // A reference with no definition: Org allows it and prints the label.
-        // Dropping it silently would take away a sentence's only sign that
-        // something was meant to be said here.
-        dropped.add("footnote references with no definition");
-        return "";
-      }
-      // Remember that this definition was *used*, so the ones that were not can
-      // be answered for at the end of the document (see `fromOrg`).
-      cited.add(label);
-      return `${markup("#הערה[")}${body}${markup("]")}`;
-    });
+function rawKsav(line: string, ctx: FootnoteContext): string {
+  let out = resolveFootnotes(line, ctx);
 
   // Links next: their `[[…][…]]` brackets would otherwise be escaped.
   out = out.replace(/\[\[([^\]]+)\](?:\[([^\]]*)\])?\]/g, (_m, target: string, label?: string) => {
@@ -206,7 +399,7 @@ function textToKsav(
     }
     // Ksav has no hyperlink command, so a link becomes what it said. Losing the
     // address is real and is reported; losing the sentence would not be.
-    dropped.add("links");
+    ctx.dropped.add("links");
     return label ?? target;
   });
 
@@ -218,14 +411,15 @@ function textToKsav(
       markup(`#נוסחה_בשורה("${m1.trim().replace(/["\\]/g, "\\$&")}")`));
 
   for (const [re, command] of INLINE) {
-    out = out.replace(re, (_m, inner: string) => `${markup(`#${command}[`)}${inner}${markup("]")}`);
+    out = out.replace(re, (_m, pre: string, inner: string) =>
+      `${pre}${markup(`#${command}[`)}${inner}${markup("]")}`);
   }
 
-  return out
-    .split(M)
-    .map((part, i) => (i % 2 === 1 ? part : typstContent(part)))
-    .join("");
+  return out;
 }
+
+/** One line of Org prose as finished Ksav. */
+const textToKsav = (line: string, ctx: FootnoteContext): string => escape(rawKsav(line, ctx));
 
 /** A `#+begin_x` … `#+end_x` block, once its lines are in hand. */
 function blockToKsav(
@@ -248,6 +442,19 @@ function blockToKsav(
   return body.join("\n");
 }
 
+/** Does the block that starts after `at` (skipping blank lines) cite `label`? */
+function nonBlankBlockCites(lines: string[], at: number, label: string): boolean {
+  const cite = new RegExp(`\\[fn:${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[\\]:]`);
+  let k = at;
+  while (k < lines.length && !lines[k].trim()) k++;
+  for (; k < lines.length; k++) {
+    const l = lines[k];
+    if (!l.trim()) return false;
+    if (cite.test(l)) return true;
+  }
+  return false;
+}
+
 /**
  * Read an Org file into Ksav markup.
  *
@@ -266,14 +473,48 @@ export function fromOrg(text: string): ImportResult {
   // Before anything else, because Org lets a note be *referenced* pages above
   // where it is defined — the reference is a label, not a position — and a
   // one-pass reader would resolve the early ones to nothing.
-  const footnotes = new Map<string, string>();
-  /** The labels a citation actually reached. */
-  const cited = new Set<string>();
-  for (const line of lines) {
-    const m = /^\[fn:([^\]:]+)\]\s*(.*)$/.exec(line);
-    if (m) footnotes.set(m[1], m[2]);
+  //
+  // A definition keeps **every** line it runs through, which is the rule the
+  // round-trip check reads off the Org file (see `readOrg` in
+  // `test/rules/roundtrip.mjs`): it runs until the next definition, the next
+  // heading, or two consecutive blank lines — Org's own boundary, measured
+  // against Emacs. Reading only the first line put the rest in the body (#364).
+  const footnotes = new Map<string, string[]>();
+  /** Where each definition starts and where its lines stop, for the main loop. */
+  const definitionEnd = new Map<number, number>();
+  const ctx: FootnoteContext = { footnotes, dropped, cited: new Set(), resolving: new Set() };
+  const DEF_LINE = /^\[fn:([^\]:]+)\]\s*(.*)$/;
+  const HEADING_LINE = /^(\*+)\s+(.*)$/;
+  for (let i = 0; i < lines.length; i++) {
+    const m = DEF_LINE.exec(lines[i]);
+    if (!m) continue;
+    const body = [m[2]];
+    let blanks = 0;
+    let j = i + 1;
+    for (; j < lines.length; j++) {
+      const l = lines[j];
+      if (DEF_LINE.test(l) || HEADING_LINE.test(l)) break;
+      if (!l.trim()) {
+        // The block after a single blank line is body text when it cites this
+        // very note: a definition cannot contain its own citation, so the
+        // paragraph is where the note is used and the definition stops here
+        // (`[fn:1] text` / blank / `x[fn:1]` — the spelling test's
+        // "definition before the citation").
+        if (nonBlankBlockCites(lines, j, m[1])) break;
+        if (++blanks === 2) break;
+        body.push("");
+        continue;
+      }
+      blanks = 0;
+      body.push(l);
+    }
+    footnotes.set(m[1], body);
+    definitionEnd.set(i, j);
+    i = j - 1;
   }
-  const say = (line: string) => textToKsav(line, footnotes, dropped, cited);
+  const say = (line: string) => textToKsav(line, ctx);
+  /** The labels a citation actually reached. */
+  const cited = ctx.cited;
 
   let list: { items: string[]; ordered: boolean; indent: number } =
     { items: [], ordered: false, indent: 0 };
@@ -299,7 +540,18 @@ export function fromOrg(text: string): ImportResult {
     table = { rows: [], header: false };
   };
 
+  // Consecutive prose lines are one paragraph: Org wraps a paragraph over as
+  // many lines as it likes, and pushing each line to `out` made every one of
+  // them a paragraph of its own.
+  let para: string[] = [];
+  const flushPara = () => {
+    if (!para.length) return;
+    out.push(escape(paragraphToKsav(para, ctx)));
+    para = [];
+  };
+
   const flush = () => {
+    flushPara();
     flushList();
     flushTable();
   };
@@ -335,10 +587,13 @@ export function fromOrg(text: string): ImportResult {
       continue;
     }
 
-    // A footnote *definition* line. Already collected above; it must not also
-    // arrive as a paragraph.
-    if (/^\[fn:([^\]:]+)\]/.test(line)) {
+    // A footnote *definition*, taken whole: its own line and every
+    // continuation line the gather pass gave it. Already collected; none of it
+    // may also arrive as a paragraph (#364).
+    const defStop = definitionEnd.get(i);
+    if (defStop != null) {
       flush();
+      i = defStop - 1;
       continue;
     }
 
@@ -382,6 +637,13 @@ export function fromOrg(text: string): ImportResult {
         dropped.add("TODO keywords");
         text = text.slice(todo[0].length);
       }
+      // A priority cookie (`[#A]`) is Emacs bookkeeping like the TODO keyword,
+      // and it stayed in the heading's text and printed (#396).
+      const priority = /^\[#([A-Za-z0-9])\]\s+/.exec(text);
+      if (priority) {
+        dropped.add("heading priorities");
+        text = text.slice(priority[0].length);
+      }
       const tags = /\s+(:[\w@#%:]+:)\s*$/.exec(text);
       if (tags) {
         dropped.add("heading tags");
@@ -398,6 +660,7 @@ export function fromOrg(text: string): ImportResult {
     // A table row, or the rule under its head.
     const row = /^\s*\|(.*)\|\s*$/.exec(line);
     if (row) {
+      flushPara();
       flushList();
       if (/^[\s|+-]*$/.test(row[1])) {
         // The rule. It says the rows above it were the head — which is exactly
@@ -420,6 +683,7 @@ export function fromOrg(text: string): ImportResult {
     // indented it is an ordinary bullet. Refusing indented `*` outright — which
     // the first version did — silently deleted every starred sub-list.
     if (item && (item[3] || item[2] !== "*" || item[1].length > 0)) {
+      flushPara();
       flushTable();
       const ordered = !!item[3];
       // A numbered list following a bulleted one is a different list.
@@ -454,8 +718,10 @@ export function fromOrg(text: string): ImportResult {
       continue;
     }
 
-    flush();
-    out.push(say(line));
+    // Prose: gathered into the paragraph it belongs to, not pushed as one.
+    flushList();
+    flushTable();
+    para.push(line);
   }
   flush();
 
@@ -474,7 +740,10 @@ export function fromOrg(text: string): ImportResult {
   // because nothing was dropped — the words are here, and a document whose last
   // page carries an uncited note is honest about what the file held.
   for (const label of footnotes.keys()) {
-    if (!cited.has(label)) out.push(`#הערה[${footnotes.get(label) ?? ""}]`);
+    if (cited.has(label)) continue;
+    ctx.resolving.add(label);
+    out.push(escape(noteOf(definitionBody(footnotes.get(label) ?? [], ctx))));
+    ctx.resolving.delete(label);
   }
 
   flush();

@@ -124,8 +124,14 @@ export const words = (s) =>
  * asks about the title rather than by every comparison of the text.
  */
 export function titleOf(body) {
-  const m = /^\s*#(שער|כותרת1)\[([^\]]*)\]/u.exec(body);
-  return m ? { command: m[1], words: words(m[2]) } : null;
+  // `#שער` alone, and only at the top. It used to take `#כותרת1` too, because
+  // a title came back as a level-1 heading (#376) — so any document whose
+  // first heading happened to be level 1 (photography2, sikkum-basar-chalav,
+  // biurim-tos) was read as having a title, and the heading rule dropped that
+  // heading from the "after" side to avoid counting #376 twice. With the title
+  // settling as `#שער`, a level-1 heading is a heading.
+  const m = /^\s*#שער\[(.*)\]\s*$/mu.exec(body);
+  return m ? { command: "שער", words: words(m[1]) } : null;
 }
 
 /**
@@ -153,8 +159,11 @@ export function noteSpans(body) {
   const open = "#הערה[";
   for (let i = body.indexOf(open); i >= 0; i = body.indexOf(open, i + open.length)) {
     let depth = 0;
-    // One entry per open paren: is it a call's (`#name(`)? Only there is a
-    // `"` a string — a paren in prose, `(כן כ' רש"י)`, holds an abbreviation.
+    // One entry per open paren: is it a call's (`#name(`), and at what bracket
+    // depth was it opened? A `"` is a string only *directly* inside a call's
+    // argument list — `#נוסחה("[x]")`. Inside a content body the same quote is
+    // prose: `ת"ק` inside a list item is an abbreviation, and reading it as a
+    // string swallowed the rest of the note (measured on #353's fn:77).
     const parens = [];
     let quoted = false;
     for (let j = i + open.length - 1; j < body.length; j++) {
@@ -163,9 +172,10 @@ export function noteSpans(body) {
         j++;
         continue;
       }
-      if (c === "(" && !quoted) parens.push(/#[\p{L}\p{N}_]+$/u.test(body.slice(Math.max(0, j - 40), j)));
+      const inArgs = parens.some((p) => p.call && p.at === depth);
+      if (c === "(" && !quoted) parens.push({ call: /#[\p{L}\p{N}_]+$/u.test(body.slice(Math.max(0, j - 40), j)), at: depth });
       else if (c === ")" && !quoted) parens.pop();
-      else if (c === '"' && parens.includes(true)) quoted = !quoted;
+      else if (c === '"' && inArgs) quoted = !quoted;
       else if (!quoted && c === "[") depth++;
       else if (!quoted && c === "]" && --depth === 0) {
         spans.push({ start: i, end: j + 1 });
@@ -186,6 +196,11 @@ export function outsideNotes(body) {
   let out = "";
   let at = 0;
   for (const s of noteSpans(body)) {
+    // A note inside a note is already inside a span this loop has removed:
+    // `noteSpans` reports it too (it scans from every `#הערה[`), and letting it
+    // set `at` back to its own closer put the outer note's tail back into the
+    // "outside" text.
+    if (s.start < at) continue;
     out += body.slice(at, s.start) + " ";
     at = s.end;
   }
@@ -219,12 +234,20 @@ const RULES = [
     name: "no line of a footnote definition stands outside a note",
     test: (org, first) => {
       const outside = outsideNotes(first.body);
+      // A line that is in *some* note is where it belongs, even when the same
+      // words also stand elsewhere in the document: `יש לדון למה:` is a phrase
+      // a sefer uses on every page, and a probe that only looked at the outside
+      // text reported def 217 of biurim-tos for words printed inside its own
+      // note. A leaked line is still absent from every note.
+      const inside = words(notesOf(first.body).join("\n"));
       const lost = [];
       for (const d of org.definitions) {
         for (const line of d.body.split("\n")) {
-          const w = words(line).replace(/^[+\-]\s*/u, "");
+          // A citation in a definition is a note now, not the writer's words.
+          const w = words(line.replace(/\[fn:[^\]]*\]/gu, " ")).replace(/^[+\-]\s*/u, "");
           if (w.length < 12) continue;
-          if (outside.includes(w.slice(0, 30))) lost.push(`${d.label}: ${w.slice(0, 40)}`);
+          const probe = w.slice(0, 30);
+          if (outside.includes(probe) && !inside.includes(probe)) lost.push(`${d.label}: ${w.slice(0, 40)}`);
         }
       }
       return { ok: lost.length === 0, detail: lost.length ? `${lost.length} line(s), e.g. ${lost.slice(0, 3).join(" · ")}` : "" };
@@ -239,8 +262,15 @@ const RULES = [
     test: (org, first) => {
       const inside = words(notesOf(first.body).join("\n"));
       const lost = org.definitions.filter((d) => {
-        const w = words(d.body.split("\n")[0]).slice(0, 30);
-        return w.length > 4 && !inside.includes(w);
+        // Every run of the first line's own words, between its citations: a
+        // `[fn:N]` inside the definition becomes a nested note, so its label is
+        // not part of the words a note holds, and its text splits the line.
+        const runs = d.body
+          .split("\n")[0]
+          .split(/\[fn:[^\]]*\]/u)
+          .map((s) => words(s))
+          .filter((w) => w.length > 4);
+        return runs.length > 0 && !runs.some((w) => inside.includes(w.slice(0, 30)));
       });
       return { ok: lost.length === 0, detail: `${lost.length} of ${org.definitions.length} definition(s) lost, e.g. ${lost.slice(0, 2).map((d) => d.label).join(", ")}` };
     },
@@ -299,7 +329,17 @@ const RULES = [
       // both sides; and a title that came back as a level-1 heading is the
       // title rule's, so that heading is dropped here rather than counted
       // twice.
-      const heading = (h) => words(h.text.replace(/\[fn:[^\]]*\]/gu, " "));
+      // A citation in a heading is a note (its marker leaves both sides), and
+      // the Emacs-only decorations the importer drops by design — a TODO
+      // keyword, a `[#A]` cookie, `:tags:` — are not words of the heading.
+      const heading = (h) =>
+        words(
+          h.text
+            .replace(/\[fn:[^\]]*\]/gu, " ")
+            .replace(/^(TODO|DONE|NEXT|WAITING|CANCELLED)\s+/u, "")
+            .replace(/^\[#[A-Za-z0-9]\]\s+/u, "")
+            .replace(/\s+(:[\w@#%:]+:)\s*$/u, ""),
+        );
       const title = titleOf(first.body)?.words;
       const after = readOrg(toOrgFn(second.body)).headings.filter((h) => !(title && h.level === 1 && heading(h) === title));
       const want = org.headings.map((h) => `${h.level}:${heading(h)}`).join(" | ");

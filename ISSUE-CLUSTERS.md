@@ -275,7 +275,7 @@ that the owner has to rule on, so nothing in it is fixed from a worker session.
 - #251 Layers: make bindings.ts and the ribbon placements contributions to layers
 - #253 ksav-lang: the reveal-on-touch machinery is dead now that prose is writer-only
 - #273 A `printed` box mode: the engine's own PDF beside the Typst preview
-- #362 85 commands have no key, and none is marked as deliberately keyless
+- #362 most of the registry has no key, and none is marked as deliberately keyless
 - #363 Header chips, the heading context bar, the tab strip and the mode line carry no command id
 - #368 the model is in the view: ~18,700 lines of TypeScript read the grammar and answer for it — a ratchet
 - #442 The core answers 3 of 14 document questions: 7 have no service, 2 are decided by compile and thrown away, and the view answers them itself

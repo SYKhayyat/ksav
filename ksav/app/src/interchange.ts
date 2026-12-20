@@ -30,7 +30,7 @@
 // reaches the output.**
 
 import { resolveDeferred } from "./deferred";
-import { STRUCTURAL_CHILDREN, withAliases } from "./engine.gen";
+import { MARKUP_ESCAPES, STRUCTURAL_CHILDREN, withAliases } from "./engine.gen";
 import { scan, type Node } from "./spans";
 
 // Every table below is keyed by the **Hebrew** name alone and expanded through
@@ -254,6 +254,13 @@ export function mostlyHebrew(text: string): boolean {
 export interface Dialect {
   atom(kind: AtomKind): string;
   heading(level: number, text: string): string;
+  /**
+   * A document's own title (`#שער`, `#תת_שער`), where the format has one.
+   *
+   * Org does (`#+TITLE:`), and writing it as a heading lost it on the way back
+   * (#376). A format with no title falls through to `heading`.
+   */
+  title?(level: number, text: string): string;
   emphasis(kind: EmphasisKind, text: string): string;
   /** `index` is 1-based within its own list. */
   listItem(index: number, kind: "bullet" | "number", text: string): string;
@@ -263,8 +270,12 @@ export interface Dialect {
    * `collect` files the note's prose for the end of the document and answers
    * with its number; a format that puts notes inline simply never calls it, and
    * then `notes` below is empty and no section is written.
+   *
+   * `atLineStart` says the marker would be the first thing on its line. Org
+   * reads a marker there as a *definition* (#391), so a dialect whose format
+   * has that ambiguity needs to know.
    */
-  note(text: string, collect: (prose: string) => number): string;
+  note(text: string, collect: (prose: string) => number, atLineStart?: boolean): string;
   /** Everything collected, as the block that goes at the end. */
   notes(collected: string[]): string;
   /** `header` is whether any cell in the table declared itself one. */
@@ -389,7 +400,18 @@ export function render(source: string, d: Dialect): string {
         // export was checked for the thing it must never do and never once for
         // what it actually produces. Found by writing the same assertion for a
         // second format.
-        if (!listKind && !between) out += src[i];
+        if (!listKind && !between) {
+          // A backslash in the source is Ksav's escape, not a character the
+          // writer typed: `\#`, `\[`, `\*`. Writing it out again put Ksav's
+          // spelling into the export and doubled it on every trip back in
+          // (#393), and a plain-text file needs no escaping at all (#439).
+          if (src[i] === "\\" && i + 1 < to && MARKUP_ESCAPES.includes(src[i + 1])) {
+            out += src[i + 1];
+            i += 2;
+            continue;
+          }
+          out += src[i];
+        }
         i++;
         continue;
       }
@@ -460,7 +482,9 @@ export function render(source: string, d: Dialect): string {
         const args = s.args ? src.slice(s.args.from, s.args.to) : "";
         out += d.image(/"([^"]*)"/.exec(args)?.[1] ?? "");
       } else if (s.role === "heading" || TITLES_AS_HEADINGS[s.name] != null) {
-        out += d.heading(s.level ?? TITLES_AS_HEADINGS[s.name] ?? 1, inner().trim());
+        const level = s.level ?? TITLES_AS_HEADINGS[s.name] ?? 1;
+        const text = inner().trim();
+        out += TITLES_AS_HEADINGS[s.name] != null && d.title ? d.title(level, text) : d.heading(level, text);
       } else if (s.role === "table") {
         out += "\n\n" + tableOf(s, walk) + "\n\n";
       } else if (LISTS[s.name] != null) {
@@ -499,7 +523,7 @@ export function render(source: string, d: Dialect): string {
         itemIndex++;
         out += d.listItem(itemIndex, listKind, inner().trim());
       } else if (NOTES.has(s.name)) {
-        out += d.note(inner().trim(), collect);
+        out += d.note(inner().trim(), collect, out === "" || out.endsWith("\n"));
       } else if (PAIRS[s.name] && s.bodies.length >= 2) {
         // Before `EMPHASIS`, deliberately: `פסוק` is in that table as `italic`,
         // and it got there when the reference was the only body reaching the

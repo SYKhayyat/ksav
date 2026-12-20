@@ -126,11 +126,13 @@ fn the_cost_of_a_page_does_not_grow_with_the_sefer() {
         );
         // Every page written: the worst case a caller can ask for, and the shape
         // an export takes.
+        // Five runs at the largest size: with two, one macOS CI runner read
+        // 1.77x on this ratio and the same tree passed on the rerun (#257).
         let whole = least_ms(
             || {
                 compile_parts(&b, &cfg, &assets, Wants::default(), &none);
             },
-            2,
+            if pages >= 260 { 5 } else { 2 },
         );
         rows.push((laid, layout / laid as f64, whole / laid as f64));
         println!(

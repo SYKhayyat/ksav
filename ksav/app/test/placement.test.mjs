@@ -7,6 +7,7 @@
 // and a placement cannot outlive the thing it placed.
 
 import { check, ok } from "./harness.mjs";
+import { readFileSync } from "node:fs";
 import { commands } from "../tools/commands.mjs";
 import {
   ACTION_PLACE,
@@ -69,6 +70,15 @@ export async function run() {
     "every ACTION_PLACE entry names a BUILT_IN action",
     Object.keys(ACTION_PLACE).filter((id) => !builtIns.includes(id)),
     [],
+  );
+  check(
+    "every ACTION_PLACE entry names a menu the shell has (#413)",
+    Object.entries(ACTION_PLACE).filter(([, p]) => !MENUS.includes(p.menu)).map(([id]) => id),
+    [],
+  );
+  ok(
+    "the window rules take each command's menu from the built placement, not its source (#413)",
+    !readFileSync(new URL("./rules/window.mjs", import.meta.url), "utf8").includes("placement.ts"),
   );
   check(
     "every live registry command is placed, once",

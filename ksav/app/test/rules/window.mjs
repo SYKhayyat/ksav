@@ -219,14 +219,6 @@ export async function act(page, reg, id) {
   return press(page, reg, id);
 }
 
-/** Which menu holds each command, as `placement.ts` gives it. */
-// Read from `ACTION_PLACE` alone: `PLACE_OF_CATEGORY` above it has the same
-// shape, and its keys are categories (`table`, `footnote`), not action ids.
-const PLACEMENT = readFileSync(new URL("../../src/placement.ts", import.meta.url), "utf8");
-const MENU = Object.fromEntries(
-  [...PLACEMENT.slice(PLACEMENT.indexOf("export const ACTION_PLACE")).split("\n};")[0].matchAll(/^\s+([\w.]+): \{ menu: "(\w+)"/gm)]
-    .map((m) => [m[1], m[2]]),
-);
 
 /**
  * The writer's ways in to one command, each on its own: `key`, `button` (on the
@@ -259,12 +251,15 @@ export const ROUTES = {
     // rule styles.css states over its z-index scale), or its rows are drawn
     // and cannot be pressed.
     if (await page.locator('#shell-menubar[data-folded="folded"]').count()) await page.click(".shell-menu-btn", { timeout: 2000 }).catch(() => {});
-    // `MENU` is placement.ts's hand-written place. A door to a registry command
-    // is drawn in the command's menu instead (`placed`), so the writer who
-    // does not find it there looks in the other menus.
+    // The built placement table's menu for this command (#413): read from the
+    // registry the rule already loaded, not from a regex over the source. A
+    // door to a registry command is drawn in the command's menu instead
+    // (`placed`), so the writer who does not find it there looks in the other
+    // menus.
+    const home = reg.menus?.[id];
     const others = await page.locator(".menu[data-menu]").evaluateAll((ms) => ms.map((m) => m.dataset.menu));
     let under = null;
-    for (const menu of MENU[id] ? [MENU[id], ...others.filter((m) => m !== MENU[id])] : others) {
+    for (const menu of home ? [home, ...others.filter((m) => m !== home)] : others) {
       const btn = page.locator(`.menu[data-menu="${menu}"] .menu-btn`).first();
       under = await coveredBy(btn);
       if (under) break;

@@ -25,7 +25,7 @@
 // replays them on every run, so the third case does not depend on whether the
 // seeded walks happened to reach the break.
 
-/** @type {{ id: string, issue: number, why: string, steps?: string, start?: string }[]} */
+/** @type {{ id: string, issue: number, why: string, steps?: string, start?: string, match?: string }[]} */
 export const EXPECTED = [
   // ---- popups.mjs (#438, #440) ----
   {
@@ -559,7 +559,7 @@ export const EXPECTED = [
     why: "the pane strip's buttons run their code directly, with no command id",
   })),
   {
-    id: "surfaces · control i18n=previewSide · runs a registry command",
+    id: "surfaces · control i18n=paneSplitter · runs a registry command",
     issue: 350,
     why: "the splitter resizes by drag only; there is no balance command",
   },
@@ -645,13 +645,22 @@ export function judge(runner, results, { complete, deferred = [], derived = [] }
   for (const r of results) {
     const known = byId.get(r.id);
     const detail = r.detail ? `\n      ${r.detail}` : "";
+    // An entry may narrow its expectation to a detail (`match`, a regex). Without
+    // it a listed failure used to mute the whole rule id, so a new break under
+    // the same id passed as expected (#412).
+    const matched = !known?.match || new RegExp(known.match).test(r.detail ?? "");
     if (r.ok && !known) passed++;
-    else if (!r.ok && known) {
+    else if (!r.ok && known && matched) {
       xfail++;
       console.log(`  ~ ${r.id}   expected${known.derived ? " (from the registry)" : ""}, #${known.issue}${detail}`);
     } else if (!r.ok) {
       red++;
-      console.log(`  ✗ ${r.id}${detail}\n      a new break: file an issue and list it in test/rules/expected.mjs`);
+      console.log(
+        `  ✗ ${r.id}${detail}\n` +
+          (known
+            ? `      a new break of a listed rule: detail does not match #${known.issue}'s match (${known.match})`
+            : `      a new break: file an issue and list it in test/rules/expected.mjs`),
+      );
     } else {
       red++;
       console.log(

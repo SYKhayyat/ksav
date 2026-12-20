@@ -1588,7 +1588,7 @@ export const HE: Dict = {
   "sc.zoomOut": "הקטנה",
   "sc.zoomReset": "חזרה ל־100%",
   "sc.snapshot": "שמירת גרסה",
-  previewSide: "מיקום התצוגה",
+  paneSplitter: "שינוי גודל החלוניות",
   // The pane tree. "Arrangement" rather than "layout", because a layout was one
   // of three fixed things and an arrangement is whatever the writer built.
   arrangement: "סידור החלונות",

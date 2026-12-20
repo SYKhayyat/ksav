@@ -22,7 +22,7 @@ const OUT = path.join(APP, ".tmp-test", "rules");
  */
 export async function registry() {
   await build({
-    entryPoints: ["actionsurface", "bindings", "panels"].map((m) => path.join(APP, "src", `${m}.ts`)),
+    entryPoints: ["actionsurface", "bindings", "panels", "placement"].map((m) => path.join(APP, "src", `${m}.ts`)),
     outdir: OUT,
     outExtension: { ".js": ".mjs" },
     format: "esm",
@@ -41,7 +41,11 @@ export async function registry() {
   // one gesture, and the registry names the class it wears instead.
   const { PANELS } = await import(pathToFileURL(path.join(OUT, "panels.mjs")).href);
   const popups = PANELS.filter((p) => p.kind === "popup").map((p) => ({ id: p.id, selector: p.selector }));
-  return { ids: BUILT_IN.map((a) => a.id), keys, popups };
+  // The menu of each command comes from the built placement table, not a
+  // regex over its source (#413): every entry, however written, is here.
+  const { ACTION_PLACE } = await import(pathToFileURL(path.join(OUT, "placement.mjs")).href);
+  const menus = Object.fromEntries(Object.entries(ACTION_PLACE).map(([id, p]) => [id, p.menu]));
+  return { ids: BUILT_IN.map((a) => a.id), keys, popups, menus };
 }
 
 /** CodeMirror's spelling of a key (`Mod-Alt-\`) in Playwright's (`Control+Alt+\`). */

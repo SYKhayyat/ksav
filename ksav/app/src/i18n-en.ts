@@ -1540,7 +1540,7 @@ export const EN: Dict = {
   "sc.zoomOut": "Smaller",
   "sc.zoomReset": "Back to 100%",
   "sc.snapshot": "Keep this version",
-  previewSide: "Preview position",
+  paneSplitter: "Resize panes",
   arrangement: "Arrangement",
   outlinePane: "Document map",
   notesPaneRole: "Footnotes",

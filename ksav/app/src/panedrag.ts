@@ -229,8 +229,8 @@ export function splitterFor(node: panes.Split): HTMLElement {
     class: "splitter",
     role: "separator",
     tabindex: "0",
-    "aria-label": t("previewSide"),
-    "data-i18n-label": "previewSide",
+    "aria-label": t("paneSplitter"),
+    "data-i18n-label": "paneSplitter",
   });
   let dragging = false;
   /**

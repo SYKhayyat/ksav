@@ -572,11 +572,20 @@ pub(crate) fn find_writer_masmer(body: &str) -> Option<WriterMasmer> {
 /// scan found `אזור_הערות:` in prose, in comments and in strings, and silently
 /// rewrote the page-foot reserve because of it.
 pub(crate) fn inline_reserve_cm(body: &str) -> Option<f64> {
+    inline_reserve_cm_sheet(body, None)
+}
+
+/// The same, with the sheet the reserve is a share of (#390).
+///
+/// A `%` reserve is a fraction of the page, and the refuse policy has to know
+/// how many centimetres the writer asked for to compare it with the foot regions
+/// — a `%` read with no sheet came back unknown and the policy let it through.
+pub(crate) fn inline_reserve_cm_sheet(body: &str, page_h_cm: Option<f64>) -> Option<f64> {
     let m = find_writer_masmer(body)?;
     if m.reserve.is_empty() {
         return None;
     }
-    length_cm(&m.reserve, None)
+    length_cm(&m.reserve, page_h_cm)
 }
 
 pub(crate) fn grow_inline_reserve(body: &str, need_cm: f64) -> String {

@@ -7600,7 +7600,7 @@
   // with `0pt` and the compile stopped with "cannot compare ratio and length"
   // under every reserve policy (#390).
   let _sheet_h = if גובה_עמוד != none { גובה_עמוד } else if רציף { none } else { נייר_גובה }
-  let reserve = if אזור_הערות == none { 0pt } else { _ap_abs_len(אזור_הערות, _sheet_h, גודל) }
+  let reserve = if אזור_הערות == none { 0pt } else { _ap_abs_len(אזור_הערות, _sheet_h, size: גודל) }
   // The side reserve goes on the **outside** edge, which is where a margin
   // apparatus belongs in a bound sefer: the inner edge is the gutter, and a note
   // printed into it disappears into the binding.
@@ -10726,16 +10726,17 @@
 // were missing from the HTML export — and from the Word export built from it —
 // with only a warning nobody saw. In reflowable HTML the same statement is CSS,
 // and the content stays.
-#show align: it => {
-  if target() == "html" {
-    let a = it.alignment
-    let css = if a == center { "center" } else if a == right { "right" } else if a == left { "left" } else if a == start { "start" } else if a == end { "end" } else { none }
-    if css != none {
-      html.elem("div", attrs: (style: "text-align: " + css), it.body)
-    } else {
-      it.body
-    }
-  } else {
-    it
-  }
+// Written without `let` inside the rule: `every_top_level_let_names_itself`
+// reads every `LetBinding` with no binding above it as a top-level binding, and
+// a `let` in a `#show` rule's body is not one.
+#show align: it => if target() == "html" {
+  html.elem(
+    "div",
+    attrs: (
+      style: "text-align: " + if it.alignment == center { "center" } else if it.alignment == right { "right" } else if it.alignment == left { "left" } else if it.alignment == start { "start" } else if it.alignment == end { "end" } else { "start" },
+    ),
+    it.body,
+  )
+} else {
+  it
 }

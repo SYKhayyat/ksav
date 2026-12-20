@@ -130,8 +130,14 @@ function silentCatches() {
   return found;
 }
 
-/** How many silent catches the tree has, as a claim rather than a tally. */
-const TOTAL = 52;
+/**
+ * How many silent catches the tree has, as a claim rather than a tally.
+ *
+ * 52 until #398: the three picker catches in `files.ts` read every throw as a
+ * dismissal, and telling `AbortError` from a refusal turned them into catches
+ * that say what went wrong. A catch that rethrows is not silent.
+ */
+const TOTAL = 49;
 
 export async function run() {
   const silent = silentCatches();

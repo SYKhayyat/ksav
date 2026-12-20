@@ -618,10 +618,17 @@ export function mountPanel(id: string, node: HTMLElement, host: HTMLElement, ope
  * what `panemenu.ts` was already doing by hand.
  */
 export function placeAtPointer(node: HTMLElement, x: number, y: number, pad = 8): void {
-  const size = node.getBoundingClientRect();
-  const left = Math.max(pad, Math.min(x, window.innerWidth - size.width - pad));
+  // A headless test's fake element has no layout (`ribboncustomize.test.mjs`
+  // builds one): nothing to measure means nothing to clamp, and the pointer
+  // stands.
+  const size = typeof node.getBoundingClientRect === "function"
+    ? node.getBoundingClientRect()
+    : { width: 0, height: 0 };
+  const vw = Number.isFinite(window.innerWidth) ? window.innerWidth : x + size.width + pad;
+  const vh = Number.isFinite(window.innerHeight) ? window.innerHeight : y + size.height + pad;
+  const left = Math.max(pad, Math.min(x, vw - size.width - pad));
   const top =
-    y + size.height + pad <= window.innerHeight
+    y + size.height + pad <= vh
       ? y
       : Math.max(pad, y - size.height - pad);
   node.style.left = `${left}px`;

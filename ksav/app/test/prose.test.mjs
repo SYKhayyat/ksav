@@ -138,6 +138,29 @@ export async function run() {
     ok("prose: and so is the daf", covered.includes("ב."));
   }
 
+  // ---- escapes draw the character, not the backslash (#342) ----------------
+  //
+  // An imported `[א]` is stored `\[א\]`. The page shows the bracketed letter;
+  // the writer drew the backslash on every line of a perek. The backslash is
+  // replaced (so the caret steps over it as one unit); the character, the hash
+  // and the other backslash stay as text.
+  {
+    const escapes = "לפני \\[א\\] ו\\# ו\\\\ אחרי";
+    const st = EditorState.create({
+      doc: escapes,
+      selection: { anchor: escapes.length },
+      extensions: [proseMode],
+    });
+    const hidden = [];
+    const it3 = st.field(proseMode).deco.iter();
+    while (it3.value) {
+      if (it3.value.point && it3.from < it3.to) hidden.push(escapes.slice(it3.from, it3.to));
+      it3.next();
+    }
+    check("prose: every escape backslash is hidden", hidden.filter((h) => h === "\\").length, 4);
+    ok("prose: and the escaped character stays", hidden.every((h) => h === "\\"));
+  }
+
   // ---- moving the caret never leaves it buried -----------------------------
   //
   // Everything above builds a state at a position. A writer *moves* to one, and

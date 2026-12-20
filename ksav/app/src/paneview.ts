@@ -95,6 +95,29 @@ export function makePaneView(host: HTMLElement, state: EditorState): EditorView 
       // edit is recorded once. Everything that is not a document change —
       // moving the caret, folding, scrolling into view — stays local, because
       // those are exactly the things a pane owns.
+      // **A box that edits one note at a time keeps the caret in a note** (#340).
+      // End, Shift+Arrow or a click on a caption moved the selection into the
+      // hidden gap between pieces — and then every later keystroke or Ctrl+B was
+      // refused, which to the writer is a box that stopped typing. The selection
+      // is pulled back to the piece it left before it is applied.
+      if (tr.selection && !tr.docChanged && !panestate.mirroring && !panestate.forwarding) {
+        const span = narrowedTo(view.state);
+        if (span?.pieces?.length) {
+          const main = tr.state.selection.main;
+          const head = insideSpan(span, main.head);
+          const piece = span.pieces.find((p) => head >= p.from && head <= p.to) ?? span.pieces[0];
+          let anchor = main.anchor;
+          if (anchor < piece.from || anchor > piece.to) anchor = anchor <= head ? piece.from : piece.to;
+          if (head !== main.head || anchor !== main.anchor) {
+            view.update([tr]);
+            view.dispatch({
+              selection: { anchor, head },
+              annotations: Transaction.addToHistory.of(false),
+            });
+            return;
+          }
+        }
+      }
       const primary = panestate.primaryView();
       if (tr.docChanged && !panestate.mirroring && !panestate.forwarding && primary && primary !== view) {
         const was = tr.annotation(Transaction.userEvent);

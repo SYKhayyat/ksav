@@ -14,7 +14,7 @@ import { FOLD_OPEN, FOLD_CLOSE } from "./hiding";
 import { analyze } from "./brackets";
 import { t } from "./i18n";
 import { narrowedTo, setLeaderCaret, setNarrow, showsAny, showsWithin, type Span } from "./narrowing";
-import { bothSpellings, withAliases } from "./engine.gen";
+import { MARKUP_ESCAPES, bothSpellings, withAliases } from "./engine.gen";
 import {
   DEFER_BODY_COMMANDS,
   DEFER_REF_COMMANDS,
@@ -1034,6 +1034,30 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
       side: -1,
     });
     ranges.push({ from: d.body.to, to: d.body.to + 1, deco: hide, side: 1 });
+  }
+
+  // ---- escapes: the backslash is markup, the character is the writer's ----
+  // An imported `[א]` is stored as `\[א\]` (#342), and the writer drew the
+  // backslashes on every line of a perek; the page shows the bracketed letter.
+  // Hide the backslash, keep the character — in whatever styling wraps it. Only
+  // where no replace already covers the spot: inside a comment, a hidden
+  // argument list or a block widget the character is not on the page to begin
+  // with, and a second replace over the same character would be two decorations
+  // for one glyph.
+  {
+    const replaced = new Uint8Array(size);
+    for (const r of ranges) {
+      if (r.from >= r.to || r.deco.spec?.class !== undefined) continue;
+      const a = Math.max(0, r.from - base);
+      const b = Math.min(size, r.to - base);
+      for (let k = a; k < b; k++) replaced[k] = 1;
+    }
+    const last = Math.min(text.length - 1, w.to);
+    for (let i = Math.max(0, base); i < last; i++) {
+      if (text[i] !== "\\" || !MARKUP_ESCAPES.includes(text[i + 1])) continue;
+      if (replaced[i - base]) continue;
+      ranges.push({ from: i, to: i + 1, deco: hide, side: -1 });
+    }
   }
 
   ranges.sort((a, b) => a.from - b.from || a.side - b.side);

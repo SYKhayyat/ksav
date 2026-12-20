@@ -82,7 +82,7 @@ fn note_at(body: &str) -> Option<(usize, f64)> {
 }
 
 /// The spellings #338 says disagree today. Take one off when it agrees.
-const KNOWN: &[&str] = &["lines_of(4)", "lines(4)"];
+const KNOWN: &[&str] = &[];
 
 #[test]
 fn every_spelling_of_a_height_in_lines_means_the_same_room() {
@@ -163,7 +163,7 @@ const LENGTHS: &[&str] = &[
 ];
 
 /// Spellings that disagree today, each with the issue that carries it.
-const KNOWN_LENGTHS: &[(&str, u32)] = &[("11.81102em", 389), ("4cm + 10mm", 389)];
+const KNOWN_LENGTHS: &[(&str, u32)] = &[];
 
 #[test]
 fn every_spelling_of_a_height_as_a_length_means_the_same_room() {
@@ -214,11 +214,7 @@ const RESERVES: &[(&str, &str)] = &[
 ];
 
 /// Spellings the reserve does not take today, each with its issue.
-const KNOWN_RESERVES: &[(&str, u32)] = &[
-    ("3.367003%", 390),
-    ("2.362205em", 390),
-    ("0.5cm + 5mm", 390),
-];
+const KNOWN_RESERVES: &[(&str, u32)] = &[];
 
 fn over_asked(reserve: &str) -> String {
     format!(
@@ -314,38 +310,7 @@ const LISTS: &[(&str, &str)] = &[
 ];
 
 /// Failures expected today, as (list, spelling, check, issue).
-const KNOWN_LISTS: &[(&str, &str, &str, u32)] = &[
-    (
-        "bands",
-        "1cm + 10mm",
-        "reserves the plain spelling's room",
-        389,
-    ),
-    ("bands", "שורות(4)", "its place does not matter", 423),
-    ("bands", "lines(4)", "compiles", 338),
-    ("bands", "lines(4)", "its place does not matter", 423),
-    (
-        "bands",
-        "lines_of(4)",
-        "reserves the plain spelling's room",
-        338,
-    ),
-    (
-        "streams",
-        "1cm + 10mm",
-        "reserves the plain spelling's room",
-        389,
-    ),
-    ("streams", "שורות(4)", "its place does not matter", 423),
-    ("streams", "lines(4)", "compiles", 338),
-    ("streams", "lines(4)", "its place does not matter", 423),
-    (
-        "streams",
-        "lines_of(4)",
-        "reserves the plain spelling's room",
-        338,
-    ),
-];
+const KNOWN_LISTS: &[(&str, &str, &str, u32)] = &[];
 
 fn listed(form: &str, a: &str, b: &str) -> String {
     form.replace("{a}", a).replace("{b}", b)

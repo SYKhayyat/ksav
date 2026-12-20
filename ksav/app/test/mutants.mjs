@@ -783,7 +783,7 @@ const MUTANTS = [
     why: "The heights list read to its last `)`, the shape of #423's fix: a list that starts with a height in lines keeps the height after it, and the #423 rows must leave KNOWN_LISTS",
     run: ["cargo", "test", "--release", "--manifest-path", "../engine/Cargo.toml", "--test", "height_spellings", "heights_list"],
     red: /passes, but #423 says it fails: take it off KNOWN_LISTS/u,
-    steps: [{ replace: "../engine/src/geometry.rs", from: "let Some(close) = open.find(')') else {", to: "let Some(close) = open.rfind(')') else {" }],
+    steps: [{ replace: "../engine/src/geometry.rs", from: "fn closing_paren(s: &str) -> Option<usize> {", to: "fn closing_paren(s: &str) -> Option<usize> { return s.rfind(')');" }],
   },
   {
     id: "generated-html-fails-silently",

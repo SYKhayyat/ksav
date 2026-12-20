@@ -235,7 +235,9 @@ for (const action of ["footnote", "endnote", "tieredNote"]) {
   // is a product that looks broken.
   const rule = SHELLMENU.slice(SHELLMENU.indexOf('a.id === "tieredNote"'), SHELLMENU.indexOf('a.id === "tieredNote"') + 200);
   ok("…and it says why when the caret is not in a note", rule.includes("whyNoteOnNoteNeedsANote"));
-  ok("…on the evidence of the caret, not of a setting", rule.includes("noteDepthAt("));
+  // The question is asked of `notes.canTierNoteAt` now (#431): one answer for
+  // the menu, the key and the palette, read off the caret.
+  ok("…on the evidence of the caret, not of a setting", rule.includes("canTierNoteAt("));
 }
 
 // And the cosmetic alias is no longer advertised anywhere.

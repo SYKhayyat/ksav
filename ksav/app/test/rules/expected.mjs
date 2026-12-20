@@ -486,11 +486,6 @@ export const EXPECTED = [
     why: "the count still reads the previous document's 65 words until a reload shows 4094",
   },
   {
-    id: "firstminute · the writer draws an escaped bracket without its backslash (#342)",
-    issue: 342,
-    why: "22 escaped brackets are drawn with their backslash: \\[א\\]",
-  },
-  {
     id: "firstminute · a pane header holds at most three controls (#351)",
     issue: 351,
     why: "the notes box's header carries eight controls",
@@ -875,11 +870,6 @@ export const EXPECTED = [
   { id: "scroll · a short document with the caret at its end does not pin the preview to its bottom (UAT 1)", issue: 402, why: "followCaretInPreview multiplies a printed-character share by the preview's whole height, blank paper included: a short document's last line is share ~1, the bottom of the page" },
   { id: "scroll · Select All does not move the preview (UAT 33)", issue: 403, why: "followCaretInPreview follows selection.main.head on every selection change, and Select All puts the head at the end of the document" },
   // docdir.mjs — an imported document opens in its prose's direction (TEST-STAGES 2 G).
-  { id: "drawn · siach-shai-shabbos-perek-1 · draws no escape backslash", issue: 342, why: "the writer view hides escapes only around commands it draws; an escaped bracket in prose keeps its backslash" },
-  { id: "drawn · chabura-aw · draws no escape backslash", issue: 342, why: "the writer view hides escapes only around commands it draws; an escaped bracket in prose keeps its backslash" },
-  { id: "drawn · biurim-tos · draws no escape backslash", issue: 342, why: "the writer view hides escapes only around commands it draws; an escaped bracket in prose keeps its backslash" },
-  { id: "drawn · photography2 · draws no escape backslash", issue: 342, why: "the writer view hides escapes only around commands it draws; an escaped bracket in prose keeps its backslash" },
-  { id: "drawn · uat · draws no escape backslash", issue: 342, why: "the writer view hides escapes only around commands it draws; an escaped bracket in prose keeps its backslash" },
   { id: "drawn · synth-mixed-rtl-ltr · draws no escape backslash", issue: 392, why: "Org import escapes a line-ending \\\\ (forced break) instead of turning it into a break" },
   { id: "drawn · biurim-tos · draws no command name", issue: 405, why: "a bare ( in a note's prose stays on the scanner stack, so the ] never closes and the command has no body to hide around" },
   { id: "drawn · photography2 · draws no command name", issue: 406, why: "Org import reads / inside 1/8000s and On/Off as italics, and the #נטוי[ it opens crosses the list it sits in" },

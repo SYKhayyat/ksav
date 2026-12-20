@@ -36,7 +36,7 @@ use crate::lang::commands::{
     bundled_italic_families, calls_with_name, families_with_italic, first_italic,
 };
 use crate::lang::prelude::{
-    assemble_source, grow_inline_reserve, inline_reserve_cm, main_source, package_resolvers,
+    assemble_source, grow_inline_reserve, inline_reserve_cm_sheet, main_source, package_resolvers,
     prelude_source,
 };
 use crate::{
@@ -632,7 +632,9 @@ pub(crate) fn layout_document(
     // the stress sitting of 25 August: `refuse` over an inline 1cm reserve
     // under a six-line region compiled and flowed.
     if cfg.reserve_overflow == "refuse" {
-        let fixed = cfg.notes_region_cm.or_else(|| inline_reserve_cm(body));
+        let fixed = cfg
+            .notes_region_cm
+            .or_else(|| inline_reserve_cm_sheet(body, sheet_height_cm(cfg)));
         if let Some(w) = fixed {
             let need = auto_notes_region_cm_sheet(body, sheet_height_cm(cfg));
             if need > w {

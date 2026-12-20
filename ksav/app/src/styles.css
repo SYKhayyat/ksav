@@ -1007,8 +1007,13 @@ body.dragging-pane * { cursor: grabbing !important; }
 .pm-bullet { color: var(--accent); font-weight: 600; margin-inline-end: 2px; }
 .pm-fn {
   color: var(--accent); font-weight: 700; font-size: 0.7em;
-  background: var(--accent-soft); border-radius: 3px; padding: 0 3px; margin: 0 1px;
+  background: var(--accent-soft); border-radius: 3px;
+  /* A chip sits against the word it annotates (#344): padding and margin here
+     read as spaces, so "בפנים⁵," drew as "בפנים ⁵ ,". The click target is the
+     transparent area below, not visible padding. */
+  padding: 0; margin: 0; position: relative;
 }
+.pm-fn::after { content: ""; position: absolute; inset: -4px; }
 .pm-quote { font-style: italic; color: var(--muted); border-inline-start: 3px solid var(--line); padding-inline-start: 8px; }
 .pm-source { font-size: 0.85em; font-style: italic; color: var(--muted); }
 .pm-code { font-family: var(--mono); font-size: 0.9em; background: var(--accent-soft); border-radius: 3px; padding: 0 3px; }
@@ -1612,11 +1617,14 @@ p.note-caveat.blocks { background: var(--warn-soft, var(--accent-soft)); font-we
    first person to use it as "no UI at all". Being *there* is not the same as
    being *seen*. */
 .context-bar {
-  display: none; align-items: center; gap: 3px; flex-wrap: wrap;
+  /* Always laid out, only shown when open (#345): display:none made the whole
+     workspace jump about 40px every time the caret entered or left a structure. */
+  display: flex; align-items: center; gap: 3px; flex-wrap: wrap;
+  min-height: 30px; visibility: hidden;
   padding: 4px 10px; background: var(--accent-soft);
   border-bottom: 1px solid var(--line);
 }
-.context-bar.open { display: flex; }
+.context-bar.open { visibility: visible; }
 .context-bar-label {
   font-size: 11px; color: var(--accent); font-weight: 600;
   padding-inline-end: 8px; white-space: nowrap;

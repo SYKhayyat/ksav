@@ -459,11 +459,6 @@ export const EXPECTED = [
   })),
   // ---- explore (#359) ----
   {
-    id: "explore · a document comes back in the arrangement it was left in",
-    issue: 352,
-    why: "opening a document keeps the tab's panes, not the ones it was left in",
-  },
-  {
     id: "explore · a menu the writer opens is in front",
     issue: 411,
     why: "an open drawer (z 50, top 0) covers the menubar and its lists (z 40)",
@@ -609,7 +604,6 @@ export const EXPECTED = [
   // ---- pagesetup (TEST-STAGES 4 C) ----
   // ---- dialogs (TEST-STAGES 4 E) ----
   // scroll.mjs — the preview follows the caret (TEST-STAGES 5 E).
-  { id: "scroll · a short document with the caret at its end does not pin the preview to its bottom (UAT 1)", issue: 402, why: "followCaretInPreview multiplies a printed-character share by the preview's whole height, blank paper included: a short document's last line is share ~1, the bottom of the page" },
   // docdir.mjs — an imported document opens in its prose's direction (TEST-STAGES 2 G).
   { id: "drawn · synth-mixed-rtl-ltr · draws no escape backslash", issue: 392, why: "Org import escapes a line-ending \\\\ (forced break) instead of turning it into a break" },
   { id: "drawn · photography2 · draws no command name", issue: 406, why: "Org import reads / inside 1/8000s and On/Off as italics, and the #נטוי[ it opens crosses the list it sits in" },

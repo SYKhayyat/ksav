@@ -874,7 +874,7 @@ and Windows, for **two weeks** without losing text, and the second UAT pass
   - [x] #353 Org import: a footnote cited inside a footnote leaks as `[fn:36]`; its text becomes a free note on an extra last page.
   - [x] #364 Org import: a footnote definition keeps only its first line; the rest lands in the body (93 lines in Shabbos perek 1). Fix with #353 — both are reading the definition body.
   - Window management, same bar — the pane tree is rich for the mouse and bare for everything else (#314 asks whether it should exist; these assume it stays):
-    - [ ] #352 the arrangement belongs to the document: last used, else derived (the rule behind #341).
+    - [x] #352 the arrangement belongs to the document: last used, else derived (the rule behind #341).
     - [x] #350 split-down, close, move-between, balance have no command ids; F6 / Shift-F6 to jump body ⇄ notes box.
     - [x] #351 seven bare glyphs on every pane header → the box's name, ⋯ and ×; words in the menu.
 - [ ] #14 second human UAT pass by the owner, on the real installed build.

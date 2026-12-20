@@ -790,6 +790,39 @@ function followedPreviewHosts(): HTMLElement[] {
     .filter((host): host is HTMLElement => !!host);
 }
 
+/**
+ * Where source line LINE prints in HOST, or null when the engine has not said.
+ *
+ * `pages_text` carries each printed line's baseline in points and its source
+ * line; the page element gives the scale and position on screen. `null` falls
+ * back to the printed-character share so a document that has not compiled yet
+ * still follows something (#402).
+ */
+function lineTopInPreview(host: HTMLElement, line: number): number | null {
+  const pages = currentPages();
+  const text = currentPageText();
+  if (!pages.length || !text.length) return null;
+  // PrintedLine.line is 1-based and counts the custom-command preamble too;
+  // a blank source line prints nothing, so ask the next line that can.
+  const doc = runtime.view?.state.doc;
+  const asking = doc ? firstInkLine(line + 1, doc.lines, (n) => doc.line(n).text) : line + 1;
+  const want = asking + bodyOnScreen().offset;
+  for (let i = 0; i < text.length; i++) {
+    const hit = text[i].find((p) => p.file == null && p.line === want);
+    if (!hit) continue;
+    const box = pageBox(pages[i]);
+    const page = host.querySelector<HTMLElement>(`.page[data-page="${i}"]`);
+    if (!box || !box.height || !page) return null;
+    const pr = page.getBoundingClientRect();
+    const hr = host.getBoundingClientRect();
+    if (!pr.height) return null;
+    const pageTop = host.scrollTop + pr.top - hr.top;
+    const y = (hit.y / box.height) * pr.height;
+    return clampScroll(pageTop + y - matchFraction() * host.clientHeight, host);
+  }
+  return null;
+}
+
 export function followCaretInPreview() {
   if (settings.followCaret === false) return;
   clearTimeout(caretFollowTimer);
@@ -853,7 +886,8 @@ export function followCaretInPreview() {
     const wrote = hosts.map((host) => host.id.replace("pane-host-", ""));
     scrollFloor = { pane: "caret", until: performance.now() + SCROLL_FLOOR_MS, wrote };
     hosts.forEach((host, i) => {
-      const at = clampScroll(frac * host.scrollHeight - mp * host.clientHeight, host);
+      const placed = lineTopInPreview(host, lineNo);
+      const at = placed ?? clampScroll(frac * host.scrollHeight - mp * host.clientHeight, host);
       scrollWritten.set(wrote[i], at);
       host.scrollTop = at;
     });

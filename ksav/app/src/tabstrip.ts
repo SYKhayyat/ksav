@@ -245,7 +245,7 @@ function newTabShowing(docId: string, tree: panes.PaneNode) {
   panestate.setFocusedPane(null);
   panestate.paneWiring().rebuildPanes();
   refreshTabStrip();
-  panestate.rememberPanes();
+  panestate.rememberPanes(false);
 }
 
 /** A second arrangement onto the document already on screen. */
@@ -275,6 +275,13 @@ export async function openInNewTab(docId: string) {
   // The window it was saved with, which is in the library and not in memory:
   // a document that is not open yet has nothing on screen to read it off.
   const arriving = await docs.getDoc(docId);
+  // Keep the departing document's own window before the new tab's tree takes
+  // over the active slot (#352).
+  if (leaving && runtime.currentDoc?.id === leaving) {
+    const kept = layouts.portable(panestate.paneTree);
+    runtime.currentDoc.layout = kept;
+    await docs.rememberLayout(leaving, kept);
+  }
   newTabShowing(docId, arriving ? layouts.layoutOf(arriving) : layouts.plainLayout());
   // The same window as `selectTab`'s, and it is why this is not simply awaited:
   // `newTabShowing` has already drawn the new arrangement, and until `openDoc`
@@ -334,7 +341,7 @@ export async function enterDoc(docId: string) {
           panestate.setFocusedPane(null);
           panestate.paneWiring().rebuildPanes();
           refreshTabStrip();
-          panestate.rememberPanes();
+          panestate.rememberPanes(false);
         }
       }
     }
@@ -379,7 +386,7 @@ export function selectTab(i: number) {
   panestate.setFocusedPane(tab.focusedPane);
   panestate.paneWiring().rebuildPanes();
   refreshTabStrip();
-  panestate.rememberPanes();
+  panestate.rememberPanes(false);
   // **And the document it was showing.** A tab remembers the arrangement *and*
   // which document sat in each pane; restoring only the geometry gives a writer
   // back the shape of the window they left with somebody else's text in it,
@@ -403,7 +410,7 @@ export function closeTab(i: number) {
   panestate.setFocusedPane(next.focusedPane);
   panestate.paneWiring().rebuildPanes();
   refreshTabStrip();
-  panestate.rememberPanes();
+  panestate.rememberPanes(false);
   const want = tabs.focusedDoc(next);
   if (want && want !== runtime.currentDoc?.id) {
     handOverPages(runtime.currentDoc?.id ?? null, want);

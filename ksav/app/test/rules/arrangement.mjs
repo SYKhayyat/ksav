@@ -198,6 +198,20 @@ try {
   record("after a reload there are as many tabs", tabsAfter.length === backToFirst.length, `${JSON.stringify(backToFirst)} → ${JSON.stringify(tabsAfter)}`);
   record("…the same one is active", tabsAfter.findIndex((t) => t.active) === backToFirst.findIndex((t) => t.active), `${JSON.stringify(backToFirst)} → ${JSON.stringify(tabsAfter)}`);
   record("…showing the same document", (await sourceText()) === TEXT, JSON.stringify(await sourceText()));
+
+  // #352: an arrangement belongs to its document. A plain document opened in
+  // the same tab gets its own (one box), and reopening this one brings all
+  // three boxes back.
+  await act(page, reg, "newDoc");
+  await page.waitForTimeout(1500);
+  const plainDoc = await windowShape();
+  record("a plain document opened in the same tab gets its own one-box window (#352)", plainDoc.length === 1, `${dragged.length} → ${plainDoc.length}: ${brief(plainDoc)}`);
+  await act(page, reg, "lastDoc");
+  await page.waitForTimeout(1800);
+  const reopened = await windowShape();
+  record("…and reopening the arranged document brings its boxes back (#352)", reopened.length === dragged.length, `${dragged.length} → ${reopened.length}: ${brief(reopened)}`);
+  record("…with its text", (await sourceText()) === TEXT, JSON.stringify(await sourceText()));
+
   await page.locator("#tabstrip .tab .tab-main").nth(1).click();
   await page.waitForTimeout(1500);
   record("…and the second tab still holds its own", (await sourceText()) === TAB2, JSON.stringify(await sourceText()));

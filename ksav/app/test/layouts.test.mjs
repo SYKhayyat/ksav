@@ -86,6 +86,14 @@ export function run() {
     check("…and so does one whose window is not a window", boxes(layouts.layoutOf({ body: "x", layout: { kind: "nonsense" } })), boxes(layouts.plainLayout()));
     check("a layout file that is not JSON is no layout", layouts.parseLayout("{"), null);
     check("…and no file is none", layouts.parseLayout(null), null);
+
+    // #352: the same boxes in the same splits are the same shape, whatever
+    // their session ids or document pins; a different split is not.
+    const again = layouts.layoutOf({ body: "x", layout: JSON.parse(JSON.stringify(saved)) });
+    const plain = layouts.layoutOf({ body: "x" });
+    check("an arrangement compares by its boxes, not by session ids or pins", layouts.shape(again), layouts.shape(back));
+    ok("…a different arrangement has a different shape", layouts.shape(plain) !== layouts.shape(again));
+    ok("…and a moved splitter changes it", layouts.shape(panes.splitOf("col", body, other, 0.6)) !== layouts.shape(saved));
   }
   {
     // A window kept under a name, for any document.

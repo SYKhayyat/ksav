@@ -25,6 +25,7 @@ import { forgetDismissed } from "./diagview";
 import { rememberPlaces, restorePlaces, showInEveryPane, restorePreviewPlacesSoon, rememberPanes } from "./panestate";
 import * as panestate from "./panestate";
 import * as panes from "./panes";
+import * as layouts from "./layouts";
 import * as paneview from "./paneview";
 import { rememberPages, showPagesFor, forgetPages } from "./preview";
 import { retargetPanes, refreshTabStrip, enterDoc } from "./tabstrip";
@@ -96,6 +97,14 @@ export async function openDoc(id: string, opts: { handedOver?: boolean } = {}) {
   runtime.setSwitching(true);
   stashFocused();
   const leaving = runtime.currentDoc?.id ?? null;
+  // Leave the departing document the window it was arranged in (#352), before
+  // the arriving one replaces it and this tree becomes its own.
+  if (leaving && !opts.handedOver) {
+    const kept = layouts.portable(panestate.paneTree);
+    runtime.currentDoc.layout = kept;
+    await docs.rememberLayout(leaving, kept);
+    if (stale()) return;
+  }
   // Where each pane is standing, before the document is taken out from under
   // them. The open set has one caret per document; a window has one per pane.
   // **Unless the caller has already done it**, which is not an optimisation:
@@ -141,6 +150,15 @@ export async function openDoc(id: string, opts: { handedOver?: boolean } = {}) {
     if (panes.drawn(leaf) !== "source") continue;
     const v = panestate.paneViewOf(leaf.id);
     if (v) paneview.narrowToScope(v, leaf.view.scope);
+  }
+  // The window the arriving document was last arranged in, or the one its
+  // notes give it (#352). A document opened into a new tab already has it, and
+  // an identical arrangement keeps every live view and its place.
+  const arriving = layouts.layoutOf(next);
+  if (layouts.shape(arriving) !== layouts.shape(panestate.paneTree)) {
+    panestate.setPaneTree(arriving);
+    panestate.setFocusedPane(null);
+    panestate.paneWiring().rebuildPanes();
   }
   docswitchWiring().syncGlobals();
   if (runtime.view) runtime.view.scrollDOM.scrollTop = entry.scrollTop;

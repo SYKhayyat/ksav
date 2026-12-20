@@ -13,6 +13,7 @@
 
 import * as panes from "./panes";
 import * as layouts from "./layouts";
+import * as docs from "./docs";
 import * as paneplaces from "./paneplaces";
 import * as tabs from "./tabs";
 import * as runtime from "./runtime";
@@ -537,8 +538,19 @@ export function forgetClosedPanes(): void {
 }
 
 /** Persist the arrangement, so a restart comes back to the same window. */
-export function rememberPanes() {
+export function rememberPanes(saveLayout = true) {
   tabs.stash(paneTree, focusedPane);
   settings.tabs = tabs.serialise();
   saveSettings();
+  // The arrangement belongs to the document (#352): changing the window is
+  // what the document's last layout means from now on. A tree that is being
+  // swapped in for another tab or another document is not this document's
+  // layout yet, so those callers pass `false` and let `openDoc` file each
+  // document's own arrangement in one place.
+  if (saveLayout && runtime.currentDoc) {
+    const id = runtime.currentDoc.id;
+    const kept = layouts.portable(paneTree);
+    runtime.currentDoc.layout = kept;
+    void docs.rememberLayout(id, kept);
+  }
 }

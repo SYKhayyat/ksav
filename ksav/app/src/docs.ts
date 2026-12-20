@@ -209,10 +209,20 @@ export async function rememberConfig(id: string, config: PageSetup): Promise<voi
 
 /** Keep the window this document was saved with (see `KsavDoc.layout`). */
 export async function rememberLayout(id: string, layout: unknown): Promise<void> {
-  const doc = await store.get<KsavDoc>(DOCS, id);
-  if (!doc) return;
-  await store.put(DOCS, id, { ...doc, layout });
+  // Writes are chained per document: two layout saves racing through get-then-
+  // put would let the older one land last and undo the newer window (#352).
+  const previous = layoutWrites.get(id) ?? Promise.resolve();
+  const write = previous.then(async () => {
+    const doc = await store.get<KsavDoc>(DOCS, id);
+    if (!doc) return;
+    await store.put(DOCS, id, { ...doc, layout });
+  });
+  const settled = write.catch(() => undefined);
+  layoutWrites.set(id, settled);
+  await write;
 }
+
+const layoutWrites = new Map<string, Promise<void>>();
 
 export function newId(): string {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);

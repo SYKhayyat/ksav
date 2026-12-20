@@ -19,7 +19,7 @@ import { scan } from "./deferred";
 import { noteNamesElsewhere } from "./deferred-editor";
 import { t, tf } from "./i18n";
 import * as opendocs from "./opendocs";
-import { anyPreviewNarrowed, applyPreview, drawPagesEverywhere, filePages } from "./preview";
+import { anyPreviewNarrowed, anyPreviewFollowed, applyPreview, drawPagesEverywhere, filePages } from "./preview";
 import { docConfig, docConfigFor, settings } from "./settings";
 import * as runtime from "./runtime";
 import { type AssembledSource, type BuildResult, type CompileResult, type DocConfig, type Engine } from "./api";
@@ -405,10 +405,10 @@ export async function runCompile() {
       // markers are read off the layout that has just happened, and a document
       // whose drawer is shut has nothing that would read them.
       want_markers: !!settings.notesPane,
-      // Only while a search that reads the page is on screen. Same bargain
-      // again: the printed text is a walk over the layout that has just
-      // happened, and a document nobody is searching has nothing that reads it.
-      want_text: searchingThePage(),
+      // The page-text walk feeds the search and the caret follow (#402): a
+      // followed preview needs the baseline its line printed at, not a guess
+      // from a character share of the whole paper.
+      want_text: searchingThePage() || anyPreviewFollowed(),
     }, { signal: abort.signal });
     if (mine !== generation) return; // superseded while we were waiting
     // …and superseded by a *switch*, which is the other way to be stale. A pane

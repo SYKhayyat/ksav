@@ -104,6 +104,22 @@ export function layoutOf(doc: { body: string; layout?: unknown }): panes.PaneNod
   return kept ? panes.freshIds(kept) : layoutFor(doc.body);
 }
 
+/**
+ * A tree's arrangement without its per-session ids or document pins (#352).
+ *
+ * Used to decide whether opening a document actually changes the window: the
+ * same boxes in the same splits need no rebuild, which would throw away every
+ * editor view and place for nothing.
+ */
+export function shape(tree: panes.PaneNode): string {
+  if (tree.kind === "split") {
+    return `S:${tree.dir}:${tree.frac}(${shape(tree.a)},${shape(tree.b)})`;
+  }
+  const scope = { ...(tree.view.scope as unknown as Record<string, unknown>) };
+  delete scope.doc;
+  return `L:${tree.view.mode}:${JSON.stringify(scope)}`;
+}
+
 /** A kept layout read back from its file's text; null when it is not one. */
 export function parseLayout(text: string | null): unknown {
   if (!text) return null;

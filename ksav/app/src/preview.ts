@@ -456,6 +456,17 @@ export function anyPreviewNarrowed(): boolean {
 }
 
 /**
+ * Whether a followed preview needs the printed lines' positions (#402).
+ *
+ * Following the caret asks where its source line actually printed, page and
+ * baseline, which `pages_text` carries; without it the follow can only guess
+ * from a character share of the whole paper.
+ */
+export function anyPreviewFollowed(): boolean {
+  return settings.followCaret !== false && previewHosts().length > 0;
+}
+
+/**
  * Are there runs for the pages currently drawn?
  *
  * What `main.ts` asks to decide whether narrowing a preview has to ask the

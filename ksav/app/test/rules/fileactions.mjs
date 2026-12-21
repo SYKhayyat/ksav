@@ -186,7 +186,12 @@ const SEEN = () => ({
   status: document.getElementById("status")?.textContent ?? "",
   err: document.getElementById("status")?.className === "err",
   why: document.getElementById("status")?.title ?? "",
-  dialogs: document.querySelectorAll('dialog[open], [role="dialog"], [aria-modal="true"], .overlay.open').length,
+  // Only a dialog the writer can see: the hidden overlays carry role=dialog
+  // too, so counting them by attribute made opening Save as template look like
+  // no change at all (before and after were both 9).
+  dialogs: [...document.querySelectorAll('dialog[open], [role="dialog"], [aria-modal="true"], .overlay.open')].filter(
+    (el) => el.classList.contains("open") || (el.tagName === "DIALOG" && el.open) || (el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden"),
+  ).length,
   log: (window.__fa ?? []).map((e) => e.join(" ")),
 });
 
@@ -234,6 +239,16 @@ async function run(page, errors, world, state, step) {
   const id = step === "save again" ? "save" : step;
   const tag = `${world} · ${state} · ${step}`;
   await page.keyboard.press("Escape");
+  // Each action is judged on its own answer: a refusal line left by the
+  // previous action must not make the next refusal look like no change (#398).
+  await page.evaluate(() => {
+    const s = document.getElementById("status");
+    if (s) {
+      s.textContent = "";
+      s.className = "";
+      s.title = "";
+    }
+  });
   const before = await page.evaluate(SEEN);
   const errs = errors.length;
   await openMenu(page);
@@ -278,14 +293,18 @@ async function run(page, errors, world, state, step) {
   await page.waitForTimeout(600);
   const after = await page.evaluate(SEEN);
   const thrown = errors.slice(errs);
-  record(
-    `${tag} · no failure`,
-    !after.err && thrown.length === 0,
-    [after.err ? `status: ${after.status}${after.why ? ` (${after.why.slice(0, 160)})` : ""}` : "", ...thrown].filter(Boolean).join("; "),
-  );
   // A refused dialog is written down, but the writer saw nothing of it.
   // Only what this action added: the log runs the whole window long.
   const added = after.log.slice(before.log.length);
+  // In the refusing world a picker refusal is supposed to reach the writer as
+  // a failure that names the cause (#398); any other red status is a failure.
+  const refused = added.some((e) => e.endsWith(" refused"));
+  const toldWhy = after.err && refused && after.status.trim() !== "" && after.why.trim() !== "";
+  record(
+    `${tag} · no failure`,
+    thrown.length === 0 && (!after.err || toldWhy),
+    [after.err ? `status: ${after.status}${after.why ? ` (${after.why.slice(0, 160)})` : ""}` : "", ...thrown].filter(Boolean).join("; "),
+  );
   const seen = added.filter((e) => !e.endsWith(" refused"));
   const answered = seen.length > 0 || after.status !== before.status || after.dialogs > before.dialogs;
   record(`${tag} · answers`, answered, `nothing happened: no dialog, no file, no status${added.length ? ` (${added.join(", ")})` : ""}`);

@@ -666,10 +666,13 @@ mod tests {
         // A single band has no gap to pay for.
         assert!(near(with("(2cm,)"), 2.0 + BAND_RULE_CM));
 
-        // A length this cannot resolve falls back to the working default rather
-        // than to a guess: `em` depends on the font size at the foot of the page,
-        // and a wrong number here is wrong in *page geometry*, silently.
-        assert_eq!(with("(4em, 3em)"), 3.0);
+        // An em resolves against the body size the prelude's heading rule uses
+        // (#338): 4em + 3em is seven of them.
+        let em = length_cm("1em", None).unwrap();
+        assert!(near(with("(4em, 3em)"), 7.0 * em + BAND_GAP_CM + BAND_RULE_CM));
+        // An unsupported unit falls back to the working default rather than to
+        // a guess: a wrong number here is wrong in *page geometry*, silently.
+        assert_eq!(with("(4rem, 3rem)"), 3.0);
         // As does a document that declares nothing.
         assert_eq!(auto_notes_region_cm("#מדף_א[א] #מדף_ב[ב]"), 3.0);
         // And declaring heights without ever writing a band still reserves
@@ -742,9 +745,14 @@ mod tests {
             with("(20%, 1cm)", 29.7),
             5.94 + 1.0 + BAND_GAP_CM + BAND_RULE_CM
         ));
-        // `em` is still unresolvable — it depends on the font size at the foot of
-        // the page, which this scanner does not know and must not guess.
-        assert_eq!(with("(4em, 3em)", 29.7), DEFAULT_REGION_CM);
+        // `em` resolves against the body size, and a unit this scanner cannot
+        // resolve falls back to the working default rather than a guess.
+        let em = length_cm("1em", Some(29.7)).unwrap();
+        assert!(near(
+            with("(4em, 3em)", 29.7),
+            7.0 * em + BAND_GAP_CM + BAND_RULE_CM
+        ));
+        assert_eq!(with("(4rem, 3rem)", 29.7), DEFAULT_REGION_CM);
         // And a document that asks for more page than it has gets clipped regions
         // rather than a document that will not lay out at all.
         assert!(near(with("(60%, 50%)", 29.7), 29.7 * MAX_REGION_SHARE));

@@ -401,23 +401,32 @@ mod tests {
 
     /// Re-asking the same export cancels the old run and waits for it to
     /// acknowledge before returning.
+    ///
+    /// The old guard is held until `start` has cancelled it, then dropped after
+    /// a real pause, so `start` cannot return early on a fast machine without
+    /// the elapsed check seeing it (#476).
     #[test]
     fn a_repeated_export_cancels_and_waits_for_the_previous_one() {
         let first = start("test-same");
         let old_cancel = first.cancel();
+        let held = Arc::clone(&old_cancel);
         let (tx, rx) = std::sync::mpsc::channel();
         let handle = std::thread::spawn(move || {
+            while !held.load(Ordering::Acquire) {
+                std::thread::yield_now();
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
             drop(first);
             tx.send(()).unwrap();
         });
         let began = std::time::Instant::now();
         let second = start("test-same");
         assert!(old_cancel.load(Ordering::Relaxed), "the old run is cancelled");
-        rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap();
         assert!(
-            began.elapsed() >= std::time::Duration::from_millis(1),
+            began.elapsed() >= std::time::Duration::from_millis(10),
             "start waited for the previous guard to drop"
         );
+        rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap();
         assert!(!second.cancel().load(Ordering::Relaxed));
         handle.join().unwrap();
     }

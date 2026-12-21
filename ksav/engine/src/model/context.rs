@@ -51,12 +51,13 @@ pub const FONT_MAP: &str = "ksav-fonts.tex";
 
 /// ConTeXt's head for each heading level; a deeper heading is written as the
 /// last. None is numbered (#354): `DocConfig::numbering` is page numbers.
-const HEADS: [&str; 5] = [
+const HEADS: [&str; 6] = [
     "section",
     "subsection",
     "subsubsection",
     "subsubsubsection",
     "subsubsubsubsection",
+    "subsubsubsubsubsection",
 ];
 
 /// Write a document as a ConTeXt source file.

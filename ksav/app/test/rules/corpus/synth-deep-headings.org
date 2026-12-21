@@ -1,4 +1,4 @@
-#+TITLE: five heading levels, and a note anchored in a heading
+#+TITLE: six heading levels, and a note anchored in a heading
 
 * חלק ראשון
 ** פרק א
@@ -9,6 +9,9 @@
 
 ***** תת-סעיף ב
 עוד טקסט[fn:2].
+
+****** פרט ראשון שבתת-הסעיף
+טקסט הפרט.
 
 *** סימן ב
 **** סעיף ב

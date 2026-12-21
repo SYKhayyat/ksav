@@ -90,7 +90,7 @@ fn bidi_marks_are_dropped_before_the_tex_writers() {
 #[test]
 fn latex_headings_are_set_on_the_preludes_ramp() {
     let out = latex::emit(&model_document());
-    for (i, h) in headings().iter().take(5).enumerate() {
+    for (i, h) in headings().iter().take(6).enumerate() {
         let line = format!(
             "\\ksavheading{{{}}}{{{}}}{{{}}}{{{}}}\n",
             i + 1,
@@ -713,6 +713,26 @@ fn builds(test: &str, source: &str, config: &DocConfig) {
         Err(e) => panic!("{e}"),
     }
     let _ = std::fs::remove_dir_all(&cache);
+}
+
+/// LaTeX has five heading commands and the prelude's ramp six sizes, so a sixth
+/// level printed as a fifth (#472). Deeper ones are the ramp's last.
+#[test]
+fn a_sixth_heading_level_has_its_own_command() {
+    let source = "#כותרת5[חמישית]\n\n#כותרת6[שישית]\n\nטקסט.\n\n#כותרת(רמה: 7)[שביעית]\n\nסוף.\n";
+    let tex = written(source);
+    for line in [
+        "\\subparagraph{חמישית}",
+        "\\subsubparagraph{שישית}",
+        "\\subsubparagraph{שביעית}",
+    ] {
+        assert!(tex.contains(line), "{line} is not in\n{tex}");
+    }
+    builds(
+        "a_sixth_heading_level_has_its_own_command",
+        source,
+        &DocConfig::default(),
+    );
 }
 
 #[test]

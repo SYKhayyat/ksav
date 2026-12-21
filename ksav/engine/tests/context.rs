@@ -25,13 +25,14 @@ use ksav_engine::model::register::headings;
 use ksav_engine::model::{context, Document, Engine, Unprintable};
 use ksav_engine::{tex, DocConfig};
 
-/// ConTeXt's heads for levels 1 to 5.
-const HEADS: [&str; 5] = [
+/// ConTeXt's heads for levels 1 to 6.
+const HEADS: [&str; 6] = [
     "section",
     "subsection",
     "subsubsection",
     "subsubsubsection",
     "subsubsubsubsection",
+    "subsubsubsubsubsection",
 ];
 
 fn fixture(name: &str) -> PathBuf {
@@ -264,6 +265,24 @@ fn a_note_after_a_quotation_mark_builds_with_context() {
         context::emit(&doc).contains("\\ksavrqq"),
         "the quotation mark is not written as the language-aware one, so this tests nothing"
     );
+    builds(&doc, &Assets::default());
+}
+
+/// The sixth level printed as a fifth, though the ramp has its size (#472).
+#[test]
+fn a_sixth_heading_level_has_its_own_head() {
+    let doc = read(
+        "#כותרת5[חמישית]\n\n#כותרת6[שישית]\n\nטקסט.\n\n#כותרת(רמה: 7)[שביעית]\n\nסוף.\n",
+        Unprintable::Stop,
+    );
+    let tex = context::emit(&doc);
+    for line in [
+        "\\subsubsubsubsection{חמישית}",
+        "\\subsubsubsubsubsection{שישית}",
+        "\\subsubsubsubsubsection{שביעית}",
+    ] {
+        assert!(tex.contains(line), "{line} is not in\n{tex}");
+    }
     builds(&doc, &Assets::default());
 }
 

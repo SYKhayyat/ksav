@@ -113,9 +113,16 @@ fn body_text(body: &Flow, channels: &Channels, numbered: bool) -> String {
     w.out
 }
 
-/// How many heading levels LaTeX has commands for, `\section` to
-/// `\subparagraph`; a deeper heading is written as the last.
-const HEADING_LEVELS: usize = 5;
+/// The command for each heading level; a deeper heading is written as the
+/// last, as the prelude's ramp has it. The sixth is ksav.sty's own (#472).
+const HEADS: [&str; 6] = [
+    "section",
+    "subsection",
+    "subsubsection",
+    "paragraph",
+    "subparagraph",
+    "subsubparagraph",
+];
 
 fn preamble(setup: &DocConfig, channels: &Channels) -> String {
     let mut p = String::new();
@@ -177,7 +184,7 @@ fn preamble(setup: &DocConfig, channels: &Channels) -> String {
         // printed in the margin.
         let _ = writeln!(p, "\\ksavhidelinenumbers");
     }
-    for (i, h) in headings().iter().take(HEADING_LEVELS).enumerate() {
+    for (i, h) in headings().iter().take(HEADS.len()).enumerate() {
         let _ = writeln!(
             p,
             "\\ksavheading{{{}}}{{{}}}{{{}}}{{{}}}",
@@ -446,13 +453,7 @@ impl Writer<'_> {
         match &block.kind {
             BlockKind::Paragraph(inlines) => self.inlines(inlines),
             BlockKind::Heading(h) => {
-                let command = match h.level {
-                    1 => "section",
-                    2 => "subsection",
-                    3 => "subsubsection",
-                    4 => "paragraph",
-                    _ => "subparagraph",
-                };
+                let command = HEADS[(h.level.max(1) as usize).min(HEADS.len()) - 1];
                 let _ = write!(self.out, "\\{command}{{");
                 self.in_heading = true;
                 self.inlines(&h.body);

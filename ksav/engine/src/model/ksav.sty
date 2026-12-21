@@ -655,6 +655,12 @@
     \bool_gset_false:N \g__ksav_hd_bool
     \__ksav_afterheading:
   }
+% LaTeX's own commands stop at the fifth level; the ramp has a sixth (#472).
+\newcommand\subsubparagraph
+  { \@startsection{subsubparagraph}{6}{\z@}{3.25ex}{1em}{\normalfont\bfseries} }
+\newcommand*\subsubparagraphmark[1]{}
+\newcommand*\l@subsubparagraph{\@dottedtocline{6}{12em}{6em}}
+\providecommand*\toclevel@subsubparagraph{6}
 \makeatother
 \ExplSyntaxOff
 

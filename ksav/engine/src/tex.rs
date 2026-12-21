@@ -405,6 +405,19 @@ pub fn prune_jobs(cache: &Path, keep: usize, current: Option<&Path>) {
     }
 }
 
+/// An empty job directory, for a build that has no finished one to serve.
+///
+/// A build that was killed leaves its auxiliary files cut off mid-line, and TeX
+/// stops on such a file every time it is read: the document would then never
+/// build again.
+fn start_afresh(dir: &Path) -> std::io::Result<()> {
+    match std::fs::remove_dir_all(dir) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    std::fs::create_dir_all(dir)
+}
+
 /// The most passes a build runs. reledmac needs two; a third settles a
 /// reference to a page whose number moved.
 const MAX_PASSES: u32 = 4;
@@ -452,7 +465,7 @@ pub fn build_with_deadline(
             dir,
         });
     }
-    std::fs::create_dir_all(&dir)?;
+    start_afresh(&dir)?;
     let pdf_path = dir.join("document.pdf");
     for (name, bytes) in &files {
         std::fs::write(dir.join(name), bytes)?;
@@ -580,7 +593,7 @@ pub fn build_context_with_deadline(
             dir,
         });
     }
-    std::fs::create_dir_all(&dir)?;
+    start_afresh(&dir)?;
     for (name, bytes) in &files {
         std::fs::write(dir.join(name), bytes)?;
     }

@@ -163,14 +163,16 @@ const RULES = [
     },
   },
   {
-    name: "each heading level has its own size, above the body's",
+    // Its own size, not one above the body's: the sizes are the writer's to set
+    // per level, and the shipped level 5 is the body's size, told apart by its
+    // weight (#468). The next rule holds the TeX writers to Typst's sizes.
+    name: "each heading level has its own size",
     test: (m, ref, src) => {
       const sizes = levelSizes(m, src);
       const levels = [...sizes.keys()].sort();
-      const flat = levels.filter((l) => sizes.get(l) <= m.body + 0.1);
       const merged = levels.slice(1).filter((l, i) => sizes.get(l) >= sizes.get(levels[i]) - 0.1);
       return {
-        ok: !flat.length && !merged.length,
+        ok: !merged.length,
         detail: `body ${m.body}pt; ` + levels.map((l) => `level ${l} ${sizes.get(l)}pt`).join(", "),
       };
     },
@@ -186,13 +188,6 @@ const RULES = [
       const off = [...typst].filter(([level, size]) => Math.abs((mine.get(level) ?? 0) - size) > 0.2);
       return { ok: off.length === 0, detail: off.map(([level, size]) => `level ${level} ${mine.get(level)}pt; Typst ${size}pt`).join(", ") };
     },
-  },
-  {
-    name: "the body's lines are as far apart as Typst's",
-    // Both TeX writers read Typst's leading, a gap between lines, as an
-    // addition to the type size, and set every line 4pt too far from the last:
-    // a fifth more pages, with every word right (#383, #356).
-    test: (m, ref) => ({ ok: Math.abs(m.pitch - ref.pitch) <= 0.3, detail: `${m.pitch}pt; Typst ${ref.pitch}pt` }),
   },
   {
     name: "every note is printed",
@@ -614,9 +609,8 @@ function summarise(pages, missing, src) {
         // another same-size letter in the same face touching it on the same
         // line makes this a substring match (a short heading whose letters sit
         // inside a level-1 heading used to measure the wrong one). The face
-        // matters because LaTeX's \paragraph and \subparagraph are run-in
-        // headings: the body follows them on the line, in the body's face, so
-        // a bold heading is still the whole heading.
+        // matters because a level can be the body's size, and there only the
+        // face tells a heading from the text.
         const startPos = cs[first];
         const endPos = cs[last];
         if (isLetter(cs[first - 1]) && inLine(cs[first - 1], startPos)) continue;
@@ -667,6 +661,7 @@ function summarise(pages, missing, src) {
   /** How many times each page prints `key` (either reading of its lines). */
   const counts = (key) => read.map(({ logical, visual }) => Math.max(occurrences(logical, key), occurrences(visual, key)));
   return {
+    pictures: pages.flatMap((p) => p.pictures),
     pages: pages.length,
     notdef,
     logMissing: missing,
@@ -817,6 +812,7 @@ for (const doc of CORPUS) {
     for (const part of ["אלף", "בית"]) body += `#כותרת2[משנה ${part} של פרק ${chapter}]\n\n${para}\n\n${para}\n\n`;
   }
   const src = factsOf(body);
+  let typst = null;
   for (const e of ENGINES) {
     const built = {};
     for (const on of [true, false]) {
@@ -834,6 +830,16 @@ for (const doc of CORPUS) {
     }
     const on = built[true],
       off = built[false];
+    typst ??= on;
+    // Asked here and not of the corpus: these pages are paragraphs of many
+    // lines, while the commonest gap in a real document can be a list's or a
+    // note's. Both TeX writers read Typst's leading, a gap between lines, as an
+    // addition to the type size, and set every line 4pt too far from the last:
+    // a fifth more pages, with every word right (#383, #356).
+    record(`${id} · the body's lines are as far apart as Typst's`, {
+      ok: on.pitch > 0 && Math.abs(on.pitch - typst.pitch) <= 0.3,
+      detail: `${on.pitch}pt; Typst ${typst.pitch}pt`,
+    });
     const count = (m) => m.pageNumbered.filter(Boolean).length;
     record(`${id} · on, every page prints its number`, { ok: on.pages >= 2 && count(on) === on.pages, detail: `${count(on)} of ${on.pages} pages` });
     record(`${id} · off, no page prints a number`, { ok: count(off) === 0, detail: `${count(off)} of ${off.pages} pages` });
@@ -841,6 +847,51 @@ for (const doc of CORPUS) {
     record(`${id} · the headings are the same either way`, {
       ok: moved.length === 0,
       detail: moved.map((h) => `${h.text}: "${on.findHeading(h)?.number ?? ""}" on, "${off.findHeading(h)?.number ?? ""}" off`).join("; "),
+    });
+  }
+}
+
+// A picture's settings (#268). Each picture below is built by every engine, and
+// has to be the size Typst prints it at, in the same place across the line. Both
+// TeX writers once stretched every picture to the full line and dropped every
+// setting on it without a word.
+{
+  const dir = path.join(work, "knob-pictures");
+  mkdirSync(dir, { recursive: true });
+  // 144 × 72 dots, naming no resolution.
+  const data = "iVBORw0KGgoAAAANSUhEUgAAAJAAAABIAQAAAAAxUEFXAAAAGUlEQVR42mMIxQAMo0KjQqNCo0KjQuQLAQAGeq5g0w9Y+gAAAABJRU5ErkJggg==";
+  const cases = {
+    plain: "",
+    "a share of the line": "רוחב: 40%",
+    "a length": "רוחב: 5cm",
+    aligned: "רוחב: 40%, יישור: left",
+    captioned: "רוחב: 40%, כיתוב: [שלום עולם]",
+    "captioned and aligned": "רוחב: 40%, יישור: left, כיתוב: [שלום עולם]",
+    filled: 'גוון: rgb("#ddeeff"), מרווח: 10pt',
+    "filled, a share of the line": 'רוחב: 40%, גוון: rgb("#ddeeff"), מרווח: 10pt',
+    "filled and captioned": 'רוחב: 40%, גוון: rgb("#ddeeff"), מרווח: 10pt, כיתוב: [שלום עולם]',
+  };
+  const names = Object.keys(cases);
+  const body = names.map((n) => `#תמונה("p.png"${cases[n] && ", " + cases[n]})\n\n`).join("");
+  const file = path.join(dir, "pictures.ksav");
+  const assets = [{ name: "p.png", data, kind: "image" }];
+  writeFileSync(file, JSON.stringify({ format: "ksav-document", title: "pictures", body, assets, config: { dir: "rtl" } }));
+  const src = factsOf(body);
+  let typst = null;
+  for (const e of ENGINES) {
+    const id = `engines · knob pictures · ${e.id}`;
+    const m = measure(bin, file, e, dir, src);
+    record(`${id} · every picture is printed`, { ok: m.pictures?.length === names.length, detail: m.failed ?? `${m.pictures.length} of ${names.length}` });
+    if (m.pictures?.length !== names.length) continue;
+    typst ??= m;
+    if (typst === m) continue;
+    names.forEach((name, i) => {
+      const [mine, theirs] = [m.pictures[i], typst.pictures[i]];
+      const say = (p) => `${p.width} × ${p.height}pt at ${p.x}pt`;
+      record(`${id} · ${name} · the size and place Typst gives it`, {
+        ok: ["x", "width", "height"].every((k) => Math.abs(mine[k] - theirs[k]) <= 1.5),
+        detail: `${say(mine)}; Typst ${say(theirs)}`,
+      });
     });
   }
 }

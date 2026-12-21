@@ -20,7 +20,7 @@ use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use ksav_engine::assets::{Asset, Assets};
-use ksav_engine::model::register::headings;
+use ksav_engine::model::heading;
 use ksav_engine::model::{context, latex, Document};
 use ksav_engine::{tex, DocConfig};
 
@@ -90,9 +90,9 @@ fn bidi_marks_are_dropped_before_the_tex_writers() {
 #[test]
 fn latex_headings_are_set_on_the_preludes_ramp() {
     let out = latex::emit(&model_document());
-    for (i, h) in headings().iter().take(6).enumerate() {
+    for (i, h) in heading::ramp().iter().take(6).enumerate() {
         let line = format!(
-            "\\ksavheading{{{}}}{{{}}}{{{}}}{{{}}}\n",
+            "\\ksavheading{{{}}}{{גודל={{{}}},ריווח_לפני={{{}}},ריווח_אחרי={{{}}},משקל={{bold}}}}\n",
             i + 1,
             h.size,
             h.above,
@@ -461,11 +461,15 @@ fn every_template_builds_with_lualatex_when_refusals_are_omitted() {
 fn the_font_map_names_each_familys_faces_by_file() {
     let map = latex::font_map(&latex::font_files(&Assets::default()));
     assert!(
-        map.contains("\\ksavfontfile{Frank Ruhl Hofshi}{FrankRuhlHofshi-Regular.otf}{Path=./,BoldFont=FrankRuhlHofshi-Bold.otf}"),
+        map.contains(
+            "\\ksavfontfile{Frank Ruhl Hofshi}{FrankRuhlHofshi-Regular.otf}{Path=./,BoldFont=FrankRuhlHofshi-Bold.otf,ItalicFont=FrankRuhlHofshi-Regular.otf,ItalicFeatures={FakeSlant=0.2},BoldItalicFont=FrankRuhlHofshi-Bold.otf,BoldItalicFeatures={FakeSlant=0.2}}"
+        ),
         "{map}",
     );
     assert!(
-        map.contains("{DavidLibre-Regular.ttf}{Path=./,BoldFont=DavidLibre-Bold.ttf}"),
+        map.contains(
+            "{DavidLibre-Regular.ttf}{Path=./,BoldFont=DavidLibre-Bold.ttf,ItalicFont=DavidLibre-Regular.ttf,ItalicFeatures={FakeSlant=0.2},BoldItalicFont=DavidLibre-Bold.ttf,BoldItalicFeatures={FakeSlant=0.2}}"
+        ),
         "{map}"
     );
 }
@@ -575,10 +579,10 @@ fn the_look_register_is_handed_to_ksav_sty() {
         &"\\ksavlook{הערת_צד}{גוון={{HTML}{EFF6FF}},קו={{HTML}{2563EB}},מרווח={12bp},רדיוס={6bp},רוחב={1\\linewidth}}"
     ), "{looks:#?}");
     assert!(looks.contains(
-        &"\\ksavlook{תיבה}{מסגרת={0.75bp},מסגרת_צבע={{gray}{0.588}},מרווח={12bp},רדיוס={6bp},רוחב={1\\linewidth}}"
+        &"\\ksavlook{תיבה}{מסגרת={0.75bp},מסגרת_צבע={{HTML}{969696}},מרווח={12bp},רדיוס={6bp},רוחב={1\\linewidth}}"
     ), "{looks:#?}");
     assert!(
-        looks.contains(&"\\ksavlook{ציון}{גודל={0.85em},צבע={{gray}{0.373}},סוגריים=true}"),
+        looks.contains(&"\\ksavlook{ציון}{גודל={0.85em},צבע={{HTML}{5F5F5F}},סוגריים={true}}"),
         "{looks:#?}"
     );
     // A class the register leaves empty gets no line.
@@ -733,6 +737,61 @@ fn a_sixth_heading_level_has_its_own_command() {
         source,
         &DocConfig::default(),
     );
+}
+
+
+/// A heading level's settings reach the class, and one heading's own arguments
+/// reach that heading (#468). Both are the prelude's model, not a second one.
+#[test]
+fn a_heading_level_and_one_heading_are_set_from_the_document() {
+    let source = "#הגדרות_כותרת2(גודל: 2em)\n\n#כותרת1[ראשונה]\n\n#כותרת2[שניה]\n\n#כותרת1(גודל: 1.5em, יישור: left)[שלישית]\n\nגוף.\n";
+    let tex = written(source);
+    // Level 2 alone: 2em of its own 1.2 scale, 2.4 of the body.
+    assert!(
+        tex.contains("\\ksavheading{2}{גודל={2.4},"),
+        "the level's own size did not reach the class:\n{tex}"
+    );
+    // One heading's own look goes beside it, never into the level's line.
+    assert!(
+        tex.contains("\\ksavheadingwith{גודל={2.1},") && tex.contains("יישור={left}"),
+        "one heading's own arguments did not reach the class:\n{tex}"
+    );
+    assert!(tex.contains("\\section{ראשונה}"), "{tex}");
+    assert!(tex.contains("\\subsection{שניה}"), "{tex}");
+}
+
+/// A numbering scheme set for a level or for all is printed as the heading's
+/// number, inside its title, and reaches the contents with it (#468).
+#[test]
+fn a_heading_number_is_part_of_its_title() {
+    let source = "#הגדרות_כותרות(מספור: \"1.\")\n\n#כותרת1[ראשונה]\n\nגוף.\n";
+    let tex = written(source);
+    assert!(
+        tex.contains("\\section{\\ksavheadnumber{1.}ראשונה}"),
+        "the heading's number is not part of its title:\n{tex}"
+    );
+}
+
+/// A captioned picture builds: the caption's `\thefigure:` was read as one
+/// control sequence while expl3 syntax made the colon a letter (#468).
+#[test]
+fn a_captioned_picture_builds_with_lualatex() {
+    let Some(install) = install() else { return };
+    let cache = cache("a_captioned_picture_builds_with_lualatex");
+    let assets = model_assets();
+    let doc = Document::read(
+        "#תמונה(\"diagram.svg\", כיתוב: [תיאור הציור])\n",
+        &DocConfig::default(),
+        &assets,
+    );
+    match tex::build(&doc, &assets, &install, &cache, &AtomicBool::new(false)) {
+        Ok(built) => assert!(built.pdf.starts_with(b"%PDF"), "not a PDF"),
+        Err(tex::BuildError::Failed { errors, .. }) => {
+            panic!("LuaLaTeX stopped:\n{}\n{}", errors.join("\n"), latex::emit(&doc))
+        }
+        Err(e) => panic!("{e}"),
+    }
+    let _ = std::fs::remove_dir_all(&cache);
 }
 
 #[test]
@@ -1134,6 +1193,58 @@ fn a_build_past_its_deadline_is_stopped() {
         other => panic!("expected Timeout, got {other:?}"),
     }
     assert!(started.elapsed() < Duration::from_secs(3));
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// A build that was stopped leaves its auxiliary file cut off, and TeX fails on
+/// such a file: the next build of the same document starts from nothing.
+#[cfg(unix)]
+#[test]
+fn a_stopped_build_does_not_spoil_the_next() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let base = cache("a_stopped_build_does_not_spoil_the_next");
+    let fake = base.join("lualatex");
+    let slow = base.join("slow");
+    std::fs::write(&slow, "").unwrap();
+    std::fs::write(
+        &fake,
+        format!(
+            "#!/bin/sh\n\
+             grep -q cut document.aux 2>/dev/null && exit 1\n\
+             if [ -f '{}' ]; then echo cut > document.aux; exec sleep 5; fi\n\
+             echo whole > document.aux\n\
+             echo %PDF > document.pdf\n",
+            slow.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let install = tex::Install {
+        lualatex: fake,
+        source: tex::Source::System,
+        missing: Vec::new(),
+    };
+    let jobs = base.join("jobs");
+    std::fs::create_dir_all(&jobs).unwrap();
+    let doc = Document::read("שלום\n", &DocConfig::default(), &Assets::default());
+    let build = |limit| {
+        tex::build_with_deadline(
+            &doc,
+            &Assets::default(),
+            &install,
+            &jobs,
+            &AtomicBool::new(false),
+            limit,
+        )
+    };
+    let stopped = build(Duration::from_millis(1500));
+    assert!(
+        matches!(stopped, Err(tex::BuildError::Timeout("LuaLaTeX"))),
+        "{stopped:?}"
+    );
+    std::fs::remove_file(&slow).unwrap();
+    let next = build(Duration::from_secs(30));
+    assert!(next.is_ok(), "{next:?}");
     let _ = std::fs::remove_dir_all(&base);
 }
 

@@ -49,10 +49,11 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use super::capability::{self, support, Feature, Support};
-use super::register::{headings, register};
 use super::channels::{family_name_ok, head, label, title, Channels, Head};
+use super::paint::{self, Forms};
+use super::heading::{self, Headings};
 use super::{
-    Args, Block, BlockKind, Call, Command, Document, Engine, Flow, Gap, Inline, ListEntry,
+    Args, Block, BlockKind, Call, Command, Document, Engine, Flow, Gap, Heading, Inline, ListEntry,
     ListKind, Mark, Measure, Note, Opt, Placement, Table, Unit, Unprintable, Value,
 };
 use crate::assets::Assets;
@@ -74,7 +75,7 @@ pub fn emit(doc: &Document) -> String {
     let channels = Channels::of(&doc.body);
     let mut out = preamble(&doc.setup, &channels);
     let numbered = doc.setup.line_numbers > 0 || channels.any_critical();
-    let body = body_text(&doc.body, &channels, numbered);
+    let body = body_text(&doc.body, &channels, numbered, &doc.setup);
     out.push_str("\\begin{document}\n");
     out.push_str(body.trim_matches('\n'));
     out.push_str("\n\\end{document}\n");
@@ -86,12 +87,16 @@ pub fn emit(doc: &Document) -> String {
 #[must_use]
 pub fn emit_body(body: &Flow) -> String {
     let channels = Channels::of(body);
-    body_text(body, &channels, channels.any_critical())
+    let numbered = channels.any_critical();
+    body_text(body, &channels, numbered, &DocConfig::default())
 }
 
 /// The body, numbered as reledmac's text when `numbered`, then what is kept
 /// for the end.
-fn body_text(body: &Flow, channels: &Channels, numbered: bool) -> String {
+fn body_text(body: &Flow, channels: &Channels, numbered: bool, setup: &DocConfig) -> String {
+    let mut headings = Headings::new(setup);
+    // The preamble wrote these.
+    headings.changed(text);
     let mut w = Writer {
         out: String::new(),
         channels,
@@ -101,6 +106,8 @@ fn body_text(body: &Flow, channels: &Channels, numbered: bool) -> String {
         in_text: false,
         in_heading: false,
         heading_notes: Vec::new(),
+        headings,
+        small_caps: false,
     };
     if numbered {
         w.push("\\beginnumbering\n");
@@ -115,7 +122,7 @@ fn body_text(body: &Flow, channels: &Channels, numbered: bool) -> String {
 
 /// The command for each heading level; a deeper heading is written as the
 /// last, as the prelude's ramp has it. The sixth is ksav.sty's own (#472).
-const HEADS: [&str; 6] = [
+const HEADS: [&str; heading::LEVELS] = [
     "section",
     "subsection",
     "subsubsection",
@@ -184,15 +191,8 @@ fn preamble(setup: &DocConfig, channels: &Channels) -> String {
         // printed in the margin.
         let _ = writeln!(p, "\\ksavhidelinenumbers");
     }
-    for (i, h) in headings().iter().take(HEADS.len()).enumerate() {
-        let _ = writeln!(
-            p,
-            "\\ksavheading{{{}}}{{{}}}{{{}}}{{{}}}",
-            i + 1,
-            h.size,
-            h.above,
-            h.below
-        );
+    for (i, keys) in Headings::new(setup).changed(text) {
+        let _ = writeln!(p, "\\ksavheading{{{}}}{{{keys}}}", i + 1);
     }
     p.push_str(looks());
     if !setup.title.is_empty() || !setup.author.is_empty() {
@@ -272,6 +272,10 @@ struct Writer<'a> {
     /// Notes whose mark printed in a heading: their bodies go right after the
     /// heading, where a list or a paragraph cannot end `\@sect` early.
     heading_notes: Vec<String>,
+    /// What headings look like from here on.
+    headings: Headings,
+    /// In the text of a heading set in small capitals.
+    small_caps: bool,
 }
 
 impl Writer<'_> {
@@ -360,6 +364,12 @@ impl Writer<'_> {
     /// A command, as `ksav.sty` defines it: `\ksavcall{name}[key={v},…]{…}…`.
     /// What its body cannot take is refused, and says why.
     fn call(&mut self, c: &Call) {
+        if !self.channels.own.latex.contains_key(c.command.name()) && self.headings.settle(c) {
+            for (i, keys) in self.headings.changed(text) {
+                let _ = write!(self.out, "\\ksavheading{{{}}}{{{keys}}}", i + 1);
+            }
+            return;
+        }
         let empty = Args::default();
         let args = c.args.as_ref().unwrap_or(&empty);
         // Every refusal the capability table reports for this call, in its
@@ -395,22 +405,31 @@ impl Writer<'_> {
         };
         let _ = write!(self.out, "\\ksavcall{{{name}}}");
         if body.named {
-            self.push("[");
-            for (i, opt) in args.named.iter().enumerate() {
-                if i > 0 {
-                    self.push(",");
-                }
-                let _ = write!(self.out, "{}={{", opt.name);
-                self.argument(&opt.value);
-                self.push("}");
-            }
-            self.push("]");
+            self.named(&args.named);
         }
         for v in &args.positional {
             self.push("{");
             self.argument(v);
             self.push("}");
         }
+    }
+
+    /// Named settings, as the bracketed argument a macro takes them in.
+    fn named(&mut self, options: &[Opt]) {
+        self.push("[");
+        for (i, opt) in options.iter().enumerate() {
+            if i > 0 {
+                self.push(",");
+            }
+            if let Some(setting) = paint::setting(&opt.name, &opt.value, &FORMS) {
+                self.push(&setting);
+            } else {
+                let _ = write!(self.out, "{}={{", opt.name);
+                self.argument(&opt.value);
+                self.push("}");
+            }
+        }
+        self.push("]");
     }
 
     /// One argument's value, as the body takes it.
@@ -432,8 +451,10 @@ impl Writer<'_> {
             Value::Str(s) => self.push(&text(s)),
             Value::Content(flow) => self.flow(flow),
             Value::Inline(inline) => self.inlines(std::slice::from_ref(inline)),
+            Value::Colour(c) => self.push(&c.hex),
+            Value::Align(a) => self.push(a.name()),
             // Refused before the call is written.
-            Value::List(_) | Value::Map(_) => {}
+            Value::Stroke(..) | Value::List(_) | Value::Map(_) => {}
         }
     }
 
@@ -453,13 +474,7 @@ impl Writer<'_> {
         match &block.kind {
             BlockKind::Paragraph(inlines) => self.inlines(inlines),
             BlockKind::Heading(h) => {
-                let command = HEADS[(h.level.max(1) as usize).min(HEADS.len()) - 1];
-                let _ = write!(self.out, "\\{command}{{");
-                self.in_heading = true;
-                self.inlines(&h.body);
-                self.in_heading = false;
-                self.push("}");
-                self.flush_heading_notes();
+                self.heading(h, &HEADS);
             }
             BlockKind::List(list) => {
                 let env = match list.kind {
@@ -499,6 +514,44 @@ impl Writer<'_> {
             // body the document gives LaTeX, if any.
             BlockKind::Define(_) => {}
             BlockKind::Raw(_) => self.refused(Feature::TypstSource),
+        }
+    }
+
+    /// A heading, its number and its line under the text within its title. A
+    /// look its head does not have is given beside it.
+    fn heading(&mut self, h: &Heading, heads: &[&str]) {
+        let look = self.headings.next(h.level, &h.options);
+        let (head, own) = self.headings.head(h.level, &look, text);
+        if let Some(keys) = &own {
+            let _ = write!(self.out, "\\ksavheadingwith{{{keys}}}{{");
+        }
+        let _ = write!(self.out, "\\{}{{", heads[head]);
+        self.in_heading = true;
+        self.small_caps = look.small_caps;
+        if look.underline {
+            self.push("\\ksavheadline{");
+        }
+        if let Some(number) = &look.number {
+            self.push("\\ksavheadnumber{");
+            self.letters(number);
+            self.push("}");
+        }
+        self.inlines(&h.body);
+        if look.underline {
+            self.push("}");
+        }
+        self.small_caps = false;
+        self.in_heading = false;
+        self.push(if own.is_some() { "}}" } else { "}" });
+        self.flush_heading_notes();
+    }
+
+    /// Characters, a heading's lower case as small capitals when it asks.
+    fn letters(&mut self, s: &str) {
+        if self.small_caps && self.depth == 0 {
+            self.push(&heading::small_caps(s, text));
+        } else {
+            self.push(&text(s));
         }
     }
 
@@ -547,15 +600,11 @@ impl Writer<'_> {
         match &block.kind {
             BlockKind::Channel(_) | BlockKind::Region(_) => self.block(block),
             BlockKind::Heading(h) if h.level <= 3 => {
-                let command = ["eledsection", "eledsubsection", "eledsubsubsection"]
-                    [h.level.max(1) as usize - 1];
-                let _ = write!(self.out, "\\{command}{{");
-                self.in_heading = true;
-                self.inlines(&h.body);
-                self.in_heading = false;
-                self.push("}");
-                self.flush_heading_notes();
+                self.heading(h, &["eledsection", "eledsubsection", "eledsubsubsection"]);
             }
+            // Heading settings print nothing, and an empty numbered paragraph
+            // would.
+            BlockKind::Paragraph(inlines) if silent(inlines) => self.block(block),
             _ => {
                 self.push("\\pstart ");
                 self.block(block);
@@ -600,7 +649,7 @@ impl Writer<'_> {
     fn inlines(&mut self, inlines: &[Inline]) {
         for (i, inline) in inlines.iter().enumerate() {
             match inline {
-                Inline::Text(t) => self.push(&text(t)),
+                Inline::Text(t) => self.letters(t),
                 Inline::Space => self.push(" "),
                 Inline::Quote { double } => {
                     // Typst's rule, near enough: a quote opens after nothing,
@@ -638,9 +687,21 @@ impl Writer<'_> {
                         Mark::Strong => "textbf",
                         Mark::Emphasis => "emph",
                     };
-                    let _ = write!(self.out, "\\{command}{{");
+                    let colour = match m.mark {
+                        Mark::Highlight => paint::painted(&m.options),
+                        _ => None,
+                    };
+                    if let Some(c) = colour {
+                        let _ = write!(
+                            self.out,
+                            "{{\\definecolor{{ksav@mark}}{{HTML}}{{{}}}\\{command}[{{ksav@mark}}]{{",
+                            c.hex
+                        );
+                    } else {
+                        let _ = write!(self.out, "\\{command}{{");
+                    }
                     self.inlines(&m.body);
-                    self.push("}");
+                    self.push(if colour.is_some() { "}}" } else { "}" });
                 }
                 Inline::Note(n) => {
                     let series = self.channels.series(n.channel.as_deref());
@@ -732,7 +793,19 @@ impl Writer<'_> {
                     let _ = write!(self.out, "\\ksavref{{{}}}", label(&r.name));
                 }
                 Inline::Image(image) => {
-                    let _ = write!(self.out, "\\ksavimage{{{}}}", image_file(&image.asset));
+                    self.push("\\ksavimage");
+                    // A caption is set in a box, where a note's insert is
+                    // lost: its notes are a heading's, their marks in the
+                    // caption and their texts after the picture.
+                    let heading = std::mem::replace(&mut self.in_heading, true);
+                    if !image.options.is_empty() {
+                        self.named(&image.options);
+                    }
+                    self.in_heading = heading;
+                    let _ = write!(self.out, "{{{}}}", image_file(&image.asset));
+                    if !heading {
+                        self.flush_heading_notes();
+                    }
                 }
                 // A block that declares bodies is in the preamble.
                 Inline::Foreign(f) if f.engine == Engine::Latex && declares(&f.source) => {}
@@ -743,6 +816,15 @@ impl Writer<'_> {
             }
         }
     }
+}
+
+/// Whether a paragraph is only settings that print nothing.
+fn silent(inlines: &[Inline]) -> bool {
+    inlines.iter().all(|i| match i {
+        Inline::Space | Inline::Comment(_) => true,
+        Inline::Call(c) => heading::is_silent(c),
+        _ => false,
+    })
 }
 
 /// Characters as they print, written so LaTeX prints them: its specials
@@ -885,6 +967,23 @@ pub fn font_map(files: &[(String, &[u8])]) -> String {
                 let _ = write!(options, ",{key}={file}");
             }
         }
+        // A family that ships no italic face still has to lean when a heading
+        // or a look asks for one (#468): the bundled Hebrew faces have only
+        // upright and bold, and Typst shears them where TeX substituted the
+        // upright face in silence.
+        let bold = faces[1].map(|(_, file)| file).unwrap_or(upright);
+        if faces[2].is_none() {
+            let _ = write!(
+                options,
+                ",ItalicFont={upright},ItalicFeatures={{FakeSlant=0.2}}"
+            );
+        }
+        if faces[3].is_none() {
+            let _ = write!(
+                options,
+                ",BoldItalicFont={bold},BoldItalicFeatures={{FakeSlant=0.2}}"
+            );
+        }
         let _ = writeln!(out, "\\ksavfontfile{{{family}}}{{{upright}}}{{{options}}}");
     }
     out
@@ -965,6 +1064,7 @@ const GENERATED_FILES: &[&str] = &[
 /// in different folders cannot collide.
 #[must_use]
 pub fn image_file(asset: &str) -> String {
+    let asset = asset.trim();
     let Some(name) = Path::new(asset).file_name().and_then(|n| n.to_str()) else {
         return String::new();
     };
@@ -1102,110 +1202,17 @@ pub fn length(m: Measure) -> Option<String> {
     })
 }
 
-/// The `\ksavlook` lines: the prelude's look register (`_mk_defaults`), read
-/// off its own parse, as `ksav.sty`'s keys take it. A class with nothing set
-/// gets no line, and a value LaTeX has no form for is left out of its line.
+/// The `\ksavlook` lines, as `ksav.sty`'s keys take them.
 #[must_use]
 pub fn looks() -> &'static str {
     static LOOKS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    LOOKS.get_or_init(|| {
-        use typst::syntax::ast;
-        let mut out = String::new();
-        for item in register("_mk_defaults").into_iter().flat_map(|d| d.items()) {
-            let ast::DictItem::Keyed(keyed) = item else {
-                continue;
-            };
-            let (ast::Expr::Str(class), ast::Expr::Dict(look)) = (keyed.key(), keyed.expr()) else {
-                continue;
-            };
-            let keys: Vec<String> = look
-                .items()
-                .filter_map(|knob| match knob {
-                    ast::DictItem::Named(n) => look_value(n.name().as_str(), n.expr()),
-                    _ => None,
-                })
-                .collect();
-            if !keys.is_empty() {
-                let _ = writeln!(out, "\\ksavlook{{{}}}{{{}}}", class.get(), keys.join(","));
-            }
-        }
-        out
-    })
+    LOOKS.get_or_init(|| paint::looks(&FORMS))
 }
 
-/// One knob of the register as `key=value` for `ksav.sty`, or none when
-/// LaTeX has no form for it.
-fn look_value(key: &str, expr: typst::syntax::ast::Expr) -> Option<String> {
-    use typst::syntax::ast;
-    match expr {
-        ast::Expr::Numeric(n) => Some(format!("{key}={{{}}}", length(numeric(n))?)),
-        ast::Expr::Str(s) => Some(format!("{key}={{{}}}", text(s.get().as_str()))),
-        ast::Expr::Bool(b) => Some(format!("{key}={}", b.get())),
-        ast::Expr::FuncCall(_) => Some(format!("{key}={{{}}}", colour(expr)?)),
-        // A stroke, `0.75pt + luma(150)`: its width under the key, its colour
-        // under `<key>_צבע`.
-        ast::Expr::Binary(b) if b.op() == ast::BinOp::Add => {
-            let (ast::Expr::Numeric(w), c) = (b.lhs(), b.rhs()) else {
-                return None;
-            };
-            Some(format!(
-                "{key}={{{}}},{key}_צבע={{{}}}",
-                length(numeric(w))?,
-                colour(c)?
-            ))
-        }
-        _ => None,
-    }
-}
-
-fn numeric(n: typst::syntax::ast::Numeric) -> Measure {
-    use typst::syntax::ast::Unit as U;
-    let (value, unit) = n.get();
-    Measure {
-        value,
-        unit: match unit {
-            U::Pt => Unit::Pt,
-            U::Mm => Unit::Mm,
-            U::Cm => Unit::Cm,
-            U::In => Unit::In,
-            U::Em => Unit::Em,
-            U::Percent => Unit::Percent,
-            U::Fr => Unit::Fraction,
-            U::Deg => Unit::Deg,
-            U::Rad => Unit::Rad,
-        },
-    }
-}
-
-/// `rgb("#2563eb")` as `{HTML}{2563EB}`, `luma(150)` as `{gray}{0.588}`.
-fn colour(expr: typst::syntax::ast::Expr) -> Option<String> {
-    use typst::syntax::ast;
-    let ast::Expr::FuncCall(call) = expr else {
-        return None;
-    };
-    let ast::Expr::Ident(callee) = call.callee() else {
-        return None;
-    };
-    let mut args = call.args().items();
-    let Some(ast::Arg::Pos(arg)) = args.next() else {
-        return None;
-    };
-    if args.next().is_some() {
-        return None;
-    }
-    match (callee.as_str(), arg) {
-        ("rgb", ast::Expr::Str(s)) => {
-            let hex = s.get();
-            let hex = hex.strip_prefix('#')?;
-            (hex.len() == 6 && hex.chars().all(|c| c.is_ascii_hexdigit()))
-                .then(|| format!("{{HTML}}{{{}}}", hex.to_ascii_uppercase()))
-        }
-        ("luma", ast::Expr::Int(n)) => {
-            let n = n.get();
-            (0..=255)
-                .contains(&n)
-                .then(|| format!("{{gray}}{{{:.3}}}", n as f64 / 255.0))
-        }
-        _ => None,
-    }
-}
+/// The values LaTeX writes in a form of its own. A colour is a model and a
+/// value, as `\definecolor` takes them.
+const FORMS: Forms = Forms {
+    length,
+    text,
+    colour: |c| format!("{{HTML}}{{{}}}", c.hex),
+};

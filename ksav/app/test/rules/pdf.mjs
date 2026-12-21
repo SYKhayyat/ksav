@@ -292,14 +292,15 @@ const ID = [1, 0, 0, 1, 0, 0];
  * glyph to its letter again (`ל`): read glyph by glyph, every pointed letter
  * came out twice. poppler honours the span, and so does this reader.
  */
-function runsOf(get, page, resources) {
+function runsOf(get, page, resources, start = ID) {
   const fonts = new Map();
   const fontDict = get(resources?.Font) ?? {};
   for (const [name, ref] of Object.entries(fontDict)) fonts.set(name, fontOf(get, ref));
   const contents = [].concat(page.Contents ?? []).map((r) => get(r)?.data ?? Buffer.alloc(0));
   const lx = new Lexer(Buffer.concat(contents.flatMap((c) => [c, Buffer.from("\n")])));
   const runs = [];
-  let ctm = ID,
+  runs.pictures = [];
+  let ctm = start,
     stack = [],
     tm = ID,
     tlm = ID,
@@ -392,6 +393,26 @@ function runsOf(get, page, resources) {
       case "EMC":
         marked.pop();
         break;
+      case "Do": {
+        // An image fills the unit square. A form is content of its own: the
+        // pictures in it are read, its text is not.
+        const ref = (get(resources?.XObject) ?? {})[a[0]?.s];
+        const dict = get(ref)?.dict;
+        if (dict?.Subtype?.s === "Image") {
+          const [p, r] = [mul([1, 0, 0, 1, 0, 0], ctm), mul([1, 0, 0, 1, 1, 1], ctm)];
+          const to = (n) => Math.round(n * 10) / 10;
+          runs.pictures.push({
+            x: to(Math.min(p[4], r[4])),
+            y: to(Math.min(p[5], r[5])),
+            width: to(Math.abs(r[4] - p[4])),
+            height: to(Math.abs(r[5] - p[5])),
+          });
+        } else if (dict?.Subtype?.s === "Form") {
+          const inner = runsOf(get, { Contents: ref }, get(dict.Resources) ?? resources, mul(get(dict.Matrix) ?? ID, ctm));
+          runs.pictures.push(...inner.pictures);
+        }
+        break;
+      }
       case "BI": {
         // An inline image: skip to EI.
         const end = lx.b.indexOf("EI", lx.i);
@@ -405,7 +426,8 @@ function runsOf(get, page, resources) {
 }
 
 /**
- * The pages of a PDF, in order, each a list of runs.
+ * The pages of a PDF, in order, each a list of runs. A page's `pictures` are
+ * the images on it, `{ x, y, width, height }` in points from the bottom left.
  *
  * @param {string} file
  * @returns {{ size: number, text: string, notdef: number, glyphs: number, x: number, y: number }[][]}

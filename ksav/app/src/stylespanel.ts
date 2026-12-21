@@ -222,13 +222,6 @@ function instanceRows(kind: styles.InstanceCommand, inst: styles.InstanceCall): 
 // layer the inventory asked for first (*"heading styles per level, then per
 // instance"*) was reachable only by typing the tuple.
 
-/** The engine's own per-level ramps, so writing level 3 cannot restyle level 2. */
-const HEADING_RAMP: Record<string, string[]> = {
-  גודל: ["1.6em", "1.35em", "1.18em", "1.06em", "1em", "0.95em"],
-  ריווח_לפני: ["1.2em", "1.1em", "1em", "0.9em", "0.8em", "0.8em"],
-  ריווח_אחרי: ["0.6em", "0.55em", "0.5em", "0.45em", "0.4em", "0.4em"],
-};
-
 /**
  * A ramp as long as there are levels, grown by repeating its last entry.
  *
@@ -239,22 +232,9 @@ const HEADING_RAMP: Record<string, string[]> = {
  * by hand in Typst say the same thing about levels nobody touched.
  */
 function rampFor(key: string): string[] {
-  const base = HEADING_RAMP[key] ?? [HEADING_FLAT[key] ?? "none"];
+  const base = styles.HEADING_DEFAULTS[key] ?? ["none"];
   return Array.from({ length: heads.MAX_LEVEL }, (_, i) => base[Math.min(i, base.length - 1)]);
 }
-
-/** And its scalar defaults, for the knobs whose default is one value for all six. */
-const HEADING_FLAT: Record<string, string> = {
-  משקל: '"bold"',
-  צבע: "luma(0)",
-  סגנון: '"normal"',
-  יישור: "none",
-  קו_תחתון: "false",
-  קו: "false",
-  מספור: "none",
-  רברבתי: "false",
-  מרווח_אותיות: "0pt",
-};
 
 /** The value the Headings section is showing for one knob, at the chosen level. */
 function headingArg(key: string): string | undefined {
@@ -262,7 +242,25 @@ function headingArg(key: string): string | undefined {
   if (headingLevel === 0) return raw;
   const per = styles.readTuple(raw);
   // A scalar applies to every level, so it is what this level shows.
-  return per ? per[headingLevel - 1] : raw;
+  const at = per ? per[Math.min(headingLevel, per.length) - 1] : raw;
+  // `none` is how a tuple writes a level nobody set: "not set", to a control.
+  return at?.trim() === "none" ? undefined : at;
+}
+
+/**
+ * Every attribute a heading has, for the chosen level or for all of them.
+ *
+ * The rows are the engine's own list, the one a single heading is edited from,
+ * so a level can be told anything a heading can (#468).
+ */
+function headingRows(): Node[] {
+  const rows = Object.entries(styles.INSTANCE_FIELDS.headings)
+    // The indent is per level past the sixth, and nothing before it.
+    .filter(([key]) => headingLevel === 0 || headingLevel > 6 || !key.startsWith("הזחה"))
+    .map(([key, field]) =>
+      styleRow(t(field.label), fieldControl(field, headingArg(key), (v) => setHeadingArg(key, v))),
+    );
+  return [headingLevelRow(), ...rows];
 }
 
 /** Write one knob, at the chosen level or at all of them. */
@@ -1126,45 +1124,7 @@ export function renderStylesPanel() {
 
   // --- headings (in-document) ---
   const headInstance = scopedInstance("headings");
-  const hNumbering = styles.readString(headingArg("מספור")) ?? "";
-  const hRule = styles.readBool(headingArg("קו")) ?? false;
-  const hUnderline = styles.readBool(headingArg("קו_תחתון")) ?? false;
-  const hSmallcaps = styles.readBool(headingArg("רברבתי")) ?? false;
-  const hColor = styles.readColor(headingArg("צבע")) ?? "#000000";
-  const hAlign = (headingArg("יישור") ?? "none").trim();
-  const hSize = (headingArg("גודל") ?? "").trim();
-
-  const headings = headInstance
-    ? instanceRows("headings", headInstance)
-    : [
-        headingLevelRow(),
-        // The knob the per-level model exists for, and the one the panel never
-        // offered: a six-level ramp is a ramp of sizes before it is anything else.
-        styleRow(
-          t("knobSize"),
-          fieldControl({ kind: "size-em", label: "knobSize" }, hSize || undefined, (v) =>
-            setHeadingArg("גודל", v),
-          ),
-        ),
-        styleRow(t("headingNumbering"), selectControl(
-          [["", t("none")], ["1.", "1. 2. 3."], ["1.1", "1.1 1.2"], ["א.", "א. ב. ג."], ["I.", "I. II."]],
-          hNumbering,
-          (v) => setHeadingArg("מספור", v ? styles.typstString(v) : null),
-        )),
-        styleRow(t("headingAlign"), selectControl(
-          [["none", t("inherit")], ["right", t("right")], ["center", t("center")], ["left", t("left")]],
-          hAlign,
-          (v) => setHeadingArg("יישור", v === "none" ? null : v),
-        )),
-        styleRow(t("headingColor"), colorControl(hColor, (v) =>
-          setHeadingArg("צבע", v === "#000000" ? null : styles.typstColor(v)))),
-        styleRow(t("headingRule"), toggleControl(hRule, (v) =>
-          setHeadingArg("קו", v ? "true" : null))),
-        styleRow(t("headingUnderline"), toggleControl(hUnderline, (v) =>
-          setHeadingArg("קו_תחתון", v ? "true" : null))),
-        styleRow(t("headingSmallcaps"), toggleControl(hSmallcaps, (v) =>
-          setHeadingArg("רברבתי", v ? "true" : null))),
-      ];
+  const headings = headInstance ? instanceRows("headings", headInstance) : headingRows();
 
   // --- lists (in-document) ---
   const lMarker = styleArg("lists", "סמן") ?? "";

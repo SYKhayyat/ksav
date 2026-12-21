@@ -594,8 +594,8 @@ fn what_the_model_cannot_hold_is_kept_whole_and_says_why() {
             argument("הערה", "ערוץ is not a quoted name"),
         ),
         (
-            "#mark(colour: yellow)[א]",
-            "#mark(colour: yellow)[א]",
+            "#mark(colour: yellow.lighten(20%))[א]",
+            "#mark(colour: yellow.lighten(20%))[א]",
             RawShape::Code,
             argument("סימון", "צבע is not a plain value"),
         ),

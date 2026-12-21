@@ -21,7 +21,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Mutex;
 
 use ksav_engine::assets::{Asset, Assets};
-use ksav_engine::model::register::headings;
+use ksav_engine::model::heading;
 use ksav_engine::model::{context, Document, Engine, Unprintable};
 use ksav_engine::{tex, DocConfig};
 
@@ -72,9 +72,9 @@ fn context_notes_split_and_headings_are_styled() {
         out.contains("\\setupnote[ksavnoteA][split=tolerant,interlinespace=ksavnote]"),
         "notes must be allowed to continue across pages (#356), with their own line spacing (#463)"
     );
-    for (name, h) in HEADS.iter().zip(headings()) {
+    for (name, h) in HEADS.iter().zip(heading::ramp()) {
         let line = format!(
-            "\\ksavheading{{{name}}}{{{}}}{{{}}}{{{}}}\n",
+            "\\ksavheading{{{name}}}{{גודל={{{}}},ריווח_לפני={{{}}},ריווח_אחרי={{{}}},משקל={{bold}}}}\n",
             h.size, h.above, h.below
         );
         assert!(
@@ -82,6 +82,43 @@ fn context_notes_split_and_headings_are_styled() {
             "{line} is not in the preamble, so the level is not on the prelude's ramp (#356)"
         );
     }
+}
+
+
+/// A heading level's settings and one heading's own arguments reach the
+/// environment's headings, as LaTeX's do (#468).
+#[test]
+fn a_heading_level_and_one_heading_are_set_from_the_document() {
+    let doc = read(
+        "#הגדרות_כותרת2(גודל: 2em)\n\n#כותרת1[ראשונה]\n\n#כותרת2[שניה]\n\n#כותרת1(גודל: 1.5em, יישור: left)[שלישית]\n\nגוף.\n",
+        Unprintable::Stop,
+    );
+    let tex = context::emit(&doc);
+    assert!(
+        tex.contains("\\ksavheading{subsection}{גודל={2.4},"),
+        "the level's own size did not reach the environment:\n{tex}"
+    );
+    assert!(
+        tex.contains("\\ksavheadingwith{גודל={2.1},") && tex.contains("יישור={left}"),
+        "one heading's own arguments did not reach the environment:\n{tex}"
+    );
+    assert!(tex.contains("\\section{ראשונה}"), "{tex}");
+    assert!(tex.contains("\\subsection{שניה}"), "{tex}");
+}
+
+/// A numbering scheme set for a level or for all prints the heading's number
+/// inside its title, and `\\placecontent` prints it with the title (#468).
+#[test]
+fn a_heading_number_is_part_of_its_title() {
+    let doc = read(
+        "#הגדרות_כותרות(מספור: \"1.\")\n\n#כותרת1[ראשונה]\n\nגוף.\n",
+        Unprintable::Stop,
+    );
+    let tex = context::emit(&doc);
+    assert!(
+        tex.contains("\\section{\\ksavheadnumber{1.}ראשונה}"),
+        "the heading's number is not part of its title:\n{tex}"
+    );
 }
 
 #[test]
@@ -269,6 +306,15 @@ fn a_note_after_a_quotation_mark_builds_with_context() {
 }
 
 /// The sixth level printed as a fifth, though the ramp has its size (#472).
+/// A block command whose class is centred runs `\setupalign[middle]` through
+/// `\processaction`; an action with a bracket in it ended that list early and
+/// ConTeXt stopped on the page's first title (#468).
+#[test]
+fn a_centred_block_command_builds_with_context() {
+    let doc = read("#שער[כותרת]\n\nגוף.\n", Unprintable::Stop);
+    builds(&doc, &Assets::default());
+}
+
 #[test]
 fn a_sixth_heading_level_has_its_own_head() {
     let doc = read(

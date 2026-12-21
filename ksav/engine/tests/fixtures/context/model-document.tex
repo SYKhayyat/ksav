@@ -9,11 +9,31 @@
 \setupalign[r2l]
 \ksavfont{Frank Ruhl Hofshi}{12pt}
 \ksavmeasure{0.75}{1.2}{0}
-\ksavheading{section}{2.24}{1.68}{0.84}
-\ksavheading{subsection}{1.62}{1.32}{0.66}
-\ksavheading{subsubsection}{1.18}{1}{0.5}
-\ksavheading{subsubsubsection}{1.06}{0.9}{0.45}
-\ksavheading{subsubsubsubsection}{1}{0.8}{0.4}
+\ksavheading{section}{גודל={2.24},ריווח_לפני={1.68},ריווח_אחרי={0.84},משקל={bold}}
+\ksavheading{subsection}{גודל={1.62},ריווח_לפני={1.32},ריווח_אחרי={0.66},משקל={bold}}
+\ksavheading{subsubsection}{גודל={1.18},ריווח_לפני={1},ריווח_אחרי={0.5},משקל={bold}}
+\ksavheading{subsubsubsection}{גודל={1.06},ריווח_לפני={0.9},ריווח_אחרי={0.45},משקל={bold}}
+\ksavheading{subsubsubsubsection}{גודל={1},ריווח_לפני={0.8},ריווח_אחרי={0.4},משקל={bold}}
+\ksavheading{subsubsubsubsubsection}{גודל={0.95},ריווח_לפני={0.8},ריווח_אחרי={0.4},משקל={bold}}
+\ksavlook{ציון}{גודל={0.85em},צבע={5F5F5F},סוגריים={true}}
+\ksavlook{גמרא}{סגנון={italic}}
+\ksavlook{דיבור_המתחיל}{משקל={bold}}
+\ksavlook{פסוק}{סגנון={italic}}
+\ksavlook{ציון_מקור}{סגנון={italic}}
+\ksavlook{מראה_מקום}{גודל={0.92em}}
+\ksavlook{סעיף}{משקל={bold}}
+\ksavlook{אות}{משקל={bold}}
+\ksavlook{הערת_צד}{גוון={EFF6FF},קו={2563EB},מרווח={12bp},רדיוס={6bp},רוחב={1\hsize}}
+\ksavlook{אזהרה}{גוון={FEF2F2},קו={DC2626},מרווח={12bp},רדיוס={6bp},רוחב={1\hsize}}
+\ksavlook{הצלחה}{גוון={F0FDF4},קו={16A34A},מרווח={12bp},רדיוס={6bp},רוחב={1\hsize}}
+\ksavlook{תיבה}{מסגרת={0.75bp},מסגרת_צבע={969696},מרווח={12bp},רדיוס={6bp},רוחב={1\hsize}}
+\ksavlook{שער}{גודל={2em},משקל={bold},יישור={center}}
+\ksavlook{תת_שער}{גודל={1.2em},צבע={6E6E6E},יישור={center}}
+\ksavlook{מקור}{גודל={0.85em},סגנון={italic},צבע={5A5A5A}}
+\ksavlook{הוספה}{צבע={15803D},קו_תחתון={true}}
+\ksavlook{מחיקה}{צבע={B91C1C},קו_חוצה={true}}
+\ksavlook{הערת_עורך}{צבע={B45309}}
+\ksavlook{קו_מפריד}{עובי={0.5bp},צבע={B4B4B4},רוחב={1\hsize}}
 \ksavrighttoleftnotes
 \definenote[ksavnoteA]
 \setupnote[ksavnoteA][split=tolerant,interlinespace=ksavnote]
@@ -69,7 +89,7 @@ A document is {\bf Hebrew-first}, not {\sl Hebrew-only}: the same commands have 
 
 \subsection{תמונה ומקורות}
 
-\ksavimage{diagram.pdf}
+\ksavimage[רוחב={0.4\hsize}]{diagram.pdf}
 
 וזה ביאור הציור\ksavendnote{A}{A0}{מורה נבוכים חלק ב פרק ל.}: שהעיגול הוא הרקיע והריבוע הוא הארץ\ksavendnote{A}{A0}{אבן עזרא בראשית א, ב.}. וכאן דברים שהמודל אינו מכיר ושומר כלשונם: {\bf חזק}, נוסחה \ksavrefused{Typst source}{Typst source the model could not read as a Ksav command}, וקו מפריד.
 

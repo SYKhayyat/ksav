@@ -543,6 +543,30 @@ const APPARATUS_KNOBS: Readonly<Record<string, Field>> = {
   ציטוט: { kind: "text", label: "knobQuote" },
   צף: { kind: "bool", label: "knobFloat" },
 };
+/**
+ * What a heading knob is when the document says nothing, per level: the last
+ * value holds for every level after it. The engine's `_hd_defaults`, and
+ * `styles.test.mjs` holds the two together. Setting one level of a knob writes
+ * all of them, so the others have to be written as they were.
+ */
+export const HEADING_DEFAULTS: Readonly<Record<string, readonly string[]>> = {
+  גופן: ["none"],
+  גודל: ["1.6em", "1.35em", "1.18em", "1.06em", "1em", "0.95em"],
+  משקל: ['"bold"'],
+  צבע: ["luma(0)"],
+  סגנון: [...Array<string>(6).fill('"normal"'), '"italic"'],
+  יישור: ["none"],
+  ריווח_לפני: ["1.2em", "1.1em", "1em", "0.9em", "0.8em", "0.8em"],
+  ריווח_אחרי: ["0.6em", "0.55em", "0.5em", "0.45em", "0.4em", "0.4em"],
+  קו_תחתון: ["false"],
+  קו: ["false"],
+  מספור: ["none"],
+  רברבתי: ["false"],
+  מרווח_אותיות: ["0pt"],
+  הזחה: ["1em"],
+  הזחה_מרבית: ["12em"],
+};
+
 export const INSTANCE_FIELDS: Record<
   InstanceCommand,
   Readonly<Record<string, Field>>

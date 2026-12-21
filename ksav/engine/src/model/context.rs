@@ -34,11 +34,12 @@ use std::fmt::Write as _;
 
 use super::capability::{self, support, Feature, Support};
 use super::channels::{family_name_ok, label, title, Channels, Head};
-use super::register::headings;
-use super::latex::{font_files, image_file, length, svg_to_pdf, Body};
+use super::heading::{self, Headings};
+use super::latex::{font_files, image_file, svg_to_pdf, Body};
+use super::paint::{self, Forms};
 use super::{
-    Args, Block, BlockKind, Call, Command, Document, Engine, Flow, Gap, Inline, ListEntry,
-    ListKind, Mark, Note, Opt, Placement, Table, Unprintable, Value,
+    Args, Block, BlockKind, Call, Command, Document, Engine, Flow, Gap, Heading, Inline, ListEntry,
+    ListKind, Mark, Measure, Note, Opt, Placement, Table, Unprintable, Value,
 };
 use crate::assets::Assets;
 use crate::DocConfig;
@@ -51,7 +52,7 @@ pub const FONT_MAP: &str = "ksav-fonts.tex";
 
 /// ConTeXt's head for each heading level; a deeper heading is written as the
 /// last. None is numbered (#354): `DocConfig::numbering` is page numbers.
-const HEADS: [&str; 6] = [
+const HEADS: [&str; heading::LEVELS] = [
     "section",
     "subsection",
     "subsubsection",
@@ -70,7 +71,7 @@ pub fn emit(doc: &Document) -> String {
     if columns > 1 {
         let _ = writeln!(out, "\\startcolumns[n={columns}]");
     }
-    out.push_str(body_text(&doc.body, &channels, doc.setup.line_numbers).trim_matches('\n'));
+    out.push_str(body_text(&doc.body, &channels, &doc.setup).trim_matches('\n'));
     out.push('\n');
     if columns > 1 {
         out.push_str("\\stopcolumns\n");
@@ -84,18 +85,24 @@ pub fn emit(doc: &Document) -> String {
 #[must_use]
 pub fn emit_body(body: &Flow) -> String {
     let channels = Channels::of(body);
-    body_text(body, &channels, 0)
+    body_text(body, &channels, &DocConfig::default())
 }
 
-/// The body, its lines numbered every `step` when it is not 0, then what is
+/// The body, its lines numbered when the setup asks, then what is
 /// kept for the end.
-fn body_text(body: &Flow, channels: &Channels, step: u32) -> String {
+fn body_text(body: &Flow, channels: &Channels, setup: &DocConfig) -> String {
+    let step = setup.line_numbers;
+    let mut headings = Headings::new(setup);
+    // The setup wrote these.
+    headings.changed(text);
     let mut w = Writer {
         out: String::new(),
         channels,
         depth: 0,
         hoisted: Vec::new(),
         refs: 0,
+        headings,
+        small_caps: false,
     };
     if step > 0 {
         let _ = writeln!(w.out, "\\startlinenumbering[step={step}]");
@@ -193,13 +200,10 @@ fn setup(setup: &DocConfig, channels: &Channels) -> String {
         "\\ksavmeasure{{{}}}{{{}}}{{{}}}",
         setup.line_spacing_em, setup.para_spacing_em, setup.first_line_indent_em
     );
-    for (name, h) in HEADS.iter().zip(headings()) {
-        let _ = writeln!(
-            p,
-            "\\ksavheading{{{name}}}{{{}}}{{{}}}{{{}}}",
-            h.size, h.above, h.below
-        );
+    for (i, keys) in Headings::new(setup).changed(text) {
+        let _ = writeln!(p, "\\ksavheading{{{}}}{{{keys}}}", HEADS[i]);
     }
+    p.push_str(looks());
     if setup.hebrew_numbering {
         p.push_str(
             "\\settrue\\ksavhebrewnumbers\n\\setupuserpagenumber[numberconversion=ksavhebrew]\n",
@@ -289,6 +293,10 @@ struct Writer<'a> {
     hoisted: Vec<String>,
     /// How many inner notes have been given a reference.
     refs: usize,
+    /// What headings look like from here on.
+    headings: Headings,
+    /// In the text of a heading set in small capitals.
+    small_caps: bool,
 }
 
 impl Writer<'_> {
@@ -365,6 +373,12 @@ impl Writer<'_> {
     /// A command: the body `ksav-env.tex` defines for it, or each refusal the
     /// capability table reports for the call, in its order.
     fn call(&mut self, c: &Call) {
+        if !self.channels.own.latex.contains_key(c.command.name()) && self.headings.settle(c) {
+            for (i, keys) in self.headings.changed(text) {
+                let _ = write!(self.out, "\\ksavheading{{{}}}{{{keys}}}", HEADS[i]);
+            }
+            return;
+        }
         let empty = Args::default();
         let args = c.args.as_ref().unwrap_or(&empty);
         let values = args
@@ -398,22 +412,31 @@ impl Writer<'_> {
         };
         let _ = write!(self.out, "\\ksavcall{{{name}}}");
         if body.named {
-            self.push("[");
-            for (i, opt) in args.named.iter().enumerate() {
-                if i > 0 {
-                    self.push(",");
-                }
-                let _ = write!(self.out, "{}={{", opt.name);
-                self.argument(&opt.value);
-                self.push("}");
-            }
-            self.push("]");
+            self.named(&args.named);
         }
         for v in &args.positional {
             self.push("{");
             self.argument(v);
             self.push("}");
         }
+    }
+
+    /// Named settings, as the bracketed argument a macro takes them in.
+    fn named(&mut self, options: &[Opt]) {
+        self.push("[");
+        for (i, opt) in options.iter().enumerate() {
+            if i > 0 {
+                self.push(",");
+            }
+            if let Some(setting) = paint::setting(&opt.name, &opt.value, &FORMS) {
+                self.push(&setting);
+            } else {
+                let _ = write!(self.out, "{}={{", opt.name);
+                self.argument(&opt.value);
+                self.push("}");
+            }
+        }
+        self.push("]");
     }
 
     /// One argument's value, as a body takes it.
@@ -435,8 +458,10 @@ impl Writer<'_> {
             Value::Str(s) => self.push(&text(s)),
             Value::Content(flow) => self.flow(flow),
             Value::Inline(inline) => self.inlines(std::slice::from_ref(inline)),
+            Value::Colour(c) => self.push(&c.hex),
+            Value::Align(a) => self.push(a.name()),
             // Refused before the call is written.
-            Value::List(_) | Value::Map(_) => {}
+            Value::Stroke(..) | Value::List(_) | Value::Map(_) => {}
         }
     }
 
@@ -448,15 +473,45 @@ impl Writer<'_> {
         self.gap(flow.tail);
     }
 
+    /// A heading, its number and its line under the text within its title. A
+    /// look its head does not have is given beside it.
+    fn heading(&mut self, h: &Heading) {
+        let look = self.headings.next(h.level, &h.options);
+        let (head, own) = self.headings.head(h.level, &look, text);
+        if let Some(keys) = &own {
+            let _ = write!(self.out, "\\ksavheadingwith{{{keys}}}{{");
+        }
+        let _ = write!(self.out, "\\{}{{", HEADS[head]);
+        self.small_caps = look.small_caps;
+        if look.underline {
+            self.push("\\ksavheadline{");
+        }
+        if let Some(number) = &look.number {
+            self.push("\\ksavheadnumber{");
+            self.letters(number);
+            self.push("}");
+        }
+        self.inlines(&h.body);
+        if look.underline {
+            self.push("}");
+        }
+        self.small_caps = false;
+        self.push(if own.is_some() { "}}" } else { "}" });
+    }
+
+    /// Characters, a heading's lower case as small capitals when it asks.
+    fn letters(&mut self, s: &str) {
+        if self.small_caps && self.depth == 0 {
+            self.push(&heading::small_caps(s, text));
+        } else {
+            self.push(&text(s));
+        }
+    }
+
     fn block(&mut self, block: &Block) {
         match &block.kind {
             BlockKind::Paragraph(inlines) => self.inlines(inlines),
-            BlockKind::Heading(h) => {
-                let command = HEADS[(h.level.max(1) as usize).min(HEADS.len()) - 1];
-                let _ = write!(self.out, "\\{command}{{");
-                self.inlines(&h.body);
-                self.push("}");
-            }
+            BlockKind::Heading(h) => self.heading(h),
             BlockKind::List(list) => {
                 let kind = match list.kind {
                     ListKind::Bullet => "",
@@ -593,7 +648,7 @@ impl Writer<'_> {
     fn inlines(&mut self, inlines: &[Inline]) {
         for (i, inline) in inlines.iter().enumerate() {
             match inline {
-                Inline::Text(t) => self.push(&text(t)),
+                Inline::Text(t) => self.letters(t),
                 Inline::Space => self.push(" "),
                 Inline::Quote { double } => {
                     let opens = i == 0
@@ -617,6 +672,13 @@ impl Writer<'_> {
                     }
                 }
                 Inline::Marked(m) => {
+                    if let (Mark::Highlight, Some(c)) = (m.mark, paint::painted(&m.options)) {
+                        let _ = write!(self.out, "{{\\definecolor[ksavmark][h={}]", c.hex);
+                        self.push("\\ksavhighlight[color=ksavmark]{");
+                        self.inlines(&m.body);
+                        self.push("}}");
+                        continue;
+                    }
                     let (open, close) = match m.mark {
                         Mark::Bold | Mark::Strong => ("{\\bf ", "}"),
                         Mark::Italic => ("{\\sl ", "}"),
@@ -640,7 +702,11 @@ impl Writer<'_> {
                     let _ = write!(self.out, "\\ksavref{{{}}}", label(&r.name));
                 }
                 Inline::Image(image) => {
-                    let _ = write!(self.out, "\\ksavimage{{{}}}", image_file(&image.asset));
+                    self.push("\\ksavimage");
+                    if !image.options.is_empty() {
+                        self.named(&image.options);
+                    }
+                    let _ = write!(self.out, "{{{}}}", image_file(&image.asset));
                 }
                 Inline::Foreign(f) if f.engine == Engine::Context => self.push(&f.source),
                 Inline::Foreign(f) => self.refused(Feature::Foreign(f.engine)),
@@ -650,6 +716,24 @@ impl Writer<'_> {
         }
     }
 }
+
+/// A length as ConTeXt writes it: LaTeX's, but the line is `\hsize`.
+fn length(m: Measure) -> Option<String> {
+    super::latex::length(m).map(|l| l.replace("\\linewidth", "\\hsize"))
+}
+
+/// The `\ksavlook` lines, as `ksav-env.tex`'s keys take them.
+fn looks() -> &'static str {
+    static LOOKS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    LOOKS.get_or_init(|| paint::looks(&FORMS))
+}
+
+/// The values ConTeXt writes in a form of its own.
+const FORMS: Forms = Forms {
+    length,
+    text,
+    colour: |c| c.hex.clone(),
+};
 
 /// Characters as they print, written so ConTeXt prints them: its specials,
 /// `|` among them, as the letters ConTeXt names. Ligatures need nothing: the
@@ -751,6 +835,10 @@ pub fn font_map(files: &[(String, &[u8])]) -> String {
     }
     let mut out =
         String::from("% Written by Ksav: each font family the document can name, by file.\n");
+    // A face without an italic file still leans when asked (#468): the bundled
+    // Hebrew families ship upright and bold only, and ConTeXt substituted the
+    // upright face for \sl in silence.
+    out.push_str("\\definefontfeature[ksavslanted][ksav][slant=.2]\n");
     let mut index = 0;
     for (family, faces) in &families {
         if !family_name_ok(family) {
@@ -785,8 +873,14 @@ pub fn font_map(files: &[(String, &[u8])]) -> String {
                 );
             }
             None => {
-                out.push_str("  \\definefontsynonym[SerifItalic][Serif]\n");
-                out.push_str("  \\definefontsynonym[SerifSlanted][Serif]\n");
+                let _ = writeln!(
+                    out,
+                    "  \\definefontsynonym[SerifItalic][file:{upright}][features=ksavslanted]"
+                );
+                let _ = writeln!(
+                    out,
+                    "  \\definefontsynonym[SerifSlanted][file:{upright}][features=ksavslanted]"
+                );
             }
         }
         match bold_italic {
@@ -801,8 +895,14 @@ pub fn font_map(files: &[(String, &[u8])]) -> String {
                 );
             }
             None => {
-                out.push_str("  \\definefontsynonym[SerifBoldItalic][SerifBold]\n");
-                out.push_str("  \\definefontsynonym[SerifBoldSlanted][SerifBold]\n");
+                let _ = writeln!(
+                    out,
+                    "  \\definefontsynonym[SerifBoldItalic][file:{bold}][features=ksavslanted]"
+                );
+                let _ = writeln!(
+                    out,
+                    "  \\definefontsynonym[SerifBoldSlanted][file:{bold}][features=ksavslanted]"
+                );
             }
         }
         out.push_str("\\stoptypescript\n");

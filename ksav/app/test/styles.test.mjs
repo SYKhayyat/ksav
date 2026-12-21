@@ -177,6 +177,22 @@ Body`;
     ok("…alongside the new one in English", after.includes("header_fill: luma(235)"));
   }
 
+  // Setting one level of a heading knob writes a value for every level, so the
+  // app has to know what the others were (#468).
+  {
+    const prelude = await readFile(new URL("../../engine/typst/ksav.typ", import.meta.url), "utf8");
+    const dict = /#let _hd_defaults = \(\n([\s\S]*?)\n\)/.exec(prelude)[1].replace(/\/\/.*$/gmu, "");
+    const shipped = Object.fromEntries(
+      [...styles.findStyleCall(`#הגדרות_כותרות(${dict})`, "headings").args].map(([k, v]) => [k, styles.readTuple(v) ?? [v]]),
+    );
+    check("the app's heading defaults are the engine's", styles.HEADING_DEFAULTS, shipped);
+    check(
+      "…and every attribute a heading has is one of them",
+      Object.keys(styles.INSTANCE_FIELDS.headings).sort(),
+      Object.keys(shipped).sort(),
+    );
+  }
+
   // ------------------------------------------------ the per-instance layer
   //
   // "Global by default, per-instance by override": the document's `#הגדרות_*` sets

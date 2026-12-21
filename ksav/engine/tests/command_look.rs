@@ -1342,6 +1342,19 @@ fn a_captioned_picture_can_finally_be_aligned() {
 }
 
 #[test]
+fn an_aligned_picture_with_a_caption_keeps_its_share_of_the_line() {
+    // The block that lets it be aligned took the share, and the picture took
+    // the same share again of that block: 40% printed at 16%.
+    let width = |src: &str| pictures_in(src)[0].width;
+    let plain = width("#תמונה(\"logo.png\", רוחב: 40%)\n");
+    let aligned = width("#תמונה(\"logo.png\", רוחב: 40%, יישור: left, כיתוב: [הכיתוב])\n");
+    assert!(
+        (plain - aligned).abs() < 0.5,
+        "40% of the line is {plain} alone and {aligned} aligned under a caption"
+    );
+}
+
+#[test]
 fn a_picture_with_no_alignment_prints_where_it_always_did() {
     // The other half, and the reason the block above is conditional. A figure
     // with no alignment is centred by Typst, and that is what every sefer with a

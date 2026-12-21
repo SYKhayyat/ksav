@@ -4,17 +4,20 @@
 //! `rgb("#2563eb")`, `red`, `luma(150)`, `1pt + red` and `center` are what a
 //! writer puts in `צבע:`, `מסגרת:` and `יישור:`. Read here once, for a
 //! document's own settings (`lower.rs`) and for the prelude's look register
-//! (`latex.rs`), so one spelling cannot mean two things.
+//! (`latex.rs`), so one spelling cannot mean two things; and written once, by
+//! [`setting`], for the macros of both TeX engines.
 //!
 //! Only a colour every engine can print is read: an opaque one. Anything else
 //! (an alpha, `red.lighten(20%)`, a gradient) is left to Typst as source.
 
+use std::fmt::Write as _;
 use std::str::FromStr;
 
 use typst::syntax::ast::{self, AstNode};
 use typst::visualize::Color;
 
-use super::{Align, Colour, Measure, Unit, Value};
+use super::register::register;
+use super::{Align, Colour, Measure, Opt, Unit, Value};
 
 /// A colour, a stroke or an alignment; nothing for any other expression.
 pub(super) fn value(expr: ast::Expr) -> Option<Value> {
@@ -31,7 +34,7 @@ pub(super) fn value(expr: ast::Expr) -> Option<Value> {
 
 /// The names of Typst's own that an expression [`value`] reads leans on. A
 /// document that binds one of them means its own.
-pub(super) fn names(expr: ast::Expr) -> Vec<&str> {
+pub(super) fn names(expr: ast::Expr<'_>) -> Vec<&str> {
     match expr {
         ast::Expr::Ident(name) => vec![name.as_str()],
         ast::Expr::FuncCall(call) => names(call.callee()),
@@ -159,5 +162,90 @@ pub(super) fn measure(n: ast::Numeric) -> Option<Measure> {
             ast::Unit::Deg => Unit::Deg,
             ast::Unit::Rad => Unit::Rad,
         },
+    })
+}
+
+/// The colour a mark was given, `#סימון(צבע: red)`.
+pub(super) fn painted(options: &[Opt]) -> Option<&Colour> {
+    options.iter().find_map(|o| match &o.value {
+        Value::Colour(c) if o.name == "צבע" => Some(c),
+        _ => None,
+    })
+}
+
+/// How a TeX engine writes the values that have a form of its own.
+pub(super) struct Forms {
+    pub length: fn(Measure) -> Option<String>,
+    pub text: fn(&str) -> String,
+    pub colour: fn(&Colour) -> String,
+}
+
+/// The frame, whose one knob is two in TeX: a width and, under
+/// `<key>_צבע`, a colour.
+const FRAME: &str = "מסגרת";
+
+/// A named setting as `key={value}`, or nothing when it is not a plain value
+/// or the engine has no form for it.
+///
+/// A frame always writes both its keys: `2pt` is a black frame, whatever
+/// colour the command's class has.
+pub(super) fn setting(key: &str, value: &Value, forms: &Forms) -> Option<String> {
+    if key == FRAME {
+        let (width, colour) = match value {
+            Value::None => (String::new(), String::new()),
+            Value::Measure(w) => ((forms.length)(*w)?, String::new()),
+            Value::Colour(c) => (String::new(), (forms.colour)(c)),
+            Value::Stroke(w, c) => ((forms.length)(*w)?, (forms.colour)(c)),
+            _ => return None,
+        };
+        return Some(format!("{key}={{{width}}},{key}_צבע={{{colour}}}"));
+    }
+    let value = match value {
+        Value::Bool(b) => b.to_string(),
+        Value::Measure(m) => (forms.length)(*m)?,
+        Value::Colour(c) => (forms.colour)(c),
+        Value::Align(a) => a.name().to_owned(),
+        Value::Str(s) => (forms.text)(s),
+        _ => return None,
+    };
+    Some(format!("{key}={{{value}}}"))
+}
+
+/// The `\ksavlook` lines: the prelude's look register (`_mk_defaults`), read
+/// off its own parse, as the engine's macros take it. A class with nothing set
+/// gets no line, and a value the engine has no form for is left out of its
+/// line.
+pub(super) fn looks(forms: &Forms) -> String {
+    let mut out = String::new();
+    for item in register("_mk_defaults").into_iter().flat_map(|d| d.items()) {
+        let ast::DictItem::Keyed(keyed) = item else {
+            continue;
+        };
+        let (ast::Expr::Str(class), ast::Expr::Dict(look)) = (keyed.key(), keyed.expr()) else {
+            continue;
+        };
+        let keys: Vec<String> = look
+            .items()
+            .filter_map(|knob| match knob {
+                ast::DictItem::Named(n) => {
+                    setting(n.name().as_str(), &plain(n.expr())?, forms)
+                }
+                _ => None,
+            })
+            .collect();
+        if !keys.is_empty() {
+            let _ = writeln!(out, "\\ksavlook{{{}}}{{{}}}", class.get(), keys.join(","));
+        }
+    }
+    out
+}
+
+/// A knob's value in the register.
+pub(super) fn plain(expr: ast::Expr) -> Option<Value> {
+    Some(match expr {
+        ast::Expr::Numeric(n) => Value::Measure(measure(n)?),
+        ast::Expr::Str(s) => Value::Str(s.get().to_string()),
+        ast::Expr::Bool(b) => Value::Bool(b.get()),
+        _ => value(expr)?,
     })
 }

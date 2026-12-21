@@ -7083,7 +7083,9 @@
   גודל: (1.6em, 1.35em, 1.18em, 1.06em, 1em, 0.95em),   // per-level size
   משקל: "bold",                                          // weight (or per-level array)
   צבע: luma(0),                                          // fill
-  סגנון: "normal",                                       // "normal" | "italic"
+  // "normal" | "italic". Past level 6 the sizes stop falling, and the slant says
+  // the depth instead: the seventh entry holds for every level after it.
+  סגנון: ("normal", "normal", "normal", "normal", "normal", "normal", "italic"),
   יישור: none,          // none = inherit; else right/left/center (or per-level array)
   ריווח_לפני: (1.2em, 1.1em, 1em, 0.9em, 0.8em, 0.8em),  // space above
   ריווח_אחרי: (0.6em, 0.55em, 0.5em, 0.45em, 0.4em, 0.4em), // space below
@@ -7177,7 +7179,7 @@
     // which would otherwise leak a "1." into every HTML heading.
     return html.elem("h" + str(calc.min(lvl, 6)), it.body)
   }
-  let scheme = c.at("מספור", default: none)
+  let scheme = _cfg_pick(c, "מספור", lvl, none)
   let num = if scheme != none { [#counter(heading).display(scheme)#h(0.5em)] } else { [] }
   // Typst's own heading ramp stops differentiating after level 6: measured,
   // levels 6, 7, 8 and 9 all come out at 11.4pt in the same weight, so a
@@ -7208,7 +7210,7 @@
   // in the `set text` — `text(style: "italic")` is the request the bundled
   // Hebrew families answer with the upright face, so the *whole* of what marks
   // a level past six apart from level six was invisible. See `_ks_style`.
-  let st = _cfg_pick(c, "סגנון", lvl, if deep > 0 { "italic" } else { "normal" })
+  let st = _cfg_pick(c, "סגנון", lvl, "normal")
   let styled = {
     set text(
       // Spread, because `font` has no "leave it alone" value: `none` is not one
@@ -7219,7 +7221,7 @@
       size: _cfg_pick(c, "גודל", lvl, 1em),
       weight: _cfg_pick(c, "משקל", lvl, "bold"),
       fill: _cfg_pick(c, "צבע", lvl, luma(0)),
-      tracking: c.at("מרווח_אותיות", default: 0pt),
+      tracking: _cfg_pick(c, "מרווח_אותיות", lvl, 0pt),
     )
     let body = { num; it.body }
     if _cfg_pick(c, "רברבתי", lvl, false) { body = _ks_smallcaps(body) }
@@ -8710,13 +8712,13 @@
 #let defitem = הגדרה
 
 // תוכן · table of contents (from the document's headings)
-//   מספור: auto  → follow the heading config (show numbers only when
-//                  #הגדרות_כותרות(מספור: …) asked for them; default = none = off)
-//           true  → force numbers in the TOC
+//   מספור: auto  → the number each heading prints, in its own scheme, and none
+//                  for a heading that prints none (a level of its own included)
+//           true  → a number on every entry, "1." where the heading has no scheme
 //           false → suppress numbers even if headings are numbered
 // The wrapper always keeps the heading counter stepping (so in-body numbering
-// can display), which would otherwise leak numbers into the outline; here we
-// drop the entry prefix whenever numbers aren't wanted.
+// can display), which would otherwise leak numbers into the outline, so each
+// entry's prefix is worked out here from the heading it points at.
 // כותרת: auto → the title in the document's own language. A Hebrew heading on
 // an English document was the most visible way Ksav's Hebrew-first defaults
 // leaked into a left-to-right document; the heading follows `lang` now, and an
@@ -8732,17 +8734,21 @@
 // a fact about the contents, and a single control could not have said both.
 #let תוכן(כותרת: auto, מספור: auto, עומק: none) = context {
   let title = if כותרת != auto { כותרת } else if text.lang == "he" { [תוכן העניינים] } else { [Contents] }
-  let show-nums = if מספור == auto { _hd_cfg.get().at("מספור", default: none) != none } else { מספור }
   // The contents' own title is furniture, not a chapter: Typst renders it as a
   // heading, and left to the document's numbering rule it printed "0." — the
   // counter read before anything had stepped. Unnumbered, always.
   set heading(numbering: none)
-  if show-nums {
-    outline(title: title, depth: עומק)
-  } else {
-    show outline.entry: it => it.indented(none, it.inner())
-    outline(title: title, depth: עומק)
+  // Asked at the heading, not here: a level, or one heading, may be numbered in
+  // a scheme of its own, and settings can change between two chapters.
+  let prefix(el) = {
+    if מספור == false { return none }
+    let at = el.location()
+    let scheme = _cfg_pick(_cfg_with(_hd_cfg.at(at), _hd_own.at(at)), "מספור", el.level, none)
+    if scheme == none and מספור == true { scheme = "1." }
+    if scheme != none { numbering(scheme, ..counter(heading).at(at)) }
   }
+  show outline.entry: it => it.indented(prefix(it.element), it.inner())
+  outline(title: title, depth: עומק)
 }
 #let toc = _en(תוכן)
 
@@ -9680,7 +9686,11 @@
       align(center + horizon, text(size: 0.85em, fill: luma(110))[🖼 (תמונה — בחרו קובץ)]),
     )
   } else {
-    let pic = image(נתיב, width: wide)
+    // Aligned, a captioned picture stands in a block of the width asked for
+    // (below), and fills it: a share of the line taken again inside that block
+    // is a share of a share.
+    let boxed = כיתוב != none and "יישור" in framing
+    let pic = image(נתיב, width: if boxed and wide != auto { 100% } else { wide })
     // The caption through the class's text look, which is the only text a
     // figure prints — so `#הגדרות_תמונה(גודל: 0.85em)` is a sentence about
     // captions and needs no second name for one.
@@ -9698,7 +9708,7 @@
       // when there is an alignment to apply, because a figure with none is
       // centred by Typst and that is what every sefer with a picture in it
       // currently prints.
-      if "יישור" in framing { block(width: wide, fig) } else { fig }
+      if boxed { block(width: wide, fig) } else { fig }
     } else { pic }
     _mk_frame(framing, out)
   }

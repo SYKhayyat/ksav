@@ -9,7 +9,7 @@
 //! Which is the shape this project keeps producing: the mechanism was right, and
 //! the only thing that could show it to the writer was not.
 
-use ksav_engine::model::register;
+use ksav_engine::model::heading;
 use ksav_engine::probe::{self, Line};
 use ksav_engine::DocConfig;
 
@@ -168,7 +168,7 @@ fn deep_headings_still_reach_the_table_of_contents() {
 fn the_ramp_handed_to_the_tex_writers_is_the_one_typst_prints() {
     let body = DocConfig::default().size_pt;
     let printed = heading_ladder("rtl");
-    let ramp = register::headings();
+    let ramp = heading::ramp();
     assert!(ramp.len() >= 5, "the ramp was not read: {ramp:?}");
     for (i, (look, (_, size))) in ramp.iter().zip(&printed).enumerate() {
         assert!(
@@ -178,4 +178,78 @@ fn the_ramp_handed_to_the_tex_writers_is_the_one_typst_prints() {
             look.size
         );
     }
+}
+
+/// Every word the page prints for `body`, line by line.
+fn page_text(body: &str) -> Vec<String> {
+    lines_of(body).iter().map(Line::text).collect()
+}
+
+/// Numbering is a level's to set like everything else about it (#468): the
+/// level's own door writes a value per level, which reached the page as an array.
+#[test]
+fn one_level_is_numbered_on_its_own() {
+    let body = "#הגדרות_כותרת2(מספור: \"1.1\")\n\n#תוכן()\n\n#כותרת1[ראשונה]\n\n#כותרת2[שניה]\n\nגוף.\n";
+    let text = page_text(body);
+    let with = |word: &str| -> Vec<&String> { text.iter().filter(|l| l.contains(word)).collect() };
+    assert_eq!(with("ראשונה").len(), 2, "{text:?}");
+    assert_eq!(with("שניה").len(), 2, "{text:?}");
+    assert!(with("ראשונה").iter().all(|l| !l.contains('1') || l.contains('.') && !l.contains("1.1")), "{text:?}");
+    assert!(with("שניה").iter().all(|l| l.contains("1.1")), "{text:?}");
+}
+
+/// The contents print a heading's number as the heading prints it, one
+/// heading's own scheme included.
+#[test]
+fn the_contents_number_a_heading_as_it_numbers_itself() {
+    let body = "#תוכן()\n\n#כותרת1(מספור: \"[I]\")[ראשונה]\n\n#כותרת1[שניה]\n\nגוף.\n";
+    let text = page_text(body);
+    let numbered = text.iter().filter(|l| l.contains("I")).count();
+    assert_eq!(numbered, 2, "{text:?}");
+}
+
+/// Letter spacing, one level at a time.
+#[test]
+fn one_level_is_spaced_on_its_own() {
+    let width = |set: &str| {
+        lines_of(&format!("{set}\n\n#כותרת1[{MARK}]\n\n#כותרת3[{MARK}]\n"))
+            .iter()
+            .filter(|l| l.contains(MARK))
+            .map(|l| l.runs.iter().map(|r| r.width).sum::<f64>())
+            .collect::<Vec<_>>()
+    };
+    let (plain, spaced) = (width(""), width("#הגדרות_כותרת3(מרווח_אותיות: 3pt)"));
+    assert!((plain[0] - spaced[0]).abs() < 0.1, "{plain:?} {spaced:?}");
+    assert!(spaced[1] > plain[1] + 10.0, "{plain:?} {spaced:?}");
+}
+
+/// Past level 6 the sizes stop falling and the slant takes over, unless the
+/// writer says otherwise.
+///
+/// A slant is a shear of the laid-out frame rather than an italic face, so it
+/// is measured as the place the run lands, as `notes_acceptance` measures it.
+#[test]
+fn a_level_past_the_ramp_is_slanted() {
+    let place = |set: &str, level: usize| -> Vec<(i64, i64, String)> {
+        let doc = probe::layout(
+            &format!("{set}\n\n#כותרת(רמה: {level})[Title]\n"),
+            &DocConfig::default(),
+        )
+        .unwrap();
+        probe::text_runs(&doc)
+            .into_iter()
+            .filter(|r| r.text.contains("Title"))
+            .map(|r| ((r.x * 100.0).round() as i64, (r.y * 100.0).round() as i64, r.text))
+            .collect()
+    };
+    let upright = |set: &str, level: usize| place(&format!("{set}\n#הגדרות_כותרות(סגנון: \"normal\")"), level);
+    let plain = |set: &str, level: usize| place(set, level);
+    assert_eq!(plain("", 6), upright("", 6), "level 6 is upright");
+    assert_ne!(plain("", 7), upright("", 7), "level 7 slants");
+    assert_ne!(plain("", 9), upright("", 9), "level 9 slants");
+    assert_eq!(
+        plain("#הגדרות_כותרות(סגנון: \"normal\")", 9),
+        upright("", 9),
+        "the setting and the default upright are the same page"
+    );
 }

@@ -61,10 +61,11 @@
 pub mod capability;
 mod channels;
 pub mod context;
+pub mod heading;
 pub mod latex;
 mod lower;
 mod paint;
-pub mod register;
+mod register;
 pub mod typst;
 pub mod vocab;
 

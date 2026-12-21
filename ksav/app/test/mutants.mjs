@@ -32,6 +32,8 @@
 //
 //   - every touched path is checked with `git status` first, and the mutant is
 //     **skipped loudly** rather than applied on top of somebody's work;
+//   - a mutant whose target line is gone from the code is **red** (#473): it
+//     tests nothing until somebody aims it again;
 //   - the original bytes are held in memory and written back in a `finally`, so
 //     an interrupted run does not leave a repository with `src/probe-esc.ts` in
 //     it; a file that was added is deleted;
@@ -553,7 +555,7 @@ const MUTANTS = [
     why: "toOrg writes each note's words inline in the sentence: the words survive, and the engine reads no note where there was one",
     run: ["node", "test/rules/understood.mjs", "synth-multiline-note"],
     red: /✗ understood · synth-multiline-note · the same notes after a round trip/u,
-    steps: [{ replace: "src/org.ts", from: "note: (text, collect) => `[fn:${collect(text)}]`,", to: "note: (text) => ` ${text}`," }],
+    steps: [{ replace: "src/org.ts", from: "note: (text, collect, atLineStart) => (atLineStart ? `[fn::${text}]` : `[fn:${collect(text)}]`),", to: "note: (text) => ` ${text}`," }],
   },
   {
     id: "spellings-numbered-labels-only",
@@ -561,7 +563,7 @@ const MUTANTS = [
     why: "the reader takes a citation's label as digits only, so `[fn:rava]` is not a note: the corpus spells its labels as numbers and stays green",
     run: ["node", "test/rules/spellings.mjs"],
     red: /✗ spellings/u,
-    steps: [{ replace: "src/org.ts", from: ".replace(/\\[fn:([^\\]:]+)\\]/g, (_m, label: string) => {", to: ".replace(/\\[fn:([0-9]+)\\]/g, (_m, label: string) => {" }],
+    steps: [{ replace: "src/org.ts", from: "const LABEL_REF = /\\[fn:([^\\]:]+)\\]/uy;", to: "const LABEL_REF = /\\[fn:([0-9]+)\\]/uy;" }],
   },
   {
     id: "spellings-word-one-is-off",
@@ -569,23 +571,23 @@ const MUTANTS = [
     why: "the Word reader takes w:val=\"1\" as off, so a run Word marked bold that way comes in plain: pandoc writes a bare <w:b/>, so no corpus document says it",
     run: ["node", "test/rules/spellings.mjs", "word bold"],
     red: /✗ spellings · word bold · w:val="1"/u,
-    steps: [{ replace: "src/docx.ts", from: 'return v !== "0" && v !== "false" && v !== "none";', to: 'return v !== "0" && v !== "1" && v !== "false" && v !== "none";' }],
+    steps: [{ replace: "src/docx.ts", from: 'return v !== "0" && v !== "false" && v !== "off" && v !== "none";', to: 'return v !== "0" && v !== "1" && v !== "false" && v !== "off" && v !== "none";' }],
   },
   {
     id: "docdir-hebrew-unless-latin-is-a-hundred-to-one",
     fence: "docdir",
-    why: "the guess leans so far to Hebrew that only a document with a hundred Latin letters for each Hebrew one opens LTR: the English corpus documents carry thousands of markup letters, so they open RTL",
+    why: "the guess leans so far to Hebrew that only a document with a hundred Latin letters for each Hebrew one opens LTR: an English document that quotes one Hebrew word opens RTL",
     run: ["node", "test/rules/docdir.mjs"],
     red: /✗ docdir/u,
     steps: [{ replace: "src/interchange.ts", from: "return hebrew >= latin;", to: "return hebrew >= latin / 100;" }],
   },
   {
-    id: "docdir-markup-uncounted",
+    id: "docdir-markup-votes",
     fence: "docdir",
-    why: "the fix for #404, faked: command names and argument keys do not vote. The eight #404 entries then pass, and a listed entry that passes is red",
+    why: "#404 again: the guess counts the letters of ksav's own Hebrew command names, so an English list, table or outline opens right to left",
     run: ["node", "test/rules/docdir.mjs"],
-    red: /passes, but #404/u,
-    steps: [{ replace: "src/interchange.ts", from: "  for (const ch of text) {", to: "  for (const ch of text.replace(/#?[\\u0590-\\u05ff_]+\\d*(?=[[(])|[\\u0590-\\u05ff_]+:/gu, \"\")) {" }],
+    red: /✗ docdir · (?:org|word) · .* · in English opens ltr/u,
+    steps: [{ replace: "src/interchange.ts", from: "  for (const ch of ink) {", to: "  for (const ch of text) {" }],
   },
   {
     id: "messagekeys-refusal-misspelt",
@@ -942,6 +944,36 @@ const MUTANTS = [
 ];
 
 /** `git status --porcelain` for one path: empty means clean. */
+/**
+ * Why this mutant can no longer be applied to the code as it is, or `""`.
+ *
+ * Asked before `needs`, so a machine without a browser still hears about a
+ * browser mutant whose line is gone. A mutant like that used to be a skip, and
+ * a skip does not fail the gate: four had been testing nothing since the lines
+ * they edit were rewritten.
+ */
+function outOfDate(mutant) {
+  const text = new Map();
+  for (const step of mutant.steps) {
+    const file = step.replace ?? step.dropLine ?? step.move;
+    if (!file) continue;
+    const abs = path.join(APP, file);
+    if (!text.has(abs)) {
+      if (!existsSync(abs)) return `${file} does not exist`;
+      text.set(abs, readFileSync(abs, "utf8"));
+    }
+    const before = text.get(abs);
+    if (step.move) continue;
+    if (step.replace) {
+      if (!before.includes(step.from)) return `${file} does not contain ${JSON.stringify(step.from)}`;
+      text.set(abs, before.replace(step.from, step.to));
+    } else if (!before.split("\n").some((l) => l.includes(step.matching))) {
+      return `${file} has no line holding ${step.matching}`;
+    }
+  }
+  return "";
+}
+
 function dirty(rel) {
   try {
     return execFileSync("git", ["status", "--porcelain", "--", rel], { cwd: APP, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
@@ -1095,6 +1127,12 @@ let killed = 0;
 const survived = [];
 const skipped = [];
 for (const m of chosen) {
+  const stale = outOfDate(m);
+  if (stale) {
+    survived.push(m.id);
+    console.log(`✗ ${m.id} — OUT OF DATE, so it tests nothing: ${stale}`);
+    continue;
+  }
   // A fence that needs something this machine does not have cannot be mutated
   // here. Said out loud rather than measured as a survivor — a mutant applied to
   // a check that skips for want of a browser is a green tick over nothing, which

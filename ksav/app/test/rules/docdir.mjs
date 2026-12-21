@@ -13,7 +13,8 @@
 // `פריט[…]`, `#הערה[…]`. So every heading, cell, list item and note an
 // importer writes adds Hebrew letters that the writer never typed. An English
 // document made mostly of structure (an outline, a timetable, a checklist)
-// is counted as Hebrew and opens right to left (#404).
+// was counted as Hebrew and opened right to left, until markup stopped voting
+// (#404).
 //
 // The corpus could not see this. Its one English document, `photography2`, has
 // enough prose to win (198,459 Latin letters against 15,200 Hebrew ones, every
@@ -31,14 +32,15 @@
 //
 // A shape that fails is listed in `expected.mjs` under its issue, or it is red.
 //
-// # mutants: verified 2026-12-14 — 2 killed, 0 survived
+// # mutants: verified 2026-12-21 — 2 killed, 0 survived
 //
 //   - `docdir-hebrew-unless-latin-is-a-hundred-to-one` turns `hebrew >= latin`
-//     into `hebrew >= latin / 100`: every English shape and the English corpus
-//     rows open right to left, and the rule goes red.
-//   - `docdir-markup-uncounted` (the fix for #404, faked) counts only the
-//     letters outside command names: the #404 entries then pass, so they turn
-//     red as "passes, but #404 says it fails".
+//     into `hebrew >= latin / 100`: English prose that quotes one Hebrew word
+//     opens right to left. Only the "quoting the other language" shapes see it:
+//     since #404 markup no longer votes, so the other English shapes hold no
+//     Hebrew letter at all, and this mutant survived until those were added.
+//   - `docdir-markup-votes` is #404 again: ksav's Hebrew command names are
+//     counted, and the English shapes made of structure open right to left.
 //   Executable: `node test/mutants.mjs docdir`.
 
 import { build } from "esbuild";
@@ -61,13 +63,14 @@ const FILTER = process.argv[2] ?? "";
  * "Tuesday" the first draft passed every shape but one.
  */
 const WORDS = {
-  en: { a: "Eggs", b: "Milk", c: "Tea", d: "Rice", s: "We met and we learned.", n: "See there." },
-  he: { a: "ביצים", b: "חלב", c: "תה", d: "אורז", s: "נפגשנו ולמדנו.", n: "עיין שם." },
+  en: { a: "Eggs", b: "Milk", c: "Tea", d: "Rice", s: "We met and we learned.", n: "See there.", o: "שלום" },
+  he: { a: "ביצים", b: "חלב", c: "תה", d: "אורז", s: "נפגשנו ולמדנו.", n: "עיין שם.", o: "Hello" },
 };
 
 /** Org: one document per shape an importer writes markup for. */
 const ORG = {
   prose: (w) => `${w.s}\n\n${w.s}\n`,
+  "prose quoting the other language": (w) => `${w.s} ${w.o}\n`,
   headings: (w) => `* ${w.a}\n** ${w.b}\n*** ${w.c}\n${w.s}\n`,
   table: (w) => `| ${w.a} | ${w.b} |\n|---+---|\n| ${w.c} | ${w.d} |\n| ${w.d} | ${w.c} |\n`,
   list: (w) => `- ${w.a}\n- ${w.b}\n- ${w.c}\n- ${w.d}\n`,
@@ -85,6 +88,7 @@ const cell = (t) => `<w:tc>${run(t)}</w:tc>`;
 /** Word: the same, as WordprocessingML for `convertDocument`. */
 const WORD = {
   prose: (w) => run(w.s) + run(w.s),
+  "prose quoting the other language": (w) => run(`${w.s} ${w.o}`),
   headings: (w) => run(w.a, style("Heading1")) + run(w.b, style("Heading2")) + run(w.c, style("Heading3")) + run(w.s),
   table: (w) => `<w:tbl><w:tr>${cell(w.a)}${cell(w.b)}</w:tr><w:tr>${cell(w.c)}${cell(w.d)}</w:tr><w:tr>${cell(w.d)}${cell(w.c)}</w:tr></w:tbl>`,
   "centred lines": (w) => [w.a, w.b, w.c, w.d].map((t) => run(t, `<w:jc w:val="center"/>`)).join(""),

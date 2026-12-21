@@ -606,6 +606,13 @@ impl Writer {
                 self.push(&s);
             }
             Value::Measure(m) => self.push(&measure(*m)),
+            Value::Colour(c) => self.push(&c.source),
+            Value::Stroke(width, c) => {
+                self.push(&measure(*width));
+                self.push(" + ");
+                self.push(&c.source);
+            }
+            Value::Align(a) => self.push(a.name()),
             Value::Str(s) => self.push(&escape::string_literal(s)),
             Value::Content(flow) => self.bracketed(|w| w.flow(flow)),
             Value::Inline(inline) => self.in_code(inline),

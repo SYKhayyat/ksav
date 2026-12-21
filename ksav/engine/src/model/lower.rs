@@ -397,24 +397,7 @@ fn string(node: &LinkedNode) -> Option<String> {
 }
 
 fn measure(node: &LinkedNode) -> Option<Measure> {
-    let (value, unit) = node.cast::<ast::Numeric>()?.get();
-    if !value.is_finite() {
-        return None;
-    }
-    Some(Measure {
-        value,
-        unit: match unit {
-            ast::Unit::Pt => Unit::Pt,
-            ast::Unit::Mm => Unit::Mm,
-            ast::Unit::Cm => Unit::Cm,
-            ast::Unit::In => Unit::In,
-            ast::Unit::Em => Unit::Em,
-            ast::Unit::Percent => Unit::Percent,
-            ast::Unit::Fr => Unit::Fraction,
-            ast::Unit::Deg => Unit::Deg,
-            ast::Unit::Rad => Unit::Rad,
-        },
-    })
+    super::paint::measure(node.cast()?)
 }
 
 fn is_punctuation(kind: SyntaxKind) -> bool {
@@ -1125,8 +1108,22 @@ impl Cx<'_> {
             .collect()
     }
 
+    /// A colour, a stroke or an alignment, unless the document has bound one
+    /// of the names it is written with.
+    fn paint(&self, node: &LinkedNode) -> Option<Value> {
+        let expr = node.cast::<ast::Expr>()?;
+        let value = super::paint::value(expr)?;
+        let own = super::paint::names(expr)
+            .into_iter()
+            .any(|name| self.rebound.holds(name));
+        (!own).then_some(value)
+    }
+
     /// A literal, or nothing for anything that has to be evaluated.
     fn value(&self, node: &LinkedNode) -> Option<Value> {
+        if let Some(value) = self.paint(node) {
+            return Some(value);
+        }
         Some(match node.kind() {
             SyntaxKind::None => Value::None,
             SyntaxKind::Auto => Value::Auto,

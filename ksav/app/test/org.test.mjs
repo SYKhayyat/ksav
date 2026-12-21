@@ -255,6 +255,15 @@ export async function run() {
     ok("…and the document keeps its words", cyc.body.includes("x") && cyc.body.includes("b"));
   }
 
+  // #378: a `(` written straight after a note marker is Typst's second
+  // argument list of the same call unless it is escaped; the escape must also
+  // survive the Org export, or the next import doubles the backslash.
+  {
+    const r = fromOrg("מילים[fn:1](אז, כאן).\n\n[fn:1] ביאור\n");
+    check("a parenthesis after a note marker is escaped", r.body.trim(), "מילים#הערה[ביאור]\\(אז, כאן).");
+    check("…and survives the Org round trip", fromOrg(toOrg(r.body)).body.trim(), r.body.trim());
+  }
+
   // #364: a definition keeps every line it runs through.
   {
     const r = fromOrg("טקסט[fn:1].\n\n[fn:1] שורה ראשונה.\nשורה שנייה.\n");

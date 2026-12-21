@@ -222,10 +222,18 @@ interface FootnoteContext {
  * note on its own escaped its command name a second time (#353).
  */
 function escape(raw: string): string {
-  return raw
-    .split(M)
-    .map((part, i) => (i % 2 === 1 ? part : typstContent(part)))
-    .join("");
+  const parts = raw.split(M);
+  let out = "";
+  for (let i = 0; i < parts.length; i++) {
+    let piece = i % 2 === 1 ? parts[i] : typstContent(parts[i]);
+    // `#הערה[…](…)`: a `(` written straight after a note marker with no space
+    // is Typst's second argument list of the same call, so its commas become
+    // "missing comma between arguments" (#378). Escape that parenthesis
+    // alone; ordinary prose parentheses stay as they are.
+    if (i % 2 === 0 && i > 1 && piece.startsWith("(")) piece = "\\" + piece;
+    out += piece;
+  }
+  return out;
 }
 
 /** A paragraph's lines, raw: forced breaks, markup markers, no escaping yet. */

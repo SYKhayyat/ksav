@@ -87,12 +87,16 @@ export function modeLine(pane: panes.Leaf, wire: ModeLineWiring): HTMLElement {
   const kids: Node[] = [
     el("span", {
       class: "ml-part ml-scope",
+      role: "button",
+      "aria-haspopup": "menu",
       "data-ml": "scope",
       onClick: (e: MouseEvent) => openScopeMenu(pane, e.currentTarget as HTMLElement),
     }, scopeParts(v.scope)),
     el("span", { class: "ml-sep" }, ["·"]),
     el("span", {
       class: "ml-part ml-mode",
+      role: "button",
+      "aria-haspopup": "menu",
       "data-ml": "mode",
       "data-i18n": modeName(v.mode),
       onClick: (e: MouseEvent) => openModeMenu(pane, e.currentTarget as HTMLElement),
@@ -105,6 +109,8 @@ export function modeLine(pane: panes.Leaf, wire: ModeLineWiring): HTMLElement {
       el("span", { class: "ml-sep" }, ["·"]),
       el("span", {
         class: "ml-part ml-link" + (lead || followers.length ? " ml-linked" : ""),
+        role: "button",
+        "aria-haspopup": "menu",
         "data-ml": "link",
         "data-link": pane.link.mode,
         onClick: (e: MouseEvent) => openLinkMenu(pane, e.currentTarget as HTMLElement, wire),

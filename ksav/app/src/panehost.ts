@@ -386,6 +386,7 @@ function paneHead(pane: panes.Leaf): HTMLElement {
     ]),
     el("button", {
       class: "pane-btn pane-picker",
+      "aria-haspopup": "menu",
       title: t("ml.openTitle"),
       "data-i18n-both": "ml.openTitle",
       "data-pane-act": "open-box",
@@ -425,7 +426,7 @@ function paneHead(pane: panes.Leaf): HTMLElement {
           zoom: cyclePaneZoom,
         }),
       "pane-btn",
-      { "data-i18n-both": "paneMenu", "data-pane-act": "menu" },
+      { "data-i18n-both": "paneMenu", "data-pane-act": "menu", "aria-haspopup": "menu" },
     ),
   );
   if (panes.leaves(panestate.paneTree).length > 1) {
@@ -441,7 +442,7 @@ function paneHead(pane: panes.Leaf): HTMLElement {
         t("closePane"),
         () => panestate.setTree(panes.closePane(panestate.paneTree, pane.id)),
         "pane-btn pane-close",
-        { "data-i18n-both": "closePane", "data-pane-act": "close" },
+        { "data-i18n-both": "closePane", "data-pane-act": "close", "data-action": "pane.close" },
       ),
     );
   }

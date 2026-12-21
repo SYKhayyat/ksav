@@ -228,7 +228,7 @@ export function paragraphStyleControl(): HTMLElement {
   return el("span", { class: "tb-split" }, [
     sel,
     level,
-    iconBtn("✎", t("editThisStyle"), () => editParagraphStyle(sel.value)),
+    iconBtn("✎", t("editThisStyle"), () => editParagraphStyle(sel.value), "tb-btn", { "data-action": "stylesPanel" }),
   ]);
 }
 

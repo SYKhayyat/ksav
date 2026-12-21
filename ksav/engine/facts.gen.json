@@ -1913,18 +1913,6 @@
       "why": "no ConTeXt body for this command yet"
     },
     {
-      "command": "טבלה",
-      "engine": "latex",
-      "kind": "refused",
-      "why": "no LaTeX body for this command yet"
-    },
-    {
-      "command": "טבלה",
-      "engine": "context",
-      "kind": "refused",
-      "why": "no ConTeXt body for this command yet"
-    },
-    {
       "command": "תא",
       "engine": "latex",
       "kind": "refused",
@@ -2447,12 +2435,6 @@
       "why": "no ConTeXt body for this command yet"
     },
     {
-      "command": "קו_מפריד",
-      "engine": "context",
-      "kind": "refused",
-      "why": "no ConTeXt body for this command yet"
-    },
-    {
       "command": "הגדרות_קו_מפריד",
       "engine": "latex",
       "kind": "refused",
@@ -2505,12 +2487,6 @@
       "engine": "context",
       "kind": "refused",
       "why": "no ConTeXt body for this command yet"
-    },
-    {
-      "command": "מעבר_שורה",
-      "engine": "latex",
-      "kind": "refused",
-      "why": "no LaTeX body for this command yet"
     },
     {
       "command": "מעבר_פסקה",
@@ -3138,30 +3114,6 @@
     },
     {
       "command": "כותרת_תחתונה",
-      "engine": "context",
-      "kind": "refused",
-      "why": "no ConTeXt body for this command yet"
-    },
-    {
-      "command": "נוסחה",
-      "engine": "latex",
-      "kind": "refused",
-      "why": "no LaTeX body for this command yet"
-    },
-    {
-      "command": "נוסחה",
-      "engine": "context",
-      "kind": "refused",
-      "why": "no ConTeXt body for this command yet"
-    },
-    {
-      "command": "נוסחה_בשורה",
-      "engine": "latex",
-      "kind": "refused",
-      "why": "no LaTeX body for this command yet"
-    },
-    {
-      "command": "נוסחה_בשורה",
       "engine": "context",
       "kind": "refused",
       "why": "no ConTeXt body for this command yet"

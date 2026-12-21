@@ -175,13 +175,25 @@ for (const { what, pattern } of PRESENTATION) {
 record("the engine source was really read", engineSources.length > 20, `${engineSources.length} files`);
 
 // ---- the number on the wall ----
+//
+// Count **modules** as well as questions (#446): a decision with no module
+// behind it is a decision nobody has implemented. Adding the seven model
+// modules that no question named raised the honest question count from 18 to
+// 24; the cap moved with the table, not with the debt.
 /** The distance today. It may only fall: lower it in the commit that closes one. */
-const UNOWNED = 18;
+const UNOWNED = 24;
+const UNOWNED_MODULES = 17;
+const clientModules = new Set(modelModules.filter((m) => inQuestions.has(m)));
 
 record(
   `at most ${UNOWNED} decisions are still made outside the core`,
   unowned.length <= UNOWNED,
   `${unowned.length} of ${MODEL.length} today. This is the distance to the target, which is 0: it falls as services are built and client modules deleted.`,
+);
+record(
+  `at most ${UNOWNED_MODULES} model modules still answer a question the core should`,
+  clientModules.size <= UNOWNED_MODULES,
+  `${clientModules.size} modules across ${unowned.length} decisions`,
 );
 record("the model list was really read", MODEL.length >= 18, `${MODEL.length} decisions`);
 
@@ -200,6 +212,6 @@ if (process.argv[2] === "--expected") {
 const red = judge("owners", results, { complete: true });
 console.log(
   `\nowners: ${results.length} checks, ${results.filter((r) => r.ok).length} pass, ${red} red — ` +
-    `${unowned.length} of ${MODEL.length} decisions still outside the core`,
+    `${unowned.length} of ${MODEL.length} decisions and ${clientModules.size} of ${modelModules.length} model modules still outside the core`,
 );
 process.exit(red ? 1 : 0);

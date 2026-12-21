@@ -1569,6 +1569,7 @@ export const HE: Dict = {
   "sc.closeTab": "סגירת הסידור (המסמכים נשארים פתוחים)",
   "sc.newDocTab": "מסמך חדש בסידור חדש",
   "sc.pane.zoom": "הגדלת החלונית (ולאחר מכן עם הפיצול שלה)",
+  "sc.pane.balance": "איזון החלוניות",
   "sc.splitBeside": "פיצול החלונית: חלון נוסף על אותו מסמך",
   "sc.pane.focusNext": "מעבר לחלון הבא",
   "sc.pane.focusPrev": "מעבר לחלון הקודם",
@@ -1656,6 +1657,7 @@ export const HE: Dict = {
   movePaneToDesc: "לקצה החלון, ולא החלפה עם חלונית אחרת",
   movePaneEdge: "לקצה {0}",
   paneMoved: "החלונית הועברה",
+  paneBalanced: "החלוניות אוזנו",
   // Moving a pane out of this arrangement and into another one.
   movePaneToTab: "העברה ללשונית…",
   movePaneToTabDesc: "החלונית עוברת לסידור אחר, והמסמך נשאר פתוח",

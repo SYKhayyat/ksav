@@ -11,7 +11,7 @@ use typst::syntax::{LinkedNode, SyntaxKind, SyntaxNode};
 
 use super::vocab::{self, Entry};
 use super::{
-    Anchor, Block, BlockKind, Call, ChannelDecl, Command, Comment, Define, Flow, Foreign, Gap,
+    Anchor, Block, BlockKind, Call, Cell, ChannelDecl, Command, Comment, Define, Flow, Foreign, Gap,
     Heading, Image, Inline, List, ListEntry, Marked, Measure, Note, Opt, Param, Placement, Raw,
     RawShape, RawWhy, Reference, RegionDecl, ShowRegion, Span, Unit, Value,
 };
@@ -811,6 +811,39 @@ impl Cx<'_> {
                     items,
                 }))
             }
+            Entry::Table => {
+                let columns = match args.take(vocab::COLUMNS) {
+                    None => 2,
+                    Some(node) => match node.cast::<ast::Int>() {
+                        Some(n) if n.get() >= 1 => usize::try_from(n.get()).unwrap_or(2),
+                        _ => return Err(refuse("its columns are not a whole number")),
+                    },
+                };
+                let mut cells = Vec::new();
+                for node in &args.positional {
+                    cells.push(
+                        self.table_cell(node)
+                            .ok_or_else(|| refuse("a cell that is not a תא body"))?,
+                    );
+                }
+                let mut rows = Vec::new();
+                for chunk in cells.chunks(columns) {
+                    let mut row = chunk.to_vec();
+                    while row.len() < columns {
+                        row.push(Cell {
+                            header: false,
+                            span: 1,
+                            body: Flow::default(),
+                        });
+                    }
+                    rows.push(row);
+                }
+                Lowered::Block(BlockKind::Table(super::Table {
+                    columns,
+                    options: self.options(args).map_err(|what| refuse(&what))?,
+                    rows,
+                }))
+            }
             Entry::Note => {
                 let body = match args.positional.as_slice() {
                     [one] if one.kind() == SyntaxKind::ContentBlock => markup_of(one),
@@ -976,6 +1009,54 @@ impl Cx<'_> {
         }
     }
 
+    /// One cell of a `#טבלה(…)` argument list: `תא[…]`, `כותרת_תא[…]`,
+    /// `מיזוג(n, …)`, or a bare `[…]` content block.
+    fn table_cell(&self, node: &LinkedNode) -> Option<Cell> {
+        match node.kind() {
+            SyntaxKind::ContentBlock => Some(Cell {
+                header: false,
+                span: 1,
+                body: self.flow(&markup_of(node)?),
+            }),
+            SyntaxKind::FuncCall => {
+                let callee = node.children().find(|c| !c.kind().is_trivia())?;
+                if callee.kind() != SyntaxKind::Ident {
+                    return None;
+                }
+                let spelled = vocab::spelled(callee.leaf_text())?;
+                if self.rebound.holds(callee.leaf_text()) || self.rebound.holds(spelled.hebrew) {
+                    return None;
+                }
+                let list = node.children().find(|c| c.kind() == SyntaxKind::Args)?;
+                let parts: Vec<_> = list.children().filter(|c| !is_punctuation(c.kind())).collect();
+                let (header, span, body_node) = match spelled.hebrew {
+                    vocab::CELL => (false, 1, single_cell_body(&parts)?),
+                    vocab::HEAD_CELL => (true, 1, single_cell_body(&parts)?),
+                    vocab::SPAN_CELL => {
+                        let [number, body] = parts.as_slice() else {
+                            return None;
+                        };
+                        let span = number.cast::<ast::Int>()?.get();
+                        if span < 1 {
+                            return None;
+                        }
+                        (false, usize::try_from(span).ok()?, body)
+                    }
+                    _ => return None,
+                };
+                if body_node.kind() != SyntaxKind::ContentBlock {
+                    return None;
+                }
+                Some(Cell {
+                    header,
+                    span,
+                    body: self.flow(&markup_of(body_node)?),
+                })
+            }
+            _ => None,
+        }
+    }
+
     /// One entry of a list's argument list: an item, or a call that prints
     /// nothing of its own there.
     fn list_entry(&self, node: &LinkedNode) -> Option<ListEntry> {
@@ -1085,6 +1166,13 @@ impl Cx<'_> {
             }
             _ => return None,
         })
+    }
+}
+
+fn single_cell_body<'a>(parts: &'a [LinkedNode<'a>]) -> Option<&'a LinkedNode<'a>> {
+    match parts {
+        [one] if one.kind() == SyntaxKind::ContentBlock => Some(one),
+        _ => None,
     }
 }
 

@@ -144,6 +144,7 @@ export function updateContextBar() {
               class: "tb-btn",
               title: `${t("makeList")} — ${t("makeListLede")}`,
               "aria-label": t("makeList"),
+              "data-action": "makeList",
               onClick: () => chromeWiring().makeListHere(),
             },
             ["≔ ", el("span", { class: "tb-name" }, [t("makeList")])],
@@ -227,6 +228,7 @@ export function updateContextBar() {
         "button",
         {
           class: "tb-btn" + (enabled ? "" : " disabled"),
+          "data-action": action.id,
           // The key is in the tooltip because a shortcut nobody can find is the
           // same as no shortcut — the same rule the nikud bar follows. When the
           // button cannot act, the reason takes the tooltip's place: the key is

@@ -52,7 +52,7 @@ use super::capability::{self, support, Feature, Support};
 use super::channels::{family_name_ok, head, label, title, Channels, Head};
 use super::{
     Args, Block, BlockKind, Call, Command, Document, Engine, Flow, Gap, Inline, ListEntry,
-    ListKind, Mark, Measure, Note, Opt, Placement, Unit, Unprintable, Value,
+    ListKind, Mark, Measure, Note, Opt, Placement, Table, Unit, Unprintable, Value,
 };
 use crate::assets::Assets;
 use crate::DocConfig;
@@ -98,6 +98,7 @@ fn body_text(body: &Flow, channels: &Channels, numbered: bool) -> String {
         hoisted: Vec::new(),
         numbered,
         in_text: false,
+        in_heading: false,
     };
     if numbered {
         w.push("\\beginnumbering\n");
@@ -242,6 +243,9 @@ struct Writer<'a> {
     numbered: bool,
     /// Whether a `\pstart` is open, or the writer is inside a heading.
     in_text: bool,
+    /// Inside a heading's argument, where a literal blank line (`\par`) would
+    /// end `\@sect` before the heading is finished.
+    in_heading: bool,
 }
 
 impl Writer<'_> {
@@ -253,6 +257,10 @@ impl Writer<'_> {
         match gap {
             Gap::None => {}
             Gap::Space => self.push("\n"),
+            // A blank line inside a heading's note is `\par` when the note
+            // prints, but must not be a literal `\par` token while LaTeX is
+            // still scanning the heading argument (`\@sect` is not `\long`).
+            Gap::Break if self.in_heading => self.push("\n\\ksavpar "),
             Gap::Break => self.push("\n\n"),
         }
     }
@@ -421,7 +429,9 @@ impl Writer<'_> {
                     _ => "subparagraph",
                 };
                 let _ = write!(self.out, "\\{command}{{");
+                self.in_heading = true;
                 self.inlines(&h.body);
+                self.in_heading = false;
                 self.push("}");
             }
             BlockKind::List(list) => {
@@ -446,6 +456,7 @@ impl Writer<'_> {
                 }
                 let _ = write!(self.out, "\\end{{{env}}}");
             }
+            BlockKind::Table(table) => self.table(table),
             // The preamble declared it.
             BlockKind::Channel(d) => {
                 let letter = self.channels.series(Some(&d.name));
@@ -464,6 +475,44 @@ impl Writer<'_> {
         }
     }
 
+    /// A table as LaTeX's `tabular`, one column per model column. A header
+    /// cell is bold; a span is `\multicolumn`. The cell's own flow is written
+    /// into the cell and trimmed so its paragraph gaps do not become blank
+    /// lines inside the tabular.
+    fn table(&mut self, table: &Table) {
+        let columns = vec!["l"; table.columns].join("");
+        let _ = writeln!(self.out, "\\par\\begin{{longtable}}{{{columns}}}");
+        for row in &table.rows {
+            for (i, cell) in row.iter().enumerate() {
+                if i > 0 {
+                    self.push(" & ");
+                }
+                if cell.span > 1 {
+                    let _ = write!(self.out, "\\multicolumn{{{}}}{{l}}{{", cell.span);
+                }
+                if cell.header {
+                    self.push("\\textbf{");
+                }
+                self.cell_body(&cell.body);
+                if cell.header {
+                    self.push("}");
+                }
+                if cell.span > 1 {
+                    self.push("}");
+                }
+            }
+            self.push(" \\\\\n");
+        }
+        self.push("\\end{longtable}\\par\n");
+    }
+
+    fn cell_body(&mut self, flow: &Flow) {
+        let outer = std::mem::take(&mut self.out);
+        self.flow(flow);
+        let body = std::mem::replace(&mut self.out, outer);
+        self.push(body.trim());
+    }
+
     /// A top-level block of numbered text: a heading as reledmac's, a
     /// declaration as it is, and anything else in a `\pstart … \pend`.
     fn numbered_block(&mut self, block: &Block) {
@@ -474,7 +523,9 @@ impl Writer<'_> {
                 let command = ["eledsection", "eledsubsection", "eledsubsubsection"]
                     [h.level.max(1) as usize - 1];
                 let _ = write!(self.out, "\\{command}{{");
+                self.in_heading = true;
                 self.inlines(&h.body);
+                self.in_heading = false;
                 self.push("}");
             }
             _ => {

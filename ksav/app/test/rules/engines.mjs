@@ -261,6 +261,22 @@ const RULES = [
 const letters = (s) => s.normalize("NFD").replace(/[^א-תA-Za-z]/g, "");
 const reverse = (s) => [...s].reverse().join("");
 
+/**
+ * The letters a note prints, with its nested notes and command syntax gone.
+ * The bracket body stays (`#הדגשה[א]` prints א), a command's parenthesis
+ * arguments stay (`#רשימה(פריט[…]…)` prints the items), and structural
+ * command words (`פריט`, `תא`, `כותרת_תא`) are not words on the page.
+ */
+function noteLetters(t) {
+  let inner = t;
+  for (const nested of calls(inner, "הערה")) inner = inner.replace(`#הערה[${nested}]`, "");
+  inner = inner
+    .replace(/#[^\s\[\(\]]+\(/gu, "")
+    .replace(/#[^\s\[\(\]]+/gu, "")
+    .replace(/(?:פריט|תא|כותרת_תא)(?=\[)/gu, "");
+  return letters(inner);
+}
+
 /** Every `#name[...]` call in a .ksav, with its bracketed text. */
 function calls(ksav, name) {
   const out = [];
@@ -293,7 +309,7 @@ function factsOf(ksav) {
   // nested in it. Twelve letters is unique in this corpus and short enough to
   // stay on one line in every engine.
   const notes = calls(ksav, "הערה")
-    .map((t) => letters(t.replace(/#[^\[\s]+\[[\s\S]*\]/g, "")).slice(0, 12))
+    .map((t) => noteLetters(t).slice(0, 12))
     .filter((k) => k.length >= 6);
   const { placed, whole } = placedNotes(ksav);
   return { headings, notes, placed, whole };
@@ -334,9 +350,7 @@ function placedNotes(ksav) {
         // its text and loses only its name. (A greedy `#x[…]` here once ate
         // every note that opens with `#הדגשה[`, which is nearly all of a real
         // perek's, and left the break rule judging nothing.)
-        let inner = own;
-        for (const nested of calls(own, "הערה")) inner = inner.replace(`#הערה[${nested}]`, "");
-        const plain = letters(inner.replace(/#[^\s\[\(\]]+\([^)]*\)/g, "").replace(/#[^\s\[\(\]]+/g, ""));
+        const plain = noteLetters(own);
         out.push({ anchor, key: plain.slice(0, 12), tail: plain.slice(-12), length: plain.length });
       }
       notes++;

@@ -21,6 +21,7 @@ pub enum Entry {
     /// an argument.
     Heading(Option<u32>),
     List(ListKind),
+    Table,
     Note,
     Channel,
     Region,
@@ -56,6 +57,7 @@ pub const COMMANDS: &[(&str, Entry)] = &[
     ("רשימה", Entry::List(ListKind::Bullet)),
     ("ממוספרת", Entry::List(ListKind::Numbered)),
     ("ממוספרת_עברית", Entry::List(ListKind::HebrewNumbered)),
+    ("טבלה", Entry::Table),
     ("הערה", Entry::Note),
     ("ערוץ", Entry::Channel),
     ("אזור", Entry::Region),
@@ -71,6 +73,11 @@ pub const COMMANDS: &[(&str, Entry)] = &[
 pub const HEADING: &str = "כותרת";
 /// The command a list's items are written with, inside its argument list.
 pub const ITEM: &str = "פריט";
+/// The table command and the cell commands inside its argument list.
+pub const TABLE: &str = "טבלה";
+pub const CELL: &str = "תא";
+pub const HEAD_CELL: &str = "כותרת_תא";
+pub const SPAN_CELL: &str = "מיזוג";
 
 // The parameters the typed fields are read from.
 pub const LEVEL: &str = "רמה";
@@ -80,6 +87,7 @@ pub const NAME: &str = "שם";
 pub const SOURCE: &str = "מקור";
 pub const PLACEMENT: &str = "מיקום";
 pub const HEIGHT: &str = "גובה";
+pub const COLUMNS: &str = "עמודות";
 
 impl Mark {
     /// The command that writes this mark.

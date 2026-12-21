@@ -41,6 +41,8 @@ pub const PACKAGES: &[(&str, &str)] = &[
     ("suffix.sty", "bigfoot"),
     ("tcolorbox.sty", "tcolorbox"),
     ("wrapfig.sty", "wrapfig"),
+    ("array.sty", "tools"),
+    ("longtable.sty", "tools"),
     // ConTeXt's format source: present when the `context` package is, and
     // with it the `context` runner `build_context` looks for.
     ("context.mkxl", "context"),
@@ -82,6 +84,7 @@ pub const TL_PACKAGES: &[&str] = &[
     "tikzfill",
     "pdfcol",
     "wrapfig",
+    "tools",
     // ConTeXt (LuaMetaTeX), the third engine: its `context`, `mtxrun` and
     // `luametatex` sit beside `lualatex` (§9 step 8).
     "context",

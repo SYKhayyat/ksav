@@ -360,6 +360,7 @@ export const ACTION_PLACE: Readonly<Record<string, Place>> = {
   "pane.splitAcross": { menu: "view", group: "panes" },
   "pane.splitDown": { menu: "view", group: "panes" },
   "pane.close": { menu: "view", group: "panes" },
+  "pane.balance": { menu: "view", group: "panes" },
   "pane.zoom": { menu: "view", group: "panes" },
   narrow: { menu: "view", group: "panes" },
   widen: { menu: "view", group: "panes" },

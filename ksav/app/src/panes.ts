@@ -381,6 +381,13 @@ export function update(tree: PaneNode, id: string, patch: Partial<Leaf>): PaneNo
   return replace(tree, id, (n) => (n.kind === "leaf" ? { ...n, ...patch } : n));
 }
 
+/** Every split in the tree divides its box equally. */
+export function balance(tree: PaneNode): PaneNode {
+  return tree.kind === "split"
+    ? { ...tree, frac: 0.5, a: balance(tree.a), b: balance(tree.b) }
+    : tree;
+}
+
 /** Move a splitter. Clamped, because a pane of zero width cannot be got back. */
 export function resize(tree: PaneNode, id: string, frac: number): PaneNode {
   return replace(tree, id, (n) =>

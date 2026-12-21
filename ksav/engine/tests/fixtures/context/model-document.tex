@@ -12,7 +12,9 @@
 \setupwhitespace[1.2em]
 \setuphead[section][number=no,style=\bfd]
 \setuphead[subsection][number=no,style=\bfc]
-\setuphead[subsubsection,subsubsubsection,subsubsubsubsection][number=no]
+\setuphead[subsubsection][number=no,style=\bfb]
+\setuphead[subsubsubsection][number=no,style=\bfa]
+\setuphead[subsubsubsubsection][number=no,style=\bf]
 \ksavrighttoleftnotes
 \definenote[ksavnoteA]
 \setupnote[ksavnoteA][split=tolerant]
@@ -72,7 +74,7 @@ A document is {\bf Hebrew-first}, not {\sl Hebrew-only}: the same commands have 
 
 וזה ביאור הציור\ksavendnote{A}{A0}{מורה נבוכים חלק ב פרק ל.}: שהעיגול הוא הרקיע והריבוע הוא הארץ\ksavendnote{A}{A0}{אבן עזרא בראשית א, ב.}. וכאן דברים שהמודל אינו מכיר ושומר כלשונם: {\bf חזק}, נוסחה \ksavrefused{Typst source}{Typst source the model could not read as a Ksav command}, וקו מפריד.
 
-\ksavrefused{\letterhash{}קו\letterunderscore{}מפריד}{no ConTeXt body for this command yet}
+\ksavcall{קו_מפריד}
 
 \ksavrefused{Typst source}{Typst source the model could not read as a Ksav command}
 \ksavrefused{Typst source}{Typst source the model could not read as a Ksav command}

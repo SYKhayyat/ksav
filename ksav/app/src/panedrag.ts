@@ -224,6 +224,17 @@ export function swapPaneToward(side: panes.Side): boolean {
   return true;
 }
 
+/** Make every split equal; also run by a double-click on a splitter (#350). */
+export function balancePanes(): boolean {
+  const next = panes.balance(panestate.paneTree);
+  if (next === panestate.paneTree) return false;
+  const active = panestate.currentPane();
+  panestate.setTree(next);
+  if (active) panestate.paneViewOf(active)?.focus();
+  setStatus(t("paneBalanced"), "ok");
+  return true;
+}
+
 export function splitterFor(node: panes.Split): HTMLElement {
   const bar = el("div", {
     class: "splitter",
@@ -231,6 +242,8 @@ export function splitterFor(node: panes.Split): HTMLElement {
     tabindex: "0",
     "aria-label": t("paneSplitter"),
     "data-i18n-label": "paneSplitter",
+    "data-action": "pane.balance",
+    onDblClick: () => balancePanes(),
   });
   let dragging = false;
   /**

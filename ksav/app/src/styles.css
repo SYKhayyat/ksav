@@ -1021,6 +1021,7 @@ body.dragging-pane * { cursor: grabbing !important; }
 .pm-quote { font-style: italic; color: var(--muted); border-inline-start: 3px solid var(--line); padding-inline-start: 8px; }
 .pm-source { font-size: 0.85em; font-style: italic; color: var(--muted); }
 .pm-code { font-family: var(--mono); font-size: 0.9em; background: var(--accent-soft); border-radius: 3px; padding: 0 3px; }
+.pm-formula { font-style: italic; font-family: var(--mono); font-size: 0.92em; }
 .pm-callout {
   background: var(--pm-info-bg); color: var(--pm-info-ink);
   border-inline-start: 3px solid var(--pm-info-edge); padding: 1px 8px; border-radius: 3px;

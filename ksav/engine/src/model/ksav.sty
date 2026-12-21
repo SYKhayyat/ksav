@@ -37,8 +37,13 @@
 \RequirePackage{luacolor} % lua-ul's colours need it, loaded before
 \RequirePackage{lua-ul}
 \RequirePackage[hidelinks]{hyperref}
+% A heading may carry a note whose paragraphs are \ksavpar (bare \par would
+% end the heading argument); in a PDF bookmark the break is a space.
+\pdfstringdefDisableCommands{\def\ksavpar{ }}
 \RequirePackage{tcolorbox} % the block commands' boxes
 \RequirePackage{wrapfig} % ברך's knee
+\RequirePackage{array} % longtable needs its column spec
+\RequirePackage{longtable} % tables that break across pages
 \tcbuselibrary{skins}
 \ExpandArgs{e}\PassOptionsToPackage{series={\g__ksav_series_str},noend}{reledmac}
 \RequirePackage{reledmac}
@@ -454,6 +459,10 @@
     \noindent\rule{\l__ksav_look_width_tl}{\l__ksav_look_thick_tl}\par
   \group_end: }
 \ksavdefine{מעבר_פסקה}{}{ \par }
+\newcommand{\ksavpar}{\par}
+\ksavdefine{מעבר_שורה}{}{ \newline }
+\ksavdefine{נוסחה_בשורה}{m}{ #1 }
+\ksavdefine{נוסחה}{m}{ \par #1 \par }
 % Typst's colbreak: the next column, or in one column the next page.
 \ksavdefine{מעבר_טור}{}{ \newpage }
 % A knee (ברך): the text runs beside its neighbour, רוחב wide, and on at full

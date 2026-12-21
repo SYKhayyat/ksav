@@ -37,7 +37,7 @@ use super::channels::{family_name_ok, label, title, Channels, Head};
 use super::latex::{font_files, image_file, length, svg_to_pdf, Body};
 use super::{
     Args, Block, BlockKind, Call, Command, Document, Engine, Flow, Gap, Inline, ListEntry,
-    ListKind, Mark, Note, Opt, Placement, Unprintable, Value,
+    ListKind, Mark, Note, Opt, Placement, Table, Unprintable, Value,
 };
 use crate::assets::Assets;
 use crate::DocConfig;
@@ -173,9 +173,9 @@ fn setup(setup: &DocConfig, channels: &Channels) -> String {
     // setting, already reflected in the footer's height above.
     p.push_str("\\setuphead[section][number=no,style=\\bfd]\n");
     p.push_str("\\setuphead[subsection][number=no,style=\\bfc]\n");
-    p.push_str(
-        "\\setuphead[subsubsection,subsubsubsection,subsubsubsubsection][number=no]\n",
-    );
+    p.push_str("\\setuphead[subsubsection][number=no,style=\\bfb]\n");
+    p.push_str("\\setuphead[subsubsubsection][number=no,style=\\bfa]\n");
+    p.push_str("\\setuphead[subsubsubsubsection][number=no,style=\\bf]\n");
     if setup.hebrew_numbering {
         p.push_str(
             "\\settrue\\ksavhebrewnumbers\n\\setupuserpagenumber[numberconversion=ksavhebrew]\n",
@@ -459,6 +459,7 @@ impl Writer<'_> {
                 }
                 self.push("\\stopitemize");
             }
+            BlockKind::Table(table) => self.table(table),
             // The setup declared it.
             BlockKind::Channel(d) => {
                 let letter = self.channels.series(Some(&d.name));
@@ -471,6 +472,34 @@ impl Writer<'_> {
             }
             BlockKind::Raw(_) => self.refused(Feature::TypstSource),
         }
+    }
+
+    /// A table as ConTeXt's tabulate, one column per model column.
+    fn table(&mut self, table: &Table) {
+        let columns = vec!["l"; table.columns].join("|");
+        let _ = writeln!(self.out, "\\starttabulate[|{columns}|]");
+        for row in &table.rows {
+            for cell in row {
+                self.push("\\NC ");
+                if cell.header {
+                    self.push("{\\bf ");
+                }
+                self.cell_body(&cell.body);
+                if cell.header {
+                    self.push("}");
+                }
+                self.push(" ");
+            }
+            self.push("\\NC\\NR\n");
+        }
+        self.push("\\stoptabulate\n");
+    }
+
+    fn cell_body(&mut self, flow: &Flow) {
+        let outer = std::mem::take(&mut self.out);
+        self.flow(flow);
+        let body = std::mem::replace(&mut self.out, outer);
+        self.push(body.trim());
     }
 
     /// A note's text, written apart from the text around it.

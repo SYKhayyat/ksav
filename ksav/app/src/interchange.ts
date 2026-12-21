@@ -427,7 +427,16 @@ export function render(source: string, d: Dialect): string {
           // writer typed: `\#`, `\[`, `\*`. Writing it out again put Ksav's
           // spelling into the export and doubled it on every trip back in
           // (#393), and a plain-text file needs no escaping at all (#439).
-          if (src[i] === "\\" && i + 1 < to && MARKUP_ESCAPES.includes(src[i + 1])) {
+          // `\(` is the one escape the Org reader writes which is not in
+          // MARKUP_ESCAPES: a parenthesis right after a note marker has to be
+          // escaped for Typst not to read it as a second argument list (#378).
+          // The Org export must put the parenthesis back, or the next import
+          // carries a literal backslash and the scanners see a phantom frame.
+          if (
+            src[i] === "\\" &&
+            i + 1 < to &&
+            (MARKUP_ESCAPES.includes(src[i + 1]) || src[i + 1] === "(")
+          ) {
             out += src[i + 1];
             i += 2;
             continue;

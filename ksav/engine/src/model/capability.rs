@@ -31,6 +31,7 @@ pub enum Feature {
     Paragraph,
     Heading,
     List(ListKind),
+    Table,
     Mark(Mark),
     /// A typed quotation mark, shaped by the language.
     Quote,
@@ -276,6 +277,7 @@ impl Feature {
             E::Mark(m) => Feature::Mark(m),
             E::Heading(_) => Feature::Heading,
             E::List(k) => Feature::List(k),
+            E::Table => Feature::Table,
             E::Note => Feature::Note,
             E::Channel => Feature::Channel(None),
             E::Region => Feature::Region(None),
@@ -485,6 +487,15 @@ impl Walk<'_> {
                     match entry {
                         ListEntry::Item(item) => self.flow(item),
                         ListEntry::Other(inline) => self.inlines(std::slice::from_ref(inline)),
+                    }
+                }
+            }
+            BlockKind::Table(t) => {
+                self.add(Feature::Table, None);
+                self.options(&t.options);
+                for row in &t.rows {
+                    for cell in row {
+                        self.flow(&cell.body);
                     }
                 }
             }
@@ -730,6 +741,7 @@ impl std::fmt::Display for Feature {
             Feature::Paragraph => write!(f, "paragraph"),
             Feature::Heading => write!(f, "heading"),
             Feature::List(k) => write!(f, "list (#{})", k.command()),
+            Feature::Table => write!(f, "table"),
             Feature::Mark(m) => match m.delimiter() {
                 Some(d) => write!(f, "{d}{}{d}", m.command()),
                 None => write!(f, "#{}", m.command()),

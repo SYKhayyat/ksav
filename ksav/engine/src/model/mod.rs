@@ -166,6 +166,7 @@ pub enum BlockKind {
     Paragraph(Vec<Inline>),
     Heading(Heading),
     List(List),
+    Table(Table),
     Channel(ChannelDecl),
     Region(RegionDecl),
     ShowRegion(ShowRegion),
@@ -387,6 +388,21 @@ pub enum ListKind {
     Bullet,
     Numbered,
     HebrewNumbered,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Table {
+    /// How many cells fit in one row.
+    pub columns: usize,
+    pub options: Vec<Opt>,
+    pub rows: Vec<Vec<Cell>>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Cell {
+    pub header: bool,
+    pub span: usize,
+    pub body: Flow,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -633,6 +649,16 @@ impl Census {
                                 self.flow(item);
                             }
                             ListEntry::Other(inline) => self.inlines(std::slice::from_ref(inline)),
+                        }
+                    }
+                }
+                BlockKind::Table(t) => {
+                    self.count("table");
+                    self.options(&t.options);
+                    for row in &t.rows {
+                        for cell in row {
+                            self.count("cell");
+                            self.flow(&cell.body);
                         }
                     }
                 }

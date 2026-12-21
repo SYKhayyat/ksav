@@ -190,13 +190,13 @@ export function buildTabStrip(): HTMLElement {
             closeTab(i);
           },
           "tab-close",
-          { "data-i18n-both": "closeTab" },
+          { "data-i18n-both": "closeTab", "data-action": "closeTab" },
         ),
       ]),
     );
   });
   strip.append(
-    glyphBtn("+", t("newTab"), () => newTab(), "tab-new", { "data-i18n-both": "newTab" }),
+    glyphBtn("+", t("newTab"), () => newTab(), "tab-new", { "data-i18n-both": "newTab", "data-action": "newTab" }),
   );
   return strip;
 }

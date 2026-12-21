@@ -275,6 +275,42 @@ impl Writer {
                 self.push(")");
                 self.after = After::Call;
             }
+            BlockKind::Table(table) => {
+                self.push("#");
+                self.push(vocab::TABLE);
+                self.push("(");
+                self.push(vocab::COLUMNS);
+                self.push(": ");
+                self.push(&table.columns.to_string());
+                for opt in &table.options {
+                    self.push(", ");
+                    self.option(opt);
+                }
+                for row in &table.rows {
+                    for cell in row {
+                        self.push(", ");
+                        let name = if cell.span > 1 {
+                            vocab::SPAN_CELL
+                        } else if cell.header {
+                            vocab::HEAD_CELL
+                        } else {
+                            vocab::CELL
+                        };
+                        self.push(name);
+                        if cell.span > 1 {
+                            self.push("(");
+                            self.push(&cell.span.to_string());
+                            self.push(", ");
+                            self.bracketed(|w| w.flow(&cell.body));
+                            self.push(")");
+                        } else {
+                            self.bracketed(|w| w.flow(&cell.body));
+                        }
+                    }
+                }
+                self.push(")");
+                self.after = After::Call;
+            }
             BlockKind::Channel(d) => {
                 let mut args = vec![escape::string_literal(&d.name)];
                 if let Some(source) = &d.source {

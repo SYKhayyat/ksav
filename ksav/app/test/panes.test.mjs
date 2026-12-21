@@ -108,6 +108,20 @@ export async function run() {
     check("…at both ends", panes.resize(tree, tree.id, 1).frac, 0.9);
   }
 
+  {
+    // #350: balance every split, by command or by double-click on a splitter.
+    const a = panes.leaf("source");
+    const b = panes.leaf("preview");
+    const c = panes.leaf("source");
+    const ab = panes.split(a, a.id, "row", b);
+    const abc = panes.split(ab, a.id, "col", c);
+    const wide = panes.resize(abc, abc.id, 0.8);
+    const balanced = panes.balance(wide);
+    ok("balancing sets every split to half", panes.splits(balanced).every((s) => s.frac === 0.5));
+    ok("…and leaves the panes themselves alone", panes.leaves(balanced).every((l) => [a, b, c].includes(l)));
+    check("one pane has nothing to balance", panes.balance(a), a);
+  }
+
   // ------------------------------------------------------------- closing
 
   {

@@ -113,8 +113,13 @@ const CARET_LINE = () => {
   return v.state.doc.lineAt(v.state.selection.main.head).number;
 };
 
-/** Wait for an error row that names `name`, or the limit. */
-async function rowFor(page, name, limit = 120_000) {
+/**
+ * Wait for an error row that names `name`, or the limit.  A corpus sefer can
+ * take a while to compile in the browser engine, and the limit is a wait, not
+ * a performance claim.
+ */
+const ROW_LIMIT = 300_000;
+async function rowFor(page, name, limit = ROW_LIMIT) {
   const row = page.locator("#diagnostics .problem[data-severity=error]", { hasText: name }).first();
   return row.waitFor({ state: "attached", timeout: limit }).then(() => row, () => null);
 }
@@ -148,7 +153,7 @@ try {
         const at = `${N} · ${m.script} at line ${line}`;
         await page.evaluate(WRITE, [line, text, false]);
         const row = await rowFor(page, m.name);
-        record(`${at} · a row names it`, !!row, "no error row named the mistake within 120 s");
+        record(`${at} · a row names it`, !!row, `no error row named the mistake within ${ROW_LIMIT / 1000} s`);
         if (!row) {
           await page.evaluate(WRITE, [line, text, true]);
           continue;
@@ -169,7 +174,7 @@ try {
           record(`${at} · clicking it puts the caret there`, caret === line, `caret on line ${caret}`);
         } else record(`${at} · clicking it puts the caret there`, false, "the row has no go button");
         await page.evaluate(WRITE, [line, text, true]);
-        await row.waitFor({ state: "detached", timeout: 120_000 }).catch(() => {});
+        await row.waitFor({ state: "detached", timeout: ROW_LIMIT }).catch(() => {});
       }
     } catch (e) {
       record(`${N} · the walk finished`, false, String(e.message ?? e).split("\n")[0]);

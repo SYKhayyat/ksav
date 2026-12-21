@@ -289,7 +289,9 @@ fn context_headings_are_never_numbered_even_when_page_numbers_are_on() {
     for line in [
         "\\setuphead[section][number=no",
         "\\setuphead[subsection][number=no",
-        "\\setuphead[subsubsection,subsubsubsection,subsubsubsubsection][number=no]",
+        "\\setuphead[subsubsection][number=no,style=\\bfb]",
+        "\\setuphead[subsubsubsection][number=no,style=\\bfa]",
+        "\\setuphead[subsubsubsubsection][number=no,style=\\bf]",
     ] {
         assert!(
             tex.contains(line),

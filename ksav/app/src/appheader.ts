@@ -81,6 +81,27 @@ export function wireHeader(w: HeaderWiring): void {
 /** The wiring, for this module. */
 const headerWiring = (): HeaderWiring => headerWire.get();
 
+/** The registry command each frame chip stands for (#363). */
+const CHIP_ACTION: Record<header.ChipId, string> = {
+  save: "save",
+  undo: "undo",
+  redo: "redo",
+  styles: "stylesPanel",
+  outline: "outline",
+  notesPane: "notesPane",
+  marksPane: "marksPane",
+  review: "reviewPanel",
+  git: "gitPanel",
+  language: "toggleLang",
+  arrangement: "arrangement",
+  theme: "toggleTheme",
+  nikud: "nikud",
+  history: "history",
+  record: "macroRecord",
+  help: "help",
+  settings: "settingsDrawer",
+};
+
 export const CHIP_RUN: Record<header.ChipId, () => void> = {
   save: () => FILE_RUN.save(),
   undo: () => void undo(runtime.view),
@@ -313,6 +334,7 @@ export function buildHeader(): HTMLElement {
           type: "button",
           title: t("rename"),
           "aria-label": name.label,
+          "data-action": "renameDoc",
           onClick: renameDoc,
         },
         [
@@ -354,7 +376,7 @@ function chipButton(c: header.Chip): HTMLElement {
     // A toggle says whether it is pressed; anything else says nothing (UAT 3,
     // #134: the state lived only in `.chip.active`, so the button looked
     // pressed and announced no state at all).
-    { "data-chip": c.id, ...(c.toggle ? { "aria-pressed": c.active ? "true" : "false" } : {}) },
+    { "data-chip": c.id, "data-action": CHIP_ACTION[c.id], ...(c.toggle ? { "aria-pressed": c.active ? "true" : "false" } : {}) },
   );
   if (c.icon) b.append(icon(c.icon));
   return b;

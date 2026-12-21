@@ -137,6 +137,10 @@ const PROSE_STYLE: Record<string, string> = withAliases({
   ציטוט: "pm-quote",
   מקור: "pm-source",
   קוד: "pm-code",
+  // A formula is written as its source inside a string argument, not as a
+  // body: prose mode shows the formula, not `#נוסחה_בשורה("…")` (#406).
+  נוסחה: "pm-formula",
+  נוסחה_בשורה: "pm-formula",
   הערת_צד: "pm-callout",
   אזהרה: "pm-warn",
   הצלחה: "pm-ok",
@@ -980,7 +984,23 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
       continue;
     }
     const cls = proseClass(s);
-    if (cls == null || !body) continue;
+    if (cls == null) continue;
+
+    // A formula carries its source in a string argument and has no body. In
+    // prose mode it is the formula, not its command name and quotes (#406).
+    if (!body) {
+      if (!s.args || touchedAt(s.from, s.to)) continue;
+      const a = s.args;
+      const quoted = text[a.from] === '"' && text[a.to - 1] === '"';
+      const openTo = quoted ? a.from + 1 : a.from;
+      const closeFrom = quoted ? a.to - 1 : a.to;
+      ranges.push({ from: s.from, to: openTo, deco: hide, side: -1 });
+      ranges.push({ from: closeFrom, to: s.to, deco: hide, side: 1 });
+      if (closeFrom > openTo) {
+        ranges.push({ from: openTo, to: closeFrom, deco: Decoration.mark({ class: cls }), side: 0 });
+      }
+      continue;
+    }
 
     // Reveal raw markup if Alt is held, or the cursor/selection touches it.
     if (touchedAt(s.from, s.to)) continue;

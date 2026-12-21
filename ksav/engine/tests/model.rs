@@ -585,7 +585,7 @@ fn what_the_model_cannot_hold_is_kept_whole_and_says_why() {
             "#טבלה(1 + 2);",
             "#טבלה(1 + 2)",
             RawShape::Code,
-            argument("טבלה", "an argument that is not a plain value"),
+            argument("טבלה", "a cell that is not a תא body"),
         ),
         (
             "#הערה(ערוץ: שם_הערוץ)[א]",
@@ -1944,30 +1944,42 @@ fn a_command_with_an_evaluated_argument_is_not_typed() {
     }
 }
 
-/// A command written as an argument is a value of its own: a table's cells.
+/// A table's argument list is cells, not an ordinary call (#380), and a
+/// command written as an argument to a plain prelude call is still a value.
 #[test]
 fn a_command_as_an_argument_is_typed() {
     use ksav_engine::model::Value;
-    let body = "#טבלה(תא[א], תא[ב], קו_מפריד)";
+    let body = "#טבלה(עמודות: 2, תא[א], כותרת_תא[ב], מיזוג(2)[ג])";
     let flow = model::lower(body);
     let census = Census::of(&flow);
     assert_eq!(census.raw_nodes(), 0, "{body}");
-    assert_eq!(census.typed.get("command"), Some(&4), "{body}");
+    assert_eq!(census.typed.get("table"), Some(&1), "{body}");
+    let BlockKind::Table(table) = &flow.blocks[0].kind else {
+        panic!("{flow:?}")
+    };
+    assert_eq!(table.columns, 2, "{body}");
+    assert_eq!(table.rows.len(), 2, "{body}");
+    assert_eq!(table.rows[0][0].body.blocks.len(), 1, "{:?}", table.rows[0][0]);
+    assert!(table.rows[0][1].header, "{:?}", table.rows[0][1]);
+    assert_eq!(table.rows[1][0].span, 2, "{:?}", table.rows[1][0]);
+
+    let body = "#צבע(קו_מפריד)[א]";
+    let flow = model::lower(body);
+    let census = Census::of(&flow);
+    assert_eq!(census.raw_nodes(), 0, "{body}");
+    assert_eq!(census.typed.get("command"), Some(&2), "{body}");
     let BlockKind::Paragraph(inlines) = &flow.blocks[0].kind else {
         panic!("{flow:?}")
     };
-    let Inline::Call(table) = &inlines[0] else {
+    let Inline::Call(call) = &inlines[0] else {
         panic!("{inlines:?}")
     };
-    let positional = &table.args.as_ref().unwrap().positional;
+    let positional = &call.args.as_ref().unwrap().positional;
     assert!(
-        matches!(
-            &positional[..],
-            [Value::Inline(_), Value::Inline(_), Value::Inline(_)]
-        ),
+        matches!(&positional[..], [Value::Inline(_), Value::Content(_)]),
         "{positional:?}"
     );
-    same_pages(body, body, &DocConfig::default(), &Assets::default());
+    reads_back(body, body);
 }
 
 /// An escape block or a command among list items is a list entry of its own,

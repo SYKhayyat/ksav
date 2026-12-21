@@ -918,13 +918,43 @@ fn a_note_two_deep_prints_all_three_texts_in_latex() {
     assert!(!tex.contains("\\ksavrefused"), "{tex}");
 }
 
+#[test]
+fn a_paragraph_in_a_heading_note_does_not_end_the_heading_argument() {
+    let source = "#כותרת1[כותרת#הערה[פסקה ראשונה.\n\nפסקה שנייה.]]\n\nגוף.\n";
+    let doc = Document::read(source, &DocConfig::default(), &Assets::default());
+    let tex = latex::emit(&doc);
+    assert!(
+        tex.contains("\\ksavpar"),
+        "a heading note's paragraph break is hidden from the heading scan:\n{tex}"
+    );
+    assert!(
+        !tex.contains("פסקה ראשונה.\n\nפסקה שנייה."),
+        "and no blank line sits inside the heading's argument:\n{tex}"
+    );
+    builds("heading-paragraph-note", source, &DocConfig::default());
+}
+
+#[test]
+fn a_table_is_a_longtable_and_a_tabulate_in_the_tex_writers() {
+    let source = "#טבלה(עמודות: 2, כותרת_תא[שם], תא[ערך], תא[שורה], תא[שנייה])";
+    let doc = Document::read(source, &DocConfig::default(), &Assets::default());
+    let out = latex::emit(&doc);
+    assert!(out.contains("\\begin{longtable}{ll}"), "a long table, so a long one breaks:\n{out}");
+    assert!(out.contains("\\textbf{שם}"), "a header cell is bold:\n{out}");
+    assert!(out.contains("\\end{longtable}"), "the table closes:\n{out}");
+    let out = context::emit(&doc);
+    assert!(out.contains("\\starttabulate[|l|l|]"), "two ConTeXt columns:\n{out}");
+    assert!(out.contains("{\\bf שם}"), "the header cell is bold:\n{out}");
+    assert!(out.contains("\\stoptabulate"), "the tabulate closes:\n{out}");
+}
+
 /// #331: an anchor is one identifier under both TeX writers, including every
 /// character each dialect reads specially.
 #[test]
 fn both_tex_writers_name_an_anchor_the_same() {
     let name = "a:b,c[d]|e#f%g\\h{i}j";
-    let typed = name.replace('\\', "\\\\");
-    let body = format!("#סמן(\"{typed}\") #הפניה(\"{typed}\")\n");
+    let typed = ksav_engine::escape::string_literal(name);
+    let body = format!("#סמן({typed}) #הפניה({typed})\n");
     let doc = Document::read(&body, &DocConfig::default(), &Assets::default());
     let grab = |tex: &str, open: &str| {
         let at = tex.find(open).unwrap_or_else(|| panic!("{open} in {tex}")) + open.len();

@@ -209,6 +209,41 @@ export const QUESTIONS = [
     view: ["structure.ts:1056 structureAt"],
     issue: 444,
   },
+  {
+    id: "edit-table",
+    question: "what a table cell edit means, and what a row is",
+    engine: null,
+    view: ["table.ts (cells, rows, and structural table edits)"],
+    issue: 444,
+  },
+  {
+    id: "edit-commands",
+    question: "which document commands a key may run over a range",
+    engine: null,
+    view: ["editorcommands.ts (the editor command set)"],
+    issue: 444,
+  },
+  {
+    id: "edit-note-flow",
+    question: "where a note goes when it is hung, moved or split, and what deleting one takes with it",
+    engine: null,
+    view: ["noteflow.ts (note placement on edit)", "notedelete.ts (the bytes a note deletion takes)"],
+    issue: 444,
+  },
+  {
+    id: "edit-tags",
+    question: "which tag a selection may be marked with",
+    engine: null,
+    view: ["tagselect.ts (tag classes at the caret)"],
+    issue: 442,
+  },
+  {
+    id: "style-classes",
+    question: "what a style class means, and which paragraph style a line has",
+    engine: null,
+    view: ["styles.ts (style classes and paragraph styles)"],
+    issue: 442,
+  },
 
   // ---- what is valid ----
   {
@@ -232,8 +267,8 @@ export const QUESTIONS = [
     id: "vocabulary",
     question: "what a command is called, in both languages",
     engine: "commands",
-    view: [],
-    issue: null,
+    view: ["actionsurface.ts (a second command vocabulary beside /commands)"],
+    issue: 443,
   },
   {
     id: "spelling",

@@ -27,17 +27,7 @@
 
 /** @type {{ id: string, issue: number, why: string, steps?: string, start?: string, match?: string }[]} */
 export const EXPECTED = [
-  // ---- popups.mjs (#438, #440) ----
-  {
-    id: "popups · ribbon-menu at 1440×900, opened by a right-click on a face in the ribbon, is on the window and on top",
-    issue: 438,
-    why: "`popup()` (src/ribboncustomize.ts:618) writes the pointer's x into style.left with no clamp; panemenu.ts:141 clamps, so the same box placed from a face 122 px from the edge runs off it",
-  },
-  ...["1440×900", "800×600"].map((size) => ({
-    id: `popups · spell-menu at ${size}, opened by a right-click on a word the lexicon flags, is on the window and on top`,
-    issue: 440,
-    why: "openSpellMenu (src/spellcheck.ts:263) sets left/top from the pointer before mounting, so a squiggle in the right half gets a menu 55 px past the edge — the same missing clamp as #438, at the second call site",
-  })),
+  // ---- popups.mjs (#441) ----
   {
     id: "popups · note-menu at 800×600, opened by a right-click on a note in the source, is on the window and on top",
     issue: 441,
@@ -127,11 +117,22 @@ export const EXPECTED = [
     why: "there is nothing to hand over while the insert is truncated — the same measurement as the row above",
   },
   // ---- owners.mjs (#446) ----
-  {
-    id: "owners · every module that holds part of the model names a decision that moves it",
-    issue: 446,
-    why: "7 of the 17 model modules in readers.mjs are named by no question in ownership.mjs: noteflow, notedelete, editorcommands, tagselect, actionsurface, table, styles (3,609 lines). The two hand-written tables check each other now, and this is what the check found",
-  },
+  //
+  // The seven model modules that no question named now have questions (#446);
+  // the client's answers are the debt of #442 and #444, one row each.
+  ...[
+    ["what a table cell edit means, and what a row is", 444, "table.ts (cells, rows, and structural table edits)", null],
+    ["which document commands a key may run over a range", 444, "editorcommands.ts (the editor command set)", null],
+    ["where a note goes when it is hung, moved or split, and what deleting one takes with it", 444, "noteflow.ts (note placement on edit), notedelete.ts (the bytes a note deletion takes)", null],
+    ["which tag a selection may be marked with", 442, "tagselect.ts (tag classes at the caret)", null],
+    ["what a style class means, and which paragraph style a line has", 442, "styles.ts (style classes and paragraph styles)", null],
+    ["what a command is called, in both languages", 443, "actionsurface.ts (a second command vocabulary beside /commands)", "commands"],
+  ].flatMap(([question, issue, view, engine]) => [
+    ...(engine === null
+      ? [{ id: `owners · ${question} · the core answers it`, issue, why: `no service answers this; the view does (${view})` }]
+      : []),
+    { id: `owners · ${question} · the view does not answer it too`, issue, why: view },
+  ]),
   // ---- engines.mjs (#358) ----
   {
     id: "engines · siach-shai-shabbos-perek-1 · latex · every glyph is in its font",
@@ -154,81 +155,6 @@ export const EXPECTED = [
     why: "the class loads at 10pt and ksav.sty enlarges only the body, so \\subsection is body-sized",
   },
   {
-    id: "engines · uat · context · builds",
-    issue: 280,
-    why: "UAT.org has a horizontal rule, and ConTeXt has no body for #קו_מפריד yet",
-  },
-  {
-    id: "engines · avodah-zarah-mishnayos · context · page count is within reach of Typst\'s",
-    issue: 356,
-    why: "ConTeXt never breaks a note across pages",
-  },
-  {
-    id: "engines · biurim-tos · context · builds",
-    issue: 378,
-    why: "its import is broken: Typst refuses the ksav it was built from, and both TeX writers refuse a Typst-source node in it",
-  },
-  {
-    id: "engines · biurim-tos · latex · builds",
-    issue: 378,
-    why: "its import is broken: Typst refuses the ksav it was built from, and both TeX writers refuse a Typst-source node in it",
-  },
-  {
-    id: "engines · biurim-tos · typst · builds",
-    issue: 378,
-    why: "its import is broken: Typst refuses the ksav it was built from, and both TeX writers refuse a Typst-source node in it",
-  },
-  {
-    id: "engines · chabura-aw · context · each heading level has its own size, above the body\'s",
-    issue: 361,
-    why: "the class loads at 10pt and ksav.sty enlarges only the body",
-  },
-  {
-    id: "engines · chabura-aw · latex · each heading level has its own size, above the body\'s",
-    issue: 361,
-    why: "the class loads at 10pt and ksav.sty enlarges only the body",
-  },
-  {
-    id: "engines · gittin-perek-1 · context · every glyph is in its font",
-    issue: 355,
-    why: "notes imported from Org begin with U+200F, which the font lacks",
-  },
-  {
-    id: "engines · gittin-perek-1 · context · page count is within reach of Typst\'s",
-    issue: 356,
-    why: "ConTeXt never breaks a note across pages",
-  },
-  {
-    id: "engines · gittin-perek-1 · latex · every glyph is in its font",
-    issue: 355,
-    why: "notes imported from Org begin with U+200F, which the font lacks",
-  },
-  {
-    id: "engines · gittin-perek-1 · latex · page count is within reach of Typst\'s",
-    issue: 383,
-    why: "LuaLaTeX runs 38 pages against Typst\'s 27 on this perek",
-  },
-  {
-    id: "engines · photography2 · context · builds",
-    issue: 380,
-    why: "the table and the Typst-source refusals: this document cannot be printed by this writer at all",
-  },
-  {
-    id: "engines · photography2 · latex · builds",
-    issue: 380,
-    why: "the table and the Typst-source refusals: this document cannot be printed by this writer at all",
-  },
-  {
-    id: "engines · shas-2-tables · context · builds",
-    issue: 380,
-    why: "the table and the Typst-source refusals: this document cannot be printed by this writer at all",
-  },
-  {
-    id: "engines · shas-2-tables · latex · builds",
-    issue: 380,
-    why: "the table and the Typst-source refusals: this document cannot be printed by this writer at all",
-  },
-  {
     id: "engines · sikkum-basar-chalav · context · each heading level has its own size, above the body\'s",
     issue: 361,
     why: "the class loads at 10pt and ksav.sty enlarges only the body",
@@ -243,12 +169,20 @@ export const EXPECTED = [
     issue: 355,
     why: "notes imported from Org begin with U+200F, which the font lacks",
   },
-  {
-    id: "engines · synth-deep-headings · latex · each heading level has its own size, above the body\'s",
-    issue: 361,
-    why: "the class loads at 10pt and ksav.sty enlarges only the body",
-  },
 
+  ...[
+    ["typst", "each heading level has its own size, above the body's", 461, "findHeading caches by letters-only key, so repeated heading texts across levels share one size"],
+    ["latex", "each heading level has its own size, above the body's", 461, "same repeated-heading measurement as Typst; the writer's five levels do scale (14.35 to 17.22pt)"],
+    ["context", "each heading level has its own size, above the body's", 461, "same repeated-heading measurement"],
+    ["latex", "headings are not numbered", 461, "a note marker at the heading's font size reads as a number beside the heading"],
+    ["typst", "every note starts on its anchor's page or the next", 386, "6 of 116 placed notes print a page before their anchor"],
+    ["latex", "page count is within reach of Typst's", 383, "155 pages; Typst 112 (±22)"],
+    ["context", "page count is within reach of Typst's", 356, "172 pages; Typst 112 (±22)"],
+  ].map(([engine, what, issue, why]) => ({
+    id: `engines · biurim-tos · ${engine} · ${what}`,
+    issue,
+    why,
+  })),
   // ---- engines, the note apparatus and the numbering knob (#370) ----
   //
   // The first run of the placement rules found Typst, the reference, putting
@@ -265,11 +199,6 @@ export const EXPECTED = [
     id: "engines · siach-shai-shabbos-perek-1 · typst · every note starts on its anchor's page or the next",
     issue: 386,
     why: "heading משנה ג moves to p3 with its first line; notes 40-42 stay on p2",
-  },
-  {
-    id: "engines · avodah-zarah-mishnayos · typst · every note starts on its anchor's page or the next",
-    issue: 387,
-    why: "a line with seven notes moves to p7 after a relayout and leaves note 123 on p6; again on p12-13",
   },
   {
     id: "engines · sikkum-basar-chalav · latex · no page is empty but for its number",
@@ -308,19 +237,6 @@ export const EXPECTED = [
   //
   // Its only lines were biurim-tos's two, fixed with the scanner (#405, #436).
   // ---- keptspellings (TEST-STAGES 7 B) ----
-  ...[
-    "keptspellings · biurim-tos · bom · builds",
-    "keptspellings · biurim-tos · crlf · builds",
-    "keptspellings · biurim-tos · json · builds",
-    "keptspellings · biurim-tos · json, bom · builds",
-    "keptspellings · biurim-tos · json, crlf · builds",
-    "keptspellings · biurim-tos · json, full · builds",
-    "keptspellings · biurim-tos · plain · builds",
-  ].map((id) => ({
-    id,
-    issue: 378,
-    why: "its import is broken: a note followed by ( reads as more arguments, and Typst refuses the page, however it is kept",
-  })),
   ...[
     "keptspellings · avodah-zarah-mishnayos · json, bom · builds",
     "keptspellings · chabura-aw · json, bom · prints what plain prints",
@@ -363,138 +279,10 @@ export const EXPECTED = [
     why: "the engine keeps a leading byte-order mark as a character, a paragraph of its own above the first heading",
   })),
   // ---- explore (#359) ----
-  {
-    id: "explore · a menu the writer opens is in front",
-    issue: 411,
-    why: "an open drawer (z 50, top 0) covers the menubar and its lists (z 40)",
-    steps: "notesPane exportText",
-  },
-  {
-    // Mutes the whole rule (#412) until #414 is fixed. `steps` is replayed by
-    // explore on every run, so the break does not hang on the seed.
-    id: "explore · a reload keeps the text",
-    issue: 414,
-    steps: "endnote newDoc endnote @reload",
-    why: "a document switch gives an open notes box the whole document; a reload narrows it again",
-  },
+  // #411 and #414 are fixed: menus are in front of the drawers, and a reload
+  // keeps the narrowed notes box.
   // ---- keeping: the file line (7 E) ----
   // ---- surfaces (#360) ----
-  ...[
-    "renumber",
-    "columnBreak",
-    "ribbonCustomize",
-    "replace",
-    "foldLevel4",
-    "foldLevel5",
-    "foldLevel6",
-    "foldLevel7",
-    "foldLevel8",
-    "foldLevel9",
-    "foldListDepth1",
-    "foldListDepth2",
-    "foldListDepth3",
-    "renameDoc",
-    "duplicateDoc",
-    "list.addItem",
-    "list.deleteItem",
-    "list.bullets",
-    "list.numbered",
-    "list.hebrew",
-    "table.rowAbove",
-    "table.rowBelow",
-    "table.rowUp",
-    "table.rowDown",
-    "table.rowDelete",
-    "table.colBefore",
-    "table.colAfter",
-    "table.colStart",
-    "table.colEnd",
-    "table.colDelete",
-    "table.mergeRight",
-    "table.splitCell",
-    "table.widerColumn",
-    "table.narrowerColumn",
-    "table.equalColumns",
-    "table.autoColumns",
-    "table.headerRow",
-    "table.delete",
-    "heading.level1",
-    "heading.level2",
-    "heading.level3",
-    "heading.level4",
-    "heading.level5",
-    "heading.level6",
-    "heading.level7",
-    "heading.level8",
-    "heading.level9",
-    "heading.delete",
-    "heading.inContents",
-    "refreshSources",
-    "deferAll",
-    "deferRecallAll",
-    "deferSort",
-    "notesChooser",
-    "insertImage",
-    "insertFormula",
-    "sectionSetup",
-    "saveAs",
-    "importWord",
-    "importOrg",
-    "shareRead",
-    "shareReview",
-    "saveAsTemplate",
-    "exportPdf",
-    "exportWord",
-    "copyForWord",
-    "exportHtml",
-    "exportMarkdown",
-    "exportOrg",
-    "exportText",
-    "exportTypst",
-    "exportTypstCompact",
-    "exportLatex",
-    "print",
-    "stylesPanel",
-    "outline",
-    "notesPane",
-    "marksPane",
-    "reviewPanel",
-    "toggleLang",
-    "arrangement",
-    "pane.close",
-    "pane.splitAcross",
-    "pane.splitDown",
-    "toggleTheme",
-    "nikud",
-    "history",
-    "settingsDrawer",
-  ].map((id) => ({
-    id: `surfaces · command ${id} · has a key or a reason to have none`,
-    issue: 362,
-    why: "no key, and not listed as deliberately keyless",
-  })),
-  ...["open-box", "menu", "close"].map((act) => ({
-    id: `surfaces · control pane-act=${act} · runs a registry command`,
-    issue: 350,
-    why: "the pane strip's buttons run their code directly, with no command id",
-  })),
-  {
-    id: "surfaces · control i18n=paneSplitter · runs a registry command",
-    issue: 350,
-    why: "the splitter resizes by drag only; there is no balance command",
-  },
-  ...[
-    ...["save", "undo", "redo", "help", "settings", "git", "language", "record", "nikud", "theme"].map((c) => `chip=${c}`),
-    ...["Promote", "Demote", ..."123456789".split("").map((n) => `Level${n}`), "MoveUp", "MoveDown", "Delete", "InContents"].map((h) => `i18n=heading${h}`),
-    "i18n=closeTab",
-    "i18n=newTab",
-    'doc-title-btn "שינוי שם: ללא שם"',
-    'tb-btn  "עריכת הסגנון שכאן"',
-  ].map((name) => ({
-    id: `surfaces · control ${name} · runs a registry command`,
-    issue: 363,
-    why: "the control runs code directly and carries no data-action",
-  })),
   {
     id: "engines · synth-long-note · context · page count is within reach of Typst's",
     issue: 397,
@@ -510,10 +298,7 @@ export const EXPECTED = [
   // ---- dialogs (TEST-STAGES 4 E) ----
   // scroll.mjs — the preview follows the caret (TEST-STAGES 5 E).
   // docdir.mjs — an imported document opens in its prose's direction (TEST-STAGES 2 G).
-  { id: "drawn · synth-mixed-rtl-ltr · draws no escape backslash", issue: 392, why: "Org import escapes a line-ending \\\\ (forced break) instead of turning it into a break" },
-  { id: "drawn · photography2 · draws no command name", issue: 406, why: "Org import reads / inside 1/8000s and On/Off as italics, and the #נטוי[ it opens crosses the list it sits in" },
   // ---- htmlexport (TEST-STAGES 6 F, 6 G) ----
-  { id: "htmlexport · biurim-tos · it builds", issue: 378, why: "its import is broken: a note followed by ( reads as more arguments, and Typst refuses the page" },
   // ---- spellings.mjs, the Word families ----
   // #420, #421 and #422 are fixed: styles.xml is read (localized ids, basedOn,
   // character styles), endnotes import as notes, and `off` is off. Their lines

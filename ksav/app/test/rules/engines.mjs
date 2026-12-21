@@ -165,10 +165,23 @@ const RULES = [
   {
     name: "each heading level has its own size, above the body's",
     test: (m, ref, src) => {
-      const sizes = new Map();
+      // The size a level prints at is the size most of its headings print at:
+      // one key borrowed from a wrapped line or another level must not make a
+      // level look like it has two sizes (#461).
+      const tally = new Map();
       for (const h of src.headings) {
         const f = m.findHeading(h);
-        if (f) sizes.set(h.level, Math.max(sizes.get(h.level) ?? 0, f.size));
+        if (!f) continue;
+        if (!tally.has(h.level)) tally.set(h.level, new Map());
+        const bySize = tally.get(h.level);
+        bySize.set(f.size, (bySize.get(f.size) ?? 0) + 1);
+      }
+      const sizes = new Map();
+      for (const [level, bySize] of tally) {
+        let best = null,
+          count = -1;
+        for (const [size, n] of bySize) if (n > count || (n === count && size > best)) [best, count] = [size, n];
+        sizes.set(level, best);
       }
       const levels = [...sizes.keys()].sort();
       const flat = levels.filter((l) => sizes.get(l) <= m.body + 0.1);
@@ -296,15 +309,37 @@ function calls(ksav, name) {
 /** The facts a document's source states, which each PDF is held to. */
 function factsOf(ksav) {
   const headings = [];
-  for (const level of [1, 2, 3, 4, 5, 6])
-    for (const text of calls(ksav, `כותרת${level}`)) {
-      // The heading's printed words: its notes go (they print at the foot),
-      // and any other command keeps its text — see `placedNotes`.
-      let inner = text;
-      for (const note of calls(text, "הערה")) inner = inner.replace(`#הערה[${note}]`, "");
-      const plain = inner.replace(/#[^\s\[\(\]]+\([^)]*\)/g, "").replace(/#[^\s\[\(\]]+/g, "").replace(/[\[\]]/g, "").replace(/\s+/g, " ");
-      if (letters(plain).length >= 2) headings.push({ level, text: plain.trim(), key: letters(plain) });
+  const seen = new Map();
+  // In document order, so the ordinal of a repeated heading text is the order
+  // it is printed in: level-by-level collection put a level-5 heading before
+  // an earlier level-3 one with the same words.
+  for (let i = ksav.indexOf("#כותרת"); i >= 0; i = ksav.indexOf("#כותרת", i + 1)) {
+    const m = /^#כותרת([1-6])\[/.exec(ksav.slice(i));
+    if (!m) continue;
+    const open = i + m[0].length - 1;
+    let depth = 0,
+      j = open;
+    for (; j < ksav.length; j++) {
+      if (ksav[j] === "[") depth++;
+      else if (ksav[j] === "]" && --depth === 0) break;
     }
+    const level = Number(m[1]);
+    const text = ksav.slice(open + 1, j);
+    // The heading's printed words: its notes go (they print at the foot),
+    // and any other command keeps its text — see `placedNotes`.
+    let inner = text;
+    for (const note of calls(text, "הערה")) inner = inner.replace(`#הערה[${note}]`, "");
+    const plain = inner.replace(/#[^\s\[\(\]]+\([^)]*\)/g, "").replace(/#[^\s\[\(\]]+/g, "").replace(/[\[\]]/g, "").replace(/\s+/g, " ");
+    if (letters(plain).length >= 2) {
+      const key = letters(plain);
+      const ordinal = seen.get(key) ?? 0;
+      seen.set(key, ordinal + 1);
+      headings.push({ level, text: plain.trim(), key, ordinal, hasNote: /#הערה\s*[\[(]/.test(text) });
+    }
+  }
+  const totals = new Map();
+  for (const h of headings) totals.set(h.key, (totals.get(h.key) ?? 0) + 1);
+  for (const h of headings) h.count = totals.get(h.key);
   // A note is found by the first letters of its own text, before any note
   // nested in it. Twelve letters is unique in this corpus and short enough to
   // stay on one line in every engine.
@@ -408,7 +443,7 @@ function logMissing(log) {
 }
 
 /** Build one document with one engine and measure the PDF. */
-function measure(bin, ksavFile, engine, work) {
+function measure(bin, ksavFile, engine, work, src) {
   const out = path.join(work, engine.id);
   mkdirSync(out, { recursive: true });
   const tmp = engine.tex ? SHARED : work;
@@ -420,21 +455,24 @@ function measure(bin, ksavFile, engine, work) {
   });
   const pdf = path.join(out, path.basename(ksavFile, ".ksav") + ".pdf");
   if (done.status !== 0 || !existsSync(pdf)) return { failed: `${engine.name} did not build: ${(done.stderr || done.stdout || "").trim().split("\n").slice(-3).join(" / ")}` };
-  return summarise(readPdf(pdf), engine.id === "context" ? logMissing(newestLog(engine.id)) : []);
+  return summarise(readPdf(pdf), engine.id === "context" ? logMissing(newestLog(engine.id)) : [], src);
 }
 
 /** What the rules ask about, from the PDF's pages. */
-function summarise(pages, missing) {
+function summarise(pages, missing, src) {
   const glyphsAt = new Map();
   let notdef = 0;
-  const chars = []; // [char, size], letters/digits/dots only, in content order
+  const lineAt = new Map();
+  pages.forEach((page, p) => pageLines(page).forEach((line, li) => line.runs.forEach((r) => lineAt.set(r, [p, li]))));
+  const chars = []; // [char, size, page, line], letters/digits/dots only, in content order
   let raw = "";
   for (const page of pages) {
     for (const r of page) {
       notdef += r.notdef;
       glyphsAt.set(r.size, (glyphsAt.get(r.size) ?? 0) + r.glyphs);
       raw += r.text;
-      for (const ch of r.text.normalize("NFD")) if (/[א-תA-Za-z0-9.]/.test(ch)) chars.push([ch, r.size]);
+      const at = lineAt.get(r) ?? [0, 0];
+      for (const ch of r.text.normalize("NFD")) if (/[א-תA-Za-z0-9.]/.test(ch)) chars.push([ch, r.size, at[0], at[1]]);
     }
     raw += "\n";
   }
@@ -448,49 +486,154 @@ function summarise(pages, missing) {
   // which stores each right-to-left run reversed but writes the runs in
   // reading order, so neither stream reading spells a heading of two runs
   // (#382 was that: "מהו בשר:" printed, and not found).
-  const keep = (r, out) => {
-    for (const ch of r.text.normalize("NFD")) if (/[א-תA-Za-z0-9.]/.test(ch)) out.push([ch, r.size]);
+  const keep = (r, out, page, line) => {
+    for (const ch of r.text.normalize("NFD")) if (/[א-תA-Za-z0-9.]/.test(ch)) out.push([ch, r.size, page, line, r.font ?? ""]);
+  };
+  // A heading long enough to wrap leaves its last words on a line of their
+  // own, at the heading's size and face. That line is not a heading of its own:
+  // in photography2 the level-2 title "Day 23: … A Focal Length Assignment"
+  // wraps onto a line reading "Assignment", which then looks like the level-3
+  // heading of that word. A line is such a continuation only when it follows a
+  // line in the same size and face and together they are a prefix or suffix of
+  // one source heading's letters — two headings about "שומן" and "רבינו יונה"
+  // that happen to sit next to each other are still two headings.
+  const pageLinesCache = pages.map(pageLines);
+  const faceOf = (l) => l.runs.find((x) => Math.abs(x.size - l.size) < 0.1)?.font ?? "";
+  const headingKeys = (src?.headings ?? []).map((h) => h.key);
+  const lineLettersOf = (cs, page, line) =>
+    cs
+      .filter((c) => c[2] === page && c[3] === line && /[א-תA-Za-z]/.test(c[0]))
+      .map((c) => c[0])
+      .join("");
+  const isContinuation = (cs, page, line) => {
+    const ls = pageLinesCache[page];
+    const cur = ls?.[line];
+    const prev = ls?.[line - 1];
+    if (!cur || !prev) return false;
+    if (Math.abs(prev.size - cur.size) > 0.1 || faceOf(prev) !== faceOf(cur)) return false;
+    const above = lineLettersOf(cs, page, line - 1);
+    const here = lineLettersOf(cs, page, line);
+    const rev = (s) => [...s].reverse().join("");
+    // The four readings can reverse either line's letters independently; a
+    // continuation is found when the two lines in any of those directions are
+    // the whole heading, or its prefix or suffix.
+    const forms = [above + here, rev(above) + here, above + rev(here), rev(above) + rev(here)];
+    const bag = [...(above + here)].sort().join("");
+    return headingKeys.some(
+      (k) =>
+        (k.length === bag.length && [...k].sort().join("") === bag) ||
+        forms.some((c) => k === c || k.startsWith(c) || k.endsWith(c)),
+    );
   };
   const byLines = (order, flip) =>
-    pages.flatMap((page) =>
-      pageLines(page).flatMap((l) => {
+    pages.flatMap((page, pi) =>
+      pageLines(page).flatMap((l, li) => {
         const out = [];
-        for (const r of l.runs.slice().sort(order)) keep(r, out);
+        for (const r of l.runs.slice().sort(order)) keep(r, out, pi, li);
         return flip ? out.reverse() : out;
       }),
     );
-  const readings = [chars, chars.slice().reverse(), byLines((a, b) => b.x - a.x, false), byLines((a, b) => a.x - b.x, true)].map((cs) => {
+  // Four line-by-line readings: right-to-left as the TeX engines store it and
+  // as Typst does, and left-to-right both ways, for Latin headings. The raw
+  // content stream is not used: its run order is not line order, so a
+  // substring of one heading could match with its neighbours on another line
+  // and escape the whole-line check below (#461).
+  const readings = [
+    byLines((a, b) => b.x - a.x, false),
+    byLines((a, b) => a.x - b.x, true),
+    byLines((a, b) => a.x - b.x, false),
+    byLines((a, b) => b.x - a.x, true),
+  ].map((cs) => {
     const at = []; // where each letter of the reading's letters sits in `cs`
     cs.forEach((c, i) => /[א-תA-Za-z]/.test(c[0]) && at.push(i));
     return { cs, at, hay: at.map((i) => cs[i][0]).join("") };
   });
-  const cache = new Map();
-  /** A heading's printed size, and the number standing against it if any. */
-  const findHeading = (h) => {
-    if (cache.has(h.key)) return cache.get(h.key);
-    let found = null;
+  // One cache per source heading object, and candidates grouped by key so a
+  // repeated heading is the occurrence the source says it is (#461): the
+  // readings that spell a heading also see body mentions of the same letters,
+  // so the largest occurrences are kept (headings stand above the body) and
+  // ordered by page and line.  A note mark set at heading size is not a
+  // heading number.
+  const byKey = new Map();
+  const occurrencesOf = (h) => {
+    if (byKey.has(h.key)) return byKey.get(h.key);
+    const found = [];
+    const seenAt = new Set();
     for (const { cs, at, hay } of readings) {
       for (let k = hay.indexOf(h.key); k >= 0; k = hay.indexOf(h.key, k + 1)) {
         const first = at[k],
           last = at[k + h.key.length - 1];
-        const size = Math.max(...cs.slice(first, last + 1).map((c) => c[1]));
-        // The number set at the heading's own size, right against it.
-        const sameSize = (c) => c && /[0-9.]/.test(c[0]) && Math.abs(c[1] - size) < 0.1;
+        const pos = cs[first];
+        const page = pos[2] ?? 0;
+        const line = pos[3] ?? 0;
+        const where = `${page}:${line}`;
+        if (seenAt.has(where) || isContinuation(cs, page, line)) continue;
+        // A heading is set at one size; a match whose letters run across a
+        // heading and body line (the readings join lines with nothing between
+        // them) mixes sizes and is not the heading. Digits and dots between
+        // the letters (a note's marker) are not heading letters and are left
+        // out of the size check.
+        const matched = cs.slice(first, last + 1).filter((c) => /[א-תA-Za-z]/.test(c[0]));
+        const sizes = matched.map((c) => c[1]);
+        const lines = new Set(matched.map((c) => `${c[2]}:${c[3]}`)).size;
+        const low = Math.min(...sizes);
+        const high = Math.max(...sizes);
+        if (high - low > 0.2) continue;
+        const size = high;
+        const inLine = (c, at) => c && Math.abs(c[1] - size) < 0.1 && c[2] === at[2] && c[3] === at[3] && c[4] === at[4];
+        const isLetter = (c) => c && /[א-תA-Za-z]/.test(c[0]);
+        // A heading is the whole line, not a word inside a larger heading:
+        // another same-size letter in the same face touching it on the same
+        // line makes this a substring match (a short heading whose letters sit
+        // inside a level-1 heading used to measure the wrong one). The face
+        // matters because LaTeX's \paragraph and \subparagraph are run-in
+        // headings: the body follows them on the line, in the body's face, so
+        // a bold heading is still the whole heading.
+        const startPos = cs[first];
+        const endPos = cs[last];
+        if (isLetter(cs[first - 1]) && inLine(cs[first - 1], startPos)) continue;
+        if (isLetter(cs[last + 1]) && inLine(cs[last + 1], endPos)) continue;
+        const sameSize = (c, at) => c && /[0-9.]/.test(c[0]) && inLine(c, at);
         let a = first,
           b = last;
-        while (sameSize(cs[a - 1])) a--;
-        while (sameSize(cs[b + 1])) b++;
+        const start = cs[first];
+        const end = cs[last];
+        while (sameSize(cs[a - 1], start)) a--;
+        while (sameSize(cs[b + 1], end)) b++;
         const digits = (x) => x.map((c) => c[0]).join("").replace(/^\.+|\.+$/g, "");
-        const number = /\d/.test(digits(cs.slice(a, first))) ? digits(cs.slice(a, first)) : /\d/.test(digits(cs.slice(last + 1, b + 1))) ? digits(cs.slice(last + 1, b + 1)) : null;
-        // The first copy set above the body is the heading; failing that, the
-        // first copy at all (a heading set at body size is still a heading).
-        if (!found || (found.size <= body + 0.1 && size > body + 0.1)) found = { size, number };
-        if (size > body + 0.1) break;
+        const before = digits(cs.slice(a, first));
+        const after = digits(cs.slice(last + 1, b + 1));
+        const number = /\d/.test(before) ? before : /\d/.test(after) ? after : null;
+        seenAt.add(where);
+        found.push({ page: pos[2] ?? 0, line: pos[3] ?? 0, size, number, lines });
       }
-      if (found && found.size > body + 0.1) break;
     }
-    cache.set(h.key, found);
-    return found;
+    // A heading on one line is the normal case, and a single-line match is
+    // always preferred: the flat readings join page lines with nothing between
+    // them, so a short key ("בח" from ב"ח) can otherwise match across the end
+    // of one heading and the start of another and take the wrong size (#461).
+    const oneLine = found.filter((o) => o.lines === 1);
+    const pool = oneLine.length ? oneLine : found;
+    pool.sort((a, b) => a.page - b.page || a.line - b.line);
+    byKey.set(h.key, pool);
+    return pool;
+  };
+  const cache = new Map();
+  const findHeading = (h) => {
+    if (cache.has(h)) return cache.get(h);
+    const pool = occurrencesOf(h);
+    // `ordinal` is this heading's place among the source headings sharing its
+    // words, in document order; `pool` holds every printed heading with those
+    // words in the same order, at each one's own size. Picking by `ordinal`
+    // across levels is the whole point: `קושיה ראשונה` is a level-3 heading
+    // eight times and a level-5 heading once, so all its occurrences at level
+    // 3's size must not decide what level 5 prints at (#461).
+    const hit = pool[h.ordinal] ?? pool[0] ?? null;
+    // A heading with a note prints the note's marker beside its words at the
+    // heading's size in the TeX writers; the marker is not a heading number.
+    const out = hit ? { size: hit.size, number: h.hasNote ? null : hit.number } : null;
+    cache.set(h, out);
+    return out;
   };
   const read = pages.map(pageLetters);
   /** How many times each page prints `key` (either reading of its lines). */
@@ -602,7 +745,7 @@ for (const doc of CORPUS) {
   // goes on the document's page setup, not into the body.
   writeFileSync(file, JSON.stringify({ format: "ksav-document", title: doc.name, body: text, config: { dir: direction } }));
   const src = factsOf(text);
-  const measured = new Map(ENGINES.map((e) => [e.id, measure(bin, file, e, dir)]));
+  const measured = new Map(ENGINES.map((e) => [e.id, measure(bin, file, e, dir, src)]));
   const ref = measured.get(ENGINES[0].id);
   for (const e of ENGINES) {
     const m = measured.get(e.id);
@@ -640,7 +783,7 @@ for (const doc of CORPUS) {
       mkdirSync(dir, { recursive: true });
       const file = path.join(dir, "knob.ksav");
       writeFileSync(file, JSON.stringify({ format: "ksav-document", title: "knob", body, config: { dir: "rtl", numbering: on } }));
-      built[on] = measure(bin, file, e, dir);
+      built[on] = measure(bin, file, e, dir, src);
     }
     const id = `engines · knob numbering · ${e.id}`;
     const failed = built[true].failed ?? built[false].failed;

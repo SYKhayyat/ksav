@@ -99,6 +99,7 @@ fn body_text(body: &Flow, channels: &Channels, numbered: bool) -> String {
         numbered,
         in_text: false,
         in_heading: false,
+        heading_notes: Vec::new(),
     };
     if numbered {
         w.push("\\beginnumbering\n");
@@ -246,11 +247,20 @@ struct Writer<'a> {
     /// Inside a heading's argument, where a literal blank line (`\par`) would
     /// end `\@sect` before the heading is finished.
     in_heading: bool,
+    /// Notes whose mark printed in a heading: their bodies go right after the
+    /// heading, where a list or a paragraph cannot end `\@sect` early.
+    heading_notes: Vec<String>,
 }
 
 impl Writer<'_> {
     fn push(&mut self, s: &str) {
         self.out.push_str(s);
+    }
+
+    fn flush_heading_notes(&mut self) {
+        for note in std::mem::take(&mut self.heading_notes) {
+            self.push(&note);
+        }
     }
 
     fn gap(&mut self, gap: Gap) {
@@ -433,6 +443,7 @@ impl Writer<'_> {
                 self.inlines(&h.body);
                 self.in_heading = false;
                 self.push("}");
+                self.flush_heading_notes();
             }
             BlockKind::List(list) => {
                 let env = match list.kind {
@@ -527,6 +538,7 @@ impl Writer<'_> {
                 self.inlines(&h.body);
                 self.in_heading = false;
                 self.push("}");
+                self.flush_heading_notes();
             }
             _ => {
                 self.push("\\pstart ");
@@ -654,6 +666,22 @@ impl Writer<'_> {
                         } else {
                             self.hoisted[slot] = text;
                         }
+                    } else if self.depth == 0 && self.in_heading {
+                        let _ = write!(self.out, "\\textsuperscript{{\\footnote{series}mark{{}}}}");
+                        self.depth += 1;
+                        let outer = std::mem::take(&mut self.out);
+                        // Keep `in_heading` on: `\footnoteAtext` is not
+                        // `\long`, so every paragraph break in the note body
+                        // has to be `\ksavpar`, not a blank line, as well.
+                        self.flow(&n.body);
+                        let body = std::mem::replace(&mut self.out, outer);
+                        self.depth -= 1;
+                        let mut note =
+                            format!("\\footnote{series}text{{{}}}", body.trim_matches('\n'));
+                        for extra in std::mem::take(&mut self.hoisted) {
+                            note.push_str(&extra);
+                        }
+                        self.heading_notes.push(note);
                     } else if self.depth == 0 {
                         let _ = write!(self.out, "\\footnote{series}{{");
                         self.depth += 1;
@@ -716,7 +744,7 @@ pub fn text(s: &str) -> String {
             }
             '~' => out.push_str("\\textasciitilde{}"),
             '^' => out.push_str("\\textasciicircum{}"),
-            '\'' => out.push_str("\\textquotesingle{}"),
+            '\'' | '\u{201b}' => out.push_str("\\textquotesingle{}"),
             '`' => out.push_str("\\textasciigrave{}"),
             '"' => out.push_str("\\textquotedbl{}"),
             '<' | '>' if prev == Some(c) => {
@@ -725,9 +753,13 @@ pub fn text(s: &str) -> String {
             }
             '-' if prev == Some('-') => out.push_str("{}-"),
             '\u{a0}' => out.push('~'),
+            // Symbols the text face lacks: set them from the math fonts rather
+            // than leave a tofu box (photography2 had ∞ and ≈ as .notdef).
+            '∞' => out.push_str("\\ensuremath{\\infty}"),
+            '≈' => out.push_str("\\ensuremath{\\approx}"),
             // Babel already sets the direction; the font has no glyph for the
             // invisible marks Org editors leave at the start of a note (#355).
-            '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => {},
+            '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => {}
             _ => out.push(c),
         }
         prev = Some(c);
@@ -927,9 +959,7 @@ pub fn image_file(asset: &str) -> String {
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.')
     };
-    let simple = !asset.contains(['/', '\\'])
-        && plain(name)
-        && !GENERATED_FILES.contains(&name);
+    let simple = !asset.contains(['/', '\\']) && plain(name) && !GENERATED_FILES.contains(&name);
     let ext = if is_svg(name) {
         "pdf".to_owned()
     } else {
@@ -948,9 +978,12 @@ pub fn image_file(asset: &str) -> String {
     } else {
         // FNV-1a over the whole asset name: stable across builds and enough
         // to keep `x/a.png` and `y/a.png` apart.
-        let hash = asset.as_bytes().iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, &b| {
-            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
-        });
+        let hash = asset
+            .as_bytes()
+            .iter()
+            .fold(0xcbf2_9ce4_8422_2325_u64, |h, &b| {
+                (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+            });
         format!("img-{hash:016x}.{ext}")
     }
 }

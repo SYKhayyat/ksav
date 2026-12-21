@@ -27,12 +27,13 @@
 
 /** @type {{ id: string, issue: number, why: string, steps?: string, start?: string, match?: string }[]} */
 export const EXPECTED = [
-  // ---- popups.mjs (#441) ----
+  // ---- popups.mjs: #438, #440 and #441 are fixed; the note menu is clamped at the pointer. ----
   {
-    id: "popups · note-menu at 800×600, opened by a right-click on a note in the source, is on the window and on top",
-    issue: 441,
-    why: "openNoteMenu (src/rowlists.ts:295) sets left/top from the pointer, so a note low on a 600 px window gets a menu 22 px past the bottom — no flip, no clamp",
+    id: "engines · avodah-zarah-mishnayos · typst · every note starts on its anchor\'s page or the next",
+    issue: 387,
+    why: "a line with seven notes moves to p7 after a relayout and leaves note 123 on p6; again on p12-13",
   },
+  // ---- diagnostics.mjs: #464 is fixed; every source pane carries the error mark. ----
   // ---- owners.mjs (#442, #443, #444) ----
   //
   // The target: every decision about a document is made once, by the core, and
@@ -134,55 +135,70 @@ export const EXPECTED = [
     { id: `owners · ${question} · the view does not answer it too`, issue, why: view },
   ]),
   // ---- engines.mjs (#358) ----
+
+  ...[
+    ["typst", "each heading level has its own size, above the body's", 468, "level 5 is 1em, the same as the body's 12pt"],
+    ["latex", "each heading level has its own size, above the body's", 361, "levels 3, 4 and 5 are set at the body's 11.96pt"],
+    ["context", "each heading level has its own size, above the body's", 361, "the lower heading levels are merged at the body's size"],
+    ["typst", "every note starts on its anchor's page or the next", 386, "6 of 116 placed notes print a page before their anchor"],
+    ["latex", "page count is within reach of Typst's", 383, "155 pages; Typst 112 (±22)"],
+    ["context", "page count is within reach of Typst's", 356, "155 pages; Typst 112 (±22)"],
+  ].map(([engine, what, issue, why]) => ({
+    id: `engines · biurim-tos · ${engine} · ${what}`,
+    issue,
+    why,
+  })),
   {
-    id: "engines · siach-shai-shabbos-perek-1 · latex · every glyph is in its font",
-    issue: 355,
-    why: "notes imported from Org begin with U+200F, and LuaLaTeX draws it as .notdef",
+    id: "engines · gittin-perek-1 · latex · page count is within reach of Typst\'s",
+    issue: 383,
+    why: "LuaLaTeX runs 38 pages against Typst's 27 on this perek",
   },
   {
-    id: "engines · siach-shai-shabbos-perek-1 · context · page count is within reach of Typst's",
+    id: "engines · gittin-perek-1 · context · page count is within reach of Typst\'s",
     issue: 356,
-    why: "ConTeXt never breaks a note across pages: 16 pages against Typst's 11",
+    why: "ConTeXt never breaks a note across pages",
   },
   {
-    id: "engines · siach-shai-shabbos-perek-1 · context · each heading level has its own size, above the body's",
-    issue: 356,
-    why: "ConTeXt sets both heading levels at one size",
-  },
-  {
-    id: "engines · siach-shai-shabbos-perek-1 · latex · each heading level has its own size, above the body's",
-    issue: 361,
-    why: "the class loads at 10pt and ksav.sty enlarges only the body, so \\subsection is body-sized",
+    id: "engines · sikkum-basar-chalav · typst · every note starts on its anchor\'s page or the next",
+    issue: 386,
+    why: "a run of headings migrates to the next page and leaves its notes' entries behind",
   },
   {
     id: "engines · sikkum-basar-chalav · context · each heading level has its own size, above the body\'s",
     issue: 361,
-    why: "the class loads at 10pt and ksav.sty enlarges only the body",
+    why: "ConTeXt sets the lower heading levels at one size",
   },
   {
     id: "engines · sikkum-basar-chalav · latex · each heading level has its own size, above the body\'s",
     issue: 361,
     why: "the class loads at 10pt and ksav.sty enlarges only the body",
   },
-  {
-    id: "engines · sikkum-basar-chalav · latex · every glyph is in its font",
-    issue: 355,
-    why: "notes imported from Org begin with U+200F, which the font lacks",
-  },
 
-  ...[
-    ["typst", "each heading level has its own size, above the body's", 461, "findHeading caches by letters-only key, so repeated heading texts across levels share one size"],
-    ["latex", "each heading level has its own size, above the body's", 461, "same repeated-heading measurement as Typst; the writer's five levels do scale (14.35 to 17.22pt)"],
-    ["context", "each heading level has its own size, above the body's", 461, "same repeated-heading measurement"],
-    ["latex", "headings are not numbered", 461, "a note marker at the heading's font size reads as a number beside the heading"],
-    ["typst", "every note starts on its anchor's page or the next", 386, "6 of 116 placed notes print a page before their anchor"],
-    ["latex", "page count is within reach of Typst's", 383, "155 pages; Typst 112 (±22)"],
-    ["context", "page count is within reach of Typst's", 356, "172 pages; Typst 112 (±22)"],
-  ].map(([engine, what, issue, why]) => ({
-    id: `engines · biurim-tos · ${engine} · ${what}`,
-    issue,
-    why,
-  })),
+  {
+    id: "engines · siach-shai-shabbos-perek-1 · context · every note starts on its anchor's page or the next",
+    issue: 465,
+    why: "6 of 18 placed notes print two pages after their anchors (p3 to p5/p6)",
+  },
+  {
+    id: "engines · photography2 · latex · page count is within reach of Typst\'s",
+    issue: 383,
+    why: "LuaLaTeX runs 206 pages against Typst's 138",
+  },
+  {
+    id: "engines · photography2 · context · page count is within reach of Typst\'s",
+    issue: 356,
+    why: "ConTeXt runs 220 pages against Typst's 138",
+  },
+  {
+    id: "engines · photography2 · latex · each heading level has its own size, above the body\'s",
+    issue: 361,
+    why: "LaTeX sets subsubsection and the levels below at body size",
+  },
+  {
+    id: "engines · synth-deep-headings · latex · each heading level has its own size, above the body\'s",
+    issue: 361,
+    why: "LaTeX sets subsubsection and the levels below at body size",
+  },
   // ---- engines, the note apparatus and the numbering knob (#370) ----
   //
   // The first run of the placement rules found Typst, the reference, putting
@@ -190,21 +206,6 @@ export const EXPECTED = [
   // as heading numbers. Typst's placement is upstream: both reproduce with the
   // plain Typst CLI.
 
-  {
-    id: "engines · sikkum-basar-chalav · typst · every note starts on its anchor's page or the next",
-    issue: 386,
-    why: "a run of headings migrates to the next page and leaves its notes' entries behind: 34 notes a page or more early",
-  },
-  {
-    id: "engines · siach-shai-shabbos-perek-1 · typst · every note starts on its anchor's page or the next",
-    issue: 386,
-    why: "heading משנה ג moves to p3 with its first line; notes 40-42 stay on p2",
-  },
-  {
-    id: "engines · sikkum-basar-chalav · latex · no page is empty but for its number",
-    issue: 407,
-    why: "the document is all headings, and LaTeX allows no break between two display headings, so page 60 ships empty",
-  },
   // ---- firstminute (#348) ----
   //
   // Nothing listed here on purpose: the fence measures the fade, and only when the fade
@@ -215,12 +216,8 @@ export const EXPECTED = [
 
   // ---- firstlook (#343, #344, #345, #348) ----
   //
-  // firstminute's sights asked of every corpus document, not only the perek.
-  ...["siach-shai-shabbos-perek-1", "sikkum-basar-chalav"].map((doc) => ({
-    id: `firstlook · ${doc} · every note caption is one size (#343)`,
-    issue: 343,
-    why: "a caption is drawn at the size of the line its note is anchored in",
-  })),
+  // #343 is fixed: the notes box's text is body-sized even when the note is
+  // anchored in a heading; no document has a line for it left.
   // ---- uatlive (#369) ----
   //
   // UAT.org's complaints asked again of today's code, spelled the way the writer
@@ -237,57 +234,13 @@ export const EXPECTED = [
   //
   // Its only lines were biurim-tos's two, fixed with the scanner (#405, #436).
   // ---- keptspellings (TEST-STAGES 7 B) ----
-  ...[
-    "keptspellings · avodah-zarah-mishnayos · json, bom · builds",
-    "keptspellings · chabura-aw · json, bom · prints what plain prints",
-    "keptspellings · gittin-perek-1 · json, bom · builds",
-    "keptspellings · photography2 · json, bom · builds",
-    "keptspellings · shas-2-tables · json, bom · builds",
-    "keptspellings · siach-shai-shabbos-perek-1 · json, bom · builds",
-    "keptspellings · sikkum-basar-chalav · json, bom · builds",
-    "keptspellings · synth-deep-headings · json, bom · prints what plain prints",
-    "keptspellings · synth-long-note · json, bom · prints what plain prints",
-    "keptspellings · synth-mixed-rtl-ltr · json, bom · prints what plain prints",
-    "keptspellings · synth-multiline-note · json, bom · builds",
-    "keptspellings · synth-nested-lists · json, bom · builds",
-    "keptspellings · synth-note-in-note · json, bom · prints what plain prints",
-    "keptspellings · synth-tiny · json, bom · prints what plain prints",
-    "keptspellings · uat · json, bom · builds",
-  ].map((id) => ({
-    id,
-    issue: 437,
-    why: "the engine's JSON test does not skip a byte-order mark, so a BOM'd wrapper is read as plain text and its JSON goes to Typst",
-  })),
-  ...[
-    "keptspellings · avodah-zarah-mishnayos · bom · prints what plain prints",
-    "keptspellings · chabura-aw · bom · prints what plain prints",
-    "keptspellings · gittin-perek-1 · bom · prints what plain prints",
-    "keptspellings · photography2 · bom · prints what plain prints",
-    "keptspellings · shas-2-tables · bom · prints what plain prints",
-    "keptspellings · siach-shai-shabbos-perek-1 · bom · prints what plain prints",
-    "keptspellings · synth-deep-headings · bom · prints what plain prints",
-    "keptspellings · synth-long-note · bom · prints what plain prints",
-    "keptspellings · synth-mixed-rtl-ltr · bom · prints what plain prints",
-    "keptspellings · synth-multiline-note · bom · prints what plain prints",
-    "keptspellings · synth-nested-lists · bom · prints what plain prints",
-    "keptspellings · synth-note-in-note · bom · prints what plain prints",
-    "keptspellings · synth-tiny · bom · prints what plain prints",
-    "keptspellings · uat · bom · prints what plain prints",
-  ].map((id) => ({
-    id,
-    issue: 437,
-    why: "the engine keeps a leading byte-order mark as a character, a paragraph of its own above the first heading",
-  })),
+  // #437 is fixed: docfile::read drops a leading byte-order mark before it
+  // decides between plain and JSON; no spelling has a line left.
   // ---- explore (#359) ----
   // #411 and #414 are fixed: menus are in front of the drawers, and a reload
   // keeps the narrowed notes box.
   // ---- keeping: the file line (7 E) ----
   // ---- surfaces (#360) ----
-  {
-    id: "engines · synth-long-note · context · page count is within reach of Typst's",
-    issue: 397,
-    why: "six pages of text, then two empty but for their numbers: 8 against Typst's 3",
-  },
   {
     id: "engines · synth-long-note · context · no page is empty but for its number",
     issue: 397,
@@ -307,13 +260,6 @@ export const EXPECTED = [
   // #418 and #419 are fixed: a Title/Subtitle paragraph is `#שער`/`#תת_שער`, and
   // `w:ilvl` keeps a sub-item in the list it is indented under while the report
   // says `nested list levels`. Their lines are gone.
-  // ---- diagnostics.mjs (TEST-STAGES 2 E) ----
-  // #378: biurim-tos already stops at its parse errors, so a later unknown command is never named.
-  ...["Hebrew at line 2839", "Latin at line 927"].map((at) => ({
-    id: `diagnostics · biurim-tos · ${at} · a row names it`,
-    issue: 378,
-    why: "the import's broken notes stop the compile first, and their errors are the only rows",
-  })),
 ];
 
 

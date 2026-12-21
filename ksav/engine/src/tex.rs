@@ -621,8 +621,19 @@ pub fn build_context_with_deadline(
         }
     };
     // A fresh cache has no file database, and ConTeXt finds nothing without
-    // one: `mtxrun --generate` makes it, once.
-    if !texmf_cache.is_dir() {
+    // one: `mtxrun --generate` makes it, once. A cache written by an older
+    // ConTeXt is worse than none: `context` exits 0 and prints "unknown script
+    // 'mtx-context.lua'" (#467). The stamp names the installation that made the
+    // database, so a changed TeX regenerates it instead of reusing the old one.
+    let stamp = texmf_cache.join(".ksav-context-stamp");
+    let wanted = std::fs::canonicalize(&context)
+        .unwrap_or_else(|_| context.clone())
+        .to_string_lossy()
+        .into_owned();
+    let cached = std::fs::read_to_string(&stamp)
+        .ok()
+        .is_some_and(|s| s == wanted);
+    if !cached {
         std::fs::create_dir_all(&texmf_cache)?;
         let mtxrun = context.with_file_name(exe("mtxrun"));
         if !run(&mtxrun, &["--generate"])?.success() {
@@ -633,6 +644,7 @@ pub fn build_context_with_deadline(
                 errors: vec!["mtxrun --generate could not make ConTeXt's file database".to_owned()],
             });
         }
+        std::fs::write(&stamp, wanted)?;
     }
     // No purge: the job directory is Ksav's own, and the log it would
     // delete is what a cached build answers with.

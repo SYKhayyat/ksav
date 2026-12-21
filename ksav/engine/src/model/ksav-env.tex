@@ -71,6 +71,10 @@
 \expandafter\gdef\csname ksav_cmd_קו_מפריד\endcsname{%
   \par\noindent\blackrule[width=\hsize,height=0.5pt]\par}
 
+% The notes' own line spacing: the body's fixed `line=21pt` makes ConTeXt's
+% note splitter loop when a note holds a long list (#463).
+\defineinterlinespace[ksavnote][line=12pt]
+
 % --- Notes, right to left ----------------------------------------------------
 % \ksavrighttoleftnotes, before the series are defined: note text right to
 % left, the rule at the right, and a series in columns starting at the right.

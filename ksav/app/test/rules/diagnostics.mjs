@@ -71,7 +71,7 @@ const WRITE = ([n, text, away]) => {
  * writer could see it marked. Run in the page.
  */
 const SEEN = async (lines) => {
-  const v = document.querySelector("[data-pane] .cm-content")?.cmView?.rootView?.view;
+  const views = [...document.querySelectorAll("[data-pane] .cm-content")].map((el) => el.cmView?.rootView?.view).filter(Boolean);
   const rows = [...document.querySelectorAll("#diagnostics .problem[data-severity=error]")].map((row) => {
     const r = row.getBoundingClientRect();
     const hit = document.elementFromPoint(r.left + Math.min(r.width / 2, 40), r.top + r.height / 2);
@@ -80,12 +80,21 @@ const SEEN = async (lines) => {
   });
   const marked = [];
   for (const n of lines) {
-    if (n < 1 || n > v.state.doc.lines) continue;
-    v.dispatch({ effects: EditorViewScroll(v, n) });
-    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-    const dom = v.domAtPos(v.state.doc.line(n).from).node;
-    const el = dom.nodeType === 1 ? dom : dom.parentElement;
-    if (el?.closest(".cm-line")?.classList.contains("cm-error-line")) marked.push(n);
+    // The note may be shown in the notes box pane while the leader pane folds
+    // its lines away, so a line counts as marked if a pane that actually draws
+    // it carries the mark (#464).
+    for (const v of views) {
+      if (n < 1 || n > v.state.doc.lines) continue;
+      v.dispatch({ effects: EditorViewScroll(v, n) });
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const dom = v.domAtPos(v.state.doc.line(n).from).node;
+      const el = dom.nodeType === 1 ? dom : dom.parentElement;
+      const lineEl = el?.closest(".cm-line");
+      if (lineEl && v.state.doc.lineAt(v.posAtDOM(lineEl)).number === n && lineEl.classList.contains("cm-error-line")) {
+        marked.push(n);
+        break;
+      }
+    }
   }
   return { rows, marked };
   function EditorViewScroll(view, line) {
@@ -95,14 +104,18 @@ const SEEN = async (lines) => {
 
 /** Every line the editor marks now, by walking the document a screen at a time. Run in the page. */
 const ALL_MARKED = async () => {
-  const v = document.querySelector("[data-pane] .cm-content")?.cmView?.rootView?.view;
-  const s = v.scrollDOM;
+  const views = [...document.querySelectorAll("[data-pane] .cm-content")].map((el) => el.cmView?.rootView?.view).filter(Boolean);
   const marked = new Set();
-  for (let top = 0; ; top += s.clientHeight * 0.8) {
-    s.scrollTop = top;
-    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-    for (const el of v.contentDOM.querySelectorAll(".cm-line.cm-error-line")) marked.add(v.state.doc.lineAt(v.posAtDOM(el)).number);
-    if (top >= s.scrollHeight - s.clientHeight) break;
+  for (const v of views) {
+    const s = v.scrollDOM;
+    const before = s.scrollTop;
+    for (let top = 0; ; top += s.clientHeight * 0.8) {
+      s.scrollTop = top;
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      for (const el of v.contentDOM.querySelectorAll(".cm-line.cm-error-line")) marked.add(v.state.doc.lineAt(v.posAtDOM(el)).number);
+      if (top >= s.scrollHeight - s.clientHeight) break;
+    }
+    s.scrollTop = before;
   }
   return [...marked].sort((a, b) => a - b);
 };

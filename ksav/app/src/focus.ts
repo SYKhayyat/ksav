@@ -49,6 +49,11 @@ const dimmed = Decoration.line({ class: "cm-dimmed" });
  * for 3960 of them on every cursor movement.
  */
 function dimDecorations(view: EditorView): DecorationSet {
+  // Focus mode dims the lines around what the writer is typing in *this*
+  // editor. When the caret moves to the notes box (or another pane), the body
+  // is the text being read beside the note, not something out of focus: it
+  // keeps its contrast (#348).
+  if (!view.hasFocus) return RangeSet.empty;
   const { from, to } = paragraphAt(view.state, view.state.selection.main.head);
   const ranges = [];
   for (const range of view.visibleRanges) {
@@ -69,7 +74,7 @@ export const focusMode = ViewPlugin.fromClass(
       this.decorations = dimDecorations(view);
     }
     update(u: ViewUpdate) {
-      if (u.docChanged || u.selectionSet || u.viewportChanged) {
+      if (u.docChanged || u.selectionSet || u.viewportChanged || u.focusChanged) {
         this.decorations = dimDecorations(u.view);
       }
     }

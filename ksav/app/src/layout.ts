@@ -35,7 +35,7 @@ import { settings, saveSettings } from "./settings";
 import * as save from "./save";
 import { scheduleCompile, compileNow } from "./compile";
 import { applyPreview, onPagesDrawn } from "./preview";
-import { setPaneTree, setFocusedPane, restorePlaces, restorePreviewPlacesSoon, restorePreviewPlacesOnDraw, rememberPlaces, previewPlacePending } from "./panestate";
+import { setPaneTree, setFocusedPane, restorePlaces, restorePreviewPlacesSoon, restorePreviewPlacesOnDraw, rememberPlaces, previewPlacePending, sourceViews } from "./panestate";
 import * as paneplaces from "./paneplaces";
 import { renderPanes } from "./panehost";
 import { retargetPanes, buildTabStrip, refreshTabStrip } from "./tabstrip";
@@ -426,7 +426,12 @@ export function render() {
   // A window with no writer box has nowhere to put a mark (#385): the compile
   // still answers, and its errors reach the diagnostics list, which is not the
   // editor. The next compile paints them when there is an editor to paint.
-  onMarkLines((lines) => runtime.view?.dispatch({ effects: setErrorLines.of(lines) }));
+  // Every source pane carries the mark, not only the focused one: when the
+  // notes box is a pane of its own, the error inside a note may be drawn there
+  // while the leader pane holds the body (#464).
+  onMarkLines((lines) => {
+    for (const v of sourceViews()) v.dispatch({ effects: setErrorLines.of(lines) });
+  });
   save.onFileWritten(() => tellGirsaWhereItIs());
   applyTheme();
   applySourceZoom();

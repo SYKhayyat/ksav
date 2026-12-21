@@ -77,6 +77,11 @@ fn printable_model_document() -> Document {
 fn bidi_marks_are_dropped_before_the_tex_writers() {
     let raw = "\u{200f}א\u{200e}\u{202b}ב\u{2067}ג";
     assert_eq!(latex::text(raw), "אבג");
+    assert_eq!(latex::text("תוס\u{201b}"), "תוס\\textquotesingle{}");
+    assert_eq!(
+        latex::text("∞≈"),
+        "\\ensuremath{\\infty}\\ensuremath{\\approx}"
+    );
     assert_eq!(ksav_engine::model::context::text(raw), "אבג");
 }
 
@@ -232,7 +237,12 @@ fn an_outline_of_headings_breaks_between_them_with_no_overfull_page() {
     assert!(
         !built.log.contains("Overfull \\vbox"),
         "the heading run overflowed the page again: {}",
-        built.log.lines().filter(|l| l.contains("Overfull")).collect::<Vec<_>>().join(" / ")
+        built
+            .log
+            .lines()
+            .filter(|l| l.contains("Overfull"))
+            .collect::<Vec<_>>()
+            .join(" / ")
     );
     assert!(built.pdf.starts_with(b"%PDF"), "not a PDF");
     let _ = std::fs::remove_dir_all(&cache);
@@ -912,7 +922,9 @@ fn a_note_two_deep_prints_all_three_texts_in_latex() {
     for text in ["אחת", "שתיים", "שלוש"] {
         assert!(body.contains(text), "{text} missing from {body}");
     }
-    let two = body.find("\\footnoteAtext{שתיים\\footnoteAmark{}}").expect(&body);
+    let two = body
+        .find("\\footnoteAtext{שתיים\\footnoteAmark{}}")
+        .expect(&body);
     let three = body.find("\\footnoteAtext{שלוש}").expect(&body);
     assert!(two < three, "{body}");
     assert!(!tex.contains("\\ksavrefused"), "{tex}");
@@ -924,12 +936,13 @@ fn a_paragraph_in_a_heading_note_does_not_end_the_heading_argument() {
     let doc = Document::read(source, &DocConfig::default(), &Assets::default());
     let tex = latex::emit(&doc);
     assert!(
-        tex.contains("\\ksavpar"),
-        "a heading note's paragraph break is hidden from the heading scan:\n{tex}"
+        tex.contains("\\footnoteAtext{"),
+        "the heading's note is set after the heading, where a paragraph cannot end it:\n{tex}"
     );
+    let heading = tex.split("\\footnoteAtext{").next().unwrap_or("");
     assert!(
-        !tex.contains("פסקה ראשונה.\n\nפסקה שנייה."),
-        "and no blank line sits inside the heading's argument:\n{tex}"
+        !heading.contains("פסקה ראשונה"),
+        "and the note's body is not inside the heading's argument:\n{tex}"
     );
     builds("heading-paragraph-note", source, &DocConfig::default());
 }
@@ -939,13 +952,25 @@ fn a_table_is_a_longtable_and_a_tabulate_in_the_tex_writers() {
     let source = "#טבלה(עמודות: 2, כותרת_תא[שם], תא[ערך], תא[שורה], תא[שנייה])";
     let doc = Document::read(source, &DocConfig::default(), &Assets::default());
     let out = latex::emit(&doc);
-    assert!(out.contains("\\begin{longtable}{ll}"), "a long table, so a long one breaks:\n{out}");
-    assert!(out.contains("\\textbf{שם}"), "a header cell is bold:\n{out}");
+    assert!(
+        out.contains("\\begin{longtable}{ll}"),
+        "a long table, so a long one breaks:\n{out}"
+    );
+    assert!(
+        out.contains("\\textbf{שם}"),
+        "a header cell is bold:\n{out}"
+    );
     assert!(out.contains("\\end{longtable}"), "the table closes:\n{out}");
     let out = context::emit(&doc);
-    assert!(out.contains("\\starttabulate[|l|l|]"), "two ConTeXt columns:\n{out}");
+    assert!(
+        out.contains("\\starttabulate[|l|l|]"),
+        "two ConTeXt columns:\n{out}"
+    );
     assert!(out.contains("{\\bf שם}"), "the header cell is bold:\n{out}");
-    assert!(out.contains("\\stoptabulate"), "the tabulate closes:\n{out}");
+    assert!(
+        out.contains("\\stoptabulate"),
+        "the tabulate closes:\n{out}"
+    );
 }
 
 /// #331: an anchor is one identifier under both TeX writers, including every
@@ -987,7 +1012,10 @@ fn image_names_are_plain_unique_and_never_a_generated_file() {
             .collect(),
         fonts: Vec::new(),
     };
-    let files = latex::source_files(&Document::read("שלום\n", &DocConfig::default(), &assets), &assets);
+    let files = latex::source_files(
+        &Document::read("שלום\n", &DocConfig::default(), &assets),
+        &assets,
+    );
     let mut image_names: Vec<String> = names.iter().map(|n| latex::image_file(n)).collect();
     image_names.sort();
     image_names.dedup();
@@ -1014,8 +1042,14 @@ fn image_names_are_plain_unique_and_never_a_generated_file() {
         &DocConfig::default(),
         &assets,
     ));
-    assert!(tex.contains(&format!("\\ksavimage{{{}}}", latex::image_file("x/a.png"))), "{tex}");
-    assert!(tex.contains(&format!("\\ksavimage{{{}}}", latex::image_file("y/a.png"))), "{tex}");
+    assert!(
+        tex.contains(&format!("\\ksavimage{{{}}}", latex::image_file("x/a.png"))),
+        "{tex}"
+    );
+    assert!(
+        tex.contains(&format!("\\ksavimage{{{}}}", latex::image_file("y/a.png"))),
+        "{tex}"
+    );
 }
 
 /// #292: a document's own Lua cannot open a file in a restricted build.
@@ -1030,7 +1064,13 @@ fn a_latex_escape_cannot_open_a_file() {
         target.display()
     );
     let doc = Document::read(&body, &DocConfig::default(), &Assets::default());
-    let _ = tex::build(&doc, &Assets::default(), &install, &cache, &AtomicBool::new(false));
+    let _ = tex::build(
+        &doc,
+        &Assets::default(),
+        &install,
+        &cache,
+        &AtomicBool::new(false),
+    );
     assert!(!target.exists(), "Lua in an escape block opened a file");
     let _ = std::fs::remove_dir_all(&cache);
 }

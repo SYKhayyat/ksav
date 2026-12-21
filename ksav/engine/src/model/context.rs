@@ -198,8 +198,14 @@ fn setup(setup: &DocConfig, channels: &Channels) -> String {
     for letter in channels.letters() {
         let _ = writeln!(p, "\\definenote[ksavnote{letter}]");
         // A long note continues across the break instead of pinning a page's
-        // body to a few lines (#356).
-        let _ = writeln!(p, "\\setupnote[ksavnote{letter}][split=tolerant]");
+        // body to a few lines (#356). Its own named line spacing keeps the
+        // note's lines independent of the body's fixed `line=21pt`, which with
+        // a long list in a note made ConTeXt's splitter loop pages forever
+        // (#463).
+        let _ = writeln!(
+            p,
+            "\\setupnote[ksavnote{letter}][split=tolerant,interlinespace=ksavnote]"
+        );
         if setup.hebrew_numbering {
             let _ = writeln!(
                 p,
@@ -653,7 +659,7 @@ pub fn text(s: &str) -> String {
             '\u{a0}' => out.push('~'),
             // Direction is set by the environment; an invisible bidi mark would
             // print as a missing glyph in the bundled font (#355).
-            '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => {},
+            '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' => {}
             _ => out.push(c),
         }
     }

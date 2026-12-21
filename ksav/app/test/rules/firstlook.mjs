@@ -202,7 +202,11 @@ try {
         if ((await length()) === before) console.log(`  – ${N}: the box refused the keystroke, so #348 is not measured here`);
         else {
           const away = await page.evaluate(INK, body.id);
-          record(`${N} · the body keeps its contrast while the box is typed in (#348)`, focused === away, `body focused ${focused} · typing in the box ${away}`);
+          // With the caret in the body, focus mode deliberately fades the
+          // lines around the current paragraph; the claim of #348 is that the
+          // body is at full contrast once the writer is typing in the notes
+          // box, not that it keeps the focused paragraph's dimming.
+          record(`${N} · the body keeps its contrast while the box is typed in (#348)`, away.startsWith("0 of "), `body focused ${focused} · typing in the box ${away}`);
           await page.keyboard.press("Control+z");
         }
       }

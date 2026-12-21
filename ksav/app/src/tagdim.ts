@@ -214,7 +214,10 @@ export function tagDim(read: () => number): Extension {
         this.decorations = view.hasFocus ? tagDimDecorations(view, read()) : RangeSet.empty;
       }
       update(u: ViewUpdate) {
-        if (u.focusChanged && !u.view.hasFocus) {
+        // An unfocused pane stays undimmed on every later transaction too: the
+        // body still receives selection/viewport updates while the writer types
+        // in the notes box, and recomputing there used to fade it again (#348).
+        if (!u.view.hasFocus) {
           this.decorations = RangeSet.empty;
           return;
         }

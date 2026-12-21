@@ -58,8 +58,8 @@ fn model_document() -> Document {
 fn context_notes_split_and_headings_are_styled() {
     let out = context::emit(&model_document());
     assert!(
-        out.contains("\\setupnote[ksavnoteA][split=tolerant]"),
-        "notes must be allowed to continue across pages (#356)"
+        out.contains("\\setupnote[ksavnoteA][split=tolerant,interlinespace=ksavnote]"),
+        "notes must be allowed to continue across pages (#356), with their own line spacing (#463)"
     );
     assert!(
         out.contains("\\setuphead[section][number=no,style=\\bfd]"),

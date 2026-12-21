@@ -1625,7 +1625,9 @@ p.note-caveat.blocks { background: var(--warn-soft, var(--accent-soft)); font-we
   /* Always laid out, only shown when open (#345): display:none made the whole
      workspace jump about 40px every time the caret entered or left a structure. */
   display: flex; align-items: center; gap: 3px; flex-wrap: wrap;
-  min-height: 30px; visibility: hidden;
+  /* The open bar is 39px (padding + a button row); the closed one keeps that
+     height so the text below does not move by 9px when the bar opens (#345). */
+  min-height: 39px; visibility: hidden;
   padding: 4px 10px; background: var(--accent-soft);
   border-bottom: 1px solid var(--line);
 }

@@ -9,6 +9,7 @@
 //! Which is the shape this project keeps producing: the mechanism was right, and
 //! the only thing that could show it to the writer was not.
 
+use ksav_engine::model::register;
 use ksav_engine::probe::{self, Line};
 use ksav_engine::DocConfig;
 
@@ -158,4 +159,23 @@ fn deep_headings_still_reach_the_table_of_contents() {
         hits >= 2,
         "a level-8 heading should appear in the contents and in the body, found {hits}",
     );
+}
+
+/// The TeX writers set their headings from [`register::headings`], which works
+/// the sizes out from the register and Typst's own heading scale. This is what
+/// holds that arithmetic to the page Typst prints (#361).
+#[test]
+fn the_ramp_handed_to_the_tex_writers_is_the_one_typst_prints() {
+    let body = DocConfig::default().size_pt;
+    let printed = heading_ladder("rtl");
+    let ramp = register::headings();
+    assert!(ramp.len() >= 5, "the ramp was not read: {ramp:?}");
+    for (i, (look, (_, size))) in ramp.iter().zip(&printed).enumerate() {
+        assert!(
+            (look.size * body - size).abs() < 0.05,
+            "level {} is handed over at {} times the body and printed at {size}pt",
+            i + 1,
+            look.size
+        );
+    }
 }

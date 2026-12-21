@@ -49,6 +49,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use super::capability::{self, support, Feature, Support};
+use super::register::{headings, register};
 use super::channels::{family_name_ok, head, label, title, Channels, Head};
 use super::{
     Args, Block, BlockKind, Call, Command, Document, Engine, Flow, Gap, Inline, ListEntry,
@@ -112,6 +113,10 @@ fn body_text(body: &Flow, channels: &Channels, numbered: bool) -> String {
     w.out
 }
 
+/// How many heading levels LaTeX has commands for, `\section` to
+/// `\subparagraph`; a deeper heading is written as the last.
+const HEADING_LEVELS: usize = 5;
+
 fn preamble(setup: &DocConfig, channels: &Channels) -> String {
     let mut p = String::new();
     let _ = writeln!(p, "\\documentclass[12pt]{{article}}");
@@ -171,6 +176,16 @@ fn preamble(setup: &DocConfig, channels: &Channels) -> String {
         // Numbered for the lemmata, which need line numbers kept, but not
         // printed in the margin.
         let _ = writeln!(p, "\\ksavhidelinenumbers");
+    }
+    for (i, h) in headings().iter().take(HEADING_LEVELS).enumerate() {
+        let _ = writeln!(
+            p,
+            "\\ksavheading{{{}}}{{{}}}{{{}}}{{{}}}",
+            i + 1,
+            h.size,
+            h.above,
+            h.below
+        );
     }
     p.push_str(looks());
     if !setup.title.is_empty() || !setup.author.is_empty() {
@@ -1094,22 +1109,8 @@ pub fn looks() -> &'static str {
     static LOOKS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
     LOOKS.get_or_init(|| {
         use typst::syntax::ast;
-        let root = crate::lang::prelude::prelude_source().root();
         let mut out = String::new();
-        let Some(markup) = root.cast::<ast::Markup>() else {
-            return out;
-        };
-        let register = markup.exprs().find_map(|expr| match expr {
-            ast::Expr::LetBinding(b) => match (b.kind(), b.init()) {
-                (
-                    ast::LetBindingKind::Normal(ast::Pattern::Normal(ast::Expr::Ident(name))),
-                    Some(ast::Expr::Dict(dict)),
-                ) if name.as_str() == "_mk_defaults" => Some(dict),
-                _ => None,
-            },
-            _ => None,
-        });
-        for item in register.into_iter().flat_map(|d| d.items()) {
+        for item in register("_mk_defaults").into_iter().flat_map(|d| d.items()) {
             let ast::DictItem::Keyed(keyed) = item else {
                 continue;
             };

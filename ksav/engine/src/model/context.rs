@@ -34,6 +34,7 @@ use std::fmt::Write as _;
 
 use super::capability::{self, support, Feature, Support};
 use super::channels::{family_name_ok, label, title, Channels, Head};
+use super::register::headings;
 use super::latex::{font_files, image_file, length, svg_to_pdf, Body};
 use super::{
     Args, Block, BlockKind, Call, Command, Document, Engine, Flow, Gap, Inline, ListEntry,
@@ -47,6 +48,16 @@ pub const KSAV_ENV: &str = include_str!("ksav-env.tex");
 
 /// The file [`font_map`] is written to, which the document reads.
 pub const FONT_MAP: &str = "ksav-fonts.tex";
+
+/// ConTeXt's head for each heading level; a deeper heading is written as the
+/// last. None is numbered (#354): `DocConfig::numbering` is page numbers.
+const HEADS: [&str; 5] = [
+    "section",
+    "subsection",
+    "subsubsection",
+    "subsubsubsection",
+    "subsubsubsubsection",
+];
 
 /// Write a document as a ConTeXt source file.
 #[must_use]
@@ -120,14 +131,31 @@ fn setup(setup: &DocConfig, channels: &Channels) -> String {
     }
     let m = setup.margin_cm;
     let inner = setup.margin_inner_cm.unwrap_or(m) + setup.gutter_cm.max(0.0);
-    let footer = if setup.numbering { "2em" } else { "0pt" };
+    // The page number stands in the bottom margin, three tenths of the way
+    // down it as Typst's does. ConTeXt counts the footer in the page's height,
+    // so the margin is given to it rather than the text (#356). A bottom space
+    // of exactly nothing means "the same as the top" to ConTeXt, so none is 1sp.
+    let bottom = setup.margin_bottom_cm.unwrap_or(m);
+    let (space, distance, footer) = if setup.numbering {
+        // One line of the body, its strut's height and depth: ConTeXt stands
+        // the number on the footer's last line.
+        let line = (1.05 * setup.size_pt * 2.54 / 72.0).min(0.7 * bottom);
+        (0.7 * bottom - line, 0.3 * bottom, line)
+    } else {
+        (bottom, 0.0, 0.0)
+    };
+    let space = if space >= 0.0001 {
+        format!("{space:.4}cm")
+    } else {
+        "1sp".to_string()
+    };
     let _ = writeln!(
         p,
-        "\\setuplayout[backspace={inner}cm,cutspace={}cm,topspace={}cm,bottomspace={}cm,\
-         width=middle,height=middle,header=0pt,headerdistance=0pt,footer={footer},footerdistance=0pt]",
+        "\\setuplayout[backspace={inner}cm,cutspace={}cm,topspace={}cm,bottomspace={space},\
+         width=middle,height=middle,header=0pt,headerdistance=0pt,footer={footer:.4}cm,\
+         footerdistance={distance:.4}cm]",
         setup.margin_outer_cm.unwrap_or(m),
         setup.margin_top_cm.unwrap_or(m),
-        setup.margin_bottom_cm.unwrap_or(m),
     );
     let sides = if setup.two_sided {
         "alternative=doublesided,"
@@ -152,8 +180,7 @@ fn setup(setup: &DocConfig, channels: &Channels) -> String {
         let _ = writeln!(p, "\\setupalign[{align}]");
     }
 
-    // Type. Typst's leading is the gap between lines; ConTeXt's line is the
-    // distance between baselines, in points of the body size.
+    // Type, and the measure and headings of ksav-env.tex, in ems of the body.
     let size = setup.size_pt;
     let _ = writeln!(
         p,
@@ -162,20 +189,16 @@ fn setup(setup: &DocConfig, channels: &Channels) -> String {
     );
     let _ = writeln!(
         p,
-        "\\setupinterlinespace[line={}pt]",
-        round(size * (1.0 + setup.line_spacing_em))
+        "\\ksavmeasure{{{}}}{{{}}}{{{}}}",
+        setup.line_spacing_em, setup.para_spacing_em, setup.first_line_indent_em
     );
-    let _ = writeln!(p, "\\setupwhitespace[{}em]", setup.para_spacing_em);
-    if setup.first_line_indent_em > 0.0 {
-        let _ = writeln!(p, "\\setupindenting[yes,{}em]", setup.first_line_indent_em);
+    for (name, h) in HEADS.iter().zip(headings()) {
+        let _ = writeln!(
+            p,
+            "\\ksavheading{{{name}}}{{{}}}{{{}}}{{{}}}",
+            h.size, h.above, h.below
+        );
     }
-    // Headings are never numbered (#354); `numbering` is the page-number
-    // setting, already reflected in the footer's height above.
-    p.push_str("\\setuphead[section][number=no,style=\\bfd]\n");
-    p.push_str("\\setuphead[subsection][number=no,style=\\bfc]\n");
-    p.push_str("\\setuphead[subsubsection][number=no,style=\\bfb]\n");
-    p.push_str("\\setuphead[subsubsubsection][number=no,style=\\bfa]\n");
-    p.push_str("\\setuphead[subsubsubsubsection][number=no,style=\\bf]\n");
     if setup.hebrew_numbering {
         p.push_str(
             "\\settrue\\ksavhebrewnumbers\n\\setupuserpagenumber[numberconversion=ksavhebrew]\n",
@@ -231,10 +254,6 @@ fn paper(name: &str) -> String {
         "us-legal" | "legal" => "legal".to_owned(),
         _ => lower.to_ascii_uppercase(),
     }
-}
-
-fn round(v: f64) -> f64 {
-    (v * 100.0).round() / 100.0
 }
 
 /// A series' own settings: its `טורים` as columns, and run in as a
@@ -432,13 +451,7 @@ impl Writer<'_> {
         match &block.kind {
             BlockKind::Paragraph(inlines) => self.inlines(inlines),
             BlockKind::Heading(h) => {
-                let command = match h.level {
-                    1 => "section",
-                    2 => "subsection",
-                    3 => "subsubsection",
-                    4 => "subsubsubsection",
-                    _ => "subsubsubsubsection",
-                };
+                let command = HEADS[(h.level.max(1) as usize).min(HEADS.len()) - 1];
                 let _ = write!(self.out, "\\{command}{{");
                 self.inlines(&h.body);
                 self.push("}");

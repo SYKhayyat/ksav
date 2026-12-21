@@ -93,6 +93,10 @@
 \dim_set:Nn \l__ksav_size_dim {11pt}
 \tl_new:N \l__ksav_leading_tl
 \tl_set:Nn \l__ksav_leading_tl {0.65em}
+\tl_new:N \l__ksav_parspace_tl
+\tl_set:Nn \l__ksav_parspace_tl {1.2em}
+\tl_new:N \l__ksav_indent_tl
+\tl_set:Nn \l__ksav_indent_tl {0em}
 \keys_define:nn {ksav/setup} {
   lang .code:n = {
     \str_case:nnF {#1}
@@ -105,8 +109,9 @@
   font .code:n = { \__ksav_font:n {#1} },
   size .code:n = \dim_set:Nn \l__ksav_size_dim {#1},
   leading .tl_set:N = \l__ksav_leading_tl,
-  parskip .code:n = \setlength\parskip{#1},
-  indent .code:n = \setlength\parindent{#1},
+  % Lengths in em of the body, so they are read once the body size is set.
+  parskip .tl_set:N = \l__ksav_parspace_tl,
+  indent .tl_set:N = \l__ksav_indent_tl,
   justify .bool_set:N = \l__ksav_justify_bool,
   hebrewnumbering .bool_set:N = \l__ksav_hebnum_bool,
   % `numbering` is "show page numbers" (DocConfig::numbering); heading
@@ -121,9 +126,23 @@
 }
 \NewDocumentCommand\ksavsetup{m}{ \keys_set:nn {ksav/setup}{#1} }
 
-% Typst's leading is the gap between lines; TeX's \baselineskip is the
-% distance between baselines. The gap is in em of the body size, so the size
-% is selected first.
+% Typst's line runs from its capitals' height to its baseline, and its leading
+% is the gap between one line's baseline and the next line's capitals; TeX's
+% \baselineskip is the distance between baselines, so it is the capital height
+% and the leading together (#383). Both scale with the type, so the size is
+% selected first. \__ksav_type:n{size} selects that size with its line.
+\dim_new:N \l__ksav_leading_dim
+\cs_new_protected:Npn \__ksav_type:n #1
+  {
+    \fontsize{\dim_eval:n {#1}}{\dim_eval:n {#1}} \selectfont
+    \dim_set:Nn \l__ksav_leading_dim { \l__ksav_leading_tl }
+    \fontsize{\dim_eval:n {#1}}
+      { \dim_eval:n { \__ksav_cap_height: + \l__ksav_leading_dim } }
+    \selectfont
+  }
+% The font's own capital height (OpenType's sCapHeight), as Typst reads it.
+\cs_new:Npn \__ksav_cap_height:
+  { \dim_compare:nNnTF { \fontdimen8\font } > { 0pt } { \fontdimen8\font } { .66em } }
 \cs_new_protected:Npn \__ksav_hebrew_series:n #1
   { \cs_set:cpn {thefootnote#1} { \ksavhebrew{\value{footnote#1}} } }
 % The rule above each series starts where the text does: at the right in
@@ -141,11 +160,15 @@
 \AtBeginDocument{
   \setcounter{secnumdepth}{-\maxdimen}
   \bool_if:NF \l__ksav_pagenumbers_bool { \pagestyle{empty} }
-  \fontsize{\dim_use:N \l__ksav_size_dim}{\dim_use:N \l__ksav_size_dim}
-  \selectfont
-  \fontsize{\dim_use:N \l__ksav_size_dim}
-    {\dim_eval:n {\l__ksav_size_dim + \l__ksav_leading_tl}}
-  \selectfont
+  \__ksav_type:n { \l__ksav_size_dim }
+  % A paragraph's space stands in the leading's place in Typst; \parskip is
+  % added to the line's.
+  \setlength\parskip { \dim_eval:n { \l__ksav_parspace_tl - \l__ksav_leading_dim } }
+  \setlength\parindent { \l__ksav_indent_tl }
+  % A page starts at its first line's capitals.
+  \setlength\topskip { \__ksav_cap_height: }
+  \dim_gset_eq:NN \g__ksav_body_leading_dim \l__ksav_leading_dim
+  \raggedbottom
   \bool_if:NF \l__ksav_justify_bool { \RaggedRight }
   \clist_map_function:NN \g__ksav_series_clist \__ksav_series_rule:n
   \bool_if:NT \l__ksav_hebnum_bool {
@@ -567,21 +590,73 @@
 % page, as Typst's does: LuaLaTeX would otherwise ship an empty file.
 \AtEndDocument{\par\ifnum\c@page=\@ne\ifdim\pagegoal=\maxdimen\null\fi\fi}
 
-% --- Headings may break between each other (#407) ----------------------------
-% \@afterheading sets \@nobreak true after every display heading so a heading
-% is not stranded at the foot of a page. Between two consecutive headings that
-% also removes the only legal break: LaTeX's \@startsection skips its own
-% penalty and vertical space while \@nobreak is true, so a heading-only
-% document (sikkum-basar-chalav) becomes one unbreakable block and TeX ships an
-% empty page when it overflows. Put a finite penalty back only in that case;
-% the heading still keeps with the body that follows it.
+% --- Headings ---------------------------------------------------------------
+% \ksavheading{level}{size}{above}{below}: a heading level's type size and the
+% space either side of it, as multiples of the body size. Ksav writes these
+% from the prelude's heading ramp (_hd_defaults), so a level is the same size
+% in every engine (#361). The space is Typst's, from the baseline above to the
+% heading's capitals and from its baseline to the capitals below; between two
+% headings the larger of the two spaces stands. All levels are displayed.
+%
+% \@afterheading sets \@nobreak true so a heading is not stranded at the foot
+% of a page. Between two consecutive headings that also removes the only legal
+% break, so a heading-only document (sikkum-basar-chalav) would be one
+% unbreakable block; the penalty goes back in that case too (#407).
+\ExplSyntaxOn
 \makeatletter
-\let\ksav@orig@startsection\@startsection
-\def\@startsection#1#2#3#4#5#6{%
-  \par
-  \if@nobreak\penalty\@secpenalty\fi
-  \ksav@orig@startsection{#1}{#2}{#3}{#4}{#5}{#6}}
+\dim_new:N \g__ksav_body_leading_dim
+\dim_new:N \g__ksav_hd_size_dim
+\dim_new:N \g__ksav_hd_leading_dim
+\dim_new:N \g__ksav_hd_below_dim
+\dim_new:N \g__ksav_hd_undo_dim
+\bool_new:N \g__ksav_hd_bool
+\NewDocumentCommand\ksavheading{mmmm}{ \cs_gset:cpn {__ksav_hd_#1:} { {#2}{#3}{#4} } }
+\cs_new_protected:Npn \__ksav_hd_style:
+  { \normalfont \bfseries \__ksav_type:n { \g__ksav_hd_size_dim } }
+\cs_new_protected:Npn \__ksav_hd_space:nnn #1#2#3
+  {
+    \dim_gset:Nn \g__ksav_hd_size_dim { #1 \l__ksav_size_dim }
+    \group_begin:
+      \__ksav_hd_style:
+      \dim_gset_eq:NN \g__ksav_hd_leading_dim \l__ksav_leading_dim
+    \group_end:
+    \dim_set:Nn \l_tmpa_dim { #2 \l__ksav_size_dim }
+    \if@nobreak
+      \dim_set:Nn \l_tmpa_dim { \dim_max:nn { \l_tmpa_dim } { \g__ksav_hd_below_dim } }
+      \skip_vertical:n { -\g__ksav_hd_undo_dim }
+      \penalty\@secpenalty
+    \else
+      \addpenalty\@secpenalty
+    \fi
+    \skip_vertical:n { \l_tmpa_dim - \g__ksav_hd_leading_dim - \parskip }
+    \@nobreaktrue
+    \dim_gset:Nn \g__ksav_hd_below_dim { #3 \l__ksav_size_dim }
+    \dim_gset:Nn \g__ksav_hd_undo_dim
+      { \g__ksav_hd_below_dim - \g__ksav_body_leading_dim - \parskip }
+    \bool_gset_true:N \g__ksav_hd_bool
+  }
+\cs_new_eq:NN \__ksav_startsection:nnnnnn \@startsection
+\cs_set_protected:Npn \@startsection #1#2#3#4#5#6
+  {
+    \par
+    \cs_if_exist:cTF {__ksav_hd_#2:}
+      {
+        \exp_last_unbraced:Nv \__ksav_hd_space:nnn {__ksav_hd_#2:}
+        \__ksav_startsection:nnnnnn {#1}{#2}{\z@}{-1sp}{1sp}{\__ksav_hd_style:}
+      }
+      { \__ksav_startsection:nnnnnn {#1}{#2}{#3}{#4}{#5}{#6} }
+  }
+% The space below may be less than the line's own leading, which \@startsection
+% cannot be told: it reads a negative length as a run-in heading.
+\cs_new_eq:NN \__ksav_afterheading: \@afterheading
+\cs_set_protected:Npn \@afterheading
+  {
+    \bool_if:NT \g__ksav_hd_bool { \skip_vertical:N \g__ksav_hd_undo_dim }
+    \bool_gset_false:N \g__ksav_hd_bool
+    \__ksav_afterheading:
+  }
 \makeatother
+\ExplSyntaxOff
 
 % --- Sandbox (#292) ----------------------------------------------------------
 % Loaded from the file beside this one; it holds document Lua to the job

@@ -20,6 +20,7 @@ use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use ksav_engine::assets::{Asset, Assets};
+use ksav_engine::model::register::headings;
 use ksav_engine::model::{context, latex, Document};
 use ksav_engine::{tex, DocConfig};
 
@@ -85,13 +86,20 @@ fn bidi_marks_are_dropped_before_the_tex_writers() {
     assert_eq!(ksav_engine::model::context::text(raw), "אבג");
 }
 
+/// The class's own heading sizes are another ramp than the preview's (#361).
 #[test]
-fn latex_headings_are_set_above_the_body_size() {
+fn latex_headings_are_set_on_the_preludes_ramp() {
     let out = latex::emit(&model_document());
-    assert!(
-        out.contains("\\documentclass[12pt]{article}"),
-        "the class sets the heading sizes; 10pt made level 2 body-sized (#361)"
-    );
+    for (i, h) in headings().iter().take(5).enumerate() {
+        let line = format!(
+            "\\ksavheading{{{}}}{{{}}}{{{}}}{{{}}}\n",
+            i + 1,
+            h.size,
+            h.above,
+            h.below
+        );
+        assert!(out.contains(&line), "{line} is not in\n{out}");
+    }
 }
 
 #[test]

@@ -45,6 +45,76 @@
      \setupbodyfont[#2]%
    \fi}
 
+% --- Measure and headings ---------------------------------------------------
+% \ksavmeasure{leading}{paragraph space}{indent}, in ems of the body.
+%
+% Typst's line runs from its capitals' height to its baseline, and its leading
+% is the gap between one line's baseline and the next line's capitals; ConTeXt's
+% line is the distance between baselines, so it is the capital height and the
+% leading together (#356). A paragraph's space stands in the leading's place in
+% Typst, and is added to the line here. A page starts at its first capitals:
+% a strut is as high as they are, and the page starts a strut's height down. Its
+% depth stays ConTeXt's own: a strut that filled the line would push a wrapped
+% heading's lines apart at any letter taller than a capital.
+% \ksavstrutfactor is read again wherever a line spacing is set, a note's too, so
+% nothing else may write to it.
+\newdimension\ksavleading
+\def\ksavcapheight{\dimexpr\ifdim\capheight>\zeropoint\capheight\else.66\emwidth\fi\relax}
+\protected\def\ksavmeasure#1#2#3%
+  {\ksavleading=\dimexpr#1\bodyfontsize\relax
+   \edef\ksavstrutfactor{\withoutpt\the\dimexpr\onepoint*\number\ksavcapheight/\number\dimexpr\ksavcapheight+\ksavleading\relax\relax}%
+   \setupinterlinespace[line=\dimexpr\ksavcapheight+\ksavleading\relax,
+     height=\ksavstrutfactor,top=height]%
+   \setupwhitespace[\the\dimexpr#2\bodyfontsize-\ksavleading\relax]%
+   \ifdim#3\onepoint>\zeropoint
+     \setupindenting[yes,\the\dimexpr#3\bodyfontsize\relax]%
+   \fi}
+% \ksavheading{head}{size}{above}{below}: a head's type size and the space
+% either side of it, as multiples of the body size, which Ksav writes from the
+% prelude's heading ramp, so a level is the same size in every engine (#361).
+% The space is Typst's, from the baseline above to the heading's capitals and
+% from its baseline to the capitals below; between two headings the larger of
+% the two stands. It may be less than a line's own leading, and \blank drops a
+% negative length, so it is set with \vskip. A head's strut is taller than any
+% letter, a lamed too, so the head's first line stands where the strut puts it.
+\newdimension\ksavheadbelow
+\newdimension\ksavheadundo
+\newdimension\ksavheadrise
+\newdimension\ksavheaddrop
+\newconditional\ksavafterhead
+\appendtoks\global\ksavafterhead\conditionalfalse\to\everypar
+\protected\def\ksavheading#1#2#3#4%
+  {\definefont[ksavheadfont:#1][SerifBold sa #2]%
+   \setuphead[#1]
+     [number=no,depthcorrection=no,style={\ksavheadstyle{#1}{#2}},
+      before={\ksavheadbefore{#1}{#2}{#3}},after={\ksavheadafter{#4}}]}
+\protected\def\ksavheadstyle#1#2%
+  {\getvalue{ksavheadfont:#1}%
+   \setupinterlinespace[line=\dimexpr\ksavcapheight+#2\ksavleading\relax,height=.72]}
+\protected\def\ksavheadbefore#1#2#3%
+  {\par
+   \begingroup
+     \ksavheadstyle{#1}{#2}%
+     \global\ksavheadrise\dimexpr\ksavcapheight-\strutht\relax
+     \global\ksavheaddrop\strutdp
+   \endgroup
+   \scratchdimen#3\bodyfontsize
+   \ifconditional\ksavafterhead
+     \ifdim\ksavheadbelow>\scratchdimen \scratchdimen\ksavheadbelow \fi
+     \advance\scratchdimen-\ksavheadundo
+   \orelse\ifdim\prevdepth>-\thousandpoint
+     \advance\scratchdimen-\prevdepth
+   \fi
+   \vskip\dimexpr\scratchdimen+\ksavheadrise-\parskip\relax
+   \prevdepth-\thousandpoint}
+\protected\def\ksavheadafter#1%
+  {\par
+   \global\ksavheadbelow#1\bodyfontsize
+   \global\ksavheadundo\dimexpr\ksavheadbelow-\ksavleading-\parskip\relax
+   \vskip\dimexpr\ksavheadundo-\ksavheaddrop\relax
+   \prevdepth\zeropoint
+   \global\ksavafterhead\conditionaltrue}
+
 % --- Marks ----------------------------------------------------------------
 \definehighlight[ksavhighlight][background=color,backgroundcolor=yellow]
 

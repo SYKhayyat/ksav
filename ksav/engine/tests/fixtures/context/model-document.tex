@@ -2,19 +2,18 @@
 \environment ksav-env
 \input ksav-fonts.tex
 \setuppapersize[A4][A4]
-\setuplayout[backspace=2.5cm,cutspace=2.5cm,topspace=2.5cm,bottomspace=2.5cm,width=middle,height=middle,header=0pt,headerdistance=0pt,footer=2em,footerdistance=0pt]
+\setuplayout[backspace=2.5cm,cutspace=2.5cm,topspace=2.5cm,bottomspace=1.3055cm,width=middle,height=middle,header=0pt,headerdistance=0pt,footer=0.4445cm,footerdistance=0.7500cm]
 \setuppagenumbering[location={footer,middle}]
 \mainlanguage[he]
 \setupdirections[bidi=global,method=three]
 \setupalign[r2l]
 \ksavfont{Frank Ruhl Hofshi}{12pt}
-\setupinterlinespace[line=21pt]
-\setupwhitespace[1.2em]
-\setuphead[section][number=no,style=\bfd]
-\setuphead[subsection][number=no,style=\bfc]
-\setuphead[subsubsection][number=no,style=\bfb]
-\setuphead[subsubsubsection][number=no,style=\bfa]
-\setuphead[subsubsubsubsection][number=no,style=\bf]
+\ksavmeasure{0.75}{1.2}{0}
+\ksavheading{section}{2.24}{1.68}{0.84}
+\ksavheading{subsection}{1.62}{1.32}{0.66}
+\ksavheading{subsubsection}{1.18}{1}{0.5}
+\ksavheading{subsubsubsection}{1.06}{0.9}{0.45}
+\ksavheading{subsubsubsubsection}{1}{0.8}{0.4}
 \ksavrighttoleftnotes
 \definenote[ksavnoteA]
 \setupnote[ksavnoteA][split=tolerant,interlinespace=ksavnote]

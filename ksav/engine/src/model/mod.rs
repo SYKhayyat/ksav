@@ -63,6 +63,7 @@ mod channels;
 pub mod context;
 pub mod latex;
 mod lower;
+pub mod register;
 pub mod typst;
 pub mod vocab;
 

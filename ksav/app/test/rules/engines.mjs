@@ -165,24 +165,7 @@ const RULES = [
   {
     name: "each heading level has its own size, above the body's",
     test: (m, ref, src) => {
-      // The size a level prints at is the size most of its headings print at:
-      // one key borrowed from a wrapped line or another level must not make a
-      // level look like it has two sizes (#461).
-      const tally = new Map();
-      for (const h of src.headings) {
-        const f = m.findHeading(h);
-        if (!f) continue;
-        if (!tally.has(h.level)) tally.set(h.level, new Map());
-        const bySize = tally.get(h.level);
-        bySize.set(f.size, (bySize.get(f.size) ?? 0) + 1);
-      }
-      const sizes = new Map();
-      for (const [level, bySize] of tally) {
-        let best = null,
-          count = -1;
-        for (const [size, n] of bySize) if (n > count || (n === count && size > best)) [best, count] = [size, n];
-        sizes.set(level, best);
-      }
+      const sizes = levelSizes(m, src);
       const levels = [...sizes.keys()].sort();
       const flat = levels.filter((l) => sizes.get(l) <= m.body + 0.1);
       const merged = levels.slice(1).filter((l, i) => sizes.get(l) >= sizes.get(levels[i]) - 0.1);
@@ -191,6 +174,25 @@ const RULES = [
         detail: `body ${m.body}pt; ` + levels.map((l) => `level ${l} ${sizes.get(l)}pt`).join(", "),
       };
     },
+  },
+  {
+    name: "each heading level is the size Typst sets it",
+    // The preview is Typst's, so the size a level was approved at is Typst's
+    // (#361): both TeX writers once took their classes' own sizes, and every
+    // level printed smaller than the page the writer had looked at.
+    test: (m, ref, src) => {
+      const mine = levelSizes(m, src),
+        typst = levelSizes(ref, src);
+      const off = [...typst].filter(([level, size]) => Math.abs((mine.get(level) ?? 0) - size) > 0.2);
+      return { ok: off.length === 0, detail: off.map(([level, size]) => `level ${level} ${mine.get(level)}pt; Typst ${size}pt`).join(", ") };
+    },
+  },
+  {
+    name: "the body's lines are as far apart as Typst's",
+    // Both TeX writers read Typst's leading, a gap between lines, as an
+    // addition to the type size, and set every line 4pt too far from the last:
+    // a fifth more pages, with every word right (#383, #356).
+    test: (m, ref) => ({ ok: Math.abs(m.pitch - ref.pitch) <= 0.3, detail: `${m.pitch}pt; Typst ${ref.pitch}pt` }),
   },
   {
     name: "every note is printed",
@@ -267,6 +269,30 @@ const RULES = [
     },
   },
 ];
+
+/**
+ * The size each heading level prints at: the size most of its headings print
+ * at, since one key borrowed from a wrapped line or another level must not make
+ * a level look like it has two sizes (#461).
+ */
+function levelSizes(m, src) {
+  const tally = new Map();
+  for (const h of src.headings) {
+    const f = m.findHeading(h);
+    if (!f) continue;
+    if (!tally.has(h.level)) tally.set(h.level, new Map());
+    const bySize = tally.get(h.level);
+    bySize.set(f.size, (bySize.get(f.size) ?? 0) + 1);
+  }
+  const sizes = new Map();
+  for (const [level, bySize] of tally) {
+    let best = null,
+      count = -1;
+    for (const [size, n] of bySize) if (n > count || (n === count && size > best)) [best, count] = [size, n];
+    sizes.set(level, best);
+  }
+  return sizes;
+}
 
 // ---- the source ---------------------------------------------------------
 
@@ -414,22 +440,24 @@ function onPath(bin) {
 }
 
 /**
- * The TeX engines keep their work under `$TMPDIR/ksav-tex/<engine>-<hash>`,
- * beside format caches that take minutes to make. One `TMPDIR` kept between
- * runs keeps the caches warm, and the build that has just run is the one whose
- * log is newest. (The folders are left to the engine to make: it makes
+ * The TeX engines keep their work under `$XDG_CACHE_HOME/ksav/tex/<engine>-<hash>`
+ * (`tex::cache_dir`), beside format caches that take minutes to make. One cache
+ * folder kept between runs keeps the caches warm, and the build that has just
+ * run is the one whose log is newest. (The folders are left to the engine to make: it makes
  * ConTeXt's file database only when it makes the folder.)
  */
 const SHARED = path.join(tmpdir(), "ksav-rules-tex");
 function newestLog(engine) {
-  const root = path.join(SHARED, "ksav-tex");
-  if (!existsSync(root)) return "";
+  const root = path.join(SHARED, "ksav", "tex");
   const logs = readdirSync(root)
     .filter((d) => d.startsWith(`${engine}-`))
     .map((d) => path.join(root, d, "document.log"))
     .filter((f) => existsSync(f))
     .sort((x, y) => statSync(y).mtimeMs - statSync(x).mtimeMs);
-  return logs.length ? readFileSync(logs[0], "utf8") : "";
+  // No log is not a clean log: when the cache moved (#292) this answered "" and
+  // the glyph rule passed every ConTeXt build unread (#470).
+  if (!logs.length) throw new Error(`no ${engine} log under ${root}: tex::cache_dir and this rule disagree about where TeX works`);
+  return readFileSync(logs[0], "utf8");
 }
 
 /** Characters a ConTeXt log says its fonts lack, format controls left out. */
@@ -450,7 +478,7 @@ function measure(bin, ksavFile, engine, work, src) {
   mkdirSync(tmp, { recursive: true });
   const done = spawnSync(bin, [ksavFile, out, "--engine", engine.id], {
     encoding: "utf8",
-    env: { ...process.env, TMPDIR: tmp },
+    env: { ...process.env, TMPDIR: tmp, ...(engine.tex ? { XDG_CACHE_HOME: SHARED } : {}) },
     timeout: 20 * 60_000,
   });
   const pdf = path.join(out, path.basename(ksavFile, ".ksav") + ".pdf");
@@ -643,6 +671,7 @@ function summarise(pages, missing, src) {
     notdef,
     logMissing: missing,
     body,
+    pitch: pitchOf(pageLinesCache, body),
     raw,
     findHeading,
     // Each page's line-local readings too (#353): Typst lays a nested note's
@@ -662,6 +691,18 @@ function summarise(pages, missing, src) {
     /** The 1-based pages with no letter on them: blank, or a page number alone. */
     empty: pages.flatMap((runs, i) => (runs.some((r) => /[א-תA-Za-z]/.test(r.text)) ? [] : [i + 1])),
   };
+}
+
+/** The commonest distance from one line at the body's size to the next, in pt. */
+function pitchOf(pages, body) {
+  const gaps = new Map();
+  for (const lines of pages)
+    lines.slice(1).forEach((l, i) => {
+      if (Math.abs(l.size - body) > 0.1 || Math.abs(lines[i].size - body) > 0.1) return;
+      const gap = Math.round((lines[i].y - l.y) * 5) / 5;
+      gaps.set(gap, (gaps.get(gap) ?? 0) + 1);
+    });
+  return [...gaps].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0;
 }
 
 const occurrences = (hay, key) => {

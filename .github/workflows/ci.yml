@@ -71,6 +71,11 @@ on:
   schedule:
     - cron: "17 2 * * *"
 
+# Nothing here writes to the repository, so the token every step is handed can
+# only read it (#301).
+permissions:
+  contents: read
+
 concurrency:
   # A new push supersedes the run in flight for the same branch. There is no
   # value in finishing a check of code that has already been replaced.
@@ -84,7 +89,7 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
       # A stacked PR is checked on a merge with its parent branch, not with main,
@@ -96,7 +101,7 @@ jobs:
         run: |
           git fetch --no-tags origin main
           git merge --no-edit origin/main
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -139,8 +144,8 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@1.97.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@da2b554c362a8fbda0a607a8a294b84449b1f5a4 # 1.97.1
         with:
           components: clippy, rustfmt
           # `engine-wasm` asks the compiler for the browser target (#172), and a
@@ -150,7 +155,7 @@ jobs:
           targets: wasm32-unknown-unknown
       # The workspace builds the whole Typst compiler, which is not a quick
       # compile from cold.
-      - uses: swatinem/rust-cache@v2
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: "./ksav/engine -> target"
           # Keep the build even when the run goes red.
@@ -161,7 +166,7 @@ jobs:
           # for it again from scratch. Nothing about a red test makes the object
           # files wrong.
           cache-on-failure: true
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: .nvmrc
 
@@ -208,16 +213,16 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@1.97.1
-      - uses: swatinem/rust-cache@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@da2b554c362a8fbda0a607a8a294b84449b1f5a4 # 1.97.1
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: "./ksav/engine -> target"
           cache-on-failure: true
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: .nvmrc
-      - uses: cachix/install-nix-action@v31
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
       - name: TeX Live
         run: |
           nix build .#texlive --out-link "$RUNNER_TEMP/texlive"
@@ -253,11 +258,11 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@1.97.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@da2b554c362a8fbda0a607a8a294b84449b1f5a4 # 1.97.1
         with:
           components: rustfmt
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: .nvmrc
       # All three Rust trees. `prototypes/flutter-app/rust` is deliberately
@@ -302,8 +307,8 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@1.97.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@da2b554c362a8fbda0a607a8a294b84449b1f5a4 # 1.97.1
         with:
           # Both, because `engine` names a group *and* a tree and the union
           # runs — so this selects `cargo fmt` along with the tests. Written
@@ -311,11 +316,11 @@ jobs:
           # before a runner ever saw it.
           components: clippy, rustfmt
           targets: wasm32-unknown-unknown
-      - uses: swatinem/rust-cache@v2
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: "./ksav/engine -> target"
           cache-on-failure: true
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: .nvmrc
       # The same command and the same reason as the Linux engine job: forty test
@@ -353,19 +358,19 @@ jobs:
     # guess that turns a slow job into a red one.
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@1.97.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@da2b554c362a8fbda0a607a8a294b84449b1f5a4 # 1.97.1
         with:
           # Same pair as macOS, and for the same reason: `engine` names a group
           # *and* a tree, the union runs, and the formatting and lint checks are
           # part of it.
           components: clippy, rustfmt
           targets: wasm32-unknown-unknown
-      - uses: swatinem/rust-cache@v2
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: "./ksav/engine -> target"
           cache-on-failure: true
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: .nvmrc
       # `git` is preinstalled on the Windows runner image and `git.rs` shells out
@@ -384,7 +389,7 @@ jobs:
   wasm:
     name: browser engine (${{ matrix.half }})
     runs-on: ubuntu-22.04
-    timeout-minutes: 45
+    timeout-minutes: 75
     # Two halves of the browser gate, each on its own runner. One job ran them
     # all and outgrew its 45 minutes (run 49426276512 was killed mid-explore
     # with ~36 minutes of browser checks behind it), so the longest rules are a
@@ -395,7 +400,7 @@ jobs:
       matrix:
         half: [browser, browser-slow]
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
       # Same as the editor job (#327): the full suite and its assertion-count
@@ -406,16 +411,16 @@ jobs:
         run: |
           git fetch --no-tags origin main
           git merge --no-edit origin/main
-      - uses: dtolnay/rust-toolchain@1.97.1
+      - uses: dtolnay/rust-toolchain@da2b554c362a8fbda0a607a8a294b84449b1f5a4 # 1.97.1
         with:
           targets: wasm32-unknown-unknown
-      - uses: swatinem/rust-cache@v2
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: |
             ./ksav/wasm -> target
             ./ksav/engine -> target
           cache-on-failure: true
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -538,14 +543,14 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: ksav/app/package-lock.json
-      - uses: dtolnay/rust-toolchain@1.97.1
-      - uses: swatinem/rust-cache@v2
+      - uses: dtolnay/rust-toolchain@da2b554c362a8fbda0a607a8a294b84449b1f5a4 # 1.97.1
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: "./ksav/engine -> target"
           # Keep the build even when the run goes red.
@@ -581,9 +586,9 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@1.97.1
-      - uses: swatinem/rust-cache@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: dtolnay/rust-toolchain@da2b554c362a8fbda0a607a8a294b84449b1f5a4 # 1.97.1
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: "./ksav/engine -> target"
           # Keep the build even when the run goes red.
@@ -608,7 +613,7 @@ jobs:
       # For the packaging step at the end of this job. Declared rather than
       # taken from whatever the runner image ships, for the same reason the
       # rustup components are.
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: .nvmrc
 
@@ -700,7 +705,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Install Emacs
         run: |
           sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 update
@@ -787,7 +792,7 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       # libappindicator3-dev and libayatana-appindicator3-dev CONFLICT: the
       # ayatana package Replaces: the old one, so asking for both makes apt exit
       # 100 and the job never reaches a compiler. Tauri v2 wants ayatana; install
@@ -803,14 +808,14 @@ jobs:
       # Both components named, because this job's checks now need both and the
       # runner image happening to carry them is not a declaration. `clippy` ran
       # here for weeks on nothing but that luck.
-      - uses: dtolnay/rust-toolchain@1.97.1
+      - uses: dtolnay/rust-toolchain@da2b554c362a8fbda0a607a8a294b84449b1f5a4 # 1.97.1
         with:
           components: clippy, rustfmt
-      - uses: swatinem/rust-cache@v2
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: "./ksav/app/src-tauri -> target"
           cache-on-failure: true
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: .nvmrc
           cache: npm

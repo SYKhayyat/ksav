@@ -52,15 +52,12 @@ pub const MIRROR: &str =
 
 /// The sha512 of `install-tl-unx.tar.gz` in that frozen release, lowercase hex.
 ///
-/// **Still to be filled.** This pin was built without network access, so the
-/// digest could not be established from the release itself and is not invented
-/// here; until it is filled the install refuses before downloading, naming the
-/// file. See [`TL_RELEASE`] for how to take it.
-pub const ARCHIVE_SHA512_UNX: &str = "";
+/// Taken from the frozen release's own `install-tl-unx.tar.gz`, and equal to
+/// the `.sha512` the mirror publishes beside it.
+pub const ARCHIVE_SHA512_UNX: &str = "a307d7d11bcbd1f054ad0b0d476f7f12bc1a40d07445020edef8713b44453831d18a2f1722c3d2b0ea2e4fe6c06183a79d1c4049495113f412a9f5a570a8614d";
 
-/// The sha512 of `install-tl.zip` in the same release, lowercase hex. Still to
-/// be filled, as above.
-pub const ARCHIVE_SHA512_WINDOWS: &str = "";
+/// The sha512 of `install-tl.zip` in the same release, lowercase hex.
+pub const ARCHIVE_SHA512_WINDOWS: &str = "4571b00c2ca493b594097355735eb20a07c7ca52871515419ecef4951a59e4d4d24318edd92ccb917a6dc8883366d8930183c8d3173e23d3bd33fdf2a8ca8964";
 
 /// The pinned digest of the installer archive for this platform.
 #[must_use]

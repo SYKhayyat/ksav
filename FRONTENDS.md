@@ -94,6 +94,13 @@ one view. There is only one kind of placement: the "comments rail" is a narrow
 box beside the body with the `aligned` link. Every box can be split, dragged,
 swapped, closed and saved, and can be changed to show any other view.
 
+**Why the split tree is kept.** #314 asked whether the general tree is worth its
+size against three fixed layouts. It is: the Emacs-like window model — many
+windows onto one buffer, each with its own point, scroll and mode — is the
+stated user want (#138), and split, move and swap are that model rather than
+extra generality bolted onto three arrangements. The three fixed layouts are
+the derived default and named layouts of §3, built from the same tree.
+
 **Each box has a header: a mode line.** It shows `scope · mode · link →
 leader`, and each part is clickable to change it. The **open-box** command is
 Emacs's `switch-to-buffer`: a picker of scopes (recent, the document's series,

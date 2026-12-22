@@ -30,6 +30,9 @@ import {
   CLAIMS,
   LOGS,
   RUNTIME,
+  FLOORS,
+  claimNumber,
+  claimHolds,
   NOUNS,
   numericClaimsIn,
   markedClaimsIn,
@@ -91,10 +94,32 @@ export async function run() {
         `${factName} is a fact something measures`,
         typeof n === "number" && Number.isFinite(n) && n > 0,
       );
-      const want = text(n);
+      const at = claimNumber(factName, n);
+      ok(`${factName} still reaches the floor ${at}`, claimHolds(factName, at, n));
+      const want = text(at);
       const body = readFileSync(path.join(ROOT, file), "utf8");
       ok(`${file} says "${want}"`, says(body, want));
     }
+
+    // #427: a test count is a floor. Passing it stays green (adding a test is
+    // not a documentation failure that only CI's browser job can see), while
+    // dropping below it is red.
+    ok(
+      "a test count floor holds when the suite grows past it",
+      claimHolds("appAssertions", FLOORS.appAssertions, FLOORS.appAssertions + 1),
+    );
+    ok(
+      "…and goes red when the suite falls below it",
+      !claimHolds("appAssertions", FLOORS.appAssertions, FLOORS.appAssertions - 1),
+    );
+    ok(
+      "an exact count still demands equality",
+      claimHolds("commands", 124, 124) && !claimHolds("commands", 124, 125),
+    );
+    ok(
+      "the README spells the test counts as floors",
+      /^more than /.test(CLAIMS.find(([, f]) => f === "engineTests")[2](FLOORS.engineTests)),
+    );
 
     // And a claim is found across a line break, because the pages this sweep
     // reads are wrapped at eighty columns and a paragraph gets rewritten. A
@@ -116,7 +141,7 @@ export async function run() {
   {
     const declared = new Set();
     for (const [file, factName, text] of CLAIMS) {
-      const n = RUNTIME.includes(factName) ? null : F[factName];
+      const n = RUNTIME.includes(factName) ? null : claimNumber(factName, F[factName]);
       declared.add(`${file}::${factName}::${n}`);
     }
     const stray = [];
@@ -295,7 +320,7 @@ export async function run() {
         // widening as the sweep above and for the same reason.
         c.facts.some((f) => RUNTIME.includes(f))
           ? true
-          : !c.facts.some((f) => c.number === F[f]),
+          : !c.facts.some((f) => claimHolds(f, c.number, F[f])),
       );
 
     const idle = [];

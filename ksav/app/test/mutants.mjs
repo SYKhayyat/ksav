@@ -95,6 +95,13 @@ if (process.argv.includes("--apart") && !process.env.KSAV_MUTANT_APART) {
  */
 const MUTANTS = [
   {
+    id: "documentation-floor-above-the-tree",
+    fence: "documentation",
+    why: "a test count in the README is raised past what the tree measures, and the count floor fence does not go red",
+    run: ["node", "test/run.mjs", "documentation"],
+    steps: [{ replace: "../README.md", from: "more than 100 binaries", to: "more than 200 binaries" }],
+  },
+  {
     id: "writer-note-typed-collapses",
     fence: "writer",
     why: "a note typed by hand in the writer collapses as its brackets close, and the words meant for it land outside it",

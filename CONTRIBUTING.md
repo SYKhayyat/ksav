@@ -326,6 +326,14 @@ professional English, a real subject line, and the body doing the work.
 
 If you wrote a fence, say what mutation you used to prove it fails.
 
+### When an issue closes
+
+An issue closes only when the **claim in its title** is false on `main`. A
+partial fix either leaves it open, or closes it with a linked follow-up issue
+that holds the remainder. A commit whose own message says "partly" or "part of"
+does not carry `fixes` or `closes`, and review refuses one that does. A closed
+issue is how the next audit decides not to look.
+
 ### Before you push
 
 ```sh

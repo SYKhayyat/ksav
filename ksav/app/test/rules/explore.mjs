@@ -168,6 +168,14 @@ const TO_TOP = async () => {
     // A pane that was hidden draws its lines only once CodeMirror has measured it.
     await new Promise((r) => setTimeout(r, 300));
   }
+  // Folds are not restored by a reload either, so both looks are taken unfolded.
+  // Only drawn chips can be clicked: again until none is left.
+  for (let i = 0; i < 50; i++) {
+    const chips = [...document.querySelectorAll(".cm-content .cm-foldPlaceholder")];
+    if (!chips.length) break;
+    for (const c of chips) if (c.isConnected) c.click();
+    await frames();
+  }
   // Set again until it stays: on a long document CodeMirror's next measure can
   // put a pane back where its anchor was.
   const panes = [...document.querySelectorAll("[data-pane] .cm-scroller")];

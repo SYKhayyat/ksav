@@ -51,6 +51,8 @@ pub mod layout;
 /// The document model: what the writer did, with no renderer in it — the seam a
 /// second output backend attaches to (#184).
 pub mod model;
+/// Smart navigation: free-form references to a place in any sefer (#66).
+pub mod nav;
 /// A body's shape, judged before it is laid out — the bracket ceilings `#213`
 /// measured, and the sentences a document past them is refused with.
 pub mod shape;

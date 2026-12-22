@@ -271,6 +271,10 @@ pub const UNKNOWN_ORDER: u32 = 9000;
 /// were being deleted), and its geresh arm was missing `U+2018`, so a name
 /// pasted from a word processor with a left curly quote folded differently from
 /// the same name with a right one. Both are `girsa-hebrew`'s answer now.
+// The smart-navigation parser reads this catalogue; it is re-exported here so
+// both spellings of the module path find it (#66).
+pub use crate::nav::{parse, parse_query, Daf, Nav, NavQuery, RAMBAM};
+
 pub fn fold(name: &str) -> String {
     let mut out = String::with_capacity(name.len());
     let mut last_space = true; // leading space is already "collapsed"

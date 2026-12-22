@@ -1,0 +1,635 @@
+//! Smart navigation: type what you mean, get the place it names (#66).
+//!
+//! One parser for every sefer on the shelf. It reads a free-form reference in
+//! Hebrew or in a transliteration anyone might type — `ברכות ב א`,
+//! `berachos 2a`, `brachos 2a`, `mishnayos peah 1:2`,
+//! `rambam hilchos teshuva 3:4`, `shulchan aruch orech chaim 1:1`,
+//! `yeshayahu 40:1` — and answers with the sefer's canonical Hebrew name and
+//! the address in that sefer's own scheme.
+//!
+//! The names come from [`crate::sefarim`], the same catalogue the source index
+//! uses, so a citation typed here and a citation printed there agree. The
+//! transliteration match is a consonant skeleton rather than an alias list:
+//! Ashkenazi and Sephardi spellings differ mostly in vowels and in which
+//! letter carries the same consonant (`berachos`/`brachos`/`ברכות` all fold to
+//! the same skeleton), and a list of spellings only contains the ones somebody
+//! remembered to add.
+
+use crate::sefarim::{self, Kind};
+
+/// A daf and its amud: `2a`, `2b`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Daf(pub u32, pub char);
+
+/// A place a smart-navigation query names.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Nav {
+    /// A Bavli daf in a named masechet.
+    Daf(&'static str, Daf),
+    /// A daf with no masechet named: the writer still has to say which.
+    AmbiguousDaf(Daf),
+    /// Mishnah: masechet, perek, mishnah.
+    PerekMishnah(&'static str, u32, u32),
+    /// Rambam: sefer, halachot section, perek, halacha.
+    Halacha(&'static str, &'static str, u32, u32),
+    /// Shulchan Aruch: section, siman, se'if.
+    Siman(&'static str, u32, u32),
+    /// Tanach: sefer, perek, passuk.
+    PerekPassuk(&'static str, u32, u32),
+    /// A whole masechet or sefer, with no address inside it.
+    Masechet(&'static str),
+    /// Text the parser could not read as a place.
+    Unknown(String),
+}
+
+/// A parsed query, including the two list forms the writer can type.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NavQuery {
+    One(Nav),
+    /// `berachos 2a, shabbos 3b` — each becomes its own block.
+    Blocks(Vec<Nav>),
+    /// `(berachos 2a, shabbos 3b)` — one combined source-sheet block.
+    Combined(Vec<Nav>),
+}
+
+/// The canonical name a Rambam citation prints.
+pub const RAMBAM: &str = "רמב\"ם";
+
+/// Rambam's halachot sections, by the name the citation prints and the
+/// spellings people type. The skeleton matcher handles most Ashkenazi and
+/// Sephardi variation; these are the names whose abbreviation or history is
+/// not recoverable from consonants alone.
+const HALACHOT: &[(&str, &[&str])] = &[
+    ("הלכות יסודי התורה", &["yesodei hatorah", "יסודי התורה"]),
+    ("הלכות דעות", &["deot", "deios", "דעות"]),
+    ("הלכות תלמוד תורה", &["talmud torah", "תלמוד תורה"]),
+    ("הלכות עבודת כוכבים", &["avodah zarah", "avodas kochavim", "עבודה זרה"]),
+    ("הלכות תשובה", &["teshuva", "teshuvah", "תשובה"]),
+    ("הלכות קריאת שמע", &["krias shema", "kriat shema", "shema", "קריאת שמע"]),
+    ("הלכות תפילה", &["tefillah", "tefila", "תפילה"]),
+    ("הלכות תפילין ומזוזה וספר תורה", &["tefillin", "tefilin", "מזוזה", "תפילין"]),
+    ("הלכות ציצית", &["tzitzis", "tzitzit", "ציצית"]),
+    ("הלכות ברכות", &["berachos", "brachos", "berachot", "ברכות"]),
+    ("הלכות מילה", &["milah", "mila", "מילה"]),
+    ("הלכות שבת", &["shabbos", "shabbat", "שבת"]),
+    ("הלכות עירובין", &["eruvin", "eiruvin", "עירובין"]),
+    ("הלכות פסחים", &["pesachim", "פסחים"]),
+    ("הלכות יומא", &["yoma", "יומא"]),
+    ("הלכות סוכה", &["sukkah", "sukah", "סוכה"]),
+    ("הלכות ביצה", &["beitzah", "beitsah", "ביצה"]),
+    ("הלכות ראש השנה", &["rosh hashana", "rosh hashonah", "ראש השנה"]),
+    ("הלכות תענית", &["taanis", "taanit", "תענית"]),
+    ("הלכות מגילה וחנוכה", &["megillah", "chanukah", "megillah vechanukah", "מגילה"]),
+    ("הלכות מועד קטן", &["moed katan", "moed koton", "מועד קטן"]),
+    ("הלכות חגיגה", &["chagigah", "chagiga", "חגיגה"]),
+    ("הלכות יבמות", &["yevamos", "yevamot", "יבמות"]),
+    ("הלכות נערות", &["nearos", "נערות"]),
+    ("הלכות אישות", &["ishus", "אישות"]),
+    ("הלכות גירושין", &["gerushin", "גירושין"]),
+    ("הלכות יבום וחליצה", &["yibum", "chalitzah", "יבום"]),
+    ("הלכות סוטה", &["sotah", "sota", "סוטה"]),
+    ("הלכות איסורי ביאה", &["issurei biah", "איסורי ביאה"]),
+    ("הלכות מאכלות אסורות", &["maachalos asuros", "מאכלות אסורות"]),
+    ("הלכות שחיטה", &["shechitah", "shechita", "שחיטה"]),
+    ("הלכות סנהדרין", &["sanhedrin", "סנהדרין"]),
+    ("הלכות עדות", &["edus", "eidus", "עדות"]),
+    ("הלכות ממרים", &["mamrim", "ממרים"]),
+    ("הלכות אבל", &["aveilus", "avelus", "אבל"]),
+    ("הלכות מלכים", &["melachim", "מלכים"]),
+    ("הלכות עבדים", &["avadim", "עבדים"]),
+    ("הלכות כלים", &["keilim", "כלים"]),
+    ("הלכות בית הבחירה", &["beis habechirah", "בית הבחירה"]),
+    ("הלכות כלי המקדש", &["klei hamikdash", "כלי המקדש"]),
+    ("הלכות מעשה הקרבנות", &["maaseh hakorbanos", "מעשה הקרבנות"]),
+    ("הלכות תמידין ומוספין", &["tamidin umusafin", "תמידין ומוספין"]),
+    ("הלכות קרבנות", &["korbanos", "קרבנות"]),
+    ("הלכות טומאת מת", &["tumas mes", "טומאת מת"]),
+    ("הלכות פרה אדומה", &["parah adumah", "פרה אדומה"]),
+    ("הלכות מקוואות", &["mikvaos", "מקוואות"]),
+    ("הלכות מטמאי משכב ומושב", &["מטמאי משכב"]),
+    ("הלכות שאר אבות הטומאות", &["שאר אבות הטומאות"]),
+    ("הלכות טומאת אוכלים", &["טומאת אוכלים"]),
+];
+
+/// The sections of Shulchan Aruch, with the names people actually type.
+const SHULCHAN_SECTIONS: &[(&str, &[&str])] = &[
+    ("אורח חיים", &["orech chaim", "orach chaim", "אורח חיים", "או\"ח"]),
+    ("יורה דעה", &["yoreh deah", "yoreh dea", "יורה דעה", "יו\"ד"]),
+    ("אבן העזר", &["even haezer", "even hoezer", "אבן העזר", "אה\"ע"]),
+    ("חושן משפט", &["chosen mishpat", "choshen mishpat", "חושן משפט", "חו\"מ"]),
+];
+
+/// Read one reference. A query with several places is [`parse_query`]; this
+/// reads the one a writer typed, and `Nav::AmbiguousDaf` when only a daf was
+/// given.
+#[must_use]
+pub fn parse(input: &str) -> Nav {
+    let words = words_of(input);
+    if words.is_empty() {
+        return Nav::Unknown(input.trim().to_string());
+    }
+    parse_words(&words).unwrap_or_else(|| Nav::Unknown(input.trim().to_string()))
+}
+
+/// Read a query that may be a list or a parenthesised combined list.
+#[must_use]
+pub fn parse_query(input: &str) -> NavQuery {
+    let text = input.trim();
+    let (combined, inner) = if text.starts_with('(') && text.ends_with(')') && text.len() >= 2 {
+        (true, &text[1..text.len() - 1])
+    } else {
+        (false, text)
+    };
+    let pieces = split_commas(inner);
+    if pieces.len() <= 1 {
+        return NavQuery::One(parse(inner));
+    }
+    let refs: Vec<Nav> = pieces.iter().map(|p| parse(p)).collect();
+    if combined {
+        NavQuery::Combined(refs)
+    } else {
+        NavQuery::Blocks(refs)
+    }
+}
+
+fn parse_words(words: &[String]) -> Option<Nav> {
+    if words.len() == 1 {
+        if let Some(d) = parse_daf_word(&words[0]) {
+            return Some(Nav::AmbiguousDaf(d));
+        }
+    }
+    let lower: Vec<String> = words.iter().map(|w| fold_word(w)).collect();
+    let first = lower.first()?.as_str();
+
+    if let Some(skip) = rambam_prefix(&lower) {
+        let mut i = skip;
+        if i < words.len() && is_hilchos(&lower[i]) {
+            i += 1;
+        }
+        let rest = &words[i..];
+        let (n, halacha) = lookup_in(HALACHOT, rest)?;
+        let rest = &rest[n..];
+        if rest.is_empty() {
+            return Some(Nav::Halacha(RAMBAM, halacha, 0, 0));
+        }
+        let (perek, halacha_no) = colon_pair(rest)?;
+        return Some(Nav::Halacha(RAMBAM, halacha, perek, halacha_no));
+    }
+
+    if is_mishnah_prefix(first) {
+        let rest = &words[1..];
+        let (n, sefer) = lookup_sefer_words(rest)?;
+        let rest = &rest[n..];
+        if rest.is_empty() {
+            return Some(Nav::PerekMishnah(sefer.canonical, 0, 0));
+        }
+        let (perek, mishnah) = colon_pair(rest)?;
+        return Some(Nav::PerekMishnah(sefer.canonical, perek, mishnah));
+    }
+
+    if let Some(skip) = shulchan_prefix(&lower) {
+        let rest = &words[skip..];
+        let (n, section) = lookup_in(SHULCHAN_SECTIONS, rest)?;
+        let rest = &rest[n..];
+        if rest.is_empty() {
+            return Some(Nav::Siman(section, 0, 0));
+        }
+        let (siman, seif) = colon_pair(rest)?;
+        return Some(Nav::Siman(section, siman, seif));
+    }
+
+    if let Some(skip) = gemara_prefix(first) {
+        let rest = &words[skip..];
+        if rest.is_empty() {
+            return None;
+        }
+        if rest.len() == 1 {
+            return parse_daf_word(&rest[0]).map(Nav::AmbiguousDaf);
+        }
+    }
+
+    let (n, sefer) = lookup_sefer_words(words)?;
+    let rest = &words[n..];
+    if rest.is_empty() {
+        return Some(Nav::Masechet(sefer.canonical));
+    }
+    let rest = if is_daf_word(&fold_word(&rest[0])) {
+        &rest[1..]
+    } else {
+        rest
+    };
+    if rest.is_empty() {
+        return None;
+    }
+    if let Some(d) = parse_daf(rest) {
+        return Some(Nav::Daf(sefer.canonical, d));
+    }
+    if let Some((one, two)) = colon_pair(rest) {
+        return Some(match sefer.kind {
+            Kind::Tanach => Nav::PerekPassuk(sefer.canonical, one, two),
+            Kind::Poskim => Nav::Siman(sefer.canonical, one, two),
+            Kind::Mishnah => Nav::PerekMishnah(sefer.canonical, one, two),
+            _ => return None,
+        });
+    }
+    None
+}
+
+fn words_of(input: &str) -> Vec<String> {
+    input
+        .split_whitespace()
+        .map(|w| w.trim_matches(|c: char| matches!(c, ',' | '(' | ')' | '[' | ']')))
+        .filter(|w| !w.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
+fn split_commas(input: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    for (i, c) in input.char_indices() {
+        if c == ',' {
+            let piece = input[start..i].trim();
+            if !piece.is_empty() {
+                out.push(piece.to_string());
+            }
+            start = i + c.len_utf8();
+        }
+    }
+    let last = input[start..].trim();
+    if !last.is_empty() {
+        out.push(last.to_string());
+    }
+    out
+}
+
+fn fold_word(word: &str) -> String {
+    sefarim::fold(word).to_lowercase()
+}
+
+fn is_mishnah_prefix(first: &str) -> bool {
+    let plain = first.replace([' ', '"', '\''], "");
+    plain.starts_with("mishn")
+        || plain.starts_with("משנה")
+        || plain.starts_with("משניות")
+        || plain.starts_with("מסכת")
+        || plain == "masechet"
+        || plain == "maseches"
+}
+
+fn gemara_prefix(first: &str) -> Option<usize> {
+    match first {
+        "gemara" | "גמרא" | "גמ׳" | "bavli" | "בבלי" | "talmud" | "תלמוד" => Some(1),
+        _ => None,
+    }
+}
+
+fn is_daf_word(first: &str) -> bool {
+    matches!(first, "daf" | "page" | "עמוד" | "דף")
+}
+
+fn rambam_prefix(lower: &[String]) -> Option<usize> {
+    let first = &lower[0];
+    let folded = first.replace(['"', '\''], "");
+    if matches!(folded.as_str(), "רמבם" | "רמבא" | "רמב" | "rambam" | "rambom") {
+        return Some(1);
+    }
+    if matches!(folded.as_str(), "mishnehtorah" | "mishnetorah" | "משנהתורה") {
+        return Some(1);
+    }
+    if matches!(folded.as_str(), "mishneh" | "mishne" | "משנה") && lower.len() > 1 {
+        if matches!(lower[1].as_str(), "torah" | "toyre" | "תורה") {
+            return Some(2);
+        }
+    }
+    None
+}
+
+fn is_hilchos(word: &str) -> bool {
+    let plain = word.replace(['"', '\''], "");
+    plain == "הלכות"
+        || plain == "הלכה"
+        || word.starts_with("hilch")
+        || word.starts_with("halach")
+        || skeleton(word) == skeleton("הלכות")
+}
+
+fn shulchan_prefix(lower: &[String]) -> Option<usize> {
+    let first = lower[0].replace(['"', '\''], "");
+    if matches!(
+        first.as_str(),
+        "shulchan" | "shulchon" | "שולחן" | "sulchan" | "sulchon"
+    ) {
+        if lower.len() > 1
+            && matches!(
+                lower[1].as_str(),
+                "aruch" | "oruch" | "ערוך" | "arukh" | "orech"
+            )
+        {
+            return Some(2);
+        }
+        return Some(1);
+    }
+    if matches!(
+        first.as_str(),
+        "shulchanaruch" | "shulchanoruch" | "שולחןערוך" | "sa" | "s.a"
+    ) {
+        return Some(1);
+    }
+    None
+}
+
+fn lookup_in(
+    table: &'static [(&'static str, &'static [&'static str])],
+    words: &[String],
+) -> Option<(usize, &'static str)> {
+    for len in (1..=words.len().min(5)).rev() {
+        let joined = words[..len].join(" ");
+        if joined.chars().any(|c| c.is_ascii_digit() || c == ':') {
+            continue;
+        }
+        let want = sefarim::fold(&joined).to_lowercase();
+        for (canonical, aliases) in table {
+            if sefarim::fold(canonical).to_lowercase() == want
+                || aliases.iter().any(|a| {
+                    sefarim::fold(a).to_lowercase() == want
+                        || skeleton(a) == skeleton(&joined)
+                })
+            {
+                return Some((len, canonical));
+            }
+        }
+        let sk = skeleton(&joined);
+        if !sk.is_empty() {
+            if let Some((canonical, _)) = table
+                .iter()
+                .find(|(canonical, _)| skeleton(canonical) == sk)
+            {
+                return Some((len, canonical));
+            }
+        }
+    }
+    None
+}
+
+fn lookup_sefer_words(words: &[String]) -> Option<(usize, &'static sefarim::Sefer)> {
+    for len in (1..=words.len().min(4)).rev() {
+        // A second word of one letter is a daf or an amud (`ברכות ב א`), not
+        // part of a multi-word sefer name.
+        if len > 1 && words[..len].iter().any(|w| w.chars().count() < 2) {
+            continue;
+        }
+        let joined = words[..len].join(" ");
+        if joined.chars().any(|c| c.is_ascii_digit() || c == ':') {
+            continue;
+        }
+        if let Some(sefer) = sefarim::lookup(&joined) {
+            return Some((len, sefer));
+        }
+        if let Some(sefer) = fuzzy_sefer(&joined) {
+            return Some((len, sefer));
+        }
+    }
+    None
+}
+
+fn fuzzy_sefer(written: &str) -> Option<&'static sefarim::Sefer> {
+    let want = skeleton(written);
+    if want.is_empty() {
+        return None;
+    }
+    let mut best: Option<(usize, &'static sefarim::Sefer)> = None;
+    for sefer in sefarim::SEFARIM {
+        let have = skeleton(sefer.canonical);
+        let d = distance(&want, &have);
+        let longest = have.chars().count().max(want.chars().count());
+        let allowed = if longest <= 2 {
+            0
+        } else if longest <= 4 {
+            1
+        } else {
+            2
+        };
+        if d <= allowed && best.is_none_or(|(bd, _)| d < bd) {
+            best = Some((d, sefer));
+            if d == 0 {
+                break;
+            }
+        }
+    }
+    best.map(|(_, s)| s)
+}
+
+fn distance(a: &str, b: &str) -> usize {
+    let a: Vec<char> = a.chars().collect();
+    let b: Vec<char> = b.chars().collect();
+    let mut prev: Vec<usize> = (0..=b.len()).collect();
+    let mut cur = vec![0; b.len() + 1];
+    for (i, ca) in a.iter().enumerate() {
+        cur[0] = i + 1;
+        for (j, cb) in b.iter().enumerate() {
+            let cost = usize::from(ca != cb);
+            cur[j + 1] = (prev[j] + cost).min(prev[j + 1] + 1).min(cur[j] + 1);
+        }
+        std::mem::swap(&mut prev, &mut cur);
+    }
+    prev[b.len()]
+}
+
+/// A consonant skeleton for a sefer name, Hebrew or Latin. Vowels and the
+/// letters that only carry them fall out, and the consonants that Hebrew
+/// spells two ways and English two other ways fold together, so that
+/// `berachos`, `brachos` and `ברכות` are one name.
+fn skeleton(text: &str) -> String {
+    let lower: String = text.chars().flat_map(char::to_lowercase).collect();
+    let mut out = String::new();
+    let mut chars = lower.chars().peekable();
+    while let Some(c) = chars.next() {
+        if is_hebrew_mark(c) {
+            continue;
+        }
+        let hebrew = match c {
+            'א' | 'ו' | 'ע' => Some(""),
+            'ה' => Some("H"),
+            'י' => Some("Y"),
+            'ב' => Some("B"),
+            'ג' => Some("G"),
+            'ד' => Some("D"),
+            'ז' => Some("Z"),
+            'ח' => Some("X"),
+            'ט' | 'ת' => Some("S"),
+            'כ' | 'ך' | 'ק' => Some("X"),
+            'ל' => Some("L"),
+            'מ' | 'ם' => Some("M"),
+            'נ' | 'ן' => Some("N"),
+            'ס' | 'ש' => Some("S"),
+            'פ' | 'ף' => Some("P"),
+            'צ' | 'ץ' => Some("C"),
+            'ר' => Some("R"),
+            _ => None,
+        };
+        if let Some(s) = hebrew {
+            out.push_str(s);
+            continue;
+        }
+        if !c.is_ascii_alphabetic() {
+            continue;
+        }
+        let next = chars.peek().copied();
+        let digraph = match (c, next) {
+            ('c', Some('h')) | ('k', Some('h')) => Some(('X', true)),
+            ('s', Some('h')) => Some(('S', true)),
+            ('t', Some('s')) | ('t', Some('z')) => Some(('C', true)),
+            ('t', Some('h')) => Some(('S', true)),
+            ('p', Some('h')) => Some(('P', true)),
+            ('c', Some('k')) | ('q', Some('u')) => Some(('X', true)),
+            _ => None,
+        };
+        if let Some((folded, eat)) = digraph {
+            if eat {
+                chars.next();
+            }
+            out.push(folded);
+            continue;
+        }
+        let folded = match c {
+            'b' | 'v' | 'w' => Some('B'),
+            'g' | 'j' => Some('G'),
+            'd' => Some('D'),
+            'z' => Some('Z'),
+            'x' => Some('X'),
+            't' | 's' => Some('S'),
+            'l' => Some('L'),
+            'm' => Some('M'),
+            'n' => Some('N'),
+            'p' | 'f' => Some('P'),
+            'r' => Some('R'),
+            'k' | 'q' | 'c' => Some('X'),
+            'h' => Some('H'),
+            'y' => Some('Y'),
+            _ => None,
+        };
+        if let Some(c) = folded {
+            out.push(c);
+        }
+    }
+    out
+}
+
+fn is_hebrew_mark(c: char) -> bool {
+    matches!(c as u32, 0x0591..=0x05C7)
+}
+
+fn parse_daf_word(word: &str) -> Option<Daf> {
+    let word = word.trim_matches(|c: char| matches!(c, '.' | '\'' | '"' | '׳' | '״'));
+    let mut chars: Vec<char> = word.chars().collect();
+    if chars.len() < 2 {
+        return None;
+    }
+    let last = chars.pop()?;
+    let amud = match last {
+        'a' | 'A' | 'א' => 'a',
+        'b' | 'B' | 'ב' => 'b',
+        _ => return None,
+    };
+    let number: String = chars.into_iter().collect();
+    parse_number(&number).map(|n| Daf(n, amud))
+}
+
+fn parse_daf(rest: &[String]) -> Option<Daf> {
+    if rest.is_empty() {
+        return None;
+    }
+    if rest.len() == 1 {
+        if let Some(d) = parse_daf_word(&rest[0]) {
+            return Some(d);
+        }
+        return parse_number(&rest[0]).map(|n| Daf(n, 'a'));
+    }
+    let number = parse_number(&rest[0])?;
+    let amud = parse_amud(&rest[1])?;
+    Some(Daf(number, amud))
+}
+
+fn parse_amud(word: &str) -> Option<char> {
+    let plain: String = word
+        .chars()
+        .filter(|c| !matches!(c, '\'' | '"' | '׳' | '״' | '.'))
+        .collect();
+    match plain.to_lowercase().as_str() {
+        "a" | "א" | "עא" | "amuda" => Some('a'),
+        "b" | "ב" | "עב" | "amudb" => Some('b'),
+        _ => None,
+    }
+}
+
+fn colon_pair(rest: &[String]) -> Option<(u32, u32)> {
+    if rest.len() != 1 {
+        return None;
+    }
+    let (a, b) = rest[0].split_once(':')?;
+    Some((parse_number(a)?, parse_number(b)?))
+}
+
+fn parse_number(word: &str) -> Option<u32> {
+    let word = word.trim_matches(|c: char| matches!(c, '.' | ':' | '\'' | '"' | '׳' | '״'));
+    if word.is_empty() {
+        return None;
+    }
+    if word.chars().all(|c| c.is_ascii_digit()) {
+        return word.parse().ok();
+    }
+    let mut sum = 0u32;
+    let mut any = false;
+    for c in word.chars() {
+        let value = match c {
+            'א' => 1,
+            'ב' => 2,
+            'ג' => 3,
+            'ד' => 4,
+            'ה' => 5,
+            'ו' => 6,
+            'ז' => 7,
+            'ח' => 8,
+            'ט' => 9,
+            'י' => 10,
+            'כ' | 'ך' => 20,
+            'ל' => 30,
+            'מ' | 'ם' => 40,
+            'נ' | 'ן' => 50,
+            'ס' => 60,
+            'ע' => 70,
+            'פ' | 'ף' => 80,
+            'צ' | 'ץ' => 90,
+            'ק' => 100,
+            'ר' => 200,
+            'ש' => 300,
+            'ת' => 400,
+            '\'' | '"' | '׳' | '״' => continue,
+            _ => return None,
+        };
+        sum += value;
+        any = true;
+    }
+    any.then_some(sum)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_daf_reads_in_every_spelling() {
+        assert_eq!(parse("2a"), Nav::AmbiguousDaf(Daf(2, 'a')));
+        assert_eq!(parse("ברכות ב א"), Nav::Daf("ברכות", Daf(2, 'a')));
+        assert_eq!(parse("berachos 2a"), Nav::Daf("ברכות", Daf(2, 'a')));
+        assert_eq!(parse("brachos 2a"), Nav::Daf("ברכות", Daf(2, 'a')));
+    }
+
+    #[test]
+    fn skeletons_fold_the_spellings() {
+        assert_eq!(skeleton("berachos"), skeleton("ברכות"));
+        assert_eq!(skeleton("brachos"), skeleton("ברכות"));
+        assert_eq!(skeleton("rambam"), skeleton("רמב\"ם"));
+    }
+}

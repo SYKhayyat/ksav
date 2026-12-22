@@ -100,6 +100,13 @@ pub struct DocConfig {
     pub pdf_tagged: bool,
     /// Which pages to export, `1,3,5-9`. Empty = all of them.
     pub pdf_pages: String,
+    /// Drop the vowel points from what is printed, leaving the source pointed.
+    /// A per-export choice like `pdf_pages`, never persisted in the sefer.
+    pub strip_nikud: bool,
+    /// Drop the cantillation accents from what is printed. The other half of
+    /// the one request, and separate from it because a sefer may want vowels
+    /// without the te'amim (a siddur) or no marks at all (a clean print).
+    pub strip_taamim: bool,
     /// Keep a one-letter Hebrew word off the end of a line. Off by default: it
     /// changes where lines break, and every document written before it existed
     /// would silently repaginate.
@@ -247,6 +254,8 @@ impl Default for DocConfig {
             pdf_standard: String::new(),
             pdf_tagged: true,
             pdf_pages: String::new(),
+            strip_nikud: false,
+            strip_taamim: false,
             prevent_orphans: false,
             continuous: false,
             separate_volume: false,
@@ -869,6 +878,12 @@ impl DocConfig {
         }
         if let Some(t) = v.get("pdf_tagged").and_then(|x| x.as_bool()) {
             cfg.pdf_tagged = t;
+        }
+        if let Some(n) = v.get("strip_nikud").and_then(|x| x.as_bool()) {
+            cfg.strip_nikud = n;
+        }
+        if let Some(t) = v.get("strip_taamim").and_then(|x| x.as_bool()) {
+            cfg.strip_taamim = t;
         }
         if let Some(p) = v.get("pdf_pages").and_then(|x| x.as_str()) {
             cfg.pdf_pages = p.to_string();

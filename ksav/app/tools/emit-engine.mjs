@@ -82,6 +82,10 @@ const NOT_A_SETTING = {
   // Which pages to export is a property of one export, decided at the moment of
   // exporting and never persisted. See `DocConfig.pdf_pages` in api.ts.
   pdf_pages: "a property of one export, not of the document",
+  // The print/export cleaning choices are the same: facts about one page going
+  // out, not about the sefer. The source stays pointed.
+  strip_nikud: "a property of one export, not of the document",
+  strip_taamim: "a property of one export, not of the document",
 };
 
 // ---------------------------------------------------------------- Rust reading

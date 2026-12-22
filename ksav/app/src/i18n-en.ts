@@ -985,6 +985,11 @@ export const EN: Dict = {
   pagesBeyond: "This document has only {0} pages.",
   pagesBeyondOne: "This document has only one page.",
   pagesUnreadable: "Could not read: {0}",
+  // What comes off the printer, not what is written in the sefer.
+  cleanLabel: "Printing",
+  stripNikud: "Strip vowel points (nikud)",
+  stripTaamim: "Strip cantillation (taamim)",
+  cleanNote: "Applies to the export only; the source stays pointed.",
   noPagesReflow: "reflows — no pages to choose from",
   noPagesSource: "the source itself — no pages to choose from",
   fromDocument: "this document's command",

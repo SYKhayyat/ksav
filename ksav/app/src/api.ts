@@ -156,6 +156,13 @@ export interface DocConfig {
    * the document, so it is set at the moment of exporting and never persisted.
    */
   pdf_pages?: string;
+  /**
+   * Take the vowel points off the printed page, leaving the source pointed.
+   * Per-export, like `pdf_pages`, and never persisted.
+   */
+  strip_nikud?: boolean;
+  /** Take the cantillation accents off the printed page. */
+  strip_taamim?: boolean;
 }
 
 /**

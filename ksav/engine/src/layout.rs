@@ -610,6 +610,11 @@ pub(crate) fn layout_document(
     cfg: &DocConfig,
     assets: &Assets,
 ) -> Result<PagedDocument, Vec<Diagnostic>> {
+    // Removing nikud/taamim for one export happens on a copy, before anything
+    // reads the body — so the source in the editor is untouched and every
+    // measurement below is of what will actually print.
+    let body = crate::print::clean(body, cfg);
+    let body = body.as_str();
     // **The shape, before the work** (#213). Typst's markup parse is
     // superquadratic in bracket characters, and nothing used to bound how much
     // of it a single request could ask for: a 166 KB body of stray `]` held a
@@ -731,6 +736,8 @@ pub fn compile_parts(
     // `Compiled`. Pass an empty set to get every page.
     have: &std::collections::HashSet<String>,
 ) -> Compiled {
+    let body = crate::print::clean(body, cfg);
+    let body = body.as_str();
     let source = main_source(body, cfg);
     // The clone is for Typst, which takes the source by value. `source` itself
     // stays here so `Located` has something to parse if it is needed.

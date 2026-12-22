@@ -611,6 +611,8 @@ export async function buildForExport(
   format: "pdf" | "source" = "pdf",
   /** An engine for this export only, over the document's own. */
   engine?: Engine,
+  /** Fields that belong to this export, like `strip_nikud`. */
+  override?: Partial<DocConfig>,
 ): Promise<BuildResult | null> {
   const backend = runtime.backend;
   if (!backend) return null;
@@ -618,9 +620,10 @@ export async function buildForExport(
   const answered = jobStarted(by);
   try {
     const body = withPreamble(runtime.docText()).body;
+    const config = { ...docConfig(), ...override, ...(engine ? { engine } : {}) };
     const res = await backend.build(
       body,
-      engine ? { ...docConfig(), engine } : docConfig(),
+      config,
       {
         ...docs.requestAssets(runtime.currentDoc?.assets ?? []),
         parts: await includedParts(body),
@@ -678,7 +681,9 @@ export async function compileForExport(
  * of page images. A layer that knows how a document failed does not know what
  * its caller will do about it; each caller says what it did.
  */
-export async function reflowableHtml(): Promise<{ html: string | null; why: string }> {
+export async function reflowableHtml(
+  override?: Partial<DocConfig>,
+): Promise<{ html: string | null; why: string }> {
   const backend = runtime.backend;
   if (!backend) return { html: null, why: "" };
   try {
@@ -686,7 +691,7 @@ export async function reflowableHtml(): Promise<{ html: string | null; why: stri
     // No cast: `Backend.compile` already answers `CompileResult`, and writing a
     // smaller one out by hand here made this the one reader of the compile
     // answer that `wire.test.mjs` could not see (`#221`).
-    const res: CompileResult = await backend.compile(body, docConfig(), {
+    const res: CompileResult = await backend.compile(body, { ...docConfig(), ...override }, {
       ...docs.requestAssets(runtime.currentDoc?.assets ?? []),
       parts: await includedParts(body),
       format: "html",

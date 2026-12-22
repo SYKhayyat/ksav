@@ -172,7 +172,9 @@ export const EXPORT_RUN: Record<header.ExportId, () => void> = {
   exportTypst: () => voidAction("general", () => exports.exportTypst()),
   exportTypstCompact: () => voidAction("general", () => exports.exportTypstCompact()),
   exportLatex: () => voidAction("general", () => exports.exportLatex()),
-  print: exports.doPrint,
+  print: () => voidAction("general", async () => {
+    await exports.doPrint();
+  }),
 };
 
 // The action table runs these too, by id, through `runtime` (#233: a direct
@@ -221,6 +223,31 @@ function pagesRow(): HTMLElement {
     el("span", { class: "menu-cat" }, [t("pagesLabel")]),
     input,
     hint,
+  ]);
+}
+
+/**
+ * The two print-cleaning toggles at the head of the Export menu.
+ *
+ * They belong beside the page range and share its rule: a fact about this one
+ * export, not a setting that outlives the tab. The source keeps its nikud.
+ */
+function cleanRow(): HTMLElement {
+  const state = exports.cleanOptions();
+  const box = (key: "stripNikud" | "stripTaamim", label: string) => {
+    const id = "export-" + key;
+    const input = el("input", {
+      type: "checkbox",
+      id,
+      onChange: (e: Event) => exports.setCleanOptions({ [key]: (e.target as HTMLInputElement).checked }),
+    });
+    input.checked = state[key];
+    return el("label", { class: "menu-check", for: id }, [input, " " + label]);
+  };
+  return el("div", { class: "menu-input-row" }, [
+    el("span", { class: "menu-cat" }, [t("cleanLabel")]),
+    el("div", { class: "menu-checks" }, [box("stripNikud", t("stripNikud")), box("stripTaamim", t("stripTaamim"))]),
+    el("div", { class: "menu-desc" }, [t("cleanNote")]),
   ]);
 }
 
@@ -299,7 +326,7 @@ export function buildHeader(): HTMLElement {
 
   // One shell (#233, §4): the title row, then the ribbon. The menu bar is
   // folded behind `☰`, which the ribbon puts at the end of its tab row.
-  const renderers = { pages: () => [pagesRow()], templates: templateRows };
+  const renderers = { pages: () => [pagesRow(), cleanRow()], templates: templateRows };
   const menubar = el(
     "nav",
     { class: "menubar", id: "shell-menubar", "aria-label": t("menubar"), "data-folded": "folded" },

@@ -18,6 +18,7 @@
 // Two things come in from the caller: `deps.structureKeymap`, which resolves
 // keys through `runStructureAction`, and the two compartments a live state owns.
 
+import { followMarker } from "./noteflow";
 import { EditorSelection, EditorState, Prec, Compartment } from "@codemirror/state";
 import { EditorView, keymap, drawSelection, highlightActiveLine } from "@codemirror/view";
 import type { KeyBinding } from "@codemirror/view";
@@ -376,9 +377,11 @@ export function buildExtensions(writer: boolean, deps: StateDeps): Extension[] {
       // needs the one fact only the click carries: how far down its own pane
       // it was made. Read here, at the moment it happens, since the reveal
       // runs 120 ms later and the pane may have scrolled by then.
-      mouseup(e) {
+      mouseup(e, v) {
         if (e.button !== 0) return false;
         if (!isPlainClick(window.getSelection())) return false;
+        const chip = (e.target as Element).closest?.(".pm-fn");
+        if (chip && followMarker(v, chip)) return false;
         revealFromSourceClick(e);
         return false;
       },

@@ -159,6 +159,18 @@ export async function run() {
     await page.keyboard.press("Shift+F6");
     check("…and Shift-F6 brings it back to the body", await boxed(), "p1");
 
+    // #118: a marker clicked in the body goes to its note, and Esc comes back.
+    await page.locator('[data-pane="p1"] .pm-fn').nth(2).click();
+    await page.waitForFunction(() => document.activeElement?.closest("[data-pane]")?.dataset.pane === "p2", null, { timeout: 3000 }).catch(() => {});
+    check("a click on a marker moves the keyboard to the notes box", await boxed(), "p2");
+    check(
+      "…with the caret at the end of that note",
+      await page.evaluate((viewSrc) => new Function("id", `return (${viewSrc})(id)`)("p2").state.selection.main.head, VIEW.toString()),
+      DOC.indexOf("שלישית.") + "שלישית.".length,
+    );
+    await page.keyboard.press("Escape");
+    check("…and Esc returns to the body", await boxed(), "p1");
+
     check("no page errors on the way", errors, []);
   } finally {
     await close();

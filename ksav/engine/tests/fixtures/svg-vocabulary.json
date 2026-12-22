@@ -8,7 +8,6 @@
     "height",
     "href",
     "id",
-    "overflow",
     "preserveAspectRatio",
     "stroke",
     "stroke-linecap",
@@ -18,12 +17,10 @@
     "transform",
     "viewBox",
     "width",
-    "x",
     "xlink:href",
     "xmlns",
     "xmlns:h5",
-    "xmlns:xlink",
-    "y"
+    "xmlns:xlink"
   ],
   "elements": [
     "a",
@@ -33,9 +30,7 @@
     "image",
     "path",
     "rect",
-    "svg",
-    "symbol",
-    "use"
+    "svg"
   ],
   "prefixed": []
 }

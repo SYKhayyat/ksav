@@ -31,7 +31,7 @@
 //! would be a second renderer in TypeScript and the two would drift.
 
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use girsa_post::desk::{Desk, Reply};
 use girsa_post::routes;
@@ -262,6 +262,29 @@ fn recover() {
     }
 }
 
+/// A listener told when a source lands, for a desktop shell that pushes
+/// instead of polling.
+///
+/// One hook here rather than an event at each entry point: both the loopback
+/// `POST /insert` and `ksav://insert` reach [`wait`], and a push wired into
+/// only one of them would leave the other arrival sitting in the inbox until
+/// something else looked.
+static ARRIVAL_NOTICE: Mutex<Option<Arc<dyn Fn() + Send + Sync>>> = Mutex::new(None);
+
+/// Register the one listener notified when a source arrives in the inbox.
+pub fn on_arrival(f: impl Fn() + Send + Sync + 'static) {
+    if let Ok(mut slot) = ARRIVAL_NOTICE.lock() {
+        *slot = Some(Arc::new(f));
+    }
+}
+
+fn notify_arrival() {
+    let f = ARRIVAL_NOTICE.lock().ok().and_then(|slot| slot.clone());
+    if let Some(f) = f {
+        f();
+    }
+}
+
 /// Put one arrival in the inbox, or say why not.
 ///
 /// One place, so the two errands that take sources cannot disagree about the
@@ -300,6 +323,8 @@ fn wait_in(arrival: Arrival, room: usize) -> Reply {
             }
             inbox.push(arrival);
             persist(&inbox);
+            drop(inbox);
+            notify_arrival();
             Reply::ok(r#"{"taken":true}"#)
         }
         Err(_) => Reply::refused(500, "the inbox is wedged"),

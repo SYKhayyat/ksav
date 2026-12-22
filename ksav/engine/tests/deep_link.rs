@@ -253,6 +253,15 @@ fn the_shell_still_hands_arrivals_to_the_engine() {
         shown(&root, &lib),
     );
 
+    // Desktop is pushed to rather than polling: the engine's arrival hook is
+    // wired to a Tauri event, so both the loopback and `ksav://` reach the page
+    // without a second polling loop.
+    assert!(
+        text.contains("on_arrival") && text.contains("girsa-arrival"),
+        "{}: the shell no longer wires the engine's arrival notice to the page",
+        shown(&root, &lib),
+    );
+
     // And the manifest that carries the reasoning is the one the reader is sent
     // to from three other places.
     let manifest = shell_manifest(&root);

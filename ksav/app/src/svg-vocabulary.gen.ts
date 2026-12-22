@@ -22,8 +22,6 @@ export const SVG_ELEMENTS: readonly string[] = [
   "path",
   "rect",
   "svg",
-  "symbol",
-  "use",
 ];
 
 /**
@@ -43,7 +41,6 @@ export const SVG_ATTRIBUTES: readonly string[] = [
   "height",
   "href",
   "id",
-  "overflow",
   "preserveAspectRatio",
   "stroke",
   "stroke-linecap",
@@ -53,10 +50,8 @@ export const SVG_ATTRIBUTES: readonly string[] = [
   "transform",
   "viewBox",
   "width",
-  "x",
   "xlink:href",
   "xmlns",
   "xmlns:h5",
   "xmlns:xlink",
-  "y",
 ];

@@ -47,7 +47,7 @@
 //! serialised — the same decision `lib.rs` records at length: a fingerprint taken
 //! from the SVG forces the work it was meant to avoid.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use typst_layout::Page;
 use typst_svg::SvgOptions;
@@ -114,7 +114,7 @@ pub fn serialise(
 
     if threads <= 1 || todo.len() < threads * MIN_PAGES_PER_THREAD {
         for &i in &todo {
-            svgs[i] = typst_svg::svg(&pages[i], opts);
+            svgs[i] = flatten_glyphs(&typst_svg::svg(&pages[i], opts));
         }
         return (hashes, svgs);
     }
@@ -129,7 +129,7 @@ pub fn serialise(
                 .map(|ids| {
                     scope.spawn(move || {
                         ids.iter()
-                            .map(|&i| (i, typst_svg::svg(&pages[i], opts)))
+                            .map(|&i| (i, flatten_glyphs(&typst_svg::svg(&pages[i], opts))))
                             .collect::<Vec<_>>()
                     })
                 })
@@ -155,11 +155,235 @@ pub fn serialise(
     {
         let _ = chunk;
         for &i in &todo {
-            svgs[i] = typst_svg::svg(&pages[i], opts);
+            svgs[i] = flatten_glyphs(&typst_svg::svg(&pages[i], opts));
         }
     }
 
     (hashes, svgs)
+}
+
+/// A glyph symbol's attributes, as the SVG the exporter wrote.
+fn attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
+    let needle = format!(" {name}=\"");
+    let at = tag.find(&needle)? + needle.len();
+    let rest = &tag[at..];
+    let end = rest.find('"')?;
+    Some(&rest[..end])
+}
+
+/// Every attribute in a tag's tail, as `(start, end, name, value)` spans over
+/// `tail`. Starts and ends include the whitespace before each attribute so a
+/// surviving attribute can be copied byte for byte.
+fn attrs_of(tail: &str) -> Vec<(usize, usize, String, String)> {
+    let bytes = tail.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < bytes.len() {
+        let ws = i;
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if i >= bytes.len() || bytes[i] == b'/' {
+            break;
+        }
+        let name_start = i;
+        while i < bytes.len() && !bytes[i].is_ascii_whitespace() && bytes[i] != b'=' {
+            i += 1;
+        }
+        let name = tail[name_start..i].to_string();
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        if bytes.get(i) != Some(&b'=') {
+            out.push((ws, i, name, String::new()));
+            continue;
+        }
+        i += 1;
+        while i < bytes.len() && bytes[i].is_ascii_whitespace() {
+            i += 1;
+        }
+        let quote = bytes.get(i).copied().unwrap_or(b'"');
+        i += 1;
+        let value_start = i;
+        while i < bytes.len() && bytes[i] != quote {
+            i += 1;
+        }
+        let value = tail[value_start..i].to_string();
+        if i < bytes.len() {
+            i += 1;
+        }
+        out.push((ws, i, name, value));
+    }
+    out
+}
+
+/// Flatten the exporter's glyph table into direct paths.
+///
+/// Typst writes a page as a `<symbol>` table plus one `<use>` per glyph. In a
+/// browser each `<use>` instantiates a shadow node, and one measured page of
+/// this document took 496 ms that way against 21 ms with the path in place —
+/// the whole of the preview's stutter at page boundaries. The engine owns the
+/// SVG, so the flat form is produced here once instead of every client
+/// rewriting every page it draws.
+///
+/// A symbol that is anything but one plain `<path d="…"/>` keeps its `<use>`,
+/// and a conformance table with one such glyph keeps its whole `<defs>`, so a
+/// letterform is never dropped.
+fn flatten_glyphs(svg: &str) -> String {
+    if !svg.contains("<symbol") {
+        return svg.to_string();
+    }
+    let mut paths: HashMap<String, String> = HashMap::new();
+    let mut simple: Vec<(usize, usize)> = Vec::new();
+    let mut at = 0;
+    while let Some(rel) = svg[at..].find("<symbol") {
+        let start = at + rel;
+        let Some(open_rel) = svg[start..].find('>') else {
+            break;
+        };
+        let open_end = start + open_rel;
+        let open = &svg[start..=open_end];
+        let Some(close_rel) = svg[open_end + 1..].find("</symbol>") else {
+            break;
+        };
+        let close_start = open_end + 1 + close_rel;
+        let close_end = close_start + "</symbol>".len();
+        let body = svg[open_end + 1..close_start].trim();
+        let mut ok = false;
+        if let Some(after) = body.strip_prefix("<path") {
+            if after.starts_with(|c: char| c.is_whitespace()) {
+                if let Some(tag_rel) = body.find('>') {
+                    let tag = &body[..=tag_rel];
+                    let tail = &tag["<path".len()..tag.len() - 1];
+                    let self_closing = tail.trim_end().ends_with('/');
+                    let tail = tail.trim_end();
+                    let tail = if self_closing {
+                        tail.strip_suffix('/').unwrap_or(tail)
+                    } else {
+                        tail
+                    };
+                    let rest = body[tag_rel + 1..].trim();
+                    let closed = self_closing || rest == "</path>";
+                    if let (Some(d), true) = (attr(tag, "d"), closed) {
+                        let attrs = attrs_of(tail);
+                        ok = attrs.len() == 1 && attrs[0].2 == "d";
+                        if ok {
+                            if let Some(id) = attr(open, "id") {
+                                paths.insert(id.to_string(), d.to_string());
+                            } else {
+                                ok = false;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if ok {
+            simple.push((start, close_end));
+        }
+        at = close_end;
+    }
+    if simple.is_empty() {
+        return svg.to_string();
+    }
+
+    // Drop the simple symbols before rewriting uses, so a later pass sees only
+    // the page content and the uncommon symbols that stay.
+    let mut stripped = String::with_capacity(svg.len());
+    let mut from = 0;
+    for (start, end) in &simple {
+        stripped.push_str(&svg[from..*start]);
+        from = *end;
+    }
+    stripped.push_str(&svg[from..]);
+
+    let mut out = String::with_capacity(stripped.len());
+    let mut missed = 0usize;
+    let mut pos = 0usize;
+    while let Some(rel) = stripped[pos..].find("<use") {
+        let start = pos + rel;
+        let after = &stripped[start + 4..];
+        if !after.starts_with(|c: char| c.is_whitespace()) {
+            out.push_str(&stripped[pos..start + 4]);
+            pos = start + 4;
+            continue;
+        }
+        let Some(end_rel) = stripped[start..].find('>') else {
+            break;
+        };
+        let tag_end = start + end_rel;
+        let tag = &stripped[start..=tag_end];
+        let mut tail = &tag[4..tag.len() - 1];
+        let self_closing = tail.trim_end().ends_with('/');
+        if self_closing {
+            tail = tail.trim_end();
+            tail = tail.strip_suffix('/').unwrap_or(tail);
+        }
+        let attrs = attrs_of(tail);
+        let href = attrs
+            .iter()
+            .find(|(_, _, name, _)| name == "xlink:href" || name == "href")
+            .and_then(|(_, _, _, value)| value.strip_prefix('#'));
+        let mut consumed = tag_end + 1;
+        if !self_closing {
+            let rest = stripped[consumed..].trim_start();
+            if rest.starts_with("</use>") {
+                consumed = stripped.len() - rest.len() + "</use>".len();
+            }
+        }
+        let Some(d) = href.and_then(|id| paths.get(id)) else {
+            missed += 1;
+            out.push_str(&stripped[pos..consumed]);
+            pos = consumed;
+            continue;
+        };
+        let x = attrs
+            .iter()
+            .find(|(_, _, name, _)| name == "x")
+            .map_or("0", |(_, _, _, v)| v.as_str());
+        let y = attrs
+            .iter()
+            .find(|(_, _, name, _)| name == "y")
+            .map_or("0", |(_, _, _, v)| v.as_str());
+        out.push_str(&stripped[pos..start]);
+        out.push_str("<path d=\"");
+        out.push_str(d);
+        out.push('"');
+        if x != "0" || y != "0" {
+            out.push_str(&format!(" transform=\"translate({x} {y})\""));
+        }
+        for (a, b, name, _) in attrs {
+            if matches!(name.as_str(), "xlink:href" | "href" | "x" | "y") {
+                continue;
+            }
+            out.push_str(&tail[a..b]);
+        }
+        out.push_str("/>");
+        pos = consumed;
+    }
+    out.push_str(&stripped[pos..]);
+
+    if missed == 0 {
+        // A `<defs>` that held only glyph symbols is empty now; keep any that
+        // still holds a clip path or another definition still in use.
+        let mut cleaned = String::with_capacity(out.len());
+        let mut rest = out.as_str();
+        while let Some(open) = rest.find("<defs>") {
+            let Some(close_rel) = rest[open..].find("</defs>") else {
+                break;
+            };
+            let close = open + close_rel + "</defs>".len();
+            let inner = &rest[open + "<defs>".len()..open + close_rel];
+            cleaned.push_str(&rest[..open]);
+            if !inner.trim().is_empty() {
+                cleaned.push_str(&rest[open..close]);
+            }
+            rest = &rest[close..];
+        }
+        cleaned.push_str(rest);
+        return cleaned;
+    }
+    out
 }
 
 /// A page's identity for the client's cache: the frame and what is drawn behind
@@ -174,4 +398,38 @@ pub fn fingerprint(page: &Page) -> String {
         "{:032x}",
         typst::utils::hash128(&(&page.frame, &page.fill, &page.bleed))
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::flatten_glyphs;
+
+    #[test]
+    fn glyph_symbols_become_paths_and_their_table_is_dropped() {
+        let svg = concat!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg">"##,
+            r##"<defs><symbol id="gA" overflow="visible"><path d="M0 0 L1 1 Z"/></symbol></defs>"##,
+            r##"<g transform="translate(10 20)"><use xlink:href="#gA" x="3" y="4" fill="#000"/></g>"##,
+            r##"</svg>"##
+        );
+        let flat = flatten_glyphs(svg);
+        assert!(!flat.contains("<symbol"), "{flat}");
+        assert!(!flat.contains("<use"), "{flat}");
+        assert!(!flat.contains("<defs"), "{flat}");
+        assert!(
+            flat.contains(r##"<path d="M0 0 L1 1 Z" transform="translate(3 4)" fill="#000"/>"##),
+            "{flat}"
+        );
+    }
+
+    #[test]
+    fn a_symbol_that_is_not_one_plain_path_keeps_its_use_and_defs() {
+        let svg = concat!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg">"##,
+            r##"<defs><symbol id="gA"><path d="M0 0" fill="red"/></symbol></defs>"##,
+            r##"<use xlink:href="#gA"/>"##,
+            r##"</svg>"##
+        );
+        assert_eq!(flatten_glyphs(svg), svg);
+    }
 }

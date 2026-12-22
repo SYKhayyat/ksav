@@ -125,6 +125,26 @@ fn a_held_page_comes_back_empty_in_its_own_place() {
 }
 
 #[test]
+fn the_engine_emits_flat_glyphs_not_a_symbol_table() {
+    let pages = pages();
+    let opts = SvgOptions::default();
+    let (_, svgs) = serialise(&pages, &HashSet::new(), &opts, 1);
+    for (i, svg) in svgs.iter().enumerate() {
+        assert!(
+            !svg.contains("<symbol") && !svg.contains("<use"),
+            "page {} still carries a glyph table or references: {:.120}",
+            i + 1,
+            svg
+        );
+        assert!(
+            svg.contains("<path d="),
+            "page {} has no drawn paths",
+            i + 1
+        );
+    }
+}
+
+#[test]
 fn a_short_document_is_written_on_the_calling_thread() {
     // The common case in an editor is a one- or two-page preview, and a thread
     // that costs more than the page it writes is a slowdown dressed as a fix.

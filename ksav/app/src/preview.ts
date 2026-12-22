@@ -254,7 +254,8 @@ export function lineStartVisible(
 // pane they were reading:
 //
 //   • One page of this document is **358 KB of SVG containing 2,254 `<use>`
-//     elements** over 150 glyph `<symbol>`s. Every `<use>` instantiates a shadow
+//     elements** over 150 glyph `<symbol>`s as Typst writes it. Every `<use>`
+//     instantiates a shadow
 //     subtree, so writing one page into the DOM costs **335 ms** — and only
 //     28 ms of that is the HTML parser. The rest is layout of the instances.
 //   • That 335 ms ran **inside the IntersectionObserver callback**, which is to
@@ -309,26 +310,6 @@ export const KEEP_PAGES = 40;
 interface Windowed {
   pages: string[];
   hashes: string[];
-  /**
-   * Pages already flattened, by the name the engine gave them.
-   *
-   * `fill` used to call `flattenGlyphs` every time a page was drawn, and
-   * `evictIfCrowded` empties pages beyond `KEEP_PAGES` — so scrolling back and
-   * forth across a long document re-flattened the *same* SVG over and over: two
-   * global regex passes and a rebuild of a multi-hundred-kilobyte string, in
-   * idle time, but paid every time. The result is a pure function of the page,
-   * and every page already has a stable name in `hashes[i]` — the key `fill`
-   * compares against to decide whether to draw at all.
-   *
-   * On the window and **not** on the module, which is not a detail. A hash is
-   * only meaningful inside the draw that produced it: `pagecache.test.mjs` draws
-   * a document with no names, then draws different pages under the names an
-   * earlier draw used, and asserts — correctly — that names from before a blind
-   * fallback are not trusted. A module-global map would have shown the reader
-   * the previous document's page. Scoped here, the cache lives exactly as long
-   * as the pages it describes, which is the whole of the case it was added for.
-   */
-  flattened: Map<string, string>;
   /** The page boxes, in order — the nodes this pane is known to own. */
   nodes: HTMLElement[];
   /** What each node is currently showing — the empty string for an empty box. */
@@ -653,121 +634,6 @@ export function pageAspect(svg: string): number {
   return box ? box.width / box.height : 210 / 297;
 }
 
-/**
- * A `<symbol>` holding exactly one plain `<path d="…"/>`, which is what every
- * glyph Typst emits looks like. Anything else is left alone — see `flattenGlyphs`.
- */
-const GLYPH_SYMBOL = /<symbol id="([^"]+)"[^>]*>\s*<path d="([^"]*)"\s*\/?>(?:<\/path>)?\s*<\/symbol>/g;
-
-/** A `<use>` of one, in either spelling. */
-const GLYPH_USE = /<use\s+xlink:href="#([^"]+)"([^>]*?)\s*(?:\/>|><\/use>)/g;
-
-/**
- * Draw every glyph directly, instead of pointing at one.
- *
- * # Why this exists
- *
- * Typst writes a page as a glyph table plus references to it: 150 `<symbol>`s
- * holding the letterforms, and one `<use>` per letter on the page — 2,254 of
- * them on a page of this document. That is exactly the right way to write an SVG
- * file and very close to the worst way to put one in a browser. Measured, one
- * page:
- *
- *     as the engine sends it (2,254 `<use>`)     496 ms
- *     each `<use>` swapped for its `<path>`       21 ms
- *
- * A factor of **nineteen**, and it is the whole reason the preview stuttered:
- * that 496 ms was being spent in the frame the reader was scrolling, at every
- * page boundary, in both directions.
- *
- * # The one thing that was tried and is wrong
- *
- * `<use>` is *defined* as generating a `<g>` holding the referenced content, so
- * the obviously-correct substitution is a `<g transform="translate(x y)">`. That
- * spelling measures **384 ms** — barely better than the `<use>` it replaces. The
- * cost is not the number of elements (5,830 nodes against 3,618) and it is not
- * the shadow tree: it is *a container element carrying a transform*. The same
- * translate on the `<path>` itself is free. So the substitution has to flatten to
- * a leaf or it buys nothing, which is why this function refuses any symbol that
- * is not a single bare path rather than wrapping the general case.
- *
- * # What it refuses
- *
- * A symbol holding anything but one `<path d="…"/>` — no transform of its own, no
- * second element, no other attributes to merge. Those keep their `<use>`, and the
- * `<defs>` is kept whenever even one did, so nothing is ever left pointing at a
- * definition that has been deleted. On the documents this was measured against
- * nothing is refused; the branch is there because a glyph table is the engine's
- * business and not this file's, and a preview that silently drops a letterform
- * would be a far worse defect than a slow one.
- */
-export function flattenGlyphs(svg: string): string {
-  const paths = new Map<string, string>();
-  let simple = 0;
-  GLYPH_SYMBOL.lastIndex = 0;
-  for (let m = GLYPH_SYMBOL.exec(svg); m; m = GLYPH_SYMBOL.exec(svg)) {
-    paths.set(m[1], m[2]);
-    simple++;
-  }
-  if (!simple) return svg;
-
-  let missed = 0;
-  GLYPH_USE.lastIndex = 0;
-  const out = svg.replace(GLYPH_USE, (all, id: string, rest: string) => {
-    const d = paths.get(id);
-    if (d === undefined) {
-      missed++;
-      return all;
-    }
-    const x = /\sx="([^"]*)"/.exec(rest)?.[1] ?? "0";
-    const y = /\sy="([^"]*)"/.exec(rest)?.[1] ?? "0";
-    // Everything the `<use>` carried except its position, which becomes the
-    // transform. `d` comes first so that a symbol that somehow named the same
-    // attribute wins: HTML keeps the first of a repeated attribute, and the
-    // referenced content is what should override the reference.
-    const keep = rest.replace(/\s(?:x|y)="[^"]*"/g, "");
-    const move = x !== "0" || y !== "0" ? ` transform="translate(${x} ${y})"` : "";
-    return `<path d="${d}"${move}${keep}/>`;
-  });
-
-  // Nothing points at the table any more, so the table can go — a third of the
-  // bytes, and 120 elements the browser would otherwise build and never draw.
-  // Kept in full the moment even one `<use>` survived, because a definition that
-  // is still referenced must still be there.
-  return missed ? out : out.replace(/<defs>.*?<\/defs>/gs, "");
-}
-
-/**
- * How many flattened pages one window keeps.
- *
- * The values are the expensive thing — a flattened page is rendered SVG — so
- * this is bounded even though a window's own page count bounds it already: a
- * four-hundred-page sefer scrolled end to end would otherwise hold every page it
- * had ever drawn. Least-recently-used by re-insertion, the same way `partMemo`
- * is, and comfortably above `KEEP_PAGES` so the pages actually on screen are
- * never the ones evicted.
- */
-const FLATTENED_MAX = 48;
-
-function flattenedPage(w: Windowed, i: number): string {
-  const hash = w.hashes[i];
-  if (!hash) return flattenGlyphs(w.pages[i]);
-  const had = w.flattened.get(hash);
-  if (had !== undefined) {
-    w.flattened.delete(hash);
-    w.flattened.set(hash, had);
-    return had;
-  }
-  const out = flattenGlyphs(w.pages[i]);
-  w.flattened.set(hash, out);
-  while (w.flattened.size > FLATTENED_MAX) {
-    const oldest = w.flattened.keys().next();
-    if (oldest.done) break;
-    w.flattened.delete(oldest.value);
-  }
-  return out;
-}
-
 /** A page box the reader is at, and how far below the pane's top edge it starts. */
 interface Place {
   node: HTMLElement;
@@ -926,7 +792,7 @@ function fill(w: Windowed, node: HTMLElement, i: number) {
   // attribute on it is a decision this application has to get right; see
   // `svgsafe.ts` for the measurement of what actually arrives and why the two
   // obvious payload routes are already closed.
-  setSafeSvg(node, flattenedPage(w, i));
+  setSafeSvg(node, w.pages[i]);
   w.showing[i] = w.hashes[i];
 }
 
@@ -1284,12 +1150,6 @@ function render(host: HTMLElement, pages: string[], hashes?: string[]) {
   // No names, or no observer to tell us what is on screen (a very old webview):
   // draw the lot, exactly as this did before either mechanism existed.
   if (!hashes || hashes.length !== pages.length || typeof IntersectionObserver === "undefined") {
-    // **Not** through `flattenedPage`. This branch is reached precisely when the
-    // names cannot be trusted — no `hashes` at all, or a list whose length
-    // disagrees with the pages — so `hashes[i]` is either absent or naming a
-    // different page, and caching under it would hand that page's SVG to this
-    // one on the next draw. The cache is keyed on a name; a branch that exists
-    // because there is no reliable name does not get to use it.
     // Composed as a string, through the host, and **not** with
     // `document.createElement` — `test/harness.mjs` says why in so many words: a
     // `document` on `globalThis` is enough to convince `@codemirror/view` it is
@@ -1298,7 +1158,7 @@ function render(host: HTMLElement, pages: string[], hashes?: string[]) {
     // what goes inside it has been through the allow-list, which is the part that
     // came from the engine.
     host.innerHTML = pages
-      .map((s) => `<div class="page">${sanitizeSvg(flattenGlyphs(s)).safe}</div>`)
+      .map((s) => `<div class="page">${sanitizeSvg(s).safe}</div>`)
       .join("");
     windows.delete(host);
     // Hidden afterwards rather than written into the markup, so both paths
@@ -1349,7 +1209,6 @@ function render(host: HTMLElement, pages: string[], hashes?: string[]) {
     w = {
       pages,
       hashes,
-      flattened: new Map(),
       nodes: [],
       showing: [],
       keys: [],
@@ -1384,21 +1243,6 @@ function render(host: HTMLElement, pages: string[], hashes?: string[]) {
     // page, which is the one thing the identity check exists to prevent.
     w.wanted.clear();
     w.near.clear();
-  }
-  // The flattened pages named by the *previous* list, dropped whenever that list
-  // is not this one.
-  //
-  // A page's name is only meaningful inside the draw that produced it. The blind
-  // full-redraw path above hands out no names at all, so a draw after it can
-  // legitimately reuse a name for different content — which is exactly what
-  // `pagecache.test.mjs` does, and what it is right to insist on. Cleared here
-  // rather than per page, because the question is about the list.
-  //
-  // Nothing is lost by it: the repeated work this cache exists to remove is
-  // `fill` re-flattening the same page as the reader scrolls back and forth
-  // *between* draws, and that all happens after this line.
-  if (w.hashes.length !== hashes.length || w.hashes.some((h, i) => h !== hashes[i])) {
-    w.flattened.clear();
   }
   const oldShowing = new Map<HTMLElement, string>();
   for (let i = 0; i < w.nodes.length; i++) oldShowing.set(w.nodes[i], w.showing[i] ?? "");

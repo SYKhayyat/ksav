@@ -498,6 +498,9 @@ async function dropIntoGirsa(phrase: string): Promise<void> {
 const GIRSA_POLL_MS = 1000;
 const GIRSA_POLL_MAX_MS = 30_000;
 
+/** The desktop shell's arrival event, emitted from the engine's arrival hook. */
+const GIRSA_ARRIVAL_EVENT = "girsa-arrival";
+
 /** True when the poll should be quiet. Inlined here rather than imported: the
  *  shell's copy answers for its autosave too, and a one-line check is not worth
  *  a shared home that two files must agree on. */
@@ -506,7 +509,8 @@ function hidden(): boolean {
 }
 
 /**
- * The inbox poll, gated and guarded.
+ * The inbox poll, gated and guarded. Used by HTTP and wasm; the desktop shell
+ * pushes an event instead.
  *
  * Suspends while the tab is hidden (the writer is not looking), holds a `busy`
  * flag so a slow call cannot pile up behind itself — the shape `watch.ts` uses
@@ -514,7 +518,7 @@ function hidden(): boolean {
  * 1 s on any arrival and on focus. A hidden tab that comes back runs one
  * catch-up tick.
  */
-export function installGirsaPoll(): void {
+function pollInbox(): void {
   let pollDelay = GIRSA_POLL_MS;
   let pollTimer = 0;
   let pollBusy = false;
@@ -577,6 +581,49 @@ export function installGirsaPoll(): void {
     if (!hidden()) wake();
   });
   arm(pollDelay, pollEpoch);
+}
+
+/**
+ * Install whichever way this build learns that a source arrived.
+ *
+ * The desktop shell knows the moment the engine's inbox takes a packet, so it
+ * emits an event and this listens. HTTP and wasm have no push channel, and
+ * keep the poll. One catch-up drain after the listener is armed covers a
+ * packet that arrived during startup, before the page could hear anything.
+ */
+export function installGirsaArrivals(): void {
+  if (runtime.backend?.kind !== "desktop") {
+    pollInbox();
+    return;
+  }
+  let busy = false;
+  let again = false;
+  const drain = async (): Promise<void> => {
+    if (busy) {
+      again = true;
+      return;
+    }
+    busy = true;
+    try {
+      await takeArrivals();
+    } catch {
+      // silent: an event that fails to read the inbox costs nothing until the
+      // next arrival or the initial catch-up.
+    } finally {
+      busy = false;
+      if (again) {
+        again = false;
+        void drain();
+      }
+    }
+  };
+  void import("@tauri-apps/api/event")
+    .then(({ listen }) => listen(GIRSA_ARRIVAL_EVENT, () => void drain()))
+    .then(() => drain())
+    .catch(() => {
+      // silent: a desktop build with no event bridge still has the initial
+      // drain; the next arrival will be picked up when the page reloads.
+    });
 }
 
 /**

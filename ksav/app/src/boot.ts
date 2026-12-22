@@ -31,7 +31,7 @@ import { createBackend } from "./transports";
 import { docTextNow, showChromeNotice } from "./ribbon";
 import { getLang, setLang, t, tf } from "./i18n";
 import { gotoPart } from "./panehost";
-import { installGirsaPoll } from "./girsa";
+import { installGirsaArrivals } from "./girsa";
 import { installScrollPolicy } from "./scrollpolicy";
 import { noteAt } from "./notes";
 import { offerRecovery, maybeCheckForUpdate, registerServiceWorker, showCrashPanel } from "./applifecycle";
@@ -317,9 +317,9 @@ export async function boot() {
   // tab, a laptop on battery — with no guard against a slow call overlapping
   // itself. See `installBackgroundTimers`.
   installBackgroundTimers();
-  // The Girsa handoff poll is girsa.ts's now (spec.md §10.6); same install
-  // moment, its own file.
-  installGirsaPoll();
+  // The Girsa handoff is girsa.ts's now (spec.md §10.6): a desktop event or
+  // the HTTP poll; same install moment, its own file.
+  installGirsaArrivals();
   // The floating surfaces' scroll policy — native deltas, one honest
   // conversion, and the writer's own multiplier (#120), wired once at boot
   // because the document-level listener needs no rebuild after it.

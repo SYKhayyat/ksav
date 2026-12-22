@@ -696,7 +696,11 @@ function splitPaneHere(dir: "row" | "col"): boolean {
 
 function stepZoom(by: number): boolean {
   const previewShown = panes.leaves(paneTree).some((l) => panes.drawn(l) === "preview");
-  const surface = zoom.surfaceOf(!!runtime.view?.hasFocus, previewShown);
+  // A menu row has taken the focus by the time it runs, so the box the writer
+  // last touched answers for them (#429).
+  const last = panestate.activePane ? panes.find(paneTree, panestate.activePane) : undefined;
+  const inText = !!runtime.view?.hasFocus || (!!last && panes.drawn(last) === "source");
+  const surface = zoom.surfaceOf(inText, previewShown);
   const field = zoom.FIELD_OF[surface];
   const now = (settings[field] ?? zoom.DEFAULT);
   const next = by === 0 ? zoom.DEFAULT : zoom.step(now, by);

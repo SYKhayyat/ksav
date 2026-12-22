@@ -3180,6 +3180,48 @@
       "reach": "all"
     },
     {
+      "name": "listedit",
+      "method": "post",
+      "path": "/listedit",
+      "cost": "work",
+      "reach": "all"
+    },
+    {
+      "name": "tableedit",
+      "method": "post",
+      "path": "/tableedit",
+      "cost": "work",
+      "reach": "all"
+    },
+    {
+      "name": "structure",
+      "method": "post",
+      "path": "/structure",
+      "cost": "work",
+      "reach": "all"
+    },
+    {
+      "name": "commandedit",
+      "method": "post",
+      "path": "/commandedit",
+      "cost": "work",
+      "reach": "all"
+    },
+    {
+      "name": "noteflow",
+      "method": "post",
+      "path": "/noteflow",
+      "cost": "work",
+      "reach": "all"
+    },
+    {
+      "name": "insertedit",
+      "method": "post",
+      "path": "/insertedit",
+      "cost": "work",
+      "reach": "all"
+    },
+    {
       "name": "notes",
       "method": "post",
       "path": "/notes",

@@ -102,6 +102,12 @@ const CALLS = [
   ["narrowing", (b) => b.narrowing("#הערה[א]"), { span: { from: 0, to: 0 } }],
   ["styles", (b) => b.styles("#let עיצוב(תוכן) = עיצוב()"), { styles: [] }],
   ["format", (b) => b.format("#כותרת1[א]", "ksav", "markdown"), { text: "" }],
+  ["listedit", (b) => b.listEdit("#רשימה(פריט[א],)", "at", { pos: 8 }), { list: null }],
+  ["tableedit", (b) => b.tableEdit("#טבלה(עמודות: 2, תא[א])", "at", { pos: 3 }), { table: null }],
+  ["structure", (b) => b.structure("#רשימה(פריט[א],)", 8), { structure: null }],
+  ["commandedit", (b) => b.commandEdit("#הדגשה[א]", "entity-at", { pos: 3 }), { node: null }],
+  ["noteflow", (b) => b.noteFlow("#הערה[א]", "at", { pos: 3 }), { note: null }],
+  ["insertedit", (b) => b.insertEdit("#הדגשה[|]", "plan", { pos: 0 }), { result: null }],
   ["notes", (b) => b.notes({ doc: "a", text: "#הערה[x]" }), { length: 8, notes: [] }],
   ["docfile", (b) => b.docfile({ op: "read", text: "שלום" }), { wrapped: false, body: "שלום" }],
   // The engine's own envelope, not the shape the client hopes for. A registry is a

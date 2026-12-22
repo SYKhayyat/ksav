@@ -1089,12 +1089,73 @@ export interface FormatAnswer {
 }
 
 /** An edit a service decided, as the text it leaves and where the caret goes. */
+export interface EditAnswer {
+  text: string;
+  caret: number;
+  to?: number;
+  change?: { from: number; to: number; insert: string };
+}
 
+/** `listedit`: a list around a caret, or the edit an operation means (#444). */
+export interface ListEditAnswer {
+  list?: Record<string, unknown> | null;
+  item?: unknown;
+  enabled?: boolean;
+  edit?: EditAnswer | null;
+  lists?: Record<string, unknown>[];
+}
 
+/** `tableedit`: the table around a caret and its grid (#444). */
+export interface TableEditAnswer {
+  table?: Record<string, unknown> | null;
+  cellIndex?: number | null;
+  row?: number;
+  col?: number;
+  caret?: number | null;
+  edit?: { text: string } | null;
+}
 
+/** `structure`: which structure the caret is in and where it stands (#444). */
+export interface StructureAnswer {
+  structure: string | null;
+  at?: number;
+  where?: Record<string, unknown> | null;
+}
 
+/** `commandedit`: a document command's rewrite of a range (#444). */
+export interface CommandEditAnswer {
+  text?: string;
+  from?: number;
+  to?: number;
+  select?: [number, number];
+  edit?: EditAnswer | { insert: string; caret: number } | null;
+  node?: Record<string, unknown> | null;
+  headings?: { from: number; level: number }[];
+  lines?: number[];
+}
 
+/** `noteflow`: where a note goes, and what deleting one takes with it (#444). */
+export interface NoteFlowAnswer {
+  note?: Record<string, unknown> | null;
+  inBody?: Record<string, unknown> | null;
+  scope?: Record<string, unknown> | null;
+  edit?: EditAnswer | null;
+  select?: { anchor: number; head: number };
+  hint?: string;
+  hold?: boolean;
+}
 
+/** `insertedit`: what a command or snippet becomes at the caret (#444). */
+export interface InsertEditAnswer {
+  command?: string | null;
+  snippet?: string;
+  lang?: string;
+  result?:
+    | { kind: "refuse"; reason: string }
+    | { kind: "note"; pick: Record<string, unknown>; marker?: string }
+    | { kind: "edit"; text: string; cursor: number }
+    | { kind: "rewrite"; text: string; caret: number };
+}
 
 export interface Backend {
   /** For the engine badge only; behaviour asks the capability flags below. */
@@ -1201,6 +1262,18 @@ export interface Backend {
   styles(text: string, op?: "customs" | "at" | "name-error", args?: Record<string, unknown>): Promise<StylesAnswer>;
   /** The document in another format, in or out (#442). */
   format(text: string, from: string, to: string, opts?: { markup?: boolean }): Promise<FormatAnswer>;
+  /** What Enter, Tab and Backspace mean in a list (#444). */
+  listEdit(text: string, op: string, args?: Record<string, unknown>): Promise<ListEditAnswer>;
+  /** What a table cell edit means, and what a row is (#444). */
+  tableEdit(text: string, op: string, args?: Record<string, unknown>): Promise<TableEditAnswer>;
+  /** Which structure the caret is in (#444). */
+  structure(text: string, pos: number, op?: "at" | "near"): Promise<StructureAnswer>;
+  /** Which document commands a key may run over a range (#444). */
+  commandEdit(text: string, op: string, args?: Record<string, unknown>): Promise<CommandEditAnswer>;
+  /** Where a note goes when it is hung, moved or split (#444). */
+  noteFlow(text: string, op: string, args?: Record<string, unknown>): Promise<NoteFlowAnswer>;
+  /** What a command or snippet becomes at the caret (#444). */
+  insertEdit(text: string, op: string, args?: Record<string, unknown>): Promise<InsertEditAnswer>;
   /** The engine's note index for an open document, kept edit by edit (#238). */
   notes(req: NotesRequest): Promise<NotesAnswer>;
   /** Check text against both lexicons plus the writer's own words. */

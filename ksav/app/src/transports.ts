@@ -62,6 +62,12 @@ import type {
   NarrowingAnswer,
   StylesAnswer,
   FormatAnswer,
+  ListEditAnswer,
+  TableEditAnswer,
+  StructureAnswer,
+  CommandEditAnswer,
+  NoteFlowAnswer,
+  InsertEditAnswer,
   InboxList,
   Sources,
   SpellResult,
@@ -403,6 +409,30 @@ abstract class ServiceClient {
 
   async format(text: string, from: string, to: string, opts: { markup?: boolean } = {}): Promise<FormatAnswer> {
     return this.ask<FormatAnswer>("format", { text, from, to, ...opts });
+  }
+
+  async listEdit(text: string, op: string, args: Record<string, unknown> = {}): Promise<ListEditAnswer> {
+    return this.ask<ListEditAnswer>("listedit", { text, op, ...args });
+  }
+
+  async tableEdit(text: string, op: string, args: Record<string, unknown> = {}): Promise<TableEditAnswer> {
+    return this.ask<TableEditAnswer>("tableedit", { text, op, ...args });
+  }
+
+  async structure(text: string, pos: number, op: "at" | "near" = "at"): Promise<StructureAnswer> {
+    return this.ask<StructureAnswer>("structure", { text, pos, op });
+  }
+
+  async commandEdit(text: string, op: string, args: Record<string, unknown> = {}): Promise<CommandEditAnswer> {
+    return this.ask<CommandEditAnswer>("commandedit", { text, op, ...args });
+  }
+
+  async noteFlow(text: string, op: string, args: Record<string, unknown> = {}): Promise<NoteFlowAnswer> {
+    return this.ask<NoteFlowAnswer>("noteflow", { text, op, ...args });
+  }
+
+  async insertEdit(text: string, op: string, args: Record<string, unknown> = {}): Promise<InsertEditAnswer> {
+    return this.ask<InsertEditAnswer>("insertedit", { text, op, ...args });
   }
 
   async notes(req: NotesRequest): Promise<NotesAnswer> {

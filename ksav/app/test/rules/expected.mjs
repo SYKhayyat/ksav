@@ -98,9 +98,9 @@ export const EXPECTED = [
   // The seven model modules that no question named now have questions (#446);
   // the client's answers are the debt of #442 and #444, one row each.
   ...[
-    ["what a table cell edit means, and what a row is", 444, "table.ts (cells, rows, and structural table edits)", null],
-    ["which document commands a key may run over a range", 444, "editorcommands.ts (the editor command set)", null],
-    ["where a note goes when it is hung, moved or split, and what deleting one takes with it", 444, "noteflow.ts (note placement on edit), notedelete.ts (the bytes a note deletion takes)", null],
+    ["what a table cell edit means, and what a row is", 444, "table.ts (cells, rows, and structural table edits)", "tableedit"],
+    ["which document commands a key may run over a range", 444, "editorcommands.ts (the editor command set)", "commandedit"],
+    ["where a note goes when it is hung, moved or split, and what deleting one takes with it", 444, "noteflow.ts (note placement on edit), notedelete.ts (the bytes a note deletion takes)", "noteflow"],
     ["which tag a selection may be marked with", 442, "tagselect.ts (tag classes at the caret)", "tags"],
     ["what a style class means, and which paragraph style a line has", 442, "styles.ts (style classes and paragraph styles)", "styles"],
     ["what a command is called, in both languages", 443, "actionsurface.ts (a second command vocabulary beside /commands)", "commands"],
@@ -110,9 +110,6 @@ export const EXPECTED = [
       : []),
     { id: `owners · ${question} · the view does not answer it too`, issue, why: view },
   ]),
-  { id: "owners · what Enter, Tab and Backspace do in a list · the core answers it", issue: 444, why: "no service answers this; the view does (lists.ts:234 addItem · :286 splitItem · indent · outdent · move · setKind · deleteItem)" },
-  { id: "owners · what a command or snippet becomes at the caret · the core answers it", issue: 444, why: "no service answers this; the view does (insert.ts:93 plan · :226 tieredNoteHere · :59 commandOf)" },
-  { id: "owners · which operation is available at this caret · the core answers it", issue: 444, why: "no service answers this; the view does (structure.ts:1056 structureAt)" },
   // ---- engines.mjs (#358) ----
 
   ...[

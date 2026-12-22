@@ -1382,7 +1382,7 @@ p.note-caveat.blocks { background: var(--warn-soft, var(--accent-soft)); font-we
 /* A line break and a paragraph break sit *inside* the line, unlike the page and
    column breaks above, so they stay inline and small — what Word's ¶ looks
    like, and for the same reason: it marks a spot, it does not take a row. */
-.pm-break { color: var(--muted); font-size: .8em; opacity: .75; padding: 0 .15em; }
+.pm-break { color: var(--muted); font-size: .8em; padding: 0 .15em; }
 .pm-toc, .pm-apparatus {
   display: inline-block; border: 1px dashed var(--line); border-radius: 5px;
   padding: 1px 7px; background: var(--bg);

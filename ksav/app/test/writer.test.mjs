@@ -8,7 +8,7 @@
 // CodeMirror state.
 
 import { check, ok, notOk } from "./harness.mjs";
-import { proseMode, writerFacet, atomicOf } from "../.tmp-test/ksav-lang.mjs";
+import { proseMode, writerFacet, atomicOf, lineBelowLastBlock, selectBlockAbove, forwardedEdit } from "../.tmp-test/ksav-lang.mjs";
 import * as panes from "../.tmp-test/panes.mjs";
 import * as modeline from "../.tmp-test/modeline.mjs";
 import { EditorState } from "@codemirror/state";
@@ -23,6 +23,22 @@ function hidden(state) {
 }
 
 export async function run() {
+  // A note typed by hand is left as written until the caret leaves it (#479).
+  {
+    const start = EditorState.create({ doc: "א #הערה", selection: { anchor: 7 }, extensions: [writerFacet.of(true), proseMode] });
+    const by = (userEvent, ...more) => ({ changes: { from: 7, insert: "[]" }, selection: { anchor: 8 }, userEvent, annotations: more });
+    const made = start.update(by("input.type")).state;
+    check("brackets typed after a note's name leave the caret in them", hidden(made), []);
+    const typed = made.update({ changes: { from: 8, insert: "תורה" }, selection: { anchor: 12 }, userEvent: "input.type" }).state;
+    check("…and the words typed there stay in sight", hidden(typed), []);
+    const left = typed.update({ selection: { anchor: 0 } }).state;
+    ok("…until the caret leaves, when the field owes a drawing", left.field(proseMode).stale);
+    check("a note put in by a command is a chip at once", hidden(start.update(by(undefined)).state), [[2, 9]]);
+    check("so is one typed in another box", hidden(start.update(by("input.type", forwardedEdit.of(true))).state), [[2, 9]]);
+    const after = typed.update({ changes: { from: typed.doc.length, insert: " ב" }, selection: { anchor: typed.doc.length + 2 }, userEvent: "input.type" }).state;
+    check("typing on past the note makes it a chip", hidden(after), [[2, 13]]);
+  }
+
   const doc = "פתיחה #הדגשה[חשוב] סוף.\n";
   const open = doc.indexOf("#");
   const inName = open + 2;
@@ -39,6 +55,29 @@ export async function run() {
 
   const moved = writer.update({ selection: { anchor: body + 1 } }).state;
   check("a caret move does not change what the writer hides", hidden(moved), hidden(writer));
+
+  // A table that ends the document leaves no line after it: the caret went back
+  // above it, and the next words were typed there.
+  const table = "פתיחה\n\n#טבלה(columns: 2,\n  [א], [ב],\n)";
+  const at = (text, anchor, ...ext) => EditorState.create({ doc: text, selection: { anchor }, extensions: [...ext, proseMode] });
+  const below = lineBelowLastBlock(at(table, table.length, writerFacet.of(true)));
+  ok("the caret after a final table is given a line below it", !!below);
+  const opened = at(table, table.length, writerFacet.of(true)).update(below ?? {}).state;
+  check("…a new last line, with the caret on it", [opened.doc.toString(), opened.selection.main.head], [table + "\n", table.length + 1]);
+  check("…and only one", lineBelowLastBlock(opened), null);
+  check("a caret above the table asks for nothing", lineBelowLastBlock(at(table, 2, writerFacet.of(true))), null);
+  check("text at the end asks for nothing", lineBelowLastBlock(at("פתיחה", 5, writerFacet.of(true))), null);
+  check("prose mode shows the table's source there instead", lineBelowLastBlock(at(table, table.length)), null);
+
+  // Backspace from that line: deleting it would only be undone, so the table
+  // above is selected, and the next press takes it.
+  let shown = opened;
+  const view = { get state() { return shown; }, dispatch: (spec) => (shown = shown.update(spec).state) };
+  ok("Backspace on the line below a final table is taken", selectBlockAbove(view));
+  check("…and selects the table, changing nothing", [shown.doc.toString(), shown.selection.main.from, shown.selection.main.to], [table + "\n", table.indexOf("#"), table.length]);
+  check("…so the next press is an ordinary one", selectBlockAbove(view), false);
+  shown = at("פתיחה\n", 6, writerFacet.of(true));
+  check("below plain text Backspace is left alone", selectBlockAbove(view), false);
 
   // The box: a writer over the body is drawn by the source editor; a writer
   // over the raw file is refused in words.

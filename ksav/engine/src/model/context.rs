@@ -34,10 +34,12 @@ use std::fmt::Write as _;
 
 use super::capability::{self, support, Feature, Support};
 use super::channels::{family_name_ok, label, title, Channels, Head};
-use super::latex::{font_files, image_file, length, svg_to_pdf, Body};
+use super::heading::{self, Headings};
+use super::latex::{font_files, image_file, svg_to_pdf, Body};
+use super::paint::{self, Forms};
 use super::{
-    Args, Block, BlockKind, Call, Command, Document, Engine, Flow, Gap, Inline, ListEntry,
-    ListKind, Mark, Note, Opt, Placement, Table, Unprintable, Value,
+    Args, Block, BlockKind, Call, Command, Document, Engine, Flow, Gap, Heading, Inline, ListEntry,
+    ListKind, Mark, Measure, Note, Opt, Placement, Table, Unprintable, Value,
 };
 use crate::assets::Assets;
 use crate::DocConfig;
@@ -47,6 +49,17 @@ pub const KSAV_ENV: &str = include_str!("ksav-env.tex");
 
 /// The file [`font_map`] is written to, which the document reads.
 pub const FONT_MAP: &str = "ksav-fonts.tex";
+
+/// ConTeXt's head for each heading level; a deeper heading is written as the
+/// last. None is numbered (#354): `DocConfig::numbering` is page numbers.
+const HEADS: [&str; heading::LEVELS] = [
+    "section",
+    "subsection",
+    "subsubsection",
+    "subsubsubsection",
+    "subsubsubsubsection",
+    "subsubsubsubsubsection",
+];
 
 /// Write a document as a ConTeXt source file.
 #[must_use]
@@ -58,7 +71,7 @@ pub fn emit(doc: &Document) -> String {
     if columns > 1 {
         let _ = writeln!(out, "\\startcolumns[n={columns}]");
     }
-    out.push_str(body_text(&doc.body, &channels, doc.setup.line_numbers).trim_matches('\n'));
+    out.push_str(body_text(&doc.body, &channels, &doc.setup).trim_matches('\n'));
     out.push('\n');
     if columns > 1 {
         out.push_str("\\stopcolumns\n");
@@ -72,18 +85,24 @@ pub fn emit(doc: &Document) -> String {
 #[must_use]
 pub fn emit_body(body: &Flow) -> String {
     let channels = Channels::of(body);
-    body_text(body, &channels, 0)
+    body_text(body, &channels, &DocConfig::default())
 }
 
-/// The body, its lines numbered every `step` when it is not 0, then what is
+/// The body, its lines numbered when the setup asks, then what is
 /// kept for the end.
-fn body_text(body: &Flow, channels: &Channels, step: u32) -> String {
+fn body_text(body: &Flow, channels: &Channels, setup: &DocConfig) -> String {
+    let step = setup.line_numbers;
+    let mut headings = Headings::new(setup);
+    // The setup wrote these.
+    headings.changed(text);
     let mut w = Writer {
         out: String::new(),
         channels,
         depth: 0,
         hoisted: Vec::new(),
         refs: 0,
+        headings,
+        small_caps: false,
     };
     if step > 0 {
         let _ = writeln!(w.out, "\\startlinenumbering[step={step}]");
@@ -120,14 +139,31 @@ fn setup(setup: &DocConfig, channels: &Channels) -> String {
     }
     let m = setup.margin_cm;
     let inner = setup.margin_inner_cm.unwrap_or(m) + setup.gutter_cm.max(0.0);
-    let footer = if setup.numbering { "2em" } else { "0pt" };
+    // The page number stands in the bottom margin, three tenths of the way
+    // down it as Typst's does. ConTeXt counts the footer in the page's height,
+    // so the margin is given to it rather than the text (#356). A bottom space
+    // of exactly nothing means "the same as the top" to ConTeXt, so none is 1sp.
+    let bottom = setup.margin_bottom_cm.unwrap_or(m);
+    let (space, distance, footer) = if setup.numbering {
+        // One line of the body, its strut's height and depth: ConTeXt stands
+        // the number on the footer's last line.
+        let line = (1.05 * setup.size_pt * 2.54 / 72.0).min(0.7 * bottom);
+        (0.7 * bottom - line, 0.3 * bottom, line)
+    } else {
+        (bottom, 0.0, 0.0)
+    };
+    let space = if space >= 0.0001 {
+        format!("{space:.4}cm")
+    } else {
+        "1sp".to_string()
+    };
     let _ = writeln!(
         p,
-        "\\setuplayout[backspace={inner}cm,cutspace={}cm,topspace={}cm,bottomspace={}cm,\
-         width=middle,height=middle,header=0pt,headerdistance=0pt,footer={footer},footerdistance=0pt]",
+        "\\setuplayout[backspace={inner}cm,cutspace={}cm,topspace={}cm,bottomspace={space},\
+         width=middle,height=middle,header=0pt,headerdistance=0pt,footer={footer:.4}cm,\
+         footerdistance={distance:.4}cm]",
         setup.margin_outer_cm.unwrap_or(m),
         setup.margin_top_cm.unwrap_or(m),
-        setup.margin_bottom_cm.unwrap_or(m),
     );
     let sides = if setup.two_sided {
         "alternative=doublesided,"
@@ -152,8 +188,7 @@ fn setup(setup: &DocConfig, channels: &Channels) -> String {
         let _ = writeln!(p, "\\setupalign[{align}]");
     }
 
-    // Type. Typst's leading is the gap between lines; ConTeXt's line is the
-    // distance between baselines, in points of the body size.
+    // Type, and the measure and headings of ksav-env.tex, in ems of the body.
     let size = setup.size_pt;
     let _ = writeln!(
         p,
@@ -162,20 +197,13 @@ fn setup(setup: &DocConfig, channels: &Channels) -> String {
     );
     let _ = writeln!(
         p,
-        "\\setupinterlinespace[line={}pt]",
-        round(size * (1.0 + setup.line_spacing_em))
+        "\\ksavmeasure{{{}}}{{{}}}{{{}}}",
+        setup.line_spacing_em, setup.para_spacing_em, setup.first_line_indent_em
     );
-    let _ = writeln!(p, "\\setupwhitespace[{}em]", setup.para_spacing_em);
-    if setup.first_line_indent_em > 0.0 {
-        let _ = writeln!(p, "\\setupindenting[yes,{}em]", setup.first_line_indent_em);
+    for (i, keys) in Headings::new(setup).changed(text) {
+        let _ = writeln!(p, "\\ksavheading{{{}}}{{{keys}}}", HEADS[i]);
     }
-    // Headings are never numbered (#354); `numbering` is the page-number
-    // setting, already reflected in the footer's height above.
-    p.push_str("\\setuphead[section][number=no,style=\\bfd]\n");
-    p.push_str("\\setuphead[subsection][number=no,style=\\bfc]\n");
-    p.push_str("\\setuphead[subsubsection][number=no,style=\\bfb]\n");
-    p.push_str("\\setuphead[subsubsubsection][number=no,style=\\bfa]\n");
-    p.push_str("\\setuphead[subsubsubsubsection][number=no,style=\\bf]\n");
+    p.push_str(looks());
     if setup.hebrew_numbering {
         p.push_str(
             "\\settrue\\ksavhebrewnumbers\n\\setupuserpagenumber[numberconversion=ksavhebrew]\n",
@@ -233,10 +261,6 @@ fn paper(name: &str) -> String {
     }
 }
 
-fn round(v: f64) -> f64 {
-    (v * 100.0).round() / 100.0
-}
-
 /// A series' own settings: its `טורים` as columns, and run in as a
 /// paragraph when its `גלישה` lists `רצף`.
 fn series_settings(options: &[Opt]) -> String {
@@ -269,6 +293,10 @@ struct Writer<'a> {
     hoisted: Vec<String>,
     /// How many inner notes have been given a reference.
     refs: usize,
+    /// What headings look like from here on.
+    headings: Headings,
+    /// In the text of a heading set in small capitals.
+    small_caps: bool,
 }
 
 impl Writer<'_> {
@@ -345,6 +373,12 @@ impl Writer<'_> {
     /// A command: the body `ksav-env.tex` defines for it, or each refusal the
     /// capability table reports for the call, in its order.
     fn call(&mut self, c: &Call) {
+        if !self.channels.own.latex.contains_key(c.command.name()) && self.headings.settle(c) {
+            for (i, keys) in self.headings.changed(text) {
+                let _ = write!(self.out, "\\ksavheading{{{}}}{{{keys}}}", HEADS[i]);
+            }
+            return;
+        }
         let empty = Args::default();
         let args = c.args.as_ref().unwrap_or(&empty);
         let values = args
@@ -378,22 +412,31 @@ impl Writer<'_> {
         };
         let _ = write!(self.out, "\\ksavcall{{{name}}}");
         if body.named {
-            self.push("[");
-            for (i, opt) in args.named.iter().enumerate() {
-                if i > 0 {
-                    self.push(",");
-                }
-                let _ = write!(self.out, "{}={{", opt.name);
-                self.argument(&opt.value);
-                self.push("}");
-            }
-            self.push("]");
+            self.named(&args.named);
         }
         for v in &args.positional {
             self.push("{");
             self.argument(v);
             self.push("}");
         }
+    }
+
+    /// Named settings, as the bracketed argument a macro takes them in.
+    fn named(&mut self, options: &[Opt]) {
+        self.push("[");
+        for (i, opt) in options.iter().enumerate() {
+            if i > 0 {
+                self.push(",");
+            }
+            if let Some(setting) = paint::setting(&opt.name, &opt.value, &FORMS) {
+                self.push(&setting);
+            } else {
+                let _ = write!(self.out, "{}={{", opt.name);
+                self.argument(&opt.value);
+                self.push("}");
+            }
+        }
+        self.push("]");
     }
 
     /// One argument's value, as a body takes it.
@@ -415,8 +458,10 @@ impl Writer<'_> {
             Value::Str(s) => self.push(&text(s)),
             Value::Content(flow) => self.flow(flow),
             Value::Inline(inline) => self.inlines(std::slice::from_ref(inline)),
+            Value::Colour(c) => self.push(&c.hex),
+            Value::Align(a) => self.push(a.name()),
             // Refused before the call is written.
-            Value::List(_) | Value::Map(_) => {}
+            Value::Stroke(..) | Value::List(_) | Value::Map(_) => {}
         }
     }
 
@@ -428,21 +473,45 @@ impl Writer<'_> {
         self.gap(flow.tail);
     }
 
+    /// A heading, its number and its line under the text within its title. A
+    /// look its head does not have is given beside it.
+    fn heading(&mut self, h: &Heading) {
+        let look = self.headings.next(h.level, &h.options);
+        let (head, own) = self.headings.head(h.level, &look, text);
+        if let Some(keys) = &own {
+            let _ = write!(self.out, "\\ksavheadingwith{{{keys}}}{{");
+        }
+        let _ = write!(self.out, "\\{}{{", HEADS[head]);
+        self.small_caps = look.small_caps;
+        if look.underline {
+            self.push("\\ksavheadline{");
+        }
+        if let Some(number) = &look.number {
+            self.push("\\ksavheadnumber{");
+            self.letters(number);
+            self.push("}");
+        }
+        self.inlines(&h.body);
+        if look.underline {
+            self.push("}");
+        }
+        self.small_caps = false;
+        self.push(if own.is_some() { "}}" } else { "}" });
+    }
+
+    /// Characters, a heading's lower case as small capitals when it asks.
+    fn letters(&mut self, s: &str) {
+        if self.small_caps && self.depth == 0 {
+            self.push(&heading::small_caps(s, text));
+        } else {
+            self.push(&text(s));
+        }
+    }
+
     fn block(&mut self, block: &Block) {
         match &block.kind {
             BlockKind::Paragraph(inlines) => self.inlines(inlines),
-            BlockKind::Heading(h) => {
-                let command = match h.level {
-                    1 => "section",
-                    2 => "subsection",
-                    3 => "subsubsection",
-                    4 => "subsubsubsection",
-                    _ => "subsubsubsubsection",
-                };
-                let _ = write!(self.out, "\\{command}{{");
-                self.inlines(&h.body);
-                self.push("}");
-            }
+            BlockKind::Heading(h) => self.heading(h),
             BlockKind::List(list) => {
                 let kind = match list.kind {
                     ListKind::Bullet => "",
@@ -579,7 +648,7 @@ impl Writer<'_> {
     fn inlines(&mut self, inlines: &[Inline]) {
         for (i, inline) in inlines.iter().enumerate() {
             match inline {
-                Inline::Text(t) => self.push(&text(t)),
+                Inline::Text(t) => self.letters(t),
                 Inline::Space => self.push(" "),
                 Inline::Quote { double } => {
                     let opens = i == 0
@@ -603,6 +672,13 @@ impl Writer<'_> {
                     }
                 }
                 Inline::Marked(m) => {
+                    if let (Mark::Highlight, Some(c)) = (m.mark, paint::painted(&m.options)) {
+                        let _ = write!(self.out, "{{\\definecolor[ksavmark][h={}]", c.hex);
+                        self.push("\\ksavhighlight[color=ksavmark]{");
+                        self.inlines(&m.body);
+                        self.push("}}");
+                        continue;
+                    }
                     let (open, close) = match m.mark {
                         Mark::Bold | Mark::Strong => ("{\\bf ", "}"),
                         Mark::Italic => ("{\\sl ", "}"),
@@ -626,7 +702,11 @@ impl Writer<'_> {
                     let _ = write!(self.out, "\\ksavref{{{}}}", label(&r.name));
                 }
                 Inline::Image(image) => {
-                    let _ = write!(self.out, "\\ksavimage{{{}}}", image_file(&image.asset));
+                    self.push("\\ksavimage");
+                    if !image.options.is_empty() {
+                        self.named(&image.options);
+                    }
+                    let _ = write!(self.out, "{{{}}}", image_file(&image.asset));
                 }
                 Inline::Foreign(f) if f.engine == Engine::Context => self.push(&f.source),
                 Inline::Foreign(f) => self.refused(Feature::Foreign(f.engine)),
@@ -636,6 +716,24 @@ impl Writer<'_> {
         }
     }
 }
+
+/// A length as ConTeXt writes it: LaTeX's, but the line is `\hsize`.
+fn length(m: Measure) -> Option<String> {
+    super::latex::length(m).map(|l| l.replace("\\linewidth", "\\hsize"))
+}
+
+/// The `\ksavlook` lines, as `ksav-env.tex`'s keys take them.
+fn looks() -> &'static str {
+    static LOOKS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    LOOKS.get_or_init(|| paint::looks(&FORMS))
+}
+
+/// The values ConTeXt writes in a form of its own.
+const FORMS: Forms = Forms {
+    length,
+    text,
+    colour: |c| c.hex.clone(),
+};
 
 /// Characters as they print, written so ConTeXt prints them: its specials,
 /// `|` among them, as the letters ConTeXt names. Ligatures need nothing: the
@@ -721,10 +819,14 @@ pub fn font_map(files: &[(String, &[u8])]) -> String {
     use typst::text::{FontInfo, FontStyle};
     let mut families: std::collections::BTreeMap<String, [Option<(u16, &str)>; 4]> =
         Default::default();
+    let mut hebrew = std::collections::BTreeSet::new();
     for (name, bytes) in files {
         let Some(info) = FontInfo::iter(bytes).next() else {
             continue;
         };
+        if info.coverage.contains(u32::from('א')) {
+            hebrew.insert(name.as_str());
+        }
         let weight = info.variant.weight.to_number();
         let bold = weight >= 600;
         let italic = info.variant.style != FontStyle::Normal;
@@ -737,59 +839,43 @@ pub fn font_map(files: &[(String, &[u8])]) -> String {
     }
     let mut out =
         String::from("% Written by Ksav: each font family the document can name, by file.\n");
-    let mut index = 0;
-    for (family, faces) in &families {
-        if !family_name_ok(family) {
-            continue;
-        }
+    // A face without an italic file still leans when asked (#468): the bundled
+    // Hebrew families ship upright and bold only, and ConTeXt substituted the
+    // upright face for \sl in silence.
+    out.push_str("\\definefontfeature[ksavslanted][ksav][slant=.2]\n");
+    out.push_str(&fallbacks(files));
+    for (index, (family, faces)) in families
+        .iter()
+        .filter(|(family, faces)| family_name_ok(family) && faces[0].is_some())
+        .enumerate()
+    {
         let Some((_, upright)) = faces[0] else {
             continue;
         };
         let bold = faces[1].map_or(upright, |(_, f)| f);
-        let italic = faces[2].map(|(_, f)| f);
-        let bold_italic = faces[3].map(|(_, f)| f);
+        let (italic, italic_features) =
+            faces[2].map_or((upright, "ksavslanted"), |(_, f)| (f, "ksav"));
+        let (bold_italic, bold_italic_features) =
+            faces[3].map_or((bold, "ksavslanted"), |(_, f)| (f, "ksav"));
+        let borrow = if hebrew.contains(upright) {
+            "ksavsymbols"
+        } else {
+            "ksavletters"
+        };
         let face = format!("ksavface{index}");
-        index += 1;
         let _ = writeln!(out, "\\starttypescript[serif][{face}]");
-        let _ = writeln!(
-            out,
-            "  \\definefontsynonym[Serif][file:{upright}][features=ksav]"
-        );
-        let _ = writeln!(
-            out,
-            "  \\definefontsynonym[SerifBold][file:{bold}][features=ksav]"
-        );
-        match italic {
-            Some(f) => {
-                let _ = writeln!(
-                    out,
-                    "  \\definefontsynonym[SerifItalic][file:{f}][features=ksav]"
-                );
-                let _ = writeln!(
-                    out,
-                    "  \\definefontsynonym[SerifSlanted][file:{f}][features=ksav]"
-                );
-            }
-            None => {
-                out.push_str("  \\definefontsynonym[SerifItalic][Serif]\n");
-                out.push_str("  \\definefontsynonym[SerifSlanted][Serif]\n");
-            }
-        }
-        match bold_italic {
-            Some(f) => {
-                let _ = writeln!(
-                    out,
-                    "  \\definefontsynonym[SerifBoldItalic][file:{f}][features=ksav]"
-                );
-                let _ = writeln!(
-                    out,
-                    "  \\definefontsynonym[SerifBoldSlanted][file:{f}][features=ksav]"
-                );
-            }
-            None => {
-                out.push_str("  \\definefontsynonym[SerifBoldItalic][SerifBold]\n");
-                out.push_str("  \\definefontsynonym[SerifBoldSlanted][SerifBold]\n");
-            }
+        for (slot, file, features) in [
+            ("Serif", upright, "ksav"),
+            ("SerifBold", bold, "ksav"),
+            ("SerifItalic", italic, italic_features),
+            ("SerifSlanted", italic, italic_features),
+            ("SerifBoldItalic", bold_italic, bold_italic_features),
+            ("SerifBoldSlanted", bold_italic, bold_italic_features),
+        ] {
+            let _ = writeln!(
+                out,
+                "  \\definefontsynonym[{slot}][file:{file}][features={features},fallbacks={borrow}]"
+            );
         }
         out.push_str("\\stoptypescript\n");
         let _ = writeln!(
@@ -800,6 +886,51 @@ pub fn font_map(files: &[(String, &[u8])]) -> String {
             out,
             "\\expandafter\\def\\csname ksavfamily:{family}\\endcsname{{{face}}}"
         );
+    }
+    out
+}
+
+/// The faces a character is borrowed from when the document's own lacks it.
+/// Typst does this unasked; ConTeXt drops the character and only its log says
+/// so (#477). `ksavsymbols` leaves Hebrew alone, because a mark from another
+/// face has no anchor on this one's letter; `ksavletters` is for a family
+/// with no Hebrew at all.
+///
+/// `target` is each range's own start: without it `check=yes` looks up
+/// nothing (`font-col.lmt`) and borrows no character. Bidi controls are in no
+/// range, since a face lacking one has nothing to draw.
+fn fallbacks(files: &[(String, &[u8])]) -> String {
+    const SYMBOLS: &[(u32, u32)] = &[
+        (0x21, 0x7E),
+        (0xA0, 0x58F),
+        (0x1E00, 0x1FFF),
+        (0x2010, 0x2027),
+        (0x2030, 0x205E),
+        (0x2070, 0x2BFF),
+    ];
+    const HEBREW: &[(u32, u32)] = &[(0x591, 0x5F4), (0xFB1D, 0xFB4F)];
+    const MATH: &str = "NewCMMath-Regular.otf";
+    const MONO: &str = "CascadiaMono.ttf";
+    const DAVID: &str = "DavidLibre-Regular.ttf";
+    let mut out = String::new();
+    for (name, lenders) in [
+        ("ksavsymbols", &[(MATH, SYMBOLS), (MONO, SYMBOLS)][..]),
+        (
+            "ksavletters",
+            &[(MATH, SYMBOLS), (MONO, SYMBOLS), (DAVID, HEBREW)][..],
+        ),
+    ] {
+        for (file, ranges) in lenders {
+            if !files.iter().any(|(name, _)| name == file) {
+                continue;
+            }
+            for (from, to) in *ranges {
+                let _ = writeln!(
+                    out,
+                    "\\definefontfallback[{name}][file:{file}][0x{from:04X}-0x{to:04X}][force=no,check=yes,target=0x{from:04X}]"
+                );
+            }
+        }
     }
     out
 }
@@ -860,6 +991,35 @@ mod tests {
     #[test]
     fn a_label_holds_no_reference_syntax() {
         assert_eq!(label("a:b[c]"), "ksav-a_b_c_");
+    }
+
+    /// Every face borrows what it lacks, and a range names its target:
+    /// without one ConTeXt's `check=yes` borrows nothing.
+    #[test]
+    fn a_face_borrows_the_characters_it_lacks() {
+        let map = font_map(&font_files(&Assets::default()));
+        let lines = |start: &str| -> Vec<&str> {
+            map.lines()
+                .filter(|l| l.trim_start().starts_with(start))
+                .collect()
+        };
+        let ranges = lines("\\definefontfallback");
+        assert!(!ranges.is_empty());
+        for line in ranges {
+            let from = line.split("][").nth(2).and_then(|r| r.split('-').next());
+            assert!(
+                from.is_some_and(|f| line.ends_with(&format!("target={f}]"))),
+                "{line}"
+            );
+        }
+        for line in lines("\\definefontsynonym") {
+            let lender = if line.contains("NewCMMath") || line.contains("Cascadia") {
+                "fallbacks=ksavletters]"
+            } else {
+                "fallbacks=ksavsymbols]"
+            };
+            assert!(line.ends_with(lender), "{line}");
+        }
     }
 
     #[test]

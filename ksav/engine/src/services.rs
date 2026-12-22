@@ -903,8 +903,9 @@ mod tests {
             "clipboard-source",
             "saved-here",
         ];
-        // A folder on disk and a program to run in it.
-        let needs_the_machine = ["git", "tex"];
+        // A folder on disk and a program to run in it. `build-tex` runs the
+        // system's TeX and is loopback-only by design (#292).
+        let needs_the_machine = ["git", "tex", "build-tex"];
 
         for name in needs_girsa {
             assert_eq!(find(name).unwrap().reach, Native, "{name} reaches Girsa");

@@ -51,8 +51,8 @@
 //! its first `)`, so a spelling in lines written first loses the 5cm after it;
 //! a sum and `lines_of` fall to the default, as above. Its mutants, verified
 //! 2026-12-15: `KNOWN_LISTS` emptied is red with ten new breaks, and
-//! `heights-list-cut-at-last-paren` in `app/test/mutants.mjs` (the list cut
-//! at its last `)`, `rfind`) is red with "passes, but #423 says it fails".
+//! `heights-list-cut-at-first-paren` in `app/test/mutants.mjs` (the list cut
+//! at its first `)`, which was #423) is red with "a new break".
 
 use ksav_engine::{auto_notes_region_cm, compile, probe, DocConfig};
 

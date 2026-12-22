@@ -228,7 +228,7 @@ export function paragraphStyleControl(): HTMLElement {
   return el("span", { class: "tb-split" }, [
     sel,
     level,
-    iconBtn("✎", t("editThisStyle"), () => editParagraphStyle(sel.value), "tb-btn", { "data-action": "stylesPanel" }),
+    iconBtn("✎", t("editThisStyle"), () => editParagraphStyle(sel.value), "tb-btn", { "data-action": "editStyle" }),
   ]);
 }
 
@@ -385,6 +385,15 @@ function applyParagraphStyle(value: string) {
   const action = structure.actionById(`heading.level${want}`);
   if (action) chromeWiring().runStructureAction(action);
   runtime.view.focus();
+}
+
+/**
+ * The pencil's command, for the menu, the palette and a key: the style at the
+ * caret. Its own action, because the pencil once carried `stylesPanel`'s name
+ * while doing this, so whoever pressed it by that name got the wrong drawer.
+ */
+export function editStyleHere(v: EditorView): void {
+  editParagraphStyle(paragraphStyleAt(docTextOf(v.state.doc), v.state.selection.main.head));
 }
 
 /** The pencil: open whatever is applied here for editing, and say when nothing is. */

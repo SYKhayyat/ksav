@@ -6,11 +6,11 @@
 // decides the order they appear in, and unlike `makeState`'s extension list there
 // is nothing in it that is a paragraph of prose.
 //
-// The six paint helpers came with it because they are the same decision seen
+// The five paint helpers came with it because they are the same decision seen
 // from the other side: `applyTheme`, `applySourceZoom`, `applyUiDir`,
-// `nameGutterMarks`, `openPreviewOverlay` and `updateCounts` are what a *change*
+// `nameGutterMarks` and `openPreviewOverlay` are what a *change*
 // to the layout looks like. They were thin wrappers over module exports — the
-// whole set is 39 lines — and splitting `render` from them would have left the
+// whole set was 39 lines — and splitting `render` from them would have left the
 // same drift the panes' `render-salvage` prologue kept producing.
 //
 // Nothing here needs anything from `main.ts`: every name below is a module
@@ -29,8 +29,7 @@ import * as runtime from "./runtime";
 import { jumpTo } from "./runtime";
 import { contextBar } from "./contextbar";
 import { openPanel, togglePanel, panelHead, panelLede, overlayPanel, isPanelOpen, localise, rebuildOpenPanels } from "./panels";
-import { docTextOf } from "./spans";
-import { countsOf } from "./plaintext";
+import { updateCounts } from "./wordcount";
 import { settings, saveSettings } from "./settings";
 import * as save from "./save";
 import { scheduleCompile, compileNow } from "./compile";
@@ -54,30 +53,6 @@ import { tellGirsaWhereItIs, attachRefToNote } from "./girsa";
 import { warnForeignCode } from "./codeNotice";
 import { paletteKey, renderPaletteList } from "./palette";
 import type { Settings } from "./settings";
-
-function countNow() {
-  const el = document.getElementById("wordcount");
-  if (!el || !runtime.view) return;
-  const { words, chars } = countsOf(docTextOf(runtime.view.state.doc));
-  el.textContent = `${words} ${t("words")} · ${chars} ${t("chars")}`;
-}
-
-let countTimer: number | undefined;
-const COUNT_DEBOUNCE_MS = 200;
-/**
- * The count, on a short beat rather than on every keystroke.
- *
- * `plainText` runs the whole document through five regular expressions, and
- * this was called synchronously from the update listener: 1.9 ms per keystroke on
- * a 64 KB document, 6.4 ms on a 192 KB one, inside a frame budget of 16 ms that
- * prose mode and CodeMirror are also spending from. Nobody reads a word count at
- * sixty frames a second; a fifth of a second late it is still the same number,
- * and the keystroke it is late for is the one being typed.
- */
-export function updateCounts() {
-  clearTimeout(countTimer);
-  countTimer = window.setTimeout(countNow, COUNT_DEBOUNCE_MS);
-}
 
 export function applyTheme() {
   document.documentElement.dataset.theme = settings.theme;

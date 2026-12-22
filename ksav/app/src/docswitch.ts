@@ -41,7 +41,7 @@ import { t, tf } from "./i18n";
 import { warnForeignCode } from "./codeNotice";
 import { ask, askText } from "./formmodal";
 import * as paneplaces from "./paneplaces";
-import { updateCounts } from "./layout";
+import { updateCounts } from "./wordcount";
 
 /**
  * What the switch machine borrows from the shell: the state factory (the

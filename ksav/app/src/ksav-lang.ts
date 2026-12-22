@@ -5,10 +5,11 @@
 //                        headings). Drawn for the writer mode only, whose
 //                        scaffolding is atomic, so nothing is ever revealed.
 
-import { EditorView, ViewPlugin, Decoration, ViewUpdate, WidgetType } from "@codemirror/view";
+import { EditorView, ViewPlugin, Decoration, ViewUpdate, WidgetType, keymap } from "@codemirror/view";
 import type { DecorationSet } from "@codemirror/view";
-import { ChangeDesc, Facet, RangeSetBuilder, StateEffect, StateField, type RangeSet } from "@codemirror/state";
-import type { EditorState, EditorSelection } from "@codemirror/state";
+import { Annotation, ChangeDesc, Facet, Prec, RangeSetBuilder, StateEffect, StateField, type RangeSet } from "@codemirror/state";
+import type { EditorState, EditorSelection, TransactionSpec } from "@codemirror/state";
+import type { Command } from "@codemirror/view";
 import { foldService, codeFolding } from "@codemirror/language";
 import { FOLD_OPEN, FOLD_CLOSE } from "./hiding";
 import { analyze } from "./brackets";
@@ -278,6 +279,92 @@ export const writerAtomic = EditorView.atomicRanges.of((v) => {
   const f = v.state.field(proseMode, false);
   return f ? atomicOf(f.deco) : Decoration.none;
 });
+
+/**
+ * The line a writer's caret needs below a table that ends the document, or null.
+ *
+ * A drawn table is one atomic block, so when it is the last thing in the text
+ * the place after it is no line at all: the browser put the caret back above
+ * the table, and what was typed after Ctrl+End went there. The ribbon's own
+ * table button leaves a document in exactly that state.
+ */
+export function lineBelowLastBlock(state: EditorState): TransactionSpec | null {
+  const end = state.doc.length;
+  const { main } = state.selection;
+  if (!main.empty || main.head !== end || !state.facet(writerFacet) || narrowedTo(state)) return null;
+  let block = false;
+  state.field(proseMode, false)?.deco.between(end, end, (from, to, deco) => {
+    if (from < to && to === end && deco.spec.block) block = true;
+  });
+  if (!block) return null;
+  return { changes: { from: end, insert: "\n" }, selection: { anchor: end + 1 }, scrollIntoView: true, userEvent: "input" };
+}
+
+/**
+ * Backspace on the empty line below a table that ends the document: select the
+ * table, as the first press at a note's marker does; the next one deletes it.
+ *
+ * Deleting the line instead would be undone at once by the listener below, and
+ * the key would seem dead.
+ */
+export const selectBlockAbove: Command = (view) => {
+  const { state } = view;
+  const end = state.doc.length;
+  const { main } = state.selection;
+  if (!main.empty || main.head !== end || !end || state.doc.lineAt(end).from !== end) return false;
+  if (!state.facet(writerFacet) || narrowedTo(state)) return false;
+  let found: { anchor: number; head: number } | null = null;
+  state.field(proseMode, false)?.deco.between(end - 1, end - 1, (from, to, deco) => {
+    if (from < to && to === end - 1 && deco.spec.block) found = { anchor: from, head: to };
+  });
+  if (!found) return false;
+  view.dispatch({ selection: found, scrollIntoView: true, userEvent: "select" });
+  return true;
+};
+
+/**
+ * A selected table looks selected. The browser paints no selection over a block
+ * that is not editable, so without this the first Backspace above seems dead.
+ */
+const selectedBlocks = ViewPlugin.fromClass(
+  class {
+    constructor(view: EditorView) {
+      this.mark(view);
+    }
+    update(u: ViewUpdate) {
+      if (u.selectionSet || u.docChanged || u.viewportChanged || u.geometryChanged) this.mark(u.view);
+    }
+    mark(view: EditorView) {
+      view.requestMeasure({
+        key: this,
+        read: () =>
+          [...view.contentDOM.querySelectorAll(".pm-table-wrap")].map((el) => {
+            const { from, to } = view.lineBlockAt(view.posAtDOM(el));
+            const covered = view.state.selection.ranges.some((r) => !r.empty && r.from <= from && r.to >= to);
+            return [el, covered] as const;
+          }),
+        write: (found) => found.forEach(([el, covered]) => el.classList.toggle("pm-selected", covered)),
+      });
+    }
+  },
+);
+
+/** Opens that line when the writer's own hands bring the caret there; an undo or a mirrored edit does not. */
+const keepLineBelow = EditorView.updateListener.of((u) => {
+  if (!u.transactions.some((tr) => tr.isUserEvent("select") || tr.isUserEvent("delete"))) return;
+  const spec = lineBelowLastBlock(u.state);
+  if (spec) u.view.dispatch(spec);
+});
+export const writerLastLine = [
+  keepLineBelow,
+  selectedBlocks,
+  Prec.high(
+    keymap.of([
+      { key: "Backspace", run: selectBlockAbove },
+      { key: "Mod-Backspace", run: selectBlockAbove },
+    ]),
+  ),
+];
 
 // A small inline widget rendering a bullet or number in prose mode.
 class LabelWidget extends WidgetType {
@@ -702,6 +789,8 @@ interface Surroundings {
   touchedAt: (from: number, to: number) => boolean;
   /** Whether the box shows a note's body, and so draws it open. */
   opened: (from: number, to: number) => boolean;
+  /** Whether this note is being typed in, and so is left as written. */
+  typing: (from: number, to: number) => boolean;
   /** Whether `at` is in the body of a note the box shows open. */
   inOpenNote: (at: number) => boolean;
 }
@@ -971,7 +1060,7 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
     const body = s.bodies[0];
     if (kind && body) {
       const n = numbered(kind.family, s.from);
-      if (!touchedAt(s.from, s.to) && !opened(s.from, s.to)) {
+      if (!touchedAt(s.from, s.to) && !opened(s.from, s.to) && !around.typing(s.from, s.to)) {
         ranges.push({
           from: s.from,
           to: s.to,
@@ -1173,7 +1262,7 @@ function proseDecorations(state: EditorState): ProseValue {
   const doc = scan(docTextOf(state.doc));
   const whole = { from: 0, to: doc.text.length, nodes: doc.nodes, comments: doc.comments };
   const inOpenNote = inOpenNoteOf(narrowed);
-  const drawn = drawStretch(state, doc, whole, { whole: true, before: {}, touchedAt, opened, inOpenNote })!;
+  const drawn = drawStretch(state, doc, whole, { whole: true, before: {}, touchedAt, opened, inOpenNote, typing: noteBeingTyped(state, touch) })!;
   const deco = Decoration.set(
     inSight(drawn.ranges, narrowed).map((r) => r.deco.range(r.from, r.to)),
     true,
@@ -1217,6 +1306,9 @@ function redrawn(prev: ProseValue, state: EditorState): ProseValue | null {
   const narrowed = narrowedTo(state);
   const shown = shownIn(narrowed);
   if (!sameOutside(was.shown, shown, head, oldTail, delta)) return null;
+  // A note left as written outside the stretch would be kept that way.
+  if (prev.touch.some((s) => s.from < head || s.to > oldTail)) return null;
+  const touch: { from: number; to: number }[] = [];
 
   const before: Record<string, number> = {};
   for (const family in was.counted) before[family] = firstAtLeast(was.counted[family], head, itself);
@@ -1232,6 +1324,7 @@ function redrawn(prev: ProseValue, state: EditorState): ProseValue | null {
     touchedAt: () => false,
     opened: (from, to) => showsWithin(narrowed, from, to),
     inOpenNote: inOpenNoteOf(narrowed),
+    typing: noteBeingTyped(state, touch),
   });
   if (!drawn) return null;
 
@@ -1269,7 +1362,7 @@ function redrawn(prev: ProseValue, state: EditorState): ProseValue | null {
     add: inSight(drawn.ranges, narrowed).map((r) => r.deco.range(r.from, r.to)),
     sort: true,
   });
-  return { deco, touch: [], at: state.selection, stale: false, basis: { scan: doc, writer: true, shown, counted } };
+  return { deco, touch, at: state.selection, stale: false, basis: { scan: doc, writer: true, shown, counted } };
 }
 
 // ---- folding (org-mode style: headings + lists + any multi-line command) ----
@@ -1677,6 +1770,39 @@ export const proseReveal = ViewPlugin.fromClass(
   },
 );
 
+/** Set on an edit one box hands on to another: the typing was not in the box receiving it. */
+export const forwardedEdit = Annotation.define<boolean>();
+
+/**
+ * Whether this editor's caret got where it is by the writer typing here (#479).
+ *
+ * In the writer a note is one chip the caret cannot stand in, so a note typed by
+ * hand collapsed as soon as its brackets closed and pushed the caret out. It is
+ * left as written while it is being typed in. A note put in by a command is not
+ * typing: its chip is drawn, and the box that shows notes takes the caret.
+ */
+const typingHere = StateField.define<boolean>({
+  create: () => false,
+  update(on, tr) {
+    if (!tr.annotation(forwardedEdit) && ["input", "delete", "undo", "redo"].some((e) => tr.isUserEvent(e))) return true;
+    return tr.docChanged ? false : on;
+  },
+});
+
+/**
+ * The note being typed in, and the spans that say when the caret has left it:
+ * one short at each end, so touching it is standing strictly inside.
+ */
+function noteBeingTyped(state: EditorState, touch: { from: number; to: number }[]) {
+  const head = state.selection.main.head;
+  const on = state.facet(writerFacet) && state.field(typingHere, false) === true;
+  return (from: number, to: number) => {
+    if (!on || head <= from || head >= to) return false;
+    touch.push({ from: from + 1, to: to - 1 });
+    return true;
+  };
+}
+
 // Prose mode is a StateField (not a ViewPlugin) because it emits block widgets
 // (rendered tables) and line-break-spanning replaces, which CodeMirror only
 // permits from a field. It recomputes on edits, on the reveal-all (Alt) toggle,
@@ -1769,5 +1895,5 @@ export const proseMode = StateField.define<ProseValue>({
     }
     return { ...prev, deco: prev.deco.map(tr.changes) };
   },
-  provide: (f) => EditorView.decorations.from(f, (v) => v.deco),
+  provide: (f) => [typingHere, EditorView.decorations.from(f, (v) => v.deco)],
 });

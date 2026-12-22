@@ -163,33 +163,30 @@ const RULES = [
     },
   },
   {
-    name: "each heading level has its own size, above the body's",
+    // Its own size, not one above the body's: the sizes are the writer's to set
+    // per level, and the shipped level 5 is the body's size, told apart by its
+    // weight (#468). The next rule holds the TeX writers to Typst's sizes.
+    name: "each heading level has its own size",
     test: (m, ref, src) => {
-      // The size a level prints at is the size most of its headings print at:
-      // one key borrowed from a wrapped line or another level must not make a
-      // level look like it has two sizes (#461).
-      const tally = new Map();
-      for (const h of src.headings) {
-        const f = m.findHeading(h);
-        if (!f) continue;
-        if (!tally.has(h.level)) tally.set(h.level, new Map());
-        const bySize = tally.get(h.level);
-        bySize.set(f.size, (bySize.get(f.size) ?? 0) + 1);
-      }
-      const sizes = new Map();
-      for (const [level, bySize] of tally) {
-        let best = null,
-          count = -1;
-        for (const [size, n] of bySize) if (n > count || (n === count && size > best)) [best, count] = [size, n];
-        sizes.set(level, best);
-      }
+      const sizes = levelSizes(m, src);
       const levels = [...sizes.keys()].sort();
-      const flat = levels.filter((l) => sizes.get(l) <= m.body + 0.1);
       const merged = levels.slice(1).filter((l, i) => sizes.get(l) >= sizes.get(levels[i]) - 0.1);
       return {
-        ok: !flat.length && !merged.length,
+        ok: !merged.length,
         detail: `body ${m.body}pt; ` + levels.map((l) => `level ${l} ${sizes.get(l)}pt`).join(", "),
       };
+    },
+  },
+  {
+    name: "each heading level is the size Typst sets it",
+    // The preview is Typst's, so the size a level was approved at is Typst's
+    // (#361): both TeX writers once took their classes' own sizes, and every
+    // level printed smaller than the page the writer had looked at.
+    test: (m, ref, src) => {
+      const mine = levelSizes(m, src),
+        typst = levelSizes(ref, src);
+      const off = [...typst].filter(([level, size]) => Math.abs((mine.get(level) ?? 0) - size) > 0.2);
+      return { ok: off.length === 0, detail: off.map(([level, size]) => `level ${level} ${mine.get(level)}pt; Typst ${size}pt`).join(", ") };
     },
   },
   {
@@ -267,6 +264,30 @@ const RULES = [
     },
   },
 ];
+
+/**
+ * The size each heading level prints at: the size most of its headings print
+ * at, since one key borrowed from a wrapped line or another level must not make
+ * a level look like it has two sizes (#461).
+ */
+function levelSizes(m, src) {
+  const tally = new Map();
+  for (const h of src.headings) {
+    const f = m.findHeading(h);
+    if (!f) continue;
+    if (!tally.has(h.level)) tally.set(h.level, new Map());
+    const bySize = tally.get(h.level);
+    bySize.set(f.size, (bySize.get(f.size) ?? 0) + 1);
+  }
+  const sizes = new Map();
+  for (const [level, bySize] of tally) {
+    let best = null,
+      count = -1;
+    for (const [size, n] of bySize) if (n > count || (n === count && size > best)) [best, count] = [size, n];
+    sizes.set(level, best);
+  }
+  return sizes;
+}
 
 // ---- the source ---------------------------------------------------------
 
@@ -414,22 +435,24 @@ function onPath(bin) {
 }
 
 /**
- * The TeX engines keep their work under `$TMPDIR/ksav-tex/<engine>-<hash>`,
- * beside format caches that take minutes to make. One `TMPDIR` kept between
- * runs keeps the caches warm, and the build that has just run is the one whose
- * log is newest. (The folders are left to the engine to make: it makes
+ * The TeX engines keep their work under `$XDG_CACHE_HOME/ksav/tex/<engine>-<hash>`
+ * (`tex::cache_dir`), beside format caches that take minutes to make. One cache
+ * folder kept between runs keeps the caches warm, and the build that has just
+ * run is the one whose log is newest. (The folders are left to the engine to make: it makes
  * ConTeXt's file database only when it makes the folder.)
  */
 const SHARED = path.join(tmpdir(), "ksav-rules-tex");
 function newestLog(engine) {
-  const root = path.join(SHARED, "ksav-tex");
-  if (!existsSync(root)) return "";
+  const root = path.join(SHARED, "ksav", "tex");
   const logs = readdirSync(root)
     .filter((d) => d.startsWith(`${engine}-`))
     .map((d) => path.join(root, d, "document.log"))
     .filter((f) => existsSync(f))
     .sort((x, y) => statSync(y).mtimeMs - statSync(x).mtimeMs);
-  return logs.length ? readFileSync(logs[0], "utf8") : "";
+  // No log is not a clean log: when the cache moved (#292) this answered "" and
+  // the glyph rule passed every ConTeXt build unread (#470).
+  if (!logs.length) throw new Error(`no ${engine} log under ${root}: tex::cache_dir and this rule disagree about where TeX works`);
+  return readFileSync(logs[0], "utf8");
 }
 
 /** Characters a ConTeXt log says its fonts lack, format controls left out. */
@@ -450,7 +473,7 @@ function measure(bin, ksavFile, engine, work, src) {
   mkdirSync(tmp, { recursive: true });
   const done = spawnSync(bin, [ksavFile, out, "--engine", engine.id], {
     encoding: "utf8",
-    env: { ...process.env, TMPDIR: tmp },
+    env: { ...process.env, TMPDIR: tmp, ...(engine.tex ? { XDG_CACHE_HOME: SHARED } : {}) },
     timeout: 20 * 60_000,
   });
   const pdf = path.join(out, path.basename(ksavFile, ".ksav") + ".pdf");
@@ -586,9 +609,8 @@ function summarise(pages, missing, src) {
         // another same-size letter in the same face touching it on the same
         // line makes this a substring match (a short heading whose letters sit
         // inside a level-1 heading used to measure the wrong one). The face
-        // matters because LaTeX's \paragraph and \subparagraph are run-in
-        // headings: the body follows them on the line, in the body's face, so
-        // a bold heading is still the whole heading.
+        // matters because a level can be the body's size, and there only the
+        // face tells a heading from the text.
         const startPos = cs[first];
         const endPos = cs[last];
         if (isLetter(cs[first - 1]) && inLine(cs[first - 1], startPos)) continue;
@@ -639,10 +661,12 @@ function summarise(pages, missing, src) {
   /** How many times each page prints `key` (either reading of its lines). */
   const counts = (key) => read.map(({ logical, visual }) => Math.max(occurrences(logical, key), occurrences(visual, key)));
   return {
+    pictures: pages.flatMap((p) => p.pictures),
     pages: pages.length,
     notdef,
     logMissing: missing,
     body,
+    pitch: pitchOf(pageLinesCache, body),
     raw,
     findHeading,
     // Each page's line-local readings too (#353): Typst lays a nested note's
@@ -662,6 +686,18 @@ function summarise(pages, missing, src) {
     /** The 1-based pages with no letter on them: blank, or a page number alone. */
     empty: pages.flatMap((runs, i) => (runs.some((r) => /[א-תA-Za-z]/.test(r.text)) ? [] : [i + 1])),
   };
+}
+
+/** The commonest distance from one line at the body's size to the next, in pt. */
+function pitchOf(pages, body) {
+  const gaps = new Map();
+  for (const lines of pages)
+    lines.slice(1).forEach((l, i) => {
+      if (Math.abs(l.size - body) > 0.1 || Math.abs(lines[i].size - body) > 0.1) return;
+      const gap = Math.round((lines[i].y - l.y) * 5) / 5;
+      gaps.set(gap, (gaps.get(gap) ?? 0) + 1);
+    });
+  return [...gaps].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0;
 }
 
 const occurrences = (hay, key) => {
@@ -776,6 +812,7 @@ for (const doc of CORPUS) {
     for (const part of ["אלף", "בית"]) body += `#כותרת2[משנה ${part} של פרק ${chapter}]\n\n${para}\n\n${para}\n\n`;
   }
   const src = factsOf(body);
+  let typst = null;
   for (const e of ENGINES) {
     const built = {};
     for (const on of [true, false]) {
@@ -793,6 +830,16 @@ for (const doc of CORPUS) {
     }
     const on = built[true],
       off = built[false];
+    typst ??= on;
+    // Asked here and not of the corpus: these pages are paragraphs of many
+    // lines, while the commonest gap in a real document can be a list's or a
+    // note's. Both TeX writers read Typst's leading, a gap between lines, as an
+    // addition to the type size, and set every line 4pt too far from the last:
+    // a fifth more pages, with every word right (#383, #356).
+    record(`${id} · the body's lines are as far apart as Typst's`, {
+      ok: on.pitch > 0 && Math.abs(on.pitch - typst.pitch) <= 0.3,
+      detail: `${on.pitch}pt; Typst ${typst.pitch}pt`,
+    });
     const count = (m) => m.pageNumbered.filter(Boolean).length;
     record(`${id} · on, every page prints its number`, { ok: on.pages >= 2 && count(on) === on.pages, detail: `${count(on)} of ${on.pages} pages` });
     record(`${id} · off, no page prints a number`, { ok: count(off) === 0, detail: `${count(off)} of ${off.pages} pages` });
@@ -800,6 +847,51 @@ for (const doc of CORPUS) {
     record(`${id} · the headings are the same either way`, {
       ok: moved.length === 0,
       detail: moved.map((h) => `${h.text}: "${on.findHeading(h)?.number ?? ""}" on, "${off.findHeading(h)?.number ?? ""}" off`).join("; "),
+    });
+  }
+}
+
+// A picture's settings (#268). Each picture below is built by every engine, and
+// has to be the size Typst prints it at, in the same place across the line. Both
+// TeX writers once stretched every picture to the full line and dropped every
+// setting on it without a word.
+{
+  const dir = path.join(work, "knob-pictures");
+  mkdirSync(dir, { recursive: true });
+  // 144 × 72 dots, naming no resolution.
+  const data = "iVBORw0KGgoAAAANSUhEUgAAAJAAAABIAQAAAAAxUEFXAAAAGUlEQVR42mMIxQAMo0KjQqNCo0KjQuQLAQAGeq5g0w9Y+gAAAABJRU5ErkJggg==";
+  const cases = {
+    plain: "",
+    "a share of the line": "רוחב: 40%",
+    "a length": "רוחב: 5cm",
+    aligned: "רוחב: 40%, יישור: left",
+    captioned: "רוחב: 40%, כיתוב: [שלום עולם]",
+    "captioned and aligned": "רוחב: 40%, יישור: left, כיתוב: [שלום עולם]",
+    filled: 'גוון: rgb("#ddeeff"), מרווח: 10pt',
+    "filled, a share of the line": 'רוחב: 40%, גוון: rgb("#ddeeff"), מרווח: 10pt',
+    "filled and captioned": 'רוחב: 40%, גוון: rgb("#ddeeff"), מרווח: 10pt, כיתוב: [שלום עולם]',
+  };
+  const names = Object.keys(cases);
+  const body = names.map((n) => `#תמונה("p.png"${cases[n] && ", " + cases[n]})\n\n`).join("");
+  const file = path.join(dir, "pictures.ksav");
+  const assets = [{ name: "p.png", data, kind: "image" }];
+  writeFileSync(file, JSON.stringify({ format: "ksav-document", title: "pictures", body, assets, config: { dir: "rtl" } }));
+  const src = factsOf(body);
+  let typst = null;
+  for (const e of ENGINES) {
+    const id = `engines · knob pictures · ${e.id}`;
+    const m = measure(bin, file, e, dir, src);
+    record(`${id} · every picture is printed`, { ok: m.pictures?.length === names.length, detail: m.failed ?? `${m.pictures.length} of ${names.length}` });
+    if (m.pictures?.length !== names.length) continue;
+    typst ??= m;
+    if (typst === m) continue;
+    names.forEach((name, i) => {
+      const [mine, theirs] = [m.pictures[i], typst.pictures[i]];
+      const say = (p) => `${p.width} × ${p.height}pt at ${p.x}pt`;
+      record(`${id} · ${name} · the size and place Typst gives it`, {
+        ok: ["x", "width", "height"].every((k) => Math.abs(mine[k] - theirs[k]) <= 1.5),
+        detail: `${say(mine)}; Typst ${say(theirs)}`,
+      });
     });
   }
 }

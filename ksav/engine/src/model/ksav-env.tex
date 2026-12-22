@@ -45,8 +45,259 @@
      \setupbodyfont[#2]%
    \fi}
 
+% --- Measure and headings ---------------------------------------------------
+% \ksavmeasure{leading}{paragraph space}{indent}, in ems of the body.
+%
+% Typst's line runs from its capitals' height to its baseline, and its leading
+% is the gap between one line's baseline and the next line's capitals; ConTeXt's
+% line is the distance between baselines, so it is the capital height and the
+% leading together (#356). A paragraph's space stands in the leading's place in
+% Typst, and is added to the line here. A page starts at its first capitals:
+% a strut is as high as they are, and the page starts a strut's height down. Its
+% depth stays ConTeXt's own: a strut that filled the line would push a wrapped
+% heading's lines apart at any letter taller than a capital.
+% \ksavstrutfactor is read again wherever a line spacing is set, a note's too, so
+% nothing else may write to it.
+\newdimension\ksavleading
+\newdimension\ksavbodysize
+\def\ksavcapheight{\dimexpr\ifdim\capheight>\zeropoint\capheight\else.66\emwidth\fi\relax}
+\protected\def\ksavmeasure#1#2#3%
+  {\ksavbodysize\bodyfontsize
+   \ksavleading=\dimexpr#1\bodyfontsize\relax
+   \edef\ksavstrutfactor{\withoutpt\the\dimexpr\onepoint*\number\ksavcapheight/\number\dimexpr\ksavcapheight+\ksavleading\relax\relax}%
+   \setupinterlinespace[line=\dimexpr\ksavcapheight+\ksavleading\relax,
+     height=\ksavstrutfactor,top=height]%
+   \setupwhitespace[\the\dimexpr#2\bodyfontsize-\ksavleading\relax]%
+   \ifdim#3\onepoint>\zeropoint
+     \setupindenting[yes,\the\dimexpr#3\bodyfontsize\relax]%
+   \fi}
+% \ksavheading{head}{key=value,…}: what a head looks like from here on, and
+% \ksavheadingwith{key=value,…}{heading}: what this one heading does (#468).
+% Ksav works these out from the prelude's _hd_defaults and the document's own
+% heading settings, so a level is the same in every engine (#361). Lengths are
+% multiples of the body size; קו is how far below the heading's baseline its
+% line stands, and מרווח_אותיות hundredths of the heading's size.
+% The space is Typst's, from the baseline above to the heading's capitals and
+% from its baseline to the capitals below; between two headings the larger of
+% the two stands. It may be less than a line's own leading, and \blank drops a
+% negative length, so it is set with \vskip. A head's strut is taller than any
+% letter, a lamed too, so the head's first line stands where the strut puts it.
+\newdimension\ksavheadbelow
+\newdimension\ksavheadundo
+\newdimension\ksavheadrise
+\newdimension\ksavheaddrop
+\newconditional\ksavafterhead
+\appendtoks\global\ksavafterhead\conditionalfalse\to\everypar
+\let\ksavheadonce\empty
+\newconditional\ksavinhead
+\def\ksavheadempty{גודל=1,ריווח_לפני=1,ריווח_אחרי=1,משקל=,סגנון=,גופן=,צבע=,%
+  יישור=,מרווח_אותיות=,הזחה=,קו=}
+\def\ksavheadknob#1{\csname ksavheadknob:#1\endcsname}
+\protected\def\ksavifheadknob#1%
+  {\expandafter\ifempty\csname ksavheadknob:#1\endcsname
+     \expandafter\gobbleoneargument
+   \else
+     \expandafter\firstofoneargument
+   \fi}
+\protected\def\ksavheadload#1%
+  {\normalexpanded{\getgparameters[ksavheadknob:][\ksavheadempty]}%
+   \normalexpanded{\getgparameters[ksavheadknob:]%
+     [\ifempty\ksavheadonce\csname ksavhead:#1\endcsname\else\ksavheadonce\fi]}}
+\protected\def\ksavheading#1#2%
+  {\expandafter\gdef\csname ksavhead:#1\endcsname{#2}%
+   \ifhmode\ifdim\lastskip>\zeropoint
+     \expandafter\expandafter\expandafter\ignorespaces
+   \fi\fi}
+\protected\def\ksavheadingwith#1#2{\gdef\ksavheadonce{#1}#2\glet\ksavheadonce\empty}
+\protected\def\ksavsetuphead#1%
+  {\setuphead[#1]
+     [number=no,depthcorrection=no,style=\ksavheadstyle,align=\ksavheadalign,
+      before={\ksavheadbefore{#1}},after=\ksavheadafter]}
+\processcommalist
+  [section,subsection,subsubsection,subsubsubsection,subsubsubsubsection,subsubsubsubsubsection]
+  \ksavsetuphead
+\def\ksavheadalign{\ksavheadsides{\ksavheadknob{יישור}}}
+\def\ksavheadsides#1{\ifcsname ksavheadside:#1\endcsname\lastnamedcs\fi}
+% ConTeXt's flushleft and flushright name the paragraph's start and end, not
+% the page's sides, so in a right-to-left paragraph they trade places.
+\expandafter\def\csname ksavheadside:left\endcsname{flushright}
+\expandafter\def\csname ksavheadside:center\endcsname{middle}
+\expandafter\def\csname ksavheadside:right\endcsname{flushleft}
+% The whole body font changes size, not one face of it, so bold, slanted and
+% raised text inside a heading is the heading's size too.
+\definecharacterkerning[ksavheadkerning]
+\protected\def\ksavheadstyle
+  {\settrue\ksavinhead
+   \edef\ksavheadsize{\ksavheadknob{גודל}}%
+   \edef\ksavheadfont
+     {\ifcsname ksavfamily:\ksavheadknob{גופן}\endcsname
+        \csname ksavfamily:\ksavheadknob{גופן}\endcsname,\fi
+      \the\dimexpr\ksavheadsize\ksavbodysize\relax}%
+   \edef\ksavheadfont{\noexpand\switchtobodyfont[\ksavheadfont]}%
+   \ksavheadfont%
+   \doifelse{\ksavheadknob{משקל}}{bold}{\ksavifheadknob{סגנון}{\bs}\doifnothing{\ksavheadknob{סגנון}}{\bf}}
+     {\ksavifheadknob{סגנון}{\sl}}%
+   \setupinterlinespace[line=\dimexpr\ksavcapheight+\ksavheadsize\ksavleading\relax,height=.72]%
+   \ksavifheadknob{צבע}{\directcolor[h=\ksavheadknob{צבע}]}%
+   \ksavifheadknob{מרווח_אותיות}
+     {\setupcharacterkerning[ksavheadkerning][factor=\withoutpt\the\dimexpr\ksavheadknob{מרווח_אותיות}\onepoint/100\relax]%
+      \setcharacterkerning[ksavheadkerning]}%
+   \ksavifheadknob{הזחה}{\advance\leftskip\ksavheadknob{הזחה}\ksavbodysize}}
+\def\ksavheadfamily
+  {\ifcsname ksavfamily:\ksavheadknob{גופן}\endcsname\lastnamedcs,\fi}
+% The heading's number, the line under its text and its small capitals are in
+% its title. The last two are the heading's own look, so a list of headings
+% prints the words without them.
+\protected\def\ksavheadnumber#1{#1\hskip.5\emwidth\relax}
+\protected\def\ksavheadline#1{\ifconditional\ksavinhead\underbar{#1}\else#1\fi}
+\protected\def\ksavcaps#1%
+  {\ifconditional\ksavinhead
+     \begingroup\glyphscale\numexpr\glyphscale*78/100\relax\WORD{#1}\endgroup
+   \else#1\fi}
+\protected\def\ksavheadbefore#1%
+  {\par
+   \ksavheadload{#1}%
+   \begingroup
+     \ksavheadstyle
+     \global\ksavheadrise\dimexpr\ksavcapheight-\strutht\relax
+     \global\ksavheaddrop\strutdp
+   \endgroup
+   \scratchdimen\ksavheadknob{ריווח_לפני}\ksavbodysize
+   \ifconditional\ksavafterhead
+     \ifdim\ksavheadbelow>\scratchdimen \scratchdimen\ksavheadbelow \fi
+     \advance\scratchdimen-\ksavheadundo
+   \orelse\ifdim\prevdepth>-\thousandpoint
+     \advance\scratchdimen-\prevdepth
+   \fi
+   \vskip\dimexpr\scratchdimen+\ksavheadrise-\parskip\relax
+   \prevdepth-\thousandpoint}
+% The line under a heading, half a point of grey, its middle קו below the
+% heading's baseline. What follows counts its space from the line.
+\protected\def\ksavheadrule
+  {\nobreak
+   \vskip\dimexpr\ksavheadknob{קו}\ksavbodysize-\ksavheaddrop-.25bp\relax
+   \nointerlineskip
+   \hbox to \hsize
+     {\directcolor[h=A0A0A0]%
+      \ksavifheadknob{הזחה}{\kern\ksavheadknob{הזחה}\ksavbodysize}%
+      \leaders\hrule height .25bp depth .25bp\hfill}%
+   \nobreak
+   \global\ksavheaddrop.25bp}
+\protected\def\ksavheadafter
+  {\par
+   \ksavifheadknob{קו}{\ksavheadrule}%
+   \global\ksavheadbelow\ksavheadknob{ריווח_אחרי}\ksavbodysize
+   \global\ksavheadundo\dimexpr\ksavheadbelow-\ksavleading-\parskip\relax
+   \vskip\dimexpr\ksavheadundo-\ksavheaddrop\relax
+   \prevdepth\zeropoint
+   \global\ksavafterhead\conditionaltrue}
+
 % --- Marks ----------------------------------------------------------------
-\definehighlight[ksavhighlight][background=color,backgroundcolor=yellow]
+\definebar[ksavhighlight][backgroundbar][color=yellow]
+
+% --- Looks ----------------------------------------------------------------
+% \ksavlook{class}{key=value,…}: a class's look, written into each document
+% from the prelude's register (_mk_defaults), as for LaTeX. A call's own named
+% settings come after it, so they win. A colour is RRGGBB; a stroke is its
+% width under its own key and its colour under <key>_צבע.
+\protected\def\ksavlook#1#2{\expandafter\gdef\csname ksavlook:#1\endcsname{#2}}
+\def\ksavknob#1{\csname ksavknob:#1\endcsname}
+\def\ksavempty{גודל=,סגנון=,משקל=,צבע=,קו_תחתון=,קו_חוצה=,סוגריים=,%
+  גוון=,קו=,מסגרת=,מסגרת_צבע=,מרווח=,רדיוס=,רוחב=,יישור=,כיתוב=}
+\protected\def\ksavlookset#1#2%
+  {\normalexpanded{\getparameters[ksavknob:][\ksavempty]}%
+   \ifcsname ksavlook:#1\endcsname
+     \normalexpanded{\getparameters[ksavknob:][\csname ksavlook:#1\endcsname]}%
+   \fi
+   \getparameters[ksavknob:][#2]}
+% \ksavifknob{key}{set}{not set}
+\protected\def\ksavifknob#1%
+  {\expandafter\ifempty\csname ksavknob:#1\endcsname
+     \expandafter\secondoftwoarguments
+   \else
+     \expandafter\firstoftwoarguments
+   \fi}
+\protected\def\ksaviftrue#1{\doifelse{\ksavknob{#1}}{true}}
+\protected\def\ksavcolor#1#2{\normalexpanded{\definecolor[#1][h=\ksavknob{#2}]}}
+% The text knobs, on a body. Called in a group.
+\protected\def\ksavrender#1%
+  {\ksavifknob{גודל}
+     {\scratchdimen\ksavknob{גודל}\relax
+      \normalexpanded{\switchtobodyfont[\the\scratchdimen]}}{}%
+   \processaction[\ksavknob{משקל}]
+     [bold=>\bf,semibold=>\bf,extrabold=>\bf,black=>\bf,regular=>\tf,normal=>\tf]%
+   \processaction[\ksavknob{סגנון}][italic=>\sl,oblique=>\sl]%
+   \ksavifknob{צבע}{\ksavcolor{ksavtext}{צבע}\color[ksavtext]}{\firstofoneargument}%
+     {\ksaviftrue{סוגריים}{(}{}%
+      \ksaviftrue{קו_תחתון}{\underbar{#1}}{\ksaviftrue{קו_חוצה}{\overstrike{#1}}{#1}}%
+      \ksaviftrue{סוגריים}{)}{}}}
+% The block knobs: \ksavframe{width}{content} is the content, set to that width
+% by the caller, in its frame. A border all round (מסגרת), or else the accent
+% edge (קו), which Typst draws on the physical right.
+\newconditional\ksavframed
+\protected\def\ksavcheckframe
+  {\setfalse\ksavframed
+   \processcommalist[גוון,קו,מסגרת,מסגרת_צבע,מרווח,רדיוס]\ksavcheckknob}
+\protected\def\ksavcheckknob#1{\ksavifknob{#1}{\settrue\ksavframed}{}}
+\protected\def\ksavframe#1%
+  {\begingroup
+   \edef\ksavframing{offset=\ksavifset{מרווח}{0pt}}%
+   \ksavifknob{גוון}
+     {\ksavcolor{ksavfill}{גוון}%
+      \edef\ksavframing{\ksavframing,background=color,backgroundcolor=ksavfill}}{}%
+   \ksavifknob{רדיוס}
+     {\edef\ksavframing{\ksavframing,corner=round,radius=\ksavknob{רדיוס}}}{}%
+   \ksavifknob{מסגרת}
+     {\ksavborder}
+     {\ksavifknob{מסגרת_צבע}
+        {\ksavborder}
+        {\edef\ksavframing{\ksavframing,frame=off}%
+         \ksavifknob{קו}
+           {\ksavcolor{ksavrule}{קו}%
+            \edef\ksavframing{\ksavframing,rightframe=on,rulethickness=3bp,framecolor=ksavrule}}{}}}%
+   \normalexpanded{\framed[strut=no,width=fit,height=fit,align=normal,\ksavframing]}{#1}%
+   \endgroup}
+\def\ksavifset#1#2%
+  {\expandafter\ifempty\csname ksavknob:#1\endcsname#2\else\ksavknob{#1}\fi}
+\protected\def\ksavborder
+  {\ksavifknob{מסגרת_צבע}{\ksavcolor{ksavrule}{מסגרת_צבע}}{\definecolor[ksavrule][black]}%
+   \edef\ksavframing
+     {\ksavframing,frame=on,rulethickness=\ksavifset{מסגרת}{1bp},framecolor=ksavrule}}
+% A box on a line of its own, at the physical side its יישור names, or where
+% the text starts.
+\protected\def\ksavplace#1%
+  {\dontleavehmode
+   \edef\ksavside{\ksavifset{יישור}{\ifnum\pardirection=\plusone right\else left\fi}}%
+   \hbox \s!direction \zerocount to \hsize
+     {\doifelseinset{\ksavside}{left,שמאל}{}{\hss}%
+      #1%
+      \doifelseinset{\ksavside}{right,ימין}{}{\hss}}%
+   \par}
+% \ksavblock{class}{overrides}{body}: a block command, drawn as _mk_draw
+% draws it.
+\protected\def\ksavblock#1#2#3%
+  {\par\begingroup
+   \ksavlookset{#1}{#2}%
+   \ksavcheckframe
+   \ksavifknob{רוחב}{\settrue\ksavframed}{}%
+   \ifconditional\ksavframed
+     \scratchwidth\ksavifset{רוחב}{\hsize}\relax
+     \ksavifknob{מרווח}{\scratchdimen\ksavknob{מרווח}\relax \advance\scratchwidth-2\scratchdimen}{}%
+     \ksavplace{\ksavframe{\vbox{\hsize\scratchwidth \ksavflush\noindent\ksavrender{#3}\par}}}%
+   \else
+     \ksavflush\noindent\ksavrender{#3}\par
+   \fi
+   \endgroup}
+% The action names none of them a bracket: \processaction reads its list
+% through a delimited argument, and a [ inside an action ends it early.
+\protected\def\ksavflushcenter{\setupalign[middle]}
+\protected\def\ksavflushleft{\setupalign[flushleft]}
+\protected\def\ksavflushright{\setupalign[flushright]}
+\protected\def\ksavflush
+  {\normalexpanded{\processaction[\ksavknob{יישור}]}
+     [center=>\ksavflushcenter,מרכז=>\ksavflushcenter,אמצע=>\ksavflushcenter,
+      left=>\ksavflushleft,שמאל=>\ksavflushleft,
+      right=>\ksavflushright,ימין=>\ksavflushright]}
 
 % --- Commands -------------------------------------------------------------
 % \ksavcall{name}[named]{positional}… calls a command's ConTeXt body. A
@@ -56,11 +307,9 @@
 % writer emits them, then one brace group per positional argument.
 \protected\def\ksavcall#1{\csname ksav_cmd_#1\endcsname}
 % \ksavdefine{שער}{O{}+m}
-\expandafter\gdef\csname ksav_cmd_שער\endcsname[#1]#2{%
-  \par\begingroup\bfd #2\par\endgroup}
+\expandafter\gdef\csname ksav_cmd_שער\endcsname[#1]#2{\ksavblock{שער}{#1}{#2}}
 % \ksavdefine{ציטוט}{O{}+m}
-\expandafter\gdef\csname ksav_cmd_ציטוט\endcsname[#1]#2{%
-  \par\begingroup\noindent #2\par\endgroup}
+\expandafter\gdef\csname ksav_cmd_ציטוט\endcsname[#1]#2{\ksavblock{ציטוט}{#1}{#2}}
 % \ksavdefine{מעבר_שורה}{}
 \expandafter\gdef\csname ksav_cmd_מעבר_שורה\endcsname{\crlf}
 % \ksavdefine{נוסחה_בשורה}{m}
@@ -151,10 +400,94 @@
 \protected\def\ksavlq {\ksav_quote{"27}{"2018}}
 \protected\def\ksavrq {\ksav_quote{"27}{"2019}}
 
-% --- Anchors, references, images --------------------------------------------
+% --- Anchors, references --------------------------------------------
 \protected\def\ksavanchor#1{\pagereference[#1]}
 \protected\def\ksavref#1{\at[#1]}
-\protected\def\ksavimage#1{\externalfigure[#1][width=\hsize]}
+
+% --- Pictures -------------------------------------------------------------
+% \ksavimage[key=value,…]{file}: a picture on a line of its own, at its natural
+% size, as Typst sets one, and never larger than the page. Its width is the
+% picture's, so a frame goes round it, and a share of the line is a share of
+% what the frame leaves. A caption makes it a numbered figure, centred; the
+% text knobs are the caption's, and its notes wait until the picture is set.
+% A picture that names no resolution has 72 dots to the inch, as in Typst and
+% LuaLaTeX; ConTeXt would take 300.
+\startluacode
+local identify = graphics.identify
+function graphics.identify(...)
+    local result = identify(...)
+    if result and ((result.xres or 0) == 0 or (result.yres or 0) == 0) then
+        result.xres, result.yres = 72, 72
+    end
+    return result
+end
+\stopluacode
+\newcount\ksavfigures
+\newbox\ksavpicture
+\newbox\ksavcaption
+\newdimen\ksavfigurewidth
+\newdimen\ksavlinewidth
+\protected\def\ksavimage{\dosingleempty\ksavimageindeed}
+\def\ksavimageindeed[#1]#2%
+  {\par\begingroup
+   \startpostponingnotes
+   \ksavlookset{תמונה}{#1}%
+   \doifelsenothing{#2}{\ksavpicturemissing}{\ksavpictureset{#2}}%
+   \stoppostponingnotes
+   \endgroup}
+% A picture not chosen yet is a box saying so.
+\definecolor[ksavmissingframe][h=A0A0A0]
+\definecolor[ksavmissingfill][h=F7F7F7]
+\definecolor[ksavmissingtext][h=6E6E6E]
+\protected\def\ksavpicturemissing
+  {\scratchwidth.6\hsize
+   \ksavifknob{רוחב}{\scratchwidth\ksavknob{רוחב}\relax}{}%
+   \noindent
+   \framed
+     [width=\scratchwidth,height=4em,align={middle,lohi},rulethickness=.8bp,
+      framecolor=ksavmissingframe,background=color,backgroundcolor=ksavmissingfill,
+      foregroundcolor=ksavmissingtext]
+     {\tfx(תמונה — בחרו קובץ)}%
+   \par}
+\protected\def\ksavpictureset#1%
+  {\ksavcheckframe
+   \ksavlinewidth\hsize
+   \ksavifknob{מרווח}{\scratchdimen\ksavknob{מרווח}\relax \advance\ksavlinewidth-2\scratchdimen}{}%
+   \setbox\ksavpicture\hbox
+     {\hsize\ksavlinewidth
+      \ksavifknob{רוחב}
+        {\scratchwidth\ksavknob{רוחב}\relax
+         \externalfigure[#1][width=\scratchwidth]}
+        {\externalfigure[#1][maxwidth=\hsize,maxheight=\textheight]}}%
+   \ksavfigurewidth\wd\ksavpicture
+   \ksavifknob{כיתוב}
+     {\global\advance\ksavfigures\plusone
+      \setbox\ksavcaption\hbox
+        {\edef\ksav_tmp{\currentlanguage}%
+         \ifx\ksav_tmp\ksav_hebrew איור\else Figure\fi\space\the\ksavfigures:\space
+         \ksavrender{\ksavknob{כיתוב}}}%
+      \ksavifknob{רוחב}{\ksavifknob{יישור}{}{\ksavwidencaption}}{\ksavwidencaption}}{}%
+   \ifconditional\ksavframed
+     \ksavplace{\ksavframe{\ksavfigurebox}}%
+   \else
+     \ksavifknob{יישור}
+       {\ksavplace{\ksavfigurebox}}
+       {\ksavifknob{כיתוב}
+          {\ksavfigurewidth\hsize \ksavplace{\ksavfigurebox}}
+          {\ksavplace{\box\ksavpicture}}}%
+   \fi}
+\protected\def\ksavwidencaption
+  {\scratchwidth\wd\ksavcaption
+   \ifdim\scratchwidth>\ksavlinewidth \scratchwidth\ksavlinewidth \fi
+   \ifdim\scratchwidth>\ksavfigurewidth \ksavfigurewidth\scratchwidth \fi}
+\protected\def\ksavfigurebox
+  {\vbox
+     {\hsize\ksavfigurewidth
+      \setupalign[middle]\parskip\zeropoint
+      \noindent\box\ksavpicture\par
+      \ksavifknob{כיתוב}
+        {\nointerlineskip\vskip.65em\relax
+         \noindent\unhbox\ksavcaption\par}{}}}
 
 \protect
 

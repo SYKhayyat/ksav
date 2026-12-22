@@ -41,7 +41,6 @@
 
 import { Decoration, EditorView, ViewPlugin } from "@codemirror/view";
 import type { DecorationSet, ViewUpdate } from "@codemirror/view";
-import { RangeSet } from "@codemirror/state";
 import type { Range } from "@codemirror/state";
 import type { EditorState, Extension } from "@codemirror/state";
 import { scanDoc } from "./spans";
@@ -177,10 +176,10 @@ export function nestingAt(state: EditorState, pos: number): TagNesting {
  * caret movement.
  */
 export function tagDimDecorations(view: EditorView, strength: number): DecorationSet {
-  if (!strength) return RangeSet.empty;
+  if (!strength) return Decoration.none;
   const { state } = view;
   const nesting = nestingAt(state, state.selection.main.head);
-  if (!nesting.caret) return RangeSet.empty;
+  if (!nesting.caret) return Decoration.none;
   const ranges: Range<Decoration>[] = [];
   for (const range of view.visibleRanges) {
     let line = state.doc.lineAt(range.from);
@@ -191,7 +190,7 @@ export function tagDimDecorations(view: EditorView, strength: number): Decoratio
       line = state.doc.lineAt(line.to + 1);
     }
   }
-  return ranges.length ? Decoration.set(ranges, true) : RangeSet.empty;
+  return ranges.length ? Decoration.set(ranges, true) : Decoration.none;
 }
 
 /** One step's worth of fade, as an inline opacity so `strength` is a real dial. */
@@ -211,14 +210,14 @@ export function tagDim(read: () => number): Extension {
       constructor(view: EditorView) {
         // An unfocused pane does not fade its text (#348): the writer is
         // reading the body while typing a note in the box beside it.
-        this.decorations = view.hasFocus ? tagDimDecorations(view, read()) : RangeSet.empty;
+        this.decorations = view.hasFocus ? tagDimDecorations(view, read()) : Decoration.none;
       }
       update(u: ViewUpdate) {
         // An unfocused pane stays undimmed on every later transaction too: the
         // body still receives selection/viewport updates while the writer types
         // in the notes box, and recomputing there used to fade it again (#348).
         if (!u.view.hasFocus) {
-          this.decorations = RangeSet.empty;
+          this.decorations = Decoration.none;
           return;
         }
         if (u.docChanged || u.selectionSet || u.viewportChanged || u.focusChanged) {

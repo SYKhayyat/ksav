@@ -174,6 +174,34 @@ fn a_channel_setting_is_reported_by_name() {
     assert!(Report::of(&flow, Engine::Typst).gaps.is_empty());
 }
 
+/// A setting a TeX engine does not read is reported by name instead of being
+/// dropped in silence; those it reads are not (#268).
+#[test]
+fn a_setting_only_typst_reads_is_reported() {
+    use ksav_engine::model::capability::On;
+    let settings = |source: &str, engine| {
+        Report::of(&model::lower(source), engine)
+            .gaps
+            .into_iter()
+            .filter_map(|g| match g.feature {
+                Feature::Setting(on) => Some((on, g.detail.unwrap_or_default())),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    let source = "#כותרת1(צבע: red)[א]\n\n\
+        טקסט #סימון(צבע: red)[ב] #הדגשה(צבע: red)[ג]\n\n\
+        #תמונה(\"a.png\", רוחב: 40%, מסגרת: 1pt + red, כיתוב: [ד], פטור: true)\n";
+    for engine in [Engine::Latex, Engine::Context] {
+        assert_eq!(
+            settings(source, engine),
+            [(On::Image, "פטור".to_owned())],
+            "{engine:?}"
+        );
+    }
+    assert!(settings(source, Engine::Typst).is_empty());
+}
+
 /// The names a channel takes are the prelude's own list.
 #[test]
 fn the_channel_settings_are_read_off_the_prelude() {

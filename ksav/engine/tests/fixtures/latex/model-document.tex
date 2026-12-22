@@ -2,7 +2,13 @@
 \usepackage[a4paper,top=2.5cm,bottom=2.5cm,inner=2.5cm,outer=2.5cm]{geometry}
 \usepackage[series={A,B,C}]{ksav}
 \ksavsetup{lang=,font={Frank Ruhl Hofshi},size=12pt,leading=0.75em,parskip=1.2em,indent=0em,justify=true,hebrewnumbering=false,numbering=true,columns=1}
-\ksavlook{ציון}{גודל={0.85em},צבע={{gray}{0.373}},סוגריים=true}
+\ksavheading{1}{גודל={2.24},ריווח_לפני={1.68},ריווח_אחרי={0.84},משקל={bold}}
+\ksavheading{2}{גודל={1.62},ריווח_לפני={1.32},ריווח_אחרי={0.66},משקל={bold}}
+\ksavheading{3}{גודל={1.18},ריווח_לפני={1},ריווח_אחרי={0.5},משקל={bold}}
+\ksavheading{4}{גודל={1.06},ריווח_לפני={0.9},ריווח_אחרי={0.45},משקל={bold}}
+\ksavheading{5}{גודל={1},ריווח_לפני={0.8},ריווח_אחרי={0.4},משקל={bold}}
+\ksavheading{6}{גודל={0.95},ריווח_לפני={0.8},ריווח_אחרי={0.4},משקל={bold}}
+\ksavlook{ציון}{גודל={0.85em},צבע={{HTML}{5F5F5F}},סוגריים={true}}
 \ksavlook{גמרא}{סגנון={italic}}
 \ksavlook{דיבור_המתחיל}{משקל={bold}}
 \ksavlook{פסוק}{סגנון={italic}}
@@ -13,14 +19,14 @@
 \ksavlook{הערת_צד}{גוון={{HTML}{EFF6FF}},קו={{HTML}{2563EB}},מרווח={12bp},רדיוס={6bp},רוחב={1\linewidth}}
 \ksavlook{אזהרה}{גוון={{HTML}{FEF2F2}},קו={{HTML}{DC2626}},מרווח={12bp},רדיוס={6bp},רוחב={1\linewidth}}
 \ksavlook{הצלחה}{גוון={{HTML}{F0FDF4}},קו={{HTML}{16A34A}},מרווח={12bp},רדיוס={6bp},רוחב={1\linewidth}}
-\ksavlook{תיבה}{מסגרת={0.75bp},מסגרת_צבע={{gray}{0.588}},מרווח={12bp},רדיוס={6bp},רוחב={1\linewidth}}
+\ksavlook{תיבה}{מסגרת={0.75bp},מסגרת_צבע={{HTML}{969696}},מרווח={12bp},רדיוס={6bp},רוחב={1\linewidth}}
 \ksavlook{שער}{גודל={2em},משקל={bold},יישור={center}}
-\ksavlook{תת_שער}{גודל={1.2em},צבע={{gray}{0.431}},יישור={center}}
-\ksavlook{מקור}{גודל={0.85em},סגנון={italic},צבע={{gray}{0.353}}}
-\ksavlook{הוספה}{צבע={{HTML}{15803D}},קו_תחתון=true}
-\ksavlook{מחיקה}{צבע={{HTML}{B91C1C}},קו_חוצה=true}
+\ksavlook{תת_שער}{גודל={1.2em},צבע={{HTML}{6E6E6E}},יישור={center}}
+\ksavlook{מקור}{גודל={0.85em},סגנון={italic},צבע={{HTML}{5A5A5A}}}
+\ksavlook{הוספה}{צבע={{HTML}{15803D}},קו_תחתון={true}}
+\ksavlook{מחיקה}{צבע={{HTML}{B91C1C}},קו_חוצה={true}}
 \ksavlook{הערת_עורך}{צבע={{HTML}{B45309}}}
-\ksavlook{קו_מפריד}{עובי={0.5bp},צבע={{gray}{0.706}},רוחב={1\linewidth}}
+\ksavlook{קו_מפריד}{עובי={0.5bp},צבע={{HTML}{B4B4B4}},רוחב={1\linewidth}}
 \ksavchannel{B}{ביאור}{foot}{normal}{familiar}
 \ksavchannel{C}{שער}{end}{normal}{familiar}
 \begin{document}
@@ -69,7 +75,7 @@ A document is \textbf{Hebrew-first}, not \textsl{Hebrew-only}: the same commands
 
 \subsection{תמונה ומקורות}
 
-\ksavimage{diagram.pdf}
+\ksavimage[רוחב={0.4\linewidth}]{diagram.pdf}
 
 וזה ביאור הציור\ksavendnote{A}{A0}{מורה נבוכים חלק ב פרק ל.}: שהעיגול הוא הרקיע והריבוע הוא הארץ\ksavendnote{A}{A0}{אבן עזרא בראשית א, ב.}. וכאן דברים שהמודל אינו מכיר ושומר כלשונם: \textbf{חזק}, נוסחה \ksavrefused{Typst source}{Typst source the model could not read as a Ksav command}, וקו מפריד.
 

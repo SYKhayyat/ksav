@@ -229,4 +229,32 @@ export async function run() {
       /function rampFor\(key: string\)[\s\S]{0,400}heads\.MAX_LEVEL/.test(STYLES_PANEL),
     );
   }
+
+  // ------------------------------------------------------- every attribute (#468)
+
+  {
+    // The owner's decision: *the user should be able to set the size, and the
+    // other attributes, of each heading.* The Headings section used to spell
+    // out seven hand-picked controls. It now takes its rows from the engine's
+    // own attribute list, so a knob a single heading has is a knob a level has.
+    ok(
+      "the Headings section builds its rows from every heading attribute",
+      /function headingRows\(\)[\s\S]{0,700}Object\.entries\(styles\.INSTANCE_FIELDS\.headings\)/.test(
+        STYLES_PANEL,
+      ),
+    );
+    ok(
+      "...and draws those rows rather than a hand-picked subset",
+      /headInstance \? instanceRows\("headings", headInstance\) : headingRows\(\)/.test(STYLES_PANEL),
+    );
+    ok(
+      "...filling an untouched level from the engine's defaults",
+      /const base = styles\.HEADING_DEFAULTS\[key\] \?\? \["none"\]/.test(STYLES_PANEL),
+    );
+    check(
+      "...and the panel offers no stale heading-only caption",
+      nowhere(/t\("heading(?:Numbering|Align|Color|Rule|Underline|Smallcaps)"\)/),
+      "",
+    );
+  }
 }

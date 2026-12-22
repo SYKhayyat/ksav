@@ -93,6 +93,10 @@
 \dim_set:Nn \l__ksav_size_dim {11pt}
 \tl_new:N \l__ksav_leading_tl
 \tl_set:Nn \l__ksav_leading_tl {0.65em}
+\tl_new:N \l__ksav_parspace_tl
+\tl_set:Nn \l__ksav_parspace_tl {1.2em}
+\tl_new:N \l__ksav_indent_tl
+\tl_set:Nn \l__ksav_indent_tl {0em}
 \keys_define:nn {ksav/setup} {
   lang .code:n = {
     \str_case:nnF {#1}
@@ -105,8 +109,9 @@
   font .code:n = { \__ksav_font:n {#1} },
   size .code:n = \dim_set:Nn \l__ksav_size_dim {#1},
   leading .tl_set:N = \l__ksav_leading_tl,
-  parskip .code:n = \setlength\parskip{#1},
-  indent .code:n = \setlength\parindent{#1},
+  % Lengths in em of the body, so they are read once the body size is set.
+  parskip .tl_set:N = \l__ksav_parspace_tl,
+  indent .tl_set:N = \l__ksav_indent_tl,
   justify .bool_set:N = \l__ksav_justify_bool,
   hebrewnumbering .bool_set:N = \l__ksav_hebnum_bool,
   % `numbering` is "show page numbers" (DocConfig::numbering); heading
@@ -121,9 +126,23 @@
 }
 \NewDocumentCommand\ksavsetup{m}{ \keys_set:nn {ksav/setup}{#1} }
 
-% Typst's leading is the gap between lines; TeX's \baselineskip is the
-% distance between baselines. The gap is in em of the body size, so the size
-% is selected first.
+% Typst's line runs from its capitals' height to its baseline, and its leading
+% is the gap between one line's baseline and the next line's capitals; TeX's
+% \baselineskip is the distance between baselines, so it is the capital height
+% and the leading together (#383). Both scale with the type, so the size is
+% selected first. \__ksav_type:n{size} selects that size with its line.
+\dim_new:N \l__ksav_leading_dim
+\cs_new_protected:Npn \__ksav_type:n #1
+  {
+    \fontsize{\dim_eval:n {#1}}{\dim_eval:n {#1}} \selectfont
+    \dim_set:Nn \l__ksav_leading_dim { \l__ksav_leading_tl }
+    \fontsize{\dim_eval:n {#1}}
+      { \dim_eval:n { \__ksav_cap_height: + \l__ksav_leading_dim } }
+    \selectfont
+  }
+% The font's own capital height (OpenType's sCapHeight), as Typst reads it.
+\cs_new:Npn \__ksav_cap_height:
+  { \dim_compare:nNnTF { \fontdimen8\font } > { 0pt } { \fontdimen8\font } { .66em } }
 \cs_new_protected:Npn \__ksav_hebrew_series:n #1
   { \cs_set:cpn {thefootnote#1} { \ksavhebrew{\value{footnote#1}} } }
 % The rule above each series starts where the text does: at the right in
@@ -141,11 +160,15 @@
 \AtBeginDocument{
   \setcounter{secnumdepth}{-\maxdimen}
   \bool_if:NF \l__ksav_pagenumbers_bool { \pagestyle{empty} }
-  \fontsize{\dim_use:N \l__ksav_size_dim}{\dim_use:N \l__ksav_size_dim}
-  \selectfont
-  \fontsize{\dim_use:N \l__ksav_size_dim}
-    {\dim_eval:n {\l__ksav_size_dim + \l__ksav_leading_tl}}
-  \selectfont
+  \__ksav_type:n { \l__ksav_size_dim }
+  % A paragraph's space stands in the leading's place in Typst; \parskip is
+  % added to the line's.
+  \setlength\parskip { \dim_eval:n { \l__ksav_parspace_tl - \l__ksav_leading_dim } }
+  \setlength\parindent { \l__ksav_indent_tl }
+  % A page starts at its first line's capitals.
+  \setlength\topskip { \__ksav_cap_height: }
+  \dim_gset_eq:NN \g__ksav_body_leading_dim \l__ksav_leading_dim
+  \raggedbottom
   \bool_if:NF \l__ksav_justify_bool { \RaggedRight }
   \clist_map_function:NN \g__ksav_series_clist \__ksav_series_rule:n
   \bool_if:NT \l__ksav_hebnum_bool {
@@ -225,10 +248,9 @@
 \NewDocumentCommand\ksavlq{}{\iflanguage{hebrew}{\symbol{"27}}{\textquoteleft}}
 \NewDocumentCommand\ksavrq{}{\iflanguage{hebrew}{\symbol{"27}}{\textquoteright}}
 
-% --- Anchors, references, images --------------------------------------------
+% --- Anchors, references --------------------------------------------
 \NewDocumentCommand\ksavanchor{m}{\phantomsection\label{#1}}
 \NewDocumentCommand\ksavref{m}{\pageref{#1}}
-\NewDocumentCommand\ksavimage{m}{\includegraphics[width=\linewidth]{#1}}
 
 % --- Commands -----------------------------------------------------------------
 % \ksavdefine{name}{xparse spec}{body} gives a Ksav command a LaTeX body, and
@@ -248,7 +270,7 @@
 % is a class's look, which Ksav writes into each document's preamble from the
 % prelude, so the two engines read one table. A call's own named arguments
 % override it. Keys are the prelude's knobs. A colour is a model and a value,
-% {HTML}{2563EB} or {gray}{0.5}; a stroke is its width under its own key and
+% {HTML}{2563EB}; a stroke is its width under its own key and
 % its colour under <key>_צבע.
 \prop_new:N \g__ksav_looks_prop
 \NewDocumentCommand\ksavlook{mm}{ \prop_gput:Nnn \g__ksav_looks_prop {#1}{#2} }
@@ -257,7 +279,7 @@
     size/גודל, style/סגנון, weight/משקל, color/צבע, under/קו_תחתון,
     strike/קו_חוצה, parens/סוגריים, fill/גוון, accent/קו, frame/מסגרת,
     framecolor/מסגרת_צבע, inset/מרווח, radius/רדיוס, width/רוחב,
-    align/יישור, thick/עובי, measure/מידה
+    align/יישור, thick/עובי, measure/מידה, caption/כיתוב
   }
 \cs_new_protected:Npn \__ksav_look_key:w #1/#2 \q_stop
   {
@@ -407,6 +429,151 @@
         { \exp_args:NV \__ksav_flush:n \l__ksav_look_align_tl }
       \__ksav_frame:n { \__ksav_render:n {#3} \par }
     \group_end: \par
+  }
+
+% --- Pictures -------------------------------------------------------------------
+% \ksavimage[key=value,…]{file}: a picture on a line of its own, at its natural
+% size, as Typst sets one, and never larger than the page. Its width is the
+% picture's, so a frame goes round it, and a share of the line is a share of
+% what the frame leaves. A caption makes it a numbered figure, centred; the
+% text knobs are the caption's.
+\box_new:N \l__ksav_picture_box
+\box_new:N \l__ksav_caption_box
+\box_new:N \l__ksav_figure_box
+\dim_new:N \l__ksav_figure_dim
+\bool_new:N \l__ksav_figure_framed_bool
+\NewDocumentCommand\ksavimage{+O{}m}
+  {
+    \par \group_begin:
+      \__ksav_look_set:nn {תמונה} {#1}
+      \tl_if_blank:nTF {#2} { \__ksav_picture_missing: } { \__ksav_picture_set:n {#2} }
+    \group_end:
+  }
+% A picture not chosen yet is a box saying so.
+\cs_new_protected:Npn \__ksav_picture_missing:
+  {
+    \tl_if_empty:NT \l__ksav_look_width_tl
+      { \tl_set:Nn \l__ksav_look_width_tl { .6\linewidth } }
+    \setlength\fboxsep{0pt}
+    \setlength\fboxrule{.8bp}
+    \noindent
+    \fcolorbox[HTML]{A0A0A0}{F7F7F7}
+      {
+        \parbox[c][\dimexpr 4em-1.6bp\relax][c]
+          {\dimexpr \l__ksav_look_width_tl -1.6bp\relax}
+          { \centering \small \textcolor[HTML]{6E6E6E}{(תמונה~—~בחרו~קובץ)} }
+      }
+    \par
+  }
+\cs_new_protected:Npn \__ksav_picture_set:n #1
+  {
+      \bool_set_false:N \l__ksav_figure_framed_bool
+      \clist_map_inline:nn { fill, accent, frame, framecolor, inset, radius }
+        { \tl_if_empty:cF {l__ksav_look_##1_tl} { \bool_set_true:N \l__ksav_figure_framed_bool } }
+      \__ksav_picture:n {#1}
+      \tl_if_empty:NF \l__ksav_look_caption_tl
+        {
+          \refstepcounter{figure}
+          \hbox_set:Nn \l__ksav_caption_box
+            {
+              \iflanguage{hebrew}{איור}{Figure}~\thefigure :~
+              \__ksav_render:n { \l__ksav_look_caption_tl }
+            }
+        }
+      \bool_lazy_and:nnTF
+        { ! \l__ksav_figure_framed_bool }
+        { \tl_if_empty_p:N \l__ksav_look_align_tl }
+        {
+          \tl_if_empty:NTF \l__ksav_look_caption_tl
+            { \noindent \box_use_drop:N \l__ksav_picture_box \par }
+            { \__ksav_figure: }
+        }
+        { \__ksav_figure_boxed: }
+  }
+\cs_new_protected:Npn \__ksav_picture:n #1
+  {
+    \group_begin:
+      \tl_if_empty:NF \l__ksav_look_inset_tl
+        {
+          \dim_set:Nn \l__ksav_figure_dim { \l__ksav_look_inset_tl }
+          \dim_set:Nn \linewidth { \linewidth - 2\l__ksav_figure_dim }
+        }
+      \tl_if_empty:NTF \l__ksav_look_width_tl
+        {
+          \hbox_set:Nn \l__ksav_picture_box { \includegraphics{#1} }
+          \bool_lazy_or:nnT
+            { \dim_compare_p:nNn { \box_wd:N \l__ksav_picture_box } > { \linewidth } }
+            { \dim_compare_p:nNn { \box_ht:N \l__ksav_picture_box } > { \textheight } }
+            {
+              \hbox_set:Nn \l__ksav_picture_box
+                { \includegraphics[width=\linewidth, height=\textheight, keepaspectratio]{#1} }
+            }
+        }
+        {
+          \dim_set:Nn \l__ksav_figure_dim { \l__ksav_look_width_tl }
+          \hbox_set:Nn \l__ksav_picture_box
+            { \includegraphics[width=\l__ksav_figure_dim]{#1} }
+        }
+      \box_gset_eq:NN \g_tmpa_box \l__ksav_picture_box
+    \group_end:
+    \box_set_eq_drop:NN \l__ksav_picture_box \g_tmpa_box
+  }
+% The picture and its caption, centred in the line they are given.
+\cs_new_protected:Npn \__ksav_figure:
+  {
+    \centering
+    \noindent \box_use_drop:N \l__ksav_picture_box \par
+    \tl_if_empty:NF \l__ksav_look_caption_tl
+      {
+        \nobreak \nointerlineskip
+        \skip_set:Nn \parskip { 0pt }
+        \skip_vertical:n { .65em }
+        \noindent \hbox_unpack_drop:N \l__ksav_caption_box \par
+      }
+  }
+% The same as one box, as wide as the picture, or as a caption longer than it
+% until the line is full; an aligned picture of a given width keeps its caption
+% to that width.
+\cs_new_protected:Npn \__ksav_figure_boxed:
+  {
+    \dim_set:Nn \l__ksav_figure_dim { \box_wd:N \l__ksav_picture_box }
+    \bool_lazy_or:nnT
+      { \tl_if_empty_p:N \l__ksav_look_width_tl }
+      { \tl_if_empty_p:N \l__ksav_look_align_tl }
+      {
+        \dim_set:Nn \l__ksav_figure_dim
+          {
+            \dim_max:nn { \l__ksav_figure_dim }
+              { \dim_min:nn { \box_wd:N \l__ksav_caption_box } { \linewidth } }
+          }
+      }
+    \bool_if:NTF \l__ksav_figure_framed_bool
+      {
+        \tl_set:Ne \l__ksav_look_width_tl
+          {
+            \dim_eval:n
+              {
+                \l__ksav_figure_dim
+                \tl_if_empty:NF \l__ksav_look_inset_tl { + \l__ksav_look_inset_tl * 2 }
+                \bool_lazy_and:nnTF
+                  { \tl_if_empty_p:N \l__ksav_look_frame_tl }
+                  { \tl_if_empty_p:N \l__ksav_look_framecolor_tl }
+                  { \tl_if_empty:NF \l__ksav_look_accent_tl { + 3bp } }
+                  {
+                    \tl_if_empty:NTF \l__ksav_look_frame_tl
+                      { + 2bp } { + \l__ksav_look_frame_tl * 2 }
+                  }
+              }
+          }
+        \hbox_set:Nn \l__ksav_figure_box { \__ksav_frame:n { \__ksav_figure: } }
+      }
+      {
+        \hbox_set:Nn \l__ksav_figure_box
+          { \begin{minipage}[b]{\l__ksav_figure_dim} \__ksav_figure: \end{minipage} }
+      }
+    \tl_if_empty:NF \l__ksav_look_align_tl
+      { \exp_args:NV \__ksav_flush:n \l__ksav_look_align_tl }
+    \noindent \box_use_drop:N \l__ksav_figure_box \par
   }
 
 % --- The prelude's commands, as LaTeX --------------------------------------------
@@ -567,24 +734,190 @@
 % page, as Typst's does: LuaLaTeX would otherwise ship an empty file.
 \AtEndDocument{\par\ifnum\c@page=\@ne\ifdim\pagegoal=\maxdimen\null\fi\fi}
 
-% --- Headings may break between each other (#407) ----------------------------
-% \@afterheading sets \@nobreak true after every display heading so a heading
-% is not stranded at the foot of a page. Between two consecutive headings that
-% also removes the only legal break: LaTeX's \@startsection skips its own
-% penalty and vertical space while \@nobreak is true, so a heading-only
-% document (sikkum-basar-chalav) becomes one unbreakable block and TeX ships an
-% empty page when it overflows. Put a finite penalty back only in that case;
-% the heading still keeps with the body that follows it.
+% --- Headings ---------------------------------------------------------------
+% \ksavheading{level}{key=value,…}: what a heading level looks like from here
+% on, and \ksavheadingwith{key=value,…}{heading}: what this one heading does
+% (#468). Ksav works these out from the prelude's _hd_defaults and the
+% document's own heading settings, so a level is the same in every engine
+% (#361). Lengths are multiples of the body size; קו is how far below the
+% heading's baseline its line stands, and מרווח_אותיות hundredths of the
+% heading's size. The space is Typst's, from the baseline above to the
+% heading's capitals and from its baseline to the capitals below; between two
+% headings the larger of the two spaces stands. All levels are displayed.
+%
+% \@afterheading sets \@nobreak true so a heading is not stranded at the foot
+% of a page. Between two consecutive headings that also removes the only legal
+% break, so a heading-only document (sikkum-basar-chalav) would be one
+% unbreakable block; the penalty goes back in that case too (#407).
+\ExplSyntaxOn
 \makeatletter
-\let\ksav@orig@startsection\@startsection
-\def\@startsection#1#2#3#4#5#6{%
-  \par
-  \if@nobreak\penalty\@secpenalty\fi
-  \ksav@orig@startsection{#1}{#2}{#3}{#4}{#5}{#6}}
+\dim_new:N \g__ksav_body_leading_dim
+\dim_new:N \g__ksav_hd_size_dim
+\dim_new:N \g__ksav_hd_leading_dim
+\dim_new:N \g__ksav_hd_below_dim
+\dim_new:N \g__ksav_hd_undo_dim
+\bool_new:N \g__ksav_hd_bool
+\bool_new:N \l__ksav_hd_own_bool
+\tl_new:N \g__ksav_hd_once_tl
+\int_step_inline:nn {6} { \tl_new:c {g__ksav_hd_#1_tl} }
+\NewDocumentCommand\ksavheading{mm}
+  { \@bsphack \tl_gset:cn {g__ksav_hd_#1_tl} {#2} \@esphack }
+\NewDocumentCommand\ksavheadingwith{m+m}
+  { \tl_gset:Nn \g__ksav_hd_once_tl {#1} #2 \tl_gclear:N \g__ksav_hd_once_tl }
+\clist_const:Nn \c__ksav_hd_clist
+  {
+    size/גודל, above/ריווח_לפני, below/ריווח_אחרי, weight/משקל,
+    style/סגנון, font/גופן, color/צבע, align/יישור, tracking/מרווח_אותיות,
+    indent/הזחה, rule/קו
+  }
+\cs_new_protected:Npn \__ksav_hd_key:w #1/#2 \q_stop
+  {
+    \tl_new:c {g__ksav_hd_#1_tl}
+    \keys_define:nn {ksav/heading} { #2 .tl_gset:c = {g__ksav_hd_#1_tl} }
+  }
+\clist_map_inline:Nn \c__ksav_hd_clist { \__ksav_hd_key:w #1 \q_stop }
+\cs_new_protected:Npn \__ksav_hd_clear:w #1/#2 \q_stop { \tl_gclear:c {g__ksav_hd_#1_tl} }
+\cs_generate_variant:Nn \keys_set:nn {nv}
+\cs_new_protected:Npn \__ksav_hd_load:n #1
+  {
+    \clist_map_inline:Nn \c__ksav_hd_clist { \__ksav_hd_clear:w ##1 \q_stop }
+    \tl_if_empty:NTF \g__ksav_hd_once_tl
+      { \keys_set:nv {ksav/heading} {g__ksav_hd_#1_tl} }
+      { \keys_set:nV {ksav/heading} \g__ksav_hd_once_tl }
+  }
+\msg_new:nnn {ksav} {heading-font}
+  { The~heading~font~"#1"~is~not~among~the~fonts~Ksav~handed~over. }
+\cs_new_protected:Npn \__ksav_hd_style:
+  {
+    \bool_set_true:N \l__ksav_hd_own_bool
+    \normalfont
+    \tl_if_empty:NF \g__ksav_hd_font_tl
+      {
+        \prop_get:NVNTF \g__ksav_font_file_prop \g__ksav_hd_font_tl \l__ksav_font_file_tl
+          {
+            \prop_get:NVN \g__ksav_font_options_prop \g__ksav_hd_font_tl \l__ksav_font_options_tl
+            \use:e
+              {
+                \exp_not:N \fontspec [ Ligatures=TeXOff, \exp_not:V \l__ksav_font_options_tl ]
+                  { \exp_not:V \l__ksav_font_file_tl }
+              }
+          }
+          { \msg_warning:nnV {ksav} {heading-font} \g__ksav_hd_font_tl }
+      }
+    \str_if_eq:VnT \g__ksav_hd_weight_tl {bold} { \bfseries }
+    \tl_if_empty:NF \g__ksav_hd_style_tl { \itshape }
+    \__ksav_type:n { \g__ksav_hd_size_dim }
+    \tl_if_empty:NF \g__ksav_hd_tracking_tl
+      { \exp_args:Ne \addfontfeature { LetterSpace=\g__ksav_hd_tracking_tl } }
+    \tl_if_empty:NF \g__ksav_hd_color_tl
+      { \use:e { \exp_not:N \color [HTML] { \g__ksav_hd_color_tl } } }
+    \tl_if_empty:NF \g__ksav_hd_align_tl { \exp_args:NV \__ksav_flush:n \g__ksav_hd_align_tl }
+    \tl_if_empty:NF \g__ksav_hd_indent_tl
+      { \skip_add:Nn \leftskip { \g__ksav_hd_indent_tl \l__ksav_size_dim } }
+  }
+% The heading's number, the line under its text and its small capitals are in
+% its title. The last two are the heading's own look, so the contents print
+% the words without them.
+\NewDocumentCommand\ksavheadnumber{m}{#1\hspace{.5em}}
+\NewDocumentCommand\ksavheadline{m}
+  { \bool_if:NTF \l__ksav_hd_own_bool { \underLine{#1} } {#1} }
+\NewDocumentCommand\ksavcaps{m}
+  {
+    \bool_if:NTF \l__ksav_hd_own_bool
+      {{
+        \fontsize { \dim_eval:n { .78\dimexpr\f@size pt\relax } } { \baselineskip } \selectfont
+        \text_uppercase:n {#1}
+      }}
+      {#1}
+  }
+\AtBeginDocument
+  {
+    \pdfstringdefDisableCommands
+      {
+        \cs_set:Npn \ksavheadnumber #1 { #1~ }
+        \cs_set_eq:NN \ksavheadline \use:n
+        \cs_set_eq:NN \ksavcaps \use:n
+      }
+  }
+% The line under a heading, half a point of grey, its middle קו below the
+% heading's baseline. What follows counts its space from the line.
+\cs_new_protected:Npn \__ksav_hd_rule:
+  {
+    \nobreak
+    \skip_vertical:n { \g__ksav_hd_rule_tl \l__ksav_size_dim - \prevdepth - .25bp }
+    \nointerlineskip
+    \hbox to \hsize
+      {
+        \color[HTML]{A0A0A0}
+        \tl_if_empty:NF \g__ksav_hd_indent_tl { \kern \g__ksav_hd_indent_tl \l__ksav_size_dim }
+        \leaders \hrule height~.25bp~depth~.25bp \hfill
+      }
+    \nobreak
+  }
+\cs_new_protected:Npn \__ksav_hd_space:nnn #1#2#3
+  {
+    \dim_gset:Nn \g__ksav_hd_size_dim { #1 \l__ksav_size_dim }
+    \group_begin:
+      \__ksav_hd_style:
+      \dim_gset_eq:NN \g__ksav_hd_leading_dim \l__ksav_leading_dim
+    \group_end:
+    \dim_set:Nn \l_tmpa_dim { #2 \l__ksav_size_dim }
+    \if@nobreak
+      \dim_set:Nn \l_tmpa_dim { \dim_max:nn { \l_tmpa_dim } { \g__ksav_hd_below_dim } }
+      \skip_vertical:n { -\g__ksav_hd_undo_dim }
+      \penalty\@secpenalty
+    \else
+      \addpenalty\@secpenalty
+    \fi
+    \skip_vertical:n { \l_tmpa_dim - \g__ksav_hd_leading_dim - \parskip }
+    \@nobreaktrue
+    \dim_gset:Nn \g__ksav_hd_below_dim { #3 \l__ksav_size_dim }
+    \dim_gset:Nn \g__ksav_hd_undo_dim
+      { \g__ksav_hd_below_dim - \g__ksav_body_leading_dim - \parskip }
+    \bool_gset_true:N \g__ksav_hd_bool
+  }
+\cs_generate_variant:Nn \__ksav_hd_space:nnn {VVV}
+\cs_new_eq:NN \__ksav_startsection:nnnnnn \@startsection
+\cs_set_protected:Npn \@startsection #1#2#3#4#5#6
+  {
+    \par
+    \tl_if_empty:cF {g__ksav_hd_#2_tl} { \__ksav_hd_load:n {#2} }
+    \tl_if_empty:cTF {g__ksav_hd_#2_tl}
+      { \__ksav_startsection:nnnnnn {#1}{#2}{#3}{#4}{#5}{#6} }
+      {
+        \__ksav_hd_space:VVV \g__ksav_hd_size_tl \g__ksav_hd_above_tl \g__ksav_hd_below_tl
+        \__ksav_startsection:nnnnnn {#1}{#2}{\z@}{-1sp}{1sp}{\__ksav_hd_style:}
+      }
+  }
+% The space below may be less than the line's own leading, which \@startsection
+% cannot be told: it reads a negative length as a run-in heading.
+\cs_new_eq:NN \__ksav_afterheading: \@afterheading
+\cs_set_protected:Npn \@afterheading
+  {
+    \bool_if:NT \g__ksav_hd_bool
+      {
+        \tl_if_empty:NF \g__ksav_hd_rule_tl { \__ksav_hd_rule: }
+        \skip_vertical:N \g__ksav_hd_undo_dim
+      }
+    \bool_gset_false:N \g__ksav_hd_bool
+    \__ksav_afterheading:
+  }
+% LaTeX's own commands stop at the fifth level; the ramp has a sixth (#472).
+\newcommand\subsubparagraph
+  { \@startsection{subsubparagraph}{6}{\z@}{3.25ex}{1em}{\normalfont\bfseries} }
+\newcommand*\subsubparagraphmark[1]{}
+\newcommand*\l@subsubparagraph{\@dottedtocline{6}{12em}{6em}}
+\providecommand*\toclevel@subsubparagraph{6}
 \makeatother
+\ExplSyntaxOff
 
 % --- Sandbox (#292) ----------------------------------------------------------
 % Loaded from the file beside this one; it holds document Lua to the job
-% directory and font cache (see ksav-sandbox.lua).
-\directlua{dofile("ksav-sandbox.lua")}
+% directory and font cache (see ksav-sandbox.lua). luaotfload reads its glyph
+% list the first time it meets a font its cache does not have, which may be a
+% heading's in the document, so the list is read before that is closed.
+\directlua{
+  local _ = fonts.encodings.agl.unicodes
+  dofile("ksav-sandbox.lua")
+}
 \endinput

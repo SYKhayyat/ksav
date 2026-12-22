@@ -594,8 +594,8 @@ fn what_the_model_cannot_hold_is_kept_whole_and_says_why() {
             argument("הערה", "ערוץ is not a quoted name"),
         ),
         (
-            "#mark(colour: yellow)[א]",
-            "#mark(colour: yellow)[א]",
+            "#mark(colour: yellow.lighten(20%))[א]",
+            "#mark(colour: yellow.lighten(20%))[א]",
             RawShape::Code,
             argument("סימון", "צבע is not a plain value"),
         ),
@@ -1959,7 +1959,12 @@ fn a_command_as_an_argument_is_typed() {
     };
     assert_eq!(table.columns, 2, "{body}");
     assert_eq!(table.rows.len(), 2, "{body}");
-    assert_eq!(table.rows[0][0].body.blocks.len(), 1, "{:?}", table.rows[0][0]);
+    assert_eq!(
+        table.rows[0][0].body.blocks.len(),
+        1,
+        "{:?}",
+        table.rows[0][0]
+    );
     assert!(table.rows[0][1].header, "{:?}", table.rows[0][1]);
     assert_eq!(table.rows[1][0].span, 2, "{:?}", table.rows[1][0]);
 

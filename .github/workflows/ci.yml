@@ -125,8 +125,13 @@ jobs:
           curl -fsSL --retry 3 -o /tmp/pandoc.deb https://github.com/jgm/pandoc/releases/download/3.7.0.2/pandoc-3.7.0.2-1-amd64.deb
           sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 update
           sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 install -y /tmp/pandoc.deb unzip
+      # No LTO, as in every engine job: this one builds the engine too, once for
+      # each mutant that breaks Rust or the prelude, at nearly five minutes a time.
       - name: Check
         working-directory: ./ksav
+        env:
+          CARGO_PROFILE_RELEASE_LTO: "false"
+          CARGO_PROFILE_BENCH_LTO: "false"
         run: node tools/gate.mjs editor --require
 
   engine:
@@ -425,9 +430,11 @@ jobs:
       # the endpoint answered 618 this step died and the only job that enforces
       # the README's assertion counts reported nothing (#326). Install a pinned
       # crate from crates.io instead; the lockfile and version are in the tree,
-      # and there is no remote script to execute.
+      # and there is no remote script to execute. `--force`, because the restored
+      # cargo cache brings the binary without the record that cargo installed it,
+      # and cargo then refuses to overwrite it.
       - name: Install wasm-pack
-        run: cargo install wasm-pack --version 0.13.1 --locked
+        run: cargo install wasm-pack --version 0.13.1 --locked --force
 
       # The in-browser build is one of the three ways Ksav ships, and it was the
       # only one nothing checked: `app/src/wasmpkg/` is git-ignored and built

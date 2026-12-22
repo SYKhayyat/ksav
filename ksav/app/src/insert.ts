@@ -53,7 +53,6 @@ import { tieredNoteAt } from "./notes";
 import { settings, docConfig } from "./settings";
 import { editDoc, setStatus } from "./runtime";
 import * as runtime from "./runtime";
-import { returnFrom } from "./noteflow";
 
 /** A command name, if this snippet begins with one. */
 export function commandOf(snippet: string): string | null {
@@ -194,6 +193,8 @@ export interface InsertWiring {
     pick: NotePick,
     sel?: { to?: number; text?: string; marker?: string },
   ): void;
+  /** From the note just made, back to its marker; false when there is none. */
+  returnFromNote(v: EditorView): boolean;
 }
 
 let insertWired: InsertWiring | undefined;
@@ -321,7 +322,7 @@ export function insertSnippet(rawSnippet: string): boolean {
   }
   if (answer.kind === "note") {
     // The note key again, in the note it just made: back to the marker.
-    if (returnFrom(runtime.view)) return true;
+    if (insertWiring().returnFromNote(runtime.view)) return true;
     insertWiring().applyNotePick(answer.pick, { to: sel.to, text: selText, marker: answer.marker });
     return true;
   }

@@ -32,6 +32,8 @@
 //
 //   - every touched path is checked with `git status` first, and the mutant is
 //     **skipped loudly** rather than applied on top of somebody's work;
+//   - a mutant whose target line is gone from the code is **red** (#473): it
+//     tests nothing until somebody aims it again;
 //   - the original bytes are held in memory and written back in a `finally`, so
 //     an interrupted run does not leave a repository with `src/probe-esc.ts` in
 //     it; a file that was added is deleted;
@@ -92,6 +94,20 @@ if (process.argv.includes("--apart") && !process.env.KSAV_MUTANT_APART) {
  * that is the sentence that decides whether the mutant is worth keeping.
  */
 const MUTANTS = [
+  {
+    id: "writer-note-typed-collapses",
+    fence: "writer",
+    why: "a note typed by hand in the writer collapses as its brackets close, and the words meant for it land outside it",
+    run: ["node", "test/run.mjs", "writer.test"],
+    steps: [{ replace: "src/ksav-lang.ts", from: " && !around.typing(s.from, s.to)) {", to: ") {" }],
+  },
+  {
+    id: "writer-note-forwarded-counts",
+    fence: "writer",
+    why: "a note typed in another box shows its markup in the body",
+    run: ["node", "test/run.mjs", "writer.test"],
+    steps: [{ replace: "src/ksav-lang.ts", from: "!tr.annotation(forwardedEdit) && ", to: "" }],
+  },
   {
     id: "grammar-escape-set",
     fence: "grammar",
@@ -553,7 +569,7 @@ const MUTANTS = [
     why: "toOrg writes each note's words inline in the sentence: the words survive, and the engine reads no note where there was one",
     run: ["node", "test/rules/understood.mjs", "synth-multiline-note"],
     red: /✗ understood · synth-multiline-note · the same notes after a round trip/u,
-    steps: [{ replace: "src/org.ts", from: "note: (text, collect) => `[fn:${collect(text)}]`,", to: "note: (text) => ` ${text}`," }],
+    steps: [{ replace: "src/org.ts", from: "note: (text, collect, atLineStart) => (atLineStart ? `[fn::${text}]` : `[fn:${collect(text)}]`),", to: "note: (text) => ` ${text}`," }],
   },
   {
     id: "spellings-numbered-labels-only",
@@ -561,7 +577,7 @@ const MUTANTS = [
     why: "the reader takes a citation's label as digits only, so `[fn:rava]` is not a note: the corpus spells its labels as numbers and stays green",
     run: ["node", "test/rules/spellings.mjs"],
     red: /✗ spellings/u,
-    steps: [{ replace: "src/org.ts", from: ".replace(/\\[fn:([^\\]:]+)\\]/g, (_m, label: string) => {", to: ".replace(/\\[fn:([0-9]+)\\]/g, (_m, label: string) => {" }],
+    steps: [{ replace: "src/org.ts", from: "const LABEL_REF = /\\[fn:([^\\]:]+)\\]/uy;", to: "const LABEL_REF = /\\[fn:([0-9]+)\\]/uy;" }],
   },
   {
     id: "spellings-word-one-is-off",
@@ -569,23 +585,23 @@ const MUTANTS = [
     why: "the Word reader takes w:val=\"1\" as off, so a run Word marked bold that way comes in plain: pandoc writes a bare <w:b/>, so no corpus document says it",
     run: ["node", "test/rules/spellings.mjs", "word bold"],
     red: /✗ spellings · word bold · w:val="1"/u,
-    steps: [{ replace: "src/docx.ts", from: 'return v !== "0" && v !== "false" && v !== "none";', to: 'return v !== "0" && v !== "1" && v !== "false" && v !== "none";' }],
+    steps: [{ replace: "src/docx.ts", from: 'return v !== "0" && v !== "false" && v !== "off" && v !== "none";', to: 'return v !== "0" && v !== "1" && v !== "false" && v !== "off" && v !== "none";' }],
   },
   {
     id: "docdir-hebrew-unless-latin-is-a-hundred-to-one",
     fence: "docdir",
-    why: "the guess leans so far to Hebrew that only a document with a hundred Latin letters for each Hebrew one opens LTR: the English corpus documents carry thousands of markup letters, so they open RTL",
+    why: "the guess leans so far to Hebrew that only a document with a hundred Latin letters for each Hebrew one opens LTR: an English document that quotes one Hebrew word opens RTL",
     run: ["node", "test/rules/docdir.mjs"],
     red: /✗ docdir/u,
     steps: [{ replace: "src/interchange.ts", from: "return hebrew >= latin;", to: "return hebrew >= latin / 100;" }],
   },
   {
-    id: "docdir-markup-uncounted",
+    id: "docdir-markup-votes",
     fence: "docdir",
-    why: "the fix for #404, faked: command names and argument keys do not vote. The eight #404 entries then pass, and a listed entry that passes is red",
+    why: "#404 again: the guess counts the letters of ksav's own Hebrew command names, so an English list, table or outline opens right to left",
     run: ["node", "test/rules/docdir.mjs"],
-    red: /passes, but #404/u,
-    steps: [{ replace: "src/interchange.ts", from: "  for (const ch of text) {", to: "  for (const ch of text.replace(/#?[\\u0590-\\u05ff_]+\\d*(?=[[(])|[\\u0590-\\u05ff_]+:/gu, \"\")) {" }],
+    red: /✗ docdir · (?:org|word) · .* · in English opens ltr/u,
+    steps: [{ replace: "src/interchange.ts", from: "  for (const ch of ink) {", to: "  for (const ch of text) {" }],
   },
   {
     id: "messagekeys-refusal-misspelt",
@@ -653,7 +669,7 @@ const MUTANTS = [
     needs: ["KSAV_CHROMIUM"],
     rebuild: "build:wasm",
     steps: [
-      { replace: "src/exports.ts", from: "  const outcome = await saveExportAs({", to: '  const outcome: string = "saved"; void ({' },
+      { replace: "src/exports.ts", from: "    outcome = await saveExportAs({", to: '    outcome = "saved"; void ({' },
     ],
   },
   {
@@ -778,12 +794,12 @@ const MUTANTS = [
     steps: [{ replace: "src/docs.ts", from: 'body: typeof v.body === "string" ? v.body : "",', to: 'body: "",' }],
   },
   {
-    id: "heights-list-cut-at-last-paren",
+    id: "heights-list-cut-at-first-paren",
     fence: "height_spellings",
-    why: "The heights list read to its last `)`, the shape of #423's fix: a list that starts with a height in lines keeps the height after it, and the #423 rows must leave KNOWN_LISTS",
+    why: "The heights list cut at its first `)`, which is #423: a list that starts with a height in lines loses the height after it",
     run: ["cargo", "test", "--release", "--manifest-path", "../engine/Cargo.toml", "--test", "height_spellings", "heights_list"],
-    red: /passes, but #423 says it fails: take it off KNOWN_LISTS/u,
-    steps: [{ replace: "../engine/src/geometry.rs", from: "fn closing_paren(s: &str) -> Option<usize> {", to: "fn closing_paren(s: &str) -> Option<usize> { return s.rfind(')');" }],
+    red: /its place does not matter, a new break/u,
+    steps: [{ replace: "../engine/src/geometry.rs", from: "fn closing_paren(s: &str) -> Option<usize> {", to: "fn closing_paren(s: &str) -> Option<usize> { return s.find(')');" }],
   },
   {
     id: "generated-html-fails-silently",
@@ -890,6 +906,22 @@ const MUTANTS = [
     steps: [{ replace: "src/ksav-lang.ts", from: "      if (!touchedAt(s.from, s.to) && !opened(s.from, s.to)) {", to: "      if (false) {" }],
   },
   {
+    id: "writer-no-line-below-a-final-table",
+    fence: "writer",
+    why: "The caret after a table that ends the document is given no line, and what the writer types next goes above the table",
+    run: ["node", "test/run.mjs", "writer"],
+    red: /the caret after a final table is given a line below it/u,
+    steps: [{ replace: "src/ksav-lang.ts", from: "    if (from < to && to === end && deco.spec.block) block = true;", to: "    if (from < to && to === end && deco.spec.block) block = false;" }],
+  },
+  {
+    id: "writer-backspace-below-a-final-table-dead",
+    fence: "writer",
+    why: "Backspace on the line below a final table deletes the line, which is at once given back: the key does nothing",
+    run: ["node", "test/run.mjs", "writer"],
+    red: /Backspace on the line below a final table is taken/u,
+    steps: [{ replace: "src/ksav-lang.ts", from: "    if (from < to && to === end - 1 && deco.spec.block) found", to: "    if (from < to && to === end && deco.spec.block) found" }],
+  },
+  {
     id: "drawn-italic-drawn-bold",
     fence: "drawn",
     why: "Prose mode gives italics the bold class: the writer sees one style where the page prints another",
@@ -942,6 +974,36 @@ const MUTANTS = [
 ];
 
 /** `git status --porcelain` for one path: empty means clean. */
+/**
+ * Why this mutant can no longer be applied to the code as it is, or `""`.
+ *
+ * Asked before `needs`, so a machine without a browser still hears about a
+ * browser mutant whose line is gone. A mutant like that used to be a skip, and
+ * a skip does not fail the gate: four had been testing nothing since the lines
+ * they edit were rewritten.
+ */
+function outOfDate(mutant) {
+  const text = new Map();
+  for (const step of mutant.steps) {
+    const file = step.replace ?? step.dropLine ?? step.move;
+    if (!file) continue;
+    const abs = path.join(APP, file);
+    if (!text.has(abs)) {
+      if (!existsSync(abs)) return `${file} does not exist`;
+      text.set(abs, readFileSync(abs, "utf8"));
+    }
+    const before = text.get(abs);
+    if (step.move) continue;
+    if (step.replace) {
+      if (!before.includes(step.from)) return `${file} does not contain ${JSON.stringify(step.from)}`;
+      text.set(abs, before.replace(step.from, step.to));
+    } else if (!before.split("\n").some((l) => l.includes(step.matching))) {
+      return `${file} has no line holding ${step.matching}`;
+    }
+  }
+  return "";
+}
+
 function dirty(rel) {
   try {
     return execFileSync("git", ["status", "--porcelain", "--", rel], { cwd: APP, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
@@ -1095,6 +1157,12 @@ let killed = 0;
 const survived = [];
 const skipped = [];
 for (const m of chosen) {
+  const stale = outOfDate(m);
+  if (stale) {
+    survived.push(m.id);
+    console.log(`✗ ${m.id} — OUT OF DATE, so it tests nothing: ${stale}`);
+    continue;
+  }
   // A fence that needs something this machine does not have cannot be mutated
   // here. Said out loud rather than measured as a survivor — a mutant applied to
   // a check that skips for want of a browser is a green tick over nothing, which

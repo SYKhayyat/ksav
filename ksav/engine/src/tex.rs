@@ -183,15 +183,17 @@ pub fn safe_home(home: PathBuf) -> PathBuf {
     let safe = !raw.is_empty()
         && !raw.starts_with('.')
         && raw.bytes().all(|b| {
-            b.is_ascii_alphanumeric()
-                || matches!(b, b'-' | b'.' | b'_' | b'/' | b'\\' | b':')
+            b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'/' | b'\\' | b':')
         });
     if safe {
         return home;
     }
-    let hash = raw.as_bytes().iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, &b| {
-        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
-    });
+    let hash = raw
+        .as_bytes()
+        .iter()
+        .fold(0xcbf2_9ce4_8422_2325_u64, |h, &b| {
+            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+        });
     let root = if cfg!(windows) {
         std::env::var_os("SystemDrive")
             .map(|d| PathBuf::from(d).join("ksav-tex"))
@@ -316,7 +318,9 @@ impl std::fmt::Display for BuildError {
             BuildError::NoEngine(name) => write!(f, "no {name} on the PATH"),
             BuildError::Io(e) => write!(f, "{e}"),
             BuildError::Cancelled => write!(f, "cancelled"),
-            BuildError::Timeout(engine) => write!(f, "{engine} did not finish before the build deadline"),
+            BuildError::Timeout(engine) => {
+                write!(f, "{engine} did not finish before the build deadline")
+            }
             BuildError::Failed { engine, errors, .. } => {
                 write!(f, "{engine} stopped: {}", errors.join("; "))
             }
@@ -385,8 +389,7 @@ pub fn prune_jobs(cache: &Path, keep: usize, current: Option<&Path>) {
         .filter(|e| {
             let name = e.file_name();
             let name = name.to_string_lossy();
-            (name.starts_with("latex-") || name.starts_with("context-"))
-                && e.path().is_dir()
+            (name.starts_with("latex-") || name.starts_with("context-")) && e.path().is_dir()
         })
         .map(|e| {
             let mtime = e
@@ -396,13 +399,26 @@ pub fn prune_jobs(cache: &Path, keep: usize, current: Option<&Path>) {
             (mtime, e.path())
         })
         .collect();
-    jobs.sort_by(|a, b| b.0.cmp(&a.0));
+    jobs.sort_by_key(|job| std::cmp::Reverse(job.0));
     for (_, path) in jobs.into_iter().skip(keep) {
         if current.is_some_and(|c| c == path) {
             continue;
         }
         let _ = std::fs::remove_dir_all(path);
     }
+}
+
+/// An empty job directory, for a build that has no finished one to serve.
+///
+/// A build that was killed leaves its auxiliary files cut off mid-line, and TeX
+/// stops on such a file every time it is read: the document would then never
+/// build again.
+fn start_afresh(dir: &Path) -> std::io::Result<()> {
+    match std::fs::remove_dir_all(dir) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    std::fs::create_dir_all(dir)
 }
 
 /// The most passes a build runs. reledmac needs two; a third settles a
@@ -452,7 +468,7 @@ pub fn build_with_deadline(
             dir,
         });
     }
-    std::fs::create_dir_all(&dir)?;
+    start_afresh(&dir)?;
     let pdf_path = dir.join("document.pdf");
     for (name, bytes) in &files {
         std::fs::write(dir.join(name), bytes)?;
@@ -580,7 +596,7 @@ pub fn build_context_with_deadline(
             dir,
         });
     }
-    std::fs::create_dir_all(&dir)?;
+    start_afresh(&dir)?;
     for (name, bytes) in &files {
         std::fs::write(dir.join(name), bytes)?;
     }

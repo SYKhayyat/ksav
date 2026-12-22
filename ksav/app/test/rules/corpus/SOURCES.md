@@ -31,7 +31,7 @@ without committing it.
 | `synth-multiline-note.org` | a note with two paragraphs and a `+` list inside it — #364's minimal shape, and the one a real definition body has | ours |
 | `synth-note-in-note.org` | `[fn:N]` cited inside another definition, and the same note cited twice — #353 | ours |
 | `synth-nested-lists.org` | four levels of `+`, `-` and numbered lists, a list inside a note, and a note inside the fourth level | ours |
-| `synth-deep-headings.org` | five heading levels with a note anchored **in** a heading, not in text — #343's shape | ours |
+| `synth-deep-headings.org` | six heading levels with a note anchored **in** a heading, not in text — #343's shape — and one heading with bold and slanted words in it, which have to be the heading's size | ours |
 | `synth-mixed-rtl-ltr.org` | Hebrew prose with embedded English, three kinds of parentheses, quotes, a phone number, a date and an address set with forced line breaks (`\\`) — the bidi and glyph cases | ours |
 | `synth-tiny.org` | the smallest document that is one: a title and a line. Everything that divides by length has an answer here | ours |
 | `synth-long-note.org` | two notes each longer than a page, so every engine must break a note across pages — the shape the break rule judges, which Typst never meets in a real document that it builds (biurim-tos does not, #378) | ours |

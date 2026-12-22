@@ -540,7 +540,7 @@ export function openPanel(id: string): void {
     // Duck-typed rather than `instanceof HTMLElement`, so the node harness's
     // fake elements (no `HTMLElement` global) are still handled.
     const canFocus = active && typeof (active as { focus?: unknown }).focus === "function";
-    DIALOG_OPENERS.set(id, canFocus ? (active as Element) : null);
+    DIALOG_OPENERS.set(id, canFocus ? active : null);
   }
   for (const n of nodesOf(p)) n.classList.add("open");
   HOOKS.get(id)?.open?.();

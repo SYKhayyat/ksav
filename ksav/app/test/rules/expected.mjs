@@ -137,68 +137,23 @@ export const EXPECTED = [
   // ---- engines.mjs (#358) ----
 
   ...[
-    ["typst", "each heading level has its own size, above the body's", 468, "level 5 is 1em, the same as the body's 12pt"],
-    ["latex", "each heading level has its own size, above the body's", 361, "levels 3, 4 and 5 are set at the body's 11.96pt"],
-    ["context", "each heading level has its own size, above the body's", 361, "the lower heading levels are merged at the body's size"],
     ["typst", "every note starts on its anchor's page or the next", 386, "6 of 116 placed notes print a page before their anchor"],
-    ["latex", "page count is within reach of Typst's", 383, "155 pages; Typst 112 (±22)"],
-    ["context", "page count is within reach of Typst's", 356, "155 pages; Typst 112 (±22)"],
   ].map(([engine, what, issue, why]) => ({
     id: `engines · biurim-tos · ${engine} · ${what}`,
     issue,
     why,
   })),
-  {
-    id: "engines · gittin-perek-1 · latex · page count is within reach of Typst\'s",
-    issue: 383,
-    why: "LuaLaTeX runs 38 pages against Typst's 27 on this perek",
-  },
-  {
-    id: "engines · gittin-perek-1 · context · page count is within reach of Typst\'s",
-    issue: 356,
-    why: "ConTeXt never breaks a note across pages",
-  },
+  ...[["latex", 32], ["context", 34]].map(([engine, pages]) => ({
+    id: `engines · sikkum-basar-chalav · ${engine} · page count is within reach of Typst's`,
+    issue: 386,
+    why: `${pages} pages; Typst takes 72, most of them left part empty by headings that migrate`,
+  })),
   {
     id: "engines · sikkum-basar-chalav · typst · every note starts on its anchor\'s page or the next",
     issue: 386,
     why: "a run of headings migrates to the next page and leaves its notes' entries behind",
   },
-  {
-    id: "engines · sikkum-basar-chalav · context · each heading level has its own size, above the body\'s",
-    issue: 361,
-    why: "ConTeXt sets the lower heading levels at one size",
-  },
-  {
-    id: "engines · sikkum-basar-chalav · latex · each heading level has its own size, above the body\'s",
-    issue: 361,
-    why: "the class loads at 10pt and ksav.sty enlarges only the body",
-  },
 
-  {
-    id: "engines · siach-shai-shabbos-perek-1 · context · every note starts on its anchor's page or the next",
-    issue: 465,
-    why: "6 of 18 placed notes print two pages after their anchors (p3 to p5/p6)",
-  },
-  {
-    id: "engines · photography2 · latex · page count is within reach of Typst\'s",
-    issue: 383,
-    why: "LuaLaTeX runs 206 pages against Typst's 138",
-  },
-  {
-    id: "engines · photography2 · context · page count is within reach of Typst\'s",
-    issue: 356,
-    why: "ConTeXt runs 220 pages against Typst's 138",
-  },
-  {
-    id: "engines · photography2 · latex · each heading level has its own size, above the body\'s",
-    issue: 361,
-    why: "LaTeX sets subsubsection and the levels below at body size",
-  },
-  {
-    id: "engines · synth-deep-headings · latex · each heading level has its own size, above the body\'s",
-    issue: 361,
-    why: "LaTeX sets subsubsection and the levels below at body size",
-  },
   // ---- engines, the note apparatus and the numbering knob (#370) ----
   //
   // The first run of the placement rules found Typst, the reference, putting
@@ -241,11 +196,6 @@ export const EXPECTED = [
   // keeps the narrowed notes box.
   // ---- keeping: the file line (7 E) ----
   // ---- surfaces (#360) ----
-  {
-    id: "engines · synth-long-note · context · no page is empty but for its number",
-    issue: 397,
-    why: "pages 7 and 8 hold only their numbers",
-  },
   // ---- reload (TEST-STAGES 4 D) ----
   // ---- pagesetup (TEST-STAGES 4 C) ----
   // ---- dialogs (TEST-STAGES 4 E) ----

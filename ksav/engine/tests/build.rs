@@ -8,7 +8,8 @@ fn build(request: Value) -> Value {
 }
 
 fn build_tex(request: Value) -> Value {
-    serde_json::from_str(&ksav_engine::build::build_tex_request(&request.to_string()).json()).unwrap()
+    serde_json::from_str(&ksav_engine::build::build_tex_request(&request.to_string()).json())
+        .unwrap()
 }
 
 #[test]
@@ -115,7 +116,9 @@ fn build_refuses_to_run_tex_and_build_tex_is_the_door_that_runs_it() {
         "body": "שלום\n", "engine": "latex", "format": "pdf"
     }));
     assert!(
-        out["error"].as_str().is_some_and(|e| e.contains("build-tex")),
+        out["error"]
+            .as_str()
+            .is_some_and(|e| e.contains("build-tex")),
         "{out}"
     );
     // The source export is still reachable through `/build`.
@@ -129,7 +132,8 @@ fn build_refuses_to_run_tex_and_build_tex_is_the_door_that_runs_it() {
         "body": "שלום\n", "engine": "latex", "format": "pdf", "unprintable": "omit"
     }));
     assert!(
-        native["error"].as_str() != Some("running TeX is loopback-only; ask /build-tex from the application"),
+        native["error"].as_str()
+            != Some("running TeX is loopback-only; ask /build-tex from the application"),
         "{native}"
     );
 }

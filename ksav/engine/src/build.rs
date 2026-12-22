@@ -22,7 +22,6 @@ use std::sync::{Arc, Mutex};
 use base64::Engine as _;
 
 use crate::model::capability::{Report, Support};
-#[cfg(not(target_arch = "wasm32"))]
 use crate::model::Unprintable;
 use crate::model::{latex, Document, Engine};
 use crate::services::Reply;
@@ -50,8 +49,7 @@ impl Running {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-static RUNNING: Mutex<Option<std::collections::HashMap<String, Arc<Running>>>> =
-    Mutex::new(None);
+static RUNNING: Mutex<Option<std::collections::HashMap<String, Arc<Running>>>> = Mutex::new(None);
 
 /// Serialises the start handshake so two starts for the same key cannot both
 /// see no previous run.
@@ -142,9 +140,11 @@ fn start(key: &str) -> Job {
 }
 
 fn fnv(text: &str) -> u64 {
-    text.as_bytes().iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, &b| {
-        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
-    })
+    text.as_bytes()
+        .iter()
+        .fold(0xcbf2_9ce4_8422_2325_u64, |h, &b| {
+            (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+        })
 }
 
 /// The report, as the client shows it: one row per construct the engine does
@@ -268,7 +268,16 @@ fn build_common(input_json: &str, allow_tex: bool) -> Reply {
                 ));
             }
             let key = format!("{}:{:016x}", tex.name(), fnv(body));
-            run_tex(tex, &doc, &assets, &cfg, refused, base, with, &key, allow_tex)
+            let answer = |extra| Reply::ok(with(base.clone(), extra));
+            // Stopping is the writer's choice (Q2), and it is made before a
+            // single pass runs: the report already says why.
+            if refused && cfg.unprintable == Unprintable::Stop {
+                return answer(serde_json::json!({
+                    "ok": false,
+                    "errors": [format!("{} cannot print everything in this document, and the document says to stop at what its engine cannot print", tex.name())],
+                }));
+            }
+            run_tex(tex, &doc, &assets, answer, &key, allow_tex)
         }
     }
 }
@@ -280,24 +289,10 @@ fn run_tex(
     engine: Engine,
     doc: &Document,
     assets: &crate::assets::Assets,
-    cfg: &crate::DocConfig,
-    refused: bool,
-    base: serde_json::Value,
-    with: impl Fn(serde_json::Value, serde_json::Value) -> serde_json::Value,
+    answer: impl Fn(serde_json::Value) -> Reply,
     key: &str,
     allow_tex: bool,
 ) -> Reply {
-    // Stopping is the writer's choice (Q2), and it is made before a
-    // single pass runs: the report already says why.
-    if refused && cfg.unprintable == Unprintable::Stop {
-        return Reply::ok(with(
-            base,
-            serde_json::json!({
-                "ok": false,
-                "errors": [format!("{} cannot print everything in this document, and the document says to stop at what its engine cannot print", engine.name())],
-            }),
-        ));
-    }
     if !allow_tex {
         return Reply::fail("running TeX is loopback-only; ask /build-tex from the application");
     }
@@ -306,25 +301,19 @@ fn run_tex(
             Engine::Context => "ConTeXt",
             _ => "LuaLaTeX",
         };
-        return Reply::ok(with(
-            base,
-            serde_json::json!({
-                "ok": false,
-                "install": "latex",
-                "errors": [format!("no {needed} was found on this machine")],
-            }),
-        ));
+        return answer(serde_json::json!({
+            "ok": false,
+            "install": "latex",
+            "errors": [format!("no {needed} was found on this machine")],
+        }));
     };
     if engine == Engine::Context && crate::tex::context_binary(&install).is_none() {
-        return Reply::ok(with(
-            base,
-            serde_json::json!({
-                "ok": false,
-                "install": "context",
-                "missing": ["context"],
-                "errors": ["this TeX has no ConTeXt; TeX Live's collection-context adds it"],
-            }),
-        ));
+        return answer(serde_json::json!({
+            "ok": false,
+            "install": "context",
+            "missing": ["context"],
+            "errors": ["this TeX has no ConTeXt; TeX Live's collection-context adds it"],
+        }));
     }
     let cache = crate::tex::cache_dir();
     let job = start(key);
@@ -334,34 +323,23 @@ fn run_tex(
         _ => crate::tex::build(doc, assets, &install, &cache, &cancel),
     };
     match built {
-        Ok(built) => Reply::ok(with(
-            base,
-            serde_json::json!({
-                "ok": true,
-                "pdf_base64": base64::engine::general_purpose::STANDARD.encode(&built.pdf),
-                "passes": built.passes,
-                "missing": install.missing,
-            }),
-        )),
-        Err(crate::tex::BuildError::Failed { errors, .. }) => Reply::ok(with(
-            base,
-            serde_json::json!({ "ok": false, "errors": errors, "missing": install.missing }),
-        )),
-        Err(crate::tex::BuildError::Cancelled) => Reply::ok(with(
-            base,
-            serde_json::json!({ "ok": false, "cancelled": true, "errors": [] }),
-        )),
-        Err(crate::tex::BuildError::Timeout(engine)) => Reply::ok(with(
-            base,
-            serde_json::json!({
-                "ok": false,
-                "errors": [format!("{engine} did not finish before the build deadline")],
-            }),
-        )),
-        Err(e) => Reply::ok(with(
-            base,
-            serde_json::json!({ "ok": false, "errors": [e.to_string()] }),
-        )),
+        Ok(built) => answer(serde_json::json!({
+            "ok": true,
+            "pdf_base64": base64::engine::general_purpose::STANDARD.encode(&built.pdf),
+            "passes": built.passes,
+            "missing": install.missing,
+        })),
+        Err(crate::tex::BuildError::Failed { errors, .. }) => {
+            answer(serde_json::json!({ "ok": false, "errors": errors, "missing": install.missing }))
+        }
+        Err(crate::tex::BuildError::Cancelled) => {
+            answer(serde_json::json!({ "ok": false, "cancelled": true, "errors": [] }))
+        }
+        Err(crate::tex::BuildError::Timeout(engine)) => answer(serde_json::json!({
+            "ok": false,
+            "errors": [format!("{engine} did not finish before the build deadline")],
+        })),
+        Err(e) => answer(serde_json::json!({ "ok": false, "errors": [e.to_string()] })),
     }
 }
 
@@ -370,20 +348,14 @@ fn run_tex(
     engine: Engine,
     _: &Document,
     _: &crate::assets::Assets,
-    _: &crate::DocConfig,
-    _: bool,
-    base: serde_json::Value,
-    with: impl Fn(serde_json::Value, serde_json::Value) -> serde_json::Value,
+    answer: impl Fn(serde_json::Value) -> Reply,
     _: &str,
     _: bool,
 ) -> Reply {
-    Reply::ok(with(
-        base,
-        serde_json::json!({
-            "ok": false,
-            "errors": [format!("running {} needs the installed application; its source exports from here", engine.name())],
-        }),
-    ))
+    answer(serde_json::json!({
+        "ok": false,
+        "errors": [format!("running {} needs the installed application; its source exports from here", engine.name())],
+    }))
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
@@ -401,23 +373,35 @@ mod tests {
 
     /// Re-asking the same export cancels the old run and waits for it to
     /// acknowledge before returning.
+    ///
+    /// The old guard is held until `start` has cancelled it, then dropped after
+    /// a real pause, so `start` cannot return early on a fast machine without
+    /// the elapsed check seeing it (#476).
     #[test]
     fn a_repeated_export_cancels_and_waits_for_the_previous_one() {
         let first = start("test-same");
         let old_cancel = first.cancel();
+        let held = Arc::clone(&old_cancel);
         let (tx, rx) = std::sync::mpsc::channel();
         let handle = std::thread::spawn(move || {
+            while !held.load(Ordering::Acquire) {
+                std::thread::yield_now();
+            }
+            std::thread::sleep(std::time::Duration::from_millis(25));
             drop(first);
             tx.send(()).unwrap();
         });
         let began = std::time::Instant::now();
         let second = start("test-same");
-        assert!(old_cancel.load(Ordering::Relaxed), "the old run is cancelled");
-        rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap();
         assert!(
-            began.elapsed() >= std::time::Duration::from_millis(1),
+            old_cancel.load(Ordering::Relaxed),
+            "the old run is cancelled"
+        );
+        assert!(
+            began.elapsed() >= std::time::Duration::from_millis(10),
             "start waited for the previous guard to drop"
         );
+        rx.recv_timeout(std::time::Duration::from_secs(2)).unwrap();
         assert!(!second.cancel().load(Ordering::Relaxed));
         handle.join().unwrap();
     }

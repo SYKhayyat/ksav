@@ -99,6 +99,7 @@ const NO_KEY = {
   notesChooser: "a dialog opener, reached from the menu and palette",
   insertImage: "a dialog opener, reached from the menu and palette",
   insertFormula: "a dialog opener, reached from the menu and palette",
+  editStyle: "the pencil beside the style box, a menu row and a palette row; no default chord so it cannot shadow an editor key",
   sectionSetup: "a dialog opener, reached from the menu and palette",
   saveAs: "a File or Export menu row, not a writing key",
   importWord: "a File or Export menu row, not a writing key",

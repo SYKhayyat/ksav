@@ -61,8 +61,11 @@
 pub mod capability;
 mod channels;
 pub mod context;
+pub mod heading;
 pub mod latex;
 mod lower;
+mod paint;
+mod register;
 pub mod typst;
 pub mod vocab;
 
@@ -514,6 +517,10 @@ pub enum Value {
     Int(i64),
     Float(f64),
     Measure(Measure),
+    Colour(Colour),
+    /// A line's width and colour, `1pt + red`.
+    Stroke(Measure, Colour),
+    Align(Align),
     Str(String),
     Content(Flow),
     /// A command written as an argument in code — `תא[1]` in a table,
@@ -521,6 +528,42 @@ pub enum Value {
     Inline(Box<Inline>),
     List(Vec<Value>),
     Map(Vec<(String, Value)>),
+}
+
+/// An opaque colour.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Colour {
+    /// As the writer wrote it: `red`, `rgb("#00f")`.
+    pub source: String,
+    /// As it prints, `RRGGBB`.
+    pub hex: String,
+}
+
+/// A side of the page: physical, as Typst's own names are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Align {
+    Left,
+    Center,
+    Right,
+}
+
+impl Align {
+    /// Typst's name for it, which is LaTeX's and ConTeXt's here as well.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Align::Left => "left",
+            Align::Center => "center",
+            Align::Right => "right",
+        }
+    }
+
+    #[must_use]
+    pub fn read(name: &str) -> Option<Align> {
+        [Align::Left, Align::Center, Align::Right]
+            .into_iter()
+            .find(|a| a.name() == name)
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

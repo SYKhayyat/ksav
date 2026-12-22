@@ -1,7 +1,9 @@
 import "./styles.css";
 import { EditorView } from "@codemirror/view";
 import { buildExtensions } from "./editorstate";
-import { applyTheme, applySourceZoom, updateCounts, rerenderChrome } from "./layout";
+import { applyTheme, applySourceZoom, rerenderChrome } from "./layout";
+import { updateCounts } from "./wordcount";
+import { returnFrom } from "./noteflow";
 import { wireHeader } from "./appheader";
 import { EditorState } from "@codemirror/state";
 import type { KeyBinding } from "@codemirror/view";
@@ -1207,6 +1209,7 @@ function installHooks() {
       if (!isRunningAction()) noteSnippet(raw);
     },
     applyNotePick,
+    returnFromNote: returnFrom,
   });
   // The macros' modal, rebind and action door; the recorder is macros.ts's.
   wireMacros({

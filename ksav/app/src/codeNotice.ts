@@ -10,7 +10,7 @@ import { holdStatus } from "./runtime";
 
 /** Say so in the status bar when the opened text carries TeX escape blocks. */
 export function warnForeignCode(body: string): void {
-  const m = /#(לטך|קונטקסט)\s*[(\[]/.exec(body);
+  const m = /#(לטך|קונטקסט)\s*[([]/.exec(body);
   if (!m) return;
   const name = m[1] === "לטך" ? "LaTeX" : "ConTeXt";
   holdStatus(tf("runsEngineCode", name), "warn");

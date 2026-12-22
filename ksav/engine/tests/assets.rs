@@ -750,10 +750,18 @@ fn an_aligned_title_survives_html_export() {
     )
     .unwrap_or_else(|d| panic!("html export failed: {d:?}"));
     assert!(html.contains("כותרת ראשית"), "title lost: {html}");
-    assert!(html.contains("שורה ממורכזת"), "centred passage lost: {html}");
-    assert!(html.contains("text-align: center"), "alignment became no CSS: {html}");
     assert!(
-        !warnings.iter().any(|d| d.message.contains("align was ignored")),
+        html.contains("שורה ממורכזת"),
+        "centred passage lost: {html}"
+    );
+    assert!(
+        html.contains("text-align: center"),
+        "alignment became no CSS: {html}"
+    );
+    assert!(
+        !warnings
+            .iter()
+            .any(|d| d.message.contains("align was ignored")),
         "the export still reports align as ignored: {warnings:?}"
     );
 }

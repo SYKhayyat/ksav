@@ -21,8 +21,19 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Mutex;
 
 use ksav_engine::assets::{Asset, Assets};
+use ksav_engine::model::heading;
 use ksav_engine::model::{context, Document, Engine, Unprintable};
 use ksav_engine::{tex, DocConfig};
+
+/// ConTeXt's heads for levels 1 to 6.
+const HEADS: [&str; 6] = [
+    "section",
+    "subsection",
+    "subsubsection",
+    "subsubsubsection",
+    "subsubsubsubsection",
+    "subsubsubsubsubsection",
+];
 
 fn fixture(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -61,13 +72,51 @@ fn context_notes_split_and_headings_are_styled() {
         out.contains("\\setupnote[ksavnoteA][split=tolerant,interlinespace=ksavnote]"),
         "notes must be allowed to continue across pages (#356), with their own line spacing (#463)"
     );
+    for (name, h) in HEADS.iter().zip(heading::ramp()) {
+        let line = format!(
+            "\\ksavheading{{{name}}}{{גודל={{{}}},ריווח_לפני={{{}}},ריווח_אחרי={{{}}},משקל={{bold}}}}\n",
+            h.size, h.above, h.below
+        );
+        assert!(
+            out.contains(&line),
+            "{line} is not in the preamble, so the level is not on the prelude's ramp (#356)"
+        );
+    }
+}
+
+/// A heading level's settings and one heading's own arguments reach the
+/// environment's headings, as LaTeX's do (#468).
+#[test]
+fn a_heading_level_and_one_heading_are_set_from_the_document() {
+    let doc = read(
+        "#הגדרות_כותרת2(גודל: 2em)\n\n#כותרת1[ראשונה]\n\n#כותרת2[שניה]\n\n#כותרת1(גודל: 1.5em, יישור: left)[שלישית]\n\nגוף.\n",
+        Unprintable::Stop,
+    );
+    let tex = context::emit(&doc);
     assert!(
-        out.contains("\\setuphead[section][number=no,style=\\bfd]"),
-        "level 1 headings need a bold style above the body (#356)"
+        tex.contains("\\ksavheading{subsection}{גודל={2.4},"),
+        "the level's own size did not reach the environment:\n{tex}"
     );
     assert!(
-        out.contains("\\setuphead[subsection][number=no,style=\\bfc]"),
-        "level 2 headings need a bold style above the body (#356)"
+        tex.contains("\\ksavheadingwith{גודל={2.1},") && tex.contains("יישור={left}"),
+        "one heading's own arguments did not reach the environment:\n{tex}"
+    );
+    assert!(tex.contains("\\section{ראשונה}"), "{tex}");
+    assert!(tex.contains("\\subsection{שניה}"), "{tex}");
+}
+
+/// A numbering scheme set for a level or for all prints the heading's number
+/// inside its title, and `\\placecontent` prints it with the title (#468).
+#[test]
+fn a_heading_number_is_part_of_its_title() {
+    let doc = read(
+        "#הגדרות_כותרות(מספור: \"1.\")\n\n#כותרת1[ראשונה]\n\nגוף.\n",
+        Unprintable::Stop,
+    );
+    let tex = context::emit(&doc);
+    assert!(
+        tex.contains("\\section{\\ksavheadnumber{1.}ראשונה}"),
+        "the heading's number is not part of its title:\n{tex}"
     );
 }
 
@@ -239,6 +288,49 @@ fn notes_of_every_kind_build_with_context() {
     builds(&doc, &Assets::default());
 }
 
+/// A quotation mark, then a note. The mark looks up the text's language, and a
+/// note sets its own line spacing, so the two must not share a scratch macro:
+/// when they did, the note read `he` where a number belongs and nothing built.
+#[test]
+fn a_note_after_a_quotation_mark_builds_with_context() {
+    let doc = read(
+        "לשון הרמב\"ם בהלכה זו#הערה[דברי ההערה.] וסוף.\n",
+        Unprintable::Stop,
+    );
+    assert!(
+        context::emit(&doc).contains("\\ksavrqq"),
+        "the quotation mark is not written as the language-aware one, so this tests nothing"
+    );
+    builds(&doc, &Assets::default());
+}
+
+/// The sixth level printed as a fifth, though the ramp has its size (#472).
+/// A block command whose class is centred runs `\setupalign[middle]` through
+/// `\processaction`; an action with a bracket in it ended that list early and
+/// ConTeXt stopped on the page's first title (#468).
+#[test]
+fn a_centred_block_command_builds_with_context() {
+    let doc = read("#שער[כותרת]\n\nגוף.\n", Unprintable::Stop);
+    builds(&doc, &Assets::default());
+}
+
+#[test]
+fn a_sixth_heading_level_has_its_own_head() {
+    let doc = read(
+        "#כותרת5[חמישית]\n\n#כותרת6[שישית]\n\nטקסט.\n\n#כותרת(רמה: 7)[שביעית]\n\nסוף.\n",
+        Unprintable::Stop,
+    );
+    let tex = context::emit(&doc);
+    for line in [
+        "\\subsubsubsubsection{חמישית}",
+        "\\subsubsubsubsubsection{שישית}",
+        "\\subsubsubsubsubsection{שביעית}",
+    ] {
+        assert!(tex.contains(line), "{line} is not in\n{tex}");
+    }
+    builds(&doc, &Assets::default());
+}
+
 #[test]
 fn hebrew_numbering_and_numbered_lines_build_with_context() {
     let cfg = DocConfig {
@@ -286,16 +378,16 @@ fn context_headings_are_never_numbered_even_when_page_numbers_are_on() {
     };
     let doc = Document::read("טקסט\n", &cfg, &Assets::default());
     let tex = context::emit(&doc);
-    for line in [
-        "\\setuphead[section][number=no",
-        "\\setuphead[subsection][number=no",
-        "\\setuphead[subsubsection][number=no,style=\\bfb]",
-        "\\setuphead[subsubsubsection][number=no,style=\\bfa]",
-        "\\setuphead[subsubsubsubsection][number=no,style=\\bf]",
-    ] {
+    // Every head goes through `\ksavheading`, which is where numbers are off.
+    for name in HEADS {
         assert!(
-            tex.contains(line),
-            "headings must not be numbered when numbering (page numbers) is on ({line}):\n{tex}"
+            tex.contains(&format!("\\ksavheading{{{name}}}")),
+            "{name} is not set up, so ConTeXt numbers it:\n{tex}"
         );
     }
+    let environment = include_str!("../src/model/ksav-env.tex");
+    assert!(
+        environment.contains("\\setuphead[#1]\n     [number=no,"),
+        "\\ksavheading must switch the head's number off"
+    );
 }

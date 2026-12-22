@@ -58,6 +58,8 @@ pub enum Feature {
     Anchor,
     Reference,
     Image,
+    /// A named setting on one of these that only Typst reads.
+    Setting(On),
     /// An escape block of this engine's source.
     Foreign(Engine),
     /// A command of the vocabulary with no node of its own, by its Hebrew name.
@@ -83,6 +85,30 @@ pub enum Feature {
     Argument(ArgShape),
     /// Typst the model could not type.
     TypstSource,
+}
+
+/// What a [`Feature::Setting`] is written on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum On {
+    Heading,
+    List,
+    Table,
+    Mark,
+    Note,
+    Image,
+}
+
+impl On {
+    fn name(self) -> &'static str {
+        match self {
+            On::Heading => "heading",
+            On::List => "list",
+            On::Table => "table",
+            On::Mark => "mark",
+            On::Note => "note",
+            On::Image => "image",
+        }
+    }
 }
 
 /// The argument values not every engine has a way to write.
@@ -136,6 +162,10 @@ pub fn support(engine: Engine, feature: Feature) -> Support {
         // Each engine prints a command through a body of its own for it
         // (`BACKENDS.md` §6, step 5): LaTeX's are the `\ksavdefine`s in
         // ksav.sty, ConTeXt's the `\ksavdefine` lines in ksav-env.tex.
+        // The writers follow the heading settings themselves.
+        (_, F::Command(c) | F::Signature { command: c, .. }) if super::heading::is_settings(c) => {
+            Native
+        }
         (Latex, F::Command(c)) if super::latex::body(c).is_some() => Native,
         (Latex, F::Command(_)) => Refused("no LaTeX body for this command yet"),
         (Context, F::Command(c)) if super::context::body(c).is_some() => Native,
@@ -261,6 +291,8 @@ pub fn support(engine: Engine, feature: Feature) -> Support {
         (Context, F::ChannelOption(_)) => {
             Approximate("this channel setting is not passed to ConTeXt yet")
         }
+        (Latex, F::Setting(_)) => Approximate("this setting is not passed to LaTeX yet"),
+        (Context, F::Setting(_)) => Approximate("this setting is not passed to ConTeXt yet"),
         (_, F::Region(_)) => Approximate(
             "its notes are collected and printed where it is shown, not in a frame of its own",
         ),
@@ -477,12 +509,12 @@ impl Walk<'_> {
             }
             BlockKind::Heading(h) => {
                 self.add(Feature::Heading, None);
-                self.options(&h.options);
+                self.settings_but(On::Heading, &h.options, super::heading::reads);
                 self.inlines(&h.body);
             }
             BlockKind::List(l) => {
                 self.add(Feature::List(l.kind), None);
-                self.options(&l.options);
+                self.settings(On::List, &l.options);
                 for entry in &l.items {
                     match entry {
                         ListEntry::Item(item) => self.flow(item),
@@ -492,7 +524,7 @@ impl Walk<'_> {
             }
             BlockKind::Table(t) => {
                 self.add(Feature::Table, None);
-                self.options(&t.options);
+                self.settings(On::Table, &t.options);
                 for row in &t.rows {
                     for cell in row {
                         self.flow(&cell.body);
@@ -557,7 +589,11 @@ impl Walk<'_> {
                 Inline::Quote { .. } => self.add(Feature::Quote, None),
                 Inline::Marked(m) => {
                     self.add(Feature::Mark(m.mark), None);
-                    self.options(&m.options);
+                    // A highlight's colour reaches every engine.
+                    let painted = m.mark == Mark::Highlight;
+                    self.settings_but(On::Mark, &m.options, |o| {
+                        painted && o.name == "צבע" && matches!(o.value, Value::Colour(_))
+                    });
                     self.inlines(&m.body);
                 }
                 Inline::Note(n) => {
@@ -570,7 +606,10 @@ impl Walk<'_> {
                         },
                         None,
                     );
-                    self.options(&n.options);
+                    // The quotation is what heads a critical note.
+                    self.settings_but(On::Note, &n.options, |o| {
+                        o.name == "ציטוט" && matches!(o.value, Value::Str(_))
+                    });
                     self.notes += 1;
                     self.flow(&n.body);
                     self.notes -= 1;
@@ -579,7 +618,7 @@ impl Walk<'_> {
                 Inline::Reference(r) => self.add(Feature::Reference, Some(r.name.clone())),
                 Inline::Image(i) => {
                     self.add(Feature::Image, Some(i.asset.clone()));
-                    self.options(&i.options);
+                    self.settings_but(On::Image, &i.options, image_setting);
                 }
                 Inline::Foreign(f) => {
                     if f.engine == Engine::Latex {
@@ -595,7 +634,13 @@ impl Walk<'_> {
                     for feature in call_features(c, self.own, positional, named) {
                         self.add(feature, Some(format!("#{}", c.command.name())));
                     }
+                    let settings = matches!(&c.command, super::Command::Vocab(name)
+                        if super::heading::is_settings(name) && !self.own.contains_key(*name));
                     if let Some(args) = &c.args {
+                        if settings {
+                            self.settings_but(On::Heading, &args.named, super::heading::reads);
+                            continue;
+                        }
                         let values = args
                             .positional
                             .iter()
@@ -616,6 +661,19 @@ impl Walk<'_> {
         if let Some(shape) = arg_shape(value) {
             self.add(Feature::Argument(shape), Some(format!("#{command}")));
         }
+    }
+
+    /// The settings on one node, none of which a TeX engine reads.
+    fn settings(&mut self, on: On, options: &[super::Opt]) {
+        self.settings_but(on, options, |_| false);
+    }
+
+    /// The settings on one node, but for those every engine reads.
+    fn settings_but(&mut self, on: On, options: &[super::Opt], read: impl Fn(&super::Opt) -> bool) {
+        for opt in options.iter().filter(|o| !read(o)) {
+            self.add(Feature::Setting(on), Some(opt.name.clone()));
+        }
+        self.options(options);
     }
 
     fn options(&mut self, options: &[super::Opt]) {
@@ -647,6 +705,24 @@ pub fn channel_setting(opt: &super::Opt) -> Option<Feature> {
             .find(|o| **o == name)
             .map(|o| Feature::ChannelOption(o)),
     }
+}
+
+/// Whether every engine reads this setting of a picture: one of the look's
+/// knobs or the caption, with a value the TeX macros take.
+fn image_setting(opt: &super::Opt) -> bool {
+    static KNOBS: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
+    let knobs = KNOBS.get_or_init(|| {
+        let mut knobs = prelude_strings("_mk_knobs");
+        knobs.extend(prelude_strings("_mk_block_knobs"));
+        knobs.push("כיתוב".to_owned());
+        knobs
+    });
+    knobs.contains(&opt.name)
+        && !matches!(
+            opt.value,
+            Value::Int(_) | Value::Float(_) | Value::List(_) | Value::Map(_)
+        )
+        && arg_shape(&opt.value).is_none()
 }
 
 /// The settings a channel takes: the prelude's `_ch_own`, read off its source
@@ -763,6 +839,7 @@ impl std::fmt::Display for Feature {
             Feature::Anchor => write!(f, "anchor"),
             Feature::Reference => write!(f, "reference"),
             Feature::Image => write!(f, "image"),
+            Feature::Setting(on) => write!(f, "{} setting", on.name()),
             Feature::Foreign(e) => write!(f, "{} escape block", e.name()),
             Feature::Command(name) => write!(f, "#{name}"),
             Feature::Signature {

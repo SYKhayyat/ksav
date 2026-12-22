@@ -15,27 +15,34 @@ export async function run() {
   setLang("en");
   check("before any build, the chip is the engine's name", job.jobLabel("latex", null), "LuaLaTeX");
 
-  job.jobStarted("latex");
+  let answered = job.jobStarted("latex");
   check("a build under way says so", job.jobLabel("latex", job.jobState()), "LuaLaTeX · building…");
   check("…but not on another engine's chip", job.jobLabel("typst", job.jobState()), "Typst");
 
-  job.jobEnded("latex", answer({ report: [gap("refused"), gap("approximate")] }));
+  answered(answer({ report: [gap("refused"), gap("approximate")] }));
   check("a settled build counts its gaps", job.jobLabel("latex", job.jobState()), "LuaLaTeX · 2 gaps");
   check("…refused and approximate apart", [job.jobState().refused, job.jobState().approximate], [1, 1]);
 
-  job.jobEnded("latex", answer());
+  answered(answer());
   check("no gaps, just the engine", job.jobLabel("latex", job.jobState()), "LuaLaTeX");
 
-  job.jobEnded("latex", answer({ cancelled: true, ok: false }));
+  answered(answer({ cancelled: true, ok: false }));
   check("a cancelled build is not a failure", job.jobState().phase, "cancelled");
 
-  job.jobEnded("latex", answer({ ok: false, install: "latex" }));
+  answered(answer({ ok: false, install: "latex" }));
   check("no TeX: the chip says what is needed", job.jobLabel("latex", job.jobState()), "LuaLaTeX · needs TeX");
-  job.jobEnded("latex", answer({ ok: false, missing: ["reledmac"] }));
+  answered(answer({ ok: false, missing: ["reledmac"] }));
   check("…and so does a TeX that lacks packages", job.jobState().needsTex, true);
-  job.jobStarted("latex");
+  answered = job.jobStarted("latex");
   check("a new build forgets it until it answers", job.jobState().needsTex, false);
 
-  job.jobEnded("latex", null);
+  answered(null);
   check("no answer at all is a failure", job.jobLabel("latex", job.jobState()), "LuaLaTeX · failed");
+
+  const first = job.jobStarted("latex");
+  const second = job.jobStarted("latex");
+  first(answer({ cancelled: true, ok: false }));
+  check("a superseded build's late answer is dropped", job.jobState().phase, "building");
+  second(answer());
+  check("…and the newer one's is taken", job.jobState().phase, "done");
 }

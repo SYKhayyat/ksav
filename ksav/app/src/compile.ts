@@ -8,7 +8,7 @@
 
 import { analyze } from "./brackets";
 import { countCompile, exposeCounters } from "./counters";
-import { jobStarted, jobEnded } from "./enginejob";
+import { jobStarted } from "./enginejob";
 import { isPanelOpen } from "./panels";
 import * as commands from "./commands";
 import { troubleSaid } from "./diagnostics";
@@ -614,7 +614,7 @@ export async function buildForExport(
   const backend = runtime.backend;
   if (!backend) return null;
   const by = engine ?? docConfig().engine ?? "typst";
-  jobStarted(by);
+  const answered = jobStarted(by);
   try {
     const body = withPreamble(runtime.docText()).body;
     const res = await backend.build(
@@ -626,10 +626,10 @@ export async function buildForExport(
       },
       format,
     );
-    jobEnded(by, res);
+    answered(res);
     return res;
   } catch (e) {
-    jobEnded(by, null);
+    answered(null);
     const bad = troubleSaid(e, "compile");
     runtime.setStatus(`${t("networkError")} — ${bad.said}`, "err", bad.detail);
     return null;

@@ -26,9 +26,8 @@ const SRC = path.resolve(dirOf(import.meta.url), "..", "src");
 // What it catches is the failure mode that module actually has: two `replace`
 // decorations over overlapping ranges, which CodeMirror rejects at the moment
 // the set is built ("Ran out of text content"). It shows up as a blank editor,
-// not as a wrong pixel, and it depends on where the caret is — `touchedAt`
-// suppresses ranges under the cursor, so a document can decorate cleanly at
-// every offset but one. Hence: every offset.
+// not as a wrong pixel, and a state at one caret position can still differ from
+// another, so the corpus is built at every offset. Hence: every offset.
 
 /** Documents that have historically been where decoration bugs live. */
 const DOCS = {
@@ -161,12 +160,12 @@ export async function run() {
     ok("prose: and the escaped character stays", hidden.every((h) => h === "\\"));
   }
 
-  // ---- moving the caret never leaves it buried -----------------------------
+  // ---- moving the caret reveals nothing (#253) -----------------------------
   //
   // Everything above builds a state at a position. A writer *moves* to one, and
-  // a move takes a different path through the field: the recompute is deferred
-  // so that holding an arrow key down through a sefer does not pay for a pass
-  // over the whole document per repeat.
+  // a move takes a different path through the field: prose mode is the writer,
+  // so nothing is ever revealed under the caret, and a moved state must draw
+  // exactly what a fresh state at that position draws — no more hidden, no less.
   //
   // What may not be deferred is the caret arriving inside markup that is
   // currently replaced. A replaced range has no DOM of its own, so a selection
@@ -174,11 +173,6 @@ export async function run() {
   // tree looking for it, which Firefox reports as `parents.pop() is undefined`,
   // once per keypress, from inside the library. Nothing threw, nothing turned
   // red, and the caret was inside text nobody could see.
-  //
-  // So: after a move, no range still hiding text may contain the caret unless a
-  // freshly computed state at that position hides it too. Subset rather than
-  // equality on purpose — revealing *more* than a fresh pass would is what the
-  // narrow uncover does for one frame, and it is not a defect.
   const hidingAt = (state, at) => {
     const found = [];
     const it = state.field(proseMode).deco.iter();
@@ -193,11 +187,7 @@ export async function run() {
   };
   // The caret is *walked* rather than placed, one position at a time, from a
   // single state — which is the arrangement the deferral creates and the only
-  // one in which this can go wrong. Placed fresh at a position, the caret is
-  // never inside hidden markup, because the state that computed the decorations
-  // already knew where it was; `touchedAt` uncovered the span on the way in. A
-  // pair of fresh states cannot see this bug at all, and the first version of
-  // this check was written that way and could not fail.
+  // one in which this can go wrong.
   let buried = null;
   let moves = 0;
   for (const [name, doc] of Object.entries(DOCS)) {
@@ -213,6 +203,14 @@ export async function run() {
   }
   check("prose: a caret walked into markup is never left buried inside it", buried, null);
   ok("prose: and it was walked over the whole corpus", moves > 400);
+  {
+    const doc = `ראש#הערה[ראה #הדגשה[שם] היטב] סוף.`;
+    const inside = doc.indexOf("#הדגשה") + 3;
+    let walked = EditorState.create({ doc, selection: { anchor: 0 }, extensions: [proseMode] });
+    walked = walked.update({ selection: { anchor: inside } }).state;
+    const fresh = EditorState.create({ doc, selection: { anchor: inside }, extensions: [proseMode] });
+    check("prose: nothing is revealed under the caret", hidingAt(walked, inside), hidingAt(fresh, inside));
+  }
 
   {
     // ---- a fill of your own means an ink of your own ----

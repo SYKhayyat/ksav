@@ -7,7 +7,7 @@
 
 import { EditorView, ViewPlugin, Decoration, ViewUpdate, WidgetType, keymap } from "@codemirror/view";
 import type { DecorationSet } from "@codemirror/view";
-import { Annotation, ChangeDesc, Facet, Prec, RangeSetBuilder, StateEffect, StateField, type RangeSet } from "@codemirror/state";
+import { Annotation, ChangeDesc, Prec, RangeSetBuilder, StateEffect, StateField, type RangeSet } from "@codemirror/state";
 import type { EditorState, EditorSelection, TransactionSpec } from "@codemirror/state";
 import type { Command } from "@codemirror/view";
 import { foldService, codeFolding } from "@codemirror/language";
@@ -251,12 +251,6 @@ class MarkWidget extends WidgetType {
   }
 }
 
-/**
- * A box in writer mode (`decisions/2026-11-23-frontends-are-views-in-boxes.md`):
- * prose decorations with nothing ever revealed, and the hidden markup atomic.
- */
-export const writerFacet = Facet.define<boolean, boolean>({ combine: (v) => v.some(Boolean) });
-
 /** Replaced spans of a prose drawing, which the caret steps over whole. */
 const ATOMIC = new WeakMap<DecorationSet, RangeSet<Decoration>>();
 export function atomicOf(deco: DecorationSet): RangeSet<Decoration> {
@@ -291,7 +285,7 @@ export const writerAtomic = EditorView.atomicRanges.of((v) => {
 export function lineBelowLastBlock(state: EditorState): TransactionSpec | null {
   const end = state.doc.length;
   const { main } = state.selection;
-  if (!main.empty || main.head !== end || !state.facet(writerFacet) || narrowedTo(state)) return null;
+  if (!main.empty || main.head !== end || !state.field(proseMode, false) || narrowedTo(state)) return null;
   let block = false;
   state.field(proseMode, false)?.deco.between(end, end, (from, to, deco) => {
     if (from < to && to === end && deco.spec.block) block = true;
@@ -312,7 +306,7 @@ export const selectBlockAbove: Command = (view) => {
   const end = state.doc.length;
   const { main } = state.selection;
   if (!main.empty || main.head !== end || !end || state.doc.lineAt(end).from !== end) return false;
-  if (!state.facet(writerFacet) || narrowedTo(state)) return false;
+  if (!state.field(proseMode, false) || narrowedTo(state)) return false;
   let found: { anchor: number; head: number } | null = null;
   state.field(proseMode, false)?.deco.between(end - 1, end - 1, (from, to, deco) => {
     if (from < to && to === end - 1 && deco.spec.block) found = { anchor: from, head: to };
@@ -694,16 +688,16 @@ class TableWidget extends WidgetType {
     d.innerHTML = this.html;
     return d;
   }
-  // Let clicks through to the editor so the cursor lands on the table and the
-  // raw markup reveals for editing (same touch-to-reveal as the rest of prose).
+  // Let clicks through to the editor so the cursor lands on the table.
   ignoreEvent() {
     return false;
   }
 }
 
 /** What prose mode holds in its StateField: the decorations, plus the spans
- *  whose visibility depends on the cursor — the second lets a pure selection
- *  move skip the whole recompute when nothing it could reveal actually flips. */
+ *  whose visibility depends on the cursor — the note being typed in (#479) —
+ *  which lets a pure selection move skip the whole recompute when nothing
+ *  actually flips. */
 interface ProseValue {
   deco: DecorationSet;
   touch: { from: number; to: number }[];
@@ -715,13 +709,13 @@ interface ProseValue {
    * can pass between one recompute and the next, and each of them can be a
    * no-flip step relative to the one before it while the journey as a whole
    * flips a span. Comparing against the transaction's start state would then
-   * miss the flip entirely and leave a command hidden under the cursor.
+   * miss the flip entirely.
    */
   at: EditorSelection;
   /**
-   * Whether a span's reveal has flipped since `at` and has not been drawn yet.
-   *
-   * Set by the field, cleared by the recompute, and acted on by `proseReveal`.
+   * Whether a span's visibility has flipped since `at` and has not been drawn
+   * yet. Set by the field, cleared by the recompute, and acted on by
+   * `proseReveal`.
    */
   stale: boolean;
   /** What the drawing was made from, for the next edit to draw only its own stretch (`redrawn`). */
@@ -731,7 +725,6 @@ interface ProseValue {
 /** What a whole drawing stands on. */
 interface Basis {
   scan: Scan;
-  writer: boolean;
   /** The bodies the box showed open. */
   shown: readonly Extent[];
   /** Where each numbered note begins, by series, in document order. */
@@ -790,8 +783,6 @@ interface Surroundings {
   whole: boolean;
   /** How many notes of each series stand before the stretch. */
   before: Record<string, number>;
-  /** Whether the caret is on a span, in a drawing that reveals what it touches. */
-  touchedAt: (from: number, to: number) => boolean;
   /** Whether the box shows a note's body, and so draws it open. */
   opened: (from: number, to: number) => boolean;
   /** Whether this note is being typed in, and so is left as written. */
@@ -824,7 +815,7 @@ const isDeferred = (n: Node) => DEFER_REF_NAMES.has(n.name) || DEFER_BODY_NAMES.
  * wherever in the file the other is.
  */
 function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surroundings): Drawn | null {
-  const { touchedAt, opened } = around;
+  const { opened } = around;
   const text = doc.text;
   const ranges: Drawing[] = [];
   const allCmds = w.nodes;
@@ -895,7 +886,6 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
       text.slice(startLine.from, cmdStart).trim() === "" &&
       text.slice(closeParen + 1, endLine.to).trim() === "";
     if (!clean) continue;
-    if (touchedAt(startLine.from, endLine.to)) continue; // editing: show raw
     const html = tableHtml(parseTable(doc, n));
     ranges.push({
       from: startLine.from,
@@ -910,7 +900,6 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
   const insideTable = (pos: number) => tableMask[pos - base] === 1;
 
   for (const c of comments) {
-    if (touchedAt(c.from, c.to)) continue;
     if (insideFootnote(c.from) || insideTable(c.from)) continue; // covered by another widget
     // Every comment is hidden, multi-line ones included.
     //
@@ -938,7 +927,6 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
     if (insideFootnote(cmdStart) || insideTable(cmdStart)) continue; // covered by another widget
     const openParen = n.args.from - 1;
     const closeParen = n.args.to;
-    if (touchedAt(cmdStart, closeParen + 1)) continue;
     const ordered = n.listKind === "numbered" || n.listKind === "hebrew";
     ranges.push({ from: cmdStart, to: openParen + 1, deco: hide, side: -1 });
     ranges.push({ from: closeParen, to: closeParen + 1, deco: hide, side: 1 });
@@ -1022,14 +1010,12 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
     // ---- commands with no body: shown as the thing they produce ----
     const block = SELF_CLOSING[s.name];
     if (block && s.bodies.length === 0) {
-      if (!touchedAt(s.from, s.to)) {
-        ranges.push({
-          from: s.from,
-          to: s.to,
-          deco: Decoration.replace({ widget: new MarkWidget(block.cls, block.text) }),
-          side: 0,
-        });
-      }
+      ranges.push({
+        from: s.from,
+        to: s.to,
+        deco: Decoration.replace({ widget: new MarkWidget(block.cls, block.text) }),
+        side: 0,
+      });
       continue;
     }
 
@@ -1044,17 +1030,15 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
         const k = (layout != null ? NOTE_KINDS[layout] : null) ?? NOTE_KINDS["הערה"];
         const label = noteLabel(k.scheme, numbered(k.family, s.from));
         deferLabels.set(name, label);
-        if (!touchedAt(s.from, s.to)) {
-          const body = deferBodies.get(name);
-          ranges.push({
-            from: s.from,
-            to: s.to,
-            deco: Decoration.replace({
-              widget: body == null ? new FootnoteWidget(label, "?") : new FootnoteWidget(label, body, plainTextApart),
-            }),
-            side: 0,
-          });
-        }
+        const body = deferBodies.get(name);
+        ranges.push({
+          from: s.from,
+          to: s.to,
+          deco: Decoration.replace({
+            widget: body == null ? new FootnoteWidget(label, "?") : new FootnoteWidget(label, body, plainTextApart),
+          }),
+          side: 0,
+        });
       }
       continue;
     }
@@ -1065,7 +1049,7 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
     const body = s.bodies[0];
     if (kind && body) {
       const n = numbered(kind.family, s.from);
-      if (!touchedAt(s.from, s.to) && !opened(s.from, s.to) && !around.typing(s.from, s.to)) {
+      if (!opened(s.from, s.to) && !around.typing(s.from, s.to)) {
         ranges.push({
           from: s.from,
           to: s.to,
@@ -1083,7 +1067,7 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
     // A formula carries its source in a string argument and has no body. In
     // prose mode it is the formula, not its command name and quotes (#406).
     if (!body) {
-      if (!s.args || touchedAt(s.from, s.to)) continue;
+      if (!s.args) continue;
       const a = s.args;
       const quoted = text[a.from] === '"' && text[a.to - 1] === '"';
       const openTo = quoted ? a.from + 1 : a.from;
@@ -1095,9 +1079,6 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
       }
       continue;
     }
-
-    // Reveal raw markup if Alt is held, or the cursor/selection touches it.
-    if (touchedAt(s.from, s.to)) continue;
 
     // hide "#name(args)[" and the matching "]" — the argument group included, or
     // a coloured run would still read as `#צבע(rgb("#b91c1c"))` on the page.
@@ -1138,7 +1119,6 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
   // would make it look filed when it is lost.
   for (const d of deferDefs) {
     if (insideFootnote(d.s.from) || insideTable(d.s.from)) continue;
-    if (touchedAt(d.s.from, d.body.to + 1)) continue;
     ranges.push({
       from: d.s.from,
       to: d.body.from,
@@ -1246,20 +1226,11 @@ export function wholeDrawCount(): number {
 
 function proseDecorations(state: EditorState): ProseValue {
   WHOLE_DRAWS += 1;
-  // The writer never shows markup — not under the caret, not with Alt held:
-  // its scaffolding is atomic (`writerAtomic`), so there is nowhere for a
-  // revealed command to be edited from in the first place.
-  const writer = state.facet(writerFacet);
+  // The drawing never shows markup under the caret: prose mode is the writer,
+  // whose scaffolding is atomic (`writerAtomic`). The only spans a cursor move
+  // can change are those of a note being typed in (#479).
   const sel = state.selection;
   const touch: { from: number; to: number }[] = [];
-  const touchedAt = (from: number, to: number) => {
-    // Every span asked about here is one a cursor move could reveal or hide;
-    // recording them lets the field decide, on the next selection change,
-    // whether a recompute is even necessary.
-    if (writer) return false;
-    touch.push({ from, to });
-    return sel.ranges.some((r) => r.from <= to && r.to >= from);
-  };
   // A box that shows notes shows their *bodies*: collapsing one to its chip
   // there would leave a header over a "2" and nothing to read or type into.
   const narrowed = narrowedTo(state);
@@ -1267,12 +1238,12 @@ function proseDecorations(state: EditorState): ProseValue {
   const doc = scan(docTextOf(state.doc));
   const whole = { from: 0, to: doc.text.length, nodes: doc.nodes, comments: doc.comments };
   const inOpenNote = inOpenNoteOf(narrowed);
-  const drawn = drawStretch(state, doc, whole, { whole: true, before: {}, touchedAt, opened, inOpenNote, typing: noteBeingTyped(state, touch) })!;
+  const drawn = drawStretch(state, doc, whole, { whole: true, before: {}, opened, inOpenNote, typing: noteBeingTyped(state, touch) })!;
   const deco = Decoration.set(
     inSight(drawn.ranges, narrowed).map((r) => r.deco.range(r.from, r.to)),
     true,
   );
-  return { deco, touch, at: sel, stale: false, basis: { scan: doc, writer, shown: shownIn(narrowed), counted: drawn.counted } };
+  return { deco, touch, at: sel, stale: false, basis: { scan: doc, shown: shownIn(narrowed), counted: drawn.counted } };
 }
 
 /**
@@ -1290,7 +1261,6 @@ function proseDecorations(state: EditorState): ProseValue {
  * outside that stretch, and the caller draws the document:
  *
  *  - the scan was not made from the scan this drawing was made from;
- *  - the drawing reveals what the caret touches (only the writer's does not);
  *  - a deferred note is in the stretch, before or after;
  *  - the notes in the stretch are not as many as they were, series by series,
  *    so every chip after them has another number;
@@ -1298,7 +1268,6 @@ function proseDecorations(state: EditorState): ProseValue {
  */
 function redrawn(prev: ProseValue, state: EditorState): ProseValue | null {
   const was = prev.basis;
-  if (!was.writer || !state.facet(writerFacet)) return null;
   const doc = scan(docTextOf(state.doc));
   const edit = editBetween(was.scan, doc);
   if (!edit) return null;
@@ -1326,7 +1295,6 @@ function redrawn(prev: ProseValue, state: EditorState): ProseValue | null {
   const drawn = drawStretch(state, doc, stretch, {
     whole: false,
     before,
-    touchedAt: () => false,
     opened: (from, to) => showsWithin(narrowed, from, to),
     inOpenNote: inOpenNoteOf(narrowed),
     typing: noteBeingTyped(state, touch),
@@ -1367,7 +1335,7 @@ function redrawn(prev: ProseValue, state: EditorState): ProseValue | null {
     add: inSight(drawn.ranges, narrowed).map((r) => r.deco.range(r.from, r.to)),
     sort: true,
   });
-  return { deco, touch, at: state.selection, stale: false, basis: { scan: doc, writer: true, shown, counted } };
+  return { deco, touch, at: state.selection, stale: false, basis: { scan: doc, shown, counted } };
 }
 
 // ---- folding (org-mode style: headings + lists + any multi-line command) ----
@@ -1701,42 +1669,42 @@ export const ksavFolding = codeFolding({
 });
 
 /**
- * *Draw the reveal now* — the deferred half of a cursor move.
+ * *Draw the deferred recompute now* — the half of a cursor move that may wait.
  *
  * Dispatched by `proseReveal`, never by anything else. A `StateField` may not
- * hold a timer, so the field records that a reveal is owed (`stale`) and this
+ * hold a timer, so the field records that a drawing is owed (`stale`) and this
  * effect is how the answer comes back.
  */
 const drawProseReveal = StateEffect.define<null>();
 
 /**
- * How long the caret must stop for before the reveal is drawn.
+ * How long the caret must stop for before the deferred drawing is made.
  *
  * A recompute is a pass over the whole document — it builds a coverage mask per
  * predicate and walks every command — so it costs in proportion to the sefer:
  * **5.5 ms** on a 52 KB document and **17.3 ms** on a 520 KB one, measured. One
  * of those per arrow key is a frame per keystroke, and holding the key down at
- * the usual repeat rate spends more than half the main thread redrawing a
- * highlight nobody is looking at yet, because the caret is still moving.
+ * the usual repeat rate spends more than half the main thread redrawing
+ * something nobody is looking at yet, because the caret is still moving.
  *
- * So the first move after a pause draws immediately — a single arrow key must
- * reveal the command it lands on with no lag anybody can feel — and moves that
+ * So the first move after a pause draws immediately — the note being typed in
+ * must close behind the caret with no lag anybody can feel — and moves that
  * arrive while the caret is still travelling only push this timer along. A held
  * key now costs one recompute when it is released instead of thirty a second.
  */
 const REVEAL_QUIET_MS = 90;
 
 /**
- * Draw the reveal the field has decided is owed, once the caret settles.
+ * Draw what the field has decided is owed, once the caret settles.
  *
  * The timing lives here rather than in the field because a field is a pure
  * function of transactions and cannot own a clock. What it *can* do is say that
  * the drawing on screen no longer matches where the cursor is, which is `stale`.
  *
- * Both edges are deliberate. Without the leading edge, every reveal would lag by
- * `REVEAL_QUIET_MS` and the feature would feel broken on a single keypress;
- * without the trailing edge, a held arrow key would recompute on every repeat,
- * which is the cost this exists to avoid. Between them, the only case that pays
+ * Both edges are deliberate. Without the leading edge, the deferred drawing
+ * would lag by `REVEAL_QUIET_MS` and feel broken on a single keypress; without
+ * the trailing edge, a held arrow key would recompute on every repeat, which is
+ * the cost this exists to avoid. Between them, the only case that pays
  * repeatedly is a caret that moves continuously for a long time — and that one
  * pays once, at the end, when the writer stops to read.
  */
@@ -1747,7 +1715,7 @@ export const proseReveal = ViewPlugin.fromClass(
     constructor(private view: EditorView) {}
     update(u: ViewUpdate) {
       if (!u.state.field(proseMode, false)?.stale) return;
-      // Quiet until now: draw on the next frame, so a single keypress reveals
+      // Quiet until now: draw on the next frame, so a single keypress settles
       // immediately. Mid-flight: only push the trailing timer along.
       if (this.timer === undefined && !this.frame) {
         this.frame = requestAnimationFrame(() => {
@@ -1800,7 +1768,7 @@ const typingHere = StateField.define<boolean>({
  */
 function noteBeingTyped(state: EditorState, touch: { from: number; to: number }[]) {
   const head = state.selection.main.head;
-  const on = state.facet(writerFacet) && state.field(typingHere, false) === true;
+  const on = state.field(typingHere, false) === true;
   return (from: number, to: number) => {
     if (!on || head <= from || head >= to) return false;
     touch.push({ from: from + 1, to: to - 1 });
@@ -1810,9 +1778,9 @@ function noteBeingTyped(state: EditorState, touch: { from: number; to: number }[
 
 // Prose mode is a StateField (not a ViewPlugin) because it emits block widgets
 // (rendered tables) and line-break-spanning replaces, which CodeMirror only
-// permits from a field. It recomputes on edits, on the reveal-all (Alt) toggle,
-// and — once the caret settles — on a cursor move; it doesn't depend on the
-// viewport. See `proseReveal` for why a cursor move is the one that waits.
+// permits from a field. It recomputes on edits, on narrowing, and — once the
+// caret settles — when the caret leaves a note being typed in; it doesn't depend
+// on the viewport. See `proseReveal` for why that change waits.
 export const proseMode = StateField.define<ProseValue>({
   create: (state) => proseDecorations(state),
   update(prev, tr) {
@@ -1827,25 +1795,21 @@ export const proseMode = StateField.define<ProseValue>({
       if (shown !== prev.basis.shown && !sameOutside(prev.basis.shown, shown, 0, 0, 0)) return proseDecorations(tr.state);
     }
     if (tr.selection) {
-      // A cursor move only changes the view if it reveals or hides a span. If no
-      // reveal-sensitive span's overlap with the selection actually flipped, the
-      // current decorations still hold — which is what keeps arrow-keying (and
-      // holding a key down) through a long document from paying for a full
-      // recompute on every event. This was the second, cheaper half of the
-      // quadratic-latency fix.
+      // A cursor move only changes the view if it enters or leaves a span whose
+      // visibility depends on the cursor — the note being typed in (#479). If no
+      // such span's overlap with the selection actually flipped, the current
+      // decorations still hold, so arrow-keying through a long document pays
+      // nothing for a recompute on every event.
       //
       // Compared against `prev.at` — the selection the decorations were computed
-      // for — and **not** `tr.startState.selection`. They were the same thing
-      // while every flip recomputed at once. They are not any more: `proseReveal`
-      // defers the recompute, so several moves can pass in between, and a
-      // sequence of steps that each fail to flip against their immediate
-      // predecessor can still have flipped against the last drawing. Comparing
-      // against the previous transaction would lose the flip and leave a command
-      // hidden underneath the cursor.
+      // for — and **not** `tr.startState.selection`: `proseReveal` defers the
+      // recompute, so several moves can pass between one recompute and the next,
+      // and a sequence of steps that each fail to flip against their immediate
+      // predecessor can still have flipped against the last drawing.
       const after = tr.state.selection;
       // The two directions are not the same, and only one of them may wait.
       //
-      // **Entering** a span is the caret moving *into* markup that is currently
+      // **Entering** a span is the caret moving *into* a span that is currently
       // replaced — hidden text with no DOM of its own. A selection there has
       // nowhere to be, and CodeMirror's tile walker runs off the end of the tree
       // trying to place it. Firefox logs a `parents.pop() is undefined` per
@@ -1853,11 +1817,9 @@ export const proseMode = StateField.define<ProseValue>({
       // So entering redraws in this transaction, before the selection is
       // applied to a DOM that has no room for it.
       //
-      // **Leaving** is the markup closing up behind the caret. Nothing depends
-      // on it having happened yet — the caret is somewhere that exists — so that
-      // is the half that waits for the writer to stop moving, which is where the
-      // saving lives: a held arrow key runs through prose, and prose is mostly
-      // not commands.
+      // **Leaving** is that span closing up behind the caret. Nothing depends on
+      // it having happened yet — the caret is somewhere that exists — so that is
+      // the half that waits for the writer to stop moving.
       const entered: { from: number; to: number }[] = [];
       let leaves = false;
       for (const s of prev.touch) {
@@ -1868,12 +1830,9 @@ export const proseMode = StateField.define<ProseValue>({
         else leaves = true;
       }
       // Entering is answered here, and answered *narrowly*: every decoration
-      // touching the entered span is dropped, which is what uncovering markup
-      // looks like, and costs a range-set update over that span rather than a
-      // pass over the sefer. The exact drawing — which marks the uncovered text
-      // should carry, whether a widget belongs beside it — arrives a frame later
-      // with the deferred recompute, and until then the writer is looking at
-      // their own source, which is the thing they moved the caret there to see.
+      // touching the entered span is dropped, and costs a range-set update over
+      // that span rather than a pass over the sefer. The exact drawing arrives a
+      // frame later with the deferred recompute.
       //
       // `at` deliberately does not move. These are not the decorations a full
       // pass would produce, so the next flip must still be measured against the

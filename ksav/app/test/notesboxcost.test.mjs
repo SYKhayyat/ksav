@@ -64,7 +64,7 @@ import { check, ok } from "./harness.mjs";
 import { atMost, counting, meter, quickest, withinScans } from "./costs.mjs";
 import { soup, stream } from "./soup.mjs";
 import { EditorState, Text } from "@codemirror/state";
-import { proseMode, writerFacet } from "../.tmp-test/ksav-lang.mjs";
+import { proseMode } from "../.tmp-test/ksav-lang.mjs";
 import {
   hiding,
   leaderCaret,
@@ -166,7 +166,7 @@ function innerRows(list) {
 
 /** A box of notes over `doc`, in the writer's drawing, as the window makes one. */
 function notesBox(doc, scope) {
-  return EditorState.create({ doc, extensions: [writerFacet.of(true), narrowing, proseMode] }).update({
+  return EditorState.create({ doc, extensions: [narrowing, proseMode] }).update({
     effects: setNarrow.of({ notes: scope }),
   }).state;
 }
@@ -253,7 +253,7 @@ export async function run() {
       return out;
     };
     const typed = (state) => state.update({ changes: { from: 0, to: 1, insert: "פ" } }).state;
-    const plain = typed(EditorState.create({ doc: LIST, extensions: [writerFacet.of(true), narrowing, proseMode] }));
+    const plain = typed(EditorState.create({ doc: LIST, extensions: [narrowing, proseMode] }));
     check("the body's box draws every note as a chip", chips(plain), ["#הערה[ראשונה]", "#הערה[שנייה]"]);
     check("a box of the notes draws none of them as one", chips(typed(notesBox(LIST, { part: "notes" }))), []);
   }
@@ -282,7 +282,7 @@ export async function run() {
         ...(inner ? [["the notes on notes", { part: "notes", depth: 2 }, null], ["the notes on the caret's note", { part: "notes", under: "caret" }, inner.bodyFrom + 1]] : []),
       ];
       if (name === "notes of every kind") check("it has every box to ask", boxes.length, 4);
-      const body = EditorState.create({ doc, extensions: [writerFacet.of(true), narrowing, proseMode] });
+      const body = EditorState.create({ doc, extensions: [narrowing, proseMode] });
       const there = body.field(proseMode).deco.size;
       for (const [box, scope, caret] of boxes) {
         let list = notesBox(doc, scope);
@@ -686,7 +686,7 @@ export async function run() {
     /** Keystrokes in the body's box, each put into the list by `mirror`; the copies of the document they take. */
     const typed = (mirror) => {
       clearScanCache();
-      let body = EditorState.create({ doc: SEFER_810, extensions: [writerFacet.of(true), narrowing, proseMode] });
+      let body = EditorState.create({ doc: SEFER_810, extensions: [narrowing, proseMode] });
       let list = notesBox(SEFER_810, scope);
       const m = meter();
       try {

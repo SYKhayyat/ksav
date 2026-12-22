@@ -8,7 +8,7 @@
 // CodeMirror state.
 
 import { check, ok, notOk } from "./harness.mjs";
-import { proseMode, writerFacet, atomicOf, lineBelowLastBlock, selectBlockAbove, forwardedEdit } from "../.tmp-test/ksav-lang.mjs";
+import { proseMode, atomicOf, lineBelowLastBlock, selectBlockAbove, forwardedEdit } from "../.tmp-test/ksav-lang.mjs";
 import * as panes from "../.tmp-test/panes.mjs";
 import * as modeline from "../.tmp-test/modeline.mjs";
 import { EditorState } from "@codemirror/state";
@@ -25,7 +25,7 @@ function hidden(state) {
 export async function run() {
   // A note typed by hand is left as written until the caret leaves it (#479).
   {
-    const start = EditorState.create({ doc: "א #הערה", selection: { anchor: 7 }, extensions: [writerFacet.of(true), proseMode] });
+    const start = EditorState.create({ doc: "א #הערה", selection: { anchor: 7 }, extensions: [proseMode] });
     const by = (userEvent, ...more) => ({ changes: { from: 7, insert: "[]" }, selection: { anchor: 8 }, userEvent, annotations: more });
     const made = start.update(by("input.type")).state;
     check("brackets typed after a note's name leave the caret in them", hidden(made), []);
@@ -43,11 +43,23 @@ export async function run() {
   const open = doc.indexOf("#");
   const inName = open + 2;
 
-  const prose = EditorState.create({ doc, selection: { anchor: inName }, extensions: [proseMode] });
-  const writer = EditorState.create({ doc, selection: { anchor: inName }, extensions: [writerFacet.of(true), proseMode] });
+  const writer = EditorState.create({ doc, selection: { anchor: inName }, extensions: [proseMode] });
 
-  notOk("prose mode reveals the command the caret stands in", hidden(prose).some(([f, t]) => f <= inName && inName <= t));
-  ok("the writer hides it with the caret inside", hidden(writer).some(([f, t]) => f <= open && inName < t), hidden(writer));
+  ok("the writer hides the command with the caret inside", hidden(writer).some(([f, t]) => f <= open && inName < t), hidden(writer));
+
+  // #253: prose mode is the writer, and nothing is revealed under the caret.
+  // Walking the caret over the markup records no reveal span and owes no
+  // deferred drawing; only the note being typed in (#479) puts a span in touch.
+  {
+    let walked = EditorState.create({ doc, selection: { anchor: 0 }, extensions: [proseMode] });
+    for (const pos of [open, inName, doc.indexOf("]"), doc.length]) {
+      walked = walked.update({ selection: { anchor: pos } }).state;
+    }
+    check("a caret walked over markup records no reveal span", walked.field(proseMode).touch, []);
+    notOk("…and owes no deferred drawing", walked.field(proseMode).stale);
+    ok("…while the command stays hidden with the caret inside it",
+      hidden(walked.update({ selection: { anchor: inName } }).state).some(([f, t]) => f <= open && inName < t));
+  }
 
   const body = doc.indexOf("חשוב");
   notOk("…and the body of the formatting command is text, not scaffolding",
@@ -60,14 +72,13 @@ export async function run() {
   // above it, and the next words were typed there.
   const table = "פתיחה\n\n#טבלה(columns: 2,\n  [א], [ב],\n)";
   const at = (text, anchor, ...ext) => EditorState.create({ doc: text, selection: { anchor }, extensions: [...ext, proseMode] });
-  const below = lineBelowLastBlock(at(table, table.length, writerFacet.of(true)));
+  const below = lineBelowLastBlock(at(table, table.length));
   ok("the caret after a final table is given a line below it", !!below);
-  const opened = at(table, table.length, writerFacet.of(true)).update(below ?? {}).state;
+  const opened = at(table, table.length).update(below ?? {}).state;
   check("…a new last line, with the caret on it", [opened.doc.toString(), opened.selection.main.head], [table + "\n", table.length + 1]);
   check("…and only one", lineBelowLastBlock(opened), null);
-  check("a caret above the table asks for nothing", lineBelowLastBlock(at(table, 2, writerFacet.of(true))), null);
-  check("text at the end asks for nothing", lineBelowLastBlock(at("פתיחה", 5, writerFacet.of(true))), null);
-  check("prose mode shows the table's source there instead", lineBelowLastBlock(at(table, table.length)), null);
+  check("a caret above the table asks for nothing", lineBelowLastBlock(at(table, 2)), null);
+  check("text at the end asks for nothing", lineBelowLastBlock(at("פתיחה", 5)), null);
 
   // Backspace from that line: deleting it would only be undone, so the table
   // above is selected, and the next press takes it.
@@ -76,7 +87,7 @@ export async function run() {
   ok("Backspace on the line below a final table is taken", selectBlockAbove(view));
   check("…and selects the table, changing nothing", [shown.doc.toString(), shown.selection.main.from, shown.selection.main.to], [table + "\n", table.indexOf("#"), table.length]);
   check("…so the next press is an ordinary one", selectBlockAbove(view), false);
-  shown = at("פתיחה\n", 6, writerFacet.of(true));
+  shown = at("פתיחה\n", 6);
   check("below plain text Backspace is left alone", selectBlockAbove(view), false);
 
   // The box: a writer over the body is drawn by the source editor; a writer

@@ -36,7 +36,7 @@ fn the_engines_rules_are_the_apps() {
 }
 
 /// The engine's rows.
-fn rows(doc: &Doc) -> Vec<Value> {
+fn rows(doc: &mut Doc) -> Vec<Value> {
     doc.answer(None)["notes"].as_array().expect("notes").clone()
 }
 
@@ -53,7 +53,7 @@ fn check(what: &str, build: impl Fn(&str, &Rules) -> Doc) {
         let id = d["id"].as_str().expect("id");
         let text = d["text"].as_str().expect("text");
         let want = d["notes"].as_array().expect("notes");
-        let got = rows(&build(text, &rules));
+        let got = rows(&mut build(text, &rules));
         if &got != want {
             bad.push(format!(
                 "{id}\n  notes.ts:  {}\n  engine:    {}",
@@ -98,6 +98,93 @@ fn an_edited_document_is_indexed_as_if_it_were_new() {
     });
 }
 
+/// The index an edit leaves behind is the index a new document gives, after
+/// many edits in a row — the property the incremental answer is spliced for
+/// (#320). Every document in the corpus is edited at random, each edit
+/// answered from the cache the one before it left, and the result compared
+/// with a document built from the edited text.
+#[test]
+fn the_index_after_edits_is_the_index_of_a_new_document() {
+    let (rules, docs) = fixture();
+    const PIECES: &[&str] = &[
+        "א",
+        " ",
+        "\n",
+        "\n\n",
+        "[",
+        "]",
+        "(",
+        ")",
+        "#",
+        "#הערה[",
+        "#הערה[ב]",
+        "]",
+        "#הערה_בשם[\"ג\"]",
+        "#גוף_הערה(\"ג\")[",
+        "טקסט",
+        "#הדגשה[",
+        "//",
+        "`",
+    ];
+    let mut seed: u64 = 0x5eed_2345;
+    let mut next = || {
+        seed = seed
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (seed >> 33) as usize
+    };
+    // UTF-16 offset to a byte offset in `text`.
+    let byte_of = |text: &str, at: usize| -> usize {
+        let mut seen = 0;
+        for (i, ch) in text.char_indices() {
+            if seen == at {
+                return i;
+            }
+            seen += ch.len_utf16();
+            if seen > at {
+                return i;
+            }
+        }
+        text.len()
+    };
+    let mut bad = Vec::new();
+    for d in &docs {
+        let id = d["id"].as_str().expect("id");
+        let mut text = d["text"].as_str().expect("text").to_owned();
+        let mut doc = Doc::new(&text, rules.clone());
+        doc.answer(None);
+        for step in 0..4 {
+            let at = next() % (text.encode_utf16().count() + 1);
+            let cut = (next() % 6).min(text.encode_utf16().count() - at);
+            let insert = if next() % 4 == 0 {
+                ""
+            } else {
+                PIECES[next() % PIECES.len()]
+            };
+            let (from, to) = (byte_of(&text, at), byte_of(&text, at + cut));
+            text.replace_range(from..to, insert);
+            doc.edit(at, at + cut, insert).expect("the edit applies");
+            let got = rows(&mut doc);
+            let want = rows(&mut Doc::new(&text, rules.clone()));
+            if got != want {
+                bad.push(format!(
+                    "{id} step {step} at {at} (cut {cut}, insert {insert:?})\n  text: {text:?}\n  got:  {}\n  want: {}",
+                    serde_json::to_string(&got).unwrap(),
+                    serde_json::to_string(&want).unwrap()
+                ));
+                break;
+            }
+        }
+    }
+    assert!(
+        bad.is_empty(),
+        "{} of {} documents disagree after a run of edits:\n{}",
+        bad.len(),
+        docs.len(),
+        bad.iter().take(25).cloned().collect::<Vec<_>>().join("\n")
+    );
+}
+
 /// What the `notes` service costs at the size of a real sefer — #238's step 0,
 /// for a quiet machine only:
 ///
@@ -127,7 +214,7 @@ fn what_a_keystroke_costs_at_the_size_of_a_sefer() {
     let open = Instant::now();
     let mut doc = Doc::new(&text, rules.clone());
     let opened = open.elapsed();
-    let notes = rows(&doc).len();
+    let notes = rows(&mut doc).len();
     // Type into the middle of a paragraph: after the first space past the half.
     //
     // The half of this text is a byte offset, and the corpus is Hebrew, so it

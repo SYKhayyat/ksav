@@ -40,6 +40,7 @@ import { el } from "./dom";
 import { t, tf } from "./i18n";
 import { warnForeignCode } from "./codeNotice";
 import { ask, askText } from "./formmodal";
+import { troubleSaid } from "./diagnostics";
 import * as paneplaces from "./paneplaces";
 import { updateCounts } from "./wordcount";
 
@@ -83,7 +84,18 @@ let switchGeneration = 0;
 export async function openDoc(id: string, opts: { handedOver?: boolean } = {}) {
   const mine = ++switchGeneration;
   const stale = () => mine !== switchGeneration;
-  const next = await docs.getDoc(id);
+  let next: docs.KsavDoc | null;
+  try {
+    next = await docs.getDoc(id);
+  } catch (e) {
+    // A desktop document whose file cannot be read (deleted, unplugged, or the
+    // writer declined the native access dialog) says so instead of doing
+    // nothing at all when its row is clicked.
+    if (stale()) return;
+    const bad = troubleSaid(e, "general");
+    setStatus(`${t("openFailed")} — ${bad.said}`, "err", bad.detail);
+    return;
+  }
   if (!next || stale()) return;
   // Already on screen — and *fully* so. Both halves are checked because closing
   // a document moves the open set's focus before this runs, so the set can name

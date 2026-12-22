@@ -114,6 +114,9 @@ export async function openFile() {
     parsed.assets,
     parsed.customCommands,
     parsed.config ?? { dir: docs.inferredDir(parsed.body) },
+    // Desktop: the file just opened *is* the store (#309). The library gets a
+    // metadata record — the path and the title — not a second copy of the text.
+    { fileBacked: opened.binding.kind === "tauri" },
   );
   await docs.setFileName(doc.id, opened.binding.name);
   await files.rememberBinding(doc.id, opened.binding);
@@ -169,17 +172,36 @@ async function openBound(id: string, opened: { text: string; binding: files.File
   await takeLayoutBeside(id, opened.binding);
   const stored = await docs.getDoc(id);
   const onDisk = docs.parseDoc(opened.text, "");
-  if (stored && stored.body !== onDisk.body) {
+  // On the desktop the file is the store: there is no second copy to disagree
+  // with, and the copy just read is the document.
+  if (!stored || stored.fileBacked) {
+    await enterDoc(id);
+    return;
+  }
+  const sameAssets =
+    (stored.assets ?? []).length === onDisk.assets.length &&
+    (stored.assets ?? []).every(
+      (a, i) => a.name === onDisk.assets[i].name && a.kind === onDisk.assets[i].kind && a.data === onDisk.assets[i].data,
+    );
+  const sameContent =
+    stored.body === onDisk.body &&
+    sameAssets &&
+    (stored.customCommands ?? "") === (onDisk.customCommands ?? "") &&
+    JSON.stringify(ownPageSetup(stored.config ?? {})) ===
+      JSON.stringify(ownPageSetup(onDisk.config ?? {}));
+  if (!sameContent) {
     if (await ask(tf("fileChangedSinceOpen", opened.binding.name))) {
       // Take the file. The library entry keeps its identity, its history and its
       // binding — this is the same document, with what is actually on disk in it.
-      await docs.putDoc({
+      const merged = {
         ...stored,
         body: onDisk.body,
         assets: onDisk.assets,
         customCommands: onDisk.customCommands,
         ...(onDisk.config ? { config: onDisk.config } : {}),
-      });
+      };
+      if (opened.binding.kind === "tauri") await docs.adoptFileBacked(merged);
+      else await docs.putDoc(merged);
       await enterDoc(id);
       setStatus(t("loadedFromDisk"), "ok");
       return;
@@ -191,6 +213,9 @@ async function openBound(id: string, opened: { text: string; binding: files.File
     setStatus(t("keptEditorCopy"), "warn");
     return;
   }
+  // Same text on both sides, and the path is admitted: this document moves onto
+  // the file store from here (the one-time migration of a bound doc).
+  if (opened.binding.kind === "tauri") await docs.adoptFileBacked(stored);
   await enterDoc(id);
 }
 
@@ -208,8 +233,45 @@ export async function fileText(): Promise<string> {
  * tested. This is the shell's half — the dialogs, the conflict question and the
  * status line — and it deliberately does not re-derive the decision.
  */
+/**
+ * A manual Save of a desktop document whose file is its store (#309).
+ *
+ * The questions come first — may Ksav write here, and did somebody else change
+ * the file — because `fileText` flushes, and a flush that ran before the
+ * conflict question would overwrite the other copy before the writer answered.
+ * `force` is the writer's yes to the second question.
+ */
+async function saveBoundFile(doc: docs.KsavDoc, binding: files.FileBinding) {
+  await takeSnapshot(true);
+  if (!(await files.ensureWritable(binding, confirmWriteWords()))) {
+    setStatus(t("permissionDenied"), "warn");
+    await saveFileAs();
+    return;
+  }
+  if ((await watch.checkFile(doc.id, binding)) === "changed") {
+    if (!(await ask(tf("fileChangedOnDisk", binding.name)))) {
+      setStatus(t("saveCancelled"), "warn");
+      return;
+    }
+  }
+  if (!(await save.saveNow({ force: true }))) {
+    const failed = save.currentFailure();
+    if (failed) setStatus(failed, "err");
+    return;
+  }
+  await keepLayout(binding);
+  tellGirsaWhereItIs();
+  gitMayHaveChanged();
+  setStatus(tf("savedTo", binding.name), "ok");
+}
+
 export async function saveFile() {
   closeMenus();
+  const binding = runtime.currentBinding;
+  if (runtime.currentDoc?.fileBacked && binding?.kind === "tauri") {
+    await saveBoundFile(runtime.currentDoc, binding);
+    return;
+  }
   await takeSnapshot(true);
   const text = await fileText();
   const route = save.saveRoute(runtime.currentBinding, files.supportsRealFiles());
@@ -251,6 +313,11 @@ export async function saveFile() {
       await keepLayout(runtime.currentBinding);
       save.markFileSaved();
       await watch.markInSync(runtime.currentDoc.id, runtime.currentBinding);
+      // A desktop file written by hand is the document's store from now on: the
+      // legacy IndexedDB copy goes (one-time migration of a bound doc).
+      if (runtime.currentBinding.kind === "tauri") {
+        await docs.adoptFileBacked(runtime.currentDoc);
+      }
       tellGirsaWhereItIs();
       // The document on disk just moved out from under `git status`. Re-read
       // it, if anybody is looking.
@@ -542,6 +609,17 @@ function confirmWriteWords(): files.ConfirmWords {
   };
 }
 
+/**
+ * And the words for re-admitting a bound path this session so a file-backed
+ * document can be read: the same native yes, asked about reading and saving.
+ */
+files.onAskForAccess(() => ({
+  title: t("confirmAccessTitle"),
+  message: t("confirmAccessMessage"),
+  ok: t("confirmAccessOk"),
+  cancel: t("cancel"),
+}));
+
 export async function saveFileAs() {
   closeMenus();
   const text = await fileText();
@@ -561,6 +639,9 @@ export async function saveFileAs() {
   runtime.setCurrentBinding(binding);
   await docs.setFileName(runtime.currentDoc.id, binding.name);
   await files.rememberBinding(runtime.currentDoc.id, binding);
+  // A desktop path is the file store now; the copy in IndexedDB is dropped for
+  // the metadata record. `files.saveAs` already wrote the text to the new file.
+  if (binding.kind === "tauri") await docs.adoptFileBacked(runtime.currentDoc);
   await keepLayout(binding);
   save.markFileSaved();
   updateTitleBar();

@@ -28,7 +28,7 @@ import { DESTINATIONS } from "./channels";
 import { deferAll, inlineAll, sortDeferredBodies } from "./deferred-editor";
 import { scheduleCompile } from "./compile";
 import * as docs from "./docs";
-import { reportSaveFailure } from "./save";
+import { reportSaveFailure, scheduleSave } from "./save";
 import * as files from "./files";
 import { snapshotNote, editingModeNote, spellCoverageNote } from "./spellcheck";
 import * as update from "./update";
@@ -147,6 +147,9 @@ function clearPageField(key: Field): void {
   delete config[key];
   runtime.setCurrentDoc({ ...doc, config });
   void docs.rememberConfig(doc.id, config).catch(reportSaveFailure);
+  // A file-backed document's page setup lives in its file (docs.rememberConfig
+  // has nothing to store), so the save is what writes the change.
+  if (doc.fileBacked) scheduleSave();
 }
 
 /**

@@ -655,3 +655,51 @@ export async function ensureWritable(binding: FileBinding, words: ConfirmWords):
     return false;
   }
 }
+
+/**
+ * The wording of the native dialog that re-admits a path a desktop document was
+ * bound to in an earlier session. Set by `fileui.ts`, which is where the
+ * writer's language is known; this module has never held a word of either.
+ */
+let askForAccess: (() => ConfirmWords) | null = null;
+export function onAskForAccess(fn: () => ConfirmWords): void {
+  askForAccess = fn;
+}
+
+/**
+ * The native file store behind a file-backed document (#309), as `docs.ts` sees
+ * it. Installed here because this module owns bindings and the shell's file
+ * commands, and `docs.ts` cannot import it without a cycle.
+ */
+docs.useBoundFiles({
+  async isBound(id) {
+    const binding = await bindingFor(id);
+    return binding?.kind === "tauri";
+  },
+  async read(id, ask) {
+    const binding = await bindingFor(id);
+    if (!binding || binding.kind !== "tauri") return null;
+    // The shell's allow-list gates reads as well as writes, and it is
+    // per-process: a document opened from the library next session is not on it
+    // until the writer says yes to a native dialog (or re-opens the file).
+    if (!(await hasWritePermission(binding))) {
+      const words = ask ? askForAccess?.() : undefined;
+      if (!words || !(await ensureWritable(binding, words))) {
+        if (ask) throw new Error("NotAllowedError: no permission to read the bound file");
+        return null;
+      }
+    }
+    const text = await reread(binding);
+    if (text === null) throw new Error("NotFoundError: the bound file could not be read");
+    return text;
+  },
+  async write(id, text) {
+    const binding = await bindingFor(id);
+    if (!binding || binding.kind !== "tauri") return false;
+    return saveTo(binding, text);
+  },
+  async stamp(id) {
+    const binding = await bindingFor(id);
+    return binding ? fileStamp(binding) : null;
+  },
+});

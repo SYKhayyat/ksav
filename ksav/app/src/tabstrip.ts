@@ -332,7 +332,9 @@ export async function enterDoc(docId: string) {
       leavesNow[0].view.mode === "writer" &&
       (leavesNow[0].view.scope as { part?: string }).part === "body";
     if (plainBox && panestate.paneTree.kind === "leaf") {
-      const arriving = await docs.getDoc(docId);
+      // An unreadable bound file is reported by the `openDoc` below, which owns
+      // the sentence; this pre-check has nothing to add.
+      const arriving = await docs.getDoc(docId).catch(() => null);
       if (arriving) {
         const next = layouts.layoutOf(arriving);
         if (panes.leaves(next).length > 1) {

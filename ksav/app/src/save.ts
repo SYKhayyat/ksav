@@ -28,7 +28,7 @@ const SAVE_DEBOUNCE_MS = 600;
 
 let saveTimer: number | undefined;
 /** Resolves when no save is in flight — awaited before anything reads storage. */
-let savePending: Promise<void> = Promise.resolve();
+let savePending: Promise<boolean> = Promise.resolve(true);
 /** True while the editor holds text that has not reached durable storage. */
 let unsavedChanges = false;
 /**
@@ -164,13 +164,22 @@ export function scheduleSave() {
  * Serialised through `savePending` so two saves can never interleave, and so
  * callers that need the stored copy to be current (export, Save-to-file, opening
  * another document) can simply await it.
+ *
+ * On the desktop a bound document's **file** is its store (#309): `putDoc` writes
+ * the file and leaves only metadata in IndexedDB, so "saved" in the UI means the
+ * file on disk, not a browser database a thirty-second timer copies out later.
+ * The browser build keeps its IndexedDB record unchanged.
+ *
+ * `force` is a manual Save that has already asked the writer about a file that
+ * changed outside Ksav: an automatic save must stand down, but the writer has
+ * answered the question and the overwrite is theirs to choose.
  */
-export function saveNow(): Promise<void> {
+export function saveNow(opts: { force?: boolean } = {}): Promise<boolean> {
   clearTimeout(saveTimer);
   if (!runtime.currentDoc || runtime.switching) return savePending;
   savePending = savePending.then(async () => {
     const doc = runtime.currentDoc;
-    if (!doc || runtime.switching) return;
+    if (!doc || runtime.switching) return true;
     doc.body = runtime.view ? runtime.docText() : doc.body;
     // A document the writer never renamed takes its title from its own first
     // heading, so the library is readable either way.
@@ -186,19 +195,47 @@ export function saveNow(): Promise<void> {
       // this write actually carried. A keystroke after this point bumps it and
       // the flag stays set (#177).
       const gen = editGeneration;
+      if (doc.fileBacked) {
+        // `openDoc` recalls the binding a moment after the text is on screen;
+        // a save scheduled right then still knows which file the document is.
+        let binding = runtime.currentBinding;
+        if (!binding || binding.kind !== "tauri") binding = await files.bindingFor(doc.id);
+        if (!binding || !files.canWriteBack(binding)) {
+          reportSaveFailure(
+            new Error("NotAllowedError: this document is bound to a file that cannot be written"),
+          );
+          return false;
+        }
+        // A background write must never resolve a conflict: the file moved
+        // underneath, so stand down and leave it to the writer (the watcher's
+        // notice and the unsaved dot are both up).
+        if (!opts.force && (await watch.checkFile(doc.id, binding)) === "changed") return false;
+        await docs.putDoc(doc);
+        if (editGeneration === gen) {
+          unsavedChanges = false;
+          markFileSaved(doc.id);
+          updateTitleBar();
+        }
+        await watch.markInSync(doc.id, binding);
+        fileWritten();
+        clearSaveFailure();
+        return true;
+      }
       await docs.putDoc(doc);
       if (editGeneration === gen) unsavedChanges = false;
       clearSaveFailure();
+      return true;
     } catch (e) {
       reportSaveFailure(e);
+      return false;
     }
   });
   return savePending;
 }
 
 /** Everything that must be in the store before we read it back out. */
-export function flushSaves(): Promise<void> {
-  return saveNow();
+export async function flushSaves(): Promise<void> {
+  await saveNow();
 }
 
 /** The shell's title bar, refreshed when a document is auto-titled. */

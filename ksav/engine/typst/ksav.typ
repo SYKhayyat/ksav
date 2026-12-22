@@ -76,6 +76,10 @@
   // `start` is Typst's own name for it and always worked; there was no name for
   // it here, so a list could not begin at 0 without leaving the language.
   start: "התחלה",
+  // Per-level literal text around a heading or list item, and the step of its
+  // own counter (#69). `dir` is already כיוון — the same word for the same idea.
+  prefix: "קידומת", suffix: "סיומת", step: "צעדים",
+  template_in_toc: "בתוכן_תבנית",
   style: "סגנון", labels: "תוויות", layout: "פריסה", display: "תצוגה",
   // What a *generated* piece of a command says. A siman prints the word
   // `סימן` and an em dash that no writer typed, and both are its to change:
@@ -281,6 +285,11 @@
   "none": "ללא",
   geresh: "גרש",
   gershayim: "גרשיים",
+  // A per-level counter's direction (#69).
+  up: "עולה",
+  down: "יורד",
+  ascending: "עולה",
+  descending: "יורד",
 )
 
 /// One value, said in Hebrew whichever language it arrived in.
@@ -408,6 +417,10 @@
 /// `"ללא"` is the default and is what every document written before this got, so
 /// nothing already set repaginates.
 #let _hb_mode = state("ksav-gershayim", "ללא")
+// The document's own list numbering scheme, set by #מסמך from מספור_עברי. A
+// per-depth list counter (#69) has to know what `מספור: auto` means without
+// re-deriving it from the document config.
+#let _doc_enum_scheme = state("ksav-doc-enum", "1.")
 
 /// `numbering`, with the marks a Hebrew number carries.
 ///
@@ -430,6 +443,35 @@
   } else {
     _hb_marks(_hb_plain(nums.first()), mode)
   }
+}
+
+// How many counting symbols a numbering pattern carries. One means this level's
+// own counter (#69), several (`1.1.1`) the outline's hierarchical one, which is
+// what every document written before per-level templates asked for.
+#let _num_components(scheme) = {
+  if type(scheme) != str { return 0 }
+  let n = 0
+  for c in scheme.clusters() {
+    if c in ("1", "a", "A", "i", "I", "א", "*", "α", "Α", "一", "壹", "あ", "い", "ア", "イ", "가", "ㄱ") { n += 1 }
+  }
+  n
+}
+#let _num_simple(scheme) = type(scheme) == str and _num_components(scheme) <= 1
+
+// A per-level counter's direction (#69): "עולה" (up) by default, "יורד" down.
+#let _count_is_down(v) = {
+  let x = _val(v)
+  x == "יורד" or x == "down" or x == "descending"
+}
+
+// The value at `ordinal` (1-based) of a counter that starts at `start`, moves by
+// `step`, up or down. Never below 1: a Hebrew numeral has no zero to print.
+#let _count_value(start, step, down, ordinal) = {
+  let s = if start == auto or start == none { 1 } else { start }
+  let d = if step == auto or step == none { 1 } else { step }
+  let i = calc.max(ordinal - 1, 0)
+  let v = if down { s - i * d } else { s + i * d }
+  calc.max(v, 1)
 }
 
 // ---- שיפוע · the one slant, for commands and for configuration alike ----
@@ -7097,6 +7139,16 @@
   קו_תחתון: false,      // underline the heading text
   קו: false,            // draw a rule line under the heading
   מספור: none,          // heading numbering scheme, e.g. "1.1.1" or "א." (none = off)
+  // #69 — a level's own template and counter, orthogonal to each other:
+  // קידומת/סיומת are literal text around the body, and when מספור is a single
+  // scheme ("א", "1") each level counts on its own. Nothing set here changes a
+  // document that predates it.
+  קידומת: "",            // text before the number (or before the body if no number)
+  סיומת: "",            // text after the number, between it and the body
+  התחלה: 1,             // first value of a per-level counter
+  כיוון: "עולה",         // "עולה" up / "יורד" down
+  צעדים: 1,             // step between consecutive numbers
+  בתוכן_תבנית: true,     // whether the generated prefix and number enter #תוכן
   רברבתי: false,        // small caps
   מרווח_אותיות: 0pt,    // letter tracking
   הזחה: 1em,            // indent per level past 6 — 0pt disables the deep indent
@@ -7185,7 +7237,37 @@
     return html.elem("h" + str(calc.min(lvl, 6)), it.body)
   }
   let scheme = _cfg_pick(c, "מספור", lvl, none)
-  let num = if scheme != none { [#counter(heading).display(scheme)#h(0.5em)] } else { [] }
+  let pre = _cfg_pick(c, "קידומת", lvl, "")
+  let suf = _cfg_pick(c, "סיומת", lvl, "")
+  let show_pre = pre != none and pre != ""
+  let show_suf = suf != none and suf != ""
+  let has_num = scheme != none
+  // A single-scheme number is this level's own count (#69), so a כותרת2 inserted
+  // between two others moves only the כותרת2 after it. A multi-part scheme
+  // (`1.1.1`) stays the outline's hierarchical counter, which is what every
+  // document written before this asked for.
+  let num = if has_num {
+    if _num_simple(scheme) {
+      let ordinal = _ksav_count(heading, here(), e => e.level == lvl)
+      _hb_num(scheme, _hb_mode.get(), _count_value(
+        _cfg_pick(c, "התחלה", lvl, 1),
+        _cfg_pick(c, "צעדים", lvl, 1),
+        _count_is_down(_cfg_pick(c, "כיוון", lvl, "עולה")),
+        ordinal,
+      ))
+    } else {
+      counter(heading).display(scheme)
+    }
+  } else { none }
+  let heading_text = {
+    if show_pre { [#pre] }
+    if has_num {
+      num
+      if show_suf { [#suf] } else { h(0.5em) }
+    }
+    it.body
+    if not has_num and show_suf { [#suf] }
+  }
   // Typst's own heading ramp stops differentiating after level 6: measured,
   // levels 6, 7, 8 and 9 all come out at 11.4pt in the same weight, so a
   // document that nests that deep prints four levels that look like one. The
@@ -7228,7 +7310,7 @@
       fill: _cfg_pick(c, "צבע", lvl, luma(0)),
       tracking: _cfg_pick(c, "מרווח_אותיות", lvl, 0pt),
     )
-    let body = { num; it.body }
+    let body = heading_text
     if _cfg_pick(c, "רברבתי", lvl, false) { body = _ks_smallcaps(body) }
     if _cfg_pick(c, "קו_תחתון", lvl, false) { body = underline(body) }
     _ks_style(st, body)
@@ -7295,6 +7377,13 @@
   מספור: auto,          // enum numbering scheme (auto = document default "1."/"א.")
   ריווח_מספור: auto,    // number-to-body gap for enums
   התחלה: auto,          // the first item's number (auto = 1; 0 is the other one people want)
+  // #69 — per-depth template and counter, the same split as headings:
+  // קידומת/סיומת are literal text around the marker, and a single counting
+  // scheme counts each depth on its own with התחלה/כיוון/צעדים.
+  קידומת: "",            // text before the marker, or an array per depth
+  סיומת: "",            // text after the marker, or an array per depth
+  כיוון: "עולה",         // "עולה" up / "יורד" down
+  צעדים: 1,             // step between consecutive numbers
 )
 #let _ls_cfg = state("ksav-ls-cfg", _ls_defaults)
 #let הגדרות_רשימות(..opts) = {
@@ -7602,6 +7691,7 @@
   body,
 ) = {
   let np = if מספור_עברי { "א" } else { "1" }
+  _doc_enum_scheme.update(np + ".")
   // Resolved once, here, to an absolute length: a `%` of the sheet, an `em`
   // against the text size. Left as written, `_ap_room` compared a ratio or an em
   // with `0pt` and the compile stopped with "cannot compare ratio and length"
@@ -8661,11 +8751,108 @@
   for (k, v) in a { if k in keys { deep.insert(k, v) } else { shallow.insert(k, v) } }
   (deep, shallow)
 }
+// Whether a per-depth value is present at all (scalar or array).
+#let _ls_present(v) = {
+  if type(v) == array { v.any(x => x != none and x != "") } else { v != none and v != "" }
+}
+#let _ls_any_template(c) = {
+  _ls_present(c.at("קידומת", default: "")) or _ls_present(c.at("סיומת", default: ""))
+}
+
+// Whether the per-depth template/counter path is in force for this config.
+// A multi-part numbering pattern ("1.א.i.") stays Typst's own per-depth pattern.
+#let _ls_custom(c) = {
+  let scheme = c.at("מספור", default: auto)
+  let simple = type(scheme) == str and _num_components(scheme) == 1
+  (
+    _ls_any_template(c)
+      or _count_is_down(c.at("כיוון", default: "עולה"))
+      or c.at("צעדים", default: 1) != 1
+      or type(c.at("התחלה", default: auto)) == array
+      or type(scheme) == array
+      or simple
+  )
+}
+
+// The counting symbol set, and the k-th depth's number pattern out of a
+// multi-part one ("1.א.i." at depth 2 is "א.", the way Typst's own k-th
+// numbering reads it).
+#let _count_symbols = ("1", "a", "A", "i", "I", "א", "*", "α", "Α", "一", "壹", "あ", "い", "ア", "イ", "가", "ㄱ")
+#let _ls_pattern_at(scheme, depth) = {
+  if type(scheme) != str or _num_components(scheme) <= 1 { return scheme }
+  let cs = scheme.clusters()
+  let syms = ()
+  let first = 0
+  let last = -1
+  let i = 0
+  for c in cs {
+    if c in _count_symbols {
+      if syms.len() == 0 { first = i }
+      syms.push(c)
+      last = i
+    }
+    i += 1
+  }
+  if syms.len() == 0 { return scheme }
+  let prefix = cs.slice(0, first).join("")
+  let suffix = cs.slice(last + 1, cs.len()).join("")
+  prefix + syms.at(calc.min(depth - 1, syms.len() - 1)) + suffix
+}
+
+// The marker for one numbered item: template text around the per-depth number.
+#let _ls_num_fn(c, doc_scheme, mode) = (..nums) => {
+  let vals = nums.pos()
+  let depth = calc.max(vals.len(), 1)
+  let idx = vals.last()
+  let pre = _cfg_pick(c, "קידומת", depth, "")
+  let suf = _cfg_pick(c, "סיומת", depth, "")
+  let show_pre = pre != none and pre != ""
+  let show_suf = suf != none and suf != ""
+  let scheme = _cfg_pick(c, "מספור", depth, auto)
+  if scheme == auto { scheme = doc_scheme }
+  if scheme == none {
+    return {
+      if show_pre { [#pre] }
+      if show_suf { [#suf] }
+    }
+  }
+  let start = _cfg_pick(c, "התחלה", depth, 1)
+  let step = _cfg_pick(c, "צעדים", depth, 1)
+  let down = _count_is_down(_cfg_pick(c, "כיוון", depth, "עולה"))
+  let val = _count_value(start, step, down, idx)
+  let shown = _ls_pattern_at(scheme, depth)
+  {
+    if show_pre { [#pre] }
+    _hb_num(shown, mode, val)
+    if show_suf { [#suf] }
+  }
+}
+
+#let _ls_default_markers = ([•], [‣], [–])
+#let _ls_marker_at(base, d) = {
+  if base == none { _ls_default_markers.at(calc.min(d - 1, _ls_default_markers.len() - 1)) }
+  else if type(base) == array { base.at(calc.min(d - 1, base.len() - 1)) }
+  else { base }
+}
+#let _ls_templated_markers(c, base) = {
+  range(1, 10).map(d => {
+    let m = _ls_marker_at(base, d)
+    let pre = _cfg_pick(c, "קידומת", d, "")
+    let suf = _cfg_pick(c, "סיומת", d, "")
+    {
+      if pre != none and pre != "" { [#pre] }
+      m
+      if suf != none and suf != "" { [#suf] }
+    }
+  })
+}
+
 #let רשימה(..פריטים) = context {
   let (own, rest) = _cfg_split(פריטים.named(), _ls_defaults.keys())
   let c = _cfg_with(_ls_cfg.get(), own)
   let a = (indent: c.at("הזחה", default: 1em), tight: c.at("הידוק", default: false))
   let m = c.at("סמן", default: none)
+  if _ls_any_template(c) { m = _ls_templated_markers(c, m) }
   if m != none { a.insert("marker", m) }
   if c.at("ריווח", default: auto) != auto { a.insert("spacing", c.ריווח) }
   if c.at("הזחת_גוף", default: auto) != auto { a.insert("body-indent", c.הזחת_גוף) }
@@ -8680,18 +8867,27 @@
   let (own, rest) = _cfg_split(פריטים.named(), _ls_defaults.keys())
   let c = _cfg_with(_ls_cfg.get(), own)
   let a = (indent: c.at("הזחה", default: 1em), tight: c.at("הידוק", default: false))
-  if c.at("מספור", default: auto) != auto { a.insert("numbering", c.מספור) }
+  let custom = _ls_custom(c)
+  if custom {
+    a.insert("numbering", _ls_num_fn(c, _doc_enum_scheme.get(), _hb_mode.get()))
+    a.insert("full", true)
+    a.insert("start", 1)
+    a.insert("reversed", false)
+  } else {
+    if c.at("מספור", default: auto) != auto { a.insert("numbering", c.מספור) }
+    // Where the numbers start. Typst has always taken `start:`, so a writer who
+    // knew Typst could already say it; there was no Hebrew name for it, no
+    // English one, and no control — which is the same as not having it.
+    if c.at("התחלה", default: auto) != auto { a.insert("start", c.התחלה) }
+  }
   if c.at("ריווח", default: auto) != auto { a.insert("spacing", c.ריווח) }
   // The gap between a number and the words after it. Declared in the defaults
   // since the day the config existed and read by nothing, so the one list knob
   // that only enums have was the one knob that did nothing.
   if c.at("ריווח_מספור", default: auto) != auto { a.insert("body-indent", c.ריווח_מספור) }
-  // Where the numbers start. Typst has always taken `start:`, so a writer who
-  // knew Typst could already say it; there was no Hebrew name for it, no
-  // English one, and no control — which is the same as not having it.
-  if c.at("התחלה", default: auto) != auto { a.insert("start", c.התחלה) }
   for (k, v) in rest { a.insert(k, v) }
   let (deep, shallow) = _ls_deep(a, "enum")
+  if custom { deep.insert("full", true) }
   set enum(..deep)
   enum(..shallow, .._kd_all(פריטים.pos(), "ממוספרת"))
 }
@@ -8746,11 +8942,43 @@
   // Asked at the heading, not here: a level, or one heading, may be numbered in
   // a scheme of its own, and settings can change between two chapters.
   let prefix(el) = {
-    if מספור == false { return none }
     let at = el.location()
-    let scheme = _cfg_pick(_cfg_with(_hd_cfg.at(at), _hd_own.at(at)), "מספור", el.level, none)
-    if scheme == none and מספור == true { scheme = "1." }
-    if scheme != none { numbering(scheme, ..counter(heading).at(at)) }
+    let lvl = el.level
+    let c = _cfg_with(_hd_cfg.at(at), _hd_own.at(at))
+    let scheme = _cfg_pick(c, "מספור", lvl, none)
+    let pre = _cfg_pick(c, "קידומת", lvl, "")
+    let suf = _cfg_pick(c, "סיומת", lvl, "")
+    let show_pre = pre != none and pre != ""
+    let show_suf = suf != none and suf != ""
+    let num_scheme = if מספור == false { none } else if scheme == none and מספור == true { "1." } else { scheme }
+    let show_num = num_scheme != none
+    let generated = show_num or show_pre or show_suf
+    if not generated { return none }
+    // A heading's generated prefix/number is part of its text; this says whether
+    // #תוכן repeats it or shows the body only (#69).
+    if not _cfg_pick(c, "בתוכן_תבנית", lvl, true) { return none }
+    let num = if show_num {
+      if _num_simple(num_scheme) {
+        let ordinal = _ksav_count(heading, at, e => e.level == lvl)
+        _hb_num(num_scheme, _hb_mode.get(), _count_value(
+          _cfg_pick(c, "התחלה", lvl, 1),
+          _cfg_pick(c, "צעדים", lvl, 1),
+          _count_is_down(_cfg_pick(c, "כיוון", lvl, "עולה")),
+          ordinal,
+        ))
+      } else {
+        numbering(num_scheme, ..counter(heading).at(at))
+      }
+    } else { none }
+    let newstyle = show_pre or show_suf or (show_num and _num_simple(num_scheme))
+    {
+      if show_pre { [#pre] }
+      if show_num {
+        num
+        if show_suf { [#suf] } else if newstyle { h(0.5em) }
+      }
+      if not show_num and show_suf { [#suf] }
+    }
   }
   show outline.entry: it => it.indented(prefix(it.element), it.inner())
   outline(title: title, depth: עומק)

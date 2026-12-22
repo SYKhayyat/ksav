@@ -96,7 +96,10 @@ const BLOCKS: &[Block] = &[
     },
     Block {
         dict: "_hd_defaults",
-        before: "",
+        // Numbered, so the per-level counter and template knobs (#69) have
+        // something to act on, and `התחלה: 10` so a downward count has room to
+        // move; a single heading would make direction and step invisible.
+        before: "#הגדרות_כותרות(מספור: \"א\", התחלה: 10)\n",
         command: "הגדרות_כותרות",
         // With a Latin word in the heading, because `רברבתי` is small capitals
         // and Hebrew has no case: a Hebrew-only heading is a document in which
@@ -107,12 +110,14 @@ const BLOCKS: &[Block] = &[
         // (`הזחה`, `הזחה_מרבית`) only engage below the ramp — a document with
         // nothing deeper than `#כותרת2` renders both ends of either axis
         // identically and reports the setting as dead.
-        document: "#כותרת1[שער Title]\n\nגוף המסמך.\n\n#כותרת2[תת שער]\n\nעוד גוף.\n\n#כותרת(רמה: 9)[עומק רב]\n\nגוף עמוק.\n",
+        document: "#תוכן()\n\n#כותרת1[שער Title]\n\nגוף המסמך.\n\n#כותרת2[תת שער]\n\nעוד גוף.\n\n#כותרת2[שער נוסף]\n\nגוף נוסף.\n\n#כותרת(רמה: 9)[עומק רב]\n\nגוף עמוק.\n",
         groups: &[],
     },
     Block {
         dict: "_ls_defaults",
-        before: "",
+        // A starting point high enough for a downward count to move, and three
+        // numbered items so the direction and the step are both visible.
+        before: "#הגדרות_רשימות(התחלה: 10)\n",
         command: "הגדרות_רשימות",
         // **Both kinds of list**, because half this block's keys are about the
         // number: `מספור`, `ריווח_מספור` and `התחלה` have nothing to say about a
@@ -225,6 +230,12 @@ const CONTRAST: &[(&str, &str, &str)] = &[
     // own shape, so one row covers both readings.
     ("מספור", "\"1\"", "\"א\""),
     ("סמן", "\"•\"", "\"—\""),
+    // Per-level template and counter (#69).
+    ("קידומת", "\"X\"", "\"Y\""),
+    ("סיומת", "\". \"", "\" — \""),
+    ("כיוון", "\"עולה\"", "\"יורד\""),
+    ("צעדים", "1", "2"),
+    ("בתוכן_תבנית", "true", "false"),
     // the switches
     ("קו", "false", "true"),
     ("קו_בין", "false", "true"),

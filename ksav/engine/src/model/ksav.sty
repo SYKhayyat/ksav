@@ -188,11 +188,83 @@
 % no mark in the text), and the arrangement is that kind's.
 \NewDocumentCommand\ksavchannel{mmmmm}{
   \str_case:nnF {#3}
-    { {foot}{} {section}{} {end}{} {file}{} }
+    { {foot}{} {section}{} {end}{} {file}{}
+      {outside}{} {inside}{} {right}{} {left}{} }
     { \PackageWarning{ksav}{channel~#2:~placement~#3~is~set~at~the~foot~for~now} }
   \str_if_eq:nnTF {#5} {critical}
     { \Xarrangement[#1]{#4} }
     { \arrangementX[#1]{#4} }
+}
+
+% --- Side notes -------------------------------------------------------------
+% \ksavside{series}{edge}{text}: a note in a channel placed beside the text.
+% Its mark is the series' own count and its text stands in the margin on the
+% edge asked for: outside/inside follow the binding, right/left are physical.
+% In reledmac's numbered text \marginpar is refused, so its own side notes
+% carry the text there; outside it \marginpar is the margin note itself.
+\bool_new:N \l__ksav_margin_reverse_bool
+\cs_new_protected:Npn \__ksav_margin_reverse:n #1 {
+  \bool_set_false:N \l__ksav_margin_reverse_bool
+  \str_case:nn {#1}
+    {
+      {outside} { }
+      {inside} { \bool_set_true:N \l__ksav_margin_reverse_bool }
+      {right}
+        {
+          \cs_if_exist:NT \if@twoside
+            {
+              \if@twoside
+                \ifodd\value{page}\else
+                  \bool_set_true:N \l__ksav_margin_reverse_bool
+                \fi
+              \fi
+            }
+        }
+      {left}
+        {
+          \bool_set_true:N \l__ksav_margin_reverse_bool
+          \cs_if_exist:NT \if@twoside
+            {
+              \if@twoside
+                \ifodd\value{page}
+                  \bool_set_false:N \l__ksav_margin_reverse_bool
+                \fi
+              \fi
+            }
+        }
+    }
+}
+\cs_new_protected:Npn \__ksav_side_note:nnn #1#2#3 {
+  \group_begin:
+    \bool_if:NTF \l__ksav_margin_reverse_bool
+      { \reversemarginpar } { \normalmarginpar }
+    \marginpar{\footnotesize #3}
+  \group_end:
+}
+\cs_new_protected:Npn \__ksav_side_numbered:nnn #1#2#3 {
+  \str_case:nn {#2}
+    {
+      {left}  { \ledleftnote{#3} }
+      {right} { \ledrightnote{#3} }
+      {inside} { \ledinnernote{#3} }
+      {outside} { \ledouternote{#3} }
+    }
+}
+\NewDocumentCommand\ksavside{mmm}{
+  \int_if_exist:cF {g__ksav_side_#1_int} { \int_new:c {g__ksav_side_#1_int} }
+  \int_gincr:c {g__ksav_side_#1_int}
+  \bool_if:NTF \l__ksav_hebnum_bool
+    { \tl_set:Ne \l_tmpa_tl { \ksavhebrew{\int_use:c {g__ksav_side_#1_int}} } }
+    { \tl_set:Ne \l_tmpa_tl { \int_use:c {g__ksav_side_#1_int} } }
+  \textsuperscript{\l_tmpa_tl}
+  \tl_set:Nn \l_tmpb_tl { \textsuperscript{\l_tmpa_tl}\nobreakspace }
+  \tl_put_right:Nn \l_tmpb_tl {#3}
+  \__ksav_margin_reverse:n {#2}
+  \ifnumberedpar@
+    \__ksav_side_numbered:nnn{\l_tmpa_tl}{#2}{\l_tmpb_tl}
+  \else
+    \__ksav_side_note:nnn{\l_tmpa_tl}{#2}{\l_tmpb_tl}
+  \fi
 }
 
 % Numbered text whose line numbers are not printed in the margin: what a

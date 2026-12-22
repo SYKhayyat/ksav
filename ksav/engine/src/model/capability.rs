@@ -238,6 +238,16 @@ pub fn support(engine: Engine, feature: Feature) -> Support {
             Approximate("a band above the text is set at the page foot, as a series of its own")
         }
         (
+            Latex,
+            F::Channel(Some(
+                Placement::Side
+                | Placement::Outside
+                | Placement::Inside
+                | Placement::Right
+                | Placement::Left,
+            )),
+        ) => Native,
+        (
             _,
             F::Channel(Some(
                 Placement::Side

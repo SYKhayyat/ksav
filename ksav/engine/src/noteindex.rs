@@ -271,30 +271,38 @@ struct Def {
     body: Range<usize>,
 }
 
+/// What one walk gathers: the notes found, the deferred bodies found, how many
+/// syntax nodes it stepped through, and whether any of them was an error.
+struct Walk {
+    found: Vec<Found>,
+    defs: Vec<Def>,
+    walked: usize,
+    errors: bool,
+}
+
 /// The whole document collected and resolved — the answer of a document that
 /// has no cache yet, and the fallback when one edit cannot be spliced.
 fn fresh_cache(source: &Source, rules: &Rules) -> Cache {
-    let mut found = Vec::new();
-    let mut defs = Vec::new();
-    let mut walked = 0;
-    let mut errors = false;
+    let mut walked = Walk {
+        found: Vec::new(),
+        defs: Vec::new(),
+        walked: 0,
+        errors: false,
+    };
     walk(
         &LinkedNode::new(source.root()),
         source.text(),
         rules,
         &Parent::None,
-        &mut found,
-        &mut defs,
         &mut walked,
-        &mut errors,
     );
-    let rows = resolve(&found, &defs);
+    let rows = resolve(&walked.found, &walked.defs);
     Cache {
-        found,
-        defs,
+        found: walked.found,
+        defs: walked.defs,
         rows,
-        walked,
-        errors,
+        walked: walked.walked,
+        errors: walked.errors,
         len: source.text().len(),
     }
 }
@@ -539,25 +547,20 @@ fn apply_incremental(
         return Err(());
     }
 
-    let mut new_found = Vec::new();
-    let mut new_defs = Vec::new();
-    let mut walked = 0;
-    let mut errors = false;
+    let mut walked = Walk {
+        found: Vec::new(),
+        defs: Vec::new(),
+        walked: 0,
+        errors: false,
+    };
     for child in &children {
-        walk(
-            child,
-            text,
-            rules,
-            &Parent::None,
-            &mut new_found,
-            &mut new_defs,
-            &mut walked,
-            &mut errors,
-        );
+        walk(child, text, rules, &Parent::None, &mut walked);
     }
-    if errors {
+    if walked.errors {
         return Err(());
     }
+    let new_found = walked.found;
+    let new_defs = walked.defs;
 
     let Cache {
         found: old_found,
@@ -643,32 +646,21 @@ fn apply_incremental(
         found,
         defs,
         rows,
-        walked,
+        walked: walked.walked,
         errors: false,
         len: new_len,
     })
 }
 
-fn walk(
-    node: &LinkedNode,
-    text: &str,
-    rules: &Rules,
-    parent: &Parent,
-    found: &mut Vec<Found>,
-    defs: &mut Vec<Def>,
-    walked: &mut usize,
-    errors: &mut bool,
-) {
-    *walked += 1;
-    *errors |= node.kind().is_error();
+fn walk(node: &LinkedNode, text: &str, rules: &Rules, parent: &Parent, gathered: &mut Walk) {
+    gathered.walked += 1;
+    gathered.errors |= node.kind().is_error();
     // A note, marker or body walks its own arguments, each with its parent.
-    if node.kind() == SyntaxKind::FuncCall
-        && call(node, text, rules, parent, found, defs, walked, errors).is_some()
-    {
+    if node.kind() == SyntaxKind::FuncCall && call(node, text, rules, parent, gathered).is_some() {
         return;
     }
     for child in node.children() {
-        walk(&child, text, rules, parent, found, defs, walked, errors);
+        walk(&child, text, rules, parent, gathered);
     }
 }
 
@@ -751,10 +743,7 @@ fn call(
     text: &str,
     rules: &Rules,
     parent: &Parent,
-    found: &mut Vec<Found>,
-    defs: &mut Vec<Def>,
-    walked: &mut usize,
-    errors: &mut bool,
+    gathered: &mut Walk,
 ) -> Option<()> {
     let callee = node.children().find(|c| !c.kind().is_trivia())?;
     if callee.kind() != SyntaxKind::Ident {
@@ -795,8 +784,8 @@ fn call(
             .rev()
             .find(|p| p.kind() == SyntaxKind::ContentBlock)?;
         let body = inside(block);
-        let index = found.len();
-        found.push(Found {
+        let index = gathered.found.len();
+        gathered.found.push(Found {
             row: NoteRow {
                 from,
                 to,
@@ -819,10 +808,10 @@ fn call(
             } else {
                 parent.clone()
             };
-            walk(p, text, rules, &inner, found, defs, walked, errors);
+            walk(p, text, rules, &inner, gathered);
         }
         for (_, v) in &args.named {
-            walk(v, text, rules, parent, found, defs, walked, errors);
+            walk(v, text, rules, parent, gathered);
         }
         return Some(());
     }
@@ -856,7 +845,7 @@ fn call(
                 .cloned()
                 .unwrap_or_else(|| rules.default_series.clone())
         });
-        found.push(Found {
+        gathered.found.push(Found {
             row: NoteRow {
                 from,
                 to,
@@ -892,21 +881,12 @@ fn call(
             p => p.and_then(string)?,
         };
         let body = inside(block);
-        defs.push(Def {
+        gathered.defs.push(Def {
             name: marker.clone(),
             call: from..to,
             body,
         });
-        walk(
-            block,
-            text,
-            rules,
-            &Parent::Def(marker),
-            found,
-            defs,
-            walked,
-            errors,
-        );
+        walk(block, text, rules, &Parent::Def(marker), gathered);
         return Some(());
     }
     None
@@ -1268,8 +1248,7 @@ mod tests {
                 Reply::Refused(why) => panic!("a concurrent edit was refused: {why}"),
             }
         }
-        let Reply::Answer(after) =
-            notes_request(&json!({ "doc": "concurrent" }).to_string())
+        let Reply::Answer(after) = notes_request(&json!({ "doc": "concurrent" }).to_string())
         else {
             panic!("reading the document was refused")
         };

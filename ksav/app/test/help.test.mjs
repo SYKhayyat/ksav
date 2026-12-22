@@ -71,6 +71,17 @@ export async function run() {
 }
 
 {
+  // An action the focused box's layers bind, even one the shipped table does not
+  // name, is in the shortcut table.
+  const extra = { ...base, keys: { ...DEFAULT_KEYS, "my.action": "Mod-Alt-y" } };
+  const row = helpSections(extra)
+    .find((s) => s.title === "helpShortcuts")
+    .entries.find((e) => e.id === "my.action");
+  ok("help lists an action the box's layers bind", !!row);
+  check("…with its resolved chord", row?.how, "Ctrl+Alt+Y");
+}
+
+{
   // An action the writer has unbound entirely is not documented as having a key.
   const unbound = { ...base, keys: { ...DEFAULT_KEYS, bold: "" } };
   const flat = helpSections(unbound).flatMap((s) => s.entries);

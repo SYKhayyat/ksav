@@ -41,19 +41,23 @@ import { savedMacros, playMacro, deleteMacro, currentRecording, savedNameMap } f
 import { legalAt } from "./mode";
 import { voidAction } from "./asyncaction";
 import { BUILT_IN, runAction } from "./actionsurface";
+import * as boxlayers from "./boxlayers";
 import { chromeWiring, contentsDepthRow, docTextNow, keyCode, lazyMenu } from "./ribbon";
 import { menuTree, placed, type MenuExtra, type PlacedAction } from "./placement";
 
 /** Every placed action, read off the running application. */
 export function currentPlaced(): PlacedAction[] {
-  return placed({
-    builtIns: BUILT_IN.map((a) => a.id),
-    commands: runtime.commandsReg,
-    macros: savedMacros().map((m) => ({ id: macros.actionIdOf(m), name: m.name })),
-    styles: runtime.view
-      ? styles.findCustomStyles(docTextNow()).map((s) => ({ id: styles.styleActionId(s.name), name: s.name }))
-      : [],
-  });
+  return placed(
+    {
+      builtIns: BUILT_IN.map((a) => a.id),
+      commands: runtime.commandsReg,
+      macros: savedMacros().map((m) => ({ id: macros.actionIdOf(m), name: m.name })),
+      styles: runtime.view
+        ? styles.findCustomStyles(docTextNow()).map((s) => ({ id: styles.styleActionId(s.name), name: s.name }))
+        : [],
+    },
+    boxlayers.placesFor(runtime.view),
+  );
 }
 
 /** The extras a menu draws that need something only the header has. */

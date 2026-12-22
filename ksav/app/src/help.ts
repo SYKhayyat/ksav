@@ -114,14 +114,16 @@ function labelOf(id: string, t: (k: string) => string): string {
 /**
  * The shortcut table.
  *
- * Read from `DEFAULT_KEYS` with the writer's overrides on top, so a rebound key
- * is documented as the key it now is. Help that shows the shipped binding to
- * someone who changed it is worse than no help: it is help that is confidently
- * wrong, which costs the reader the time to disbelieve it.
+ * Read from the focused box's key resolution (`input.keys`): the shipped keys
+ * and the writer's overrides as the layers resolve them, so a rebound key is
+ * documented as the key it now is and an action a layer binds for this box is
+ * listed too. Help that shows the shipped binding to someone who changed it is
+ * worse than no help: it is help that is confidently wrong.
  */
 function shortcuts(input: HelpInput): HelpSection {
   const entries: HelpEntry[] = [];
-  for (const id of Object.keys(DEFAULT_KEYS)) {
+  const ids = [...new Set([...Object.keys(DEFAULT_KEYS), ...Object.keys(input.keys)])];
+  for (const id of ids) {
     const key = input.keys[id];
     if (!key) continue; // unbound by the writer: nothing to document
     entries.push({

@@ -15,6 +15,8 @@
 import type { EditorView, KeyBinding } from "@codemirror/view";
 import * as panes from "./panes";
 import * as panestate from "./panestate";
+import * as runtime from "./runtime";
+import * as structure from "./structure";
 import * as views from "./views";
 
 /** The view a box with no pane behind it is taken to be: the whole file, raw. */
@@ -32,9 +34,28 @@ export function contextOf(v: EditorView | null | undefined): views.LayerContext 
   return { box: null, view: UNBOXED };
 }
 
+// The one-way hook `keyhint` reads (it cannot import this module).
+runtime.setLayerContext(contextOf);
+
 /** What runs when `id` is asked for in this editor's box, or null if its layers hide it. */
 export function commandFor(id: string, v: EditorView | null | undefined): string | null {
   return views.commandIn(views.resolveLayers(contextOf(v)), id);
+}
+
+/**
+ * `command → key` as this box's layers resolve it.
+ *
+ * `preferred` is the writer's configured table: a key it names is used when the
+ * resolution still binds that key to the action, and otherwise the first key a
+ * layer binds to a live action is its hint.
+ */
+export function keybindingsIn(v: EditorView | null | undefined, preferred: Record<string, string> = {}): Record<string, string> {
+  return views.keysByCommand(views.resolveLayers(contextOf(v)), preferred);
+}
+
+/** The ribbon placements this box's layers resolve to. */
+export function placesFor(v: EditorView | null | undefined): views.Resolved["places"] {
+  return views.resolveLayers(contextOf(v)).places;
 }
 
 /**
@@ -49,12 +70,19 @@ export function layerKeys(run: (id: string, v: EditorView) => boolean): KeyBindi
   const named = new Set(views.layers().flatMap((l) => Object.keys(l.keys ?? {})));
   return [...named].map((key) => ({
     key,
-    preventDefault: true,
     run: (v: EditorView) => {
-      const keys = views.resolveLayers(contextOf(v)).keys;
-      if (!keys.has(key)) return false;
-      const id = keys.get(key);
-      return id === null ? true : run(id!, v);
+      const r = views.resolveLayers(contextOf(v));
+      if (!r.keys.has(key)) return false;
+      const val = r.keys.get(key);
+      if (val === null || val === undefined) return true;
+      const ids = typeof val === "string" ? [val] : val;
+      for (const id of ids) {
+        if (run(id, v)) return true;
+      }
+      // Structural keys are context fallbacks: when none of them applies,
+      // returning false lets the ordinary key through (Enter in prose). Any
+      // other binding is the layer's final answer on that chord.
+      return ids.some((id) => !structure.actionById(id));
     },
   }));
 }

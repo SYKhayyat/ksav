@@ -123,6 +123,18 @@ export interface LayerContext {
   view: View;
 }
 
+/** Where a layer puts an action on the ribbon, or the parts of its place it changes. */
+export interface PlaceOverride {
+  menu?: string;
+  group?: string;
+  tab?: string | null;
+  face?: boolean;
+  home?: boolean;
+  order?: number;
+  icon?: string;
+  size?: string;
+}
+
 export interface LayerDef {
   id: string;
   level: Level;
@@ -134,8 +146,14 @@ export interface LayerDef {
    * itself.
    */
   commands?: Readonly<Record<string, string | null>>;
-  /** Key bindings: `key → command`, and `key → null` unbinds it here. */
-  keys?: Readonly<Record<string, string | null>>;
+  /** Key bindings: `key → command` (or commands tried in turn), and `key → null` unbinds it here. */
+  keys?: Readonly<Record<string, string | readonly string[] | null>>;
+  /**
+   * Ribbon placements: `action → placement` adds or moves its button here,
+   * and `action → null` hides it. The key may be the action id or the
+   * command's Hebrew name.
+   */
+  places?: Readonly<Record<string, PlaceOverride | null>>;
 }
 
 interface Registry {
@@ -269,7 +287,9 @@ export interface Resolved {
   /** `command → what runs`, or null where a layer hides it. Absent: itself. */
   commands: ReadonlyMap<string, string | null>;
   /** `key → command`, or null where a layer unbinds it. */
-  keys: ReadonlyMap<string, string | null>;
+  keys: ReadonlyMap<string, string | readonly string[] | null>;
+  /** `action → where it sits`, or null where a layer hides it. */
+  places: ReadonlyMap<string, PlaceOverride | null>;
 }
 
 /**
@@ -282,12 +302,37 @@ export interface Resolved {
 export function resolveLayers(ctx: LayerContext): Resolved {
   const live = LEVELS.flatMap((lvl) => REG.layers.filter((l) => l.level === lvl && (l.when?.(ctx) ?? true)));
   const commands = new Map<string, string | null>();
-  const keys = new Map<string, string | null>();
+  const keys = new Map<string, string | readonly string[] | null>();
+  const places = new Map<string, PlaceOverride | null>();
   for (const l of live) {
     for (const [k, v] of Object.entries(l.commands ?? {})) commands.set(k, v);
     for (const [k, v] of Object.entries(l.keys ?? {})) keys.set(k, v);
+    for (const [k, v] of Object.entries(l.places ?? {})) places.set(k, v);
   }
-  return { layers: live.map((l) => l.id), commands, keys };
+  return { layers: live.map((l) => l.id), commands, keys, places };
+}
+
+/**
+ * `command → key` as one resolution binds it, preferring `preferred`'s chord
+ * for an action where the layers still bind that chord to it.
+ */
+export function keysByCommand(r: Resolved, preferred: Record<string, string> = {}): Record<string, string> {
+  const out: Record<string, string> = {};
+  const live = (id: string) => commandIn(r, id) !== null;
+  const idsAt = (key: string): readonly string[] => {
+    const val = r.keys.get(key);
+    return val === null || val === undefined ? [] : typeof val === "string" ? [val] : val;
+  };
+  for (const [id, key] of Object.entries(preferred)) {
+    if (key && idsAt(key).includes(id) && live(id)) out[id] = key;
+  }
+  for (const [key] of r.keys) {
+    for (const id of idsAt(key)) {
+      if (out[id] !== undefined || !live(id)) continue;
+      out[id] = key;
+    }
+  }
+  return out;
 }
 
 /** What runs when `command` is asked for in this resolution, or null if hidden here. */

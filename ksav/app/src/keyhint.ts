@@ -15,7 +15,13 @@
 // shortcut editor, which writes the settings this module only reads.
 import * as keymodes from "./keymodes";
 import { keyHint, keybindingsFrom } from "./bindings";
+import * as runtime from "./runtime";
 import { settings } from "./settings";
+import * as views from "./views";
+import { registerBuiltins, syncUserKeys } from "./views-builtin";
+
+/** The context a view in no box is resolved in: the whole file, raw. */
+const UNBOXED: views.LayerContext = { box: null, view: { scope: { part: "file" }, mode: "source" } };
 
 /**
  * The writer's table as the settings have it, now.
@@ -28,7 +34,11 @@ import { settings } from "./settings";
  * two draws of any chord.
  */
 export function keybindings(): Record<string, string> {
-  return keybindingsFrom(settings.keybindings);
+  const changed = settings.keybindings;
+  registerBuiltins();
+  syncUserKeys(changed);
+  const ctx = runtime.layerContext ? runtime.layerContext(runtime.view) : UNBOXED;
+  return views.keysByCommand(views.resolveLayers(ctx), keybindingsFrom(changed));
 }
 
 /**

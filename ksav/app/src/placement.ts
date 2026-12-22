@@ -35,6 +35,7 @@
 // frontend.
 
 import type { CommandDef } from "./api";
+import type { PlaceOverride } from "./views";
 import { ACTION_COMMAND, BREAK_COMMAND } from "./actions";
 import { DEFER_BODY_COMMANDS, DEFER_REF_COMMANDS, DEFER_REGION_COMMANDS } from "./note-commands";
 import { ICON_OF, type IconId } from "./icons";
@@ -523,6 +524,29 @@ export const HOME: readonly { group: string; face: readonly string[]; more: read
 /** Home's own group ids — named like any group, owned by no menu. */
 export const HOME_GROUPS: readonly string[] = ["homeStructure", "homeNotes"];
 
+/**
+ * The shipped ribbon as a layer contribution: every action's place, face,
+ * Home pick, size and icon, keyed by action id or the command's Hebrew name.
+ *
+ * Registered as the global `ksav.ribbon` layer (`views-builtin.ts`), so a
+ * box's layers can override or hide any of these, and `placed()` reads the
+ * resolution rather than these tables directly.
+ */
+export function shippedPlacePatches(): Record<string, PlaceOverride> {
+  const out: Record<string, PlaceOverride> = {};
+  const put = (key: string, patch: PlaceOverride) => {
+    out[key] = { ...out[key], ...patch };
+  };
+  for (const [id, p] of Object.entries(ACTION_PLACE)) put(id, { ...p });
+  for (const [group, keys] of Object.entries(FACE)) {
+    keys.forEach((k, i) => put(k, { group, face: true, order: i }));
+  }
+  for (const h of HOME) for (const k of [...h.face, ...h.more]) put(k, { home: true });
+  for (const [k, size] of Object.entries(SIZE)) put(k, { size });
+  for (const [k, icon] of Object.entries(ICON_OF)) put(k, { icon });
+  return out;
+}
+
 /** Where the generated actions go (§4). */
 const MACRO_PLACE: Place = { menu: "tools", group: "macros" };
 const STYLE_PLACE: Place = { menu: "format", group: "styles", home: true };
@@ -573,63 +597,66 @@ function commandPlace(c: CommandDef): Place {
  * deprecated commands are dropped, `*_config` commands are `gear` and never
  * `face`, `FACE` and `HOME` set `face`, `order` and `home`.
  */
-export function placed(src: PlaceSources): PlacedAction[] {
+export function placed(
+  src: PlaceSources,
+  places: ReadonlyMap<string, PlaceOverride | null> | Readonly<Record<string, PlaceOverride | null>> = shippedPlacePatches(),
+): PlacedAction[] {
+  const patches = places instanceof Map ? places : new Map(Object.entries(places));
   const builtIns = new Set(src.builtIns);
   const out: PlacedAction[] = [];
   const doors = new Set<string>();
-  const byKey = new Map<string, PlacedAction>();
 
   for (const c of src.commands) {
     if (c.deprecated) continue;
     const door = doorOf(c.he, builtIns);
     const place = commandPlace(c);
     const a: PlacedAction = { id: door ?? commandId(c.he), place, kind: door ? "shell" : "command", command: c };
-    if (door) {
-      doors.add(door);
-      // A door that also has a hand-written place keeps its order, but the
-      // menu is the command's, so the two cannot disagree about the floor.
-      const own = ACTION_PLACE[door];
-      if (own) a.place = { ...place, order: own.order };
-    }
+    if (door) doors.add(door);
     if (isConfig(c)) a.gear = true;
     out.push(a);
-    byKey.set(c.he, a);
-    byKey.set(a.id, a);
   }
   for (const id of src.builtIns) {
     if (doors.has(id)) continue;
-    const place = shellPlace(id);
+    const base = familyPlace(id);
+    const lay = patches.get(id) ?? null;
+    const group = lay?.group;
+    const menu = lay?.menu ?? (group ? menuOfGroup(group) : undefined);
+    const place = base ?? (menu && group ? ({ menu: menu as MenuId, group } as Place) : undefined);
     // An orphan is not placed here; `placement.test.mjs` names it. Placing it
     // under a fallback would be the habit `menus.ts`'s floor warned against.
     if (!place) continue;
     const a: PlacedAction = { id, place: { ...place }, kind: "shell" };
     if (LAUNCHER.has(id)) a.gear = true;
     out.push(a);
-    byKey.set(id, a);
   }
   for (const m of src.macros) out.push({ id: m.id, place: { ...MACRO_PLACE }, kind: "macro", name: m.name });
   src.styles.forEach((s, i) =>
     out.push({ id: s.id, place: { ...STYLE_PLACE, face: true, order: i }, kind: "style", name: s.name }),
   );
 
-  for (const [group, keys] of Object.entries(FACE)) {
-    keys.forEach((k, i) => {
-      const a = byKey.get(k);
-      if (a && a.place.group === group && !a.gear) Object.assign(a.place, { face: true, order: i });
-    });
-  }
-  for (const h of HOME) for (const k of [...h.face, ...h.more]) {
-    const a = byKey.get(k);
-    if (a) a.place.home = true;
-  }
-  // The look: an icon and a size, keyed by id or by the command's name.
+  // The focused box's layers place, move or hide what the base above put down.
+  const keep: PlacedAction[] = [];
   for (const a of out) {
-    const key = (t: Readonly<Record<string, string>>) => t[a.id] ?? (a.command ? t[a.command.he] : undefined);
-    const ic = key(ICON_OF);
-    if (ic) a.place.icon = ic;
-    const size = key(SIZE) as FaceSize | undefined;
-    if (size) a.place.size = size;
+    let hidden = false;
+    let patch: PlaceOverride | null = null;
+    const take = (key: string) => {
+      if (!patches.has(key)) return;
+      const v = patches.get(key);
+      if (v === null) {
+        hidden = true;
+        return;
+      }
+      patch = { ...(patch ?? {}), ...v };
+    };
+    if (a.command) take(a.command.he);
+    take(a.id);
+    if (hidden) continue;
+    if (patch) applyPatch(a.place, patch);
+    keep.push(a);
   }
+  out.length = 0;
+  out.push(...keep);
+
   // The rule, applied last so no table above can break it.
   for (const a of out) if (a.gear) a.place.face = false;
 
@@ -651,6 +678,21 @@ export function placed(src: PlaceSources): PlacedAction[] {
         x.i - y.i,
     )
     .map(({ a }) => a);
+}
+
+/** Apply one layer's placement patch to a place, field by field. */
+function applyPatch(place: Place, p: PlaceOverride): void {
+  if (p.menu !== undefined) place.menu = p.menu as MenuId;
+  if (p.group !== undefined) {
+    place.group = p.group;
+    if (p.menu === undefined) place.menu = menuOfGroup(p.group) ?? place.menu;
+  }
+  if (p.tab !== undefined) place.tab = (p.tab ?? undefined) as TabId | undefined;
+  if (p.face !== undefined) place.face = p.face;
+  if (p.home !== undefined) place.home = p.home;
+  if (p.order !== undefined) place.order = p.order;
+  if (p.icon !== undefined) place.icon = p.icon as IconId;
+  if (p.size !== undefined) place.size = p.size as FaceSize;
 }
 
 /** Resolve a `FACE` / `HOME` key to the id it is placed under. */

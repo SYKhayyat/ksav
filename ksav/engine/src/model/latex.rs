@@ -49,7 +49,7 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use super::capability::{self, support, Feature, Support};
-use super::channels::{family_name_ok, head, label, title, Channels, Head};
+use super::channels::{family_name_ok, head, label, one_line, title, Channels, Head};
 use super::heading::{self, Headings};
 use super::paint::{self, Forms};
 use super::{
@@ -225,16 +225,10 @@ fn preamble(setup: &DocConfig, channels: &Channels) -> String {
 /// Typst runs a channel in only when its region is full; reledmac's paragraph
 /// arrangement is for every page, and the report says so.
 fn arrangement(options: &[Opt]) -> &'static str {
-    let get = |name: &str| options.iter().find(|o| o.name == name).map(|o| &o.value);
-    match get("טורים") {
-        Some(Value::Int(2)) => return "twocol",
-        Some(Value::Int(n)) if *n > 2 => return "threecol",
-        _ => {}
-    }
-    let run_in = |v: &Value| matches!(v, Value::Str(s) if s == "רצף");
-    match get("גלישה") {
-        Some(Value::List(moves)) if moves.iter().any(run_in) => "paragraph",
-        Some(v) if run_in(v) => "paragraph",
+    match super::channels::arranged(options) {
+        (2, _) => "twocol",
+        (n, _) if n > 2 => "threecol",
+        (_, true) => "paragraph",
         _ => "normal",
     }
 }
@@ -502,7 +496,7 @@ impl Writer<'_> {
             // The preamble declared it.
             BlockKind::Channel(d) => {
                 let letter = self.channels.series(Some(&d.name));
-                let _ = writeln!(self.out, "% ערוץ {} = series {letter}", d.name);
+                let _ = writeln!(self.out, "% ערוץ {} = series {letter}", one_line(&d.name));
             }
             // A declaration: what it says is read in `Channels::of`.
             BlockKind::Region(_) => {}

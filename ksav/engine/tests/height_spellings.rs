@@ -363,3 +363,11 @@ fn every_spelling_in_a_heights_list_means_the_same_room() {
         red.join("\n  ")
     );
 }
+
+/// #423, the leftover: the key is an argument's name, not a word in a string.
+#[test]
+fn a_string_that_mentions_heights_does_not_declare_them() {
+    let plain = "#הגדרות_מדפים(גבהים: (1cm, 1cm))\n";
+    let titled = "#הגדרות_מדפים(שם: \"גבהים: (9cm) \\\" heights: (9cm)\", גבהים: (1cm, 1cm))\n";
+    assert_eq!(auto_notes_region_cm(titled), auto_notes_region_cm(plain));
+}

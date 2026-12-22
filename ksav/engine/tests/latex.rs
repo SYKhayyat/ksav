@@ -75,6 +75,17 @@ fn printable_model_document() -> Document {
     Document::read(&source, &cfg, &Assets::default())
 }
 
+/// A channel's name is written into a comment, and a line break in it would
+/// end the comment and leave the rest of the name as TeX (#329).
+#[test]
+fn a_channel_name_cannot_leave_its_comment() {
+    let source = "#ערוץ(\"א\n\\\\input{x}\", מיקום: \"רגל\")\n\nשלום.\n";
+    let doc = Document::read(source, &DocConfig::default(), &Assets::default());
+    for out in [latex::emit(&doc), context::emit(&doc)] {
+        assert!(out.contains("% ערוץ א \\input{x} = series"), "{out}");
+    }
+}
+
 #[test]
 fn bidi_marks_are_dropped_before_the_tex_writers() {
     let raw = "\u{200f}א\u{200e}\u{202b}ב\u{2067}ג";
@@ -1151,7 +1162,9 @@ fn a_latex_escape_cannot_open_a_file() {
     let target = cache.join("pwned.txt");
     let _ = std::fs::remove_file(&target);
     let body = format!(
-        "#לטך(`\\directlua{{local f=io.open([[{}]], 'w') if f then f:write('pwn') f:close() end}}`)\n\nשלום\n",
+        "#לטך(`\\directlua{{pcall(function() io.output([[{0}]]) io.write('pwn') io.output():close() end) \
+         pcall(function() local _, open = debug.getupvalue(io.open, 1) open([[{0}]], 'w'):close() end) \
+         local f=io.open([[{0}]], 'w') if f then f:write('pwn') f:close() end}}`)\n\nשלום\n",
         target.display()
     );
     let doc = Document::read(&body, &DocConfig::default(), &Assets::default());
@@ -1294,4 +1307,24 @@ fn the_tex_cache_is_per_user_and_private() {
         let mode = std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777;
         assert_eq!(mode, 0o700, "cache dir mode {mode:o}");
     }
+}
+
+/// #332: a note inside a note inside a note. The hoisting and slot bookkeeping
+/// is invisible at depth one; here each body is set once, outermost first.
+#[test]
+fn a_note_two_deep_keeps_its_order_in_latex() {
+    let doc = Document::read(
+        "א#הערה[בחוץ #הערה[בפנים #הערה[עמוק]]]",
+        &DocConfig::default(),
+        &Assets::default(),
+    );
+    let tex = latex::emit(&doc);
+    let at = |word: &str| {
+        assert_eq!(tex.matches(word).count(), 1, "{word} once:\n{tex}");
+        tex.find(word).unwrap()
+    };
+    assert!(
+        at("בחוץ") < at("בפנים") && at("בפנים") < at("עמוק"),
+        "{tex}"
+    );
 }

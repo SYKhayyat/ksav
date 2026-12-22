@@ -7,12 +7,16 @@
 do
   local job = os.getenv("KSAV_TEX_JOB_DIR") or ""
   local var = os.getenv("TEXMFVAR") or ""
+  -- Captured before the document runs: relative paths are taken from wherever
+  -- the process is now, so a `chdir` cannot move them out from under the check.
+  local currentdir = lfs and lfs.currentdir
   local function normalize(p)
     if type(p) ~= "string" or p == "" then return nil end
     p = p:gsub(string.char(92), "/")
     if p:sub(1, 1) ~= "/" then
-      if job == "" then return nil end
-      p = job:gsub(string.char(92), "/") .. "/" .. p
+      local base = currentdir and currentdir() or job
+      if not base or base == "" then return nil end
+      p = base:gsub(string.char(92), "/") .. "/" .. p
     end
     local parts = {}
     for part in p:gmatch("[^/]+") do
@@ -47,6 +51,52 @@ do
   end
   local function deny(name)
     return function() error("ksav: " .. name .. " is disabled in a document") end
+  end
+  -- Refuse a call whose path arguments, at these positions, are not writable.
+  local function guard(lib, name, ...)
+    local real, at = lib and lib[name], {...}
+    if not real then return end
+    lib[name] = function(...)
+      for _, i in ipairs(at) do
+        if not allow_write((select(i, ...))) then
+          error("ksav: " .. name .. " outside the job is disabled")
+        end
+      end
+      return real(...)
+    end
+  end
+  -- `io.output` given a name opens it for writing; given a handle, or nothing,
+  -- it opens nothing.
+  local output = io.output
+  io.output = function(file)
+    if type(file) == "string" and not allow_write(file) then
+      error("ksav: writing files from Lua is disabled")
+    end
+    return output(file)
+  end
+  if gzip and gzip.open then
+    local gzopen = gzip.open
+    gzip.open = function(p, mode)
+      if mode and mode:find("[wa%+]") and not allow_write(p) then
+        error("ksav: writing files from Lua is disabled")
+      end
+      return gzopen(p, mode)
+    end
+  end
+  guard(lfs, "mkdir", 1)
+  guard(lfs, "rmdir", 1)
+  guard(lfs, "touch", 1)
+  guard(lfs, "lock_dir", 1)
+  -- A link inside the job that points outside it would pass the check.
+  if lfs then lfs.link = deny("lfs.link") end
+  -- A C library is any code at all, and `debug` can read the real `io.open`
+  -- back out of the wrapper above.
+  if package then package.loadlib = deny("package.loadlib") end
+  if debug then
+    for _, name in ipairs({"getupvalue", "setupvalue", "upvalueid", "upvaluejoin",
+                           "getlocal", "setlocal", "getregistry", "sethook"}) do
+      if debug[name] then debug[name] = deny("debug." .. name) end
+    end
   end
   io.popen = deny("io.popen")
   io.tmpfile = deny("io.tmpfile")

@@ -431,7 +431,7 @@ fn a_lines_band_resolves_against_one_typography() {
     // `_ap_fixed_height` resolves `שורות(n)` against the apparatus line, and the
     // Rust side's `length_cm` against `DEFAULT_LINE_CM`, and if those two ever
     // drift this is the test that says so.
-    let five_lines = 5.0 * 12.0 * 1.75 * 2.54 / 72.0;
+    let five_lines = 5.0 * 16.92 * 2.54 / 72.0;
     let as_lines =
         "#שער[מסמך]\n\n#אזור(\"רגל\", מיקום: \"רגל\", גובה: שורות(5))\n\nשורה#הערה(אזור: \"רגל\")[גוף]\n";
     let as_cm = format!(

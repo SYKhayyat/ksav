@@ -1260,6 +1260,10 @@ fn rephrase(raw: &str, about_from_span: Option<String>, line_text: Option<&str>)
             "אין {member} בתוך {module} — בדקו את האיות, או השתמשו בפקודה עברית במקומו · \
              There is no {member} in {module} — check the spelling, or use a Ksav command instead"
         )
+    } else if lower.starts_with("unresolved import") {
+        "השם שביקשתם לייבא אינו קיים שם — בדקו את האיות אחרי הנקודתיים ב־#import · \
+         That name is not there to import — check the spelling after the colon in #import"
+            .to_string()
     } else if lower.contains("index out of bounds") {
         "ביקשתם איבר שאינו קיים ברשימה — הרשימה קצרה מהמספר שנתתם · \
          You asked for an item that is not in the list — the list is shorter than the number you gave"

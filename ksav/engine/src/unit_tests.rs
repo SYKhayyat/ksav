@@ -2002,12 +2002,12 @@ mod line_height_tests {
 
     /// The fence on the percent-of-sheet claim: the Rust scanner and the
     /// Typst slot must resolve a `שורות` height to the same centimetres.
-    /// `_ap_fixed_height` falls back to `par.leading + text.size` — 21pt at
-    /// the shipped defaults — so three lines are 63pt, not some other number.
+    /// `_ap_fixed_height` falls back to leading plus capital height — 16.92pt at
+    /// the shipped defaults — so three lines are 50.76pt, not some other number.
     #[test]
     fn a_lines_height_resolves_like_the_drawn_slot() {
         let got = length_cm("שורות(3)", Some(29.7)).expect("שורות resolves");
-        let want = 3.0 * 21.0 * 2.54 / 72.0;
+        let want = 3.0 * 16.92 * 2.54 / 72.0;
         assert!((got - want).abs() < 1e-9, "{got} against {want}");
         let english = length_cm("lines(2)", None).expect("lines resolves without a sheet");
         assert!(
@@ -2024,4 +2024,12 @@ mod line_height_tests {
             "a שורות-declared band reserved {reserve}cm - under its own height"
         );
     }
+}
+
+/// #471: a line of room is the pitch the body's lines really stand at — the
+/// capital height and the leading, 16.92pt at the defaults.
+#[test]
+fn a_line_of_room_is_the_pitch_of_a_line() {
+    let pt = crate::geometry::DEFAULT_LINE_CM * 72.0 / 2.54;
+    assert!((pt - 16.92).abs() < 1e-9, "{pt}");
 }

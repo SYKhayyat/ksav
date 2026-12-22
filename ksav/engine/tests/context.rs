@@ -391,3 +391,15 @@ fn context_headings_are_never_numbered_even_when_page_numbers_are_on() {
         "\\ksavheading must switch the head's number off"
     );
 }
+
+#[test]
+fn hebrew_lost_to_the_default_face_is_a_failed_build() {
+    let log = "ksav > no font file for the family X: ConTeXt's default is used\n\
+               fonts > checking > char מ (U+005DE) in font 'LMRoman10-Regular' with id 1: missing\n";
+    let said = ksav_engine::tex::lost_to_fallback(log);
+    assert_eq!(said.len(), 2, "{said:?}");
+    assert!(said[0].contains("the family X"), "{said:?}");
+    // The same family named, with no Hebrew to lose, builds.
+    let latin = log.lines().next().unwrap_or_default();
+    assert!(ksav_engine::tex::lost_to_fallback(latin).is_empty());
+}

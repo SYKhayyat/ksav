@@ -677,6 +677,17 @@ pub fn build_context_with_deadline(
             log,
         });
     }
+    // ConTeXt exits 0 when it cannot find a face: it sets Latin Modern, which
+    // has no Hebrew, and prints a page with the letters left out (#263).
+    let lost = lost_to_fallback(&log);
+    if !lost.is_empty() {
+        let _ = std::fs::remove_file(&pdf_path);
+        return Err(BuildError::Failed {
+            engine: "ConTeXt",
+            errors: lost,
+            log,
+        });
+    }
     let pdf = std::fs::read(&pdf_path)?;
     std::fs::write(dir.join("built.pdf"), &pdf)?;
     prune_jobs(cache, KEEP_JOBS, Some(&dir));
@@ -687,6 +698,26 @@ pub fn build_context_with_deadline(
         passes: 1,
         dir,
     })
+}
+
+/// What a ConTeXt log says was lost because the face asked for was not found:
+/// Hebrew looked up in Latin Modern, the engine's default.
+#[must_use]
+pub fn lost_to_fallback(log: &str) -> Vec<String> {
+    let lost = log.lines().any(|l| {
+        l.contains("(U+005") && l.contains("in font 'LMRoman") && l.trim_end().ends_with("missing")
+    });
+    if !lost {
+        return Vec::new();
+    }
+    let mut said: Vec<String> = log
+        .lines()
+        .filter_map(|l| l.split_once("no font file for the family "))
+        .map(|(_, rest)| format!("no font file for the family {}", rest.trim()))
+        .collect();
+    said.dedup();
+    said.push("the Hebrew was set in Latin Modern, which has none of it".to_owned());
+    said
 }
 
 /// The errors of a ConTeXt log: its `tex error` lines, each without the

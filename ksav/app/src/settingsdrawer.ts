@@ -194,7 +194,7 @@ function reserveRow() {
       const mTop = Number(settingsWiring().live("margin_top_cm") ?? settingsWiring().live("margin_cm") ?? 2.5);
       const mBot = Number(settingsWiring().live("margin_bottom_cm") ?? settingsWiring().live("margin_cm") ?? 2.5);
       const baseH = (base).value === "text" ? pageH - mTop - mBot : pageH;
-      settingsWiring().write("notes_region_cm", Math.round(frac * baseH * 1000) / 1000 as never);
+      settingsWiring().write("notes_region_cm", Math.round(frac * baseH * 1000) / 1000);
     } else {
       const cm = raw.endsWith("pt")
         ? (Number(raw.slice(0, -2)) * 2.54) / 72
@@ -203,7 +203,7 @@ function reserveRow() {
           : raw.endsWith("in")
             ? Number(raw.slice(0, -2)) * 2.54
             : Number(raw);
-      if (Number.isFinite(cm)) settingsWiring().write("notes_region_cm", Math.round(cm * 1000) / 1000 as never);
+      if (Number.isFinite(cm)) settingsWiring().write("notes_region_cm", Math.round(cm * 1000) / 1000);
     }
   };
   input.onchange = (e: Event) => apply((e.target as HTMLInputElement).value.trim());
@@ -228,7 +228,7 @@ function reserveRow() {
   sync();
   (slider).oninput = () => {
     const cm = Number((slider).value);
-    settingsWiring().write("notes_region_cm", Math.round(cm * 1000) / 1000 as never);
+    settingsWiring().write("notes_region_cm", Math.round(cm * 1000) / 1000);
     input.value = `${cm}cm`;
   };
   const originalApply = apply;
@@ -524,7 +524,7 @@ function buildFontPicker(): HTMLElement {
       value: current,
       "aria-label": t("font"),
       onChange: (e: Event) => {
-        settingsWiring().write("font", (e.target as HTMLInputElement).value as never);
+        settingsWiring().write("font", (e.target as HTMLInputElement).value);
         runtime.rerenderChrome();
       },
     });
@@ -539,7 +539,7 @@ function buildFontPicker(): HTMLElement {
       onChange: (e: Event) => {
         const v = (e.target as HTMLSelectElement).value;
         if (v === OTHER_FONT) return typeIt();
-        settingsWiring().write("font", v as never);
+        settingsWiring().write("font", v);
         runtime.rerenderChrome();
       },
     },

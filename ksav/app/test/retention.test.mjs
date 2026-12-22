@@ -214,7 +214,7 @@ export async function run() {
     ok(
       "...and a caret-follow holds the floor only against the boxes it wrote into",
       /scrollFloor = \{ pane: "caret", until: performance\.now\(\) \+ SCROLL_FLOOR_MS, wrote: \[f\.id\] \}/.test(PANESCROLL) &&
-        /const wrote = hosts\.map\(\(host\) => host\.id\.replace\("pane-host-", ""\)\);\s*scrollFloor = \{ pane: "caret", until: performance\.now\(\) \+ SCROLL_FLOOR_MS, wrote \}/.test(PANESCROLL) &&
+        /const wrote = \[\.\.\.hosts, \.\.\.emittedHosts\]\.map\(\(host\) => host\.id\.replace\("pane-host-", ""\)\);\s*scrollFloor = \{ pane: "caret", until: performance\.now\(\) \+ SCROLL_FLOOR_MS, wrote \}/.test(PANESCROLL) &&
         /return scrollFloor\.wrote === undefined \|\| scrollFloor\.wrote\.includes\(id\);/.test(PANESCROLL),
     );
   }

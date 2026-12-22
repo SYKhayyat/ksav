@@ -10,7 +10,7 @@ export function setHostMap(el: object, map: EmittedMap): void {
 export function hostMap(el: object | null | undefined): EmittedMap | undefined {
   return el ? tables.get(el) : undefined;
 }
-export function lineAtOffset(text: string, offset: number): number {
+function lineAtOffset(text: string, offset: number): number {
   const at = Math.max(0, Math.min(offset, text.length));
   let line = 1;
   for (let i = 0; i < at; i++) if (text.charCodeAt(i) === 10) line++;

@@ -76,7 +76,7 @@ function gapMark(g: BuildGap): HTMLElement {
   );
 }
 
-export function gapsByLine(report: BuildGap[], offsets: number[]): Map<number, BuildGap[]> {
+function gapsByLine(report: BuildGap[], offsets: number[]): Map<number, BuildGap[]> {
   const out = new Map<number, BuildGap[]>();
   for (const g of report) {
     const line = offsets.length ? emittedLineForOffset(offsets, g.from) : 0;

@@ -26,6 +26,7 @@ import { openPanel, closePanel, mountPanel, isPanelOpen } from "./panels";
 import { scheduleCompile } from "./compile";
 import { askArrival } from "./formmodal";
 import { takeSnapshot } from "./snapshots";
+import { voidAction } from "./asyncaction";
 
 // ------------------------------------------------------------------- cite on selection
 //
@@ -606,24 +607,19 @@ export function installGirsaArrivals(): void {
     busy = true;
     try {
       await takeArrivals();
-    } catch {
-      // silent: an event that fails to read the inbox costs nothing until the
-      // next arrival or the initial catch-up.
     } finally {
       busy = false;
       if (again) {
         again = false;
-        void drain();
+        voidAction("reach_girsa", () => drain());
       }
     }
   };
-  void import("@tauri-apps/api/event")
-    .then(({ listen }) => listen(GIRSA_ARRIVAL_EVENT, () => void drain()))
-    .then(() => drain())
-    .catch(() => {
-      // silent: a desktop build with no event bridge still has the initial
-      // drain; the next arrival will be picked up when the page reloads.
-    });
+  voidAction("reach_girsa", () =>
+    import("@tauri-apps/api/event")
+      .then(({ listen }) => listen(GIRSA_ARRIVAL_EVENT, () => voidAction("reach_girsa", () => drain())))
+      .then(() => drain()),
+  );
 }
 
 /**

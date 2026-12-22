@@ -23,6 +23,7 @@ import type { Backend, CommandDef, CompileResult, TemplateDef } from "./api";
 import type { ChipId, ExportId, FileItemId } from "./header";
 import type { KsavDoc } from "./docs";
 import type { FileBinding } from "./files";
+import type { LayerContext } from "./views";
 
 // ---------------------------------------------------------------- the editor
 
@@ -30,6 +31,19 @@ export let view: EditorView;
 
 export function setView(v: EditorView) {
   view = v;
+}
+
+/**
+ * Which box a view sits in, set by `boxlayers.ts` once it loads.
+ *
+ * A hook rather than an import: `keyhint` needs the focused box's layers and is
+ * imported through the ribbon from `panestate`, so it cannot import `boxlayers`
+ * back without closing a cycle.
+ */
+export let layerContext: ((v: EditorView | null | undefined) => LayerContext) | null = null;
+
+export function setLayerContext(f: (v: EditorView | null | undefined) => LayerContext): void {
+  layerContext = f;
 }
 
 /** The document text as it stands right now. */

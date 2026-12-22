@@ -450,6 +450,56 @@ export const RENAMED_ACTIONS: Record<string, string> = {
   comment: "hideBlock",
 };
 
+/**
+ * The shipped table as a layer binds it: `key → action`, with the aliases that
+ * are in force. The ribbon's key hints, the keys drawer, help and the card read
+ * this through the focused box's layers rather than off the table directly.
+ */
+export function shippedKeyKeys(): Record<string, string | string[]> {
+  const out: Record<string, string | string[]> = {};
+  const add = (key: string, id: string) => {
+    const cur = out[key];
+    if (cur === undefined) out[key] = id;
+    else if (typeof cur === "string") {
+      if (cur !== id) out[key] = [cur, id];
+    } else if (!cur.includes(id)) cur.push(id);
+  };
+  for (const [id, key] of Object.entries(DEFAULT_KEYS)) add(key, id);
+  for (const [id, keys] of Object.entries(aliasesInForce(DEFAULT_KEYS))) {
+    for (const key of keys) add(key, id);
+  }
+  return out;
+}
+
+/**
+ * The writer's rebindings as a layer contribution over [`shippedKeyKeys`]:
+ * the keys that changed, and the `null`s that unbind the ones that moved away.
+ */
+export function userKeyLayer(changed: Record<string, string> | undefined): Record<string, string | string[] | null> {
+  const shipped = shippedKeyKeys();
+  const bound = keybindingsFrom(changed);
+  const desired: Record<string, string | string[]> = {};
+  const add = (key: string, id: string) => {
+    const cur = desired[key];
+    if (cur === undefined) desired[key] = id;
+    else if (typeof cur === "string") {
+      if (cur !== id) desired[key] = [cur, id];
+    } else if (!cur.includes(id)) cur.push(id);
+  };
+  for (const [id, key] of Object.entries(bound)) if (key) add(key, id);
+  for (const [id, keys] of Object.entries(aliasesInForce(bound))) {
+    for (const key of keys) add(key, id);
+  }
+  const same = (a: string | string[] | null, b: string | string[] | null) => JSON.stringify(a) === JSON.stringify(b);
+  const out: Record<string, string | string[] | null> = {};
+  for (const key of new Set([...Object.keys(shipped), ...Object.keys(desired)])) {
+    const was = shipped[key] ?? null;
+    const want = desired[key] ?? null;
+    if (!same(was, want)) out[key] = want;
+  }
+  return out;
+}
+
 /** The bindings in force: the shipped table with the writer's changes over it. */
 export function keybindingsFrom(changed: Record<string, string> | undefined): Record<string, string> {
   const mine: Record<string, string> = {};

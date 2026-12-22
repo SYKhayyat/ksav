@@ -13,9 +13,36 @@
 // shows the whole grid and the refusal is lifted where the work lands, in one
 // place, instead of an entry appearing from nowhere.
 
-import { modeOf, notesList, onePinned, registerLayer, registerLinkMode, registerMode, registerPart, type Refusal, type Scope } from "./views";
+import { shippedKeyKeys, userKeyLayer } from "./bindings";
+import { shippedPlacePatches } from "./placement";
+import { layers, modeOf, notesList, onePinned, registerLayer, registerLinkMode, registerMode, registerPart, type Refusal, type Scope } from "./views";
 
 const NOT_YET: Refusal = { key: "view.notYet" };
+
+const USER_KEYS_LAYER = "ksav.yourKeys";
+let userKeys: { sig: string; undo: () => void } | null = null;
+
+/**
+ * Keep the writer's rebindings as a global layer over the shipped keys.
+ *
+ * The shipped table is the `ksav.keys` layer; the writer's changes are a
+ * contribution of their own, re-registered when the settings change, so a box's
+ * resolution shows both and a higher layer can still override them.
+ */
+export function syncUserKeys(changed: Record<string, string> | undefined): void {
+  const sig = JSON.stringify(changed ?? {});
+  const present = layers().some((l) => l.id === USER_KEYS_LAYER);
+  if (userKeys?.sig === sig && (present || sig === "{}")) return;
+  userKeys?.undo();
+  userKeys = null;
+  const keys = userKeyLayer(changed);
+  if (Object.keys(keys).length) {
+    const undo = registerLayer({ id: USER_KEYS_LAYER, level: "global", keys });
+    userKeys = { sig, undo };
+  } else {
+    userKeys = { sig, undo: () => {} };
+  }
+}
 
 /** A notes scope narrowed beyond "all of them", which the lists cannot draw yet. */
 const filtered = (s: Scope) =>
@@ -106,6 +133,11 @@ export function registerBuiltins(): void {
             ? NOT_YET
             : null,
   });
+
+  // The shipped keyboard and ribbon are the global layers every box starts
+  // from (Q8): layers sit on top of them, and a box's resolution shows them.
+  registerLayer({ id: "ksav.keys", level: "global", keys: shippedKeyKeys() });
+  registerLayer({ id: "ksav.ribbon", level: "global", places: shippedPlacePatches() });
 
   // A box of notes is already narrowed — to the notes — so narrowing it again,
   // or widening it, would take the box apart rather than change what it

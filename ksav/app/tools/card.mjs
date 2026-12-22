@@ -17,10 +17,12 @@ import { commands } from "./commands.mjs";
 import { loadMany } from "./load.mjs";
 import { pathToFileURL } from "node:url";
 
-const mods = await loadMany(["bindings", "i18n", "structure"]);
-const { DEFAULT_KEYS, KEY_ALIASES, readable } = mods.bindings;
+const mods = await loadMany(["bindings", "i18n", "structure", "views", "views-builtin"]);
+const { DEFAULT_KEYS, readable } = mods.bindings;
 const i18n = mods.i18n;
 const { STRUCTURE_ACTIONS } = mods.structure;
+const views = mods.views;
+const builtin = mods["views-builtin"];
 
 /**
  * The i18n key a structure action is already named under.
@@ -131,8 +133,22 @@ lines.push("");
 lines.push("| Keys · מקשים | What it does | מה זה עושה |");
 lines.push("|---|---|---|");
 
-for (const [id, binding] of Object.entries(DEFAULT_KEYS)) {
-  const keys = [binding, ...(KEY_ALIASES[id] ?? [])]
+// The shipped keys as the global layer resolves them — the table's own row
+// order, with each action's aliases beside it.
+builtin.registerBuiltins();
+const resolved = views.resolveLayers({ box: null, view: { scope: { part: "file" }, mode: "source" } });
+const chordsOf = (id) => {
+  const out = [];
+  for (const [key, val] of resolved.keys) {
+    const ids = val === null ? [] : typeof val === "string" ? [val] : val;
+    if (ids.includes(id)) out.push(key);
+  }
+  return out;
+};
+for (const id of Object.keys(DEFAULT_KEYS)) {
+  const chords = chordsOf(id);
+  if (!chords.length) continue;
+  const keys = chords
     .map(readable)
     // A pipe would eat the cell boundary; nothing here has one today, and the
     // thirtieth binding might.

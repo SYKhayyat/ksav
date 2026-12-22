@@ -23,6 +23,7 @@
 import { check, notOk, ok, resetStorage } from "./harness.mjs";
 import * as keyhint from "../.tmp-test/keyhint.mjs";
 import { DEFAULT_KEYS, readable } from "../.tmp-test/bindings.mjs";
+import { settings } from "../.tmp-test/settings.mjs";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { dirOf } from "../tools/paths.mjs";
@@ -50,6 +51,13 @@ export async function run() {
     "Ctrl+Alt+M",
   );
   check("an id no table binds prints nothing", keyhint.hintFor("zzzNotAnAction"), "");
+  {
+    const had = settings.keybindings;
+    settings.keybindings = { bold: "Mod-Alt-b" };
+    check("a rebinding is a global layer the resolution prints", keyhint.keybindings().bold, "Mod-Alt-b");
+    settings.keybindings = had;
+    check("…and removing it prints the shipped chord again", keyhint.keybindings().bold, DEFAULT_KEYS.bold);
+  }
   check(
     "an unbound action is deliberately blank, not the shipped chord",
     keyhint.hintFor("unboundId", { unboundId: "" }),

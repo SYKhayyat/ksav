@@ -593,6 +593,21 @@ export async function run() {
   }
 
   {
+    // #311: a jump, a reveal and the places of a line carried every picture, in
+    // full, on every click.
+    const cache = new CompileCache();
+    const picture = { assets: [{ name: "a.png", hash: "h1", data: "AAAA" }], fonts: [] };
+    await cache.compile(async () => ({ ok: true, asset_cache: "sha256", pages_svg: [], pages_hash: [] }), picture);
+    const sent = [];
+    const answers = [{ places: [1] }, { missing_assets: ["h1"] }, { places: [2] }];
+    const send = async (wire) => (sent.push(wire.assets[0]), answers.shift());
+    await cache.ask(send, picture);
+    check("a question carries no bytes the engine holds", sent[0], { name: "a.png", hash: "h1" });
+    check("and one it has dropped is sent again, whole", (await cache.ask(send, picture)).places, [2]);
+    check("with its bytes", sent[2].data, "AAAA");
+  }
+
+  {
     // The failure this must survive: the client claims a page it cannot produce.
     // It has to notice and ask again for everything, never hand back a gap.
     const cache = new CompileCache();

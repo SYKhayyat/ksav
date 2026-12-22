@@ -132,6 +132,20 @@ export class CompileCache {
   }
 
   /**
+   * A layout question about the document: a jump, a reveal, the places of a
+   * line. It needs the same files a compile does and returns no pages, so it
+   * leaves out the bytes the engine already has and sends them all if the
+   * engine says one has gone (#311).
+   */
+  async ask<T>(send: (assets: RequestAssets) => Promise<T>, assets: RequestAssets): Promise<T> {
+    const res = await send(this.prepare(assets).wire);
+    const lost = (res as { missing_assets?: string[] } | null)?.missing_assets;
+    if (!lost?.length) return res;
+    for (const h of lost) this.confirmed.delete(h);
+    return send(assets);
+  }
+
+  /**
    * Run a compile with the bytes and the pages the engine already has left out,
    * asking again for whatever turns out not to be there.
    *

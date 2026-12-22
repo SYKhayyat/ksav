@@ -192,6 +192,16 @@ interface CallOpts {
  * has neither problem. Nothing else does — a spell check is a spell check.
  */
 abstract class ServiceClient {
+  protected cache = new CompileCache();
+
+  /** A layout question, carrying only the files this engine does not hold. */
+  private laidOut(service: ServiceName, req: object, assets: RequestAssets): Promise<unknown> {
+    return this.cache.ask(
+      (wire) => this.ask<unknown>(service, { ...req, ...wire }, { timeoutMs: compileDeadlineMs() }),
+      assets,
+    );
+  }
+
   /**
    * The one door. `input` is the JSON request body, or `""` for a service that
    * takes none; the answer is the JSON response as text.
@@ -215,7 +225,7 @@ abstract class ServiceClient {
   async jump(body: string, cfg: DocConfig, at: PagePoint, assets = NO_ASSETS): Promise<Located | null> {
     try {
       return readSpot(
-        await this.ask("jump", { body, ...cfg, ...assets, ...at }, { timeoutMs: compileDeadlineMs() }),
+        await this.laidOut("jump", { body, ...cfg, ...at }, assets),
       );
     } catch {
       // silent: null is the contract's answer for "not located", the same one an
@@ -229,7 +239,7 @@ abstract class ServiceClient {
   async reveal(body: string, cfg: DocConfig, at: BodySpot, assets = NO_ASSETS): Promise<PagePoint[]> {
     try {
       return readPoints(
-        await this.ask("reveal", { body, ...cfg, ...assets, ...at }, { timeoutMs: compileDeadlineMs() }),
+        await this.laidOut("reveal", { body, ...cfg, ...at }, assets),
       );
     } catch {
       // silent: no positions is the contract's answer for "nothing to highlight",
@@ -246,7 +256,7 @@ abstract class ServiceClient {
   async places(body: string, cfg: DocConfig, at: BodySpot, assets = NO_ASSETS): Promise<Places> {
     try {
       return readPlaces(
-        await this.ask("places", { body, ...cfg, ...assets, ...at }, { timeoutMs: compileDeadlineMs() }),
+        await this.laidOut("places", { body, ...cfg, ...at }, assets),
       );
     } catch {
       // silent: the empty Places, carrying the spot's own line, is the contract's
@@ -454,7 +464,6 @@ abstract class ServiceClient {
 
 export class HttpBackend extends ServiceClient implements Backend, Sources {
   readonly kind = "server";
-  private cache = new CompileCache();
   constructor(private base = "") {
     super();
   }
@@ -620,7 +629,6 @@ export class WasmBackend extends ServiceClient implements Backend {
   private booting: Promise<Worker> | null = null;
   private nextId = 1;
   private pending = new Map<number, Pending>();
-  private cache = new CompileCache();
   // The two-lane queue. `ksav_call` is synchronous wasm, so the worker's message
   // queue *is* the serialization point for every service — compile, spell, jump,
   // reveal, inbox. FIFO alone put a background layout or the 1 Hz inbox poll in
@@ -806,7 +814,6 @@ export class WasmBackend extends ServiceClient implements Backend {
 /** Runs the engine in-process inside the Tauri desktop app (no HTTP). */
 export class TauriBackend extends ServiceClient implements Backend, Sources, Dictionary {
   readonly kind = "desktop";
-  private cache = new CompileCache();
   private invoke: ((cmd: string, args?: Record<string, unknown>) => Promise<string>) | null = null;
 
   private async inv() {

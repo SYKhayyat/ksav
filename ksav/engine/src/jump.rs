@@ -234,6 +234,12 @@ fn byte_of(text: &str, offset: usize, at: BodySpot) -> Option<usize> {
 // command and the wasm binding all hand their body straight through, so there is
 // one contract and three callers rather than three contracts.
 
+/// A hash this engine no longer holds. A layout without that picture is a
+/// different layout, so the answer is to ask for the bytes, as `compile` does.
+fn send_again(missing: Vec<String>) -> Reply {
+    Reply::ok(serde_json::json!({ "missing_assets": missing }))
+}
+
 /// `{body, page, x_pt, y_pt, …DocConfig}` → `{ok, line, column}` — or `{ok: true}`
 /// with no `line`, which is the honest answer for a click where no line prints.
 ///
@@ -260,7 +266,10 @@ pub fn jump_request(input_json: &str) -> Reply {
         x_pt: num("x_pt"),
         y_pt: num("y_pt"),
     };
-    let (assets, _, _) = Assets::from_request(&v);
+    let (assets, missing, _) = Assets::from_request(&v);
+    if !missing.is_empty() {
+        return send_again(missing);
+    }
     // The page was laid out from the *expanded* body, so that is what has to be
     // walked — and the answer then has to be translated back, or a click on
     // chapter three would send the cursor to a line number in a concatenation
@@ -295,7 +304,10 @@ pub fn reveal_request(input_json: &str) -> Reply {
             "בקשת הצגה אינה מכילה גוף מסמך · the reveal request carries no document body",
         );
     };
-    let (assets, _, _) = Assets::from_request(&v);
+    let (assets, missing, _) = Assets::from_request(&v);
+    if !missing.is_empty() {
+        return send_again(missing);
+    }
     let expanded = crate::include::expand(
         body,
         &crate::include::from_request(&v),
@@ -362,6 +374,21 @@ pub fn places_request(input_json: &str) -> Reply {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_evicted_picture_is_asked_for_rather_than_laid_out_without() {
+        let req = serde_json::json!({
+            "body": "x", "page": 1, "x_pt": 1.0, "y_pt": 1.0, "line": 1,
+            "assets": [{ "name": "a.png", "hash": "0".repeat(64) }],
+        })
+        .to_string();
+        for reply in [jump_request(&req), reveal_request(&req)] {
+            let Reply::Answer(answer) = reply else {
+                panic!("a missing hash is not a refusal");
+            };
+            assert!(answer.get("missing_assets").is_some(), "{answer}");
+        }
+    }
 
     fn cfg() -> DocConfig {
         DocConfig::default()

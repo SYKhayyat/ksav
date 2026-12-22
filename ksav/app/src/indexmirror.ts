@@ -13,6 +13,7 @@
 // This file refuses to answer for: what a note is (`noteindex.rs`, by the rules
 // `noteindex.ts` writes) or how the request travels (`transports.ts`).
 
+import type { ChangeSet } from "@codemirror/state";
 import { ViewPlugin, type EditorView, type ViewUpdate } from "@codemirror/view";
 import type { Backend } from "./api";
 import type { NoteRowWire, NotesAnswer } from "./noteindex";
@@ -85,7 +86,10 @@ const PAGE =
  * Keep the engine's index of one editor's document.
  *
  * Requests go out strictly in order on one chain, because each edit is in the
- * coordinates its predecessor left. A failed request, or an answer whose length
+ * coordinates its predecessor left. What is typed while a request is out is
+ * composed into one change set and sent when the chain reaches it (#325): the
+ * engine answers for the whole document each time, and every answer but the
+ * newest is thrown away. A failed request, or an answer whose length
  * disagrees with the text it is meant to describe, makes the mirror start over
  * with the whole text on the next change rather than keep editing a document
  * the engine no longer agrees about.
@@ -99,6 +103,24 @@ export function mirrorNotes(
   let latest: Doc = initial;
   let lost = false;
   let closed = false;
+  /** Changes not yet on the wire, and the version they arrive at. */
+  let waiting: { changes: ChangeSet; doc: Doc; stale: boolean } | null = null;
+
+  const send = async (batch: NonNullable<typeof waiting>) => {
+    if (waiting === batch) waiting = null;
+    // Lost while this waited: the next change starts over, and these edits
+    // are in the coordinates of a document the engine does not have.
+    if (lost || batch.stale) return;
+    let answer: NotesAnswer | undefined;
+    try {
+      for (const edit of editsOf(batch.changes))
+        answer = await backend.notes({ doc: key, edit });
+    } catch {
+      lost = true;
+      return;
+    }
+    if (answer) install(batch.doc, answer);
+  };
 
   const install = (doc: Doc, answer: NotesAnswer) => {
     // Only the newest version: an answer for one the writer has typed past is
@@ -115,6 +137,9 @@ export function mirrorNotes(
 
   const open = (doc: Doc) => {
     lost = false;
+    // The whole text supersedes anything still waiting to be sent as edits.
+    if (waiting) waiting.stale = true;
+    waiting = null;
     chain = chain
       .then(() => backend.notes({ doc: key, text: docTextOf(doc) }))
       .then(
@@ -138,20 +163,16 @@ export function mirrorNotes(
       // Until the engine answers, a keystroke in prose carries the index
       // instead of making the next `notesIn` walk the text (`shiftIndex`).
       carryIndex(docTextOf(was), edits, docTextOf(doc));
-      chain = chain.then(async () => {
-        // Lost while this waited: the next change starts over, and these edits
-        // are in the coordinates of a document the engine does not have.
-        if (lost) return;
-        let answer: NotesAnswer | undefined;
-        try {
-          for (const edit of edits)
-            answer = await backend.notes({ doc: key, edit });
-        } catch {
-          lost = true;
-          return;
-        }
-        if (answer) install(doc, answer);
-      });
+      const changes = u.transactions
+        .map((tr) => tr.changes)
+        .reduce((a, b) => a.compose(b));
+      if (waiting) {
+        waiting.changes = waiting.changes.compose(changes);
+        waiting.doc = doc;
+      } else {
+        const batch = (waiting = { changes, doc, stale: false });
+        chain = chain.then(() => send(batch));
+      }
     },
     close() {
       if (closed) return;

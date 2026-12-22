@@ -180,6 +180,29 @@ export async function run() {
   }
 
   {
+    // Letters typed while a request is out go as one edit, not one each (#325).
+    let release;
+    const gate = new Promise((r) => (release = r));
+    const engine = fakeEngine();
+    const slow = {
+      notes: async (req) => (req.text ? (await gate, engine.notes(req)) : engine.notes(req)),
+    };
+    let state = EditorState.create({ doc: "abc" });
+    const m = mirrorNotes(slow, state.doc, "typed");
+    for (const [from, insert] of [[3, "d"], [4, "e"], [5, "f"]]) {
+      const r = step(state, { changes: { from, insert } });
+      m.update(r.update);
+      state = r.state;
+    }
+    release();
+    await m.settled();
+    check("three keystrokes behind one request are one edit", engine.calls.slice(1), [
+      { doc: "typed", edit: { from: 3, to: 3, insert: "def" } },
+    ]);
+    check("which leaves the engine's text the editor's", engine.docs.get("typed"), "abcdef");
+  }
+
+  {
     // A request that fails makes the next change start over with the whole text.
     const engine = fakeEngine({ failOn: (req) => req.edit?.insert === "!" });
     const s0 = EditorState.create({ doc: "abc" });

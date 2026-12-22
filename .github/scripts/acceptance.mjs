@@ -2157,13 +2157,14 @@ async function main() {
     const body = Array.from({ length: want }, (_, i) => String.fromCharCode(0x05d0 + i)).join(
       "\n#מעבר_עמוד\n",
     );
-    const filled = await act(`filling the second document to ${want} pages`, () => type(body));
-    check(
-      "the second document is a different length from the first",
-      (filled?.pages ?? 0) > wasA,
-      `${filled?.pages} against ${wasA}`,
-    );
-    const pagesB = filled?.pages ?? 0;
+    await act(`filling the second document to ${want} pages`, () => type(body));
+    // The first compile to finish can be of half the typing, on a slow runner.
+    // Waited for, and then checked, so a document that never gets there fails.
+    await page
+      .waitForFunction((n) => document.querySelectorAll(".preview-host .page").length > n, wasA, { timeout: 30_000 })
+      .catch(() => {});
+    const pagesB = await page.evaluate(() => document.querySelectorAll(".preview-host .page").length);
+    check("the second document is a different length from the first", pagesB > wasA, `${pagesB} against ${wasA}`);
 
     // The bug, stated: the second document is longer than the first by
     // construction, so the first document's pane showing the second's page count

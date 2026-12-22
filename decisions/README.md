@@ -155,6 +155,7 @@ supersede an earlier one without rewriting it.
 | 2026-11-23 | [the-shell-is-built-from-placements](2026-11-23-the-shell-is-built-from-placements.md) |
 | 2026-11-24 | [the-skip-that-named-itself](2026-11-24-the-skip-that-named-itself.md) |
 | 2026-12-13 | [the-test-plan](2026-12-13-the-test-plan.md) |
+| 2026-12-22 | [the-prelude-is-a-package](2026-12-22-the-prelude-is-a-package.md) |
 | 2026-12-22 | [one-application-three-builds](2026-12-22-one-application-three-builds.md) |
 | 2026-12-22 | [merge-plan](2026-12-22-merge-plan.md) |
 | 2026-12-01 | [the-miss-path-is-the-walk](2026-12-01-the-miss-path-is-the-walk.md) |

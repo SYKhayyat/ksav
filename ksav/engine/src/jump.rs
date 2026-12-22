@@ -20,9 +20,10 @@
 //!     world that produced it. `engine_for` exists so this module and
 //!     `compile_doc` build the same one.
 //!  2. **The writer's own coordinates.** What the compiler sees is `main.typ`:
-//!     an `#import "ksav.typ": *`, the `#show` wrapper, a blank line, then the
-//!     writer's text. A line number counted in that is two lines out, so both
-//!     directions convert through `diagnostics::body_offset_of` — the same value
+//!     an `#import "@ksav/he:1.0.0": *` (the package, #306), the `#show`
+//!     wrapper, a blank line, then the writer's text. A line number counted in
+//!     that is two lines out, so both directions convert through
+//!     `diagnostics::body_offset_of` — the same value
 //!     the diagnostics use, for the same reason, and deliberately not a second
 //!     copy of the arithmetic. It is read off the source this module already
 //!     built rather than measured by building a second one.

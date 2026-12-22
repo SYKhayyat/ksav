@@ -22,6 +22,48 @@ fn png() -> Asset {
     }
 }
 
+fn png_named(name: &str) -> Asset {
+    let mut asset = png();
+    asset.name = name.to_string();
+    asset
+}
+
+fn file_asset(name: &str, bytes: &[u8]) -> Asset {
+    Asset {
+        name: name.to_string(),
+        bytes: std::sync::Arc::new(bytes.to_vec()),
+    }
+}
+
+/// The text that actually landed on the page, for the file-loading tests.
+fn rendered_text(body: &str, assets: &Assets) -> String {
+    let doc = ksav_engine::compile_doc_with(body, &DocConfig::default(), assets)
+        .unwrap_or_else(|d| panic!("layout failed: {d:?}"));
+    ksav_engine::probe::text_runs(&doc)
+        .iter()
+        .map(|r| r.text.as_str())
+        .collect()
+}
+
+/// Compile a whole `.typ` the way a writer's own Typst would: no Ksav
+/// assembly, no engine resolvers — only the sibling sources and the files
+/// beside the document it was exported with.
+fn layout_typed(
+    source: &str,
+    files: &[(&str, &[u8])],
+    siblings: &[(&str, &str)],
+) -> Result<typst_layout::PagedDocument, String> {
+    let font = std::fs::read("assets/fonts/DavidLibre-Regular.ttf").expect("read test font");
+    let engine = typst_as_lib::TypstEngine::builder()
+        .main_file(source.to_string())
+        .fonts([font.as_slice()])
+        .with_static_source_file_resolver(siblings.iter().map(|(n, t)| (*n, *t)))
+        .with_static_file_resolver(files.iter().copied())
+        .build();
+    let typst::diag::Warned { output, .. } = engine.compile::<typst_layout::PagedDocument>();
+    output.map_err(|e| format!("{e:?}"))
+}
+
 #[test]
 fn an_image_sent_with_the_request_renders() {
     let assets = Assets {
@@ -64,6 +106,140 @@ fn a_missing_image_fails_with_a_useful_diagnostic_not_a_panic() {
     assert!(
         !out.diagnostics.is_empty(),
         "a missing image produced no diagnostic at all"
+    );
+}
+
+// ── every path family, against the writer's document (#306) ───────────────
+
+/// An asset in a subfolder, reached through the prelude command.
+#[test]
+fn a_prelude_image_path_resolves_against_the_writers_document() {
+    let assets = Assets {
+        files: vec![png_named("images/logo.png")],
+        fonts: vec![],
+    };
+    let out = compile_with(
+        "#תמונה(\"images/logo.png\", רוחב: 2cm)",
+        &DocConfig::default(),
+        &assets,
+    );
+    assert!(out.ok(), "diagnostics: {:?}", out.diagnostics);
+}
+
+/// A `path(…)` the writer resolved at their own call site passes through the
+/// prelude unchanged — the Typst spelling for a path handed to a package.
+#[test]
+fn an_image_given_a_writer_resolved_path_renders() {
+    let assets = Assets {
+        files: vec![png()],
+        fonts: vec![],
+    };
+    let out = compile_with(
+        "#תמונה(path(\"logo.png\"), רוחב: 2cm)",
+        &DocConfig::default(),
+        &assets,
+    );
+    assert!(out.ok(), "diagnostics: {:?}", out.diagnostics);
+}
+
+#[test]
+fn a_read_path_resolves_against_the_writers_document() {
+    let assets = Assets {
+        files: vec![file_asset("notes/hello.txt", b"hello from the document")],
+        fonts: vec![],
+    };
+    let body = "#read(\"notes/hello.txt\")";
+    let out = compile_with(body, &DocConfig::default(), &assets);
+    assert!(out.ok(), "diagnostics: {:?}", out.diagnostics);
+    assert!(
+        rendered_text(body, &assets).contains("hello from the document"),
+        "the read text did not reach the page"
+    );
+}
+
+#[test]
+fn a_json_path_resolves_against_the_writers_document() {
+    let assets = Assets {
+        files: vec![file_asset("data/meta.json", br#"{"message":"hello json"}"#)],
+        fonts: vec![],
+    };
+    let body = "#json(\"data/meta.json\").message";
+    let out = compile_with(body, &DocConfig::default(), &assets);
+    assert!(out.ok(), "diagnostics: {:?}", out.diagnostics);
+    assert!(
+        rendered_text(body, &assets).contains("hello json"),
+        "the JSON value did not reach the page"
+    );
+}
+
+#[test]
+fn a_bibliography_path_resolves_against_the_writers_document() {
+    let bib = br"@article{knuth1984,
+  author = {Knuth, Donald},
+  title = {The Art of Computer Programming},
+  year = {1984}
+}
+";
+    let assets = Assets {
+        files: vec![file_asset("refs/works.bib", bib)],
+        fonts: vec![],
+    };
+    let body = "@knuth1984\n\n#bibliography(\"refs/works.bib\")";
+    let out = compile_with(body, &DocConfig::default(), &assets);
+    assert!(out.ok(), "diagnostics: {:?}", out.diagnostics);
+    let text = rendered_text(body, &assets);
+    assert!(
+        text.contains("Knuth") || text.contains("Art"),
+        "the bibliography entries did not reach the page: {text:?}"
+    );
+}
+
+#[test]
+fn an_include_path_resolves_against_the_writers_document() {
+    let assets = Assets {
+        files: vec![file_asset("chapters/one.typ", b"included words")],
+        fonts: vec![],
+    };
+    let body = "#include \"chapters/one.typ\"";
+    let out = compile_with(body, &DocConfig::default(), &assets);
+    assert!(out.ok(), "diagnostics: {:?}", out.diagnostics);
+    assert!(
+        rendered_text(body, &assets).contains("included words"),
+        "the included text did not reach the page"
+    );
+}
+
+/// The same image path, in the two files an export hands the writer's own
+/// Typst: the self-contained one (prelude inlined) and the compact pair
+/// (`ksav.typ` beside the document).
+#[test]
+fn an_image_path_resolves_beside_the_exported_typ() {
+    let cfg = DocConfig::default();
+    let bytes = png().bytes.as_ref().clone();
+    let whole = ksav_engine::assemble_source("#תמונה(\"logo.png\", רוחב: 2cm)", &cfg);
+    assert!(
+        layout_typed(&whole, &[("logo.png", bytes.as_slice())], &[]).is_ok(),
+        "the self-contained export did not resolve the picture beside it"
+    );
+
+    let request = serde_json::json!({
+        "body": "#תמונה(\"logo.png\", רוחב: 2cm)",
+        "compact": true,
+    });
+    let answer: serde_json::Value =
+        serde_json::from_str(&ksav_engine::assemble_request(&request.to_string()).json()).unwrap();
+    assert_eq!(answer["ok"], true, "{answer:?}");
+    let document = answer["typst_source"].as_str().expect("compact source");
+    let prelude = answer["prelude"].as_str().expect("compact prelude");
+    let name = answer["prelude_name"].as_str().expect("prelude name");
+    assert!(
+        layout_typed(
+            document,
+            &[("logo.png", bytes.as_slice())],
+            &[(name, prelude)]
+        )
+        .is_ok(),
+        "the compact export did not resolve the picture beside the pair"
     );
 }
 

@@ -37,7 +37,7 @@ use crate::lang::commands::{
 };
 use crate::lang::prelude::{
     assemble_source, grow_inline_reserve, inline_reserve_cm_sheet, main_source, package_resolvers,
-    prelude_source,
+    prelude_file_source, PreludePackage,
 };
 use crate::{
     bodystream, named_arg, notemarks, page_ranges_for_export, pagelines, pagesvg, pagetext, parse,
@@ -175,23 +175,28 @@ pub(crate) fn engine_for(
     // So the two gates answer two different questions and neither substitutes for
     // the other: the reader's gate is what lets a *writer* be told their file was
     // refused, and this one is what makes the panic unreachable at all.
-    let files: Vec<(&str, &[u8])> = assets
-        .files
-        .iter()
-        .filter(|a| assets::diagnose_name(&a.name).is_none())
-        .map(|a| (a.name.as_str(), a.bytes.as_slice()))
-        .collect();
+    // The document's own files, served at the project root **and** under the
+    // `@ksav/he` package root: a relative path a writer types inside a prelude
+    // command resolves against the prelude's own directory now that the prelude
+    // is a package (#306), and that directory is not the writer's. See
+    // [`assets::DocumentFiles`].
+    let files = assets::DocumentFiles::new(&assets.files);
     // A font is not resolved by name — it is handed to the shaper as bytes — so
     // the gate does not apply to one, and `..` in a font's name is not a panic.
     let mut builder = TypstEngine::builder()
         .main_file(source)
         .fonts(fonts)
-        // The prelude, as a file the document imports. `Source` is `Arc`-backed,
-        // so this is a pointer copy into a one-entry map — the 111 KB parse
-        // behind it happened at the first compile of the process and will not
-        // happen again. See `prelude_source`.
-        .with_static_source_file_resolver([prelude_source().clone()])
-        .with_static_file_resolver(files);
+        // The prelude as the **package** the document imports (`@ksav/he:1.0.0`,
+        // #306): `PreludePackage` answers the manifest and the entrypoint from
+        // the parse this process already made, so the compile pays a pointer
+        // copy and no second parse. See `prelude_source`.
+        .add_file_resolver(PreludePackage)
+        // …and the same prelude as the sibling file `ksav.typ`, which is the
+        // arrangement before #306 and the one a compact export writes. Served
+        // second so the package is what an injected import resolves against and
+        // the file is what a document that names it by hand resolves against.
+        .with_static_source_file_resolver([prelude_file_source().clone()])
+        .add_file_resolver(files);
     // Bundled packages, off disk. Last in the chain, so nothing a document
     // carries with it can be shadowed by one. A `@local` root, if the shell set
     // one at startup, is a second resolver after it — see `package_resolvers`,

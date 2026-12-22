@@ -9,38 +9,42 @@ use std::collections::HashMap;
 use serde_json::{json, Value};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Context {
+pub(crate) enum Context {
     Content,
     Code,
 }
 
+#[derive(Clone)]
 pub(crate) struct Range {
     pub(crate) from: usize,
     pub(crate) to: usize,
-    unterminated: bool,
+    pub(crate) unterminated: bool,
 }
 
-struct Delimiter {
-    pos: usize,
-    ch: u8,
-    opener: bool,
-    name: String,
-    structural: bool,
+#[derive(Clone)]
+pub(crate) struct Delimiter {
+    pub(crate) pos: usize,
+    pub(crate) ch: u8,
+    pub(crate) opener: bool,
+    pub(crate) name: String,
+    pub(crate) structural: bool,
 }
 
+#[derive(Clone)]
 pub(crate) struct Head {
     pub(crate) from: usize,
-    name_from: usize,
+    pub(crate) name_from: usize,
     pub(crate) name_to: usize,
-    hash: bool,
-    ctx: Context,
+    pub(crate) hash: bool,
+    pub(crate) ctx: Context,
 }
 
-struct Frame {
-    open: usize,
-    close: usize,
-    ctx: Context,
-    name: String,
+#[derive(Clone)]
+pub(crate) struct Frame {
+    pub(crate) open: usize,
+    pub(crate) close: usize,
+    pub(crate) ctx: Context,
+    pub(crate) name: String,
 }
 
 #[derive(Clone, Copy)]
@@ -54,13 +58,13 @@ struct Open {
 
 pub(crate) struct Facts {
     pub(crate) comments: Vec<Range>,
-    raws: Vec<Range>,
-    strings: Vec<Range>,
+    pub(crate) raws: Vec<Range>,
+    pub(crate) strings: Vec<Range>,
     pub(crate) content_groups: Vec<Range>,
     pub(crate) closes: Vec<(usize, usize)>,
     pub(crate) heads: Vec<Head>,
-    frames: Vec<Frame>,
-    delims: Vec<Delimiter>,
+    pub(crate) frames: Vec<Frame>,
+    pub(crate) delims: Vec<Delimiter>,
     pub(crate) needs_recovery: bool,
 }
 
@@ -144,7 +148,7 @@ fn opener(c: u8) -> bool {
     matches!(c, b'[' | b'(' | b'{')
 }
 
-fn delimiter_char(c: u8) -> &'static str {
+pub(crate) fn delimiter_char(c: u8) -> &'static str {
     match c {
         b'[' => "[",
         b'(' => "(",
@@ -160,7 +164,7 @@ fn delimiter_char(c: u8) -> &'static str {
 /// forward UTF-8 walk handle nested frames and close pairs, whose end positions
 /// are not in document order. Memory is proportional to the output facts, not
 /// the length of a prose/raw/comment body; ASCII needs no conversion allocation.
-fn utf16_offsets(text: &str, strict: &mut Facts, recovery: Option<&mut Facts>) -> usize {
+pub(crate) fn utf16_offsets(text: &str, strict: &mut Facts, recovery: Option<&mut Facts>) -> usize {
     if text.is_ascii() {
         return text.len();
     }
@@ -547,7 +551,7 @@ pub(crate) fn scan_pass(text: &str, recover: bool) -> Facts {
     facts
 }
 
-fn context_name(ctx: Context) -> &'static str {
+pub(crate) fn context_name(ctx: Context) -> &'static str {
     match ctx {
         Context::Content => "content",
         Context::Code => "code",
@@ -676,6 +680,13 @@ fn scan_text(text: &str) -> Value {
 /// Input: `{ "text": string }`. Invalid JSON and a missing/non-string `text`
 /// are refusals in the same error shape as every other engine service.
 pub fn scan_request(input_json: &str) -> crate::services::Reply {
+    // A request naming a document is the stateful, incremental scan (#238):
+    // `scandoc.rs` keeps the document and rescans only the window an edit
+    // touched. A request carrying only `text` is the whole-document scan this
+    // service has always answered, and still does.
+    if let Some(reply) = crate::scandoc::request(input_json) {
+        return reply;
+    }
     let value: Value = match serde_json::from_str(input_json) {
         Ok(value) => value,
         Err(error) => {

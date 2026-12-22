@@ -114,7 +114,7 @@ record("every model entry names the issue that moves it", noIssue.length === 0, 
 const MODEL_OF_VIEW = 17; // 2026-12-15. The target is 0: lower it in the commit that retires one.
 // 43 since 21 December 2026, with no new reading: the word count moved out of
 // `layout.ts`, which draws and so was never counted here, into `wordcount.ts`.
-const READERS = 43; // A new reader is red until it is classified; a retired one lowers this.
+const READERS = 44; // 2026-12-22: +1 for scanmirror.ts, the transport half of the engine's stateful scan (#238). A new reader is red until it is classified; a retired one lowers this.
 
 record(
   `at most ${MODEL_OF_VIEW} modules of the view hold part of the model`,

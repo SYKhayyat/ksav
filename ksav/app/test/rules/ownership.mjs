@@ -63,6 +63,7 @@ export const CLASSIFIED = {
   scanmemo: { kind: "cache", issue: null, why: "keeps a scan for the typing path" },
   runtime: { kind: "transport", issue: null, why: "holds the view and the backend for its callers" },
   indexmirror: { kind: "transport", issue: null, why: "the client half of the engine's note index: opens the document, sends edits" },
+  scanmirror: { kind: "transport", issue: null, why: "the client half of the engine's stateful scan: opens the document, sends edits, applies the splice" },
   transports: { kind: "transport", issue: null, why: "HTTP, the desktop command and the wasm worker" },
   api: { kind: "transport", issue: null, why: "the types of the wire" },
   channels: { kind: "transport", issue: null, why: "the wire's channels and their queues" },

@@ -151,8 +151,12 @@ const codeLines = (body) =>
  * instead of spelling its character class themselves. That is a reading kept,
  * not a second answer added — the private regexes they replace were already
  * reading the grammar, and the sweep in `spans.test.mjs` now forbids another.
+ *
+ * 84 → 85 (2026-12-22, #238): `scanmirror.ts` is the editor's half of the
+ * engine's stateful scan; it reads `docTextOf` and installs the engine's
+ * answer. A transport, not a new decision — `owners.mjs` classifies it so.
  */
-const READERS = 84;
+const READERS = 85;
 
 /** The debt may shrink; a new entry needs an issue and a service that answers it. */
 const DEBT = MODEL.length;

@@ -1099,6 +1099,9 @@ export function scanWire(text: string): ScanWire {
   };
 }
 
+/** The wire facts each scan was assembled from, when the engine supplied them. */
+const WIRE_OF = new WeakMap<Scan, ScanWire>();
+
 /** Validate a wire projection without re-lexing it, then use normal assembly. */
 export function hydrateScan(text: string, value: unknown): Scan {
   const bad = (): never => { throw new Error("scan returned invalid lexical facts"); };
@@ -1164,8 +1167,286 @@ export function hydrateScan(text: string, value: unknown): Scan {
   for (const g of v.contentGroups) {
     if (text[g.from - 1] !== "[" || closes.get(g.from - 1) !== g.to) return bad();
   }
-  return assembleScan(text, { comments: v.strictComments, raws: v.raws,
+  const scan = assembleScan(text, { comments: v.strictComments, raws: v.raws,
     strings: v.strings, contentGroups: v.contentGroups, closes, heads: v.heads, frames: v.frames }, v.comments, true, v.delims);
+  WIRE_OF.set(scan, copyWire(text, v));
+  return scan;
+}
+
+/** A wire answer's facts as owned copies, so a splice never mutates the one it was given. */
+function copyWire(text: string, v: ScanWire): ScanWire {
+  return {
+    version: 1,
+    text_length: text.length,
+    delims: v.delims.map((d) => ({ ...d })),
+    comments: v.comments.map((c) => ({ ...c })),
+    strictComments: v.strictComments.map((c) => ({ ...c })),
+    raws: v.raws.map((c) => ({ ...c })),
+    strings: v.strings.map((g) => ({ from: g.from, to: g.to })),
+    contentGroups: v.contentGroups.map((g) => ({ from: g.from, to: g.to })),
+    closes: v.closes.map(([a, b]) => [a, b] as [number, number]),
+    heads: v.heads.map((h) => ({ ...h })),
+    frames: v.frames.map((f) => ({ ...f })),
+  };
+}
+
+// ------------------------------------------------- the stateful scan (#238)
+//
+// The engine keeps the open document and answers each edit with the facts of
+// the window it rescanned -- or, when the window could not be shown safe, the
+// whole document's facts (`scandoc.rs`). These are the client's half: the
+// splice over the cached wire facts, and the same splice applied to a plain
+// prose keystroke before the engine's answer lands, so a synchronous reader
+// never re-lexes the document on the typing path.
+
+/** One request to the stateful `scan` service (#238). */
+export interface ScanDocRequest {
+  doc: string;
+  /** The whole text: opens the document, or starts it over. */
+  text?: string;
+  /** One change, in the UTF-16 offsets CodeMirror gives. */
+  edit?: { from: number; to: number; insert: string };
+  /** Forget the document. */
+  close?: boolean;
+}
+
+/** A whole-document answer: the service's opening answer, or its fallback. */
+export type ScanWhole = ScanWire & { changed?: false };
+
+/** An edit's answer when the engine rescanned a window and the client splices. */
+export interface ScanChanged {
+  changed: true;
+  version: 1;
+  text_length: number;
+  /** Start of the changed stretch, in the old text's UTF-16 offsets. */
+  head: number;
+  /** One past its end, in the old text. */
+  tail: number;
+  /** The UTF-16 length change: what old facts from `tail` on move by. */
+  shift: number;
+  /** The window's own scan, offsets relative to the window. */
+  window: ScanWire;
+}
+
+export type ScanDocAnswer = ScanWhole | ScanChanged;
+
+/** Old items keyed below `head`, then the window's, then old items from `tail` on, moved. */
+function spliceList<T>(old: readonly T[], win: readonly T[], key: (t: T) => number, head: number, tail: number, at: (t: T, by: number) => T, shift: number): T[] {
+  const out: T[] = [];
+  for (const x of old) if (key(x) < head) out.push(x);
+  for (const x of win) out.push(at(x, head));
+  for (const x of old) if (key(x) >= tail) out.push(at(x, shift));
+  return out;
+}
+
+function spliceWire(old: ScanWire, win: ScanWire, head: number, tail: number, shift: number, textLength: number): ScanWire {
+  const oldLen = old.text_length;
+  const frames: Frame[] = [];
+  for (const f of old.frames) {
+    if (f.open < head) frames.push(f.close === oldLen && oldLen !== textLength ? { ...f, close: textLength } : f);
+  }
+  for (const f of win.frames) frames.push({ ...f, open: f.open + head, close: f.close + head });
+  for (const f of old.frames) {
+    if (f.open >= tail) frames.push({ ...f, open: f.open + shift, close: f.close + shift });
+  }
+  const closes: [number, number][] = [];
+  for (const [a, b] of old.closes) if (a < head) closes.push([a, b]);
+  for (const [a, b] of win.closes) closes.push([a + head, b + head]);
+  for (const [a, b] of old.closes) if (a >= tail) closes.push([a + shift, b + shift]);
+  const delims = spliceList(old.delims, win.delims, (d) => d.pos, head, tail, (d, by) => ({ ...d, pos: d.pos + by }), shift);
+  const heads = spliceList(old.heads, win.heads, (h) => h.from, head, tail, (h, by) => ({ ...h, from: h.from + by, nameFrom: h.nameFrom + by, nameTo: h.nameTo + by }), shift);
+  const range = <T extends { from: number; to: number }>(a: readonly T[], b: readonly T[]): T[] =>
+    spliceList(a, b, (r) => r.from, head, tail, (r, by) => ({ ...r, from: r.from + by, to: r.to + by }), shift);
+  return {
+    version: 1,
+    text_length: textLength,
+    delims,
+    comments: range(old.comments, win.comments),
+    strictComments: range(old.strictComments, win.strictComments),
+    raws: range(old.raws, win.raws),
+    strings: range(old.strings, win.strings),
+    contentGroups: range(old.contentGroups, win.contentGroups),
+    closes,
+    heads,
+    frames,
+  };
+}
+
+/**
+ * The scan the engine last answered for the open document — one slot, not
+ * subject to the four-entry snippet cache: a title or a note's words scanned
+ * between two keystrokes must not evict the document and send the next
+ * synchronous `scan(doc)` back to a whole-document lex.
+ */
+let INSTALLED: Scan | null = null;
+
+/** Remember an engine answer for a text, so `scan(text)` finds it without lexing. */
+function rememberScan(scan: Scan): void {
+  INSTALLED = scan;
+  CACHE.push(scan);
+  if (CACHE.length > CACHE_SIZE) CACHE.shift();
+  if (scan.text.length >= INCREMENTAL_FROM) RESUME = scan;
+}
+
+/** Install a whole wire answer as the scan of `text`, and remember it. */
+export function installScan(text: string, wire: ScanWire, remember = true): Scan {
+  const scan = hydrateScan(text, wire);
+  if (remember) rememberScan(scan);
+  return scan;
+}
+
+/** The scan already held for `text`, or null. Never lexes. */
+export function cachedScan(text: string): Scan | null {
+  if (INSTALLED?.text === text) return INSTALLED;
+  for (const s of CACHE) if (s.text === text) return s;
+  return null;
+}
+
+/**
+ * Apply one changed-window answer to the previous scan of the document,
+ * splicing the facts and reusing the nodes outside the window: the client's
+ * half of the stateful `scan` service. Null when the previous scan did not
+ * come from the engine (no wire facts to splice) or the answer does not fit
+ * the new text.
+ */
+export function applyScanEdit(old: Scan, answer: ScanChanged, newText: string, remember = true): Scan | null {
+  const fresh = spliceScan(old, answer, newText);
+  if (fresh && remember) rememberScan(fresh);
+  return fresh;
+}
+
+function spliceScan(old: Scan, answer: ScanChanged, newText: string): Scan | null {
+  const oldWire = WIRE_OF.get(old);
+  if (!oldWire || answer.version !== 1 || answer.text_length !== newText.length) return null;
+  const { head, tail, shift } = answer;
+  const win = answer.window;
+  if (!win || win.version !== 1 || win.text_length !== tail - head + shift) return null;
+  if (!(head >= 0 && head <= tail && tail <= oldWire.text_length)) return null;
+  if (oldWire.text_length + shift !== newText.length) return null;
+  const newWire = spliceWire(oldWire, win, head, tail, shift, newText.length);
+  const closes = new Map<number, number>();
+  for (const [o, c] of newWire.closes) closes.set(o, c);
+
+  // Nodes: none crosses a window boundary the engine called safe, so the three
+  // runs are three forests and the window's heads are the only new nodes.
+  const nodes: Node[] = old.nodes.slice(0, lowerBound(old.nodes, head, (n) => n.from));
+  const roots: Node[] = old.roots.slice(0, lowerBound(old.roots, head, (n) => n.from));
+  const mid = win.heads.map((h) => buildNode(newText, { ...h, from: h.from + head, nameFrom: h.nameFrom + head, nameTo: h.nameTo + head }, closes));
+  contain(mid, roots);
+  tableParts(newText, mid);
+  for (const n of mid) nodes.push(n);
+  const from = lowerBound(old.nodes, tail, (n) => n.from);
+  if (shift === 0) {
+    for (let i = from; i < old.nodes.length; i++) nodes.push(old.nodes[i]);
+    for (let i = lowerBound(old.roots, tail, (n) => n.from); i < old.roots.length; i++) roots.push(old.roots[i]);
+  } else {
+    const moved: Node[] = [];
+    for (let i = from; i < old.nodes.length; i++) moved.push(moveNode(old.nodes[i], shift));
+    contain(moved, roots);
+    for (const n of moved) {
+      if (n.cells) n.cells = n.children.filter((c) => c.role === "cell");
+      nodes.push(n);
+    }
+  }
+  const fresh: Scan = {
+    nodes,
+    roots,
+    comments: newWire.strictComments,
+    recoveryComments: newWire.comments,
+    delims: newWire.delims,
+    raws: newWire.raws,
+    strings: newWire.strings,
+    contentGroups: newWire.contentGroups,
+    byStart: new Map(),
+    closes,
+    frames: newWire.frames,
+    text: newText,
+  };
+  demandByStart(fresh);
+  WIRE_OF.set(fresh, newWire);
+  let mark = MARK_OF.get(old);
+  if (!mark) MARK_OF.set(old, (mark = {}));
+  EDIT_OF.set(fresh, { was: mark, head, tail: Math.min(tail, oldWire.text_length), delta: shift });
+  return fresh;
+}
+
+/** One change, in the coordinates of the text before it. */
+export interface ScanChange {
+  from: number;
+  to: number;
+  insert: string;
+}
+
+const PROSE_INSERT = /^[\p{L}\p{M}\p{N}\s.,;:!?'‘’“”„–—ֽ׳״%-]*$/u;
+const WORD_CHAR = /[\p{L}\p{M}\p{N}_-]/u;
+const MARKUP_CHAR = /[#`\\\/"'()\[\]{}:*_@<>=~$|]/;
+
+/** Whether a fact of `wire`, or a call, touches the stretch an edit changes. */
+function editTouchesMarkup(wire: ScanWire, nodes: readonly Node[], a: number, b: number): boolean {
+  const touches = (s: number, e: number): boolean => (a === b ? s < a && e > a : s < b && e > a);
+  for (const r of wire.comments) if (touches(r.from, r.to)) return true;
+  for (const r of wire.strictComments) if (touches(r.from, r.to)) return true;
+  for (const r of wire.raws) if (touches(r.from, r.to)) return true;
+  for (const r of wire.strings) if (touches(r.from, r.to)) return true;
+  for (const r of wire.contentGroups) if (touches(r.from, r.to)) return true;
+  for (const f of wire.frames) if (touches(f.open, f.close)) return true;
+  for (const [o, c] of wire.closes) if (touches(o, c)) return true;
+  for (const h of wire.heads) if (touches(h.from, h.nameTo)) return true;
+  for (const n of nodes) if (touches(n.from, n.to)) return true;
+  for (const d of wire.delims) if (a !== b && d.pos > a && d.pos < b) return true;
+  return false;
+}
+
+/**
+ * Carry the held scan across plain prose edits before the engine's answer
+ * lands -- the keystroke between answers, as `notes.ts::carryIndex` does for
+ * the note index. True when the shifted scan was installed for `after`.
+ *
+ * Only an edit whose text and neighbours are prose, and which no fact of the
+ * scan touches, is carried: a `#`, a bracket, a fence, a comment or an edit
+ * inside a group is left for the engine's answer.
+ */
+export function carryScan(before: string, edits: readonly ScanChange[], after: string): boolean {
+  let current = before;
+  let scan = cachedScan(before);
+  if (!scan) return false;
+  for (let i = 0; i < edits.length; i++) {
+    const { from: a, to: b, insert } = edits[i];
+    if (a > b || b > current.length) return false;
+    if (!PROSE_INSERT.test(insert) || !PROSE_INSERT.test(current.slice(a, b))) return false;
+    if (MARKUP_CHAR.test((current[a - 1] ?? "") + (current[b] ?? ""))) return false;
+    let lo = a;
+    while (lo > 0 && WORD_CHAR.test(current[lo - 1] ?? "")) lo--;
+    let hi = b;
+    while (hi < current.length && WORD_CHAR.test(current[hi] ?? "")) hi++;
+    if (current[lo - 1] === "#" || "[(.".includes(current[hi] ?? " "))) return false;
+    const wire = WIRE_OF.get(scan);
+    if (!wire || editTouchesMarkup(wire, scan.nodes, a, b)) return false;
+    const next = i === edits.length - 1 ? after : current.slice(0, a) + insert + current.slice(b);
+    if (i === edits.length - 1 && next.length !== current.length - (b - a) + insert.length) return false;
+    const delta = insert.length - (b - a);
+    const empty: ScanWire = {
+      version: 1,
+      text_length: insert.length,
+      delims: [],
+      comments: [],
+      strictComments: [],
+      raws: [],
+      strings: [],
+      contentGroups: [],
+      closes: [],
+      heads: [],
+      frames: [],
+    };
+    const answer: ScanChanged = { changed: true, version: 1, text_length: next.length, head: a, tail: b, shift: delta, window: empty };
+    const fresh = spliceScan(scan, answer, next);
+    if (!fresh) return false;
+    scan = fresh;
+    current = next;
+  }
+  if (current !== after) return false;
+  rememberScan(scan);
+  return true;
 }
 
 // ----------------------------------------------------------------- assembly
@@ -1535,6 +1816,10 @@ function readColumns(text: string, node: Node, closes: Map<number, number>, fact
  * compiled beside it.
  */
 export function scan(text: string): Scan {
+  if (INSTALLED?.text === text) {
+    if (text.length >= INCREMENTAL_FROM) RESUME = INSTALLED;
+    return INSTALLED;
+  }
   for (let i = 0; i < CACHE.length; i++) {
     if (CACHE[i].text === text) {
       // Most-recent last, so the eviction below drops the coldest entry.
@@ -1544,10 +1829,29 @@ export function scan(text: string): Scan {
       return hit;
     }
   }
-  // An incremental rescan is not a whole-document scan: the counter below is
-  // what the browser fence reads as "the typing path re-derived the document",
-  // and counting a windowed rescan would make it say that of every keystroke
-  // after the first (#445).
+  // An edit of the text just held: carry the facts across the changed stretch
+  // before considering a whole-document lex. The mirror does the same on each
+  // update; doing it here as well keeps a reader that asks between the
+  // keystroke and the plugin's update on the carried splice rather than on a
+  // whole lex.
+  if (INSTALLED && INSTALLED.text !== text) {
+    const before = INSTALLED.text;
+    const room = Math.min(before.length, text.length);
+    let p = 0;
+    while (p < room && before.charCodeAt(p) === text.charCodeAt(p)) p++;
+    let q = 0;
+    while (q < room - p && before.charCodeAt(before.length - 1 - q) === text.charCodeAt(text.length - 1 - q)) q++;
+    const insert = text.slice(p, text.length - q);
+    if (carryScan(before, [{ from: p, to: before.length - q, insert }], text)) {
+      const carried = cachedScan(text);
+      if (carried) return carried;
+    }
+  }
+  // The engine's stateful scan owns the document's answer (#238): the mirror
+  // installs what the engine answered (or the splice carried across the
+  // keystroke). What is left for a text no answer is held for -- a snippet, a
+  // title, the frame before the engine replied, a unit test with no backend --
+  // is the local scanner below, including its windowed rescan.
   const resumed = rescan(text);
   if (resumed === null) SCAN_MISSES++;
   const fresh = resumed ?? scanUncached(text);
@@ -1737,6 +2041,7 @@ export function scanDoc(doc: { toString(): string }): Scan {
 /** Drop every memo. Only tests need this — a scan is a pure function of its text. */
 export function clearScanCache(): void {
   CACHE.length = 0;
+  INSTALLED = null;
   LEX_CACHE.length = 0;
   RESUME = null;
   KEYED = new WeakMap();
@@ -1920,14 +2225,14 @@ function recoveryLex(entry: { recovery?: Lex }, text: string): Lex {
 // compares every field. Anything this cannot splice — a document the strict
 // lex calls unbalanced, which takes the recovery pass — goes the long way.
 
-/** The strict lex each scan was assembled from, for the next edit to resume. */
-const LEX_OF = new WeakMap<Scan, Lex>();
-
 /**
  * Below this a whole scan is cheaper than finding the edit. Measured at the
  * crossover: a 16 KB document scans in well under a millisecond.
  */
 const INCREMENTAL_FROM = 16_384;
+
+/** The strict lex each scan was assembled from, for the next edit to resume. */
+const LEX_OF = new WeakMap<Scan, Lex>();
 
 /** The first index whose key is at least `at`, in a list sorted by key. */
 function lowerBound<T>(items: readonly T[], at: number, key: (t: T) => number): number {
@@ -2458,6 +2763,8 @@ export type Delimiters = { delims: Delimiter[]; comments: Comment[] };
  * value probe below is a pointer compare that hits immediately.
  */
 export function delimiters(text: string): Delimiters {
+  const held = cachedScan(text);
+  if (held) return { delims: held.delims, comments: held.recoveryComments };
   const entry = lexical(text);
   // Balanced documents use exactly the same lexical result as scan(). Only a
   // mismatched closer/unwind asks for the recovery pass used by the lint.

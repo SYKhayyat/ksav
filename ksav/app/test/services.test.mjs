@@ -89,6 +89,7 @@ const CALLS = [
   ["spell", (b) => b.spell("שלום", ""), { misspellings: [] }],
   ["suggest", (b) => b.suggest("שלום", ""), { suggestions: [] }],
   ["scan", (b) => b.scan("abc#f[x]"), scanWire("abc#f[x]")],
+  ["scan", (b) => b.scanDoc({ doc: "a", text: "abc#f[x]" }), scanWire("abc#f[x]")],
   ["words", (b) => b.words("abc"), { words: "abc" }],
   ["notes", (b) => b.notes({ doc: "a", text: "#הערה[x]" }), { length: 8, notes: [] }],
   ["docfile", (b) => b.docfile({ op: "read", text: "שלום" }), { wrapped: false, body: "שלום" }],

@@ -17,7 +17,7 @@
 // (`transports.ts`), or the per-backend caches (`compilecache.ts`).
 
 import type { GitOp } from "./services.gen";
-import { type Scan, type ScanWire } from "./spans";
+import { type Scan, type ScanDocAnswer, type ScanDocRequest, type ScanWire } from "./spans";
 import type { NotesAnswer, NotesRequest } from "./noteindex";
 
 export interface DocConfig {
@@ -1128,6 +1128,11 @@ export interface Backend {
   places(body: string, cfg: DocConfig, at: BodySpot, assets?: RequestAssets): Promise<Places>;
   /** Structural facts from the Rust scanner, for consumers that can await. */
   scan(text: string, opts?: { signal?: AbortSignal }): Promise<ScanResult>;
+  /**
+   * The stateful scan: open a document once, then send one edit at a time and
+   * receive the changed window's facts to splice (#238).
+   */
+  scanDoc(req: ScanDocRequest): Promise<ScanDocAnswer>;
   /** The words a range prints, with the markup taken out (#373). */
   words(text: string, from?: number, to?: number, opts?: { signal?: AbortSignal }): Promise<string>;
   /** The engine's note index for an open document, kept edit by edit (#238). */

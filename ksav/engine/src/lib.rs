@@ -155,6 +155,10 @@ pub mod print;
 pub mod probe;
 /// The JSON scan used by the bracket-lint seam in Rust and WASM.
 pub mod scan;
+/// The stateful scan: one document, kept edit by edit, rescanned by window
+/// and spliced (#238). Reached through the `scan` service when a request names
+/// a `doc`; the stateless `{text}` form stays in `scan.rs`.
+pub mod scandoc;
 /// The catalogue of sefarim, and the order a source index prints them in.
 pub mod sefarim;
 /// Every engine service, once — what `server.rs`, the wasm binding and the

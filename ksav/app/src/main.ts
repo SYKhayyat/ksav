@@ -82,6 +82,7 @@ import { fillEmittedPanes } from "./emitted";
 import { fillPrintedPanes, schedulePrintedBuild } from "./printed";
 import { scanForBackend } from "./scanmemo";
 import { noteMirror } from "./indexmirror";
+import { scanMirror } from "./scanmirror";
 import { applyPreview, drawCurrentInto } from "./preview";
 import { sourceViews, toEveryPane, wirePanes } from "./panestate";
 import { renderPanes, refreshPaneHeads } from "./panehost";
@@ -251,6 +252,10 @@ function makeState(body: string, writer: boolean, at?: number): EditorState {
     // The engine keeps this document's notes edit by edit, and its answer
     // becomes the index every `notesIn` reads (#238).
     noteMirror(() => runtime.backend),
+    // The engine keeps this document's scan edit by edit too, and the answer
+    // spliced into the cached scan is what every `scan`/`scanDoc` reads (#238,
+    // #443).
+    scanMirror(() => runtime.backend),
     EditorView.updateListener.of((u) => {
       if (u.docChanged || u.selectionSet) updateContextBar();
       // The caret moved and the text did not — an arrow key, a click, a jump.

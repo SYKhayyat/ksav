@@ -1,5 +1,13 @@
 # Upstream draft — Typst: a line with several notes moves overleaf and leaves its first note behind
 
+**Status 2026-12-22: not to be filed.** typst/typst#5314 (open) covers it. Still fails on 0.15.1. The elided repro and heights below did not reproduce as written; this file does (first note on page 1, its anchor on page 2):
+
+```typ
+#set page(height: 842pt, width: 595pt, margin: 72pt)
+#v(600pt)
+Anchorword#footnote[Firstnote word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word.] then#footnote[Second word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word.] more#footnote[Third word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word.] and#footnote[Fourth word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word.] text text text text text text text text text text text text text text text text text text text text text text text text text text text text text text text text text text text text text text text text
+```
+
 *Not filed. A draft bug report for upstream Typst, written while fixing #387 on
 2026-12-22.*
 

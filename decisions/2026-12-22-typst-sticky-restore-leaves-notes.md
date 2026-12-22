@@ -1,5 +1,7 @@
 # Upstream draft — Typst: notes of a migrating run of headings print on the page before
 
+**Status 2026-12-22: not to be filed.** typst/typst#5314 (open) has the same sticky-heading repro and the root cause. Still fails on 0.15.1.
+
 *Not filed. A draft bug report for upstream Typst, written while fixing #386 on
 2026-12-22.*
 

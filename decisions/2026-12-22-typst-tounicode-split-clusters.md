@@ -1,5 +1,7 @@
 # Upstream draft — Typst PDF: a pointed cluster split into two text objects copies twice
 
+**Status 2026-12-22: already reported** in our comment on typst/typst#4225 (2026-12-15). Nothing more to file. Still fails on 0.15.1.
+
 *Not filed. A draft bug report for upstream Typst, written while fixing #425 on
 2026-12-22.*
 

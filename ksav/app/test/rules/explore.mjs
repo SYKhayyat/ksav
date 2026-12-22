@@ -158,8 +158,13 @@ const SAME = {
 
 /** Every pane to its top, then two frames for CodeMirror to draw there. */
 const TO_TOP = () => {
+  // Zoom is not restored by a reload, on purpose (panehost.ts, zoomPane), and a
+  // zoomed window hides the other panes' text: both looks are taken unzoomed.
+  document.querySelector(".has-zoom")?.classList.remove("has-zoom");
+  for (const c of ["pane-zoomed", "pane-hidden"]) for (const z of document.querySelectorAll(`.${c}`)) z.classList.remove(c);
   for (const s of document.querySelectorAll("[data-pane] .cm-scroller")) s.scrollTop = 0;
-  return new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  // A pane that was hidden draws its lines only once CodeMirror has measured it.
+  return new Promise((r) => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(r)), 300));
 };
 
 /** What the rules compare: read from the page, never from the app's modules. */

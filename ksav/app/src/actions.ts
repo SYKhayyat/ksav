@@ -246,6 +246,19 @@ import { hasKey, t, tf } from "./i18n";
 import * as structure from "./structure";
 import * as styles from "./styles";
 
+/**
+ * Is `id` one of the structural operations (`structure.STRUCTURE_ACTIONS`)?
+ *
+ * Asked by `boxlayers.ts` when a layer's key declines: a structure action is a
+ * context fallback, so the ordinary key goes through, and any other binding is
+ * the layer's final answer on the chord. It lives here rather than beside the
+ * caller because `boxlayers.ts` may not import the grammar
+ * (`test/boundary.test.mjs`), and this module already reads `structure`.
+ */
+export function isStructureAction(id: string): boolean {
+  return structure.actionById(id) !== undefined;
+}
+
 export function actionName(id: string, savedNames: ReadonlyMap<string, string>): string {
   const structural = structure.actionById(id);
   if (structural) return t(structural.label);

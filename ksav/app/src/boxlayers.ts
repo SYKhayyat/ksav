@@ -13,10 +13,10 @@
 // the ribbon) needs it too, and `actionsurface` imports half the application.
 
 import type { EditorView, KeyBinding } from "@codemirror/view";
+import { isStructureAction } from "./actions";
 import * as panes from "./panes";
 import * as panestate from "./panestate";
 import * as runtime from "./runtime";
-import * as structure from "./structure";
 import * as views from "./views";
 
 /** The view a box with no pane behind it is taken to be: the whole file, raw. */
@@ -82,7 +82,7 @@ export function layerKeys(run: (id: string, v: EditorView) => boolean): KeyBindi
       // Structural keys are context fallbacks: when none of them applies,
       // returning false lets the ordinary key through (Enter in prose). Any
       // other binding is the layer's final answer on that chord.
-      return ids.some((id) => !structure.actionById(id));
+      return ids.some((id) => !isStructureAction(id));
     },
   }));
 }

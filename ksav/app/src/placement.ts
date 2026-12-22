@@ -580,6 +580,13 @@ export function shellPlace(id: string): Place | undefined {
   return ACTION_PLACE[id] ?? familyPlace(id);
 }
 
+/** A `ReadonlyMap` is not a `Map` and `instanceof` alone narrows to `Map<any, any>`; this keeps the type. */
+function isPlaceMap(
+  p: ReadonlyMap<string, PlaceOverride | null> | Readonly<Record<string, PlaceOverride | null>>,
+): p is ReadonlyMap<string, PlaceOverride | null> {
+  return p instanceof Map;
+}
+
 /** The place a command takes from its category and the overrides. */
 function commandPlace(c: CommandDef): Place {
   const override = PLACE_OVERRIDE[c.he];
@@ -601,7 +608,9 @@ export function placed(
   src: PlaceSources,
   places: ReadonlyMap<string, PlaceOverride | null> | Readonly<Record<string, PlaceOverride | null>> = shippedPlacePatches(),
 ): PlacedAction[] {
-  const patches = places instanceof Map ? places : new Map(Object.entries(places));
+  const patches: ReadonlyMap<string, PlaceOverride | null> = isPlaceMap(places)
+    ? places
+    : new Map(Object.entries(places));
   const builtIns = new Set(src.builtIns);
   const out: PlacedAction[] = [];
   const doors = new Set<string>();
@@ -621,7 +630,7 @@ export function placed(
     const lay = patches.get(id) ?? null;
     const group = lay?.group;
     const menu = lay?.menu ?? (group ? menuOfGroup(group) : undefined);
-    const place = base ?? (menu && group ? ({ menu: menu as MenuId, group } as Place) : undefined);
+    const place = base ?? (menu && group ? { menu: menu as MenuId, group } : undefined);
     // An orphan is not placed here; `placement.test.mjs` names it. Placing it
     // under a fallback would be the habit `menus.ts`'s floor warned against.
     if (!place) continue;
@@ -691,7 +700,7 @@ function applyPatch(place: Place, p: PlaceOverride): void {
   if (p.face !== undefined) place.face = p.face;
   if (p.home !== undefined) place.home = p.home;
   if (p.order !== undefined) place.order = p.order;
-  if (p.icon !== undefined) place.icon = p.icon as IconId;
+  if (p.icon !== undefined) place.icon = p.icon;
   if (p.size !== undefined) place.size = p.size as FaceSize;
 }
 

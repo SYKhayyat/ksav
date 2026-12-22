@@ -10,7 +10,8 @@
 // hands nothing back — narrowing answers through the wiring object.
 
 import { EditorView } from "@codemirror/view";
-import { EditorState, Transaction } from "@codemirror/state";
+import { EditorState, Transaction, type StateCommand } from "@codemirror/state";
+import { undo, redo } from "@codemirror/commands";
 import { forwardedEdit } from "./ksav-lang";
 import * as panestate from "./panestate";
 import { narrowedTo, narrowAnchor, sameNarrow, changeReachesOut, spanAt, insideSpan, setNarrow, type NarrowTo } from "./narrowing";
@@ -52,6 +53,33 @@ function mirrorChange(from: EditorView, tr: Transaction) {
     panestate.setMirroring(false);
   }
 }
+
+/**
+ * Undo or redo from whichever box the caret is in (#447).
+ *
+ * One document has one history and the primary box holds it: what is typed into
+ * another box is forwarded there, and comes back with `addToHistory` off. So a
+ * box asked to undo has nothing of its own to take back. It asks the primary,
+ * the change mirrors back, and the caret follows it here.
+ */
+function inHistory(command: StateCommand, v: EditorView): boolean {
+  const primary = panestate.primaryView();
+  if (!primary || primary === v || !panestate.paneViewsAll().includes(v)) return command(v);
+  panestate.setForwarding(true);
+  try {
+    if (!command(primary)) return false;
+  } finally {
+    panestate.setForwarding(false);
+  }
+  v.dispatch({
+    selection: primary.state.selection,
+    scrollIntoView: true,
+    annotations: Transaction.addToHistory.of(false),
+  });
+  return true;
+}
+export const undoHere = (v: EditorView): boolean => inHistory(undo, v);
+export const redoHere = (v: EditorView): boolean => inHistory(redo, v);
 
 /** One source pane's editor. */
 export function makePaneView(host: HTMLElement, state: EditorState): EditorView {

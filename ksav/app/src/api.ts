@@ -16,7 +16,7 @@
 // This file refuses to answer for: how any transport honours the contract
 // (`transports.ts`), or the per-backend caches (`compilecache.ts`).
 
-import { SERVICE, type GitOp } from "./services.gen";
+import type { GitOp } from "./services.gen";
 import { type Scan, type ScanWire } from "./spans";
 import type { NotesAnswer, NotesRequest } from "./noteindex";
 
@@ -991,7 +991,16 @@ export interface TexStatus {
 export type TexAction = "status" | "install" | "cancel" | "remove";
 
 export interface Backend {
-  readonly kind: string; // "server" | "wasm"
+  /** For the engine badge only; behaviour asks the capability flags below. */
+  readonly kind: "server" | "wasm" | "desktop";
+  /** This build has the Girsa half, so `sourcesOf` answers with a client. */
+  readonly hasSources: boolean;
+  /** This build queues a job marked `background` behind foreground work. */
+  readonly background: boolean;
+  /** This build reaches the machine: git, TeX, local files, the loopback. */
+  readonly hasMachine: boolean;
+  /** This build is the installed desktop shell rather than a served page. */
+  readonly isDesktop: boolean;
   compile(body: string, cfg: DocConfig, assets?: RequestAssets, opts?: CompileOpts): Promise<CompileResult>;
   /**
    * The document as Typst source — prelude, page setup, chapters expanded —
@@ -1097,6 +1106,27 @@ export interface Backend {
    * tab has no machine to install on, and the wasm build refuses.
    */
   tex(action: TexAction): Promise<TexStatus>;
+  /** Read or rewrite the `.ksav` container without every client parsing it. */
+  docfile(req: DocfileRequest): Promise<DocfileAnswer>;
+}
+
+/** The `.ksav` container service's request. */
+export type DocfileRequest =
+  | { op: "read"; text: string }
+  | { op: "write"; original: string; body: string };
+
+/** What reading a `.ksav` says: its body, whether it was wrapped, and the
+ *  wrapper fields a compile request carries. */
+export interface DocfileAnswer {
+  wrapped: boolean;
+  body: string;
+  raw?: string;
+  customCommands?: string;
+  config?: Record<string, unknown>;
+  assets?: unknown[];
+  preambleNames?: string[];
+  preambleLines?: number;
+  text?: string;
 }
 
 /** One shared scan for lints, preview and export warnings —
@@ -1253,19 +1283,14 @@ export interface Refreshed {
  * it had just claimed. A required `kind` makes the assignment legal and the
  * optional half readable.
  */
-type Probe<T> = Partial<T> & { kind: Backend["kind"] };
+type Probe<T> = Partial<T> & { readonly kind: Backend["kind"] };
+
+function isSources(b: Backend | undefined): b is Backend & Sources {
+  return !!b?.hasSources;
+}
 
 export function sourcesOf(b: Backend | undefined): Sources | null {
-  // Declared as the probe rather than asserted into it: every backend has a
-  // `kind`, so `Backend` is assignable to `Probe<Sources>` and the annotation
-  // is the whole widening. A cast here would be the shape #221 was about — and
-  // a plain `Partial<Sources>` is a *weak* type, which `Backend` shares no
-  // members with, so the annotation needs the one field both ends agree on.
-  const s: Probe<Sources> | undefined = b;
-  if (!s || typeof s.inbox !== "function") return null;
-  // A browser tab has no loopback, and no amount of duck-typing changes that.
-  if (SERVICE.inbox.nativeOnly && s.kind === "wasm") return null;
-  return s as Sources;
+  return isSources(b) ? b : null;
 }
 
 /**

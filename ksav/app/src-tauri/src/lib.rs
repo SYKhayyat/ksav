@@ -34,7 +34,7 @@
 //! `async fn` alone is not enough either: an async command runs on the async
 //! runtime, and Typst layout is CPU-bound work that would occupy a runtime
 //! worker for its whole duration. It hands off to `spawn_blocking`, which is
-//! what that pool is for. Which calls need it is [`Cost`] on the service rather
+//! what that pool is for. Which calls need it is `ksav_engine::services::Cost` on the service rather
 //! than a decision taken again per command — that is what got it wrong before.
 
 /// Who owns `ksav://`. Its own module because the rule is worth arguing with
@@ -49,8 +49,6 @@ mod open;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-
-use ksav_engine::services::{self, Cost};
 
 /// Run CPU-bound engine work off both the UI thread and the async runtime.
 async fn offload<F, T>(f: F) -> Result<T, String>
@@ -136,21 +134,18 @@ fn ksav_dictionary_where(app: tauri::AppHandle) -> Result<String, String> {
 /// which is what the frontend can act on. It should be unreachable — the only
 /// thing that produces these strings is the generated table both sides read.
 #[tauri::command]
-async fn ksav_call(name: String, input: String) -> Result<String, String> {
-    let Some(svc) = services::find(&name) else {
-        return Err(format!("no engine service named {name}"));
-    };
-    match svc.cost {
-        // Laying out a document, checking a page of Hebrew, waiting on the
-        // loopback: none of that belongs on the thread that draws the window.
-        // `.json()` here and not in the engine's `call`: this binding picks the
-        // thread, so it has to hold the answer before it holds the text. The
-        // envelope is still written once, by `Reply::json` (#215).
-        Cost::Layout | Cost::Work => offload(move || (svc.call)(&input).json()).await,
-        // A registry read or a queue drain. Going through the blocking pool for
-        // these would cost more in scheduling than the work itself.
-        Cost::Quick => Ok((svc.call)(&input).json()),
-    }
+async fn ksav_call(
+    name: String,
+    input: String,
+    deadline_ms: Option<u64>,
+) -> Result<String, String> {
+    let deadline = deadline_ms
+        .filter(|ms| *ms > 0)
+        .map(std::time::Duration::from_millis);
+    // Every service goes off the window thread through the engine's one
+    // dispatch policy. That policy decides what a layout costs in time and
+    // slots; this binding only decides which thread waits for the answer.
+    offload(move || ksav_engine::dispatch::call(&name, &input, deadline)).await
 }
 
 /// A file's modification time (ms since the epoch) and size.
@@ -1297,7 +1292,7 @@ pub fn run() {
             // does its own waiting. So the shell reads the one budget and hands
             // it over before the writer can start a compile (#109).
             if let Some(window) = app.get_webview_window("main") {
-                let ms = ksav_engine::server::compile_deadline().as_millis() as u64;
+                let ms = ksav_engine::dispatch::compile_deadline().as_millis() as u64;
                 if let Err(e) = window.eval(format!("window.__ksavCompileTimeoutMs = {ms};")) {
                     // A page that cannot be told keeps the documented default,
                     // which is what it used before this existed.

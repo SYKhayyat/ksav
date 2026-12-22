@@ -59,12 +59,12 @@ export const WHY: Readonly<Record<Exclude<Standing["kind"], "ready">, string>> =
  * Can this document be asked about, and if not, which of the three reasons is
  * it.
  *
- * `backendKind` is `Backend.kind` — `"wasm"` is the one that cannot ask at all.
- * Everything else turns on the binding, because a path on disk is the whole
- * requirement.
+ * `hasMachine` is the backend's capability flag — the browser build cannot ask
+ * at all. Everything else turns on the binding, because a path on disk is the
+ * whole requirement.
  */
-export function standing(binding: FileBinding | null | undefined, backendKind: string): Standing {
-  if (backendKind === "wasm") return { kind: "no-build" };
+export function standing(binding: FileBinding | null | undefined, hasMachine: boolean): Standing {
+  if (!hasMachine) return { kind: "no-build" };
   if (!binding) return { kind: "no-file" };
   // The download tier never wrote a file anywhere Ksav can find again, and the
   // handle tier has a real file with no path — `canWriteBack` already draws

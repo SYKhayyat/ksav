@@ -33,7 +33,7 @@ export async function refresh(action: TexAction = "status"): Promise<void> {
   const into = panel;
   if (!into) return;
   const backend = runtime.backend;
-  if (!backend || backend.kind === "wasm") {
+  if (!backend || !backend.hasMachine) {
     into.replaceChildren(el("div", { class: "set-note" }, [t("texBrowser")]));
     return;
   }

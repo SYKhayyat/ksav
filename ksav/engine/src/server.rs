@@ -13,17 +13,13 @@
 //! This is exactly the backend a Tauri or browser front end talks to; the
 //! native shell can be wrapped around it later without touching this contract.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::Duration;
-
 use tiny_http::{Header, Method, Response, Server};
-
-use crate::facts::DEFAULT_COMPILE_TIMEOUT_MS;
 
 // `error_json` lives beside the registry: a refusal from the dispatcher and a
 // refusal from the service itself have to be indistinguishable to whoever reads
 // the answer, so there is one function that writes both.
-use crate::services::{self, error_json, Cost, Service};
+use crate::dispatch::pool_threads;
+use crate::services::{self, error_json, Service};
 
 /// Content-Security-Policy for the served editor.
 ///
@@ -170,7 +166,7 @@ fn token_meta(token: &str) -> String {
 /// run.
 #[allow(dead_code)] // reached only under `--features embed-ui`
 fn page_for_run(html: &str, token: Option<&str>) -> String {
-    let mut meta = budget_meta(compile_deadline().as_millis() as u64);
+    let mut meta = budget_meta(crate::dispatch::compile_deadline().as_millis() as u64);
     if let Some(t) = token {
         meta.insert_str(0, &token_meta(t));
     }
@@ -278,46 +274,6 @@ fn max_body_bytes() -> u64 {
     crate::knobs::number("KSAV_MAX_BODY_BYTES").unwrap_or(DEFAULT_MAX_BODY_BYTES)
 }
 
-/// How many threads the request pool has.
-///
-/// The server was strictly serial: one loop, one compile at a time, so four
-/// concurrent compiles returned in 469/868/1255/1667 ms — a perfect staircase —
-/// and a spell check queued behind a compile waited for the whole render. Typst
-/// layout is CPU-bound, so the pool is sized to the machine rather than made
-/// unbounded: more threads than cores would only trade throughput for context
-/// switches, and an unbounded pool would let a stuck client spawn threads until
-/// the process fell over.
-///
-/// **This is the pool, not the fairness cap.** The two shared one expression
-/// until #110, which meant a machine's core count silently decided how many
-/// compiles one caller could have in flight. They are different questions —
-/// `services.rs`'s `Cost` exists precisely because some work must bypass the
-/// pool — so they are now derived separately and can differ.
-fn pool_threads() -> usize {
-    crate::knobs::number("KSAV_POOL_THREADS")
-        .map(|n| n.min(256) as usize)
-        .unwrap_or_else(|| {
-            std::thread::available_parallelism()
-                .map(|n| n.get())
-                .unwrap_or(4)
-                .clamp(2, 16)
-        })
-}
-
-/// How many compiles may be in flight at once before the writer is refused.
-///
-/// Defaults to the pool size, which is the right number on a workstation: a
-/// compile occupies a worker for its whole life, so N workers is N concurrent
-/// compiles. It is a **separate** number because a shared box may want the pool
-/// wide and the per-box compile cap narrow, and because the refusal at
-/// `run_bounded` prints `{taken}/{max}` at the writer — that number is a
-/// deployment decision, not a deduction from a CPU count (#110).
-fn compile_slots() -> usize {
-    crate::knobs::number("KSAV_COMPILE_SLOTS")
-        .map(|n| n.min(64) as usize)
-        .unwrap_or_else(pool_threads)
-}
-
 /// Read a request body, refusing anything over the ceiling.
 fn read_body(request: &mut tiny_http::Request) -> Result<String, String> {
     let max = max_body_bytes();
@@ -341,165 +297,9 @@ fn json_response(json: String) -> Response<std::io::Cursor<Vec<u8>>> {
         .with_header(header("Content-Type", "application/json; charset=utf-8"))
 }
 
-/// Wall-clock ceiling for a single compile.
-///
-/// Typst has no mid-compile cancellation, and it does not need malice to run
-/// away: `#for i in range(400000) [א ]` is thirty bytes of ordinary typing
-/// mistake that pins a core for a minute. Without a ceiling the editor simply
-/// stops answering, with no hint why. Overridable for a machine that wants a
-/// different budget; the default is generous enough for a real sefer and short
-/// enough that a runaway is caught while the writer is still looking at it.
-pub fn compile_deadline() -> Duration {
-    std::env::var("KSAV_COMPILE_TIMEOUT_MS")
-        .ok()
-        .and_then(|v| v.parse::<u64>().ok())
-        .filter(|&ms| ms > 0)
-        .map(Duration::from_millis)
-        .unwrap_or(Duration::from_millis(DEFAULT_COMPILE_TIMEOUT_MS))
-}
-
-/// Compiles in flight right now, including ones that overran their deadline and
-/// are still finishing on a detached thread.
-static IN_FLIGHT: AtomicUsize = AtomicUsize::new(0);
-
-/// Compile with a deadline, on a thread that is not one of the pool's.
-///
-/// A compile that overruns cannot be killed (Typst offers no interruption), so
-/// two things protect the server instead of one. First, the compile runs on its
-/// own thread and the pool thread only *waits* for it with a timeout — so a
-/// runaway never occupies a worker, and spell checks, completions and static
-/// assets keep being served throughout. Second, the number of concurrent
-/// compiles is capped: an overran compile keeps running to completion on its
-/// detached thread and holds its slot until it does, so without a cap a stream
-/// of bad documents could pile up threads without bound. At the cap a new
-/// compile is refused at once with a plain message rather than joining the pile.
-///
-/// The overran computation is not reclaimed — that would need a separate process
-/// to kill, which is a heavier machine than a local single-user editor warrants
-/// — but it can no longer hold up anyone else, and the writer is told plainly:
-/// the timeout message says the compile was **abandoned and will finish in the
-/// background**, and a refusal at the cap names how many are in flight. Those two
-/// sentences and this paragraph have to agree, and for a while they did not.
-/// Run one service, giving a layout the deadline and the cap it needs.
-///
-/// A jump costs a full layout, so it goes through the same door as a compile.
-/// Both directions between the source and the page have to lay the document out
-/// to answer at all — that is what makes the answer exact instead of a guess —
-/// which means a document that takes eleven seconds to compile takes eleven
-/// seconds to click on. Letting these bypass the cap would mean a writer
-/// clicking repeatedly on a slow document could pile up unbounded layouts that
-/// the compile path is carefully arranged to prevent.
-///
-/// A refusal or a timeout comes back as [`error_json`], which carries no `line`
-/// and no `points`, so the client reads it as "no answer" and leaves the cursor
-/// alone. That is the right behaviour for a busy server and also for a click on
-/// a page margin, which keeps the client from having to tell them apart.
-///
-/// Which services are layouts is [`Cost`] on the service, not a list here.
-/// Three of these wrappers used to exist, one per bounded route, and a fourth
-/// bounded route would have needed a fourth — written by whoever remembered.
-/// One compile slot, given back when the compile ends — by returning or by
-/// unwinding.
-struct Slot;
-
-impl Drop for Slot {
-    fn drop(&mut self) {
-        IN_FLIGHT.fetch_sub(1, Ordering::SeqCst);
-    }
-}
-
+/// Run one service under the engine's one dispatch policy.
 fn run_service(svc: &'static Service, body: String) -> String {
-    // The answer is a `Reply` all the way to the door — the envelope is written
-    // once, by `Reply::json`, here and in the other two bindings (#215).
-    match svc.cost {
-        Cost::Layout => run_bounded(body, compile_deadline(), compile_slots(), |b| {
-            (svc.call)(&b).json()
-        }),
-        // Everything else answers from a registry, a queue or the loopback, and
-        // the pool's own worker is the right place for it: capping a spell check
-        // behind a stuck compile is the failure the pool exists to prevent.
-        Cost::Work | Cost::Quick => (svc.call)(&body).json(),
-    }
-}
-
-/// The deadline-and-cap machinery, with the actual work passed in.
-///
-/// Taking the work as a closure keeps this testable without leaning on how long
-/// a particular Typst document happens to take to lay out — which varies by
-/// build and machine, and which Typst can quietly short-circuit for a truly
-/// absurd loop bound. The timeout, the slot accounting and the busy response are
-/// what has to be right, and those are exercised directly.
-fn run_bounded<F>(body: String, deadline: Duration, max: usize, work: F) -> String
-where
-    F: FnOnce(String) -> String + Send + 'static,
-{
-    let taken = IN_FLIGHT.fetch_add(1, Ordering::SeqCst);
-    if taken >= max {
-        IN_FLIGHT.fetch_sub(1, Ordering::SeqCst);
-        // The count, not just the word. "The server is busy" with no number is
-        // unfalsifiable to whoever reads it — one genuinely slow sefer and eight
-        // abandoned runaways produce the same sentence, and only one of them
-        // means "wait a moment". Since an abandoned compile keeps its slot until
-        // it truly ends, this number is also the only visible trace that any were
-        // abandoned at all.
-        return error_json(&format!(
-            "השרת עסוק — {taken}/{max} הידורים באוויר, ובהם הידורים שננטשו וממשיכים ברקע; \
-             נסו שוב בעוד רגע · the server is busy — {taken}/{max} compiles in flight, \
-             including any that were abandoned and are still finishing; try again in a moment",
-        ));
-    }
-
-    let (tx, rx) = std::sync::mpsc::sync_channel::<String>(1);
-    std::thread::spawn(move || {
-        // **The slot is released by a guard, not by the line after the work.**
-        //
-        // It was the line after: `IN_FLIGHT.fetch_sub` at the end of the thread.
-        // A compile that *panics* never reaches it, so the slot stayed charged
-        // forever — the cap is small (the pool size), so a handful of panicking
-        // documents would have left the writer with "the server is busy,
-        // {max}/{max} compiles in flight" on every later keystroke, with nothing
-        // running and no way to clear it short of a restart. A guard runs on
-        // unwind too, which is the only difference that matters here.
-        let slot = Slot;
-        let out = work(body);
-        // The buffer of one means this send succeeds even after the waiter has
-        // given up, so the slot is released exactly when the work truly ends.
-        let _ = tx.send(out);
-        drop(slot);
-    });
-
-    match rx.recv_timeout(deadline) {
-        Ok(json) => json,
-        // **A panic is not a timeout**, and the sender is what tells them apart:
-        // a detached compile that overran leaves its `tx` alive and the wait
-        // times out, while a compile that panicked drops `tx` on the way out and
-        // the receiver is *disconnected* — immediately, however long the deadline
-        // was. Reporting the second as the first said "the compile ran longer
-        // than thirty seconds and was abandoned" about a document that failed in
-        // two milliseconds, which is a sentence no investigation can start from.
-        //
-        // The document is not lost either way — the sources are the client's —
-        // so what a writer needs is: it was us, here is what to send.
-        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => error_json(
-            "ההידור נכשל בשל תקלה פנימית ולא בגלל המסמך — שמרו את הקובץ ופתחו תקלה,              וצרפו את המסמך אם אפשר · the compile failed with an internal error rather              than because of the document — save the file and open an issue, attaching              the document if you can",
-        ),
-        // *Abandoned*, not stopped. Typst offers no interruption, so the compute
-        // is still running on the detached thread above, still holding one of
-        // `max` slots and still burning a core until it finishes on its own. The
-        // doc comment on `compile_with_deadline` has always said so; the sentence
-        // the writer read said "was stopped", which is the opposite, and it is
-        // the reason a later refusal naming the slot count would otherwise look
-        // like a lie.
-        Err(_) => error_json(&format!(
-            "ההידור ארך יותר מ־{secs} שניות ולכן ננטש — הוא ימשיך ברקע עד שיסתיים, \
-             ותופס מקום אחד מ־{max} עד אז. לולאה או חזרה עם מספר גדול מאוד עלולה לגרום \
-             לכך; בדקו את הגבולות של #עבור/#כלעוד · the compile ran longer than {secs}s \
-             and was abandoned — it will finish in the background and holds one of {max} \
-             slots until it does. A loop or repetition with a very large count can cause \
-             this; check any #for/#while bounds",
-            secs = deadline.as_secs().max(1)
-        )),
-    }
+    crate::dispatch::dispatch(svc, body, Some(crate::dispatch::compile_deadline()))
 }
 
 /// tiny_http's method, as the registry's — for the two the API answers.
@@ -881,10 +681,11 @@ fn header(key: &str, value: &str) -> Header {
 #[cfg(test)]
 mod tests {
     use super::{
-        addr_is_loopback, allowed_origin, asset_path, budget_meta, compile_deadline, compile_slots,
-        content_type_for, csp, dev_origins, max_body_bytes, network_bind_notes, page_for_run,
-        policy_for, pool_threads, run_bounded, DEFAULT_MAX_BODY_BYTES, DEV_PORT, NO_UI_HTML,
+        addr_is_loopback, allowed_origin, asset_path, budget_meta, content_type_for, csp,
+        dev_origins, max_body_bytes, network_bind_notes, page_for_run, policy_for,
+        DEFAULT_MAX_BODY_BYTES, DEV_PORT, NO_UI_HTML,
     };
+    use crate::dispatch::{compile_deadline, compile_slots, pool_threads, run_bounded, IN_FLIGHT};
     use crate::facts::DEFAULT_COMPILE_TIMEOUT_MS;
     use std::time::Duration;
 
@@ -1150,51 +951,32 @@ mod tests {
     /// nothing running and no way to clear it but a restart.
     #[test]
     fn a_panicking_compile_gives_its_slot_back() {
-        let before = super::IN_FLIGHT.load(std::sync::atomic::Ordering::SeqCst);
+        let before = IN_FLIGHT.load(std::sync::atomic::Ordering::SeqCst);
         run_bounded("x".into(), Duration::from_secs(30), 16, |_| {
             panic!("a panic that must not leak a slot")
         });
         // The guard runs as the panicking thread unwinds, which is on another
         // thread: give it a moment rather than assuming the ordering.
         for _ in 0..200 {
-            if super::IN_FLIGHT.load(std::sync::atomic::Ordering::SeqCst) == before {
+            if IN_FLIGHT.load(std::sync::atomic::Ordering::SeqCst) == before {
                 return;
             }
             std::thread::sleep(Duration::from_millis(5));
         }
         panic!(
             "the slot leaked: {before} before, {} after",
-            super::IN_FLIGHT.load(std::sync::atomic::Ordering::SeqCst)
+            IN_FLIGHT.load(std::sync::atomic::Ordering::SeqCst)
         );
     }
 
-    /// The sentence the **desktop** shows agrees with this one (#54).
+    /// The desktop's deadline is the engine's now, not a second TypeScript race.
     ///
-    /// The test above holds the server to its own wording. This holds the *app*
-    /// to it, and it exists because the same contradiction had moved one layer up:
-    /// the desktop also detaches the overran compile — `api.ts` says so in its own
-    /// comment, *"the abandoned compile finishes on tokio's blocking pool"* — and
-    /// was sending the same constant the **browser** uses, where the worker is
-    /// terminated and the compute really does die. So the desktop told a writer
-    /// their compile had been stopped while it was still running and still
-    /// holding one of the slots above.
-    ///
-    /// Held here rather than in an app test because this is the only place both
-    /// sentences are visible, and because `runner.test.mjs` deliberately
-    /// prohibits an app test from reading the engine's Rust for anything but a
-    /// refusal — its own words: *"if it ever reads a value out of a `.rs` file,
-    /// this prohibition is right"*. This test reads a `.ts` file, which that rule
-    /// does not cover, and compares **prose**, not a value the engine ships.
-    ///
-    /// Skipped when the app is not checked out beside the engine, so the engine's
-    /// own suite stands alone.
+    /// The desktop used to race its own promise against a timeout and report
+    /// the same sentence as the server; the policy lives in `dispatch.rs` now,
+    /// so the desktop class carries no timeout constant and no race, and its
+    /// compile call tells the engine the deadline it is waiting on.
     #[test]
-    fn the_desktop_says_what_the_engine_says_and_the_browser_does_not() {
-        // `transports.ts` since the audit's #166 split api.ts — the wire
-        // vocabulary and the contracts stayed, and the backends this test reads
-        // moved beside the other transport-scoped code. The two slices below
-        // still answer "where do the two constants live", so they still fence
-        // the agreement this test exists for.
+    fn the_desktop_leaves_the_deadline_to_the_engine_dispatch() {
         let app = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("..")
             .join("app")
@@ -1203,26 +985,32 @@ mod tests {
         let Ok(src) = std::fs::read_to_string(&app) else {
             return; // engine checked out without the editor beside it
         };
-        // Each backend's own text, from its `class` line to the next one.
         let slice = |from: &str, to: &str| -> String {
             let a = src.find(from).unwrap_or(0);
             let b = src[a..].find(to).map(|i| a + i).unwrap_or(src.len());
             src[a..b].to_string()
         };
-        let desktop = slice("class TauriBackend", "\n}");
+        let desktop = slice("class TauriBackend", "\n}\n\n/**\n * Pick a backend:");
+        assert!(
+            !desktop.contains("Promise.race") && !desktop.contains("COMPILE_ABANDONED_MESSAGE"),
+            "the desktop still races its own compile deadline: {}",
+            &desktop[..500.min(desktop.len())]
+        );
+        assert!(
+            desktop.contains("deadlineMs") || src.contains("deadlineMs"),
+            "the desktop call no longer sends the engine the deadline"
+        );
+        let dispatch = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("src")
+                .join("dispatch.rs"),
+        )
+        .expect("the dispatch module is there");
+        assert!(
+            dispatch.contains("was abandoned") && dispatch.contains("compile_slots"),
+            "the engine dispatch lost its deadline/cap policy"
+        );
         let browser = slice("class WasmBackend", "class TauriBackend");
-        // The desktop abandons, so it must not be the build saying "stopped" — and
-        // held on the *call site*, because one constant used by both backends
-        // would pass a check on the constant alone. That is the bug.
-        assert!(
-            desktop.contains("COMPILE_ABANDONED_MESSAGE"),
-            "the desktop does not report an abandoned compile: {}",
-            &desktop[..400.min(desktop.len())]
-        );
-        assert!(
-            !desktop.contains("COMPILE_TIMEOUT_MESSAGE"),
-            "the desktop reports a stopped compile, which it does not do"
-        );
         assert!(
             browser.contains("COMPILE_TIMEOUT_MESSAGE"),
             "the browser does not report a stopped compile, which it does do"

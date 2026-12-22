@@ -248,7 +248,7 @@ pub fn route(method: Method, path: &str) -> Option<&'static Service> {
 /// Call a service by name. Used by the wasm and desktop bindings, which address
 /// services by name rather than by URL.
 pub fn call(name: &str, input: &str) -> String {
-    call_reply(name, input).json()
+    crate::dispatch::call(name, input, None)
 }
 
 /// The same call, before the envelope is written — for the two bindings that do

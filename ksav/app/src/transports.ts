@@ -38,6 +38,8 @@ import type {
   TexAction,
   TexStatus,
   Dictionary,
+  DocfileAnswer,
+  DocfileRequest,
   KeptDictionary,
   Linkified,
   Located,
@@ -369,6 +371,15 @@ abstract class ServiceClient {
     return this.ask("tex", { do: action });
   }
 
+  async docfile(req: DocfileRequest): Promise<DocfileAnswer> {
+    return this.ask("docfile", req);
+  }
+}
+
+/** The Girsa half of a native client, kept off `ServiceClient` so a browser
+ *  build that cannot reach the loopback does not inherit methods that would
+ *  have to lie. */
+abstract class SourcesClient extends ServiceClient implements Sources {
   async inbox(took: string[] = []): Promise<Arrival[]> {
     try {
       // Background: the 1 Hz poll must never sit in front of a compile.
@@ -461,9 +472,12 @@ abstract class ServiceClient {
   }
 }
 
-
-export class HttpBackend extends ServiceClient implements Backend, Sources {
+export class HttpBackend extends SourcesClient implements Backend, Sources {
   readonly kind = "server";
+  readonly hasSources = true;
+  readonly background = false;
+  readonly hasMachine = true;
+  readonly isDesktop = false;
   constructor(private base = "") {
     super();
   }
@@ -556,32 +570,6 @@ const COMPILE_TIMEOUT_MESSAGE =
   "בדקו את הגבולות של #עבור/#כלעוד · compilation timed out and was stopped — a loop or " +
   "repetition with a very large count can cause this; check any #for/#while bounds";
 
-/** What a compile timeout says in the builds that **abandon** rather than stop.
- *
- *  This is the desktop's, and it is the server's own wording on purpose:
- *  `server.rs` races the layout against a deadline and lets the overran
- *  computation finish on a detached thread (*"abandoned — it will finish in the
- *  background and holds one of N slots until it does"*). The desktop does the
- *  same over tokio's blocking pool, which is what the comment above this call
- *  says it is relying on.
- *
- *  **So the desktop was reporting "was stopped" for a compile that is still
- *  running** — and a writer who took it at its word would sit waiting for a page
- *  that was never coming, having been told the work was cancelled. That is #54's
- *  "the message contradicts the engine", and it was the desktop half, not the
- *  browser half.
- *
- *  The two builds now say different true things: the browser kills the worker and
- *  the compute dies with it (**stopped**); the desktop and the server detach the
- *  thread and let it land (**abandoned**). The advice — a `#for`/`#while` with a
- *  wrong bound — is the same in both, because it is the part that helps.
- */
-const COMPILE_ABANDONED_MESSAGE =
-  "ההידור ארך יותר מדי ולכן ננטש — הוא ימשיך ברקע עד שיסתיים. לולאה או חזרה עם מספר גדול " +
-  "מאוד עלולה לגרום לכך; בדקו את הגבולות של #עבור/#כלעוד · the compile ran longer than " +
-  "expected and was abandoned — it will finish in the background. A loop or repetition " +
-  "with a very large count can cause this; check any #for/#while bounds";
-
 /** A compile result carrying a single error diagnostic — the shape the engine
  *  returns on failure, so a client-side timeout reads identically to a real one. */
 function errorResult(message: string): CompileResult {
@@ -625,6 +613,10 @@ class WorkerGoneError extends Error {
 
 export class WasmBackend extends ServiceClient implements Backend {
   readonly kind = "wasm";
+  readonly hasSources = false;
+  readonly background = true;
+  readonly hasMachine = false;
+  readonly isDesktop = false;
   private worker: Worker | null = null;
   private booting: Promise<Worker> | null = null;
   private nextId = 1;
@@ -812,8 +804,12 @@ export class WasmBackend extends ServiceClient implements Backend {
 }
 
 /** Runs the engine in-process inside the Tauri desktop app (no HTTP). */
-export class TauriBackend extends ServiceClient implements Backend, Sources, Dictionary {
+export class TauriBackend extends SourcesClient implements Backend, Sources, Dictionary {
   readonly kind = "desktop";
+  readonly hasSources = true;
+  readonly background = false;
+  readonly hasMachine = true;
+  readonly isDesktop = true;
   private invoke: ((cmd: string, args?: Record<string, unknown>) => Promise<string>) | null = null;
 
   private async inv() {
@@ -833,8 +829,10 @@ export class TauriBackend extends ServiceClient implements Backend, Sources, Dic
    * is a runtime rejection rather than a compile error. There is one now, and
    * `ServiceName` is generated from the registry it dispatches through.
    */
-  protected async call(service: ServiceName, input = ""): Promise<string> {
-    return (await this.inv())("ksav_call", { name: service, input });
+  protected async call(service: ServiceName, input = "", opts: CallOpts = {}): Promise<string> {
+    const args: Record<string, unknown> = { name: service, input };
+    if (opts.timeoutMs !== undefined) args.deadlineMs = opts.timeoutMs;
+    return (await this.inv())("ksav_call", args);
   }
   /**
    * The writer's dictionary as a file, and how to write it back (B29).
@@ -864,35 +862,25 @@ export class TauriBackend extends ServiceClient implements Backend, Sources, Dic
     };
   }
 
-  async compile(body: string, cfg: DocConfig, assets = NO_ASSETS): Promise<CompileResult> {
-    const run = this.cache.compile(
+  async compile(
+    body: string,
+    cfg: DocConfig,
+    assets = NO_ASSETS,
+    opts: CompileOpts = {},
+  ): Promise<CompileResult> {
+    // The deadline is the engine's now: one dispatch policy for every build,
+    // and the answer arrives as the compile-shaped failure the preview already
+    // knows how to read.
+    return this.cache.compile(
       async (extra) =>
-        JSON.parse(await this.call("compile", JSON.stringify({ body, ...cfg, ...extra }))) as WireCompileResult,
+        JSON.parse(
+          await this.call("compile", JSON.stringify({ body, ...cfg, ...extra }), {
+            timeoutMs: compileDeadlineMs(),
+            background: opts.background,
+          }),
+        ) as WireCompileResult,
       assets,
     );
-    // Typst cannot be interrupted, and the in-process compile runs off the UI
-    // thread, so a runaway `#for` leaves the window alive but the writer waiting
-    // with nothing said. A deadline on this side unblocks the editor and shows
-    // why; the abandoned compile finishes on tokio's blocking pool, which is
-    // large enough that one lost thread does not wedge a single-user desktop app.
-    // And when the deadline wins, the abandoned compile is *nobody's*. Nothing
-    // is attached to `run`, so a later rejection — a Tauri `invoke` that fails,
-    // a JSON parse of a truncated answer — is an unhandled promise rejection.
-    // `crash.install` listens for exactly that and puts the **full-screen crash
-    // panel** over the application: on the desktop build, a compile that
-    // overruns twenty seconds and then fails told the writer "Ksav has crashed",
-    // over an application that had not, in the middle of a document that was
-    // fine. Abandoning a promise means saying so.
-    void run.catch(() => {});
-    let timer: ReturnType<typeof setTimeout>;
-    const deadline = new Promise<CompileResult>((resolve) => {
-      timer = setTimeout(() => resolve(errorResult(COMPILE_ABANDONED_MESSAGE)), compileDeadlineMs());
-    });
-    try {
-      return await Promise.race([run, deadline]);
-    } finally {
-      clearTimeout(timer!);
-    }
   }
 
 }

@@ -104,7 +104,7 @@ export async function run() {
   //
   // Both halves are checked, because either alone passes while the bug is back:
   // a stub can reappear in `WasmBackend`, or a caller can go back to `backend!`.
-  const GIRSA = ["inbox", "mekoros", "searchInGirsa", "linkify"];
+  const GIRSA = ["inbox", "mekoros", "searchInGirsa", "linkify", "refresh", "savedHere", "clipboardSource"];
   const api = await readFile(path.join(SRC, "transports.ts"), "utf8");
   const wasmClass = api.slice(
     api.indexOf("export class WasmBackend"),
@@ -113,6 +113,15 @@ export async function run() {
   check("the wasm class was found", wasmClass.length > 100, true);
   const stubs = GIRSA.filter((m) => new RegExp(`^\\s*(async\\s+)?${m}\\s*\\(`, "m").test(wasmClass));
   check("the wasm build implements no Girsa method", stubs, []);
+  {
+    const { WasmBackend } = await import("../.tmp-test/transports.mjs");
+    const tab = new WasmBackend();
+    check(
+      "…and inherits none from its base class",
+      GIRSA.filter((m) => typeof tab[m] === "function"),
+      [],
+    );
+  }
 
   const assumed = [];
   for (const f of names) {

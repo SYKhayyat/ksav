@@ -29,6 +29,8 @@ pub mod commands;
 /// for, with the refusals it records rather than clamping.
 pub mod config;
 pub mod diagnostics;
+/// One dispatch policy — deadline and cost — for every binding of the engine.
+pub mod dispatch;
 /// What is actually inside a `.ksav` file — plain text, or the JSON wrapper the
 /// editor writes for a document carrying images, page setup or its own commands.
 /// Every client that is not the browser used to assume the first.

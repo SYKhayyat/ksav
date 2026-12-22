@@ -228,9 +228,10 @@ export async function compileUnfocused(): Promise<number> {
         body,
         docConfigFor(stored.config),
         { ...docs.requestAssets(stored.assets ?? []), parts: await includedParts(body) },
-        // Background: this lays out a document nobody is looking at, and on the
-        // wasm build it must never sit in front of the foreground compile.
-        { background: true },
+        // Background: this lays out a document nobody is looking at, and on a
+        // build with a background lane it must never sit in front of the
+        // foreground compile.
+        { background: backend.background },
       );
       if (res.pages_svg.length) {
         filePages(entry.id, res.pages_svg, res.pages_hash);

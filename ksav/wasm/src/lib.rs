@@ -36,7 +36,7 @@ pub fn init() {
 /// able to make.
 #[wasm_bindgen]
 pub fn ksav_call(name: &str, input_json: &str) -> String {
-    ksav_engine::services::call(name, input_json)
+    ksav_engine::dispatch::call(name, input_json, None)
 }
 
 /// Every service this build can answer, as JSON — name, method, path, cost and

@@ -234,20 +234,54 @@ The `false' and the empty array are not decoration: reading JSON false as nil
 and writing it back gives `null', which is how a two-sided document would
 quietly stop being one.")
 
+(defun ksav-tests--read-container (text)
+  "Stand in for the engine's `docfile' read service in the offline half."
+  (let ((trimmed (string-trim-left text)))
+    (if (and (string-prefix-p "{" trimmed)
+             (let ((v (ignore-errors (json-parse-string text :object-type 'alist))))
+               (and (listp v) (equal (alist-get 'format v) "ksav-document")
+                    v)))
+        (let* ((v (json-parse-string text :object-type 'alist))
+               (custom (or (alist-get 'customCommands v) ""))
+               (trimmed-custom (string-trim custom))
+               (names nil)
+               (at 0))
+          (while (string-match "\\(?:#\\)?let[ \t]+\\([[:alnum:]_]+\\)" trimmed-custom at)
+            (push (match-string 1 trimmed-custom) names)
+            (setq at (match-end 0)))
+          `((wrapped . t)
+            (raw . ,text)
+            (body . ,(or (alist-get 'body v) ""))
+            (customCommands . ,custom)
+            (config . ,(alist-get 'config v))
+            (assets . ,(alist-get 'assets v))
+            (preambleNames . ,(nreverse names))
+            (preambleLines . ,(if (string-empty-p trimmed-custom) 0
+                                (length (split-string trimmed-custom "\n"))))))
+      `((wrapped . :false) (body . ,text)))))
+
+(defun ksav-tests--write-container (container body)
+  "Stand in for the engine's `docfile' write service in the offline half."
+  (let* ((out (copy-alist (json-parse-string (alist-get 'raw container) :object-type 'alist))))
+    (setf (alist-get 'body out) body)
+    (json-serialize out)))
+
 (defun ksav-tests--in-a-file (text body)
   "Visit a real `.ksav' holding TEXT, in `ksav-mode', and call BODY.
 A real file rather than a temp buffer, because unwrapping happens on the way in
 and wrapping happens on the way out, and neither is reachable without one."
-  (let ((file (make-temp-file "ksav-form-" nil ".ksav")))
-    (unwind-protect
-        (progn
-          (let ((coding-system-for-write 'utf-8-unix))
-            (write-region text nil file nil 'silent))
-          (with-current-buffer (find-file-noselect file)
-            (unwind-protect (funcall body file)
-              (set-buffer-modified-p nil)
-              (kill-buffer))))
-      (ignore-errors (delete-file file)))))
+  (cl-letf (((symbol-function 'ksav--docfile-read) #'ksav-tests--read-container)
+            ((symbol-function 'ksav--docfile-write) #'ksav-tests--write-container))
+    (let ((file (make-temp-file "ksav-form-" nil ".ksav")))
+      (unwind-protect
+          (progn
+            (let ((coding-system-for-write 'utf-8-unix))
+              (write-region text nil file nil 'silent))
+            (with-current-buffer (find-file-noselect file)
+              (unwind-protect (funcall body file)
+                (set-buffer-modified-p nil)
+                (kill-buffer))))
+        (ignore-errors (delete-file file))))))
 
 (ert-deftest ksav-mode-shows-the-document-not-its-wrapper ()
   "The finding, stated as a test: the writer edits the sefer, not the JSON."
@@ -1096,15 +1130,17 @@ is no `with-message-to-string' — the name sounds right and does not exist."
 
 This package was silent about that while rendering a preview of whatever the
 preamble produced, and a `.ksav' is a file people are sent. The engine says the
-same thing for the CLI in `DocFile::advisories'; these are the editor's half."
-  (should (equal (ksav--preamble-names "#let mine(x) = strong(x)") '("mine")))
-  (should (equal (ksav--preamble-names "let bare = 1\n#let dashed = 2")
-                 '("bare" "dashed")))
-  (should (equal (ksav--preamble-names "#let דגש(x) = strong(x)") '("דגש")))
-  ;; `letter` is not a `let`, and `mine(x)` binds `mine` — a pattern that ran to
-  ;; the whitespace announced a command the writer never defined and would go
-  ;; looking for.
-  (should (equal (ksav--preamble-names "#letter = 3") nil)))
+same thing for the CLI in `DocFile::advisories'; these are the editor's half,
+and the names and line count arrive from the `docfile' service rather than a
+second elisp reader."
+  (let* ((container (ksav-tests--read-container
+                     (json-serialize
+                      '((format . "ksav-document")
+                        (body . "x")
+                        (customCommands . "#let דגש(x) = strong(x)\nlet bare = 1")))))
+         (msg (ksav--say (lambda () (ksav--announce-preamble container)))))
+    (should (string-match-p "דגש, bare" msg))
+    (should (string-match-p "2 lines" msg))))
 
 (ert-deftest ksav-the-announcement-names-the-commands-and-their-size ()
   "The sentence has to be the small true one.
@@ -1114,7 +1150,9 @@ forecloses — packages are bundled and never fetched, the resolver's root is th
 package directory, and the compile sits behind a timeout — and would make the
 real and much smaller fact easy to wave away. So the wording is pinned."
   (let* ((container '((format . "ksav-document")
-                       (customCommands . "#let דגש(x) = strong(x)\n#let mine(y) = y")))
+                       (customCommands . "#let דגש(x) = strong(x)\n#let mine(y) = y")
+                       (preambleNames . ("דגש" "mine"))
+                       (preambleLines . 2)))
          (msg (ksav--say (lambda () (ksav--announce-preamble container)))))
     (should (string-match-p "compiled with it" msg))
     (should (string-match-p "דגש, mine" msg))
@@ -1171,7 +1209,7 @@ half is asserted as firmly as the positive one."
         (with-temp-buffer
           (insert-file-contents file)
           (goto-char (point-min))
-          (while (re-search-forward "(ksav-call \"\\([a-z-]+\\)\"" nil t)
+          (while (re-search-forward "(ksav-\\(?:call\\|ask\\) \"\\([a-z-]+\\)\"" nil t)
             (cl-pushnew (match-string 1) names :test #'equal)))))
     names))
 
@@ -1212,7 +1250,7 @@ in `#234`: nothing raised, because an alist of two conses is a good alist."
           ;; `ok' is a **boolean** — `t' or, parsed, `nil' — and never a second
           ;; payload wearing the same name. A service that answered a string or a
           ;; list here would be answering a shape this client cannot read.
-          (should (memq (cdr ok) '(t nil)))
+          (should (memq (cdr ok) '(t nil :false)))
           ;; A refusal says why. `#215`'s whole argument is that a refusal with no
           ;; sentence is a failure a writer cannot act on.
           (when (null (cdr ok))

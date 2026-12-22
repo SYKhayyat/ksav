@@ -20,6 +20,8 @@ import { readFileSync, readdirSync, existsSync } from "node:fs";
 import path from "node:path";
 import { ROOT } from "../tools/paths.mjs";
 import { SERVICES } from "../.tmp-test/services.gen.mjs";
+import { scan } from "../.tmp-test/spans.mjs";
+import { facts } from "../tools/facts.mjs";
 
 const HOME = path.join(ROOT, "ksav", "editors", "emacs");
 const read = (name) => readFileSync(path.join(HOME, name), "utf8");
@@ -109,6 +111,39 @@ export async function run() {
       "something reads whether a service needs the installed application",
       callers.length > 0,
       callers.join(", ") || "nothing outside the generated table calls it",
+    );
+  }
+
+  // ------------------------------------------- the font-lock regex, on a corpus
+  //
+  // The ERT tests only check the regex against documents written for the
+  // regex.  The scanner in spans.ts is the other reader of command names, so
+  // every command the engine declares is fed through both.
+  {
+    const patternText = /(?:defconst|defvar) ksav-command-regexp\s*\n?\s*"((?:[^"\\]|\\.)*)"/u.exec(el)?.[1];
+    ok("the font-lock command regexp is readable", typeof patternText === "string" && patternText.length > 0);
+    // Emacs regexp syntax to JavaScript: the two bracket classes and the
+    // grouping are the only constructs this pattern uses.
+    const jsPattern = (patternText ?? "")
+      .split("\\\\").join("\\")
+      .replace(/\\\(/gu, "(")
+      .replace(/\\\)/gu, ")")
+      .replace(/\[\[:alpha:\]/gu, "[\\p{L}")
+      .replace(/\[\[:alnum:\]/gu, "[\\p{L}\\p{N}");
+    const re = new RegExp(jsPattern, "gu");
+    const commands = facts().commands;
+    const corpus = commands.map((c) => `#${c.he}[x]\n#${c.en}[x]\n`).join("");
+    const scanned = new Set(scan(corpus).nodes.filter((n) => n.hash).map((n) => n.name));
+    const matched = new Set([...corpus.matchAll(re)].map((m) => m[1]));
+    check(
+      "the elisp regex names every command spans.ts scans",
+      [...scanned].filter((n) => !matched.has(n)),
+      [],
+    );
+    check(
+      "…and the regex invents no command the scanner does not see",
+      [...matched].filter((n) => !scanned.has(n)),
+      [],
     );
   }
 

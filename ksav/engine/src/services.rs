@@ -177,6 +177,9 @@ pub const SERVICES: &[Service] = &[
     svc("spell", Post, "/spell", Work, All, crate::spell::spell_request),
     svc("suggest", Post, "/suggest", Work, All, crate::spell::suggest_request),
     svc("scan", Post, "/scan", Work, All, crate::scan::scan_request),
+    // A `.ksav` container read or written, so the Emacs client does not keep a
+    // fourth copy of the format in elisp.
+    svc("docfile", Post, "/docfile", Quick, All, crate::docfile::request),
     svc("notes", Post, "/notes", Work, All, crate::noteindex::notes_request),
     svc("commands", Get, "/commands", Quick, All, commands),
     svc("templates", Get, "/templates", Quick, All, templates),

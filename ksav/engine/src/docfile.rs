@@ -296,6 +296,99 @@ pub fn read(text: &str) -> DocFile {
     }
 }
 
+/// The `docfile` service: reading a container for an editor, and putting an
+/// edited body back into the container it came from.
+///
+/// The elisp package used to carry its own `json-parse-string` copy of this
+/// format, including the false-versus-null distinction that had already cost a
+/// round trip once. One reader in the engine serves every client.
+pub fn request(input_json: &str) -> crate::services::Reply {
+    use crate::services::Reply;
+    use serde_json::{json, Value};
+
+    let Ok(v) = serde_json::from_str::<Value>(input_json) else {
+        return Reply::fail("the docfile request could not be read");
+    };
+    let text_field = |name: &str| v.get(name).and_then(Value::as_str).unwrap_or_default();
+    match v.get("op").and_then(Value::as_str) {
+        Some("read") => {
+            let text = text_field("text");
+            Reply::ok(view(text))
+        }
+        Some("write") => {
+            let original = text_field("original");
+            let body = text_field("body");
+            match write_back(original, body) {
+                Ok(text) => Reply::ok(json!({ "text": text })),
+                Err(why) => Reply::fail(why),
+            }
+        }
+        _ => Reply::fail("the docfile request names no operation (read or write)"),
+    }
+}
+
+/// What an editor needs from a `.ksav`: the body, whether there was a wrapper,
+/// and the wrapper fields it builds compile requests with.
+fn view(text: &str) -> serde_json::Value {
+    use serde_json::{json, Map, Value};
+
+    let clean = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let wrapped = clean
+        .trim_start()
+        .starts_with('{')
+        .then(|| serde_json::from_str::<Value>(clean).ok())
+        .flatten()
+        .filter(|v| v.get("format").and_then(Value::as_str) == Some(FILE_MAGIC));
+    let Some(v) = wrapped else {
+        return json!({ "wrapped": false, "body": text });
+    };
+    let body = v
+        .get("body")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
+    let custom = v
+        .get("customCommands")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let trimmed = custom.trim();
+    let lines = if trimmed.is_empty() {
+        0
+    } else {
+        trimmed.lines().count()
+    };
+    let mut out = Map::new();
+    out.insert("wrapped".into(), Value::Bool(true));
+    out.insert("body".into(), Value::String(body));
+    out.insert("raw".into(), Value::String(text.to_string()));
+    for key in ["title", "customCommands", "config", "assets"] {
+        if let Some(value) = v.get(key) {
+            out.insert(key.into(), value.clone());
+        }
+    }
+    out.insert("preambleNames".into(), json!(defined_let_names(trimmed)));
+    out.insert("preambleLines".into(), json!(lines));
+    Value::Object(out)
+}
+
+/// Put `body` back inside the wrapper `original` was, keeping every field this
+/// build does not know about.
+fn write_back(original: &str, body: &str) -> Result<String, String> {
+    use serde_json::Value;
+
+    let clean = original.strip_prefix('\u{feff}').unwrap_or(original);
+    let mut v: Value =
+        serde_json::from_str(clean).map_err(|e| format!("the wrapper is not JSON: {e}"))?;
+    let Some(obj) = v.as_object_mut() else {
+        return Err("the wrapper is not a JSON object".into());
+    };
+    if obj.get("format").and_then(Value::as_str) != Some(FILE_MAGIC) {
+        return Err("the wrapper does not carry the ksav-document format".into());
+    }
+    obj.insert("body".into(), Value::String(body.to_string()));
+    serde_json::to_string(&v).map_err(|e| e.to_string())
+}
+
 /// A file that is its own body.
 fn plain(text: &str) -> DocFile {
     DocFile {
@@ -619,5 +712,59 @@ mod refused_asset_tests {
             d.assets.files.len()
         );
         assert!(d.advisories().is_empty(), "{:?}", d.advisories());
+    }
+}
+
+#[cfg(test)]
+mod service_tests {
+    use super::*;
+
+    #[test]
+    fn the_service_reads_a_wrapper_without_the_elisp_parsing_it() {
+        let text = r##"{"format":"ksav-document","version":1,"title":"kuntres","body":"שלום","customCommands":"#let דגש(x) = strong(x)\nlet bare = 1","config":{"size_pt":13.5,"two_sided":false,"keywords":[]},"assets":[{"name":"logo.png","data":"aGk=","kind":"image"}]}"##;
+        let reply = request(&serde_json::json!({ "op": "read", "text": text }).to_string());
+        let answer: serde_json::Value =
+            serde_json::from_str(&reply.json()).expect("the service answers JSON");
+        assert_eq!(answer["wrapped"], true);
+        assert_eq!(answer["body"], "שלום");
+        assert_eq!(
+            answer["customCommands"],
+            "#let דגש(x) = strong(x)\nlet bare = 1"
+        );
+        assert_eq!(answer["preambleNames"], serde_json::json!(["דגש", "bare"]));
+        assert_eq!(answer["preambleLines"], 2);
+        assert_eq!(answer["config"]["two_sided"], false);
+        assert_eq!(answer["config"]["keywords"], serde_json::json!([]));
+        assert_eq!(answer["assets"][0]["kind"], "image");
+        assert!(answer["raw"].as_str().is_some());
+    }
+
+    #[test]
+    fn the_service_leaves_plain_prose_alone() {
+        let text = "פתיחה { שהיא פרוזה\n";
+        let reply = request(&serde_json::json!({ "op": "read", "text": text }).to_string());
+        let answer: serde_json::Value =
+            serde_json::from_str(&reply.json()).expect("the service answers JSON");
+        assert_eq!(answer["wrapped"], false);
+        assert_eq!(answer["body"], text);
+    }
+
+    #[test]
+    fn writing_a_body_keeps_the_wrapper_fields_and_false() {
+        let original = r#"{"format":"ksav-document","version":1,"title":"kuntres","body":"old","somethingNew":{"a":[1,2]},"config":{"two_sided":false,"keywords":[]}}"#;
+        let reply = request(
+            &serde_json::json!({ "op": "write", "original": original, "body": "new\n" })
+                .to_string(),
+        );
+        let answer: serde_json::Value =
+            serde_json::from_str(&reply.json()).expect("the service answers JSON");
+        assert_eq!(answer["ok"], true);
+        let written: serde_json::Value =
+            serde_json::from_str(answer["text"].as_str().expect("text")).unwrap();
+        assert_eq!(written["body"], "new\n");
+        assert_eq!(written["title"], "kuntres");
+        assert_eq!(written["somethingNew"], serde_json::json!({"a": [1, 2]}));
+        assert_eq!(written["config"]["two_sided"], false);
+        assert_eq!(written["config"]["keywords"], serde_json::json!([]));
     }
 }

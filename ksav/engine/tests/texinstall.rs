@@ -181,7 +181,7 @@ fn an_unknown_action_is_refused() {
 #[test]
 fn the_installer_downloads_only_over_https() {
     let args: Vec<String> = texinstall::curl_args(
-        "https://mirror.ctan.org/systems/texlive/tlnet/install-tl-unx.tar.gz",
+        "https://ftp.math.utah.edu/pub/tex/historic/systems/texlive/2025/tlnet-final/install-tl-unx.tar.gz",
         Path::new("/tmp/install-tl-unx.tar.gz"),
     )
     .into_iter()
@@ -197,6 +197,72 @@ fn the_installer_downloads_only_over_https() {
         .position(|a| a == "--proto")
         .expect("curl is told which protocols the first request may use");
     assert_eq!(args.get(at + 1).map(String::as_str), Some("=https"));
+}
+
+/// #323: the release installed is a frozen one, named in the source, not
+/// whatever the rolling `tlnet` is serving today.
+#[test]
+fn the_release_is_pinned_to_a_frozen_tlnet_final() {
+    assert!(
+        texinstall::MIRROR.starts_with("https://"),
+        "{}",
+        texinstall::MIRROR
+    );
+    assert!(
+        texinstall::MIRROR.ends_with(&format!("/texlive/{}/tlnet-final", texinstall::TL_RELEASE)),
+        "{} is not TeX Live {}'s frozen release",
+        texinstall::MIRROR,
+        texinstall::TL_RELEASE
+    );
+    assert!(
+        !texinstall::MIRROR.ends_with("/tlnet"),
+        "the rolling tlnet serves different bytes next month"
+    );
+    assert_eq!(
+        texinstall::installer_url(),
+        format!("{}/{}", texinstall::MIRROR, texinstall::archive())
+    );
+}
+
+/// #323: the digest believed is a constant in the source, and the mirror's
+/// sibling `.sha512` is never fetched.
+#[test]
+fn the_digest_is_the_one_pinned_in_the_source_not_the_mirrors_word() {
+    // One download, the archive itself: nothing asks the channel that served the
+    // file what the file's checksum is.
+    let plan = texinstall::downloads(Path::new("/tmp/work"));
+    assert_eq!(plan.len(), 1, "{plan:?}");
+    assert_eq!(plan[0].0, texinstall::installer_url());
+    assert!(
+        !plan.iter().any(|(u, _)| u.contains("sha512")),
+        "a checksum is fetched from the mirror: {plan:?}"
+    );
+
+    // What it is checked against is the compile-time constant for this platform.
+    let constant = if cfg!(windows) {
+        texinstall::ARCHIVE_SHA512_WINDOWS
+    } else {
+        texinstall::ARCHIVE_SHA512_UNX
+    };
+    assert_eq!(texinstall::pinned_sha512(), constant);
+
+    // Bytes that are not the installer are refused, either for having no pin in
+    // this build or for not matching the pin; the message names the archive.
+    let err = texinstall::verify_installer(b"not the installer").unwrap_err();
+    assert!(err.contains("checksum") || err.contains("pinned"), "{err}");
+    assert!(err.contains(texinstall::archive()), "{err}");
+}
+
+/// #323: the sha512 comparison is against a value this file holds, checked
+/// against a vector computed here (sha512 of `abc`), with no network.
+#[test]
+fn the_digest_comparison_is_sha512_of_the_whole_file() {
+    let abc = "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a\
+               2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f";
+    assert!(texinstall::digest_matches(b"abc", abc));
+    assert!(texinstall::digest_matches(b"abc", &abc.to_uppercase()));
+    assert!(!texinstall::digest_matches(b"abcd", abc));
+    assert!(!texinstall::digest_matches(b"abc", ""));
 }
 
 /// The real install, from CTAN. Minutes and a few hundred megabytes, so only

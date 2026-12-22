@@ -228,6 +228,28 @@ fn a_note_left_behind_by_migrating_headings_is_named_with_both_pages() {
     assert!(hit.1.is_some(), "the warning has no line in the document: {hit:?}");
 }
 
+/// #387: a line carrying several notes moves to the next page and leaves the
+/// first note's entry behind. The warning names its page and the marker's.
+#[test]
+fn a_note_left_behind_by_a_relayout_is_named_with_both_pages() {
+    let word = "word ";
+    let body = format!(
+        "#v(648pt)\n\nAnchorword#הערה[Firstnote {a}] then#הערה[Second {b}] more#הערה[Third {c}] and#הערה[Fourth {d}] text {e}\n",
+        a = word.repeat(12),
+        b = word.repeat(10),
+        c = word.repeat(11),
+        d = word.repeat(9),
+        e = word.repeat(35),
+    );
+    let warned = note_page_warnings(&body);
+    let hit = warned
+        .iter()
+        .find(|(m, _)| m.contains("marked on page 2") && m.contains("printed on page 1"))
+        .unwrap_or_else(|| panic!("no warning named a note on page 1 marked on page 2: {warned:?}"));
+    assert!(hit.0.contains("עמוד 2"), "the Hebrew sentence lost the page: {}", hit.0);
+    assert!(hit.0.contains("עמוד 1"), "the Hebrew sentence lost the page: {}", hit.0);
+}
+
 /// The ordinary case: a footnote whose entry is on its marker's page is not
 /// warned about.
 #[test]

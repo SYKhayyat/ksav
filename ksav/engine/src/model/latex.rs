@@ -383,21 +383,33 @@ impl Writer<'_> {
             .positional
             .iter()
             .chain(args.named.iter().map(|o| &o.value));
-        let own = &self.channels.own.latex;
-        let refused: Vec<Feature> =
-            capability::call_features(c, own, args.positional.len(), !args.named.is_empty())
-                .into_iter()
-                .chain(
-                    values
-                        .filter_map(capability::arg_shape)
-                        .map(Feature::Argument),
-                )
-                .filter(|f| matches!(support(Engine::Latex, *f), Support::Refused(_)))
-                .collect();
+        let (lists, maps) = capability::positional_shapes(&args.positional);
+        let refused: Vec<Feature> = capability::call_features(
+            c,
+            &self.channels.own,
+            args.positional.len(),
+            !args.named.is_empty(),
+            lists,
+            maps,
+        )
+        .into_iter()
+        .chain(
+            values
+                .filter_map(capability::arg_shape)
+                .map(Feature::Argument),
+        )
+        .filter(|f| matches!(support(Engine::Latex, *f), Support::Refused(_)))
+        .collect();
         let name = c.command.name();
         let found = match &c.command {
-            Command::Vocab(_) => own.get(name).copied().or_else(|| body(name)),
-            Command::Own(_) => own.get(name).copied(),
+            Command::Vocab(_) => self
+                .channels
+                .own
+                .latex
+                .get(name)
+                .copied()
+                .or_else(|| body(name)),
+            Command::Own(_) => self.channels.own.latex.get(name).copied(),
         };
         let body = match found {
             Some(body) if refused.is_empty() => body,
@@ -458,13 +470,34 @@ impl Writer<'_> {
             Value::Inline(inline) => self.inlines(std::slice::from_ref(inline)),
             Value::Colour(c) => self.push(&c.hex),
             Value::Align(a) => self.push(a.name()),
+            // A list is a group sequence inside the argument's own braces:
+            // `{{a}{b}{c}}`, which a body reads as its own groups.
+            Value::List(items) => {
+                for item in items {
+                    self.push("{");
+                    self.argument(item);
+                    self.push("}");
+                }
+            }
+            // A dictionary is a nested `key={value}` list, which l3keys reads.
+            Value::Map(pairs) => {
+                for (i, (k, v)) in pairs.iter().enumerate() {
+                    if i > 0 {
+                        self.push(",");
+                    }
+                    let _ = write!(self.out, "{}={{", text(k));
+                    self.argument(v);
+                    self.push("}");
+                }
+            }
             // Refused before the call is written.
-            Value::Stroke(..) | Value::List(_) | Value::Map(_) => {}
+            Value::Stroke(..) => {}
         }
     }
 
     fn flow(&mut self, flow: &Flow) {
         for block in &flow.blocks {
+            self.anchor(block.span.from);
             self.gap(block.gap);
             self.block(block);
         }
@@ -1158,10 +1191,61 @@ pub fn svg_to_pdf(svg: &[u8], fonts: &[&[u8]]) -> Option<Vec<u8>> {
 /// shape, read off its `\ksavdefine{name}{spec}` line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Body {
-    /// One mandatory argument (`m`, `+m`) per positional argument.
+    /// One mandatory argument (`m`, `+m`, `l` or `k`) per positional argument.
     pub positional: usize,
     /// An optional argument (`O{}`) first, which holds the named ones.
     pub named: bool,
+    /// Bit `i` is set when positional argument `i` is written as a list
+    /// (`l`, or an l3 seq of brace groups) rather than a plain value.
+    pub lists: u32,
+    /// Bit `i` is set when positional argument `i` is a key-value map (`k`).
+    pub maps: u32,
+}
+
+impl Body {
+    /// Whether this body takes the positional arguments as the call wrote
+    /// them: a list argument where the spec says `l`, a map where it says
+    /// `k`, and a plain value where it says `m`.
+    #[must_use]
+    pub fn takes(&self, lists: u32, maps: u32) -> bool {
+        self.lists == lists && self.maps == maps
+    }
+}
+
+/// The body a spec describes: `O{}` names an optional argument, `m` a plain
+/// positional one, `l` a list argument and `k` a key-value map argument.
+#[must_use]
+pub fn parse_spec(spec: &str) -> Body {
+    let (mut depth, mut positional, mut named, mut lists, mut maps) =
+        (0usize, 0usize, false, 0u32, 0u32);
+    for c in spec.chars() {
+        match c {
+            '{' => depth += 1,
+            '}' if depth == 0 => break,
+            '}' => depth -= 1,
+            'm' if depth == 0 => positional += 1,
+            'l' | 'L' if depth == 0 => {
+                if positional < 32 {
+                    lists |= 1 << positional;
+                }
+                positional += 1;
+            }
+            'k' | 'K' if depth == 0 => {
+                if positional < 32 {
+                    maps |= 1 << positional;
+                }
+                positional += 1;
+            }
+            'O' if depth == 0 => named = true,
+            _ => {}
+        }
+    }
+    Body {
+        positional,
+        named,
+        lists,
+        maps,
+    }
 }
 
 /// Every command `ksav.sty` has a body for, by its Hebrew name. A line that
@@ -1181,19 +1265,7 @@ pub fn declared(source: &str) -> impl Iterator<Item = (&str, Body)> {
         let rest = line.trim_start().strip_prefix("\\ksavdefine{")?;
         let (name, rest) = rest.split_once('}')?;
         let spec = rest.strip_prefix('{')?;
-        // The spec, to its closing brace; `O{…}`'s default nests.
-        let (mut depth, mut positional, mut named) = (0usize, 0, false);
-        for c in spec.chars() {
-            match c {
-                '{' => depth += 1,
-                '}' if depth == 0 => break,
-                '}' => depth -= 1,
-                'm' if depth == 0 => positional += 1,
-                'O' if depth == 0 => named = true,
-                _ => {}
-            }
-        }
-        Some((name, Body { positional, named }))
+        Some((name, parse_spec(spec)))
     })
 }
 

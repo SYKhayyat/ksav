@@ -675,6 +675,8 @@ fn a_call_its_body_cannot_take_is_refused_and_says_why() {
                 command: "מרכז",
                 positional,
                 named,
+                lists: 0,
+                maps: 0,
             },
         )
     };
@@ -1036,6 +1038,55 @@ fn a_documents_own_command_prints_through_its_latex_body() {
         &AtomicBool::new(false),
     ) {
         Ok(built) => assert!(built.pdf.starts_with(b"%PDF"), "not a PDF"),
+        Err(tex::BuildError::Failed { errors, .. }) => {
+            panic!("LuaLaTeX stopped:\n{}\n{tex}", errors.join("\n"))
+        }
+        Err(e) => panic!("{e}"),
+    }
+    let _ = std::fs::remove_dir_all(&cache);
+}
+
+/// A list is a group sequence inside the argument's braces, and a dictionary
+/// is a nested `key={value}` list; a body's spec says which argument is which.
+#[test]
+fn a_list_and_a_map_argument_reach_a_body() {
+    use ksav_engine::model::capability::{support, ArgShape, Feature, Support};
+    use ksav_engine::model::Engine;
+    let source = "#let שלי(פריטים, הגדרות) = [#פריטים]\n\n        #לטך(`\\ksavdefine{שלי}{lk}{\\textbf{#1} (#2)}`)\n\n        פסקה #שלי((\"א\", \"ב\"), (שם: \"ערך\", שני: 2)).\n";
+    let tex = written(source);
+    let body = body_of(&tex);
+    assert!(
+        body.contains("\\ksavcall{שלי}{{א}{ב}}{שם={ערך},שני={2}}"),
+        "the list and the map did not reach the body:\n{body}"
+    );
+    assert!(!tex.contains("\\ksavrefused"), "{tex}");
+    assert_eq!(
+        support(Engine::Latex, Feature::Argument(ArgShape::List)),
+        Support::Native
+    );
+    assert_eq!(
+        support(Engine::Latex, Feature::Argument(ArgShape::Map)),
+        Support::Native
+    );
+
+    // The same call where the body asks for plain arguments is refused.
+    let wrong = written("#לטך(`\\ksavdefine{שלי}{mm}{#1#2}`)\n\n#שלי((\"א\", \"ב\"))\n");
+    assert!(
+        body_of(&wrong).contains("\\ksavrefused"),
+        "a list given to a plain argument was not refused:\n{wrong}"
+    );
+
+    let Some(install) = install() else { return };
+    let cache = cache("a_list_and_a_map_argument_reach_a_body");
+    let doc = Document::read(source, &DocConfig::default(), &Assets::default());
+    match tex::build(
+        &doc,
+        &Assets::default(),
+        &install,
+        &cache,
+        &AtomicBool::new(false),
+    ) {
+        Ok(built) => assert!(built.pdf.starts_with(b"%PDF")),
         Err(tex::BuildError::Failed { errors, .. }) => {
             panic!("LuaLaTeX stopped:\n{}\n{tex}", errors.join("\n"))
         }

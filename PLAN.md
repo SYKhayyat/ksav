@@ -5,7 +5,7 @@ its exit test is true. Decision gates (◆) are not code work: when the queue
 reaches one, stop and ask the owner. Don't decide a gate from inside a worker
 session.
 
-Worker loop (see `AI_ISSUE_ROUTING.md`): take the top unchecked item that is
+Worker loop: take the top unchecked item that is
 not behind an open gate. **Clearing technical debt always comes first:** the
 Debt section sits above every milestone, and new debt is filed there, not
 deferred behind a pay condition.

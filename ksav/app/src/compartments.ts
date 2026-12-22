@@ -36,7 +36,7 @@ import { scheduleCompile } from "./compile";
 import { t, tf, getLang } from "./i18n";
 import * as whitespace from "./whitespace";
 import { nikudKeymap } from "./nikud";
-import { proseMode, proseReveal, writerAtomic, writerFacet } from "./ksav-lang";
+import { proseMode, proseReveal, writerAtomic, writerFacet, writerLastLine } from "./ksav-lang";
 import { pairedDelimiters } from "./brackets";
 import * as sefarim from "./sefarim";
 import { insertionAt } from "./mode";
@@ -368,7 +368,7 @@ export function proseOrRaw(writer: boolean) {
   // `proseReveal` is the only thing that draws what a cursor move owes, so the
   // field and its plugin go in together; atomic scaffolding and the note keys
   // are what make the drawing a writer's and not a reader's.
-  return writer ? [writerFacet.of(true), proseMode, proseReveal, writerAtomic, writerKeys] : visibleBidiMarks(bidiMarkName);
+  return writer ? [writerFacet.of(true), proseMode, proseReveal, writerAtomic, writerLastLine, writerKeys] : visibleBidiMarks(bidiMarkName);
 }
 
 /**

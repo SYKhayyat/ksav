@@ -189,12 +189,18 @@ fn page_text(body: &str) -> Vec<String> {
 /// level's own door writes a value per level, which reached the page as an array.
 #[test]
 fn one_level_is_numbered_on_its_own() {
-    let body = "#הגדרות_כותרת2(מספור: \"1.1\")\n\n#תוכן()\n\n#כותרת1[ראשונה]\n\n#כותרת2[שניה]\n\nגוף.\n";
+    let body =
+        "#הגדרות_כותרת2(מספור: \"1.1\")\n\n#תוכן()\n\n#כותרת1[ראשונה]\n\n#כותרת2[שניה]\n\nגוף.\n";
     let text = page_text(body);
     let with = |word: &str| -> Vec<&String> { text.iter().filter(|l| l.contains(word)).collect() };
     assert_eq!(with("ראשונה").len(), 2, "{text:?}");
     assert_eq!(with("שניה").len(), 2, "{text:?}");
-    assert!(with("ראשונה").iter().all(|l| !l.contains('1') || l.contains('.') && !l.contains("1.1")), "{text:?}");
+    assert!(
+        with("ראשונה")
+            .iter()
+            .all(|l| !l.contains('1') || l.contains('.') && !l.contains("1.1")),
+        "{text:?}"
+    );
     assert!(with("שניה").iter().all(|l| l.contains("1.1")), "{text:?}");
 }
 
@@ -239,10 +245,18 @@ fn a_level_past_the_ramp_is_slanted() {
         probe::text_runs(&doc)
             .into_iter()
             .filter(|r| r.text.contains("Title"))
-            .map(|r| ((r.x * 100.0).round() as i64, (r.y * 100.0).round() as i64, r.text))
+            .map(|r| {
+                (
+                    (r.x * 100.0).round() as i64,
+                    (r.y * 100.0).round() as i64,
+                    r.text,
+                )
+            })
             .collect()
     };
-    let upright = |set: &str, level: usize| place(&format!("{set}\n#הגדרות_כותרות(סגנון: \"normal\")"), level);
+    let upright = |set: &str, level: usize| {
+        place(&format!("{set}\n#הגדרות_כותרות(סגנון: \"normal\")"), level)
+    };
     let plain = |set: &str, level: usize| place(set, level);
     assert_eq!(plain("", 6), upright("", 6), "level 6 is upright");
     assert_ne!(plain("", 7), upright("", 7), "level 7 slants");

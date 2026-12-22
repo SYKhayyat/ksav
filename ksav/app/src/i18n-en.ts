@@ -1728,6 +1728,7 @@ export const EN: Dict = {
   "btn.table.splitCell": "Split",
   "pasteDenied": "The browser would not let the page read the clipboard. Paste with Ctrl+V.",
   "sc.stylesPanel": "Styles panel",
+  "sc.editStyle": "Edit the style applied here",
   "sc.reviewPanel": "Review panel",
   "sc.toggleLang": "Switch interface language",
   "sc.toggleTheme": "Switch theme",

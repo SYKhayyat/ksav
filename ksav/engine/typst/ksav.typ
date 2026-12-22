@@ -37,6 +37,7 @@
   // width when it sets `height: auto` — but every `מסמך` parameter is reachable
   // in both languages, and `tests/english_commands.rs` holds that.
   paper_width: "נייר_רוחב",
+  paper_height: "נייר_גובה",
   weight: "משקל", paper: "נייר", margin: "שוליים", lang: "שפה", dir: "כיוון",
   thickness: "עובי",
   // Which structural level a count starts again at — one word for the notes

@@ -84,7 +84,6 @@ fn context_notes_split_and_headings_are_styled() {
     }
 }
 
-
 /// A heading level's settings and one heading's own arguments reach the
 /// environment's headings, as LaTeX's do (#468).
 #[test]

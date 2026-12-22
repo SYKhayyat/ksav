@@ -929,6 +929,26 @@ async function main() {
     }
   }
 
+  /** A row of a pane's ⋯ menu, where split, zoom and narrow live (#351). `pane` is a selector. */
+  async function paneMenuRow(name, pane, act) {
+    await clickVisible(`${name}: the pane menu`, `${pane} >> [data-pane-act="menu"]`);
+    await clickVisible(name, `.pane-menu [data-pane-act="${act}"]`);
+  }
+
+  /**
+   * Put this document in "Source and preview".
+   *
+   * Asked for after every new document: an arrangement belongs to its document
+   * (#352), so a new one opens as its body alone whatever was on screen before.
+   */
+  async function sourceAndPreview() {
+    await clickAction("the layout picker", "arrangement");
+    await clickVisible("the source-and-preview layout", '[data-named-layout="Source and preview"]');
+    await page.waitForSelector(".preview-host .page", { timeout: 30_000 });
+    // The picker opened its own tab; the steps start on Home.
+    await clickVisible("the Home tab", '.ribbon-tab[data-tab="home"]');
+  }
+
   /** One pass of `clickAction`: true once the button is clicked, false when no tab or menu holds it. */
   async function findAction(name, id) {
     const face = `.ribbon-panel [data-action="${id}"]`;
@@ -1040,6 +1060,9 @@ async function main() {
   const driver = {
     type,
     newLine,
+    // All at once, as a paste is: typed bracket by bracket, the writer closes
+    // the note before its words are in it.
+    insert: (text) => page.keyboard.insertText(text),
     // Measured, like every other click in the run.
     //
     // The recipes were the last place still clicking blind, and a run caught it:
@@ -1344,11 +1367,7 @@ async function main() {
     await clickVisible("the ספר template card", '#welcome [data-template="sefer"]');
     // A new document opens in the derived layout, which has no preview; the
     // pages this step and the ones after it count are in "Source and preview".
-    await clickAction("the layout picker", "arrangement");
-    await clickVisible("the source-and-preview layout", '[data-named-layout="Source and preview"]');
-    await page.waitForSelector(".preview-host .page", { timeout: 30_000 });
-    // The picker opened its own tab; the steps after this one start on Home.
-    await clickVisible("the Home tab", '.ribbon-tab[data-tab="home"]');
+    await sourceAndPreview();
   });
   await visible("a rendered page", ".preview-host .page");
   check("the welcome overlay is gone", (await page.locator("#welcome").count()) === 0);
@@ -1909,6 +1928,7 @@ async function main() {
   // `settled` is ever called and escapes the guard entirely — which is how the
   // run above stopped dead on a line that was written to survive anything.
   await settled(await compiles().catch(() => 0)).catch(() => {});
+  await sourceAndPreview();
 
   let saidSomething = 0;
   for (const id of LISTS) {
@@ -2128,6 +2148,7 @@ async function main() {
     await act("a second document", async () => {
       await openDocsMenu();
       await clickVisible("New document", '[data-menu="docs"] [data-action="newDoc"]');
+      await sourceAndPreview();
     });
     const idB = await currentDocId();
     check("the second document is a different one", typeof idB === "string" && idB !== idA, `${idA} / ${idB}`);
@@ -2250,7 +2271,7 @@ async function main() {
     check("both simanim are on screen to begin with", (await second.count()) > 0, "the second one never arrived");
 
     await clickVisible("the first siman's body", '.cm-line:has-text("גוף הראשון")');
-    await clickVisible("the narrow control", '[data-narrow="off"]');
+    await paneMenuRow("the narrow control", ".source-pane", "narrow");
 
     const chip = page.locator('[data-narrow="on"]');
     check("the pane says it is narrowed", (await chip.count()) === 1, "no pane reported a narrowing");
@@ -2294,12 +2315,13 @@ async function main() {
     // to split it vertically, only horizontally"*. A run that clicks whichever
     // one it finds would have been green through that whole period, so it
     // checks that the other direction is on the strip before using this one.
+    await clickVisible("the pane menu", '.source-pane [data-pane-act="menu"]');
     check(
       "both split directions are offered",
-      (await page.locator('.source-pane [data-pane-act="split-across"]').count()) > 0,
-      "only one direction is on the strip, which is the bug that split the button in two",
+      (await page.locator('.pane-menu [data-pane-act="split-across"]').count()) > 0,
+      "only one direction is in the pane menu, which is the bug that split the button in two",
     );
-    await clickVisible("the split control", '.source-pane [data-pane-act="split-down"]');
+    await clickVisible("the split control", '.pane-menu [data-pane-act="split-down"]');
     const panes = await page.locator(".source-pane").count();
     check("there are two source panes now", panes === 2, `${panes} source panes`);
     // `type` above drives `.cm-content`, and from here there are two of them —
@@ -2310,7 +2332,7 @@ async function main() {
       page.locator(".source-pane").nth(n).locator(".cm-content").pressSequentially(text, { delay: 4 });
 
     await clickVisible("the first pane's siman", '.source-pane >> nth=0 >> .cm-line:has-text("גוף הראשון")');
-    await clickVisible("the first pane's narrow control", '.source-pane >> nth=0 >> [data-narrow="off"]');
+    await paneMenuRow("the first pane's narrow control", ".source-pane >> nth=0", "narrow");
     check(
       "one pane is narrowed",
       (await page.locator('[data-narrow="on"]').count()) === 1,
@@ -2387,7 +2409,10 @@ async function main() {
     );
 
     const mark = since();
+    const activeDoc = () =>
+      page.evaluate(() => document.querySelector('[data-menu="docs"] [data-doc].active')?.getAttribute("data-doc") ?? null);
     await clickVisible("the Documents menu", '[data-menu="docs"] .menu-btn');
+    const seferId = await activeDoc();
     await clickVisible("New document", '[data-menu="docs"] [data-action="newDoc"]');
     await page.waitForFunction(
       () => (document.querySelector(".source-pane .cm-content")?.textContent ?? "x").length < 5,
@@ -2395,8 +2420,36 @@ async function main() {
       { timeout: 10_000, polling: 50 },
     ).catch(() => {});
 
-    const still = await page.locator(".source-pane").count();
-    check("the arrangement survives the switch", still === 2, `${still} source panes`);
+    const alone = await page.locator(".source-pane").count();
+    check("a new document opens as its body alone (#352)", alone === 1, `${alone} source panes`);
+
+    // The finding needs two documents in the *same* arrangement: that switch
+    // restates the panes in place, and any other rebuilds the window. So the new
+    // document is arranged as the sefer is, and the window goes there and back.
+    await sourceAndPreview();
+    await paneMenuRow("the split control", ".source-pane", "split-down");
+    await clickVisible("the Documents menu", '[data-menu="docs"] .menu-btn');
+    const newId = await activeDoc();
+    const holds = (want) =>
+      page
+        .waitForFunction(
+          (w) => {
+            const all = [...document.querySelectorAll(".source-pane .cm-content")].map((c) => (c.textContent ?? "").includes("סימן"));
+            return all.length === 2 && all.every((has) => has === w);
+          },
+          want,
+          { timeout: 10_000, polling: 50 },
+        )
+        .then(() => true)
+        .catch(() => false);
+    await clickVisible("the sefer's row", `[data-menu="docs"] [data-doc="${seferId}"]`);
+    // The panes change first and the header is rebuilt a moment later, folded;
+    // a ☰ opened in between is thrown away with the old header.
+    await page.waitForSelector('#shell-menubar[data-folded="folded"]', { state: "attached", timeout: 10_000 });
+    check("both panes come back to the sefer, in its own arrangement", await holds(true), `${await page.locator(".source-pane").count()} source panes`);
+    await clickVisible("the Documents menu", '[data-menu="docs"] .menu-btn');
+    await clickVisible("the new document's row", `[data-menu="docs"] [data-doc="${newId}"]`);
+    await holds(false);
     const left = ((await textIn(0)) ?? "").includes("סימן");
     const right = ((await textIn(1)) ?? "").includes("סימן");
     check(
@@ -2628,7 +2681,7 @@ async function main() {
     );
 
     await clickVisible("the siman's body", '.source-pane >> nth=0 >> .cm-line:has-text("גוף אחד")');
-    await clickVisible("the narrow control", '.source-pane >> nth=0 >> [data-narrow="off"]');
+    await paneMenuRow("the narrow control", ".source-pane >> nth=0", "narrow");
 
     // Waited on the promise the feature makes, not on "a compile finished".
     //
@@ -2702,7 +2755,7 @@ async function main() {
 
     await clickVisible("the widen control", '.source-pane >> nth=0 >> [data-narrow="on"]');
     await clickVisible("the last siman's body", '.source-pane >> nth=0 >> .cm-line:has-text("גוף שני")');
-    await clickVisible("the narrow control again", '.source-pane >> nth=0 >> [data-narrow="off"]');
+    await paneMenuRow("the narrow control again", ".source-pane >> nth=0", "narrow");
     const moved = await page
       .waitForFunction(
         (was) => {
@@ -3199,11 +3252,11 @@ async function main() {
           settle.lastMove > 0 && settle.lastMove <= 700,
           `${settle.lastMove}ms after the last notch`,
         );
-        check("…as a glide and not a jump", steps >= 3 || `${steps} frame(s) carried a ${correction}px correction`, true);
+        check("…as a glide and not a jump", steps >= 3, `${steps} frame(s) carried a ${correction}px correction`);
         check(
           "…no frame of which carries more than two fifths of it",
-          biggest <= correction * 0.4 || `one frame carried ${biggest}px of ${correction}px`,
-          true,
+          biggest <= correction * 0.4,
+          `one frame carried ${biggest}px of ${correction}px`,
         );
       }
       check("the source's end brings the pages to theirs", end.at === end.max, `${end.at} of ${end.max}`);

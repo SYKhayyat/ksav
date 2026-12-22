@@ -60,13 +60,16 @@ const FILTER = process.argv[2] ?? "";
 const HEADER = 1024;
 
 /**
- * The prelude's size in bytes, as measured on 15 December 2026 (528,475).
+ * The prelude's size in bytes, as measured on 21 December 2026 (532,421).
+ *
+ * Raised once, from 530,000: every attribute of a heading can now be set for
+ * each level (#468), and those settings are part of what a sefer prints.
  *
  * It may fall and it may not grow: this number is the weight a writer's exported
  * file carries for every sefer they send somewhere. A prelude that grows is a
  * decision about every export — taken deliberately, with this line in the diff.
  */
-const PRELUDE = 530_000;
+const PRELUDE = 534_000;
 
 const results = [];
 const record = (id, ok, detail) => {

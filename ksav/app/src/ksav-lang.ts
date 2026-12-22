@@ -5,10 +5,11 @@
 //                        headings). Drawn for the writer mode only, whose
 //                        scaffolding is atomic, so nothing is ever revealed.
 
-import { EditorView, ViewPlugin, Decoration, ViewUpdate, WidgetType } from "@codemirror/view";
+import { EditorView, ViewPlugin, Decoration, ViewUpdate, WidgetType, keymap } from "@codemirror/view";
 import type { DecorationSet } from "@codemirror/view";
-import { ChangeDesc, Facet, RangeSetBuilder, StateEffect, StateField, type RangeSet } from "@codemirror/state";
-import type { EditorState, EditorSelection } from "@codemirror/state";
+import { ChangeDesc, Facet, Prec, RangeSetBuilder, StateEffect, StateField, type RangeSet } from "@codemirror/state";
+import type { EditorState, EditorSelection, TransactionSpec } from "@codemirror/state";
+import type { Command } from "@codemirror/view";
 import { foldService, codeFolding } from "@codemirror/language";
 import { FOLD_OPEN, FOLD_CLOSE } from "./hiding";
 import { analyze } from "./brackets";
@@ -278,6 +279,92 @@ export const writerAtomic = EditorView.atomicRanges.of((v) => {
   const f = v.state.field(proseMode, false);
   return f ? atomicOf(f.deco) : Decoration.none;
 });
+
+/**
+ * The line a writer's caret needs below a table that ends the document, or null.
+ *
+ * A drawn table is one atomic block, so when it is the last thing in the text
+ * the place after it is no line at all: the browser put the caret back above
+ * the table, and what was typed after Ctrl+End went there. The ribbon's own
+ * table button leaves a document in exactly that state.
+ */
+export function lineBelowLastBlock(state: EditorState): TransactionSpec | null {
+  const end = state.doc.length;
+  const { main } = state.selection;
+  if (!main.empty || main.head !== end || !state.facet(writerFacet) || narrowedTo(state)) return null;
+  let block = false;
+  state.field(proseMode, false)?.deco.between(end, end, (from, to, deco) => {
+    if (from < to && to === end && deco.spec.block) block = true;
+  });
+  if (!block) return null;
+  return { changes: { from: end, insert: "\n" }, selection: { anchor: end + 1 }, scrollIntoView: true, userEvent: "input" };
+}
+
+/**
+ * Backspace on the empty line below a table that ends the document: select the
+ * table, as the first press at a note's marker does; the next one deletes it.
+ *
+ * Deleting the line instead would be undone at once by the listener below, and
+ * the key would seem dead.
+ */
+export const selectBlockAbove: Command = (view) => {
+  const { state } = view;
+  const end = state.doc.length;
+  const { main } = state.selection;
+  if (!main.empty || main.head !== end || !end || state.doc.lineAt(end).from !== end) return false;
+  if (!state.facet(writerFacet) || narrowedTo(state)) return false;
+  let found: { anchor: number; head: number } | null = null;
+  state.field(proseMode, false)?.deco.between(end - 1, end - 1, (from, to, deco) => {
+    if (from < to && to === end - 1 && deco.spec.block) found = { anchor: from, head: to };
+  });
+  if (!found) return false;
+  view.dispatch({ selection: found, scrollIntoView: true, userEvent: "select" });
+  return true;
+};
+
+/**
+ * A selected table looks selected. The browser paints no selection over a block
+ * that is not editable, so without this the first Backspace above seems dead.
+ */
+const selectedBlocks = ViewPlugin.fromClass(
+  class {
+    constructor(view: EditorView) {
+      this.mark(view);
+    }
+    update(u: ViewUpdate) {
+      if (u.selectionSet || u.docChanged || u.viewportChanged || u.geometryChanged) this.mark(u.view);
+    }
+    mark(view: EditorView) {
+      view.requestMeasure({
+        key: this,
+        read: () =>
+          [...view.contentDOM.querySelectorAll(".pm-table-wrap")].map((el) => {
+            const { from, to } = view.lineBlockAt(view.posAtDOM(el));
+            const covered = view.state.selection.ranges.some((r) => !r.empty && r.from <= from && r.to >= to);
+            return [el, covered] as const;
+          }),
+        write: (found) => found.forEach(([el, covered]) => el.classList.toggle("pm-selected", covered)),
+      });
+    }
+  },
+);
+
+/** Opens that line when the writer's own hands bring the caret there; an undo or a mirrored edit does not. */
+const keepLineBelow = EditorView.updateListener.of((u) => {
+  if (!u.transactions.some((tr) => tr.isUserEvent("select") || tr.isUserEvent("delete"))) return;
+  const spec = lineBelowLastBlock(u.state);
+  if (spec) u.view.dispatch(spec);
+});
+export const writerLastLine = [
+  keepLineBelow,
+  selectedBlocks,
+  Prec.high(
+    keymap.of([
+      { key: "Backspace", run: selectBlockAbove },
+      { key: "Mod-Backspace", run: selectBlockAbove },
+    ]),
+  ),
+];
 
 // A small inline widget rendering a bullet or number in prose mode.
 class LabelWidget extends WidgetType {

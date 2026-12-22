@@ -400,7 +400,13 @@ fn scan_pass(text: &str, recover: bool) -> Facts {
                 .last()
                 .is_some_and(|open| !open.structural && open.ch != want)
             {
-                stack.pop();
+                // The frame it was ends at the closer that dropped it, and a
+                // text that had to skip is not a balanced one: both as in
+                // `spans.ts`. Without the first, an unclosed prose `(` ran to
+                // the end of the document.
+                let open = stack.pop().expect("a last frame was just seen");
+                facts.frames[open.frame].close = i;
+                facts.needs_recovery = true;
             }
             let top = stack.last().copied();
             let structural = c == b']'
@@ -715,6 +721,14 @@ mod tests {
                 "version",
             ]
         );
+    }
+
+    /// A stray `]` ends the prose `(` it skips, and only that far.
+    #[test]
+    fn a_skipped_prose_paren_ends_at_the_closer_that_skipped_it() {
+        let value = response("(א].\n\nב");
+        assert_eq!(value["frames"][0]["open"], 0);
+        assert_eq!(value["frames"][0]["close"], 2);
     }
 
     /// #384: on an unbalanced document the openers come from the strict pass

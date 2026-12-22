@@ -655,7 +655,7 @@ const MUTANTS = [
     needs: ["KSAV_CHROMIUM"],
     rebuild: "build:wasm",
     steps: [
-      { replace: "src/exports.ts", from: "  const outcome = await saveExportAs({", to: '  const outcome: string = "saved"; void ({' },
+      { replace: "src/exports.ts", from: "    outcome = await saveExportAs({", to: '    outcome = "saved"; void ({' },
     ],
   },
   {
@@ -780,12 +780,12 @@ const MUTANTS = [
     steps: [{ replace: "src/docs.ts", from: 'body: typeof v.body === "string" ? v.body : "",', to: 'body: "",' }],
   },
   {
-    id: "heights-list-cut-at-last-paren",
+    id: "heights-list-cut-at-first-paren",
     fence: "height_spellings",
-    why: "The heights list read to its last `)`, the shape of #423's fix: a list that starts with a height in lines keeps the height after it, and the #423 rows must leave KNOWN_LISTS",
+    why: "The heights list cut at its first `)`, which is #423: a list that starts with a height in lines loses the height after it",
     run: ["cargo", "test", "--release", "--manifest-path", "../engine/Cargo.toml", "--test", "height_spellings", "heights_list"],
-    red: /passes, but #423 says it fails: take it off KNOWN_LISTS/u,
-    steps: [{ replace: "../engine/src/geometry.rs", from: "fn closing_paren(s: &str) -> Option<usize> {", to: "fn closing_paren(s: &str) -> Option<usize> { return s.rfind(')');" }],
+    red: /its place does not matter, a new break/u,
+    steps: [{ replace: "../engine/src/geometry.rs", from: "fn closing_paren(s: &str) -> Option<usize> {", to: "fn closing_paren(s: &str) -> Option<usize> { return s.find(')');" }],
   },
   {
     id: "generated-html-fails-silently",
@@ -890,6 +890,22 @@ const MUTANTS = [
     needs: ["KSAV_CHROMIUM"],
     rebuild: "build:wasm",
     steps: [{ replace: "src/ksav-lang.ts", from: "      if (!touchedAt(s.from, s.to) && !opened(s.from, s.to)) {", to: "      if (false) {" }],
+  },
+  {
+    id: "writer-no-line-below-a-final-table",
+    fence: "writer",
+    why: "The caret after a table that ends the document is given no line, and what the writer types next goes above the table",
+    run: ["node", "test/run.mjs", "writer"],
+    red: /the caret after a final table is given a line below it/u,
+    steps: [{ replace: "src/ksav-lang.ts", from: "    if (from < to && to === end && deco.spec.block) block = true;", to: "    if (from < to && to === end && deco.spec.block) block = false;" }],
+  },
+  {
+    id: "writer-backspace-below-a-final-table-dead",
+    fence: "writer",
+    why: "Backspace on the line below a final table deletes the line, which is at once given back: the key does nothing",
+    run: ["node", "test/run.mjs", "writer"],
+    red: /Backspace on the line below a final table is taken/u,
+    steps: [{ replace: "src/ksav-lang.ts", from: "    if (from < to && to === end - 1 && deco.spec.block) found", to: "    if (from < to && to === end && deco.spec.block) found" }],
   },
   {
     id: "drawn-italic-drawn-bold",

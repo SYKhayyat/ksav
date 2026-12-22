@@ -11,9 +11,9 @@ use typst::syntax::{LinkedNode, SyntaxKind, SyntaxNode};
 
 use super::vocab::{self, Entry};
 use super::{
-    Anchor, Block, BlockKind, Call, Cell, ChannelDecl, Command, Comment, Define, Flow, Foreign, Gap,
-    Heading, Image, Inline, List, ListEntry, Marked, Measure, Note, Opt, Param, Placement, Raw,
-    RawShape, RawWhy, Reference, RegionDecl, ShowRegion, Span, Value,
+    Anchor, Block, BlockKind, Call, Cell, ChannelDecl, Command, Comment, Define, Flow, Foreign,
+    Gap, Heading, Image, Inline, List, ListEntry, Marked, Measure, Note, Opt, Param, Placement,
+    Raw, RawShape, RawWhy, Reference, RegionDecl, ShowRegion, Span, Value,
 };
 
 /// Read a body into the model. Total: any text at all comes back as a flow,
@@ -1011,7 +1011,10 @@ impl Cx<'_> {
                     return None;
                 }
                 let list = node.children().find(|c| c.kind() == SyntaxKind::Args)?;
-                let parts: Vec<_> = list.children().filter(|c| !is_punctuation(c.kind())).collect();
+                let parts: Vec<_> = list
+                    .children()
+                    .filter(|c| !is_punctuation(c.kind()))
+                    .collect();
                 let (header, span, body_node) = match spelled.hebrew {
                     vocab::CELL => (false, 1, single_cell_body(&parts)?),
                     vocab::HEAD_CELL => (true, 1, single_cell_body(&parts)?),

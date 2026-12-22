@@ -8,7 +8,7 @@
 // CodeMirror state.
 
 import { check, ok, notOk } from "./harness.mjs";
-import { proseMode, writerFacet, atomicOf } from "../.tmp-test/ksav-lang.mjs";
+import { proseMode, writerFacet, atomicOf, lineBelowLastBlock, selectBlockAbove } from "../.tmp-test/ksav-lang.mjs";
 import * as panes from "../.tmp-test/panes.mjs";
 import * as modeline from "../.tmp-test/modeline.mjs";
 import { EditorState } from "@codemirror/state";
@@ -39,6 +39,29 @@ export async function run() {
 
   const moved = writer.update({ selection: { anchor: body + 1 } }).state;
   check("a caret move does not change what the writer hides", hidden(moved), hidden(writer));
+
+  // A table that ends the document leaves no line after it: the caret went back
+  // above it, and the next words were typed there.
+  const table = "פתיחה\n\n#טבלה(columns: 2,\n  [א], [ב],\n)";
+  const at = (text, anchor, ...ext) => EditorState.create({ doc: text, selection: { anchor }, extensions: [...ext, proseMode] });
+  const below = lineBelowLastBlock(at(table, table.length, writerFacet.of(true)));
+  ok("the caret after a final table is given a line below it", !!below);
+  const opened = at(table, table.length, writerFacet.of(true)).update(below ?? {}).state;
+  check("…a new last line, with the caret on it", [opened.doc.toString(), opened.selection.main.head], [table + "\n", table.length + 1]);
+  check("…and only one", lineBelowLastBlock(opened), null);
+  check("a caret above the table asks for nothing", lineBelowLastBlock(at(table, 2, writerFacet.of(true))), null);
+  check("text at the end asks for nothing", lineBelowLastBlock(at("פתיחה", 5, writerFacet.of(true))), null);
+  check("prose mode shows the table's source there instead", lineBelowLastBlock(at(table, table.length)), null);
+
+  // Backspace from that line: deleting it would only be undone, so the table
+  // above is selected, and the next press takes it.
+  let shown = opened;
+  const view = { get state() { return shown; }, dispatch: (spec) => (shown = shown.update(spec).state) };
+  ok("Backspace on the line below a final table is taken", selectBlockAbove(view));
+  check("…and selects the table, changing nothing", [shown.doc.toString(), shown.selection.main.from, shown.selection.main.to], [table + "\n", table.indexOf("#"), table.length]);
+  check("…so the next press is an ordinary one", selectBlockAbove(view), false);
+  shown = at("פתיחה\n", 6, writerFacet.of(true));
+  check("below plain text Backspace is left alone", selectBlockAbove(view), false);
 
   // The box: a writer over the body is drawn by the source editor; a writer
   // over the raw file is refused in words.

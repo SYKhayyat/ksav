@@ -739,7 +739,6 @@ fn a_sixth_heading_level_has_its_own_command() {
     );
 }
 
-
 /// A heading level's settings reach the class, and one heading's own arguments
 /// reach that heading (#468). Both are the prelude's model, not a second one.
 #[test]
@@ -787,7 +786,11 @@ fn a_captioned_picture_builds_with_lualatex() {
     match tex::build(&doc, &assets, &install, &cache, &AtomicBool::new(false)) {
         Ok(built) => assert!(built.pdf.starts_with(b"%PDF"), "not a PDF"),
         Err(tex::BuildError::Failed { errors, .. }) => {
-            panic!("LuaLaTeX stopped:\n{}\n{}", errors.join("\n"), latex::emit(&doc))
+            panic!(
+                "LuaLaTeX stopped:\n{}\n{}",
+                errors.join("\n"),
+                latex::emit(&doc)
+            )
         }
         Err(e) => panic!("{e}"),
     }

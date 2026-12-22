@@ -71,7 +71,7 @@ export async function run() {
   ok("the editor theme builds for both themes", !!editorTheme(true) && !!editorTheme(false));
   ok(
     "prose or raw: a writer box carries the writer stack, a source box does not",
-    Array.isArray(proseOrRaw(true)) && proseOrRaw(true).length === 5 &&
+    Array.isArray(proseOrRaw(true)) && proseOrRaw(true).length === 6 &&
       ![proseOrRaw(false)].flat(Infinity).includes(proseOrRaw(true)[1]),
   );
   ok(

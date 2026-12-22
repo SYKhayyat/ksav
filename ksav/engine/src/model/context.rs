@@ -819,10 +819,14 @@ pub fn font_map(files: &[(String, &[u8])]) -> String {
     use typst::text::{FontInfo, FontStyle};
     let mut families: std::collections::BTreeMap<String, [Option<(u16, &str)>; 4]> =
         Default::default();
+    let mut hebrew = std::collections::BTreeSet::new();
     for (name, bytes) in files {
         let Some(info) = FontInfo::iter(bytes).next() else {
             continue;
         };
+        if info.coverage.contains(u32::from('א')) {
+            hebrew.insert(name.as_str());
+        }
         let weight = info.variant.weight.to_number();
         let bold = weight >= 600;
         let italic = info.variant.style != FontStyle::Normal;
@@ -839,71 +843,39 @@ pub fn font_map(files: &[(String, &[u8])]) -> String {
     // Hebrew families ship upright and bold only, and ConTeXt substituted the
     // upright face for \sl in silence.
     out.push_str("\\definefontfeature[ksavslanted][ksav][slant=.2]\n");
-    let mut index = 0;
-    for (family, faces) in &families {
-        if !family_name_ok(family) {
-            continue;
-        }
+    out.push_str(&fallbacks(files));
+    for (index, (family, faces)) in families
+        .iter()
+        .filter(|(family, faces)| family_name_ok(family) && faces[0].is_some())
+        .enumerate()
+    {
         let Some((_, upright)) = faces[0] else {
             continue;
         };
         let bold = faces[1].map_or(upright, |(_, f)| f);
-        let italic = faces[2].map(|(_, f)| f);
-        let bold_italic = faces[3].map(|(_, f)| f);
+        let (italic, italic_features) =
+            faces[2].map_or((upright, "ksavslanted"), |(_, f)| (f, "ksav"));
+        let (bold_italic, bold_italic_features) =
+            faces[3].map_or((bold, "ksavslanted"), |(_, f)| (f, "ksav"));
+        let borrow = if hebrew.contains(upright) {
+            "ksavsymbols"
+        } else {
+            "ksavletters"
+        };
         let face = format!("ksavface{index}");
-        index += 1;
         let _ = writeln!(out, "\\starttypescript[serif][{face}]");
-        let _ = writeln!(
-            out,
-            "  \\definefontsynonym[Serif][file:{upright}][features=ksav]"
-        );
-        let _ = writeln!(
-            out,
-            "  \\definefontsynonym[SerifBold][file:{bold}][features=ksav]"
-        );
-        match italic {
-            Some(f) => {
-                let _ = writeln!(
-                    out,
-                    "  \\definefontsynonym[SerifItalic][file:{f}][features=ksav]"
-                );
-                let _ = writeln!(
-                    out,
-                    "  \\definefontsynonym[SerifSlanted][file:{f}][features=ksav]"
-                );
-            }
-            None => {
-                let _ = writeln!(
-                    out,
-                    "  \\definefontsynonym[SerifItalic][file:{upright}][features=ksavslanted]"
-                );
-                let _ = writeln!(
-                    out,
-                    "  \\definefontsynonym[SerifSlanted][file:{upright}][features=ksavslanted]"
-                );
-            }
-        }
-        match bold_italic {
-            Some(f) => {
-                let _ = writeln!(
-                    out,
-                    "  \\definefontsynonym[SerifBoldItalic][file:{f}][features=ksav]"
-                );
-                let _ = writeln!(
-                    out,
-                    "  \\definefontsynonym[SerifBoldSlanted][file:{f}][features=ksav]"
-                );
-            }
-            None => {
-                let _ = writeln!(
-                    out,
-                    "  \\definefontsynonym[SerifBoldItalic][file:{bold}][features=ksavslanted]"
-                );
-                let _ = writeln!(
-                    out,
-                    "  \\definefontsynonym[SerifBoldSlanted][file:{bold}][features=ksavslanted]"
-                );
-            }
+        for (slot, file, features) in [
+            ("Serif", upright, "ksav"),
+            ("SerifBold", bold, "ksav"),
+            ("SerifItalic", italic, italic_features),
+            ("SerifSlanted", italic, italic_features),
+            ("SerifBoldItalic", bold_italic, bold_italic_features),
+            ("SerifBoldSlanted", bold_italic, bold_italic_features),
+        ] {
+            let _ = writeln!(
+                out,
+                "  \\definefontsynonym[{slot}][file:{file}][features={features},fallbacks={borrow}]"
+            );
         }
         out.push_str("\\stoptypescript\n");
         let _ = writeln!(
@@ -914,6 +886,51 @@ pub fn font_map(files: &[(String, &[u8])]) -> String {
             out,
             "\\expandafter\\def\\csname ksavfamily:{family}\\endcsname{{{face}}}"
         );
+    }
+    out
+}
+
+/// The faces a character is borrowed from when the document's own lacks it.
+/// Typst does this unasked; ConTeXt drops the character and only its log says
+/// so (#477). `ksavsymbols` leaves Hebrew alone, because a mark from another
+/// face has no anchor on this one's letter; `ksavletters` is for a family
+/// with no Hebrew at all.
+///
+/// `target` is each range's own start: without it `check=yes` looks up
+/// nothing (`font-col.lmt`) and borrows no character. Bidi controls are in no
+/// range, since a face lacking one has nothing to draw.
+fn fallbacks(files: &[(String, &[u8])]) -> String {
+    const SYMBOLS: &[(u32, u32)] = &[
+        (0x21, 0x7E),
+        (0xA0, 0x58F),
+        (0x1E00, 0x1FFF),
+        (0x2010, 0x2027),
+        (0x2030, 0x205E),
+        (0x2070, 0x2BFF),
+    ];
+    const HEBREW: &[(u32, u32)] = &[(0x591, 0x5F4), (0xFB1D, 0xFB4F)];
+    const MATH: &str = "NewCMMath-Regular.otf";
+    const MONO: &str = "CascadiaMono.ttf";
+    const DAVID: &str = "DavidLibre-Regular.ttf";
+    let mut out = String::new();
+    for (name, lenders) in [
+        ("ksavsymbols", &[(MATH, SYMBOLS), (MONO, SYMBOLS)][..]),
+        (
+            "ksavletters",
+            &[(MATH, SYMBOLS), (MONO, SYMBOLS), (DAVID, HEBREW)][..],
+        ),
+    ] {
+        for (file, ranges) in lenders {
+            if !files.iter().any(|(name, _)| name == file) {
+                continue;
+            }
+            for (from, to) in *ranges {
+                let _ = writeln!(
+                    out,
+                    "\\definefontfallback[{name}][file:{file}][0x{from:04X}-0x{to:04X}][force=no,check=yes,target=0x{from:04X}]"
+                );
+            }
+        }
     }
     out
 }
@@ -974,6 +991,35 @@ mod tests {
     #[test]
     fn a_label_holds_no_reference_syntax() {
         assert_eq!(label("a:b[c]"), "ksav-a_b_c_");
+    }
+
+    /// Every face borrows what it lacks, and a range names its target:
+    /// without one ConTeXt's `check=yes` borrows nothing.
+    #[test]
+    fn a_face_borrows_the_characters_it_lacks() {
+        let map = font_map(&font_files(&Assets::default()));
+        let lines = |start: &str| -> Vec<&str> {
+            map.lines()
+                .filter(|l| l.trim_start().starts_with(start))
+                .collect()
+        };
+        let ranges = lines("\\definefontfallback");
+        assert!(!ranges.is_empty());
+        for line in ranges {
+            let from = line.split("][").nth(2).and_then(|r| r.split('-').next());
+            assert!(
+                from.is_some_and(|f| line.ends_with(&format!("target={f}]"))),
+                "{line}"
+            );
+        }
+        for line in lines("\\definefontsynonym") {
+            let lender = if line.contains("NewCMMath") || line.contains("Cascadia") {
+                "fallbacks=ksavletters]"
+            } else {
+                "fallbacks=ksavsymbols]"
+            };
+            assert!(line.ends_with(lender), "{line}");
+        }
     }
 
     #[test]

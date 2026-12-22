@@ -399,6 +399,25 @@ function paneHead(pane: panes.Leaf): HTMLElement {
     ]),
     modeline.modeLine(pane, { relinked: refreshPaneHeads }),
   ];
+  // Only while the pane is narrowed, and named: #351 moved the *verb* into ⋯ and
+  // took the state with it, so a pane locked to one siman looked exactly like a
+  // short document. Not on a box of notes, which is narrowed by its scope and
+  // says so in its mode line.
+  const span = panes.drawn(pane) === "source" ? panestate.paneNarrow(pane.id) : null;
+  if (span && !span.kind) {
+    kids.push(
+      glyphBtn(
+        `⊡ ${panestate.titleOfSpan(span)} ×`,
+        t("widenLede"),
+        () => {
+          const v = panestate.paneViewOf(pane.id);
+          if (v) paneview.widenHere(v);
+        },
+        "pane-btn pane-narrowed",
+        { "data-i18n-both": "widenLede", "data-narrow": "on", "data-action": "widen" },
+      ),
+    );
+  }
   // A preview following a narrowed pane shows four pages where a sefer was, and
   // until this element nothing on screen admitted to it. Left empty here and
   // written by `preview.ts` after each draw: the siman's name does not change

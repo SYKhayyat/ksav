@@ -179,7 +179,8 @@ const WINDOWS = {
   "one-of-two": { text: withTwoSeries, panes: () => bodyAnd({ part: "notes", series: ["sources"], depth: 1 }) },
   section: {
     arrange: async (page, pane) => {
-      await page.click(`[data-pane="${pane}"] [data-narrow="off"]`);
+      await page.click(`[data-pane="${pane}"] [data-pane-act="menu"]`);
+      await page.click('.pane-menu [data-pane-act="narrow"]');
       await page.waitForSelector(`[data-pane="${pane}"] [data-narrow="on"]`, { timeout: 5000 });
     },
   },

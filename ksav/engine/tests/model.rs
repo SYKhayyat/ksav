@@ -1959,7 +1959,12 @@ fn a_command_as_an_argument_is_typed() {
     };
     assert_eq!(table.columns, 2, "{body}");
     assert_eq!(table.rows.len(), 2, "{body}");
-    assert_eq!(table.rows[0][0].body.blocks.len(), 1, "{:?}", table.rows[0][0]);
+    assert_eq!(
+        table.rows[0][0].body.blocks.len(),
+        1,
+        "{:?}",
+        table.rows[0][0]
+    );
     assert!(table.rows[0][1].header, "{:?}", table.rows[0][1]);
     assert_eq!(table.rows[1][0].span, 2, "{:?}", table.rows[1][0]);
 

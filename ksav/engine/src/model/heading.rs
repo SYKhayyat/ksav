@@ -163,7 +163,7 @@ impl Headings {
             indent: length("הזחה_מרבית").map_or(indent, |cap| indent.min(cap)),
             // Typst puts the line a quarter em under the space its heading rule
             // leaves after a block, measured off its pages.
-            rule: on("קו").then(|| 0.25 * native + if level == 1 { 1.8 } else { 1.44 }),
+            rule: on("קו").then_some(0.25 * native + if level == 1 { 1.8 } else { 1.44 }),
             tracking: match pick("מרווח_אותיות") {
                 Some(Value::Measure(m)) => 100.0 * of_body(*m, size) / size,
                 _ => 0.0,
@@ -209,7 +209,12 @@ impl Headings {
 
     /// The head a heading of this level is written with, from 0, and the look
     /// to write beside it when the head's own is another.
-    pub fn head(&self, level: u32, look: &Look, text: fn(&str) -> String) -> (usize, Option<String>) {
+    pub fn head(
+        &self,
+        level: u32,
+        look: &Look,
+        text: fn(&str) -> String,
+    ) -> (usize, Option<String>) {
         let head = (level.max(1) as usize).min(LEVELS) - 1;
         let keys = look.keys(text);
         (head, (keys != self.written[head]).then_some(keys))
@@ -259,9 +264,10 @@ impl Look {
 /// the setting takes, or a list of them, one for each level.
 pub(super) fn reads(opt: &Opt) -> bool {
     let takes = |v: &Value| match (opt.name.as_str(), v) {
-        ("גודל" | "ריווח_לפני" | "ריווח_אחרי" | "הזחה" | "הזחה_מרבית" | "מרווח_אותיות", Value::Measure(m)) => {
-            m.unit == Unit::Em || points(*m).is_some()
-        }
+        (
+            "גודל" | "ריווח_לפני" | "ריווח_אחרי" | "הזחה" | "הזחה_מרבית" | "מרווח_אותיות",
+            Value::Measure(m),
+        ) => m.unit == Unit::Em || points(*m).is_some(),
         ("הזחה_מרבית" | "גופן" | "יישור" | "מספור", Value::None) => true,
         ("משקל", Value::Int(_)) => true,
         ("משקל", Value::Str(s)) => bold(s).is_some(),
@@ -303,7 +309,10 @@ pub(super) fn is_settings(name: &str) -> bool {
 /// with arguments every one of which is a named setting.
 pub(super) fn is_silent(call: &Call) -> bool {
     settings_call(&call.command).is_some()
-        && call.args.as_ref().is_none_or(|a: &Args| a.positional.is_empty())
+        && call
+            .args
+            .as_ref()
+            .is_none_or(|a: &Args| a.positional.is_empty())
 }
 
 /// A level's entry of a setting: a list has one for each level, and its last
@@ -412,7 +421,9 @@ pub(super) fn small_caps(s: &str, text: fn(&str) -> String) -> String {
     let mut rest = s;
     while let Some(first) = rest.chars().next() {
         let low = first.is_lowercase();
-        let end = rest.find(|c: char| c.is_lowercase() != low).unwrap_or(rest.len());
+        let end = rest
+            .find(|c: char| c.is_lowercase() != low)
+            .unwrap_or(rest.len());
         let (run, after) = rest.split_at(end);
         if low {
             let _ = write!(out, "\\ksavcaps{{{}}}", text(run));

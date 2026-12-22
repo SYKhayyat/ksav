@@ -97,7 +97,7 @@ jobs:
           cache-dependency-path: ksav/app/package-lock.json
       # The same installer `ci.yml` uses, for the reason given there.
       - name: Install wasm-pack
-        run: curl -sSfL https://rustwasm.github.io/wasm-pack/installer/init.sh | sh
+        run: cargo install wasm-pack --version 0.13.1 --locked --force
 
       # The same build `ci.yml` already proves works, published rather than
       # discarded. If this step ever diverges from that one, the site is not the

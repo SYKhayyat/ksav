@@ -31,7 +31,7 @@ import { LIST_DEPTHS } from "./lists";
 import { applyCustomStyle } from "./customstyles";
 import { compileNow } from "./compile";
 import { cyclePaneZoom } from "./panehost";
-import { docTextNow } from "./ribbon";
+import { docTextNow, editStyleHere } from "./ribbon";
 import { docTextOf } from "./spans";
 import { foldAll, unfoldAll } from "@codemirror/language";
 import { healAll } from "./bracket-lint";
@@ -427,6 +427,7 @@ export const BUILT_IN: { id: string; run: (v: EditorView) => boolean }[] = [
   { id: "insertImage", run: () => (voidAction("general", () => insertImage()), true) },
   { id: "insertFormula", run: () => (openFormula(), true) },
   { id: "sectionSetup", run: () => (openSectionSetup(), true) },
+  { id: "editStyle", run: (v) => (editStyleHere(v), true) },
   ...(["saveAs", "importWord", "importOrg", "shareRead", "shareReview", "saveAsTemplate"] as const).map((id) => ({
     id,
     run: () => (runtime.runHeader("file", id), true),

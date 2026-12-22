@@ -669,7 +669,10 @@ mod tests {
         // An em resolves against the body size the prelude's heading rule uses
         // (#338): 4em + 3em is seven of them.
         let em = length_cm("1em", None).unwrap();
-        assert!(near(with("(4em, 3em)"), 7.0 * em + BAND_GAP_CM + BAND_RULE_CM));
+        assert!(near(
+            with("(4em, 3em)"),
+            7.0 * em + BAND_GAP_CM + BAND_RULE_CM
+        ));
         // An unsupported unit falls back to the working default rather than to
         // a guess: a wrong number here is wrong in *page geometry*, silently.
         assert_eq!(with("(4rem, 3rem)"), 3.0);

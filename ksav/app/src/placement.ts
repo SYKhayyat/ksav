@@ -323,6 +323,7 @@ export const ACTION_PLACE: Readonly<Record<string, Place>> = {
   // Format
   makeList: { menu: "format", group: "structure", order: -1 },
   stylesPanel: { menu: "format", group: "styles" },
+  editStyle: { menu: "format", group: "styles" },
   sectionSetup: { menu: "format", group: "page", order: -1 },
   hiddenBreak: { menu: "format", group: "breaks", order: -1 },
   // Notes

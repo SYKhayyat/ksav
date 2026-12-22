@@ -148,6 +148,7 @@ const DANGEROUS_URL = /^\s*(?:javascript|vbscript|data:text\/html)/iu;
  * browser, and the cleaner's own parser kept it (#302).
  */
 function probeUrl(href: string): string {
+  // eslint-disable-next-line no-control-regex -- deliberate: a browser drops these
   return href.replace(/[\u0000-\u0020\u007f]+/g, "");
 }
 

@@ -231,7 +231,7 @@ export async function run() {
   {
     const DRIVER_MEMBERS = [
       "type", "newLine", "click", "press", "focus", "settled", "waitFor",
-      "rightClick", "escape", "setSetting",
+      "rightClick", "escape", "setSetting", "insert",
     ];
     const recipes = [...RECIPES].filter(
       ([, r]) => typeof r.drive === "function" || typeof r.undrive === "function",

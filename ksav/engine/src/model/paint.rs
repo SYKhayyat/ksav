@@ -227,9 +227,7 @@ pub(super) fn looks(forms: &Forms) -> String {
         let keys: Vec<String> = look
             .items()
             .filter_map(|knob| match knob {
-                ast::DictItem::Named(n) => {
-                    setting(n.name().as_str(), &plain(n.expr())?, forms)
-                }
+                ast::DictItem::Named(n) => setting(n.name().as_str(), &plain(n.expr())?, forms),
                 _ => None,
             })
             .collect();

@@ -50,8 +50,8 @@ use std::path::Path;
 
 use super::capability::{self, support, Feature, Support};
 use super::channels::{family_name_ok, head, label, title, Channels, Head};
-use super::paint::{self, Forms};
 use super::heading::{self, Headings};
+use super::paint::{self, Forms};
 use super::{
     Args, Block, BlockKind, Call, Command, Document, Engine, Flow, Gap, Heading, Inline, ListEntry,
     ListKind, Mark, Measure, Note, Opt, Placement, Table, Unit, Unprintable, Value,

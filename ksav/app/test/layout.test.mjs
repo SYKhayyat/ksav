@@ -20,6 +20,7 @@ import path from "node:path";
 
 const SRC = path.resolve(dirOf(import.meta.url), "..", "src");
 const LAYOUT = readFileSync(path.join(SRC, "layout.ts"), "utf8");
+const COUNT = readFileSync(path.join(SRC, "wordcount.ts"), "utf8");
 
 export async function run() {
   // Importing proves it evaluates without booting the application — there is no
@@ -32,7 +33,6 @@ export async function run() {
     "applyUiDir",
     "nameGutterMarks",
     "openPreviewOverlay",
-    "updateCounts",
   ]) {
     check(`layout exports ${name}`, typeof mod[name], "function");
   }
@@ -79,7 +79,9 @@ export async function run() {
   // The word count is debounced, and the reason is a measurement in the comment
   // (1.9 ms/keystroke at 64 KB). A debounce that lost its timer would still
   // count correctly, just on every keystroke, so the timer is what is fenced.
-  ok("the word count is debounced", /setTimeout\(countNow/.test(LAYOUT));
-  ok("and is read off the plain text, not off a list of its words", /countsOf\(docTextOf\(/.test(LAYOUT) && !/\.match\(\/\[\^\\s\]/.test(LAYOUT));
-  ok("...by a cleared timer", /clearTimeout\(countTimer\)/.test(LAYOUT));
+  ok("the word count is debounced", /setTimeout\(countNow/.test(COUNT));
+  ok("and is read off the plain text, not off a list of its words", /countsOf\(docTextOf\(/.test(COUNT) && !/\.match\(\/\[\^\\s\]/.test(COUNT));
+  ok("...by a cleared timer", /clearTimeout\(countTimer\)/.test(COUNT));
+  const count = await import("../.tmp-test/wordcount.mjs");
+  check("wordcount exports updateCounts", typeof count.updateCounts, "function");
 }

@@ -1788,6 +1788,7 @@ export const HE: Dict = {
   "btn.table.splitCell": "פיצול",
   "pasteDenied": "הדפדפן לא התיר לקרוא את הלוח. הדבק בקיצור Ctrl+V.",
   "sc.stylesPanel": "לוח הסגנונות",
+  "sc.editStyle": "עריכת הסגנון שכאן",
   "sc.reviewPanel": "לוח הביקורת",
   "sc.toggleLang": "החלפת שפת הממשק",
   "sc.toggleTheme": "החלפת ערכת צבעים",

@@ -457,12 +457,13 @@ impl Writer<'_> {
     fn call(&mut self, c: &Call) {
         if !self.channels.own.context.contains_key(c.command.name()) && self.headings.settle(c) {
             for name in self.headings.unknown(c) {
-                let _ = write!(
-                    self.out,
-                    "\\ksavrefused{{{}}}{{{}}}",
+                self.put(&tex![
+                    "\\ksavrefused{",
                     text(&name),
-                    text("אין הגדרה כזאת בהגדרות הכותרות · no such heading setting")
-                );
+                    "}{",
+                    text("אין הגדרה כזאת בהגדרות הכותרות · no such heading setting"),
+                    "}"
+                ]);
             }
             for (i, keys) in self.headings.changed(text) {
                 self.put(&tex!["\\ksavheading{", HEADS[i], "}{", &keys, "}"]);

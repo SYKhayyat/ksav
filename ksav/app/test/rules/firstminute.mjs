@@ -95,7 +95,9 @@ const WINDOW = () => ({
   panes: [...document.querySelectorAll("[data-pane]")].map((p) => ({
     id: p.dataset.pane,
     head: (p.querySelector(".pane-head")?.innerText ?? "").replace(/\s+/g, " ").trim(),
-    controls: p.querySelector(".pane-head")?.querySelectorAll("button, [role=button]").length ?? 0,
+    // The mode line is the box's name, clickable text and not a control of the
+    // strip (#351); its parts carry `role=button` for the keyboard (#362).
+    controls: p.querySelector(".pane-head")?.querySelectorAll("button, [role=button]:not(.ml-part)").length ?? 0,
     box: !!p.querySelector(".notes-box-head"),
   })),
 });

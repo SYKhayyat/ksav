@@ -75,15 +75,17 @@ await page.goto(app.origin, { waitUntil: "networkidle" });
 await page.waitForTimeout(1500);
 
 /** Put `text` in the source pane with the caret where `at` says, and focus it. */
-async function put(text, at) {
+// `typed`: the writer has just been typing at the caret, which is how the caret
+// comes to stand inside a note the prose view would otherwise draw as a chip.
+async function put(text, at, typed = false) {
   await page.locator("[data-pane] .cm-content").first().click();
   await page.evaluate(
-    ({ text, at }) => {
+    ({ text, at, typed }) => {
       const view = document.querySelector("[data-pane] .cm-content").cmView.rootView.view;
-      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text }, selection: { anchor: at } });
+      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text }, selection: { anchor: at }, ...(typed ? { userEvent: "input" } : {}) });
       view.focus();
     },
-    { text, at },
+    { text, at, typed },
   );
   await page.waitForTimeout(150);
 }
@@ -114,7 +116,7 @@ try {
   // 3. A note inside a bullet (UAT 10).
   {
     const text = "#רשימה(פריט[דבר #הערה[הערה פנימית] עוד])";
-    await put(text, text.indexOf("פנימית"));
+    await put(text, text.indexOf("פנימית"), true);
     await page.keyboard.press("Enter");
     const d = await doc();
     record("Enter inside a note in a bullet is not a new bullet (UAT 10)", count(d, "פריט") === 1, JSON.stringify(d));
@@ -124,7 +126,7 @@ try {
   // 4. A note in a paragraph.
   {
     const text = "טקסט #הערה[אחת שתיים] סוף";
-    await put(text, text.indexOf("שתיים"));
+    await put(text, text.indexOf("שתיים"), true);
     await page.keyboard.press("Enter");
     const d = await doc();
     record(

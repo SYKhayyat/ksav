@@ -132,6 +132,9 @@ pub mod pagetext;
 pub mod parse;
 /// A built PDF's pages as SVG, for the `printed` box (#273).
 pub mod pdfsvg;
+/// Rewriting a PDF's `/ToUnicode` text layer so a split pointed cluster maps
+/// once (#425).
+pub mod pdftext;
 /// The rules more than one build has to obey, read from `ksav/policy/`.
 ///
 /// Native only. Its one runtime caller is `server::csp`, which is

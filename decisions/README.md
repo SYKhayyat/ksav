@@ -164,6 +164,7 @@ supersede an earlier one without rewriting it.
 | 2026-10-13 | [i18n-data-lives-apart](2026-10-13-i18n-data-lives-apart.md) |
 | 2026-11-30 | [the-table-was-wrong-not-the-keycap](2026-11-30-the-table-was-wrong-not-the-keycap.md) |
 | 2026-11-30 | [backends-spike](2026-11-30-backends-spike.md) |
+| 2026-12-22 | [typst-tounicode-split-clusters](2026-12-22-typst-tounicode-split-clusters.md) |
 
 The index is intentionally only a map: the linked file is the durable reasoning.
 The two whole-repository reports that had been retained as tool output are

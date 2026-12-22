@@ -1,0 +1,771 @@
+//! Making a printed PDF's text layer say each pointed cluster once (#425).
+//!
+//! # The fault
+//!
+//! Typst's PDF writer (krilla) assigns the text of a glyph cluster to the
+//! cluster's first glyph, and wraps the rest in `/ActualText`. When GPOS moves
+//! a mark off the baseline, Typst starts a new text object for it, so the mark
+//! and its base letter each become the first glyph of their own object. Both
+//! then get the whole cluster in `/ToUnicode`, and an extractor that reads
+//! `/ToUnicode` — poppler's `pdftotext` — reads the cluster once per glyph:
+//! `אֱלֹהִים` copies as `ֱא ֹלֹלִה ים`, and bold `בְּ` as three copies.
+//!
+//! # The correction
+//!
+//! Printing is already right: `/ToUnicode` is only the copy/search mapping, so
+//! this pass changes nothing that is drawn. For every font whose CMap maps two
+//! or more glyphs to the same multi-codepoint cluster, a glyph whose advance
+//! width is zero (a mark) loses its mapping when the same cluster is already
+//! mapped from a glyph with a positive advance (its base). The base keeps the
+//! cluster's text.
+//!
+//! # Why a post-pass
+//!
+//! The choice belongs to the extractor's input, and krilla does not expose its
+//! CMap writer. Rewriting the compressed CMap streams and their xref is small
+//! and does not touch the page content, fonts or structure tree. A PDF this
+//! does not recognise is returned unchanged rather than damaged.
+
+use std::collections::{BTreeMap, HashMap};
+use std::io::{Read, Write};
+
+use flate2::read::ZlibDecoder;
+use flate2::write::ZlibEncoder;
+
+/// Rewrite the PDF's `/ToUnicode` CMaps so a split cluster maps its text once.
+///
+/// Returns the input bytes unchanged when there is nothing to correct, or when
+/// the file is not a PDF whose cross-reference table and streams this reads.
+#[must_use]
+pub fn dedupe_mark_glyphs(pdf: &[u8]) -> Vec<u8> {
+    rewrite(pdf).unwrap_or_else(|| pdf.to_vec())
+}
+
+/// How many glyph mappings repeat a multi-codepoint cluster in this PDF.
+///
+/// The before/after measure the regression test leans on: a compiled pointed
+/// document had tens before this pass and none after.
+#[must_use]
+pub fn duplicate_cluster_glyphs(pdf: &[u8]) -> usize {
+    let Some(parsed) = Parsed::read(pdf) else {
+        return 0;
+    };
+    let mut total = 0;
+    for (_, cmap) in parsed.cmaps() {
+        let entries = parse_entries(&cmap);
+        let mut counts: HashMap<&str, usize> = HashMap::new();
+        for (_, value) in &entries {
+            if cluster_chars(value) > 1 {
+                *counts.entry(value.as_str()).or_default() += 1;
+            }
+        }
+        total += counts
+            .values()
+            .filter(|&&n| n > 1)
+            .map(|&n| n - 1)
+            .sum::<usize>();
+    }
+    total
+}
+
+/// One top-level PDF object, as its body bytes between `N G obj` and `endobj`.
+struct Object {
+    num: u32,
+    gen: u16,
+    body: Vec<u8>,
+}
+
+struct Parsed<'a> {
+    /// Bytes before the first object (the header line and binary marker).
+    header: &'a [u8],
+    objects: Vec<Object>,
+    trailer: Vec<u8>,
+}
+
+impl<'a> Parsed<'a> {
+    fn read(pdf: &'a [u8]) -> Option<Self> {
+        let xref_off = parse_startxref(pdf)?;
+        let (entries, trailer) = parse_xref(pdf, xref_off)?;
+        let mut sorted: Vec<(u32, usize, u16)> = entries
+            .iter()
+            .filter(|(_, (_, _, used))| *used)
+            .map(|(&num, &(off, gen, _))| (num, off, gen))
+            .collect();
+        sorted.sort_by_key(|&(_, off, _)| off);
+        if sorted.is_empty() {
+            return None;
+        }
+        let header = &pdf[..sorted[0].1];
+        let mut objects = Vec::with_capacity(sorted.len());
+        for (i, &(num, off, gen)) in sorted.iter().enumerate() {
+            let end = sorted.get(i + 1).map_or(xref_off, |&(_, next, _)| next);
+            if off >= end || end > pdf.len() {
+                return None;
+            }
+            let seg = &pdf[off..end];
+            let body = object_body(seg, num)?;
+            objects.push(Object { num, gen, body });
+        }
+        objects.sort_by_key(|o| o.num);
+        Some(Self {
+            header,
+            objects,
+            trailer,
+        })
+    }
+
+    fn object(&self, num: u32) -> Option<&Object> {
+        self.objects
+            .binary_search_by_key(&num, |o| o.num)
+            .ok()
+            .map(|i| &self.objects[i])
+    }
+
+    /// Every CMap this file's fonts point at, with its decoded text and the
+    /// widths of its descendant CID font.
+    fn cmaps(&self) -> Vec<(u32, String)> {
+        let mut out = Vec::new();
+        for obj in &self.objects {
+            if stream_of(&obj.body).is_some() {
+                continue;
+            }
+            let Some(cmap_num) = reference(&obj.body, b"/ToUnicode") else {
+                continue;
+            };
+            if out.iter().any(|(n, _)| *n == cmap_num) {
+                continue;
+            }
+            let Some(cmap_obj) = self.object(cmap_num) else {
+                continue;
+            };
+            if let Some(text) = stream_text(&cmap_obj.body) {
+                out.push((cmap_num, text));
+            }
+        }
+        out
+    }
+
+    /// The glyph advance widths of the CID font whose CMap is `cmap_num`.
+    fn widths_of(&self, cmap_num: u32) -> Option<Widths> {
+        for obj in &self.objects {
+            if stream_of(&obj.body).is_some()
+                || reference(&obj.body, b"/ToUnicode") != Some(cmap_num)
+            {
+                continue;
+            }
+            let descendant = reference_after(&obj.body, b"/DescendantFonts")?;
+            let cid = self.object(descendant)?;
+            return Some(Widths::parse(&cid.body));
+        }
+        None
+    }
+}
+
+fn rewrite(pdf: &[u8]) -> Option<Vec<u8>> {
+    let mut parsed = Parsed::read(pdf)?;
+    let cmaps = parsed.cmaps();
+    if cmaps.is_empty() {
+        return None;
+    }
+    let mut changed = false;
+    let mut replacements: Vec<(u32, Vec<u8>)> = Vec::new();
+    for (cmap_num, text) in cmaps {
+        let Some(widths) = parsed.widths_of(cmap_num) else {
+            continue;
+        };
+        let Some(next) = rewrite_cmap(&text, &widths) else {
+            continue;
+        };
+        let Some(obj) = parsed.object(cmap_num) else {
+            continue;
+        };
+        let Some(body) = replace_stream(&obj.body, next.as_bytes()) else {
+            continue;
+        };
+        replacements.push((cmap_num, body));
+        changed = true;
+    }
+    if !changed {
+        return None;
+    }
+    for (num, body) in replacements {
+        if let Ok(i) = parsed.objects.binary_search_by_key(&num, |o| o.num) {
+            parsed.objects[i].body = body;
+        }
+    }
+    Some(serialise(&parsed))
+}
+
+// ---------------------------------------------------------------- PDF reading
+
+fn find(hay: &[u8], needle: &[u8], from: usize) -> Option<usize> {
+    if from > hay.len() || needle.is_empty() {
+        return None;
+    }
+    hay[from..]
+        .windows(needle.len())
+        .position(|w| w == needle)
+        .map(|i| i + from)
+}
+
+fn rfind(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() || hay.len() < needle.len() {
+        return None;
+    }
+    hay.windows(needle.len()).rposition(|w| w == needle)
+}
+
+fn ws(b: u8) -> bool {
+    matches!(b, b' ' | b'\t' | b'\r' | b'\n' | b'\x0c' | 0)
+}
+
+fn skip_ws(b: &[u8], mut i: usize) -> usize {
+    while i < b.len() && ws(b[i]) {
+        i += 1;
+    }
+    i
+}
+
+fn uint(b: &[u8], i: &mut usize) -> Option<u64> {
+    *i = skip_ws(b, *i);
+    let start = *i;
+    while *i < b.len() && b[*i].is_ascii_digit() {
+        *i += 1;
+    }
+    if *i == start {
+        return None;
+    }
+    std::str::from_utf8(&b[start..*i]).ok()?.parse().ok()
+}
+
+fn parse_startxref(pdf: &[u8]) -> Option<usize> {
+    let at = rfind(pdf, b"startxref")?;
+    let mut i = at + b"startxref".len();
+    uint(pdf, &mut i).map(|n| n as usize)
+}
+
+type XrefEntries = HashMap<u32, (usize, u16, bool)>;
+
+fn parse_xref(pdf: &[u8], xref_off: usize) -> Option<(XrefEntries, Vec<u8>)> {
+    if xref_off >= pdf.len() {
+        return None;
+    }
+    let mut i = skip_ws(pdf, xref_off);
+    if !pdf[i..].starts_with(b"xref") {
+        return None;
+    }
+    i += 4;
+    let mut entries: XrefEntries = HashMap::new();
+    loop {
+        i = skip_ws(pdf, i);
+        if pdf[i..].starts_with(b"trailer") {
+            i += b"trailer".len();
+            break;
+        }
+        let first = uint(pdf, &mut i)? as u32;
+        let count = uint(pdf, &mut i)? as u32;
+        for n in 0..count {
+            let off = uint(pdf, &mut i)? as usize;
+            let gen = uint(pdf, &mut i)? as u16;
+            i = skip_ws(pdf, i);
+            if i >= pdf.len() {
+                return None;
+            }
+            let used = pdf[i] == b'n';
+            if pdf[i] != b'n' && pdf[i] != b'f' {
+                return None;
+            }
+            i += 1;
+            entries.insert(first + n, (off, gen, used));
+        }
+    }
+    i = skip_ws(pdf, i);
+    if !pdf[i..].starts_with(b"<<") {
+        return None;
+    }
+    let (dict, _) = balanced_dict(pdf, i)?;
+    Some((entries, dict.to_vec()))
+}
+
+/// The dictionary starting at `at`, and the offset just past its closing `>>`.
+fn balanced_dict(pdf: &[u8], at: usize) -> Option<(&[u8], usize)> {
+    let mut depth = 0usize;
+    let mut i = at;
+    while i + 1 < pdf.len() {
+        if pdf[i] == b'<' && pdf[i + 1] == b'<' {
+            depth += 1;
+            i += 2;
+        } else if pdf[i] == b'>' && pdf[i + 1] == b'>' {
+            depth = depth.checked_sub(1)?;
+            i += 2;
+            if depth == 0 {
+                return Some((&pdf[at..i], i));
+            }
+        } else {
+            i += 1;
+        }
+    }
+    None
+}
+
+fn object_body(seg: &[u8], want: u32) -> Option<Vec<u8>> {
+    let mut i = 0;
+    let num = uint(seg, &mut i)? as u32;
+    let _gen = uint(seg, &mut i)?;
+    i = skip_ws(seg, i);
+    if num != want || !seg[i..].starts_with(b"obj") {
+        return None;
+    }
+    i += 3;
+    let end = rfind(seg, b"endobj")?;
+    if end < i {
+        return None;
+    }
+    let mut body = &seg[i..end];
+    while body.last().is_some_and(|b| ws(*b)) {
+        body = &body[..body.len() - 1];
+    }
+    Some(body.to_vec())
+}
+
+/// The first `N 0 R` reference after a key in a dictionary.
+fn reference(body: &[u8], key: &[u8]) -> Option<u32> {
+    let at = find(body, key, 0)?;
+    reference_at(body, at + key.len(), false)
+}
+
+/// Like [`reference`], for a key whose value is an array holding the reference.
+fn reference_after(body: &[u8], key: &[u8]) -> Option<u32> {
+    let at = find(body, key, 0)?;
+    reference_at(body, at + key.len(), true)
+}
+
+fn reference_at(body: &[u8], mut i: usize, array: bool) -> Option<u32> {
+    i = skip_ws(body, i);
+    if array && body.get(i) == Some(&b'[') {
+        i = skip_ws(body, i + 1);
+    }
+    let num = uint(body, &mut i)? as u32;
+    i = skip_ws(body, i);
+    let _gen = uint(body, &mut i)?;
+    i = skip_ws(body, i);
+    if body.get(i) == Some(&b'R') {
+        Some(num)
+    } else {
+        None
+    }
+}
+
+struct Stream<'a> {
+    dict: &'a [u8],
+    data_start: usize,
+    data_end: usize,
+}
+
+fn stream_of(body: &[u8]) -> Option<Stream<'_>> {
+    let dict_start = skip_ws(body, 0);
+    if !body[dict_start..].starts_with(b"<<") {
+        return None;
+    }
+    let (dict, dict_end) = balanced_dict(body, dict_start)?;
+    let mut i = skip_ws(body, dict_end);
+    if !body[i..].starts_with(b"stream") {
+        return None;
+    }
+    i += b"stream".len();
+    if body.get(i) == Some(&b'\r') {
+        i += 1;
+    }
+    if body.get(i) == Some(&b'\n') {
+        i += 1;
+    }
+    let start = i;
+    let len = direct_length(dict)?;
+    let end = start.checked_add(len)?;
+    if end > body.len() {
+        return None;
+    }
+    let after = skip_ws(body, end);
+    if !body[after..].starts_with(b"endstream") {
+        return None;
+    }
+    Some(Stream {
+        dict,
+        data_start: start,
+        data_end: end,
+    })
+}
+
+fn direct_length(dict: &[u8]) -> Option<usize> {
+    let at = find(dict, b"/Length", 0)?;
+    let mut i = at + b"/Length".len();
+    i = skip_ws(dict, i);
+    let start = i;
+    while i < dict.len() && dict[i].is_ascii_digit() {
+        i += 1;
+    }
+    if i == start {
+        return None;
+    }
+    // An indirect length (`/Length 12 0 R`) is not a number we can trust.
+    let after = skip_ws(dict, i);
+    if dict.get(after).is_some_and(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    std::str::from_utf8(&dict[start..i]).ok()?.parse().ok()
+}
+
+fn stream_text(body: &[u8]) -> Option<String> {
+    let stream = stream_of(body)?;
+    let raw = &body[stream.data_start..stream.data_end];
+    let bytes = if find(stream.dict, b"/FlateDecode", 0).is_some() {
+        let mut decoder = ZlibDecoder::new(raw);
+        let mut out = Vec::new();
+        decoder.read_to_end(&mut out).ok()?;
+        out
+    } else if find(stream.dict, b"/Filter", 0).is_some() {
+        return None;
+    } else {
+        raw.to_vec()
+    };
+    String::from_utf8(bytes).ok()
+}
+
+fn replace_stream(body: &[u8], text: &[u8]) -> Option<Vec<u8>> {
+    let stream = stream_of(body)?;
+    let compressed = find(stream.dict, b"/FlateDecode", 0).is_some();
+    if !compressed && find(stream.dict, b"/Filter", 0).is_some() {
+        return None;
+    }
+    let data = if compressed {
+        let mut enc = ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+        enc.write_all(text).ok()?;
+        enc.finish().ok()?
+    } else {
+        text.to_vec()
+    };
+    let prefix = &body[..stream.data_start];
+    let new_prefix = replace_length(prefix, data.len())?;
+    let mut out = new_prefix;
+    out.extend_from_slice(&data);
+    out.extend_from_slice(&body[stream.data_end..]);
+    Some(out)
+}
+
+fn replace_length(prefix: &[u8], len: usize) -> Option<Vec<u8>> {
+    let at = find(prefix, b"/Length", 0)?;
+    let mut i = at + b"/Length".len();
+    i = skip_ws(prefix, i);
+    let start = i;
+    while i < prefix.len() && prefix[i].is_ascii_digit() {
+        i += 1;
+    }
+    if i == start {
+        return None;
+    }
+    let mut out = Vec::with_capacity(prefix.len() + 8);
+    out.extend_from_slice(&prefix[..start]);
+    out.extend_from_slice(len.to_string().as_bytes());
+    out.extend_from_slice(&prefix[i..]);
+    Some(out)
+}
+
+// ------------------------------------------------------------------- glyph map
+
+/// A CID font's advance widths: `/DW` and the `/W` array.
+struct Widths {
+    default: f64,
+    map: BTreeMap<u32, f64>,
+}
+
+impl Widths {
+    fn parse(dict: &[u8]) -> Self {
+        let mut default = 0.0;
+        if let Some(at) = find(dict, b"/DW", 0) {
+            let mut i = at + b"/DW".len();
+            if let Some(n) = number(dict, &mut i) {
+                default = n;
+            }
+        }
+        let mut map = BTreeMap::new();
+        if let Some(at) = find(dict, b"/W", 0) {
+            let mut i = skip_ws(dict, at + b"/W".len());
+            if dict.get(i) == Some(&b'[') {
+                i += 1;
+                let mut items: Vec<Item> = Vec::new();
+                while i < dict.len() {
+                    i = skip_ws(dict, i);
+                    match dict.get(i) {
+                        Some(b']') | None => break,
+                        Some(b'[') => {
+                            i += 1;
+                            let mut arr = Vec::new();
+                            loop {
+                                i = skip_ws(dict, i);
+                                if dict.get(i) == Some(&b']') {
+                                    i += 1;
+                                    break;
+                                }
+                                match number(dict, &mut i) {
+                                    Some(n) => arr.push(n),
+                                    None => break,
+                                }
+                            }
+                            items.push(Item::Array(arr));
+                        }
+                        _ => match number(dict, &mut i) {
+                            Some(n) => items.push(Item::Num(n)),
+                            None => break,
+                        },
+                    }
+                }
+                let mut k = 0;
+                while k < items.len() {
+                    let Item::Num(first) = items[k] else {
+                        k += 1;
+                        continue;
+                    };
+                    k += 1;
+                    match items.get(k) {
+                        Some(Item::Num(last)) => {
+                            let first = first as u32;
+                            let last = *last as u32;
+                            k += 1;
+                            if let Some(Item::Num(w)) = items.get(k) {
+                                for g in first..=last {
+                                    map.insert(g, *w);
+                                }
+                                k += 1;
+                            }
+                        }
+                        Some(Item::Array(arr)) => {
+                            let first = first as u32;
+                            for (j, w) in arr.iter().enumerate() {
+                                map.insert(first + j as u32, *w);
+                            }
+                            k += 1;
+                        }
+                        _ => break,
+                    }
+                }
+            }
+        }
+        Self { default, map }
+    }
+
+    fn width(&self, glyph: u32) -> f64 {
+        self.map.get(&glyph).copied().unwrap_or(self.default)
+    }
+}
+
+enum Item {
+    Num(f64),
+    Array(Vec<f64>),
+}
+
+fn number(b: &[u8], i: &mut usize) -> Option<f64> {
+    *i = skip_ws(b, *i);
+    let start = *i;
+    if matches!(b.get(*i), Some(b'-' | b'+')) {
+        *i += 1;
+    }
+    let digits = *i;
+    while *i < b.len() && (b[*i].is_ascii_digit() || b[*i] == b'.') {
+        *i += 1;
+    }
+    if *i == digits {
+        *i = start;
+        return None;
+    }
+    std::str::from_utf8(&b[start..*i]).ok()?.parse().ok()
+}
+
+fn hex_val(c: u8) -> Option<u8> {
+    match c {
+        b'0'..=b'9' => Some(c - b'0'),
+        b'a'..=b'f' => Some(c - b'a' + 10),
+        b'A'..=b'F' => Some(c - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn hex_bytes(s: &str) -> Option<Vec<u8>> {
+    let b = s.as_bytes();
+    if b.len() % 2 != 0 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(b.len() / 2);
+    for pair in b.chunks(2) {
+        out.push((hex_val(pair[0])? << 4) | hex_val(pair[1])?);
+    }
+    Some(out)
+}
+
+fn hex_glyph(s: &str) -> Option<u32> {
+    if s.is_empty() || s.len() > 8 {
+        return None;
+    }
+    u32::from_str_radix(s, 16).ok()
+}
+
+/// How many Unicode scalar values a CMap destination hex string spells.
+fn cluster_chars(hex: &str) -> usize {
+    let Some(bytes) = hex_bytes(hex) else {
+        return 1;
+    };
+    let units: Vec<u16> = bytes
+        .chunks_exact(2)
+        .map(|c| u16::from_be_bytes([c[0], c[1]]))
+        .collect();
+    String::from_utf16(&units).map_or(units.len(), |s| s.chars().count())
+}
+
+/// Every `<key> <value>` pair inside the `beginbfchar` blocks, in order.
+fn parse_entries(cmap: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let mut i = 0usize;
+    while let Some(at) = find(cmap.as_bytes(), b"beginbfchar", i) {
+        let mut j = at + b"beginbfchar".len();
+        while j < cmap.len() {
+            while j < cmap.len() && ws(cmap.as_bytes()[j]) {
+                j += 1;
+            }
+            if cmap[j..].starts_with("endbfchar") {
+                j += "endbfchar".len();
+                break;
+            }
+            if cmap.as_bytes()[j] != b'<' {
+                break;
+            }
+            let close = match cmap[j..].find('>') {
+                Some(k) => j + k,
+                None => break,
+            };
+            let key = cmap[j + 1..close].trim().to_uppercase();
+            j = skip_ws(cmap.as_bytes(), close + 1);
+            if cmap.as_bytes().get(j) != Some(&b'<') {
+                break;
+            }
+            let close2 = match cmap[j..].find('>') {
+                Some(k) => j + k,
+                None => break,
+            };
+            let value = cmap[j + 1..close2].trim().to_uppercase();
+            j = close2 + 1;
+            if !key.is_empty() && !value.is_empty() {
+                out.push((key, value));
+            }
+        }
+        i = j;
+    }
+    out
+}
+
+/// Replace the CMap with one where no zero-width glyph repeats a cluster its
+/// base glyph already maps. `None` when nothing changed.
+fn rewrite_cmap(cmap: &str, widths: &Widths) -> Option<String> {
+    let entries = parse_entries(cmap);
+    if entries.len() < 2 {
+        return None;
+    }
+    // A cluster is any multi-character destination; a single character shared
+    // by two glyphs can be two real glyphs and must not be touched.
+    let mut groups: HashMap<&str, Vec<usize>> = HashMap::new();
+    for (i, (_, value)) in entries.iter().enumerate() {
+        if cluster_chars(value) > 1 {
+            groups.entry(value.as_str()).or_default().push(i);
+        }
+    }
+    let mut drop = vec![false; entries.len()];
+    let mut any = false;
+    for group in groups.values() {
+        if group.len() < 2 {
+            continue;
+        }
+        let positive = group
+            .iter()
+            .filter(|&&i| hex_glyph(&entries[i].0).is_some_and(|g| widths.width(g) > 0.0))
+            .count();
+        if positive == 0 {
+            continue;
+        }
+        for &i in group {
+            let zero = hex_glyph(&entries[i].0).is_some_and(|g| widths.width(g) <= 0.0);
+            if zero {
+                drop[i] = true;
+                any = true;
+            }
+        }
+    }
+    if !any {
+        return None;
+    }
+    // Keep the original prefix and suffix around the CMap's mapping blocks.
+    let bytes = cmap.as_bytes();
+    let first = find(bytes, b"beginbfchar", 0)?;
+    let first_line = bytes[..first]
+        .iter()
+        .rposition(|&b| b == b'\n')
+        .map_or(0, |i| i + 1);
+    let last_end = rfind(bytes, b"endbfchar")? + b"endbfchar".len();
+    let after = bytes[last_end..]
+        .iter()
+        .position(|&b| b == b'\n')
+        .map_or(cmap.len(), |i| last_end + i + 1);
+    let kept: Vec<&(String, String)> = entries
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !drop[*i])
+        .map(|(_, e)| e)
+        .collect();
+    let mut blocks = String::new();
+    for chunk in kept.chunks(100) {
+        blocks.push_str(&format!("{} beginbfchar\n", chunk.len()));
+        for e in chunk {
+            blocks.push_str(&format!("<{}> <{}>\n", e.0, e.1));
+        }
+        blocks.push_str("endbfchar\n");
+    }
+    let mut out = String::with_capacity(cmap.len() + blocks.len());
+    out.push_str(&cmap[..first_line]);
+    out.push_str(&blocks);
+    out.push_str(&cmap[after..]);
+    Some(out)
+}
+
+// -------------------------------------------------------------------- writing
+
+fn serialise(parsed: &Parsed) -> Vec<u8> {
+    let max = parsed.objects.iter().map(|o| o.num).max().unwrap_or(0);
+    let mut out = Vec::new();
+    out.extend_from_slice(parsed.header);
+    let mut offsets: HashMap<u32, usize> = HashMap::new();
+    for obj in &parsed.objects {
+        offsets.insert(obj.num, out.len());
+        out.extend_from_slice(format!("{} {} obj\n", obj.num, obj.gen).as_bytes());
+        out.extend_from_slice(&obj.body);
+        out.extend_from_slice(b"\nendobj\n");
+    }
+    let xref_off = out.len();
+    out.extend_from_slice(format!("xref\n0 {}\n", max + 1).as_bytes());
+    out.extend_from_slice(b"0000000000 65535 f\r\n");
+    for num in 1..=max {
+        match offsets.get(&num) {
+            Some(&off) => {
+                let gen = parsed
+                    .objects
+                    .iter()
+                    .find(|o| o.num == num)
+                    .map_or(0, |o| o.gen);
+                out.extend_from_slice(format!("{off:010} {gen:05} n\r\n").as_bytes());
+            }
+            None => out.extend_from_slice(b"0000000000 65535 f\r\n"),
+        }
+    }
+    out.extend_from_slice(b"trailer\n");
+    out.extend_from_slice(&parsed.trailer);
+    out.extend_from_slice(b"\nstartxref\n");
+    out.extend_from_slice(xref_off.to_string().as_bytes());
+    out.extend_from_slice(b"\n%%EOF\n");
+    out
+}

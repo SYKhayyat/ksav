@@ -141,3 +141,60 @@ fn a_continuous_document_is_one_page_and_cannot_overflow() {
         "the continuous page is {w:.2}pt wide, and A4 is 595.28"
     );
 }
+
+/// #425: a pointed cluster split across two text objects copies twice, because
+/// both glyphs get the whole cluster in `/ToUnicode`. The exported PDF's text
+/// layer must map the cluster once, and the page content must not change.
+#[test]
+fn a_pointed_cluster_maps_once_in_the_pdf_text_layer() {
+    let body = "אֱלֹהִים\n\n#הדגשה[בְּרֵאשִׁית]\n";
+    let bytes = compile_pdf(body, &DocConfig::default());
+    assert_eq!(
+        ksav_engine::pdftext::duplicate_cluster_glyphs(&bytes),
+        0,
+        "a pointed cluster is mapped by more than one glyph, so copying or \
+         searching it repeats the letters"
+    );
+    // The PDF is still a PDF with its pages: the pass only rewrote CMaps.
+    let pages = ksav_engine::pdfsvg::pages_svg(&bytes).expect("the corrected PDF reads back");
+    assert_eq!(pages.len(), 1, "the corrected document has one page");
+}
+
+/// The correction touches only the `/ToUnicode` stream: every other object,
+/// including the page's content stream, comes through byte for byte.
+#[test]
+fn the_text_layer_pass_leaves_the_drawing_alone() {
+    let mut pdf = Vec::from(&b"%PDF-1.7\n"[..]);
+    let cmap = "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n2 beginbfchar\n<0001> <05DC05B9>\n<0002> <05DC05B9>\nendbfchar\nendcmap\nend\nend\n%%EOF\n";
+    let objects: Vec<String> = vec![
+        "<</Type/Catalog/Pages 5 0 R>>".into(),
+        "<</Type/Font/Subtype/CIDFontType0/DW 0/W[1 1 500]>>".into(),
+        format!("<</Length {}/Type/CMap>>\nstream\n{}endstream", cmap.len(), cmap),
+        "<</Type/Font/Subtype/Type0/ToUnicode 3 0 R/DescendantFonts[2 0 R]>>".into(),
+        "<</Length 21>>\nstream\nCONTENT_PAGE_DO_BYTES\nendstream".into(),
+    ];
+    let mut offsets = Vec::new();
+    for (i, body) in objects.iter().enumerate() {
+        offsets.push(pdf.len());
+        pdf.extend_from_slice(format!("{} 0 obj\n{}\nendobj\n", i + 1, body).as_bytes());
+    }
+    let xref = pdf.len();
+    pdf.extend_from_slice(b"xref\n0 6\n0000000000 65535 f\r\n");
+    for off in &offsets {
+        pdf.extend_from_slice(format!("{off:010} 00000 n\r\n").as_bytes());
+    }
+    pdf.extend_from_slice(
+        format!(
+            "trailer\n<</Size 6/Root 1 0 R>>\nstartxref\n{xref}\n%%EOF\n"
+        )
+        .as_bytes(),
+    );
+    assert_eq!(ksav_engine::pdftext::duplicate_cluster_glyphs(&pdf), 1);
+
+    let fixed = ksav_engine::pdftext::dedupe_mark_glyphs(&pdf);
+    assert!(has(&fixed, "CONTENT_PAGE_DO_BYTES"), "the content stream changed");
+    assert_eq!(ksav_engine::pdftext::duplicate_cluster_glyphs(&fixed), 0);
+    // The mark glyph's mapping is gone; its base's mapping is still there.
+    assert!(has(&fixed, "<0001> <05DC05B9>"), "the base glyph lost its cluster");
+    assert!(!has(&fixed, "<0002> <05DC05B9>"), "the mark glyph still repeats the cluster");
+}

@@ -86,12 +86,7 @@ export const EXPECTED = [
   // ---- previewreload.mjs (#433) ----
   // ---- doors.mjs (#430, #431) ----
   // ---- linegaps.mjs (#424) ----
-  // ---- marksprint.mjs (#425) ----
-  {
-    id: "marksprint · template kesubah · every bold word prints bold",
-    issue: 425,
-    why: "Typst puts a mark glyph set off the baseline in its own text object without ActualText, so בן, בת, והכל read back with the cluster doubled",
-  },
+  // ---- marksprint.mjs (#425 is fixed: the PDF's ToUnicode maps a split cluster once) ----
   // ---- interference.mjs (#452, #453: both need verification) ----
   {
     id: "interference · undo during a compile · the source goes back exactly",

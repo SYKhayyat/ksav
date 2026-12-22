@@ -146,6 +146,9 @@ export function openSmartNav(): void {
   };
 
   input.addEventListener("input", () => {
+    // The last answer belongs to the last query: Insert must not take it.
+    answer = null;
+    seq++;
     clearTimeout(timer);
     timer = setTimeout(() => void lookup(), DEBOUNCE_MS);
   });

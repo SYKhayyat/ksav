@@ -103,6 +103,11 @@ and does not belong here.
    (`numbered`) were one press. The table was wrong, not the keycap, and
    `hideLine` moved to `Mod-Shift-h`:
    [the-table-was-wrong-not-the-keycap](2026-11-30-the-table-was-wrong-not-the-keycap.md).
+   **Fenced 2026-12-22 (#164):** `keylayout.test.mjs` refuses a shipped binding
+   that is a bare or Shift-only character key — the one class where the two
+   readers still disagree by record — so the pay condition cannot arrive
+   silently. Modifier chords on a layout that moves punctuation and Alt chords
+   off a US layout stay by record, named at `eventToKey`.
 
 8. **The download-tier binding persisted in HANDLES** duplicates a fact
    `LibraryEntry.fileName` holds — the right artifact is `kind` on the library

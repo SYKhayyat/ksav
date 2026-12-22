@@ -342,6 +342,10 @@ export async function enterDoc(docId: string) {
           panestate.paneWiring().rebuildPanes();
           refreshTabStrip();
           panestate.rememberPanes(false);
+          // Handed over: the tree on screen is already the arriving document's,
+          // and `openDoc` would file it as the departing one's layout (#352).
+          await panestate.paneWiring().openDocHanded(docId);
+          return;
         }
       }
     }

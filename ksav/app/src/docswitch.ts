@@ -152,10 +152,12 @@ export async function openDoc(id: string, opts: { handedOver?: boolean } = {}) {
     if (v) paneview.narrowToScope(v, leaf.view.scope);
   }
   // The window the arriving document was last arranged in, or the one its
-  // notes give it (#352). A document opened into a new tab already has it, and
-  // an identical arrangement keeps every live view and its place.
+  // notes give it (#352). An identical arrangement keeps every live view and
+  // its place. A caller that handed over has already put its own tree on screen
+  // — a tab's arrangement is the tab's, and applying the document's over it
+  // threw away the tab's panes and any pane just moved into it.
   const arriving = layouts.layoutOf(next);
-  if (layouts.shape(arriving) !== layouts.shape(panestate.paneTree)) {
+  if (!opts.handedOver && layouts.shape(arriving) !== layouts.shape(panestate.paneTree)) {
     panestate.setPaneTree(arriving);
     panestate.setFocusedPane(null);
     panestate.paneWiring().rebuildPanes();

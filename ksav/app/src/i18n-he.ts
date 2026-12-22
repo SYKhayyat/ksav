@@ -471,6 +471,7 @@ export const HE: Dict = {
   notesPane: "הערות",
   marksPane: "סימונים",
   emittedPane: "פלט למנוע",
+  printedPane: "מודפס",
   emittedFile: "איזה קובץ",
   emittedGaps: "{0} דברים שהמנוע הזה אינו מדפיס כפי שנכתבו",
   emittedLine: "שורה {0}",
@@ -484,6 +485,8 @@ export const HE: Dict = {
   jobGaps: "{0} פערים",
   emittedNone: "המנוע הזה אינו מקבל טקסט.",
   emittedUnavailable: "לא ניתן היה לבנות את המקור למנוע: ראו בשורת המצב.",
+  printedEmpty: "אין עדיין עמודים מודפסים — המנוע של המסמך טרם הפיק PDF.",
+  printedNoJump: "לעמוד שהודפס במנוע הזה אין עדיין מפת קליק למקור.",
   // ---------------------------------------------------------------- חיפוש
   deferGrouped: "שמור את גופי ההערות בסוף הקובץ בבלוק נפרד לכל מנגנון",
   deferGroupedNote: "בתוך כל בלוק הסדר נשאר סדר הקריאה. כבוי — הכל ברצף אחד, כפי שהיה.",
@@ -910,6 +913,7 @@ export const HE: Dict = {
   layout: "פריסה",
   preview: "תצוגה מקדימה",
   source: "מקור",
+  printed: "מודפס",
   // settings panel
   font: "גופן",
   fontSize: "גודל גופן",
@@ -1947,6 +1951,7 @@ export const HE: Dict = {
   "viewMode.outline": "מתאר",
   "viewMode.marks": "סימונים",
   "viewMode.emitted": "פלט למנוע",
+  "viewMode.printed": "מודפס",
   "link.unlinked": "לא עוקב אחרי כלום",
   "link.scroll": "עוקב אחרי",
   "link.aligned": "מיושר עם",

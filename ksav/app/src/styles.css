@@ -574,7 +574,10 @@ body.dragging-pane * { cursor: grabbing !important; }
    background and nobody noticed — the pages were on screen, flush against the
    splitter. Found by a guard asking where a selector was declared and being
    answered by a dead rule. */
-.preview-host, #preview-modal-body { flex: 1; overflow: auto; padding: 20px; background: var(--bg); }
+.preview-host, .printed-host, #preview-modal-body { flex: 1; overflow: auto; padding: 20px; background: var(--bg); }
+/* What a printed box says when the document's own engine has no page to show yet. */
+.printed-empty { padding: 12px; color: var(--muted); font-size: 13px; }
+.printed-empty ul { margin: 6px 0 0; padding-inline-start: 18px; color: var(--err, #b42318); font-family: var(--mono); font-size: 12px; white-space: pre-wrap; }
 .page {
   background: #fff; margin: 0 auto 20px; box-shadow: 0 2px 14px rgba(0,0,0,.14);
   width: var(--page-width, min(100%, 820px)); transition: width .15s;

@@ -948,6 +948,10 @@ export interface BuildResult {
   unprintable: Unprintable;
   report: BuildGap[];
   pdf_base64?: string | null;
+  /** The built PDF's pages as SVG, in page order (#273). */
+  pages_svg?: string[];
+  /** Why the PDF could not be turned into SVG pages, when it could not. */
+  pages_error?: string | null;
   /** `format: "source"`: the files the engine reads — text, or bytes as base64. */
   files?: { name: string; text?: string; base64?: string }[];
   line_map?: number[];

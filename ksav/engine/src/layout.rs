@@ -775,7 +775,8 @@ pub fn compile_parts(
     // got — asked of the other place a name can be wrong, and the scan is over
     // the partition `show_rule` already built for the reserve, so it costs
     // nothing extra.
-    let stray = unknown_destinations(body, &parse::apparatus_shape(body));
+    let shape = parse::apparatus_shape(body);
+    let stray = unknown_destinations(body, &shape);
     // A bare `#חסר` / `#blank` prints the function's name instead of a blank,
     // with no diagnostic (#435). A question about the writer's text, so it is a
     // warning said beside the others rather than an error that stops the page.
@@ -792,6 +793,15 @@ pub fn compile_parts(
             diagnostics.extend(dangling.clone());
             diagnostics.extend(stray.clone());
             diagnostics.extend(bare.clone());
+            // A note whose entry printed before its marker's page (#386/#387).
+            // Both are Typst layout faults, and the printed text is right but
+            // on the wrong page; saying so is the only way the writer can see
+            // it without reading every page against the source.
+            if crate::notepages::may_have_notes(&shape) {
+                let main = typst::syntax::Source::detached(source.clone());
+                let root = typst::syntax::LinkedNode::new(&body_tree);
+                diagnostics.extend(crate::notepages::misplaced_notes(&doc, &main, body, &root));
+            }
             // What the request asked for and did not get. The document compiled;
             // a setting in it did not take effect. A writer who changed a margin
             // and got the old page back has to be told that here rather than

@@ -314,6 +314,22 @@ pub fn notes(source: &Source, rules: &Rules) -> Vec<NoteRow> {
     fresh_cache(source, rules).rows
 }
 
+/// The same rows, from a syntax tree the caller already parsed.
+///
+/// `compile` parses the body once for its own warnings; a placement audit
+/// (#386/#387) asked for notes on every compile with a note in it, and paying
+/// a second parse of the whole sefer for words already in hand is waste.
+pub(crate) fn notes_in_tree(root: &LinkedNode, text: &str, rules: &Rules) -> Vec<NoteRow> {
+    let mut walked = Walk {
+        found: Vec::new(),
+        defs: Vec::new(),
+        walked: 0,
+        errors: false,
+    };
+    walk(root, text, rules, &Parent::None, &mut walked);
+    resolve(&walked.found, &walked.defs)
+}
+
 /// Pair each deferred marker with its body, put each note beneath its parent
 /// and number the depths. Pure in what the walk collected, so a spliced
 /// collection is resolved exactly as a whole one.

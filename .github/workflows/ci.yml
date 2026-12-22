@@ -796,8 +796,7 @@ jobs:
       # libappindicator3-dev and libayatana-appindicator3-dev CONFLICT: the
       # ayatana package Replaces: the old one, so asking for both makes apt exit
       # 100 and the job never reaches a compiler. Tauri v2 wants ayatana; install
-      # only that. (The Docker packaging script already learned this; this file
-      # had not.)
+      # only that. (The release build already learned this; this file had not.)
       - name: Linux build dependencies
         run: |
           sudo apt-get -o Acquire::Retries=5 -o Acquire::http::Timeout=30 update

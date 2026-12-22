@@ -114,14 +114,13 @@ function fencedLines(text) {
 /**
  * The trees the sweep reads, by extension.
  *
- * `ksav/app/tools/`, `ksav/packaging/` and `.github/scripts/` were outside the
- * fence entirely (#115). Each carries a comment marker here so a sentence
- * *about* a command is told from an *instruction* to run one — `emit-engine.mjs`
- * says "`cargo test` in CI" in prose and does not mean it.
+ * `ksav/app/tools/` and `.github/scripts/` were outside the fence entirely
+ * (#115). Each carries a comment marker here so a sentence *about* a command is
+ * told from an *instruction* to run one — `emit-engine.mjs` says "`cargo test`
+ * in CI" in prose and does not mean it.
  */
 const SWEPT_TREES = [
   { dir: "ksav/app/tools", ext: [".mjs", ".js"], comments: ["//", ";;", "*", "/*"] },
-  { dir: "ksav/packaging", ext: [".sh", ".js", ".mjs", ".Dockerfile"], comments: ["#"] },
   { dir: ".github/scripts", ext: [".mjs", ".js"], comments: ["//"] },
 ];
 
@@ -275,7 +274,7 @@ function sweptFiles() {
     if (!existsSync(root)) continue;
     for (const entry of readdirSync(root, { withFileTypes: true })) {
       if (!entry.isFile()) continue;
-      if (!tree.ext.some((e) => entry.name.endsWith(e) || entry.name.endsWith(".Dockerfile"))) continue;
+      if (!tree.ext.some((e) => entry.name.endsWith(e))) continue;
       out.add(`${tree.dir}/${entry.name}`);
     }
   }
@@ -992,10 +991,11 @@ export async function run() {
   // # What the sweep looks at (#115)
   //
   // It used to look at exactly two classes — the workflows and the living pages
-  // — which left `ksav/app/tools/`, `ksav/packaging/` and `.github/scripts/`
-  // structurally exempt. `ksav/packaging/entrypoint.sh` re-spelled `npm test`,
-  // a verb the list already held, in a directory nothing opened; the container
-  // build ran a second copy of a check and no fence could notice it drift.
+  // — which left `ksav/app/tools/` and `.github/scripts/` structurally exempt.
+  // An entrypoint script in a packaging directory that has since been deleted
+  // re-spelled `npm test`, a verb the list already held, in a directory nothing
+  // opened; a second build recipe ran a second copy of a check and no fence
+  // could notice it drift.
   //
   // So the classes are named here as *populations with a comment syntax* rather
   // than as two filenames, and a directory added tomorrow is covered by adding

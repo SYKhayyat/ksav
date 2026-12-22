@@ -1138,23 +1138,14 @@ server on a port, then for almost everyone the software does not exist.
 | Platform | Artifacts | How |
 | --- | --- | --- |
 | Windows | `.msi` (WiX), `.exe` (NSIS) | `cd app && npm run tauri build` |
-| Linux | `.deb`, `.AppImage` | `ksav/packaging/build-linux.sh` (needs Docker) |
+| Linux | `.deb`, `.AppImage` | `release.yml` on Ubuntu 22.04, or `cd app && npm run tauri build` on Linux |
 | macOS | `.dmg` (arm64 + x86_64) | CI only — see below |
 
-**Linux builds through Docker** rather than natively, because a `.deb` cannot be
-cross-built from Windows and Docker over WSL is a real Linux userland on the same
-machine. The image pins **Ubuntu 22.04 on purpose**: glibc is backward but not
-forward compatible, so a binary linked there runs on 22.04 and everything newer,
-where one built on 24.04 would silently exclude older distros. `node_modules` and
-the cargo target directory live in named volumes, so the Linux build never
-overwrites the host's Windows-native `node_modules` and never recompiles Typst
-from cold twice. Installers are copied out to `ksav/packaging/out/`.
-
-Only this repository is mounted into the container, at `/work`, which is why the
-shared crates have to be reachable without a sibling checkout: a dependency
-resolved through `../../../` is a directory that is not in the image, and cargo
-fails inside `cargo metadata` before a compiler runs. See
-[The shared crates](#the-shared-crates).
+**The Linux installers are built on Ubuntu 22.04 on purpose**: glibc is backward
+but not forward compatible, so a binary linked there runs on 22.04 and everything
+newer, where one built on 24.04 would silently exclude older distros. A `.deb`
+cannot be cross-built from Windows, so the shipped ones come from the `ubuntu-22.04`
+runner in `release.yml`.
 
 **macOS cannot be cross-built at all** — a `.dmg` only comes from a macOS
 machine, which is the whole reason `release.yml` exists. On a tag it builds all

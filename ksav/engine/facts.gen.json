@@ -24,6 +24,7 @@
     "pdf_pages": "",
     "strip_nikud": false,
     "strip_taamim": false,
+    "shemos": "off",
     "prevent_orphans": false,
     "continuous": false,
     "separate_volume": false,

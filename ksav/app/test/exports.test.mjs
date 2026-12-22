@@ -898,11 +898,12 @@ export async function run() {
 
     {
       // The source is pointed and stays pointed; the export request carries the
-      // two per-export choices, and print lays the document out again so the
-      // pictures it prints are the clean ones rather than the preview's.
+      // per-export choices — the two strips and the sacred-name style — and
+      // print lays the document out again so the pictures it prints are the
+      // clean ones rather than the preview's.
       const sent = [];
       withDoc("בְּרֵאשִׁ֖ית\n");
-      exports_.setCleanOptions({ stripNikud: true, stripTaamim: true });
+      exports_.setCleanOptions({ stripNikud: true, stripTaamim: true, shemos: "he" });
       runtime.setBackend({
         async compile(_body, config, opts) {
           sent.push({ config, opts });
@@ -923,20 +924,39 @@ export async function run() {
       check("print asks the engine for a clean layout", sent.length, 1);
       check("with nikud stripped", sent[0].config.strip_nikud, true);
       check("and taamim stripped", sent[0].config.strip_taamim, true);
+      check("and the sacred-name style it chose", sent[0].config.shemos, "he");
       ok("and prints the pages that came back", captured.printed?.html.includes("cleanpage"), captured.printed?.html);
       check("the source still has its points", "בְּרֵאשִׁ֖ית\n", runtime.docText());
 
       sent.length = 0;
       captured.downloads.length = 0;
       await exports_.exportPdf();
-      check("PDF carries both choices too", [sent[0]?.config.strip_nikud, sent[0]?.config.strip_taamim], [true, true]);
+      check(
+        "PDF carries all three choices too",
+        [sent[0]?.config.strip_nikud, sent[0]?.config.strip_taamim, sent[0]?.config.shemos],
+        [true, true, "he"],
+      );
 
       sent.length = 0;
       await exports_.exportWord();
-      check("and Word's HTML does", [sent[0]?.config.strip_nikud, sent[0]?.config.strip_taamim], [true, true]);
+      check(
+        "and Word's HTML does",
+        [sent[0]?.config.strip_nikud, sent[0]?.config.strip_taamim, sent[0]?.config.shemos],
+        [true, true, "he"],
+      );
 
-      exports_.setCleanOptions({ stripNikud: false, stripTaamim: false });
-      check("the choices are per export and can go back off", exports_.cleanOptions(), { stripNikud: false, stripTaamim: false });
+      // The other printed convention is the same request with another value.
+      sent.length = 0;
+      exports_.setCleanOptions({ shemos: "yod" });
+      await exports_.exportPdf();
+      check("a different style is another per-export value", sent[0]?.config.shemos, "yod");
+
+      exports_.setCleanOptions({ stripNikud: false, stripTaamim: false, shemos: "" });
+      check("the choices are per export and can go back off", exports_.cleanOptions(), {
+        stripNikud: false,
+        stripTaamim: false,
+        shemos: "",
+      });
     }
   } finally {
     restore();

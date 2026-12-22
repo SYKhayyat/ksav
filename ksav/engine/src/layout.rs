@@ -610,9 +610,9 @@ pub(crate) fn layout_document(
     cfg: &DocConfig,
     assets: &Assets,
 ) -> Result<PagedDocument, Vec<Diagnostic>> {
-    // Removing nikud/taamim for one export happens on a copy, before anything
-    // reads the body — so the source in the editor is untouched and every
-    // measurement below is of what will actually print.
+    // The export's cleaning — nikud, taamim and the sacred names — happens on
+    // a copy, before anything reads the body, so the source in the editor is
+    // untouched and every measurement below is of what will actually print.
     let body = crate::print::clean(body, cfg);
     let body = body.as_str();
     // **The shape, before the work** (#213). Typst's markup parse is

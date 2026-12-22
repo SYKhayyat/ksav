@@ -1037,6 +1037,8 @@ export const HE: Dict = {
   stripNikud: "הסרת ניקוד",
   stripTaamim: "הסרת טעמים",
   cleanNote: "חל על הייצוא בלבד; המקור נשאר מנוקד.",
+  shemosLabel: "שמות הקודש",
+  shemosOff: "כמו שנכתב",
   noPagesReflow: "הטקסט זורם — אין בו עמודים לבחור",
   noPagesSource: "המקור עצמו — אין בו עמודים לבחור",
   fromDocument: "פקודה של המסמך",

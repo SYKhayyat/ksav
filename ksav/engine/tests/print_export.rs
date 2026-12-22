@@ -1,8 +1,9 @@
 //! What comes off the printer, without changing what the writer wrote (#44).
 //!
-//! Nikud and taamim are choices about one printed page, not about the sefer's
-//! source. The export request carries them, the layout applies them to a copy,
-//! and the next preview compile of the same document is pointed again.
+//! Nikud, taamim and the sacred names are choices about one printed page, not
+//! about the sefer's source. The export request carries them, the layout applies
+//! them to a copy, and the next preview compile of the same document is pointed
+//! and carries the names the writer typed.
 
 use ksav_engine::probe::{self, Line};
 use ksav_engine::DocConfig;
@@ -18,19 +19,14 @@ fn page_text(src: &str, cfg: &DocConfig) -> String {
         .join("\n")
 }
 
+/// The marks that are vowel points: what `girsa-hebrew` calls a mark, less the
+/// cantillation accents (the lower half of the block).
 fn is_nikud(c: char) -> bool {
-    matches!(
-        c,
-        '\u{05B0}'..='\u{05BD}'
-            | '\u{05BF}'
-            | '\u{05C1}'..='\u{05C2}'
-            | '\u{05C4}'..='\u{05C5}'
-            | '\u{05C7}'
-    )
+    girsa_hebrew::is_mark(c) && !is_taamim(c)
 }
 
 fn is_taamim(c: char) -> bool {
-    ('\u{0591}'..='\u{05AF}').contains(&c)
+    girsa_hebrew::is_mark(c) && c <= '\u{05AF}'
 }
 
 #[test]
@@ -100,4 +96,83 @@ fn the_request_carries_the_two_choices() {
     // request existed asks for.
     let none = DocConfig::from_json(&serde_json::json!({ "body": POINTED }));
     assert!(!none.strip_nikud && !none.strip_taamim);
+}
+
+/// How many of one character a laid-out page holds.
+///
+/// Counts and not substrings: a Hebrew page's runs do not always join in
+/// logical order (a word can arrive in two), so what is asserted about the page
+/// is which letters and marks it holds, and `print.rs`'s own tests assert the
+/// exact strings.
+fn count(page: &str, c: char) -> usize {
+    page.chars().filter(|x| *x == c).count()
+}
+
+#[test]
+fn the_page_prints_the_sacred_names_the_export_chose() {
+    let pointed = "יְהוָה אֱלֹהִים";
+    let unpointed = "יהוה אלהים";
+
+    // Nothing asked for: the page carries the names as they were written — the
+    // four-letter name has two he's and a vav, the Elokim family one more he.
+    let plain = page_text(pointed, &DocConfig::default());
+    assert_eq!(count(&plain, 'ו'), 1, "{plain}");
+    assert_eq!(count(&plain, 'ה'), 3, "{plain}");
+    assert_eq!(count(&plain, 'ק'), 0, "{plain}");
+
+    // `ה׳`: the four-letter name is a he and a geresh, the Elokim family a kuf.
+    let he = DocConfig {
+        shemos: ksav_engine::print::Shemos::He,
+        ..Default::default()
+    };
+    for src in [pointed, unpointed] {
+        let page = page_text(src, &he);
+        assert_eq!(count(&page, 'ו'), 0, "the name survived: {page}");
+        assert_eq!(count(&page, '׳'), 1, "the geresh: {page}");
+        assert_eq!(count(&page, 'ק'), 1, "the elokim family: {page}");
+        assert!(!page.contains("יהוה") && !page.contains("אלהים"), "{page}");
+    }
+
+    // `י״י`: two yods and gershayim, and no he is left anywhere on the page.
+    let yod = DocConfig {
+        shemos: ksav_engine::print::Shemos::Yod,
+        ..Default::default()
+    };
+    for src in [pointed, unpointed] {
+        let page = page_text(src, &yod);
+        assert_eq!(count(&page, 'ו'), 0, "the name survived: {page}");
+        assert_eq!(count(&page, 'ה'), 0, "a he survived: {page}");
+        assert_eq!(count(&page, '״'), 1, "the gershayim: {page}");
+        assert_eq!(count(&page, 'ק'), 1, "the elokim family: {page}");
+        assert!(!page.contains("יהוה") && !page.contains("אלהים"), "{page}");
+    }
+}
+
+#[test]
+fn the_request_carries_the_name_style_and_refuses_one_it_cannot_print() {
+    let cfg = DocConfig::from_json(&serde_json::json!({
+        "body": "יהוה אלהים",
+        "shemos": "he",
+    }));
+    assert_eq!(cfg.shemos, ksav_engine::print::Shemos::He);
+    let cfg = DocConfig::from_json(&serde_json::json!({
+        "body": "יהוה אלהים",
+        "shemos": "yod",
+    }));
+    assert_eq!(cfg.shemos, ksav_engine::print::Shemos::Yod);
+    // Absent or empty means as written.
+    let none = DocConfig::from_json(&serde_json::json!({ "body": "יהוה" }));
+    assert_eq!(none.shemos, ksav_engine::print::Shemos::Off);
+    let empty = DocConfig::from_json(&serde_json::json!({ "body": "יהוה", "shemos": "" }));
+    assert_eq!(empty.shemos, ksav_engine::print::Shemos::Off);
+    // A style the engine cannot print is named rather than silently dropped.
+    let bad = DocConfig::from_json(&serde_json::json!({ "body": "יהוה", "shemos": "yud" }));
+    assert_eq!(bad.shemos, ksav_engine::print::Shemos::Off);
+    assert!(
+        bad.spec_refusals
+            .iter()
+            .any(|r| r.key == "shemos" && r.asked == "yud"),
+        "{:?}",
+        bad.spec_refusals
+    );
 }

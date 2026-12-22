@@ -82,6 +82,7 @@ const NOT_A_SETTING = {
   // out, not about the sefer. The source stays pointed.
   strip_nikud: "a property of one export, not of the document",
   strip_taamim: "a property of one export, not of the document",
+  shemos: "a property of one export, not of the document",
 };
 
 // ---------------------------------------------------------------- Rust reading

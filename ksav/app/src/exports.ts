@@ -7,7 +7,7 @@
 // picture is precisely what Word cannot edit. Markdown and plain text want
 // neither and go straight from the source.
 
-import type { DocConfig } from "./api";
+import type { DocConfig, ShemosStyle } from "./api";
 import { analyze } from "./brackets";
 import { scanForBackend } from "./scanmemo";
 import {
@@ -53,25 +53,33 @@ let rangeText = "";
 
 // ---------------------------------------------------------------- print cleaning
 //
-// Nikud and taamim are a fact about one printed page, not about the sefer: the
-// source stays pointed, and the next reader or proof still sees every mark.
+// Nikud, taamim and the sacred names are a fact about one printed page, not
+// about the sefer: the source stays pointed and the names stay as the writer
+// typed them, and the next reader or proof still sees every mark.
 // Like the page range these are **deliberately not persisted** — a toggle left
 // on from last week's print job is how a sefer quietly goes out unpointed.
-// (Shemos-kedoshim replacement waits on the owner's substitution convention;
-// guessing one is a silent halachic error, not a missing feature — #44.)
+//
+// Which routes they reach is stated rather than assumed (#44): PDF and print
+// carry all three, the Word handoff and HTML carry all three too (both lay the
+// document out through the engine, so the printed copy is the cleaned one) —
+// including HTML's page-picture fallback. The source exports — `.typ`, LaTeX
+// source and Markdown/Org/plain text, which rewrite the text this side of the
+// wire — are the source itself and carry none of them.
 export interface CleanOptions {
   stripNikud: boolean;
   stripTaamim: boolean;
+  /** The four-letter name's printed form: ה׳ or י״י; empty leaves it written. */
+  shemos: ShemosStyle;
 }
 
-let clean: CleanOptions = { stripNikud: false, stripTaamim: false };
+let clean: CleanOptions = { stripNikud: false, stripTaamim: false, shemos: "" };
 
 /** The cleaning choices in force for the next export. */
 export function cleanOptions(): CleanOptions {
   return { ...clean };
 }
 
-/** Set one or both cleaning choices; returns the state now in force. */
+/** Set one or more cleaning choices; returns the state now in force. */
 export function setCleanOptions(patch: Partial<CleanOptions>): CleanOptions {
   clean = { ...clean, ...patch };
   return { ...clean };
@@ -82,6 +90,7 @@ function exportConfig(extra: Partial<DocConfig> = {}): Partial<DocConfig> | unde
   const out: Partial<DocConfig> = { ...extra };
   if (clean.stripNikud) out.strip_nikud = true;
   if (clean.stripTaamim) out.strip_taamim = true;
+  if (clean.shemos) out.shemos = clean.shemos;
   return Object.keys(out).length ? out : undefined;
 }
 

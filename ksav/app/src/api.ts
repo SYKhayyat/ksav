@@ -163,7 +163,17 @@ export interface DocConfig {
   strip_nikud?: boolean;
   /** Take the cantillation accents off the printed page. */
   strip_taamim?: boolean;
+  /**
+   * Replace sacred names on the printed page: `"he"` prints the four-letter
+   * name as ה׳, `"yod"` as י״י, and the אֱלֹהִים family always as אלקים. Empty
+   * or absent leaves them as written. Per-export, like `strip_nikud`, and never
+   * persisted.
+   */
+  shemos?: ShemosStyle;
 }
+
+/** The four-letter name's printed form: ה׳ or י״י. Empty means as written. */
+export type ShemosStyle = "" | "he" | "yod";
 
 /**
  * Files that travel with the document on every compile.

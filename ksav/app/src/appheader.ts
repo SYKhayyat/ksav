@@ -18,6 +18,7 @@ import { undoHere, redoHere } from "./paneview";
 
 import * as header from "./header";
 import * as exports from "./exports";
+import type { ShemosStyle } from "./api";
 import * as pagerange from "./pagerange";
 import * as runtime from "./runtime";
 import { el, iconBtn } from "./dom";
@@ -227,10 +228,13 @@ function pagesRow(): HTMLElement {
 }
 
 /**
- * The two print-cleaning toggles at the head of the Export menu.
+ * The print-cleaning controls at the head of the Export menu: the two strip
+ * toggles and the sacred-name style.
  *
  * They belong beside the page range and share its rule: a fact about this one
- * export, not a setting that outlives the tab. The source keeps its nikud.
+ * export, not a setting that outlives the tab. The source keeps its nikud and
+ * its names. The style is a list rather than a third box because there are two
+ * printed conventions for the four-letter name and "on" does not say which.
  */
 function cleanRow(): HTMLElement {
   const state = exports.cleanOptions();
@@ -244,9 +248,29 @@ function cleanRow(): HTMLElement {
     input.checked = state[key];
     return el("label", { class: "menu-check", for: id }, [input, " " + label]);
   };
+  const style = el("select", {
+    id: "export-shemos",
+    class: "menu-select",
+    "aria-label": t("shemosLabel"),
+    onChange: (e: Event) =>
+      exports.setCleanOptions({ shemos: (e.target as HTMLSelectElement).value as ShemosStyle }),
+  });
+  for (const [value, label] of [
+    ["", t("shemosOff")],
+    ["he", "ה׳"],
+    ["yod", "י״י"],
+  ] as const) {
+    const option = el("option", { value }, [label]);
+    option.selected = state.shemos === value;
+    style.append(option);
+  }
   return el("div", { class: "menu-input-row" }, [
     el("span", { class: "menu-cat" }, [t("cleanLabel")]),
-    el("div", { class: "menu-checks" }, [box("stripNikud", t("stripNikud")), box("stripTaamim", t("stripTaamim"))]),
+    el("div", { class: "menu-checks" }, [
+      box("stripNikud", t("stripNikud")),
+      box("stripTaamim", t("stripTaamim")),
+      el("label", { class: "menu-check", for: "export-shemos" }, [t("shemosLabel") + " ", style]),
+    ]),
     el("div", { class: "menu-desc" }, [t("cleanNote")]),
   ]);
 }

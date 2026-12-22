@@ -684,7 +684,7 @@ fn where_it_happened(
     // First, *which* Ksav command it was: the prelude span sits inside exactly one
     // top-level `#let`, and that `#let`'s name is the command the writer typed.
     let named = match &own {
-        Some(Site::Prelude(src, r)) => enclosing_let(*src, r.start),
+        Some(Site::Prelude(src, r)) => enclosing_let(src, r.start),
         _ => None,
     };
 

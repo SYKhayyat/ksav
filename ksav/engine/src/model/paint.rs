@@ -10,13 +10,13 @@
 //! Only a colour every engine can print is read: an opaque one. Anything else
 //! (an alpha, `red.lighten(20%)`, a gradient) is left to Typst as source.
 
-use std::fmt::Write as _;
 use std::str::FromStr;
 
 use typst::syntax::ast::{self, AstNode};
 use typst::visualize::Color;
 
 use super::register::register;
+use super::tex::{tex, Tex};
 use super::{Align, Colour, Measure, Opt, Unit, Value};
 
 /// A colour, a stroke or an alignment; nothing for any other expression.
@@ -175,9 +175,9 @@ pub(super) fn painted(options: &[Opt]) -> Option<&Colour> {
 
 /// How a TeX engine writes the values that have a form of its own.
 pub(super) struct Forms {
-    pub length: fn(Measure) -> Option<String>,
-    pub text: fn(&str) -> String,
-    pub colour: fn(&Colour) -> String,
+    pub length: fn(Measure) -> Option<Tex>,
+    pub text: fn(&str) -> Tex,
+    pub colour: fn(&Colour) -> Tex,
 }
 
 /// The frame, whose one knob is two in TeX: a width and, under
@@ -189,34 +189,46 @@ const FRAME: &str = "מסגרת";
 ///
 /// A frame always writes both its keys: `2pt` is a black frame, whatever
 /// colour the command's class has.
-pub(super) fn setting(key: &str, value: &Value, forms: &Forms) -> Option<String> {
+pub(super) fn setting(key: &str, value: &Value, forms: &Forms) -> Option<Tex> {
+    // A setting's key is looked up as written, so it is a name and not text
+    // (#329): escaping it would change the lookup.
+    let name = Tex::key(key, forms.text);
     if key == FRAME {
         let (width, colour) = match value {
-            Value::None => (String::new(), String::new()),
-            Value::Measure(w) => ((forms.length)(*w)?, String::new()),
-            Value::Colour(c) => (String::new(), (forms.colour)(c)),
+            Value::None => (Tex::new(), Tex::new()),
+            Value::Measure(w) => ((forms.length)(*w)?, Tex::new()),
+            Value::Colour(c) => (Tex::new(), (forms.colour)(c)),
             Value::Stroke(w, c) => ((forms.length)(*w)?, (forms.colour)(c)),
             _ => return None,
         };
-        return Some(format!("{key}={{{width}}},{key}_צבע={{{colour}}}"));
+        return Some(tex![
+            &name,
+            "={",
+            &width,
+            "},",
+            &name,
+            "_צבע={",
+            &colour,
+            "}"
+        ]);
     }
     let value = match value {
-        Value::Bool(b) => b.to_string(),
+        Value::Bool(b) => tex![*b],
         Value::Measure(m) => (forms.length)(*m)?,
         Value::Colour(c) => (forms.colour)(c),
-        Value::Align(a) => a.name().to_owned(),
+        Value::Align(a) => (forms.text)(a.name()),
         Value::Str(s) => (forms.text)(s),
         _ => return None,
     };
-    Some(format!("{key}={{{value}}}"))
+    Some(tex![&name, "={", &value, "}"])
 }
 
 /// The `\ksavlook` lines: the prelude's look register (`_mk_defaults`), read
 /// off its own parse, as the engine's macros take it. A class with nothing set
 /// gets no line, and a value the engine has no form for is left out of its
 /// line.
-pub(super) fn looks(forms: &Forms) -> String {
-    let mut out = String::new();
+pub(super) fn looks(forms: &Forms) -> Tex {
+    let mut out = Tex::new();
     for item in register("_mk_defaults").into_iter().flat_map(|d| d.items()) {
         let ast::DictItem::Keyed(keyed) = item else {
             continue;
@@ -224,7 +236,7 @@ pub(super) fn looks(forms: &Forms) -> String {
         let (ast::Expr::Str(class), ast::Expr::Dict(look)) = (keyed.key(), keyed.expr()) else {
             continue;
         };
-        let keys: Vec<String> = look
+        let keys: Vec<Tex> = look
             .items()
             .filter_map(|knob| match knob {
                 ast::DictItem::Named(n) => setting(n.name().as_str(), &plain(n.expr())?, forms),
@@ -232,7 +244,18 @@ pub(super) fn looks(forms: &Forms) -> String {
             })
             .collect();
         if !keys.is_empty() {
-            let _ = writeln!(out, "\\ksavlook{{{}}}{{{}}}", class.get(), keys.join(","));
+            out.push(&tex![
+                "\\ksavlook{",
+                Tex::key(&class.get(), forms.text),
+                "}{"
+            ]);
+            for (i, key) in keys.iter().enumerate() {
+                if i > 0 {
+                    out.lit(",");
+                }
+                out.push(key);
+            }
+            out.push(&tex!["}\n"]);
         }
     }
     out

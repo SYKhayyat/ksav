@@ -15,7 +15,7 @@
 // This file refuses to answer for: which services talk to which routes
 // (transports.ts), or the scan memo the lints share (scanmemo.ts).
 
-import type { CompileResult, RequestAsset, RequestAssets, WireCompileResult } from "./api";
+import type { AssetsGone, CompileResult, RequestAsset, RequestAssets, WireCompileResult } from "./api";
 
 /**
  * The rendered pages this client is holding, by fingerprint.
@@ -139,7 +139,7 @@ export class CompileCache {
    */
   async ask<T>(send: (assets: RequestAssets) => Promise<T>, assets: RequestAssets): Promise<T> {
     const res = await send(this.prepare(assets).wire);
-    const lost = (res as { missing_assets?: string[] } | null)?.missing_assets;
+    const lost = (res as Partial<AssetsGone> | null)?.missing_assets;
     if (!lost?.length) return res;
     for (const h of lost) this.confirmed.delete(h);
     return send(assets);

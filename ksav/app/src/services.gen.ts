@@ -9,7 +9,7 @@
 // service reaches all four builds by being added once, in Rust.
 
 /** Every service the engine can be asked for. A typo here is a `tsc` error. */
-export type ServiceName = "compile" | "assemble" | "build" | "build-tex" | "jump" | "reveal" | "places" | "spell" | "suggest" | "scan" | "docfile" | "words" | "direction" | "outline" | "marks" | "numbering" | "deferred" | "tags" | "validity" | "brackets" | "headingedit" | "notes" | "commands" | "templates" | "sefarim" | "inbox" | "mekoros" | "linkify" | "refresh" | "clipboard-source" | "saved-here" | "git" | "tex";
+export type ServiceName = "compile" | "assemble" | "build" | "build-tex" | "jump" | "reveal" | "places" | "spell" | "suggest" | "scan" | "docfile" | "words" | "direction" | "outline" | "marks" | "numbering" | "deferred" | "tags" | "validity" | "brackets" | "headingedit" | "narrowing" | "styles" | "format" | "notes" | "commands" | "templates" | "sefarim" | "inbox" | "mekoros" | "linkify" | "refresh" | "clipboard-source" | "saved-here" | "git" | "tex";
 
 export interface ServiceDef {
   readonly name: ServiceName;
@@ -45,6 +45,9 @@ export const SERVICES: readonly ServiceDef[] = [
   { name: "validity", method: "POST", path: "/validity", cost: "work", nativeOnly: false },
   { name: "brackets", method: "POST", path: "/brackets", cost: "work", nativeOnly: false },
   { name: "headingedit", method: "POST", path: "/headingedit", cost: "work", nativeOnly: false },
+  { name: "narrowing", method: "POST", path: "/narrowing", cost: "work", nativeOnly: false },
+  { name: "styles", method: "POST", path: "/styles", cost: "work", nativeOnly: false },
+  { name: "format", method: "POST", path: "/format", cost: "work", nativeOnly: false },
   { name: "notes", method: "POST", path: "/notes", cost: "work", nativeOnly: false },
   { name: "commands", method: "GET", path: "/commands", cost: "quick", nativeOnly: false },
   { name: "templates", method: "GET", path: "/templates", cost: "quick", nativeOnly: false },

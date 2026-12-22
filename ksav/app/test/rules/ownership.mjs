@@ -120,7 +120,7 @@ export const QUESTIONS = [
   {
     id: "narrowing",
     question: "which note the caret is inside",
-    engine: null,
+    engine: "narrowing",
     view: ["narrowing.ts:146 notesSpan"],
     issue: 442,
   },
@@ -162,7 +162,7 @@ export const QUESTIONS = [
   {
     id: "formats",
     question: "what the document is in another format, in and out",
-    engine: null,
+    engine: "format",
     view: ["interchange.ts, org.ts, docx.ts, markdown.ts (882 code lines)"],
     issue: 442,
   },
@@ -239,7 +239,7 @@ export const QUESTIONS = [
   {
     id: "style-classes",
     question: "what a style class means, and which paragraph style a line has",
-    engine: null,
+    engine: "styles",
     view: ["styles.ts (style classes and paragraph styles)"],
     issue: 442,
   },

@@ -1,0 +1,343 @@
+//! The call tree the document services read (#442, #444).
+//!
+//! `docmodel.rs` reads the flat list of calls it needs for a heading or a tag.
+//! The services here need the same tree `app/src/spans.ts` builds — which calls
+//! stand inside which, what each one is, its argument list and its bodies — so
+//! the second reader of that shape lives in one place rather than once per
+//! service. Offsets are bytes; a request converts at its own edge, as the other
+//! document services do.
+
+use std::collections::HashMap;
+
+use crate::scan::Facts;
+
+pub(crate) fn utf16_to_byte(text: &str, at: usize) -> Option<usize> {
+    if text.is_ascii() {
+        return (at <= text.len()).then_some(at);
+    }
+    let mut seen = 0;
+    for (byte, ch) in text.char_indices() {
+        if seen == at {
+            return Some(byte);
+        }
+        let next = seen + ch.len_utf16();
+        if next > at {
+            return None;
+        }
+        seen = next;
+    }
+    (seen == at).then_some(text.len())
+}
+
+pub(crate) fn byte_to_utf16(text: &str, byte: usize) -> usize {
+    if text.is_ascii() {
+        return byte.min(text.len());
+    }
+    text[..byte.min(text.len())]
+        .chars()
+        .map(char::len_utf16)
+        .sum()
+}
+
+/// What a call is, as far as the document model's questions go.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Role {
+    Heading { level: u32, fixed: bool },
+    List(&'static str),
+    Item,
+    Table,
+    Cell { header: bool, merge: bool, span: u32 },
+    Other,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct Node {
+    pub from: usize,
+    pub to: usize,
+    pub name: String,
+    pub hash: bool,
+    pub name_from: usize,
+    pub name_to: usize,
+    pub args: Option<(usize, usize)>,
+    pub bodies: Vec<(usize, usize)>,
+    pub parent: Option<usize>,
+    pub depth: usize,
+    pub children: Vec<usize>,
+    pub role: Role,
+    /// A table's declared column count.
+    pub cols: usize,
+}
+
+pub(crate) fn lang_of(name: &str) -> &'static str {
+    match name.chars().next() {
+        Some(c) if c.is_ascii_alphabetic() => "en",
+        _ => "he",
+    }
+}
+
+fn skip_space_tab(text: &str, mut i: usize) -> usize {
+    let bytes = text.as_bytes();
+    while i < bytes.len() && (bytes[i] == b' ' || bytes[i] == b'\t') {
+        i += 1;
+    }
+    i
+}
+
+/// Commands spelled in both languages for the structural roles. The Hebrew
+/// half is the canonical name; the English half is the prelude's own alias.
+pub(crate) fn canonical_name(name: &str) -> &str {
+    match name {
+        "bullets" => "רשימה",
+        "numbered" => "ממוספרת",
+        "henum" => "ממוספרת_עברית",
+        "item" => "פריט",
+        "mktable" => "טבלה",
+        "cell" => "תא",
+        "headcell" => "כותרת_תא",
+        "colspan_" => "מיזוג",
+        "hlevel" => "כותרת",
+        "siman" => "סימן",
+        "title" => "שער",
+        "subtitle" => "תת_שער",
+        "styled" => "עיצוב",
+        "bold" => "הדגשה",
+        "italic" => "נטוי",
+        "sthrough" => "קו_חוצה",
+        "mark" => "סימון",
+        "code_" => "קוד",
+        "blockquote" => "ציטוט",
+        "formula" => "נוסחה",
+        "iformula" => "נוסחה_בשורה",
+        "img" => "תמונה",
+        "xref" => "הפניה",
+        "toc" => "תוכן",
+        "linebreak_" => "מעבר_שורה",
+        "hline" => "קו_מפריד",
+        _ => name,
+    }
+}
+
+fn heading_role(name: &str) -> Option<Role> {
+    let level = match name {
+        "כותרת1" | "h1" => 1,
+        "כותרת2" | "h2" => 2,
+        "כותרת3" | "h3" => 3,
+        "כותרת4" | "h4" => 4,
+        "כותרת5" | "h5" => 5,
+        "כותרת6" | "h6" => 6,
+        "סימן" | "siman" => return Some(Role::Heading { level: 1, fixed: true }),
+        "כותרת" | "hlevel" => {
+            return Some(Role::Heading {
+                level: 0,
+                fixed: false,
+            })
+        }
+        _ => return None,
+    };
+    Some(Role::Heading {
+        level,
+        fixed: false,
+    })
+}
+
+fn args_ignored(text: &str, facts: &Facts) -> HashMap<usize, usize> {
+    let mut ignored = HashMap::new();
+    for r in &facts.comments {
+        ignored.insert(r.from, r.to);
+    }
+    for r in &facts.raws {
+        ignored.insert(r.from, r.to);
+    }
+    for r in &facts.strings {
+        ignored.insert(r.from.saturating_sub(1), (r.to + 1).min(text.len()));
+    }
+    ignored
+}
+
+pub(crate) fn split_args_raw(text: &str, facts: &Facts, from: usize, to: usize) -> Vec<(usize, usize)> {
+    let ignored = args_ignored(text, facts);
+    let closes: HashMap<usize, usize> = facts.closes.iter().copied().collect();
+    let bytes = text.as_bytes();
+    let mut out = Vec::new();
+    let mut start = from;
+    let mut depth: usize = 0;
+    let mut i = from;
+    while i < to {
+        if let Some(&end) = ignored.get(&i) {
+            i = end.min(to);
+            continue;
+        }
+        if let Some(&close) = closes.get(&i) {
+            if close < to {
+                i = close + 1;
+                continue;
+            }
+        }
+        match bytes.get(i) {
+            Some(b'[' | b'(' | b'{') => depth += 1,
+            Some(b']' | b')' | b'}') => depth = depth.saturating_sub(1),
+            Some(b',') if depth == 0 => {
+                out.push((start, i));
+                start = i + 1;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    out.push((start, to));
+    out
+}
+
+pub(crate) fn split_args(text: &str, facts: &Facts, from: usize, to: usize) -> Vec<(usize, usize)> {
+    split_args_raw(text, facts, from, to)
+        .into_iter()
+        .filter(|&(a, b)| !text[a..b].trim().is_empty())
+        .collect()
+}
+
+fn level_arg(text: &str, from: usize, to: usize) -> Option<u32> {
+    let s = &text[from..to];
+    for part in s.split(',') {
+        let part = part.trim_start();
+        let rest = if let Some(r) = part.strip_prefix("רמה") {
+            r
+        } else if let Some(r) = part.strip_prefix("level") {
+            r
+        } else {
+            continue;
+        };
+        let rest = rest.trim_start();
+        let Some(rest) = rest.strip_prefix(':') else { continue };
+        let digits: String = rest.trim_start().chars().take_while(char::is_ascii_digit).collect();
+        if !digits.is_empty() {
+            return digits.parse().ok();
+        }
+    }
+    None
+}
+
+fn cols_of(text: &str, facts: &Facts, args: (usize, usize)) -> usize {
+    for (a, b) in split_args(text, facts, args.0, args.1) {
+        let g = text[a..b].trim_start();
+        let rest = if let Some(r) = g.strip_prefix("עמודות") {
+            r
+        } else if let Some(r) = g.strip_prefix("columns") {
+            r
+        } else {
+            continue;
+        };
+        let Some(rest) = rest.trim_start().strip_prefix(':') else { continue };
+        let rest = rest.trim();
+        if let Ok(n) = rest.parse::<usize>() {
+            return n.max(1);
+        }
+        if rest.starts_with('(') && rest.ends_with(')') {
+            let inner = &rest[1..rest.len() - 1];
+            let n = split_args(inner, facts, 0, inner.len()).len();
+            if n > 0 {
+                return n;
+            }
+        }
+    }
+    2
+}
+
+/// The call tree, outermost first, in document order.
+pub(crate) fn nodes(text: &str, facts: &Facts) -> Vec<Node> {
+    let closes: HashMap<usize, usize> = facts.closes.iter().copied().collect();
+    let mut out: Vec<Node> = Vec::new();
+    for h in &facts.heads {
+        let name = text[h.name_from..h.name_to].to_string();
+        let mut at = skip_space_tab(text, h.name_to);
+        let mut args = None;
+        if text.as_bytes().get(at) == Some(&b'(') {
+            if let Some(&close) = closes.get(&at) {
+                args = Some((at + 1, close));
+                at = skip_space_tab(text, close + 1);
+            }
+        }
+        let mut bodies = Vec::new();
+        while text.as_bytes().get(at) == Some(&b'[') {
+            let Some(&close) = closes.get(&at) else { break };
+            bodies.push((at + 1, close));
+            at = skip_space_tab(text, close + 1);
+        }
+        let to = if let Some(&(_, b)) = bodies.last() {
+            b + 1
+        } else if let Some((_, close)) = args {
+            close + 1
+        } else {
+            h.name_to
+        };
+        let canon = canonical_name(&name);
+        let role = match heading_role(&name) {
+            Some(Role::Heading { level, fixed }) => {
+                let level = if level == 0 {
+                    args.and_then(|(a, b)| level_arg(text, a, b)).map_or(1, |n| n.max(1))
+                } else {
+                    level
+                };
+                Role::Heading { level, fixed }
+            }
+            _ => match canon {
+                "רשימה" => Role::List("bullet"),
+                "ממוספרת" | "ממוספרת_עברית" => Role::List("number"),
+                "פריט" => Role::Item,
+                "טבלה" => Role::Table,
+                "תא" | "כותרת_תא" | "מיזוג" => {
+                    let header = canon == "כותרת_תא";
+                    let merge = canon == "מיזוג";
+                    let mut span = 1;
+                    if merge {
+                        if let Some((a, b)) = args {
+                            if let Ok(n) = text[a..b].trim().parse::<u32>() {
+                                span = n.max(1);
+                            }
+                        }
+                    }
+                    Role::Cell { header, merge, span }
+                }
+                _ => Role::Other,
+            },
+        };
+        let cols = if role == Role::Table {
+            args.map_or(2, |(a, b)| cols_of(text, facts, (a, b)))
+        } else {
+            2
+        };
+        out.push(Node {
+            from: h.from,
+            to,
+            name,
+            hash: h.hash,
+            name_from: h.name_from,
+            name_to: h.name_to,
+            args,
+            bodies,
+            parent: None,
+            depth: 0,
+            children: Vec::new(),
+            role,
+            cols,
+        });
+    }
+    // Containment from the flat list, the same stack walk `spans.ts` does.
+    let mut open: Vec<usize> = Vec::new();
+    for i in 0..out.len() {
+        while let Some(&top) = open.last() {
+            if out[top].to <= out[i].from {
+                open.pop();
+            } else {
+                break;
+            }
+        }
+        if let Some(&top) = open.last() {
+            out[i].parent = Some(top);
+            out[i].depth = out[top].depth + 1;
+            out[top].children.push(i);
+        }
+        open.push(i);
+    }
+    out
+}
+

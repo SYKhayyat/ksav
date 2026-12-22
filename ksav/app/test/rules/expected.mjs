@@ -46,21 +46,16 @@ export const EXPECTED = [
   { id: "owners · the words a range holds · the view does not answer it too", issue: 373, why: "plaintext.ts:170 countsOf (#373)" },
   { id: "owners · where the headings are, in order · the view does not answer it too", issue: 442, why: "ksav-lang.ts:1267 outline" },
   { id: "owners · which ranges are notes, headings, emphasis — and of which kind · the view does not answer it too", issue: 442, why: "marks.ts:266 marksIn" },
-  { id: "owners · which note the caret is inside · the core answers it", issue: 442, why: "no service answers this; the view does (narrowing.ts:146 notesSpan)" },
   { id: "owners · which note the caret is inside · the view does not answer it too", issue: 442, why: "narrowing.ts:146 notesSpan" },
   { id: "owners · which way the prose runs · the view does not answer it too", issue: 442, why: "interchange.ts:227 mostlyHebrew (#404)" },
   { id: "owners · how a numbered list counts · the view does not answer it too", issue: 442, why: "numbering.ts:297 sequence" },
   { id: "owners · which page a deferred note prints on · the view does not answer it too", issue: 442, why: "deferred.ts:465 jump" },
   { id: "owners · where in the pages a source position lands · the view does not answer it too", issue: 443, why: "preview.ts (the caret's page, computed beside the layout)" },
-  { id: "owners · what the document is in another format, in and out · the core answers it", issue: 442, why: "no service answers this; the view does (interchange.ts, org.ts, docx.ts, markdown.ts (882 code lines))" },
   { id: "owners · what the document is in another format, in and out · the view does not answer it too", issue: 442, why: "interchange.ts, org.ts, docx.ts, markdown.ts (882 code lines)" },
-  { id: "owners · what Enter, Tab and Backspace do in a list · the core answers it", issue: 444, why: "no service answers this; the view does (lists.ts:234 addItem · :286 splitItem · indent · outdent · move · setKind · deleteItem)" },
   { id: "owners · what Enter, Tab and Backspace do in a list · the view does not answer it too", issue: 444, why: "lists.ts:234 addItem · :286 splitItem · indent · outdent · move · setKind · deleteItem" },
-  { id: "owners · what a command or snippet becomes at the caret · the core answers it", issue: 444, why: "no service answers this; the view does (insert.ts:93 plan · :226 tieredNoteHere · :59 commandOf)" },
   { id: "owners · what a command or snippet becomes at the caret · the view does not answer it too", issue: 444, why: "insert.ts:93 plan · :226 tieredNoteHere · :59 commandOf" },
   { id: "owners · which bracket closes which, and when a closer is refused · the view does not answer it too", issue: 444, why: "brackets.ts:124 enclosingGroups · :186 moveOutTarget · bracket-lint.ts" },
   { id: "owners · what promoting or demoting a heading does to its subtree · the view does not answer it too", issue: 444, why: "headings.ts:208 promote · :213 demote · :622 levelUnder" },
-  { id: "owners · which operation is available at this caret · the core answers it", issue: 444, why: "no service answers this; the view does (structure.ts:1056 structureAt)" },
   { id: "owners · which operation is available at this caret · the view does not answer it too", issue: 444, why: "structure.ts:1056 structureAt" },
   { id: "owners · whether a parameter, a height or a page-setup value is acceptable · the view does not answer it too", issue: 442, why: "settings.ts, pagefields, styles.ts (refusals computed beside the compile)" },
   { id: "owners · what is wrong, where, and in which words · the view does not answer it too", issue: 443, why: "bracket-lint.ts (a linter over the client's own parse)" },
@@ -107,7 +102,7 @@ export const EXPECTED = [
     ["which document commands a key may run over a range", 444, "editorcommands.ts (the editor command set)", null],
     ["where a note goes when it is hung, moved or split, and what deleting one takes with it", 444, "noteflow.ts (note placement on edit), notedelete.ts (the bytes a note deletion takes)", null],
     ["which tag a selection may be marked with", 442, "tagselect.ts (tag classes at the caret)", "tags"],
-    ["what a style class means, and which paragraph style a line has", 442, "styles.ts (style classes and paragraph styles)", null],
+    ["what a style class means, and which paragraph style a line has", 442, "styles.ts (style classes and paragraph styles)", "styles"],
     ["what a command is called, in both languages", 443, "actionsurface.ts (a second command vocabulary beside /commands)", "commands"],
   ].flatMap(([question, issue, view, engine]) => [
     ...(engine === null
@@ -115,6 +110,9 @@ export const EXPECTED = [
       : []),
     { id: `owners · ${question} · the view does not answer it too`, issue, why: view },
   ]),
+  { id: "owners · what Enter, Tab and Backspace do in a list · the core answers it", issue: 444, why: "no service answers this; the view does (lists.ts:234 addItem · :286 splitItem · indent · outdent · move · setKind · deleteItem)" },
+  { id: "owners · what a command or snippet becomes at the caret · the core answers it", issue: 444, why: "no service answers this; the view does (insert.ts:93 plan · :226 tieredNoteHere · :59 commandOf)" },
+  { id: "owners · which operation is available at this caret · the core answers it", issue: 444, why: "no service answers this; the view does (structure.ts:1056 structureAt)" },
   // ---- engines.mjs (#358) ----
 
   ...[

@@ -3159,6 +3159,27 @@
       "reach": "all"
     },
     {
+      "name": "narrowing",
+      "method": "post",
+      "path": "/narrowing",
+      "cost": "work",
+      "reach": "all"
+    },
+    {
+      "name": "styles",
+      "method": "post",
+      "path": "/styles",
+      "cost": "work",
+      "reach": "all"
+    },
+    {
+      "name": "format",
+      "method": "post",
+      "path": "/format",
+      "cost": "work",
+      "reach": "all"
+    },
+    {
       "name": "notes",
       "method": "post",
       "path": "/notes",

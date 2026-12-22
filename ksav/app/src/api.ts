@@ -1067,6 +1067,35 @@ export interface HeadingEditAnswer {
   level?: number;
 }
 
+/** `narrowing`: the span of the notes a scope takes, or the pinned note (#442). */
+export interface NarrowingAnswer {
+  span: Record<string, unknown>;
+  length?: number;
+}
+
+/** `styles`: the custom styles a document defines, or the one at a caret (#442). */
+export interface StylesAnswer {
+  styles?: Record<string, unknown>[];
+  style?: Record<string, unknown> | null;
+  error?: string | null;
+}
+
+/** `format`: a document in another dialect, or the result of reading one (#442). */
+export interface FormatAnswer {
+  text?: string;
+  body?: string;
+  dir?: "rtl" | "ltr";
+  dropped?: string[];
+}
+
+/** An edit a service decided, as the text it leaves and where the caret goes. */
+
+
+
+
+
+
+
 export interface Backend {
   /** For the engine badge only; behaviour asks the capability flags below. */
   readonly kind: "server" | "wasm" | "desktop";
@@ -1166,6 +1195,12 @@ export interface Backend {
   ): Promise<BracketsAnswer>;
   /** What promoting, demoting or reading the level under the caret means (#444). */
   headingEdit(text: string, pos: number, op?: "promote" | "demote" | "level-under"): Promise<HeadingEditAnswer>;
+  /** Which note the caret is inside, or the span a notes scope takes (#442). */
+  narrowing(text: string, op?: "notes" | "note", args?: Record<string, unknown>): Promise<NarrowingAnswer>;
+  /** What the document's custom styles are, and which one a caret is in (#442). */
+  styles(text: string, op?: "customs" | "at" | "name-error", args?: Record<string, unknown>): Promise<StylesAnswer>;
+  /** The document in another format, in or out (#442). */
+  format(text: string, from: string, to: string, opts?: { markup?: boolean }): Promise<FormatAnswer>;
   /** The engine's note index for an open document, kept edit by edit (#238). */
   notes(req: NotesRequest): Promise<NotesAnswer>;
   /** Check text against both lexicons plus the writer's own words. */

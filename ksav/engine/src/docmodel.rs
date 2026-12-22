@@ -186,6 +186,25 @@ fn split_args(text: &str, facts: &Facts, from: usize, to: usize) -> Vec<(usize, 
 
 // ---------------------------------------------------------------- direction
 
+/// The name-character rule the other document services share.
+pub(crate) fn is_name_start_char(c: char) -> bool {
+    c.is_ascii_alphabetic() || ('\u{0590}'..='\u{05ff}').contains(&c) || c == '_'
+}
+
+pub(crate) fn is_name_char(c: char) -> bool {
+    c.is_ascii_digit() || is_name_start_char(c)
+}
+
+/// The level a new heading written at `pos` takes: one past the heading whose
+/// section the caret is in, capped at the deepest level the page can show.
+pub(crate) fn level_under(doc: &str, pos: usize) -> u32 {
+    let facts = scan_pass(doc, false);
+    let cs = calls(doc, &facts);
+    let hs = headings(doc, &facts, &cs);
+    let here = hs.iter().rfind(|h| h.from <= pos);
+    here.map_or(1, |h| (h.level + 1).min(MAX_LEVEL))
+}
+
 fn is_letter(c: char) -> bool {
     c.is_alphabetic() || c == '_'
 }
@@ -315,14 +334,14 @@ struct Heading {
 
 fn heading_kind(name: &str) -> Option<(Option<u32>, bool)> {
     match name {
-        "סימן" | "siman" => return Some((Some(1), true)),
-        "כותרת1" | "h1" => return Some((Some(1), false)),
-        "כותרת2" | "h2" => return Some((Some(2), false)),
-        "כותרת3" | "h3" => return Some((Some(3), false)),
-        "כותרת4" | "h4" => return Some((Some(4), false)),
-        "כותרת5" | "h5" => return Some((Some(5), false)),
-        "כותרת6" | "h6" => return Some((Some(6), false)),
-        "כותרת" | "hlevel" => return Some((None, false)),
+        "סימן" | "siman" => Some((Some(1), true)),
+        "כותרת1" | "h1" => Some((Some(1), false)),
+        "כותרת2" | "h2" => Some((Some(2), false)),
+        "כותרת3" | "h3" => Some((Some(3), false)),
+        "כותרת4" | "h4" => Some((Some(4), false)),
+        "כותרת5" | "h5" => Some((Some(5), false)),
+        "כותרת6" | "h6" => Some((Some(6), false)),
+        "כותרת" | "hlevel" => Some((None, false)),
         _ => None,
     }
 }
@@ -1654,12 +1673,563 @@ pub fn heading_edit_request(input: &str) -> Reply {
             }))
         }
         "level-under" => {
-            let here = hs.iter().filter(|h| h.from <= pos).last();
+            let here = hs.iter().rfind(|h| h.from <= pos);
             let level = here.map_or(1, |h| (h.level + 1).min(MAX_LEVEL));
             Reply::ok(json!({ "level": level }))
         }
         other => Reply::fail(format!("headingedit: unknown operation {other}")),
     }
+}
+
+// ---------------------------------------------------------------- narrowing
+
+/// The notes of a document, in bytes, from the engine's own note index.
+fn note_rows(text: &str) -> Vec<crate::noteindex::NoteRow> {
+    crate::noteindex::Doc::new(text, crate::noteindex::Rules::app()).notes()
+}
+
+fn section_range(text: &str, facts: &Facts, calls: &[Call], title: &str) -> Option<(usize, usize)> {
+    let hs = headings(text, facts, calls);
+    let h = hs.iter().find(|h| {
+        let found = h
+            .title_groups
+            .first()
+            .map_or("", |&(a, b)| text[a..b].trim());
+        found == title
+    })?;
+    let end = hs
+        .iter()
+        .find(|o| o.from > h.from && o.level <= h.level)
+        .map_or(text.len(), |o| o.from);
+    Some((h.from, end))
+}
+
+enum DepthScope {
+    All,
+    One(usize),
+    Range(usize, usize),
+}
+
+struct ScopeReq<'a> {
+    part: &'a str,
+    series: Option<Vec<String>>,
+    depth: DepthScope,
+    under: &'a str,
+    within: Option<&'a str>,
+}
+
+/// The notes a scope takes, the rule `views.ts::notesInScope` states.
+fn notes_in_scope<
+    'a,
+    N: Clone + NoteLike,
+>(
+    spans: &'a [N],
+    scope: &ScopeReq,
+    caret: Option<usize>,
+    section: Option<(usize, usize)>,
+    pinned: Option<usize>,
+) -> Vec<&'a N> {
+    if scope.part != "notes" {
+        return Vec::new();
+    }
+    let under = scope.under;
+    if under != "all" && under != "caret" {
+        return pinned
+            .and_then(|i| spans.get(i))
+            .into_iter()
+            .collect();
+    }
+    let anchor: Option<&N> = if under == "caret" {
+        let pos = caret;
+        let Some(pos) = pos else { return Vec::new() };
+        spans
+            .iter()
+            .filter(|n| n.has_body() && n.body_from() <= pos && pos <= n.body_to())
+            .max_by_key(|n| n.depth())
+    } else {
+        None
+    };
+    if under == "caret" && anchor.is_none() {
+        return Vec::new();
+    }
+    let base = anchor.map_or(0, |a| a.depth() + 1);
+    let (lo, hi) = match scope.depth {
+        DepthScope::All => (1usize, usize::MAX),
+        DepthScope::One(n) => (n, n),
+        DepthScope::Range(a, b) => (a, b),
+    };
+    if scope.within.is_some() && section.is_none() {
+        return Vec::new();
+    }
+    spans
+        .iter()
+        .filter(|n| {
+            if let Some(a) = anchor {
+                // Inside the anchor's prose, and never the anchor itself.
+                if n.from() == a.from() || n.from() < a.body_from() || n.to() > a.body_to() {
+                    return false;
+                }
+            }
+            let d = n.depth() as isize - base as isize + 1;
+            if d < lo as isize || (hi != usize::MAX && d > hi as isize) {
+                return false;
+            }
+            if let Some(series) = &scope.series {
+                if !series.iter().any(|s| s == n.series()) {
+                    return false;
+                }
+            }
+            if let Some((from, to)) = section {
+                if n.from() < from || n.to() > to {
+                    return false;
+                }
+            }
+            true
+        })
+        .collect()
+}
+
+trait NoteLike {
+    fn from(&self) -> usize;
+    fn to(&self) -> usize;
+    fn body_from(&self) -> usize;
+    fn body_to(&self) -> usize;
+    fn has_body(&self) -> bool;
+    fn depth(&self) -> usize;
+    fn series(&self) -> &str;
+}
+
+impl NoteLike for crate::noteindex::NoteRow {
+    fn from(&self) -> usize { self.from }
+    fn to(&self) -> usize { self.to }
+    fn body_from(&self) -> usize { self.body_from }
+    fn body_to(&self) -> usize { self.body_to }
+    fn has_body(&self) -> bool { self.has_body }
+    fn depth(&self) -> usize { self.depth }
+    fn series(&self) -> &str { &self.series }
+}
+
+fn json_span_text(text: &str, notes: &[crate::noteindex::NoteRow], scope: &ScopeReq, caret: Option<usize>, pinned: Option<usize>) -> Value {
+    let facts = scan_pass(text, false);
+    let calls = calls(text, &facts);
+    let section = scope.within.and_then(|t| section_range(text, &facts, &calls, t));
+    // The innermost note whose body holds the caret.
+    let caret_note = caret.and_then(|pos| {
+        notes
+            .iter()
+            .filter(|n| n.has_body && n.body_from <= pos && pos <= n.body_to)
+            .max_by_key(|n| n.depth)
+            .map(|n| (n.from, n.to))
+    });
+    if scope.under == "caret" && caret_note.is_none() {
+        return json!({
+            "from": 0, "to": 0, "anchor": 0, "title": "", "kind": "notes",
+            "pieces": [], "empty": true, "away": true,
+        });
+    }
+    let taken = notes_in_scope(notes, scope, caret, section, pinned);
+    let mut numbered: HashMap<(usize, usize), usize> = HashMap::new();
+    let mut counts: HashMap<String, usize> = HashMap::new();
+    for n in notes {
+        let k = counts.entry(n.series.clone()).or_insert(0);
+        *k += 1;
+        numbered.insert((n.from, n.to), *k);
+    }
+    let mut bodies: Vec<&crate::noteindex::NoteRow> = taken.into_iter().filter(|n| n.has_body).collect();
+    bodies.sort_by_key(|n| n.body_from);
+    let mut pieces: Vec<Value> = Vec::new();
+    let mut last: Option<(usize, usize)> = None;
+    for n in bodies {
+        if let Some((lf, lt)) = last {
+            if n.body_from >= lf && n.body_to <= lt {
+                continue;
+            }
+        }
+        let ordinal = numbered.get(&(n.from, n.to)).copied().unwrap_or(0);
+        let label = format!("{} {}", n.series, ordinal).trim().to_string();
+        pieces.push(json!({
+            "from": byte_to_utf16(text, n.body_from),
+            "to": byte_to_utf16(text, n.body_to),
+            "marker": byte_to_utf16(text, n.from),
+            "label": label,
+        }));
+        last = Some((n.body_from, n.body_to));
+    }
+    if pieces.is_empty() {
+        return json!({
+            "from": 0, "to": 0, "anchor": 0, "title": "", "kind": "notes",
+            "pieces": [], "empty": true,
+        });
+    }
+    let from = pieces[0]["from"].clone();
+    let to = pieces[pieces.len() - 1]["to"].clone();
+    json!({
+        "from": from, "to": to, "anchor": from, "title": "", "kind": "notes", "pieces": pieces,
+    })
+}
+
+/// `narrowing`: `{text, op?}` — `notes` (a scope's note span) or `note` (the
+/// one note pinned with `id`).
+pub fn narrowing_request(input: &str) -> Reply {
+    let v = match request(input) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let text = match text_of(&v, "narrowing") {
+        Ok(t) => t,
+        Err(r) => return r,
+    };
+    let op = v.get("op").and_then(Value::as_str).unwrap_or("notes");
+    let notes = note_rows(text);
+    match op {
+        "note" => {
+            let id = v.get("id").and_then(Value::as_str).unwrap_or("");
+            let arg = format!("מזהה: \"{id}\"");
+            let found = notes
+                .iter()
+                .find(|n| n.has_body && n.deferred.is_none() && text[n.from..n.body_from].contains(&arg));
+            let Some(n) = found else {
+                return Reply::ok(json!({
+                    "span": { "from": 0, "to": 0, "anchor": 0, "title": "", "kind": "note", "gone": true }
+                }));
+            };
+            let words = crate::words::words(text, n.body_from, n.body_to)
+                .unwrap_or_default()
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            let count = words.chars().count();
+            let title = if count > 32 {
+                let cut: String = words.chars().take(31).collect();
+                format!("{}…", cut.trim_end())
+            } else {
+                words
+            };
+            Reply::ok(json!({
+                "span": {
+                    "from": byte_to_utf16(text, n.body_from),
+                    "to": byte_to_utf16(text, n.body_to),
+                    "anchor": byte_to_utf16(text, n.from),
+                    "title": title,
+                    "kind": "note",
+                }
+            }))
+        }
+        "notes" => {
+            let scope_v = v.get("scope").cloned().unwrap_or_else(|| json!({}));
+            let part = scope_v.get("part").and_then(Value::as_str).unwrap_or("notes");
+            let series: Option<Vec<String>> = scope_v
+                .get("series")
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(|s| s.as_str().map(str::to_owned)).collect());
+            let depth = match scope_v.get("depth") {
+                Some(Value::Number(n)) => match n.as_u64() {
+                    Some(d) => DepthScope::One(d as usize),
+                    None => DepthScope::All,
+                },
+                Some(Value::Array(a)) if a.len() >= 2 => DepthScope::Range(
+                    a[0].as_u64().unwrap_or(1) as usize,
+                    a[1].as_u64().unwrap_or(usize::MAX as u64) as usize,
+                ),
+                _ => DepthScope::All,
+            };
+            let under = scope_v.get("under").and_then(Value::as_str).unwrap_or("all");
+            let within = scope_v.get("within").and_then(Value::as_str);
+            let caret = v
+                .get("caret")
+                .and_then(Value::as_u64)
+                .and_then(|c| utf16_to_byte(text, c as usize));
+            let pinned = if under != "all" && under != "caret" {
+                let arg = format!("מזהה: \"{under}\"");
+                notes
+                    .iter()
+                    .position(|n| n.has_body && n.deferred.is_none() && text[n.from..n.body_from].contains(&arg))
+            } else {
+                None
+            };
+            let scope = ScopeReq {
+                part,
+                series,
+                depth,
+                under,
+                within,
+            };
+            Reply::ok(json!({
+                "span": json_span_text(text, &notes, &scope, caret, pinned),
+                "length": byte_to_utf16(text, text.len()),
+            }))
+        }
+        other => Reply::fail(format!("narrowing: unknown operation {other}")),
+    }
+}
+
+// ---------------------------------------------------------------- styles
+
+/// English argument names the style commands are written with, and their
+/// canonical Hebrew spelling — `styles.ts`'s `EN_ARGS`, reversed.
+const STYLE_ARGS: &[(&str, &str)] = &[
+    ("force", "כפה"), ("indent", "הזחה"), ("tight", "הידוק"), ("align", "יישור"),
+    ("numbering", "מספור"), ("start", "התחלה"), ("prefix", "קידומת"), ("suffix", "סיומת"),
+    ("dir", "כיוון"), ("step", "צעדים"), ("template_in_toc", "בתוכן_תבנית"),
+    ("inset", "מרווח"), ("marker", "סמן"), ("striped", "פסים"), ("colour", "צבע"),
+    ("header_fill", "צבע_כותרת"), ("rule", "קו"), ("underline", "קו_תחתון"),
+    ("strike", "קו_חוצה"), ("smallcaps", "רברבתי"), ("display", "תצוגה"),
+    ("size", "גודל"), ("style", "סגנון"), ("labels", "תוויות"), ("spacing", "רווח"),
+    ("heights", "גבהים"), ("streams", "זרמים"), ("layout", "פריסה"),
+    ("titles", "כותרות"), ("rule_between", "קו_בין"), ("weight", "משקל"),
+    ("shift", "הזזה"), ("quote", "ציטוט"), ("floats", "צף"), ("font", "גופן"),
+    ("space_before", "רווח_לפני"), ("space_after", "רווח_אחרי"),
+    ("tracking", "מרווח_אותיות"), ("max_indent", "הזחה_מרבית"),
+    ("body_indent", "הזחת_גוף"), ("number_spacing", "רווח_מספור"),
+    ("stripe", "צבע_פס"), ("brackets", "סוגריים"), ("exempt", "פטור"),
+    ("listed", "ברשימה"), ("tint", "גוון"), ("frame", "מסגרת"),
+    ("radius", "רדיוס"), ("width", "רוחב"), ("thickness", "עובי"), ("sort", "מיון"),
+];
+
+fn canonical_style_key(key: &str) -> String {
+    STYLE_ARGS
+        .iter()
+        .find(|(en, _)| *en == key)
+        .map_or_else(|| key.to_string(), |(_, he)| (*he).to_string())
+}
+
+fn style_args(text: &str, facts: &Facts, from: usize, to: usize) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for (a, b) in split_args(text, facts, from, to) {
+        let slice = &text[a..b];
+        let Some(colon) = top_level_colon(slice, facts, a) else { continue };
+        let key = text[a..colon].trim();
+        let val = text[colon + 1..b].trim();
+        out.push((canonical_style_key(key), val.to_string()));
+    }
+    out
+}
+
+fn top_level_colon(slice: &str, facts: &Facts, base: usize) -> Option<usize> {
+    let close: HashMap<usize, usize> = facts.closes.iter().copied().collect();
+    let mut i = 0usize;
+    let mut depth = 0usize;
+    let bytes = slice.as_bytes();
+    while i < bytes.len() {
+        let abs = base + i;
+        if let Some(&c) = close.get(&abs) {
+            if c >= base && c - base < bytes.len() {
+                i = c - base + 1;
+                continue;
+            }
+        }
+        match bytes[i] {
+            b'[' | b'(' | b'{' => depth += 1,
+            b']' | b')' | b'}' => depth = depth.saturating_sub(1),
+            b':' if depth == 0 => return Some(base + i),
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
+fn is_name_start_c(c: char) -> bool {
+    c.is_ascii_alphabetic() || ('\u{0590}'..='\u{05ff}').contains(&c) || c == '_'
+}
+
+fn is_name_ch(c: char) -> bool {
+    is_name_start_c(c) || c.is_ascii_digit()
+}
+
+fn name_start_before(s: &str, end: usize) -> usize {
+    let mut i = end;
+    while i > 0 {
+        let c = s[..i].chars().next_back().unwrap();
+        if !is_name_ch(c) {
+            break;
+        }
+        i -= c.len_utf8();
+    }
+    if i < end && s[i..].chars().next().is_some_and(is_name_start_c) {
+        i
+    } else {
+        end
+    }
+}
+
+fn name_end_s(s: &str, at: usize) -> usize {
+    let Some(c) = s[at..].chars().next() else { return at };
+    if !is_name_start_c(c) {
+        return at;
+    }
+    let mut e = at + c.len_utf8();
+    while e < s.len() {
+        let c = s[e..].chars().next().unwrap();
+        if !is_name_ch(c) {
+            break;
+        }
+        e += c.len_utf8();
+    }
+    e
+}
+
+/// The head of a custom-style definition on the line before an `עיצוב` call:
+/// `#let name(param) =`. Returns `(name, param, start of the line in `before`)`.
+fn style_head(before: &str) -> Option<(String, String, usize)> {
+    let mut i = before.len();
+    let skip = |i: &mut usize| {
+        while *i > 0 {
+            let c = before[..*i].chars().next_back().unwrap();
+            if c == ' ' || c == '\t' {
+                *i -= c.len_utf8();
+            } else {
+                break;
+            }
+        }
+    };
+    let take = |i: &mut usize, ch: char| -> bool {
+        skip(i);
+        if *i > 0 && before[..*i].ends_with(ch) {
+            *i -= ch.len_utf8();
+            true
+        } else {
+            false
+        }
+    };
+    if !take(&mut i, '=') || !take(&mut i, ')') {
+        return None;
+    }
+    skip(&mut i);
+    let param_from = name_start_before(before, i);
+    if param_from == i {
+        return None;
+    }
+    let param = before[param_from..i].to_string();
+    i = param_from;
+    if !take(&mut i, '(') {
+        return None;
+    }
+    skip(&mut i);
+    let name_from = name_start_before(before, i);
+    if name_from == i {
+        return None;
+    }
+    let name = before[name_from..i].to_string();
+    i = name_from;
+    skip(&mut i);
+    if i < 3 || &before[i - 3..i] != "let" {
+        return None;
+    }
+    i -= 3;
+    if i > 0 && before.as_bytes()[i - 1] == b'#' {
+        i -= 1;
+    }
+    skip(&mut i);
+    if i != 0 && before.as_bytes()[i - 1] != b'\n' {
+        return None;
+    }
+    Some((name, param, i))
+}
+
+/// `styles`: `{text, op, pos?, name?, taken?}` — the custom styles the document
+/// defines (`customs`), the paragraph style at a caret (`at`), or whether a
+/// name may be used for one (`name-error`).
+pub fn styles_request(input: &str) -> Reply {
+    let v = match request(input) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let text = match text_of(&v, "styles") {
+        Ok(t) => t,
+        Err(r) => return r,
+    };
+    let op = v.get("op").and_then(Value::as_str).unwrap_or("customs");
+    let facts = scan_pass(text, false);
+    let calls = calls(text, &facts);
+    // Every `#let name(param) = עיצוב(…)` in the document, in order.
+    let mut styles: Vec<Value> = Vec::new();
+    let mut ranged: Vec<(usize, usize, String)> = Vec::new();
+    for c in &calls {
+        if c.name != "עיצוב" && c.name != "styled" {
+            continue;
+        }
+        let Some((a, b)) = c.args else { continue };
+        let nl = text[..c.from].rfind('\n');
+        let start = nl.unwrap_or(0);
+        let head = style_head(&text[start..c.from]);
+        let Some((name, param, at)) = head else { continue };
+        let args = style_args(text, &facts, a, b);
+        let from = start + at;
+        let to = b + 1;
+        let lang = if c.name == "עיצוב" { "he" } else { "en" };
+        let arg_obj: serde_json::Map<String, Value> = args
+            .iter()
+            .map(|(k, val)| (k.clone(), Value::String(val.clone())))
+            .collect();
+        ranged.push((from, to, name.clone()));
+        styles.push(json!({
+            "name": name,
+            "param": param,
+            "from": byte_to_utf16(text, from),
+            "to": byte_to_utf16(text, to),
+            "args": arg_obj,
+            "lang": lang,
+        }));
+    }
+    match op {
+        "customs" => Reply::ok(json!({ "styles": styles })),
+        "at" => {
+            let pos = match pos_of(&v, text, "styles") {
+                Ok(p) => p,
+                Err(r) => return r,
+            };
+            let names: HashMap<&str, usize> = ranged
+                .iter()
+                .enumerate()
+                .map(|(i, (_, _, n))| (n.as_str(), i))
+                .collect();
+            let mut best: Option<(usize, usize)> = None;
+            for c in &calls {
+                let Some(&si) = names.get(c.name.as_str()) else { continue };
+                if !c.hash || pos < c.from || pos > c.to {
+                    continue;
+                }
+                // Innermost call wins; the definition itself does not count.
+                if ranged[si].0 <= pos && pos <= ranged[si].1 {
+                    continue;
+                }
+                if best.is_none_or(|(d, _)| c_depths(&calls, c) >= d) {
+                    best = Some((c_depths(&calls, c), si));
+                }
+            }
+            let found = best.map_or(Value::Null, |(_, si)| styles[si].clone());
+            Reply::ok(json!({ "style": found }))
+        }
+        "name-error" => {
+            let name = v.get("name").and_then(Value::as_str).unwrap_or("");
+            let taken: Vec<&str> = v
+                .get("taken")
+                .and_then(Value::as_array)
+                .map(|a| a.iter().filter_map(Value::as_str).collect())
+                .unwrap_or_default();
+            let n = name.trim();
+            let error = if n.is_empty() {
+                Some("styleNameEmpty")
+            } else if !n.chars().next().is_some_and(is_name_start_c) || name_end_s(n, 0) != n.len() {
+                Some("styleNameBad")
+            } else if taken.contains(&n) {
+                Some("styleNameTaken")
+            } else {
+                None
+            };
+            Reply::ok(json!({ "error": error }))
+        }
+        other => Reply::fail(format!("styles: unknown operation {other}")),
+    }
+}
+
+/// A call's depth among the other calls, by counting enclosing ranges.
+fn c_depths(calls: &[Call], c: &Call) -> usize {
+    calls
+        .iter()
+        .filter(|o| !(o.from == c.from && o.to == c.to) && o.from <= c.from && c.to <= o.to)
+        .count()
 }
 
 // ---------------------------------------------------------------- tests
@@ -1740,7 +2310,7 @@ mod tests {
         req["op"] = json!("anchor");
         req["pos"] = json!(5);
         let answer = value(deferred_request(&req.to_string()));
-        let body_start = text.find("הערה]").unwrap() + 0;
+        let body_start = text.find("הערה]").unwrap();
         // bodyFrom is just inside the body's `[`.
         let body_open = text.find('[').unwrap() + 1;
         assert!(body_start >= body_open);
@@ -1801,6 +2371,50 @@ mod tests {
         let req = json!({"text": text, "pos": 18, "op": "level-under"});
         let answer = value(heading_edit_request(&req.to_string()));
         assert_eq!(answer["level"], 3);
+    }
+
+    #[test]
+    fn narrowing_returns_the_pieces_a_notes_scope_takes() {
+        let text = "לפני #הערה[ראשונה] ואחר #הערה[שנייה]";
+        let req = json!({"text": text, "scope": {"part": "notes"}});
+        let answer = value(narrowing_request(&req.to_string()));
+        let pieces = answer["span"]["pieces"].as_array().unwrap();
+        assert_eq!(pieces.len(), 2);
+        assert!(pieces[0]["label"].as_str().unwrap().ends_with(" 1"));
+        assert!(pieces[1]["label"].as_str().unwrap().ends_with(" 2"));
+        let caret16: usize = text[..text.find("ראשונה").unwrap() + 2].chars().map(char::len_utf16).sum();
+        let req = json!({"text": text, "scope": {"part": "notes", "under": "caret"}, "caret": caret16});
+        let answer = value(narrowing_request(&req.to_string()));
+        // `under: caret` takes the notes hanging off the caret's note; this one
+        // holds none, so the list is empty rather than holding the note itself.
+        assert_eq!(answer["span"]["pieces"].as_array().unwrap().len(), 0);
+        let nested = "x #הערה[א #הערה[ב]]";
+        let pos = nested.find("א").unwrap();
+        let pos16: usize = nested[..pos].chars().map(char::len_utf16).sum();
+        let req = json!({"text": nested, "scope": {"part": "notes", "under": "caret"}, "caret": pos16});
+        let answer = value(narrowing_request(&req.to_string()));
+        assert_eq!(answer["span"]["pieces"].as_array().unwrap().len(), 1);
+        let req = json!({"text": text, "op": "note", "id": "n1"});
+        let answer = value(narrowing_request(&req.to_string()));
+        assert_eq!(answer["span"]["gone"], true);
+    }
+
+    #[test]
+    fn styles_read_the_custom_styles_and_the_one_at_a_caret() {
+        let text = "#let דבר(תוכן) = עיצוב(גודל: 12pt, נטוי: true)\n\n#דבר[שלום]\n";
+        let answer = value(styles_request(&json!({"text": text}).to_string()));
+        let styles = answer["styles"].as_array().unwrap();
+        assert_eq!(styles.len(), 1);
+        assert_eq!(styles[0]["name"], "דבר");
+        assert_eq!(styles[0]["param"], "תוכן");
+        assert_eq!(styles[0]["args"]["גודל"], "12pt");
+        let pos16: usize = text[..text.find("שלום").unwrap()].chars().map(char::len_utf16).sum();
+        let req = json!({"text": text, "op": "at", "pos": pos16});
+        let answer = value(styles_request(&req.to_string()));
+        assert_eq!(answer["style"]["name"], "דבר");
+        let req = json!({"text": text, "op": "name-error", "name": "דבר", "taken": ["דבר"]});
+        let answer = value(styles_request(&req.to_string()));
+        assert_eq!(answer["error"], "styleNameTaken");
     }
 
     #[test]

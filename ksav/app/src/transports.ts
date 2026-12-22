@@ -59,6 +59,9 @@ import type {
   ValidityAnswer,
   BracketsAnswer,
   HeadingEditAnswer,
+  NarrowingAnswer,
+  StylesAnswer,
+  FormatAnswer,
   InboxList,
   Sources,
   SpellResult,
@@ -388,6 +391,18 @@ abstract class ServiceClient {
 
   async headingEdit(text: string, pos: number, op: "promote" | "demote" | "level-under" = "level-under"): Promise<HeadingEditAnswer> {
     return this.ask<HeadingEditAnswer>("headingedit", { text, pos, op });
+  }
+
+  async narrowing(text: string, op: "notes" | "note" = "notes", args: Record<string, unknown> = {}): Promise<NarrowingAnswer> {
+    return this.ask<NarrowingAnswer>("narrowing", { text, op, ...args });
+  }
+
+  async styles(text: string, op: "customs" | "at" | "name-error" = "customs", args: Record<string, unknown> = {}): Promise<StylesAnswer> {
+    return this.ask<StylesAnswer>("styles", { text, op, ...args });
+  }
+
+  async format(text: string, from: string, to: string, opts: { markup?: boolean } = {}): Promise<FormatAnswer> {
+    return this.ask<FormatAnswer>("format", { text, from, to, ...opts });
   }
 
   async notes(req: NotesRequest): Promise<NotesAnswer> {

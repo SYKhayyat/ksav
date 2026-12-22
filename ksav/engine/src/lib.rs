@@ -116,6 +116,8 @@ pub mod knobs;
 pub mod noteindex;
 /// The document questions the view used to answer (#442, #444).
 pub mod docmodel;
+pub(crate) mod docnodes;
+pub mod docformat;
 /// What the engine embeds and the notice each embedding owes — one table, tied
 /// to the `include_bytes!` lines below and to `THIRD-PARTY-NOTICES.md`.
 pub mod notemarks;

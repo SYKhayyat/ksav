@@ -9910,7 +9910,12 @@
   // box. So the frame is drawn from everything else.
   let framing = (:)
   for (k, v) in c { if k != "רוחב" { framing.insert(k, v) } }
-  if _as_string(נתיב).trim() == "" {
+  // A `path("logo.png")` the writer resolved at their own call site is not a
+  // string — and must not be read as one, because the empty check below would
+  // turn it into `str(path)` and the picture would be replaced by the
+  // placeholder. A path is an argument, not a blank.
+  let blank = if type(נתיב) == path { false } else { _as_string(נתיב).trim() == "" }
+  if blank {
     box(
       width: if wide == auto { 60% } else { wide },
       height: 4em,

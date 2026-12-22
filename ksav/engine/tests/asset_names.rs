@@ -11,8 +11,8 @@
 //!
 //! **The shadowing is closed, by resolver order.** `main_source` does
 //! `#import "ksav.typ"`, and the chain is
-//! `with_static_source_file_resolver([prelude_source()])` **then**
-//! `with_static_file_resolver(files)`, so the prelude is consulted first. A
+//! `PreludePackage` and `with_static_source_file_resolver([prelude_file_source()])
+//! **then** `DocumentFiles`, so the prelude is consulted first. A
 //! document carrying an asset called `ksav.typ` gets its asset shadowed: the
 //! attacker's `#let`s never bind and their command is reported as unknown. That
 //! is a confusing no-op, not a compromise — and `ksav.TYP` is inert too, because

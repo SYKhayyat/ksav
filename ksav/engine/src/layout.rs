@@ -175,12 +175,12 @@ pub(crate) fn engine_for(
     // So the two gates answer two different questions and neither substitutes for
     // the other: the reader's gate is what lets a *writer* be told their file was
     // refused, and this one is what makes the panic unreachable at all.
-    let files: Vec<(&str, &[u8])> = assets
-        .files
-        .iter()
-        .filter(|a| assets::diagnose_name(&a.name).is_none())
-        .map(|a| (a.name.as_str(), a.bytes.as_slice()))
-        .collect();
+    // The document's own files, served at the project root **and** under the
+    // `@ksav/he` package root: a relative path a writer types inside a prelude
+    // command resolves against the prelude's own directory now that the prelude
+    // is a package (#306), and that directory is not the writer's. See
+    // [`assets::DocumentFiles`].
+    let files = assets::DocumentFiles::new(&assets.files);
     // A font is not resolved by name — it is handed to the shaper as bytes — so
     // the gate does not apply to one, and `..` in a font's name is not a panic.
     let mut builder = TypstEngine::builder()
@@ -196,7 +196,7 @@ pub(crate) fn engine_for(
         // second so the package is what an injected import resolves against and
         // the file is what a document that names it by hand resolves against.
         .with_static_source_file_resolver([prelude_file_source().clone()])
-        .with_static_file_resolver(files);
+        .add_file_resolver(files);
     // Bundled packages, off disk. Last in the chain, so nothing a document
     // carries with it can be shadowed by one. A `@local` root, if the shell set
     // one at startup, is a second resolver after it — see `package_resolvers`,

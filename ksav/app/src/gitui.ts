@@ -68,7 +68,7 @@ let gitRemotes: api.GitRemote[] = [];
 
 /** Where version control stands for the document that is open now. */
 function gitStanding(): git.Standing {
-  return git.standing(runtime.currentBinding, runtime.backend?.kind ?? "");
+  return git.standing(runtime.currentBinding, runtime.backend?.hasMachine ?? false);
 }
 
 /**

@@ -495,7 +495,7 @@ export async function copyShareLink(forReview: boolean) {
   // mode this whole feature was written to avoid (see `share.TOO_LONG`), and a
   // link to a dead host does not even nearly work.
   const hosted = __PUBLIC_BASE__;
-  const local = runtime.backend?.kind === "desktop" || location.protocol === "file:";
+  const local = !!runtime.backend?.isDesktop || location.protocol === "file:";
   if (local && !hosted) {
     setStatus(t("shareNoHost"), "err");
     return;

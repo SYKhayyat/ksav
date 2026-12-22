@@ -120,7 +120,7 @@ export async function offerRecovery() {
  * be advice about a thing they do not have.
  */
 export async function maybeCheckForUpdate() {
-  if (runtime.backend?.kind !== "desktop") return;
+  if (!runtime.backend?.isDesktop) return;
   if (settings.checkUpdates === false) return;
   if (!update.dueForCheck()) return;
   update.markChecked();
@@ -154,7 +154,6 @@ export async function maybeCheckForUpdate() {
  */
 export function registerServiceWorker() {
   if (!("serviceWorker" in navigator)) return;
-  if (runtime.backend?.kind === "desktop") return;
   if (!import.meta.env.PROD) return;
   // …and **only the wasm build**, which is the one that can actually run
   // offline.

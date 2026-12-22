@@ -47,18 +47,18 @@ const file = (path, staged, worktree, kind = "ordinary", from) => ({
 export async function run() {
   // ------------------------------------------ the three ways it is unavailable
 
-  check("a desktop document with a path is ready", standing(DESKTOP, "tauri"), {
+  check("a desktop document with a path is ready", standing(DESKTOP, true), {
     kind: "ready",
     path: "C:/seforim/ברכות.ksav",
   });
-  check("a browser build cannot ask at all", standing(DESKTOP, "wasm").kind, "no-build");
-  check("a document that was never saved has no folder", standing(null, "tauri").kind, "no-file");
+  check("a browser build cannot ask at all", standing(DESKTOP, false).kind, "no-build");
+  check("a document that was never saved has no folder", standing(null, true).kind, "no-file");
   // The File System Access tier: a *real* file the writer picked, and no path
   // anywhere to hand git. Distinct from having no file, and the answer to the
   // reader is a different one.
-  check("a handle is a file with no path", standing(HANDLE, "server").kind, "no-path");
-  check("…and so is the download tier", standing(DOWNLOAD, "server").kind, "no-path");
-  check("a tauri binding with no path is not ready", standing({ kind: "tauri", name: "x" }, "tauri").kind, "no-path");
+  check("a handle is a file with no path", standing(HANDLE, true).kind, "no-path");
+  check("…and so is the download tier", standing(DOWNLOAD, true).kind, "no-path");
+  check("a tauri binding with no path is not ready", standing({ kind: "tauri", name: "x" }, true).kind, "no-path");
 
   // Each reason has its own sentence. This is the assertion that would fail if
   // somebody folded three states into one: three keys, three strings, no
@@ -243,7 +243,7 @@ export async function run() {
   const ids = (f) => (f.kind === "repo" ? f.sections.map((s) => s.id) : f.kind);
 
   {
-    check("no file, no drawer", git.face(standing(null, "tauri"), null, [], [], []).kind, "unavailable");
+    check("no file, no drawer", git.face(standing(null, true), null, [], [], []).kind, "unavailable");
     check("nothing asked yet is not clean", ids(git.face(READY, null, [], [], [])), "asking");
     check(
       "no git on the machine",

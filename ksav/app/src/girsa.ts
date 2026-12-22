@@ -592,7 +592,7 @@ function pollInbox(): void {
  * packet that arrived during startup, before the page could hear anything.
  */
 export function installGirsaArrivals(): void {
-  if (runtime.backend?.kind !== "desktop") {
+  if (!runtime.backend?.isDesktop) {
     pollInbox();
     return;
   }

@@ -33,7 +33,15 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const source = () => readFileSync(join(HERE, "../src/girsa.ts"), "utf8");
 
 /** A backend that has no loopback to Girsa, whatever else it can do. */
-const noGirsa = { kind: "wasm", async scan(text) { return scanner(text); }, async compile() { return null; } };
+const noGirsa = {
+  kind: "wasm",
+  hasSources: false,
+  background: true,
+  hasMachine: false,
+  isDesktop: false,
+  async scan(text) { return scanner(text); },
+  async compile() { return null; },
+};
 const scanner = (text) => ({ nodes: [], roots: [], comments: [], recoveryComments: [], delims: [], raw: [], strings: [], contentGroups: [], byStart: new Map(), text });
 
 export async function run() {
@@ -87,7 +95,11 @@ export async function run() {
     // beside Ksav" — it is running. The transport's own words go through
     // `troubleSaid`, so the sentence is neither the needs-app one nor empty.
     const unreachable = {
-      kind: "http",
+      kind: "server",
+      hasSources: true,
+      background: false,
+      hasMachine: true,
+      isDesktop: false,
       inbox: async () => [],
       async linkify() {
         // **The code, not the sentence.** Girsa's English `Display` is not API —

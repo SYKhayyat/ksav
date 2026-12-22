@@ -25,7 +25,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -916,12 +916,11 @@ fn call(
 /// without a bound every text ever opened stays until the process exits (#296).
 const MAX_OPEN: usize = 64;
 
-/// One held document: when it was last asked about, the generation an answer
-/// is based on, and the document itself while it is not being answered.
+/// One held document: when it was last asked about, and the document behind
+/// its own lock, so requests for it queue on one another and not on the table.
 struct Held {
     used: u64,
-    generation: u64,
-    doc: Option<Doc>,
+    doc: Arc<Mutex<Doc>>,
 }
 
 /// The open documents, each with when it was last asked about.
@@ -933,12 +932,12 @@ struct Open {
 
 impl Open {
     #[cfg(test)]
-    fn get_mut(&mut self, name: &str) -> Option<&mut Doc> {
+    fn get_mut(&mut self, name: &str) -> Option<Arc<Mutex<Doc>>> {
         self.clock += 1;
         let now = self.clock;
-        self.docs.get_mut(name).and_then(|held| {
+        self.docs.get_mut(name).map(|held| {
             held.used = now;
-            held.doc.as_mut()
+            Arc::clone(&held.doc)
         })
     }
 
@@ -950,21 +949,18 @@ impl Open {
             let oldest = self
                 .docs
                 .iter()
-                .filter(|(_, held)| held.doc.is_some())
                 .min_by_key(|(_, held)| held.used)
                 .map(|(name, _)| name.clone());
             if let Some(oldest) = oldest {
                 self.docs.remove(&oldest);
             }
         }
-        let generation = self.docs.get(&name).map_or(1, |held| held.generation + 1);
         self.clock += 1;
         self.docs.insert(
             name,
             Held {
                 used: self.clock,
-                generation,
-                doc: Some(doc),
+                doc: Arc::new(Mutex::new(doc)),
             },
         );
     }
@@ -973,45 +969,21 @@ impl Open {
         self.docs.remove(name);
     }
 
-    /// The rules an open document is read by, for a re-open that sends none.
-    fn rules_of(&self, name: &str) -> Rules {
-        self.docs
-            .get(name)
-            .and_then(|held| held.doc.as_ref())
-            .map(|doc| doc.rules.clone())
-            .unwrap_or_else(Rules::app)
-    }
-
-    /// Take the document out to answer it outside the lock. Its place in the
-    /// table stays, with no document in it, so a concurrent request for the
-    /// same name is refused rather than answered on a document in flight.
-    fn take(&mut self, name: &str) -> Result<(Doc, u64), String> {
+    /// The document held under `name`, if any, marked as just asked about.
+    /// The table lock is dropped before the document's is taken.
+    fn get(&mut self, name: &str) -> Result<Arc<Mutex<Doc>>, String> {
         let held = self
             .docs
             .get_mut(name)
             .ok_or_else(|| format!("notes: no document is open as {name:?}"))?;
-        let doc = held
-            .doc
-            .take()
-            .ok_or_else(|| format!("notes: the document {name:?} is already being answered"))?;
         self.clock += 1;
         held.used = self.clock;
-        Ok((doc, held.generation))
+        Ok(Arc::clone(&held.doc))
     }
 
-    /// Put an answered document back, unless it was replaced or closed while it
-    /// was out (another generation), or another answer is already in place.
-    fn put(&mut self, name: String, doc: Doc, generation: u64) -> bool {
-        let Some(held) = self.docs.get_mut(&name) else {
-            return false;
-        };
-        if held.generation != generation || held.doc.is_some() {
-            return false;
-        }
-        self.clock += 1;
-        held.used = self.clock;
-        held.doc = Some(doc);
-        true
+    /// The document held under `name`, without touching its place in the LRU.
+    fn doc(&self, name: &str) -> Option<Arc<Mutex<Doc>>> {
+        self.docs.get(name).map(|held| Arc::clone(&held.doc))
     }
 }
 
@@ -1044,9 +1016,12 @@ struct Request {
 /// whole note list and the text's `length`, which a caller compares with its
 /// own to know it is in step.
 ///
-/// The document is taken out of the table while its answer is worked out: the
-/// table is one lock for every window's documents, and the walk is the work
-/// (#320). Putting it back requires that nothing replaced it in the meantime.
+/// The table is one lock for every window's documents, so it is held only to
+/// look a document up or put one in, and the document itself is behind its own
+/// lock: the walk is the work (#320). Two requests for one document wait for
+/// each other on that document's lock; two documents never wait for each
+/// other. A request whose document is closed or re-opened meanwhile answers
+/// from the copy it holds.
 pub fn notes_request(input_json: &str) -> Reply {
     let request: Request = match serde_json::from_str(input_json) {
         Ok(r) => r,
@@ -1058,15 +1033,18 @@ pub fn notes_request(input_json: &str) -> Reply {
         return Reply::Answer(json!({}));
     }
     if let Some(text) = request.text {
-        let rules = {
+        let held = {
             let mut docs = DOCS.lock().unwrap_or_else(|e| e.into_inner());
-            let docs = docs.get_or_insert_with(Open::default);
-            match request.rules {
-                Some(rules) => rules,
-                None => docs.rules_of(&request.doc),
-            }
+            docs.get_or_insert_with(Open::default).doc(&request.doc)
         };
-        // The parse and the walk, with the table unlocked.
+        let rules = match request.rules {
+            Some(rules) => rules,
+            None => match held {
+                Some(doc) => doc.lock().unwrap_or_else(|e| e.into_inner()).rules.clone(),
+                None => Rules::app(),
+            },
+        };
+        // The parse and the walk, with every lock dropped.
         let mut doc = Doc::new(&text, rules);
         let answer = doc.answer(None);
         let mut docs = DOCS.lock().unwrap_or_else(|e| e.into_inner());
@@ -1074,48 +1052,27 @@ pub fn notes_request(input_json: &str) -> Reply {
             .insert(request.doc, doc);
         return Reply::Answer(answer);
     }
-    let (mut doc, generation) = {
+    let doc = {
         let mut docs = DOCS.lock().unwrap_or_else(|e| e.into_inner());
         let docs = docs.get_or_insert_with(Open::default);
-        match docs.take(&request.doc) {
-            Ok(pair) => pair,
+        match docs.get(&request.doc) {
+            Ok(doc) => doc,
             Err(why) => return Reply::Refused(why),
         }
     };
+    // This document's own lock, so a second request for it waits its turn.
+    let mut doc = doc.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(rules) = request.rules {
         doc.set_rules(rules);
     }
-    let mut refused = None;
     let reparsed = match request.edit {
         Some(e) => match doc.edit(e.from, e.to, &e.insert) {
             Ok(r) => Some(r),
-            Err(why) => {
-                refused = Some(format!("notes: {why}"));
-                None
-            }
+            Err(why) => return Reply::Refused(format!("notes: {why}")),
         },
         None => None,
     };
-    let answer = if refused.is_none() {
-        Some(doc.answer(reparsed))
-    } else {
-        None
-    };
-    let stored = {
-        let mut docs = DOCS.lock().unwrap_or_else(|e| e.into_inner());
-        let docs = docs.get_or_insert_with(Open::default);
-        docs.put(request.doc.clone(), doc, generation)
-    };
-    if let Some(why) = refused {
-        return Reply::Refused(why);
-    }
-    if !stored {
-        return Reply::Refused(format!(
-            "notes: the document {:?} changed while it was being answered",
-            request.doc
-        ));
-    }
-    Reply::Answer(answer.expect("an answer was computed"))
+    Reply::Answer(doc.answer(reparsed))
 }
 
 #[cfg(test)]
@@ -1283,6 +1240,42 @@ mod tests {
         assert_eq!(a["notes"][0]["from"], 0);
         assert_eq!(a["length"], 8);
         notes_request(&json!({ "doc": "t", "close": true }).to_string());
+    }
+
+    #[test]
+    fn two_threads_editing_one_document_are_both_answered() {
+        let open = json!({ "doc": "concurrent", "text": "א#הערה[ב] ג" });
+        let Reply::Answer(before) = notes_request(&open.to_string()) else {
+            panic!("opening the document was refused")
+        };
+        let at = before["length"].as_u64().unwrap() as usize;
+        let barrier = Arc::new(std::sync::Barrier::new(2));
+        let handles: Vec<_> = ["#הערה[ד]", "#הערה[ה]"]
+            .into_iter()
+            .map(|insert| {
+                let barrier = Arc::clone(&barrier);
+                std::thread::spawn(move || {
+                    let edit = json!({ "doc": "concurrent", "edit": {
+                        "from": at, "to": at, "insert": insert } });
+                    barrier.wait();
+                    notes_request(&edit.to_string())
+                })
+            })
+            .collect();
+        for handle in handles {
+            match handle.join().expect("thread") {
+                Reply::Answer(_) => {}
+                Reply::Refused(why) => panic!("a concurrent edit was refused: {why}"),
+            }
+        }
+        let Reply::Answer(after) =
+            notes_request(&json!({ "doc": "concurrent" }).to_string())
+        else {
+            panic!("reading the document was refused")
+        };
+        // Both edits landed: each `#הערה[ד]` is 8 UTF-16 units.
+        assert_eq!(after["length"], before["length"].as_u64().unwrap() + 16);
+        notes_request(&json!({ "doc": "concurrent", "close": true }).to_string());
     }
 
     #[test]

@@ -19,6 +19,7 @@ import { t, tf } from "./i18n";
 import { whoHolds } from "./bindings";
 import { keybindings } from "./keyhint";
 import { settings, saveSettings, docConfig, type Field, type PageSetup } from "./settings";
+import type { ValueOf } from "./settings";
 import { SPEED_MIN, SPEED_MAX, SPEED_STEP } from "./scrollpolicy";
 import type { Settings } from "./settings";
 import { hasKey } from "./i18n";
@@ -56,10 +57,7 @@ import { texPanel } from "./texpanel";
 // palette's, the help's and the rows' wirings do — so the view declares with
 // what it answers for and nothing else.
 
-type ValueOf<T> = T extends keyof typeof settings ? (typeof settings)[T]
-  : never;
-
-export interface SettingsWiring {
+export interface DrawerWiring {
   /** Every action the shortcuts table lists and the keys drawer names. */
   runList(): { id: string }[];
   /** Read a keyboard event into the key string the table stores. */
@@ -90,7 +88,7 @@ export interface SettingsWiring {
   write<K extends Field>(key: K, value: ValueOf<K>): void;
 }
 
-const W = makeWiring<SettingsWiring>("wireSettings");
+const W = makeWiring<DrawerWiring>("wireSettings");
 export const wireSettings = W.wire;
 export const settingsWiring = W.get;
 

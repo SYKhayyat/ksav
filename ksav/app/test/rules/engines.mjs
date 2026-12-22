@@ -796,7 +796,13 @@ function pageLines(runs) {
   const lines = [];
   for (const r of sorted) {
     const line = lines[lines.length - 1];
-    if (line && line.y - r.y < Math.max(r.size, line.size) * 0.5) {
+    // A note's superscript marker is a smaller run set ~4 pt ABOVE its entry's
+    // body. When the note block starts just under the last body line, the body
+    // line is closer than the entry's own baseline; without this test the
+    // marker was taken for part of the body line and the entry looked unmarked
+    // (#370). A smaller run below a line's top belongs to the line under it.
+    const superscript = r.size < line?.size * 0.9 && r.y < line?.y - 1;
+    if (line && !superscript && line.y - r.y < Math.max(r.size, line.size) * 0.5) {
       line.runs.push(r);
       line.size = Math.max(line.size, r.size);
     } else lines.push({ y: r.y, size: r.size, runs: [r] });

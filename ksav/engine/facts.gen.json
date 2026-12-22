@@ -3096,6 +3096,55 @@
       "reach": "all"
     },
     {
+      "name": "direction",
+      "method": "post",
+      "path": "/direction",
+      "cost": "work",
+      "reach": "all"
+    },
+    {
+      "name": "outline",
+      "method": "post",
+      "path": "/outline",
+      "cost": "work",
+      "reach": "all"
+    },
+    {
+      "name": "marks",
+      "method": "post",
+      "path": "/marks",
+      "cost": "work",
+      "reach": "all"
+    },
+    {
+      "name": "numbering",
+      "method": "post",
+      "path": "/numbering",
+      "cost": "work",
+      "reach": "all"
+    },
+    {
+      "name": "deferred",
+      "method": "post",
+      "path": "/deferred",
+      "cost": "work",
+      "reach": "all"
+    },
+    {
+      "name": "tags",
+      "method": "post",
+      "path": "/tags",
+      "cost": "work",
+      "reach": "all"
+    },
+    {
+      "name": "validity",
+      "method": "post",
+      "path": "/validity",
+      "cost": "work",
+      "reach": "all"
+    },
+    {
       "name": "notes",
       "method": "post",
       "path": "/notes",

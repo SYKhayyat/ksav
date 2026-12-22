@@ -51,6 +51,12 @@ import type {
   RefreshResult,
   Refusable,
   ScanResult,
+  OutlineRow,
+  MarkSpan,
+  NumberedSpan,
+  DeferredAnswer,
+  TagAnswer,
+  ValidityAnswer,
   InboxList,
   Sources,
   SpellResult,
@@ -332,6 +338,38 @@ abstract class ServiceClient {
     if (from !== undefined) request.from = from;
     if (to !== undefined) request.to = to;
     return (await this.ask<{ words: string }>("words", request, opts)).words ?? "";
+  }
+
+  async direction(text: string): Promise<"rtl" | "ltr"> {
+    const out = await this.ask<{ dir?: string }>("direction", { text });
+    return out.dir === "ltr" ? "ltr" : "rtl";
+  }
+
+  async outline(text: string): Promise<OutlineRow[]> {
+    return (await this.ask<{ rows?: OutlineRow[] }>("outline", { text })).rows ?? [];
+  }
+
+  async marks(text: string): Promise<MarkSpan[]> {
+    return (await this.ask<{ marks?: MarkSpan[] }>("marks", { text })).marks ?? [];
+  }
+
+  async numbering(text: string): Promise<NumberedSpan[]> {
+    return (await this.ask<{ sequence?: NumberedSpan[] }>("numbering", { text })).sequence ?? [];
+  }
+
+  async deferred(text: string, op: "scan" | "jump" | "anchor" | "body", pos?: number, name?: string): Promise<DeferredAnswer> {
+    const body: Record<string, unknown> = { text, op };
+    if (pos !== undefined) body.pos = pos;
+    if (name !== undefined) body.name = name;
+    return this.ask<DeferredAnswer>("deferred", body);
+  }
+
+  async tags(text: string, pos: number, op: "at-opener" | "containing" = "containing"): Promise<TagAnswer> {
+    return this.ask<TagAnswer>("tags", { text, pos, op });
+  }
+
+  async validity(setup: Record<string, unknown>): Promise<ValidityAnswer> {
+    return this.ask<ValidityAnswer>("validity", { setup });
   }
 
   async notes(req: NotesRequest): Promise<NotesAnswer> {

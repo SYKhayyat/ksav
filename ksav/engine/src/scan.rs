@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use serde_json::{json, Value};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Context {
+pub(crate) enum Context {
     Content,
     Code,
 }
@@ -17,30 +17,30 @@ enum Context {
 pub(crate) struct Range {
     pub(crate) from: usize,
     pub(crate) to: usize,
-    unterminated: bool,
+    pub(crate) unterminated: bool,
 }
 
-struct Delimiter {
-    pos: usize,
-    ch: u8,
-    opener: bool,
-    name: String,
-    structural: bool,
+pub(crate) struct Delimiter {
+    pub(crate) pos: usize,
+    pub(crate) ch: u8,
+    pub(crate) opener: bool,
+    pub(crate) name: String,
+    pub(crate) structural: bool,
 }
 
 pub(crate) struct Head {
     pub(crate) from: usize,
-    name_from: usize,
+    pub(crate) name_from: usize,
     pub(crate) name_to: usize,
-    hash: bool,
+    pub(crate) hash: bool,
     ctx: Context,
 }
 
-struct Frame {
-    open: usize,
-    close: usize,
-    ctx: Context,
-    name: String,
+pub(crate) struct Frame {
+    pub(crate) open: usize,
+    pub(crate) close: usize,
+    pub(crate) ctx: Context,
+    pub(crate) name: String,
 }
 
 #[derive(Clone, Copy)]
@@ -54,13 +54,13 @@ struct Open {
 
 pub(crate) struct Facts {
     pub(crate) comments: Vec<Range>,
-    raws: Vec<Range>,
-    strings: Vec<Range>,
+    pub(crate) raws: Vec<Range>,
+    pub(crate) strings: Vec<Range>,
     pub(crate) content_groups: Vec<Range>,
     pub(crate) closes: Vec<(usize, usize)>,
     pub(crate) heads: Vec<Head>,
-    frames: Vec<Frame>,
-    delims: Vec<Delimiter>,
+    pub(crate) frames: Vec<Frame>,
+    pub(crate) delims: Vec<Delimiter>,
     pub(crate) needs_recovery: bool,
 }
 

@@ -1012,6 +1012,48 @@ export interface TexStatus {
 
 export type TexAction = "status" | "install" | "cancel" | "remove";
 
+export interface OutlineRow {
+  level: number;
+  title: string;
+  from: number;
+  section: boolean;
+}
+
+export interface MarkSpan {
+  cls: string;
+  command: string;
+  from: number;
+  to: number;
+  text: string;
+}
+
+export interface NumberedSpan {
+  name: string;
+  from: number;
+  to: number;
+  written: string;
+  wanted: string;
+}
+
+export interface DeferredAnswer {
+  refs?: unknown[];
+  defs?: unknown[];
+  region?: unknown;
+  jump?: unknown;
+  anchor?: number | null;
+  body?: string | null;
+}
+
+export interface TagAnswer {
+  tag: unknown;
+}
+
+export interface ValidityAnswer {
+  valid: boolean;
+  refusals: { key: string; asked: number; used: number }[];
+  spec_refusals: { key: string; asked: string; used: string }[];
+}
+
 export interface Backend {
   /** For the engine badge only; behaviour asks the capability flags below. */
   readonly kind: "server" | "wasm" | "desktop";
@@ -1083,6 +1125,25 @@ export interface Backend {
   scan(text: string, opts?: { signal?: AbortSignal }): Promise<ScanResult>;
   /** The words a range prints, with the markup taken out (#373). */
   words(text: string, from?: number, to?: number, opts?: { signal?: AbortSignal }): Promise<string>;
+  /** Which way the prose runs (#442). */
+  direction(text: string): Promise<"rtl" | "ltr">;
+  /** Where the headings are, in order (#442). */
+  outline(text: string): Promise<OutlineRow[]>;
+  /** Which ranges are the document's collected marks (#442). */
+  marks(text: string): Promise<MarkSpan[]>;
+  /** How the numbered series count (#442). */
+  numbering(text: string): Promise<NumberedSpan[]>;
+  /** Where a deferred note's other half is (#442). */
+  deferred(
+    text: string,
+    op: "scan" | "jump" | "anchor" | "body",
+    pos?: number,
+    name?: string,
+  ): Promise<DeferredAnswer>;
+  /** Which tag the caret is on or inside (#442). */
+  tags(text: string, pos: number, op?: "at-opener" | "containing"): Promise<TagAnswer>;
+  /** Whether a page setup is acceptable, and what was refused (#442). */
+  validity(setup: Record<string, unknown>): Promise<ValidityAnswer>;
   /** The engine's note index for an open document, kept edit by edit (#238). */
   notes(req: NotesRequest): Promise<NotesAnswer>;
   /** Check text against both lexicons plus the writer's own words. */

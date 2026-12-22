@@ -1201,6 +1201,13 @@ registry**, `engine/src/services.rs`, and none of them keeps a list of its own:
 | `docfile` | `POST /docfile` | `{op: "read", text}` → `{wrapped, body, raw?, customCommands?, config?, assets?, preambleNames?, preambleLines?}`; `{op: "write", original, body}` → `{text}`. The engine's reader and writer for the `.ksav` container, so a client does not keep a copy of the format |
 | `notes` | `POST /notes` | `{doc, text?, rules?, edit?: {from, to, insert}, close?}` → `{length, notes[], reparsed?}`: the notes in a document the engine keeps open, edit by edit, read off Typst's syntax tree, with JavaScript UTF-16 offsets; without `rules` it reads by the app's own (#238) |
 | `words` | `POST /words` | `{text, from?, to?}` → `{words}`: the words the range prints, with the markup taken out — one space per comment, call, argument list and content-group bracket, whitespace collapsed, native heading markers gone; the range is UTF-16 and the whole text when absent (#373) |
+| `direction` | `POST /direction` | `{text}` → `{dir}`: `rtl` when the writer's own letters are mostly Hebrew, `ltr` otherwise, ignoring ksav's own command names (#442) |
+| `outline` | `POST /outline` | `{text}` → `{rows: [{level, title, from, section}]}`: the headings that open a line, in order (#442) |
+| `marks` | `POST /marks` | `{text}` → `{marks: [{cls, command, from, to, text}]}`: the collected mark classes and each mark's own words (#442) |
+| `numbering` | `POST /numbering` | `{text}` → `{sequence: [{name, from, to, written, wanted}]}`: how the siman and seif series count, with restarts and `#המשך_מספור` (#442) |
+| `deferred` | `POST /deferred` | `{text, op, pos?, name?}` → the deferred note's marker and body halves: `jump`, `anchor`, `body` or `scan` (#442) |
+| `tags` | `POST /tags` | `{text, pos, op}` → `{tag}`: the `[…]` tag at the opener or innermost around the caret (#442) |
+| `validity` | `POST /validity` | `{setup}` → `{valid, refusals[], spec_refusals[]}`: which page-setup values the engine refuses and what it uses instead (#442) |
 | `commands` | `GET /commands` | the command registry (JSON) |
 | `templates` | `GET /templates` | the template registry (JSON, includes each body) |
 | `sefarim` | `GET /sefarim` | the sefer catalogue, for citation autocomplete |

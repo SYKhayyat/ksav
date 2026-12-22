@@ -181,6 +181,13 @@ pub const SERVICES: &[Service] = &[
     // fourth copy of the format in elisp.
     svc("docfile", Post, "/docfile", Quick, All, crate::docfile::request),
     svc("words", Post, "/words", Work, All, crate::words::words_request),
+    svc("direction", Post, "/direction", Work, All, crate::docmodel::direction_request),
+    svc("outline", Post, "/outline", Work, All, crate::docmodel::outline_request),
+    svc("marks", Post, "/marks", Work, All, crate::docmodel::marks_request),
+    svc("numbering", Post, "/numbering", Work, All, crate::docmodel::numbering_request),
+    svc("deferred", Post, "/deferred", Work, All, crate::docmodel::deferred_request),
+    svc("tags", Post, "/tags", Work, All, crate::docmodel::tags_request),
+    svc("validity", Post, "/validity", Work, All, crate::docmodel::validity_request),
     svc("notes", Post, "/notes", Work, All, crate::noteindex::notes_request),
     svc("commands", Get, "/commands", Quick, All, commands),
     svc("templates", Get, "/templates", Quick, All, templates),

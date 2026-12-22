@@ -170,6 +170,9 @@ fn git_run(dir: &Path, args: &[&str]) -> Result<Run, String> {
     ]);
     cmd.args(args);
     cmd.env("GIT_TERMINAL_PROMPT", "0");
+    // git's own allow-list, which no URL spelling gets past: `ext::`, `fd::`
+    // and every other transport helper are refused by git itself (#317).
+    cmd.env("GIT_ALLOW_PROTOCOL", "https:http:ssh:git:file");
     // The three ways a git can still stop and wait for a human, closed.
     // `GIT_ASKPASS` set to an empty string is *not* the same as unset — an
     // empty helper is tried and fails immediately, which is the wanted
@@ -2046,6 +2049,7 @@ mod tests {
         );
         for needed in [
             "GIT_TERMINAL_PROMPT",
+            "GIT_ALLOW_PROTOCOL",
             "GIT_ASKPASS",
             "SSH_ASKPASS",
             "BatchMode=yes",

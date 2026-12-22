@@ -1,21 +1,20 @@
-// The packages a Linux build needs, in the three files that need them.
+// The packages a Linux build needs, in the two files that need them.
 //
 // `lamdan/duplication-2026-08-09.md` §2.8 found the list written three times —
-// the Docker image that produces the AppImage, the CI job that tests the shell,
+// a Docker image that has since been deleted, the CI job that tests the shell,
 // and the release job that builds the installers — and each copy carries a
 // comment explaining the one thing that has actually bitten somebody: the
 // ayatana appindicator package `Replaces:` the old `libappindicator3-dev`, so
-// asking apt for both exits 100 before a compiler runs. `ci.yml`'s comment even
-// records that it learned that from the Dockerfile *after* the two had drifted.
+// asking apt for both exits 100 before a compiler runs.
 //
-// A comment is not a fence. Add a package to one list and the other two keep
-// building — or stop building, months later, on a runner nobody is watching.
+// A comment is not a fence. Add a package to one list and the other keeps
+// building — or stops building, months later, on a runner nobody is watching.
 //
-// So the rule here is not "the three lists are equal". They are not, and they
-// should not be: the image needs `xdg-utils` to make an AppImage, and CI needs
-// `xvfb` to run a webview with no display. The rule is **the three lists differ
-// only where this file says why** — every package is either core (in all three)
-// or an extra named here with a reason. That is what makes adding one a two-line
+// So the rule here is not "the two lists are equal". They are not, and they
+// should not be: CI needs `xvfb` to run a webview with no display, and the
+// release job fetches artifacts with `curl`. The rule is **the two lists differ
+// only where this file says why** — every package is either core (in both) or an
+// extra named here with a reason. That is what makes adding one a two-line
 // change instead of a silent divergence.
 //
 // Mutation test: add `libfoo-dev` to `ci.yml` alone and the assertion names it
@@ -29,15 +28,14 @@ import { dirOf } from "../tools/paths.mjs";
 const HERE = dirOf(import.meta.url);
 const REPO = path.resolve(HERE, "..", "..", "..");
 
-/** The three lists, and the name their extras are keyed by. */
+/** The two lists, and the name their extras are keyed by. */
 const FILES = [
-  ["ksav/packaging/linux.Dockerfile", "docker"],
   [".github/workflows/ci.yml", "ci"],
   [".github/workflows/release.yml", "release"],
 ];
 
 /**
- * Every package all three need. A word here is a build dependency of the shell
+ * Every package both need. A word here is a build dependency of the shell
  * itself, so it belongs everywhere one is built.
  */
 const CORE = [
@@ -56,14 +54,6 @@ const CORE = [
  * first time.
  */
 const EXTRAS = {
-  docker: {
-    "ca-certificates": "curl and the NodeSource/rustup scripts fetch over TLS inside the image",
-    curl: "the image downloads rustup and NodeSource itself",
-    "desktop-file-utils": "the AppImage bundler needs update-desktop-database",
-    file: "the bundler asks `file` what it produced",
-    wget: "a fetch fallback the Docker build uses where curl is rate-limited",
-    "xdg-utils": "`tauri build --bundles appimage` fails without xdg-mime (#104)",
-  },
   ci: {
     xauth: "`xvfb-run` refuses to start without an auth file",
     xvfb: "the shell's tests open a webview, and a runner has no display",
@@ -79,7 +69,7 @@ const EXTRAS = {
  * The packages in each `apt-get install` block that installs the webview.
  *
  * Blocks are found by what they contain rather than by line number: the webview
- * package is the thing all three lists have in common, so a file whose list has
+ * package is the thing both lists have in common, so a file whose list has
  * lost it is a file this test cannot see — which is why the block count is
  * asserted too.
  */
@@ -90,8 +80,8 @@ function aptBlocks(text) {
     const line = lines[i];
     const at = line.indexOf("apt-get");
     if (at < 0 || !/apt-get\b[^\n]*\binstall\b/u.test(line)) continue;
-    // The command runs while the line continues — a trailing backslash in the
-    // Dockerfile, and the same in YAML, which is a shell script in there.
+    // The command runs while the line continues — a trailing backslash in
+    // YAML, which is a shell script in there.
     const parts = [line.slice(at)];
     let j = i;
     while (/\\\s*$/u.test(lines[j]) && j + 1 < lines.length) {
@@ -128,12 +118,12 @@ export async function run() {
     seen.set(key, only.packages);
   }
 
-  // Every core package is in all three. This is the assertion that fails when a
+  // Every core package is in both. This is the assertion that fails when a
   // package is added to one list, and it is about *adding* on purpose: a removal
-  // from two of three is the same failure seen from the other side.
+  // from one of two is the same failure seen from the other side.
   for (const pkg of CORE) {
     const missing = [...seen].filter(([, list]) => !list.includes(pkg)).map(([k]) => k);
-    check(`${pkg} is a build dependency of all three, not just some`, missing, []);
+    check(`${pkg} is a build dependency of both, not just one`, missing, []);
   }
 
   // And nothing else is in a list unless this file explains it. Named extras are
@@ -155,7 +145,7 @@ export async function run() {
   const union = new Set(CORE);
   for (const list of seen.values()) for (const p of list) union.add(p);
   ok(
-    `the three lists come to ${union.size} packages with the webview among them`,
+    `the two lists come to ${union.size} packages with the webview among them`,
     union.has("libwebkit2gtk-4.1-dev") && union.size >= 12,
   );
 }

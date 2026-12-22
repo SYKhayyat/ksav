@@ -74,7 +74,7 @@ Ksav has a sibling. **[Girsa](https://github.com/SYKhayyat/girsa) is the library
 
 | Path | Description |
 | --- | --- |
-| [`ksav/`](ksav) | Rust Typst engine, CodeMirror SPA, WASM crate, Tauri shell, and packaging |
+| [`ksav/`](ksav) | Rust Typst engine, CodeMirror SPA, WASM crate, and Tauri shell |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Setup, verification gate, and contribution rules |
 | [`docs/`](docs) | Reader and contributor documentation |
 | [`flake.nix`](flake.nix) | Reproducible development shell |

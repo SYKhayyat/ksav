@@ -6,8 +6,8 @@
 # feature — is the largest single reason to keep using Word. The bundlers were
 # already configured in `tauri.conf.json`; nothing had ever run them.
 #
-# Windows and Linux installers can be produced locally (Linux through Docker over
-# WSL), and a .dmg cannot be cross-built — so the .dmg genuinely *needs* a macOS
+# Windows and Linux installers can be produced locally on their own platform,
+# and a .dmg cannot be cross-built — so the .dmg genuinely *needs* a macOS
 # runner. That is no longer a reason for Windows to have none: `ci.yml` runs the
 # engine suite on all three platforms, and the engine check in `build` below runs
 # on every leg rather than on Linux alone (#180).

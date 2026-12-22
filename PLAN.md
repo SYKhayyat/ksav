@@ -648,8 +648,8 @@ waiting on a feature.
 - [x] **#208** the speller does not know 117 Hebrew words the interface itself
 - [x] #209 the Linux apt dependency list is written three times and kept equal by a
       comment in each copy. Found by the `lamdan` triage. The fence is a set comparison
-      across `packaging/linux.Dockerfile`, `ci.yml` and `release.yml`, with the
-      Dockerfile's build-only packages named as the allowed difference. **Closed**
+      across the packaging Dockerfile (since deleted), `ci.yml` and `release.yml`,
+      with its build-only packages named as the allowed difference. **Closed**
       (`app/test/aptdeps.test.mjs`): seven core packages asserted in all three,
       every extra named with its reason, and the reasons asserted not to outlive the
       packages. Mutation-tested by adding `libfoo-dev` to CI (named, `["ci"]` is
@@ -796,7 +796,7 @@ the real app.
 - [x] #194 the NSIS installer cannot be driven from Git Bash: `/S` is mangled, the run hangs with no output and installs nothing. Fixed (`67b165e`): `gate.test.mjs` refuses a bare invocation and `docs/troubleshooting.md` says what to run instead.
 - [x] #196 the render check calls a single-instance handover "the webview did not start": a clean exit 0 is read as a webview fault, and that is the same sentence #189 is open about.
 - [x] #195 a stale shortcut or `ksav://` registration pointing at a deleted binary is silent — the measured shape of UAT 28's "the shortcut did not open Ksav".
-- [ ] Generic Linux artifact from `ksav/packaging/build-linux.sh` (AppImage or tarball), tested on a non-Nix distro.
+- [ ] Linux artifacts from `release.yml` (`.deb`, `.AppImage`), tested on a non-Nix distro.
 - [ ] Windows NSIS installer built by `release.yml` and attached to the release.
 - [ ] Tag v0.2.0. **Notes written** — `docs/release-notes-v0.2.0.md`, linked from the
       README's "Where to go". What remains is the tag itself, which waits on the two

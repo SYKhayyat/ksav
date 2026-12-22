@@ -381,6 +381,30 @@ mod hebrew_word_boundaries {
         }
     }
 
+    /// The print export's two strips split the crate's marks and nothing else.
+    ///
+    /// `print.rs` asks `girsa-hebrew` which characters are marks and splits
+    /// them at HEBREW POINT SHEVA — accents below, points from there up —
+    /// rather than listing the block itself. This is the assertion that the
+    /// split really is a partition of the crate's answer: every mark is one or
+    /// the other and never both, and the four word separators are neither, so
+    /// both strips leave them for the page.
+    #[test]
+    fn the_print_strips_split_the_crates_marks() {
+        use ksav_engine::print::{is_nikud, is_taamim};
+        for c in '\u{0591}'..='\u{05C7}' {
+            assert_eq!(
+                is_taamim(c) as u8 + is_nikud(c) as u8,
+                girsa_hebrew::is_mark(c) as u8,
+                "U+{:04X}: taamim={}, nikud={}, girsa-hebrew is_mark={}",
+                c as u32,
+                is_taamim(c),
+                is_nikud(c),
+                girsa_hebrew::is_mark(c)
+            );
+        }
+    }
+
     /// The Typst copy, asked the same question.
     ///
     /// `_ix_fold` is the source index's normaliser and it cannot call Rust. The

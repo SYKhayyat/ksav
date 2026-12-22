@@ -27,14 +27,25 @@
 use crate::DocConfig;
 
 /// The cantillation accents, which sit below and above the letters.
-fn is_taamim(c: char) -> bool {
-    ('\u{0591}'..='\u{05AF}').contains(&c)
+///
+/// Which characters are marks at all is `girsa-hebrew`'s answer, not this
+/// file's: the crate owns the block and the four word separators inside it
+/// (`prohibitions.test.mjs` forbids writing the block out by hand). Unicode
+/// sets the block's accents below its points — `U+05B0`, HEBREW POINT SHEVA,
+/// is the first point — so the split is that one boundary over the crate's
+/// answer.
+#[must_use]
+pub fn is_taamim(c: char) -> bool {
+    girsa_hebrew::is_mark(c) && c < '\u{05B0}'
 }
 
-/// The vowel points and the other marks that hang off a Hebrew letter.
-fn is_nikud(c: char) -> bool {
-    matches!(c,
-        '\u{05B0}'..='\u{05BD}' | '\u{05BF}' | '\u{05C1}'..='\u{05C2}' | '\u{05C4}'..='\u{05C5}' | '\u{05C7}')
+/// The vowel points and the other marks that hang off a Hebrew letter: the
+/// crate's marks from HEBREW POINT SHEVA up. The four word separators inside
+/// the block are nobody's mark in `girsa-hebrew`, so they are in neither
+/// predicate and both strips leave them alone.
+#[must_use]
+pub fn is_nikud(c: char) -> bool {
+    girsa_hebrew::is_mark(c) && c >= '\u{05B0}'
 }
 
 /// The document as it should be printed, with the export's choices applied.
@@ -49,7 +60,7 @@ pub fn clean(body: &str, cfg: &DocConfig) -> String {
         return body.to_string();
     }
     body.chars()
-        .filter(|c| !(cfg.strip_taamim && is_taamim(*c)) && !(cfg.strip_nikud && is_nikud(*c)))
+        .filter(|c| !((cfg.strip_taamim && is_taamim(*c)) || (cfg.strip_nikud && is_nikud(*c))))
         .collect()
 }
 

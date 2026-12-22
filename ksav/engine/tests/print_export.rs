@@ -4,6 +4,7 @@
 //! source. The export request carries them, the layout applies them to a copy,
 //! and the next preview compile of the same document is pointed again.
 
+use ksav_engine::print::{is_nikud, is_taamim};
 use ksav_engine::probe::{self, Line};
 use ksav_engine::DocConfig;
 
@@ -16,21 +17,6 @@ fn page_text(src: &str, cfg: &DocConfig) -> String {
         .map(Line::text)
         .collect::<Vec<_>>()
         .join("\n")
-}
-
-fn is_nikud(c: char) -> bool {
-    matches!(
-        c,
-        '\u{05B0}'..='\u{05BD}'
-            | '\u{05BF}'
-            | '\u{05C1}'..='\u{05C2}'
-            | '\u{05C4}'..='\u{05C5}'
-            | '\u{05C7}'
-    )
-}
-
-fn is_taamim(c: char) -> bool {
-    ('\u{0591}'..='\u{05AF}').contains(&c)
 }
 
 #[test]

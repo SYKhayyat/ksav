@@ -17,6 +17,7 @@
 
 use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
+#[cfg(unix)]
 use std::time::{Duration, Instant};
 
 use ksav_engine::assets::{Asset, Assets};

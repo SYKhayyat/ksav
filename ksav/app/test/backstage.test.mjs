@@ -11,6 +11,7 @@ import { check, ok, notOk, installChrome } from "./harness.mjs";
 import { openApp } from "./pageserve.mjs";
 import { openBackstage } from "../.tmp-test/backstage.mjs";
 import { buildAbout } from "../.tmp-test/about.mjs";
+import { replaceKeepingFocus } from "../.tmp-test/dom.mjs";
 
 /** What the open backstage says about itself, or null when it is shut. */
 const READ = () => {
@@ -43,6 +44,17 @@ export async function run() {
       ok("openBackstage is what the header calls", typeof openBackstage === "function");
       const about = buildAbout();
       ok("About has something to say", about.length > 0);
+
+    // A redraw takes the focused element with it; it has to be given back (#454).
+    let focused = "";
+    const target = { focus: () => (focused = "backstage-tab-about") };
+    document.activeElement = { id: "backstage-tab-about" };
+    document.getElementById = (id) => (id === "backstage-tab-about" ? target : null);
+    replaceKeepingFocus({ contains: () => true, replaceWith() {} }, {}, "x");
+    check("a redraw leaves the focus on the column", focused, "backstage-tab-about");
+    focused = "";
+    replaceKeepingFocus({ contains: () => false, replaceWith() {} }, {}, "backstage-tab-about");
+    check("and takes no focus it did not hold", focused, "");
     } finally {
       env.restore();
     }

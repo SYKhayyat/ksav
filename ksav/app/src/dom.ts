@@ -227,3 +227,12 @@ export function humanSize(bytes: number): string {
     ? `${Math.round(bytes / 1024)} KB`
     : `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
+
+/** `old.replaceWith(next)`, with the focus put on `next`'s element of the same
+ *  id — or on `fallback` — when `old` held it. */
+export function replaceKeepingFocus(old: HTMLElement, next: HTMLElement, fallback: string): void {
+  const active = document.activeElement;
+  const held = active && old.contains(active) ? active.id || fallback : "";
+  old.replaceWith(next);
+  if (held) document.getElementById(held)?.focus();
+}

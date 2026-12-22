@@ -13,7 +13,7 @@
 // editor again is the caret coming back.
 
 import * as runtime from "./runtime";
-import { el } from "./dom";
+import { el, replaceKeepingFocus } from "./dom";
 import { icon, UI_ICONS } from "./icons";
 import { t } from "./i18n";
 import { closeMenus, closePanel, mountPanel, openPanel, panelHead, wirePanel } from "./panels";
@@ -148,7 +148,10 @@ function choose(s: BackstageId): void {
 
 function redraw(): void {
   const old = document.getElementById("backstage");
-  if (old && renderers) old.replaceWith(draw(renderers));
+  if (!old || !renderers) return;
+  // A redraw nobody asked for (a document switch, a language flip) replaces the
+  // focused element, and the arrows, Home and End only work from the column (#454).
+  replaceKeepingFocus(old, draw(renderers), "backstage-tab-" + current);
 }
 
 /** Open File, on `section` or the documents. The header hands it the menus' renderers. */

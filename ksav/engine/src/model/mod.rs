@@ -66,6 +66,7 @@ pub mod latex;
 mod lower;
 mod paint;
 mod register;
+mod tex;
 pub mod typst;
 pub mod vocab;
 

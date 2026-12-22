@@ -4,40 +4,15 @@
 //! what heads a critical series' entries.
 
 use super::capability;
+use super::tex::{tex, Tex};
 use super::{
     BlockKind, ChannelDecl, Flow, Inline, ListEntry, Note, Opt, Placement, RegionDecl, Value,
 };
 
-/// A name as a reference key: one answer for both TeX writers (#331).
-/// ConTeXt reads a prefix's `:`, a list's `,`, brackets and `|` in a reference,
-/// so those are replaced along with the TeX specials. LaTeX takes the same key,
-/// so a document's anchor resolves to one name whichever engine printed it.
-pub(super) fn label(name: &str) -> String {
-    let mut key = String::from("ksav-");
-    for c in name.chars() {
-        key.push(
-            if matches!(
-                c,
-                '{' | '}' | '[' | ']' | '\\' | '#' | '%' | ',' | ':' | '|'
-            ) {
-                '_'
-            } else {
-                c
-            },
-        );
-    }
-    key
-}
-
-/// Whether a font family can be named in a TeX font map (#331).
+/// Whether a font family can be named in a TeX font map (#331): a name TeX
+/// takes as a key, which the map looks up as written.
 pub(super) fn family_name_ok(name: &str) -> bool {
-    !name.contains(['\\', '{', '}', '%', '#', '[', ']']) && !name.chars().any(char::is_control)
-}
-
-/// A document's string as a TeX comment can hold it. A line break ends the
-/// comment, and what follows it is live TeX (#329).
-pub(super) fn one_line(s: &str) -> String {
-    s.replace(char::is_control, " ")
+    super::tex::key_ok(name)
 }
 
 /// Where a body's notes go: the channels it declares, each with its series
@@ -165,19 +140,19 @@ impl Channels {
     }
 
     /// The name `ksav.sty` keeps a region's notes in one series under.
-    pub(super) fn bin(&self, region: &str, series: char) -> String {
+    pub(super) fn bin(&self, region: &str, series: char) -> Tex {
         let index = self.kept.iter().position(|r| r == region).unwrap_or(0);
-        format!("{series}{index}")
+        tex![series, index]
     }
 
     /// A region's bins, in channel order.
-    pub(super) fn bins_of(&self, region: &str) -> Vec<String> {
+    pub(super) fn bins_of(&self, region: &str) -> Vec<Tex> {
         let Some(index) = self.kept.iter().position(|r| r == region) else {
             return Vec::new();
         };
         self.letters()
             .filter(|l| self.bins.contains(&(index, *l)))
-            .map(|l| format!("{l}{index}"))
+            .map(|l| tex![l, index])
             .collect()
     }
 

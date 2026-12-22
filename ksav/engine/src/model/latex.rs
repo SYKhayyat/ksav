@@ -406,6 +406,14 @@ impl Writer<'_> {
     /// What its body cannot take is refused, and says why.
     fn call(&mut self, c: &Call) {
         if !self.channels.own.latex.contains_key(c.command.name()) && self.headings.settle(c) {
+            for name in self.headings.unknown(c) {
+                let _ = write!(
+                    self.out,
+                    "\\ksavrefused{{{}}}{{{}}}",
+                    text(&name),
+                    text("אין הגדרה כזאת בהגדרות הכותרות · no such heading setting")
+                );
+            }
             for (i, keys) in self.headings.changed(text) {
                 let _ = write!(self.out, "\\ksavheading{{{}}}{{{keys}}}", i + 1);
             }

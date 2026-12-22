@@ -53,9 +53,12 @@
 //! `svc(`). It exists so that a Rust edit that was never blessed is caught by
 //! `npm test` too, and not only by CI's `cargo test`.
 
+use std::collections::BTreeMap;
+
 use serde::Serialize;
 
 use crate::commands::{Command, COMMANDS};
+use crate::diagnostics::PreludeData;
 use crate::notices::{Notice, NOTICES};
 use crate::services::{Service, SERVICES};
 use crate::DocConfig;
@@ -250,6 +253,76 @@ fn template_fields() -> Vec<String> {
     }
 }
 
+/// The prelude's fixed vocabularies, as Typst's parse of it states them.
+///
+/// Each is a `#let _x = ("a", "b", …)` in `ksav.typ` and each is a set the
+/// engine compares a writer's value against. `app/tools/emit-engine.mjs` read
+/// them by scanning the prelude's text with `indexOf`, a paren counter and a
+/// string regex; the tree knows what a comment is and what a string is, so it
+/// does the reading now.
+#[derive(Serialize)]
+pub struct Vocabularies {
+    /// `_rg_own` — the keys `#אזור` accepts.
+    pub region_keys: Vec<String>,
+    /// `_ap_spill_moves` — the overflow moves a writer may choose.
+    pub spill_moves: Vec<String>,
+    /// `_ap_spill_always` — the moves that always apply.
+    pub spill_always: Vec<String>,
+    /// `_rg_over` — the overflow policies.
+    pub overflow_policies: Vec<String>,
+    /// `_eh_parts` then `_xa_kinds` — the ingredients of an entry head and the
+    /// addresses a cross-reference points at, as one choice. The prelude keeps
+    /// them in two tuples because only the second is also an address; a writer
+    /// deciding what an entry says before it says anything of its own is making
+    /// one choice.
+    pub head_parts: Vec<String>,
+    /// `_rg_grid_units` — the units a grid region is synchronised on.
+    pub grid_units: Vec<String>,
+    /// `_rg_empty_kinds` — what an empty cell does.
+    pub empty_cells: Vec<String>,
+    /// `_rg_over_plan` — what a channel with no column in its row does.
+    pub leftovers: Vec<String>,
+}
+
+/// One tuple the prelude must bind, failing loudly if it does not.
+///
+/// An empty vocabulary is a control with no options and looks like a design
+/// decision, which is what the generator's own floor check said before this
+/// moved here.
+fn vocabulary_tuple(prelude: &PreludeData, name: &str) -> Vec<String> {
+    let items = prelude
+        .tuple(name)
+        .unwrap_or_else(|| panic!("the prelude binds no #let {name} = (…)"));
+    assert!(
+        !items.is_empty(),
+        "#let {name} parsed as empty — the walk is wrong, not the prelude"
+    );
+    items.to_vec()
+}
+
+fn vocabularies(prelude: &PreludeData) -> Vocabularies {
+    let mut head_parts = vocabulary_tuple(prelude, "_eh_parts");
+    head_parts.extend(vocabulary_tuple(prelude, "_xa_kinds"));
+    Vocabularies {
+        region_keys: vocabulary_tuple(prelude, "_rg_own"),
+        spill_moves: vocabulary_tuple(prelude, "_ap_spill_moves"),
+        spill_always: vocabulary_tuple(prelude, "_ap_spill_always"),
+        overflow_policies: vocabulary_tuple(prelude, "_rg_over"),
+        head_parts,
+        grid_units: vocabulary_tuple(prelude, "_rg_grid_units"),
+        empty_cells: vocabulary_tuple(prelude, "_rg_empty_kinds"),
+        leftovers: vocabulary_tuple(prelude, "_rg_over_plan"),
+    }
+}
+
+fn structural_children(prelude: &PreludeData) -> BTreeMap<String, Vec<String>> {
+    assert!(
+        !prelude.parents.is_empty(),
+        "the prelude's _kd_parents read empty — the walk is wrong, not the prelude"
+    );
+    prelude.parents.iter().cloned().collect()
+}
+
 /// The four tables the app generates from, as one document.
 #[derive(Serialize)]
 pub struct Facts {
@@ -354,6 +427,24 @@ pub struct Facts {
     /// out of Typst's parse of the prelude, and the old line scan is left in
     /// the generator as a cross-check that exits 1 on disagreement.
     pub command_en: Vec<(String, String)>,
+    /// The prelude's fixed vocabularies, from Typst's parse of its `#let` tuples.
+    ///
+    /// `emit-engine.mjs` read these with `indexOf` + a paren counter + a string
+    /// regex; see [`Vocabularies`].
+    pub vocabularies: Vocabularies,
+    /// Which parents each structural child is legal inside, from the prelude's
+    /// `_kd_parents`, by Typst's parse of it.
+    pub structural_children: BTreeMap<String, Vec<String>>,
+    /// Which prelude commands Typst treats as containers, measured by probing
+    /// the compiler; see `src/containers.rs`. Not visible in a `#let` line — a
+    /// fact about what each command expands to.
+    pub containers: Vec<String>,
+    /// Every name the prelude binds at all, alias or definition.
+    ///
+    /// The registry check (`commands.rs` against the prelude) asks whether a
+    /// command's Hebrew and English names are bound; `preludeNames` in the
+    /// generator walked the prelude's lines for it.
+    pub prelude_bindings: Vec<String>,
 }
 
 /// The git operations, from the module that answers them.
@@ -392,6 +483,7 @@ pub const DEFAULT_COMPILE_TIMEOUT_MS: u64 = 20_000;
 
 /// Everything, gathered.
 pub fn facts() -> Facts {
+    let prelude = crate::diagnostics::prelude_data(crate::PRELUDE);
     Facts {
         doc_defaults: DocConfig::default(),
         commands: COMMANDS,
@@ -407,6 +499,10 @@ pub fn facts() -> Facts {
         compile_timeout_ms: DEFAULT_COMPILE_TIMEOUT_MS,
         param_en: crate::diagnostics::param_tables(crate::PRELUDE),
         command_en: crate::diagnostics::command_aliases(crate::PRELUDE),
+        vocabularies: vocabularies(&prelude),
+        structural_children: structural_children(&prelude),
+        containers: crate::containers::measured(),
+        prelude_bindings: prelude.bindings,
     }
 }
 

@@ -565,7 +565,7 @@ const PAGE_LEVEL = [...bothSpellings("מקטע_עמוד"), ...bothSpellings("מ�
  * over their names would separate the two lists.
  *
  * So the list is not here. `CONTAINERS` is measured by the engine against the
- * real compiler (`engine/examples/emit-containers.rs`, re-measured by
+ * real compiler (`engine/src/containers.rs`, re-measured by
  * `cargo test --test containers`) and this is that measurement with the English
  * aliases folded in.
  */

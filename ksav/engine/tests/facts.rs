@@ -102,6 +102,10 @@ fn first_difference(have: &str, wanted: &str) -> String {
         "markup_escapes",
         "param_en",
         "command_en",
+        "vocabularies",
+        "structural_children",
+        "containers",
+        "prelude_bindings",
     ] {
         if a.get(key) != b.get(key) {
             return format!(" — `{key}` changed");
@@ -148,6 +152,10 @@ fn no_table_is_empty() {
         ("notices", 4),
         ("services", 10),
         ("doc_defaults", 25),
+        ("containers", 30),
+        ("vocabularies", 8),
+        ("structural_children", 5),
+        ("prelude_bindings", 200),
     ] {
         let n = match &v[key] {
             serde_json::Value::Array(a) => a.len(),
@@ -500,5 +508,162 @@ fn every_registry_command_agrees_with_the_preludes_spelling() {
         "{twins} registry commands are not prelude aliases — the aliasing is \
          supposed to be the mechanism, and a growing list here means the \
          generator's registry-only fallback is doing the work"
+    );
+}
+
+/// The prelude's vocabularies, structural children, container list and bound
+/// names crossed as values, not as source text.
+///
+/// `emit-engine.mjs` read the first two by scanning the prelude's text and the
+/// third from a fixture file it had to find on disk. Each of these floors is
+/// what the generator used to enforce on that scan, moved to the source.
+#[test]
+fn the_prelude_vocabularies_and_children_are_present() {
+    let v: serde_json::Value =
+        serde_json::from_str(&ksav_engine::facts::facts_json()).expect("valid JSON");
+    let voc = &v["vocabularies"];
+    let list = |key: &str| -> Vec<String> {
+        voc[key]
+            .as_array()
+            .unwrap_or_else(|| panic!("vocabularies.{key} is an array"))
+            .iter()
+            .map(|s| s.as_str().expect("a string").to_string())
+            .collect()
+    };
+    // The tuple `_rg_own` carries `//` comments *inside* it in the prelude, and
+    // the old paren scan once read eleven fragments of prose as moves. A value
+    // that arrived from the tree holds the quoted words and nothing else.
+    let region = list("region_keys");
+    assert!(region.contains(&"גובה".to_string()), "{region:?}");
+    assert!(region.contains(&"חריגה".to_string()), "{region:?}");
+    assert!(
+        !region.iter().any(|k| k.contains(' ') || k.contains("──")),
+        "prose leaked into region_keys: {region:?}"
+    );
+    assert!(list("spill_moves").contains(&"עמוד_הבא".to_string()));
+    assert_eq!(
+        list("spill_always"),
+        vec!["הזזה".to_string(), "מפל".to_string(), "הצמדה".to_string()]
+    );
+    assert_eq!(
+        list("overflow_policies"),
+        vec!["צמצום".to_string(), "סירוב".to_string()]
+    );
+    // `_eh_parts` then `_xa_kinds`, one choice — see `Vocabularies::head_parts`.
+    let head = list("head_parts");
+    assert_eq!(
+        head,
+        vec![
+            "מספר".to_string(),
+            "תווית".to_string(),
+            "ציטוט".to_string(),
+            "עמוד".to_string(),
+            "דף".to_string(),
+            "סימן".to_string(),
+            "שורה".to_string(),
+        ]
+    );
+    assert!(list("grid_units").contains(&"מדור".to_string()));
+    assert!(list("empty_cells").contains(&"דלג".to_string()));
+    assert!(list("leftovers").contains(&"סירוב".to_string()));
+
+    let children = v["structural_children"]
+        .as_object()
+        .expect("structural_children is an object");
+    let parents = |child: &str| -> Vec<String> {
+        children[child]
+            .as_array()
+            .unwrap_or_else(|| panic!("{child} has a parent list"))
+            .iter()
+            .map(|s| s.as_str().expect("a string").to_string())
+            .collect()
+    };
+    assert_eq!(
+        parents("פריט"),
+        vec![
+            "רשימה".to_string(),
+            "ממוספרת".to_string(),
+            "ממוספרת_עברית".to_string(),
+        ]
+    );
+    assert_eq!(parents("תא"), vec!["טבלה".to_string()]);
+    assert_eq!(children.len(), 5, "the five structural children");
+
+    let containers: Vec<&str> = v["containers"]
+        .as_array()
+        .expect("containers is a list")
+        .iter()
+        .map(|c| c.as_str().expect("a string"))
+        .collect();
+    assert!(containers.contains(&"כותרת1"), "a heading is a container");
+    assert!(!containers.contains(&"שער"), "a title is transparent");
+
+    let bindings: Vec<&str> = v["prelude_bindings"]
+        .as_array()
+        .expect("prelude_bindings is a list")
+        .iter()
+        .map(|c| c.as_str().expect("a string"))
+        .collect();
+    assert!(bindings.contains(&"הדגשה"));
+    assert!(bindings.contains(&"hlevel"), "a twin is still a binding");
+    assert!(bindings.contains(&"כותרת1"));
+    assert!(
+        !bindings.iter().any(|n| n.starts_with('_')),
+        "plumbing is not a command: {:?}",
+        bindings.iter().filter(|n| n.starts_with('_')).collect::<Vec<_>>()
+    );
+}
+
+/// The vocabulary walk reads the tree, not the text.
+///
+/// Each of these is a shape the regex and paren-counter read got wrong or
+/// could only get right by luck: a comment inside a tuple quoting a choice, a
+/// paren inside a string, a commented-out binding, and a function-local `let`.
+#[test]
+fn the_vocabulary_walk_reads_tuples_from_the_tree() {
+    use ksav_engine::diagnostics::prelude_data;
+
+    let data = prelude_data(
+        r##"
+#let _one = ("a", "b")
+#let _two = (
+  "c", // a note that quotes "not-a-choice"
+  "d",
+)
+#let _paren = ("e)", "f")
+#let _empty = ()
+/* #let _commented = ("x",) */
+#let f() = {
+  let _local = ("y",)
+  _local
+}
+#let hidden = "#let _in_string = (z,)"
+#let _kd_parents = (
+  "פריט": ("רשימה", "ממוספרת"),
+  // "תא": ("טבלה",) — a comment is not an entry
+  "תא": ("טבלה",),
+)
+"##,
+    );
+    let strings = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert_eq!(data.tuple("_one"), Some(strings(&["a", "b"]).as_slice()));
+    assert_eq!(data.tuple("_two"), Some(strings(&["c", "d"]).as_slice()));
+    // A paren inside a string is content, not the end of the tuple.
+    assert_eq!(
+        data.tuple("_paren"),
+        Some(strings(&["e)", "f"]).as_slice())
+    );
+    assert_eq!(data.tuple("_empty"), None, "an empty array is not a vocabulary");
+    assert_eq!(data.tuple("_commented"), None, "a comment is not a binding");
+    assert_eq!(data.tuple("_local"), None, "a function-local let is not a binding");
+    assert_eq!(data.tuple("_in_string"), None, "a string is not a binding");
+
+    assert_eq!(
+        data.parents,
+        vec![
+            ("פריט".to_string(), strings(&["רשימה", "ממוספרת"])),
+            ("תא".to_string(), strings(&["טבלה"])),
+        ],
+        "quoted keys, comments between entries"
     );
 }

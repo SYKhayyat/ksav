@@ -177,6 +177,28 @@ fn an_unknown_action_is_refused() {
     assert!(texinstall::tex_request(r#"{"do":"explode"}"#).is_err());
 }
 
+/// #323: a mirror redirect must not land the executable installer on HTTP.
+#[test]
+fn the_installer_downloads_only_over_https() {
+    let args: Vec<String> = texinstall::curl_args(
+        "https://mirror.ctan.org/systems/texlive/tlnet/install-tl-unx.tar.gz",
+        Path::new("/tmp/install-tl-unx.tar.gz"),
+    )
+    .into_iter()
+    .map(|a| a.to_string_lossy().into_owned())
+    .collect();
+    let at = args
+        .iter()
+        .position(|a| a == "--proto-redir")
+        .expect("curl is told which protocols a redirect may use");
+    assert_eq!(args.get(at + 1).map(String::as_str), Some("=https"));
+    let at = args
+        .iter()
+        .position(|a| a == "--proto")
+        .expect("curl is told which protocols the first request may use");
+    assert_eq!(args.get(at + 1).map(String::as_str), Some("=https"));
+}
+
 /// The real install, from CTAN. Minutes and a few hundred megabytes, so only
 /// when asked for.
 /// The real thing: a download of TeX Live, so it is run by hand, not by the

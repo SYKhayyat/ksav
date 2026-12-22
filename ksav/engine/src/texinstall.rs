@@ -222,43 +222,41 @@ fn run(home: &Path, cancel: &AtomicBool) -> Result<(), String> {
     result
 }
 
+/// The curl argv for one download from the mirror.
+///
+/// Both the installer and its checksum are fetched through this. `--location`
+/// follows `mirror.ctan.org` to a mirror near the writer, and curl's default
+/// allows a redirect to plain HTTP; `--proto-redir =https` is what stops an
+/// executable download from landing on an unencrypted mirror.
+#[must_use]
+pub fn curl_args(url: &str, local: &Path) -> Vec<std::ffi::OsString> {
+    let mut args: Vec<std::ffi::OsString> = [
+        "--fail",
+        "--location",
+        "--silent",
+        "--show-error",
+        "--proto",
+        "=https",
+        "--proto-redir",
+        "=https",
+        "-o",
+    ]
+    .into_iter()
+    .map(std::ffi::OsString::from)
+    .collect();
+    args.push(local.as_os_str().to_os_string());
+    args.push(url.into());
+    args
+}
+
 fn install(home: &Path, work: &Path, cancel: &AtomicBool) -> Result<(), String> {
     let archive = archive();
     step("downloading the TeX Live installer");
     let url = format!("{MIRROR}/{archive}");
     let local = work.join(archive);
+    exec(Command::new("curl").args(curl_args(&url, &local)), cancel)?;
     exec(
-        Command::new("curl")
-            .args([
-                "--fail",
-                "--location",
-                "--silent",
-                "--show-error",
-                "--proto",
-                "=https",
-                "--proto-redir",
-                "=https",
-                "-o",
-            ])
-            .arg(&local)
-            .arg(&url),
-        cancel,
-    )?;
-    exec(
-        Command::new("curl")
-            .args([
-                "--fail",
-                "--location",
-                "--silent",
-                "--show-error",
-                "--proto",
-                "=https",
-                "--proto-redir",
-                "=https",
-                "-o",
-            ])
-            .arg(work.join("sum"))
-            .arg(format!("{url}.sha512")),
+        Command::new("curl").args(curl_args(&format!("{url}.sha512"), &work.join("sum"))),
         cancel,
     )?;
 

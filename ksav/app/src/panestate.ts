@@ -36,6 +36,7 @@ import type { EditorView } from "@codemirror/view";
 export const PANE_ROLE_NAME: Record<string, string> = {
   source: "source",
   preview: "preview",
+  printed: "printedPane",
   outline: "outlinePane",
   notes: "notesPaneRole",
   marks: "marksPane",

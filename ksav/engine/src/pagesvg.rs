@@ -163,7 +163,7 @@ pub fn serialise(
 }
 
 /// A glyph symbol's attributes, as the SVG the exporter wrote.
-fn attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
+pub(crate) fn attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
     let needle = format!(" {name}=\"");
     let at = tag.find(&needle)? + needle.len();
     let rest = &tag[at..];
@@ -174,7 +174,7 @@ fn attr<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
 /// Every attribute in a tag's tail, as `(start, end, name, value)` spans over
 /// `tail`. Starts and ends include the whitespace before each attribute so a
 /// surviving attribute can be copied byte for byte.
-fn attrs_of(tail: &str) -> Vec<(usize, usize, String, String)> {
+pub(crate) fn attrs_of(tail: &str) -> Vec<(usize, usize, String, String)> {
     let bytes = tail.as_bytes();
     let mut out = Vec::new();
     let mut i = 0;

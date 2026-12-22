@@ -200,6 +200,8 @@ fn build_common(input_json: &str, allow_tex: bool) -> Reply {
         "engine": engine,
         "unprintable": cfg.unprintable,
         "report": gaps,
+        // Pages are answered for a PDF build; a source export has none.
+        "pages_svg": [],
     });
     let with = |mut base: serde_json::Value, extra: serde_json::Value| {
         if let (Some(b), serde_json::Value::Object(e)) = (base.as_object_mut(), extra) {
@@ -231,11 +233,14 @@ fn build_common(input_json: &str, allow_tex: bool) -> Reply {
             };
             let result = compile_parts(body, &cfg, &assets, wants, &Default::default());
             let ok = result.ok();
+            let (pages, pages_error) = pages_of(result.pdf.as_deref());
             Reply::ok(with(
                 base,
                 serde_json::json!({
                     "ok": ok,
                     "pdf_base64": result.pdf.as_ref().map(|p| base64::engine::general_purpose::STANDARD.encode(p)),
+                    "pages_svg": pages,
+                    "pages_error": pages_error,
                     "errors": result.diagnostics.iter().map(|d| d.message.clone()).collect::<Vec<_>>(),
                 }),
             ))
@@ -288,6 +293,20 @@ fn build_common(input_json: &str, allow_tex: bool) -> Reply {
     }
 }
 
+/// A built PDF as SVG pages, and why if it could not be vectorised (#273).
+///
+/// A conversion failure does not fail the build: the PDF is still the truth
+/// about what the engine printed, and the `printed` box says no page came back.
+fn pages_of(pdf: Option<&[u8]>) -> (Vec<String>, Option<String>) {
+    let Some(pdf) = pdf else {
+        return (Vec::new(), None);
+    };
+    match crate::pdfsvg::pages_svg(pdf) {
+        Ok(pages) => (pages, None),
+        Err(why) => (Vec::new(), Some(why)),
+    }
+}
+
 /// The one request only the installed application can answer: LuaLaTeX or
 /// ConTeXt run on this machine.
 #[cfg(not(target_arch = "wasm32"))]
@@ -329,12 +348,17 @@ fn run_tex(
         _ => crate::tex::build(doc, assets, &install, &cache, &cancel),
     };
     match built {
-        Ok(built) => answer(serde_json::json!({
-            "ok": true,
-            "pdf_base64": base64::engine::general_purpose::STANDARD.encode(&built.pdf),
-            "passes": built.passes,
-            "missing": install.missing,
-        })),
+        Ok(built) => {
+            let (pages, pages_error) = pages_of(Some(&built.pdf));
+            answer(serde_json::json!({
+                "ok": true,
+                "pdf_base64": base64::engine::general_purpose::STANDARD.encode(&built.pdf),
+                "pages_svg": pages,
+                "pages_error": pages_error,
+                "passes": built.passes,
+                "missing": install.missing,
+            }))
+        }
         Err(crate::tex::BuildError::Failed { errors, .. }) => {
             answer(serde_json::json!({ "ok": false, "errors": errors, "missing": install.missing }))
         }

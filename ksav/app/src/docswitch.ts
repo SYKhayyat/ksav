@@ -33,6 +33,7 @@ import { refreshPaneHeads } from "./panehost";
 import { openPanel, closePanel } from "./panels";
 import { forgetGit } from "./gitui";
 import { scheduleCompile } from "./compile";
+import { fillPrintedPanes } from "./printed";
 import { setBaseline } from "./changes";
 import { voidAction } from "./asyncaction";
 import * as header from "./header";
@@ -239,6 +240,9 @@ export async function openDoc(id: string, opts: { handedOver?: boolean } = {}) {
   // After the pages are drawn, for the reason `restorePreviewPlaces` gives:
   // there is nothing to scroll through until they are.
   restorePreviewPlacesSoon(id);
+  // A printed box shows the arriving document's own build or nothing of the
+  // one just left (#273).
+  fillPrintedPanes();
   scheduleCompile();
 }
 

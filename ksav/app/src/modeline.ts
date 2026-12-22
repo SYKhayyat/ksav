@@ -115,7 +115,9 @@ export function modeLine(pane: panes.Leaf, wire: ModeLineWiring): HTMLElement {
     );
   }
   // A box that shows the engine's work names the engine and what its build is doing.
-  if (v.mode === "preview" || v.mode === "emitted") kids.push(el("span", { class: "ml-sep" }, ["·"]), engineChip());
+  if (v.mode === "preview" || v.mode === "emitted" || v.mode === "printed") {
+    kids.push(el("span", { class: "ml-sep" }, ["·"]), engineChip());
+  }
   return el("span", { class: "pane-name mode-line" }, kids);
 }
 

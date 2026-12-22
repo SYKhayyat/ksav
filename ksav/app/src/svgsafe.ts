@@ -80,6 +80,13 @@ export const SAFE_SVG_ELEMENTS: ReadonlySet<string> = new Set([
   "polygon",
   "circle",
   "ellipse",
+  // Measured from `hayro-svg`'s PDF pages (#273): the printed box draws the
+  // engine's own PDF, whose exporter groups glyphs and patterns with `<use>`
+  // and occasionally a mask or a pattern. None of them carries script, and a
+  // `<use>` is held to a fragment below.
+  "use",
+  "mask",
+  "pattern",
 ]);
 
 /** Attributes the engine emits — **measured**; see `SVG_ELEMENTS` for why. */
@@ -97,6 +104,13 @@ export const SAFE_SVG_ATTRIBUTES: ReadonlySet<string> = new Set([
   "fill-opacity",
   "stroke-opacity",
   "clip-rule",
+  "stroke-dasharray",
+  "stroke-dashoffset",
+  "mask",
+  "maskUnits",
+  "mask-type",
+  "patternUnits",
+  "patternTransform",
   "font-family",
   "font-size",
   "font-weight",
@@ -356,6 +370,12 @@ export function sanitizeSvg(svg: string): { safe: string; report: SanitizeReport
           continue;
         }
         if (!safeValue(a.name, a.value)) {
+          dropped.push(`${name}@${a.name}`);
+          continue;
+        }
+        // A `<use>` is an internal fragment reference: an external href would
+        // load a document, which is not something a rendered page needs.
+        if (name === "use" && (a.name === "href" || a.name === "xlink:href") && !a.value.startsWith("#")) {
           dropped.push(`${name}@${a.name}`);
           continue;
         }

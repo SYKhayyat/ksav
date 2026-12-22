@@ -26,6 +26,9 @@ typst-html = "0.15"
 krilla = { version = "0.8", default-features = false, features = ["raster-images"] }
 krilla-svg = "0.8"
 usvg = "0.47"
+# PDF pages back to SVG for `/build`'s `pages_svg` (#273); already in the tree
+# through `typst-svg`, so the lock does not move.
+hayro-svg = "0.7"
 typst-as-lib = { version = "0.16", features = ["typst-html"] }
 ecow = "0.2"
 serde = { version = "1", features = ["derive"] }

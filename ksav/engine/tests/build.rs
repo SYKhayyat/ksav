@@ -173,3 +173,29 @@ fn build_refuses_to_run_tex_and_build_tex_is_the_door_that_runs_it() {
         "{native}"
     );
 }
+
+/// #273: a build answers with its PDF's pages as SVG, the same contract
+/// `/compile` answers with, so a `printed` box draws them with the preview's
+/// own page renderer. The glyph outlines are flattened here, like Typst's.
+#[test]
+fn a_typst_build_answers_with_the_pdfs_pages_as_svg() {
+    let out = build(json!({ "body": "שלום עולם\n" }));
+    let pages = out["pages_svg"].as_array().expect("pages_svg on a build");
+    assert!(!pages.is_empty(), "{out}");
+    let first = pages[0].as_str().expect("a page is SVG text");
+    assert!(
+        first.starts_with("<svg"),
+        "{}",
+        first.chars().take(80).collect::<String>()
+    );
+    assert!(
+        first.contains("viewBox=\"0 0 "),
+        "{}",
+        first.chars().take(200).collect::<String>()
+    );
+    assert!(first.contains("<path"), "a page has its drawing");
+    assert!(!first.contains("<use"), "outlines are flattened, not <use>");
+    // A source export has no pages: it was never printed.
+    let source = build(json!({ "body": "שלום\n", "format": "source" }));
+    assert_eq!(source["pages_svg"], json!([]));
+}

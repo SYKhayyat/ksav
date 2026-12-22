@@ -58,12 +58,13 @@ import { linkRefusal, notesList, onePinned, viewRefusal, UNLINKED, type Link, ty
  * other panes open, because now it covers source"*. A drawer that covers the
  * source is a drawer you close to read what it is telling you about.
  */
-export type Renderer = "source" | "preview" | "outline" | "notes" | "marks" | "emitted";
+export type Renderer = "source" | "preview" | "printed" | "outline" | "notes" | "marks" | "emitted";
 
 /** The view each renderer draws, as a view — the five boxes the window had. */
 export const VIEW: Readonly<Record<Renderer, View>> = {
   source: { scope: { part: "file" }, mode: "source" },
   preview: { scope: { part: "body" }, mode: "preview" },
+  printed: { scope: { part: "body" }, mode: "printed" },
   outline: { scope: { part: "body" }, mode: "outline" },
   notes: { scope: { part: "notes" }, mode: "outline" },
   marks: { scope: { part: "body" }, mode: "marks" },
@@ -90,6 +91,7 @@ export function rendererOf(view: View): Renderer | null {
   // history, a different drawing (`compartments.proseOrRaw("writer")`).
   if (view.mode === "writer") return part === "body" || note ? "source" : null;
   if (view.mode === "preview") return part === "body" ? "preview" : null;
+  if (view.mode === "printed") return part === "body" ? "printed" : null;
   if (view.mode === "marks") return part === "body" ? "marks" : null;
   if (view.mode === "emitted") return part === "body" ? "emitted" : null;
   if (view.mode === "outline") return part === "body" ? "outline" : part === "notes" ? "notes" : null;

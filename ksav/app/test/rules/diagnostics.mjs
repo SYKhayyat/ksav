@@ -83,17 +83,23 @@ const SEEN = async (lines) => {
     // The note may be shown in the notes box pane while the leader pane folds
     // its lines away, so a line counts as marked if a pane that actually draws
     // it carries the mark (#464).
-    for (const v of views) {
-      if (n < 1 || n > v.state.doc.lines) continue;
-      v.dispatch({ effects: EditorViewScroll(v, n) });
-      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-      const dom = v.domAtPos(v.state.doc.line(n).from).node;
-      const el = dom.nodeType === 1 ? dom : dom.parentElement;
-      const lineEl = el?.closest(".cm-line");
-      if (lineEl && v.state.doc.lineAt(v.posAtDOM(lineEl)).number === n && lineEl.classList.contains("cm-error-line")) {
-        marked.push(n);
-        break;
+    //
+    // Looked at again for a few seconds: on a loaded machine two frames are not
+    // always enough for a long document to be drawn where it was scrolled to.
+    look: for (let tries = 0; tries < 30; tries++) {
+      for (const v of views) {
+        if (n < 1 || n > v.state.doc.lines) continue;
+        v.dispatch({ effects: EditorViewScroll(v, n) });
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const dom = v.domAtPos(v.state.doc.line(n).from).node;
+        const el = dom.nodeType === 1 ? dom : dom.parentElement;
+        const lineEl = el?.closest(".cm-line");
+        if (lineEl && v.state.doc.lineAt(v.posAtDOM(lineEl)).number === n && lineEl.classList.contains("cm-error-line")) {
+          marked.push(n);
+          break look;
+        }
       }
+      await new Promise((r) => setTimeout(r, 100));
     }
   }
   return { rows, marked };

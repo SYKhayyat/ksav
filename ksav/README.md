@@ -1191,6 +1191,7 @@ registry**, `engine/src/services.rs`, and none of them keeps a list of its own:
 | `suggest` | `POST /suggest` | `{word, user_words}` → `{suggestions[]}` |
 | `scan` | `POST /scan` | `{text}` → `{version, text_length, delims[], comments[]}` with JavaScript UTF-16 offsets |
 | `notes` | `POST /notes` | `{doc, text?, rules?, edit?: {from, to, insert}, close?}` → `{length, notes[], reparsed?}`: the notes in a document the engine keeps open, edit by edit, read off Typst's syntax tree, with JavaScript UTF-16 offsets; without `rules` it reads by the app's own (#238) |
+| `words` | `POST /words` | `{text, from?, to?}` → `{words}`: the words the range prints, with the markup taken out — one space per comment, call, argument list and content-group bracket, whitespace collapsed, native heading markers gone; the range is UTF-16 and the whole text when absent (#373) |
 | `commands` | `GET /commands` | the command registry (JSON) |
 | `templates` | `GET /templates` | the template registry (JSON, includes each body) |
 | `sefarim` | `GET /sefarim` | the sefer catalogue, for citation autocomplete |

@@ -89,6 +89,7 @@ const CALLS = [
   ["spell", (b) => b.spell("שלום", ""), { misspellings: [] }],
   ["suggest", (b) => b.suggest("שלום", ""), { suggestions: [] }],
   ["scan", (b) => b.scan("abc#f[x]"), scanWire("abc#f[x]")],
+  ["words", (b) => b.words("abc"), { words: "abc" }],
   ["notes", (b) => b.notes({ doc: "a", text: "#הערה[x]" }), { length: 8, notes: [] }],
   // The engine's own envelope, not the shape the client hopes for. A registry is a
   // *list*, and the body's one shape is an object, so the list travels under its

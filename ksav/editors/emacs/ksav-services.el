@@ -31,6 +31,7 @@
     ("spell" "POST" "/spell" nil)
     ("suggest" "POST" "/suggest" nil)
     ("scan" "POST" "/scan" nil)
+    ("words" "POST" "/words" nil)
     ("notes" "POST" "/notes" nil)
     ("commands" "GET" "/commands" nil)
     ("templates" "GET" "/templates" nil)

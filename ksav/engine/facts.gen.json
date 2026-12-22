@@ -1595,12 +1595,6 @@
       "why": "no ConTeXt body for this command yet"
     },
     {
-      "command": "גדול",
-      "engine": "context",
-      "kind": "refused",
-      "why": "no ConTeXt body for this command yet"
-    },
-    {
       "command": "קטן",
       "engine": "latex",
       "kind": "refused",
@@ -1685,12 +1679,6 @@
       "why": "no ConTeXt body for this command yet"
     },
     {
-      "command": "תת_שער",
-      "engine": "context",
-      "kind": "refused",
-      "why": "no ConTeXt body for this command yet"
-    },
-    {
       "command": "כותרת_בהערה",
       "engine": "latex",
       "kind": "refused",
@@ -1715,12 +1703,6 @@
       "why": "no ConTeXt body for this command yet"
     },
     {
-      "command": "מרכז",
-      "engine": "context",
-      "kind": "refused",
-      "why": "no ConTeXt body for this command yet"
-    },
-    {
       "command": "ימין",
       "engine": "latex",
       "kind": "refused",
@@ -1728,18 +1710,6 @@
     },
     {
       "command": "ימין",
-      "engine": "context",
-      "kind": "refused",
-      "why": "no ConTeXt body for this command yet"
-    },
-    {
-      "command": "שמאל",
-      "engine": "context",
-      "kind": "refused",
-      "why": "no ConTeXt body for this command yet"
-    },
-    {
-      "command": "משמאל_לימין",
       "engine": "context",
       "kind": "refused",
       "why": "no ConTeXt body for this command yet"
@@ -2280,36 +2250,6 @@
     },
     {
       "command": "גופי_הערות",
-      "engine": "context",
-      "kind": "refused",
-      "why": "no ConTeXt body for this command yet"
-    },
-    {
-      "command": "הערת_צד",
-      "engine": "context",
-      "kind": "refused",
-      "why": "no ConTeXt body for this command yet"
-    },
-    {
-      "command": "אזהרה",
-      "engine": "context",
-      "kind": "refused",
-      "why": "no ConTeXt body for this command yet"
-    },
-    {
-      "command": "הצלחה",
-      "engine": "context",
-      "kind": "refused",
-      "why": "no ConTeXt body for this command yet"
-    },
-    {
-      "command": "תיבה",
-      "engine": "context",
-      "kind": "refused",
-      "why": "no ConTeXt body for this command yet"
-    },
-    {
-      "command": "מקור",
       "engine": "context",
       "kind": "refused",
       "why": "no ConTeXt body for this command yet"
@@ -2340,12 +2280,6 @@
     },
     {
       "command": "מעבר_עמוד",
-      "engine": "context",
-      "kind": "refused",
-      "why": "no ConTeXt body for this command yet"
-    },
-    {
-      "command": "הזחה",
       "engine": "context",
       "kind": "refused",
       "why": "no ConTeXt body for this command yet"
@@ -3183,6 +3117,13 @@
       "name": "scan",
       "method": "post",
       "path": "/scan",
+      "cost": "work",
+      "reach": "all"
+    },
+    {
+      "name": "words",
+      "method": "post",
+      "path": "/words",
       "cost": "work",
       "reach": "all"
     },

@@ -1050,6 +1050,8 @@ export interface Backend {
   places(body: string, cfg: DocConfig, at: BodySpot, assets?: RequestAssets): Promise<Places>;
   /** Structural facts from the Rust scanner, for consumers that can await. */
   scan(text: string, opts?: { signal?: AbortSignal }): Promise<ScanResult>;
+  /** The words a range prints, with the markup taken out (#373). */
+  words(text: string, from?: number, to?: number, opts?: { signal?: AbortSignal }): Promise<string>;
   /** The engine's note index for an open document, kept edit by edit (#238). */
   notes(req: NotesRequest): Promise<NotesAnswer>;
   /** Check text against both lexicons plus the writer's own words. */

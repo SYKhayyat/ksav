@@ -166,6 +166,8 @@ pub mod tex;
 /// (`BACKENDS.md` §8). Native-only, for the reason `tex` is.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod texinstall;
+/// The words a range of a document prints, with the markup taken out (#373).
+pub mod words;
 
 // The HTTP server uses tiny_http (net/threads) and can't target wasm.
 #[cfg(not(target_arch = "wasm32"))]

@@ -1335,6 +1335,18 @@ pub fn run() {
                 }
             }
 
+            // The editor is pushed to rather than polling on desktop: both
+            // arrival routes (the loopback and `ksav://`) end in the engine's
+            // inbox, and its notice fires on this handle from whichever thread
+            // received the packet.
+            {
+                use tauri::Emitter as _;
+                let handle = app.handle().clone();
+                ksav_engine::post::on_arrival(move || {
+                    let _ = handle.emit("girsa-arrival", ());
+                });
+            }
+
             // The loopback desk. A failure here costs the pairing and not the
             // editor: Ksav is a writing application first, and without it the
             // only thing that stops working is being handed a source.

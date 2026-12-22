@@ -646,8 +646,8 @@ const RULES = [
     // #53, and the class: **the engine's SVG reaches the DOM through the
     // allow-list, never as a string.**
     //
-    // Three sites did `host.innerHTML = svg`, and `flattenGlyphs` made it
-    // sharper by rewriting `<use>` into `<path>` with string surgery that kept
+    // Three sites did `host.innerHTML = svg`, and the old glyph flattening made
+    // it sharper by rewriting `<use>` into `<path>` with string surgery that kept
     // every attribute the `<use>` carried. A string assigned to `innerHTML` is
     // parsed as markup in the serve origin, so each attribute on it was a
     // decision the application had to get right and had not.

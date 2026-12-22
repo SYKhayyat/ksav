@@ -7,8 +7,9 @@ import { SVG_ATTRIBUTES, SVG_ELEMENTS } from "./svg-vocabulary.gen";
 // Every page of every preview reached the document through `host.innerHTML = svg`
 // — three sites, no sanitizer, no allow-list — and the issue's report was that any
 // attribute a hostile payload could get into the engine's output would ride into
-// the serve origin. `flattenGlyphs` made it sharper: it rewrites `<use>` into
-// `<path>` by **string surgery**, keeping every attribute the `<use>` carried
+// the serve origin. The old client-side glyph flattening made it sharper: it
+// rewrote `<use>` into `<path>` by **string surgery**, keeping every attribute
+// the `<use>` carried
 // (`keep = rest.replace(…)`), so the one place the client's own code manufactures
 // markup did it by copying whatever arrived.
 //

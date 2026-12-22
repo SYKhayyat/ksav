@@ -109,6 +109,17 @@ export async function run() {
     check("…and the prose survives that too", runtime.view.state.doc.toString(), prose);
     check("…and it is an error, not a success", chrome.statusClass(), "err");
 
+    // ------------------------------------------- desktop is pushed, not polled
+    {
+      const src = source();
+      ok("the desktop shell listens for the engine's arrival event", src.includes("listen(GIRSA_ARRIVAL_EVENT"));
+      ok("and the event name is the one the shell emits", src.includes('"girsa-arrival"'));
+      ok("HTTP and wasm keep the inbox poll", /installGirsaArrivals[\s\S]{0,300}pollInbox\(\)/u.test(src));
+      const boot = readFileSync(join(HERE, "../src/boot.ts"), "utf8");
+      ok("boot installs the arrival listener", boot.includes("installGirsaArrivals()"));
+      ok("…and no longer takes the poll directly", !boot.includes("installGirsaPoll"));
+    }
+
     // -------------------------------------------------- the structural half
     //
     // A new entry point is the way this comes back: `dropIntoGirsa` was written

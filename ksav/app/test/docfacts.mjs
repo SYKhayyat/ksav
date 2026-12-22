@@ -233,6 +233,27 @@ function ciJobs() {
 /** The two facts only a finished run knows. `run.mjs` supplies them. */
 export const RUNTIME = ["appAssertions", "appTestFiles"];
 
+// Test counts are floors, not exact equality (#427). Adding a test must not
+// turn main red after a push, and an ordinary local run (without the engine in
+// `dist/`) cannot measure the exact browser-build tally anyway. A page says
+// "more than N" and the fence checks that the measurement still reaches N.
+export const FLOORS = {
+  appAssertions: 16_000,
+  appTestFiles: 200,
+  engineTests: 1_300,
+  engineBinaries: 100,
+};
+
+/** The number a claim is spelled with: its floor, or the measured value. */
+export function claimNumber(factName, measured) {
+  return FLOORS[factName] ?? measured;
+}
+
+/** Does a stated number hold of the measurement? Floors may be below it. */
+export function claimHolds(factName, stated, measured) {
+  return FLOORS[factName] === undefined ? stated === measured : stated <= measured;
+}
+
 // ---------------------------------------------------------------- the pages
 //
 // Default-deny: every tracked `.md` is fenced unless it is covered here as a log.
@@ -373,10 +394,10 @@ export const CLAIMS = [
   ["ksav/README.md", "templates", (n) => `${n} templates (all compile)`],
   ["ksav/README.md", "noteDestinations", (n) => `all ${word(n)} destinations`],
   ["ksav/README.md", "ciJobs", (n) => `green across all ${word(n)} jobs`],
-  ["ksav/README.md", "appAssertions", (n) => `${group(n)} assertions`],
-  ["ksav/README.md", "appTestFiles", (n) => `across ${n} files`],
-  ["ksav/README.md", "engineTests", (n) => `${n} tests`],
-  ["ksav/README.md", "engineBinaries", (n) => `${n} binaries`],
+  ["ksav/README.md", "appAssertions", (n) => `more than ${group(n)} assertions`],
+  ["ksav/README.md", "appTestFiles", (n) => `more than ${n} files`],
+  ["ksav/README.md", "engineTests", (n) => `more than ${group(n)} tests`],
+  ["ksav/README.md", "engineBinaries", (n) => `more than ${n} binaries`],
   // The one claim that carries a marker: `documents` is too common a noun to
   // fence, so the reverse sweep declines it and the marker is what closes the
   // gap. See `markedClaimsIn`.

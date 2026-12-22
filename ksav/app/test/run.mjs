@@ -264,20 +264,24 @@ if (silent.length) {
 if (!fail && !broke && !silent.length && !FILTER.length && !engineInBundle()) {
   const { group } = await import(pathToFileURL(path.join(HERE, "docfacts.mjs")).href);
   console.log(
-    `\n(no engine in app/dist, so the browser halves skipped and the documentation fences for ` +
-      `assertion counts need a build that has one: ${group(pass + fail)} assertions ran, ` +
-      "`npm run build:wasm` measures all of them)",
+    `\n(no engine in app/dist, so the browser halves skipped: ${group(pass + fail)} assertions ` +
+      `across ${files.length} files ran. The README's test counts are floors (#427); the browser ` +
+      "engine job checks them against the whole suite.)",
   );
 } else if (!fail && !broke && !silent.length && !FILTER.length) {
-  const { CLAIMS, RUNTIME, group, livingPages, numericClaimsIn, says, ROOT } = await import(
+  const { CLAIMS, RUNTIME, claimNumber, claimHolds, group, livingPages, numericClaimsIn, says, ROOT } = await import(
     pathToFileURL(path.join(HERE, "docfacts.mjs")).href
   );
   const measured = { appAssertions: pass + fail, appTestFiles: files.length };
   const wrong = [];
-  // Forward: each declared claim must be spelled with the number this run got.
+  // Forward: each declared claim must be spelled with the number (or floor)
+  // this run measures.
   for (const [file, factName, text] of CLAIMS) {
     if (!RUNTIME.includes(factName)) continue;
-    const want = text(measured[factName]);
+    const n = measured[factName];
+    const at = claimNumber(factName, n);
+    if (!claimHolds(factName, at, n)) wrong.push(`${factName} is ${group(n)}, below ${group(at)}`);
+    const want = text(at);
     const body = await readFile(path.join(ROOT, file), "utf8");
     if (!says(body, want)) wrong.push(`${file} does not say "${want}"`);
   }
@@ -289,10 +293,12 @@ if (!fail && !broke && !silent.length && !FILTER.length && !engineInBundle()) {
     const body = await readFile(path.join(ROOT, file), "utf8");
     for (const c of numericClaimsIn(body)) {
       // A noun can name more than one fact; only the runtime ones are this
-      // run's business, and a claim about any of them has to match.
+      // run's business, and a claim about any of them has to hold.
       for (const f of c.facts) {
         if (!RUNTIME.includes(f)) continue;
-        if (c.number !== measured[f]) wrong.push(`${file}: "${c.said}" — it was ${group(measured[f])}`);
+        if (!claimHolds(f, c.number, measured[f])) {
+          wrong.push(`${file}: "${c.said}" — it was ${group(measured[f])}`);
+        }
       }
     }
   }

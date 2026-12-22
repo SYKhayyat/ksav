@@ -27,6 +27,8 @@
 import { headingsFromScan, sectionAt, sectionEnd, type HeadingInfo } from "./headings";
 import {
   assertScanText,
+  commandAt,
+  nameEnd,
   nodesNamed,
   langOf,
   scan as scanSpans,
@@ -164,25 +166,6 @@ function skipSpace(text: string, i: number): number {
   return i;
 }
 
-/**
- * Split an argument list at top-level commas, segments kept verbatim.
- *
- * This used to carry its own walk with a "quotes count only where a value
- * starts" rule — a *third* answer about `"`, invented so that a gershayim in
- * prose (`עיין רש"י`) could not swallow the rest of the list while
- * `#הערה_בשם("א, ב")` still read as one argument. `spans.ts` gets both without
- * the heuristic, because it knows whether it is in code or in content.
- *
- * The empty final segment a trailing comma produces is kept — the callers below
- * index into these positions — except when it is the only one, which is what
- * `#הערה_בשם()` looks like.
- */
-function splitArgs(inner: string): string[] {
-  const groups = splitArgsRaw(inner, 0, inner.length);
-  if (groups.length === 1 && inner.slice(groups[0].from, groups[0].to).trim() === "") return [];
-  return groups.map((g) => inner.slice(g.from, g.to));
-}
-
 /** `"א"` → `א`; `[א]` → `א`; anything else → itself, trimmed. */
 function unquote(raw: string): string {
   const s = raw.trim();
@@ -193,8 +176,61 @@ function unquote(raw: string): string {
 
 /** Is `arg` a named argument, and if so which name? */
 function argName(arg: string): string | null {
-  const m = /^\s*([A-Za-z0-9֐-׿_]+)\s*:/.exec(arg);
-  return m ? m[1] : null;
+  let i = 0;
+  while (i < arg.length && /\s/.test(arg[i])) i++;
+  const e = nameEnd(arg, i);
+  if (e === i) return null;
+  let j = e;
+  while (j < arg.length && /\s/.test(arg[j])) j++;
+  return arg[j] === ":" ? arg.slice(i, e) : null;
+}
+
+/** The fields a deferred marker's argument list carries, in its own coordinates. */
+interface RefArgs {
+  name: string | null;
+  /** Offset of the name inside the argument list. */
+  at: number;
+  /** The name as written, trimmed. */
+  bare: string;
+  kind: string | null;
+  rest: string[];
+}
+
+/** The paren form of a marker: the first positional argument is the name. */
+function parseRefArgs(inner: string): RefArgs {
+  let nameArg: { text: string; at: number } | null = null;
+  let kind: string | null = null;
+  const rest: string[] = [];
+  for (const g of splitArgsRaw(inner, 0, inner.length)) {
+    const a = inner.slice(g.from, g.to);
+    if (a.trim() === "") continue;
+    const named = argName(a);
+    if (named === "סוג" || named === "kind") {
+      kind = a.slice(a.indexOf(":") + 1).trim();
+    } else if (named === "שם" || named === "name") {
+      nameArg = { text: a.slice(a.indexOf(":") + 1), at: g.from + a.indexOf(":") + 1 };
+    } else if (!named && !nameArg) {
+      nameArg = { text: a, at: g.from };
+    } else {
+      rest.push(a.trim());
+    }
+  }
+  if (!nameArg) return { name: null, at: 0, bare: "", kind, rest };
+  const lead = nameArg.text.length - nameArg.text.trimStart().length;
+  const bare = nameArg.text.trim();
+  return { name: unquote(bare), at: nameArg.at + lead, bare, kind, rest };
+}
+
+/**
+ * The name and layout a deferred marker's argument list carries.
+ *
+ * `scan` reads the same fields through the same `parseRefArgs`. This is how a
+ * caller holding a marker's arguments but not the whole document (prose mode)
+ * asks, rather than parsing the list a second time with its own regexes (#304).
+ */
+export function markerFields(inner: string): { name: string; kind: string | null } {
+  const f = parseRefArgs(inner);
+  return { name: f.name ?? inner.split(",")[0].trim(), kind: f.kind };
 }
 
 /** Find `#name` occurrences that are real calls, outside comments. */
@@ -290,36 +326,16 @@ export function scan(text: string, spans: SpanScan = scanSpans(text)): Scan {
 
     // The paren form: the first *positional* argument is the name; `סוג:` (or
     // `kind:`) is the layout; everything else passes through untouched.
-    const args = splitArgs(inner);
-    let nameArg: { text: string; at: number } | null = null;
-    let kind: string | null = null;
-    const rest: string[] = [];
-    let cursor = open + 1;
-    for (const a of args) {
-      const at = cursor;
-      cursor += a.length + 1;
-      const named = argName(a);
-      if (named === "סוג" || named === "kind") {
-        kind = a.slice(a.indexOf(":") + 1).trim();
-      } else if (named === "שם" || named === "name") {
-        nameArg = { text: a.slice(a.indexOf(":") + 1), at: at + a.indexOf(":") + 1 };
-      } else if (!named && !nameArg) {
-        nameArg = { text: a, at };
-      } else {
-        rest.push(a.trim());
-      }
-    }
-    if (!nameArg) continue;
-    const lead = nameArg.text.length - nameArg.text.trimStart().length;
-    const bare = nameArg.text.trim();
+    const f = parseRefArgs(inner);
+    if (f.name === null) continue;
     refs.push({
-      name: unquote(bare),
+      name: f.name,
       from: start,
       to: close + 1,
-      nameFrom: nameArg.at + lead,
-      nameTo: nameArg.at + lead + bare.length,
-      kind,
-      rest: rest.join(", "),
+      nameFrom: open + 1 + f.at,
+      nameTo: open + 1 + f.at + f.bare.length,
+      kind: f.kind,
+      rest: f.rest.join(", "),
       lang,
       hash,
     });
@@ -666,12 +682,22 @@ export function includeLine(name: string): string {
 
 /** Does this document already include that one? */
 export function includes(text: string, name: string): boolean {
-  return text
-    .split("\n")
-    .some((line) => {
-      const m = /^\s*#(?:כלול|include_part)\(\s*"([^"]*)"\s*\)\s*$/u.exec(line);
-      return m?.[1]?.trim() === name;
-    });
+  const s = scanSpans(text);
+  for (const n of nodesNamed(s, ["כלול", "include_part"])) {
+    if (!n.args) continue;
+    // On a line of its own — the form the engine reads.
+    const lineStart = text.lastIndexOf("\n", n.from - 1) + 1;
+    const nl = text.indexOf("\n", n.to);
+    const lineEnd = nl < 0 ? text.length : nl;
+    if (text.slice(lineStart, n.from).trim() || text.slice(n.to, lineEnd).trim()) continue;
+    // Its one argument is a string literal, found by the scan rather than by a
+    // regex over quotes (#304).
+    const str = s.strings.find((g) => g.from > n.args!.from && g.to < n.args!.to);
+    if (!str || text[str.from - 1] !== '"' || text[str.to] !== '"') continue;
+    if (text.slice(n.args.from, str.from - 1).trim() || text.slice(str.to + 1, n.args.to).trim()) continue;
+    if (text.slice(str.from, str.to).trim() === name) return true;
+  }
+  return false;
 }
 
 /** The places a deferred body can be filed. */
@@ -945,13 +971,13 @@ export function insertDeferred(
  * quietly turn something else into a note.
  */
 export function deferSnippet(insert: string, name: string): { marker: string; body: string } | null {
-  const m = /^#([A-Za-z0-9֐-׿_]+)/.exec(insert.trim());
-  if (!m || !NOTE_COMMANDS.includes(m[1])) return null;
-  const cmd = m[1];
-  const lang = langOf(cmd);
-  let i = m[0].length;
-  let args = "";
   const s = insert.trim();
+  const head = commandAt(s);
+  if (!head || !NOTE_COMMANDS.includes(head.name)) return null;
+  const cmd = head.name;
+  const lang = langOf(cmd);
+  let i = head.to;
+  let args = "";
   const spanScan = scanSpans(s);
   if (s[i] === "(") {
     const close = spanScan.closes.get(i);

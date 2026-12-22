@@ -46,7 +46,7 @@ import { noteFor } from "./notes";
 import type { NotePick } from "./channels";
 import { continueSeries, inSeries, resequenceAt } from "./numbering";
 import type { EditorView } from "@codemirror/view";
-import { SPELLING, docTextOf, langOf, type ListKind } from "./spans";
+import { SPELLING, commandAt, docTextOf, langOf, type ListKind } from "./spans";
 import { alignPlan, edgeOf } from "./alignment";
 import { t, tf } from "./i18n";
 import { tieredNoteAt } from "./notes";
@@ -56,7 +56,7 @@ import * as runtime from "./runtime";
 
 /** A command name, if this snippet begins with one. */
 export function commandOf(snippet: string): string | null {
-  return /^#([A-Za-z0-9֐-׿_]+)/u.exec(snippet)?.[1] ?? null;
+  return commandAt(snippet)?.name ?? null;
 }
 
 export type Insertion =

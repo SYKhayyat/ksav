@@ -136,6 +136,14 @@ export async function run() {
   check("scan: nested groups", t.slice(s.defs[0].bodyFrom, s.defs[0].bodyTo).includes("תא[ב]"), true);
 }
 
+// An include is a call on a line of its own, read off the scan (#304).
+{
+  ok("includes: its own line", includes(includeLine("ביאורים") + "\n", "ביאורים"));
+  check("includes: prose is not an include", includes('ראו #כלול("ביאורים") כאן\n', "ביאורים"), false);
+  check("includes: a comment is not an include", includes('// #כלול("ביאורים")\n', "ביאורים"), false);
+  check("includes: another name is not this one", includes(includeLine("ביאורים") + "\n", "מקורות"), false);
+}
+
 // 9. the bodies region
 {
   const s = scan(`טקסט\n#גופי_הערות[\n#גוף_הערה("א")[x]\n]\n`);

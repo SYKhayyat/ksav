@@ -110,10 +110,16 @@ import { delimsOfLex, demandDelims } from "./delimits";
 
 // ---------------------------------------------------------------- characters
 
-const NAME_START = /[A-Za-z֐-׿_]/;
-const NAME_CH = /[A-Za-z0-9֐-׿_]/;
-
-function isNameStart(c: number): boolean {
+/**
+ * Whether a character may begin a Typst name — the one rule every reader of a
+ * command name asks (#304).
+ *
+ * It is a function over character codes rather than a regex class in each
+ * caller for a reason: sixteen modules used to spell `[A-Za-z0-9֐-׿_]` for
+ * themselves, so a change to what a name is would have had to reach sixteen
+ * copies, and the one file that decides what markup is did not own it.
+ */
+export function isNameStart(c: number): boolean {
   return (
     (c >= 0x41 && c <= 0x5a) || // A-Z
     (c >= 0x61 && c <= 0x7a) || // a-z
@@ -122,8 +128,53 @@ function isNameStart(c: number): boolean {
   );
 }
 
-function isNameCh(c: number): boolean {
+/** Whether a character may continue a Typst name: a start character or a digit. */
+export function isNameCh(c: number): boolean {
   return isNameStart(c) || (c >= 0x30 && c <= 0x39);
+}
+
+/** One past the end of the name that begins at `at`, or `at` when none does. */
+export function nameEnd(text: string, at: number): number {
+  if (at >= text.length || !isNameStart(text.charCodeAt(at))) return at;
+  let e = at + 1;
+  while (e < text.length && isNameCh(text.charCodeAt(e))) e++;
+  return e;
+}
+
+/** The start of the name that ends at `end`, or `end` when there is none. */
+export function nameStartBefore(text: string, end: number): number {
+  let i = end;
+  while (i > 0 && isNameCh(text.charCodeAt(i - 1))) i--;
+  return i < end && isNameStart(text.charCodeAt(i)) ? i : end;
+}
+
+/** A command name read off the text: `#name`, or a bare `name` in code. */
+export interface CommandName {
+  /** Offset of the `#` when there was one, otherwise of the name. */
+  from: number;
+  /** One past the last character of the name. */
+  to: number;
+  name: string;
+  hash: boolean;
+}
+
+/**
+ * The command written at `at`: a `#` and a name, or a bare name when `bare`
+ * says so (how Typst writes a call inside an argument list). Null otherwise.
+ *
+ * `notes.ts`, `mode.ts`, `lists.ts`, `headings.ts`, `deferred.ts` and every
+ * other reader of a command name ask here, so the rule about what a name is
+ * lives in this file and is checked by a sweep (`spans.test.mjs`).
+ */
+export function commandAt(text: string, at = 0, bare = false): CommandName | null {
+  let start = at;
+  let hash = false;
+  if (text[at] === "#") {
+    hash = true;
+    start = at + 1;
+  } else if (!bare) return null;
+  const end = nameEnd(text, start);
+  return end > start ? { from: at, to: end, name: text.slice(start, end), hash } : null;
 }
 
 // ---------------------------------------------------------------- the model
@@ -2608,4 +2659,3 @@ export function bodyAt(scan: Scan, pos: number): Group | null {
   return null;
 }
 
-export { NAME_CH, NAME_START };

@@ -227,7 +227,7 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
     `test/rules` and `tools`; the rest of the recommended set is off for those
     files on purpose. Proved with a scratch file: an undeclared name is one error.
 - **C2: the ratchet under that target.** `boundary` (#368) may only shrink: the
-  number of modules reading the grammar (82), the debt list with the service that
+  number of modules reading the grammar (84), the debt list with the service that
   retires each entry, format conversion counted per file and in total (882 code
   lines over `interchange`/`org`/`docx`/`markdown`), and the direction of the
   prose guessed in exactly one place.

@@ -475,16 +475,39 @@ export function paraInItem(doc: string, list: ListInfo, pos: number): Edit | nul
 const TYPED_NUMBER = /^\s*\(?\s*(\d{1,3}|[א-ת]{1,2}|[ivxlcIVXLC]{1,6}|[A-Za-z])\s*[.)\]:]\s*/;
 /** …and the bullets: `-`, `–`, `*`, `•`. */
 const TYPED_BULLET = /^\s*[-–—*•·]\s+/;
-/** A number a writer emphasised, which is how the inventory's own spine is written. */
-const BOLD_WRAPPED = /^\s*#(?:הדגשה|bold)\[([^\]]*)\]\s*/;
+/**
+ * A number a writer emphasised, which is how the inventory's own spine is
+ * written — `#הדגשה[45.]`, or `#bold[45.]` in an English document.
+ *
+ * Read off `scan`, not a regex over `#הדגשה[` … `]`: the body of an emphasis is
+ * markup, and a regex that stops at the first `]` disagrees with the scanner on
+ * a nested bracket or an escaped one (#304). Returns where the wrapped
+ * emphasis (and the whitespace after it) ends, and its inner text.
+ */
+function boldWrap(line: string): { to: number; inner: string } | null {
+  const lead = line.length - line.trimStart().length;
+  const n = scan(line).nodes.find(
+    (x) => x.from === lead && (x.name === "הדגשה" || x.name === "bold"),
+  );
+  const body = n?.bodies[0];
+  if (!n || !body) return null;
+  let to = n.to;
+  while (to < line.length && /\s/.test(line[to])) to++;
+  return { to, inner: line.slice(body.from, body.to) };
+}
+
+/** The line with an emphasised typed number taken off, and nothing else changed. */
+function unBold(line: string): string {
+  const b = boldWrap(line);
+  if (!b) return line;
+  return TYPED_NUMBER.test(b.inner) || /^\s*[\d]/.test(b.inner) ? line.slice(b.to) : line;
+}
 
 /** What the writer had been typing in front of each item, if anything. */
 export type TypedMark = "number" | "letter" | "bullet" | "none";
 
 function markOf(line: string): TypedMark {
-  const bare = line.replace(BOLD_WRAPPED, (_m, inner: string) =>
-    TYPED_NUMBER.test(inner) || /^\s*[\d]/.test(inner) ? "" : _m,
-  );
+  const bare = unBold(line);
   if (TYPED_BULLET.test(bare)) return "bullet";
   const n = TYPED_NUMBER.exec(bare);
   if (!n) return bare === line ? "none" : "number";
@@ -493,9 +516,7 @@ function markOf(line: string): TypedMark {
 
 /** The line without whatever it was wearing. */
 function stripMark(line: string): string {
-  const bare = line.replace(BOLD_WRAPPED, (_m, inner: string) =>
-    TYPED_NUMBER.test(inner) || /^\s*[\d]/.test(inner) ? "" : _m,
-  );
+  const bare = unBold(line);
   return bare.replace(TYPED_BULLET, "").replace(TYPED_NUMBER, "").trim();
 }
 

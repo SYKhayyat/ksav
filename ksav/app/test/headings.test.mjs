@@ -295,6 +295,18 @@ export async function run() {
 }
 
 {
+  // The argument list is split with `spans.splitArgs`, so the same words inside
+  // a string or a content body are the writer's text and not the argument (#304).
+  check(
+    "a depth inside a string is not the depth",
+    contentsDepth('#תוכן(כותרת: "א, עומק: 5, ב")\n'),
+    null,
+  );
+  const d = "#כותרת1(כותרת: [א, בתוכן: false, ב])[פרק]\n";
+  ok("a בתוכן inside a body is not the heading's argument", inContents(d, headings(d)[0]));
+}
+
+{
   const made = addContents(D, "he", 2);
   ok("a contents can be made at a depth", made.text.startsWith("#תוכן(עומק: 2)"));
   check("and reads back as that depth", contentsDepth(made.text), 2);

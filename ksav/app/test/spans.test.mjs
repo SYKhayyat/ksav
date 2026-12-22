@@ -52,6 +52,33 @@ export async function run() {
   const names = (await readdir(SRC)).filter((f) => f.endsWith(".ts"));
   check("there is source to check", names.length > 15, true);
 
+  // #304: the name class is the lexer's too. Sixteen modules used to spell
+  // `[A-Za-z0-9֐-׿_]` (or `[A-Za-z֐-׿_]`) for themselves — a `#name` reader
+  // here, a named-argument reader there — so the rule for what a command name
+  // is lived in sixteen places and the one file that decides what markup is
+  // did not own it. One reader now: `spans.commandAt` / `nameEnd` /
+  // `isNameStart` / `isNameCh`, built on the lexer's own two predicates.
+  const NAME_CLASS = /\[[^\]]*(?:A-Za-z|\\w)[^\]]*֐-׿[^\]]*\]|\[[^\]]*֐-׿[^\]]*(?:A-Za-z|\\w)[^\]]*\]/u;
+  const namers = [];
+  for (const f of names) {
+    if (f === "spans.ts") continue;
+    const body = await readFile(path.join(SRC, f), "utf8");
+    body.split("\n").forEach((line, i) => {
+      if (!isComment(line) && NAME_CLASS.test(line)) namers.push(`${f}:${i + 1}`);
+    });
+  }
+  check("no module but spans.ts spells the command-name character class", namers, []);
+
+  // The reader the sweep points at (#304).
+  {
+    check("a name is read with its digits", spans.commandAt("#כותרת1[")?.name, "כותרת1");
+    check("a bare name needs `bare`", spans.commandAt("פריט[", 0), null);
+    check("…and with it reads", spans.commandAt("פריט[", 0, true)?.name, "פריט");
+    check("a digit cannot begin a name", spans.commandAt("#1x"), null);
+    check("the name that ends before a point", spans.nameStartBefore("abc #שם", 7), 5);
+    check("and none before a space", spans.nameStartBefore("abc ", 4), 4);
+  }
+
   /** A function whose job is to find the delimiter matching another one. */
   const MATCHER = /\bfunction\s+match(?:Bracket|Group|Paren|Delim|InText|Delimiter)\s*\(/;
   const matchers = [];

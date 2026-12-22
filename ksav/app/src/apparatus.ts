@@ -39,7 +39,7 @@ import { channelNotesIn, channelsIn, regionsShownIn, showRegionLine } from "./ch
 import { scan as scanDeferred } from "./deferred";
 import { docLang, nameIn, paramIn } from "./mode";
 import { BAND_FAMILY } from "./note-commands";
-import { langOf, nodesNamed, scan as scanSpans, type Node } from "./spans";
+import { commandAt, langOf, nodesNamed, scan as scanSpans, type Node } from "./spans";
 
 /** A collecting command, and the call that renders what it collected. */
 interface Rule {
@@ -259,7 +259,7 @@ export function addDump(doc: string, p: Unrendered): { text: string; caret: numb
   // called "מקורות" into "Sources" and pointed the dump at a stream nobody
   // collects into, which is the same silent-empty-block failure this module
   // exists to end, arriving through the fix for it.
-  const named = /^#([A-Za-z0-9֐-׿_]+)/u.exec(p.fix)?.[1] ?? "";
+  const named = commandAt(p.fix)?.name ?? "";
   const stream = paramIn(named, "זרם", langOf(named));
   const call =
     // A channel's fix already names its region — `#הצג_אזור("ביאור")` — so there

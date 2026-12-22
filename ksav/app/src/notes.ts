@@ -78,7 +78,17 @@ import {
 import { dumpFor } from "./apparatus";
 import { canonicalName, docLang, insertionAt, translated } from "./mode";
 import { DEFAULT_NOTE_KIND, DEFER_BODY_COMMANDS, DEFER_REF_COMMANDS, TIERS, opensNoteBody, tierCommand } from "./note-commands";
-import { editBetween, ownCopy, resumable, scan as scanSpans, type Node, type Scan } from "./spans";
+import {
+  commandAt,
+  editBetween,
+  ownCopy,
+  resumable,
+  scan as scanSpans,
+  splitArgsRaw,
+  topLevelColon,
+  type Node,
+  type Scan,
+} from "./spans";
 
 export type { NotePick } from "./channels";
 
@@ -1087,7 +1097,7 @@ export function scaffold(
     caret += line.length + 2;
   }
 
-  const named = marker ? /^#([A-Za-z0-9֐-׿_]+)/u.exec(marker)?.[1] : null;
+  const named = marker ? (commandAt(marker)?.name ?? null) : null;
   const legacy = named ? dumpFor(canonicalName(named), lang) : null;
   for (const line of [...made.tail, ...needed.tail, ...(legacy ? [legacy] : [])]) {
     if (scaffoldPresent(text, line)) continue;
@@ -1127,8 +1137,11 @@ export function regionShown(doc: string, name: string): boolean {
  * Both spellings, because the document may be written in either.
  */
 function scaffoldPresent(doc: string, line: string): boolean {
-  const command = /^#([A-Za-z0-9֐-׿_]+)/u.exec(line)?.[1];
-  const name = /"([^"]*)"/u.exec(line)?.[1];
+  const command = commandAt(line)?.name;
+  // The argument's string literal, read off the scan rather than a regex over
+  // quotes: inside a `[…]` body a `"` is a gershayim, not a delimiter (#304).
+  const str = scanSpans(line).strings[0];
+  const name = str ? line.slice(str.from, str.to) : undefined;
   if (!command) return false;
   // A call with no name is a whole-document line — the legacy dump calls — and
   // one of those per document is the answer `hasLine` was written for.
@@ -1219,13 +1232,21 @@ export function retargetNote(
  * back `rest` verbatim and this puts the one argument back, through
  * `channels.destinationArg`, which is the only thing that spells it.
  */
+/** The arguments that say where a note prints, either spelling. */
+const DEST_ARGS = ["ערוץ", "channel", "אזור", "region"];
+
 function destRest(rest: string, pick: NotePick, lang: "he" | "en"): string {
-  const kept = rest
-    .replace(/(?:^|,)\s*(?:ערוץ|channel|אזור|region)\s*:\s*"[^"]*"/gu, "")
-    .replace(/^\s*,/, "")
-    .trim()
-    .replace(/,\s*$/, "");
-  return [kept, destinationArg(pick, lang)].filter(Boolean).join(", ");
+  // Split into arguments with `spans`, not with a regex over commas and quotes:
+  // a channel named in a content body or a string is not an argument (#304).
+  const kept = splitArgsRaw(rest, 0, rest.length)
+    .filter((g) => {
+      const colon = topLevelColon(rest, g.from, g.to);
+      if (colon < 0) return true;
+      return !DEST_ARGS.includes(rest.slice(g.from, colon).trim());
+    })
+    .map((g) => rest.slice(g.from, g.to).trim())
+    .filter(Boolean);
+  return [...kept, destinationArg(pick, lang)].filter(Boolean).join(", ");
 }
 
 /**

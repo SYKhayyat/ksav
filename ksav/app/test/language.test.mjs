@@ -186,6 +186,14 @@ check(
   translated('#הגדרות_זרמים(זרמים: ("ביאור", "מקורות"))', "en"),
   '#streams_config(streams: ("Explanation", "Sources"))',
 );
+// Inside a `[…]` body a `"` is a gershayim and not a string literal, so the
+// content table — which rewrites *values* — leaves prose alone. The value scan
+// and the string scan are the lexer's, not a regex over quotes (#304).
+check(
+  "prose in a body is not a string value",
+  translated('#הדגשה[דבר "צד" כאן]', "en"),
+  '#bold[דבר "צד" כאן]',
+);
 
 // The writer's own text never passes through the table. `plan` splices the
 // selection in after translation, so a Hebrew word that happens to be in it is

@@ -80,7 +80,9 @@ export async function offerRecovery() {
   // The document it came from — a rescue with no id is from a build before the
   // id was stashed, and there is nothing to ask. The open document is checked
   // as well, and is what this used to check alone.
-  const home = rescued.id ? await docs.getDoc(rescued.id) : null;
+  // A bound file that cannot be read is the boot notice's business, not the
+  // recovery offer's: without the text there is nothing to compare.
+  const home = rescued.id ? await docs.getDoc(rescued.id).catch(() => null) : null;
   if (!crash.worthOffering(rescued, [runtime.docText(), home?.body])) {
     crash.clearRecovery();
     return;

@@ -1166,6 +1166,9 @@ function installHooks() {
       const config = { ...(doc.config ?? {}), ...change };
       runtime.setCurrentDoc({ ...doc, config });
       void docs.rememberConfig(doc.id, config).catch(reportSaveFailure);
+      // A file-backed document keeps its page setup in its file; the save is
+      // what writes it (see `docs.rememberConfig`).
+      if (doc.fileBacked) scheduleSave();
     },
     rememberConfig: (id, config) => void docs.rememberConfig(id, config as never).catch(reportSaveFailure),
   });

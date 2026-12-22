@@ -216,7 +216,9 @@ export async function compileUnfocused(): Promise<number> {
       // The writer came back. Everything still queued is work nobody is waiting
       // for, and the foreground compile is waiting behind it.
       if (generation !== startedAt || opendocs.focusedId() !== focused) break;
-      const stored = await docs.getDoc(entry.id);
+      // One document whose bound file cannot be read must not stop the other
+      // open documents from being laid out behind the writer's back.
+      const stored = await docs.getDoc(entry.id).catch(() => null);
       if (!stored) continue;
       // An open record with no state is one no editor has held — the window
       // opened straight into a preview box (#385) — and its newest text is the

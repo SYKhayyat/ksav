@@ -37,6 +37,7 @@ import { noteAt } from "./notes";
 import { offerRecovery, maybeCheckForUpdate, registerServiceWorker, showCrashPanel } from "./applifecycle";
 import { onGoToPart } from "./diagview";
 import { openPalette } from "./palette";
+import { troubleSaid } from "./diagnostics";
 import { refreshBaseline, updateTitleBar } from "./docswitch";
 import { render } from "./layout";
 import { runCompile } from "./compile";
@@ -139,6 +140,13 @@ export async function boot() {
   // …and now there is a document to put it on. `dir` is page setup, so it belongs
   // to the starter rather than to the application — see the note above.
   if (englishStarter) setPageSetup({ dir: "ltr" });
+  // A desktop document whose file could not be read is a sentence, not a silent
+  // skip to the next one: the writer's sefer is in the library and the reason it
+  // did not open is on screen.
+  const initFailed = docs.initFailure();
+  if (initFailed) {
+    showChromeNotice(`${t("openFailed")} — ${troubleSaid(initFailed, "general").said}`);
+  }
   if (durable) {
     // A binding lives in the store, so there is nothing to recall without one.
     void files.bindingFor(runtime.currentDoc.id).then((b) => {

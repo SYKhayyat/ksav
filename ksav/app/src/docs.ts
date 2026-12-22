@@ -91,6 +91,56 @@ export interface KsavDoc {
    * because it is read back through `panes.validTree`, never trusted.
    */
   layout?: unknown;
+  /**
+   * The document's text lives in the file it is bound to, not in this store.
+   *
+   * Desktop only (`kind: "tauri"`): there the file is a real path the writer
+   * can see, edit in another program and commit with git, and a second copy in
+   * IndexedDB reconciled with it by timestamps is two truths over one document.
+   * A file-backed record in `docs` holds metadata only — id, title, updated,
+   * layout — with an empty body and no assets: the file is the store, and
+   * `putDoc`/`getDoc` read and write it through [`useBoundFiles`]. The browser
+   * build leaves this unset; its IndexedDB record is the document.
+   */
+  fileBacked?: boolean;
+}
+
+/**
+ * The native file behind a file-backed document.
+ *
+ * Installed by `files.ts`, which owns bindings and the shell's file commands;
+ * `docs.ts` cannot import it without closing an import cycle (`files.ts` reads
+ * the library's file names from here). The defaults answer honestly for a
+ * build or a test with no desktop file bound at all.
+ */
+export interface BoundFiles {
+  /** Is this document bound to a native path? */
+  isBound(id: string): Promise<boolean>;
+  /** The bound file's text, or null when it cannot be read. `ask` may prompt. */
+  read(id: string, ask: boolean): Promise<string | null>;
+  /** Write the bound file; false when the path is not admitted this session. */
+  write(id: string, text: string): Promise<boolean>;
+  /** The bound file's modification time and size, or null. */
+  stamp(id: string): Promise<{ mtime: number; size: number } | null>;
+}
+
+let boundFiles: BoundFiles = {
+  async isBound() {
+    return false;
+  },
+  async read() {
+    return null;
+  },
+  async write() {
+    return false;
+  },
+  async stamp() {
+    return null;
+  },
+};
+
+export function useBoundFiles(files: BoundFiles): void {
+  boundFiles = files;
 }
 
 export interface LibraryEntry {
@@ -200,10 +250,15 @@ export function autoInterval(on: boolean | undefined, minutes: number | undefine
  * Its own function rather than a general `update`, because this is the one field
  * a writer changes by dragging a number in a panel — often, and while typing — and
  * it must not carry the body along with it and race the editor's own saves.
+ *
+ * A file-backed document's page setup is part of the document and lives in its
+ * file, so there is nothing to write here: the caller has already put the new
+ * setup on the open document, and the save that follows writes the file.
  */
 export async function rememberConfig(id: string, config: PageSetup): Promise<void> {
   const doc = await store.get<KsavDoc>(DOCS, id);
   if (!doc) return;
+  if (doc.fileBacked) return;
   await store.put(DOCS, id, { ...doc, config, updated: Date.now() });
 }
 
@@ -215,6 +270,7 @@ export async function rememberLayout(id: string, layout: unknown): Promise<void>
   const write = previous.then(async () => {
     const doc = await store.get<KsavDoc>(DOCS, id);
     if (!doc) return;
+    // A file-backed record is metadata, so a layout write stays metadata too.
     await store.put(DOCS, id, { ...doc, layout });
   });
   const settled = write.catch(() => undefined);
@@ -314,6 +370,30 @@ function upsert(entry: LibraryEntry) {
 export async function getDoc(id: string): Promise<KsavDoc | null> {
   const d = await store.get<KsavDoc>(DOCS, id);
   if (!d) return null;
+  // The file is the store: the record is metadata, and the text, assets and
+  // page setup come from the file itself. A file that cannot be read is an
+  // error rather than an empty document — handing back `body: ""` here would
+  // draw a blank page over a sefer and let the next edit write over it.
+  if (d.fileBacked) {
+    const text = await boundFiles.read(id, true);
+    if (text === null) {
+      throw new Error("NotFoundError: the file this document is bound to could not be read");
+    }
+    const parsed = parseDoc(text, d.title || "");
+    return {
+      id: d.id,
+      title: parsed.title || d.title,
+      body: parsed.body,
+      assets: parsed.assets,
+      updated: d.updated,
+      fileBacked: true,
+      ...(parsed.customCommands ? { customCommands: parsed.customCommands } : {}),
+      // A file that states no page setup still has to open the same way on
+      // every machine: the direction is read off the text (`openFile`'s rule).
+      config: parsed.config ?? { dir: inferredDir(parsed.body) },
+      ...(d.layout !== undefined ? { layout: d.layout } : {}),
+    };
+  }
   // Documents written before assets existed have no `assets` array.
   return { ...d, assets: await hydrateAssets(d.assets ?? []) };
 }
@@ -400,8 +480,21 @@ async function fileAssets(assets: DocAsset[]): Promise<StoredAsset[]> {
  * shows the new title; the durable write is awaited by the caller, which is
  * what makes "saved" mean saved. Rejects with `StorageFullError` when the
  * browser refuses — callers must surface that, never swallow it.
+ *
+ * For a file-backed desktop document the write goes to the bound file, and the
+ * record keeps metadata only. A write the shell refuses (the path is not
+ * admitted this session) throws, so the caller cannot believe a save landed.
  */
 export async function putDoc(doc: KsavDoc): Promise<void> {
+  if (doc.fileBacked) {
+    const text = serializeDoc(doc, settings.customCommands);
+    const written = await boundFiles.write(doc.id, text);
+    if (!written) {
+      throw new Error("NotAllowedError: the file this document is bound to could not be written");
+    }
+    await putFileMetadata(doc);
+    return;
+  }
   const saved: KsavDoc = { ...doc, assets: doc.assets ?? [], updated: Date.now() };
   doc.updated = saved.updated;
   const existing = index.find((e) => e.id === saved.id);
@@ -415,6 +508,106 @@ export async function putDoc(doc: KsavDoc): Promise<void> {
   await collectAssets().catch(() => {
     /* cleanup is best effort; the saved document is already durable */
   });
+}
+
+/**
+ * The metadata-only record of a file-backed document.
+ *
+ * The body, assets, custom commands and page setup belong to the file. What
+ * stays in IndexedDB is what the library and a switch need before the file is
+ * read: id, title, updated, the window layout.
+ */
+function metadataRecord(doc: KsavDoc, updated: number): KsavDoc {
+  return {
+    id: doc.id,
+    title: doc.title,
+    body: "",
+    assets: [],
+    updated,
+    fileBacked: true,
+    ...(doc.layout !== undefined ? { layout: doc.layout } : {}),
+  };
+}
+
+async function putFileMetadata(doc: KsavDoc, when = Date.now()): Promise<void> {
+  doc.updated = when;
+  const existing = index.find((e) => e.id === doc.id);
+  upsert(entryFor({ ...doc, updated: when }, existing?.fileName));
+  await store.put(DOCS, doc.id, metadataRecord(doc, when));
+  await collectAssets().catch(() => {
+    /* cleanup is best effort; the file is already written */
+  });
+}
+
+/**
+ * Move a document onto the file store: from now on its text lives in its bound
+ * file and the record carries metadata only.
+ *
+ * The file already holds the text (an Open or Save-as that admitted the path,
+ * or the migration below). Dropping the stored copy is the point of the change
+ * — two copies reconciled by timestamps is how work gets lost.
+ */
+export async function adoptFileBacked(doc: KsavDoc): Promise<void> {
+  doc.fileBacked = true;
+  await putFileMetadata(doc);
+}
+
+/**
+ * One-time migration of desktop documents that still keep their text in
+ * IndexedDB: a record bound to a native file is moved onto the file store.
+ *
+ * It runs at `init`, and only moves a record whose file it can already read
+ * without asking — a stack of native dialogs at boot is not a migration, and
+ * dropping the stored body without the file in hand would throw away the only
+ * copy. A document skipped here is adopted when the writer next saves or opens
+ * it (`adoptFileBacked`), so the two-store state drains rather than lingering.
+ */
+async function migrateFileBackedDocs(): Promise<void> {
+  const sameAssets = (a: DocAsset[], b: DocAsset[]) =>
+    a.length === b.length &&
+    a.every((x, i) => x.name === b[i].name && x.kind === b[i].kind && x.data === b[i].data);
+  for (const entry of [...index]) {
+    const record = await store.get<KsavDoc>(DOCS, entry.id);
+    if (!record || record.fileBacked) continue;
+    try {
+      if (!(await boundFiles.isBound(entry.id))) continue;
+      const text = await boundFiles.read(entry.id, false);
+      if (text === null) continue;
+      // Hydrated: the stored record carries asset hashes, and writing those to
+      // the file would drop the images.
+      const full = await getDoc(entry.id);
+      if (!full) continue;
+      const onDisk = parseDoc(text, record.title);
+      const same =
+        onDisk.body === full.body &&
+        sameAssets(onDisk.assets, full.assets ?? []) &&
+        (onDisk.customCommands ?? "") === (full.customCommands ?? "") &&
+        JSON.stringify(ownPageSetup(onDisk.config ?? {})) ===
+          JSON.stringify(ownPageSetup(full.config ?? {}));
+      if (same) {
+        await putFileMetadata(full, record.updated ?? Date.now());
+        continue;
+      }
+      const stamp = await boundFiles.stamp(entry.id);
+      if (stamp && record.updated > stamp.mtime) {
+        // Ksav's record is newer than the file (the short library save against
+        // the slower file one): write it out, then drop the copy.
+        const wrote = await boundFiles.write(
+          entry.id,
+          serializeDoc(full, settings.customCommands),
+        );
+        if (wrote) await putFileMetadata(full, record.updated ?? Date.now());
+        continue;
+      }
+      // The file was changed outside Ksav after the app last wrote its record:
+      // take the file, and keep the record's text in history so nothing is lost.
+      await pushSnapshot(full.id, full.body).catch(() => undefined);
+      await putFileMetadata(full, record.updated ?? Date.now());
+    } catch {
+      // Leave the record as it was: the file cannot be reached this session, and
+      // the stored body is still the only copy Ksav has.
+    }
+  }
 }
 
 export async function setFileName(id: string, fileName: string | undefined): Promise<void> {
@@ -454,6 +647,7 @@ export async function createDoc(
   assets: DocAsset[] = [],
   customCommands?: string,
   config?: PageSetup,
+  opts: { fileBacked?: boolean } = {},
 ): Promise<KsavDoc> {
   const doc: KsavDoc = { id: newId(), title, body, assets, updated: Date.now() };
   if (customCommands?.trim()) doc.customCommands = customCommands;
@@ -469,7 +663,14 @@ export async function createDoc(
   // between a `.ksav` opening the same way on two machines and opening the way
   // whoever opened it happens to like new documents.
   doc.config = config ?? settingsPageSetup();
-  await putDoc(doc);
+  if (opts.fileBacked) {
+    // The file the document was just opened from already holds all of this: the
+    // library gets the metadata record and the text stays on disk.
+    doc.fileBacked = true;
+    await putFileMetadata(doc);
+  } else {
+    await putDoc(doc);
+  }
   return doc;
 }
 
@@ -662,7 +863,25 @@ async function migrateFromLocalStorage(): Promise<void> {
  * Open the store and return the document to start in, creating the library on
  * first run. Must be awaited before anything else in this module is used.
  */
+/** Why the last `init` could not open a document, if it could not. */
+let initError: unknown = null;
+export function initFailure(): unknown {
+  return initError;
+}
+
+async function openForInit(id: string): Promise<KsavDoc | null> {
+  try {
+    return await getDoc(id);
+  } catch (e) {
+    // A bound file that cannot be read must not take the whole library down with
+    // it: remember why (for the boot notice), skip this document, try the next.
+    if (initError === null) initError = e;
+    return null;
+  }
+}
+
 export async function init(starter: string, untitled: string): Promise<KsavDoc> {
+  initError = null;
   index = readJson<LibraryEntry[]>(LIBRARY_KEY, []).filter(
     (e): e is LibraryEntry => !!e && typeof e.id === "string",
   );
@@ -671,19 +890,20 @@ export async function init(starter: string, untitled: string): Promise<KsavDoc> 
   // costs a stale list on a second `init`.
   librarySorted = null;
   await migrateFromLocalStorage();
+  if (!index.length) await rebuildIndex();
+  await migrateFileBackedDocs();
 
   const id = currentId();
   if (id) {
-    const doc = await getDoc(id);
+    const doc = await openForInit(id);
     if (doc) {
       if (!index.some((e) => e.id === doc.id)) await rebuildIndex();
       return doc;
     }
   }
-  if (!index.length) await rebuildIndex();
 
   for (const entry of library()) {
-    const doc = await getDoc(entry.id);
+    const doc = await openForInit(entry.id);
     if (doc) {
       setCurrentId(doc.id);
       return doc;

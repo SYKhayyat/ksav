@@ -7,6 +7,7 @@
 // picture is precisely what Word cannot edit. Markdown and plain text want
 // neither and go straight from the source.
 
+import type { DocConfig } from "./api";
 import { analyze } from "./brackets";
 import { scanForBackend } from "./scanmemo";
 import {
@@ -49,6 +50,40 @@ import { flushSaves } from "./save";
 // the intention behind it.
 let range: pagerange.PageSpec = pagerange.ALL;
 let rangeText = "";
+
+// ---------------------------------------------------------------- print cleaning
+//
+// Nikud and taamim are a fact about one printed page, not about the sefer: the
+// source stays pointed, and the next reader or proof still sees every mark.
+// Like the page range these are **deliberately not persisted** — a toggle left
+// on from last week's print job is how a sefer quietly goes out unpointed.
+// (Shemos-kedoshim replacement waits on the owner's substitution convention;
+// guessing one is a silent halachic error, not a missing feature — #44.)
+export interface CleanOptions {
+  stripNikud: boolean;
+  stripTaamim: boolean;
+}
+
+let clean: CleanOptions = { stripNikud: false, stripTaamim: false };
+
+/** The cleaning choices in force for the next export. */
+export function cleanOptions(): CleanOptions {
+  return { ...clean };
+}
+
+/** Set one or both cleaning choices; returns the state now in force. */
+export function setCleanOptions(patch: Partial<CleanOptions>): CleanOptions {
+  clean = { ...clean, ...patch };
+  return { ...clean };
+}
+
+/** The export's own fields, merged with anything the route already carries. */
+function exportConfig(extra: Partial<DocConfig> = {}): Partial<DocConfig> | undefined {
+  const out: Partial<DocConfig> = { ...extra };
+  if (clean.stripNikud) out.strip_nikud = true;
+  if (clean.stripTaamim) out.strip_taamim = true;
+  return Object.keys(out).length ? out : undefined;
+}
 
 /** What the writer typed into the pages box, verbatim. */
 export function pagesText(): string {
@@ -261,7 +296,7 @@ export async function exportPdf() {
     await exportByEngine();
     return;
   }
-  const res = await compileForExport(rangeText ? { pdf_pages: rangeText } : undefined);
+  const res = await compileForExport(exportConfig(rangeText ? { pdf_pages: rangeText } : {}));
   if (!res?.pdf_base64) {
     // A PDF/A export can be refused for a real, nameable reason — an
     // unembeddable font, a missing title — and "compile error" over the top of
@@ -299,7 +334,7 @@ export async function exportPdf() {
  * writer who chose `omit` still learns what was left out of the file.
  */
 async function exportByEngine() {
-  const res = await buildForExport("pdf");
+  const res = await buildForExport("pdf", undefined, exportConfig());
   if (!res) return;
   const refused = res.report.filter((g) => g.kind === "refused");
   const approximate = res.report.filter((g) => g.kind === "approximate");
@@ -465,7 +500,7 @@ export async function exportTypstCompact() {
  * fallback for the web export when Typst's HTML backend cannot handle a
  * document. It is not reflowable and is not what "Export HTML" should mean.
  */
-function pageImageHtml(banner = ""): string {
+function pageImageHtml(banner = "", pages: readonly string[] = currentPages()): string {
   // `currentPages()`, not `runtime.lastResult`. They are two records of the
   // pages on screen and they disagree exactly when it matters: a failed compile
   // returns `pages_svg: []`, `compile.ts` stores it unconditionally and skips
@@ -479,8 +514,8 @@ function pageImageHtml(banner = ""): string {
   // Flat glyphs arrive already flattened from the engine: a page as Typst
   // writes it is 2,254 `<use>` elements and half a second of layout, and this
   // path lays out *every* page at once with a `print()` waiting on it.
-  const pages = pagerange
-    .select(range, currentPages())
+  const shown = pagerange
+    .select(range, pages)
     .map((s) => `<div class="page">${s}</div>`)
     .join("\n");
   return `<!doctype html><html dir="${docConfig().dir}"><head><meta charset="utf-8">
@@ -489,7 +524,7 @@ function pageImageHtml(banner = ""): string {
 .page svg{width:100%;height:auto;display:block}
 .healed{background:#fef3c7;border:1px solid #d97706;color:#78350f;max-width:820px;
   margin:0 auto 24px;padding:10px 14px;border-radius:6px;font:14px system-ui,sans-serif}
-@media print{.healed{display:none}}</style></head><body>${banner}${pages}</body></html>`;
+@media print{.healed{display:none}}</style></head><body>${banner}${shown}</body></html>`;
 }
 
 /** How many closers the preview is holding that the writer never typed. */
@@ -507,10 +542,22 @@ function healedCount(): number {
  */
 export async function exportHtml() {
   runtime.closeMenus();
-  const { html, why } = await reflowableHtml();
+  const override = exportConfig();
+  const { html, why } = await reflowableHtml(override);
+  let fallback = "";
+  if (!html) {
+    // Cleaning is applied to pages too. The preview's pages are of the pointed
+    // source, so an export that asked for clean text has to lay the document
+    // out again with the same choices rather than print the old pictures.
+    fallback = pageImageHtml();
+    if (override) {
+      const res = await compileForExport(override);
+      if (res?.pages_svg?.length) fallback = pageImageHtml("", res.pages_svg);
+    }
+  }
   await handOver(
     runtime.fileStem() + ".html",
-    new Blob([html ?? pageImageHtml()], { type: "text/html;charset=utf-8" }),
+    new Blob([html ?? fallback], { type: "text/html;charset=utf-8" }),
   );
   // This is the one route the fallback sentence is true of, so this is where it
   // is said. A file *was* produced; it is pictures rather than text, and that is
@@ -671,7 +718,7 @@ function wordCost(doc: string): { said: string; kind: "ok" | "warn" } {
 
 export async function exportWord() {
   runtime.closeMenus();
-  const { html, why } = await reflowableHtml();
+  const { html, why } = await reflowableHtml(exportConfig());
   if (!html) return wordUnavailable(why);
   const { inner, styles } = splitHtml(html);
   // `.doc` (not `.docx`): Word opens HTML under this extension and converts it,
@@ -695,7 +742,7 @@ export async function exportWord() {
 /** The same content onto the clipboard, for pasting into an already-open Word. */
 export async function copyForWord() {
   runtime.closeMenus();
-  const { html, why } = await reflowableHtml();
+  const { html, why } = await reflowableHtml(exportConfig());
   if (!html) return wordUnavailable(why);
   const { inner, styles } = splitHtml(html);
   const full = wordEnvelope(inner, styles);
@@ -751,7 +798,7 @@ export async function exportText() {
   );
 }
 
-export function doPrint() {
+export function doPrint(): void | Promise<void> {
   runtime.closeMenus();
   // Same refusal as the PDF, and for a stronger reason: paper is the one route
   // that cannot be undone by deleting a file.
@@ -767,6 +814,7 @@ export function doPrint() {
   }
   const w = window.open("", "_blank");
   if (!w) return;
+  const override = exportConfig();
   // Printing wants the page images: what comes out of the printer must look
   // exactly like the PDF, which reflowable HTML would not.
   //
@@ -786,15 +834,42 @@ export function doPrint() {
   const banner = healed
     ? `<div class="healed">⚠ ${escapeAttr(tf("previewHealed", healed))}</div>`
     : "";
-  w.document.write(pageImageHtml(banner));
-  w.document.close();
-  w.focus();
-  // Keep the click handler's immediate UI truthful even when the service is
-  // asynchronous; the shared scan below can refine the same answer later.
-  if (healed) runtime.setStatus(`⚠ ${tf("previewHealed", healed)}`, "warn");
-  // Reported, not swallowed: a backend that is down makes this throw, and an
-  // unhandled rejection in an export handler is a print that never happens with
-  // nothing said about why.
-  voidAction("general", warnIfHealed);
-  setTimeout(() => w.print(), 300);
+  // With no cleaning asked for, the preview's pages are the printed pages and
+  // nothing needs laying out again. That path stays synchronous, which is what
+  // opening the window before the user gesture ends requires.
+  if (!override) {
+    w.document.write(pageImageHtml(banner));
+    w.document.close();
+    w.focus();
+    // Keep the click handler's immediate UI truthful even when the service is
+    // asynchronous; the shared scan below can refine the same answer later.
+    if (healed) runtime.setStatus(`⚠ ${tf("previewHealed", healed)}`, "warn");
+    // Reported, not swallowed: a backend that is down makes this throw, and an
+    // unhandled rejection in an export handler is a print that never happens with
+    // nothing said about why.
+    voidAction("general", warnIfHealed);
+    setTimeout(() => w.print(), 300);
+    return;
+  }
+  // Cleaned pages are not the preview's pages, so they are laid out once, on a
+  // copy of the document with the choices applied — the same request Export PDF
+  // makes. The window was opened before the await, so the popup blocker has
+  // already been answered by the click.
+  runtime.setStatus(t("rendering"), "");
+  return (async () => {
+    const res = await compileForExport(override);
+    if (!res?.pages_svg?.length) {
+      const why = res?.diagnostics?.find((d) => d.severity === "error")?.message;
+      runtime.setStatus(why ? `${t("compileError")} — ${why}` : t("compileError"), "err");
+      w.document.write(`<p dir="auto">${escapeAttr(why ?? t("compileError"))}</p>`);
+      w.document.close();
+      return;
+    }
+    w.document.write(pageImageHtml(banner, res.pages_svg));
+    w.document.close();
+    w.focus();
+    if (healed) runtime.setStatus(`⚠ ${tf("previewHealed", healed)}`, "warn");
+    else runtime.setStatus("", "");
+    setTimeout(() => w.print(), 300);
+  })();
 }

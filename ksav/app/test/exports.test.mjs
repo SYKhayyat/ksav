@@ -893,6 +893,51 @@ export async function run() {
         delete globalThis.window.__TAURI_INTERNALS__;
       }
     }
+
+    // ------------------------- 13. what comes off the printer (#44)
+
+    {
+      // The source is pointed and stays pointed; the export request carries the
+      // two per-export choices, and print lays the document out again so the
+      // pictures it prints are the clean ones rather than the preview's.
+      const sent = [];
+      withDoc("בְּרֵאשִׁ֖ית\n");
+      exports_.setCleanOptions({ stripNikud: true, stripTaamim: true });
+      runtime.setBackend({
+        async compile(_body, config, opts) {
+          sent.push({ config, opts });
+          if (opts?.format === "html") {
+            return { ok: true, html: "<html><body><p>בראשית</p></body></html>", pages_svg: [], diagnostics: [] };
+          }
+          return { ok: true, pages_svg: ["<svg id='cleanpage'/>"], pages_hash: ["h"], diagnostics: [], pdf_base64: "AA==" };
+        },
+        async build(_body, config) {
+          sent.push({ config, opts: { format: "build" } });
+          return { ok: true, files: [], report: [], errors: [], pdf_base64: "AA==" };
+        },
+      });
+
+      captured.printed = null;
+      exports_.setPages("");
+      await exports_.doPrint();
+      check("print asks the engine for a clean layout", sent.length, 1);
+      check("with nikud stripped", sent[0].config.strip_nikud, true);
+      check("and taamim stripped", sent[0].config.strip_taamim, true);
+      ok("and prints the pages that came back", captured.printed?.html.includes("cleanpage"), captured.printed?.html);
+      check("the source still has its points", "בְּרֵאשִׁ֖ית\n", runtime.docText());
+
+      sent.length = 0;
+      captured.downloads.length = 0;
+      await exports_.exportPdf();
+      check("PDF carries both choices too", [sent[0]?.config.strip_nikud, sent[0]?.config.strip_taamim], [true, true]);
+
+      sent.length = 0;
+      await exports_.exportWord();
+      check("and Word's HTML does", [sent[0]?.config.strip_nikud, sent[0]?.config.strip_taamim], [true, true]);
+
+      exports_.setCleanOptions({ stripNikud: false, stripTaamim: false });
+      check("the choices are per export and can go back off", exports_.cleanOptions(), { stripNikud: false, stripTaamim: false });
+    }
   } finally {
     restore();
   }

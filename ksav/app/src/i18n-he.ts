@@ -1023,6 +1023,11 @@ export const HE: Dict = {
   pagesBeyond: "למסמך יש {0} עמודים בלבד.",
   pagesBeyondOne: "למסמך יש עמוד אחד בלבד.",
   pagesUnreadable: "לא הצלחתי לקרוא: {0}",
+  // What comes off the printer, not what is written in the sefer.
+  cleanLabel: "הדפסה",
+  stripNikud: "הסרת ניקוד",
+  stripTaamim: "הסרת טעמים",
+  cleanNote: "חל על הייצוא בלבד; המקור נשאר מנוקד.",
   noPagesReflow: "הטקסט זורם — אין בו עמודים לבחור",
   noPagesSource: "המקור עצמו — אין בו עמודים לבחור",
   fromDocument: "פקודה של המסמך",

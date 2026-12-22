@@ -22,6 +22,8 @@
     "pdf_standard": "",
     "pdf_tagged": true,
     "pdf_pages": "",
+    "strip_nikud": false,
+    "strip_taamim": false,
     "prevent_orphans": false,
     "continuous": false,
     "separate_volume": false,

@@ -143,6 +143,7 @@ pub mod policy;
 /// listener and nothing to hand it a source.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod post;
+pub mod print;
 pub mod probe;
 /// The JSON scan used by the bracket-lint seam in Rust and WASM.
 pub mod scan;

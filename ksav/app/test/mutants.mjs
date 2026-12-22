@@ -910,7 +910,7 @@ const MUTANTS = [
     red: /✗ drawn · synth-note-in-note · every note is one chip/u,
     needs: ["KSAV_CHROMIUM"],
     rebuild: "build:wasm",
-    steps: [{ replace: "src/ksav-lang.ts", from: "      if (!touchedAt(s.from, s.to) && !opened(s.from, s.to)) {", to: "      if (false) {" }],
+    steps: [{ replace: "src/ksav-lang.ts", from: "      if (!touchedAt(s.from, s.to) && !opened(s.from, s.to) && !around.typing(s.from, s.to)) {", to: "      if (false) {" }],
   },
   {
     id: "writer-no-line-below-a-final-table",

@@ -152,4 +152,23 @@ export async function run() {
     const broken = doc.slice(0, 5000) + "#f(]" + doc.slice(5000);
     check("an unbalancing edit still scans right", firstDifference(plain(spans.scan(broken)), plain(spans.scanFromScratch(broken))), null);
   }
+
+  // #445: the counter the browser's `incremental` fence reads must count a scan
+  // from nothing, not the window an edit re-lexes — or every keystroke in a
+  // sefer reads as a whole-document scan however cheap it actually was.
+  {
+    spans.clearScanCache();
+    const doc = sefer(200);
+    spans.scan(doc);
+    const before = spans.scanMissCount();
+    const mid = doc.indexOf("\n", doc.length >> 1) + 1;
+    const edited = doc.slice(0, mid) + "א" + doc.slice(mid);
+    spans.scan(edited);
+    check("a keystroke that rescans a window is not a whole-document scan", spans.scanMissCount() - before, 0);
+    const broken = edited.slice(0, 5000) + "#f(]" + edited.slice(5000);
+    spans.scan(broken);
+    check("an edit the window cannot splice is a whole-document scan", spans.scanMissCount() - before, 1);
+    spans.scan("א#הדגשה[ב]");
+    check("a text below the incremental size is a whole-document scan", spans.scanMissCount() - before, 2);
+  }
 }

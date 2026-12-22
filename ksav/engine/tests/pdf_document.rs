@@ -198,3 +198,40 @@ fn the_text_layer_pass_leaves_the_drawing_alone() {
     assert!(has(&fixed, "<0001> <05DC05B9>"), "the base glyph lost its cluster");
     assert!(!has(&fixed, "<0002> <05DC05B9>"), "the mark glyph still repeats the cluster");
 }
+
+/// The warnings that name pages for #386 and #387, as (message, line).
+fn note_page_warnings(body: &str) -> Vec<(String, Option<usize>)> {
+    let out = ksav_engine::compile(body, &DocConfig::default());
+    assert!(out.ok, "the document laid out: {:?}", out.diagnostics);
+    out.diagnostics
+        .into_iter()
+        .filter(|d| d.severity == "warning" && d.message.contains("a note marked on page"))
+        .map(|d| (d.message, d.line))
+        .collect()
+}
+
+/// #386: a run of headings migrates to the next page and leaves its notes on
+/// the page before. The writer is told the two pages, in both languages.
+#[test]
+fn a_note_left_behind_by_migrating_headings_is_named_with_both_pages() {
+    let body = format!(
+        "{}#כותרת3[כותרת אלף#הערה[הערה אלף.]]\n#כותרת4[כותרת בית#הערה[הערה בית.]]\nגוף אחרי הכותרת.\n",
+        "שורה של טקסט גוף כדי למלא את העמוד עד סופו.\n\n".repeat(28)
+    );
+    let warned = note_page_warnings(&body);
+    let hit = warned
+        .iter()
+        .find(|(m, _)| m.contains("page 2") && m.contains("page 1"))
+        .unwrap_or_else(|| panic!("no warning named pages 2 and 1: {warned:?}"));
+    assert!(hit.0.contains("עמוד 2"), "the Hebrew sentence lost the page: {}", hit.0);
+    assert!(hit.0.contains("עמוד 1"), "the Hebrew sentence lost the page: {}", hit.0);
+    assert!(hit.1.is_some(), "the warning has no line in the document: {hit:?}");
+}
+
+/// The ordinary case: a footnote whose entry is on its marker's page is not
+/// warned about.
+#[test]
+fn a_note_in_its_place_is_not_warned_about() {
+    let warned = note_page_warnings("שלום#הערה[ראשונה] עולם#הערה[שניה] סוף\n");
+    assert!(warned.is_empty(), "a normal note was warned about: {warned:?}");
+}

@@ -315,6 +315,24 @@ pub(crate) fn body_byte_of(span: Span, main: &Source, body_offset: usize) -> Opt
     in_body(&span_site(span, main)?, body_offset)
 }
 
+/// The same, as the whole byte range in the writer's text a glyph's span covers.
+///
+/// A text node's glyphs all carry the node's span, not each letter's own — so
+/// the end of the range is what says which prose sits next to a note's call
+/// (#386/#387). A span wholly before the body has no range in it.
+pub(crate) fn body_range_of(
+    span: Span,
+    main: &Source,
+    body_offset: usize,
+) -> Option<(usize, usize)> {
+    match span_site(span, main)? {
+        Site::Main(r) if r.start >= body_offset => {
+            Some((r.start - body_offset, r.end - body_offset))
+        }
+        _ => None,
+    }
+}
+
 /// Where in the writer's own text a diagnostic actually happened, and what call
 /// took it there.
 ///

@@ -100,10 +100,26 @@ pub struct NoteMarker {
 
 /// Every marker the layout printed, paired with the prose beside it.
 pub fn note_markers(doc: &PagedDocument, main: &Source, body: &str) -> Vec<NoteMarker> {
+    note_markers_by_page(doc, main, body)
+        .into_iter()
+        .map(|(_, m)| m)
+        .collect()
+}
+
+/// The same list, with the 1-based page each marker printed on.
+///
+/// The placement audit (#386/#387) asks whether a note's entry is on its
+/// anchor's page; the page an inline marker printed on is the anchor's page,
+/// and the marker walk already knows which frame it is in.
+pub fn note_markers_by_page(
+    doc: &PagedDocument,
+    main: &Source,
+    body: &str,
+) -> Vec<(usize, NoteMarker)> {
     let offset = crate::diagnostics::body_offset_of(main.text(), body);
     let mut out = Vec::new();
-    for page in doc.pages() {
-        collect(&page.frame, main, offset, &mut out, &mut None);
+    for (i, page) in doc.pages().iter().enumerate() {
+        collect(&page.frame, main, offset, i + 1, &mut out, &mut None);
     }
     out
 }
@@ -138,7 +154,8 @@ fn collect(
     frame: &Frame,
     main: &Source,
     offset: usize,
-    out: &mut Vec<NoteMarker>,
+    page: usize,
+    out: &mut Vec<(usize, NoteMarker)>,
     pending: &mut Option<Pending>,
 ) {
     for (_, item) in frame.items() {
@@ -152,10 +169,10 @@ fn collect(
                 // own two halves. (The shared counter falls back to this walk only
                 // down in the foot of the page, so nothing here doubles it.)
                 if let Some(m) = native_entry_marker(&group.frame, main, offset) {
-                    out.push(m);
+                    out.push((page, m));
                     continue;
                 }
-                collect(&group.frame, main, offset, out, pending);
+                collect(&group.frame, main, offset, page, out, pending);
                 // Whatever was waiting has now had its chance. It does not get a
                 // second one in a later sibling.
                 *pending = None;
@@ -166,7 +183,7 @@ fn collect(
                     // the prose it was printed beside.
                     Some(at) => {
                         if let Some(p) = pending.take() {
-                            out.push(NoteMarker { marker: p.text, at });
+                            out.push((page, NoteMarker { marker: p.text, at }));
                         }
                     }
                     // Generated text: a marker, a page number, a rule's label.

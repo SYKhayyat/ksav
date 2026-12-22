@@ -117,6 +117,7 @@ pub mod noteindex;
 /// What the engine embeds and the notice each embedding owes — one table, tied
 /// to the `include_bytes!` lines below and to `THIRD-PARTY-NOTICES.md`.
 pub mod notemarks;
+pub mod notepages;
 pub mod notices;
 /// Which of the writer's lines printed on each page — the fact a preview
 /// narrowed to one siman is drawn from.

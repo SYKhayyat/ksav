@@ -171,6 +171,8 @@
   \raggedbottom
   \bool_if:NF \l__ksav_justify_bool { \RaggedRight }
   \clist_map_function:NN \g__ksav_series_clist \__ksav_series_rule:n
+  % reledmac sets a familiar note's number flush against its text (#262).
+  \afternumberX{.3em}
   \bool_if:NT \l__ksav_hebnum_bool {
     \cs_set:Npn \thepage { \ksavhebrew{\value{page}} }
     \clist_map_function:NN \g__ksav_series_clist \__ksav_hebrew_series:n

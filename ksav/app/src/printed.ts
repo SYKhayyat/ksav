@@ -13,6 +13,7 @@
 // engine chip to `modeline`.
 
 import type { BuildResult, Engine } from "./api";
+import { voidAction } from "./asyncaction";
 import { buildForExport } from "./compile";
 import { el } from "./dom";
 import { t } from "./i18n";
@@ -25,7 +26,7 @@ import { docConfig } from "./settings";
 /** How long after the last edit a printed box rebuilds. Longer than the preview
  *  compile: a TeX run takes seconds, and a build started per keystroke would
  *  only cancel itself. */
-export const PRINTED_DEBOUNCE_MS = 700;
+const PRINTED_DEBOUNCE_MS = 700;
 
 interface Printed {
   pages: string[];
@@ -43,11 +44,6 @@ let timer: number | undefined;
 /** Whether the window has a box showing the printed view. */
 export function hasPrintedPane(tree: panes.PaneNode = panestate.paneTree): boolean {
   return panes.leaves(tree).some((l) => panes.drawn(l) === "printed");
-}
-
-/** The open document's printed pages, when a build has answered for it. */
-export function printedPages(docId: string | null = runtime.currentDoc?.id ?? null): string[] | undefined {
-  return printed.get(docId)?.pages;
 }
 
 /**
@@ -112,12 +108,12 @@ export function schedulePrintedBuild(delay = PRINTED_DEBOUNCE_MS): void {
   if (!hasPrintedPane() || !runtime.backend) return;
   timer = window.setTimeout(() => {
     timer = undefined;
-    void buildPrinted();
+    voidAction("general", () => buildPrinted());
   }, delay);
 }
 
 /** Build the open document's own engine's PDF and draw its pages. */
-export async function buildPrinted(): Promise<void> {
+async function buildPrinted(): Promise<void> {
   clearTimeout(timer);
   timer = undefined;
   if (!hasPrintedPane() || !runtime.backend) return;

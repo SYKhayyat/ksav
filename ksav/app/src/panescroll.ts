@@ -17,6 +17,8 @@ import { settings, docConfig } from "./settings";
 import { currentPages, currentPageText, pageBox, takeKeptPlace } from "./preview";
 import { pixelInPage } from "./jump";
 import { bodyOnScreen } from "./compile";
+import { emittedLineForSourceLine, hostMap } from "./emittedmap";
+import { lineInDocument } from "./diagview";
 import { printedPrefix, fractionAtLine, lineAtFraction, anchorFor, worthFollowing, withinBlock, interpolateAcrossLine, spotOfLine, firstInkLine, glideEase, endOfScroller } from "./scrollmap";
 import { docTextOf } from "./spans";
 import { alignPads, caretPiece, currentNote, headerAt, leaderCaret, notePieceNear, ownPick, setAlignPads, setLeaderCaret, setLitNote, type Span } from "./narrowing";
@@ -470,6 +472,51 @@ export function syncLinkedScroll(
     }
     return;
   }
+  const fromEmitted = panes.drawn(from) === "emitted";
+  const toEmitted = panes.drawn(to) === "emitted";
+  if (toEmitted && !fromEmitted) {
+    const emap = hostMap(target);
+    if (!emap || !emap.sourceLines.length) return;
+    const mp = matchFraction(dir);
+    let engineLine: number;
+    if (panes.drawn(from) === "source") {
+      const view = panestate.paneViewOf(from.id)!;
+      const anchorY = top + mp * view.scrollDOM.clientHeight;
+      const block = view.lineBlockAtHeight(anchorY);
+      engineLine = view.state.doc.lineAt(block.from).number + bodyOnScreen().offset;
+    } else {
+      const host = panestate.paneHostOf(from.id)!;
+      const frac = (top + mp * host.clientHeight) / Math.max(1, host.scrollHeight);
+      engineLine = lineAtFraction(printedMap(), frac) + 1 + bodyOnScreen().offset;
+    }
+    const line = emittedLineForSourceLine(emap.sourceLines, engineLine);
+    target.scrollTop = clampScroll(line * emittedLineHeight(target) - mp * target.clientHeight, target);
+    return;
+  }
+  if (fromEmitted && !toEmitted) {
+    const fromHost = panestate.paneHostOf(from.id)!;
+    const emap = hostMap(fromHost);
+    if (!emap || !emap.sourceLines.length) return;
+    const mp = matchFraction(dir);
+    const line = Math.max(
+      0,
+      Math.min(
+        emap.sourceLines.length - 1,
+        Math.floor((top + mp * fromHost.clientHeight) / emittedLineHeight(fromHost)),
+      ),
+    );
+    const engineLine = emap.sourceLines[line];
+    if (panes.drawn(to) === "source") {
+      const view = panestate.paneViewOf(to.id)!;
+      const docLine = Math.max(1, Math.min(view.state.doc.lines, engineLine - bodyOnScreen().offset));
+      const block = view.lineBlockAt(view.state.doc.line(docLine).from);
+      target.scrollTop = clampScroll(block.top - mp * target.clientHeight, target);
+    } else {
+      const frac = (line + 0.5) / Math.max(1, emap.sourceLines.length);
+      target.scrollTop = clampScroll(frac * target.scrollHeight - mp * target.clientHeight, target);
+    }
+    return;
+  }
   if (panes.drawn(from) === panes.drawn(to)) {
     const src = panes.drawn(from) === "source" ? panestate.paneViewOf(from.id)!.scrollDOM : panestate.paneHostOf(from.id)!;
     target.scrollTop = (top / Math.max(1, src.scrollHeight)) * target.scrollHeight;
@@ -790,6 +837,45 @@ function followedPreviewHosts(): HTMLElement[] {
     .filter((host): host is HTMLElement => !!host);
 }
 
+function followedEmittedHosts(): HTMLElement[] {
+  const tree = panestate.paneTree;
+  const linked = panes
+    .leaves(tree)
+    .filter((l) => panes.drawn(l) === "emitted" && panes.partners(tree, l.id).length > 0);
+  if (!linked.length) return [];
+  let chosen = linked;
+  if (linked.length > 1) {
+    if (!panestate.focusedPane || !panes.find(tree, panestate.focusedPane)) return [];
+    const group = linkGroup(tree, panestate.focusedPane);
+    chosen = linked.filter((l) => group.has(l.id));
+  }
+  return chosen
+    .map((pane) => document.getElementById(`pane-host-${pane.id}`))
+    .filter((host): host is HTMLElement => !!host);
+}
+
+function emittedLineHeight(host: HTMLElement): number {
+  const first = host.querySelector<HTMLElement>(".emitted-line");
+  return first?.getBoundingClientRect().height || 18;
+}
+
+/** Put the writer's caret at the document line an emitted line came from (#271). */
+export function jumpToSourceOffset(offset: number, fromPaneId?: string): void {
+  const pane = fromPaneId ? panes.find(panestate.paneTree, fromPaneId) : undefined;
+  const lead = pane ? panes.leaderOf(panestate.paneTree, pane.id) : undefined;
+  const view = (lead && panestate.paneViewOf(lead.id)) || runtime.view;
+  if (!view) return;
+  const screen = bodyOnScreen();
+  const engineLine = screen.body.slice(0, Math.max(0, Math.min(offset, screen.body.length))).split("\n").length;
+  const docLine = lineInDocument(engineLine, screen.offset);
+  if (docLine == null) return;
+  const line = Math.max(1, Math.min(docLine, view.state.doc.lines));
+  const pos = view.state.doc.line(line).from;
+  claimFloor(fromPaneId ?? "");
+  view.dispatch({ selection: { anchor: pos }, effects: EditorView.scrollIntoView(pos, { y: "center" }) });
+  view.focus();
+}
+
 /**
  * Where source line LINE prints in HOST, or null when the engine has not said.
  *
@@ -840,7 +926,8 @@ export function followCaretInPreview() {
       return;
     }
     const hosts = followedPreviewHosts();
-    if (!hosts.length) return;
+    const emittedHosts = followedEmittedHosts();
+    if (!hosts.length && !emittedHosts.length) return;
     const view = runtime.view;
     if (!view) return;
     // Select All puts the head at the end of the document; that is not a caret
@@ -851,6 +938,7 @@ export function followCaretInPreview() {
     if (!sel.empty && sel.from === 0 && sel.to === view.state.doc.length) return;
     const head = sel.head;
     const lineNo = view.state.doc.lineAt(head).number - 1;
+    const caretLine = lineNo + 1;
     const map = printedMap();
     // Interpolate between this line and the next by how far down the line
     // block the caret *visually* sits — the same currency `syncLinkedScroll`
@@ -883,12 +971,22 @@ export function followCaretInPreview() {
     // One fraction, and each preview's own pixels: two previews of one source
     // differ in height and zoom, so the same `scrollTop` would be two different
     // places in the sefer.
-    const wrote = hosts.map((host) => host.id.replace("pane-host-", ""));
+    const wrote = [...hosts, ...emittedHosts].map((host) => host.id.replace("pane-host-", ""));
     scrollFloor = { pane: "caret", until: performance.now() + SCROLL_FLOOR_MS, wrote };
     hosts.forEach((host, i) => {
       const placed = lineTopInPreview(host, lineNo);
       const at = placed ?? clampScroll(frac * host.scrollHeight - mp * host.clientHeight, host);
       scrollWritten.set(wrote[i], at);
+      host.scrollTop = at;
+    });
+    emittedHosts.forEach((host, j) => {
+      const emap = hostMap(host);
+      if (!emap || !emap.sourceLines.length) return;
+      const engineLine = caretLine + bodyOnScreen().offset;
+      const line = emittedLineForSourceLine(emap.sourceLines, engineLine);
+      const at = clampScroll(line * emittedLineHeight(host) - mp * host.clientHeight, host);
+      const id = wrote[hosts.length + j];
+      scrollWritten.set(id, at);
       host.scrollTop = at;
     });
   }, 100);

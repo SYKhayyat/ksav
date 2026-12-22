@@ -950,6 +950,7 @@ export interface BuildResult {
   pdf_base64?: string | null;
   /** `format: "source"`: the files the engine reads — text, or bytes as base64. */
   files?: { name: string; text?: string; base64?: string }[];
+  line_map?: number[];
   errors?: string[];
   /** Set when no installation of this engine was found: which one to offer. */
   install?: Engine;

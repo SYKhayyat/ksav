@@ -61,6 +61,42 @@ fn a_latex_build_stops_at_what_latex_cannot_print_when_the_document_says_so() {
     assert!(out["pdf_base64"].is_null());
 }
 
+/// #271: the source export says which document offset each line of
+/// `document.tex` starts from, for both TeX writers.
+#[test]
+fn the_source_carries_the_table_back_to_the_documents_lines() {
+    for engine in ["latex", "context"] {
+        let body = "פסקה ראשונה\n\nפסקה שניה\n";
+        let out = build(json!({ "body": body, "engine": engine, "format": "source" }));
+        assert_eq!(out["ok"], true, "{out}");
+        let text = out["files"][0]["text"].as_str().unwrap();
+        let map = out["line_map"].as_array().expect("a line map");
+        assert_eq!(
+            map.len(),
+            text.lines().count(),
+            "{engine}: one offset per emitted line"
+        );
+        let line = text
+            .lines()
+            .position(|l| l.contains("פסקה שניה"))
+            .expect("the second paragraph in the emitted source");
+        let offset = map[line].as_u64().unwrap() as usize;
+        assert_eq!(
+            body[..offset.min(body.len())].matches('\n').count() + 1,
+            3,
+            "{engine}: the line of the second paragraph maps to its own source line"
+        );
+        assert!(
+            offset <= body.len(),
+            "{engine}: the offset is inside the document"
+        );
+        assert!(
+            map[0].as_u64().unwrap() <= offset as u64,
+            "{engine}: the table runs forward"
+        );
+    }
+}
+
 #[test]
 fn the_source_of_a_context_document_loads_its_environment() {
     let out = build(json!({ "body": "שלום\n", "engine": "context", "format": "source" }));

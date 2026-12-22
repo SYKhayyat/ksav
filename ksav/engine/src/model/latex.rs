@@ -72,14 +72,31 @@ pub const KSAV_SANDBOX_LUA: &str = include_str!("ksav-sandbox.lua");
 /// What happens to a feature LaTeX cannot print is the document's own
 /// `unprintable` setting.
 pub fn emit(doc: &Document) -> String {
+    emit_mapped(doc).0
+}
+
+/// [`emit`], with the table beside it: for each line of `document.tex`, the
+/// offset in the document it starts from (#271). A preamble line comes from
+/// the document's opening, or from the declaration that produced it.
+#[must_use]
+pub fn emit_mapped(doc: &Document) -> (String, Vec<usize>) {
     let channels = Channels::of(&doc.body);
     let mut out = preamble(&doc.setup, &channels);
     let numbered = doc.setup.line_numbers > 0 || channels.any_critical();
-    let body = body_text(&doc.body, &channels, numbered, &doc.setup);
+    let (body, marks) = body_text_mapped(&doc.body, &channels, numbered, &doc.setup);
     out.push_str("\\begin{document}\n");
+    let prefix = out.len();
+    let lead = body.len() - body.trim_start_matches('\n').len();
     out.push_str(body.trim_matches('\n'));
     out.push_str("\n\\end{document}\n");
-    out
+    let mut anchors = vec![(0, 0)];
+    anchors.extend(
+        marks
+            .into_iter()
+            .filter_map(|(pos, at)| pos.checked_sub(lead).map(|pos| (pos + prefix, at))),
+    );
+    let map = super::line_map(&out, &anchors);
+    (out, map)
 }
 
 /// The body alone, as it stands between `\begin{document}` and
@@ -91,9 +108,18 @@ pub fn emit_body(body: &Flow) -> String {
     body_text(body, &channels, numbered, &DocConfig::default())
 }
 
-/// The body, numbered as reledmac's text when `numbered`, then what is kept
-/// for the end.
 fn body_text(body: &Flow, channels: &Channels, numbered: bool, setup: &DocConfig) -> String {
+    body_text_mapped(body, channels, numbered, setup).0
+}
+
+/// The body, numbered as reledmac's text when `numbered`, then what is kept
+/// for the end, and the marks tying its lines to the document.
+fn body_text_mapped(
+    body: &Flow,
+    channels: &Channels,
+    numbered: bool,
+    setup: &DocConfig,
+) -> (String, Vec<(usize, usize)>) {
     let mut headings = Headings::new(setup);
     // The preamble wrote these.
     headings.changed(text);
@@ -108,6 +134,7 @@ fn body_text(body: &Flow, channels: &Channels, numbered: bool, setup: &DocConfig
         heading_notes: Vec::new(),
         headings,
         small_caps: false,
+        marks: Vec::new(),
     };
     if numbered {
         w.push("\\beginnumbering\n");
@@ -117,7 +144,7 @@ fn body_text(body: &Flow, channels: &Channels, numbered: bool, setup: &DocConfig
         w.push("\n\\endnumbering\n");
     }
     w.kept_at_end();
-    w.out
+    (w.out, w.marks)
 }
 
 /// The command for each heading level; a deeper heading is written as the
@@ -281,11 +308,20 @@ struct Writer<'a> {
     headings: Headings,
     /// In the text of a heading set in small capitals.
     small_caps: bool,
+    /// `(byte in out, document offset)` at the start of each block.
+    marks: Vec<(usize, usize)>,
 }
 
 impl Writer<'_> {
     fn push(&mut self, s: &str) {
         self.out.push_str(s);
+    }
+
+    /// Remember where in the document the text about to be written came from.
+    fn anchor(&mut self, at: usize) {
+        if self.marks.last().is_none_or(|&(_, prev)| prev != at) {
+            self.marks.push((self.out.len(), at));
+        }
     }
 
     fn flush_heading_notes(&mut self) {

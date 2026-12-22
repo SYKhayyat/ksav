@@ -64,6 +64,13 @@ const HEADS: [&str; heading::LEVELS] = [
 /// Write a document as a ConTeXt source file.
 #[must_use]
 pub fn emit(doc: &Document) -> String {
+    emit_mapped(doc).0
+}
+
+/// [`emit`], with the table beside it: for each line of `document.tex`, the
+/// offset in the document it starts from (#271).
+#[must_use]
+pub fn emit_mapped(doc: &Document) -> (String, Vec<usize>) {
     let channels = Channels::of(&doc.body);
     let mut out = setup(&doc.setup, &channels);
     out.push_str("\\starttext\n");
@@ -71,13 +78,24 @@ pub fn emit(doc: &Document) -> String {
     if columns > 1 {
         let _ = writeln!(out, "\\startcolumns[n={columns}]");
     }
-    out.push_str(body_text(&doc.body, &channels, &doc.setup).trim_matches('\n'));
+    let prefix = out.len();
+    let step = doc.setup.line_numbers;
+    let (body, marks) = body_text_mapped(&doc.body, &channels, &doc.setup, step);
+    let lead = body.len() - body.trim_start_matches('\n').len();
+    out.push_str(body.trim_matches('\n'));
     out.push('\n');
     if columns > 1 {
         out.push_str("\\stopcolumns\n");
     }
     out.push_str("\\stoptext\n");
-    out
+    let mut anchors = vec![(0, 0)];
+    anchors.extend(
+        marks
+            .into_iter()
+            .filter_map(|(pos, at)| pos.checked_sub(lead).map(|pos| (pos + prefix, at))),
+    );
+    let map = super::line_map(&out, &anchors);
+    (out, map)
 }
 
 /// The body alone, as it stands between `\starttext` and `\stoptext`. For
@@ -88,10 +106,19 @@ pub fn emit_body(body: &Flow) -> String {
     body_text(body, &channels, &DocConfig::default())
 }
 
-/// The body, its lines numbered when the setup asks, then what is
-/// kept for the end.
 fn body_text(body: &Flow, channels: &Channels, setup: &DocConfig) -> String {
     let step = setup.line_numbers;
+    body_text_mapped(body, channels, setup, step).0
+}
+
+/// The body, its lines numbered when the setup asks, then what is
+/// kept for the end, and the marks tying its lines to the document.
+fn body_text_mapped(
+    body: &Flow,
+    channels: &Channels,
+    setup: &DocConfig,
+    step: u32,
+) -> (String, Vec<(usize, usize)>) {
     let mut headings = Headings::new(setup);
     // The setup wrote these.
     headings.changed(text);
@@ -103,6 +130,7 @@ fn body_text(body: &Flow, channels: &Channels, setup: &DocConfig) -> String {
         refs: 0,
         headings,
         small_caps: false,
+        marks: Vec::new(),
     };
     if step > 0 {
         let _ = writeln!(w.out, "\\startlinenumbering[step={step}]");
@@ -112,7 +140,7 @@ fn body_text(body: &Flow, channels: &Channels, setup: &DocConfig) -> String {
         w.push("\n\\stoplinenumbering\n");
     }
     w.kept_at_end();
-    w.out
+    (w.out, w.marks)
 }
 
 /// The setup lines: the environment, the page, the type, and a note series
@@ -295,11 +323,19 @@ struct Writer<'a> {
     headings: Headings,
     /// In the text of a heading set in small capitals.
     small_caps: bool,
+    /// `(byte in out, document offset)` at the start of each block.
+    marks: Vec<(usize, usize)>,
 }
 
 impl Writer<'_> {
     fn push(&mut self, s: &str) {
         self.out.push_str(s);
+    }
+
+    fn anchor(&mut self, at: usize) {
+        if self.marks.last().is_none_or(|&(_, prev)| prev != at) {
+            self.marks.push((self.out.len(), at));
+        }
     }
 
     fn gap(&mut self, gap: Gap) {

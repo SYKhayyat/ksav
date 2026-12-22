@@ -83,9 +83,21 @@ pub struct Document {
     /// The files and fonts the document carries, by the name it uses for them.
     pub assets: Vec<AssetRef>,
     pub body: Flow,
+    /// The source the body was lowered from, so a span offset can be named as
+    /// the line the writer wrote (#271).
+    pub source: String,
 }
 
 impl Document {
+    /// The 1-based line of the source an offset falls on.
+    #[must_use]
+    pub fn line_of_offset(&self, offset: usize) -> usize {
+        self.source[..offset.min(self.source.len())]
+            .matches('\n')
+            .count()
+            + 1
+    }
+
     /// Model a document from the three things a compile is given.
     #[must_use]
     pub fn read(source: &str, setup: &DocConfig, assets: &Assets) -> Self {
@@ -101,6 +113,7 @@ impl Document {
                 })
                 .collect(),
             body: lower(source),
+            source: source.to_string(),
         }
     }
 }
@@ -123,6 +136,34 @@ pub enum AssetKind {
 pub struct Span {
     pub from: usize,
     pub to: usize,
+}
+
+/// For each emitted line, the source offset it starts from (#271).
+///
+/// `marks` are `(byte in the emitted text, offset in the source)` pairs in
+/// output order; each line takes the last mark at or before its start.
+pub(crate) fn line_map(text: &str, marks: &[(usize, usize)]) -> Vec<usize> {
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    let mut mark = 0usize;
+    let mut at = 0usize;
+    loop {
+        while mark < marks.len() && marks[mark].0 <= start {
+            at = marks[mark].1;
+            mark += 1;
+        }
+        out.push(at);
+        match text[start..].find('\n') {
+            Some(i) => {
+                start += i + 1;
+                if start >= text.len() {
+                    break;
+                }
+            }
+            None => break,
+        }
+    }
+    out
 }
 
 /// A run of blocks: a document body, a note body, a list item.

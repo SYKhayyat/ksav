@@ -33,7 +33,7 @@ use std::borrow::Cow;
 use std::fmt::Write as _;
 
 use super::capability::{self, support, Feature, Support};
-use super::channels::{family_name_ok, label, title, Channels, Head};
+use super::channels::{family_name_ok, label, one_line, title, Channels, Head};
 use super::heading::{self, Headings};
 use super::latex::{font_files, image_file, svg_to_pdf, Body};
 use super::paint::{self, Forms};
@@ -242,7 +242,7 @@ fn setup(setup: &DocConfig, channels: &Channels) -> String {
         }
     }
     for (decl, letter) in &channels.declared {
-        let _ = writeln!(p, "% ערוץ {} = series {letter}", decl.name);
+        let _ = writeln!(p, "% ערוץ {} = series {letter}", one_line(&decl.name));
         let settings = series_settings(&decl.options);
         if !settings.is_empty() {
             let _ = writeln!(p, "\\setupnote[ksavnote{letter}][{settings}]");
@@ -264,19 +264,11 @@ fn paper(name: &str) -> String {
 /// A series' own settings: its `טורים` as columns, and run in as a
 /// paragraph when its `גלישה` lists `רצף`.
 fn series_settings(options: &[Opt]) -> String {
-    let get = |name: &str| options.iter().find(|o| o.name == name).map(|o| &o.value);
+    let (columns, runs_in) = super::channels::arranged(options);
     let mut settings = Vec::new();
-    if let Some(Value::Int(n)) = get("טורים") {
-        if *n > 1 {
-            settings.push(format!("n={n}"));
-        }
+    if columns > 1 {
+        settings.push(format!("n={columns}"));
     }
-    let run_in = |v: &Value| matches!(v, Value::Str(s) if s == "רצף");
-    let runs_in = match get("גלישה") {
-        Some(Value::List(moves)) => moves.iter().any(run_in),
-        Some(v) => run_in(v),
-        None => false,
-    };
     if runs_in {
         settings.push("paragraph=yes".to_owned());
     }
@@ -538,7 +530,7 @@ impl Writer<'_> {
             // The setup declared it.
             BlockKind::Channel(d) => {
                 let letter = self.channels.series(Some(&d.name));
-                let _ = writeln!(self.out, "% ערוץ {} = series {letter}", d.name);
+                let _ = writeln!(self.out, "% ערוץ {} = series {letter}", one_line(&d.name));
             }
             BlockKind::Region(_) | BlockKind::Define(_) => {}
             BlockKind::ShowRegion(show) => {

@@ -46,10 +46,11 @@ use crate::{
 /// undeclared: the working default, which keeps everything on the page.
 /// One line of the document's default text, in cm — the same answer
 /// [`crate::typst::ksav`]'s `_ap_fixed_height` gives a `שורות` height when no
-/// caller's line is known: `par.leading + text.size` at the shipped defaults
-/// (12pt body, 0.75em leading). The two sides of the percent-of-sheet claim
-/// meet here; change one, change both.
-pub(crate) const DEFAULT_LINE_CM: f64 = 12.0 * (1.0 + 0.75) * 2.54 / 72.0;
+/// caller's line is known: leading plus capital height at the shipped defaults
+/// (12pt body, 0.75em leading, and the default face's capitals at 0.66em —
+/// 16.92pt from baseline to baseline). The two sides of the percent-of-sheet
+/// claim meet here; change one, change both.
+pub(crate) const DEFAULT_LINE_CM: f64 = 12.0 * (0.66 + 0.75) * 2.54 / 72.0;
 
 /// One em of the shipped default text size, in cm — 12pt, the same default the
 /// prelude's `to-absolute()` resolves an `em` against.
@@ -110,6 +111,24 @@ fn closing_paren(s: &str) -> Option<usize> {
             ')' if open == 0 => return Some(i),
             ')' => open -= 1,
             _ => {}
+        }
+    }
+    None
+}
+
+/// Where `key` is written as an argument's name: outside every string, so a
+/// title that mentions heights is not read as declaring them (#423).
+fn find_key(args: &str, key: &str) -> Option<usize> {
+    let mut quoted = false;
+    let mut escaped = false;
+    for (i, c) in args.char_indices() {
+        if quoted {
+            quoted = escaped || c != '"';
+            escaped = !escaped && c == '\\';
+        } else if c == '"' {
+            quoted = true;
+        } else if args[i..].starts_with(key) {
+            return Some(i);
         }
     }
     None
@@ -650,7 +669,7 @@ pub(crate) fn declared_region_cm(
             };
             let rest = &body[from..to];
             for key in ["גבהים", "heights"] {
-                let Some(k) = rest.find(key) else {
+                let Some(k) = find_key(rest, key) else {
                     continue;
                 };
                 let after = rest[k + key.len()..].trim_start();

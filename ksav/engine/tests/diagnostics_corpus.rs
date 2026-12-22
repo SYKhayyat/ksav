@@ -411,3 +411,81 @@ fn a_line_from_an_included_document_names_that_document() {
         "perek-b.ksav:7:3: error: משהו · something"
     );
 }
+
+/// Each family `rephrase` keys on Typst's English, by the words the writer gets.
+///
+/// The bilingual rule above stays green when a Typst upgrade rewords a message
+/// and the generic "invalid syntax" sentence catches it instead. This names the
+/// sentence each mistake is owed, so the reworded one is a red test (#307).
+#[test]
+fn each_typst_family_still_recognises_typsts_wording() {
+    let deep = format!("{}x{}", "#הדגשה[".repeat(90), "]".repeat(90));
+    let cases: &[(&str, &str)] = &[
+        (
+            "#רשימה(פריט[א], \"ב)",
+            "A quote mark was opened and never closed",
+        ),
+        ("#אין_פקודה_כזאת[א]", "There is no command"),
+        ("#סימן[א׳]", "is missing an argument"),
+        ("ראו @סימן_ג לעיל.", "points at a label"),
+        ("#import calc: nope\n", "not there to import"),
+        ("#calc.nope(1)", "There is no nope in calc"),
+        ("#((1,2).at(9))", "not in the list"),
+        ("#(הדגשה + 1)", "cannot be done on these values"),
+        ("#הדגשה[שלום", "A bracket isn't closed"),
+        (&deep, "Too many levels of nesting"),
+        ("#תמונה(\"nope.png\")", "wasn't found"),
+        (
+            "#import \"@preview/nosuchpackage:1.0.0\": *\n",
+            "is not bundled with Ksav",
+        ),
+        ("#טבלה(עמודותת: 2)[א][ב]", "has no parameter called"),
+        ("#strong([א], [ב])", "more arguments than it takes"),
+    ];
+    let mut lost = Vec::new();
+    for (body, says) in cases {
+        let got = errors(body);
+        if !got.iter().any(|d| d.message.contains(says)) {
+            let got: Vec<_> = got.iter().map(|d| (&d.raw, &d.message)).collect();
+            lost.push(format!("{says:?} from {body:?}: {got:?}"));
+        }
+    }
+    assert!(lost.is_empty(), "{}", lost.join("\n"));
+}
+
+/// Every panic the prelude writes is already in both languages, which is the
+/// whole of what `rephrase` asks of one before it unwraps it.
+#[test]
+fn every_prelude_panic_is_written_in_both_languages() {
+    let prelude = include_str!("../typst/ksav.typ");
+    let mut bare = Vec::new();
+    for (at, _) in prelude.match_indices("panic(") {
+        let line = prelude[..at].rsplit('\n').next().unwrap_or("");
+        if line.contains("//") {
+            continue;
+        }
+        // To the bracket that closes the call, stepping over string contents.
+        let (mut depth, mut quoted, mut escaped) = (0, false, false);
+        let mut call = String::new();
+        for c in prelude[at..].chars() {
+            call.push(c);
+            match c {
+                _ if escaped => escaped = false,
+                '\\' if quoted => escaped = true,
+                '"' => quoted = !quoted,
+                '(' if !quoted => depth += 1,
+                ')' if !quoted => {
+                    depth -= 1;
+                    if depth == 0 {
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        if !call.contains(" · ") {
+            bare.push(call);
+        }
+    }
+    assert!(bare.is_empty(), "{bare:#?}");
+}

@@ -31,7 +31,13 @@ pub(super) fn label(name: &str) -> String {
 
 /// Whether a font family can be named in a TeX font map (#331).
 pub(super) fn family_name_ok(name: &str) -> bool {
-    !name.contains(['\\', '{', '}', '%', '#', '[', ']'])
+    !name.contains(['\\', '{', '}', '%', '#', '[', ']']) && !name.chars().any(char::is_control)
+}
+
+/// A document's string as a TeX comment can hold it. A line break ends the
+/// comment, and what follows it is live TeX (#329).
+pub(super) fn one_line(s: &str) -> String {
+    s.replace(char::is_control, " ")
 }
 
 /// Where a body's notes go: the channels it declares, each with its series
@@ -266,4 +272,22 @@ pub(super) fn head(options: &[Opt]) -> Option<Head> {
         line: parts.contains(&"שורה"),
         quote: parts.contains(&"ציטוט"),
     })
+}
+
+/// A channel's arrangement as its options ask for it. One reading for both TeX
+/// writers: how many columns, and whether its notes run into one paragraph
+/// (#331).
+pub(crate) fn arranged(options: &[Opt]) -> (i64, bool) {
+    let get = |name: &str| options.iter().find(|o| o.name == name).map(|o| &o.value);
+    let columns = match get("טורים") {
+        Some(Value::Int(n)) if *n > 1 => *n,
+        _ => 1,
+    };
+    let run_in = |v: &Value| matches!(v, Value::Str(s) if s == "רצף");
+    let runs_in = match get("גלישה") {
+        Some(Value::List(moves)) => moves.iter().any(run_in),
+        Some(v) => run_in(v),
+        None => false,
+    };
+    (columns, runs_in)
 }

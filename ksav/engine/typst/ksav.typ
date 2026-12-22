@@ -1559,7 +1559,7 @@
   // does not work. Which is the defect this whole repository is about.
   for (k, v) in opts.named() {
     if k not in _nr_defaults {
-      panic("הגדרות_מספור: אין הגדרה בשם " + k)
+      panic("הגדרות_מספור: אין הגדרה בשם " + k + " · numbering settings: there is no setting called " + k)
     }
   }
   _nr_cfg.update(c => {
@@ -3077,7 +3077,11 @@
   if type(h) == dictionary and "שורות" in h {
     // The caller's line when it knows one — a region knows its own apparatus's
     // size — and the surrounding text's when it does not.
-    h.שורות * (if קו != none { קו } else { par.leading.to-absolute() + text.size.to-absolute() })
+    // One line is the capital height plus the leading: Typst sets a line from
+    // the capitals to the baseline, so the type size overstates it (#471).
+    h.שורות * (if קו != none { קו } else {
+      par.leading.to-absolute() + measure(text(top-edge: "cap-height", bottom-edge: "baseline")[א]).height
+    })
   } else if type(h) == length {
     // An `em` is resolved against the text size here. It used to be handed on as
     // it stood and later compared with an absolute length, which stopped the
@@ -9406,7 +9410,7 @@
     מקור.func() == raw or (מקור.has("children") and מקור.children.filter(c => c != [ ]).len() == 1 and מקור.children.find(c => c != [ ]).func() == raw)
   ))
   if not ok {
-    panic("#" + engine + ": the source must be a string or a raw block (```…```), not Typst markup")
+    panic("#" + engine + ": המקור חייב להיות מחרוזת או מקטע גולמי (```…```) · the source must be a string or a raw block (```…```), not Typst markup")
   }
   none
 }

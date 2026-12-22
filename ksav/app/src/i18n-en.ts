@@ -1002,6 +1002,8 @@ export const EN: Dict = {
   stripNikud: "Strip vowel points (nikud)",
   stripTaamim: "Strip cantillation (taamim)",
   cleanNote: "Applies to the export only; the source stays pointed.",
+  shemosLabel: "Sacred names",
+  shemosOff: "As written",
   noPagesReflow: "reflows — no pages to choose from",
   noPagesSource: "the source itself — no pages to choose from",
   fromDocument: "this document's command",

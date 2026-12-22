@@ -155,7 +155,7 @@ pub(crate) fn read_document(input_json: &str) -> Result<DocumentRequest, Unreada
     // An export's cleaning happens here, once, on a copy: the editor's source
     // is never edited, and every route that lays the document out — Typst, HTML,
     // the other engine's source — sees the same print-ready text.
-    if cfg.strip_nikud || cfg.strip_taamim {
+    if cfg.strip_nikud || cfg.strip_taamim || cfg.shemos != crate::print::Shemos::Off {
         expanded.text = crate::print::clean(&expanded.text, &cfg);
     }
     Ok(DocumentRequest { v, expanded, cfg })

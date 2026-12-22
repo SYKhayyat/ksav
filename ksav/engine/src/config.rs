@@ -107,6 +107,10 @@ pub struct DocConfig {
     /// the one request, and separate from it because a sefer may want vowels
     /// without the te'amim (a siddur) or no marks at all (a clean print).
     pub strip_taamim: bool,
+    /// Replace sacred names on the printed page: the four-letter name as the
+    /// style the writer picked for this export (`ה׳` or `י״י`), the אֱלֹהִים
+    /// family with a ק. Per-export, like `strip_nikud`, never persisted.
+    pub shemos: crate::print::Shemos,
     /// Keep a one-letter Hebrew word off the end of a line. Off by default: it
     /// changes where lines break, and every document written before it existed
     /// would silently repaginate.
@@ -256,6 +260,7 @@ impl Default for DocConfig {
             pdf_pages: String::new(),
             strip_nikud: false,
             strip_taamim: false,
+            shemos: crate::print::Shemos::Off,
             prevent_orphans: false,
             continuous: false,
             separate_volume: false,
@@ -884,6 +889,19 @@ impl DocConfig {
         }
         if let Some(t) = v.get("strip_taamim").and_then(|x| x.as_bool()) {
             cfg.strip_taamim = t;
+        }
+        // A style this engine does not know is named rather than dropped: a
+        // sefer asked to print `ה׳` and silently printed the name as written is
+        // a halachic error nobody would see.
+        if let Some(s) = v.get("shemos").and_then(|x| x.as_str()) {
+            match crate::print::Shemos::read(s) {
+                Some(style) => cfg.shemos = style,
+                None => cfg.spec_refusals.push(SpecRefusal {
+                    key: "shemos".into(),
+                    asked: s.to_string(),
+                    used: "the sacred names are printed as written; the styles are he, yod".into(),
+                }),
+            }
         }
         if let Some(p) = v.get("pdf_pages").and_then(|x| x.as_str()) {
             cfg.pdf_pages = p.to_string();

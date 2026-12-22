@@ -312,6 +312,40 @@ and wrapping happens on the way out, and neither is reachable without one."
                         (buffer-string))
                       (concat text "עוד שורה.\n")))))))
 
+(ert-deftest ksav-mode-asks-the-engine-only-for-text-that-opens-with-a-brace ()
+  "A plain-text `.ksav' opens without calling the engine at all.
+Most seforim are bare text, and the engine has nothing to say about one: it is
+the magic inside the JSON that decides what a wrapper is, so the client only
+has to know that text not opening with a brace cannot be one."
+  (let ((asked 0))
+    (cl-letf (((symbol-function 'ksav--docfile-read)
+               (lambda (text)
+                 (setq asked (1+ asked))
+                 `((wrapped . :false) (body . ,text)))))
+      (let ((visit (lambda (text expected-asks)
+                     (setq asked 0)
+                     (let ((file (make-temp-file "ksav-brace-" nil ".ksav")))
+                       (unwind-protect
+                           (progn
+                             (let ((coding-system-for-write 'utf-8-unix))
+                               (write-region text nil file nil 'silent))
+                             (with-current-buffer (find-file-noselect file)
+                               (unwind-protect
+                                   (progn
+                                     (should (eq major-mode 'ksav-mode))
+                                     (should (equal (buffer-string) text))
+                                     (should (= asked expected-asks)))
+                                 (set-buffer-modified-p nil)
+                                 (kill-buffer))))
+                         (ignore-errors (delete-file file)))))))
+        (funcall visit "#כותרת1[פרק א]\n\nשלום.\n" 0)
+        ;; A brace is not a wrapper, and the client does not decide that
+        ;; either: prose that opens with one goes to the engine, which reads
+        ;; the magic and leaves it alone.
+        (funcall visit "{ this is prose }\n" 1)
+        ;; A wrapper the last save pretty-printed opens with whitespace.
+        (funcall visit "\n\n  {\"format\":\"ksav-document\",\"body\":\"x\"}" 1)))))
+
 (ert-deftest ksav-mode-puts-the-document-back-in-its-wrapper ()
   "Saving must not cost the sefer its pictures, its page setup, or its title."
   (ksav-tests--in-a-file

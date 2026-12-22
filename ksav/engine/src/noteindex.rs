@@ -510,8 +510,47 @@ fn call(
     None
 }
 
-/// The open documents, by the caller's name for each.
-static DOCS: Mutex<Option<HashMap<String, Doc>>> = Mutex::new(None);
+/// How many documents are held open. A page that goes away never says so, so
+/// without a bound every text ever opened stays until the process exits (#296).
+const MAX_OPEN: usize = 64;
+
+/// The open documents, each with when it was last asked about.
+#[derive(Default)]
+struct Open {
+    docs: HashMap<String, (u64, Doc)>,
+    clock: u64,
+}
+
+impl Open {
+    fn get_mut(&mut self, name: &str) -> Option<&mut Doc> {
+        self.clock += 1;
+        let now = self.clock;
+        self.docs.get_mut(name).map(|(used, doc)| {
+            *used = now;
+            doc
+        })
+    }
+
+    /// Hold `doc`, dropping the one asked about longest ago if there is no
+    /// room. An edit to a dropped name is refused, and the app's mirror answers
+    /// a refusal by sending the whole text again.
+    fn insert(&mut self, name: String, doc: Doc) {
+        if !self.docs.contains_key(&name) && self.docs.len() >= MAX_OPEN {
+            let oldest = self.docs.iter().min_by_key(|(_, (used, _))| *used);
+            if let Some(oldest) = oldest.map(|(name, _)| name.clone()) {
+                self.docs.remove(&oldest);
+            }
+        }
+        self.clock += 1;
+        self.docs.insert(name, (self.clock, doc));
+    }
+
+    fn remove(&mut self, name: &str) {
+        self.docs.remove(name);
+    }
+}
+
+static DOCS: Mutex<Option<Open>> = Mutex::new(None);
 
 #[derive(Deserialize)]
 struct Edit {
@@ -545,7 +584,7 @@ pub fn notes_request(input_json: &str) -> Reply {
         Err(e) => return Reply::Refused(format!("notes: {e}")),
     };
     let mut docs = DOCS.lock().unwrap_or_else(|e| e.into_inner());
-    let docs = docs.get_or_insert_with(HashMap::new);
+    let docs = docs.get_or_insert_with(Open::default);
     if request.close {
         docs.remove(&request.doc);
         return Reply::Answer(json!({}));
@@ -553,7 +592,7 @@ pub fn notes_request(input_json: &str) -> Reply {
     if let Some(text) = &request.text {
         let rules = match request.rules {
             Some(rules) => rules,
-            None => match docs.get(&request.doc) {
+            None => match docs.get_mut(&request.doc) {
                 Some(open) => open.rules.clone(),
                 None => Rules::app(),
             },
@@ -622,6 +661,37 @@ mod tests {
                 ("הערה".into(), 0, "ו".into(), "צד".into()),
             ]
         );
+    }
+
+    #[test]
+    fn a_note_two_deep_is_counted_two_deep() {
+        assert_eq!(
+            rows("א#הערה[ב#הערה[ג#הערה[ד]ה]ו]")
+                .iter()
+                .map(|r| (r.1, r.2.clone()))
+                .collect::<Vec<_>>(),
+            vec![
+                (0, "ב#הערה[ג#הערה[ד]ה]ו".to_string()),
+                (1, "ג#הערה[ד]ה".to_string()),
+                (2, "ד".to_string()),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_document_asked_about_longest_ago_makes_room() {
+        let mut open = Open::default();
+        for n in 0..MAX_OPEN {
+            open.insert(n.to_string(), Doc::new("", rules()));
+        }
+        assert!(
+            open.get_mut("0").is_some(),
+            "asked about, so no longer oldest"
+        );
+        open.insert("one more".into(), Doc::new("", rules()));
+        assert_eq!(open.docs.len(), MAX_OPEN);
+        assert!(open.get_mut("1").is_none());
+        assert!(open.get_mut("0").is_some() && open.get_mut("one more").is_some());
     }
 
     #[test]

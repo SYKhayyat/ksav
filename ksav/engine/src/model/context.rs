@@ -452,13 +452,33 @@ impl Writer<'_> {
             Value::Inline(inline) => self.inlines(std::slice::from_ref(inline)),
             Value::Colour(c) => self.push(&c.hex),
             Value::Align(a) => self.push(a.name()),
+            // A list is a group sequence inside the argument's own braces, as
+            // in LaTeX; a map is a nested `key={value}` list.
+            Value::List(items) => {
+                for item in items {
+                    self.push("{");
+                    self.argument(item);
+                    self.push("}");
+                }
+            }
+            Value::Map(pairs) => {
+                for (i, (k, v)) in pairs.iter().enumerate() {
+                    if i > 0 {
+                        self.push(",");
+                    }
+                    let _ = write!(self.out, "{}={{", text(k));
+                    self.argument(v);
+                    self.push("}");
+                }
+            }
             // Refused before the call is written.
-            Value::Stroke(..) | Value::List(_) | Value::Map(_) => {}
+            Value::Stroke(..) => {}
         }
     }
 
     fn flow(&mut self, flow: &Flow) {
         for block in &flow.blocks {
+            self.anchor(block.span.from);
             self.gap(block.gap);
             self.block(block);
         }

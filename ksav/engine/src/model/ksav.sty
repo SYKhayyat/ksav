@@ -334,7 +334,35 @@
 % the capability table calls native: a line starting \ksavdefine is the whole
 % of declaring it. A document may define one again, in a #לטך block, and its
 % body wins: that is how a writer replaces how LaTeX prints a Ksav command.
-\NewDocumentCommand\ksavdefine{mm+m}{ \exp_args:Nc \DeclareDocumentCommand{ksav~cmd~#1}{#2}{#3} }
+% A body spec may say `l` for a list argument and `k` for a key-value map
+% argument; both are handed to xparse as a mandatory argument, the list as a
+% group sequence inside it and the map as l3keys' nested `key={value}` list.
+\tl_new:N \l__ksav_spec_tl
+\cs_new_protected:Npn \__ksav_xparse_spec:n #1
+  {
+    \tl_clear:N \l__ksav_spec_tl
+    \tl_map_inline:nn {#1}
+      {
+        \tl_if_single_token:nTF {##1}
+          {
+            \str_case:nnF {##1}
+              {
+                {l}{ \tl_put_right:Nn \l__ksav_spec_tl {m} }
+                {L}{ \tl_put_right:Nn \l__ksav_spec_tl {m} }
+                {k}{ \tl_put_right:Nn \l__ksav_spec_tl {m} }
+                {K}{ \tl_put_right:Nn \l__ksav_spec_tl {m} }
+              }
+              { \tl_put_right:Nn \l__ksav_spec_tl {##1} }
+          }
+          { \tl_put_right:Nn \l__ksav_spec_tl {{##1}} }
+      }
+  }
+\cs_new_protected:Npn \__ksav_declare:nnn #1#2#3
+  { \DeclareDocumentCommand {#1} {#2} {#3} }
+\NewDocumentCommand\ksavdefine{mm+m}{
+  \__ksav_xparse_spec:n {#2}
+  \exp_args:NcV \__ksav_declare:nnn {ksav~cmd~#1} \l__ksav_spec_tl {#3}
+}
 \NewDocumentCommand\ksavcall{m}{
   \cs_if_exist_use:cF {ksav~cmd~#1} { \ksavrefused{#1}{no~LaTeX~body} }
 }

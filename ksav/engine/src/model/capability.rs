@@ -71,15 +71,25 @@ pub enum Feature {
         command: &'static str,
         positional: usize,
         named: bool,
+        /// Bit `i` is set when positional argument `i` is a list or a map.
+        lists: u32,
+        maps: u32,
     },
     /// A call whose body the document gives itself: a command it defines
-    /// (`#let`), or one of the vocabulary whose LaTeX body it replaces. Each
+    /// (`#let`), or one of the vocabulary whose body it replaces. Each
     /// engine prints it through the body the document gives that engine:
-    /// LaTeX's is the `\ksavdefine` in one of its `#לטך` blocks, if any.
+    /// LaTeX's is the `\ksavdefine` in one of its `#לטך` blocks, ConTeXt's
+    /// the `\ksavdefine` in one of its `#קונטקסט` blocks, if any.
     Own {
+        /// The vocabulary command this call is, when the document replaced
+        /// its body; `None` for a command the document defined itself.
+        vocab: Option<&'static str>,
         latex: Option<super::latex::Body>,
+        context: Option<super::latex::Body>,
         positional: usize,
         named: bool,
+        lists: u32,
+        maps: u32,
     },
     /// An argument value of this shape, in a call.
     Argument(ArgShape),
@@ -177,12 +187,17 @@ pub fn support(engine: Engine, feature: Feature) -> Support {
                 command,
                 positional,
                 named,
+                lists,
+                maps,
             },
         ) => match super::latex::body(command) {
             Some(b) if b.positional != positional => {
                 Refused("its LaTeX body takes another number of arguments")
             }
             Some(b) if named && !b.named => Refused("its LaTeX body takes no named arguments"),
+            Some(b) if !b.takes(lists, maps) => {
+                Refused("its LaTeX body takes another shape of positional argument")
+            }
             _ => Native,
         },
         (
@@ -191,6 +206,8 @@ pub fn support(engine: Engine, feature: Feature) -> Support {
                 command,
                 positional,
                 named,
+                lists,
+                maps,
             },
         ) => match super::context::body(command) {
             Some(b) if b.positional != positional => {
@@ -199,34 +216,70 @@ pub fn support(engine: Engine, feature: Feature) -> Support {
             Some(b) if named && !b.named => {
                 Refused("its ConTeXt body takes no named arguments")
             }
+            Some(b) if !b.takes(lists, maps) => {
+                Refused("its ConTeXt body takes another shape of positional argument")
+            }
             _ => Native,
         },
-        (Latex, F::Own { latex: None, .. }) => Refused(
-            "no LaTeX body for this command of the document's; give it one with \\ksavdefine in a #לטך block",
-        ),
         (
             Latex,
             F::Own {
-                latex: Some(b),
+                vocab,
+                latex,
                 positional,
+                named,
+                lists,
+                maps,
                 ..
             },
-        ) if b.positional != positional => {
-            Refused("the document's LaTeX body for it takes another number of arguments")
+        ) => {
+            let body = latex.or_else(|| vocab.and_then(super::latex::body));
+            match body {
+                None if vocab.is_some() => Refused("no LaTeX body for this command yet"),
+                None => Refused(
+                    "no LaTeX body for this command of the document's; give it one with \\ksavdefine in a #לטך block",
+                ),
+                Some(b) if b.positional != positional => {
+                    Refused("the document's LaTeX body for it takes another number of arguments")
+                }
+                Some(b) if named && !b.named => {
+                    Refused("the document's LaTeX body for it takes no named arguments")
+                }
+                Some(b) if !b.takes(lists, maps) => {
+                    Refused("the document's LaTeX body for it takes another shape of positional argument")
+                }
+                Some(_) => Native,
+            }
         }
         (
-            Latex,
+            Context,
             F::Own {
-                latex: Some(b),
-                named: true,
+                vocab,
+                context,
+                positional,
+                named,
+                lists,
+                maps,
                 ..
             },
-        ) if !b.named => Refused("the document's LaTeX body for it takes no named arguments"),
-        (Latex, F::Own { .. }) => Native,
-        (Context, F::Own { .. }) => Refused("no ConTeXt body for this command of the document's"),
-        (_, F::Argument(ArgShape::List | ArgShape::Map)) => {
-            Refused("a list or a dictionary as an argument has no TeX form yet")
+        ) => {
+            let body = context.or_else(|| vocab.and_then(super::context::body));
+            match body {
+                None if vocab.is_some() => Refused("no ConTeXt body for this command yet"),
+                None => Refused("no ConTeXt body for this command of the document's"),
+                Some(b) if b.positional != positional => {
+                    Refused("its ConTeXt body takes another number of arguments")
+                }
+                Some(b) if named && !b.named => {
+                    Refused("its ConTeXt body takes no named arguments")
+                }
+                Some(b) if !b.takes(lists, maps) => {
+                    Refused("its ConTeXt body takes another shape of positional argument")
+                }
+                Some(_) => Native,
+            }
         }
+        (_, F::Argument(ArgShape::List | ArgShape::Map)) => Native,
         (_, F::Argument(ArgShape::Fraction)) => {
             Refused("a fraction of the free space has no TeX form as an argument")
         }
@@ -856,6 +909,7 @@ impl std::fmt::Display for Feature {
                 command,
                 positional,
                 named,
+                ..
             } => {
                 write!(f, "#{command} with {positional} positional argument")?;
                 if *positional != 1 {
@@ -881,25 +935,64 @@ impl std::fmt::Display for Feature {
 #[must_use]
 pub fn call_features(
     c: &super::Call,
-    own: &std::collections::BTreeMap<String, super::latex::Body>,
+    own: &OwnBodies,
     positional: usize,
     named: bool,
+    lists: u32,
+    maps: u32,
 ) -> Vec<Feature> {
     match &c.command {
-        super::Command::Vocab(name) if !own.contains_key(*name) => vec![
-            Feature::Command(name),
-            Feature::Signature {
-                command: name,
-                positional,
-                named,
-            },
-        ],
-        command => vec![Feature::Own {
-            latex: own.get(command.name()).copied(),
+        super::Command::Vocab(name)
+            if !own.latex.contains_key(*name) && !own.context.contains_key(*name) =>
+        {
+            vec![
+                Feature::Command(name),
+                Feature::Signature {
+                    command: name,
+                    positional,
+                    named,
+                    lists,
+                    maps,
+                },
+            ]
+        }
+        super::Command::Vocab(name) => vec![Feature::Own {
+            vocab: Some(name),
+            latex: own.latex.get(*name).copied(),
+            context: own.context.get(*name).copied(),
             positional,
             named,
+            lists,
+            maps,
+        }],
+        command => vec![Feature::Own {
+            vocab: None,
+            latex: own.latex.get(command.name()).copied(),
+            context: own.context.get(command.name()).copied(),
+            positional,
+            named,
+            lists,
+            maps,
         }],
     }
+}
+
+/// The positional arguments' shapes as two bit masks, one for lists and one
+/// for maps, as a body's spec states them.
+#[must_use]
+pub fn positional_shapes(values: &[Value]) -> (u32, u32) {
+    let (mut lists, mut maps) = (0u32, 0u32);
+    for (i, value) in values.iter().enumerate() {
+        if i >= 32 {
+            break;
+        }
+        match arg_shape(value) {
+            Some(ArgShape::List) => lists |= 1 << i,
+            Some(ArgShape::Map) => maps |= 1 << i,
+            _ => {}
+        }
+    }
+    (lists, maps)
 }
 
 /// The shape of an argument, when not every engine writes it.

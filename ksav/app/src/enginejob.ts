@@ -10,6 +10,7 @@
 import type { BuildResult, Engine } from "./api";
 import { el } from "./dom";
 import { t, tf } from "./i18n";
+import * as runtime from "./runtime";
 import { docConfig } from "./settings";
 import { isPanelOpen, openPanel } from "./panels";
 import { showTexPanel } from "./texpanel";
@@ -28,35 +29,53 @@ export interface JobState {
   needsTex: boolean;
 }
 
-let state: JobState | null = null;
+/** Each document's latest build: another document's is never this chip's. */
+const jobs = new Map<string | null, { run: number; state: JobState }>();
+let runs = 0;
 
-/** The last build's state, or null before the first. */
+function thisDoc(): string | null {
+  return runtime.currentDoc?.id ?? null;
+}
+
+/** The open document's last build, or null before its first. */
 export function jobState(): JobState | null {
-  return state;
+  return jobs.get(thisDoc())?.state ?? null;
 }
 
-/** A build was asked of `engine`. */
-export function jobStarted(engine: Engine): void {
-  state = {
-    engine,
-    phase: "building",
-    refused: state?.refused ?? 0,
-    approximate: state?.approximate ?? 0,
-    needsTex: false,
-  };
+/**
+ * A build of the open document was asked of `engine`. The returned function
+ * takes its answer (`null`: the request failed). A later build cancels an
+ * earlier one, whose answer then arrives late and is dropped.
+ */
+export function jobStarted(engine: Engine): (res: BuildResult | null) => void {
+  const doc = thisDoc();
+  const run = ++runs;
+  const before = jobs.get(doc)?.state;
+  jobs.set(doc, {
+    run,
+    state: {
+      engine,
+      phase: "building",
+      refused: before?.refused ?? 0,
+      approximate: before?.approximate ?? 0,
+      needsTex: false,
+    },
+  });
   redraw();
-}
-
-/** The build answered (or the request failed: `null`). */
-export function jobEnded(engine: Engine, res: BuildResult | null): void {
-  state = {
-    engine,
-    phase: !res ? "failed" : res.cancelled ? "cancelled" : res.ok ? "done" : "failed",
-    refused: res?.report.filter((g) => g.kind === "refused").length ?? 0,
-    approximate: res?.report.filter((g) => g.kind === "approximate").length ?? 0,
-    needsTex: !!res && (!!res.install || !!res.missing?.length),
+  return (res) => {
+    if (jobs.get(doc)?.run !== run) return;
+    jobs.set(doc, {
+      run,
+      state: {
+        engine,
+        phase: !res ? "failed" : res.cancelled ? "cancelled" : res.ok ? "done" : "failed",
+        refused: res?.report.filter((g) => g.kind === "refused").length ?? 0,
+        approximate: res?.report.filter((g) => g.kind === "approximate").length ?? 0,
+        needsTex: !!res && (!!res.install || !!res.missing?.length),
+      },
+    });
+    redraw();
   };
-  redraw();
 }
 
 /** The engine's name as a writer knows it. */
@@ -79,6 +98,7 @@ export function jobLabel(engine: Engine, s: JobState | null): string {
 /** The chip a box's mode line carries: it keeps itself current. */
 export function engineChip(): HTMLElement {
   const engine = docConfig().engine ?? "typst";
+  const state = jobState();
   const mine = state?.engine === engine ? state : null;
   const chip = el("span", { class: `ml-engine ml-job-${mine?.phase ?? "none"}` }, [jobLabel(engine, state)]);
   if (mine?.needsTex) {

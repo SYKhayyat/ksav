@@ -672,6 +672,12 @@ export interface Refusable {
   error?: string;
 }
 
+/** `jump`, `reveal` and `places`, when a picture the request only named by its
+ *  hash is one the engine no longer holds: send the bytes and ask again. */
+export interface AssetsGone {
+  missing_assets: string[];
+}
+
 /** `jump`: where in the body a point on a page came from, and which file — the
  *  answer is `{}` when the point is not over any of the writer's own text. */
 export interface Located {

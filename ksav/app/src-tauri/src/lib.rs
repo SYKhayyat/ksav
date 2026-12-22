@@ -1723,7 +1723,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let doc = dir.join("sefer.ksav");
-        let long = "א".repeat(20_000);
+        let long = "א".repeat(32_768);
         let short = "ב".repeat(5);
         write_beside(&doc, &short).unwrap();
         std::thread::scope(|threads| {

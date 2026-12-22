@@ -459,6 +459,7 @@ fn each_typst_family_still_recognises_typsts_wording() {
 fn every_prelude_panic_is_written_in_both_languages() {
     let prelude = include_str!("../typst/ksav.typ");
     let mut bare = Vec::new();
+    let mut checked = 0;
     for (at, _) in prelude.match_indices("panic(") {
         let line = prelude[..at].rsplit('\n').next().unwrap_or("");
         if line.contains("//") {
@@ -483,9 +484,11 @@ fn every_prelude_panic_is_written_in_both_languages() {
                 _ => {}
             }
         }
+        checked += 1;
         if !call.contains(" · ") {
             bare.push(call);
         }
     }
+    assert!(checked >= 30, "only {checked} panics found in the prelude");
     assert!(bare.is_empty(), "{bare:#?}");
 }

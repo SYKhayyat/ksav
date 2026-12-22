@@ -129,13 +129,13 @@ const INVENTORY = {
   "src/bracket-lint.ts:healAll": "returns the number of fixes applied; no promise",
   "src/apparatus-lint.ts:renderAllNotes": "returns the number of dumps added; no promise",
   "src/numbering-lint.ts:renumberAll": "returns the number of fields renumbered; no promise",
-  "src/appheader.ts:undo": "returns a promise the editor already handles",
+  "src/appheader.ts:undoHere": "a synchronous command that returns a boolean; no promise",
   // moved with the layout scan (wave 5 of #188)
   "src/layout.ts:takeSnapshot": "returns a promise the snapshot module already handles",
   // moved with the boot sequence (wave 4 of #188)
   "src/boot.ts:takeSnapshot": "returns a promise the snapshot module already handles",
   "src/boot.ts:wiring": "guarded; the command dispatcher's own catch handles it",
-  "src/appheader.ts:redo": "returns a promise the editor already handles",
+  "src/appheader.ts:redoHere": "a synchronous command that returns a boolean; no promise",
   "src/girsa.ts:runPoll": "a timer tick, not a promise",
   "src/watch.ts:tick": "try/catch/finally with the reason in a comment — the model for this file",
 };

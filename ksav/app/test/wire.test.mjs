@@ -119,6 +119,13 @@ const SEAM = [
     optional: ["line", "column", "file"],
   },
   {
+    what: "jump, reveal, places: a picture the engine no longer holds",
+    file: "jump.rs",
+    at: '"missing_assets": missing',
+    ts: "AssetsGone",
+    optional: [],
+  },
+  {
     what: "reveal: everywhere on the pages one place in the body ended up",
     file: "jump.rs",
     at: '"points": points',

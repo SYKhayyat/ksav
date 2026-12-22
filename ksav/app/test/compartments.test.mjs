@@ -71,8 +71,8 @@ export async function run() {
   ok("the editor theme builds for both themes", !!editorTheme(true) && !!editorTheme(false));
   ok(
     "prose or raw: a writer box carries the writer stack, a source box does not",
-    Array.isArray(proseOrRaw(true)) && proseOrRaw(true).length === 6 &&
-      ![proseOrRaw(false)].flat(Infinity).includes(proseOrRaw(true)[1]),
+    Array.isArray(proseOrRaw(true)) && proseOrRaw(true).length === 5 &&
+      ![proseOrRaw(false)].flat(Infinity).includes(proseOrRaw(true)[0]),
   );
   ok(
     "`whose` names the document's own and the writer's own, not the registry's",

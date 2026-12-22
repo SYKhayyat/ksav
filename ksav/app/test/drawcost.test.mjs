@@ -33,14 +33,14 @@
 import { check, ok } from "./harness.mjs";
 import { atMost, meter } from "./costs.mjs";
 import { EditorState } from "@codemirror/state";
-import { FootnoteWidget, proseMode, wholeDrawCount, writerFacet } from "../.tmp-test/ksav-lang.mjs";
+import { FootnoteWidget, proseMode, wholeDrawCount } from "../.tmp-test/ksav-lang.mjs";
 import { hiding, leaderCaret, narrowAnchor, narrowedTo, narrowing, notesSpanFromNothing, setLeaderCaret, setNarrow, spanAt, wholeListCount } from "../.tmp-test/narrowing.mjs";
 import { notesIn } from "../.tmp-test/notes.mjs";
 import { plainTextApart, plainTextIn } from "../.tmp-test/plaintext.mjs";
 import { clearScanCache, editBetween, scan, scanMissCount } from "../.tmp-test/spans.mjs";
 import { SEFER_810, list, sefer, table } from "../tools/seferfixture.mjs";
 
-const WRITER = [writerFacet.of(true), narrowing, proseMode];
+const WRITER = [narrowing, proseMode];
 
 /**
  * How many decorations of `after` were made for it, and not kept from
@@ -353,19 +353,19 @@ export function run() {
     check("typing after the body's caret moved to another note draws the bodies that box shows now", wrong, []);
   }
 
-  // A drawing that shows the markup under the caret is not the writer's, and
-  // what it shows depends on where the caret is: it is drawn whole.
+  // Nothing is revealed under the caret (#253): the drawing is the same one
+  // wherever the caret stands, and typing inside a command leaves it drawn as a
+  // fresh state draws it.
   {
     clearScanCache();
     const doc = docs.sefer;
     const inBold = doc.indexOf("#הדגשה[שולחן ערוך]", doc.length >> 1) + 9;
-    const READER = [narrowing, proseMode];
-    let state = EditorState.create({ doc, selection: { anchor: inBold }, extensions: READER });
+    let state = EditorState.create({ doc, selection: { anchor: inBold }, extensions: WRITER });
     state = state.update({ changes: { from: inBold, insert: "א" }, selection: { anchor: inBold + 1 } }).state;
-    const fresh = EditorState.create({ doc: state.doc, selection: { anchor: inBold + 1 }, extensions: READER });
-    check("typing inside a command that is shown leaves it shown", drawingOf(state), drawingOf(fresh));
-    const hidden = EditorState.create({ doc: state.doc, selection: { anchor: doc.indexOf("דברי הפוסקים") + 2 }, extensions: READER });
-    ok("which is not what a caret elsewhere draws", drawingOf(hidden).length > drawingOf(fresh).length);
+    const fresh = EditorState.create({ doc: state.doc, selection: { anchor: inBold + 1 }, extensions: WRITER });
+    check("typing inside a command leaves the writer's drawing as fresh draws it", drawingOf(state), drawingOf(fresh));
+    const elsewhere = EditorState.create({ doc: state.doc, selection: { anchor: doc.indexOf("דברי הפוסקים") + 2 }, extensions: WRITER });
+    check("…and a caret elsewhere draws the same drawing", drawingOf(elsewhere), drawingOf(fresh));
   }
 
   // ------------------------------------------------ what a chip holds

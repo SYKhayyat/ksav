@@ -20,11 +20,15 @@
 //   - **it builds:** the engine answers with HTML;
 //   - **no command is left:** no `#name` the source spells as a command is in
 //     the page's text;
+//   - **no bracket is left:** the page's text has as many `[` and `]` as the
+//     writer wrote as words (`\[`, `\]` in the imported source), no more;
 //   - **no word is lost:** every word of running text in the source is in the
 //     page's text (the same reading of "word" as `exports.mjs`);
 //   - **every note arrives:** one endnote per `#הערה[` in the source;
 //   - **it opens in its direction:** `<html dir>` is the document's direction
-//     (6 G).
+//     (6 G);
+//   - **it says its language:** `<html lang>` is Hebrew for a right-to-left
+//     document and English for a left-to-right one.
 //
 // The Word export is this HTML handed to Word, so its words are these words.
 // A failure is listed in `expected.mjs` under its issue, or it is red. With
@@ -121,6 +125,17 @@ async function main() {
       const left = [...text.matchAll(/#([\p{L}_][\p{L}\p{N}_]*)/gu)].map((m) => m[1]).filter((n) => names.has(n));
       record(`${id} · no command is left`, left.length === 0, `${left.length} command(s): ${[...new Set(left)].slice(0, 5).join(", ")}`);
 
+      // A bracket the writer meant is escaped in the source; any other bracket
+      // is ksav's own markup.
+      const brackets = (t, re) => (t.match(re) ?? []).length;
+      const meant = [brackets(src, /\\\[/gu), brackets(src, /\\\]/gu)];
+      const shown = [brackets(text, /\[/gu), brackets(text, /\]/gu)];
+      record(
+        `${id} · no bracket is left`,
+        shown[0] === meant[0] && shown[1] === meant[1],
+        `the page has ${shown[0]} [ and ${shown[1]} ], the writer wrote ${meant[0]} and ${meant[1]}`,
+      );
+
       const wanted = writersWords(src);
       const got = words(text);
       const have = new Set(got);
@@ -134,6 +149,8 @@ async function main() {
 
       const opens = html.match(/<html\b[^>]*\bdir="(\w+)"/u)?.[1] ?? "none";
       record(`${id} · it opens ${dir}`, opens === dir, `<html dir="${opens}">`);
+      const says = html.match(/<html\b[^>]*\blang="([\w-]+)"/u)?.[1] ?? "none";
+      record(`${id} · it says its language`, says === (dir === "rtl" ? "he" : "en"), `<html lang="${says}">`);
     }
   } finally {
     engine.stop();

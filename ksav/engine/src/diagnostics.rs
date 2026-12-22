@@ -21,11 +21,12 @@
 //!    This used to be arithmetic over one enormous string: the prelude was
 //!    *prepended* to every document, so "is this span the writer's?" was
 //!    `span.start >= body_offset` where `body_offset` was the length of 111 KB
-//!    of prefix. The prelude is a **resolved file** now — the document opens
-//!    `#import "ksav.typ": *` — so a span carries which file it came from and
-//!    the question is an identity check on a [`FileId`]. What is left of the
-//!    arithmetic is [`body_offset_of`], measuring a two-line header, and it is
-//!    still subtraction over two strings the caller already holds.
+//!    of prefix. The prelude is a **package**'s entrypoint now — the document
+//!    opens `#import "@ksav/he:1.0.0": *` (#306) — so a span carries which
+//!    file it came from and the question is an identity check on a [`FileId`].
+//!    What is left of the arithmetic is [`body_offset_of`], measuring a two-line
+//!    header, and it is still subtraction over two strings the caller already
+//!    holds.
 //! 2. **A suggestion.** One or two edits away, in either script, from the real
 //!    registry.
 //! 3. **The command, named.** Typst's argument-type errors do not say which call
@@ -235,21 +236,25 @@ enum Site {
     /// `main.typ`. Before `body_offset` this is the header; after it, the
     /// writer's own text.
     Main(std::ops::Range<usize>),
-    /// `ksav.typ` — a place the writer has never seen and cannot edit.
-    Prelude(std::ops::Range<usize>),
+    /// The prelude — `@ksav/he:1.0.0`'s `ksav.typ`, or the sibling file of the
+    /// same name — a place the writer has never seen and cannot edit.
+    ///
+    /// **The parse travels with the range** since #306: two file ids name the
+    /// prelude now (the package's entrypoint and the file a compact export
+    /// writes), and `enclosing_let` has to walk the tree the bytes came from
+    /// rather than whichever of the two this file happens to hold.
+    Prelude(&'static Source, std::ops::Range<usize>),
 }
 
 /// The source a file id names, of the two this compile has.
 ///
-/// `None` for anything else — an attached image, a package — which is not a
-/// place the writer can be sent either.
+/// `None` for anything else — an attached image, a `@preview` package — which
+/// is not a place the writer can be sent either.
 fn source_for(id: typst::syntax::FileId, main: &Source) -> Option<&Source> {
     if id == main.id() {
         Some(main)
-    } else if id == crate::prelude_source().id() {
-        Some(crate::prelude_source())
     } else {
-        None
+        crate::prelude_for(id)
     }
 }
 
@@ -257,10 +262,8 @@ fn source_for(id: typst::syntax::FileId, main: &Source) -> Option<&Source> {
 fn site(id: typst::syntax::FileId, range: std::ops::Range<usize>, main: &Source) -> Option<Site> {
     if id == main.id() {
         Some(Site::Main(range))
-    } else if id == crate::prelude_source().id() {
-        Some(Site::Prelude(range))
     } else {
-        None
+        crate::prelude_for(id).map(|src| Site::Prelude(src, range))
     }
 }
 
@@ -606,7 +609,11 @@ fn missing_package(raw: &str) -> Option<String> {
 /// package under `@local` and mistyped a name should be shown both directories'
 /// contents, otherwise the list answers a question they did not ask.
 pub fn bundled_packages() -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
+    // The prelude is a package this engine serves from memory rather than one
+    // on disk (#306), and it is available to import exactly as the ones under
+    // `packages/` are — so a writer who mistypes `@ksav/hx` is shown it in the
+    // list of what is here rather than told there is nothing.
+    let mut out: Vec<String> = vec![crate::package_name()];
     collect_packages(&crate::packages_root(), &mut out);
     if let Some(local) = crate::local_packages_root() {
         collect_packages(local, &mut out);
@@ -677,7 +684,7 @@ fn where_it_happened(
     // First, *which* Ksav command it was: the prelude span sits inside exactly one
     // top-level `#let`, and that `#let`'s name is the command the writer typed.
     let named = match &own {
-        Some(Site::Prelude(r)) => enclosing_let(crate::prelude_source(), r.start),
+        Some(Site::Prelude(src, r)) => enclosing_let(*src, r.start),
         _ => None,
     };
 
@@ -1419,8 +1426,8 @@ fn rephrase(raw: &str, about_from_span: Option<String>, line_text: Option<&str>)
 /// produces — warnings, errors, and the HTML path's — so a document cannot end up
 /// with some of its diagnostics located and some not.
 ///
-/// The prelude is not in here and does not need to be: it is a file, it is
-/// parsed once per process, and [`crate::prelude_source`] hands out the very
+/// The prelude is not in here and does not need to be: it is a package file, it
+/// is parsed once per process, and [`crate::prelude_source`] hands out the very
 /// [`Source`] the compiler resolved. A prelude span therefore resolves against
 /// the same tree Typst numbered it in, rather than against a second parse of a
 /// copy — which is a stronger guarantee than the one this type used to rest on.
@@ -1461,7 +1468,9 @@ impl Located {
 ///
 /// `main` is the source Typst compiled — the import line, the `#show` wrapper
 /// and the body — and `body_offset` is where the writer's own text begins inside
-/// it. The prelude is reached through [`crate::prelude_source`].
+/// it. The prelude is reached through [`crate::prelude_for`], which recognises
+/// either file id that names it — the package's entrypoint and the sibling file
+/// a compact export writes.
 fn located(
     diags: &[SourceDiagnostic],
     severity: &str,

@@ -421,9 +421,12 @@ export async function exportTypst() {
  * The same document as two small files: a `.typ` that `#import`s its prelude,
  * and the prelude (#130).
  *
- * This is the arrangement a compile already uses — the editor has always handed
- * the engine `#import "ksav.typ": *` plus the prelude as a file — so the export
- * is not a new assembly but the one that exists, taken out of the program.
+ * This is the arrangement a compile used before the prelude became the `@ksav/he`
+ * package (#306), and the export keeps it deliberately: the writer's own Typst
+ * has no Ksav packages installed, so a `@ksav/he:…` import in an exported file
+ * would not resolve. The sibling file beside it does. It is the same assembly the
+ * engine compiles — one import line, one `#show` rule, the writer's body — with
+ * the file's name in place of the package's.
  *
  * Both files go out, and the pair is either whole or nothing: the engine sends
  * the prelude in the same response as the document, so a document that names a

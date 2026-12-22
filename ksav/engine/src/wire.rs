@@ -31,8 +31,8 @@ use typst::diag::Warned;
 use crate::diagnostics::{Diagnostic, Located};
 use crate::services::Reply;
 use crate::{
-    assemble_source, compile_parts, effective_lang, engine_for, include, main_source, notemarks,
-    pagelines, pagetext, prelude_text, DocConfig, Wants, PRELUDE_PATH,
+    assemble_source, compile_parts, effective_lang, engine_for, export_pair_source, include,
+    main_source, notemarks, pagelines, pagetext, prelude_text, DocConfig, Wants, PRELUDE_PATH,
 };
 
 /// JSON-in / JSON-out compile, shared by the HTTP server and the wasm binding.
@@ -189,12 +189,16 @@ pub fn assemble_request(input_json: &str) -> Reply {
     // so the pair is still whole. The prelude's bytes here are `prelude_text()`,
     // the same string `prelude_source()` compiles, so the file the writer saves
     // and the file a compile reads cannot be different documents.
+    //
+    // Its import line names that *file* and not the package the compiled
+    // arrangement imports from the engine's own resolver (#306): this document is
+    // going to a writer's Typst, where `@ksav/he` is not installed.
     let compact =
         d.v.get("compact")
             .and_then(|x| x.as_bool())
             .unwrap_or(false);
     let (source, prelude) = if compact {
-        (main_source(&d.expanded.text, &d.cfg), prelude_text())
+        (export_pair_source(&d.expanded.text, &d.cfg), prelude_text())
     } else {
         (assemble_source(&d.expanded.text, &d.cfg), String::new())
     };

@@ -421,15 +421,19 @@ is not something anyone would type. `_en` renames named arguments through one
 table in the prelude and still accepts the Hebrew ones, so a document can be
 converted a command at a time without hitting a cliff halfway through.
 
-The engine hands Typst a two-line document — `#import "ksav.typ": *`, then a
+The engine hands Typst a two-line document — `#import "@ksav/he:1.0.0": *`, then a
 `#show: מסמך.with(...)` wrapper driven by editor settings (font / size / margins /
 direction / numbering / columns / line-spacing) — with the writer's text after
-it, and compiles with real Typst. **The prelude is a resolved file**, not a
-prefix concatenated onto the front of every compile. That buys two things: Typst
-does not re-parse 111 KB of unchanged Hebrew on every keystroke (3.7 ms of it,
-measurable with `cargo run --release --example bench-prelude`), and a diagnostic's
-line number is a line number rather than a prefix length subtracted from a byte
-offset, because a span carries which file it came from.
+it, and compiles with real Typst. **The prelude is a Typst package**, `@ksav/he`,
+served from the engine's own virtual file system (see
+[`engine/src/lang/prelude.rs`](engine/src/lang/prelude.rs)) — not a prefix
+concatenated onto the front of every compile, and not a file the document has to
+find beside itself. That buys three things: Typst does not re-parse ten thousand
+lines of unchanged Hebrew on every keystroke (measurable with `cargo run --release
+--example bench-prelude`), a diagnostic's line number is a line number rather
+than a prefix length subtracted from a byte offset, because a span carries which
+file it came from, and the language has a name and a version of its own rather
+than existing only inside a Ksav compile.
 
 "Export .typ" comes in two arrangements, and the menu names which is which
 (#130). **Self-contained** inlines the prelude, because a file that compiles
@@ -437,9 +441,11 @@ anywhere — on a machine with no Ksav on it — is the whole point of a file th
 going to somebody else; the status line says so and puts the size on the end,
 since a five-word note leaves as roughly 550 KB and a writer deserves to know
 that is the price rather than a bug. **Compact** writes the arrangement a compile
-already uses: a `.typ` that `#import`s `ksav.typ`, plus `ksav.typ` itself, both
-handed over in one response so the pair cannot come apart. All three
-arrangements — compiled, self-contained, compact — come off the same
+already uses, minus the engine: a `.typ` that `#import`s `ksav.typ`, plus
+`ksav.typ` itself, both handed over in one response so the pair cannot come
+apart. Its import names the file and not the package, because the writer's own
+Typst has no `@ksav/he` installed; the pair in one folder compiles anywhere. All
+three arrangements — compiled, self-contained, compact — come off the same
 `prelude_text` and the same `show_rule`; `tests/assemble.rs` compiles the
 self-contained one through an engine with no file resolver on it to prove it
 stands alone, and the compact pair through an engine whose only sibling file is

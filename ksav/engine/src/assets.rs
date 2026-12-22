@@ -214,9 +214,10 @@ impl Assets {
 ///    process died.
 /// 2. **An absolute path**, and **the prelude's own name** — the second is the one
 ///    the issue was about, and measuring it is how the impact turned out to be
-///    *not* what the issue said. `main_source` does `#import "ksav.typ"`, and the
-///    resolver chain puts the prelude **first**:
-///    `with_static_source_file_resolver([prelude_source()])` before
+///    *not* what the issue said. The prelude is the `@ksav/he` package now
+///    (#306), served by `PreludePackage` **first**, and the sibling `ksav.typ`
+///    a compact export writes is served before the document's assets too:
+///    `with_static_source_file_resolver([prelude_file_source()])` comes before
 ///    `with_static_file_resolver(files)`. A document carrying an asset called
 ///    `ksav.typ` therefore cannot replace the prelude — the attacker's `#let`s
 ///    never bind and their command is reported as unknown. The asset is simply

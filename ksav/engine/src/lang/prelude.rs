@@ -74,15 +74,93 @@ pub(crate) fn typst_str_array(items: &[String]) -> String {
     )
 }
 
-/// The virtual path the prelude is registered at, and the name a document
-/// imports it by.
+/// The file the prelude is, inside the package (and beside a compact export).
 ///
-/// It is a *file* now, and that is the whole of change #23. See
-/// [`prelude_source`].
+/// It is a *file* now, and that is the whole of change #23; it is a **package**
+/// file since #306. See [`prelude_source`].
 pub const PRELUDE_PATH: &str = "ksav.typ";
 
-/// The line every compiled document opens with.
-pub(crate) const IMPORT_LINE: &str = "#import \"ksav.typ\": *";
+// ------------------------------------------------------------- the package
+//
+// #306. The prelude was 10.6k lines *concatenated* in front of every document,
+// so the language had no name, no version, and no existence of its own: plain
+// Typst could not import it, and a line number in the writer's text was that
+// offset off the end of 10.6k lines. It is a Typst package now — `@ksav/he`, at
+// [`PACKAGE_VERSION`] — served from the engine's virtual file system by
+// [`PreludePackage`], and a compile opens with one injected import line naming
+// it. #23 had already turned the concatenation into a file; what was still
+// missing was the name.
+
+/// The namespace the prelude is published under.
+pub const PACKAGE_NAMESPACE: &str = "ksav";
+
+/// The package's name inside that namespace.
+pub const PACKAGE_NAME: &str = "he";
+
+/// The language's own version, and not the editor's.
+///
+/// It moves when a command's meaning or signature changes — which is what makes
+/// `#import "@ksav/he:1.0.0": *` a claim about the language rather than about
+/// the release that shipped it.
+pub const PACKAGE_VERSION: typst::syntax::package::PackageVersion =
+    typst::syntax::package::PackageVersion {
+        major: 1,
+        minor: 0,
+        patch: 0,
+    };
+
+/// `typst.toml`'s name inside the package.
+pub(crate) const MANIFEST_PATH: &str = "typst.toml";
+
+/// The package, as Typst's own spec — the thing the import parser produces for
+/// `@ksav/he:1.0.0` and the resolver compares a file id's root against.
+pub fn package_spec() -> typst::syntax::package::PackageSpec {
+    typst::syntax::package::PackageSpec {
+        namespace: PACKAGE_NAMESPACE.into(),
+        name: PACKAGE_NAME.into(),
+        version: PACKAGE_VERSION,
+    }
+}
+
+/// `@ksav/he:1.0.0` — the name a document imports the language by, and the name
+/// it is listed under when something is missing.
+pub fn package_name() -> String {
+    package_spec().to_string()
+}
+
+/// The package's manifest, as Typst reads it when it resolves an import.
+///
+/// Built from the same three constants the import line is, so a version bump
+/// cannot leave the manifest claiming another one — `validate` compares the two
+/// and refuses the import if they disagree, which is a loud failure rather than
+/// a silent one, but a test holds them equal anyway.
+pub(crate) fn package_manifest() -> &'static str {
+    static IT: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    IT.get_or_init(|| {
+        format!(
+            "[package]\n\
+             name = \"{PACKAGE_NAME}\"\n\
+             version = \"{PACKAGE_VERSION}\"\n\
+             entrypoint = \"{PRELUDE_PATH}\"\n\
+             license = \"MIT OR Apache-2.0\"\n"
+        )
+    })
+}
+
+/// The line every compiled document opens with: the prelude, by package name.
+pub(crate) fn import_line() -> String {
+    format!("#import \"{}\": *", package_name())
+}
+
+/// The same import written against the **sibling file**, which is the
+/// arrangement a compact export hands over and the one every compile used
+/// before #306.
+///
+/// Not interchangeable with [`import_line`]: `@ksav/he` is served by this engine,
+/// and a writer's own Typst has no such package installed. A file that imports
+/// the package and a file that imports its sibling are both whole documents, but
+/// only the second is whole in a folder on somebody else's machine.
+pub(crate) const FILE_IMPORT_LINE: &str = "#import \"ksav.typ\": *";
 
 /// The prelude and the sefer catalogue, as one parsed Typst file — **once per
 /// process**.
@@ -104,10 +182,11 @@ pub(crate) const IMPORT_LINE: &str = "#import \"ksav.typ\": *";
 /// nearest column-0 `#let` — a rule held by spelling convention across 361
 /// bindings, which needed its own sweeping test to stay true.
 ///
-/// Now the prelude is a file with a [`FileId`], the document `#import`s it, and
-/// Typst is handed a main source that is two lines plus the writer's text. A
-/// span carries which file it came from, so "is this the writer's line?" is an
-/// identity check rather than a comparison against an offset.
+/// Now the prelude is the entrypoint of a **package** with a [`FileId`], the
+/// document `#import`s it by name (`@ksav/he:1.0.0`), and Typst is handed a main
+/// source that is two lines plus the writer's text. A span carries which file it
+/// came from, so "is this the writer's line?" is an identity check rather than a
+/// comparison against an offset.
 ///
 /// # Why the catalogue is still inside it
 ///
@@ -130,9 +209,93 @@ pub(crate) fn prelude_source() -> &'static typst::syntax::Source {
     static IT: std::sync::OnceLock<Source> = std::sync::OnceLock::new();
     IT.get_or_init(|| {
         let vpath = VirtualPath::new(PRELUDE_PATH).expect("a valid virtual path");
+        // Rooted in the **package**, so the id TypeWorld interns when it resolves
+        // `#import "@ksav/he:1.0.0"` is the id every span into the prelude
+        // carries — the identity `diagnostics::Site::Prelude` is decided by.
+        let id = RootedPath::new(VirtualRoot::Package(package_spec()), vpath).intern();
+        Source::new(id, prelude_text())
+    })
+}
+
+/// The same prelude as a *project* file, `ksav.typ` beside the document.
+///
+/// The arrangement every compile used before #306, kept because two things still
+/// name it: a compact export writes `#import "ksav.typ": *` beside the file it
+/// hands the writer, and `tests` compiles the corpus through both arrangements
+/// to hold the package to the same pages. Its own parse of the same text, made
+/// only when something asks for it.
+pub(crate) fn prelude_file_source() -> &'static typst::syntax::Source {
+    use typst::syntax::{RootedPath, Source, VirtualPath, VirtualRoot};
+    static IT: std::sync::OnceLock<Source> = std::sync::OnceLock::new();
+    IT.get_or_init(|| {
+        let vpath = VirtualPath::new(PRELUDE_PATH).expect("a valid virtual path");
         let id = RootedPath::new(VirtualRoot::Project, vpath).intern();
         Source::new(id, prelude_text())
     })
+}
+
+/// The prelude a span's file names, in either arrangement.
+///
+/// One answer to *is this the prelude, and which parse of it*, because there are
+/// two file ids now that name the same text: the package's entrypoint and the
+/// sibling file. A caller that compared against [`prelude_source`]'s id alone
+/// would recognise one and take the other for a file the writer wrote.
+pub(crate) fn prelude_for(id: typst::syntax::FileId) -> Option<&'static typst::syntax::Source> {
+    if id == prelude_source().id() {
+        Some(prelude_source())
+    } else if id == prelude_file_source().id() {
+        Some(prelude_file_source())
+    } else {
+        None
+    }
+}
+
+/// The prelude package, served from memory.
+///
+/// Typst resolves `#import "@ksav/he:1.0.0"` in two steps: the manifest, which
+/// names the entrypoint, and then the entrypoint itself. Both are answered from
+/// the one [`prelude_source`] this process has already parsed, so the compile
+/// pays a pointer copy and no second parse, and a span into the prelude is
+/// recognised by the same `FileId` identity it always was.
+///
+/// **Only those two files**, and only under this exact spec: anything else is
+/// *not found*, so the resolver chain falls through to the bundled and `@local`
+/// roots as it did before, and a package on disk can never shadow the language.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct PreludePackage;
+
+/// The same *not found* every other resolver answers with, so the next one in
+/// the chain is tried and the message a writer sees is Typst's own.
+fn file_not_found(id: typst::syntax::FileId) -> typst::diag::FileError {
+    typst::diag::FileError::NotFound(id.vpath().get_without_slash().into())
+}
+
+impl typst_as_lib::file_resolver::FileResolver for PreludePackage {
+    fn resolve_binary(
+        &self,
+        id: typst::syntax::FileId,
+    ) -> typst::diag::FileResult<std::borrow::Cow<'_, typst::foundations::Bytes>> {
+        if *id.root() == typst::syntax::VirtualRoot::Package(package_spec())
+            && id.vpath().get_without_slash() == MANIFEST_PATH
+        {
+            Ok(std::borrow::Cow::Owned(typst::foundations::Bytes::new(
+                package_manifest().as_bytes(),
+            )))
+        } else {
+            Err(file_not_found(id))
+        }
+    }
+
+    fn resolve_source(
+        &self,
+        id: typst::syntax::FileId,
+    ) -> typst::diag::FileResult<std::borrow::Cow<'_, typst::syntax::Source>> {
+        if id == prelude_source().id() {
+            Ok(std::borrow::Cow::Borrowed(prelude_source()))
+        } else {
+            Err(file_not_found(id))
+        }
+    }
 }
 
 /// Where a span points, as a file and a one-based line.
@@ -378,16 +541,16 @@ pub(crate) fn inject_reserve_into_writer_masmer(body: &str, region_expr: &str) -
 /// What the compiler is actually handed: two lines and the writer's text.
 ///
 /// ```text
-/// #import "ksav.typ": *
+/// #import "@ksav/he:1.0.0": *
 /// #show: מסמך.with(…)
 ///
 /// {body}
 /// ```
 ///
-/// The prelude reaches the document as a resolved file rather than as 111 KB of
-/// prefix, so Typst parses it once per process instead of once per keystroke,
-/// and a diagnostic that came from inside it carries a different [`FileId`]
-/// rather than a smaller byte offset.
+/// The prelude reaches the document as a resolved package file rather than as
+/// 10.6k lines of prefix, so Typst parses it once per process instead of once
+/// per keystroke, and a diagnostic that came from inside it carries a different
+/// [`FileId`] rather than a smaller byte offset.
 ///
 /// **The body still sits in this file rather than in one of its own**, and it is
 /// worth saying why, because a `#include "body.typ"` would have made the
@@ -628,17 +791,44 @@ pub fn main_source(body: &str, cfg: &DocConfig) -> String {
 /// band's numbering the body's numbering without anything having to agree about
 /// it. See `bodystream`.
 pub(crate) fn main_source_with(body: &str, cfg: &DocConfig, band_of: Option<&str>) -> String {
+    main_source_importing(&import_line(), body, cfg, band_of)
+}
+
+/// The one arrangement of a main source — import line, `#show` rule, body — so
+/// that the two import lines cannot come to disagree about the rest of it.
+///
+/// [`diagnostics::body_offset_of`](crate::diagnostics::body_offset_of) is
+/// subtraction over strings either arrangement produced, so it holds for both.
+fn main_source_importing(
+    import: &str,
+    body: &str,
+    cfg: &DocConfig,
+    band_of: Option<&str>,
+) -> String {
     format!(
-        "{IMPORT_LINE}\n{rule}\n\n{body}\n",
+        "{import}\n{rule}\n\n{body}\n",
         rule = show_rule_with(body, cfg, band_of),
         body = inject_reserve_into_writer_masmer(body, &reserve_region_expr(body, cfg)),
     )
 }
 
+/// The **compact export's** document: the same body and the same `#show` rule,
+/// importing the sibling `ksav.typ` the export hands over beside it.
+///
+/// This is where the compiled arrangement and the exported one part company, and
+/// it is deliberate. A compile runs inside an engine that serves `@ksav/he`, so
+/// the package import is right there; an exported file is opened by the writer's
+/// own Typst, which has no such package installed. What makes that export whole
+/// is the pair — a document and the prelude file beside it — so the document
+/// names the file, not the package.
+pub(crate) fn export_pair_source(body: &str, cfg: &DocConfig) -> String {
+    main_source_importing(FILE_IMPORT_LINE, body, cfg, None)
+}
+
 /// The same document as one self-contained file — "export .typ".
 ///
 /// This is what a writer gets when they ask for plain Typst, so it cannot
-/// `#import` a file they were not given: the prelude is inlined, exactly as it
+/// `#import` anything they were not given: the prelude is inlined, exactly as it
 /// was on every compile before the prelude became a file. Both arrangements are
 /// built from the same [`prelude_text`] and the same [`show_rule`], so the
 /// exported document and the compiled one cannot come to disagree about what
@@ -883,5 +1073,258 @@ mod span_lines {
         }
         assert!(in_table > 0, "no span of the table of sefarim was checked");
         assert!(in_file > 0, "no span of the file was checked");
+    }
+}
+
+#[cfg(test)]
+mod package_arrangement {
+    //! The prelude is a package, and the corpus compiles to the same pages
+    //! through both arrangements (#306).
+    //!
+    //! #306 asked for the prelude to be served as `@ksav/he` from the engine's
+    //! virtual file system and for the corpus to be run through the new
+    //! arrangement **and the old one**, so that adopting the package is a
+    //! measurement and not a hope. The old arrangement is the sibling file
+    //! `ksav.typ` a compile opened with before the change and a compact export
+    //! still writes; both are served by the same engine (`engine_for`), so the
+    //! only thing that differs between the two compiles below is the import
+    //! line.
+    //!
+    //! What has to survive is everything a reader can see: the same pages, the
+    //! same words in the same places, and for a document that does not compile,
+    //! the same diagnostics — line, column, command, and sentence. A change of
+    //! import line that quietly moved a line number, or stopped a span in the
+    //! prelude from being recognised as one (the identity `Site::Prelude`
+    //! rests on), fails here.
+
+    use super::*;
+    use crate::assets::Assets;
+    use typst::diag::Warned;
+
+    /// Documents a writer really writes, and documents that break the way they
+    /// really break.
+    ///
+    /// Not a sample of Typst's error space: a heading, a note, a table, a list,
+    /// an English alias and both directions for the pages, and beside them the
+    /// failures whose diagnostics are located *through* the prelude — a bad
+    /// argument type inside a prelude command, a missing argument, a command
+    /// that is not there.
+    const CORPUS: &[(&str, &str)] = &[
+        ("a paragraph", "שלום עולם\n"),
+        (
+            "a heading, a note and the apparatus",
+            "#כותרת1[פרק א]\n\nגוף#הערה[הערת שוליים]\n",
+        ),
+        (
+            "a table and a list",
+            "#טבלה(עמודות: 2)[א][ב]\n\n#רשימה(פריט[דברי רש\"י], פריט[תוספות])\n",
+        ),
+        (
+            "english aliases",
+            "#heading1[Chapter]\n\n#bold[bold words] and #emph[emphatic]\n",
+        ),
+        (
+            "a note in a declared region",
+            "#אזור(\"תחתון\", מיקום: \"רגל\", גובה: שורות(1))\nגוף#הערה(אזור: \"תחתון\")[הערה]\n",
+        ),
+        ("gershayim and a quote", "#רשימה(פריט[דברי רש\"י],)\n"),
+        (
+            "a broken argument inside a prelude command",
+            "#טבלה(עמודות: \"שתיים\")[א][ב]\n",
+        ),
+        ("a missing argument", "#סימן[א׳]\n"),
+        ("a command that is not there", "#הדגשא[טעות]\n"),
+    ];
+
+    /// The pages and the words of a compiled document, or the diagnostics that
+    /// stopped it — read exactly the way `compile_parts` reads them.
+    fn outcome(source: &str, body: &str) -> Result<String, Vec<String>> {
+        let Warned { output, warnings } =
+            crate::layout_source(source.to_string(), &Assets::default());
+        match output {
+            Ok(doc) => {
+                let words: String = crate::probe::text_runs(&doc)
+                    .iter()
+                    .map(|r| r.text.clone())
+                    .collect();
+                Ok(format!("{:?}\n{words}", crate::probe::page_sizes(&doc)))
+            }
+            Err(err) => {
+                let located = crate::diagnostics::Located::of(source, body);
+                let mut diags = located.all(&warnings, "warning");
+                use typst_as_lib::TypstAsLibError::*;
+                match err {
+                    TypstSource(d) => diags.extend(located.all(&d, "error")),
+                    other => diags.push(crate::diagnostics::Diagnostic::ours(
+                        "error",
+                        other.to_string(),
+                    )),
+                }
+                Err(diags
+                    .into_iter()
+                    .map(|d| {
+                        format!(
+                            "{} {:?}:{:?} {:?} {}",
+                            d.severity, d.line, d.column, d.about, d.message
+                        )
+                    })
+                    .collect())
+            }
+        }
+    }
+
+    /// The import lines are what the issue names, and they name the package
+    /// this engine serves.
+    #[test]
+    fn the_compiled_import_is_the_package_and_the_export_imports_its_sibling() {
+        let cfg = DocConfig::default();
+        let compiled = main_source("שלום", &cfg);
+        let first = compiled.lines().next().unwrap_or_default();
+        assert_eq!(
+            first,
+            format!("#import \"{}\": *", package_name()),
+            "a compiled document no longer opens with the package import"
+        );
+        // The package name is a Typst package spec, not a string spelled twice:
+        // what the import line says has to parse back to the spec the resolver
+        // matches file ids against, or nothing would ever resolve it.
+        let written = first
+            .trim_start_matches("#import \"")
+            .trim_end_matches("\": *");
+        let parsed: typst::syntax::package::PackageSpec =
+            written.parse().unwrap_or_else(|e| panic!("{written}: {e}"));
+        assert_eq!(
+            parsed,
+            package_spec(),
+            "the import line names another package"
+        );
+        assert_eq!(written, "@ksav/he:1.0.0", "the language's published name");
+
+        // The manifest the resolver hands Typst is this package, at this
+        // version, with the prelude as its entrypoint — the three things
+        // `PackageManifest::validate` compares and the one it loads.
+        let manifest = package_manifest();
+        for want in [
+            format!("name = \"{PACKAGE_NAME}\""),
+            format!("version = \"{PACKAGE_VERSION}\""),
+            format!("entrypoint = \"{PRELUDE_PATH}\""),
+        ] {
+            assert!(
+                manifest.contains(&want),
+                "the manifest lacks {want}: {manifest}"
+            );
+        }
+
+        let exported = export_pair_source("שלום", &cfg);
+        assert_eq!(
+            exported.lines().next().unwrap_or_default(),
+            FILE_IMPORT_LINE,
+            "a compact export no longer imports the sibling file it hands over"
+        );
+    }
+
+    /// The language is importable from a document, by the name the issue asks
+    /// for, and it is the prelude that arrives — not an empty module.
+    #[test]
+    fn a_document_can_import_the_package_by_name() {
+        let body = "#הדגשה[חזק]\n";
+        let source = format!("{}\n{body}", import_line());
+        let Warned { output, .. } = crate::layout_source(source, &Assets::default());
+        let doc = output
+            .unwrap_or_else(|e| panic!("a document did not import `{}`: {e:?}", package_name()));
+        let words: String = crate::probe::text_runs(&doc)
+            .iter()
+            .map(|r| r.text.clone())
+            .collect();
+        assert!(
+            words.contains("חזק"),
+            "the imported package drew nothing: {words:?}"
+        );
+    }
+
+    /// **The corpus, through both arrangements.**
+    #[test]
+    fn the_corpus_compiles_the_same_through_the_package_and_the_file() {
+        let cfg = DocConfig::default();
+        let mut checked = 0;
+        for (what, body) in CORPUS {
+            let pkg = outcome(&main_source(body, &cfg), body);
+            let file = outcome(&export_pair_source(body, &cfg), body);
+            match (&pkg, &file) {
+                (Ok(a), Ok(b)) => {
+                    assert_eq!(a, b, "`{what}`: the two arrangements laid out differently");
+                }
+                (Err(a), Err(b)) => {
+                    assert_eq!(a, b, "`{what}`: the two arrangements reported differently");
+                }
+                _ => panic!(
+                    "`{what}`: one arrangement compiled and the other did not — \
+                     package: {}, file: {}",
+                    shows(&pkg),
+                    shows(&file)
+                ),
+            }
+            checked += 1;
+        }
+        assert_eq!(checked, CORPUS.len(), "a corpus document was skipped");
+        // Both halves have to be in the corpus, or "they agree" is a sentence
+        // about nothing: a corpus that compiles everywhere never exercises the
+        // diagnostic path, and one that fails everywhere never compares pages.
+        assert!(
+            CORPUS
+                .iter()
+                .any(|(_, b)| outcome(&main_source(b, &cfg), b).is_ok()),
+            "no corpus document compiled"
+        );
+        assert!(
+            CORPUS
+                .iter()
+                .any(|(_, b)| outcome(&main_source(b, &cfg), b).is_err()),
+            "no corpus document failed"
+        );
+    }
+
+    fn shows(o: &Result<String, Vec<String>>) -> String {
+        match o {
+            Ok(s) => format!("laid out ({} bytes)", s.len()),
+            Err(d) => format!("{d:?}"),
+        }
+    }
+
+    /// A failure *inside* the prelude still names the writer's command and
+    /// their line, under the package.
+    ///
+    /// This is the diagnostic half of the identity check: `#טבלה(עמודות:
+    /// "שתיים")` fails while Typst casts the argument in the prelude's own
+    /// `table(columns: עמודות)` call, so the primary span is a file the writer
+    /// never saw. If the package's entrypoint were not recognised as the
+    /// prelude, that span would come back as "not the writer's" and the
+    /// command's name — the one thing the writer typed — would be gone.
+    #[test]
+    fn a_prelude_span_under_the_package_still_names_the_command() {
+        let cfg = DocConfig::default();
+        let body = "#טבלה(עמודות: \"שתיים\")[א][ב]\n";
+        let Err(diags) = outcome(&main_source(body, &cfg), body) else {
+            panic!("a table with word columns compiled");
+        };
+        assert!(
+            diags.iter().any(|d| d.contains("#טבלה")),
+            "the failing command is not named under the package: {diags:?}"
+        );
+        assert!(
+            diags.iter().any(|d| d.contains("Some(1)")),
+            "the writer's line is not named under the package: {diags:?}"
+        );
+    }
+
+    /// The package is listed among what a document can import, because it can.
+    #[test]
+    fn the_package_is_listed_among_the_bundled_ones() {
+        let have = crate::diagnostics::bundled_packages();
+        assert!(
+            have.iter().any(|p| p == &package_name()),
+            "`{}` is importable and not listed: {have:?}",
+            package_name()
+        );
     }
 }

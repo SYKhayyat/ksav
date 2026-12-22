@@ -60,13 +60,14 @@ function namedRows(): Node[] {
   if (!mine.length) return [];
   return [
     el("div", { class: "menu-cat" }, [t("myLayouts")]),
-    ...mine.map((a) =>
-      el("div", { class: "pal-row" }, [
+    ...mine.map((a) => {
+      const on = showing(layouts.applied(a, textHere(), runtime.currentDoc.id));
+      return el("div", { class: "pal-row" }, [
         el("button", {
-          class: "pal-item",
+          class: "pal-item" + (on ? " active" : ""),
           "data-named-layout": a.name,
           onClick: () => show(layouts.applied(a, textHere(), runtime.currentDoc.id)),
-        }, [el("b", {}, [a.name])]),
+        }, [el("b", {}, [(on ? "● " : "") + a.name])]),
         glyphBtn(
           "×",
           t("forgetLayout"),
@@ -77,10 +78,15 @@ function namedRows(): Node[] {
           },
           "pal-x",
         ),
-      ]),
-    ),
+      ]);
+    }),
     el("div", { class: "menu-sep" }),
   ];
+}
+
+/** Whether that window is the one on screen, so its row can say so (#352). */
+function showing(tree: panes.PaneNode): boolean {
+  return layouts.shape(tree) === layouts.shape(panestate.paneTree);
 }
 
 /**
@@ -99,11 +105,13 @@ export function openLayouts() {
   const list = document.getElementById("arrangement-list")!;
   // `data-layout` names the row without localising it, so a harness — or a
   // writer reading the DOM in a bug report — can find it.
-  const row = (key: string, tree: () => panes.PaneNode) =>
-    el("button", { class: "pal-item", "data-layout": key, onClick: () => show(tree()) }, [
-      el("b", {}, [t("layout." + key)]),
+  const row = (key: string, tree: () => panes.PaneNode) => {
+    const on = showing(tree());
+    return el("button", { class: "pal-item" + (on ? " active" : ""), "data-layout": key, onClick: () => show(tree()) }, [
+      el("b", {}, [(on ? "● " : "") + t("layout." + key)]),
       el("span", { class: "menu-desc" }, [t("layoutDesc." + key)]),
     ]);
+  };
   list.replaceChildren(
     el("div", { class: "menu-cat" }, [t("arrangement")]),
     row("document", () => layouts.layoutOf({ ...runtime.currentDoc, body: textHere() })),

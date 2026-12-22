@@ -27,7 +27,7 @@ const BROKEN_LINE: &str = "א\n\\input{/etc/passwd}\nב";
 fn hostile(payload: &str) -> Document {
     // A name is held as the string the model writes back, so the payload's
     // line breaks stay as they are inside the quotes (#329).
-    let quote = payload.replace('\\', "\\\\").replace('"', "\\\"");
+    let quote = ksav_engine::escape::in_a_string(payload);
     let h = quote.as_str();
     let source = format!(
         "#ערוץ(\"{h}\", מיקום: \"רגל\", ראש: \"שורה\")\n\

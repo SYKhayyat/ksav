@@ -161,8 +161,8 @@ const MUTANTS = [
     steps: [
       {
         replace: "test/boundary.test.mjs",
-        from: '    file: "plaintext",\n    service: null,',
-        to: '    file: "markup",\n    service: null,',
+        from: '    file: "plaintext",\n    service: "words",',
+        to: '    file: "plaintext",\n    service: null,',
       },
     ],
   },
@@ -260,7 +260,7 @@ const MUTANTS = [
     fence: "owners",
     why: "a question is answered by a service name no services.rs row declares, so the claim 'the core answers this' is a sentence and not a fact",
     run: ["node", "test/rules/owners.mjs"],
-    red: /✗ owners · the words a range holds · the core answers it/u,
+    red: /✗ owners · whether a word is one the lexicon knows · the core answers it/u,
     steps: [
       {
         // The questions moved into `test/rules/ownership.mjs` (one table, two fences),
@@ -910,7 +910,7 @@ const MUTANTS = [
     red: /✗ drawn · synth-note-in-note · every note is one chip/u,
     needs: ["KSAV_CHROMIUM"],
     rebuild: "build:wasm",
-    steps: [{ replace: "src/ksav-lang.ts", from: "      if (!touchedAt(s.from, s.to) && !opened(s.from, s.to) && !around.typing(s.from, s.to)) {", to: "      if (false) {" }],
+    steps: [{ replace: "src/ksav-lang.ts", from: "      if (!opened(s.from, s.to) && !around.typing(s.from, s.to)) {", to: "      if (false) {" }],
   },
   {
     id: "writer-no-line-below-a-final-table",

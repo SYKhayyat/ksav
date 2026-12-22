@@ -1278,7 +1278,12 @@ mod tests {
         // reparsed range touches, not the document.
         let mut text = String::new();
         for i in 0..120 {
-            text.push_str(&format!("פסקה {i} עם #הערה[הערה מספר {i}] כאן.\n\n"));
+            let n = i.to_string();
+            text.push_str("פסקה ");
+            text.push_str(&n);
+            text.push_str(" עם #הערה[הערה מספר ");
+            text.push_str(&n);
+            text.push_str("] כאן.\n\n");
         }
         let mut doc = Doc::new(&text, rules());
         doc.answer(None);

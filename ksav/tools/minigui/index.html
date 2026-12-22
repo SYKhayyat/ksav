@@ -109,7 +109,7 @@
     const notes = await ask("/notes", { doc: "minigui", text });
     row("notes", !notes.missing && Array.isArray(notes.notes), notes.missing ?? `notes — ${(notes.notes || []).length}`);
     const words = await ask("/words", { text });
-    row("words", !words.missing && typeof words.plain === "string", words.missing ?? `words — ${words.words ?? "?"}`);
+    row("words", !words.missing && typeof words.words === "string", words.missing ?? `words — ${words.words ?? "?"}`);
     const dir = await ask("/direction", { text });
     row("direction", !dir.missing && !!dir.dir, dir.missing ?? `direction — ${dir.dir}`);
     const pages = await ask("/compile", { body: text, dir: dir.dir || "rtl", want_text: true });

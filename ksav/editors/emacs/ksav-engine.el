@@ -386,6 +386,34 @@ browser's editor uses the same `scan' service for asynchronous work, while
 CodeMirror-only decoration paths remain synchronous in TypeScript."
   (ksav-call "scan" `((text . ,text))))
 
+(defun ksav-words (text)
+  "The words TEXT prints, with Ksav's markup taken out.
+
+Asked of the engine's `words' service, which is the one answer the desktop
+application's word count and the notes pane's gist share: every comment, call,
+argument list and content-group bracket becomes one space, runs of whitespace
+collapse, and Typst's native heading markers go.  A command name is therefore
+not a word, and this client does not carry a second parser to say so."
+  (alist-get 'words (ksav-ask "words" `((text . ,text)))))
+
+;;;###autoload
+(defun ksav-count-words ()
+  "Say how many words and characters this buffer prints.
+
+The number is counted off the plain text `ksav-words' returns: whitespace is
+already collapsed to single spaces and trimmed, so the words are what lies
+between them and the characters are the plain text's length — the same
+arithmetic as the desktop application's status bar."
+  (interactive)
+  (let* ((text (save-restriction
+                 (widen)
+                 (buffer-substring-no-properties (point-min) (point-max))))
+         (plain (or (ksav-words text) ""))
+         (words (length (split-string plain " " t))))
+    (message "Ksav: %d word%s · %d character%s"
+             words (if (= words 1) "" "s")
+             (length plain) (if (= (length plain) 1) "" "s"))))
+
 (defun ksav--utf16-positions (text)
   "A function from a UTF-16 offset in TEXT to its buffer position.
 

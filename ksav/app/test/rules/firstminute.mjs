@@ -325,7 +325,9 @@ try {
       const m = /^(\d+) of (\d+)/u.exec(String(await read()));
       const n = m ? Number(m[1]) : 0;
       const of = m ? Number(m[2]) : 0;
-      if (n > best.n) best = { n, of };
+      // `of` is kept at equal `n` too: with nothing faded `n` never passes 0, and
+      // the reading used to come back "0 of 0" however many lines were drawn (#458).
+      if (n > best.n || (n === best.n && of > best.of)) best = { n, of };
       await page.waitForTimeout(150);
     }
     return `${best.n} of ${best.of} lines faded`;
@@ -394,24 +396,14 @@ try {
       why: `both measurements were taken and they differ (${focused} then ${away}): the fade follows the focus into the notes box instead of staying with the text being annotated`,
     });
   } else {
-    // Nothing faded — and the *reason* matters, because it decides whether #348 can be
-    // judged at all. If the body pane still has its lines, this machine simply never
-    // engaged the fade and the bug is neither confirmed nor denied here. If it has
-    // **no lines**, the measurement had no subject: that is its own finding (#458),
-    // and the rows that follow quietly measured nothing.
+    // Nothing faded. #348 can only be judged if the body pane had lines to fade:
+    // with none, the measurement had no subject (#458), and that is red.
     const lines = / of (\d+)/u.exec(String(away))?.[1] ?? "0";
     record(
       "the body pane still has lines for the fade measurement to look at",
       Number(lines) > 0,
       `the body pane held ${lines} drawn line(s) while the notes box was open (${focused} · ${away}, dimOutsideTag ${dim})`,
     );
-    if (Number(lines) === 0) {
-      DERIVED.push({
-        id: "firstminute · the body pane still has lines for the fade measurement to look at",
-        issue: 458,
-        why: "the body pane held no drawn lines while the notes box was open, so nothing about the body's contrast could be measured — and nothing says whether the page is empty or the selector looked at the wrong pane",
-      });
-    }
     record(
       "the fade was observed at all on this machine",
       true,

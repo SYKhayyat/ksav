@@ -453,6 +453,7 @@ pub fn build_with_deadline(
 ) -> Result<Built, BuildError> {
     let started = Instant::now();
     let files = latex::source_files(doc, assets);
+    let line_map = latex::emit_mapped(doc).1;
     let key = job_key(&files);
     let dir = cache.join(format!("latex-{key:016x}"));
     // `built.pdf` is copied only once a build has settled, so a run that was
@@ -525,7 +526,7 @@ pub fn build_with_deadline(
             let _ = std::fs::remove_file(&pdf_path);
             return Err(BuildError::Failed {
                 engine: "LuaLaTeX",
-                errors: errors(&log),
+                errors: map_document_lines(errors(&log), doc, &line_map),
                 log,
             });
         }
@@ -583,6 +584,7 @@ pub fn build_context_with_deadline(
     let started = Instant::now();
     let context = context_binary(install).ok_or(BuildError::NoEngine("ConTeXt"))?;
     let files = crate::model::context::source_files(doc, assets);
+    let line_map = crate::model::context::emit_mapped(doc).1;
     let key = job_key(&files);
     let dir = cache.join(format!("context-{key:016x}"));
     if let (Ok(pdf), Ok(log)) = (
@@ -673,7 +675,7 @@ pub fn build_context_with_deadline(
         let _ = std::fs::remove_file(&pdf_path);
         return Err(BuildError::Failed {
             engine: "ConTeXt",
-            errors: context_errors(&log),
+            errors: map_document_lines(context_errors(&log), doc, &line_map),
             log,
         });
     }
@@ -741,6 +743,52 @@ pub fn context_errors(log: &str) -> Vec<String> {
         }
     }
     seen
+}
+
+/// Rewrite `document.tex:N` in TeX's errors to the document's own line (#271).
+///
+/// The emitter's line map says which source offset each emitted line starts
+/// from; an error on an emitted line is reported against the writer's line.
+#[must_use]
+pub fn map_document_lines(errors: Vec<String>, doc: &Document, map: &[usize]) -> Vec<String> {
+    errors
+        .into_iter()
+        .map(|e| map_document_line(&e, doc, map))
+        .collect()
+}
+
+fn map_document_line(error: &str, doc: &Document, map: &[usize]) -> String {
+    let mut out = String::new();
+    let mut rest = error;
+    while let Some(pos) = rest.find("document.tex:") {
+        out.push_str(&rest[..pos]);
+        let after = &rest[pos + "document.tex:".len()..];
+        let digits = after.bytes().take_while(|b| b.is_ascii_digit()).count();
+        if digits == 0 {
+            out.push_str("document.tex:");
+            rest = after;
+            continue;
+        }
+        let line: usize = after[..digits].parse().unwrap_or(0);
+        match map
+            .get(line.saturating_sub(1))
+            .map(|offset| doc.line_of_offset(*offset))
+        {
+            Some(doc_line) => {
+                if out.ends_with("./") {
+                    out.truncate(out.len() - 2);
+                }
+                out.push_str(&format!("document.ksav:{doc_line}"));
+            }
+            None => {
+                out.push_str("document.tex:");
+                out.push_str(&after[..digits]);
+            }
+        }
+        rest = &after[digits..];
+    }
+    out.push_str(rest);
+    out
 }
 
 /// The `!` lines of a TeX log, with the line after each, which is where.

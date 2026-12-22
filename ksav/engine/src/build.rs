@@ -245,9 +245,15 @@ fn build_common(input_json: &str, allow_tex: bool) -> Reply {
             if source_only {
                 // What the application's own build reads, so the export
                 // builds the same: text as text, fonts and images as bytes.
-                let files = match tex {
-                    Engine::Context => crate::model::context::source_files(&doc, &assets),
-                    _ => latex::source_files(&doc, &assets),
+                let (files, line_map) = match tex {
+                    Engine::Context => (
+                        crate::model::context::source_files(&doc, &assets),
+                        crate::model::context::emit_mapped(&doc).1,
+                    ),
+                    _ => (
+                        latex::source_files(&doc, &assets),
+                        latex::emit_mapped(&doc).1,
+                    ),
                 };
                 let files: Vec<_> = files
                     .into_iter()
@@ -264,7 +270,7 @@ fn build_common(input_json: &str, allow_tex: bool) -> Reply {
                     .collect();
                 return Reply::ok(with(
                     base,
-                    serde_json::json!({ "ok": true, "files": files }),
+                    serde_json::json!({ "ok": true, "files": files, "line_map": line_map }),
                 ));
             }
             let key = format!("{}:{:016x}", tex.name(), fnv(body));

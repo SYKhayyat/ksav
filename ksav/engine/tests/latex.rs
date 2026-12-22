@@ -304,6 +304,37 @@ l.12 \\nosuchcommand
     assert!(tex::errors("Overfull \\hbox (badness 10000) in paragraph at lines 3--4\n").is_empty());
 }
 
+/// #271: an error TeX reports against an emitted line is reported against
+/// the document's own line through the line map.
+#[test]
+fn a_tex_error_is_reported_against_the_documents_line() {
+    let body = "פסקה ראשונה\n\nפסקה שניה\n\nפסקה שלישית\n";
+    let doc = Document::read(body, &DocConfig::default(), &Assets::default());
+    let (tex, map) = latex::emit_mapped(&doc);
+    let line = tex
+        .lines()
+        .position(|l| l.contains("פסקה שלישית"))
+        .map(|l| l + 1)
+        .expect("the third paragraph in the emitted source");
+    let mapped = tex::map_document_lines(
+        vec![format!(
+            "./document.tex:{line}: Undefined control sequence."
+        )],
+        &doc,
+        &map,
+    );
+    assert_eq!(mapped.len(), 1);
+    assert!(mapped[0].contains("document.ksav:5"), "{mapped:?}");
+    assert!(!mapped[0].contains("document.tex"), "{mapped:?}");
+    // An error in a file TeX reads beside the document is not touched.
+    let aux = tex::map_document_lines(
+        vec!["./document.1:4: Extra }, or forgotten \\endgroup.".to_owned()],
+        &doc,
+        &map,
+    );
+    assert_eq!(aux, ["./document.1:4: Extra }, or forgotten \\endgroup."]);
+}
+
 fn written(source: &str) -> String {
     latex::emit(&Document::read(
         source,

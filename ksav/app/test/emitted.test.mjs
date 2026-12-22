@@ -6,6 +6,7 @@
 
 import { check, ok, notOk } from "./harness.mjs";
 import * as emitted from "../.tmp-test/emitted.mjs";
+import * as emittedmap from "../.tmp-test/emittedmap.mjs";
 import * as panes from "../.tmp-test/panes.mjs";
 import * as modeline from "../.tmp-test/modeline.mjs";
 
@@ -90,6 +91,27 @@ export async function run() {
       ok("a failed build says why", failed.some((n) => textOf(n) === "! Undefined control sequence."));
       notOk("…and shows no stale text", failed.some((n) => n.tagName === "PRE"));
       ok("no answer at all is said, not left blank", emitted.emittedView(null, () => {}).length === 1);
+
+      // #271: the report stands in the gutter beside the line it is about.
+      const mapped = {
+        ...BUILD,
+        report: [{ ...BUILD.report[0], line: 2, from: 12, to: 13 }],
+        line_map: [0, 12, 12, 24],
+        files: [{ name: "document.tex", text: "a\nb\nc\nd\n" }],
+      };
+      const mels = emitted.emittedView(mapped, () => {}).flatMap(all);
+      notOk("a mapped build puts the report in the gutter, not above", mels.some((n) => n.tagName === "DETAILS"));
+      const marks = mels.filter((n) => String(n.className).includes("emitted-gap"));
+      check("one marker per report entry", marks.length, 1);
+      ok(
+        "the marker stands beside the emitted line the gap came from",
+        String(marks[0]?.attrs["aria-label"]).includes("2") &&
+          String(marks[0]?.attrs["aria-label"]).includes("#עם_הערות_צד") &&
+          mels.some((n) => n.tagName === "SPAN" && n.attrs["data-line"] === "2" && String(n.className).includes("emitted-line")),
+      );
+      check("the emitted lines keep the file's every character", emitted.textLines("a\nb\n").join(""), "a\nb\n");
+      check("a source line maps to the emitted line near it", emittedmap.emittedLineForSourceLine([1, 3, 3, 5], 3), 1);
+      check("a source offset maps to the first line of its block", emittedmap.emittedLineForOffset([0, 12, 12, 24], 12), 1);
     } finally {
       restore();
     }

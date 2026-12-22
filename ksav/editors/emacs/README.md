@@ -124,7 +124,7 @@ it at one you are already running — a desktop Ksav, or another Emacs — with
 
 ### Every service, and where it is
 
-The engine answers twenty-two services and this package reaches all twenty-two. That
+The engine answers twenty-four services and this package reaches all twenty-four. That
 is a claim `ksav/app/test/emacs.test.mjs` holds, with an exemption list that is
 **empty** — because the version before this one reached three of them, and a
 client that quietly cannot do thirteen of the things the product does cannot
@@ -144,6 +144,7 @@ the first as the second, every time.
 | `spell` | `C-c C-s` |
 | `suggest` | `C-c C-w` |
 | `scan` | `M-x ksav-scan` |
+| `words` | `M-x ksav-count-words` — the words the buffer prints, with the markup taken out |
 | `docfile` | opening and saving a wrapped `.ksav` |
 | `notes` | `M-x ksav-notes` — every note in the buffer, nested under its parent, each a button to it |
 | `commands` | `C-c C-i` |

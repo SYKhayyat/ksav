@@ -27,7 +27,7 @@ import * as panes from "../.tmp-test/panes.mjs";
  * left out, so the same window built from the other end is the same shape.
  */
 function shapeOf(node, root = node) {
-  if (node.kind === "leaf") return panes.drawn(node)[0] + (panes.partners(root, node.id).length ? "" : "!");
+  if (node.kind === "leaf") return panes.drawn(node)[0] + (panes.leaderOf(root, node.id) || panes.followers(root, node.id).length ? "" : "!");
   return `(${node.dir}${shapeOf(node.a, root)}${shapeOf(node.b, root)})`;
 }
 
@@ -191,8 +191,14 @@ export async function run() {
     t = f2.tree;
     check("its leader is the box it names", panes.leaderOf(t, notes.id).id, prev.id);
     check("a leader knows its followers", panes.followers(t, src.id).map((l) => l.id), [prev.id]);
-    check("partners are the leader and the followers", panes.partners(t, prev.id).map((l) => l.id), [src.id, notes.id]);
-    check("a lone box has none", panes.partners(panes.leaf("source"), "nope"), []);
+    // #460: a box points at one box or none, and following is one-way. The
+    // preview's scroll moves the notes box that follows it, and not the source
+    // it points at; the chain up from the notes box is the two leaders.
+    check("a box's scroll moves what follows it, not what it follows", panes.followers(t, prev.id).map((l) => l.id), [notes.id]);
+    check("the chain it points up is its leaders, nearest first", panes.leaders(t, notes.id).map((l) => l.id), [prev.id, src.id]);
+    check("every box following this one, directly or through a chain", panes.followersDeep(t, src.id).map((l) => l.id), [prev.id, notes.id]);
+    check("the head of the chain has no leader", panes.leaderOf(t, src.id), undefined);
+    check("a lone box follows none and is followed by none", [panes.leaderOf(panes.leaf("source"), "nope"), panes.followers(panes.leaf("source"), "nope")], [undefined, []]);
 
     const loop = panes.follow(t, src.id, notes.id, "scroll");
     check("closing the chain into a loop is refused, with the reason", loop.refused?.key, "view.linkCycle");

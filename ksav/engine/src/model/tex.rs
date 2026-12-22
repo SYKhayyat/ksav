@@ -338,10 +338,14 @@ pub fn piece<T: Piece>(out: &mut Tex, part: T) {
 
 /// TeX from the writer's own literals and [`Tex`] values:
 ///
-/// ```
+/// ```ignore
 /// let name = latex::text(&decl.name);
 /// let line = tex!["\\ksavchannel{", letter, "}{", name, "}"];
 /// ```
+///
+/// A sketch of a writer site, not a doctest: the macro is private to the
+/// model's writers, so it is exercised by the test in this module rather than
+/// from outside the crate.
 ///
 /// Every part is a [`Piece`] — a [`Tex`], a `'static` string, a number, a
 /// `char` or a `bool` — so a document's field is a compile error until a site

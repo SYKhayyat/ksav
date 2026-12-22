@@ -267,3 +267,37 @@ fn a_level_past_the_ramp_is_slanted() {
         "the setting and the default upright are the same page"
     );
 }
+
+/// An unknown heading knob is refused by both TeX writers, naming the knob
+/// (#370, #5). Typst's `_cfg_validate` already refuses it; the TeX writers read
+/// the settings off the call themselves, so a misspelling was stored only when
+/// it happened to be a setting they knew and ignored otherwise — an unchanged
+/// page with nothing said.
+#[test]
+fn both_tex_writers_refuse_an_unknown_heading_knob() {
+    use ksav_engine::assets::Assets;
+    use ksav_engine::model::{context, latex, Document};
+    let refused = |source: &str| {
+        let doc = Document::read(source, &DocConfig::default(), &Assets::default());
+        [latex::emit(&doc), context::emit(&doc)]
+    };
+    let typo = "#הגדרות_כותרות(טיפא_שגיאה: true)\n\n#כותרת1[פרק א]\n\nטקסט.\n";
+    for out in refused(typo) {
+        assert!(
+            out.contains("\\ksavrefused{")
+                && out
+                    .replace("\\_", "_")
+                    .replace("\\letterunderscore{}", "_")
+                    .replace("_{}", "_")
+                    .contains("טיפא_שגיאה"),
+            "the unknown knob was not refused by name:\n{out}"
+        );
+    }
+    let known = "#הגדרות_כותרות(גודל: 2em)\n\n#כותרת1[פרק א]\n\nטקסט.\n";
+    for out in refused(known) {
+        assert!(
+            !out.contains("\\ksavrefused{"),
+            "a legal heading knob was refused:\n{out}"
+        );
+    }
+}

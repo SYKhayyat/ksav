@@ -32,7 +32,7 @@ import { el, glyphBtn } from "./dom";
 import { docTextOf } from "./spans";
 import { splitterFor } from "./panedrag";
 import { applyPreview, carryPages, drawCurrentInto, currentPages, pageBox, pagePlace, putPagePlace, type PagePlace } from "./preview";
-import { isPlainClick, pageUnder, pointInPage, clickedChapter } from "./jump";
+import { isPlainClick, pageUnder, pointInPage, clickedChapter, viewBoxBox } from "./jump";
 import { linkAt, followLink } from "./openlink";
 import { lineInDocument } from "./diagview";
 import { offsetOf } from "./errorlines";
@@ -106,7 +106,8 @@ export function renderPanes() {
     const host = panestate.paneHostOf(pane.id);
     if (!host) continue;
     wasAt.set(pane.id, host.scrollTop);
-    const on = panes.drawn(pane) === "preview" ? pagePlace(host) : null;
+    const drawn = panes.drawn(pane);
+    const on = drawn === "preview" || drawn === "printed" ? pagePlace(host) : null;
     if (on) wasOn.set(pane.id, on);
   }
   for (const v of panestate.paneViewsAll()) v.destroy();
@@ -311,6 +312,12 @@ function renderLeaf(pane: panes.Leaf, held: Map<string, EditorState>): HTMLEleme
         el("span", { "data-i18n": "previewStaleHow" }, [t("previewStaleHow")]),
       ]),
     );
+    wirePreviewClicks(host);
+  } else if (panes.drawn(pane) === "printed") {
+    // The engine's own PDF's pages, drawn from `/build`'s `pages_svg` by
+    // `printed.fillPrintedPanes` — the same page boxes and renderer as a
+    // preview, keyed by a host of their own.
+    host.classList.add("printed-host");
     wirePreviewClicks(host);
   } else if (panes.drawn(pane) === "emitted") {
     // Filled once on screen, like the lists below: `emitted.fillEmittedPanes`.
@@ -657,10 +664,19 @@ async function jumpFromClick(e: MouseEvent) {
   if (!found || !runtime.backend) return;
   // The page the reader actually clicked, which after a failed compile is not
   // the last compile's. Measuring a click against a page nobody is looking at
-  // is the same defect as printing one.
-  const svg = currentPages()[found.index];
-  const box = pageBox(svg);
+  // is the same defect as printing one. A printed box draws the build's pages
+  // rather than the compile's, so the clicked node's own viewBox is asked first.
+  const nodeSvg = found.node.querySelector<SVGElement>("svg");
+  const box = viewBoxBox(nodeSvg?.getAttribute("viewBox")) ?? pageBox(currentPages()[found.index]);
   if (!box) return;
+  const hostEl = found.node.closest<HTMLElement>(".preview-host, .printed-host");
+  // A printed page from a TeX engine has no click-to-source map yet: `/jump`
+  // answers from Typst's layout, which is a different layout, so saying where
+  // the click landed would be a guess dressed as an answer (#273).
+  if (hostEl?.classList.contains("printed-host") && (docConfig().engine ?? "typst") !== "typst") {
+    runtime.setStatus(t("printedNoJump"), "warn");
+    return;
+  }
   const at = pointInPage(found.index, found.node.getBoundingClientRect(), box, e.clientX, e.clientY);
   if (!at) return;
 
@@ -697,8 +713,14 @@ async function jumpFromClick(e: MouseEvent) {
   // The engine counts lines in the body it was sent, which carries the preamble
   // this client put in front. Same subtraction as a diagnostic's, same function.
   const line = lineInDocument(spot?.line ?? null, offset);
-  if (line == null || line > runtime.view.state.doc.lines) return;
-  const at_ = runtime.view.state.doc.line(line);
+  // A click on a box lands in the box that box follows when it follows a
+  // source, even when the writer's focus is in another box; otherwise in the
+  // focused source, as before (#460).
+  const paneId = hostEl?.id.replace(/^pane-host-/, "");
+  const lead = paneId ? panescroll.sourceLeaderOf(paneId) : undefined;
+  const view = (lead && panestate.paneViewOf(lead.id)) || runtime.view;
+  if (line == null || line > view.state.doc.lines) return;
+  const at_ = view.state.doc.line(line);
   // The column is counted in characters and CodeMirror counts in UTF-16 units,
   // which differ for anything outside the BMP. Walking the line's own text keeps
   // the two in step without either side having to know about the other.
@@ -726,9 +748,13 @@ async function jumpFromClick(e: MouseEvent) {
   // correctly: a click in the source cancels the cheap line-level follow in
   // favour of the exact reveal it asked for. See `revealFromSourceClick`.
   panescroll.claimFloor("preview-click");
-  runtime.view.dispatch({
+  view.dispatch({
     selection: { anchor: Math.min(at_.from + chars, at_.to) },
     scrollIntoView: true,
   });
-  runtime.view.focus();
+  if (lead) {
+    panestate.setFocusedPane(lead.id);
+    runtime.setView(view);
+  }
+  view.focus();
 }

@@ -83,6 +83,25 @@ export function run() {
     check("…nothing reported", report.dropped, []);
   }
 
+  // A PDF vectorised by `hayro-svg` for the printed box (#273): glyph outlines
+  // are already flattened by the engine, and what remains of its own vocabulary
+  // — a mask, a pattern, an internal fragment `use` — has to come through.
+  {
+    const page =
+      '<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 100 200" width="100" height="200">' +
+      '<g clip-path="url(#c0)" mask="url(#m0)"><use xlink:href="#g0" transform="translate(1 2)" fill="#000000"/></g>' +
+      '<defs id="mask"><mask id="m0" maskUnits="userSpaceOnUse"><path d="M0 0"/></mask></defs>' +
+      '<defs id="shading-pattern"><pattern id="p0" patternUnits="userSpaceOnUse" patternTransform="matrix(1 0 0 1 0 0)"><use xlink:href="#s0"/></pattern></defs>' +
+      '<path d="M0 0 L1 1" stroke-dasharray="1,2" stroke-dashoffset="0"/>' +
+      "</svg>";
+    const { safe, report } = sanitizeSvg(page);
+    check("a hayro-svg page comes through unchanged", safe, page);
+    check("…and nothing on it is reported dropped", report.dropped, []);
+    const ext = sanitizeSvg('<svg xmlns="http://www.w3.org/2000/svg"><use href="https://example.com/x.svg#a"/></svg>');
+    notOk("a use pointing outside the page is refused", ext.safe.includes("href"));
+    ok("…and said so", ext.report.dropped.some((d) => d.startsWith("use@href")));
+  }
+
   // ------------------------------------------------------- 1. a payload dies
   {
     // The classic, and the one `innerHTML` made real.

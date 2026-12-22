@@ -63,6 +63,20 @@
 //   6. no page is ever counted as empty (`empty = []`): red, "passes, but
 //      #397 says it fails", where ConTeXt's last two pages hold only their
 //      numbers.
+//
+// The marker rule ("every note's marker reaches the page at its entry", #370)
+// and the two knob blocks (#370) — the same `# mutants:` declaration:
+//
+//   7. a marker line is read from the note body's commonest size but the marker
+//      threshold is taken from the document's (`body * 0.9`): red with extra
+//      "marked" lines in note-heavy avodah-zarah, whose commonest size is the
+//      note's (10.2pt), not the body's;
+//   8. `Headings::unknown` answers nothing, so a TeX writer stores what it
+//      knows and ignores `טיפא_שגיאה`: red, both TeX engines build the unknown
+//      knob document instead of refusing it;
+//   9. the height-in-lines block compares `שורות(2)` with itself instead of
+//      `lines(2)`: red if the alias and the Hebrew name ever stop being one
+//      height.
 
 import { build } from "esbuild";
 import { spawnSync } from "node:child_process";
@@ -233,6 +247,25 @@ const RULES = [
     },
   },
   {
+    name: "every note's marker reaches the page at its entry",
+    // Each note entry opens with its marker, set smaller than the note's own
+    // text (the property `apparatus_marks.rs` holds for Typst alone, #370). The
+    // population is the notes whose opening twelve letters occur once in the
+    // source, so the line carrying them is that note's entry and no other's. A
+    // note whose entry has no marker is a note a reader cannot find from the
+    // text; a marker at the text's own size is not a marker.
+    test: (m, ref, src) => {
+      const want = src.entryKeys.length;
+      if (want === 0) return { ok: true, detail: "no uniquely-worded notes" };
+      const { lines, marked, bad } = m.entryMarks;
+      const enough = lines * 2 >= want;
+      return {
+        ok: enough && marked === lines && bad.length === 0,
+        detail: `${marked} of ${lines} entry line(s) marked, ${want} unique note(s)` + (enough ? "" : " — fewer than half the notes found, the reading failed") + (bad.length ? `; first: ${bad.slice(0, 2).join("; ")}` : ""),
+      };
+    },
+  },
+  {
     name: "notes break across pages where Typst's do",
     // A note too long for what is left of its page starts there and runs on
     // overleaf. An engine that never breaks a note pushes each one whole to a
@@ -364,11 +397,17 @@ function factsOf(ksav) {
   // A note is found by the first letters of its own text, before any note
   // nested in it. Twelve letters is unique in this corpus and short enough to
   // stay on one line in every engine.
-  const notes = calls(ksav, "הערה")
+  const allNotes = calls(ksav, "הערה");
+  const notes = allNotes
     .map((t) => noteLetters(t).slice(0, 12))
     .filter((k) => k.length >= 6);
+  const allLetters = letters(ksav);
+  // A note whose opening letters occur once in the whole source: its entry is
+  // the one line that carries them, which is what lets a marker be judged on
+  // that line and no other (#370).
+  const entryKeys = [...new Set(notes)].filter((k) => allLetters.indexOf(k) === allLetters.lastIndexOf(k));
   const { placed, whole } = placedNotes(ksav);
-  return { headings, notes, placed, whole };
+  return { headings, notes, entryKeys, placed, whole };
 }
 
 /**
@@ -660,12 +699,57 @@ function summarise(pages, missing, src) {
   const read = pages.map(pageLetters);
   /** How many times each page prints `key` (either reading of its lines). */
   const counts = (key) => read.map(({ logical, visual }) => Math.max(occurrences(logical, key), occurrences(visual, key)));
+  // Each note entry's first line carries one of the note keys; its marker is
+  // the short alphanumeric run at the line's reading edge, set smaller than the
+  // note body's own size (#370). The threshold is the commonest size of those
+  // lines, not the document's commonest — in a note-heavy sefer the notes are
+  // most of the page.
+  const entryLines = [];
+  pages.forEach((runs, p) => {
+    for (const l of pageLines(runs)) {
+      if (!src.entryKeys) continue;
+      const logical = l.runs
+        .slice()
+        .sort((a, b) => b.x - a.x)
+        .map((r) => letters(r.text))
+        .join("");
+      const visual = l.runs
+        .slice()
+        .sort((a, b) => a.x - b.x)
+        .map((r) => letters(r.text))
+        .join("");
+      const forms = [logical, reverse(logical), visual, reverse(visual)];
+      if (src.entryKeys.some((k) => forms.some((f) => f.includes(k)))) entryLines.push({ ...l, p: p + 1 });
+    }
+  });
+  const sizeFreq = new Map();
+  for (const l of entryLines) sizeFreq.set(l.size, (sizeFreq.get(l.size) ?? 0) + 1);
+  const noteBody = [...sizeFreq].sort((a, b) => b[1] - a[1])[0]?.[0] ?? body * 0.85;
+  const isMark = (r) => {
+    const t = r?.text.trim() ?? "";
+    return !!r && r.size > 0 && r.size < noteBody * 0.9 && /^[0-9א-ת]{1,8}$/u.test(t);
+  };
+  const bad = [];
+  let marked = 0;
+  for (const l of entryLines) {
+    const byX = l.runs.slice().sort((a, b) => b.x - a.x);
+    if (isMark(byX[0]) || isMark(byX[byX.length - 1])) marked++;
+    else bad.push(`p${l.p}: ${byX.slice(0, 2).map((r) => `${JSON.stringify(r.text)}@${r.size}`).join(" ")}`);
+  }
+  const entryMarks = { lines: entryLines.length, marked, bad };
+  // Where the note's body sits on the page, for the height-in-lines knob.
+  const noteY =
+    pages
+      .flatMap((runs) => runs)
+      .find((r) => r.text.includes("NOTE"))?.y ?? null;
   return {
     pictures: pages.flatMap((p) => p.pictures),
+    noteY,
     pages: pages.length,
     notdef,
     logMissing: missing,
     body,
+    entryMarks,
     pitch: pitchOf(pageLinesCache, body),
     raw,
     findHeading,
@@ -848,6 +932,65 @@ for (const doc of CORPUS) {
       ok: moved.length === 0,
       detail: moved.map((h) => `${h.text}: "${on.findHeading(h)?.number ?? ""}" on, "${off.findHeading(h)?.number ?? ""}" off`).join("; "),
     });
+  }
+}
+
+// An unknown knob (#370, #5): a misspelt setting is a diagnostic in every
+// engine, not a page silently set as though it were not written. The heading
+// settings are the one settings command family both TeX writers read
+// (`Headings`), so the same document is asked of all three.
+{
+  const dir = path.join(work, "knob-unknown");
+  mkdirSync(dir, { recursive: true });
+  const body = "#הגדרות_כותרות(טיפא_שגיאה: true)\n\n#כותרת1[פרק א]\n\nטקסט.\n";
+  const src = factsOf(body);
+  for (const e of ENGINES) {
+    const out = path.join(dir, e.id);
+    mkdirSync(out, { recursive: true });
+    const file = path.join(out, "knob.ksav");
+    writeFileSync(file, JSON.stringify({ format: "ksav-document", title: "knob", body, config: { dir: "rtl" } }));
+    const m = measure(bin, file, e, out, src);
+    const id = `engines · knob unknown · ${e.id}`;
+    record(`${id} · a name the command does not have is refused`, { ok: !!m.failed, detail: m.failed ? "" : `built with the knob ignored (${m.pages} page(s))` });
+    record(`${id} · and the refusal names the knob`, { ok: !!m.failed && m.failed.replace(/\\_|\\letterunderscore\{\}|_\{\}/g, "_").includes("טיפא_שגיאה"), detail: m.failed ?? "built" });
+  }
+}
+
+// A height written in lines (#370, #338): `שורות(2)` and its English spelling
+// `lines(2)` are one height, and four lines reserve more room than two. An
+// engine that does not print this apparatus says so — silently ignoring the
+// height is the failure this asks about. The page-band settings are Typst's;
+// both TeX writers refuse the command outright and name it.
+{
+  const dir = path.join(work, "knob-lines");
+  mkdirSync(dir, { recursive: true });
+  const note = (height) => `#הגדרות_מדפים(גבהים: (${height},))\n\nטקסט#מדף_א[NOTE] סוף.\n`;
+  let typstY = null;
+  for (const e of ENGINES) {
+    const cases = { shores2: note("שורות(2)"), lines2: note("lines(2)"), shores4: note("שורות(4)") };
+    const built = {};
+    for (const [name, body] of Object.entries(cases)) {
+      const out = path.join(dir, `${e.id}-${name}`);
+      mkdirSync(out, { recursive: true });
+      const file = path.join(out, "knob.ksav");
+      writeFileSync(file, JSON.stringify({ format: "ksav-document", title: "knob", body, config: { dir: "rtl" } }));
+      built[name] = measure(bin, file, e, out, factsOf(body));
+    }
+    const id = `engines · knob lines · ${e.id}`;
+    const failed = Object.values(built).find((m) => m.failed);
+    if (failed) {
+      record(`${id} · a height in lines is refused in so many words`, {
+        ok: /שורות|lines|הגדרות/.test(failed.failed),
+        detail: failed.failed,
+      });
+      continue;
+    }
+    const [a, b, c] = [built.shores2.noteY, built.lines2.noteY, built.shores4.noteY];
+    if (e.id === ENGINES[0].id) typstY = a;
+    record(`${id} · שורות and lines are one height`, { ok: a != null && b != null && Math.abs(a - b) <= 0.5, detail: `שורות(2) at ${a}, lines(2) at ${b}` });
+    record(`${id} · four lines reserve more room than two`, { ok: a != null && c != null && c > a + 1, detail: `שורות(2) at ${a}, שורות(4) at ${c}` });
+    if (a != null && typstY != null)
+      record(`${id} · the same height as Typst prints it`, { ok: Math.abs(a - typstY) <= 2, detail: `note at ${a}; Typst ${typstY}` });
   }
 }
 

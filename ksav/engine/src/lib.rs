@@ -130,6 +130,8 @@ pub mod pagetext;
 /// editor's hand-written scanner is checked against offline, since it cannot
 /// ask for the answer mid-keystroke.
 pub mod parse;
+/// A built PDF's pages as SVG, for the `printed` box (#273).
+pub mod pdfsvg;
 /// The rules more than one build has to obey, read from `ksav/policy/`.
 ///
 /// Native only. Its one runtime caller is `server::csp`, which is
@@ -143,6 +145,7 @@ pub mod policy;
 /// listener and nothing to hand it a source.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod post;
+pub mod print;
 pub mod probe;
 /// The JSON scan used by the bracket-lint seam in Rust and WASM.
 pub mod scan;

@@ -79,6 +79,7 @@ import * as save from "./save";
 import { scheduleSave, reportSaveFailure } from "./save";
 import { scheduleCompile, compileNow, onStale, onAfterCompile, onSchedule } from "./compile";
 import { fillEmittedPanes } from "./emitted";
+import { fillPrintedPanes, schedulePrintedBuild } from "./printed";
 import { scanForBackend } from "./scanmemo";
 import { noteMirror } from "./indexmirror";
 import { applyPreview, drawCurrentInto } from "./preview";
@@ -1118,6 +1119,7 @@ function installHooks() {
       renderOutline();
       renderNotesPane();
       voidAction("general", () => fillEmittedPanes());
+      fillPrintedPanes();
     },
     refreshSidePanes: () => {
       // **The scan is asked for, not taken.** `scanForBackend` is the shared memo,
@@ -1290,7 +1292,11 @@ function installHooks() {
   });
   save.onUpdateTitleBar(updateTitleBar);
   // Spell-check rides the compile timer: one pause in typing, both schedules.
-  onSchedule(scheduleSpellCheck);
+  onSchedule(() => {
+    scheduleSpellCheck();
+    // A printed box rebuilds on its own longer debounce while it is open.
+    schedulePrintedBuild();
+  });
   // Every preview pane on screen, told at once. Not a re-render: a banner
   // appearing must not scroll the page the writer is reading, which is the
   // whole reason to look at a stale preview in the first place.
@@ -1307,6 +1313,8 @@ function installHooks() {
     // The engine's source follows the document on the compile's beat, not each
     // keystroke's; asked only while an emitted pane is open.
     voidAction("general", () => fillEmittedPanes());
+    // And a printed box catches up if the text moved while its build ran.
+    fillPrintedPanes();
   });
 }
 const REGISTRY_RETRY_MS = 2000;

@@ -12,6 +12,7 @@
 // to believe a feature does not exist when it is one click from being built.
 
 import * as panestate from "./panestate";
+import { PANE_ROLE_NAME } from "./panestate";
 import * as panes from "./panes";
 import * as views from "./views";
 import type { Refusal, Scope, View } from "./views";
@@ -75,15 +76,6 @@ export function modeLine(pane: panes.Leaf, wire: ModeLineWiring): HTMLElement {
   const v = pane.view;
   const lead = panes.leaderOf(panestate.paneTree, pane.id);
   const many = panes.leaves(panestate.paneTree).length > 1;
-  // **A pane another pane follows is not "unlinked"** (#349). In the derived
-  // layout the notes box says "scrolls with → 1" while the body beside it said
-  // "unlinked", which the writer read as the link being broken. The link is
-  // one-way; the followed pane says who follows it.
-  const followers = lead
-    ? []
-    : panes.leaves(panestate.paneTree).filter(
-        (l) => l.id !== pane.id && l.link?.leader === pane.id && l.link.mode !== "unlinked",
-      );
   const kids: Node[] = [
     el("span", {
       class: "ml-part ml-scope",
@@ -102,32 +94,30 @@ export function modeLine(pane: panes.Leaf, wire: ModeLineWiring): HTMLElement {
       onClick: (e: MouseEvent) => openModeMenu(pane, e.currentTarget as HTMLElement),
     }, [t(modeName(v.mode))]),
   ];
-  // The link is only offered when there is another box to link to: a link part
-  // that can only ever say "unlinked" is a control with no other state.
+  // The link is only offered when there is another box to follow: a link part
+  // that can only ever say "follows none" is a control with no other state.
   if (many) {
     kids.push(
       el("span", { class: "ml-sep" }, ["·"]),
       el("span", {
-        class: "ml-part ml-link" + (lead || followers.length ? " ml-linked" : ""),
+        class: "ml-part ml-link" + (lead ? " ml-linked" : ""),
         role: "button",
         "aria-haspopup": "menu",
         "data-ml": "link",
         "data-link": pane.link.mode,
         onClick: (e: MouseEvent) => openLinkMenu(pane, e.currentTarget as HTMLElement, wire),
       }, [
-        el("span", { "data-i18n": lead ? linkName(pane.link.mode) : followers.length ? "link.followedBy" : linkName("unlinked") }, [
-          t(lead ? linkName(pane.link.mode) : followers.length ? "link.followedBy" : linkName("unlinked")),
+        el("span", { "data-i18n": lead ? linkName(pane.link.mode) : linkName("unlinked") }, [
+          t(lead ? linkName(pane.link.mode) : linkName("unlinked")),
         ]),
-        ...(lead
-          ? [el("span", { class: "ml-leader" }, [` → ${panestate.paneNumberOf(lead.id)}`])]
-          : followers.length
-            ? [el("span", { class: "ml-leader" }, [` ← ${followers.map((f) => panestate.paneNumberOf(f.id)).join(", ")}`])]
-            : []),
+        ...(lead ? [el("span", { class: "ml-leader" }, [` → ${panestate.paneNumberOf(lead.id)}`])] : []),
       ]),
     );
   }
   // A box that shows the engine's work names the engine and what its build is doing.
-  if (v.mode === "preview" || v.mode === "emitted") kids.push(el("span", { class: "ml-sep" }, ["·"]), engineChip());
+  if (v.mode === "preview" || v.mode === "emitted" || v.mode === "printed") {
+    kids.push(el("span", { class: "ml-sep" }, ["·"]), engineChip());
+  }
   return el("span", { class: "pane-name mode-line" }, kids);
 }
 
@@ -201,8 +191,68 @@ function openModeMenu(pane: panes.Leaf, at: HTMLElement) {
   float(rows, at);
 }
 
+/** One row of the link menu, before it is drawn. */
+export interface LinkChoice {
+  key: string;
+  args: string[];
+  mode: string;
+  leader: string | null;
+  /** The target's renderer, for the row's secondary word. */
+  role: string;
+  refused: Refusal | null;
+  current: boolean;
+}
+
+/**
+ * What this box can point at: no box, or one other box — the plain shape of
+ * `link` (#460). A notes list is also offered the aligned link, the one mode
+ * that changes how it follows rather than where, and the pair the registry
+ * refuses is shown disabled with its sentence.
+ */
+export function linkChoices(tree: panes.PaneNode, pane: panes.Leaf): LinkChoice[] {
+  const out: LinkChoice[] = [{
+    key: "link.unlinked",
+    args: [],
+    mode: "unlinked",
+    leader: null,
+    role: "",
+    refused: null,
+    current: pane.link.mode === "unlinked",
+  }];
+  const others = panes.leaves(tree).filter((l) => l.id !== pane.id);
+  const notes = pane.view.scope.part === "notes";
+  for (const other of others) {
+    const n = String(panestate.paneNumberOf(other.id));
+    const scroll = panes.follow(tree, pane.id, other.id, "scroll");
+    out.push({
+      key: "ml.followPane",
+      args: [n],
+      mode: "scroll",
+      leader: other.id,
+      role: panes.drawn(other),
+      refused: scroll.refused,
+      current: pane.link.mode === "scroll" && pane.link.leader === other.id,
+    });
+  }
+  if (notes) {
+    for (const other of others) {
+      const n = String(panestate.paneNumberOf(other.id));
+      const aligned = panes.follow(tree, pane.id, other.id, "aligned");
+      out.push({
+        key: "ml.alignedPane",
+        args: [n],
+        mode: "aligned",
+        leader: other.id,
+        role: panes.drawn(other),
+        refused: aligned.refused,
+        current: pane.link.mode === "aligned" && pane.link.leader === other.id,
+      });
+    }
+  }
+  return out;
+}
+
 function openLinkMenu(pane: panes.Leaf, at: HTMLElement, wire: ModeLineWiring) {
-  const tree = panestate.paneTree;
   const apply = (leader: string | null, mode: string) => {
     const r = panes.follow(panestate.paneTree, pane.id, leader, mode);
     if (r.refused) {
@@ -216,17 +266,25 @@ function openLinkMenu(pane: panes.Leaf, at: HTMLElement, wire: ModeLineWiring) {
   };
   const rows: Node[] = [
     el("div", { class: "menu-cat", "data-i18n": "ml.linkTitle" }, [t("ml.linkTitle")]),
-    row([t("link.unlinked")], null, { "data-ml-link": "unlinked" }, () => apply(null, "unlinked"), pane.link.mode === "unlinked"),
   ];
-  for (const lm of views.linkModes()) {
-    if (lm.id === "unlinked") continue;
-    for (const other of panes.leaves(tree)) {
-      if (other.id === pane.id) continue;
-      const n = String(panestate.paneNumberOf(other.id));
-      const r = panes.follow(tree, pane.id, other.id, lm.id);
-      rows.push(row([`${t(lm.name)} ${n}`], r.refused, { "data-ml-link": `${lm.id}:${n}` }, () => apply(other.id, lm.id),
-        pane.link.mode === lm.id && pane.link.leader === other.id));
-    }
+  for (const c of linkChoices(panestate.paneTree, pane)) {
+    const n = c.leader ? String(panestate.paneNumberOf(c.leader)) : "";
+    const refused = c.refused;
+    const kids: Node[] = [el("b", {}, [tf(c.key, ...c.args)])];
+    if (c.role) kids.push(el("span", { class: "menu-desc" }, [t(PANE_ROLE_NAME[c.role])]));
+    if (refused) kids.push(el("span", { class: "menu-desc" }, [reason(refused)]));
+    rows.push(
+      el("button", {
+        class: "pal-item" + (c.current ? " is-current" : ""),
+        "data-ml-link": c.mode === "unlinked" ? "unlinked" : `${c.mode}:${n}`,
+        ...(refused ? { disabled: "", "aria-disabled": "true", title: reason(refused) } : {}),
+        onClick: () => {
+          if (refused) return;
+          closePanel("pane-menu");
+          apply(c.leader, c.mode);
+        },
+      }, kids),
+    );
   }
   float(rows, at);
 }

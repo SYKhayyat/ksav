@@ -151,7 +151,13 @@ pub(crate) fn read_document(input_json: &str) -> Result<DocumentRequest, Unreada
         warn: cfg.max_lines_warn.max(1.0) as usize,
         refuse: cfg.max_lines_refuse.max(1.0) as usize,
     };
-    let expanded = include::expand(body, &parts, limits);
+    let mut expanded = include::expand(body, &parts, limits);
+    // An export's cleaning happens here, once, on a copy: the editor's source
+    // is never edited, and every route that lays the document out — Typst, HTML,
+    // the other engine's source — sees the same print-ready text.
+    if cfg.strip_nikud || cfg.strip_taamim {
+        expanded.text = crate::print::clean(&expanded.text, &cfg);
+    }
     Ok(DocumentRequest { v, expanded, cfg })
 }
 
@@ -430,8 +436,9 @@ pub fn compile_html(
     cfg: &DocConfig,
     assets: &Assets,
 ) -> Result<(String, Vec<Diagnostic>), Vec<Diagnostic>> {
-    let source = main_source(body, cfg);
-    let located = Located::of(&source, body);
+    let body = crate::print::clean(body, cfg);
+    let source = main_source(&body, cfg);
+    let located = Located::of(&source, &body);
     // `engine_for`, not a second copy of its body.
     //
     // This *was* a copy, and it had lost exactly one line: the

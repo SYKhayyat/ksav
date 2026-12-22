@@ -58,12 +58,13 @@ import { linkRefusal, notesList, onePinned, viewRefusal, UNLINKED, type Link, ty
  * other panes open, because now it covers source"*. A drawer that covers the
  * source is a drawer you close to read what it is telling you about.
  */
-export type Renderer = "source" | "preview" | "outline" | "notes" | "marks" | "emitted";
+export type Renderer = "source" | "preview" | "printed" | "outline" | "notes" | "marks" | "emitted";
 
 /** The view each renderer draws, as a view — the five boxes the window had. */
 export const VIEW: Readonly<Record<Renderer, View>> = {
   source: { scope: { part: "file" }, mode: "source" },
   preview: { scope: { part: "body" }, mode: "preview" },
+  printed: { scope: { part: "body" }, mode: "printed" },
   outline: { scope: { part: "body" }, mode: "outline" },
   notes: { scope: { part: "notes" }, mode: "outline" },
   marks: { scope: { part: "body" }, mode: "marks" },
@@ -90,6 +91,7 @@ export function rendererOf(view: View): Renderer | null {
   // history, a different drawing (`compartments.proseOrRaw("writer")`).
   if (view.mode === "writer") return part === "body" || note ? "source" : null;
   if (view.mode === "preview") return part === "body" ? "preview" : null;
+  if (view.mode === "printed") return part === "body" ? "printed" : null;
   if (view.mode === "marks") return part === "body" ? "marks" : null;
   if (view.mode === "emitted") return part === "body" ? "emitted" : null;
   if (view.mode === "outline") return part === "body" ? "outline" : part === "notes" ? "notes" : null;
@@ -660,9 +662,11 @@ export function neighbor(
 
 // ---------------------------------------------------------------- links
 //
-// A link is a box's own: `{leader, mode}`. What a box scrolls with is its
-// leader and the boxes following it — not a split sibling, which is what it
-// was while there were only ever two boxes and they were always side by side.
+// A link is a box's own point: `{leader, mode}` names **one** box this one
+// follows, or none. Following is one-way: the leader's scrolling moves the
+// boxes that point at it, not the other way round, and a box with no leader
+// simply follows nothing (#460). What a box's scroll moves is its followers,
+// directly and down the chain; nothing here treats a leader as a follower.
 
 /** The box this one follows, when it follows one that is here. */
 export function leaderOf(tree: PaneNode, id: string): Leaf | undefined {
@@ -676,10 +680,30 @@ export function followers(tree: PaneNode, id: string): Leaf[] {
   return leaves(tree).filter((l) => l.id !== id && l.link.mode !== "unlinked" && l.link.leader === id);
 }
 
-/** Everything this box scrolls with: its leader and its followers. */
-export function partners(tree: PaneNode, id: string): Leaf[] {
-  const lead = leaderOf(tree, id);
-  return [...(lead ? [lead] : []), ...followers(tree, id)];
+/** The chain this box points up, nearest leader first. */
+export function leaders(tree: PaneNode, id: string): Leaf[] {
+  const out: Leaf[] = [];
+  const seen = new Set([id]);
+  for (let at = leaderOf(tree, id); at && !seen.has(at.id); at = leaderOf(tree, at.id)) {
+    seen.add(at.id);
+    out.push(at);
+  }
+  return out;
+}
+
+/** Every box that follows this one, directly or through a chain of followers. */
+export function followersDeep(tree: PaneNode, id: string): Leaf[] {
+  const out: Leaf[] = [];
+  const seen = new Set([id]);
+  const queue = followers(tree, id);
+  while (queue.length) {
+    const leaf = queue.shift()!;
+    if (seen.has(leaf.id)) continue;
+    seen.add(leaf.id);
+    out.push(leaf);
+    queue.push(...followers(tree, leaf.id));
+  }
+  return out;
 }
 
 /**

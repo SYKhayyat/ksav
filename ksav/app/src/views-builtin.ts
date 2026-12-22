@@ -115,6 +115,14 @@ export function registerBuiltins(): void {
     // read-only, of the whole body, since a build is of the whole body.
     refuses: (s) => (s.part === "body" && !s.within ? null : NOT_YET),
   });
+  registerMode({
+    id: "printed",
+    name: "viewMode.printed",
+    edits: false,
+    // The document's own engine's PDF, page for page (#273): read-only, of the
+    // whole body, since a build is of the whole body.
+    refuses: (s) => (s.part === "body" && !s.within ? null : NOT_YET),
+  });
 
   registerLinkMode({ id: "unlinked", name: "link.unlinked" });
   registerLinkMode({ id: "scroll", name: "link.scroll" });

@@ -85,6 +85,25 @@ impl Headings {
         }
     }
 
+    /// The names in a settings call that are no heading knob at all.
+    ///
+    /// Typst refuses one before any layout (`_cfg_validate`); the TeX writers
+    /// read the settings off the call themselves, so without this they stored
+    /// what they knew and left a misspelling ignored — an unchanged page with
+    /// nothing said (#370, #5).
+    pub fn unknown(&self, call: &Call) -> Vec<String> {
+        call.args
+            .as_ref()
+            .map(|a| {
+                a.named
+                    .iter()
+                    .filter(|o| o.name != FORCE && !self.knobs.contains_key(&o.name))
+                    .map(|o| o.name.clone())
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
     /// Apply a settings call. `false` when it is not one.
     pub fn settle(&mut self, call: &Call) -> bool {
         let Some(level) = settings_call(&call.command) else {

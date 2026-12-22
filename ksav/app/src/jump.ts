@@ -51,6 +51,14 @@ export interface Box {
   height: number;
 }
 
+/** A page's size from an SVG `viewBox` attribute — `0 0 width height`. */
+export function viewBoxBox(value: string | null | undefined): Box | null {
+  const m = /^\s*[-\d.]+[ ,]+[-\d.]+[ ,]+([\d.]+)[ ,]+([\d.]+)\s*$/.exec(value ?? "");
+  const width = m ? Number(m[1]) : 0;
+  const height = m ? Number(m[2]) : 0;
+  return width > 0 && height > 0 ? { width, height } : null;
+}
+
 /**
  * Where on the page a click landed, in Typst points.
  *

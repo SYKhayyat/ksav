@@ -77,6 +77,13 @@ export async function fileMenu(page, id) {
   // press and the click (seen three times on a fresh window, 2026-12-15). So
   // the File click is retried as well, and the last failure says what the bar
   // showed.
+  //
+  // A retry that says nothing keeps the fence green and leaves the cause a
+  // rumour (#459): the first press that fails logs the two facts that tell the
+  // two known races apart — the status line (still the previous document's
+  // line means the menu is waiting on the app) and the bar's `data-folded`
+  // (`folded` means the bar folded between the ☰ press and the File click, and
+  // the re-press is the right answer).
   const item = page.locator(`.menu-item[data-action="${id}"]`).first();
   for (let attempt = 1; ; attempt++) {
     await page.keyboard.press("Escape");
@@ -84,17 +91,22 @@ export async function fileMenu(page, id) {
     const opened = await page.click('.menu[data-menu="file"] .menu-btn', { timeout: 5_000 }).then(() => true, () => false);
     const shown = opened && (await item.waitFor({ state: "visible", timeout: 5_000 }).then(() => true, () => false));
     if (shown) {
-      if (attempt > 1) RETRIES++; // the menu took a second press: counted, not hidden
+      if (attempt > 1) RETRIES++; // the menu took a second press: counted once, not hidden
       break;
     }
-    RETRIES++;
+    const state = await page.evaluate(() => ({
+      status: document.getElementById("status")?.textContent?.trim() ?? "",
+      folded: document.getElementById("shell-menubar")?.dataset.folded ?? "(no bar)",
+    }));
+    if (attempt === 1)
+      console.log(`  ↻ fileMenu: "${id}" did not show on the first press — status: ${JSON.stringify(state.status)}; menubar: ${JSON.stringify(state.folded)}`);
     if (attempt === 3) {
       const bar = await page.evaluate(() => ({
         bars: document.querySelectorAll("#shell-menubar").length,
         folded: document.getElementById("shell-menubar")?.dataset.folded ?? "(no bar)",
         toggle: document.querySelector(".shell-menu-btn")?.getAttribute("aria-expanded") ?? "(no ☰)",
       }));
-      throw new Error(`fileMenu: ${opened ? `the File menu opened but has no visible ${id}` : "the File button never took a click"} after 3 tries; the bar: ${JSON.stringify(bar)}`);
+      throw new Error(`fileMenu: ${opened ? `the File menu opened but has no visible ${id}` : "the File button never took a click"} after 3 tries; first press: ${JSON.stringify(state)}; the bar: ${JSON.stringify(bar)}`);
     }
   }
   await item.click({ timeout: 10_000 });

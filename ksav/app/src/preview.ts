@@ -968,6 +968,18 @@ export function drawCurrentInto(host: HTMLElement) {
 }
 
 /**
+ * Draw a page set of its own into `host` (#273).
+ *
+ * The `printed` box shows the document's own engine's PDF, whose pages are not
+ * the Typst preview's and must not replace `currentPages` — that record is what
+ * Print and click-to-jump read. The renderer, the windowing and the page
+ * reconciler are the same ones the preview uses, keyed by host.
+ */
+export function drawPagesIn(host: HTMLElement, pages: string[], hashes?: string[]) {
+  render(host, pages, hashes);
+}
+
+/**
  * Every element the pages should be drawn into.
  *
  * The pane tree's preview panes, plus the full-screen overlay. Several previews
@@ -1347,7 +1359,10 @@ export function applyPreview() {
   // margin comment that asked for several previews of one document asked for
   // exactly this: *"multiple previews or sources open at one time, meaning all
   // of the same doc, so you can look in one place as you type."*
-  for (const pane of previewHosts()) {
+  const modal = document.getElementById("preview-modal-body");
+  const hosts = [...document.querySelectorAll<HTMLElement>(".preview-host, .printed-host")];
+  if (modal) hosts.push(modal);
+  for (const pane of hosts) {
     pane.style.direction = s.direction;
     pane.dataset.fit = fitWidth ? "width" : "zoom";
     pane.style.setProperty("--page-width", s.pageWidthCss);

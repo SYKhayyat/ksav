@@ -51,13 +51,19 @@
 
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { build } from "esbuild";
 import { judge } from "./expected.mjs";
 import { CLASSIFIED, QUESTIONS as MODEL } from "./ownership.mjs";
-import { SERVICES } from "../../.tmp-test/services.gen.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ENGINE = path.join(HERE, "../../../engine/src");
+
+// Built here, not read from `.tmp-test/`: that directory holds only what an
+// earlier `test/run.mjs` left, and the gate runs this file on a fresh checkout.
+const built = path.join(HERE, "../../.tmp-test/owners-services.mjs");
+await build({ entryPoints: [path.join(HERE, "../../src/services.gen.ts")], outfile: built, bundle: true, format: "esm", platform: "node", logLevel: "error" });
+const { SERVICES } = await import(pathToFileURL(built).href);
 
 /**
  * Every decision the app makes, who answers it in the core, and who answers it in

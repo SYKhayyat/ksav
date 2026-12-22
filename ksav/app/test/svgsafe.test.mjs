@@ -97,6 +97,8 @@ export function run() {
       '<image xlink:href="data:text/html;base64,PHNjcmlwdD4=" width="1" height="1"/>',
       '<a href="javascript:window.pwned=1"><rect width="1" height="1"/></a>',
       '<animate attributeName="href" values="javascript:window.pwned=1"/>',
+      // #302: the URL parser drops a tab before reading the scheme.
+      '<a href="java\tscript:window.pwned=1"><rect width="1" height="1"/></a>',
       '<use xlink:href="#g" onerror="window.pwned=1"/>',
       '<style>*{background:url(javascript:window.pwned=1)}</style>',
       '<iframe src="javascript:window.pwned=1"></iframe>',

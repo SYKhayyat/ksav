@@ -76,7 +76,9 @@ function markupOf(scan: Scan): [number, number][] {
       for (let i = firstIndex(groups.length, (g) => groups[g].from > open); i < groups.length; i++) {
         const g = groups[i];
         if (g.from > n.args.to) break;
-        if (g.to > n.args.to) continue;
+        // A group inside the one just passed is content already kept: masking
+        // from `at` to it would eat the words between the two.
+        if (g.to > n.args.to || g.from < at) continue;
         add(at, g.from);
         at = g.to;
       }

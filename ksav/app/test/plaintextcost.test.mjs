@@ -70,6 +70,7 @@ function wordsTheLongWay(s, from, to) {
         .sort((a, b) => a.from - b.from);
       let at = n.args.from - 1;
       for (const g of inner) {
+        if (g.from < at) continue; // already inside a group that is kept
         add(at, g.from);
         at = g.to;
       }
@@ -98,6 +99,13 @@ function wordsTheLongWay(s, from, to) {
 }
 
 export function run() {
+  // #373: a call inside an argument list's content does not eat what follows it.
+  check(
+    "words after a nested call in an argument's content are kept",
+    plainText('#סימן("א", [דיני #הדגשה[תפילה] בבוקר])').trim(),
+    "דיני תפילה בבוקר",
+  );
+
   // ------------------------------------------------ the counter counts
   {
     const c = counted(scan("#הדגשה[א] // ב"));

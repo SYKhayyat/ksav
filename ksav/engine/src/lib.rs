@@ -25,11 +25,11 @@ pub mod bodystream;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod clipboard;
 pub mod commands;
-/// Which commands Typst treats as containers, measured by probing it.
-pub mod containers;
 /// The document's settings: what the writer chose, and what a request may ask
 /// for, with the refusals it records rather than clamping.
 pub mod config;
+/// Which commands Typst treats as containers, measured by probing it.
+pub mod containers;
 pub mod diagnostics;
 /// One dispatch policy — deadline and cost — for every binding of the engine.
 pub mod dispatch;

@@ -601,11 +601,11 @@ async function migrateFileBackedDocs(): Promise<void> {
       }
       // The file was changed outside Ksav after the app last wrote its record:
       // take the file, and keep the record's text in history so nothing is lost.
-      await pushSnapshot(full.id, full.body).catch(() => undefined);
+      await pushSnapshot(full.id, full.body);
       await putFileMetadata(full, record.updated ?? Date.now());
     } catch {
-      // Leave the record as it was: the file cannot be reached this session, and
-      // the stored body is still the only copy Ksav has.
+      // silent: the file cannot be reached, or the history copy could not be kept.
+      // Leave the record as it was; its body may be the only copy Ksav has.
     }
   }
 }

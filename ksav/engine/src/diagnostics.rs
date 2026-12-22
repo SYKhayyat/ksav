@@ -2717,10 +2717,7 @@ fn collect_prelude_data(node: &LinkedNode, out: &mut PreludeData) {
 
 /// The string elements of an `Array` node, in order.
 fn string_array(array: &LinkedNode) -> Vec<String> {
-    array
-        .children()
-        .filter_map(|c| str_literal(&c))
-        .collect()
+    array.children().filter_map(|c| str_literal(&c)).collect()
 }
 
 /// `"child": ("parent", …)` from a dictionary entry, or nothing.

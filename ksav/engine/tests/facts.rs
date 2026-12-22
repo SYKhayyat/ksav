@@ -610,7 +610,10 @@ fn the_prelude_vocabularies_and_children_are_present() {
     assert!(
         !bindings.iter().any(|n| n.starts_with('_')),
         "plumbing is not a command: {:?}",
-        bindings.iter().filter(|n| n.starts_with('_')).collect::<Vec<_>>()
+        bindings
+            .iter()
+            .filter(|n| n.starts_with('_'))
+            .collect::<Vec<_>>()
     );
 }
 
@@ -649,13 +652,18 @@ fn the_vocabulary_walk_reads_tuples_from_the_tree() {
     assert_eq!(data.tuple("_one"), Some(strings(&["a", "b"]).as_slice()));
     assert_eq!(data.tuple("_two"), Some(strings(&["c", "d"]).as_slice()));
     // A paren inside a string is content, not the end of the tuple.
+    assert_eq!(data.tuple("_paren"), Some(strings(&["e)", "f"]).as_slice()));
     assert_eq!(
-        data.tuple("_paren"),
-        Some(strings(&["e)", "f"]).as_slice())
+        data.tuple("_empty"),
+        None,
+        "an empty array is not a vocabulary"
     );
-    assert_eq!(data.tuple("_empty"), None, "an empty array is not a vocabulary");
     assert_eq!(data.tuple("_commented"), None, "a comment is not a binding");
-    assert_eq!(data.tuple("_local"), None, "a function-local let is not a binding");
+    assert_eq!(
+        data.tuple("_local"),
+        None,
+        "a function-local let is not a binding"
+    );
     assert_eq!(data.tuple("_in_string"), None, "a string is not a binding");
 
     assert_eq!(

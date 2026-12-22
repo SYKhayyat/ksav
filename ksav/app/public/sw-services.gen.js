@@ -32,6 +32,8 @@ export const SERVICE_PATHS = [
   "/deferred",
   "/tags",
   "/validity",
+  "/brackets",
+  "/headingedit",
   "/notes",
   "/commands",
   "/templates",

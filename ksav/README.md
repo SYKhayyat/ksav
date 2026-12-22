@@ -1208,6 +1208,8 @@ registry**, `engine/src/services.rs`, and none of them keeps a list of its own:
 | `deferred` | `POST /deferred` | `{text, op, pos?, name?}` → the deferred note's marker and body halves: `jump`, `anchor`, `body` or `scan` (#442) |
 | `tags` | `POST /tags` | `{text, pos, op}` → `{tag}`: the `[…]` tag at the opener or innermost around the caret (#442) |
 | `validity` | `POST /validity` | `{setup}` → `{valid, refusals[], spec_refusals[]}`: which page-setup values the engine refuses and what it uses instead (#442) |
+| `brackets` | `POST /brackets` | `{text, op, pos?, mode?}` → the groups around a caret, where move-out lands, or the unbalanced-delimiter analysis and its heal (#444) |
+| `headingedit` | `POST /headingedit` | `{text, pos, op}` → promote or demote the heading at the caret, or the level a new heading under it takes (#444) |
 | `commands` | `GET /commands` | the command registry (JSON) |
 | `templates` | `GET /templates` | the template registry (JSON, includes each body) |
 | `sefarim` | `GET /sefarim` | the sefer catalogue, for citation autocomplete |

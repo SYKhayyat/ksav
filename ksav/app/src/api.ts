@@ -1054,6 +1054,19 @@ export interface ValidityAnswer {
   spec_refusals: { key: string; asked: string; used: string }[];
 }
 
+export interface BracketsAnswer {
+  groups?: { opener: number; ch: string; closer: string }[];
+  target?: number | null;
+  problems?: unknown[];
+  edits?: { from: number; to: number; insert: string }[];
+  healed?: string;
+}
+
+export interface HeadingEditAnswer {
+  edit?: { text: string; caret: number } | null;
+  level?: number;
+}
+
 export interface Backend {
   /** For the engine badge only; behaviour asks the capability flags below. */
   readonly kind: "server" | "wasm" | "desktop";
@@ -1144,6 +1157,15 @@ export interface Backend {
   tags(text: string, pos: number, op?: "at-opener" | "containing"): Promise<TagAnswer>;
   /** Whether a page setup is acceptable, and what was refused (#442). */
   validity(setup: Record<string, unknown>): Promise<ValidityAnswer>;
+  /** What brackets enclose a caret, where move-out lands, what is unbalanced (#444). */
+  brackets(
+    text: string,
+    op?: "enclosing" | "move-out" | "analyze",
+    pos?: number,
+    mode?: "innermost" | "outermost",
+  ): Promise<BracketsAnswer>;
+  /** What promoting, demoting or reading the level under the caret means (#444). */
+  headingEdit(text: string, pos: number, op?: "promote" | "demote" | "level-under"): Promise<HeadingEditAnswer>;
   /** The engine's note index for an open document, kept edit by edit (#238). */
   notes(req: NotesRequest): Promise<NotesAnswer>;
   /** Check text against both lexicons plus the writer's own words. */

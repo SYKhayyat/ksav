@@ -188,6 +188,8 @@ pub const SERVICES: &[Service] = &[
     svc("deferred", Post, "/deferred", Work, All, crate::docmodel::deferred_request),
     svc("tags", Post, "/tags", Work, All, crate::docmodel::tags_request),
     svc("validity", Post, "/validity", Work, All, crate::docmodel::validity_request),
+    svc("brackets", Post, "/brackets", Work, All, crate::docmodel::brackets_request),
+    svc("headingedit", Post, "/headingedit", Work, All, crate::docmodel::heading_edit_request),
     svc("notes", Post, "/notes", Work, All, crate::noteindex::notes_request),
     svc("commands", Get, "/commands", Quick, All, commands),
     svc("templates", Get, "/templates", Quick, All, templates),

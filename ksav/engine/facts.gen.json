@@ -3145,6 +3145,20 @@
       "reach": "all"
     },
     {
+      "name": "brackets",
+      "method": "post",
+      "path": "/brackets",
+      "cost": "work",
+      "reach": "all"
+    },
+    {
+      "name": "headingedit",
+      "method": "post",
+      "path": "/headingedit",
+      "cost": "work",
+      "reach": "all"
+    },
+    {
       "name": "notes",
       "method": "post",
       "path": "/notes",

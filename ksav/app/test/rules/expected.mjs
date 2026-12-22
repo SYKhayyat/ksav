@@ -57,8 +57,6 @@ export const EXPECTED = [
   { id: "owners · what Enter, Tab and Backspace do in a list · the core answers it", issue: 444, why: "no service answers this; the view does (lists.ts:234 addItem · :286 splitItem · indent · outdent · move · setKind · deleteItem)" },
   { id: "owners · what Enter, Tab and Backspace do in a list · the view does not answer it too", issue: 444, why: "lists.ts:234 addItem · :286 splitItem · indent · outdent · move · setKind · deleteItem" },
   { id: "owners · what a command or snippet becomes at the caret · the core answers it", issue: 444, why: "no service answers this; the view does (insert.ts:93 plan · :226 tieredNoteHere · :59 commandOf)" },
-  { id: "owners · which bracket closes which, and when a closer is refused · the core answers it", issue: 444, why: "no service answers this; the view does (brackets.ts:124 enclosingGroups · :186 moveOutTarget · bracket-lint.ts)" },
-  { id: "owners · what promoting or demoting a heading does to its subtree · the core answers it", issue: 444, why: "no service answers this; the view does (headings.ts:208 promote · :213 demote · :622 levelUnder)" },
   { id: "owners · what a command or snippet becomes at the caret · the view does not answer it too", issue: 444, why: "insert.ts:93 plan · :226 tieredNoteHere · :59 commandOf" },
   { id: "owners · which bracket closes which, and when a closer is refused · the view does not answer it too", issue: 444, why: "brackets.ts:124 enclosingGroups · :186 moveOutTarget · bracket-lint.ts" },
   { id: "owners · what promoting or demoting a heading does to its subtree · the view does not answer it too", issue: 444, why: "headings.ts:208 promote · :213 demote · :622 levelUnder" },

@@ -40,6 +40,8 @@
     ("deferred" "POST" "/deferred" nil)
     ("tags" "POST" "/tags" nil)
     ("validity" "POST" "/validity" nil)
+    ("brackets" "POST" "/brackets" nil)
+    ("headingedit" "POST" "/headingedit" nil)
     ("notes" "POST" "/notes" nil)
     ("commands" "GET" "/commands" nil)
     ("templates" "GET" "/templates" nil)

@@ -190,14 +190,14 @@ export const QUESTIONS = [
   {
     id: "edit-brackets",
     question: "which bracket closes which, and when a closer is refused",
-    engine: null,
+    engine: "brackets",
     view: ["brackets.ts:124 enclosingGroups · :186 moveOutTarget · bracket-lint.ts"],
     issue: 444,
   },
   {
     id: "edit-headings",
     question: "what promoting or demoting a heading does to its subtree",
-    engine: null,
+    engine: "headingedit",
     view: ["headings.ts:208 promote · :213 demote · :622 levelUnder"],
     issue: 444,
   },

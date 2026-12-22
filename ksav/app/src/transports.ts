@@ -57,6 +57,8 @@ import type {
   DeferredAnswer,
   TagAnswer,
   ValidityAnswer,
+  BracketsAnswer,
+  HeadingEditAnswer,
   InboxList,
   Sources,
   SpellResult,
@@ -370,6 +372,22 @@ abstract class ServiceClient {
 
   async validity(setup: Record<string, unknown>): Promise<ValidityAnswer> {
     return this.ask<ValidityAnswer>("validity", { setup });
+  }
+
+  async brackets(
+    text: string,
+    op: "enclosing" | "move-out" | "analyze" = "analyze",
+    pos?: number,
+    mode?: "innermost" | "outermost",
+  ): Promise<BracketsAnswer> {
+    const body: Record<string, unknown> = { text, op };
+    if (pos !== undefined) body.pos = pos;
+    if (mode !== undefined) body.mode = mode;
+    return this.ask<BracketsAnswer>("brackets", body);
+  }
+
+  async headingEdit(text: string, pos: number, op: "promote" | "demote" | "level-under" = "level-under"): Promise<HeadingEditAnswer> {
+    return this.ask<HeadingEditAnswer>("headingedit", { text, pos, op });
   }
 
   async notes(req: NotesRequest): Promise<NotesAnswer> {

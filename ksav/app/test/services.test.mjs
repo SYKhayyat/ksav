@@ -97,6 +97,8 @@ const CALLS = [
   ["deferred", (b) => b.deferred("א", "scan"), { refs: [], defs: [], region: null }],
   ["tags", (b) => b.tags("#הערה[א]", 5, "containing"), { tag: null }],
   ["validity", (b) => b.validity({ size_pt: 12 }), { valid: true, refusals: [], spec_refusals: [] }],
+  ["brackets", (b) => b.brackets("א [ב", "analyze"), { problems: [], edits: [], healed: "א [ב" }],
+  ["headingedit", (b) => b.headingEdit("#כותרת2[א]", 2, "promote"), { edit: null }],
   ["notes", (b) => b.notes({ doc: "a", text: "#הערה[x]" }), { length: 8, notes: [] }],
   ["docfile", (b) => b.docfile({ op: "read", text: "שלום" }), { wrapped: false, body: "שלום" }],
   // The engine's own envelope, not the shape the client hopes for. A registry is a

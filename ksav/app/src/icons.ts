@@ -116,6 +116,7 @@ export const ICON_OF: Readonly<Record<string, IconId>> = {
   citePhrase: "zoom-question",
   linkifyCitations: "link",
   refreshSources: "refresh",
+  smartNav: "book-2",
   תוכן: "list-tree",
   מפתח_מקורות: "list-search",
   מפתח_ענינים: "list-search",

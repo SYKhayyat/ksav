@@ -146,6 +146,7 @@ wrong exactly when a Hebrew paragraph happens to begin with a command name."
     (define-key map (kbd "C-c C-g s") #'ksav-search-in-girsa)
     (define-key map (kbd "C-c C-g l") #'ksav-linkify)
     (define-key map (kbd "C-c C-g r") #'ksav-refresh-sources)
+    (define-key map (kbd "C-c C-g q") #'ksav-quote)
     ;; Version control, on the sefer rather than on the directory.
     (define-key map (kbd "C-c C-v v") #'ksav-git-status)
     (define-key map (kbd "C-c C-v c") #'ksav-git-commit)

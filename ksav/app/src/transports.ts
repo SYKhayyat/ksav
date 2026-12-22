@@ -47,6 +47,7 @@ import type {
   Opened,
   PagePoint,
   Places,
+  QuoteAnswer,
   Refreshing,
   RefreshResult,
   Refusable,
@@ -467,6 +468,27 @@ abstract class SourcesClient extends ServiceClient implements Sources {
     });
     if (out.error) throw new Error(out.error);
     return out.told ?? false;
+  }
+
+  async quote(query: string, style?: string): Promise<QuoteAnswer> {
+    const out = await this.ask<Partial<QuoteAnswer> & Refusable>("quote", {
+      query,
+      // Absent, not null: Girsa reads absence as the reader's own citation
+      // style, and this is the same rule `refresh` keeps.
+      ...(style === undefined ? {} : { style }),
+    });
+    if (out.error) throw new Error(out.error);
+    return {
+      form: out.form ?? "one",
+      places: out.places ?? [],
+      unread: out.unread ?? [],
+      ask: out.ask ?? null,
+      forms: {
+        both: out.forms?.both ?? "",
+        words: out.forms?.words ?? "",
+        citation: out.forms?.citation ?? "",
+      },
+    };
   }
 
   async clipboardSource(): Promise<string | null> {

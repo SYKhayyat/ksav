@@ -55,68 +55,74 @@ pub enum NavQuery {
 /// The canonical name a Rambam citation prints.
 pub const RAMBAM: &str = "רמב\"ם";
 
+/// A named section of a larger work: the name a citation prints, the slug the
+/// library files the section under, and the spellings people type.
+type Named = (&'static str, &'static str, &'static [&'static str]);
+
 /// Rambam's halachot sections, by the name the citation prints and the
 /// spellings people type. The skeleton matcher handles most Ashkenazi and
 /// Sephardi variation; these are the names whose abbreviation or history is
 /// not recoverable from consonants alone.
-const HALACHOT: &[(&str, &[&str])] = &[
-    ("הלכות יסודי התורה", &["yesodei hatorah", "יסודי התורה"]),
-    ("הלכות דעות", &["deot", "deios", "דעות"]),
-    ("הלכות תלמוד תורה", &["talmud torah", "תלמוד תורה"]),
-    ("הלכות עבודת כוכבים", &["avodah zarah", "avodas kochavim", "עבודה זרה"]),
-    ("הלכות תשובה", &["teshuva", "teshuvah", "תשובה"]),
-    ("הלכות קריאת שמע", &["krias shema", "kriat shema", "shema", "קריאת שמע"]),
-    ("הלכות תפילה", &["tefillah", "tefila", "תפילה"]),
-    ("הלכות תפילין ומזוזה וספר תורה", &["tefillin", "tefilin", "מזוזה", "תפילין"]),
-    ("הלכות ציצית", &["tzitzis", "tzitzit", "ציצית"]),
-    ("הלכות ברכות", &["berachos", "brachos", "berachot", "ברכות"]),
-    ("הלכות מילה", &["milah", "mila", "מילה"]),
-    ("הלכות שבת", &["shabbos", "shabbat", "שבת"]),
-    ("הלכות עירובין", &["eruvin", "eiruvin", "עירובין"]),
-    ("הלכות פסחים", &["pesachim", "פסחים"]),
-    ("הלכות יומא", &["yoma", "יומא"]),
-    ("הלכות סוכה", &["sukkah", "sukah", "סוכה"]),
-    ("הלכות ביצה", &["beitzah", "beitsah", "ביצה"]),
-    ("הלכות ראש השנה", &["rosh hashana", "rosh hashonah", "ראש השנה"]),
-    ("הלכות תענית", &["taanis", "taanit", "תענית"]),
-    ("הלכות מגילה וחנוכה", &["megillah", "chanukah", "megillah vechanukah", "מגילה"]),
-    ("הלכות מועד קטן", &["moed katan", "moed koton", "מועד קטן"]),
-    ("הלכות חגיגה", &["chagigah", "chagiga", "חגיגה"]),
-    ("הלכות יבמות", &["yevamos", "yevamot", "יבמות"]),
-    ("הלכות נערות", &["nearos", "נערות"]),
-    ("הלכות אישות", &["ishus", "אישות"]),
-    ("הלכות גירושין", &["gerushin", "גירושין"]),
-    ("הלכות יבום וחליצה", &["yibum", "chalitzah", "יבום"]),
-    ("הלכות סוטה", &["sotah", "sota", "סוטה"]),
-    ("הלכות איסורי ביאה", &["issurei biah", "איסורי ביאה"]),
-    ("הלכות מאכלות אסורות", &["maachalos asuros", "מאכלות אסורות"]),
-    ("הלכות שחיטה", &["shechitah", "shechita", "שחיטה"]),
-    ("הלכות סנהדרין", &["sanhedrin", "סנהדרין"]),
-    ("הלכות עדות", &["edus", "eidus", "עדות"]),
-    ("הלכות ממרים", &["mamrim", "ממרים"]),
-    ("הלכות אבל", &["aveilus", "avelus", "אבל"]),
-    ("הלכות מלכים", &["melachim", "מלכים"]),
-    ("הלכות עבדים", &["avadim", "עבדים"]),
-    ("הלכות כלים", &["keilim", "כלים"]),
-    ("הלכות בית הבחירה", &["beis habechirah", "בית הבחירה"]),
-    ("הלכות כלי המקדש", &["klei hamikdash", "כלי המקדש"]),
-    ("הלכות מעשה הקרבנות", &["maaseh hakorbanos", "מעשה הקרבנות"]),
-    ("הלכות תמידין ומוספין", &["tamidin umusafin", "תמידין ומוספין"]),
-    ("הלכות קרבנות", &["korbanos", "קרבנות"]),
-    ("הלכות טומאת מת", &["tumas mes", "טומאת מת"]),
-    ("הלכות פרה אדומה", &["parah adumah", "פרה אדומה"]),
-    ("הלכות מקוואות", &["mikvaos", "מקוואות"]),
-    ("הלכות מטמאי משכב ומושב", &["מטמאי משכב"]),
-    ("הלכות שאר אבות הטומאות", &["שאר אבות הטומאות"]),
-    ("הלכות טומאת אוכלים", &["טומאת אוכלים"]),
+#[rustfmt::skip]
+const HALACHOT: &[Named] = &[
+    ("הלכות יסודי התורה", "mishneh-torah/foundations-of-the-torah", &["yesodei hatorah", "יסודי התורה"]),
+    ("הלכות דעות", "mishneh-torah/human-dispositions", &["deot", "deios", "דעות"]),
+    ("הלכות תלמוד תורה", "mishneh-torah/torah-study", &["talmud torah", "תלמוד תורה"]),
+    ("הלכות עבודת כוכבים", "mishneh-torah/foreign-worship-and-customs-of-the-nations", &["avodah zarah", "avodas kochavim", "עבודה זרה"]),
+    ("הלכות תשובה", "mishneh-torah/repentance", &["teshuva", "teshuvah", "תשובה"]),
+    ("הלכות קריאת שמע", "mishneh-torah/reading-the-shema", &["krias shema", "kriat shema", "shema", "קריאת שמע"]),
+    ("הלכות תפילה", "mishneh-torah/prayer-and-the-priestly-blessing", &["tefillah", "tefila", "תפילה"]),
+    ("הלכות תפילין ומזוזה וספר תורה", "mishneh-torah/tefillin/mezuzah-and-the-torah-scroll", &["tefillin", "tefilin", "מזוזה", "תפילין"]),
+    ("הלכות ציצית", "mishneh-torah/fringes", &["tzitzis", "tzitzit", "ציצית"]),
+    ("הלכות ברכות", "mishneh-torah/blessings", &["berachos", "brachos", "berachot", "ברכות"]),
+    ("הלכות מילה", "mishneh-torah/circumcision", &["milah", "mila", "מילה"]),
+    ("הלכות שבת", "mishneh-torah/sabbath", &["shabbos", "shabbat", "שבת"]),
+    ("הלכות עירובין", "mishneh-torah/eruvin", &["eruvin", "eiruvin", "עירובין"]),
+    ("הלכות פסחים", "", &["pesachim", "פסחים"]),
+    ("הלכות יומא", "mishneh-torah/service-on-the-day-of-atonement", &["yoma", "יומא"]),
+    ("הלכות סוכה", "mishneh-torah/shofar/sukkah-and-lulav", &["sukkah", "sukah", "סוכה"]),
+    ("הלכות ביצה", "mishneh-torah/rest-on-a-holiday", &["beitzah", "beitsah", "ביצה"]),
+    ("הלכות ראש השנה", "mishneh-torah/shofar/sukkah-and-lulav", &["rosh hashana", "rosh hashonah", "ראש השנה"]),
+    ("הלכות תענית", "mishneh-torah/fasts", &["taanis", "taanit", "תענית"]),
+    ("הלכות מגילה וחנוכה", "mishneh-torah/scroll-of-esther-and-hanukkah", &["megillah", "chanukah", "megillah vechanukah", "מגילה"]),
+    ("הלכות מועד קטן", "mishneh-torah/rest-on-a-holiday", &["moed katan", "moed koton", "מועד קטן"]),
+    ("הלכות חגיגה", "mishneh-torah/festival-offering", &["chagigah", "chagiga", "חגיגה"]),
+    ("הלכות יבמות", "mishneh-torah/levirate-marriage-and-release", &["yevamos", "yevamot", "יבמות"]),
+    ("הלכות נערות", "mishneh-torah/virgin-maiden", &["nearos", "נערות"]),
+    ("הלכות אישות", "mishneh-torah/marriage", &["ishus", "אישות"]),
+    ("הלכות גירושין", "mishneh-torah/divorce", &["gerushin", "גירושין"]),
+    ("הלכות יבום וחליצה", "mishneh-torah/levirate-marriage-and-release", &["yibum", "chalitzah", "יבום"]),
+    ("הלכות סוטה", "mishneh-torah/woman-suspected-of-infidelity", &["sotah", "sota", "סוטה"]),
+    ("הלכות איסורי ביאה", "mishneh-torah/forbidden-intercourse", &["issurei biah", "איסורי ביאה"]),
+    ("הלכות מאכלות אסורות", "mishneh-torah/forbidden-foods", &["maachalos asuros", "מאכלות אסורות"]),
+    ("הלכות שחיטה", "mishneh-torah/ritual-slaughter", &["shechitah", "shechita", "שחיטה"]),
+    ("הלכות סנהדרין", "mishneh-torah/the-sanhedrin-and-the-penalties-within-their-jurisdiction", &["sanhedrin", "סנהדרין"]),
+    ("הלכות עדות", "mishneh-torah/testimony", &["edus", "eidus", "עדות"]),
+    ("הלכות ממרים", "mishneh-torah/rebels", &["mamrim", "ממרים"]),
+    ("הלכות אבל", "mishneh-torah/mourning", &["aveilus", "avelus", "אבל"]),
+    ("הלכות מלכים", "mishneh-torah/kings-and-wars", &["melachim", "מלכים"]),
+    ("הלכות עבדים", "mishneh-torah/slaves", &["avadim", "עבדים"]),
+    ("הלכות כלים", "mishneh-torah/vessels", &["keilim", "כלים"]),
+    ("הלכות בית הבחירה", "mishneh-torah/the-chosen-temple", &["beis habechirah", "בית הבחירה"]),
+    ("הלכות כלי המקדש", "mishneh-torah/vessels-of-the-sanctuary-and-those-who-serve-therein", &["klei hamikdash", "כלי המקדש"]),
+    ("הלכות מעשה הקרבנות", "mishneh-torah/sacrificial-procedure", &["maaseh hakorbanos", "מעשה הקרבנות"]),
+    ("הלכות תמידין ומוספין", "mishneh-torah/daily-offerings-and-additional-offerings", &["tamidin umusafin", "תמידין ומוספין"]),
+    ("הלכות קרבנות", "", &["korbanos", "קרבנות"]),
+    ("הלכות טומאת מת", "mishneh-torah/defilement-by-a-corpse", &["tumas mes", "טומאת מת"]),
+    ("הלכות פרה אדומה", "mishneh-torah/red-heifer", &["parah adumah", "פרה אדומה"]),
+    ("הלכות מקוואות", "mishneh-torah/immersion-pools", &["mikvaos", "מקוואות"]),
+    ("הלכות מטמאי משכב ומושב", "mishneh-torah/those-who-defile-bed-or-seat", &["מטמאי משכב"]),
+    ("הלכות שאר אבות הטומאות", "mishneh-torah/other-sources-of-defilement", &["שאר אבות הטומאות"]),
+    ("הלכות טומאת אוכלים", "mishneh-torah/defilement-of-foods", &["טומאת אוכלים"]),
 ];
 
 /// The sections of Shulchan Aruch, with the names people actually type.
-const SHULCHAN_SECTIONS: &[(&str, &[&str])] = &[
-    ("אורח חיים", &["orech chaim", "orach chaim", "אורח חיים", "או\"ח"]),
-    ("יורה דעה", &["yoreh deah", "yoreh dea", "יורה דעה", "יו\"ד"]),
-    ("אבן העזר", &["even haezer", "even hoezer", "אבן העזר", "אה\"ע"]),
-    ("חושן משפט", &["chosen mishpat", "choshen mishpat", "חושן משפט", "חו\"מ"]),
+#[rustfmt::skip]
+const SHULCHAN_SECTIONS: &[Named] = &[
+    ("אורח חיים", "shulchan-arukh/orach-chayim", &["orech chaim", "orach chaim", "אורח חיים", "או\"ח"]),
+    ("יורה דעה", "shulchan-arukh/yoreh-deah", &["yoreh deah", "yoreh dea", "יורה דעה", "יו\"ד"]),
+    ("אבן העזר", "shulchan-arukh/even-haezer", &["even haezer", "even hoezer", "אבן העזר", "אה\"ע"]),
+    ("חושן משפט", "shulchan-arukh/choshen-mishpat", &["chosen mishpat", "choshen mishpat", "חושן משפט", "חו\"מ"]),
 ];
 
 /// Read one reference. A query with several places is [`parse_query`]; this
@@ -152,6 +158,118 @@ pub fn parse_query(input: &str) -> NavQuery {
     }
 }
 
+/// Where a parsed place sits on the library's shelf: the work's slug and the
+/// address inside it, in the form a ref is written.
+///
+/// The parser knows seforim by the names people say; the library files them by
+/// slug. This is the one bridge between the two, and it is part of the same
+/// module so a sefer added to the catalogue and a sefer added to the shelf
+/// cannot drift apart without a test noticing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShelfPlace {
+    /// The work's slug in the library's corpus — `bavli/berakhot`.
+    pub work: &'static str,
+    /// The address inside the work — `2a`, `1:2` — or empty for the whole work.
+    pub address: String,
+}
+
+impl ShelfPlace {
+    /// The ref the library knows this place by.
+    ///
+    /// `girsa:<work>/<address>`, and `girsa:<work>/` for a whole work — the
+    /// trailing slash is how the ref grammar says *no address* (#66).
+    #[must_use]
+    pub fn reference(&self) -> String {
+        if self.address.is_empty() {
+            format!("girsa:{}/", self.work)
+        } else {
+            format!("girsa:{}/{}", self.work, self.address)
+        }
+    }
+}
+
+/// The shelf place a parsed reference names, or `None` when the library files
+/// no work under a name Ksav can ask for.
+///
+/// `None` is not a parse failure: `2a` alone parsed and still needs the writer
+/// to say which masechet, and a midrash that comes in several volumes has no
+/// single work to quote.
+#[must_use]
+pub fn shelf(nav: &Nav) -> Option<ShelfPlace> {
+    let place = |work: &'static str, address: String| {
+        (!work.is_empty()).then_some(ShelfPlace { work, address })
+    };
+    match nav {
+        Nav::Daf(name, daf) => {
+            let sefer = sefarim::lookup(name)?;
+            place(sefer.work, format!("{}{}", daf.0, daf.1))
+        }
+        Nav::PerekMishnah(name, perek, mishnah) => {
+            let sefer = sefarim::lookup(name)?;
+            place(sefer.mishnah, pair(*perek, *mishnah))
+        }
+        Nav::Halacha(_, halachot, perek, halacha) => {
+            let (_, slug, _) = HALACHOT.iter().find(|(name, _, _)| *name == *halachot)?;
+            place(slug, pair(*perek, *halacha))
+        }
+        Nav::Siman(section, siman, seif) => {
+            let work = SHULCHAN_SECTIONS
+                .iter()
+                .find(|(name, _, _)| *name == *section)
+                .map(|(_, slug, _)| *slug)
+                .or_else(|| sefarim::lookup(section).map(|s| s.work))?;
+            place(work, pair(*siman, *seif))
+        }
+        Nav::PerekPassuk(name, perek, passuk) => {
+            let sefer = sefarim::lookup(name)?;
+            place(sefer.work, pair(*perek, *passuk))
+        }
+        Nav::Masechet(name) => {
+            let sefer = sefarim::lookup(name)?;
+            // A masechet is the Bavli's; where there is no Bavli by that name
+            // the Mishnah is the whole of what the shelf holds.
+            let work = if sefer.work.is_empty() {
+                sefer.mishnah
+            } else {
+                sefer.work
+            };
+            place(work, String::new())
+        }
+        Nav::AmbiguousDaf(_) | Nav::Unknown(_) => None,
+    }
+}
+
+/// A parsed place as a writer would read it back, for a sentence that has to
+/// name what it is talking about.
+#[must_use]
+pub fn written(nav: &Nav) -> String {
+    let at = |one: u32, two: u32| {
+        if one == 0 && two == 0 {
+            String::new()
+        } else {
+            format!(" {one}:{two}")
+        }
+    };
+    match nav {
+        Nav::Daf(name, daf) => format!("{name} {}{}", daf.0, daf.1),
+        Nav::AmbiguousDaf(daf) => format!("{}{}", daf.0, daf.1),
+        Nav::PerekMishnah(name, one, two) => format!("{name}{}", at(*one, *two)),
+        Nav::Halacha(_, halachot, one, two) => format!("{halachot}{}", at(*one, *two)),
+        Nav::Siman(section, one, two) => format!("{section}{}", at(*one, *two)),
+        Nav::PerekPassuk(name, one, two) => format!("{name}{}", at(*one, *two)),
+        Nav::Masechet(name) => (*name).to_string(),
+        Nav::Unknown(text) => text.clone(),
+    }
+}
+
+fn pair(one: u32, two: u32) -> String {
+    if one == 0 && two == 0 {
+        String::new()
+    } else {
+        format!("{one}:{two}")
+    }
+}
+
 fn parse_words(words: &[String]) -> Option<Nav> {
     if words.len() == 1 {
         if let Some(d) = parse_daf_word(&words[0]) {
@@ -167,7 +285,7 @@ fn parse_words(words: &[String]) -> Option<Nav> {
             i += 1;
         }
         let rest = &words[i..];
-        let (n, halacha) = lookup_in(HALACHOT, rest)?;
+        let (n, halacha, _) = lookup_in(HALACHOT, rest)?;
         let rest = &rest[n..];
         if rest.is_empty() {
             return Some(Nav::Halacha(RAMBAM, halacha, 0, 0));
@@ -189,7 +307,7 @@ fn parse_words(words: &[String]) -> Option<Nav> {
 
     if let Some(skip) = shulchan_prefix(&lower) {
         let rest = &words[skip..];
-        let (n, section) = lookup_in(SHULCHAN_SECTIONS, rest)?;
+        let (n, section, _) = lookup_in(SHULCHAN_SECTIONS, rest)?;
         let rest = &rest[n..];
         if rest.is_empty() {
             return Some(Nav::Siman(section, 0, 0));
@@ -279,7 +397,9 @@ fn is_mishnah_prefix(first: &str) -> bool {
 
 fn gemara_prefix(first: &str) -> Option<usize> {
     match first {
-        "gemara" | "גמרא" | "גמ׳" | "bavli" | "בבלי" | "talmud" | "תלמוד" => Some(1),
+        "gemara" | "גמרא" | "גמ׳" | "bavli" | "בבלי" | "talmud" | "תלמוד" => {
+            Some(1)
+        }
         _ => None,
     }
 }
@@ -291,7 +411,10 @@ fn is_daf_word(first: &str) -> bool {
 fn rambam_prefix(lower: &[String]) -> Option<usize> {
     let first = &lower[0];
     let folded = first.replace(['"', '\''], "");
-    if matches!(folded.as_str(), "רמבם" | "רמבא" | "רמב" | "rambam" | "rambom") {
+    if matches!(
+        folded.as_str(),
+        "רמבם" | "רמבא" | "רמב" | "rambam" | "rambom"
+    ) {
         return Some(1);
     }
     if matches!(folded.as_str(), "mishnehtorah" | "mishnetorah" | "משנהתורה") {
@@ -340,32 +463,31 @@ fn shulchan_prefix(lower: &[String]) -> Option<usize> {
 }
 
 fn lookup_in(
-    table: &'static [(&'static str, &'static [&'static str])],
+    table: &'static [Named],
     words: &[String],
-) -> Option<(usize, &'static str)> {
+) -> Option<(usize, &'static str, &'static str)> {
     for len in (1..=words.len().min(5)).rev() {
         let joined = words[..len].join(" ");
         if joined.chars().any(|c| c.is_ascii_digit() || c == ':') {
             continue;
         }
         let want = sefarim::fold(&joined).to_lowercase();
-        for (canonical, aliases) in table {
+        for (canonical, slug, aliases) in table {
             if sefarim::fold(canonical).to_lowercase() == want
                 || aliases.iter().any(|a| {
-                    sefarim::fold(a).to_lowercase() == want
-                        || skeleton(a) == skeleton(&joined)
+                    sefarim::fold(a).to_lowercase() == want || skeleton(a) == skeleton(&joined)
                 })
             {
-                return Some((len, canonical));
+                return Some((len, canonical, slug));
             }
         }
         let sk = skeleton(&joined);
         if !sk.is_empty() {
-            if let Some((canonical, _)) = table
+            if let Some((canonical, slug, _)) = table
                 .iter()
-                .find(|(canonical, _)| skeleton(canonical) == sk)
+                .find(|(canonical, _, _)| skeleton(canonical) == sk)
             {
-                return Some((len, canonical));
+                return Some((len, canonical, slug));
             }
         }
     }

@@ -1,4 +1,4 @@
-;;; ksav-girsa.el --- The six errands to the library beside Ksav  -*- lexical-binding: t; -*-
+;;; ksav-girsa.el --- The seven errands to the library beside Ksav  -*- lexical-binding: t; -*-
 
 ;; Copyright (C) 2026 The Ksav Authors
 ;; SPDX-License-Identifier: MIT OR Apache-2.0
@@ -6,8 +6,8 @@
 ;;; Commentary:
 
 ;; Girsa is the sibling application: the library, with the corpus in it.  Ksav
-;; is the pen.  Six of the engine's services are errands from one to the other,
-;; and all six are marked `Native' in the registry because they need the
+;; is the pen.  Seven of the engine's services are errands from one to the other,
+;; and all seven are marked `Native' in the registry because they need the
 ;; *installed* application — a browser tab has neither a listener for the
 ;; loopback nor a token to read.
 ;;
@@ -16,6 +16,7 @@
 ;;   mekoros           where is this phrase from?
 ;;   linkify           turn the mareh mekomos in a piece of prose into live refs
 ;;   refresh           every citation in this document, as the library has it now
+;;   quote             the shelf's text for any reference you type (#66)
 ;;   saved-here        this document lives here, so "who cites this" can find it
 ;;
 ;; # What is *not* here, and why
@@ -242,6 +243,62 @@ machine, against this shelf, and a document is a file somebody emails."
           (insert retargeted)
           (goto-char (min where (point-max))))
         (message "Ksav: the citations are the library's current ones")))))
+
+;;;; ------------------------------------------------------------ smart navigation
+
+;;;###autoload
+(defun ksav-quote (reference)
+  "Insert the shelf's text for a REFERENCE you type — smart navigation (#66).
+
+Any sefer the library knows, in any notation: `berachos 2a', `ברכות ב א',
+`rambam hilchos teshuva 3:4'.  The preview is shown first and you choose each
+time how much of it goes in: the quote and its citation, the words alone, or
+the citation alone.
+
+The markup is rendered in the engine — the same renderer the loopback handover
+uses — so a quote looked up this way and one Girsa handed over are the same
+document."
+  (interactive (list (read-string "Reference: " (thing-at-point 'word t))))
+  (when (string-empty-p (string-trim reference))
+    (user-error "Ksav: nothing to look up"))
+  (let* ((answer (ksav-ask "quote" `((query . ,reference))))
+         (ask (alist-get 'ask answer))
+         (places (alist-get 'places answer))
+         (unread (alist-get 'unread answer))
+         (forms (alist-get 'forms answer)))
+    (when ask
+      (user-error "Ksav: which masechet? Add its name before %s"
+                  (or (alist-get 'daf ask) "the daf")))
+    (when (and (null places) unread)
+      (user-error "Ksav: %s"
+                  (mapconcat (lambda (u)
+                               (format "%s (%s)"
+                                       (or (alist-get 'text u) "")
+                                       (or (alist-get 'why u) "")))
+                             unread ", ")))
+    (let ((usable nil))
+      (dolist (p places)
+        (if (alist-get 'trouble p)
+            (message "Ksav: %s" (alist-get 'trouble p))
+          (push p usable)))
+      (setq usable (nreverse usable))
+      (unless usable
+        (user-error "Ksav: the library sent no words for that reference"))
+      (with-output-to-temp-buffer "*Ksav source*"
+        (dolist (p usable)
+          (princ (format "%s\n    %s\n\n"
+                         (or (alist-get 'display p) (alist-get 'ref p) "")
+                         (or (alist-get 'text p) "")))))
+      (let* ((amount (completing-read "Insert: "
+                                      '(("both" . "The quote and its citation")
+                                        ("words" . "The words only")
+                                        ("citation" . "The citation only"))
+                                      nil t nil nil "both"))
+             (markup (alist-get (intern amount) forms)))
+        (if (and (stringp markup) (not (string-empty-p markup)))
+            (progn (insert markup)
+                   (message "Ksav: inserted from the library"))
+          (user-error "Ksav: there is nothing of that amount to insert"))))))
 
 ;;;; --------------------------------------------------------- telling the library
 

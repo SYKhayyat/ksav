@@ -33,6 +33,7 @@ export const SERVICE_PATHS = [
   "/mekoros",
   "/linkify",
   "/refresh",
+  "/quote",
   "/clipboard-source",
   "/saved-here",
   "/git",

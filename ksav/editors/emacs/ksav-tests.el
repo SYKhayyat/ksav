@@ -619,7 +619,7 @@ who read the source."
                      ksav-new-from-template ksav-insert-command ksav-insert-sefer
                      ksav-spell-buffer ksav-correct-word ksav-reveal
                      ksav-inbox ksav-yank-source ksav-mekoros ksav-search-in-girsa
-                     ksav-linkify ksav-refresh-sources
+                     ksav-linkify ksav-refresh-sources ksav-quote
                      ksav-git-status ksav-git-commit ksav-git-log ksav-git))
     (should (where-is-internal command ksav-mode-map))))
 
@@ -1039,7 +1039,7 @@ checkout."
         (ignore-errors (delete-directory dir t))))))
 
 (ert-deftest ksav-live-every-errand-answers-or-says-why ()
-  "The six services that need the library beside Ksav, with no library there.
+  "The seven services that need the library beside Ksav, with no library there.
 
 This is the state almost every reader is in — Girsa closed, or not installed —
 and what it must never produce is silence.  Each of these either answers or
@@ -1051,6 +1051,7 @@ outcome that is worse than either."
                       ("mekoros" . ((phrase . "בראשית ברא")))
                       ("linkify" . ((text . "עיין בבא מציעא נט.")))
                       ("refresh" . ((markup . "שלום.\n")))
+                      ("quote" . ((query . "berachos 2a")))
                       ("saved-here" . ((path . "/tmp/a-sefer.ksav")))))
       (let* ((name (car errand))
              (said nil))

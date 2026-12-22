@@ -71,6 +71,7 @@ rather than leaving two actions on one key.
 | `Ctrl+Alt+M` | Comment | הערת עורך |
 | `Ctrl+Shift+M` | Find the source of the selected phrase | חיפוש מקור לביטוי המסומן |
 | `Ctrl+Alt+L` | Make the citations in the selection live | הפיכת הציטוטים שבסימון לקישורים |
+| `Ctrl+Shift+B` | Smart navigation — type a reference and insert its text | ניווט חכם — הקלידו הפניה והכניסו את הטקסט |
 | `Enter` | Split the item | פיצול הפריט |
 | `Shift+Enter` | New line inside this item | שורה חדשה בתוך הפריט |
 | `Ctrl+Enter` | New paragraph in this item | פסקה חדשה באותו פריט |
@@ -136,7 +137,7 @@ not behind a key: a box shows it when its mode is **Source** — click the mode
 in the box's header to switch.
 
 **`#`** in the editor offers every command, in both languages, with what each
-one does. There are 166 of them and none is worth memorising.
+one does. There are 168 of them and none is worth memorising.
 
 **Vim and Emacs mode take the whole keyboard.** With either one on, not one
 combination in the table above is installed — that is how the mode wins, rather

@@ -3182,6 +3182,13 @@
       "reach": "native"
     },
     {
+      "name": "quote",
+      "method": "post",
+      "path": "/quote",
+      "cost": "work",
+      "reach": "native"
+    },
+    {
       "name": "clipboard-source",
       "method": "post",
       "path": "/clipboard-source",

@@ -108,6 +108,13 @@ const CALLS = [
   // it is not a failure. The row drives the *service*, which is what this file
   // is about; what a `null` means to a paste is `main.ts`'s business.
   ["refresh", (b) => b.refresh("#מראה_מקום(מקור: \"girsa:x/1:1\")[שו״ע]"), { quotes: [] }],
+  // Smart navigation (#66): the shelf's text for a typed reference. The row
+  // drives the door, which is what this file asserts on every method.
+  [
+    "quote",
+    (b) => b.quote("berachos 2a"),
+    { form: "one", places: [], unread: [], ask: null, forms: { both: "", words: "", citation: "" } },
+  ],
   ["clipboard-source", (b) => b.clipboardSource(), { markup: null }],
   // `told: false` is the ordinary answer — Girsa is not open — and is not a
   // failure. A save must never fail because the sibling application is closed.
@@ -503,7 +510,7 @@ export async function run() {
     check("the desktop does too", [desktop.hasSources, desktop.hasMachine, desktop.isDesktop], [true, true, true]);
     check("the browser has neither", [tab.hasSources, tab.hasMachine, tab.isDesktop], [false, false, false]);
     ok("only the browser has a background lane", tab.background && !server.background && !desktop.background);
-    const inherited = ["inbox", "mekoros", "searchInGirsa", "linkify", "refresh", "savedHere", "clipboardSource"];
+    const inherited = ["inbox", "mekoros", "searchInGirsa", "linkify", "refresh", "quote", "savedHere", "clipboardSource"];
     check(
       "the browser inherits no Girsa method",
       inherited.filter((m) => typeof tab[m] === "function"),

@@ -785,6 +785,53 @@ export interface ClipboardSource {
   markup: string | null;
 }
 
+/** One place in a smart-navigation answer (#66). The library answers either
+ *  with the words and how the citation prints, or with why it would not. */
+export interface QuotePlace {
+  /** The `girsa:` ref the place was asked for by. */
+  ref: string;
+  /** The citation as it prints, when the library answered. */
+  display?: string;
+  /** The words, when the library answered. */
+  text?: string;
+  /** Why the library would not answer this place. */
+  trouble?: string;
+}
+
+/** How a piece of the query failed to name a place. */
+export type QuoteUnreadWhy = "unknown" | "whichSefer" | "notOnShelf";
+
+/** A piece of the query that named no place, and which way it failed. */
+export interface QuoteUnread {
+  text: string;
+  why: QuoteUnreadWhy;
+}
+
+/** The question a daf with no masechet leaves open. */
+export interface QuoteAsk {
+  kind: "whichSefer";
+  daf: string;
+}
+
+/** The markup for each amount of the source, rendered once in Rust. */
+export interface QuoteForms {
+  both: string;
+  words: string;
+  citation: string;
+}
+
+/**
+ * What `quote` answers (#66): the places a free-form reference names, and the
+ * markup for each amount of them the writer may insert.
+ */
+export interface QuoteAnswer {
+  form: "one" | "blocks" | "combined";
+  places: QuotePlace[];
+  unread: QuoteUnread[];
+  ask: QuoteAsk | null;
+  forms: QuoteForms;
+}
+
 /** One row of `services`: the registry describing itself, so a caller can ask
  *  rather than keep a copy. Generated into `services.gen.ts` as well — this is
  *  the shape of what the engine puts on the wire, and that is the shape the
@@ -1249,6 +1296,21 @@ export interface Sources {
    * must never fail because the sibling application is closed.
    */
   savedHere(path: string, name?: string, forget?: boolean): Promise<boolean>;
+  /**
+   * The shelf's text for a free-form reference — smart navigation (#66).
+   *
+   * One box, one query: `berachos 2a`, `ברכות ב א`, `rambam hilchos teshuva
+   * 3:4`, `mishnayos peah 1:2`, and a list of them. The engine parses it, turns
+   * each place into the ref the library knows, and asks Girsa's `/quote` for
+   * the words. The answer carries each place for the preview and the three
+   * amounts of markup — words and citation, the words alone, the citation
+   * alone — so the writer chooses each time how much goes in.
+   *
+   * Rejects when the engine refuses the request itself; a place the library
+   * would not answer for travels in `places[].trouble`, so one bad member of a
+   * list does not lose the others.
+   */
+  quote(query: string, style?: string): Promise<QuoteAnswer>;
 }
 
 /** One citation, as the library has it now. */

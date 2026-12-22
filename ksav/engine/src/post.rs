@@ -519,6 +519,103 @@ pub fn search_in_girsa(phrase: &str) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+/// How much of a source the writer chose to put into the document (#66).
+///
+/// The owner's ruling was that the writer chooses each time, with a preview —
+/// so the engine renders all three and the box offers them, rather than this
+/// side deciding that a citation always arrives with its words.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Amount {
+    /// The words and the mareh makom, which is what a source handed over from
+    /// Girsa has always been.
+    Both,
+    /// The words alone, as a quote block.
+    Words,
+    /// The mareh makom alone — the ref and the printed citation.
+    Citation,
+}
+
+impl Amount {
+    /// The spelling the wire uses, or `None` for anything else.
+    #[must_use]
+    pub fn named(name: &str) -> Option<Self> {
+        match name {
+            "both" => Some(Self::Both),
+            "words" => Some(Self::Words),
+            "citation" => Some(Self::Citation),
+            _ => None,
+        }
+    }
+}
+
+/// The shelf text of one place, as the library has it now (#66).
+///
+/// `POST /quote` on Girsa's loopback: `{ref, style}`. Girsa answers with a
+/// Source Packet — the same shape a handover carries — so the words, the
+/// printed citation and the ref all come from the library, which is the only
+/// side that has the corpus.
+///
+/// # Errors
+///
+/// If Girsa is not running, or refuses — a sefer not on the shelf, a place the
+/// corpus has no such address for — or answers something unreadable.
+pub fn quote(reference: &str, style: Option<&str>) -> Result<String, String> {
+    let errand = quote_errand(reference, style);
+    girsa_post::send(App::Girsa, "/quote", Some(&errand)).map_err(|e| e.to_string())
+}
+
+/// The errand body for [`quote`], on its own so it can be asserted on.
+fn quote_errand(reference: &str, style: Option<&str>) -> String {
+    let mut errand = serde_json::Map::new();
+    errand.insert("ref".into(), reference.into());
+    // Absent rather than null: Girsa reads absence as the reader's own setting,
+    // as `refresh`'s errand does.
+    if let Some(style) = style {
+        errand.insert("style".into(), style.into());
+    }
+    serde_json::Value::Object(errand).to_string()
+}
+
+/// One source at one amount, as real Ksav markup.
+///
+/// Rendered here rather than in the client, for the reason `post::take` gives:
+/// there is one renderer, in Rust, so a quote a writer looked up and a quote
+/// Girsa handed over are the same markup.
+#[must_use]
+pub fn markup_at(packet: &SourcePacket, amount: Amount) -> String {
+    match amount {
+        Amount::Both => to_ksav(packet, CitationPlacement::Mekor),
+        Amount::Words => {
+            if packet.text.trim().is_empty() {
+                String::new()
+            } else {
+                format!("{}\n", girsa_ksav::quote_block(&packet.text))
+            }
+        }
+        Amount::Citation => format!(
+            "{}\n",
+            girsa_ksav::mekor(&packet.display, Some(&packet.reference), packet.range)
+        ),
+    }
+}
+
+/// The markup for a whole query, once each of its places has been fetched.
+///
+/// Each source is its own block, except in the parenthesised form, which is
+/// one combined source sheet: the same sources inside one `#תיבה`.
+#[must_use]
+pub fn query_markup(packets: &[SourcePacket], combined: bool, amount: Amount) -> String {
+    let inner: String = packets
+        .iter()
+        .map(|packet| markup_at(packet, amount))
+        .collect();
+    if combined {
+        format!("#תיבה[\n{inner}]\n")
+    } else {
+        inner
+    }
+}
+
 /// Turn the citations in a piece of prose into live refs (spec.md §10.5).
 ///
 /// Girsa finds them — it has the lexicon — and the rewriting happens **here**,
@@ -795,6 +892,21 @@ mod tests {
         let asked = refresh_errand("x", Some("hebrew-short"), Some(true));
         assert!(asked.contains("\"style\":\"hebrew-short\""), "{asked}");
         assert!(asked.contains("\"nikud\":true"), "{asked}");
+    }
+
+    #[test]
+    fn a_quote_errand_names_the_place_and_only_the_style_it_was_told() {
+        // Girsa reads absence as the reader's own citation style; a `none`
+        // here would be this editor overriding a preference nobody asked about.
+        let plain = quote_errand("girsa:bavli/berakhot/2a", None);
+        assert!(
+            plain.contains("\"ref\":\"girsa:bavli/berakhot/2a\""),
+            "{plain}"
+        );
+        assert!(!plain.contains("style"), "{plain}");
+
+        let styled = quote_errand("girsa:bavli/berakhot/2a", Some("hebrew-short"));
+        assert!(styled.contains("\"style\":\"hebrew-short\""), "{styled}");
     }
 
     #[test]

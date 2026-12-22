@@ -336,6 +336,9 @@ export const ACTION_PLACE: Readonly<Record<string, Place>> = {
   citePhrase: { menu: "sources", group: "girsa" },
   linkifyCitations: { menu: "sources", group: "girsa" },
   refreshSources: { menu: "sources", group: "girsa" },
+  // Smart navigation (#66) opens the one box that reads any reference and
+  // fetches its text from the library — a Girsa errand, beside the other three.
+  smartNav: { menu: "sources", group: "girsa" },
   hydra: { menu: "sources", group: "girsa" },
   // Review
   spellSuggest: { menu: "review", group: "proofing" },
@@ -449,7 +452,7 @@ export const FACE: Readonly<Record<string, readonly string[]>> = {
   // Sources
   sefer: ["סימן", "סעיף", "אות", "דיבור_המתחיל"],
   citations: ["מראה_מקום", "ציון", "גמרא", "פסוק"],
-  girsa: ["citePhrase", "linkifyCitations", "refreshSources"],
+  girsa: ["citePhrase", "linkifyCitations", "refreshSources", "smartNav"],
   indexes: ["תוכן", "מפתח_מקורות", "מפתח_ענינים", "ערך"],
   // Review
   proofing: ["spellSuggest"],

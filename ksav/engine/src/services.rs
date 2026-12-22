@@ -199,6 +199,10 @@ pub const SERVICES: &[Service] = &[
     svc("mekoros", Post, "/mekoros", Work, Native, girsa::mekoros),
     svc("linkify", Post, "/linkify", Work, Native, girsa::linkify),
     svc("refresh", Post, "/refresh", Work, Native, girsa::refresh),
+    // Smart navigation (#66). One text box asks the shelf for the text of a
+    // place the writer named in any notation — `berachos 2a`, `ברכות ב א`,
+    // `rambam hilchos teshuva 3:4` — through Girsa's own `/quote` errand.
+    svc("quote", Post, "/quote", Work, Native, girsa::quote),
     // spec.md §10.2's Ctrl+C, from this end. Girsa puts a Source Packet on the
     // clipboard under a **real native format**, taking eighty-six lines of care
     // to do it — and nothing here read it, so a careful three-flavour copy
@@ -520,6 +524,68 @@ mod disk {
     }
 }
 
+/// The smart-navigation answer and its pieces (#66), `Serialize`d straight to
+/// the wire. Declared at the top level so the wire check reads each struct's
+/// own closing brace rather than the nested module's.
+/// One place in a smart-navigation answer (#66). `display` and `text` are
+/// absent when the library would not answer; `trouble` is then the reason.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(serde::Serialize)]
+pub struct QuotePlace {
+    #[serde(rename = "ref")]
+    pub reference: String,
+    pub display: Option<String>,
+    pub text: Option<String>,
+    pub trouble: Option<String>,
+}
+
+/// A piece of the query that named no place, and which way it failed.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(serde::Serialize)]
+pub struct QuoteUnread {
+    pub text: String,
+    pub why: &'static str,
+}
+
+/// The question the writer still has to answer — `2a` with no masechet.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(serde::Serialize)]
+pub struct QuoteAsk {
+    pub kind: &'static str,
+    pub daf: String,
+}
+
+/// The markup for each amount of the source, rendered once, in Rust.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(serde::Serialize)]
+pub struct QuoteForms {
+    pub both: String,
+    pub words: String,
+    pub citation: String,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Default for QuoteForms {
+    fn default() -> Self {
+        Self {
+            both: String::new(),
+            words: String::new(),
+            citation: String::new(),
+        }
+    }
+}
+
+/// The whole answer.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(serde::Serialize)]
+pub struct QuoteAnswer {
+    pub form: &'static str,
+    pub places: Vec<QuotePlace>,
+    pub unread: Vec<QuoteUnread>,
+    pub ask: Option<QuoteAsk>,
+    pub forms: QuoteForms,
+}
+
 /// The three services that talk to Girsa over the loopback.
 ///
 /// Two implementations, chosen by target rather than by feature flag: the
@@ -593,6 +659,126 @@ mod girsa {
         }
     }
 
+    /// Smart navigation (#66): one free-form reference in, the shelf's text
+    /// and the three amounts of it in Ksav markup out.
+    ///
+    /// `{"query": "berachos 2a", "style": null}`. The query is parsed here by
+    /// `crate::nav` — the same parser the engine owns — turned into a ref the
+    /// library knows, and fetched with `post::quote`. Where the words cannot
+    /// be had the place carries `trouble` and its reason, so one bad member of
+    /// a list does not lose the others; `ask` is the question `2a` alone
+    /// leaves open, and `unread` names what could not be read as a place.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn quote(body: &str) -> super::Reply {
+        use super::{QuoteAnswer, QuoteAsk, QuoteForms, QuotePlace, QuoteUnread};
+        use crate::nav::{self, Nav, NavQuery};
+        use girsa_source::SourcePacket;
+
+        #[derive(serde::Deserialize)]
+        struct Asked {
+            query: String,
+            #[serde(default)]
+            style: Option<String>,
+        }
+        let Ok(asked) = serde_json::from_str::<Asked>(body) else {
+            return super::Reply::fail(
+                "הבקשה אינה מכילה הפניה לחפש · the request carries no reference to look up",
+            );
+        };
+        let (combined, navs): (bool, Vec<Nav>) = match nav::parse_query(&asked.query) {
+            NavQuery::One(one) => (false, vec![one]),
+            NavQuery::Blocks(list) => (false, list),
+            NavQuery::Combined(list) => (true, list),
+        };
+        let mut answer = QuoteAnswer {
+            form: if combined {
+                "combined"
+            } else if navs.len() > 1 {
+                "blocks"
+            } else {
+                "one"
+            },
+            places: Vec::new(),
+            unread: Vec::new(),
+            ask: None,
+            forms: QuoteForms::default(),
+        };
+        let mut packets = Vec::new();
+        for place in &navs {
+            match place {
+                Nav::Unknown(text) => answer.unread.push(QuoteUnread {
+                    text: text.clone(),
+                    why: "unknown",
+                }),
+                Nav::AmbiguousDaf(daf) => {
+                    let written = format!("{}{}", daf.0, daf.1);
+                    if navs.len() == 1 {
+                        answer.ask = Some(QuoteAsk {
+                            kind: "whichSefer",
+                            daf: written,
+                        });
+                    } else {
+                        answer.unread.push(QuoteUnread {
+                            text: written,
+                            why: "whichSefer",
+                        });
+                    }
+                }
+                named => {
+                    let Some(on_shelf) = nav::shelf(named) else {
+                        answer.unread.push(QuoteUnread {
+                            text: nav::written(named),
+                            why: "notOnShelf",
+                        });
+                        continue;
+                    };
+                    let reference = on_shelf.reference();
+                    let fetched = crate::post::quote(&reference, asked.style.as_deref())
+                        .and_then(|json| SourcePacket::from_json(&json).map_err(|e| e.to_string()))
+                        .and_then(|packet| {
+                            if crate::source::looks_double_encoded(&packet.text)
+                                || crate::source::looks_double_encoded(&packet.display)
+                            {
+                                Err(crate::source::DOUBLE_ENCODED.to_string())
+                            } else {
+                                Ok(packet)
+                            }
+                        });
+                    match fetched {
+                        Ok(packet) => {
+                            answer.places.push(QuotePlace {
+                                reference: packet.reference.clone(),
+                                display: Some(packet.display.clone()),
+                                text: Some(packet.text.clone()),
+                                trouble: None,
+                            });
+                            packets.push(packet);
+                        }
+                        // A place the library would not answer travels as its
+                        // reason, not as a hole: the rest of a list is still
+                        // worth showing, and *no such place* is a thing the
+                        // writer can act on.
+                        Err(why) => answer.places.push(QuotePlace {
+                            reference,
+                            display: None,
+                            text: None,
+                            trouble: Some(why),
+                        }),
+                    }
+                }
+            }
+        }
+        answer.forms = QuoteForms {
+            both: crate::post::query_markup(&packets, combined, crate::post::Amount::Both),
+            words: crate::post::query_markup(&packets, combined, crate::post::Amount::Words),
+            citation: crate::post::query_markup(&packets, combined, crate::post::Amount::Citation),
+        };
+        match serde_json::to_value(&answer) {
+            Ok(value) => super::Reply::ok(value),
+            Err(e) => super::Reply::fail(format!("התשובה אינה נכתבת · {e}")),
+        }
+    }
+
     /// `{"markup": "…", "style": null, "nikud": null}` → one row per citation,
     /// as the library has it now.
     ///
@@ -661,6 +847,11 @@ mod girsa {
     #[cfg(target_arch = "wasm32")]
     pub fn refresh(_: &str) -> super::Reply {
         no_library("רענון המקורות", "refreshing a document's sources")
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub fn quote(_: &str) -> super::Reply {
+        no_library("הבאת מקור מהספרייה", "bringing a source from the library")
     }
 
     /// Tell Girsa a document was saved, so *where did I use this* can find it.
@@ -813,6 +1004,7 @@ mod tests {
             "mekoros",
             "linkify",
             "refresh",
+            "quote",
             "clipboard-source",
             "saved-here",
             "git",
@@ -904,6 +1096,7 @@ mod tests {
             "mekoros",
             "linkify",
             "refresh",
+            "quote",
             "clipboard-source",
             "saved-here",
         ];

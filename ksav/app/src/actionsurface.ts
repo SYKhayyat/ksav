@@ -39,6 +39,7 @@ import { insertFold, hideBlockHere, hideLineHere, hiddenBreak, makeListHere, add
 import { insertSnippet, insertCommand, tieredNoteHere, docLang } from "./insert";
 import { jumpDeferred, deferHere, recallHere, deferAll, inlineAll, sortDeferredBodies } from "./deferred-editor";
 import { linkifySelection, refreshSources, askForMekor } from "./girsa";
+import { openSmartNav } from "./smartnav";
 import { markReview, addComment } from "./reviewpanel";
 import { moveOutTarget } from "./brackets";
 import { narrowHere, widenHere, undoHere, redoHere } from "./paneview";
@@ -289,6 +290,13 @@ export const BUILT_IN: { id: string; run: (v: EditorView) => boolean }[] = [
     // and worse: its chord was `left`'s. Both ran.
     id: "linkifyCitations",
     run: () => (void linkifySelection(), true),
+  },
+  {
+    // Smart navigation (#66): type what you mean, see the library's text, and
+    // choose how much of it goes in. An action like the three above it, so it
+    // is findable in the palette, bindable, and listed in Settings.
+    id: "smartNav",
+    run: () => (openSmartNav(), true),
   },
   {
     // The hydra for whatever the caret is in.

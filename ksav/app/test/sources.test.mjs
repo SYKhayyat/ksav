@@ -104,7 +104,7 @@ export async function run() {
   //
   // Both halves are checked, because either alone passes while the bug is back:
   // a stub can reappear in `WasmBackend`, or a caller can go back to `backend!`.
-  const GIRSA = ["inbox", "mekoros", "searchInGirsa", "linkify", "refresh", "savedHere", "clipboardSource"];
+  const GIRSA = ["inbox", "mekoros", "searchInGirsa", "linkify", "refresh", "quote", "savedHere", "clipboardSource"];
   const api = await readFile(path.join(SRC, "transports.ts"), "utf8");
   const wasmClass = api.slice(
     api.indexOf("export class WasmBackend"),

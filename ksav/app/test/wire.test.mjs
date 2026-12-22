@@ -312,6 +312,43 @@ const SEAM = [
     ts: "Arrival",
     optional: [],
   },
+  // Smart navigation (#66). The answer is a `serde` struct too, so the
+  // declarations are the wire; each of its pieces is read the same way.
+  {
+    what: "quote: the places a typed reference names, as `QuoteAnswer` serialises",
+    file: "services.rs",
+    struct: "QuoteAnswer",
+    ts: "QuoteAnswer",
+    optional: [],
+  },
+  {
+    what: "quote: one place — the words, or why the library would not answer",
+    file: "services.rs",
+    struct: "QuotePlace",
+    ts: "QuotePlace",
+    optional: [],
+  },
+  {
+    what: "quote: a piece of the query that named no place",
+    file: "services.rs",
+    struct: "QuoteUnread",
+    ts: "QuoteUnread",
+    optional: [],
+  },
+  {
+    what: "quote: the question a daf with no masechet leaves open",
+    file: "services.rs",
+    struct: "QuoteAsk",
+    ts: "QuoteAsk",
+    optional: [],
+  },
+  {
+    what: "quote: the markup for each amount the writer may insert",
+    file: "services.rs",
+    struct: "QuoteForms",
+    ts: "QuoteForms",
+    optional: [],
+  },
   // And the three **lists** those rows are rows of, wrapped by the seam (#228).
   //
   // `Reply` accepts an object and refuses anything else, so a registry or a queue
@@ -511,6 +548,7 @@ const ANSWERS = {
   inbox: ["Arrival"],
   linkify: ["Linkified"],
   refresh: ["RefreshResult"],
+  quote: ["QuoteAnswer", "QuotePlace", "QuoteUnread", "QuoteAsk", "QuoteForms"],
   "clipboard-source": ["ClipboardSource"],
   "saved-here": ["Told"],
   git: ["GitAnswer", "GitThis", "GitWho", "GitCommit", "GitBranch", "GitRemote"],

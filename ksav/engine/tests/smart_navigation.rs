@@ -18,10 +18,7 @@ fn smart_navigation_parses_all_schemes() {
         parse("shulchan aruch orech chaim 1:1"),
         Nav::Siman("אורח חיים", 1, 1)
     );
-    assert_eq!(
-        parse("yeshayahu 40:1"),
-        Nav::PerekPassuk("ישעיהו", 40, 1)
-    );
+    assert_eq!(parse("yeshayahu 40:1"), Nav::PerekPassuk("ישעיהו", 40, 1));
     assert_eq!(parse("berachos"), Nav::Masechet("ברכות"));
 }
 
@@ -64,4 +61,156 @@ fn and_the_re_exports_find_the_same_parser() {
         ksav_engine::sefarim::parse("ברכות ב א"),
         Nav::Daf("ברכות", Daf(2, 'a'))
     );
+}
+
+// ------------------------------------------------------- the place on the shelf
+
+/// Every scheme the parser reads has a place on the library's shelf, written
+/// in the ref grammar the two applications share.
+///
+/// The parser's names are what people say; the shelf files works by slug. If
+/// this bridge is wrong the box asks Girsa for a sefer it does not have — or
+/// worse, for a different one — so each scheme is held to its exact ref.
+#[test]
+fn every_scheme_names_the_ref_the_library_files_it_under() {
+    use girsa_ref::Ref;
+
+    let cases: [(&str, &str); 14] = [
+        ("berachos 2a", "girsa:bavli/berakhot/2a"),
+        ("ברכות ב א", "girsa:bavli/berakhot/2a"),
+        ("mishnayos peah 1:2", "girsa:mishnah-peah/1:2"),
+        ("mishnayos berachos", "girsa:mishnah-berakhot/"),
+        (
+            "rambam hilchos teshuva 3:4",
+            "girsa:mishneh-torah/repentance/3:4",
+        ),
+        ("rambam hilchos teshuva", "girsa:mishneh-torah/repentance/"),
+        (
+            "shulchan aruch orech chaim 1:1",
+            "girsa:shulchan-arukh/orach-chayim/1:1",
+        ),
+        (
+            "shulchan aruch orech chaim",
+            "girsa:shulchan-arukh/orach-chayim/",
+        ),
+        ("yeshayahu 40:1", "girsa:isaiah/40:1"),
+        ("yeshayahu", "girsa:isaiah/"),
+        ("תהלים 1:1", "girsa:psalms/1:1"),
+        ("berachos", "girsa:bavli/berakhot/"),
+        ("shabbos 3b", "girsa:bavli/shabbat/3b"),
+        (
+            "rambam hilchos shabbos 2:1",
+            "girsa:mishneh-torah/sabbath/2:1",
+        ),
+    ];
+    for (typed, want) in cases {
+        let parsed = nav::parse(typed);
+        let place = nav::shelf(&parsed)
+            .unwrap_or_else(|| panic!("{typed:?} parsed to {parsed:?} and named no shelf place"));
+        assert_eq!(place.reference(), want, "{typed}");
+        // And the ref the pen writes is one the library's own grammar reads
+        // back unchanged — the seam is the crate both applications compile.
+        let reread: Ref = want.parse().expect("the shared ref grammar reads it");
+        assert_eq!(reread.to_string(), want, "{typed}");
+    }
+}
+
+/// The two things that are not a place: a daf with no masechet, and words that
+/// are not a reference at all.
+#[test]
+fn what_is_not_a_place_names_no_work() {
+    assert_eq!(nav::shelf(&nav::parse("2a")), None);
+    assert_eq!(nav::shelf(&nav::parse("???")), None);
+    // A midrash that comes in more than one volume is a name the catalogue
+    // sorts and not one work the shelf holds, so it is refused rather than
+    // silently sent as one of its volumes.
+    assert_eq!(nav::shelf(&nav::parse("ילקוט שמעוני")), None);
+}
+
+/// A masechet with no Bavli on the shelf is still a whole Mishnah when that is
+/// the only work by the name.
+#[test]
+fn a_mishnah_only_masechet_is_asked_for_as_the_mishnah() {
+    let place = nav::shelf(&nav::parse("mishnayos peah")).expect("peah is on the shelf");
+    assert_eq!(place.reference(), "girsa:mishnah-peah/");
+}
+
+// ------------------------------------------------------------- the markup forms
+
+fn packet(ref_text: &str, display: &str, text: &str) -> girsa_source::SourcePacket {
+    use girsa_ref::Ref;
+    let reference: Ref = ref_text.parse().expect("a real ref");
+    girsa_source::SourcePacket::new(&reference, display, text)
+}
+
+/// The three amounts the writer chooses between are each real Ksav markup and
+/// each hold exactly the part it says it does.
+#[test]
+fn the_three_amounts_are_whole_parts_of_the_source() {
+    use ksav_engine::post::{markup_at, Amount};
+
+    let p = packet("girsa:bavli/berakhot/2a", "ברכות ב.", "תנא קמא אמר");
+    let both = markup_at(&p, Amount::Both);
+    let words = markup_at(&p, Amount::Words);
+    let citation = markup_at(&p, Amount::Citation);
+
+    assert!(both.contains("#ציטוט[תנא קמא אמר]"), "{both}");
+    assert!(
+        both.contains("#מראה_מקום(מקור: \"girsa:bavli/berakhot/2a\")[ברכות ב.]"),
+        "{both}"
+    );
+    assert!(words.contains("#ציטוט[תנא קמא אמר]"), "{words}");
+    assert!(
+        !words.contains("#מראה_מקום"),
+        "words alone carry no citation: {words}"
+    );
+    assert!(citation.contains("#מראה_מקום"), "{citation}");
+    assert!(
+        !citation.contains("#ציטוט"),
+        "the citation alone carries no words: {citation}"
+    );
+}
+
+/// A list is separate blocks; the parenthesised form is one source sheet, and
+/// the sheet compiles as a real document.
+#[test]
+fn a_combined_source_sheet_is_one_block_and_it_compiles() {
+    use ksav_engine::post::{query_markup, Amount};
+
+    let one = packet("girsa:bavli/berakhot/2a", "ברכות ב.", "תנא קמא אמר");
+    let two = packet("girsa:bavli/shabbat/3b", "שבת ג:", "אמר רבי יוחנן");
+    let blocks = query_markup(&[one.clone(), two.clone()], false, Amount::Both);
+    let sheet = query_markup(&[one, two], true, Amount::Both);
+
+    assert!(
+        !blocks.contains("#תיבה"),
+        "separate blocks are not wrapped: {blocks}"
+    );
+    assert_eq!(blocks.matches("#ציטוט[").count(), 2, "{blocks}");
+    assert!(sheet.starts_with("#תיבה[\n"), "{sheet}");
+    assert!(sheet.ends_with("]\n"), "{sheet}");
+    assert_eq!(sheet.matches("#ציטוט[").count(), 2, "{sheet}");
+
+    let compiled = ksav_engine::compile(&sheet, &ksav_engine::DocConfig::default());
+    assert!(
+        compiled.ok(),
+        "the combined source sheet is not valid Ksav: {:?}",
+        compiled.diagnostics
+    );
+}
+
+// ------------------------------------------------------------------- the service
+
+/// The service the editor and Emacs ask is in the one registry, reaches the
+/// loopback, and refuses a request that carries no reference in words.
+#[test]
+fn the_quote_service_is_registered_and_refuses_an_empty_request() {
+    let service = ksav_engine::services::find("quote").expect("quote is a service");
+    assert_eq!(service.path, "/quote");
+    assert_eq!(service.reach, ksav_engine::services::Reach::Native);
+
+    let out = ksav_engine::services::call("quote", "{}");
+    assert!(out.contains("\"ok\":false"), "{out}");
+    assert!(out.contains("no reference"), "{out}");
+    assert!(out.contains("הפניה"), "{out}");
 }

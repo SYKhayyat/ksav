@@ -152,7 +152,7 @@ silently on its own:
 
 ## What Ksav asks Girsa for
 
-Six of Ksav's engine services need the installed application beside it. They
+Seven of Ksav's engine services need the installed application beside it. They
 exist in the registry on every build — the name, the path and the cost are facts
 about the service — and on the browser build they answer with a stated refusal
 rather than not existing.
@@ -163,6 +163,7 @@ rather than not existing.
 | `mekoros` | where is this phrase from? — or, with one flag, *open your search on it* |
 | `linkify` | turn the citations in this prose into live refs, the certain ones only |
 | `refresh` | every citation in this **document**, as the library has it now |
+| `quote` | the shelf's text for a reference the writer typed — smart navigation (#66) |
 | `clipboard-source` | is there a packet on the clipboard? |
 | `saved-here` | this document lives at this path — for *where did I use this* |
 

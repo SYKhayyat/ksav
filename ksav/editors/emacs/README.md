@@ -91,6 +91,7 @@ under.
 | `C-c C-g s` | put the phrase in Girsa's own search |
 | `C-c C-g l` | turn the mareh mekomos in the region into live refs |
 | `C-c C-g r` | every citation in this document, as the library has it now |
+| `C-c C-g q` | smart navigation: type a reference, see the text, choose how much to insert |
 
 Saving a `.ksav` file also tells Girsa where it lives, so that standing on a
 passage in the library and asking *which of my sefarim cite this* has an answer.
@@ -124,7 +125,7 @@ it at one you are already running — a desktop Ksav, or another Emacs — with
 
 ### Every service, and where it is
 
-The engine answers twenty-four services and this package reaches all twenty-four. That
+The engine answers twenty-five services and this package reaches all twenty-five. That
 is a claim `ksav/app/test/emacs.test.mjs` holds, with an exemption list that is
 **empty** — because the version before this one reached three of them, and a
 client that quietly cannot do thirteen of the things the product does cannot
@@ -155,6 +156,7 @@ the first as the second, every time.
 | `mekoros` | `C-c C-g m`, `C-c C-g s` |
 | `linkify` | `C-c C-g l` |
 | `refresh` | `C-c C-g r` |
+| `quote` | `C-c C-g q` — smart navigation: type any reference, see the preview, choose how much to insert |
 | `saved-here` | saving the file |
 | `git` | `C-c C-v …` |
 

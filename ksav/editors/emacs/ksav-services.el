@@ -41,6 +41,7 @@
     ("mekoros" "POST" "/mekoros" t)
     ("linkify" "POST" "/linkify" t)
     ("refresh" "POST" "/refresh" t)
+    ("quote" "POST" "/quote" t)
     ("clipboard-source" "POST" "/clipboard-source" t)
     ("saved-here" "POST" "/saved-here" t)
     ("git" "POST" "/git" t)

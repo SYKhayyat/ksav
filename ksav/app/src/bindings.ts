@@ -235,6 +235,9 @@ export const DEFAULT_KEYS: Record<string, string> = {
   // moves to `Mod-Alt-l`, beside the other application-scale errands.
   citePhrase: "Mod-Shift-m",
   linkifyCitations: "Mod-Alt-l",
+  // Smart navigation (#66). `Mod-Shift-b` for the book: free, beside the other
+  // two application-scale errands, and not a chord Word or CodeMirror holds.
+  smartNav: "Mod-Shift-b",
   // Structural keys. Bare Enter/Tab rather than a modifier chord because that
   // is what they are in Word and in every outliner — and they are only consulted
   // while the caret is inside a list, falling through to ordinary Enter and Tab

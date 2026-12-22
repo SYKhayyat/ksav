@@ -1208,6 +1208,7 @@ registry**, `engine/src/services.rs`, and none of them keeps a list of its own:
 | `mekoros` | `POST /mekoros` | `{phrase, except, search}` → where the phrase is from, or `{opened:true}` when asked to open Girsa's search instead |
 | `linkify` | `POST /linkify` | `{text}` → `{text}` with the certain citations made live |
 | `refresh` | `POST /refresh` | `{markup, style, nikud}` → one row per citation in the document, as the library has it now |
+| `quote` | `POST /quote` | `{query, style}` → the shelf's text for a free-form reference — `berachos 2a`, `ברכות ב א`, `rambam hilchos teshuva 3:4` — as `{form, places[], unread[], ask, forms}`. `places` is what the preview shows, `forms` is the markup for each amount the writer may insert (quote and citation, words only, citation only), `ask` is *which masechet?* for `2a` alone, and `unread` names the pieces that were not a place. Smart navigation, #66 |
 | `clipboard-source` | `POST /clipboard-source` | `{}` → `{markup}`, the Source Packet Girsa put on the clipboard, already rendered — or `{markup: null}`, which is the ordinary answer and means *paste as text* |
 | `saved-here` | `POST /saved-here` | `{path, name, forget}` → `{told}`, telling Girsa where a document is so *where did I use this* can find it. `told: false` means the library is not open, which is not an error |
 | `git` | `POST /git` | `{path, op, …}` → version control for the document at `path`, on the git already installed. One service carrying an operation name; the operations are `engine/src/git.rs`'s `OPERATIONS`, generated into the client as `GitOp` |
@@ -1251,9 +1252,16 @@ It is also the errand that pays for the loopback. Everything Girsa *hands* Ksav
 could travel on the clipboard — push, one direction, Ctrl+V. A question sized by
 the document, whose answer has to come back into the document, cannot.
 
-The last four need the loopback to Girsa, so they exist in the browser build as
-a stated refusal rather than as a hole — `nativeOnly` in the generated table is
-why `WasmBackend` implements `Backend` and not `Sources`.
+The services that talk to Girsa need the loopback, so they exist in the browser
+build as a stated refusal rather than as a hole — `nativeOnly` in the generated
+table is why `WasmBackend` implements `Backend` and not `Sources`.
+
+`quote` is smart navigation (#66): one box where a writer types what they mean
+in any notation and the library's text comes back before anything goes in. The
+parser and the names it reads live in the engine (`engine/src/nav.rs`); the
+words are asked of Girsa's own `/quote` errand, and the three amounts the writer
+chooses between are rendered there too, by the one renderer a source handed over
+by Girsa goes through. Where the library has no such place, the box says so.
 
 Both jump directions lay the document out to answer, so they cost what a compile
 costs and go through the same deadline and concurrency cap — which is `Cost` on

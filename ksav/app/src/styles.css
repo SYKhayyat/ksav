@@ -2312,3 +2312,18 @@ p.note-caveat.blocks { background: var(--warn-soft, var(--accent-soft)); font-we
 .font-boxes { display: inline-flex; gap: 3px; align-items: center; }
 .font-box { width: 9.5em; height: 24px; font: inherit; font-size: 12px; }
 .size-box { width: 4.2em; height: 24px; font: inherit; font-size: 12px; }
+
+/* ---- smart navigation (#66) ------------------------------------------------
+   The preview is the library's text before anything has gone into the
+   document, and it can be a whole daf — so it scrolls inside a bound rather
+   than pushing the Insert button off the dialog. */
+.smartnav-preview {
+  max-height: 40vh; overflow: auto; margin: 8px 0;
+  border: 1px solid var(--rule, #ccc); border-radius: 4px; padding: 6px 8px;
+}
+.smartnav-ref { font-weight: 600; margin-bottom: 2px; }
+.smartnav-text { white-space: pre-wrap; }
+.smartnav-place + .smartnav-place { margin-top: 10px; }
+.smartnav-trouble, .smartnav-question { margin: 4px 0; }
+.smartnav-amount { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+.smartnav-option { display: inline-flex; gap: 4px; align-items: center; }

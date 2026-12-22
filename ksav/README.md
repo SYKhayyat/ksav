@@ -657,8 +657,10 @@ you edit the sefer and not its container. The container travels through whole �
 including any field a later version of the format adds — because a writer must
 not be able to strip a document by opening and saving it in Emacs.
 
-It is a client and nothing more — no elisp here parses Ksav markup, decides what
-a command means or renders anything. That is the only arrangement in which an
+It is a client: no elisp here decides what a command means or renders anything.
+It does read some things for itself — the `.ksav` wrapper (so a file opens as its
+text), a regex pass for font-lock, and the names a document's `#let` lines bind.
+Asking the engine for everything else is the only arrangement in which an
 Emacs user gets *Ksav* rather than a mode that approximates it and drifts, and
 it is why the service table there is generated from the same registry the other
 four builds are generated from.

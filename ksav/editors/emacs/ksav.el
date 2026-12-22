@@ -15,8 +15,9 @@
 ;; package lets you write a `.ksav' document in Emacs and have Ksav's own engine
 ;; typeset it, with the page beside the text.
 ;;
-;; It is a *client*.  Nothing here parses Ksav markup, decides what a command
-;; means, or renders anything: every one of those questions is answered by the
+;; It is a *client*.  Nothing here decides what a command means or renders
+;; anything.  It does read the `.ksav' wrapper, colour text by regex, and list
+;; the names a document's `#let' lines bind; every other question is answered by the
 ;; engine over HTTP, by the same services the desktop application and the
 ;; browser build ask.  That is the whole design, and the reason for it is
 ;; written down in `engine/src/services.rs': this product used to keep four

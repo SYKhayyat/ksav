@@ -214,6 +214,23 @@ export async function run() {
     "Mod-Shift-8",
   );
   check("a modifier alone is not a chord", eventToKey({ ...mod, key: "Control", code: "ControlLeft" }), null);
+
+  // The half of #164's split that is left by record is fenced here rather than
+  // only written down: the two readers disagree exactly on a character key with
+  // no Mod or Alt (a bare or Shift-only character, including shifted
+  // punctuation). No shipped binding may be one — if a binding table entry ever
+  // needs one outside the editor, the split needs a mechanism, not an entry.
+  const charKey = Object.entries(DEFAULT_KEYS).filter(([, chord]) => {
+    const parts = chord.split(/-(?!$)/);
+    const name = parts.pop();
+    if (parts.includes("Mod") || parts.includes("Alt")) return false;
+    return [...name].length === 1;
+  });
+  check(
+    "no shipped binding is a bare or Shift-only character key (#164)",
+    charKey.map(([id, chord]) => `${id}: ${chord}`),
+    [],
+  );
 }
 
 

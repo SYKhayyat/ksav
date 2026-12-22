@@ -83,7 +83,29 @@ export function followIntoNote(origin: string | null, v: EditorView): void {
   back = null;
   const pos = v.state.selection.main.head;
   const note = noteAt(notesIn(docTextOf(v.state.doc)), pos);
-  if (!note) return;
+  if (note) enter(origin, note, pos);
+}
+
+/**
+ * A marker clicked in the body: the caret goes to the end of its note, in the
+ * box that shows it (#118). Esc brings it back, as after inserting one.
+ */
+export function followMarker(v: EditorView, chip: Element): boolean {
+  const origin = panes.leaves(panestate.paneTree).find((l) => panestate.paneViewOf(l.id) === v);
+  if (!origin || origin.view.scope.part !== "body") return false;
+  const pos = v.posAtDOM(chip);
+  let note: NoteSpan | null = null;
+  for (const n of notesIn(docTextOf(v.state.doc))) {
+    if (!n.hasBody || pos < n.from || pos > n.bodyFrom) continue;
+    if (!note || n.depth > note.depth) note = n;
+  }
+  if (!note) return false;
+  back = null;
+  enter(origin.id, note, note.bodyTo);
+  return true;
+}
+
+function enter(origin: string | null, note: NoteSpan, pos: number): void {
   const tree = panestate.paneTree;
   let into: string | null = null;
   for (const leaf of panes.leaves(tree)) {

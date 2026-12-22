@@ -441,6 +441,11 @@ export class FootnoteWidget extends WidgetType {
     s.title = this.words(this.source);
     return s;
   }
+  // A click on the marker goes to its note (`followMarker`), so the editor has
+  // to hear the release; a widget keeps every event to itself otherwise.
+  ignoreEvent(e: Event) {
+    return e.type !== "mouseup";
+  }
 }
 /**
  * Every note command, mapped to the apparatus it belongs to and how that

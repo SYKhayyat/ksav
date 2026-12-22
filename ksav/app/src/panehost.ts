@@ -697,8 +697,15 @@ async function jumpFromClick(e: MouseEvent) {
   // The engine counts lines in the body it was sent, which carries the preamble
   // this client put in front. Same subtraction as a diagnostic's, same function.
   const line = lineInDocument(spot?.line ?? null, offset);
-  if (line == null || line > runtime.view.state.doc.lines) return;
-  const at_ = runtime.view.state.doc.line(line);
+  // A click on a box lands in the box that box follows when it follows a
+  // source, even when the writer's focus is in another box; otherwise in the
+  // focused source, as before (#460).
+  const host = found.node.closest<HTMLElement>(".preview-host, .printed-host");
+  const paneId = host?.id.replace(/^pane-host-/, "");
+  const lead = paneId ? panescroll.sourceLeaderOf(paneId) : undefined;
+  const view = (lead && panestate.paneViewOf(lead.id)) || runtime.view;
+  if (line == null || line > view.state.doc.lines) return;
+  const at_ = view.state.doc.line(line);
   // The column is counted in characters and CodeMirror counts in UTF-16 units,
   // which differ for anything outside the BMP. Walking the line's own text keeps
   // the two in step without either side having to know about the other.
@@ -726,9 +733,13 @@ async function jumpFromClick(e: MouseEvent) {
   // correctly: a click in the source cancels the cheap line-level follow in
   // favour of the exact reveal it asked for. See `revealFromSourceClick`.
   panescroll.claimFloor("preview-click");
-  runtime.view.dispatch({
+  view.dispatch({
     selection: { anchor: Math.min(at_.from + chars, at_.to) },
     scrollIntoView: true,
   });
-  runtime.view.focus();
+  if (lead) {
+    panestate.setFocusedPane(lead.id);
+    runtime.setView(view);
+  }
+  view.focus();
 }

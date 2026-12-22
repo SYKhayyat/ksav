@@ -287,7 +287,7 @@ export interface Settings {
    */
   tabStrip?: "always" | "auto" | "never";
   /**
-   * Whether two linked panes scroll together.
+   * Whether a box that points at another scrolls when that box scrolls.
    *
    * This is a correction, and it is worth stating what it used to be. The
    * setting was labelled *"synced scrolling"* and gated two things: the preview
@@ -303,9 +303,9 @@ export interface Settings {
    * each independently"*, and that is only answerable once each of them is a
    * separate thing to disable.
    *
-   * Both this and a pane's own `linked` flag have to be on. They are not
-   * duplicates: the flag says *these two panes are a pair*, which is an
-   * arrangement, and this says *pairs follow each other*, which is a habit.
+   * Both this and a box's own link have to be on. They are not duplicates: the
+   * link says *this box points at that one*, which is an arrangement (#460),
+   * and this says *following scrolls at all*, which is a habit.
    */
   syncScroll?: boolean;
   /**

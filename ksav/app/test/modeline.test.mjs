@@ -114,6 +114,24 @@ export async function run() {
     check("a leader follows nothing itself", leadLink.attrs["data-link"], "unlinked");
     notOk("…so it names no leader", textOf(leadLink).includes("→"));
 
+    // #460: the link menu points at one box or none — not a matrix of every
+    // mode against every box. A preview is offered "follows none" and one row
+    // for each other box; only a notes box is also offered the aligned link.
+    const notesLeaf = panes.leaf({ scope: { part: "notes" }, mode: "source" });
+    const three = panes.split(tree, prev.id, "col", notesLeaf);
+    const choices = modeline.linkChoices(three, panes.find(three, prev.id));
+    check("the first row is always follows none", [choices[0].key, choices[0].mode, choices[0].leader], ["link.unlinked", "unlinked", null]);
+    check("a preview has one row per other box and nothing else", choices.map((c) => `${c.mode}:${c.leader ? panestate.paneNumberOf(c.leader) : ""}`), [
+      "unlinked:",
+      `scroll:${panestate.paneNumberOf(src.id)}`,
+      `scroll:${panestate.paneNumberOf(notesLeaf.id)}`,
+    ]);
+    check("the box it already follows is the current row", choices.filter((c) => c.current).map((c) => c.mode), ["scroll"]);
+    const notesChoices = modeline.linkChoices(three, panes.find(three, notesLeaf.id));
+    ok("a notes box is also offered aligned with each box", notesChoices.some((c) => c.key === "ml.alignedPane" && c.mode === "aligned"));
+    ok("…aligned with a source box is allowed", notesChoices.some((c) => c.mode === "aligned" && c.leader === src.id && c.refused === null));
+    ok("…and aligned with a preview is refused in words, not left out", notesChoices.some((c) => c.mode === "aligned" && c.leader === prev.id && c.refused?.key));
+
     panestate.setPaneTree(src);
     const alone = modeline.modeLine(src, { relinked() {} });
     notOk("a lone box offers no link: there is nothing to link to", all(alone).some((n) => n.attrs?.["data-ml"] === "link"));

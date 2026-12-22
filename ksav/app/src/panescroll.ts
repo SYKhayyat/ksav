@@ -189,9 +189,10 @@ export function wirePaneScroll(pane: panes.Leaf, host: HTMLElement) {
       // "synced scrolling" was the one checkbox in the application that could
       // not turn synced scrolling off.
       if (settings.syncScroll === false) return;
-      // The boxes this one scrolls with: what it follows and what follows
-      // it (`panes.partners`). A box that is neither scrolls alone.
-      for (const other of panes.partners(panestate.paneTree, pane.id)) bookLinkedScroll(pane, other, top, dir);
+      // The boxes that point at this one follow it, and only they do: a box
+      // that follows another is not dragged back when it is scrolled itself,
+      // and a box nobody follows scrolls alone (#460).
+      for (const other of panes.followers(panestate.paneTree, pane.id)) bookLinkedScroll(pane, other, top, dir);
     },
     true,
   );
@@ -222,7 +223,7 @@ export function bookLinkedScroll(from: panes.Leaf, to: panes.Leaf, top: number, 
       // unlinked since the event was booked is not following any more.
       const live = panes.find(panestate.paneTree, job.to.id);
       if (!live || !panes.find(panestate.paneTree, job.from.id)) continue;
-      if (!panes.partners(panestate.paneTree, job.from.id).some((p) => p.id === live.id)) continue;
+      if (!panes.followers(panestate.paneTree, job.from.id).some((p) => p.id === live.id)) continue;
       const target = panes.drawn(live) === "source" ? panestate.paneViewOf(live.id)?.scrollDOM : panestate.paneHostOf(live.id);
       if (!target) continue;
       syncLinkedScroll(job.from, live, job.top, target, job.dir ?? 0);
@@ -232,10 +233,10 @@ export function bookLinkedScroll(from: panes.Leaf, to: panes.Leaf, top: number, 
       // recognised. See `scrollWritten`.
       scrollWritten.set(live.id, target.scrollTop);
       // **Chains.** Notes on notes follow notes, which follow the body: the
-      // box just moved passes the movement on to its own partners, but never
-      // back to the one it came from. Links form a tree — `linkRefusal`
+      // box just moved passes the movement on to the boxes that follow it, but
+      // never back to the one it came from. Links form a tree — `linkRefusal`
       // refuses a loop — so this ends at the leaves.
-      for (const next of panes.partners(panestate.paneTree, live.id)) {
+      for (const next of panes.followers(panestate.paneTree, live.id)) {
         if (next.id !== job.from.id) bookLinkedScroll(live, next, target.scrollTop, job.dir ?? 0);
       }
     }
@@ -787,19 +788,9 @@ export const clampScroll = (y: number, el: HTMLElement) =>
  */
 let caretFollowTimer = 0;
 
-/** Every box that scrolls with `id`, directly or through a chain of links, `id` included. */
-function linkGroup(tree: panes.PaneNode, id: string): Set<string> {
-  const seen = new Set([id]);
-  const queue = [id];
-  for (const at of queue) {
-    for (const p of panes.partners(tree, at)) {
-      if (!seen.has(p.id)) {
-        seen.add(p.id);
-        queue.push(p.id);
-      }
-    }
-  }
-  return seen;
+/** Every box that follows `id`, directly or through a chain, `id` included. */
+function followerGroup(tree: panes.PaneNode, id: string): Set<string> {
+  return new Set([id, ...panes.followersDeep(tree, id).map((p) => p.id)]);
 }
 
 /**
@@ -824,10 +815,10 @@ function linkGroup(tree: panes.PaneNode, id: string): Set<string> {
  * `panehost.ts` writes when it renders the leaf (`pane-host-${pane.id}`).
  */
 export function followedPreviews(tree: panes.PaneNode, caretPane: string | null): panes.Leaf[] {
-  const linked = panes.leaves(tree).filter((l) => panes.drawn(l) === "preview" && panes.partners(tree, l.id).length > 0);
+  const linked = panes.leaves(tree).filter((l) => panes.drawn(l) === "preview" && panes.leaderOf(tree, l.id) !== undefined);
   if (linked.length <= 1) return linked;
   if (!caretPane || !panes.find(tree, caretPane)) return [];
-  const group = linkGroup(tree, caretPane);
+  const group = followerGroup(tree, caretPane);
   return linked.filter((l) => group.has(l.id));
 }
 
@@ -841,12 +832,12 @@ function followedEmittedHosts(): HTMLElement[] {
   const tree = panestate.paneTree;
   const linked = panes
     .leaves(tree)
-    .filter((l) => panes.drawn(l) === "emitted" && panes.partners(tree, l.id).length > 0);
+    .filter((l) => panes.drawn(l) === "emitted" && panes.leaderOf(tree, l.id) !== undefined);
   if (!linked.length) return [];
   let chosen = linked;
   if (linked.length > 1) {
     if (!panestate.focusedPane || !panes.find(tree, panestate.focusedPane)) return [];
-    const group = linkGroup(tree, panestate.focusedPane);
+    const group = followerGroup(tree, panestate.focusedPane);
     chosen = linked.filter((l) => group.has(l.id));
   }
   return chosen
@@ -859,10 +850,15 @@ function emittedLineHeight(host: HTMLElement): number {
   return first?.getBoundingClientRect().height || 18;
 }
 
+/** The source box a box follows, directly or up its chain, when it follows one. */
+export function sourceLeaderOf(id: string): panes.Leaf | undefined {
+  return panes.leaders(panestate.paneTree, id).find((l) => panes.drawn(l) === "source");
+}
+
 /** Put the writer's caret at the document line an emitted line came from (#271). */
 export function jumpToSourceOffset(offset: number, fromPaneId?: string): void {
   const pane = fromPaneId ? panes.find(panestate.paneTree, fromPaneId) : undefined;
-  const lead = pane ? panes.leaderOf(panestate.paneTree, pane.id) : undefined;
+  const lead = pane ? sourceLeaderOf(pane.id) : undefined;
   const view = (lead && panestate.paneViewOf(lead.id)) || runtime.view;
   if (!view) return;
   const screen = bodyOnScreen();

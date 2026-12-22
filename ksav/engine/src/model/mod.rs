@@ -65,6 +65,7 @@ pub mod heading;
 pub mod latex;
 mod lower;
 mod paint;
+pub mod parallel;
 mod register;
 mod tex;
 pub mod typst;
@@ -87,6 +88,9 @@ pub struct Document {
     /// The source the body was lowered from, so a span offset can be named as
     /// the line the writer wrote (#271).
     pub source: String,
+    /// The other documents on the request, by name, for a parallel document
+    /// named by `#מקביל("other.ksav", …)` (#277).
+    pub parts: std::collections::BTreeMap<String, String>,
 }
 
 impl Document {
@@ -102,8 +106,22 @@ impl Document {
     /// Model a document from the three things a compile is given.
     #[must_use]
     pub fn read(source: &str, setup: &DocConfig, assets: &Assets) -> Self {
+        Document::read_with_parts(source, setup, assets, &std::collections::HashMap::new())
+    }
+
+    /// [`Document::read`], with the other documents a request carries: a
+    /// parallel declaration names one and needs its body on the right side.
+    #[must_use]
+    pub fn read_with_parts(
+        source: &str,
+        setup: &DocConfig,
+        assets: &Assets,
+        parts: &std::collections::HashMap<String, String>,
+    ) -> Self {
         let files = assets.files.iter().map(|a| (AssetKind::File, a));
         let fonts = assets.fonts.iter().map(|a| (AssetKind::Font, a));
+        let mut body = lower(source);
+        attach_parts(&mut body, parts);
         Document {
             setup: setup.clone(),
             assets: files
@@ -113,8 +131,33 @@ impl Document {
                     kind,
                 })
                 .collect(),
-            body: lower(source),
+            body,
             source: source.to_string(),
+            parts: parts.iter().map(|(k, v)| (k.clone(), v.clone())).collect(),
+        }
+    }
+}
+
+/// Put each named document on the right side of the parallel declaration that
+/// names it, if the request carried it.
+fn attach_parts(flow: &mut Flow, parts: &std::collections::HashMap<String, String>) {
+    for block in &mut flow.blocks {
+        if let BlockKind::Parallel(p) = &mut block.kind {
+            if let Some(other) = &p.other {
+                if p.right.is_none() {
+                    if let Some(text) = parts.get(other) {
+                        let mut right = lower(text);
+                        attach_parts(&mut right, parts);
+                        p.right = Some(right);
+                    }
+                }
+            }
+            if let Some(left) = &mut p.left {
+                attach_parts(left, parts);
+            }
+            if let Some(right) = &mut p.right {
+                attach_parts(right, parts);
+            }
         }
     }
 }
@@ -217,7 +260,87 @@ pub enum BlockKind {
     ShowRegion(ShowRegion),
     /// The document's own command: `#let שלי(א, ב: 1) = …`.
     Define(Define),
+    /// A named chunk boundary for a parallel text (#277).
+    Anchor(Anchor),
+    /// Two flows printed side by side (#277).
+    Parallel(Parallel),
     Raw(Raw),
+}
+
+/// The layout of a parallel pair: facing pages or facing columns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ParallelLayout {
+    Pages,
+    Columns,
+}
+
+impl ParallelLayout {
+    pub const ALL: &'static [ParallelLayout] = &[ParallelLayout::Pages, ParallelLayout::Columns];
+
+    #[must_use]
+    pub fn hebrew(self) -> &'static str {
+        match self {
+            ParallelLayout::Pages => "עמודים",
+            ParallelLayout::Columns => "טורים",
+        }
+    }
+
+    #[must_use]
+    pub fn read(written: &str) -> Option<ParallelLayout> {
+        match written.trim() {
+            "עמודים" | "pages" | "page" => Some(ParallelLayout::Pages),
+            "טורים" | "columns" | "column" => Some(ParallelLayout::Columns),
+            _ => None,
+        }
+    }
+}
+
+/// How the two sides of a parallel pair are kept in step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum ParallelAnchoring {
+    /// Pair by `#עוגן` names.
+    Anchors,
+    /// Pair by the order of the top-level blocks.
+    Blocks,
+}
+
+impl ParallelAnchoring {
+    pub const ALL: &'static [ParallelAnchoring] =
+        &[ParallelAnchoring::Anchors, ParallelAnchoring::Blocks];
+
+    #[must_use]
+    pub fn hebrew(self) -> &'static str {
+        match self {
+            ParallelAnchoring::Anchors => "עוגנים",
+            ParallelAnchoring::Blocks => "בלוקים",
+        }
+    }
+
+    #[must_use]
+    pub fn read(written: &str) -> Option<ParallelAnchoring> {
+        match written.trim() {
+            "עוגנים" | "anchors" | "anchor" => Some(ParallelAnchoring::Anchors),
+            "בלוקים" | "blocks" | "block" => Some(ParallelAnchoring::Blocks),
+            _ => None,
+        }
+    }
+}
+
+/// A parallel pair: two flows the writer prints side by side (#277).
+///
+/// A two-document parallel is written in the leading document as
+/// `#מקביל("other.ksav", פריסה: "עמודים", עיגון: "עוגנים")` and names its
+/// other side; a one-file parallel carries both sides as the command's two
+/// content bodies. `left` and `right` are `None` on the declaration until the
+/// other document is handed over.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Parallel {
+    pub other: Option<String>,
+    pub layout: ParallelLayout,
+    pub anchoring: ParallelAnchoring,
+    pub left: Option<Flow>,
+    pub right: Option<Flow>,
+    pub options: Vec<Opt>,
 }
 
 /// A command the document defines for itself, at its top level, with plain
@@ -768,6 +891,17 @@ impl Census {
                         {
                             self.value(v);
                         }
+                    }
+                }
+                BlockKind::Anchor(_) => self.count("chunk anchor"),
+                BlockKind::Parallel(p) => {
+                    self.count("parallel");
+                    self.options(&p.options);
+                    if let Some(left) = &p.left {
+                        self.flow(left);
+                    }
+                    if let Some(right) = &p.right {
+                        self.flow(right);
                     }
                 }
                 BlockKind::Raw(raw) => self.raw(raw),

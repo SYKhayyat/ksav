@@ -44,7 +44,9 @@ use crate::{compile_parts, Compiled, Wants};
 /// [`Document::assets`].
 #[must_use]
 pub fn compile(doc: &Document, assets: &Assets, wants: Wants) -> Compiled {
-    compile_parts(&emit(&doc.body), &doc.setup, assets, wants, &HashSet::new())
+    let paired = super::parallel::apply_declaration(&doc.body, true);
+    let flow = paired.as_ref().unwrap_or(&doc.body);
+    compile_parts(&emit(flow), &doc.setup, assets, wants, &HashSet::new())
 }
 
 /// Write a body as Typst markup, for the prelude this engine compiles against.
@@ -360,6 +362,35 @@ impl Writer {
                     &s.options,
                     false,
                 );
+            }
+            BlockKind::Anchor(a) => {
+                self.call(
+                    "עוגן",
+                    vec![escape::string_literal(&a.name)],
+                    &[],
+                    false,
+                );
+            }
+            BlockKind::Parallel(p) => {
+                let mut args = Vec::new();
+                if let Some(other) = &p.other {
+                    args.push(escape::string_literal(other));
+                }
+                args.push(format!(
+                    "{}: {}",
+                    vocab::LAYOUT,
+                    escape::string_literal(p.layout.hebrew())
+                ));
+                args.push(format!(
+                    "{}: {}",
+                    vocab::ANCHORING,
+                    escape::string_literal(p.anchoring.hebrew())
+                ));
+                self.call("מקביל", args, &p.options, false);
+                if let (Some(left), Some(right)) = (&p.left, &p.right) {
+                    self.bracketed(|w| w.flow(left));
+                    self.bracketed(|w| w.flow(right));
+                }
             }
             BlockKind::Raw(raw) => self.raw(raw),
             // Written where statements are, in `flow`.

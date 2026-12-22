@@ -85,6 +85,8 @@ pub(crate) struct DocumentRequest {
     /// The body with `#כלול` resolved, and the line map back to each chapter.
     pub(crate) expanded: include::Expanded,
     pub(crate) cfg: DocConfig,
+    /// The other documents the request carries, by name.
+    pub(crate) parts: std::collections::HashMap<String, String>,
 }
 
 /// Read the document out of a request, or say why it could not be read.
@@ -158,7 +160,12 @@ pub(crate) fn read_document(input_json: &str) -> Result<DocumentRequest, Unreada
     if cfg.strip_nikud || cfg.strip_taamim || cfg.shemos != crate::print::Shemos::Off {
         expanded.text = crate::print::clean(&expanded.text, &cfg);
     }
-    Ok(DocumentRequest { v, expanded, cfg })
+    Ok(DocumentRequest {
+        v,
+        expanded,
+        cfg,
+        parts,
+    })
 }
 
 /// The assembled Typst source for a document, with no compile behind it.
@@ -259,7 +266,9 @@ pub(crate) fn gap_marks(body: &str, cfg: &DocConfig, assets: &Assets) -> Vec<Dia
 
 pub fn compile_request(input_json: &str) -> Reply {
     use base64::Engine as _;
-    let DocumentRequest { v, expanded, cfg } = match read_document(input_json) {
+    let DocumentRequest {
+        v, expanded, cfg, ..
+    } = match read_document(input_json) {
         Ok(d) => d,
         Err(why) => return malformed_request(&why.he, &why.en),
     };

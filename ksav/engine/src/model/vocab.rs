@@ -27,6 +27,10 @@ pub enum Entry {
     Region,
     ShowRegion,
     Anchor,
+    /// A block-level chunk anchor for a parallel text (#277).
+    ChunkAnchor,
+    /// Two flows printed side by side (#277).
+    Parallel,
     Reference,
     Image,
     /// An escape block: that engine's source, verbatim.
@@ -63,6 +67,8 @@ pub const COMMANDS: &[(&str, Entry)] = &[
     ("אזור", Entry::Region),
     ("הצג_אזור", Entry::ShowRegion),
     ("סמן", Entry::Anchor),
+    ("עוגן", Entry::ChunkAnchor),
+    ("מקביל", Entry::Parallel),
     ("הפניה", Entry::Reference),
     ("תמונה", Entry::Image),
     ("לטך", Entry::Foreign(Engine::Latex)),
@@ -88,6 +94,8 @@ pub const SOURCE: &str = "מקור";
 pub const PLACEMENT: &str = "מיקום";
 pub const HEIGHT: &str = "גובה";
 pub const COLUMNS: &str = "עמודות";
+pub const LAYOUT: &str = "פריסה";
+pub const ANCHORING: &str = "עיגון";
 
 impl Mark {
     /// The command that writes this mark.

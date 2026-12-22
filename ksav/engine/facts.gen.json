@@ -987,6 +987,15 @@
       "deprecated": false
     },
     {
+      "he": "מקביל",
+      "en": "parallel",
+      "category": "layout",
+      "desc_he": "טקסטים מקבילים — שני נוסחים זה לצד זה, לפי עוגנים או סדר בלוקים",
+      "desc_en": "Parallel texts — two versions side by side, paired by anchors or block order",
+      "insert": "#מקביל(\"|\", פריסה: \"עמודים\", עיגון: \"עוגנים\")",
+      "deprecated": false
+    },
+    {
       "he": "חסר",
       "en": "blank",
       "category": "layout",
@@ -1560,6 +1569,15 @@
       "desc_he": "סמן יעד להפניה",
       "desc_en": "Mark a reference target",
       "insert": "#סמן(\"|\")",
+      "deprecated": false
+    },
+    {
+      "he": "עוגן",
+      "en": "chunk_anchor",
+      "category": "reference",
+      "desc_he": "עוגן מקטע — מסמן גבול מקטע לטקסטים מקבילים",
+      "desc_en": "Chunk anchor — names a block for parallel texts",
+      "insert": "#עוגן(\"|\")",
       "deprecated": false
     },
     {
@@ -2292,6 +2310,18 @@
       "engine": "context",
       "kind": "refused",
       "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "מקביל",
+      "engine": "typst",
+      "kind": "approximate",
+      "why": "the two texts are set side by side, with no chunk synchronisation"
+    },
+    {
+      "command": "מקביל",
+      "engine": "context",
+      "kind": "approximate",
+      "why": "the two texts are set side by side in paragraph pairs, with no chunk synchronisation"
     },
     {
       "command": "לטך",
@@ -3555,6 +3585,10 @@
       [
         "layout",
         "פריסה"
+      ],
+      [
+        "anchoring",
+        "עיגון"
       ],
       [
         "display",
@@ -4831,6 +4865,14 @@
       "הפניה"
     ],
     [
+      "chunk_anchor",
+      "עוגן"
+    ],
+    [
+      "parallel",
+      "מקביל"
+    ],
+    [
       "latex",
       "לטך"
     ],
@@ -5494,6 +5536,10 @@
     "הפניה",
     "anchor",
     "xref",
+    "עוגן",
+    "chunk_anchor",
+    "מקביל",
+    "parallel",
     "לטך",
     "קונטקסט",
     "latex",

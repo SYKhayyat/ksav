@@ -59,8 +59,9 @@ use super::heading::{self, Headings};
 use super::paint::{self, Forms};
 use super::tex::{plain_name, tex, Out, Tex};
 use super::{
-    Args, Block, BlockKind, Call, Colour, Command, Document, Engine, Flow, Gap, Heading, Inline,
-    ListEntry, ListKind, Mark, Measure, Note, Opt, Placement, Table, Unprintable, Value,
+    parallel, Args, Block, BlockKind, Call, Colour, Command, Document, Engine, Flow, Gap, Heading,
+    Inline, ListEntry, ListKind, Mark, Measure, Note, Opt, Parallel, ParallelLayout, Placement,
+    Table, Unprintable, Value,
 };
 use crate::assets::Assets;
 use crate::DocConfig;
@@ -86,10 +87,15 @@ pub fn emit(doc: &Document) -> String {
 /// the document's opening, or from the declaration that produced it.
 #[must_use]
 pub fn emit_mapped(doc: &Document) -> (String, Vec<usize>) {
-    let channels = Channels::of(&doc.body);
+    let paired = parallel::apply_declaration(&doc.body, false);
+    let flow = paired.as_ref().unwrap_or(&doc.body);
+    let channels = Channels::of(flow);
     let mut out = preamble(&doc.setup, &channels);
-    let numbered = doc.setup.line_numbers > 0 || channels.any_critical();
-    let (body, marks) = body_text_mapped(&doc.body, &channels, numbered, &doc.setup);
+    // A parallel pair numbers each side itself (reledpar's beginnumbering), so
+    // the whole body is not wrapped in a second numbered text.
+    let numbered = (doc.setup.line_numbers > 0 || channels.any_critical())
+        && !has_parallel(flow);
+    let (body, marks) = body_text_mapped(flow, &channels, numbered, &doc.setup);
     out.lit("\\begin{document}\n");
     let prefix = out.len();
     let lead = body.len() - body.as_str().trim_start_matches('\n').len();
@@ -154,6 +160,14 @@ fn body_text_mapped(
     }
     w.kept_at_end();
     (w.out, w.marks)
+}
+
+/// Whether any top-level block is a parallel pair: reledpar numbers each side
+/// itself, so the body around it is not also reledmac's numbered text.
+fn has_parallel(flow: &Flow) -> bool {
+    flow.blocks
+        .iter()
+        .any(|b| matches!(b.kind, BlockKind::Parallel(_)))
 }
 
 /// The command for each heading level; a deeper heading is written as the
@@ -657,8 +671,44 @@ impl Writer<'_> {
             // A definition prints nothing: its calls print through the
             // body the document gives LaTeX, if any.
             BlockKind::Define(_) => {}
+            BlockKind::Anchor(a) => {
+                self.put(&tex!["\\ksavanchor{", Tex::label(&a.name), "}"]);
+            }
+            BlockKind::Parallel(p) => self.parallel(p),
             BlockKind::Raw(_) => self.refused(Feature::TypstSource),
         }
+    }
+
+    /// Two texts kept in step by reledpar (#277): facing pages or facing
+    /// columns, each side numbered, one `\pstart … \pend` per paired chunk.
+    fn parallel(&mut self, p: &Parallel) {
+        let (left, right) = parallel::sides(p);
+        let (open, close) = match p.layout {
+            ParallelLayout::Pages => ("pages", "\\Pages"),
+            ParallelLayout::Columns => ("pairs", "\\Columns"),
+        };
+        let pairs = parallel::pairs(&left, &right, p.anchoring);
+        self.put(&tex!["\\begin{", open, "}\n"]);
+        let left_chunks: Vec<parallel::Chunk> = pairs.iter().map(|(l, _)| l.clone()).collect();
+        let right_chunks: Vec<parallel::Chunk> = pairs.iter().map(|(_, r)| r.clone()).collect();
+        self.parallel_side("Leftside", &left_chunks);
+        self.parallel_side("Rightside", &right_chunks);
+        self.put(&tex!["\\end{", open, "}\n", close, "\n"]);
+    }
+
+    fn parallel_side(&mut self, env: &'static str, chunks: &[parallel::Chunk]) {
+        self.put(&tex!["\\begin{", env, "}\n\\beginnumbering\n"]);
+        for chunk in chunks {
+            self.lit("\\pstart ");
+            if let Some(name) = &chunk.name {
+                self.put(&tex!["\\ksavanchor{", Tex::label(name), "}"]);
+            }
+            let flow = parallel::chunk_flow(chunk);
+            self.flow(&flow);
+            self.lit("\\pend\n");
+        }
+        self.lit("\\endnumbering\n");
+        self.put(&tex!["\\end{", env, "}\n"]);
     }
 
     /// A heading, its number and its line under the text within its title. A

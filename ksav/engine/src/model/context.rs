@@ -43,8 +43,9 @@ use super::latex::{font_files, image_file, svg_to_pdf, Body};
 use super::paint::{self, Forms};
 use super::tex::{tex, Out, Tex};
 use super::{
-    Args, Block, BlockKind, Call, Colour, Command, Document, Engine, Flow, Gap, Heading, Inline,
-    ListEntry, ListKind, Mark, Measure, Note, Opt, Placement, Table, Unprintable, Value,
+    parallel, Args, Block, BlockKind, Call, Colour, Command, Document, Engine, Flow, Gap, Heading,
+    Inline, ListEntry, ListKind, Mark, Measure, Note, Opt, Parallel, Placement, Table, Unprintable,
+    Value,
 };
 use crate::assets::Assets;
 use crate::DocConfig;
@@ -76,7 +77,9 @@ pub fn emit(doc: &Document) -> String {
 /// offset in the document it starts from (#271).
 #[must_use]
 pub fn emit_mapped(doc: &Document) -> (String, Vec<usize>) {
-    let channels = Channels::of(&doc.body);
+    let paired = parallel::apply_declaration(&doc.body, false);
+    let flow = paired.as_ref().unwrap_or(&doc.body);
+    let channels = Channels::of(flow);
     let mut out = setup(&doc.setup, &channels);
     out.lit("\\starttext\n");
     let columns = doc.setup.columns.max(1);
@@ -85,7 +88,7 @@ pub fn emit_mapped(doc: &Document) -> (String, Vec<usize>) {
     }
     let prefix = out.len();
     let step = doc.setup.line_numbers;
-    let (body, marks) = body_text_mapped(&doc.body, &channels, &doc.setup, step);
+    let (body, marks) = body_text_mapped(flow, &channels, &doc.setup, step);
     let lead = body.len() - body.as_str().trim_start_matches('\n').len();
     out.append(body.trimmed());
     out.lit("\n");
@@ -673,8 +676,23 @@ impl Writer<'_> {
                 let asked = title(&show.options);
                 self.show(&show.name, asked);
             }
+            BlockKind::Anchor(a) => {
+                self.put(&tex!["\\ksavanchor{", Tex::label(&a.name), "}"]);
+            }
+            // ConTeXt has no chunk-synchronised pairs here: the two texts are
+            // set side by side in a paragraph pair, and the report says so.
+            BlockKind::Parallel(p) => self.parallel(p),
             BlockKind::Raw(_) => self.refused(Feature::TypstSource),
         }
+    }
+
+    fn parallel(&mut self, p: &Parallel) {
+        let (left, right) = parallel::sides(p);
+        self.lit("\\startksavpair ");
+        self.flow(&left);
+        self.lit("\\ksavpair ");
+        self.flow(&right);
+        self.lit("\\stopksavpair");
     }
 
     /// A table as ConTeXt's tabulate, one column per model column.

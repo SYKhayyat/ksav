@@ -12,8 +12,9 @@ use typst::syntax::{LinkedNode, SyntaxKind, SyntaxNode};
 use super::vocab::{self, Entry};
 use super::{
     Anchor, Block, BlockKind, Call, Cell, ChannelDecl, Command, Comment, Define, Flow, Foreign,
-    Gap, Heading, Image, Inline, List, ListEntry, Marked, Measure, Note, Opt, Param, Placement,
-    Raw, RawShape, RawWhy, Reference, RegionDecl, ShowRegion, Span, Value,
+    Gap, Heading, Image, Inline, List, ListEntry, Marked, Measure, Note, Opt, Param, Parallel,
+    ParallelAnchoring, ParallelLayout, Placement, Raw, RawShape, RawWhy, Reference, RegionDecl,
+    ShowRegion, Span, Value,
 };
 
 /// Read a body into the model. Total: any text at all comes back as a flow,
@@ -885,6 +886,65 @@ impl Cx<'_> {
                 } else {
                     Inline::Reference(Reference { name })
                 })
+            }
+            Entry::ChunkAnchor => {
+                let name = self.one_name(&args).map_err(&refuse)?;
+                if !args.named.is_empty() {
+                    return Err(refuse("it takes no settings"));
+                }
+                Lowered::Block(BlockKind::Anchor(Anchor { name }))
+            }
+            Entry::Parallel => {
+                let mut other = None;
+                let mut bodies = Vec::new();
+                for node in &args.positional {
+                    if let Some(name) = string(node) {
+                        if other.is_some() || !bodies.is_empty() {
+                            return Err(refuse("it names one document before its bodies"));
+                        }
+                        other = Some(name);
+                    } else if node.kind() == SyntaxKind::ContentBlock {
+                        let markup = markup_of(node)
+                            .ok_or_else(|| refuse("a body that is not markup"))?;
+                        bodies.push(self.flow(&markup));
+                    } else {
+                        return Err(refuse(
+                            "an argument that is neither a document name nor a body",
+                        ));
+                    }
+                }
+                if bodies.len() != 0 && bodies.len() != 2 {
+                    return Err(refuse("a parallel text takes one document or two bodies"));
+                }
+                if other.is_none() && bodies.is_empty() {
+                    return Err(refuse("it names no document and carries no two bodies"));
+                }
+                let layout = match args.take(vocab::LAYOUT) {
+                    None => ParallelLayout::Pages,
+                    Some(node) => string(&node)
+                        .and_then(|s| ParallelLayout::read(&s))
+                        .ok_or_else(|| refuse("its layout is not עמודים or טורים"))?,
+                };
+                let anchoring = match args.take(vocab::ANCHORING) {
+                    None => ParallelAnchoring::Blocks,
+                    Some(node) => string(&node)
+                        .and_then(|s| ParallelAnchoring::read(&s))
+                        .ok_or_else(|| refuse("its anchoring is not עוגנים or בלוקים"))?,
+                };
+                let (left, right) = if bodies.len() == 2 {
+                    let mut it = bodies.into_iter();
+                    (it.next(), it.next())
+                } else {
+                    (None, None)
+                };
+                Lowered::Block(BlockKind::Parallel(Parallel {
+                    other,
+                    layout,
+                    anchoring,
+                    left,
+                    right,
+                    options: self.options(args).map_err(|what| refuse(&what))?,
+                }))
             }
             Entry::Image => {
                 let asset = self.one_name(&args).map_err(&refuse)?;

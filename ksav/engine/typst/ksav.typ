@@ -77,7 +77,7 @@
   // it here, so a list could not begin at 0 without leaving the language.
   start: "התחלה",
   prefix: "קידומת", suffix: "סיומת", step: "צעדים", template_in_toc: "בתוכן_תבנית",
-  style: "סגנון", labels: "תוויות", layout: "פריסה", display: "תצוגה",
+  style: "סגנון", labels: "תוויות", layout: "פריסה", anchoring: "עיגון", display: "תצוגה",
   // What a *generated* piece of a command says. A siman prints the word
   // `סימן` and an em dash that no writer typed, and both are its to change:
   // `#הגדרות_סימן(קידומת: (טקסט: "סי׳"))`, or `""` to drop the word entirely.
@@ -9547,6 +9547,31 @@
 #let הפניה(שם) = _xref_number(_as_string(שם))
 #let anchor = סמן
 #let xref = הפניה
+
+// ---- עוגן · chunk anchors for parallel texts (#277) ----
+// A block-level anchor names the chunk it stands before. It prints nothing:
+// it is the document saying which block of one side goes with which block of
+// the other.
+#let עוגן(שם) = {
+  let שם = _as_string(שם)
+  [#metadata((עוגן: שם))#label("ksav-chunk-" + שם)]
+}
+#let chunk_anchor = עוגן
+
+// ---- מקביל · parallel texts (#277) ----
+// Two texts side by side. The leading document names the other side
+// (`#מקביל("translation.ksav", פריסה: "עמודים", עיגון: "עוגנים")`), or one
+// document carries both sides as two bodies. Typst sets the two bodies beside
+// each other; keeping their chunks together is reledpar's work.
+#let מקביל(..args) = {
+  let pos = args.pos()
+  let named = args.named()
+  let bodies = if pos.len() > 0 and type(pos.at(0)) == str { pos.slice(1) } else { pos }
+  if bodies.len() >= 2 {
+    grid(columns: (1fr, 1fr), column-gutter: 1em, bodies.at(0), bodies.at(1))
+  } else { none }
+}
+#let parallel = _en(מקביל)
 
 // ---- בלוקי מנוע · another engine's source, verbatim (BACKENDS.md §4) ----
 // `#לטך(```\footnoteB{…}```)` holds LaTeX that only the LaTeX engine prints;

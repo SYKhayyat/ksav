@@ -186,14 +186,19 @@ pub fn build_tex_request(input_json: &str) -> Reply {
 }
 
 fn build_common(input_json: &str, allow_tex: bool) -> Reply {
-    let DocumentRequest { v, expanded, cfg } = match read_document(input_json) {
+    let DocumentRequest {
+        v,
+        expanded,
+        cfg,
+        parts,
+    } = match read_document(input_json) {
         Ok(d) => d,
         Err(why) => return crate::wire::malformed_request(&why.he, &why.en),
     };
     let (assets, _missing, _refused) = crate::assets::Assets::from_request(&v);
     let source_only = v.get("format").and_then(|x| x.as_str()) == Some("source");
     let body: &str = &expanded.text;
-    let doc = Document::read(body, &cfg, &assets);
+    let doc = Document::read_with_parts(body, &cfg, &assets, &parts);
     let engine = cfg.engine;
     let gaps = report(&doc, body, engine);
     let base = serde_json::json!({

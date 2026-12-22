@@ -42,6 +42,11 @@ pub enum Feature {
     Channel(Option<Placement>),
     /// A region declared with this placement, or with none.
     Region(Option<Placement>),
+    /// Two texts kept in step, in this layout and by this anchoring (#277).
+    Parallel {
+        layout: super::ParallelLayout,
+        anchoring: super::ParallelAnchoring,
+    },
     /// A channel set in this many columns (`טורים`).
     NoteColumns(i64),
     /// A setting of a channel, by its Hebrew name: one of the prelude's
@@ -166,6 +171,17 @@ pub fn support(engine: Engine, feature: Feature) -> Support {
         // Unreachable through a document: Typst has no escape block, because
         // Typst in a body is the body. Kept total for the table's sake.
         (_, F::Foreign(Typst)) => Refused("Typst source: only Typst prints it"),
+
+        // reledpar prints paired texts chunk by chunk on facing pages or
+        // columns (#277). Typst and ConTeXt set the two flows beside each
+        // other without keeping their chunks together.
+        (Latex, F::Parallel { .. }) => Native,
+        (Typst, F::Parallel { .. }) => {
+            Approximate("the two texts are set side by side, with no chunk synchronisation")
+        }
+        (Context, F::Parallel { .. }) => Approximate(
+            "the two texts are set side by side in paragraph pairs, with no chunk synchronisation",
+        ),
 
         (Typst, _) => Native,
 
@@ -377,7 +393,11 @@ impl Feature {
             E::Channel => Feature::Channel(None),
             E::Region => Feature::Region(None),
             E::ShowRegion => Feature::ShowRegion,
-            E::Anchor => Feature::Anchor,
+            E::Anchor | E::ChunkAnchor => Feature::Anchor,
+            E::Parallel => Feature::Parallel {
+                layout: super::ParallelLayout::Pages,
+                anchoring: super::ParallelAnchoring::Blocks,
+            },
             E::Reference => Feature::Reference,
             E::Image => Feature::Image,
             E::Foreign(e) => Feature::Foreign(e),
@@ -655,6 +675,20 @@ impl Walk<'_> {
                     }
                 }
             }
+            BlockKind::Anchor(a) => self.add(Feature::Anchor, Some(a.name.clone())),
+            BlockKind::Parallel(p) => {
+                self.add(
+                    Feature::Parallel {
+                        layout: p.layout,
+                        anchoring: p.anchoring,
+                    },
+                    p.other.clone(),
+                );
+                for flow in [&p.left, &p.right].into_iter().flatten() {
+                    self.flow(flow);
+                }
+                self.options(&p.options);
+            }
             BlockKind::Raw(raw) => self.add(Feature::TypstSource, Some(describe(&raw.why))),
         }
     }
@@ -921,6 +955,12 @@ impl std::fmt::Display for Feature {
             Feature::Region(None) => write!(f, "region"),
             Feature::Region(Some(p)) => write!(f, "region placed {}", p.hebrew()),
             Feature::ShowRegion => write!(f, "region shown"),
+            Feature::Parallel { layout, anchoring } => write!(
+                f,
+                "parallel texts ({} layout, {} anchoring)",
+                layout.hebrew(),
+                anchoring.hebrew()
+            ),
             Feature::Anchor => write!(f, "anchor"),
             Feature::Reference => write!(f, "reference"),
             Feature::Image => write!(f, "image"),

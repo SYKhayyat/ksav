@@ -940,6 +940,15 @@
   {
    "ctx": "prose",
    "lang": "he",
+   "cmd": "מקביל",
+   "en": "parallel",
+   "legal": true,
+   "reason": null,
+   "source": "שורה של פרוזה ובה מלים#מקביל(\"\", פריסה: \"עמודים\", עיגון: \"עוגנים\")אחרות להמשך."
+  },
+  {
+   "ctx": "prose",
+   "lang": "he",
    "cmd": "חסר",
    "en": "blank",
    "legal": true,
@@ -1512,6 +1521,15 @@
    "legal": true,
    "reason": null,
    "source": "שורה של פרוזה ובה מלים#סמן(\"\")אחרות להמשך."
+  },
+  {
+   "ctx": "prose",
+   "lang": "he",
+   "cmd": "עוגן",
+   "en": "chunk_anchor",
+   "legal": true,
+   "reason": null,
+   "source": "שורה של פרוזה ובה מלים#עוגן(\"\")אחרות להמשך."
   },
   {
    "ctx": "prose",
@@ -2461,6 +2479,15 @@
   {
    "ctx": "prose",
    "lang": "en",
+   "cmd": "מקביל",
+   "en": "parallel",
+   "legal": true,
+   "reason": null,
+   "source": "A line of prose with some wor#parallel(\"\", layout: \"עמודים\", anchoring: \"עוגנים\")ds to continue."
+  },
+  {
+   "ctx": "prose",
+   "lang": "en",
    "cmd": "חסר",
    "en": "blank",
    "legal": true,
@@ -3033,6 +3060,15 @@
    "legal": true,
    "reason": null,
    "source": "A line of prose with some wor#anchor(\"\")ds to continue."
+  },
+  {
+   "ctx": "prose",
+   "lang": "en",
+   "cmd": "עוגן",
+   "en": "chunk_anchor",
+   "legal": true,
+   "reason": null,
+   "source": "A line of prose with some wor#chunk_anchor(\"\")ds to continue."
   },
   {
    "ctx": "prose",
@@ -3982,6 +4018,15 @@
   {
    "ctx": "heading-body",
    "lang": "he",
+   "cmd": "מקביל",
+   "en": "parallel",
+   "legal": true,
+   "reason": null,
+   "source": "#כותרת1[פרק #מקביל(\"\", פריסה: \"עמודים\", עיגון: \"עוגנים\")ראשון]\n\nגוף."
+  },
+  {
+   "ctx": "heading-body",
+   "lang": "he",
    "cmd": "חסר",
    "en": "blank",
    "legal": true,
@@ -4554,6 +4599,15 @@
    "legal": true,
    "reason": null,
    "source": "#כותרת1[פרק #סמן(\"\")ראשון]\n\nגוף."
+  },
+  {
+   "ctx": "heading-body",
+   "lang": "he",
+   "cmd": "עוגן",
+   "en": "chunk_anchor",
+   "legal": true,
+   "reason": null,
+   "source": "#כותרת1[פרק #עוגן(\"\")ראשון]\n\nגוף."
   },
   {
    "ctx": "heading-body",
@@ -5503,6 +5557,15 @@
   {
    "ctx": "heading-body",
    "lang": "en",
+   "cmd": "מקביל",
+   "en": "parallel",
+   "legal": true,
+   "reason": null,
+   "source": "#h1[Chapter #parallel(\"\", layout: \"עמודים\", anchoring: \"עוגנים\")One]\n\nBody."
+  },
+  {
+   "ctx": "heading-body",
+   "lang": "en",
    "cmd": "חסר",
    "en": "blank",
    "legal": true,
@@ -6075,6 +6138,15 @@
    "legal": true,
    "reason": null,
    "source": "#h1[Chapter #anchor(\"\")One]\n\nBody."
+  },
+  {
+   "ctx": "heading-body",
+   "lang": "en",
+   "cmd": "עוגן",
+   "en": "chunk_anchor",
+   "legal": true,
+   "reason": null,
+   "source": "#h1[Chapter #chunk_anchor(\"\")One]\n\nBody."
   },
   {
    "ctx": "heading-body",
@@ -7024,6 +7096,15 @@
   {
    "ctx": "note-body",
    "lang": "he",
+   "cmd": "מקביל",
+   "en": "parallel",
+   "legal": true,
+   "reason": null,
+   "source": "טקסט#הערה[הערה #מקביל(\"\", פריסה: \"עמודים\", עיגון: \"עוגנים\")פנימית] המשך."
+  },
+  {
+   "ctx": "note-body",
+   "lang": "he",
    "cmd": "חסר",
    "en": "blank",
    "legal": true,
@@ -7596,6 +7677,15 @@
    "legal": true,
    "reason": null,
    "source": "טקסט#הערה[הערה #סמן(\"\")פנימית] המשך."
+  },
+  {
+   "ctx": "note-body",
+   "lang": "he",
+   "cmd": "עוגן",
+   "en": "chunk_anchor",
+   "legal": true,
+   "reason": null,
+   "source": "טקסט#הערה[הערה #עוגן(\"\")פנימית] המשך."
   },
   {
    "ctx": "note-body",
@@ -8545,6 +8635,15 @@
   {
    "ctx": "note-body",
    "lang": "en",
+   "cmd": "מקביל",
+   "en": "parallel",
+   "legal": true,
+   "reason": null,
+   "source": "Text#fnote[a note #parallel(\"\", layout: \"עמודים\", anchoring: \"עוגנים\")inside] continues."
+  },
+  {
+   "ctx": "note-body",
+   "lang": "en",
    "cmd": "חסר",
    "en": "blank",
    "legal": true,
@@ -9117,6 +9216,15 @@
    "legal": true,
    "reason": null,
    "source": "Text#fnote[a note #anchor(\"\")inside] continues."
+  },
+  {
+   "ctx": "note-body",
+   "lang": "en",
+   "cmd": "עוגן",
+   "en": "chunk_anchor",
+   "legal": true,
+   "reason": null,
+   "source": "Text#fnote[a note #chunk_anchor(\"\")inside] continues."
   },
   {
    "ctx": "note-body",
@@ -10066,6 +10174,15 @@
   {
    "ctx": "list-in-item",
    "lang": "he",
+   "cmd": "מקביל",
+   "en": "parallel",
+   "legal": true,
+   "reason": null,
+   "source": "#רשימה(\n  פריט[ראשון #מקביל(\"\", פריסה: \"עמודים\", עיגון: \"עוגנים\")כאן],\n  פריט[שני],\n)"
+  },
+  {
+   "ctx": "list-in-item",
+   "lang": "he",
    "cmd": "חסר",
    "en": "blank",
    "legal": true,
@@ -10638,6 +10755,15 @@
    "legal": true,
    "reason": null,
    "source": "#רשימה(\n  פריט[ראשון #סמן(\"\")כאן],\n  פריט[שני],\n)"
+  },
+  {
+   "ctx": "list-in-item",
+   "lang": "he",
+   "cmd": "עוגן",
+   "en": "chunk_anchor",
+   "legal": true,
+   "reason": null,
+   "source": "#רשימה(\n  פריט[ראשון #עוגן(\"\")כאן],\n  פריט[שני],\n)"
   },
   {
    "ctx": "list-in-item",
@@ -11587,6 +11713,15 @@
   {
    "ctx": "list-in-item",
    "lang": "en",
+   "cmd": "מקביל",
+   "en": "parallel",
+   "legal": true,
+   "reason": null,
+   "source": "#bullets(\n  item[first #parallel(\"\", layout: \"עמודים\", anchoring: \"עוגנים\")here],\n  item[second],\n)"
+  },
+  {
+   "ctx": "list-in-item",
+   "lang": "en",
    "cmd": "חסר",
    "en": "blank",
    "legal": true,
@@ -12159,6 +12294,15 @@
    "legal": true,
    "reason": null,
    "source": "#bullets(\n  item[first #anchor(\"\")here],\n  item[second],\n)"
+  },
+  {
+   "ctx": "list-in-item",
+   "lang": "en",
+   "cmd": "עוגן",
+   "en": "chunk_anchor",
+   "legal": true,
+   "reason": null,
+   "source": "#bullets(\n  item[first #chunk_anchor(\"\")here],\n  item[second],\n)"
   },
   {
    "ctx": "list-in-item",
@@ -13108,6 +13252,15 @@
   {
    "ctx": "list-between-items",
    "lang": "he",
+   "cmd": "מקביל",
+   "en": "parallel",
+   "legal": true,
+   "reason": null,
+   "source": "#רשימה(\n  פריט[ראשון],מקביל(\"\", פריסה: \"עמודים\", עיגון: \"עוגנים\"),\n  פריט[שני],\n)"
+  },
+  {
+   "ctx": "list-between-items",
+   "lang": "he",
    "cmd": "חסר",
    "en": "blank",
    "legal": true,
@@ -13680,6 +13833,15 @@
    "legal": true,
    "reason": null,
    "source": "#רשימה(\n  פריט[ראשון],סמן(\"\"),\n  פריט[שני],\n)"
+  },
+  {
+   "ctx": "list-between-items",
+   "lang": "he",
+   "cmd": "עוגן",
+   "en": "chunk_anchor",
+   "legal": true,
+   "reason": null,
+   "source": "#רשימה(\n  פריט[ראשון],עוגן(\"\"),\n  פריט[שני],\n)"
   },
   {
    "ctx": "list-between-items",
@@ -14629,6 +14791,15 @@
   {
    "ctx": "list-between-items",
    "lang": "en",
+   "cmd": "מקביל",
+   "en": "parallel",
+   "legal": true,
+   "reason": null,
+   "source": "#bullets(\n  item[first],parallel(\"\", layout: \"עמודים\", anchoring: \"עוגנים\"),\n  item[second],\n)"
+  },
+  {
+   "ctx": "list-between-items",
+   "lang": "en",
    "cmd": "חסר",
    "en": "blank",
    "legal": true,
@@ -15201,6 +15372,15 @@
    "legal": true,
    "reason": null,
    "source": "#bullets(\n  item[first],anchor(\"\"),\n  item[second],\n)"
+  },
+  {
+   "ctx": "list-between-items",
+   "lang": "en",
+   "cmd": "עוגן",
+   "en": "chunk_anchor",
+   "legal": true,
+   "reason": null,
+   "source": "#bullets(\n  item[first],chunk_anchor(\"\"),\n  item[second],\n)"
   },
   {
    "ctx": "list-between-items",
@@ -16150,6 +16330,15 @@
   {
    "ctx": "list-after-open",
    "lang": "he",
+   "cmd": "מקביל",
+   "en": "parallel",
+   "legal": true,
+   "reason": null,
+   "source": "#רשימה(מקביל(\"\", פריסה: \"עמודים\", עיגון: \"עוגנים\"),\n  פריט[ראשון],\n  פריט[שני],\n)"
+  },
+  {
+   "ctx": "list-after-open",
+   "lang": "he",
    "cmd": "חסר",
    "en": "blank",
    "legal": true,
@@ -16722,6 +16911,15 @@
    "legal": true,
    "reason": null,
    "source": "#רשימה(סמן(\"\"),\n  פריט[ראשון],\n  פריט[שני],\n)"
+  },
+  {
+   "ctx": "list-after-open",
+   "lang": "he",
+   "cmd": "עוגן",
+   "en": "chunk_anchor",
+   "legal": true,
+   "reason": null,
+   "source": "#רשימה(עוגן(\"\"),\n  פריט[ראשון],\n  פריט[שני],\n)"
   },
   {
    "ctx": "list-after-open",
@@ -17671,6 +17869,15 @@
   {
    "ctx": "list-after-open",
    "lang": "en",
+   "cmd": "מקביל",
+   "en": "parallel",
+   "legal": true,
+   "reason": null,
+   "source": "#bullets(parallel(\"\", layout: \"עמודים\", anchoring: \"עוגנים\"),\n  item[first],\n  item[second],\n)"
+  },
+  {
+   "ctx": "list-after-open",
+   "lang": "en",
    "cmd": "חסר",
    "en": "blank",
    "legal": true,
@@ -18243,6 +18450,15 @@
    "legal": true,
    "reason": null,
    "source": "#bullets(anchor(\"\"),\n  item[first],\n  item[second],\n)"
+  },
+  {
+   "ctx": "list-after-open",
+   "lang": "en",
+   "cmd": "עוגן",
+   "en": "chunk_anchor",
+   "legal": true,
+   "reason": null,
+   "source": "#bullets(chunk_anchor(\"\"),\n  item[first],\n  item[second],\n)"
   },
   {
    "ctx": "list-after-open",
@@ -19192,6 +19408,15 @@
   {
    "ctx": "table-in-cell",
    "lang": "he",
+   "cmd": "מקביל",
+   "en": "parallel",
+   "legal": true,
+   "reason": null,
+   "source": "#טבלה(עמודות: (1fr, 1fr),\n  תא[אחד #מקביל(\"\", פריסה: \"עמודים\", עיגון: \"עוגנים\")כאן], תא[שתים],\n)"
+  },
+  {
+   "ctx": "table-in-cell",
+   "lang": "he",
    "cmd": "חסר",
    "en": "blank",
    "legal": true,
@@ -19764,6 +19989,15 @@
    "legal": true,
    "reason": null,
    "source": "#טבלה(עמודות: (1fr, 1fr),\n  תא[אחד #סמן(\"\")כאן], תא[שתים],\n)"
+  },
+  {
+   "ctx": "table-in-cell",
+   "lang": "he",
+   "cmd": "עוגן",
+   "en": "chunk_anchor",
+   "legal": true,
+   "reason": null,
+   "source": "#טבלה(עמודות: (1fr, 1fr),\n  תא[אחד #עוגן(\"\")כאן], תא[שתים],\n)"
   },
   {
    "ctx": "table-in-cell",
@@ -20713,6 +20947,15 @@
   {
    "ctx": "table-in-cell",
    "lang": "en",
+   "cmd": "מקביל",
+   "en": "parallel",
+   "legal": true,
+   "reason": null,
+   "source": "#mktable(columns: (1fr, 1fr),\n  cell[one #parallel(\"\", layout: \"עמודים\", anchoring: \"עוגנים\")here], cell[two],\n)"
+  },
+  {
+   "ctx": "table-in-cell",
+   "lang": "en",
    "cmd": "חסר",
    "en": "blank",
    "legal": true,
@@ -21285,6 +21528,15 @@
    "legal": true,
    "reason": null,
    "source": "#mktable(columns: (1fr, 1fr),\n  cell[one #anchor(\"\")here], cell[two],\n)"
+  },
+  {
+   "ctx": "table-in-cell",
+   "lang": "en",
+   "cmd": "עוגן",
+   "en": "chunk_anchor",
+   "legal": true,
+   "reason": null,
+   "source": "#mktable(columns: (1fr, 1fr),\n  cell[one #chunk_anchor(\"\")here], cell[two],\n)"
   },
   {
    "ctx": "table-in-cell",
@@ -22234,6 +22486,15 @@
   {
    "ctx": "table-between-cells",
    "lang": "he",
+   "cmd": "מקביל",
+   "en": "parallel",
+   "legal": true,
+   "reason": null,
+   "source": "#טבלה(עמודות: (1fr, 1fr),\n  תא[אחד],מקביל(\"\", פריסה: \"עמודים\", עיגון: \"עוגנים\"), תא[שתים],\n)"
+  },
+  {
+   "ctx": "table-between-cells",
+   "lang": "he",
    "cmd": "חסר",
    "en": "blank",
    "legal": true,
@@ -22806,6 +23067,15 @@
    "legal": true,
    "reason": null,
    "source": "#טבלה(עמודות: (1fr, 1fr),\n  תא[אחד],סמן(\"\"), תא[שתים],\n)"
+  },
+  {
+   "ctx": "table-between-cells",
+   "lang": "he",
+   "cmd": "עוגן",
+   "en": "chunk_anchor",
+   "legal": true,
+   "reason": null,
+   "source": "#טבלה(עמודות: (1fr, 1fr),\n  תא[אחד],עוגן(\"\"), תא[שתים],\n)"
   },
   {
    "ctx": "table-between-cells",
@@ -23755,6 +24025,15 @@
   {
    "ctx": "table-between-cells",
    "lang": "en",
+   "cmd": "מקביל",
+   "en": "parallel",
+   "legal": true,
+   "reason": null,
+   "source": "#mktable(columns: (1fr, 1fr),\n  cell[one],parallel(\"\", layout: \"עמודים\", anchoring: \"עוגנים\"), cell[two],\n)"
+  },
+  {
+   "ctx": "table-between-cells",
+   "lang": "en",
    "cmd": "חסר",
    "en": "blank",
    "legal": true,
@@ -24327,6 +24606,15 @@
    "legal": true,
    "reason": null,
    "source": "#mktable(columns: (1fr, 1fr),\n  cell[one],anchor(\"\"), cell[two],\n)"
+  },
+  {
+   "ctx": "table-between-cells",
+   "lang": "en",
+   "cmd": "עוגן",
+   "en": "chunk_anchor",
+   "legal": true,
+   "reason": null,
+   "source": "#mktable(columns: (1fr, 1fr),\n  cell[one],chunk_anchor(\"\"), cell[two],\n)"
   },
   {
    "ctx": "table-between-cells",
@@ -25276,6 +25564,15 @@
   {
    "ctx": "nested-deep",
    "lang": "he",
+   "cmd": "מקביל",
+   "en": "parallel",
+   "legal": true,
+   "reason": null,
+   "source": "#רשימה(\n  פריט[ראשון #הערה[בהערה #מקביל(\"\", פריסה: \"עמודים\", עיגון: \"עוגנים\")כאן] סוף],\n)"
+  },
+  {
+   "ctx": "nested-deep",
+   "lang": "he",
    "cmd": "חסר",
    "en": "blank",
    "legal": true,
@@ -25848,6 +26145,15 @@
    "legal": true,
    "reason": null,
    "source": "#רשימה(\n  פריט[ראשון #הערה[בהערה #סמן(\"\")כאן] סוף],\n)"
+  },
+  {
+   "ctx": "nested-deep",
+   "lang": "he",
+   "cmd": "עוגן",
+   "en": "chunk_anchor",
+   "legal": true,
+   "reason": null,
+   "source": "#רשימה(\n  פריט[ראשון #הערה[בהערה #עוגן(\"\")כאן] סוף],\n)"
   },
   {
    "ctx": "nested-deep",
@@ -26797,6 +27103,15 @@
   {
    "ctx": "nested-deep",
    "lang": "en",
+   "cmd": "מקביל",
+   "en": "parallel",
+   "legal": true,
+   "reason": null,
+   "source": "#bullets(\n  item[first #fnote[in a note #parallel(\"\", layout: \"עמודים\", anchoring: \"עוגנים\")here] end],\n)"
+  },
+  {
+   "ctx": "nested-deep",
+   "lang": "en",
    "cmd": "חסר",
    "en": "blank",
    "legal": true,
@@ -27369,6 +27684,15 @@
    "legal": true,
    "reason": null,
    "source": "#bullets(\n  item[first #fnote[in a note #anchor(\"\")here] end],\n)"
+  },
+  {
+   "ctx": "nested-deep",
+   "lang": "en",
+   "cmd": "עוגן",
+   "en": "chunk_anchor",
+   "legal": true,
+   "reason": null,
+   "source": "#bullets(\n  item[first #fnote[in a note #chunk_anchor(\"\")here] end],\n)"
   },
   {
    "ctx": "nested-deep",
@@ -28318,6 +28642,15 @@
   {
    "ctx": "deep-heading-body",
    "lang": "he",
+   "cmd": "מקביל",
+   "en": "parallel",
+   "legal": true,
+   "reason": null,
+   "source": "#כותרת4[פרק #מקביל(\"\", פריסה: \"עמודים\", עיגון: \"עוגנים\")רביעי]\n\nגוף."
+  },
+  {
+   "ctx": "deep-heading-body",
+   "lang": "he",
    "cmd": "חסר",
    "en": "blank",
    "legal": true,
@@ -28890,6 +29223,15 @@
    "legal": true,
    "reason": null,
    "source": "#כותרת4[פרק #סמן(\"\")רביעי]\n\nגוף."
+  },
+  {
+   "ctx": "deep-heading-body",
+   "lang": "he",
+   "cmd": "עוגן",
+   "en": "chunk_anchor",
+   "legal": true,
+   "reason": null,
+   "source": "#כותרת4[פרק #עוגן(\"\")רביעי]\n\nגוף."
   },
   {
    "ctx": "deep-heading-body",
@@ -29839,6 +30181,15 @@
   {
    "ctx": "deep-heading-body",
    "lang": "en",
+   "cmd": "מקביל",
+   "en": "parallel",
+   "legal": true,
+   "reason": null,
+   "source": "#h4[Section #parallel(\"\", layout: \"עמודים\", anchoring: \"עוגנים\")Four]\n\nBody."
+  },
+  {
+   "ctx": "deep-heading-body",
+   "lang": "en",
    "cmd": "חסר",
    "en": "blank",
    "legal": true,
@@ -30411,6 +30762,15 @@
    "legal": true,
    "reason": null,
    "source": "#h4[Section #anchor(\"\")Four]\n\nBody."
+  },
+  {
+   "ctx": "deep-heading-body",
+   "lang": "en",
+   "cmd": "עוגן",
+   "en": "chunk_anchor",
+   "legal": true,
+   "reason": null,
+   "source": "#h4[Section #chunk_anchor(\"\")Four]\n\nBody."
   },
   {
    "ctx": "deep-heading-body",
@@ -31360,6 +31720,15 @@
   {
    "ctx": "siman-body",
    "lang": "he",
+   "cmd": "מקביל",
+   "en": "parallel",
+   "legal": true,
+   "reason": null,
+   "source": "#סימן[א׳][דיני #מקביל(\"\", פריסה: \"עמודים\", עיגון: \"עוגנים\")תפילה]"
+  },
+  {
+   "ctx": "siman-body",
+   "lang": "he",
    "cmd": "חסר",
    "en": "blank",
    "legal": true,
@@ -31932,6 +32301,15 @@
    "legal": true,
    "reason": null,
    "source": "#סימן[א׳][דיני #סמן(\"\")תפילה]"
+  },
+  {
+   "ctx": "siman-body",
+   "lang": "he",
+   "cmd": "עוגן",
+   "en": "chunk_anchor",
+   "legal": true,
+   "reason": null,
+   "source": "#סימן[א׳][דיני #עוגן(\"\")תפילה]"
   },
   {
    "ctx": "siman-body",
@@ -32881,6 +33259,15 @@
   {
    "ctx": "siman-body",
    "lang": "en",
+   "cmd": "מקביל",
+   "en": "parallel",
+   "legal": true,
+   "reason": null,
+   "source": "#siman[1][The laws of #parallel(\"\", layout: \"עמודים\", anchoring: \"עוגנים\")prayer]"
+  },
+  {
+   "ctx": "siman-body",
+   "lang": "en",
    "cmd": "חסר",
    "en": "blank",
    "legal": true,
@@ -33453,6 +33840,15 @@
    "legal": true,
    "reason": null,
    "source": "#siman[1][The laws of #anchor(\"\")prayer]"
+  },
+  {
+   "ctx": "siman-body",
+   "lang": "en",
+   "cmd": "עוגן",
+   "en": "chunk_anchor",
+   "legal": true,
+   "reason": null,
+   "source": "#siman[1][The laws of #chunk_anchor(\"\")prayer]"
   },
   {
    "ctx": "siman-body",
@@ -34402,6 +34798,15 @@
   {
    "ctx": "title-body",
    "lang": "he",
+   "cmd": "מקביל",
+   "en": "parallel",
+   "legal": true,
+   "reason": null,
+   "source": "#שער[כותרת #מקביל(\"\", פריסה: \"עמודים\", עיגון: \"עוגנים\")ראשית]\n\nגוף."
+  },
+  {
+   "ctx": "title-body",
+   "lang": "he",
    "cmd": "חסר",
    "en": "blank",
    "legal": true,
@@ -34974,6 +35379,15 @@
    "legal": true,
    "reason": null,
    "source": "#שער[כותרת #סמן(\"\")ראשית]\n\nגוף."
+  },
+  {
+   "ctx": "title-body",
+   "lang": "he",
+   "cmd": "עוגן",
+   "en": "chunk_anchor",
+   "legal": true,
+   "reason": null,
+   "source": "#שער[כותרת #עוגן(\"\")ראשית]\n\nגוף."
   },
   {
    "ctx": "title-body",
@@ -35923,6 +36337,15 @@
   {
    "ctx": "title-body",
    "lang": "en",
+   "cmd": "מקביל",
+   "en": "parallel",
+   "legal": true,
+   "reason": null,
+   "source": "#title[The #parallel(\"\", layout: \"עמודים\", anchoring: \"עוגנים\")Title]\n\nBody."
+  },
+  {
+   "ctx": "title-body",
+   "lang": "en",
    "cmd": "חסר",
    "en": "blank",
    "legal": true,
@@ -36495,6 +36918,15 @@
    "legal": true,
    "reason": null,
    "source": "#title[The #anchor(\"\")Title]\n\nBody."
+  },
+  {
+   "ctx": "title-body",
+   "lang": "en",
+   "cmd": "עוגן",
+   "en": "chunk_anchor",
+   "legal": true,
+   "reason": null,
+   "source": "#title[The #chunk_anchor(\"\")Title]\n\nBody."
   },
   {
    "ctx": "title-body",
@@ -37444,6 +37876,15 @@
   {
    "ctx": "note-heading-body",
    "lang": "he",
+   "cmd": "מקביל",
+   "en": "parallel",
+   "legal": true,
+   "reason": null,
+   "source": "#הערה[#כותרת_בהערה[ראשי#מקביל(\"\", פריסה: \"עמודים\", עיגון: \"עוגנים\")ת] גוף ההערה]"
+  },
+  {
+   "ctx": "note-heading-body",
+   "lang": "he",
    "cmd": "חסר",
    "en": "blank",
    "legal": true,
@@ -38016,6 +38457,15 @@
    "legal": true,
    "reason": null,
    "source": "#הערה[#כותרת_בהערה[ראשי#סמן(\"\")ת] גוף ההערה]"
+  },
+  {
+   "ctx": "note-heading-body",
+   "lang": "he",
+   "cmd": "עוגן",
+   "en": "chunk_anchor",
+   "legal": true,
+   "reason": null,
+   "source": "#הערה[#כותרת_בהערה[ראשי#עוגן(\"\")ת] גוף ההערה]"
   },
   {
    "ctx": "note-heading-body",
@@ -38965,6 +39415,15 @@
   {
    "ctx": "note-heading-body",
    "lang": "en",
+   "cmd": "מקביל",
+   "en": "parallel",
+   "legal": true,
+   "reason": null,
+   "source": "#fnote[#note_heading[Head#parallel(\"\", layout: \"עמודים\", anchoring: \"עוגנים\")ing] the note body]"
+  },
+  {
+   "ctx": "note-heading-body",
+   "lang": "en",
    "cmd": "חסר",
    "en": "blank",
    "legal": true,
@@ -39537,6 +39996,15 @@
    "legal": true,
    "reason": null,
    "source": "#fnote[#note_heading[Head#anchor(\"\")ing] the note body]"
+  },
+  {
+   "ctx": "note-heading-body",
+   "lang": "en",
+   "cmd": "עוגן",
+   "en": "chunk_anchor",
+   "legal": true,
+   "reason": null,
+   "source": "#fnote[#note_heading[Head#chunk_anchor(\"\")ing] the note body]"
   },
   {
    "ctx": "note-heading-body",

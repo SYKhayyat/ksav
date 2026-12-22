@@ -35,7 +35,13 @@ export function referenced(body: string): string[] {
   const out: string[] = [];
   for (const line of body.split("\n")) {
     const m = /^\s*#(?:כלול|include_part)\(\s*(?:"([^"]*)"|'([^']*)')\s*\)\s*$/u.exec(line);
-    const name = (m?.[1] ?? m?.[2])?.trim();
+    let name = (m?.[1] ?? m?.[2])?.trim();
+    // A parallel text names its other side the same way, and its body has to
+    // travel on the request too (#277).
+    if (!name) {
+      const p = /^\s*#(?:מקביל|parallel)\(\s*(?:"([^"]*)"|'([^']*)')(?:\s*,[^)]*)?\)\s*$/u.exec(line);
+      name = (p?.[1] ?? p?.[2])?.trim();
+    }
     if (name && !out.includes(name)) out.push(name);
   }
   return out;

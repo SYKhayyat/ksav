@@ -341,8 +341,13 @@ service, so a typo here is an error at the call rather than a 404 nobody reads."
               (json-parse-string (decode-coding-string body 'utf-8)
                                  :object-type 'alist
                                  :array-type 'list
+                                 ;; False is its own value here: a document's
+                                 ;; `two_sided: false' and an absent field both
+                                 ;; read as nil otherwise, and re-encoding the
+                                 ;; first wrote null.  `ksav--for-json-encode'
+                                 ;; maps this back to `json-false'.
                                  :null-object nil
-                                 :false-object nil)))
+                                 :false-object :false)))
         (kill-buffer)))))
 
 (defun ksav-ask (service payload)
@@ -476,7 +481,7 @@ reached only when there really is nothing else."
      ;; changed, so it is corrected rather than deleted: absent `ok' is still not
      ;; a refusal, for services that have no diagnostics to offer and for an
      ;; engine older than this package.
-     ((and ok (null (cdr ok)) (null (alist-get 'diagnostics answer)))
+     ((and ok (memq (cdr ok) '(nil :false)) (null (alist-get 'diagnostics answer)))
       "the engine refused and said nothing about why")
      (t nil))))
 
@@ -505,12 +510,11 @@ The engine counts a diagnostic's line in the body it was handed, and says so:
   "VALUE, respelt for `json-encode'.
 
 Two JSON libraries meet here and they do not spell the same things the same
-way.  The container is read with `json-parse-string', which writes false as
-`:false' and null as `:null'; the request goes out through `json-encode', which
-reads `json-false' and `json-null' — `:json-false' and nil.  Hand it `:false'
-and it encodes the **keyword**, so `\"two_sided\": false' arrives at the engine
-as a string, `as_bool' declines it, and the document is laid out single-sided
-with nothing said anywhere.
+way.  `ksav-call' reads JSON with `:false-object :false'; the request goes out
+through `json-encode', which reads `json-false' and `json-null' — `:json-false'
+and nil.  Hand it `:false' and it encodes the **keyword**, so
+`\"two_sided\": false' arrives at the engine as a string, `as_bool' declines it,
+and the document is laid out single-sided with nothing said anywhere.
 
 Which is the bug this whole file is being changed for, one library boundary
 further in, and it would have been just as quiet."

@@ -124,7 +124,7 @@ it at one you are already running — a desktop Ksav, or another Emacs — with
 
 ### Every service, and where it is
 
-The engine answers twenty-one services and this package reaches all twenty-one. That
+The engine answers twenty-two services and this package reaches all twenty-two. That
 is a claim `ksav/app/test/emacs.test.mjs` holds, with an exemption list that is
 **empty** — because the version before this one reached three of them, and a
 client that quietly cannot do thirteen of the things the product does cannot
@@ -144,6 +144,7 @@ the first as the second, every time.
 | `spell` | `C-c C-s` |
 | `suggest` | `C-c C-w` |
 | `scan` | `M-x ksav-scan` |
+| `docfile` | opening and saving a wrapped `.ksav` |
 | `notes` | `M-x ksav-notes` — every note in the buffer, nested under its parent, each a button to it |
 | `commands` | `C-c C-i` |
 | `templates` | `C-c C-n` |
@@ -175,9 +176,10 @@ Set `ksav-executable` if you have an engine somewhere unusual, and
 
 ## What this is
 
-A **client**. Nothing here parses Ksav markup, decides what a command means, or
-renders anything: every one of those questions is answered by the engine over
-HTTP, by the same services the desktop application and the browser build ask.
+A **client**. Nothing here parses Ksav markup beyond a font-lock regex, decides
+what a command means, or renders anything: every one of those questions is
+answered by the engine over HTTP, by the same services the desktop application
+and the browser build ask.
 
 That is not modesty about the elisp. It is the one arrangement in which an
 Emacs user gets *Ksav* — the real Typst compilation, the note apparatus, the

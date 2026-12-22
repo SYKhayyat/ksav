@@ -657,11 +657,13 @@ you edit the sefer and not its container. The container travels through whole �
 including any field a later version of the format adds — because a writer must
 not be able to strip a document by opening and saving it in Emacs.
 
-It is a client: no elisp here decides what a command means or renders anything.
-It does read some things for itself — the `.ksav` wrapper (so a file opens as its
-text), a regex pass for font-lock, and the names a document's `#let` lines bind.
-Asking the engine for everything else is the only arrangement in which an
-Emacs user gets *Ksav* rather than a mode that approximates it and drifts, and
+It is a client: no elisp here decides what a command means, parses the `.ksav`
+container, or renders anything. The wrapper, the names a document's `#let` lines
+bind, and every other question go to the engine through the same services the
+desktop application and the browser build ask; the one thing it reads for itself
+is a regex pass for font-lock. Asking the engine for everything else is the only
+arrangement in which an Emacs user gets *Ksav* rather than a mode that
+approximates it and drifts, and
 it is why the service table there is generated from the same registry the other
 four builds are generated from.
 
@@ -1190,6 +1192,7 @@ registry**, `engine/src/services.rs`, and none of them keeps a list of its own:
 | `spell` | `POST /spell` | `{text, user_words, suggest}` → `{misspellings[], lexicon_sizes}` |
 | `suggest` | `POST /suggest` | `{word, user_words}` → `{suggestions[]}` |
 | `scan` | `POST /scan` | `{text}` → `{version, text_length, delims[], comments[]}` with JavaScript UTF-16 offsets |
+| `docfile` | `POST /docfile` | `{op: "read", text}` → `{wrapped, body, raw?, customCommands?, config?, assets?, preambleNames?, preambleLines?}`; `{op: "write", original, body}` → `{text}`. The engine's reader and writer for the `.ksav` container, so a client does not keep a copy of the format |
 | `notes` | `POST /notes` | `{doc, text?, rules?, edit?: {from, to, insert}, close?}` → `{length, notes[], reparsed?}`: the notes in a document the engine keeps open, edit by edit, read off Typst's syntax tree, with JavaScript UTF-16 offsets; without `rules` it reads by the app's own (#238) |
 | `commands` | `GET /commands` | the command registry (JSON) |
 | `templates` | `GET /templates` | the template registry (JSON, includes each body) |

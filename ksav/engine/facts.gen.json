@@ -3079,6 +3079,13 @@
       "reach": "all"
     },
     {
+      "name": "docfile",
+      "method": "post",
+      "path": "/docfile",
+      "cost": "quick",
+      "reach": "all"
+    },
+    {
       "name": "notes",
       "method": "post",
       "path": "/notes",

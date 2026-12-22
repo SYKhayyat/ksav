@@ -371,21 +371,128 @@ fn view(text: &str) -> serde_json::Value {
     Value::Object(out)
 }
 
-/// Put `body` back inside the wrapper `original` was, keeping every field this
-/// build does not know about.
-fn write_back(original: &str, body: &str) -> Result<String, String> {
-    use serde_json::Value;
+/// A JSON value that remembers the order of an object's keys.
+///
+/// `serde_json::Value`'s object is a `BTreeMap` unless the crate is built with
+/// `preserve_order`, and that feature is workspace-wide: turning it on swaps
+/// the map under every `json!` reply this engine sends and every generated
+/// file, when the only thing that has to keep its order is the `.ksav` a writer
+/// is saving. So the order is carried here instead — read by the same
+/// `serde_json` parser, written out in the order it was read, at every depth,
+/// because `config` and each `assets` entry are objects too.
+#[derive(Clone)]
+enum OrderedValue {
+    Object(Vec<(String, OrderedValue)>),
+    Array(Vec<OrderedValue>),
+    Scalar(serde_json::Value),
+}
 
+impl<'de> serde::Deserialize<'de> for OrderedValue {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        use serde::de::{MapAccess, SeqAccess, Visitor};
+
+        struct V;
+        impl<'de> Visitor<'de> for V {
+            type Value = OrderedValue;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("any JSON value")
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<OrderedValue, A::Error> {
+                let mut entries = Vec::new();
+                while let Some((key, value)) = map.next_entry::<String, OrderedValue>()? {
+                    entries.push((key, value));
+                }
+                Ok(OrderedValue::Object(entries))
+            }
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<OrderedValue, A::Error> {
+                let mut items = Vec::new();
+                while let Some(value) = seq.next_element::<OrderedValue>()? {
+                    items.push(value);
+                }
+                Ok(OrderedValue::Array(items))
+            }
+            fn visit_bool<E>(self, v: bool) -> Result<OrderedValue, E> {
+                Ok(OrderedValue::Scalar(v.into()))
+            }
+            fn visit_i64<E>(self, v: i64) -> Result<OrderedValue, E> {
+                Ok(OrderedValue::Scalar(v.into()))
+            }
+            fn visit_u64<E>(self, v: u64) -> Result<OrderedValue, E> {
+                Ok(OrderedValue::Scalar(v.into()))
+            }
+            fn visit_f64<E>(self, v: f64) -> Result<OrderedValue, E> {
+                Ok(OrderedValue::Scalar(v.into()))
+            }
+            fn visit_str<E>(self, v: &str) -> Result<OrderedValue, E> {
+                Ok(OrderedValue::Scalar(v.into()))
+            }
+            fn visit_string<E>(self, v: String) -> Result<OrderedValue, E> {
+                Ok(OrderedValue::Scalar(v.into()))
+            }
+            fn visit_unit<E>(self) -> Result<OrderedValue, E> {
+                Ok(OrderedValue::Scalar(serde_json::Value::Null))
+            }
+            fn visit_none<E>(self) -> Result<OrderedValue, E> {
+                Ok(OrderedValue::Scalar(serde_json::Value::Null))
+            }
+        }
+        d.deserialize_any(V)
+    }
+}
+
+impl serde::Serialize for OrderedValue {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::{SerializeMap, SerializeSeq};
+        match self {
+            OrderedValue::Object(entries) => {
+                let mut map = s.serialize_map(Some(entries.len()))?;
+                for (key, value) in entries {
+                    map.serialize_entry(key, value)?;
+                }
+                map.end()
+            }
+            OrderedValue::Array(items) => {
+                let mut seq = s.serialize_seq(Some(items.len()))?;
+                for value in items {
+                    seq.serialize_element(value)?;
+                }
+                seq.end()
+            }
+            OrderedValue::Scalar(value) => value.serialize(s),
+        }
+    }
+}
+
+/// Put `body` back inside the wrapper `original` was, keeping every field this
+/// build does not know about and the order the file had them in.
+///
+/// The order is not decoration: `serializeDoc` writes the keys in one fixed
+/// order, the file is meant to stay diffable, and re-serialising through a
+/// sorted map made a one-line edit in the editor look like a rewrite of every
+/// key in the file.
+fn write_back(original: &str, body: &str) -> Result<String, String> {
     let clean = original.strip_prefix('\u{feff}').unwrap_or(original);
-    let mut v: Value =
+    let mut v: OrderedValue =
         serde_json::from_str(clean).map_err(|e| format!("the wrapper is not JSON: {e}"))?;
-    let Some(obj) = v.as_object_mut() else {
+    let OrderedValue::Object(entries) = &mut v else {
         return Err("the wrapper is not a JSON object".into());
     };
-    if obj.get("format").and_then(Value::as_str) != Some(FILE_MAGIC) {
+    let format_field = entries.iter().rev().find(|(key, _)| key == "format");
+    if !matches!(format_field, Some((_, OrderedValue::Scalar(serde_json::Value::String(s)))) if s == FILE_MAGIC)
+    {
         return Err("the wrapper does not carry the ksav-document format".into());
     }
-    obj.insert("body".into(), Value::String(body.to_string()));
+    let new_body = OrderedValue::Scalar(serde_json::Value::String(body.to_string()));
+    let mut replaced = false;
+    for (key, slot) in entries.iter_mut() {
+        if key == "body" {
+            *slot = new_body.clone();
+            replaced = true;
+        }
+    }
+    if !replaced {
+        entries.push(("body".into(), new_body));
+    }
     serde_json::to_string(&v).map_err(|e| e.to_string())
 }
 
@@ -766,5 +873,27 @@ mod service_tests {
         assert_eq!(written["somethingNew"], serde_json::json!({"a": [1, 2]}));
         assert_eq!(written["config"]["two_sided"], false);
         assert_eq!(written["config"]["keywords"], serde_json::json!([]));
+    }
+
+    /// Saving a document must not shuffle the keys of the file it came from.
+    ///
+    /// `serializeDoc` writes `format, version, title, body, assets,
+    /// customCommands, config` in that order, and `write_back` used to
+    /// re-serialise through `serde_json::Value`, whose map is sorted: a
+    /// one-line edit in Emacs rewrote the key order of the file, at the top
+    /// level and inside `config` and each asset entry.
+    #[test]
+    fn writing_a_body_keeps_the_files_key_order() {
+        let original = r##"{"format":"ksav-document","version":1,"title":"kuntres","body":"old","assets":[{"name":"logo.png","data":"aGk=","kind":"image"}],"customCommands":"#let a(x) = x","config":{"size_pt":13.5,"two_sided":false,"keywords":[]},"zebra":0,"alpha":1}"##;
+        let reply = request(
+            &serde_json::json!({ "op": "write", "original": original, "body": "new\n" })
+                .to_string(),
+        );
+        let answer: serde_json::Value =
+            serde_json::from_str(&reply.json()).expect("the service answers JSON");
+        assert_eq!(answer["ok"], true, "{answer}");
+        let text = answer["text"].as_str().expect("text");
+        let expected = r##"{"format":"ksav-document","version":1,"title":"kuntres","body":"new\n","assets":[{"name":"logo.png","data":"aGk=","kind":"image"}],"customCommands":"#let a(x) = x","config":{"size_pt":13.5,"two_sided":false,"keywords":[]},"zebra":0,"alpha":1}"##;
+        assert_eq!(text, expected);
     }
 }

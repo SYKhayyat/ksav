@@ -151,6 +151,14 @@ export async function run() {
     await page.waitForFunction(() => document.querySelector('[data-pane="p2"] .notes-box-caret')?.textContent?.startsWith("ראשונה"), null, { timeout: 3000 }).catch(() => {});
     check("a body caret in text lights the last note before it on its line", (await read()).lit, "ראשונה עם מודגש בתוכה.");
 
+    // #350: F6 reaches the notes box from the keyboard, and Shift-F6 comes back.
+    const boxed = () => page.evaluate(() => document.activeElement?.closest("[data-pane]")?.dataset.pane ?? "");
+    await page.evaluate((viewSrc) => new Function("id", `return (${viewSrc})(id)`)("p1").focus(), VIEW.toString());
+    await page.keyboard.press("F6");
+    check("F6 moves the keyboard to the notes box", await boxed(), "p2");
+    await page.keyboard.press("Shift+F6");
+    check("…and Shift-F6 brings it back to the body", await boxed(), "p1");
+
     check("no page errors on the way", errors, []);
   } finally {
     await close();

@@ -341,10 +341,13 @@ export async function run() {
       heard();
       check("its own move books no follow in the source", frames.length, 0);
       check("…and the pane records where it now is", pane.scrollTop, 1230);
-      // The control: the listener is live, and a hand does lead.
+      // The control: the listener is live, and a hand on the follower records
+      // where the preview is — but it does not drag the source it points at,
+      // because following is one-way (#460).
       h.scrollTop = 1500;
       heard();
-      check("a hand on the same preview still leads", frames.length, 1);
+      check("a hand on the preview is heard", pane.scrollTop, 1500);
+      check("…and does not book a follow back into the box it follows", frames.length, 0);
     } finally {
       for (const frame of frames) frame();
       panestate.setPaneTree(was.tree);

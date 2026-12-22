@@ -197,10 +197,11 @@ try {
   record("the derived layout has a body and a notes box", derived && box && body, win.panes.map((p) => p.head).join(" | "));
   if (!(derived && box && body)) throw new Error("no derived layout: the rest has nothing to read");
 
-  // #349: one pane follows the other; neither may say the link is missing.
-  const leads = win.panes.filter((p) => /נגלל עם|scrolls with/i.test(p.head));
+  // #349, #460: the notes box names the one box it points at, and no pane
+  // says the link is missing while another follows it.
+  const leads = win.panes.filter((p) => /עוקב אחרי חלון|follows box/i.test(p.head));
   const denies = win.panes.filter((p) => /לא מקושר|not linked/i.test(p.head));
-  record("no pane says 'not linked' while another follows it (#349)", !(leads.length && denies.length), win.panes.map((p) => p.head).join(" | "));
+  record("the box that follows names the one box it points at (#349, #460)", leads.length >= 1 && !(leads.length && denies.length), win.panes.map((p) => p.head).join(" | "));
 
   // #343: every caption is one size, and a note in a heading is not a heading.
   const captions = await page.evaluate(

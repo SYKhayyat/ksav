@@ -461,8 +461,9 @@ export function paneNarrow(id: string): Span | null {
  */
 export function previewWindowOf(pane: panes.Leaf): { win: LineWindow; title: string } | null {
   if (panes.drawn(pane) !== "preview") return null;
-  // The source this preview scrolls with — its leader, or one following it.
-  const beside = panes.partners(paneTree, pane.id).find((p) => panes.drawn(p) === "source");
+  // The source this preview follows — the box it points at, or one up its
+  // chain when it points through another box (#460).
+  const beside = panes.leaders(paneTree, pane.id).find((p) => panes.drawn(p) === "source");
   if (!beside) return null;
   const v = paneViews.get(beside.id);
   const span = v ? narrowedTo(v.state) : null;

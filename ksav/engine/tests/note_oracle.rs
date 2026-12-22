@@ -35,16 +35,9 @@ fn the_engines_rules_are_the_apps() {
     );
 }
 
-/// The engine's rows, without `text`: the fixture leaves it out, since it is
-/// the document between two offsets the rows already carry.
+/// The engine's rows.
 fn rows(doc: &Doc) -> Vec<Value> {
-    let mut notes = doc.answer(None)["notes"].as_array().expect("notes").clone();
-    for n in &mut notes {
-        n.as_object_mut()
-            .expect("a row is an object")
-            .remove("text");
-    }
-    notes
+    doc.answer(None)["notes"].as_array().expect("notes").clone()
 }
 
 fn utf16_len(s: &str) -> usize {

@@ -128,7 +128,8 @@ impl Doc {
         self.source.lines().byte_to_utf16(byte).unwrap_or(0)
     }
 
-    /// The service's answer: every note, in UTF-16.
+    /// The service's answer: every note, in UTF-16. A note's prose is not sent:
+    /// it is the caller's own text between `bodyFrom` and `bodyTo` (#325).
     pub fn answer(&self, reparsed: Option<Range<usize>>) -> Value {
         let text = self.source.text();
         let rows: Vec<Value> = self
@@ -142,7 +143,6 @@ impl Doc {
                     "bodyTo": self.utf16(n.body_to),
                     "hasBody": n.has_body,
                     "command": n.command,
-                    "text": &text[n.body_from..n.body_to],
                     "depth": n.depth,
                     "series": n.series,
                     "deferred": n.deferred.map(|d| {

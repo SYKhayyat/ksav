@@ -39,9 +39,13 @@ export interface NoteMirror {
   settled(): Promise<void>;
 }
 
-/** The engine's rows as `NoteSpan`s: the same fields, copied so nothing is shared. */
-export function spansOf(rows: readonly NoteRowWire[]): NoteSpan[] {
-  return rows.map((r) => ({ ...r, deferred: r.deferred && { ...r.deferred } }));
+/** The engine's rows over `text` as `NoteSpan`s, copied so nothing is shared. */
+export function spansOf(rows: readonly NoteRowWire[], text: string): NoteSpan[] {
+  return rows.map((r) => ({
+    ...r,
+    text: text.slice(r.bodyFrom, r.bodyTo),
+    deferred: r.deferred && { ...r.deferred },
+  }));
 }
 
 /**
@@ -132,7 +136,7 @@ export function mirrorNotes(
       lost = true;
       return;
     }
-    installIndex(text, spansOf(answer.notes));
+    installIndex(text, spansOf(answer.notes, text));
   };
 
   const open = (doc: Doc) => {

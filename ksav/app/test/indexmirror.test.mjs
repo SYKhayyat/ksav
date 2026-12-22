@@ -40,11 +40,11 @@ function fakeEngine({ failOn = () => false, lie = () => false } = {}) {
 const row = (text) => ({
   markerFrom: 0,
   markerTo: 1,
-  bodyFrom: 1,
-  bodyTo: 1,
+  // No `text`: the answer carries offsets, and the mirror slices (#325).
+  bodyFrom: 0,
+  bodyTo: text.length,
   hasBody: false,
   command: "הערה",
-  text,
   depth: 0,
   series: "",
   deferred: null,
@@ -263,8 +263,10 @@ export async function run() {
     const wire = [
       { ...row("t"), deferred: { name: "n", defFrom: 1, defTo: 2 } },
     ];
-    const spans = spansOf(wire);
-    check("rows become spans field for field", spans, wire);
+    const spans = spansOf(wire, "t and more");
+    check("rows become spans, their prose cut from the text", spans, [
+      { ...wire[0], text: "t" },
+    ]);
     ok(
       "sharing nothing with the wire",
       spans[0] !== wire[0] && spans[0].deferred !== wire[0].deferred,
@@ -318,7 +320,7 @@ export async function run() {
         // Marked, so a test can tell the engine's rows from the walk's.
         return {
           length: text.length,
-          notes: walk(text).map((n) => ({ ...n, engine: true })),
+          notes: walk(text).map(({ text: _, ...n }) => ({ ...n, engine: true })),
         };
       },
     };

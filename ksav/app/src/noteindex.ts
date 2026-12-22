@@ -78,7 +78,8 @@ export interface NotesRequest {
   close?: boolean;
 }
 
-/** A note as the engine reports it: `NoteSpan`, field for field. */
+/** A note as the engine reports it: `NoteSpan` without `text`, which the
+ *  caller slices out of its own document. */
 export interface NoteRowWire {
   from: number;
   to: number;
@@ -86,7 +87,6 @@ export interface NoteRowWire {
   bodyTo: number;
   hasBody: boolean;
   command: string;
-  text: string;
   depth: number;
   series: string;
   deferred: { name: string; defFrom: number; defTo: number } | null;

@@ -67,3 +67,8 @@ ksav/engine/tools/.corpus-cache/
 /.scratch/
 
 /spike/
+
+# Claude Code permissions are per machine, and a tracked copy pre-approves them for everyone (#316).
+.claude/settings.local.json
+.preview-tmp/
+.freebuff/

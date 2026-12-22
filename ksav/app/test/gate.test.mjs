@@ -1604,4 +1604,56 @@ jobs:
       strays.length === 0,
     );
   }
+
+  // -------------------------------------- a tool in tools/ is run by something
+  //
+  // `tools/moved.mjs` verified pure moves during the main.ts split and stayed
+  // after the split ended: 387 lines that no gate check ran, no script named and
+  // no test imported. A tool nothing runs is either an instrument a reader is
+  // told to use somewhere, or it is dead and its place is the history that
+  // explains it. The sweep reads every place an instruction can live — the
+  // gate, package scripts, workflows, other tools and tests, and living pages —
+  // with comments stripped from code so a paragraph about a tool cannot keep it
+  // alive. `ISSUE-CLUSTERS.md` is out: it lists issues, deleted files included.
+  {
+    const tools = readdirSync(path.join(ROOT, "ksav/app/tools")).filter((f) => f.endsWith(".mjs"));
+    const jsCode = (rel) =>
+      codeLines(readFileSync(path.join(ROOT, rel), "utf8"), ["//", "/*", "*"])
+        .map(([, line]) => line)
+        .join("\n");
+    const readers = [
+      ["ksav/tools/gate.mjs", jsCode("ksav/tools/gate.mjs")],
+      ["ksav/app/package.json", readFileSync(path.join(ROOT, "ksav/app/package.json"), "utf8")],
+    ];
+    for (const wf of workflows()) {
+      readers.push([
+        wf,
+        codeLines(readFileSync(path.join(ROOT, wf), "utf8"), ["#"])
+          .map(([, line]) => line)
+          .join("\n"),
+      ]);
+    }
+    for (const dir of [".github/scripts", "ksav/app/tools", "ksav/app/test"]) {
+      for (const entry of readdirSync(path.join(ROOT, dir), { recursive: true })) {
+        const rel = `${dir}/${entry}`.replace(/\\/gu, "/");
+        if (!/\.(?:mjs|js)$/u.test(rel)) continue;
+        readers.push([rel, jsCode(rel)]);
+      }
+    }
+    for (const page of livingPages()) {
+      if (page === "ISSUE-CLUSTERS.md") continue;
+      readers.push([page, readFileSync(path.join(ROOT, page), "utf8")]);
+    }
+    const dead = tools.filter((tool) => {
+      const own = `ksav/app/tools/${tool}`;
+      return !readers.some(([rel, body]) => rel !== own && body.includes(tool));
+    });
+    ok(
+      "every tool in tools/ is run by something" +
+        (dead.length
+          ? `\n    nothing runs ${dead.join(", ")}; a tool no command, script, test or page names is dead`
+          : ""),
+      dead.length === 0,
+    );
+  }
 }

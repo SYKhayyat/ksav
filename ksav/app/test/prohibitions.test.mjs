@@ -35,6 +35,7 @@
 // the thing it is exempt for, that is a red suite too.
 
 import { check, ok } from "./harness.mjs";
+import { execFileSync, spawnSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { ROOT } from "../tools/paths.mjs";
@@ -1017,6 +1018,28 @@ function breaks(rule, body) {
 }
 
 export async function run() {
+  // The class: **local scratch and one machine's editor permissions, tracked as
+  // if they were source.** `.preview-tmp/`, `.freebuff/` and
+  // `.claude/settings.local.json` came in with a commit and stayed: the last is
+  // a local permission file whose 123 Bash allow rules would pre-approve those
+  // commands for anybody who opens the repo with Claude Code, and the first two
+  // are somebody's scratch output. They belong to the machine, never the tree.
+  {
+    const tracked = execFileSync("git", ["ls-files", "--cached"], { cwd: ROOT, encoding: "utf8" })
+      .split(/\r?\n/u)
+      .filter(Boolean);
+    const junk = tracked.filter((f) =>
+      /^(?:\.preview-tmp\/|\.freebuff\/|\.claude\/settings\.local\.json$)/u.test(f),
+    );
+    check("no local scratch output or editor permission file is tracked", junk, []);
+    const ignored = spawnSync("git", ["check-ignore", "-q", ".claude/settings.local.json"], { cwd: ROOT });
+    check(
+      "`.claude/settings.local.json` is git-ignored, so it stays on the machine that wrote it",
+      ignored.status,
+      0,
+    );
+  }
+
   const files = sources();
   ok("the sweep found the repository", files.length > 150, `${files.length} files`);
   // Every language, or a rule that only ever looks at TypeScript would pass by

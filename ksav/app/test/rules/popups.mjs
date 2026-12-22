@@ -124,6 +124,9 @@ const DOORS = {
           }
           const i = text.indexOf(needle);
           if (i < 0) continue;
+          // In a short window the line can be scrolled out of its own pane, and
+          // the point measured then belongs to whatever is drawn there instead.
+          line.scrollIntoView({ block: "center" });
           const pick = (pos) => {
             for (let k = nodes.length - 1; k >= 0; k--) {
               if (pos >= nodes[k].start) return { n: nodes[k].n, o: pos - nodes[k].start };

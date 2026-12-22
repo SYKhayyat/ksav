@@ -203,7 +203,8 @@
 \protected\def\ksavlook#1#2{\expandafter\gdef\csname ksavlook:#1\endcsname{#2}}
 \def\ksavknob#1{\csname ksavknob:#1\endcsname}
 \def\ksavempty{גודל=,סגנון=,משקל=,צבע=,קו_תחתון=,קו_חוצה=,סוגריים=,%
-  גוון=,קו=,מסגרת=,מסגרת_צבע=,מרווח=,רדיוס=,רוחב=,יישור=,כיתוב=}
+  גוון=,קו=,מסגרת=,מסגרת_צבע=,מרווח=,רדיוס=,רוחב=,יישור=,כיתוב=,%
+  מידה=,גובה=,עובי=}
 \protected\def\ksavlookset#1#2%
   {\normalexpanded{\getparameters[ksavknob:][\ksavempty]}%
    \ifcsname ksavlook:#1\endcsname
@@ -275,6 +276,8 @@
    \par}
 % \ksavblock{class}{overrides}{body}: a block command, drawn as _mk_draw
 % draws it.
+\protected\def\ksavmark#1#2#3%
+  {\begingroup\ksavlookset{#1}{#2}\ksavrender{#3}\endgroup}
 \protected\def\ksavblock#1#2#3%
   {\par\begingroup
    \ksavlookset{#1}{#2}%
@@ -310,6 +313,56 @@
 % A body takes the named arguments in one bracketed argument first, as the
 % writer emits them, then one brace group per positional argument.
 \protected\def\ksavcall#1{\csname ksav_cmd_#1\endcsname}
+% A document's own body: \ksavdefine{name}{spec}{body}, the same spelling
+% LaTeX uses. The spec names an optional argument with O{...} and one mandatory
+% argument per m, l (a list) or k (a key-value map). Lua reads the spec so braces
+% in an O default are skipped, and the body is defined with the arguments the
+% spec asks for.
+\protected\def\ksavspecresult#1#2{\gdef\ksavspecopt{#1}\gdef\ksavspecnum{#2}}
+\directlua{
+function ksav_spec(s)
+  local opt, num, depth = 0, 0, 0
+  for i = 1, #s do
+    local c = s:sub(i, i)
+    if c == "{" then depth = depth + 1
+    elseif c == "}" then if depth > 0 then depth = depth - 1 end
+    elseif depth == 0 then
+      if c == "O" then opt = 1
+      elseif c == "m" or c == "l" or c == "L" or c == "k" or c == "K" then num = num + 1
+      end
+    end
+  end
+  tex.sprint("\\ksavspecresult{" .. opt .. "}{" .. num .. "}")
+end
+}
+\def\ksavspecname{\ifcase\ksavspecnum zero\or one\or two\or three\or four\or five\or six\or seven\or eight\fi}
+\def\ksavmake#1#2{%
+  \ifnum\ksavspecopt=\plusone
+    \csname ksav_make_opt_\ksavspecname\endcsname{#1}{#2}%
+  \else
+    \csname ksav_make_plain_\ksavspecname\endcsname{#1}{#2}%
+  \fi}
+\def\ksav_make_plain_zero#1#2{\expandafter\gdef\csname ksav_cmd_#1\endcsname{#2}}
+\def\ksav_make_plain_one#1#2{\expandafter\gdef\csname ksav_cmd_#1\endcsname##1{#2}}
+\def\ksav_make_plain_two#1#2{\expandafter\gdef\csname ksav_cmd_#1\endcsname##1##2{#2}}
+\def\ksav_make_plain_three#1#2{\expandafter\gdef\csname ksav_cmd_#1\endcsname##1##2##3{#2}}
+\def\ksav_make_plain_four#1#2{\expandafter\gdef\csname ksav_cmd_#1\endcsname##1##2##3##4{#2}}
+\def\ksav_make_plain_five#1#2{\expandafter\gdef\csname ksav_cmd_#1\endcsname##1##2##3##4##5{#2}}
+\def\ksav_make_plain_six#1#2{\expandafter\gdef\csname ksav_cmd_#1\endcsname##1##2##3##4##5##6{#2}}
+\def\ksav_make_plain_seven#1#2{\expandafter\gdef\csname ksav_cmd_#1\endcsname##1##2##3##4##5##6##7{#2}}
+\def\ksav_make_plain_eight#1#2{\expandafter\gdef\csname ksav_cmd_#1\endcsname##1##2##3##4##5##6##7##8{#2}}
+\def\ksav_make_opt_zero#1#2{\expandafter\gdef\csname ksav_cmd_#1\endcsname[##1]{#2}}
+\def\ksav_make_opt_one#1#2{\expandafter\gdef\csname ksav_cmd_#1\endcsname[##1]##2{#2}}
+\def\ksav_make_opt_two#1#2{\expandafter\gdef\csname ksav_cmd_#1\endcsname[##1]##2##3{#2}}
+\def\ksav_make_opt_three#1#2{\expandafter\gdef\csname ksav_cmd_#1\endcsname[##1]##2##3##4{#2}}
+\def\ksav_make_opt_four#1#2{\expandafter\gdef\csname ksav_cmd_#1\endcsname[##1]##2##3##4##5{#2}}
+\def\ksav_make_opt_five#1#2{\expandafter\gdef\csname ksav_cmd_#1\endcsname[##1]##2##3##4##5##6{#2}}
+\def\ksav_make_opt_six#1#2{\expandafter\gdef\csname ksav_cmd_#1\endcsname[##1]##2##3##4##5##6##7{#2}}
+\def\ksav_make_opt_seven#1#2{\expandafter\gdef\csname ksav_cmd_#1\endcsname[##1]##2##3##4##5##6##7##8{#2}}
+\def\ksav_make_opt_eight#1#2{\expandafter\gdef\csname ksav_cmd_#1\endcsname[##1]##2##3##4##5##6##7##8##9{#2}}
+\protected\def\ksavdefine#1#2#3{%
+  \directlua{ksav_spec([[#2]])}%
+  \ksavmake{#1}{#3}}
 % \ksavdefine{שער}{O{}+m}
 \expandafter\gdef\csname ksav_cmd_שער\endcsname[#1]#2{\ksavblock{שער}{#1}{#2}}
 % \ksavdefine{ציטוט}{O{}+m}
@@ -326,6 +379,15 @@
 \expandafter\gdef\csname ksav_cmd_הצלחה\endcsname[#1]#2{\ksavblock{הצלחה}{#1}{#2}}
 % \ksavdefine{תיבה}{O{}+m}
 \expandafter\gdef\csname ksav_cmd_תיבה\endcsname[#1]#2{\ksavblock{תיבה}{#1}{#2}}
+% \ksavdefine{סעיף}{O{}m+m}
+\expandafter\gdef\csname ksav_cmd_סעיף\endcsname[#1]#2#3%
+  {\par\begingroup\ksavmark{סעיף}{#1}{#2.}\space #3\par\endgroup}
+% \ksavdefine{פסוק}{O{}m+m}
+\expandafter\gdef\csname ksav_cmd_פסוק\endcsname[#1]#2#3%
+  {\begingroup
+   \ksavmark{פסוק}{#1}{#3}\space
+   {\scratchdimen.82em\switchtobodyfont[\the\scratchdimen]\directcolor[h=5F5F5F](#2)}%
+   \endgroup}
 % \ksavdefine{מרכז}{+m}
 \expandafter\gdef\csname ksav_cmd_מרכז\endcsname#1{\par\begingroup\ksavflushcenter#1\par\endgroup}
 % \ksavdefine{שמאל}{+m}
@@ -342,13 +404,56 @@
   #1\par\endgroup}
 % \ksavdefine{מעבר_שורה}{}
 \expandafter\gdef\csname ksav_cmd_מעבר_שורה\endcsname{\crlf}
+% \ksavdefine{מעבר_פסקה}{}
+\expandafter\gdef\csname ksav_cmd_מעבר_פסקה\endcsname{\par}
+% \ksavdefine{מעבר_טור}{}
+\expandafter\gdef\csname ksav_cmd_מעבר_טור\endcsname{\par\page}
+% \ksavdefine{מרווח}{O{}}
+\expandafter\gdef\csname ksav_cmd_מרווח\endcsname[#1]{%
+  \par\begingroup
+  \getparameters[ksavcmd:][מידה=1em,#1]%
+  \vskip\csname ksavcmd:מידה\endcsname\relax
+  \endgroup}
+% \ksavdefine{רווח_אופקי}{O{}}
+\expandafter\gdef\csname ksav_cmd_רווח_אופקי\endcsname[#1]{%
+  \dontleavehmode\begingroup
+  \getparameters[ksavcmd:][מידה=1em,#1]%
+  \hskip\csname ksavcmd:מידה\endcsname\relax
+  \endgroup}
+% \ksavdefine{חסר}{O{}}
+\expandafter\gdef\csname ksav_cmd_חסר\endcsname[#1]{%
+  \begingroup
+  \getparameters[ksavcmd:][רוחב=3em,#1]%
+  \scratchwidth\csname ksavcmd:רוחב\endcsname\relax
+  \blackrule[width=\scratchwidth,height=.6bp,depth=.3ex]%
+  \endgroup}
 % \ksavdefine{נוסחה_בשורה}{m}
 \expandafter\gdef\csname ksav_cmd_נוסחה_בשורה\endcsname#1{#1}
 % \ksavdefine{נוסחה}{m}
 \expandafter\gdef\csname ksav_cmd_נוסחה\endcsname#1{\par\begingroup #1\par\endgroup}
-% \ksavdefine{קו_מפריד}{}
-\expandafter\gdef\csname ksav_cmd_קו_מפריד\endcsname{%
-  \par\noindent\blackrule[width=\hsize,height=0.5pt]\par}
+% \ksavdefine{קו_מפריד}{O{}}
+\expandafter\gdef\csname ksav_cmd_קו_מפריד\endcsname[#1]{%
+  \par\begingroup
+  \ksavlookset{קו_מפריד}{#1}%
+  \ksavifknob{רוחב}
+    {\scratchwidth\ksavknob{רוחב}\relax}
+    {\scratchwidth\hsize}%
+  \ksavifknob{עובי}
+    {\scratchdimen\ksavknob{עובי}\relax}
+    {\scratchdimen.5bp}%
+  \noindent\blackrule[width=\scratchwidth,height=\scratchdimen]\par
+  \endgroup}
+% \ksavdefine{ברך}{O{}+m+m}
+\expandafter\gdef\csname ksav_cmd_ברך\endcsname[#1]#2#3{%
+  \par\begingroup
+  \getparameters[ksavknee:][רוחב=.4\hsize,מרווח=8bp,גובה=,#1]%
+  \scratchwidth\csname ksavknee:רוחב\endcsname\relax
+  \scratchdistance\csname ksavknee:מרווח\endcsname\relax
+  \starthanging[location=left,distance=\the\scratchdistance]%
+    {\vbox{\hsize\scratchwidth\noindent #3}}%
+  \noindent #2\par
+  \stophanging
+  \endgroup}
 
 % The notes' own line spacing: the body's fixed `line=21pt` makes ConTeXt's
 % note splitter loop when a note holds a long list (#463).

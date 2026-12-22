@@ -261,6 +261,67 @@ fn builds(doc: &Document, assets: &Assets) -> Option<tex::Built> {
     }
 }
 
+/// Every body `ksav.sty` has a command for, `ksav-env.tex` has one for too:
+/// the same commands with the same spec (#280).
+#[test]
+fn every_latex_body_has_a_context_body() {
+    let latex = ksav_engine::model::latex::bodies();
+    let context = context::bodies();
+    for (name, b) in latex {
+        assert_eq!(
+            context.get(name),
+            Some(b),
+            "{name} has a LaTeX body {b:?} and no matching ConTeXt body"
+        );
+    }
+    assert_eq!(context.len(), latex.len(), "the two body lists differ");
+}
+
+/// A command the document defines (`#let`) prints in ConTeXt through the body
+/// given in a `#קונטקסט` block, moved into the setup before any call.
+#[test]
+fn a_documents_own_command_prints_through_its_context_body() {
+    let source = "#let שלי(גוף, צבע: \"אדום\") = text(fill: red)[#גוף]\n\n        #קונטקסט(`\\ksavdefine{שלי}{O{}+m}{[#2]}`)\n\n        פסקה #שלי[שלום] ועוד #שלי(צבע: \"כחול\")[עולם].\n";
+    let doc = read(source, Unprintable::Stop);
+    let tex = context::emit(&doc);
+    let (before, body) = tex.split_once("\\starttext").unwrap();
+    assert!(before.contains("\\ksavdefine{שלי}"), "{tex}");
+    assert!(!body.contains("\\ksavdefine"), "{body}");
+    assert!(!tex.contains("\\ksavrefused"), "{tex}");
+    assert!(body.contains("\\ksavcall{שלי}[צבע={כחול}]{עולם}"), "{body}");
+    builds(&doc, &Assets::default());
+}
+
+/// A list or map argument reaches a document's own ConTeXt body too (#276).
+#[test]
+fn a_list_and_a_map_argument_reach_a_context_body() {
+    let source = "#let שלי(פריטים, הגדרות) = [#פריטים]\n\n        #קונטקסט(`\\ksavdefine{שלי}{lk}{#1 (#2)}`)\n\n        פסקה #שלי((\"א\", \"ב\"), (שם: \"ערך\", שני: 2)).\n";
+    let doc = read(source, Unprintable::Stop);
+    let tex = context::emit(&doc);
+    assert!(!tex.contains("\\ksavrefused"), "{tex}");
+    assert!(
+        context::emit_body(&doc.body).contains("\\ksavcall{שלי}{{א}{ב}}{שם={ערך},שני={2}}"),
+        "{tex}"
+    );
+    builds(&doc, &Assets::default());
+}
+
+/// Every command body `ksav-env.tex` gives is callable and builds (#280).
+#[test]
+fn every_command_body_builds_with_context() {
+    let source = "#שער[שער] #תת_שער[תת שער] #מקור[מקור]\n\n\
+        #הערת_צד[הערה] #אזהרה[אזהרה] #הצלחה[הצלחה] #תיבה(מרווח: 4pt, רדיוס: 0pt)[תיבה]\n\n\
+        #ציטוט[ציטוט] #סעיף(\"א\")[סעיף] #פסוק(\"בראשית א, א\")[בראשית ברא]\n\n\
+        #מרכז[מרכז] #שמאל[שמאל] #משמאל_לימין[left to right] #גדול[גדול] #הזחה[הזחה]\n\n\
+        א#רווח_אופקי(מידה: 2em)ב #מרווח(מידה: 1cm) #חסר() #קו_מפריד #מעבר_פסקה ג #מעבר_טור ד\n\n\
+        #נוסחה_בשורה(\"x\") #נוסחה(\"y\")\n\n\
+        #ברך(רוחב: 40%)[טקסט ראשי ארוך כדי לעטוף][שכן]\n";
+    let doc = read(source, Unprintable::Stop);
+    let tex = context::emit(&doc);
+    assert!(!tex.contains("\\ksavrefused"), "{tex}");
+    builds(&doc, &Assets::default());
+}
+
 #[test]
 fn the_model_document_builds_with_context() {
     let source = std::fs::read_to_string(fixture("model-document.ksav")).unwrap();

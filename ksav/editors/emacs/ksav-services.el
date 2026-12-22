@@ -32,6 +32,7 @@
     ("suggest" "POST" "/suggest" nil)
     ("scan" "POST" "/scan" nil)
     ("docfile" "POST" "/docfile" nil)
+    ("words" "POST" "/words" nil)
     ("notes" "POST" "/notes" nil)
     ("commands" "GET" "/commands" nil)
     ("templates" "GET" "/templates" nil)

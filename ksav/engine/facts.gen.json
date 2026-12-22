@@ -3086,6 +3086,13 @@
       "reach": "all"
     },
     {
+      "name": "words",
+      "method": "post",
+      "path": "/words",
+      "cost": "work",
+      "reach": "all"
+    },
+    {
       "name": "notes",
       "method": "post",
       "path": "/notes",

@@ -29,7 +29,7 @@ export const CLASSIFIED = {
   // ---- the model, in the view: each names the issue that moves it ----
   spans: { kind: "model", issue: 443, why: "the lexer and the whole-document scan" },
   notes: { kind: "model", issue: 443, why: "the note index" },
-  plaintext: { kind: "model", issue: 442, why: "the words of a range" },
+  plaintext: { kind: "model", issue: 373, why: "the words of a range" },
   numbering: { kind: "model", issue: 442, why: "list numbers and declared counters" },
   deferred: { kind: "model", issue: 442, why: "which page a deferred note prints on" },
   marks: { kind: "model", issue: 442, why: "which ranges are notes, headings, emphasis" },
@@ -99,9 +99,9 @@ export const QUESTIONS = [
   {
     id: "words",
     question: "the words a range holds",
-    engine: null,
+    engine: "words",
     view: ["plaintext.ts:170 countsOf (#373)"],
-    issue: 442,
+    issue: 373,
   },
   {
     id: "headings",

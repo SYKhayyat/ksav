@@ -43,8 +43,7 @@ export const EXPECTED = [
   // (#444). The count is the distance; the target is zero.
   { id: "owners · what the document's markup is · the view does not answer it too", issue: 443, why: "spans.ts (a second lexer, 2,533 lines)" },
   { id: "owners · which notes it has, and where each one stands · the view does not answer it too", issue: 443, why: "notes.ts (the note index, rebuilt per keystroke)" },
-  { id: "owners · the words a range holds · the core answers it", issue: 442, why: "no service answers this; the view does (plaintext.ts:170 countsOf (#373))" },
-  { id: "owners · the words a range holds · the view does not answer it too", issue: 442, why: "plaintext.ts:170 countsOf (#373)" },
+  { id: "owners · the words a range holds · the view does not answer it too", issue: 373, why: "plaintext.ts:170 countsOf (#373)" },
   { id: "owners · where the headings are, in order · the core answers it", issue: 442, why: "no service answers this; the view does (ksav-lang.ts:1267 outline)" },
   { id: "owners · where the headings are, in order · the view does not answer it too", issue: 442, why: "ksav-lang.ts:1267 outline" },
   { id: "owners · which ranges are notes, headings, emphasis — and of which kind · the core answers it", issue: 442, why: "no service answers this; the view does (marks.ts:266 marksIn)" },
@@ -73,16 +72,11 @@ export const EXPECTED = [
   { id: "owners · whether a parameter, a height or a page-setup value is acceptable · the core answers it", issue: 442, why: "compile decides it and does not hand it over" },
   { id: "owners · whether a parameter, a height or a page-setup value is acceptable · the view does not answer it too", issue: 442, why: "settings.ts, pagefields, styles.ts (refusals computed beside the compile)" },
   { id: "owners · what is wrong, where, and in which words · the view does not answer it too", issue: 443, why: "bracket-lint.ts (a linter over the client's own parse)" },
-  // ---- incremental.mjs (#445) ----
+  // ---- incremental.mjs (#445 is fixed) ----
   //
   // Work, not time: the typing path re-derives the document instead of being told
-  // what changed. Measured 2026-12-15 on gittin-perek-1 (120 KB): six characters,
-  // six whole-document scans.
-  {
-    id: "incremental · typing takes no whole-document scan",
-    issue: 445,
-    why: "the client re-scans from scratch per keystroke (spans.ts:1495 scanMissCount); the engine's incremental note index (#238) is not what the typing path uses",
-  },
+  // what changed. `scanMissCount` counted the windowed rescan as a whole-document
+  // scan; it counts a scan from nothing now, and a keystroke takes none.
   // ---- minigui.mjs (#442) ----
   //
   // Nothing listed here on purpose: `minigui.mjs` computes its own expectation from

@@ -97,9 +97,9 @@ const MODEL = [
   },
   {
     file: "plaintext",
-    service: null,
+    service: "words",
     issue: 373,
-    why: "the words of a range, for the gist and the excerpt; the engine can answer a range",
+    why: "the words of a range, for the gist and the excerpt; the engine's `words` answers it",
   },
   {
     file: "numbering",
@@ -152,11 +152,11 @@ const DEBT = MODEL.length;
 /**
  * Debt whose answer the engine does not have yet, so the entry names `null`.
  *
- * One today: `plaintext.ts` asks for the words of a range, and no service
- * answers that — #373 adds one. A count of these is the difference between
- * *move this* and *build this first*, and it may not grow either.
+ * None today: `words` answers what `plaintext.ts` asks (#373). A count of these
+ * is the difference between *move this* and *build this first*, and it may not
+ * grow either.
  */
-const NO_SERVICE_YET = 1;
+const NO_SERVICE_YET = 0;
 
 export async function run() {
   const readers = SOURCES.filter(([, body]) => importsGrammar(body)).map(([f]) => f.replace(/\.ts$/u, ""));

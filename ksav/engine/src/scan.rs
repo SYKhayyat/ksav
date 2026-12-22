@@ -14,9 +14,9 @@ enum Context {
     Code,
 }
 
-struct Range {
-    from: usize,
-    to: usize,
+pub(crate) struct Range {
+    pub(crate) from: usize,
+    pub(crate) to: usize,
     unterminated: bool,
 }
 
@@ -28,10 +28,10 @@ struct Delimiter {
     structural: bool,
 }
 
-struct Head {
-    from: usize,
+pub(crate) struct Head {
+    pub(crate) from: usize,
     name_from: usize,
-    name_to: usize,
+    pub(crate) name_to: usize,
     hash: bool,
     ctx: Context,
 }
@@ -52,16 +52,16 @@ struct Open {
     frame: usize,
 }
 
-struct Facts {
-    comments: Vec<Range>,
+pub(crate) struct Facts {
+    pub(crate) comments: Vec<Range>,
     raws: Vec<Range>,
     strings: Vec<Range>,
-    content_groups: Vec<Range>,
-    closes: Vec<(usize, usize)>,
-    heads: Vec<Head>,
+    pub(crate) content_groups: Vec<Range>,
+    pub(crate) closes: Vec<(usize, usize)>,
+    pub(crate) heads: Vec<Head>,
     frames: Vec<Frame>,
     delims: Vec<Delimiter>,
-    needs_recovery: bool,
+    pub(crate) needs_recovery: bool,
 }
 
 const KEYWORDS: &[&str] = &[
@@ -251,7 +251,7 @@ fn push_range(out: &mut Vec<Range>, from: usize, to: usize, unterminated: bool) 
 /// One lexical pass. `recover` is the only difference between strict assembly
 /// facts and the delimiter-lint pass: a mismatched closer pops one frame only
 /// in recovery mode.
-fn scan_pass(text: &str, recover: bool) -> Facts {
+pub(crate) fn scan_pass(text: &str, recover: bool) -> Facts {
     let bytes = text.as_bytes();
     let n = bytes.len();
     let mut facts = Facts {

@@ -322,6 +322,18 @@ abstract class ServiceClient {
     return { ...result, scan };
   }
 
+  async words(
+    text: string,
+    from?: number,
+    to?: number,
+    opts: { signal?: AbortSignal } = {},
+  ): Promise<string> {
+    const request: Record<string, unknown> = { text };
+    if (from !== undefined) request.from = from;
+    if (to !== undefined) request.to = to;
+    return (await this.ask<{ words: string }>("words", request, opts)).words ?? "";
+  }
+
   async notes(req: NotesRequest): Promise<NotesAnswer> {
     return this.ask<NotesAnswer>("notes", req);
   }

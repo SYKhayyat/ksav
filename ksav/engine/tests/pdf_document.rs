@@ -169,7 +169,11 @@ fn the_text_layer_pass_leaves_the_drawing_alone() {
     let objects: Vec<String> = vec![
         "<</Type/Catalog/Pages 5 0 R>>".into(),
         "<</Type/Font/Subtype/CIDFontType0/DW 0/W[1 1 500]>>".into(),
-        format!("<</Length {}/Type/CMap>>\nstream\n{}endstream", cmap.len(), cmap),
+        format!(
+            "<</Length {}/Type/CMap>>\nstream\n{}endstream",
+            cmap.len(),
+            cmap
+        ),
         "<</Type/Font/Subtype/Type0/ToUnicode 3 0 R/DescendantFonts[2 0 R]>>".into(),
         "<</Length 21>>\nstream\nCONTENT_PAGE_DO_BYTES\nendstream".into(),
     ];
@@ -184,19 +188,25 @@ fn the_text_layer_pass_leaves_the_drawing_alone() {
         pdf.extend_from_slice(format!("{off:010} 00000 n\r\n").as_bytes());
     }
     pdf.extend_from_slice(
-        format!(
-            "trailer\n<</Size 6/Root 1 0 R>>\nstartxref\n{xref}\n%%EOF\n"
-        )
-        .as_bytes(),
+        format!("trailer\n<</Size 6/Root 1 0 R>>\nstartxref\n{xref}\n%%EOF\n").as_bytes(),
     );
     assert_eq!(ksav_engine::pdftext::duplicate_cluster_glyphs(&pdf), 1);
 
     let fixed = ksav_engine::pdftext::dedupe_mark_glyphs(&pdf);
-    assert!(has(&fixed, "CONTENT_PAGE_DO_BYTES"), "the content stream changed");
+    assert!(
+        has(&fixed, "CONTENT_PAGE_DO_BYTES"),
+        "the content stream changed"
+    );
     assert_eq!(ksav_engine::pdftext::duplicate_cluster_glyphs(&fixed), 0);
     // The mark glyph's mapping is gone; its base's mapping is still there.
-    assert!(has(&fixed, "<0001> <05DC05B9>"), "the base glyph lost its cluster");
-    assert!(!has(&fixed, "<0002> <05DC05B9>"), "the mark glyph still repeats the cluster");
+    assert!(
+        has(&fixed, "<0001> <05DC05B9>"),
+        "the base glyph lost its cluster"
+    );
+    assert!(
+        !has(&fixed, "<0002> <05DC05B9>"),
+        "the mark glyph still repeats the cluster"
+    );
 }
 
 /// The warnings that name pages for #386 and #387, as (message, line).
@@ -223,9 +233,20 @@ fn a_note_left_behind_by_migrating_headings_is_named_with_both_pages() {
         .iter()
         .find(|(m, _)| m.contains("page 2") && m.contains("page 1"))
         .unwrap_or_else(|| panic!("no warning named pages 2 and 1: {warned:?}"));
-    assert!(hit.0.contains("עמוד 2"), "the Hebrew sentence lost the page: {}", hit.0);
-    assert!(hit.0.contains("עמוד 1"), "the Hebrew sentence lost the page: {}", hit.0);
-    assert!(hit.1.is_some(), "the warning has no line in the document: {hit:?}");
+    assert!(
+        hit.0.contains("עמוד 2"),
+        "the Hebrew sentence lost the page: {}",
+        hit.0
+    );
+    assert!(
+        hit.0.contains("עמוד 1"),
+        "the Hebrew sentence lost the page: {}",
+        hit.0
+    );
+    assert!(
+        hit.1.is_some(),
+        "the warning has no line in the document: {hit:?}"
+    );
 }
 
 /// #387: a line carrying several notes moves to the next page and leaves the
@@ -245,9 +266,19 @@ fn a_note_left_behind_by_a_relayout_is_named_with_both_pages() {
     let hit = warned
         .iter()
         .find(|(m, _)| m.contains("marked on page 2") && m.contains("printed on page 1"))
-        .unwrap_or_else(|| panic!("no warning named a note on page 1 marked on page 2: {warned:?}"));
-    assert!(hit.0.contains("עמוד 2"), "the Hebrew sentence lost the page: {}", hit.0);
-    assert!(hit.0.contains("עמוד 1"), "the Hebrew sentence lost the page: {}", hit.0);
+        .unwrap_or_else(|| {
+            panic!("no warning named a note on page 1 marked on page 2: {warned:?}")
+        });
+    assert!(
+        hit.0.contains("עמוד 2"),
+        "the Hebrew sentence lost the page: {}",
+        hit.0
+    );
+    assert!(
+        hit.0.contains("עמוד 1"),
+        "the Hebrew sentence lost the page: {}",
+        hit.0
+    );
 }
 
 /// The ordinary case: a footnote whose entry is on its marker's page is not
@@ -255,5 +286,8 @@ fn a_note_left_behind_by_a_relayout_is_named_with_both_pages() {
 #[test]
 fn a_note_in_its_place_is_not_warned_about() {
     let warned = note_page_warnings("שלום#הערה[ראשונה] עולם#הערה[שניה] סוף\n");
-    assert!(warned.is_empty(), "a normal note was warned about: {warned:?}");
+    assert!(
+        warned.is_empty(),
+        "a normal note was warned about: {warned:?}"
+    );
 }

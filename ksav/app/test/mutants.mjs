@@ -95,6 +95,20 @@ if (process.argv.includes("--apart") && !process.env.KSAV_MUTANT_APART) {
  */
 const MUTANTS = [
   {
+    id: "writer-note-typed-collapses",
+    fence: "writer",
+    why: "a note typed by hand in the writer collapses as its brackets close, and the words meant for it land outside it",
+    run: ["node", "test/run.mjs", "writer.test"],
+    steps: [{ replace: "src/ksav-lang.ts", from: " && !around.typing(s.from, s.to)) {", to: ") {" }],
+  },
+  {
+    id: "writer-note-forwarded-counts",
+    fence: "writer",
+    why: "a note typed in another box shows its markup in the body",
+    run: ["node", "test/run.mjs", "writer.test"],
+    steps: [{ replace: "src/ksav-lang.ts", from: "!tr.annotation(forwardedEdit) && ", to: "" }],
+  },
+  {
     id: "grammar-escape-set",
     fence: "grammar",
     why: "a module writes its own copy of the markup escape set instead of asking the engine, and the escape set then drifts from the one the engine uses",

@@ -11,6 +11,7 @@
 
 import { EditorView } from "@codemirror/view";
 import { EditorState, Transaction } from "@codemirror/state";
+import { forwardedEdit } from "./ksav-lang";
 import * as panestate from "./panestate";
 import { narrowedTo, narrowAnchor, sameNarrow, changeReachesOut, spanAt, insideSpan, setNarrow, type NarrowTo } from "./narrowing";
 import { notesList, onePinned, type Scope } from "./views";
@@ -126,6 +127,7 @@ export function makePaneView(host: HTMLElement, state: EditorState): EditorView 
           primary.dispatch({
             changes: tr.changes,
             selection: tr.selection,
+            annotations: forwardedEdit.of(true),
             ...(was ? { userEvent: was } : {}),
           });
         } finally {
@@ -145,7 +147,11 @@ export function makePaneView(host: HTMLElement, state: EditorState): EditorView 
         // a unit test on `panes.ts` cannot hold: the tree was right, the text
         // was right, and the order was decided by a selection nobody sent.
         if (tr.selection) {
-          view.dispatch({ selection: tr.selection, annotations: Transaction.addToHistory.of(false) });
+          view.dispatch({
+            selection: tr.selection,
+            annotations: Transaction.addToHistory.of(false),
+            ...(was ? { userEvent: was } : {}),
+          });
         }
         return;
       }

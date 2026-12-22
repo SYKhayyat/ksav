@@ -7,7 +7,7 @@
 
 import { EditorView, ViewPlugin, Decoration, ViewUpdate, WidgetType, keymap } from "@codemirror/view";
 import type { DecorationSet } from "@codemirror/view";
-import { ChangeDesc, Facet, Prec, RangeSetBuilder, StateEffect, StateField, type RangeSet } from "@codemirror/state";
+import { Annotation, ChangeDesc, Facet, Prec, RangeSetBuilder, StateEffect, StateField, type RangeSet } from "@codemirror/state";
 import type { EditorState, EditorSelection, TransactionSpec } from "@codemirror/state";
 import type { Command } from "@codemirror/view";
 import { foldService, codeFolding } from "@codemirror/language";
@@ -789,6 +789,8 @@ interface Surroundings {
   touchedAt: (from: number, to: number) => boolean;
   /** Whether the box shows a note's body, and so draws it open. */
   opened: (from: number, to: number) => boolean;
+  /** Whether this note is being typed in, and so is left as written. */
+  typing: (from: number, to: number) => boolean;
   /** Whether `at` is in the body of a note the box shows open. */
   inOpenNote: (at: number) => boolean;
 }
@@ -1058,7 +1060,7 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
     const body = s.bodies[0];
     if (kind && body) {
       const n = numbered(kind.family, s.from);
-      if (!touchedAt(s.from, s.to) && !opened(s.from, s.to)) {
+      if (!touchedAt(s.from, s.to) && !opened(s.from, s.to) && !around.typing(s.from, s.to)) {
         ranges.push({
           from: s.from,
           to: s.to,
@@ -1260,7 +1262,7 @@ function proseDecorations(state: EditorState): ProseValue {
   const doc = scan(docTextOf(state.doc));
   const whole = { from: 0, to: doc.text.length, nodes: doc.nodes, comments: doc.comments };
   const inOpenNote = inOpenNoteOf(narrowed);
-  const drawn = drawStretch(state, doc, whole, { whole: true, before: {}, touchedAt, opened, inOpenNote })!;
+  const drawn = drawStretch(state, doc, whole, { whole: true, before: {}, touchedAt, opened, inOpenNote, typing: noteBeingTyped(state, touch) })!;
   const deco = Decoration.set(
     inSight(drawn.ranges, narrowed).map((r) => r.deco.range(r.from, r.to)),
     true,
@@ -1304,6 +1306,9 @@ function redrawn(prev: ProseValue, state: EditorState): ProseValue | null {
   const narrowed = narrowedTo(state);
   const shown = shownIn(narrowed);
   if (!sameOutside(was.shown, shown, head, oldTail, delta)) return null;
+  // A note left as written outside the stretch would be kept that way.
+  if (prev.touch.some((s) => s.from < head || s.to > oldTail)) return null;
+  const touch: { from: number; to: number }[] = [];
 
   const before: Record<string, number> = {};
   for (const family in was.counted) before[family] = firstAtLeast(was.counted[family], head, itself);
@@ -1319,6 +1324,7 @@ function redrawn(prev: ProseValue, state: EditorState): ProseValue | null {
     touchedAt: () => false,
     opened: (from, to) => showsWithin(narrowed, from, to),
     inOpenNote: inOpenNoteOf(narrowed),
+    typing: noteBeingTyped(state, touch),
   });
   if (!drawn) return null;
 
@@ -1356,7 +1362,7 @@ function redrawn(prev: ProseValue, state: EditorState): ProseValue | null {
     add: inSight(drawn.ranges, narrowed).map((r) => r.deco.range(r.from, r.to)),
     sort: true,
   });
-  return { deco, touch: [], at: state.selection, stale: false, basis: { scan: doc, writer: true, shown, counted } };
+  return { deco, touch, at: state.selection, stale: false, basis: { scan: doc, writer: true, shown, counted } };
 }
 
 // ---- folding (org-mode style: headings + lists + any multi-line command) ----
@@ -1764,6 +1770,39 @@ export const proseReveal = ViewPlugin.fromClass(
   },
 );
 
+/** Set on an edit one box hands on to another: the typing was not in the box receiving it. */
+export const forwardedEdit = Annotation.define<boolean>();
+
+/**
+ * Whether this editor's caret got where it is by the writer typing here (#479).
+ *
+ * In the writer a note is one chip the caret cannot stand in, so a note typed by
+ * hand collapsed as soon as its brackets closed and pushed the caret out. It is
+ * left as written while it is being typed in. A note put in by a command is not
+ * typing: its chip is drawn, and the box that shows notes takes the caret.
+ */
+const typingHere = StateField.define<boolean>({
+  create: () => false,
+  update(on, tr) {
+    if (!tr.annotation(forwardedEdit) && ["input", "delete", "undo", "redo"].some((e) => tr.isUserEvent(e))) return true;
+    return tr.docChanged ? false : on;
+  },
+});
+
+/**
+ * The note being typed in, and the spans that say when the caret has left it:
+ * one short at each end, so touching it is standing strictly inside.
+ */
+function noteBeingTyped(state: EditorState, touch: { from: number; to: number }[]) {
+  const head = state.selection.main.head;
+  const on = state.facet(writerFacet) && state.field(typingHere, false) === true;
+  return (from: number, to: number) => {
+    if (!on || head <= from || head >= to) return false;
+    touch.push({ from: from + 1, to: to - 1 });
+    return true;
+  };
+}
+
 // Prose mode is a StateField (not a ViewPlugin) because it emits block widgets
 // (rendered tables) and line-break-spanning replaces, which CodeMirror only
 // permits from a field. It recomputes on edits, on the reveal-all (Alt) toggle,
@@ -1856,5 +1895,5 @@ export const proseMode = StateField.define<ProseValue>({
     }
     return { ...prev, deco: prev.deco.map(tr.changes) };
   },
-  provide: (f) => EditorView.decorations.from(f, (v) => v.deco),
+  provide: (f) => [typingHere, EditorView.decorations.from(f, (v) => v.deco)],
 });

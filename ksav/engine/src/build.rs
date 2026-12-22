@@ -22,7 +22,6 @@ use std::sync::{Arc, Mutex};
 use base64::Engine as _;
 
 use crate::model::capability::{Report, Support};
-#[cfg(not(target_arch = "wasm32"))]
 use crate::model::Unprintable;
 use crate::model::{latex, Document, Engine};
 use crate::services::Reply;

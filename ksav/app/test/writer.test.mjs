@@ -8,7 +8,7 @@
 // CodeMirror state.
 
 import { check, ok, notOk } from "./harness.mjs";
-import { proseMode, writerFacet, atomicOf, lineBelowLastBlock, selectBlockAbove } from "../.tmp-test/ksav-lang.mjs";
+import { proseMode, writerFacet, atomicOf, lineBelowLastBlock, selectBlockAbove, forwardedEdit } from "../.tmp-test/ksav-lang.mjs";
 import * as panes from "../.tmp-test/panes.mjs";
 import * as modeline from "../.tmp-test/modeline.mjs";
 import { EditorState } from "@codemirror/state";
@@ -23,6 +23,22 @@ function hidden(state) {
 }
 
 export async function run() {
+  // A note typed by hand is left as written until the caret leaves it (#479).
+  {
+    const start = EditorState.create({ doc: "א #הערה", selection: { anchor: 7 }, extensions: [writerFacet.of(true), proseMode] });
+    const by = (userEvent, ...more) => ({ changes: { from: 7, insert: "[]" }, selection: { anchor: 8 }, userEvent, annotations: more });
+    const made = start.update(by("input.type")).state;
+    check("brackets typed after a note's name leave the caret in them", hidden(made), []);
+    const typed = made.update({ changes: { from: 8, insert: "תורה" }, selection: { anchor: 12 }, userEvent: "input.type" }).state;
+    check("…and the words typed there stay in sight", hidden(typed), []);
+    const left = typed.update({ selection: { anchor: 0 } }).state;
+    ok("…until the caret leaves, when the field owes a drawing", left.field(proseMode).stale);
+    check("a note put in by a command is a chip at once", hidden(start.update(by(undefined)).state), [[2, 9]]);
+    check("so is one typed in another box", hidden(start.update(by("input.type", forwardedEdit.of(true))).state), [[2, 9]]);
+    const after = typed.update({ changes: { from: typed.doc.length, insert: " ב" }, selection: { anchor: typed.doc.length + 2 }, userEvent: "input.type" }).state;
+    check("typing on past the note makes it a chip", hidden(after), [[2, 13]]);
+  }
+
   const doc = "פתיחה #הדגשה[חשוב] סוף.\n";
   const open = doc.indexOf("#");
   const inName = open + 2;

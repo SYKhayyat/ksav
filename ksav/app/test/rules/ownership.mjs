@@ -50,6 +50,7 @@ export const CLASSIFIED = {
   // ---- the wiring, which reads the text and decides nothing ----
   // ---- renderers that draw through decorations, not DOM ----
   paneview: { kind: "render", issue: null, why: "the lines of a source box, as CodeMirror decorations" },
+  wordcount: { kind: "render", issue: null, why: "plaintext's count, written into the status bar" },
   reviewpanel: { kind: "render", issue: null, why: "the review panel's rows" },
 
   // ---- and the rest of the wiring ----

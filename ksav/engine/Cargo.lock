@@ -1445,6 +1445,7 @@ dependencies = [
  "base64",
  "clipboard-rs",
  "ecow",
+ "flate2",
  "girsa-hebrew",
  "girsa-ksav",
  "girsa-post",

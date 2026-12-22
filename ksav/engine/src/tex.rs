@@ -463,7 +463,7 @@ pub fn build_with_deadline(
         std::fs::read_to_string(dir.join("document.log")),
     ) {
         return Ok(Built {
-            pdf,
+            pdf: crate::pdftext::dedupe_mark_glyphs(&pdf),
             log,
             passes: 0,
             dir,
@@ -533,7 +533,7 @@ pub fn build_with_deadline(
         let aux = std::fs::read(dir.join("document.aux")).ok();
         let settled = !log.contains("Rerun") && aux == previous_aux;
         if settled || passes == MAX_PASSES {
-            let pdf = std::fs::read(&pdf_path)?;
+            let pdf = crate::pdftext::dedupe_mark_glyphs(&std::fs::read(&pdf_path)?);
             std::fs::write(dir.join("built.pdf"), &pdf)?;
             prune_jobs(cache, KEEP_JOBS, Some(&dir));
             return Ok(Built {
@@ -592,7 +592,7 @@ pub fn build_context_with_deadline(
         std::fs::read_to_string(dir.join("document.log")),
     ) {
         return Ok(Built {
-            pdf,
+            pdf: crate::pdftext::dedupe_mark_glyphs(&pdf),
             log,
             passes: 0,
             dir,
@@ -690,7 +690,7 @@ pub fn build_context_with_deadline(
             log,
         });
     }
-    let pdf = std::fs::read(&pdf_path)?;
+    let pdf = crate::pdftext::dedupe_mark_glyphs(&std::fs::read(&pdf_path)?);
     std::fs::write(dir.join("built.pdf"), &pdf)?;
     prune_jobs(cache, KEEP_JOBS, Some(&dir));
     // ConTeXt counts its own passes, and its log does not say how many.

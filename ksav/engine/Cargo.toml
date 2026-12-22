@@ -35,6 +35,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 base64 = "0.22"
 sha2 = "0.10"
+# The PDF text-layer pass (#425) decompresses and rewrites ToUnicode CMap streams.
+# Already in the tree through typst-pdf, so the lock does not move.
+flate2 = "1.1"
 
 # What is a Hebrew mark, a Hebrew letter, a prefix, a geresh — for `src/spell/`.
 #

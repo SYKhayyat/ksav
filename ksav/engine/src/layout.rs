@@ -989,7 +989,10 @@ pub(crate) fn pdf_bytes(
         Err(m) => return (None, vec![Diagnostic::ours("error", m)]),
     };
     match typst_pdf::pdf(doc, &opts) {
-        Ok(bytes) => (Some(bytes), notes),
+        // Typst's writer gives a split cluster its whole text on every glyph
+        // that started its own text object, so pointed Hebrew copies twice
+        // (#425). Printing is unaffected; this corrects the copy/search map.
+        Ok(bytes) => (Some(crate::pdftext::dedupe_mark_glyphs(&bytes)), notes),
         Err(diags) => {
             // Export diagnostics carry spans into the assembled source, but they
             // are about the *document as a whole* far more often than about one

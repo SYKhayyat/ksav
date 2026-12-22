@@ -248,6 +248,17 @@ fn placement_key(p: Placement) -> &'static str {
     }
 }
 
+/// The edge a side note stands on, in `ksav.sty`'s `\ksavside` terms.
+fn side_edge(p: Placement) -> Option<&'static str> {
+    match p {
+        Placement::Side | Placement::Outside => Some("outside"),
+        Placement::Inside => Some("inside"),
+        Placement::Right => Some("right"),
+        Placement::Left => Some("left"),
+        _ => None,
+    }
+}
+
 struct Writer<'a> {
     out: String,
     channels: &'a Channels,
@@ -714,6 +725,26 @@ impl Writer<'_> {
                         let body = std::mem::replace(&mut self.out, outer);
                         self.depth = depth;
                         self.hoisted = hoisted;
+                        self.push(body.trim_matches('\n'));
+                        self.push("}");
+                    } else if self.depth == 0
+                        && self
+                            .channels
+                            .channel_placement(n.channel.as_deref())
+                            .and_then(side_edge)
+                            .is_some()
+                    {
+                        let edge = self
+                            .channels
+                            .channel_placement(n.channel.as_deref())
+                            .and_then(side_edge)
+                            .unwrap_or("outside");
+                        let _ = write!(self.out, "\\ksavside{{{series}}}{{{edge}}}{{");
+                        self.depth += 1;
+                        let outer = std::mem::take(&mut self.out);
+                        self.flow(&n.body);
+                        let body = std::mem::replace(&mut self.out, outer);
+                        self.depth -= 1;
                         self.push(body.trim_matches('\n'));
                         self.push("}");
                     } else if let Some(head) = self.channels.head(n.channel.as_deref()) {

@@ -331,6 +331,112 @@ fn a_channel_at_the_end_is_kept_and_printed_there() {
     assert!(!tex.contains("\\ksavrefused"), "{tex}");
 }
 
+/// Every placement a channel can name: the ones with a real LaTeX form print
+/// there, and the two approximated say so in the report.
+#[test]
+fn every_channel_placement_is_printed_where_it_asks_or_reported_approximate() {
+    use ksav_engine::model::capability::{support, Feature, Support};
+    use ksav_engine::model::Engine;
+    use ksav_engine::model::Placement;
+    let source =
+        |place: &str| format!("#ערוץ(\"ב\", מיקום: \"{place}\")\n\nמלים#הערה(ערוץ: \"ב\")[גוף].\n");
+    for (place, edge) in [
+        (Placement::Side, "outside"),
+        (Placement::Outside, "outside"),
+        (Placement::Inside, "inside"),
+        (Placement::Right, "right"),
+        (Placement::Left, "left"),
+    ] {
+        let tex = written(&source(place.hebrew()));
+        let body = body_of(&tex);
+        assert!(
+            body.contains(&format!("\\ksavside{{B}}{{{edge}}}{{גוף}}")),
+            "{place:?} is not set in the margin on {edge}:\n{body}"
+        );
+        assert!(!tex.contains("\\ksavrefused"), "{place:?}: {tex}");
+        assert_eq!(
+            support(Engine::Latex, Feature::Channel(Some(place))),
+            Support::Native,
+            "{place:?} has a body the table does not call native"
+        );
+    }
+
+    // At the foot, the default series.
+    let foot = written(&source(Placement::Foot.hebrew()));
+    assert!(body_of(&foot).contains("\\footnoteB{גוף}"), "{foot}");
+
+    // A band above the text prints at the foot, and the table says so.
+    let top = written(&source(Placement::Top.hebrew()));
+    assert!(body_of(&top).contains("\\footnoteB{גוף}"), "{top}");
+    assert!(matches!(
+        support(Engine::Latex, Feature::Channel(Some(Placement::Top))),
+        Support::Approximate(_)
+    ));
+    // A band in the body likewise, for now.
+    let body_place = written(&source(Placement::Body.hebrew()));
+    assert!(
+        body_of(&body_place).contains("\\footnoteB{גוף}"),
+        "{body_place}"
+    );
+    assert!(matches!(
+        support(Engine::Latex, Feature::Channel(Some(Placement::Body))),
+        Support::Approximate(_)
+    ));
+
+    // Kept and printed at the end, on a sheet of its own, or at each section.
+    for place in [
+        Placement::SectionEnd,
+        Placement::DocumentEnd,
+        Placement::File,
+    ] {
+        let tex = written(&source(place.hebrew()));
+        let body = body_of(&tex);
+        assert!(
+            body.contains("\\ksavendnote{B}{B0}{גוף}"),
+            "{place:?} is not kept:\n{body}"
+        );
+        assert!(
+            body.contains("\\ksavendnotes{B0}"),
+            "{place:?} is not printed:\n{body}"
+        );
+        assert_eq!(
+            support(Engine::Latex, Feature::Channel(Some(place))),
+            Support::Native,
+            "{place:?} has a kept body the table does not call native"
+        );
+        if place == Placement::File {
+            assert!(body.contains("\\ksavsheet"), "{body}");
+        }
+    }
+}
+
+#[test]
+fn side_notes_build_with_lualatex() {
+    let Some(install) = install() else { return };
+    let cache = cache("side_notes_build_with_lualatex");
+    let doc = Document::read(
+        "#ערוץ(\"ב\", מיקום: \"outside\")\n#ערוץ(\"ג\", מיקום: \"right\")\n         #ערוץ(\"ד\", מיקום: \"inside\")\n#ערוץ(\"ה\", מיקום: \"left\")\n         #ערוץ(\"ו\", מיקום: \"side\")\n\n         מלים#הערה(ערוץ: \"ב\")[בחוץ]#הערה(ערוץ: \"ג\")[מימין]#הערה(ערוץ: \"ד\")[בפנים]          #הערה(ערוץ: \"ה\")[משמאל]#הערה(ערוץ: \"ו\")[בצד].\n",
+        &DocConfig::default(),
+        &Assets::default(),
+    );
+    let tex = latex::emit(&doc);
+    assert!(!tex.contains("\\ksavrefused"), "{tex}");
+    match tex::build(
+        &doc,
+        &Assets::default(),
+        &install,
+        &cache,
+        &AtomicBool::new(false),
+    ) {
+        Ok(built) => assert!(built.pdf.starts_with(b"%PDF")),
+        Err(tex::BuildError::Failed { errors, .. }) => {
+            panic!("LuaLaTeX stopped:\n{}\n{tex}", errors.join("\n"))
+        }
+        Err(e) => panic!("{e}"),
+    }
+    let _ = std::fs::remove_dir_all(&cache);
+}
+
 #[test]
 fn a_region_shown_by_hand_is_printed_there_and_not_again() {
     let tex = written(

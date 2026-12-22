@@ -97,6 +97,16 @@ impl Channels {
             .map_or('A', |(_, letter)| *letter)
     }
 
+    /// Where a channel's notes print, when the channel declared it: by the
+    /// series letter, so spelling the default channel by name finds it too.
+    pub(super) fn channel_placement(&self, channel: Option<&str>) -> Option<Placement> {
+        let series = self.series(channel);
+        self.declared
+            .iter()
+            .find(|(_, letter)| *letter == series)
+            .and_then(|(d, _)| d.placement)
+    }
+
     /// What heads a channel's entries, when it is a critical series: its
     /// `ראש` leaves out the number. `None` for a numbered channel.
     pub(super) fn head(&self, channel: Option<&str>) -> Option<Head> {

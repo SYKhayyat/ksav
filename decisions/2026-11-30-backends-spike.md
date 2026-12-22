@@ -111,8 +111,10 @@ expl3 core. A minimal TeX install for the Ksav button (§8) is
 - **ConTeXt grid and column sets:** `\setuplayout[grid=yes]` with a
   three-column `\definecolumnset` and a span in the middle column puts
   commentary around a central block on the grid. The columns are numbered left
-  to right even under `r2l`, so an RTL column set needs its order set
-  explicitly. `\definepagecolumns` with notes works.
+  to right even under `r2l`, so an RTL column set sets
+  `direction=reverse` on the definition (`\definecolumnset[daf][n=3,direction=reverse]`,
+  verified in `spike/backends/verify/grid.tex`); the columns then run right to
+  left, span and all (#264). `\definepagecolumns` with notes works.
 - **flowfram, microtype, Lua justification:** not tried; they matter to steps
   later than 3.
 

@@ -431,6 +431,27 @@ fn a_refusal_stops_the_build_and_says_why() {
     }
 }
 
+/// A ConTeXt column set numbers its columns from the left even under `r2l`.
+/// `direction=reverse` is the option that puts them right to left, and the
+/// spike's grid keeps it (#264).
+#[test]
+fn a_column_set_under_r2l_runs_right_to_left() {
+    let grid = include_str!("../../../spike/backends/verify/grid.tex");
+    assert!(
+        grid.contains("\\definecolumnset[daf][n=3,direction=reverse]"),
+        "the spike's grid lost the RTL column-set direction"
+    );
+    let doc = read(
+        "#קונטקסט(`\\definecolumnset[ksavcols][n=3,direction=reverse]`)\n\n\
+         #קונטקסט(`\\startcolumnset[ksavcols]`)\n\nאחד\n\nשנים\n\nשלוש\n\n\
+         #קונטקסט(`\\stopcolumnset`)\n",
+        Unprintable::Stop,
+    );
+    let tex = context::emit(&doc);
+    assert!(tex.contains("direction=reverse"), "{tex}");
+    builds(&doc, &Assets::default());
+}
+
 #[test]
 fn context_headings_are_never_numbered_even_when_page_numbers_are_on() {
     let cfg = DocConfig {

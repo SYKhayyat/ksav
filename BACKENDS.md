@@ -128,7 +128,8 @@ The owner asked for strengths, not just the note apparatus. Items marked
 - **Grid typesetting**: lines on a baseline grid, so text and commentary
   columns line up line for line. *Verify with Hebrew.*
 - **Column sets and page areas**: fixed regions of a page with their own flows,
-  a second candidate for #43 and for the gemara page. *Verify.*
+  a second candidate for #43 and for the gemara page. Under `r2l` the columns
+  run left to right unless the set says `direction=reverse` (#264).
 - **Small standalone distribution**: the one non-Typst engine Ksav could
   plausibly download in one piece (§8).
 - MetaFun graphics, XML input. *Probably out of scope; recorded.*

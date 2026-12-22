@@ -496,8 +496,8 @@ async fn ksav_write_file(
 ///   anything is renamed over it. A rename needs write permission on the
 ///   *directory*, not on the file, so without this a read-only document would be
 ///   silently replaced — the fix would open a hole where the bug was;
-/// - the neighbour carries the pid, so two windows saving the same document at
-///   the same moment cannot write each other's half;
+/// - the neighbour carries the pid and a per-call number, so two saves of the
+///   same document at the same moment cannot write each other's half;
 /// - the neighbour is removed on failure, because a stray temp file in the
 ///   writer's folder is our mess and not theirs. (`rename` is the last step, so a
 ///   crash between the two leaves a temp file rather than a truncated sefer —
@@ -530,7 +530,7 @@ fn write_beside(path: &Path, contents: impl AsRef<[u8]>) -> std::io::Result<()> 
     let seq = SAVING.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let temp = dir.join(format!(".{name}.saving-{}-{seq}", std::process::id()));
     let existing = std::fs::metadata(&target).ok();
-    if let Err(e) = std::fs::write(&temp, contents) {
+    if let Err(e) = write_new(&temp, contents.as_ref()) {
         let _ = std::fs::remove_file(&temp);
         return Err(e);
     }
@@ -543,7 +543,25 @@ fn write_beside(path: &Path, contents: impl AsRef<[u8]>) -> std::io::Result<()> 
         let _ = std::fs::remove_file(&temp);
         return Err(e);
     }
+    // The rename is an entry in the directory, and is durable once that is.
+    // Best effort: the document is already in place.
+    #[cfg(unix)]
+    if let Ok(d) = std::fs::File::open(dir) {
+        let _ = d.sync_all();
+    }
     Ok(())
+}
+
+/// Create `path`, which must not exist, and put the bytes on the disk before
+/// returning. Without the sync a power cut can leave the renamed file empty.
+fn write_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()
 }
 
 /// The rule, in a function a test can call without a `tauri::State`.
@@ -1696,6 +1714,30 @@ mod tests {
             std::fs::metadata(&real).unwrap().permissions().mode() & 0o777,
             0o600
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn two_saves_at_once_never_leave_a_mix_of_both() {
+        let dir = std::env::temp_dir().join(format!("ksav-two-saves-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let doc = dir.join("sefer.ksav");
+        let long = "א".repeat(20_000);
+        let short = "ב".repeat(5);
+        write_beside(&doc, &short).unwrap();
+        std::thread::scope(|threads| {
+            for text in [&long, &short] {
+                let (doc, long, short) = (&doc, &long, &short);
+                threads.spawn(move || {
+                    for _ in 0..25 {
+                        write_beside(doc, text).unwrap();
+                        let on_disk = std::fs::read_to_string(doc).unwrap();
+                        assert!(on_disk == *long || on_disk == *short, "a torn save");
+                    }
+                });
+            }
+        });
         let _ = std::fs::remove_dir_all(&dir);
     }
 

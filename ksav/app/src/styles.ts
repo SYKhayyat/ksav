@@ -19,7 +19,7 @@
 // silently discard styling a writer typed by hand.
 
 import { bothSpellings } from "./engine.gen";
-import { scan, splitArgs, topLevelColon } from "./spans";
+import { isNameStart, nameEnd, nameStartBefore, scan, splitArgs, topLevelColon } from "./spans";
 import type { Scan } from "./spans";
 import { typstString } from "./typst-escape";
 
@@ -1011,11 +1011,49 @@ export interface CustomStyle {
   lang: CommandLang;
 }
 
-// The head of a definition, anchored to the end of what comes before the
-// `#עיצוב` call. A Hebrew identifier is in `֐-׿`, which is the whole
-// point of the language.
-const STYLE_HEAD =
-  /(?:^|\n)([ \t]*)#?let[ \t]+([A-Za-z֐-׿_][\w֐-׿]*)[ \t]*\([ \t]*([A-Za-z֐-׿_][\w֐-׿]*)[ \t]*\)[ \t]*=[ \t]*$/;
+/**
+ * The head of a definition — `#let name(param) =` — on the line before the
+ * `#עיצוב` call, if that is what stands there.
+ *
+ * Walked backwards from the call with `spans.nameStartBefore` rather than
+ * matched with a regex over the identifier characters: the name class is the
+ * lexer's and is stated once, in `spans.ts` (#304). `before` runs from the
+ * line's start (or the newline before it) to the call, so both ends are
+ * anchored. Returns where the line's indentation starts, in `before`.
+ */
+function styleHead(before: string): { name: string; param: string; at: number } | null {
+  let i = before.length;
+  const skip = () => {
+    while (i > 0 && (before[i - 1] === " " || before[i - 1] === "\t")) i--;
+  };
+  const take = (ch: string): boolean => {
+    skip();
+    if (i > 0 && before[i - 1] === ch) {
+      i--;
+      return true;
+    }
+    return false;
+  };
+  if (!take("=") || !take(")")) return null;
+  skip();
+  const paramFrom = nameStartBefore(before, i);
+  if (paramFrom === i) return null;
+  const param = before.slice(paramFrom, i);
+  i = paramFrom;
+  if (!take("(")) return null;
+  skip();
+  const nameFrom = nameStartBefore(before, i);
+  if (nameFrom === i) return null;
+  const name = before.slice(nameFrom, i);
+  i = nameFrom;
+  skip();
+  if (i < 3 || before.slice(i - 3, i) !== "let") return null;
+  i -= 3;
+  if (i > 0 && before[i - 1] === "#") i--;
+  while (i > 0 && (before[i - 1] === " " || before[i - 1] === "\t")) i--;
+  if (i !== 0 && before[i - 1] !== "\n") return null;
+  return { name, param, at: i };
+}
 
 /**
  * Every custom style the document defines, in the order they are written.
@@ -1047,15 +1085,14 @@ export function findCustomStyles(doc: string): CustomStyle[] {
     // the `(?:^|\n)` anchor still has its boundary to match.
     const nl = doc.lastIndexOf("\n", n.from - 1);
     const start = nl < 0 ? 0 : nl;
-    const head = STYLE_HEAD.exec(doc.slice(start, n.from));
+    const head = styleHead(doc.slice(start, n.from));
     if (!head) continue;
     const raw = splitStyleArgs(doc.slice(n.args.from, n.args.to));
     out.push({
-      name: head[2],
-      param: head[3],
-      // `head.index` is the start of the `\n` for every match but one, so step
-      // over it — the definition is the line, not the break before it.
-      from: start + head.index + (head[0].startsWith("\n") ? 1 : 0),
+      name: head.name,
+      param: head.param,
+      // The definition is the line, not the break before it.
+      from: start + head.at,
       to: n.args.to + 1,
       args: new Map([...raw].map(([k, v]) => [canonicalKey(k), v])),
       lang: n.name === "עיצוב" ? "he" : "en",
@@ -1165,7 +1202,7 @@ export function defineCustomStyle(
 export function styleNameError(name: string, taken: readonly string[]): string | null {
   const n = name.trim();
   if (!n) return "styleNameEmpty";
-  if (!/^[A-Za-z֐-׿_][\w֐-׿]*$/.test(n)) return "styleNameBad";
+  if (!isNameStart(n.charCodeAt(0)) || nameEnd(n, 0) !== n.length) return "styleNameBad";
   if (taken.includes(n)) return "styleNameTaken";
   return null;
 }

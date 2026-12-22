@@ -481,6 +481,15 @@ other whether or not the rule is right. `app/tools/emit-scan-oracle.mjs` writes
 what the scanner believes and `npm test` fails if it is stale, which is what
 makes changing the scanner force the comparison.
 
+The rule about what the scanner is, stated so a new consumer does not have to
+guess: **`app/src/spans.ts` is the one lexer on the TypeScript side, and
+`engine/src/scan.rs` is its oracle-checked mirror for the engine's own
+consumers.** No third lexer is written — a new consumer reads one of the two.
+And a command name is read through `app/src/spans.ts` (`commandAt`, `nameEnd`,
+`isNameCh`), never through a character class spelled in the caller: a regex
+there is a second opinion about what a name is, and `app/test/spans.test.mjs`
+sweeps for one (#304).
+
 The second oracle is about the **file format**. A `.ksav` is plain text when it
 can be and JSON when it cannot — the wrapper appears the moment a document
 carries an image, its own page setup, or its own `#let` commands. That rule had

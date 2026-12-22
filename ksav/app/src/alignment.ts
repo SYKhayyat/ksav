@@ -47,7 +47,7 @@
 // shell needed no new branch — `insertSnippet` performs it with `editDoc`.
 
 import { COMMAND_EN } from "./engine.gen";
-import { matchGroup } from "./spans";
+import { commandAt, matchGroup } from "./spans";
 import { nameIn, modeAt } from "./mode";
 
 /** The three edges, in the order every surface offers them (`settings.ALIGN_ORDER`). */
@@ -198,11 +198,11 @@ export function wrapperIn(doc: string, from: number, to: number): AlignWrapper |
   while (a < b && /\s/u.test(doc[a])) a++;
   while (b > a && /\s/u.test(doc[b - 1])) b--;
   if (doc[a] !== "#") return null;
-  const m = /^#([A-Za-z0-9֐-׿_]+)/u.exec(doc.slice(a, b));
-  if (!m) return null;
-  const edge = edgeOf(m[1]);
+  const head = commandAt(doc, a);
+  if (!head || head.to > b) return null;
+  const edge = edgeOf(head.name);
   if (!edge) return null;
-  const nameTo = a + m[0].length;
+  const nameTo = head.to;
   let open = nameTo;
   while (open < b && /\s/u.test(doc[open])) open++;
   // A call with arguments — `#ימין(…)` — is not how the registry writes one, and

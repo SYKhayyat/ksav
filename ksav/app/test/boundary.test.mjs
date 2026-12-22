@@ -143,8 +143,16 @@ const codeLines = (body) =>
     return t && !t.startsWith("//") && !t.startsWith("/*") && !t.startsWith("*");
   }).length;
 
-/** The tooth. Raising it is the change this file exists to make visible. */
-const READERS = 82;
+/**
+ * The tooth. Raising it is the change this file exists to make visible.
+ *
+ * 82 → 84 (#304): `sefarim.ts` and `commands.ts` read a command name off a
+ * snippet or a `#let` preamble through the one name reader in `spans.ts`
+ * instead of spelling its character class themselves. That is a reading kept,
+ * not a second answer added — the private regexes they replace were already
+ * reading the grammar, and the sweep in `spans.test.mjs` now forbids another.
+ */
+const READERS = 84;
 
 /** The debt may shrink; a new entry needs an issue and a service that answers it. */
 const DEBT = MODEL.length;

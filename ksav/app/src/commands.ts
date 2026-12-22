@@ -25,6 +25,7 @@
 import type { CommandDef } from "./api";
 import * as runtime from "./runtime";
 import { settings } from "./settings";
+import { nameEnd } from "./spans";
 
 /** One command a writer can type, from wherever it came from. */
 export interface Available {
@@ -71,7 +72,18 @@ export function preambleInForce(): Preamble {
  * which is the whole point of the language.
  */
 export function definedIn(preamble: string): string[] {
-  return [...preamble.matchAll(/#?let\s+([A-Za-z֐-׿_][\w֐-׿]*)/gu)].map((m) => m[1]);
+  // The keyword is matched here; the name after it is read by `spans.nameEnd`,
+  // which is the one rule about what a name is made of (#304).
+  const out: string[] = [];
+  const keyword = /#?let\s+/gu;
+  let m: RegExpExecArray | null;
+  while ((m = keyword.exec(preamble)) !== null) {
+    const at = m.index + m[0].length;
+    const end = nameEnd(preamble, at);
+    if (end > at) out.push(preamble.slice(at, end));
+    keyword.lastIndex = Math.max(keyword.lastIndex, end);
+  }
+  return out;
 }
 
 /** The writer's own commands, from a preamble and where it came from. */

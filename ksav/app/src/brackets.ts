@@ -31,7 +31,7 @@
 // It is deliberately dependency-free and pure (text in, findings out) so it can
 // be tested without a browser or a CodeMirror instance.
 
-import { delimiters, type Delimiters } from "./spans";
+import { commandAt, delimiters, type Delimiters } from "./spans";
 
 /**
  * Which delimiters close themselves as you type, as two switches.
@@ -252,7 +252,11 @@ function indentOf(line: string): number {
 function healPosition(text: string, openPos: number): number {
   const ls = lineStartOf(text, openPos);
   const before = text.slice(ls, openPos);
-  const isBlock = before.trim() === "" || /^#[A-Za-z0-9֐-׿_]*$/.test(before.trim());
+  const t = before.trim();
+  // A `#` with a name and nothing else before the opener — the command's own
+  // hash, read with the scanner's name rule rather than a regex (#304).
+  const head = commandAt(t);
+  const isBlock = t === "" || t === "#" || (head !== null && head.to === t.length);
 
   if (!isBlock) return trimBack(text, lineEndOf(text, openPos));
 

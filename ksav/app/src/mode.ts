@@ -105,14 +105,12 @@ import {
   paramsOf,
   withAliases,
 } from "./engine.gen";
-import { ctxAt, framesAt, langOf, scan, splitArgs, topLevelColon } from "./spans";
+import { ctxAt, framesAt, isNameCh, isNameStart, langOf, scan, splitArgs, topLevelColon } from "./spans";
 
 export type Mode = "code" | "content";
 
 /** Which language a command name is written in, per `spans.langOf`. */
 export type Lang = "he" | "en";
-
-const NAME_CH = /[A-Za-z0-9֐-׿_]/;
 
 /**
  * Which mode the position `pos` is in.
@@ -156,7 +154,7 @@ export function withMode(snippet: string, m: Mode): string {
   const bare = snippet.startsWith("#") ? snippet.slice(1) : snippet;
   // Only commands take a hash. A snippet that does not start with a name — a
   // comment region, a bare `[`, plain text — is passed through untouched.
-  if (!NAME_CH.test(bare[0] ?? "")) return snippet;
+  if (!isNameStart(bare.charCodeAt(0))) return snippet;
   return m === "content" ? "#" + bare : bare;
 }
 
@@ -297,16 +295,26 @@ const CONTENT_HE: Record<string, string> = Object.fromEntries(
   CONTENT.map(([he, en]) => [en, he]),
 );
 
-/** Every whole `"…"` and `[…]` value in a snippet, said in `lang`. */
+/**
+ * Every whole `"…"` and `[…]` value in a snippet, said in `lang`.
+ *
+ * The values are found by `scan`, not by a regex over quotes and brackets: the
+ * scan is what knows a `"` inside a `[…]` body is a gershayim and not a string,
+ * and a `[` inside a string literal a character rather than a body (#304).
+ */
 function localised(snippet: string, lang: Lang): string {
   const table = lang === "en" ? CONTENT_EN : CONTENT_HE;
-  return snippet.replace(/"([^"\n]*)"|\[([^[\]\n]*)\]/gu, (whole, str: string | undefined, content: string | undefined) => {
-    const value = str ?? content;
-    if (value === undefined) return whole; // neither group matched, so nothing to localise
-    const into = table[value];
-    if (into === undefined) return whole;
-    return str === undefined ? `[${into}]` : `"${into}"`;
-  });
+  const sc = scan(snippet);
+  const edits: { from: number; to: number; into: string }[] = [];
+  for (const g of [...sc.strings, ...sc.contentGroups]) {
+    const into = table[snippet.slice(g.from, g.to)];
+    if (into !== undefined) edits.push({ from: g.from, to: g.to, into });
+  }
+  // Back to front, so one replacement's new length cannot move the next.
+  edits.sort((a, b) => b.from - a.from);
+  let out = snippet;
+  for (const e of edits) out = out.slice(0, e.from) + e.into + out.slice(e.to);
+  return out;
 }
 
 /**
@@ -336,7 +344,7 @@ function localised(snippet: string, lang: Lang): string {
 export function translated(snippet: string, lang: Lang): string {
   // The bare nested helpers. `#` is what tells `scan` this is a command rather
   // than a word, and `withMode` puts the right one back afterwards.
-  if (snippet && !snippet.startsWith("#") && NAME_CH.test(snippet[0])) {
+  if (snippet && !snippet.startsWith("#") && isNameStart(snippet.charCodeAt(0))) {
     const asCall = translated("#" + snippet, lang);
     return asCall.startsWith("#") ? asCall.slice(1) : asCall;
   }
@@ -489,7 +497,7 @@ export function insertionAt(
   // untouched, and so does this: a separator around them would be markup the
   // writer did not ask for.
   const bare = s.startsWith("#") ? s.slice(1) : s;
-  if (!NAME_CH.test(bare[0] ?? "")) return s;
+  if (!isNameStart(bare.charCodeAt(0))) return s;
 
   // `to` differs from `pos` only when the snippet replaces something — the `#`
   // and the half-typed name an autocompletion is finishing. The neighbour on the
@@ -516,7 +524,7 @@ export function insertionAt(
   // terminator, and Typst collapses runs of spaces, so it costs nothing on the
   // page.
   const last = s.replace("|", "").slice(-1);
-  if (NAME_CH.test(last) && (NAME_CH.test(after) || after === "[" || after === "(")) s += " ";
+  if (isNameCh(last.charCodeAt(0)) && (isNameCh(after.charCodeAt(0)) || after === "[" || after === "(")) s += " ";
   return s;
 }
 

@@ -19,7 +19,7 @@
 // so this is one rule in one place, in the same shape as `noteFor`, `legalAt`
 // and `insertionAt` beside it.
 
-import { assertScanText, scan, type Scan } from "./spans";
+import { assertScanText, commandAt, scan, type Scan } from "./spans";
 import { headingsFromScan } from "./headings";
 
 /**
@@ -128,10 +128,11 @@ const SERIES: readonly Series[] = [
 
 /** The series a snippet belongs to, if any. */
 function seriesFor(snippet: string): { series: Series; name: string } | null {
-  const m = /^#([A-Za-z0-9֐-׿_]+)\[/u.exec(snippet.trim());
-  if (!m) return null;
-  const series = SERIES.find((s) => s.names.includes(m[1]));
-  return series ? { series, name: m[1] } : null;
+  const s = snippet.trim();
+  const head = commandAt(s);
+  if (!head || s[head.to] !== "[") return null;
+  const series = SERIES.find((x) => x.names.includes(head.name));
+  return series ? { series, name: head.name } : null;
 }
 
 /**
@@ -176,8 +177,11 @@ export function continueSeries(doc: string, at: number, snippet: string, spans?:
   const value = gematria(written);
   if (value === 0) return snippet;
   const next = hebrewNumeral(value + 1) + suffixOf(written);
-  // Only the first group. The title is the writer's and the caret is in it.
-  return snippet.replace(/\[[^\]]*\]/u, `[${next}]`);
+  // Only the first group, off the scan — the brackets are the lexer's to find
+  // (#304). The title is the writer's and the caret is in it.
+  const group = scan(snippet).contentGroups[0];
+  if (!group) return snippet;
+  return snippet.slice(0, group.from) + next + snippet.slice(group.to);
 }
 
 // ---------------------------------------------------------------- resequencing

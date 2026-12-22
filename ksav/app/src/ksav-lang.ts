@@ -23,6 +23,7 @@ import {
   TIER_FAMILY,
 } from "./note-commands";
 import { plainTextApart } from "./plaintext";
+import { markerFields } from "./deferred";
 import {
   scan,
   splitArgs,
@@ -519,26 +520,9 @@ const FOOTNOTE_NAMES = new Set(Object.keys(NOTE_KINDS));
 const DEFER_REF_NAMES = new Set(DEFER_REF_COMMANDS);
 const DEFER_BODY_NAMES = new Set(DEFER_BODY_COMMANDS);
 
-/**
- * The name, and the layout, in a deferred marker's argument list.
- *
- * A local parse rather than a second document scan: the span is already in hand
- * and this runs on every keystroke. `deferred.ts` is the authority on the syntax;
- * this reads the two fields prose mode needs and ignores the rest.
- */
-function deferArgs(args: string): { name: string; kind: string | null } {
-  const kind = /(?:^|,)\s*(?:סוג|kind)\s*:\s*([A-Za-z0-9֐-׿_]+)/u.exec(args);
-  const named = /(?:^|,)\s*(?:שם|name)\s*:\s*"([^"]*)"/u.exec(args);
-  const positional = /^\s*"([^"]*)"/u.exec(args);
-  return {
-    name: named?.[1] ?? positional?.[1] ?? args.split(",")[0].trim(),
-    kind: kind?.[1] ?? null,
-  };
-}
-
 /** The name a deferred marker or body carries, whichever form it was written in. */
 function deferNameOf(text: string, n: Node): string {
-  if (n.args) return deferArgs(text.slice(n.args.from, n.args.to)).name;
+  if (n.args) return markerFields(text.slice(n.args.from, n.args.to)).name;
   // The bracket form: `#הערה_בשם[א]`, `#גוף_הערה[א][…]`.
   return n.bodies[0] ? text.slice(n.bodies[0].from, n.bodies[0].to).trim() : "";
 }
@@ -1038,7 +1022,7 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
     if (DEFER_REF_NAMES.has(s.name)) {
       if (s.args || s.bodies.length) {
         const name = deferNameOf(text, s);
-        const layout = s.args ? deferArgs(text.slice(s.args.from, s.args.to)).kind : null;
+        const layout = s.args ? markerFields(text.slice(s.args.from, s.args.to)).kind : null;
         // `סוג` defaults to a plain footnote, so an unrecognised layout counts in
         // the native series rather than starting a sequence of its own.
         const k = (layout != null ? NOTE_KINDS[layout] : null) ?? NOTE_KINDS["הערה"];
@@ -1623,8 +1607,10 @@ function foldLabelText(state: EditorState, range: { from: number; to: number }):
     if (head) return titleOf(s.text, head) || "…";
     const star = text.match(/\/\*\s*(.*)$/); // /* comment
     if (star) return (star[1].replace(/\*\/.*$/, "").trim() || "הערה") + " …";
-    const cmd = text.match(/#([A-Za-z֐-׿_][\w֐-׿]*)/u);
-    if (cmd) return cmd[1] + " …";
+    // The first call on the line, from the scan rather than a regex over `#`:
+    // a `#` in a comment or a string is not a command (#304).
+    const cmd = s.nodes.find((n) => n.from >= line.from && n.from <= line.to);
+    if (cmd) return cmd.name + " …";
     return "…";
   })();
   return { label, ...foldLength(docTextOf(state.doc), range) };

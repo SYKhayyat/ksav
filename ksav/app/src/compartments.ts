@@ -41,7 +41,7 @@ import { pairedDelimiters } from "./brackets";
 import * as sefarim from "./sefarim";
 import { insertionAt } from "./mode";
 import { docLang, snippetTab } from "./insert";
-import { docTextOf } from "./spans";
+import { docTextOf, isNameCh } from "./spans";
 import { noteDeleteKeys } from "./notedelete";
 import { escapeBack } from "./noteflow";
 import * as commands from "./commands";
@@ -418,8 +418,14 @@ function ksavCompletions(context: CompletionContext): CompletionResult | null {
   // and offer commands in the middle of an argument.
   const cite = sefarimCompletions(context);
   if (cite) return cite;
-  const word = context.matchBefore(/#[A-Za-z֐-׿_]*/u);
-  if (!word) return null;
+  // The `#name` before the caret, its characters read with the scanner's own
+  // name rule rather than a regex here (#304).
+  const line = docTextOf(context.state.doc);
+  let at = context.pos;
+  while (at > 0 && isNameCh(line.charCodeAt(at - 1))) at--;
+  if (at > 0 && line[at - 1] === "#") at--;
+  if (line[at] !== "#") return null;
+  const word = { from: at, to: context.pos, text: line.slice(at, context.pos) };
   if (word.from === word.to && !context.explicit) return null;
   const q = word.text.slice(1).toLowerCase();
   const insertApply =

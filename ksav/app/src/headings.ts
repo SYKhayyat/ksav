@@ -35,7 +35,12 @@ import {
   MAX_NAMED_LEVEL,
   NOT_HEADINGS,
   SPELLING,
+  commandAt,
   scan,
+  splitArgs,
+  splitArgsRaw,
+  topLevelColon,
+  type Group,
   type Node,
   type Scan,
 } from "./spans";
@@ -458,9 +463,45 @@ export function addContents(doc: string, lang: "he" | "en" = "he", depth: number
 const DEPTH_ARG: Record<"he" | "en", string> = { he: "עומק", en: "depth" };
 /** The argument on a heading that keeps it out, in each language. */
 const IN_CONTENTS_ARG: Record<"he" | "en", string> = { he: "בתוכן", en: "outlined" };
-/** Both spellings of both, for reading a call written in either language. */
-const ANY_DEPTH = /(?:^|,)\s*(?:עומק|depth)\s*:\s*([^,]*)/;
-const ANY_IN_CONTENTS = /(?:^|,)\s*(?:בתוכן|outlined)\s*:\s*(?:false|לא)\s*(?=,|$)/;
+
+/** A named argument's value, whitespace included on neither side. */
+interface NamedArg {
+  /** Its value, whitespace included on neither side. */
+  value: Group;
+}
+
+/**
+ * The named arguments among `names` in `text[from..to)`, in order.
+ *
+ * Read through `splitArgs`/`topLevelColon`, not a regex over the argument list:
+ * a regex cannot tell `עומק: 2` from the same words inside a content body or a
+ * string (#304).
+ */
+function namedArgsIn(text: string, from: number, to: number, names: readonly string[]): NamedArg[] {
+  const out: NamedArg[] = [];
+  for (const g of splitArgs(text, from, to)) {
+    const colon = topLevelColon(text, g.from, g.to);
+    if (colon < 0) continue;
+    if (!names.includes(text.slice(g.from, colon).trim())) continue;
+    let a = colon + 1;
+    let b = g.to;
+    while (a < b && /\s/.test(text[a])) a++;
+    while (b > a && /\s/.test(text[b - 1])) b--;
+    out.push({ value: { from: a, to: b } });
+  }
+  return out;
+}
+
+/** Every argument of an argument list that is not one of `names`, trimmed. */
+function argsWithout(text: string, names: readonly string[]): string[] {
+  return splitArgs(text, 0, text.length)
+    .filter((g) => {
+      const colon = topLevelColon(text, g.from, g.to);
+      const key = colon < 0 ? null : text.slice(g.from, colon).trim();
+      return key === null || !names.includes(key);
+    })
+    .map((g) => text.slice(g.from, g.to).trim());
+}
 
 /** The `#תוכן` call this document has, if it has one. */
 export function contentsCall(doc: string): { from: number; to: number; args: string; lang: "he" | "en" } | null {
@@ -478,9 +519,9 @@ export function contentsCall(doc: string): { from: number; to: number; args: str
 export function contentsDepth(doc: string): number | null {
   const call = contentsCall(doc);
   if (!call) return null;
-  const m = ANY_DEPTH.exec(call.args);
-  if (!m) return null;
-  const n = Number(m[1].trim());
+  const found = namedArgsIn(call.args, 0, call.args.length, [DEPTH_ARG.he, DEPTH_ARG.en]);
+  if (!found.length) return null;
+  const n = Number(call.args.slice(found[0].value.from, found[0].value.to));
   return Number.isInteger(n) && n > 0 ? n : null;
 }
 
@@ -498,9 +539,9 @@ export function contentsDepth(doc: string): number | null {
 export function setContentsDepth(doc: string, depth: number | null): Edit | null {
   const call = contentsCall(doc);
   if (!call) return null;
-  const rest = call.args.replace(ANY_DEPTH, "").replace(/^\s*,\s*/, "").trim();
+  const rest = argsWithout(call.args, [DEPTH_ARG.he, DEPTH_ARG.en]);
   const arg = depth === null ? "" : `${DEPTH_ARG[call.lang]}: ${depth}`;
-  const inner = [arg, rest].filter(Boolean).join(", ");
+  const inner = [arg, ...rest].filter(Boolean).join(", ");
   const name = call.lang === "en" ? "#toc" : "#תוכן";
   const replacement = `${name}(${inner})`;
   const text = doc.slice(0, call.from) + replacement + doc.slice(call.to);
@@ -510,7 +551,11 @@ export function setContentsDepth(doc: string, depth: number | null): Edit | null
 /** Does this heading enter the table of contents? */
 export function inContents(doc: string, h: HeadingInfo): boolean {
   if (h.argsFrom === null || h.argsTo === null) return true;
-  return !ANY_IN_CONTENTS.test(doc.slice(h.argsFrom, h.argsTo));
+  const args = doc.slice(h.argsFrom, h.argsTo);
+  const found = namedArgsIn(args, 0, args.length, [IN_CONTENTS_ARG.he, IN_CONTENTS_ARG.en]);
+  if (!found.length) return true;
+  const v = args.slice(found[found.length - 1].value.from, found[found.length - 1].value.to);
+  return v !== "false" && v !== "לא";
 }
 
 /**
@@ -538,7 +583,8 @@ export function toggleInContents(doc: string, h: HeadingInfo, pos = -1): Edit | 
     // Put it back: strip the argument, and the empty `()` with it if that is
     // all there was. `#כותרת1()` is legal and ugly, and it is not what the
     // document looked like before the writer pressed this.
-    const inner = doc.slice(h.argsFrom!, h.argsTo!).replace(ANY_IN_CONTENTS, "").replace(/^\s*,\s*/, "").trim();
+    const args = doc.slice(h.argsFrom!, h.argsTo!);
+    const inner = argsWithout(args, [IN_CONTENTS_ARG.he, IN_CONTENTS_ARG.en]).join(", ");
     const from = inner ? h.argsFrom! : h.nameTo;
     const to = inner ? h.argsTo! : h.argsTo! + 1;
     const text = doc.slice(0, from) + inner + doc.slice(to);
@@ -626,7 +672,25 @@ export function levelUnder(doc: string, pos: number, all: HeadingInfo[] = headin
 
 /** The `רמה:` / `level:` argument in `#כותרת`, as one that fits where it lands. */
 export function continueLevel(doc: string, pos: number, snippet: string): string {
-  const m = /^#(כותרת|hlevel)\((רמה|level):\s*\d+/u.exec(snippet.trim());
-  if (!m) return snippet;
-  return snippet.replace(/(\((?:רמה|level):\s*)\d+/u, `$1${levelUnder(doc, pos)}`);
+  const leading = snippet.length - snippet.trimStart().length;
+  const head = commandAt(snippet, leading);
+  if (!head || (head.name !== "כותרת" && head.name !== "hlevel")) return snippet;
+  const open = snippet.indexOf("(", head.to);
+  if (open < 0) return snippet;
+  const close = scan(snippet).closes.get(open);
+  if (close == null) return snippet;
+  for (const g of splitArgsRaw(snippet, open + 1, close)) {
+    const colon = topLevelColon(snippet, g.from, g.to);
+    if (colon < 0) continue;
+    const key = snippet.slice(g.from, colon).trim();
+    if (key !== SPELLING.headingLevel.he && key !== SPELLING.headingLevel.en) continue;
+    let a = colon + 1;
+    let b = g.to;
+    while (a < b && /\s/.test(snippet[a])) a++;
+    while (b > a && /\s/.test(snippet[b - 1])) b--;
+    if (!/^\d+$/.test(snippet.slice(a, b))) return snippet;
+    const level = String(levelUnder(doc, pos));
+    return snippet.slice(0, a) + level + snippet.slice(b);
+  }
+  return snippet;
 }

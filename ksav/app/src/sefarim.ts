@@ -13,6 +13,7 @@
 
 import type { Backend, SeferDef } from "./api";
 import { HEBREW, markPattern } from "./engine.gen";
+import { nameStartBefore } from "./spans";
 
 /**
  * The commands whose first argument is a sefer name.
@@ -101,10 +102,12 @@ export function seferArgAt(text: string, pos: number): SeferArg | null {
   // Everything between the command and the quote must be an open paren and
   // nothing else. A comma there means this is a later argument — the daf — and
   // a sefer list would be actively unhelpful.
-  const before = text.slice(0, quote);
-  const open = before.match(/#([A-Za-z֐-׿_]+)\(\s*$/u);
-  if (!open) return null;
-  if (!CITE_COMMANDS.includes(open[1])) return null;
+  const before = text.slice(0, quote).replace(/\s+$/u, "");
+  if (!before.endsWith("(")) return null;
+  const open = before.length - 1;
+  const nameAt = nameStartBefore(before, open);
+  if (nameAt === open || before[nameAt - 1] !== "#") return null;
+  if (!CITE_COMMANDS.includes(before.slice(nameAt, open))) return null;
   return { from: quote + 1, to: pos, query: text.slice(quote + 1, pos) };
 }
 

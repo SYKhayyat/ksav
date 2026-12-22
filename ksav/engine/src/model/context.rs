@@ -125,6 +125,12 @@ fn setup(setup: &DocConfig, channels: &Channels) -> String {
         p.push_str("\\ksavomitrefused\n");
     }
     let _ = writeln!(p, "\\input {FONT_MAP}");
+    // The document's own ConTeXt bodies, before any call to them, as the
+    // LaTeX writer moves its escape-block bodies into the preamble.
+    for source in &channels.own.context_sources {
+        p.push_str(source.trim_matches('\n'));
+        p.push('\n');
+    }
 
     // Page.
     match (setup.page_width_cm, setup.page_height_cm) {
@@ -365,7 +371,7 @@ impl Writer<'_> {
     /// A command: the body `ksav-env.tex` defines for it, or each refusal the
     /// capability table reports for the call, in its order.
     fn call(&mut self, c: &Call) {
-        if !self.channels.own.latex.contains_key(c.command.name()) && self.headings.settle(c) {
+        if !self.channels.own.context.contains_key(c.command.name()) && self.headings.settle(c) {
             for (i, keys) in self.headings.changed(text) {
                 let _ = write!(self.out, "\\ksavheading{{{}}}{{{keys}}}", HEADS[i]);
             }
@@ -377,21 +383,33 @@ impl Writer<'_> {
             .positional
             .iter()
             .chain(args.named.iter().map(|o| &o.value));
-        let own = &self.channels.own.latex;
-        let refused: Vec<Feature> =
-            capability::call_features(c, own, args.positional.len(), !args.named.is_empty())
-                .into_iter()
-                .chain(
-                    values
-                        .filter_map(capability::arg_shape)
-                        .map(Feature::Argument),
-                )
-                .filter(|f| matches!(support(Engine::Context, *f), Support::Refused(_)))
-                .collect();
+        let (lists, maps) = capability::positional_shapes(&args.positional);
+        let refused: Vec<Feature> = capability::call_features(
+            c,
+            &self.channels.own,
+            args.positional.len(),
+            !args.named.is_empty(),
+            lists,
+            maps,
+        )
+        .into_iter()
+        .chain(
+            values
+                .filter_map(capability::arg_shape)
+                .map(Feature::Argument),
+        )
+        .filter(|f| matches!(support(Engine::Context, *f), Support::Refused(_)))
+        .collect();
         let name = c.command.name();
         let found = match &c.command {
-            Command::Vocab(_) => body(name),
-            Command::Own(_) => None,
+            Command::Vocab(_) => self
+                .channels
+                .own
+                .context
+                .get(name)
+                .copied()
+                .or_else(|| body(name)),
+            Command::Own(_) => self.channels.own.context.get(name).copied(),
         };
         let body = match found {
             Some(body) if refused.is_empty() => body,
@@ -720,6 +738,7 @@ impl Writer<'_> {
                     }
                     let _ = write!(self.out, "{{{}}}", image_file(&image.asset));
                 }
+                Inline::Foreign(f) if f.engine == Engine::Context && declares(&f.source) => {}
                 Inline::Foreign(f) if f.engine == Engine::Context => self.push(&f.source),
                 Inline::Foreign(f) => self.refused(Feature::Foreign(f.engine)),
                 Inline::Call(c) => self.call(c),
@@ -784,28 +803,27 @@ pub fn text(s: &str) -> String {
 pub fn bodies() -> &'static std::collections::BTreeMap<&'static str, Body> {
     static BODIES: std::sync::OnceLock<std::collections::BTreeMap<&'static str, Body>> =
         std::sync::OnceLock::new();
-    BODIES.get_or_init(|| {
-        KSAV_ENV
-            .lines()
-            .filter_map(|line| {
-                let rest = line.trim_start().strip_prefix("% \\ksavdefine{")?;
-                let (name, rest) = rest.split_once('}')?;
-                let spec = rest.strip_prefix('{')?;
-                let (mut depth, mut positional, mut named) = (0usize, 0, false);
-                for c in spec.chars() {
-                    match c {
-                        '{' => depth += 1,
-                        '}' if depth == 0 => break,
-                        '}' => depth -= 1,
-                        'm' if depth == 0 => positional += 1,
-                        'O' if depth == 0 => named = true,
-                        _ => {}
-                    }
-                }
-                Some((name, Body { positional, named }))
-            })
-            .collect()
+    BODIES.get_or_init(|| declared(KSAV_ENV).collect())
+}
+
+/// Every body a ConTeXt source declares: each line that starts (after
+/// indentation) `% \ksavdefine{name}{spec}`, as `ksav-env.tex` writes them.
+pub fn declared(source: &str) -> impl Iterator<Item = (&str, Body)> {
+    source.lines().filter_map(|line| {
+        let rest = line
+            .trim_start()
+            .strip_prefix("% \\ksavdefine{")
+            .or_else(|| line.trim_start().strip_prefix("\\ksavdefine{"))?;
+        let (name, rest) = rest.split_once('}')?;
+        let spec = rest.strip_prefix('{')?;
+        Some((name, super::latex::parse_spec(spec)))
     })
+}
+
+/// Whether a ConTeXt escape block declares a body.
+#[must_use]
+pub fn declares(source: &str) -> bool {
+    declared(source).next().is_some()
 }
 
 /// The body `ksav-env.tex` has for a command, if any.

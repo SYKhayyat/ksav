@@ -279,9 +279,13 @@ fn a_documents_own_command_is_reported_by_its_body() {
     assert_eq!(
         gaps[0].feature,
         Feature::Own {
+            vocab: None,
             latex: None,
+            context: None,
             positional: 1,
-            named: false
+            named: false,
+            lists: 0,
+            maps: 0
         }
     );
     assert_eq!(gaps[0].detail.as_deref(), Some("#שלי"));
@@ -293,12 +297,18 @@ fn a_documents_own_command_is_reported_by_its_body() {
 
     // A body of another shape is refused, and says so.
     let two = Feature::Own {
+        vocab: None,
         latex: Some(Body {
             positional: 2,
             named: false,
+            lists: 0,
+            maps: 0,
         }),
+        context: None,
         positional: 1,
         named: false,
+        lists: 0,
+        maps: 0,
     };
     assert!(matches!(support(Engine::Latex, two), Support::Refused(_)));
     assert!(matches!(support(Engine::Context, two), Support::Refused(_)));

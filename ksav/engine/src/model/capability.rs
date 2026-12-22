@@ -494,7 +494,7 @@ pub fn portable(body: &Flow) -> Vec<Engine> {
 #[must_use]
 pub fn uses(body: &Flow) -> Vec<(Feature, Span, Option<String>)> {
     let own = own_bodies(body);
-    walk(body, &own.latex).out
+    walk(body, &own).out
 }
 
 /// The bodies a document gives commands for engines other than Typst.
@@ -506,13 +506,21 @@ pub struct OwnBodies {
     pub latex_sources: Vec<String>,
     /// The bodies they declare, by command name. A later one wins, as in TeX.
     pub latex: std::collections::BTreeMap<String, super::latex::Body>,
+    /// Every ConTeXt escape block that declares a body (`\ksavdefine{…}`), in
+    /// order, for the same reason.
+    pub context_sources: Vec<String>,
+    /// The ConTeXt bodies they declare, by command name.
+    pub context: std::collections::BTreeMap<String, super::latex::Body>,
 }
 
 /// What [`OwnBodies`] a document declares.
 #[must_use]
 pub fn own_bodies(body: &Flow) -> OwnBodies {
+    let empty = OwnBodies::default();
+    let found = walk(body, &empty);
     let mut out = OwnBodies {
-        latex_sources: walk(body, &std::collections::BTreeMap::new()).latex,
+        latex_sources: found.latex,
+        context_sources: found.context,
         ..OwnBodies::default()
     };
     out.latex_sources.retain(|s| super::latex::declares(s));
@@ -521,19 +529,23 @@ pub fn own_bodies(body: &Flow) -> OwnBodies {
             out.latex.insert(name.to_string(), b);
         }
     }
+    out.context_sources.retain(|s| super::context::declares(s));
+    for source in &out.context_sources {
+        for (name, b) in super::context::declared(source) {
+            out.context.insert(name.to_string(), b);
+        }
+    }
     out
 }
 
-fn walk<'a>(
-    body: &Flow,
-    own: &'a std::collections::BTreeMap<String, super::latex::Body>,
-) -> Walk<'a> {
+fn walk<'a>(body: &Flow, own: &'a OwnBodies) -> Walk<'a> {
     let mut walk = Walk {
         out: Vec::new(),
         span: Span::default(),
         notes: 0,
         own,
         latex: Vec::new(),
+        context: Vec::new(),
     };
     for block in &body.blocks {
         walk.span = block.span;
@@ -547,10 +559,12 @@ struct Walk<'a> {
     span: Span,
     /// How many notes deep the walk is.
     notes: usize,
-    /// The document's own LaTeX bodies.
-    own: &'a std::collections::BTreeMap<String, super::latex::Body>,
+    /// The document's own bodies.
+    own: &'a OwnBodies,
     /// The source of every LaTeX escape block, in order.
     latex: Vec<String>,
+    /// The source of every ConTeXt escape block, in order.
+    context: Vec<String>,
 }
 
 impl Walk<'_> {
@@ -686,6 +700,8 @@ impl Walk<'_> {
                 Inline::Foreign(f) => {
                     if f.engine == Engine::Latex {
                         self.latex.push(f.source.clone());
+                    } else if f.engine == Engine::Context {
+                        self.context.push(f.source.clone());
                     }
                     self.add(Feature::Foreign(f.engine), None);
                 }
@@ -694,11 +710,17 @@ impl Walk<'_> {
                         .args
                         .as_ref()
                         .map_or((0, false), |a| (a.positional.len(), !a.named.is_empty()));
-                    for feature in call_features(c, self.own, positional, named) {
+                    let (lists, maps) = c
+                        .args
+                        .as_ref()
+                        .map_or((0, 0), |a| positional_shapes(&a.positional));
+                    for feature in call_features(c, self.own, positional, named, lists, maps) {
                         self.add(feature, Some(format!("#{}", c.command.name())));
                     }
                     let settings = matches!(&c.command, super::Command::Vocab(name)
-                        if super::heading::is_settings(name) && !self.own.contains_key(*name));
+                        if super::heading::is_settings(name)
+                            && !self.own.latex.contains_key(*name)
+                            && !self.own.context.contains_key(*name));
                     if let Some(args) = &c.args {
                         if settings {
                             self.settings_but(On::Heading, &args.named, super::heading::reads);

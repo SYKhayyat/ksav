@@ -7220,9 +7220,13 @@
     // which would otherwise leak a "1." into every HTML heading.
     return html.elem("h" + str(calc.min(lvl, 6)), it.body)
   }
-  let scheme = _cfg_pick(c, "מספור", lvl, none)
-  let pre = _cfg_pick(c, "קידומת", lvl, "")
-  let suf = _cfg_pick(c, "סיומת", lvl, "")
+  // `it.numbering` is none only on furniture built as a heading — the
+  // contents' own title, a caption, an index title — which says it is not a
+  // chapter and never takes the document's numbering or its template.
+  let furniture = it.numbering == none
+  let scheme = if furniture { none } else { _cfg_pick(c, "מספור", lvl, none) }
+  let pre = if furniture { "" } else { _cfg_pick(c, "קידומת", lvl, "") }
+  let suf = if furniture { "" } else { _cfg_pick(c, "סיומת", lvl, "") }
   let show_pre = pre != none and pre != ""
   let show_suf = suf != none and suf != ""
   let has_num = scheme != none
@@ -8879,7 +8883,7 @@
     let at = el.location()
     let lvl = el.level
     let c = _cfg_with(_hd_cfg.at(at), _hd_own.at(at))
-    let scheme = _cfg_pick(c, "מספור", lvl, none)
+    let scheme = if el.numbering == none { none } else { _cfg_pick(c, "מספור", lvl, none) }
     let pre = _cfg_pick(c, "קידומת", lvl, "")
     let suf = _cfg_pick(c, "סיומת", lvl, "")
     let show_pre = pre != none and pre != ""

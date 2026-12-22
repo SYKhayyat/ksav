@@ -426,8 +426,13 @@ the engine keeps nothing for a buffer that is not asking."
         (dolist (note notes)
           (let* ((from (funcall at (alist-get 'from note)))
                  (deferred (alist-get 'deferred note))
+                 ;; The answer carries offsets, not prose (#325); `at' answers a
+                 ;; 1-based buffer position and `substring' counts from 0.
                  (body (replace-regexp-in-string
-                        "[ \t\n]+" " " (or (alist-get 'text note) ""))))
+                        "[ \t\n]+" " "
+                        (substring text
+                                   (1- (funcall at (alist-get 'bodyFrom note)))
+                                   (1- (funcall at (alist-get 'bodyTo note)))))))
             (insert (make-string (* 2 (or (alist-get 'depth note) 0)) ?\s))
             (insert-text-button
              (format "%s %s" (alist-get 'series note) (alist-get 'command note))

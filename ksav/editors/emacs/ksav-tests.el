@@ -784,6 +784,22 @@ longer exists."
       ;; surface still pointing at them.
       (should-not (cl-some (lambda (c) (eq t (alist-get 'deprecated c))) commands)))))
 
+(ert-deftest ksav-live-notes-lists-each-notes-own-prose ()
+  "A note's body is this buffer's text between the offsets the answer carries.
+
+`ksav-notes' read a `text' field the answer no longer sends (#325), and listed
+notes with no words; the body is sliced from our own text, in UTF-16 offsets."
+  (ksav-tests--with-engine
+    (let ((source (generate-new-buffer " ksav-notes-source")))
+      (unwind-protect
+          (with-current-buffer source
+            (insert "𝔸\n#הערה[גוף ההערה]")
+            (ksav-notes)
+            (with-current-buffer "*ksav notes*"
+              (should (string-match-p "גוף ההערה" (buffer-string)))))
+        (when (get-buffer "*ksav notes*") (kill-buffer "*ksav notes*"))
+        (when (buffer-live-p source) (kill-buffer source))))))
+
 (ert-deftest ksav-live-spells-hebrew ()
   (ksav-tests--with-engine
     (let ((answer (ksav-call "spell" '((text . "שלום עולם קשקשתיבלגז") (user_words . "")))))

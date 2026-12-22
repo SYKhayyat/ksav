@@ -57,7 +57,8 @@ const words = (s) => s.replace(/\s+/gu, " ").trim();
 const notesOf = async (text, doc) => {
   const a = await ask("notes", { doc, text });
   await ask("notes", { doc, close: true });
-  return (a.notes ?? a.answer?.notes ?? []).map((n) => [n.command, n.depth, n.series, n.hasBody, words(n.text)]);
+  // The answer carries offsets, not prose (#325): the body is our own text between them.
+  return (a.notes ?? a.answer?.notes ?? []).map((n) => [n.command, n.depth, n.series, n.hasBody, words(text.slice(n.bodyFrom, n.bodyTo))]);
 };
 const framesOf = async (text) => ((await ask("scan", { text })).frames ?? []).map((f) => [f.name, f.ctx]);
 

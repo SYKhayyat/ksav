@@ -197,7 +197,7 @@ path, under a comment that said the trim made it affordable.
       line by line on every keystroke, by `changes.ts::build` and
       `ruler.ts::marksIn`, which is the whole 2.4 ms of every case past the
       bound, before the far-apart fix and after it.
-- [ ] **no issue filed yet — needs its own** — `plainText` drops the words after
+- [x] **part of #373** — `plainText` dropped the words after
       a call nested in an argument list's content.
       `plainText('#סימן("א", [דיני #הדגשה[תפילה] בבוקר])')` is `דיני תפילה`; it
       should end `בבוקר`. In `plaintext.ts::markupOf` the walk over the content

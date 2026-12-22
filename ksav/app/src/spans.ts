@@ -1493,8 +1493,13 @@ export function scan(text: string): Scan {
       return hit;
     }
   }
-  SCAN_MISSES++;
-  const fresh = rescan(text) ?? scanUncached(text);
+  // An incremental rescan is not a whole-document scan: the counter below is
+  // what the browser fence reads as "the typing path re-derived the document",
+  // and counting a windowed rescan would make it say that of every keystroke
+  // after the first (#445).
+  const resumed = rescan(text);
+  if (resumed === null) SCAN_MISSES++;
+  const fresh = resumed ?? scanUncached(text);
   CACHE.push(fresh);
   if (CACHE.length > CACHE_SIZE) CACHE.shift();
   if (text.length >= INCREMENTAL_FROM) RESUME = fresh;
@@ -1517,17 +1522,20 @@ const CACHE: Scan[] = [];
 let SCAN_MISSES = 0;
 
 /**
- * Number of uncached lexes since the last test reset.
+ * Number of whole-document scans since the last test reset: scans taken from
+ * nothing rather than from the last scan of the document by the window the
+ * edit changed.
  *
  * This is deliberately a counter rather than a timing assertion: the useful
- * boundary is that a consumer reuses one `Scan`, not that a shared runner has
- * a particular speed today. It is read by the focused scan-seam regression.
+ * boundary is that the typing path does not re-derive the document, not that a
+ * shared runner has a particular speed today. It is read by the focused
+ * scan-seam regression and by the browser's `incremental` fence (#445).
  */
 export function scanMissCount(): number {
   return SCAN_MISSES;
 }
 
-/** Reset only the uncached-lex counter, without evicting any scan. */
+/** Reset the scan counters, without evicting any scan. */
 export function resetScanInstrumentation(): void {
   SCAN_MISSES = 0;
   LEX_PASSES = 0;

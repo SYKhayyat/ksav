@@ -911,7 +911,9 @@ function lexCore(
         // Recovery changes the state only when there is a frame to unwind or
         // code mode to leave. A stray closer in top-level prose needs no re-lex;
         // one that met an open frame still does — it is not a balanced document.
-        if (top || ctx !== "content") needsRecovery = true;
+        // A stray one in prose changes nothing in either reading, so it asks for
+        // no second pass (which every keystroke in such a document would pay).
+        if (top ? !strayProse : ctx !== "content") needsRecovery = true;
         // Whatever the closer was, unwind one level. On a balanced document this
         // is exactly the branch above; on an unbalanced one it is what keeps the
         // lint reading the rest of the text the way the renderer will.

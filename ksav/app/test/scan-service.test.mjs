@@ -20,7 +20,13 @@ export async function run() {
   check("balanced scan and delimiters share one lexical pass", lexPassCount(), 1);
 
   clearScanCache();
-  const malformed = "#f([😀)";
+  // A stray `)` in a note's body is prose: both readings agree, so one pass.
+  scan("#f([😀)");
+  delimiters("#f([😀)");
+  check("a stray paren in a body asks for no second pass", lexPassCount(), 1);
+
+  clearScanCache();
+  const malformed = "#f(😀])";
   scan(malformed);
   delimiters(malformed);
   check("malformed recovery is a second pass only when needed", lexPassCount(), 2);

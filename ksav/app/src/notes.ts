@@ -77,12 +77,9 @@ import {
 } from "./channels";
 import { dumpFor } from "./apparatus";
 import { canonicalName, docLang, insertionAt, translated } from "./mode";
-import { DEFAULT_NOTE_KIND, DEFER_BODY_COMMANDS, DEFER_REF_COMMANDS, TIERS, opensNoteBody, tierCommand } from "./note-commands";
+import { DEFAULT_NOTE_KIND, TIERS, opensNoteBody, tierCommand } from "./note-commands";
 import {
   commandAt,
-  editBetween,
-  ownCopy,
-  resumable,
   scan as scanSpans,
   splitArgsRaw,
   topLevelColon,
@@ -306,64 +303,23 @@ export interface NoteSpan {
  *
  * # After an edit, from the index before it
  *
- * A keystroke is a miss, in every window: the context strip asks which note
- * the caret is in after every one. An edit reaches one stretch of the text
- * and the incremental scan says which (`spans.ts::editBetween`), so the index
- * of the version before is kept and the next is made from it (`indexAfter`),
- * not from every call in the document.
+ * A keystroke reaches this file's readers synchronously; the engine's changed
+ * rows (`noteindex.rs::Doc::answer`) and `indexmirror.ts` keep the index up to
+ * date, and `carryIndex` shifts it across a prose keystroke until the answer
+ * lands. The walk below is only the fallback for a text no engine answer has
+ * described yet.
  */
 let NOTE_INDEX: Dated | null = null;
-
-/**
- * The index the next edit's is made from: the last one read off a scan the
- * next scan will be made from (`spans.ts::resumable`). Not `NOTE_INDEX`
- * itself, because that is put out by whoever asks about any other text — a
- * title, a snippet, another document — between two keystrokes.
- */
-let BASE: Indexed | null = null;
 
 /**
  * An index and the text it is of, with nothing said of how it was made.
  *
  * What `notesIn` reads and `installIndex`/`carryIndex` write: an index the
- * engine built, or one shifted across a keystroke, is complete on its own. It
- * is `Indexed` below, what `BASE` holds, that adds the scan and the tally the
- * next edit's index is made from.
+ * engine built, or one shifted across a keystroke, is complete on its own.
  */
 interface Dated {
   text: string;
   index: readonly NoteSpan[];
-}
-
-/** An index, and what the next version's needs of it. */
-interface Indexed extends Dated {
-  /** The scan the index was read off. */
-  scan: Scan;
-  /**
-   * How many of the notes the walk of `arrange` reached, which is all of
-   * them but for deferred notes written in a ring. Those stand first, each
-   * note of depth 0 followed by the notes filed under it, and the notes of
-   * depth 0 are in the order of the file. The rest follow in no such order.
-   */
-  reached: number;
-  /** Where the deferred notes stand in the index, ascending. */
-  deferred: readonly number[];
-}
-
-let WHOLE_INDEXES = 0;
-let NOTES_INDEXED = 0;
-
-/**
- * How many times an index has been made from every call of a document, and
- * how many notes have been read off a scan to make any index. Counters and
- * not timings, as `spans.ts::scanMissCount` is: what the fence asks is that
- * a keystroke adds nothing to the first and a paragraph's worth to the second.
- */
-export function wholeIndexCount(): number {
-  return WHOLE_INDEXES;
-}
-export function notesIndexedCount(): number {
-  return NOTES_INDEXED;
 }
 
 /**
@@ -523,20 +479,14 @@ export function notesIn(doc: string): readonly NoteSpan[] {
  */
 export function notesOf(doc: string, scanned: Scan): readonly NoteSpan[] {
   if (NOTE_INDEX?.text === doc) return NOTE_INDEX.index;
-  const made = (BASE && indexAfter(BASE, doc, scanned)) ?? wholeIndex(doc, scanned);
+  // The engine's changed-rows answer is installed by `indexmirror.ts`; this
+  // walk is the fallback for a document the engine has not answered about yet
+  // (a snippet, a half-typed string, the first frame). The TypeScript
+  // incremental index that used to follow the scan edit by edit is gone: the
+  // engine and `indexmirror.ts` own that now (#443).
+  const made = wholeIndex(doc, scanned);
   NOTE_INDEX = made;
-  if (resumable(scanned)) BASE = made;
   return made.index;
-}
-
-/**
- * The index made from the document and from nothing else.
- *
- * What `notesOf` is held against: it answers from the index before wherever
- * it can, and this never does. It keeps nothing either.
- */
-export function notesFromNothing(doc: string, scanned: Scan = scanSpans(doc)): readonly NoteSpan[] {
-  return wholeIndex(doc, scanned).index;
 }
 
 /** The span of a note written with its prose, or null where it has none yet to show. */
@@ -544,7 +494,6 @@ function inlineSpan(doc: string, s: Scan, n: Node): NoteSpan | null {
   const closed = n.bodies.length > 0;
   const body = closed ? n.bodies[n.bodies.length - 1] : unclosedBody(s, n);
   if (!body) return null;
-  NOTES_INDEXED += 1;
   return {
     from: n.from,
     // An unclosed note ran off the end of the document. Report it as far as it
@@ -561,8 +510,7 @@ function inlineSpan(doc: string, s: Scan, n: Node): NoteSpan | null {
   };
 }
 
-function wholeIndex(doc: string, scanned: Scan): Indexed {
-  WHOLE_INDEXES += 1;
+function wholeIndex(doc: string, scanned: Scan): Dated {
   const s = scanned;
   const { refs, defs } = scanDeferred(doc, scanned);
 
@@ -589,8 +537,7 @@ function wholeIndex(doc: string, scanned: Scan): Indexed {
 
   for (const r of refs) {
     const d = bodyFor.get(r.name);
-    NOTES_INDEXED += 1;
-    const span: NoteSpan = {
+      const span: NoteSpan = {
       from: r.from,
       to: r.to,
       bodyFrom: d ? d.bodyFrom : r.to,
@@ -633,161 +580,8 @@ function wholeIndex(doc: string, scanned: Scan): Indexed {
     return null;
   };
 
-  const { order: index, reached } = arrange(spans, parentOf);
-  const deferred: number[] = [];
-  for (let i = 0; i < index.length; i++) if (index[i].deferred) deferred.push(i);
-  return { text: doc, index: Object.freeze(index), scan: scanned, reached, deferred };
-}
-
-const DEFERRED = new Set([...DEFER_REF_COMMANDS, ...DEFER_BODY_COMMANDS]);
-const startOf = (n: { from: number }) => n.from;
-
-/** The first index whose `from` is at least `at`, in a list in the order of the file. */
-function firstFrom(list: readonly { from: number }[], at: number): number {
-  let lo = 0;
-  let hi = list.length;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if (startOf(list[mid]) < at) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo;
-}
-
-/**
- * Where the first note of depth 0 that begins at or after `at` stands among
- * the `reached` notes of an index, or `reached` where none does.
- *
- * Only the notes of depth 0 are in the order of the file: what is filed
- * under one may be written anywhere, a note in a far body under its marker.
- * So a probe is answered by the note of depth 0 it is filed under.
- */
-function firstTop(index: readonly NoteSpan[], reached: number, at: number): number {
-  let lo = 0;
-  let hi = reached;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    let top = mid;
-    while (index[top].depth > 0) top--;
-    if (index[top].from < at) lo = mid + 1;
-    else hi = mid;
-  }
-  return lo;
-}
-
-/**
- * A note after an edit that did not reach it: each of its ends that stands at
- * or after `from` moved by `delta`. The marker and the prose of a deferred
- * note are apart, so each end is asked by itself; the note itself comes back
- * where nothing of it moved.
- */
-function moved(n: NoteSpan, from: number, delta: number): NoteSpan {
-  const marker = n.from >= from ? delta : 0;
-  const body = n.bodyFrom >= from ? delta : 0;
-  const def = n.deferred !== null && n.deferred.defFrom >= from ? delta : 0;
-  if (marker === 0 && body === 0 && def === 0) return n;
-  return {
-    from: n.from + marker,
-    to: n.to + marker,
-    bodyFrom: n.bodyFrom + body,
-    bodyTo: n.bodyTo + body,
-    hasBody: n.hasBody,
-    command: n.command,
-    text: n.text,
-    depth: n.depth,
-    series: n.series,
-    deferred:
-      n.deferred !== null && def !== 0
-        ? { name: n.deferred.name, defFrom: n.deferred.defFrom + def, defTo: n.deferred.defTo + def }
-        : n.deferred,
-  };
-}
-
-/**
- * The index after an edit, made from the index before it: the notes in the
- * stretch the edit reached are read off the scan again and the rest are kept,
- * the ones after it moved.
- *
- * Outside the stretch the calls are the same calls (`spans.ts::editBetween`)
- * and no call crosses either end of it, so a note outside it is the same
- * note, filed under the note it was filed under, and a note inside it has
- * every note around it inside it too. Notes may come and go in the stretch:
- * nothing here is numbered.
- *
- * The stretch's notes stand in the index where the old stretch's stood, and
- * that is not found by where a note begins. A note in a far body is filed
- * under its marker, so the index is in the order of the file only from one
- * note of depth 0 to the next (`firstTop`). With no deferred call in it the
- * stretch holds whole notes of depth 0 and nothing filed under them from
- * anywhere else, so its notes are the run between two such notes. What
- * stands before that run may still be written after the stretch, and what
- * stands after it before: a far body, and the notes in it.
- *
- * Null whenever the old index cannot be trusted to say what the new one is
- * outside the stretch, and the caller indexes the document:
- *
- *  - the scan was not made from the scan this index was read off;
- *  - a deferred note, marker or body, begins in the stretch, before or
- *    after: its other half is somewhere else, and has or loses a body there,
- *    and the notes in a body are filed wherever its marker is.
- *
- * What is kept is kept as it is, its words with it. A note made here takes
- * its words as a copy (`ownCopy`), so the versions of the document held
- * through an index are one — the last to be indexed whole — and not one for
- * every paragraph edited since.
- */
-function indexAfter(was: Indexed, doc: string, now: Scan): Indexed | null {
-  const edit = editBetween(was.scan, now);
-  if (!edit) return null;
-  const { head, delta } = edit;
-  const oldTail = edit.tail;
-  const tail = oldTail + delta;
-  const gone = was.scan.nodes;
-  for (let i = firstFrom(gone, head); i < gone.length && gone[i].from < oldTail; i++) if (DEFERRED.has(gone[i].name)) return null;
-
-  const old = was.index;
-  const lo = firstTop(old, was.reached, head);
-  const hi = firstTop(old, was.reached, oldTail);
-  const index = old.slice(0, lo);
-  const deferred: number[] = [];
-  // Before the stretch only a deferred note can have moved, and what is
-  // filed under it: its prose, where that is written after the stretch, and
-  // the notes in that prose.
-  for (const at of was.deferred) {
-    if (at >= lo) break;
-    deferred.push(at);
-    if (delta === 0) continue;
-    index[at] = moved(old[at], oldTail, delta);
-    for (let i = at + 1; i < lo && old[i].depth > old[at].depth; i++) index[i] = moved(old[i], oldTail, delta);
-  }
-
-  // The stretch. A call comes after every call around it, so the note a note
-  // is written in has been made by the time it is asked for.
-  const made = new Map<Node, NoteSpan>();
-  const nodes = now.nodes;
-  for (let i = firstFrom(nodes, head); i < nodes.length && nodes[i].from < tail; i++) {
-    const n = nodes[i];
-    if (DEFERRED.has(n.name)) return null;
-    if (!opensNoteBody(n.name)) continue;
-    const span = inlineSpan(doc, now, n);
-    if (!span) continue;
-    span.text = ownCopy(span.text);
-    for (let p = n.parent; p; p = p.parent) {
-      const around = made.get(p);
-      if (around) {
-        span.depth = around.depth + 1;
-        break;
-      }
-    }
-    made.set(n, span);
-    index.push(span);
-  }
-
-  for (let i = hi; i < old.length; i++) {
-    if (old[i].deferred) deferred.push(index.length);
-    index.push(delta !== 0 ? moved(old[i], oldTail, delta) : old[i]);
-  }
-  return { text: doc, index: Object.freeze(index), scan: now, reached: was.reached + index.length - old.length, deferred };
+  const index = arrange(spans, parentOf);
+  return { text: doc, index: Object.freeze(index) };
 }
 
 /**
@@ -872,7 +666,7 @@ function unclosedBody(s: Scan, n: Node): { from: number; to: number } | null {
 function arrange(
   spans: NoteSpan[],
   parentOf: (n: NoteSpan) => NoteSpan | null,
-): { order: NoteSpan[]; reached: number } {
+): NoteSpan[] {
   const byStart = [...spans].sort((a, b) => a.from - b.from);
   const children = new Map<NoteSpan | null, NoteSpan[]>();
   for (const n of byStart) {
@@ -898,9 +692,8 @@ function arrange(
     }
   };
   walk(null, 0);
-  const reached = out.length;
   for (const n of byStart) if (!seen.has(n)) out.push(n);
-  return { order: out, reached };
+  return out;
 }
 
 /**

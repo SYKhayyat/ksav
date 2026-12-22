@@ -37,7 +37,10 @@ fn the_engines_rules_are_the_apps() {
 
 /// The engine's rows.
 fn rows(doc: &mut Doc) -> Vec<Value> {
-    doc.answer(None)["notes"].as_array().expect("notes").clone()
+    doc.answer_whole(None)["notes"]
+        .as_array()
+        .expect("notes")
+        .clone()
 }
 
 fn utf16_len(s: &str) -> usize {
@@ -152,7 +155,7 @@ fn the_index_after_edits_is_the_index_of_a_new_document() {
         let id = d["id"].as_str().expect("id");
         let mut text = d["text"].as_str().expect("text").to_owned();
         let mut doc = Doc::new(&text, rules.clone());
-        doc.answer(None);
+        doc.answer_whole(None);
         for step in 0..4 {
             let at = next() % (text.encode_utf16().count() + 1);
             let cut = (next() % 6).min(text.encode_utf16().count() - at);
@@ -232,7 +235,7 @@ fn what_a_keystroke_costs_at_the_size_of_a_sefer() {
     for i in 0..rounds {
         let at = at + i;
         doc.edit(at, at, "א").expect("the edit applies");
-        doc.answer(None);
+        doc.answer_whole(None);
     }
     let per_key = typing.elapsed() / rounds as u32;
     println!(

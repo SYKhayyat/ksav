@@ -41,7 +41,7 @@ import { jumpDeferred, deferHere, recallHere, deferAll, inlineAll, sortDeferredB
 import { linkifySelection, refreshSources, askForMekor } from "./girsa";
 import { markReview, addComment } from "./reviewpanel";
 import { moveOutTarget } from "./brackets";
-import { narrowHere, widenHere } from "./paneview";
+import { narrowHere, widenHere, undoHere, redoHere } from "./paneview";
 import * as macros from "./macros";
 import { noteAction, toggleRecording, savedMacros, playMacro } from "./macros";
 import { canTierNoteAt } from "./notes";
@@ -72,7 +72,6 @@ import { t, tf } from "./i18n";
 import { takeSnapshot } from "./snapshots";
 import { toggleIsolate } from "./bidi";
 import type { Placement } from "./minimap";
-import { undo, redo } from "@codemirror/commands";
 import { voidAction } from "./asyncaction";
 import { EXPORTS } from "./header";
 import { openNotesChooser } from "./noteschooser";
@@ -156,8 +155,8 @@ export const BUILT_IN: { id: string; run: (v: EditorView) => boolean }[] = [
   // `ACTION_COMMAND` now, so their doors are generated with every other command
   // action above — which is what makes the registry row for each print the key
   // that also runs it. See `actions.BREAKS`.
-  { id: "undo", run: (v) => undo(v) },
-  { id: "redo", run: (v) => redo(v) },
+  { id: "undo", run: (v) => undoHere(v) },
+  { id: "redo", run: (v) => redoHere(v) },
   // Lay the sefer out now. Bound and in the palette under every setting, not
   // only `manual`: "compile now" in the middle of a relaxed wait is a thing
   // writers press, and a control that exists only under one setting is one

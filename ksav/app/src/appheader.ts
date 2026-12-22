@@ -14,7 +14,7 @@
 // is the interface lying about the setting it exists to display — so the
 // decisions live in `header.ts`, pure and tested, and this file only draws.
 
-import { undo, redo } from "@codemirror/commands";
+import { undoHere, redoHere } from "./paneview";
 
 import * as header from "./header";
 import * as exports from "./exports";
@@ -104,8 +104,8 @@ const CHIP_ACTION: Record<header.ChipId, string> = {
 
 export const CHIP_RUN: Record<header.ChipId, () => void> = {
   save: () => FILE_RUN.save(),
-  undo: () => void undo(runtime.view),
-  redo: () => void redo(runtime.view),
+  undo: () => void undoHere(runtime.view),
+  redo: () => void redoHere(runtime.view),
   styles: openStyles,
   outline: toggleOutline,
   notesPane: toggleNotesPane,

@@ -451,7 +451,7 @@ pub fn categories() -> Vec<&'static str> {
 ///
 /// # Why the library answers this
 ///
-/// `examples/emit-containers.rs` probes each command by filling the caret slot
+/// `src/containers.rs` probes each command by filling the caret slot
 /// with a page break and asking Typst whether it refuses — a page break inside a
 /// body Typst will not allow one in is what makes a command a *container*, and
 /// the editor reads the answer to decide whether it may offer one at a caret.

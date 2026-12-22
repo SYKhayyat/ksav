@@ -41,26 +41,22 @@
 //
 // They come from `engine/facts.gen.json` now, which `engine/src/facts.rs`
 // serialises and `cargo test --test facts` keeps honest — the document defaults,
-// the pairing and both English parameter tables, all read out of the values that
-// own them. The prelude is still read as *text* for one thing only: the fixed
-// vocabularies a panel offers a choice from, which are `#let` tuples rather than
-// a table with a shape. The pairing is a value; see `readAliases`.
+// the pairing, both English parameter tables, the prelude's fixed vocabularies,
+// the structural-child table, the container measurement and the names the
+// prelude binds, all read out of the values that own them. **Nothing here opens
+// `typst/ksav.typ`**: the prelude's `#let` tuples and `_kd_parents` are read by
+// Typst's own parse in `diagnostics::prelude_data`, and the old cross-check that
+// re-read them with a regex is a Rust test now (`tests/facts.rs`).
 //
 //   node tools/emit-engine.mjs          # rewrite app/src/engine.gen.ts
 //   node tools/emit-engine.mjs --check  # fail if it is stale
 
-import { readFileSync } from "node:fs";
-import { join, dirname } from "node:path";
-import { fileURLToPath } from "node:url";
+import { join } from "node:path";
 import { runAsScript } from "./generated.mjs";
 import { commands as sharedCommands } from "./commands.mjs";
-import { facts, insistFactsAreCurrent, REGENERATE } from "./facts.mjs";
+import { facts, insistFactsAreCurrent } from "./facts.mjs";
 import { APP } from "./paths.mjs";
 
-const here = dirname(fileURLToPath(import.meta.url));
-
-const PRELUDE = join(APP, "..", "engine", "typst", "ksav.typ");
-const CONTAINERS = join(APP, "..", "engine", "tests", "fixtures", "containers.json");
 const OUT = join(APP, "src", "engine.gen.ts");
 
 // Before a line of it is read. This module is imported by `test/run.mjs`, so
@@ -105,88 +101,46 @@ const NOT_A_SETTING = {
  *
  * This pairing is a **value now**: `facts().command_en`, serialised by Rust from
  * Typst's own parse of the prelude. The line regex this file used to run is
- * `preludeAliasesFromText` below, kept as a cross-check — see there for what it
- * got right (all 189 pairs, and it had to) and, in both directions, what it does
- * not.
+ * gone: a cross-check that re-read the same file with a second implementation
+ * cannot vouch for the first, so the fence is a Rust test on the parse.
  */
 /**
- * A `#let NAME = ("a", "b", …)` tuple of strings, out of the prelude.
+ * The prelude's fixed vocabularies, so a panel can offer a choice.
  *
- * These are the prelude's **vocabularies** — the overflow moves, the overflow
- * policy, the ingredients of an entry head, the units a grid region is
- * synchronised on, the keys `#אזור` accepts. Every one is a fixed set the engine
- * compares a writer's value against, and every one was a set the editor did not
- * have: a panel offering a choice has to know what the choices are, and a
- * hand-kept copy of a list that lives in another file is the thing that rots.
+ * Each is a `#let _x = ("a", "b", …)` in `ksav.typ` and each is a set the engine
+ * compares against rather than data it passes through — which is exactly the
+ * kind of list the editor used to keep a second copy of and let drift. They
+ * cross as values (`facts().vocabularies`, from Typst's parse of the prelude),
+ * no longer as text this generator had to count parentheses through.
  *
- * Fails loudly rather than returning an empty list, because an empty vocabulary
- * is a control with no options and looks like a design decision.
+ * `spillAlways` is here although a writer may not ask for one of those three:
+ * they always apply, and a panel that says so is better than a writer wondering
+ * where clamping went.
  */
-function readTuple(src, name) {
-  const at = src.indexOf(`#let ${name} = (`)
-  if (at < 0) {
-    console.error(`${name} is not in ksav.typ — has it been renamed?`)
-    process.exit(1)
-  }
-  // Balanced, and not "up to the next newline-paren". Half of these tuples are
-  // written on one line and half on several, and reading to the next line that
-  // begins with a paren swallowed everything between a one-line tuple and the
-  // next multi-line one — which came out as an overflow vocabulary holding three
-  // moves and eleven fragments of a panic message.
-  const open = src.indexOf("(", at)
-  let depth = 0
-  let close = -1
-  for (let i = open; i < src.length; i += 1) {
-    if (src[i] === "(") depth += 1
-    else if (src[i] === ")") {
-      depth -= 1
-      if (depth === 0) {
-        close = i
-        break
-      }
-    }
-  }
-  if (close < 0) {
-    console.error(`${name} is not closed in ksav.typ`)
-    process.exit(1)
-  }
-  const body = src.slice(open, close)
-  const out = [...body.matchAll(/"([^"]+)"/g)].map((m) => m[1])
-  if (out.length === 0) {
-    console.error(`${name} parsed as empty — this reader is wrong, not the prelude`)
-    process.exit(1)
-  }
-  return out
-}
-
-/** Every vocabulary the editor needs in order to offer a choice. */
 function readVocabularies() {
-  const src = readFileSync(PRELUDE, "utf8")
+  const v = facts().vocabularies;
   return {
-    regionKeys: readTuple(src, "_rg_own"),
-    spillMoves: readTuple(src, "_ap_spill_moves"),
-    spillAlways: readTuple(src, "_ap_spill_always"),
-    overflowPolicies: readTuple(src, "_rg_over"),
-    // An entry head is made of its own ingredients *and* the addresses, which
-    // the prelude keeps in two tuples because one of them is also what a
-    // cross-reference points at. One list here: a writer deciding what an entry
-    // says before it says anything of its own is making one choice.
-    headParts: [...readTuple(src, "_eh_parts"), ...readTuple(src, "_xa_kinds")],
-    gridUnits: readTuple(src, "_rg_grid_units"),
+    regionKeys: v.region_keys,
+    spillMoves: v.spill_moves,
+    spillAlways: v.spill_always,
+    overflowPolicies: v.overflow_policies,
+    // An entry head is made of its own ingredients *and* the addresses; the
+    // prelude keeps them in two tuples because one is also what a reference
+    // points at, and `facts.rs` joins them into the one choice.
+    headParts: v.head_parts,
+    gridUnits: v.grid_units,
     // What a grid region does with a cell nobody filled, and with a channel
-    // whose row plan gave it no column. Both are the Vilna wrap: the first is
-    // how a column disappears, the second is where its text goes instead.
-    emptyCells: readTuple(src, "_rg_empty_kinds"),
-    leftovers: readTuple(src, "_rg_over_plan"),
-  }
+    // whose row plan gave it no column. Both are the Vilna wrap.
+    emptyCells: v.empty_cells,
+    leftovers: v.leftovers,
+  };
 }
 
 /**
  * Build the pairing from `facts().command_en` alone — pure, no cross-check.
  *
- * Exported so a test can hand a *mutated* table to `aliasProblems` and prove the
- * fence actually fires; `readAliases` is the generation path that always runs
- * both.
+ * Exported so a test can assert the reader's rule against the blessed table
+ * without a second implementation of the parse standing beside it.
  *
  * One rule here rather than at the call site: **the first English spelling of a
  * Hebrew command wins**. `אות` is declared twice — `#let os = אות` and
@@ -206,145 +160,7 @@ export function aliasesFromFacts(ce) {
 }
 
 function readAliases() {
-  const aliases = aliasesFromFacts(facts().command_en);
-  crossCheckAliasesAgainstPrelude(aliases);
-  return aliases;
-}
-
-/**
- * The same pairing, read out of the prelude's text with the line regex this
- * file used to *generate* from.
- *
- * Kept as a fence, not as a source: a disagreement can only produce a loud
- * refusal, never a wrong value — the opposite failure mode from the
- * regex-as-source arrangement. If `facts.gen.json` is stale relative to
- * `ksav.typ`, generation stops here rather than shipping one of the two.
- *
- * Worth being exact about what this regex got *right*, because the fix is only
- * worth the difference. It agreed with the walk on all 189 pairs of today's
- * prelude, and it had to: Typst's own parser will not accept a `#let` whose
- * value is on the next line — it is an `Error` node — so a bare alias is always
- * on one line, and no bare alias can be one reader finds and the other misses.
- * First-wins and declaration order agreed too, because both readers iterate the
- * same bindings in the same order.
- *
- * Where it is wrong, in both directions — each measured against this regex, and
- * pinned by `test/commanden.test.mjs` so the list cannot rot into a story:
- *
- *   - A block comment whose contents are the alias (`slash-star`, a line, `#let
- *     bold = הדגשה`, `slash-star`), a multi-line string quoting a command, and a
- *     fenced raw block all start a line, so all three read as commands. A
- *     one-line `slash-slash #let …` is safe — the anchor needs `#` first — but a
- *     commented-out *block* of aliases is how one switches several off at once,
- *     and nothing in a line distinguishes it from the code under it.
- *   - `#box[#let cell = תא]` is a command a document may legitimately declare,
- *     and this cannot see it, because it is not at the start of a line.
- *   - `_en\(([^\s,)]+)` stops at the first space, comma or paren, so
- *     `_en((מדור_בדרגה))` — a real binding, which compiles and names the same
- *     command — reads nothing. (`_en (מדור_בדרגה)`, with a space, is not an
- *     example: Typst rejects it and the parse is an `Error` node.)
- *   - "Which bindings are commands" is decided here by a line anchor and a
- *     `[A-Za-z]` first character. That it excludes the prelude's 810
- *     function-local `let`s — one of them `let _gmin = רשת_מרווח_מזערי`, a bare
- *     Hebrew value no shape test could reject — is luck. The walk uses the tree's
- *     own markup/code distinction instead.
- *
- * @returns {Map<string, string>} Hebrew → English
- */
-export function preludeAliasesFromText() {
-  const src = readFileSync(PRELUDE, "utf8");
-  const LINE = /^#let ([A-Za-z][A-Za-z0-9_]*) = (?:([^\s_(][^\s(]*)|_en\(([^\s,)]+))/;
-  const byHebrew = new Map();
-  for (const line of src.split(/\r?\n/)) {
-    const m = LINE.exec(line);
-    if (!m) continue;
-    const he = (m[2] ?? m[3]).trim();
-    // Hebrew-named only. `#let sources = מראה_מקומות` pairs; a hypothetical
-    // ASCII-to-ASCII `#let` would not be a translation of anything.
-    if (!/^[֐-׿][֐-׿_0-9]*$/.test(he)) continue;
-    // First alias wins, so a second English spelling of one command (there is
-    // one today — `os` and `osource`) does not silently replace the first.
-    if (!byHebrew.has(he)) byHebrew.set(he, m[1]);
-  }
-  return byHebrew;
-}
-
-/**
- * Every way the two reads of the pairing can disagree — as strings, never as a
- * process.
- *
- * Pure so `test/commanden.test.mjs` can prove the fence fires: hand it facts
- * that disagree with the prelude text and expect a named problem.
- * `readAliases` is the only caller that turns a non-empty list into
- * `process.exit(1)`.
- *
- * Reported as Hebrew-keyed rows, so the exit-1 message names the command a
- * writer would search for rather than an index.
- *
- * @param {Map<string, string>} fromFacts facts, Hebrew → first English
- * @param {Map<string, string>} fromText prelude text read of the same
- * @returns {string[]}
- */
-export function aliasProblems(fromFacts, fromText) {
-  const problems = [];
-  if (fromFacts.size !== fromText.size) {
-    problems.push(
-      `  ${fromFacts.size} pairs in facts.gen.json, ${fromText.size} in ksav.typ`,
-    );
-  }
-  for (const [he, en] of fromText) {
-    if (fromFacts.get(he) !== en) {
-      problems.push(`  ${he}: facts say ${fromFacts.get(he) ?? "—"}, prelude text says ${en}`);
-    }
-  }
-  for (const [he, en] of fromFacts) {
-    // Only the direction the size check above cannot cover on its own: a
-    // command facts invented, with the text read not knowing about it.
-    if (!fromText.has(he)) problems.push(`  ${he}: facts say ${en}, which the prelude text does not`);
-  }
-  return problems;
-}
-
-function crossCheckAliasesAgainstPrelude(aliases) {
-  const problems = aliasProblems(aliases, preludeAliasesFromText());
-  if (problems.length) {
-    console.error(
-      "engine/facts.gen.json's command_en disagrees with engine/typst/ksav.typ:\n" +
-        problems.join("\n") +
-        "\n\nIf the prelude changed, regenerate with:\n  " + REGENERATE + "\n" +
-        "then regenerate this side with:\n  npm run fixtures",
-    );
-    process.exit(1);
-  }
-}
-
-/**
- * The text of a parenthesised block starting at `open`, comments stripped.
- *
- * `_en_params` and the `extra:` dictionaries are Typst dictionaries spanning
- * many lines with `//` notes between the entries — including notes that argue
- * why a particular pairing is *absent*, which a line-at-a-time regex would read
- * as an entry. Counting parentheses is the only honest way to find the end, and
- * `_en_params` has `rgb("…")` nowhere so there is no string to hide one in.
- */
-function parenBlock(src, open) {
-  let depth = 0;
-  for (let i = open; i < src.length; i++) {
-    if (src[i] === "(") depth++;
-    else if (src[i] === ")" && --depth === 0) {
-      return src
-        .slice(open + 1, i)
-        .split(/\r?\n/)
-        .map((l) => l.replace(/\/\/.*$/, ""))
-        .join("\n");
-    }
-  }
-  return "";
-}
-
-/** `key: "value"` pairs of a dictionary block, in declaration order. */
-function dictPairs(block) {
-  return [...block.matchAll(/([A-Za-z_][A-Za-z0-9_]*)\s*:\s*"([^"]+)"/g)].map((m) => [m[1], m[2]]);
+  return aliasesFromFacts(facts().command_en);
 }
 
 /**
@@ -355,7 +171,8 @@ function dictPairs(block) {
  * `#mktable(עמודות: 3)` is not a thing anybody would type. The prelude states
  * the pairing once, in `_en_params`, and the two tables below are that
  * statement crossing the seam as a *value* — `facts.rs`'s rule applied to
- * the one table that lives in Typst rather than in Rust.
+ * the one table that lives in Typst rather than in Rust, read by
+ * `diagnostics::param_tables` from Typst's parse of the prelude.
  *
  * Two directions of ambiguity, both handled here rather than at the call site:
  *
@@ -368,17 +185,12 @@ function dictPairs(block) {
  *     exists for. So the per-command overrides are kept as their own table
  *     rather than flattened into the global one, and a reader merges them in the
  *     same order `_en` does: `_en_params + extra`.
- *
- * Source of truth is `facts().param_en`, serialised by Rust from Typst's own
- * parse of the prelude. The prelude text is still read below — only as a
- * cross-check that fails loudly if the two ever disagree.
  */
 /**
- * Build the two maps from `facts().param_en` alone — pure, no cross-check.
+ * Build the two maps from `facts().param_en` alone — pure.
  *
- * Exported so a test can hand a *mutated* table to `paramProblems` and prove
- * the fence actually fires; `readParams` is the generation path that always
- * runs both.
+ * Exported so a test can assert the reader's rules against the blessed table
+ * without a second implementation of the parse standing beside it.
  *
  * @param {{ global: [string, string][], by_command: [string, [string, string][]][] }} pe
  * @returns {{ global: Map<string, string>, byCommand: Map<string, Map<string, string>> }}
@@ -398,103 +210,7 @@ export function paramsFromFacts(pe) {
 }
 
 function readParams() {
-  const tables = paramsFromFacts(facts().param_en);
-  crossCheckParamsAgainstPrelude(tables.global, tables.byCommand);
-  return tables;
-}
-
-/**
- * The same two tables, read out of the prelude's text the old way.
- *
- * Kept as a fence, not as a source: a count or a pair that disagrees can only
- * produce a loud refusal, never a wrong value — the opposite failure mode from
- * the regex-as-source this file used to run on. If `facts.gen.json` is stale
- * relative to `ksav.typ`, or the structured walk and the text scan ever part
- * company, generation stops here rather than shipping one of the two.
- */
-export function preludeParamsFromText() {
-  const src = readFileSync(PRELUDE, "utf8");
-  const at = src.indexOf("#let _en_params = (");
-  if (at < 0) return { global: new Map(), byCommand: new Map() };
-  const global = new Map();
-  for (const [en, he] of dictPairs(parenBlock(src, src.indexOf("(", at)))) {
-    if (!global.has(he)) global.set(he, en);
-  }
-  const byCommand = new Map();
-  for (const m of src.matchAll(/#let [A-Za-z][A-Za-z0-9_]* = _en\(([^\s,)]+),\s*extra:\s*\(/g)) {
-    const he = m[1].trim();
-    const block = parenBlock(src, m.index + m[0].length - 1);
-    const over = new Map();
-    for (const [en, heParam] of dictPairs(block)) over.set(heParam, en);
-    if (over.size) byCommand.set(he, over);
-  }
-  return { global, byCommand };
-}
-
-/**
- * Every way two parameter tables can disagree — as strings, never as a process.
- *
- * Pure so `test/paramen.test.mjs` can prove the fence fires: hand it facts that
- * disagree with the prelude text and expect a named problem. `readParams` is
- * the only caller that turns a non-empty list into `process.exit(1)`.
- *
- * @param {Map<string, string>} global facts, Hebrew → first English
- * @param {Map<string, Map<string, string>>} byCommand facts, Hebrew cmd → overrides
- * @param {Map<string, string>} textGlobal prelude text read of the same
- * @param {Map<string, Map<string, string>>} textBy prelude text read of the same
- * @returns {string[]}
- */
-export function paramProblems(global, byCommand, textGlobal, textBy) {
-  const problems = [];
-  if (global.size !== textGlobal.size) {
-    problems.push(
-      `  global: ${global.size} pairs in facts.gen.json, ${textGlobal.size} in ksav.typ`,
-    );
-  }
-  for (const [he, en] of textGlobal) {
-    if (global.get(he) !== en) {
-      problems.push(`  ${he}: facts say ${global.get(he) ?? "—"}, prelude text says ${en}`);
-    }
-  }
-  if (byCommand.size !== textBy.size) {
-    problems.push(
-      `  by command: ${byCommand.size} wrappers in facts.gen.json, ${textBy.size} in ksav.typ`,
-    );
-  }
-  for (const [he, over] of textBy) {
-    const have = byCommand.get(he);
-    if (!have) {
-      problems.push(`  ${he}: extra table in the prelude, missing from facts.gen.json`);
-      continue;
-    }
-    if (have.size !== over.size) {
-      problems.push(
-        `  ${he}: ${have.size} overrides in facts.gen.json, ${over.size} in the prelude`,
-      );
-    }
-    for (const [param, en] of over) {
-      if (have.get(param) !== en) {
-        problems.push(
-          `  ${he}.${param}: facts say ${have.get(param) ?? "—"}, prelude text says ${en}`,
-        );
-      }
-    }
-  }
-  return problems;
-}
-
-function crossCheckParamsAgainstPrelude(global, byCommand) {
-  const { global: textGlobal, byCommand: textBy } = preludeParamsFromText();
-  const problems = paramProblems(global, byCommand, textGlobal, textBy);
-  if (problems.length) {
-    console.error(
-      "engine/facts.gen.json's param_en disagrees with engine/typst/ksav.typ:\n" +
-        problems.join("\n") +
-        "\n\nIf the prelude changed, regenerate with:\n  " + REGENERATE + "\n" +
-        "then regenerate this side with:\n  npm run fixtures",
-    );
-    process.exit(1);
-  }
+  return paramsFromFacts(facts().param_en);
 }
 
 /**
@@ -502,10 +218,10 @@ function crossCheckParamsAgainstPrelude(global, byCommand) {
  *
  * Not read from the prelude's text: whether `#כותרת1` is a container is a fact
  * about `heading()`, and whether `#שער` is one is a fact about `align()` — both
- * inside Typst, neither visible in a `#let` line. `engine/examples/emit-containers.rs`
+ * inside Typst, neither visible in a `#let` line. `engine/src/containers.rs`
  * asks the compiler for all 136 bindings and `cargo test --test containers`
- * re-asks, so this file is a cache of a measurement rather than a fourth list of
- * command names.
+ * re-asks, so this is a cache of a measurement rather than a fourth list of
+ * command names. It crosses in `facts().containers`.
  *
  * It is what lets `legalAt` grey `#מעבר_עמוד` where it would blank the page and
  * offer it where it would not. The rule it replaces was *"is the caret inside
@@ -513,8 +229,7 @@ function crossCheckParamsAgainstPrelude(global, byCommand) {
  * document title for nothing.
  */
 function readContainers() {
-  const j = JSON.parse(readFileSync(CONTAINERS, "utf8"));
-  return j.containers ?? [];
+  return facts().containers;
 }
 
 /**
@@ -526,30 +241,16 @@ function readContainers() {
  * gets the "outside its container" badge. Generated rather than retyped for the
  * usual reason, which bit here already — `legalAt` guarded exactly one of the
  * five (`#מיזוג`, and for an unrelated reason), so the editor and the engine
- * disagreed about four commands and nothing said so.
+ * disagreed about four commands and nothing said so. It crosses as a value,
+ * from Typst's parse of `_kd_parents`.
  */
 function readChildren() {
-  const src = readFileSync(PRELUDE, "utf8");
-  const at = src.indexOf("#let _kd_parents = (");
-  if (at < 0) throw new Error("emit-engine: the prelude has no _kd_parents");
-  const block = parenBlock(src, src.indexOf("(", at));
-  const out = {};
-  for (const m of block.matchAll(/"([^"]+)"\s*:\s*\(([^)]*)\)/g)) {
-    out[m[1]] = [...m[2].matchAll(/"([^"]+)"/g)].map((p) => p[1]);
-  }
-  if (!Object.keys(out).length) throw new Error("emit-engine: _kd_parents read empty");
-  return out;
+  return facts().structural_children;
 }
 
 /** Every name the prelude binds at all, alias or definition. */
 function preludeNames() {
-  const src = readFileSync(PRELUDE, "utf8");
-  const out = new Set();
-  for (const line of src.split(/\r?\n/)) {
-    const m = /^#let ([A-Za-z֐-׿][\w֐-׿]*)/.exec(line);
-    if (m) out.add(m[1]);
-  }
-  return out;
+  return new Set(facts().prelude_bindings);
 }
 
 /**
@@ -642,8 +343,9 @@ function emit(aliases, params, containers, commands, defaults, notices, hebrew, 
   const paperAliasRows = paperAliases.map(([from, to]) => `  ${q(from)}: ${q(to)},`).join("\n");
 
   return `// Generated by app/tools/emit-engine.mjs from engine/facts.gen.json
-// (the engine's own \`DocConfig::default()\`, registry and notices, serialised by
-// engine/src/facts.rs) and from the prelude's \`#let\` lines.
+// (the engine's own \`DocConfig::default()\`, registry and notices, the prelude's
+// parsed vocabularies and structural children, and the container measurement —
+// serialised by engine/src/facts.rs).
 // Do not edit by hand: run \`node tools/emit-engine.mjs\`.
 // \`npm test\` fails when this file and the engine disagree.
 //
@@ -719,7 +421,7 @@ export function paramsOf(heCommand: string): Readonly<Record<string, string>> {
 /**
  * Every command whose body is a Typst **container**, in Hebrew.
  *
- * Measured by the engine (\`engine/examples/emit-containers.rs\`) rather than
+ * Measured by the engine (\`engine/src/containers.rs\`) rather than
  * written down, because it is a fact about what each command's definition
  * expands to: \`#כותרת1\` is a \`heading()\` and \`#הערה\` a \`footnote()\`, both
  * containers; \`#שער\` is \`align(center, text(…))\` and \`#הדגשה\` a \`strong()\`,
@@ -948,6 +650,7 @@ const aliases = readAliases();
 const params = readParams();
 const containers = readContainers();
 const children = readChildren();
+const vocab = readVocabularies();
 const commands = readCommands();
 const defaults = readDefaults();
 const notices = readNotices();
@@ -1010,7 +713,10 @@ for (const [what, rows, least] of [
   ["aliases (engine/facts.gen.json)", aliases, 120],
   ["parameter names (engine/facts.gen.json)", params.global, 40],
   ["per-command overrides (engine/facts.gen.json)", params.byCommand, 10],
-  ["containers (engine/tests/fixtures/containers.json)", containers, 30],
+  ["containers (engine/facts.gen.json)", containers, 30],
+  ["structural children (engine/facts.gen.json)", Object.keys(children), 5],
+  ["vocabulary entries (engine/facts.gen.json)", Object.values(vocab).flat(), 40],
+  ["prelude bindings (engine/facts.gen.json)", bound, 200],
   ["commands (engine/facts.gen.json)", commands, 100],
   ["document defaults (engine/facts.gen.json)", defaults, 25],
   ["notices (engine/facts.gen.json)", notices, 4],
@@ -1036,7 +742,6 @@ if (notices.some((n) => !n.name || !n.copyright)) {
   process.exit(1);
 }
 
-const vocab = readVocabularies();
 const built = emit(aliases, params, containers, commands, defaults, notices, hebrew, markupEscapes, templateFields, children, vocab, papers, paperAliases, commandSupport);
 
 /** Every generated output, as `[path, wanted, label]`. */

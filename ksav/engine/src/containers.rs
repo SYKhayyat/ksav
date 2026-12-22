@@ -15,29 +15,24 @@
 //! `mode.ts`'s `legalAt` used to answer *"is the caret inside any brackets at
 //! all"*, which is right for a heading, a note and a list and wrong for every
 //! inline command in the language — so the page-break button was greyed inside
-//! bold text, inside a title, and inside a note-heading, for nothing. The
-//! whole-repo grid found it the day it learned to ask in two languages, which is
-//! also the day it gained a `#שער` position.
+//! bold text, inside a title, and inside a note-heading, for nothing.
 //!
-//! So the answer is measured rather than asserted, and the measurement is the
-//! fixture:
-//!
-//!   cargo run --example emit-containers            # rewrite the fixture
-//!   cargo test --test containers                   # fail if it is stale
+//! So the answer is measured rather than asserted, and the measurement crosses
+//! the seam as a value: [`crate::facts::Facts::containers`], serialised into
+//! `engine/facts.gen.json` by `KSAV_BLESS=1 cargo test --test facts`, and
+//! re-measured by `cargo test --test containers`.
 //!
 //! Every name the prelude binds is probed, not only the 115 the registry
 //! advertises — a writer's document contains `#הערה_ה` and `#כותרת5` whether or
 //! not a toolbar offers them, and the caret can be inside one.
 
-use ksav_engine::{probe, DocConfig};
 use std::collections::BTreeSet;
+use std::sync::OnceLock;
+
+use crate::probe;
+use crate::DocConfig;
 
 /// Every Hebrew name the prelude binds, in declaration order, deduplicated.
-///
-/// The same read `app/tools/emit-engine.mjs` does for the alias table, and for
-/// the same reason: a `#let` is a declaration in a language, and reading one is
-/// how both sides learn about the four tiers per family that the registry
-/// deliberately stops short of.
 pub fn prelude_commands(prelude: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut seen = BTreeSet::new();
@@ -68,11 +63,10 @@ pub fn prelude_commands(prelude: &str) -> Vec<String> {
 /// matters: `#סימן("א", [דיני תפילה])` takes its prose in a **second**
 /// argument, so `#סימן[…]` fails on arity — which is neither "container" nor
 /// "transparent", and a first version of this file filed it under *no content
-/// body* and let the editor offer a page break that blanks the page. The grid
-/// caught it in four cases the same afternoon.
+/// body* and let the editor offer a page break that blanks the page.
 ///
 /// So a command is undecidable only when **every** shape refuses to answer, and
-/// the undecidable ones are written into the fixture by name rather than
+/// the undecidable ones are pinned by name in `tests/containers.rs` rather than
 /// counted, because a bucket nobody reads is where the next one will hide.
 const SHAPES: &[&str] = &[
     "#{N}[א #מעבר_עמוד ב]",
@@ -94,7 +88,7 @@ const SHAPES: &[&str] = &[
 /// — fall through to `SHAPES`, and those are all spelt like their advertised
 /// siblings.
 fn registry_shape(name: &str) -> Option<String> {
-    let c = ksav_engine::commands::COMMANDS
+    let c = crate::commands::COMMANDS
         .iter()
         .find(|c| c.he == name || c.en == name)?;
     // A snippet with no caret slot has nowhere to put a page break, so it says
@@ -102,22 +96,11 @@ fn registry_shape(name: &str) -> Option<String> {
     if !c.insert.contains('|') {
         return None;
     }
-    // Nor does a caret **inside a string literal**, and this is the one that was
-    // answering wrongly rather than not at all.
-    //
-    // Ten commands write their caret between quotes — `#ערוץ("|", מיקום: …)`,
-    // `#אזור("|", …)`, `#הצג_אזור("|")`, `#הערה_בשם("|")`, `#גוף_הערה("|")[]`,
-    // `#ציון_מקור("|", …)`, `#כלול("|")`, `#ערך("|")[]`, `#רשימת_סימונים("|")`,
-    // `#תמונה("|", …)`. Filling that slot produced `#ערוץ("א #מעבר_עמוד ב", …)`,
-    // where the page break is **string content**: Typst never sees a page break,
-    // compiles it happily, and the probe writes down "not a container".
-    //
-    // Eight of the ten were recorded transparent that way — the editor was told a
-    // page break inside them is fine, on the strength of a measurement that
-    // measured nothing. So a quoted caret says nothing about containment either,
-    // and the generic shapes below get their turn, where the break lands in a
-    // real content body.
-    if ksav_engine::commands::caret_in_string(c.insert) {
+    // Nor does a caret **inside a string literal**: filling that slot produced
+    // `#ערוץ("א #מעבר_עמוד ב", …)`, where the page break is **string content**:
+    // Typst never sees a page break, compiles it happily, and the probe writes
+    // down "not a container" for a measurement that measured nothing.
+    if crate::commands::caret_in_string(c.insert) {
         return None;
     }
     Some(c.insert.replace('|', "א #מעבר_עמוד ב"))
@@ -155,16 +138,10 @@ pub fn probe_one(name: &str) -> Option<bool> {
                 // **"I refuse this argument" is not "I am not a container."**
                 //
                 // A knob-setter answers `#הגדרות_רשימות(א: [ב])` by refusing the
-                // key, and sixteen of them now do it at the moment of the call
-                // rather than on the next read of their state. This probe passes
-                // invented arguments on purpose, so every one of them was about to
-                // be filed as *undecidable* — the bucket the comment above this
-                // function says is where the next command hides.
-                //
-                // So a refusal that names an argument is answered by asking again
-                // with no arguments at all, which every setter accepts. That is
-                // the same question the probe was asking, asked without the
-                // invented part.
+                // key, and sixteen of them do it at the moment of the call. This
+                // probe passes invented arguments on purpose. So a refusal that
+                // names an argument is answered by asking again with no arguments
+                // at all, which every setter accepts.
                 if said.contains("unrecognised argument") {
                     return match probe::layout(&format!("{name}\n"), &DocConfig::default()) {
                         Ok(_) => Some(false),
@@ -190,42 +167,12 @@ pub fn measure(prelude: &str) -> (Vec<String>, Vec<String>, Vec<String>) {
     (yes, no, skip)
 }
 
-/// The fixture text, so the writer and the checker cannot format it differently.
-pub fn render(containers: &[String], transparent: usize, undecidable: &[String]) -> String {
-    let list = |v: &[String]| {
-        v.iter()
-            .map(|s| format!("  {s:?}"))
-            .collect::<Vec<_>>()
-            .join(",\n")
-    };
-    format!(
-        "{{\n \"note\": \"generated by engine/examples/emit-containers.rs — \
-         measured, not written\",\n \"transparent\": {transparent},\n \
-         \"undecidable\": [\n{}\n ],\n \"containers\": [\n{}\n ]\n}}\n",
-        list(undecidable),
-        list(containers),
-    )
-}
-
-/// The prelude as text. Read from disk rather than `include_str!`'d, so
-/// regenerating after an edit does not need the engine rebuilt first.
-pub fn prelude() -> String {
-    std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/typst/ksav.typ"))
-        .expect("read the prelude")
-}
-
-fn main() {
-    let (yes, no, skip) = measure(&prelude());
-    let text = render(&yes, no.len(), &skip);
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/tests/fixtures/containers.json"
-    );
-    std::fs::write(path, &text).expect("write the fixture");
-    println!(
-        "wrote containers.json — {} containers, {} transparent, {} with no content body",
-        yes.len(),
-        no.len(),
-        skip.len()
-    );
+/// The measured container list, once per process.
+///
+/// `facts()` asks for it and `cargo test --test facts` asks for `facts()` several
+/// times; measuring 136 commands is not something to repeat per call.
+#[must_use]
+pub fn measured() -> Vec<String> {
+    static ONCE: OnceLock<Vec<String>> = OnceLock::new();
+    ONCE.get_or_init(|| measure(crate::PRELUDE).0).clone()
 }

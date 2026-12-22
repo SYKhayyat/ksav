@@ -2619,3 +2619,154 @@ fn named_pair(node: &LinkedNode) -> Option<(String, String)> {
     }
     Some((name.get().leaf_text().to_string(), hebrew.to_string()))
 }
+
+/// What the prelude binds as **data**: its fixed vocabularies, the
+/// structural-child table, and every name it binds at all.
+///
+/// The vocabularies are `#let _x = ("a", "b", …)` tuples and `_kd_parents` is a
+/// dictionary of quoted command → tuple of parents. Both are compared against
+/// by the engine, and `app/tools/emit-engine.mjs` read them out of the prelude's
+/// text with `indexOf`, a paren counter and a string regex — the same failure
+/// [`param_tables`] and [`command_aliases`] above answer: a comment quoting a
+/// choice, a paren inside a string, or a tuple broken across lines is text to a
+/// scan and nothing to the tree. This asks the tree.
+#[derive(Debug, Default)]
+pub struct PreludeData {
+    /// Every markup `#let name = ("a", …)` of strings, in declaration order.
+    pub tuples: Vec<(String, Vec<String>)>,
+    /// `#let _kd_parents = ("child": ("parent", …))`, in declaration order.
+    pub parents: Vec<(String, Vec<String>)>,
+    /// Every name the prelude binds at all, alias or definition.
+    pub bindings: Vec<String>,
+}
+
+impl PreludeData {
+    /// One string tuple by binding name, or nothing when the prelude has none.
+    #[must_use]
+    pub fn tuple(&self, name: &str) -> Option<&[String]> {
+        self.tuples
+            .iter()
+            .find(|(bound, _)| bound == name)
+            .map(|(_, items)| items.as_slice())
+    }
+}
+
+/// Read the prelude's vocabularies, `_kd_parents` and bound names from Typst's
+/// parse of it.
+#[must_use]
+pub fn prelude_data(prelude: &str) -> PreludeData {
+    let source = Source::detached(prelude.to_string());
+    let mut out = PreludeData::default();
+    collect_prelude_data(&LinkedNode::new(source.root()), &mut out);
+    out
+}
+
+fn collect_prelude_data(node: &LinkedNode, out: &mut PreludeData) {
+    for child in node.children() {
+        // Markup only, for the same reason [`alias_pair`] says: a `let` inside a
+        // function body is a local variable, not a binding of the prelude.
+        if child.kind() == SyntaxKind::LetBinding
+            && child.parent().map(|p| p.kind()) == Some(SyntaxKind::Markup)
+        {
+            if let Some(name) = binding_name(&child) {
+                let name = name.trim_start_matches('#').to_string();
+                if is_bound_name(&name) {
+                    out.bindings.push(name.clone());
+                }
+                // The value is whatever follows the `=`.
+                let mut after_eq = false;
+                let mut value = None;
+                for part in child.children() {
+                    if after_eq {
+                        if !part.kind().is_trivia() {
+                            value = Some(part);
+                            break;
+                        }
+                        continue;
+                    }
+                    if part.kind() == SyntaxKind::Eq {
+                        after_eq = true;
+                    }
+                }
+                if let Some(value) = value {
+                    match value.kind() {
+                        SyntaxKind::Array => {
+                            let items = string_array(&value);
+                            // An empty array (`_xa_unbuilt = ()`) is not a
+                            // vocabulary, and recording it would only make the
+                            // one that is genuinely empty look like it parsed.
+                            if !items.is_empty() {
+                                out.tuples.push((name.clone(), items));
+                            }
+                        }
+                        SyntaxKind::Dict if name == "_kd_parents" => {
+                            for entry in value.children() {
+                                if let Some(pair) = quoted_array_entry(&entry) {
+                                    out.parents.push(pair);
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        collect_prelude_data(&child, out);
+    }
+}
+
+/// The string elements of an `Array` node, in order.
+fn string_array(array: &LinkedNode) -> Vec<String> {
+    array
+        .children()
+        .filter_map(|c| str_literal(&c))
+        .collect()
+}
+
+/// `"child": ("parent", …)` from a dictionary entry, or nothing.
+///
+/// A quoted key is a `Keyed` pair in Typst's syntax (`Named` is the bare
+/// identifier form), and `_kd_parents` writes its keys quoted because they are
+/// Hebrew.
+fn quoted_array_entry(node: &LinkedNode) -> Option<(String, Vec<String>)> {
+    if !matches!(node.kind(), SyntaxKind::Named | SyntaxKind::Keyed) {
+        return None;
+    }
+    let mut children = node.children().filter(|c| !c.kind().is_trivia());
+    let key = str_literal(&children.next()?)?;
+    let value = children.find(|c| c.kind() == SyntaxKind::Array)?;
+    let parents = string_array(&value);
+    if parents.is_empty() {
+        return None;
+    }
+    Some((key, parents))
+}
+
+/// The text of a `Str` node without its quotes.
+fn str_literal(node: &LinkedNode) -> Option<String> {
+    if node.kind() != SyntaxKind::Str {
+        return None;
+    }
+    let text = node.get().leaf_text();
+    let body = text.strip_prefix('"')?.strip_suffix('"')?;
+    if body.is_empty() {
+        return None;
+    }
+    Some(body.to_string())
+}
+
+/// A name a `#let` in the prelude binds that a document may type: ASCII or
+/// Hebrew, not the `_`-prefixed plumbing.
+fn is_bound_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    let starts = matches!(chars.next(), Some(c) if is_name_start(c));
+    starts && chars.all(is_name_part)
+}
+
+fn is_name_start(c: char) -> bool {
+    c.is_ascii_alphabetic() || ('\u{0590}'..='\u{05FF}').contains(&c)
+}
+
+fn is_name_part(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_' || ('\u{0590}'..='\u{05FF}').contains(&c)
+}

@@ -25,7 +25,7 @@ cd ksav
 node tools/gate.mjs
 ```
 
-The gate runs 76<!--=gateChecks--> checks, and on a clean clone all of them pass.
+The gate runs 77<!--=gateChecks--> checks, and on a clean clone all of them pass.
 If they do not, stop: you are about to spend an hour unable to tell your
 breakage from the one that was already there. That is not a hypothetical —
 three commits went out on a green `cargo test`, which is **one of them**, while

@@ -132,6 +132,28 @@ export async function run() {
     void a;
   }
 
+  {
+    // A second window writes its own copy of the index cache from its own
+    // in-memory list, so an index that is present is not necessarily an index
+    // that is right. A document created in the other window is in IndexedDB and
+    // missing from this cache; believing the cache hides the sefer from the
+    // library with nothing anywhere saying so.
+    await resetStorage();
+    const a = await docs.createDoc("Alef", "א");
+    const b = await docs.createDoc("Beis", "ב");
+    localStorage.setItem(
+      "ksav.library",
+      JSON.stringify([{ id: a.id, title: a.title, updated: a.updated }]),
+    );
+    localStorage.removeItem("ksav.currentDoc");
+    await docs.init("s", "Untitled");
+    ok(
+      "an index missing a document the store holds is rebuilt",
+      docs.library().some((e) => e.id === b.id),
+    );
+    check("…and it names the document it did have once", docs.library().filter((e) => e.id === a.id).length, 1);
+  }
+
   // ------------------------------------------------------------ deletion
   {
     await resetStorage();

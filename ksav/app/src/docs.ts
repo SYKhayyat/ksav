@@ -774,6 +774,36 @@ export async function pushSnapshot(docId: string, body: string): Promise<boolean
  * exactly the case where silently showing an empty library would look like the
  * work had been lost.
  */
+/**
+ * Does the cached index still name exactly the documents the store holds?
+ *
+ * The index is a cache in localStorage and the documents are the truth in
+ * IndexedDB, and `init` rebuilt it only when it was *empty*. Two windows (or a
+ * window and a second browser) each write their own copy of this cache from
+ * their own in-memory list: open a new document in one and the other window's
+ * next save writes an index that has never heard of it. The next launch then
+ * finds a non-empty cache, believes it, and the document — still safely in
+ * IndexedDB — is not in the library, so nothing in the application can reach it.
+ *
+ * Compared against `keys(DOCS)`, which reads no values: a body is not
+ * deserialized to answer "is there a document this list does not name".
+ */
+async function indexIsStale(): Promise<boolean> {
+  if (!index.length) return true;
+  let keys: string[];
+  try {
+    keys = await store.keys(DOCS);
+  } catch {
+    // silent: a store that cannot be listed has nothing to compare against, and
+    // the index in hand is the best answer there is.
+    return false;
+  }
+  if (keys.length !== index.length) return true;
+  const named = new Set(index.map((e) => e.id));
+  const stored = new Set(keys);
+  return keys.some((k) => !named.has(k)) || index.some((e) => !stored.has(e.id));
+}
+
 async function rebuildIndex(): Promise<void> {
   const byId = new Map(index.map((e) => [e.id, e]));
   const rebuilt: LibraryEntry[] = [];
@@ -898,7 +928,7 @@ export async function init(starter: string, untitled: string): Promise<KsavDoc> 
   // costs a stale list on a second `init`.
   librarySorted = null;
   await migrateFromLocalStorage();
-  if (!index.length) await rebuildIndex();
+  if (await indexIsStale()) await rebuildIndex();
   await migrateFileBackedDocs();
 
   const id = currentId();

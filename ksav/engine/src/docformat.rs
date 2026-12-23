@@ -78,6 +78,7 @@ fn atom_of(name: &str) -> Option<&'static str> {
         "רווח_אופקי" => "hspace",
         "מעבר_עמוד" => "pagebreak",
         "מעבר_שורה" => "linebreak",
+        "מעבר_פסקה" => "parabreak",
         "מעבר_טור" => "colbreak",
         _ => return None,
     })
@@ -203,13 +204,13 @@ impl Dialect {
         match (self, kind) {
             (Dialect::Markdown, "rule" | "pagebreak") => "\n\n---\n\n",
             (Dialect::Markdown, "linebreak") => "\\\n",
-            (Dialect::Markdown, "colbreak" | "gap" | "vspace") => "\n\n",
+            (Dialect::Markdown, "colbreak" | "gap" | "vspace" | "parabreak") => "\n\n",
             (Dialect::Markdown, "hspace") => " ",
             (Dialect::Org, "rule" | "pagebreak") => "\n\n-----\n\n",
             (Dialect::Org, "linebreak") => "\\\\\n",
-            (Dialect::Org, "colbreak" | "gap" | "vspace") => "\n\n",
+            (Dialect::Org, "colbreak" | "gap" | "vspace" | "parabreak") => "\n\n",
             (Dialect::Org, "hspace") => " ",
-            (Dialect::Plain, "rule" | "pagebreak" | "colbreak" | "vspace") => "\n\n",
+            (Dialect::Plain, "rule" | "pagebreak" | "colbreak" | "vspace" | "parabreak") => "\n\n",
             (Dialect::Plain, "linebreak") => "\n",
             (Dialect::Plain, "gap") => "",
             (Dialect::Plain, "hspace") => " ",
@@ -864,6 +865,26 @@ impl<'a> Walk<'a> {
                 let args = node.args.map_or("", |(a, b)| &self.text[a..b]);
                 let name = first_string_arg(args).unwrap_or_default();
                 out.push_str(&self.dialect.xref(&name));
+            } else if matches!(canon, "מונה" | "הפניה_להערה") {
+                // The number is resolved at layout and cannot be recovered
+                // here. What reached the file before was the call's own
+                // arguments, quotes and all, printed as prose.
+                let args = node.args.map_or("", |(a, b)| &self.text[a..b]);
+                let name = first_string_arg(args).unwrap_or_default();
+                let feature = if canon == "מונה" {
+                    "counter"
+                } else {
+                    "note reference"
+                };
+                self.warn(
+                    feature,
+                    format!(
+                        "{} has no {} equivalent — the name \"{name}\" is kept without its number",
+                        feature,
+                        self.dialect.name()
+                    ),
+                );
+                out.push_str(&name);
             } else if matches!(canon, "נוסחה" | "נוסחה_בשורה") {
                 let args = node.args.map_or("", |(a, b)| &self.text[a..b]);
                 let math = first_string_arg(args).unwrap_or_default();
@@ -2589,6 +2610,33 @@ mod tests {
             .to_string();
         assert!(plain.contains("א | ב"), "{plain}");
         assert!(!plain.contains("\\|"), "{plain}");
+    }
+
+    /// A paragraph break was a call with no body and no table entry, so it
+    /// vanished from every text export. A counter and a named note reference
+    /// printed their quoted arguments as prose.
+    #[test]
+    fn a_paragraph_break_survives_and_a_named_number_never_prints_its_quotes() {
+        let text = "פסקה א#מעבר_פסקה\n\nפסקה ב\n\n#מונה(\"א\") #הפניה_להערה(\"הערה\")\n";
+        for to in ["markdown", "org", "plaintext"] {
+            let answer = convert("ksav", to, text);
+            let out = answer["text"].as_str().unwrap();
+            assert!(out.contains("פסקה א"), "{to}: {out}");
+            assert!(out.contains("פסקה ב"), "{to}: {out}");
+            assert!(out.contains("א"), "{to}: {out}");
+            assert!(out.contains("הערה"), "{to}: {out}");
+            assert!(!out.contains("\"א\""), "{to}: {out}");
+            assert!(!out.contains("\"הערה\""), "{to}: {out}");
+            let warnings = answer["warnings"].as_array().unwrap();
+            assert!(
+                warnings.iter().any(|w| w["feature"] == "counter"),
+                "{to}: {warnings:?}"
+            );
+            assert!(
+                warnings.iter().any(|w| w["feature"] == "note reference"),
+                "{to}: {warnings:?}"
+            );
+        }
     }
 
     /// Every English spelling the prelude defines is a command in the model's

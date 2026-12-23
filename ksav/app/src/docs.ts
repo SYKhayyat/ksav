@@ -649,6 +649,42 @@ export async function setFileName(id: string, fileName: string | undefined): Pro
   writeIndex();
 }
 
+/**
+ * Append a paragraph to a document's body in the store, in one transaction.
+ *
+ * Filing a note body into its companion document used to read the whole record,
+ * append to the text it had read and write the record back — two transactions,
+ * so a save of that same companion landing between them was overwritten with
+ * the older body, and the append was lost instead when the save landed after.
+ * One transaction for the read and the write is the same rule `rememberConfig`
+ * and `rememberLayout` follow.
+ *
+ * Answers false when there is nothing to append to this way: a document that
+ * no longer exists, or a file-backed one, whose text lives in its file and whose
+ * stored record is metadata only. The caller writes through the file instead.
+ */
+export async function appendToBody(id: string, entry: string): Promise<boolean> {
+  let appended = false;
+  const now = Date.now();
+  await store.update<KsavDoc>(DOCS, id, (doc) => {
+    if (doc.fileBacked) return undefined;
+    appended = true;
+    return {
+      ...doc,
+      body: doc.body.replace(/\s*$/u, "") + "\n" + entry + "\n",
+      updated: now,
+    };
+  });
+  if (appended) {
+    const i = index.findIndex((e) => e.id === id);
+    if (i >= 0) {
+      index[i] = { ...index[i], updated: now };
+      writeIndex();
+    }
+  }
+  return appended;
+}
+
 export async function deleteDoc(id: string): Promise<void> {
   index = index.filter((e) => e.id !== id);
   writeIndex();

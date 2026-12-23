@@ -606,6 +606,38 @@ export async function run() {
     check("…and the fresh one is still there", !!(await store.get(store.ASSETS, fresh)), true);
   }
 
+  // Filing a note body into its companion document is a read-modify-write of
+  // that document's record. Done as two transactions, a save of the companion
+  // landing between them was overwritten with the older body, or the append was
+  // overwritten by a save that had read the body before it. One transaction.
+  {
+    await resetStorage();
+    const companion = await docs.createDoc("הערות", "existing");
+    ok(
+      "a note appended to its companion lands in the stored body",
+      await docs.appendToBody(companion.id, "new note"),
+    );
+    check(
+      "…at the end of the text that was there",
+      (await docs.getDoc(companion.id)).body,
+      "existing\nnew note\n",
+    );
+    await store.put(store.DOCS, "fb", {
+      id: "fb",
+      title: "f",
+      body: "",
+      assets: [],
+      updated: 1,
+      fileBacked: true,
+    });
+    check(
+      "a file-backed companion is not appended to in the store",
+      await docs.appendToBody("fb", "x"),
+      false,
+    );
+    check("…and its metadata record still holds no body", (await store.get(store.DOCS, "fb")).body, "");
+  }
+
   // ------------------------------------------------------------ ids
   {
     const ids = new Set();

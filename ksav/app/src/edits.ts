@@ -34,10 +34,13 @@ import type {
   Backend,
   BracketsAnswer,
   CommandEditAnswer,
+  HeadingEditAnswer,
+  HeadingEditOp,
   InsertEditAnswer,
   ListEditAnswer,
   NoteFlowAnswer,
   StructureAnswer,
+  TableEditAnswer,
 } from "./api";
 import * as runtime from "./runtime";
 
@@ -46,10 +49,12 @@ type Args = Record<string, unknown>;
 /** The conservative answer of each service: no structure, no edit, nothing on. */
 const NOTHING = {
   listEdit: { list: null, edit: null } as ListEditAnswer,
+  tableEdit: { table: null, edit: null } as TableEditAnswer,
   commandEdit: {} as CommandEditAnswer,
   noteFlow: { note: null, edit: null } as NoteFlowAnswer,
   insertEdit: {} as InsertEditAnswer,
   brackets: { problems: [], edits: [] } as BracketsAnswer,
+  headingEdit: {} as HeadingEditAnswer,
   structure: { structure: null } as StructureAnswer,
 };
 
@@ -81,6 +86,23 @@ export async function insertEdit(text: string, op: string, args: Args = {}): Pro
   const b = backend();
   if (!b || typeof b.insertEdit !== "function") return NOTHING.insertEdit;
   return b.insertEdit(text, op, args);
+}
+
+export async function headingEdit(
+  text: string,
+  pos: number | null,
+  op: HeadingEditOp = "level-under",
+  args: Args = {},
+): Promise<HeadingEditAnswer> {
+  const b = backend();
+  if (!b || typeof b.headingEdit !== "function") return NOTHING.headingEdit;
+  return b.headingEdit(text, pos, op, args);
+}
+
+export async function tableEdit(text: string, op: string, args: Args = {}): Promise<TableEditAnswer> {
+  const b = backend();
+  if (!b || typeof b.tableEdit !== "function") return NOTHING.tableEdit;
+  return b.tableEdit(text, op, args);
 }
 
 /**

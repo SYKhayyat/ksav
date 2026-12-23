@@ -660,6 +660,68 @@ const RULES = [
     ],
   },
   {
+    // #329, the TeX half of the rule above: **a value out of a document
+    // interpolated into TeX source without passing through an escaper.**
+    //
+    // Both TeX writers built their output with `write!`/`format!`, each site
+    // trusted to have escaped the field it interpolated — so `font` and `lang`
+    // joined `\ksavsetup` unescaped (#322), a channel's name in a `%` comment
+    // was one line break from live TeX, and a paper name was written as it
+    // came. `engine/src/model/tex.rs` makes the answer a type now: `Out`, the
+    // writers' buffer, has no `fmt::Write` and takes a `Tex` (made only by a
+    // named escaper, `Tex::file`, `Tex::key`, `Tex::label`, `Tex::length`, …)
+    // or the writer's own `'static` string. `write!(out, …)` does not compile.
+    //
+    // What the compiler cannot see is a writer module building a string with
+    // `format!`, `write!`, `writeln!` or `push_str` and then handing it through
+    // `Out::own_tex`, the one named door (a document's own `#לטך`/`#קונטקסט`
+    // block), or returning it as emitted source. This rule is that sweep over
+    // the five writer modules; `model/tex.rs` itself is the escaped writer and
+    // is not in the sweep.
+    //
+    // The raw builders left are not TeX, and the `own_tex` calls are the two
+    // doors. Each is named on its own line below — not by file — so a new one
+    // fails until the author names it here and says what it builds:
+    //
+    //   - `font-<hash>.<ext>`: a font's file name, for `Tex::file`.
+    //   - `img-<hash>.<ext>`: an image's file name, for `Tex::file`.
+    //   - `#<rrggbb>`: a colour's hex value, for `Colour.hex`.
+    //   - `p.own_tex(…)`: the preamble loop over `own.latex_sources` /
+    //     `own.context_sources`, the document's own bodies.
+    //   - `self.out.own_tex(&f.source)`: a `Foreign` inline's own source.
+    //
+    // What the sweep does not see: a `String` built with `push(char)` or `+`,
+    // and a writer that calls `Tex::latex` where it means `Tex::context`. The
+    // first is pinned by the `own_tex` lines (their arguments cannot change
+    // without changing the line); the second is a behaviour bug, and
+    // `engine/tests/tex_escaping.rs` holds the behaviour of every field.
+    // The test module is cut off before scanning: a test's assertion message
+    // is not emitted TeX. It is cut at `mod tests {` because `strip` has
+    // already taken `#[cfg(test)]` for a `#` comment.
+    what: "the TeX writers build output only through the escaped Tex writer (issue 329)",
+    where: /^ksav\/engine\/src\/model\/(?:latex|context|heading|paint|channels)\.rs$/u,
+    probe: (body) => {
+      const code = body.split(/^mod tests\s*\{/mu)[0];
+      const allowed = new Set([
+        'format!("font-{hash:016x}.{ext}")',
+        'format!("img-{hash:016x}.{ext}")',
+        'format!("#{r:02x}{g:02x}{b:02x}")',
+        "p.own_tex(source.trim_matches('\\n'));",
+        "Inline::Foreign(f) if f.engine == Engine::Latex => self.out.own_tex(&f.source),",
+        "Inline::Foreign(f) if f.engine == Engine::Context => self.out.own_tex(&f.source),",
+      ]);
+      const offenders = [];
+      for (const line of code.split("\n")) {
+        const t = line.trim();
+        if (!/(?:\b(?:format|write|writeln)!|\.push_str\(|\.own_tex\()/u.test(t)) continue;
+        if (allowed.has(t)) continue;
+        offenders.push(t);
+      }
+      return offenders.join("\n");
+    },
+    allow: [],
+  },
+  {
     // #53, and the class: **the engine's SVG reaches the DOM through the
     // allow-list, never as a string.**
     //

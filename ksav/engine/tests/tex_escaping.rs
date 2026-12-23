@@ -180,6 +180,33 @@ fn a_line_break_in_a_field_cannot_start_a_line_of_tex() {
     }
 }
 
+/// A paper name is a setting of the document, and each writer escapes it with
+/// its own engine's escaper (#329). The ConTeXt writer gave it the LaTeX
+/// escaper, whose `\}` and `\textbackslash{}` family ConTeXt does not read;
+/// before the conversion it was not escaped at all.
+#[test]
+fn a_paper_name_is_escaped_for_the_engine_it_is_written_for() {
+    let cfg = DocConfig {
+        paper: "a4}b".to_owned(),
+        ..DocConfig::default()
+    };
+    let doc = Document::read("טקסט.\n", &cfg, &ksav_engine::assets::Assets::default());
+    let latex = latex::emit(&doc);
+    assert!(
+        latex.contains("a4\\}bpaper"),
+        "the LaTeX paper is escaped with LaTeX's escaper:\n{latex}"
+    );
+    let context = context::emit(&doc);
+    assert!(
+        context.contains("A4\\letterrightbrace{}B"),
+        "the ConTeXt paper is escaped with ConTeXt's escaper:\n{context}"
+    );
+    assert!(
+        !context.contains("A4\\}B"),
+        "the ConTeXt paper carries the LaTeX escaper's brace:\n{context}"
+    );
+}
+
 /// The document's own escape block is the one string written as its author
 /// wrote it; it is named `own_tex` at the one place that does it.
 #[test]

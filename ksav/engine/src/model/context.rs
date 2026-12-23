@@ -327,12 +327,16 @@ fn setup(setup: &DocConfig, channels: &Channels) -> Out {
 }
 
 /// A paper name as ConTeXt names it: `A4`, `B5`, `letter`.
+///
+/// A name ConTeXt does not know is written as the document gave it, uppercased,
+/// and escaped for ConTeXt: `Tex::latex`'s `\}` is LaTeX's brace and ConTeXt
+/// reads none of its `\textbackslash{}` family (#329).
 fn paper(name: &str) -> Tex {
     let lower = name.to_ascii_lowercase();
     match lower.as_str() {
         "us-letter" | "letter" => tex!["letter"],
         "us-legal" | "legal" => tex!["legal"],
-        _ => tex![Tex::latex(&lower.to_ascii_uppercase())],
+        _ => text(&lower.to_ascii_uppercase()),
     }
 }
 

@@ -1231,12 +1231,12 @@ export function removePair(text: string, ref: Ref, def: Def | null): Change {
  * A body may reference another body, so substitution recurses into what it
  * pastes rather than running the whole document again: a second document pass
  * would already have deleted the definitions the first pass's output still
- * needs. `MAX_DEPTH` is the guard for the pathological document whose note
- * refers to itself, which Typst also declines to expand.
+ * needs. **Nesting is unlimited** (#484): a note inside a note inside a note
+ * expands as deep as it goes. A **cycle** — a body that leads back to itself —
+ * is refused and named in `problems`, rather than silently cut at a depth
+ * nobody can see. A marker with no body still has nothing to print.
  */
-const MAX_DEPTH = 8;
-
-export function resolveDeferred(text: string): string {
+export function resolveDeferred(text: string, problems: string[] = []): string {
   const { refs, defs } = scan(text);
   if (!refs.length && !defs.length) return text;
 
@@ -1246,23 +1246,28 @@ export function resolveDeferred(text: string): string {
   }
 
   /** A marker as the note it stands for, with its own body already expanded. */
-  const render = (r: Ref, depth: number): string => {
+  const render = (r: Ref, stack: readonly string[]): string => {
     const body = bodies.get(r.name);
-    // A dangling marker and a cycle both come out as nothing: there is no note
-    // to print, and an export has no way to say "this one is broken".
-    if (body == null || depth >= MAX_DEPTH) return "";
+    if (body == null) return "";
+    if (stack.includes(r.name)) {
+      const msg =
+        `הערת סיום מעגלית: "${r.name}" כולל את עצמו · ` +
+        `Circular deferred note: "${r.name}" includes itself`;
+      if (!problems.includes(msg)) problems.push(msg);
+      return "";
+    }
     const cmd = r.kind ?? DEFAULT_KIND[r.lang];
-    return `#${cmd}${r.rest ? `(${r.rest})` : ""}[${expand(body, depth + 1)}]`;
+    return `#${cmd}${r.rest ? `(${r.rest})` : ""}[${expand(body, [...stack, r.name])}]`;
   };
 
   /** Every marker in a fragment replaced. Markers cannot nest, so this is flat. */
-  const expand = (s: string, depth: number): string => {
+  const expand = (s: string, stack: readonly string[]): string => {
     const rs = scan(s).refs;
     if (!rs.length) return s;
     let out = "";
     let cursor = 0;
     for (const r of rs) {
-      out += s.slice(cursor, r.from) + render(r, depth);
+      out += s.slice(cursor, r.from) + render(r, stack);
       cursor = r.to;
     }
     return out + s.slice(cursor);
@@ -1275,7 +1280,7 @@ export function resolveDeferred(text: string): string {
 
   const edits: { from: number; to: number; insert: string }[] = [];
   for (const r of refs) {
-    if (!buried(r)) edits.push({ from: r.from, to: r.to, insert: render(r, 0) });
+    if (!buried(r)) edits.push({ from: r.from, to: r.to, insert: render(r, []) });
   }
   // The definitions go with their own line, so the export does not end in a run
   // of blank lines where the region used to be.

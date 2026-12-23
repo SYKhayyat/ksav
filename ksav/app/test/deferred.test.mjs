@@ -401,9 +401,28 @@ export async function run() {
   ok("resolve: the sentence survives", r.includes("א") && r.includes("ב."));
 }
 {
-  // A body that refers to itself would expand forever; it stops instead.
-  const r = resolveDeferred(`א#הערה_בשם("1")\n#גוף_הערה("1")[עצמי#הערה_בשם("1")]`);
+  // A body that refers to itself would expand forever; the cycle is refused
+  // and named rather than silently cut (#484).
+  const problems = [];
+  const r = resolveDeferred(`א#הערה_בשם("1")\n#גוף_הערה("1")[עצמי#הערה_בשם("1")]`, problems);
   ok("resolve: a cycle terminates", typeof r === "string" && r.length < 4000);
+  check("resolve: the cycle is named once", problems.length, 1);
+  ok("resolve: and names the note", problems[0].includes("1") && problems[0].includes("עצמי") === false);
+  ok("resolve: the text around it survives", r.includes("עצמי"));
+}
+{
+  // Nesting is unlimited (#484): twelve deferred notes deep — past the old
+  // silent cut at 8 — and the innermost word is in the result.
+  let t = `ראש#הערה_בשם("1") סוף.\n`;
+  for (let i = 1; i <= 12; i++) {
+    const inner = i === 12 ? "עומק" : `פנים#הערה_בשם("${i + 1}")`;
+    t += `#גוף_הערה("${i}")[${inner}]\n`;
+  }
+  const problems = [];
+  const r = resolveDeferred(t, problems);
+  ok("resolve: twelve deep reaches the innermost word", r.includes("עומק"));
+  check("resolve: and reports no cycle", problems.length, 0);
+  notOk("resolve: and leaves no marker", r.includes("בשם") || r.includes("גוף_הערה"));
 }
 {
   check("resolve: a document with no notes is untouched", resolveDeferred(`סתם טקסט.\n`), `סתם טקסט.\n`);

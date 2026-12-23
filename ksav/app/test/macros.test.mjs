@@ -1,4 +1,6 @@
 import { check, ok, notOk } from "./harness.mjs";
+import { stubEdits, settledEdits } from "./fakeedits.mjs";
+import { commandOf } from "../.tmp-test/insertion.mjs";
 import {
   compact,
   describe,
@@ -135,11 +137,25 @@ export async function run() {
     parseAll([m])[0].steps[0].snippet,
     "#הדגשה[|]",
   );
-  check(
-    "it describes itself by the command, not by the scaffolding",
-    describe(m, (id) => id),
-    '#הדגשה → "רש\\"י" → list.addItem',
-  );
+  {
+    // What command a snippet names is the engine's `insertedit command-of` now
+    // (#444), and the description reads the shelf answer. Ask it, let the
+    // answer land, then describe what the writer would see.
+    const stub = stubEdits({
+      insertEdit: (_text, op) => (op === "command-of" ? { command: "הדגשה" } : {}),
+    });
+    try {
+      commandOf("#הדגשה[|]");
+      await settledEdits();
+      check(
+        "it describes itself by the command, not by the scaffolding",
+        describe(m, (id) => id),
+        '#הדגשה → "רש\\"י" → list.addItem',
+      );
+    } finally {
+      stub.restore();
+    }
+  }
   // A snippet refers to nothing that can be renamed away, so unlike an action
   // step it never goes stale. If the command it names stops existing the
   // compiler says so, in the document, which is where that belongs.

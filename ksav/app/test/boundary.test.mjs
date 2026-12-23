@@ -151,8 +151,12 @@ const codeLines = (body) =>
  * instead of spelling its character class themselves. That is a reading kept,
  * not a second answer added — the private regexes they replace were already
  * reading the grammar, and the sweep in `spans.test.mjs` now forbids another.
+ *
+ * 84 → 85 (#64/#68): `linked.ts` is an editing module like `headings.ts` — it
+ * scans a document to write a sorted one back into it, not to answer a model
+ * question. Its source of truth is `spans.ts`'s scan and `plaintext.ts`'s words.
  */
-const READERS = 84;
+const READERS = 85;
 
 /** The debt may shrink; a new entry needs an issue and a service that answers it. */
 const DEBT = MODEL.length;

@@ -360,6 +360,13 @@ fn raw_end(bytes: &[u8], start: usize, run: usize) -> Option<usize> {
     None
 }
 
+/// Whether the `//` at `at` is the `//` of an `http://` or `https://` link
+/// Typst lexes in markup rather than the start of a comment.
+fn is_http_link_colon(bytes: &[u8], at: usize) -> bool {
+    let before = &bytes[..at];
+    before.ends_with(b"http:") || before.ends_with(b"https:")
+}
+
 /// One past the end of the block comment opened at `start` (`/*`), counting
 /// nested `/* … */` pairs the way Typst's lexer does.
 ///
@@ -505,7 +512,9 @@ pub fn scan_pass(text: &str, recover: bool) -> Facts {
 
         // Comments are recognized in both contexts and before strings/raws.
         if c == b'/' && i + 1 < n {
-            if bytes[i + 1] == b'/' && (i == 0 || bytes[i - 1] != b':') {
+            if bytes[i + 1] == b'/'
+                && !(context == Context::Content && is_http_link_colon(bytes, i))
+            {
                 let to = text[i..].find('\n').map_or(n, |skip| i + skip);
                 let width = utf16_width(&bytes[i..to]);
                 push_range(&mut facts.comments, at, at + width, false);
@@ -1032,5 +1041,44 @@ mod tests {
         assert_eq!((facts.raws[0].from, facts.raws[0].to), (0, 7));
         assert_eq!((facts.raws[1].from, facts.raws[1].to), (7, 8));
         assert!(facts.raws[1].unterminated);
+    }
+
+    /// A colon before `//` starts a comment unless the two slashes belong to a
+    /// Typst `http://` or `https://` link in markup.
+    #[test]
+    fn a_comment_after_a_colon_is_still_a_comment() {
+        let text = "הערה:// לא [x]\n#f[א]";
+        let facts = scan_pass(text, false);
+        assert_eq!(facts.comments.len(), 1, "the comment after the colon");
+        assert_eq!(facts.comments[0].from, 5);
+        assert!(!facts.comments[0].unterminated);
+        // The `[x]` inside the comment is inert; the next line's `#f[א]` is
+        // the only group.
+        assert_eq!(facts.frames.len(), 1);
+        assert_eq!(facts.delims.len(), 2);
+        assert!(facts
+            .delims
+            .iter()
+            .all(|d| d.name.as_ref() == "f" || !d.opener));
+    }
+
+    /// Code comments are always comments, even straight after a colon.
+    #[test]
+    fn a_comment_after_a_colon_in_code_is_still_a_comment() {
+        let facts = scan_pass("#f(a://b)\n#g[c]", false);
+        assert_eq!(facts.comments.len(), 1, "the comment in the argument list");
+        assert_eq!(facts.comments[0].from, 5);
+        // The `)` and the rest of the line were eaten by the comment, so the
+        // `#f(` frame is still open at the end of the document.
+        assert_eq!(facts.frames[0].name.as_ref(), "f");
+        assert_eq!(facts.frames[0].close, facts.text_length);
+        assert!(!facts.closes.iter().any(|&(open, _)| open == 2));
+    }
+
+    #[test]
+    fn an_http_link_is_not_a_comment() {
+        let facts = scan_pass("ראה http://example.com [x]", false);
+        assert!(facts.comments.is_empty());
+        assert_eq!(facts.frames.len(), 1);
     }
 }

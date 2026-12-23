@@ -177,6 +177,43 @@ export async function run() {
   }
 
   {
+    // Two snapshots taken at the same moment are both kept. The push read the
+    // whole history, appended, and then wrote the record and its pointer in two
+    // separate puts — so the second push read the list as it was before the
+    // first and its write dropped the other snapshot. A history that loses a
+    // point somebody took is the one thing a history must not do.
+    await resetStorage();
+    const doc = await docs.createDoc("t", "start");
+    const both = await Promise.all([
+      docs.pushSnapshot(doc.id, "first"),
+      docs.pushSnapshot(doc.id, "second"),
+    ]);
+    ok("both pushes report a stored snapshot", both.every(Boolean));
+    const list = await docs.snapshots(doc.id);
+    check(
+      "two snapshots pushed at once are both kept",
+      list.map((s) => s.body).sort(),
+      ["first", "second"],
+    );
+    check(
+      "…and the newest pointer names the newest of them",
+      (await docs.latestSnapshot(doc.id)).body,
+      list[list.length - 1].body,
+    );
+  }
+
+  {
+    // Clearing a history and taking a snapshot are one fact under two keys: the
+    // record and the pointer beside it. Both go in one transaction, so a clear
+    // cannot leave the pointer naming a snapshot that is not there.
+    await resetStorage();
+    const doc = await docs.createDoc("t", "start");
+    await docs.pushSnapshot(doc.id, "kept");
+    await docs.clearHistory(doc.id);
+    check("clearing takes the newest pointer with it", await docs.latestSnapshot(doc.id), null);
+  }
+
+  {
     // The count ceiling. Eighty uncapped copies of a document under one key is
     // how the store filled in the first place.
     await resetStorage();

@@ -711,8 +711,10 @@ export async function latestSnapshot(docId: string): Promise<Snapshot | null> {
  * would find a baseline for a history that no longer exists.
  */
 export async function clearHistory(docId: string): Promise<void> {
-  await store.del(HISTORY, docId);
-  await store.del(HISTORY, docId + LATEST_SUFFIX);
+  // One transaction, so the record and its pointer go together: a push landing
+  // between two separate deletes put the pointer back over a history that no
+  // longer existed.
+  await store.delMany(HISTORY, [docId, docId + LATEST_SUFFIX]);
 }
 
 /** Trim a history to the count and byte ceilings, oldest first. */
@@ -736,16 +738,28 @@ function trim(list: Snapshot[]): Snapshot[] {
  * caller can tell "already saved" from "just saved".
  */
 export async function pushSnapshot(docId: string, body: string): Promise<boolean> {
-  const list = await snapshots(docId);
-  if (list.length && list[list.length - 1].body === body) return false;
-  const snap = { t: Date.now(), body };
-  list.push(snap);
-  const rec: HistoryRecord = { docId, snapshots: trim(list) };
-  await store.put(HISTORY, docId, rec);
-  // Lay down the small pointer refreshBaseline reads, so it never deserializes
-  // the full record just to find the newest body.
-  await store.put(HISTORY, docId + LATEST_SUFFIX, snap);
-  return true;
+  let stored = false;
+  // Read, append and write both records in **one** transaction. Read first and
+  // write after is two steps: two snapshots taken at the same moment (the
+  // auto-snapshot timer and a take-before-restore, or two windows) both read the
+  // same list and the later write dropped the other's snapshot — the whole point
+  // of a history being that a point once taken stays. The pointer beside the
+  // record is written in that same transaction, so it always names the newest
+  // snapshot the record holds.
+  await store.updateMany<HistoryRecord>(HISTORY, docId, (rec) => {
+    const list = rec?.snapshots ?? [];
+    if (list.length && list[list.length - 1].body === body) return undefined;
+    const snap = { t: Date.now(), body };
+    const next: HistoryRecord = { docId, snapshots: trim([...list, snap]) };
+    stored = true;
+    return [
+      [docId, next],
+      // The small pointer `refreshBaseline` reads, so it never deserializes the
+      // full record just to find the newest body.
+      [docId + LATEST_SUFFIX, snap],
+    ];
+  });
+  return stored;
 }
 
 // ---------------------------------------------------------------- startup

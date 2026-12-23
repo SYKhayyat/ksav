@@ -1,5 +1,5 @@
 // The .typ a writer keeps is their document plus one header, not the whole
-// prelude (TEST-STAGES 6 B; UAT 22 "the exported typst file is outrageously
+// prelude (TEST-STAGES 6 B; UAT 21 "the exported typst file is outrageously
 // large", #130).
 //
 //   node test/rules/typfile.mjs
@@ -7,7 +7,7 @@
 //
 // # Why
 //
-// A .typ export is a file a writer sends to a printer, and UAT 22's complaint is
+// A .typ export is a file a writer sends to a printer, and UAT 21's complaint is
 // that it is enormous. Measured today, both halves of that are true and neither
 // is what it sounds like:
 //

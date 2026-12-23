@@ -149,6 +149,109 @@ try {
   }
   console.log(`  ${done.size} ribbon toggle buttons`);
   record("the ribbon has toggle buttons", done.size > 0, "no .tb-btn[aria-pressed] on any tab");
+
+  // ---- UAT 3: the mode a box is in is readable, and the menu marks it ----
+  //
+  // The report was a prose button that was always blue, so the writer could not
+  // tell whether prose mode was on. Prose mode is gone (#253): a box's mode is
+  // named in its mode line (`scope · mode · link`), and the mode menu marks the
+  // row it is in with `is-current`. What remains to watch is that both say the
+  // same fact, and that changing the mode moves both.
+  {
+    await page.keyboard.press("Escape");
+    const modeRead = () =>
+      page.evaluate(() => {
+        const el = document.querySelector('[data-ml="mode"]');
+        if (!el) return null;
+        return { key: el.getAttribute("data-i18n"), text: (el.textContent ?? "").trim() };
+      });
+    const openModeMenu = async () => {
+      await page.keyboard.press("Escape");
+      await page.locator('[data-ml="mode"]').first().click({ timeout: 5000 });
+      await page.waitForSelector(".pane-menu [data-ml-mode]", { timeout: 5000 });
+      return page.evaluate(() => ({
+        rows: [...document.querySelectorAll(".pane-menu [data-ml-mode]")].map((r) => ({
+          mode: r.getAttribute("data-ml-mode"),
+          current: r.classList.contains("is-current"),
+        })),
+      }));
+    };
+    const first = await openModeMenu();
+    const shown = await modeRead();
+    const current = (shown?.key ?? "").replace(/^viewMode\./u, "");
+    record("UAT 3 · the mode line names the box's mode", !!shown?.key && shown.text.length > 0, JSON.stringify(shown));
+    record(
+      "UAT 3 · the mode menu marks the mode the box is in",
+      !!current && first.rows.filter((r) => r.current).map((r) => r.mode).join(",") === current,
+      `box ${shown?.key}, current rows ${JSON.stringify(first.rows.filter((r) => r.current))}`,
+    );
+    const switched = await page
+      .locator('.pane-menu [data-ml-mode="preview"]')
+      .first()
+      .click({ timeout: 3000 })
+      .then(() => true, () => false);
+    await page.waitForTimeout(600);
+    const after = await modeRead();
+    const second = switched ? await openModeMenu() : { rows: [] };
+    record(
+      "UAT 3 · changing the mode moves the mode line and the current row",
+      switched && after?.key === "viewMode.preview" &&
+        second.rows.filter((r) => r.current).map((r) => r.mode).join(",") === "preview",
+      `preview ${switched}, line ${after?.key}, current ${JSON.stringify(second.rows.filter((r) => r.current))}`,
+    );
+    // Back to the mode the window opened in, so no later check inherits a preview.
+    if (switched) {
+      await page.locator('.pane-menu [data-ml-mode="writer"]').first().click({ timeout: 3000 }).catch(() => {});
+      await page.waitForTimeout(400);
+    }
+    await page.keyboard.press("Escape");
+  }
+
+  // ---- UAT 6: typewriter on and off are two different looks, live ----
+  //
+  // The report: "it looks like typewriter mode is on even when it is
+  // unchecked." The flag, the `data-typewriter` attribute and the padding the
+  // pane holds are one fact. Checked through the drawer's own checkbox, in the
+  // open window: on puts the padding there, unchecking takes it away, and a
+  // second round comes back to the same look (so nothing outlives the flag).
+  {
+    await page.keyboard.press("Escape");
+    await page.locator('[data-chip="settings"]').first().click({ timeout: 5000 });
+    const box = page.locator('[data-setting="typewriter"]');
+    await box.waitFor({ state: "attached", timeout: 10_000 });
+    const look = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll(".source-pane .cm-content")].map((e) => ({
+          on: e.getAttribute("data-typewriter") === "true",
+          pad: Math.round(parseFloat(getComputedStyle(e).paddingTop) || 0),
+        })),
+      );
+    if (await box.isChecked()) await box.click();
+    await page.waitForTimeout(400);
+    const off0 = await look();
+    await box.click();
+    await page.waitForTimeout(400);
+    const on = await look();
+    await box.click();
+    await page.waitForTimeout(400);
+    const off = await look();
+    record(
+      "UAT 6 · checking typewriter puts the padding on every source pane",
+      on.length > 0 && on.every((p) => p.on && p.pad > 100),
+      JSON.stringify(on),
+    );
+    record(
+      "UAT 6 · unchecking it takes the attribute and the padding away",
+      off.length > 0 && off.every((p) => !p.on && p.pad < 40),
+      JSON.stringify(off),
+    );
+    record(
+      "UAT 6 · off has one look before and after, so nothing outlives the flag",
+      off0.length === off.length && off0.every((p, i) => !p.on && p.pad === off[i].pad),
+      `${JSON.stringify(off0)} vs ${JSON.stringify(off)}`,
+    );
+    await page.keyboard.press("Escape");
+  }
 } catch (e) {
   record("the window", false, String(e?.message ?? e).split("\n")[0]);
 } finally {

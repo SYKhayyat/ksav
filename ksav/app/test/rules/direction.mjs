@@ -43,6 +43,7 @@ import path from "node:path";
 import { judge } from "./expected.mjs";
 import { CORPUS_FOLDER } from "./corpus.mjs";
 import { openApp } from "../pageserve.mjs";
+import { loadFactor, showPreview } from "./window.mjs";
 
 const DOCS = [
   { name: "photography2", dir: "ltr", word: "plain" },
@@ -106,6 +107,14 @@ if (app.skip) {
 }
 const context = await app.browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block" });
 await context.addInitScript(() => localStorage.setItem("ksav.onboarded", "1"));
+// A large English document (photography2) is 276 KB; under a loaded machine
+// the default 20 s compile budget can expire before its pages land, which
+// would make this a timing check rather than a direction one.
+await context.addInitScript(() => {
+  const s = JSON.parse(localStorage.getItem("ksav.settings") || "{}");
+  s.compileBudgetS = 120;
+  localStorage.setItem("ksav.settings", JSON.stringify(s));
+});
 await context.addInitScript(DIALOG);
 const errors = [];
 const page = await context.newPage();
@@ -139,22 +148,28 @@ try {
       record(`${doc.name} · imports`, false, await page.evaluate(() => document.getElementById("status")?.textContent ?? ""));
       continue;
     }
-    // The window opens with the source box alone; the preview a writer reaches
-    // first is the floating 📄 button's.
-    await page.locator(".float-preview-btn").first().click({ timeout: 5000 }).catch(() => {});
-    // The preview is re-pointed when a compile of this document lands, and
-    // until then it shows the last document's pages in their own direction,
-    // which is consistent. So: up to 60 s for the direction to arrive.
-    await page
-      .waitForFunction((d) => getComputedStyle(document.getElementById("preview-modal-body") ?? document.body).direction === d, doc.dir, { timeout: 60_000 })
-      .catch(() => {});
+    // Open a real preview pane, the way the writer does — split the box and set
+    // the new box to preview. (The floating 📄 button is display:none at this
+    // width, so clicking it only timed out; the old check then read the hidden
+    // modal, which carried the direction of whatever had compiled last.)
+    await showPreview(page, { load: await loadFactor(page) });
+    const shaped = await page
+      .waitForFunction(
+        (dir) => {
+          const hosts = [...document.querySelectorAll(".preview-host")];
+          return hosts.length > 0 && hosts.every((h) => h.querySelector(".page") && getComputedStyle(h).direction === dir);
+        },
+        doc.dir,
+        { timeout: 150_000 },
+      )
+      .then(() => true, () => false);
     const r = await page.evaluate(READ);
     await page.keyboard.press("Escape");
     record(`${doc.name} · the source pane is ${doc.dir}`, r.attr === doc.dir && r.computed === doc.dir, `dir="${r.attr}", computed ${r.computed}`);
     record(
       `${doc.name} · the preview reads ${doc.dir}`,
-      r.previews.length > 0 && r.previews.every((d) => d === doc.dir),
-      r.previews.length ? `previews: ${r.previews.join(", ")}` : "no preview pane",
+      shaped && r.previews.length > 0 && r.previews.every((d) => d === doc.dir),
+      `${r.previews.length ? `previews: ${r.previews.join(", ")}` : "no preview pane"}${shaped ? "" : " (the preview's pages did not land in that direction)"}`,
     );
 
     // The caret after a word typed at the end of the first line.

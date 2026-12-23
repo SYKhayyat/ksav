@@ -917,6 +917,35 @@ export async function run() {
         );
         ok("and the status names the file it wrote", statusText().includes(".md"), statusText());
 
+        // UAT 18: the PDF is the route the report named — "In export as pdf, it
+        // does not let you pick where." The structural sweep below proves every
+        // route reaches `saveExportAs`; this drives the PDF route itself through
+        // the desktop dialog, because a PDF is bytes and not text and its filter
+        // and name are the ones the writer sees in the picker.
+        asked.length = 0;
+        answer = "/home/natan/מסמך.pdf";
+        captured.downloads.length = 0;
+        runtime.setBackend({
+          async compile() {
+            return { ok: true, pages_svg: [], pages_hash: [], diagnostics: [], pdf_base64: "JVBERi0xLjQ=" };
+          },
+        });
+        withDoc("#כותרת1[פרק א]\nטקסט.\n");
+        await exports_.exportPdf();
+        check("UAT 18 · the PDF asks the desktop's save dialog", asked.map((a) => a.cmd), ["ksav_save_export"]);
+        check(
+          "UAT 18 · with a PDF filter, the pdf extension and a .pdf name",
+          [asked[0]?.args.filter, asked[0]?.args.extensions, asked[0]?.args.suggested.endsWith(".pdf")],
+          ["PDF", ["pdf"], true],
+        );
+        ok(
+          "UAT 18 · the PDF's own bytes cross the IPC",
+          Buffer.from(asked[0]?.args.base64 ?? "", "base64").toString("utf8").startsWith("%PDF"),
+          asked[0]?.args.base64?.slice(0, 16),
+        );
+        check("UAT 18 · and nothing is downloaded behind the writer's back", captured.downloads.map((d) => d.name), []);
+        ok("UAT 18 · and the status names the PDF it wrote", statusText().includes(".pdf"), statusText());
+
         // Cancelled: the writer said no. Nothing written, nothing claimed — and
         // not an error either, because they are allowed to change their mind.
         asked.length = 0;

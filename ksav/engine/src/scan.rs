@@ -6,10 +6,13 @@
 //! `scan` service around it: request parsing, the stateless answer, and the
 //! stateful document scan in `scandoc.rs`.
 
+/// The wire-unit pass: positions in UTF-16 code units. Only the scan services
+/// (`scan_text` here and `scandoc.rs`) describe positions this way; every
+/// reader that slices the document imports [`scan_bytes`] instead.
+pub(crate) use ksav_lex::scan_pass as scan_utf16;
 pub use ksav_lex::scan_text;
 pub(crate) use ksav_lex::{
-    context_name, delimiter_char, scan_pass, to_byte_offsets, Context, Delimiter, Facts, Frame,
-    Head, Range,
+    context_name, delimiter_char, scan_bytes, Context, Delimiter, Facts, Frame, Head, Range,
 };
 
 use serde_json::Value;
@@ -199,5 +202,15 @@ mod tests {
         }
         let value = response("/* open `unterminated");
         assert_eq!(value["comments"][0]["unterminated"], true);
+    }
+
+    #[test]
+    fn scan_bytes_converts_the_wire_utf16_offsets_to_bytes() {
+        let text = "אָב😀#f[ג]";
+        let wire = crate::scan::scan_utf16(text, false);
+        let bytes = crate::scan::scan_bytes(text, false);
+        assert_eq!(wire.heads[0].from, 5);
+        assert_eq!(bytes.heads[0].from, text.find('#').unwrap());
+        assert_eq!(bytes.frames[0].open, text.find('[').unwrap());
     }
 }

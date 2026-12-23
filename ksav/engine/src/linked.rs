@@ -87,7 +87,7 @@ use serde_json::{json, Value};
 use crate::commands::COMMANDS;
 use crate::docnodes::{byte_to_utf16, lang_of, nodes, split_args, utf16_to_byte, Node, Role};
 use crate::noteindex::Rules;
-use crate::scan::{scan_pass, to_byte_offsets, Facts};
+use crate::scan::{scan_bytes, Facts};
 use crate::services::Reply;
 use crate::words;
 
@@ -236,13 +236,11 @@ struct Scan<'a> {
 impl<'a> Scan<'a> {
     fn new(text: &'a str) -> Self {
         // The lexer records UTF-16 offsets (#443); every range this module reads
-        // is a byte range — it slices the text by byte. `words.rs` converts the
-        // same way, and for the same reason.
-        let mut facts = scan_pass(text, false);
-        to_byte_offsets(text, &mut facts);
+        // is a byte range — it slices the text by byte. `scan_bytes` is the
+        // byte-offset pass, the one every engine reader uses.
+        let facts = scan_bytes(text, false);
         let markup = if facts.needs_recovery {
-            let mut recovery = scan_pass(text, true);
-            to_byte_offsets(text, &mut recovery);
+            let recovery = scan_bytes(text, true);
             words::markup_of(text, &facts, &recovery.comments)
         } else {
             words::markup_of(text, &facts, &facts.comments)

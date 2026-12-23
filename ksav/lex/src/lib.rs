@@ -407,6 +407,20 @@ pub fn to_byte_offsets(text: &str, facts: &mut Facts) {
     }
 }
 
+/// One lexical pass whose offsets are UTF-8 byte offsets, for a caller that
+/// slices `text`.
+///
+/// [`scan_pass`] answers the wire's coordinates (UTF-16 code units). Every
+/// Rust reader that indexes or slices the document needs bytes; this is the
+/// only entry point those readers should call, so that forgetting the
+/// conversion — the bug #64/#68 found in `linked.rs` — cannot compile through
+/// a familiar `scan_pass` name.
+pub fn scan_bytes(text: &str, recover: bool) -> Facts {
+    let mut facts = scan_pass(text, recover);
+    to_byte_offsets(text, &mut facts);
+    facts
+}
+
 /// One lexical pass. `recover` is the only difference between strict assembly
 /// facts and the delimiter-lint pass: a mismatched closer pops one frame only
 /// in recovery mode.

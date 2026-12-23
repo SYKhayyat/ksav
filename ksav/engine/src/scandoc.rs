@@ -69,7 +69,7 @@ use std::sync::{Arc, Mutex};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use crate::scan::{context_name, delimiter_char, scan_pass, Delimiter, Facts, Frame, Head, Range};
+use crate::scan::{context_name, delimiter_char, scan_utf16, Delimiter, Facts, Frame, Head, Range};
 use crate::services::Reply;
 
 /// The wire facts of one scan, in UTF-16 offsets, owned so they can be spliced.
@@ -98,8 +98,8 @@ impl Snapshot {
     /// needed one; openers from the strict pass and closers from the recovery
     /// pass merged by position (#384).
     pub(crate) fn of(text: &str) -> Snapshot {
-        let strict = scan_pass(text, false);
-        let recovery = strict.needs_recovery.then(|| scan_pass(text, true));
+        let strict = scan_utf16(text, false);
+        let recovery = strict.needs_recovery.then(|| scan_utf16(text, true));
         let text_length = strict.text_length;
         let (comments, recovery_delims) = match recovery {
             Some(rec) => (rec.comments, Some(rec.delims)),

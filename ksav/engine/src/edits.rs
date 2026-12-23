@@ -13,7 +13,7 @@ use crate::docnodes::{
     byte_to_utf16, nodes, split_args, split_args_raw, utf16_to_byte, Node, Role,
 };
 use crate::noteindex::Rules;
-use crate::scan::{scan_pass, Facts};
+use crate::scan::{scan_bytes, Facts};
 use crate::services::Reply;
 
 macro_rules! try_reply {
@@ -779,7 +779,7 @@ pub fn listedit_request(input: &str) -> Reply {
         Err(r) => return r,
     };
     let op = v.get("op").and_then(Value::as_str).unwrap_or("at");
-    let facts = scan_pass(text, false);
+    let facts = scan_bytes(text, false);
     let ns = nodes(text, &facts);
     if op == "bracket-lists" {
         return Reply::ok(json!({ "lists": bracket_lists(text, &ns) }));
@@ -1727,7 +1727,7 @@ pub fn tableedit_request(input: &str) -> Reply {
         Err(r) => return r,
     };
     let op = v.get("op").and_then(Value::as_str).unwrap_or("at");
-    let facts = scan_pass(text, false);
+    let facts = scan_bytes(text, false);
     let ns = nodes(text, &facts);
     let pos = try_reply!(opt_pos(&v, "pos", text, "tableedit")).unwrap_or(0);
     if op == "caret-in" {
@@ -1952,7 +1952,7 @@ pub fn structure_request(input: &str) -> Reply {
         Err(r) => return r,
     };
     let op = v.get("op").and_then(Value::as_str).unwrap_or("at");
-    let facts = scan_pass(text, false);
+    let facts = scan_bytes(text, false);
     let ns = nodes(text, &facts);
     let notes = crate::noteindex::Doc::new(text, Rules::app()).notes();
     let note_at = |p: usize| -> Option<(usize, usize)> {
@@ -2041,7 +2041,7 @@ pub fn structure_request(input: &str) -> Reply {
             let here = answer_at(pos);
             if !here["structure"].is_null() {
                 return Reply::ok(
-                    json!({ "at": pos, "structure": here["structure"], "where": here["where"] }),
+                    json!({ "at": u16(text, pos), "structure": here["structure"], "where": here["where"] }),
                 );
             }
             let mut i = pos.min(text.len());
@@ -2054,7 +2054,7 @@ pub fn structure_request(input: &str) -> Reply {
                 let s = answer_at(inside);
                 if !s["structure"].is_null() {
                     return Reply::ok(
-                        json!({ "at": inside, "structure": s["structure"], "where": s["where"] }),
+                        json!({ "at": u16(text, inside), "structure": s["structure"], "where": s["where"] }),
                     );
                 }
             }
@@ -2298,7 +2298,7 @@ enum Unwrap {
 }
 
 fn unwrap_range(doc: &str, pos: usize, forward: bool) -> Unwrap {
-    let facts = scan_pass(doc, false);
+    let facts = scan_bytes(doc, false);
     let ns = nodes(doc, &facts);
     let notes = crate::noteindex::Doc::new(doc, Rules::app()).notes();
     let mut best: Option<(usize, usize, (usize, usize))> = None;
@@ -2419,7 +2419,7 @@ pub fn commandedit_request(input: &str) -> Reply {
         "hide-block" => {
             let label = v.get("label").and_then(Value::as_str).unwrap_or("");
             // The block comment the caret sits inside, if it is inside one.
-            let facts = scan_pass(text, false);
+            let facts = scan_bytes(text, false);
             let inside = facts.comments.iter().find(|c| {
                 text[c.from..].starts_with("/*") && from >= c.from && from <= c.to && from == to
             });
@@ -2496,7 +2496,7 @@ pub fn commandedit_request(input: &str) -> Reply {
             let lang = v.get("lang").and_then(Value::as_str).unwrap_or("he");
             let name = if lang == "en" { "#toc" } else { "#תוכן" };
             // Already has a contents call?
-            let facts = scan_pass(text, false);
+            let facts = scan_bytes(text, false);
             let ns = nodes(text, &facts);
             if ns
                 .iter()
@@ -2513,7 +2513,7 @@ pub fn commandedit_request(input: &str) -> Reply {
             Reply::ok(json!({ "edit": { "text": body, "caret": caret } }))
         }
         "entity-at" => {
-            let facts = scan_pass(text, false);
+            let facts = scan_bytes(text, false);
             let ns = nodes(text, &facts);
             let found = if from == to {
                 ns.iter()
@@ -2527,7 +2527,7 @@ pub fn commandedit_request(input: &str) -> Reply {
             Reply::ok(json!({ "node": found.map(|n| node_json(text, n)) }))
         }
         "select" | "unwrap" | "remove" => {
-            let facts = scan_pass(text, false);
+            let facts = scan_bytes(text, false);
             let ns = nodes(text, &facts);
             let found = if from == to {
                 ns.iter()
@@ -2575,7 +2575,7 @@ pub fn commandedit_request(input: &str) -> Reply {
             }
         }
         "fold-sections" => {
-            let facts = scan_pass(text, false);
+            let facts = scan_bytes(text, false);
             let ns = nodes(text, &facts);
             let level = v.get("level").and_then(Value::as_u64).unwrap_or(1) as u32;
             let hs: Vec<Value> = ns
@@ -2586,7 +2586,7 @@ pub fn commandedit_request(input: &str) -> Reply {
             Reply::ok(json!({ "headings": hs }))
         }
         "fold-lists" => {
-            let facts = scan_pass(text, false);
+            let facts = scan_bytes(text, false);
             let ns = nodes(text, &facts);
             let depth = v.get("depth").and_then(Value::as_u64).unwrap_or(1) as usize;
             let mut seen = std::collections::HashSet::new();
@@ -2773,7 +2773,7 @@ fn continue_series(doc: &str, at: usize, snippet: &str) -> String {
         _ => return snippet.to_string(),
     };
     let _ = first;
-    let facts = scan_pass(doc, false);
+    let facts = scan_bytes(doc, false);
     let ns = nodes(doc, &facts);
     let mut from = 0usize;
     for n in ns.iter().filter(|n| n.from < at) {
@@ -2801,7 +2801,7 @@ fn continue_series(doc: &str, at: usize, snippet: &str) -> String {
         return snippet.to_string();
     }
     let next = format!("{}{}", hebrew_numeral(value + 1), suffix_of(written));
-    let sfacts = scan_pass(snippet, false);
+    let sfacts = scan_bytes(snippet, false);
     let Some(group) = sfacts.content_groups.first() else {
         return snippet.to_string();
     };
@@ -2822,7 +2822,7 @@ fn continue_level(doc: &str, pos: usize, snippet: &str) -> String {
     let Some(open) = snippet[head_end..].find('(').map(|i| head_end + i) else {
         return snippet.to_string();
     };
-    let facts = scan_pass(snippet, false);
+    let facts = scan_bytes(snippet, false);
     let Some(&close) = facts
         .closes
         .iter()
@@ -2897,7 +2897,7 @@ fn translated(snippet: &str, lang: &str) -> String {
             .next()
             .is_some_and(crate::docmodel::is_name_start_char);
     let probe = if bare { format!("#{s}") } else { s.clone() };
-    let pf = scan_pass(&probe, false);
+    let pf = scan_bytes(&probe, false);
     let pns = nodes(&probe, &pf);
     // English name for a Hebrew one, and the other way.
     let en_of = |he: &str| -> Option<String> {
@@ -2990,7 +2990,7 @@ fn translated(snippet: &str, lang: &str) -> String {
 }
 
 fn mode_at(doc: &str, pos: usize) -> &'static str {
-    let facts = scan_pass(doc, false);
+    let facts = scan_bytes(doc, false);
     let mut ctx = "content";
     for f in &facts.frames {
         if f.open >= pos {
@@ -3076,7 +3076,7 @@ fn insertion_at(doc: &str, pos: usize, snippet: &str, to: usize, when_silent: &s
 }
 
 fn doc_lang(doc: &str, pos: usize, when_silent: &str) -> String {
-    let facts = scan_pass(doc, false);
+    let facts = scan_bytes(doc, false);
     let ns = nodes(doc, &facts);
     let mut inner: Option<(usize, &str)> = None;
     let mut he = 0i32;
@@ -3142,7 +3142,7 @@ fn tier_command(tier: usize, lang: &str) -> String {
 }
 
 fn legal_at(doc: &str, pos: usize, command: &str) -> Option<&'static str> {
-    let facts = scan_pass(doc, false);
+    let facts = scan_bytes(doc, false);
     let ns = nodes(doc, &facts);
     let facts_all = crate::facts::facts();
     let canon = crate::docnodes::canonical_name(command);
@@ -3333,7 +3333,7 @@ fn wrapper_in(doc: &str, from: usize, to: usize) -> Option<AlignWrapper> {
     if doc.as_bytes().get(open) != Some(&b'[') {
         return None;
     }
-    let facts = scan_pass(doc, false);
+    let facts = scan_bytes(doc, false);
     let close = facts
         .closes
         .iter()
@@ -3488,7 +3488,7 @@ fn pick_for(command: &str, args: &str) -> Value {
 fn note_for(snippet: &str) -> Option<Value> {
     let trimmed = snippet.trim();
     let he = translated(trimmed, "he");
-    let facts = scan_pass(&he, false);
+    let facts = scan_bytes(&he, false);
     let ns = nodes(&he, &facts);
     let n = ns.iter().find(|n| n.hash && n.from == 0)?;
     let canon = crate::docnodes::canonical_name(&n.name).to_string();
@@ -3601,7 +3601,7 @@ pub fn insertedit_request(input: &str) -> Reply {
                 });
             if let Some(kind) = kind {
                 if to > from {
-                    let facts = scan_pass(text, false);
+                    let facts = scan_bytes(text, false);
                     let ns = nodes(text, &facts);
                     if items_for(&text[from..to]).len() > 1 {
                         let lang = if written.as_deref().is_some_and(|w| {
@@ -4008,6 +4008,66 @@ mod tests {
             &json!({"text": inside, "op": "can", "action": "makeList", "pos": pos}).to_string(),
         ));
         assert_eq!(answer["enabled"], false);
+    }
+    /// Every edit service trusts the scan's ranges against the bytes of the
+    /// text, while the request and answer speak UTF-16 (#443). The emoji and
+    /// the nikud make the two disagree; each answer's offsets must be UTF-16.
+    #[test]
+    fn hebrew_nikud_and_astral_positions_survive_the_edit_services() {
+        let u16_at =
+            |s: &str, byte: usize| -> usize { s[..byte].chars().map(char::len_utf16).sum() };
+
+        let list = "😀 שָׁלוֹם\n#רשימה(פריט[א], פריט[ב],)";
+        let pos = u16_at(list, list.find('א').unwrap());
+        let answer = value(listedit_request(
+            &json!({"text": list, "op": "at", "pos": pos}).to_string(),
+        ));
+        assert_eq!(
+            answer["list"]["from"],
+            u16_at(list, list.find("#רשימה").unwrap()),
+            "{answer}"
+        );
+        assert_eq!(
+            answer["item"]["item"]["from"],
+            u16_at(list, list.find("פריט").unwrap()),
+            "{answer}"
+        );
+
+        let table = "😀\n#טבלה(עמודות: 2,\n  תא[א], תא[ב],\n  תא[ג], תא[ד],\n)";
+        let pos = u16_at(table, table.find('א').unwrap());
+        let answer = value(tableedit_request(
+            &json!({"text": table, "op": "at", "pos": pos}).to_string(),
+        ));
+        assert_eq!(
+            answer["table"]["from"],
+            u16_at(table, table.find("#טבלה").unwrap()),
+            "{answer}"
+        );
+        assert_eq!(
+            answer["table"]["cells"][0]["from"],
+            u16_at(table, table.find("תא[").unwrap()),
+            "{answer}"
+        );
+
+        let doc = "😀\n#כותרת1[פֶּרֶק]";
+        let end = doc.encode_utf16().count();
+        let answer = value(structure_request(
+            &json!({"text": doc, "op": "near", "pos": end}).to_string(),
+        ));
+        assert_eq!(answer["structure"], "heading", "{answer}");
+        assert_eq!(answer["at"], end, "{answer}");
+
+        let doc = "😀 שָׁלוֹם #הדגשה[חָשׁוּב]";
+        let pos = u16_at(doc, doc.find("חָשׁוּב").unwrap());
+        let answer = value(commandedit_request(
+            &json!({"text": doc, "op": "entity-at", "from": pos, "to": pos}).to_string(),
+        ));
+        assert_eq!(answer["node"]["name"], "הדגשה", "{answer}");
+        assert_eq!(
+            answer["node"]["from"],
+            u16_at(doc, doc.find("#הדגשה").unwrap()),
+            "{answer}"
+        );
     }
 }
 

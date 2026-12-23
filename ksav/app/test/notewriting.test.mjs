@@ -17,6 +17,7 @@ import { EditorState } from "@codemirror/state";
 import { FootnoteWidget, proseMode, wholeDrawCount, withoutTyping } from "../.tmp-test/ksav-lang.mjs";
 import { narrowedTo, narrowing, reaches, setNarrow } from "../.tmp-test/narrowing.mjs";
 import { carryIndex, noteIndexLanded } from "../.tmp-test/notes.mjs";
+import { installScanEdit } from "./fakescan.mjs";
 import { deferred, inline, install } from "./noterows.mjs";
 
 const ALL = { part: "notes", depth: 1 };
@@ -109,8 +110,8 @@ export async function run() {
     const innerFrom = doc.indexOf("#הערה[פנימית]");
     const innerText = doc.indexOf("פנימית");
     install(doc, [
-      inline(doc, "#הערה[חיצונית", "חיצונית #הערה[פנימית] עוד"),
-      inline(doc, "#הערה[פנימית", "פנימית", { depth: 1 }),
+      inline(doc, "#הערה[", "חיצונית #הערה[פנימית] עוד"),
+      inline(doc, "#הערה[", "פנימית", { depth: 1 }),
     ]);
     const body = rowsOf(stateOf(doc));
     ok("body box: the outer note is a chip", body.some((r) => r.widget instanceof FootnoteWidget && r.from === doc.indexOf("#הערה[")));
@@ -243,7 +244,10 @@ export async function run() {
     const before = notes.doc.toString();
     const after = before.slice(0, at) + "x" + before.slice(at);
     // The mirror's carry (no answer yet): the box keeps its list and the
-    // drawing is made from the one before it.
+    // drawing is made from the one before it. The engine's scan answer is
+    // spliced onto the scan before it for the same keystroke, without which
+    // the scan is made from nothing and the drawing has no stretch to keep.
+    installScanEdit(before, { from: at, to: at, insert: "x" }, after);
     carryIndex(before, [{ from: at, to: at, insert: "x" }], after);
     const whole = wholeDrawCount();
     const next = notes.update({ changes: { from: at, insert: "x" } }).state;

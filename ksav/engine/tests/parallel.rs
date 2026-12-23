@@ -42,7 +42,8 @@ fn a_parallel_block_and_a_chunk_anchor_are_typed() {
 
 #[test]
 fn a_leading_document_names_the_other_side() {
-    let source = "#מקביל(\"translation.ksav\", פריסה: \"עמודים\", עיגון: \"בלוקים\")\n\nמקור א\n\nמקור ב\n";
+    let source =
+        "#מקביל(\"translation.ksav\", פריסה: \"עמודים\", עיגון: \"בלוקים\")\n\nמקור א\n\nמקור ב\n";
     let doc = read_parts(source, &[("translation.ksav", "One\n\nTwo\n")]);
     let p = doc
         .body
@@ -62,24 +63,28 @@ fn a_leading_document_names_the_other_side() {
 
 #[test]
 fn reledpar_prints_paired_chunks_on_pages_or_columns() {
-    for (layout, open, close) in [("עמודים", "pages", "\\Pages"), ("טורים", "pairs", "\\Columns")] {
+    for (layout, open, close) in [
+        ("עמודים", "pages", "\\Pages"),
+        ("טורים", "pairs", "\\Columns"),
+    ] {
         let doc = read(&format!(
             "#מקביל(פריסה: \"{layout}\", עיגון: \"בלוקים\")[מקור א\n\nמקור ב][תרגום א\n\nתרגום ב]\n"
         ));
         let tex = latex::emit(&doc);
-        for want in [
+        let mut wants = vec![
             format!("\\begin{{{open}}}"),
             format!("\\end{{{open}}}\n{close}"),
             "\\begin{Leftside}".to_string(),
             "\\begin{Rightside}".to_string(),
             "\\beginnumbering".to_string(),
             "\\endnumbering".to_string(),
-            "\\begin{pages}".to_string(),
-        ] {
-            if want == "\\begin{pages}" && open != "pages" {
-                continue;
-            }
-            assert!(tex.contains(&want), "missing {want:?} in\n{tex}");
+        ];
+        if open == "pages" {
+            wants.push("\\begin{pages}".to_string());
+        }
+        assert!(wants.len() >= 6, "the expectations list is empty");
+        for want in &wants {
+            assert!(tex.contains(want.as_str()), "missing {want:?} in\n{tex}");
         }
         assert_eq!(tex.matches("\\pstart").count(), 4, "{tex}");
         assert_eq!(tex.matches("\\pend").count(), 4, "{tex}");
@@ -144,21 +149,26 @@ fn typst_writes_the_pair_back_and_approximates_it_side_by_side() {
     assert!(written.contains("#מקביל("), "{written}");
     assert!(model::lower(&written) == flow, "{written}");
     let doc = Document::read(source, &DocConfig::default(), &Assets::default());
-    let compiled = model::typst::compile(
-        &doc,
-        &Assets::default(),
-        ksav_engine::Wants::default(),
-    );
+    let compiled = model::typst::compile(&doc, &Assets::default(), ksav_engine::Wants::default());
     assert!(compiled.ok(), "{:?}", compiled.diagnostics);
 }
 
-#[test]
-fn a_parallel_document_builds_with_reledpar() {
-    let Some(install) = tex::detect().filter(|i| i.missing.is_empty()) else {
+/// The TeX to build with, or why this machine has none.
+fn install() -> Option<tex::Install> {
+    let found = tex::detect().filter(|i| i.missing.is_empty());
+    if found.is_none() {
         assert!(
             std::env::var_os("KSAV_REQUIRE_TEX").is_none(),
             "KSAV_REQUIRE_TEX is set and there is no complete TeX Live"
         );
+        eprintln!("skipped: no lualatex with every package in tex::PACKAGES");
+    }
+    found
+}
+
+#[test]
+fn a_parallel_document_builds_with_reledpar() {
+    let Some(install) = install() else {
         return;
     };
     let doc = read(
@@ -175,7 +185,11 @@ fn a_parallel_document_builds_with_reledpar() {
     ) {
         Ok(built) => assert!(built.pdf.starts_with(b"%PDF"), "not a PDF"),
         Err(tex::BuildError::Failed { errors, .. }) => {
-            panic!("LuaLaTeX stopped:\n{}\n{}", errors.join("\n"), latex::emit(&doc))
+            panic!(
+                "LuaLaTeX stopped:\n{}\n{}",
+                errors.join("\n"),
+                latex::emit(&doc)
+            )
         }
         Err(e) => panic!("{e}"),
     }

@@ -347,6 +347,35 @@ fn raw_end(text: &str, start: usize, run: usize) -> Option<usize> {
     None
 }
 
+/// One past the end of the block comment opened at `start` (`/*`), counting
+/// nested `/* … */` pairs the way Typst's lexer does.
+///
+/// Returns `None` when the comment runs to the end of the text.
+fn block_comment_end(bytes: &[u8], start: usize) -> Option<usize> {
+    let mut depth = 1usize;
+    let mut state = 0u8;
+    let mut at = start + 2;
+    while at < bytes.len() {
+        let c = bytes[at];
+        at += 1;
+        match (state, c) {
+            (b'*', b'/') => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(at);
+                }
+                state = 0;
+            }
+            (b'/', b'*') => {
+                depth += 1;
+                state = 0;
+            }
+            _ => state = c,
+        }
+    }
+    None
+}
+
 fn push_range(out: &mut Vec<Range>, from: usize, to: usize, unterminated: bool) {
     out.push(Range {
         from,
@@ -472,8 +501,7 @@ pub fn scan_pass(text: &str, recover: bool) -> Facts {
                 continue;
             }
             if bytes[i + 1] == b'*' {
-                if let Some(end) = text[i + 2..].find("*/") {
-                    let to = i + 2 + end + 2;
+                if let Some(to) = block_comment_end(bytes, i) {
                     let width = utf16_width(&bytes[i..to]);
                     push_range(&mut facts.comments, at, at + width, false);
                     at += width;
@@ -932,5 +960,30 @@ mod tests {
         assert_eq!(a.text_length, b.text_length);
         assert_eq!(a.strict.delims.len(), b.strict.delims.len());
         assert_eq!(a.merged_delims().len(), b.merged_delims().len());
+    }
+
+    /// Typst nests `/* /* */ */`: the inner closer does not end the outer
+    /// comment, and brackets inside the still-open comment are inert.
+    #[test]
+    fn a_block_comment_nests_and_hides_the_brackets_it_contains() {
+        let text = "/* outer /* inner */ still [x] */ #f[a]";
+        let facts = scan_pass(text, false);
+        assert_eq!(facts.comments.len(), 1, "one comment, not two");
+        assert_eq!(facts.comments[0].from, 0);
+        let end = text.find(" #f").expect("the prose after the comment");
+        assert_eq!(facts.comments[0].to, end);
+        assert!(!facts.comments[0].unterminated);
+        let delims: Vec<usize> = facts.delims.iter().map(|d| d.pos).collect();
+        assert_eq!(delims.len(), 2, "only the brackets of #f[a]: {delims:?}");
+        assert!(delims.iter().all(|&pos| pos > end));
+    }
+
+    #[test]
+    fn an_unclosed_nested_block_comment_reaches_the_end_and_says_so() {
+        let text = "/* outer /* inner */ still open";
+        let facts = scan_pass(text, false);
+        assert_eq!(facts.comments.len(), 1);
+        assert!(facts.comments[0].unterminated);
+        assert_eq!(facts.comments[0].to, facts.text_length);
     }
 }

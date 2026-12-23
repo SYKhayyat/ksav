@@ -171,6 +171,11 @@ pub const SERVICES: &[Service] = &[
     // Running TeX is loopback-only (#292); `build` itself still answers the
     // source of any engine and the Typst export for a tablet on the LAN.
     svc("build-tex", Post, "/build-tex", Work, Native, crate::build::build_tex_request),
+    // A real OOXML package written from the document model (#482).
+    svc("docx", Post, "/docx", Work, All, crate::docxout::docx_request),
+    // An OpenDocument text and an EPUB book, written from the same model.
+    svc("odt", Post, "/odt", Work, All, crate::odt::odt_request),
+    svc("epub", Post, "/epub", Work, All, crate::epub::epub_request),
     svc("jump", Post, "/jump", Layout, All, crate::jump::jump_request),
     svc("reveal", Post, "/reveal", Layout, All, crate::jump::reveal_request),
     svc("places", Post, "/places", Layout, All, crate::jump::places_request),

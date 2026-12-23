@@ -30,9 +30,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { check, ok, notOk } from "./harness.mjs";
 import * as exports_ from "../.tmp-test/exports.mjs";
-// The destination list, so the sentences below are checked against the model
-// rather than against a copy of it written here.
-import * as channels_ from "../.tmp-test/channels.mjs";
 import * as runtime from "../.tmp-test/runtime.mjs";
 import { drawPages } from "../.tmp-test/preview.mjs";
 import { DICTS } from "../.tmp-test/i18n.mjs";
@@ -171,8 +168,23 @@ function formatBackend(onCall) {
   });
 }
 
-/** A backend whose HTML export behaves as told. */
-function backendThat({ html = "<html><body><p>שלום</p></body></html>", ok: isOk = true, why = "" }) {
+/** "PK\x03\x04" and a little payload as base64, so the file is a zip to any check. */
+const ZIP64 = Buffer.from([0x50, 0x4b, 0x03, 0x04, 0x6b, 0x73, 0x61, 0x76]).toString("base64");
+
+/** A backend whose HTML export and package services behave as told. */
+function backendThat({
+  html = "<html><body><p>שלום</p></body></html>",
+  ok: isOk = true,
+  why = "",
+  docx = null,
+  odt = null,
+  epub = null,
+}) {
+  const answer = (key, mime, answerOverride) => {
+    if (answerOverride) return answerOverride;
+    if (!isOk) return { ok: false, error: why || "refused", warnings: [] };
+    return { ok: true, mime, [key]: ZIP64, warnings: [] };
+  };
   runtime.setBackend({
     // The text exports ask the engine's `format` service now (#442); the HTML
     // handoff has nothing to say about it, so it answers with the text it was given.
@@ -187,8 +199,24 @@ function backendThat({ html = "<html><body><p>שלום</p></body></html>", ok: i
       }
       return { ok: true, pages_svg: ["<svg/>"], pages_hash: ["h"], diagnostics: [], pdf_base64: "", typst_source: "src" };
     },
+    async docx() {
+      return answer(
+        "docx_base64",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        docx,
+      );
+    },
+    async odt() {
+      return answer("odt_base64", "application/vnd.oasis.opendocument.text", odt);
+    },
+    async epub() {
+      return answer("epub_base64", "application/epub+zip", epub);
+    },
   });
 }
+
+/** The detail `setStatus` put on the status element's title. */
+const statusDetail = () => globalThis.document.getElementById("status").title;
 
 const UNBALANCED = "פתיחה#הערה[הגוף לא נסגר\nעוד שורה\n";
 const BALANCED = "פתיחה#הערה[הגוף נסגר] סוף.\n";
@@ -312,132 +340,189 @@ export async function run() {
       onScreen(["<svg id='page1'/>"]);
     }
 
-    // ------------------------------------------------ 2. the Word handoff
+    // ------------------------------------------------ 2. the office exports
 
     {
-      // The bug: HTML export fails, so no `.doc` is produced — and the writer is
-      // told so, instead of being told page images went out.
+      // The service refused: no `.docx` is produced and the writer is told, with
+      // the engine's own reason carried across.
       withDoc(BALANCED);
-      backendThat({ ok: false, why: "html export unsupported for this element" });
+      backendThat({ ok: false, why: "the model could not be read" });
       captured.downloads.length = 0;
       await exports_.exportWord();
-      check("no file is produced when the HTML backend refuses", captured.downloads, []);
+      check("no file is produced when the docx service refuses", captured.downloads, []);
       check("and the status bar says so as an error", statusClass(), "err");
-      ok("it names the Word handoff", statusText().includes(DICTS.he.wordNoHtml.slice(0, 20)));
-      notOk(
-        "and does not claim page images were exported",
-        statusText().includes(DICTS.he.htmlFellBack) || statusText().includes(DICTS.en.htmlFellBack),
-      );
-      ok("the engine's own reason is carried across", statusText().includes("html export unsupported"));
+      ok("it names the failed export", statusText().includes(DICTS.he.exportFailed.slice(0, 16)));
+      ok("the engine's own reason is carried across", statusText().includes("the model could not be read"));
     }
 
     {
-      // The same for the clipboard route, which had the same silence.
+      // The working case: a real .docx from the model — the extension, the MIME
+      // type and the menu label are one contract again (#131).
       withDoc(BALANCED);
-      backendThat({ ok: false, why: "no" });
-      captured.clipboard = null;
-      await exports_.copyForWord();
-      check("nothing reaches the clipboard either", captured.clipboard, null);
-      check("and that is reported as a failure", statusClass(), "err");
-    }
-
-    {
-      // The working case still works — and what it says about the handoff is
-      // about **this document**, which is the whole of NOTES-PLAN decision 15's
-      // *"a stated downgrade beats a silent one"*.
-      //
-      // It used to be one constant sentence on every export, which is wrong in
-      // both directions at once: a sefer of plain footnotes was warned about an
-      // apparatus it does not have, and a sefer with a side column was told that
-      // "the multi-layer apparatus flattens" without being told into what.
-      const html = "<html><head><style>p{margin:0}</style></head><body><p>שלום</p></body></html>";
-
-      withDoc(BALANCED);
-      backendThat({ html });
+      backendThat({});
       captured.downloads.length = 0;
+      captured.blobs.length = 0;
       await exports_.exportWord();
-      check("a .doc is produced when the backend can", captured.downloads.length, 1);
-      ok("named after the document", captured.downloads[0].name.endsWith(".doc"));
-      // #131: the extension, the MIME type and the *label* have to be one
-      // contract, because a file called `.doc` that is really HTML is a promise
-      // the writer only finds out about by opening it. Word opens HTML — that is
-      // the whole mechanism — so the honest answer is to say so out loud rather
-      // than to produce a different format.
+      check("a .docx is produced when the service can", captured.downloads.length, 1);
+      ok("named after the document", captured.downloads[0].name.endsWith(".docx"));
       check(
-        "the file Word opens is HTML, declared as Word's own MIME type",
+        "with the real Word MIME type",
         captured.blobs.at(-1).type,
-        "application/msword;charset=utf-8",
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
       );
+      ok("and the status names the file it wrote", statusText().includes(captured.downloads[0].name));
       ok(
-        "and the status says it is HTML and where the conversion happens",
-        statusText().includes("HTML") && statusText().includes(".docx"),
+        "and says it is a real Word document",
+        statusText().includes(DICTS.he.wordWrote.replace("{0}", captured.downloads[0].name)),
         statusText(),
       );
-      ok(
-        "and still names the file it wrote",
-        statusText().includes(captured.downloads[0].name),
-        statusText(),
-      );
-      // The menu label is the third speaker of the same fact. In both languages,
-      // because a writer told `.docx` in one language and `.doc` in the other is
-      // a contract that holds only half the time.
+      check("a document with nothing to warn about is not a warning", statusClass(), "ok");
       for (const [lang, label] of [
         ["he", DICTS.he.exportWord],
         ["en", DICTS.en.exportWord],
       ]) {
         ok(
           `${lang}: the Word menu item names the extension it writes`,
-          label.includes("(.doc)") && !label.includes(".docx"),
+          label.includes("(.docx)") && !label.includes("(.doc)"),
           label,
         );
       }
-      check(
-        "a document with nothing to lose is not warned about losing anything",
-        statusClass(),
-        "ok",
-      );
-      ok(
-        "and is told that outright",
-        statusText().includes(DICTS.he.wordKeepsEverything.slice(0, 12)),
-      );
+    }
 
-      // A side column, which Word has no equivalent for at all. Built by
-      // joining lines rather than written as one literal: this file is edited
-      // through tools that have twice turned a `\n` inside a JavaScript string
-      // into a real line break, which is a syntax error the moment the string
-      // also carries a quotation mark.
-      withDoc(
-        ["#עם_הערות_צד[", 'שלום#הערה(ערוץ: "צד")[הערת צד]', "]"].join("\n"),
-      );
-      backendThat({ html });
+    {
+      // The service's warnings, not a document scan: each one names the construct
+      // the format has no equivalent for, with its line and its detail on the
+      // status line's tooltip.
+      withDoc(BALANCED);
+      const warnings = [
+        { feature: "note channel", detail: "channel \"צד\" is placed side — kept as a Word footnote", line: 3 },
+        { feature: "image", detail: "\"missing.png\" is not among the document's assets — its name is kept as text" },
+      ];
+      backendThat({
+        docx: {
+          ok: true,
+          mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+          docx_base64: ZIP64,
+          warnings,
+        },
+      });
+      captured.downloads.length = 0;
       await exports_.exportWord();
-      check("a document that loses something is warned", statusClass(), "warn");
+      check("the file still goes out", captured.downloads.length, 1);
+      check("with the warnings as a warning status", statusClass(), "warn");
       ok(
-        "and told what its side notes become",
-        statusText().includes(DICTS.he.wordLosesSide.slice(0, 20)),
+        "and the count of what had no equivalent",
+        statusText().includes(DICTS.he.exportWarnings.replace("{0}", captured.downloads[0].name).replace("{1}", "2")),
+        statusText(),
       );
-      notOk(
-        "without being told about the things it does not have",
-        statusText().includes(DICTS.he.wordLosesFile.slice(0, 12)),
+      ok(
+        "and each warning is on the status detail with its line and feature",
+        statusDetail().includes("3: note channel") && statusDetail().includes("image"),
+        statusDetail(),
       );
     }
 
     {
-      // Every destination this warning can name is one the model has. A
-      // destination added to `channels.ts` with no sentence here would export
-      // silently, which is the failure the whole item is about.
-      const named = new Set(["side", "section", "region", "file"]);
-      const missing = channels_.DESTINATION_IDS.filter(
-        (id) => id !== "foot" && id !== "end" && !named.has(id),
+      // The clipboard route is the one HTML paste left, and it says so.
+      withDoc(BALANCED);
+      backendThat({ ok: false, why: "no" });
+      captured.clipboard = null;
+      await exports_.copyForWord();
+      check("nothing reaches the clipboard when the HTML compile refuses", captured.clipboard, null);
+      check("and that is reported as a failure", statusClass(), "err");
+      ok(
+        "naming the HTML paste that produced nothing",
+        statusText().includes(DICTS.he.copyNeedsHtml.slice(0, 16)),
+        statusText(),
       );
-      check("every destination that loses something has a sentence", missing, []);
-      // …and the two that lose nothing are named here too, so that adding a
-      // third silent one has to be a deliberate edit.
-      check(
-        "and the ones that cross over unchanged are the two Word has",
-        channels_.DESTINATION_IDS.filter((id) => id === "foot" || id === "end").sort(),
-        ["end", "foot"],
+    }
+
+    {
+      withDoc(BALANCED);
+      backendThat({ html: "<html><body><p>שלום</p></body></html>" });
+      captured.clipboard = null;
+      await exports_.copyForWord();
+      ok("a successful clipboard paste is reported", captured.clipboard !== null);
+      ok(
+        "and it says the paste is HTML for an open Word document",
+        statusText().includes(DICTS.he.copiedForWord.slice(0, 12)),
+        statusText(),
       );
+    }
+
+    {
+      // Every format the app writes has a menu label naming its extension, in
+      // both languages, so a writer told `.docx` in one language and `.doc` in
+      // the other is not a contract that holds half the time.
+      for (const [key, ext] of [
+        ["exportWord", "(.docx)"],
+        ["exportOdt", "(.odt)"],
+        ["exportEpub", "(.epub)"],
+      ]) {
+        for (const lang of ["he", "en"]) {
+          ok(
+            `${lang}: ${key} names ${ext}`,
+            DICTS[lang][key].includes(ext),
+            DICTS[lang][key],
+          );
+        }
+      }
+    }
+
+    {
+      // ODT and EPUB come from the same model through the same shape of service,
+      // so the same three assertions: the file, the MIME type and the name.
+      for (const [fn, ext, mime, wroteKey] of [
+        ["exportOdt", ".odt", "application/vnd.oasis.opendocument.text", "odtWrote"],
+        ["exportEpub", ".epub", "application/epub+zip", "epubWrote"],
+      ]) {
+        withDoc(BALANCED);
+        backendThat({});
+        captured.downloads.length = 0;
+        captured.blobs.length = 0;
+        await exports_[fn]();
+        check(`${fn} produces a ${ext} file`, captured.downloads.length, 1);
+        ok(`${fn} names the document`, captured.downloads[0].name.endsWith(ext));
+        check(`${fn} declares its MIME type`, captured.blobs.at(-1).type, mime);
+        ok(
+          `${fn} says what it wrote`,
+          statusText().includes(
+            DICTS.he[wroteKey].replace("{0}", captured.downloads[0].name),
+          ),
+          statusText(),
+        );
+        check(`${fn} with nothing to warn about is ok`, statusClass(), "ok");
+
+        withDoc(BALANCED);
+        backendThat({
+          [ext.slice(1)]: {
+            ok: true,
+            mime,
+            [`${ext.slice(1)}_base64`]: ZIP64,
+            warnings: [{ feature: "#טבלה", detail: "no equal — its text is kept", line: 2 }],
+          },
+        });
+        captured.downloads.length = 0;
+        await exports_[fn]();
+        check(`${fn} still writes the file with warnings`, captured.downloads.length, 1);
+        check(`${fn} warns`, statusClass(), "warn");
+        ok(
+          `${fn} names the warning`,
+          statusText().includes(
+            DICTS.he.exportWarnings
+              .replace("{0}", captured.downloads[0].name)
+              .replace("{1}", "1"),
+          ) && statusDetail().includes("2: #טבלה"),
+          `${statusText()} / ${statusDetail()}`,
+        );
+
+        withDoc(BALANCED);
+        backendThat({ ok: false, why: "no model" });
+        captured.downloads.length = 0;
+        await exports_[fn]();
+        check(`${fn} writes nothing when refused`, captured.downloads.length, 0);
+        check(`${fn} reports the failure`, statusClass(), "err");
+      }
     }
 
     // ------------------------------------------------ 3. HTML keeps its fallback
@@ -463,14 +548,14 @@ export async function run() {
     // #132. A Hebrew sefer exported to HTML and opened in a browser read left to
     // right, because the one path that trusted a backend to state the direction
     // was the one path where nothing stated it. There are three HTML producers —
-    // the engine's reflowable export, the page-image fallback, and the Word
-    // envelope — and they had three different contracts: `<html dir>` on the
-    // fallback, `<body dir>` on the Word file, and nothing at all on the native
-    // export.
+    // the engine's reflowable export, the page-image fallback, and the clipboard
+    // Word envelope — and they had three different contracts: `<html dir>` on the
+    // fallback, `<body dir>` on the Word envelope, and nothing at all on the
+    // native export.
     //
     // The engine now writes `dir` (and `lang`) on its own root element, where the
     // document's configuration is; these assertions are the other two agreeing,
-    // read out of the files that actually reach a writer.
+    // read out of what actually reaches a writer or the clipboard.
     {
       const rootDirOf = async () => (await captured.blobs.at(-1).text()).match(/<html[^>]*\bdir="([^"]+)"/)?.[1];
       const setDirection = (dir) => runtime.setCurrentDoc({ title: "קונטרס", assets: [], config: { dir } });
@@ -486,17 +571,14 @@ export async function run() {
         await exports_.exportHtml();
         check(`the page-image fallback says dir="${dir}"`, await rootDirOf(), dir);
 
-        // The Word envelope, which said it on `<body>` only.
+        // The clipboard Word envelope, which said it on `<body>` only.
         withDoc(BALANCED);
         backendThat({ ok: true });
-        captured.blobs.length = 0;
-        captured.downloads.length = 0;
-        await exports_.exportWord();
-        check(`the Word export says dir="${dir}" on its root`, await rootDirOf(), dir);
-        ok(
-          "…and on the body Word actually reads",
-          (await captured.blobs.at(-1).text()).includes(`<body dir="${dir}"`),
-        );
+        captured.clipboard = null;
+        await exports_.copyForWord();
+        const pasted = await captured.clipboard[0].parts["text/html"].text();
+        check(`the Word clipboard envelope says dir="${dir}" on its root`, pasted.match(/<html[^>]*\bdir="([^"]+)"/)?.[1], dir);
+        ok("…and on the body Word actually reads", pasted.includes(`<body dir="${dir}"`));
 
         // And the reflowable export is passed through as the engine wrote it —
         // this is the third contract, and the app's half of it is *not touching
@@ -512,8 +594,8 @@ export async function run() {
 
     {
       // The two are not interchangeable, which is the whole point of the split:
-      // one route falls back to pictures, the other refuses. Asserted together,
-      // because the bug was that they shared a sentence.
+      // one route falls back to pictures, the office route refuses. Asserted
+      // together, because the bug was that they shared a sentence.
       withDoc(BALANCED);
       backendThat({ ok: false, why: "" });
       captured.downloads.length = 0;
@@ -1005,6 +1087,15 @@ export async function run() {
           sent.push({ config, opts: { format: "build" } });
           return { ok: true, files: [], report: [], errors: [], pdf_base64: "AA==" };
         },
+        async docx(_body, config) {
+          sent.push({ config, opts: { format: "docx" } });
+          return {
+            ok: true,
+            mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            docx_base64: ZIP64,
+            warnings: [],
+          };
+        },
       });
 
       captured.printed = null;
@@ -1029,7 +1120,7 @@ export async function run() {
       sent.length = 0;
       await exports_.exportWord();
       check(
-        "and Word's HTML does",
+        "and the Word package does",
         [sent[0]?.config.strip_nikud, sent[0]?.config.strip_taamim, sent[0]?.config.shemos],
         [true, true, "he"],
       );

@@ -10,8 +10,9 @@
 //
 // # Why
 //
-// The corpus has no .docx in it and ksav writes none (Word export is HTML under
-// .doc), so nothing ever fed the Word reader a real document. Pandoc writes one:
+// The corpus has no .docx in it, so nothing ever fed the Word reader a real
+// document from inside the repository. Pandoc writes one (ksav's own export is
+// the model written out, not a corpus fixture):
 // each corpus Org file becomes a .docx made by a program that is not ksav, with
 // Word's own styles, numbering and footnotes part.
 //

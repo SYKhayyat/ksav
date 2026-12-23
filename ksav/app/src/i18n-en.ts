@@ -1110,22 +1110,20 @@ export const EN: Dict = {
     "The engine sent a compact document without its prelude, so nothing was written — the file would have imported something missing. Try \"Typst source (self-contained)\".",
   print: "Print",
   htmlFellBack: "Typst's HTML export failed — exporting page images instead.",
-  exportWord: "Word (.doc)",
+  exportWord: "Word (.docx)",
+  exportOdt: "OpenDocument text (.odt)",
+  exportEpub: "EPUB book (.epub)",
   copyForWord: "Copy for Word",
-  copiedForWord: "Copied — paste into Word.",
+  copiedForWord: "Copied as HTML — paste into an open Word document.",
   exported: "Wrote {0}.",
-  copyFailed: "Copy failed — use \"Word (.doc)\" instead.",
-  wordNoHtml: "The Word handoff needs reflowable HTML, and this document does not compile to it. No file was produced.",
-  wordFlattenNote:
-    "Text, headings, emphasis, lists, tables, footnotes and endnotes cross over to Word unchanged. What has no equivalent there:",
-  wordIsHtml:
-    "Wrote {0} — HTML that Word opens and converts. In Word: File → Save As → Word Document (*.docx) for a real .docx.",
-  wordKeepsEverything:
-    "Saved. Everything in this sefer crosses over unchanged — its footnotes and endnotes become Word's own.",
-  wordLosesSide: "Side notes become footnotes — Word has no side column.",
-  wordLosesSection:
-    "A commentary collected at the end of a section cannot be represented in Word; its notes become footnotes.",
-  wordLosesFile: "A companion volume is not exported — it is a second file, and Word gets one.",
+  copyFailed: "Copy failed — use \"Word (.docx)\" instead.",
+  copyNeedsHtml: "Copy for Word pastes HTML, and this document does not compile to it. Nothing was copied.",
+  wordWrote: "Wrote {0} — a real Word document.",
+  odtWrote: "Wrote {0} — a real OpenDocument text.",
+  epubWrote: "Wrote {0} — an EPUB book.",
+  exportWarnings:
+    "Wrote {0} — this format has no equivalent for {1} things; their text is kept.",
+  exportFailed: "The export failed and no file was produced.",
   lintUnclosedCmd: "#{0} is opened here and never closed.",
   lintOrphanChild:
     "#{0} is part of another command and does not stand on its own — there is no list or table here for it to belong to.",

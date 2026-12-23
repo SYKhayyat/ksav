@@ -34,6 +34,9 @@ import type {
   CompileOpts,
   CompileResult,
   DocConfig,
+  DocxAnswer,
+  EpubAnswer,
+  OdtAnswer,
   GitAnswer,
   TexAction,
   TexStatus,
@@ -296,6 +299,21 @@ abstract class ServiceClient {
     const service: ServiceName =
       format === "pdf" && (cfg.engine === "latex" || cfg.engine === "context") ? "build-tex" : "build";
     return this.ask(service, { body, ...cfg, ...assets, format });
+  }
+
+  /** A real Word package written from the model (#482). */
+  async docx(body: string, cfg: DocConfig, assets = NO_ASSETS): Promise<DocxAnswer> {
+    return this.ask("docx", { body, ...cfg, ...assets });
+  }
+
+  /** An OpenDocument package written from the model. */
+  async odt(body: string, cfg: DocConfig, assets = NO_ASSETS): Promise<OdtAnswer> {
+    return this.ask("odt", { body, ...cfg, ...assets });
+  }
+
+  /** An EPUB package written from the model. */
+  async epub(body: string, cfg: DocConfig, assets = NO_ASSETS): Promise<EpubAnswer> {
+    return this.ask("epub", { body, ...cfg, ...assets });
   }
 
   /** No timeout anywhere below: none of these lays a document out. */

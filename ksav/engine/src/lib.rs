@@ -37,6 +37,10 @@ pub mod dispatch;
 /// editor writes for a document carrying images, page setup or its own commands.
 /// Every client that is not the browser used to assume the first.
 pub mod docfile;
+/// `POST /docx`: a Ksav document as a real Word package (#482).
+pub mod docxout;
+/// `POST /epub`: a Ksav document as an EPUB 3 book, written from the model.
+pub mod epub;
 /// Somebody else's text, put into Typst markup. One string-literal escaper and
 /// one content escaper, for the four and two copies there used to be.
 pub mod escape;
@@ -133,6 +137,8 @@ pub mod noteindex;
 pub mod notemarks;
 pub mod notepages;
 pub mod notices;
+/// `POST /odt`: a Ksav document as an OpenDocument text package, from the model.
+pub mod odt;
 /// Which of the writer's lines printed on each page — the fact a preview
 /// narrowed to one siman is drawn from.
 pub mod pagelines;

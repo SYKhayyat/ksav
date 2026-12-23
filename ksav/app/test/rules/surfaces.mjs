@@ -110,6 +110,8 @@ const NO_KEY = {
   exportPdf: "a File or Export menu row, not a writing key",
   exportWord: "a File or Export menu row, not a writing key",
   copyForWord: "a File or Export menu row, not a writing key",
+  exportOdt: "a File or Export menu row, not a writing key",
+  exportEpub: "a File or Export menu row, not a writing key",
   exportHtml: "a File or Export menu row, not a writing key",
   exportMarkdown: "a File or Export menu row, not a writing key",
   exportOrg: "a File or Export menu row, not a writing key",

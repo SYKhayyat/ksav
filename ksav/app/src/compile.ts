@@ -500,7 +500,7 @@ const partMemo = new Map<string, { updated: number; body: string }>();
  * being worked on is the one that gets included, which is the only answer that
  * is not surprising.
  */
-async function includedParts(body: string): Promise<{ name: string; body: string }[]> {
+export async function includedParts(body: string): Promise<{ name: string; body: string }[]> {
   // The overwhelmingly common case, and worth not paying for: a document with no
   // inclusions resolves nothing, reads nothing and sends nothing.
   if (!parts.referenced(body).length) return [];

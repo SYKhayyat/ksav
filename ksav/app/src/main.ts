@@ -3,7 +3,7 @@ import { EditorView } from "@codemirror/view";
 import { buildExtensions } from "./editorstate";
 import { applyTheme, applySourceZoom, rerenderChrome } from "./layout";
 import { updateCounts } from "./wordcount";
-import { returnFrom } from "./noteflow";
+import { returnFrom } from "./notenav";
 import { wireHeader } from "./appheader";
 import { EditorState } from "@codemirror/state";
 import type { KeyBinding } from "@codemirror/view";

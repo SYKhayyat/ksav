@@ -1,0 +1,279 @@
+// ---------------------------------------------------------------- the note box
+//
+// Where the caret goes when it enters a note, and which bytes Backspace takes
+// when it lands on a marker (FRONTENDS §2, Q9).
+//
+// Inserting a note: the marker lands at the caret, in whichever box the writer
+// was typing in. The note's body is then wanted **in the box whose scope
+// contains it**: the first box in the layout whose query takes the note. A body
+// box in writer mode never does — there the note is its marker — so a footnote
+// pressed in the body is typed into the footnotes box beside it. If no box
+// takes the note, one opens by the derived-layout rule (`layouts.ts`): a box of
+// that series' notes, following the body by scroll.
+//
+// **Esc**, or the note key again, takes the caret back to just after the marker
+// in the box it came from. Only for the note just entered, and only while the
+// caret is still in it: a writer who has moved on has moved on.
+//
+// # What is the engine's
+//
+// Every rule about a note is the engine's `noteflow` service now (#444): which
+// note holds a position, whether a paragraph break may go in and where, and what
+// one Backspace or Delete onto a marker takes with it. This module decides only
+// which box *shows* a note, which box the caret came from, and how a key press
+// is handed to the engine. It answers nothing about a note itself.
+
+import type { EditorView, KeyBinding } from "@codemirror/view";
+import { deleteCharBackward, deleteCharForward } from "@codemirror/commands";
+import type { NoteFlowAnswer } from "./api";
+import { minimalChange } from "./diff";
+import { noteFlow, remembered } from "./edits";
+import * as panes from "./panes";
+import * as panestate from "./panestate";
+import { narrowedTo, reaches } from "./narrowing";
+import { docTextOf } from "./spans";
+import type * as views from "./views";
+
+type NoteDelete = "twoStep" | "immediate";
+
+/** The note the engine answered about: the fields the box routing reads. */
+export interface NoteHere {
+  from: number;
+  to: number;
+  bodyFrom: number;
+  bodyTo: number;
+  hasBody: boolean;
+  depth: number;
+  series: string;
+}
+
+/** The engine's note in its answer, or null when the answer carries none. */
+function noteOf(raw: unknown): NoteHere | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const from = typeof r.from === "number" ? r.from : null;
+  if (from === null) return null;
+  return {
+    from,
+    to: typeof r.to === "number" ? r.to : from,
+    bodyFrom: typeof r.bodyFrom === "number" ? r.bodyFrom : from,
+    bodyTo: typeof r.bodyTo === "number" ? r.bodyTo : from,
+    hasBody: r.hasBody === true,
+    depth: typeof r.depth === "number" ? r.depth : 0,
+    series: typeof r.series === "string" ? r.series : "",
+  };
+}
+
+/** Whether a box's editor, as it stands, shows a position inside a note. */
+function shows(leaf: panes.Leaf, v: EditorView, pos: number): boolean {
+  if (leaf.view.mode === "preview") return false;
+  // The body's own box draws a note as its marker: the prose is not there to type in.
+  if (leaf.view.scope.part === "body") return false;
+  const span = narrowedTo(v.state);
+  return !span || !reaches(span, pos, pos);
+}
+
+/** The scope of the box a note opens when nothing shows it: the derived layout's rule. */
+export function scopeFor(note: NoteHere): views.Scope {
+  return note.depth === 0 ? { part: "notes", series: [note.series], depth: 1 } : { part: "notes", depth: 2 };
+}
+
+/**
+ * The window with a box for this note beside the one it was written in.
+ *
+ * Beside, in a row, and following the body box by scroll when there is one:
+ * the same box `layouts.layoutFor` would have given the document had the note
+ * been there when it opened.
+ */
+export function withBoxFor(
+  tree: panes.PaneNode,
+  origin: string | null,
+  note: NoteHere,
+): { tree: panes.PaneNode; box: string } {
+  const leaves = panes.leaves(tree);
+  const body = leaves.find((l) => l.view.scope.part === "body" && l.view.mode !== "preview");
+  const at = (origin && leaves.find((l) => l.id === origin)) || body || leaves[0];
+  const fresh = panes.leaf(
+    { scope: scopeFor(note), mode: "writer" },
+    null,
+    body ? { link: { leader: body.id, mode: "scroll" } } : {},
+  );
+  return { tree: panes.split(tree, at.id, "row", fresh), box: fresh.id };
+}
+
+/** Where the caret goes back to, while it is still in the note it was taken into. */
+let back: { from: string | null; at: number; into: string; note: number } | null = null;
+
+/** Put the caret at `pos` in a box, and give that box the keys. */
+function caretIn(box: string | null, pos: number): boolean {
+  const v = box ? panestate.paneViewOf(box) : panestate.primaryView();
+  if (!v) return false;
+  v.dispatch({ selection: { anchor: Math.min(pos, v.state.doc.length) }, scrollIntoView: true });
+  v.focus();
+  return true;
+}
+
+/**
+ * After a note went in: move the caret into the box that shows it.
+ *
+ * `origin` is the box the marker was typed in, and its editor holds the caret
+ * the insertion left inside the new note's body. Nothing moves when that caret
+ * is not in a note (a marker with its body filed elsewhere) or when the box it
+ * is in already shows it — a source box shows everything.
+ */
+export async function followIntoNote(origin: string | null, v: EditorView): Promise<void> {
+  back = null;
+  const pos = v.state.selection.main.head;
+  try {
+    const answer = await noteFlow(docTextOf(v.state.doc), "at", { pos });
+    const note = noteOf(answer.note);
+    if (note) enter(origin, note, pos);
+  } catch (e) {
+    // A note whose placement could not be asked about leaves the caret where
+    // the insertion put it: the words are in the document, only the box that
+    // shows them is the one it was typed in, and the next keystroke works.
+    console.warn("ksav: note placement failed", e);
+  }
+}
+
+/**
+ * A marker clicked in the body: the caret goes to the end of its note, in the
+ * box that shows it (#118). Esc brings it back, as after inserting one.
+ */
+export async function followMarker(v: EditorView, chip: Element): Promise<boolean> {
+  const origin = panes.leaves(panestate.paneTree).find((l) => panestate.paneViewOf(l.id) === v);
+  if (!origin || origin.view.scope.part !== "body") return false;
+  const pos = v.posAtDOM(chip);
+  let answer: NoteFlowAnswer;
+  try {
+    answer = await noteFlow(docTextOf(v.state.doc), "at", { pos });
+  } catch (e) {
+    // A click that could not be asked about is the ordinary click: the reveal
+    // it fell back to is the caller's, and nothing is left dangling.
+    console.warn("ksav: note lookup failed", e);
+    return false;
+  }
+  const note = noteOf(answer.note);
+  // The chip is the marker itself: the note whose marker reaches it, never the
+  // outer note whose body merely surrounds it.
+  if (!note || !note.hasBody || pos < note.from || pos > note.bodyFrom) return false;
+  back = null;
+  enter(origin.id, note, note.bodyTo);
+  return true;
+}
+
+function enter(origin: string | null, note: NoteHere, pos: number): void {
+  const tree = panestate.paneTree;
+  let into: string | null = null;
+  for (const leaf of panes.leaves(tree)) {
+    const pv = panestate.paneViewOf(leaf.id);
+    if (pv && shows(leaf, pv, pos)) {
+      into = leaf.id;
+      break;
+    }
+  }
+  if (into === origin) return;
+  if (!into) {
+    const next = withBoxFor(tree, origin, note);
+    panestate.setTree(next.tree);
+    into = next.box;
+  }
+  if (!caretIn(into, pos)) return;
+  back = { from: origin, at: note.to, into, note: note.from };
+}
+
+/**
+ * Back to just after the marker, in the box the note was written from.
+ *
+ * True when it went back, so the key that asked is spent; false when there is
+ * nothing to go back from, and the key does whatever it does otherwise.
+ *
+ * Esc is a key press, so the question — is the caret still in the note it was
+ * taken into — is answered from the engine's last answer for this caret
+ * (`edits.remembered`); a miss asks, and the key is the editor's own this once.
+ */
+export function returnFrom(v: EditorView): boolean {
+  if (!back || panestate.paneViewOf(back.into) !== v) return false;
+  const doc = docTextOf(v.state.doc);
+  const pos = v.state.selection.main.head;
+  const answer = remembered<NoteFlowAnswer>(`at:${pos}`, doc, () => noteFlow(doc, "at", { pos }));
+  const note = answer ? noteOf(answer.note) : null;
+  // The marker's offset moves as the writer types above it, so the note is
+  // found again by where its marker started relative to the caret's note.
+  if (!note || note.from !== back.note) {
+    back = null;
+    return false;
+  }
+  const { from } = back;
+  back = null;
+  return caretIn(from, note.to);
+}
+
+/** Esc, in the box a note was just entered in. */
+export const escapeBack: KeyBinding = { key: "Escape", run: returnFrom };
+
+/**
+ * Backspace (`forward` false) or Delete onto a marker. False when the caret
+ * is not at one, so the ordinary key runs.
+ *
+ * The decision is the engine's `delete-into` (#444), asked with the selection,
+ * the direction and the writer's `noteDelete` setting: it answers a selection
+ * and the note's first words (`twoStep`, the default), a whole-note deletion
+ * (either setting), a held key at the edge of a note, or the unwrap of a
+ * formatting command's edge. While the ask is out the key is claimed and the
+ * editor's own Backspace/Delete runs if the engine answers "no marker here" —
+ * so nothing a writer types is swallowed waiting for an answer.
+ */
+export function deleteIntoNote(
+  view: EditorView,
+  forward: boolean,
+  mode: NoteDelete,
+  hint: (words: string) => void,
+): boolean {
+  const doc = docTextOf(view.state.doc);
+  const ask = (sel: { from: number; to: number }) => {
+    const args = { pos: sel.from, to: sel.to, forward, mode };
+    return noteFlow(doc, "delete-into", args);
+  };
+  const apply = (answer: NoteFlowAnswer): boolean => {
+    if (answer.select) {
+      view.dispatch({
+        selection: { anchor: answer.select.anchor, head: answer.select.head },
+        scrollIntoView: true,
+      });
+      if (answer.hint) hint(answer.hint);
+      return true;
+    }
+    if (answer.hold) return true;
+    if (!answer.edit) return false;
+    view.dispatch({
+      changes: answer.edit.change ?? minimalChange(doc, answer.edit.text),
+      selection: { anchor: answer.edit.caret },
+      userEvent: "delete.note",
+    });
+    return true;
+  };
+  const sel = view.state.selection.main;
+  const key = `delete-into:${sel.from}:${sel.to}:${forward ? 1 : 0}:${mode}`;
+  const ready = remembered<NoteFlowAnswer>(key, doc, () => ask(sel));
+  if (ready) return apply(ready);
+  // The key is claimed while the engine answers, and the editor's own key runs
+  // when the answer is "the caret is not at a marker" — never a swallowed key.
+  const fallback = forward ? deleteCharForward : deleteCharBackward;
+  const answered = ask(sel).then(
+    (answer) => {
+      if (!apply(answer)) fallback(view);
+    },
+    () => fallback(view),
+  );
+  void answered;
+  return true;
+}
+
+/** The writer's two keys, reading the setting when pressed. */
+export function noteDeleteKeys(mode: () => NoteDelete, hint: (words: string) => void): KeyBinding[] {
+  return [
+    { key: "Backspace", run: (v) => deleteIntoNote(v, false, mode(), hint) },
+    { key: "Delete", run: (v) => deleteIntoNote(v, true, mode(), hint) },
+  ];
+}

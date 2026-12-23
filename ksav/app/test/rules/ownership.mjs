@@ -35,8 +35,7 @@ export const CLASSIFIED = {
   lists: { kind: "model", issue: 444, why: "what Enter, Tab and Backspace do in a list" },
   insert: { kind: "model", issue: 444, why: "what a command or snippet becomes at the caret" },
   headings: { kind: "model", issue: 444, why: "promote and demote, and the level under the caret" },
-  noteflow: { kind: "model", issue: 444, why: "where a note goes when it is hung, moved or split" },
-  notedelete: { kind: "model", issue: 444, why: "which bytes Backspace takes when it lands on a marker" },
+  notenav: { kind: "transport", issue: null, why: "the client half of the engine's noteflow: which box shows a note, and the two keys" },
   // `BUILT_IN` is the command vocabulary — what the palette lists, what a key can
   // be bound to. The engine has that table (`/commands`), so this one is a second
   // answer rather than a move (#443).
@@ -228,7 +227,9 @@ export const QUESTIONS = [
     id: "edit-note-flow",
     question: "where a note goes when it is hung, moved or split, and what deleting one takes with it",
     engine: "noteflow",
-    view: ["noteflow.ts (note placement on edit)", "notedelete.ts (the bytes a note deletion takes)"],
+    // `noteflow.ts` and `notedelete.ts` are deleted (#444): the rule is the
+    // engine's `noteflow`, and `notenav.ts` routes the boxes and the keys.
+    view: [],
     issue: 444,
   },
   {

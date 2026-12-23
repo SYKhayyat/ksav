@@ -18,7 +18,7 @@
 // Two things come in from the caller: `deps.structureKeymap`, which resolves
 // keys through `runStructureAction`, and the two compartments a live state owns.
 
-import { followMarker } from "./noteflow";
+import { followMarker } from "./notenav";
 import { EditorSelection, EditorState, Prec, Compartment } from "@codemirror/state";
 import { EditorView, keymap, drawSelection, highlightActiveLine } from "@codemirror/view";
 import type { KeyBinding } from "@codemirror/view";
@@ -381,8 +381,10 @@ export function buildExtensions(writer: boolean, deps: StateDeps): Extension[] {
         if (e.button !== 0) return false;
         if (!isPlainClick(window.getSelection())) return false;
         const chip = (e.target as Element).closest?.(".pm-fn");
-        if (chip && followMarker(v, chip)) return false;
-        revealFromSourceClick(e);
+        // The engine answers which note the chip is (async): the reveal is the
+        // click's own work only when no note took the caret.
+        if (chip) void followMarker(v, chip).then((went) => went || revealFromSourceClick(e));
+        else revealFromSourceClick(e);
         return false;
       },
     }),

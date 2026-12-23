@@ -874,6 +874,9 @@ fn convert_run(run: &Node, styles: &Styles) -> String {
         Some("subscript") => out = format!("#תחתי[{out}]"),
         _ => {}
     }
+    if toggle_on(r_pr, "w:smallCaps", styles) {
+        out = format!("#רברבתי[{out}]");
+    }
     if toggle_on(r_pr, "w:strike", styles) {
         out = format!("#קו_חוצה[{out}]");
     }
@@ -886,7 +889,65 @@ fn convert_run(run: &Node, styles: &Styles) -> String {
     if toggle_on(r_pr, "w:b", styles) {
         out = format!("#הדגשה[{out}]");
     }
+    // The highlight the exporter writes is a `w:highlight` name or a `w:shd`
+    // fill; neither was read, so a marked word came back unmarked.
+    if let Some(hl) = run_value(r_pr, "w:highlight", styles) {
+        if !hl.is_empty() && hl != "none" {
+            out = match highlight_color(&hl) {
+                None => format!("#סימון[{out}]"),
+                Some(hex) => format!("#סימון(צבע: rgb(\"#{hex}\"))[{out}]"),
+            };
+        }
+    } else if let Some(fill) = run_fill(r_pr, styles) {
+        if !fill.is_empty() && !fill.eq_ignore_ascii_case("auto") {
+            out = format!("#סימון(צבע: rgb(\"#{fill}\"))[{out}]");
+        }
+    }
     out
+}
+
+/// The RGB hex Word's named highlights stand for, or `None` for a plain
+/// yellow highlight, which is `#סימון`'s own default.
+fn highlight_color(name: &str) -> Option<&'static str> {
+    match name {
+        "yellow" => None,
+        "green" => Some("00FF00"),
+        "cyan" => Some("00FFFF"),
+        "magenta" => Some("FF00FF"),
+        "blue" => Some("0000FF"),
+        "red" => Some("FF0000"),
+        "darkBlue" => Some("000080"),
+        "darkCyan" => Some("008080"),
+        "darkGreen" => Some("008000"),
+        "darkMagenta" => Some("800080"),
+        "darkRed" => Some("800000"),
+        "darkYellow" => Some("808000"),
+        "darkGray" => Some("808080"),
+        "lightGray" => Some("C0C0C0"),
+        "black" => Some("000000"),
+        "white" => Some("FFFFFF"),
+        _ => None,
+    }
+}
+
+/// A run's shading fill (`w:shd w:fill`), own or inherited.
+fn run_fill(r_pr: Option<&Node>, styles: &Styles) -> Option<String> {
+    let fill = |r: &Node| {
+        kids(r, "w:shd")
+            .into_iter()
+            .next()
+            .and_then(|shd| shd.attr("w:fill"))
+            .map(str::to_string)
+    };
+    if let Some(own) = r_pr.and_then(fill) {
+        return Some(own);
+    }
+    for st in style_chain(r_pr, styles) {
+        if let Some(inherited) = st.r_pr.as_ref().and_then(fill) {
+            return Some(inherited);
+        }
+    }
+    None
 }
 
 /// The text of a `w:t`, taken whole: `xml:space="preserve"` is what makes the
@@ -944,6 +1005,15 @@ fn inline_text(node: &Node, notes: &Notes, styles: &Styles, out: &mut String) {
                 continue;
             }
             out.push_str(&convert_run(c, styles));
+            continue;
+        }
+        if c.tag == "w:hyperlink" && c.attr("w:anchor").is_some() {
+            // The exporter writes a `#הפניה("name")` as a hyperlink whose
+            // visible text is the target name; the words were read back, the
+            // reference around them was not.
+            let mut inner = String::new();
+            inline_text(c, notes, styles, &mut inner);
+            out.push_str(&format!("#הפניה(\"{}\")", escape::in_a_string(&inner)));
             continue;
         }
         if matches!(
@@ -1030,6 +1100,16 @@ fn ordered_num_ids(xml: &str) -> Result<HashSet<String>, String> {
     Ok(out)
 }
 
+/// A cell the exporter shaded as a header (`w:shd` fill D9D9D9).
+fn cell_is_header(tc: &Node) -> bool {
+    kids(tc, "w:tcPr").into_iter().any(|pr| {
+        kids(pr, "w:shd").into_iter().any(|shd| {
+            shd.attr("w:fill")
+                .is_some_and(|f| f.eq_ignore_ascii_case("D9D9D9"))
+        })
+    })
+}
+
 fn convert_table(tbl: &Node, notes: &Notes, styles: &Styles) -> String {
     let rows = kids(tbl, "w:tr");
     if rows.is_empty() {
@@ -1043,16 +1123,23 @@ fn convert_table(tbl: &Node, notes: &Notes, styles: &Styles) -> String {
     let mut cells: Vec<String> = Vec::new();
     for row in &rows {
         let tcs = kids(row, "w:tc");
+        let row_header = kids(row, "w:trPr")
+            .into_iter()
+            .any(|tr| kids(tr, "w:tblHeader").into_iter().next().is_some());
         for i in 0..columns {
-            let text = match tcs.get(i) {
-                Some(tc) => kids(tc, "w:p")
-                    .into_iter()
-                    .map(|p| paragraph_text(p, notes, styles))
-                    .collect::<Vec<_>>()
-                    .join(" "),
-                None => String::new(),
+            let (text, header) = match tcs.get(i) {
+                Some(tc) => (
+                    kids(tc, "w:p")
+                        .into_iter()
+                        .map(|p| paragraph_text(p, notes, styles))
+                        .collect::<Vec<_>>()
+                        .join(" "),
+                    row_header || cell_is_header(tc),
+                ),
+                None => (String::new(), row_header),
             };
-            cells.push(format!("תא[{text}]"));
+            let command = if header { "כותרת_תא" } else { "תא" };
+            cells.push(format!("{command}[{text}]"));
         }
     }
     let mut lines: Vec<String> = Vec::new();
@@ -1237,6 +1324,13 @@ pub(crate) fn convert_document(
         }
         flush_list(&mut list, &mut out);
 
+        let rule = p_pr
+            .and_then(|p| kids(p, "w:pBdr").into_iter().next())
+            .is_some();
+        if rule && text.trim().is_empty() {
+            out.push("#קו_מפריד".to_string());
+            continue;
+        }
         if text.trim().is_empty() {
             // An empty paragraph is a blank line, and a run of them is still one.
             if out.last().is_some_and(|last| !last.is_empty()) {

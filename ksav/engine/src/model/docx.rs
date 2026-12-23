@@ -278,7 +278,15 @@ impl Exporter<'_> {
                     return;
                 };
                 let level = level.max(1);
-                let style = format!("Heading{level}");
+                // `#שער` and `#תת_שער` are the title page, as Word names it,
+                // not a numbered heading: the importer reads Title/Subtitle
+                // back as those commands (#418 is the same distinction from
+                // the Org side).
+                let style = match (centered, level) {
+                    (true, 1) => "Title".to_string(),
+                    (true, 2) => "Subtitle".to_string(),
+                    _ => format!("Heading{level}"),
+                };
                 let align = if centered { Some("center") } else { None };
                 self.paragraph_call(
                     call,
@@ -1819,6 +1827,16 @@ fn styles_xml(cfg: &DocConfig, max_heading: u32) -> String {
              <w:rPr><w:b/><w:bCs/>{slant}<w:sz w:val=\"{half}\"/><w:szCs w:val=\"{half}\"/></w:rPr></w:style>"
         ));
     }
+    let title_half = (cfg.size_pt.max(1.0) * 1.75 * 2.0).round() as i64;
+    let subtitle_half = (cfg.size_pt.max(1.0) * 1.5 * 2.0).round() as i64;
+    out.push_str(&format!(
+        "<w:style w:type=\"paragraph\" w:styleId=\"Title\"><w:name w:val=\"Title\"/>\
+         <w:basedOn w:val=\"Normal\"/><w:next w:val=\"Normal\"/><w:qFormat/>\
+         <w:rPr><w:b/><w:bCs/><w:sz w:val=\"{title_half}\"/><w:szCs w:val=\"{title_half}\"/></w:rPr></w:style>\
+         <w:style w:type=\"paragraph\" w:styleId=\"Subtitle\"><w:name w:val=\"Subtitle\"/>\
+         <w:basedOn w:val=\"Normal\"/><w:next w:val=\"Normal\"/><w:qFormat/>\
+         <w:rPr><w:b/><w:bCs/><w:sz w:val=\"{subtitle_half}\"/><w:szCs w:val=\"{subtitle_half}\"/></w:rPr></w:style>"
+    ));
     out.push_str(
         "<w:style w:type=\"paragraph\" w:styleId=\"FootnoteText\"><w:name w:val=\"footnote text\"/>\
          <w:basedOn w:val=\"Normal\"/><w:pPr><w:spacing w:after=\"0\" w:line=\"240\" w:lineRule=\"auto\"/></w:pPr>\
@@ -2584,6 +2602,41 @@ mod tests {
             "a Hebrew run hints cs: {run}"
         );
         assert!(document.contains("<w:bidi/>"), "the paragraph is bidi");
+    }
+
+    /// What the writer wrote has to survive the trip out and back: the title
+    /// is still a title, small caps and highlight are still marks, a rule is
+    /// still a rule and a header row still names its cells.
+    #[test]
+    fn a_word_round_trip_reads_back_the_title_marks_rule_and_header() {
+        let body = "\
+#שער[ספר]
+
+טקסט #רברבתי[רבתי] #סימון[מסומן] #סימון(צבע: red)[אדום].
+
+#קו_מפריד
+
+#טבלה(עמודות: 2, כותרת_תא[א], כותרת_תא[ב], תא[ג], תא[ד])
+";
+        let cfg = rtl_setup();
+        let (exported, files) = package(body, &cfg, &Assets::default());
+        assert!(text_of(&files, "word/document.xml").contains("w:val=\"Title\""));
+        let back = crate::docx::import_docx(&exported.bytes).expect("read back");
+        for needle in [
+            "#שער[ספר]",
+            "#רברבתי[רבתי]",
+            "#סימון[מסומן]",
+            "rgb(\"#FF0000\")",
+            "#קו_מפריד",
+            "כותרת_תא[א]",
+            "תא[ג]",
+        ] {
+            assert!(
+                back.body.contains(needle),
+                "round trip lost {needle}: {}",
+                back.body
+            );
+        }
     }
 
     /// Word writes a paragraph after a table and opens a body with no block at

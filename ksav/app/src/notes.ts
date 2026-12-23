@@ -44,6 +44,7 @@
 // pick has to show what it builds and four rows of `▤` say more about where a
 // note lands than any sentence does.
 
+import { StateEffect } from "@codemirror/state";
 import {
   deferSnippet,
   fileNewBody,
@@ -297,8 +298,29 @@ interface Dated {
 const EMPTY: readonly NoteSpan[] = Object.freeze([]);
 
 /**
+ * Told when the engine's index installs, with the text it describes (#443).
+ *
+ * The generation answers "is what I hold still the index"; this answers "the
+ * index is here, draw what was drawn from the pending empty list" — the
+ * default window, the notes pane, the context bar. `installIndex` is the only
+ * event: `carryIndex` shifts rows for a keystroke, and a keystroke is already a
+ * transaction everything redraws on.
+ */
+type IndexTold = (text: string) => void;
+const INDEX_TOLD = new Set<IndexTold>();
+
+/** Register a listener for the engine's index landing; the returned function withdraws it. */
+export function onIndexInstall(told: IndexTold): () => void {
+  INDEX_TOLD.add(told);
+  return () => {
+    INDEX_TOLD.delete(told);
+  };
+}
+
+/**
  * Put the engine's index into the slot (#238, #443): the rows `indexmirror.ts`
- * holds for `doc`. Every `notesIn` on the same text then reads them.
+ * holds for `doc`. Every `notesIn` on the same text then reads them, and every
+ * listener of `onIndexInstall` hears the text the answer is about.
  *
  * The caller vouches that `index` is the index of `doc`; `note_oracle.rs` is
  * what vouches that the engine's rows are the ones the retired TypeScript walk
@@ -308,6 +330,7 @@ const EMPTY: readonly NoteSpan[] = Object.freeze([]);
 export function installIndex(doc: string, index: NoteSpan[]): void {
   NOTE_INDEX = { text: doc, index: Object.freeze(index) };
   INDEX_GENERATION += 1;
+  for (const told of [...INDEX_TOLD]) told(doc);
 }
 
 /**
@@ -320,6 +343,16 @@ export function installIndex(doc: string, index: NoteSpan[]): void {
 export function indexGeneration(): number {
   return INDEX_GENERATION;
 }
+
+/**
+ * *The note index landed — draw the notes surfaces again.* (#443)
+ *
+ * The engine's answer arrives a round trip after the document opens and changes
+ * no text, so the surfaces built from the pending empty rows — the notes pane,
+ * every box narrowed to a list of notes, the context bar's Notes tab — are told
+ * to redraw by one transaction carrying this effect. Nothing else uses it.
+ */
+export const noteIndexLanded = StateEffect.define<null>();
 
 /** One change, in the coordinates of the text before it. */
 export interface TextEdit {

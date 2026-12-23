@@ -83,6 +83,7 @@ import { fillEmittedPanes } from "./emitted";
 import { fillPrintedPanes, schedulePrintedBuild } from "./printed";
 import { scanForBackend } from "./scanmemo";
 import { noteMirror } from "./indexmirror";
+import { noteIndexLanded } from "./notes";
 import { scanMirror } from "./scanmirror";
 import { applyPreview, drawCurrentInto } from "./preview";
 import { sourceViews, toEveryPane, wirePanes } from "./panestate";
@@ -255,6 +256,13 @@ function makeState(body: string, writer: boolean, at?: number): EditorState {
     // #443).
     scanMirror(() => runtime.backend),
     EditorView.updateListener.of((u) => {
+      // The engine's note index landing is not an edit and moves no text (#443):
+      // the notes pane and the context bar were drawn from the pending empty rows.
+      const landed = u.transactions.some((tr) => tr.effects.some((e) => e.is(noteIndexLanded)));
+      if (landed && u.view === runtime.view) {
+        if (settings.notesPane) void renderNotesPane();
+        updateContextBar();
+      }
       if (u.docChanged || u.selectionSet) updateContextBar();
       // The caret moved and the text did not — an arrow key, a click, a jump.
       // Bring the preview to it. Not on `docChanged`: typing moves the caret

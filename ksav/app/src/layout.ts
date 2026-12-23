@@ -52,6 +52,7 @@ import { buildCommandsDrawer } from "./commandsdrawer";
 import { tellGirsaWhereItIs, attachRefToNote } from "./girsa";
 import { warnForeignCode } from "./codeNotice";
 import { paletteKey, renderPaletteList } from "./palette";
+import { windowOpened } from "./docswitch";
 import type { Settings } from "./settings";
 
 export function applyTheme() {
@@ -330,7 +331,15 @@ export function render() {
   // they built is worth less than no arrangement at all.
   if (!tabs.restore(settings.tabs)) {
     tabs.reset();
-    tabs.add(panes.validTree(settings.panes) ?? layouts.layoutOf(runtime.currentDoc));
+    const kept = panes.validTree(settings.panes);
+    tabs.add(kept ?? layouts.layoutOf(runtime.currentDoc));
+    if (!kept) {
+      // Boot opened the document in the derived default instead of going
+      // through `openDoc`: remember that so the note index landing after this
+      // first draw can derive the window again. `windowOpened` still records
+      // nothing for a document that carries a saved window of its own.
+      windowOpened(runtime.currentDoc, tabs.current()!.tree);
+    }
   }
   setPaneTree(tabs.current()!.tree);
   setFocusedPane(tabs.current()!.focusedPane);

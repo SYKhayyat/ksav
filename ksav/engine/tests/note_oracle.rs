@@ -435,6 +435,7 @@ const HOSTILE: &[&str] = &[
 fn every_indexed_row_slices_its_own_text_and_names_its_parent() {
     let (rules, docs) = fixture();
     let mut broken = Vec::new();
+    let mut checked = 0usize;
     for text in docs
         .iter()
         .map(|d| d["text"].as_str().expect("text"))
@@ -445,6 +446,7 @@ fn every_indexed_row_slices_its_own_text_and_names_its_parent() {
         let got = rows(&mut doc);
         let mut spans: Vec<(u64, u64, u64, u64, u64)> = Vec::new();
         for row in &got {
+            checked += 1;
             let from = row["from"].as_u64().expect("from");
             let to = row["to"].as_u64().expect("to");
             let body_from = row["bodyFrom"].as_u64().expect("bodyFrom");
@@ -484,6 +486,10 @@ fn every_indexed_row_slices_its_own_text_and_names_its_parent() {
             }
         }
     }
+    assert!(
+        checked >= 1,
+        "the corpus produced no note rows, so this check measured nothing"
+    );
     assert!(
         broken.is_empty(),
         "{} invariant failures:\n{}",

@@ -30,6 +30,13 @@
 // check is red. That is what keeps the list alive after this file is written,
 // which is the whole difference between a document and a work list.
 //
+// The two documents are read as well as counted. `UAT.ksav` once ended with the
+// tail of a pasted shell heredoc — a bare `EOF` and the absolute command line
+// that compiled it — after the document's closing `]`, and the compiler printed
+// those two lines as prose on page 4 of the acceptance PDF (#483). A shell
+// leftover in `UAT.ksav` or `UAT.org` is red here, and `UAT.ksav` must end at
+// its closing bracket.
+//
 // Audited against the tree on 22 December 2026: the tests named here were read
 // and, where the machine allowed, run; the report is pi/uat-report.md.
 
@@ -42,6 +49,7 @@ import { dirOf } from "../../tools/paths.mjs";
 const HERE = dirOf(import.meta.url);
 const REPO = path.resolve(HERE, "..", "..", "..", ".."); // `test/rules/` → the repository root, where `UAT.org` lives
 const UAT = path.join(REPO, "UAT.org");
+const UATKSAV = path.join(REPO, "UAT.ksav");
 
 /** A complaint: a bullet, `-` or `_` (one line was typed with `_`), numbered. */
 export function complaints(text) {
@@ -49,6 +57,46 @@ export function complaints(text) {
     .split("\n")
     .map((line, i) => ({ line: i + 1, text: line.replace(/^[-_]\s*/u, "").trim() }))
     .filter((c, i, all) => /^[-_]\s/u.test(all.length ? text.split("\n")[c.line - 1] : ""));
+}
+
+/**
+ * Shell session fragments pasted into a document (#483).
+ *
+ * `UAT.ksav` ended with a bare `EOF` and the command line that compiled it, and
+ * both lines sat after the document's closing `]`, where the compiler treated
+ * them as prose and printed them on page 4 of the acceptance PDF. Neither UAT
+ * document is a shell session, so a heredoc marker, a prompt, a command
+ * invocation or a pipeline is a leftover and not prose. Each match carries the
+ * rule that matched it, so a red says which shape it saw.
+ *
+ * `$ … $` is Typst display math, so a `$` line is a prompt only when it does
+ * not close with the same delimiter.
+ */
+export function shellLeftovers(text) {
+  const found = [];
+  for (const [i, raw] of text.split("\n").entries()) {
+    const line = raw.trim();
+    if (!line) continue;
+    const why = /^(?:'EOF'|"EOF"|EOF|__END__|END_OF_FILE)$/u.test(line)
+      ? "a heredoc terminator on a line of its own"
+      : /<<-?\s*['"]?[A-Za-z_][A-Za-z_0-9]*['"]?/u.test(line)
+        ? "a heredoc opener"
+        : /^(?:\/|~\/|\.\/)\S*/u.test(line)
+          ? "a command invoked by an absolute or relative path"
+          : /^\$\s+\S/u.test(line) && !line.endsWith("$")
+            ? "a shell prompt line"
+            : /^(?:cargo|node|npm|npx|git|sh|bash|zsh|make|python3?|rustup|typst|ksav|xdg-mime|ls|cat|head|tail|grep|sed|awk|curl|cd|cp|mv|rm|mkdir|chmod|echo)\s+\S/u.test(
+                  line,
+                )
+              ? "a command line"
+              : /^(?:[A-Z_][A-Z0-9_]*=\S+\s+)+\S+/u.test(line)
+                ? "an environment assignment before a command"
+                : /2>&1/u.test(line) || /\|\s*(?:head|tail|grep|cat|tee|sort|wc|less|more)\b/u.test(line)
+                  ? "a shell pipeline or redirection"
+                  : null;
+    if (why) found.push({ line: i + 1, text: line, why });
+  }
+  return found;
 }
 
 /** Every closed issue a row records, as a list even when it is one number. */
@@ -102,6 +150,38 @@ const ROWS = [
 export async function run() {
   const text = readFileSync(UAT, "utf8");
   const lines = text.split("\n");
+  const ksavText = readFileSync(UATKSAV, "utf8");
+
+  // 0. the two UAT documents are text, not a shell session (#483)
+  const leftovers = [
+    ...shellLeftovers(ksavText).map((l) => `UAT.ksav:${l.line}: ${l.text} — ${l.why}`),
+    ...shellLeftovers(text).map((l) => `UAT.org:${l.line}: ${l.text} — ${l.why}`),
+  ];
+  check("uat · neither UAT document carries a shell leftover", leftovers, []);
+
+  const ksavLines = ksavText.split("\n");
+  let ksavEnd = ksavLines.length - 1;
+  while (ksavEnd >= 0 && ksavLines[ksavEnd].trim() === "") ksavEnd--;
+  check("uat · UAT.ksav ends at the closing bracket of its document", ksavLines[ksavEnd]?.trim(), "]");
+
+  // The detector has to be able to fail: the two lines 6beb9bbb removed
+  // (`git show 6beb9bbb~1:UAT.ksav`, lines 132–133) are its first case, and a
+  // Typst display formula is the line it must not mistake for a prompt.
+  check(
+    "uat · the shell-leftover detector flags the footer #483 removed",
+    shellLeftovers(
+      "EOF\n/home/shaul/ksav/ksav/engine/target/release/ksav /home/shaul/ksav/UAT.ksav /tmp/uatout 2>&1 | head -40",
+    ).map((l) => [l.line, l.why]),
+    [
+      [1, "a heredoc terminator on a line of its own"],
+      [2, "a command invoked by an absolute or relative path"],
+    ],
+  );
+  check(
+    "uat · the shell-leftover detector leaves Typst display math alone",
+    shellLeftovers('$ integral_0^1 x^2 "dx" = 1/3 $'),
+    [],
+  );
   const numbered = lines.map((line, i) => ({ line: i + 1, text: line.trim() })).filter((c) => /^[-_]\s/u.test(c.text));
 
   ok("uat · the file still has its complaints", numbered.length >= 30, `${numbered.length} bullet lines`);

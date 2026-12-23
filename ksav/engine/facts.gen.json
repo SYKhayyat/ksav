@@ -5812,5 +5812,18 @@
     "refmark",
     "dh",
     "gemara"
+  ],
+  "format_dropped": [
+    "footnote references that cite each other",
+    "footnote references with no definition",
+    "links",
+    "property drawers",
+    "#+keyword lines",
+    "TODO keywords",
+    "heading priorities",
+    "heading tags",
+    "table header rules",
+    "nested list levels",
+    "definition lists"
   ]
 }

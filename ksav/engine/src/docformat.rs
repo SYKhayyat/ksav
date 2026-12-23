@@ -985,8 +985,16 @@ fn inline_emphasis(line: &str, delim: char, hebrew_border: bool, command: &str) 
                 let mut j = i + 2;
                 let mut close: Option<usize> = None;
                 while j < n {
-                    if chars[j] == delim && !chars[j - 1].is_whitespace() && border_after(j + 1) {
-                        close = Some(j);
+                    if chars[j] == delim {
+                        // The first delimiter ends the span, whether or not it is
+                        // a legal close. Skipping one that fails `border_after`
+                        // and pairing with a later one read `/foo/bar/` as one
+                        // italic run and `*a*b*` as bold — the original Org
+                        // pattern's content class could hold no delimiter at
+                        // all.
+                        if !chars[j - 1].is_whitespace() && border_after(j + 1) {
+                            close = Some(j);
+                        }
                         break;
                     }
                     j += 1;
@@ -2009,6 +2017,23 @@ mod tests {
 
     /// A block that cites `[fn:10]` does not cite `[fn:1]`, so it stays part of
     /// note 1's definition. `contains("[fn:1")` read the prefix as a citation.
+    /// Org's paired delimiters hug their content and the content holds no
+    /// delimiter of its own, so an internal slash or star that is not a legal
+    /// close does not pair with a later one.
+    #[test]
+    fn org_import_does_not_pair_emphasis_across_an_inner_delimiter() {
+        let answer = convert("org", "ksav", " path /foo/bar/ and *a*b*\n");
+        let body = answer["body"].as_str().unwrap();
+        assert!(body.contains("/foo/bar/"), "{body}");
+        assert!(!body.contains("#נטוי["), "{body}");
+        assert!(!body.contains("#הדגשה["), "{body}");
+        // Ordinary emphasis is unchanged.
+        let good = convert("org", "ksav", "טקסט /נטוי/ ו-*חזק*\n");
+        let good = good["body"].as_str().unwrap();
+        assert!(good.contains("#נטוי[נטוי]"), "{good}");
+        assert!(good.contains("#הדגשה[חזק]"), "{good}");
+    }
+
     #[test]
     fn a_citation_of_a_longer_label_does_not_end_another_note() {
         let org = "* Siman\n\nText[fn:1]\n\n[fn:1] first line\n\nOther[fn:10]\n\n[fn:10] tenth\n";

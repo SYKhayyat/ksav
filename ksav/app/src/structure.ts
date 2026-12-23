@@ -487,8 +487,10 @@ function onTable(
   const packed = (cell: Cell, t: TableInfoAnswer) => ({ row: cell.row, col: cell.col, ...args(cell, t) });
   const key = (cell: Cell, t: TableInfoAnswer) => JSON.stringify(packed(cell, t));
   // One key for the enablement question and the edit — see `Asked`.
+  // `fromEnd` is part of the key: it is what the engine's `caret-in` is asked,
+  // and two carets in the same cell at different distances ask different things.
   const ask = (doc: string, pos: number, t: TableInfoAnswer, cell: Cell, fromEnd: number): Asked | null =>
-    remembered<Asked>(`tableedit:${action}:${pos}:${key(cell, t)}`, doc, async () => {
+    remembered<Asked>(`tableedit:${action}:${pos}:${key(cell, t)}:${fromEnd}`, doc, async () => {
       const can = await tableEdit(doc, "can", { pos, action, ...packed(cell, t) }).catch(() => null);
       const edited = await tableEdit(doc, op, { pos, ...packed(cell, t) }).catch(() => null);
       const text = edited?.edit?.text;

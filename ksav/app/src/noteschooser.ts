@@ -14,8 +14,8 @@ import * as runtime from "./runtime";
 import { editDoc, setStatus, closeMenus } from "./runtime";
 import { openPanel, closePanel } from "./panels";
 import { t, tf } from "./i18n";
-import { dirLang } from "./insertion";
-import { applyPick } from "./notes";
+import { dirLang, snippetAtNow } from "./insertion";
+import { applyPick, noteMarker } from "./notes";
 import { docTextOf } from "./spans";
 import { wordsOf } from "./words";
 import { setSafeSvg } from "./svgsafe";
@@ -89,13 +89,21 @@ function bodyHomeFor(pick: NotePick): BodyHome {
  * in three — which is exactly what happened, and what `channels.test.mjs` and
  * `notecommands.test.mjs` now hold between them.
  */
-export function applyNotePick(
+export async function applyNotePick(
   pick: NotePick,
   sel: { to?: number; text?: string; marker?: string } = {},
   preset: string | null = null,
 ) {
-  const from = runtime.view.state.selection.main.from;
   const home = bodyHomeFor(pick);
+  // The marker goes through the engine's `insertedit plan` for its language, its
+  // mode and the separator a splice needs — and `applyPick` is one string in and
+  // one string out, so it cannot wait for the answer. Asked here first and kept
+  // on the shelf (`insertion.snippetAtNow`), so the document receives the
+  // engine's marker rather than the raw snippet for one frame.
+  const at = runtime.view.state.selection.main.from;
+  const before = docTextOf(runtime.view.state.doc);
+  await snippetAtNow(before, at, sel.to ?? at, noteMarker(before, at, pick, sel, defersBody(home)));
+  const from = runtime.view.state.selection.main.from;
   const { text, caret, errand } = applyPick(
     docTextOf(runtime.view.state.doc),
     from,

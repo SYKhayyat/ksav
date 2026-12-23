@@ -16,6 +16,7 @@ import * as heads from "./headings";
 import * as styles from "./styles";
 import { ALIGN_ORDER, BUNDLED_FONTS, settings } from "./settings";
 import { edgeAt } from "./alignment";
+import { onEditAnswer } from "./edits";
 import { type Wrapper, pointsArg, quotedArg, wrappersIn } from "./pressed";
 import { scanDoc } from "./spans";
 import { getLang, t, tf, hasKey } from "./i18n";
@@ -278,6 +279,38 @@ export function paragraphStyleAt(doc: string, pos: number): string {
 }
 
 /**
+ * Redraw the paragraph-style readout from the engine's last answer.
+ *
+ * `paragraphStyleAt` reads the heading list off the shelf (`headings.ts`), so
+ * the frame before the answer lands reads no heading and the box shows body
+ * text. This is the redraw that corrects it: called by the context strip on
+ * every caret move and by `onEditAnswer` when an answer lands, so a readout is
+ * never left saying "body text" until the next caret move.
+ */
+export function refreshParagraphStyleBox(): void {
+  if (typeof document === "undefined" || !document.querySelectorAll) return;
+  const v = runtime.view;
+  if (!v) return;
+  const sel = document.getElementById("heading-level") as HTMLSelectElement | null;
+  if (!sel) return;
+  const doc = docTextOf(v.state.doc);
+  const pos = v.state.selection.main.head;
+  const want = paragraphStyleAt(doc, pos);
+  // Assigning `value` on a `<select>` is not free and fires no change event,
+  // but it does invalidate style and can close a native dropdown the writer has
+  // open. Most caret moves do not change the answer.
+  if (sel.value !== want) sel.value = want;
+  const num = document.getElementById("heading-level-number") as HTMLInputElement | null;
+  // Blank for anything that is not a heading — body text and a custom style
+  // alike. A number box showing 0, or showing the level of the last heading
+  // you were in, would be saying something untrue about where the caret is.
+  if (num) {
+    const level = /^\d+$/.test(want) && want !== "0" ? want : "";
+    if (num.value !== level) num.value = level;
+  }
+}
+
+/**
  * Light the alignment button the caret's paragraph is already on.
  *
  * A word processor shows the current alignment the way it shows bold — pressed —
@@ -345,6 +378,17 @@ const ITALIC_BY_CLASS: ReadonlySet<string> = new Set([
 function setPressed(btn: Element, on: boolean): void {
   if ((btn.getAttribute("aria-pressed") === "true") !== on) btn.setAttribute("aria-pressed", String(on));
 }
+
+// The alignment buttons, the font boxes and the paragraph-style readout are
+// shelf reads (`alignment.edgeAt`, `headings.headingAt`), so the frame before
+// the engine's answer lands draws them from the conservative answer: three
+// unlit buttons, blank boxes, "body text". The context strip redraws on every
+// caret move and on an answer landing; the ribbon does not depend on the strip
+// having been drawn, so it redraws its own readouts when an answer lands.
+onEditAnswer(() => {
+  refreshAlignState();
+  refreshParagraphStyleBox();
+});
 
 /** The commands whose face is a toggle: a wrapper the caret is either in or not. */
 export const TOGGLES: ReadonlySet<string> = new Set(["הדגשה", "נטוי", "קו_תחתון", "קו_חוצה", "סימון", "עילי", "תחתי", "רברבתי", "כתב_רשי", "קוד"]);

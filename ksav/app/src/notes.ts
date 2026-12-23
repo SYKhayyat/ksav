@@ -911,6 +911,45 @@ function destRest(rest: string, pick: NotePick, lang: "he" | "en"): string {
 }
 
 /**
+ * The note's marker as this pick spells it, before the engine's `insertedit plan`
+ * has had it.
+ *
+ * A pick is built in the target language rather than translated into it, and
+ * that is not a shortcut: a **region's name is the writer's own word**, and
+ * `translated` localises whole string values on purpose — so a note sent to
+ * `#הערה(אזור: "מקורות")` would have come out `#fnote(region: "Sources")`,
+ * naming a region that does not exist. A marker handed in from a toolbar is a
+ * snippet of ours and still goes through the table.
+ *
+ * One function, because `applyPick` writes this marker and `applyNotePick` asks
+ * the engine about the very same string before it does (`snippetAtNow`): two
+ * spellings would warm the shelf under a key whose answer is about other text.
+ */
+export function noteChosen(doc: string, selectionFrom: number, pick: NotePick, sel: { marker?: string } = {}): string {
+  const lang = docLangAt(doc, selectionFrom);
+  return sel.marker ? translated(sel.marker, lang) : pickLine(pick, lang);
+}
+
+/**
+ * The marker `applyPick` splices, after the deferred rewrite when the body is
+ * filed elsewhere.
+ *
+ * The deferred name comes from the document (`nextName`), so this is a pure
+ * function of the same arguments `applyPick` takes — which is what lets a
+ * caller that can await ask the engine about it first.
+ */
+export function noteMarker(
+  doc: string,
+  selectionFrom: number,
+  pick: NotePick,
+  sel: { marker?: string } = {},
+  deferred = false,
+): string {
+  const chosen = noteChosen(doc, selectionFrom, pick, sel);
+  return deferred ? deferSnippet(chosen, nextName(doc)).marker : chosen;
+}
+
+/**
  * Write a note into the document. The only place that does.
  *
  * Returns the new text plus where the caret should land.
@@ -954,18 +993,10 @@ export function applyPick(
   /** Where the prose goes in the file. See `deferred.BODY_HOMES`. */
   home: BodyHome = "file",
 ): { text: string; caret: number; errand?: Errand } {
-  const lang = docLangAt(doc, selectionFrom);
   // Spelt in the document's language before anything else happens to it, so the
   // deferred pair, the caret arithmetic and `scaffold`'s own reading of the
-  // document all see the string that is actually going in.
-  //
-  // A pick is built in the target language rather than translated into it, and
-  // that is not a shortcut: a **region's name is the writer's own word**, and
-  // `translated` localises whole string values on purpose — so a note sent to
-  // `#הערה(אזור: "מקורות")` would have come out `#fnote(region: "Sources")`,
-  // naming a region that does not exist. A marker handed in from a toolbar is a
-  // snippet of ours and still goes through the table.
-  const chosen = sel.marker ? translated(sel.marker, lang) : pickLine(pick, lang);
+  // document all see the string that is actually going in (`noteChosen`).
+  const chosen = noteChosen(doc, selectionFrom, pick, sel);
   // Where the prose is written is orthogonal to where the note prints, so it is a
   // rewrite of the snippet rather than a seventh destination: the same six picks,
   // each available with the prose anywhere the writer keeps it.

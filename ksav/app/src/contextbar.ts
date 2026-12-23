@@ -87,18 +87,16 @@ export function updateContextBar() {
   // the three is in force is a property of the paragraph the writer is standing
   // in, and it changes on an arrow key without any click.
   chrome.refreshAlignState();
-  //
-  // `headingAt(doc, pos)` with two arguments fires its default third — the whole
-  // heading list — to set the value of a `<select>`, on every arrow key. It is
-  // memoised per scan now (`headings.ts`), so this is a lookup rather than a
-  // filter-and-map over every node in the document, and it is the same array the
-  // `StructureContext` below shares.
+  // `headingAt(doc, pos)` reads the heading list off the shelf (`headings.ts`)
+  // to set the value of a `<select>`, on every arrow key. The readout itself is
+  // the ribbon's (`refreshParagraphStyleBox`), which also redraws it when the
+  // engine's answer lands.
   const levelSel = document.getElementById("heading-level") as HTMLSelectElement | null;
   if (levelSel) {
     // The document's own styles are options in this list, so the list itself can
     // go stale — a style defined a keystroke ago has to be offerable now. Rebuilt
     // only when the set of names has actually changed, for the same reason the
-    // value below is only assigned when it differs.
+    // value is only assigned when it differs.
     const names = styles.findCustomStyles(doc).map((s) => s.name).join("\u0000");
     if (levelSel.dataset.styles !== names) {
       levelSel.dataset.styles = names;
@@ -110,19 +108,7 @@ export function updateContextBar() {
       chromeWiring().reconfigureShortcuts();
       chromeWiring().refreshStylesPanel();
     }
-    const want = chrome.paragraphStyleAt(doc, pos);
-    // Assigning `value` on a `<select>` is not free and fires no change event,
-    // but it does invalidate style and can close a native dropdown the writer
-    // has open. Most caret moves do not change the answer.
-    if (levelSel.value !== want) levelSel.value = want;
-    const num = document.getElementById("heading-level-number") as HTMLInputElement | null;
-    // Blank for anything that is not a heading — body text and a custom style
-    // alike. A number box showing 0, or showing the level of the last heading
-    // you were in, would be saying something untrue about where the caret is.
-    if (num) {
-      const level = /^\d+$/.test(want) && want !== "0" ? want : "";
-      if (num.value !== level) num.value = level;
-    }
+    chrome.refreshParagraphStyleBox();
   }
 
   // Sticky by one character: see `structureNear`. Finishing a list left the

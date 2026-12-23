@@ -212,6 +212,23 @@ export function remembered<T>(
   return null;
 }
 
+/**
+ * The same reading, awaited — for a caller that can wait and wants the answer on
+ * the shelf before a synchronous reader asks.
+ *
+ * `remembered` answers conservatively while the ask is out, and a caller that is
+ * itself async (the note path asking what a marker becomes at the caret) would
+ * rather hold its own edit than write the conservative answer and correct it a
+ * frame later. The answer is kept under the same key `remembered` reads, so the
+ * reader that cannot wait gets the engine's answer rather than its own fallback.
+ */
+export async function rememberedNow<T>(key: string, text: string, ask: () => Promise<T>): Promise<T> {
+  const b = backend();
+  const answer = await ask();
+  if (b) remember(b, key, text, answer);
+  return answer;
+}
+
 /** Put an answer that has already landed on the shelf, for the synchronous readers. */
 function remember<T>(b: Backend, key: string, text: string, answer: T): void {
   const shelf = shelfOf(b);

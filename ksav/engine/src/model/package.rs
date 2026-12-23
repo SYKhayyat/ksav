@@ -187,7 +187,8 @@ pub fn escape_text(s: &str) -> String {
             '<' => out.push_str("&lt;"),
             '>' => out.push_str("&gt;"),
             '\t' | '\n' | '\r' => out.push(c),
-            c if (c as u32) < 0x20 => {}
+            // Control characters and the two non-characters are not XML.
+            c if (c as u32) < 0x20 || c == '\u{FFFE}' || c == '\u{FFFF}' => {}
             c => out.push(c),
         }
     }
@@ -204,7 +205,8 @@ pub fn escape_attr(s: &str) -> String {
             '"' => out.push_str("&quot;"),
             '\'' => out.push_str("&apos;"),
             '\t' | '\n' | '\r' => out.push(c),
-            c if (c as u32) < 0x20 => {}
+            // Control characters and the two non-characters are not XML.
+            c if (c as u32) < 0x20 || c == '\u{FFFE}' || c == '\u{FFFF}' => {}
             c => out.push(c),
         }
     }
@@ -425,7 +427,9 @@ pub fn has_visible(inlines: &[Inline]) -> bool {
         Inline::Comment(_) => false,
         Inline::Marked(m) => has_visible(&m.body),
         Inline::Note(_) | Inline::Reference(_) | Inline::Image(_) => true,
-        Inline::Anchor(_) => false,
+        // An anchor prints no ink, but it does write a bookmark or an id, and a
+        // paragraph holding only one must not be dropped with it.
+        Inline::Anchor(_) => true,
         Inline::Foreign(f) => !f.source.is_empty(),
         Inline::Call(c) => match &c.command {
             Command::Vocab(n) if super::heading::is_settings(n) => false,

@@ -8,8 +8,9 @@
 //! The model keeps both sides when it can: the left side is the leading
 //! document and the right side is the named document once its part is on the
 //! request. What each engine does with the pair is the capability table's
-//! business: LaTeX prints it as reledpar's paired sides, ConTeXt and Typst
-//! approximate it with two flows beside each other and no chunk sync.
+//! business: LaTeX prints it as reledpar's paired sides, ConTeXt sets a pair
+//! of columns per paired chunk, and Typst sets the two flows beside each
+//! other; neither the last two synchronises across pages, and both say so.
 
 use super::{Anchor, Block, BlockKind, Flow, Gap, Parallel, ParallelAnchoring};
 

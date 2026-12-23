@@ -180,7 +180,8 @@ pub fn support(engine: Engine, feature: Feature) -> Support {
             Approximate("the two texts are set side by side, with no chunk synchronisation")
         }
         (Context, F::Parallel { .. }) => Approximate(
-            "the two texts are set side by side in paragraph pairs, with no chunk synchronisation",
+            "the two texts are set side by side in paragraph pairs, one pair per chunk, \
+             with no chunk synchronisation across pages",
         ),
 
         (Typst, _) => Native,

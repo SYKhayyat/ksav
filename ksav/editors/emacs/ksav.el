@@ -61,6 +61,7 @@
 ;; `ksav-services.el'  the engine's registry, generated from Rust
 ;; `ksav-release.el'   which build runs on which machine, generated too
 ;; `ksav-engine.el'    getting, starting and asking an engine; reading a refusal
+;; `ksav-doc.el'       the engine's answers about the document, and its edit rules
 ;; `ksav-preview.el'   compiling, the page, PDF and Typst out, jump and reveal
 ;; `ksav-write.el'     commands, templates, the sefarim catalogue, the speller
 ;; `ksav-girsa.el'     the six errands to the library beside Ksav
@@ -70,6 +71,7 @@
 ;;; Code:
 
 (require 'ksav-engine)
+(require 'ksav-doc)
 (require 'ksav-preview)
 (require 'ksav-write)
 (require 'ksav-girsa)

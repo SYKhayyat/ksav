@@ -27,6 +27,7 @@
               "ksav/editors/emacs/ksav-services.el"
               "ksav/editors/emacs/ksav-release.el"
               "ksav/editors/emacs/ksav-engine.el"
+              "ksav/editors/emacs/ksav-doc.el"
               "ksav/editors/emacs/ksav-girsa.el"
               "ksav/editors/emacs/ksav-git.el"
               "ksav/editors/emacs/ksav-preview.el"

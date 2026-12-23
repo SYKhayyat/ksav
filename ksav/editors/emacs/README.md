@@ -125,7 +125,7 @@ it at one you are already running — a desktop Ksav, or another Emacs — with
 
 ### Every service, and where it is
 
-The engine answers twenty-five services and this package reaches all twenty-five. That
+The engine answers forty-three services and this package reaches all forty-three. That
 is a claim `ksav/app/test/emacs.test.mjs` holds, with an exemption list that is
 **empty** — because the version before this one reached three of them, and a
 client that quietly cannot do thirteen of the things the product does cannot
@@ -147,6 +147,24 @@ the first as the second, every time.
 | `scan` | `M-x ksav-scan` |
 | `words` | `M-x ksav-count-words` — the words the buffer prints, with the markup taken out |
 | `docfile` | opening and saving a wrapped `.ksav` |
+| `direction` | `M-x ksav-direction` — which way the engine reads this document's prose |
+| `outline` | `M-x ksav-outline` — the headings, the title and a numbered siman, each a button to it |
+| `marks` | `M-x ksav-marks` — the inline marks an export collects, with the words each contributes |
+| `numbering` | `M-x ksav-numbering` — every numbered item and the numeral its series wants |
+| `deferred` | `M-x ksav-deferred` — the deferred-note markers and the bodies they name |
+| `tags` | `M-x ksav-tags` — the command the caret is inside, and where its body runs |
+| `validity` | `M-x ksav-validity` — whether the page setup this document carries is one the engine accepts |
+| `brackets` | `M-x ksav-heal-brackets` — close what this buffer left open |
+| `headingedit` | `M-x ksav-promote-heading`, `M-x ksav-demote-heading` |
+| `narrowing` | `M-x ksav-narrow-to-notes` — narrow the buffer to the notes it holds |
+| `styles` | `M-x ksav-styles` — the paragraph styles this document defines |
+| `format` | `M-x ksav-format-to` — this document as Org, Markdown or plain text |
+| `listedit` | `M-x ksav-list-edit` — what adding, splitting, indenting or deleting a list item does |
+| `tableedit` | `M-x ksav-table-edit` — a row or a column inserted, deleted, or the header row |
+| `structure` | `M-x ksav-structure-at-point` — the list, table, note or heading the caret is in |
+| `commandedit` | `M-x ksav-command-edit` — unwrap, remove, hide, fold or add a table of contents |
+| `noteflow` | `M-x ksav-noteflow` — which note the caret is in, its depth and series |
+| `insertedit` | `M-x ksav-insert-snippet` — put a command at the caret as the engine plans it |
 | `notes` | `M-x ksav-notes` — every note in the buffer, nested under its parent, each a button to it |
 | `commands` | `C-c C-i` |
 | `templates` | `C-c C-n` |

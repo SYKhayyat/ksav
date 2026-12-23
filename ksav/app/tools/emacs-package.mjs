@@ -74,7 +74,7 @@ export { EMACS };
  * Nothing depends on it: every file `require`s what it uses.
  */
 export const NOT_SHIPPED = ["ksav-tests.el", "gate-options.el"];
-const LOAD_ORDER = ["ksav-services.el", "ksav-release.el", "ksav-engine.el"];
+const LOAD_ORDER = ["ksav-services.el", "ksav-release.el", "ksav-engine.el", "ksav-doc.el"];
 
 export const PACKAGE_FILES = [
   ...readdirSync(EMACS)

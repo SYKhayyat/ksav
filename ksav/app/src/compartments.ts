@@ -40,7 +40,6 @@ import { proseMode, proseReveal, writerAtomic, writerLastLine } from "./ksav-lan
 import * as sefarim from "./sefarim";
 import { dirLang, docLang, insertSnippet, snippetTab } from "./insertion";
 import { insertEdit } from "./edits";
-import { voidAction } from "./asyncaction";
 import { setStatus } from "./runtime";
 import { docTextOf, isNameCh } from "./spans";
 import { noteDeleteKeys, escapeBack } from "./notenav";

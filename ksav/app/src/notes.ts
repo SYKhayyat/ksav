@@ -945,7 +945,7 @@ export function noteMarker(
   deferred = false,
 ): string {
   const chosen = noteChosen(doc, selectionFrom, pick, sel);
-  return deferred ? deferSnippet(chosen, nextName(doc)).marker : chosen;
+  return deferred ? (deferSnippet(chosen, nextName(doc))?.marker ?? chosen) : chosen;
 }
 
 /**

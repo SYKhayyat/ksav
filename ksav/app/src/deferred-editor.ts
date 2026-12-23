@@ -314,7 +314,7 @@ const deferredHover = hoverTooltip(async (view, pos) => {
       dom.textContent = body == null ? tf("deferLintDangling", ref.name) : excerpt(body);
       if (body == null) dom.classList.add("missing");
       return { dom };
-    };
+    },
   };
 });
 

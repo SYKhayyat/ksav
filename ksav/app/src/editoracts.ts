@@ -285,7 +285,7 @@ export function entityAct(what: "select" | "unwrap" | "remove"): boolean {
           return;
         }
         view.dispatch({ selection: { anchor: edit.caret, head: edit.to ?? edit.caret }, scrollIntoView: true });
-        setStatus(tf("entitySelected", node.name), "");
+        setStatus(tf("entitySelected", String(node.name)), "");
         return;
       }
       if (!isTextEdit(edit)) {
@@ -293,7 +293,7 @@ export function entityAct(what: "select" | "unwrap" | "remove"): boolean {
         // carries the siman number as an argument. Unwrapping to the body alone
         // would drop it, which is the writer's text going missing quietly, so
         // the offer is the one that says what it does.
-        setStatus(tf("entityKeepsNothing", node.name), "warn");
+        setStatus(tf("entityKeepsNothing", String(node.name)), "warn");
         return;
       }
       editDoc(edit.text, edit.caret);
@@ -301,7 +301,7 @@ export function entityAct(what: "select" | "unwrap" | "remove"): boolean {
         view.dispatch({ selection: { anchor: edit.caret, head: edit.to } });
       }
       scheduleCompile();
-      setStatus(tf(what === "unwrap" ? "entityUnwrapped" : "entityRemoved", node.name), "ok");
+      setStatus(tf(what === "unwrap" ? "entityUnwrapped" : "entityRemoved", String(node.name)), "ok");
       view.focus();
     });
   });

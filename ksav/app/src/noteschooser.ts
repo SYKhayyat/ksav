@@ -263,7 +263,7 @@ export function renderNotesChooser() {
           renderNotesChooser();
         },
         use: () => {
-          applyNotePick(notesPick, {}, notesPreset);
+          void applyNotePick(notesPick, {}, notesPreset);
           closeNotesChooser();
         },
         preview: (host, pick) => void fillNotePreview(host, pick),

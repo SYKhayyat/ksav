@@ -36,6 +36,7 @@
 // caret position of a corpus and fails if `enabled` and `run` ever disagree.
 
 import type {
+  HeadingEditOp,
   ListEditAnswer,
   ListInfoAnswer,
   ListItemInfo,
@@ -862,7 +863,7 @@ const TABLE_ACTIONS: StructureAction[] = [
  */
 function onHeading(
   action: string,
-  op: string,
+  op: HeadingEditOp,
   where: "section" | "here" = "section",
   args: () => Args = () => ({}),
 ): Pick<StructureAction, "enabled" | "run"> {

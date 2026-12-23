@@ -1221,7 +1221,8 @@ export type HeadingEditOp =
   | "toggle-in-contents"
   | "contents-depth"
   | "set-contents-depth"
-  | "can";
+  | "can"
+  | "headings";
 
 /** One heading, with where its command, its arguments and its title are. */
 export interface HeadingRow {
@@ -1429,6 +1430,8 @@ export interface NoteFlowAnswer {
   select?: { anchor: number; head: number };
   hint?: string;
   hold?: boolean;
+  /** `para-in-note`: whether the caret is inside a note body. */
+  enabled?: boolean;
 }
 
 /** `insertedit`: what a command or snippet becomes at the caret (#444). */

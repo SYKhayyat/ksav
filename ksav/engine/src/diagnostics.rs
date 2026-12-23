@@ -201,23 +201,44 @@ pub fn body_offset_of(main: &str, body: &str) -> usize {
 /// thing as *text*, and it is what lets `rephrase` tell a removed syntax from a
 /// genuine mistake of the same shape. Bounded by the newline either side, and
 /// `None` when the offset is not in the body at all.
+/// The byte offset of the character a byte offset falls inside, or the end
+/// of the text when it is past it.
+///
+/// A span offset is a byte index into the text, and every slice below needs one
+/// on a character boundary. Typst handed one that was not: its parser's
+/// `expected comma` diagnostic arrived with a sub-range one byte into a Hebrew
+/// letter (seed 324 of the fuzz corpus, and ```` ``` \n```#ממ[ ```` reproduces
+/// it). An offset into the middle of a character can only mean the start of
+/// that character — the only position in the text it can name — and rounding
+/// down to it keeps line, column and the line's text all pointing at the line
+/// the writer can see instead of panicking on the keystroke.
+fn floor_boundary(text: &str, byte: usize) -> usize {
+    let mut at = byte.min(text.len());
+    while at > 0 && !text.is_char_boundary(at) {
+        at -= 1;
+    }
+    at
+}
+
 fn line_text_of(body: &str, at: usize) -> Option<&str> {
     if at > body.len() {
         return None;
     }
+    let at = floor_boundary(body, at);
     let start = body[..at].rfind('\n').map(|i| i + 1).unwrap_or(0);
     let end = body[at..].find('\n').map(|i| at + i).unwrap_or(body.len());
     Some(&body[start..end])
 }
 
 fn line_column(text: &str, byte: usize) -> (usize, usize) {
-    let upto = &text[..byte.min(text.len())];
+    let byte = floor_boundary(text, byte);
+    let upto = &text[..byte];
     let line = upto.matches('\n').count() + 1;
     let start = upto.rfind('\n').map_or(0, |i| i + 1);
     // Characters, not bytes: a Hebrew letter is two bytes and a nikud point is
     // another two, and a column of 41 for the fourth letter of a word is not a
     // column, it is a number.
-    let column = text[start..byte.min(text.len())].chars().count() + 1;
+    let column = text[start..byte].chars().count() + 1;
     (line, column)
 }
 
@@ -813,10 +834,11 @@ fn enclosing_command(body: &str, byte: usize) -> Option<String> {
     // The span is often the call itself rather than something inside it: a
     // missing argument is reported *at* `#סעיף`, not between its brackets. Read
     // the name forwards from the nearest `#` that the byte is standing on or in.
+    let byte = floor_boundary(body, byte);
     if let Some(name) = command_at(body, byte) {
         return Some(name);
     }
-    let upto = &body[..byte.min(body.len())];
+    let upto = &body[..byte];
     let mut round = 0i32;
     let mut square = 0i32;
     let bytes = upto.as_bytes();

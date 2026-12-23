@@ -1916,22 +1916,49 @@ fn line_bounds(doc: &str, pos: usize) -> (usize, usize) {
     (from, to)
 }
 
+#[cfg(test)]
+thread_local! {
+    static HEADING_STEPS: std::cell::Cell<usize> = std::cell::Cell::new(0);
+}
+
+#[cfg(test)]
+fn count_heading_step() {
+    HEADING_STEPS.with(|c| c.set(c.get() + 1));
+}
+
 fn headings_list(doc: &str, facts: &Facts, ns: &[Node]) -> Vec<(usize, usize, u32)> {
-    let mut out = Vec::new();
-    for n in ns {
-        if let Role::Heading { level, .. } = n.role {
-            let end = ns
-                .iter()
-                .filter(|o| matches!(o.role, Role::Heading { .. }) && o.from > n.from)
-                .find_map(|o| match o.role {
-                    Role::Heading { level: l, .. } if l <= level => Some(o.from),
-                    _ => None,
-                })
-                .unwrap_or(doc.len());
-            out.push((n.from, end, level));
+    // Headings in document order. For each one the section ends at the first
+    // later heading at the same level or above. The old walk asked every later
+    // node for that closer, so a sefer of thousands of simanim paid the square
+    // on every caret move (this answer is the context strip's, asked on every
+    // keystroke). A stack of the headings still open closes each one at its
+    // first closer: one visit per heading.
+    let mut heads: Vec<(usize, u32)> = ns
+        .iter()
+        .filter_map(|n| match n.role {
+            Role::Heading { level, .. } => Some((n.from, level)),
+            _ => None,
+        })
+        .collect();
+    heads.sort_by_key(|h| h.0);
+    let mut out: Vec<(usize, usize, u32)> = Vec::with_capacity(heads.len());
+    let mut open: Vec<usize> = Vec::new();
+    for (from, level) in heads {
+        #[cfg(test)]
+        count_heading_step();
+        while let Some(&top) = open.last() {
+            #[cfg(test)]
+            count_heading_step();
+            let (top_from, _, top_level) = out[top];
+            if top_from == from || top_level < level {
+                break;
+            }
+            out[top].1 = from;
+            open.pop();
         }
+        out.push((from, doc.len(), level));
+        open.push(out.len() - 1);
     }
-    out.sort_by_key(|h| h.0);
     let _ = facts;
     out
 }
@@ -3756,6 +3783,40 @@ mod tests {
         ));
         let expected = u16p(text, text.rfind('ב').unwrap());
         assert_eq!(answer["caret"], expected);
+    }
+
+    #[test]
+    fn a_heading_list_costs_one_visit_per_heading() {
+        use std::cell::Cell;
+        // 2,000 headings at three levels is 6,000,000 pairs the old walk would
+        // ask of each other. The stack walks each heading once and closes each
+        // at most once: steps stay at most twice the heading count.
+        let mut text = String::new();
+        for i in 0..2_000 {
+            let level = 1 + (i % 3);
+            text.push_str(&format!("#כותרת{level}[א{i}]\n"));
+        }
+        let facts = scan_bytes(&text, false);
+        let ns = nodes(&text, &facts);
+        HEADING_STEPS.with(|c| c.set(0));
+        let heads = headings_list(&text, &facts, &ns);
+        let steps = HEADING_STEPS.with(Cell::get);
+        assert_eq!(heads.len(), 2_000);
+        assert!(
+            steps <= heads.len() * 2,
+            "{steps} steps for {} headings",
+            heads.len()
+        );
+        // And the answer is the definition: a section ends at the first later
+        // heading at its level or above, or at the end of the document.
+        for (i, &(from, end, level)) in heads.iter().enumerate() {
+            let want = heads
+                .iter()
+                .skip(i + 1)
+                .find(|h| h.2 <= level)
+                .map_or(text.len(), |h| h.0);
+            assert_eq!((from, end), (from, want), "heading {i} at {from}");
+        }
     }
 
     #[test]

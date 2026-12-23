@@ -66,13 +66,17 @@ export const CLASSIFIED = {
   transports: { kind: "transport", issue: null, why: "HTTP, the desktop command and the wasm worker" },
   api: { kind: "transport", issue: null, why: "the types of the wire" },
   channels: { kind: "transport", issue: null, why: "the wire's channels and their queues" },
-  compartments: { kind: "plumbing", issue: null, why: "editor state slots" },
+  compartments: { kind: "plumbing", issue: null, why: "editor state slots, and what the two pairing switches mean (pairedDelimiters, which is all that is left of brackets.ts)" },
   citation: { kind: "plumbing", issue: null, why: "a citation's reference and its place" },
   review: { kind: "plumbing", issue: null, why: "an excerpt for the review panel" },
   editorstate: { kind: "plumbing", issue: null, why: "the editor's extensions and its key handlers" },
   mode: { kind: "plumbing", issue: null, why: "the nikkud mode a caret is in" },
   lintkit: { kind: "linter", issue: null, why: "a parse finding as a diagnostic" },
-  "bracket-lint": { kind: "linter", issue: 443, why: "unclosed brackets, from the client's own parse" },
+  // The lint is the engine's `brackets analyze` answer drawn as diagnostics
+  // (#444): `brackets.ts` is deleted and `bracket-lint.ts` decides nothing. What
+  // it still reads off the client's own scan is the two findings that are not
+  // bracket balance — an orphan structural child and a bracket-list.
+  "bracket-lint": { kind: "linter", issue: 443, why: "unclosed brackets from the engine's answer; orphan children from the client's scan" },
   "apparatus-lint": { kind: "linter", issue: 443, why: "apparatus findings, from the client's own parse" },
   "numbering-lint": { kind: "linter", issue: 443, why: "numbering findings, from the client's own parse" },
   "sourcenote-lint": { kind: "linter", issue: 443, why: "source notes, from the client's own parse" },
@@ -206,7 +210,11 @@ export const QUESTIONS = [
     id: "edit-brackets",
     question: "which bracket closes which, and when a closer is refused",
     engine: "brackets",
-    view: ["brackets.ts:124 enclosingGroups · :186 moveOutTarget · bracket-lint.ts"],
+    // `brackets.ts` is deleted (#444): which delimiter is unclosed, where its
+    // closer belongs, what repairs each problem and where moving out of a group
+    // lands are the engine's `brackets` service. `bracket-lint.ts` asks it and
+    // draws the answer; the compile path awaits the same ask for its plan.
+    view: [],
     issue: 444,
   },
   {
@@ -281,7 +289,10 @@ export const QUESTIONS = [
     id: "diagnostics",
     question: "what is wrong, where, and in which words",
     engine: "compile",
-    view: ["bracket-lint.ts (a linter over the client's own parse)"],
+    // The bracket findings are the engine's `brackets analyze` answer (#444).
+    // What the lint still finds by the client's own scan is the two it also
+    // draws: an orphan structural child and a bracket-list.
+    view: ["bracket-lint.ts (orphan children and bracket-lists, over the client's own scan)"],
     issue: 443,
   },
 

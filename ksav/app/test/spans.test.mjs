@@ -29,7 +29,6 @@ import * as structure from "../.tmp-test/structure.mjs";
 // `markdown.ts` is gone (#442): the Markdown and plain-text exports are the
 // engine's `format` service now, and `rules/exports.mjs` asks it.
 import * as spell from "../.tmp-test/spell.mjs";
-import * as brackets from "../.tmp-test/brackets.mjs";
 import { dirOf } from "../tools/paths.mjs";
 
 const HERE = dirOf(import.meta.url);
@@ -305,9 +304,10 @@ export async function run() {
       true,
     );
 
-    // The four surfaces that went blind, each asserted from its own side.
-    check("the bracket linter finds nothing wrong", brackets.analyze(paren).problems.length, 0);
-    check("so the speculative heal is a no-op", brackets.analyze(paren).healed, paren);
+    // The four surfaces that went blind, each asserted from its own side. The
+    // bracket analysis is the engine's now (#444); that it also finds nothing
+    // wrong with this document is asked of the service in
+    // `test/rules/editrules.mjs` (`brackets · analyze · a parenthesis in prose`).
     ok("the spell checker can still see the prose", spell.checkableText(paren).includes("כאן"));
     ok("and the spell checker keeps the heading's words", spell.checkableText(paren).includes("פרק ב"));
   }
@@ -350,7 +350,6 @@ export async function run() {
     const s = spans.scan(bare);
     check("a bare parenthesis at top level opens nothing", s.strings.length, 0);
     check("the call after it is still found", s.nodes.length, 1);
-    check("the bracket linter agrees", brackets.analyze(bare).problems.length, 0);
   }
   {
     // The one place a `(` in content mode *does* open code: the writer's own
@@ -361,7 +360,6 @@ export async function run() {
     check("a #let statement's array is code", s.strings.length, 2);
     check("…and the strings are its two elements", s.strings.map((g) => def.slice(g.from, g.to)), ["אלף", "בית"]);
     check("the statement ends at its newline", spans.ctxAt(s, def.indexOf("גוף")), "content");
-    check("the bracket linter finds nothing wrong", brackets.analyze(def).problems.length, 0);
   }
   {
     // The same question asked where the answer is not masked, which is why the
@@ -446,11 +444,6 @@ export async function run() {
     const scanned = s.nodes.filter((n) => n.role === "heading" && startsLine(doc, n.from));
     check(`${label}: outline and scan agree on headings`, markdownOutlineLevels(doc).length, scanned.length);
     check(`${label}: the model agrees too`, headings.headings(doc).filter((h) => startsLine(doc, h.from)).length, scanned.length);
-
-    // A document the scanner reads as balanced is one the bracket linter calls
-    // balanced. These two disagreeing is what made the heal corrupt valid text.
-    check(`${label}: the bracket linter finds nothing wrong`, brackets.analyze(doc).problems.length, 0);
-    check(`${label}: …so healing is a no-op`, brackets.analyze(doc).healed, doc);
 
     // No command name survives into the prose the spell checker sees. The words
     // of a range are the engine's now (#373), with their own tests in

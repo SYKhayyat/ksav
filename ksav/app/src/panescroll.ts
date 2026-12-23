@@ -16,7 +16,7 @@ import * as docs from "./docs";
 import { settings, docConfig } from "./settings";
 import { currentPages, currentPageText, pageBox, takeKeptPlace } from "./preview";
 import { pixelInPage } from "./jump";
-import { bodyOnScreen } from "./compile";
+import { bodyOnScreen, exportBody, preambleOffset } from "./compile";
 import { emittedLineForSourceLine, hostMap } from "./emittedmap";
 import { lineInDocument } from "./diagview";
 import { printedPrefix, fractionAtLine, lineAtFraction, anchorFor, worthFollowing, withinBlock, interpolateAcrossLine, spotOfLine, firstInkLine, glideEase, endOfScroller } from "./scrollmap";
@@ -295,7 +295,7 @@ async function settleNow(from: panes.Leaf, to: panes.Leaf, dir: -1 | 0 | 1) {
   const anchorY = view.scrollDOM.scrollTop + mp * view.scrollDOM.clientHeight;
   const block = view.lineBlockAtHeight(anchorY);
   const line = view.state.doc.lineAt(block.from);
-  const { body, offset } = bodyOnScreen();
+  const { body, offset } = await bodyOnScreen();
   // Between two paragraphs the anchor is a blank line, and a blank line prints
   // nothing — so the engine's honest answer for it is "nowhere" and the settle
   // did nothing at all going down, while it corrected going up. Ask about the
@@ -484,11 +484,11 @@ export function syncLinkedScroll(
       const view = panestate.paneViewOf(from.id)!;
       const anchorY = top + mp * view.scrollDOM.clientHeight;
       const block = view.lineBlockAtHeight(anchorY);
-      engineLine = view.state.doc.lineAt(block.from).number + bodyOnScreen().offset;
+      engineLine = view.state.doc.lineAt(block.from).number + preambleOffset();
     } else {
       const host = panestate.paneHostOf(from.id)!;
       const frac = (top + mp * host.clientHeight) / Math.max(1, host.scrollHeight);
-      engineLine = lineAtFraction(printedMap(), frac) + 1 + bodyOnScreen().offset;
+      engineLine = lineAtFraction(printedMap(), frac) + 1 + preambleOffset();
     }
     const line = emittedLineForSourceLine(emap.sourceLines, engineLine);
     target.scrollTop = clampScroll(line * emittedLineHeight(target) - mp * target.clientHeight, target);
@@ -509,7 +509,7 @@ export function syncLinkedScroll(
     const engineLine = emap.sourceLines[line];
     if (panes.drawn(to) === "source") {
       const view = panestate.paneViewOf(to.id)!;
-      const docLine = Math.max(1, Math.min(view.state.doc.lines, engineLine - bodyOnScreen().offset));
+      const docLine = Math.max(1, Math.min(view.state.doc.lines, engineLine - preambleOffset()));
       const block = view.lineBlockAt(view.state.doc.line(docLine).from);
       target.scrollTop = clampScroll(block.top - mp * target.clientHeight, target);
     } else {
@@ -861,7 +861,7 @@ export function jumpToSourceOffset(offset: number, fromPaneId?: string): void {
   const lead = pane ? sourceLeaderOf(pane.id) : undefined;
   const view = (lead && panestate.paneViewOf(lead.id)) || runtime.view;
   if (!view) return;
-  const screen = bodyOnScreen();
+  const screen = exportBody();
   const engineLine = screen.body.slice(0, Math.max(0, Math.min(offset, screen.body.length))).split("\n").length;
   const docLine = lineInDocument(engineLine, screen.offset);
   if (docLine == null) return;
@@ -888,7 +888,7 @@ function lineTopInPreview(host: HTMLElement, line: number): number | null {
   // a blank source line prints nothing, so ask the next line that can.
   const doc = runtime.view?.state.doc;
   const asking = doc ? firstInkLine(line + 1, doc.lines, (n) => doc.line(n).text) : line + 1;
-  const want = asking + bodyOnScreen().offset;
+  const want = asking + preambleOffset();
   for (let i = 0; i < text.length; i++) {
     const hit = text[i].find((p) => p.file == null && p.line === want);
     if (!hit) continue;
@@ -978,7 +978,7 @@ export function followCaretInPreview() {
     emittedHosts.forEach((host, j) => {
       const emap = hostMap(host);
       if (!emap || !emap.sourceLines.length) return;
-      const engineLine = caretLine + bodyOnScreen().offset;
+      const engineLine = caretLine + preambleOffset();
       const line = emittedLineForSourceLine(emap.sourceLines, engineLine);
       const at = clampScroll(line * emittedLineHeight(host) - mp * host.clientHeight, host);
       const id = wrote[hosts.length + j];

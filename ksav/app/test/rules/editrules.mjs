@@ -116,6 +116,85 @@ async function main() {
     same("commandedit · fold-lists · the line of every list at that depth", lists.lines?.length, 1);
   }
 
+  // ---- brackets: which bracket closes which, and where moving out lands ----
+
+  {
+    const inline = "שלום #הדגשה[עולם\nשורה שניה שלא קשורה.\n";
+    const a = await ask("/brackets", { text: inline, op: "analyze" });
+    same(
+      "brackets · analyze · an inline unclosed group closes at the end of its own line",
+      [a.problems?.length, a.problems?.[0]?.kind, a.problems?.[0]?.cmd, a.problems?.[0]?.closer, a.healed],
+      [1, "unclosed", "הדגשה", "]", "שלום #הדגשה[עולם]\nשורה שניה שלא קשורה.\n"],
+    );
+    const balanced = await ask("/brackets", { text: "שלום #הדגשה[עולם]\n", op: "analyze" });
+    same(
+      "brackets · analyze · a balanced document has nothing to report",
+      [balanced.problems?.length, balanced.edits?.length, balanced.healed],
+      [0, 0, "שלום #הדגשה[עולם]\n"],
+    );
+    const comment = await ask("/brackets", { text: "/* פתוח ולא נסגר\nהמשך\n", op: "analyze" });
+    same(
+      "brackets · analyze · an unterminated comment is closed and gains no line",
+      [comment.problems?.[0]?.kind, comment.healed],
+      ["unterminatedComment", "/* פתוח ולא נסגר\nהמשך\n*/"],
+    );
+    const stray = await ask("/brackets", { text: "טקסט] רגיל\n", op: "analyze" });
+    same("brackets · analyze · a stray closer is deleted", [stray.problems?.[0]?.kind, stray.healed], ["stray", "טקסט רגיל\n"]);
+    const prose = await ask("/brackets", { text: "שלום (עולם\n", op: "analyze" });
+    same("brackets · analyze · a parenthesis in prose is not a delimiter", prose.problems?.length, 0);
+    const gershayim = await ask("/brackets", { text: "#טבלה(עמודות: 2, תא[רש\"י], תא[שו\"ע])\n", op: "analyze" });
+    same("brackets · analyze · a gershayim is a letter, not a quote", gershayim.problems?.length, 0);
+
+    const mixed = "#הדגשה[א #הערה(ב) ג]";
+    const inside = mixed.indexOf("ב") + 1;
+    const inner = await ask("/brackets", { text: mixed, op: "move-out", pos: inside, mode: "innermost" });
+    same("brackets · move-out · the innermost pair is the one the caret is in", inner.target, mixed.indexOf(")") + 1);
+    const outer = await ask("/brackets", { text: mixed, op: "move-out", pos: inside, mode: "outermost" });
+    same("brackets · move-out · all of them leaves the outer bracket too", outer.target, mixed.length);
+    const none = await ask("/brackets", { text: "שלום", op: "move-out", pos: 2 });
+    same("brackets · move-out · nothing around the caret means nothing to do", none.target, null);
+    const unclosed = await ask("/brackets", { text: "#הערה[אב", op: "move-out", pos: 6 });
+    same("brackets · move-out · an unclosed opener has nowhere to move to", unclosed.target, null);
+    const deep = "#א[#ב[#ג(ד)]]";
+    const at = deep.indexOf("ד") + 1;
+    const groups = await ask("/brackets", { text: deep, op: "enclosing", pos: at });
+    same("brackets · enclosing · the groups around the caret, outermost first", groups.groups?.map((g) => g.ch).join(""), "[[(");
+    same("brackets · enclosing · and ends at the group the caret is in", groups.groups?.at(-1)?.closer, ")");
+
+    // The invariant the whole diagnostic line number rests on: healing never
+    // moves a line. `runCompile` sends the healed copy to the engine and
+    // `diagview` reads the engine's line as a line in the writer's document, so
+    // no character the writer typed may change the line it is on.
+    const documents = [
+      "#הערה[פתוח\nשורה\nשורה",
+      "#רשימה[\n#פריט[א]\n#פריט[ב\n",
+      "#כותרת1[א\n\n#הדגשה[ב",
+      "טקסט ]מיותר[ ועוד",
+      "/* פתוח\nשורה\nשורה",
+      "#טבלה(עמודות: 2)[א][ב",
+      "שורה אחת ללא בעיה\n",
+      "א\nב\n/* פתוח #הערה[\nג",
+    ];
+    const lineOf = (text, at) => text.slice(0, at).split("\n").length;
+    let movedBad = null;
+    for (const doc of documents) {
+      const { healed, edits } = await ask("/brackets", { text: doc, op: "analyze" });
+      let shift = 0;
+      let cursor = 0;
+      for (const e of [...(edits ?? [])].sort((a, b) => a.from - b.from)) {
+        for (let at = cursor; at < e.from; at++) {
+          if (lineOf(doc, at) !== lineOf(healed, at + shift)) movedBad = { doc, at };
+        }
+        cursor = e.to;
+        shift += e.insert.length - (e.to - e.from);
+      }
+      for (let at = cursor; at < doc.length; at++) {
+        if (lineOf(doc, at) !== lineOf(healed, at + shift)) movedBad = { doc, at };
+      }
+    }
+    same("brackets · analyze · healing moves no line", movedBad, null);
+  }
+
   // ---- insertedit: what a command or snippet becomes at the caret ----------
 
   {

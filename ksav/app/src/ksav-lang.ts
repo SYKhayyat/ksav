@@ -12,7 +12,7 @@ import type { EditorState, EditorSelection, TransactionSpec } from "@codemirror/
 import type { Command } from "@codemirror/view";
 import { foldService, codeFolding } from "@codemirror/language";
 import { FOLD_OPEN, FOLD_CLOSE } from "./hiding";
-import { analyze } from "./brackets";
+import { bracketAnalysis } from "./edits";
 import { t } from "./i18n";
 import { narrowedTo, setLeaderCaret, setNarrow, showsAny, showsWithin, type Span } from "./narrowing";
 import { MARKUP_ESCAPES, bothSpellings, withAliases } from "./engine.gen";
@@ -1658,9 +1658,12 @@ export function foldLength(
   // The opener is the first `[` at or inside the fold. A fold on a `//{ … //}`
   // region has none, and measures as itself, which is right.
   const opener = doc.indexOf("[", range.from);
-  const unclosed = analyze(doc).problems.some(
-    (p) => p.kind === "unclosed" && p.pos === opener,
-  );
+  // The engine's `brackets analyze` is the one judgement of "unclosed" (#444),
+  // read off the shelf: a chip drawn before the answer lands says nothing about
+  // a length rather than printing one it cannot stand behind.
+  const answer = bracketAnalysis(doc);
+  if (!answer) return { length: null };
+  const unclosed = (answer.problems ?? []).some((p) => p.kind === "unclosed" && p.pos === opener);
   return { length: unclosed ? null : range.to - range.from };
 }
 

@@ -20,11 +20,17 @@ import * as runtime from "./runtime";
  * `build` receives the document text and the scan; it returns the diagnostics.
  * If the document changed while the scan was in flight, the offsets are stale
  * and the answer is nothing — the next keystroke schedules the lint again.
+ *
+ * `build` may answer a promise, because a finding can be the engine's (#444):
+ * `bracket-lint.ts` asks `brackets analyze` for the problems it underlines.
+ * The same stand-down is applied after that await as after the scan's — a
+ * diagnostic is a claim about a document, and the document can change while the
+ * question is on the wire.
  */
 type Scan = Awaited<ReturnType<typeof scanForBackend>>;
 
 export function scanLinter(
-  build: (text: string, spans: Scan) => Diagnostic[],
+  build: (text: string, spans: Scan) => Diagnostic[] | Promise<Diagnostic[]>,
   options?: Parameters<typeof linter>[1],
 ): ReturnType<typeof linter> {
   return linter(async (view) => {
@@ -32,6 +38,8 @@ export function scanLinter(
     const text = docTextOf(doc);
     const spans = await scanForBackend(runtime.backend, text);
     if (view.state.doc !== doc) return [];
-    return build(text, spans);
+    const found = await build(text, spans);
+    if (view.state.doc !== doc) return [];
+    return found;
   }, options);
 }

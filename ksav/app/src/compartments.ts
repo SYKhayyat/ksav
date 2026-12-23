@@ -37,7 +37,6 @@ import { t, tf, getLang } from "./i18n";
 import * as whitespace from "./whitespace";
 import { nikudKeymap } from "./nikud";
 import { proseMode, proseReveal, writerAtomic, writerLastLine } from "./ksav-lang";
-import { pairedDelimiters } from "./brackets";
 import * as sefarim from "./sefarim";
 import { insertionAt } from "./mode";
 import { docLang, snippetTab } from "./insertion";
@@ -301,6 +300,30 @@ export const autoCompartment = new Compartment();
 // withhold them from a writer setting an English sefer, or from anyone who wants
 // them; it is a reason for the default and for the note under the switch.
 export const pairCompartment = new Compartment();
+
+/**
+ * Which delimiters close themselves as you type, as two switches.
+ *
+ * Brackets pairing is liked and stays on. Quotes cannot be assumed: in a Hebrew
+ * document `"` is the gershayim of רש״י and שו״ע and `'` is the geresh of ר',
+ * both standing *inside* words several times a line, and pairing them turns
+ * ordinary typing into a fight. So quotes ship off — which is a default, not a
+ * refusal. A writer setting an English sefer should have them, and one switch
+ * for both would have made having them cost the brackets.
+ *
+ * This is the settings half of the subject `brackets.ts` used to hold, and it is
+ * all that is left of that module (#444): the healing rules are the engine's
+ * `brackets` service, and this is what the two switches mean.
+ */
+export function pairedDelimiters(brackets: boolean, quotes: boolean): string[] {
+  const out: string[] = [];
+  // `$` is Typst's maths delimiter and pairs exactly the way a bracket does. It
+  // is a bracket in every sense that matters here and has always been in this
+  // list; typstify's `editor/typst.go` reaches the same conclusion.
+  if (brackets) out.push("(", "[", "{", "$");
+  if (quotes) out.push('"', "'");
+  return out;
+}
 
 export function pairExtension() {
   // `closeBrackets` takes its list from language data, and Ksav's highlighter is

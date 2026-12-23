@@ -6,7 +6,7 @@
 // and silently stopped every save after it. Saving lives in `save.ts` now and
 // the two never touch. A render is a convenience; a save is the writer's work.
 
-import { analyze } from "./brackets";
+import { bracketAnalysisNow } from "./edits";
 import { countCompile, exposeCounters } from "./counters";
 import { jobStarted } from "./enginejob";
 import { isPanelOpen } from "./panels";
@@ -25,7 +25,6 @@ import * as runtime from "./runtime";
 import { type AssembledSource, type BuildResult, type CompileResult, type DocConfig, type Engine } from "./api";
 import { scanForBackend } from "./scanmemo";
 import { docTextOf, lexPassCount, scanMissCount } from "./spans";
-import type { Scan as SpanScan } from "./spans";
 
 // The work counters, registered here because this module already imports both
 // sources of the taller counts and `counters.ts` deliberately imports neither
@@ -226,7 +225,7 @@ export async function compileUnfocused(): Promise<number> {
       // stored body, which is the same answer `planFor` would get for a document
       // nobody has typed in.
       const text = entry.state ? docTextOf(entry.state.doc) : stored.body;
-      const { body } = planFor(text);
+      const { body } = await planFor(text);
       const res = await backend.compile(
         body,
         docConfigFor(stored.config),
@@ -322,8 +321,23 @@ export type RenderPlan = {
   healed: number;
 };
 
-function planFor(text: string, scanned?: SpanScan): RenderPlan {
-  const { problems, healed } = analyze(text, scanned && { delims: scanned.delims, comments: scanned.recoveryComments });
+/**
+ * What the engine says the document will compile as, planned for one text.
+ *
+ * The bracket analysis is the engine's `brackets analyze` now (#444): which
+ * delimiters are unbalanced and where the missing closer belongs is a rule the
+ * core owns, so the plan is an **ask** and the compile awaits it. A dropped or
+ * refused ask is not an answer about the document: the writer's own text is
+ * what goes out, unhealed, and `healed` is zero because no repair was made.
+ *
+ * `bracketAnalysisNow` also keeps the answer on the shelf, so a synchronous
+ * reader of the same text — the print banner, the fold chip — answers with the
+ * analysis this compile used rather than asking again.
+ */
+async function planFor(text: string): Promise<RenderPlan> {
+  const answer = await bracketAnalysisNow(text).catch(() => null);
+  const problems = answer?.problems ?? [];
+  const healed = typeof answer?.healed === "string" ? answer.healed : text;
   return { ...withPreamble(problems.length ? healed : text), healed: problems.length };
 }
 
@@ -341,10 +355,30 @@ function planFor(text: string, scanned?: SpanScan): RenderPlan {
  */
 let lastPlan: { docId: string | null; plan: RenderPlan } | null = null;
 
-/** The text the pages on screen came from, its offset, and its repair count. */
-export function bodyOnScreen(): RenderPlan {
+/**
+ * The text the pages on screen came from, its offset, and its repair count.
+ *
+ * Async because the fallback is an ask (#444): before this document's own
+ * compile has landed, the only honest answer for the current text is the one
+ * the engine gives when asked. The landed plan — the answer every click, jump
+ * and reveal is about — is still answered from `lastPlan` without a round trip.
+ */
+export async function bodyOnScreen(): Promise<RenderPlan> {
   if (lastPlan && lastPlan.docId === (runtime.currentDoc?.id ?? null)) return lastPlan.plan;
   return planFor(runtime.docText());
+}
+
+/**
+ * The body an export is built from: the writer's text with the preamble in
+ * front, unhealed.
+ *
+ * An export deliberately does not go through the speculative heal — an
+ * unbalanced document must fail a build rather than quietly write a repair —
+ * which is why the emitted view and the jump from an emitted line read this
+ * rather than `bodyOnScreen`.
+ */
+export function exportBody(): { body: string; offset: number } {
+  return withPreamble(runtime.docText());
 }
 
 export async function runCompile() {
@@ -389,12 +423,12 @@ export async function runCompile() {
     // The Rust scan is the asynchronous half of the lexer seam. Keep the local
     // scanner as a compatibility fallback for an older server or a temporarily
     // unavailable worker; a missing optimisation must not blank the preview.
-    const scanned = await scanForBackend(backend, userDoc, abort.signal);
+    await scanForBackend(backend, userDoc, abort.signal);
     if (mine !== generation || (runtime.currentDoc?.id ?? null) !== forDoc || runtime.docText() !== userDoc) return;
-    plan = planFor(userDoc, scanned);
+    plan = await planFor(userDoc);
   } catch {
     if (abort.signal.aborted || mine !== generation || (runtime.currentDoc?.id ?? null) !== forDoc || runtime.docText() !== userDoc) return;
-    plan = planFor(userDoc);
+    plan = await planFor(userDoc);
   }
   const { body, offset, healed: healedCount } = plan;
   try {

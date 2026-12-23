@@ -1168,10 +1168,25 @@ export interface ValidityAnswer {
   spec_refusals: { key: string; asked: string; used: string }[];
 }
 
+/** One unbalanced delimiter the engine's `brackets analyze` reports. */
+export interface BracketProblem {
+  kind: "unclosed" | "stray" | "unterminatedComment";
+  /** Offset of the delimiter (or of the unterminated comment's opener). */
+  pos: number;
+  /** Which delimiter, for `unclosed` and `stray`. */
+  ch?: string;
+  /** What would close it, for `unclosed`. */
+  closer?: string;
+  /** The `#command` the opener belongs to, for a lint message. */
+  cmd?: string | null;
+  /** Where a missing closer belongs, for `unclosed`. */
+  healAt?: number;
+}
+
 export interface BracketsAnswer {
   groups?: { opener: number; ch: string; closer: string }[];
   target?: number | null;
-  problems?: unknown[];
+  problems?: BracketProblem[];
   edits?: { from: number; to: number; insert: string }[];
   healed?: string;
 }

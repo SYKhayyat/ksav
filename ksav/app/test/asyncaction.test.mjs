@@ -170,7 +170,14 @@ const INVENTORY = {
   // noise pretending to be safety. `startFind` and `renumberAll` were on this
   // list and were briefly wrapped; the typechecker said `number` and `boolean`
   // are not `Promise<unknown>`, which is the honest answer.
-  "src/bracket-lint.ts:healAll": "returns the number of fixes applied; no promise",
+  // The repairs are the engine's `brackets analyze` answer now (#444), so
+  // `healAll` answers a promise and the two callers that fire it without waiting
+  // — the lint's own "fix all" action and `healBrackets` — rely on its guard:
+  // `analysis()` catches a dropped ask and answers "nothing to repair", so the
+  // promise cannot reject. `healOne` is the same guard on the one-click repair.
+  "src/bracket-lint.ts:healAll": "guarded; a dropped ask repairs nothing and the promise cannot reject",
+  "src/bracket-lint.ts:healOne": "guarded; the same ask as healAll, and a dropped ask dispatches nothing",
+  "src/actionsurface.ts:healAll": "guarded; healAll cannot reject, and the `then` only writes the status line",
   "src/apparatus-lint.ts:renderAllNotes": "returns the number of dumps added; no promise",
   "src/numbering-lint.ts:renumberAll": "returns the number of fields renumbered; no promise",
   "src/appheader.ts:undoHere": "a synchronous command that returns a boolean; no promise",

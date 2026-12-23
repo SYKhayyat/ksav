@@ -32,6 +32,7 @@
 
 import type {
   Backend,
+  BracketsAnswer,
   CommandEditAnswer,
   InsertEditAnswer,
   ListEditAnswer,
@@ -47,6 +48,7 @@ const NOTHING = {
   commandEdit: {} as CommandEditAnswer,
   noteFlow: { note: null, edit: null } as NoteFlowAnswer,
   insertEdit: {} as InsertEditAnswer,
+  brackets: { problems: [], edits: [] } as BracketsAnswer,
 };
 
 // ---------------------------------------------------------------- the asks
@@ -77,6 +79,51 @@ export async function insertEdit(text: string, op: string, args: Args = {}): Pro
   const b = backend();
   if (!b || typeof b.insertEdit !== "function") return NOTHING.insertEdit;
   return b.insertEdit(text, op, args);
+}
+
+/**
+ * Which brackets enclose a caret, where moving out of them lands, and what is
+ * unbalanced.
+ *
+ * `analyze` is the one ask with a fixed shape (`problems`, `edits`, `healed`),
+ * because the compile path and the linter both read it; `enclosing` and
+ * `move-out` are one question each with one `pos`.
+ */
+export async function brackets(
+  text: string,
+  op: "enclosing" | "move-out" | "analyze",
+  pos?: number,
+  mode?: "innermost" | "outermost",
+): Promise<BracketsAnswer> {
+  const b = backend();
+  if (!b || typeof b.brackets !== "function") return NOTHING.brackets;
+  return b.brackets(text, op, pos, mode);
+}
+
+/**
+ * The engine's bracket analysis of `text`, for a reader that cannot await.
+ *
+ * `null` until the answer lands: an ask is made and the reader answers
+ * conservatively ("nothing is wrong that I know of") for that frame. The lens
+ * fold chip and the inline repair are the callers; the compile path and the
+ * linter await the ask itself rather than reading this.
+ */
+export function bracketAnalysis(text: string): BracketsAnswer | null {
+  return remembered<BracketsAnswer>("brackets:analyze", text, () => brackets(text, "analyze"));
+}
+
+/**
+ * The same analysis, awaited — for a reader that can wait.
+ *
+ * The compile is the caller, and keeping the answer on the shelf is the point:
+ * the synchronous readers (the print banner, the fold chip) then answer from the
+ * very answer the compile used, instead of asking a second time or guessing.
+ */
+export async function bracketAnalysisNow(text: string): Promise<BracketsAnswer> {
+  const b = backend();
+  const answer = await brackets(text, "analyze");
+  if (b) remember(b, "brackets:analyze", text, answer);
+  return answer;
 }
 
 // ---------------------------------------------------------------- the shelf
@@ -143,4 +190,11 @@ export function remembered<T>(
     },
   );
   return null;
+}
+
+/** Put an answer that has already landed on the shelf, for the synchronous readers. */
+function remember<T>(b: Backend, key: string, text: string, answer: T): void {
+  const shelf = shelfOf(b);
+  shelf.set(key, { text, answer, pending: false });
+  trim(shelf);
 }

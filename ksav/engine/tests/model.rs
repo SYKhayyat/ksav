@@ -2173,3 +2173,46 @@ fn a_documents_own_command_is_a_definition_and_its_calls_are_typed() {
         assert!(!all.contains("Own(\"שלי\")"), "{all}");
     }
 }
+
+/// Notes on notes several levels deep, through a tier, an undeclared channel
+/// and a stream, with niqqud and mixed direction in the prose: the model keeps
+/// every level in order, writes the same body back, and Typst lays out the same
+/// pages from what was written.
+#[test]
+fn deep_notes_on_notes_with_tiers_and_streams_round_trip_on_typst() {
+    let body = "פְּתִיחָה#הערה[ראשונה#הערה_ב[שנייה#הערה_ג[שלישית\
+        #הערה_על_הערה[רביעית#הערה(ערוץ: \"ערוץ_עמוק\")[חמישית]]]]] \
+        English (Rashi 12a) -- סוף. #הערת_מקור[מקור ראשי#הערה_ב[פנימי במקורות]]\n";
+    let flow = reads_back("deep notes on notes", body);
+    assert_eq!(
+        Census::of(&flow).raw_nodes(),
+        0,
+        "a note that should be typed came back as raw Typst"
+    );
+    let pages = same_pages(
+        "deep notes on notes",
+        body,
+        &DocConfig::default(),
+        &Assets::default(),
+    );
+    assert!(pages >= 1, "no page was laid out");
+    let doc = ksav_engine::probe::layout(body, &DocConfig::default())
+        .unwrap_or_else(|d| panic!("compile failed: {d:?}"));
+    let runs = ksav_engine::probe::text_runs(&doc);
+    let printed: String = runs.iter().map(|r| r.text.as_str()).collect();
+    for want in [
+        "פְּתִיחָה",
+        "ראשונה",
+        "שנייה",
+        "שלישית",
+        "רביעית",
+        "חמישית",
+        "מקור ראשי",
+        "פנימי במקורות",
+        "English",
+        "12a",
+        "סוף",
+    ] {
+        assert!(printed.contains(want), "{want:?} did not print: {printed}");
+    }
+}

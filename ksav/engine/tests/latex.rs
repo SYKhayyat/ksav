@@ -1733,3 +1733,84 @@ fn a_channel_declared_inside_a_parallel_side_is_honoured() {
     assert!(ctx.contains("\\ksavendnote{B}{B0}{הערת מקור}"), "{ctx}");
     assert!(ctx.contains("\\ksavendnotes{B0}"), "{ctx}");
 }
+
+/// Five notes on notes in the one default series: every level's mark stays
+/// where the writer put it and every text follows the outermost note, in
+/// order, and the document builds.
+#[test]
+fn five_deep_notes_in_one_series_hoist_in_order_and_build() {
+    let source = "א#הערה[אב#הערה[בן#הערה[גד#הערה[הוי#הערה[זן]]]]] ת.\n";
+    let tex = written(source);
+    let body = body_of(&tex);
+    let want = "\\footnoteA{אב\\footnoteAmark{}}\
+        \\footnoteAtext{בן\\footnoteAmark{}}\
+        \\footnoteAtext{גד\\footnoteAmark{}}\
+        \\footnoteAtext{הוי\\footnoteAmark{}}\
+        \\footnoteAtext{זן}";
+    assert!(body.contains(want), "{body}");
+    assert!(!tex.contains("\\ksavrefused"), "{tex}");
+    builds(
+        "five_deep_notes_in_one_series_hoist_in_order_and_build",
+        source,
+        &DocConfig::default(),
+    );
+}
+
+/// Deep notes each in its own series, with niqqud and mixed direction in the
+/// prose and notes; the bidi marks editors leave are dropped, LaTeX's
+/// ligatures are broken, and lualatex sets the lot.
+#[test]
+fn deep_notes_in_each_series_with_niqqud_and_mixed_direction_build() {
+    let source = "\u{200f}#ערוץ(\"ביאור\", מקור: \"הערה\")\n\n\
+        בְּרֵאשִׁית#הערה[א#הערה(ערוץ: \"ביאור\")[ב#הערה_ג[ג#הערה_ד[ד#הערה_ה[ה]]]]] \
+        (Rashi 12a) -- ת.\n";
+    let tex = written(source);
+    assert!(
+        tex.contains("\\usepackage[series={A,B,C,D,E}]{ksav}"),
+        "{tex}"
+    );
+    assert!(!tex.contains('\u{200f}'), "{tex}");
+    let body = body_of(&tex);
+    for want in [
+        "\\footnoteA{א\\footnoteBmark{}}",
+        "\\footnoteBtext{ב\\footnoteCmark{}}",
+        "\\footnoteCtext{ג\\footnoteDmark{}}",
+        "\\footnoteDtext{ד\\footnoteEmark{}}",
+        "\\footnoteEtext{ה}",
+        "בְּרֵאשִׁית",
+        "(Rashi 12a)",
+        "-{}-",
+    ] {
+        assert!(body.contains(want), "{want:?} missing from:\n{body}");
+    }
+    builds(
+        "deep_notes_in_each_series_with_niqqud_and_mixed_direction_build",
+        source,
+        &DocConfig::default(),
+    );
+}
+
+/// A deep note on a note written inside a heading: the heading carries only
+/// the mark and every text follows the heading, in order, before the body.
+#[test]
+fn a_deep_note_on_a_note_in_a_heading_keeps_every_text_after_it() {
+    let source = "#כותרת1[ראש#הערה[אב#הערה_ב[בן#הערה_ג[גד]]]]\n\nגוף.\n";
+    let tex = written(source);
+    let body = body_of(&tex);
+    let want = "\\footnoteAtext{אב\\footnoteBmark{}}\
+        \\footnoteBtext{בן\\footnoteCmark{}}\
+        \\footnoteCtext{גד}";
+    assert!(body.contains(want), "{body}");
+    let note = body.find("\\footnoteAtext{אב").expect(&body);
+    let prose = body.find("גוף.").expect(&body);
+    assert!(
+        note < prose,
+        "the heading's note texts must precede the body:\n{body}"
+    );
+    assert!(!tex.contains("\\ksavrefused"), "{tex}");
+    builds(
+        "a_deep_note_on_a_note_in_a_heading_keeps_every_text_after_it",
+        source,
+        &DocConfig::default(),
+    );
+}

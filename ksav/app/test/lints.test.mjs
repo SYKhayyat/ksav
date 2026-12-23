@@ -70,12 +70,12 @@ export async function run() {
       const edits = stubEdits({
         brackets: () => ({
           problems: [
-            { kind: "unclosed", pos: 8, ch: "[", closer: "]", healAt: 14 },
-            { kind: "unclosed", pos: 18, ch: "[", closer: "]", healAt: 27 },
+            { kind: "unclosed", pos: 6, ch: "[", closer: "]", healAt: 10 },
+            { kind: "unclosed", pos: 18, ch: "[", closer: "]", healAt: 24 },
           ],
           edits: [
-            { from: 14, to: 14, insert: "]" },
-            { from: 27, to: 27, insert: "]" },
+            { from: 10, to: 10, insert: "]" },
+            { from: 24, to: 24, insert: "]" },
           ],
           healed: "…",
         }),
@@ -238,15 +238,19 @@ export async function run() {
       const v = fakeView(doc, 0);
       const edits = stubEdits({
         brackets: () => ({
-          problems: [{ kind: "unclosed", pos: 8, ch: "[", closer: "]", healAt: 14 }],
-          edits: [{ from: 14, to: 14, insert: "]" }],
+          problems: [{ kind: "unclosed", pos: 8, ch: "[", closer: "]", healAt: 13 }],
+          edits: [{ from: 13, to: 13, insert: "]" }],
           healed: "א#מדור_א[פתוח]\n",
         }),
       });
       try {
         await healAll(v);
         renderAllNotes(v);
-        check("after both repairs the brackets balance", v.text(), "א#מדור_א[פתוח]\n");
+        check(
+          "after both repairs the brackets balance",
+          v.text(),
+          "א#מדור_א[פתוח]\n\n#הערות_מדורגות()\n",
+        );
         check("and the notes render", unrendered(v.text()), []);
         notOk("and the writer's word is still there", !v.text().includes("פתוח"));
       } finally {

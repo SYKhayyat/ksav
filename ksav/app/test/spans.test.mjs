@@ -243,6 +243,9 @@ export async function run() {
       ["#hlevel(level: 8)[Deep]", 8],
       ["#כותרת[רגילה]", 1],
       ["#כותרת(רמה: 7)[עמוקה]", 7],
+      ["#כותרת(רמה: 10)[עשירית]", 10],
+      ["#כותרת(רמה: 12)[שתים עשרה]", 12],
+      ["#כותרת(רמה: 30)[שלשים]", 30],
     ]) {
       const n = spans.scan(doc).nodes[0];
       check(`${doc} is a heading`, n.role, "heading");

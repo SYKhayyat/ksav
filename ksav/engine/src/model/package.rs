@@ -545,6 +545,55 @@ pub fn channel_placements(flow: &Flow) -> HashMap<String, Option<Placement>> {
     out
 }
 
+/// The deepest heading level a flow contains, at least 1. A package writer
+/// defines a heading style for every level up to this one, so a document
+/// nested deeper than Word's or ODF's stock six keeps every level (#484).
+pub(crate) fn max_heading_level(flow: &Flow) -> u32 {
+    let mut max = 1;
+    for block in &flow.blocks {
+        match &block.kind {
+            BlockKind::Heading(h) => max = max.max(h.level.max(1)),
+            BlockKind::Paragraph(inlines) => max = max.max(max_inline_heading(inlines)),
+            BlockKind::List(list) => {
+                for entry in &list.items {
+                    if let ListEntry::Item(item) = entry {
+                        max = max.max(max_heading_level(item));
+                    }
+                }
+            }
+            BlockKind::Table(table) => {
+                for row in &table.rows {
+                    for cell in row {
+                        max = max.max(max_heading_level(&cell.body));
+                    }
+                }
+            }
+            BlockKind::Parallel(p) => {
+                if let Some(left) = &p.left {
+                    max = max.max(max_heading_level(left));
+                }
+                if let Some(right) = &p.right {
+                    max = max.max(max_heading_level(right));
+                }
+            }
+            _ => {}
+        }
+    }
+    max
+}
+
+fn max_inline_heading(inlines: &[Inline]) -> u32 {
+    let mut max = 1;
+    for inline in inlines {
+        match inline {
+            Inline::Marked(m) => max = max.max(max_inline_heading(&m.body)),
+            Inline::Note(n) => max = max.max(max_heading_level(&n.body)),
+            _ => {}
+        }
+    }
+    max
+}
+
 fn walk_channels(flow: &Flow, out: &mut HashMap<String, Option<Placement>>) {
     for block in &flow.blocks {
         match &block.kind {

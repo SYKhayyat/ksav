@@ -100,9 +100,6 @@ const DEFAULT_CHANNEL: &str = "הערה";
 /// The channel name a commentary's own notes are given when the writer names none.
 const DEFAULT_PLAN_CHANNEL: &str = "פירוש";
 
-/// Nine, matching what the page can show (`spans.ts::MAX_LEVEL`).
-const MAX_LEVEL: u32 = 9;
-
 /// Levels 1–6 are written `#כותרתN`; deeper ones generically.
 const MAX_NAMED_LEVEL: u32 = 6;
 
@@ -1492,7 +1489,7 @@ pub struct TransferOptions {
     /// headings.
     pub scope_from: Option<usize>,
     pub scope_to: Option<usize>,
-    /// Added to each copied heading's level, clamped to 1..=MAX_LEVEL.
+    /// Added to each copied heading's level; a level below 1 becomes 1.
     pub shift: i64,
     /// The level whose headings open a commentary unit; default the shallowest.
     pub level: Option<u32>,
@@ -1530,12 +1527,12 @@ pub struct TransferResult {
 }
 
 fn clamp_level(level: i64) -> u32 {
-    level.clamp(1, MAX_LEVEL as i64) as u32
+    level.max(1) as u32
 }
 
 /// The heading call for a level, in the language the commentary is written in.
 fn heading_call(level: u32, title_markup: &str, lang: &str) -> String {
-    let lvl = level.clamp(1, MAX_LEVEL);
+    let lvl = level.max(1);
     if lvl <= MAX_NAMED_LEVEL {
         let prefix = if lang == "en" { "h" } else { "כותרת" };
         format!("#{prefix}{lvl}[{title_markup}]")
@@ -3311,6 +3308,39 @@ mod tests {
         assert_eq!(
             plan.declarations[0],
             "#channel(\"פירוש\", placement: \"document\")"
+        );
+    }
+
+    #[test]
+    fn a_transferred_heading_past_nine_keeps_its_level() {
+        // A base heading at level 12, shifted one deeper, is written as level
+        // 13 rather than clamped to nine (#484).
+        let base = doc(&["#כותרת(רמה: 12)[עמוק]", "#עוגן(\"א\")", "טקסט."]);
+        let commentary = doc(&["#עוגן(\"א\")", "תוכן."]);
+        let transferred = transfer_headings(
+            &commentary,
+            &base,
+            &TransferOptions {
+                shift: 1,
+                ..Default::default()
+            },
+        );
+        assert_eq!(transferred.inserted.len(), 1, "{}", transferred.text);
+        assert_eq!(transferred.inserted[0].level, 13);
+        assert!(
+            transferred.text.contains("#כותרת(רמה: 13)[עמוק]"),
+            "{}",
+            transferred.text
+        );
+        // And an unshifted level 30 is still 30.
+        let base30 = doc(&["#כותרת(רמה: 30)[עמוק מאוד]", "#עוגן(\"ב\")", "טקסט."]);
+        let commentary30 = doc(&["#עוגן(\"ב\")", "תוכן."]);
+        let deep = transfer_headings(&commentary30, &base30, &TransferOptions::default());
+        assert_eq!(deep.inserted[0].level, 30);
+        assert!(
+            deep.text.contains("#כותרת(רמה: 30)[עמוק מאוד]"),
+            "{}",
+            deep.text
         );
     }
 

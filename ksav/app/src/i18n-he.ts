@@ -864,7 +864,7 @@ export const HE: Dict = {
   editStyleLede: "השינויים חלים מיד, על כל מקום שבו הסגנון הזה מופיע.",
   noStyleToEdit: "טקסט רגיל — אין כאן סגנון לערוך. עיצוב הטקסט של המסמך נמצא בהגדרות העמוד.",
   noParagraphHere: "אין כאן פסקה להחיל עליה סגנון.",
-  headingLevelRange: "רמת כותרת היא מספר בין 1 ל־{0}.",
+  headingLevelRange: "רמת כותרת היא מספר שלם, 1 ומעלה.",
   // images & fonts
   insertImage: "הוספת תמונה…",
   images: "תמונות",

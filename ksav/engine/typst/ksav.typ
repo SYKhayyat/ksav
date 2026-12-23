@@ -7175,13 +7175,10 @@
 
 /// How many levels the ramps carry, which is how many doors there are below.
 ///
-/// Nine, matching `MAX_LEVEL` in the editor and what `#כותרת(רמה: 9)` already
-/// wrote. Six was the count of *named* commands (`#כותרת1`…`#כותרת6`) and it had
-/// leaked into the styling: levels 7, 8 and 9 were real everywhere — the
-/// outline, the numbering, `#תוכן`, the indent ramp below — and had no door of
-/// their own, so `_cfg_pick` handed them level 6's values and the panel offered
-/// six rows. The shipped ramps are still six entries long and `_hd_set` grows
-/// them by repeating the last, so nothing on any existing page moves.
+/// Nine, the number of named `הגדרות_כותרת1..9` doors and the width of the
+/// shipped ramps. It is not a ceiling on nesting: a heading of any level is a
+/// real heading, and `_hd_set` grows the tuple to whatever level it is asked
+/// for, so a deeper level is defined rather than clamped to the ninth.
 #let _hd_levels = 9
 
 /// Set one level's own look — the door each heading level gets.
@@ -7204,10 +7201,11 @@
   _cfg_validate("הגדרות_כותרת" + str(level), named, _hd_defaults)
   _hd_cfg.update(c => {
   let d = c
+  let width = calc.max(_hd_levels, level)
   for (k, v) in named {
     let cur = d.at(k, default: _hd_defaults.at(k, default: none))
-    let arr = if type(cur) == array { cur } else { (cur,) * _hd_levels }
-    while arr.len() < _hd_levels { arr.push(arr.last()) }
+    let arr = if type(cur) == array { cur } else { (cur,) * width }
+    while arr.len() < width { arr.push(arr.last()) }
     arr.at(level - 1) = v
     d.insert(k, arr)
   }
@@ -8414,7 +8412,7 @@
     _hd_own.update((:))
   }
 }
-#let כותרת(body, רמה: 1, ..opts) = _hd_styled(רמה, body, opts.named())
+#let כותרת(body, רמה: 1, ..opts) = _hd_styled(calc.max(רמה, 1), body, opts.named())
 #let כותרת1(body, ..opts) = _hd_styled(1, body, opts.named())
 #let כותרת2(body, ..opts) = _hd_styled(2, body, opts.named())
 #let כותרת3(body, ..opts) = _hd_styled(3, body, opts.named())

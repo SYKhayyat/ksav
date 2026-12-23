@@ -857,7 +857,7 @@ export const EN: Dict = {
   editStyleLede: "Changes apply at once, everywhere this style is used.",
   noStyleToEdit: "Body text — no style here to edit. The document's own text settings are in page setup.",
   noParagraphHere: "No paragraph here to apply a style to.",
-  headingLevelRange: "A heading level is a number from 1 to {0}.",
+  headingLevelRange: "A heading level is a whole number, 1 or deeper.",
   // images & fonts
   insertImage: "Insert image\u2026",
   images: "Images",

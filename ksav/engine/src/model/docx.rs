@@ -256,7 +256,7 @@ impl Exporter<'_> {
     }
 
     fn write_heading(&mut self, h: &Heading) {
-        let level = h.level.clamp(1, 6);
+        let level = h.level.max(1);
         let style = format!("Heading{level}");
         let align = align_option(&h.options);
         self.paragraph(
@@ -265,7 +265,7 @@ impl Exporter<'_> {
             None,
             align,
             ParaExtra {
-                outline: Some(level - 1),
+                outline: (level <= 9).then_some(level - 1),
                 ..ParaExtra::default()
             },
         );
@@ -277,6 +277,7 @@ impl Exporter<'_> {
                 let Some(call) = single_call(inlines) else {
                     return;
                 };
+                let level = level.max(1);
                 let style = format!("Heading{level}");
                 let align = if centered { Some("center") } else { None };
                 self.paragraph_call(
@@ -285,7 +286,7 @@ impl Exporter<'_> {
                     list,
                     align,
                     ParaExtra {
-                        outline: Some(level - 1),
+                        outline: (level <= 9).then_some(level - 1),
                         ..ParaExtra::default()
                     },
                 );
@@ -1472,7 +1473,7 @@ impl Exporter<'_> {
             body,
             self.sect_pr()
         );
-        let styles = styles_xml(self.cfg);
+        let styles = styles_xml(self.cfg, super::package::max_heading_level(&self.doc.body));
         let settings = settings_xml(self.cfg);
         let numbering = self.numbering_xml();
         let footnotes = self.footnotes_xml();
@@ -1785,7 +1786,7 @@ fn header_footer_xml(header: bool, text: Option<&str>, rtl: bool, align: &str) -
     out
 }
 
-fn styles_xml(cfg: &DocConfig) -> String {
+fn styles_xml(cfg: &DocConfig, max_heading: u32) -> String {
     let font = escape_attr(&cfg.font);
     let size = (cfg.size_pt.max(1.0) * 2.0).round() as i64;
     let lang = lang_tag(crate::effective_lang(cfg));
@@ -1801,15 +1802,21 @@ fn styles_xml(cfg: &DocConfig) -> String {
     out.push_str(
         "<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/><w:qFormat/></w:style>",
     );
-    for (level, scale) in [1.75f64, 1.5, 1.25, 1.1, 1.0, 0.95].into_iter().enumerate() {
-        let level = level + 1;
+    let ramp = [1.75f64, 1.5, 1.25, 1.1, 1.0, 0.95];
+    for level in 1..=max_heading.max(6) {
+        let scale = ramp.get((level - 1) as usize).copied().unwrap_or(0.95);
         let half = (cfg.size_pt.max(1.0) * scale * 2.0).round() as i64;
+        let outline = if level <= 9 {
+            format!("<w:outlineLvl w:val=\"{}\"/>", level - 1)
+        } else {
+            String::new()
+        };
+        let slant = if level > 6 { "<w:i/><w:iCs/>" } else { "" };
         out.push_str(&format!(
             "<w:style w:type=\"paragraph\" w:styleId=\"Heading{level}\"><w:name w:val=\"heading {level}\"/>\
              <w:basedOn w:val=\"Normal\"/><w:next w:val=\"Normal\"/><w:uiPriority w:val=\"9\"/><w:qFormat/>\
-             <w:pPr><w:keepNext/><w:outlineLvl w:val=\"{}\"/></w:pPr>\
-             <w:rPr><w:b/><w:bCs/><w:sz w:val=\"{half}\"/><w:szCs w:val=\"{half}\"/></w:rPr></w:style>",
-            level - 1
+             <w:pPr><w:keepNext/>{outline}</w:pPr>\
+             <w:rPr><w:b/><w:bCs/>{slant}<w:sz w:val=\"{half}\"/><w:szCs w:val=\"{half}\"/></w:rPr></w:style>"
         ));
     }
     out.push_str(
@@ -2583,5 +2590,28 @@ mod tests {
             document.contains("<w:body><w:p/><w:sectPr>"),
             "an empty document opens with no paragraph at all: {document}"
         );
+    }
+
+    /// A heading deeper than the six stock styles keeps its level: a style of
+    /// its own is defined and the paragraph names it (#484).
+    #[test]
+    fn headings_past_six_keep_their_depth_in_docx() {
+        let (_, files) = package(
+            "#כותרת(רמה: 10)[עשירית]\n\n#כותרת(רמה: 30)[שלשים]\n\nגוף.\n",
+            &DocConfig::default(),
+            &Assets::default(),
+        );
+        let document = text_of(&files, "word/document.xml");
+        assert!(
+            document.contains("<w:pStyle w:val=\"Heading10\"/>"),
+            "{document}"
+        );
+        assert!(
+            document.contains("<w:pStyle w:val=\"Heading30\"/>"),
+            "{document}"
+        );
+        let styles = text_of(&files, "word/styles.xml");
+        assert!(styles.contains("w:styleId=\"Heading10\""), "{styles}");
+        assert!(styles.contains("w:styleId=\"Heading30\""), "{styles}");
     }
 }

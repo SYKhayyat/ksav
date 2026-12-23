@@ -211,14 +211,14 @@ export function paragraphStyleControl(): HTMLElement {
   fillParagraphStyles(sel);
   sel.addEventListener("change", () => applyParagraphStyle(sel.value));
 
-  // 1 to `MAX_LEVEL`, and no zero: "not a heading" is a different answer and it
-  // is the dropdown's, where it can be named. A blank box means *this paragraph
-  // is not one*, which is also what it shows when the caret is in body text.
+  // Any level from 1 down, with no ceiling: the dropdown lists the first nine
+  // as a menu, and the box beside it reaches any deeper level the document
+  // needs. A blank box means *this paragraph is not one*, which is also what it
+  // shows when the caret is in body text.
   const level = el("input", {
     type: "number",
     class: "heading-number",
     min: 1,
-    max: heads.MAX_LEVEL,
     step: 1,
     id: "heading-level-number",
     title: t("headingLevel"),
@@ -226,8 +226,8 @@ export function paragraphStyleControl(): HTMLElement {
   });
   level.addEventListener("change", () => {
     const want = parseInt(level.value, 10);
-    if (!Number.isFinite(want) || want < 1 || want > heads.MAX_LEVEL) {
-      runtime.setStatus(tf("headingLevelRange", String(heads.MAX_LEVEL)), "warn");
+    if (!Number.isFinite(want) || want < 1) {
+      runtime.setStatus(t("headingLevelRange"), "warn");
       chromeWiring().refreshContextBar();
       return;
     }

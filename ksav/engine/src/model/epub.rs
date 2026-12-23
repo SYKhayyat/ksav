@@ -256,11 +256,10 @@ impl Exporter<'_> {
                 let Some(call) = single_call(inlines) else {
                     return;
                 };
-                let level = level.clamp(1, 6);
-                let class = if centered { " class=\"centered\"" } else { "" };
-                self.out.push_str(&format!("<h{level}{class}>"));
+                let level = level.max(1);
+                self.out.push_str(&heading_open(level, centered));
                 self.write_call_content(call);
-                self.out.push_str(&format!("</h{level}>"));
+                self.out.push_str(&heading_close(level));
             }
             ParaShape::Align(align) => {
                 let Some(call) = single_call(inlines) else {
@@ -290,16 +289,11 @@ impl Exporter<'_> {
     }
 
     fn write_heading(&mut self, h: &Heading) {
-        let level = h.level.clamp(1, 6);
-        let align = package::align_option(&h.options);
-        let class = if align == Some("center") {
-            " class=\"centered\""
-        } else {
-            ""
-        };
-        self.out.push_str(&format!("<h{level}{class}>"));
+        let level = h.level.max(1);
+        let centered = package::align_option(&h.options) == Some("center");
+        self.out.push_str(&heading_open(level, centered));
         self.write_inlines(&h.body);
-        self.out.push_str(&format!("</h{level}>"));
+        self.out.push_str(&heading_close(level));
     }
 }
 
@@ -934,7 +928,7 @@ impl Exporter<'_> {
             "html, body {{ direction: {dir}; }}\n\
              body {{ font-family: \"{font}\", serif; font-size: {size}pt; text-align: {align}; line-height: {line}; margin: 0 4%; white-space: pre-wrap; }}\n\
              p {{ margin: 0 0 0.4em; text-indent: {indent}em; }}\n\
-             h1, h2, h3, h4, h5, h6 {{ font-weight: bold; margin: 0.8em 0 0.3em; text-indent: 0; }}\n\
+             h1, h2, h3, h4, h5, h6, div[role=\"heading\"] {{ font-weight: bold; margin: 0.8em 0 0.3em; text-indent: 0; }}\n\
              .centered {{ text-align: center; }}\n\
              table {{ border-collapse: collapse; width: 100%; }}\n\
              th, td {{ border: 1px solid #000; padding: 0.2em 0.4em; }}\n\
@@ -952,6 +946,30 @@ impl Exporter<'_> {
                 0.0
             },
         )
+    }
+}
+
+/// HTML stops at `h6`, so a deeper heading is a role=heading element whose
+/// `aria-level` and class keep the real depth rather than flattening to six.
+fn heading_open(level: u32, centered: bool) -> String {
+    if level <= 6 {
+        let class = if centered { " class=\"centered\"" } else { "" };
+        format!("<h{level}{class}>")
+    } else {
+        let class = if centered {
+            "h{level} centered"
+        } else {
+            "h{level}"
+        };
+        format!("<div class=\"{class}\" role=\"heading\" aria-level=\"{level}\">")
+    }
+}
+
+fn heading_close(level: u32) -> String {
+    if level <= 6 {
+        format!("</h{level}>")
+    } else {
+        "</div>".to_string()
     }
 }
 
@@ -1435,5 +1453,27 @@ mod tests {
             opf.contains("<spine>"),
             "an English book keeps the default direction: {opf}"
         );
+    }
+
+    /// HTML headings stop at h6, so a deeper heading is a `role=heading` element
+    /// with its real aria-level and class instead of being clamped to h6 (#484).
+    #[test]
+    fn headings_past_six_keep_their_depth_in_epub() {
+        let (_, files) = package(
+            "#כותרת(רמה: 10)[עשירית]\n\n#כותרת(רמה: 30)[שלשים]\n\nגוף.\n",
+            &DocConfig::default(),
+            &Assets::default(),
+        );
+        let chapter = text_of(&files, "OEBPS/text/chapter1.xhtml");
+        assert!(
+            chapter.contains("<div class=\"h10\" role=\"heading\" aria-level=\"10\">"),
+            "{chapter}"
+        );
+        assert!(
+            chapter.contains("<div class=\"h30\" role=\"heading\" aria-level=\"30\">"),
+            "{chapter}"
+        );
+        let css = text_of(&files, "OEBPS/style.css");
+        assert!(css.contains("div[role=\"heading\"]"), "{css}");
     }
 }

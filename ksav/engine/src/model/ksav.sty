@@ -879,7 +879,12 @@
 \tl_new:N \g__ksav_hd_once_tl
 \int_step_inline:nn {6} { \tl_new:c {g__ksav_hd_#1_tl} }
 \NewDocumentCommand\ksavheading{mm}
-  { \@bsphack \tl_gset:cn {g__ksav_hd_#1_tl} {#2} \@esphack }
+  {
+    \@bsphack
+    \tl_if_exist:cF {g__ksav_hd_#1_tl} { \tl_new:c {g__ksav_hd_#1_tl} }
+    \tl_gset:cn {g__ksav_hd_#1_tl} {#2}
+    \@esphack
+  }
 \NewDocumentCommand\ksavheadingwith{m+m}
   { \tl_gset:Nn \g__ksav_hd_once_tl {#1} #2 \tl_gclear:N \g__ksav_hd_once_tl }
 \clist_const:Nn \c__ksav_hd_clist
@@ -1019,6 +1024,21 @@
       }
     \bool_gset_false:N \g__ksav_hd_bool
     \__ksav_afterheading:
+  }
+% The level itself for a heading deeper than the six named commands (#484).
+% Its look is passed by \ksavheadingwith, so nothing is clamped to the sixth.
+\NewDocumentCommand\ksavdeepheading{m+m}
+  {
+    \par
+    \__ksav_hd_load:n {#1}
+    \__ksav_hd_space:VVV
+      \g__ksav_hd_size_tl \g__ksav_hd_above_tl \g__ksav_hd_below_tl
+    \group_begin:
+      \__ksav_hd_style:
+      \noindent {#2}
+      \par
+    \group_end:
+    \@afterheading
   }
 % LaTeX's own commands stop at the fifth level; the ramp has a sixth (#472).
 \newcommand\subsubparagraph

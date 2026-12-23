@@ -182,11 +182,11 @@ impl Exporter<'_> {
                 let Some(call) = single_call(inlines) else {
                     return;
                 };
-                let style = heading_style(level.clamp(1, 6), centered);
+                let level = level.max(1);
+                let style = heading_style(level, centered);
                 self.last_space = false;
                 self.out.push_str(&format!(
-                    "<text:h text:style-name=\"{style}\" text:outline-level=\"{}\">",
-                    level.clamp(1, 6)
+                    "<text:h text:style-name=\"{style}\" text:outline-level=\"{level}\">"
                 ));
                 self.write_call_content(call);
                 self.out.push_str("</text:h>");
@@ -224,7 +224,7 @@ impl Exporter<'_> {
     }
 
     fn write_heading(&mut self, h: &Heading, centered: bool) {
-        let level = h.level.clamp(1, 6);
+        let level = h.level.max(1);
         // `#כותרת1(יישור: …)` asks for a heading on another side of the page.
         let style = match align_option(&h.options) {
             Some(align) => self.heading_align_style(level, align),
@@ -886,6 +886,7 @@ impl Exporter<'_> {
 
     fn styles_xml(&self) -> String {
         let cfg = self.cfg;
+        let max_heading = package::max_heading_level(&self.doc.body);
         let rtl = self.rtl_doc();
         let align = self.default_align();
         let mode = if rtl { "rl-tb" } else { "lr-tb" };
@@ -921,13 +922,19 @@ impl Exporter<'_> {
             line = line,
             after = cfg.para_spacing_em.max(0.0) * cfg.size_pt * 2.54 / 72.0,
         ));
-        for (level, scale) in [1.75f64, 1.5, 1.25, 1.1, 1.0, 0.95].into_iter().enumerate() {
-            let level = level + 1;
+        let ramp = [1.75f64, 1.5, 1.25, 1.1, 1.0, 0.95];
+        for level in 1..=max_heading.max(6) {
+            let scale = ramp.get((level - 1) as usize).copied().unwrap_or(0.95);
             let size = (cfg.size_pt.max(1.0) * scale).round();
+            let slant = if level > 6 {
+                " fo:font-style=\"italic\" style:font-style-complex=\"italic\""
+            } else {
+                ""
+            };
             out.push_str(&format!(
                 "<style:style style:name=\"Heading_20_{level}\" style:family=\"paragraph\" style:parent-style-name=\"Text_20_body\">\
                  <style:paragraph-properties fo:margin-top=\"0.3cm\" fo:margin-bottom=\"0.2cm\" fo:keep-with-next=\"always\"/>\
-                 <style:text-properties fo:font-size=\"{size}pt\" style:font-size-complex=\"{size}pt\" fo:font-weight=\"bold\" style:font-weight-complex=\"bold\"/>\
+                 <style:text-properties fo:font-size=\"{size}pt\" style:font-size-complex=\"{size}pt\" fo:font-weight=\"bold\" style:font-weight-complex=\"bold\"{slant}/>\
                  </style:style>"
             ));
         }
@@ -1577,5 +1584,28 @@ mod tests {
             content.contains("א <text:s text:c=\"1\"/>ב"),
             "the two spaces across the inline boundary collapsed into one: {content}"
         );
+    }
+
+    /// A heading deeper than six keeps its level in ODT: its style is defined
+    /// and `text:outline-level` is the real depth (#484).
+    #[test]
+    fn headings_past_six_keep_their_depth_in_odt() {
+        let (_, files) = package(
+            "#כותרת(רמה: 12)[שתים עשרה]\n\n#כותרת(רמה: 30)[שלשים]\n\nגוף.\n",
+            &DocConfig::default(),
+            &Assets::default(),
+        );
+        let content = text_of(&files, "content.xml");
+        assert!(
+            content.contains("text:style-name=\"Heading_20_12\" text:outline-level=\"12\""),
+            "{content}"
+        );
+        assert!(
+            content.contains("text:style-name=\"Heading_20_30\" text:outline-level=\"30\""),
+            "{content}"
+        );
+        let styles = text_of(&files, "styles.xml");
+        assert!(styles.contains("style:name=\"Heading_20_12\""), "{styles}");
+        assert!(styles.contains("style:name=\"Heading_20_30\""), "{styles}");
     }
 }

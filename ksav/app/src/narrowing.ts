@@ -150,25 +150,41 @@ export function sameNarrow(a: NarrowTo | null, b: NarrowTo | null): boolean {
  * decorations must be given in; a deferred note's body is at the end of the
  * file and is shown there.
  *
+/**
+ * The cache key for a list: its scope, and the note the list is anchored on.
+ *
+ * Two boxes can hold the same scope — `{ depth: 1, under: "caret" }` on every
+ * level past the first — while their leaders stand in different notes. Keyed
+ * by the scope alone those boxes shared one slot in `LISTS`, so each read
+ * overwrote the other's list and both were made whole again on every turn
+ * (#484). The anchoring note is part of what the list is, so it is part of the
+ * key — and no box can be answered with another box's list.
+ */
+function listKey(scope: Scope, caretNote: NoteSpan | null): string {
+  const base = JSON.stringify(scope);
+  if (scope.under !== "caret") return base;
+  const anchor = caretNote ? `${caretNote.from}:${caretNote.bodyFrom}:${caretNote.bodyTo}` : "away";
+  return `${base}|${anchor}`;
+}
+
+/**
  * Made once for a version of the document and a scope, and after an edit made
  * from the list before it (`listAfter`) wherever that list can be trusted.
  */
 export function notesSpan(doc: string, scope: Scope, caret: number | null = null): Span {
-  const key = JSON.stringify(scope);
-  const held = LISTS.get(key);
-  // Asked many times of one version, by a box that hands over the same string
-  // each time: answered before the index of notes is asked for at all, since
-  // the index may be holding another box's copy of the same text and would
-  // compare the two to find that out. And the index's generation is part of
-  // "the same": the engine's answer landing for a text that was pending is a
-  // new list for the same text (#443).
   const generation = indexGeneration();
-  const same = held !== undefined && held.doc === doc && held.index === generation;
-  const all = same ? held.all : notesIn(doc);
   // `under: "caret"` is anchored on the innermost note whose body holds the
   // leader's caret; the memo is keyed on that note, not on the caret, so a
   // caret moving inside one note costs nothing.
+  const all = notesIn(doc);
   const caretNote = scope.under === "caret" ? innermostAt(all, caret) : null;
+  const key = listKey(scope, caretNote);
+  const held = LISTS.get(key);
+  // Asked many times of one version, by a box that hands over the same string
+  // each time: answered before the list is made again. And the index's
+  // generation is part of "the same": the engine's answer landing for a text
+  // that was pending is a new list for the same text (#443).
+  const same = held !== undefined && held.doc === doc && held.index === generation;
   if (same && held.caretNote === caretNote) return held.span;
   const now = scan(doc);
   const made = (held && !same ? listAfter(doc, held, scope, now, all) : null) ?? wholeList(doc, scope, all, caretNote);

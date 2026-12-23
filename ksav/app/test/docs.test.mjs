@@ -78,6 +78,41 @@ export async function run() {
     check("…and the layout that was written", JSON.stringify(again.layout), JSON.stringify(layout));
   }
 
+  // ---------------------------------------------- two windows on one document
+  //
+  // Two browser windows keep their own in-memory copies and their own timers.
+  // The save used to write the whole record over whatever the other window had
+  // put there, with no error at all. A revision token on the record makes the
+  // second save refuse instead, leaving the other window's text intact.
+  {
+    await resetStorage();
+    const doc = await docs.createDoc("משותף", "הטקסט שלי");
+    const mine = await store.get(store.DOCS, doc.id);
+    await store.put(store.DOCS, doc.id, {
+      ...mine,
+      body: "הטקסט שלהם",
+      rev: (mine.rev ?? 0) + 1,
+      writer: "another-window",
+    });
+    let conflict = null;
+    try {
+      await docs.putDoc({ ...doc, body: "הטקסט שלי שוב" });
+    } catch (e) {
+      conflict = e;
+    }
+    ok("a save whose document another window changed is refused", conflict !== null);
+    check(
+      "…with a named conflict error",
+      conflict && conflict.name,
+      "StorageConflictError",
+    );
+    check(
+      "…and the other window's text is still in the store",
+      (await store.get(store.DOCS, doc.id)).body,
+      "הטקסט שלהם",
+    );
+  }
+
   // ------------------------------------------------------------ the blocker
   //
   // A save that cannot be completed must *reject*. The whole failure was that

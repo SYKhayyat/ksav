@@ -33,6 +33,29 @@ import { ASSETS, DOCS, HISTORY, StorageFullError } from "./store";
 
 export { StorageFullError };
 
+/**
+ * Raised when the stored record moved since this window last read or wrote it.
+ *
+ * Two browser windows on one library keep their own in-memory copies and their
+ * own save timers. Without a token on the record, the later save wrote the whole
+ * record over the earlier one and the writer's work in the other window was
+ * gone with no error at all. The save path refuses the write instead; the
+ * failure banner names it, and the text stays in the editor and in the rescue.
+ */
+export class StorageConflictError extends Error {
+  constructor() {
+    super("the document was changed in another window");
+    this.name = "StorageConflictError";
+  }
+}
+
+/**
+ * Which window a record was last written by, and which revision this window has
+ * seen. Module-level because every write to `docs` goes through this file.
+ */
+const WRITER = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const seenRev = new Map<string, number>();
+
 export interface DocAsset {
   /** The name the document refers to, e.g. "logo.png". */
   name: string;
@@ -103,6 +126,16 @@ export interface KsavDoc {
    * build leaves this unset; its IndexedDB record is the document.
    */
   fileBacked?: boolean;
+  /**
+   * Internal tokens for cross-window conflict detection.
+   *
+   * They live in the IndexedDB record and nowhere else — `serializeDoc` picks
+   * its own fields, so a `.ksav` file never carries them. `rev` is bumped by
+   * every write to the record; `writer` says which window wrote it, so two
+   * writes from the same window do not conflict with each other.
+   */
+  rev?: number;
+  writer?: string;
 }
 
 /**
@@ -260,9 +293,13 @@ export function autoInterval(on: boolean | undefined, minutes: number | undefine
  * setup on the open document, and the save that follows writes the file.
  */
 export async function rememberConfig(id: string, config: PageSetup): Promise<void> {
-  await store.update<KsavDoc>(DOCS, id, (doc) =>
-    doc.fileBacked ? undefined : { ...doc, config, updated: Date.now() },
-  );
+  let nextRev = 0;
+  await store.update<KsavDoc>(DOCS, id, (doc) => {
+    if (doc.fileBacked) return undefined;
+    nextRev = (doc.rev ?? 0) + 1;
+    return { ...doc, config, updated: Date.now(), rev: nextRev, writer: WRITER };
+  });
+  if (nextRev) seenRev.set(id, nextRev);
 }
 
 /** Keep the window this document was saved with (see `KsavDoc.layout`). */
@@ -271,7 +308,12 @@ export async function rememberLayout(id: string, layout: unknown): Promise<void>
   // layout save racing a document save could put the previous body back. One
   // transaction for the read and the write settles both: IndexedDB serialises
   // readwrite transactions on the store, so neither can read under the other.
-  await store.update<KsavDoc>(DOCS, id, (doc) => ({ ...doc, layout }));
+  let nextRev = 0;
+  await store.update<KsavDoc>(DOCS, id, (doc) => {
+    nextRev = (doc.rev ?? 0) + 1;
+    return { ...doc, layout, rev: nextRev, writer: WRITER };
+  });
+  if (nextRev) seenRev.set(id, nextRev);
 }
 
 export function newId(): string {
@@ -364,6 +406,7 @@ function upsert(entry: LibraryEntry) {
 export async function getDoc(id: string): Promise<KsavDoc | null> {
   const d = await store.get<KsavDoc>(DOCS, id);
   if (!d) return null;
+  seenRev.set(id, d.rev ?? 0);
   // The file is the store: the record is metadata, and the text, assets and
   // page setup come from the file itself. A file that cannot be read is an
   // error rather than an empty document — handing back `body: ""` here would
@@ -527,7 +570,20 @@ export async function putDoc(doc: KsavDoc): Promise<void> {
   // The stored record carries hashes, not megabytes. See `fileAssets`.
   const thin = await fileAssets(saved.assets);
   try {
-    await store.put(DOCS, saved.id, { ...saved, assets: thin });
+    const expected = seenRev.get(saved.id) ?? 0;
+    let nextRev = 0;
+    // Read and write in one transaction, the same rule every write here follows:
+    // a record that another window wrote since this one last read it is a
+    // conflict, not something to overwrite. The `writer` check keeps two writes
+    // from this same window (a setup change beside a save) from colliding with
+    // each other — they are one window, and the store serialises them anyway.
+    await store.updateMany<KsavDoc>(DOCS, saved.id, (cur) => {
+      const curRev = cur?.rev ?? 0;
+      if (cur && cur.writer !== WRITER && curRev !== expected) throw new StorageConflictError();
+      nextRev = curRev + 1;
+      return [[saved.id, { ...saved, assets: thin, rev: nextRev, writer: WRITER }]];
+    });
+    seenRev.set(saved.id, nextRev);
   } finally {
     // The record now names the blobs, so the sweep needs no protecting from
     // this window any more — whether the record was written or the write failed
@@ -666,15 +722,20 @@ export async function setFileName(id: string, fileName: string | undefined): Pro
 export async function appendToBody(id: string, entry: string): Promise<boolean> {
   let appended = false;
   const now = Date.now();
+  let nextRev = 0;
   await store.update<KsavDoc>(DOCS, id, (doc) => {
     if (doc.fileBacked) return undefined;
     appended = true;
+    nextRev = (doc.rev ?? 0) + 1;
     return {
       ...doc,
       body: doc.body.replace(/\s*$/u, "") + "\n" + entry + "\n",
       updated: now,
+      rev: nextRev,
+      writer: WRITER,
     };
   });
+  if (nextRev) seenRev.set(id, nextRev);
   if (appended) {
     const i = index.findIndex((e) => e.id === id);
     if (i >= 0) {

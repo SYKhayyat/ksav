@@ -68,6 +68,13 @@ const CODED: Record<string, { he: (d: { he: string }) => string; en: (d: { en: s
     he: (d) => `${d.he} נדחה על ידי הצד השני`,
     en: (d) => `${d.en} was refused by the other side`,
   },
+  // Another window wrote this document after this one read it. The save is
+  // refused rather than silently replacing the other window's text.
+  StorageConflictError: {
+    he: () => "המסמך שונה בחלון אחר — העותק הזה לא נשמר; העתיקו אותו או טענו אותו מחדש",
+    en: () =>
+      "the document changed in another window — this copy was not saved; copy it out or reload the document",
+  },
 };
 
 /** What Rust put in front of the colon, if it is a name this file knows. */

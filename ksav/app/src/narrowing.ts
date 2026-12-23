@@ -116,6 +116,17 @@ export interface Piece {
   label: string;
   /** Where the note's marker is: what a linked box scrolls to, and from. */
   marker: number;
+  /**
+   * One past the note's marker call — where a caret can stand beside its chip.
+   *
+   * For an inline note that is also one past its body (`NoteSpan.to`); a
+   * deferred note's marker is in the prose while its body is at the end of the
+   * file, so the two differ. The notes box's click-to-go and the highlight it
+   * puts on the body's chip both need the marker's own end, not the body's.
+   */
+  markerTo: number;
+  /** A deferred note's definition call, when the prose lives elsewhere. */
+  def?: { from: number; to: number };
 }
 
 /**
@@ -257,7 +268,17 @@ function wholeList(doc: string, scope: Scope, all: readonly NoteSpan[], caretNot
 }
 
 function pieceOf(n: NoteSpan, ordinal: number | undefined): Piece {
-  return { from: n.bodyFrom, to: n.bodyTo, marker: n.from, label: `${n.series} ${ordinal ?? ""}`.trim() };
+  const piece: Piece = {
+    from: n.bodyFrom,
+    to: n.bodyTo,
+    marker: n.from,
+    markerTo: n.to,
+    label: `${n.series} ${ordinal ?? ""}`.trim(),
+  };
+  if (n.deferred && n.deferred.defFrom >= 0 && n.deferred.defTo >= n.deferred.defFrom) {
+    piece.def = { from: n.deferred.defFrom, to: n.deferred.defTo };
+  }
+  return piece;
 }
 
 function spanOfPieces(pieces: Piece[]): Span {
@@ -331,8 +352,14 @@ function listAfter(doc: string, held: Held, scope: Scope, now: Scan, all: readon
   // A marker stands where its body does, unless the note is deferred: then it
   // may be on the other side of the stretch, and moves or stays on its own.
   const moved = (p: Piece, by: number): Piece => {
-    const marker = p.marker >= oldTail ? p.marker + delta : p.marker;
-    return by === 0 && marker === p.marker ? p : { from: p.from + by, to: p.to + by, marker, label: p.label };
+    const shift = (at: number) => (at >= oldTail ? at + delta : at);
+    const marker = shift(p.marker);
+    const markerTo = shift(p.markerTo);
+    const def = p.def && { from: shift(p.def.from), to: shift(p.def.to) };
+    const sameDef = (!def && !p.def) || (!!def && !!p.def && def.from === p.def.from && def.to === p.def.to);
+    return by === 0 && marker === p.marker && markerTo === p.markerTo && sameDef
+      ? p
+      : { from: p.from + by, to: p.to + by, marker, markerTo, label: p.label, ...(def ? { def } : {}) };
   };
   const pieces = held.far && delta !== 0 ? was.slice(0, a).map((p) => moved(p, 0)) : was.slice(0, a);
   for (const p of fresh) pieces.push(p);
@@ -966,17 +993,34 @@ export function notePieceNear(span: Span | null, pos: number | null, doc: Editor
   if (inside) return inside;
   // A click on a chip puts the caret on whichever side of it was nearer: either
   // side is that chip's note, and the side before it must not mean the note
-  // before. The whole command, `#הערה[` to `]`, counts.
-  const onChip = span.pieces.find((p) => p.from >= p.marker && p.from - p.marker < 200 && pos >= p.marker && pos <= p.to + 1);
+  // before. The whole marker call counts (through the closing bracket of an
+  // inline note), and a deferred note's definition chip counts as well.
+  const onChip = span.pieces.find(
+    (p) =>
+      (pos >= p.marker && pos <= p.markerTo) ||
+      (!!p.def && pos >= p.def.from && pos <= p.def.to),
+  );
   if (onChip) return onChip;
   const line = doc.lineAt(pos);
   let before: Piece | null = null;
   let after: Piece | null = null;
+  let beforeAt = -Infinity;
+  let afterAt = Infinity;
   for (const p of span.pieces) {
-    if (p.marker < line.from || p.marker > line.to) continue;
-    if (p.marker <= pos) {
-      if (!before || p.marker > before.marker) before = p;
-    } else if (!after || p.marker < after.marker) after = p;
+    // Either end of the note can stand on the caret's line: the marker in the
+    // prose, or a deferred note's definition call at the end of the file.
+    for (const at of p.def ? [p.marker, p.def.from] : [p.marker]) {
+      if (at < line.from || at > line.to) continue;
+      if (at <= pos) {
+        if (at > beforeAt) {
+          before = p;
+          beforeAt = at;
+        }
+      } else if (at < afterAt) {
+        after = p;
+        afterAt = at;
+      }
+    }
   }
   return before ?? after;
 }

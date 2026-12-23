@@ -15,7 +15,7 @@
 import { check, ok, notOk } from "./harness.mjs";
 import { EditorState } from "@codemirror/state";
 import { FootnoteWidget, proseMode, wholeDrawCount, withoutTyping } from "../.tmp-test/ksav-lang.mjs";
-import { narrowedTo, narrowing, reaches, setNarrow } from "../.tmp-test/narrowing.mjs";
+import { narrowedTo, narrowing, notePieceNear, reaches, setNarrow } from "../.tmp-test/narrowing.mjs";
 import { carryIndex, noteIndexLanded } from "../.tmp-test/notes.mjs";
 import { installScanEdit } from "./fakescan.mjs";
 import { deferred, inline, install } from "./noterows.mjs";
@@ -253,6 +253,21 @@ export async function run() {
     const next = notes.update({ changes: { from: at, insert: "x" } }).state;
     check("typing in a note the box shows draws nothing whole", wholeDrawCount() - whole, 0);
     ok("…and the note is still the one piece, one letter longer", narrowedTo(next).pieces?.[0]?.to === wasTo + 1);
+  }
+
+  // ---- a deferred note's marker and definition both mean the note
+  {
+    const doc = 'פתיחה #הערה_בשם("d1") סוף.\n\n#גוף_הערה("d1")[שורה ראשונה\nשורה שנייה]';
+    const markerAt = doc.indexOf('#הערה_בשם("d1")');
+    const markerEnd = markerAt + '#הערה_בשם("d1")'.length;
+    const defAt = doc.indexOf("#גוף_הערה");
+    install(doc, [deferred(doc, "#הערה_בשם", { name: "d1", def: '#גוף_הערה("d1")[שורה ראשונה\nשורה שנייה]', body: "שורה ראשונה\nשורה שנייה" })]);
+    const st = stateOf(doc, ALL);
+    const piece = narrowedTo(st).pieces[0];
+    check("a deferred piece knows where its marker ends, not just where it starts", [piece.marker, piece.markerTo], [markerAt, markerEnd]);
+    check("and where its definition call stands", piece.def, { from: defAt, to: doc.length });
+    check("a caret beside the marker names the note", notePieceNear(narrowedTo(st), markerEnd, st.doc)?.markerTo, markerEnd);
+    check("a caret beside the definition names it too", notePieceNear(narrowedTo(st), doc.length - 1, st.doc)?.markerTo, markerEnd);
   }
 
   // ---- an undo asked for in a notes box is not typing in the body's box

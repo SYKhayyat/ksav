@@ -866,6 +866,186 @@ try {
       await close();
     }
   }
+
+  // ---- several notes on one line, in both boxes
+  {
+    const doc = "פתיחה #הערה[ראשונה] #הערה[שנייה] #הערה[שלישית] אמצע #הערה[רביעית] סוף.";
+    const win = await openDerived(app, "several.ksav", doc, "ראשונה");
+    const { page, errors, close } = win;
+    try {
+      const panes = await page.evaluate(PANES);
+      const body = panes.find((p) => !p.notes);
+      const notes = panes.filter((p) => p.notes);
+      const notesText = notes.map((p) => p.inner).join("\n");
+      const words = ["ראשונה", "שנייה", "שלישית", "רביעית"];
+      record("several per line: every note is whole in the notes box", words.every((w) => notesText.includes(w)), notesText.slice(0, 180));
+      record("several per line: no box shows markup", notes.every((n) => !n.text.includes("#")), notesText.slice(0, 180));
+      record(
+        "several per line: the body box holds only four markers and none of the words",
+        !!body && body.fn >= 4 && words.every((w) => !body.text.includes(w) && !body.inner.includes(w)),
+        `${body?.fn} marker(s); ${body?.text.slice(0, 180)}`,
+      );
+      record("several per line: nothing threw", errors.length === 0, errors.slice(0, 3).join(" | "));
+    } finally {
+      await close();
+    }
+  }
+
+  // ---- a long note of many lines, in both boxes
+  {
+    const lines = Array.from({ length: 24 }, (_, i) => `שורה ${i + 1} של הערה ארוכה מאוד עם מלים רבות`);
+    const doc = `פתיחה #הערה[${lines.join("\n")}] סוף.`;
+    const win = await openDerived(app, "longnote.ksav", doc, "שורה 1 של");
+    const { page, errors, close } = win;
+    try {
+      const panes = await page.evaluate(PANES);
+      const body = panes.find((p) => !p.notes);
+      const notes = panes.filter((p) => p.notes);
+      const notesText = notes.map((p) => p.inner).join("\n");
+      record(
+        "long multi-line: every line of the note is in the notes box",
+        lines.every((line) => notesText.includes(line)) && !notesText.includes("#הערה"),
+        `${notesText.length} chars; ${lines.filter((line) => !notesText.includes(line)).slice(0, 2).join(" | ")}`,
+      );
+      record(
+        "long multi-line: none of it is in the body box",
+        !!body && body.fn >= 1 && lines.every((line) => !body.text.includes(line) && !body.inner.includes(line)),
+        `${body?.fn} marker(s); ${body?.text.slice(0, 140)}`,
+      );
+      record("long multi-line: nothing threw", errors.length === 0, errors.slice(0, 3).join(" | "));
+    } finally {
+      await close();
+    }
+  }
+
+  // ---- notes in a heading, a list and a table, all in one document
+  {
+    const doc =
+      "#כותרת1[פרק #הערה[הערת כותרת]]\n" +
+      "טקסט #הערה[הערת גוף] סוף.\n" +
+      "#רשימה(\n  פריט[א #הערה[הערת רשימה] ב],\n)\n" +
+      "#טבלה(\n  עמודות: 2,\n  תא[ג #הערה[הערת טבלה] ד],\n  תא[ה],\n)\n";
+    const win = await openDerived(app, "places.ksav", doc, "הערת כותרת");
+    const { page, errors, close } = win;
+    try {
+      const panes = await page.evaluate(PANES);
+      const body = panes.find((p) => !p.notes);
+      const notes = panes.filter((p) => p.notes);
+      const notesText = notes.map((p) => p.inner).join("\n");
+      const words = ["הערת כותרת", "הערת גוף", "הערת רשימה", "הערת טבלה"];
+      record("places: notes in a heading, a list and a table are whole in the notes box", words.every((w) => notesText.includes(w)), notesText.slice(0, 180));
+      record("places: the notes box shows no markup", notes.every((n) => !n.text.includes("#")), notesText.slice(0, 180));
+      record(
+        "places: the body box holds markers only, none of the note words",
+        !!body && body.fn >= 4 && words.every((w) => !body.text.includes(w) && !body.inner.includes(w)),
+        `${body?.fn} marker(s); ${body?.text.slice(0, 180)}`,
+      );
+      record("places: nothing threw", errors.length === 0, errors.slice(0, 3).join(" | "));
+    } finally {
+      await close();
+    }
+  }
+
+  // ---- closing the notes box leaves the body with its markers and no note text
+  {
+    const doc = "פתיחה #הערה[ראשונה\nשנייה] סוף.";
+    const win = await openDerived(app, "closed.ksav", doc, "ראשונה");
+    const { page, errors, close } = win;
+    try {
+      const before = await page.evaluate(PANES);
+      const boxId = before.find((p) => p.notes)?.id;
+      if (boxId) await page.click(`[data-pane="${boxId}"] .pane-close`);
+      await page.waitForFunction(() => document.querySelectorAll("[data-pane]").length === 1, null, { timeout: 5000 }).catch(() => {});
+      const panes = await page.evaluate(PANES);
+      const body = panes.find((p) => !p.notes);
+      record("closed: the notes box is gone", panes.length === 1 && panes.every((p) => !p.notes), panes.map((p) => p.id).join(", "));
+      record(
+        "closed: the body box still holds only the marker and none of the note text",
+        !!body && body.fn >= 1 && body.text.includes("פתיחה") && body.text.includes("סוף") && !body.text.includes("ראשונה") && !body.text.includes("שנייה"),
+        body?.text.slice(0, 160),
+      );
+      record("closed: nothing threw", errors.length === 0, errors.slice(0, 3).join(" | "));
+    } finally {
+      await close();
+    }
+  }
+
+  // ---- resizing the window keeps the notes box whole and the body free of note text
+  {
+    const doc = "פתיחה #הערה[שורה ראשונה\nשורה שנייה] סוף.";
+    const win = await openDerived(app, "resized.ksav", doc, "שורה ראשונה");
+    const { page, errors, close } = win;
+    try {
+      await page.setViewportSize({ width: 900, height: 650 });
+      await page.waitForTimeout(500);
+      const panes = await page.evaluate(PANES);
+      const body = panes.find((p) => !p.notes);
+      const notes = panes.filter((p) => p.notes);
+      const notesText = notes.map((p) => p.inner).join("\n");
+      record(
+        "resized: the notes box still shows the note whole",
+        notes.length > 0 && notesText.includes("שורה ראשונה") && notesText.includes("שורה שנייה") && !notesText.includes("#הערה"),
+        notesText.slice(0, 160),
+      );
+      record(
+        "resized: the body box still shows only the marker",
+        !!body && body.fn >= 1 && !body.text.includes("שורה ראשונה") && !body.text.includes("שורה שנייה"),
+        body?.text.slice(0, 160),
+      );
+      record("resized: nothing threw", errors.length === 0, errors.slice(0, 3).join(" | "));
+    } finally {
+      await close();
+    }
+  }
+
+  // ---- a click on a deferred note in the notes box goes to its marker, not its body
+  {
+    const doc = 'פתיחה #הערה_בשם("d1") סוף.\n\n#גוף_הערה("d1")[שורה ראשונה\nשורה שנייה]';
+    const win = await openDerived(app, "deferredclick.ksav", doc, "שורה ראשונה");
+    const { page, errors, close } = win;
+    try {
+      const coords = await page.evaluate(() => {
+        const box = [...document.querySelectorAll("[data-pane]")].find(
+          (p) => !!p.querySelector(".notes-box-head") || !!p.querySelector(".cm-notes-list"),
+        );
+        const w = document.createTreeWalker(box.querySelector(".cm-content"), NodeFilter.SHOW_TEXT);
+        for (let n; (n = w.nextNode()); ) {
+          const i = n.data.indexOf("שורה ראשונה");
+          if (i < 0) continue;
+          const r = document.createRange();
+          r.setStart(n, i + 1);
+          r.setEnd(n, i + 2);
+          const b = r.getBoundingClientRect();
+          return { x: b.left + b.width / 2, y: b.top + b.height / 2 };
+        }
+        return null;
+      });
+      if (coords) await page.mouse.click(coords.x, coords.y);
+      await page.waitForTimeout(400);
+      const after = await page.evaluate(() => {
+        const body = [...document.querySelectorAll("[data-pane]")].find(
+          (p) => !p.querySelector(".notes-box-head") && !p.querySelector(".cm-notes-list"),
+        );
+        const v = body?.querySelector(".cm-content")?.cmView?.rootView?.view;
+        return {
+          head: v?.state.selection.main.head ?? -1,
+          doc: v?.state.doc.toString() ?? "",
+          lit: [...document.querySelectorAll('[data-pane] .note-chip-lit')].map((c) => c.textContent).join(""),
+        };
+      });
+      const markerEnd = after.doc.indexOf('#הערה_בשם("d1")') + '#הערה_בשם("d1")'.length;
+      record(
+        "deferred click: the body caret is just past the marker in the prose",
+        after.head === markerEnd,
+        `${after.head} vs ${markerEnd}`,
+      );
+      record("deferred click: the chip is lit", after.lit.length > 0, after.lit);
+      record("deferred click: nothing threw", errors.length === 0, errors.slice(0, 3).join(" | "));
+    } finally {
+      await close();
+    }
+  }
+
 } finally {
   await app.close();
 }

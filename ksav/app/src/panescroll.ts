@@ -454,8 +454,20 @@ export function syncLinkedScroll(
   if (listTo && !listFrom) {
     const view = panestate.paneViewOf(to.id)!;
     const pos = leaderPos(from, top, matchFraction(dir), view.state.doc);
-    const found = listTo.pieces!.findIndex((p) => p.marker >= pos);
-    const i = found < 0 ? listTo.pieces!.length - 1 : found;
+    // A deferred note's marker is in the prose while its body is at the end of
+    // the file, so the pieces' markers are not in the order the pieces are.
+    // Take the first note marked at or after the leader's point by marker
+    // position, and the last marker in the file when none is after it.
+    const pieces = listTo.pieces!;
+    let i = -1;
+    for (let k = 0; k < pieces.length; k++) {
+      const m = pieces[k].marker;
+      if (m >= pos && (i < 0 || m < pieces[i].marker)) i = k;
+    }
+    if (i < 0) {
+      i = 0;
+      for (let k = 1; k < pieces.length; k++) if (pieces[k].marker > pieces[i].marker) i = k;
+    }
     target.scrollTop = clampScroll(pieceTop(view, listTo, i) - matchFraction(dir) * target.clientHeight, target);
     return;
   }
@@ -721,9 +733,11 @@ function goToNoteInLeader(list: EditorView): void {
   if (!piece || !leader) return;
   queueMicrotask(() => {
     const doc = leader.state.doc;
-    // The `]` that closes the body, and the caret just past it: beside the chip,
-    // never inside it.
-    const end = Math.min(doc.length, piece.to + 1);
+    // One past the marker's call, and the caret just there: beside the chip,
+    // never inside it. For an inline note this is one past its body too; a
+    // deferred note's body lives at the end of the file, and its marker is the
+    // chip in the body, so the caret goes to the marker and not to the body.
+    const end = Math.min(doc.length, piece.markerTo);
     const from = Math.min(piece.marker, end);
     leader.dispatch({
       selection: { anchor: end },

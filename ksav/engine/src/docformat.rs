@@ -23,6 +23,17 @@ use crate::noteindex::Rules;
 use crate::scan::{scan_bytes, Facts};
 use crate::services::Reply;
 
+/// The command a document wrote, in the Hebrew name the tables below use.
+///
+/// Read through the prelude's own alias table (`model::vocab`) rather than a
+/// second hand-written list: every English spelling the prelude defines —
+/// `#vspace`, `#pbreak`, `#deflist`, `#verse`, `#xref`, `#mono` and the rest —
+/// used to miss the tables in this file and fall into the generic container
+/// branch, which wrote their arguments into the text as prose.
+fn canonical_name(name: &str) -> &str {
+    crate::model::vocab::spelled(name).map_or(name, |s| s.hebrew)
+}
+
 // ---------------------------------------------------------------- names
 
 /// The mark classes' meanings, as `interchange.ts::EMPHASIS` states them.
@@ -30,13 +41,14 @@ use crate::services::Reply;
 /// Underline, superscript, subscript and small caps were missing from this table,
 /// so `#קו_תחתון[…]` and the other three fell through to the generic container
 /// branch and exported as bare words — the writer's emphasis silently gone in
-/// every plain-text format. Their English spellings (`#uline`, `#sup`, `#sub_`,
-/// `#scaps`) are not in `canonical_name`'s table, so they are named here too.
+/// every plain-text format. The English spellings (`#uline`, `#sup`, `#sub_`,
+/// `#scaps`) come through the prelude alias table; `strong` and `emph`, which
+/// are Typst's own names for the same two marks, are named here as well.
 fn emphasis_of(name: &str) -> Option<&'static str> {
-    let canon = crate::docnodes::canonical_name(name);
+    let canon = canonical_name(name);
     Some(match canon {
-        "הדגשה" | "דיבור_המתחיל" | "אות" => "bold",
-        "נטוי" | "פסוק" | "גמרא" => "italic",
+        "הדגשה" | "דיבור_המתחיל" | "אות" | "strong" => "bold",
+        "נטוי" | "פסוק" | "גמרא" | "emph" => "italic",
         "קו_חוצה" => "strike",
         "קוד" => "code",
         "סימון" => "mark",
@@ -50,7 +62,7 @@ fn emphasis_of(name: &str) -> Option<&'static str> {
 
 /// The pair constructs, whose two bodies mean different things (#200).
 fn pair_of(name: &str) -> Option<&'static str> {
-    match crate::docnodes::canonical_name(name) {
+    match canonical_name(name) {
         "הגדרה" => Some("definition"),
         "פסוק" => Some("verse"),
         _ => None,
@@ -59,7 +71,7 @@ fn pair_of(name: &str) -> Option<&'static str> {
 
 /// The layout atoms, in the vocabulary the dialects write.
 fn atom_of(name: &str) -> Option<&'static str> {
-    Some(match crate::docnodes::canonical_name(name) {
+    Some(match canonical_name(name) {
         "חסר" => "gap",
         "קו_מפריד" => "rule",
         "מרווח" => "vspace",
@@ -74,7 +86,7 @@ fn atom_of(name: &str) -> Option<&'static str> {
 /// A document's own title, which every dialect writes as a heading but Org has
 /// a spelling of its own for.
 fn title_level(name: &str) -> Option<u32> {
-    match crate::docnodes::canonical_name(name) {
+    match canonical_name(name) {
         "שער" => Some(1),
         "תת_שער" => Some(2),
         _ => None,
@@ -101,7 +113,7 @@ const DROPPED: &[&str] = &[
 ];
 
 fn is_dropped(name: &str) -> bool {
-    let canon = crate::docnodes::canonical_name(name);
+    let canon = canonical_name(name);
     if DROPPED.contains(&canon) {
         return true;
     }
@@ -150,7 +162,7 @@ fn is_dropped(name: &str) -> bool {
 }
 
 fn list_kind_of(name: &str) -> Option<&'static str> {
-    Some(match crate::docnodes::canonical_name(name) {
+    Some(match canonical_name(name) {
         "רשימה" => "bullet",
         "ממוספרת" | "ממוספרת_עברית" => "number",
         _ => return None,
@@ -836,7 +848,7 @@ impl<'a> Walk<'a> {
             let node = self.ns[ni].clone();
             let mut end = node.to;
             let has_body = !node.bodies.is_empty();
-            let canon = crate::docnodes::canonical_name(&node.name);
+            let canon = canonical_name(&node.name);
             if is_dropped(&node.name) {
                 // drop the whole call
             } else if atom_of(&node.name).is_some() && !has_body {
@@ -924,7 +936,7 @@ impl<'a> Walk<'a> {
                     out.push_str(&self.dialect.list_item(item_index, kind, &text));
                 }
             } else if self.notes_in_doc.contains(&node.name) && canon != "פריט" {
-                if !matches!(node.name.as_str(), "הערה" | "fnote") {
+                if canon != "הערה" {
                     self.warn(
                         "note stream",
                         format!(
@@ -974,7 +986,7 @@ impl<'a> Walk<'a> {
                     }
                     out.push_str(&self.dialect.emphasis(kind, &text));
                 }
-            } else if matches!(node.name.as_str(), "מקביל" | "parallel") {
+            } else if canon == "מקביל" {
                 // Parallel texts: no plain-text format has facing columns or
                 // pages. Both sides are kept, one after the other, and the
                 // other document's name (a string argument, not prose) is not
@@ -1004,8 +1016,7 @@ impl<'a> Walk<'a> {
                 out.push_str(&self.dialect.quote(&text));
             } else {
                 let container = node.children.iter().any(|&ci| {
-                    matches!(crate::docnodes::canonical_name(&self.ns[ci].name), "הגדרה")
-                        && canon == "רשימת_הגדרות"
+                    matches!(canonical_name(&self.ns[ci].name), "הגדרה") && canon == "רשימת_הגדרות"
                 });
                 out.push_str(&self.inner(&node, container));
             }
@@ -2508,6 +2519,71 @@ mod tests {
     /// The export path reads the scan in bytes while the document carries
     /// Hebrew+nikud and an astral character (#443): a range read as bytes
     /// would slice the emoji in half or land on the wrong markup.
+    /// Every English spelling the prelude defines is a command in the model's
+    /// own alias table, and the text exports used a shorter hand-written one.
+    /// `#vspace(מידה: 1em)` wrote `מידה: 1em` as prose, `#deflist` printed its
+    /// commas, `#verse` lost its two halves and `#xref` lost the name it
+    /// points at. Nothing here may leave an argument or a command behind.
+    #[test]
+    fn english_command_spellings_export_as_the_commands_they_name() {
+        let text = "\
+#pbreak
+
+#hrule
+
+טקסט #mono[קוד] #strong[חזק] #emph[נטוי] #uline[קו] #sup[עילי] #sub_[תחתי] #scaps[רבתי] #xref(\"הערה א\")
+
+#vspace(מידה: 1em)
+
+#hspace(מידה: 1em)
+
+#blockquote[ציטוט באנגלית]
+
+#deflist(
+  הגדרה[מונח][הסבר],
+)
+
+#verse[מקור][פסוק]
+";
+        for to in ["markdown", "org", "plaintext"] {
+            let out = convert("ksav", to, text)["text"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            for word in [
+                "קוד",
+                "חזק",
+                "נטוי",
+                "קו",
+                "עילי",
+                "תחתי",
+                "רבתי",
+                "הערה א",
+                "ציטוט באנגלית",
+                "מונח",
+                "הסבר",
+                "פסוק",
+                "מקור",
+            ] {
+                assert!(out.contains(word), "{to}: {word} missing in {out}");
+            }
+            assert!(!out.contains("מידה"), "{to}: {out}");
+            for command in ["#vspace", "#hspace", "#deflist", "#verse", "#xref", "#mono"] {
+                assert!(!out.contains(command), "{to}: {command} left in {out}");
+            }
+        }
+        let md = convert("ksav", "markdown", text)["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(md.contains("**מונח** — הסבר"), "{md}");
+        let org = convert("ksav", "org", text)["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(org.contains("- מונח :: הסבר"), "{org}");
+    }
+
     #[test]
     fn hebrew_nikud_and_astral_text_renders_its_markup_whole() {
         let text = "😀 לִפְנֵי #הדגשה[חָשׁוּב] וְ#הערה_בשם(\"א\") אַחַר\n\n#גוף_הערה(\"א\")[הֶעָרָה 😀]";

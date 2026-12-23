@@ -16,7 +16,7 @@
 
 import { docTextOf } from "./spans";
 import { minimalChange } from "./diff";
-import { history } from "@codemirror/commands";
+import { history, isolateHistory } from "@codemirror/commands";
 import type { Extension } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import type { Backend, CommandDef, CompileResult, TemplateDef } from "./api";
@@ -91,6 +91,13 @@ export function editDoc(next: string, caret?: number, extra: { scrollIntoView?: 
     // recompile for nothing, so only the caret moves.
     changes: unchanged ? undefined : change,
     ...(caret == null ? {} : { selection: { anchor: Math.min(caret, next.length) } }),
+    // **One press, one operation.** CodeMirror groups edits that land inside its
+    // 500 ms input window into one history event. A structural command run right
+    // after typing was therefore merged into the typing before it, and one
+    // Ctrl+Z took away the paragraph the writer had just typed along with the
+    // row they meant to move. Isolating the transaction from both sides makes
+    // every structural edit its own step, and stops it joining the next one.
+    annotations: isolateHistory.of("full"),
     ...extra,
   });
 }

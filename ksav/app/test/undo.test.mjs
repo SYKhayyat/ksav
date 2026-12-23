@@ -114,6 +114,39 @@ export async function run() {
     check("...without reaching back into the first", aUndone.doc.toString(), FIRST);
   }
 
+  // ------------------------------- a structural edit is one undo step of its own
+  //
+  // `runtime.editDoc` is the funnel every structural operation (and every
+  // whole-text rewrite) dispatches through. Without isolating it in the history,
+  // an edit made inside CodeMirror's 500 ms input window joins the typing before
+  // it, and one Ctrl+Z takes away both the paragraph and the structural change.
+  {
+    let state = EditorState.create({ doc: "בסיס", extensions: [runtime.historyExtension()] });
+    const fakeView = {
+      get state() {
+        return state;
+      },
+      dispatch(spec) {
+        state = state.update(spec).state;
+      },
+      focus() {},
+      get scrollDOM() {
+        return { scrollTop: 0 };
+      },
+    };
+    runtime.setView(fakeView);
+    state = state.update({ changes: { from: 4, insert: " " }, userEvent: "input.type" }).state;
+    state = state.update({ changes: { from: 5, insert: "מה שכתבתי" }, userEvent: "input.type" }).state;
+    runtime.editDoc("בסיס מה שכתבתי\nשורה חדשה", 0);
+    ok("the structural edit changed the text", state.doc.toString().includes("שורה חדשה"));
+    let once = state;
+    undo({ state, dispatch: (tr) => (once = tr.state) });
+    check("undo takes back the structural edit alone", once.doc.toString(), "בסיס מה שכתבתי");
+    let twice = once;
+    undo({ state: once, dispatch: (tr) => (twice = tr.state) });
+    check("and the typing is still one step below it", twice.doc.toString(), "בסיס");
+  }
+
   // ------------------------------------------------ a state is a complete document
   //
   // Text, caret and history in one value is what makes switching a `setState`

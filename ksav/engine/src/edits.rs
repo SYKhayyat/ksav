@@ -3148,9 +3148,13 @@ fn legal_at(doc: &str, pos: usize, command: &str) -> Option<&'static str> {
     let canon = crate::docnodes::canonical_name(command);
     if matches!(canon, "מקטע_עמוד" | "מעבר_עמוד") {
         let containers: Vec<String> = facts_all.containers.clone();
-        let inside = ns
-            .iter()
-            .any(|n| containers.contains(&n.name) && pos > n.from && pos < n.to);
+        // The measured list is Hebrew names; an English call names the same
+        // container through the prelude's own pairing, so resolve the node
+        // through that before asking whether it is one (#486).
+        let inside = ns.iter().any(|n| {
+            let he = crate::docmodel::hebrew_name(&n.name);
+            containers.contains(&he) && pos > n.from && pos < n.to
+        });
         return if inside {
             Some("illegalPageLevel")
         } else {
@@ -4084,5 +4088,22 @@ mod tests {
         ));
         assert_eq!(outside["enabled"], false);
         assert!(outside["edit"].is_null());
+    }
+
+    #[test]
+    fn page_level_commands_see_english_containers() {
+        // #486: `containers` is measured in Hebrew names, so an English call
+        // naming the same container has to resolve through the pairing first.
+        let doc = "#blockquote[hello]";
+        let inside = doc.find("hello").unwrap();
+        assert_eq!(legal_at(doc, inside, "מעבר_עמוד"), Some("illegalPageLevel"));
+        assert_eq!(legal_at(doc, inside, "מקטע_עמוד"), Some("illegalPageLevel"));
+        let outside = doc.len();
+        assert_eq!(legal_at(doc, outside, "מעבר_עמוד"), None);
+
+        // A transparent English alias is still outside a container.
+        let doc = "#bold[hello]";
+        let inside = doc.find("hello").unwrap();
+        assert_eq!(legal_at(doc, inside, "מעבר_עמוד"), None);
     }
 }

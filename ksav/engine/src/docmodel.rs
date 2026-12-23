@@ -1712,7 +1712,7 @@ fn heal_position(text: &str, open_pos: usize) -> usize {
 }
 
 /// The Hebrew name a command is written under, in either spelling.
-fn hebrew_name(name: &str) -> String {
+pub(crate) fn hebrew_name(name: &str) -> String {
     if name.starts_with("הגדרות_")
         || name
             .chars()

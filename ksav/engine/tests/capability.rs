@@ -268,7 +268,7 @@ fn an_entry_head_is_reported_part_by_part() {
     let gaps: Vec<_> = latex.gaps.iter().map(|g| g.feature).collect();
     assert!(!gaps.contains(&head("שורה", false)), "{gaps:?}");
     assert!(!gaps.contains(&head("ציטוט", false)), "{gaps:?}");
-    assert!(gaps.contains(&head("ציטוט", true)), "{gaps:?}");
+    assert!(!gaps.contains(&head("ציטוט", true)), "{gaps:?}");
     assert!(gaps.contains(&head("עמוד", true)), "{gaps:?}");
     assert!(gaps.contains(&head("תווית", false)), "{gaps:?}");
     assert!(Report::of(&flow, Engine::Typst).gaps.is_empty());

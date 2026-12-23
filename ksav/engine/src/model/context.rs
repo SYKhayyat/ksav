@@ -342,6 +342,16 @@ fn paper(name: &str) -> Tex {
     }
 }
 
+/// The quotation a note is on (`ציטוט:`), when it gave one.
+fn note_quote(note: &Note) -> Option<&str> {
+    note.options
+        .iter()
+        .find_map(|o| match (&*o.name, &o.value) {
+            ("ציטוט", Value::Str(s)) => Some(s.as_str()),
+            _ => None,
+        })
+}
+
 /// A series' own settings: its `טורים` as columns, and run in as a
 /// paragraph when its `גלישה` lists `רצף`.
 fn series_settings(options: &[Opt]) -> Tex {
@@ -845,13 +855,7 @@ impl Writer<'_> {
     /// A critical channel's note: its quotation, when the channel heads its
     /// entries with one, leads the text.
     fn lemma(head: Option<Head>, note: &Note, body: Out) -> Tex {
-        let quote = note
-            .options
-            .iter()
-            .find_map(|o| match (&*o.name, &o.value) {
-                ("ציטוט", Value::Str(s)) => Some(s),
-                _ => None,
-            });
+        let quote = note_quote(note);
         match (head, quote) {
             (Some(h), Some(q)) if h.quote => tex!["\\ksavlemma{", text(q), "}", body],
             _ => tex![body],
@@ -875,13 +879,22 @@ impl Writer<'_> {
             let body = std::mem::replace(&mut self.out, outer);
             self.depth = depth;
             self.hoisted = hoisted;
+            let quote = if self.channels.quotes_head(n) {
+                note_quote(n)
+            } else {
+                None
+            };
+            let entry = match quote {
+                Some(quote) => tex!["{\\bf ", text(quote), "}\\ ", body.trimmed()],
+                None => body.trimmed(),
+            };
             self.put(&tex![
                 "\\ksavendnote{",
                 series,
                 "}{",
                 &bin,
                 "}{",
-                body.trimmed(),
+                &entry,
                 "}"
             ]);
         } else if self.depth == 0 {

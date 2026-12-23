@@ -1798,6 +1798,29 @@ fn a_collected_channels_title_is_printed_above_its_entries() {
     assert!(ctx.contains("\\ksavendnote{B}{B0}{טעם}"), "{ctx}");
 }
 
+/// A quotation named by `ציטוט:` and asked for by the channel's `ראש`
+/// heads a collected entry in both TeX writers, not only a critical note at
+/// the page foot.
+#[test]
+fn a_collected_channels_quotation_heads_its_entry() {
+    let source = "#ערוץ(\"ב\", מיקום: \"סוף\", ראש: (\"מספר\", \"ציטוט\"))\n\n\
+        אב#הערה(ערוץ: \"ב\", ציטוט: \"אב\")[טעם].\n";
+    let tex = written(source);
+    assert!(
+        tex.contains("\\ksavendnote{B}{B0}{\\textbf{אב}\\ טעם}"),
+        "{tex}"
+    );
+    let ctx = context::emit(&Document::read(
+        source,
+        &DocConfig::default(),
+        &Assets::default(),
+    ));
+    assert!(
+        ctx.contains("\\ksavendnote{B}{B0}{{\\bf אב}\\ טעם}"),
+        "{ctx}"
+    );
+}
+
 /// A note filed into a region nothing prints — a name the document never
 /// declared, or a declared region with no collecting placement and no
 /// `#הצג_אזור` — is set at the page foot, as Typst sets it, rather than kept in

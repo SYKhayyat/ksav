@@ -340,6 +340,16 @@ fn arrangement(options: &[Opt]) -> &'static str {
     }
 }
 
+/// The quotation a note is on (`ציטוט:`), when it gave one.
+fn note_quote(note: &Note) -> Option<&str> {
+    note.options
+        .iter()
+        .find_map(|o| match (&*o.name, &o.value) {
+            ("ציטוט", Value::Str(s)) => Some(s.as_str()),
+            _ => None,
+        })
+}
+
 /// The key `ksav.sty`'s `\ksavchannel` takes for a placement.
 fn placement_key(p: Placement) -> &'static str {
     match p {
@@ -847,13 +857,7 @@ impl Writer<'_> {
     /// A note in a critical series: no mark, its text in reledmac's critical
     /// footnote, headed as the channel asks.
     fn lemma(&self, series: char, head: Head, note: &Note, body: Out) -> Tex {
-        let quote = note
-            .options
-            .iter()
-            .find_map(|o| match (&*o.name, &o.value) {
-                ("ציטוט", Value::Str(s)) => Some(text(s)),
-                _ => None,
-            });
+        let quote = note_quote(note).map(text);
         let mut options = Tex::new();
         if !head.line {
             options.lit("nonum");
@@ -996,6 +1000,11 @@ impl Writer<'_> {
             let body = std::mem::replace(&mut self.out, outer);
             self.depth = depth;
             self.hoisted = hoisted;
+            if self.channels.quotes_head(n) {
+                if let Some(quote) = note_quote(n) {
+                    self.put(&tex!["\\textbf{", text(quote), "}\\ "]);
+                }
+            }
             self.out.append(body.trimmed());
             self.lit("}");
         } else if self.depth == 0

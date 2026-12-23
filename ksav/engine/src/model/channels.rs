@@ -177,6 +177,21 @@ impl Channels {
         self.head(channel.as_deref())
     }
 
+    /// Whether a channel's `ראש` asks for the note's quotation to head its
+    /// entries. Unlike [`Channels::note_head`] this is true for a numbered
+    /// channel too: the quotation is an ingredient of the head, not only of a
+    /// markerless series.
+    pub(super) fn quotes_head(&self, note: &Note) -> bool {
+        let channel = Self::note_channel(note);
+        let Some(decl) = self.decl(channel.as_deref()) else {
+            return false;
+        };
+        let Some(opt) = decl.options.iter().find(|o| o.name == "ראש") else {
+            return false;
+        };
+        capability::entry_head(&opt.value).contains(&"ציטוט")
+    }
+
     /// Whether any channel set at the page foot is a critical series, which
     /// needs the text numbered.
     pub(super) fn any_critical(&self) -> bool {

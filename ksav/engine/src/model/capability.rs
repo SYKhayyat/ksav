@@ -371,6 +371,7 @@ pub fn support(engine: Engine, feature: Feature) -> Support {
              and it applies to every page rather than only to a full one",
         ),
         (Latex, F::EntryHead { part: "מספר", .. }) => Native,
+        (Latex, F::EntryHead { part: "ציטוט", kept: true }) => Native,
         (Latex, F::EntryHead { part: "ציטוט" | "שורה", kept: false }) => Native,
         (Latex, F::EntryHead { part: "תווית", .. }) => {
             Approximate("a channel's label is not printed in LaTeX yet")
@@ -391,6 +392,7 @@ pub fn support(engine: Engine, feature: Feature) -> Support {
         ),
         (Context, F::ChannelOption("כותרת")) => Native,
         (Context, F::EntryHead { part: "מספר", .. }) => Native,
+        (Context, F::EntryHead { part: "ציטוט", kept: true }) => Native,
         (Context, F::EntryHead { kept: true, .. }) => {
             Approximate("collected notes in ConTeXt are headed by their number only")
         }

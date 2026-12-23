@@ -97,6 +97,10 @@ const preview = () =>
 /** Put `text` in the source and wait for its pages to be drawn. */
 async function put(text, pagesAtLeast) {
   await page.locator("[data-pane] .cm-content").first().click();
+  const before = await page.evaluate(() => ({
+    compiles: window.__ksavCounters?.().compiles ?? 0,
+    status: document.getElementById("status")?.textContent ?? "",
+  }));
   await page.evaluate(
     ({ text, VIEW }) => {
       const view = new Function(`return (${VIEW})()`)();
@@ -106,17 +110,28 @@ async function put(text, pagesAtLeast) {
     },
     { text, VIEW: VIEW.toString() },
   );
+  // The pages measured must be the pages of `text`, not the ones already on
+  // screen. This used to wait only for a scrollable preview, which the previous
+  // document already was: under load the walk then ran while the new layout was
+  // still landing, and a caret step could read a position from the old pages.
+  // Wait for this text's own compile to finish (the compile counter and a
+  // finished status line) and for at least `pagesAtLeast` pages to be drawn.
   const drawn = await page
     .waitForFunction(
-      (n) => {
+      ({ pagesAtLeast, before }) => {
         const h = document.querySelector(".preview-host");
-        return !!h && h.scrollHeight - h.clientHeight > (n > 1 ? 200 : -1);
+        const status = document.getElementById("status")?.textContent ?? "";
+        const compiles = window.__ksavCounters?.().compiles ?? 0;
+        const finished = /^[✓⚠✗]/u.test(status);
+        return !!h && compiles > before.compiles && finished &&
+          h.querySelectorAll(".page").length >= pagesAtLeast &&
+          h.scrollHeight - h.clientHeight > (pagesAtLeast > 1 ? 200 : -1);
       },
-      pagesAtLeast,
+      { pagesAtLeast, before },
       { timeout: 60_000 },
     )
     .then(() => true, () => false);
-  await page.waitForTimeout(2000);
+  await page.waitForTimeout(800);
   return drawn;
 }
 

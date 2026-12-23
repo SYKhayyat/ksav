@@ -969,7 +969,7 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
     // prose, not a grid: a block widget over the table would cover the one
     // body the box exists to let the writer read and type into.
     const closeParen = n.args.to;
-    if (opened(n.from, n.args.to)) continue;
+    if (opened(n.from, n.to)) continue;
     const startLine = state.doc.lineAt(cmdStart);
     const endLine = state.doc.lineAt(closeParen);
     // Block-eligible only if the markup owns whole lines (nothing else on them).

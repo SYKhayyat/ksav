@@ -352,7 +352,9 @@ export async function run() {
       runtime.setBackend({
         direction: async (text) => {
           asked.push(text);
-          return text.includes("English") ? "ltr" : "rtl";
+          // Hebrew letters mean rtl, everything else ltr — the engine's own
+          // rule, close enough for a mock whose job is to be asked.
+          return /[\u0590-\u05FF]/.test(text) ? "rtl" : "ltr";
         },
       });
       try {

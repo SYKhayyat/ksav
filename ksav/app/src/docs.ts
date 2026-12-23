@@ -1036,6 +1036,9 @@ export async function inferredDir(body: string): Promise<"rtl" | "ltr"> {
   try {
     return await backend.direction(body);
   } catch {
+    // silent: an engine that cannot answer still opens the file, in the
+    // Hebrew-first default the engine itself answers for a document with no
+    // prose — refusing the ask must not stand between a writer and their file.
     return "rtl";
   }
 }

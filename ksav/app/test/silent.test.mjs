@@ -137,8 +137,10 @@ function silentCatches() {
  * dismissal, and telling `AbortError` from a refusal turned them into catches
  * that say what went wrong. A catch that rethrows is not silent.
  * 53 since #309: the boot sync leaves a record alone when its file is out of reach.
+ * 54 since #442: `docs.inferredDir` keeps the Hebrew-first default when the
+ * `direction` service cannot be asked — a file opens whichever way the ask went.
  */
-const TOTAL = 53;
+const TOTAL = 54;
 
 export async function run() {
   const silent = silentCatches();

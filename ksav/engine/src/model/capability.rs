@@ -102,6 +102,8 @@ pub enum Feature {
     /// down both sides of it (#65): `#ברך(…, מיקום: "מרכז")`. The edge knee is
     /// [`Feature::Command`].
     CentralKnee,
+    /// A table cell spanning several columns (`#מיזוג`).
+    TableSpan,
     /// Typst the model could not type.
     TypstSource,
 }
@@ -115,6 +117,8 @@ pub enum On {
     Mark,
     Note,
     Image,
+    /// A setting on a region declaration (`#אזור`).
+    Region,
 }
 
 impl On {
@@ -126,6 +130,7 @@ impl On {
             On::Mark => "mark",
             On::Note => "note",
             On::Image => "image",
+            On::Region => "region",
         }
     }
 }
@@ -191,6 +196,14 @@ pub fn support(engine: Engine, feature: Feature) -> Support {
              its hanging indent is one-sided, and a middle span is a page of columns, \
              not a knee (#65)",
         ),
+        // A merged cell is a model feature of its own: LaTeX writes
+        // `\multicolumn` and Typst a colspan cell; ConTeXt's tabulate carries
+        // no column span here, so the cell is set in one column and the report
+        // says so rather than letting the merge vanish.
+        (Context, F::TableSpan) => Refused(
+            "a merged table cell is not set in ConTeXt: its tabulate has no \
+             column span, so the cell is set in one column",
+        ),
 
         // reledpar prints paired texts chunk by chunk on facing pages or
         // columns (#277). Typst and ConTeXt set the two flows beside each
@@ -216,6 +229,17 @@ pub fn support(engine: Engine, feature: Feature) -> Support {
         (_, F::Command(c) | F::Signature { command: c, .. }) if super::heading::is_settings(c) => {
             Native
         }
+        // A formula is written in Typst's own math notation. The TeX bodies
+        // print the argument as text, which is not the formula the writer
+        // asked for: say so rather than flattening it in silence.
+        (Latex, F::Command("נוסחה" | "נוסחה_בשורה")) => Approximate(
+            "a formula is written in Typst's math notation, which LaTeX does not read: \
+             its source is set as text",
+        ),
+        (Context, F::Command("נוסחה" | "נוסחה_בשורה")) => Approximate(
+            "a formula is written in Typst's math notation, which ConTeXt does not read: \
+             its source is set as text",
+        ),
         (Latex, F::Command(c)) if super::latex::body(c).is_some() => Native,
         (Latex, F::Command(_)) => Refused("no LaTeX body for this command yet"),
         (Context, F::Command(c)) if super::context::body(c).is_some() => Native,
@@ -659,6 +683,9 @@ impl Walk<'_> {
                 self.settings(On::Table, &t.options);
                 for row in &t.rows {
                     for cell in row {
+                        if cell.span > 1 {
+                            self.add(Feature::TableSpan, None);
+                        }
                         self.flow(&cell.body);
                     }
                 }
@@ -692,7 +719,12 @@ impl Walk<'_> {
             }
             BlockKind::Region(d) => {
                 self.add(Feature::Region(d.placement), Some(d.name.clone()));
-                self.options(&d.options);
+                if d.height.is_some() {
+                    self.add(Feature::Setting(On::Region), Some("גובה".to_string()));
+                }
+                // `כותרת` is printed where the region is shown; every other
+                // setting of a region is one the TeX writers do not pass on.
+                self.settings_but(On::Region, &d.options, |o| o.name == "כותרת");
             }
             BlockKind::ShowRegion(s) => {
                 self.add(Feature::ShowRegion, Some(s.name.clone()));
@@ -972,6 +1004,7 @@ impl std::fmt::Display for Feature {
             Feature::Heading => write!(f, "heading"),
             Feature::List(k) => write!(f, "list (#{})", k.command()),
             Feature::Table => write!(f, "table"),
+            Feature::TableSpan => write!(f, "a merged table cell"),
             Feature::Mark(m) => match m.delimiter() {
                 Some(d) => write!(f, "{d}{}{d}", m.command()),
                 None => write!(f, "#{}", m.command()),

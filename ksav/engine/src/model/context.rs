@@ -805,6 +805,9 @@ impl Writer<'_> {
         for row in &table.rows {
             for cell in row {
                 self.lit("\\NC ");
+                if cell.span > 1 {
+                    self.refused(Feature::TableSpan);
+                }
                 if cell.header {
                     self.lit("{\\bf ");
                 }
@@ -827,6 +830,9 @@ impl Writer<'_> {
             self.lit("\\bTR\n");
             for cell in row {
                 self.lit("\\bTD ");
+                if cell.span > 1 {
+                    self.refused(Feature::TableSpan);
+                }
                 if cell.header {
                     self.lit("{\\bf ");
                 }

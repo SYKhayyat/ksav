@@ -646,7 +646,7 @@
 #let _nt_explicit(d, named) = {
   let out = d
   let seen = out.at("_מפורש", default: ())
-  for (k, v) in named { if not seen.contains(k) { seen.push(k) } }
+  for (k, _) in named { if not seen.contains(k) { seen.push(k) } }
   out.insert("_מפורש", seen)
   out
 }
@@ -691,7 +691,7 @@
 #let _cfg_split(named, keys) = {
   let own = (:)
   let rest = (:)
-  for (k, v) in named { if keys.contains(k) { own.insert(k, v) } else { rest.insert(k, v) } }
+  for (k, _) in named { if keys.contains(k) { own.insert(k, v) } else { rest.insert(k, v) } }
   (own, rest)
 }
 
@@ -1050,7 +1050,7 @@
   let parts = _mk_part_defaults.at(cls, default: (:))
   let mine = d.at(_mk_parts_key, default: (:)).at(cls, default: (:))
   let touched = false
-  for (k, v) in named {
+  for (k, _) in named {
     if _mk_knobs_of(cls).contains(k) or k == "כפה" { continue }
     if not parts.keys().contains(k) {
       panic(
@@ -1093,7 +1093,7 @@
     all.insert(cls, mine)
     d.insert(_mk_parts_key, all)
   }
-  for (k, v) in named {
+  for (k, _) in named {
     if not (_mk_knobs_of(cls).contains(k) or k == "כפה") { continue }
     let cur = d.at(k, default: none)
     // A plain value is *every class*, and a per-class write must not silently
@@ -9603,13 +9603,51 @@
 #let chunk_anchor = עוגן
 
 // ---- מקביל · parallel texts (#277) ----
-// Two sides beside each other; chunk sync is reledpar's work.
+// Two sides beside each other; chunk sync is reledpar's work. The two
+// settings the command takes are named here even though this engine sets both
+// layouts side by side: a value it cannot read stops the compile, and the one
+// side of a pair that the writer wrote is printed instead of vanishing.
 #let מקביל(..args) = {
+  let named = args.named()
+  for (k, _) in named {
+    if k != "פריסה" and k != "עיגון" {
+      panic(
+        "מקביל: אפשרות לא מוכרת · parallel takes only פריסה and עיגון, not " + str(k)
+      )
+    }
+  }
+  if "פריסה" in named {
+    let l = named.at("פריסה")
+    if not (l in ("עמודים", "pages", "page", "טורים", "columns", "column")) {
+      panic(
+        "מקביל: פריסה לא מוכרת · parallel layout is עמודים or טורים, not " + str(l)
+      )
+    }
+  }
+  if "עיגון" in named {
+    let a = named.at("עיגון")
+    if not (a in ("עוגנים", "anchors", "anchor", "בלוקים", "blocks", "block")) {
+      panic(
+        "מקביל: עיגון לא מוכר · parallel anchoring is עוגנים or בלוקים, not " + str(a)
+      )
+    }
+  }
   let pos = args.pos()
   let bodies = if pos.len() > 0 and type(pos.at(0)) == str { pos.slice(1) } else { pos }
-  if bodies.len() >= 2 {
+  if bodies.len() == 0 {
+    // The declaration of a two-document parallel: its other side is a document
+    // of its own, which this engine does not carry; the declaration prints
+    // nothing rather than inventing one.
+    if pos.len() == 1 and type(pos.at(0)) == str { none } else {
+      panic("מקביל: צד אחד או שני צדדים · parallel takes one document or two bodies")
+    }
+  } else if bodies.len() == 1 {
+    bodies.at(0)
+  } else if bodies.len() == 2 {
     grid(columns: (1fr, 1fr), column-gutter: 1em, bodies.at(0), bodies.at(1))
-  } else { none }
+  } else {
+    panic("מקביל: שני צדדים בלבד · parallel takes one document or two bodies")
+  }
 }
 #let parallel = _en(מקביל)
 
@@ -10745,7 +10783,7 @@
   let named = opts.named()
   _cfg_validate("הגדרות_סקירה", named, _rv_defaults, extra: _rv_colours.keys())
   let mine = (:)
-  for (k, v) in named {
+  for (k, _) in named {
     if k in _rv_colours { _mk_set(_rv_colours.at(k), (צבע: v)) } else { mine.insert(k, v) }
   }
   _rv_cfg.update(c => { let d = c; for (k, v) in mine { d.insert(k, v) }; d })

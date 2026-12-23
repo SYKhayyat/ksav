@@ -447,3 +447,60 @@ fn a_stream_in_the_page_body_is_typst_only() {
         );
     }
 }
+
+/// A region's own settings and its height are not passed to either TeX
+/// writer, and the report says so by name instead of dropping them.
+#[test]
+fn a_region_setting_is_reported_by_name() {
+    use ksav_engine::model::capability::On;
+    let flow = model::lower(
+        "#אזור(\"ב\", מיקום: \"סוף\", גובה: 3cm, פריסה: \"צד\", כותרת: [ביאורים])\n\n\
+         טקסט#הערה(אזור: \"ב\")[גוף].\n\n#הצג_אזור(\"ב\")\n",
+    );
+    for engine in [Engine::Latex, Engine::Context] {
+        let reported: Vec<String> = Report::of(&flow, engine)
+            .gaps
+            .into_iter()
+            .filter_map(|g| match g.feature {
+                Feature::Setting(On::Region) => Some(g.detail.unwrap_or_default()),
+                _ => None,
+            })
+            .collect();
+        for name in ["גובה", "פריסה"] {
+            assert!(
+                reported.iter().any(|r| r == name),
+                "{name} is not reported for {engine:?}: {reported:?}"
+            );
+        }
+        assert!(
+            !reported.iter().any(|r| r == "כותרת"),
+            "the title is printed, so it is not a gap: {reported:?}"
+        );
+    }
+    assert!(Report::of(&flow, Engine::Typst).gaps.is_empty());
+}
+
+/// A formula is written in Typst's math notation, and the TeX writers set
+/// its source as text: the report says so rather than flattening it silently.
+#[test]
+fn a_formula_in_a_tex_engine_is_reported_as_text() {
+    let flow = model::lower("#נוסחה(\"x^2 + 1\")\n\nוכן #נוסחה_בשורה(\"y^2\")\n");
+    assert!(Report::of(&flow, Engine::Typst).gaps.is_empty());
+    for (engine, message) in [
+        (Engine::Latex, "LaTeX does not read"),
+        (Engine::Context, "ConTeXt does not read"),
+    ] {
+        let report = Report::of(&flow, engine);
+        for name in ["נוסחה", "נוסחה_בשורה"] {
+            let gap = report
+                .gaps
+                .iter()
+                .find(|g| g.feature == Feature::Command(name))
+                .unwrap_or_else(|| panic!("{name} is not reported for {engine:?}"));
+            assert!(
+                matches!(gap.support, Support::Approximate(why) if why.contains(message)),
+                "{gap:?}"
+            );
+        }
+    }
+}

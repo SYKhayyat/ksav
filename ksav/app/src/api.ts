@@ -1271,13 +1271,47 @@ export interface EditAnswer {
   change?: { from: number; to: number; insert: string };
 }
 
+/** One item of a list, as `listedit` reports it. */
+export interface ListItemInfo {
+  from: number;
+  to: number;
+  bodyFrom: number;
+  bodyTo: number;
+}
+
+/** A list around a caret, as `listedit at` reports it. */
+export interface ListInfoAnswer {
+  from: number;
+  to: number;
+  argsFrom: number;
+  argsTo: number;
+  /** `bullets` | `numbered` | `hebrew` — what the list numbers with. */
+  kind: string;
+  /** The name it was written with, so a rewrite keeps its language. */
+  name: string;
+  lang: "he" | "en";
+  /** Nesting depth among lists, 0 for one that is not inside another. */
+  depth: number;
+  indent: string;
+  items: ListItemInfo[];
+}
+
+/** A list written in body brackets, and the same list as an argument list. */
+export interface BracketListAnswer {
+  from: number;
+  to: number;
+  name: string;
+  text: string;
+}
+
 /** `listedit`: a list around a caret, or the edit an operation means (#444). */
 export interface ListEditAnswer {
-  list?: Record<string, unknown> | null;
-  item?: unknown;
+  list?: ListInfoAnswer | null;
+  /** The item the caret is in, and its index in the list. */
+  item?: { item: ListItemInfo; index: number } | null;
   enabled?: boolean;
   edit?: EditAnswer | null;
-  lists?: Record<string, unknown>[];
+  lists?: BracketListAnswer[];
 }
 
 /** `tableedit`: the table around a caret and its grid (#444). */

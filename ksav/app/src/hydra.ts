@@ -191,6 +191,7 @@ import { setStatus } from "./runtime";
 import * as runtime from "./runtime";
 import { openPanel, closePanel, panelHead } from "./panels";
 import { docTextOf } from "./spans";
+import { onEditAnswer } from "./edits";
 
 export interface HydraWiring {
   /** Perform the structural operation, wherever the caret is. */
@@ -364,3 +365,10 @@ export function dismissForeignHydra(structure: string | null): void {
   if (!openHydraState) return;
   if (structure !== openHydraState.structure) closeHydra();
 }
+
+// The hydra greys a key from the engine's own predicate (#444); an answer that
+// lands after the panel was drawn redraws it, rather than leaving the key grey
+// until the panel is opened again.
+onEditAnswer(() => {
+  if (openHydraState) renderHydra();
+});

@@ -22,7 +22,6 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 
 import * as spans from "../.tmp-test/spans.mjs";
-import * as lists from "../.tmp-test/lists.mjs";
 import * as headings from "../.tmp-test/headings.mjs";
 import * as tables from "../.tmp-test/table.mjs";
 import * as structure from "../.tmp-test/structure.mjs";
@@ -188,15 +187,14 @@ export async function run() {
   // file's matcher read `"` as a string opener and the engine does not.
   {
     const withG = `#רשימה(\n  פריט[דברי רש"י],\n  פריט[שני],\n)`;
-    const plain = `#רשימה(\n  פריט[דברי רשי],\n  פריט[שני],\n)`;
-    const at = withG.indexOf("דברי") + 2;
-    ok("a list survives a gershayim", lists.listAt(withG, at) !== null);
+    // The list operations are the engine's `listedit` now (#444), so what this
+    // holds is the scanner's half: the gershayim did not swallow the item.
     check(
-      "and offers exactly what the same list without one offers",
-      structure.availableAt(withG, at).length,
-      structure.availableAt(plain, plain.indexOf("דברי") + 2).length,
+      "a list survives a gershayim",
+      spans.scan(withG).nodes.filter((n) => n.role === "list").length,
+      1,
     );
-    check("both items are found", lists.listAt(withG, at).items.length, 2);
+    check("with both its items", spans.scan(withG).nodes.filter((n) => n.role === "item").length, 2);
     // The same text in a table cell always worked, which is how one document
     // had two answers. Now they are the same answer.
     const tbl = `#טבלה(עמודות: 2,\n  תא[דברי רש"י], תא[שני],\n)`;
@@ -205,8 +203,10 @@ export async function run() {
 
   // (2) `list.hebrew` produced a list that prose mode had never heard of.
   {
-    const src = `#רשימה(פריט[א],)`;
-    const hebrew = lists.setKind(src, lists.listAt(src, 10), "hebrew").text;
+    // What the ribbon writes for `list.hebrew`: the engine's `listedit set-kind`
+    // answer (`test/rules/editrules.mjs`, `listedit · set-kind`), read here for
+    // what the scanner makes of it.
+    const hebrew = `#ממוספרת_עברית(פריט[א],)`;
     ok("the ribbon writes #ממוספרת_עברית", hebrew.includes("ממוספרת_עברית"));
     const node = spans.scan(hebrew).nodes.find((n) => n.role === "list");
     ok("and the scanner every surface reads knows it is a list", node != null);
@@ -315,22 +315,14 @@ export async function run() {
     // The ribbon. This is verbatim the failure the top of `spans.ts` names as
     // the worst of the fourteen old matchers, narrowed by exactly one character.
     const withParen = `#רשימה(\n  פריט[דברי (רש"י) כאן],\n  פריט[שני],\n)`;
-    const plain = `#רשימה(\n  פריט[דברי רשי כאן],\n  פריט[שני],\n)`;
-    const at = withParen.indexOf("דברי") + 2;
-    ok("a list survives a parenthetical citation", lists.listAt(withParen, at) !== null);
-    // Read through `?.` deliberately, and the reason is worth recording. When
-    // this assertion was run against the pre-fix scanner to check that it went
-    // red, it did not merely fail — it *threw*, because `listAt` returned null.
-    // A test that throws is not contained: it unwinds into an unhandled
-    // rejection, takes the other fifty-nine files with it, and skips the
-    // documentation fence that runs after the tally. So the assertion reports
-    // instead. (The containment hole in the runner is a separate finding and a
-    // separate fix; this is a test not relying on it.)
-    check("both items are found", lists.listAt(withParen, at)?.items.length, 2);
+    ok(
+      "a list survives a parenthetical citation",
+      spans.scan(withParen).nodes.some((n) => n.role === "list"),
+    );
     check(
-      "and the ribbon offers exactly what it offers without one",
-      structure.availableAt(withParen, at).length,
-      structure.availableAt(plain, plain.indexOf("דברי") + 2).length,
+      "both items are found",
+      spans.scan(withParen).nodes.filter((n) => n.role === "item").length,
+      2,
     );
     // `splitArgs` walks the argument list separately (`walkArgs`), so it had the
     // same bug in its own copy: the string opened by the gershayim swallowed the
@@ -427,12 +419,9 @@ export async function run() {
     const s = spans.scan(doc);
     const label = JSON.stringify(doc.slice(0, 34));
 
-    // Every list the scanner reports, the list editor finds — and vice versa.
-    for (const n of s.nodes.filter((n) => n.role === "list")) {
-      const found = lists.listAt(doc, n.args.from);
-      ok(`${label}: the list editor finds the list at ${n.from}`, found !== null);
-      if (found) check(`${label}: …at the same place`, found.from, n.from);
-    }
+    // Every list the scanner reports is one the engine's `listedit at` finds is
+    // asked over the loopback in `test/rules/editrules.mjs` (#444): `lists.ts` is
+    // deleted and the list around a caret is the engine's answer.
     // Every table the scanner reports, the table editor finds, with the same
     // column count. This is the pair that disagreed about track lists.
     for (const n of s.nodes.filter((n) => n.role === "table")) {

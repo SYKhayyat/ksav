@@ -15,10 +15,9 @@ import { lintGutter, type Diagnostic } from "@codemirror/lint";
 
 import { docTextOf } from "./spans";
 import type { EditorView } from "@codemirror/view";
-import type { BracketProblem, BracketsAnswer } from "./api";
-import { brackets } from "./edits";
+import type { BracketListAnswer, BracketProblem, BracketsAnswer } from "./api";
+import { brackets, listEdit } from "./edits";
 import { orphanChildren } from "./mode";
-import { bracketLists } from "./lists";
 import { t, tf } from "./i18n";
 import { scanLinter } from "./lintkit";
 
@@ -123,8 +122,17 @@ function orphanDiagnostics(text: string, spans?: import("./spans").Scan): Diagno
  * so add-item, split, indent, outdent and both moves are grey until the list is
  * in that form, and this is the one click that puts it there.
  */
-function bracketListDiagnostics(text: string, spans?: import("./spans").Scan): Diagnostic[] {
-  return bracketLists(text, spans).map((l) => ({
+async function bracketListDiagnostics(text: string): Promise<Diagnostic[]> {
+  let lists: BracketListAnswer[] = [];
+  try {
+    // Which lists are in the body-bracket form, and what the argument form of
+    // each one is, is the engine's `listedit bracket-lists` (#444).
+    lists = (await listEdit(text, "bracket-lists")).lists ?? [];
+  } catch (e) {
+    console.warn("ksav: the bracket-list ask did not answer", e);
+    return [];
+  }
+  return lists.map((l) => ({
     from: l.from,
     to: l.to,
     severity: "info" as const,
@@ -134,24 +142,36 @@ function bracketListDiagnostics(text: string, spans?: import("./spans").Scan): D
       {
         name: t("lintBracketListAction"),
         apply: (view: EditorView) => {
-          // Recomputed against the live document: the writer may have typed
-          // since the lint ran, which moves every position after the edit.
-          const now = bracketLists(docTextOf(view.state.doc)).find((q) => q.from === l.from);
-          if (!now) return;
-          view.dispatch({
-            changes: { from: now.from, to: now.to, insert: now.text },
-            selection: { anchor: now.from + now.text.length },
-            scrollIntoView: true,
-          });
+          void applyBracketList(view, l.from);
         },
       },
     ],
   }));
 }
 
+/**
+ * Put one bracket-form list into the argument form, from the engine's answer.
+ *
+ * Asked again against the live document: the writer may have typed since the
+ * lint ran, which moves every position after the edit. A dropped ask changes
+ * nothing.
+ */
+async function applyBracketList(view: EditorView, from: number): Promise<void> {
+  const text = docTextOf(view.state.doc);
+  const answer = await listEdit(text, "bracket-lists").catch(() => null);
+  if (!answer || docTextOf(view.state.doc) !== text) return;
+  const now = (answer.lists ?? []).find((q) => q.from === from);
+  if (!now) return;
+  view.dispatch({
+    changes: { from: now.from, to: now.to, insert: now.text },
+    selection: { anchor: now.from + now.text.length },
+    scrollIntoView: true,
+  });
+}
+
 const bracketLinter = scanLinter(
   async (text, spans) => {
-    const orphans = orphanDiagnostics(text, spans).concat(bracketListDiagnostics(text, spans));
+    const orphans = orphanDiagnostics(text, spans).concat(await bracketListDiagnostics(text));
     const { problems } = await analysis(text);
     if (!problems || !problems.length) return orphans;
     return orphans.concat(

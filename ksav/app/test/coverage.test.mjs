@@ -92,8 +92,11 @@ const NOT_OFFERED = {
   הגדרות_רשימות: { kind: "panel", kindKey: "lists" },
   הגדרות_טבלאות: { kind: "panel", kindKey: "tables" },
   הגדרות_סקירה: { kind: "panel", kindKey: "review" },
-  // Structural arguments: the list and table operations write these.
-  פריט: { kind: "argument", by: "lists.ts" },
+  // Structural arguments: the list and table operations write these. Which item
+  // command a list writes is the engine's `listedit` answer now (#444), so the
+  // evidence for this one is the registry of command spellings the view reads —
+  // not a module of the view that spells it.
+  פריט: { kind: "argument", by: "engine.gen.ts" },
   תא: { kind: "argument", by: "table.ts" },
   כותרת_תא: { kind: "argument", by: "table.ts" },
   מיזוג: { kind: "argument", by: "table.ts" },
@@ -344,9 +347,12 @@ for (const name of ["הערה_על_הערה", "הערה_א"]) {
 // caret was in prose, and useless, because what to do about that is exactly the
 // verb that did not exist.
 {
-  const LISTS = read("lists.ts");
-  ok("there is a verb", LISTS.includes("export function makeList("));
-  ok("…and it refuses out loud", LISTS.includes("export function canMakeList("));
+  // `lists.ts` is deleted (#444): the verb is the engine's `listedit make` and
+  // the refusal its `listedit can` for `makeList`. What the view keeps is the
+  // door and the prose strip that offers it.
+  ok("there is a verb", read("editoracts.ts").includes('listEdit(doc, "make"'));
+  ok("…and it refuses out loud", read("editoracts.ts").includes('listEdit(doc, "at"'));
+  ok("…asked of the engine, not decided here", read("contextbar.ts").includes('action: "makeList"'));
   // Through `insertSnippet`, so the toolbar, the menu, the palette and the
   // keyboard all do it — one producer, which is the rule this file exists to
   // keep. The plan is the engine's `insertedit` now (#444): the view's half
@@ -377,8 +383,9 @@ for (const name of ["הערה_על_הערה", "הערה_א"]) {
     ok(`…and explained in ${lang}`, !!DICTS[lang].proseStripNote);
   }
   // A second paragraph under one number: the third reading of Enter in a list,
-  // and the one that had no key at all.
-  ok("an item can hold two paragraphs", LISTS.includes("export function paraInItem("));
+  // and the one that had no key at all. The rule is the engine's `listedit
+  // para`; the registry's entry is what gives it a key and a name.
+  ok("an item can hold two paragraphs", read("structure.ts").includes('onList("para", "paraInItem")'));
   ok("…as an operation like the rest", read("structure.ts").includes('id: "list.paraInItem"'));
   ok("…with a key", read("bindings.ts").includes('"list.paraInItem"'));
   // Per level, which Typst has always read and no control could write.

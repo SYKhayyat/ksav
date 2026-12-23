@@ -35,12 +35,17 @@
 // them honest is `test/structure.test.mjs`, which sweeps every action over every
 // caret position of a corpus and fails if `enabled` and `run` ever disagree.
 
-import type { NoteFlowAnswer } from "./api";
-import { noteFlow, remembered } from "./edits";
+import type { ListEditAnswer, ListInfoAnswer, ListItemInfo, NoteFlowAnswer } from "./api";
+import { listEdit, noteFlow, onEditAnswer, remembered } from "./edits";
 import * as heads from "./headings";
-import * as lists from "./lists";
 import * as tables from "./table";
 import * as notes from "./notes";
+
+/** One item of a list, and where it stands in its list. */
+type Here = { item: ListItemInfo; index: number } | null;
+
+/** The arguments an engine operation takes beyond the caret. */
+type Args = Record<string, unknown>;
 
 export interface Edit {
   text: string;
@@ -137,9 +142,9 @@ export interface StructureContext {
   readonly doc: string;
   readonly pos: number;
   /** The innermost list containing the caret. */
-  list(): lists.ListInfo | null;
+  list(): ListInfoAnswer | null;
   /** The item of that list the caret is in, and its index. */
-  item(): lists.Here;
+  item(): Here;
   /** The innermost table containing the caret. */
   table(): tables.TableInfo | null;
   /** That table laid out — cells padded to a rectangle, rows indexed. */
@@ -178,11 +183,15 @@ function once<T>(compute: () => T): () => T {
 }
 
 function makeContext(doc: string, pos: number): StructureContext {
-  const list = once(() => lists.listAt(doc, pos));
-  const item = once(() => {
-    const l = list();
-    return l ? lists.itemAt(l, pos, doc) : null;
-  });
+  // The list around the caret and the item it is in are one question to the
+  // engine (`listedit at`, #444), which answers both or neither. Read off the
+  // shelf: the ribbon asks eleven predicates on every caret move, and a miss
+  // asks once and answers "no list" for that frame.
+  const listAnswer = once(() =>
+    remembered<ListEditAnswer>(`listedit:at:${pos}`, doc, () => listEdit(doc, "at", { pos })),
+  );
+  const list = once(() => listAnswer()?.list ?? null);
+  const item = once<Here>(() => listAnswer()?.item ?? null);
   const table = once(() => tables.tableAt(doc, pos));
   const geometry = once(() => {
     const t = table();
@@ -229,6 +238,14 @@ export function contextAt(doc: string, pos: number): StructureContext {
   last = makeContext(doc, pos);
   return last;
 }
+
+// A context resolves each question once, so one built before an answer landed
+// would keep that answer's conservative reading for as long as the caret stayed
+// there. The shelf says when an answer lands; the resolved caret is dropped so
+// the redraw that follows asks again and gets the engine's answer.
+onEditAnswer(() => {
+  last = null;
+});
 
 /** Can this operation act here? For a surface holding a document, not a context. */
 export function isEnabled(action: StructureAction, doc: string, pos: number): boolean {
@@ -280,18 +297,37 @@ function op(
 
 // ---------------------------------------------------------------- lists
 
-/** Wrap a list operation so it finds its own list and reports inapplicability. */
+/**
+ * A list operation that is one `listedit` operation (#444).
+ *
+ * `can` is the engine's own predicate for this caret and this action, and the
+ * edit is the engine's answer for the same caret — so "the control is enabled"
+ * and "the operation acts" cannot drift apart, they are one question asked
+ * twice. Both are shelf reads: the registry is asked on every caret move and a
+ * key handler has to answer now.
+ */
 function onList(
-  can: (list: lists.ListInfo, here: lists.Here) => boolean,
-  fn: (doc: string, list: lists.ListInfo, pos: number) => Edit | null,
+  op: string,
+  action: string,
+  args: (doc: string, pos: number) => Args = () => ({}),
 ): Pick<StructureAction, "enabled" | "run"> {
-  return op(
-    (ctx) => {
-      const list = ctx.list();
-      return list !== null && can(list, ctx.item());
+  const can = (doc: string, pos: number): ListEditAnswer | null =>
+    remembered<ListEditAnswer>(`listedit:can:${action}:${pos}`, doc, () =>
+      listEdit(doc, "can", { pos, action, ...args(doc, pos) }),
+    );
+  const edit = (doc: string, pos: number): ListEditAnswer | null =>
+    remembered<ListEditAnswer>(`listedit:${op}:${pos}`, doc, () =>
+      listEdit(doc, op, { pos, ...args(doc, pos) }),
+    );
+  return {
+    enabled(ctx) {
+      return ctx.list() !== null && can(ctx.doc, ctx.pos)?.enabled === true;
     },
-    (ctx) => fn(ctx.doc, ctx.list()!, ctx.pos),
-  );
+    run(doc, pos) {
+      const found = edit(doc, pos)?.edit ?? null;
+      return found ? { text: found.text, caret: found.caret } : null;
+    },
+  };
 }
 
 const LIST_ACTIONS: StructureAction[] = [
@@ -303,10 +339,7 @@ const LIST_ACTIONS: StructureAction[] = [
     group: "items",
     glyph: "＋",
     label: "listAddItem",
-    ...onList(
-      () => lists.canAddItem(),
-      (doc, list, pos) => lists.addItem(doc, list, pos),
-    ),
+    ...onList("add", "addItem"),
   },
   {
     id: "list.splitItem",
@@ -316,17 +349,11 @@ const LIST_ACTIONS: StructureAction[] = [
     group: "items",
     glyph: "⤶",
     label: "listSplitItem",
-    // Not `canAddItem`, which is always true: splitting declines inside a nested
-    // body of an item, where Enter is the editor's line break and this is not a
-    // list operation at all. The reason says which case it is, because "the
-    // caret is not inside a list" would be false there.
-    ...op(
-      (ctx) => {
-        const list = ctx.list();
-        return list !== null && lists.canSplitItem(ctx.doc, list, ctx.pos);
-      },
-      (ctx) => lists.splitItem(ctx.doc, ctx.list()!, ctx.pos),
-    ),
+    // Not `addItem`, which is always offered inside a list: splitting declines
+    // inside a nested body of an item, where Enter is the editor's line break
+    // and this is not a list operation at all. The reason says which case it is,
+    // because "the caret is not inside a list" would be false there.
+    ...onList("split", "splitItem"),
   },
   {
     id: "list.breakInItem",
@@ -337,12 +364,8 @@ const LIST_ACTIONS: StructureAction[] = [
     label: "listBreakInItem",
     // The one the writer asked for by name: a newline *inside* a bullet — and
     // only inside one. `\` is content markup, so in the list's argument list it
-    // is a syntax error rather than a line break; this used to be `() => true`
-    // and wrote it there. See `lists.canBreakInItem`.
-    ...onList(
-      (_list, here) => lists.canBreakInItem(here),
-      (doc, list, pos) => lists.breakInItem(doc, list, pos),
-    ),
+    // is a syntax error rather than a line break.
+    ...onList("break", "breakInItem"),
   },
   {
     id: "list.paraInItem",
@@ -355,10 +378,7 @@ const LIST_ACTIONS: StructureAction[] = [
     // a second *paragraph* under one number, which is what a se'if with two
     // paragraphs needs. Enter makes the next item and Shift+Enter makes a line
     // in this one; neither of those is this.
-    ...onList(
-      (_list, here) => lists.canBreakInItem(here),
-      (doc, list, pos) => lists.paraInItem(doc, list, pos),
-    ),
+    ...onList("para", "paraInItem"),
   },
   {
     id: "list.deleteItem",
@@ -367,10 +387,7 @@ const LIST_ACTIONS: StructureAction[] = [
     group: "items",
     glyph: "✕",
     label: "listDeleteItem",
-    ...onList(
-      (_list, here) => lists.canDeleteItem(here),
-      (doc, list, pos) => lists.deleteItem(doc, list, pos),
-    ),
+    ...onList("delete", "deleteItem"),
   },
   {
     id: "list.indent",
@@ -380,10 +397,7 @@ const LIST_ACTIONS: StructureAction[] = [
     group: "level",
     glyph: "⇥",
     label: "listIndentItem",
-    ...onList(
-      (_list, here) => lists.canIndentItem(here),
-      (doc, list, pos) => lists.indentItem(doc, list, pos),
-    ),
+    ...onList("indent", "indentItem"),
   },
   {
     id: "list.outdent",
@@ -392,13 +406,7 @@ const LIST_ACTIONS: StructureAction[] = [
     group: "level",
     glyph: "⇤",
     label: "listOutdentItem",
-    ...op(
-      (ctx) => {
-        const list = ctx.list();
-        return list !== null && lists.canOutdentItem(ctx.doc, list, ctx.item());
-      },
-      (ctx) => lists.outdentItem(ctx.doc, ctx.list()!, ctx.pos),
-    ),
+    ...onList("outdent", "outdentItem"),
   },
   {
     id: "list.moveUp",
@@ -407,10 +415,7 @@ const LIST_ACTIONS: StructureAction[] = [
     group: "order",
     glyph: "▲",
     label: "listMoveUp",
-    ...onList(
-      (list, here) => lists.canMoveItem(list, here, -1),
-      (doc, list, pos) => lists.moveItem(doc, list, pos, -1),
-    ),
+    ...onList("move", "moveUp", () => ({ by: -1 })),
   },
   {
     id: "list.moveDown",
@@ -419,10 +424,7 @@ const LIST_ACTIONS: StructureAction[] = [
     group: "order",
     glyph: "▼",
     label: "listMoveDown",
-    ...onList(
-      (list, here) => lists.canMoveItem(list, here, 1),
-      (doc, list, pos) => lists.moveItem(doc, list, pos, 1),
-    ),
+    ...onList("move", "moveDown", () => ({ by: 1 })),
   },
   {
     id: "list.bullets",
@@ -431,10 +433,7 @@ const LIST_ACTIONS: StructureAction[] = [
     group: "kind",
     glyph: "•",
     label: "listAsBullets",
-    ...onList(
-      (list) => lists.canSetKind(list, "bullets"),
-      (doc, list, pos) => lists.setKind(doc, list, "bullets", pos),
-    ),
+    ...onList("set-kind", "setKind", () => ({ kind: "bullets" })),
   },
   {
     id: "list.numbered",
@@ -443,10 +442,7 @@ const LIST_ACTIONS: StructureAction[] = [
     group: "kind",
     glyph: "1.",
     label: "listAsNumbered",
-    ...onList(
-      (list) => lists.canSetKind(list, "numbered"),
-      (doc, list, pos) => lists.setKind(doc, list, "numbered", pos),
-    ),
+    ...onList("set-kind", "setKind", () => ({ kind: "numbered" })),
   },
   {
     id: "list.hebrew",
@@ -455,10 +451,7 @@ const LIST_ACTIONS: StructureAction[] = [
     group: "kind",
     glyph: "א.",
     label: "listAsHebrew",
-    ...onList(
-      (list) => lists.canSetKind(list, "hebrew"),
-      (doc, list, pos) => lists.setKind(doc, list, "hebrew", pos),
-    ),
+    ...onList("set-kind", "setKind", () => ({ kind: "hebrew" })),
   },
 ];
 

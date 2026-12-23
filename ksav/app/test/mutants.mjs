@@ -685,16 +685,13 @@ const MUTANTS = [
     why: "naming a style after one that exists answers with the raw key `styleNameTakn` instead of a sentence",
     run: ["node", "test/run.mjs", "messagekeys"],
     steps: [{ replace: "src/styles.ts", from: 'return "styleNameTaken"', to: 'return "styleNameTakn"' }],
-  },  {
-    id: "typing-enter-splits-inside-a-note",
-    fence: "typing",
-    why: "canSplitItem says yes inside a note in a bullet, so Enter adds `פריט[]` to the bottom of the list and moves the caret there, which is UAT 10 as the writer reported it, while lists.test.mjs's module checks of itemAt stay green",
-    run: ["node", "test/rules/typing.mjs"],
-    red: /✗ typing:/u,
-    needs: ["KSAV_CHROMIUM"],
-    rebuild: "build:wasm",
-    steps: [{ replace: "src/lists.ts", from: "  if (itemAt(list, pos, doc)) return true;\n  return itemAt(list, pos) === null;", to: "  if (itemAt(list, pos, doc)) return true;\n  return itemAt(list, pos) === null || pos >= 0;" }],
   },
+  // `typing-enter-splits-inside-a-note` mutated `lists.ts::canSplitItem`, which
+  // is deleted (#444): whether Enter may split inside a note in a bullet is the
+  // engine's `listedit can` for `splitItem` now (`engine/src/edits.rs`), and
+  // this harness only rewrites files under `app/src`. The check it killed —
+  // `test/rules/typing.mjs` — still runs; what it can no longer be shown to
+  // catch from here is a rule that no longer lives on this side of the wire.
   {
     id: "typing-ctrl-enter-unbound-in-a-note",
     fence: "typing",

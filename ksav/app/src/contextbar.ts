@@ -13,7 +13,8 @@ import { dismissForeignHydra } from "./hydra";
 import * as chrome from "./ribbon";
 import * as structure from "./structure";
 import * as styles from "./styles";
-import * as lists from "./lists";
+import { listEdit, onEditAnswer, remembered } from "./edits";
+import type { ListEditAnswer } from "./api";
 import { settings } from "./settings";
 import { getLang, t, tf } from "./i18n";
 import { el } from "./dom";
@@ -23,6 +24,21 @@ import { docTextOf } from "./spans";
 import { noteDepthAt } from "./notes";
 
 const { chromeWiring } = chrome;
+
+/**
+ * Can the paragraphs a selection touches become a list?
+ *
+ * Whether there is something to make a list of, and whether the caret is
+ * already in one, is the engine's `listedit can` for `makeList` (#444). The
+ * strip is drawn synchronously on every caret move, so this reads the shelf: a
+ * miss asks once and answers "no" for that frame.
+ */
+function canMakeListHere(doc: string, from: number, to: number): boolean {
+  const answer = remembered<ListEditAnswer>(`listedit:can:makeList:${from}:${to}`, doc, () =>
+    listEdit(doc, "can", { pos: from, to, action: "makeList" }),
+  );
+  return answer?.enabled === true;
+}
 
 // ---------------------------------------------------------------- table editing
 //
@@ -132,7 +148,7 @@ export function updateContextBar() {
     // was typing a paragraph — so the strip is kept and the default is quiet.
     // See `Settings.proseStrip`.
     const sel = runtime.view.state.selection.main;
-    if (settings.proseStrip && lists.canMakeList(doc, sel.from, sel.to)) {
+    if (settings.proseStrip && canMakeListHere(doc, sel.from, sel.to)) {
       const signature = `prose|${getLang()}`;
       if (bar.dataset.signature !== signature || !bar.childElementCount) {
         bar.dataset.signature = signature;
@@ -272,3 +288,9 @@ export function updateContextBar() {
   bar.replaceChildren(...children);
   openPanel("context-bar");
 }
+
+// Which operations can act here is the engine's answer now (#444), and a miss
+// reads as "not enabled" until the ask lands. The strip is redrawn when an
+// answer does land, so the control is never left grey because its answer was
+// still on its way — the one visible cost of asking instead of computing.
+onEditAnswer(() => updateContextBar());

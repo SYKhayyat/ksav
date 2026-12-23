@@ -184,6 +184,7 @@ export function remembered<T>(
       if (shelf.get(key) !== slot) return;
       slot.answer = answer;
       slot.pending = false;
+      tell();
     },
     () => {
       if (shelf.get(key) === slot) shelf.delete(key);
@@ -197,4 +198,37 @@ function remember<T>(b: Backend, key: string, text: string, answer: T): void {
   const shelf = shelfOf(b);
   shelf.set(key, { text, answer, pending: false });
   trim(shelf);
+  tell();
+}
+
+// ---------------------------------------------------------------- the telling
+//
+// A synchronous reader answers conservatively while the ask is out, and that
+// answer changes under it when the answer lands. A surface that has already
+// drawn the control is told, so it can redraw with the engine's answer instead
+// of showing "not enabled" until the next caret move — the one visible cost of
+// asking instead of computing, and this is what removes it.
+
+const LISTENERS = new Set<() => void>();
+let telling = false;
+
+/** Ask to be told when an answer lands on the shelf. */
+export function onEditAnswer(fn: () => void): void {
+  LISTENERS.add(fn);
+}
+
+/** One redraw per batch of answers: a caret move asks a dozen questions at once. */
+function tell(): void {
+  if (telling) return;
+  telling = true;
+  void Promise.resolve().then(() => {
+    telling = false;
+    for (const fn of LISTENERS) {
+      try {
+        fn();
+      } catch (e) {
+        console.warn("ksav: a surface could not redraw on an editing answer", e);
+      }
+    }
+  });
 }

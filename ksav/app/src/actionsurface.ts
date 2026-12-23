@@ -27,7 +27,6 @@ import * as zoom from "./zoom";
 import { ACTION_COMMAND, BREAK_COMMAND, PLACED_COMMANDS, runRegisteredAction } from "./actions";
 import { syncSettingsDrawer } from "./settingsdrawer";
 import { EditorView } from "@codemirror/view";
-import { LIST_DEPTHS } from "./lists";
 import { applyCustomStyle } from "./customstyles";
 import { compileNow } from "./compile";
 import { cyclePaneZoom } from "./panehost";
@@ -42,6 +41,13 @@ import { linkifySelection, refreshSources, askForMekor } from "./girsa";
 import { openSmartNav } from "./smartnav";
 import { markReview, addComment } from "./reviewpanel";
 import { brackets } from "./edits";
+
+/**
+ * The list depths the lists feature offers — shared by the ribbon's list row and
+ * main's action-command door builder. Presentation: how many nested lists a
+ * fold is offered for, not a rule about the document (#444).
+ */
+const LIST_DEPTHS = [1, 2, 3] as const;
 import { narrowHere, widenHere, undoHere, redoHere } from "./paneview";
 import * as macros from "./macros";
 import { noteAction, toggleRecording, savedMacros, playMacro } from "./macros";

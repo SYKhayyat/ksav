@@ -178,6 +178,7 @@ const INVENTORY = {
   "src/bracket-lint.ts:healAll": "guarded; a dropped ask repairs nothing and the promise cannot reject",
   "src/bracket-lint.ts:healOne": "guarded; the same ask as healAll, and a dropped ask dispatches nothing",
   "src/actionsurface.ts:healAll": "guarded; healAll cannot reject, and the `then` only writes the status line",
+  "src/bracket-lint.ts:applyBracketList": "guarded; a dropped ask changes nothing — the lists are the engine's `listedit` answer",
   "src/apparatus-lint.ts:renderAllNotes": "returns the number of dumps added; no promise",
   "src/numbering-lint.ts:renumberAll": "returns the number of fields renumbered; no promise",
   "src/appheader.ts:undoHere": "a synchronous command that returns a boolean; no promise",

@@ -116,6 +116,96 @@ async function main() {
     same("commandedit · fold-lists · the line of every list at that depth", lists.lines?.length, 1);
   }
 
+  // ---- listedit: what Enter, Tab and Backspace do in a list ------------------
+
+  {
+    const L = "#רשימה(\n  פריט[ראשון],\n  פריט[שני],\n  פריט[שלישי],\n)\n";
+    const at = await ask("/listedit", { text: L, op: "at", pos: L.indexOf("שני") });
+    same(
+      "listedit · at · the list and the item the caret is in",
+      [at.list?.kind, at.list?.items?.length, at.item?.index],
+      ["bullets", 3, 1],
+    );
+    same("listedit · at · outside every list there is none", (await ask("/listedit", { text: L + "\nאחרי", op: "at", pos: L.length + 3 })).list, null);
+    const nestedDoc = "#רשימה(\n  פריט[חיצוני\n    #רשימה(פריט[פנימי],)],\n  פריט[אחרון],\n)\n";
+    const inner = await ask("/listedit", { text: nestedDoc, op: "at", pos: nestedDoc.indexOf("פנימי") });
+    same("listedit · at · the innermost list, and its depth", [inner.list?.items?.length, inner.list?.depth], [1, 1]);
+
+    const can = async (text, args) => (await ask("/listedit", { text, op: "can", ...args })).enabled;
+    same("listedit · can · adding an item is always possible in a list", await can(L, { pos: L.indexOf("שני"), action: "addItem" }), true);
+    same("listedit · can · the first item cannot nest", await can(L, { pos: L.indexOf("ראשון"), action: "indentItem" }), false);
+    same("listedit · can · the last item cannot move down", await can(L, { pos: L.indexOf("שלישי"), action: "moveDown" }), false);
+    same("listedit · can · the last item can move up", await can(L, { pos: L.indexOf("שלישי"), action: "moveUp" }), true);
+    same("listedit · can · a list is not offered the kind it already is", await can(L, { pos: L.indexOf("שני"), action: "setKind", kind: "bullets" }), false);
+    same("listedit · can · and is offered another", await can(L, { pos: L.indexOf("שני"), action: "setKind", kind: "numbered" }), true);
+
+    const add = await ask("/listedit", { text: L, op: "add", pos: L.indexOf("שני") });
+    const afterAdd = await ask("/listedit", { text: add.edit?.text, op: "at", pos: add.edit?.caret });
+    same(
+      "listedit · add · a fourth item, and the caret is inside it",
+      [afterAdd.list?.items?.length, add.edit?.text?.[add.edit.caret]],
+      [4, "]"],
+    );
+    const split = await ask("/listedit", { text: "#רשימה(פריט[שתיים],)", op: "split", pos: "#רשימה(פריט[ש".length });
+    same(
+      "listedit · split · the item is cut at the caret and the tail moves to a new one",
+      [split.edit?.text?.includes("פריט[ש]"), split.edit?.text?.includes("פריט[תיים]")],
+      [true, true],
+    );
+    const brk = await ask("/listedit", { text: L, op: "break", pos: L.indexOf("שני") + 1 });
+    same("listedit · break · a line break inside the item", brk.edit?.text?.includes(" \\\n"), true);
+    const para = await ask("/listedit", { text: L, op: "para", pos: L.indexOf("שני") + 1 });
+    const atPara = para.edit?.caret ?? 0;
+    same(
+      "listedit · para · a blank line, which is what a paragraph break is",
+      [para.edit?.text?.slice(atPara - 2, atPara), para.edit?.text?.includes("\\\n")],
+      ["\n\n", false],
+    );
+    const indented = await ask("/listedit", { text: L, op: "indent", pos: L.indexOf("שני") });
+    const inside = await ask("/listedit", { text: indented.edit?.text, op: "at", pos: indented.edit?.caret });
+    same("listedit · indent · the item is nested in a list of its own", [inside.list?.depth, inside.list?.items?.length], [1, 1]);
+    const deleted = await ask("/listedit", { text: L, op: "delete", pos: L.indexOf("שני") });
+    same(
+      "listedit · delete · the item goes and its neighbours stay",
+      [deleted.edit?.text?.includes("שני"), deleted.edit?.text?.includes("ראשון"), deleted.edit?.text?.includes("שלישי")],
+      [false, true, true],
+    );
+    const moved = await ask("/listedit", { text: L, op: "move", pos: L.indexOf("שני"), by: -1 });
+    same("listedit · move · the item swaps with the one above", moved.edit?.text?.indexOf("שני") < moved.edit?.text?.indexOf("ראשון"), true);
+    const kind = await ask("/listedit", { text: L, op: "set-kind", pos: L.indexOf("שני"), kind: "numbered" });
+    const retyped = await ask("/listedit", { text: kind.edit?.text, op: "at", pos: kind.edit?.caret });
+    same("listedit · set-kind · the command changes and every item survives", [retyped.list?.kind, retyped.list?.items?.length], ["numbered", 3]);
+
+    const P = "אחת\nשתים\nשלש";
+    const made = await ask("/listedit", { text: P, op: "make", pos: 0, to: P.length, kind: "auto", lang: "he" });
+    same("listedit · make · one item per line, bullets when nothing was numbered", made.edit?.text?.startsWith("#רשימה("), true);
+    same("listedit · make · the caret lands in the first item", made.edit?.text?.slice(made.edit.caret, made.edit.caret + 3), "אחת");
+    const digits = "1. אחת\n2. שתים";
+    const numbered = await ask("/listedit", { text: digits, op: "make", pos: 0, to: digits.length, kind: "auto", lang: "he" });
+    same("listedit · make · typed digits choose a numbered list, and the digits come off", [numbered.edit?.text?.startsWith("#ממוספרת("), /1\./.test(numbered.edit?.text ?? "")], [true, false]);
+    same("listedit · make · refused inside a list", (await ask("/listedit", { text: L, op: "make", pos: L.indexOf("ראשון"), to: L.indexOf("ראשון"), kind: "auto", lang: "he" })).edit, null);
+
+    const bracket = "#רשימה[#פריט[אלף] #פריט[בית]]";
+    const offers = (await ask("/listedit", { text: bracket, op: "bracket-lists" })).lists ?? [];
+    same("listedit · bracket-lists · a bracketed list is offered a conversion", [offers.length, offers[0]?.text], [1, "#רשימה(פריט[אלף], פריט[בית])"]);
+    same("listedit · bracket-lists · the argument form is left alone", (await ask("/listedit", { text: "#רשימה(פריט[א], פריט[ב])", op: "bracket-lists" })).lists?.length, 0);
+    same(
+      "listedit · bracket-lists · named arguments are carried across",
+      (await ask("/listedit", { text: "#רשימה(סמן: [–])[א][ב]", op: "bracket-lists" })).lists?.[0]?.text,
+      "#רשימה(סמן: [–], פריט[א], פריט[ב])",
+    );
+    same(
+      "listedit · bracket-lists · an English list keeps its own spelling",
+      (await ask("/listedit", { text: "#bullets[#item[a] #item[b]]", op: "bracket-lists" })).lists?.[0]?.text,
+      "#bullets(item[a], item[b])",
+    );
+    same(
+      "listedit · bracket-lists · the conversion is a list the ribbon can act on",
+      (await ask("/listedit", { text: offers[0]?.text ?? "", op: "at", pos: (offers[0]?.text ?? "").indexOf("אלף") })).list?.items?.length,
+      2,
+    );
+  }
+
   // ---- brackets: which bracket closes which, and where moving out lands ----
 
   {

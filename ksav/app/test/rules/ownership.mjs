@@ -34,7 +34,6 @@ export const CLASSIFIED = {
   notes: { kind: "model", issue: 443, why: "the note index" },
   numbering: { kind: "model", issue: 442, why: "list numbers and declared counters" },
   deferred: { kind: "model", issue: 442, why: "which page a deferred note prints on" },
-  lists: { kind: "model", issue: 444, why: "what Enter, Tab and Backspace do in a list" },
   insertion: { kind: "transport", issue: null, why: "the client half of the engine's insertedit: the one insertion path and the writer's snippet settings" },
   headings: { kind: "model", issue: 444, why: "promote and demote, and the level under the caret" },
   notenav: { kind: "transport", issue: null, why: "the client half of the engine's noteflow: which box shows a note, and the two keys" },
@@ -194,7 +193,10 @@ export const QUESTIONS = [
     id: "edit-list",
     question: "what Enter, Tab and Backspace do in a list",
     engine: "listedit",
-    view: ["lists.ts:234 addItem · :286 splitItem · indent · outdent · move · setKind · deleteItem"],
+    // `lists.ts` is deleted (#444): the list around a caret, what each operation
+    // does to it and whether one applies are the engine's `listedit`. The
+    // registry reads its answers off the shelf and `LIST_DEPTHS` is presentation.
+    view: [],
     issue: 444,
   },
   {

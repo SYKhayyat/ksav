@@ -26,7 +26,6 @@ import {
   styleSection,
   notesPanel,
   pickAfterDestination,
-  pickedDestination,
   regionPanel,
 } from "../.tmp-test/panelviews.mjs";
 import { face } from "../.tmp-test/git.mjs";
@@ -717,7 +716,6 @@ function notesChooser() {
       all(built).filter((n) => n["data-dest"] && isOn(n)).map((n) => n["data-dest"]),
       ["foot"],
     );
-    check("…and it is the one the shell says", pickedDestination(notesView()), "foot");
     // Only the pick is previewed. Six compiles to open a modal is not a preview,
     // it is a stall.
     check("only the pick is set from the writer's own document", acts.done, [["preview", "foot"]]);

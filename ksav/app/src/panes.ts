@@ -17,8 +17,8 @@
 //
 // # What a pane owns, and what it does not
 //
-// Owns: its view (a scope in a mode), its caret, its scroll, its zoom, its fold
-// state, and which box its scroll follows.
+// Owns: its view (a scope in a mode), its caret, its scroll, its fold state, and
+// which box its scroll follows.
 //
 // Does not own: the text. Typing in one pane appears in every pane showing that
 // document, because they are views of one document and not copies of it. The
@@ -149,8 +149,6 @@ export interface Leaf {
   link: Link;
   /** Where this box is scrolled to. Per box; that is most of the point. */
   scrollTop: number;
-  /** 1 is unscaled. */
-  zoom?: number;
 }
 
 // The link refusals read the registry, and a tree is a thing tests build
@@ -197,21 +195,6 @@ export function leaf(what: View | Renderer, doc: string | null = null, extra: Pa
 /** Every pane in the tree, left to right and top to bottom. */
 export function leaves(node: PaneNode): Leaf[] {
   return node.kind === "leaf" ? [node] : [...leaves(node.a), ...leaves(node.b)];
-}
-
-/**
- * Any node with this id — a pane **or** a split.
- *
- * `find` answers leaves only, which was right while every id anybody held was a
- * pane's. Zooming holds a *region*, and a region is usually a split: *"there
- * should be an easier way to zoom in on a window — it should be with its split
- * etc"*. A writer reading a sefer in two columns wants both columns big, not one
- * of them alone, and the node that means "both columns" is their parent.
- */
-export function nodeById(node: PaneNode, id: string): PaneNode | undefined {
-  if (node.id === id) return node;
-  if (node.kind === "leaf") return undefined;
-  return nodeById(node.a, id) ?? nodeById(node.b, id);
 }
 
 /** The split holding this node, or undefined at the root. */

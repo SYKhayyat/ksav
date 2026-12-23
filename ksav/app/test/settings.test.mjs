@@ -40,6 +40,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { dirOf } from "../tools/paths.mjs";
 import { hasKey } from "../.tmp-test/i18n.mjs";
+import { whereInSource } from "./source.mjs";
 
 const SRC = path.resolve(dirOf(import.meta.url), "..", "src");
 
@@ -660,6 +661,60 @@ function eachSyncSwitchGatesItsOwnBehaviour() {
       broken = false;
       settings.saveSettings();
     }
+  }
+
+  // ------------------------------------------------ one wiring, one ValueOf (#314)
+  //
+  // Both were declared twice — once in `settings.ts` and once, under the same
+  // names, in `settingsdrawer.ts` — and the drawer's copy of `ValueOf` was not
+  // the same type: it covered `keyof Settings` only, so a page field's value
+  // fell to `never` while `settings.now` read it from the document. The one
+  // `ValueOf` now lives in `settings.ts`, covers both sides of `Field`, and the
+  // drawer imports it; the two wirings are different contracts and no longer
+  // share a name (`SettingsWiring` is the model's, `DrawerWiring` the view's).
+  //
+  // Fenced in source because the failure is a second declaration: a runtime
+  // assertion would import the copy that won and agree with itself.
+  {
+    const settingsSrc = readFileSync(path.join(SRC, "settings.ts"), "utf8");
+    const drawerSrc = readFileSync(path.join(SRC, "settingsdrawer.ts"), "utf8");
+    const mainSrc = readFileSync(path.join(SRC, "main.ts"), "utf8");
+    check(
+      "ValueOf is declared once, in settings.ts",
+      whereInSource(/^export type ValueOf\b/m),
+      ["settings.ts"],
+    );
+    check(
+      "SettingsWiring is declared once, in settings.ts",
+      whereInSource(/^export interface SettingsWiring\b/m),
+      ["settings.ts"],
+    );
+    notOk(
+      "settingsdrawer.ts declares no ValueOf of its own",
+      /^(?:export\s+)?type ValueOf\b/m.test(drawerSrc),
+    );
+    notOk(
+      "settingsdrawer.ts declares no SettingsWiring of its own",
+      /^(?:export\s+)?interface SettingsWiring\b/m.test(drawerSrc),
+    );
+    ok(
+      "the drawer imports the one ValueOf from settings.ts",
+      /^import type \{[^}]*\bValueOf\b[^}]*\} from "\.\/settings";/m.test(drawerSrc),
+    );
+    ok(
+      "the drawer's live() and write() use the shared ValueOf",
+      /live\(key: Field\):\s*ValueOf<Field>/u.test(drawerSrc) &&
+        /write<K extends Field>\(key: K, value: ValueOf<K>\)/u.test(drawerSrc),
+    );
+    ok(
+      "settings.ts's reader and writer use the same ValueOf",
+      /now<K extends Field>\(key: K\):\s*ValueOf<K>/u.test(settingsSrc) &&
+        /setSetting<K extends Field>\(key: K, value: ValueOf<K>\)/u.test(settingsSrc),
+    );
+    ok(
+      "the shell gives the drawer settings.ts's own value reader and writer",
+      /live:\s*now,/.test(mainSrc) && /write:\s*setSetting,/.test(mainSrc),
+    );
   }
 
 }

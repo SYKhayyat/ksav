@@ -171,7 +171,7 @@ export function notesSpan(doc: string, scope: Scope, caret: number | null = null
   const caretNote = scope.under === "caret" ? innermostAt(all, caret) : null;
   if (same && held.caretNote === caretNote) return held.span;
   const now = scan(doc);
-  const made = (held && !same ? listAfter(held, scope, now, all) : null) ?? wholeList(doc, scope, all, caretNote);
+  const made = (held && !same ? listAfter(doc, held, scope, now, all) : null) ?? wholeList(doc, scope, all, caretNote);
   LISTS.delete(key);
   LISTS.set(key, { doc, scan: now, all, caretNote, index: generation, ...made });
   if (LISTS.size > LISTS_KEPT) LISTS.delete(LISTS.keys().next().value!);
@@ -275,7 +275,7 @@ function spanOfPieces(pieces: Piece[]): Span {
  *    a note stands in a deferred body: the stretch's notes are found by
  *    halving.
  */
-function listAfter(held: Held, scope: Scope, now: Scan, all: readonly NoteSpan[]): Made | null {
+function listAfter(doc: string, held: Held, scope: Scope, now: Scan, all: readonly NoteSpan[]): Made | null {
   if (scope.within !== undefined || (scope.under ?? "all") !== "all") return null;
   const was = held.span.pieces;
   if (!held.inOrder || !was || all.length !== held.all.length) return null;
@@ -322,6 +322,10 @@ function listAfter(held: Held, scope: Scope, now: Scan, all: readonly NoteSpan[]
   for (const p of fresh) pieces.push(p);
   for (let i = b; i < was.length; i++) pieces.push(moved(was[i], delta));
   const span = spanOfPieces(pieces);
+  // An edit that takes the last note out of the list leaves it empty for the
+  // same reason a box drawn from nothing is: no answer yet about this text is
+  // not the claim that the document has no notes (`wholeList`, #480).
+  if (span.empty && !indexDescribes(doc)) span.pending = true;
   LIST_EDITS.set(span, { was: held.span, head, tail: oldTail, delta, a, b, fresh: fresh.length });
   return { span, ordinal: held.ordinal, inOrder: true, far: held.far };
 }

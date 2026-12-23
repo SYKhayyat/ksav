@@ -114,6 +114,66 @@ or a fold answers — `text', `from', `to' and `select'."
       t)
      (t nil))))
 
+(defun ksav-doc--insert-plan (snippet &optional from to)
+  "Ask the engine's `insertedit' service how SNIPPET lands at the caret.
+FROM and TO are buffer positions; when omitted the active region is used, or
+the caret alone.  The engine answers with the snippet to splice and the caret
+inside it, a whole-document rewrite, a refusal, or a note that needs the note
+chooser.  The splice and the rewrite are applied here and the answer is
+returned; nil means nothing changed."
+  (let* ((text (ksav-doc--text))
+         (start (or from (if (use-region-p) (region-beginning) (point))))
+         (end (or to (if (use-region-p) (region-end) start)))
+         (sel (if (> end start)
+                  (buffer-substring-no-properties start end)
+                ""))
+         (answer (ksav-ask "insertedit"
+                           `((text . ,text)
+                             (pos . ,(ksav-doc--offset text start))
+                             (to . ,(ksav-doc--offset text end))
+                             (selText . ,sel)
+                             (snippet . ,snippet)
+                             (op . "plan"))))
+         (result (alist-get 'result answer))
+         (kind (alist-get 'kind result)))
+    (cond
+     ((null result)
+      (message "Ksav: the engine planned nothing for that snippet")
+      nil)
+     ((equal kind "refuse")
+      (message "Ksav: that cannot go here — %s" (alist-get 'reason result))
+      nil)
+     ((equal kind "rewrite")
+      (ksav-doc--replace (or (alist-get 'text result) "")
+                         (or (alist-get 'caret result) 0))
+      t)
+     ((equal kind "edit")
+      (let* ((new (or (alist-get 'text result) ""))
+             (at (or (alist-get 'cursor result) 0))
+             (inhibit-read-only t))
+        (save-restriction
+          (widen)
+          (goto-char start)
+          (delete-region start end)
+          (insert new)
+          (goto-char (+ start (1- (ksav-doc--position new at)))))
+        t))
+     ((equal kind "note")
+      ;; A note is a layout the window's note chooser builds.  Emacs has no
+      ;; chooser yet, so the marker is inserted and the caret left at its end
+      ;; rather than pretending the note's body was made.
+      (message "Ksav: this is a note — the note chooser is not in Emacs yet")
+      (let ((inhibit-read-only t))
+        (save-restriction
+          (widen)
+          (goto-char start)
+          (delete-region start end)
+          (insert (or (alist-get 'marker result) snippet))))
+      t)
+     (t
+      (message "Ksav: the engine planned nothing for that snippet")
+      nil))))
+
 ;;;; ---------------------------------------------------- the document's answers
 
 (defun ksav-direction ()
@@ -289,7 +349,12 @@ shipped defaults.  The refusals are the engine's own words."
                       (alist-get 'config ksav--container)))
          ;; An empty alist encodes as `null', and the engine refuses a `setup'
          ;; that is not an object; a hash table encodes as `{}'.
-         (setup (or config (make-hash-table :test 'equal)))
+         (setup (if config
+                    (mapcar (lambda (pair)
+                              (cons (car pair)
+                                    (ksav--for-json-encode (cdr pair))))
+                            config)
+                  (make-hash-table :test 'equal)))
          (answer (ksav-ask "validity" `((setup . ,setup))))
          (refusals (append (alist-get 'refusals answer)
                            (alist-get 'spec_refusals answer))))
@@ -484,21 +549,10 @@ them; `add-contents' writes a table of contents after the title."
   "Put SNIPPET into the document as the engine's `insertedit' service plans it.
 The plan is the rule an insertion follows: the `|' is where the caret lands,
 a command inside a heading or a list body is written the way that context
-wants, and a numbered series continues where the last one stopped."
+wants, and a numbered series continues where the last one stopped.  A region
+is replaced when one is active."
   (interactive "sSnippet: ")
-  (let* ((text (ksav-doc--text))
-         (pos (ksav-doc--offset text (point)))
-         (answer (ksav-ask "insertedit" `((text . ,text) (pos . ,pos) (op . "plan")
-                                          (snippet . ,snippet))))
-         (result (alist-get 'result answer)))
-    (cond
-     ((equal (alist-get 'kind result) "edit")
-      (let ((plan (list (cons 'edit (cons (cons 'text (alist-get 'text result))
-                                          (cons 'caret (alist-get 'cursor result)))))))
-        (ksav-doc--apply plan text)))
-     ((alist-get 'reason result)
-      (message "Ksav: that cannot go here — %s" (alist-get 'reason result)))
-     (t (message "Ksav: the engine planned nothing for that snippet")))))
+  (ksav-doc--insert-plan snippet))
 
 (provide 'ksav-doc)
 ;;; ksav-doc.el ends here

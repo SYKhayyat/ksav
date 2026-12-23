@@ -355,6 +355,17 @@ the buffer follows it, once a second, as the application's panel does."
   "The zero-based page under point in the preview, or nil."
   (get-text-property (point) 'ksav-page))
 
+(defun ksav-preview--character-column ()
+  "The 1-based character column of point on its line.
+The engine counts characters on the line, as Rust's `chars().count()' does, so
+a combining mark (a Hebrew point) is a column of its own and a tab is one, while
+display width would count neither.  `current-column' answers display columns,
+not this."
+  (save-restriction
+    (widen)
+    (1+ (- (point) (line-beginning-position)))))
+
+
 (defun ksav--point-in-points (position)
   "Where POSITION — an event position on a drawn page — is, in Typst points.
 
@@ -431,7 +442,7 @@ layout and there is no layout without one."
   (interactive)
   (let* ((source (current-buffer))
          (line (line-number-at-pos))
-         (column (1+ (current-column)))
+         (column (ksav-preview--character-column))
          ;; The other direction: `line' is a line of this buffer and the
          ;; engine counts in what it is sent, so the preamble is added here
          ;; rather than subtracted.
@@ -480,7 +491,7 @@ and this says so rather than offering a single row."
   (unless (derived-mode-p 'text-mode)
     (user-error "Ksav: not in a source buffer"))
   (let* ((line (line-number-at-pos))
-         (column (1+ (current-column)))
+         (column (ksav-preview--character-column))
          (request (ksav-request `((line . ,(+ line (ksav--preamble-lines)))
                                   (column . ,column))))
          (answer (ksav-call "places" request))

@@ -23,26 +23,43 @@ import { SHELL_DEFAULTS } from "../.tmp-test/shellsettings.mjs";
 import { structureNear } from "../.tmp-test/structure.mjs";
 import { noteDepthAt } from "../.tmp-test/notes.mjs";
 import { inline, install } from "./noterows.mjs";
+import { stubEdits, settledEdits } from "./fakeedits.mjs";
 import { buildRibbon, contextOf, setContext } from "../.tmp-test/shelltabs.mjs";
 
 const src = (f) => readFileSync(path.join(dirOf(import.meta.url), "..", "src", f), "utf8");
 
 export async function run() {
   // ------------------------------------------------- 1. the answer
-  const at = (doc, word) => {
-    const pos = doc.indexOf(word);
-    return contextOf(structureNear(doc, pos)?.structure, noteDepthAt(doc, pos));
-  };
-  const TABLE = `#טבלה(עמודות: 2,\n  תא[ג], תא[ד],\n)\n`;
-  check("in a table, Table", at(TABLE, "ג"), "table");
-  {
-    const doc = "טקסט#הערה[הערה פנימית] סוף";
-    install(doc, [inline(doc, "#הערה[", "הערה פנימית")]);
-    check("in a note, Notes", at(doc, "פנימית"), "notes");
+  //
+  // Which structure holds the caret is the engine's `structure` service (#444).
+  // The node suite has no engine, so the answer for the one document that has a
+  // table is put in front of it, the way `structure.test.mjs` does.
+  const stub = stubEdits({
+    structure: (text) =>
+      text.startsWith("#טבלה")
+        ? { structure: "table", where: { structure: "table", row: 1, rows: 2, col: 1, cols: 2 } }
+        : { structure: null, where: null },
+  });
+  try {
+    const at = async (doc, word) => {
+      const pos = doc.indexOf(word);
+      structureNear(doc, pos);
+      await settledEdits();
+      return contextOf(structureNear(doc, pos)?.structure, noteDepthAt(doc, pos));
+    };
+    const TABLE = `#טבלה(עמודות: 2,\n  תא[ג], תא[ד],\n)\n`;
+    check("in a table, Table", await at(TABLE, "ג"), "table");
+    {
+      const doc = "טקסט#הערה[הערה פנימית] סוף";
+      install(doc, [inline(doc, "#הערה[", "הערה פנימית")]);
+      check("in a note, Notes", await at(doc, "פנימית"), "notes");
+    }
+    check("in prose, nothing", await at("טקסט פשוט כאן", "פשוט"), null);
+    check("a table wins over the note around it", contextOf("table", 1), "table");
+    check("a list is not a contextual tab", contextOf("list", 0), null);
+  } finally {
+    stub.restore();
   }
-  check("in prose, nothing", at("טקסט פשוט כאן", "פשוט"), null);
-  check("a table wins over the note around it", contextOf("table", 1), "table");
-  check("a list is not a contextual tab", contextOf("list", 0), null);
 
   // ------------------------------------------------- 2. the tab
   installChrome();

@@ -3,9 +3,9 @@
 // — and the mirror that feeds it, and the carry across a prose keystroke, keep
 // every synchronous reader on the engine's answer.
 //
-// The window answers here are produced by the TypeScript projection
-// (`scanWire`) over the window text, exactly as the engine's `scandoc.rs`
-// produces them over the same stretch; the splice under test is
+// The window answers here are the version-1 facts of the window text
+// (`tools/scanwire.mjs::serviceOf` over a fresh scan), exactly as the engine's
+// `scandoc.rs` produces them over the same stretch; the splice under test is
 // `spans.ts::applyScanEdit`/`carryScan`. That the engine's own splice equals a
 // fresh scan is `engine/tests/scan_incremental.rs`'s property.
 
@@ -13,7 +13,11 @@ import { check, ok } from "./harness.mjs";
 import { EditorState } from "@codemirror/state";
 import * as spans from "../.tmp-test/spans.mjs";
 import { mirrorScan } from "../.tmp-test/scanmirror.mjs";
+import { serviceOf } from "../tools/scanwire.mjs";
 import { sefer, table, list } from "../tools/seferfixture.mjs";
+
+/** The engine wire facts of a text, from a fresh scan of it. */
+const wireOf = (text) => serviceOf(spans.scanFromScratch(text));
 
 function rng(seed) {
   let s = seed >>> 0;
@@ -81,32 +85,32 @@ function firstDifference(a, b) {
  * off its edge, and the whole scan when either check fails.
  */
 function engineAnswer(oldText, from, to, insert) {
-  const oldWire = spans.scanWire(oldText);
+  const oldWire = wireOf(oldText);
   const head = from === 0 ? 0 : oldText.lastIndexOf("\n", from - 1) + 1;
   const nl = oldText.indexOf("\n", to);
   const tail = nl < 0 ? oldText.length : nl + 1;
   const shift = insert.length - (to - from);
   const crosses = (a, b) => a < tail && b > head && !(a >= head && b <= tail);
   const safe =
-    !oldWire.frames.some((f) => crosses(f.open, f.close)) &&
+    !oldWire.frames.some((f) => crosses(f.open, f.close + 1)) &&
     !oldWire.comments.some((r) => crosses(r.from, r.to)) &&
     !oldWire.strictComments.some((r) => crosses(r.from, r.to)) &&
     !oldWire.raws.some((r) => crosses(r.from, r.to)) &&
     !oldWire.strings.some((r) => crosses(r.from, r.to)) &&
     !oldWire.contentGroups.some((r) => crosses(r.from, r.to)) &&
-    !oldWire.closes.some(([a, b]) => crosses(a, b)) &&
+    !oldWire.closes.some(([a, b]) => crosses(a, b + 1)) &&
     !oldWire.heads.some((h) => crosses(h.from, h.nameTo));
   const newText = oldText.slice(0, from) + insert + oldText.slice(to);
-  if (!safe) return { whole: spans.scanWire(newText) };
+  if (!safe) return { whole: wireOf(newText) };
   const winText = oldText.slice(head, from) + insert + oldText.slice(to, tail);
-  const win = spans.scanWire(winText);
+  const win = wireOf(winText);
   const reachesEnd = head + winText.length === newText.length;
   const openEnded =
     win.comments.some((c) => c.unterminated) ||
     win.raws.some((r) => r.unterminated) ||
     win.strings.some((s) => s.to >= win.text_length) ||
     win.frames.some((f) => f.close >= win.text_length);
-  if (!reachesEnd && openEnded) return { whole: spans.scanWire(newText) };
+  if (!reachesEnd && openEnded) return { whole: wireOf(newText) };
   return {
     changed: true,
     version: 1,
@@ -132,7 +136,7 @@ function chain(name, start, seed, steps) {
   const next = rng(seed);
   spans.clearScanCache();
   let text = start;
-  let held = spans.installScan(text, spans.scanWire(text));
+  let held = spans.installScan(text, wireOf(text));
   let bad = 0;
   for (let step = 0; step < steps; step++) {
     const { from, to, insert } = edit(text, next);
@@ -155,7 +159,7 @@ function chain(name, start, seed, steps) {
   return bad;
 }
 
-/** A fake engine whose whole answers come from `scanWire` and whose window
+/** A fake engine whose whole answers come from `wireOf` and whose window
  *  answers come from `engineAnswer`. */
 function fakeEngine({ failOn = () => false, wrongLength = () => false } = {}) {
   const docs = new Map();
@@ -182,7 +186,7 @@ function fakeEngine({ failOn = () => false, wrongLength = () => false } = {}) {
         return answer;
       }
       docs.set(req.doc, text);
-      const whole = spans.scanWire(text);
+      const whole = wireOf(text);
       return wrongLength(req) ? { ...whole, text_length: whole.text_length + 1 } : whole;
     },
   };
@@ -225,7 +229,7 @@ export async function run() {
     // Inside a word of top-level prose, well away from the `#` calls and note
     // bodies that share every line of the fixture.
     const mid = doc.indexOf("דברי הפוסקים", doc.length >> 1) + 3;
-    const was = spans.installScan(doc, spans.scanWire(doc));
+    const was = spans.installScan(doc, wireOf(doc));
     const edited = doc.slice(0, mid) + "א" + doc.slice(mid);
     const carried = spans.carryScan(doc, [{ from: mid, to: mid, insert: "א" }], edited);
     ok("a letter typed in top-level prose carries the scan", carried);
@@ -245,7 +249,7 @@ export async function run() {
     const markup = doc.slice(0, mid) + "#" + doc.slice(mid);
     check("a markup character is not carried", spans.carryScan(doc, [{ from: mid, to: mid, insert: "#" }], markup), false);
     const bodyDoc = "פתיחה\n#הדגשה[תוכן כאן]\n" + "מילים ".repeat(2000) + "\nסוף";
-    spans.installScan(bodyDoc, spans.scanWire(bodyDoc));
+    spans.installScan(bodyDoc, wireOf(bodyDoc));
     const inside = bodyDoc.indexOf("תוכן") + 1;
     const bodyNext = bodyDoc.slice(0, inside) + "א" + bodyDoc.slice(inside);
     check(

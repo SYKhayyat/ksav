@@ -562,9 +562,10 @@ const ANSWERS = {
  */
 const EXEMPT = {
   scan:
-    "`tools/emit-scan-oracle.mjs` writes fixtures from the Rust scanner and " +
-    "`spans.scanWire` is compared to them value by value, which catches a " +
-    "renamed key as a failing object, not as an `undefined` at a call site",
+    "`tools/emit-scan-oracle.mjs` writes fixtures from the one scanner (the " +
+    "engine's lexer, compiled to wasm) and `lexwasm.test.mjs` compares every " +
+    "fact back to them value by value, which catches a renamed key as a " +
+    "failing object, not as an `undefined` at a call site",
   mekoros:
     "Girsa's own JSON, handed to the editor unchanged — `post.rs`'s own words: " +
     "a shape re-described on the way through is a shape that drifts, so the " +

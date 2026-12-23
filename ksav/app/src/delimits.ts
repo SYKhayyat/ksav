@@ -102,7 +102,7 @@ export function delimsOf(lex: RecordedBrackets, text: string): Delimiter[] {
  */
 const DELIMS_OF = new WeakMap<object, Delimiter[]>();
 
-export function delimsOfLex(lex: RecordedBrackets, text: string): Delimiter[] {
+function delimsOfLex(lex: RecordedBrackets, text: string): Delimiter[] {
   let built = DELIMS_OF.get(lex);
   if (built === undefined) {
     built = delimsOf(lex, text);

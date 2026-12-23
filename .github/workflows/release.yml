@@ -311,7 +311,9 @@ jobs:
           cache-dependency-path: ksav/app/package-lock.json
       - uses: dtolnay/rust-toolchain@da2b554c362a8fbda0a607a8a294b84449b1f5a4 # 1.97.1
         with:
-          targets: ${{ matrix.target.triple }}
+          # `wasm32-unknown-unknown` for the editor's wasm lexer, which
+          # `npm run build` compiles before the app bundle.
+          targets: wasm32-unknown-unknown, ${{ matrix.target.triple }}
 
       - name: Install front-end dependencies
         working-directory: ./ksav/app

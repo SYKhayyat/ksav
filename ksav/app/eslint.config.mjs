@@ -29,6 +29,7 @@ export default tseslint.config(
       "dist/**",
       "node_modules/**",
       "**/wasmpkg/**",
+      "src/lexpkg/**",
       ".tmp-test/**",
       "test/.fixtures/**",
     ],

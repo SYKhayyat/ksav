@@ -269,7 +269,9 @@ fn byte_of_utf16(text: &str, off: usize) -> Option<usize> {
 /// stretch.
 fn old_window_is_safe(old: &Snapshot, head: usize, tail: usize) -> bool {
     let crosses = |a: usize, b: usize| a < tail && b > head && !(a >= head && b <= tail);
-    if old.frames.iter().any(|f| crosses(f.open, f.close)) {
+    // A frame's `close` and a close pair's end are the closer character itself,
+    // so one standing at `head` is inside the window and the fact crosses it.
+    if old.frames.iter().any(|f| crosses(f.open, f.close + 1)) {
         return false;
     }
     if old
@@ -283,7 +285,7 @@ fn old_window_is_safe(old: &Snapshot, head: usize, tail: usize) -> bool {
     {
         return false;
     }
-    if old.closes.iter().any(|&(a, b)| crosses(a, b)) {
+    if old.closes.iter().any(|&(a, b)| crosses(a, b + 1)) {
         return false;
     }
     if old

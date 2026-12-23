@@ -8,9 +8,9 @@
   "license": "MIT OR Apache-2.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc --noEmit && vite build",
-    "test": "node test/run.mjs",
+    "dev": "npm run build:lex && vite",
+    "build": "npm run build:lex && tsc --noEmit && vite build",
+    "test": "npm run build:lex && node test/run.mjs",
     "fuzz": "KSAV_FUZZ=400 node test/rules/generated.mjs",
     "lint": "eslint src",
     "accept": "node ../../.github/scripts/acceptance.mjs",
@@ -18,7 +18,7 @@
     "build:lex": "node ../tools/lexwasmbuild.mjs",
     "measure:lex": "node tools/measure-lexwasm.mjs",
     "fixtures": "node tools/emit-services.mjs && node tools/emit-engine.mjs && node tools/emit-note-fixtures.mjs && node tools/emit-structure-fixtures.mjs && node tools/emit-insertion-fixtures.mjs && node tools/emit-note-insertion-fixtures.mjs && node tools/emit-scan-oracle.mjs && node tools/emit-note-oracle.mjs && node tools/emit-docfile-oracle.mjs && node tools/emit-svg-vocabulary.mjs",
-    "build:wasm": "tsc --noEmit && cross-env VITE_WASM=1 vite build",
+    "build:wasm": "npm run build:lex && tsc --noEmit && cross-env VITE_WASM=1 vite build",
     "build:engine": "cargo build --release --manifest-path ../engine/Cargo.toml",
     "preview": "vite preview",
     "tauri": "tauri"

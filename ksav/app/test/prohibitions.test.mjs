@@ -814,24 +814,17 @@ const RULES = [
     // #169, and the class: **a hot path asks the cache once and takes the answer
     // it already has.**
     //
-    // Profiling the scan at 1,000 pages found `scanUncached` doing
-    // `lexical(text)` and then `delimiters(text)`, which is the *same*
-    // four-slot cache probed a second time — four comparisons of a
-    // half-megabyte string each, on every keystroke — and then spreading ten
-    // arrays into a copy of the object it had just found. On a balanced
-    // document, which is every document that compiles, both answers are the
-    // one in hand.
-    //
-    // So the scan may not reach for `delimiters` at all: it holds the entry, and
-    // asks `recoveryLex` for the recovery pass only when the strict lex says
-    // there is something to recover.
-    what: "the scan takes its delimiters from the lex it already probed (issue 169)",
+    // The TypeScript scanner this rule was written against is gone (#443); the
+    // scan is one wasm call now. What the rule still forbids is a scan that
+    // walks the document a second time for its delimiter list: the facts come
+    // from the module's answer, and `delims` is rebuilt from them on demand.
+    what: "a scan takes its facts from one lexer answer, never a second delimiters() walk (issue 169)",
     where: /^ksav\/app\/src\/spans\.ts$/u,
     probe: (body) => {
-      const inner = functionBody(body, "scanUncached");
-      if (inner == null) return "scanUncached is gone";
+      const inner = functionBody(body, "scanFromImage");
+      if (inner == null) return "scanFromImage is gone";
       return /\bdelimiters\s*\(/u.test(inner)
-        ? "scanUncached calls delimiters() on a cache it has already probed"
+        ? "scanFromImage calls delimiters() for facts it already has"
         : "";
     },
     allow: [],
@@ -868,21 +861,19 @@ const RULES = [
     //
     // `lexCore` allocated one `Delimiter` per bracket — 30,780 of them on a
     // 993-page sefer, 6.2% of the scan plus its garbage — into `Scan.delims`,
-    // which on the keystroke path nobody reads. The three readers are the
-    // bracket lint, compile's heal and the export warning count, and all three
-    // run when the writer pauses. The openers were already in `frames`; the
-    // closers are one packed number each now, and the list is rebuilt on first
-    // read.
+    // which on the keystroke path nobody reads. The wasm lexer records bracket
+    // positions as numbers (frames plus packed closers) and `delimits.ts`
+    // rebuilds the objects on first read.
     //
-    // The rule is the shape rather than the instance: the lexer may record
-    // positions and flags, and may not allocate the objects a later reader wants.
+    // The rule is the shape rather than the instance: the scan assembly may not
+    // build `Delimiter` objects itself for a large document.
     what: "the lexer records bracket positions as numbers, not as objects (issue 182)",
     where: /^ksav\/app\/src\/spans\.ts$/u,
     probe: (body) => {
-      const inner = functionBody(body, "lexCore");
-      if (inner == null) return "lexCore is gone";
-      return /ch\s*:\s*DELIM_CH\[/u.test(inner)
-        ? "lexCore allocates a Delimiter object per bracket on the keystroke path"
+      const inner = functionBody(body, "scanFromImage");
+      if (inner == null) return "scanFromImage is gone";
+      return /\bch\s*:\s*["'`[({]/u.test(inner)
+        ? "scanFromImage allocates a Delimiter object per bracket on the keystroke path"
         : "";
     },
     allow: [],

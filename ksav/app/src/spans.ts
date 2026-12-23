@@ -106,8 +106,8 @@
 // `Delimiter[]` the bracket lint reads (see its header for why that is late).
 
 import { COMMAND_EN, bothSpellings, withAliases } from "./engine.gen";
-import { delimsOf, delimsOfLex, demandDelims, type RecordedBrackets } from "./delimits";
-import { LEX_HEADER, readLexWasm, type LexImage } from "./lexwasm";
+import { delimsOf, demandDelims, type RecordedBrackets } from "./delimits";
+import { LEX_HEADER, lexWasmError, readLexWasm, type LexImage } from "./lexwasm";
 
 // ---------------------------------------------------------------- characters
 
@@ -566,23 +566,6 @@ export interface Delimiter {
   structural: boolean;
 }
 
-/**
- * Keywords after which Typst is in code mode for the rest of the statement.
- *
- * `#let זוג = ("אלף", "בית")` is code, so its parentheses are an array and its
- * quotes are string delimiters — verified by compiling it and reading `אלף` off
- * the page. Without this the `(` rule below would read a writer's own command
- * definitions as prose, which is the one construct Ksav explicitly invites them
- * to write (Settings ▸ "Your commands").
- *
- * All lower-case ASCII and at most seven characters, which is what lets the hot
- * loop reject every Hebrew command on its first character without slicing.
- */
-const CODE_KEYWORDS = new Set([
-  "let", "set", "show", "import", "include", "context",
-  "return", "if", "else", "for", "while",
-]);
-
 /** Nothing runs up to this bracket. */
 const NO_HEAD = { name: "", hash: false } as const;
 
@@ -633,447 +616,8 @@ function headBefore(
   return { name: text.slice(start, end), hash: j >= 0 && text.charCodeAt(j) === 0x23 };
 }
 
-/**
- * Lex again from a safe newline, and stop as soon as the old lex can take over.
- *
- * Why a newline at rest is a seam, rule by rule: a comment, a raw block and a
- * string are skipped whole, so a newline the loop *visits* is inside none of
- * them; a `//` comment ends at the newline; a statement ends at it; nothing is
- * open, so no group spans it; and every look *back* — `headBefore`'s hop over
- * written groups and its name, the `:` before `//`, the name before a bare call
- * — stops at a newline, because a newline is neither a name character nor a
- * closer. So what the lexer produces after such a newline is a function of the
- * text after it alone, and what it produced before is a function of the text
- * before it alone.
- */
-interface Resume {
-  /** The first position to lex: one past a safe newline of the old lex, or 0. */
-  start: number;
-  /** The first position, in the new text, past the edit. */
-  stopFrom: number;
-  /** The old lex's safe newlines, in old positions. */
-  oldSafe: number[];
-  /** New length minus old length. */
-  delta: number;
-}
-
-interface LexOpts {
-  /**
-   * Pop on any closer, matching or not.
-   *
-   * The one place `lex()` and `delimiters()` genuinely differed, and they
-   * differed silently: on `#f(] "רש"י ) עוד` the two produced different context
-   * states over the same sixteen characters, breaking the invariant this file
-   * quotes `brackets.ts` for — *"the two scanners must agree or the lint would
-   * contradict the renderer"*. It is a parameter now, so the divergence has to
-   * be asked for.
-   *
-   * `false` describes a document; `true` keeps the rest of an **unbalanced** one
-   * being read in a plausible context instead of the one an unclosed group left
-   * behind, which is the only honest thing available to a lint.
-   */
-  recover: boolean;
-}
-//
-// There was a second option here, `delims: boolean`, meaning "push a `Delimiter`
-// object per bracket". #182 found what that cost — 30,780 allocations per
-// keystroke, for an array only the pause paths read — and the recording is now
-// one packed number per closer, which is cheap enough that "record it" is not a
-// choice worth offering: a lex without `closers` would be a lex that some other
-// reader's cache entry could not answer from.
-
-/**
- * One left-to-right pass: comments, strings, matched delimiters, the mode of
- * every region, and the positions where a call begins.
- *
- * Everything downstream is assembly over what this produces, so there is exactly
- * one place in the app that decides what a `"` means — and, since the correction
- * at the top of this file, exactly one that decides what a `(` means.
- */
-function lexCore(
-  text: string,
-  opts: LexOpts,
-  resume?: Resume,
-): {
-  comments: Comment[];
-  raws: Comment[];
-  strings: Group[];
-  contentGroups: Group[];
-  /** Opener index → closer index, for every delimiter that closes. */
-  closes: Map<number, number>;
-  heads: Head[];
-  frames: Frame[];
-  /**
-   * Every closer, packed as `position * 2 + (structural ? 1 : 0)`, ascending.
-   *
-   * Numbers in an array rather than 15,390 objects: this is the half of the
-   * delimiter list that `frames` cannot give for free, recorded so that
-   * `delimsOf` can rebuild the whole list the moment somebody asks. See #182.
-   */
-  closers: number[];
-  /**
-   * Every newline after which nothing is open — no group, no statement — in
-   * ascending order. Nothing the lexer reads crosses one (see `Resume`), so
-   * these are where an edited document can be lexed again from, and where the
-   * old lex can be taken up again after the edit.
-   */
-  safe: number[];
-  /** With `resume`: the safe newline the pass stopped at, or −1 if it ran to the end. */
-  stoppedAt: number;
-  needsRecovery: boolean;
-} {
-  LEX_PASSES++;
-  const comments: Comment[] = [];
-  /** Raw regions — literal text, and not commands. See the backtick branch. */
-  const raws: Comment[] = [];
-  const strings: Group[] = [];
-  const contentGroups: Group[] = [];
-  const closes = new Map<number, number>();
-  // `closer position → opener position + 1`, and 0 for "nothing opens here".
-  //
-  // This was a `Map`. It is read by `headBefore` on every opener and written on
-  // every matched closer, so it was a second 15,390-entry hash table built per
-  // lex purely to answer a backwards hop over the group just written — and at
-  // 1,000 pages that was **5.9% of the whole scan**, most of it the table
-  // growing. A dense array is the right shape for it: the keys are positions in
-  // a range that is known up front, the writes arrive in document order so the
-  // pages are touched forwards, and a fresh `Int32Array` is zero-filled by the
-  // allocator rather than by a loop. The `+1` is what lets that zero fill mean
-  // "no opener" without a pass to write −1 everywhere.
-  //
-  // It does not outlive the lex, so it costs 4 bytes a character transiently and
-  // nothing in the cache. The `closes` map beside it stays a `Map`: it is part of
-  // `Scan`, consumers ask it `.get`/`.has`, and a typed array is *slower* there
-  // — measured at 2.7 ms to rebuild a 2.5 MB one from the map's 15,390 entries
-  // against 1.1 ms for the 30,000 lookups the assembly then makes.
-  // A resumed pass starts at `base` and never looks back past it, so its table
-  // is sized from there and indexed relative to it.
-  const base = resume ? resume.start : 0;
-  const openOf = new Int32Array(text.length + 1 - base);
-  const heads: Head[] = [];
-  const frames: Frame[] = [];
-  const closers: number[] = [];
-  const safe: number[] = [];
-  let stoppedAt = -1;
-  // Where the old lex's safe points are read from while looking for one to stop at.
-  let oldAt = 0;
-  const stack: { pos: number; code: number; ctx: Ctx; frame: Frame; structural: boolean }[] = [];
-  let ctx: Ctx = "content";
-  let needsRecovery = false;
-  // An open `#let`/`#set`/`#show` statement: code mode until the first newline
-  // at the bracket depth it started on, so a definition whose value spans a
-  // `{…}` or a `(…)` still ends where the statement does.
-  //
-  // The frame is carried along so it can be *closed*. It used to be pushed with
-  // `close: n` and left there, and the running `ctx` was restored at the newline
-  // while the frame it belonged to still claimed the rest of the document. That
-  // is not an internal detail: `frames` is what `ctxAt`, `framesAt`, `modeAt`,
-  // `legalAt` and `insertionAt` read, so in any document with a `#set` or a
-  // `#let` in it — which is any document that configures anything — every
-  // surface downstream of the scan believed the prose after that line was code
-  // mode. Found by `engine/tests/scan_oracle.rs` on its first sweep, in
-  // `#let ר = [רבי]` followed by an ordinary Hebrew sentence.
-  let codeLine: { depth: number; restore: Ctx; frame: Frame } | null = null;
-
-  const n = text.length;
-  for (let i = base; i < n; i++) {
-    const c = text.charCodeAt(i);
-
-    if (c === 0x0a /* \n */) {
-      if (codeLine && stack.length === codeLine.depth) {
-        ctx = codeLine.restore;
-        codeLine.frame.close = i;
-        codeLine = null;
-      }
-      if (stack.length === 0 && codeLine === null) {
-        safe.push(i);
-        // Past the edit, at a newline the old lex was also at rest on: from
-        // here on the old lex *is* this one, moved by the edit's length.
-        if (resume && i >= resume.stopFrom) {
-          const was = i - resume.delta;
-          const old = resume.oldSafe;
-          while (oldAt < old.length && old[oldAt] < was) oldAt++;
-          if (old[oldAt] === was) {
-            stoppedAt = i;
-            break;
-          }
-        }
-      }
-      continue;
-    }
-
-    // ---- comments, in both contexts ----
-    // Verified: `#הדגשה[אלף // בית]` does not compile, because the `//` eats the
-    // closing bracket. A scanner that treated `//` as prose inside a body would
-    // report that document as balanced and the compiler would not.
-    if (c === 0x2f /* / */) {
-      const next = text.charCodeAt(i + 1);
-      if (next === 0x2f /* / */ && text.charCodeAt(i - 1) !== 0x3a /* : */) {
-        const nl = text.indexOf("\n", i);
-        const to = nl < 0 ? n : nl;
-        comments.push({ from: i, to });
-        i = to - 1;
-        continue;
-      }
-      if (next === 0x2a /* * */) {
-        const end = text.indexOf("*/", i + 2);
-        if (end < 0) {
-          comments.push({ from: i, to: n, unterminated: true });
-          break;
-        }
-        comments.push({ from: i, to: end + 2 });
-        i = end + 1;
-        continue;
-      }
-    }
-
-    // ---- raw, where nothing is a command ----
-    //
-    // A run of backticks opens a raw block and the next run of the same length
-    // closes it, and everything between is *literal text* — that is Typst's
-    // rule, and this scanner did not have it. So `` `#הדגשה[x]` `` was read as
-    // a call: coloured as one, folded as one, offered completions as one,
-    // counted by the notes pane when the sample happened to contain `#הערה`,
-    // and converted by the Markdown and Org exporters into emphasis a reader
-    // never asked for. Every one of those is a document that shows its own
-    // documentation wrong.
-    //
-    // Skipped the way a comment is skipped — by moving `i` past it — so no
-    // head, delimiter or group inside it exists to be filtered out later. The
-    // region is recorded separately rather than added to `comments`, because a
-    // code sample **prints**: `plainText` must keep it, and colouring it as a
-    // comment would grey out the one thing the writer put there to be read.
-    //
-    // In both contexts: a raw block is an expression too, so
-    // `#לטך(```latex …```)` holds one in code, and a `)` or `"` inside it is
-    // as inert there as a `]` is in content.
-    if (c === 0x60 /* ` */) {
-      let run = 1;
-      while (text.charCodeAt(i + run) === 0x60) run++;
-      const fence = "`".repeat(run);
-      // The closer is a run of *exactly* this length: in ```` ```…``` ```` a
-      // stray double backtick inside is not the end.
-      let end = -1;
-      for (let at = text.indexOf(fence, i + run); at >= 0; at = text.indexOf(fence, at + 1)) {
-        if (text.charCodeAt(at + run) === 0x60) continue;
-        end = at + run;
-        break;
-      }
-      if (end < 0) {
-        // Unterminated, and it runs to the end of the document — which is what
-        // Typst does with it too, so the editor and the compiler agree about
-        // where the writer's mistake begins.
-        raws.push({ from: i, to: n, unterminated: true });
-        break;
-      }
-      raws.push({ from: i, to: end });
-      i = end - 1;
-      continue;
-    }
-
-    if (ctx === "content") {
-      // A backslash escapes the character after it, so `\]` is a literal `]` and
-      // not a closer. `headings.ts` and `lists.ts` knew this; the other eight did
-      // not, which is why the same document had two different shapes.
-      if (c === 0x5c /* \ */) {
-        i++;
-        continue;
-      }
-      // `"` is an ordinary character here. This is the gershayim rule, and it is
-      // Typst's rule rather than a concession: רש"י, שו"ע, ע"ב.
-    } else {
-      // ---- code: `"` opens a string, in which nothing else counts ----
-      if (c === 0x22 /* " */) {
-        let j = i + 1;
-        while (j < n) {
-          const s = text.charCodeAt(j);
-          if (s === 0x5c) j += 2;
-          else if (s === 0x22) break;
-          else j++;
-        }
-        strings.push({ from: i + 1, to: Math.min(j, n) });
-        i = Math.min(j, n);
-        continue;
-      }
-    }
-
-    // ---- delimiters ----
-    if (c === 0x5b /* [ */ || c === 0x28 /* ( */ || c === 0x7b /* { */) {
-      const head = headBefore(text, i, openOf, base);
-      // `[` is always content. `(` and `{` open code when the `#` is there, or
-      // when we are already in code and they are an array, a block or a nested
-      // argument list. **A bare `(` in markup is a character** — see the
-      // correction at the top of this file, and the three compiled documents
-      // that settle it.
-      const inner: Ctx =
-        c === 0x5b ? "content" : ctx === "code" || head.hash ? "code" : ctx;
-      const frame: Frame = { open: i, close: n, ctx: inner, name: head.name };
-      frames.push(frame);
-      // `[` is structure wherever it appears; the other two only in code.
-      const structural = c === 0x5b || inner === "code";
-      stack.push({ pos: i, code: c, ctx, frame, structural });
-      ctx = inner;
-      continue;
-    }
-    if (c === 0x5d /* ] */ || c === 0x29 /* ) */ || c === 0x7d /* } */) {
-      const want = c === 0x5d ? 0x5b : c === 0x29 ? 0x28 : 0x7b;
-      // **A bare `(` or `{` in prose is a character, and the matching stack has
-      // to agree.** It was pushed non-structural and still sat on top, so a `]`
-      // met a `(` it could not match and the `[` around it never closed (#405,
-      // #436): `#ממוספרת(פריט[א (ב],)` swallowed the rest of the call. A closer
-      // skips the non-structural frames it cannot match — a `)` still closes a
-      // prose `(`, so `(ג)` inside a body is unchanged.
-      let skipped = false;
-      while (
-        stack.length &&
-        !stack[stack.length - 1].structural &&
-        stack[stack.length - 1].code !== want
-      ) {
-        // The frame it was ends at the closer that dropped it, or its interval
-        // would cross its parent's and `frameParents` would refuse the list
-        // (framecost: "the lexer's frames were taken not to nest").
-        stack[stack.length - 1].frame.close = i;
-        stack.pop();
-        skipped = true;
-      }
-      // Skipping frames is the loose reading, kept for the document description
-      // and for the recovery pass. A pass that had to skip is still "not a
-      // balanced document", which is what stops the incremental rescan splicing
-      // across a stretch it cannot describe — the resumed lex starts at a safe
-      // newline with content mode and an empty stack, and that is not this text.
-      if (skipped) needsRecovery = true;
-      const top = stack[stack.length - 1];
-      // A closer is structure if the opener it answers was. With nothing open to
-      // answer, the context it stands in decides: a `)` in code is a mistake, and
-      // a `)` in a sentence is punctuation.
-      const structural =
-        c === 0x5d || (top && top.code === want ? top.structural : ctx === "code");
-      closers.push(i * 2 + (structural ? 1 : 0));
-      if (top && top.code === want) {
-        closes.set(top.pos, i);
-        openOf[i - base] = top.pos + 1;
-        top.frame.close = i;
-        if (want === 0x5b) contentGroups.push({ from: top.pos + 1, to: i });
-        stack.pop();
-        ctx = top.ctx;
-      } else {
-        // A `)` or `}` in prose is a character, not a closer of the `[` around
-        // it: a stray one in a note's body leaves the body open (#405).
-        const strayProse = c !== 0x5d && ctx === "content" && !!top && top.structural;
-        // Recovery changes the state only when there is a frame to unwind or
-        // code mode to leave. A stray closer in top-level prose needs no re-lex;
-        // one that met an open frame still does — it is not a balanced document.
-        // A stray one in prose changes nothing in either reading, so it asks for
-        // no second pass (which every keystroke in such a document would pay).
-        if (top ? !strayProse : ctx !== "content") needsRecovery = true;
-        // Whatever the closer was, unwind one level. On a balanced document this
-        // is exactly the branch above; on an unbalanced one it is what keeps the
-        // lint reading the rest of the text the way the renderer will.
-        if (opts.recover && !strayProse && top) {
-          top.frame.close = i;
-          stack.pop();
-          ctx = top.ctx;
-        } else if (opts.recover && !top) {
-          ctx = "content";
-        }
-      }
-      // Without `recover`, a closer with nothing open or of the wrong kind is
-      // left alone: this scan describes a document, and `brackets.ts` is the one
-      // that judges it.
-      // `#הדגשה[#let x = 1]` — the group the statement was written inside
-      // closed before its newline arrived, so the statement ends here, and its
-      // frame has to end here too.
-      if (codeLine && stack.length < codeLine.depth) {
-        codeLine.frame.close = i;
-        codeLine = null;
-      }
-      continue;
-    }
-
-    // ---- call heads ----
-    if (c === 0x23 /* # */) {
-      const s = i + 1;
-      if (s < n && isNameStart(text.charCodeAt(s))) {
-        let e = s + 1;
-        while (e < n && isNameCh(text.charCodeAt(e))) e++;
-        heads.push({ from: i, nameFrom: s, nameTo: e, hash: true, ctx });
-        // A keyword puts the rest of the line in code mode. The two cheap tests
-        // in front of the slice reject every Hebrew command — and every command
-        // longer than `include` — without allocating.
-        const k = text.charCodeAt(s);
-        if (
-          !codeLine &&
-          ctx === "content" &&
-          e - s <= 7 &&
-          k >= 0x61 /* a */ &&
-          k <= 0x7a /* z */ &&
-          CODE_KEYWORDS.has(text.slice(s, e))
-        ) {
-          const frame: Frame = { open: i, close: n, ctx: "code", name: "" };
-          codeLine = { depth: stack.length, restore: ctx, frame };
-          ctx = "code";
-          frames.push(frame);
-        }
-        i = e - 1;
-        continue;
-      }
-      continue;
-    }
-    if (ctx === "code" && isNameStart(c)) {
-      // A bare call — how Typst writes one inside an argument list, and the
-      // reason `#רשימה(פריט[…])` has no hash on the item. Four modules had a
-      // private regex for this and `spell.ts` had a recursive walker.
-      if (i > 0 && isNameCh(text.charCodeAt(i - 1))) continue;
-      let e = i;
-      while (e < n && isNameCh(text.charCodeAt(e))) e++;
-      let j = e;
-      while (j < n && (text.charCodeAt(j) === 0x20 || text.charCodeAt(j) === 0x09)) j++;
-      const after = text.charCodeAt(j);
-      // Only a name that is actually *called*. `עמודות: 2` is a setting, not a
-      // call, and counting it as one is how a scanner ends up with a node per
-      // argument name.
-      if (after === 0x28 /* ( */ || after === 0x5b /* [ */) {
-        heads.push({ from: i, nameFrom: i, nameTo: e, hash: false, ctx });
-      }
-      i = e - 1;
-      continue;
-    }
-  }
-
-  // A statement that runs to the end of the text closes there; `close` is
-  // already `n` for every frame that never closed, so nothing to do.
-
-  // Pushed as each group closes, so the list arrives innermost-first; document
-  // order is what every consumer wants, and it is what makes "blank the head,
-  // then expose the content inside it" come out right by iteration alone.
-  contentGroups.sort((a, b) => a.from - b.from);
-  // `frames` is already in document order: a frame is pushed at its opener, and
-  // openers arrive left to right. Nested frames therefore run outermost-first,
-  // which is the order `framesAt` hands back.
-  return { comments, raws, strings, contentGroups, closes, heads, frames, closers, safe, stoppedAt, needsRecovery };
-}
-
-type Lex = ReturnType<typeof lexCore>;
-const LEX_CACHE: { text: string; strict: Lex; recovery?: Lex }[] = [];
-let LEX_PASSES = 0;
-
-function lexical(text: string): (typeof LEX_CACHE)[number] {
-  const at = LEX_CACHE.findIndex((entry) => entry.text === text);
-  if (at >= 0) {
-    const hit = LEX_CACHE.splice(at, 1)[0];
-    LEX_CACHE.push(hit);
-    return hit;
-  }
-  return remember({ text, strict: lexCore(text, { recover: false }) });
-}
-
-function remember(entry: (typeof LEX_CACHE)[number]): (typeof LEX_CACHE)[number] {
-  LEX_CACHE.push(entry);
-  if (LEX_CACHE.length > CACHE_SIZE) LEX_CACHE.shift();
-  return entry;
-}
-
 /** Actual full lexer passes, including the exceptional recovery pass. */
+let LEX_PASSES = 0;
 export function lexPassCount(): number { return LEX_PASSES; }
 
 /** Version-one service facts. All offsets are JavaScript UTF-16 positions. */
@@ -1087,17 +631,6 @@ export interface ScanWire extends Delimiters {
   closes: [number, number][];
   heads: Head[];
   frames: Frame[];
-}
-
-/** TS lexical projection used by the cross-language parity fixture. */
-export function scanWire(text: string): ScanWire {
-  const { strict } = lexical(text);
-  return {
-    version: 1, text_length: text.length, ...delimiters(text),
-    strictComments: strict.comments, raws: strict.raws, strings: strict.strings,
-    contentGroups: strict.contentGroups, closes: [...strict.closes],
-    heads: strict.heads, frames: strict.frames,
-  };
 }
 
 /** The wire facts each scan was assembled from, when the engine supplied them. */
@@ -1613,15 +1146,15 @@ function trimmed(text: string, g: Group): Group {
   return { from, to };
 }
 
-type AssemblyLex = Pick<
-  Lex,
-  "comments" | "raws" | "strings" | "contentGroups" | "closes" | "heads" | "frames"
-> & {
-  /** Present when the lex came off the wire; the scanner's own lexes carry `closers`. */
-  closers?: number[];
-  /** Delimiters supplied *whole* by a caller that has them already (`hydrateScan`). */
-  delims?: Delimiter[];
-};
+interface AssemblyLex {
+  comments: Comment[];
+  raws: Comment[];
+  strings: Group[];
+  contentGroups: Group[];
+  closes: Map<number, number>;
+  heads: Head[];
+  frames: Frame[];
+}
 
 /** What assembly asks of the close pairs: opener position to closer position. */
 interface Closes {
@@ -1840,23 +1373,19 @@ function readColumns(text: string, node: Node, closes: Closes, facts?: ArgFacts)
  * compiled beside it.
  */
 export function scan(text: string): Scan {
-  return scanBy(text, false);
+  return scanBy(text);
 }
 
-/**
- * Scan through the engine's wasm lexer when its module is installed, and
- * through the local TypeScript scanner when it is not.
- *
- * Only the callers explicitly switched to this (`plaintext.ts::plainText`,
- * `deferred.ts`'s default span scan) use it: the module is a prototype proof of
- * the seam, not yet the scanner every caller reads. The answer is assembled
- * straight from the module's typed-array answer (`scanFromImage`).
- */
-export function scanLexed(text: string): Scan {
-  return scanBy(text, true);
+/** One whole-document scan through the wasm lexer, or a thrown error. */
+function scanThroughWasm(text: string): Scan {
+  const fresh = readLexWasm(text, (image) => scanFromImage(text, image));
+  if (fresh === null) {
+    throw new Error(`the lexer module could not scan the text: ${lexWasmError() ?? "not installed"}`);
+  }
+  return fresh;
 }
 
-function scanBy(text: string, throughWasm: boolean): Scan {
+function scanBy(text: string): Scan {
   if (INSTALLED?.text === text) {
     if (text.length >= INCREMENTAL_FROM) RESUME = INSTALLED;
     return INSTALLED;
@@ -1871,10 +1400,10 @@ function scanBy(text: string, throughWasm: boolean): Scan {
     }
   }
   // An edit of the text just held: carry the facts across the changed stretch
-  // before considering a whole-document lex. The mirror does the same on each
-  // update; doing it here as well keeps a reader that asks between the
+  // before falling back to a whole-document scan. The mirror does the same on
+  // each update; doing it here as well keeps a reader that asks between the
   // keystroke and the plugin's update on the carried splice rather than on a
-  // whole lex.
+  // whole scan.
   if (INSTALLED && INSTALLED.text !== text) {
     const before = INSTALLED.text;
     const room = Math.min(before.length, text.length);
@@ -1892,22 +1421,12 @@ function scanBy(text: string, throughWasm: boolean): Scan {
   // installs what the engine answered (or the splice carried across the
   // keystroke). What is left for a text no answer is held for -- a snippet, a
   // title, the frame before the engine replied, a unit test with no backend --
-  // is the local scanner below, including its windowed rescan.
-  // A switched caller asks the in-editor wasm lexer (the engine's own Rust
-  // lexer) first; a null answer means the module is absent or failed, and the
-  // local scanner below is the fallback.
-  if (throughWasm) {
-    const lexed = readLexWasm(text, (image) => scanFromImage(text, image));
-    if (lexed !== null) {
-      CACHE.push(lexed);
-      if (CACHE.length > CACHE_SIZE) CACHE.shift();
-      if (text.length >= INCREMENTAL_FROM) RESUME = lexed;
-      return lexed;
-    }
-  }
+  // is the engine's lexer compiled to wasm (#443), with the same windowed
+  // rescan the engine makes: an edit of a large document rescans the stretch
+  // between two line boundaries its facts do not cross.
   const resumed = rescan(text);
   if (resumed === null) SCAN_MISSES++;
-  const fresh = resumed ?? scanUncached(text);
+  const fresh = resumed ?? scanThroughWasm(text);
   CACHE.push(fresh);
   if (CACHE.length > CACHE_SIZE) CACHE.shift();
   if (text.length >= INCREMENTAL_FROM) RESUME = fresh;
@@ -1921,9 +1440,15 @@ function scanBy(text: string, throughWasm: boolean): Scan {
  * Not simply the last one asked for. The memo above is shared with every
  * small string anything scans — a note's words for a pane, a title, a cell —
  * and one of those between two keystrokes would make the second keystroke an
- * "edit" of a title: the whole document lexed as the changed stretch.
+ * "edit" of a title: the whole document scanned as the changed stretch.
  */
 let RESUME: Scan | null = null;
+
+/**
+ * Below this a whole scan is cheaper than finding the edit. Measured at the
+ * crossover: a 16 KB document scans in well under a millisecond.
+ */
+const INCREMENTAL_FROM = 16_384;
 
 const CACHE_SIZE = 4;
 const CACHE: Scan[] = [];
@@ -2095,7 +1620,6 @@ export function scanDoc(doc: { toString(): string }): Scan {
 export function clearScanCache(): void {
   CACHE.length = 0;
   INSTALLED = null;
-  LEX_CACHE.length = 0;
   RESUME = null;
   KEYED = new WeakMap();
   TEXTS = new WeakMap();
@@ -2220,7 +1744,6 @@ function assembleScan(
     delims: suppliedDelims ?? [],
     raws, strings, contentGroups, byStart, closes, frames, text,
   };
-  if (!suppliedDelims && lex.closers) demandDelims(scan, lex as { frames: Frame[]; closers: number[] }, text);
   return scan;
 }
 
@@ -2319,6 +1842,7 @@ function scanFromImage(text: string, image: LexImage): Scan {
   const length = text.length;
   const words = image.words;
   if (words[LEX_HEADER.textLength] !== length) throw new Error("lexwasm: text length does not match");
+  LEX_PASSES += words[LEX_HEADER.passes];
   const frameCount = words[LEX_HEADER.frameCount];
   const frameAt = sectionAt(words, LEX_HEADER.frameCount, 4);
   const closerCount = words[LEX_HEADER.closerCount];
@@ -2640,77 +2164,21 @@ function lazyWire(scan: Scan): ScanWire {
   };
 }
 
-function scanUncached(text: string): Scan {
-  // One cache probe, one lex. This used to be `lexical(text)` followed by
-  // `delimiters(text)`, which is the *same* cache probed a second time — four
-  // full-string comparisons of a half-megabyte document each — and then a spread
-  // of ten arrays into a copy of the lex that was already in hand.
-  //
-  // The copy was there for `delims`/`comments`, and on a balanced document —
-  // every document that compiles, which is every document somebody is typing in
-  // — `delimiters` answers out of the *strict* pass (see its comment: "Only a
-  // mismatched closer/unwind asks for the recovery pass"). So on that path the
-  // strict lex already is the lex this needs, and nothing is copied.
-  //
-  // An unbalanced document keeps the old split exactly: its nodes are assembled
-  // from the strict facts, because a node tree is a description of the document
-  // as written, while `delims`/`comments` come from the recovery pass because
-  // they are what the bracket lint reads. `scan-oracle.json` pins that split.
-  const entry = lexical(text);
-  if (!entry.strict.needsRecovery) {
-    const fresh = assembleScan(text, entry.strict, entry.strict.comments);
-    LEX_OF.set(fresh, entry.strict);
-    return fresh;
-  }
-  const recovery = recoveryLex(entry, text);
-  // Nodes from the strict pass, delimiters from the recovery one: a node tree
-  // describes the document as written, while the delimiter list is what the
-  // bracket lint reads. `scan-oracle.json` pins the split.
-  return assembleScan(text, { ...entry.strict, closers: recovery.closers }, recovery.comments);
-}
-
 /**
  * The scan of `text` from nothing, reading and writing no cache — the oracle
- * the incremental path is held to, and the scan of a string that is not a
- * document (`plaintext.ts::plainTextApart`).
+ * the splice is held to, and the scan of a string that is not a document
+ * (`plaintext.ts::plainTextApart`).
  */
 export function scanFromScratch(text: string): Scan {
-  const strict = lexCore(text, { recover: false });
-  if (!strict.needsRecovery) return assembleScan(text, strict, strict.comments);
-  const recovery = lexCore(text, { recover: true });
-  return assembleScan(text, { ...strict, closers: recovery.closers }, recovery.comments);
-}
-
-/** The recovery-mode lex of `text`, lexed at most once per cache entry. */
-function recoveryLex(entry: { recovery?: Lex }, text: string): Lex {
-  return entry.recovery ?? (entry.recovery = lexCore(text, { recover: true }));
+  return scanThroughWasm(text);
 }
 
 // ---------------------------------------------------------------- an edit
 //
-// #238. A keystroke changes a few characters and the scan above re-lexed and
-// re-assembled all of them: 23 ms at 634 KB, on the editor's own keystroke path
-// (`ksav-lang.ts` decorates from `scan(text)` synchronously). Most of a
-// document is the same document it was a keystroke ago, and `Resume` says why
-// the lex of it is too: nothing crosses a newline at rest. So a miss whose
-// text is the most recent scan's text with one region changed lexes from the
-// last such newline before the change to the first one after it that the old
-// lex also rested on, and takes the rest from the old scan — the prefix as the
-// very same objects, the tail moved by the change's length.
-//
-// The answer is exactly the answer `scanUncached` gives, and that is the whole
-// of the contract: `scanincremental.test.mjs` edits documents at random and
-// compares every field. Anything this cannot splice — a document the strict
-// lex calls unbalanced, which takes the recovery pass — goes the long way.
-
-/**
- * Below this a whole scan is cheaper than finding the edit. Measured at the
- * crossover: a 16 KB document scans in well under a millisecond.
- */
-const INCREMENTAL_FROM = 16_384;
-
-/** The strict lex each scan was assembled from, for the next edit to resume. */
-const LEX_OF = new WeakMap<Scan, Lex>();
+// #238. The stateful engine scan answers each edit with the window it rescanned
+// (`scandoc.rs`), and `applyScanEdit` below splices that answer onto the scan it
+// was made from. A scan made here from nothing has no window to splice; an edit
+// of it is scanned whole unless the engine holds the document.
 
 /** The first index whose key is at least `at`, in a list sorted by key. */
 function lowerBound<T>(items: readonly T[], at: number, key: (t: T) => number): number {
@@ -2722,89 +2190,6 @@ function lowerBound<T>(items: readonly T[], at: number, key: (t: T) => number): 
     else hi = mid;
   }
   return lo;
-}
-
-const ident = (n: number) => n;
-
-/** Old items keyed below `head`, then the window's, then old items keyed from `tail` on, moved. */
-function splice<T>(old: readonly T[], mid: readonly T[], key: (t: T) => number, head: number, tail: number, move: ((t: T) => T) | null): T[] {
-  const out = old.slice(0, lowerBound(old, head, key));
-  for (const x of mid) out.push(x);
-  for (let i = tail === Infinity ? old.length : lowerBound(old, tail, key); i < old.length; i++) {
-    out.push(move ? move(old[i]) : old[i]);
-  }
-  return out;
-}
-
-function spliceLex(
-  old: Lex,
-  win: Lex,
-  head: number,
-  tail: number,
-  delta: number,
-  oldLen: number,
-  newLen: number,
-): Lex {
-  const moved = delta !== 0;
-  const range = <T extends Group>(g: T): T => ({ ...g, from: g.from + delta, to: g.to + delta });
-  const ranges = <T extends Group>(a: T[], w: T[]) => splice(a, w, (g) => g.from, head, tail, moved ? range : null);
-  // In closing order, as the lexer wrote it: the prefix's groups all closed
-  // before the window's opened, and the tail's all after the window's closed.
-  const closes = new Map<number, number>();
-  for (const [o, c] of old.closes) {
-    if (o >= head) break;
-    closes.set(o, c);
-  }
-  for (const [o, c] of win.closes) closes.set(o, c);
-  if (tail !== Infinity) for (const [o, c] of old.closes) if (o >= tail) closes.set(o + delta, c + delta);
-  return {
-    comments: ranges(old.comments, win.comments),
-    raws: ranges(old.raws, win.raws),
-    strings: ranges(old.strings, win.strings),
-    contentGroups: ranges(old.contentGroups, win.contentGroups),
-    closes,
-    heads: splice(old.heads, win.heads, (h) => h.from, head, tail, moved
-      ? (h) => ({ ...h, from: h.from + delta, nameFrom: h.nameFrom + delta, nameTo: h.nameTo + delta })
-      : null),
-    // **An unclosed frame's `close` is the text's length, not a position.** Every
-    // frame is born with `close: n`, and one the lexer never closed keeps it. A
-    // *prefix* frame kept from the old lex therefore still said the old length
-    // after an edit that changed the document's length, while the same scan from
-    // nothing said the new one — `scanincremental` caught it on `כך{` inside a
-    // sentence, an unclosed prose brace (#405's sibling). Only the prefix: a
-    // close recorded by the window or by the moved tail belongs to the new text,
-    // where a real closer can stand exactly where the old length was.
-    frames: spliceFrames(old.frames, win.frames, head, tail, delta, moved, oldLen, newLen),
-    closers: splice(old.closers, win.closers, (x) => x >> 1, head, tail, moved ? (x) => x + 2 * delta : null),
-    safe: splice(old.safe, win.safe, ident, head, tail, moved ? (x) => x + delta : null),
-    stoppedAt: -1,
-    needsRecovery: false,
-  };
-}
-
-/** The three runs of `frames`, with the prefix's unclosed-end sentinel re-stamped. */
-function spliceFrames(
-  oldFrames: readonly Frame[],
-  winFrames: readonly Frame[],
-  head: number,
-  tail: number,
-  delta: number,
-  moved: boolean,
-  oldLen: number,
-  newLen: number,
-): Frame[] {
-  const out: Frame[] = [];
-  for (const f of oldFrames.slice(0, lowerBound(oldFrames, head, (f) => f.open))) {
-    out.push(f.close === oldLen && oldLen !== newLen ? { ...f, close: newLen } : f);
-  }
-  for (const f of winFrames) out.push(f);
-  if (tail !== Infinity) {
-    for (let i = lowerBound(oldFrames, tail, (f) => f.open); i < oldFrames.length; i++) {
-      const f = oldFrames[i];
-      out.push(moved ? { ...f, open: f.open + delta, close: f.close + delta } : f);
-    }
-  }
-  return out;
 }
 
 /**
@@ -2860,15 +2245,44 @@ function moveNode(o: Node, delta: number): Node {
   return n;
 }
 
+/** A scan's facts in the version-one wire shape a splice works over. */
+function windowWire(scan: Scan): ScanWire {
+  return {
+    version: 1,
+    text_length: scan.text.length,
+    delims: scan.delims,
+    comments: scan.recoveryComments,
+    strictComments: scan.comments,
+    raws: scan.raws,
+    strings: scan.strings,
+    contentGroups: scan.contentGroups,
+    closes: [...scan.closes],
+    heads: scan.nodes.map((node) => ({
+      from: node.from,
+      nameFrom: node.nameFrom,
+      nameTo: node.nameTo,
+      hash: node.hash,
+      ctx: node.ctx,
+    })),
+    frames: scan.frames,
+  };
+}
+
 /**
- * The scan of `text`, from the most recent scan and a lex of only the part of
- * the document the edit could have changed — or null, to scan it whole.
+ * The scan of `text`, from the most recent scan and a wasm scan of only the
+ * stretch the edit touched — or null, to scan it whole.
+ *
+ * The same window the engine's stateful scan chooses (`scandoc.rs`): from the
+ * line start before the edit to the line end after it, when no fact of the old
+ * scan crosses either boundary and the window's own facts do not run off its
+ * edge. The window's answer is spliced onto the previous scan by
+ * `spliceScan`, the same client half the engine's window answers go through.
  */
 function rescan(text: string): Scan | null {
   if (text.length < INCREMENTAL_FROM) return null;
   const was = RESUME;
-  const lex = was && LEX_OF.get(was);
-  if (!was || !lex) return null;
+  const oldWire = was && wireOf(was);
+  if (!was || !oldWire) return null;
   const old = was.text;
 
   // The edit: what is left between the longest common prefix and suffix.
@@ -2878,7 +2292,7 @@ function rescan(text: string): Scan | null {
   while (p < room && old.charCodeAt(p) === text.charCodeAt(p)) p++;
   // The suffix by native comparison of ever longer tails first: a keystroke
   // near the top would otherwise walk the whole rest of the document in a
-  // `charCodeAt` loop, which is most of what a keystroke cost.
+  // `charCodeAt` loop.
   let q = 0;
   for (let m = 16; ; m *= 2) {
     const a = p + m;
@@ -2891,53 +2305,80 @@ function rescan(text: string): Scan | null {
   }
   while (q < room - p && old.charCodeAt(old.length - 1 - q) === text.charCodeAt(text.length - 1 - q)) q++;
 
-  // From the last newline at rest before the edit; the newline itself is the
-  // old lex's and stays in the prefix.
-  const k = lowerBound(lex.safe, p, ident) - 1;
-  const s = k >= 0 ? lex.safe[k] : -1;
-  const win = lexCore(text, { recover: false }, { start: s + 1, stopFrom: text.length - q, oldSafe: lex.safe, delta });
-  if (win.needsRecovery) return null;
-  const head = s + 1;
-  const tail = win.stoppedAt < 0 ? Infinity : win.stoppedAt - delta + 1;
-  const strict = spliceLex(lex, win, head, tail, delta, old.length, text.length);
-  remember({ text, strict });
-
-  // Nodes: none crosses a newline at rest — a call's groups are closed and
-  // only spaces and tabs sit between them — so the three runs are three
-  // forests, and a tree rebuilt over each is the tree over all of them.
-  const nodes = was.nodes.slice(0, lowerBound(was.nodes, head, (n) => n.from));
-  const roots = was.roots.slice(0, lowerBound(was.roots, head, (n) => n.from));
-  const mid = win.heads.map((h) => buildNode(text, h.from, h.nameFrom, h.nameTo, h.hash, h.ctx, strict.closes));
-  contain(mid, roots);
-  tableParts(text, mid);
-  for (const n of mid) nodes.push(n);
-  if (tail !== Infinity) {
-    const from = lowerBound(was.nodes, tail, (n) => n.from);
-    if (delta === 0) {
-      for (let i = from; i < was.nodes.length; i++) nodes.push(was.nodes[i]);
-      for (let i = lowerBound(was.roots, tail, (n) => n.from); i < was.roots.length; i++) roots.push(was.roots[i]);
-    } else {
-      const moved: Node[] = [];
-      for (let i = from; i < was.nodes.length; i++) moved.push(moveNode(was.nodes[i], delta));
-      contain(moved, roots);
-      for (const n of moved) {
-        if (n.cells) n.cells = n.children.filter((c) => c.role === "cell");
-        nodes.push(n);
-      }
-    }
-  }
-  const fresh: Scan = {
-    nodes, roots, comments: strict.comments, recoveryComments: strict.comments, delims: [],
-    raws: strict.raws, strings: strict.strings, contentGroups: strict.contentGroups,
-    byStart: new Map(), closes: strict.closes, frames: strict.frames, text,
+  // The window: the edit's lines, widened until no fact of the old scan crosses
+  // either boundary — so a call spanning several lines (a table, a list) is
+  // included whole, the way the old scanner's `safe` newlines did.
+  const oldEnd = old.length - q;
+  const lineStartAt = (pos: number): number =>
+    pos === 0 ? 0 : old.lastIndexOf("\n", pos - 1) + 1;
+  const lineEndAfter = (exclusiveEnd: number): number => {
+    const at = old.indexOf("\n", Math.max(0, exclusiveEnd - 1));
+    return at < 0 ? old.length : at + 1;
   };
-  demandByStart(fresh);
-  demandDelims(fresh, strict, text);
-  LEX_OF.set(fresh, strict);
-  let mark = MARK_OF.get(was);
-  if (!mark) MARK_OF.set(was, (mark = {}));
-  EDIT_OF.set(fresh, { was: mark, head, tail: Math.min(tail, old.length), delta });
-  return fresh;
+  // Frames and close pairs end at their closer character (inclusive), so their
+  // exclusive end is one past it; nodes include the trailing bracket the same way.
+  const spansFacts: [number, number][] = [];
+  for (const f of oldWire.frames) spansFacts.push([f.open, f.close + 1]);
+  for (const [a, b] of oldWire.closes) spansFacts.push([a, b + 1]);
+  for (const r of oldWire.comments) spansFacts.push([r.from, r.to]);
+  for (const r of oldWire.strictComments) spansFacts.push([r.from, r.to]);
+  for (const r of oldWire.raws) spansFacts.push([r.from, r.to]);
+  for (const r of oldWire.strings) spansFacts.push([r.from, r.to]);
+  for (const r of oldWire.contentGroups) spansFacts.push([r.from, r.to]);
+  for (const h of oldWire.heads) spansFacts.push([h.from, h.nameTo]);
+  for (const n of was.nodes) spansFacts.push([n.from, n.to]);
+
+  let head = lineStartAt(p);
+  // The line the edit ends on: the next newline at or after the edit's end
+  // (not the character before it, which may be the newline being deleted).
+  const tailNewline = old.indexOf("\n", oldEnd);
+  let tail = tailNewline < 0 ? old.length : tailNewline + 1;
+  for (let guard = 0; guard < 4096; guard++) {
+    let earliest = -1;
+    for (const [a, end] of spansFacts) {
+      if (a < head && end > head && (earliest < 0 || a < earliest)) earliest = a;
+    }
+    if (earliest < 0) break;
+    const next = lineStartAt(earliest);
+    if (next >= head) break;
+    head = next;
+  }
+  for (let guard = 0; guard < 4096; guard++) {
+    let latest = -1;
+    for (const [a, end] of spansFacts) {
+      if (a < tail && end > tail && end > latest) latest = end;
+    }
+    if (latest < 0) break;
+    const next = lineEndAfter(latest);
+    if (next <= tail) break;
+    tail = next;
+  }
+  if (head === 0 && tail === old.length) return null;
+
+  const shift = delta;
+  const insert = text.slice(p, text.length - q);
+  const winText = old.slice(head, p) + insert + old.slice(oldEnd, tail);
+  const reachesEnd = head + winText.length === text.length;
+
+  const win = scanThroughWasm(winText);
+  const winWire = windowWire(win);
+  const openEnded =
+    winWire.comments.some((c) => c.unterminated === true) ||
+    winWire.raws.some((r) => r.unterminated === true) ||
+    winWire.strings.some((s) => s.to >= winText.length) ||
+    winWire.frames.some((f) => f.close >= winText.length);
+  if (!reachesEnd && openEnded) return null;
+
+  const answer: ScanChanged = {
+    changed: true,
+    version: 1,
+    text_length: text.length,
+    head,
+    tail,
+    shift,
+    window: winWire,
+  };
+  return spliceScan(was, answer, text);
 }
 
 /**
@@ -3230,13 +2671,8 @@ export type Delimiters = { delims: Delimiter[]; comments: Comment[] };
  * value probe below is a pointer compare that hits immediately.
  */
 export function delimiters(text: string): Delimiters {
-  const held = cachedScan(text);
-  if (held) return { delims: held.delims, comments: held.recoveryComments };
-  const entry = lexical(text);
-  // Balanced documents use exactly the same lexical result as scan(). Only a
-  // mismatched closer/unwind asks for the recovery pass used by the lint.
-  const lex = entry.strict.needsRecovery ? recoveryLex(entry, text) : entry.strict;
-  return { delims: delimsOfLex(lex, text), comments: lex.comments };
+  const held = cachedScan(text) ?? scan(text);
+  return { delims: held.delims, comments: held.recoveryComments };
 }
 
 /** The delimiters of a CodeMirror document, paying for its text at most once. */

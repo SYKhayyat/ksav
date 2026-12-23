@@ -7,8 +7,9 @@ import {
   hydrateScan,
   lexPassCount,
   scan,
-  scanWire,
+  scanFromScratch,
 } from "../.tmp-test/spans.mjs";
+import { serviceOf } from "../tools/scanwire.mjs";
 import { scanForBackend } from "../.tmp-test/scanmemo.mjs";
 
 export async function run() {
@@ -31,7 +32,7 @@ export async function run() {
   delimiters(malformed);
   check("malformed recovery is a second pass only when needed", lexPassCount(), 2);
   const local = delimiters(malformed);
-  const wire = scanWire(malformed);
+  const wire = serviceOf(scanFromScratch(malformed));
   check("wire recovery matches local recovery", wire.delims, local.delims);
   check("wire recovery comments match local recovery", wire.comments, local.comments);
 
@@ -46,7 +47,10 @@ export async function run() {
   // and an early version of this rebuild emitted `ch: undefined` for it).
   clearScanCache();
   const bracketDoc = "#טבלה(עמודות: (1fr, 2fr),\n  תא[א], תא[ב],\n)";
-  const scanned = scan(bracketDoc);
+  // A small document builds its facts eagerly (spans.ts::scanFromImage); the
+  // lazily rebuilt delimiter list is for a document with many brackets.
+  const bracketSefer = `${bracketDoc}\n`.repeat(200);
+  const scanned = scan(bracketSefer);
   check(
     "#182: a scan does not build its delimiter list until it is read",
     typeof Object.getOwnPropertyDescriptor(scanned, "delims").get,
@@ -54,7 +58,7 @@ export async function run() {
   );
   const listed = scanned.delims;
   ok("#182: …and then it has one", listed.length > 0, `${listed.length} delimiters`);
-  check("#182: …the same array delimiters() answers with", listed, delimiters(bracketDoc).delims);
+  check("#182: …the same array delimiters() answers with", listed, delimiters(bracketSefer).delims);
   check(
     "#182: …and reading it again does not rebuild it",
     Object.getOwnPropertyDescriptor(scanned, "delims").value,
@@ -89,14 +93,13 @@ export async function run() {
     "[]",
   );
 
-  const altered = scanWire("#f[x]");
-  altered.closes = [];
-  altered.contentGroups = [];
+  const goodWire = serviceOf(scanFromScratch("#f[x]"));
+  const altered = { ...goodWire, closes: [], contentGroups: [] };
   const supplied = hydrateScan("#f[x]", altered);
   check("hydration assembles from supplied facts", supplied.nodes[0].bodies.length, 0);
   let rejected = false;
   try {
-    hydrateScan("#f[x]", { ...scanWire("#f[x]"), delims: [{ ...scanWire("#f[x]").delims[0], pos: 99 }] });
+    hydrateScan("#f[x]", { ...goodWire, delims: [{ ...goodWire.delims[0], pos: 99 }] });
   } catch {
     rejected = true;
   }
@@ -133,7 +136,7 @@ export async function run() {
   const survivor = scanForBackend(sharedBackend, "#f[x]");
   await Promise.resolve();
   controller.abort();
-  resolve({ ...scanWire("#f[x]"), scan: scan("#f[x]") });
+  resolve({ ...serviceOf(scanFromScratch("#f[x]")), scan: scan("#f[x]") });
   check("shared service scan is requested once", requests, 1);
   ok("one cancelled consumer does not poison another", (await survivor).nodes.length > 0);
   check("cancelled consumer is isolated", await cancelled, null);

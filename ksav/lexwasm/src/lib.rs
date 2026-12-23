@@ -31,7 +31,7 @@
 //! the reader takes a typed-array view over it instead of decoding field by
 //! field. All offsets in the header are **word** offsets from the buffer start.
 //!
-//! ## Header (23 words)
+//! ## Header (24 words)
 //!
 //! | word | meaning |
 //! |---|---|
@@ -49,6 +49,7 @@
 //! | 20 | word offset of the `name_count + 1` byte offsets into the name blob |
 //! | 21 | name blob byte length |
 //! | 22 | word offset of the name blob (UTF-8, padded to whole words) |
+//! | 23 | lexer passes taken (1 balanced, 2 when the recovery pass ran) |
 //!
 //! ## Sections
 //!
@@ -80,7 +81,7 @@ use std::ptr::addr_of_mut;
 const UNTERMINATED: u32 = 0x8000_0000;
 
 /// The fixed header's length in words; the layout is documented above.
-const HEADER_WORDS: usize = 23;
+const HEADER_WORDS: usize = 24;
 
 const TEXT_LENGTH: usize = 0;
 const FRAME_COUNT: usize = 1;
@@ -105,6 +106,7 @@ const NAME_COUNT: usize = 19;
 const NAME_OFFSET_OFFSET: usize = 20;
 const NAME_BLOB_LENGTH: usize = 21;
 const NAME_BLOB_OFFSET: usize = 22;
+const PASSES: usize = 23;
 
 /// The last answer, owned here between calls. WebAssembly is single-threaded
 /// (no shared memory, no threads), so a plain static is safe; it is touched
@@ -212,6 +214,7 @@ fn encode(text: &str, words: &mut Vec<u32>) {
     words.clear();
     words.resize(HEADER_WORDS, 0);
     words[TEXT_LENGTH] = text_length as u32;
+    words[PASSES] = 1 + u32::from(parts.recovery.is_some());
 
     let mut names = Names::new();
 

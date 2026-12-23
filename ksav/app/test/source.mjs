@@ -30,6 +30,9 @@ export function sourceFiles() {
       a.name < b.name ? -1 : a.name > b.name ? 1 : 0,
     )) {
       const rel = prefix ? `${prefix}/${name.name}` : name.name;
+      // Generated build output, not source: wasm-bindgen's engine glue and the
+      // lexer's embedded bytes module (`ksav/tools/lexwasmbuild.mjs`).
+      if (name.isDirectory() && (rel === "wasmpkg" || rel === "lexpkg")) continue;
       if (name.isDirectory()) out.push(...walk(path.join(dir, name.name), rel));
       else if (name.name.endsWith(".ts")) out.push(rel);
     }

@@ -1,6 +1,6 @@
 // The in-editor wasm lexer: the engine's own `ksav-lex` crate compiled to a
-// small synchronous WebAssembly module, loaded once at startup on the main
-// thread.
+// small synchronous WebAssembly module, compiled and installed on first use on
+// the main thread.
 //
 // The engine's `scan` service is async, and synchronous readers (`plainText`,
 // `deferred.scan`, `scan`, ...) cannot await it. This module closes that gap
@@ -23,8 +23,12 @@
 // which builds the scan's facts straight out of them — no intermediate wire
 // objects and no second validating/copying pass (#443).
 //
-// Nothing here runs at import: a build without the artifact stays on the
-// TypeScript scanner until `loadLexWasm()` succeeds (or a test installs bytes).
+// The module's bytes are emitted next to the .wasm by `npm run build:lex`
+// (`ksav/tools/lexwasmbuild.mjs`) as `lexpkg/ksav_lex_wasm_bytes.ts`, and the
+// module is compiled and installed on the first scan: the lexer is there
+// synchronously, with no fetch and no fallback scanner.
+
+import { LEX_WASM_BASE64 } from "./lexpkg/ksav_lex_wasm_bytes";
 
 interface LexExports {
   memory: WebAssembly.Memory;
@@ -37,7 +41,7 @@ interface LexExports {
 /**
  * The lexer's answer as one word view over the module's memory (ABI 3).
  *
- * `words` is the whole result buffer: the 23-word header followed by every
+ * `words` is the whole result buffer: the 24-word header followed by every
  * section, all offsets in words (`LEX_HEADER`). The view is valid only inside
  * the `readLexWasm` callback: the next scan rewrites the result buffer. A
  * reader that keeps a fact copies it out there.
@@ -77,10 +81,11 @@ export const LEX_HEADER = {
   nameOffsetOffset: 20,
   nameBlobLength: 21,
   nameBlobOffset: 22,
+  passes: 23,
 } as const;
 
 /** The fixed header's length in words. */
-export const LEX_HEADER_WORDS = 23;
+const LEX_HEADER_WORDS = 24;
 
 let installed: LexExports | null = null;
 let calls = 0;
@@ -97,7 +102,10 @@ let inputCapacity = 0;
 let inputView: Uint8Array | null = null;
 
 function exportsOf(instance: WebAssembly.Instance): LexExports {
-  const ex = instance.exports as unknown as Partial<LexExports>;
+  // The module's exports are checked by name below; typing them as the ABI
+  // shape beside the DOM's own index signature is what lets the check and the
+  // calls read the same object.
+  const ex = instance.exports as WebAssembly.Exports & Partial<LexExports>;
   if (typeof ex.ksav_reserve !== "function" || typeof ex.ksav_scan !== "function" ||
       typeof ex.ksav_result_ptr !== "function" ||
       !(ex.memory instanceof WebAssembly.Memory)) {
@@ -120,6 +128,20 @@ export function installLexWasm(source: BufferSource | WebAssembly.Module | WebAs
   inputCapacity = 0;
   inputView = null;
   lastError = null;
+}
+
+/** The module's bytes from the base64 build output. */
+function wasmBytes(): Uint8Array {
+  const binary = atob(LEX_WASM_BASE64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+/** Compile and install the shipped module, synchronously, on first use. */
+function installEmbedded(): LexExports {
+  if (installed === null) installLexWasm(wasmBytes());
+  return installed as LexExports;
 }
 
 /** Whether the wasm lexer is installed and will be used by `readLexWasm`. */
@@ -153,9 +175,8 @@ export function resetLexWasmCounters(): void {
  * scans in TypeScript); the failure is counted and recorded.
  */
 export function readLexWasm<T>(text: string, read: (image: LexImage) => T): T | null {
-  const ex = installed;
-  if (!ex) return null;
   try {
+    const ex = installed ?? installEmbedded();
     // Encode straight into the module's input buffer: a UTF-16 unit takes at
     // most three UTF-8 bytes, so `3 * length` always fits.
     let capacity = text.length * 3 + 4;
@@ -197,30 +218,5 @@ export function readLexWasm<T>(text: string, read: (image: LexImage) => T): T | 
     failures++;
     lastError = err instanceof Error ? err.message : String(err);
     return null;
-  }
-}
-
-/** The URL the dev server and a bundled app serve the module at. */
-export function defaultLexWasmUrl(): string {
-  return new URL("./lexpkg/ksav_lex_wasm.wasm", import.meta.url).href;
-}
-
-/**
- * Fetch and instantiate the module on the main thread, then make it the
- * lexer's source. Resolves false (and leaves the TypeScript scanner in place)
- * when the artifact is not served — the default build without a wasm artifact
- * still boots.
- */
-export async function loadLexWasm(url: string = defaultLexWasmUrl()): Promise<boolean> {
-  try {
-    const response = await fetch(url);
-    if (!response.ok) throw new Error(`lexwasm: HTTP ${response.status} for ${url}`);
-    const bytes = await response.arrayBuffer();
-    const { instance } = await WebAssembly.instantiate(bytes, {});
-    installLexWasm(instance);
-    return true;
-  } catch (err) {
-    lastError = err instanceof Error ? err.message : String(err);
-    return false;
   }
 }

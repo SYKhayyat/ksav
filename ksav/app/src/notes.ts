@@ -649,7 +649,7 @@ export function markersFor(
  * bracket closed is still `spans.ts`'s answer — `closes` — and not a second
  * opinion about it.
  */
-function unclosedBody(s: Scan, n: Node): { from: number; to: number } | null {
+export function unclosedBody(s: Scan, n: Node): { from: number; to: number } | null {
   let at = n.to;
   while (s.text[at] === " " || s.text[at] === "\t") at++;
   if (s.text[at] !== "[" || s.closes.has(at)) return null;

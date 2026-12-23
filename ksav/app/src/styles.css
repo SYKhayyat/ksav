@@ -433,6 +433,11 @@ body.dragging-split * { user-select: none !important; }
    mark decoration covers the whole source line, and in the notes box it made
    the note's own text and caption heading-sized. The box's text is body text. */
 .cm-notes-list .pm-h1, .cm-notes-list .pm-h2, .cm-notes-list .pm-h3 { font-size: inherit; font-weight: inherit; }
+/* A heading *written inside* the note is the note's own, not the body line's:
+   it keeps heading size and weight in the box (`ksav-lang.ts` marks it). */
+.cm-notes-list .pm-h1.pm-in-note { font-size: 1.6em; font-weight: 800; }
+.cm-notes-list .pm-h2.pm-in-note { font-size: 1.35em; font-weight: 700; }
+.cm-notes-list .pm-h3.pm-in-note { font-size: 1.15em; font-weight: 700; }
 .notes-box-head:first-child { border-top: none; margin-top: 0; }
 /* The note the leader's caret is in (the scroll link, Q4). */
 .notes-box-caret { background: var(--hl, #ffd70033); }

@@ -808,6 +808,7 @@ const EPUB_MIME: &str = "application/epub+zip";
 const XML_DECL: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
 
 impl Exporter<'_> {
+    #[allow(clippy::vec_init_then_push)]
     fn finish(self) -> Exported {
         let lang = epub_lang(crate::effective_lang(self.cfg));
         let dir = if self.rtl_doc() { "rtl" } else { "ltr" };
@@ -1302,7 +1303,7 @@ mod tests {
             "Typst source",
         ] {
             assert!(
-                features.iter().any(|f| *f == wanted),
+                features.contains(&wanted),
                 "no warning for {wanted}: {features:?}"
             );
         }

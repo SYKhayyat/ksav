@@ -3183,7 +3183,7 @@ fn legal_at(doc: &str, pos: usize, command: &str) -> Option<&'static str> {
             .frames
             .iter()
             .rfind(|f| f.open < pos && f.close >= pos);
-        let ok = inner.is_some_and(|f| legal.contains(&f.name));
+        let ok = inner.is_some_and(|f| legal.iter().any(|l| l.as_str() == &*f.name));
         if !ok {
             return Some("illegalChildOutside");
         }
@@ -4069,21 +4069,20 @@ mod tests {
             "{answer}"
         );
     }
-}
-
-#[test]
-fn noteflow_breaks_a_paragraph_inside_a_note_body() {
-    let text = "לפני #הערה[תוכן] אחרי";
-    let inside = u16p(text, text.find("תוכן").unwrap());
-    let answer = value(noteflow_request(
-        &json!({"text": text, "op": "para-in-note", "pos": inside}).to_string(),
-    ));
-    assert_eq!(answer["enabled"], true);
-    assert_eq!(answer["edit"]["text"], "לפני #הערה[\n\nתוכן] אחרי");
-    // A caret in the prose beside the note is in no note body.
-    let outside = value(noteflow_request(
-        &json!({"text": text, "op": "para-in-note", "pos": 0}).to_string(),
-    ));
-    assert_eq!(outside["enabled"], false);
-    assert!(outside["edit"].is_null());
+    #[test]
+    fn noteflow_breaks_a_paragraph_inside_a_note_body() {
+        let text = "לפני #הערה[תוכן] אחרי";
+        let inside = u16p(text, text.find("תוכן").unwrap());
+        let answer = value(noteflow_request(
+            &json!({"text": text, "op": "para-in-note", "pos": inside}).to_string(),
+        ));
+        assert_eq!(answer["enabled"], true);
+        assert_eq!(answer["edit"]["text"], "לפני #הערה[\n\nתוכן] אחרי");
+        // A caret in the prose beside the note is in no note body.
+        let outside = value(noteflow_request(
+            &json!({"text": text, "op": "para-in-note", "pos": 0}).to_string(),
+        ));
+        assert_eq!(outside["enabled"], false);
+        assert!(outside["edit"].is_null());
+    }
 }

@@ -886,7 +886,7 @@ impl Writer<'_> {
             };
             let entry = match quote {
                 Some(quote) => tex!["{\\bf ", text(quote), "}\\ ", body.trimmed()],
-                None => body.trimmed(),
+                None => tex![body.trimmed()],
             };
             self.put(&tex![
                 "\\ksavendnote{",

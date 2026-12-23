@@ -334,7 +334,7 @@ fn the_acceptance_document_is_only_its_numbered_sections() {
             )
         })
         .collect();
-    let (numbered, conclusion) = headings.split_last().expect("UAT.ksav has headings");
+    let (conclusion, numbered) = headings.split_last().expect("UAT.ksav has headings");
     assert_eq!(
         numbered.len(),
         SECTIONS,

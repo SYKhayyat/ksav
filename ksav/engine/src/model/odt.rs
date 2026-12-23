@@ -839,6 +839,7 @@ const XML_DECL: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n";
 const MIME: &str = "application/vnd.oasis.opendocument.text";
 
 impl Exporter<'_> {
+    #[allow(clippy::vec_init_then_push)]
     fn finish(self) -> Exported {
         let content = self.content_xml();
         let styles = self.styles_xml();
@@ -989,7 +990,7 @@ impl Exporter<'_> {
              <style:text-properties fo:font-weight=\"bold\"/></style:style>",
         );
         // Lists: nine levels each for bullet, decimal and Hebrew letters.
-        out.push_str(list_styles_xml());
+        out.push_str(&list_styles_xml());
         out.push_str("</office:styles>");
         out.push_str("<office:automatic-styles>");
         out.push_str(&format!(
@@ -1486,7 +1487,7 @@ mod tests {
             "Typst source",
         ] {
             assert!(
-                features.iter().any(|f| *f == wanted),
+                features.contains(&wanted),
                 "no warning for {wanted}: {features:?}"
             );
         }

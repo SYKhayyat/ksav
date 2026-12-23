@@ -156,11 +156,17 @@ fn the_rule_shapes_the_view_tests_used_to_pin() {
     assert_eq!(got.len(), 2);
     assert_eq!(got[0].command, "הערה");
     assert_eq!(got[1].command, "הערתסיום");
-    assert_eq!(&prose[got[0].body_from..got[0].body_to], "ראשונה #הדגשה[מודגש] סוף");
+    assert_eq!(
+        &prose[got[0].body_from..got[0].body_to],
+        "ראשונה #הדגשה[מודגש] סוף"
+    );
     assert_eq!((got[0].depth, got[1].depth), (0, 0));
     let plain = rows("#note_named(\"a\")\n\n#note_body(\"a\")[טקסט]");
     assert_eq!(plain.len(), 1);
-    assert_eq!(plain[0].command, "fnote", "a kindless English marker is an fnote");
+    assert_eq!(
+        plain[0].command, "fnote",
+        "a kindless English marker is an fnote"
+    );
     let kinded = rows("#note_named(\"b\", kind: endnote)\n\n#note_body(\"b\")[טקסט]");
     assert_eq!(kinded.len(), 1);
     assert_eq!(kinded[0].command, "endnote", "and its own kind stays");
@@ -174,9 +180,8 @@ fn the_rule_shapes_the_view_tests_used_to_pin() {
 fn the_markup_the_chooser_writes_is_indexed() {
     let rules = Rules::app();
     let mut bad = Vec::new();
-    let insertions: Value =
-        serde_json::from_str(include_str!("fixtures/note-insertions.json"))
-            .expect("note-insertions.json parses");
+    let insertions: Value = serde_json::from_str(include_str!("fixtures/note-insertions.json"))
+        .expect("note-insertions.json parses");
     let mut checked = 0usize;
     for case in insertions["cases"].as_array().expect("cases") {
         let text = case["source"].as_str().expect("source");
@@ -186,15 +191,18 @@ fn the_markup_the_chooser_writes_is_indexed() {
             bad.push(format!("{}: no note in {:?}", case["id"], text));
         }
         for n in &got {
-            if n.from > n.to || n.body_from > n.body_to || n.to > text.len() || n.body_to > text.len() {
+            if n.from > n.to
+                || n.body_from > n.body_to
+                || n.to > text.len()
+                || n.body_to > text.len()
+            {
                 bad.push(format!("{}: out-of-range row in {:?}", case["id"], text));
             }
         }
     }
     assert!(checked > 1000, "the insertion cases are there");
-    let layouts: Value =
-        serde_json::from_str(include_str!("fixtures/note-layouts.json"))
-            .expect("note-layouts.json parses");
+    let layouts: Value = serde_json::from_str(include_str!("fixtures/note-layouts.json"))
+        .expect("note-layouts.json parses");
     let mut layouts_checked = 0usize;
     for case in layouts["cases"].as_array().expect("cases") {
         let text = case["source"].as_str().expect("source");
@@ -202,7 +210,12 @@ fn the_markup_the_chooser_writes_is_indexed() {
         layouts_checked += 1;
         let bodies = case["bodies"].as_array().expect("bodies");
         if got.len() < bodies.len() {
-            bad.push(format!("{}: {} notes for {} bodies", case["id"], got.len(), bodies.len()));
+            bad.push(format!(
+                "{}: {} notes for {} bodies",
+                case["id"],
+                got.len(),
+                bodies.len()
+            ));
         }
         for body in bodies {
             let body = body.as_str().expect("body");
@@ -456,13 +469,18 @@ fn every_indexed_row_slices_its_own_text_and_names_its_parent() {
             if depth == 0 {
                 continue;
             }
-            let has_parent = spans.iter().enumerate().any(|(j, &(pf, pt, pbf, pbt, pd))| {
-                j != i
-                    && pd + 1 == depth
-                    && ((pf <= from && from <= pt) || (pbf <= body_from && body_to <= pbt))
-            });
+            let has_parent = spans
+                .iter()
+                .enumerate()
+                .any(|(j, &(pf, pt, pbf, pbt, pd))| {
+                    j != i
+                        && pd + 1 == depth
+                        && ((pf <= from && from <= pt) || (pbf <= body_from && body_to <= pbt))
+                });
             if !has_parent {
-                broken.push(format!("a depth-{depth} note in {text:?} has no enclosing parent"));
+                broken.push(format!(
+                    "a depth-{depth} note in {text:?} has no enclosing parent"
+                ));
             }
         }
     }
@@ -470,7 +488,12 @@ fn every_indexed_row_slices_its_own_text_and_names_its_parent() {
         broken.is_empty(),
         "{} invariant failures:\n{}",
         broken.len(),
-        broken.iter().take(25).cloned().collect::<Vec<_>>().join("\n")
+        broken
+            .iter()
+            .take(25)
+            .cloned()
+            .collect::<Vec<_>>()
+            .join("\n")
     );
 }
 
@@ -481,11 +504,20 @@ fn hostile_nesting_is_indexed_and_survives_an_edit() {
     let (rules, _) = fixture();
     let deep = HOSTILE[0];
     let got = rows(&mut Doc::new(deep, rules.clone()));
-    let depths: Vec<u64> = got.iter().map(|r| r["depth"].as_u64().unwrap_or(0)).collect();
-    assert_eq!(depths, vec![0, 1, 2], "three nested notes are depth 0, 1, 2");
+    let depths: Vec<u64> = got
+        .iter()
+        .map(|r| r["depth"].as_u64().unwrap_or(0))
+        .collect();
+    assert_eq!(
+        depths,
+        vec![0, 1, 2],
+        "three nested notes are depth 0, 1, 2"
+    );
     // A deferred body inside a nested note is still that note's body.
     let nested = rows(&mut Doc::new(HOSTILE[1], rules.clone()));
-    assert!(nested.iter().any(|r| !r["deferred"].is_null() && r["depth"] == 1));
+    assert!(nested
+        .iter()
+        .any(|r| !r["deferred"].is_null() && r["depth"] == 1));
     for text in HOSTILE {
         let chars: Vec<char> = text.chars().collect();
         let (a, b) = (chars.len() / 3, chars.len() * 2 / 3);

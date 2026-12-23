@@ -533,7 +533,7 @@ fn notes_of(scan: &Scan, rules: &Rules) -> Vec<BaseNote> {
 fn enclosing_note(notes: &[BaseNote], from: usize, to: usize) -> Option<usize> {
     let mut best: Option<&BaseNote> = None;
     for n in notes {
-        if n.from <= from && to <= n.to && best.map_or(true, |b| n.to - n.from < b.to - b.from) {
+        if n.from <= from && to <= n.to && best.is_none_or(|b| n.to - n.from < b.to - b.from) {
             best = Some(n);
         }
     }
@@ -660,7 +660,7 @@ fn rank_at(maps: &DeferredMaps, from: usize, to: usize) -> usize {
         if *bfrom <= from && to <= *bto {
             if let Some(&marker) = maps.markers.get(name) {
                 let span = bto - bfrom;
-                if best.map_or(true, |(s, _)| span < s) {
+                if best.is_none_or(|(s, _)| span < s) {
                     best = Some((span, marker));
                 }
             }
@@ -1445,6 +1445,7 @@ fn note_plan_with(
 
     let mut next = 0usize;
     let mut commentary_notes: Vec<PlannedNote> = Vec::new();
+    #[allow(clippy::explicit_counter_loop)]
     for n in &notes {
         let unit_index = keyed
             .iter()
@@ -1568,7 +1569,7 @@ fn strip_transferred(text: &str) -> String {
     if blocks.is_empty() {
         return text.to_owned();
     }
-    blocks.sort_by(|a, b| b.0.cmp(&a.0));
+    blocks.sort_by_key(|b| std::cmp::Reverse(b.0));
     let mut out = text.to_owned();
     for (from, to) in blocks {
         out.replace_range(from..to, "");
@@ -1644,7 +1645,7 @@ fn transfer_headings_with(
             .filter(|h| {
                 (h.from as i64) >= lo
                     && (h.from as i64) <= hi
-                    && levels.as_ref().map_or(true, |s| s.contains(&h.level))
+                    && levels.as_ref().is_none_or(|s| s.contains(&h.level))
             })
             .collect();
         if desired.is_empty() {
@@ -1665,6 +1666,7 @@ fn transfer_headings_with(
             .map(|hi| heading_title(&scan, &scan.nodes[hi]))
             .unwrap_or_default();
         let own_level = u.raw.own_heading.map(|hi| heading_level(&scan.nodes[hi]));
+        #[allow(clippy::needless_range_loop)]
         for i in common..desired.len() {
             let h = desired[i];
             let level = if h.level_fixed {
@@ -1909,7 +1911,7 @@ fn scope_of(options: &Value, base: Option<&str>) -> Result<(Option<usize>, Optio
     let Some(obj) = scope.as_object() else {
         return Err(Reply::fail("linked: scope is an object of from and to"));
     };
-    let mut convert = |key: &str| -> Result<Option<usize>, Reply> {
+    let convert = |key: &str| -> Result<Option<usize>, Reply> {
         let Some(v) = obj.get(key) else {
             return Ok(None);
         };

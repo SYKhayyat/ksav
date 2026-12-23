@@ -907,7 +907,7 @@ impl<'a> Walk<'a> {
                     }
                 }
                 let start = if kind == "number" {
-                    list_start(node, self.text, self.facts).unwrap_or(1)
+                    list_start(&node, self.text, self.facts).unwrap_or(1)
                 } else {
                     1
                 };

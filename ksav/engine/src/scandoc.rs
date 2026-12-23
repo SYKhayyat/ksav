@@ -219,6 +219,7 @@ fn ranges_json(ranges: &[Range]) -> Vec<Value> {
 /// Strict openers and recovery closers merged into one ascending list. A
 /// position is an opener or a closer by its character alone, so the two halves
 /// cannot collide and the merge is exact.
+#[allow(clippy::ptr_arg)]
 fn merge_delims(openers: &mut Vec<Delimiter>, closers: &mut Vec<Delimiter>) -> Vec<Delimiter> {
     openers.sort_by_key(|d| d.pos);
     closers.sort_by_key(|d| d.pos);
@@ -689,9 +690,7 @@ struct Request {
 /// no document and belongs to the stateless scan in `scan.rs`.
 pub(crate) fn request(input_json: &str) -> Option<Reply> {
     let value: Value = serde_json::from_str(input_json).ok()?;
-    if value.get("doc").is_none() {
-        return None;
-    }
+    value.get("doc")?;
     let request: Request = match serde_json::from_value(value) {
         Ok(request) => request,
         Err(error) => return Some(Reply::fail(format!("scan: {error}"))),

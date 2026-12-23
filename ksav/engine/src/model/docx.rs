@@ -171,24 +171,13 @@ struct ListCtx {
     ilvl: u32,
 }
 
+#[derive(Default)]
 struct ParaExtra<'a> {
     indent: Option<(i32, i32)>,
     rule: bool,
     page_break: bool,
     prefix: Option<&'a str>,
     outline: Option<u32>,
-}
-
-impl<'a> Default for ParaExtra<'a> {
-    fn default() -> Self {
-        ParaExtra {
-            indent: None,
-            rule: false,
-            page_break: false,
-            prefix: None,
-            outline: None,
-        }
-    }
 }
 
 impl Exporter<'_> {
@@ -949,10 +938,10 @@ impl Exporter<'_> {
         let outer = std::mem::take(&mut self.out);
         let was_in_note = self.in_note;
         self.in_note = true;
-        let prefix = format!(
+        let prefix =
             "<w:r><w:rPr><w:rStyle w:val=\"FootnoteReference\"/></w:rPr><w:footnoteRef/></w:r>\
              <w:r><w:t xml:space=\"preserve\"> </w:t></w:r>"
-        );
+                .to_string();
         self.write_note_flow(&note.body, &prefix);
         let body = std::mem::replace(&mut self.out, outer);
         self.in_note = was_in_note;
@@ -1469,6 +1458,7 @@ const CT_HEADER: &str = "application/vnd.openxmlformats-officedocument.wordproce
 const CT_FOOTER: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml";
 
 impl Exporter<'_> {
+    #[allow(clippy::vec_init_then_push)]
     fn finish(mut self) -> Exported {
         let mut body = std::mem::take(&mut self.out);
         // Word writes a paragraph after a table, and opens a body with no
@@ -2454,7 +2444,7 @@ mod tests {
             "Typst source",
         ] {
             assert!(
-                features.iter().any(|f| *f == wanted),
+                features.contains(&wanted),
                 "no warning for {wanted}: {features:?}"
             );
         }

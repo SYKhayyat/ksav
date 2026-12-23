@@ -610,19 +610,6 @@ pub(crate) fn channel_declarations(
     out
 }
 
-/// How much page foot a document's *channels* need, in cm — the parser half of
-/// [`channel_region_cm`].
-pub(crate) fn channel_region_cm(
-    body: &str,
-    shape: &parse::ApparatusShape,
-    page_h_cm: Option<f64>,
-) -> Option<f64> {
-    let channels = channel_declarations(body, shape, CHANNEL_DECL);
-    let regions = channel_declarations(body, shape, REGION_DECL);
-    let used = used_channel_names(body, shape);
-    foot_regions_cm(&channels, &regions, &used, page_h_cm)
-}
-
 /// Which channels notes were actually written into. `אזור:` names the target
 /// too — the filing reads the region's placement, and when both arguments
 /// are given the region wins — so a note written `#הערה(אזור: "x")` into a
@@ -678,7 +665,7 @@ fn stream_command_names(body: &str, shape: &parse::ApparatusShape) -> Vec<String
             named_arg(args, STREAM_NAME_ARG).or_else(|| first_positional_arg(args))
         };
         if let Some(name) = name {
-            if !name.is_empty() && !out.iter().any(|n| *n == name) {
+            if !name.is_empty() && !out.contains(&name) {
                 out.push(name);
             }
         }

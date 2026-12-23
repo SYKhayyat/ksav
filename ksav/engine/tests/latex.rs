@@ -1972,8 +1972,8 @@ fn a_deep_note_on_a_note_in_a_heading_keeps_every_text_after_it() {
         \\footnoteBtext{בן\\footnoteCmark{}}\
         \\footnoteCtext{גד}";
     assert!(body.contains(want), "{body}");
-    let note = body.find("\\footnoteAtext{אב").expect(&body);
-    let prose = body.find("גוף.").expect(&body);
+    let note = body.find("\\footnoteAtext{אב").expect(body);
+    let prose = body.find("גוף.").expect(body);
     assert!(
         note < prose,
         "the heading's note texts must precede the body:\n{body}"

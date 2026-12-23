@@ -42,6 +42,7 @@ use crate::escape;
 
 /// What reading a Word document gives back: the Ksav body and the gaps the
 /// import report names.
+#[derive(Debug)]
 pub struct Imported {
     /// The document as Ksav markup, ending in a newline.
     pub body: String,
@@ -1966,8 +1967,8 @@ pub(crate) mod tests {
 
     #[test]
     fn the_word_ceiling_leaves_room_for_a_real_sefer_and_is_not_unbounded() {
-        assert!(ENTRY_CEILING >= 16 * MB, "{ENTRY_CEILING}");
-        assert!(TOTAL_CEILING <= 512 * MB, "{TOTAL_CEILING}");
+        const { assert!(ENTRY_CEILING >= 16 * MB) };
+        const { assert!(TOTAL_CEILING <= 512 * MB) };
     }
 
     #[test]

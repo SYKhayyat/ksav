@@ -278,7 +278,7 @@ impl Doc {
                 let removed = old_rows.len() - prefix - suffix;
                 let inserted: Vec<Value> = rows[prefix..rows.len() - suffix]
                     .iter()
-                    .map(|n| to_json(n))
+                    .map(to_json)
                     .collect();
                 let mut out = json!({
                     "length": utf16(new_len),

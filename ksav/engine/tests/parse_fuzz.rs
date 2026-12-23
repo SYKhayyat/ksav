@@ -238,10 +238,7 @@ fn mutate(kind: &str, text: &str, rng: &mut Rng) -> Option<(String, String)> {
     let line = |rng: &mut Rng| lines[rng.upto(lines.len())];
     match kind {
         "drop-a-bracket" => {
-            let spots: Vec<usize> = text
-                .match_indices(|c: char| c == '[' || c == ']')
-                .map(|(i, _)| i)
-                .collect();
+            let spots: Vec<usize> = text.match_indices(['[', ']']).map(|(i, _)| i).collect();
             let at = *spots.get(rng.upto(spots.len()))?;
             let mut out = String::with_capacity(text.len());
             out.push_str(&text[..at]);

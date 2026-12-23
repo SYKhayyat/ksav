@@ -280,7 +280,7 @@ impl Channels {
         };
         self.letters()
             .filter(|l| self.bins.contains(&(index, *l)))
-            .map(|l| (*l, tex![l, index]))
+            .map(|l| (l, tex![l, index]))
             .collect()
     }
 

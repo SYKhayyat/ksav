@@ -946,8 +946,7 @@ fn continue_series_numbering(text: &str, at: usize, snippet: &str) -> String {
     }
     let previous = nodes
         .iter()
-        .filter(|c| c.from >= from && c.name == name && !c.bodies.is_empty())
-        .next_back();
+        .rfind(|c| c.from >= from && c.name == name && !c.bodies.is_empty());
     let Some(previous) = previous else {
         return snippet.to_string();
     };
@@ -1453,12 +1452,12 @@ pub fn tags_request(input: &str) -> Reply {
         json!({
             "body": { "from": u16(text, frame_open + 1), "to": u16(text, frame_close.min(doc_len)) },
             "whole": { "from": u16(text, from), "to": u16(text, to) },
-            "name": frame.name,
+            "name": &*frame.name,
             "frame": {
                 "open": u16(text, frame.open),
                 "close": u16(text, frame.close),
                 "ctx": if matches!(frame.ctx, Context::Content) { "content" } else { "code" },
-                "name": frame.name,
+                "name": &*frame.name,
             },
             "closed": frame_close < doc_len,
         })
@@ -1538,7 +1537,7 @@ fn merged_delims(text: &str) -> (Vec<Delim>, Vec<crate::scan::Range>) {
                 pos: d.pos,
                 ch: d.ch,
                 opener: d.opener,
-                name: d.name,
+                name: d.name.to_string(),
                 structural: d.structural,
             })
             .collect();
@@ -1554,7 +1553,7 @@ fn merged_delims(text: &str) -> (Vec<Delim>, Vec<crate::scan::Range>) {
             pos: d.pos,
             ch: d.ch,
             opener: true,
-            name: d.name.clone(),
+            name: d.name.to_string(),
             structural: d.structural,
         })
         .collect();
@@ -1566,7 +1565,7 @@ fn merged_delims(text: &str) -> (Vec<Delim>, Vec<crate::scan::Range>) {
             pos: d.pos,
             ch: d.ch,
             opener: false,
-            name: d.name.clone(),
+            name: d.name.to_string(),
             structural: d.structural,
         })
         .collect();
@@ -1765,7 +1764,7 @@ fn orphan_children(text: &str, facts: &Facts, ns: &[crate::docnodes::Node]) -> V
             .iter()
             .rev()
             .find(|f| f.open < n.from && f.close >= n.from);
-        if inner.is_some_and(|f| legal.contains(&f.name)) {
+        if inner.is_some_and(|f| legal.iter().any(|l| l.as_str() == &*f.name)) {
             continue;
         }
         out.push(json!({
@@ -1994,12 +1993,12 @@ const DEPTH_ARGS: [&str; 2] = ["עומק", "depth"];
 const IN_CONTENTS_ARGS: [&str; 2] = ["בתוכן", "outlined"];
 
 /// The heading the caret is *on*: the one whose call spans `pos`.
-fn heading_at<'a>(hs: &'a [Heading], pos: usize) -> Option<&'a Heading> {
+fn heading_at(hs: &[Heading], pos: usize) -> Option<&Heading> {
     hs.iter().find(|h| pos >= h.from && pos <= h.to)
 }
 
 /// The heading whose section contains `pos` — the last one at or above it.
-fn section_at<'a>(hs: &'a [Heading], pos: usize) -> Option<&'a Heading> {
+fn section_at(hs: &[Heading], pos: usize) -> Option<&Heading> {
     let mut found: Option<&Heading> = None;
     for h in hs {
         if h.from > pos {
@@ -2204,7 +2203,7 @@ fn make_heading(text: &str, all: &[Heading], pos: usize, level: u32) -> Option<(
 }
 
 /// The `#תוכן` call this document has, if it has one.
-fn contents_call<'a>(calls: &'a [Call]) -> Option<&'a Call> {
+fn contents_call(calls: &[Call]) -> Option<&Call> {
     calls.iter().find(|c| c.name == "תוכן" || c.name == "toc")
 }
 

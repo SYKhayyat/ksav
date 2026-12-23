@@ -71,7 +71,6 @@ pub fn docx_request(input: &str) -> Reply {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use base64::Engine as _;
 
     fn answer(reply: Reply) -> Value {
         serde_json::from_str(&reply.json()).expect("a JSON answer")

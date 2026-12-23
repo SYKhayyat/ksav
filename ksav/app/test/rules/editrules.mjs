@@ -116,6 +116,33 @@ async function main() {
     same("commandedit · fold-lists · the line of every list at that depth", lists.lines?.length, 1);
   }
 
+  // ---- insertedit: what a command or snippet becomes at the caret ----------
+
+  {
+    const text = "טקסט";
+    const plan = (body) => ask("/insertedit", { text, op: "plan", ...body });
+    const edit = await plan({ pos: text.length, snippet: "#הדגשה[|]" });
+    same("insertedit · plan · a bracketed snippet with no caret marker puts the caret inside", [edit.result?.kind, edit.result?.text, edit.result?.cursor], ["edit", "#הדגשה[]", 7]);
+    const wrap = await ask("/insertedit", { text: "An English page here.\n", op: "plan", pos: 3, to: 6, selText: "מקורות", snippet: "#הדגשה[|]", whenSilent: "en" });
+    same("insertedit · plan · a selected Hebrew word is not translated", [wrap.result?.kind, wrap.result?.text], ["edit", "#bold[מקורות]"]);
+    const heading = "#כותרת1[א]";
+    const refused = await ask("/insertedit", { text: heading, op: "plan", pos: heading.indexOf("א") + 1, snippet: "#תוכן()" });
+    same("insertedit · plan · the contents call inside a heading is refused with its key", [refused.result?.kind, refused.result?.reason], ["refuse", "illegalInHeading"]);
+    const note = await plan({ pos: 0, snippet: "#הערה[|]" });
+    same("insertedit · plan · a note snippet is a note, with its pick", [note.result?.kind, note.result?.pick?.dest], ["note", "foot"]);
+    const series = "#סימן[א׳]\n";
+    const continued = await ask("/insertedit", { text: series, op: "plan", pos: series.length, snippet: "#סימן[א׳][|]" });
+    same("insertedit · plan · a siman continues the series it is added to", continued.result?.text, "#סימן[ב׳][]");
+    const tiered = await ask("/insertedit", { text: "#הערה[א]", op: "tiered-note", pos: 5, lang: "he" });
+    same("insertedit · tiered-note · a note inside a note is the next tier", tiered.snippet, "#הערה_ב[|]");
+    const command = await ask("/insertedit", { text: "טקסט", op: "command-of", snippet: " #הדגשה[x]" });
+    same("insertedit · command-of · names the command a snippet begins with", command.command, "הדגשה");
+    const lang = await ask("/insertedit", { text: "An English page here.\n", op: "doc-lang", pos: 3, whenSilent: "he" });
+    same("insertedit · doc-lang · the document's own language, not the page's", lang.lang, "en");
+    const align = await ask("/insertedit", { text: "B\"H", op: "plan", pos: 0, snippet: "#center_[|]", whenSilent: "en" });
+    same("insertedit · plan · alignment is a rewrite of the paragraph", [align.result?.kind, align.result?.text], ["rewrite", "#center_[B\"H]"]);
+  }
+
   process.exit(judge("editrules", results, { complete: !FILTER }) ? 1 : 0);
 }
 

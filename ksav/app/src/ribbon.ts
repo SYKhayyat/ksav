@@ -28,6 +28,7 @@ import { docTextOf } from "./spans";
 import { typstString } from "./typst-escape";
 import { scheduleCompile } from "./compile";
 import { voidAction } from "./asyncaction";
+import { bothSpellings } from "./engine.gen";
 
 // ------------------------------------------------------------------- wiring
 //
@@ -341,7 +342,10 @@ export function refreshAlignState(): void {
   for (const { name } of calls) {
     // The document may spell a command in the other language, and the registry
     // may not have arrived yet; either way `data-command` is the Hebrew name.
-    if (TOGGLES.has(name)) inside.add(name);
+    // The spelling table is the prelude's own, so `#bold` lights the same button
+    // as `#הדגשה` even before the registry lands.
+    const toggle = TOGGLE_NAMES.get(name);
+    if (toggle) inside.add(toggle);
     const c = runtime.commandsReg.find((r) => r.he === name || r.en === name);
     if (c) inside.add(c.he);
   }
@@ -364,16 +368,23 @@ export function refreshAlignState(): void {
   }
 }
 
+/** The commands whose face is a toggle: a wrapper the caret is either in or not. */
+export const TOGGLES: ReadonlySet<string> = new Set(["הדגשה", "נטוי", "קו_תחתון", "קו_חוצה", "סימון", "עילי", "תחתי", "רברבתי", "כתב_רשי", "קוד"]);
+
+/**
+ * Every spelling of a toggle, mapped to the Hebrew name `data-command` carries.
+ *
+ * Built from the prelude's pairing rather than a second English list, so a
+ * command rename cannot leave an English document's `#bold` unlit.
+ */
+const TOGGLE_NAMES: ReadonlyMap<string, string> = new Map(
+  [...TOGGLES].flatMap((he) => bothSpellings(he).map((name) => [name, he] as const)),
+);
+
 /** The mark commands whose class prints italic (see `typst/ksav.typ`). */
-const ITALIC_BY_CLASS: ReadonlySet<string> = new Set([
-  "גמרא",
-  "gemara",
-  "פסוק",
-  "verse",
-  "ציון_מקור",
-  "sourcenote",
-  "מקור",
-]);
+const ITALIC_BY_CLASS: ReadonlySet<string> = new Set(
+  ["גמרא", "פסוק", "ציון_מקור", "מקור"].flatMap((he) => [...bothSpellings(he)]),
+);
 
 function setPressed(btn: Element, on: boolean): void {
   if ((btn.getAttribute("aria-pressed") === "true") !== on) btn.setAttribute("aria-pressed", String(on));
@@ -389,9 +400,6 @@ onEditAnswer(() => {
   refreshAlignState();
   refreshParagraphStyleBox();
 });
-
-/** The commands whose face is a toggle: a wrapper the caret is either in or not. */
-export const TOGGLES: ReadonlySet<string> = new Set(["הדגשה", "נטוי", "קו_תחתון", "קו_חוצה", "סימון", "עילי", "תחתי", "רברבתי", "כתב_רשי", "קוד"]);
 
 /**
  * Why a face cannot be pressed (§8): said in its tooltip, never by striking it

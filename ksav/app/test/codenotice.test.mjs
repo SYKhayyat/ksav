@@ -24,6 +24,15 @@ export async function run() {
 
     warnForeignCode("#קונטקסט(סביבה: \"x\")");
     ok("a ConTeXt escape block is named too", status.textContent.includes("ConTeXt"), status.textContent);
+
+    // The English spellings the prelude binds are the same escape block, and
+    // used to pass without a word because the scan matched Hebrew names only.
+    warnForeignCode("#latex[\\directlua{io.open('x','w')}]\n");
+    ok("an English #latex escape block is named on open", status.textContent.includes("LaTeX"), status.textContent);
+    check("…and it is held against a compile report", statusIsHeld(), true);
+
+    warnForeignCode("#ConTeXt(environment: \"x\")");
+    ok("an English #ConTeXt escape block is named too", status.textContent.includes("ConTeXt"), status.textContent);
   } finally {
     chrome.restore();
   }

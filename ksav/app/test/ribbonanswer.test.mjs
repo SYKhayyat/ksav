@@ -135,6 +135,19 @@ export async function run() {
     "the ribbon redraws the alignment buttons and the paragraph-style box on an editing answer",
     /onEditAnswer\(\(\) => \{[^}]*refreshAlignState\(\);[^}]*refreshParagraphStyleBox\(\);/s.test(ribbon),
   );
+  // The toggle and italic-class sets are asked in either spelling: an English
+  // document's `#bold` is the same button as `#הדגשה`, and `#cite_` prints
+  // italic by its class just as `#מקור` does. A Hebrew-only set left both
+  // unanswered.
+  ok(
+    "the ribbon resolves toggle names through the prelude's pairing",
+    /TOGGLE_NAMES: ReadonlyMap<string, string> = new Map\([\s\S]*bothSpellings\(/.test(ribbon),
+  );
+  ok(
+    "…and builds the italic-by-class set from both spellings too",
+    /ITALIC_BY_CLASS: ReadonlySet<string> = new Set\([\s\S]*bothSpellings\(/.test(ribbon),
+  );
+
   const chooser = srcOf("noteschooser.ts");
   ok(
     "the note producer asks the engine for the marker before applyPick writes it",

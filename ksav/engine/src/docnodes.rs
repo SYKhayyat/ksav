@@ -8,6 +8,7 @@
 //! document services do.
 
 use std::collections::HashMap;
+use std::sync::OnceLock;
 
 use crate::scan::Facts;
 
@@ -90,38 +91,32 @@ fn skip_space_tab(text: &str, mut i: usize) -> usize {
     i
 }
 
-/// Commands spelled in both languages for the structural roles. The Hebrew
-/// half is the canonical name; the English half is the prelude's own alias.
+/// The prelude's own Hebrew/English pairing, read once: English spelling → the
+/// Hebrew name the command is written under.
+///
+/// `canonical_name` used to keep a second, hand-written table beside this one
+/// and it had drifted from the prelude: it named `#code_`, `#linebreak_` and
+/// `#hline` where the prelude binds `#mono`, `#lbreak` and `#hrule`, and it had
+/// no entry at all for the layout atoms, the definition and verse pairs, or the
+/// three alignment commands. Every one of those fell through to the generic
+/// container branch of the Markdown/Org/plain export and wrote its arguments as
+/// prose (#486's lesson, swept). The pairing is now the only table.
+fn aliases() -> &'static HashMap<String, String> {
+    static TABLE: OnceLock<HashMap<String, String>> = OnceLock::new();
+    TABLE.get_or_init(|| crate::facts::facts().command_en.into_iter().collect())
+}
+
+/// The Hebrew name a command is written under, in either spelling.
+///
+/// The one shared resolver for the document services: the Hebrew half of the
+/// prelude's pairing is the canonical name, so a question about a command's role
+/// — is this a table, an atom, a definition — is asked once here and never
+/// against a literal in one language at the call site.
 pub(crate) fn canonical_name(name: &str) -> &str {
-    match name {
-        "bullets" => "רשימה",
-        "numbered" => "ממוספרת",
-        "henum" => "ממוספרת_עברית",
-        "item" => "פריט",
-        "mktable" => "טבלה",
-        "cell" => "תא",
-        "headcell" => "כותרת_תא",
-        "colspan_" => "מיזוג",
-        "hlevel" => "כותרת",
-        "siman" => "סימן",
-        "title" => "שער",
-        "subtitle" => "תת_שער",
-        "styled" => "עיצוב",
-        "bold" => "הדגשה",
-        "italic" => "נטוי",
-        "sthrough" => "קו_חוצה",
-        "mark" => "סימון",
-        "code_" => "קוד",
-        "blockquote" => "ציטוט",
-        "formula" => "נוסחה",
-        "iformula" => "נוסחה_בשורה",
-        "img" => "תמונה",
-        "xref" => "הפניה",
-        "toc" => "תוכן",
-        "linebreak_" => "מעבר_שורה",
-        "hline" => "קו_מפריד",
-        _ => name,
+    if name.chars().next().is_some_and(|c| !c.is_ascii_alphabetic()) {
+        return name;
     }
+    aliases().get(name).map_or(name, String::as_str)
 }
 
 fn heading_role(name: &str) -> Option<Role> {

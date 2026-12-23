@@ -38,6 +38,7 @@ import { FootnoteWidget, proseMode, wholeDrawCount } from "../.tmp-test/ksav-lan
 import { hiding, leaderCaret, narrowAnchor, narrowedTo, narrowing, notesSpanFromNothing, setLeaderCaret, setNarrow, spanAt, wholeListCount } from "../.tmp-test/narrowing.mjs";
 import { carryIndex, notesIn } from "../.tmp-test/notes.mjs";
 import { install } from "./noterows.mjs";
+import { stubEdits, settledEdits } from "./fakeedits.mjs";
 import { wordsOf } from "../.tmp-test/words.mjs";
 import { settled, stubWords } from "./fakewords.mjs";
 import { clearScanCache, editBetween, scan, scanMissCount } from "../.tmp-test/spans.mjs";
@@ -276,13 +277,47 @@ export async function run() {
     "tables and lists": Array.from({ length: 90 }, (_, i) => `#כותרת1[${i}]\n\n${table(3)}\n${list(3)}\nשורה ${i} #הערה[בשורה ${i}] סוף.\n`).join("\n"),
     "notes of every kind": kind.text,
   };
+  // A section is the engine's `headingedit headings` now (#442): `spanAt` reads
+  // the heading list off the shelf and answers "no section" until it lands, so
+  // the "one section" box would narrow to offset 0 and the sweep would only
+  // ever measure the whole document. Install the rows the fixture's `#כותרתN`
+  // marks stand for, and let the answer land before the box is built.
+  const headingRows = (text) =>
+    [...text.matchAll(/#כותרת(\d)?\[([^\]\n]*)\](?!\()/gu)].map((m) => {
+      const from = m.index;
+      const bracket = m[0].indexOf("[");
+      const bodyFrom = from + bracket + 1;
+      return {
+        from,
+        to: from + m[0].length,
+        bodyFrom,
+        bodyTo: bodyFrom + m[2].length,
+        level: m[1] ? Number(m[1]) : 1,
+        levelFixed: false,
+        name: `כותרת${m[1] ?? ""}`,
+        lang: /[\u0590-\u05ff]/u.test(text) ? "he" : "en",
+        nameTo: from + `#כותרת${m[1] ?? ""}`.length,
+        argsFrom: null,
+        argsTo: null,
+      };
+    });
+  const headingStub = stubEdits({
+    headingEdit: (text, op) => (op === "headings" ? { headings: headingRows(text) } : {}),
+  });
+  let sectioned = 0;
   const boxes = {
     "the body": null,
     "all the notes": () => ({ notes: { part: "notes" } }),
     "the notes on notes": () => ({ notes: { part: "notes", depth: 2 } }),
-    "one section": (text) => spanAt(text, text.length >> 1)?.anchor ?? 0,
+    "one section": (text) => {
+      const anchor = spanAt(text, text.length >> 1)?.anchor ?? 0;
+      if (anchor > 0) sectioned += 1;
+      return anchor;
+    },
   };
   for (const [name, doc] of Object.entries(docs)) {
+    spanAt(doc, doc.length >> 1);
+    await settledEdits();
     ok(`${name}: big enough to be scanned incrementally`, doc.length >= 16_384, doc.length);
     for (const [box, narrow] of Object.entries(boxes)) {
       let wrong = null;
@@ -310,6 +345,11 @@ export async function run() {
       }
     }
   }
+  headingStub.restore();
+  // The section box is the one that would say nothing if the heading answer
+  // never arrived: it then narrows every document to offset 0, which is no
+  // section at all.
+  ok("the one-section box really narrowed to a section", sectioned >= 2, `${sectioned} documents`);
 
   // ------------------------------------------------ the edits it cannot keep
   //

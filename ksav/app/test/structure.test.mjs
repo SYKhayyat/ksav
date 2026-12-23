@@ -205,9 +205,24 @@ export async function run() {
       listEdit: () => ({ list: null, item: null }),
     });
     try {
-      check("prose offers none", availableAt("טקסט", 2).length, 0);
-      check("and the caret is in no structure", structureAt("טקסט", 2), null);
-      check("in prose, nothing to report", whereAmI("טקסט", 2), null);
+      // The answers are shelf reads: the first ask answers the conservative
+      // "no list here" and the real answer only lands after it. Ask and settle
+      // until the shelf is really answering, or these three assertions hold
+      // whether or not the engine ever said anything.
+      const warmed = (ask) => {
+        let answer;
+        return (async () => {
+          for (let i = 0; i < 3; i += 1) {
+            answer = ask();
+            await settledEdits();
+          }
+          return answer;
+        })();
+      };
+      check("prose offers none", (await warmed(() => availableAt("טקסט", 2))).length, 0);
+      check("and the caret is in no structure", await warmed(() => structureAt("טקסט", 2)), null);
+      check("in prose, nothing to report", await warmed(() => whereAmI("טקסט", 2)), null);
+      ok("…and the engine was really asked about the prose", stub.to("structure").length > 0, stub.to("structure").length);
     } finally {
       stub.restore();
     }
@@ -301,7 +316,17 @@ export async function run() {
       },
     });
     try {
-      const mismatched = availableAt(L, pos).filter(
+      // Both sides are shelf reads of the same answer: warm them first.
+      // Without the settle both answer the conservative "not enabled" over an
+      // empty offer, and the comparison is over no rows at all.
+      for (let i = 0; i < 3; i += 1) {
+        availableAt(L, pos);
+        for (const x of STRUCTURE_ACTIONS) isEnabled(x, L, pos);
+        await settledEdits();
+      }
+      const offered = availableAt(L, pos);
+      ok("the caret in the list is offered its operations", offered.length >= 8, offered.length);
+      const mismatched = offered.filter(
         (x) => x.enabled !== isEnabled(x.action, L, pos),
       );
       check("`isEnabled` answers what the ribbon was told", mismatched, []);

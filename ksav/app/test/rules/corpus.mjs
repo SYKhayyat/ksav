@@ -32,10 +32,14 @@
 //   2. a document is moved out of the folder — verified the same way, by
 //      moving `synth-tiny.org` to /tmp: two checks red, naming it;
 //   3. the folder grows past the budget — the third check, which no corpus
-//      document can demonstrate today because there is 800 KB of headroom.
+//      document can demonstrate today because there is 800 KB of headroom;
+//   4. the folder holds fewer than twelve documents, or more than fifteen
+//      (#365's programme: twelve to fifteen, chosen for shapes, with the bale
+//      reached through `KSAV_CORPUS_DIR`) — like the budget, a check the
+//      committed folder cannot demonstrate without moving a file by hand.
 //
 // `TEST-PLAN.md` L6 makes that block a requirement for every fence; #371 is the
-// runner that reads it. Two of the three are done here rather than promised.
+// runner that reads it. Two of the four are done here rather than promised.
 
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
@@ -159,6 +163,15 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     "corpus · every document the rules measure has a row saying which shape it carries",
     table.every((d) => named.includes(path.basename(d.org))),
     table.filter((d) => !named.includes(path.basename(d.org))).map((d) => d.name).join(", "),
+  );
+
+  // 1b. twelve to fifteen documents, #365's own population. The whole bale runs
+  // through `KSAV_CORPUS_DIR` and is not this folder, so the bound is the
+  // committed folder's only.
+  record(
+    "corpus · the folder holds twelve to fifteen documents (#365)",
+    !!bale || (onDisk.length >= 12 && onDisk.length <= 15),
+    `${onDisk.length} document(s) in the folder`,
   );
 
   // 2. the size budget, which is what keeps the clone quick and the bale out

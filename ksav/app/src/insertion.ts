@@ -36,7 +36,7 @@
 import type { EditorView } from "@codemirror/view";
 import type { InsertEditAnswer } from "./api";
 import type { NotePick } from "./channels";
-import { insertEdit, remembered } from "./edits";
+import { insertEdit, remembered, rememberedNow } from "./edits";
 import { inSeries, resequenceAt } from "./numbering";
 import * as runtime from "./runtime";
 import { editDoc, setStatus } from "./runtime";
@@ -58,7 +58,7 @@ export interface InsertWiring {
   applyNotePick(
     pick: NotePick,
     sel?: { to?: number; text?: string; marker?: string },
-  ): void;
+  ): void | Promise<void>;
   /** From the note just made, back to its marker; false when there is none. */
   returnFromNote(v: EditorView): boolean;
 }
@@ -146,6 +146,34 @@ export function snippetAt(doc: string, from: number, to: number, snippet: string
   );
   const result = answer?.result;
   return result && result.kind === "edit" ? result.text : snippet;
+}
+
+/**
+ * `snippetAt`, awaited, and kept on the shelf for the reader that cannot wait.
+ *
+ * The note path writes its marker through a pure function (`notes.applyPick`) —
+ * one string in, one string out — so it cannot wait for the engine. A note
+ * marker written while the answer is still out is the raw, untranslated,
+ * unseparated snippet for one frame (the caret already moved and the document
+ * already holds it). The note's own producer can wait, so it asks here first
+ * and `snippetAt` then reads the engine's answer instead of its fallback.
+ *
+ * Same key, same text, same snippet: the shelf answer belongs to this very
+ * question.
+ */
+export async function snippetAtNow(doc: string, from: number, to: number, snippet: string): Promise<string> {
+  try {
+    const answer = await rememberedNow<InsertEditAnswer>(`insertedit:snippet:${from}:${to}`, doc, () =>
+      insertEdit(doc, "plan", { pos: from, to, snippet, whenSilent: dirLang() }),
+    );
+    const result = answer?.result;
+    return result && result.kind === "edit" ? result.text : snippet;
+  } catch (e) {
+    // A dropped ask writes the marker as the pure function spelt it: no answer
+    // is no transformation, which is the same fallback the shelf read uses.
+    console.warn("ksav: the insertion plan did not answer", e);
+    return snippet;
+  }
 }
 
 /**
@@ -262,7 +290,10 @@ export async function insertSnippet(rawSnippet: string): Promise<boolean> {
     if (insertWiring().returnFromNote(v)) return true;
     const pick = pickOf(result.pick);
     if (!pick) return false;
-    insertWiring().applyNotePick(pick, { to: sel.to, text: selText, marker: result.marker });
+    // Awaited: the note's producer asks the engine what the marker becomes at
+    // the caret before writing it, so the document never holds the raw marker
+    // for a frame (`snippetAtNow`).
+    await insertWiring().applyNotePick(pick, { to: sel.to, text: selText, marker: result.marker });
     return true;
   }
   if (result.kind === "rewrite") {

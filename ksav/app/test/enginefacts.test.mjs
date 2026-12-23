@@ -555,6 +555,11 @@ export async function run() {
         "מרכז", "ימין", "שמאל", "משמאל_לימין", "מימין_לשמאל", "הזחה",
         "מעבר_עמוד", "מעבר_שורה", "מעבר_פסקה", "מעבר_טור", "מרווח",
         "רווח_אופקי", "חסר", "טורים_בלוק",
+        // #277: two texts printed side by side, a container like `טורים_בלוק`.
+        // It draws no ink of its own — the headings, notes and marks inside
+        // each side carry their own looks; it only sets where the two sides
+        // stand.
+        "מקביל",
       ],
       "styled by the thing it is part of": [
         "פריט", "תא", "כותרת_תא", "מיזוג", "רשימת_הגדרות",
@@ -574,6 +579,9 @@ export async function run() {
         // Another engine's source. On Typst it prints nothing; on its own
         // engine it prints whatever that source draws, styled by that source.
         "לטך", "קונטקסט",
+        // #277: a chunk anchor names the block it stands before so parallel
+        // texts can be paired by name. It leaves a metadata marker and no ink.
+        "עוגן",
       ],
       "a configuration or an index": [
         "תוכן", "רשימת_סימונים", "מפתח_מקורות",

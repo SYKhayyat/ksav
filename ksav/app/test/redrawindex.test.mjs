@@ -321,6 +321,12 @@ export async function run() {
         "…remembers what the window opened as",
         /windowOpened\(next, panestate\.paneTree\)/u.test(docswitch),
       );
+      const layout = srcOf("layout.ts");
+      ok("boot imports the record from the window's own module", /import \{ windowOpened \} from "\.\/docswitch"/u.test(layout));
+      ok(
+        "…and records the derived window it restores without openDoc",
+        /if \(!kept\) \{[\s\S]{0,600}windowOpened\(runtime\.currentDoc, tabs\.current\(\)!\.tree\)/u.test(layout),
+      );
     }
   } finally {
     panestate.forgetPaneViews();

@@ -232,7 +232,11 @@ export const QUESTIONS = [
     id: "structure",
     question: "which operation is available at this caret",
     engine: "structure",
-    view: ["structure.ts:1056 structureAt"],
+    // Which structure holds the caret — innermost wins, and a heading last —
+    // and where the caret stands in it are the engine's `structure` service
+    // (#444). `structure.ts` keeps the registry (the ids, the glyphs, the
+    // labels, the `why`) and asks the engine which of them apply here.
+    view: [],
     issue: 444,
   },
   {

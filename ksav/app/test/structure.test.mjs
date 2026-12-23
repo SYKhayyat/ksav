@@ -68,6 +68,17 @@ function itemIndexAt(answer, pos) {
   return i < 0 ? null : i;
 }
 
+/** What the engine's `structure at` answers for the one list document. */
+function structureFor(doc, pos) {
+  const at = listAtAnswer(doc);
+  const i = itemIndexAt(at, pos);
+  if (pos < at.list.from || pos > at.list.to) return { structure: null, where: null };
+  return {
+    structure: "list",
+    where: { structure: "list", row: (i ?? at.list.items.length - 1) + 1, rows: at.list.items.length, col: 1, cols: 1 },
+  };
+}
+
 export async function run() {
   // -------------------------------------------------------------- the registry
   {
@@ -96,6 +107,7 @@ export async function run() {
     const second = L.indexOf("שני");
     const edit = { text: L.replace("פריט[שני],", "פריט[שני],\n  פריט[],"), caret: L.indexOf("פריט[שני]") + 12 };
     const stub = stubEdits({
+      structure: (text, pos, op) => structureFor(text, pos),
       listEdit: (text, op, args) => {
         if (op === "at") {
           const i = itemIndexAt(at, args.pos);
@@ -170,7 +182,10 @@ export async function run() {
   {
     // A position in prose has no structure: nothing is offered, and that is the
     // list service answering "no list here" rather than a rule in the view.
-    const stub = stubEdits({ listEdit: () => ({ list: null, item: null }) });
+    const stub = stubEdits({
+      structure: () => ({ structure: null, where: null }),
+      listEdit: () => ({ list: null, item: null }),
+    });
     try {
       check("prose offers none", availableAt("טקסט", 2).length, 0);
       check("and the caret is in no structure", structureAt("טקסט", 2), null);
@@ -253,6 +268,7 @@ export async function run() {
     const at = listAtAnswer(L);
     const pos = L.indexOf("שני");
     const stub = stubEdits({
+      structure: (text, pos, op) => structureFor(text, pos),
       listEdit: (text, op, args) => {
         if (op === "at") {
           const i = itemIndexAt(at, args.pos);
@@ -280,6 +296,7 @@ export async function run() {
     const pos = L.indexOf("שני");
     const at = listAtAnswer(L);
     const stub = stubEdits({
+      structure: (text, pos) => (text === before ? structureFor(text, pos) : { structure: null, where: null }),
       listEdit: (text, op, args) => {
         if (op !== "at") return { enabled: false };
         if (text !== before) return { list: null, item: null };

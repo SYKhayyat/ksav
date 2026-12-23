@@ -1376,10 +1376,20 @@ export interface TableEditAnswer {
 }
 
 /** `structure`: which structure the caret is in and where it stands (#444). */
+/** Where the caret stands in the structure it is in: which row, of how many. */
+export interface StructureWhere {
+  structure: string;
+  row: number;
+  rows: number;
+  col: number;
+  cols: number;
+}
+
 export interface StructureAnswer {
   structure: string | null;
+  /** `near`: the position just inside the structure the caret stepped out of. */
   at?: number;
-  where?: Record<string, unknown> | null;
+  where?: StructureWhere | null;
 }
 
 /** `commandedit`: a document command's rewrite of a range (#444). */

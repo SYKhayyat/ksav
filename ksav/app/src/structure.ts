@@ -40,12 +40,12 @@ import type {
   ListInfoAnswer,
   ListItemInfo,
   NoteFlowAnswer,
+  StructureAnswer,
   TableEditAnswer,
   TableInfoAnswer,
 } from "./api";
-import { listEdit, noteFlow, onEditAnswer, remembered, tableEdit } from "./edits";
+import { listEdit, noteFlow, onEditAnswer, remembered, structure, tableEdit } from "./edits";
 import * as heads from "./headings";
-import * as notes from "./notes";
 
 /** One item of a list, and where it stands in its list. */
 type Here = { item: ListItemInfo; index: number } | null;
@@ -167,16 +167,12 @@ export interface StructureContext {
    * the caret is inside a table.
    */
   cursor(): Cell;
-  /** The innermost note containing the caret — its marker for an inline note, its body for a deferred one. */
-  note(): notes.NoteSpan | null;
   /** Every heading in the document, in source order. */
   headings(): heads.HeadingInfo[];
   /** The heading whose section contains the caret — the one at or above it. */
   section(): heads.HeadingInfo | null;
   /** The heading the caret is *on*, which is a different question. */
   headingHere(): heads.HeadingInfo | null;
-  /** The line the caret is on, trimmed. */
-  line(): string;
 }
 
 /** Compute once, on first ask. */
@@ -212,7 +208,6 @@ function makeContext(doc: string, pos: number): StructureContext {
     row: tableAnswer()?.row ?? 0,
     col: tableAnswer()?.col ?? 0,
   }));
-  const note = once(() => notes.noteAt(doc, pos));
   const all = once(() => heads.headings(doc));
   return {
     doc,
@@ -221,11 +216,9 @@ function makeContext(doc: string, pos: number): StructureContext {
     item,
     table,
     cursor,
-    note,
     headings: all,
     section: once(() => heads.sectionAt(doc, pos, all())),
     headingHere: once(() => heads.headingAt(doc, pos, all())),
-    line: once(() => heads.lineAt(doc, pos).line),
   };
 }
 
@@ -268,14 +261,10 @@ export function isEnabled(action: StructureAction, doc: string, pos: number): bo
 export function whyNot(action: StructureAction, doc: string, pos: number): string | null {
   const ctx = contextAt(doc, pos);
   if (action.enabled(ctx)) return null;
-  const inside =
-    action.structure === "list"
-    ? ctx.list() !== null
-    : action.structure === "table"
-      ? ctx.table() !== null
-      : action.structure === "note"
-        ? ctx.note() !== null
-        : ctx.section() !== null;
+  // *you are not in a table* is about where the caret is, and *this is the top
+  // row* is about this operation at this caret: the first is the engine's
+  // answer for the caret, the second is this entry's own `why`.
+  const inside = structureAt(doc, pos) === action.structure;
   return inside ? action.why : `why.notIn.${action.structure}`;
 }
 
@@ -1048,34 +1037,25 @@ export function actionById(id: string): StructureAction | undefined {
 }
 
 /**
- * Which structure the caret is in.
+ * Which structure the caret is in — the engine's `structure` service (#444).
  *
- * Innermost wins: a list inside a table cell is a list, because that is what
- * the writer is typing into.
+ * Innermost wins: a list inside a table cell is a list, a note inside one of
+ * those is a note, and a heading is the last answer because every position
+ * after the first heading is inside *some* section. Which of them wins was a
+ * rule of the view until #444; it is asked now, and read off the shelf because
+ * the ribbon asks it on every caret move.
  */
 export function structureAt(doc: string, pos: number): Structure | null {
-  return structureOf(contextAt(doc, pos));
+  return asStructure(structureAnswer(doc, pos, "at")?.structure);
 }
 
-function structureOf(ctx: StructureContext): Structure | null {
-  // Innermost wins: a list inside a table cell is a list, a note inside one of
-  // those is a note. The compare is by span start, so a note whose marker sits
-  // inside a list item is a list where both can act — the note's *body*
-  // (inline) reaches the caret first only when the body starts after the list's
-  // opening, and then the note wins.
-  const spans = [
-    ...(ctx.list() ? [{ structure: "list" as const, from: ctx.list()!.from }] : []),
-    ...(ctx.table() ? [{ structure: "table" as const, from: ctx.table()!.from }] : []),
-    ...(ctx.note() ? [{ structure: "note" as const, from: ctx.note()!.from }] : []),
-  ];
-  if (spans.length) return spans.sort((a, b) => b.from - a.from)[0].structure;
-  // A heading last, and deliberately so: every position after the first heading
-  // is inside *some* section, so it would otherwise claim the caret everywhere
-  // and no list or table would ever get the ribbon. A blank line is not a
-  // heading either (#345): the ribbon offered heading numbering on the empty
-  // line between two mishnayos because the section above claimed it.
-  if (ctx.section() && ctx.line().trim() !== "") return "heading";
-  return null;
+function asStructure(name: string | null | undefined): Structure | null {
+  return name === "list" || name === "table" || name === "heading" || name === "note" ? name : null;
+}
+
+/** The engine's `structure` answer, kept for the question it was asked. */
+function structureAnswer(doc: string, pos: number, op: "at" | "near"): StructureAnswer | null {
+  return remembered<StructureAnswer>(`structure:${op}:${pos}`, doc, () => structure(doc, pos, op));
 }
 
 /**
@@ -1094,16 +1074,10 @@ function structureOf(ctx: StructureContext): Structure | null {
  * ribbon: every surface acts at this position too.
  */
 export function structureNear(doc: string, pos: number): { structure: Structure; pos: number } | null {
-  const here = structureAt(doc, pos);
-  if (here) return { structure: here, pos };
-  let i = Math.min(pos, doc.length);
-  while (i > 0 && /\s/.test(doc[i - 1])) i--;
-  if (i > 0 && (doc[i - 1] === ")" || doc[i - 1] === "]")) {
-    const inside = i - 1;
-    const s = structureAt(doc, inside);
-    if (s) return { structure: s, pos: inside };
-  }
-  return null;
+  const answer = structureAnswer(doc, pos, "near");
+  const structure = asStructure(answer?.structure);
+  if (!structure) return null;
+  return { structure, pos: answer?.at ?? pos };
 }
 
 /**
@@ -1117,7 +1091,7 @@ export function availableAt(
   pos: number,
 ): { action: StructureAction; enabled: boolean }[] {
   const ctx = contextAt(doc, pos);
-  const structure = structureOf(ctx);
+  const structure = structureAt(doc, pos);
   if (!structure) return [];
   return STRUCTURE_ACTIONS.filter((a) => a.structure === structure).map((action) => ({
     action,
@@ -1130,44 +1104,9 @@ export function whereAmI(
   doc: string,
   pos: number,
 ): { structure: Structure; row: number; rows: number; col: number; cols: number } | null {
-  const ctx = contextAt(doc, pos);
-  const structure = structureOf(ctx);
-  if (structure === "list") {
-    const list = ctx.list()!;
-    const here = ctx.item();
-    return {
-      structure,
-      row: (here?.index ?? list.items.length - 1) + 1,
-      rows: list.items.length,
-      col: list.depth + 1,
-      cols: list.depth + 1,
-    };
-  }
-  if (structure === "heading") {
-    const h = ctx.section()!;
-    const all = ctx.headings();
-    return {
-      structure,
-      row: all.findIndex((o) => o.from === h.from) + 1,
-      rows: all.length,
-      col: h.level,
-      cols: heads.MAX_LEVEL,
-    };
-  }
-  if (structure === "note") {
-    const n = ctx.note()!;
-    return { structure, row: n.depth + 1, rows: n.depth + 1, col: 1, cols: 1 };
-  }
-  if (structure === "table") {
-    const t = ctx.table()!;
-    const { row, col } = ctx.cursor();
-    return {
-      structure,
-      row: row + 1,
-      rows: Math.max(1, t.rows),
-      col: col + 1,
-      cols: t.cols,
-    };
-  }
-  return null;
+  const answer = structureAnswer(doc, pos, "at");
+  const structure = asStructure(answer?.structure);
+  const where = answer?.where;
+  if (!structure || !where) return null;
+  return { structure, row: where.row, rows: where.rows, col: where.col, cols: where.cols };
 }

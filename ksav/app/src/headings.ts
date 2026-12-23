@@ -91,14 +91,6 @@ export function sectionsToFold(doc: string, level: number, all: HeadingRow[] = h
   return all.filter((h) => h.level >= level);
 }
 
-/** The line `pos` is on: its range, and its text with the edges trimmed. */
-export function lineAt(doc: string, pos: number): { from: number; to: number; line: string } {
-  const from = doc.lastIndexOf("\n", Math.max(0, pos - 1)) + 1;
-  const nl = doc.indexOf("\n", pos);
-  const to = nl < 0 ? doc.length : nl;
-  return { from, to, line: doc.slice(from, to).trim() };
-}
-
 export interface Edit {
   text: string;
   caret: number;

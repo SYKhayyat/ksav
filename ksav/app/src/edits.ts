@@ -37,6 +37,7 @@ import type {
   InsertEditAnswer,
   ListEditAnswer,
   NoteFlowAnswer,
+  StructureAnswer,
 } from "./api";
 import * as runtime from "./runtime";
 
@@ -49,6 +50,7 @@ const NOTHING = {
   noteFlow: { note: null, edit: null } as NoteFlowAnswer,
   insertEdit: {} as InsertEditAnswer,
   brackets: { problems: [], edits: [] } as BracketsAnswer,
+  structure: { structure: null } as StructureAnswer,
 };
 
 // ---------------------------------------------------------------- the asks
@@ -98,6 +100,23 @@ export async function brackets(
   const b = backend();
   if (!b || typeof b.brackets !== "function") return NOTHING.brackets;
   return b.brackets(text, op, pos, mode);
+}
+
+/**
+ * Which structure the caret is in, and where it stands in it.
+ *
+ * `at` is the structure holding the caret; `near` is the same question asked of
+ * a caret that has just stepped out of one — the sticky ribbon reads it so the
+ * strip does not vanish on the character after the closing bracket.
+ */
+export async function structure(
+  text: string,
+  pos: number,
+  op: "at" | "near" = "at",
+): Promise<StructureAnswer> {
+  const b = backend();
+  if (!b || typeof b.structure !== "function") return NOTHING.structure;
+  return b.structure(text, pos, op);
 }
 
 /**

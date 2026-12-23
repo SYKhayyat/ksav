@@ -116,6 +116,36 @@ async function main() {
     same("commandedit · fold-lists · the line of every list at that depth", lists.lines?.length, 1);
   }
 
+  // ---- structure: which structure the caret is in, and where it stands ------
+
+  {
+    const L = "#רשימה(\n  פריט[ראשון],\n  פריט[שני],\n  פריט[שלישי],\n)\n";
+    const at = await ask("/structure", { text: L, pos: L.indexOf("שני"), op: "at" });
+    same("structure · at · the innermost structure holding the caret, and where it stands in it", [at.structure, at.where?.row, at.where?.rows], ["list", 2, 3]);
+    const T = "#טבלה(עמודות: 2,\n  תא[א], תא[ב],\n  תא[ג], תא[ד],\n)\n";
+    const cell = await ask("/structure", { text: T, pos: T.indexOf("ג"), op: "at" });
+    same("structure · at · a table cell: its row and its column", [cell.structure, cell.where?.row, cell.where?.col, cell.where?.cols], ["table", 2, 1, 2]);
+    const both = "#טבלה(עמודות: 1,\n  תא[#רשימה(פריט[פנימי],)],\n)\n";
+    same("structure · at · a list in a cell is a list", (await ask("/structure", { text: both, pos: both.indexOf("פנימי"), op: "at" })).structure, "list");
+    same("structure · at · and the cell around it is still a table", (await ask("/structure", { text: both, pos: both.indexOf("תא["), op: "at" })).structure, "table");
+    const prose = await ask("/structure", { text: "סתם טקסט", pos: 4, op: "at" });
+    same("structure · at · prose is in no structure", [prose.structure, prose.where], [null, null]);
+    const heading = "#כותרת1[ראשי]\n\nגוף\n";
+    same("structure · at · a heading's body is a heading", (await ask("/structure", { text: heading, pos: heading.indexOf("גוף"), op: "at" })).structure, "heading");
+    const blank = "#כותרת2[משנה]\n\nטקסט\n";
+    same("structure · at · a blank line after a heading is not a heading (#345)", (await ask("/structure", { text: blank, pos: blank.indexOf("\n\n") + 1, op: "at" })).structure, null);
+
+    // The sticky ribbon's question: the same answer, plus the position just
+    // inside the structure when the caret has stepped out of one.
+    same(
+      "structure · near · a caret inside a structure is its own position",
+      (await ask("/structure", { text: L, pos: L.indexOf("שני"), op: "near" })).at,
+      L.indexOf("שני"),
+    );
+    const proseOnly = await ask("/structure", { text: "סתם טקסט", pos: 4, op: "near" });
+    same("structure · near · and in prose there is nothing to be near", proseOnly.structure, null);
+  }
+
   // ---- headingedit: what promoting or demoting a heading does --------------
 
   {

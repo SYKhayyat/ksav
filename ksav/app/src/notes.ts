@@ -893,9 +893,17 @@ export function retargetNote(
     // layout, its name and every other argument it was carrying.
     return retargetRef(doc, ref, ref.kind ?? DEFAULT_NOTE_KIND[ref.lang], destRest(ref.rest, pick, lang));
   }
+  // An inline note keeps its command (a tier command included), every other
+  // argument and its body: only the destination arguments change, through the
+  // same `destRest` the deferred path uses (#485). `pickLine` would have
+  // rewritten the marker as a plain `#הערה` and dropped both.
+  const n = scanSpans(doc).byStart.get(note.from);
   const body = doc.slice(note.bodyFrom, note.bodyTo);
-  const marker = pickLine(pick, lang).replace("|", "");
-  const replacement = marker.replace(/\[\]$/, "[" + body + "]");
+  const lead = n ? doc.slice(n.from, n.nameFrom) : "#";
+  const command = n ? doc.slice(n.nameFrom, n.nameTo) : note.command;
+  const args = n?.args ? doc.slice(n.args.from, n.args.to) : "";
+  const rest = destRest(args, pick, lang);
+  const replacement = `${lead}${command}${rest ? `(${rest})` : ""}[${body}]`;
   return {
     text: doc.slice(0, note.from) + replacement + doc.slice(note.to),
     caret: note.from + replacement.length - 1,

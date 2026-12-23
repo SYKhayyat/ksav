@@ -777,6 +777,49 @@ export async function run() {
     ok("notes: and its prose has not moved", moved.text.includes('#גוף_הערה("1")[גוף]'), moved.text);
     check("notes: which reads back", noteDestination(moved.text, n).dest, "end");
   }
+  {
+    // #485: moving an inline note rewrites its destination arguments only. The
+    // command (a tier command included) and every other argument are the note's
+    // own and stay as written.
+    const doc = "א#הערה_ב[גוף] ב";
+    install(doc, [inline(doc, "#הערה_ב[", "גוף", { command: "הערה_ב" })]);
+    const n = noteAt(doc, doc.indexOf("גוף"));
+    check(
+      "notes: a tier note keeps its command when retargeted",
+      retargetNote(doc, n, { dest: "end", region: null }).text,
+      'א#הערה_ב(ערוץ: "סוף")[גוף] ב',
+    );
+  }
+  {
+    const doc = 'א#הערה(שם: "א", ציטוט: "ציטוט", ערוץ: "צד")[גוף] ב';
+    install(doc, [inline(doc, "#הערה(", "גוף")]);
+    const n = noteAt(doc, doc.indexOf("גוף"));
+    check(
+      "notes: named arguments survive the destination rewrite",
+      retargetNote(doc, n, { dest: "end", region: null }).text,
+      'א#הערה(שם: "א", ציטוט: "ציטוט", ערוץ: "סוף")[גוף] ב',
+    );
+  }
+  {
+    const doc = 'x#tier2(name: "a", quote: "q", channel: "side")[body] y';
+    install(doc, [inline(doc, "#tier2(", "body", { command: "tier2" })]);
+    const n = noteAt(doc, doc.indexOf("body"));
+    check(
+      "notes: an English tier note keeps its command and its arguments",
+      retargetNote(doc, n, { dest: "end", region: null }).text,
+      'x#tier2(name: "a", quote: "q", channel: "end")[body] y',
+    );
+  }
+  {
+    const doc = 'x#fnote(name: "a", quote: "q", channel: "side")[body] y';
+    install(doc, [inline(doc, "#fnote(", "body", { command: "fnote" })]);
+    const n = noteAt(doc, doc.indexOf("body"));
+    check(
+      "notes: an English note keeps its arguments when sent to the foot",
+      retargetNote(doc, n, { dest: "foot", region: null }).text,
+      'x#fnote(name: "a", quote: "q")[body] y',
+    );
+  }
 
   // ---------------------------------------------------------------- regions
   //

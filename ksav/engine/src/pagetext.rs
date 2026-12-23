@@ -91,12 +91,21 @@ struct Open {
 /// Every page's printed lines, in page order, in the expanded body's lines.
 pub fn page_text(doc: &PagedDocument, main: &Source, body: &str) -> Vec<Vec<PageLine>> {
     let offset = crate::diagnostics::body_offset_of(main.text(), body);
+    let offsets = crate::diagnostics::Offsets::of(main);
     let starts = crate::pagelines::line_starts(body);
     doc.pages()
         .iter()
         .map(|page| {
             let mut runs = Vec::new();
-            walk(&page.frame, Point::zero(), main, offset, &starts, &mut runs);
+            walk(
+                &page.frame,
+                Point::zero(),
+                main,
+                offset,
+                &starts,
+                &mut runs,
+                &offsets,
+            );
             assemble(runs)
         })
         .collect()
@@ -109,11 +118,12 @@ fn walk(
     offset: usize,
     starts: &[usize],
     out: &mut Vec<Run>,
+    offsets: &crate::diagnostics::Offsets,
 ) {
     for (pos, item) in frame.items() {
         let at = origin + *pos;
         match item {
-            FrameItem::Group(g) => walk(&g.frame, at, main, offset, starts, out),
+            FrameItem::Group(g) => walk(&g.frame, at, main, offset, starts, out, offsets),
             FrameItem::Text(t) => {
                 if t.text.is_empty() {
                     continue;
@@ -124,7 +134,7 @@ fn walk(
                 let line = t
                     .glyphs
                     .first()
-                    .and_then(|g| crate::diagnostics::body_byte_of(g.span.0, main, offset))
+                    .and_then(|g| crate::diagnostics::body_byte_of(g.span.0, main, offset, offsets))
                     .map(|byte| crate::pagelines::line_at(starts, byte));
                 out.push(Run {
                     y: at.y.to_pt(),

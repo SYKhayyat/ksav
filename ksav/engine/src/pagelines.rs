@@ -61,12 +61,13 @@ pub struct LineRun {
 /// Every page's runs, in page order, in the **expanded** body's coordinates.
 pub fn page_lines(doc: &PagedDocument, main: &Source, body: &str) -> Vec<Vec<LineRun>> {
     let offset = crate::diagnostics::body_offset_of(main.text(), body);
+    let offsets = crate::diagnostics::Offsets::of(main);
     let starts = line_starts(body);
     doc.pages()
         .iter()
         .map(|page| {
             let mut lines = Vec::new();
-            collect(&page.frame, main, offset, &starts, &mut lines);
+            collect(&page.frame, main, offset, &starts, &mut lines, &offsets);
             runs(lines)
         })
         .collect()
@@ -96,14 +97,28 @@ pub(crate) fn line_at(starts: &[usize], byte: usize) -> usize {
 }
 
 /// One span's line, when it points at the writer's own text.
-fn take(span: Span, main: &Source, offset: usize, starts: &[usize], out: &mut Vec<usize>) {
-    if let Some(byte) = crate::diagnostics::body_byte_of(span, main, offset) {
+fn take(
+    span: Span,
+    main: &Source,
+    offset: usize,
+    starts: &[usize],
+    out: &mut Vec<usize>,
+    offsets: &crate::diagnostics::Offsets,
+) {
+    if let Some(byte) = crate::diagnostics::body_byte_of(span, main, offset, offsets) {
         out.push(line_at(starts, byte));
     }
 }
 
 /// Every body line that left ink in this frame, unsorted and with repeats.
-fn collect(frame: &Frame, main: &Source, offset: usize, starts: &[usize], out: &mut Vec<usize>) {
+fn collect(
+    frame: &Frame,
+    main: &Source,
+    offset: usize,
+    starts: &[usize],
+    out: &mut Vec<usize>,
+    offsets: &crate::diagnostics::Offsets,
+) {
     // The span of the glyph before this one. Every glyph of a word carries the
     // same span, so without this the resolution below runs once per letter
     // instead of once per run of text — the same answer, an order of magnitude
@@ -111,21 +126,21 @@ fn collect(frame: &Frame, main: &Source, offset: usize, starts: &[usize], out: &
     let mut last: Option<Span> = None;
     for (_, item) in frame.items() {
         match item {
-            FrameItem::Group(group) => collect(&group.frame, main, offset, starts, out),
+            FrameItem::Group(group) => collect(&group.frame, main, offset, starts, out, offsets),
             FrameItem::Text(text) => {
                 for glyph in &text.glyphs {
                     if last == Some(glyph.span.0) {
                         continue;
                     }
                     last = Some(glyph.span.0);
-                    take(glyph.span.0, main, offset, starts, out);
+                    take(glyph.span.0, main, offset, starts, out, offsets);
                 }
             }
             // A rule the writer drew and an image they placed are both on the
             // page as surely as a letter is. A page holding nothing but a
             // full-page figure would otherwise report printing nothing at all.
             FrameItem::Shape(_, span) | FrameItem::Image(_, _, span) => {
-                take(*span, main, offset, starts, out)
+                take(*span, main, offset, starts, out, offsets)
             }
             // A link has no span of its own, and a tag is introspection
             // machinery rather than ink.

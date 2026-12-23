@@ -247,11 +247,12 @@ pub(crate) fn engine_for(
 /// So the question is asked of the whole document at compile time, where both
 /// halves are visible, and the answer names the name.
 pub(crate) fn dangling_references(root: &typst::syntax::SyntaxNode, body: &str) -> Vec<Diagnostic> {
-    let anchors: std::collections::BTreeSet<String> = calls_with_name(root, &["סמן", "anchor"])
-        .into_iter()
-        .map(|(name, _)| name)
-        .collect();
-    calls_with_name(root, &["הפניה", "xref"])
+    let anchors: std::collections::BTreeSet<String> =
+        calls_with_name(root, body, &["סמן", "anchor"])
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+    calls_with_name(root, body, &["הפניה", "xref"])
         .into_iter()
         .filter(|(name, _)| !anchors.contains(name))
         .map(|(name, at)| {

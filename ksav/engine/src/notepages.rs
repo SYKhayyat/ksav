@@ -92,6 +92,7 @@ pub(crate) fn misplaced_notes(
     let mut entry: Vec<Option<usize>> = vec![None; rows.len()];
     let mut placed: BTreeMap<(usize, usize), Placed> = BTreeMap::new();
     let offset = crate::diagnostics::body_offset_of(main.text(), body);
+    let offsets = crate::diagnostics::Offsets::of(main);
     for (i, page) in doc.pages().iter().enumerate() {
         let number = i + 1;
         walk_spans(
@@ -102,6 +103,7 @@ pub(crate) fn misplaced_notes(
             &bodies,
             &mut entry,
             &mut placed,
+            &offsets,
         );
     }
 
@@ -201,10 +203,13 @@ fn walk_spans(
     bodies: &[BodySpan],
     entry: &mut [Option<usize>],
     placed: &mut BTreeMap<(usize, usize), Placed>,
+    offsets: &crate::diagnostics::Offsets,
 ) {
     for (_, item) in frame.items() {
         match item {
-            FrameItem::Group(g) => walk_spans(&g.frame, main, offset, page, bodies, entry, placed),
+            FrameItem::Group(g) => {
+                walk_spans(&g.frame, main, offset, page, bodies, entry, placed, offsets)
+            }
             FrameItem::Text(t) => {
                 let mut last: Option<typst::syntax::Span> = None;
                 for glyph in &t.glyphs {
@@ -213,7 +218,7 @@ fn walk_spans(
                     }
                     last = Some(glyph.span.0);
                     let Some((start, end)) =
-                        crate::diagnostics::body_range_of(glyph.span.0, main, offset)
+                        crate::diagnostics::body_range_of(glyph.span.0, main, offset, offsets)
                     else {
                         continue;
                     };

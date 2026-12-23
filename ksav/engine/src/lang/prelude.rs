@@ -616,7 +616,13 @@ pub(crate) const MASMER_NAMES: [&str; 2] = ["מסמך", "masmer"];
 /// because the fallback is the bug.
 pub(crate) fn find_writer_masmer(body: &str) -> Option<WriterMasmer> {
     use typst::syntax::{LinkedNode, SyntaxKind};
-    fn walk(node: &LinkedNode, body: &str) -> Option<WriterMasmer> {
+    let root = typst::syntax::parse(body);
+    let offsets = crate::diagnostics::Offsets::of_node(&root, body);
+    fn walk(
+        node: &LinkedNode,
+        body: &str,
+        offsets: &crate::diagnostics::Offsets,
+    ) -> Option<WriterMasmer> {
         if node.kind() == SyntaxKind::FuncCall {
             let mut kids = node.children().filter(|c| !c.kind().is_trivia());
             if let Some(head) = kids.next() {
@@ -642,9 +648,11 @@ pub(crate) fn find_writer_masmer(body: &str) -> Option<WriterMasmer> {
                                 .as_ref()
                                 .is_some_and(|c| c.kind() == SyntaxKind::LeftParen);
                             let open = match first {
-                                Some(c) if c.kind() == SyntaxKind::LeftParen => c.offset() + 1,
-                                Some(c) => c.offset(),
-                                None => args.offset() + args.get().leaf_text().len(),
+                                Some(c) if c.kind() == SyntaxKind::LeftParen => {
+                                    offsets.at(c.offset()) + 1
+                                }
+                                Some(c) => offsets.at(c.offset()),
+                                None => offsets.at(args.offset()) + args.get().leaf_text().len(),
                             };
                             for named in args.children().filter(|c| c.kind() == SyntaxKind::Named) {
                                 let parts: Vec<_> =
@@ -672,7 +680,7 @@ pub(crate) fn find_writer_masmer(body: &str) -> Option<WriterMasmer> {
                                 // duplicate argument the writer never wrote (#390).
                                 let text = value
                                     .and_then(|v| {
-                                        let r = v.range();
+                                        let r = offsets.span(v.range());
                                         body.get(r.start..r.end)
                                     })
                                     .unwrap_or_default()
@@ -687,7 +695,7 @@ pub(crate) fn find_writer_masmer(body: &str) -> Option<WriterMasmer> {
                                 // `range()` is the span the parser recorded, which
                                 // is the only thing safe to rewrite.
                                 let at = value.map(|v| {
-                                    let r = v.range();
+                                    let r = offsets.span(v.range());
                                     (r.start, r.end)
                                 });
                                 return Some(WriterMasmer {
@@ -718,10 +726,9 @@ pub(crate) fn find_writer_masmer(body: &str) -> Option<WriterMasmer> {
                 }
             }
         }
-        node.children().find_map(|c| walk(&c, body))
+        node.children().find_map(|c| walk(&c, body, offsets))
     }
-    let root = typst::syntax::parse(body);
-    walk(&LinkedNode::new(&root), body)
+    walk(&LinkedNode::new(&root), body, &offsets)
 }
 
 /// The reserve a writer fixed *inline* in the body — `#מסמך(אזור_הערות:

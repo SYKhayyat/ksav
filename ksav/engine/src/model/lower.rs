@@ -16,6 +16,7 @@ use super::{
     ParallelAnchoring, ParallelLayout, Param, Placement, Raw, RawShape, RawWhy, Reference,
     RegionDecl, ShowRegion, Span, Value,
 };
+use crate::diagnostics::Offsets;
 
 /// Read a body into the model. Total: any text at all comes back as a flow,
 /// and a body Typst cannot parse comes back as one [`Raw`] holding all of it.
@@ -25,7 +26,10 @@ pub fn lower(source: &str) -> Flow {
     if root.diagnosis().errors {
         return whole(source, RawWhy::Syntax);
     }
-    if depends_on_columns(&LinkedNode::new(&root), source) {
+    // Typst's node offsets drift after a raw block that trims a space; every
+    // offset this walk reads goes through the map back to the source's bytes.
+    let offsets = Offsets::of_node(&root, source);
+    if depends_on_columns(&LinkedNode::new(&root), source, &offsets) {
         return whole(
             source,
             RawWhy::Markup("an item measured from the middle of a line"),
@@ -40,12 +44,13 @@ pub fn lower(source: &str) -> Flow {
     let rebound = Rebound::in_tree(&root);
     let own = match rebound {
         Rebound::Everything => HashMap::new(),
-        Rebound::Names(_) => own_commands(&LinkedNode::new(&root)),
+        Rebound::Names(_) => own_commands(&LinkedNode::new(&root), &offsets),
     };
     let cx = Cx {
         source,
         rebound,
         own,
+        offsets,
     };
     let flow = cx.flow(&LinkedNode::new(&root));
     if !super::typst::measured_alike(source, &super::typst::emit(&flow)) {
@@ -89,15 +94,17 @@ fn whole(source: &str, why: RawWhy) -> Flow {
 ///
 /// `source[at..]` and the line it is on are read as text here, not as nodes,
 /// because a column is a property of the text.
-fn depends_on_columns(node: &LinkedNode, source: &str) -> bool {
+fn depends_on_columns(node: &LinkedNode, source: &str, offsets: &Offsets) -> bool {
     use typst::syntax::is_newline;
     if matches!(
         node.kind(),
         SyntaxKind::ListItem | SyntaxKind::EnumItem | SyntaxKind::TermItem
     ) {
-        let at = node.offset();
+        let at = offsets.at(node.offset());
         let line = source[..at].rfind(is_newline).map_or(0, |n| n + 1);
-        let within = node.parent().map_or(source.len(), |p| p.range().end);
+        let within = node
+            .parent()
+            .map_or(source.len(), |p| offsets.at(p.range().end));
         if !source[line..at].trim().is_empty() {
             // The first line after the marker's that is not blank.
             let next = source[at..within]
@@ -139,7 +146,7 @@ fn depends_on_columns(node: &LinkedNode, source: &str) -> bool {
         }
     }
     node.children()
-        .any(|child| depends_on_columns(&child, source))
+        .any(|child| depends_on_columns(&child, source, offsets))
 }
 
 /// Is there line markup that a `]` cuts short?
@@ -327,6 +334,7 @@ struct Cx<'s> {
     rebound: Rebound,
     /// The document's own commands, each with where its definition ends.
     own: HashMap<String, usize>,
+    offsets: Offsets,
 }
 
 /// The commands a document defines for itself: a `#let name(…) = …` at its
@@ -335,7 +343,7 @@ struct Cx<'s> {
 /// document, so a name bound twice is left to Typst ([`RawWhy::Rebound`]).
 /// Each maps to where its definition ends: a call before that calls whatever
 /// the name meant before it.
-fn own_commands(root: &LinkedNode) -> HashMap<String, usize> {
+fn own_commands(root: &LinkedNode, offsets: &Offsets) -> HashMap<String, usize> {
     fn count(node: &SyntaxNode, counts: &mut HashMap<String, usize>) {
         if let Some(binding) = node.cast::<ast::LetBinding>() {
             for ident in binding.kind().bindings() {
@@ -348,7 +356,7 @@ fn own_commands(root: &LinkedNode) -> HashMap<String, usize> {
     count(root.get(), &mut counts);
     root.children()
         .filter(|node| node.kind() == SyntaxKind::LetBinding)
-        .filter_map(|node| Some((definition(&node)?.0, node.range().end)))
+        .filter_map(|node| Some((definition(&node)?.0, offsets.at(node.range().end))))
         .filter(|(name, _)| counts.get(name) == Some(&1))
         .collect()
 }
@@ -378,8 +386,8 @@ fn definition<'a>(binding: &LinkedNode<'a>) -> Option<(String, Vec<LinkedNode<'a
     plain.then_some((name, params))
 }
 
-fn span_of(node: &LinkedNode) -> Span {
-    let range = node.range();
+fn span_of(node: &LinkedNode, offsets: &Offsets) -> Span {
+    let range = offsets.span(node.range());
     Span {
         from: range.start,
         to: range.end,
@@ -450,7 +458,7 @@ impl Cx<'_> {
         let mut i = 0;
         while i < children.len() {
             let node = &children[i];
-            let span = span_of(node);
+            let span = span_of(node, &self.offsets);
             match node.kind() {
                 SyntaxKind::Space => b.sep(Gap::Space),
                 SyntaxKind::Parbreak => b.sep(Gap::Break),
@@ -502,7 +510,7 @@ impl Cx<'_> {
                     };
                     let mut whole = Span {
                         from: span.from,
-                        to: expr.range().end,
+                        to: self.offsets.at(expr.range().end),
                     };
                     i += 1;
                     // The `;` that ends an embedded expression is punctuation,
@@ -518,7 +526,7 @@ impl Cx<'_> {
                         if let Some(space) =
                             children.get(next).filter(|n| n.kind() == SyntaxKind::Space)
                         {
-                            whole.to = space.range().end;
+                            whole.to = self.offsets.at(space.range().end);
                             next += 1;
                         }
                     }
@@ -526,7 +534,7 @@ impl Cx<'_> {
                         .get(next)
                         .filter(|n| n.kind() == SyntaxKind::Semicolon)
                     {
-                        whole.to = semi.range().end;
+                        whole.to = self.offsets.at(semi.range().end);
                         next += 1;
                     }
                     i = next - 1;
@@ -549,7 +557,7 @@ impl Cx<'_> {
                     while let Some(next) = children.get(end) {
                         match next.kind() {
                             SyntaxKind::LineComment | SyntaxKind::BlockComment => {
-                                span.to = next.range().end;
+                                span.to = self.offsets.at(next.range().end);
                                 i = end;
                             }
                             SyntaxKind::Space
@@ -605,7 +613,7 @@ impl Cx<'_> {
     /// One embedded expression, `hash` being where its `#` is.
     fn code(&self, expr: &LinkedNode, hash: usize) -> Lowered {
         let raw = |why: RawWhy| Raw {
-            source: self.source[hash..expr.range().end].to_string(),
+            source: self.source[hash..self.offsets.at(expr.range().end)].to_string(),
             shape: RawShape::Code,
             why,
         };
@@ -645,7 +653,7 @@ impl Cx<'_> {
     /// other `let`.
     fn define(&self, binding: &LinkedNode, hash: usize) -> Option<Define> {
         let (name, nodes) = definition(binding)?;
-        if self.own.get(&name) != Some(&binding.range().end) {
+        if self.own.get(&name) != Some(&self.offsets.at(binding.range().end)) {
             return None;
         }
         let params = nodes
@@ -665,7 +673,7 @@ impl Cx<'_> {
         Some(Define {
             name,
             params,
-            source: self.source[hash..binding.range().end].to_string(),
+            source: self.source[hash..self.offsets.at(binding.range().end)].to_string(),
         })
     }
 
@@ -736,7 +744,7 @@ impl Cx<'_> {
         if self
             .own
             .get(&written)
-            .is_some_and(|&end| call.offset() >= end)
+            .is_some_and(|&end| self.offsets.at(call.offset()) >= end)
         {
             return self.own_call(call, written);
         }

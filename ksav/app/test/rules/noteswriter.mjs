@@ -145,6 +145,61 @@ async function scrollTo(page, which, phrase) {
   await page.waitForTimeout(300);
 }
 
+/** The editor views of both boxes: `notes` true for the notes box(es). */
+const VIEWS = () =>
+  [...document.querySelectorAll("[data-pane]")].map((p) => ({
+    notes: !!p.querySelector(".notes-box-head") || !!p.querySelector(".cm-notes-list"),
+    view: p.querySelector(".cm-content")?.cmView?.rootView?.view ?? null,
+  }));
+
+/** A paste in `which` box, at the start of `word`: the user event a paste carries. */
+async function pasteInto(page, which, word, text) {
+  await page.evaluate(
+    ([which, word, text]) => {
+      const box = [...document.querySelectorAll("[data-pane]")]
+        .map((p) => ({
+          notes: !!p.querySelector(".notes-box-head") || !!p.querySelector(".cm-notes-list"),
+          v: p.querySelector(".cm-content")?.cmView?.rootView?.view,
+        }))
+        .filter((x) => x.v)
+        .find((x) => x.notes === (which === "notes"));
+      if (!box) return;
+      const at = box.v.state.doc.toString().indexOf(word);
+      if (at < 0) return;
+      box.v.focus();
+      box.v.dispatch({
+        changes: { from: at, insert: text },
+        selection: { anchor: at + text.length },
+        userEvent: "input.paste",
+      });
+    },
+    [which, word, text],
+  );
+  await page.waitForTimeout(400);
+}
+
+/** The caret in `which` box at the start of `word`, focused. */
+async function caretAt(page, which, word) {
+  await page.evaluate(
+    ([which, word]) => {
+      const box = [...document.querySelectorAll("[data-pane]")]
+        .map((p) => ({
+          notes: !!p.querySelector(".notes-box-head") || !!p.querySelector(".cm-notes-list"),
+          v: p.querySelector(".cm-content")?.cmView?.rootView?.view,
+        }))
+        .filter((x) => x.v)
+        .find((x) => x.notes === (which === "notes"));
+      if (!box) return;
+      const at = box.v.state.doc.toString().indexOf(word);
+      if (at < 0) return;
+      box.v.focus();
+      box.v.dispatch({ selection: { anchor: at } });
+    },
+    [which, word],
+  );
+  await page.waitForTimeout(150);
+}
+
 /** Put the caret in the notes box at the start of `word` and focus it. */
 async function caretInNotes(page, word) {
   await page.evaluate((word) => {
@@ -424,6 +479,339 @@ try {
         JSON.stringify(list),
       );
       record("UAT 9-10: nothing threw", errors.length === 0, errors.slice(0, 3).join(" | "));
+    } finally {
+      await close();
+    }
+  }
+
+  // ---- undo, in whichever box the word was typed in
+  {
+    const doc = "פתיחה #הערה[שורה ראשונה\nשורה שנייה] סוף.";
+    const win = await openDerived(app, "undo.ksav", doc, "שורה ראשונה");
+    const { page, errors, close } = win;
+    try {
+      await caretAt(page, "notes", "שנייה");
+      await page.keyboard.insertText("נוסף");
+      await page.waitForTimeout(400);
+      const typed = await bodyDoc(page);
+      record("undo: typing in the notes box reaches the document", typed.includes("נוסף"), typed.slice(0, 120));
+      const shown = (await page.evaluate(PANES)).find((p) => p.notes);
+      record(
+        "undo: while typed, the notes box still shows the note whole",
+        !!shown && shown.inner.includes("שורה ראשונה") && shown.inner.includes("שורה שנייה") && !shown.text.includes("#הערה"),
+        shown?.inner.slice(0, 140),
+      );
+
+      await page.keyboard.press("Control+z");
+      await page.waitForTimeout(500);
+      const undone = await bodyDoc(page);
+      const after = await page.evaluate(PANES);
+      const bodyAfter = after.find((p) => !p.notes);
+      const notesAfter = after.find((p) => p.notes);
+      record("undo: the typing is taken back out of the document", !undone.includes("נוסף"), undone.slice(0, 120));
+      record(
+        "undo: the notes box shows the note whole again, drawn",
+        !!notesAfter && notesAfter.inner.includes("שורה ראשונה") && notesAfter.inner.includes("שורה שנייה") && !notesAfter.text.includes("#הערה") && !notesAfter.text.includes("#"),
+        notesAfter?.text.slice(0, 160),
+      );
+      record(
+        "undo: the body box still holds only the marker",
+        !!bodyAfter && bodyAfter.fn >= 1 && !bodyAfter.text.includes("שורה ראשונה") && !bodyAfter.text.includes("שורה שנייה"),
+        bodyAfter?.text.slice(0, 140),
+      );
+
+      // The same in the body box: type in the prose after the note, undo it.
+      await caretAt(page, "body", "סוף");
+      const beforeBody = await bodyDoc(page);
+      await page.keyboard.insertText("גוף");
+      await page.waitForTimeout(300);
+      const typedBody = await bodyDoc(page);
+      await page.keyboard.press("Control+z");
+      await page.waitForTimeout(500);
+      const bodyUndone = await bodyDoc(page);
+      const bodyState = (await page.evaluate(PANES)).find((p) => !p.notes);
+      record("undo in the body: the typing is gone", typedBody !== beforeBody && bodyUndone === beforeBody, bodyUndone.slice(0, 120));
+      record(
+        "undo in the body: the note is still a marker and none of its text shows",
+        !!bodyState && bodyState.fn >= 1 && !bodyState.text.includes("שורה ראשונה") && !bodyState.text.includes("שורה שנייה"),
+        bodyState?.text.slice(0, 140),
+      );
+      record("undo: nothing threw", errors.length === 0, errors.slice(0, 3).join(" | "));
+    } finally {
+      await close();
+    }
+  }
+
+  // ---- a paste: a note pasted into the prose, and markup pasted into a note
+  {
+    const doc = "פתיחה #הערה[שורה ראשונה\nשורה שנייה] סוף.";
+    const win = await openDerived(app, "paste.ksav", doc, "שורה ראשונה");
+    const { page, errors, close } = win;
+    try {
+      await pasteInto(page, "body", "פתיחה", "#הערה[מודבקת כאן] ");
+      const afterBody = await page.evaluate(PANES);
+      const body = afterBody.find((p) => !p.notes);
+      const notes = afterBody.find((p) => p.notes);
+      record(
+        "paste in the body: the pasted note is a marker, its words are not in the body box",
+        !!body && body.fn >= 2 && !body.text.includes("מודבקת כאן") && !body.inner.includes("מודבקת כאן"),
+        body?.text.slice(0, 160),
+      );
+      record(
+        "paste in the body: the pasted note is whole in the notes box",
+        !!notes && notes.inner.includes("מודבקת כאן") && !notes.text.includes("#הערה"),
+        notes?.inner.slice(0, 160),
+      );
+
+      // Markup pasted into a note in the notes box: the box must stay editable.
+      await pasteInto(page, "notes", "שנייה", "#הדגשה[מודגש]");
+      const afterNotes = await page.evaluate(PANES);
+      const notes2 = afterNotes.find((p) => p.notes);
+      const body2 = afterNotes.find((p) => !p.notes);
+      record(
+        "paste in the notes box: the markup is drawn, not written",
+        !!notes2 && notes2.inner.includes("מודגש") && notes2.bold > 0 && !notes2.text.includes("#הדגשה"),
+        notes2?.text.slice(0, 160),
+      );
+      record(
+        "paste in the notes box: the note is still whole and the body still has only markers",
+        !!notes2 && !!body2 && notes2.inner.includes("שורה ראשונה") && notes2.inner.includes("שורה שנייה") && !body2.text.includes("מודגש") && !body2.text.includes("שורה ראשונה"),
+        body2?.text.slice(0, 140),
+      );
+      record("paste: nothing threw", errors.length === 0, errors.slice(0, 3).join(" | "));
+    } finally {
+      await close();
+    }
+  }
+
+  // ---- a note whose lines wrap, three of them
+  {
+    const line = (i) => `שורה ${i} ` + Array.from({ length: 24 }, (_, k) => `מלה${i}${k}`).join(" ");
+    const doc = `פתיחה #הערה[${line(1)}\n${line(2)}\n${line(3)}] סוף.`;
+    const win = await openDerived(app, "wrapped.ksav", doc, "מלה10");
+    const { page, errors, close } = win;
+    try {
+      const panes = await page.evaluate(PANES);
+      const body = panes.find((p) => !p.notes);
+      const notes = panes.find((p) => p.notes);
+      const all = ["מלה10", "מלה123", "מלה223", "מלה323"];
+      record(
+        "wrapped: the whole multi-line note is in the notes box, last line included",
+        !!notes && all.every((w) => notes.inner.includes(w)) && !notes.text.includes("#הערה"),
+        notes?.inner.slice(0, 180),
+      );
+      record(
+        "wrapped: none of it is in the body box",
+        !!body && all.every((w) => !body.text.includes(w) && !body.inner.includes(w)) && body.fn >= 1,
+        body?.text.slice(0, 160),
+      );
+      record("wrapped: nothing threw", errors.length === 0, errors.slice(0, 3).join(" | "));
+    } finally {
+      await close();
+    }
+  }
+
+  // ---- a notes box scrolled down a long list of its own
+  {
+    const doc = Array.from({ length: 40 }, (_, i) => `טקסט ${i} #הערה[הערה ${i} ראשונה\nהערה ${i} שנייה] עוד ${i}.`).join("\n\n");
+    const win = await openDerived(app, "manymany.ksav", doc, "טקסט 0");
+    const { page, errors, close } = win;
+    try {
+      await scrollTo(page, "notes", "הערה 39 ראשונה");
+      await scrollTo(page, "body", "הערה 39 ראשונה");
+      const panes = await page.evaluate(PANES);
+      const body = panes.find((p) => !p.notes);
+      const notes = panes.find((p) => p.notes);
+      record(
+        "scrolled notes box: the last note is whole once it is scrolled to",
+        !!notes && notes.inner.includes("הערה 39 ראשונה") && notes.inner.includes("הערה 39 שנייה") && !notes.text.includes("#הערה"),
+        notes?.inner.slice(0, 160),
+      );
+      record(
+        "scrolled body box: the last note is a marker and none of its words",
+        !!body && body.fn >= 1 && !body.text.includes("הערה 39 ראשונה") && !body.text.includes("הערה 39 שנייה"),
+        body?.text.slice(0, 160),
+      );
+      record("scrolled notes box: nothing threw", errors.length === 0, errors.slice(0, 3).join(" | "));
+    } finally {
+      await close();
+    }
+  }
+
+  // ---- the derived window of a document with two series: one notes box each
+  {
+    const doc = 'פתיחה #הערה[ערה ראשית] אמצע #הערה(ערוץ: "ביאור")[ביאור ראשון] סוף.';
+    const win = await openDerived(app, "series.ksav", doc, "ערה ראשית");
+    const { page, errors, close } = win;
+    try {
+      const panes = await page.evaluate(PANES);
+      const body = panes.find((p) => !p.notes);
+      const boxes = panes.filter((p) => p.notes);
+      const texts = boxes.map((b) => b.inner);
+      record("two series: the window opens a notes box for each", boxes.length === 2, panes.map((p) => p.id).join(", "));
+      record(
+        "two series: each box shows its own note and not the other",
+        texts.some((t) => t.includes("ערה ראשית") && !t.includes("ביאור ראשון")) &&
+          texts.some((t) => t.includes("ביאור ראשון") && !t.includes("ערה ראשית")),
+        texts.map((t) => t.slice(0, 60)).join(" | "),
+      );
+      record(
+        "two series: neither box shows markup, and the body box holds only the markers",
+        boxes.every((b) => !b.text.includes("#")) && !!body && body.fn >= 2 && !body.text.includes("ערה ראשית") && !body.text.includes("ביאור ראשון"),
+        body?.text.slice(0, 160),
+      );
+      record("two series: nothing threw", errors.length === 0, errors.slice(0, 3).join(" | "));
+    } finally {
+      await close();
+    }
+  }
+
+  // ---- the derived window of a document with notes on notes: a box for each depth
+  {
+    const doc = "פתיחה #הערה[חיצונית #הערה[פנימית] עוד] סוף.";
+    const win = await openDerived(app, "nestedbox.ksav", doc, "חיצונית");
+    const { page, errors, close } = win;
+    try {
+      const panes = await page.evaluate(PANES);
+      const body = panes.find((p) => !p.notes);
+      const boxes = panes.filter((p) => p.notes);
+      const texts = boxes.map((b) => b.inner);
+      record("nested box: the window opens two notes boxes", boxes.length === 2, panes.map((p) => p.id).join(", "));
+      record(
+        "nested box: the outer note is whole in the first box, the inner one drawn in it",
+        texts.some((t) => t.includes("חיצונית") && t.includes("פנימית") && t.includes("עוד")),
+        texts.map((t) => t.slice(0, 70)).join(" | "),
+      );
+      record(
+        "nested box: the inner note has its own box, and no box shows markup",
+        texts.some((t) => t.includes("פנימית") && !t.includes("חיצונית")) && boxes.every((b) => !b.text.includes("#")),
+        texts.map((t) => t.slice(0, 70)).join(" | "),
+      );
+      record(
+        "nested box: the body box holds only markers",
+        !!body && body.fn >= 1 && !body.text.includes("חיצונית") && !body.text.includes("פנימית") && !body.text.includes("עוד"),
+        body?.text.slice(0, 160),
+      );
+      record("nested box: nothing threw", errors.length === 0, errors.slice(0, 3).join(" | "));
+    } finally {
+      await close();
+    }
+  }
+
+  // ---- a space between the note command and its bracket: not a note, in either box
+  {
+    const doc = "פתיחה #הערה[אמיתית] אמצע #הערה [לא הצעה] סוף.\nועוד #הערה [לא נסגר\nשורה אחרונה של הגוף";
+    const win = await openDerived(app, "spaced.ksav", doc, "אמיתית");
+    const { page, errors, close } = win;
+    try {
+      const panes = await page.evaluate(PANES);
+      const body = panes.find((p) => !p.notes);
+      const notes = panes.find((p) => p.notes);
+      record(
+        "spaced bracket: the body box keeps the spaced calls as text, not as markers",
+        !!body && body.fn === 1 && body.inner.includes("לא הצעה") && body.inner.includes("שורה אחרונה של הגוף"),
+        body?.text.slice(0, 200),
+      );
+      record(
+        "spaced bracket: the notes box lists only the note that is one",
+        !!notes && notes.inner.includes("אמיתית") && !notes.inner.includes("לא הצעה") && !notes.inner.includes("שורה אחרונה"),
+        notes?.inner.slice(0, 160),
+      );
+      record("spaced bracket: nothing threw", errors.length === 0, errors.slice(0, 3).join(" | "));
+    } finally {
+      await close();
+    }
+  }
+
+  // ---- every alias of a note command, in both languages
+  {
+    const doc =
+      "א #הערה[פשוטה] " +
+      "ב #fnote[אנגלית פשוטה] " +
+      "ג #הערה_א[דרגה אחת] " +
+      "ד #tier1[אנגלית דרגה אחת] " +
+      "ה #הערה_ב[שתיים] " +
+      "ו #tier2[אנגלית שתיים] " +
+      "ז #הערה_ג[שלוש] " +
+      "ח #הערה_ד[ארבע] " +
+      "ט #הערה_ה[חמש מיוחדת] " +
+      "י #מדור_א[מדור אל] " +
+      "כ #band2[אנגלית מדור שתיים] " +
+      "ל #מדף_א[מדף אל] " +
+      "מ #pageband[אנגלית דף] " +
+      "נ #הערה_בדרגה(3)[בדרגה מפורשת] " +
+      "ס #הערה_על_הערה[על הערה] " +
+      "ע #subnote[אנגלית על הערה] " +
+      "פ #הערת_מקור[מקורות] " +
+      "צ #sourcenote_stream[אנגלית מקורות] " +
+      "ק #הערת_תוכן[תוכן] " +
+      "ר #contentnote[אנגלית תוכן] " +
+      "ש #הערה_זרם(\"זרם\")[זרם] " +
+      "ת #stream_note(\"זרם\")[אנגלית זרם]";
+    const win = await openDerived(app, "aliases.ksav", doc, "פשוטה");
+    const { page, errors, close } = win;
+    try {
+      const wanted = [
+        "פשוטה",
+        "אנגלית פשוטה",
+        "דרגה אחת",
+        "אנגלית דרגה אחת",
+        "שתיים",
+        "אנגלית שתיים",
+        "שלוש",
+        "ארבע",
+        "חמש מיוחדת",
+        "מדור אל",
+        "אנגלית מדור שתיים",
+        "מדף אל",
+        "אנגלית דף",
+        "בדרגה מפורשת",
+        "על הערה",
+        "אנגלית על הערה",
+        "מקורות",
+        "אנגלית מקורות",
+        "תוכן",
+        "אנגלית תוכן",
+        "זרם",
+        "אנגלית זרם",
+      ];
+      const panes = await page.evaluate(PANES);
+      const body = panes.find((p) => !p.notes);
+      const notesText = panes.filter((p) => p.notes).map((p) => p.inner).join("\n");
+      const missing = wanted.filter((w) => !notesText.includes(w));
+      record("aliases: every note command the engine knows is in a notes box", missing.length === 0, missing.join(" | ") || notesText.slice(0, 120));
+      record("aliases: no notes box shows markup", panes.filter((p) => p.notes).every((p) => !p.text.includes("#")), notesText.slice(0, 160));
+      record(
+        "aliases: the body box holds only markers for every one of them",
+        !!body && body.fn >= 20 && wanted.every((w) => !body.text.includes(w)),
+        `${body?.fn} marker(s); ${body?.text.slice(0, 160)}`,
+      );
+      record("aliases: nothing threw", errors.length === 0, errors.slice(0, 3).join(" | "));
+    } finally {
+      await close();
+    }
+  }
+
+  // ---- the deferred note written in English
+  {
+    const doc = 'ראש #note_named("e1") סוף.\n\n#note_body("e1")[שורה ראשונה\nשורה שנייה]';
+    const win = await openDerived(app, "deferred-en.ksav", doc, "ראש");
+    const { page, errors, close } = win;
+    try {
+      const panes = await page.evaluate(PANES);
+      const body = panes.find((p) => !p.notes);
+      const notesText = panes.filter((p) => p.notes).map((p) => p.inner).join("\n");
+      record(
+        "deferred (English): the notes box shows the body whole at the end of the file",
+        notesText.includes("שורה ראשונה") && notesText.includes("שורה שנייה") && !notesText.includes("#note_body"),
+        notesText.slice(0, 160),
+      );
+      record(
+        "deferred (English): the body box holds no note prose",
+        !!body && !body.text.includes("שורה ראשונה") && !body.text.includes("שורה שנייה") && body.fn >= 1,
+        body?.text.slice(0, 160),
+      );
+      record("deferred (English): nothing threw", errors.length === 0, errors.slice(0, 3).join(" | "));
     } finally {
       await close();
     }

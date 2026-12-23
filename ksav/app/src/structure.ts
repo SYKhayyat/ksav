@@ -36,7 +36,6 @@
 // caret position of a corpus and fails if `enabled` and `run` ever disagree.
 
 import type {
-  EditAnswer,
   ListEditAnswer,
   ListInfoAnswer,
   ListItemInfo,
@@ -311,26 +310,48 @@ function op(
  * twice. Both are shelf reads: the registry is asked on every caret move and a
  * key handler has to answer now.
  */
+/**
+ * What one registry entry asks the engine: two questions under **one** key.
+ *
+ * The enablement question and the edit are asked together and kept together,
+ * because the control is coloured by the first on every caret move and pressed
+ * for the second. Asked under separate keys, a press would be a miss on the
+ * shelf — and an answer that has not arrived is "no edit", so the button would
+ * do nothing the first time it was pressed. One key means "this control is
+ * live" and "pressing it does this" are the same landed answer.
+ */
+interface Asked {
+  can: boolean;
+  edit: Edit | null;
+}
+
 function onList(
   op: string,
   action: string,
   args: (doc: string, pos: number) => Args = () => ({}),
 ): Pick<StructureAction, "enabled" | "run"> {
-  const can = (doc: string, pos: number): ListEditAnswer | null =>
-    remembered<ListEditAnswer>(`listedit:can:${action}:${pos}`, doc, () =>
-      listEdit(doc, "can", { pos, action, ...args(doc, pos) }),
+  const ask = (doc: string, pos: number): Asked | null => {
+    const extra = args(doc, pos);
+    return remembered<Asked>(
+      `listedit:${action}:${JSON.stringify(extra)}:${pos}`,
+      doc,
+      async () => {
+        const can = await listEdit(doc, "can", { pos, action, ...extra });
+        const edit = await listEdit(doc, op, { pos, ...extra });
+        const found = edit.edit ?? null;
+        return {
+          can: can.enabled === true,
+          edit: found ? { text: found.text, caret: found.caret } : null,
+        };
+      },
     );
-  const edit = (doc: string, pos: number): ListEditAnswer | null =>
-    remembered<ListEditAnswer>(`listedit:${op}:${pos}`, doc, () =>
-      listEdit(doc, op, { pos, ...args(doc, pos) }),
-    );
+  };
   return {
     enabled(ctx) {
-      return ctx.list() !== null && can(ctx.doc, ctx.pos)?.enabled === true;
+      return ctx.list() !== null && ask(ctx.doc, ctx.pos)?.can === true;
     },
     run(doc, pos) {
-      const found = edit(doc, pos)?.edit ?? null;
-      return found ? { text: found.text, caret: found.caret } : null;
+      return ask(doc, pos)?.edit ?? null;
     },
   };
 }
@@ -496,17 +517,30 @@ function onTable(
 ): Pick<StructureAction, "enabled" | "run"> {
   const packed = (cell: Cell, t: TableInfoAnswer) => ({ row: cell.row, col: cell.col, ...args(cell, t) });
   const key = (cell: Cell, t: TableInfoAnswer) => JSON.stringify(packed(cell, t));
+  // One key for the enablement question and the edit — see `Asked`.
+  const ask = (doc: string, pos: number, t: TableInfoAnswer, cell: Cell, fromEnd: number): Asked | null =>
+    remembered<Asked>(`tableedit:${action}:${pos}:${key(cell, t)}`, doc, async () => {
+      const can = await tableEdit(doc, "can", { pos, action, ...packed(cell, t) }).catch(() => null);
+      const edited = await tableEdit(doc, op, { pos, ...packed(cell, t) }).catch(() => null);
+      const text = edited?.edit?.text;
+      const yes = can?.enabled === true;
+      if (typeof text !== "string") return { can: yes, edit: null };
+      const where = moves(cell);
+      const put = await tableEdit(text, "caret-in", {
+        pos: t.from,
+        row: where.row,
+        col: where.col,
+        fromEnd,
+      }).catch(() => null);
+      const edit = typeof put?.caret === "number" ? { text, caret: put.caret } : null;
+      return { can: yes, edit };
+    });
   return {
     enabled(ctx) {
       const t = ctx.table();
       if (!t) return false;
       const cell = ctx.cursor();
-      const answer = remembered<TableEditAnswer>(
-        `tableedit:can:${action}:${ctx.pos}:${key(cell, t)}`,
-        ctx.doc,
-        () => tableEdit(ctx.doc, "can", { pos: ctx.pos, action, ...packed(cell, t) }),
-      );
-      return answer?.enabled === true;
+      return ask(ctx.doc, ctx.pos, t, cell, 1)?.can === true;
     },
     run(doc, pos) {
       const ctx = contextAt(doc, pos);
@@ -514,22 +548,10 @@ function onTable(
       if (!t) return null;
       const cell = ctx.cursor();
       const index = contextAnswer(doc, pos)?.cellIndex ?? null;
+      // Distance from the end of the cell, not from its start: the closing
+      // bracket is the fixed point a rebuilt cell keeps.
       const fromEnd = index === null ? 1 : Math.max(0, t.cells[index].to - pos);
-      const answer = remembered<EditAnswer | null>(`tableedit:${op}:${pos}:${key(cell, t)}`, doc, async () => {
-        const edited = await tableEdit(doc, op, { pos, ...packed(cell, t) }).catch(() => null);
-        const text = edited?.edit?.text;
-        if (typeof text !== "string") return null;
-        const where = moves(cell);
-        const put = await tableEdit(text, "caret-in", {
-          pos: t.from,
-          row: where.row,
-          col: where.col,
-          fromEnd,
-        }).catch(() => null);
-        if (typeof put?.caret !== "number") return null;
-        return { text, caret: put.caret };
-      });
-      return answer ? { text: answer.text, caret: answer.caret } : null;
+      return ask(doc, pos, t, cell, fromEnd)?.edit ?? null;
     },
   };
 }
@@ -550,23 +572,23 @@ function tableCaret(
   op: string,
   args: () => Args,
 ): Pick<StructureAction, "enabled" | "run"> {
-  const keyOf = (pos: number) => `${op}:${pos}:${JSON.stringify(args())}`;
+  const ask = (doc: string, pos: number): Asked | null =>
+    remembered<Asked>(`tableedit:${action}:${JSON.stringify(args())}:${pos}`, doc, async () => {
+      const can = await tableEdit(doc, "can", { pos, action, ...args() }).catch(() => null);
+      const step = await tableEdit(doc, op, { pos, ...args() }).catch(() => null);
+      return {
+        can: can?.enabled === true,
+        edit: typeof step?.caret === "number" ? { text: doc, caret: step.caret } : null,
+      };
+    });
   return {
     enabled(ctx) {
       if (!ctx.table()) return false;
-      const answer = remembered<TableEditAnswer>(
-        `tableedit:can:${action}:${ctx.pos}:${JSON.stringify(args())}`,
-        ctx.doc,
-        () => tableEdit(ctx.doc, "can", { pos: ctx.pos, action, ...args() }),
-      );
-      return answer?.enabled === true;
+      return ask(ctx.doc, ctx.pos)?.can === true;
     },
     run(doc, pos) {
       if (!contextAt(doc, pos).table()) return null;
-      const answer = remembered<TableEditAnswer>(`tableedit:${keyOf(pos)}`, doc, () =>
-        tableEdit(doc, op, { pos, ...args() }).catch(() => ({}) as TableEditAnswer),
-      );
-      return typeof answer?.caret === "number" ? { text: doc, caret: answer.caret } : null;
+      return ask(doc, pos)?.edit ?? null;
     },
   };
 }

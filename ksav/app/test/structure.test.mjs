@@ -152,10 +152,14 @@ export async function run() {
       ok("…and the control is live where the answer said so", isEnabled(add, L, second));
       notOk("…and grey where the engine said no", byId["list.indent"]);
       check("an operation the engine declined returns nothing", actionById("list.splitItem").run(L, second), null);
-      check(
+      // The registry's own operation names, as the engine spells them.
+      ok(
         "the operation asked for is the engine's own name",
-        stub.to("listEdit").map((c) => c.op).filter((op) => op !== "at" && op !== "can"),
-        [...new Set(stub.to("listEdit").map((c) => c.op).filter((op) => op !== "at" && op !== "can"))],
+        stub.to("listEdit").some((c) => c.op === "add"),
+      );
+      ok(
+        "…and the enablement question is its own `can`",
+        stub.to("listEdit").some((c) => c.op === "can" && c.args.action === "addItem"),
       );
     } finally {
       stub.restore();

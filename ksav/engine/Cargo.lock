@@ -1455,6 +1455,7 @@ dependencies = [
  "include_dir",
  "krilla",
  "krilla-svg",
+ "ksav-lex",
  "serde",
  "serde_json",
  "sha2",
@@ -1468,6 +1469,13 @@ dependencies = [
  "typst-svg",
  "typst-timing",
  "usvg",
+]
+
+[[package]]
+name = "ksav-lex"
+version = "0.1.1"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]

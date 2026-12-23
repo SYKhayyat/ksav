@@ -17,6 +17,10 @@ name = "ksav"
 path = "src/main.rs"
 
 [dependencies]
+# The one lexer: `ksav-lex` is the lexical core of `src/scan.rs`, shared with
+# the small in-editor wasm module (`ksav/lexwasm`) so the editor's synchronous
+# scanner is the engine's own code rather than a second implementation.
+ksav-lex = { path = "../lex" }
 typst = "0.15"
 typst-layout = "0.15"
 typst-pdf = "0.15"

@@ -420,10 +420,11 @@ fn rambam_prefix(lower: &[String]) -> Option<usize> {
     if matches!(folded.as_str(), "mishnehtorah" | "mishnetorah" | "משנהתורה") {
         return Some(1);
     }
-    if matches!(folded.as_str(), "mishneh" | "mishne" | "משנה") && lower.len() > 1 {
-        if matches!(lower[1].as_str(), "torah" | "toyre" | "תורה") {
-            return Some(2);
-        }
+    if matches!(folded.as_str(), "mishneh" | "mishne" | "משנה")
+        && lower.len() > 1
+        && matches!(lower[1].as_str(), "torah" | "toyre" | "תורה")
+    {
+        return Some(2);
     }
     None
 }

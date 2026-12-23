@@ -12,9 +12,9 @@ use typst::syntax::{LinkedNode, SyntaxKind, SyntaxNode};
 use super::vocab::{self, Entry};
 use super::{
     Anchor, Block, BlockKind, Call, Cell, ChannelDecl, Command, Comment, Define, Flow, Foreign,
-    Gap, Heading, Image, Inline, List, ListEntry, Marked, Measure, Note, Opt, Param, Parallel,
-    ParallelAnchoring, ParallelLayout, Placement, Raw, RawShape, RawWhy, Reference, RegionDecl,
-    ShowRegion, Span, Value,
+    Gap, Heading, Image, Inline, List, ListEntry, Marked, Measure, Note, Opt, Parallel,
+    ParallelAnchoring, ParallelLayout, Param, Placement, Raw, RawShape, RawWhy, Reference,
+    RegionDecl, ShowRegion, Span, Value,
 };
 
 /// Read a body into the model. Total: any text at all comes back as a flow,
@@ -904,8 +904,8 @@ impl Cx<'_> {
                         }
                         other = Some(name);
                     } else if node.kind() == SyntaxKind::ContentBlock {
-                        let markup = markup_of(node)
-                            .ok_or_else(|| refuse("a body that is not markup"))?;
+                        let markup =
+                            markup_of(node).ok_or_else(|| refuse("a body that is not markup"))?;
                         bodies.push(self.flow(&markup));
                     } else {
                         return Err(refuse(
@@ -913,7 +913,7 @@ impl Cx<'_> {
                         ));
                     }
                 }
-                if bodies.len() != 0 && bodies.len() != 2 {
+                if !bodies.is_empty() && bodies.len() != 2 {
                     return Err(refuse("a parallel text takes one document or two bodies"));
                 }
                 if other.is_none() && bodies.is_empty() {

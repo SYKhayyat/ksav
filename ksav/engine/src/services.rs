@@ -557,22 +557,11 @@ pub struct QuoteAsk {
 
 /// The markup for each amount of the source, rendered once, in Rust.
 #[cfg(not(target_arch = "wasm32"))]
-#[derive(serde::Serialize)]
+#[derive(serde::Serialize, Default)]
 pub struct QuoteForms {
     pub both: String,
     pub words: String,
     pub citation: String,
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-impl Default for QuoteForms {
-    fn default() -> Self {
-        Self {
-            both: String::new(),
-            words: String::new(),
-            citation: String::new(),
-        }
-    }
 }
 
 /// The whole answer.

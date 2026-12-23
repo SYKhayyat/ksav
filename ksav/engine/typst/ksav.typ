@@ -646,7 +646,7 @@
 #let _nt_explicit(d, named) = {
   let out = d
   let seen = out.at("_מפורש", default: ())
-  for (k, _) in named { if not seen.contains(k) { seen.push(k) } }
+  for (k, v) in named { if not seen.contains(k) { seen.push(k) } }
   out.insert("_מפורש", seen)
   out
 }
@@ -691,7 +691,7 @@
 #let _cfg_split(named, keys) = {
   let own = (:)
   let rest = (:)
-  for (k, _) in named { if keys.contains(k) { own.insert(k, v) } else { rest.insert(k, v) } }
+  for (k, v) in named { if keys.contains(k) { own.insert(k, v) } else { rest.insert(k, v) } }
   (own, rest)
 }
 
@@ -1050,7 +1050,7 @@
   let parts = _mk_part_defaults.at(cls, default: (:))
   let mine = d.at(_mk_parts_key, default: (:)).at(cls, default: (:))
   let touched = false
-  for (k, _) in named {
+  for (k, v) in named {
     if _mk_knobs_of(cls).contains(k) or k == "כפה" { continue }
     if not parts.keys().contains(k) {
       panic(
@@ -1093,7 +1093,7 @@
     all.insert(cls, mine)
     d.insert(_mk_parts_key, all)
   }
-  for (k, _) in named {
+  for (k, v) in named {
     if not (_mk_knobs_of(cls).contains(k) or k == "כפה") { continue }
     let cur = d.at(k, default: none)
     // A plain value is *every class*, and a per-class write must not silently
@@ -9609,7 +9609,7 @@
 // side of a pair that the writer wrote is printed instead of vanishing.
 #let מקביל(..args) = {
   let named = args.named()
-  for (k, _) in named {
+  for (k, v) in named {
     if k != "פריסה" and k != "עיגון" {
       panic(
         "מקביל: אפשרות לא מוכרת · parallel takes only פריסה and עיגון, not " + str(k)
@@ -10783,7 +10783,7 @@
   let named = opts.named()
   _cfg_validate("הגדרות_סקירה", named, _rv_defaults, extra: _rv_colours.keys())
   let mine = (:)
-  for (k, _) in named {
+  for (k, v) in named {
     if k in _rv_colours { _mk_set(_rv_colours.at(k), (צבע: v)) } else { mine.insert(k, v) }
   }
   _rv_cfg.update(c => { let d = c; for (k, v) in mine { d.insert(k, v) }; d })

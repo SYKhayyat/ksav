@@ -44,6 +44,7 @@ import { ask, askText } from "./formmodal";
 import { troubleSaid } from "./diagnostics";
 import * as paneplaces from "./paneplaces";
 import { updateCounts } from "./wordcount";
+import { noteIndexLanded, onIndexInstall } from "./notes";
 
 /**
  * What the switch machine borrows from the shell: the state factory (the
@@ -175,6 +176,10 @@ export async function openDoc(id: string, opts: { handedOver?: boolean } = {}) {
     panestate.setFocusedPane(null);
     panestate.paneWiring().rebuildPanes();
   }
+  // Which arrangement this document opened in, for the note index that lands
+  // after this function returns (#443): the derived default when it had no
+  // saved window of its own, nothing when it had one.
+  windowOpened(next, panestate.paneTree);
   docswitchWiring().syncGlobals();
   if (runtime.view) runtime.view.scrollDOM.scrollTop = entry.scrollTop;
   // …and then each pane that has been in this document before goes back to
@@ -532,3 +537,84 @@ async function newBlankDoc() {
 export function newDoc() {
   voidAction("save_file", () => newBlankDoc());
 }
+
+// --------------------------------------------- what the note index redraws
+//
+// A document with no saved window of its own opens in the arrangement its notes
+// give it (`layouts.layoutFor`). The note index is the engine's and lands a
+// round trip after the document opens (#238, #443), so the window on screen at
+// that moment was derived from the pending empty index — the body alone. When
+// the answer installs, the derivation is made again from the answer, unless the
+// writer has arranged the window since: that is what comparing the shape the
+// window opened with says, the same comparison `#352` uses to leave a live
+// arrangement alone.
+//
+// `derivedWindow` is the whole of that memory — which document opened in a
+// derived window, and the shape that window had. `windowOpened` is its only
+// writer, and a document that arrived with a saved window of its own leaves it
+// null, so a saved window is never replaced by a derivation.
+let derivedWindow: { id: string; shape: string } | null = null;
+
+/**
+ * Record the window a document opened in (#443): the derived default when it had
+ * no saved window of its own, and nothing when it had one.
+ *
+ * `tree` is the arrangement on screen after `openDoc` applied
+ * `layouts.layoutOf`: a tree whose shape is not the derived one is the writer's
+ * own (a tab's arrangement handed over), and is not recorded as a derivation.
+ */
+export function windowOpened(doc: { id: string; body: string; layout?: unknown }, tree: panes.PaneNode): void {
+  const derived = panes.validTree(doc.layout) === null && layouts.shape(tree) === layouts.shape(layouts.layoutFor(doc.body));
+  derivedWindow = derived ? { id: doc.id, shape: layouts.shape(tree) } : null;
+}
+
+/**
+ * The note index installed a text (`notes.installIndex`): draw again (#443).
+ *
+ * An answer for a text that is not on screen is about a document the writer has
+ * left — the engine answers a round trip late — and nothing here is redrawn
+ * from it.
+ *
+ * Returns whether the default window was derived again.
+ */
+export function noteIndexInstalled(text: string): boolean {
+  if (text !== runtime.docText()) return false;
+  let redrew = false;
+  // 1. The default window, derived when the index was still pending.
+  const cur = runtime.currentDoc;
+  if (derivedWindow && cur && derivedWindow.id === cur.id) {
+    if (layouts.shape(panestate.paneTree) !== derivedWindow.shape) {
+      // The writer has arranged the window since opening it: that is the window
+      // now, and no answer about their notes replaces it.
+      derivedWindow = null;
+    } else {
+      const next = layouts.layoutOf(cur);
+      const shape = layouts.shape(next);
+      if (shape !== derivedWindow.shape) {
+        panestate.setPaneTree(next);
+        // The focused pane is left as it is: the boxes that survived are new
+        // leaves with new ids, and `panehost.renderPanes` seeds them from the
+        // focused pane's state — the same document's, so the caret, the undo
+        // history and the live text all come across. Panehost drops the focus
+        // to a live leaf on its own once the window is drawn.
+        panestate.paneWiring().rebuildPanes();
+        panestate.rememberPanes(false);
+        derivedWindow = { id: cur.id, shape };
+        redrew = true;
+      }
+    }
+  }
+  // 2. Every surface drawn from the index — the notes pane and the context bar
+  // (main.ts's update listener), and every box narrowed to a list of notes (the
+  // `hiding` field reads `indexGeneration`). The index is not an edit: the text
+  // is the same, and the transaction carries the effect and no change.
+  const landed = noteIndexLanded.of(null);
+  if (panestate.sourceViews().length) panestate.toEveryPane(landed);
+  else if (runtime.view) runtime.view.dispatch({ effects: landed });
+  return redrew;
+}
+
+// Registered here, at the module that owns the window, rather than in a shell
+// hook: the answer can land before or after `openDoc` returns, and what it
+// redraws is the window this file put on screen.
+onIndexInstall(noteIndexInstalled);

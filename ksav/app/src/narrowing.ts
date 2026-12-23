@@ -659,6 +659,8 @@ interface Hiding {
   span: Span | null;
   pads: readonly number[];
   deco: DecorationSet;
+  /** The note index generation this hiding was worked out under (#443). */
+  index: number;
 }
 
 const NO_PADS: readonly number[] = [];
@@ -667,7 +669,7 @@ const NO_PADS: readonly number[] = [];
 function hidden(state: EditorState): Hiding {
   const span = narrowedTo(state);
   const pads = state.field(alignPads, false) ?? NO_PADS;
-  return { span, pads, deco: hiddenBy(state, span, pads) };
+  return { span, pads, deco: hiddenBy(state, span, pads), index: indexGeneration() };
 }
 
 /**
@@ -728,7 +730,7 @@ function rehidden(prev: Hiding, state: EditorState, span: Span | null, pads: rea
     filter: (f, t) => f < from || t > to,
     add,
   });
-  return { span, pads, deco };
+  return { span, pads, deco, index: indexGeneration() };
 }
 
 /**
@@ -748,7 +750,11 @@ export const hiding = StateField.define<Hiding>({
       before.field(narrowAnchor) !== state.field(narrowAnchor) ||
       before.field(leaderCaret) !== state.field(leaderCaret) ||
       before.field(alignPads) !== state.field(alignPads);
-    if (!tr.docChanged && !told) return prev;
+    // The engine's note index landing replaces the pending empty rows for the
+    // same text (#443): the list a box hides behind its headers is other notes
+    // now, and the transaction saying so changes nothing else.
+    const landed = prev.index !== indexGeneration();
+    if (!tr.docChanged && !told && !landed) return prev;
     const span = narrowedTo(state);
     const pads = state.field(alignPads);
     // A caret the list is told and does not hang on leaves it the list it was.
@@ -1008,8 +1014,10 @@ export const narrowing: Extension = [
   // lines, which here hold several notes at once (styles.css, `.cm-notes-list`).
   EditorView.editorAttributes.of((view) => (isNotesList(view.state) ? { class: "cm-notes-list" } : null)),
   // Its own set, and not part of `hidden`: those ranges are atomic, and a
-  // highlighted note must stay editable.
-  EditorView.decorations.compute([narrowAnchor, leaderCaret, ownPick, "doc"], highlighted),
+  // highlighted note must stay editable. `hiding` is read as well as the doc,
+  // because the note index landing replaces the list the highlight is in
+  // without changing the text (#443).
+  EditorView.decorations.compute([narrowAnchor, leaderCaret, ownPick, "doc", hiding], highlighted),
   // Held in the state rather than made by a view plugin, and that is a
   // requirement rather than a preference: CodeMirror refuses block decorations
   // that replace line breaks when they come from a plugin, because a plugin

@@ -1722,6 +1722,20 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_byte_inside_a_character_floors_to_its_start() {
+        let text = "א😀ב";
+        // `א` is bytes 0..2, `😀` is 2..6, `ב` is 6..8.
+        assert_eq!(floor_boundary(text, 0), 0);
+        assert_eq!(floor_boundary(text, 1), 0);
+        assert_eq!(floor_boundary(text, 2), 2);
+        assert_eq!(floor_boundary(text, 3), 2);
+        assert_eq!(floor_boundary(text, 5), 2);
+        assert_eq!(floor_boundary(text, 6), 6);
+        assert_eq!(floor_boundary(text, 8), 8);
+        assert_eq!(floor_boundary(text, 99), 8);
+    }
+
+    #[test]
     fn a_line_and_a_column_are_counted_in_characters() {
         assert_eq!(line_column("abc", 0), (1, 1));
         assert_eq!(line_column("abc", 2), (1, 3));

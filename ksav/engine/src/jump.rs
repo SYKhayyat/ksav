@@ -395,6 +395,24 @@ mod tests {
         DocConfig::default()
     }
 
+    /// A Typst span can land inside a character (the parser's raw-block offset
+    /// drift). `spot` must floor it to the start of that character instead of
+    /// slicing the text at a non-boundary and panicking.
+    #[test]
+    fn spot_floors_a_cursor_inside_an_astral_character() {
+        let text = "שלום 😀 עולם";
+        let source = typst::syntax::Source::detached(text.to_owned());
+        let emoji = text.find('😀').unwrap();
+        // One byte into the four-byte emoji: not a character boundary.
+        let at = spot(&source, emoji + 1, 0).expect("a place in the text");
+        assert_eq!(at.line, 1);
+        assert_eq!(
+            at.column,
+            text[..emoji].chars().count() + 1,
+            "the column is the start of the character, counted in characters"
+        );
+    }
+
     /// The two conversions are each other's inverse for every place in a body,
     /// which is the property the whole module rests on: a click resolves to a
     /// line only because `spot` and `byte_of` agree about what a line is.

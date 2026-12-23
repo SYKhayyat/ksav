@@ -294,6 +294,11 @@ export function installChrome(extra = {}) {
     getElementById: (id) => nodes[id] ?? null,
     // `closeMenus` sweeps the header dropdowns on the way out of most actions.
     querySelectorAll: () => [],
+    // The font boxes are read with `querySelector` (`ribbon.ts`
+    // `refreshFontBoxes`), and a redraw that runs from `onEditAnswer` while
+    // this chrome is installed must find no boxes rather than no method.
+    querySelector: () => null,
+    activeElement: null,
     // Listeners are *recorded*, not discarded.
     //
     // They used to be dropped on the floor, which was fine while nothing built

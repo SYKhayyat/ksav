@@ -67,10 +67,17 @@ export function contextBar(): HTMLElement {
  * paragraph of DOM.
  */
 export function updateContextBar() {
+  // Called from `onEditAnswer` as well as the caret listener, so it runs in a
+  // test that installed a document with no `getElementById` and with a fake
+  // view that has no selection. Neither is a surface that can be redrawn, and
+  // neither is a crash.
+  if (typeof document === "undefined" || typeof document.getElementById !== "function") return;
   const bar = document.getElementById("context-bar");
   if (!bar || !runtime.view) return;
+  const sel = runtime.view.state?.selection?.main;
+  if (!sel) return;
   const doc = docTextOf(runtime.view.state.doc);
-  const pos = runtime.view.state.selection.main.head;
+  const pos = sel.head;
   // A hydra owns the keyboard, so it must not outlive the thing it operates on.
   // Clicking into ordinary prose and then typing would otherwise have every
   // letter swallowed by a panel the writer had stopped thinking about — the

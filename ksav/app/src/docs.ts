@@ -826,12 +826,13 @@ export async function pushSnapshot(docId: string, body: string): Promise<boolean
     const snap = { t: Date.now(), body };
     const next: HistoryRecord = { docId, snapshots: trim([...list, snap]) };
     stored = true;
-    return [
+    const writes: [string, unknown][] = [
       [docId, next],
       // The small pointer `refreshBaseline` reads, so it never deserializes the
       // full record just to find the newest body.
       [docId + LATEST_SUFFIX, snap],
     ];
+    return writes;
   });
   return stored;
 }

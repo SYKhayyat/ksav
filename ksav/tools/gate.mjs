@@ -481,6 +481,16 @@ export const CHECKS = [
     command: ["node", "test/rules/typing.mjs"],
     why: "UAT 10's fix was right in lists.ts and the app still wrote פריט on Enter inside a note: the unit tests call the module, and only a pressed key shows whether the key reaches it.",
   },
+  {
+    id: "browser-noteswriter",
+    group: "browser",
+    tree: "editor",
+    name: "a note is a marker in the body box and its whole prose in the notes box",
+    cwd: "app",
+    needs: WASM_BUNDLE,
+    command: ["node", "test/rules/noteswriter.mjs"],
+    why: "The body box left note text at its foot and the notes box was not WYSIWYG: the writer could not write a footnote in the writing view.",
+  },
   // The corpus the rule checks read over: the table in `corpus.mjs`, the page
   // that says what each document is for, and the folder, held to each other in
   // both directions, plus the size budget that keeps the clone quick (#365).

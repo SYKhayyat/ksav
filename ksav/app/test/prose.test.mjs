@@ -88,8 +88,8 @@ export async function run() {
   ok("prose: every document decorated", clean === Object.keys(DOCS).length);
 
   // The claim the deferred work makes about this view: a marker collapses to a
-  // chip, and the definitions region reads as a numbered list — neither is left
-  // as raw markup in the mode whose promise is that there isn't any.
+  // chip, and the definition is one chip over its whole call — a body box shows
+  // the marker only, never the note's prose at the foot of the file.
   const doc = `ראש#הערה_בשם("1") סוף.\n\n#גוף_הערה("1")[הביאור]\n`;
   // Caret at 0, so nothing is "touched" and every decoration is emitted.
   const state = EditorState.create({ doc, selection: { anchor: 0 }, extensions: [proseMode] });
@@ -104,12 +104,12 @@ export async function run() {
     spans.some((s) => s === `#הערה_בשם("1")`),
   );
   ok(
-    "prose: the definition's markup is covered",
-    spans.some((s) => s === `#גוף_הערה("1")[`),
+    "prose: the definition is one chip over the whole call",
+    spans.some((s) => s === `#גוף_הערה("1")[הביאור]`),
   );
   ok(
-    "prose: the body's own text is not",
-    !spans.some((s) => s.includes("הביאור")),
+    "prose: the body's own text is not shown in the body box",
+    !spans.some((s) => s.includes("הביאור") && s !== `#גוף_הערה("1")[הביאור]`),
   );
 
   // A command with two bodies. This hid the opening through the end of the first

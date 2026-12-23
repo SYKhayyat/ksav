@@ -9,7 +9,7 @@ something went wrong without it.
 This pass was **not** about features. It built the machinery that finds defects, and
 filed what the machinery found; nothing in `src/` was changed to fix a reported bug.
 
-**What was built** (all in `gate`, 73 checks):
+**What was built** (all in `gate`, 74 checks):
 `test/rules/budget.mjs` (population tiers + rotation + the heavy lock + `loadFactor`),
 `registries.mjs` (settings keys and interface strings walked as populations),
 `readers.mjs` (every module that reads a document, classified), `incremental.mjs` with
@@ -717,7 +717,7 @@ whatever else is open.
 ## 3 · Running it
 
 ```sh
-cd ksav && node tools/gate.mjs            # the whole gate, 73 checks
+cd ksav && node tools/gate.mjs            # the whole gate, 74 checks
 cd ksav && node tools/gate.mjs engine     # one tree — includes its formatting
 cd ksav/app && npm test -- panels spans   # the inner loop, by substring
 ```

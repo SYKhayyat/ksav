@@ -24,6 +24,7 @@ import {
 } from "./note-commands";
 import { plainTextApart } from "./plaintext";
 import { markerFields } from "./deferred";
+import { unclosedBody } from "./notes";
 import {
   scan,
   splitArgs,
@@ -819,26 +820,86 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
   // is not a node, so the four "skip this if it is commented out" guards that
   // used to sit in this function have no case left to catch.
 
+  // ---- deferred note bodies ----
+  // Collected up front, before any decoration is made: a definition whose body
+  // is not shown open (a body box) becomes one marker chip covering the whole
+  // call, and everything written inside it must be skipped with it, or two
+  // replacing decorations would overlap and CodeMirror would refuse the set.
+  const deferBodies = new Map<string, string>();
+  const deferDefs: { s: Node; name: string; body: Group; closed: boolean; to: number }[] = [];
+  for (const s of allCmds) {
+    if (!DEFER_BODY_NAMES.has(s.name)) continue;
+    // `#גוף_הערה("א")[…]` puts its prose in the only body; the bracket form
+    // `#גוף_הערה[א][…]` puts the name in the first and the prose in the second.
+    // An unclosed body runs to the end of the document, as `notes.ts` reads it.
+    let body: Group | null = s.args ? (s.bodies[0] ?? null) : (s.bodies[1] ?? null);
+    let closed = body !== null;
+    if (!body) {
+      const u = unclosedBody(doc, s);
+      if (!u) continue;
+      body = u;
+      closed = false;
+    }
+    if (!body) continue;
+    const name = deferNameOf(text, s);
+    if (!deferBodies.has(name)) deferBodies.set(name, text.slice(body.from, body.to));
+    deferDefs.push({ s, name, body, closed, to: closed ? s.to : body.to });
+  }
+
+  /**
+   * The prose range of a note command, closed or still being typed.
+   *
+   * `notes.ts` reads an unclosed note as running to the end of the document.
+   * The drawing must agree with that reading: an unclosed note is still a note
+   * whose marker stands in the body, not raw prose that happens to say `#הערה[`.
+   */
+  const noteBody = (n: Node): { body: Group; closed: boolean; to: number } | null => {
+    const last = n.bodies[n.bodies.length - 1];
+    if (last) return { body: last, closed: true, to: n.to };
+    const u = unclosedBody(doc, n);
+    return u ? { body: u, closed: false, to: u.to } : null;
+  };
+
   // ---- footnote coverage ----
   // A footnote collapses to ONE numbered chip: a full-span `replace` over the
   // whole `#הערה[…]`. Anything nested inside it (bold, a list, another footnote,
   // even a comment) must NOT emit its own decoration, or two `replace` ranges
   // overlap and CodeMirror throws ("Ran out of text content"). We compute the
   // outermost footnote spans up front and skip anything that falls inside one.
-  const topFn: Node[] = [];
+  const noteOwn = (from: number, to: number) => opened(from, to);
+  // A note written inside a body the box shows (a note on a note) is read as
+  // prose too: its words are on screen, so it is not a chip there.
+  const noteNested = (from: number, bodyFrom: number, own: boolean) =>
+    !own && (around.inOpenNote(from) || around.inOpenNote(bodyFrom));
+  const topFn: { from: number; to: number }[] = [];
   let fnCover = -1;
   for (const n of allCmds) {
-    if (!FOOTNOTE_NAMES.has(n.name) || n.bodies.length === 0) continue;
+    if (!FOOTNOTE_NAMES.has(n.name)) continue;
+    const nb = noteBody(n);
+    if (!nb) continue;
+    const own = noteOwn(n.from, nb.to);
     // A note this view is narrowed into (a notes box) is not a chip here: it is
     // the text being read, so its bold, emphasis and nested notes draw as prose.
-    if (opened(n.from, n.to)) continue;
+    if (own || noteNested(n.from, nb.body.from, own)) continue;
     if (n.from < fnCover) continue; // nested
-    topFn.push(n);
-    fnCover = n.to;
+    topFn.push({ from: n.from, to: nb.to });
+    fnCover = nb.to;
   }
   const fnMask = new Uint8Array(size);
-  for (const n of topFn) paint(fnMask, n.from + 1 - base, n.to - base); // (from, to)
-  const insideFootnote = (pos: number) => fnMask[pos - base] === 1;
+  for (const s of topFn) paint(fnMask, s.from + 1 - base, s.to - base); // (from, to)
+  // Deferred definitions in a body box are chips over the whole call. A box that
+  // shows the body open draws its prose instead, and hides the call's own head
+  // and bracket only when they stand inside another note's body.
+  const defPlans: { d: (typeof deferDefs)[number]; mode: "chip" | "own" | "nested" }[] = [];
+  for (const d of deferDefs) {
+    if (fnMask[d.s.from - base] === 1) continue; // inside a note's chip
+    const own = opened(d.s.from, d.to);
+    const nested = noteNested(d.s.from, d.body.from, own);
+    defPlans.push({ d, mode: own ? "own" : nested ? "nested" : "chip" });
+  }
+  const defMask = new Uint8Array(size);
+  for (const p of defPlans) if (p.mode === "chip") paint(defMask, p.d.s.from - base, p.d.to - base);
+  const insideFootnote = (pos: number) => fnMask[pos - base] === 1 || defMask[pos - base] === 1;
 
   // ---- list coverage (outermost lists), used to keep a nested table raw ----
   const listSpans: { from: number; to: number }[] = [];
@@ -949,26 +1010,6 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
     }
   }
 
-  // ---- deferred note bodies ----
-  // Two collections built up front: what each name's prose says (for the chip's
-  // hover text, which is the whole reason the chip is readable) and where each
-  // definition sits. The definitions are decorated *after* the main loop, because
-  // a definition's number is its marker's number and a definition is allowed to
-  // come first in the file.
-  const deferBodies = new Map<string, string>();
-  const deferDefs: { s: Node; name: string; body: Group }[] = [];
-  for (const s of allCmds) {
-    if (!DEFER_BODY_NAMES.has(s.name)) continue;
-    // `#גוף_הערה("א")[…]` puts its prose in the only body; the bracket form
-    // `#גוף_הערה[א][…]` puts the name in the first and the prose in the second.
-    // The scanner collects every trailing group, so this is an index rather than
-    // the two-branch reconstruction it used to be.
-    const body = s.args ? s.bodies[0] : s.bodies[1];
-    if (!body) continue;
-    const name = deferNameOf(text, s);
-    if (!deferBodies.has(name)) deferBodies.set(name, text.slice(body.from, body.to));
-    deferDefs.push({ s, name, body });
-  }
   /** The chip a name's marker got, filled in as the main loop meets the markers. */
   const deferLabels = new Map<string, string>();
 
@@ -1030,23 +1071,36 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
 
     // footnotes -> a numbered superscript chip (body hidden)
     const kind = NOTE_KINDS[s.name];
-    const body = s.bodies[0];
-    if (kind && body) {
+    const nb = kind ? noteBody(s) : null;
+    if (kind && nb) {
       const n = numbered(kind.family, s.from);
-      if (!opened(s.from, s.to) && !around.typing(s.from, s.to)) {
+      const own = noteOwn(s.from, nb.to);
+      const nested = noteNested(s.from, nb.body.from, own);
+      if (nested) {
+        // A note written inside a body the box shows: draw its words, hide its
+        // own command scaffolding. Its closing bracket is markup too; an
+        // unclosed note has none and runs to the end of the text.
+        ranges.push({ from: s.from, to: nb.body.from, deco: hide, side: -1 });
+        if (nb.closed) ranges.push({ from: nb.body.to, to: nb.body.to + 1, deco: hide, side: 1 });
+      } else if (!own && !around.typing(s.from, nb.closed ? nb.to : text.length + 1)) {
         ranges.push({
           from: s.from,
-          to: s.to,
+          to: nb.to,
           deco: Decoration.replace({
-            widget: new FootnoteWidget(noteLabel(kind.scheme, n), text.slice(body.from, body.to), plainTextApart),
+            widget: new FootnoteWidget(noteLabel(kind.scheme, n), text.slice(nb.body.from, nb.body.to), plainTextApart),
           }),
           side: 0,
         });
       }
       continue;
     }
-    const cls = proseClass(s);
+    const body = s.bodies[0];
+    let cls = proseClass(s);
     if (cls == null) continue;
+    // A heading written inside a note is rendered as a heading in the notes box
+    // too; the box's rule that keeps a body heading mark off a note's text holds
+    // only for a heading the note merely sits inside (`styles.css`).
+    if (cls.startsWith("pm-h") && around.inOpenNote(s.from)) cls += " pm-in-note";
 
     // A formula carries its source in a string argument and has no body. In
     // prose mode it is the formula, not its command name and quotes (#406).
@@ -1095,23 +1149,33 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
     }
   }
 
-  // ---- the definitions region, as a numbered list ----
-  // `#גוף_הערה("1")[…]` becomes «¹ the prose», so the block at the end of the
-  // file reads the way it will print rather than as markup. The number is the one
-  // its marker got, which is why this runs after the loop: a definition may be
-  // written before its marker. A body nothing points at keeps a `?` — invisible
-  // would make it look filed when it is lost.
-  for (const d of deferDefs) {
-    if (insideFootnote(d.s.from) || insideTable(d.s.from)) continue;
-    ranges.push({
-      from: d.s.from,
-      to: d.body.from,
-      deco: Decoration.replace({
-        widget: new FootnoteWidget(deferLabels.get(d.name) ?? "?", d.name),
-      }),
-      side: -1,
-    });
-    ranges.push({ from: d.body.to, to: d.body.to + 1, deco: hide, side: 1 });
+  // ---- deferred definitions: the marker only, never the note's prose ----
+  // `#גוף_הערה("1")[…]` in a body box collapses to the same numbered chip its
+  // marker got — the note's text belongs in the notes box, not at the foot of
+  // the body box. A notes box that shows the body open draws it as prose (its
+  // narrowing already hides the head and the closing bracket); one nested in an
+  // open note hides just the call's own scaffolding. A body nothing points at
+  // keeps a `?` — invisible would make it look filed when it is lost.
+  for (const p of defPlans) {
+    const d = p.d;
+    if (p.mode === "chip") {
+      if (insideTable(d.s.from)) continue;
+      ranges.push({
+        from: d.s.from,
+        to: d.to,
+        deco: Decoration.replace({
+          widget: new FootnoteWidget(
+            deferLabels.get(d.name) ?? "?",
+            text.slice(d.body.from, d.body.to),
+            plainTextApart,
+          ),
+        }),
+        side: -1,
+      });
+    } else if (p.mode === "nested") {
+      ranges.push({ from: d.s.from, to: d.body.from, deco: hide, side: -1 });
+      if (d.closed) ranges.push({ from: d.body.to, to: d.body.to + 1, deco: hide, side: 1 });
+    }
   }
 
   // ---- escapes: the backslash is markup, the character is the writer's ----

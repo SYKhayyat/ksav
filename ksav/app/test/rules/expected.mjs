@@ -50,7 +50,6 @@ export const EXPECTED = [
   { id: "owners · how a numbered list counts · the view does not answer it too", issue: 442, why: "numbering.ts:297 sequence" },
   { id: "owners · which page a deferred note prints on · the view does not answer it too", issue: 442, why: "deferred.ts:465 jump" },
   { id: "owners · where in the pages a source position lands · the view does not answer it too", issue: 443, why: "preview.ts (the caret's page, computed beside the layout)" },
-  { id: "owners · what the document is in another format, in and out · the view does not answer it too", issue: 442, why: "docx.ts (Word in; the engine's format refuses .docx in words)" },
   { id: "owners · what Enter, Tab and Backspace do in a list · the view does not answer it too", issue: 444, why: "lists.ts:234 addItem · :286 splitItem · indent · outdent · move · setKind · deleteItem" },
   { id: "owners · what a command or snippet becomes at the caret · the view does not answer it too", issue: 444, why: "insert.ts:93 plan · :226 tieredNoteHere · :59 commandOf" },
   { id: "owners · which bracket closes which, and when a closer is refused · the view does not answer it too", issue: 444, why: "brackets.ts:124 enclosingGroups · :186 moveOutTarget · bracket-lint.ts" },

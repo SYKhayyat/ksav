@@ -225,7 +225,17 @@ fn near_is_letter(c: char) -> bool {
     is_letter(c) || is_mark(c)
 }
 
-fn mostly_hebrew(text: &str) -> bool {
+/// Which way the prose runs: more Hebrew letters than Latin ones is RTL.
+///
+/// The writer's letters are counted, not Ksav's own command names (#404): the
+/// `#name` commands, a bare command name before `[`, and a named argument after
+/// `(` or `,` are masked before the letters are counted.
+///
+/// **One rule, two services.** `direction` answers it here and `docformat::from_org`
+/// writes it into the `format` service's `dir` field through this same function:
+/// the two used to hold separate copies and disagreed on an English document
+/// made mostly of structure (decision 2 of #442's view report).
+pub(crate) fn mostly_hebrew(text: &str) -> bool {
     let mut chars: Vec<char> = text.chars().collect();
     let n = chars.len();
     let mut i = 0;

@@ -163,11 +163,10 @@ export const QUESTIONS = [
     id: "formats",
     question: "what the document is in another format, in and out",
     engine: "format",
-    // Markdown, plain text and Org both ways are the engine's now (#442). Word
-    // is still read in the view: the engine's `format` refuses `.docx` in words
-    // because the zip and XML reader is not there yet, so `docx.ts` is the one
-    // second answer left on this row.
-    view: ["docx.ts (Word in)"],
+    // The whole row is the engine's since #442: Markdown, plain text and Org
+    // both ways were first, and Word in is `engine/src/docx.rs` now, with
+    // `docx.ts` deleted. Nothing in the view answers this.
+    view: [],
     issue: 442,
   },
 

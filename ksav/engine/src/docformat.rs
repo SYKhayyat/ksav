@@ -3,12 +3,16 @@
 //! `app/src/interchange.ts`, `org.ts` and `markdown.ts` held the whole of this
 //! in TypeScript: what each construct *is* and the walk over the document, plus
 //! the two dialects that spell them. The engine answers it now: `ksav` out to
-//! Markdown, plain text or Org, and back in from Org. Offsets in the answer's
-//! `ImportResult` are the client's UTF-16, as everywhere else.
+//! Markdown, plain text or Org, and back in from Org or Word. Offsets in the
+//! answer's `ImportResult` are the client's UTF-16, as everywhere else.
 //!
-//! What is deliberately not here yet: Word (`.docx`) is a zip of XML, and the
-//! reader for it is still the client's (`docx.ts`). The service says so rather
-//! than answering nothing.
+//! Word in is the `docx` module beside this one: a `.docx` is a zip of binary,
+//! so for `from: "docx"` the request's `text` is the file's bytes in base64 and
+//! the answer is the same `{body, text, dir, dropped}` shape Org gives.
+//!
+//! The direction every answer carries is `docmodel::mostly_hebrew`, the one
+//! rule the `direction` service uses: the two copies this module and `docmodel`
+//! held disagreed on English documents made mostly of structure.
 
 use std::collections::{HashMap, HashSet};
 
@@ -1340,36 +1344,6 @@ fn list_item_of(line: &str) -> Option<(usize, bool, String)> {
     None
 }
 
-fn mostly_hebrew_ink(text: &str) -> bool {
-    // Count the writer's letters, not ksav's own command names (#404).
-    let mut ink = String::new();
-    let chars: Vec<char> = text.chars().collect();
-    let mut i = 0usize;
-    while i < chars.len() {
-        if chars[i] == '#' && i + 1 < chars.len() && chars[i + 1].is_alphabetic() {
-            i += 2;
-            while i < chars.len() && (chars[i].is_alphanumeric() || chars[i] == '_') {
-                i += 1;
-            }
-            ink.push(' ');
-            continue;
-        }
-        ink.push(chars[i]);
-        i += 1;
-    }
-    let mut hebrew = 0usize;
-    let mut latin = 0usize;
-    for c in ink.chars() {
-        let code = c as u32;
-        if (0x0590..=0x05ff).contains(&code) {
-            hebrew += 1;
-        } else if c.is_ascii_alphabetic() {
-            latin += 1;
-        }
-    }
-    hebrew >= latin
-}
-
 fn from_org(text: &str) -> Value {
     let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
     let lines: Vec<String> = normalized.split('\n').map(str::to_string).collect();
@@ -1699,7 +1673,7 @@ fn from_org(text: &str) -> Value {
     let collapsed = collapse_blank_runs(&body);
     let body = collapsed.trim().to_string();
     let body = format!("{body}\n");
-    let dir = if mostly_hebrew_ink(&body) {
+    let dir = if crate::docmodel::mostly_hebrew(&body) {
         "rtl"
     } else {
         "ltr"
@@ -1846,8 +1820,12 @@ fn table_row(line: &str) -> Option<String> {
 
 // ---------------------------------------------------------------- request
 
-/// `format`: `{from, to, text, markup?}` — a document converted to or from a
-/// plain-text dialect.
+/// `format`: `{from, to, text, markup?}` — a document converted to or from
+/// another dialect.
+///
+/// `text` is the document as text for every pair but `docx` in, where it is
+/// the `.docx` file's bytes in base64: the service is JSON and text, and a Word
+/// document is a zip of binary.
 pub fn format_request(input: &str) -> Reply {
     let v: Value = match serde_json::from_str(input) {
         Ok(v) => v,
@@ -1880,9 +1858,30 @@ pub fn format_request(input: &str) -> Reply {
                 "dropped": obj.remove("dropped"),
             }))
         }
-        ("docx", "ksav") => Reply::fail(
-            "format: Reading a Word document is still the client's (docx.ts): the zip and XML reader is not in the engine yet",
-        ),
+        ("docx", "ksav") => {
+            let Some(bytes) = crate::assets::decode_payload(text) else {
+                return Reply::fail(
+                    "format: the Word document's bytes are not base64 this build can read",
+                );
+            };
+            match crate::docx::import_docx(&bytes) {
+                Ok(word) => {
+                    let body = word.body;
+                    let dir = if crate::docmodel::mostly_hebrew(&body) {
+                        "rtl"
+                    } else {
+                        "ltr"
+                    };
+                    Reply::ok(json!({
+                        "body": body.as_str(),
+                        "text": body.as_str(),
+                        "dir": dir,
+                        "dropped": word.dropped,
+                    }))
+                }
+                Err(why) => Reply::fail(format!("format: {why}")),
+            }
+        }
         (f, t) if f == t => Reply::ok(json!({ "text": text })),
         (f, t) => Reply::fail(format!(
             "format: there is no conversion from {f} to {t}"
@@ -2008,10 +2007,40 @@ mod tests {
     }
 
     #[test]
-    fn docx_is_refused_in_words_and_unknown_pairs_are_refused() {
-        let answer = convert("docx", "ksav", "");
-        assert_eq!(answer["ok"], false);
+    fn docx_is_read_here_and_unknown_pairs_are_refused() {
+        use base64::Engine as _;
+        let xml =
+            "<w:document><w:body><w:p><w:r><w:t>שלום</w:t></w:r></w:p></w:body></w:document>";
+        let zip = crate::docx::tests::stored_zip(&[("word/document.xml", xml)]);
+        let text = base64::engine::general_purpose::STANDARD.encode(zip);
+        let answer = convert("docx", "ksav", &text);
+        assert_eq!(answer["ok"], true, "{answer}");
+        assert_eq!(answer["body"], "שלום\n");
+        assert_eq!(answer["dir"], "rtl");
+        // Not a zip at all, and not base64 at all: both refusals have a sentence.
+        assert_eq!(
+            convert("docx", "ksav", "").get("ok"),
+            Some(&Value::Bool(false))
+        );
+        let bad = convert("docx", "ksav", "not base64!");
+        assert_eq!(bad["ok"], false);
+        assert!(bad["error"].as_str().unwrap_or("").contains("base64"), "{bad}");
         let answer = convert("markdown", "org", "x");
         assert_eq!(answer["ok"], false);
+    }
+
+    #[test]
+    fn the_formats_direction_is_the_direction_services_answer() {
+        // Decision 2 of #442's view report: the two mostly-Hebrew rules were
+        // collapsed into one, so an English document made of structure cannot
+        // open LTR by one service and RTL by the other any more.
+        let org = "* Eggs\n** Milk\n** Tea\n| A | B |\n|---+---|\n| C | D |\n";
+        let answer = convert("org", "ksav", org);
+        let body = answer["body"].as_str().unwrap();
+        let asked = value(crate::docmodel::direction_request(
+            &json!({ "text": body }).to_string(),
+        ));
+        assert_eq!(asked["dir"], "ltr", "{body}");
+        assert_eq!(answer["dir"], asked["dir"], "{body}");
     }
 }

@@ -8,9 +8,10 @@
 // The fix in the source is `importAs`, which puts the conversion inside a `try`
 // and reports `importFailed` with a bilingual sentence. What it has never had is
 // a test that goes through the **menu** and the **hidden file input** — the two
-// places a crash's user actually stands. `docx.test.mjs` converts strings and
-// `org`'s tests parse text; neither touches `fileui`, and a `catch` that is never
-// thrown at is a claim, not a fact.
+// places a crash's user actually stands. The converters' own tests convert
+// strings — `engine/src/docx.rs` and `docformat.rs` now, `docx.test.mjs` and
+// `org`'s before #442 — and none of them touches `fileui`; a `catch` that is
+// never thrown at is a claim, not a fact.
 //
 // So this boots the built bundle (the real engine, the real menus), replaces
 // `HTMLInputElement.prototype.click` for the duration of one import so the
@@ -155,25 +156,21 @@ export async function run() {
   // Two builds are legitimate: `npm run build:wasm` puts the engine *in* the
   // bundle, and `npx vite build` (what `ci.yml`'s editor job builds) leaves it at
   // the other end of a wire, with no server running in this test. On the second,
-  // an import still converts and still lands — but the compile it triggers
-  // answers `✗ שגיאת רשת`, which is the *correct* reply to a service nothing is
-  // listening on, and that error takes the status slot **by design**:
-  // `holdStatus` in `runtime.ts` says an error compile outranks a held report,
-  // because a document that no longer compiles is the more urgent fact.
+  // the Org and Word conversions cannot run at all — both readers are the
+  // engine's `format` service since #442 — and a compile answers `✗ שגיאת רשת`,
+  // which is the *correct* reply to a service nothing is listening on, and that
+  // error takes the status slot **by design**: `holdStatus` in `runtime.ts` says
+  // an error compile outranks a held report, because a document that no longer
+  // compiles is the more urgent fact.
   //
-  // So exactly two assertions are about a compile having answered — the import
-  // report *and* the report that survives it (#231) — and in a wire bundle they
-  // are measuring the absent engine rather than the import. They skip, out loud,
-  // and the rest of the file runs: the conversion, the document, the name, the
-  // failure sentences and the crash panel are all the editor's own work. The two
-  // that skip are fenced where an engine exists — `ci.yml`'s `browser engine` job
-  // builds the offline bundle and runs `node test/run.mjs importui browserlang`
-  // against it, which is the only build where a compile can answer.
+  // So the two successful imports and the two assertions about a compile having
+  // answered (the import report *and* the report that survives it, #231) skip
+  // out loud in a wire bundle and run where an engine exists — `ci.yml`'s
+  // `browser engine` job builds the offline bundle and runs `node test/run.mjs
+  // importui browserlang` against it, which is the only build where a compile
+  // can answer. The failure sentences and the crash panel are the editor's own
+  // work and run in both.
   const engine = engineInBundle();
-  const noEngine =
-    "SKIPPED the import report: this dist keeps the engine at the other end of a wire, so the " +
-    "compile answers `network error` and outranks the report by design — build with " +
-    "`npm run build:wasm` to read it (CI does, in `browser engine`)";
   const { page, close } = app;
   try {
     const start = await page.evaluate(READ);
@@ -184,24 +181,35 @@ export async function run() {
     //
     // The one case that must *succeed* — because a test suite where every import
     // fails cannot tell "reported honestly" from "nothing ever worked".
-    const good = await importVia(page, "ייבוא מ־Word", { name: "מבחן.docx", bytes: docx("שלום מעולם") });
-    if (engine) ok("a valid .docx imports", good.status.includes("יובא"), good.status);
-    else console.log(noEngine);
-    notOk("and no crash panel appears", good.crash);
-    ok("its words are on the page", good.text.includes("שלום מעולם"), good.text.slice(0, 80));
-    ok("and the document is named after the file", good.title.includes("מבחן"), good.title);
-    // **#231, which is why this file has a second clock in it.** The report is
-    // written into the same slot the compile writes `rendering…` and `✓ N pages`
-    // into, and for a while it lost: a writer importing forty pages with images
-    // read *"✓ 40 pages"* and got a document without images. Read again after the
-    // compile has had every chance to overwrite it.
-    await page.waitForTimeout(1500);
-    const afterCompile = await settle(page);
+    //
+    // **Word is the engine's work now, like Org** (#442): the zip and XML reader
+    // is `engine/src/docx.rs`, reached through the wasm engine's `format`
+    // service. In a wire bundle with nothing serving it the conversion cannot
+    // run at all — the same reason the Org block below is gated — so the
+    // success assertions skip out loud here and run in `browser engine`.
     if (engine) {
+      const good = await importVia(page, "ייבוא מ־Word", { name: "מבחן.docx", bytes: docx("שלום מעולם") });
+      ok("a valid .docx imports", good.status.includes("יובא"), good.status);
+      notOk("and no crash panel appears", good.crash);
+      ok("its words are on the page", good.text.includes("שלום מעולם"), good.text.slice(0, 80));
+      ok("and the document is named after the file", good.title.includes("מבחן"), good.title);
+      // **#231, which is why this file has a second clock in it.** The report is
+      // written into the same slot the compile writes `rendering…` and `✓ N pages`
+      // into, and for a while it lost: a writer importing forty pages with images
+      // read *"✓ 40 pages"* and got a document without images. Read again after the
+      // compile has had every chance to overwrite it.
+      await page.waitForTimeout(1500);
+      const afterCompile = await settle(page);
       ok(
         "and the report is still there once the compile has finished (#231)",
         afterCompile.status.includes("יובא"),
         afterCompile.status,
+      );
+    } else {
+      console.log(
+        "SKIPPED the Word import: this dist keeps the engine at the other end of a wire, so the" +
+          " conversion cannot run here — build with `npm run build:wasm` to drive it (CI does," +
+          " in `browser engine`)",
       );
     }
 
@@ -232,9 +240,10 @@ export async function run() {
     // engine and failed in CI's `editor` job (#248) — skipped out loud here, and
     // driven in `browser engine`, where an engine is in the bundle.
     //
-    // Word is different and runs in both: a broken `.docx` is refused on this
-    // side of the wire, so those sentences and the surviving document above are
-    // the editor's own work.
+    // Word is the same since #442 — its reader is the engine's `format` service
+    // too. What still runs in both is the broken/empty `.docx` above: a refusal
+    // from the absent engine is a thrown sentence, and `importAs` reports it the
+    // way it reports any other failed import.
     if (engine) {
       const org = await importVia(page, "ייבוא מ־Org", {
         name: "פרק.org",

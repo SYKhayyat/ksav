@@ -4,7 +4,8 @@
 // `document.tex`, `ksav.sty` and the document's images and fonts — so they go
 // out as one file instead of a dialog per file. Stored, not deflated: the text
 // is small, the images and fonts are already compressed, and an archive any
-// unzip opens is the whole point. `docx.ts` reads zips; this writes them.
+// unzip opens is the whole point. The engine reads zips for Word import
+// (`engine/src/docx.rs`); this writes them, for the LaTeX source export.
 
 export interface ZipEntry {
   name: string;

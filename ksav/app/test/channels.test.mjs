@@ -47,12 +47,14 @@ import {
 
 const HERE = dirOf(import.meta.url);
 // Every source file, comment-stripped — the sweep's corpus. The importers
-// (`docx.ts`, `org.ts`) are exempt: they build *file content* for a document
-// being read in, which is markup production, not an editor splice.
+// (`docx.ts`, `org.ts`) used to be exempt: they built *file content* for a
+// document being read in, which is markup production, not an editor splice.
+// Both readers are the engine's `format` service now (#442) and the two files
+// are deleted, so there is no exemption left.
 const stripped = (text) =>
   text.replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "));
 const SOURCES = readdirSync(path.join(HERE, "..", "src"))
-  .filter((f) => f.endsWith(".ts") && !["docx.ts", "org.ts"].includes(f))
+  .filter((f) => f.endsWith(".ts"))
   .map((f) => {
     const lines = stripped(readFileSync(path.join(HERE, "..", "src", f), "utf8"))
       .split("\n")

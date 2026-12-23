@@ -11,8 +11,8 @@
 use std::collections::{HashMap, HashSet};
 
 use super::package::{
-    self, escape_attr, escape_text, has_visible, image_asset, image_kind, image_size, list_start,
-    measure_cm, measure_option, para_shape, single_call, ParaShape, Warning, ZipEntry,
+    self, align_option, escape_attr, escape_text, has_visible, image_asset, image_kind, image_size,
+    list_start, measure_cm, measure_option, para_shape, single_call, ParaShape, Warning, ZipEntry,
 };
 use super::{
     Block, BlockKind, Call, Cell, Command, Document, Flow, Heading, Image, Inline, List, ListEntry,
@@ -34,6 +34,7 @@ pub fn export(doc: &Document, assets: &Assets) -> Exported {
         out: String::new(),
         auto_styles: Vec::new(),
         highlight_styles: HashMap::new(),
+        heading_styles: HashMap::new(),
         media: Vec::new(),
         media_by_name: HashMap::new(),
         next_media: 0,
@@ -59,6 +60,8 @@ struct Exporter<'a> {
     out: String,
     auto_styles: Vec<String>,
     highlight_styles: HashMap<String, String>,
+    /// Heading styles with an alignment of their own, by level and side.
+    heading_styles: HashMap<String, String>,
     media: Vec<Media>,
     media_by_name: HashMap<String, usize>,
     next_media: u32,
@@ -214,7 +217,11 @@ impl Exporter<'_> {
 
     fn write_heading(&mut self, h: &Heading, centered: bool) {
         let level = h.level.clamp(1, 6);
-        let style = heading_style(level, centered);
+        // `#כותרת1(יישור: …)` asks for a heading on another side of the page.
+        let style = match align_option(&h.options) {
+            Some(align) => self.heading_align_style(level, align),
+            None => heading_style(level, centered),
+        };
         self.out.push_str(&format!(
             "<text:h text:style-name=\"{style}\" text:outline-level=\"{level}\">"
         ));
@@ -313,6 +320,27 @@ impl Exporter<'_> {
             }
             None => self.write_inlines(&m.body),
         }
+    }
+
+    /// A paragraph style that is `Heading N` with `fo:text-align` on it, kept
+    /// in the content file's automatic styles because the level's own style
+    /// lives in `styles.xml`.
+    fn heading_align_style(&mut self, level: u32, align: &str) -> String {
+        let key = format!("{level}-{align}");
+        if let Some(name) = self.heading_styles.get(&key) {
+            return name.clone();
+        }
+        let side = match align {
+            "center" => "Center",
+            "right" => "Right",
+            _ => "Left",
+        };
+        let name = format!("HeadingAlign{level}{side}");
+        self.auto_styles.push(format!(
+            "<style:style style:name=\"{name}\" style:family=\"paragraph\" style:parent-style-name=\"Heading_20_{level}\"><style:paragraph-properties fo:text-align=\"{align}\"/></style:style>"
+        ));
+        self.heading_styles.insert(key, name.clone());
+        name
     }
 
     fn highlight_style(&mut self, hex: &str) -> String {
@@ -1479,6 +1507,8 @@ mod tests {
 
 #סמן(\"לבד\")
 
+#כותרת1(יישור: right)[מיושר]
+
 בְּרֵאשִׁית בָּרָא אֱלֹהִים
 ";
         let cfg = rtl_setup();
@@ -1506,5 +1536,12 @@ mod tests {
         for word in ["בְּרֵאשִׁית", "בָּרָא", "אֱלֹהִים"] {
             assert!(content.contains(word), "the pointed word {word} was lost");
         }
+
+        // A heading asked to sit on another side gets a paragraph style that
+        // inherits its level and sets the side.
+        assert!(content.contains("style:name=\"HeadingAlign1Right\""));
+        assert!(content.contains("fo:text-align=\"right\""));
+        assert!(content
+            .contains("<text:h text:style-name=\"HeadingAlign1Right\" text:outline-level=\"1\">"));
     }
 }

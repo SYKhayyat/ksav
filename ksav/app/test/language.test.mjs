@@ -21,6 +21,7 @@
 // than a handful of examples, because the defect was never in one command.
 
 import { check, ok } from "./harness.mjs";
+import { stubEdits, settledEdits } from "./fakeedits.mjs";
 import { facts } from "../tools/facts.mjs";
 import { hasKey, t } from "../.tmp-test/i18n.mjs";
 import { dirOf } from "../tools/paths.mjs";
@@ -210,12 +211,37 @@ check(
 
 // The path itself, not just the strings: `plan` short-circuits to `note` before
 // `insertionAt`, so this is the assertion that the short-circuit translates too.
+//
+// Which language a document is, and what a snippet becomes at a caret, are the
+// engine's `insertedit` answers now (#444). The node suite has no engine, so a
+// stub answers both from the text, and the pick is repeated until the shelf has
+// the answers the writer's redraw would see.
+const edits = stubEdits({
+  insertEdit: (text, op, args) => {
+    if (op === "doc-lang") {
+      const he = (text.match(/\p{Script=Hebrew}/gu) ?? []).length;
+      const en = (text.match(/[A-Za-z]/g) ?? []).length;
+      return { lang: he > en ? "he" : en > he ? "en" : (args.whenSilent ?? "he") };
+    }
+    if (op === "plan") return { result: { kind: "edit", text: args.snippet, cursor: 0 } };
+    return {};
+  },
+});
+const settledPick = async (...args) => {
+  let r;
+  for (let i = 0; i < 4; i++) {
+    r = applyPick(...args);
+    await settledEdits();
+  }
+  return r;
+};
+try {
 {
   const doc = "An English page, and a footnote goes here.\n";
   const at = doc.indexOf("here");
   const found = noteFor("#הערה[|]");
   ok("the footnote is still a note", !!found);
-  const r = applyPick(doc, at, found.pick, false, { marker: found.marker });
+  const r = await settledPick(doc, at, found.pick, false, { marker: found.marker });
   ok("a footnote in an English document is #fnote", r.text.includes("#fnote["));
   ok("and not #הערה", !r.text.includes("#הערה["));
 }
@@ -224,7 +250,7 @@ check(
 // are both source the writer has to read and edit.
 {
   const doc = "An English page, and an endnote goes here.\n";
-  const r = applyPick(doc, 10, { dest: "end", region: null }, false);
+  const r = await settledPick(doc, 10, { dest: "end", region: null }, false);
   check("the scaffolding it adds is English", leftover(r.text), null);
   ok("…and it is the destination's own line", r.text.includes('#channel("end", placement: "document")'));
   ok("…with the call that prints the block", r.text.includes('#show_region("end")'));
@@ -235,8 +261,11 @@ check(
 {
   const doc = "עמוד בעברית, וכאן באה הערה.\n";
   const found = noteFor("#הערה[|]");
-  const r = applyPick(doc, 12, found.pick, false, { marker: found.marker });
+  const r = await settledPick(doc, 12, found.pick, false, { marker: found.marker });
   ok("a footnote in a Hebrew document is #הערה", r.text.includes("#הערה["));
+}
+} finally {
+  edits.restore();
 }
 
 // ------------------------------------------------- 4. scaffolding, asked in both

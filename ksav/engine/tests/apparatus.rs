@@ -732,3 +732,22 @@ fn streams_collected_to_the_back_print_side_by_side() {
         source.x
     );
 }
+
+// ── Tiers past the named family (#484) ───────────────────────────────────────
+
+#[test]
+fn notes_nest_past_the_seven_named_tiers() {
+    // There is no tier ceiling: a note inside seven notes is tier 8 and prints.
+    // The old cap clamped the writer at tier 7, so the next note became a
+    // sibling of its parent instead of a note on it.
+    let mut body = "בעומק".to_string();
+    for n in (1..=8).rev() {
+        body = format!("#הערה_בדרגה({n})[{body}]");
+    }
+    let runs = render(&format!("טקסט{body} סוף."));
+    let printed: Vec<&str> = runs.iter().map(|r| r.text.as_str()).collect();
+    assert!(
+        printed.iter().any(|t| t.contains("בעומק")),
+        "the tier-8 note never printed: {printed:?}"
+    );
+}

@@ -110,10 +110,22 @@ export async function run() {
     check("and nothing was looked up", asked, 0);
   }
   {
-    // Depth is bounded, so a chain long enough to be a mistake cannot run away.
+    // There is no depth cap (#484): every link of the chain is collected, so
+    // the engine gets the whole sefer. The `seen` set is what terminates a loop.
     const chain = {};
     for (let i = 0; i < 30; i++) chain[`p${i}`] = `#כלול("p${i + 1}")`;
     const got = await collectAsync('#כלול("p0")', from(chain));
-    notOk("a runaway chain is cut", got.length > 20);
+    check("a chain of thirty is followed whole", got.length, 30);
+    check("and in order", got[29].name, "p29");
+  }
+  {
+    // A diamond — two paths to the same chapter — sends it once, and the walk
+    // reaches the bottom of both arms.
+    const got = await collectAsync('#כלול("א")\n#כלול("ב")', from({
+      א: '#כלול("ג")',
+      ב: '#כלול("ג")',
+      ג: "עלה",
+    }));
+    check("a diamond sends each name once", got.map((p) => p.name), ["א", "ג", "ב"]);
   }
 }

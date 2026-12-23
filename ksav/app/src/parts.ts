@@ -47,9 +47,6 @@ export function referenced(body: string): string[] {
   return out;
 }
 
-/** How deep to follow the chain. Matches the engine's own cap. */
-const MAX_DEPTH = 8;
-
 /**
  * Every document this one needs, following inclusions through inclusions,
  * resolving each name as it is reached.
@@ -58,6 +55,12 @@ const MAX_DEPTH = 8;
  * cycle terminate here rather than in the engine: a loop is still *reported* by
  * the engine, which can see the whole picture, but this walk must not hang
  * before the request is even built.
+ *
+ * **There is no depth cap.** `seen` is what terminates the walk — a name is
+ * looked up once, so a loop ends here and a chain of any length is followed to
+ * its end (#484). A depth cap of 8 here used to drop a chapter three levels
+ * below it without saying anything; the engine nests without a cap too, and
+ * the only refusal about the graph is the engine's cycle diagnostic.
  *
  * The `lookup` is async, and that is the point. A synchronous `lookup` meant
  * the caller had to have every candidate body in hand before starting — and
@@ -74,8 +77,8 @@ const MAX_DEPTH = 8;
  * already the right shape for it.
  *
  * There was once a sync twin of this walk, and it was deleted: its only caller
- * was a test, and two copies of the visit/cycle/`MAX_DEPTH` logic could diverge
- * in exactly the way the test was supposed to catch. One walk, one cap.
+ * was a test, and two copies of the visit/cycle logic could diverge in exactly
+ * the way the test was supposed to catch. One walk.
  *
  * Serial rather than parallel, deliberately: the walk is depth-first and a
  * chapter's own inclusions are not known until it has been read, so there is
@@ -88,8 +91,7 @@ export async function collectAsync(
 ): Promise<Part[]> {
   const parts: Part[] = [];
   const seen = new Set<string>();
-  const walk = async (text: string, depth: number): Promise<void> => {
-    if (depth > MAX_DEPTH) return;
+  const walk = async (text: string): Promise<void> => {
     for (const name of referenced(text)) {
       if (seen.has(name)) continue;
       seen.add(name);
@@ -100,9 +102,9 @@ export async function collectAsync(
       // the thing that knows the name could not be resolved.
       if (found === null) continue;
       parts.push({ name, body: found });
-      await walk(found, depth + 1);
+      await walk(found);
     }
   };
-  await walk(body, 0);
+  await walk(body);
   return parts;
 }

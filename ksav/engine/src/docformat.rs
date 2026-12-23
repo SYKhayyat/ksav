@@ -445,9 +445,16 @@ fn arg_name_of(arg: &str) -> Option<&str> {
     }
 }
 
+/// A deferred note whose body refers back to itself, refused by name.
+///
+/// This is an export warning rather than a dropped feature: the note is left
+/// out of the exported file because following it would never end, and the
+/// writer is told which note it was (#484).
+pub const DEFERRED_CYCLE: &str = "deferred note cycle";
+
 /// A deferred note resolved into the inline one it stands for, so an export is
 /// the whole document rather than a marker with loose prose after it.
-fn resolve_deferred(text: &str) -> String {
+fn resolve_deferred(text: &str) -> (String, Vec<Warning>) {
     let facts = scan_bytes(text, false);
     let ns = nodes(text, &facts);
     let rules = Rules::app();
@@ -469,15 +476,17 @@ fn resolve_deferred(text: &str) -> String {
         .filter(|n| rules.refs.contains_key(&n.name))
         .collect();
     if refs.is_empty() && bodies.is_empty() {
-        return text.to_string();
+        return (text.to_string(), Vec::new());
     }
+    let mut warnings: Vec<Warning> = Vec::new();
     let mut edits: Vec<(usize, usize, String)> = Vec::new();
     for r in refs {
         let (_, name, rest) = ref_parts(text, &facts, r);
         let Some(body) = bodies.get(&name).copied() else {
             continue;
         };
-        let expanded = expand(body, &bodies, &rules, 1);
+        let mut stack = vec![name.clone()];
+        let expanded = expand(body, &bodies, &rules, &mut stack, &mut warnings);
         let kind = r
             .args
             .and_then(|(a, b)| {
@@ -528,7 +537,7 @@ fn resolve_deferred(text: &str) -> String {
         out.truncate(trimmed);
         out.push('\n');
     }
-    out
+    (out, warnings)
 }
 
 fn ref_parts(text: &str, facts: &Facts, n: &Node) -> (Vec<String>, String, String) {
@@ -558,10 +567,19 @@ fn ref_parts(text: &str, facts: &Facts, n: &Node) -> (Vec<String>, String, Strin
     (Vec::new(), name, rest.join(", "))
 }
 
-fn expand(body: &str, bodies: &HashMap<String, &str>, rules: &Rules, depth: usize) -> String {
-    if depth >= 8 {
-        return String::new();
-    }
+/// Substitute every deferred marker in `body` with the note it stands for.
+///
+/// **No depth cap** (#484): a deferred note inside a deferred note nests as
+/// deep as the writer nests it. What is refused is a **cycle** — a body that
+/// leads back to itself — named once in the export's warnings rather than
+/// silently cut at depth 8.
+fn expand(
+    body: &str,
+    bodies: &HashMap<String, &str>,
+    rules: &Rules,
+    stack: &mut Vec<String>,
+    warnings: &mut Vec<Warning>,
+) -> String {
     let facts = scan_bytes(body, false);
     let ns = nodes(body, &facts);
     let mut out = String::new();
@@ -580,7 +598,22 @@ fn expand(body: &str, bodies: &HashMap<String, &str>, rules: &Rules, depth: usiz
             .cloned()
             .unwrap_or_else(|| "הערה".to_string());
         out.push_str(&body[cursor..r.from]);
-        let expanded = expand(b, bodies, rules, depth + 1);
+        if stack.iter().any(|n| n == &name) {
+            if !warnings
+                .iter()
+                .any(|w| w.feature == DEFERRED_CYCLE && w.detail == name)
+            {
+                warnings.push(Warning {
+                    feature: DEFERRED_CYCLE.to_string(),
+                    detail: name.clone(),
+                });
+            }
+            cursor = r.to;
+            continue;
+        }
+        stack.push(name.clone());
+        let expanded = expand(b, bodies, rules, stack, warnings);
+        stack.pop();
         if rest.is_empty() {
             out.push_str(&format!("#{kind}[{expanded}]"));
         } else {
@@ -1087,7 +1120,7 @@ fn tidy(text: &str) -> String {
 }
 
 fn render(source: &str, dialect: Dialect) -> (String, Vec<Warning>) {
-    let src = resolve_deferred(source);
+    let (src, deferred_warnings) = resolve_deferred(source);
     let facts = scan_bytes(&src, false);
     let ns = nodes(&src, &facts);
     let by_start: HashMap<usize, usize> = ns.iter().enumerate().map(|(i, n)| (n.from, i)).collect();
@@ -1100,7 +1133,7 @@ fn render(source: &str, dialect: Dialect) -> (String, Vec<Warning>) {
         dialect,
         notes_in_doc: rules.body,
         collected: Vec::new(),
-        warnings: Vec::new(),
+        warnings: deferred_warnings,
     };
     let mut text = walk.walk(0, src.len(), None, false);
     if !walk.collected.is_empty() {
@@ -2272,6 +2305,49 @@ mod tests {
         assert!(out.contains("[^1]"), "{out}");
         assert!(out.contains("[^1]: הערה שלי"), "{out}");
         assert!(!out.contains("גוף_הערה"), "{out}");
+    }
+
+    /// Deferred notes nest without a cap (#484). Twelve deep — past the old
+    /// silent cut at 8 — and the innermost word is in the exported file.
+    #[test]
+    fn deferred_notes_export_twelve_deep() {
+        let mut text = String::from("לפני #הערה_בשם(\"1\") ואחרי\n\n");
+        for i in 1..=12 {
+            let inner = if i == 12 {
+                "עומק".to_string()
+            } else {
+                format!("פנים#הערה_בשם(\"{}\")", i + 1)
+            };
+            text.push_str(&format!("#גוף_הערה(\"{i}\")[{inner}]\n"));
+        }
+        let answer = convert("ksav", "markdown", &text);
+        let out = answer["text"].as_str().unwrap();
+        assert!(out.contains("עומק"), "{out}");
+        assert!(
+            !out.contains("גוף_הערה") && !out.contains("בשם"),
+            "a deferred marker survived the export: {out}"
+        );
+        let warnings = answer["warnings"].as_array().unwrap();
+        assert!(!warnings.iter().any(|w| w["feature"] == DEFERRED_CYCLE), "{warnings:?}");
+    }
+
+    /// A deferred body that refers back to itself is refused by name: the
+    /// export says which note was dropped rather than cutting it silently at a
+    /// depth nobody can see (#484).
+    #[test]
+    fn a_deferred_note_cycle_is_reported_by_name() {
+        let text = "לפני #הערה_בשם(\"א\") ואחרי\n\n#גוף_הערה(\"א\")[עצמי#הערה_בשם(\"א\")]";
+        let answer = convert("ksav", "markdown", text);
+        let out = answer["text"].as_str().unwrap();
+        assert!(out.contains("לפני"), "{out}");
+        assert!(out.contains("ואחרי"), "{out}");
+        let warnings = answer["warnings"].as_array().unwrap();
+        assert!(
+            warnings
+                .iter()
+                .any(|w| w["feature"] == DEFERRED_CYCLE && w["detail"] == "א"),
+            "the cycle was not named: {warnings:?}"
+        );
     }
 
     /// A block that cites `[fn:10]` does not cite `[fn:1]`, so it stays part of

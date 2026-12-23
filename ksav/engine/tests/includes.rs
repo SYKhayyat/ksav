@@ -604,31 +604,73 @@ fn an_ordinary_document_says_nothing() {
     assert_eq!(out.text.lines().count(), 80);
 }
 
-/// **One mistake, one sentence** — found by the budget work, and pre-existing.
+/// **Nesting is unlimited; a diamond is a shape, not a mistake.**
 ///
-/// A depth-9 chain of diamonds hit `MAX_DEPTH` along 2^8 distinct paths and
-/// produced about **three hundred identical** "includes nested too deeply"
-/// messages. A writer scrolling a list that says the same thing three hundred
-/// times learns nothing and scrolls past the one that mattered.
+/// The old depth cap of 8 refused this fixture along 2^8 distinct paths and
+/// said "includes nested too deeply" about three hundred times. #484 removed
+/// the cap: a chain or a diamond of any depth expands, bounded only by the
+/// line/byte budget (`Limits`), and says nothing while it is under it.
 #[test]
-fn a_refusal_named_once_is_reported_once_however_many_paths_reach_it() {
+fn a_deep_diamond_expands_whole_and_says_nothing() {
     let (main, parts) = diamond(9, 10);
     let out = ksav_engine::include::expand(&main, &parts, ksav_engine::include::Limits::default());
-    assert!(
-        out.text.lines().count() >= 256,
-        "the deep fixture did not expand at all: {}",
-        out.text.lines().count()
+    assert_eq!(
+        out.text.lines().count(),
+        512 * 10,
+        "a 9-deep diamond is 2^9 copies of its ten-line leaf"
     );
-    let deep: Vec<&String> = out
+    assert!(
+        out.problems.is_empty(),
+        "nesting is not an error and there is nothing to warn about here: {:?}",
+        out.problems
+    );
+}
+
+/// A chain deeper than the old cap of 8 expands whole, and a cycle is the only
+/// thing in the graph itself that is refused.
+#[test]
+fn a_chain_of_twenty_parts_expands_whole() {
+    let mut parts: HashMap<String, String> = HashMap::new();
+    for i in 0..20 {
+        parts.insert(format!("p{i}"), format!("שורה {i}\n#כלול(\"p{}\")", i + 1));
+    }
+    let out = ksav_engine::include::expand(
+        "#כלול(\"p0\")",
+        &parts,
+        ksav_engine::include::Limits::default(),
+    );
+    assert!(out.problems.is_empty(), "{:?}", out.problems);
+    for i in 0..20 {
+        assert!(
+            out.text.contains(&format!("שורה {i}")),
+            "line {i} was dropped: {:?}",
+            out.problems
+        );
+    }
+}
+
+/// **One mistake, one sentence.** The cycle refusal is deduplicated however
+/// many paths reach the same loop, and the budget stop is reported once.
+#[test]
+fn a_cycle_named_once_is_reported_once_however_many_paths_reach_it() {
+    let mut parts: HashMap<String, String> = HashMap::new();
+    parts.insert("א".into(), "#כלול(\"ב\")\n#כלול(\"ב\")".into());
+    parts.insert("ב".into(), "#כלול(\"א\")".into());
+    let out = ksav_engine::include::expand(
+        "#כלול(\"א\")",
+        &parts,
+        ksav_engine::include::Limits::default(),
+    );
+    let cycles: Vec<&String> = out
         .problems
         .iter()
-        .filter(|p| p.contains("nested deeper"))
+        .filter(|p| p.contains("Circular include") || p.contains("מעגלית"))
         .collect();
     assert_eq!(
-        deep.len(),
+        cycles.len(),
         1,
-        "one depth refusal was reported {} times: {:?}",
-        deep.len(),
+        "one cycle was reported {} times: {:?}",
+        cycles.len(),
         out.problems
     );
 }

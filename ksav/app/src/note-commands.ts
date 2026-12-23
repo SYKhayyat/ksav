@@ -153,7 +153,7 @@ export const DEFAULT_NOTE_KIND = { he: "הערה", en: "fnote" } as const;
  * aliases them — but a writer who chose an English document and then found
  * Hebrew appearing in it from a toolbar button is watching the editor overrule
  * them, which is the complaint commit abc3dc0 answered for the table and styles
- * panels. `tier` is clamped to the family's depth by the caller.
+ * panels.
  *
  * **Tier 1 is `#הערה`,** not `#הערה_א`, and that is the fix for the thing that
  * made this whole mechanism feel wrong to use. `ksav.typ` defines
@@ -163,9 +163,29 @@ export const DEFAULT_NOTE_KIND = { he: "הערה", en: "fnote" } as const;
  * document, and a second entry for it in the Insert menu, which together say the
  * opposite: that a note has to be converted to tier א before anything can hang
  * off it. Nothing has required that since the engine adopted the plain note.
+ *
+ * **Past the named tiers (א–ז) there is no cap** (#484): a note on a note on a
+ * note nests as deep as the writer nests it, and the explicit-tier command
+ * `#הערה_בדרגה(8)` / `#tier(8)` takes the number. The returned name is the
+ * command only; [tieredNoteSnippet] writes the call with its tier argument
+ * when the tier is past the named family (`TIERS`).
  */
 export function tierCommand(tier: number, lang: "he" | "en" = "he"): string {
-  const i = Math.min(Math.max(tier, 1), TIERS.length) - 1;
-  if (i === 0) return DEFAULT_NOTE_KIND[lang];
-  return lang === "en" ? `tier${i + 1}` : `הערה_${TIERS[i]}`;
+  const t = Math.max(Math.trunc(tier) || 1, 1);
+  if (t > TIERS.length) return lang === "en" ? "tier" : "הערה_בדרגה";
+  if (t === 1) return DEFAULT_NOTE_KIND[lang];
+  return lang === "en" ? `tier${t}` : `הערה_${TIERS[t - 1]}`;
+}
+
+/**
+ * A complete tiered-note snippet at the caret, for a tier and a language.
+ *
+ * Tiers 1..7 are the named aliases (`#הערה_ב`, `#tier2`); a deeper tier is the
+ * explicit command with its number (`#הערה_בדרגה(8)`, `#tier(8)`), which the
+ * prelude has always taken. There is no clamp and no ceiling (#484).
+ */
+export function tieredNoteSnippet(tier: number, lang: "he" | "en" = "he"): string {
+  const t = Math.max(Math.trunc(tier) || 1, 1);
+  const cmd = tierCommand(t, lang);
+  return t > TIERS.length ? `#${cmd}(${t})[|]` : `#${cmd}[|]`;
 }

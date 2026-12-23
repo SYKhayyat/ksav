@@ -4730,25 +4730,42 @@
   let a = _ch_rec(t, name).at("אזור", default: none)
   if a == none { name } else { _as_string(a).trim() }
 }
-// The guard is not decoration: `#ערוץ("א", מקור: "ב")` and `#ערוץ("ב", מקור: "א")`
-// is a cycle a writer can type, and a chain walk without a bound hangs the
-// compile rather than printing a document with one odd-looking note in it.
-#let _ch_walk_max = 16
+// **There is no depth cap.** A channel's source chain nests as deep as the
+// writer declares it (#484); the old `_ch_walk_max = 16` stopped walking at
+// sixteen and answered a depth that was silently wrong, which put a note in the
+// wrong tier with nothing said.
+//
+// **A cycle is refused, and named.** `#ערוץ("א", מקור: "ב")` and
+// `#ערוץ("ב", מקור: "א")` is a document a writer can type, and walking it
+// without a bound would hang the compile. `_ch_chain` returns the chain from
+// `name` to its root and panics on a repeat, so the writer sees which channel
+// closes the loop instead of getting a document that fails to compile or a
+// note printed in a tier the declaration does not describe.
+#let _ch_chain(t, name) = {
+  let seen = ()
+  let at = name
+  let s = none
+  let more = true
+  while more {
+    if seen.contains(at) {
+      panic(
+        "ערוץ: מעגל במקורות — \"" + at + "\" חוזר לעצמו · \
+         channel: a cycle in the source chain — \"" + at + "\" leads back to itself",
+      )
+    }
+    seen.push(at)
+    s = _ch_source(t, at)
+    if s == none or s == at {
+      more = false
+    } else {
+      at = s
+    }
+  }
+  seen
+}
 // How deep in the source chain — 1 for a channel on the body text. This is the
 // tier the native apparatus indents by.
-#let _ch_depth(t, name) = {
-  let d = 1
-  let at = name
-  let guard = 0
-  while guard < _ch_walk_max {
-    let s = _ch_source(t, at)
-    if s == none or s == at { break }
-    d += 1
-    at = s
-    guard += 1
-  }
-  d
-}
+#let _ch_depth(t, name) = _ch_chain(t, name).len()
 // Is this channel part of Typst's own balanced page-bottom series?
 //
 // Exactly when its source chain reaches the default channel with every link
@@ -4757,20 +4774,15 @@
 // it becomes a region at the foot instead, which is fixed geometry rather than
 // balanced, and needs the reserve the Rust side takes off the bottom margin.
 #let _ch_is_native(t, name) = {
-  let at = name
-  let guard = 0
-  while guard < _ch_walk_max {
+  let chain = _ch_chain(t, name)
+  for at in chain {
     if _ch_place(t, at) != "רגל" { return false }
     let r = _ch_rec(t, at)
     if r.at("אזור", default: none) != none or _rg_height_of(r) != none {
       return false
     }
-    let s = _ch_source(t, at)
-    if s == none or s == at { return at == _ch_default }
-    at = s
-    guard += 1
   }
-  false
+  chain.last() == _ch_default
 }
 // Where a channel's notes are collected: "מקורי" (Typst's own), "רגל" (a region
 // at the page foot) or "אסוף" (a region rendered at a #הצג_אזור call).

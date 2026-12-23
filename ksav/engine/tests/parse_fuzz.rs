@@ -405,6 +405,10 @@ fn population(docs: &[Doc], count: usize) -> Vec<(usize, String, String, String)
 #[test]
 fn a_near_miss_mutation_of_the_corpus_is_a_verdict_from_the_parser() {
     let docs = corpus();
+    assert!(
+        std::env::var_os("CI").is_none(),
+        "KSAV_FUZZ is honoured only where somebody chose it, not in CI"
+    );
     let count = std::env::var("KSAV_FUZZ")
         .ok()
         .and_then(|v| v.parse::<usize>().ok())
@@ -478,6 +482,10 @@ fn a_mutated_small_document_is_a_refusal_naming_a_line_or_a_page_without_syntax(
         small.len() >= 5,
         "only {} small corpus documents — the compile sample would measure almost nothing",
         small.len()
+    );
+    assert!(
+        std::env::var_os("CI").is_none(),
+        "KSAV_FUZZ_COMPILE is honoured only where somebody chose it, not in CI"
     );
     let count = std::env::var("KSAV_FUZZ_COMPILE")
         .ok()

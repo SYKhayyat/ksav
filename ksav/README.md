@@ -557,7 +557,7 @@ the reasoning, not the reference, and this file is long enough.
 - **Word-like toolbar**, **command palette** (Ctrl+K, searches all 168<!--=offered--> commands
   in Hebrew or English), **templates** menu, **export** menu (PDF / **Word** /
   ODT / EPUB / HTML / Markdown / text / Typst / print).
-- **Bracket healing** (`app/src/brackets.ts`) — Typst can only report an unclosed
+- **Bracket healing** (`app/src/bracket-lint.ts`) — Typst can only report an unclosed
   `[` once it reaches end of file, thousands of characters from the mistake, and
   the preview goes blank. Instead: a live lint marks the opener that never closes
   and names its command, a one-click fix inserts the closer where it belongs, and
@@ -841,7 +841,7 @@ node tools/gate.mjs engine                  # or one part of it
 cd app && npm test -- panels spans          # the inner loop: those files, by substring
 ```
 
-The gate runs 77<!--=gateChecks--> checks. A name selects them on either of two axes — the
+The gate runs 78<!--=gateChecks--> checks. A name selects them on either of two axes — the
 **kind** of check, which is what CI splits jobs on, or the **tree** the check is
 about:
 

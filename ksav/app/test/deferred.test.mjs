@@ -17,7 +17,7 @@ import {
   resolveDeferred,
   sortBodies,
 } from "../.tmp-test/deferred.mjs";
-import { applyPick, noteAt, notesIn, retargetNote } from "../.tmp-test/notes.mjs";
+import { applyPick, noteAt, notesIn, preparePick, retargetNote } from "../.tmp-test/notes.mjs";
 import { deferred as deferredRow, install } from "./noterows.mjs";
 import { BODY_HOMES, defersBody, COMPANION, includes, includeLine } from "../.tmp-test/deferred.mjs";
 import { DESTINATIONS, destinationArg } from "../.tmp-test/channels.mjs";
@@ -660,6 +660,35 @@ const filed = (text) => scan(text).defs.map((d) => d.name);
 {
   const doc = "#כותרת1[פרק א]\n\nראש הפרק כאן.\n\n#כותרת1[פרק ב]\n\nהמשך כאן.\n";
   const at = doc.indexOf("ראש") + 2;
+  // The heading rows are the engine's `headingedit headings` answer (#444) —
+  // install the level-1 headings the text has, so the section home can find
+  // the section the marker is in. Derived from the text asked about, because
+  // the shelf is keyed by it and `applyPick` asks over the text with the
+  // marker already in it.
+  const rowsOf = (text) => {
+    const rows = [];
+    for (const m of text.matchAll(/#כותרת1\[([^\]]*)\]/gu)) {
+      const from = m.index;
+      const bodyFrom = from + "#כותרת1[".length;
+      rows.push({
+        from,
+        to: bodyFrom + m[1].length + 1,
+        bodyFrom,
+        bodyTo: bodyFrom + m[1].length,
+        level: 1,
+        levelFixed: false,
+        name: "כותרת1",
+        lang: "he",
+        nameTo: from + "#כותרת1".length,
+        argsFrom: null,
+        argsTo: null,
+      });
+    }
+    return rows;
+  };
+  // The engine's answer is about the text with the marker already in it, the
+  // way `applyNotePick` asks it before handing it to the synchronous filing.
+  const prepared = preparePick(doc, at, { dest: "foot", region: null }, true);
 
   // Inline: no marker, no body, the prose is in the sentence.
   const inline = applyPick(doc, at, { dest: "foot", region: null }, false);
@@ -679,7 +708,18 @@ const filed = (text) => scan(text).defs.map((d) => d.name);
 
   // The end of its section: the prose stays with the chapter it belongs to, so a
   // hundred-page sefer does not end in a thousand-line block.
-  const section = applyPick(doc, at, { dest: "foot", region: null }, true, {}, "he", false, null, "section");
+  const section = applyPick(
+    doc,
+    at,
+    { dest: "foot", region: null },
+    true,
+    {},
+    "he",
+    false,
+    null,
+    "section",
+    rowsOf(prepared.text),
+  );
   const inSection = section.text.indexOf("#גוף_הערה");
   ok("home/section: a body is filed", inSection > 0);
   ok(

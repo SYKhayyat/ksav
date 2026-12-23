@@ -35,7 +35,7 @@ const REGION_COMMAND = "אזור";
 /** The command that prints a collected region. */
 const SHOW_REGION_COMMAND = "הצג_אזור";
 /** The command that writes a note. */
-export const NOTE_COMMAND = "הערה";
+const NOTE_COMMAND = "הערה";
 
 /**
  * The channel `#הערה[…]` writes into when nothing says otherwise.

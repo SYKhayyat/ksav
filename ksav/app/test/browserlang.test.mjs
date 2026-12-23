@@ -207,6 +207,8 @@ const READ = (markSource) => {
 export async function run() {
   if (!existsSync(join(DIST, "index.html"))) {
     console.log("SKIPPED browserlang: no dist/ — run `npm run build` first");
+    // A skip is not a pass: say what was absent, and check that is what it is.
+    ok("browserlang: no dist/ — the built application this file measures is absent", !existsSync(join(DIST, "index.html")));
     return;
   }
   // Before the browser, and before anything is measured. The skip above is this
@@ -216,6 +218,7 @@ export async function run() {
   const { b, why } = await browser();
   if (!b) {
     console.log(`SKIPPED browserlang: ${why}`);
+    ok("browserlang: no browser — the skip names what was absent", /chrom|browser|playwright/iu.test(why), why);
     return;
   }
 

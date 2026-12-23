@@ -266,6 +266,10 @@ fn install() -> Option<tex::Install> {
 fn a_parallel_document_builds_with_context() {
     let Some(install) = tex::detect().filter(|i| tex::context_binary(i).is_some()) else {
         assert!(
+            std::env::var_os("CI").is_none(),
+            "KSAV_REQUIRE_TEX is honoured only where somebody chose it, not in CI"
+        );
+        assert!(
             std::env::var_os("KSAV_REQUIRE_TEX").is_none(),
             "KSAV_REQUIRE_TEX is set and there is no ConTeXt beside lualatex"
         );
@@ -674,6 +678,10 @@ fn build_latex(test: &str, source: &str) {
 fn a_parallel_document_with_niqqud_builds_with_context() {
     let Some(install) = tex::detect().filter(|i| tex::context_binary(i).is_some()) else {
         assert!(
+            std::env::var_os("CI").is_none(),
+            "KSAV_REQUIRE_TEX is honoured only where somebody chose it, not in CI"
+        );
+        assert!(
             std::env::var_os("KSAV_REQUIRE_TEX").is_none(),
             "KSAV_REQUIRE_TEX is set and there is no ConTeXt beside lualatex"
         );
@@ -722,6 +730,10 @@ fn a_long_parallel_chunk_with_notes_builds_with_context() {
         assert!(tex.contains(want), "{want} missing from the ConTeXt source");
     }
     let Some(install) = tex::detect().filter(|i| tex::context_binary(i).is_some()) else {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "KSAV_REQUIRE_TEX is honoured only where somebody chose it, not in CI"
+        );
         assert!(
             std::env::var_os("KSAV_REQUIRE_TEX").is_none(),
             "KSAV_REQUIRE_TEX is set and there is no ConTeXt beside lualatex"

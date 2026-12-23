@@ -139,8 +139,12 @@ function silentCatches() {
  * 53 since #309: the boot sync leaves a record alone when its file is out of reach.
  * 54 since #442: `docs.inferredDir` keeps the Hebrew-first default when the
  * `direction` service cannot be asked — a file opens whichever way the ask went.
+ * 55 since 746e83e1: the library's staleness check keeps the cached index when
+ * the store's keys cannot be listed, because the index in hand is the best answer.
+ * 56 since 0f53a2c7 (#442): `tagselect`'s ask answers "no tag" when the engine's
+ * `tags` service cannot be asked — the selection keys have nothing to act on.
  */
-const TOTAL = 54;
+const TOTAL = 56;
 
 export async function run() {
   const silent = silentCatches();

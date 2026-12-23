@@ -15,6 +15,7 @@ import { check, ok, notOk } from "./harness.mjs";
 import { setLang, t, tf } from "../.tmp-test/i18n.mjs";
 import * as runtime from "../.tmp-test/runtime.mjs";
 import { fakeView } from "./harness.mjs";
+import { stubEdits, settledEdits } from "./fakeedits.mjs";
 import { wireInsert } from "../.tmp-test/insertion.mjs";
 import { applyPick } from "../.tmp-test/notes.mjs";
 import { troubleSaid } from "../.tmp-test/diagnostics.mjs";
@@ -367,15 +368,27 @@ export async function run() {
       ok(`the preview shows the words (${amount})`, shown.includes("תנא קמא אמר"), shown);
 
       chooseAmount(dom, amount);
-      insertButton(dom).click();
-      // Trimmed because a note marker goes through the notes layout, which
-      // does not keep the trailing newline the engine added.
-      check(
-        `pressing Insert puts in the amount chosen (${amount})`,
-        runtime.view.state.doc.toString().trim(),
-        ANSWER.forms[amount].trim(),
-      );
-      check(`…and says where it came from (${amount})`, dom.status.textContent, t("smartNavInserted"));
+      // The insertion path asks the engine's `insertedit plan` (#444) — a
+      // plain edit here, so what lands is the markup the box chose.
+      const edits = stubEdits({
+        insertEdit: (_text, op, args) =>
+          op === "plan"
+            ? { result: { kind: "edit", text: args.snippet, cursor: args.snippet.length } }
+            : {},
+      });
+      try {
+        insertButton(dom).click();
+        await settledEdits();
+        // Trimmed because the answer's markup carries the engine's trailing newline.
+        check(
+          `pressing Insert puts in the amount chosen (${amount})`,
+          runtime.view.state.doc.toString().trim(),
+          ANSWER.forms[amount].trim(),
+        );
+        check(`…and says where it came from (${amount})`, dom.status.textContent, t("smartNavInserted"));
+      } finally {
+        edits.restore();
+      }
     }
 
     // ------------------------------------------- a daf with no masechet asks

@@ -107,7 +107,7 @@ export async function run() {
     const second = L.indexOf("שני");
     const edit = { text: L.replace("פריט[שני],", "פריט[שני],\n  פריט[],"), caret: L.indexOf("פריט[שני]") + 12 };
     const stub = stubEdits({
-      structure: (text, pos, op) => structureFor(text, pos),
+      structure: (text, _op, args) => structureFor(text, args.pos),
       listEdit: (text, op, args) => {
         if (op === "at") {
           const i = itemIndexAt(at, args.pos);
@@ -130,20 +130,38 @@ export async function run() {
       },
     });
     try {
+      // `structureAt` and `whereAmI` read the shelf (`edits.remembered`) — the
+      // first read asks the engine and lands conservatively, so let the ask
+      // settle before the assertions read the answer (#444).
+      structureAt(L, second);
+      await settledEdits();
       check("the caret inside the list is in that list", structureAt(L, second), "list");
       const w = whereAmI(L, second);
       check("the list position is reported", w.row, 2);
       check("out of how many", w.rows, 3);
-      check("the engine was asked for the list at the caret", stub.to("listEdit")[0]?.op, "at");
 
-      const here = availableAt(L, second);
+      // The operations' answers are shelf reads too (`listedit can` + op under
+      // one key): ask once, let the answers land, then read them.
+      const warmed = async (pos) => {
+        // First the structure answer lands, then the list answer that lets the
+        // operations ask, then their two questions.
+        availableAt(L, pos);
+        await settledEdits();
+        availableAt(L, pos);
+        await settledEdits();
+        availableAt(L, pos);
+        await settledEdits();
+        return availableAt(L, pos);
+      };
+      const here = await warmed(second);
       ok("a list offers its operations", here.length >= 8);
       ok("all of them are list operations", here.every((x) => x.action.structure === "list"));
+      check("the engine was asked for the list at the caret", stub.to("listEdit")[0]?.op, "at");
       const byId = Object.fromEntries(here.map((x) => [x.action.id, x.enabled]));
 
       const first = L.indexOf("ראשון");
       const onFirst = Object.fromEntries(
-        availableAt(L, first).map((x) => [x.action.id, x.enabled]),
+        (await warmed(first)).map((x) => [x.action.id, x.enabled]),
       );
       notOk("the first item cannot indent", onFirst["list.indent"]);
       notOk("the first item cannot move up", onFirst["list.moveUp"]);
@@ -153,7 +171,7 @@ export async function run() {
 
       const third = L.indexOf("שלישי");
       const onThird = Object.fromEntries(
-        availableAt(L, third).map((x) => [x.action.id, x.enabled]),
+        (await warmed(third)).map((x) => [x.action.id, x.enabled]),
       );
       notOk("the last item cannot move down", onThird["list.moveDown"]);
       ok("the last item can move up", onThird["list.moveUp"]);
@@ -162,7 +180,7 @@ export async function run() {
       ok("an enabled control's operation returns the engine's edit", add.run(L, second) !== null);
       check("…which is the edit the engine answered", add.run(L, second), edit);
       ok("…and the control is live where the answer said so", isEnabled(add, L, second));
-      notOk("…and grey where the engine said no", byId["list.indent"]);
+      notOk("…and grey where the engine said no", byId["list.bullets"]);
       check("an operation the engine declined returns nothing", actionById("list.splitItem").run(L, second), null);
       // The registry's own operation names, as the engine spells them.
       ok(
@@ -217,9 +235,14 @@ export async function run() {
     });
     try {
       const action = actionById("note.paraInNote");
+      // The operation's answer is a shelf read: ask at both positions once and
+      // let the engine's answers land before asserting them.
+      action.run(inline, mid);
+      action.run(inline, inline.indexOf("הפסק"));
+      await settledEdits();
       ok("a break works in an inline note body", action.run(inline, mid) !== null);
       check("the break the engine answered is the edit the registry returns", action.run(inline, mid), broken);
-      check("…and the engine was asked at the caret", stub.to("noteFlow").at(-1)?.args.pos, mid);
+      check("…and the engine was asked at the caret", stub.to("noteFlow").at(-1)?.args.pos, inline.indexOf("הפסק"));
       ok("…and the control is live where the answer said so", isEnabled(action, inline, mid));
       notOk("…and grey elsewhere", isEnabled(action, inline, inline.indexOf("הפסק")));
       check("outside a note body the operation declines", action.run(inline, inline.indexOf("הפסק")), null);
@@ -296,7 +319,8 @@ export async function run() {
     const pos = L.indexOf("שני");
     const at = listAtAnswer(L);
     const stub = stubEdits({
-      structure: (text, pos) => (text === before ? structureFor(text, pos) : { structure: null, where: null }),
+      structure: (text, _op, args) =>
+        text === before ? structureFor(text, args.pos) : { structure: null, where: null },
       listEdit: (text, op, args) => {
         if (op !== "at") return { enabled: false };
         if (text !== before) return { list: null, item: null };
@@ -312,6 +336,10 @@ export async function run() {
       check("in the list", structureAt(before, pos), "list");
       const after = "סתם טקסט בלי מבנה, באותו האורך בדיוק כאן.\n";
       check("the context is rebuilt for a different document", structureAt(after, pos), null);
+      await settledEdits();
+      check("…and the other document's answer is not the first one's", structureAt(after, pos), null);
+      structureAt(before, pos);
+      await settledEdits();
       check("and the same document at the same place is the same question", structureAt(before, pos), "list");
     } finally {
       stub.restore();

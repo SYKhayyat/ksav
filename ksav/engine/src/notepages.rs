@@ -119,15 +119,10 @@ pub(crate) fn misplaced_notes(
         }
         // The marker belongs to the last note call that started before its
         // paired prose, provided that call finished before the prose too.
-        let mut candidate = None;
-        for &(from, idx) in by_call.iter().rev() {
-            if from < m.at {
-                if rows[idx].to <= m.at {
-                    candidate = Some(idx);
-                }
-                break;
-            }
-        }
+        // Bisected: walking the calls backwards from the end was one visit per
+        // note in the sefer per marker — the square of the note count on every
+        // compile.
+        let candidate = last_call_before(&by_call, m.at).filter(|&idx| rows[idx].to <= m.at);
         if let Some(idx) = candidate {
             inline_page[idx].get_or_insert(*page);
         }
@@ -174,6 +169,33 @@ pub(crate) fn misplaced_notes(
         });
     }
     out
+}
+
+#[cfg(test)]
+thread_local! {
+    static PAIR_STEPS: std::cell::Cell<usize> = std::cell::Cell::new(0);
+}
+
+#[cfg(test)]
+fn count_pair_step() {
+    PAIR_STEPS.with(|c| c.set(c.get() + 1));
+}
+
+/// The row of the last note call that starts before `at`, by bisection.
+fn last_call_before(by_call: &[(usize, usize)], at: usize) -> Option<usize> {
+    let mut lo = 0usize;
+    let mut hi = by_call.len();
+    while lo < hi {
+        #[cfg(test)]
+        count_pair_step();
+        let mid = lo + (hi - lo) / 2;
+        if by_call[mid].0 < at {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    lo.checked_sub(1).map(|i| by_call[i].1)
 }
 
 /// The innermost note body holding this byte, if any.
@@ -329,4 +351,28 @@ fn line_column(body: &str, at: usize) -> (usize, usize) {
     let start = upto.rfind('\n').map_or(0, |i| i + 1);
     let column = upto[start..].chars().count() + 1;
     (line, column)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    #[test]
+    fn pairing_a_marker_with_its_call_costs_a_bisection() {
+        // 8,192 calls; the old reverse walk read nearly all of them for a
+        // marker near the end of the sefer, 8,192 steps for each such marker.
+        let by_call: Vec<(usize, usize)> = (0..8_192).map(|i| (i * 100, i)).collect();
+        PAIR_STEPS.with(|c| c.set(0));
+        for at in [0usize, 1, 99, 100, 5_050, 819_250] {
+            let got = last_call_before(&by_call, at);
+            let want = by_call.iter().rev().find(|&&(from, _)| from < at).map(|&(_, i)| i);
+            assert_eq!(got, want, "at {at}");
+        }
+        let steps = PAIR_STEPS.with(Cell::get);
+        assert!(
+            steps <= 6 * 2 * 13,
+            "{steps} steps for six lookups in 8,192 calls"
+        );
+    }
 }

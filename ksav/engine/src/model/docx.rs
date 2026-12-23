@@ -2226,6 +2226,16 @@ mod tests {
         .expect("a UTF-8 part")
     }
 
+    /// Every `<w:t>` of a part joined into one string. Word splits a sentence
+    /// into runs at spaces and at script changes, so a phrase in the source is
+    /// the concatenation of the runs, not one element.
+    fn all_text(xml: &str) -> String {
+        xml.split("<w:t xml:space=\"preserve\">")
+            .skip(1)
+            .filter_map(|rest| rest.split("</w:t>").next())
+            .collect()
+    }
+
     /// Open the zip with a reader that checks every local header and CRC.
     fn unzip_for_test(bytes: &[u8]) -> HashMap<String, Vec<u8>> {
         fn u16_at(b: &[u8], at: usize) -> u16 {
@@ -2364,9 +2374,9 @@ mod tests {
         }
 
         let footnotes = text_of(&files, "word/footnotes.xml");
-        assert!(footnotes.contains("<w:footnote w:id=\"1\">"));
-        assert!(footnotes.contains("הערת שוליים"));
-        assert!(footnotes.contains("<w:footnoteRef/>"));
+        assert!(footnotes.contains("<w:footnote w:id=\"1\">"), "{footnotes}");
+        assert!(all_text(&footnotes).contains("הערת שוליים"), "{footnotes}");
+        assert!(footnotes.contains("<w:footnoteRef/>"), "{footnotes}");
 
         let styles = text_of(&files, "word/styles.xml");
         for needle in [
@@ -2422,12 +2432,16 @@ mod tests {
         let (exported, files) = package(body, &cfg, &Assets::default());
         let document = text_of(&files, "word/document.xml");
         let footnotes = text_of(&files, "word/footnotes.xml");
+        let footnotes_text = all_text(&footnotes);
 
         for needle in [r"\textbf{שלום}", "נשמר", "$x^2$"] {
             assert!(document.contains(needle), "kept text {needle} is missing");
         }
         for needle in ["הערת צד", "הערת אזור", "חיצונית", "פנימית"] {
-            assert!(footnotes.contains(needle), "kept note {needle} is missing");
+            assert!(
+                footnotes_text.contains(needle),
+                "kept note {needle} is missing: {footnotes}"
+            );
         }
         let features: Vec<&str> = exported
             .warnings

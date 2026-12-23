@@ -1143,7 +1143,7 @@ function installHooks() {
         if (isReviewOpen()) await renderReviewPanel(scanned);
         if (stale()) return;
         if (settings.outline) await renderOutline();
-        if (settings.notesPane) await renderNotesPane(scanned);
+        if (settings.notesPane) await renderNotesPane();
         if (stale()) return;
         if (settings.marksPane) await renderMarksPane();
         // The find drawer is a view of the document too — of two of them. The

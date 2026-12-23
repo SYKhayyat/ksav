@@ -7,8 +7,8 @@
 // the engine's rows as that version's index (`notes.installIndex`), so every
 // synchronous `notesIn` on it reads the engine's answer.
 //
-// What a reader asks for before the answer lands still gets `notesOf`'s walk;
-// what a miss should cost is the bench's question (spike/drafts/238-part2.md).
+// What a reader asks for before the answer lands gets the empty pending list
+// (`notes.ts::EMPTY`); there is no second walk in the view (#443).
 //
 // This file refuses to answer for: what a note is (`noteindex.rs`, by the rules
 // `noteindex.ts` writes) or how the request travels (`transports.ts`).
@@ -228,7 +228,8 @@ export function mirrorNotes(
       if (lost) return open(doc);
       const edits = u.transactions.flatMap((tr) => editsOf(tr.changes));
       // Until the engine answers, a keystroke in prose carries the index
-      // instead of making the next `notesIn` walk the text (`shiftIndex`).
+      // (`shiftIndex`), so the next `notesIn` still reads rows for the text on
+      // screen; an edit the shift refuses reads empty until the answer lands.
       carryIndex(docTextOf(was), edits, docTextOf(doc));
       const changes = u.transactions
         .map((tr) => tr.changes)

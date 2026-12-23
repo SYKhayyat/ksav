@@ -2,6 +2,7 @@ import { check, ok, notOk } from "./harness.mjs";
 import * as tables from "../.tmp-test/table.mjs";
 import * as lists from "../.tmp-test/lists.mjs";
 import * as actions from "../.tmp-test/notes.mjs";
+import { deferred as deferredRow, inline, install } from "./noterows.mjs";
 import { dirOf } from "../tools/paths.mjs";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
@@ -237,55 +238,78 @@ check("prose offers none", availableAt("טקסט", 2).length, 0);
 // note into two, or reported a body that no longer scans, would fly otherwise.
 
 {
-  const inline = `גוף הפסק.\n#הערה[גוף ההערה כאן,\nשורה שניה] המשך.\n`;
-  const mid = inline.indexOf("שניה");
+  const inlineDoc = `גוף הפסק.\n#הערה[גוף ההערה כאן,\nשורה שניה] המשך.\n`;
+  const mid = inlineDoc.indexOf("שניה");
   const note = (text) => actions.notesIn(text)[0];
 
-  const breaks = actionById("note.paraInNote").run(inline, mid);
+  // The engine's rows for each document the action is asked about, installed
+  // by text (`noterows.mjs`): `noteAt` inside the action reads them.
+  const INLINE_BODY = "גוף ההערה כאן,\nשורה שניה";
+  const DEFERRED_DEF = `#גוף_הערה("א")[גוף נדחה,\nשורה שניה]`;
+  const DEFERRED_BODY = "גוף נדחה,\nשורה שניה";
+  const deferredDoc = `גוף.\n#הערה_בשם("א")\n\nעוד גוף.\n${DEFERRED_DEF}\n`;
+  const noBody = `גוף.\n#הערה_בשם("א")\nעוד גוף.\n`;
+  const inList = `#רשימה(\n  פריט[חיצוני #הערה[בפנים],],\n  פריט[אחרון],\n)\n`;
+  const rows = (doc) =>
+    doc === inlineDoc
+      ? [inline(doc, "#הערה[", INLINE_BODY)]
+      : doc === deferredDoc
+        ? [deferredRow(doc, `#הערה_בשם("א")`, { name: "א", def: DEFERRED_DEF, body: DEFERRED_BODY })]
+        : doc === noBody
+          ? [deferredRow(doc, `#הערה_בשם("א")`, { name: "א" })]
+          : doc === inList
+            ? [inline(doc, "#הערה[", "בפנים")]
+            : [];
+  const ask = (doc, pos) => {
+    install(doc, rows(doc));
+    return actionById("note.paraInNote").run(doc, pos);
+  };
+
+  const breaks = ask(inlineDoc, mid);
   ok("a break works in an inline note body", breaks !== null);
   check(
     "the break lands at the caret, the caret after it",
     [breaks.text, breaks.caret],
-    [inline.slice(0, mid) + "\n\n" + inline.slice(mid), mid + 2],
+    [inlineDoc.slice(0, mid) + "\n\n" + inlineDoc.slice(mid), mid + 2],
   );
+  // The same note, its body grown by the break.
+  install(breaks.text, [inline(breaks.text, "#הערה[", INLINE_BODY.replace("כאן,\n", "כאן,\n\n"))]);
   check("exactly one note remains", actions.notesIn(breaks.text).length, 1);
-  const was = note(inline);
   const now = note(breaks.text);
+  install(inlineDoc, rows(inlineDoc));
+  const was = note(inlineDoc);
   check("the same body, grown by the break", [now.bodyFrom, now.bodyTo], [was.bodyFrom, was.bodyTo + 2]);
 
   // The deferred half: the body lives in the `#גוף_הערה` at the foot of the
   // file, and the break there must keep marker and body one note.
-  const deferred = `גוף.\n#הערה_בשם("א")\n\nעוד גוף.\n#גוף_הערה("א")[גוף נדחה,\nשורה שניה]\n`;
-  const defAt = deferred.indexOf("נדחה");
-  const defBreak = actionById("note.paraInNote").run(deferred, defAt);
+  const defAt = deferredDoc.indexOf("נדחה");
+  const defBreak = ask(deferredDoc, defAt);
   ok("a break works in a deferred note body", defBreak !== null);
   check("…and the deferred body grows around its caret", defBreak,
-    { text: deferred.slice(0, defAt) + "\n\n" + deferred.slice(defAt), caret: defAt + 2 });
+    { text: deferredDoc.slice(0, defAt) + "\n\n" + deferredDoc.slice(defAt), caret: defAt + 2 });
 
   // The edges: a caret at the body's first glyph breaks above everything, and
   // one at the last breaks below — the uniform rule, deliberately (see #123).
-  const atFirst = inline.indexOf("#הערה[") + "#הערה[".length;
-  const atLast = inline.indexOf("שניה") + "שניה".length;
+  const atFirst = inlineDoc.indexOf("#הערה[") + "#הערה[".length;
+  const atLast = inlineDoc.indexOf("שניה") + "שניה".length;
   check("carets at either end of the body still break",
-    [actionById("note.paraInNote").run(inline, atFirst) !== null,
-     actionById("note.paraInNote").run(inline, atLast) !== null],
+    [ask(inlineDoc, atFirst) !== null, ask(inlineDoc, atLast) !== null],
     [true, true]);
 
   // Outside a body it declines: in the prose, past the body, and in a document
   // whose note has no body anywhere.
   const declines = [];
-  const noBody = `גוף.\n#הערה_בשם("א")\nעוד גוף.\n`;
-  for (const [doc, pos] of [[inline, inline.indexOf("הפסק")],
-    [inline, inline.indexOf("המשך")],
-    [deferred, deferred.indexOf("עוד גוף")],
+  for (const [doc, pos] of [[inlineDoc, inlineDoc.indexOf("הפסק")],
+    [inlineDoc, inlineDoc.indexOf("המשך")],
+    [deferredDoc, deferredDoc.indexOf("עוד גוף")],
     [noBody, noBody.length - 1]]) {
-    if (actionById("note.paraInNote").run(doc, pos) !== null) declines.push(pos);
+    if (ask(doc, pos) !== null) declines.push(pos);
   }
   check("outside every note body the break declines", declines, []);
 
   // Mod-Enter is shared with `list.paraInItem`; inside the note body of a list
   // item only the note half may be live, or the shared key would act twice.
-  const inList = `#רשימה(\n  פריט[חיצוני #הערה[בפנים],],\n  פריט[אחרון],\n)\n`;
+  install(inList, rows(inList));
   const shared = ["note.paraInNote", "list.paraInItem"].filter(
     (id) => isEnabled(actionById(id), inList, inList.indexOf("בפנים")),
   );

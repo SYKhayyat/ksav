@@ -24,6 +24,7 @@ import {
   printingAnchor,
 } from "../.tmp-test/deferred.mjs";
 import { applyPick, noteAt, notesIn, retargetNote } from "../.tmp-test/notes.mjs";
+import { deferred as deferredRow, install } from "./noterows.mjs";
 import { BODY_HOMES, defersBody, COMPANION, includes, includeLine } from "../.tmp-test/deferred.mjs";
 import { DESTINATIONS, destinationArg } from "../.tmp-test/channels.mjs";
 
@@ -910,6 +911,11 @@ const filed = (text) => scan(text).defs.map((d) => d.name);
   const inline = "#רשימה(\n  פריט[ראשון],הערה[הגוף],\n  פריט[שני],\n)\n";
   const deferred =
     '#רשימה(\n  פריט[ראשון],הערה_בשם("1"),\n  פריט[שני],\n)\n\n#גוף_הערה("1")[הגוף]\n';
+  // The engine's row for the pair, installed by text (the marker is bare here:
+  // inside an argument list a `#` is a syntax error).
+  install(deferred, [
+    deferredRow(deferred, 'הערה_בשם("1")', { name: "1", def: '#גוף_הערה("1")[הגוף]', body: "הגוף" }),
+  ]);
 
   // Read: the marker is a marker even without its hash.
   const s = scan(deferred);

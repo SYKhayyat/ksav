@@ -31,6 +31,17 @@ import {
 } from "../.tmp-test/narrowing.mjs";
 import { wordsOf } from "../.tmp-test/words.mjs";
 import { stubWords } from "./fakewords.mjs";
+import { carried, inline, install } from "./noterows.mjs";
+import { notesIn } from "../.tmp-test/notes.mjs";
+
+/** One edit, with the rows it leaves installed for the text it leaves. */
+const edited = (state, change, rowsFor) => {
+  const before = state.doc.toString();
+  const rows = rowsFor([...notesIn(before)]);
+  install(before.slice(0, change.from) + change.insert + before.slice(change.to), rows);
+  return state.update({ changes: change }).state;
+};
+const noteRow = (doc, body) => ({ from: doc.indexOf(body) - "#הערה[".length, body });
 
 const DOC = [
   "פתיחה לפני כל סימן.",
@@ -205,6 +216,8 @@ export async function run() {
 // rather than guess or throw.
 {
   const NOTES = "פתיחה #הערה(מזהה: \"n1\")[גוף ההערה] אמצע #הערה[אחרת] סוף.\nשורה שנייה.";
+  const notesRows = () => [inline(NOTES, "#הערה(", "גוף ההערה"), inline(NOTES, "#הערה[", "אחרת")];
+  install(NOTES, notesRows());
   const body = NOTES.indexOf("גוף ההערה");
   // The title is the engine's words of the note (#373). The box reads the
   // cache synchronously; one ask fills it.
@@ -222,22 +235,23 @@ export async function run() {
   check("the state knows which note", narrowedNote(state), "n1");
   check("a section narrowing is not a note", narrowedNote(EditorState.create({ doc: DOC, extensions: [narrowing] }).update({ effects: setNarrow.of(spanAt(DOC, at("גוף הסימן השני")).anchor) }).state), null);
 
-  const typed = state.update({ changes: { from: body + 3, insert: "XYZ" } }).state;
+  const typed = edited(state, { from: body + 3, to: body + 3, insert: "XYZ" }, (rows) => carried(rows, body + 3, "XYZ"));
   check("typing inside grows the span", narrowedTo(typed).to - narrowedTo(typed).from, "גוף ההערה".length + 3);
   notOk("…and is not refused", changeReachesOut(narrowedTo(state), ChangeSet.of([{ from: body + 3, insert: "x" }], NOTES.length)));
   ok("an edit in the other note is refused", changeReachesOut(narrowedTo(state), ChangeSet.of([{ from: NOTES.indexOf("אחרת"), insert: "x" }], NOTES.length)));
   ok("typing at either edge of the body is inside", !reaches(span, span.from, span.from) && !reaches(span, span.to, span.to));
 
-  const above = state.update({ changes: { from: 0, insert: "עוד טקסט " } }).state;
+  const above = edited(state, { from: 0, to: 0, insert: "עוד טקסט " }, (rows) => carried(rows, 0, "עוד טקסט "));
   check("text typed above moves the note with it", docOf(above).slice(narrowedTo(above).from, narrowedTo(above).to), "גוף ההערה");
 
   // The marker deleted, the way a writer does it in the other pane: the whole
   // note, head and body. The box is gone and every edit in it refused.
   const noteFrom = NOTES.indexOf("#הערה(");
-  const gone = state.update({ changes: { from: noteFrom, to: NOTES.indexOf(" אמצע") } }).state;
+  const goneText = NOTES.slice(0, noteFrom) + NOTES.slice(NOTES.indexOf(" אמצע"));
+  const gone = edited(state, { from: noteFrom, to: NOTES.indexOf(" אמצע"), insert: "" }, () => [inline(goneText, "#הערה[", "אחרת")]);
   check("the marker deleted: the note is gone", narrowedTo(gone).gone, true);
   ok("…and an edit there is refused", changeReachesOut(narrowedTo(gone), ChangeSet.of([{ from: 0, insert: "x" }], gone.doc.length)));
-  check("…and it comes back when the marker does", narrowedTo(gone.update({ changes: { from: noteFrom, insert: NOTES.slice(noteFrom, NOTES.indexOf(" אמצע")) } }).state).gone, undefined);
+  check("…and it comes back when the marker does", narrowedTo(edited(gone, { from: noteFrom, to: noteFrom, insert: NOTES.slice(noteFrom, NOTES.indexOf(" אמצע")) }, () => notesRows())).gone, undefined);
 
   // The decorations: inline (a note body is mid-line, where a block range
   // throws), covering exactly what is outside the body.
@@ -260,6 +274,7 @@ export async function run() {
   // header; an edit inside one body is the writer's, one between them is not.
   {
     const LIST = "פתיחה #הערה[ראשונה] אמצע.\nשורה בלי הערות.\nועוד אחת #הערה[שנייה] וסוף.\nשורה אחרונה.";
+    install(LIST, [inline(LIST, "#הערה[", "ראשונה"), inline(LIST, "#הערה[", "שנייה")]);
     const scope = { part: "notes" };
     const list = notesSpan(LIST, scope);
     ok("a list of notes is a notes span", list.kind === "notes" && !list.empty);
@@ -293,7 +308,7 @@ export async function run() {
     check("the leader's caret picks its piece", caretPiece(list, second.from + 2), second);
     check("…and none between notes", caretPiece(list, LIST.indexOf("שורה בלי")), null);
     const lit = st.update({ effects: setLeaderCaret.of(second.from + 2) }).state;
-    const moved = lit.update({ changes: { from: 0, insert: "XX" } }).state;
+    const moved = edited(lit, { from: 0, to: 0, insert: "XX" }, (rows) => carried(rows, 0, "XX"));
     check("the leader's caret moves with text typed above it", moved.field(leaderCaret), second.from + 4);
     check("…and still picks the same note", moved.doc.sliceString(caretPiece(narrowedTo(moved), moved.field(leaderCaret)).from, caretPiece(narrowedTo(moved), moved.field(leaderCaret)).to), "שנייה");
   }
@@ -302,6 +317,11 @@ export async function run() {
   // and saying why, while the caret is in none.
   {
     const NEST = "גוף #הערה[חיצונית #הערה[פנימית] עוד] אמצע #הערה[אחרת] סוף.";
+    install(NEST, [
+      inline(NEST, "#הערה[", "חיצונית #הערה[פנימית] עוד"),
+      inline(NEST, "#הערה[", "פנימית", { depth: 1 }),
+      inline(NEST, "#הערה[", "אחרת"),
+    ]);
     const scope = { part: "notes", under: "caret" };
     const away = notesSpan(NEST, scope, NEST.indexOf("גוף"));
     ok("a caret in no note is an empty list that knows why", away.empty === true && away.away === true, away);
@@ -328,7 +348,7 @@ export async function run() {
     check("no pads until something measures", heads(st), [0]);
     const padded = st.update({ effects: setAlignPads.of([37]) }).state;
     check("a pad is drawn on its header", heads(padded), [37]);
-    check("…and kept through an edit", padded.update({ changes: { from: 0, insert: "X" } }).state.field(alignPads), [37]);
+    check("…and kept through an edit", edited(padded, { from: 0, to: 0, insert: "X" }, (rows) => carried(rows, 0, "X")).field(alignPads), [37]);
     check("…and dropped when the narrowing changes", padded.update({ effects: setNarrow.of({ notes: { part: "notes" } }) }).state.field(alignPads), []);
   }
 }

@@ -1,8 +1,7 @@
 import { ok, check } from "./harness.mjs";
 import { EditorState } from "@codemirror/state";
 import { mirrorNotes, mirrorWhenReady, editsOf, spansOf } from "../.tmp-test/indexmirror.mjs";
-import { notesIn, notesOf } from "../.tmp-test/notes.mjs";
-import { scan } from "../.tmp-test/spans.mjs";
+import { notesIn } from "../.tmp-test/notes.mjs";
 
 // The editor's half of the engine's note index (#238): every change reaches the
 // engine in order and in the right coordinates, and only an answer about the
@@ -308,7 +307,13 @@ export async function run() {
     // a `#` typed is not carried, and the walk answers as before.
     let release;
     const gate = new Promise((r) => (release = r));
-    const walk = (t) => notesOf(t, scan(t)).map((n) => ({ ...n }));
+    /** The one note of the fixture document, at the offsets the text gives it. */
+    const rowsFor = (t) => {
+      const from = t.indexOf("#הערה[");
+      const close = t.indexOf("]", from);
+      const bodyFrom = from + "#הערה[".length;
+      return [{ from, to: close + 1, bodyFrom, bodyTo: close, hasBody: true, command: "הערה", depth: 0, series: "הערה", deferred: null }];
+    };
     const engine = {
       texts: new Map(),
       async notes(req) {
@@ -317,10 +322,10 @@ export async function run() {
           text = text.slice(0, req.edit.from) + req.edit.insert + text.slice(req.edit.to);
         this.texts.set(req.doc, text);
         if (!req.text) await gate;
-        // Marked, so a test can tell the engine's rows from the walk's.
+        // Marked, so a test can tell the engine's rows from the carried ones.
         return {
           length: text.length,
-          notes: walk(text).map(({ text: _, ...n }) => ({ ...n, engine: true })),
+          notes: rowsFor(text).map((n) => ({ ...n, engine: true })),
         };
       },
     };
@@ -332,8 +337,8 @@ export async function run() {
     const text1 = r1.state.doc.toString();
     const carried = notesIn(text1);
     ok("a letter typed in prose carries the index", carried[0]?.engine === true);
-    // `noteshift.test.mjs` holds the shift to the walk everywhere; here, the
-    // note one letter further on, and its body as long as it was.
+    // `noteshift.test.mjs` holds the shift to its invariants over the corpus;
+    // here, the note one letter further on, and its body as long as it was.
     const at = ([n]) => n && [n.from, n.to, n.bodyFrom, n.bodyTo, n.text];
     check("and it moved one letter on", at(carried), [5, 15, 11, 14, "גוף"]);
     const r2 = step(r1.state, { changes: { from: 0, insert: "#" } });

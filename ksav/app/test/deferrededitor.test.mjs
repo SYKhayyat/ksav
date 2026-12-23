@@ -16,7 +16,6 @@
 
 import { check, ok, notOk, fakeView, installChrome } from "./harness.mjs";
 import { jumpDeferred, deferHere, recallHere, deferAll } from "../.tmp-test/deferred-editor.mjs";
-import { notesIn } from "../.tmp-test/notes.mjs";
 
 /** Where in `doc` the caret should sit — the offset just after `mark`. */
 const at = (doc, mark) => doc.indexOf(mark) + mark.length;
@@ -139,15 +138,12 @@ export async function run() {
     check("three bodies", (v.text().match(/#גוף_הערה\(/g) ?? []).length, 3);
     ok("and the count is reported to the writer", chrome.status().includes("3"));
 
-    // The equivalence that matters: the notes pane sees the same notes before
-    // and after. `notesIn` is the index both spellings feed, and "the two
-    // spellings of one note" is precisely what §9a was about — so the exile is
-    // checked against the surface that reads it, not only against the text.
-    check(
-      "and the notes pane still counts three",
-      notesIn(v.text()).length,
-      notesIn(doc).length,
-    );
+    // The notes pane seeing the same three notes before and after is the
+    // engine's question now (#443): `engine/tests/note_oracle.rs` holds an
+    // inline note and its deferred spelling to the same rows (command, depth,
+    // prose, stream), and a deferred note's row is the marker's. What this
+    // file owns is the rewrite itself, asserted above: three markers, three
+    // bodies.
   }
 
   {

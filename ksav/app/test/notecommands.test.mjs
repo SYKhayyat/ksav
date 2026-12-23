@@ -13,6 +13,22 @@ import {
 } from "../.tmp-test/note-commands.mjs";
 import { noteDepthAt, tieredNoteAt, notesIn } from "../.tmp-test/notes.mjs";
 import { NOTE_COMMANDS as DEFERRED_COMMANDS } from "../.tmp-test/deferred.mjs";
+import { inline, install } from "./noterows.mjs";
+
+// `noteDepthAt` and `tieredNoteAt` read the engine's index (#238, #443): the
+// node suite has no engine, so each asks a document whose one note this file
+// installs (`noterows.mjs`). What *is* a note is the engine's rule now, held
+// by `engine/tests/note_oracle.rs` (every body command, in both languages,
+// with its stream).
+const withNote = (doc, marker, body, opts) => install(doc, [inline(doc, marker, body, opts)]);
+const depthAt = (doc, marker, body, pos, opts) => {
+  withNote(doc, marker, body, opts);
+  return noteDepthAt(doc, pos);
+};
+const tierAt = (doc, marker, body, pos, lang, opts) => {
+  withNote(doc, marker, body, opts);
+  return tieredNoteAt(doc, pos, lang);
+};
 import { dirOf } from "../tools/paths.mjs";
 
 // Which commands open a note body?
@@ -59,14 +75,14 @@ const registry = commands;
 // The write path, in both languages. `#fnote[…]` is the English document's
 // ordinary footnote; a caret inside one is inside a note, and the tiered button
 // standing there must write the *second* tier.
-check("a Hebrew note is a note", noteDepthAt("#הערה[x]", 7), 1);
-check("an English note is a note", noteDepthAt("#fnote[x]", 8), 1);
-check("an English tier is a note", noteDepthAt("#tier1[x]", 8), 1);
-check("an English endnote is a note", noteDepthAt("#endnote[x]", 10), 1);
-check("an English sidenote is a note", noteDepthAt("#sidenote[x]", 11), 1);
-check("a band above tier ג is a note", noteDepthAt("#מדור_ד[x]", 9), 1);
-check("its English alias too", noteDepthAt("#band4[x]", 8), 1);
-check("a page-band above tier ג is a note", noteDepthAt("#מדף_ה[x]", 8), 1);
+check("a Hebrew note is a note", depthAt("#הערה[x]", "#הערה[", "x", 7), 1);
+check("an English note is a note", depthAt("#fnote[x]", "#fnote[", "x", 8, { command: "fnote" }), 1);
+check("an English tier is a note", depthAt("#tier1[x]", "#tier1[", "x", 8, { command: "tier1" }), 1);
+check("an English endnote is a note", depthAt("#endnote[x]", "#endnote[", "x", 10, { command: "endnote" }), 1);
+check("an English sidenote is a note", depthAt("#sidenote[x]", "#sidenote[", "x", 11, { command: "sidenote" }), 1);
+check("a band above tier ג is a note", depthAt("#מדור_ד[x]", "#מדור_ד[", "x", 9, { command: "מדור_ד" }), 1);
+check("its English alias too", depthAt("#band4[x]", "#band4[", "x", 8, { command: "band4" }), 1);
+check("a page-band above tier ג is a note", depthAt("#מדף_ה[x]", "#מדף_ה[", "x", 8, { command: "מדף_ה" }), 1);
 check("ordinary prose is not", noteDepthAt("shalom olam", 4), 0);
 
 // …and the command it produces follows the document, not the interface.
@@ -78,36 +94,40 @@ check("ordinary prose is not", noteDepthAt("shalom olam", 4), 0);
 // has not been true since the engine adopted the plain note.
 check("in Hebrew prose, the ordinary note", tieredNoteAt("שלום עולם", 4, "he"), "#הערה[|]");
 check("in English prose, the ordinary note", tieredNoteAt("hello world", 4, "en"), "#fnote[|]");
-check("inside a Hebrew note, tier ב", tieredNoteAt("#הערה[x]", 7, "he"), "#הערה_ב[|]");
-check("inside an English note, tier 2", tieredNoteAt("#fnote[x]", 8, "en"), "#tier2[|]");
-check(
-  "two English notes deep, tier 3",
-  tieredNoteAt("#fnote[a #tier1[b]]", 17, "en"),
-  "#tier3[|]",
-);
-check("Hebrew is still the default", tieredNoteAt("#הערה[x]", 7), "#הערה_ב[|]");
+check("inside a Hebrew note, tier ב", tierAt("#הערה[x]", "#הערה[", "x", 7, "he"), "#הערה_ב[|]");
+check("inside an English note, tier 2", tierAt("#fnote[x]", "#fnote[", "x", 8, "en", { command: "fnote" }), "#tier2[|]");
+{
+  const nested = "#fnote[a #tier1[b]]";
+  install(nested, [
+    inline(nested, "#fnote[", "a #tier1[b]", { command: "fnote" }),
+    inline(nested, "#tier1[", "b", { command: "tier1", depth: 1 }),
+  ]);
+  check("two English notes deep, tier 3", tieredNoteAt(nested, 17, "en"), "#tier3[|]");
+  check("nesting depth in an English document", notesIn(nested).map((n) => n.depth).join(","), "0,1");
+}
+check("Hebrew is still the default", tierAt("#הערה[x]", "#הערה[", "x", 7), "#הערה_ב[|]");
 // Deeper than the family goes: clamped, never `#tier8` (which does not exist).
 check("clamped at the last tier", tierCommand(99, "en"), `tier${TIERS.length}`);
 check("and at the first", tierCommand(0, "he"), "הערה");
 // The alias is still a note command — documents contain it, and it has to keep
 // counting as note depth, completing and painting. It is simply not what any
 // surface *writes* any more.
-check("but #הערה_א is still recognised as a note", noteDepthAt("#הערה_א[x]", 9), 1);
+check("but #הערה_א is still recognised as a note", depthAt("#הערה_א[x]", "#הערה_א[", "x", 9, { command: "הערה_א" }), 1);
 
-// The notes pane — the surface that was simply blank in English.
-check("the index sees a Hebrew note", notesIn("#הערה[shalom]").length, 1);
-check("the index sees an English note", notesIn("#fnote[hello]").length, 1);
-check("the index sees a tier-ד band", notesIn("#מדור_ד[x]").length, 1);
-// `?.` deliberately: when this regresses the index is *empty*, and indexing into
-// it throws, which takes the three fences below down with it and reports the
-// drift as a crash in a test file rather than as the four named failures.
+// The notes pane — the surface that was simply blank in English. It reads the
+// engine's rows (`indexmirror.ts` installs them); the rules that made an
+// English note a note at all are the engine's now (`note_oracle.rs`).
+for (const [label, doc, marker, body, command] of [
+  ["a Hebrew note", "#הערה[shalom]", "#הערה[", "shalom", "הערה"],
+  ["an English note", "#fnote[hello]", "#fnote[", "hello", "fnote"],
+  ["a tier-ד band", "#מדור_ד[x]", "#מדור_ד[", "x", "מדור_ד"],
+]) {
+  install(doc, [inline(doc, marker, body, { command })]);
+  check(`the index reads ${label} the engine installed`, notesIn(doc).length, 1);
+}
+install("#fnote[hello]", [inline("#fnote[hello]", "#fnote[", "hello", { command: "fnote" })]);
 check("and reads an English note's text", notesIn("#fnote[hello]")[0]?.text, "hello");
 check("and its command", notesIn("#fnote[hello]")[0]?.command, "fnote");
-check(
-  "nesting depth in an English document",
-  notesIn("#fnote[a #tier1[b]]").map((n) => n.depth).join(","),
-  "0,1",
-);
 
 // ---------------------------------------------------------------- one list
 

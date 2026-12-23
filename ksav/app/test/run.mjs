@@ -57,8 +57,9 @@ const GENERATORS = [
   ["insertion fixtures", "emit-insertion-fixtures.mjs"],
   ["note insertion fixtures", "emit-note-insertion-fixtures.mjs"],
   ["scan oracle", "emit-scan-oracle.mjs"],
-  // What `notes.ts` believes, for the engine's note index to match (#238).
-  // After the scan oracle, whose documents it reads.
+  // The frozen answers the retired TypeScript note walk was recorded giving,
+  // and the app's note rules the engine reads by (#238, #443). After the scan
+  // oracle, whose documents they are.
   ["note oracle", "emit-note-oracle.mjs"],
   // What a `.ksav` file *is*, for the engine's second reader of it to be held
   // to. Both sides of that format now have an implementation, and the CLI

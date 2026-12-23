@@ -96,8 +96,8 @@ const MODEL = [
   {
     file: "notes",
     service: "notes",
-    issue: 320,
-    why: "the note index, rebuilt in TypeScript on every keystroke; the engine's `notes` answers it",
+    issue: 443,
+    why: "reads a note's own args off the scan for its edits; the index itself is the engine's rows, installed by `indexmirror.ts`",
   },
   {
     file: "numbering",

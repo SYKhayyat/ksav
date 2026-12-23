@@ -53,7 +53,7 @@ import { docTextOf, editBetween, scan, type Scan } from "./spans";
 import * as runtime from "./runtime";
 import { wordsCached, wordsOf } from "./words";
 import { pinnedNote } from "./subrange";
-import { notesIn, type NoteSpan } from "./notes";
+import { indexGeneration, notesIn, type NoteSpan } from "./notes";
 import { DEFER_BODY_COMMANDS, DEFER_REF_COMMANDS } from "./note-commands";
 import { notesInScope, sameScope, type Scope } from "./views";
 import { t } from "./i18n";
@@ -150,8 +150,11 @@ export function notesSpan(doc: string, scope: Scope, caret: number | null = null
   // Asked many times of one version, by a box that hands over the same string
   // each time: answered before the index of notes is asked for at all, since
   // the index may be holding another box's copy of the same text and would
-  // compare the two to find that out.
-  const same = held !== undefined && held.doc === doc;
+  // compare the two to find that out. And the index's generation is part of
+  // "the same": the engine's answer landing for a text that was pending is a
+  // new list for the same text (#443).
+  const generation = indexGeneration();
+  const same = held !== undefined && held.doc === doc && held.index === generation;
   const all = same ? held.all : notesIn(doc);
   // `under: "caret"` is anchored on the innermost note whose body holds the
   // leader's caret; the memo is keyed on that note, not on the caret, so a
@@ -161,7 +164,7 @@ export function notesSpan(doc: string, scope: Scope, caret: number | null = null
   const now = scan(doc);
   const made = (held && !same ? listAfter(held, scope, now, all) : null) ?? wholeList(doc, scope, all, caretNote);
   LISTS.delete(key);
-  LISTS.set(key, { doc, scan: now, all, caretNote, ...made });
+  LISTS.set(key, { doc, scan: now, all, caretNote, index: generation, ...made });
   if (LISTS.size > LISTS_KEPT) LISTS.delete(LISTS.keys().next().value!);
   return made.span;
 }
@@ -435,6 +438,8 @@ interface Held extends Made {
   scan: Scan;
   all: readonly NoteSpan[];
   caretNote: NoteSpan | null;
+  /** The installed index's generation when this list was made. */
+  index: number;
 }
 
 /**

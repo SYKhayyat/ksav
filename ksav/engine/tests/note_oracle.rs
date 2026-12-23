@@ -99,8 +99,8 @@ fn an_inline_note_and_its_deferred_spelling_index_the_same() {
             "א#הערה_בשם(\"3\", ערוץ: \"צד\") ב.\n\n#גוף_הערה(\"3\")[בצד]\n",
         ),
         (
-            "א#העתסיום[בסוף] ב.",
-            "א#הערה_בשם(\"4\", סוג: \"העתסיום\") ב.\n\n#גוף_הערה(\"4\")[בסוף]\n",
+            "א#הערתסיום[בסוף] ב.",
+            "א#הערה_בשם(\"4\", סוג: \"הערתסיום\") ב.\n\n#גוף_הערה(\"4\")[בסוף]\n",
         ),
     ];
     for (inline, deferred) in pairs {
@@ -151,11 +151,11 @@ fn the_rule_shapes_the_view_tests_used_to_pin() {
         "ב#הערה_ב[ג]",
         "the outer body covers the inner note"
     );
-    let prose = "פתיחה#הערה[ראשונה #הדגשה[מודגש] סוף] אמצע#העתסיום[שניה] סיום.";
+    let prose = "פתיחה#הערה[ראשונה #הדגשה[מודגש] סוף] אמצע#הערתסיום[שניה] סיום.";
     let got = rows(prose);
     assert_eq!(got.len(), 2);
     assert_eq!(got[0].command, "הערה");
-    assert_eq!(got[1].command, "העתסיום");
+    assert_eq!(got[1].command, "הערתסיום");
     assert_eq!(&prose[got[0].body_from..got[0].body_to], "ראשונה #הדגשה[מודגש] סוף");
     assert_eq!((got[0].depth, got[1].depth), (0, 0));
     let plain = rows("#note_named(\"a\")\n\n#note_body(\"a\")[טקסט]");

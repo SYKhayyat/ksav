@@ -14,6 +14,7 @@ import * as modeline from "../.tmp-test/modeline.mjs";
 import { EditorState } from "@codemirror/state";
 import * as notedelete from "../.tmp-test/notedelete.mjs";
 import * as notes from "../.tmp-test/notes.mjs";
+import { inline, install } from "./noterows.mjs";
 import { settled, stubWords } from "./fakewords.mjs";
 
 /** The replaced spans of a state's prose drawing, as [from, to]. */
@@ -104,6 +105,7 @@ export async function run() {
   // Deleting a note (§2, the owner's setting). A fake view: the state, and a
   // dispatch that applies.
   const ndoc = "לפני#הערה[עיין שם בפנים] אחרי.\n";
+  install(ndoc, [inline(ndoc, "#הערה[", "עיין שם בפנים")]);
   const n = notes.notesIn(ndoc)[0];
   ok("the fixture has its note", !!n, notes.notesIn(ndoc));
   const fake = (anchor) => {

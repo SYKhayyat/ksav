@@ -836,7 +836,8 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
     if (!DEFER_BODY_NAMES.has(s.name)) continue;
     // `#גוף_הערה("א")[…]` puts its prose in the only body; the bracket form
     // `#גוף_הערה[א][…]` puts the name in the first and the prose in the second.
-    // An unclosed body runs to the end of the document, as `notes.ts` reads it.
+    // An unclosed body runs to the end of the document, as the engine's note
+    // index reads it (`noteindex.rs`) and `notes.unclosedBody` agrees.
     let body: Group | null = s.args ? (s.bodies[0] ?? null) : (s.bodies[1] ?? null);
     let closed = body !== null;
     if (!body) {
@@ -854,7 +855,8 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
   /**
    * The prose range of a note command, closed or still being typed.
    *
-   * `notes.ts` reads an unclosed note as running to the end of the document.
+   * The engine's note index reads an unclosed note as running to the end of
+   * the document.
    * The drawing must agree with that reading: an unclosed note is still a note
    * whose marker stands in the body, not raw prose that happens to say `#הערה[`.
    */

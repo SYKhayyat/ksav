@@ -31,7 +31,6 @@ export const CLASSIFIED = {
   // module. `spans.ts` assembles that answer into the view's `Scan` and splices
   // an edit's changed window; it decides no markup of its own (#443).
   spans: { kind: "transport", issue: null, why: "the client half of the engine's lexer: assembles its facts into Scan and splices edits" },
-  notes: { kind: "model", issue: 443, why: "the note index" },
   numbering: { kind: "model", issue: 442, why: "list numbers and declared counters" },
   deferred: { kind: "model", issue: 442, why: "which page a deferred note prints on" },
   lists: { kind: "model", issue: 444, why: "what Enter, Tab and Backspace do in a list" },
@@ -95,7 +94,10 @@ export const QUESTIONS = [
     id: "notes",
     question: "which notes it has, and where each one stands",
     engine: "notes",
-    view: ["notes.ts (the note index, rebuilt per keystroke)"],
+    // The TypeScript walk is deleted (#443): the engine's `notes` service owns
+    // the index, `indexmirror.ts` installs its rows, and `notes.ts` only reads
+    // them (note edits, depths, markers). `note_oracle.rs` holds the answers.
+    view: [],
     issue: 443,
   },
   {

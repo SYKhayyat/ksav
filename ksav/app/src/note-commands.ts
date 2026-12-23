@@ -106,7 +106,7 @@ export const NOTE_BODY_COMMANDS: readonly string[] = [
   "מראה_מקום", "sourcenote",
 ];
 
-/** The same set, for the hot paths — `notesIn` asks this per call. */
+/** The same set, for the hot paths — `noteFor` asks this per snippet. */
 const NOTE_BODY_SET: ReadonlySet<string> = new Set(NOTE_BODY_COMMANDS);
 
 /** Is this command's body note prose? */

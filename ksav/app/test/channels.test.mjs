@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { DICTS } from "../.tmp-test/i18n.mjs";
 import { VOCABULARY } from "../.tmp-test/engine.gen.mjs";
-import { NOTE_BODY_COMMANDS } from "../.tmp-test/note-commands.mjs";
+import { NOTE_BODY_COMMANDS, opensNoteBody } from "../.tmp-test/note-commands.mjs";
 import {
   DEFAULT_CHANNEL,
   DESTINATIONS,
@@ -27,6 +27,7 @@ import {
   regionsIn,
   setDeclaredArgs,
   samePick,
+  seriesOf,
   settingsOf,
   showRegionLine,
   usedChannels,
@@ -44,6 +45,8 @@ import {
   retargetNote,
   tieredNoteAt,
 } from "../.tmp-test/notes.mjs";
+import { scan as scanSpans } from "../.tmp-test/spans.mjs";
+import { deferred as deferredRow, inline, install } from "./noterows.mjs";
 
 const HERE = dirOf(import.meta.url);
 // Every source file, comment-stripped — the sweep's corpus. The importers
@@ -461,11 +464,16 @@ export async function run() {
   {
     const doc = "טקסט#הערה[בתוך ההערה] סוף";
     const inside = doc.indexOf("בתוך") + 2;
+    install(doc, [inline(doc, "#הערה[", "בתוך ההערה")]);
     check("notes: inside a note, it is tier ב", tieredNoteAt(doc, inside), "#הערה_ב[|]");
     check("notes: outside it again, the ordinary note", tieredNoteAt(doc, doc.length - 1), "#הערה[|]");
   }
   {
     const doc = "א#הערה[ב#הערה_ב[ג]]";
+    install(doc, [
+      inline(doc, "#הערה[", "ב#הערה_ב[ג]"),
+      inline(doc, "#הערה_ב[", "ג", { command: "הערה_ב", depth: 1 }),
+    ]);
     check("notes: two notes deep, it is tier ג", tieredNoteAt(doc, doc.indexOf("ג")), "#הערה_ג[|]");
   }
   check("notes: a deep tier is still a note at the page foot", noteFor("#הערה_ג[|]")?.pick.dest, "foot");
@@ -483,8 +491,26 @@ export async function run() {
       const pick = { dest: d.id, region: d.id === "region" ? "שער_הציון" : null };
       const r = applyPick(doc, 6, pick, false);
       ok(`notes: ${d.id} writes something`, r.text.length > doc.length, r.text);
+      // The note the pick wrote, as the engine's index reports it: the call the
+      // scan sees opening a note body, with the body it opened. That the engine
+      // finds the notes for every pick in this same markup is
+      // `note_oracle.rs`'s question over `note-insertions.json` (#443).
+      const node = scanSpans(r.text).nodes.find((n) => n.hash && opensNoteBody(n.name) && n.bodies.length > 0);
+      ok(`notes: ${d.id} writes a note call`, !!node, r.text);
+      const body = node.bodies[node.bodies.length - 1];
+      install(r.text, [{
+        from: node.from,
+        to: node.to,
+        bodyFrom: body.from,
+        bodyTo: body.to,
+        hasBody: true,
+        command: node.name,
+        depth: 0,
+        series: seriesOf(node.name, node.args ? r.text.slice(node.args.from, node.args.to) : ""),
+        deferred: null,
+      }]);
       const written = notesIn(r.text);
-      check(`notes: ${d.id} writes exactly one note`, written.length, 1);
+      check(`notes: ${d.id} installs one row`, written.length, 1);
       check(`notes: ${d.id} reads back as itself`, noteDestination(r.text, written[0]).dest, d.id);
       // And a sketch, because a pick has to show what it builds. This is the one
       // thing the eleven cards got right and it is the reason the table carries
@@ -710,39 +736,15 @@ export async function run() {
 
   // ------------------------------------------------- the notes index
 
-  // The pane, the jump list and the right-click menu are all built on these two.
-  {
-    const doc = "פתיחה#הערה[ראשונה #הדגשה[מודגש] סוף] אמצע#הערתסיום[שניה] סיום.";
-    const found = notesIn(doc);
-    check("notes: two notes found", found.length, 2);
-    check("notes: the first is a footnote", found[0].command, "הערה");
-    check("notes: its body survives inner brackets", found[0].text, "ראשונה #הדגשה[מודגש] סוף");
-    check("notes: the second is an endnote", found[1].command, "הערתסיום");
-    check("notes: both are at depth 0", found.map((n) => n.depth).join(","), "0,0");
-    check("notes: and they go to different places", noteDestination(doc, found[1]).dest, "end");
-  }
-  {
-    const doc = "א#הערה[ב#הערה_ב[ג]]";
-    const found = notesIn(doc);
-    check("notes: a nested note is found too", found.length, 2);
-    check("notes: and knows it is nested", found[1].depth, 1);
-    check("notes: the outer body spans the inner note", found[0].text, "ב#הערה_ב[ג]");
-  }
-  {
-    // A bracket inside a string inside an argument list opens nothing.
-    const doc = 'א#הערה[ב #תמונה("צד[ימין") ג]';
-    const found = notesIn(doc);
-    check("notes: a bracket in a string does not end the note", found.length, 1);
-    ok("notes: and the whole body is captured", found[0].text.endsWith(" ג"));
-  }
-  {
-    const doc = "א#הערה[חצי";
-    const found = notesIn(doc);
-    check("notes: a half-typed note is still listed", found.length, 1);
-    check("notes: reported as far as it got", found[0].text, "חצי");
-  }
+  // The pane, the jump list and the right-click menu are all built on these
+  // rows. The rows are the engine's (#238, #443): what is a note — two notes,
+  // one nested, a bracket inside a string, a half-typed one, a deferred one —
+  // is `engine/tests/note_oracle.rs`'s question now. Here the rows are
+  // installed by text (`noterows.mjs`) and what is asked of them is the view's
+  // half: finding, converting, deleting.
   {
     const doc = "א#הערה[גוף] ב";
+    install(doc, [inline(doc, "#הערה[", "גוף")]);
     const n = noteAt(doc, doc.indexOf("גוף"));
     ok("notes: noteAt finds the note under the caret", !!n);
     check(
@@ -754,14 +756,26 @@ export async function run() {
     check("notes: noteAt is null in plain prose", noteAt("שלום עולם", 3), null);
   }
   {
+    // Two notes of one document, and where each one prints — read off the
+    // note's own call by `noteDestination`.
+    const doc = "פתיחה#הערה[ראשונה #הדגשה[מודגש] סוף] אמצע#הערתסיום[שניה] סיום.";
+    install(doc, [
+      inline(doc, "#הערה[", "ראשונה #הדגשה[מודגש] סוף"),
+      inline(doc, "#הערתסיום[", "שניה", { command: "הערתסיום" }),
+    ]);
+    const found = notesIn(doc);
+    check("notes: two notes, and they go to different places", [found.length, noteDestination(doc, found[1]).dest], [2, "end"]);
+  }
+  {
     // The deferred spelling: the prose does not move, the marker's argument does.
     const doc = 'א#הערה_בשם("1") ב\n#גוף_הערה("1")[גוף]';
+    install(doc, [deferredRow(doc, '#הערה_בשם("1")', { name: "1", def: '#גוף_הערה("1")[גוף]', body: "גוף" })]);
     const n = noteAt(doc, doc.indexOf("1") + 1);
     ok("notes: a deferred note is found", !!n);
     const moved = retargetNote(doc, n, { dest: "end", region: null });
     ok("notes: its marker names the destination", moved.text.includes('ערוץ: "סוף"'), moved.text);
     ok("notes: and its prose has not moved", moved.text.includes('#גוף_הערה("1")[גוף]'), moved.text);
-    check("notes: which reads back", noteDestination(moved.text, noteAt(moved.text, 3)).dest, "end");
+    check("notes: which reads back", noteDestination(moved.text, n).dest, "end");
   }
 
   // ---------------------------------------------------------------- regions

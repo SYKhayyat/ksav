@@ -1840,7 +1840,14 @@ pub fn format_request(input: &str) -> Reply {
     match (from, to) {
         ("ksav", "markdown") => {
             let markup = v.get("markup").and_then(Value::as_bool).unwrap_or(true);
-            let out = render(text, if markup { Dialect::Markdown } else { Dialect::Plain });
+            let out = render(
+                text,
+                if markup {
+                    Dialect::Markdown
+                } else {
+                    Dialect::Plain
+                },
+            );
             Reply::ok(json!({ "text": out }))
         }
         ("ksav", "plaintext" | "plain") => {
@@ -1850,7 +1857,10 @@ pub fn format_request(input: &str) -> Reply {
         ("org", "ksav") => {
             let answer = from_org(text);
             let mut obj = answer.as_object().cloned().unwrap_or_default();
-            let body = obj.remove("body").and_then(|b| b.as_str().map(str::to_string)).unwrap_or_default();
+            let body = obj
+                .remove("body")
+                .and_then(|b| b.as_str().map(str::to_string))
+                .unwrap_or_default();
             Reply::ok(json!({
                 "body": body,
                 "text": body,
@@ -1883,9 +1893,7 @@ pub fn format_request(input: &str) -> Reply {
             }
         }
         (f, t) if f == t => Reply::ok(json!({ "text": text })),
-        (f, t) => Reply::fail(format!(
-            "format: there is no conversion from {f} to {t}"
-        )),
+        (f, t) => Reply::fail(format!("format: there is no conversion from {f} to {t}")),
     }
 }
 
@@ -2009,8 +2017,7 @@ mod tests {
     #[test]
     fn docx_is_read_here_and_unknown_pairs_are_refused() {
         use base64::Engine as _;
-        let xml =
-            "<w:document><w:body><w:p><w:r><w:t>שלום</w:t></w:r></w:p></w:body></w:document>";
+        let xml = "<w:document><w:body><w:p><w:r><w:t>שלום</w:t></w:r></w:p></w:body></w:document>";
         let zip = crate::docx::tests::stored_zip(&[("word/document.xml", xml)]);
         let text = base64::engine::general_purpose::STANDARD.encode(zip);
         let answer = convert("docx", "ksav", &text);
@@ -2024,7 +2031,10 @@ mod tests {
         );
         let bad = convert("docx", "ksav", "not base64!");
         assert_eq!(bad["ok"], false);
-        assert!(bad["error"].as_str().unwrap_or("").contains("base64"), "{bad}");
+        assert!(
+            bad["error"].as_str().unwrap_or("").contains("base64"),
+            "{bad}"
+        );
         let answer = convert("markdown", "org", "x");
         assert_eq!(answer["ok"], false);
     }

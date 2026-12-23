@@ -57,9 +57,7 @@ fn ms_of(started: Instant) -> f64 {
 /// can be scanned on its own in.
 fn line_around(text: &str, caret_byte: usize) -> (usize, usize) {
     let bytes = text.as_bytes();
-    let start = text[..caret_byte]
-        .rfind('\n')
-        .map_or(0, |at| at + 1);
+    let start = text[..caret_byte].rfind('\n').map_or(0, |at| at + 1);
     let end = text[caret_byte..]
         .find('\n')
         .map_or(text.len(), |at| caret_byte + at + 1);
@@ -82,7 +80,13 @@ fn window_is_safe(old: &Value, head: usize, tail: usize) -> bool {
             return false;
         }
     }
-    for key in ["comments", "strictComments", "raws", "strings", "contentGroups"] {
+    for key in [
+        "comments",
+        "strictComments",
+        "raws",
+        "strings",
+        "contentGroups",
+    ] {
         let items = old[key].as_array().map(Vec::as_slice).unwrap_or(&[]);
         for r in items {
             let a = r["from"].as_u64().unwrap_or(0) as usize;
@@ -134,7 +138,14 @@ fn shift_positions(v: &mut Value, delta: i64) {
     }
 }
 
-fn splice_ranges(old: &[Value], win: &[Value], head: usize, tail: usize, new_head: usize, delta: i64) -> Vec<Value> {
+fn splice_ranges(
+    old: &[Value],
+    win: &[Value],
+    head: usize,
+    tail: usize,
+    new_head: usize,
+    delta: i64,
+) -> Vec<Value> {
     let mut out = Vec::new();
     for r in old {
         let a = r["from"].as_u64().unwrap_or(0) as usize;
@@ -158,7 +169,15 @@ fn splice_ranges(old: &[Value], win: &[Value], head: usize, tail: usize, new_hea
     out
 }
 
-fn splice_keyed(old: &[Value], win: &[Value], key: &str, head: usize, tail: usize, new_head: usize, delta: i64) -> Vec<Value> {
+fn splice_keyed(
+    old: &[Value],
+    win: &[Value],
+    key: &str,
+    head: usize,
+    tail: usize,
+    new_head: usize,
+    delta: i64,
+) -> Vec<Value> {
     let mut out = Vec::new();
     let shifted = |r: &Value, by: i64| {
         let mut r = r.clone();
@@ -183,7 +202,14 @@ fn splice_keyed(old: &[Value], win: &[Value], key: &str, head: usize, tail: usiz
     out
 }
 
-fn splice_closes(old: &[Value], win: &[Value], head: usize, tail: usize, new_head: usize, delta: i64) -> Vec<Value> {
+fn splice_closes(
+    old: &[Value],
+    win: &[Value],
+    head: usize,
+    tail: usize,
+    new_head: usize,
+    delta: i64,
+) -> Vec<Value> {
     let mut out = Vec::new();
     for r in old {
         let a = r[0].as_u64().unwrap_or(0) as usize;
@@ -206,7 +232,14 @@ fn splice_closes(old: &[Value], win: &[Value], head: usize, tail: usize, new_hea
     out
 }
 
-fn splice_delims(old: &[Value], win: &[Value], head: usize, tail: usize, new_head: usize, delta: i64) -> Vec<Value> {
+fn splice_delims(
+    old: &[Value],
+    win: &[Value],
+    head: usize,
+    tail: usize,
+    new_head: usize,
+    delta: i64,
+) -> Vec<Value> {
     let mut out = Vec::new();
     for d in old {
         let p = d["pos"].as_u64().unwrap_or(0) as usize;
@@ -241,19 +274,76 @@ fn splice_scan(
     delta: i64,
     new_len: usize,
 ) -> Value {
-    let array = |v: &Value, key: &str| -> Vec<Value> {
-        v[key].as_array().cloned().unwrap_or_default()
-    };
+    let array =
+        |v: &Value, key: &str| -> Vec<Value> { v[key].as_array().cloned().unwrap_or_default() };
     // The window scan's `comments` are its recovery comments; `strictComments`
     // are its strict ones. Both fields exist in the wire answer.
-    let comments = splice_ranges(&array(old, "comments"), &array(win, "comments"), head, tail, new_head, delta);
-    let raws = splice_ranges(&array(old, "raws"), &array(win, "raws"), head, tail, new_head, delta);
-    let strings = splice_ranges(&array(old, "strings"), &array(win, "strings"), head, tail, new_head, delta);
-    let content = splice_ranges(&array(old, "contentGroups"), &array(win, "contentGroups"), head, tail, new_head, delta);
-    let closes = splice_closes(&array(old, "closes"), &array(win, "closes"), head, tail, new_head, delta);
-    let heads = splice_keyed(&array(old, "heads"), &array(win, "heads"), "from", head, tail, new_head, delta);
-    let frames = splice_keyed(&array(old, "frames"), &array(win, "frames"), "open", head, tail, new_head, delta);
-    let delims = splice_delims(&array(old, "delims"), &array(win, "delims"), head, tail, new_head, delta);
+    let comments = splice_ranges(
+        &array(old, "comments"),
+        &array(win, "comments"),
+        head,
+        tail,
+        new_head,
+        delta,
+    );
+    let raws = splice_ranges(
+        &array(old, "raws"),
+        &array(win, "raws"),
+        head,
+        tail,
+        new_head,
+        delta,
+    );
+    let strings = splice_ranges(
+        &array(old, "strings"),
+        &array(win, "strings"),
+        head,
+        tail,
+        new_head,
+        delta,
+    );
+    let content = splice_ranges(
+        &array(old, "contentGroups"),
+        &array(win, "contentGroups"),
+        head,
+        tail,
+        new_head,
+        delta,
+    );
+    let closes = splice_closes(
+        &array(old, "closes"),
+        &array(win, "closes"),
+        head,
+        tail,
+        new_head,
+        delta,
+    );
+    let heads = splice_keyed(
+        &array(old, "heads"),
+        &array(win, "heads"),
+        "from",
+        head,
+        tail,
+        new_head,
+        delta,
+    );
+    let frames = splice_keyed(
+        &array(old, "frames"),
+        &array(win, "frames"),
+        "open",
+        head,
+        tail,
+        new_head,
+        delta,
+    );
+    let delims = splice_delims(
+        &array(old, "delims"),
+        &array(win, "delims"),
+        head,
+        tail,
+        new_head,
+        delta,
+    );
     json!({
         "ok": true,
         "version": 1,
@@ -385,12 +475,15 @@ impl IncScan {
             let win: Value = serde_json::from_str(&out).expect("window scan answers JSON");
             resp_bytes = out.len();
             let splice_started = Instant::now();
-            let spliced = splice_scan(&self.scan, &win, old_head, old_tail, new_head, delta, new_len);
+            let spliced = splice_scan(
+                &self.scan, &win, old_head, old_tail, new_head, delta, new_len,
+            );
             splice_ms = ms_of(splice_started);
             if check {
                 let whole_req = json!({ "text": self.text }).to_string();
                 let whole_out = services::call("scan", &whole_req);
-                let whole: Value = serde_json::from_str(&whole_out).expect("whole scan answers JSON");
+                let whole: Value =
+                    serde_json::from_str(&whole_out).expect("whole scan answers JSON");
                 if payload(&spliced) != payload(&whole) {
                     fallback = true;
                     resp_bytes = whole_out.len();
@@ -588,7 +681,13 @@ fn measure_native(doc: &str, start_u16: usize, steps: usize, rounds: usize, chec
             notes_resp.push(note_out.len());
             let next_notes: Value = serde_json::from_str(&note_out).expect("notes answers JSON");
             let delta_u16 = insert.chars().map(char::len_utf16).sum::<usize>() as i64;
-            notes_delta.push(notes_delta_bytes(&prev_notes, &next_notes, from_u16, from_u16, delta_u16));
+            notes_delta.push(notes_delta_bytes(
+                &prev_notes,
+                &next_notes,
+                from_u16,
+                from_u16,
+                delta_u16,
+            ));
             prev_notes = next_notes;
 
             // The current scan service without incremental re-reading: the
@@ -671,7 +770,10 @@ fn serve() {
         let mut body = String::new();
         let _ = request.as_reader().read_to_string(&mut body);
         let Ok(value) = serde_json::from_str::<Value>(&body) else {
-            respond_json(request, json!({"ok": false, "error": "bad json"}).to_string());
+            respond_json(
+                request,
+                json!({"ok": false, "error": "bad json"}).to_string(),
+            );
             continue;
         };
         let answer = match (method.as_str(), url.as_str()) {
@@ -725,8 +827,16 @@ fn main() {
         Some("serve") => serve(),
         Some("native") => {
             let doc = args.get(2).expect("document path").clone();
-            let start: usize = args.get(3).expect("start").parse().expect("start is a number");
-            let steps: usize = args.get(4).unwrap_or(&"30".to_string()).parse().unwrap_or(30);
+            let start: usize = args
+                .get(3)
+                .expect("start")
+                .parse()
+                .expect("start is a number");
+            let steps: usize = args
+                .get(4)
+                .unwrap_or(&"30".to_string())
+                .parse()
+                .unwrap_or(30);
             let rounds: usize = args.get(5).unwrap_or(&"3".to_string()).parse().unwrap_or(3);
             let check = args.iter().any(|a| a == "--check");
             println!("{}", measure_native(&doc, start, steps, rounds, check));

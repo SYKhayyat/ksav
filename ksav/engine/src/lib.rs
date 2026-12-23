@@ -102,6 +102,9 @@ pub mod docformat;
 /// The document questions the view used to answer (#442, #444).
 pub mod docmodel;
 pub(crate) mod docnodes;
+/// Reading a Word document in: the zip, the XML and the walk over
+/// `word/document.xml` that the view's `docx.ts` used to do (#442).
+pub mod docx;
 pub(crate) mod edits;
 /// The tables the app generates its own copies from, as serialised values
 /// rather than as Rust source text for a regex to pick at.
@@ -119,11 +122,12 @@ pub mod jump;
 /// The deployment limits a server operator can move without a rebuild: the git
 /// deadline, the compile slots, the body ceiling and the asset cache cap (#110).
 pub mod knobs;
+/// Linked commentary: a peirush ordered by its base text's references, the note
+/// flow when the two are laid side by side, and the base's headings mirrored
+/// into the sorted commentary (#64, #68).
+pub mod linked;
 /// Every note in an open document, kept edit by edit (#238).
 pub mod noteindex;
-/// Reading a Word document in: the zip, the XML and the walk over
-/// `word/document.xml` that the view's `docx.ts` used to do (#442).
-pub mod docx;
 /// What the engine embeds and the notice each embedding owes — one table, tied
 /// to the `include_bytes!` lines below and to `THIRD-PARTY-NOTICES.md`.
 pub mod notemarks;
@@ -193,10 +197,6 @@ pub mod tex;
 pub mod texinstall;
 /// The words a range of a document prints, with the markup taken out (#373).
 pub mod words;
-/// Linked commentary: a peirush ordered by its base text's references, the note
-/// flow when the two are laid side by side, and the base's headings mirrored
-/// into the sorted commentary (#64, #68).
-pub mod linked;
 
 // The HTTP server uses tiny_http (net/threads) and can't target wasm.
 #[cfg(not(target_arch = "wasm32"))]

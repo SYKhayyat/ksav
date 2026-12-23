@@ -1420,6 +1420,8 @@ export interface InsertEditAnswer {
   command?: string | null;
   snippet?: string;
   lang?: string;
+  /** `edge-at`: which edge the paragraph is already aligned to, or null. */
+  edge?: "left" | "center" | "right" | null;
   result?:
     | { kind: "refuse"; reason: string }
     | { kind: "note"; pick: Record<string, unknown>; marker?: string }

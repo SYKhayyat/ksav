@@ -3525,6 +3525,19 @@ pub fn insertedit_request(input: &str) -> Reply {
             let tier = (note_depth_at(&notes, pos) + 1).min(7);
             Reply::ok(json!({ "snippet": format!("#{}[|]", tier_command(tier, &lang)) }))
         }
+        // Which edge the paragraph at a caret is already aligned to, for the
+        // ribbon's pressed state. One question, and the same wrapper reader
+        // `align_plan` uses, so the button and the rewrite cannot disagree
+        // about what a paragraph is aligned to (#444).
+        "edge-at" => {
+            let pos = match pos_of(&v, text, "insertedit") {
+                Ok(p) => p,
+                Err(r) => return r,
+            };
+            let (pf, pt) = paragraph_in(text, pos);
+            let edge = wrapper_in(text, pf, pt).map(|w| w.edge);
+            Reply::ok(json!({ "edge": edge }))
+        }
         "doc-lang" => {
             let pos = match pos_of(&v, text, "insertedit") {
                 Ok(p) => p,
@@ -3851,6 +3864,23 @@ mod tests {
         ));
         assert_eq!(note["result"]["kind"], "note");
         assert_eq!(note["result"]["pick"]["dest"], "foot");
+    }
+
+    /// The alignment a paragraph already has, which is what the ribbon's three
+    /// buttons are pressed from (#444).
+    #[test]
+    fn insertedit_reads_the_edge_a_paragraph_is_aligned_to() {
+        let doc = "#מרכז[שלום]\n\nטקסט\n";
+        let inside = u16p(doc, doc.find('ש').unwrap());
+        let answer = value(insertedit_request(
+            &json!({"text": doc, "op": "edge-at", "pos": inside}).to_string(),
+        ));
+        assert_eq!(answer["edge"], "center");
+        let prose = u16p(doc, doc.find("טקסט").unwrap());
+        let answer = value(insertedit_request(
+            &json!({"text": doc, "op": "edge-at", "pos": prose}).to_string(),
+        ));
+        assert!(answer["edge"].is_null());
     }
 
     #[test]

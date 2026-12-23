@@ -120,6 +120,7 @@ const INVENTORY = {
   // wrote, or the empty string.
   "src/actionsurface.ts:tieredNoteHere": "guarded; tieredNoteHere answers empty rather than rejecting",
   "src/assets.ts:insertSnippet": "guarded; insertSnippet never rejects — a refusal answers false",
+  "src/compartments.ts:insertSnippet": "guarded; a completed note is handed to the one insertion path, which cannot reject",
   "src/destinations.ts:insertSnippet": "guarded; insertSnippet never rejects — a refusal answers false",
   "src/formulas.ts:insertSnippet": "guarded; insertSnippet never rejects — a refusal answers false",
   "src/girsa.ts:insertSnippet": "guarded; insertSnippet never rejects — a refusal answers false",

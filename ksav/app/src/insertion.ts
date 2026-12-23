@@ -116,10 +116,36 @@ function askDocLang(doc: string, pos: number): Promise<InsertEditAnswer> {
 export function docLang(): "he" | "en" {
   const v = runtime.view;
   if (!v) return dirLang();
-  const doc = docTextOf(v.state.doc);
-  const pos = v.state.selection.main.from;
+  return docLangAt(docTextOf(v.state.doc), v.state.selection.main.from);
+}
+
+/**
+ * The language a command written at `pos` of `doc` should be spelt in.
+ *
+ * The same question `docLang` asks, for a caller that holds the text and the
+ * offset rather than the editor's caret — the note scaffolding builder writes
+ * its lines for a note body that may not be where the caret is. Shelf read for
+ * the same reason: the callers are synchronous.
+ */
+export function docLangAt(doc: string, pos: number): "he" | "en" {
   const answer = remembered<InsertEditAnswer>(`doc-lang:${pos}`, doc, () => askDocLang(doc, pos));
   return langOf(answer) ?? dirLang();
+}
+
+/**
+ * The snippet as it should be written at a range, for a caller that cannot wait.
+ *
+ * Mode, language, translation and the separators a splice needs are the
+ * engine's `insertedit plan` (#444); this is the shelf's reading of it, for the
+ * note path, which builds its marker from a pure function. A miss answers the
+ * snippet untouched, and the answer that lands redraws what reads it.
+ */
+export function snippetAt(doc: string, from: number, to: number, snippet: string): string {
+  const answer = remembered<InsertEditAnswer>(`insertedit:snippet:${from}:${to}`, doc, () =>
+    insertEdit(doc, "plan", { pos: from, to, snippet, whenSilent: dirLang() }),
+  );
+  const result = answer?.result;
+  return result && result.kind === "edit" ? result.text : snippet;
 }
 
 /**

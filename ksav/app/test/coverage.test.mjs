@@ -148,7 +148,12 @@ const menuOf = (id) => PLACED.find((a) => a.id === id)?.place.menu;
   // the menu with the reason on it. That is what keeps "offered" and "usable
   // here" two different questions, and it is the reason this file can talk
   // about reachability without knowing where the caret is.
-  ok("an illegal command is greyed rather than dropped", /legalAt\(/.test(SHELLMENU) && /disabled: why \?/.test(SHELLMENU));
+  // The refusal is the engine's `insertedit plan` answer now (#444); the menu
+  // still greys the row with the reason on it rather than dropping it.
+  ok(
+    "an illegal command is greyed rather than dropped",
+    /insertEdit\(h\.doc, "plan"/.test(SHELLMENU) && /kind === "refuse"/.test(SHELLMENU) && /disabled: why \?/.test(SHELLMENU),
+  );
 }
 
 const inInsertMenu = (c) => placedHe.has(c.he);

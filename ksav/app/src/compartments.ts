@@ -38,8 +38,10 @@ import * as whitespace from "./whitespace";
 import { nikudKeymap } from "./nikud";
 import { proseMode, proseReveal, writerAtomic, writerLastLine } from "./ksav-lang";
 import * as sefarim from "./sefarim";
-import { insertionAt } from "./mode";
-import { docLang, snippetTab } from "./insertion";
+import { dirLang, docLang, insertSnippet, snippetTab } from "./insertion";
+import { insertEdit } from "./edits";
+import { voidAction } from "./asyncaction";
+import { setStatus } from "./runtime";
 import { docTextOf, isNameCh } from "./spans";
 import { noteDeleteKeys, escapeBack } from "./notenav";
 import * as commands from "./commands";
@@ -325,6 +327,47 @@ export function pairedDelimiters(brackets: boolean, quotes: boolean): string[] {
   return out;
 }
 
+/**
+ * Put a completed command in at the range the writer typed over.
+ *
+ * `insertedit plan` answers what the snippet is at that range — the hash rule
+ * for the mode it lands in, the language, and the separators a splice needs.
+ * A `note` pick is handed to the one insertion path, which owns the chooser;
+ * a refusal is the status line's.
+ */
+async function completeWith(v: EditorView, raw: string, from: number, to: number): Promise<void> {
+  const doc = docTextOf(v.state.doc);
+  const answer = await insertEdit(doc, "plan", {
+    pos: from,
+    to,
+    snippet: raw,
+    whenSilent: dirLang(),
+  }).catch(() => null);
+  const result = answer?.result;
+  if (!result || docTextOf(v.state.doc) !== doc) return;
+  if (result.kind === "refuse") {
+    setStatus(t(result.reason), "warn");
+    return;
+  }
+  if (result.kind === "note") {
+    // The typed `#word` goes, and the note is the insertion path's to make.
+    v.dispatch({ changes: { from, to, insert: "" }, selection: { anchor: from } });
+    void insertSnippet(raw);
+    return;
+  }
+  if (result.kind === "rewrite") {
+    v.dispatch({
+      changes: { from: 0, to: v.state.doc.length, insert: result.text },
+      selection: { anchor: result.caret },
+    });
+    return;
+  }
+  v.dispatch({
+    changes: { from, to, insert: result.text },
+    selection: { anchor: from + result.cursor },
+  });
+}
+
 export function pairExtension() {
   // `closeBrackets` takes its list from language data, and Ksav's highlighter is
   // a regex scanner with no grammar behind it, so the data is provided directly
@@ -455,11 +498,9 @@ function ksavCompletions(context: CompletionContext): CompletionResult | null {
       // The completion fired because a `#` was typed — but inside an argument
       // list that `#` is itself the error, so the completion replaces it with
       // the bare call rather than completing a mistake into a longer mistake.
-      const snip = insertionAt(docTextOf(v.state.doc), from, raw, to);
-      const pipe = snip.indexOf("|");
-      const text = pipe >= 0 ? snip.slice(0, pipe) + snip.slice(pipe + 1) : snip;
-      const cursor = pipe >= 0 ? from + pipe : from + text.length;
-      v.dispatch({ changes: { from, to, insert: text }, selection: { anchor: cursor } });
+      // What the snippet becomes at that range is the engine's `insertedit
+      // plan` now (#444); the answer arrives a frame after the completion.
+      voidAction("general", () => completeWith(v, raw, from, to));
     };
   // One list, from `commands.ts`. It carries the *document's* own commands when the
   // document has any, so a shared sefer's `#` completion offers what its compiler

@@ -67,7 +67,11 @@ export const CLASSIFIED = {
   citation: { kind: "plumbing", issue: null, why: "a citation's reference and its place" },
   review: { kind: "plumbing", issue: null, why: "an excerpt for the review panel" },
   editorstate: { kind: "plumbing", issue: null, why: "the editor's extensions and its key handlers" },
-  mode: { kind: "plumbing", issue: null, why: "the nikkud mode a caret is in" },
+  // `insertionAt`, `legalAt` and `docLang` are the engine's `insertedit` now
+  // (#444). What is left is the vocabulary half: which command name is which
+  // in either language, a snippet translated into the document's language, and
+  // the orphan-child finding the bracket lint draws.
+  mode: { kind: "plumbing", issue: null, why: "mode and command vocabulary: nameIn, translated, the orphan-child lint finding" },
   lintkit: { kind: "linter", issue: null, why: "a parse finding as a diagnostic" },
   // The lint is the engine's `brackets analyze` answer drawn as diagnostics
   // (#444): `brackets.ts` is deleted and `bracket-lint.ts` decides nothing. What

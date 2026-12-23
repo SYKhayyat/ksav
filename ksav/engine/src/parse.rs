@@ -196,92 +196,163 @@ fn mode_of(kind: SyntaxKind, outer: Mode) -> Mode {
 pub fn partition(text: &str) -> Partition {
     let source = Source::detached(text.to_string());
     let mut out = Partition::default();
-    walk(source.root(), 0, Mode::Content, text, &mut out);
+    walk(source.root(), 0, Mode::Content, text, &mut out, None);
     out
 }
 
-fn walk(node: &SyntaxNode, at: usize, outer: Mode, text: &str, out: &mut Partition) {
-    let mode = mode_of(node.kind(), outer);
-    if node.kind() == SyntaxKind::Raw {
-        out.raws.push(ContentBlock {
-            from: at,
-            to: at + node.len(),
-        });
-    }
-    if node.kind() == SyntaxKind::ContentBlock {
-        // `[` and `]` are the first and last children; the group is what is
-        // between them, which is the range `spans.ts` records.
-        out.content_blocks.push(ContentBlock {
-            from: at + 1,
-            to: at + node.len() - 1,
-        });
-    }
-    if node.kind() == SyntaxKind::FuncCall {
-        record_call(node, at, text, out);
-    }
+/// Walk one node, returning the byte offset just past it in `text`.
+///
+/// The cursor is not `at + node.len()`. Typst's parse is lossy in one place —
+/// a raw block trims a single space after its language tag and one before a
+/// closing backtick, and the trimmed bytes appear in no leaf's text — so
+/// summing `SyntaxNode::len()` drifts a byte per trim and every offset after
+/// the first such raw block stops landing on a character boundary (fuzz seed
+/// 168 panicked there). Each leaf is placed by finding its own text from the
+/// cursor on, which keeps the leaves tiling the source exactly once. See
+/// [`leaf_end`].
+///
+/// `args_paren` is handed to a `FuncCall`'s own `Args` child only: it is how a
+/// call's parenthesized-argument range is brought back up to the call.
+fn walk(
+    node: &SyntaxNode,
+    at: usize,
+    outer: Mode,
+    text: &str,
+    out: &mut Partition,
+    args_paren: Option<&mut Option<(usize, usize)>>,
+) -> usize {
+    let kind = node.kind();
+    let mode = mode_of(kind, outer);
     if node.children().len() == 0 {
+        let to = leaf_end(text, at, node.leaf_text(), node.len());
         out.leaves.push(Leaf {
-            kind: node.kind(),
+            kind,
             from: at,
-            to: at + node.len(),
+            to,
             mode,
         });
-        return;
+        return to;
     }
-    let mut cursor = at;
-    for child in node.children() {
-        walk(child, cursor, mode, text, out);
-        cursor += child.len();
-    }
-}
-
-/// Record one `FuncCall` the way the reserve reads one: the callee, the
-/// contents of its parenthesized argument list (bounded by the parser's own
-/// `LeftParen`/`RightParen` pair, so exact even when the document is otherwise
-/// unbalanced), and whether it was written `#name` in markup.
-fn record_call(node: &SyntaxNode, at: usize, text: &str, out: &mut Partition) {
-    let mut cursor = at;
+    let mut args_paren = args_paren;
+    let mut open: Option<usize> = None;
     let mut name: Option<(usize, usize)> = None;
     let mut paren: Option<(usize, usize)> = None;
+    let mut first: Option<(SyntaxKind, usize, usize)> = None;
+    let mut last: Option<(SyntaxKind, usize, usize)> = None;
+    let mut cursor = at;
     for child in node.children() {
+        let ckind = child.kind();
         let from = cursor;
-        let to = cursor + child.len();
-        if name.is_none() && child.kind() == SyntaxKind::Ident {
+        let child_paren = if kind == SyntaxKind::FuncCall && ckind == SyntaxKind::Args {
+            Some(&mut paren)
+        } else {
+            None
+        };
+        let to = walk(child, from, mode, text, out, child_paren);
+        if kind == SyntaxKind::FuncCall && name.is_none() && ckind == SyntaxKind::Ident {
             name = Some((from, to));
         }
         // The parens are direct children of the `Args` node, which is itself a
         // child of the call — a nested tuple's parens are one level deeper and
         // cannot be mistaken for the call's own.
-        if child.kind() == SyntaxKind::Args {
-            let mut c2 = from;
-            let mut open: Option<usize> = None;
-            for inner in child.children() {
-                let ifrom = c2;
-                let ito = c2 + inner.len();
-                match inner.kind() {
-                    SyntaxKind::LeftParen => open = Some(ito),
+        if kind == SyntaxKind::Args {
+            if let Some(slot) = args_paren.as_mut() {
+                match ckind {
+                    SyntaxKind::LeftParen => open = Some(to),
                     SyntaxKind::RightParen => {
                         if let Some(o) = open.take() {
-                            paren = Some((o, ifrom));
-                            break;
+                            if slot.is_none() {
+                                **slot = Some((o, from));
+                            }
                         }
                     }
                     _ => {}
                 }
-                c2 = ito;
             }
         }
+        if first.is_none() {
+            first = Some((ckind, from, to));
+        }
+        last = Some((ckind, from, to));
         cursor = to;
     }
-    let Some((name_from, name_to)) = name else {
-        return;
-    };
-    let hash = name_from > 0 && text.as_bytes().get(name_from - 1) == Some(&b'#');
-    out.calls.push(Call {
-        name: text[name_from..name_to].to_string(),
-        args: paren,
-        hash,
-    });
+    let end = cursor;
+    match kind {
+        SyntaxKind::Raw => out.raws.push(ContentBlock { from: at, to: end }),
+        SyntaxKind::ContentBlock => {
+            // `[` and `]` are the first and last children; the group is what is
+            // between them, which is the range `spans.ts` records.
+            let from = match first {
+                Some((SyntaxKind::LeftBracket, _, to)) => to,
+                _ => at,
+            };
+            let to = match last {
+                Some((SyntaxKind::RightBracket, from, _)) => from,
+                _ => end,
+            };
+            out.content_blocks.push(ContentBlock { from, to });
+        }
+        SyntaxKind::FuncCall => {
+            // Record the call the way the reserve reads one: the callee, the
+            // contents of its parenthesized argument list (bounded by the
+            // parser's own `LeftParen`/`RightParen` pair, so exact even when
+            // the document is otherwise unbalanced), and whether it was written
+            // `#name` in markup.
+            if let Some((name_from, name_to)) = name {
+                let hash = name_from > 0 && text.as_bytes().get(name_from - 1) == Some(&b'#');
+                out.calls.push(Call {
+                    name: text[name_from..name_to].to_string(),
+                    args: paren,
+                    hash,
+                });
+            }
+        }
+        _ => {}
+    }
+    end
+}
+
+/// Where a leaf's bytes end in `text`, starting at the cursor `at`.
+///
+/// The fast path — the source holds the leaf's text at the cursor — is the
+/// rule; the slow path covers the one place the parser drops source bytes: the
+/// single space a raw block trims after its language tag or before a closing
+/// backtick. Those bytes belong to the leaf they were trimmed from, so skipping
+/// them here keeps the leaves tiling the source exactly once, and the next
+/// leaf starts where its own text starts.
+fn leaf_end(text: &str, at: usize, want: &str, fallback: usize) -> usize {
+    if want.is_empty() {
+        return at;
+    }
+    let rest = &text[at..];
+    if rest.starts_with(want) {
+        return at + want.len();
+    }
+    let mut i = 0usize;
+    let mut m = 0usize;
+    while m < want.len() && i < rest.len() {
+        let sc = rest[i..].chars().next().expect("i is a char boundary");
+        let wc = want[m..].chars().next().expect("m is a char boundary");
+        if sc == wc {
+            i += sc.len_utf8();
+            m += wc.len_utf8();
+        } else if sc.is_whitespace() {
+            i += sc.len_utf8();
+        } else {
+            break;
+        }
+    }
+    if m == want.len() {
+        return at + i;
+    }
+    // The tree's text was rewritten some other way: advance by the tree's own
+    // byte length, rounded up to a character boundary so nothing after this
+    // can slice a character in half.
+    let mut end = (at + fallback).min(text.len());
+    while end < text.len() && !text.is_char_boundary(end) {
+        end += 1;
+    }
+    end.max(at)
 }
 
 impl Partition {
@@ -451,6 +522,12 @@ mod tests {
             "#רשימה(\n  פריט[ראשון],\n  פריט[שני],\n)",
             "#כותרת1[פרק] גוף $a$ // סוף\n",
             "טקסט#הערה[הערה פנימית] המשך.",
+            // A raw block whose language tag is followed by a space and a
+            // newline: Typst trims the space and the trimmed byte is in no
+            // leaf's text, so a walk that adds up `node.len()` shifts every
+            // offset after it by one and slices a character in half (fuzz
+            // seed 168).
+            "#קונטקסט(```latex \n```) ואחר כך טקסט",
         ] {
             let p = partition(text);
             let mut at = 0;

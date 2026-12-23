@@ -748,16 +748,25 @@ export function writeChannel(
     return v === "auto" || v === "none" ? null : v;
   };
   const placement = f.placement !== undefined ? f.placement : keep("מיקום");
-  const line = channelLine(
-    name,
-    {
-      source: f.source !== undefined ? f.source : keep("מקור"),
-      placement: placement ? ((HE_VALUES[placement] ?? placement) as Placement) : undefined,
-      region: f.region !== undefined ? f.region : keep("אזור"),
-      height: f.height !== undefined ? f.height : (existing?.args["גובה"] ?? null),
-    },
-    lang,
-  );
+  // Everything the declaration already carried that this call is not about, so
+  // a rewrite is a rewrite and not a reset (the rule writeDestination and
+  // writeRegion follow). A channel may carry settings this panel never shows.
+  const KNOWN = ["מקור", "מיקום", "אזור", "גובה"];
+  const parts: string[] = [`"${name}"`];
+  for (const [key, raw] of Object.entries(existing?.args ?? {})) {
+    if (KNOWN.includes(key)) continue;
+    parts.push(sayArg(key, lang) + ": " + raw);
+  }
+  const source = f.source !== undefined ? f.source : keep("מקור");
+  const region = f.region !== undefined ? f.region : keep("אזור");
+  const height = f.height !== undefined ? f.height : (existing?.args["גובה"] ?? null);
+  if (source) parts.push(`${sayArg("מקור", lang)}: "${source}"`);
+  if (placement) {
+    parts.push(`${sayArg("מיקום", lang)}: "${sayValue(placement, lang)}"`);
+  }
+  if (region) parts.push(`${sayArg("אזור", lang)}: "${region}"`);
+  if (height) parts.push(`${sayArg("גובה", lang)}: ${height}`);
+  const line = `#${sayCommand(CHANNEL_COMMAND, lang)}(${parts.join(", ")})`;
   if (existing) {
     return {
       text: doc.slice(0, existing.from) + line + doc.slice(existing.to),

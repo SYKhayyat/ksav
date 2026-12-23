@@ -21,6 +21,7 @@
 (require 'subr-x)
 (require 'thingatpt)
 (require 'ksav-engine)
+(require 'ksav-doc)
 
 ;; The mode lives in the front door, which requires this file: a `require' back
 ;; the other way is a cycle, and elisp has no way out of one.
@@ -79,23 +80,14 @@ that is where point is left."
     (ksav-insert-template template)))
 
 (defun ksav-insert-template (template)
-  "Insert TEMPLATE, leaving point where its `|' is.
+  "Insert TEMPLATE at point as the engine's `insertedit' service plans it.
 
 Exposed rather than inlined because it is what a snippet, a key binding or a
-`ksav-mode' hook of your own would want, and because it is the one piece of
-Ksav's insertion convention this package has to know.
-
-Written with `substring' rather than with `string-replace', which is the
-obvious spelling and is **Emacs 28**.  This package declares 27.1 — that is
-where `json-parse-string' arrives, and it is what Ubuntu 22.04 ships — so the
-first draft was void-function on every Emacs it claimed to support and worked
-on the one it was written on.  The declared floor is only a claim until
-something runs there; CI does, and that is how this was found."
-  (let ((at (string-match-p "|" template)))
-    (if (not at)
-        (insert template)
-      (insert (substring template 0 at))
-      (save-excursion (insert (substring template (1+ at)))))))
+`ksav-mode' hook of your own would want.  Where the caret lands, the language
+and hash rules, the separators the context needs and the note or list the
+snippet becomes are the engine's answers, not a second elisp reader of the
+`|' convention."
+  (ksav-doc--insert-plan template))
 
 ;;;; ------------------------------------------------------------ the templates
 

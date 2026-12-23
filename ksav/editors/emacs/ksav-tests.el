@@ -459,19 +459,91 @@ character."
 
 ;;;; ------------------------------------------------- the insertion convention
 
+(defun ksav-tests--engine-insert-answer (snippet)
+  "Stand in for the engine's `insertedit plan' over SNIPPET with a `|'.
+The answer is the snippet without the marker and the UTF-16 caret where the
+marker stood, which is the shape the engine answers for an ordinary splice."
+  (let* ((at (string-match-p "|" snippet))
+         (plain (if at
+                    (concat (substring snippet 0 at)
+                            (substring snippet (1+ at)))
+                  snippet))
+         (before (if at (substring snippet 0 at) plain)))
+    `((ok . t)
+      (result . ((kind . "edit")
+                 (text . ,plain)
+                 (cursor . ,(apply #'+ (mapcar (lambda (c) (if (> c #xFFFF) 2 1))
+                                                before))))))))
+
 (ert-deftest ksav-insert-template-leaves-point-in-the-hole ()
-  "A command's `insert' carries a `|' where the caret belongs."
+  "A command's `insert' is planned by the engine, not by elisp's own `|' reader."
   (with-temp-buffer
-    (ksav-insert-template "#הדגשה[|]")
-    (should (string= (buffer-string) "#הדגשה[]"))
-    ;; Between the brackets, which is the whole point of the marker.
-    (should (string= (buffer-substring (point) (point-max)) "]"))))
+    (let ((asked nil))
+      (cl-letf (((symbol-function 'ksav-ask)
+                 (lambda (service payload)
+                   (setq asked (list service payload))
+                   (ksav-tests--engine-insert-answer (alist-get 'snippet payload)))))
+        (ksav-insert-template "#הדגשה[|]"))
+      (should (equal "insertedit" (car asked)))
+      (should (equal "#הדגשה[|]" (alist-get 'snippet (cadr asked))))
+      ;; The marker is gone and point is between the brackets.
+      (should (string= "#הדגשה[]" (buffer-string)))
+      (should (string= "]" (buffer-substring (point) (point-max)))))))
 
 (ert-deftest ksav-insert-template-with-no-marker-lands-at-the-end ()
   (with-temp-buffer
-    (ksav-insert-template "#קו_מפריד")
-    (should (string= (buffer-string) "#קו_מפריד"))
+    (cl-letf (((symbol-function 'ksav-ask)
+               (lambda (_ payload)
+                 (ksav-tests--engine-insert-answer (alist-get 'snippet payload)))))
+      (ksav-insert-snippet "#קו_מפריד"))
+    (should (string= "#קו_מפריד" (buffer-string)))
     (should (= (point) (point-max)))))
+
+(ert-deftest ksav-insert-sends-utf16-offsets-with-hebrew-nikud-and-astral ()
+  "The caret is sent as UTF-16, as the engine counts it.
+A combining mark and a Hebrew letter are each one unit; a character outside the
+BMP is two."
+  (with-temp-buffer
+    (insert "אָ 𝔸")
+    (goto-char (point-max))
+    (let ((payload nil))
+      (cl-letf (((symbol-function 'ksav-ask)
+                 (lambda (_ p)
+                   (setq payload p)
+                   '((ok . t) (result . ((kind . "edit") (text . "") (cursor . 0)))))))
+        (ksav-insert-snippet "#x[|]"))
+      ;; א 1, ָ 2, space 3, 𝔸 4–5 in UTF-16: offset is 5.
+      (should (= 5 (alist-get 'pos payload)))
+      (should (= 5 (alist-get 'to payload))))))
+
+(ert-deftest ksav-insert-snippet-applies-a-rewrite-answer-whole ()
+  "A rewrite is the whole document, and an edit is only the splice."
+  (with-temp-buffer
+    (insert "טקסט")
+    (goto-char 3)
+    (cl-letf (((symbol-function 'ksav-ask)
+               (lambda (&rest _)
+                 '((ok . t)
+                   (result . ((kind . "rewrite")
+                              (text . "שלום עולם")
+                              (caret . 5)))))))
+      (should (ksav-insert-snippet "#x")))
+    (should (string= "שלום עולם" (buffer-string)))
+    ;; UTF-16 caret 5 is after the fifth character of the new text.
+    (should (= 6 (point)))))
+
+(ert-deftest ksav-insert-snippet-does-not-apply-a-refusal ()
+  (with-temp-buffer
+    (insert "טקסט")
+    (let ((said nil))
+      (cl-letf (((symbol-function 'ksav-ask)
+                 (lambda (&rest _)
+                   '((ok . t) (result . ((kind . "refuse") (reason . "כאן אין רשימה"))))))
+                ((symbol-function 'message)
+                 (lambda (fmt &rest args) (setq said (apply #'format fmt args)))))
+        (ksav-insert-snippet "#פריט"))
+      (should (string= "טקסט" (buffer-string)))
+      (should (string-match-p "כאן אין רשימה" said)))))
 
 ;;;; ------------------------------------------------------------- refusals
 
@@ -571,6 +643,53 @@ mark is drawn into the SVG in the coordinates the answer came back in."
     (should (< (string-match-p "<rect" marked) (string-match-p "</svg>" marked))))
   ;; Something that is not an SVG comes back untouched rather than corrupted.
   (should (string= "not a page" (ksav--svg-marked "not a page" 1 1))))
+
+;;;; --------------------------------------------------------- offsets and columns
+
+(ert-deftest ksav-doc-offsets-cross-between-buffer-and-utf16 ()
+  "Hebrew points and astral characters are counted as the engine counts them.
+Every offset on the wire is UTF-16, while Emacs counts characters in the
+buffer: a combining point is one unit on both sides, and an astral character is
+two units on one side and one on the other."
+  (let ((text "אָ 𝔸ב"))
+    ;; Buffer positions: 1 before א, 2 before ָ, 3 before space, 4 before 𝔸, 5 before ב, 6 after ב.
+    (should (= 0 (ksav-doc--offset text 1)))
+    (should (= 2 (ksav-doc--offset text 3)))
+    (should (= 5 (ksav-doc--offset text 5)))
+    (should (= 1 (ksav-doc--position text 0)))
+    (should (= 3 (ksav-doc--position text 2)))
+    ;; A UTF-16 offset inside the surrogate pair lands before the character, not
+    ;; in the middle of it — the best boundary there is.
+    (should (= 4 (ksav-doc--position text 3)))
+    (should (= 4 (ksav-doc--position text 4)))
+    (should (= 5 (ksav-doc--position text 5)))))
+
+(ert-deftest ksav-preview-sends-a-character-column-not-a-display-column ()
+  "`current-column' counts width; the engine counts characters.
+A Hebrew point has no width and a tab has several, so the two disagree on the
+kernel of a Hebrew document."
+  (with-temp-buffer
+    (insert "אָ\t𝔸x")
+    (goto-char (point-min))
+    (forward-char 2)                 ; after א and its point
+    (should (= 3 (ksav-preview--character-column)))
+    (forward-char 1)                 ; after the tab
+    (should (= 4 (ksav-preview--character-column)))
+    (forward-char 1)                 ; after the astral character
+    (should (= 5 (ksav-preview--character-column)))))
+
+(ert-deftest ksav-validity-sends-a-json-false-as-false ()
+  "The page setup's `:false' is `false' on the wire, not the keyword string.
+`json-encode' writes `:false' as a keyword, which the engine declines as a
+boolean and lays the document out with the shipped default instead."
+  (let ((ksav--container '((config . ((two_sided . :false)))))
+        (sent nil))
+    (cl-letf (((symbol-function 'ksav-ask)
+               (lambda (_ payload)
+                 (setq sent (alist-get 'setup payload))
+                 '((ok . t) (valid . t) (refusals . nil) (spec_refusals . nil)))))
+      (with-temp-buffer (ksav-validity)))
+    (should (eq json-false (alist-get 'two_sided sent)))))
 
 ;;;; -------------------------------------------------------------- the sefarim
 

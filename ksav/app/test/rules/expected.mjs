@@ -96,7 +96,6 @@ export const EXPECTED = [
   // the client's answers are the debt of #442 and #444, one row each.
   ...[
     ["what a table cell edit means, and what a row is", 444, "table.ts (cells, rows, and structural table edits)", "tableedit"],
-    ["which document commands a key may run over a range", 444, "editorcommands.ts (the editor command set)", "commandedit"],
     ["which tag a selection may be marked with", 442, "tagselect.ts (tag classes at the caret)", "tags"],
     ["what a style class means, and which paragraph style a line has", 442, "styles.ts (style classes and paragraph styles)", "styles"],
     ["what a command is called, in both languages", 443, "actionsurface.ts (a second command vocabulary beside /commands)", "commands"],

@@ -64,6 +64,7 @@ import {
   applyPreset,
   undoPreset,
   docConfig,
+  ownPageSetup,
   setSetting,
   setPageSetup,
   now,
@@ -105,7 +106,7 @@ import { searchPhrases, swapUntouchedStarter, wireStarter, maybeOnboard } from "
 import { wireTemplates } from "./templates";
 import { boot, scheduleAutoSnapshots, wireBoot } from "./boot";
 import { actions, actionById, runAction, toggleMinimap, minimapDeps, isRunningAction } from "./actionsurface";
-import { insertFold, hideBlockHere, hideLineHere, hiddenBreak, makeListHere, addContentsHere, replaceAll, foldToLevel, foldListsToDepth, runStructureAction, entityAct, adoptPageSetupAsDefault } from "./editorcommands";
+import { insertFold, hideBlockHere, hideLineHere, hiddenBreak, makeListHere, addContentsHere, replaceAll, foldToLevel, foldListsToDepth, runStructureAction, entityAct } from "./editoracts";
 import { saveFileAs } from "./fileui";
 import { showChromeNotice, clearChromeNotice } from "./ribbon";
 import { openDoc, refreshBaseline, updateTitleBar, loadBody, wireDocswitch } from "./docswitch";
@@ -1107,6 +1108,21 @@ function wirePanels() {
   });
   wirePanel("welcome", { close: () => localStorage.setItem("ksav.onboarded", "1") });
 }
+/**
+ * Make the open document's page setup the default for new documents.
+ *
+ * One field, holding the same subtraction a document stores: only what differs
+ * from the shipped defaults. This used to copy all thirty page fields onto
+ * `settings` itself — which is how the app came to hold a second opinion about
+ * every one of them, and how the panel came to print a margin the open document
+ * was not laid out on.
+ */
+export function adoptPageSetupAsDefault(): void {
+  settings.newDocument = ownPageSetup(docConfig());
+  saveSettings();
+  showChromeNotice("setupIsDefault");
+}
+
 function installHooks() {
   wirePanels();
   runtime.onRerenderChrome(rerenderChrome);

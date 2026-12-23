@@ -112,7 +112,7 @@ const noIssue = model.filter(([, v]) => !Number.isInteger(v.issue)).map(([n]) =>
 record("every model entry names the issue that moves it", noIssue.length === 0, noIssue.join(", "));
 
 // ---- 5. the two numbers that may only fall ----
-const MODEL_OF_VIEW = 13; // 15 → 13 with the noteflow commit (#444).
+const MODEL_OF_VIEW = 12; // 15 → 13 → 12 with the noteflow and commandedit commits (#444).
 // 43 since 21 December 2026, with no new reading: the word count moved out of
 // `layout.ts`, which draws and so was never counted here, into `wordcount.ts`.
 // 42 since the format conversion moved to the engine (#442): `interchange.ts`
@@ -120,13 +120,15 @@ const MODEL_OF_VIEW = 13; // 15 → 13 with the noteflow commit (#444).
 // 43 since 2026-12-22: +1 for scanmirror.ts, the transport half of the engine's
 // stateful scan (#238).
 // 42 → 43: `scanmirror.ts`, the transport half of the engine's stateful scan (#238).
+// 40 → 39 (#444, the commandedit commit): `editorcommands.ts` and `entity.ts`
+// are deleted and `editoracts.ts` is the one client half left.
 // 41 → 40 (#444, the noteflow commit): `noteflow.ts` and `notedelete.ts` are
 // deleted and `notenav.ts` is the one client half left.
 // 43 → 41 since `plaintext.ts` and `panelrows.ts` stopped reading the document
 // (#373): the words of a range are the engine's `words` service now, and
 // `panelrows.ts` asks it rather than stripping markup itself. `linked.ts` was
 // not in this population, so deleting it (#64, #68) leaves the number at 41.
-const READERS = 40; // 41 → 40 with the noteflow commit (#444).
+const READERS = 39; // 41 → 40 → 39 with the noteflow and commandedit commits (#444).
 
 record(
   `at most ${MODEL_OF_VIEW} modules of the view hold part of the model`,

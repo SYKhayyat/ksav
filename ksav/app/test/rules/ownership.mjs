@@ -42,7 +42,7 @@ export const CLASSIFIED = {
   actionsurface: { kind: "model", issue: 443, why: "the command vocabulary, which the core also has" },
   tagselect: { kind: "model", issue: 442, why: "which tag a caret's word is, and what it may become" },
   styles: { kind: "model", issue: 442, why: "what a style class means, and which are declared" },
-  editorcommands: { kind: "model", issue: 444, why: "the document commands a key can run" },
+  editoracts: { kind: "transport", issue: null, why: "the client half of the engine's commandedit: claim the command, ask, dispatch the answer" },
 
   // ---- the wiring, which reads the text and decides nothing ----
   // ---- renderers that draw through decorations, not DOM ----
@@ -65,7 +65,6 @@ export const CLASSIFIED = {
   api: { kind: "transport", issue: null, why: "the types of the wire" },
   channels: { kind: "transport", issue: null, why: "the wire's channels and their queues" },
   compartments: { kind: "plumbing", issue: null, why: "editor state slots" },
-  entity: { kind: "plumbing", issue: null, why: "entities to characters" },
   citation: { kind: "plumbing", issue: null, why: "a citation's reference and its place" },
   review: { kind: "plumbing", issue: null, why: "an excerpt for the review panel" },
   editorstate: { kind: "plumbing", issue: null, why: "the editor's extensions and its key handlers" },
@@ -220,7 +219,9 @@ export const QUESTIONS = [
     id: "edit-commands",
     question: "which document commands a key may run over a range",
     engine: "commandedit",
-    view: ["editorcommands.ts (the editor command set)"],
+    // `editorcommands.ts` and `entity.ts` are deleted (#444): the commands are
+    // `editoracts.ts` and the rules are the engine's `commandedit`.
+    view: [],
     issue: 444,
   },
   {

@@ -35,7 +35,7 @@ import { docTextNow, editStyleHere } from "./ribbon";
 import { docTextOf } from "./spans";
 import { foldAll, unfoldAll } from "@codemirror/language";
 import { healAll } from "./bracket-lint";
-import { insertFold, hideBlockHere, hideLineHere, hiddenBreak, makeListHere, addContentsHere, foldToLevel, foldListsToDepth, runStructureAction, entityAct } from "./editorcommands";
+import { insertFold, hideBlockHere, hideLineHere, hiddenBreak, makeListHere, addContentsHere, foldToLevel, foldListsToDepth, runStructureAction, entityAct } from "./editoracts";
 import { insertSnippet, insertCommand, tieredNoteHere, docLang } from "./insert";
 import { jumpDeferred, deferHere, recallHere, deferAll, inlineAll, sortDeferredBodies } from "./deferred-editor";
 import { linkifySelection, refreshSources, askForMekor } from "./girsa";

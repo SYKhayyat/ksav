@@ -27,7 +27,7 @@ import { bracketMatching, foldGutter } from "@codemirror/language";
 import { closeBrackets } from "@codemirror/autocomplete";
 import { search } from "@codemirror/search";
 
-import * as hiding from "./hiding";
+import { commandEdit } from "./edits";
 import * as spell from "./spell";
 import { sourcesOf } from "./api";
 import { apparatusLint } from "./apparatus-lint";
@@ -143,14 +143,22 @@ export function buildExtensions(writer: boolean, deps: StateDeps): Extension[] {
       const sel = view.state.selection.main;
       if (!sel.empty || from !== sel.from || to !== sel.to) return false;
       const doc = docTextOf(view.state.doc);
-      const closer = hiding.foldCloser(doc, from);
-      if (!closer) return false;
-      view.dispatch({
-        changes: { from, to, insert: "{" + closer.insert },
-        selection: { anchor: closer.caret },
-        userEvent: "input.type",
+      // The brace itself is the editor's — let it through — and the closer,
+      // the blank line and the caret are the engine's answer (`commandedit
+      // fold-closer`): applied only while the document is still the one the
+      // question was asked about, so a fast typist is never edited under.
+      void commandEdit(doc, "fold-closer", { from, to, pos: from }).then((answer) => {
+        const edit = answer.edit;
+        if (!edit || !("insert" in edit) || typeof edit.insert !== "string") return;
+        const here = docTextOf(view.state.doc);
+        if (here !== doc.slice(0, from) + "{" + doc.slice(from)) return;
+        view.dispatch({
+          changes: { from: from + 1, insert: edit.insert },
+          selection: { anchor: edit.caret },
+          userEvent: "input.type",
+        });
       });
-      return true;
+      return false;
     }),
     closeBrackets(),
     // What it is allowed to close: two switches, in a compartment because they

@@ -1,0 +1,300 @@
+// What the editor's structure commands do to the document.
+//
+// These are the bodies behind the structure menu, the keymap and the ribbon:
+// fold, hide, hidden break, list, contents, entity edits, and running one
+// registry operation. They used to decide the edits themselves; every one of
+// those rules is the engine's now (#444) — `commandedit` for the fold, the two
+// hides, the contents call and the entity operations, `listedit` for making a
+// list from the block, `structure` for where a sticky ribbon acts. What is left
+// here is the command: claim the key, ask, dispatch what the engine answered,
+// and say so when the answer is a refusal.
+//
+// # Why a command claims its key before the answer is in
+//
+// The asks are async on every transport and a command is called from a key
+// handler, a ribbon button and the palette. Claiming is safe for a *command*
+// (unlike Enter in a list) because a command has no editor default to fall
+// through to: the key was bound to this operation and to nothing else. A
+// refusal is a sentence on the status line, not a silent nothing.
+
+import { unfoldAll, foldEffect, foldService } from "@codemirror/language";
+import type { EditorView } from "@codemirror/view";
+import type { CommandEditAnswer, EditAnswer } from "./api";
+import { commandEdit, listEdit } from "./edits";
+import { docLang } from "./insert";
+import { noteAction } from "./macros";
+import { scheduleCompile } from "./compile";
+import * as runtime from "./runtime";
+import { setStatus, editDoc } from "./runtime";
+import { docTextOf } from "./spans";
+import { t, tf } from "./i18n";
+import { updateContextBar } from "./contextbar";
+import * as structure from "./structure";
+import { docTextNow } from "./ribbon";
+
+/** A replacement the view dispatches, and where the selection lands in it. */
+interface HidingEdit {
+  text: string;
+  from: number;
+  to: number;
+  select: [number, number];
+}
+
+/** The document and the selection, as every command here asks about them. */
+function selectionText(): { doc: string; from: number; to: number } {
+  const sel = runtime.view.state.selection.main;
+  return { doc: docTextOf(runtime.view.state.doc), from: sel.from, to: sel.to };
+}
+
+/**
+ * Start an ask and act on the answer. A failed ask changes nothing and says so
+ * on the console: there is nothing a writer could do about a dropped request
+ * that the other surfaces do not already report.
+ */
+function asks<T>(promise: Promise<T>, then: (answer: T) => void): void {
+  const handled = promise.then(then, (e: unknown) => {
+    console.warn("ksav: an editing command did not answer", e);
+  });
+  void handled;
+}
+
+/** Whether an answer carries a whole-text edit, and which. */
+function isTextEdit(edit: EditAnswer | { insert: string; caret: number } | null | undefined): edit is EditAnswer {
+  return !!edit && typeof edit === "object" && "text" in edit && typeof edit.text === "string";
+}
+
+/** The `hide`/`fold` answer as the view's edit, or null when it carries none. */
+function hidingFrom(answer: CommandEditAnswer): HidingEdit | null {
+  if (typeof answer.text !== "string") return null;
+  if (typeof answer.from !== "number" || typeof answer.to !== "number") return null;
+  const select = answer.select ?? [answer.from, answer.from];
+  return { text: answer.text, from: answer.from, to: answer.to, select: [select[0], select[1]] };
+}
+
+export function applyHiding(edit: HidingEdit): void {
+  runtime.view.dispatch({
+    changes: { from: edit.from, to: edit.to, insert: edit.text },
+    selection: { anchor: edit.select[0], head: edit.select[1] },
+  });
+  runtime.view.focus();
+  scheduleCompile();
+}
+
+/** Fold the selection into `//{ … //}` — `commandedit fold`. */
+export function insertFold(): boolean {
+  if (!runtime.view) return false;
+  const { doc, from, to } = selectionText();
+  asks(commandEdit(doc, "fold", { from, to, label: t("foldName") }), (answer) => {
+    const edit = hidingFrom(answer);
+    if (edit) applyHiding(edit);
+  });
+  return true;
+}
+
+/** Hide the block with `/* … *\/`, or reveal the one the caret is in. */
+export function hideBlockHere(): boolean {
+  if (!runtime.view) return false;
+  const { doc, from, to } = selectionText();
+  asks(commandEdit(doc, "hide-block", { from, to, label: t("hiddenName") }), (answer) => {
+    const edit = hidingFrom(answer);
+    if (edit) applyHiding(edit);
+  });
+  return true;
+}
+
+/** Hide the selected lines with `//`, or bring them back. */
+export function hideLineHere(): boolean {
+  if (!runtime.view) return false;
+  const { doc, from, to } = selectionText();
+  asks(commandEdit(doc, "hide-lines", { from, to }), (answer) => {
+    const edit = hidingFrom(answer);
+    if (edit) applyHiding(edit);
+  });
+  return true;
+}
+
+/**
+ * A block comment opened on two lines, with the caret between them.
+ *
+ * With a selection this is the block hide; with none it writes `/*` and `*\/`
+ * on two lines and leaves the caret where the writing continues. That blank
+ * middle is the command's own text, not a rule about the document.
+ */
+export function hiddenBreak(): boolean {
+  if (!runtime.view) return false;
+  const sel = runtime.view.state.selection.main;
+  if (!sel.empty) return hideBlockHere();
+  const text = "/*\n*/";
+  runtime.view.dispatch({
+    changes: { from: sel.from, insert: text },
+    // After the closer, on the new line: the caret is where the writing
+    // continues, and what is typed there joins the word before the break.
+    selection: { anchor: sel.from + text.length },
+  });
+  runtime.view.focus();
+  scheduleCompile();
+  return true;
+}
+
+/** Turn the selected paragraphs into a real list — `listedit make`. */
+export function makeListHere(): boolean {
+  if (!runtime.view) return false;
+  const { doc, from, to } = selectionText();
+  asks(listEdit(doc, "make", { pos: from, to, kind: "auto", lang: docLang() }), (answer) => {
+    const edit = answer.edit;
+    if (edit) {
+      editDoc(edit.text, edit.caret);
+      runtime.view.focus();
+      return;
+    }
+    // Which refusal it is: already a list, or nothing here to make one of. The
+    // engine answers both, in the same breath.
+    asks(listEdit(doc, "at", { pos: from }), (at) => {
+      setStatus(t(at.list ? "why.alreadyAList" : "why.nothingToList"), "warn");
+    });
+  });
+  return true;
+}
+
+export function replaceAll(text: string, caret: number): void {
+  editDoc(text, caret);
+  scheduleCompile();
+  runtime.view.focus();
+}
+
+/** Put the table of contents call in — `commandedit add-contents`. */
+export function addContentsHere(): boolean {
+  if (!runtime.view) return false;
+  const doc = docTextNow();
+  asks(commandEdit(doc, "add-contents", { lang: docLang() }), (answer) => {
+    const edit = answer.edit;
+    if (!isTextEdit(edit)) {
+      setStatus(t("why.contentsAlready"), "warn");
+      return;
+    }
+    editDoc(edit.text, edit.caret);
+    runtime.view.focus();
+  });
+  return true;
+}
+
+/** Fold every section at or below `level` — the engine says where they are. */
+export function foldToLevel(view: EditorView, level: number): void {
+  unfoldAll(view);
+  const doc = docTextOf(view.state.doc);
+  asks(commandEdit(doc, "fold-sections", { level }), (answer) => {
+    const effects = [];
+    for (const h of answer.headings ?? []) {
+      const line = view.state.doc.lineAt(h.from);
+      for (const service of view.state.facet(foldService)) {
+        const range = service(view.state, line.from, line.to);
+        if (range) {
+          effects.push(foldEffect.of(range));
+          break;
+        }
+      }
+    }
+    if (effects.length) view.dispatch({ effects });
+    setStatus(effects.length ? tf("foldLevel", String(level)) : t("noHeadings"), effects.length ? "ok" : "");
+  });
+}
+
+/** Fold every list at or deeper than `depth` — the engine says which lines. */
+export function foldListsToDepth(view: EditorView, depth: number): void {
+  unfoldAll(view);
+  const doc = docTextOf(view.state.doc);
+  asks(commandEdit(doc, "fold-lists", { depth }), (answer) => {
+    const effects = [];
+    const seen = new Set<number>();
+    for (const at of answer.lines ?? []) {
+      const line = view.state.doc.lineAt(at);
+      if (seen.has(line.from)) continue;
+      seen.add(line.from);
+      for (const service of view.state.facet(foldService)) {
+        const range = service(view.state, line.from, line.to);
+        if (range) {
+          effects.push(foldEffect.of(range));
+          break;
+        }
+      }
+    }
+    if (effects.length) view.dispatch({ effects });
+    setStatus(
+      effects.length ? tf("foldListDepth", String(depth)) : t("noListsToFold"),
+      effects.length ? "ok" : "",
+    );
+  });
+}
+
+/**
+ * Run one registry operation at the caret (`sticky`: at the position a sticky
+ * ribbon is acting on).
+ *
+ * The registry's operation is the engine's; this asks it and applies the edit.
+ * Returns whether the operation was claimed — a key bound to a registry
+ * operation is bound to nothing else.
+ */
+export function runStructureAction(action: structure.StructureAction, sticky = false): boolean {
+  if (!runtime.view) return false;
+  noteAction(action.id);
+  const doc = docTextOf(runtime.view.state.doc);
+  const caret = runtime.view.state.selection.main.head;
+  const pos = sticky ? (structure.structureNear(doc, caret)?.pos ?? caret) : caret;
+  const edit = action.run(doc, pos);
+  if (!edit) return false;
+  // An operation can apply and still produce the same source — swapping two
+  // identical rows is a real edit with no visible result. Dispatching the
+  // document over itself would push an empty step onto the undo stack and
+  // recompile for nothing, so only the caret moves.
+  const changed = edit.text !== doc;
+  editDoc(edit.text, edit.caret, { scrollIntoView: true });
+  if (changed) scheduleCompile();
+  requestAnimationFrame(updateContextBar);
+  return true;
+}
+
+/**
+ * Select, unwrap or remove the entity at the caret — `commandedit entity-at`
+ * and the three operations that follow it.
+ */
+export function entityAct(what: "select" | "unwrap" | "remove"): boolean {
+  const view = runtime.view;
+  if (!view) return false;
+  const doc = docTextOf(view.state.doc);
+  const sel = view.state.selection.main;
+  asks(commandEdit(doc, "entity-at", { from: sel.from, to: sel.to }), (at) => {
+    const node = at.node;
+    if (!node) {
+      setStatus(t("noEntityHere"), "warn");
+      return;
+    }
+    asks(commandEdit(doc, what, { from: sel.from, to: sel.to }), (answer) => {
+      const edit = answer.edit;
+      if (what === "select") {
+        if (!isTextEdit(edit)) {
+          setStatus(t("noEntityHere"), "warn");
+          return;
+        }
+        view.dispatch({ selection: { anchor: edit.caret, head: edit.to ?? edit.caret }, scrollIntoView: true });
+        setStatus(tf("entitySelected", node.name), "");
+        return;
+      }
+      if (!isTextEdit(edit)) {
+        // The construct whose text is not all in its body — `#סימן("א", […])`
+        // carries the siman number as an argument. Unwrapping to the body alone
+        // would drop it, which is the writer's text going missing quietly, so
+        // the offer is the one that says what it does.
+        setStatus(tf("entityKeepsNothing", node.name), "warn");
+        return;
+      }
+      editDoc(edit.text, edit.caret);
+      if (edit.to !== undefined) {
+        view.dispatch({ selection: { anchor: edit.caret, head: edit.to } });
+      }
+      scheduleCompile();
+      setStatus(tf(what === "unwrap" ? "entityUnwrapped" : "entityRemoved", node.name), "ok");
+      view.focus();
+    });
+  });
+  return true;
+}

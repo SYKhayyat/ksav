@@ -1,9 +1,11 @@
-
 // The structure commands: what the menu, the keymap and the ribbon actually do.
 //
 // These thirteen functions were `main.ts`'s (wave 6 of #188) and they are the
 // leaf layer of `installHooks`'s dependency graph — nothing here needed another
-// main-local, which is why it could move with no seam at all.
+// main-local, which is why it could move with no seam at all. Their rules are
+// the engine's `commandedit` and `listedit` now (#444): `editorcommands.ts` is
+// deleted and `editoracts.ts` is the command half — it claims the key, asks the
+// service, and dispatches what the answer carries.
 //
 // The assertions are about the two things that are easy to get wrong and
 // invisible afterwards: where the caret lands after a command edits the
@@ -15,7 +17,7 @@ import { dirOf } from "../tools/paths.mjs";
 import path from "node:path";
 
 const SRC = path.resolve(dirOf(import.meta.url), "..", "src");
-const EC = readFileSync(path.join(SRC, "editorcommands.ts"), "utf8");
+const EC = readFileSync(path.join(SRC, "editoracts.ts"), "utf8");
 const stripComments = (s) =>
   s
     .replace(/\/\*[\s\S]*?\*\//g, "")
@@ -25,7 +27,7 @@ const stripComments = (s) =>
 const CODE = stripComments(EC);
 
 export async function run() {
-  const mod = await import("../.tmp-test/editorcommands.mjs");
+  const mod = await import("../.tmp-test/editoracts.mjs");
 
   for (const name of [
     "applyHiding",
@@ -40,17 +42,39 @@ export async function run() {
     "foldListsToDepth",
     "runStructureAction",
     "entityAct",
-    "adoptPageSetupAsDefault",
   ]) {
-    check(`editorcommands exports ${name}`, typeof mod[name], "function");
+    check(`editoracts exports ${name}`, typeof mod[name], "function");
   }
+
+  // ---- every rule is the engine's ------------------------------------------
+  //
+  // Each command asks its service with the arguments the engine documents, and
+  // applies the answer. The rules themselves are `engine/src/edits.rs`.
+  for (const [what, service, op] of [
+    ["insertFold", "commandEdit", "fold"],
+    ["hideBlockHere", "commandEdit", "hide-block"],
+    ["hideLineHere", "commandEdit", "hide-lines"],
+    ["makeListHere", "listEdit", "make"],
+    ["addContentsHere", "commandEdit", "add-contents"],
+    ["foldToLevel", "commandEdit", "fold-sections"],
+    ["foldListsToDepth", "commandEdit", "fold-lists"],
+  ]) {
+    ok(
+      `${what} asks the engine's ${service} \`${op}\``,
+      new RegExp(`function ${what}\\([\\s\\S]{0,900}?${service}\\(doc, "${op}"`).test(CODE),
+    );
+  }
+  ok(
+    "entityAct asks the engine which entity is at the caret",
+    /entityAct[\s\S]{0,700}?commandEdit\(doc, "entity-at"/.test(CODE),
+  );
 
   // ---- where the caret lands ----------------------------------------------
   //
-  // `applyHiding` replaces a range and puts the selection where the module
-  // computed it. That is the whole point of `Edit` carrying `select`: a hiding
-  // command that left the caret at the edit's start would drop the writer at the
-  // top of the hidden region every time.
+  // `applyHiding` replaces a range and puts the selection where the engine
+  // computed it. That is the whole point of the answer carrying `select`: a
+  // hiding command that left the caret at the edit's start would drop the writer
+  // at the top of the hidden region every time.
   ok(
     "applyHiding uses the selection the module computed, not the edit's start",
     /selection:\s*\{\s*anchor:\s*edit\.select\[0\],\s*head:\s*edit\.select\[1\]\s*\}/.test(CODE),
@@ -66,7 +90,7 @@ export async function run() {
   // Every command that changes the document recompiles it; a silent edit would
   // leave the preview showing the previous text.
   for (const cmd of ["applyHiding", "replaceAll", "hiddenBreak"]) {
-    ok(`${cmd} asks for a recompile`, new RegExp(`function ${cmd}\\([\\s\\S]{0,400}scheduleCompile\\(\\)`).test(CODE));
+    ok(`${cmd} asks for a recompile`, new RegExp(`function ${cmd}\\([\\s\\S]{0,500}scheduleCompile\\(\\)`).test(CODE));
   }
 
   // ---- and it says so when there is nothing to do --------------------------
@@ -86,6 +110,6 @@ export async function run() {
   //
   // If this file needed a `wire…` seam, it was not the leaf layer it looked like
   // and `installHooks` cannot be moved next.
-  notOk("editorcommands takes no wiring seam", /\bwire[A-Z]\w*\(/.test(CODE));
-  notOk("editorcommands does not import main", /from\s+"\.\/main"/.test(CODE));
+  notOk("editoracts takes no wiring seam", /\bwire[A-Z]\w*\(/.test(CODE));
+  notOk("editoracts does not import main", /from\s+"\.\/main"/.test(CODE));
 }

@@ -111,6 +111,10 @@ const INVENTORY = {
   // so `notedelete.ts` is gone and its `void wordsOf` with it. The three sites
   // that replaced it in the noteflow commit:
   "src/edits.ts:ask": "guarded; the shelf asks once and answers with the engine's reply or nothing",
+  // The structure commands claim their key and ask the engine (#444).
+  "src/editoracts.ts:commandEdit": "guarded; asks() reports a failed ask on the console and changes nothing",
+  "src/editoracts.ts:listEdit": "guarded; the same asks() path as every other command",
+  "src/editorstate.ts:commandEdit": "guarded; a failed fold-closer ask leaves the brace the writer typed alone",
   "src/editorstate.ts:followMarker": "guarded; a refused note lookup falls back to the click's own reveal",
   "src/noteschooser.ts:followIntoNote": "guarded; a refused placement leaves the caret where the insertion put it",
   "src/narrowing.ts:wordsOf": "guarded; wordsOf never rejects — a refused ask answers empty",

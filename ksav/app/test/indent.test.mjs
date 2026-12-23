@@ -306,4 +306,48 @@ export async function run() {
     check("and is not probed to find that out", e.seen.outside, 2);
     check("nothing was ever put inside the content", e.seen.inContent + other.seen.inContent, 0);
   }
+
+  {
+    // # Deep nesting used to cost the square of the bracket count per line
+    //
+    // The plan is rebuilt on every keystroke while the indent view is on, and
+    // it asked every qualifying bracket about every line — with a walk of the
+    // frame list inside that. Thirty nested tags made thousands of visits; a
+    // sefer of hundreds cost millions and read as the whole pane lagging.
+    //
+    // The work is counted, not timed: one pass over the frames and a bisection
+    // per frame against the line starts. And the answer is held to the old
+    // definition, written out here, so the faster way is the same rule.
+    const depth = 30;
+    let nested = "";
+    for (let i = 0; i < depth; i += 1) nested += `#הדגשה[מילה ${i} עוד `;
+    nested += "סוף";
+    nested += "]".repeat(depth);
+    nested += "\nמחוץ\n";
+
+    const work = { steps: 0 };
+    const plan = planIndent(nested, opts({ minWords: 1 }), 80, work);
+    ok("a deeply nested document plans its lines", plan.length >= depth + 1);
+    ok(
+      "and the plan reads the frames a bounded number of times",
+      work.steps <= 200 * (depth + 10),
+      `${work.steps} steps for ${depth} nested tags`,
+    );
+
+    // The old definition: for every line start, count the qualifying frames
+    // that enclose it by walking the whole frame list for each.
+    const openClose = [];
+    const stack = [];
+    for (let i = 0; i < nested.length; i += 1) {
+      if (nested[i] === "[") stack.push(i);
+      else if (nested[i] === "]" && stack.length) openClose.push([stack.pop(), i]);
+    }
+    const oldLevel = (from) =>
+      openClose.filter(([open, close]) => open < from && from <= close).length;
+    ok(
+      "the levels are the old walk's levels",
+      plan.every((line) => line.level === Math.min(oldLevel(line.from), maxLevel(opts({ minWords: 1 }), 80))),
+      "a level disagrees with the old definition",
+    );
+  }
 }

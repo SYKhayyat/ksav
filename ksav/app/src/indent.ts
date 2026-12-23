@@ -135,6 +135,52 @@ export interface VisualLine {
   blank: boolean;
 }
 
+/** For the cost fence: the passes the planner makes, counted and not timed. */
+export interface PlanWork {
+  steps: number;
+}
+
+/** First index of `list` whose value is above `x`. */
+function upperBound(list: readonly number[], x: number, work?: PlanWork): number {
+  let lo = 0;
+  let hi = list.length;
+  while (lo < hi) {
+    if (work) work.steps++;
+    const mid = (lo + hi) >> 1;
+    if (list[mid] <= x) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/** The offsets where each run of non-whitespace begins, made once a document. */
+function wordStartsOf(doc: string, work?: PlanWork): number[] {
+  const starts: number[] = [];
+  const re = /\S+/gu;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(doc)) !== null) {
+    if (work) work.steps++;
+    starts.push(m.index);
+  }
+  return starts;
+}
+
+/**
+ * Words in `doc[from..to)`, read off the word starts rather than a regex per
+ * body: a deeply nested document asked the regex over the same text once per
+ * enclosing bracket, the square of its depth.
+ */
+function wordsIn(starts: readonly number[], doc: string, from: number, to: number, work?: PlanWork): number {
+  if (to <= from) return 0;
+  const lo = upperBound(starts, from - 1, work);
+  const hi = upperBound(starts, to - 1, work);
+  let count = hi - lo;
+  // A slice that begins inside a word counts that partial word, though its
+  // start lies before the slice.
+  if (from > 0 && !/\s/.test(doc[from]) && !/\s/.test(doc[from - 1])) count += 1;
+  return count;
+}
+
 /**
  * Every visual line the view should draw, in document order.
  *
@@ -144,16 +190,22 @@ export interface VisualLine {
  * blank line takes the level of the line above it, which is what "shares an indent
  * level" means.
  */
-export function planIndent(doc: string, opts: IndentOptions, width: number): VisualLine[] {
+export function planIndent(doc: string, opts: IndentOptions, width: number, work?: PlanWork): VisualLine[] {
   const ceiling = maxLevel(opts, width);
   const s = scan(doc);
   const structural = s.frames.filter((f) => doc[f.open] === "[");
 
   // Rule 4, once per frame: does this body earn a break?
-  const qualifies = new Set<number>();
+  const startsInWords = opts.minWords > 0 && structural.length > 0 ? wordStartsOf(doc, work) : null;
+  const qualifying: { open: number; close: number }[] = [];
   for (const f of structural) {
-    const body = doc.slice(f.open + 1, Math.min(f.close, doc.length));
-    if (wordCount(body) >= opts.minWords) qualifies.add(f.open);
+    if (work) work.steps++;
+    const bodyFrom = f.open + 1;
+    const bodyTo = Math.min(f.close, doc.length);
+    const words = startsInWords
+      ? wordsIn(startsInWords, doc, bodyFrom, bodyTo, work)
+      : wordCount(doc.slice(bodyFrom, bodyTo));
+    if (words >= opts.minWords) qualifying.push({ open: f.open, close: f.close });
   }
 
   /** Rule 5's shared level, and rule 1's breaks, all from one walk. */
@@ -166,35 +218,47 @@ export function planIndent(doc: string, opts: IndentOptions, width: number): Vis
   let at = 0;
   for (let i = 0; i <= doc.length; i++) {
     if (i === doc.length || doc[i] === "\n") {
+      if (work) work.steps++;
       noteStart(at, false, doc.slice(at, i).trim() === "");
       at = i + 1;
     }
   }
 
   // Rule 1 — the break after each qualifying bracket.
-  for (const open of qualifies) {
-    const frame = structural.find((f) => f.open === open)!;
-    noteStart(open + 1, true, false);
+  for (const frame of qualifying) {
+    if (work) work.steps++;
+    noteStart(frame.open + 1, true, false);
     // After the `]`. For an unclosed tag `close` is the end of the document, and
     // there is no line to begin there — so nothing is added, and the plan stays a
     // plan rather than inventing a position that is not in the text.
     if (frame.close < doc.length) noteStart(frame.close + 1, true, false);
   }
 
-  // Depth at a position: how many qualifying brackets enclose it. The last one to
-  // close is the innermost, so counting the enclosing set is the same as counting
-  // out.
-  const depthAt = (pos: number): number => {
-    let d = 0;
-    for (const open of qualifies) {
-      const frame = structural.find((f) => f.open === open)!;
-      if (frame.open < pos && pos <= frame.close) d++;
+  const keys = [...starts.keys()].sort((a, b) => a - b);
+
+  // Depth at a position: how many qualifying brackets enclose it. One range
+  // addition per qualifying frame, then a prefix sum over the line starts,
+  // rather than a walk over every qualifying frame for every line with a search
+  // of the frame list inside it — the square of the bracket count per keystroke
+  // in a deeply nested sefer, and the indent redecorates on every keystroke
+  // while it is on.
+  const diff = new Int32Array(keys.length + 1);
+  for (const frame of qualifying) {
+    if (work) work.steps++;
+    const i = upperBound(keys, frame.open, work);
+    const j = upperBound(keys, frame.close, work);
+    if (i < j) {
+      diff[i] += 1;
+      diff[j] -= 1;
     }
-    return d;
-  };
+  }
 
   const out: VisualLine[] = [];
-  for (const from of [...starts.keys()].sort((a, b) => a - b)) {
+  let depth = 0;
+  for (let k = 0; k < keys.length; k++) {
+    if (work) work.steps++;
+    depth += diff[k];
+    const from = keys[k];
     const meta = starts.get(from)!;
     // # Rule 5, and why there is no special case for it here
     //
@@ -203,18 +267,18 @@ export function planIndent(doc: string, opts: IndentOptions, width: number): Vis
     // clause to do it — take the level of the line above. A mutation that removed
     // that clause **passed every test**, and the reason is worth more than the
     // clause: a line is planned at every depth transition, including just after
-    // each `]`, so the line above a blank line is already at the depth that
-    // `depthAt` computes for the blank line itself. The two are not merely equal on
+    // each `]`, so the line above a blank line is already at the depth the prefix
+    // sum computes for the blank line itself. The two are not merely equal on
     // the fixtures I had — they are equal because a blank line cannot be reached
     // without having crossed a planned boundary.
     //
     // So the clause was dead code with a persuasive comment attached, and it is
-    // gone. Rule 5 is held below by `depthAt` **and by a test that fails when
-    // `depthAt` is made to ignore blank lines** — which is the assertion that was
+    // gone. Rule 5 is held below by the level **and by a test that fails when the
+    // level is made to ignore blank lines** — which is the assertion that was
     // missing when the clause seemed necessary.
     out.push({
       from,
-      level: Math.min(depthAt(from), ceiling),
+      level: Math.min(depth, ceiling),
       viewBreak: meta.viewBreak,
       blank: meta.blank,
     });

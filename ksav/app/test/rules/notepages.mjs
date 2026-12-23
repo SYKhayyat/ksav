@@ -52,7 +52,7 @@ import { formatsFor } from "./formats.mjs";
 import { judge } from "./expected.mjs";
 import { readPdf } from "./pdf.mjs";
 import { openApp } from "../pageserve.mjs";
-import { importFile, loadFactor, openWindow, retries, settledPreview, showPreview } from "./window.mjs";
+import { importFile, openWindow, settledPreview, showPreview } from "./window.mjs";
 import * as budget from "./budget.mjs";
 
 const FILTER = process.argv[2] ?? "";

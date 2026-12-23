@@ -36,7 +36,7 @@
 // flake's *Node* must match because Node 24 is both a stated value and an
 // installed package.
 
-import { readFileSync, readdirSync, existsSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { APP, ROOT } from "../tools/paths.mjs";
 import { check, ok } from "./harness.mjs";

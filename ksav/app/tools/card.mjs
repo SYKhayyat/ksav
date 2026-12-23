@@ -12,7 +12,6 @@
 // and a hand-written second list of them would be the same problem with one more
 // copy to forget about.
 
-import { readFile } from "node:fs/promises";
 import { commands } from "./commands.mjs";
 import { loadMany } from "./load.mjs";
 import { pathToFileURL } from "node:url";

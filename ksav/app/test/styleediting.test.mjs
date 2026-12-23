@@ -52,7 +52,6 @@ const MAIN =
 const MACROS_SRC = readFileSync(path.join(HERE, "..", "src", "macros.ts"), "utf8");
 const ACTIONS_SRC = readFileSync(path.join(HERE, "..", "src", "actions.ts"), "utf8");
 const STYLES_PANEL = readFileSync(path.join(HERE, "..", "src", "stylespanel.ts"), "utf8");
-import { fieldControl } from "../.tmp-test/stylecontrols.mjs";
 const STYLE_CONTROLS = readFileSync(path.join(HERE, "..", "src", "stylecontrols.ts"), "utf8");
 const RIBBON = readFileSync(path.join(HERE, "..", "src", "ribbon.ts"), "utf8");
 const CONTEXTBAR = readFileSync(path.join(HERE, "..", "src", "contextbar.ts"), "utf8");

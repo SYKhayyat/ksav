@@ -13,7 +13,7 @@
 // is a skip or a failure; this file only says which one it is.
 
 import { createServer } from "node:http";
-import { readFile, stat } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { existsSync, readdirSync, statSync } from "node:fs";
 import { extname, join, dirname, normalize, resolve } from "node:path";
 import { fileURLToPath } from "node:url";

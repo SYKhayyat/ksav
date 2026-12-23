@@ -18,7 +18,7 @@
 // with; offering nine depths on the menu and three in the keymap is a chooser
 // on one surface.
 
-import { check, ok, notOk } from "./harness.mjs";
+import { check, ok } from "./harness.mjs";
 import { nowhere } from "./source.mjs";
 import { MAX_LEVEL } from "../.tmp-test/spans.mjs";
 import { DEFAULT_KEYS } from "../.tmp-test/bindings.mjs";

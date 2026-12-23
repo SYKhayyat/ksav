@@ -8,7 +8,6 @@
 
 import { check, ok } from "./harness.mjs";
 import { readFileSync } from "node:fs";
-import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { minimapExtension, configFor, clampPlacement, defaultPlacement, KEEP_ONSCREEN } from "../.tmp-test/minimap.mjs";
 import { MINIMAP_WIDTH, minimapIsOpen, wireMinimapPanel } from "../.tmp-test/minimapstrip.mjs";

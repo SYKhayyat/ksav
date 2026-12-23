@@ -110,6 +110,23 @@ fn scalar_utf16(b: u8) -> usize {
     }
 }
 
+/// The byte length of the newline scalar at `at`, or `None` when the scalar is
+/// not a newline in Typst's sense: `\n`, vertical tab, form feed, `\r`, next
+/// line, line separator, or paragraph separator.
+#[inline]
+fn newline_len(bytes: &[u8], at: usize) -> Option<usize> {
+    match *bytes.get(at)? {
+        b'\n' | 0x0b | 0x0c | b'\r' => Some(1),
+        0xc2 if bytes.get(at + 1) == Some(&0x85) => Some(2),
+        0xe2 if bytes.get(at + 1) == Some(&0x80)
+            && matches!(bytes.get(at + 2), Some(&0xa8) | Some(&0xa9)) =>
+        {
+            Some(3)
+        }
+        _ => None,
+    }
+}
+
 /// UTF-16 code units of `bytes`, which must begin and end on scalar boundaries.
 #[inline]
 fn utf16_width(bytes: &[u8]) -> usize {
@@ -531,7 +548,7 @@ pub fn scan_pass(text: &str, recover: bool) -> Facts {
     while i < n {
         let c = bytes[i];
 
-        if c == b'\n' {
+        if let Some(width) = newline_len(bytes, i) {
             if let Some((depth, restore, frame)) = code_line {
                 if stack.len() == depth {
                     context = restore;
@@ -539,7 +556,7 @@ pub fn scan_pass(text: &str, recover: bool) -> Facts {
                     code_line = None;
                 }
             }
-            i += 1;
+            i += width;
             at += 1;
             continue;
         }
@@ -549,7 +566,10 @@ pub fn scan_pass(text: &str, recover: bool) -> Facts {
             if bytes[i + 1] == b'/'
                 && !(context == Context::Content && is_http_link_colon(bytes, i))
             {
-                let to = text[i..].find('\n').map_or(n, |skip| i + skip);
+                let mut to = i;
+                while to < n && newline_len(bytes, to).is_none() {
+                    to += scalar_len(bytes[to]);
+                }
                 let width = utf16_width(&bytes[i..to]);
                 push_range(&mut facts.comments, at, at + width, false);
                 at += width;
@@ -1090,10 +1110,7 @@ mod tests {
         // the only group.
         assert_eq!(facts.frames.len(), 1);
         assert_eq!(facts.delims.len(), 2);
-        assert!(facts
-            .delims
-            .iter()
-            .all(|d| d.name.as_ref() == "f" || !d.opener));
+        assert!(facts.delims.iter().all(|d| &*d.name == "f" || !d.opener));
     }
 
     /// Code comments are always comments, even straight after a colon.
@@ -1104,7 +1121,7 @@ mod tests {
         assert_eq!(facts.comments[0].from, 5);
         // The `)` and the rest of the line were eaten by the comment, so the
         // `#f(` frame is still open at the end of the document.
-        assert_eq!(facts.frames[0].name.as_ref(), "f");
+        assert_eq!(&*facts.frames[0].name, "f");
         assert_eq!(facts.frames[0].close, facts.text_length);
         assert!(!facts.closes.iter().any(|&(open, _)| open == 2));
     }
@@ -1157,5 +1174,37 @@ mod tests {
         assert_eq!(facts.frames[0].open, 2);
         assert_eq!(facts.frames[0].close, 11);
         assert_eq!(facts.closes, vec![(2, 11)]);
+    }
+
+    /// Typst ends a line comment at any of its newline characters, and a CRLF
+    /// line ends a `#let` frame at the `\r` rather than after the `\n`.
+    #[test]
+    fn a_line_comment_ends_before_a_crlf_not_after_it() {
+        let text = "// א\r\nב";
+        let facts = scan_pass(text, false);
+        assert_eq!(facts.comments.len(), 1);
+        assert_eq!(facts.comments[0].from, 0);
+        assert_eq!(facts.comments[0].to, 4);
+        assert!(!facts.comments[0].unterminated);
+    }
+
+    #[test]
+    fn a_unicode_line_separator_ends_a_line_comment_too() {
+        let text = "// א\u{2028}ב";
+        let facts = scan_pass(text, false);
+        assert_eq!(facts.comments.len(), 1);
+        assert_eq!(facts.comments[0].from, 0);
+        assert_eq!(facts.comments[0].to, 4);
+    }
+
+    #[test]
+    fn a_keyword_line_ends_at_a_carriage_return() {
+        let text = "#let x = 1\r\n#f[a]";
+        let facts = scan_pass(text, false);
+        assert_eq!(facts.frames[0].close, 10);
+        // The `#f[a]` after the CRLF is content again, not inside `#let`.
+        let last = facts.heads.last().expect("the #f head");
+        assert_eq!(&*last.name, "f");
+        assert!(matches!(last.ctx, Context::Content));
     }
 }

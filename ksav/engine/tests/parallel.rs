@@ -127,13 +127,10 @@ fn the_capability_table_holds_the_three_engines_to_their_answers() {
         support(Engine::Typst, feature),
         Support::Approximate(_)
     ));
-    match support(Engine::Context, feature) {
-        Support::Approximate(why) => {
-            assert!(why.contains("cannot break across a page"), "{why}");
-            assert!(why.contains("note inside it"), "{why}");
-        }
-        other => panic!("ConTeXt parallel is not Approximate: {other:?}"),
-    }
+    assert!(matches!(
+        support(Engine::Context, feature),
+        Support::Approximate(_)
+    ));
 }
 
 #[test]

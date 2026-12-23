@@ -378,3 +378,48 @@ fn a_central_knee_is_typst_only() {
         );
     }
 }
+
+/// A stream in the page body: Typst sets it — a band beside the text (#79) or
+/// under it (#43) is a document of its own, composited page by page — and the
+/// two TeX engines print its notes at the page foot as a series of their own.
+#[test]
+fn a_stream_in_the_page_body_is_typst_only() {
+    let flow = model::lower(
+        "#ערוץ(\"מקורות\", מיקום: \"גוף\", גובה: 50%)\n\n\
+         טקסט#הערה(ערוץ: \"מקורות\")[הערה].\n",
+    );
+    let uses = capability::uses(&flow);
+    let body = Feature::Channel(Some(model::Placement::Body));
+    assert!(uses.iter().any(|(f, _, _)| *f == body), "{uses:?}");
+    assert!(
+        uses.iter()
+            .any(|(f, _, _)| *f == Feature::ChannelOption("גובה")),
+        "{uses:?}"
+    );
+    assert!(Report::of(&flow, Engine::Typst).is_clean());
+    for engine in [Engine::Latex, Engine::Context] {
+        let report = Report::of(&flow, engine);
+        let gap = report
+            .gaps
+            .iter()
+            .find(|g| g.feature == body)
+            .unwrap_or_else(|| {
+                panic!(
+                    "the body stream is not reported for {engine:?}: {:?}",
+                    report.gaps
+                )
+            });
+        assert!(
+            matches!(gap.support, Support::Approximate(why) if why.contains("page foot")),
+            "{gap:?}"
+        );
+        assert!(
+            report
+                .gaps
+                .iter()
+                .any(|g| g.feature == Feature::ChannelOption("גובה")),
+            "the band's height is a setting the TeX writers do not pass on: {:?}",
+            report.gaps
+        );
+    }
+}

@@ -222,6 +222,17 @@ of their own, even though Typst will approximate or refuse them:
     `direction=reverse` and the neighbour in the middle column, §3) is a page of
     columns, not a knee — no flow continues full width under the neighbour — so
     `"מרכז"` is refused there as well.
+- **Streams in the page body** (#79 beside the text, #43 under it): a channel
+  placed `מיקום: "גוף"` with a `רוחב` is a column beside the text; the same
+  placement with a `גובה` is a band **under** it — #43's top/bottom independent
+  streams, set as two half-page documents and merged page-aligned. The sheet is
+  divided one way, each flow is a document of its own, and page `i` of every
+  flow is sheet `i`. **Typst sets both** (`bodystream.rs`), because no one
+  Typst document can hold two independent page flows: the compositor is the
+  engine's. **LaTeX and ConTeXt set neither**: the stream's notes print at the
+  page foot as a series of their own, and the report says so. LaTeX's recorded
+  route to a top/bottom division is `flowfram` (§3), which was never
+  tried.
 
 Each new word goes through the normal registry (`commands.rs`), with a
 description, an English alias, and a capability row per engine.

@@ -343,10 +343,18 @@ pub fn support(engine: Engine, feature: Feature) -> Support {
                 | Placement::Outside
                 | Placement::Inside
                 | Placement::Right
-                | Placement::Left
-                | Placement::Body,
+                | Placement::Left,
             )),
         ) => Approximate("set at the page foot, as a series of its own, for now (#269)"),
+        // A stream in the page body — a column beside the text (#79) or a band
+        // under it (#43) — is laid out as a document of its own and composited
+        // page by page, which is the Typst engine's (`bodystream`). Neither TeX
+        // engine has that compositor: its notes print at the page foot as a
+        // series of its own, one column, and are not divided off the sheet.
+        (Latex | Context, F::Channel(Some(Placement::Body))) => Approximate(
+            "a stream in the page body — a column beside the text or a band under it — is \
+             set at the page foot, as a series of its own (#79, #43)",
+        ),
         // reledmac arranges a familiar series as `normal`, `twocol`,
         // `threecol` or `paragraph` (`BACKENDS.md` §5, step 6).
         (Latex, F::NoteColumns(1..=3)) => Native,

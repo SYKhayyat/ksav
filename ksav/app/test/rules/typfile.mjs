@@ -60,7 +60,7 @@ const FILTER = process.argv[2] ?? "";
 const HEADER = 1024;
 
 /**
- * The prelude's size in characters, as measured on 22 December 2026 (541,084).
+ * The prelude's size in characters, as measured on 22 December 2026 (541,069).
  *
  * Raised, from 539,700: #65 gave `ברך` a central block — `מיקום: "מרכז"`, the
  * neighbour in the middle with the text fitted down both sides of it — which is

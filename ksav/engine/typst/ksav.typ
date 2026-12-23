@@ -6059,10 +6059,10 @@
 // ============================================================
 #let _ch_own = (
   "מקור", "מיקום", "אזור", "גובה", "גלישה",
-  // How wide the band is when מיקום is "גוף" — a length, or a share of the text
-  // area. The one knob a body placement cannot do without: the engine takes the
-  // width off the page before it lays the body out, so a band that said nothing
-  // would leave no room for itself. See זרם_גוף on #מסמך. (#79)
+  // How big the band is when מיקום is גוף: `רוחב` beside the text, #79, or
+  // `גובה` under it, #43 — a length or a share of the text area. The one knob
+  // a body placement cannot do without, because the engine takes it off the
+  // page before it lays the body out. See זרם_גוף on #מסמך.
   "רוחב",
   "מספור", "גודל", "סגנון", "צבע", "טורים", "כותרת", "הקטנה_מזערית",
   // What stands at the head of an entry — the number, the dibbur hamaschil and

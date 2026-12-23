@@ -119,6 +119,9 @@ const INVENTORY = {
   // already wrapped in `.catch(...)` and `setStatus` (`main.ts`'s
   // `adoptDictionary`), so there is nothing left for this call site to report.
   "src/spell.ts:write": "guarded; the supplied callback reports its own failure through setStatus",
+  // The box's debounce timer starts `lookup`, whose whole body is a try/catch
+  // that shows a failed query through `troubleSaid` in the box itself.
+  "src/smartnav.ts:lookup": "guarded; a failed query is shown in the box through troubleSaid",
 
   // --- no promise at all ------------------------------------------------------
   // These return a number, a boolean, or nothing. `void f()` on a value that is

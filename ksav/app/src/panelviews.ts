@@ -861,17 +861,6 @@ export interface NotesActions {
 }
 
 /**
- * Which destination a pick names, for the row that has to look selected.
- *
- * Exported because the shell asks the same question — the preview is drawn from
- * it and `Enter` acts on it — and two functions deciding what "the current pick"
- * means is how the highlighted row and the button that writes it come apart.
- */
-export function pickedDestination(view: NotesView): DestinationId {
-  return view.pick.dest;
-}
-
-/**
  * The pick after a change of destination.
  *
  * A region name is meaningless under any other destination, so it is dropped

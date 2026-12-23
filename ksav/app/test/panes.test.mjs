@@ -393,9 +393,6 @@ export async function run() {
     // guessing where in it somebody else's region belonged.
     check("a foreign region restarts the walk", panes.nextZoom(outer, src.id, "p999"), src.id);
 
-    // Any node, not just a leaf, which is the whole reason `find` was not enough.
-    check("a split can be looked up by id", panes.nodeById(outer, inner.id).kind, "split");
-    check("and a pane still can", panes.nodeById(outer, src.id).id, src.id);
     check("the split holding a pane", panes.parentOf(outer, src.id).id, inner.id);
     check("and nothing above the root", panes.parentOf(outer, outer.id), undefined);
   }

@@ -14,8 +14,6 @@
 // is left here is the register — the classes, their parts, their knobs — which
 // `test/enginefacts.test.mjs` holds to the prelude.
 
-import { bothSpellings } from "./engine.gen";
-
 /**
  * The classes whose look a control may set.
  *

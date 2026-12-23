@@ -998,13 +998,20 @@ impl Cx<'_> {
                 } else {
                     (None, None)
                 };
+                // `פריסה` and `עיגון` are the whole of what a parallel text
+                // takes; another setting is refused rather than stored and
+                // dropped by every writer.
+                let options = self.options(args).map_err(|what| refuse(&what))?;
+                if !options.is_empty() {
+                    return Err(refuse("it takes only its layout and its anchoring"));
+                }
                 Lowered::Block(BlockKind::Parallel(Parallel {
                     other,
                     layout,
                     anchoring,
                     left,
                     right,
-                    options: self.options(args).map_err(|what| refuse(&what))?,
+                    options,
                 }))
             }
             Entry::Image => {

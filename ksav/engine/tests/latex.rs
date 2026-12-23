@@ -1985,3 +1985,19 @@ fn a_deep_note_on_a_note_in_a_heading_keeps_every_text_after_it() {
         &DocConfig::default(),
     );
 }
+
+/// Right, tiny, right-to-left and a page break are commands of the registry
+/// with bodies of their own beside their siblings.
+#[test]
+fn right_tiny_rtl_and_pagebreak_have_latex_bodies() {
+    for name in ["ימין", "קטן", "מימין_לשמאל", "מעבר_עמוד"] {
+        assert!(latex::bodies().contains_key(name), "{name} has no body");
+    }
+    let source = "#ימין[א] #קטן[ב] #מימין_לשמאל[ג]\n\n#מעבר_עמוד\n\nד\n";
+    let doc = Document::read(source, &DocConfig::default(), &Assets::default());
+    let tex = latex::emit(&doc);
+    assert!(!tex.contains("\\ksavrefused"), "{tex}");
+    for word in ["א", "ב", "ג", "ד"] {
+        assert!(tex.contains(word), "{word} missing from:\n{tex}");
+    }
+}

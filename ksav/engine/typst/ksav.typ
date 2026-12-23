@@ -9593,13 +9593,51 @@
 #let chunk_anchor = עוגן
 
 // ---- מקביל · parallel texts (#277) ----
-// Two sides beside each other; chunk sync is reledpar's work.
+// Two sides beside each other; chunk sync is reledpar's work. The two
+// settings the command takes are named here even though this engine sets both
+// layouts side by side: a value it cannot read stops the compile, and the one
+// side of a pair that the writer wrote is printed instead of vanishing.
 #let מקביל(..args) = {
+  let named = args.named()
+  for (k, v) in named {
+    if k != "פריסה" and k != "עיגון" {
+      panic(
+        "מקביל: אפשרות לא מוכרת · parallel takes only פריסה and עיגון, not " + str(k)
+      )
+    }
+  }
+  if "פריסה" in named {
+    let l = named.at("פריסה")
+    if not (l in ("עמודים", "pages", "page", "טורים", "columns", "column")) {
+      panic(
+        "מקביל: פריסה לא מוכרת · parallel layout is עמודים or טורים, not " + str(l)
+      )
+    }
+  }
+  if "עיגון" in named {
+    let a = named.at("עיגון")
+    if not (a in ("עוגנים", "anchors", "anchor", "בלוקים", "blocks", "block")) {
+      panic(
+        "מקביל: עיגון לא מוכר · parallel anchoring is עוגנים or בלוקים, not " + str(a)
+      )
+    }
+  }
   let pos = args.pos()
   let bodies = if pos.len() > 0 and type(pos.at(0)) == str { pos.slice(1) } else { pos }
-  if bodies.len() >= 2 {
+  if bodies.len() == 0 {
+    // The declaration of a two-document parallel: its other side is a document
+    // of its own, which this engine does not carry; the declaration prints
+    // nothing rather than inventing one.
+    if pos.len() == 1 and type(pos.at(0)) == str { none } else {
+      panic("מקביל: צד אחד או שני צדדים · parallel takes one document or two bodies")
+    }
+  } else if bodies.len() == 1 {
+    bodies.at(0)
+  } else if bodies.len() == 2 {
     grid(columns: (1fr, 1fr), column-gutter: 1em, bodies.at(0), bodies.at(1))
-  } else { none }
+  } else {
+    panic("מקביל: שני צדדים בלבד · parallel takes one document or two bodies")
+  }
 }
 #let parallel = _en(מקביל)
 

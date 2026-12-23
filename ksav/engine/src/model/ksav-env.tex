@@ -415,10 +415,16 @@ end
 \expandafter\gdef\csname ksav_cmd_מרכז\endcsname#1{\par\begingroup\ksavflushcenter#1\par\endgroup}
 % \ksavdefine{שמאל}{+m}
 \expandafter\gdef\csname ksav_cmd_שמאל\endcsname#1{\par\begingroup\ksavflushleft#1\par\endgroup}
+% \ksavdefine{ימין}{+m}
+\expandafter\gdef\csname ksav_cmd_ימין\endcsname#1{\par\begingroup\ksavflushright#1\par\endgroup}
 % \ksavdefine{משמאל_לימין}{+m}
 \expandafter\gdef\csname ksav_cmd_משמאל_לימין\endcsname#1{\dontleavehmode\begingroup\lefttoright#1\endgroup}
+% \ksavdefine{מימין_לשמאל}{+m}
+\expandafter\gdef\csname ksav_cmd_מימין_לשמאל\endcsname#1{\dontleavehmode\begingroup\righttoleft#1\endgroup}
 % \ksavdefine{גדול}{+m}
 \expandafter\gdef\csname ksav_cmd_גדול\endcsname#1{\begingroup\scratchdimen1.4em \switchtobodyfont[\the\scratchdimen]#1\endgroup}
+% \ksavdefine{קטן}{+m}
+\expandafter\gdef\csname ksav_cmd_קטן\endcsname#1{\begingroup\scratchdimen.85em \switchtobodyfont[\the\scratchdimen]#1\endgroup}
 % Typst's pad(right: 1.5em) is the physical right: the start of a
 % right-to-left paragraph.
 % \ksavdefine{הזחה}{+m}
@@ -431,6 +437,8 @@ end
 \expandafter\gdef\csname ksav_cmd_מעבר_פסקה\endcsname{\par}
 % \ksavdefine{מעבר_טור}{}
 \expandafter\gdef\csname ksav_cmd_מעבר_טור\endcsname{\par\page}
+% \ksavdefine{מעבר_עמוד}{}
+\expandafter\gdef\csname ksav_cmd_מעבר_עמוד\endcsname{\par\page}
 % \ksavdefine{מרווח}{O{}}
 \expandafter\gdef\csname ksav_cmd_מרווח\endcsname[#1]{%
   \par\begingroup
@@ -464,6 +472,8 @@ end
   \ksavifknob{עובי}
     {\scratchdimen\ksavknob{עובי}\relax}
     {\scratchdimen.5bp}%
+  \ksavifknob{יישור}{\ksavflush}{}%
+  \ksavifknob{צבע}{\ksavcolor{ksavrule}{צבע}\color[ksavrule]}{}%
   \noindent\blackrule[width=\scratchwidth,height=\scratchdimen]\par
   \endgroup}
 % \ksavdefine{ברך}{O{}+m+m}

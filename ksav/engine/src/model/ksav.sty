@@ -701,8 +701,11 @@
   \ksavmark{פסוק}{#1}{#3}~{\__ksav_size:n {0.82em} \color[gray]{0.373}(#2)} }
 \ksavdefine{מרכז}{+m}{ \par{\centering #1\par} }
 \ksavdefine{שמאל}{+m}{ \par{\__ksav_flush_left: #1\par} }
+\ksavdefine{ימין}{+m}{ \par{\__ksav_flush_right: #1\par} }
 \ksavdefine{משמאל_לימין}{+m}{ {\textdir TLT #1} }
+\ksavdefine{מימין_לשמאל}{+m}{ {\textdir TRT #1} }
 \ksavdefine{גדול}{+m}{ {\__ksav_size:n {1.4em} #1} }
+\ksavdefine{קטן}{+m}{ {\__ksav_size:n {0.85em} #1} }
 % Typst's pad(right: 1.5em) is the physical right: the start of a
 % right-to-left paragraph, which babel's basic bidi calls \leftskip.
 \ksavdefine{הזחה}{+m}{
@@ -740,6 +743,7 @@
 \ksavdefine{נוסחה}{m}{ \par #1 \par }
 % Typst's colbreak: the next column, or in one column the next page.
 \ksavdefine{מעבר_טור}{}{ \newpage }
+\ksavdefine{מעבר_עמוד}{}{ \newpage }
 % A knee (ברך): the text runs beside its neighbour, רוחב wide, and on at full
 % width under it. Typst measures the prefix that fits; wrapfig wraps line by
 % line, which is the same page. Its sides are physical and babel's bidi

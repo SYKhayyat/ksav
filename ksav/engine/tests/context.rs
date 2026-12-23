@@ -587,3 +587,73 @@ fn a_stream_and_a_tier_on_a_note_keep_their_classes() {
     );
     builds(&doc, &Assets::default());
 }
+
+/// A merged cell cannot be set by ConTeXt's tabulate: the cell keeps its
+/// text and the writer says what it could not do, instead of dropping the
+/// span in silence.
+#[test]
+fn a_merged_table_cell_is_refused_and_keeps_its_text_in_context() {
+    use ksav_engine::model::capability::{Feature, Report, Support};
+    let source = "#טבלה(עמודות: 2, תא[א], תא[ב], מיזוג(2)[רחב])\n";
+    let doc = read(source, Unprintable::Stop);
+    let tex = context::emit(&doc);
+    assert_eq!(tex.matches("\\ksavrefused{").count(), 1, "{tex}");
+    assert!(tex.contains("a merged table cell"), "{tex}");
+    for word in ["א", "ב", "רחב"] {
+        assert!(tex.contains(word), "{word} missing from:\n{tex}");
+    }
+    let report = Report::of(&doc.body, Engine::Context);
+    let gap = report
+        .gaps
+        .iter()
+        .find(|g| g.feature == Feature::TableSpan)
+        .expect("the merged cell is reported");
+    assert!(matches!(gap.support, Support::Refused(_)), "{gap:?}");
+}
+
+/// The rule's colour and alignment are settings of its own, and ConTeXt's
+/// body reads them as LaTeX's does.
+#[test]
+fn context_rule_honours_its_colour_and_alignment() {
+    // The shipped look reaches the rule, and a call's own colour and alignment
+    // are handed to the body rather than dropped on the way.
+    let source = "טקסט #קו_מפריד(צבע: rgb(\"#b91c1c\"), יישור: \"center\") עוד\n";
+    let doc = read(source, Unprintable::Stop);
+    let tex = context::emit(&doc);
+    let look = tex
+        .lines()
+        .find(|l| l.starts_with("\\ksavlook{קו_מפריד}"))
+        .unwrap_or_else(|| panic!("no rule look in:\n{tex}"));
+    for want in ["עובי={0.5bp}", "צבע={B4B4B4}", "רוחב={1\\hsize}"] {
+        assert!(look.contains(want), "{want:?} missing from {look}");
+    }
+    assert!(
+        tex.contains("\\ksavcall{קו_מפריד}[צבע={B91C1C},יישור={center}]"),
+        "the call's own settings did not reach the body:\n{tex}"
+    );
+    let env = context::KSAV_ENV;
+    assert!(
+        env.contains("\\ksavifknob{צבע}{\\ksavcolor{ksavrule}{צבע}\\color[ksavrule]}{}"),
+        "the rule body no longer reads its colour"
+    );
+    assert!(
+        env.contains("\\ksavifknob{יישור}{\\ksavflush}{}"),
+        "the rule body no longer reads its alignment"
+    );
+}
+
+/// Right, tiny, right-to-left and a page break are commands of the registry
+/// with bodies of their own beside their siblings.
+#[test]
+fn right_tiny_rtl_and_pagebreak_have_context_bodies() {
+    for name in ["ימין", "קטן", "מימין_לשמאל", "מעבר_עמוד"] {
+        assert!(context::bodies().contains_key(name), "{name} has no body");
+    }
+    let source = "#ימין[א] #קטן[ב] #מימין_לשמאל[ג]\n\n#מעבר_עמוד\n\nד\n";
+    let doc = read(source, Unprintable::Stop);
+    let tex = context::emit(&doc);
+    assert!(!tex.contains("\\ksavrefused"), "{tex}");
+    for word in ["א", "ב", "ג", "ד"] {
+        assert!(tex.contains(word), "{word} missing from:\n{tex}");
+    }
+}

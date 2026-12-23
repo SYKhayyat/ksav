@@ -760,3 +760,33 @@ fn a_long_parallel_chunk_with_notes_builds_with_context() {
     }
     let _ = std::fs::remove_dir_all(&cache);
 }
+
+/// A parallel declaration takes its layout and its anchoring and nothing
+/// else: an unknown setting is refused rather than accepted and dropped.
+#[test]
+fn a_parallel_setting_it_does_not_take_is_refused() {
+    let flow = model::lower("#מקביל(פריסה: \"עמודים\", מרווח: 2em)[א][ב]\n");
+    assert!(
+        ksav_engine::model::capability::uses(&flow)
+            .iter()
+            .any(|(f, _, _)| *f == Feature::TypstSource),
+        "the unknown option was not refused: {flow:?}"
+    );
+}
+
+/// One side written alone is printed, not dropped; a value for an option the
+/// prelude cannot read stops the compile and says which.
+#[test]
+fn typst_prints_a_lone_parallel_side_and_refuses_an_unknown_layout() {
+    let text = common::page_text("#מקביל[רק צד אחד]\n");
+    assert!(text.contains("רק צד אחד"), "{text}");
+    assert!(
+        ksav_engine::probe::layout("#מקביל(פריסה: \"משהו\")[א][ב]\n", &DocConfig::default())
+            .is_err(),
+        "an unknown layout compiled"
+    );
+    assert!(
+        ksav_engine::probe::layout("#מקביל(מרווח: 2em)[א][ב]\n", &DocConfig::default()).is_err(),
+        "an unknown option compiled"
+    );
+}

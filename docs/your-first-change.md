@@ -25,11 +25,11 @@ cd ksav
 node tools/gate.mjs
 ```
 
-Nine checks, and on a clean clone all nine pass. If they do not, stop: you are
-about to spend an hour unable to tell your breakage from the one that was
-already there. That is not a hypothetical — three commits went out on a green
-`cargo test`, which is **one of the nine**, while formatting, clippy and a stale
-generated file were all red.
+The gate runs 73<!--=gateChecks--> checks, and on a clean clone all of them pass.
+If they do not, stop: you are about to spend an hour unable to tell your
+breakage from the one that was already there. That is not a hypothetical —
+three commits went out on a green `cargo test`, which is **one of them**, while
+formatting, clippy and a stale generated file were all red.
 
 The engine tests take a few minutes. Everything else is seconds.
 
@@ -196,13 +196,14 @@ both languages too, and the English name comes from `EN_VALUES` in `channels.ts`
 ## 6 · The counts
 
 ```
-FAIL ksav/README.md says "954 tests"
+FAIL ksav/README.md says "more than N tests"
 ```
 
 Not a nuisance. A page that states a number nothing measures is a page that goes
-quietly wrong, so the numbers in `ksav/README.md` are fenced. You added a test;
-move the number. The assertion count moves too, and both are reported with the
-value they should be.
+quietly wrong, so the numbers in `ksav/README.md` are fenced — the floor is
+spelled in `test/docfacts.mjs`, and the prose numbers marked `<!--=fact-->` are
+written from what measures them: run `node tools/doc-counts.mjs --write`. You
+added a test; the fence tells you which number moved and where it is declared.
 
 ---
 

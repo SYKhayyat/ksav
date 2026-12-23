@@ -128,7 +128,7 @@ One command, and it is the whole of what has to pass before you push:
 cd ksav && node tools/gate.mjs
 ```
 
-It runs 74 checks, and you can select a part of it while you work
+It runs 74<!--=gateChecks--> checks, and you can select a part of it while you work
 (`node tools/gate.mjs editor`). A name is a kind of check — `fmt` — or a body of
 code — `editor`, `engine`, `shell`, `emacs`, `wasm` — and naming a tree runs
 *every* check about that tree, formatting included. A partial run ends by listing the checks it
@@ -377,6 +377,12 @@ count that nothing measures.** The sweep runs both directions — every fenced
 claim must appear, and every number standing beside a fenced noun must be a
 claim. If you add a page that says how many of something there are, either the
 number is measured in `app/test/docfacts.mjs` or the sentence has to go.
+
+A measured count in prose carries its fact in an invisible marker —
+`110<!--=bindings-->` — so the number is **generated**, not hand-edited. When
+the tree moves, run `cd ksav/app && node tools/doc-counts.mjs --write`: it
+rewrites every marked number from what measures it, and the documentation test
+refuses a page that is not already what it returns.
 
 Also checked: every relative link resolves to a tracked file, every source path
 named in prose exists, and every keyboard chord mentioned is a real binding with

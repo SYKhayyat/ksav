@@ -45,7 +45,7 @@ Everything structural works the way a word processor works:
 | a line *inside* a bullet | **Shift+Enter** |
 | a second *paragraph* under one number | **Ctrl+Enter** |
 | a sub-bullet | **Tab** (and **Shift+Tab** to come back out) |
-| a heading | the paragraph-style dropdown in the toolbar — nine levels, or type the number in the box beside it |
+| a heading | the paragraph-style dropdown in the toolbar — nine<!--=headingLevels--> levels, or type the number in the box beside it |
 | a style of your own | the same dropdown ▸ **New style…** |
 | a highlight in a particular colour | the swatch beside the 🖍 button |
 | a paragraph break with no blank line | **Ctrl+Alt+Enter** |
@@ -120,7 +120,7 @@ the pane or in the text) to convert it, delete it with its marker, or hang
 another note off it.
 
 Underneath, writing a note is **one pick: where should it print.** The **Notes**
-button asks that and nothing else, and it offers all six destinations — the foot
+button asks that and nothing else, and it offers all six<!--=noteDestinations--> destinations — the foot
 of the page, the back of the sefer, the end of the section, the side column, a
 companion volume, and a named region you made in the page layout. The
 destination *is* the stream, so its numbering, its size and the rest belong to it
@@ -247,7 +247,7 @@ because that is the job the list is taking over.
 
 ### Styles of your own
 
-The paragraph-style dropdown lists body text, nine heading levels, and — once
+The paragraph-style dropdown lists body text, nine<!--=headingLevels--> heading levels, and — once
 you have made any — **your own styles**. **New style…** asks for a name and what
 it looks like, makes it, and puts it on the paragraph in one act. The pencil
 beside the dropdown opens whatever is applied here for editing: for a heading
@@ -477,7 +477,7 @@ page and 5.6 s at 170; `typst::syntax::Source::detached` parses with no world,
 no fonts and no layout. So the scanner stays exactly as it is at runtime — and
 offline, **`engine/tests/scan_oracle.rs`** sweeps every document in the
 repository and asks Typst's own parser whether the scanner was right about it:
-the twelve templates, both starter documents, every note layout and structural
+the twelve<!--=templates--> templates, both starter documents, every note layout and structural
 edit the app produces, and the whole insertion grid, in both languages.
 
 It is the only check here that does not depend on somebody thinking of the case,
@@ -521,14 +521,14 @@ the reasoning, not the reference, and this file is long enough.
 
 ## Features (engine)
 
-- **171 commands**, each bilingual (Hebrew + English), across styles, headings,
+- **171<!--=commands--> commands**, each bilingual (Hebrew + English), across styles, headings,
   alignment, direction (RTL/LTR runs), lists, definition lists, tables, the whole
   note apparatus, blocks (quote / callout / warning / success / framed box),
   layout, images, cross-references, **review** (`הוספה`, `מחיקה`, `הערת_עורך`),
   **mathematics** (`נוסחה`), per-section page setup (`מקטע_עמוד`), and a
   dedicated **Torah/yeshiva layer**: `סימן`, `סעיף`, `פסוק`, `מראה_מקום`
   (mekoros footnotes), `ציון`, `גמרא`, `דיבור_המתחיל`.
-- **12 document templates**: letter, article, sefer, divrei-torah, gemara, peirush, siddur,
+- **12<!--=templates--> document templates**: letter, article, sefer, divrei-torah, gemara, peirush, siddur,
   bentcher, kesubah, get — real Hebrew content with nikud and authentic mekoros —
   plus an English letter and an English article, written as documents of their
   own rather than translations. Each carries its `lang`, so loading one puts the
@@ -554,7 +554,7 @@ the reasoning, not the reference, and this file is long enough.
   atomic, so the caret steps over it; to edit the markup itself, open a source
   box beside it on the same document.
 - **Live preview** — real Typst SVG, ~20-90ms round-trip.
-- **Word-like toolbar**, **command palette** (Ctrl+K, searches all 168 commands
+- **Word-like toolbar**, **command palette** (Ctrl+K, searches all 168<!--=offered--> commands
   in Hebrew or English), **templates** menu, **export** menu (PDF / **Word** /
   HTML / Markdown / text / Typst / print).
 - **Bracket healing** (`app/src/brackets.ts`) — Typst can only report an unclosed
@@ -690,7 +690,7 @@ One is Emacs inside Ksav; this is Ksav inside Emacs.
 
 - [x] Real Typst 0.15 compilation (embedded via `typst-as-lib`)
 - [x] Bilingual command layer + Torah/yeshiva commands
-- [x] 12 templates (all compile)
+- [x] 12<!--=templates--> templates (all compile)
 - [x] Command + template registries (JSON)
 - [x] PDF / SVG / Typst-source export, live diagnostics
 - [x] **Full SPA** — CodeMirror 6, command palette, writer boxes, bilingual UI,
@@ -698,7 +698,7 @@ One is Emacs inside Ksav; this is Ksav inside Emacs.
 - [x] **WASM** — real Typst in the browser, no server; auto backend selection (M3)
 - [x] Cross-platform (Linux / macOS / Windows), fonts embedded
 - [x] **Tauri desktop app** — native window, engine in-process via `invoke` (M4)
-- [x] **The full note apparatus** — the chooser offers all six destinations and
+- [x] **The full note apparatus** — the chooser offers all six<!--=noteDestinations--> destinations and
       each one renders (footnotes, endnotes, per-section endnotes, fixed
       page-foot regions in centimetres or in percent of the page, any number of
       parallel streams each in its own region, true sidenotes down either
@@ -765,8 +765,8 @@ One is Emacs inside Ksav; this is Ksav inside Emacs.
 - [x] **Licensed** — MIT OR Apache-2.0, with the bundled fonts' OFL/GUST notices
       shipped in the installers *and* rendered in the app. See [Licence](#licence).
 - [x] **CI, running and green** — `ci.yml` runs on every push and is green across
-      all eleven jobs: the typechecker and more than 16,000 editor assertions across
-      more than 200 files, more than 1,300 tests in the engine, formatting and
+      all eleven<!--=ciJobs--> jobs: the typechecker and more than 16,000<!--=appAssertions--> editor assertions across
+      more than 200<!--=appTestFiles--> files, more than 1,300<!--=engineTests--> tests in the engine, formatting and
       `clippy -D warnings`, the engine
       again on macOS **and on Windows**, a build-and-run check of the browser (wasm)
       engine, the assembled application in a real browser, the Emacs package
@@ -839,17 +839,17 @@ node tools/gate.mjs engine                  # or one part of it
 cd app && npm test -- panels spans          # the inner loop: those files, by substring
 ```
 
-The gate runs 74 checks. A name selects them on either of two axes — the
+The gate runs 74<!--=gateChecks--> checks. A name selects them on either of two axes — the
 **kind** of check, which is what CI splits jobs on, or the **tree** the check is
 about:
 
 | name | kind | what it runs |
 |---|---|---|
 | `fmt` | kind | `rustfmt`, over all three Rust trees |
-| `editor` | both | the typechecker, the linter, then more than 16,000 assertions across more than 200 files |
+| `editor` | both | the typechecker, the linter, then more than 16,000<!--=appAssertions--> assertions across more than 200<!--=appTestFiles--> files |
 | `browser` | both | the same suite where the engine is inside the bundle, so its five browser halves run |
 | `browser-slow` | kind | the longest browser rules (showing, keeping, covered, explore), in a second CI job |
-| `engine` | both | formatting, lints, then more than 1,300 tests across more than 100 binaries |
+| `engine` | both | formatting, lints, then more than 1,300<!--=engineTests--> tests across more than 100<!--=engineBinaries--> binaries |
 | `shell` | both | the desktop shell: formatting, lints, the path allowlist and the Girsa desk |
 | `emacs` | both | the Emacs package: a byte-compile, then its own ERT suite offline and live |
 | `latex` | kind | the engine's TeX builds, through LuaLaTeX and through ConTeXt, which is the `tex` dev shell |
@@ -860,7 +860,7 @@ with kind as the only axis, `fmt` and `engine` are siblings, and asking for
 `engine` runs clippy and the engine tests while skipping a one-second
 `cargo fmt -- --check` **on the same crate**.
 
-**A partial run says so.** Selecting a name is normal — CI does it in nine jobs —
+**A partial run says so.** Selecting a name is normal — that is how CI runs it —
 but the run ends by naming every check it did not run, because "the gate is green
 — 2 checks" is a two-check answer wearing the sentence for the whole gate.
 

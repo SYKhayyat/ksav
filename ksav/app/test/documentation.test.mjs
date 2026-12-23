@@ -7,13 +7,16 @@
 // phrases over **one** of nine prose files, and zero numbers — which is how
 // nineteen false claims survived forty-five green assertions.
 //
-// This file is the rest of that argument. Four fences, in the order they fail:
+// This file is the rest of that argument. Five fences, in the order they fail:
 //
 //   1. The shortcut card is what its generator produces, byte for byte.
 //   2. Every counted claim in a living page equals what measures it, and every
 //      number beside a fenced noun is a declared claim.
-//   3. Every relative link in a tracked page resolves to a tracked file.
-//   4. The living/log partition covers every tracked `.md` exactly once.
+//   3. Every `<!--=fact-->` marked number is what that fact measures — the page
+//      equals what `tools/doc-counts.mjs` rewrites it to, so the prose count is
+//      generated rather than hand-edited. (#315's drift.)
+//   4. Every relative link in a tracked page resolves to a tracked file.
+//   5. The living/log partition covers every tracked `.md` exactly once.
 //
 // Deliberately **not** named `docs.test.mjs`, which the audit asked for: that
 // name belongs to `src/docs.ts`, and this project's one reliable convention is
@@ -33,9 +36,11 @@ import {
   FLOORS,
   claimNumber,
   claimHolds,
+  group,
   NOUNS,
   numericClaimsIn,
   markedClaimsIn,
+  rewriteMarkedCounts,
   says,
   trackedMarkdown,
   livingPages,
@@ -192,26 +197,69 @@ export async function run() {
   // A marker needs no noun. `**1,035**<!--=oracleDocuments-->` renders as
   // nothing, so a reader sees the sentence and this sees which fact it is.
   // Girsa's shape, taken for the reason the 9 August report gives it that row.
+  //
+  // And now the marker is **generated** rather than checked after the fact: the
+  // fixer writes the number from the fact, so a count moving is one command
+  // (`node tools/doc-counts.mjs --write`) instead of five hand edits across
+  // three pages — which is exactly what commit 830fb534 had to do. The check
+  // here is that the page on disk already equals what the fixer returns.
   {
     const wrong = [];
     const unknown = [];
     let marked = 0;
     for (const file of living) {
       const body = readFileSync(path.join(ROOT, file), "utf8");
-      for (const c of markedClaimsIn(body)) {
-        marked += 1;
-        if (!(c.fact in F)) {
-          unknown.push(`${file}: "${c.said}" names no measured fact`);
-          continue;
-        }
-        if (F[c.fact] !== c.number) {
-          wrong.push(`${file}: "${c.said}" — the tree has ${F[c.fact]}`);
-        }
+      marked += markedClaimsIn(body).length;
+      const rewritten = rewriteMarkedCounts(body, F);
+      if (rewritten.missing.length) {
+        unknown.push(`${file}: ${rewritten.missing.join(", ")} names no measured fact`);
+      }
+      if (rewritten.text !== body) {
+        wrong.push(`${file} — run \`node tools/doc-counts.mjs --write\``);
       }
     }
     ok("the pages carry marked numbers", marked > 0, `${marked} of them`);
     check("every marked number names a fact this repository measures", unknown, []);
     check("and every marked number is what that fact measures", wrong, []);
+
+    // The fixer's own behaviours, asserted so it cannot stop working in the
+    // direction that hides: a wrong number is rewritten, a page's spelling
+    // (comma style, or a word) survives, and a fact with a floor is written at
+    // that floor.
+    check(
+      "the fixer rewrites a number that disagrees with its fact",
+      rewriteMarkedCounts("over **4,503**<!--=oracleDocuments--> documents", { oracleDocuments: 4504 }).text,
+      "over **4,504**<!--=oracleDocuments--> documents",
+    );
+    check(
+      "…and keeps an ungrouped number ungrouped",
+      rewriteMarkedCounts("it was 4503<!--=oracleDocuments--> then", { oracleDocuments: 4504 }).text,
+      "it was 4504<!--=oracleDocuments--> then",
+    );
+    check(
+      "…and keeps a count prose spells as a word a word",
+      rewriteMarkedCounts("all six<!--=noteDestinations--> destinations", { noteDestinations: 7 }).text,
+      "all seven<!--=noteDestinations--> destinations",
+    );
+    check(
+      "…and the sweep reads the word the same way",
+      markedClaimsIn("nine<!--=headingLevels-->").map((c) => [c.fact, c.number]),
+      [["headingLevels", 9]],
+    );
+    check(
+      "…and writes a floor at the floor, not at a number only a run knows",
+      rewriteMarkedCounts("more than 1,300<!--=engineTests--> tests", {}).text,
+      `more than ${group(FLOORS.engineTests)}<!--=engineTests--> tests`,
+    );
+    check(
+      "…and leaves a marker naming no fact alone, so the page above fails loudly",
+      rewriteMarkedCounts("999<!--=notAFact--> things", {}).missing,
+      ["notAFact"],
+    );
+    ok(
+      "a claim still reads its sentence across a generated marker",
+      says("all 110<!--=bindings--> bindings", "all 110 bindings"),
+    );
   }
 
   // The two nouns whose counts only a finished run knows are still swept for, so

@@ -30,8 +30,9 @@ use crate::services::Reply;
 /// Underline, superscript, subscript and small caps were missing from this table,
 /// so `#קו_תחתון[…]` and the other three fell through to the generic container
 /// branch and exported as bare words — the writer's emphasis silently gone in
-/// every plain-text format. Their English spellings (`#uline`, `#sup`, `#sub_`,
-/// `#scaps`) are not in `canonical_name`'s table, so they are named here too.
+/// every plain-text format. `canonical_name` resolves both spellings, so the
+/// English `#uline`, `#sup`, `#sub_`, `#scaps` and `#mono` arrive here as the
+/// Hebrew name and need no second spelling in this match.
 fn emphasis_of(name: &str) -> Option<&'static str> {
     let canon = crate::docnodes::canonical_name(name);
     Some(match canon {
@@ -40,10 +41,10 @@ fn emphasis_of(name: &str) -> Option<&'static str> {
         "קו_חוצה" => "strike",
         "קוד" => "code",
         "סימון" => "mark",
-        "קו_תחתון" | "uline" => "underline",
-        "עילי" | "sup" => "superscript",
-        "תחתי" | "sub_" => "subscript",
-        "רברבתי" | "scaps" => "smallcaps",
+        "קו_תחתון" => "underline",
+        "עילי" => "superscript",
+        "תחתי" => "subscript",
+        "רברבתי" => "smallcaps",
         _ => return None,
     })
 }
@@ -115,37 +116,14 @@ fn is_dropped(name: &str) -> bool {
     }
     // Declarations and markers that print nothing in the compiled document.
     // Their names and options are not text: exporting `#ערוץ("צד", מיקום: "צד")`
-    // wrote the quoted channel name and its option into the file.
-    if matches!(
+    // wrote the quoted channel name and its option into the file. The English
+    // spellings of every one of these arrive here as the Hebrew name through
+    // `canonical_name`, so `#endnotes`, `#toc`, `#anchor`, `#comment_` and the
+    // rest of the paired entries are covered by the same two tests — there is no
+    // second, English-only list to drift from the prelude.
+    matches!(
         canon,
         "ערוץ" | "אזור" | "הצג_אזור" | "עוגן" | "התחל_מספור" | "המשך_מספור"
-    ) {
-        return true;
-    }
-    matches!(
-        name,
-        "endnotes"
-            | "endnotes_side"
-            | "banded_notes"
-            | "toc"
-            | "anchor"
-            | "footnote_config"
-            | "banded_config"
-            | "pagebands_config"
-            | "streams_config"
-            | "headings_config"
-            | "lists_config"
-            | "tables_config"
-            | "sidenotes_config"
-            | "review_config"
-            | "deleted"
-            | "comment_"
-            | "channel"
-            | "region"
-            | "show_region"
-            | "chunk_anchor"
-            | "restart_numbering"
-            | "continue_numbering"
     )
 }
 
@@ -2174,6 +2152,61 @@ mod tests {
         assert!(out.contains("[^1]"), "{out}");
         assert!(out.contains("- א\n- ב\n"), "{out}");
         assert!(out.contains("[^1]: הערה"), "{out}");
+    }
+
+    /// The Markdown/Org/plain export has to read a command by its role in
+    /// *either* spelling. Every helper in this module asks `canonical_name`, and
+    /// that resolver is the prelude's own pairing — the hand-written table it
+    /// replaced named `#code_`, `#linebreak_` and `#hline` and knew nothing of
+    /// the atoms, the definition pair, the verse pair or `#mono`, so an English
+    /// document's atoms and definitions exported as raw prose (#486, swept).
+    #[test]
+    fn english_spellings_reach_the_same_export_roles_as_the_hebrew_ones() {
+        // Emphasis through the English aliases, including `#mono`, which the
+        // old table did not know at all.
+        let text = "#bold[x] #italic[y] #mono[z]";
+        let out = convert("ksav", "markdown", text)["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(out.contains("**x**"), "{out}");
+        assert!(out.contains("*y*"), "{out}");
+        assert!(out.contains("`z`"), "{out}");
+
+        // Layout atoms: each keeps its dialect rather than falling through to
+        // the generic branch and printing nothing.
+        let atoms = "#hrule\n\n#blank()\n\n#pbreak #lbreak #cbreak #hspace #vspace(1em)";
+        let out = convert("ksav", "markdown", atoms)["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(out.contains("---"), "{out}");
+        assert!(out.contains("\\\n"), "{out}");
+
+        // The definition pair and the verse pair are the two `pair_of` kinds:
+        // both sides must be joined by the pair's own dialect, not by a space.
+        let pairs = "#defitem[מונח][הסבר]\n\n#verse[פסוק][מקור]";
+        let out = convert("ksav", "markdown", pairs)["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(out.contains("**מונח** — הסבר"), "{out}");
+        assert!(out.contains("> מקור"), "{out}");
+    }
+
+    /// The dropped list is keyed by the Hebrew name and reached through the same
+    /// resolver, so no second English-only list is needed.
+    #[test]
+    fn english_names_of_dropped_commands_drop_too() {
+        let text = "לפני\n\n#endnotes()\n\n#toc()\n\n#anchor(\"a\")\n\nאחרי";
+        let out = convert("ksav", "markdown", text)["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(!out.contains("endnotes"), "{out}");
+        assert!(!out.contains("toc"), "{out}");
+        assert!(!out.contains("anchor"), "{out}");
+        assert!(out.contains("לפני") && out.contains("אחרי"), "{out}");
     }
 
     #[test]

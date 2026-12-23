@@ -361,7 +361,9 @@ fn level_arg(text: &str, from: usize, to: usize) -> Option<u32> {
         let after = at == 0 || s.as_bytes().get(at.wrapping_sub(1)) == Some(&b',');
         if after {
             let mut j = at;
-            while j < s.len() && (s.as_bytes()[j] == b' ' || s.as_bytes()[j] == b'\t' || s.as_bytes()[j] == b'\n') {
+            while j < s.len()
+                && (s.as_bytes()[j] == b' ' || s.as_bytes()[j] == b'\t' || s.as_bytes()[j] == b'\n')
+            {
                 j += 1;
             }
             let rest = &s[j..];
@@ -400,7 +402,9 @@ fn level_arg(text: &str, from: usize, to: usize) -> Option<u32> {
 fn headings(text: &str, facts: &Facts, calls: &[Call]) -> Vec<Heading> {
     let mut out = Vec::new();
     for c in calls {
-        let Some((named, fixed)) = heading_kind(&c.name) else { continue };
+        let Some((named, fixed)) = heading_kind(&c.name) else {
+            continue;
+        };
         let args = c.args;
         let level = match named {
             Some(l) => l,
@@ -415,10 +419,16 @@ fn headings(text: &str, facts: &Facts, calls: &[Call]) -> Vec<Heading> {
                 for (ga, gb) in split_args(text, facts, a, b) {
                     let mut from = ga;
                     let mut to = gb;
-                    while from < to && text[from..].chars().next().is_some_and(char::is_whitespace) {
+                    while from < to && text[from..].chars().next().is_some_and(char::is_whitespace)
+                    {
                         from += text[from..].chars().next().unwrap().len_utf8();
                     }
-                    while to > from && text[..to].chars().next_back().is_some_and(char::is_whitespace) {
+                    while to > from
+                        && text[..to]
+                            .chars()
+                            .next_back()
+                            .is_some_and(char::is_whitespace)
+                    {
                         to -= text[..to].chars().next_back().unwrap().len_utf8();
                     }
                     if text.as_bytes().get(from) == Some(&b'[') && to > from + 1 {
@@ -553,7 +563,9 @@ fn unquote_mark(raw: &str) -> String {
 
 fn is_named_arg(raw: &str) -> bool {
     let mut chars = raw.chars().peekable();
-    let Some(&first) = chars.peek() else { return false };
+    let Some(&first) = chars.peek() else {
+        return false;
+    };
     if !(first.is_alphabetic() || first.is_numeric() || first == '_') {
         return false;
     }
@@ -607,7 +619,9 @@ pub fn marks_request(input: &str) -> Reply {
         if !c.hash {
             continue;
         }
-        let Some(cls) = mark_class(&c.name) else { continue };
+        let Some(cls) = mark_class(&c.name) else {
+            continue;
+        };
         marks.push(json!({
             "cls": cls,
             "command": c.name,
@@ -622,11 +636,28 @@ pub fn marks_request(input: &str) -> Reply {
 // ---------------------------------------------------------------- the numbering
 
 const HEBREW_VALUES: &[(char, u32)] = &[
-    ('ת', 400), ('ש', 300), ('ר', 200), ('ק', 100),
-    ('צ', 90), ('פ', 80), ('ע', 70), ('ס', 60), ('נ', 50),
-    ('מ', 40), ('ל', 30), ('כ', 20), ('י', 10),
-    ('ט', 9), ('ח', 8), ('ז', 7), ('ו', 6), ('ה', 5),
-    ('ד', 4), ('ג', 3), ('ב', 2), ('א', 1),
+    ('ת', 400),
+    ('ש', 300),
+    ('ר', 200),
+    ('ק', 100),
+    ('צ', 90),
+    ('פ', 80),
+    ('ע', 70),
+    ('ס', 60),
+    ('נ', 50),
+    ('מ', 40),
+    ('ל', 30),
+    ('כ', 20),
+    ('י', 10),
+    ('ט', 9),
+    ('ח', 8),
+    ('ז', 7),
+    ('ו', 6),
+    ('ה', 5),
+    ('ד', 4),
+    ('ג', 3),
+    ('ב', 2),
+    ('א', 1),
 ];
 
 fn value_of(c: char) -> Option<u32> {
@@ -638,7 +669,10 @@ fn value_of(c: char) -> Option<u32> {
         'ץ' => 'צ',
         other => other,
     };
-    HEBREW_VALUES.iter().find(|&&(l, _)| l == base).map(|&(_, v)| v)
+    HEBREW_VALUES
+        .iter()
+        .find(|&&(l, _)| l == base)
+        .map(|&(_, v)| v)
 }
 
 fn hebrew_numeral(mut n: u32) -> String {
@@ -706,8 +740,14 @@ struct Series {
 }
 
 const SERIES: &[Series] = &[
-    Series { names: &["סימן", "siman"], reset_by: &[] },
-    Series { names: &["סעיף", "seif"], reset_by: &["סימן", "siman"] },
+    Series {
+        names: &["סימן", "siman"],
+        reset_by: &[],
+    },
+    Series {
+        names: &["סעיף", "seif"],
+        reset_by: &["סימן", "siman"],
+    },
 ];
 
 fn restart_level(text: &str, _facts: &Facts, calls: &[Call]) -> Option<u32> {
@@ -721,7 +761,9 @@ fn restart_level(text: &str, _facts: &Facts, calls: &[Call]) -> Option<u32> {
             if let Some(at) = s.find(key) {
                 let after = &s[at + key.len()..];
                 let after = after.trim_start();
-                let Some(rest) = after.strip_prefix(':') else { continue };
+                let Some(rest) = after.strip_prefix(':') else {
+                    continue;
+                };
                 let rest = rest.trim_start();
                 let token: String = rest
                     .chars()
@@ -746,14 +788,26 @@ struct Restart {
     kind: &'static str,
 }
 
-fn restarts(text: &str, facts: &Facts, calls: &[Call], hs: &[Heading], series: &Series) -> Vec<Restart> {
+fn restarts(
+    text: &str,
+    facts: &Facts,
+    calls: &[Call],
+    hs: &[Heading],
+    series: &Series,
+) -> Vec<Restart> {
     let level = restart_level(text, facts, calls);
     let mut out = Vec::new();
     for c in calls {
         if matches!(c.name.as_str(), "התחל_מספור" | "restart_numbering") {
-            out.push(Restart { at: c.from, kind: "restart" });
+            out.push(Restart {
+                at: c.from,
+                kind: "restart",
+            });
         } else if matches!(c.name.as_str(), "המשך_מספור" | "continue_numbering") {
-            out.push(Restart { at: c.from, kind: "continue" });
+            out.push(Restart {
+                at: c.from,
+                kind: "continue",
+            });
         }
     }
     if let Some(level) = level {
@@ -762,7 +816,10 @@ fn restarts(text: &str, facts: &Facts, calls: &[Call], hs: &[Heading], series: &
                 continue;
             }
             if h.level <= level {
-                out.push(Restart { at: h.from, kind: "restart" });
+                out.push(Restart {
+                    at: h.from,
+                    kind: "restart",
+                });
             }
         }
     }
@@ -820,7 +877,11 @@ pub fn numbering_request(input: &str) -> Reply {
             if suffix.is_none() {
                 suffix = Some(suffix_of(written));
             }
-            let wanted = format!("{}{}", hebrew_numeral(count), suffix.clone().unwrap_or_default());
+            let wanted = format!(
+                "{}{}",
+                hebrew_numeral(count),
+                suffix.clone().unwrap_or_default()
+            );
             out.push(json!({
                 "name": c.name,
                 "from": byte_to_utf16(text, bf),
@@ -858,7 +919,9 @@ fn is_name_start(c: char) -> bool {
 fn name_end(s: &str, start: usize) -> usize {
     let mut end = start;
     let mut chars = s[start..].char_indices().peekable();
-    let Some(&(_, first)) = chars.peek() else { return start };
+    let Some(&(_, first)) = chars.peek() else {
+        return start;
+    };
     if !is_name_start(first) {
         return start;
     }
@@ -935,7 +998,9 @@ fn deferred_scan(text: &str, facts: &Facts, calls: &[Call]) -> Deferred {
         }
         let open = skip_space_tab(text, c.name_to);
         let ch = text.as_bytes().get(open).copied();
-        let Some(&close) = closes.get(&open) else { continue };
+        let Some(&close) = closes.get(&open) else {
+            continue;
+        };
         let inner = &text[open + 1..close];
         if ch == Some(b'[') {
             refs.push(Ref {
@@ -980,7 +1045,9 @@ fn deferred_scan(text: &str, facts: &Facts, calls: &[Call]) -> Deferred {
                 _ => rest.push(a.trim().to_string()),
             }
         }
-        let Some((raw_name, at)) = name_arg else { continue };
+        let Some((raw_name, at)) = name_arg else {
+            continue;
+        };
         let lead = raw_name.len() - raw_name.trim_start().len();
         let bare = raw_name.trim();
         let name = unquote_deferred(bare);
@@ -1007,12 +1074,16 @@ fn deferred_scan(text: &str, facts: &Facts, calls: &[Call]) -> Deferred {
         if ch != Some(b'(') && ch != Some(b'[') {
             continue;
         }
-        let Some(&close) = closes.get(&open) else { continue };
+        let Some(&close) = closes.get(&open) else {
+            continue;
+        };
         let body_open = skip_space_tab(text, close + 1);
         if text.as_bytes().get(body_open) != Some(&b'[') {
             continue;
         }
-        let Some(&body_close) = closes.get(&body_open) else { continue };
+        let Some(&body_close) = closes.get(&body_open) else {
+            continue;
+        };
         let raw = &text[open + 1..close];
         let lead = raw.len() - raw.trim_start().len();
         let bare = raw.trim();
@@ -1112,8 +1183,12 @@ pub fn deferred_request(input: &str) -> Reply {
                 .max_by_key(|r| r.from);
             if let Some(r) = ref_hit {
                 let answer = match d.defs.iter().find(|x| x.name == r.name) {
-                    Some(def) => json!({ "kind": "toBody", "pos": u16(text, def.body_from), "name": r.name }),
-                    None => json!({ "kind": "bodyMissing", "name": r.name, "ref": ref_json(text, r) }),
+                    Some(def) => {
+                        json!({ "kind": "toBody", "pos": u16(text, def.body_from), "name": r.name })
+                    }
+                    None => {
+                        json!({ "kind": "bodyMissing", "name": r.name, "ref": ref_json(text, r) })
+                    }
                 };
                 return Reply::ok(json!({ "jump": answer }));
             }
@@ -1124,8 +1199,12 @@ pub fn deferred_request(input: &str) -> Reply {
                 .max_by_key(|x| x.from);
             if let Some(def) = def_hit {
                 let answer = match d.refs.iter().find(|r| r.name == def.name) {
-                    Some(marker) => json!({ "kind": "toMarker", "pos": u16(text, marker.from), "name": def.name }),
-                    None => json!({ "kind": "markerMissing", "name": def.name, "def": def_json(text, def) }),
+                    Some(marker) => {
+                        json!({ "kind": "toMarker", "pos": u16(text, marker.from), "name": def.name })
+                    }
+                    None => {
+                        json!({ "kind": "markerMissing", "name": def.name, "def": def_json(text, def) })
+                    }
                 };
                 return Reply::ok(json!({ "jump": answer }));
             }
@@ -1137,8 +1216,16 @@ pub fn deferred_request(input: &str) -> Reply {
                 Err(r) => return r,
             };
             let within = |from: usize, to: usize| pos >= from && pos <= to;
-            let ref_hit = d.refs.iter().filter(|r| within(r.from, r.to)).max_by_key(|r| r.from);
-            let def_hit = d.defs.iter().filter(|x| within(x.from, x.to)).max_by_key(|x| x.from);
+            let ref_hit = d
+                .refs
+                .iter()
+                .filter(|r| within(r.from, r.to))
+                .max_by_key(|r| r.from);
+            let def_hit = d
+                .defs
+                .iter()
+                .filter(|x| within(x.from, x.to))
+                .max_by_key(|x| x.from);
             if let Some(def) = def_hit {
                 if ref_hit.is_none() && pos >= def.body_from && pos <= def.body_to {
                     return Reply::ok(json!({ "anchor": Value::Null }));
@@ -1260,7 +1347,8 @@ pub fn validity_request(input: &str) -> Reply {
     }
     let cfg = crate::DocConfig::from_json(&setup);
     let refusals = serde_json::to_value(&cfg.refusals).unwrap_or_else(|_| json!([]));
-    let specs = serde_json::to_value(crate::config::spec_refusals_of(&cfg)).unwrap_or_else(|_| json!([]));
+    let specs =
+        serde_json::to_value(crate::config::spec_refusals_of(&cfg)).unwrap_or_else(|_| json!([]));
     let valid = refusals.as_array().is_some_and(Vec::is_empty)
         && specs.as_array().is_some_and(Vec::is_empty);
     Reply::ok(json!({ "valid": valid, "refusals": refusals, "spec_refusals": specs }))
@@ -1425,7 +1513,9 @@ fn trim_back(text: &str, mut pos: usize) -> usize {
 
 fn command_head_like(t: &str) -> bool {
     // `t` is already trimmed; a `#name` that ends the string counts as a call head.
-    let Some(rest) = t.strip_prefix('#') else { return false };
+    let Some(rest) = t.strip_prefix('#') else {
+        return false;
+    };
     let end = name_end(t, 1);
     !rest.is_empty() && end == t.len()
 }
@@ -1480,7 +1570,9 @@ pub fn brackets_request(input: &str) -> Reply {
                 .into_iter()
                 .map(|(opener, ch)| {
                     let chs = (ch as char).to_string();
-                    let closer = closer_of(ch).map(|c| (c as char).to_string()).unwrap_or_default();
+                    let closer = closer_of(ch)
+                        .map(|c| (c as char).to_string())
+                        .unwrap_or_default();
                     json!({ "opener": u16(text, opener), "ch": chs, "closer": closer })
                 })
                 .collect();
@@ -1509,7 +1601,11 @@ pub fn brackets_request(input: &str) -> Reply {
                 }
                 return Reply::ok(json!({ "target": Value::Null }));
             }
-            let (opener, _) = if mode == "outermost" { groups[0] } else { groups[groups.len() - 1] };
+            let (opener, _) = if mode == "outermost" {
+                groups[0]
+            } else {
+                groups[groups.len() - 1]
+            };
             let target = closer_of_group(text, opener).map(|close| u16(text, close + 1));
             Reply::ok(json!({ "target": target }))
         }
@@ -1517,12 +1613,16 @@ pub fn brackets_request(input: &str) -> Reply {
             let (delims, comments) = merged_delims(text);
             let mut problems: Vec<Value> = Vec::new();
             if let Some(unterminated) = comments.iter().find(|c| c.unterminated) {
-                problems.push(json!({ "kind": "unterminatedComment", "pos": u16(text, unterminated.from) }));
+                problems.push(
+                    json!({ "kind": "unterminatedComment", "pos": u16(text, unterminated.from) }),
+                );
             }
             let mut stack: Vec<(usize, u8, String)> = Vec::new();
             let mk_unclosed = |o: &(usize, u8, String)| -> Value {
                 let ch = o.1 as char;
-                let closer = closer_of(o.1).map(|c| (c as char).to_string()).unwrap_or_default();
+                let closer = closer_of(o.1)
+                    .map(|c| (c as char).to_string())
+                    .unwrap_or_default();
                 json!({
                     "kind": "unclosed",
                     "pos": u16(text, o.0),
@@ -1540,7 +1640,9 @@ pub fn brackets_request(input: &str) -> Reply {
                     stack.push((d.pos, d.ch, d.name.clone()));
                     continue;
                 }
-                let Some(want) = opener_of(d.ch) else { continue };
+                let Some(want) = opener_of(d.ch) else {
+                    continue;
+                };
                 let top_matches = stack.last().is_some_and(|t| t.1 == want);
                 if top_matches {
                     stack.pop();
@@ -1662,13 +1764,21 @@ pub fn heading_edit_request(input: &str) -> Reply {
             let Some(h) = hs.iter().find(|h| pos >= h.from && pos <= h.to) else {
                 return Reply::ok(json!({ "edit": Value::Null }));
             };
-            let target = if op == "promote" { h.level.wrapping_sub(1) } else { h.level + 1 };
+            let target = if op == "promote" {
+                h.level.wrapping_sub(1)
+            } else {
+                h.level + 1
+            };
             let allowed = if op == "promote" {
                 h.level > 1 && !h.level_fixed
             } else {
                 h.level < MAX_LEVEL && !h.level_fixed
             };
-            let edit = if allowed { set_level(text, h, target) } else { None };
+            let edit = if allowed {
+                set_level(text, h, target)
+            } else {
+                None
+            };
             Reply::ok(json!({
                 "edit": edit.map(|(text, caret)| json!({
                     "text": text,
@@ -1723,10 +1833,7 @@ struct ScopeReq<'a> {
 }
 
 /// The notes a scope takes, the rule `views.ts::notesInScope` states.
-fn notes_in_scope<
-    'a,
-    N: Clone + NoteLike,
->(
+fn notes_in_scope<'a, N: Clone + NoteLike>(
     spans: &'a [N],
     scope: &ScopeReq,
     caret: Option<usize>,
@@ -1738,10 +1845,7 @@ fn notes_in_scope<
     }
     let under = scope.under;
     if under != "all" && under != "caret" {
-        return pinned
-            .and_then(|i| spans.get(i))
-            .into_iter()
-            .collect();
+        return pinned.and_then(|i| spans.get(i)).into_iter().collect();
     }
     let anchor: Option<&N> = if under == "caret" {
         let pos = caret;
@@ -1804,19 +1908,41 @@ trait NoteLike {
 }
 
 impl NoteLike for crate::noteindex::NoteRow {
-    fn from(&self) -> usize { self.from }
-    fn to(&self) -> usize { self.to }
-    fn body_from(&self) -> usize { self.body_from }
-    fn body_to(&self) -> usize { self.body_to }
-    fn has_body(&self) -> bool { self.has_body }
-    fn depth(&self) -> usize { self.depth }
-    fn series(&self) -> &str { &self.series }
+    fn from(&self) -> usize {
+        self.from
+    }
+    fn to(&self) -> usize {
+        self.to
+    }
+    fn body_from(&self) -> usize {
+        self.body_from
+    }
+    fn body_to(&self) -> usize {
+        self.body_to
+    }
+    fn has_body(&self) -> bool {
+        self.has_body
+    }
+    fn depth(&self) -> usize {
+        self.depth
+    }
+    fn series(&self) -> &str {
+        &self.series
+    }
 }
 
-fn json_span_text(text: &str, notes: &[crate::noteindex::NoteRow], scope: &ScopeReq, caret: Option<usize>, pinned: Option<usize>) -> Value {
+fn json_span_text(
+    text: &str,
+    notes: &[crate::noteindex::NoteRow],
+    scope: &ScopeReq,
+    caret: Option<usize>,
+    pinned: Option<usize>,
+) -> Value {
     let facts = scan_pass(text, false);
     let calls = calls(text, &facts);
-    let section = scope.within.and_then(|t| section_range(text, &facts, &calls, t));
+    let section = scope
+        .within
+        .and_then(|t| section_range(text, &facts, &calls, t));
     // The innermost note whose body holds the caret.
     let caret_note = caret.and_then(|pos| {
         notes
@@ -1839,7 +1965,8 @@ fn json_span_text(text: &str, notes: &[crate::noteindex::NoteRow], scope: &Scope
         *k += 1;
         numbered.insert((n.from, n.to), *k);
     }
-    let mut bodies: Vec<&crate::noteindex::NoteRow> = taken.into_iter().filter(|n| n.has_body).collect();
+    let mut bodies: Vec<&crate::noteindex::NoteRow> =
+        taken.into_iter().filter(|n| n.has_body).collect();
     bodies.sort_by_key(|n| n.body_from);
     let mut pieces: Vec<Value> = Vec::new();
     let mut last: Option<(usize, usize)> = None;
@@ -1889,9 +2016,9 @@ pub fn narrowing_request(input: &str) -> Reply {
         "note" => {
             let id = v.get("id").and_then(Value::as_str).unwrap_or("");
             let arg = format!("מזהה: \"{id}\"");
-            let found = notes
-                .iter()
-                .find(|n| n.has_body && n.deferred.is_none() && text[n.from..n.body_from].contains(&arg));
+            let found = notes.iter().find(|n| {
+                n.has_body && n.deferred.is_none() && text[n.from..n.body_from].contains(&arg)
+            });
             let Some(n) = found else {
                 return Reply::ok(json!({
                     "span": { "from": 0, "to": 0, "anchor": 0, "title": "", "kind": "note", "gone": true }
@@ -1921,11 +2048,16 @@ pub fn narrowing_request(input: &str) -> Reply {
         }
         "notes" => {
             let scope_v = v.get("scope").cloned().unwrap_or_else(|| json!({}));
-            let part = scope_v.get("part").and_then(Value::as_str).unwrap_or("notes");
-            let series: Option<Vec<String>> = scope_v
-                .get("series")
-                .and_then(Value::as_array)
-                .map(|a| a.iter().filter_map(|s| s.as_str().map(str::to_owned)).collect());
+            let part = scope_v
+                .get("part")
+                .and_then(Value::as_str)
+                .unwrap_or("notes");
+            let series: Option<Vec<String>> =
+                scope_v.get("series").and_then(Value::as_array).map(|a| {
+                    a.iter()
+                        .filter_map(|s| s.as_str().map(str::to_owned))
+                        .collect()
+                });
             let depth = match scope_v.get("depth") {
                 Some(Value::Number(n)) => match n.as_u64() {
                     Some(d) => DepthScope::One(d as usize),
@@ -1937,7 +2069,10 @@ pub fn narrowing_request(input: &str) -> Reply {
                 ),
                 _ => DepthScope::All,
             };
-            let under = scope_v.get("under").and_then(Value::as_str).unwrap_or("all");
+            let under = scope_v
+                .get("under")
+                .and_then(Value::as_str)
+                .unwrap_or("all");
             let within = scope_v.get("within").and_then(Value::as_str);
             let caret = v
                 .get("caret")
@@ -1945,9 +2080,9 @@ pub fn narrowing_request(input: &str) -> Reply {
                 .and_then(|c| utf16_to_byte(text, c as usize));
             let pinned = if under != "all" && under != "caret" {
                 let arg = format!("מזהה: \"{under}\"");
-                notes
-                    .iter()
-                    .position(|n| n.has_body && n.deferred.is_none() && text[n.from..n.body_from].contains(&arg))
+                notes.iter().position(|n| {
+                    n.has_body && n.deferred.is_none() && text[n.from..n.body_from].contains(&arg)
+                })
             } else {
                 None
             };
@@ -1972,22 +2107,57 @@ pub fn narrowing_request(input: &str) -> Reply {
 /// English argument names the style commands are written with, and their
 /// canonical Hebrew spelling — `styles.ts`'s `EN_ARGS`, reversed.
 const STYLE_ARGS: &[(&str, &str)] = &[
-    ("force", "כפה"), ("indent", "הזחה"), ("tight", "הידוק"), ("align", "יישור"),
-    ("numbering", "מספור"), ("start", "התחלה"), ("prefix", "קידומת"), ("suffix", "סיומת"),
-    ("dir", "כיוון"), ("step", "צעדים"), ("template_in_toc", "בתוכן_תבנית"),
-    ("inset", "מרווח"), ("marker", "סמן"), ("striped", "פסים"), ("colour", "צבע"),
-    ("header_fill", "צבע_כותרת"), ("rule", "קו"), ("underline", "קו_תחתון"),
-    ("strike", "קו_חוצה"), ("smallcaps", "רברבתי"), ("display", "תצוגה"),
-    ("size", "גודל"), ("style", "סגנון"), ("labels", "תוויות"), ("spacing", "רווח"),
-    ("heights", "גבהים"), ("streams", "זרמים"), ("layout", "פריסה"),
-    ("titles", "כותרות"), ("rule_between", "קו_בין"), ("weight", "משקל"),
-    ("shift", "הזזה"), ("quote", "ציטוט"), ("floats", "צף"), ("font", "גופן"),
-    ("space_before", "רווח_לפני"), ("space_after", "רווח_אחרי"),
-    ("tracking", "מרווח_אותיות"), ("max_indent", "הזחה_מרבית"),
-    ("body_indent", "הזחת_גוף"), ("number_spacing", "רווח_מספור"),
-    ("stripe", "צבע_פס"), ("brackets", "סוגריים"), ("exempt", "פטור"),
-    ("listed", "ברשימה"), ("tint", "גוון"), ("frame", "מסגרת"),
-    ("radius", "רדיוס"), ("width", "רוחב"), ("thickness", "עובי"), ("sort", "מיון"),
+    ("force", "כפה"),
+    ("indent", "הזחה"),
+    ("tight", "הידוק"),
+    ("align", "יישור"),
+    ("numbering", "מספור"),
+    ("start", "התחלה"),
+    ("prefix", "קידומת"),
+    ("suffix", "סיומת"),
+    ("dir", "כיוון"),
+    ("step", "צעדים"),
+    ("template_in_toc", "בתוכן_תבנית"),
+    ("inset", "מרווח"),
+    ("marker", "סמן"),
+    ("striped", "פסים"),
+    ("colour", "צבע"),
+    ("header_fill", "צבע_כותרת"),
+    ("rule", "קו"),
+    ("underline", "קו_תחתון"),
+    ("strike", "קו_חוצה"),
+    ("smallcaps", "רברבתי"),
+    ("display", "תצוגה"),
+    ("size", "גודל"),
+    ("style", "סגנון"),
+    ("labels", "תוויות"),
+    ("spacing", "רווח"),
+    ("heights", "גבהים"),
+    ("streams", "זרמים"),
+    ("layout", "פריסה"),
+    ("titles", "כותרות"),
+    ("rule_between", "קו_בין"),
+    ("weight", "משקל"),
+    ("shift", "הזזה"),
+    ("quote", "ציטוט"),
+    ("floats", "צף"),
+    ("font", "גופן"),
+    ("space_before", "רווח_לפני"),
+    ("space_after", "רווח_אחרי"),
+    ("tracking", "מרווח_אותיות"),
+    ("max_indent", "הזחה_מרבית"),
+    ("body_indent", "הזחת_גוף"),
+    ("number_spacing", "רווח_מספור"),
+    ("stripe", "צבע_פס"),
+    ("brackets", "סוגריים"),
+    ("exempt", "פטור"),
+    ("listed", "ברשימה"),
+    ("tint", "גוון"),
+    ("frame", "מסגרת"),
+    ("radius", "רדיוס"),
+    ("width", "רוחב"),
+    ("thickness", "עובי"),
+    ("sort", "מיון"),
 ];
 
 fn canonical_style_key(key: &str) -> String {
@@ -2001,7 +2171,9 @@ fn style_args(text: &str, facts: &Facts, from: usize, to: usize) -> Vec<(String,
     let mut out = Vec::new();
     for (a, b) in split_args(text, facts, from, to) {
         let slice = &text[a..b];
-        let Some(colon) = top_level_colon(slice, facts, a) else { continue };
+        let Some(colon) = top_level_colon(slice, facts, a) else {
+            continue;
+        };
         let key = text[a..colon].trim();
         let val = text[colon + 1..b].trim();
         out.push((canonical_style_key(key), val.to_string()));
@@ -2058,7 +2230,9 @@ fn name_start_before(s: &str, end: usize) -> usize {
 }
 
 fn name_end_s(s: &str, at: usize) -> usize {
-    let Some(c) = s[at..].chars().next() else { return at };
+    let Some(c) = s[at..].chars().next() else {
+        return at;
+    };
     if !is_name_start_c(c) {
         return at;
     }
@@ -2157,7 +2331,9 @@ pub fn styles_request(input: &str) -> Reply {
         let nl = text[..c.from].rfind('\n');
         let start = nl.unwrap_or(0);
         let head = style_head(&text[start..c.from]);
-        let Some((name, param, at)) = head else { continue };
+        let Some((name, param, at)) = head else {
+            continue;
+        };
         let args = style_args(text, &facts, a, b);
         let from = start + at;
         let to = b + 1;
@@ -2190,7 +2366,9 @@ pub fn styles_request(input: &str) -> Reply {
                 .collect();
             let mut best: Option<(usize, usize)> = None;
             for c in &calls {
-                let Some(&si) = names.get(c.name.as_str()) else { continue };
+                let Some(&si) = names.get(c.name.as_str()) else {
+                    continue;
+                };
                 if !c.hash || pos < c.from || pos > c.to {
                     continue;
                 }
@@ -2215,7 +2393,8 @@ pub fn styles_request(input: &str) -> Reply {
             let n = name.trim();
             let error = if n.is_empty() {
                 Some("styleNameEmpty")
-            } else if !n.chars().next().is_some_and(is_name_start_c) || name_end_s(n, 0) != n.len() {
+            } else if !n.chars().next().is_some_and(is_name_start_c) || name_end_s(n, 0) != n.len()
+            {
                 Some("styleNameBad")
             } else if taken.contains(&n) {
                 Some("styleNameTaken")
@@ -2248,9 +2427,18 @@ mod tests {
 
     #[test]
     fn direction_counts_the_writers_letters_and_not_ksav_commands() {
-        assert_eq!(value(direction_request(r#"{"text":"שלום עולם"}"#)), json!({"ok": true, "dir": "rtl"}));
-        assert_eq!(value(direction_request(r#"{"text":"hello world"}"#)), json!({"ok": true, "dir": "ltr"}));
-        assert_eq!(value(direction_request(r#"{"text":""}"#)), json!({"ok": true, "dir": "rtl"}));
+        assert_eq!(
+            value(direction_request(r#"{"text":"שלום עולם"}"#)),
+            json!({"ok": true, "dir": "rtl"})
+        );
+        assert_eq!(
+            value(direction_request(r#"{"text":"hello world"}"#)),
+            json!({"ok": true, "dir": "ltr"})
+        );
+        assert_eq!(
+            value(direction_request(r#"{"text":""}"#)),
+            json!({"ok": true, "dir": "rtl"})
+        );
         let en_table = r##"{"text":"#טבלה(עמודות: 2, תא[one], תא[two])"}"##;
         assert_eq!(value(direction_request(en_table))["dir"], "ltr");
     }
@@ -2261,10 +2449,16 @@ mod tests {
         let answer = value(outline_request(&json!({"text": text}).to_string()));
         let rows = answer["rows"].as_array().unwrap();
         assert_eq!(rows.len(), 4);
-        assert_eq!(rows[0], json!({"level": 1, "title": "ראשון", "from": 0, "section": true}));
+        assert_eq!(
+            rows[0],
+            json!({"level": 1, "title": "ראשון", "from": 0, "section": true})
+        );
         assert_eq!(rows[1]["level"], 2);
         assert_eq!(rows[1]["title"], "שני");
-        assert_eq!(rows[2], json!({"level": 0, "title": "כותרת", "from": 30, "section": false}));
+        assert_eq!(
+            rows[2],
+            json!({"level": 0, "title": "כותרת", "from": 30, "section": false})
+        );
         assert_eq!(rows[3]["level"], 1);
         assert_eq!(rows[3]["title"], "דיני תפילה");
     }
@@ -2386,8 +2580,12 @@ mod tests {
         assert_eq!(pieces.len(), 2);
         assert!(pieces[0]["label"].as_str().unwrap().ends_with(" 1"));
         assert!(pieces[1]["label"].as_str().unwrap().ends_with(" 2"));
-        let caret16: usize = text[..text.find("ראשונה").unwrap() + 2].chars().map(char::len_utf16).sum();
-        let req = json!({"text": text, "scope": {"part": "notes", "under": "caret"}, "caret": caret16});
+        let caret16: usize = text[..text.find("ראשונה").unwrap() + 2]
+            .chars()
+            .map(char::len_utf16)
+            .sum();
+        let req =
+            json!({"text": text, "scope": {"part": "notes", "under": "caret"}, "caret": caret16});
         let answer = value(narrowing_request(&req.to_string()));
         // `under: caret` takes the notes hanging off the caret's note; this one
         // holds none, so the list is empty rather than holding the note itself.
@@ -2395,7 +2593,8 @@ mod tests {
         let nested = "x #הערה[א #הערה[ב]]";
         let pos = nested.find("א").unwrap();
         let pos16: usize = nested[..pos].chars().map(char::len_utf16).sum();
-        let req = json!({"text": nested, "scope": {"part": "notes", "under": "caret"}, "caret": pos16});
+        let req =
+            json!({"text": nested, "scope": {"part": "notes", "under": "caret"}, "caret": pos16});
         let answer = value(narrowing_request(&req.to_string()));
         assert_eq!(answer["span"]["pieces"].as_array().unwrap().len(), 1);
         let req = json!({"text": text, "op": "note", "id": "n1"});
@@ -2412,7 +2611,10 @@ mod tests {
         assert_eq!(styles[0]["name"], "דבר");
         assert_eq!(styles[0]["param"], "תוכן");
         assert_eq!(styles[0]["args"]["גודל"], "12pt");
-        let pos16: usize = text[..text.find("שלום").unwrap()].chars().map(char::len_utf16).sum();
+        let pos16: usize = text[..text.find("שלום").unwrap()]
+            .chars()
+            .map(char::len_utf16)
+            .sum();
         let req = json!({"text": text, "op": "at", "pos": pos16});
         let answer = value(styles_request(&req.to_string()));
         assert_eq!(answer["style"]["name"], "דבר");
@@ -2428,10 +2630,12 @@ mod tests {
             assert_eq!(answer["ok"], false);
             assert!(answer["error"].is_string());
         }
-        let answer: Value = serde_json::from_str(&marks_request(r#"{"text": "x", "pos": 9}"#).json()).unwrap();
+        let answer: Value =
+            serde_json::from_str(&marks_request(r#"{"text": "x", "pos": 9}"#).json()).unwrap();
         // `marks` has no pos, so this is an answer and not a refusal.
         assert_eq!(answer["ok"], true);
-        let answer: Value = serde_json::from_str(&brackets_request(r#"{"text":"x","op":"nope"}"#).json()).unwrap();
+        let answer: Value =
+            serde_json::from_str(&brackets_request(r#"{"text":"x","op":"nope"}"#).json()).unwrap();
         assert_eq!(answer["ok"], false);
     }
 }

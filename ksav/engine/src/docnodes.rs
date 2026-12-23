@@ -42,11 +42,18 @@ pub(crate) fn byte_to_utf16(text: &str, byte: usize) -> usize {
 /// What a call is, as far as the document model's questions go.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Role {
-    Heading { level: u32, fixed: bool },
+    Heading {
+        level: u32,
+        fixed: bool,
+    },
     List(&'static str),
     Item,
     Table,
-    Cell { header: bool, merge: bool, span: u32 },
+    Cell {
+        header: bool,
+        merge: bool,
+        span: u32,
+    },
     Other,
 }
 
@@ -125,7 +132,12 @@ fn heading_role(name: &str) -> Option<Role> {
         "כותרת4" | "h4" => 4,
         "כותרת5" | "h5" => 5,
         "כותרת6" | "h6" => 6,
-        "סימן" | "siman" => return Some(Role::Heading { level: 1, fixed: true }),
+        "סימן" | "siman" => {
+            return Some(Role::Heading {
+                level: 1,
+                fixed: true,
+            })
+        }
         "כותרת" | "hlevel" => {
             return Some(Role::Heading {
                 level: 0,
@@ -154,7 +166,12 @@ fn args_ignored(text: &str, facts: &Facts) -> HashMap<usize, usize> {
     ignored
 }
 
-pub(crate) fn split_args_raw(text: &str, facts: &Facts, from: usize, to: usize) -> Vec<(usize, usize)> {
+pub(crate) fn split_args_raw(
+    text: &str,
+    facts: &Facts,
+    from: usize,
+    to: usize,
+) -> Vec<(usize, usize)> {
     let ignored = args_ignored(text, facts);
     let closes: HashMap<usize, usize> = facts.closes.iter().copied().collect();
     let bytes = text.as_bytes();
@@ -207,8 +224,14 @@ fn level_arg(text: &str, from: usize, to: usize) -> Option<u32> {
             continue;
         };
         let rest = rest.trim_start();
-        let Some(rest) = rest.strip_prefix(':') else { continue };
-        let digits: String = rest.trim_start().chars().take_while(char::is_ascii_digit).collect();
+        let Some(rest) = rest.strip_prefix(':') else {
+            continue;
+        };
+        let digits: String = rest
+            .trim_start()
+            .chars()
+            .take_while(char::is_ascii_digit)
+            .collect();
         if !digits.is_empty() {
             return digits.parse().ok();
         }
@@ -226,7 +249,9 @@ fn cols_of(text: &str, facts: &Facts, args: (usize, usize)) -> usize {
         } else {
             continue;
         };
-        let Some(rest) = rest.trim_start().strip_prefix(':') else { continue };
+        let Some(rest) = rest.trim_start().strip_prefix(':') else {
+            continue;
+        };
         let rest = rest.trim();
         if let Ok(n) = rest.parse::<usize>() {
             return n.max(1);
@@ -273,7 +298,8 @@ pub(crate) fn nodes(text: &str, facts: &Facts) -> Vec<Node> {
         let role = match heading_role(&name) {
             Some(Role::Heading { level, fixed }) => {
                 let level = if level == 0 {
-                    args.and_then(|(a, b)| level_arg(text, a, b)).map_or(1, |n| n.max(1))
+                    args.and_then(|(a, b)| level_arg(text, a, b))
+                        .map_or(1, |n| n.max(1))
                 } else {
                     level
                 };
@@ -295,7 +321,11 @@ pub(crate) fn nodes(text: &str, facts: &Facts) -> Vec<Node> {
                             }
                         }
                     }
-                    Role::Cell { header, merge, span }
+                    Role::Cell {
+                        header,
+                        merge,
+                        span,
+                    }
                 }
                 _ => Role::Other,
             },
@@ -340,4 +370,3 @@ pub(crate) fn nodes(text: &str, facts: &Facts) -> Vec<Node> {
     }
     out
 }
-

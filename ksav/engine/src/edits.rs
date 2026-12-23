@@ -9,7 +9,9 @@ use std::collections::HashMap;
 
 use serde_json::{json, Value};
 
-use crate::docnodes::{byte_to_utf16, nodes, split_args, split_args_raw, utf16_to_byte, Node, Role};
+use crate::docnodes::{
+    byte_to_utf16, nodes, split_args, split_args_raw, utf16_to_byte, Node, Role,
+};
 use crate::noteindex::Rules;
 use crate::scan::{scan_pass, Facts};
 use crate::services::Reply;
@@ -24,7 +26,8 @@ macro_rules! try_reply {
 }
 
 fn request(input: &str) -> Result<Value, Reply> {
-    serde_json::from_str::<Value>(input).map_err(|e| Reply::fail(format!("malformed edit request: {e}")))
+    serde_json::from_str::<Value>(input)
+        .map_err(|e| Reply::fail(format!("malformed edit request: {e}")))
 }
 
 fn text_of<'a>(v: &'a Value, what: &str) -> Result<&'a str, Reply> {
@@ -45,9 +48,9 @@ fn pos_of(v: &Value, text: &str, what: &str) -> Result<usize, Reply> {
 
 fn opt_pos(v: &Value, key: &str, text: &str, what: &str) -> Result<Option<usize>, Reply> {
     match v.get(key).and_then(Value::as_u64) {
-        Some(raw) => utf16_to_byte(text, raw as usize)
-            .map(Some)
-            .ok_or_else(|| Reply::fail(format!("{what}: offset {raw} is not a character boundary"))),
+        Some(raw) => utf16_to_byte(text, raw as usize).map(Some).ok_or_else(|| {
+            Reply::fail(format!("{what}: offset {raw} is not a character boundary"))
+        }),
         None => Ok(None),
     }
 }
@@ -92,7 +95,9 @@ fn list_infos(text: &str, ns: &[Node]) -> Vec<ListInfo> {
     let mut out = Vec::new();
     for (i, n) in ns.iter().enumerate() {
         let Role::List(kind) = n.role else { continue };
-        let Some((args_from, args_to)) = n.args else { continue };
+        let Some((args_from, args_to)) = n.args else {
+            continue;
+        };
         let mut depth = 0usize;
         let mut p = n.parent;
         while let Some(pi) = p {
@@ -138,7 +143,9 @@ fn list_infos(text: &str, ns: &[Node]) -> Vec<ListInfo> {
 
 fn indent_of(text: &str, items: &[ItemInfo], depth: usize) -> String {
     let fallback = "  ".repeat(depth + 1);
-    let Some(first) = items.first() else { return fallback };
+    let Some(first) = items.first() else {
+        return fallback;
+    };
     let line_start = text[..first.from].rfind('\n').map_or(0, |i| i + 1);
     let lead = &text[line_start..first.from];
     if lead.chars().all(char::is_whitespace) {
@@ -158,11 +165,7 @@ fn list_at(text: &str, ns: &[Node], pos: usize) -> Option<ListInfo> {
 
 fn innermost_body(ns: &[Node], pos: usize) -> Option<&Node> {
     ns.iter()
-        .filter(|n| {
-            n.bodies
-                .iter()
-                .any(|&(a, b)| a <= pos && pos <= b)
-        })
+        .filter(|n| n.bodies.iter().any(|&(a, b)| a <= pos && pos <= b))
         .max_by_key(|n| n.depth)
 }
 
@@ -174,7 +177,13 @@ fn string_at(facts: &Facts, pos: usize) -> bool {
     })
 }
 
-fn item_at(list: &ListInfo, pos: usize, text: &str, facts: Option<&Facts>, ns: &[Node]) -> Option<(ItemInfo, usize)> {
+fn item_at(
+    list: &ListInfo,
+    pos: usize,
+    text: &str,
+    facts: Option<&Facts>,
+    ns: &[Node],
+) -> Option<(ItemInfo, usize)> {
     let i = list
         .items
         .iter()
@@ -252,7 +261,13 @@ fn can_split_item(list: &ListInfo, pos: usize, doc: &str, facts: &Facts, ns: &[N
     item_at(list, pos, doc, None, ns).is_none()
 }
 
-fn split_item(doc: &str, list: &ListInfo, pos: usize, facts: &Facts, ns: &[Node]) -> Option<(String, usize)> {
+fn split_item(
+    doc: &str,
+    list: &ListInfo,
+    pos: usize,
+    facts: &Facts,
+    ns: &[Node],
+) -> Option<(String, usize)> {
     if !can_split_item(list, pos, doc, facts, ns) {
         return None;
     }
@@ -274,7 +289,14 @@ fn split_item(doc: &str, list: &ListInfo, pos: usize, facts: &Facts, ns: &[Node]
     Some((text, pos + rebuilt.len() - tail.len()))
 }
 
-fn break_in_item(doc: &str, list: &ListInfo, pos: usize, snippet: &str, facts: &Facts, ns: &[Node]) -> Option<(String, usize)> {
+fn break_in_item(
+    doc: &str,
+    list: &ListInfo,
+    pos: usize,
+    snippet: &str,
+    facts: &Facts,
+    ns: &[Node],
+) -> Option<(String, usize)> {
     item_at(list, pos, doc, Some(facts), ns)?;
     let mut text = doc[..pos].to_string();
     text.push_str(snippet);
@@ -294,7 +316,13 @@ fn cut_after_item(doc: &str, item: &ItemInfo, args_to: usize) -> usize {
     cut
 }
 
-fn indent_item(doc: &str, list: &ListInfo, pos: usize, facts: &Facts, ns: &[Node]) -> Option<(String, usize)> {
+fn indent_item(
+    doc: &str,
+    list: &ListInfo,
+    pos: usize,
+    facts: &Facts,
+    ns: &[Node],
+) -> Option<(String, usize)> {
     let (item, index) = item_at(list, pos, doc, Some(facts), ns)?;
     if index == 0 {
         return None;
@@ -352,7 +380,13 @@ fn indent_item(doc: &str, list: &ListInfo, pos: usize, facts: &Facts, ns: &[Node
     Some((text, at + snippet.len() - 3))
 }
 
-fn outdent_item(doc: &str, list: &ListInfo, pos: usize, facts: &Facts, ns: &[Node]) -> Option<(String, usize)> {
+fn outdent_item(
+    doc: &str,
+    list: &ListInfo,
+    pos: usize,
+    facts: &Facts,
+    ns: &[Node],
+) -> Option<(String, usize)> {
     let (item, _) = item_at(list, pos, doc, Some(facts), ns)?;
     let outer = list_at(doc, ns, list.from.saturating_sub(1))?;
     let body = &doc[item.body_from..item.body_to];
@@ -389,7 +423,13 @@ fn outdent_item(doc: &str, list: &ListInfo, pos: usize, facts: &Facts, ns: &[Nod
     Some((text, at + snippet.len() - 1))
 }
 
-fn delete_item(doc: &str, list: &ListInfo, pos: usize, facts: &Facts, ns: &[Node]) -> Option<(String, usize)> {
+fn delete_item(
+    doc: &str,
+    list: &ListInfo,
+    pos: usize,
+    facts: &Facts,
+    ns: &[Node],
+) -> Option<(String, usize)> {
     let (item, index) = item_at(list, pos, doc, Some(facts), ns)?;
     let cut = cut_after_item(doc, &item, list.args_to);
     let mut from = item.from;
@@ -423,7 +463,11 @@ fn set_kind(doc: &str, list: &ListInfo, kind: &str, pos: usize) -> (String, usiz
     } else {
         kind_name(kind)
     };
-    let hash = if doc.as_bytes().get(list.from) == Some(&b'#') { 1 } else { 0 };
+    let hash = if doc.as_bytes().get(list.from) == Some(&b'#') {
+        1
+    } else {
+        0
+    };
     let name_from = list.from + hash;
     let name_to = name_from + list.name.len();
     let mut text = String::new();
@@ -438,7 +482,14 @@ fn set_kind(doc: &str, list: &ListInfo, kind: &str, pos: usize) -> (String, usiz
     (text, caret)
 }
 
-fn move_item(doc: &str, list: &ListInfo, pos: usize, by: i32, facts: &Facts, ns: &[Node]) -> Option<(String, usize)> {
+fn move_item(
+    doc: &str,
+    list: &ListInfo,
+    pos: usize,
+    by: i32,
+    facts: &Facts,
+    ns: &[Node],
+) -> Option<(String, usize)> {
     let (item, index) = item_at(list, pos, doc, Some(facts), ns)?;
     let other_index = index as i32 + by;
     if other_index < 0 || other_index as usize >= list.items.len() {
@@ -510,7 +561,11 @@ fn bracket_lists(doc: &str, ns: &[Node]) -> Vec<Value> {
         } else {
             format!("{named}, {}", parts.join(", "))
         };
-        let hash = if doc.as_bytes().get(n.from) == Some(&b'#') { "#" } else { "" };
+        let hash = if doc.as_bytes().get(n.from) == Some(&b'#') {
+            "#"
+        } else {
+            ""
+        };
         out.push(json!({
             "from": u16(doc, n.from),
             "to": u16(doc, n.to),
@@ -532,7 +587,8 @@ impl Node {
 
 fn items_for(block: &str) -> Vec<String> {
     let chunks: Vec<&str> = if block.split('\n').collect::<Vec<_>>().windows(2).any(|w| {
-        w[0].trim().is_empty() && w[0].is_empty() || (w[0].chars().all(|c| c == ' ' || c == '\t') && w[1].trim().is_empty())
+        w[0].trim().is_empty() && w[0].is_empty()
+            || (w[0].chars().all(|c| c == ' ' || c == '\t') && w[1].trim().is_empty())
     }) {
         // A blank line anywhere: the paragraphs are the items.
         let mut out = Vec::new();
@@ -637,7 +693,14 @@ fn strip_typed_number(line: &str) -> String {
     line.trim().to_string()
 }
 
-fn make_list(doc: &str, ns: &[Node], from: usize, to: usize, kind: &str, lang: &str) -> Option<(String, usize)> {
+fn make_list(
+    doc: &str,
+    ns: &[Node],
+    from: usize,
+    to: usize,
+    kind: &str,
+    lang: &str,
+) -> Option<(String, usize)> {
     if list_at(doc, ns, from).is_some() || list_at(doc, ns, to).is_some() {
         return None;
     }
@@ -681,7 +744,10 @@ fn make_list(doc: &str, ns: &[Node], from: usize, to: usize, kind: &str, lang: &
         kind_name(chosen)
     };
     let item = if lang == "en" { "item" } else { "פריט" };
-    let indent = block.chars().take_while(|c| *c == ' ' || *c == '\t').collect::<String>();
+    let indent = block
+        .chars()
+        .take_while(|c| *c == ' ' || *c == '\t')
+        .collect::<String>();
     let body: Vec<String> = lines
         .iter()
         .map(|l| format!("{indent}  {item}[{}],", strip_mark(l)))
@@ -752,14 +818,18 @@ pub fn listedit_request(input: &str) -> Reply {
                     .is_some_and(|l| can_split_item(l, pos, text, &facts, &ns)),
                 "breakInItem" | "paraInItem" | "deleteItem" => here.is_some(),
                 "indentItem" => here.as_ref().is_some_and(|(_, i)| *i > 0),
-                "outdentItem" => here.is_some() && list_at(text, &ns, list.as_ref().unwrap().from.saturating_sub(1)).is_some(),
+                "outdentItem" => {
+                    here.is_some()
+                        && list_at(text, &ns, list.as_ref().unwrap().from.saturating_sub(1))
+                            .is_some()
+                }
                 "moveUp" => here.as_ref().is_some_and(|(_, i)| *i > 0),
                 "moveDown" => list
                     .as_ref()
                     .is_some_and(|l| here.as_ref().is_some_and(|(_, i)| *i + 1 < l.items.len())),
-                "setKind" => list
-                    .as_ref()
-                    .is_some_and(|l| l.kind != v.get("kind").and_then(Value::as_str).unwrap_or(l.kind)),
+                "setKind" => list.as_ref().is_some_and(|l| {
+                    l.kind != v.get("kind").and_then(Value::as_str).unwrap_or(l.kind)
+                }),
                 _ => false,
             };
             Reply::ok(json!({ "enabled": ok }))
@@ -884,7 +954,10 @@ fn table_at(doc: &str, facts: &Facts, ns: &[Node], pos: usize) -> Option<TableIn
     for &ci in &found.children {
         let c = &ns[ci];
         if let Role::Cell { header, span, .. } = c.role {
-            let body = c.bodies.first().map_or(String::new(), |&(a, b)| doc[a..b].to_string());
+            let body = c
+                .bodies
+                .first()
+                .map_or(String::new(), |&(a, b)| doc[a..b].to_string());
             cells.push(TableCell {
                 from: c.from,
                 to: c.to,
@@ -908,7 +981,11 @@ fn table_at(doc: &str, facts: &Facts, ns: &[Node], pos: usize) -> Option<TableIn
             cols_name = Some(key.to_string());
             if val.starts_with('(') && val.ends_with(')') {
                 let inner = &val[1..val.len() - 1];
-                let parts: Vec<String> = inner.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
+                let parts: Vec<String> = inner
+                    .split(',')
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect();
                 if !parts.is_empty() {
                     widths = Some(parts);
                     cols = widths.as_ref().unwrap().len();
@@ -922,11 +999,33 @@ fn table_at(doc: &str, facts: &Facts, ns: &[Node], pos: usize) -> Option<TableIn
     }
     let en = crate::docnodes::lang_of(&found.name) == "en";
     let names = TableNames {
-        table: if en { "mktable".to_string() } else { "טבלה".to_string() },
-        cell: if en { "cell".to_string() } else { "תא".to_string() },
-        header: if en { "headcell".to_string() } else { "כותרת_תא".to_string() },
-        merge: if en { "colspan_".to_string() } else { "מיזוג".to_string() },
-        cols: cols_name.unwrap_or_else(|| if en { "columns".to_string() } else { "עמודות".to_string() }),
+        table: if en {
+            "mktable".to_string()
+        } else {
+            "טבלה".to_string()
+        },
+        cell: if en {
+            "cell".to_string()
+        } else {
+            "תא".to_string()
+        },
+        header: if en {
+            "headcell".to_string()
+        } else {
+            "כותרת_תא".to_string()
+        },
+        merge: if en {
+            "colspan_".to_string()
+        } else {
+            "מיזוג".to_string()
+        },
+        cols: cols_name.unwrap_or_else(|| {
+            if en {
+                "columns".to_string()
+            } else {
+                "עמודות".to_string()
+            }
+        }),
     };
     Some(TableInfo {
         from: found.from,
@@ -952,7 +1051,12 @@ fn layout(cells: &[TableCell], cols: usize) -> (Vec<Placement>, Vec<Vec<Placemen
             row += 1;
             col = 0;
         }
-        let p = Placement { index, row, col, span };
+        let p = Placement {
+            index,
+            row,
+            col,
+            span,
+        };
         grid.push(p.clone());
         if by_row.len() <= row {
             by_row.resize_with(row + 1, Vec::new);
@@ -1024,13 +1128,22 @@ fn cell_source(names: &TableNames, c: &TableCell) -> String {
     }
 }
 
-fn render_table(t: &TableInfo, cells: &[TableCell], cols: usize, widths: Option<&[String]>) -> String {
+fn render_table(
+    t: &TableInfo,
+    cells: &[TableCell],
+    cols: usize,
+    widths: Option<&[String]>,
+) -> String {
     let (_, by_row, rows) = layout(cells, cols);
     let mut lines: Vec<String> = Vec::new();
     for r in 0..rows {
         let row: Vec<String> = by_row
             .get(r)
-            .map(|ps| ps.iter().map(|p| cell_source(&t.names, &cells[p.index])).collect())
+            .map(|ps| {
+                ps.iter()
+                    .map(|p| cell_source(&t.names, &cells[p.index]))
+                    .collect()
+            })
             .unwrap_or_default();
         lines.push(format!("  {},", row.join(", ")));
     }
@@ -1040,7 +1153,12 @@ fn render_table(t: &TableInfo, cells: &[TableCell], cols: usize, widths: Option<
     };
     let mut head = vec![format!("{}: {col_arg}", t.names.cols)];
     head.extend(t.options.iter().cloned());
-    format!("#{}({},\n{}\n)", t.names.table, head.join(", "), lines.join("\n"))
+    format!(
+        "#{}({},\n{}\n)",
+        t.names.table,
+        head.join(", "),
+        lines.join("\n")
+    )
 }
 
 fn replace_range(doc: &str, from: usize, to: usize, source: &str) -> String {
@@ -1052,7 +1170,9 @@ fn replace_range(doc: &str, from: usize, to: usize, source: &str) -> String {
 }
 
 fn row_start_index(grid: &[Placement], row: usize, count: usize) -> usize {
-    grid.iter().find(|p| p.row >= row).map_or(count, |p| p.index)
+    grid.iter()
+        .find(|p| p.row >= row)
+        .map_or(count, |p| p.index)
 }
 
 fn insert_row(doc: &str, t: &TableInfo, after_row: i64) -> String {
@@ -1063,7 +1183,12 @@ fn insert_row(doc: &str, t: &TableInfo, after_row: i64) -> String {
     for _ in 0..t.cols {
         cells.insert(at, blank_cell(false));
     }
-    replace_range(doc, t.from, t.to, &render_table(t, &cells, t.cols, t.widths.as_deref()))
+    replace_range(
+        doc,
+        t.from,
+        t.to,
+        &render_table(t, &cells, t.cols, t.widths.as_deref()),
+    )
 }
 
 fn delete_row(doc: &str, t: &TableInfo, row: usize) -> String {
@@ -1078,7 +1203,12 @@ fn delete_row(doc: &str, t: &TableInfo, row: usize) -> String {
         .filter(|(i, _)| g.grid.get(*i).is_none_or(|p| p.row != row))
         .map(|(_, c)| c.clone())
         .collect();
-    replace_range(doc, t.from, t.to, &render_table(t, &keep, t.cols, t.widths.as_deref()))
+    replace_range(
+        doc,
+        t.from,
+        t.to,
+        &render_table(t, &keep, t.cols, t.widths.as_deref()),
+    )
 }
 
 fn insert_column(doc: &str, t: &TableInfo, after_col: i64) -> String {
@@ -1108,11 +1238,19 @@ fn insert_column(doc: &str, t: &TableInfo, after_col: i64) -> String {
     }
     let widths = t.widths.as_ref().map(|w| {
         let mut out = w.clone();
-        let pick = out.get(at.min(w.len().saturating_sub(1))).cloned().unwrap_or_else(|| "auto".into());
+        let pick = out
+            .get(at.min(w.len().saturating_sub(1)))
+            .cloned()
+            .unwrap_or_else(|| "auto".into());
         out.insert(at.min(out.len()), pick);
         out
     });
-    replace_range(doc, t.from, t.to, &render_table(t, &out, t.cols + 1, widths.as_deref()))
+    replace_range(
+        doc,
+        t.from,
+        t.to,
+        &render_table(t, &out, t.cols + 1, widths.as_deref()),
+    )
 }
 
 fn delete_column(doc: &str, t: &TableInfo, col: usize) -> String {
@@ -1137,8 +1275,19 @@ fn delete_column(doc: &str, t: &TableInfo, col: usize) -> String {
             }
         }
     }
-    let widths = t.widths.as_ref().map(|w| w.iter().enumerate().filter(|(i, _)| *i != col).map(|(_, s)| s.clone()).collect::<Vec<_>>());
-    replace_range(doc, t.from, t.to, &render_table(t, &out, t.cols - 1, widths.as_deref()))
+    let widths = t.widths.as_ref().map(|w| {
+        w.iter()
+            .enumerate()
+            .filter(|(i, _)| *i != col)
+            .map(|(_, s)| s.clone())
+            .collect::<Vec<_>>()
+    });
+    replace_range(
+        doc,
+        t.from,
+        t.to,
+        &render_table(t, &out, t.cols - 1, widths.as_deref()),
+    )
 }
 
 fn toggle_header_row(doc: &str, t: &TableInfo, row: usize) -> String {
@@ -1148,14 +1297,22 @@ fn toggle_header_row(doc: &str, t: &TableInfo, row: usize) -> String {
         return doc.to_string();
     }
     let make_header = !slice.iter().all(|p| g.cells[p.index].header);
-    if !slice.iter().any(|p| p.span == 1 && g.cells[p.index].header != make_header) {
+    if !slice
+        .iter()
+        .any(|p| p.span == 1 && g.cells[p.index].header != make_header)
+    {
         return doc.to_string();
     }
     let mut cells = g.cells.clone();
     for p in &slice {
         cells[p.index].header = make_header;
     }
-    replace_range(doc, t.from, t.to, &render_table(t, &cells, t.cols, t.widths.as_deref()))
+    replace_range(
+        doc,
+        t.from,
+        t.to,
+        &render_table(t, &cells, t.cols, t.widths.as_deref()),
+    )
 }
 
 fn move_row(doc: &str, t: &TableInfo, row: usize, by: i32) -> String {
@@ -1166,9 +1323,15 @@ fn move_row(doc: &str, t: &TableInfo, row: usize, by: i32) -> String {
     }
     let other = other as usize;
     let slice = |r: usize| -> Vec<TableCell> {
-        g.by_row.get(r).map_or_else(Vec::new, |ps| ps.iter().map(|p| g.cells[p.index].clone()).collect())
+        g.by_row.get(r).map_or_else(Vec::new, |ps| {
+            ps.iter().map(|p| g.cells[p.index].clone()).collect()
+        })
     };
-    let (a, b) = if row < other { (row, other) } else { (other, row) };
+    let (a, b) = if row < other {
+        (row, other)
+    } else {
+        (other, row)
+    };
     let mut out = Vec::new();
     for r in 0..g.rows {
         if r == a {
@@ -1179,7 +1342,12 @@ fn move_row(doc: &str, t: &TableInfo, row: usize, by: i32) -> String {
             out.extend(slice(r));
         }
     }
-    replace_range(doc, t.from, t.to, &render_table(t, &out, t.cols, t.widths.as_deref()))
+    replace_range(
+        doc,
+        t.from,
+        t.to,
+        &render_table(t, &out, t.cols, t.widths.as_deref()),
+    )
 }
 
 fn move_column(doc: &str, t: &TableInfo, col: usize, by: i32) -> String {
@@ -1190,7 +1358,10 @@ fn move_column(doc: &str, t: &TableInfo, col: usize, by: i32) -> String {
     }
     let other = other as usize;
     if g.grid.iter().any(|p| {
-        p.span > 1 && [col, other].iter().any(|&c| c > p.col && c < p.col + p.span)
+        p.span > 1
+            && [col, other]
+                .iter()
+                .any(|&c| c > p.col && c < p.col + p.span)
     }) {
         return doc.to_string();
     }
@@ -1226,7 +1397,12 @@ fn move_column(doc: &str, t: &TableInfo, col: usize, by: i32) -> String {
         }
         w
     });
-    replace_range(doc, t.from, t.to, &render_table(t, &out, t.cols, widths.as_deref()))
+    replace_range(
+        doc,
+        t.from,
+        t.to,
+        &render_table(t, &out, t.cols, widths.as_deref()),
+    )
 }
 
 fn merge_right(doc: &str, t: &TableInfo, row: usize, col: usize) -> String {
@@ -1266,7 +1442,12 @@ fn merge_right(doc: &str, t: &TableInfo, row: usize, col: usize) -> String {
             }
         })
         .collect();
-    replace_range(doc, t.from, t.to, &render_table(t, &out, t.cols, t.widths.as_deref()))
+    replace_range(
+        doc,
+        t.from,
+        t.to,
+        &render_table(t, &out, t.cols, t.widths.as_deref()),
+    )
 }
 
 fn split_cell(doc: &str, t: &TableInfo, row: usize, col: usize) -> String {
@@ -1293,7 +1474,12 @@ fn split_cell(doc: &str, t: &TableInfo, row: usize, col: usize) -> String {
             out.push(blank_cell(header));
         }
     }
-    replace_range(doc, t.from, t.to, &render_table(t, &out, t.cols, t.widths.as_deref()))
+    replace_range(
+        doc,
+        t.from,
+        t.to,
+        &render_table(t, &out, t.cols, t.widths.as_deref()),
+    )
 }
 
 fn delete_table(doc: &str, t: &TableInfo) -> String {
@@ -1328,10 +1514,17 @@ fn step_cell(t: &TableInfo, pos: usize, by: i32) -> Option<usize> {
         Some(i) => i as i32 + by,
         None => {
             let from = if by == 1 {
-                let first_after = t.cells.iter().position(|c| c.from > pos).map_or(t.cells.len() as i32, |i| i as i32);
+                let first_after = t
+                    .cells
+                    .iter()
+                    .position(|c| c.from > pos)
+                    .map_or(t.cells.len() as i32, |i| i as i32);
                 first_after - 1
             } else {
-                t.cells.iter().position(|c| c.from > pos).map_or(t.cells.len() as i32, |i| i as i32)
+                t.cells
+                    .iter()
+                    .position(|c| c.from > pos)
+                    .map_or(t.cells.len() as i32, |i| i as i32)
             };
             from + by
         }
@@ -1350,7 +1543,11 @@ fn step_grid(t: &TableInfo, pos: usize, drow: i32, dcol: i32) -> Option<usize> {
     if row < 0 || row as usize >= g.rows {
         return None;
     }
-    let col = if dcol > 0 { at.col + at.span } else { (at.col as i32 + dcol).max(0) as usize };
+    let col = if dcol > 0 {
+        at.col + at.span
+    } else {
+        (at.col as i32 + dcol).max(0) as usize
+    };
     if (dcol < 0 && at.col == 0) || col >= t.cols {
         return None;
     }
@@ -1400,7 +1597,10 @@ pub fn tableedit_request(input: &str) -> Reply {
             .or_else(|| in_row.get(want_col.min(in_row.len() - 1)).cloned())
             .unwrap();
         let (start, end) = cell_body_from_end(&g.cells[p.index]);
-        let caret = g.cells[p.index].to.saturating_sub(from_end).clamp(start, end);
+        let caret = g.cells[p.index]
+            .to
+            .saturating_sub(from_end)
+            .clamp(start, end);
         return Reply::ok(json!({ "caret": u16(text, caret) }));
     }
     let table = table_at(text, &facts, &ns, pos);
@@ -1463,15 +1663,35 @@ pub fn tableedit_request(input: &str) -> Reply {
             let by = v.get("by").and_then(Value::as_i64).unwrap_or(1) as i32;
             let grid_pos = grid_pos(&t).unwrap_or((0, 0));
             let (row, col) = (
-                v.get("row").and_then(Value::as_u64).map_or(grid_pos.0, |n| n as usize),
-                v.get("col").and_then(Value::as_u64).map_or(grid_pos.1, |n| n as usize),
+                v.get("row")
+                    .and_then(Value::as_u64)
+                    .map_or(grid_pos.0, |n| n as usize),
+                v.get("col")
+                    .and_then(Value::as_u64)
+                    .map_or(grid_pos.1, |n| n as usize),
             );
             let out = match op {
                 "insert-row" => Some(insert_row(text, &t, index as i64)),
-                "delete-row" => Some(delete_row(text, &t, if v.get("row").is_some() { row } else { grid_pos.0 })),
+                "delete-row" => Some(delete_row(
+                    text,
+                    &t,
+                    if v.get("row").is_some() {
+                        row
+                    } else {
+                        grid_pos.0
+                    },
+                )),
                 "move-row" => Some(move_row(text, &t, row, by)),
                 "insert-column" => Some(insert_column(text, &t, index as i64)),
-                "delete-column" => Some(delete_column(text, &t, if v.get("col").is_some() { col } else { grid_pos.1 })),
+                "delete-column" => Some(delete_column(
+                    text,
+                    &t,
+                    if v.get("col").is_some() {
+                        col
+                    } else {
+                        grid_pos.1
+                    },
+                )),
                 "move-column" => Some(move_column(text, &t, col, by)),
                 "toggle-header" => Some(toggle_header_row(text, &t, row)),
                 "merge" => Some(merge_right(text, &t, row, col)),
@@ -1498,7 +1718,11 @@ pub fn tableedit_request(input: &str) -> Reply {
                         .clone()
                         .filter(|w| w.len() == g.cols)
                         .unwrap_or_else(|| vec!["auto".to_string(); g.cols]);
-                    widths[col] = if width.trim().is_empty() { "auto".into() } else { width.trim().to_string() };
+                    widths[col] = if width.trim().is_empty() {
+                        "auto".into()
+                    } else {
+                        width.trim().to_string()
+                    };
                     if widths.iter().all(|w| w == "auto") {
                         render_table(&t, &g.cells, t.cols, None)
                     } else {
@@ -1522,7 +1746,11 @@ pub fn tableedit_request(input: &str) -> Reply {
 
 fn line_bounds(doc: &str, pos: usize) -> (usize, usize) {
     let p = pos.min(doc.len());
-    let from = if p == 0 { 0 } else { doc[..p].rfind('\n').map_or(0, |i| i + 1) };
+    let from = if p == 0 {
+        0
+    } else {
+        doc[..p].rfind('\n').map_or(0, |i| i + 1)
+    };
     let to = doc[p..].find('\n').map_or(doc.len(), |i| p + i);
     (from, to)
 }
@@ -1572,7 +1800,10 @@ pub fn structure_request(input: &str) -> Reply {
             .filter(|n| {
                 let here = (n.from <= p && p <= n.to)
                     || (n.has_body && n.body_from <= p && p <= n.body_to)
-                    || n.deferred.as_ref().and_then(|d| d.def.as_ref()).is_some_and(|r| r.start <= p && p <= r.end);
+                    || n.deferred
+                        .as_ref()
+                        .and_then(|d| d.def.as_ref())
+                        .is_some_and(|r| r.start <= p && p <= r.end);
                 here
             })
             .max_by_key(|n| (n.depth, n.from))
@@ -1600,7 +1831,13 @@ pub fn structure_request(input: &str) -> Reply {
             .iter()
             .max_by_key(|(_, from)| *from)
             .map(|(s, _)| *s)
-            .or_else(|| if section.is_some() && !line.is_empty() { Some("heading") } else { None });
+            .or_else(|| {
+                if section.is_some() && !line.is_empty() {
+                    Some("heading")
+                } else {
+                    None
+                }
+            });
         let structure = match structure {
             Some(s) => json!(s),
             None => Value::Null,
@@ -1608,7 +1845,8 @@ pub fn structure_request(input: &str) -> Reply {
         let rows = match structure.as_str() {
             Some("list") => {
                 let l = list.as_ref().unwrap();
-                let (_, index) = item_at(l, p, text, Some(&facts), &ns).unwrap_or((l.items[0].clone(), l.items.len().saturating_sub(1)));
+                let (_, index) = item_at(l, p, text, Some(&facts), &ns)
+                    .unwrap_or((l.items[0].clone(), l.items.len().saturating_sub(1)));
                 json!({ "structure": "list", "row": index + 1, "rows": l.items.len(), "col": l.depth + 1, "cols": l.depth + 1 })
             }
             Some("heading") => {
@@ -1641,7 +1879,9 @@ pub fn structure_request(input: &str) -> Reply {
         "near" => {
             let here = answer_at(pos);
             if !here["structure"].is_null() {
-                return Reply::ok(json!({ "at": pos, "structure": here["structure"], "where": here["where"] }));
+                return Reply::ok(
+                    json!({ "at": pos, "structure": here["structure"], "where": here["where"] }),
+                );
             }
             let mut i = pos.min(text.len());
             let bytes = text.as_bytes();
@@ -1652,7 +1892,9 @@ pub fn structure_request(input: &str) -> Reply {
                 let inside = i - 1;
                 let s = answer_at(inside);
                 if !s["structure"].is_null() {
-                    return Reply::ok(json!({ "at": inside, "structure": s["structure"], "where": s["where"] }));
+                    return Reply::ok(
+                        json!({ "at": inside, "structure": s["structure"], "where": s["where"] }),
+                    );
                 }
             }
             Reply::ok(json!({ "structure": Value::Null }))
@@ -1663,7 +1905,10 @@ pub fn structure_request(input: &str) -> Reply {
 
 // ================================================================== noteflow
 
-fn note_innermost(notes: &[crate::noteindex::NoteRow], pos: usize) -> Option<&crate::noteindex::NoteRow> {
+fn note_innermost(
+    notes: &[crate::noteindex::NoteRow],
+    pos: usize,
+) -> Option<&crate::noteindex::NoteRow> {
     notes
         .iter()
         .filter(|n| n.has_body && pos >= n.body_from && pos <= n.body_to)
@@ -1717,7 +1962,10 @@ pub fn noteflow_request(input: &str) -> Reply {
                 .filter(|n| {
                     (n.from <= pos && pos <= n.to)
                         || (n.has_body && n.body_from <= pos && pos <= n.body_to)
-                        || n.deferred.as_ref().and_then(|d| d.def.as_ref()).is_some_and(|r| r.start <= pos && pos <= r.end)
+                        || n.deferred
+                            .as_ref()
+                            .and_then(|d| d.def.as_ref())
+                            .is_some_and(|r| r.start <= pos && pos <= r.end)
                 })
                 .max_by_key(|n| (n.depth, n.from));
             let innermost_body = note_innermost(&notes, pos);
@@ -1746,7 +1994,13 @@ pub fn noteflow_request(input: &str) -> Reply {
             let note = if from != to {
                 notes.iter().find(|n| n.from == from && n.to == to)
             } else {
-                notes.iter().find(|n| if forward { n.from == from } else { n.to == from })
+                notes.iter().find(|n| {
+                    if forward {
+                        n.from == from
+                    } else {
+                        n.to == from
+                    }
+                })
             };
             let Some(n) = note else {
                 return Reply::ok(json!({ "edit": Value::Null }));
@@ -1792,7 +2046,13 @@ pub fn noteflow_request(input: &str) -> Reply {
             let note = if from != to {
                 notes.iter().find(|n| n.from == from && n.to == to)
             } else {
-                notes.iter().find(|n| if forward { n.from == from } else { n.to == from })
+                notes.iter().find(|n| {
+                    if forward {
+                        n.from == from
+                    } else {
+                        n.to == from
+                    }
+                })
             };
             if let Some(n) = note {
                 if mode == "twoStep" && from == to {
@@ -1940,7 +2200,9 @@ pub fn commandedit_request(input: &str) -> Reply {
                 let t = "// ".to_string();
                 return Reply::ok(hide_edit(text, t, (start + 3, start + 3), start, end));
             }
-            let hidden = live.iter().all(|l| l.trim_start().starts_with("//") && !is_fold_mark(l));
+            let hidden = live
+                .iter()
+                .all(|l| l.trim_start().starts_with("//") && !is_fold_mark(l));
             let out: Vec<String> = lines
                 .iter()
                 .map(|l| {
@@ -1966,10 +2228,9 @@ pub fn commandedit_request(input: &str) -> Reply {
             let label = v.get("label").and_then(Value::as_str).unwrap_or("");
             // The block comment the caret sits inside, if it is inside one.
             let facts = scan_pass(text, false);
-            let inside = facts
-                .comments
-                .iter()
-                .find(|c| text[c.from..].starts_with("/*") && from >= c.from && from <= c.to && from == to);
+            let inside = facts.comments.iter().find(|c| {
+                text[c.from..].starts_with("/*") && from >= c.from && from <= c.to && from == to
+            });
             if let Some(c) = inside {
                 let mut body = text[c.from + 2..c.to.saturating_sub(2)].to_string();
                 if body.starts_with(' ') {
@@ -1984,7 +2245,11 @@ pub fn commandedit_request(input: &str) -> Reply {
                     "select": [u16(text, c.from), u16(text, end)],
                 }));
             }
-            let body = if from == to { label.to_string() } else { text[from..to].to_string() };
+            let body = if from == to {
+                label.to_string()
+            } else {
+                text[from..to].to_string()
+            };
             let t = format!("/* {body} */");
             let at = from + 3;
             Reply::ok(json!({
@@ -1996,7 +2261,10 @@ pub fn commandedit_request(input: &str) -> Reply {
             let label = v.get("label").and_then(Value::as_str).unwrap_or("");
             let at_line_start = from == 0 || text.as_bytes().get(from - 1) == Some(&b'\n');
             let lead = if at_line_start { "" } else { "\n" };
-            let t = format!("{lead}{FOLD_OPEN} {label}\n{}\n{FOLD_CLOSE}\n", &text[from..to]);
+            let t = format!(
+                "{lead}{FOLD_OPEN} {label}\n{}\n{FOLD_CLOSE}\n",
+                &text[from..to]
+            );
             let at = from + lead.len() + FOLD_OPEN.len() + 1;
             Reply::ok(json!({
                 "text": t, "from": u16(text, from), "to": u16(text, to),
@@ -2013,7 +2281,10 @@ pub fn commandedit_request(input: &str) -> Reply {
             if from < text.len() && text.as_bytes()[from] != b'\n' {
                 return Reply::ok(json!({ "edit": Value::Null }));
             }
-            let indent: String = line.chars().take_while(|c| *c == ' ' || *c == '\t').collect();
+            let indent: String = line
+                .chars()
+                .take_while(|c| *c == ' ' || *c == '\t')
+                .collect();
             let mut open = 1i32;
             for l in text.split('\n') {
                 let t = l.trim_start();
@@ -2035,7 +2306,10 @@ pub fn commandedit_request(input: &str) -> Reply {
             // Already has a contents call?
             let facts = scan_pass(text, false);
             let ns = nodes(text, &facts);
-            if ns.iter().any(|n| matches!(crate::docnodes::canonical_name(&n.name), "תוכן")) {
+            if ns
+                .iter()
+                .any(|n| matches!(crate::docnodes::canonical_name(&n.name), "תוכן"))
+            {
                 return Reply::ok(json!({ "edit": Value::Null }));
             }
             let at = after_title_block(text, &ns);
@@ -2050,7 +2324,9 @@ pub fn commandedit_request(input: &str) -> Reply {
             let facts = scan_pass(text, false);
             let ns = nodes(text, &facts);
             let found = if from == to {
-                ns.iter().filter(|n| n.from <= from && from <= n.to).max_by_key(|n| n.depth)
+                ns.iter()
+                    .filter(|n| n.from <= from && from <= n.to)
+                    .max_by_key(|n| n.depth)
             } else {
                 ns.iter()
                     .filter(|n| n.from <= from && n.to >= to && !(n.from == from && n.to == to))
@@ -2062,7 +2338,9 @@ pub fn commandedit_request(input: &str) -> Reply {
             let facts = scan_pass(text, false);
             let ns = nodes(text, &facts);
             let found = if from == to {
-                ns.iter().filter(|n| n.from <= from && from <= n.to).max_by_key(|n| n.depth)
+                ns.iter()
+                    .filter(|n| n.from <= from && from <= n.to)
+                    .max_by_key(|n| n.depth)
             } else {
                 ns.iter()
                     .filter(|n| n.from <= from && n.to >= to && !(n.from == from && n.to == to))
@@ -2072,7 +2350,9 @@ pub fn commandedit_request(input: &str) -> Reply {
                 return Reply::ok(json!({ "edit": Value::Null }));
             };
             match op {
-                "select" => Reply::ok(json!({ "edit": { "text": text, "caret": u16(text, n.from), "to": u16(text, n.to) } })),
+                "select" => Reply::ok(
+                    json!({ "edit": { "text": text, "caret": u16(text, n.from), "to": u16(text, n.to) } }),
+                ),
                 "remove" => {
                     let mut t = String::new();
                     t.push_str(&text[..n.from]);
@@ -2183,10 +2463,28 @@ fn after_title_block(text: &str, ns: &[Node]) -> usize {
 
 fn hebrew_values() -> &'static [(&'static str, u32)] {
     &[
-        ("ת", 400), ("ש", 300), ("ר", 200), ("ק", 100), ("צ", 90), ("פ", 80),
-        ("ע", 70), ("ס", 60), ("נ", 50), ("מ", 40), ("ל", 30), ("כ", 20),
-        ("י", 10), ("ט", 9), ("ח", 8), ("ז", 7), ("ו", 6), ("ה", 5),
-        ("ד", 4), ("ג", 3), ("ב", 2), ("א", 1),
+        ("ת", 400),
+        ("ש", 300),
+        ("ר", 200),
+        ("ק", 100),
+        ("צ", 90),
+        ("פ", 80),
+        ("ע", 70),
+        ("ס", 60),
+        ("נ", 50),
+        ("מ", 40),
+        ("ל", 30),
+        ("כ", 20),
+        ("י", 10),
+        ("ט", 9),
+        ("ח", 8),
+        ("ז", 7),
+        ("ו", 6),
+        ("ה", 5),
+        ("ד", 4),
+        ("ג", 3),
+        ("ב", 2),
+        ("א", 1),
     ]
 }
 
@@ -2301,7 +2599,10 @@ fn continue_series(doc: &str, at: usize, snippet: &str) -> String {
         return snippet.to_string();
     };
     let (a, b) = previous.bodies[0];
-    let written = doc[a..b].trim().trim_start_matches('"').trim_end_matches('"');
+    let written = doc[a..b]
+        .trim()
+        .trim_start_matches('"')
+        .trim_end_matches('"');
     let written = written.trim_matches(['[', ']']);
     let value = gematria(written);
     if value == 0 {
@@ -2330,7 +2631,12 @@ fn continue_level(doc: &str, pos: usize, snippet: &str) -> String {
         return snippet.to_string();
     };
     let facts = scan_pass(snippet, false);
-    let Some(&close) = facts.closes.iter().find(|(a, _)| *a == open).map(|(_, b)| b) else {
+    let Some(&close) = facts
+        .closes
+        .iter()
+        .find(|(a, _)| *a == open)
+        .map(|(_, b)| b)
+    else {
         return snippet.to_string();
     };
     for (ga, gb) in split_args_raw(snippet, &facts, open + 1, close) {
@@ -2358,39 +2664,73 @@ fn continue_level(doc: &str, pos: usize, snippet: &str) -> String {
 fn translated(snippet: &str, lang: &str) -> String {
     let facts = crate::facts::facts();
     let content: &[(&str, &str)] = &[
-        ("הערות", "Notes"), ("הערות על הפירוש", "Notes on the commentary"),
-        ("הפירוש", "The commentary"), ("ביאורים", "Explanations"), ("ביאור", "Explanation"),
-        ("מקורות", "Sources"), ("מראי מקומות", "References"), ("נוסחאות", "Variants"),
-        ("שינויי נוסחאות", "Textual variants"), ("תוכן", "Text"), ("מוערם", "stacked"),
-        ("צד", "side"), ("רגל", "foot"), ("סוף_מדור", "section"), ("סוף", "document"),
-        ("קובץ", "file"), ("למעלה", "top"), ("חוץ", "outside"), ("פנים", "inside"),
-        ("סימון", "marks"), ("סופי", "final"), ("מקורי", "original"),
+        ("הערות", "Notes"),
+        ("הערות על הפירוש", "Notes on the commentary"),
+        ("הפירוש", "The commentary"),
+        ("ביאורים", "Explanations"),
+        ("ביאור", "Explanation"),
+        ("מקורות", "Sources"),
+        ("מראי מקומות", "References"),
+        ("נוסחאות", "Variants"),
+        ("שינויי נוסחאות", "Textual variants"),
+        ("תוכן", "Text"),
+        ("מוערם", "stacked"),
+        ("צד", "side"),
+        ("רגל", "foot"),
+        ("סוף_מדור", "section"),
+        ("סוף", "document"),
+        ("קובץ", "file"),
+        ("למעלה", "top"),
+        ("חוץ", "outside"),
+        ("פנים", "inside"),
+        ("סימון", "marks"),
+        ("סופי", "final"),
+        ("מקורי", "original"),
     ];
     let mut s = snippet.to_string();
     // Translate whole string/content values first.
     for (he, en) in content {
         let (from, to) = if lang == "en" { (*he, *en) } else { (*en, *he) };
         for needle in [format!("\"{from}\""), format!("[{from}]")] {
-            let replacement = if needle.starts_with('"') { format!("\"{to}\"") } else { format!("[{to}]") };
+            let replacement = if needle.starts_with('"') {
+                format!("\"{to}\"")
+            } else {
+                format!("[{to}]")
+            };
             s = s.replace(&needle, &replacement);
         }
     }
-    let bare = !s.starts_with('#') && s.chars().next().is_some_and(crate::docmodel::is_name_start_char);
+    let bare = !s.starts_with('#')
+        && s.chars()
+            .next()
+            .is_some_and(crate::docmodel::is_name_start_char);
     let probe = if bare { format!("#{s}") } else { s.clone() };
     let pf = scan_pass(&probe, false);
     let pns = nodes(&probe, &pf);
     // English name for a Hebrew one, and the other way.
     let en_of = |he: &str| -> Option<String> {
-        facts.command_en.iter().find(|(_, h)| h == he).map(|(e, _)| e.clone())
+        facts
+            .command_en
+            .iter()
+            .find(|(_, h)| h == he)
+            .map(|(e, _)| e.clone())
     };
     let he_of = |en: &str| -> Option<String> {
-        facts.command_en.iter().find(|(e, _)| e == en).map(|(_, h)| h.clone())
+        facts
+            .command_en
+            .iter()
+            .find(|(e, _)| e == en)
+            .map(|(_, h)| h.clone())
     };
     let mut edits: Vec<(usize, usize, String)> = Vec::new();
     for n in &pns {
         let cur_lang = crate::docnodes::lang_of(&n.name);
         if cur_lang != lang {
-            let target = if lang == "en" { en_of(&n.name) } else { he_of(&n.name) };
+            let target = if lang == "en" {
+                en_of(&n.name)
+            } else {
+                he_of(&n.name)
+            };
             if let Some(t) = target {
                 if t != n.name {
                     edits.push((n.name_from, n.name_to, t));
@@ -2409,7 +2749,12 @@ fn translated(snippet: &str, lang: &str) -> String {
                 .iter()
                 .map(|(en, he)| (he.clone(), en.clone()))
                 .collect();
-            if let Some((_, extra)) = facts.param_en.by_command.iter().find(|(c, _)| *c == he_command) {
+            if let Some((_, extra)) = facts
+                .param_en
+                .by_command
+                .iter()
+                .find(|(c, _)| *c == he_command)
+            {
                 for (en, he) in extra {
                     pairs.push((he.clone(), en.clone()));
                 }
@@ -2460,7 +2805,11 @@ fn mode_at(doc: &str, pos: usize) -> &'static str {
             break;
         }
         if f.close >= pos {
-            ctx = if matches!(f.ctx, crate::scan::Context::Code) { "code" } else { "content" };
+            ctx = if matches!(f.ctx, crate::scan::Context::Code) {
+                "code"
+            } else {
+                "content"
+            };
         }
     }
     ctx
@@ -2557,7 +2906,13 @@ fn doc_lang(doc: &str, pos: usize, when_silent: &str) -> String {
     if en > 0 || he > 0 {
         return if en > he { "en" } else { "he" }.to_string();
     }
-    let h = doc.chars().filter(|c| { let v = *c as u32; (0x0590..=0x05ff).contains(&v) }).count();
+    let h = doc
+        .chars()
+        .filter(|c| {
+            let v = *c as u32;
+            (0x0590..=0x05ff).contains(&v)
+        })
+        .count();
     let l = doc.chars().filter(|c| c.is_ascii_alphabetic()).count();
     if h == 0 && l == 0 {
         when_silent.to_string()
@@ -2582,7 +2937,11 @@ fn tier_command(tier: usize, lang: &str) -> String {
     let tiers = ["א", "ב", "ג", "ד", "ה", "ו", "ז"];
     let i = tier.clamp(1, 7) - 1;
     if i == 0 {
-        if lang == "en" { "fnote".to_string() } else { "הערה".to_string() }
+        if lang == "en" {
+            "fnote".to_string()
+        } else {
+            "הערה".to_string()
+        }
     } else if lang == "en" {
         format!("tier{}", i + 1)
     } else {
@@ -2597,14 +2956,24 @@ fn legal_at(doc: &str, pos: usize, command: &str) -> Option<&'static str> {
     let canon = crate::docnodes::canonical_name(command);
     if matches!(canon, "מקטע_עמוד" | "מעבר_עמוד") {
         let containers: Vec<String> = facts_all.containers.clone();
-        let inside = ns.iter().any(|n| containers.contains(&n.name) && pos > n.from && pos < n.to);
-        return if inside { Some("illegalPageLevel") } else { None };
+        let inside = ns
+            .iter()
+            .any(|n| containers.contains(&n.name) && pos > n.from && pos < n.to);
+        return if inside {
+            Some("illegalPageLevel")
+        } else {
+            None
+        };
     }
     if canon == "תוכן" {
         let in_heading = ns
             .iter()
             .any(|n| matches!(n.role, Role::Heading { .. }) && pos > n.from && pos < n.to);
-        return if in_heading { Some("illegalInHeading") } else { None };
+        return if in_heading {
+            Some("illegalInHeading")
+        } else {
+            None
+        };
     }
     if let Some(parents) = facts_all.structural_children.get(canon) {
         let legal: Vec<String> = parents
@@ -2638,9 +3007,12 @@ fn legal_at(doc: &str, pos: usize, command: &str) -> Option<&'static str> {
             if is_table {
                 let cells: Vec<&Node> = ns
                     .iter()
-                    .filter(|n| matches!(n.role, Role::Cell { .. }) && n.from >= f.open && n.to <= f.close)
+                    .filter(|n| {
+                        matches!(n.role, Role::Cell { .. }) && n.from >= f.open && n.to <= f.close
+                    })
                     .collect();
-                let between = cells.iter().any(|c| c.to <= pos) && cells.iter().any(|c| c.from >= pos);
+                let between =
+                    cells.iter().any(|c| c.to <= pos) && cells.iter().any(|c| c.from >= pos);
                 if between {
                     return Some("illegalMergeBetweenCells");
                 }
@@ -2745,7 +3117,12 @@ fn wrapper_in(doc: &str, from: usize, to: usize) -> Option<AlignWrapper> {
     while a < b && doc[a..].chars().next().is_some_and(char::is_whitespace) {
         a += doc[a..].chars().next().unwrap().len_utf8();
     }
-    while b > a && doc[..b].chars().next_back().is_some_and(char::is_whitespace) {
+    while b > a
+        && doc[..b]
+            .chars()
+            .next_back()
+            .is_some_and(char::is_whitespace)
+    {
         b -= doc[..b].chars().next_back().unwrap().len_utf8();
     }
     if doc.as_bytes().get(a) != Some(&b'#') {
@@ -2765,7 +3142,11 @@ fn wrapper_in(doc: &str, from: usize, to: usize) -> Option<AlignWrapper> {
         return None;
     }
     let facts = scan_pass(doc, false);
-    let close = facts.closes.iter().find(|(x, _)| *x == open).map(|(_, c)| *c)?;
+    let close = facts
+        .closes
+        .iter()
+        .find(|(x, _)| *x == open)
+        .map(|(_, c)| *c)?;
     if close != b - 1 {
         return None;
     }
@@ -2800,7 +3181,13 @@ fn apply_edits(doc: &str, mut edits: Vec<(usize, usize, String)>, caret: usize) 
     (out, mapped)
 }
 
-fn align_plan(doc: &str, from: usize, to: usize, edge: &str, lang: &str) -> Option<(String, usize)> {
+fn align_plan(
+    doc: &str,
+    from: usize,
+    to: usize,
+    edge: &str,
+    lang: &str,
+) -> Option<(String, usize)> {
     if mode_at(doc, from) != "content" {
         return None;
     }
@@ -2821,7 +3208,12 @@ fn align_plan(doc: &str, from: usize, to: usize, edge: &str, lang: &str) -> Opti
         while a < b && doc[a..].chars().next().is_some_and(char::is_whitespace) {
             a += doc[a..].chars().next().unwrap().len_utf8();
         }
-        while b > a && doc[..b].chars().next_back().is_some_and(char::is_whitespace) {
+        while b > a
+            && doc[..b]
+                .chars()
+                .next_back()
+                .is_some_and(char::is_whitespace)
+        {
             b -= doc[..b].chars().next_back().unwrap().len_utf8();
         }
         if a == b {
@@ -2884,8 +3276,17 @@ fn pick_for(command: &str, args: &str) -> Value {
     }
     match crate::docnodes::canonical_name(command) {
         "הערתסיום" => json!({ "dest": "end", "region": Value::Null }),
-        "הערת_גיליון" | "הערת_ימין" | "העת_שמאל" | "הערת_שמאל" => json!({ "dest": "side", "region": Value::Null }),
-        "מדור_א" | "מדור_ב" | "מדור_ג" | "מדור_ד" | "מדור_ה" | "מדור_ו" | "מדור_ז" | "מדור_בדרגה" => {
+        "הערת_גיליון" | "הערת_ימין" | "העת_שמאל" | "הערת_שמאל" => {
+            json!({ "dest": "side", "region": Value::Null })
+        }
+        "מדור_א"
+        | "מדור_ב"
+        | "מדור_ג"
+        | "מדור_ד"
+        | "מדור_ה"
+        | "מדור_ו"
+        | "מדור_ז"
+        | "מדור_בדרגה" => {
             json!({ "dest": "end", "region": Value::Null })
         }
         _ => json!({ "dest": "foot", "region": Value::Null }),
@@ -2960,7 +3361,9 @@ pub fn insertedit_request(input: &str) -> Reply {
             let when_silent = v.get("whenSilent").and_then(Value::as_str).unwrap_or("he");
             let snippet_in_series = continue_level(text, from, &continue_series(text, from, raw));
             if let Some(note) = note_for(&snippet_in_series) {
-                return Reply::ok(json!({ "result": { "kind": "note", "pick": note["pick"], "marker": note["marker"] } }));
+                return Reply::ok(
+                    json!({ "result": { "kind": "note", "pick": note["pick"], "marker": note["marker"] } }),
+                );
             }
             if let Some((command, _, _)) = command_at(&snippet_in_series) {
                 if let Some(reason) = legal_at(text, from, &command) {
@@ -2978,31 +3381,36 @@ pub fn insertedit_request(input: &str) -> Reply {
                     };
                     if let Some((t, caret)) = align_plan(text, from, to, edge, lang) {
                         let caret16 = u16(&t, caret);
-                        return Reply::ok(json!({ "result": { "kind": "rewrite", "text": t, "caret": caret16 } }));
+                        return Reply::ok(
+                            json!({ "result": { "kind": "rewrite", "text": t, "caret": caret16 } }),
+                        );
                     }
                 }
             }
-            let kind = written.as_deref().and_then(|w| match crate::docnodes::canonical_name(w) {
-                "רשימה" => Some("bullets"),
-                "ממוספרת" | "ממוספרת_עברית" => Some("numbered"),
-                _ => None,
-            });
+            let kind = written
+                .as_deref()
+                .and_then(|w| match crate::docnodes::canonical_name(w) {
+                    "רשימה" => Some("bullets"),
+                    "ממוספרת" | "ממוספרת_עברית" => Some("numbered"),
+                    _ => None,
+                });
             if let Some(kind) = kind {
                 if to > from {
                     let facts = scan_pass(text, false);
                     let ns = nodes(text, &facts);
                     if items_for(&text[from..to]).len() > 1 {
-                        let lang = if written
-                            .as_deref()
-                            .is_some_and(|w| w.chars().next().is_some_and(|c| c.is_ascii_alphabetic()))
-                        {
+                        let lang = if written.as_deref().is_some_and(|w| {
+                            w.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
+                        }) {
                             "en"
                         } else {
                             "he"
                         };
                         if let Some((t, caret)) = make_list(text, &ns, from, to, kind, lang) {
                             let caret16 = u16(&t, caret);
-                            return Reply::ok(json!({ "result": { "kind": "rewrite", "text": t, "caret": caret16 } }));
+                            return Reply::ok(
+                                json!({ "result": { "kind": "rewrite", "text": t, "caret": caret16 } }),
+                            );
                         }
                     }
                 }
@@ -3011,14 +3419,20 @@ pub fn insertedit_request(input: &str) -> Reply {
                 if !sel_text.is_empty() {
                     let t = format!("{}{}{}", &snippet[..pipe], sel_text, &snippet[pipe + 1..]);
                     let cursor = pipe + sel_text.len();
-                    return Reply::ok(json!({ "result": { "kind": "edit", "text": t, "cursor": byte_to_utf16(&t, cursor) } }));
+                    return Reply::ok(
+                        json!({ "result": { "kind": "edit", "text": t, "cursor": byte_to_utf16(&t, cursor) } }),
+                    );
                 }
                 let t = format!("{}{}", &snippet[..pipe], &snippet[pipe + 1..]);
-                return Reply::ok(json!({ "result": { "kind": "edit", "text": t, "cursor": byte_to_utf16(&t, pipe) } }));
+                return Reply::ok(
+                    json!({ "result": { "kind": "edit", "text": t, "cursor": byte_to_utf16(&t, pipe) } }),
+                );
             }
             let empty = snippet.find("[]");
             let cursor = empty.map_or(snippet.len(), |i| i + 1);
-            Reply::ok(json!({ "result": { "kind": "edit", "text": snippet.clone(), "cursor": byte_to_utf16(&snippet, cursor) } }))
+            Reply::ok(
+                json!({ "result": { "kind": "edit", "text": snippet.clone(), "cursor": byte_to_utf16(&snippet, cursor) } }),
+            )
         }
         other => Reply::fail(format!("insertedit: unknown operation {other}")),
     }
@@ -3076,21 +3490,34 @@ mod tests {
     #[test]
     fn list_make_turns_numbered_paragraphs_into_a_list() {
         let text = "1. ראשון\n2. שני";
-        let answer = edit(text, "make", json!({"pos": 0, "to": 0, "kind": "auto", "lang": "he"}));
-        assert_eq!(answer["edit"]["text"], "#ממוספרת(\n  פריט[ראשון],\n  פריט[שני],\n)");
+        let answer = edit(
+            text,
+            "make",
+            json!({"pos": 0, "to": 0, "kind": "auto", "lang": "he"}),
+        );
+        assert_eq!(
+            answer["edit"]["text"],
+            "#ממוספרת(\n  פריט[ראשון],\n  פריט[שני],\n)"
+        );
     }
 
     #[test]
     fn table_adds_and_deletes_a_row_and_a_column() {
         let text = "#טבלה(עמודות: 2, תא[א], תא[ב],)";
         let pos = u16p(text, text.find("א]").unwrap());
-        let answer = value(tableedit_request(&json!({"text": text, "op": "insert-row", "pos": pos, "index": 0}).to_string()));
+        let answer = value(tableedit_request(
+            &json!({"text": text, "op": "insert-row", "pos": pos, "index": 0}).to_string(),
+        ));
         let t = answer["edit"]["text"].as_str().unwrap();
         assert!(t.contains("תא[א], תא[ב],\n  תא[], תא[],"), "{t}");
-        let answer = value(tableedit_request(&json!({"text": text, "op": "insert-column", "pos": pos, "index": 0}).to_string()));
+        let answer = value(tableedit_request(
+            &json!({"text": text, "op": "insert-column", "pos": pos, "index": 0}).to_string(),
+        ));
         let t = answer["edit"]["text"].as_str().unwrap();
         assert!(t.contains("עמודות: 3"), "{t}");
-        let answer = value(tableedit_request(&json!({"text": text, "op": "delete", "pos": pos}).to_string()));
+        let answer = value(tableedit_request(
+            &json!({"text": text, "op": "delete", "pos": pos}).to_string(),
+        ));
         assert_eq!(answer["edit"]["text"], "\n");
     }
 
@@ -3098,11 +3525,15 @@ mod tests {
     fn table_merges_and_splits_a_cell() {
         let text = "#טבלה(עמודות: 2, תא[א], תא[ב],)";
         let pos = u16p(text, text.find("א]").unwrap());
-        let answer = value(tableedit_request(&json!({"text": text, "op": "merge", "pos": pos, "row": 0, "col": 0}).to_string()));
+        let answer = value(tableedit_request(
+            &json!({"text": text, "op": "merge", "pos": pos, "row": 0, "col": 0}).to_string(),
+        ));
         let t = answer["edit"]["text"].as_str().unwrap();
         assert!(t.contains("מיזוג(2)[א ב]"), "{t}");
         let merged = t.to_string();
-        let answer = value(tableedit_request(&json!({"text": merged, "op": "split", "pos": pos, "row": 0, "col": 0}).to_string()));
+        let answer = value(tableedit_request(
+            &json!({"text": merged, "op": "split", "pos": pos, "row": 0, "col": 0}).to_string(),
+        ));
         let back = answer["edit"]["text"].as_str().unwrap();
         assert!(back.contains("תא[א ב], תא[]"), "{back}");
     }
@@ -3111,7 +3542,9 @@ mod tests {
     fn table_steps_between_cells() {
         let text = "#טבלה(עמודות: 2, תא[א], תא[ב],)";
         let pos = u16p(text, text.find("א]").unwrap());
-        let answer = value(tableedit_request(&json!({"text": text, "op": "step-cell", "pos": pos, "by": 1}).to_string()));
+        let answer = value(tableedit_request(
+            &json!({"text": text, "op": "step-cell", "pos": pos, "by": 1}).to_string(),
+        ));
         let expected = u16p(text, text.rfind('ב').unwrap());
         assert_eq!(answer["caret"], expected);
     }
@@ -3120,13 +3553,19 @@ mod tests {
     fn structure_says_which_structure_the_caret_is_in() {
         let text = "#כותרת1[ראשון]\n\n#רשימה(פריט[א],)\n";
         let pos = u16p(text, text.find("פריט").unwrap());
-        let answer = value(structure_request(&json!({"text": text, "pos": pos}).to_string()));
+        let answer = value(structure_request(
+            &json!({"text": text, "pos": pos}).to_string(),
+        ));
         assert_eq!(answer["structure"], "list");
         assert_eq!(answer["where"]["row"], 1);
         let pos = u16p(text, 0);
-        let answer = value(structure_request(&json!({"text": text, "pos": pos}).to_string()));
+        let answer = value(structure_request(
+            &json!({"text": text, "pos": pos}).to_string(),
+        ));
         assert_eq!(answer["structure"], "heading");
-        let answer = value(structure_request(&json!({"text": "טקסט", "pos": 2}).to_string()));
+        let answer = value(structure_request(
+            &json!({"text": "טקסט", "pos": 2}).to_string(),
+        ));
         assert!(answer["structure"].is_null());
     }
 
@@ -3134,37 +3573,60 @@ mod tests {
     fn commandedit_hides_folds_and_selects_a_construct() {
         let text = "שלום\nעולם\n";
         let to = u16p(text, text.find('\n').unwrap());
-        let answer = value(commandedit_request(&json!({"text": text, "op": "hide-lines", "from": 0, "to": to}).to_string()));
+        let answer = value(commandedit_request(
+            &json!({"text": text, "op": "hide-lines", "from": 0, "to": to}).to_string(),
+        ));
         assert_eq!(answer["text"], "// שלום");
-        let answer = value(commandedit_request(&json!({"text": text, "op": "fold", "from": 0, "to": to, "label": "שם"}).to_string()));
+        let answer = value(commandedit_request(
+            &json!({"text": text, "op": "fold", "from": 0, "to": to, "label": "שם"}).to_string(),
+        ));
         assert_eq!(answer["text"], "//{ שם\nשלום\n//}\n");
         let bold = "#הדגשה[חשוב]";
         let pos = u16p(bold, bold.find("חשוב").unwrap());
-        let answer = value(commandedit_request(&json!({"text": bold, "op": "unwrap", "from": pos}).to_string()));
+        let answer = value(commandedit_request(
+            &json!({"text": bold, "op": "unwrap", "from": pos}).to_string(),
+        ));
         assert_eq!(answer["edit"]["text"], "חשוב");
-        let answer = value(commandedit_request(&json!({"text": bold, "op": "remove", "from": 3}).to_string()));
+        let answer = value(commandedit_request(
+            &json!({"text": bold, "op": "remove", "from": 3}).to_string(),
+        ));
         assert_eq!(answer["edit"]["text"], "");
     }
 
     #[test]
     fn commandedit_adds_a_contents_call_after_the_title() {
         let text = "#שער[ספר]\n\nגוף\n";
-        let answer = value(commandedit_request(&json!({"text": text, "op": "add-contents", "from": 0}).to_string()));
-        assert!(answer["edit"]["text"].as_str().unwrap().contains("#תוכן()\n\nגוף"), "{}", answer["edit"]["text"]);
+        let answer = value(commandedit_request(
+            &json!({"text": text, "op": "add-contents", "from": 0}).to_string(),
+        ));
+        assert!(
+            answer["edit"]["text"]
+                .as_str()
+                .unwrap()
+                .contains("#תוכן()\n\nגוף"),
+            "{}",
+            answer["edit"]["text"]
+        );
     }
 
     #[test]
     fn noteflow_finds_the_note_and_deletes_both_its_ends() {
         let text = "לפני #הערה[תוכן] אחרי";
         let inside = u16p(text, text.find("תוכן").unwrap());
-        let answer = value(noteflow_request(&json!({"text": text, "op": "at", "pos": inside}).to_string()));
+        let answer = value(noteflow_request(
+            &json!({"text": text, "op": "at", "pos": inside}).to_string(),
+        ));
         assert_eq!(answer["note"]["hasBody"], true);
         assert_eq!(answer["note"]["depth"], 0);
         let from = u16p(text, text.find('#').unwrap());
         let to = u16p(text, text.find(']').unwrap() + 1);
-        let answer = value(noteflow_request(&json!({"text": text, "op": "delete", "pos": from, "to": to}).to_string()));
+        let answer = value(noteflow_request(
+            &json!({"text": text, "op": "delete", "pos": from, "to": to}).to_string(),
+        ));
         assert_eq!(answer["edit"]["text"], "לפני  אחרי");
-        let answer = value(noteflow_request(&json!({"text": text, "op": "delete-into", "pos": to, "mode": "twoStep"}).to_string()));
+        let answer = value(noteflow_request(
+            &json!({"text": text, "op": "delete-into", "pos": to, "mode": "twoStep"}).to_string(),
+        ));
         assert_eq!(answer["select"]["anchor"], from);
         assert_eq!(answer["hint"], "תוכן");
     }
@@ -3173,11 +3635,15 @@ mod tests {
     fn noteflow_unwraps_a_formatting_edge_but_holds_a_note() {
         let bold = "#הדגשה[חשוב]";
         let end = u16p(bold, bold.find(']').unwrap() + 1);
-        let answer = value(noteflow_request(&json!({"text": bold, "op": "unwrap-range", "pos": end, "forward": false}).to_string()));
+        let answer = value(noteflow_request(
+            &json!({"text": bold, "op": "unwrap-range", "pos": end, "forward": false}).to_string(),
+        ));
         assert_eq!(answer["edit"]["text"], "חשוב");
         let note = "#הערה[תוכן]";
         let end = u16p(note, note.find(']').unwrap() + 1);
-        let answer = value(noteflow_request(&json!({"text": note, "op": "unwrap-range", "pos": end, "forward": false}).to_string()));
+        let answer = value(noteflow_request(
+            &json!({"text": note, "op": "unwrap-range", "pos": end, "forward": false}).to_string(),
+        ));
         assert_eq!(answer["hold"], true);
     }
 
@@ -3185,15 +3651,21 @@ mod tests {
     fn insertedit_plans_an_edit_a_refusal_and_a_note() {
         let text = "טקסט";
         let pos = u16p(text, text.len());
-        let answer = value(insertedit_request(&json!({"text": text, "op": "plan", "pos": pos, "snippet": "#הדגשה[|]"}).to_string()));
+        let answer = value(insertedit_request(
+            &json!({"text": text, "op": "plan", "pos": pos, "snippet": "#הדגשה[|]"}).to_string(),
+        ));
         assert_eq!(answer["result"]["kind"], "edit");
         assert_eq!(answer["result"]["text"], "#הדגשה[]");
         assert_eq!(answer["result"]["cursor"], 7);
         let heading = "#כותרת1[א]";
         let pos = u16p(heading, heading.find('א').unwrap());
-        let refused = value(insertedit_request(&json!({"text": heading, "op": "plan", "pos": pos, "snippet": "#תוכן()"}).to_string()));
+        let refused = value(insertedit_request(
+            &json!({"text": heading, "op": "plan", "pos": pos, "snippet": "#תוכן()"}).to_string(),
+        ));
         assert_eq!(refused["result"]["reason"], "illegalInHeading");
-        let note = value(insertedit_request(&json!({"text": text, "op": "plan", "pos": 0, "snippet": "#הערה[|]"}).to_string()));
+        let note = value(insertedit_request(
+            &json!({"text": text, "op": "plan", "pos": 0, "snippet": "#הערה[|]"}).to_string(),
+        ));
         assert_eq!(note["result"]["kind"], "note");
         assert_eq!(note["result"]["pick"]["dest"], "foot");
     }
@@ -3202,19 +3674,31 @@ mod tests {
     fn insertedit_writes_in_code_mode_and_continues_a_series() {
         let text = "#רשימה(פריט[א],)";
         let pos = u16p(text, text.find('(').unwrap() + 1);
-        let answer = value(insertedit_request(&json!({"text": text, "op": "plan", "pos": pos, "snippet": "#הדגשה[|]"}).to_string()));
+        let answer = value(insertedit_request(
+            &json!({"text": text, "op": "plan", "pos": pos, "snippet": "#הדגשה[|]"}).to_string(),
+        ));
         let result = &answer["result"];
         assert_eq!(result["kind"], "edit");
-        assert!(result["text"].as_str().unwrap().starts_with("הדגשה[]"), "{}", result["text"]);
+        assert!(
+            result["text"].as_str().unwrap().starts_with("הדגשה[]"),
+            "{}",
+            result["text"]
+        );
         let doc = "#סימן[א׳]\n";
         let pos = u16p(doc, doc.len());
-        let answer = value(insertedit_request(&json!({"text": doc, "op": "plan", "pos": pos, "snippet": "#סימן[א׳][|]"}).to_string()));
+        let answer = value(insertedit_request(
+            &json!({"text": doc, "op": "plan", "pos": pos, "snippet": "#סימן[א׳][|]"}).to_string(),
+        ));
         assert_eq!(answer["result"]["text"], "#סימן[ב׳][]");
         let note_text = "#הערה[א]";
         let pos = u16p(note_text, note_text.find('א').unwrap());
-        let tiered = value(insertedit_request(&json!({"text": note_text, "op": "tiered-note", "pos": pos, "lang": "he"}).to_string()));
+        let tiered = value(insertedit_request(
+            &json!({"text": note_text, "op": "tiered-note", "pos": pos, "lang": "he"}).to_string(),
+        ));
         assert_eq!(tiered["snippet"], "#הערה_ב[|]");
-        let command = value(insertedit_request(&json!({"text": "טקסט", "op": "command-of", "snippet": " #הדגשה[x]"}).to_string()));
+        let command = value(insertedit_request(
+            &json!({"text": "טקסט", "op": "command-of", "snippet": " #הדגשה[x]"}).to_string(),
+        ));
         assert_eq!(command["command"], "הדגשה");
     }
 }

@@ -14,9 +14,9 @@
 
 import { check, ok, notOk } from "./harness.mjs";
 import { EditorState } from "@codemirror/state";
-import { FootnoteWidget, proseMode } from "../.tmp-test/ksav-lang.mjs";
-import { narrowedTo, narrowing, setNarrow } from "../.tmp-test/narrowing.mjs";
-import { noteIndexLanded } from "../.tmp-test/notes.mjs";
+import { FootnoteWidget, proseMode, wholeDrawCount } from "../.tmp-test/ksav-lang.mjs";
+import { narrowedTo, narrowing, reaches, setNarrow } from "../.tmp-test/narrowing.mjs";
+import { carryIndex, noteIndexLanded } from "../.tmp-test/notes.mjs";
 import { deferred, inline, install } from "./noterows.mjs";
 
 const ALL = { part: "notes", depth: 1 };
@@ -184,5 +184,70 @@ export async function run() {
     notOk("pending: the note's words are hidden in the body box", doc.slice(doc.indexOf("[") + 1, doc.indexOf("]")).split(" ").some((w) => w && !replaced(body, doc.indexOf(w))));
     const notes = stateOf(doc, ALL);
     check("pending: the notes box shows no note list rather than a raw one", narrowedTo(notes).pieces, []);
+  }
+
+  // ---- pending is not empty: the notes box is still the box the writer is typing in
+  //
+  // The index answers a round trip after a keystroke, and the shift across a
+  // keystroke that adds markup (`#`, `[`, `]`) is refused: for that round trip
+  // the box has no bodies. It was refusing every edit then — a letter dropped
+  // with "no notes here" — and when the engine's request had failed, nothing
+  // ever came to ask again.
+  {
+    const doc = "פתיחה #הערה[גוף ההערה] סוף";
+    const at = doc.indexOf("גוף");
+    const notes = stateOf(doc, ALL);
+    const span = narrowedTo(notes);
+    ok("pending: the box has no bodies before the answer", span?.pieces?.length === 0);
+    check("pending: a box nothing has described says it is pending, not empty", span?.pending, true);
+    notOk("pending: an edit inside the note it showed is not refused", reaches(span, at, at));
+    notOk("pending: a letter typed there is let through", reaches(span, at, at + 1));
+    // …and once the index lands the box is a list of notes again, which does
+    // refuse what lies between its bodies.
+    const answered = landed(notes, doc, [inline(doc, "#הערה", "גוף ההערה")]);
+    const full = narrowedTo(answered);
+    ok("answered: the box lists the note", full.pieces?.length === 1 && !full.pending);
+    check("answered: an edit between the notes is refused again", reaches(full, doc.indexOf("פתיחה"), doc.indexOf("פתיחה") + 1), true);
+  }
+
+  // ---- a note a tap away from its body is not a note, in either box
+  //
+  // `typst-syntax` attaches a call's arguments and bodies with no whitespace
+  // (`directly_at`), and the engine's note index reads Typst's tree. The scan
+  // lets a space in, so `#הערה [טקסט]` was a chip in the body box the notes box
+  // never showed — and an unclosed one put a marker over the rest of the sefer.
+  {
+    const doc = "פתיחה #הערה [לא הצעה] סוף.";
+    const body = rowsOf(stateOf(doc));
+    notOk("a space before the bracket: no marker over it in the body box", body.some((r) => r.widget instanceof FootnoteWidget));
+    notOk("…and none of its words are behind a replacement", replaced(body, doc.indexOf("לא הצעה")));
+
+    const open = "פתיחה #הערה [לא נסגר\nשורה שנייה של הגוף";
+    const openRows = rowsOf(stateOf(open));
+    notOk("an unclosed one with a space: no marker", openRows.some((r) => r.widget instanceof FootnoteWidget));
+    notOk("…and the second line is not swallowed with it", replaced(openRows, open.indexOf("שורה שנייה")));
+
+    // The bracket written against the name is a note, as it always was.
+    const tight = "פתיחה #הערה[לא נסגר מילים";
+    ok("no space: an unclosed note is still a marker over its text to the end", rowsOf(stateOf(tight)).some((r) => r.widget instanceof FootnoteWidget && r.to === tight.length));
+  }
+
+  // ---- a letter typed in a note the box shows does not redraw the sefer
+  {
+    const doc = "פתיחה #הערה[גוף ההערה] סוף";
+    const rows = [inline(doc, "#הערה", "גוף ההערה")];
+    install(doc, rows);
+    const notes = stateOf(doc, ALL);
+    const wasTo = narrowedTo(notes).pieces[0].to;
+    const at = doc.indexOf("גוף") + 1;
+    const before = notes.doc.toString();
+    const after = before.slice(0, at) + "x" + before.slice(at);
+    // The mirror's carry (no answer yet): the box keeps its list and the
+    // drawing is made from the one before it.
+    carryIndex(before, [{ from: at, to: at, insert: "x" }], after);
+    const whole = wholeDrawCount();
+    const next = notes.update({ changes: { from: at, insert: "x" } }).state;
+    check("typing in a note the box shows draws nothing whole", wholeDrawCount() - whole, 0);
+    ok("…and the note is still the one piece, one letter longer", narrowedTo(next).pieces?.[0]?.to === wasTo + 1);
   }
 }

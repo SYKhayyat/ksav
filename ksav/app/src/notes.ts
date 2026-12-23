@@ -345,6 +345,19 @@ export function indexGeneration(): number {
 }
 
 /**
+ * Has the engine's index described this text (#443)?
+ *
+ * False while the answer is still out (or after a request failed), when
+ * `notesIn` answers the pending empty list. That is not the same claim as "a
+ * document with no notes": a notes box drawn from it has no bodies yet, and a
+ * reader that treats the two alike says "no notes here" about a sefer full of
+ * them — and, worse, refuses the writer's keystrokes in that box.
+ */
+export function indexDescribes(doc: string): boolean {
+  return NOTE_INDEX?.text === doc;
+}
+
+/**
  * *The note index landed — draw the notes surfaces again.* (#443)
  *
  * The engine's answer arrives a round trip after the document opens and changes
@@ -481,7 +494,11 @@ export function carryIndex(before: string, edits: readonly TextEdit[], after: st
   const shifted = shiftIndex(before, NOTE_INDEX.index, edits, after);
   if (!shifted) return false;
   NOTE_INDEX = { text: after, index: Object.freeze(shifted) };
-  INDEX_GENERATION += 1;
+  // The generation is *not* bumped here: it says "the answer for this very
+  // text is another answer" (#443), which is what `installIndex` does. A shift
+  // describes a new text, and every reader that caches by text already sees
+  // that. Bumping it here made every keystroke look like an index landing, and
+  // `proseMode` and `hiding` both redraw the whole sefer for one of those.
   return true;
 }
 

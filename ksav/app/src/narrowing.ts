@@ -53,7 +53,7 @@ import { docTextOf, editBetween, scan, type Scan } from "./spans";
 import * as runtime from "./runtime";
 import { wordsCached, wordsOf } from "./words";
 import { pinnedNote } from "./subrange";
-import { indexGeneration, notesIn, type NoteSpan } from "./notes";
+import { indexDescribes, indexGeneration, notesIn, type NoteSpan } from "./notes";
 import { DEFER_BODY_COMMANDS, DEFER_REF_COMMANDS } from "./note-commands";
 import { notesInScope, sameScope, type Scope } from "./views";
 import { t } from "./i18n";
@@ -97,6 +97,15 @@ export interface Span {
   empty?: true;
   /** An `under: "caret"` list whose leader's caret is in no note. */
   away?: true;
+  /**
+   * A list of notes the engine's index has not described this text for yet
+   * (#443) — pending, not empty.
+   *
+   * It has no bodies to show for the same reason an empty list has none, and
+   * the box says so; but the document is not one with no notes, and the list
+   * a keystroke makes pending must not refuse the writer's next letter.
+   */
+  pending?: true;
 }
 
 /** One note's body in a list of notes, and what to call it above it. */
@@ -197,6 +206,8 @@ function wholeList(doc: string, scope: Scope, all: readonly NoteSpan[], caretNot
     const span: Span = { from: 0, to: 0, anchor: 0, title: "", kind: "notes", pieces: [], empty: true, away: true };
     return { span, ordinal: [], inOrder: false, far: false };
   }
+  /** True while the engine's index has not answered about this text (#443). */
+  const pending = !indexDescribes(doc);
   const taken = notesInScope(all, scope, { section: (title) => sectionNamed(doc, title), caretNote })
     .filter((n) => n.hasBody)
     .sort((a, b) => a.bodyFrom - b.bodyFrom);
@@ -222,7 +233,11 @@ function wholeList(doc: string, scope: Scope, all: readonly NoteSpan[], caretNot
     pieces.push(pieceOf(n, numbered.get(n)));
     if (n.from > n.bodyFrom) far = true;
   }
-  return { span: spanOfPieces(pieces), ordinal, inOrder, far };
+  const span = spanOfPieces(pieces);
+  // No bodies to show, and no answer yet to show them from: pending, and not
+  // the same state as a scope that takes no notes.
+  if (span.empty && pending) span.pending = true;
+  return { span, ordinal, inOrder, far };
 }
 
 function pieceOf(n: NoteSpan, ordinal: number | undefined): Piece {
@@ -549,6 +564,12 @@ function lineEnd(doc: string, pos: number): number {
  * otherwise would make the last character of every narrowed pane unreachable.
  */
 export function reaches(span: Span, from: number, to: number): boolean {
+  // A pending list has nothing on screen to protect: what the writer types
+  // while the answer is out lands in the note they were in, and the box draws
+  // it again when the index lands. Refusing it dropped the letter, and — when
+  // the engine's request had failed, since the mirror re-asks only on the next
+  // change — left the box refusing every keystroke there ever was.
+  if (span.empty && span.pending) return false;
   if (span.gone || span.empty) return true;
   // A list of notes: inside one of them. An edit that spans two notes would
   // reach into the text between them, which the pane does not show.

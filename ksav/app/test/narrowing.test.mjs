@@ -286,9 +286,16 @@ export async function run() {
     notOk("typing inside a body is allowed", reaches(list, second.from + 1, second.from + 1));
     ok("typing between two bodies is refused", reaches(list, LIST.indexOf("אמצע"), LIST.indexOf("אמצע")));
     ok("an edit from one body into the next is refused", reaches(list, list.pieces[0].from, second.to));
+    // An answer that says there are no notes here — installed for its text,
+    // because until the engine answers, a list is *pending* and not empty
+    // (`notesSpan` below, and `notewriting.test.mjs`).
+    install("אין כאן הערות.", []);
     const none = notesSpan("אין כאן הערות.", scope);
-    ok("no notes at all is the empty span", none.empty === true && none.pieces.length === 0);
+    ok("no notes at all is the empty span", none.empty === true && none.pieces.length === 0 && !none.pending);
     ok("…which refuses every edit", reaches(none, 0, 0));
+    const pending = notesSpan("טרם נענה.", scope);
+    ok("a list the index has not answered about is pending, not empty", pending.empty === true && pending.pending === true);
+    notOk("…and it does not refuse the writer's edit", reaches(pending, 0, 0));
 
     const st = EditorState.create({ doc: LIST, extensions: [narrowing] }).update({ effects: setNarrow.of({ notes: scope }) }).state;
     check("narrowed to the list, the state says so", narrowedTo(st).pieces.length, 2);

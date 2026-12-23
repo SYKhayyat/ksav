@@ -594,6 +594,43 @@ function isNoteCall(n: Node): boolean {
 }
 
 /**
+ * Where the next body of `n` would begin if it were written directly against
+ * the call's head (or against the body before it).
+ */
+function bodyAt(n: Node): number {
+  const last = n.bodies[n.bodies.length - 1];
+  if (last) return last.to + 1;
+  return n.args ? n.args.to + 1 : n.nameTo;
+}
+
+/**
+ * Whether a call's arguments and bodies stand directly against its name, as
+ * Typst reads a call (`typst-syntax`'s `directly_at`).
+ *
+ * The scan is lenient and lets a space or tab between the name and a `(`, and
+ * between one and a `[`; the engine's note index reads Typst's tree, which
+ * does not. So `#הערה [טקסט]` is a bare reference followed by a content block
+ * and not a note, and the writer's drawing has to read it the same way to
+ * agree with the note index about what a note is: drawn the other way the body
+ * box chipped a call the notes box never listed, and an *unclosed* one
+ * swallowed the rest of the document behind one marker.
+ */
+function attached(n: Node): boolean {
+  if (n.args && n.args.from - 1 !== n.nameTo) return false;
+  let at = n.args ? n.args.to + 1 : n.nameTo;
+  for (const b of n.bodies) {
+    if (b.from - 1 !== at) return false;
+    at = b.to + 1;
+  }
+  return true;
+}
+
+/** Is this call drawn as a note at all — a note command written as Typst reads one? */
+function attachedNote(n: Node): boolean {
+  return isNoteCall(n) && attached(n);
+}
+
+/**
  * One past the last character of a note call, closed or still being typed.
  *
  * A table cell is rendered to HTML as a string, so every word inside it is
@@ -605,7 +642,7 @@ function isNoteCall(n: Node): boolean {
 function noteCallEnd(s: Scan, n: Node, limit: number): number {
   const last = n.bodies[n.bodies.length - 1];
   if (last) return Math.min(limit, last.to + 1);
-  if (isNoteCall(n) && !n.args && n.bodies.length === 0) {
+  if (isNoteCall(n) && !n.args && n.bodies.length === 0 && s.text[bodyAt(n)] === "[") {
     const u = unclosedBody(s, n);
     if (u) return Math.min(limit, u.to);
   }
@@ -618,7 +655,7 @@ function renderInline(s: Scan, from: number, to: number): string {
   let i = from;
   while (i < to) {
     const n = s.byStart.get(i);
-    if (n && isNoteCall(n)) {
+    if (n && attachedNote(n)) {
       out += '<sup class="pm-fn">*</sup>';
       const end = noteCallEnd(s, n, to);
       i = end > i ? end : i + 1;
@@ -873,9 +910,11 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
     // `#גוף_הערה[א][…]` puts the name in the first and the prose in the second.
     // An unclosed body runs to the end of the document, as the engine's note
     // index reads it (`noteindex.rs`) and `notes.unclosedBody` agrees.
+    if (!attached(s)) continue;
     let body: Group | null = s.args ? (s.bodies[0] ?? null) : (s.bodies[1] ?? null);
     let closed = body !== null;
     if (!body) {
+      if (text[bodyAt(s)] !== "[") continue;
       const u = unclosedBody(doc, s);
       if (!u) continue;
       body = u;
@@ -896,8 +935,12 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
    * whose marker stands in the body, not raw prose that happens to say `#הערה[`.
    */
   const noteBody = (n: Node): { body: Group; closed: boolean; to: number } | null => {
+    if (!attached(n)) return null;
     const last = n.bodies[n.bodies.length - 1];
     if (last) return { body: last, closed: true, to: n.to };
+    // `unclosedBody` reads a bracket only when one stands where a body of this
+    // call would begin; `#הערה [טקסט` is not a call with a body.
+    if (text[bodyAt(n)] !== "[") return null;
     const u = unclosedBody(doc, n);
     return u ? { body: u, closed: false, to: u.to } : null;
   };
@@ -1093,6 +1136,8 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
     // a deferred marker -> the same chip an inline note gets, numbered in the
     // same sequence, with the prose from the end of the file on hover
     if (DEFER_REF_NAMES.has(s.name)) {
+      // A marker written apart from its name is not a call ([`attached`]).
+      if (!attached(s)) continue;
       if (s.args || s.bodies.length) {
         const name = deferNameOf(text, s);
         const layout = s.args ? markerFields(text.slice(s.args.from, s.args.to)).kind : null;
@@ -1262,7 +1307,16 @@ function sameOutside(was: readonly Extent[], now: readonly Extent[], head: numbe
   if (!was.length && !now.length) return true;
   const lo = firstAtLeast(was, head, fromOf);
   if (firstAtLeast(now, head, fromOf) !== lo) return false;
-  for (let i = 0; i < lo; i++) if (was[i].from !== now[i].from || was[i].to !== now[i].to) return false;
+  for (let i = 0; i < lo; i++) {
+    if (was[i].from !== now[i].from) return false;
+    // A body the stretch begins inside of holds the stretch: it keeps its
+    // start and grows or shrinks with the text it holds, so its end is not
+    // compared. Every other body before the stretch is where it was. This was
+    // one comparison for all of them, so a letter typed in a note a notes box
+    // showed made every keystroke a whole redraw of the sefer.
+    if (was[i].to <= head && was[i].to !== now[i].to) return false;
+    if (was[i].to > head && now[i].to < head) return false;
+  }
   const hi = firstAtLeast(was, tail, fromOf);
   let j = firstAtLeast(now, tail + delta, fromOf);
   if (was.length - hi !== now.length - j) return false;

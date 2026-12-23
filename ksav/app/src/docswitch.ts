@@ -203,7 +203,10 @@ export async function openDoc(id: string, opts: { handedOver?: boolean } = {}) {
     // A newer switch may already have won; only stamp if this is still the doc.
     if (runtime.currentDoc?.id !== next.id) return;
     runtime.setCurrentBinding(b);
-    return watch.markInSync(next.id, b);
+    // `markOpened` and not `markInSync`: a document already known to differ
+    // from its file keeps that verdict across a switch. Stamping it as agreed
+    // here would let the next autosave overwrite the other copy silently.
+    return watch.markOpened(next.id, b);
   });
   // **Not** `save.markFileSaved()`. That used to be here, and with one global
   // flag for a library of documents it cleared the mark on the document being

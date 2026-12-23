@@ -12,6 +12,7 @@ import * as modeline from "../.tmp-test/modeline.mjs";
 import * as panes from "../.tmp-test/panes.mjs";
 import * as panestate from "../.tmp-test/panestate.mjs";
 import * as views from "../.tmp-test/views.mjs";
+import { inline, install } from "./noterows.mjs";
 
 /** The least document `el()` needs, keeping attributes and children. */
 function fakeDom() {
@@ -79,6 +80,12 @@ export async function run() {
   // ------------------------------------------------------------ "this note"
   {
     const doc = "א #הערה[ראשונה] ב #הערה(מזהה: \"n7\")[שנייה] ג.";
+    // The note index is the engine's (#443); the node suite has no engine, so
+    // the two rows it would answer are installed for this document.
+    install(doc, [
+      inline(doc, "#הערה[", "ראשונה"),
+      inline(doc, '#הערה(מזהה: "n7")[', "שנייה"),
+    ]);
     const at = (w) => doc.indexOf(w) + 1;
     const fresh = modeline.thisNoteScope(doc, at("ראשונה"));
     ok("the caret's note opens as one pinned note", fresh.scope?.part === "notes" && /^n[0-9a-f]{5}$/.test(fresh.scope.under), fresh);

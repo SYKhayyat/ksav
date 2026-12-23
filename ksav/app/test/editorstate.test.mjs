@@ -3,7 +3,7 @@
 // Every other fence around this list is a regex over `editorstate.ts` — that
 // `minimapExtension(` appears, that `tagDim(` appears — because until this file
 // was carved out of `main.ts` there was no way to get at it. Now there is: the
-// list is a function of `prose` and two callbacks, and it returns extensions.
+// list is a function of `prose` and one callback, and it returns extensions.
 // So the questions that actually matter can be asked of the *result*:
 //
 //   · does it build at all, and is every entry a non-null extension?
@@ -43,9 +43,6 @@ export async function run() {
       asked += 1;
       return [{ key: "Mod-Shift-z", run: () => true }];
     },
-    // The movement keys (#126) come from the caller for the same reason the
-    // structure keys do: they read a setting, and this file is about the seam.
-    motionKeymap: () => [],
   };
 
   const prose = buildExtensions(true, deps);

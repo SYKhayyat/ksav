@@ -445,6 +445,15 @@ pub struct Facts {
     /// command's Hebrew and English names are bound; `preludeNames` in the
     /// generator walked the prelude's lines for it.
     pub prelude_bindings: Vec<String>,
+    /// Every fixed reason the Org reader records against its `dropped` list.
+    ///
+    /// The client maps each reason to a translated label (`fileui.ts`'s
+    /// `DROPPED_KEYS`); one it has never seen reaches the writer in English.
+    /// The list was stated once in `docformat.rs` and used at each `drop_`
+    /// call, and it crosses here so the app's labels can be held to it without
+    /// reading Rust source — `i18nkeys.test.mjs` did exactly that, which the
+    /// runner's own sweep refuses.
+    pub format_dropped: &'static [&'static str],
 }
 
 /// The git operations, from the module that answers them.
@@ -503,6 +512,7 @@ pub fn facts() -> Facts {
         structural_children: structural_children(&prelude),
         containers: crate::containers::measured(),
         prelude_bindings: prelude.bindings,
+        format_dropped: crate::docformat::DROPPED_REASONS,
     }
 }
 

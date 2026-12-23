@@ -329,6 +329,44 @@ impl Dialect {
 
 // ---------------------------------------------------------------- deferred
 
+// ------------------------------------------------ what the Org reader drops
+
+/// The reason the Org reader records for a footnote that cites itself or
+/// another footnote in a cycle, and the ten others like it below.
+///
+/// Each is one string the client maps to a translated label — `fileui.ts`'s
+/// `DROPPED_KEYS` — and a reason that arrives with no label is shown to the
+/// writer in English, which is not a sentence this product writes. So the list
+/// is **stated here, once**, used at every `drop_` call, and crossed to the app
+/// as a value in `facts.gen.json`; `i18nkeys.test.mjs` holds the labels to it.
+pub const DROPPED_FOOTNOTE_CYCLE: &str = "footnote references that cite each other";
+pub const DROPPED_FOOTNOTE_UNRESOLVED: &str = "footnote references with no definition";
+pub const DROPPED_LINKS: &str = "links";
+pub const DROPPED_PROPERTY_DRAWERS: &str = "property drawers";
+pub const DROPPED_KEYWORD_LINES: &str = "#+keyword lines";
+pub const DROPPED_TODO_KEYWORDS: &str = "TODO keywords";
+pub const DROPPED_HEADING_PRIORITIES: &str = "heading priorities";
+pub const DROPPED_HEADING_TAGS: &str = "heading tags";
+pub const DROPPED_TABLE_HEADER_RULES: &str = "table header rules";
+pub const DROPPED_NESTED_LIST_LEVELS: &str = "nested list levels";
+pub const DROPPED_DEFINITION_LISTS: &str = "definition lists";
+
+/// Every fixed reason the Org reader records. The `#+begin_… blocks` reason is
+/// composed per block and is not in this list.
+pub const DROPPED_REASONS: &[&str] = &[
+    DROPPED_FOOTNOTE_CYCLE,
+    DROPPED_FOOTNOTE_UNRESOLVED,
+    DROPPED_LINKS,
+    DROPPED_PROPERTY_DRAWERS,
+    DROPPED_KEYWORD_LINES,
+    DROPPED_TODO_KEYWORDS,
+    DROPPED_HEADING_PRIORITIES,
+    DROPPED_HEADING_TAGS,
+    DROPPED_TABLE_HEADER_RULES,
+    DROPPED_NESTED_LIST_LEVELS,
+    DROPPED_DEFINITION_LISTS,
+];
+
 fn unquote_arg(raw: &str) -> String {
     let s = raw.trim();
     if s.len() >= 2 && s.starts_with('"') && s.ends_with('"') {
@@ -977,12 +1015,12 @@ impl OrgCtx {
 
     fn referenced(&mut self, label: &str) -> String {
         if self.resolving.iter().any(|l| l == label) {
-            self.drop_("footnote references that cite each other");
+            self.drop_(DROPPED_FOOTNOTE_CYCLE);
             return String::new();
         }
         let lines = self.footnotes.get(label).cloned();
         let Some(lines) = lines else {
-            self.drop_("footnote references with no definition");
+            self.drop_(DROPPED_FOOTNOTE_UNRESOLVED);
             return String::new();
         };
         self.cited.insert(label.to_string());
@@ -1182,7 +1220,7 @@ impl OrgCtx {
                 let name = &target["file:".len()..];
                 out.push_str(&marked(&format!("#תמונה(\"{name}\")")));
             } else {
-                self.drop_("links");
+                self.drop_(DROPPED_LINKS);
                 out.push_str(&label.unwrap_or_else(|| target.to_string()));
             }
             i = abs + 2 + consumed;
@@ -1476,7 +1514,7 @@ fn from_org(text: &str) -> Value {
             flush_para(&mut para, &mut out, &mut ctx);
             flush_list(&mut list, &mut out);
             flush_table(&mut table, &mut out);
-            ctx.drop_("property drawers");
+            ctx.drop_(DROPPED_PROPERTY_DRAWERS);
             while i < lines.len() && !lines[i].to_lowercase().trim().starts_with(":end:") {
                 i += 1;
             }
@@ -1508,7 +1546,7 @@ fn from_org(text: &str) -> Value {
                 };
                 out.push(format!("#תת_שער[{body}]"));
             } else {
-                ctx.drop_("#+keyword lines");
+                ctx.drop_(DROPPED_KEYWORD_LINES);
             }
             i += 1;
             continue;
@@ -1537,15 +1575,15 @@ fn from_org(text: &str) -> Value {
             flush_table(&mut table, &mut out);
             let mut text = text;
             if let Some(rest) = strip_todo(&text) {
-                ctx.drop_("TODO keywords");
+                ctx.drop_(DROPPED_TODO_KEYWORDS);
                 text = rest;
             }
             if let Some(rest) = strip_priority(&text) {
-                ctx.drop_("heading priorities");
+                ctx.drop_(DROPPED_HEADING_PRIORITIES);
                 text = rest;
             }
             if let Some((rest, _tags)) = strip_tags(&text) {
-                ctx.drop_("heading tags");
+                ctx.drop_(DROPPED_HEADING_TAGS);
                 text = rest;
             }
             let raw = ctx.raw_ksav(text.trim());
@@ -1566,7 +1604,7 @@ fn from_org(text: &str) -> Value {
                 .all(|c| c.is_whitespace() || c == '|' || c == '+' || c == '-')
             {
                 table.1 = true;
-                ctx.drop_("table header rules");
+                ctx.drop_(DROPPED_TABLE_HEADER_RULES);
                 i += 1;
                 continue;
             }
@@ -1588,14 +1626,14 @@ fn from_org(text: &str) -> Value {
                 flush_list(&mut list, &mut out);
             }
             if !list.0.is_empty() && indent > list.2 {
-                ctx.drop_("nested list levels");
+                ctx.drop_(DROPPED_NESTED_LIST_LEVELS);
             }
             if list.0.is_empty() {
                 list.2 = indent;
             }
             list.1 = ordered;
             if text.contains(" :: ") {
-                ctx.drop_("definition lists");
+                ctx.drop_(DROPPED_DEFINITION_LISTS);
             }
             let raw = ctx.raw_ksav(&text);
             list.0.push(escape_marked(&raw));
@@ -1604,7 +1642,7 @@ fn from_org(text: &str) -> Value {
         }
         if trimmed.starts_with("#+") {
             flush_para(&mut para, &mut out, &mut ctx);
-            ctx.drop_("#+keyword lines");
+            ctx.drop_(DROPPED_KEYWORD_LINES);
             i += 1;
             continue;
         }

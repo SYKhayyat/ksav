@@ -33,6 +33,7 @@ import { wordsOf } from "../.tmp-test/words.mjs";
 import { stubWords } from "./fakewords.mjs";
 import { carried, inline, install } from "./noterows.mjs";
 import { notesIn } from "../.tmp-test/notes.mjs";
+import { stubHeadings, settleHeadings } from "./fakeheadings.mjs";
 
 /** One edit, with the rows it leaves installed for the text it leaves. */
 const edited = (state, change, rowsFor) => {
@@ -60,6 +61,11 @@ const at = (s) => DOC.indexOf(s);
 const docOf = (st) => st.doc.toString();
 
 export async function run() {
+  // The headings are the engine's `headingedit headings` now (#442, #444): a
+  // synchronous shelf read with the conservative empty list until it lands.
+  // Install the answer for the fixture documents before asking about sections.
+  const headStub = stubHeadings();
+  await settleHeadings(DOC);
 
 // ------------------------------------------------------------ where it reaches
 
@@ -106,6 +112,7 @@ export async function run() {
   // the same section. In a document where a heading does not begin its line the
   // two differ, and the snapped one resolves to the section *above*.
   const inline = "טקסט לפני #כותרת[סימן] וגוף אחריו.\nעוד שורה.";
+  await settleHeadings(inline);
   const span = spanAt(inline, inline.indexOf("וגוף"));
   ok("a heading mid-line still has a section", !!span);
   ok("…whose start is snapped back to the line", span.from < span.anchor);
@@ -115,6 +122,7 @@ export async function run() {
 // --------------------------------------------------------------- the refusal
 
 {
+  await settleHeadings(DOC);
   const span = spanAt(DOC, at("גוף הסימן הראשון"));
   notOk("an edit at the very start is inside", reaches(span, span.from, span.from));
   notOk("…and one at the very end is too", reaches(span, span.to, span.to));
@@ -139,23 +147,29 @@ export async function run() {
   // pane: the other pane is still showing the whole sefer and is still being
   // typed into. Text arriving *above* the section must move the section, not
   // change which section this is.
-  const after = narrowed.update({ changes: { from: 0, insert: "שורה חדשה לגמרי למעלה.\n" } }).state;
+  const above = "שורה חדשה לגמרי למעלה.\n";
+  const wasSpan = narrowedTo(narrowed);
+  await settleHeadings(above + DOC);
+  const after = narrowed.update({ changes: { from: 0, insert: above } }).state;
   check("text typed above it does not change which section", narrowedTo(after).title, "סימן א");
   check(
     "…and the span moves by what was inserted",
-    narrowedTo(after).from - narrowedTo(narrowed).from,
+    narrowedTo(after).from - wasSpan.from,
     "שורה חדשה לגמרי למעלה.\n".length,
   );
 
   // A section that grows as it is written stays narrowed to all of itself,
   // which is what re-deriving the span from an anchor buys over storing a range.
+  const added = "\nעוד פסקה בתוך הסימן.";
+  const grownAt = at("גוף הסימן הראשון") + 4;
+  const narrowWidth = wasSpan.to - wasSpan.from;
+  await settleHeadings(DOC.slice(0, grownAt) + added + DOC.slice(grownAt));
   const grown = narrowed.update({
-    changes: { from: at("גוף הסימן הראשון") + 4, insert: "\nעוד פסקה בתוך הסימן." },
+    changes: { from: grownAt, insert: added },
   }).state;
   ok(
     "a section written into stays narrowed to all of it",
-    narrowedTo(grown).to - narrowedTo(grown).from >
-      narrowedTo(narrowed).to - narrowedTo(narrowed).from,
+    narrowedTo(grown).to - narrowedTo(grown).from > narrowWidth,
   );
 
   const wide = narrowed.update({ effects: setNarrow.of(null) }).state;
@@ -166,6 +180,7 @@ export async function run() {
 {
   // The refusal, asked of a real changeset rather than of two numbers — this is
   // the call `main.ts` makes before letting a pane's edit reach the primary.
+  await settleHeadings(DOC);
   const state = EditorState.create({ doc: DOC, extensions: [narrowing] });
   const span = spanAt(DOC, at("גוף הסימן הראשון"));
   const inside = state.update({ changes: { from: span.from + 5, insert: "ו" } });
@@ -237,6 +252,9 @@ export async function run() {
 
   const typed = edited(state, { from: body + 3, to: body + 3, insert: "XYZ" }, (rows) => carried(rows, body + 3, "XYZ"));
   check("typing inside grows the span", narrowedTo(typed).to - narrowedTo(typed).from, "גוף ההערה".length + 3);
+  // The index is installed for one text at a time (#443): restore the rows of
+  // the older state's text before reading its span.
+  install(NOTES, notesRows());
   notOk("…and is not refused", changeReachesOut(narrowedTo(state), ChangeSet.of([{ from: body + 3, insert: "x" }], NOTES.length)));
   ok("an edit in the other note is refused", changeReachesOut(narrowedTo(state), ChangeSet.of([{ from: NOTES.indexOf("אחרת"), insert: "x" }], NOTES.length)));
   ok("typing at either edge of the body is inside", !reaches(span, span.from, span.from) && !reaches(span, span.to, span.to));
@@ -297,6 +315,7 @@ export async function run() {
     ok("a list the index has not answered about is pending, not empty", pending.empty === true && pending.pending === true);
     notOk("…and it does not refuse the writer's edit", reaches(pending, 0, 0));
 
+    install(LIST, [inline(LIST, "#הערה[", "ראשונה"), inline(LIST, "#הערה[", "שנייה")]);
     const st = EditorState.create({ doc: LIST, extensions: [narrowing] }).update({ effects: setNarrow.of({ notes: scope }) }).state;
     check("narrowed to the list, the state says so", narrowedTo(st).pieces.length, 2);
     const blocks = [];
@@ -359,4 +378,5 @@ export async function run() {
     check("…and dropped when the narrowing changes", padded.update({ effects: setNarrow.of({ notes: { part: "notes" } }) }).state.field(alignPads), []);
   }
 }
+headStub.restore();
 }

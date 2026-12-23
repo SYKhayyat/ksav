@@ -497,6 +497,39 @@ export async function run() {
       }
     }
 
+    // -------------------------- a document switch during the background write
+    //
+    // The timer fires every thirty seconds and does not wait for a switch. It
+    // captured `runtime.currentBinding` first and read the text after awaiting
+    // permission and the stamp, so a document switch in that window wrote B's
+    // text into A's file and cleared the wrong document's dirty mark.
+    {
+      const writes = [];
+      const handle = {
+        queryPermission: async () => "granted",
+        getFile: async () => ({ lastModified: 5, size: 10 }),
+        createWritable: async () => ({
+          write: async (t) => writes.push(t),
+          close: async () => {},
+        }),
+      };
+      const binding = { kind: "handle", name: "a.ksav", handle };
+      runtime.setCurrentDoc({ id: "auto-a", title: "א", body: "", assets: [] });
+      runtime.setCurrentBinding(binding);
+      watch.markInSync("auto-a", binding);
+      markFileSaved("auto-a");
+      markFileDirty("auto-a");
+      const landed = await autosaveToFile(true, async () => {
+        runtime.setCurrentDoc({ id: "auto-b", title: "ב", body: "", assets: [] });
+        return "הטקסט של א";
+      });
+      check("a switch during the read stops the file autosave", landed, false);
+      check("…so nothing was written to the old binding", writes.length, 0);
+      ok("…and the old document is still unwritten", hasUnsavedFileChanges("auto-a"));
+      watch.forget("auto-a");
+      runtime.setCurrentBinding(null);
+    }
+
     // --------------- and the browser tier: a dismissed dialog is not a refusal
     //
     // `saveAs` had one `try` around both the picker and the write, so a

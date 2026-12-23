@@ -358,37 +358,58 @@ export const FILE_AUTOSAVE_MS = 30_000;
  * would be its own bug.
  */
 export async function autosaveToFile(enabled: boolean, text: () => Promise<string>) {
+  const doc = runtime.currentDoc;
   const binding = runtime.currentBinding;
-  if (!hasUnsavedFileChanges() || !enabled || !binding || !files.canWriteBack(binding)) return false;
+  if (!doc || !hasUnsavedFileChanges(doc.id) || !enabled || !binding || !files.canWriteBack(binding)) {
+    return false;
+  }
+  const docId = doc.id;
+  // The document and its binding can both move while this is awaiting: the
+  // timer fires every thirty seconds, and opening another sefer does not wait
+  // for it. A write that captured A's binding and then read B's text puts one
+  // sefer's words into another sefer's file, and clears B's dirty mark. So the
+  // identity is checked again on the far side of every await that could have
+  // let a switch in, and the write only lands if both still name the same doc.
+  const samePlace = () => runtime.currentDoc?.id === docId && runtime.currentBinding === binding;
   if (!(await files.hasWritePermission(binding))) return false;
+  if (!samePlace()) return false;
   // The check this whole module was missing. A background timer overwriting a
   // file that somebody else changed is the quietest data loss there is: no
   // error, no prompt, nothing in the log, and the other copy simply gone. An
   // *automatic* write must never resolve a conflict — it stands down and leaves
   // it to the writer, who is told by the watcher.
-  const docId = runtime.currentDoc?.id;
-  if (docId && (await watch.checkFile(docId, binding)) === "changed") {
+  if ((await watch.checkFile(docId, binding)) === "changed") {
     return false;
   }
+  if (!samePlace()) return false;
   try {
     const gen = editGeneration;
-    if (!(await files.saveTo(binding, await text()))) return false;
+    const body = await text();
+    if (!samePlace()) return false;
+    if (!(await files.saveTo(binding, body))) return false;
     // The dot in the title bar means *the file is behind the editor*, and an
     // edit that arrived while this write was in flight is behind too — so the
     // dot stays. Same race as the library copy's flag, same counter (#177).
     const moved = editGeneration !== gen;
-    if (!moved) markFileSaved();
-    await watch.markInSync(docId ?? "", binding);
+    // Named, not the current doc: this write belongs to `docId` whatever the
+    // window switched to while it was in flight.
+    if (!moved) markFileSaved(docId);
+    await watch.markInSync(docId, binding);
     if (!moved) updateTitleBar(); // the background write cleared the file: drop the dot
+    clearSaveFailure();
     // …and the library learns where the document is, on an autosave as much as
     // on a Ctrl+S. A registry that only heard about the saves a writer made by
     // hand would answer *nothing cites this* for every document they left the
     // autosave to look after — which is most of them.
     fileWritten();
     return true;
-  } catch {
-    // silent: a background save that fails must not steal the writer's attention; the
-    // next manual Save will report it properly.
+  } catch (e) {
+    // A background save that cannot write is still a save that failed. It used
+    // to be swallowed here, so a full disk or a lapsed permission looked like a
+    // quiet thirty-second timer while the bound file fell further behind the
+    // editor. The failure banner is the same one a manual save raises, and it
+    // stays until a later write lands (`clearSaveFailure` above).
+    reportSaveFailure(e);
     return false;
   }
 }

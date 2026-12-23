@@ -106,8 +106,8 @@
 // `Delimiter[]` the bracket lint reads (see its header for why that is late).
 
 import { COMMAND_EN, bothSpellings, withAliases } from "./engine.gen";
-import { delimsOfLex, demandDelims } from "./delimits";
-import { lexWire } from "./lexwasm";
+import { delimsOf, delimsOfLex, demandDelims, type RecordedBrackets } from "./delimits";
+import { LEX_HEADER, readLexWasm, type LexImage } from "./lexwasm";
 
 // ---------------------------------------------------------------- characters
 
@@ -1103,6 +1103,19 @@ export function scanWire(text: string): ScanWire {
 /** The wire facts each scan was assembled from, when the engine supplied them. */
 const WIRE_OF = new WeakMap<Scan, ScanWire>();
 
+/** Scans the wasm lexer built: their wire projection is derived on first ask. */
+const WASM_SCAN = new WeakSet<Scan>();
+
+/** A scan's wire facts: the stored ones, or a wasm scan's built on first ask. */
+function wireOf(scan: Scan): ScanWire | undefined {
+  const held = WIRE_OF.get(scan);
+  if (held !== undefined) return held;
+  if (!WASM_SCAN.has(scan)) return undefined;
+  const built = lazyWire(scan);
+  WIRE_OF.set(scan, built);
+  return built;
+}
+
 /** Validate a wire projection without re-lexing it, then use normal assembly. */
 export function hydrateScan(text: string, value: unknown): Scan {
   const bad = (): never => { throw new Error("scan returned invalid lexical facts"); };
@@ -1317,7 +1330,7 @@ export function applyScanEdit(old: Scan, answer: ScanChanged, newText: string, r
 }
 
 function spliceScan(old: Scan, answer: ScanChanged, newText: string): Scan | null {
-  const oldWire = WIRE_OF.get(old);
+  const oldWire = wireOf(old);
   if (!oldWire || answer.version !== 1 || answer.text_length !== newText.length) return null;
   const { head, tail, shift } = answer;
   const win = answer.window;
@@ -1332,7 +1345,7 @@ function spliceScan(old: Scan, answer: ScanChanged, newText: string): Scan | nul
   // runs are three forests and the window's heads are the only new nodes.
   const nodes: Node[] = old.nodes.slice(0, lowerBound(old.nodes, head, (n) => n.from));
   const roots: Node[] = old.roots.slice(0, lowerBound(old.roots, head, (n) => n.from));
-  const mid = win.heads.map((h) => buildNode(newText, { ...h, from: h.from + head, nameFrom: h.nameFrom + head, nameTo: h.nameTo + head }, closes));
+  const mid = win.heads.map((h) => buildNode(newText, h.from + head, h.nameFrom + head, h.nameTo + head, h.hash, h.ctx, closes));
   contain(mid, roots);
   tableParts(newText, mid);
   for (const n of mid) nodes.push(n);
@@ -1394,7 +1407,9 @@ function editTouchesMarkup(wire: ScanWire, nodes: readonly Node[], a: number, b:
   for (const [o, c] of wire.closes) if (touches(o, c)) return true;
   for (const h of wire.heads) if (touches(h.from, h.nameTo)) return true;
   for (const n of nodes) if (touches(n.from, n.to)) return true;
-  for (const d of wire.delims) if (a !== b && d.pos > a && d.pos < b) return true;
+  // Only a replacement or deletion looks inside the delimiter list, which the
+  // wasm scan keeps lazy until somebody asks for it.
+  if (a !== b) for (const d of wire.delims) if (d.pos > a && d.pos < b) return true;
   return false;
 }
 
@@ -1421,7 +1436,7 @@ export function carryScan(before: string, edits: readonly ScanChange[], after: s
     let hi = b;
     while (hi < current.length && WORD_CHAR.test(current[hi] ?? "")) hi++;
     if (current[lo - 1] === "#" || "[(.".includes(current[hi] ?? " ")) return false;
-    const wire = WIRE_OF.get(scan);
+    const wire = wireOf(scan);
     if (!wire || editTouchesMarkup(wire, scan.nodes, a, b)) return false;
     const next = i === edits.length - 1 ? after : current.slice(0, a) + insert + current.slice(b);
     if (i === edits.length - 1 && next.length !== current.length - (b - a) + insert.length) return false;
@@ -1608,13 +1623,21 @@ type AssemblyLex = Pick<
   delims?: Delimiter[];
 };
 
+/** What assembly asks of the close pairs: opener position to closer position. */
+interface Closes {
+  get(open: number): number | undefined;
+}
+
 interface ArgFacts {
-  closes: Map<number, number>;
+  closes: Closes;
   ignored: Map<number, number>;
 }
 
 /** Prepared once for all calls; a nested body is one lookup, not another walk. */
-function argumentFacts(facts: AssemblyLex, length: number): ArgFacts {
+function argumentFacts(
+  facts: { comments: Comment[]; raws: Comment[]; strings: Group[]; closes: Closes },
+  length: number,
+): ArgFacts {
   const ignored = new Map<number, number>();
   for (const g of facts.comments) ignored.set(g.from, g.to);
   for (const g of facts.raws) ignored.set(g.from, g.to);
@@ -1707,7 +1730,7 @@ function decide(name: string): Kind {
   return { role: "other" };
 }
 
-function classify(text: string, node: Node, closes: Map<number, number>, facts?: ArgFacts): void {
+function classify(text: string, node: Node, closes: Closes, facts?: ArgFacts): void {
   const kind = kindOf(node.name);
 
   if (kind.role === "other") return;
@@ -1778,7 +1801,7 @@ function classify(text: string, node: Node, closes: Map<number, number>, facts?:
  * is the control that *produces* a track list — rewrote a three-column table as
  * `עמודות: 2` with the cells reflowed into the wrong rows.
  */
-function readColumns(text: string, node: Node, closes: Map<number, number>, facts?: ArgFacts): void {
+function readColumns(text: string, node: Node, closes: Closes, facts?: ArgFacts): void {
   node.cols = 2;
   node.widths = null;
   if (!node.args) return;
@@ -1817,7 +1840,7 @@ function readColumns(text: string, node: Node, closes: Map<number, number>, fact
  * compiled beside it.
  */
 export function scan(text: string): Scan {
-  return scanBy(text, null);
+  return scanBy(text, false);
 }
 
 /**
@@ -1826,14 +1849,14 @@ export function scan(text: string): Scan {
  *
  * Only the callers explicitly switched to this (`plaintext.ts::plainText`,
  * `deferred.ts`'s default span scan) use it: the module is a prototype proof of
- * the seam, not yet the scanner every caller reads. The answer is the engine's
- * wire facts hydrated by the same `hydrateScan` the stateful mirror uses.
+ * the seam, not yet the scanner every caller reads. The answer is assembled
+ * straight from the module's typed-array answer (`scanFromImage`).
  */
 export function scanLexed(text: string): Scan {
-  return scanBy(text, lexWire);
+  return scanBy(text, true);
 }
 
-function scanBy(text: string, lexer: ((text: string) => unknown | null) | null): Scan {
+function scanBy(text: string, throughWasm: boolean): Scan {
   if (INSTALLED?.text === text) {
     if (text.length >= INCREMENTAL_FROM) RESUME = INSTALLED;
     return INSTALLED;
@@ -1873,10 +1896,18 @@ function scanBy(text: string, lexer: ((text: string) => unknown | null) | null):
   // A switched caller asks the in-editor wasm lexer (the engine's own Rust
   // lexer) first; a null answer means the module is absent or failed, and the
   // local scanner below is the fallback.
-  const wire = lexer ? lexer(text) : null;
-  const resumed = wire === null ? rescan(text) : null;
-  if (wire === null && resumed === null) SCAN_MISSES++;
-  const fresh = wire !== null ? hydrateScan(text, wire) : (resumed ?? scanUncached(text));
+  if (throughWasm) {
+    const lexed = readLexWasm(text, (image) => scanFromImage(text, image));
+    if (lexed !== null) {
+      CACHE.push(lexed);
+      if (CACHE.length > CACHE_SIZE) CACHE.shift();
+      if (text.length >= INCREMENTAL_FROM) RESUME = lexed;
+      return lexed;
+    }
+  }
+  const resumed = rescan(text);
+  if (resumed === null) SCAN_MISSES++;
+  const fresh = resumed ?? scanUncached(text);
   CACHE.push(fresh);
   if (CACHE.length > CACHE_SIZE) CACHE.shift();
   if (text.length >= INCREMENTAL_FROM) RESUME = fresh;
@@ -2074,9 +2105,18 @@ export function clearScanCache(): void {
 }
 
 /** One call, from its head and the delimiters that close. */
-function buildNode(text: string, h: Head, closes: Map<number, number>, preparedArgs?: ArgFacts): Node {
-  const name = text.slice(h.nameFrom, h.nameTo);
-  let at = skipSpaceTab(text, h.nameTo);
+function buildNode(
+  text: string,
+  from: number,
+  nameFrom: number,
+  nameTo: number,
+  hash: boolean,
+  ctx: Ctx,
+  closes: Closes,
+  preparedArgs?: ArgFacts,
+): Node {
+  const name = text.slice(nameFrom, nameTo);
+  let at = skipSpaceTab(text, nameTo);
   let args: Group | null = null;
   if (text[at] === "(") {
     const close = closes.get(at);
@@ -2099,19 +2139,19 @@ function buildNode(text: string, h: Head, closes: Map<number, number>, preparedA
       ? bodies[bodies.length - 1].to + 1
       : args != null
         ? args.to + 1
-        : h.nameTo;
+        : nameTo;
 
   const node: Node = {
-    from: h.from,
+    from,
     to,
     name,
-    hash: h.hash,
+    hash,
     lang: langOf(name),
-    nameFrom: h.nameFrom,
-    nameTo: h.nameTo,
+    nameFrom,
+    nameTo,
     args,
     bodies,
-    ctx: h.ctx,
+    ctx,
     depth: 0,
     parent: null,
     children: [],
@@ -2165,7 +2205,7 @@ function assembleScan(
   const preparedArgs = suppliedFacts ? argumentFacts(lex, text.length) : undefined;
 
   for (const h of heads) {
-    const node = buildNode(text, h, closes, preparedArgs);
+    const node = buildNode(text, h.from, h.nameFrom, h.nameTo, h.hash, h.ctx, closes, preparedArgs);
     nodes.push(node);
     byStart.set(node.from, node);
   }
@@ -2182,6 +2222,422 @@ function assembleScan(
   };
   if (!suppliedDelims && lex.closers) demandDelims(scan, lex as { frames: Frame[]; closers: number[] }, text);
   return scan;
+}
+
+// ------------------------------------------------- the wasm lexer's answer
+
+/** The first word of a section, checked to lie inside the module's answer. */
+function sectionAt(words: Int32Array, at: number, stride: number): number {
+  const count = words[at];
+  const offset = words[at + 1];
+  if (count < 0 || offset < 0 || offset + count * stride > words.length) {
+    throw new Error("lexwasm: section outside the answer");
+  }
+  return offset;
+}
+
+/** A range section of the wasm answer as comment objects (`to` bit 31: unterminated). */
+function commentsFromLex(words: Int32Array, at: number, count: number, length: number): Comment[] {
+  const out = new Array<Comment>(count);
+  let previous = -1;
+  for (let i = 0; i < count; i++) {
+    const index = at + i * 2;
+    const from = words[index];
+    const raw = words[index + 1];
+    const to = raw & 0x7fffffff;
+    if (from < previous || to < from || to > length) {
+      throw new Error("lexwasm: comment range out of bounds");
+    }
+    previous = from;
+    out[i] = raw < 0 ? { from, to, unterminated: true } : { from, to };
+  }
+  return out;
+}
+
+/** A range section of the wasm answer as plain groups. */
+function groupsFromLex(words: Int32Array, at: number, count: number, length: number): Group[] {
+  const out = new Array<Group>(count);
+  let previous = -1;
+  for (let i = 0; i < count; i++) {
+    const index = at + i * 2;
+    const from = words[index];
+    const to = words[index + 1];
+    if (from < previous || to < from || to > length) {
+      throw new Error("lexwasm: group range out of bounds");
+    }
+    previous = from;
+    out[i] = { from, to };
+  }
+  return out;
+}
+
+/** One UTF-8 name out of the module's name blob (packed little-endian words). */
+function nameFromUtf8(blob: Int32Array, base: number, from: number, to: number): string {
+  const byte = (at: number): number => (blob[base + (at >> 2)] >>> ((at & 3) * 8)) & 0xff;
+  let out = "";
+  let i = from;
+  while (i < to) {
+    const b0 = byte(i);
+    if (b0 < 0x80) {
+      out += String.fromCharCode(b0);
+      i += 1;
+    } else if (b0 < 0xe0) {
+      out += String.fromCharCode(((b0 & 0x1f) << 6) | (byte(i + 1) & 0x3f));
+      i += 2;
+    } else if (b0 < 0xf0) {
+      out += String.fromCharCode(
+        ((b0 & 0x0f) << 12) | ((byte(i + 1) & 0x3f) << 6) | (byte(i + 2) & 0x3f),
+      );
+      i += 3;
+    } else {
+      const point =
+        ((b0 & 0x07) << 18) |
+        ((byte(i + 1) & 0x3f) << 12) |
+        ((byte(i + 2) & 0x3f) << 6) |
+        (byte(i + 3) & 0x3f);
+      const v = point - 0x10000;
+      out += String.fromCharCode(0xd800 + (v >> 10), 0xdc00 + (v & 0x3ff));
+      i += 4;
+    }
+  }
+  return out;
+}
+
+/**
+ * The scan assembled straight from the wasm lexer's ABI-3 answer (#443).
+ *
+ * No intermediate wire objects and no second validating/copying pass: the
+ * typed arrays the module wrote are read once into the scan's own facts, and
+ * the node tree is built from the head records directly. The facts nobody
+ * reads on the keystroke path -- the delimiter list, the frame list, the close
+ * map, the node-start index, and the wire a splice splices -- are built on
+ * first read out of small copied arrays, the way the TypeScript scanner built
+ * its own delimiter list lazily (`delimits.ts`). A small document builds
+ * everything eagerly: that is cheaper than dressing it in lazy accessors.
+ */
+function scanFromImage(text: string, image: LexImage): Scan {
+  const length = text.length;
+  const words = image.words;
+  if (words[LEX_HEADER.textLength] !== length) throw new Error("lexwasm: text length does not match");
+  const frameCount = words[LEX_HEADER.frameCount];
+  const frameAt = sectionAt(words, LEX_HEADER.frameCount, 4);
+  const closerCount = words[LEX_HEADER.closerCount];
+  const closerAt = sectionAt(words, LEX_HEADER.closerCount, 1);
+  const commentCount = words[LEX_HEADER.commentCount];
+  const commentAt = sectionAt(words, LEX_HEADER.commentCount, 2);
+  const strictCount = words[LEX_HEADER.strictCommentCount];
+  const strictAt = sectionAt(words, LEX_HEADER.strictCommentCount, 2);
+  const rawCount = words[LEX_HEADER.rawCount];
+  const rawAt = sectionAt(words, LEX_HEADER.rawCount, 2);
+  const stringCount = words[LEX_HEADER.stringCount];
+  const stringAt = sectionAt(words, LEX_HEADER.stringCount, 2);
+  const groupCount = words[LEX_HEADER.groupCount];
+  const groupAt = sectionAt(words, LEX_HEADER.groupCount, 2);
+  const closeCount = words[LEX_HEADER.closeCount];
+  const closeAt = sectionAt(words, LEX_HEADER.closeCount, 2);
+  const headCount = words[LEX_HEADER.headCount];
+  const headAt = sectionAt(words, LEX_HEADER.headCount, 4);
+  const nameCount = words[LEX_HEADER.nameCount];
+  const nameOffsetsAt = words[LEX_HEADER.nameOffsetOffset];
+  const blobLength = words[LEX_HEADER.nameBlobLength];
+  const blobAt = words[LEX_HEADER.nameBlobOffset];
+  if (nameCount < 0 || blobLength < 0 || nameOffsetsAt < 0 || blobAt < 0 ||
+      nameOffsetsAt + nameCount + 1 > words.length || blobAt * 4 + blobLength > words.length * 4) {
+    throw new Error("lexwasm: name table outside the answer");
+  }
+
+  const comments = commentsFromLex(words, commentAt, commentCount, length);
+  const strictComments = commentsFromLex(words, strictAt, strictCount, length);
+  const raws = commentsFromLex(words, rawAt, rawCount, length);
+  const strings = groupsFromLex(words, stringAt, stringCount, length);
+  const contentGroups = groupsFromLex(words, groupAt, groupCount, length);
+
+  // Small documents are cheaper to build eagerly than to dress in four lazy
+  // accessors and copy the sections out of the module's memory: a snippet has
+  // a handful of facts (#443).
+  const small = frameCount <= 256 && closeCount <= 256 && headCount <= 256 && closerCount <= 256;
+
+  // The close pairs: a Map for a small document, a dense lookup for assembling
+  // a big one (the Map is built only if somebody reads `scan.closes`).
+  let closesMap: Map<number, number> | null = null;
+  let closeLookup: Closes;
+  let closeData: Int32Array | null = null;
+  if (small) {
+    closesMap = new Map<number, number>();
+    for (let i = 0; i < closeCount; i++) {
+      const open = words[closeAt + i * 2];
+      const close = words[closeAt + i * 2 + 1];
+      if (open < 0 || close <= open || close > length) {
+        throw new Error("lexwasm: close pair out of bounds");
+      }
+      closesMap.set(open, close);
+    }
+    closeLookup = closesMap;
+  } else {
+    closeData = words.slice(closeAt, closeAt + closeCount * 2);
+    const closeTable = new Int32Array(length + 1);
+    for (let i = 0; i < closeData.length; i += 2) {
+      const open = closeData[i];
+      const close = closeData[i + 1];
+      if (open < 0 || close <= open || close > length) {
+        throw new Error("lexwasm: close pair out of bounds");
+      }
+      closeTable[open] = close;
+    }
+    closeLookup = {
+      get(open: number): number | undefined {
+        const close = closeTable[open];
+        return close === 0 ? undefined : close;
+      },
+    };
+  }
+
+  let previousOpen = -1;
+  for (let i = 0; i < frameCount; i++) {
+    const at = frameAt + i * 4;
+    const open = words[at];
+    if (open <= previousOpen || words[at + 1] <= open || words[at + 1] > length) {
+      throw new Error("lexwasm: frame out of bounds");
+    }
+    previousOpen = open;
+  }
+  for (let i = 0; i < closerCount; i++) {
+    const packed = words[closerAt + i];
+    if (packed < 0 || packed >> 1 >= length) throw new Error("lexwasm: closer out of bounds");
+  }
+
+  const argFacts: ArgFacts | undefined = small
+    ? undefined
+    : argumentFacts({ comments: strictComments, raws, strings, closes: closeLookup }, length);
+  const nodes: Node[] = new Array(headCount);
+  const byStart = small ? new Map<number, Node>() : null;
+  let previousFrom = -1;
+  for (let i = 0; i < headCount; i++) {
+    const at = headAt + i * 4;
+    const from = words[at];
+    const nameFrom = words[at + 1];
+    const nameTo = words[at + 2];
+    const flags = words[at + 3];
+    if (from <= previousFrom || nameFrom < from || nameTo <= nameFrom || nameTo > length) {
+      throw new Error("lexwasm: head out of bounds");
+    }
+    previousFrom = from;
+    const node = buildNode(
+      text,
+      from,
+      nameFrom,
+      nameTo,
+      (flags & 1) === 1,
+      (flags & 2) === 2 ? "code" : "content",
+      closeLookup,
+      argFacts,
+    );
+    nodes[i] = node;
+    if (byStart !== null) byStart.set(node.from, node);
+  }
+  const roots: Node[] = [];
+  contain(nodes, roots);
+  tableParts(text, nodes, argFacts);
+
+  if (small) {
+    const frames = framesFromLex(
+      words,
+      frameAt,
+      frameCount,
+      words,
+      nameOffsetsAt,
+      nameCount,
+      words,
+      blobAt,
+      blobLength,
+    );
+    const closers = words.subarray(closerAt, closerAt + closerCount);
+    const scan: Scan = {
+      nodes,
+      roots,
+      comments: strictComments,
+      recoveryComments: comments,
+      delims: delimsOf({ frames, closers }, text),
+      raws,
+      strings,
+      contentGroups,
+      byStart: byStart as Map<number, Node>,
+      closes: closesMap as Map<number, number>,
+      frames,
+      text,
+    };
+    WASM_SCAN.add(scan);
+    return scan;
+  }
+
+  // The views die with the next scan, so the lazy facts keep copies.
+  const frameData = words.slice(frameAt, frameAt + frameCount * 4);
+  const nameOffsets = words.slice(nameOffsetsAt, nameOffsetsAt + nameCount + 1);
+  const blobWords = words.slice(blobAt, blobAt + ((blobLength + 3) >> 2));
+  const closerData = words.slice(closerAt, closerAt + closerCount);
+  const scan: Scan = {
+    nodes,
+    roots,
+    comments: strictComments,
+    recoveryComments: comments,
+    delims: [],
+    raws,
+    strings,
+    contentGroups,
+    byStart: new Map(),
+    closes: new Map(),
+    frames: [],
+    text,
+  };
+  demandFrames(scan, frameData, nameOffsets, blobWords, blobLength);
+  demandCloses(scan, closeData as Int32Array);
+  demandByStart(scan);
+  const bracketRecord = {
+    get frames(): Frame[] {
+      return scan.frames;
+    },
+    closers: closerData,
+  } as RecordedBrackets;
+  demandDelims(scan, bracketRecord, text);
+  WASM_SCAN.add(scan);
+  return scan;
+}
+
+/** The frame objects from the module's frame records. */
+function framesFromLex(
+  data: Int32Array,
+  dataAt: number,
+  count: number,
+  nameOffsets: Int32Array,
+  offsetsAt: number,
+  nameCount: number,
+  blob: Int32Array,
+  blobAt: number,
+  blobLength: number,
+): Frame[] {
+  const names: (string | undefined)[] = new Array(nameCount);
+  const nameOf = (index: number): string => {
+    if (index < 0 || index >= nameCount) throw new Error("lexwasm: name index out of bounds");
+    const held = names[index];
+    if (held !== undefined) return held;
+    const from = nameOffsets[offsetsAt + index];
+    const to = nameOffsets[offsetsAt + index + 1];
+    if (from < 0 || to < from || to > blobLength) {
+      throw new Error("lexwasm: name slice out of bounds");
+    }
+    const value = to === from ? "" : nameFromUtf8(blob, blobAt, from, to);
+    names[index] = value;
+    return value;
+  };
+  const out: Frame[] = new Array(count);
+  for (let i = 0; i < count; i++) {
+    const at = dataAt + i * 4;
+    out[i] = {
+      open: data[at],
+      close: data[at + 1],
+      ctx: (data[at + 3] & 1) === 1 ? "code" : "content",
+      name: nameOf(data[at + 2]),
+    };
+  }
+  return out;
+}
+
+/** The close map from the module's close pairs. */
+function closesFromPairs(pairs: Int32Array): Map<number, number> {
+  const built = new Map<number, number>();
+  for (let i = 0; i < pairs.length; i += 2) built.set(pairs[i], pairs[i + 1]);
+  return built;
+}
+
+/** Make `scan.frames` answer from the module's records on first read. */
+function demandFrames(
+  scan: Scan,
+  data: Int32Array,
+  nameOffsets: Int32Array,
+  blob: Int32Array,
+  blobLength: number,
+): void {
+  Object.defineProperty(scan, "frames", {
+    configurable: true,
+    enumerable: true,
+    get(this: Scan) {
+      const out = framesFromLex(
+        data,
+        0,
+        data.length >> 2,
+        nameOffsets,
+        0,
+        nameOffsets.length - 1,
+        blob,
+        0,
+        blobLength,
+      );
+      Object.defineProperty(this, "frames", {
+        configurable: true,
+        enumerable: true,
+        writable: true,
+        value: out,
+      });
+      return out;
+    },
+  });
+}
+
+/** Make `scan.closes` answer from the module's close pairs on first read. */
+function demandCloses(scan: Scan, pairs: Int32Array): void {
+  Object.defineProperty(scan, "closes", {
+    configurable: true,
+    enumerable: true,
+    get(this: Scan) {
+      const built = closesFromPairs(pairs);
+      Object.defineProperty(this, "closes", {
+        configurable: true,
+        enumerable: true,
+        writable: true,
+        value: built,
+      });
+      return built;
+    },
+  });
+}
+
+/** The wire projection a splice needs, built from a wasm scan's facts on first read. */
+function lazyWire(scan: Scan): ScanWire {
+  let delims: Delimiter[] | null = null;
+  let heads: Head[] | null = null;
+  let closes: [number, number][] | null = null;
+  return {
+    version: 1,
+    text_length: scan.text.length,
+    get delims(): Delimiter[] {
+      return (delims ??= scan.delims);
+    },
+    comments: scan.recoveryComments,
+    strictComments: scan.comments,
+    raws: scan.raws,
+    strings: scan.strings,
+    contentGroups: scan.contentGroups,
+    get closes(): [number, number][] {
+      if (closes === null) closes = [...scan.closes];
+      return closes;
+    },
+    get heads(): Head[] {
+      if (heads === null) {
+        // One node per head record, in the same order (`assembleScan`).
+        heads = scan.nodes.map((node) => ({
+          from: node.from,
+          nameFrom: node.nameFrom,
+          nameTo: node.nameTo,
+          hash: node.hash,
+          ctx: node.ctx,
+        }));
+      }
+      return heads;
+    },
+    get frames(): Frame[] {
+      return scan.frames;
+    },
+  };
 }
 
 function scanUncached(text: string): Scan {
@@ -2451,7 +2907,7 @@ function rescan(text: string): Scan | null {
   // forests, and a tree rebuilt over each is the tree over all of them.
   const nodes = was.nodes.slice(0, lowerBound(was.nodes, head, (n) => n.from));
   const roots = was.roots.slice(0, lowerBound(was.roots, head, (n) => n.from));
-  const mid = win.heads.map((h) => buildNode(text, h, strict.closes));
+  const mid = win.heads.map((h) => buildNode(text, h.from, h.nameFrom, h.nameTo, h.hash, h.ctx, strict.closes));
   contain(mid, roots);
   tableParts(text, mid);
   for (const n of mid) nodes.push(n);

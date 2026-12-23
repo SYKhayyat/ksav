@@ -8,8 +8,8 @@
 
 pub use ksav_lex::scan_text;
 pub(crate) use ksav_lex::{
-    context_name, delimiter_char, scan_pass, utf16_offsets, Context, Delimiter, Facts, Frame, Head,
-    Range,
+    context_name, delimiter_char, scan_pass, to_byte_offsets, Context, Delimiter, Facts, Frame,
+    Head, Range,
 };
 
 use serde_json::Value;

@@ -33,7 +33,7 @@ const DELIM_CH: Record<number, Delimiter["ch"]> = {
 export interface RecordedBrackets {
   frames: Frame[];
   /** Closer positions and structural bits, packed as `position * 2 + bit`. */
-  closers: number[];
+  closers: ArrayLike<number>;
 }
 
 /**

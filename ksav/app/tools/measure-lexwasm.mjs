@@ -4,9 +4,9 @@
 //
 // Reports: module size (raw and gzip), compile + instantiate time on the main
 // thread, and scan time for a snippet and a sefer-size document, for
-//   - lexical facts only: TS `scanWire` vs wasm `lexWire` (binary decode
-//     included; the engine JSON path is not used by the module)
-//   - the full synchronous caller path: TS `scan` vs wasm facts + `hydrateScan`
+//   - the raw wasm call (UTF-8 encode + scan + typed-array views)
+//   - the full synchronous scan: TS `scan` vs the wasm answer assembled straight
+//     into the Scan (`spans.scanLexed`)
 //   - the switched caller end to end: `plainText` local vs through the module
 //
 // Scan timings are process CPU time (`process.cpuUsage`), not wall clock: this
@@ -55,6 +55,29 @@ function wall(fn, runs, warmup = 2) {
 
 const fmt = (n) => (n < 1 ? `${n.toFixed(3)} ms` : `${n.toFixed(1)} ms`);
 
+/** The version-1 facts a Scan carries, in the engine wire's shape. */
+function serviceOf(scan) {
+  return {
+    version: 1,
+    text_length: scan.text.length,
+    delims: scan.delims,
+    comments: scan.recoveryComments,
+    strictComments: scan.comments,
+    raws: scan.raws,
+    strings: scan.strings,
+    contentGroups: scan.contentGroups,
+    closes: [...scan.closes],
+    heads: scan.nodes.map((n) => ({
+      from: n.from,
+      nameFrom: n.nameFrom,
+      nameTo: n.nameTo,
+      hash: n.hash,
+      ctx: n.ctx,
+    })),
+    frames: scan.frames,
+  };
+}
+
 const bytes = readFileSync(WASM);
 const gz = gzipSync(bytes, { level: 9 });
 
@@ -94,22 +117,26 @@ const plaintext = app.plaintext;
 const localAnswers = new Map();
 for (const [name, text] of [["snippet", SNIPPET], ["sefer", SEFER_810]]) {
   spans.clearScanCache();
-  const localWire = spans.scanWire(text);
+  const wire = spans.scanWire(text);
   spans.clearScanCache();
-  const localPlain = plaintext.plainText(text);
-  localAnswers.set(name, { wire: localWire, plain: localPlain });
+  const plain = plaintext.plainText(text);
+  localAnswers.set(name, { wire, plain });
 }
 
 lex.installLexWasm(module);
 
-// Parity before timing: a mismatch makes every timing meaningless.
+// Parity before timing: a mismatch makes every timing meaningless. The wasm
+// scan is assembled straight into the Scan; `serviceOf` reads the version-1
+// facts back out of it in the engine wire's shape.
 for (const [name, text] of [["snippet", SNIPPET], ["sefer", SEFER_810]]) {
-  const engine = lex.lexWire(text);
+  spans.clearScanCache();
+  const ours = serviceOf(spans.scanLexed(text));
+  const want = localAnswers.get(name).wire;
   console.log(
     `parity ${name} (${text.length} UTF-16 units): ` +
-      `${isDeepStrictEqual(engine, localAnswers.get(name).wire) ? "equal" : "MISMATCH"}`,
+      `${isDeepStrictEqual(ours, want) ? "equal" : "MISMATCH"}`,
   );
-  if (!isDeepStrictEqual(engine, localAnswers.get(name).wire)) process.exitCode = 1;
+  if (!isDeepStrictEqual(ours, want)) process.exitCode = 1;
 }
 
 for (const [name, text, runs, warmup] of [
@@ -117,24 +144,14 @@ for (const [name, text, runs, warmup] of [
   ["sefer", SEFER_810, 5, 2],
 ]) {
   const localPlain = localAnswers.get(name).plain;
-  const tsWire = cpu(() => {
-    spans.clearScanCache();
-    spans.scanWire(text);
-  }, runs, warmup);
-  const wasmWire = cpu(() => lex.lexWire(text), runs, warmup);
+  const wasmRaw = cpu(() => lex.readLexWasm(text, () => 0), runs, warmup);
   const tsScan = cpu(() => {
     spans.clearScanCache();
     spans.scan(text);
   }, runs, warmup);
-  // Hydration alone: one wasm wire answer held, installed again each time.
-  const wire = lex.lexWire(text);
-  const hydrate = cpu(() => {
-    spans.clearScanCache();
-    spans.installScan(text, wire, false);
-  }, runs, warmup);
   const wasmScan = cpu(() => {
     spans.clearScanCache();
-    spans.installScan(text, lex.lexWire(text), false);
+    spans.scanLexed(text);
   }, runs, warmup);
   const tsPlain = cpu(() => {
     spans.clearScanCache();
@@ -149,12 +166,10 @@ for (const [name, text, runs, warmup] of [
     `\n${name}: ${text.length} UTF-16 units, ${Buffer.byteLength(text)} UTF-8 bytes, ` +
       `CPU ms over ${runs} runs after ${warmup} warmup`,
   );
-  console.log(`  lex facts  TS scanWire:      ${fmt(tsWire.median)} median, ${fmt(tsWire.min)} min`);
-  console.log(`  lex facts  wasm lexWire:     ${fmt(wasmWire.median)} median, ${fmt(wasmWire.min)} min`);
-  console.log(`  full scan  TS scan:          ${fmt(tsScan.median)} median, ${fmt(tsScan.min)} min`);
-  console.log(`  full scan  hydrate only:     ${fmt(hydrate.median)} median, ${fmt(hydrate.min)} min`);
-  console.log(`  full scan  wasm+hydrate:     ${fmt(wasmScan.median)} median, ${fmt(wasmScan.min)} min`);
-  console.log(`  plainText  TS local:         ${fmt(tsPlain.median)} median, ${fmt(tsPlain.min)} min`);
-  console.log(`  plainText  wasm switched:    ${fmt(wasmPlain.median)} median, ${fmt(wasmPlain.min)} min` + (samePlain ? "  (same answer)" : "  (DIFFERENT ANSWER)"));
+  console.log(`  wasm call only (encode + scan + views): ${fmt(wasmRaw.median)} median, ${fmt(wasmRaw.min)} min`);
+  console.log(`  full scan  TS scan:                     ${fmt(tsScan.median)} median, ${fmt(tsScan.min)} min`);
+  console.log(`  full scan  wasm direct:                 ${fmt(wasmScan.median)} median, ${fmt(wasmScan.min)} min`);
+  console.log(`  plainText  TS local:                    ${fmt(tsPlain.median)} median, ${fmt(tsPlain.min)} min`);
+  console.log(`  plainText  wasm switched:               ${fmt(wasmPlain.median)} median, ${fmt(wasmPlain.min)} min` + (samePlain ? "  (same answer)" : "  (DIFFERENT ANSWER)"));
   if (!samePlain) process.exitCode = 1;
 }

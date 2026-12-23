@@ -981,11 +981,11 @@ function wirePanels() {
     },
   });
   wirePanel("notes-drawer", {
-    rebuild: renderNotesPane,
+    rebuild: () => void renderNotesPane(),
     open: () => {
       settings.notesPane = true;
       saveSettings();
-      renderNotesPane();
+      void renderNotesPane();
       rerenderChrome();
     },
     close: () => {
@@ -996,11 +996,11 @@ function wirePanels() {
     },
   });
   wirePanel("marks-drawer", {
-    rebuild: renderMarksPane,
+    rebuild: () => void renderMarksPane(),
     open: () => {
       settings.marksPane = true;
       saveSettings();
-      renderMarksPane();
+      void renderMarksPane();
       rerenderChrome();
     },
     close: () => {
@@ -1011,7 +1011,7 @@ function wirePanels() {
     },
   });
   wirePanel("find-drawer", {
-    rebuild: renderFindPane,
+    rebuild: () => void renderFindPane(),
     open: () => {
       const scope = document.getElementById("find-scope") as HTMLSelectElement | null;
       if (scope) scope.value = settings.searchScope ?? "source";
@@ -1019,7 +1019,7 @@ function wirePanels() {
       // all, and it is asked *while the drawer is open* — so opening one that
       // reads the page has to trigger the compile that fills it in.
       if ((settings.searchScope ?? "source") !== "source") compileNow();
-      renderFindPane();
+      void renderFindPane();
       (document.getElementById("find-query") as HTMLInputElement | null)?.focus();
     },
     close: () => runtime.view?.focus(),
@@ -1040,7 +1040,7 @@ function wirePanels() {
     close: () => runtime.view?.focus(),
   });
   wirePanel("styles-panel", { open: renderStylesPanel, rebuild: renderStylesPanel });
-  wirePanel("review-panel", { open: renderReviewPanel, rebuild: renderReviewPanel });
+  wirePanel("review-panel", { open: () => void renderReviewPanel(), rebuild: () => void renderReviewPanel() });
   // Opening it is what asks git. Nothing polls: `git status` is a subprocess,
   // and a drawer nobody has opened must not be starting one every second.
   wirePanel("git-panel", { open: () => voidAction("general", () => refreshGit()), rebuild: () => renderGitPanel() });
@@ -1122,7 +1122,7 @@ function installHooks() {
     applyEditingModes: () => voidAction("save_file", () => setEditingMode(settings.editingMode)),
     fillSidePanes: () => {
       renderOutline();
-      renderNotesPane();
+      void renderNotesPane();
       voidAction("general", () => fillEmittedPanes());
       fillPrintedPanes();
     },
@@ -1317,7 +1317,7 @@ function installHooks() {
   // on the compile that fetched them, which reads as a drawer that lags a word
   // behind the page.
   onAfterCompile(() => {
-    if (settings.notesPane) renderNotesPane();
+    if (settings.notesPane) void renderNotesPane();
     // The engine's source follows the document on the compile's beat, not each
     // keystroke's; asked only while an emitted pane is open.
     voidAction("general", () => fillEmittedPanes());

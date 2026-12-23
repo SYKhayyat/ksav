@@ -81,6 +81,10 @@ check("in both directions", DEFAULT_KEYS["heading.moveDown"], "Alt-Shift-ArrowDo
 
 // Claims about scale, which are the other kind of thing prose gets wrong.
 {
+  // The generated counts carry a `<!--=fact-->` marker between the number and
+  // its noun (`nine<!--=headingLevels--> levels`); the reader sees the sentence
+  // with the marker rendered as nothing, so the fence reads it the same way.
+  const prose = README.replace(/<!--=[A-Za-z0-9]+-->/gu, "");
   // Counted from `NOTE_CHOICES` — see `docfacts.mjs` — and *read* from there
   // too. It said `"thirteen note layouts"` as a literal, which is a second
   // statement of a number the documentation fence already derives: adding a
@@ -90,14 +94,14 @@ check("in both directions", DEFAULT_KEYS["heading.moveDown"], "Alt-Shift-ArrowDo
   const layouts = word(facts().noteDestinations);
   ok(
     `the README claims ${layouts} destinations`,
-    README.includes(`${layouts} destinations`),
+    prose.includes(`${layouts} destinations`),
   );
   // The heading-level count comes from the prelude's `_hd_levels`, not from a
   // literal in this test: `/nine levels/` stayed green with a tenth level in
   // `ksav.typ`, which is the shape of prose-count fence this change replaces.
   const levels = word(facts().headingLevels);
-  ok(`the README says ${levels} levels`, README.includes(`${levels} levels`));
-  ok(`and lists ${levels} heading levels`, README.includes(`${levels} heading levels`));
+  ok(`the README says ${levels} levels`, prose.includes(`${levels} levels`));
+  ok(`and lists ${levels} heading levels`, prose.includes(`${levels} heading levels`));
 }
 
 // # Every key-shaped string in every living page

@@ -657,6 +657,11 @@ const RULES = [
       // and prose never is. The claim has a test: `docformat.rs`'s
       // `org_import_escapes_the_markup_a_document_contains`.
       "ksav/engine/src/docformat.rs",
+      // The Word importer (`format`, docx → ksav) wraps runs in the emphasis,
+      // script, table and heading calls the same way, and every value it
+      // interpolates has already been through `escape::content` — its
+      // `markup_characters_in_word_text_are_escaped` test proves it.
+      "ksav/engine/src/docx.rs",
     ],
   },
   {
@@ -1083,7 +1088,12 @@ function hasControlChar(body) {
 /** Does this file break the rule? */
 function breaks(rule, body) {
   if (rule.probe) return rule.probe(body);
-  if (rule.match) return rule.match.test(body);
+  if (rule.match) {
+    // A `/g` regex's `test` starts at `lastIndex`, so a match in one owner left
+    // the position behind for the next file's check.
+    rule.match.lastIndex = 0;
+    return rule.match.test(body);
+  }
   return rule.contains.some((fragment) => body.includes(fragment));
 }
 

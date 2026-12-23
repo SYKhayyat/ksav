@@ -27,9 +27,7 @@ import {
   docTextOf,
   installScan,
   type Scan,
-  type ScanChanged,
   type ScanDocAnswer,
-  type ScanWhole,
 } from "./spans";
 
 /** A document as CodeMirror holds it: one object per version. */
@@ -118,9 +116,9 @@ export function mirrorScan(
       const remember = nextText === docTextOf(latest);
       let next: Scan | null;
       if (answer.changed === true) {
-        next = applyScanEdit(state.scan, answer as ScanChanged, nextText, remember);
+        next = applyScanEdit(state.scan, answer, nextText, remember);
       } else {
-        next = installScan(nextText, answer as ScanWhole, remember);
+        next = installScan(nextText, answer, remember);
       }
       if (!next) {
         lost = true;
@@ -149,7 +147,7 @@ export function mirrorScan(
             lost = true;
             return;
           }
-          const scan = installScan(text, answer as ScanWhole);
+          const scan = installScan(text, answer);
           synced = { text, scan };
         },
         () => {

@@ -212,7 +212,7 @@ export function render() {
               // the drawer would say the preview is unavailable until the next
               // keystroke happened to trigger one.
               if (settings.searchScope !== "source") compileNow();
-              renderFindPane();
+              void renderFindPane();
             },
           },
           [

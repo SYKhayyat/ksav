@@ -929,6 +929,10 @@ export async function run() {
           async compile() {
             return { ok: true, pages_svg: [], pages_hash: [], diagnostics: [], pdf_base64: "JVBERi0xLjQ=" };
           },
+          // The text exports beside it ask the engine's `format` service (#442).
+          async format(text) {
+            return { ok: true, text };
+          },
         });
         withDoc("#כותרת1[פרק א]\nטקסט.\n");
         await exports_.exportPdf();

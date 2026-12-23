@@ -15,12 +15,12 @@
 //
 // No number here is asserted; `measure-typing-path.mjs` prints them.
 
-import { build } from "esbuild";
 import { mkdtempSync, mkdirSync, readFileSync, existsSync, writeFileSync, copyFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { APP, ENGINE } from "./paths.mjs";
+import { bundleSource } from "./load.mjs";
 
 const median = (xs) => {
   const s = [...xs].sort((a, b) => a - b);
@@ -341,16 +341,7 @@ function wasmPackage() {
 }
 
 async function buildEntry(tmp, name, source) {
-  await build({
-    stdin: { contents: source, resolveDir: APP, sourcefile: `${name}.ts`, loader: "ts" },
-    outfile: path.join(tmp, `${name}.js`),
-    bundle: true,
-    format: "esm",
-    platform: "browser",
-    target: "es2022",
-    external: ["./ksav_wasm.js"],
-    logLevel: "silent",
-  });
+  await bundleSource(tmp, name, source, { external: ["./ksav_wasm.js"] });
 }
 
 async function serveDir(dir) {

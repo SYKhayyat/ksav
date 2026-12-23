@@ -22,6 +22,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { ok } from "./harness.mjs";
 import { dirOf } from "../tools/paths.mjs";
+import { facts } from "../tools/facts.mjs";
 
 const SRC = path.join(dirOf(import.meta.url), "..", "src");
 
@@ -79,14 +80,11 @@ export async function run() {
   const table = /const DROPPED_KEYS:[^=]*= \{([\s\S]*?)\n\};/.exec(fileui)?.[1] ?? "";
   const labels = new Map();
   for (const m of table.matchAll(/^\s+(?:"([^"]+)"|(\w+)):\s*"([^"]+)",$/gm)) labels.set(m[1] ?? m[2], m[3]);
-  const reasons = new Set();
-  const ENGINE = path.resolve(SRC, "../../engine/src");
-  for (const f of ["docformat.rs", "docx.rs"]) {
-    const src = readFileSync(path.join(ENGINE, f), "utf8");
-    for (const m of src.matchAll(/\bdrop_\(\s*"([^"]+)"\s*\)|\bnote_dropped\(\s*&mut\s+\w+,\s*"([^"]+)"\s*\)/g)) {
-      reasons.add(m[1] ?? m[2]);
-    }
-  }
+  // The readers' fixed reasons cross as values in `facts.gen.json`
+  // (`docformat.rs::DROPPED_REASONS` and `docx.rs::DROPPED_REASONS`, blessed by
+  // the engine's own facts test). The composed `#+begin_… blocks` reason is
+  // mapped by prefix in `droppedLabel` and is not in either list.
+  const reasons = new Set([...facts().format_dropped, ...facts().docx_dropped]);
   ok(`the engine's dropped tokens were found (${reasons.size})`, reasons.size >= 8);
   const untranslated = [...reasons].filter((r) => !labels.has(r));
   ok(`every dropped reason has a translated label (${untranslated.length} missing: ${untranslated.join(", ")})`, untranslated.length === 0);

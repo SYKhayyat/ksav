@@ -109,6 +109,15 @@ const INVENTORY = {
   "src/ksav-lang.ts:wordsOf": "guarded; wordsOf never rejects — a refused ask answers empty",
   "src/notedelete.ts:wordsOf": "guarded; wordsOf never rejects — a refused ask answers empty",
   "src/narrowing.ts:wordsOf": "guarded; wordsOf never rejects — a refused ask answers empty",
+  // The pane redraws went async when the words came from the engine's `words`
+  // service (#373): every await inside them is `wordsOf`, which answers empty
+  // rather than rejecting, and the rest is DOM they build themselves.
+  "src/layout.ts:renderFindPane": "guarded; the words ask answers empty rather than rejecting",
+  "src/main.ts:renderFindPane": "guarded; the words ask answers empty rather than rejecting",
+  "src/main.ts:renderMarksPane": "guarded; the words ask answers empty rather than rejecting",
+  "src/main.ts:renderNotesPane": "guarded; the words ask answers empty rather than rejecting",
+  "src/main.ts:renderReviewPanel": "guarded; the words ask answers empty rather than rejecting",
+  "src/reviewpanel.ts:renderReviewPanel": "guarded; the words ask answers empty rather than rejecting",
   "src/actionsurface.ts:openSpellMenu": "guarded; the menu's own failure path",
   // The extension list moved here in the `main.ts` split; the same call, the
   // same guard, at its new address.

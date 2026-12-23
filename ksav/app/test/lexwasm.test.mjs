@@ -8,8 +8,8 @@
 //     no failures;
 //   - the facts a scan carries equal the engine's own scan oracle on all 4,503
 //     documents (small eager assembly and the lazy large-document facts alike);
-//   - the callers (`plainText`, `deferred.scan`) answer the same words/markers
-//     through it.
+//   - the synchronous caller (`deferred.scan`) answers the same markers through
+//     it (`plainText` moved to the engine's `words` service, #373).
 
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
@@ -18,7 +18,6 @@ import { dirOf, APP } from "../tools/paths.mjs";
 import { check, ok } from "./harness.mjs";
 import * as spans from "../.tmp-test/spans.mjs";
 import * as lex from "../.tmp-test/lexwasm.mjs";
-import { plainText } from "../.tmp-test/plaintext.mjs";
 import { scan as deferredScan } from "../.tmp-test/deferred.mjs";
 import { sefer } from "../tools/seferfixture.mjs";
 import { serviceOf } from "../tools/scanwire.mjs";
@@ -43,7 +42,7 @@ export async function run() {
   // 2. A caller scans through the shipped module synchronously, with no
   // failure recorded.
   const doc = sefer(12);
-  const expectedPlain = plainText(doc);
+  const expectedDeferred = deferredScan(doc);
   ok("the scan installed the module", lex.lexWasmReady());
   ok("the scan went through the wasm lexer", lex.lexWasmCalls() > 0);
   check("the module recorded no failure", lex.lexWasmFailures(), 0);
@@ -83,19 +82,16 @@ export async function run() {
     `${checked} documents`,
   );
 
-  // 4. The callers answer identically through the module, with calls counted:
-  // `plainText` and `deferred.scan` both read the one scan seam.
+  // 4. The synchronous caller answers identically through the module, with
+  // calls counted: `deferred.scan` reads the one scan seam (`plainText` is the
+  // engine's `words` service now, #373).
   spans.clearScanCache();
   lex.resetLexWasmCounters();
-  const afterPlain = plainText(doc);
-  check("plainText answers the same words", afterPlain, expectedPlain);
-  ok("plainText went through the wasm lexer", lex.lexWasmCalls() > 0);
-  const callsAfterPlain = lex.lexWasmCalls();
-  ok("plainText made exactly one wasm scan", callsAfterPlain === 1, String(callsAfterPlain));
-  spans.clearScanCache();
-  lex.resetLexWasmCounters();
-  deferredScan(doc);
+  const afterDeferred = deferredScan(doc);
+  check("deferred.scan answers the same markers", afterDeferred, expectedDeferred);
   ok("deferred.scan went through the wasm lexer", lex.lexWasmCalls() > 0);
+  const callsAfterDeferred = lex.lexWasmCalls();
+  ok("deferred.scan made exactly one wasm scan", callsAfterDeferred === 1, String(callsAfterDeferred));
   check("no wasm call failed", lex.lexWasmFailures(), 0);
 
   // 5. Installing the artifact by hand is still accepted (the same bytes the

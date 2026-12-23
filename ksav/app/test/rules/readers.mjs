@@ -119,11 +119,12 @@ const MODEL_OF_VIEW = 15; // 2026-12-15. The target is 0: lower it in the commit
 // was the one reader of that group.
 // 43 since 2026-12-22: +1 for scanmirror.ts, the transport half of the engine's
 // stateful scan (#238).
-// 41 since `plaintext.ts` and `panelrows.ts` stopped reading the document (#373):
-// the words of a range are the engine's `words` service now, and `panelrows.ts`
-// asks it rather than stripping markup itself.
-// 40 since `linked.ts` moved to the engine's `linked` service (#64, #68).
-const READERS = 40; // A new reader is red until it is classified; a retired one lowers this.
+// 42 → 43: `scanmirror.ts`, the transport half of the engine's stateful scan (#238).
+// 43 → 41 since `plaintext.ts` and `panelrows.ts` stopped reading the document
+// (#373): the words of a range are the engine's `words` service now, and
+// `panelrows.ts` asks it rather than stripping markup itself. `linked.ts` was
+// not in this population, so deleting it (#64, #68) leaves the number at 41.
+const READERS = 41; // A new reader is red until it is classified; a retired one lowers this.
 
 record(
   `at most ${MODEL_OF_VIEW} modules of the view hold part of the model`,

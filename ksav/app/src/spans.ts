@@ -924,9 +924,9 @@ export interface ScanChange {
   insert: string;
 }
 
-const PROSE_INSERT = /^[\p{L}\p{M}\p{N}\s.,;:!?'‘’“”„–—ֽ׳״%-]*$/u;
+const PROSE_INSERT = /^[\p{L}\p{M}\p{N}\s.,;:!?'‘’“”„–—׳״%-]*$/u;
 const WORD_CHAR = /[\p{L}\p{M}\p{N}_-]/u;
-const MARKUP_CHAR = /[#`\\\/"'()\[\]{}:*_@<>=~$|]/;
+const MARKUP_CHAR = /[#`\\/"'()[\]{}:*_@<>=~$|]/;
 
 /** Whether a fact of `wire`, or a call, touches the stretch an edit changes. */
 function editTouchesMarkup(wire: ScanWire, nodes: readonly Node[], a: number, b: number): boolean {
@@ -1933,7 +1933,7 @@ function scanFromImage(text: string, image: LexImage): Scan {
   const argFacts: ArgFacts | undefined = small
     ? undefined
     : argumentFacts({ comments: strictComments, raws, strings, closes: closeLookup }, length);
-  const nodes: Node[] = new Array(headCount);
+  const nodes: Node[] = new Array<Node>(headCount);
   const byStart = small ? new Map<number, Node>() : null;
   let previousFrom = -1;
   for (let i = 0; i < headCount; i++) {
@@ -2039,7 +2039,7 @@ function framesFromLex(
   blobAt: number,
   blobLength: number,
 ): Frame[] {
-  const names: (string | undefined)[] = new Array(nameCount);
+  const names: (string | undefined)[] = new Array<string | undefined>(nameCount);
   const nameOf = (index: number): string => {
     if (index < 0 || index >= nameCount) throw new Error("lexwasm: name index out of bounds");
     const held = names[index];
@@ -2053,7 +2053,7 @@ function framesFromLex(
     names[index] = value;
     return value;
   };
-  const out: Frame[] = new Array(count);
+  const out: Frame[] = new Array<Frame>(count);
   for (let i = 0; i < count; i++) {
     const at = dataAt + i * 4;
     out[i] = {

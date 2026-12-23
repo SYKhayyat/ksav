@@ -99,6 +99,27 @@ export async function loadMany(names) {
  * test. An hour is far beyond any run of this suite and far below anything
  * that would still be a problem.
  */
+/**
+ * Bundle one synthetic entry into `outdir/<name>.js`.
+ *
+ * For a tool whose page is built from a string rather than an `src/<name>.ts`
+ * module — the browser half of the typing-path measurement writes three. The
+ * `esbuild` import stays in this file and `test/run.mjs`, which is the one
+ * place the runner's sweep allows it.
+ */
+export async function bundleSource(outdir, name, source, options = {}) {
+  await build({
+    stdin: { contents: source, resolveDir: APP, sourcefile: `${name}.ts`, loader: "ts" },
+    outfile: join(outdir, `${name}.js`),
+    bundle: true,
+    format: "esm",
+    platform: "browser",
+    target: "es2022",
+    external: options.external ?? [],
+    logLevel: "silent",
+  });
+}
+
 export function staleLoad(name, mtimeMs, now) {
   return name.startsWith(".tmp-load-") && now - mtimeMs > 60 * 60 * 1000;
 }

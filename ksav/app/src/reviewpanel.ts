@@ -34,7 +34,7 @@ export function markReview(kind: "insert" | "delete") {
   const cmd = kind === "insert" ? "הוספה" : "מחיקה";
   const by = settings.reviewer?.trim();
   if (insertSnippet(by ? `#${cmd}(מאת: ${typstString(by)})[|]` : `#${cmd}[|]`)) scheduleCompile();
-  if (isReviewOpen()) renderReviewPanel();
+  if (isReviewOpen()) void renderReviewPanel();
 }
 
 /**
@@ -54,7 +54,7 @@ export async function addComment() {
   runtime.view.dispatch({ changes: { from: at, to: at, insert: call }, selection: { anchor: at + call.length } });
   runtime.view.focus();
   scheduleCompile();
-  if (isReviewOpen()) renderReviewPanel();
+  if (isReviewOpen()) void renderReviewPanel();
 }
 
 export function isReviewOpen(): boolean {
@@ -72,7 +72,7 @@ function replaceDoc(next: string) {
   if (next === doc) return;
   editDoc(next);
   scheduleCompile();
-  renderReviewPanel();
+  void renderReviewPanel();
 }
 
 function decideMark(mark: review.ReviewMark, decision: review.Decision) {

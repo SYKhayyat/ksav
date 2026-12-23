@@ -262,7 +262,6 @@ console.log();
   const doc = SIZES[SIZES.length - 1][1];
   const pos = doc.indexOf("#הערה[");
   const { notesIn, notesOf, noteAt, noteDepthAt, noteDestination } = await loadMany(["notes"]).then((m) => m.notes);
-  const outlineOf = lang.outlineOf;
 
   // The index is memoised per document version (notes.ts), so a keystroke pays
   // one build and every reader after it pays a hit. Measured separately: the
@@ -305,6 +304,9 @@ console.log();
   // is typing on. Now the scan comes from `scanForBackend` — a worker round trip
   // in the browser build — and the typing path pays only for the rows over it.
   // The row below is that second half, which is the number the fence holds.
+  // The outline half left the view with #442: `renderOutline` now awaits the
+  // engine's `outline` service, so only the note rows are still synchronous
+  // over a scan in hand.
   {
     // A scan belongs to the text it was taken from (`assertScanText`), so the four
     // keystroke variants are built and scanned *before* the timer starts — the
@@ -315,11 +317,10 @@ console.log();
     const scans = variants.map((text) => spans.scan(text));
     const paneWork = ms((i) => {
       notesOf(variants[i % 4], scans[i % 4]);
-      outlineOf(variants[i % 4], scans[i % 4]);
     }, 8);
     console.log(
       "  pane refresh, scan already in hand:   " + paneWork.toFixed(1) + " ms  " +
-        "(index + rows, off the typing path)",
+        "(note rows, off the typing path)",
     );
   }
 

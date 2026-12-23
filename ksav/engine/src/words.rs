@@ -15,7 +15,7 @@ use std::collections::HashMap;
 
 use serde_json::{json, Value};
 
-use crate::scan::{scan_pass, to_byte_offsets, Facts};
+use crate::scan::{scan_bytes, Facts};
 
 /// `words`: `{text, from?, to?}` → `{words}`.
 ///
@@ -54,14 +54,10 @@ pub fn words(text: &str, from: usize, to: usize) -> Result<String, String> {
     let to_b = utf16_to_byte(text, to)
         .ok_or_else(|| format!("offset {to} is not a character boundary"))?;
 
-    let mut strict = scan_pass(text, false);
+    let mut strict = scan_bytes(text, false);
     // As `spans.ts::scanUncached`: the comments a scan carries are the recovery
     // pass's when the strict pass says the document is unbalanced.
-    let mut recovery = strict.needs_recovery.then(|| scan_pass(text, true));
-    to_byte_offsets(text, &mut strict);
-    if let Some(rec) = recovery.as_mut() {
-        to_byte_offsets(text, rec);
-    }
+    let recovery = strict.needs_recovery.then(|| scan_bytes(text, true));
     let comments = match recovery {
         Some(rec) => rec.comments,
         None => std::mem::take(&mut strict.comments),
@@ -340,12 +336,8 @@ mod tests {
     fn long_way(text: &str, from: usize, to: usize) -> String {
         let from_b = utf16_to_byte(text, from).unwrap();
         let to_b = utf16_to_byte(text, to).unwrap();
-        let mut strict = scan_pass(text, false);
-        let mut recovery = strict.needs_recovery.then(|| scan_pass(text, true));
-        to_byte_offsets(text, &mut strict);
-        if let Some(rec) = recovery.as_mut() {
-            to_byte_offsets(text, rec);
-        }
+        let mut strict = scan_bytes(text, false);
+        let recovery = strict.needs_recovery.then(|| scan_bytes(text, true));
         let comments = match recovery {
             Some(rec) => rec.comments,
             None => std::mem::take(&mut strict.comments),
@@ -463,5 +455,24 @@ mod tests {
             bad.len(),
             bad.join("\n")
         );
+    }
+
+    /// `words` takes and answers UTF-16 offsets, and its scan facts are bytes
+    /// (#443). Hebrew+nikud and an emoji before the markup move the two apart.
+    #[test]
+    fn words_range_is_utf16_across_hebrew_nikud_and_an_astral_character() {
+        let text = "😀 שָׁלוֹם #הדגשה[חָשׁוּב] סוֹף";
+        let len = text.encode_utf16().count();
+        assert_eq!(words(text, 0, len).unwrap(), "😀 שָׁלוֹם חָשׁוּב סוֹף");
+        let from = text[..text.find("שָׁלוֹם").unwrap()]
+            .chars()
+            .map(char::len_utf16)
+            .sum::<usize>();
+        let to = text[..text.find("סוֹף").unwrap()]
+            .chars()
+            .map(char::len_utf16)
+            .sum::<usize>()
+            + "סוֹף".chars().map(char::len_utf16).sum::<usize>();
+        assert_eq!(words(text, from, to).unwrap(), "שָׁלוֹם חָשׁוּב סוֹף");
     }
 }

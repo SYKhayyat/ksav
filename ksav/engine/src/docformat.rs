@@ -20,7 +20,7 @@ use serde_json::{json, Value};
 
 use crate::docnodes::{nodes, split_args, Node, Role};
 use crate::noteindex::Rules;
-use crate::scan::{scan_pass, Facts};
+use crate::scan::{scan_bytes, Facts};
 use crate::services::Reply;
 
 // ---------------------------------------------------------------- names
@@ -395,7 +395,7 @@ fn arg_name_of(arg: &str) -> Option<&str> {
 /// A deferred note resolved into the inline one it stands for, so an export is
 /// the whole document rather than a marker with loose prose after it.
 fn resolve_deferred(text: &str) -> String {
-    let facts = scan_pass(text, false);
+    let facts = scan_bytes(text, false);
     let ns = nodes(text, &facts);
     let rules = Rules::app();
     let mut bodies: HashMap<String, &str> = HashMap::new();
@@ -509,7 +509,7 @@ fn expand(body: &str, bodies: &HashMap<String, &str>, rules: &Rules, depth: usiz
     if depth >= 8 {
         return String::new();
     }
-    let facts = scan_pass(body, false);
+    let facts = scan_bytes(body, false);
     let ns = nodes(body, &facts);
     let mut out = String::new();
     let mut cursor = 0usize;
@@ -891,7 +891,7 @@ fn tidy(text: &str) -> String {
 
 fn render(source: &str, dialect: Dialect) -> String {
     let src = resolve_deferred(source);
-    let facts = scan_pass(&src, false);
+    let facts = scan_bytes(&src, false);
     let ns = nodes(&src, &facts);
     let by_start: HashMap<usize, usize> = ns.iter().enumerate().map(|(i, n)| (n.from, i)).collect();
     let rules = Rules::app();
@@ -2144,5 +2144,18 @@ mod tests {
         ));
         assert_eq!(asked["dir"], "ltr", "{body}");
         assert_eq!(answer["dir"], asked["dir"], "{body}");
+    }
+
+    /// The export path reads the scan in bytes while the document carries
+    /// Hebrew+nikud and an astral character (#443): a range read as bytes
+    /// would slice the emoji in half or land on the wrong markup.
+    #[test]
+    fn hebrew_nikud_and_astral_text_renders_its_markup_whole() {
+        let text = "😀 לִפְנֵי #הדגשה[חָשׁוּב] וְ#הערה_בשם(\"א\") אַחַר\n\n#גוף_הערה(\"א\")[הֶעָרָה 😀]";
+        let answer = convert("ksav", "markdown", text);
+        let out = answer["text"].as_str().unwrap();
+        assert!(out.contains("**חָשׁוּב**"), "{out}");
+        assert!(out.contains("הֶעָרָה 😀"), "{out}");
+        assert!(!out.contains("גוף_הערה"), "{out}");
     }
 }

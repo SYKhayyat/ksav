@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 use serde_json::{json, Value};
 
-use crate::scan::{scan_pass, Context, Facts};
+use crate::scan::{scan_bytes, Context, Facts};
 use crate::services::Reply;
 
 // ---------------------------------------------------------------- offsets
@@ -198,7 +198,7 @@ pub(crate) fn is_name_char(c: char) -> bool {
 /// The level a new heading written at `pos` takes: one past the heading whose
 /// section the caret is in, capped at the deepest level the page can show.
 pub(crate) fn level_under(doc: &str, pos: usize) -> u32 {
-    let facts = scan_pass(doc, false);
+    let facts = scan_bytes(doc, false);
     let cs = calls(doc, &facts);
     let hs = headings(doc, &facts, &cs);
     let here = hs.iter().rfind(|h| h.from <= pos);
@@ -512,7 +512,7 @@ pub fn outline_request(input: &str) -> Reply {
         Ok(t) => t,
         Err(r) => return r,
     };
-    let facts = scan_pass(text, false);
+    let facts = scan_bytes(text, false);
     let calls = calls(text, &facts);
     let hs = headings(text, &facts, &calls);
     let by_from: HashMap<usize, &Heading> = hs.iter().map(|h| (h.from, h)).collect();
@@ -631,7 +631,7 @@ pub fn marks_request(input: &str) -> Reply {
         Ok(t) => t,
         Err(r) => return r,
     };
-    let facts = scan_pass(text, false);
+    let facts = scan_bytes(text, false);
     let calls = calls(text, &facts);
     let mut marks = Vec::new();
     for c in &calls {
@@ -855,7 +855,7 @@ struct NumberedRow {
 }
 
 fn sequence_rows(text: &str) -> Vec<NumberedRow> {
-    let facts = scan_pass(text, false);
+    let facts = scan_bytes(text, false);
     let calls = calls(text, &facts);
     let hs = headings(text, &facts, &calls);
     let mut nodes: Vec<&Call> = calls.iter().collect();
@@ -932,7 +932,7 @@ fn continue_series_numbering(text: &str, at: usize, snippet: &str) -> String {
         "סעיף" | "seif" => (&["סימן", "siman"], "א"),
         _ => return snippet.to_string(),
     };
-    let facts = scan_pass(text, false);
+    let facts = scan_bytes(text, false);
     let calls = calls(text, &facts);
     let mut nodes: Vec<&Call> = calls.iter().filter(|c| c.from < at).collect();
     nodes.sort_by_key(|c| c.from);
@@ -960,7 +960,7 @@ fn continue_series_numbering(text: &str, at: usize, snippet: &str) -> String {
     let next = format!("{}{}", hebrew_numeral(value + 1), suffix_of(written));
     // Only the first group, off the lexer — the brackets are the lexer's to
     // find (#304). The title is the writer's and the caret is in it.
-    let sfacts = scan_pass(snippet, false);
+    let sfacts = scan_bytes(snippet, false);
     let Some(group) = sfacts.content_groups.first() else {
         return snippet.to_string();
     };
@@ -1182,7 +1182,7 @@ fn deferred_scan(text: &str, facts: &Facts, calls: &[Call]) -> Deferred {
         if ch != Some(b'(') {
             continue;
         }
-        let inner_facts = scan_pass(inner, false);
+        let inner_facts = scan_bytes(inner, false);
         let mut name_arg: Option<(String, usize)> = None;
         let mut kind: Option<String> = None;
         let mut rest: Vec<String> = Vec::new();
@@ -1321,7 +1321,7 @@ pub fn deferred_request(input: &str) -> Reply {
         Err(r) => return r,
     };
     let op = v.get("op").and_then(Value::as_str).unwrap_or("scan");
-    let facts = scan_pass(text, false);
+    let facts = scan_bytes(text, false);
     let calls = calls(text, &facts);
     let d = deferred_scan(text, &facts, &calls);
     match op {
@@ -1435,7 +1435,7 @@ pub fn tags_request(input: &str) -> Reply {
         Err(r) => return r,
     };
     let op = v.get("op").and_then(Value::as_str).unwrap_or("containing");
-    let facts = scan_pass(text, false);
+    let facts = scan_bytes(text, false);
     let calls = calls(text, &facts);
     let doc_len = text.len();
 
@@ -1529,7 +1529,7 @@ struct Delim {
 }
 
 fn merged_delims(text: &str) -> (Vec<Delim>, Vec<crate::scan::Range>) {
-    let mut strict = scan_pass(text, false);
+    let mut strict = scan_bytes(text, false);
     if !strict.needs_recovery {
         let delims = strict
             .delims
@@ -1544,7 +1544,7 @@ fn merged_delims(text: &str) -> (Vec<Delim>, Vec<crate::scan::Range>) {
             .collect();
         return (delims, strict.comments);
     }
-    let recovery = scan_pass(text, true);
+    let recovery = scan_bytes(text, true);
     let mut merged: Vec<Delim> = Vec::new();
     let openers: Vec<Delim> = strict
         .delims
@@ -1838,7 +1838,7 @@ pub fn brackets_request(input: &str) -> Reply {
             Reply::ok(json!({ "target": target }))
         }
         "analyze" => {
-            let facts = scan_pass(text, false);
+            let facts = scan_bytes(text, false);
             let (delims, comments) = merged_delims(text);
             let mut problems: Vec<Value> = Vec::new();
             if let Some(unterminated) = comments.iter().find(|c| c.unterminated) {
@@ -2440,7 +2440,7 @@ pub fn heading_edit_request(input: &str) -> Reply {
         None => None,
     };
     let op = v.get("op").and_then(Value::as_str).unwrap_or("level-under");
-    let facts = scan_pass(text, false);
+    let facts = scan_bytes(text, false);
     let calls = calls(text, &facts);
     let hs = headings(text, &facts, &calls);
     let edit_json = |pair: Option<(String, usize)>| -> Value {
@@ -2549,8 +2549,11 @@ pub fn heading_edit_request(input: &str) -> Reply {
             let rows: Vec<Value> = hs
                 .iter()
                 .map(|h| {
-                    let (body_from, body_to) =
-                        h.title_groups.first().copied().unwrap_or((h.body_from, h.body_to));
+                    let (body_from, body_to) = h
+                        .title_groups
+                        .first()
+                        .copied()
+                        .unwrap_or((h.body_from, h.body_to));
                     json!({
                         "from": byte_to_utf16(text, h.from),
                         "to": byte_to_utf16(text, h.to),
@@ -2774,7 +2777,7 @@ fn json_span_text(
     caret: Option<usize>,
     pinned: Option<usize>,
 ) -> Value {
-    let facts = scan_pass(text, false);
+    let facts = scan_bytes(text, false);
     let calls = calls(text, &facts);
     let section = scope
         .within
@@ -2860,11 +2863,17 @@ pub fn narrowing_request(input: &str) -> Reply {
                     "span": { "from": 0, "to": 0, "anchor": 0, "title": "", "kind": "note", "gone": true }
                 }));
             };
-            let words = crate::words::words(text, n.body_from, n.body_to)
-                .unwrap_or_default()
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ");
+            // `words` speaks the wire's UTF-16 at its own edge; the note row
+            // is in bytes like the rest of the note index.
+            let words = crate::words::words(
+                text,
+                byte_to_utf16(text, n.body_from),
+                byte_to_utf16(text, n.body_to),
+            )
+            .unwrap_or_default()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
             let count = words.chars().count();
             let title = if count > 32 {
                 let cut: String = words.chars().take(31).collect();
@@ -3154,7 +3163,7 @@ pub fn styles_request(input: &str) -> Reply {
         Err(r) => return r,
     };
     let op = v.get("op").and_then(Value::as_str).unwrap_or("customs");
-    let facts = scan_pass(text, false);
+    let facts = scan_bytes(text, false);
     let calls = calls(text, &facts);
     // Every `#let name(param) = עיצוב(…)` in the document, in order.
     let mut styles: Vec<Value> = Vec::new();
@@ -3389,7 +3398,7 @@ mod tests {
         assert_eq!(answer["sequence"][0]["wanted"], "א׳");
         assert_eq!(answer["sequence"][1]["wanted"], "א׳");
         let with_cfg = |t: &str| {
-            let facts = scan_pass(t, false);
+            let facts = scan_bytes(t, false);
             let cs = calls(t, &facts);
             let hs = headings(t, &facts, &cs);
             restart_level(t, &facts, &cs).map(|_| restarts(t, &facts, &cs, &hs, &SERIES[0]).len())
@@ -3979,5 +3988,72 @@ mod tests {
         let answer: Value =
             serde_json::from_str(&brackets_request(r#"{"text":"x","op":"nope"}"#).json()).unwrap();
         assert_eq!(answer["ok"], false);
+    }
+
+    /// Hebrew+nikud (2 bytes, 1 UTF-16 unit) and an emoji (4 bytes, 2 units)
+    /// make the two coordinate systems disagree; the services slice in bytes
+    /// and answer in UTF-16 (#443).
+    #[test]
+    fn hebrew_nikud_and_astral_offsets_are_utf16_on_the_wire() {
+        let u16_at =
+            |text: &str, byte: usize| -> usize { text[..byte].chars().map(char::len_utf16).sum() };
+        let text = "😀 שָׁלוֹם\n#כותרת1[פֶּרֶק]\n#ציון[טֶקְסְט]\n";
+
+        let outline = value(outline_request(&json!({"text": text}).to_string()));
+        let row = &outline["rows"][0];
+        assert_eq!(
+            row["from"],
+            u16_at(text, text.find("#כותרת1").unwrap()),
+            "{outline}"
+        );
+        assert_eq!(row["title"], "פֶּרֶק");
+
+        let marks = value(marks_request(&json!({"text": text}).to_string()));
+        let mark = &marks["marks"][0];
+        let mark_from = text.find("#ציון").unwrap();
+        let mark_to = text.find("טֶקְסְט").unwrap() + "טֶקְסְט".len() + 1;
+        assert_eq!(mark["from"], u16_at(text, mark_from), "{marks}");
+        assert_eq!(mark["to"], u16_at(text, mark_to), "{marks}");
+        assert_eq!(mark["text"], "טֶקְסְט");
+
+        let deferred_text = "😀 לִפְנֵי #הערה_בשם(\"א\") וְאַחַר #גוף_הערה(\"א\")[תּוֹכֵן]";
+        let deferred = value(deferred_request(
+            &json!({"text": deferred_text, "op": "scan"}).to_string(),
+        ));
+        assert_eq!(
+            deferred["refs"][0]["from"],
+            u16_at(deferred_text, deferred_text.find("#הערה_בשם").unwrap()),
+            "{deferred}"
+        );
+        assert_eq!(
+            deferred["defs"][0]["bodyFrom"],
+            u16_at(deferred_text, deferred_text.find("תּוֹכֵן").unwrap()),
+            "{deferred}"
+        );
+    }
+
+    /// `narrowing`'s `note` op asks `words` for the note body's title; the
+    /// note row is in bytes and `words` speaks UTF-16 at its edge (#443).
+    #[test]
+    fn narrowing_a_pinned_note_reads_its_words_at_utf16_offsets() {
+        let u16_at =
+            |text: &str, byte: usize| -> usize { text[..byte].chars().map(char::len_utf16).sum() };
+        let text = "😀 שָׁלוֹם #הערה(מזהה: \"n1\")[תּוֹכֵן 😀] סוֹף";
+        let answer = value(narrowing_request(
+            &json!({"text": text, "op": "note", "id": "n1"}).to_string(),
+        ));
+        let span = &answer["span"];
+        assert_eq!(
+            span["from"],
+            u16_at(text, text.find("תּוֹכֵן").unwrap()),
+            "{answer}"
+        );
+        assert_eq!(
+            span["to"],
+            u16_at(text, text.find("] סוֹף").unwrap()),
+            "{answer}"
+        );
+        assert_eq!(span["anchor"], span["from"]);
+        assert_eq!(span["title"], "תּוֹכֵן 😀");
     }
 }

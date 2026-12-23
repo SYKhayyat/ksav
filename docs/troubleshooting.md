@@ -58,7 +58,18 @@ ksav:// was registered to …\release\app.exe, which is gone — taking it back
 ```
 
 A shortcut is the one case Ksav cannot repair, because it is the thing that was
-supposed to start Ksav (#195).
+supposed to start Ksav (#195) — and while it points at nothing, the program it
+names never starts to say anything. The next time Ksav starts by any other route
+it reads its own launcher (a Start-menu or desktop `.lnk` on Windows, a
+`.desktop` entry on Linux) and logs a line of the same family when the target is
+gone:
+
+```
+the Ksav shortcut … points at …, which is gone — clicking it will not open Ksav. Install the current release again to rewrite the shortcut.
+```
+
+That line names the shortcut and the path it points at — the same pair to
+compare with **Target** in the shortcut's Properties.
 
 ### The window opens and stays blank for a long time
 

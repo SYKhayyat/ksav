@@ -129,7 +129,7 @@ const ROWS = [
   { line: 25, starts: "The notion of document name and file name", carrier: 128, note: "the same duplication seen from the writer's side" },
   { line: 26, starts: "Many things (like new doc, save as)", carrier: 128, note: "duplicated menu items, and both Save As paths crash" },
   { line: 27, starts: "It is not easy to tell what the different icons do", carrier: 128, note: "icon-only rows in the document menu" },
-  { line: 28, starts: "Now, ksav will not open", closed: 195, carrier: "nothing", note: "the application would not start at all" },
+  { line: 28, starts: "Now, ksav will not open", closed: 195, carrier: "nothing", note: "the installed shortcut outlived the binary it named (#195 closed with docs/troubleshooting.md); the shell now reports a stale .desktop/.lnk at startup (src-tauri/src/shortcut.rs) and ksav/app/test/rules/shortcut.mjs watches the tree half; installing and clicking the shortcut stays manual" },
   { line: 30, starts: "An english ksav doc open RTL", closed: 135, carrier: "nothing", note: "an English document opens right to left" },
   { line: 31, starts: "The right align button is the one on the left", closed: 136, carrier: "nothing", note: "the alignment control is mirrored, and the setting to force LTR did not take" },
   { line: 32, starts: "Scrolling in the source makes jerky scrolling", closed: 137, carrier: "nothing", note: "the preview follows the source badly, and never reaches its top" },

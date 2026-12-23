@@ -547,6 +547,25 @@ export const CHECKS = [
     command: ["node", "test/rules/uat.mjs"],
     why: "34 complaints from real use, none of them executable until now.",
   },
+  // UAT 28 (#481): the installed shortcut is the one launch path this tree
+  // cannot click. What the tree can answer — the manual remedy in the
+  // troubleshooting page, the shell reading its own `.desktop`/`.lnk` at
+  // startup and reporting a deleted target, the stale `ksav://` repair, the
+  // installer and uninstaller wiring, and the startup guards a `.desktop`
+  // launch relies on — is watched here; the install-and-click half stays
+  // manual and is named in the report.
+  {
+    id: "editor-shortcut",
+    group: "editor",
+    tree: "editor",
+    name: "the installed shortcut's tree half is watched: remedy, stale launcher, stale scheme, installer",
+    cwd: "app",
+    command: ["node", "test/rules/shortcut.mjs"],
+    why:
+      "UAT 28 (clicking the shortcut opened nothing) had no watcher, so the half that can " +
+      "be read from the tree — remedy, the shell's launcher check, stale ksav:// repair, " +
+      "installer and startup guards — was watched by nothing.",
+  },
   // The same complaints, asked again of the code: a closed issue is a claim,
   // and UAT 20's (#129) held only for the spelling its fence used (#388).
   {

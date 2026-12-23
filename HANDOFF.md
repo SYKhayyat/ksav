@@ -717,7 +717,7 @@ whatever else is open.
 ## 3 · Running it
 
 ```sh
-cd ksav && node tools/gate.mjs            # the whole gate, 73 checks
+cd ksav && node tools/gate.mjs            # the whole gate, 74 checks
 cd ksav && node tools/gate.mjs engine     # one tree — includes its formatting
 cd ksav/app && npm test -- panels spans   # the inner loop, by substring
 ```

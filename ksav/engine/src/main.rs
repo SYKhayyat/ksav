@@ -518,7 +518,13 @@ fn report(args: &[String]) -> ExitCode {
     };
     let body = docfile::read(&text).body;
     let flow = model::lower(&body);
-    let line = |at: usize| body[..at.min(body.len())].matches('\n').count() + 1;
+    let line = |at: usize| {
+        body.as_bytes()[..at.min(body.len())]
+            .iter()
+            .filter(|&&b| b == b'\n')
+            .count()
+            + 1
+    };
 
     let names: Vec<_> = portable(&flow).iter().map(|e| e.name()).collect();
     println!(

@@ -32,13 +32,14 @@ fn utf16_to_byte(text: &str, at: usize) -> Option<usize> {
 }
 
 fn byte_to_utf16(text: &str, byte: usize) -> usize {
-    if text.is_ascii() {
-        return byte.min(text.len());
+    let mut at = byte.min(text.len());
+    while at > 0 && !text.is_char_boundary(at) {
+        at -= 1;
     }
-    text[..byte.min(text.len())]
-        .chars()
-        .map(char::len_utf16)
-        .sum()
+    if text.is_ascii() {
+        return at;
+    }
+    text[..at].chars().map(char::len_utf16).sum()
 }
 
 fn request(input: &str) -> Result<Value, Reply> {

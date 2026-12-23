@@ -212,7 +212,7 @@ pub fn body_offset_of(main: &str, body: &str) -> usize {
 /// that character — the only position in the text it can name — and rounding
 /// down to it keeps line, column and the line's text all pointing at the line
 /// the writer can see instead of panicking on the keystroke.
-fn floor_boundary(text: &str, byte: usize) -> usize {
+pub(crate) fn floor_boundary(text: &str, byte: usize) -> usize {
     let mut at = byte.min(text.len());
     while at > 0 && !text.is_char_boundary(at) {
         at -= 1;

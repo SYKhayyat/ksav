@@ -201,6 +201,9 @@ pub fn from_cursor(body: &str, cfg: &DocConfig, assets: &Assets, at: BodySpot) -
 /// a line the writer has.
 fn spot(main: &typst::syntax::Source, cursor: usize, offset: usize) -> Option<BodySpot> {
     let text = main.text();
+    // A Typst span can be one byte into a character (the same raw-block drift
+    // `diagnostics::floor_boundary` names). The floor is the character it means.
+    let cursor = crate::diagnostics::floor_boundary(text, cursor);
     if cursor < offset || cursor > text.len() {
         return None;
     }

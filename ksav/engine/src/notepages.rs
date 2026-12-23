@@ -287,8 +287,20 @@ fn nearest_prose_page(
             if prev_page == next_page {
                 return Some(prev_page);
             }
-            let before = &body[p.1.min(body.len())..row.from.min(body.len())];
-            let after = &body[row.to.min(body.len())..n.0.min(body.len())];
+            let before_from = crate::diagnostics::floor_boundary(body, p.1);
+            let before_to = crate::diagnostics::floor_boundary(body, row.from);
+            let after_from = crate::diagnostics::floor_boundary(body, row.to);
+            let after_to = crate::diagnostics::floor_boundary(body, n.0);
+            let before = if before_from <= before_to {
+                &body[before_from..before_to]
+            } else {
+                ""
+            };
+            let after = if after_from <= after_to {
+                &body[after_from..after_to]
+            } else {
+                ""
+            };
             if blank_line(before) {
                 return Some(next_page);
             }
@@ -324,7 +336,8 @@ fn blank_line(s: &str) -> bool {
 
 /// 1-based line and character column of a byte in the body.
 fn line_column(body: &str, at: usize) -> (usize, usize) {
-    let upto = &body[..at.min(body.len())];
+    let at = crate::diagnostics::floor_boundary(body, at);
+    let upto = &body[..at];
     let line = upto.matches('\n').count() + 1;
     let start = upto.rfind('\n').map_or(0, |i| i + 1);
     let column = upto[start..].chars().count() + 1;

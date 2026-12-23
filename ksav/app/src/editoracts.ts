@@ -51,10 +51,19 @@ function selectionText(): { doc: string; from: number; to: number } {
  * on the console: there is nothing a writer could do about a dropped request
  * that the other surfaces do not already report.
  */
-function asks<T>(promise: Promise<T>, then: (answer: T) => void): void {
-  const handled = promise.then(then, (e: unknown) => {
-    console.warn("ksav: an editing command did not answer", e);
-  });
+function asks<T>(doc: string, promise: Promise<T>, then: (answer: T) => void): void {
+  const handled = promise.then(
+    (answer) => {
+      // The answer is about the text it was asked over. Dispatching its offsets
+      // or its whole-text rewrite onto a document the writer has since typed in
+      // would lose those edits or land them in the wrong place.
+      if (!runtime.view || docTextOf(runtime.view.state.doc) !== doc) return;
+      then(answer);
+    },
+    (e: unknown) => {
+      console.warn("ksav: an editing command did not answer", e);
+    },
+  );
   void handled;
 }
 
@@ -84,7 +93,7 @@ export function applyHiding(edit: HidingEdit): void {
 export function insertFold(): boolean {
   if (!runtime.view) return false;
   const { doc, from, to } = selectionText();
-  asks(commandEdit(doc, "fold", { from, to, label: t("foldName") }), (answer) => {
+  asks(doc, commandEdit(doc, "fold", { from, to, label: t("foldName") }), (answer) => {
     const edit = hidingFrom(answer);
     if (edit) applyHiding(edit);
   });
@@ -95,7 +104,7 @@ export function insertFold(): boolean {
 export function hideBlockHere(): boolean {
   if (!runtime.view) return false;
   const { doc, from, to } = selectionText();
-  asks(commandEdit(doc, "hide-block", { from, to, label: t("hiddenName") }), (answer) => {
+  asks(doc, commandEdit(doc, "hide-block", { from, to, label: t("hiddenName") }), (answer) => {
     const edit = hidingFrom(answer);
     if (edit) applyHiding(edit);
   });
@@ -106,7 +115,7 @@ export function hideBlockHere(): boolean {
 export function hideLineHere(): boolean {
   if (!runtime.view) return false;
   const { doc, from, to } = selectionText();
-  asks(commandEdit(doc, "hide-lines", { from, to }), (answer) => {
+  asks(doc, commandEdit(doc, "hide-lines", { from, to }), (answer) => {
     const edit = hidingFrom(answer);
     if (edit) applyHiding(edit);
   });
@@ -140,7 +149,7 @@ export function hiddenBreak(): boolean {
 export function makeListHere(): boolean {
   if (!runtime.view) return false;
   const { doc, from, to } = selectionText();
-  asks(listEdit(doc, "make", { pos: from, to, kind: "auto", lang: docLang() }), (answer) => {
+  asks(doc, listEdit(doc, "make", { pos: from, to, kind: "auto", lang: docLang() }), (answer) => {
     const edit = answer.edit;
     if (edit) {
       editDoc(edit.text, edit.caret);
@@ -149,7 +158,7 @@ export function makeListHere(): boolean {
     }
     // Which refusal it is: already a list, or nothing here to make one of. The
     // engine answers both, in the same breath.
-    asks(listEdit(doc, "at", { pos: from }), (at) => {
+    asks(doc, listEdit(doc, "at", { pos: from }), (at) => {
       setStatus(t(at.list ? "why.alreadyAList" : "why.nothingToList"), "warn");
     });
   });
@@ -166,7 +175,7 @@ export function replaceAll(text: string, caret: number): void {
 export function addContentsHere(): boolean {
   if (!runtime.view) return false;
   const doc = docTextNow();
-  asks(commandEdit(doc, "add-contents", { lang: docLang() }), (answer) => {
+  asks(doc, commandEdit(doc, "add-contents", { lang: docLang() }), (answer) => {
     const edit = answer.edit;
     if (!isTextEdit(edit)) {
       setStatus(t("why.contentsAlready"), "warn");
@@ -182,7 +191,7 @@ export function addContentsHere(): boolean {
 export function foldToLevel(view: EditorView, level: number): void {
   unfoldAll(view);
   const doc = docTextOf(view.state.doc);
-  asks(commandEdit(doc, "fold-sections", { level }), (answer) => {
+  asks(doc, commandEdit(doc, "fold-sections", { level }), (answer) => {
     const effects = [];
     for (const h of answer.headings ?? []) {
       const line = view.state.doc.lineAt(h.from);
@@ -203,7 +212,7 @@ export function foldToLevel(view: EditorView, level: number): void {
 export function foldListsToDepth(view: EditorView, depth: number): void {
   unfoldAll(view);
   const doc = docTextOf(view.state.doc);
-  asks(commandEdit(doc, "fold-lists", { depth }), (answer) => {
+  asks(doc, commandEdit(doc, "fold-lists", { depth }), (answer) => {
     const effects = [];
     const seen = new Set<number>();
     for (const at of answer.lines ?? []) {
@@ -262,13 +271,13 @@ export function entityAct(what: "select" | "unwrap" | "remove"): boolean {
   if (!view) return false;
   const doc = docTextOf(view.state.doc);
   const sel = view.state.selection.main;
-  asks(commandEdit(doc, "entity-at", { from: sel.from, to: sel.to }), (at) => {
+  asks(doc, commandEdit(doc, "entity-at", { from: sel.from, to: sel.to }), (at) => {
     const node = at.node;
     if (!node) {
       setStatus(t("noEntityHere"), "warn");
       return;
     }
-    asks(commandEdit(doc, what, { from: sel.from, to: sel.to }), (answer) => {
+    asks(doc, commandEdit(doc, what, { from: sel.from, to: sel.to }), (answer) => {
       const edit = answer.edit;
       if (what === "select") {
         if (!isTextEdit(edit)) {

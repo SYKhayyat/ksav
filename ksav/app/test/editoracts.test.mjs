@@ -11,7 +11,9 @@
 // invisible afterwards: where the caret lands after a command edits the
 // document, and whether a command that did nothing says so.
 
-import { check, ok, notOk } from "./harness.mjs";
+import { check, ok, notOk, fakeView } from "./harness.mjs";
+import { stubEdits, settledEdits } from "./fakeedits.mjs";
+import * as runtime from "../.tmp-test/runtime.mjs";
 import { readFileSync } from "node:fs";
 import { dirOf } from "../tools/paths.mjs";
 import path from "node:path";
@@ -112,4 +114,22 @@ export async function run() {
   // and `installHooks` cannot be moved next.
   notOk("editoracts takes no wiring seam", /\bwire[A-Z]\w*\(/.test(CODE));
   notOk("editoracts does not import main", /from\s+"\.\/main"/.test(CODE));
+
+  // ---- an answer about a text the writer has typed past is dropped ---------
+  {
+    const v = fakeView("שלום\nעולם", 0);
+    runtime.setView(v);
+    let resolve;
+    const answer = new Promise((r) => (resolve = r));
+    const edits = stubEdits({ commandEdit: () => answer });
+    try {
+      ok("the command claims its key", mod.hideLineHere());
+      v.dispatch({ changes: { from: 0, to: 0, insert: "X" } });
+      resolve({ text: "// שלום", from: 0, to: 5, select: [0, 5] });
+      await settledEdits();
+      check("the stale hiding edit is not dispatched", v.text(), "Xשלום\nעולם");
+    } finally {
+      edits.restore();
+    }
+  }
 }

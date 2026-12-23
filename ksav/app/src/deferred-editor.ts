@@ -81,6 +81,9 @@ export function jumpDeferred(view: EditorView): boolean {
   }
   voidAction("general", async () => {
     const j = await jump(text, pos);
+    // The writer may have typed while the answer was on its way: its offsets
+    // are about the text it was asked about, not the one on screen now.
+    if (docTextOf(view.state.doc) !== text) return;
     if (!j) {
       setStatus(t("deferNothingHere"), "");
       return;

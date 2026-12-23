@@ -142,6 +142,18 @@ export async function run() {
     check("and no marker is invented for it", v.text(), doc);
   }
 
+  {
+    // A jump for a text the writer has typed past must not be applied to the
+    // text that replaced it: the offsets are about the old document.
+    const doc = `פתיחה#הערה_בשם("9") סוף.\n`;
+    const v = fakeView(doc, at(doc, `#הערה_בשם("9"`));
+    ok("the key is handled while the engine answer is out", jumpDeferred(v));
+    v.dispatch({ changes: { from: 0, to: 0, insert: "X" } });
+    await settle();
+    ok("the answer for the old text did not overwrite the new one", v.text().startsWith("X"), v.text());
+    check("and no body was written into the edited document", /#גוף_הערה\("9"\)/.test(v.text()), false);
+  }
+
   // ------------------------------------------------ exile and recall
 
   {

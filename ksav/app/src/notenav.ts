@@ -124,8 +124,10 @@ function caretIn(box: string | null, pos: number): boolean {
 export async function followIntoNote(origin: string | null, v: EditorView): Promise<void> {
   back = null;
   const pos = v.state.selection.main.head;
+  const doc = docTextOf(v.state.doc);
   try {
-    const answer = await noteFlow(docTextOf(v.state.doc), "at", { pos });
+    const answer = await noteFlow(doc, "at", { pos });
+    if (docTextOf(v.state.doc) !== doc) return;
     const note = noteOf(answer.note);
     if (note) enter(origin, note, pos);
   } catch (e) {
@@ -144,15 +146,17 @@ export async function followMarker(v: EditorView, chip: Element): Promise<boolea
   const origin = panes.leaves(panestate.paneTree).find((l) => panestate.paneViewOf(l.id) === v);
   if (!origin || origin.view.scope.part !== "body") return false;
   const pos = v.posAtDOM(chip);
+  const doc = docTextOf(v.state.doc);
   let answer: NoteFlowAnswer;
   try {
-    answer = await noteFlow(docTextOf(v.state.doc), "at", { pos });
+    answer = await noteFlow(doc, "at", { pos });
   } catch (e) {
     // A click that could not be asked about is the ordinary click: the reveal
     // it fell back to is the caller's, and nothing is left dangling.
     console.warn("ksav: note lookup failed", e);
     return false;
   }
+  if (docTextOf(v.state.doc) !== doc) return false;
   const note = noteOf(answer.note);
   // The chip is the marker itself: the note whose marker reaches it, never the
   // outer note whose body merely surrounds it.
@@ -262,9 +266,14 @@ export function deleteIntoNote(
   const fallback = forward ? deleteCharForward : deleteCharBackward;
   const answered = ask(sel).then(
     (answer) => {
+      // The offsets in an answer are about the text it was asked over; a
+      // writer who typed in the meantime has moved every one of them.
+      if (docTextOf(view.state.doc) !== doc) return;
       if (!apply(answer)) fallback(view);
     },
-    () => fallback(view),
+    () => {
+      if (docTextOf(view.state.doc) === doc) fallback(view);
+    },
   );
   void answered;
   return true;

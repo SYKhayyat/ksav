@@ -7,7 +7,7 @@
 // the engine's answer and reports how many it changed, and the async wrappers
 // pass the caret and the document through unchanged.
 
-import { check, ok } from "./harness.mjs";
+import { check } from "./harness.mjs";
 import {
   outOfSequence,
   resequence,

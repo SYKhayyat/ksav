@@ -19,7 +19,7 @@
     "build:lex": "node ../tools/lexwasmbuild.mjs",
     "measure:lex": "node tools/measure-lexwasm.mjs",
     "measure:typing": "node tools/measure-typing-path.mjs",
-    "fixtures": "node tools/emit-services.mjs && node tools/emit-engine.mjs && node tools/emit-note-fixtures.mjs && node tools/emit-structure-fixtures.mjs && node tools/emit-insertion-fixtures.mjs && node tools/emit-note-insertion-fixtures.mjs && node tools/emit-scan-oracle.mjs && node tools/emit-note-oracle.mjs && node tools/emit-docfile-oracle.mjs && node tools/emit-svg-vocabulary.mjs",
+    "fixtures": "node tools/emit-services.mjs && node tools/emit-engine.mjs && node tools/emit-note-fixtures.mjs && node tools/emit-scan-oracle.mjs && node tools/emit-note-oracle.mjs && node tools/emit-docfile-oracle.mjs && node tools/emit-svg-vocabulary.mjs",
     "build:wasm": "npm run build:lex && tsc --noEmit && cross-env VITE_WASM=1 vite build",
     "build:engine": "cargo build --release --manifest-path ../engine/Cargo.toml",
     "preview": "vite preview",

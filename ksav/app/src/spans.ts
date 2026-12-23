@@ -102,9 +102,8 @@
 // # What it does not do
 //
 // It does not reprint anything. Every structural edit in the app is still a
-// textual splice over ranges — `table.ts` is still the one place that
-// pretty-prints, for the reason its own comment gives — so a writer's
-// whitespace, comments and argument order survive an edit exactly as before.
+// textual splice over ranges that the engine's editing services answer — so a
+// writer's whitespace, comments and argument order survive an edit exactly as before.
 // This file only answers *where things are*, which is the half that was
 // duplicated.
 //
@@ -117,7 +116,7 @@
 // `delimits.ts`, which turns the numbers this file records into the
 // `Delimiter[]` the bracket lint reads (see its header for why that is late).
 
-import { COMMAND_EN, bothSpellings, withAliases } from "./engine.gen";
+import { bothSpellings, withAliases } from "./engine.gen";
 import { delimsOf, demandDelims, type RecordedBrackets } from "./delimits";
 import { LEX_HEADER, lexWasmError, readLexWasm, type LexImage } from "./lexwasm";
 
@@ -473,36 +472,6 @@ const COLS_ARG = new RegExp(`(?:^|,)\\s*(?:${PARAM.cols})\\s*:\\s*`, "u");
 const CELL_ARG = new RegExp(`^(?:${alt(Object.keys(CELL_KINDS))})\\s*[([]`, "u");
 const COLS_ARG_HEAD = new RegExp(`^(?:${PARAM.cols})\\s*:`, "u");
 
-/**
- * The command each concept is written as, in each language.
- *
- * The write side of the same table: `lists.ts` and `headings.ts` rebuild calls
- * and must not turn an English document Hebrew on a ribbon click.
- */
-const spelt = (he: string) => ({ he, en: COMMAND_EN[he] ?? he }) as const;
-
-export const SPELLING = {
-  list: {
-    bullets: spelt("רשימה"),
-    numbered: spelt("ממוספרת"),
-    hebrew: spelt("ממוספרת_עברית"),
-  },
-  item: spelt("פריט"),
-  table: spelt("טבלה"),
-  cell: spelt("תא"),
-  headcell: spelt("כותרת_תא"),
-  merge: spelt("מיזוג"),
-  headingGeneric: spelt("כותרת"),
-  // The last three are not commands, so the prelude's `#let` table has nothing
-  // to say about them and they stay written out. `עמודות`/`רמה` are *parameter*
-  // names, translated by the prelude's `_en` wrapper rather than aliased; and
-  // `כותרת`/`h` is a **prefix** — the command is `#כותרת3`, and there is no
-  // `#h` to pair with anything.
-  cols: { he: "עמודות", en: "columns" },
-  headingLevel: { he: "רמה", en: "level" },
-  headingNamed: { he: "כותרת", en: "h" },
-} as const;
-
 /** Every name the table knows, for the fence that checks it against the engine. */
 export const STRUCTURAL_NAMES: string[] = [
   ...Object.keys(NAMED_HEADINGS),
@@ -514,9 +483,6 @@ export const STRUCTURAL_NAMES: string[] = [
   ...TABLE_NAMES,
   ...Object.keys(CELL_KINDS),
 ];
-
-/** Ksav writes levels 1–6 as `#כותרתN`, and anything deeper generically. */
-export const MAX_NAMED_LEVEL = 6;
 
 /**
  * Nine, matching what the page can now show.
@@ -551,7 +517,7 @@ export interface Delimiter {
   /**
    * The command this opener belongs to, `""` for a bare group and for closers.
    *
-   * Carried out of the scan because `brackets.ts` wants it for a lint message —
+   * Carried out of the scan because `bracket-lint.ts` wants it for a lint message —
    * *"#הערה נפתח כאן ואינו נסגר"* reads as an instruction and *"unclosed [ at
    * offset 8412"* does not — and answering it separately is what made
    * `callNameBefore` a fourth context walker that knew nothing about strings,
@@ -2646,7 +2612,7 @@ export function matchGroup(text: string, at: number): number | null {
 /**
  * Every bracket in `text` that is structure rather than prose, in order.
  *
- * The one thing `brackets.ts` needs and cannot get from the node tree: a node
+ * The one thing `bracket-lint.ts` needs and cannot get from the node tree: a node
  * tree is a description of a *balanced* document, and the whole job over there
  * is to describe an unbalanced one. So the balance judgement stays in that file
  * and the question of what counts as a bracket comes from here — which is the
@@ -2816,16 +2782,6 @@ export function stackAt(scan: Scan, pos: number): Node[] {
   return out;
 }
 
-/** The innermost call containing `pos`. */
-export function nodeAt(scan: Scan, pos: number): Node | null {
-  const { levels } = nodeIndex(scan);
-  for (let d = levels.length - 1; d >= 0; d--) {
-    const n = atLevel(levels[d] ?? [], pos);
-    if (n) return n;
-  }
-  return null;
-}
-
 /**
  * Is `pos` inside this call's body — including a body whose `]` has not been
  * typed yet?
@@ -2858,14 +2814,6 @@ export function inBody(scan: Scan, n: Node, pos: number): boolean {
 /** Is `pos` inside a comment? */
 export function inComment(scan: Scan, pos: number): boolean {
   return scan.comments.some((c) => pos >= c.from && pos < c.to);
-}
-
-/**
- * The calls of a role that belong *directly* to this one — its own items or
- * cells, not those of a list nested inside it.
- */
-export function childrenOfRole(node: Node, role: Role): Node[] {
-  return node.children.filter((c) => c.role === role);
 }
 
 /** The whole `[…]` body a position sits in, if any. */

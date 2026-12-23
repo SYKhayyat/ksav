@@ -16,7 +16,6 @@
 
 import { check, ok, notOk, fakeView, installChrome } from "./harness.mjs";
 import { jumpDeferred, deferHere, recallHere, deferAll } from "../.tmp-test/deferred-editor.mjs";
-import { notesIn } from "../.tmp-test/notes.mjs";
 import { scan } from "../.tmp-test/deferred.mjs";
 import * as runtime from "../.tmp-test/runtime.mjs";
 

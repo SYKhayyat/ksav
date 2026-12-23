@@ -32,7 +32,7 @@
 // and the routes it serves moved to `tabstrip.ts` in the wave-2 carve; the
 // fence follows the code, and the prohibition did not loosen with it.)
 
-import { check, ok, notOk } from "./harness.mjs";
+import { check, ok } from "./harness.mjs";
 import { nowhere } from "./source.mjs";
 import * as tabs from "../.tmp-test/tabs.mjs";
 import * as panes from "../.tmp-test/panes.mjs";

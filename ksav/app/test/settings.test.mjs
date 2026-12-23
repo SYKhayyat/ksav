@@ -35,7 +35,6 @@
 
 import { check, ok, notOk, resetStorage } from "./harness.mjs";
 import * as settings from "../.tmp-test/settings.mjs";
-import { wireSettings, settingsWiring } from "../.tmp-test/settingsdrawer.mjs";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { dirOf } from "../tools/paths.mjs";

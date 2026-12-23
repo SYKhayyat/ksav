@@ -52,9 +52,6 @@ import {
 // heard of `ממוספרת_עברית`; pressing `heading.demote` on `#h6` erased the
 // section from the outline because `HEAD_RE` had never heard of `hlevel`.
 
-/** A comment's range, for a consumer that only cares where they are. */
-export type CommentSpan = Group;
-
 // ---- raw-mode syntax highlighting -----------------------------------------
 
 const cmdMark = Decoration.mark({ class: "ksav-cmd" });

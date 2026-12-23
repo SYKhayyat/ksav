@@ -20,8 +20,8 @@
 //     marker with no body, a body no marker points at — and both are silent on
 //     the page. They are not silent here.
 //
-// Pure and dependency-free (text in, findings and edits out), like `brackets.ts`
-// and for the same reason: it can be tested without a browser. The CodeMirror
+// Pure and dependency-free (text in, findings and edits out), for the same
+// reason: it can be tested without a browser. The CodeMirror
 // wiring is in `deferred-editor.ts`.
 
 import { headings, sectionAt, sectionEnd, type HeadingInfo } from "./headings";

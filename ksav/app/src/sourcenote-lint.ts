@@ -58,7 +58,7 @@ export interface RefMark {
  * Every source note that is not in the index, as ranges.
  *
  * Separated from the `linter()` above it so the *answer* can be asserted
- * without an editor — which is the split `insert.ts` makes for the same reason
+ * without an editor — which is the split `insertion.ts` makes for the same reason
  * and for the same class of bug: a model that is right and a dispatch that
  * marks the wrong span is a defect no test of the model can catch. The message
  * is a key rather than a sentence so nothing here holds an opinion about the

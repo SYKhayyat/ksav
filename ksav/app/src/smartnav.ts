@@ -4,7 +4,7 @@
 // Owns: `openSmartNav` — the box, the preview, and `chosenMarkup` (which of the
 // three amounts of a source the writer picked this time).
 // Defers: what the reference means to the engine's `nav` parser, the words to
-// Girsa over the loopback (`quote`), and the insertion itself to `insert.ts`.
+// Girsa over the loopback (`quote`), and the insertion itself to `insertion.ts`.
 // Refuses: building Ksav markup here — the engine renders all three amounts in
 // Rust, so a quote looked up here and a quote handed over by Girsa are the same
 // markup.

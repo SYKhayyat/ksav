@@ -17,7 +17,6 @@ import * as notes from "../.tmp-test/notes.mjs";
 import { minimalChange } from "../.tmp-test/diff.mjs";
 import { stubEdits, settledEdits } from "./fakeedits.mjs";
 import { inline, install } from "./noterows.mjs";
-import { settled, stubWords } from "./fakewords.mjs";
 
 /** The replaced spans of a state's prose drawing, as [from, to]. */
 function hidden(state) {

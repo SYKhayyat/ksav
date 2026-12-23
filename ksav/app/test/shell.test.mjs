@@ -16,7 +16,7 @@
 // the two halves of the swap still have the same shape, which is the one way
 // that arrangement breaks.
 
-import { check, ok, notOk, rejects, installChrome } from "./harness.mjs";
+import { check, ok, notOk, installChrome } from "./harness.mjs";
 import {
   stash,
   recovery,

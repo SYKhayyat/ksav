@@ -197,7 +197,7 @@ export interface Settings {
    * off and left off.
    */
   minimapAt?: { x: number; y: number };
-  /** Spaces of indent per level. `2`, matching `table.ts:258`. */
+  /** Spaces of indent per level. `2`, the engine's own table indent. */
   indentAmount?: number;
   /** Bodies below this many words are left completely alone. */
   indentMinWords?: number;

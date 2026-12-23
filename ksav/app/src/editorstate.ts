@@ -165,7 +165,7 @@ export function buildExtensions(writer: boolean, deps: StateDeps): Extension[] {
     // are settings. Typst's `$…$` pairs with the brackets — typstify's
     // `editor/typst.go` does the same, and `$…$` works in a Ksav body because
     // the body *is* Typst. The gershayim ships **off**, for the reason
-    // `brackets.ts` gives at length: `"` is not a delimiter in a Hebrew
+    // `bracket-lint.ts` gives at length: `"` is not a delimiter in a Hebrew
     // document, because רש״י and שו״ע are everywhere and pairing quotes
     // swallows whole tables. Off is a default, not a refusal — see
     // `pairExtension`.

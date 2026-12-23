@@ -9,7 +9,6 @@
 // action already holds a combination.
 
 import { check, ok, notOk } from "./harness.mjs";
-import { readFileSync } from "node:fs";
 import {
   eventToKey,
   DEFAULT_KEYS,

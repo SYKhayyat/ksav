@@ -3181,7 +3181,12 @@ fn tier_command(tier: usize, lang: &str) -> String {
     let tiers = ["א", "ב", "ג", "ד", "ה", "ו", "ז"];
     let tier = tier.max(1);
     if tier > tiers.len() {
-        return if lang == "en" { "tier" } else { "הערה_בדרגה" }.to_string();
+        return if lang == "en" {
+            "tier"
+        } else {
+            "הערה_בדרגה"
+        }
+        .to_string();
     }
     if tier == 1 {
         if lang == "en" {

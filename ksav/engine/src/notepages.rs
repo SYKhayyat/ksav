@@ -379,7 +379,11 @@ mod tests {
         PAIR_STEPS.with(|c| c.set(0));
         for at in [0usize, 1, 99, 100, 5_050, 819_250] {
             let got = last_call_before(&by_call, at);
-            let want = by_call.iter().rev().find(|&&(from, _)| from < at).map(|&(_, i)| i);
+            let want = by_call
+                .iter()
+                .rev()
+                .find(|&&(from, _)| from < at)
+                .map(|&(_, i)| i);
             assert_eq!(got, want, "at {at}");
         }
         let steps = PAIR_STEPS.with(Cell::get);

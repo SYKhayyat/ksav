@@ -1103,8 +1103,7 @@ fn unit_at(keyed: &[KeyedUnit], from: usize) -> Option<usize> {
             hi = mid;
         }
     }
-    lo.checked_sub(1)
-        .filter(|&i| from < keyed[i].raw.to)
+    lo.checked_sub(1).filter(|&i| from < keyed[i].raw.to)
 }
 
 /// A unit with the key it is ordered by, and where the key came from: `set`,
@@ -3409,7 +3408,10 @@ mod tests {
         // The old walks asked every unit for every note and every anchor for
         // every unit: 180,000 steps. Two bisections per note and unit stay in
         // the low thousands.
-        assert!(steps <= 600 * 12, "{steps} steps for 300 units and 300 notes");
+        assert!(
+            steps <= 600 * 12,
+            "{steps} steps for 300 units and 300 notes"
+        );
     }
 
     #[test]

@@ -114,7 +114,11 @@ fn aliases() -> &'static HashMap<String, String> {
 /// — is this a table, an atom, a definition — is asked once here and never
 /// against a literal in one language at the call site.
 pub(crate) fn canonical_name(name: &str) -> &str {
-    if name.chars().next().is_some_and(|c| !c.is_ascii_alphabetic()) {
+    if name
+        .chars()
+        .next()
+        .is_some_and(|c| !c.is_ascii_alphabetic())
+    {
         return name;
     }
     aliases().get(name).map_or(name, String::as_str)

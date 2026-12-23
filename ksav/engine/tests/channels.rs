@@ -451,12 +451,18 @@ fn a_source_chain_deeper_than_the_old_cap_of_sixteen_still_works() {
         if i == 1 {
             decl.push_str("#ערוץ(\"c1\", מיקום: \"רגל\")\n");
         } else {
-            decl.push_str(&format!("#ערוץ(\"c{i}\", מקור: \"c{}\", מיקום: \"רגל\")\n", i - 1));
+            decl.push_str(&format!(
+                "#ערוץ(\"c{i}\", מקור: \"c{}\", מיקום: \"רגל\")\n",
+                i - 1
+            ));
         }
     }
     let body = format!("{decl}טקסט#הערה(ערוץ: \"c24\")[בעומק] סוף.");
     let s = out(&body);
-    assert!(s.contains("בעומק"), "the deep channel's note never printed: {s}");
+    assert!(
+        s.contains("בעומק"),
+        "the deep channel's note never printed: {s}"
+    );
 }
 
 #[test]

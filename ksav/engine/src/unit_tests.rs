@@ -288,6 +288,59 @@ mod tests {
         ));
     }
 
+    /// A stream note whose name has a channel declaration measures what the
+    /// channel spelling of the same note measures.
+    ///
+    /// `#הערה_זרם("מקורות")` and `#הערת_מקור` are rewritten to
+    /// `#הערה(ערוץ: "מקורות")` when the model writes a body back. If the
+    /// stream scan reads only `#הגדרות_זרמים(גבהים: …)` and not the `#ערוץ` /
+    /// `#אזור` declaration for the name the stream writes into, the two
+    /// spellings reserve two different page feet and `measured_alike` keeps the
+    /// body whole as Raw, so its notes are neither typed nor portable.
+    #[test]
+    fn a_stream_note_reads_the_channel_declaration_of_its_name() {
+        let declared = "#ערוץ(\"מקורות\", מיקום: \"רגל\", גובה: 2cm)\nטקסט#הערת_מקור[גוף]";
+        assert!(near(auto_notes_region_cm(declared), 2.0 + BAND_RULE_CM));
+        // Every spelling of a note into that stream measures the same as the
+        // channel spelling it is rewritten to.
+        for stream in [
+            "טקסט#הערת_מקור[גוף]",
+            "טקסט#הערה_זרם(\"מקורות\")[גוף]",
+            "טקסט#הערה_זרם(זרם: \"מקורות\")[גוף]",
+            "text#sourcenote_stream[body]",
+            "text#stream_note(\"מקורות\")[body]",
+        ] {
+            let source = format!("#ערוץ(\"מקורות\", מיקום: \"רגל\", גובה: 2cm)\n{stream}");
+            let channel =
+                "#ערוץ(\"מקורות\", מיקום: \"רגל\", גובה: 2cm)\nטקסט#הערה(ערוץ: \"מקורות\")[גוף]";
+            assert_eq!(
+                auto_notes_region_cm(&source),
+                auto_notes_region_cm(channel),
+                "{stream} does not measure like its channel spelling"
+            );
+        }
+        // A placement declared for the stream's name decides where the note
+        // goes, exactly as it does for a note written into the channel.
+        for declared in [
+            "#ערוץ(\"מקורות\", מיקום: \"סוף\")\nטקסט#הערת_מקור[גוף]",
+            "#ערוץ(\"מקורות\", מקור: \"הערה\")\nטקסט#הערת_מקור[גוף]",
+            "#אזור(\"מקורות\", מיקום: \"סוף\")\nטקסט#הערת_מקור[גוף]",
+        ] {
+            assert_eq!(
+                auto_notes_region_cm(declared),
+                0.0,
+                "{declared} still reserves a page foot"
+            );
+        }
+        // A region declared under the stream's name is that name's region.
+        assert!(near(
+            auto_notes_region_cm(
+                "#אזור(\"מקורות\", מיקום: \"רגל\", גובה: 2cm)\nטקסט#הערה_זרם(\"מקורות\")[גוף]"
+            ),
+            2.0 + BAND_RULE_CM
+        ));
+    }
+
     #[test]
     fn channels_sharing_a_region_reserve_it_once() {
         // Two channels, one region, one slot. Reserving per channel would take

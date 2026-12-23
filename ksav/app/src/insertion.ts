@@ -250,7 +250,9 @@ export async function insertSnippet(rawSnippet: string): Promise<boolean> {
   // renumber for free. One transaction, so it is one undo.
   if (inSeries(rawSnippet)) {
     const inserted = doc.slice(0, sel.from) + result.text + doc.slice(sel.to);
-    const done = resequenceAt(inserted, sel.from + result.cursor);
+    const done = await resequenceAt(inserted, sel.from + result.cursor);
+    // Typed into while the answer was on its way: the text it renumbered is gone.
+    if (docTextOf(v.state.doc) !== doc) return false;
     if (done.changed) {
       editDoc(done.text, done.caret);
       if (done.changed > 1) setStatus(tf("renumbered", done.changed), "ok");

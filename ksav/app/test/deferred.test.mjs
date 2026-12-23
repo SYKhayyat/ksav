@@ -1,16 +1,10 @@
 import { readFileSync } from "node:fs";
-import * as reveal from "../.tmp-test/reveal.mjs";
-import path from "node:path";
-import { dirOf } from "../tools/paths.mjs";
 import { check, ok, notOk } from "./harness.mjs";
 
-const SRC = path.resolve(dirOf(import.meta.url), "..", "src");
 import {
   scan,
   problems,
   nextName,
-  jump,
-  bodyOf,
   createBody,
   insertDeferred,
   inlineNoteAt,
@@ -19,9 +13,9 @@ import {
   deferAllInlineNotes,
   inlineAllDeferredNotes,
   deferSnippet,
+  deferredNear,
   resolveDeferred,
   sortBodies,
-  printingAnchor,
 } from "../.tmp-test/deferred.mjs";
 import { applyPick, noteAt, notesIn, retargetNote } from "../.tmp-test/notes.mjs";
 import { deferred as deferredRow, install } from "./noterows.mjs";
@@ -190,50 +184,6 @@ export async function run() {
   check("name: skips used", nextName(`#הערה_בשם("1") #גוף_הערה("2")[x]`), "3");
   check("name: fills a gap", nextName(`#הערה_בשם("1") #הערה_בשם("3")`), "2");
   check("name: ignores non-numeric names", nextName(`#הערה_בשם("רש״י")`), "1");
-}
-
-// ---------------------------------------------------------------- jumping
-
-// 15. one key, both directions
-{
-  const t = `ראש#הערה_בשם("א") סוף.\n#גוף_הערה("א")[הביאור]\n`;
-  const onRef = jump(t, t.indexOf(`#הערה_בשם`) + 3);
-  check("jump: marker → body", onRef.kind, "toBody");
-  check("jump: lands in the body", t.slice(onRef.pos, onRef.pos + 5), "הביאו");
-
-  const back = jump(t, t.indexOf(`#גוף_הערה`) + 3);
-  check("jump: body → marker", back.kind, "toMarker");
-  check("jump: lands on the marker", back.pos, t.indexOf(`#הערה_בשם`));
-
-  check("jump: nothing under the caret", jump(t, 0), null);
-}
-
-// 16. the create half — the key does not report an error, it writes the line
-{
-  const t = `ראש#הערה_בשם("א") סוף.`;
-  const j = jump(t, t.indexOf("בשם"));
-  check("jump: body missing", j.kind, "bodyMissing");
-  check("jump: knows the name", j.name, "א");
-}
-{
-  const t = `#גוף_הערה("א")[הביאור]`;
-  const j = jump(t, 3);
-  check("jump: marker missing", j.kind, "markerMissing");
-}
-
-// 17. innermost wins — a marker inside a body jumps to its own body
-{
-  const t = `#גוף_הערה("א")[הפירוש#הערה_בשם("ב")]\n#גוף_הערה("ב")[על הפירוש]`;
-  const j = jump(t, t.indexOf(`#הערה_בשם`) + 3);
-  check("jump: innermost", j.kind, "toBody");
-  check("jump: to the inner body", t.slice(j.pos, j.pos + 4), "על ה");
-}
-
-// 18. reading a body without moving — for the hover preview
-{
-  const t = `#הערה_בשם("א")\n#גוף_הערה("א")[הביאור]`;
-  check("bodyOf", bodyOf(t, "א"), "הביאור");
-  check("bodyOf: missing", bodyOf(t, "ב"), null);
 }
 
 // ---------------------------------------------------------------- creating
@@ -680,74 +630,22 @@ const filed = (text) => scan(text).defs.map((d) => d.name);
 }
 
 
-// ---------------------------------------------------------------- printing anchor
+// ---------------------------------------------------------------- the engine seam
 //
-// The preview half of the marker/body link. `jump` walks the pair inside the
-// source; this is what lets the *page* answer, by handing the compiler a
-// position that actually prints. Clicking a footnote marker is the most obvious
-// thing in a document to click and it used to do nothing, because every
-// character of `#הערה_בשם("א")` is syntax and the reveal came back empty.
-
+// `jump`, `bodyOf` and `printingAnchor` used to parse the scan here; they are
+// the engine's `deferred` ops now (#442), and their geometry cases live in
+// `engine/src/docmodel.rs`'s deferred test. What is asserted here is the one
+// synchronous question the key handler still asks the scan: is there a deferred
+// note under this caret at all?
 {
   const t = 'ראש#הערה_בשם("א") סוף.\n#גוף_הערה("א")[הביאור]\n';
-  const marker = t.indexOf("#הערה_בשם") + 3;
   const bodyFrom = t.indexOf("הביאור");
-  check("a marker answers with its body's prose", printingAnchor(t, marker), bodyFrom);
-  check(
-    "a body's head answers with its own prose",
-    printingAnchor(t, t.indexOf("#גוף_הערה") + 2),
-    bodyFrom,
-  );
-  // Inside the prose the caret needs no help, and the engine's own answer about
-  // real text beats anything invented here.
-  check("inside the prose it says nothing", printingAnchor(t, bodyFrom + 2), null);
-  check("ordinary prose says nothing", printingAnchor(t, 1), null);
-}
-
-{
-  // A marker with no body yet is the state a note is in for the seconds between
-  // writing the marker and writing the prose. Nothing printed, so nothing to
-  // show — and the caller says so rather than pointing at a stranger's note.
-  const t = 'א#הערה_בשם("א") ב#הערה_בשם("ב")\n#גוף_הערה("ב")[שנייה]\n';
-  check("a marker with no body says nothing", printingAnchor(t, t.indexOf('("א")') + 2), null);
-  check(
-    "and its neighbour still answers",
-    printingAnchor(t, t.indexOf('("ב")') + 2),
-    t.indexOf("שנייה"),
-  );
-}
-
-{
-  const t = '#הערה_בשם("א")\n#גוף_הערה("א")[]\n';
-  check("an empty body prints nothing, so it answers nothing", printingAnchor(t, 3), null);
-}
-
-{
-  // Innermost wins, the same rule `jump` follows: a marker written inside
-  // another note's body belongs to its own note, not to the one it sits in.
-  const t = '#גוף_הערה("א")[ביאור#הערה_בשם("ב")]\n#גוף_הערה("ב")[פנימי]\n';
-  const inner = t.indexOf('#הערה_בשם("ב")') + 3;
-  check("a nested marker answers with its own body", printingAnchor(t, inner), t.indexOf("פנימי"));
-}
-
-{
-  // Every rewrite in this module keeps the document's language; this reads
-  // rather than writes, so the only thing to prove is that it reads both.
-  const t = 'a#note_named("1")\n#note_body("1")[see Rashi]\n';
-  check("an English pair answers too", printingAnchor(t, 3), t.indexOf("see Rashi"));
-}
-
-{
-  // The seam, read from source. What broke here was never the arithmetic — the
-  // reveal was correct about every position it was given — it was *which
-  // position it was given*, so the test that matters is that `revealCursor`
-  // still asks.
-  const main = readFileSync(path.join(SRC, "reveal.ts"), "utf8");
-  const at = main.indexOf("async function revealCursor(");
-  ok("revealCursor is a function in reveal.ts", at >= 0 && typeof reveal.revealCursor === "function");
-  const body = main.slice(at, main.indexOf("\n}", at));
-  ok("revealCursor remaps a deferred caret before asking", body.includes("printingAnchor("));
-  ok("…and falls back to the caret itself", /printingAnchor\([\s\S]*?\?\?/.test(body));
+  ok("the marker is somewhere the key looks", deferredNear(t, t.indexOf("#הערה_בשם") + 3));
+  ok("so is the body", deferredNear(t, bodyFrom + 1));
+  ok("ordinary prose is not", !deferredNear(t, 1));
+  const main = readFileSync(new URL("../src/reveal.ts", import.meta.url), "utf8");
+  ok("revealCursor asks the engine's deferred anchor", /backend\.deferred\([\s\S]{0,120}"anchor"/.test(main));
+  ok("…and falls back to the caret itself", /anchor\.anchor \?\? raw/.test(main));
 }
 
 

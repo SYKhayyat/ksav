@@ -19,10 +19,19 @@ import { check, ok, notOk, fakeView, installChrome } from "./harness.mjs";
 import { healAll } from "../.tmp-test/bracket-lint.mjs";
 import { renderAllNotes } from "../.tmp-test/apparatus-lint.mjs";
 import { analyze } from "../.tmp-test/brackets.mjs";
+import * as runtime from "../.tmp-test/runtime.mjs";
 import { unrendered } from "../.tmp-test/apparatus.mjs";
 
 export async function run() {
   const chrome = installChrome();
+  const was = runtime.backend;
+  // The view no longer parses for its diagnostics: the engine's `brackets`
+  // service answers, and this stub answers with the reference still in
+  // `brackets.ts` (#444) so the dispatch half is what these cases exercise.
+  runtime.setBackend({
+    ...(was ?? {}),
+    brackets: async (text, op) => (op === "analyze" ? { ...analyze(text), orphans: [], lists: [] } : {}),
+  });
   try {
     // ------------------------------------------------ healing brackets
 
@@ -30,7 +39,7 @@ export async function run() {
       const doc = "פתיחה#הערה[הגוף לא נסגר\nעוד שורה\n";
       const v = fakeView(doc, 0);
       check("the document is diagnosed as unbalanced", analyze(doc).problems.length, 1);
-      check("the heal reports what it closed", healAll(v), 1);
+      check("the heal reports what it closed", await healAll(v), 1);
       check("and the document is balanced afterwards", analyze(v.text()).problems, []);
       ok("the writer's own text survived it", v.text().includes("הגוף לא נסגר"));
     }
@@ -41,7 +50,7 @@ export async function run() {
       const doc = "א#הערה[אחת\nב#הדגשה[שתיים\nג#נטוי[שלוש\n";
       const v = fakeView(doc, 0);
       check("three problems", analyze(doc).problems.length, 3);
-      check("all three close", healAll(v), 3);
+      check("all three close", await healAll(v), 3);
       check("and nothing is left", analyze(v.text()).problems, []);
     }
 
@@ -59,7 +68,7 @@ export async function run() {
       for (const doc of legal) {
         const v = fakeView(doc, 0);
         check(`nothing to heal in ${JSON.stringify(doc.slice(0, 18))}`, analyze(doc).problems, []);
-        check("and the heal declines", healAll(v), 0);
+        check("and the heal declines", await healAll(v), 0);
         check("leaving the source byte-identical", v.text(), doc);
       }
     }
@@ -84,7 +93,7 @@ export async function run() {
       for (const doc of prose) {
         const v = fakeView(doc, 0);
         check(`a paren in prose is not a delimiter: ${JSON.stringify(doc.trim())}`, analyze(doc).problems, []);
-        check("and the heal declines", healAll(v), 0);
+        check("and the heal declines", await healAll(v), 0);
         check("leaving the sentence alone", v.text(), doc);
       }
     }
@@ -108,7 +117,7 @@ export async function run() {
       const doc = "טקסט רגיל] המשך\n";
       const v = fakeView(doc, 0);
       ok("a stray closer is a problem", analyze(doc).problems.length > 0);
-      ok("it is repaired", healAll(v) > 0);
+      ok("it is repaired", (await healAll(v)) > 0);
       check("and the result is clean", analyze(v.text()).problems, []);
       ok("by removing it rather than adding more", v.text().length < doc.length);
     }
@@ -123,7 +132,7 @@ export async function run() {
       const doc = "/* פתוח ולא נסגר\nהמשך\n";
       const v = fakeView(doc, 0);
       ok("it is diagnosed", analyze(doc).problems.length > 0);
-      ok("and repaired", healAll(v) > 0);
+      ok("and repaired", (await healAll(v)) > 0);
       check("the comment is closed", analyze(v.text()).problems, []);
       check(
         "and the line count is exactly what the writer left",
@@ -249,13 +258,14 @@ export async function run() {
       const doc = "א#מדור_א[פתוח\n";
       const v = fakeView(doc, 0);
       ok("it is both unbalanced and unrendered", analyze(doc).problems.length > 0);
-      healAll(v);
+      await healAll(v);
       renderAllNotes(v);
       check("after both repairs the brackets balance", analyze(v.text()).problems, []);
       check("and the notes render", unrendered(v.text()), []);
       notOk("and the writer's word is still there", !v.text().includes("פתוח"));
     }
   } finally {
+    runtime.setBackend(was);
     chrome.restore();
   }
 }

@@ -187,8 +187,8 @@ record("the engine source was really read", engineSources.length > 20, `${engine
 // modules that no question named raised the honest question count from 18 to
 // 24; the cap moved with the table, not with the debt.
 /** The distance today. It may only fall: lower it in the commit that closes one. */
-const UNOWNED = 11;
-const UNOWNED_MODULES = 7;
+const UNOWNED = 8;
+const UNOWNED_MODULES = 6;
 const clientModules = new Set(modelModules.filter((m) => inQuestions.has(m)));
 
 record(

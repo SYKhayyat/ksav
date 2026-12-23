@@ -74,7 +74,7 @@ const SOURCES = readdirSync(SRC)
   .map((f) => [f, readFileSync(path.join(SRC, f), "utf8")]);
 
 /** The modules that hold the grammar. Anything importing one of them reads it. */
-const GRAMMAR = ["spans", "notes", "numbering", "deferred", "structure", "narrowing"];
+const GRAMMAR = ["spans", "notes", "deferred", "structure", "narrowing"];
 const importsGrammar = (body) =>
   new RegExp(`from "\\./(${GRAMMAR.join("|")})"`, "u").test(body);
 
@@ -98,12 +98,6 @@ const MODEL = [
     service: "notes",
     issue: 443,
     why: "reads a note's own args off the scan for its edits; the index itself is the engine's rows, installed by `indexmirror.ts`",
-  },
-  {
-    file: "numbering",
-    service: "compile",
-    issue: 20,
-    why: "list numbers and declared counters recomputed in TypeScript; the layout numbers them",
   },
   {
     file: "deferred",

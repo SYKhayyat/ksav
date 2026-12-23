@@ -31,8 +31,10 @@ export const CLASSIFIED = {
   // module. `spans.ts` assembles that answer into the view's `Scan` and splices
   // an edit's changed window; it decides no markup of its own (#443).
   spans: { kind: "transport", issue: null, why: "the client half of the engine's lexer: assembles its facts into Scan and splices edits" },
-  numbering: { kind: "model", issue: 442, why: "list numbers and declared counters" },
-  deferred: { kind: "model", issue: 442, why: "which page a deferred note prints on" },
+  // The jump, the anchor and the body preview are the engine's `deferred`
+  // service (#442). What is left here reads the scan for the *edits* —
+  // deferring, inlining and filing bodies — which are #444's rules.
+  deferred: { kind: "model", issue: 444, why: "deferring, inlining and filing a note's body" },
   lists: { kind: "model", issue: 444, why: "what Enter, Tab and Backspace do in a list" },
   insertion: { kind: "transport", issue: null, why: "the client half of the engine's insertedit: the one insertion path and the writer's snippet settings" },
   headings: { kind: "model", issue: 444, why: "promote and demote, and the level under the caret" },
@@ -71,9 +73,9 @@ export const CLASSIFIED = {
   editorstate: { kind: "plumbing", issue: null, why: "the editor's extensions and its key handlers" },
   mode: { kind: "plumbing", issue: null, why: "the nikkud mode a caret is in" },
   lintkit: { kind: "linter", issue: null, why: "a parse finding as a diagnostic" },
-  "bracket-lint": { kind: "linter", issue: 443, why: "unclosed brackets, from the client's own parse" },
+  "bracket-lint": { kind: "linter", issue: null, why: "maps the engine's brackets answer into gutter marks and dispatches its edits" },
   "apparatus-lint": { kind: "linter", issue: 443, why: "apparatus findings, from the client's own parse" },
-  "numbering-lint": { kind: "linter", issue: 443, why: "numbering findings, from the client's own parse" },
+  "numbering-lint": { kind: "linter", issue: null, why: "maps the engine's numbering answer into a warning and dispatches its repair" },
   "sourcenote-lint": { kind: "linter", issue: 443, why: "source notes, from the client's own parse" },
 };
 
@@ -142,14 +144,20 @@ export const QUESTIONS = [
     id: "numbering",
     question: "how a numbered list counts",
     engine: "numbering",
-    view: ["numbering.ts:297 sequence"],
+    // The engine's `numbering` service answers the sequence, the continued
+    // snippet and the resequenced document (#442, `docmodel::numbering_request`).
+    // `numbering.ts` is the client half of that wire.
+    view: [],
     issue: 442,
   },
   {
     id: "deferred",
     question: "which page a deferred note prints on",
     engine: "deferred",
-    view: ["deferred.ts:465 jump"],
+    // The engine answers `jump`, `anchor`, `body` and `scan` (#442,
+    // `docmodel::deferred_request`); the key, the hover and the reveal ask it.
+    // What `deferred.ts` keeps is the scan it reads to *edit* a note, under #444.
+    view: [],
     issue: 442,
   },
   {
@@ -208,7 +216,7 @@ export const QUESTIONS = [
     id: "edit-brackets",
     question: "which bracket closes which, and when a closer is refused",
     engine: "brackets",
-    view: ["brackets.ts:124 enclosingGroups · :186 moveOutTarget · bracket-lint.ts"],
+    view: ["brackets.ts:124 enclosingGroups · :186 moveOutTarget"],
     issue: 444,
   },
   {
@@ -247,7 +255,7 @@ export const QUESTIONS = [
     engine: "noteflow",
     // `noteflow.ts` and `notedelete.ts` are deleted (#444): the rule is the
     // engine's `noteflow`, and `notenav.ts` routes the boxes and the keys.
-    view: [],
+    view: ["deferred.ts (defer and inline, which rewrite a marker and its body)"],
     issue: 444,
   },
   {
@@ -283,7 +291,11 @@ export const QUESTIONS = [
     id: "diagnostics",
     question: "what is wrong, where, and in which words",
     engine: "compile",
-    view: ["bracket-lint.ts (a linter over the client's own parse)"],
+    // The pre-compile findings — unbalanced delimiters, orphan structural
+    // children and bracket lists — are the engine's `brackets` answer now;
+    // `bracket-lint.ts` maps that answer into gutter marks and dispatches the
+    // edits it names (#442, #443).
+    view: [],
     issue: 443,
   },
 

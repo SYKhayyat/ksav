@@ -25,10 +25,10 @@ function grouping(): boolean {
 }
 import { EditorView, hoverTooltip } from "@codemirror/view";
 import {
-  bodyOf,
   createBody,
   deferAllInlineNotes,
   deferInlineNote,
+  deferredNear,
   inlineAllDeferredNotes,
   inlineDeferredNote,
   inlineNoteAt,
@@ -38,10 +38,13 @@ import {
   scan,
   sortBodies,
   type Elsewhere,
+  type Ref,
 } from "./deferred";
 import type { Problem } from "./deferred";
+import * as runtime from "./runtime";
 import { setStatus } from "./runtime";
 import { scanLinter } from "./lintkit";
+import { voidAction } from "./asyncaction";
 import { t, tf } from "./i18n";
 
 /** Replace the whole document and put the caret somewhere. */
@@ -68,25 +71,35 @@ function goTo(view: EditorView, pos: number) {
  */
 export function jumpDeferred(view: EditorView): boolean {
   const text = docTextOf(view.state.doc);
-  const j = jump(text, view.state.selection.main.head);
-  if (!j) {
+  const pos = view.state.selection.main.head;
+  // The presence question is the scan's and is synchronous, so a key with no
+  // deferred note under it still declines in the same frame. Where the other
+  // half is, is the engine's `deferred` answer (#442).
+  if (!deferredNear(text, pos)) {
     setStatus(t("deferNothingHere"), "");
     return false;
   }
-  if (j.kind === "toBody" || j.kind === "toMarker") {
-    goTo(view, j.pos);
-    setStatus(tf(j.kind === "toBody" ? "deferWentToBody" : "deferWentToMarker", j.name), "");
-    return true;
-  }
-  if (j.kind === "bodyMissing") {
-    const c = createBody(text, j.name, grouping());
-    apply(view, c.text, c.caret);
-    setStatus(tf("deferWroteBody", j.name), "ok");
-    return true;
-  }
-  // A body nothing points at: the marker is what is missing, and only the
-  // writer knows where in the sentence it belongs.
-  setStatus(tf("deferOrphanHere", j.name), "warn");
+  voidAction("general", async () => {
+    const j = await jump(text, pos);
+    if (!j) {
+      setStatus(t("deferNothingHere"), "");
+      return;
+    }
+    if (j.kind === "toBody" || j.kind === "toMarker") {
+      goTo(view, j.pos);
+      setStatus(tf(j.kind === "toBody" ? "deferWentToBody" : "deferWentToMarker", j.name), "");
+      return;
+    }
+    if (j.kind === "bodyMissing") {
+      const c = createBody(text, j.name, grouping());
+      apply(view, c.text, c.caret);
+      setStatus(tf("deferWroteBody", j.name), "ok");
+      return;
+    }
+    // A body nothing points at: the marker is what is missing, and only the
+    // writer knows where in the sentence it belongs.
+    setStatus(tf("deferOrphanHere", j.name), "warn");
+  });
   return true;
 }
 
@@ -277,13 +290,17 @@ function excerpt(s: string): string {
  * that you cannot see it while you read the sentence. This gives it back for
  * the two seconds it takes to check, which is most of what the jump is used for.
  */
-const deferredHover = hoverTooltip((view, pos) => {
+const deferredHover = hoverTooltip(async (view, pos) => {
+  const backend = runtime.backend;
+  if (!backend) return null;
   const text = docTextOf(view.state.doc);
-  const ref = scan(text)
-    .refs.filter((r) => pos >= r.from && pos <= r.to)
+  const scanned = await backend.deferred(text, "scan");
+  const ref = ((scanned.refs ?? []) as Ref[])
+    .filter((r) => pos >= r.from && pos <= r.to)
     .sort((a, b) => b.from - a.from)[0];
   if (!ref) return null;
-  const body = bodyOf(text, ref.name);
+  const answer = await backend.deferred(text, "body", undefined, ref.name);
+  const body = answer.body ?? null;
   return {
     pos: ref.from,
     end: ref.to,
@@ -294,7 +311,7 @@ const deferredHover = hoverTooltip((view, pos) => {
       dom.textContent = body == null ? tf("deferLintDangling", ref.name) : excerpt(body);
       if (body == null) dom.classList.add("missing");
       return { dom };
-    },
+    };
   };
 });
 

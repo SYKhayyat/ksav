@@ -1168,12 +1168,36 @@ export interface ValidityAnswer {
   spec_refusals: { key: string; asked: string; used: string }[];
 }
 
+export interface BracketProblem {
+  kind: "unclosed" | "stray" | "unterminatedComment";
+  pos: number;
+  ch?: string;
+  closer?: string;
+  cmd?: string | null;
+  healAt?: number;
+}
+
+export interface BracketList {
+  from: number;
+  to: number;
+  name: string;
+  text: string;
+}
+
+export interface BracketOrphan {
+  from: number;
+  to: number;
+  name: string;
+}
+
 export interface BracketsAnswer {
   groups?: { opener: number; ch: string; closer: string }[];
   target?: number | null;
-  problems?: unknown[];
+  problems?: BracketProblem[];
   edits?: { from: number; to: number; insert: string }[];
   healed?: string;
+  orphans?: BracketOrphan[];
+  lists?: BracketList[];
 }
 
 /** What `headingedit` can be asked (#444). */
@@ -1534,6 +1558,13 @@ export interface Backend {
   marks(text: string): Promise<MarkSpan[]>;
   /** How the numbered series count (#442). */
   numbering(text: string): Promise<NumberedSpan[]>;
+  /** The snippet with its series member continued from what precedes the caret (#442). */
+  numberingContinue(text: string, pos: number, snippet: string): Promise<string>;
+  /** Every series member renumbered to its place, and the caret moved by what changed (#442). */
+  numberingResequence(
+    text: string,
+    caret?: number,
+  ): Promise<{ text: string; caret?: number | null; changed: number }>;
   /** Where a deferred note's other half is (#442). */
   deferred(
     text: string,

@@ -298,6 +298,7 @@ Most likely one of the two generated files or a counted claim:
 |---|---|
 | `generated files are stale` | run `node tools/emit-engine.mjs` in `ksav/app` — a Rust table changed and the editor's copy of it did not |
 | `ksav/README.md says "more than N tests"` | the suite shrank below the floor the README states; the count is a floor (#427), so adding a test does not need a documentation commit |
+| `and every marked number is what that fact measures` | run `node tools/doc-counts.mjs --write` in `ksav/app` — a marked count in prose is generated from what measures it, not hand-edited |
 | `no living page states a fenced count that nothing checks` | a page states a number that nothing measures; either measure it or stop stating it |
 | `engine formatting` | `cargo fmt --all`, and **after** your last edit — running it before you add the final test is how this reaches CI |
 

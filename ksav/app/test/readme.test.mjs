@@ -92,7 +92,12 @@ check("in both directions", DEFAULT_KEYS["heading.moveDown"], "Alt-Shift-ArrowDo
     `the README claims ${layouts} destinations`,
     README.includes(`${layouts} destinations`),
   );
-  ok("and nine heading levels", /nine levels/.test(README));
+  // The heading-level count comes from the prelude's `_hd_levels`, not from a
+  // literal in this test: `/nine levels/` stayed green with a tenth level in
+  // `ksav.typ`, which is the shape of prose-count fence this change replaces.
+  const levels = word(facts().headingLevels);
+  ok(`the README says ${levels} levels`, README.includes(`${levels} levels`));
+  ok(`and lists ${levels} heading levels`, README.includes(`${levels} heading levels`));
 }
 
 // # Every key-shaped string in every living page

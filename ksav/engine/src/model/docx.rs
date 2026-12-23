@@ -649,7 +649,9 @@ impl Exporter<'_> {
     fn write_flow_inline(&mut self, flow: &Flow, props: &Props) {
         for (i, block) in flow.blocks.iter().enumerate() {
             if i > 0 {
-                self.out.push_str("<w:br/>");
+                // A break is a run-level element: `<w:br/>` beside `<w:p>` is not
+                // WordprocessingML.
+                self.out.push_str("<w:r><w:br/></w:r>");
             }
             match &block.kind {
                 BlockKind::Paragraph(inlines) => self.write_inlines(inlines, props),
@@ -668,7 +670,7 @@ impl Exporter<'_> {
                 BlockKind::Table(t) => {
                     for (r, row) in t.rows.iter().enumerate() {
                         if r > 0 {
-                            self.out.push_str("<w:br/>");
+                            self.out.push_str("<w:r><w:br/></w:r>");
                         }
                         for (c, cell) in row.iter().enumerate() {
                             if c > 0 {
@@ -689,25 +691,33 @@ impl Exporter<'_> {
                     self.write_text(" ", props);
                     self.write_flow_inline(&right, props);
                 }
+                BlockKind::Anchor(a) => {
+                    // A chunk anchor inside an inline flow is still a bookmark.
+                    let id = self.bookmark_id(&a.name);
+                    self.out.push_str(&format!(
+                        "<w:bookmarkStart w:id=\"{id}\" w:name=\"ksav_ref_{id}\"/><w:bookmarkEnd w:id=\"{id}\"/>"
+                    ));
+                }
                 BlockKind::Channel(_)
                 | BlockKind::Region(_)
                 | BlockKind::Define(_)
-                | BlockKind::ShowRegion(_)
-                | BlockKind::Anchor(_) => {}
+                | BlockKind::ShowRegion(_) => {}
             }
         }
     }
 
     fn write_text(&mut self, text: &str, props: &Props) {
-        let mut first_line = true;
-        for line in text.split('\n') {
-            if !first_line {
-                self.out.push_str("<w:br/>");
+        for (line_no, line) in text.split('\n').enumerate() {
+            if line_no > 0 {
+                // Both are run-level elements; Word reads neither beside `<w:p>`.
+                self.out.push_str("<w:r><w:br/></w:r>");
             }
-            first_line = false;
+            // A `\r` left before the `\n` is not a character of the text: XML
+            // line-ending normalisation would turn it into a second break.
+            let line = line.strip_suffix('\r').unwrap_or(line);
             for (i, segment) in line.split('\t').enumerate() {
                 if i > 0 {
-                    self.out.push_str("<w:tab/>");
+                    self.out.push_str("<w:r><w:tab/></w:r>");
                 }
                 if !segment.is_empty() {
                     self.write_run(segment, props);
@@ -754,18 +764,24 @@ impl Exporter<'_> {
         out.push_str(&format!(
             "<w:sz w:val=\"{size}\"/><w:szCs w:val=\"{size}\"/>"
         ));
+        // CT_RPr is a sequence and Word reads it in order: `highlight`, then `u`,
+        // then `shd`. A shaded fill written before the underline is a run Word
+        // reads out of sequence.
+        if let Some(hl) = &props.highlight {
+            if !hl.starts_with("fill:") {
+                out.push_str(&format!("<w:highlight w:val=\"{}\"/>", escape_attr(hl)));
+            }
+        }
+        if props.underline {
+            out.push_str("<w:u w:val=\"single\"/>");
+        }
         if let Some(hl) = &props.highlight {
             if let Some(hex) = hl.strip_prefix("fill:") {
                 out.push_str(&format!(
                     "<w:shd w:val=\"clear\" w:color=\"auto\" w:fill=\"{}\"/>",
                     escape_attr(hex)
                 ));
-            } else {
-                out.push_str(&format!("<w:highlight w:val=\"{}\"/>", escape_attr(hl)));
             }
-        }
-        if props.underline {
-            out.push_str("<w:u w:val=\"single\"/>");
         }
         if let Some(vert) = props.vert {
             out.push_str(&format!("<w:vertAlign w:val=\"{vert}\"/>"));
@@ -899,9 +915,11 @@ impl Exporter<'_> {
         self.base_bold = cell.header;
         self.write_flow(&cell.body);
         self.base_bold = was_bold;
-        let needs_paragraph = !self.out[before..].ends_with("</w:p>");
-        if needs_paragraph {
-            self.paragraph(&[], None, None, None, ParaExtra::default());
+        // A `w:tc` must hold at least one block, and a table must be followed by
+        // a paragraph. `paragraph` writes nothing for an empty one, so the cell's
+        // closing paragraph is written here.
+        if !self.out[before..].ends_with("</w:p>") {
+            self.out.push_str("<w:p/>");
         }
         self.out.push_str("</w:tc>");
     }
@@ -1247,7 +1265,9 @@ fn has_visible(inlines: &[Inline]) -> bool {
         Inline::Comment(_) => false,
         Inline::Marked(m) => has_visible(&m.body),
         Inline::Note(_) | Inline::Reference(_) | Inline::Image(_) => true,
-        Inline::Anchor(_) => false,
+        // An anchor prints no ink but it does write a bookmark, and a paragraph
+        // holding only one must not be dropped with it.
+        Inline::Anchor(_) => true,
         Inline::Foreign(f) => !f.source.is_empty(),
         Inline::Call(c) => match &c.command {
             Command::Vocab(n) if super::heading::is_settings(n) => false,
@@ -2449,5 +2469,100 @@ mod tests {
             .warnings
             .iter()
             .any(|w| w.feature == "image" && w.detail.contains("missing.png")));
+    }
+
+    /// The `<w:r>…</w:r>` element that holds `needle`.
+    fn run_with<'a>(document: &'a str, needle: &str) -> &'a str {
+        let at = document
+            .find(needle)
+            .unwrap_or_else(|| panic!("no run holds {needle}"));
+        let start = document[..at]
+            .rfind("<w:r>")
+            .expect("a run before the text");
+        let end = document[at..]
+            .find("</w:r>")
+            .map(|i| at + i + "</w:r>".len())
+            .expect("the run closes");
+        &document[start..end]
+    }
+
+    /// What Word refuses to read: a break or a tab written beside `<w:p>`
+    /// instead of inside a run, a run property out of the CT_RPr order, a cell
+    /// with no block in it, and a paragraph holding only an anchor.
+    #[test]
+    fn a_break_a_tab_an_empty_cell_and_a_run_property_are_wordprocessingml() {
+        let body = "\
+#טבלה(עמודות: 2, כותרת_תא[א], כותרת_תא[], תא[ג], כותרת_תא[ד])
+
+#קו_תחתון[#סימון(צבע: red)[מסומן]]
+
+#לטך(\"ראשונה\nשנייה\tשלישית\")
+
+#סמן(\"לבד\")
+";
+        let cfg = rtl_setup();
+        let (_exported, files) = package(body, &cfg, &Assets::default());
+        let document = text_of(&files, "word/document.xml");
+
+        // Every break and tab is inside a run: no `<w:br/>` or `<w:tab/>` stands
+        // on its own beside a paragraph.
+        let breaks = document.matches("<w:br/>").count();
+        let taps = document.matches("<w:tab/>").count();
+        assert!(breaks >= 1, "the foreign source keeps its line break");
+        assert!(taps >= 1, "the foreign source keeps its tab");
+        assert_eq!(
+            breaks,
+            document.matches("<w:r><w:br/></w:r>").count(),
+            "a break stands beside a paragraph, not inside a run"
+        );
+        assert_eq!(
+            taps,
+            document.matches("<w:r><w:tab/></w:r>").count(),
+            "a tab stands beside a paragraph, not inside a run"
+        );
+
+        // Every cell holds at least one paragraph, the empty one included.
+        let cells: Vec<&str> = document.split("<w:tc>").skip(1).collect();
+        assert_eq!(cells.len(), 4, "four cells in the table");
+        for cell in &cells {
+            let content = cell.split("</w:tc>").next().unwrap_or("");
+            assert!(
+                content.contains("<w:p>") || content.contains("<w:p/>"),
+                "a table cell holds no paragraph: {content}"
+            );
+        }
+
+        // CT_RPr order: highlight, u, shd, vertAlign, rtl.
+        let run = run_with(&document, "מסומן");
+        let u = run.find("<w:u ").expect("the underline in the run");
+        let shd = run.find("<w:shd ").expect("the shading in the run");
+        assert!(u < shd, "w:shd is written before w:u: {run}");
+
+        // A paragraph that holds only an anchor still carries its bookmark.
+        assert!(document.contains("<w:bookmarkStart w:id="));
+        assert!(document.contains("w:name=\"ksav_ref_"));
+    }
+
+    /// Niqqud is text, not markup: the pointed letters cross into Word runs
+    /// unchanged and the run is a right-to-left complex-script run.
+    #[test]
+    fn pointed_hebrew_crosses_unchanged_into_a_right_to_left_run() {
+        let body = "בְּרֵאשִׁית בָּרָא אֱלֹהִים\n";
+        let cfg = rtl_setup();
+        let (_exported, files) = package(body, &cfg, &Assets::default());
+        let document = text_of(&files, "word/document.xml");
+        for word in ["בְּרֵאשִׁית", "בָּרָא", "אֱלֹהִים"] {
+            assert!(document.contains(word), "the pointed word {word} was lost");
+        }
+        let run = run_with(&document, "בְּרֵאשִׁית");
+        assert!(
+            run.contains("<w:rtl/>"),
+            "a Hebrew run carries w:rtl: {run}"
+        );
+        assert!(
+            run.contains("w:hint=\"cs\""),
+            "a Hebrew run hints cs: {run}"
+        );
+        assert!(document.contains("<w:bidi/>"), "the paragraph is bidi");
     }
 }

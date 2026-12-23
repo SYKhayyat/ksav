@@ -669,30 +669,78 @@ try {
   }
 
   // ---- the derived window of a document with notes on notes: a box for each depth
+  //
+  // Four levels (#484): one box per level, with no cap — the body, then a box
+  // for the notes on the body and one for each level below it.
   {
-    const doc = "פתיחה #הערה[חיצונית #הערה[פנימית] עוד] סוף.";
-    const win = await openDerived(app, "nestedbox.ksav", doc, "חיצונית");
+    const doc = "פתיחה #הערה[רמה1 #הערה[רמה2 #הערה[רמה3 #הערה[רמה4] עוד3] עוד2] עוד1] סוף.";
+    const win = await openDerived(app, "nestedbox.ksav", doc, "רמה1");
     const { page, errors, close } = win;
     try {
       const panes = await page.evaluate(PANES);
       const body = panes.find((p) => !p.notes);
       const boxes = panes.filter((p) => p.notes);
       const texts = boxes.map((b) => b.inner);
-      record("nested box: the window opens two notes boxes", boxes.length === 2, panes.map((p) => p.id).join(", "));
+      record("nested box: the window opens a notes box for each of the four levels", boxes.length === 4, panes.map((p) => p.id).join(", "));
       record(
-        "nested box: the outer note is whole in the first box, the inner one drawn in it",
-        texts.some((t) => t.includes("חיצונית") && t.includes("פנימית") && t.includes("עוד")),
+        "nested box: the outer note is whole in the first box, the deeper ones drawn in it",
+        texts.some((t) => ["רמה1", "רמה2", "רמה3", "רמה4", "עוד1", "עוד2", "עוד3"].every((w) => t.includes(w))),
         texts.map((t) => t.slice(0, 70)).join(" | "),
       );
       record(
-        "nested box: the inner note has its own box, and no box shows markup",
-        texts.some((t) => t.includes("פנימית") && !t.includes("חיצונית")) && boxes.every((b) => !b.text.includes("#")),
+        "nested box: the level-2 box shows the second level whole and not the first",
+        texts.some((t) => t.includes("רמה2") && t.includes("רמה3") && t.includes("רמה4") && !t.includes("רמה1") && !t.includes("עוד1")),
+        texts.map((t) => t.slice(0, 70)).join(" | "),
+      );
+      record(
+        "nested box: the deeper levels have boxes of their own, and no box shows markup",
+        boxes.every((b) => !b.text.includes("#")),
         texts.map((t) => t.slice(0, 70)).join(" | "),
       );
       record(
         "nested box: the body box holds only markers",
-        !!body && body.fn >= 1 && !body.text.includes("חיצונית") && !body.text.includes("פנימית") && !body.text.includes("עוד"),
+        !!body && body.fn >= 4 && !body.text.includes("רמה1") && !body.text.includes("רמה2") && !body.text.includes("עוד1"),
         body?.text.slice(0, 160),
+      );
+
+      // A caret in a note of one level decides what the box of the level below
+      // shows: level 3 follows the caret in the level-2 box, and level 4 the
+      // caret in the level-3 box.
+      const caretIn = (only, not, phrase) =>
+        page.evaluate(
+          ([only, not, phrase]) => {
+            const boxes = [...document.querySelectorAll("[data-pane]")].filter((p) => {
+              const t = p.querySelector(".cm-content")?.innerText ?? "";
+              return t.includes(only) && !t.includes(not);
+            });
+            const v = boxes[0]?.querySelector(".cm-content")?.cmView?.rootView?.view;
+            const doc = v?.state.doc.toString() ?? "";
+            const at = doc.indexOf(phrase);
+            if (!v || at < 0) return false;
+            v.dispatch({ selection: { anchor: at + 1 }, scrollIntoView: true });
+            v.focus();
+            return true;
+          },
+          [only, not, phrase],
+        );
+      const boxTexts = async () => (await page.evaluate(PANES)).filter((p) => p.notes).map((b) => b.inner);
+
+      record("nested box: the level-2 box takes a caret in its own note", await caretIn("רמה2", "עוד1", "רמה2"));
+      await page.waitForTimeout(400);
+      const afterTwo = await boxTexts();
+      record(
+        "nested box: the level-3 box shows the notes on the level-2 note in view",
+        afterTwo.some((t) => t.includes("רמה3") && t.includes("עוד3") && !t.includes("רמה2") && !t.includes("עוד2")),
+        afterTwo.map((t) => t.slice(0, 70)).join(" | "),
+      );
+
+      record("nested box: the level-3 box takes a caret in its own note", await caretIn("עוד3", "עוד2", "רמה3"));
+      await page.waitForTimeout(400);
+      const afterThree = await boxTexts();
+      record(
+        "nested box: the level-4 box shows the notes on the level-3 note in view",
+        afterThree.some((t) => t.includes("רמה4") && !t.includes("רמה3") && !t.includes("עוד3")),
+        afterThree.map((t) => t.slice(0, 70)).join(" | "),
       );
       record("nested box: nothing threw", errors.length === 0, errors.slice(0, 3).join(" | "));
     } finally {

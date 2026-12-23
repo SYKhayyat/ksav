@@ -83,6 +83,20 @@ export async function run() {
     check("…and beside a list of notes, for notes on notes", views.linkRefusal({ ...list, id: "f" }, list, "aligned", () => null), null);
     check("…but not beside a printed page", views.linkRefusal(list, page, "aligned", () => null)?.key, "view.alignedNeedsText");
     check("an outline of notes does not align yet", views.linkRefusal(foot, body, "aligned", () => null)?.key, "view.notYet");
+
+    // Deeper boxes (#484): a box of notes follows the box of the level above
+    // it, which is a list of notes and not the body, and the chain is allowed
+    // to be as long as the document nests.
+    const lvl3 = { id: "d", view: { scope: { part: "notes", depth: 1, under: "caret" }, mode: "writer" } };
+    const chain = { a: null, b: "a", c: "b", d: "c" };
+    const up = (id) => chain[id] ?? null;
+    check("a box of notes follows a box of notes, not only the body", views.linkRefusal(lvl3, deep, "scroll", up), null);
+    check(
+      "…and a chain of four is still no loop",
+      views.linkRefusal({ id: "e", view: { scope: { part: "notes", depth: 1, under: "caret" }, mode: "writer" } }, lvl3, "scroll", up),
+      null,
+    );
+    check("…while a link back up the chain is refused", views.linkRefusal(body, lvl3, "scroll", up)?.key, "view.linkCycle");
   }
 
   // ------------------------------------------------------------ layers
@@ -159,6 +173,19 @@ export async function run() {
       [e1, f2],
     );
     check("a body scope takes no notes", views.notesInScope(all, { part: "body" }), []);
+  }
+
+  {
+    // A level-3 box (`under: "caret"`, depth 1) shows the notes on the note the
+    // level-2 box's caret is in (#484) — and a level-4 box the notes on that one.
+    const s2 = span(80, 110, 1);
+    const t1 = span(90, 100, 2);
+    const u1 = span(92, 98, 3);
+    const all = [s2, t1, u1];
+    const q = (scope, ctx) => views.notesInScope(all, { part: "notes", ...scope }, ctx);
+    check("the box of level 3 shows the notes on the level-2 note in view", q({ depth: 1, under: "caret" }, { caretNote: s2 }), [t1]);
+    check("…and the box of level 4 the notes on the level-3 note in view", q({ depth: 1, under: "caret" }, { caretNote: t1 }), [u1]);
+    check("…while a depth past the caret's own shows nothing", q({ depth: 2, under: "caret" }, { caretNote: t1 }), []);
   }
 
   // ------------------------------------------------------------ naming and equality

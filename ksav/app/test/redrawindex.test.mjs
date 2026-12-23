@@ -125,7 +125,7 @@ export async function run() {
       check("…and the document's record was not given a saved window by it", record.layout, undefined);
     }
 
-    // ------------------------------------- the derivation is one-shot
+    // -------------------------- the derived window follows the notes' levels
     {
       const doc = "גוף בלי הערות כלל.";
       install("טקסט אחר לגמרי שוב", []);
@@ -139,19 +139,55 @@ export async function run() {
       const before = rebuilt.n;
 
       // The first answer for this document has no notes in it, so the shape
-      // does not change — and the record is dropped anyway.
+      // does not change and nothing is rebuilt — but the window is still the
+      // document's derived one.
       install(doc, []);
       ok("the first answer leaves a matching derived window alone", panestate.paneTree === opened);
       check("…without rebuilding it", rebuilt.n - before, 0);
 
-      // Typing a first note changes the text, and the engine answers again for
-      // the edited text. There is no derived-window record left to re-derive,
-      // so the box does not grow later.
-      const typed = "גוף עם #הערה[ראשונה] וסוף.";
-      runtime.setView(fakeView(typed));
-      install(typed, [inline(typed, "#הערה[", "ראשונה")]);
-      ok("a first note typed after the first answer grows no box", panestate.paneTree === opened);
-      check("…and rebuilds nothing", rebuilt.n - before, 0);
+      // A note typed in the text answers again for the edited text, and the
+      // window follows the note that is there.
+      const one = "גוף עם #הערה[ראשונה] וסוף.";
+      runtime.setView(fakeView(one));
+      install(one, [inline(one, "#הערה[", "ראשונה")]);
+      check("a note added after the first answer grows its box", boxes(panestate.paneTree), [
+        ["writer", { part: "body" }],
+        ["writer", { part: "notes", series: ["הערה"], depth: 1 }],
+      ]);
+      check("…and the window was rebuilt once for it", rebuilt.n - before, 1);
+
+      // A note on that note is a new, deeper level: a box of its own (#484).
+      const two = "גוף עם #הערה[ראשונה #הערה[פנימית]] וסוף.";
+      runtime.setView(fakeView(two));
+      install(two, [
+        inline(two, "#הערה[", "ראשונה #הערה[פנימית]]"),
+        inline(two, "#הערה[", "פנימית", { depth: 1, after: two.indexOf("ראשונה") }),
+      ]);
+      check("a new deeper level gets its box", boxes(panestate.paneTree), [
+        ["writer", { part: "body" }],
+        ["writer", { part: "notes", series: ["הערה"], depth: 1 }],
+        ["writer", { part: "notes", depth: 2 }],
+      ]);
+      check("…which follows the box of the level above it", panes.leaves(panestate.paneTree)[2].link.leader, panes.leaves(panestate.paneTree)[1].id);
+
+      // The last note of that level goes: its box goes with it.
+      runtime.setView(fakeView(one));
+      install(one, [inline(one, "#הערה[", "ראשונה")]);
+      check("the last note of a level going takes its box", boxes(panestate.paneTree), [
+        ["writer", { part: "body" }],
+        ["writer", { part: "notes", series: ["הערה"], depth: 1 }],
+      ]);
+
+      // Once the writer arranges the window themselves, no answer rewrites it.
+      panestate.setPaneTree(arrangedWindow());
+      const arranged = panestate.paneTree;
+      const rebuiltBefore = rebuilt.n;
+      install(two, [
+        inline(two, "#הערה[", "ראשונה #הערה[פנימית]]"),
+        inline(two, "#הערה[", "פנימית", { depth: 1, after: two.indexOf("ראשונה") }),
+      ]);
+      ok("a window the writer arranged after deriving is not rewritten by a further level", panestate.paneTree === arranged);
+      check("…and nothing rebuilt it", rebuilt.n - rebuiltBefore, 0);
     }
 
     // ----------------------------------- a window the writer arranged before the answer

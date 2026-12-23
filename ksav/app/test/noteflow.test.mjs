@@ -30,6 +30,46 @@ export async function run() {
   check("a note in a note opens the box of nested notes", notenav.scopeFor(inner), { part: "notes", depth: 2 });
 
   {
+    // Deeper than a note on a note (#484): a note at any depth opens the box
+    // for its own level, and the derived window has one there for it to use.
+    const deep = "#הערה[א #הערה[ב #הערה[ג #הערה[ד]]]]";
+    install(deep, [
+      inline(deep, "#הערה[", "א #הערה[ב #הערה[ג #הערה[ד]]]"),
+      inline(deep, "#הערה[", "ב #הערה[ג #הערה[ד]]]", { depth: 1 }),
+      inline(deep, "#הערה[", "ג #הערה[ד]", { depth: 2 }),
+      inline(deep, "#הערה[", "ד", { depth: 3 }),
+    ]);
+    const four = [...notesIn(deep)].sort((a, b) => a.depth - b.depth);
+    check("notes at four levels are installed", four.map((n) => n.depth), [0, 1, 2, 3]);
+    check("a note at any depth opens the box of its own level", four.map((n) => notenav.scopeFor(n)), [
+      { part: "notes", series: ["הערה"], depth: 1 },
+      { part: "notes", depth: 2 },
+      { part: "notes", depth: 3 },
+      { part: "notes", depth: 4 },
+    ]);
+
+    const t = layouts.layoutFor(deep);
+    const boxes = panes.leaves(t);
+    check("the derived window has a box for each of the four levels", boxes.length, 5);
+    check("…each deeper box following the box of the level above it", boxes.slice(2).map((l) => l.link.leader), [
+      boxes[1].id,
+      boxes[2].id,
+      boxes[3].id,
+    ]);
+    check("…and the boxes from level 3 down show the notes of the caret's note", boxes.slice(3).map((l) => l.view.scope), [
+      { part: "notes", depth: 1, under: "caret" },
+      { part: "notes", depth: 1, under: "caret" },
+    ]);
+
+    // A note at depth 3 that no box shows opens a box of level 4 beside the one
+    // the caret was in — here the body, the only box there is.
+    const lonely = panes.leaf({ scope: { part: "body" }, mode: "writer" }, null);
+    const { tree, box } = notenav.withBoxFor(lonely, lonely.id, four[3]);
+    const fresh = panes.leaves(tree).at(-1);
+    check("a deep note opens the box of its own level", [fresh.id, fresh.view], [box, { scope: { part: "notes", depth: 4 }, mode: "writer" }]);
+  }
+
+  {
     const solo = panes.leaf({ scope: { part: "body" }, mode: "writer" }, null);
     const { tree, box } = notenav.withBoxFor(solo, solo.id, outer);
     const [body, fresh] = panes.leaves(tree);

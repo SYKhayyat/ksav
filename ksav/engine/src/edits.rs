@@ -2102,8 +2102,8 @@ fn first_words(text: &str, n: usize) -> String {
 }
 
 /// `noteflow`: where a note goes when it is hung, moved or split, and what
-/// deleting one takes with it — `at`, `scope`, `delete`, `delete-into` and
-/// `unwrap-range`.
+/// deleting one takes with it — `at`, `scope`, `delete`, `delete-into`,
+/// `unwrap-range` and `para-in-note`.
 pub fn noteflow_request(input: &str) -> Reply {
     let v = match request(input) {
         Ok(v) => v,
@@ -2198,6 +2198,28 @@ pub fn noteflow_request(input: &str) -> Reply {
             out.push_str(&text[..n.from]);
             out.push_str(&text[n.to..]);
             Reply::ok(json!({ "edit": { "text": out, "caret": u16(text, n.from) } }))
+        }
+        // A second paragraph under one note number: a blank line inside a
+        // note's body, and only inside one — elsewhere it is ordinary prose.
+        "para-in-note" => {
+            let here = notes
+                .iter()
+                .filter(|n| n.has_body && n.body_from <= pos && pos <= n.body_to)
+                .max_by_key(|n| (n.depth, n.from));
+            let made = here.map(|_| {
+                let mut out = String::with_capacity(text.len() + 2);
+                out.push_str(&text[..pos]);
+                out.push_str("\n\n");
+                out.push_str(&text[pos..]);
+                (out, pos + 2)
+            });
+            Reply::ok(json!({
+                "enabled": here.is_some(),
+                "edit": made.map(|(body, caret)| json!({
+                    "text": body,
+                    "caret": u16(&body, caret),
+                })),
+            }))
         }
         "delete-into" => {
             let from = pos;
@@ -3920,4 +3942,21 @@ mod tests {
         ));
         assert_eq!(answer["enabled"], false);
     }
+}
+
+#[test]
+fn noteflow_breaks_a_paragraph_inside_a_note_body() {
+    let text = "לפני #הערה[תוכן] אחרי";
+    let inside = u16p(text, text.find("תוכן").unwrap());
+    let answer = value(noteflow_request(
+        &json!({"text": text, "op": "para-in-note", "pos": inside}).to_string(),
+    ));
+    assert_eq!(answer["enabled"], true);
+    assert_eq!(answer["edit"]["text"], "לפני #הערה[\n\nתוכן] אחרי");
+    // A caret in the prose beside the note is in no note body.
+    let outside = value(noteflow_request(
+        &json!({"text": text, "op": "para-in-note", "pos": 0}).to_string(),
+    ));
+    assert_eq!(outside["enabled"], false);
+    assert!(outside["edit"].is_null());
 }

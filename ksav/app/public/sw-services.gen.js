@@ -43,6 +43,7 @@ export const SERVICE_PATHS = [
   "/commandedit",
   "/noteflow",
   "/insertedit",
+  "/linked",
   "/notes",
   "/commands",
   "/templates",

@@ -166,6 +166,7 @@ the first as the second, every time.
 | `noteflow` | `M-x ksav-noteflow` — which note the caret is in, its depth and series |
 | `insertedit` | `M-x ksav-insert-snippet` — put a command at the caret as the engine plans it |
 | `notes` | `M-x ksav-notes` — every note in the buffer, nested under its parent, each a button to it |
+| `linked` | `ksav-linked` — linked commentary: a base text's reference order, a commentary sorted into it, its note plan, and the base's headings mirrored into it |
 | `commands` | `C-c C-i` |
 | `templates` | `C-c C-n` |
 | `sefarim` | `C-c C-f`, and `completion-at-point` |

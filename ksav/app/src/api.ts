@@ -1260,6 +1260,130 @@ export interface InsertEditAnswer {
     | { kind: "rewrite"; text: string; caret: number };
 }
 
+/** One heading in a base text's reference order (#64). */
+export interface LinkedHeading {
+  level: number;
+  title: string;
+  key: string;
+  from: number;
+  to: number;
+  titleFrom: number;
+  titleTo: number;
+  levelFixed: boolean;
+}
+
+/** One place in a base text a commentary unit can be ordered by (#64). */
+export interface LinkedReference {
+  key: string;
+  title: string;
+  rank: number;
+  /** Source range in the base text; -1 for an explicit order. */
+  from: number;
+  to: number;
+  /** The place it ranks at: its marker's when it stands in a deferred footnote's body. */
+  rankFrom: number;
+  kind: "anchor" | "heading" | "explicit";
+  level: number | null;
+  inNote: number | null;
+  path: LinkedHeading[];
+}
+
+/** A note of the base text, in source order (#64). */
+export interface LinkedNote {
+  index: number;
+  from: number;
+  to: number;
+  command: string;
+  channel: string;
+  depth: number;
+  parent: number | null;
+}
+
+/** A base text's reference order and its notes (#64). */
+export interface LinkedOrder {
+  references: LinkedReference[];
+  notes: LinkedNote[];
+  headings: LinkedHeading[];
+}
+
+/** One commentary unit as a sort reports it (#64). */
+export interface LinkedUnit {
+  index: number;
+  from: number;
+  to: number;
+  key: string | null;
+  source: "set" | "anchor" | "heading" | "none";
+  rank: number | null;
+  inScope: boolean;
+  placed: number;
+  moved: boolean;
+}
+
+/** One note as the combined document places and numbers it (#64). */
+export interface LinkedPlannedNote {
+  side: "base" | "commentary";
+  unit: number | null;
+  from: number;
+  to: number;
+  command: string;
+  series: string;
+  number: number;
+  under: number | null;
+  placement: "foot" | "end" | "unchanged";
+}
+
+/** One heading a transfer placed, with where it landed (#68). */
+export interface LinkedPlacedHeading {
+  from: number;
+  to: number;
+  level: number;
+  title: string;
+  baseFrom: number;
+  baseTo: number;
+  unit: number;
+}
+
+/** What a `linked` request may ask (#64, #68). */
+export interface LinkedRequest {
+  op: "base-order" | "explicit-order" | "sort" | "note-plan" | "transfer-headings";
+  /** The commentary text, for `sort`, `note-plan` and `transfer-headings`. */
+  commentary?: string;
+  /** The base text, or a list of titles for an explicit order. */
+  base?: string | string[];
+  /** The titles an explicit order is made of. */
+  titles?: string[];
+  options?: {
+    scope?: { from?: number; to?: number };
+    level?: number;
+    linkers?: (string | null)[];
+    levels?: number[];
+    shift?: number;
+    interweave?: "reserve" | "append";
+    channel?: string;
+    lang?: "he" | "en";
+  };
+}
+
+/** What `linked` answers; which keys are present depends on the `op` (#64, #68). */
+export interface LinkedAnswer {
+  references?: LinkedReference[];
+  notes?: LinkedNote[];
+  headings?: LinkedHeading[];
+  text?: string;
+  moved?: number;
+  units?: LinkedUnit[];
+  unlinked?: LinkedUnit[];
+  order?: LinkedOrder;
+  interweave?: "reserve" | "append";
+  channel?: string;
+  base?: LinkedPlannedNote[];
+  commentary?: LinkedPlannedNote[];
+  declarations?: string[];
+  inserted?: LinkedPlacedHeading[];
+  skipped?: number;
+  error?: string | null;
+}
+
 export interface Backend {
   /** For the engine badge only; behaviour asks the capability flags below. */
   readonly kind: "server" | "wasm" | "desktop";
@@ -1387,6 +1511,12 @@ export interface Backend {
   noteFlow(text: string, op: string, args?: Record<string, unknown>): Promise<NoteFlowAnswer>;
   /** What a command or snippet becomes at the caret (#444). */
   insertEdit(text: string, op: string, args?: Record<string, unknown>): Promise<InsertEditAnswer>;
+  /**
+   * Linked commentary (#64, #68): the reference order of a base text, a
+   * commentary sorted into it, the note flow when the two are laid side by side,
+   * and the base text's headings mirrored into the sorted units.
+   */
+  linked(req: LinkedRequest): Promise<LinkedAnswer>;
   /** The engine's note index for an open document, kept edit by edit (#238). */
   notes(req: NotesRequest): Promise<NotesAnswer>;
   /** Check text against both lexicons plus the writer's own words. */

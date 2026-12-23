@@ -3274,6 +3274,13 @@
       "reach": "all"
     },
     {
+      "name": "linked",
+      "method": "post",
+      "path": "/linked",
+      "cost": "work",
+      "reach": "all"
+    },
+    {
       "name": "notes",
       "method": "post",
       "path": "/notes",

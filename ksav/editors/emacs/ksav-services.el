@@ -51,6 +51,7 @@
     ("commandedit" "POST" "/commandedit" nil)
     ("noteflow" "POST" "/noteflow" nil)
     ("insertedit" "POST" "/insertedit" nil)
+    ("linked" "POST" "/linked" nil)
     ("notes" "POST" "/notes" nil)
     ("commands" "GET" "/commands" nil)
     ("templates" "GET" "/templates" nil)

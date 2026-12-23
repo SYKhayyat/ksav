@@ -110,6 +110,7 @@ const CALLS = [
   ["commandedit", (b) => b.commandEdit("#הדגשה[א]", "entity-at", { pos: 3 }), { node: null }],
   ["noteflow", (b) => b.noteFlow("#הערה[א]", "at", { pos: 3 }), { note: null }],
   ["insertedit", (b) => b.insertEdit("#הדגשה[|]", "plan", { pos: 0 }), { result: null }],
+  ["linked", (b) => b.linked({ op: "base-order", base: "#כותרת1[א]" }), { references: [], notes: [], headings: [] }],
   ["notes", (b) => b.notes({ doc: "a", text: "#הערה[x]" }), { length: 8, notes: [] }],
   ["docfile", (b) => b.docfile({ op: "read", text: "שלום" }), { wrapped: false, body: "שלום" }],
   // The engine's own envelope, not the shape the client hopes for. A registry is a

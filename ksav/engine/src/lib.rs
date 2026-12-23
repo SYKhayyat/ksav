@@ -193,6 +193,10 @@ pub mod tex;
 pub mod texinstall;
 /// The words a range of a document prints, with the markup taken out (#373).
 pub mod words;
+/// Linked commentary: a peirush ordered by its base text's references, the note
+/// flow when the two are laid side by side, and the base's headings mirrored
+/// into the sorted commentary (#64, #68).
+pub mod linked;
 
 // The HTTP server uses tiny_http (net/threads) and can't target wasm.
 #[cfg(not(target_arch = "wasm32"))]

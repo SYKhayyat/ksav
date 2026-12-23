@@ -41,6 +41,8 @@ import type {
   DocfileAnswer,
   DocfileRequest,
   KeptDictionary,
+  LinkedAnswer,
+  LinkedRequest,
   Linkified,
   Located,
   Mekoros,
@@ -438,6 +440,10 @@ abstract class ServiceClient {
 
   async insertEdit(text: string, op: string, args: Record<string, unknown> = {}): Promise<InsertEditAnswer> {
     return this.ask<InsertEditAnswer>("insertedit", { text, op, ...args });
+  }
+
+  async linked(req: LinkedRequest): Promise<LinkedAnswer> {
+    return this.ask<LinkedAnswer>("linked", req);
   }
 
   async notes(req: NotesRequest): Promise<NotesAnswer> {

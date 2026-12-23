@@ -199,6 +199,10 @@ pub const SERVICES: &[Service] = &[
     svc("commandedit", Post, "/commandedit", Work, All, crate::edits::commandedit_request),
     svc("noteflow", Post, "/noteflow", Work, All, crate::edits::noteflow_request),
     svc("insertedit", Post, "/insertedit", Work, All, crate::edits::insertedit_request),
+    // Linked commentary (#64, #68): the reference order of a base text, the
+    // sort of a commentary into it, the note flow beside it, and the base's
+    // headings mirrored into the sorted units.
+    svc("linked", Post, "/linked", Work, All, crate::linked::linked_request),
     svc("notes", Post, "/notes", Work, All, crate::noteindex::notes_request),
     svc("commands", Get, "/commands", Quick, All, commands),
     svc("templates", Get, "/templates", Quick, All, templates),

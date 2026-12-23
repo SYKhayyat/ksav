@@ -1219,6 +1219,7 @@ registry**, `engine/src/services.rs`, and none of them keeps a list of its own:
 | `commandedit` | `POST /commandedit` | `{text, op, from?, to?}` → the document commands a key may run over a range: fold, hide, contents, entity select/unwrap/remove (#444) |
 | `noteflow` | `POST /noteflow` | `{text, op, pos?, …}` → the note the caret is inside and where it goes, and what deleting one takes with it (#444) |
 | `insertedit` | `POST /insertedit` | `{text, op, …}` → what a command or snippet becomes at the caret: `plan`, `command-of`, `tiered-note`, `doc-lang` (#444) |
+| `linked` | `POST /linked` | linked commentary (#64, #68), one service carrying an `op`: `base-order` (`{base}`) and `explicit-order` (`{titles}`) answer `{references[], notes[], headings[]}`; `sort` (`{commentary, base, options?}`) answers `{text, moved, units[], unlinked[], order}`; `note-plan` (`{base, commentary, options?}`) answers `{interweave, channel, base[], commentary[], declarations[]}`; `transfer-headings` (`{commentary, base, options?}`) answers `{text, inserted[], skipped}`. `base` is the base text or a list of titles; `options` takes `scope`, `level`, `linkers`, `levels`, `shift`, `interweave`, `channel` and `lang`. A reference inside a deferred footnote's body ranks at its `#הערה_בשם` marker. Offsets are UTF-16 throughout |
 | `commands` | `GET /commands` | the command registry (JSON) |
 | `templates` | `GET /templates` | the template registry (JSON, includes each body) |
 | `sefarim` | `GET /sefarim` | the sefer catalogue, for citation autocomplete |

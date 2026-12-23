@@ -153,8 +153,11 @@ const codeLines = (body) =>
  *
  * 84 → 83 (#373): `plaintext.ts`, the words of a range, is deleted; the engine's
  * `words` service answers it and the callers ask that.
+ *
+ * 83 → 82 (#64, #68): `linked.ts` is deleted; the engine's `linked` service
+ * answers it.
  */
-const READERS = 83;
+const READERS = 82;
 
 /** The debt may shrink; a new entry needs an issue and a service that answers it. */
 const DEBT = MODEL.length;

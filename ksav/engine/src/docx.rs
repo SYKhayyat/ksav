@@ -916,7 +916,21 @@ type Notes = HashMap<String, String>;
 /// A paragraph's runs, converted and concatenated, footnote markers included.
 fn paragraph_text(p: &Node, notes: &Notes, styles: &Styles) -> String {
     let mut out = String::new();
-    for child in &p.children {
+    inline_text(p, notes, styles, &mut out);
+    out
+}
+
+/// What counts as text inside a paragraph: its runs, and the inline wrappers
+/// Word puts around them.
+///
+/// `w:hyperlink` was the only wrapper read, so a tracked insertion (`w:ins`),
+/// a smart tag, a content control, a move-to or a bidi override held its runs
+/// where nothing looked — and the words inside them disappeared on import with
+/// nothing in `dropped` to say so. A tracked deletion (`w:del`, `w:moveFrom`)
+/// is deliberately not entered: its text is what the writer removed, and Word
+/// stores it in `w:delText` rather than `w:t` in any case.
+fn inline_text(node: &Node, notes: &Notes, styles: &Styles, out: &mut String) {
+    for child in &node.children {
         let Child::Node(c) = child else { continue };
         if c.tag == "w:r" {
             let reference =
@@ -938,13 +952,22 @@ fn paragraph_text(p: &Node, notes: &Notes, styles: &Styles) -> String {
                 continue;
             }
             out.push_str(&convert_run(c, styles));
-        } else if c.tag == "w:hyperlink" {
-            for r in kids(c, "w:r") {
-                out.push_str(&convert_run(r, styles));
-            }
+            continue;
+        }
+        if matches!(
+            c.tag.as_str(),
+            "w:hyperlink"
+                | "w:ins"
+                | "w:moveTo"
+                | "w:smartTag"
+                | "w:sdt"
+                | "w:sdtContent"
+                | "w:customXml"
+                | "w:bdo"
+        ) {
+            inline_text(c, notes, styles, out);
         }
     }
-    out
 }
 
 /// Footnote (or endnote) bodies by `kind:id`, flattened to a single line of
@@ -1740,6 +1763,20 @@ pub(crate) mod tests {
             .unwrap()
             .body;
         assert!(!out.contains("#הערה"), "{out}");
+    }
+
+    /// Text inside a tracked insertion, a smart tag or a content control is
+    /// still the paragraph's text. Only `w:r` and `w:hyperlink` were read, so a
+    /// `.docx` with tracked changes in it imported missing every accepted word.
+    #[test]
+    fn text_wrapped_in_an_inline_container_still_comes_across() {
+        let p = "<w:p><w:r><w:t>א</w:t></w:r>\
+                 <w:ins w:id=\"1\"><w:r><w:t>ב</w:t></w:r></w:ins>\
+                 <w:smartTag><w:r><w:t>ג</w:t></w:r></w:smartTag>\
+                 <w:del w:id=\"2\"><w:r><w:delText>מחוק</w:delText></w:r></w:del></w:p>";
+        let out = convert(&doc(p)).body;
+        assert!(out.contains("אבג"), "{out}");
+        assert!(!out.contains("מחוק"), "{out}");
     }
 
     #[test]

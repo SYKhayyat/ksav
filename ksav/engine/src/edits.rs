@@ -4090,6 +4090,70 @@ mod tests {
         assert!(outside["edit"].is_null());
     }
 
+    /// Slice `text` by UTF-16 offsets, the units a selection on the wire uses.
+    fn slice16(text: &str, from: usize, to: usize) -> String {
+        text.chars()
+            .scan(0usize, |seen, ch| {
+                let start = *seen;
+                *seen += ch.len_utf16();
+                Some((start, *seen, ch))
+            })
+            .filter(|&(start, end, _)| start >= from && end <= to)
+            .map(|(_, _, ch)| ch)
+            .collect()
+    }
+
+    #[test]
+    fn command_edit_selections_are_utf16_across_hebrew_and_astral_text() {
+        // `hide-block`: `select` names the label in the returned text. These
+        // offsets are UTF-16 on the wire; adding the byte piece lengths to a
+        // byte offset of the old text put them inside an astral character.
+        let text = "😀 עולם";
+        let answer = value(commandedit_request(
+            &json!({
+                "text": text, "op": "hide-block", "from": 0, "to": 0, "label": "שלום"
+            })
+            .to_string(),
+        ));
+        let got = answer["text"].as_str().unwrap();
+        let sel = answer["select"].as_array().unwrap();
+        let (from, to) = (
+            sel[0].as_u64().unwrap() as usize,
+            sel[1].as_u64().unwrap() as usize,
+        );
+        assert_eq!(slice16(got, from, to), "שלום");
+
+        // `fold`: the selection covers the label after the fold opener.
+        let answer = value(commandedit_request(
+            &json!({
+                "text": text,
+                "op": "fold",
+                "from": 0,
+                "to": u16p(text, text.len()),
+                "label": "שלום"
+            })
+            .to_string(),
+        ));
+        let got = answer["text"].as_str().unwrap();
+        let sel = answer["select"].as_array().unwrap();
+        let (from, to) = (
+            sel[0].as_u64().unwrap() as usize,
+            sel[1].as_u64().unwrap() as usize,
+        );
+        assert_eq!(slice16(got, from, to), "שלום");
+
+        // `hide-lines` on a whitespace-only line before an astral character:
+        // the three-byte prefix `"// "` is three UTF-16 units, not three bytes
+        // of the old text (which land inside the emoji).
+        let text = " \n😀 שלום";
+        let answer = value(commandedit_request(
+            &json!({ "text": text, "op": "hide-lines", "from": 0, "to": 0 }).to_string(),
+        ));
+        let sel = answer["select"].as_array().unwrap();
+        assert_eq!(sel[0].as_u64().unwrap(), 3);
+        assert_eq!(sel[1].as_u64().unwrap(), 3);
+    }
+
     #[test]
     fn page_level_commands_see_english_containers() {
         // #486: `containers` is measured in Hebrew names, so an English call

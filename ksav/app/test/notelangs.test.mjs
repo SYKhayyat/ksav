@@ -16,7 +16,6 @@ import {
   retargetNote,
   tieredNoteAt,
 } from "../.tmp-test/notes.mjs";
-import { plan } from "../.tmp-test/insert.mjs";
 import { inline, install } from "./noterows.mjs";
 
 // Every question the note path answers, asked in **both** languages.

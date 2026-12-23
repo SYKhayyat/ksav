@@ -28,6 +28,7 @@ import {
   saveNow,
   scheduleSave,
   flushSaves,
+  serialized,
   onUpdateTitleBar,
   reportSaveFailure,
   autosaveToFile,
@@ -339,6 +340,27 @@ export async function run() {
       ok("the open document reaches storage", !!stored);
       check("with the editor's text, not the stale copy", stored.body, "פתיחה חדשה\n");
       notOk("and nothing is left unsaved", hasUnsavedChanges());
+    }
+
+    {
+      // A document write that is not a save — attaching an asset writes the
+      // document record itself — runs in the save queue, so it cannot land
+      // after a save that carried newer text and put the older body back.
+      const doc = { id: "att", title: "רץ", body: "ישן\n", updated: 1, assets: [] };
+      runtime.setCurrentDoc(doc);
+      runtime.setCurrentBinding(null);
+      runtime.setView({
+        state: { doc: { toString: () => "חדש\n", length: 6 } },
+        dispatch() {},
+        focus() {},
+      });
+      const saving = saveNow();
+      // What `attachAsset` does before queueing its write.
+      doc.body = runtime.docText();
+      const attached = serialized(() => docs.putDoc(doc));
+      await Promise.all([saving, attached]);
+      const back = await docs.getDoc("att");
+      check("a document write queued behind a save keeps the newer text", back.body, "חדש\n");
     }
 
     {

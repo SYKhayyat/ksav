@@ -238,6 +238,32 @@ export async function flushSaves(): Promise<void> {
   await saveNow();
 }
 
+/**
+ * Run a document write in the same queue the saves use.
+ *
+ * `saveNow` serialises itself through `savePending` so two saves cannot
+ * interleave, and a write that goes straight to `docs.putDoc` — attaching an
+ * asset does — stands outside that queue. The two then land in whatever order
+ * the store answers: the asset write carries the body the document object held
+ * when the image was picked, which the 600 ms debounce had not yet caught up
+ * with, and if it lands after the save that carried the newer text it puts the
+ * older body back. Every character typed since the previous save was gone,
+ * which is the same loss `store.update` closed for page-setup and layout writes.
+ *
+ * The caller is expected to have put the live text on the document first (what
+ * `saveNow` does from the view); this only orders the write.
+ */
+export function serialized<T>(work: () => Promise<T>): Promise<T> {
+  const mine = savePending.then(work, work);
+  // The queue carries on either way: a write that failed has been reported to
+  // its own caller, and the next save must not be blocked behind it.
+  savePending = mine.then(
+    () => true,
+    () => false,
+  );
+  return mine;
+}
+
 /** The shell's title bar, refreshed when a document is auto-titled. */
 let updateTitleBar: () => void = () => {};
 /**

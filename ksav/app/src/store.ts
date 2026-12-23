@@ -236,6 +236,93 @@ export function del(store: StoreName, key: string): Promise<void> {
   return tx<undefined>(store, "readwrite", (s) => s.delete(key)).then(() => undefined);
 }
 
+/**
+ * Delete several records in **one** transaction.
+ *
+ * For a fact kept under two keys — a document's history record and the newest-
+ * snapshot pointer beside it — where deleting one and then the other can be
+ * parted by a write: the pointer would be left naming a snapshot that no longer
+ * exists, or a concurrent push would put back what was just deleted.
+ */
+export function delMany(store: StoreName, keys: string[]): Promise<void> {
+  if (!keys.length) return Promise.resolve();
+  return open().then(
+    (db) =>
+      new Promise<void>((resolve, reject) => {
+        let transaction: IDBTransaction;
+        try {
+          transaction = db.transaction(store, "readwrite");
+        } catch (e) {
+          reject(e);
+          return;
+        }
+        const s = transaction.objectStore(store);
+        for (const key of keys) s.delete(key);
+        transaction.oncomplete = () => resolve();
+        const fail = (e: unknown) => reject(isQuotaError(e) ? new StorageFullError(e) : e);
+        transaction.onabort = () => fail(transaction.error);
+        transaction.onerror = () => fail(transaction.error);
+      }),
+  );
+}
+
+/**
+ * Read one record and write any number of records, in **one** transaction.
+ *
+ * The same rule as `update`, for a fact that lives under more than one key. The
+ * document's history is the case: the list under `docId` and the newest-snapshot
+ * pointer under `docId#latest` are one fact in two records, and writing them in
+ * two transactions left a window in which a second push could read the list as
+ * it was before the first, and then write both records from what it had read —
+ * dropping the newer snapshot and pointing the pointer at the older one.
+ *
+ * `change` is given the record as it stands (`undefined` when there is none)
+ * and returns the writes to make, or `undefined` to leave the store alone.
+ * Every put issued from inside it belongs to the same transaction, which is
+ * what makes the read and the writes one step as far as any other reader or
+ * writer of the store is concerned: IndexedDB runs readwrite transactions on
+ * one store in the order they were opened.
+ */
+export function updateMany<T>(
+  store: StoreName,
+  key: string,
+  change: (value: T | undefined) => [string, unknown][] | undefined,
+): Promise<void> {
+  return open().then(
+    (db) =>
+      new Promise<void>((resolve, reject) => {
+        let transaction: IDBTransaction;
+        try {
+          transaction = db.transaction(store, "readwrite");
+        } catch (e) {
+          reject(e);
+          return;
+        }
+        const s = transaction.objectStore(store);
+        const read = s.get(key);
+        read.onsuccess = () => {
+          let writes: [string, unknown][] | undefined;
+          try {
+            writes = change((read.result as T | undefined) ?? undefined);
+          } catch (e) {
+            // As in `update`: a throw in a request handler must settle the
+            // promise rather than leave the transaction to die alone.
+            reject(e);
+            transaction.abort();
+            return;
+          }
+          if (!writes) return;
+          for (const [k, v] of writes) s.put(v, k);
+        };
+        transaction.oncomplete = () => resolve();
+        const fail = (e: unknown) => reject(isQuotaError(e) ? new StorageFullError(e) : e);
+        transaction.onabort = () => fail(transaction.error);
+        transaction.onerror = () => fail(transaction.error);
+        read.onerror = () => fail(read.error);
+      }),
+  );
+}
+
 export function getAll<T>(store: StoreName): Promise<T[]> {
   return tx<T[]>(store, "readonly", (s) => s.getAll());
 }

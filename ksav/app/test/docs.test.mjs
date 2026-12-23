@@ -18,7 +18,7 @@ import * as runtime from "../.tmp-test/runtime.mjs";
 import * as settings from "../.tmp-test/settings.mjs";
 import * as store from "../.tmp-test/store.mjs";
 import { StorageFullError } from "../.tmp-test/store.mjs";
-import { wireSnapshots, snapWiring } from "../.tmp-test/snapshots.mjs";
+import { wireSnapshots, snapWiring, restoreSnapshot, keepCurrentText } from "../.tmp-test/snapshots.mjs";
 import { wireGit, gitWiring } from "../.tmp-test/gitui.mjs";
 import { wireStyles, stylesWiring } from "../.tmp-test/stylespanel.mjs";
 import * as customstyles from "../.tmp-test/customstyles.mjs";
@@ -132,6 +132,28 @@ export async function run() {
     void a;
   }
 
+  {
+    // A second window writes its own copy of the index cache from its own
+    // in-memory list, so an index that is present is not necessarily an index
+    // that is right. A document created in the other window is in IndexedDB and
+    // missing from this cache; believing the cache hides the sefer from the
+    // library with nothing anywhere saying so.
+    await resetStorage();
+    const a = await docs.createDoc("Alef", "א");
+    const b = await docs.createDoc("Beis", "ב");
+    localStorage.setItem(
+      "ksav.library",
+      JSON.stringify([{ id: a.id, title: a.title, updated: a.updated }]),
+    );
+    localStorage.removeItem("ksav.currentDoc");
+    await docs.init("s", "Untitled");
+    ok(
+      "an index missing a document the store holds is rebuilt",
+      docs.library().some((e) => e.id === b.id),
+    );
+    check("…and it names the document it did have once", docs.library().filter((e) => e.id === a.id).length, 1);
+  }
+
   // ------------------------------------------------------------ deletion
   {
     await resetStorage();
@@ -174,6 +196,43 @@ export async function run() {
     check("first snapshot is stored", await docs.pushSnapshot(doc.id, "same"), true);
     check("an identical snapshot is not", await docs.pushSnapshot(doc.id, "same"), false);
     check("only one is kept", (await docs.snapshots(doc.id)).length, 1);
+  }
+
+  {
+    // Two snapshots taken at the same moment are both kept. The push read the
+    // whole history, appended, and then wrote the record and its pointer in two
+    // separate puts — so the second push read the list as it was before the
+    // first and its write dropped the other snapshot. A history that loses a
+    // point somebody took is the one thing a history must not do.
+    await resetStorage();
+    const doc = await docs.createDoc("t", "start");
+    const both = await Promise.all([
+      docs.pushSnapshot(doc.id, "first"),
+      docs.pushSnapshot(doc.id, "second"),
+    ]);
+    ok("both pushes report a stored snapshot", both.every(Boolean));
+    const list = await docs.snapshots(doc.id);
+    check(
+      "two snapshots pushed at once are both kept",
+      list.map((s) => s.body).sort(),
+      ["first", "second"],
+    );
+    check(
+      "…and the newest pointer names the newest of them",
+      (await docs.latestSnapshot(doc.id)).body,
+      list[list.length - 1].body,
+    );
+  }
+
+  {
+    // Clearing a history and taking a snapshot are one fact under two keys: the
+    // record and the pointer beside it. Both go in one transaction, so a clear
+    // cannot leave the pointer naming a snapshot that is not there.
+    await resetStorage();
+    const doc = await docs.createDoc("t", "start");
+    await docs.pushSnapshot(doc.id, "kept");
+    await docs.clearHistory(doc.id);
+    check("clearing takes the newest pointer with it", await docs.latestSnapshot(doc.id), null);
   }
 
   {
@@ -519,6 +578,66 @@ export async function run() {
     check("malformed assets survive independently in storage", (await docs.getDoc(broken.id)).assets.map((a) => a.data), ["not base64", "also broken"]);
   }
 
+  // A save writes the asset bytes before the document record that names them,
+  // and a sweep running in that window (another document's save, a delete, an
+  // asset removal) used to see the blob as unreferenced and delete it — leaving
+  // the record pointing at an image that was gone. A blob written a moment ago
+  // is left alone; one nobody has claimed long after is swept as before.
+  {
+    await resetStorage();
+    const fresh = docs.assetDigest("YQ==");
+    await store.put(store.ASSETS, fresh, { data: "YQ==", at: Date.now() });
+    await docs.collectAssets();
+    ok(
+      "a blob written a moment ago is not swept out from under the save that wrote it",
+      !!(await store.get(store.ASSETS, fresh)),
+    );
+    const stale = docs.assetDigest("Yg==");
+    await store.put(store.ASSETS, stale, {
+      data: "Yg==",
+      at: Date.now() - docs.ASSET_GRACE_MS - 1000,
+    });
+    await docs.collectAssets();
+    check(
+      "a blob nobody claimed, from long ago, is swept",
+      await store.get(store.ASSETS, stale),
+      null,
+    );
+    check("…and the fresh one is still there", !!(await store.get(store.ASSETS, fresh)), true);
+  }
+
+  // Filing a note body into its companion document is a read-modify-write of
+  // that document's record. Done as two transactions, a save of the companion
+  // landing between them was overwritten with the older body, or the append was
+  // overwritten by a save that had read the body before it. One transaction.
+  {
+    await resetStorage();
+    const companion = await docs.createDoc("הערות", "existing");
+    ok(
+      "a note appended to its companion lands in the stored body",
+      await docs.appendToBody(companion.id, "new note"),
+    );
+    check(
+      "…at the end of the text that was there",
+      (await docs.getDoc(companion.id)).body,
+      "existing\nnew note\n",
+    );
+    await store.put(store.DOCS, "fb", {
+      id: "fb",
+      title: "f",
+      body: "",
+      assets: [],
+      updated: 1,
+      fileBacked: true,
+    });
+    check(
+      "a file-backed companion is not appended to in the store",
+      await docs.appendToBody("fb", "x"),
+      false,
+    );
+    check("…and its metadata record still holds no body", (await store.get(store.DOCS, "fb")).body, "");
+  }
+
   // ------------------------------------------------------------ ids
   {
     const ids = new Set();
@@ -578,6 +697,54 @@ export async function run() {
   };
   wireSnapshots(WIRING);
   ok("the snapshots wiring hands back what was registered", snapWiring() === WIRING);
+}
+
+{
+  // Restoring a snapshot replaces the editor's text, so the text it replaces
+  // must be in the history first. That safety snapshot used to be taken through
+  // `takeSnapshot`, whose `false` means either *nothing changed* or *the write
+  // failed* — and a failed write was read as "already kept" and the text was
+  // replaced anyway. `keepCurrentText` answers only the question the restore
+  // asks: was it kept.
+  await resetStorage();
+  const doc = await docs.createDoc("R", "current text");
+  runtime.setCurrentDoc(doc);
+  runtime.setView({
+    state: { doc: "current text" },
+    dispatch() {},
+    focus() {},
+  });
+  await docs.pushSnapshot(doc.id, "current text");
+  ok(
+    "a text already in the history counts as kept, so a restore may go ahead",
+    await keepCurrentText(),
+  );
+  let loaded = null;
+  wireSnapshots({
+    confirm: async () => true,
+    refreshBaseline: async () => {},
+    loadBody: (b) => {
+      loaded = b;
+    },
+  });
+  await restoreSnapshot({ t: 1, body: "older text" });
+  check("a restore whose snapshot was already kept still replaces the text", loaded, "older text");
+
+  // And the text being replaced is kept first, not only when it was already in
+  // the history: the safety snapshot is taken, then the swap.
+  runtime.setView({
+    state: { doc: "edited since the last snapshot" },
+    dispatch() {},
+    focus() {},
+  });
+  loaded = null;
+  await restoreSnapshot({ t: 1, body: "yet older" });
+  check("the text being replaced is swapped out", loaded, "yet older");
+  check(
+    "…and the text it replaced was kept in the history first",
+    (await docs.snapshots(doc.id)).map((s) => s.body),
+    ["current text", "edited since the last snapshot"],
+  );
 }
 
 {
@@ -672,6 +839,10 @@ export async function run() {
     "removing an asset reclaims the bytes, attaching marks the file dirty",
     srcOf("assets.ts").includes("docs.collectAssets()") &&
       srcOf("assets.ts").includes("save.markFileDirty()"),
+  );
+  ok(
+    "attaching writes the document through the save queue, never beside it",
+    srcOf("assets.ts").includes("save.serialized(") && !srcOf("assets.ts").includes("await docs.putDoc("),
   );
   ok(
     "the file doors route through save's rule, not their own",

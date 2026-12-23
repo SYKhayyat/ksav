@@ -287,15 +287,39 @@ case depend on an engine that had nothing to say about it."
           (setq buffer-undo-list nil)
           (set-buffer-modified-p nil))))))
 
+(defun ksav--write-file-atomically (text)
+  "Write TEXT to `buffer-file-name' so a failed write leaves the old file alone.
+
+`write-region' truncates the target and then writes, so a disk that fills up or
+a crash in the middle leaves a truncated sefer — the same hole the desktop
+shell's `write_beside' closed for Ksav's own saves (app/src-tauri/src/lib.rs).
+Written beside and renamed over, which is atomic in one directory: a reader
+sees the old file or the new one, never half of either. The neighbour is removed
+if anything fails, and the document's own permissions are kept rather than
+replaced with whatever the temp file was created with."
+  (let* ((target (or buffer-file-name (error "Ksav: this buffer is not visiting a file")))
+         (dir (file-name-directory target))
+         (modes (or (and (file-exists-p target) (file-modes target))
+                    (default-file-modes)))
+         (temp (make-temp-file (expand-file-name ".ksav-saving-" dir)))
+         (coding-system-for-write 'utf-8-unix))
+    (unwind-protect
+        (progn
+          (write-region text nil temp nil nil)
+          (set-file-modes temp modes)
+          (rename-file temp target t)
+          (setq temp nil))
+      (when (and temp (file-exists-p temp))
+        (ignore-errors (delete-file temp))))))
+
 (defun ksav--wrap-on-save ()
   "Write the buffer back inside its wrapper, when it came out of one.
 Returns non-nil when it wrote the file, which is how `write-contents-functions'
 says the save is already done."
   (when ksav--container
     (let* ((body (buffer-substring-no-properties (point-min) (point-max)))
-           (text (ksav--docfile-write ksav--container body))
-           (coding-system-for-write 'utf-8-unix))
-      (write-region text nil buffer-file-name nil 'quiet)
+           (text (ksav--docfile-write ksav--container body)))
+      (ksav--write-file-atomically text)
       (set-buffer-modified-p nil)
       (set-visited-file-modtime)
       t)))

@@ -72,9 +72,39 @@ export async function takeSnapshot(force = false): Promise<boolean> {
   }
 }
 
+/**
+ * Keep the text that is in the editor, before something replaces it.
+ *
+ * `takeSnapshot` answers *was a new snapshot stored*, so its `false` means two
+ * opposite things: nothing had changed since the newest snapshot (the point is
+ * already in the history), or the write failed and the point is in no history
+ * at all. A restore is the one caller for which that difference is the whole
+ * question: it is about to replace the editor's text, and the snapshot is the
+ * only thing that makes replacing it reversible. Reading `false` as "nothing
+ * changed" there threw the writer's current text away on the strength of a
+ * write that had failed — the storage-full banner arrived, and the sefer went.
+ *
+ * Returns false only when the text could not be kept, and the failure has
+ * already been put on screen by `reportSaveFailure`.
+ */
+export async function keepCurrentText(): Promise<boolean> {
+  if (!runtime.view || !runtime.currentDoc) return true;
+  const body = docTextOf(runtime.view.state.doc);
+  try {
+    const stored = await docs.pushSnapshot(runtime.currentDoc.id, body);
+    if (stored) await snapWiring().refreshBaseline();
+    return true;
+  } catch (e) {
+    reportSaveFailure(e);
+    return false;
+  }
+}
+
 export async function restoreSnapshot(s: docs.Snapshot) {
   if (!(await snapWiring().confirm(t("confirmRestore")))) return;
-  await takeSnapshot(true); // snapshot current before restoring, so it's not lost
+  // Snapshot current before restoring, so it is not lost — and if that snapshot
+  // cannot be kept, the text it was meant to protect is not replaced.
+  if (!(await keepCurrentText())) return;
   snapWiring().loadBody(s.body);
   closeHistory();
 }

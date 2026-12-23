@@ -27,7 +27,7 @@ import { enterDoc } from "./tabstrip";
 import { loadBody, updateTitleBar } from "./docswitch";
 import { ask, askText } from "./formmodal";
 import { clearChromeNotice } from "./ribbon";
-import { takeSnapshot } from "./snapshots";
+import { takeSnapshot, keepCurrentText } from "./snapshots";
 import { gitMayHaveChanged, forgetGit } from "./gitui";
 import { tellGirsaWhereItIs } from "./girsa";
 import * as layouts from "./layouts";
@@ -362,7 +362,9 @@ export async function reloadFromDisk() {
   const binding = runtime.currentBinding;
   if (!binding) return;
   if (!(await ask(t("confirmReloadFromDisk"), { danger: true }))) return;
-  await takeSnapshot(true);
+  // The snapshot is what makes this reversible; if it cannot be kept, the text
+  // it was taken for stays on screen (and the failure banner says why).
+  if (!(await keepCurrentText())) return;
   const opened = await files.reread(binding);
   if (opened === null) {
     setStatus(t("rereadFailed"), "err");

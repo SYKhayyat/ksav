@@ -1330,6 +1330,30 @@ real and much smaller fact easy to wave away. So the wording is pinned."
     (dolist (overclaim '("arbitrary" "malicious" "untrusted" "attack" "exploit"))
       (should-not (string-match-p overclaim msg)))))
 
+(ert-deftest ksav-a-save-writes-beside-and-renames-over ()
+  "A save must not truncate the file it replaces if the write fails half-way.
+
+`write-region' truncates the target and then writes, so a full disk or a crash
+mid-write leaves a truncated sefer.  The wrapped-file save writes a neighbour
+and renames over it — the shape the desktop shell already uses for Ksav's own
+saves — and it keeps the document's own permissions and leaves no neighbour
+behind."
+  (let* ((dir (make-temp-file "ksav-save-" t))
+         (file (expand-file-name "sefer.ksav" dir)))
+    (unwind-protect
+        (progn
+          (with-temp-file file (insert "ישן\n"))
+          (set-file-modes file #o640)
+          (let ((buffer-file-name file))
+            (ksav--write-file-atomically "חדש\n"))
+          (should (equal (with-temp-buffer
+                           (insert-file-contents file)
+                           (buffer-string))
+                         "חדש\n"))
+          (should (equal (file-modes file) #o640))
+          (should (equal (directory-files dir nil "^\\.ksav-saving-") nil)))
+      (delete-directory dir t))))
+
 (ert-deftest ksav-a-plain-document-is-not-announced ()
   "Most `.ksav' files are plain text with no preamble at all.
 

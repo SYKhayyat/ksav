@@ -148,10 +148,18 @@ async function runErrand(errand: Errand): Promise<void> {
   try {
     const found = docs.library().find((e) => e.title === errand.file);
     if (found) {
-      const doc = await docs.getDoc(found.id);
-      if (!doc) throw new Error("the companion is in the index and not in the store");
-      const body = doc.body.replace(/\s*$/u, "") + "\n" + errand.entry + "\n";
-      await docs.putDoc({ ...doc, body });
+      // In the store, in one transaction, so a save of the companion landing at
+      // the same moment cannot overwrite the paragraph with the older body it
+      // read before the append — nor the append be written over it.
+      const appended = await docs.appendToBody(found.id, errand.entry);
+      if (!appended) {
+        // A companion whose text is its file (or a record that is not there any
+        // more): read it, append, write it the way that document is written.
+        const doc = await docs.getDoc(found.id);
+        if (!doc) throw new Error("the companion is in the index and not in the store");
+        const body = doc.body.replace(/\s*$/u, "") + "\n" + errand.entry + "\n";
+        await docs.putDoc({ ...doc, body });
+      }
     } else {
       await docs.createDoc(errand.file, errand.entry + "\n");
     }

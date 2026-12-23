@@ -177,6 +177,37 @@ fn a_table_inside_a_context_pair_is_a_natural_table() {
     assert_eq!(tex.matches("\\stoptabulate").count(), 1, "{tex}");
 }
 
+/// A heading inside a parallel cell keeps its text: ConTeXt's heading setup
+/// fails inside the tabulate cell, so the writer sets the heading's words in
+/// bold and writes a warning to the log instead of losing the run.
+#[test]
+fn a_heading_inside_a_context_pair_keeps_its_text() {
+    let source =
+        "#מקביל(פריסה: \"עמודים\", עיגון: \"בלוקים\")[#כותרת1[פרק ראשון]\n\nמקור א][Translation]\n";
+    let doc = read(source);
+    let tex = context::emit(&doc);
+    assert!(tex.contains("\\ksavwarn{"), "{tex}");
+    assert!(tex.contains("{\\bf פרק ראשון}"), "{tex}");
+    assert!(!tex.contains("\\section{פרק ראשון}"), "{tex}");
+    assert!(!tex.contains("\\ksavrefused"), "{tex}");
+    for word in ["פרק ראשון", "מקור א", "Translation"] {
+        assert!(tex.contains(word), "{word} missing from:\n{tex}");
+    }
+    // The look of the heading is lost; the capability table says so.
+    match support(
+        Engine::Context,
+        Feature::Parallel {
+            layout: ParallelLayout::Pages,
+            anchoring: ParallelAnchoring::Blocks,
+        },
+    ) {
+        Support::Approximate(why) => {
+            assert!(why.contains("heading inside a chunk"), "{why}")
+        }
+        other => panic!("ConTeXt parallel is not Approximate: {other:?}"),
+    }
+}
+
 #[test]
 fn context_sets_the_two_sides_beside_each_other() {
     let doc = read("#מקביל(פריסה: \"עמודים\", עיגון: \"בלוקים\")[שמאל][ימין]\n");

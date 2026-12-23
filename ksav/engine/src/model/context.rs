@@ -445,7 +445,12 @@ impl Writer<'_> {
             self.flow(head);
             self.lit("}");
         }
-        for bin in bins {
+        for (letter, bin) in bins {
+            if let Some(head) = channels.channel_title(letter) {
+                self.lit("\\ksavchanneltitle{");
+                self.flow(head);
+                self.lit("}");
+            }
             self.put(&tex!["\\ksavendnotes{", &bin, "}"]);
         }
     }
@@ -608,8 +613,27 @@ impl Writer<'_> {
 
     /// A heading, its number and its line under the text within its title. A
     /// look its head does not have is given beside it.
+    ///
+    /// Inside a parallel pair's tabulate cell ConTeXt's heading setup fails
+    /// (`Missing \endcsname inserted` from `\getgparameters` inside the cell),
+    /// so the heading's text is kept as plain bold text and the log says what
+    /// was left out, rather than losing the whole run.
     fn heading(&mut self, h: &Heading) {
         let look = self.headings.next(h.level, &h.options);
+        if self.parallel_depth > 0 {
+            self.put(&tex![
+                "\\ksavwarn{",
+                text("a heading inside a parallel pair is set as plain bold text"),
+                "}\n{\\bf "
+            ]);
+            if let Some(number) = &look.number {
+                self.letters(number);
+                self.lit(" ");
+            }
+            self.inlines(&h.body);
+            self.lit("}");
+            return;
+        }
         let (head, own) = self.headings.head(h.level, &look, text);
         if let Some(keys) = &own {
             self.put(&tex!["\\ksavheadingwith{", keys, "}{"]);

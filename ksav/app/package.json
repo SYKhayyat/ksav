@@ -12,6 +12,7 @@
     "build": "npm run build:lex && tsc --noEmit && vite build",
     "test": "npm run build:lex && node test/run.mjs",
     "fuzz": "KSAV_FUZZ=400 node test/rules/generated.mjs",
+    "grammar": "KSAV_GRAMMAR=2000 KSAV_GRAMMAR_SEED=random node test/rules/grammarwalk.mjs",
     "lint": "eslint src",
     "accept": "node ../../.github/scripts/acceptance.mjs",
     "bench": "node tools/bench-structure.mjs",

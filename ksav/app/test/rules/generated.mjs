@@ -18,7 +18,11 @@
 // So: take a document that is real, break it in one place, and ask the engine. The
 // mutations are the ones a keystroke actually produces — delete a line, duplicate
 // a line, truncate mid-document, remove a closing bracket, add one, nest a note
-// inside a note, swap two characters.
+// inside a note, swap two characters — and the near-miss list `TEST-PLAN.md` L5
+// names: a dropped bracket, the wrong closing one, a note two deep, a note inside
+// a list item, a call inside an argument list, an empty argument, an unbalanced
+// quote, a `#` with no name, a name from the wrong language, a knob with the
+// wrong value type, a 400-character argument, a tab, a lone RLM, a CRLF.
 //
 // # What is asserted
 //
@@ -36,6 +40,10 @@
 //      ksav the writer edits (TEST-STAGES 6 A)
 //   7. the engine's PDF and HTML builds of those answer: a page, or a failure
 //      with a diagnostic that says why — never silence, a dead server or a hang
+//   8. a refusal names a line of the text it was given (`line` in the document,
+//      and the column on that line) — never a diagnostic that blames the prelude
+//   9. the engine prints no source syntax: no `#` followed by a letter on the
+//      page a broken document built (`pages_text`, asked with `want_text`)
 //
 // A panic in the engine is rule 1 with a detail that says `panic`, and it takes
 // the server down with it, which the next document reports as a refusal.
@@ -45,6 +53,10 @@
 //   - the length rule compares the engine with itself (`generated-wrong-length`);
 //   - `wire.rs`: a failed HTML build answers with no diagnostic
 //     (`generated-html-fails-silently`): rule 7 goes red.
+//
+// Rules 8 and 9 are new with the near-miss list and have not been shown red by
+// hand yet: rule 8 fires on a diagnostic whose `line` is null or past the text,
+// and rule 9 on a `#name` in `pages_text` (a command printed instead of run).
 //
 // # Reproducing a failure
 //
@@ -138,6 +150,103 @@ const MUTATIONS = {
     if (chars.length < 4) return null;
     [chars[at], chars[at + 1]] = [chars[at + 1], chars[at]];
     return [`at ${at}`, chars.join("")];
+  },
+  // ---- the near-miss list TEST-PLAN L5 names, one shape each ----
+  "drop-a-bracket": (lines, pick) => {
+    const chars = [...lines.join("\n")];
+    const spots = chars.map((c, i) => (c === "[" || c === "]" ? i : -1)).filter((i) => i >= 0);
+    if (!spots.length) return null;
+    const at = spots[Math.floor(pick() * spots.length)];
+    chars.splice(at, 1);
+    return [`bracket at ${at}`, chars.join("")];
+  },
+  "close-the-wrong-bracket": (lines, pick) => {
+    const chars = [...lines.join("\n")];
+    const spots = chars.map((c, i) => (c === "]" ? i : -1)).filter((i) => i >= 0);
+    if (!spots.length) return null;
+    const at = spots[Math.floor(pick() * spots.length)];
+    chars[at] = ")";
+    return [`a ] at ${at} closed with )`, chars.join("")];
+  },
+  "nest-a-note-two-deep": (lines, pick) => {
+    const at = Math.floor(pick() * lines.length);
+    const out = [...lines.slice(0, at + 1), "", "#הערה[הערה ראשונה #הערה[הערה שנייה]]", ...lines.slice(at + 1)];
+    return [`after line ${at + 1}`, out.join("\n")];
+  },
+  "note-in-a-list-item": (lines, pick) => {
+    const items = lines.map((l, i) => (/^\s*(?:[-+*]|\d+\.)\s/u.test(l) ? i : -1)).filter((i) => i >= 0);
+    if (!items.length) return ["appended a list item", [...lines, "", "- פריט #הערה[הערה בתוך פריט]"].join("\n")];
+    const at = items[Math.floor(pick() * items.length)];
+    const out = lines.slice();
+    out[at] = `${out[at]} #הערה[הערה בתוך פריט]`;
+    return [`line ${at + 1}`, out.join("\n")];
+  },
+  "call-in-an-argument-list": (lines, pick) => {
+    const text = lines.join("\n");
+    const chars = [...text];
+    const spots = chars.map((c, i) => (c === "(" ? i : -1)).filter((i) => i >= 0);
+    if (!spots.length) return ["appended a call", `${text}\n\n#רשימה(#הדגשה[בתוך ארגומנט], פריט[שני])`];
+    const at = spots[Math.floor(pick() * spots.length)];
+    chars.splice(at + 1, 0, ..."#הדגשה[בתוך ארגומנט]");
+    return [`inside the ( at ${at}`, chars.join("")];
+  },
+  "empty-argument": (lines, pick) => {
+    const text = lines.join("\n");
+    const chars = [...text];
+    const spots = chars.map((c, i) => (c === "(" ? i : -1)).filter((i) => i >= 0);
+    if (!spots.length) return ["appended an empty call", `${text}\n\n#הדגשה()`];
+    const at = spots[Math.floor(pick() * spots.length)];
+    chars.splice(at + 1, 0, ",");
+    return [`after the ( at ${at}`, chars.join("")];
+  },
+  "unbalanced-quote": (lines, pick) => {
+    const at = Math.floor(pick() * lines.length);
+    const out = lines.slice();
+    out[at] = `${out[at]}"`;
+    return [`line ${at + 1}`, out.join("\n")];
+  },
+  "hash-with-no-name": (lines, pick) => {
+    const at = Math.floor(pick() * lines.length);
+    const out = lines.slice();
+    out[at] = `${out[at]} #`;
+    return [`line ${at + 1}`, out.join("\n")];
+  },
+  "name-from-the-wrong-language": (lines, pick) => {
+    // Typst's own `#heading` where Ksav's `#כותרת1` belongs: a name from the
+    // compiler's language, not this product's registry.
+    const at = Math.floor(pick() * lines.length);
+    const out = [...lines.slice(0, at + 1), "", "#heading[כותרת]", ...lines.slice(at + 1)];
+    return [`Typst's #heading after line ${at + 1}`, out.join("\n")];
+  },
+  "knob-with-the-wrong-value-type": (lines, pick) => {
+    const at = Math.floor(pick() * lines.length);
+    const out = [...lines.slice(0, at + 1), "", "#כותרת(רמה: \"ארבע\")[כותרת]", ...lines.slice(at + 1)];
+    return [`a heading level given as words after line ${at + 1}`, out.join("\n")];
+  },
+  "a-400-character-argument": (lines, pick) => {
+    const at = Math.floor(pick() * lines.length);
+    const out = [...lines.slice(0, at + 1), "", `#הדגשה[${'א'.repeat(400)}]`, ...lines.slice(at + 1)];
+    return [`a 400-character argument after line ${at + 1}`, out.join("\n")];
+  },
+  tab: (lines, pick) => {
+    const at = Math.floor(pick() * lines.length);
+    const chars = [...lines[at]];
+    chars.splice(Math.floor(pick() * (chars.length + 1)), 0, "\t");
+    const out = lines.slice();
+    out[at] = chars.join("");
+    return [`a tab on line ${at + 1}`, out.join("\n")];
+  },
+  "lone-RLM": (lines, pick) => {
+    const at = Math.floor(pick() * lines.length);
+    const out = lines.slice();
+    out[at] = `\u200F${out[at]}`;
+    return [`a lone RLM on line ${at + 1}`, out.join("\n")];
+  },
+  CRLF: (lines, pick) => {
+    const at = Math.floor(pick() * lines.length);
+    const out = lines.slice();
+    out[at] = `${out[at]}\r`;
+    return [`the newline after line ${at + 1}`, out.join("\n")];
   },
 };
 
@@ -256,6 +365,8 @@ const imported = new Map(
 const broken = generate(docs, Math.min(BUDGET, 48), (d) => imported.get(d.name).body).map((g) => ({ ...g, dir: imported.get(g.name).dir }));
 const exportThrew = [];
 const compileUnanswered = [];
+const lineless = [];
+const printedSyntax = [];
 for (const doc of broken) {
   const id = `${doc.name}#${doc.seed} ${doc.op} ${doc.where} (ksav)`;
   for (const [name, to] of [["text", "plaintext"], ["markdown", "markdown"], ["org", "org"]]) {
@@ -272,12 +383,33 @@ for (const doc of broken) {
       const r = await fetch(`${engine.url}/compile`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ body: doc.text, dir: doc.dir, ...(format === "html" ? { format } : {}) }),
+        // `want_text` on the PDF build: the printed page, so rule 9 can ask
+        // whether the engine printed the source syntax or ran it.
+        body: JSON.stringify({ body: doc.text, dir: doc.dir, ...(format === "html" ? { format } : { want_text: true }) }),
         signal: AbortSignal.timeout(120_000),
       });
       const j = await r.json();
       const answered = j.ok ? (format === "html" ? !!j.html : true) : (j.diagnostics?.length ?? 0) > 0;
       if (!answered) compileUnanswered.push(`${id} ${format}: ${JSON.stringify(j).slice(0, 120)}`);
+      if (j.ok && format === "pdf") {
+        const page = (j.pages_text ?? []).flatMap((p) => (p ?? []).map((l) => l.text ?? ""));
+        const flat = page.join("\n");
+        const m = flat.match(/#[\u0590-\u05FFA-Za-z_]/u);
+        if (m) {
+          const at = flat.indexOf(m[0]);
+          printedSyntax.push(`${id} pdf: ${JSON.stringify(flat.slice(Math.max(0, at - 20), at + 24))}`);
+        }
+      }
+      if (!j.ok) {
+        // Every refusal names a line of the text it was given (#297's family):
+        // a line past the end, or none at all, is a diagnostic nobody can act on.
+        const diags = (j.diagnostics ?? []).filter((d) => d.severity === "error");
+        const lines = doc.text.split("\n").length;
+        const bad = diags.filter((d) => !Number.isInteger(d.line) || d.line < 1 || d.line > lines + 1);
+        if (diags.length > 0 && bad.length > 0) {
+          lineless.push(`${id} ${format}: ${bad[0].line ?? "no line"} of ${lines} — ${String(bad[0].message).slice(0, 80)}`);
+        }
+      }
     } catch (e) {
       compileUnanswered.push(`${id} ${format}: ${String(e.message ?? e).slice(0, 120)}`);
     }
@@ -291,7 +423,9 @@ collect("text_length is the length of the text sent", wrongLength);
 collect("the TypeScript scanner survives the same documents", viewThrew);
 collect("every export survives a broken document", exportThrew);
 collect("the engine builds or explains every broken document, in PDF and HTML", compileUnanswered);
+collect("every refusal names a line of the text it was given", lineless);
+collect("the engine prints no source syntax", printedSyntax);
 
 engine.stop();
-const verdict = judge("generated", results, { complete: results.length === 7 });
+const verdict = judge("generated", results, { complete: results.length === 9 });
 process.exitCode = verdict ? 1 : 0;

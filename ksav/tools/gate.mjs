@@ -949,6 +949,23 @@ export const CHECKS = [
     command: ["node", "test/rules/generated.mjs"],
     why: "Every other rule check measures documents people wrote; a keystroke produces shapes none of them contain.",
   },
+  // The grammar walk (#372): well-formed documents generated from the same table
+  // the prelude is generated from (`engine/facts.gen.json`), compiled by every
+  // engine and required to print the text they were given. 24 documents per
+  // engine and a covering set of TeX builds per push; `KSAV_GRAMMAR=2000
+  // KSAV_GRAMMAR_SEED=random` is the nightly walk.
+  {
+    id: "editor-grammarwalk",
+    group: "latex",
+    tree: "editor",
+    name: "well-formed documents from the command table compile and print, in every engine",
+    cwd: "app",
+    needs: RELEASE_ENGINE,
+    command: ["node", "test/rules/grammarwalk.mjs"],
+    why:
+      "The other half of generated documents: the registry's own table is the grammar, and nothing " +
+      "generated a well-formed document from it in all three engines and asked for its own text back.",
+  },
   // Two scanners, one document: the TypeScript scan and the engine's, held equal
   // over the corpus (#367). It needs the engine binary, so it runs in the job
   // that builds one; anywhere else it says so and exits 0, and `--require` is

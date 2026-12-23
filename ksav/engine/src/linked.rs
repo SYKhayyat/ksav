@@ -87,7 +87,7 @@ use serde_json::{json, Value};
 use crate::commands::COMMANDS;
 use crate::docnodes::{byte_to_utf16, lang_of, nodes, split_args, utf16_to_byte, Node, Role};
 use crate::noteindex::Rules;
-use crate::scan::{scan_pass, Facts};
+use crate::scan::{scan_pass, to_byte_offsets, Facts};
 use crate::services::Reply;
 use crate::words;
 
@@ -235,9 +235,14 @@ struct Scan<'a> {
 
 impl<'a> Scan<'a> {
     fn new(text: &'a str) -> Self {
-        let facts = scan_pass(text, false);
+        // The lexer records UTF-16 offsets (#443); every range this module reads
+        // is a byte range — it slices the text by byte. `words.rs` converts the
+        // same way, and for the same reason.
+        let mut facts = scan_pass(text, false);
+        to_byte_offsets(text, &mut facts);
         let markup = if facts.needs_recovery {
-            let recovery = scan_pass(text, true);
+            let mut recovery = scan_pass(text, true);
+            to_byte_offsets(text, &mut recovery);
             words::markup_of(text, &facts, &recovery.comments)
         } else {
             words::markup_of(text, &facts, &facts.comments)
@@ -2304,6 +2309,59 @@ mod tests {
     }
 
     // -------------------------- the key is a title that is set, not a header
+
+    /// The lexer counts UTF-16 code units (#443); every range this module
+    /// slices is a byte range. A character outside the BMP is where the two
+    /// readings part by the most (two code units, four bytes), so it is put in
+    /// front of the anchors and of the units: a missing conversion would slice
+    /// mid-character and a wrong one would rank the wrong unit.
+    #[test]
+    fn astral_text_before_a_reference_does_not_shift_it_or_the_sort() {
+        let base = doc(&["😀 הקדמה", "#עוגן(\"א\")", "😀 טקסט", "#עוגן(\"ב\")"]);
+        let order = base_order(&base);
+        let keys: Vec<&str> = order.references.iter().map(|r| r.key.as_str()).collect();
+        assert_eq!(keys, ["א", "ב"]);
+        let second = base.find("#עוגן(\"ב\")").unwrap();
+        assert_eq!(order.references[1].from, second as i64);
+        assert_eq!(
+            &base[order.references[1].from as usize..order.references[1].to as usize],
+            "#עוגן(\"ב\")"
+        );
+
+        let commentary = doc(&["😀 פסקה שנייה.", "", "😀 פסקה ראשונה."]);
+        let sorted = sort_commentary(
+            &commentary,
+            &order,
+            &SortOptions {
+                linkers: vec![Some("ב".to_string()), Some("א".to_string())],
+                ..Default::default()
+            },
+        );
+        assert_eq!(sorted.moved, 2);
+        assert_eq!(sorted.text, doc(&["😀 פסקה ראשונה.", "", "😀 פסקה שנייה."]));
+        assert_eq!(sorted.units[0].key.as_deref(), Some("ב"));
+        assert_eq!(sorted.units[0].rank, Some(1));
+        assert_eq!(sorted.units[1].key.as_deref(), Some("א"));
+        assert_eq!(sorted.units[1].rank, Some(0));
+
+        let again = sort_commentary(
+            &sorted.text,
+            &order,
+            &SortOptions {
+                linkers: vec![Some("א".to_string()), Some("ב".to_string())],
+                ..Default::default()
+            },
+        );
+        assert_eq!(again.moved, 0);
+        assert_eq!(again.text, sorted.text);
+
+        // The service still answers the anchor's place in UTF-16 units, which
+        // after the astral character is shorter than its byte offset.
+        let answer = answer(json!({"op": "base-order", "base": &base}));
+        let from = answer["references"][1]["from"].as_i64().unwrap();
+        assert_eq!(from, base[..second].encode_utf16().count() as i64);
+        assert!(second > from as usize);
+    }
 
     #[test]
     fn a_set_title_orders_a_unit_that_has_no_matching_header() {

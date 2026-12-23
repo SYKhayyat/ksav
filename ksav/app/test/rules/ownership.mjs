@@ -163,7 +163,12 @@ export const QUESTIONS = [
     id: "places",
     question: "where in the pages a source position lands",
     engine: "places",
-    view: ["preview.ts (the caret's page, computed beside the layout)"],
+    // #443 named preview.ts for a caret-to-page computation beside the layout.
+    // The engine answers both directions now — `reveal` for forward search and
+    // `places` for every place a line printed — and `reveal.ts`/`panescroll.ts`
+    // ask them. preview.ts keeps the renderer's page boxes and the source-line
+    // window a narrowed preview shows over the engine's `pages_lines`.
+    view: [],
     issue: 443,
   },
   {

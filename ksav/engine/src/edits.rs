@@ -3125,19 +3125,37 @@ fn note_depth_at(notes: &[crate::noteindex::NoteRow], pos: usize) -> usize {
     (best + 1) as usize
 }
 
+/// The command for a tier, without its body: the named alias for tiers 1..7
+/// and the explicit-tier command past them. There is no ceiling (#484): a note
+/// on a note nests as deep as the writer nests it, and `#הערה_בדרגה(8)` /
+/// `#tier(8)` is the spelling above the named family.
 fn tier_command(tier: usize, lang: &str) -> String {
     let tiers = ["א", "ב", "ג", "ד", "ה", "ו", "ז"];
-    let i = tier.clamp(1, 7) - 1;
-    if i == 0 {
+    let tier = tier.max(1);
+    if tier > tiers.len() {
+        return if lang == "en" { "tier" } else { "הערה_בדרגה" }.to_string();
+    }
+    if tier == 1 {
         if lang == "en" {
             "fnote".to_string()
         } else {
             "הערה".to_string()
         }
     } else if lang == "en" {
-        format!("tier{}", i + 1)
+        format!("tier{}", tier)
     } else {
-        format!("הערה_{}", tiers[i])
+        format!("הערה_{}", tiers[tier - 1])
+    }
+}
+
+/// A whole tiered-note snippet for a tier and document language. Named alias
+/// up to tier 7; the explicit command with its number above that (#484).
+fn tiered_note_snippet(tier: usize, lang: &str) -> String {
+    let cmd = tier_command(tier, lang);
+    if tier > 7 {
+        format!("#{cmd}({tier})[|]")
+    } else {
+        format!("#{cmd}[|]")
     }
 }
 
@@ -3531,8 +3549,8 @@ pub fn insertedit_request(input: &str) -> Reply {
                 .map(str::to_string)
                 .unwrap_or_else(|| doc_lang(text, pos, "he"));
             let notes = crate::noteindex::Doc::new(text, Rules::app()).notes();
-            let tier = (note_depth_at(&notes, pos) + 1).min(7);
-            Reply::ok(json!({ "snippet": format!("#{}[|]", tier_command(tier, &lang)) }))
+            let tier = note_depth_at(&notes, pos) + 1;
+            Reply::ok(json!({ "snippet": tiered_note_snippet(tier, &lang) }))
         }
         // Which edge the paragraph at a caret is already aligned to, for the
         // ribbon's pressed state. One question, and the same wrapper reader
@@ -3918,6 +3936,18 @@ mod tests {
             &json!({"text": note_text, "op": "tiered-note", "pos": pos, "lang": "he"}).to_string(),
         ));
         assert_eq!(tiered["snippet"], "#הערה_ב[|]");
+        // Deeper than the named family: no clamp, the explicit-tier command
+        // with its number (#484). Seven notes around the caret make tier 8.
+        let deep = (0..7).fold("טקסט".to_string(), |body, _| format!("#הערה[{body}]"));
+        let pos = u16p(&deep, deep.find("טקסט").unwrap());
+        let tiered8 = value(insertedit_request(
+            &json!({"text": deep, "op": "tiered-note", "pos": pos, "lang": "he"}).to_string(),
+        ));
+        assert_eq!(tiered8["snippet"], "#הערה_בדרגה(8)[|]");
+        let tiered8en = value(insertedit_request(
+            &json!({"text": deep, "op": "tiered-note", "pos": pos, "lang": "en"}).to_string(),
+        ));
+        assert_eq!(tiered8en["snippet"], "#tier(8)[|]");
         let command = value(insertedit_request(
             &json!({"text": "טקסט", "op": "command-of", "snippet": " #הדגשה[x]"}).to_string(),
         ));

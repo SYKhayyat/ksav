@@ -10,6 +10,7 @@ import {
   PAGEBAND_FAMILY,
   opensNoteBody,
   tierCommand,
+  tieredNoteSnippet,
 } from "../.tmp-test/note-commands.mjs";
 import { noteDepthAt, tieredNoteAt, notesIn } from "../.tmp-test/notes.mjs";
 import { NOTE_COMMANDS as DEFERRED_COMMANDS } from "../.tmp-test/deferred.mjs";
@@ -106,8 +107,14 @@ check("inside an English note, tier 2", tierAt("#fnote[x]", "#fnote[", "x", 8, "
   check("nesting depth in an English document", notesIn(nested).map((n) => n.depth).join(","), "0,1");
 }
 check("Hebrew is still the default", tierAt("#הערה[x]", "#הערה[", "x", 7), "#הערה_ב[|]");
-// Deeper than the family goes: clamped, never `#tier8` (which does not exist).
-check("clamped at the last tier", tierCommand(99, "en"), `tier${TIERS.length}`);
+// Deeper than the named family: no clamp (#484). `#tier8` does not exist, so
+// the explicit-tier command carries the number, in both languages, and the
+// snippet writes the argument.
+check("past the family, the explicit tier command", tierCommand(99, "en"), "tier");
+check("in Hebrew too", tierCommand(99, "he"), "הערה_בדרגה");
+check("and the snippet carries its number", tieredNoteSnippet(8, "he"), "#הערה_בדרגה(8)[|]");
+check("in English as well", tieredNoteSnippet(8, "en"), "#tier(8)[|]");
+check("still the named alias at seven", tieredNoteSnippet(7, "he"), "#הערה_ז[|]");
 check("and at the first", tierCommand(0, "he"), "הערה");
 // The alias is still a note command — documents contain it, and it has to keep
 // counting as note depth, completing and painting. It is simply not what any

@@ -78,7 +78,7 @@ import {
 import { dumpFor } from "./apparatus";
 import { canonicalName, translated } from "./mode";
 import { docLangAt, snippetAt } from "./insertion";
-import { DEFAULT_NOTE_KIND, TIERS, opensNoteBody, tierCommand } from "./note-commands";
+import { DEFAULT_NOTE_KIND, opensNoteBody, tieredNoteSnippet } from "./note-commands";
 import {
   commandAt,
   scan as scanSpans,
@@ -190,8 +190,9 @@ export function canTierNoteAt(doc: string, pos: number): boolean {
 }
 
 export function tieredNoteAt(doc: string, pos: number, lang: "he" | "en" = "he"): string {
-  const tier = Math.min(noteDepthAt(doc, pos) + 1, TIERS.length);
-  return `#${tierCommand(tier, lang)}[|]`;
+  // No ceiling (#484): a note inside seven notes is tier 8 and gets the
+  // explicit-tier command, `#הערה_בדרגה(8)[|]` / `#tier(8)[|]`.
+  return tieredNoteSnippet(noteDepthAt(doc, pos) + 1, lang);
 }
 
 // ---------------------------------------------------------------- the index

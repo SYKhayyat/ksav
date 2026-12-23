@@ -4,11 +4,11 @@ import path from "node:path";
 import {
   notesIn,
   noteAt,
-  noteDepthAt,
   tieredNoteAt,
   retargetNote,
   deleteNote,
 } from "../.tmp-test/notes.mjs";
+import { deferred as deferredRow, inline as noteRow, install } from "./noterows.mjs";
 import {
   deferAllInlineNotes,
   problems,
@@ -88,9 +88,6 @@ const CORPUS = {
   "a document with a title": `#שער[ספר]\n\nא#הערה[עיין שם] ב.`,
 };
 
-/** What a note is, for comparison purposes — everything but where the bytes are. */
-const shape = (n) => `${n.command}/${n.depth}/${n.text}`;
-
 /** The lint's answer, likewise. */
 const warnings = (doc) => unrendered(doc).map((p) => `${p.command}/${p.fix}/${p.stream ?? "-"}`);
 
@@ -113,43 +110,14 @@ for (const [label, inline] of Object.entries(CORPUS)) {
   ok(`${label}: the bulk defer moved something`, moved > 0);
   ok(`${label}: and produced a different document`, deferred !== inline);
 
-  const a = notesIn(inline);
-  const b = notesIn(deferred);
-
-  // The heart of it: the same notes, in the same order, at the same depths,
-  // with the same words — however far the words moved.
-  check(`${label}: the same number of notes`, b.length, a.length);
-  check(`${label}: the same notes, in the same order`, b.map(shape).join(" | "), a.map(shape).join(" | "));
+  // The notes either spelling indexes is the engine's question now (#443):
+  // `engine/tests/note_oracle.rs` holds an inline note and its deferred
+  // spelling to the same rows (command, depth, prose, stream) — the shape this
+  // loop used to ask `notesIn` for.
 
   // The lint that exists so a sefer does not go to print with a sentence
   // missing has to warn about both spellings or neither.
   check(`${label}: the same unrendered-apparatus warnings`, warnings(deferred).join(" | "), warnings(inline).join(" | "));
-
-  // Only over the notes both spellings found: the count above is the assertion
-  // that carries "one of them is missing notes", and a loop that walks off the
-  // shorter list turns a named failure into a stack trace.
-  for (let i = 0; i < Math.min(a.length, b.length); i++) {
-    const [x, y] = [a[i], b[i]];
-    // A caret in the note's prose is in the note, wherever the prose is. This
-    // is what `⁑` reads, and it answered 0 in every deferred body.
-    check(
-      `${label}: note ${i + 1} — the depth at the start of its prose`,
-      noteDepthAt(deferred, y.bodyFrom),
-      noteDepthAt(inline, x.bodyFrom),
-    );
-    check(
-      `${label}: note ${i + 1} — the tier a sub-note would get`,
-      tieredNoteAt(deferred, y.bodyTo),
-      tieredNoteAt(inline, x.bodyTo),
-    );
-    // Right-clicking the marker finds the same note either way.
-    check(
-      `${label}: note ${i + 1} — noteAt on its marker`,
-      noteAt(deferred, y.from)?.command,
-      noteAt(inline, x.from)?.command,
-    );
-    ok(`${label}: note ${i + 1} — the prose is reachable`, y.hasBody);
-  }
 
   // Deferring is supposed to be a rewrite of where the words live and nothing
   // else, so putting them back has to give the document back. This is the
@@ -170,6 +138,9 @@ for (const [label, inline] of Object.entries(CORPUS)) {
 
 {
   const doc = `פתיחה#הערה_בשם("1") סוף.\n\n#גוף_הערה("1")[עיין שם]\n`;
+  const DEF = `#גוף_הערה("1")[עיין שם]`;
+  // The engine's row for the pair, installed by text.
+  install(doc, [deferredRow(doc, `#הערה_בשם("1")`, { name: "1", def: DEF, body: "עיין שם" })]);
   const note = at(notesIn(doc), 0);
   ok("a deferred note is in the index at all", !!note);
   check("with its layout, not the marker's name", note.command, "הערה");
@@ -192,6 +163,25 @@ for (const [label, inline] of Object.entries(CORPUS)) {
   const converted = retargetNote(doc, note, { dest: "end", region: null }, "he");
   ok("convert names the destination on the marker", converted.text.includes('ערוץ: "סוף"'));
   check("and leaves exactly one body behind", scan(converted.text).defs.length, 1);
+  // The engine's row for the converted pair: the same two ends, read through
+  // the marker's own layout. The marker is where a deferred note's command
+  // lives, so the row says `הערה` still.
+  {
+    const sd = scan(converted.text);
+    const [ref] = sd.refs;
+    const [def] = sd.defs;
+    install(converted.text, [{
+      from: ref.from,
+      to: ref.to,
+      bodyFrom: def.bodyFrom,
+      bodyTo: def.bodyTo,
+      hasBody: true,
+      command: "הערה",
+      depth: 0,
+      series: "הערה",
+      deferred: { name: ref.name, defFrom: def.from, defTo: def.to },
+    }]);
+  }
   check("and the prose is untouched", at(notesIn(converted.text), 0).text, "עיין שם");
   // The command does **not** change, and that is the fix rather than a gap: a
   // note's layout is its channel, so moving one to the back of the sefer used to
@@ -202,7 +192,7 @@ for (const [label, inline] of Object.entries(CORPUS)) {
   // Delete takes both halves. Taking the marker alone would trade the note for
   // an orphan warning, which is a worse document than the one being deleted.
   const deleted = deleteNote(doc, note);
-  check("delete removes the note entirely", notesIn(deleted.text).length, 0);
+  check("delete removes the note entirely", [scan(deleted.text).refs.length, scan(deleted.text).defs.length], [0, 0]);
   check("including the prose at the end of the file", scan(deleted.text).defs.length, 0);
   ok("and leaves the sentence joined up", deleted.text.startsWith("פתיחה סוף."));
 }
@@ -214,6 +204,13 @@ for (const [label, inline] of Object.entries(CORPUS)) {
   // away the marker is. `⁑` there used to write tier א — a note beside the one
   // the writer was standing in.
   const doc = `טקסט#הערה_בשם("1") ס.\n\n#גוף_הערה("1")[עיין #הערה_ב[ועיין] שם]\n`;
+  const DEF = `#גוף_הערה("1")[עיין #הערה_ב[ועיין] שם]`;
+  // The engine's rows for the document: the deferred note, and the note
+  // written inside its body at depth 1 — though its bytes are elsewhere.
+  install(doc, [
+    deferredRow(doc, `#הערה_בשם("1")`, { name: "1", def: DEF, body: "עיין #הערה_ב[ועיין] שם" }),
+    noteRow(doc, doc.indexOf("#הערה_ב["), "ועיין", { command: "הערה_ב", depth: 1, series: "הערה_ב" }),
+  ]);
   const rows = notesIn(doc);
   check("both notes are listed", rows.length, 2);
   check("the deferred one first", at(rows, 0).command, "הערה");
@@ -230,6 +227,7 @@ for (const [label, inline] of Object.entries(CORPUS)) {
 
 {
   const doc = `פתיחה#הערה_בשם("1") סוף.`;
+  install(doc, [deferredRow(doc, `#הערה_בשם("1")`, { name: "1" })]);
   const note = at(notesIn(doc), 0);
   ok("a marker with no body is still a note in the list", !!note);
   check("with no prose to show", note.hasBody, false);
@@ -237,6 +235,9 @@ for (const [label, inline] of Object.entries(CORPUS)) {
 }
 {
   const doc = `א#הערה[חצי`;
+  // The engine reports a note still being typed as far as it got, with its body
+  // running to the end of the document.
+  install(doc, [noteRow(doc, "#הערה[", "חצי", { unclosed: true })]);
   const note = at(notesIn(doc), 0);
   ok("a half-typed inline note is still listed", !!note);
   check("reported as far as it got", note.text, "חצי");
@@ -254,9 +255,9 @@ for (const [label, inline] of Object.entries(CORPUS)) {
   ok("and English bodies", text.includes("#note_body("));
   ok("and its named argument in English", text.includes("kind: endnote"));
   ok("with no Hebrew anywhere in the rewrite", !/הערה_בשם|גוף_הערה|סוג:/.test(text));
-  const rows = notesIn(text);
-  check("a kindless English marker is a #fnote, not a #הערה", at(rows, 0).command, "fnote");
-  check("and the endnote keeps its own spelling", at(rows, 1).command, "endnote");
+  // What command a kindless English marker indexes as, and what an endnote's
+  // own `kind:` keeps, is the engine's rule (`note_oracle.rs`): `note_named`
+  // with no kind is `fnote` and `kind: endnote` stays `endnote`.
 }
 {
   const { text } = deferAllInlineNotes(`פתיחה#הערה[עיין שם] סוף.`);

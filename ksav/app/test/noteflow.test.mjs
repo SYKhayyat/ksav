@@ -10,11 +10,17 @@ import * as layouts from "../.tmp-test/layouts.mjs";
 import * as panes from "../.tmp-test/panes.mjs";
 import { notesIn } from "../.tmp-test/notes.mjs";
 import { stubEdits, settledEdits } from "./fakeedits.mjs";
+import { inline, install } from "./noterows.mjs";
 
 export function run() {
   panes._resetIds();
 
   const doc = "טקסט#הערה[גוף#הערה[פנימי] עוד] סוף";
+  // The engine's rows for this document, as `indexmirror.ts` installs them.
+  install(doc, [
+    inline(doc, "#הערה[", "גוף#הערה[פנימי] עוד"),
+    inline(doc, doc.indexOf("#הערה[", 5), "פנימי", { depth: 1 }),
+  ]);
   const notes = notesIn(doc);
   const outer = notes.find((n) => n.depth === 0 && n.series === "הערה");
   const inner = notes.find((n) => n.depth > 0);
@@ -36,7 +42,9 @@ export function run() {
   {
     // A document that *has* a note, because a document with none is the body
     // alone — there is no notes box to type from.
-    const t = layouts.layoutFor("טקסט#הערה[א]");
+    const one = "טקסט#הערה[א]";
+    install(one, [inline(one, "#הערה[", "א")]);
+    const t = layouts.layoutFor(one);
     const notesBox = panes.leaves(t)[1];
     const { tree } = notenav.withBoxFor(t, notesBox.id, inner);
     const leaves = panes.leaves(tree);

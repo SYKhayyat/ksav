@@ -22,6 +22,7 @@ import { settings } from "../.tmp-test/settings.mjs";
 import { SHELL_DEFAULTS } from "../.tmp-test/shellsettings.mjs";
 import { structureNear } from "../.tmp-test/structure.mjs";
 import { noteDepthAt } from "../.tmp-test/notes.mjs";
+import { inline, install } from "./noterows.mjs";
 import { buildRibbon, contextOf, setContext } from "../.tmp-test/shelltabs.mjs";
 
 const src = (f) => readFileSync(path.join(dirOf(import.meta.url), "..", "src", f), "utf8");
@@ -34,7 +35,11 @@ export async function run() {
   };
   const TABLE = `#טבלה(עמודות: 2,\n  תא[ג], תא[ד],\n)\n`;
   check("in a table, Table", at(TABLE, "ג"), "table");
-  check("in a note, Notes", at("טקסט#הערה[הערה פנימית] סוף", "פנימית"), "notes");
+  {
+    const doc = "טקסט#הערה[הערה פנימית] סוף";
+    install(doc, [inline(doc, "#הערה[", "הערה פנימית")]);
+    check("in a note, Notes", at(doc, "פנימית"), "notes");
+  }
   check("in prose, nothing", at("טקסט פשוט כאן", "פשוט"), null);
   check("a table wins over the note around it", contextOf("table", 1), "table");
   check("a list is not a contextual tab", contextOf("list", 0), null);

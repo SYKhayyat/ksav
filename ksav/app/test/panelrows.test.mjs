@@ -12,6 +12,7 @@ import {
   panelRowKey,
 } from "../.tmp-test/panelrows.mjs";
 import { markersFor, notesIn } from "../.tmp-test/notes.mjs";
+import { deferred as deferredRow, inline, install } from "./noterows.mjs";
 import { LOOKS } from "../.tmp-test/rowlists.mjs";
 import * as commandsdrawer from "../.tmp-test/commandsdrawer.mjs";
 import { stubWords } from "./fakewords.mjs";
@@ -37,6 +38,12 @@ const DOC = [
   "עוד#הערה[ועיין עוד] דבר.",
   "",
 ].join("\n");
+
+/** Install the engine's rows for DOC — its two notes — and hand it back. */
+function docWithNotes() {
+  install(DOC, [inline(DOC, "#הערה[", "עיין שם היטב"), inline(DOC, "#הערה[", "ועיין עוד")]);
+  return DOC;
+}
 
 export async function run() {
   // The rows are named by the engine's words now (#373); the stub answers.
@@ -109,7 +116,7 @@ export async function run() {
   // ------------------------------------------------------------- the notes pane
 
   {
-    const list = await noteList(notesIn(DOC));
+    const list = await noteList(notesIn(docWithNotes()));
     check("both notes are rows", list.rows.length, 2);
     ok("note rows carry semantic identities", list.rows.every((r) => r.id?.startsWith("note:")));
     check("…numbered in reading order", list.rows.map((r) => r.chip), ["1", "2"]);
@@ -126,7 +133,9 @@ export async function run() {
     // A marker whose body has not been written yet has no words. Naming the
     // command is the only honest thing left to show, and showing nothing is not
     // an option — a blank row is a row that looks broken.
-    const list = await noteList(notesIn("טקסט#הערה[]\n"));
+    const empty = "טקסט#הערה[]\n";
+    install(empty, [inline(empty, "#הערה[", "")]);
+    const list = await noteList(notesIn(empty));
     ok("an empty note still says what it is", list.rows[0].label.startsWith("#"), list.rows[0].label);
   }
   {
@@ -152,6 +161,12 @@ export async function run() {
       "שני#הערה_זרם(\"מקורות\")[מקור־א]\n" +
       "שלישי#הערה_זרם(\"מקורות\")[מקור־ב]\n" +
       "רביעי#הערה_זרם(\"ביאור\")[ביאור־ב]\n";
+    install(doc, [
+      inline(doc, "#הערה_זרם(", "ביאור־א", { command: "הערה_זרם", series: "ביאור" }),
+      inline(doc, "#הערה_זרם(", "מקור־א", { command: "הערה_זרם", series: "מקורות" }),
+      inline(doc, "#הערה_זרם(", "מקור־ב", { command: "הערה_זרם", series: "מקורות" }),
+      inline(doc, "#הערה_זרם(", "ביאור־ב", { command: "הערה_זרם", series: "ביאור" }),
+    ]);
     const list = await noteList(notesIn(doc), doc);
     check("four notes, four rows", list.rows.length, 4);
     check(
@@ -176,6 +191,10 @@ export async function run() {
   {
     const doc =
       "ראשון#הערה_זרם(\"ביאור\")[ביאור־א]\n" + "שני#הערה_זרם(\"ביאור\")[ביאור־ב]\n";
+    install(doc, [
+      inline(doc, "#הערה_זרם(", "ביאור־א", { command: "הערה_זרם", series: "ביאור" }),
+      inline(doc, "#הערה_זרם(", "ביאור־ב", { command: "הערה_זרם", series: "ביאור" }),
+    ]);
     const notes = notesIn(doc);
     // What the engine sends: the marker, and where the prose beside it starts.
     // Deliberately in the wrong order and with a pair belonging to no note at
@@ -200,6 +219,7 @@ export async function run() {
     // the note **after** it must not slide up into the hole, which is the one
     // way this could produce a plausible wrong answer instead of an honest gap.
     const doc = "א#הערה[]\nב#הערה[שנייה]\n";
+    install(doc, [inline(doc, "#הערה[", ""), inline(doc, "#הערה[", "שנייה")]);
     const notes = notesIn(doc);
     // `ב` and not `2`: a marker a count could also have produced proves nothing,
     // because the fallback would print the same string and the check would pass
@@ -219,6 +239,10 @@ export async function run() {
     // the marker beside it. Matching the first container instead would give the
     // child's marker to its parent and lose the parent's own.
     const doc = "א#הערה[אבג#הערה_בדרגה(2)[דהו]]\n";
+    install(doc, [
+      inline(doc, "#הערה[", "אבג#הערה_בדרגה(2)[דהו]"),
+      inline(doc, "#הערה_בדרגה(", "דהו", { command: "הערה_בדרגה", depth: 1 }),
+    ]);
     const notes = notesIn(doc);
     // The child's marker is `ב` rather than `2` on purpose. With the parent
     // taking the match, the child falls back to counting — and its count in its
@@ -243,6 +267,10 @@ export async function run() {
     // pair is always earlier, because an entry prints its marker in front of the
     // first word of its body.
     const doc = "א#הערה[אבג#הערה_בדרגה(2)[דהו]המשך]\n";
+    install(doc, [
+      inline(doc, "#הערה[", "אבג#הערה_בדרגה(2)[דהו]המשך"),
+      inline(doc, "#הערה_בדרגה(", "דהו", { command: "הערה_בדרגה", depth: 1 }),
+    ]);
     const notes = notesIn(doc);
     const marks = [
       { marker: "2", at: doc.indexOf("המשך") },
@@ -259,6 +287,7 @@ export async function run() {
     // With one series there is nothing to tell apart, and a label on every row
     // repeating the only answer is noise. The ordinal is the marker here.
     const doc = "א#הערה[ראשונה]\nב#הערה[שנייה]\nג#הערה[שלישית]\n";
+    install(doc, [inline(doc, "#הערה[", "ראשונה"), inline(doc, "#הערה[", "שנייה"), inline(doc, "#הערה[", "שלישית")]);
     const list = await noteList(notesIn(doc), doc);
     check("one series still counts 1, 2, 3", list.rows.map((r) => r.chip), ["1", "2", "3"]);
     check("and says nothing about the series", list.rows.map((r) => r.note), [
@@ -278,6 +307,12 @@ export async function run() {
       "ב#הערה_זרם(\"ביאור\")[במיקום]\n" +
       "ג#הערת_מקור[מקור]\n" +
       "ד#הערה[רגילה]\n";
+    install(doc, [
+      inline(doc, "#הערה(", "בשם", { series: "ביאור" }),
+      inline(doc, "#הערה_זרם(", "במיקום", { command: "הערה_זרם", series: "ביאור" }),
+      inline(doc, "#הערת_מקור[", "מקור", { command: "הערת_מקור", series: "מקורות" }),
+      inline(doc, "#הערה[", "רגילה"),
+    ]);
     const list = await noteList(notesIn(doc), doc);
     check(
       "one series however it was written",
@@ -291,6 +326,7 @@ export async function run() {
     // note sits on." One line of a note is enough to recognise it and never
     // enough to read it.
     const long = "פתיחה#הערה[" + "מילה ".repeat(40).trim() + "] וכאן.\n\nשורה אחרת\n";
+    install(long, [inline(long, "#הערה[", "מילה ".repeat(40).trim())]);
     const row = (await noteList(notesIn(long), long)).rows[0];
     ok("the label is cut", row.label.endsWith("…"));
     notOk("…and the whole note is not", row.full.endsWith("…"));
@@ -301,6 +337,9 @@ export async function run() {
     // The marker's line, not the note's — for a deferred note those are two
     // different lines, and the one worth reading is the sentence.
     const doc = "פתיחה#הערה_בשם(\"א\") וכאן.\n\n#גוף_הערה(\"א\")[דברי הערה]\n";
+    install(doc, [
+      deferredRow(doc, `#הערה_בשם("א")`, { name: "א", def: `#גוף_הערה("א")[דברי הערה]`, body: "דברי הערה" }),
+    ]);
     const row = (await noteList(notesIn(doc), doc)).rows[0];
     check("the sentence is the context", row.context, "פתיחה † וכאן.");
     check("and the note's own words are the expansion", row.full, "דברי הערה");
@@ -308,7 +347,7 @@ export async function run() {
   {
     // Without the document there is nothing to quote, and a row must not
     // invent one.
-    const row = (await noteList(notesIn(DOC))).rows[0];
+    const row = (await noteList(notesIn(docWithNotes()))).rows[0];
     check("no document, no context line", row.context, undefined);
     check("the note itself is still there", row.full, "עיין שם היטב");
   }
@@ -316,6 +355,7 @@ export async function run() {
     // A note on a line of its own: nothing but the marker, so there is no
     // sentence to show and the row says so by not offering one.
     const doc = "#הערה[לבד]\n";
+    install(doc, [inline(doc, "#הערה[", "לבד")]);
     check("a line that is only the note offers no context", (await noteList(notesIn(doc), doc)).rows[0].context, undefined);
   }
 

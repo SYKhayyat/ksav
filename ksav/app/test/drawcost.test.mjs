@@ -36,7 +36,8 @@ import { atMost, meter } from "./costs.mjs";
 import { EditorState } from "@codemirror/state";
 import { FootnoteWidget, proseMode, wholeDrawCount } from "../.tmp-test/ksav-lang.mjs";
 import { hiding, leaderCaret, narrowAnchor, narrowedTo, narrowing, notesSpanFromNothing, setLeaderCaret, setNarrow, spanAt, wholeListCount } from "../.tmp-test/narrowing.mjs";
-import { notesIn } from "../.tmp-test/notes.mjs";
+import { carryIndex, notesIn } from "../.tmp-test/notes.mjs";
+import { install } from "./noterows.mjs";
 import { wordsOf } from "../.tmp-test/words.mjs";
 import { settled, stubWords } from "./fakewords.mjs";
 import { clearScanCache, editBetween, scan, scanMissCount } from "../.tmp-test/spans.mjs";
@@ -214,18 +215,66 @@ function chain(start, narrow, seed, steps) {
   return tally;
 }
 
+/**
+ * The "notes of every kind" document and the engine's rows for it, built
+ * together: the test writes the notes, so it knows where each one is. The node
+ * suite has no engine to ask, and the note index is the engine's (#443).
+ */
+function notesOfEveryKind(count = 200) {
+  let text = "";
+  const rows = [];
+  const row = (from, to, bodyFrom, bodyTo, command, depth = 0, deferred = null) =>
+    rows.push({ from, to, bodyFrom, bodyTo, hasBody: true, command, depth, series: "הערה", deferred });
+  for (let i = 0; i < count; i++) {
+    // The chapters are joined by a blank line, as the fixture always was.
+    const gap = i === 0 ? "" : "\n";
+    const base = text.length + gap.length;
+    const line =
+      `פסקה ${i} #הערה[הערה ${i} #הערה_על_הערה[עליה]] ו#מדור_א[מדור ${i}] ו#הערתסיום[סוף ${i}] // הערה\n` +
+      (i % 9 === 0 ? `/* חסום\nעוד */ ו#גמרא[שבת][כא.] #מעבר_עמוד\n` : "") +
+      (i % 40 === 7 ? `סימן #הערה_בשם("נ${i}") כאן.\n\n#גוף_הערה("נ${i}")[גוף ${i}]\n` : "");
+    const idx = (s, from = 0) => line.indexOf(s, from);
+    // the outer note, its body ending at the inner call's closing bracket
+    const outerFrom = base + idx("#הערה[");
+    const innerFrom = base + idx("#הערה_על_הערה[");
+    const outerBodyFrom = outerFrom + "#הערה[".length;
+    const outerBodyTo = base + idx("]]", innerFrom - base) + 1;
+    row(outerFrom, outerBodyTo + 1, outerBodyFrom, outerBodyTo, "הערה");
+    // the note written inside it
+    const innerBodyFrom = innerFrom + "#הערה_על_הערה[".length;
+    row(innerFrom, innerBodyFrom + "עליה".length + 1, innerBodyFrom, innerBodyFrom + "עליה".length, "הערה_על_הערה", 1);
+    // the band note and the endnote
+    for (const [command, body] of [["מדור_א", `מדור ${i}`], ["הערתסיום", `סוף ${i}`]]) {
+      const marker = `#${command}[`;
+      const from = base + idx(marker);
+      const bodyFrom = from + marker.length;
+      row(from, bodyFrom + body.length + 1, bodyFrom, bodyFrom + body.length, command);
+    }
+    // the deferred pair, when the chapter has one
+    if (i % 40 === 7) {
+      const marker = `#הערה_בשם("נ${i}")`;
+      const def = `#גוף_הערה("נ${i}")[גוף ${i}]`;
+      const from = base + idx(marker);
+      const defFrom = base + idx(def);
+      const bodyFrom = defFrom + `#גוף_הערה("נ${i}")[`.length;
+      row(from, from + marker.length, bodyFrom, bodyFrom + `גוף ${i}`.length, "הערה", 0, {
+        name: `נ${i}`,
+        defFrom,
+        defTo: defFrom + def.length,
+      });
+    }
+    text += gap + line;
+  }
+  return { text, rows };
+}
+
 export async function run() {
   // ------------------------------------------------ the answer, held still
+  const kind = notesOfEveryKind();
   const docs = {
     sefer: sefer(30),
     "tables and lists": Array.from({ length: 90 }, (_, i) => `#כותרת1[${i}]\n\n${table(3)}\n${list(3)}\nשורה ${i} #הערה[בשורה ${i}] סוף.\n`).join("\n"),
-    "notes of every kind": Array.from(
-      { length: 200 },
-      (_, i) =>
-        `פסקה ${i} #הערה[הערה ${i} #הערה_על_הערה[עליה]] ו#מדור_א[מדור ${i}] ו#הערתסיום[סוף ${i}] // הערה\n` +
-        (i % 9 === 0 ? `/* חסום\nעוד */ ו#גמרא[שבת][כא.] #מעבר_עמוד\n` : "") +
-        (i % 40 === 7 ? `סימן #הערה_בשם("נ${i}") כאן.\n\n#גוף_הערה("נ${i}")[גוף ${i}]\n` : ""),
-    ).join("\n"),
+    "notes of every kind": kind.text,
   };
   const boxes = {
     "the body": null,
@@ -328,6 +377,7 @@ export async function run() {
   {
     clearScanCache();
     const doc = docs["notes of every kind"];
+    install(doc, kind.rows);
     const outer = notesIn(doc).filter((n) => n.depth === 0 && n.hasBody && doc.slice(n.bodyFrom, n.bodyTo).includes("#הערה_על_הערה["));
     ok("the document has notes with notes on them", outer.length > 100, outer.length);
     const mid = doc.indexOf("פסקה", doc.length >> 1) + 2;
@@ -346,7 +396,11 @@ export async function run() {
       const told = wholeDrawCount();
       state = state.update({ effects: setLeaderCaret.of(caret === null ? null : caret + 1) }).state;
       if (wholeDrawCount() !== told) stale.push({ where, drawnAgainInsideTheSameNote: true });
+      const beforeText = state.doc.toString();
       state = state.update({ changes: { from: mid + typed, insert: "א" } }).state;
+      // The mirror's carry: a prose keystroke keeps the installed index for the
+      // new text until the engine's answer replaces it.
+      carryIndex(beforeText, [{ from: mid + typed, to: mid + typed, insert: "א" }], state.doc.toString());
       typed += 1;
       const d = disagreement(state, drawnWhole(state));
       if (d) wrong.push({ where, ...d });
@@ -376,6 +430,7 @@ export async function run() {
     try {
       const doc = docs["notes of every kind"];
       clearScanCache();
+      install(doc, kind.rows);
       const state = EditorState.create({ doc, extensions: WRITER });
       const chips = [];
       for (const it = state.field(proseMode).deco.iter(); it.value; it.next()) {

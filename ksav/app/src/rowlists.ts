@@ -15,14 +15,14 @@
 
 import { t, tf } from "./i18n";
 import { el } from "./dom";
-import { docTextOf, type Scan } from "./spans";
+import { docTextOf } from "./spans";
 import * as runtime from "./runtime";
 import * as panelrows from "./panelrows";
 import type { PanelRow, PanelList } from "./panelrows";
 import { togglePanel, mountPanel, placeAtPointer } from "./panels";
 import { setTree, paneTree } from "./panestate";
 import type { MarkSpan } from "./api";
-import { notesIn, notesOf, markersFor, noteAt, noteDestination, destinationTargets, retargetNote, scaffold, deleteNote } from "./notes";
+import { notesIn, markersFor, noteAt, noteDestination, destinationTargets, retargetNote, scaffold, deleteNote } from "./notes";
 import { closeNoteMenu, closeSpellMenu } from "./spellcheck";
 import type { OutlineRow } from "./api";
 import { keyedReconciler, type KeyedReconciler } from "./reconcile";
@@ -207,13 +207,18 @@ export async function renderFindPane() {
   drawList(host, rows, LOOKS.find);
 }
 
-export async function renderNotesPane(scanned?: Scan) {
+export async function renderNotesPane() {
   if (!runtime.view) return;
   // A row jumps to wherever the prose actually is. For a deferred note that is
   // the `#גוף_הערה` at the end of the file, which is the whole point of the row:
   // the marker is easy to find and the prose is not.
+  //
+  // The notes are the engine's index, installed by `indexmirror.ts` (#238,
+  // #443) — this renderer takes no scan and walks nothing. Until the engine has
+  // described this text the list is empty (pending), and the next pane refresh
+  // or compile draws the answer.
   const doc = docTextOf(runtime.view.state.doc);
-  const notes = scanned ? notesOf(doc, scanned) : notesIn(doc);
+  const notes = notesIn(doc);
   // The markers the last compile printed, where it printed any. The drawer is
   // redrawn on a keystroke and a compile is seconds behind it, so an offset that
   // no longer names the same note simply matches nothing and that row counts

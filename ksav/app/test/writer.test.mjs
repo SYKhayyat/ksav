@@ -16,6 +16,8 @@ import * as notenav from "../.tmp-test/notenav.mjs";
 import * as notes from "../.tmp-test/notes.mjs";
 import { minimalChange } from "../.tmp-test/diff.mjs";
 import { stubEdits, settledEdits } from "./fakeedits.mjs";
+import { inline, install } from "./noterows.mjs";
+import { settled, stubWords } from "./fakewords.mjs";
 
 /** The replaced spans of a state's prose drawing, as [from, to]. */
 function hidden(state) {
@@ -108,6 +110,7 @@ export async function run() {
   // and did what the answer said. A fake view: the state, and a dispatch that
   // applies.
   const ndoc = "לפני#הערה[עיין שם בפנים] אחרי.\n";
+  install(ndoc, [inline(ndoc, "#הערה[", "עיין שם בפנים")]);
   const n = notes.notesIn(ndoc)[0];
   ok("the fixture has its note", !!n, notes.notesIn(ndoc));
   const fake = (anchor) => {

@@ -3,6 +3,7 @@ import { stubEdits } from "./fakeedits.mjs";
 import * as tables from "../.tmp-test/table.mjs";
 import * as lists from "../.tmp-test/lists.mjs";
 import * as actions from "../.tmp-test/notes.mjs";
+import { deferred as deferredRow, inline, install } from "./noterows.mjs";
 import { dirOf } from "../tools/paths.mjs";
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";

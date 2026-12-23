@@ -8,6 +8,7 @@
 import { check, ok } from "./harness.mjs";
 import * as sub from "../.tmp-test/subrange.mjs";
 import * as notes from "../.tmp-test/notes.mjs";
+import { inline, install } from "./noterows.mjs";
 import { ChangeSet, EditorState, Text } from "@codemirror/state";
 
 function rng(seed) {
@@ -75,6 +76,7 @@ export async function run() {
   // around it moves, and a deleted id is nothing — not the nearest note.
   {
     const two = "א #הערה[ראשונה] ב #הערה(שם: \"x\")[שנייה] ג.";
+    install(two, [inline(two, "#הערה[", "ראשונה"), inline(two, "#הערה(שם", "שנייה")]);
     const [n1, n2] = notes.notesIn(two);
     const id = sub.freshId(two, () => 0.5);
     const pin = (doc, n, i) => {
@@ -86,11 +88,16 @@ export async function run() {
     const p2 = pin(two, n2, "n2");
     ok("a note with arguments takes it after them", p2?.includes(`#הערה(שם: "x", מזהה: "n2")[שנייה]`), p2);
     const moved = "פתיחה חדשה. " + p1;
+    // The engine's rows for the moved document: the same two notes, further on.
+    install(moved, [inline(moved, "#הערה(מזהה", "ראשונה"), inline(moved, "#הערה(שם", "שנייה")]);
     check("the pin finds its note after the text moves", sub.pinnedNote(moved, id)?.text, "ראשונה");
     check("…and still parses as the same notes", notes.notesIn(moved).length, 2);
+    install(two, [inline(two, "#הערה[", "ראשונה"), inline(two, "#הערה(שם", "שנייה")]);
     check("an id that is gone finds nothing", sub.pinnedNote(two, id), null);
+    install(p1, [inline(p1, "#הערה(מזהה", "ראשונה"), inline(p1, "#הערה(שם", "שנייה")]);
     check("a pinned note says its id", sub.pinOf(p1, notes.notesIn(p1)[0]), id);
     check("an unpinned one has none", sub.pinOf(p1, notes.notesIn(p1)[1]), null);
+    install("#הערה()[x]", [inline("#הערה()[x]", "#הערה()[", "x")]);
     check("an empty-argument head takes the id inside the parens", pin("#הערה()[x]", notes.notesIn("#הערה()[x]")[0], "q"), "#הערה(מזהה: \"q\")[x]");
     ok("fresh ids are not ones already used", sub.freshId(p1, (() => { let k = 0; return () => (k++ === 0 ? 0.5 : 0.25); })()) !== id);
   }

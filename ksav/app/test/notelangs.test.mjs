@@ -16,6 +16,8 @@ import {
   retargetNote,
   tieredNoteAt,
 } from "../.tmp-test/notes.mjs";
+import { plan } from "../.tmp-test/insert.mjs";
+import { inline, install } from "./noterows.mjs";
 
 // Every question the note path answers, asked in **both** languages.
 //
@@ -85,6 +87,8 @@ export async function run() {
   for (const lang of LANGS) {
     const inside = `#${tierCommand(1, lang)}[`;
     const doc = docIn(lang) + inside;
+    // The engine's row for the half-typed note at the end of this document.
+    install(doc, [inline(doc, inside, "", { command: tierCommand(1, lang), unclosed: true })]);
     const snippet = tieredNoteAt(doc, doc.length, lang);
     const found = noteFor(snippet);
     ok(`${lang}: a note inside a note is tier 2`, !!found, snippet);
@@ -127,6 +131,7 @@ export async function run() {
   for (const lang of LANGS) {
     const marker = `#${DEFAULT_NOTE_KIND[lang]}[a note]`;
     const doc = docIn(lang) + marker + "\n";
+    install(doc, [inline(doc, marker, "a note", { command: DEFAULT_NOTE_KIND[lang] })]);
     const note = noteAt(doc, doc.indexOf(marker) + 2);
     ok(`${lang}: the note is found`, !!note);
     const targets = destinationTargets(doc, note);
@@ -227,6 +232,8 @@ export async function run() {
   for (const lang of LANGS) {
     const marker = `#${DEFAULT_NOTE_KIND[lang]}[`;
     const doc = `${docIn(lang)}${marker}a note]\n`;
+    // The engine's rows for this document, installed by text.
+    install(doc, [inline(doc, marker, "a note", { command: DEFAULT_NOTE_KIND[lang] })]);
     const found = notesIn(doc);
     check(`${lang}: the note is in the index`, found.length, 1);
     ok(`${lang}: and is found at its marker`, !!noteAt(doc, doc.indexOf(marker) + 2));

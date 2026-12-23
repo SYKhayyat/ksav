@@ -3,7 +3,7 @@
 import { check, ok } from "./harness.mjs";
 import * as layouts from "../.tmp-test/layouts.mjs";
 import * as panes from "../.tmp-test/panes.mjs";
-import { notesIn } from "../.tmp-test/notes.mjs";
+import { inline, install } from "./noterows.mjs";
 
 /** Each box as its mode and scope, left to right and top to bottom. */
 const boxes = (t) => panes.leaves(t).map((l) => [l.view.mode, l.view.scope]);
@@ -56,7 +56,12 @@ export function run() {
   }
 
   {
-    const facts = layouts.factsOf(notesIn("#fnote[a #tier1[b]]"), []);
+    const shalem = "#fnote[a #tier1[b]]";
+    const notes = install(shalem, [
+      inline(shalem, "#fnote[", "a #tier1[b]", { command: "fnote" }),
+      inline(shalem, "#tier1[", "b", { command: "tier1", depth: 1 }),
+    ]);
+    const facts = layouts.factsOf(notes, []);
     check("a note on a note adds no series box of its own", facts.series.length, 1);
     ok("…only the nested one", facts.nested);
   }

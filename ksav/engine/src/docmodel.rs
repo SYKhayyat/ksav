@@ -210,11 +210,15 @@ fn is_letter(c: char) -> bool {
 }
 
 fn is_mark(c: char) -> bool {
-    matches!(c as u32,
-        0x0300..=0x036f | 0x0591..=0x05bd | 0x05bf | 0x05c1..=0x05c2 |
-        0x05c4..=0x05c5 | 0x05c7 | 0x0610..=0x061a | 0x064b..=0x065f |
-        0x0670 | 0x06d6..=0x06dc | 0x06df..=0x06e4 | 0x06e7..=0x06e8 |
-        0x06ea..=0x06ed | 0x20d0..=0x20f0 | 0xfe00..=0xfe0f | 0xfe20..=0xfe2f)
+    // What `\p{M}` was in the TypeScript this replaced: every combining mark.
+    // The Hebrew block is `girsa-hebrew`'s answer, not written out again — a
+    // hand-written copy of it gets the four punctuation marks that sit inside
+    // the range wrong, and `marks.rs` there records that.
+    girsa_hebrew::is_mark(c)
+        || matches!(c as u32,
+            0x0300..=0x036f | 0x0610..=0x061a | 0x064b..=0x065f |
+            0x0670 | 0x06d6..=0x06dc | 0x06df..=0x06e4 | 0x06e7..=0x06e8 |
+            0x06ea..=0x06ed | 0x20d0..=0x20f0 | 0xfe00..=0xfe0f | 0xfe20..=0xfe2f)
 }
 
 fn near_is_letter(c: char) -> bool {

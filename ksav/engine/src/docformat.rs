@@ -1148,7 +1148,10 @@ impl OrgCtx {
         let chars: Vec<char> = line.chars().collect();
         let n = chars.len();
         let mut i = 0usize;
-        let escape_math = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
+        // A math formula becomes the inside of a Typst string literal, and
+        // `escape::in_a_string` is the one escaper that knows the order —
+        // doubling the backslash after the quote turns `\"` into `\\"`.
+        let escape_math = |s: &str| crate::escape::in_a_string(s);
         while i < n {
             if chars[i] == '\\' && i + 1 < n && chars[i + 1] == '[' {
                 if let Some(end) = (i + 2..n.saturating_sub(1)).find(|&j| chars[j] == '\\' && chars[j + 1] == ']') {
@@ -1821,6 +1824,23 @@ mod tests {
         assert!(out.contains("[^1]"), "{out}");
         assert!(out.contains("[^1]: הערה שלי"), "{out}");
         assert!(!out.contains("גוף_הערה"), "{out}");
+    }
+
+    /// A value out of the Org file never becomes live markup on the way in.
+    ///
+    /// The importer wraps converted text in `#שער[…]`, `#הערה[…]`,
+    /// `#ציטוט[…]` and the rest (prohibition: issue 50), and every one of those
+    /// bodies is `escape::content`'s output — this is the test that claim
+    /// rests on, and the fence's exemption for this file rests on the test.
+    #[test]
+    fn org_import_escapes_the_markup_a_document_contains() {
+        let org = "#+TITLE: a]#evil[\n\n#+begin_quote\nb]#evil[\n#+end_quote\n\nText[fn:1]\n\n[fn:1] c]#evil[\n";
+        let answer = convert("org", "ksav", org);
+        let body = answer["body"].as_str().unwrap();
+        assert!(!body.contains("]#evil["), "{body}");
+        assert!(body.contains(r"a\]\#evil\["), "{body}");
+        assert!(body.contains(r"b\]\#evil\["), "{body}");
+        assert!(body.contains(r"c\]\#evil\["), "{body}");
     }
 
     #[test]

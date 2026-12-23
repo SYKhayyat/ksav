@@ -648,6 +648,13 @@ const RULES = [
       // and `smart_navigation.rs`'s combined-sheet test compiles a quote that
       // carries `]`, `[`, `#` and `\` to prove the box closes around it.
       "ksav/engine/src/post.rs",
+      // The Org importer (`format`, org → ksav) wraps converted lines in the
+      // note, quote, title and table bodies, and every value it interpolates
+      // has already been through `escape_marked`/`escape::content` — the two
+      // ` ` sentinels in those format strings are where built markup sits,
+      // and prose never is. The claim has a test: `docformat.rs`'s
+      // `org_import_escapes_the_markup_a_document_contains`.
+      "ksav/engine/src/docformat.rs",
     ],
   },
   {

@@ -51,7 +51,6 @@ export const EXPECTED = [
   { id: "owners · which bracket closes which, and when a closer is refused · the view does not answer it too", issue: 444, why: "brackets.ts:124 enclosingGroups · :186 moveOutTarget · bracket-lint.ts" },
   { id: "owners · what promoting or demoting a heading does to its subtree · the view does not answer it too", issue: 444, why: "headings.ts:208 promote · :213 demote · :622 levelUnder" },
   { id: "owners · which operation is available at this caret · the view does not answer it too", issue: 444, why: "structure.ts:1056 structureAt" },
-  { id: "owners · whether a parameter, a height or a page-setup value is acceptable · the view does not answer it too", issue: 442, why: "settings.ts, pagefields, styles.ts (refusals computed beside the compile)" },
   { id: "owners · what is wrong, where, and in which words · the view does not answer it too", issue: 443, why: "bracket-lint.ts (a linter over the client's own parse)" },
   // ---- incremental.mjs (#445 is fixed) ----
   //

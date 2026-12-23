@@ -259,7 +259,11 @@ export const QUESTIONS = [
     id: "validity",
     question: "whether a parameter, a height or a page-setup value is acceptable",
     engine: "validity",
-    view: ["settings.ts, pagefields, styles.ts (refusals computed beside the compile)"],
+    // #442 named settings.ts and styles.ts here, for refusals beside the
+    // compile. The refusals are the engine's `validity` service (`DocConfig`
+    // and `spec_refusals_of`); what those files keep is the field schema and
+    // the controls, which is a settings form rather than a value judgment.
+    view: [],
     issue: 442,
   },
   {

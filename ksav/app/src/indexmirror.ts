@@ -253,10 +253,23 @@ export function mirrorNotes(
   };
 }
 
+/** Mirrors whose editor was built before there was an engine. */
+const WAITING = new Set<() => void>();
+
+/**
+ * The engine is here: open every waiting mirror's document now. Without this a
+ * document reopened at boot has no note index until the writer types in it, and
+ * its notes box stands empty (#480).
+ */
+export function engineArrived(): void {
+  for (const start of [...WAITING]) start();
+}
+
 /**
  * A mirror that waits for its engine. `backend` is asked, not held, because the
  * engine can arrive after the first editor does: a document opened before it
- * starts mirroring on its first change, with the whole text as it is then.
+ * starts mirroring at `engineArrived` (or on its first change), with the whole
+ * text as it is then.
  */
 export function mirrorWhenReady(
   backend: () => Pick<Backend, "notes"> | undefined,
@@ -264,19 +277,26 @@ export function mirrorWhenReady(
 ): Pick<NoteMirror, "update" | "close"> {
   let mirror: NoteMirror | null = null;
   let closed = false;
+  let latest = initial;
   const start = (doc: Doc) => {
     const b = backend();
-    if (b) mirror = mirrorNotes(b, doc);
+    if (!b) return;
+    mirror = mirrorNotes(b, doc);
+    WAITING.delete(arrived);
   };
+  const arrived = () => start(latest);
+  WAITING.add(arrived);
   start(initial);
   return {
     update(u) {
       if (closed) return;
+      latest = u.state.doc as Doc;
       if (mirror) mirror.update(u);
       else if (u.docChanged) start(u.state.doc);
     },
     close() {
       closed = true;
+      WAITING.delete(arrived);
       mirror?.close();
     },
   };

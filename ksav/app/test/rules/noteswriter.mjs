@@ -92,7 +92,8 @@ async function openDerived(app, name, text, sentinel) {
     delete s.panes;
     localStorage.setItem("ksav.settings", JSON.stringify(s));
   });
-  await page.reload({ waitUntil: "networkidle" });
+  await page.reload({ waitUntil: "load" });
+  await page.locator(".cm-content").first().waitFor();
   await page.waitForFunction(() => document.querySelector("[data-pane] .cm-content")?.cmView, null, { timeout: 30_000 });
   await page.waitForFunction(() => document.querySelectorAll("[data-pane] .notes-box-head").length > 0, null, {
     timeout: 10_000,
@@ -405,7 +406,8 @@ try {
     const win = await openDerived(app, "reopen.ksav", doc, "שורה ראשונה");
     const { page, errors, close } = win;
     try {
-      await page.reload({ waitUntil: "networkidle" });
+      await page.reload({ waitUntil: "load" });
+  await page.locator(".cm-content").first().waitFor();
       await page.waitForFunction(() => document.querySelector("[data-pane] .cm-content")?.cmView, null, { timeout: 30_000 });
       await page.waitForTimeout(1500);
       const panes = await page.evaluate(PANES);

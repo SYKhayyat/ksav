@@ -1,6 +1,6 @@
 import { ok, check } from "./harness.mjs";
 import { EditorState } from "@codemirror/state";
-import { mirrorNotes, mirrorWhenReady, editsOf, spansOf } from "../.tmp-test/indexmirror.mjs";
+import { mirrorNotes, mirrorWhenReady, engineArrived, editsOf, spansOf } from "../.tmp-test/indexmirror.mjs";
 import { notesIn } from "../.tmp-test/notes.mjs";
 
 // The editor's half of the engine's note index (#238): every change reaches the
@@ -270,6 +270,19 @@ export async function run() {
       "sharing nothing with the wire",
       spans[0] !== wire[0] && spans[0].deferred !== wire[0].deferred,
     );
+  }
+
+  {
+    // A reopened document: the engine arrives and nobody types (#480).
+    const engine = fakeEngine();
+    let ready = null;
+    const m = mirrorWhenReady(() => ready, EditorState.create({ doc: "א" }).doc);
+    ready = engine;
+    engineArrived();
+    engineArrived();
+    await new Promise((r) => setTimeout(r, 0));
+    check("the engine arriving opens the text, once, with nothing typed", engine.calls.map((c) => c.text), ["א"]);
+    m.close();
   }
 
   {

@@ -16,6 +16,7 @@
 // Nothing in this file decides what the window looks like; `render()` does that,
 // and this calls it at the one moment there is something to draw.
 
+import { engineArrived } from "./indexmirror";
 import { makeWiring } from "./wiring";
 
 import * as crash from "./crash";
@@ -185,6 +186,7 @@ export async function boot() {
   const status = document.getElementById("status")!;
   status.textContent = t("rendering");
   if (!runtime.backend) runtime.setBackend(await createBackend());
+  engineArrived();
   const badge = document.getElementById("engine-badge");
   if (badge) {
     const labels: Record<string, string> = {

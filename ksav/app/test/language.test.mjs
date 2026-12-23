@@ -31,7 +31,6 @@ const SRC = path.resolve(dirOf(import.meta.url), "..", "src");
 import { docLang, translated, insertionAt } from "../.tmp-test/mode.mjs";
 import { applyPick, destinationLines, hasLine, noteFor } from "../.tmp-test/notes.mjs";
 import { DESTINATIONS, PRESETS, pickLine, presetLines } from "../.tmp-test/channels.mjs";
-import { plan } from "../.tmp-test/insert.mjs";
 
 const HEBREW = /\p{Script=Hebrew}/u;
 
@@ -195,14 +194,10 @@ check(
   '#bold[דבר "צד" כאן]',
 );
 
-// The writer's own text never passes through the table. `plan` splices the
-// selection in after translation, so a Hebrew word that happens to be in it is
-// safe — this asserts the property that makes the table safe to apply at all.
-{
-  const doc = "An English page here.\n";
-  const r = plan(doc, 3, 6, "מקורות", "#הדגשה[|]");
-  check("a selected Hebrew word is not translated", r.text, "#bold[מקורות]");
-}
+// The writer's own text never passes through the translation table when the
+// selection is wrapped: `insertedit plan` splices the selection in after
+// translating the snippet. That rule is the engine's now (#444) and is checked
+// in `test/rules/editrules.mjs` over the loopback.
 
 // --------------------------------------- 3. every destination, in English
 

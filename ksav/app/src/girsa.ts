@@ -21,7 +21,7 @@ import { docTextOf, bodyAt, scanDoc } from "./spans";
 import { citationMarkup } from "./citation";
 import { t, tf } from "./i18n";
 import { el } from "./dom";
-import { insertSnippet } from "./insert";
+import { insertSnippet } from "./insertion";
 import { openPanel, closePanel, mountPanel, isPanelOpen } from "./panels";
 import { scheduleCompile } from "./compile";
 import { askArrival } from "./formmodal";
@@ -404,11 +404,12 @@ function showMekoros(at: number, phrase: string, answer: Mekoros): void {
     // citation panel: the most sefer-specific note in the product was the one
     // that ignored the preference.
     runtime.view.dispatch({ selection: { anchor: at } });
-    insertSnippet(citationMarkup(place));
+    void insertSnippet(citationMarkup(place)).then((went) => {
+      if (went) scheduleCompile();
+    });
     closeMekoros();
     runtime.view.focus();
     setStatus(place.display, "ok");
-    scheduleCompile();
   };
 
   const said = el("div", { class: "spell-word" }, [answer.said]);
@@ -669,7 +670,7 @@ async function takeArrivals(): Promise<boolean> {
           continue;
         }
         if (what === "insert") {
-          insertSnippet(arrival.markup);
+          void insertSnippet(arrival.markup);
           took.push(arrival.id);
           continue;
         }
@@ -682,7 +683,7 @@ async function takeArrivals(): Promise<boolean> {
       took.push(arrival.id);
       continue;
     }
-    insertSnippet(arrival.markup);
+    void insertSnippet(arrival.markup);
     took.push(arrival.id);
   }
   arrivalsTaken = took;

@@ -36,7 +36,7 @@ import { docTextOf } from "./spans";
 import { foldAll, unfoldAll } from "@codemirror/language";
 import { healAll } from "./bracket-lint";
 import { insertFold, hideBlockHere, hideLineHere, hiddenBreak, makeListHere, addContentsHere, foldToLevel, foldListsToDepth, runStructureAction, entityAct } from "./editoracts";
-import { insertSnippet, insertCommand, tieredNoteHere, docLang } from "./insert";
+import { insertSnippet, insertCommand, tieredNoteHere, docLang } from "./insertion";
 import { jumpDeferred, deferHere, recallHere, deferAll, inlineAll, sortDeferredBodies } from "./deferred-editor";
 import { linkifySelection, refreshSources, askForMekor } from "./girsa";
 import { openSmartNav } from "./smartnav";
@@ -111,7 +111,7 @@ export const BUILT_IN: { id: string; run: (v: EditorView) => boolean }[] = [
         setStatus(t("whyNoteOnNoteNeedsANote"), "warn");
         return false;
       }
-      insertSnippet(tieredNoteHere(doc, at));
+      void tieredNoteHere(doc, at).then((snippet) => insertSnippet(snippet));
       return true;
     },
   },

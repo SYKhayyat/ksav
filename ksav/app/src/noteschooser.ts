@@ -14,7 +14,7 @@ import * as runtime from "./runtime";
 import { editDoc, setStatus, closeMenus } from "./runtime";
 import { openPanel, closePanel } from "./panels";
 import { t, tf } from "./i18n";
-import { dirLang } from "./insert";
+import { dirLang } from "./insertion";
 import { applyPick } from "./notes";
 import { docTextOf } from "./spans";
 import { wordsOf } from "./words";

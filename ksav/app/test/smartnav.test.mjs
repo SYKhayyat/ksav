@@ -15,7 +15,7 @@ import { check, ok, notOk } from "./harness.mjs";
 import { setLang, t, tf } from "../.tmp-test/i18n.mjs";
 import * as runtime from "../.tmp-test/runtime.mjs";
 import { fakeView } from "./harness.mjs";
-import { wireInsert } from "../.tmp-test/insert.mjs";
+import { wireInsert } from "../.tmp-test/insertion.mjs";
 import { applyPick } from "../.tmp-test/notes.mjs";
 import { troubleSaid } from "../.tmp-test/diagnostics.mjs";
 import {

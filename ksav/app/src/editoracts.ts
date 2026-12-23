@@ -21,7 +21,7 @@ import { unfoldAll, foldEffect, foldService } from "@codemirror/language";
 import type { EditorView } from "@codemirror/view";
 import type { CommandEditAnswer, EditAnswer } from "./api";
 import { commandEdit, listEdit } from "./edits";
-import { docLang } from "./insert";
+import { docLang } from "./insertion";
 import { noteAction } from "./macros";
 import { scheduleCompile } from "./compile";
 import * as runtime from "./runtime";

@@ -29,13 +29,13 @@ import {
   regionsIn,
   samePick,
 } from "./channels";
-import { insertSnippet } from "./insert";
+import { insertSnippet } from "./insertion";
 import { regionShown } from "./notes";
 import { el } from "./dom";
 import * as runtime from "./runtime";
 import { docTextOf } from "./spans";
 import { t } from "./i18n";
-import { docLang } from "./insert";
+import { docLang } from "./insertion";
 import { renderStylesPanel } from "./stylespanel";
 import { styleRow, selectControl, textControl } from "./stylecontrols";
 import * as panelviews from "./panelviews";
@@ -197,7 +197,9 @@ export function destinationRows(): Node[] {
           "button",
           {
             class: "note-use",
-            onClick: () => insertSnippet(channels.pickLine(stylePick, docLang())),
+            onClick: () => {
+              void insertSnippet(channels.pickLine(stylePick, docLang()));
+            },
           },
           ["+ " + t("channelInsertNote")],
         ),

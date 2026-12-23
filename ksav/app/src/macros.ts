@@ -186,7 +186,7 @@ import { makeWiring } from "./wiring";
 import { settings, saveSettings } from "./settings";
 import { t, tf } from "./i18n";
 import { setStatus, rerenderChrome, view } from "./runtime";
-import { commandOf, insertSnippet } from "./insert";
+import { commandOf, insertSnippet } from "./insertion";
 import { scheduleCompile } from "./compile";
 import { voidAction } from "./asyncaction";
 import { actionName } from "./actions";
@@ -327,7 +327,7 @@ export function playMacro(macro: Macro, times = 1) {
           selection: { anchor: sel.from + step.text.length },
         });
       } else if (step.kind === "snippet") {
-        insertSnippet(step.snippet);
+        void insertSnippet(step.snippet);
       } else {
         // `run` rather than the wiring's runner: replaying a macro must not
         // record its own steps if the writer is recording a macro that plays

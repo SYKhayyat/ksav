@@ -33,7 +33,7 @@ export const CLASSIFIED = {
   deferred: { kind: "model", issue: 442, why: "which page a deferred note prints on" },
   marks: { kind: "model", issue: 442, why: "which ranges are notes, headings, emphasis" },
   lists: { kind: "model", issue: 444, why: "what Enter, Tab and Backspace do in a list" },
-  insert: { kind: "model", issue: 444, why: "what a command or snippet becomes at the caret" },
+  insertion: { kind: "transport", issue: null, why: "the client half of the engine's insertedit: the one insertion path and the writer's snippet settings" },
   headings: { kind: "model", issue: 444, why: "promote and demote, and the level under the caret" },
   notenav: { kind: "transport", issue: null, why: "the client half of the engine's noteflow: which box shows a note, and the two keys" },
   // `BUILT_IN` is the command vocabulary — what the palette lists, what a key can
@@ -184,7 +184,9 @@ export const QUESTIONS = [
     id: "edit-insert",
     question: "what a command or snippet becomes at the caret",
     engine: "insertedit",
-    view: ["insert.ts:93 plan · :226 tieredNoteHere · :59 commandOf"],
+    // `insert.ts` is deleted (#444): `insertion.ts` is the insertion path and
+    // the rules are the engine's `insertedit`.
+    view: [],
     issue: 444,
   },
   {

@@ -1,0 +1,321 @@
+// What happens when a command reaches the document — asked of the engine,
+// performed here.
+//
+// # Why this module exists
+//
+// Insertion is the path this repository has paid the most for. 384 of 1,026 UI
+// insertions once produced uncompilable Typst; the fix was a generated grid that
+// compiles every legal one. Then the *decision* — is this legal here, does it
+// continue a series, is it a note and therefore a layout rather than a string,
+// where does the caret land — was TypeScript in `insert.ts`, and it is the
+// engine's `insertedit` service now (#444): `plan` answers refuse / note / edit
+// / rewrite, `tiered-note` writes the tiered note call in the document's
+// language, `doc-lang` says which language that is and `command-of` names the
+// command a snippet begins with.
+//
+// What is left here is the view's half — **the** insertion path every toolbar
+// button, menu entry, palette row, key binding and snippet expansion ends in,
+// and the plumbing that is the view's and not the document's:
+//
+//  - `snippetTab` and the snippet map are the writer's own settings;
+//  - `insertCommand` looks a command up in the registry the engine served
+//    (`runtime.commandByName`) — a lookup, not a rule;
+//  - `dirLang` is the page setup: the tiebreak a document with no letters in it
+//    has stated and the text cannot;
+//  - `wireInsert` is the shell's (`main.ts`): the macro recorder and the note
+//    chooser's own apply.
+//
+// # The split
+//
+// `insertSnippet` returns whether anything went in, and it is `async` now
+// because the answer is the engine's: the three callers that follow it with
+// `scheduleCompile()` await it, because a refusal is a `setStatus(…, "warn")`
+// and a compile that had nothing to compile overwrites it with `✓ 3 עמ׳` a few
+// milliseconds later.
+
+import type { EditorView } from "@codemirror/view";
+import type { InsertEditAnswer } from "./api";
+import type { NotePick } from "./channels";
+import { insertEdit, remembered } from "./edits";
+import { inSeries, resequenceAt } from "./numbering";
+import * as runtime from "./runtime";
+import { editDoc, setStatus } from "./runtime";
+import { docConfig, settings } from "./settings";
+import { docTextOf } from "./spans";
+import { t, tf } from "./i18n";
+
+// # The wiring
+//
+// What the insertion path cannot answer stays in the shell: whether the macro
+// recorder is listening, and the notes chooser's own apply. They arrive as one
+// registered object — same contract as the chrome's `ChromeWiring` and the
+// palette's `PaletteWiring` — registered by main's boot in `installHooks`.
+
+export interface InsertWiring {
+  /** Tell the macro recorder a snippet was inserted with no action behind it. */
+  noteSnippet(raw: string): void;
+  /** Hand a note pick to the chooser's apply — the one place that runs it. */
+  applyNotePick(
+    pick: NotePick,
+    sel?: { to?: number; text?: string; marker?: string },
+  ): void;
+  /** From the note just made, back to its marker; false when there is none. */
+  returnFromNote(v: EditorView): boolean;
+}
+
+let insertWired: InsertWiring | undefined;
+
+/** Register the insertion wiring. Called once, from main.ts's boot. */
+export function wireInsert(w: InsertWiring): void {
+  insertWired = w;
+}
+
+/** The wiring, registered at boot. */
+export const insertWiring = (): InsertWiring => {
+  if (!insertWired) throw new Error("wireInsert was never called: the insertion wiring is missing");
+  return insertWired;
+};
+
+// ---------------------------------------------------------------- the language
+
+/**
+ * What the page direction says the document is.
+ *
+ * Not an answer to "what language is this document" — that is `docLang`, and it
+ * asks the text. This is the *tiebreak* the text cannot supply: a document with
+ * no letters in it has said nothing, and the direction is then the only thing
+ * the writer has stated. Passed into the pure modules, which know about text
+ * and deliberately nothing about page setup.
+ */
+export function dirLang(): "he" | "en" {
+  return docConfig().dir === "ltr" ? "en" : "he";
+}
+
+function langOf(answer: InsertEditAnswer | null): "he" | "en" | null {
+  return answer?.lang === "he" || answer?.lang === "en" ? answer.lang : null;
+}
+
+/** The `doc-lang` ask itself. */
+function askDocLang(doc: string, pos: number): Promise<InsertEditAnswer> {
+  return insertEdit(doc, "doc-lang", { pos, whenSilent: dirLang() });
+}
+
+/**
+ * The language a generated command is written in: the document's, never the
+ * interface's. Three surfaces asked this the same way and a fourth arrived with
+ * the deferred markers, so it is a function now.
+ *
+ * The answer is the engine's `insertedit doc-lang` — the call the caret sits
+ * inside, then the majority of its commands, then the majority of its letters.
+ * This is a synchronous question on a dozen call sites (a menu label, a ribbon
+ * tooltip, a generated command name), so it reads the engine's last answer for
+ * this caret (`edits.remembered`) and asks once when it has none; until the
+ * answer lands the page direction answers, which is the same tiebreak the
+ * engine was given as `whenSilent`.
+ */
+export function docLang(): "he" | "en" {
+  const v = runtime.view;
+  if (!v) return dirLang();
+  const doc = docTextOf(v.state.doc);
+  const pos = v.state.selection.main.from;
+  const answer = remembered<InsertEditAnswer>(`doc-lang:${pos}`, doc, () => askDocLang(doc, pos));
+  return langOf(answer) ?? dirLang();
+}
+
+/**
+ * The tiered note to write at `pos`, in the document's own language.
+ *
+ * Four surfaces write this — `Ctrl+Shift+N`, the toolbar's `⁑`, the Insert menu
+ * and "hang another note off this one" in the notes pane — and all four had the
+ * same line of code in them, which is exactly the arrangement that let the
+ * generated command drift out of English in the first place. The engine writes
+ * the call (`insertedit tiered-note`) from the note depth at the caret and the
+ * document's language.
+ */
+export async function tieredNoteHere(doc: string, pos: number): Promise<string> {
+  try {
+    const answer = await insertEdit(doc, "tiered-note", { pos, lang: docLang() });
+    return answer.snippet ?? "";
+  } catch (e) {
+    // No answer, no insertion: an empty snippet inserts nothing and the writer
+    // is not shown a half-written call.
+    console.warn("ksav: the tiered note did not answer", e);
+    return "";
+  }
+}
+
+// ---------------------------------------------------------------- the command
+
+/**
+ * The command a snippet inserts, for a description — `#הדגשה[|]` reads as
+ * `#הדגשה`.
+ *
+ * The engine's `insertedit command-of` reads it, which allows a bare name by
+ * putting the `#` in front of it (#304). A synchronous reader (a macro's
+ * description in a list), so it is the shelf's: the answer for this snippet's
+ * text when it has landed, and no name until it does — a description that falls
+ * back to the snippet's first words is a description, not a guess at a command.
+ */
+export function commandOf(snippet: string): string | null {
+  const answer = remembered<InsertEditAnswer>("command-of", snippet, () =>
+    insertEdit(snippet, "command-of", { snippet }),
+  );
+  return answer?.command ?? null;
+}
+
+// ---------------------------------------------------------------- the insertion
+
+/** A note pick from the engine's answer, or null when it is not one. */
+function pickOf(raw: Record<string, unknown> | undefined): NotePick | null {
+  if (!raw) return null;
+  const dest = raw.dest;
+  if (typeof dest !== "string") return null;
+  const region = raw.region;
+  return { dest: dest as NotePick["dest"], region: typeof region === "string" ? region : null };
+}
+
+/**
+ * Write a snippet at the caret. **The** insertion path — every toolbar button,
+ * menu entry, palette row, key binding and snippet expansion ends up here.
+ *
+ * The four answers are the engine's (`insertedit plan`):
+ *
+ *  - `refuse`  — an i18n key. `#פריט` outside a list is not a typo to be
+ *                corrected silently; the writer is told why.
+ *  - `note`    — this snippet is a note, and a note is a layout: the chooser's
+ *                own producer writes the scaffolding a layout needs and honours
+ *                `deferNoteBodies`.
+ *  - `rewrite` — the whole document, because what the writer asked for is not a
+ *                splice (`make a real list` over paragraphs, alignment).
+ *  - `edit`    — the text to splice and where the caret goes; a siman added in
+ *                the middle renumbers the run after it (`resequenceAt`), which
+ *                is the numbering service's answer.
+ *
+ * **Returns whether anything went in**, and the callers that follow it with
+ * `scheduleCompile()` await it: a refusal must not be wiped by a compile.
+ */
+export async function insertSnippet(rawSnippet: string): Promise<boolean> {
+  // Recorded here rather than at each of the toolbar's, the Insert menu's and
+  // the palette's call sites, because "a command reached the document" is one
+  // event. The recorder and the replay counter stay main-held (the macros' own
+  // region, wave 7), so the gate rides along with the wiring.
+  insertWiring().noteSnippet(rawSnippet);
+  const v = runtime.view;
+  if (!v) return false;
+  const sel = v.state.selection.main;
+  const selText = v.state.sliceDoc(sel.from, sel.to);
+  const doc = docTextOf(v.state.doc);
+
+  let answer: InsertEditAnswer;
+  try {
+    answer = await insertEdit(doc, "plan", {
+      pos: sel.from,
+      to: sel.to,
+      selText,
+      snippet: rawSnippet,
+      whenSilent: dirLang(),
+    });
+  } catch (e) {
+    // A dropped ask writes nothing and says so on the console; a refusal is the
+    // engine's answer and has its own sentence on the status line.
+    console.warn("ksav: the insertion plan did not answer", e);
+    return false;
+  }
+  // The writer may have typed while the answer was on its way: the edit is a
+  // splice at the caret it was asked about, so it is applied only to the text
+  // it was asked about.
+  if (docTextOf(v.state.doc) !== doc) return false;
+  const result = answer.result;
+  if (!result) return false;
+  if (result.kind === "refuse") {
+    setStatus(t(result.reason), "warn");
+    return false;
+  }
+  if (result.kind === "note") {
+    // The note key again, in the note it just made: back to the marker.
+    if (insertWiring().returnFromNote(v)) return true;
+    const pick = pickOf(result.pick);
+    if (!pick) return false;
+    insertWiring().applyNotePick(pick, { to: sel.to, text: selText, marker: result.marker });
+    return true;
+  }
+  if (result.kind === "rewrite") {
+    editDoc(result.text, result.caret);
+    v.focus();
+    return true;
+  }
+  // A siman or a se'if added in the middle leaves every one after it holding
+  // the wrong number, because a siman's number is written in the source by hand
+  // — that is what a siman *is* — where a list's numbers are Typst's and
+  // renumber for free. One transaction, so it is one undo.
+  if (inSeries(rawSnippet)) {
+    const inserted = doc.slice(0, sel.from) + result.text + doc.slice(sel.to);
+    const done = resequenceAt(inserted, sel.from + result.cursor);
+    if (done.changed) {
+      editDoc(done.text, done.caret);
+      if (done.changed > 1) setStatus(tf("renumbered", done.changed), "ok");
+      v.focus();
+      return true;
+    }
+  }
+  v.dispatch({
+    changes: { from: sel.from, to: sel.to, insert: result.text },
+    selection: { anchor: sel.from + result.cursor },
+  });
+  v.focus();
+  return true;
+}
+
+function snippetMap(): Record<string, string> {
+  const map: Record<string, string> = {};
+  for (const line of (settings.snippets || "").split("\n")) {
+    const i = line.indexOf("=");
+    if (i > 0) {
+      const k = line.slice(0, i).trim();
+      if (k) map[k] = line.slice(i + 1).trim();
+    }
+  }
+  return map;
+}
+
+/** The writer's own snippet map, expanded on Tab. Settings, not a rule. */
+export const snippetTab = {
+  key: "Tab",
+  run: (v: EditorView) => {
+    const sel = v.state.selection.main;
+    if (!sel.empty) return false;
+    const line = v.state.doc.lineAt(sel.head);
+    const before = line.text.slice(0, sel.head - line.from);
+    const m = before.match(/(\S+)$/);
+    if (!m) return false;
+    const map = snippetMap();
+    const exp = map[m[1]];
+    if (exp == null) return false;
+    const from = sel.head - m[1].length;
+    const raw = exp.replace(/\\n/g, "\n");
+    const pipe = raw.indexOf("|");
+    const text = pipe >= 0 ? raw.slice(0, pipe) + raw.slice(pipe + 1) : raw;
+    const cursor = pipe >= 0 ? from + pipe : from + text.length;
+    v.dispatch({ changes: { from, to: sel.head, insert: text }, selection: { anchor: cursor } });
+    return true;
+  },
+};
+
+/**
+ * Insert a registry command by name — never by a snippet typed out here.
+ *
+ * The registry is the engine's (`runtime.commandByName`, served by
+ * `commands`), and `insert.ts`'s hand-written second copy was deleted with it
+ * (#444). If the registry has not loaded, the writer is told rather than being
+ * given a snippet nobody has checked since it was typed.
+ */
+export function insertCommand(he: string): boolean {
+  const c = runtime.commandByName(he);
+  if (!c) {
+    setStatus(t("registryMissing"), "warn");
+    return true;
+  }
+  const inserted = insertSnippet(c.insert);
+  void inserted;
+  return true;
+}

@@ -53,7 +53,7 @@ const FILES = readdirSync(SRCDIR).filter((f) => f.endsWith(".ts"));
 const SOURCES = new Map(FILES.map((f) => [f, readFileSync(path.join(SRCDIR, f), "utf8")]));
 // The action dispatcher moved to `actionsurface.ts` (wave 8 of #188).
 const MAIN = SOURCES.get("main.ts") + SOURCES.get("actionsurface.ts");
-const INSERT = SOURCES.get("insert.ts");
+const INSERT = SOURCES.get("insertion.ts");
 const ROWLISTS = SOURCES.get("rowlists.ts");
 const SETTINGS_DRAWER = SOURCES.get("settingsdrawer.ts");
 const SNAPSHOTS = SOURCES.get("snapshots.ts");

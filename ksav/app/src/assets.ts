@@ -18,7 +18,7 @@ import * as save from "./save";
 import { reportSaveFailure, saveNow } from "./save";
 import { setStatus, closeMenus, rerenderChrome } from "./runtime";
 import { t, tf } from "./i18n";
-import { insertSnippet } from "./insert";
+import { insertSnippet } from "./insertion";
 import { scheduleCompile } from "./compile";
 import { pickFile, readAsDataUrl, humanSize } from "./dom";
 // ---------------------------------------------------------------- assets
@@ -98,7 +98,9 @@ export async function insertImage() {
   if (!f) return;
   const name = await attachAsset(f, "image");
   if (!name) return;
-  if (insertSnippet(`#תמונה("${name}", רוחב: 60%)`)) scheduleCompile();
+  void insertSnippet(`#תמונה("${name}", רוחב: 60%)`).then((went) => {
+    if (went) scheduleCompile();
+  });
 }
 
 export async function addFont() {

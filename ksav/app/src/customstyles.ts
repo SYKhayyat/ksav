@@ -16,7 +16,7 @@ import { docTextNow } from "./ribbon";
 import { editDoc, setStatus } from "./runtime";
 import * as runtime from "./runtime";
 import { updateContextBar } from "./contextbar";
-import { docLang } from "./insert";
+import { docLang } from "./insertion";
 import { scheduleCompile } from "./compile";
 import * as styles from "./styles";
 import { fieldControl, styleRow } from "./stylecontrols";

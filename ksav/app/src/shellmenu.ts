@@ -35,7 +35,7 @@ import { closeMenus } from "./panels";
 import { keybindings, hintFor } from "./keyhint";
 import { actionName } from "./actions";
 import { askText } from "./formmodal";
-import { docLang, insertSnippet } from "./insert";
+import { docLang, insertSnippet } from "./insertion";
 import { closeOpenDoc, removeDoc } from "./docswitch";
 import { savedMacros, playMacro, deleteMacro, currentRecording, savedNameMap } from "./macros";
 import { legalAt } from "./mode";
@@ -114,7 +114,7 @@ export function shellLabel(a: PlacedAction): string {
 export function runPlaced(a: PlacedAction): void {
   closeMenus();
   if (a.kind === "command") {
-    insertSnippet(a.command!.insert);
+    void insertSnippet(a.command!.insert);
     return;
   }
   const act = structure.actionById(a.id);

@@ -347,10 +347,12 @@ for (const name of ["הערה_על_הערה", "הערה_א"]) {
   const LISTS = read("lists.ts");
   ok("there is a verb", LISTS.includes("export function makeList("));
   ok("…and it refuses out loud", LISTS.includes("export function canMakeList("));
-  // Through `plan`, so the toolbar, the menu, the palette and the keyboard all
-  // do it — one producer, which is the rule this file exists to keep.
-  ok("the bullet button makes one of a selection", read("insert.ts").includes('kind: "rewrite"'));
-  ok("…and the shell performs it", read("insert.ts").includes('answer.kind === "rewrite"'));
+  // Through `insertSnippet`, so the toolbar, the menu, the palette and the
+  // keyboard all do it — one producer, which is the rule this file exists to
+  // keep. The plan is the engine's `insertedit` now (#444): the view's half
+  // performs the `rewrite` answer it is given.
+  ok("the bullet button asks for one rewrite of the whole document", read("insertion.ts").includes('result.kind === "rewrite"'));
+  ok("…and the engine is the one that decides it", read("insertion.ts").includes('insertEdit(doc, "plan"'));
   ok("it is an action of its own", MAIN.includes('id: "makeList"'));
   check("…placed in the Format menu", menuOf("makeList"), "format");
   for (const lang of ["he", "en"]) {

@@ -22,7 +22,7 @@ import { getLang, t, tf, hasKey } from "./i18n";
 import { el, iconBtn, noticeHost } from "./dom";
 import { closeMenus, toggleMenu } from "./panels";
 import { hintFor, hintIsMode } from "./keyhint";
-import { docLang, insertSnippet } from "./insert";
+import { docLang, insertSnippet } from "./insertion";
 import { docTextOf } from "./spans";
 import { typstString } from "./typst-escape";
 import { scheduleCompile } from "./compile";
@@ -472,7 +472,7 @@ export function colourControl(command: string, label: string, lead: Node[] = [],
   // snippet: an English document gets `#mark(color: …)` / `#color(…)`.
   const apply = () => {
     lastColour.set(command, swatch.value);
-    insertSnippet(spec.snippet(swatch.value));
+    void insertSnippet(spec.snippet(swatch.value));
   };
   // Picking a colour applies it. A swatch that only *records* a choice
   // would make every use two gestures, and the second one invisible.
@@ -545,7 +545,7 @@ export function fontBoxes(): HTMLElement {
   font.append(el("option", { value: "" }, [t("fontDefault")]));
   for (const f of BUNDLED_FONTS) font.append(el("option", { value: f }, [f]));
   font.addEventListener("change", () => {
-    if (font.value) insertSnippet(`#גופן_שונה(${typstString(font.value)})[|]`);
+    if (font.value) void insertSnippet(`#גופן_שונה(${typstString(font.value)})[|]`);
     runtime.view?.focus();
   });
   const size = el("input", {
@@ -562,7 +562,7 @@ export function fontBoxes(): HTMLElement {
   const sizes = el("datalist", { id: "font-sizes" }, [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 24, 28, 36, 48, 72].map((n) => el("option", { value: String(n) })));
   size.addEventListener("change", () => {
     const n = Number(size.value);
-    if (Number.isFinite(n) && n > 0) insertSnippet(`#גודל_גופן(${n}pt)[|]`);
+    if (Number.isFinite(n) && n > 0) void insertSnippet(`#גודל_גופן(${n}pt)[|]`);
     runtime.view?.focus();
   });
   return el("span", { class: "font-boxes" }, [font, size, sizes]);

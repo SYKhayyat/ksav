@@ -1,10 +1,12 @@
-// The view's one door to the engine's eight editing services (#444).
+// The view's one door to the engine's editing services (#444).
 //
-// Every editing rule — what Enter does in a list, what promoting a heading does
-// to its subtree, which side of a note's marker Backspace takes — is the
-// engine's now (`engine/src/edits.rs`, `engine/src/docmodel.rs`). This file is
-// how the view asks, and nothing here decides anything: every answer is the
-// engine's, and the only thing kept is the answer itself.
+// What an edit means — where a note goes when it is hung or deleted, what the
+// editor's structure commands do to a range, what a command or snippet becomes
+// at the caret — is the engine's now (`engine/src/edits.rs`,
+// `engine/src/docmodel.rs`). This file is how the view asks, and nothing here
+// decides anything: every answer is the engine's, and the only thing kept is
+// the answer itself. A door is added here in the commit that deletes the
+// TypeScript rules it replaces.
 //
 // # Why a shelf beside the asks
 //
@@ -18,9 +20,8 @@
 //   - a **synchronous** reader calls `remembered` — a hit is the engine's own
 //     answer for this very text; a miss asks once in the background and returns
 //     the conservative answer (`null`, `false`, `[]`), which is a control that
-//     is grey for a frame, never a second implementation of the rule. When the
-//     answer lands, `onEditAnswer` listeners are told, so the surface that
-//     asked redraws with it.
+//     is grey for a frame, never a second implementation of the rule. The
+//     answer that lands is then a hit for the next reader.
 //
 // The text is compared by identity first: the view memoises the document's
 // string on the CodeMirror `Text`, so an untouched document hands over the same
@@ -31,15 +32,10 @@
 
 import type {
   Backend,
-  BracketsAnswer,
   CommandEditAnswer,
-  HeadingEditAnswer,
-  HeadingEditOp,
   InsertEditAnswer,
   ListEditAnswer,
   NoteFlowAnswer,
-  StructureAnswer,
-  TableEditAnswer,
 } from "./api";
 import * as runtime from "./runtime";
 
@@ -48,13 +44,9 @@ type Args = Record<string, unknown>;
 /** The conservative answer of each service: no structure, no edit, nothing on. */
 const NOTHING = {
   listEdit: { list: null, edit: null } as ListEditAnswer,
-  tableEdit: { table: null, edit: null } as TableEditAnswer,
-  structure: { structure: null } as StructureAnswer,
   commandEdit: {} as CommandEditAnswer,
   noteFlow: { note: null, edit: null } as NoteFlowAnswer,
   insertEdit: {} as InsertEditAnswer,
-  brackets: {} as BracketsAnswer,
-  headingEdit: {} as HeadingEditAnswer,
 };
 
 // ---------------------------------------------------------------- the asks
@@ -67,18 +59,6 @@ export async function listEdit(text: string, op: string, args: Args = {}): Promi
   const b = backend();
   if (!b || typeof b.listEdit !== "function") return NOTHING.listEdit;
   return b.listEdit(text, op, args);
-}
-
-export async function tableEdit(text: string, op: string, args: Args = {}): Promise<TableEditAnswer> {
-  const b = backend();
-  if (!b || typeof b.tableEdit !== "function") return NOTHING.tableEdit;
-  return b.tableEdit(text, op, args);
-}
-
-export async function structureAt(text: string, pos: number, op: "at" | "near" = "at"): Promise<StructureAnswer> {
-  const b = backend();
-  if (!b || typeof b.structure !== "function") return NOTHING.structure;
-  return b.structure(text, pos, op);
 }
 
 export async function commandEdit(text: string, op: string, args: Args = {}): Promise<CommandEditAnswer> {
@@ -97,28 +77,6 @@ export async function insertEdit(text: string, op: string, args: Args = {}): Pro
   const b = backend();
   if (!b || typeof b.insertEdit !== "function") return NOTHING.insertEdit;
   return b.insertEdit(text, op, args);
-}
-
-export async function brackets(
-  text: string,
-  op: "enclosing" | "move-out" | "analyze",
-  pos?: number,
-  mode?: "innermost" | "outermost",
-): Promise<BracketsAnswer> {
-  const b = backend();
-  if (!b || typeof b.brackets !== "function") return NOTHING.brackets;
-  return b.brackets(text, op, pos, mode);
-}
-
-export async function headingEdit(
-  text: string,
-  pos: number | null,
-  op: HeadingEditOp,
-  args: Args = {},
-): Promise<HeadingEditAnswer> {
-  const b = backend();
-  if (!b || typeof b.headingEdit !== "function") return NOTHING.headingEdit;
-  return b.headingEdit(text, pos, op, args);
 }
 
 // ---------------------------------------------------------------- the shelf
@@ -152,31 +110,6 @@ function trim(shelf: Map<string, Slot>): void {
   }
 }
 
-const listeners = new Set<() => void>();
-
-/**
- * Be told when a background ask lands, so the surface that read the
- * conservative answer redraws with the engine's. One listener per surface, set
- * where the surface is built (the ribbon, the context strip).
- */
-export function onEditAnswer(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
-}
-
-let announcing = false;
-
-function announce(): void {
-  if (announcing) return;
-  announcing = true;
-  // One redraw per turn for however many answers landed together: a caret move
-  // asks a dozen questions and they come back in the same few milliseconds.
-  queueMicrotask(() => {
-    announcing = false;
-    for (const listener of listeners) listener();
-  });
-}
-
 /**
  * The engine's answer for `key` over `text`, asked once and kept.
  *
@@ -204,17 +137,10 @@ export function remembered<T>(
       if (shelf.get(key) !== slot) return;
       slot.answer = answer;
       slot.pending = false;
-      announce();
     },
     () => {
       if (shelf.get(key) === slot) shelf.delete(key);
     },
   );
   return null;
-}
-
-/** Forget every answer kept for the open backend — a document switch, a test. */
-export function forgetEdits(): void {
-  const b = backend();
-  if (b) SHELVES.delete(b);
 }

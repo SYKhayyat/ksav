@@ -26,7 +26,7 @@ import { notesIn, notesOf, markersFor, noteAt, noteDestination, destinationTarge
 import { closeNoteMenu, closeSpellMenu } from "./spellcheck";
 import { outline, outlineOf } from "./ksav-lang";
 import { keyedReconciler, type KeyedReconciler } from "./reconcile";
-import { insertSnippet, tieredNoteHere, dirLang } from "./insert";
+import { insertSnippet, tieredNoteHere, dirLang } from "./insertion";
 import { setStatus } from "./runtime";
 import * as panes from "./panes";
 import { settings, saveSettings } from "./settings";
@@ -254,7 +254,7 @@ export function openNoteMenu(e: MouseEvent, at: number) {
           // `to - 1` — the marker has no body to sit inside, and a sub-note
           // written after it would have hung off the sentence, not the note.
           runtime.view.dispatch({ selection: { anchor: note.bodyTo } });
-          insertSnippet(tieredNoteHere(doc, note.bodyTo));
+          void tieredNoteHere(doc, note.bodyTo).then((snippet) => insertSnippet(snippet));
         },
       },
       [el("b", {}, ["⁑ " + t("sc.tieredNote")])],
@@ -476,7 +476,7 @@ export function runRow(does: panelrows.RowAction, snaps: docs.Snapshot[] = []) {
       rowsWiring().runAction(id);
     },
     insert: (snippet) => {
-      insertSnippet(snippet);
+      void insertSnippet(snippet);
       closePalette();
     },
     restore: (snapshot) => rowsWiring().restore(snapshot),

@@ -117,7 +117,7 @@ import { openKeys } from "./keysdrawer";
 import { noteTyped, noteSnippet, isRecording, wireMacros } from "./macros";
 import { resetHydra, wireHydra } from "./hydra";
 import { revealCursor, renderPlaces } from "./reveal";
-import { docLang, wireInsert } from "./insert";
+import { docLang, wireInsert } from "./insertion";
 import { renderPaletteList, wirePalette } from "./palette";
 import { syncGlobals, fitDrawings, setEditingMode, reconfigureShortcuts, whose, phraseCompartment, themeCompartment, dirCompartment, autoCompartment, pairCompartment, whitespaceCompartment, editorTheme, autoExtension, pairExtension, whitespaceExtension } from "./compartments";
 import { focusCompartment, focusExtension } from "./focus";

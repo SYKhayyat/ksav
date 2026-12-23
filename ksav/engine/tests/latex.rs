@@ -1762,8 +1762,8 @@ fn five_deep_notes_in_one_series_hoist_in_order_and_build() {
 /// ligatures are broken, and lualatex sets the lot.
 #[test]
 fn deep_notes_in_each_series_with_niqqud_and_mixed_direction_build() {
-    let source = "\u{200f}#ערוץ(\"ביאור\", מקור: \"הערה\")\n\n\
-        בְּרֵאשִׁית#הערה[א#הערה(ערוץ: \"ביאור\")[ב#הערה_ג[ג#הערה_ד[ד#הערה_ה[ה]]]]] \
+    let source = "#ערוץ(\"ביאור\", מקור: \"הערה\")\n\n\
+        \u{200f}בְּרֵאשִׁית#הערה[א#הערה(ערוץ: \"ביאור\")[ב#הערה_ג[ג#הערה_ד[ד#הערה_ה[ה]]]]] \
         (Rashi 12a) -- ת.\n";
     let tex = written(source);
     assert!(

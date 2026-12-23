@@ -487,20 +487,7 @@ fn resolve_deferred(text: &str) -> (String, Vec<Warning>) {
         };
         let mut stack = vec![name.clone()];
         let expanded = expand(body, &bodies, &rules, &mut stack, &mut warnings);
-        let kind = r
-            .args
-            .and_then(|(a, b)| {
-                text[a..b].split(',').find_map(|part| {
-                    let name = arg_name_of(part)?;
-                    if name == "סוג" || name == "kind" {
-                        Some(unquote_arg(part[name.len() + 1..].trim()))
-                    } else {
-                        None
-                    }
-                })
-            })
-            .or_else(|| rules.refs.get(&r.name).cloned())
-            .unwrap_or_else(|| "הערה".to_string());
+        let kind = ref_kind(text, r, &rules);
         let call = if rest.is_empty() {
             format!("#{kind}[{expanded}]")
         } else {
@@ -567,6 +554,24 @@ fn ref_parts(text: &str, facts: &Facts, n: &Node) -> (Vec<String>, String, Strin
     (Vec::new(), name, rest.join(", "))
 }
 
+/// The command a deferred marker stands for: its own `סוג:` / `kind:` argument
+/// when it names one, and otherwise the plain note of its spelling.
+fn ref_kind(text: &str, n: &Node, rules: &Rules) -> String {
+    n.args
+        .and_then(|(a, b)| {
+            text[a..b].split(',').find_map(|part| {
+                let name = arg_name_of(part)?;
+                if name == "סוג" || name == "kind" {
+                    Some(unquote_arg(part[name.len() + 1..].trim()))
+                } else {
+                    None
+                }
+            })
+        })
+        .or_else(|| rules.refs.get(&n.name).cloned())
+        .unwrap_or_else(|| "הערה".to_string())
+}
+
 /// Substitute every deferred marker in `body` with the note it stands for.
 ///
 /// **No depth cap** (#484): a deferred note inside a deferred note nests as
@@ -592,11 +597,7 @@ fn expand(
         let Some(b) = bodies.get(&name).copied() else {
             continue;
         };
-        let kind = rules
-            .refs
-            .get(&r.name)
-            .cloned()
-            .unwrap_or_else(|| "הערה".to_string());
+        let kind = ref_kind(body, r, rules);
         out.push_str(&body[cursor..r.from]);
         if stack.iter().any(|n| n == &name) {
             if !warnings
@@ -2328,7 +2329,10 @@ mod tests {
             "a deferred marker survived the export: {out}"
         );
         let warnings = answer["warnings"].as_array().unwrap();
-        assert!(!warnings.iter().any(|w| w["feature"] == DEFERRED_CYCLE), "{warnings:?}");
+        assert!(
+            !warnings.iter().any(|w| w["feature"] == DEFERRED_CYCLE),
+            "{warnings:?}"
+        );
     }
 
     /// A deferred body that refers back to itself is refused by name: the
@@ -2348,6 +2352,16 @@ mod tests {
                 .any(|w| w["feature"] == DEFERRED_CYCLE && w["detail"] == "א"),
             "the cycle was not named: {warnings:?}"
         );
+    }
+
+    /// A deferred marker inside a deferred body keeps its own layout kind when
+    /// the export expands it (`#485`'s class: a rebuild from the default note).
+    #[test]
+    fn a_nested_deferred_marker_keeps_its_layout_kind() {
+        let text = "לפני #הערה_בשם(\"א\")\n\n#גוף_הערה(\"א\")[ראשית #הערה_בשם(\"ב\", סוג: הערה_ב)]\n\n#גוף_הערה(\"ב\")[גוף ב]";
+        let (out, _) = resolve_deferred(text);
+        assert!(out.contains("#הערה_ב[גוף ב]"), "{out}");
+        assert!(!out.contains("#הערה[גוף ב]"), "{out}");
     }
 
     /// A block that cites `[fn:10]` does not cite `[fn:1]`, so it stays part of

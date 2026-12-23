@@ -918,6 +918,10 @@ struct TableCell {
     body: String,
     header: bool,
     span: usize,
+    /// The cell command as the writer spelt it, when the cell is an ordinary or
+    /// a header cell. Empty for a blank cell and for a merged one, which takes
+    /// the table's own spelling below.
+    name: String,
 }
 
 #[derive(Debug, Clone)]
@@ -979,6 +983,11 @@ fn table_at(doc: &str, facts: &Facts, ns: &[Node], pos: usize) -> Option<TableIn
                 body,
                 header,
                 span: span.max(1) as usize,
+                name: if matches!(c.role, Role::Cell { merge: true, .. }) {
+                    String::new()
+                } else {
+                    c.name.clone()
+                },
             });
         }
     }
@@ -1094,6 +1103,7 @@ fn blank_cell(header: bool) -> TableCell {
         body: String::new(),
         header,
         span: 1,
+        name: String::new(),
     }
 }
 
@@ -1136,6 +1146,8 @@ fn placement_at(g: &Geometry, row: usize, col: usize) -> Option<Placement> {
 fn cell_source(names: &TableNames, c: &TableCell) -> String {
     if c.span > 1 {
         format!("{}({})[{}]", names.merge, c.span, c.body)
+    } else if !c.name.is_empty() {
+        format!("{}[{}]", c.name, c.body)
     } else if c.header {
         format!("{}[{}]", names.header, c.body)
     } else {
@@ -3763,6 +3775,20 @@ mod tests {
         ));
         let back = answer["edit"]["text"].as_str().unwrap();
         assert!(back.contains("תא[א ב], תא[]"), "{back}");
+    }
+
+    /// A table operation re-renders the table, but each cell keeps the spelling
+    /// the writer wrote it in and only the new blank cells take the table's own.
+    #[test]
+    fn table_edits_keep_the_cells_own_spelling() {
+        let text = "#טבלה(עמודות: 2, כותרת_תא[א], cell[ב],)";
+        let pos = u16p(text, text.find("א]").unwrap());
+        let answer = value(tableedit_request(
+            &json!({"text": text, "op": "insert-row", "pos": pos, "index": 0}).to_string(),
+        ));
+        let t = answer["edit"]["text"].as_str().unwrap();
+        assert!(t.contains("כותרת_תא[א], cell[ב],"), "{t}");
+        assert!(t.contains("תא[], תא[],"), "{t}");
     }
 
     #[test]

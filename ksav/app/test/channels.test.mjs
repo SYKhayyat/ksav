@@ -277,6 +277,16 @@ export async function run() {
     );
   }
 
+  {
+    // A channel declaration may carry settings this panel does not know about:
+    // rewriting one knob must not drop the rest (#485's class).
+    const doc = '#ערוץ("ביאור", מקור: "הערה", מספור: "א", גובה: 2cm)\nטקסט';
+    const moved = writeChannel(doc, "ביאור", { placement: "סוף" });
+    ok("channels: a rewrite keeps an argument the panel does not manage", moved.text.includes('מספור: "א"'));
+    ok("channels: …and the fields beside it", moved.text.includes('מקור: "הערה"') && moved.text.includes("גובה: 2cm"));
+    ok("channels: …and writes the one it was asked about", moved.text.includes('מיקום: "סוף"'));
+  }
+
   // ------------------------------------------------------------------ the axes
 
   // The whole axis: the foot of the page, a band above it, four edges beside it,

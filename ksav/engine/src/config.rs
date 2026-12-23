@@ -1084,7 +1084,7 @@ impl DocConfig {
                     }),
                 }
             } else if let Some(object) = value.as_object() {
-                read_shemos_object(cfg, object);
+                read_shemos_object(&mut cfg, object);
             } else if !value.is_null() {
                 cfg.spec_refusals.push(SpecRefusal {
                     key: "shemos".into(),

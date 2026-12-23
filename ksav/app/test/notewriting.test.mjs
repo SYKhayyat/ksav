@@ -14,7 +14,7 @@
 
 import { check, ok, notOk } from "./harness.mjs";
 import { EditorState } from "@codemirror/state";
-import { FootnoteWidget, proseMode, wholeDrawCount } from "../.tmp-test/ksav-lang.mjs";
+import { FootnoteWidget, proseMode, wholeDrawCount, withoutTyping } from "../.tmp-test/ksav-lang.mjs";
 import { narrowedTo, narrowing, reaches, setNarrow } from "../.tmp-test/narrowing.mjs";
 import { carryIndex, noteIndexLanded } from "../.tmp-test/notes.mjs";
 import { deferred, inline, install } from "./noterows.mjs";
@@ -249,5 +249,19 @@ export async function run() {
     const next = notes.update({ changes: { from: at, insert: "x" } }).state;
     check("typing in a note the box shows draws nothing whole", wholeDrawCount() - whole, 0);
     ok("…and the note is still the one piece, one letter longer", narrowedTo(next).pieces?.[0]?.to === wasTo + 1);
+  }
+
+  // ---- an undo asked for in a notes box is not typing in the body's box
+  {
+    const doc = "פתיחה #הערה[גוף ההערה] סוף";
+    const at = doc.indexOf("גוף") + 1;
+    const st = EditorState.create({ doc, selection: { anchor: at }, extensions: [narrowing, proseMode] });
+    ok("before typing: the note is a marker even with the caret in it", rowsOf(st).some((r) => r.widget instanceof FootnoteWidget));
+    const typed = st.update({ changes: { from: at, insert: "x" }, selection: { anchor: at + 1 }, userEvent: "input.type" }).state;
+    notOk("typing in the note: the body box leaves it as written (the reveal)", rowsOf(typed).some((r) => r.widget instanceof FootnoteWidget));
+    const back = withoutTyping(() =>
+      typed.update({ changes: { from: at, to: at + 1, insert: "" }, selection: { anchor: at }, userEvent: "undo" }).state,
+    );
+    ok("an undo asked for from another box: the note is a marker again", rowsOf(back).some((r) => r.widget instanceof FootnoteWidget));
   }
 }

@@ -12,7 +12,7 @@
 import { EditorView } from "@codemirror/view";
 import { EditorState, Transaction, type StateCommand } from "@codemirror/state";
 import { undo, redo } from "@codemirror/commands";
-import { forwardedEdit } from "./ksav-lang";
+import { forwardedEdit, withoutTyping } from "./ksav-lang";
 import * as panestate from "./panestate";
 import { narrowedTo, narrowAnchor, sameNarrow, changeReachesOut, spanAt, insideSpan, setNarrow, type NarrowTo } from "./narrowing";
 import { notesList, onePinned, type Scope } from "./views";
@@ -67,7 +67,9 @@ function inHistory(command: StateCommand, v: EditorView): boolean {
   if (!primary || primary === v || !panestate.paneViewsAll().includes(v)) return command(v);
   panestate.setForwarding(true);
   try {
-    if (!command(primary)) return false;
+    // The primary is not the box being typed in: the undo the writer asked
+    // for here must not leave a note open as raw markup in the body's box.
+    if (!withoutTyping(() => command(primary))) return false;
   } finally {
     panestate.setForwarding(false);
   }

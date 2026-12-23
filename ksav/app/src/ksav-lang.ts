@@ -1859,6 +1859,26 @@ export const proseReveal = ViewPlugin.fromClass(
 export const forwardedEdit = Annotation.define<boolean>();
 
 /**
+ * Run `f` with no box taking the edits it makes for the writer's typing.
+ *
+ * For a command another box asked for: an undo in a notes box runs on the
+ * primary, because one document has one undo history (`paneview.ts::inHistory`).
+ * Unannotated, the primary takes it for the writer typing in *it* (`typingHere`
+ * below) and leaves the note the undo landed in open as raw markup, in a box
+ * nobody was typing in.
+ */
+let QUIET_TYPING = false;
+export function withoutTyping<R>(f: () => R): R {
+  const was = QUIET_TYPING;
+  QUIET_TYPING = true;
+  try {
+    return f();
+  } finally {
+    QUIET_TYPING = was;
+  }
+}
+
+/**
  * Whether this editor's caret got where it is by the writer typing here (#479).
  *
  * In the writer a note is one chip the caret cannot stand in, so a note typed by
@@ -1869,7 +1889,7 @@ export const forwardedEdit = Annotation.define<boolean>();
 const typingHere = StateField.define<boolean>({
   create: () => false,
   update(on, tr) {
-    if (!tr.annotation(forwardedEdit) && ["input", "delete", "undo", "redo"].some((e) => tr.isUserEvent(e))) return true;
+    if (!QUIET_TYPING && !tr.annotation(forwardedEdit) && ["input", "delete", "undo", "redo"].some((e) => tr.isUserEvent(e))) return true;
     return tr.docChanged ? false : on;
   },
 });

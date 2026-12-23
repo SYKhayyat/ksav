@@ -7,7 +7,7 @@
 // picture is precisely what Word cannot edit. Markdown and plain text want
 // neither and go straight from the source.
 
-import type { DocConfig, ShemosStyle } from "./api";
+import type { DocConfig, ShemosRules, ShemosStyle } from "./api";
 import { analyze } from "./brackets";
 import { scanForBackend } from "./scanmemo";
 import {
@@ -68,8 +68,14 @@ let rangeText = "";
 export interface CleanOptions {
   stripNikud: boolean;
   stripTaamim: boolean;
-  /** The four-letter name's printed form: ה׳ or י״י; empty leaves it written. */
+  /** The legacy one-word style: ה׳ or י״י; empty leaves it written. */
   shemos: ShemosStyle;
+  /**
+   * The five built-in sacred-name rules and the writer's own replace table
+   * (see `ShemosRules` in api.ts). When present this is what reaches the
+   * engine; the legacy `shemos` selection is the fallback.
+   */
+  shemosRules?: ShemosRules;
 }
 
 let clean: CleanOptions = { stripNikud: false, stripTaamim: false, shemos: "" };
@@ -90,7 +96,8 @@ function exportConfig(extra: Partial<DocConfig> = {}): Partial<DocConfig> | unde
   const out: Partial<DocConfig> = { ...extra };
   if (clean.stripNikud) out.strip_nikud = true;
   if (clean.stripTaamim) out.strip_taamim = true;
-  if (clean.shemos) out.shemos = clean.shemos;
+  if (clean.shemosRules) out.shemos = clean.shemosRules;
+  else if (clean.shemos) out.shemos = clean.shemos;
   return Object.keys(out).length ? out : undefined;
 }
 

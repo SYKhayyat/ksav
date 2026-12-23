@@ -141,7 +141,7 @@ pub(crate) fn read_document(input_json: &str) -> Result<DocumentRequest, Unreada
             })
         }
     };
-    let cfg = DocConfig::from_json(&v);
+    let mut cfg = DocConfig::from_json(&v);
     // A sefer is many files. `#כלול("פרק ג")` is expanded here, before anything is
     // compiled, and the expansion keeps a line map so a diagnostic can still name
     // the chapter it belongs to rather than a line number in a concatenation that
@@ -156,9 +156,14 @@ pub(crate) fn read_document(input_json: &str) -> Result<DocumentRequest, Unreada
     let mut expanded = include::expand(body, &parts, limits);
     // An export's cleaning happens here, once, on a copy: the editor's source
     // is never edited, and every route that lays the document out — Typst, HTML,
-    // the other engine's source — sees the same print-ready text.
-    if cfg.strip_nikud || cfg.strip_taamim || cfg.shemos != crate::print::Shemos::Off {
+    // the other engine's source — sees the same print-ready text. The choices
+    // are then cleared on this request's config copy so a layout downstream does
+    // not apply the writer's literal replace table a second time.
+    if cfg.strip_nikud || cfg.strip_taamim || !cfg.shemos.is_off() {
         expanded.text = crate::print::clean(&expanded.text, &cfg);
+        cfg.strip_nikud = false;
+        cfg.strip_taamim = false;
+        cfg.shemos = crate::print::Shemos::default();
     }
     Ok(DocumentRequest {
         v,

@@ -24,7 +24,29 @@
     "pdf_pages": "",
     "strip_nikud": false,
     "strip_taamim": false,
-    "shemos": "off",
+    "shemos": {
+      "havayah": {
+        "on": false,
+        "replacement": "ה׳"
+      },
+      "adnus": {
+        "on": false,
+        "replacement": "אד׳"
+      },
+      "elokim": {
+        "on": false,
+        "replacement": "ק"
+      },
+      "shakai": {
+        "on": false,
+        "replacement": "ש׳"
+      },
+      "tzevakos": {
+        "on": false,
+        "replacement": "צב׳"
+      },
+      "replace": []
+    },
     "prevent_orphans": false,
     "continuous": false,
     "separate_volume": false,

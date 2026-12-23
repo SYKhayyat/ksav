@@ -1,6 +1,8 @@
 //! Parallel texts in sync (#277): the model, the capability table, and the
 //! two TeX writers.
 
+mod common;
+
 use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
 
@@ -259,4 +261,91 @@ fn a_parallel_document_builds_with_reledpar() {
         }
         Err(e) => panic!("{e}"),
     }
+}
+
+/// A named chunk with no counterpart must not take the slot of the chunk whose
+/// name does stand on the other side: both texts would then be paired with the
+/// wrong paragraph, even though nothing is dropped.
+#[test]
+fn named_chunks_pair_by_name_before_a_lone_chunk_takes_a_slot() {
+    let source = "#מקביל(פריסה: \"עמודים\", עיגון: \"עוגנים\")[\
+        #עוגן(\"א\")\n\nמקור א\n\n#עוגן(\"ב\")\n\nמקור ב][\
+        #עוגן(\"ב\")\n\nTranslation B]\n";
+    let doc = read(source);
+    let tex = latex::emit(&doc);
+    let left = &tex[tex.find("\\begin{Leftside}").unwrap()..tex.find("\\end{Leftside}").unwrap()];
+    let right =
+        &tex[tex.find("\\begin{Rightside}").unwrap()..tex.find("\\end{Rightside}").unwrap()];
+    assert!(
+        left.find("מקור א") < left.find("מקור ב"),
+        "the left order changed:\n{left}"
+    );
+    assert_eq!(right.matches("\\pstart").count(), 2, "{right}");
+    let empty = right
+        .find("\\pstart \\pend")
+        .unwrap_or_else(|| panic!("no empty right chunk:\n{right}"));
+    let b = right
+        .find("Translation B")
+        .unwrap_or_else(|| panic!("Translation B missing:\n{right}"));
+    assert!(
+        empty < b,
+        "left א took right ב as its pair, and left ב got the empty chunk:\n{right}"
+    );
+
+    let ctx = context::emit(&doc);
+    let pairs: Vec<&str> = ctx.split("\\startksavpair").skip(1).collect();
+    assert_eq!(pairs.len(), 2, "{ctx}");
+    assert!(
+        pairs[0].contains("מקור א") && !pairs[0].contains("Translation B"),
+        "pair 1 paired left א with right ב:\n{ctx}"
+    );
+    assert!(
+        pairs[1].contains("מקור ב") && pairs[1].contains("Translation B"),
+        "pair 2 did not pair left ב with right ב:\n{ctx}"
+    );
+}
+
+/// Empty sides: a pair with nothing on one side still sets the text of the
+/// other, and two empty sides print nothing at all rather than a phantom
+/// environment the engine might refuse.
+#[test]
+fn empty_sides_print_only_what_they_carry() {
+    for (source, want) in [
+        (
+            "#מקביל(פריסה: \"עמודים\", עיגון: \"בלוקים\")[מקור][]\n",
+            "מקור",
+        ),
+        (
+            "#מקביל(פריסה: \"עמודים\", עיגון: \"בלוקים\")[][Translation]\n",
+            "Translation",
+        ),
+    ] {
+        let text = common::page_text(source);
+        assert!(text.contains(want), "{want} did not print on Typst: {text}");
+        let doc = read(source);
+        let tex = latex::emit(&doc);
+        assert!(tex.contains("\\begin{pages}"), "{tex}");
+        assert_eq!(tex.matches("\\pstart").count(), 2, "{tex}");
+        assert_eq!(tex.matches("\\pend").count(), 2, "{tex}");
+        assert!(tex.contains(want), "{tex}");
+        assert!(!tex.contains("\\ksavrefused"), "{tex}");
+        let ctx = context::emit(&doc);
+        assert_eq!(ctx.matches("\\startksavpair").count(), 1, "{ctx}");
+        assert!(ctx.contains(want), "{ctx}");
+        assert!(!ctx.contains("\\ksavrefused"), "{ctx}");
+    }
+
+    let empty = "#מקביל(פריסה: \"עמודים\", עיגון: \"בלוקים\")[][]\n";
+    let text = common::page_text(empty);
+    assert!(
+        !text.contains("מקור") && !text.contains("Translation"),
+        "{text}"
+    );
+    let doc = read(empty);
+    let tex = latex::emit(&doc);
+    assert!(!tex.contains("\\begin{pages}"), "{tex}");
+    assert!(!tex.contains("\\ksavrefused"), "{tex}");
+    let ctx = context::emit(&doc);
+    assert!(!ctx.contains("\\startksavpair"), "{ctx}");
+    assert!(!ctx.contains("\\ksavrefused"), "{ctx}");
 }

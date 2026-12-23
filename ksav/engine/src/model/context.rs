@@ -772,7 +772,7 @@ impl Writer<'_> {
 
     fn note(&mut self, n: &Note) {
         let series = self.channels.note_series(n);
-        let head = self.channels.head(n.channel.as_deref());
+        let head = self.channels.note_head(n);
         if let Some(region) = self.channels.region_of(n) {
             // Kept, not inserted, so never hoisted; and a note inside it is a
             // note in kept text, not in an insert.

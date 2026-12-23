@@ -687,6 +687,11 @@ impl Writer<'_> {
             ParallelLayout::Columns => ("pairs", "\\Columns"),
         };
         let pairs = parallel::pairs(&left, &right, p.anchoring);
+        // Two empty sides have no chunk to pair and no text to keep in step;
+        // reledpar refuses a `Leftside` with no `\pstart` in it.
+        if pairs.is_empty() {
+            return;
+        }
         self.put(&tex!["\\begin{", open, "}\n"]);
         let left_chunks: Vec<parallel::Chunk> = pairs.iter().map(|(l, _)| l.clone()).collect();
         let right_chunks: Vec<parallel::Chunk> = pairs.iter().map(|(_, r)| r.clone()).collect();
@@ -968,13 +973,13 @@ impl Writer<'_> {
         } else if self.depth == 0
             && self
                 .channels
-                .channel_placement(n.channel.as_deref())
+                .note_placement(n)
                 .and_then(side_edge)
                 .is_some()
         {
             let edge = self
                 .channels
-                .channel_placement(n.channel.as_deref())
+                .note_placement(n)
                 .and_then(side_edge)
                 .unwrap_or("outside");
             self.put(&tex!["\\ksavside{", series, "}{", edge, "}{"]);
@@ -985,7 +990,12 @@ impl Writer<'_> {
             self.depth -= 1;
             self.out.append(body.trimmed());
             self.lit("}");
-        } else if let Some(head) = self.channels.head(n.channel.as_deref()) {
+            // A note on a side note was split: its mark is in the margin note
+            // and its text follows here, as it does after any outermost note.
+            for text in std::mem::take(&mut self.hoisted) {
+                self.put(&text);
+            }
+        } else if let Some(head) = self.channels.note_head(n) {
             // Critical: no mark, so nothing to split. Inside another note it
             // follows the outermost one, as a hoisted text does.
             self.depth += 1;

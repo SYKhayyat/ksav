@@ -108,26 +108,39 @@ pub fn pairs(left: &Flow, right: &Flow, anchoring: ParallelAnchoring) -> Vec<(Ch
     let left_chunks = chunks(left, anchoring);
     let right_chunks = chunks(right, anchoring);
     let mut used = vec![false; right_chunks.len()];
-    let mut out = Vec::new();
-    for left_chunk in left_chunks {
-        if anchoring == ParallelAnchoring::Anchors {
-            if let Some(name) = &left_chunk.name {
-                if let Some(i) = right_chunks
-                    .iter()
-                    .enumerate()
-                    .position(|(i, r)| !used[i] && r.name.as_deref() == Some(name.as_str()))
-                {
-                    used[i] = true;
-                    out.push((left_chunk, right_chunks[i].clone()));
-                    continue;
-                }
+    // Named chunks pair with the same name first, over the whole side: an
+    // unmatched chunk must not take the slot of a chunk whose counterpart
+    // stands later, or the two texts are paired with the wrong paragraph.
+    let mut named: Vec<Option<usize>> = vec![None; left_chunks.len()];
+    if anchoring == ParallelAnchoring::Anchors {
+        for (i, left_chunk) in left_chunks.iter().enumerate() {
+            let Some(name) = &left_chunk.name else {
+                continue;
+            };
+            if let Some(j) = right_chunks
+                .iter()
+                .enumerate()
+                .position(|(j, r)| !used[j] && r.name.as_deref() == Some(name.as_str()))
+            {
+                used[j] = true;
+                named[i] = Some(j);
             }
         }
-        if let Some(i) = used.iter().position(|u| !u) {
-            used[i] = true;
-            out.push((left_chunk, right_chunks[i].clone()));
-        } else {
-            out.push((left_chunk, Chunk::default()));
+    }
+    let mut next = 0usize;
+    let mut out = Vec::new();
+    for (i, left_chunk) in left_chunks.into_iter().enumerate() {
+        let matched = named[i].or_else(|| {
+            let found = (next..right_chunks.len()).find(|&j| !used[j]);
+            if let Some(j) = found {
+                used[j] = true;
+                next = j + 1;
+            }
+            found
+        });
+        match matched {
+            Some(j) => out.push((left_chunk, right_chunks[j].clone())),
+            None => out.push((left_chunk, Chunk::default())),
         }
     }
     for (i, right_chunk) in right_chunks.into_iter().enumerate() {

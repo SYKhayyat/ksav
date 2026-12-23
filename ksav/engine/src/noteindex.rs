@@ -289,12 +289,14 @@ fn fresh_cache(source: &Source, rules: &Rules) -> Cache {
         walked: 0,
         errors: false,
     };
+    let offsets = crate::diagnostics::Offsets::of(source);
     walk(
         &LinkedNode::new(source.root()),
         source.text(),
         rules,
         &Parent::None,
         &mut walked,
+        &offsets,
     );
     let rows = resolve(&walked.found, &walked.defs);
     Cache {
@@ -326,7 +328,8 @@ pub(crate) fn notes_in_tree(root: &LinkedNode, text: &str, rules: &Rules) -> Vec
         walked: 0,
         errors: false,
     };
-    walk(root, text, rules, &Parent::None, &mut walked);
+    let offsets = crate::diagnostics::Offsets::of_node(root.get(), text);
+    walk(root, text, rules, &Parent::None, &mut walked, &offsets);
     resolve(&walked.found, &walked.defs)
 }
 
@@ -402,6 +405,7 @@ fn resolve(found: &[Found], defs: &[Def]) -> Vec<NoteRow> {
 fn select_window<'a>(
     root: &LinkedNode<'a>,
     reparsed: Range<usize>,
+    offsets: &crate::diagnostics::Offsets,
 ) -> Option<(Vec<LinkedNode<'a>>, Range<usize>)> {
     let children: Vec<LinkedNode<'a>> = root.children().collect();
     if children.is_empty() {
@@ -411,7 +415,7 @@ fn select_window<'a>(
     let mut last = None;
     if reparsed.start < reparsed.end {
         for (i, c) in children.iter().enumerate() {
-            let r = c.range();
+            let r = offsets.span(c.range());
             if r.end > reparsed.start && r.start < reparsed.end {
                 if first.is_none() {
                     first = Some(i);
@@ -424,7 +428,7 @@ fn select_window<'a>(
         // point are the ones that can have joined or split.
         let p = reparsed.start;
         for (i, c) in children.iter().enumerate() {
-            let r = c.range();
+            let r = offsets.span(c.range());
             if r.start <= p && p <= r.end {
                 if first.is_none() {
                     first = Some(i);
@@ -448,8 +452,8 @@ fn select_window<'a>(
     {
         last += 1;
     }
-    let start = children[first].offset();
-    let end = children[last].offset() + children[last].len();
+    let start = offsets.at(children[first].offset());
+    let end = offsets.at(children[last].offset() + children[last].len());
     Some((children[first..=last].to_vec(), start..end))
 }
 
@@ -537,7 +541,8 @@ fn apply_incremental(
         return Err(());
     }
     let root = LinkedNode::new(source.root());
-    let (children, new_win) = select_window(&root, edit.reparsed.clone()).ok_or(())?;
+    let offsets = crate::diagnostics::Offsets::of(source);
+    let (children, new_win) = select_window(&root, edit.reparsed.clone(), &offsets).ok_or(())?;
     let ins_end = edit.from + edit.inserted;
     let map_start = |x: usize| -> usize {
         if x <= edit.from {
@@ -570,7 +575,7 @@ fn apply_incremental(
         errors: false,
     };
     for child in &children {
-        walk(child, text, rules, &Parent::None, &mut walked);
+        walk(child, text, rules, &Parent::None, &mut walked, &offsets);
     }
     if walked.errors {
         return Err(());
@@ -668,15 +673,24 @@ fn apply_incremental(
     })
 }
 
-fn walk(node: &LinkedNode, text: &str, rules: &Rules, parent: &Parent, gathered: &mut Walk) {
+fn walk(
+    node: &LinkedNode,
+    text: &str,
+    rules: &Rules,
+    parent: &Parent,
+    gathered: &mut Walk,
+    offsets: &crate::diagnostics::Offsets,
+) {
     gathered.walked += 1;
     gathered.errors |= node.kind().is_error();
     // A note, marker or body walks its own arguments, each with its parent.
-    if node.kind() == SyntaxKind::FuncCall && call(node, text, rules, parent, gathered).is_some() {
+    if node.kind() == SyntaxKind::FuncCall
+        && call(node, text, rules, parent, gathered, offsets).is_some()
+    {
         return;
     }
     for child in node.children() {
-        walk(&child, text, rules, parent, gathered);
+        walk(&child, text, rules, parent, gathered, offsets);
     }
 }
 
@@ -733,8 +747,8 @@ fn string(node: &LinkedNode) -> Option<String> {
 
 /// The inside of a `[…]`: past the bracket, and up to the closing one if it
 /// was written.
-fn inside(block: &LinkedNode) -> Range<usize> {
-    let range = block.range();
+fn inside(block: &LinkedNode, offsets: &crate::diagnostics::Offsets) -> Range<usize> {
+    let range = offsets.span(block.range());
     let closed = block
         .children()
         .next_back()
@@ -760,14 +774,15 @@ fn call(
     rules: &Rules,
     parent: &Parent,
     gathered: &mut Walk,
+    offsets: &crate::diagnostics::Offsets,
 ) -> Option<()> {
     let callee = node.children().find(|c| !c.kind().is_trivia())?;
     if callee.kind() != SyntaxKind::Ident {
         return None;
     }
     let name = callee.leaf_text().to_string();
-    let from = call_start(node);
-    let to = node.range().end;
+    let from = offsets.at(call_start(node));
+    let to = offsets.at(node.range().end);
     let series = |args: &Args, command: &str| -> String {
         if let Some(s) = named(args, &rules.channel_params)
             .and_then(string)
@@ -799,7 +814,7 @@ fn call(
             .iter()
             .rev()
             .find(|p| p.kind() == SyntaxKind::ContentBlock)?;
-        let body = inside(block);
+        let body = inside(block, offsets);
         let index = gathered.found.len();
         gathered.found.push(Found {
             row: NoteRow {
@@ -824,10 +839,10 @@ fn call(
             } else {
                 parent.clone()
             };
-            walk(p, text, rules, &inner, gathered);
+            walk(p, text, rules, &inner, gathered, offsets);
         }
         for (_, v) in &args.named {
-            walk(v, text, rules, parent, gathered);
+            walk(v, text, rules, parent, gathered, offsets);
         }
         return Some(());
     }
@@ -837,7 +852,7 @@ fn call(
         let (marker, kind, series) = match args.positional.first() {
             // `#הערה_בשם[א]`: the whole group is the name.
             Some(p) if p.kind() == SyntaxKind::ContentBlock && args.named.is_empty() => {
-                let marker = unquote(&text[inside(p)]);
+                let marker = unquote(&text[inside(p, offsets)]);
                 (marker, default_kind.clone(), None)
             }
             _ => {
@@ -847,7 +862,7 @@ fn call(
                 let kind = named(&args, &rules.kind_params)
                     .map(|k| match k.cast::<ast::Str>() {
                         Some(s) => s.get().to_string(),
-                        None => text[k.range()].trim().to_owned(),
+                        None => text[offsets.span(k.range())].trim().to_owned(),
                     })
                     .unwrap_or_else(|| default_kind.clone());
                 let series = series(&args, &kind);
@@ -892,17 +907,17 @@ fn call(
             // `#note_body["scope"][…]`: the name in a group of its own, as a
             // marker may have it.
             Some(p) if p.kind() == SyntaxKind::ContentBlock && p.offset() != block.offset() => {
-                unquote(&text[inside(p)])
+                unquote(&text[inside(p, offsets)])
             }
             p => p.and_then(string)?,
         };
-        let body = inside(block);
+        let body = inside(block, offsets);
         gathered.defs.push(Def {
             name: marker.clone(),
             call: from..to,
             body,
         });
-        walk(block, text, rules, &Parent::Def(marker), gathered);
+        walk(block, text, rules, &Parent::Def(marker), gathered, offsets);
         return Some(());
     }
     None

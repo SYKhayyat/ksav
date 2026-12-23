@@ -117,9 +117,18 @@ pub fn note_markers_by_page(
     body: &str,
 ) -> Vec<(usize, NoteMarker)> {
     let offset = crate::diagnostics::body_offset_of(main.text(), body);
+    let offsets = crate::diagnostics::Offsets::of(main);
     let mut out = Vec::new();
     for (i, page) in doc.pages().iter().enumerate() {
-        collect(&page.frame, main, offset, i + 1, &mut out, &mut None);
+        collect(
+            &page.frame,
+            main,
+            offset,
+            i + 1,
+            &mut out,
+            &mut None,
+            &offsets,
+        );
     }
     out
 }
@@ -157,6 +166,7 @@ fn collect(
     page: usize,
     out: &mut Vec<(usize, NoteMarker)>,
     pending: &mut Option<Pending>,
+    offsets: &crate::diagnostics::Offsets,
 ) {
     for (_, item) in frame.items() {
         match item {
@@ -168,17 +178,17 @@ fn collect(
                 // split by the very frame boundary the document draws between its
                 // own two halves. (The shared counter falls back to this walk only
                 // down in the foot of the page, so nothing here doubles it.)
-                if let Some(m) = native_entry_marker(&group.frame, main, offset) {
+                if let Some(m) = native_entry_marker(&group.frame, main, offset, offsets) {
                     out.push((page, m));
                     continue;
                 }
-                collect(&group.frame, main, offset, page, out, pending);
+                collect(&group.frame, main, offset, page, out, pending, offsets);
                 // Whatever was waiting has now had its chance. It does not get a
                 // second one in a later sibling.
                 *pending = None;
             }
             FrameItem::Text(text) => {
-                match first_byte(&text.glyphs, main, offset) {
+                match first_byte(&text.glyphs, main, offset, offsets) {
                     // The writer's own words. If a marker is waiting, this is
                     // the prose it was printed beside.
                     Some(at) => {
@@ -241,13 +251,18 @@ fn is_native_entry(frame: &Frame) -> bool {
 /// The one note one native entry holds: its printed marker and the body it
 /// introduced, as laid out — or `None` for an empty entry (a marker over
 /// nothing), which has no body to pair and must report nothing.
-fn native_entry_marker(frame: &Frame, main: &Source, offset: usize) -> Option<NoteMarker> {
+fn native_entry_marker(
+    frame: &Frame,
+    main: &Source,
+    offset: usize,
+    offsets: &crate::diagnostics::Offsets,
+) -> Option<NoteMarker> {
     if !is_native_entry(frame) {
         return None;
     }
     let mut marker = String::new();
     let mut at: Option<usize> = None;
-    scan_entry(frame, main, offset, &mut marker, &mut at);
+    scan_entry(frame, main, offset, &mut marker, &mut at, offsets);
     // An entry keeps its marker run and its body on either side of a subframe
     // split, but the body is the first thing after the run (while the run's own
     // number is generated, the body is the writer's own text). Collect the run,
@@ -272,8 +287,9 @@ fn scan_entry(
     offset: usize,
     marker: &mut String,
     at: &mut Option<usize>,
+    offsets: &crate::diagnostics::Offsets,
 ) {
-    scan_entry_inner(frame, main, offset, marker, at, 0);
+    scan_entry_inner(frame, main, offset, marker, at, 0, offsets);
 }
 
 fn scan_entry_inner(
@@ -283,6 +299,7 @@ fn scan_entry_inner(
     marker: &mut String,
     at: &mut Option<usize>,
     nested: usize,
+    offsets: &crate::diagnostics::Offsets,
 ) {
     if at.is_some() {
         return;
@@ -312,14 +329,18 @@ fn scan_entry_inner(
                 typst::introspection::Tag::End(..) if depth > 0 => depth -= 1,
                 _ => {}
             },
-            FrameItem::Group(g) => scan_entry_inner(&g.frame, main, offset, marker, at, depth),
-            FrameItem::Text(text) if depth == 0 => match first_byte(&text.glyphs, main, offset) {
-                Some(b) => {
-                    *at = Some(b);
-                    return;
+            FrameItem::Group(g) => {
+                scan_entry_inner(&g.frame, main, offset, marker, at, depth, offsets)
+            }
+            FrameItem::Text(text) if depth == 0 => {
+                match first_byte(&text.glyphs, main, offset, offsets) {
+                    Some(b) => {
+                        *at = Some(b);
+                        return;
+                    }
+                    None => marker.push_str(&text.text),
                 }
-                None => marker.push_str(&text.text),
-            },
+            }
             _ => {}
         }
     }
@@ -330,7 +351,12 @@ fn scan_entry_inner(
 /// The minimum rather than the first glyph's, because a right-to-left run is
 /// laid out in visual order and its first glyph is the end of the word. What the
 /// caller wants is where the prose *starts*.
-fn first_byte(glyphs: &[typst::text::Glyph], main: &Source, offset: usize) -> Option<usize> {
+fn first_byte(
+    glyphs: &[typst::text::Glyph],
+    main: &Source,
+    offset: usize,
+    offsets: &crate::diagnostics::Offsets,
+) -> Option<usize> {
     let mut best: Option<usize> = None;
     let mut last: Option<Span> = None;
     for glyph in glyphs {
@@ -341,7 +367,7 @@ fn first_byte(glyphs: &[typst::text::Glyph], main: &Source, offset: usize) -> Op
             continue;
         }
         last = Some(glyph.span.0);
-        if let Some(b) = crate::diagnostics::body_byte_of(glyph.span.0, main, offset) {
+        if let Some(b) = crate::diagnostics::body_byte_of(glyph.span.0, main, offset, offsets) {
             best = Some(best.map_or(b, |x: usize| x.min(b)));
         }
     }

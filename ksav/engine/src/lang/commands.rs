@@ -97,8 +97,16 @@ pub(crate) fn first_italic(
 ) -> Option<(usize, String)> {
     use typst::syntax::{LinkedNode, SyntaxKind};
 
+    // Typst's node offsets drift after a raw block that trims a space; the only
+    // offsets this returns or slices by go through the map back to the body.
+    let offsets = crate::diagnostics::Offsets::of_node(root, body);
+
     /// Is this call one of the two ways a writer asks Typst itself?
-    fn asks(node: &LinkedNode, body: &str) -> Option<String> {
+    fn asks(
+        node: &LinkedNode,
+        body: &str,
+        offsets: &crate::diagnostics::Offsets,
+    ) -> Option<String> {
         let mut children = node.children();
         let callee = children.next()?;
         if callee.kind() != SyntaxKind::Ident {
@@ -114,7 +122,7 @@ pub(crate) fn first_italic(
             // fourth argument is a string is not something to walk for.
             "text" => {
                 let args = children.find(|c| c.kind() == SyntaxKind::Args)?;
-                let said = &body[args.range()];
+                let said = &body[offsets.span(args.range())];
                 let flat: String = said.split_whitespace().collect::<Vec<_>>().join(" ");
                 let asks =
                     flat.contains("style: \"italic\"") || flat.contains("style: \"oblique\"");
@@ -124,16 +132,21 @@ pub(crate) fn first_italic(
         }
     }
 
-    fn walk(node: &LinkedNode, body: &str) -> Option<(usize, String)> {
+    fn walk(
+        node: &LinkedNode,
+        body: &str,
+        offsets: &crate::diagnostics::Offsets,
+    ) -> Option<(usize, String)> {
         if node.kind() == SyntaxKind::FuncCall {
-            if let Some(name) = asks(node, body) {
-                return Some((node.offset(), name));
+            if let Some(name) = asks(node, body, offsets) {
+                return Some((offsets.at(node.offset()), name));
             }
         }
-        node.children().find_map(|child| walk(&child, body))
+        node.children()
+            .find_map(|child| walk(&child, body, offsets))
     }
 
-    walk(&LinkedNode::new(root), body)
+    walk(&LinkedNode::new(root), body, &offsets)
 }
 
 /// Every call of `names` in the body, as (its first string argument, offset).
@@ -143,10 +156,17 @@ pub(crate) fn first_italic(
 /// finding the first one.
 pub(crate) fn calls_with_name(
     root: &typst::syntax::SyntaxNode,
+    body: &str,
     names: &[&str],
 ) -> Vec<(String, usize)> {
     use typst::syntax::{LinkedNode, SyntaxKind};
-    fn walk(node: &LinkedNode, names: &[&str], out: &mut Vec<(String, usize)>) {
+    let offsets = crate::diagnostics::Offsets::of_node(root, body);
+    fn walk(
+        node: &LinkedNode,
+        names: &[&str],
+        out: &mut Vec<(String, usize)>,
+        offsets: &crate::diagnostics::Offsets,
+    ) {
         if node.kind() == SyntaxKind::FuncCall {
             let mut kids = node.children().filter(|c| !c.kind().is_trivia());
             if let Some(head) = kids.next() {
@@ -162,16 +182,16 @@ pub(crate) fn calls_with_name(
                         .find(|c| c.kind() == SyntaxKind::Str)
                         .map(|c| c.get().leaf_text().to_string());
                     if let Some(raw) = arg {
-                        out.push((raw.trim_matches('"').to_string(), head.offset()));
+                        out.push((raw.trim_matches('"').to_string(), offsets.at(head.offset())));
                     }
                 }
             }
         }
         for child in node.children() {
-            walk(&child, names, out);
+            walk(&child, names, out, offsets);
         }
     }
     let mut out = Vec::new();
-    walk(&LinkedNode::new(root), names, &mut out);
+    walk(&LinkedNode::new(root), names, &mut out, &offsets);
     out
 }

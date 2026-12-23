@@ -56,7 +56,7 @@
 //! the flagship question.
 
 use typst::diag::{SourceDiagnostic, Tracepoint};
-use typst::syntax::{DiagSpanKind, LinkedNode, Source, Span, SpanKind, SyntaxKind};
+use typst::syntax::{DiagSpanKind, LinkedNode, Source, Span, SpanKind, SyntaxKind, SyntaxNode};
 
 use crate::commands::COMMANDS;
 
@@ -242,6 +242,101 @@ fn line_column(text: &str, byte: usize) -> (usize, usize) {
     (line, column)
 }
 
+/// The map from Typst's own syntax offsets back to bytes of the text it parsed.
+///
+/// Typst's lexer drops one thing on the floor: the single space a raw block
+/// trims after its language tag (and one before a closing backtick). The
+/// trimmed bytes are in no leaf's text, so `SyntaxNode::len()` sums one byte
+/// short and every node after such a raw block has a range sitting that many
+/// bytes left of the source string. `Source::range` and `LinkedNode::range()`
+/// hand out those shifted ranges, and a shifted byte can fall in the middle of
+/// a Hebrew letter (fuzz seed 324).
+///
+/// [`crate::parse::partition`] already places each leaf by finding its own text
+/// from the cursor on; this is the same rule kept as a lookup table, so a
+/// Typst offset can be turned into the byte of the source it names.
+pub(crate) struct Offsets {
+    /// Non-empty leaves in order: `(typst_from, typst_to, real_from, real_to)`.
+    /// The real ranges tile the source — a trimmed byte belongs to the leaf it
+    /// was trimmed from — so the map is continuous at every boundary.
+    leaves: Vec<(usize, usize, usize, usize)>,
+    /// The real byte length of the text.
+    len: usize,
+}
+
+impl Offsets {
+    /// Read the map off the file Typst parsed.
+    pub(crate) fn of(source: &Source) -> Self {
+        Self::of_node(source.root(), source.text())
+    }
+
+    /// The same, from a tree and the text it was parsed from.
+    ///
+    /// A text with no ` ``` ` in it has no raw block that can trim anything,
+    /// and the map is the identity — the check is a substring scan, so the
+    /// keystroke path pays nothing for a document without raw blocks.
+    pub(crate) fn of_node(root: &SyntaxNode, text: &str) -> Self {
+        if !text.contains("```") {
+            return Self {
+                leaves: Vec::new(),
+                len: text.len(),
+            };
+        }
+        fn walk(
+            node: &SyntaxNode,
+            typst_at: usize,
+            real_at: usize,
+            text: &str,
+            out: &mut Vec<(usize, usize, usize, usize)>,
+        ) -> (usize, usize) {
+            if node.children().len() == 0 {
+                let typst_to = typst_at + node.len();
+                let real_to = crate::parse::leaf_end(text, real_at, node.leaf_text(), node.len());
+                if typst_to > typst_at {
+                    out.push((typst_at, typst_to, real_at, real_to));
+                }
+                return (typst_to, real_to);
+            }
+            let mut typst = typst_at;
+            let mut real = real_at;
+            for child in node.children() {
+                let (next_typst, next_real) = walk(child, typst, real, text, out);
+                typst = next_typst;
+                real = next_real;
+            }
+            (typst, real)
+        }
+        let mut leaves = Vec::new();
+        walk(root, 0, 0, text, &mut leaves);
+        Self {
+            leaves,
+            len: text.len(),
+        }
+    }
+
+    /// The byte of the source text that Typst's byte offset `at` names.
+    pub(crate) fn at(&self, at: usize) -> usize {
+        if self.leaves.is_empty() {
+            return at.min(self.len);
+        }
+        let i = self.leaves.partition_point(|&(from, _, _, _)| from <= at);
+        if i == 0 {
+            return 0;
+        }
+        let (from, to, real_from, real_to) = self.leaves[i - 1];
+        if at >= to {
+            real_to
+        } else {
+            (real_from + (at - from)).min(real_to)
+        }
+    }
+
+    /// A Typst byte range, in the bytes of the source.
+    pub(crate) fn span(&self, range: std::ops::Range<usize>) -> std::ops::Range<usize> {
+        self.at(range.start)..self.at(range.end)
+    }
+}
+
 /// Which of the compile's two files a span landed in, and where inside it.
 ///
 /// There are exactly two, and that is the point of the change that introduced
@@ -289,7 +384,7 @@ fn site(id: typst::syntax::FileId, range: std::ops::Range<usize>, main: &Source)
 }
 
 /// Where a diagnostic's own span points.
-fn diag_site(d: &SourceDiagnostic, main: &Source) -> Option<Site> {
+fn diag_site(d: &SourceDiagnostic, main: &Source, offsets: &Offsets) -> Option<Site> {
     match d.span.get() {
         DiagSpanKind::Detached => None,
         // A raw byte range still names a file, and it used to be ignored: the
@@ -299,18 +394,30 @@ fn diag_site(d: &SourceDiagnostic, main: &Source) -> Option<Site> {
         DiagSpanKind::Range { id, range } => site(id, range.start..range.end, main),
         DiagSpanKind::Number { num, sub_range, id } => {
             let range = source_for(id, main)?.range(num, sub_range)?;
+            // `Source::range` is in Typst's own offsets; the main source is the
+            // only one a raw block in the writer's text can shift.
+            let range = if id == main.id() {
+                offsets.span(range)
+            } else {
+                range
+            };
             site(id, range, main)
         }
     }
 }
 
 /// The same, for the plain `Span` a trace entry carries.
-fn span_site(span: Span, main: &Source) -> Option<Site> {
+fn span_site(span: Span, main: &Source, offsets: &Offsets) -> Option<Site> {
     match span.get() {
         SpanKind::Detached => None,
         SpanKind::Range { id, range } => site(id, range, main),
         SpanKind::Number { num, id } => {
             let range = source_for(id, main)?.range(num, None)?;
+            let range = if id == main.id() {
+                offsets.span(range)
+            } else {
+                range
+            };
             site(id, range, main)
         }
     }
@@ -335,8 +442,13 @@ fn in_body(s: &Site, body_offset: usize) -> Option<usize> {
 /// span names, and where the writer's text starts inside `main.typ` — are this
 /// module's, and a second reading of either is how a coordinate correction comes
 /// to be right in one place and wrong in the other.
-pub(crate) fn body_byte_of(span: Span, main: &Source, body_offset: usize) -> Option<usize> {
-    in_body(&span_site(span, main)?, body_offset)
+pub(crate) fn body_byte_of(
+    span: Span,
+    main: &Source,
+    body_offset: usize,
+    offsets: &Offsets,
+) -> Option<usize> {
+    in_body(&span_site(span, main, offsets)?, body_offset)
 }
 
 /// The same, as the whole byte range in the writer's text a glyph's span covers.
@@ -348,8 +460,9 @@ pub(crate) fn body_range_of(
     span: Span,
     main: &Source,
     body_offset: usize,
+    offsets: &Offsets,
 ) -> Option<(usize, usize)> {
-    match span_site(span, main)? {
+    match span_site(span, main, offsets)? {
         Site::Main(r) if r.start >= body_offset => {
             Some((r.start - body_offset, r.end - body_offset))
         }
@@ -693,19 +806,23 @@ fn where_it_happened(
     d: &SourceDiagnostic,
     main: &Source,
     body_offset: usize,
+    offsets: &Offsets,
 ) -> (Option<usize>, Option<String>) {
     let text = main.text();
     let body = &text[body_offset.min(text.len())..];
     let in_body = |s: &Site| in_body(s, body_offset);
 
-    let own = diag_site(d, main);
+    let own = diag_site(d, main, offsets);
     if let Some(at) = own.as_ref().and_then(in_body) {
         return (Some(at), None);
     }
     // Innermost first in Typst's trace, so the last entry that lands in the body
     // is the writer's own call.
     for entry in d.trace.iter().rev() {
-        if let Some(at) = span_site(entry.span, main).as_ref().and_then(in_body) {
+        if let Some(at) = span_site(entry.span, main, offsets)
+            .as_ref()
+            .and_then(in_body)
+        {
             let named = match &entry.v {
                 Tracepoint::Call(Some(name)) => Some(format!("#{name}")),
                 _ => None,
@@ -1519,6 +1636,7 @@ fn located(
 ) -> Vec<Diagnostic> {
     let text = main.text();
     let body = &text[body_offset.min(text.len())..];
+    let offsets = Offsets::of(main);
     diags
         .iter()
         .map(|d| {
@@ -1531,7 +1649,7 @@ fn located(
             // or in the two-line header is a diagnostic about something the
             // writer cannot see, and the honest answer for it is no line at all
             // rather than a line that is not theirs.
-            let (at, named) = where_it_happened(d, main, body_offset);
+            let (at, named) = where_it_happened(d, main, body_offset, &offsets);
             let (line, column) = match at {
                 Some(at) => {
                     let (l, c) = line_column(body, at);
@@ -1613,6 +1731,39 @@ mod tests {
         let he = "שלום עולם";
         let byte_of_fifth_char = he.char_indices().nth(5).unwrap().0;
         assert_eq!(line_column(he, byte_of_fifth_char), (1, 6));
+    }
+
+    #[test]
+    fn typst_spans_land_on_the_source_after_a_trimmed_raw_block() {
+        // Fuzz seed 324: a raw block trims the space after `context`, Typst's
+        // own node lengths run one byte short from there on, and a span after
+        // it sliced a Hebrew letter in half. Every leaf's range here is in the
+        // bytes of the source, and still says what Typst says it says.
+        let body = "words\n\n#קונטקסט(```context \n```)]a\n\nwords#מקור[טקסט עם רווח](ע\"א)";
+        let source = Source::detached(body.to_string());
+        let offsets = Offsets::of(&source);
+        fn check(node: &LinkedNode, body: &str, offsets: &Offsets) {
+            if node.children().len() == 0 {
+                let range = offsets.span(node.range());
+                assert!(
+                    body.is_char_boundary(range.start) && body.is_char_boundary(range.end),
+                    "{:?} maps to {range:?}, off the source's characters",
+                    node.kind()
+                );
+                if node.kind() != SyntaxKind::RawTrimmed {
+                    assert_eq!(
+                        body.get(range),
+                        Some(node.get().leaf_text().as_str()),
+                        "{:?} does not slice its own text",
+                        node.kind()
+                    );
+                }
+            }
+            for child in node.children() {
+                check(&child, body, offsets);
+            }
+        }
+        check(&LinkedNode::new(source.root()), body, &offsets);
     }
 
     #[test]

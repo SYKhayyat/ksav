@@ -30,7 +30,7 @@ pub const PACKAGES: &[(&str, &str)] = &[
     ("iftex.sty", "iftex"),
     ("geometry.sty", "geometry"),
     ("reledmac.sty", "reledmac"),
-    // reledpar ships inside the reledmac package, not as a package of its own.
+    // reledmac ships reledpar.sty too; TeX Live has no reledpar package.
     ("reledpar.sty", "reledmac"),
     ("lua-ul.sty", "lua-ul"),
     ("enumitem.sty", "enumitem"),

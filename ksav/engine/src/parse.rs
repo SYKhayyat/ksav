@@ -320,7 +320,10 @@ fn walk(
 /// backtick. Those bytes belong to the leaf they were trimmed from, so skipping
 /// them here keeps the leaves tiling the source exactly once, and the next
 /// leaf starts where its own text starts.
-fn leaf_end(text: &str, at: usize, want: &str, fallback: usize) -> usize {
+///
+/// The diagnostics layer's [`crate::diagnostics::Offsets`] places leaves by the
+/// same rule: a Typst span has to land on the same source byte here and there.
+pub(crate) fn leaf_end(text: &str, at: usize, want: &str, fallback: usize) -> usize {
     if want.is_empty() {
         return at;
     }

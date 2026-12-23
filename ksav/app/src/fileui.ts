@@ -371,6 +371,15 @@ export async function saveFile() {
   // document to a file on disk is a deliberate act with its own door — File →
   // Save as… — and is not what Ctrl+S is for.
   await keepLayout(null);
+  // `fileText` flushed the library copy, and a failed flush has already raised
+  // the banner — but the status line below used to say *saved* regardless, so a
+  // full store looked like a save in the one sentence the writer reads. The
+  // banner is still the durable notice; the status must not contradict it.
+  const failed = save.currentFailure();
+  if (failed) {
+    setStatus(failed, "err");
+    return;
+  }
   if (route === "pickAFile") {
     setStatus(t("savedToLibrary"), "ok", t("savedToLibraryWhy"));
     return;

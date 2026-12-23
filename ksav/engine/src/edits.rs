@@ -1578,7 +1578,7 @@ fn step_grid(t: &TableInfo, pos: usize, drow: i32, dcol: i32) -> Option<usize> {
 /// `render_table` writes a track list only when it has one per column, so a
 /// list of the wrong length is already invisible; the width questions compare
 /// what would be written against what is written now.
-fn tracks_now(t: &TableInfo, g: &Geometry) -> Option<&[String]> {
+fn tracks_now<'a>(t: &'a TableInfo, g: &Geometry) -> Option<&'a [String]> {
     t.widths.as_deref().filter(|w| w.len() == g.cols)
 }
 

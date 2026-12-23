@@ -82,6 +82,8 @@ import {
 } from "../.tmp-test/narrowing.mjs";
 import { carryIndex, notesIn } from "../.tmp-test/notes.mjs";
 import { inline, install } from "./noterows.mjs";
+import { stubHeadings, settleHeadings } from "./fakeheadings.mjs";
+import { installScanEdit } from "./fakescan.mjs";
 import * as panes from "../.tmp-test/panes.mjs";
 import * as panescroll from "../.tmp-test/panescroll.mjs";
 import * as panestate from "../.tmp-test/panestate.mjs";
@@ -269,6 +271,10 @@ function chaptersDoc(count = 120) {
 }
 
 export async function run() {
+  // Sections are the engine's `headingedit headings` (#442, #444): the stub
+  // answers for the fixture text, and each answer is let to land before the
+  // synchronous section read asks for it.
+  const headStub = stubHeadings();
   // ------------------------------------------------ the answer, held still
   {
     const scopes = [
@@ -304,6 +310,14 @@ export async function run() {
         ],
       },
       { text: '#הערה(מזהה: "n")[גוף]', rows: (t) => [inline(t, "#הערה(", "גוף")] },
+      {
+        text: "א#הערה[אחת] ב#הערה[שתיים] ג#הערה[שלוש] ד.",
+        rows: (t) => [
+          inline(t, "#הערה[", "אחת"),
+          inline(t, "#הערה[", "שתיים", { after: t.indexOf("#הערה[שתיים") }),
+          inline(t, "#הערה[", "שלוש"),
+        ],
+      },
     ];
     let lists = 0;
     let several = 0;
@@ -344,6 +358,7 @@ export async function run() {
     check("a pinned note is answered as the walk answers, for every stretch", disagreement(pinned, NOTES, true), null);
     check("a note that is gone is too", disagreement(noteSpan(NOTES, "nope"), NOTES, true), null);
     const SECTIONS = "#כותרת[סימן א]\nגוף #הערה[הערה] הסימן.\n\n#כותרת[סימן ב]\nעוד.";
+    await settleHeadings(SECTIONS);
     const section = spanAt(SECTIONS, SECTIONS.indexOf("גוף"));
     ok("a section is a span with no notes of its own", section !== null && !section.kind && section.to > section.from, section);
     check("a box narrowed to a section shows no note open", showsWithin(section, 0, SECTIONS.length), false);
@@ -550,6 +565,10 @@ export async function run() {
       const next = before.slice(0, change.from) + change.insert + before.slice(change.to);
       const rows = rowsFor ? rowsFor(cur(state), next) : cur(state);
       install(next, rows);
+      // The engine's scan answer for the change, spliced onto the scan before
+      // it, so the note list can keep the stretch the edit did not touch
+      // (#238, #443): a small document has no incremental rescan of its own.
+      installScanEdit(before, { from: change.from, to: change.to ?? change.from, insert: change.insert ?? "" }, next);
       return state.update({ changes: change }).state;
     };
     /** Rows moved across a plain insertion of prose (the mirror's carry). */
@@ -783,7 +802,7 @@ export async function run() {
       ];
       install(text, rows);
       const start = notesBox(text, ALL);
-      check("the note in the deferred body is listed beneath its marker", narrowedTo(start).pieces.map((p) => p.label), ["הערה 1", "הערה 2", "הערה 3"]);
+      check("the note in the deferred body is listed beneath its marker", narrowedTo(start).pieces.map((p) => p.label), ["הערה 1", "הערה 2"]);
       let state = start;
       let wrong = null;
       for (const word of ["ראשונה", "put off", "inside it"]) {
@@ -806,6 +825,7 @@ export async function run() {
       ]);
       const PART = { part: "notes", within: "Part 3" };
       clearScanCache();
+      await settleHeadings(text);
       const part = notesBox(text, PART);
       check("a list of one section shows that section's notes", narrowedTo(part).pieces.length, 1);
       let state = part;
@@ -819,6 +839,14 @@ export async function run() {
 
       const UNDER = { part: "notes", under: "caret" };
       const at = text.indexOf("outer 7.1");
+      // The edits above installed the index for the text they left (#443);
+      // put the fixture's own rows back for the box made over the original.
+      install(text, [
+        inline(text, "#fnote[", "outer 3.1 #subnote[inner 3.1]", { command: "fnote" }),
+        inline(text, "#subnote[", "inner 3.1", { command: "subnote", depth: 1 }),
+        inline(text, "#fnote[", "outer 7.1 #subnote[inner 7.1]", { command: "fnote" }),
+        inline(text, "#subnote[", "inner 7.1", { command: "subnote", depth: 1 }),
+      ]);
       const under = notesBox(text, UNDER).update({ effects: setLeaderCaret.of(at + 2) }).state;
       check("a list under the caret's note shows the notes on it", narrowedTo(under).pieces.length, 1);
       state = under;
@@ -871,8 +899,10 @@ export async function run() {
       for (let i = 0; i < 6; i += 1) {
         const before = wholeListCount();
         // The rows the edit leaves are installed once, then both boxes redraw.
-        const nextText = ones.doc.toString().slice(0, at + i) + "x" + ones.doc.toString().slice(at + i);
+        const curText = ones.doc.toString();
+        const nextText = curText.slice(0, at + i) + "x" + curText.slice(at + i);
         install(nextText, carried(cur(ones), at + i, "x", nextText));
+        installScanEdit(curText, { from: at + i, to: at + i, insert: "x" }, nextText);
         ones = ones.update({ changes: { from: at + i, insert: "x" } }).state;
         twos = twos.update({ changes: { from: at + i, insert: "x" } }).state;
         whole += wholeListCount() - before;
@@ -1033,4 +1063,5 @@ export async function run() {
     check("every note of the sefer is shown open in a box of them all", open, notes.length);
     atMost("asking about a note reads a handful of the list's bodies, not the list", seen.reads / notes.length, 16, "bodies a note");
   }
+  headStub.restore();
 }

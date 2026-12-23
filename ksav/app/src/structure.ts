@@ -279,26 +279,6 @@ export function whyNot(action: StructureAction, doc: string, pos: number): strin
   return inside ? action.why : `why.notIn.${action.structure}`;
 }
 
-/**
- * One decision, two callers.
- *
- * `can` is the authority: `run` performs the edit only when `can` agrees, so an
- * operation cannot act where its control is greyed out, and a control cannot be
- * live where the operation would do nothing.
- */
-function op(
-  can: (ctx: StructureContext) => boolean,
-  edit: (ctx: StructureContext) => Edit | null,
-): Pick<StructureAction, "enabled" | "run"> {
-  return {
-    enabled: can,
-    run(doc, pos) {
-      const ctx = contextAt(doc, pos);
-      return can(ctx) ? edit(ctx) : null;
-    },
-  };
-}
-
 // ---------------------------------------------------------------- lists
 
 /**
@@ -877,21 +857,41 @@ const TABLE_ACTIONS: StructureAction[] = [
  * saying "move this section up" is the ordinary case, and refusing there would
  * make the operation useless exactly when it is wanted.
  */
+/**
+ * A heading operation that is one `headingedit` operation (#444).
+ *
+ * `where` says which heading the operation is about: the section the caret is
+ * *inside* (promote, demote, move, delete — standing in the body text and
+ * saying "move this section" is the ordinary case), or the heading the caret is
+ * *on* (the level buttons and the contents mark, which act on the line in hand
+ * and nowhere else).
+ */
 function onHeading(
-  can: (h: heads.HeadingInfo, ctx: StructureContext) => boolean,
-  // `pos` because an operation that rewrites the section around the caret has to
-  // put the caret back, and only the caller knows where it was. Moving a section
-  // used to land on its first character — the `#` — so the next keystroke wrote
-  // `ץ#כותרת2[…]` and the heading became prose.
-  fn: (doc: string, h: heads.HeadingInfo, pos: number) => Edit | null,
+  action: string,
+  op: string,
+  where: "section" | "here" = "section",
+  args: () => Args = () => ({}),
 ): Pick<StructureAction, "enabled" | "run"> {
-  return op(
-    (ctx) => {
-      const h = ctx.section();
-      return h !== null && can(h, ctx);
+  const posOf = (ctx: StructureContext): number | null => {
+    if (where === "here") return ctx.headingHere() ? ctx.pos : null;
+    return ctx.section() ? ctx.pos : null;
+  };
+  const ask = (doc: string, pos: number) => {
+    const ctx = contextAt(doc, pos);
+    const at = posOf(ctx);
+    if (at === null) return null;
+    return heads.asked(doc, at, action, op, args(), at);
+  };
+  return {
+    enabled(ctx) {
+      const at = posOf(ctx);
+      if (at === null) return false;
+      return heads.asked(ctx.doc, at, action, op, args(), at)?.can === true;
     },
-    (ctx) => fn(ctx.doc, ctx.section()!, ctx.pos),
-  );
+    run(doc, pos) {
+      return ask(doc, pos)?.edit ?? null;
+    },
+  };
 }
 
 const HEADING_ACTIONS: StructureAction[] = [
@@ -903,10 +903,7 @@ const HEADING_ACTIONS: StructureAction[] = [
     group: "level",
     glyph: "⇤",
     label: "headingPromote",
-    ...onHeading(
-      (h) => heads.canPromote(h),
-      (doc, h) => heads.promote(doc, h),
-    ),
+    ...onHeading("promote", "promote"),
   },
   {
     id: "heading.demote",
@@ -916,10 +913,7 @@ const HEADING_ACTIONS: StructureAction[] = [
     group: "level",
     glyph: "⇥",
     label: "headingDemote",
-    ...onHeading(
-      (h) => heads.canDemote(h),
-      (doc, h) => heads.demote(doc, h),
-    ),
+    ...onHeading("demote", "demote"),
   },
   ...Array.from({ length: heads.MAX_LEVEL }, (_, i) => ({
     // All nine, because the engine has always had all nine and the toolbar
@@ -931,13 +925,10 @@ const HEADING_ACTIONS: StructureAction[] = [
     group: "levels",
     glyph: `${i + 1}`,
     label: `headingLevel${i + 1}`,
-    // Not `onHeading`: this one applies to the line in hand, exactly as a style
-    // button does in a word processor. Wrapped in `sectionAt` it would restyle
+    // Not the section: this one applies to the line in hand, exactly as a style
+    // button does in a word processor. Wrapped in the section it would restyle
     // the heading *above* the caret while the writer looked at their paragraph.
-    ...op(
-      (ctx) => heads.canMakeHeading(ctx.headingHere(), ctx.line(), i + 1),
-      (ctx) => heads.makeHeading(ctx.doc, ctx.pos, i + 1),
-    ),
+    ...onHeading("make", "make", "here", () => ({ level: i + 1 })),
   })),
   {
     id: "heading.moveUp",
@@ -946,10 +937,7 @@ const HEADING_ACTIONS: StructureAction[] = [
     group: "order",
     glyph: "▲",
     label: "headingMoveUp",
-    ...onHeading(
-      (h, ctx) => heads.canMoveSection(ctx.doc, h, -1, ctx.headings()),
-      (doc, h, pos) => heads.moveSection(doc, h, -1, pos),
-    ),
+    ...onHeading("move", "move", "section", () => ({ by: -1 })),
   },
   {
     id: "heading.moveDown",
@@ -958,10 +946,7 @@ const HEADING_ACTIONS: StructureAction[] = [
     group: "order",
     glyph: "▼",
     label: "headingMoveDown",
-    ...onHeading(
-      (h, ctx) => heads.canMoveSection(ctx.doc, h, 1, ctx.headings()),
-      (doc, h, pos) => heads.moveSection(doc, h, 1, pos),
-    ),
+    ...onHeading("move", "move", "section", () => ({ by: 1 })),
   },
   {
     id: "heading.delete",
@@ -970,10 +955,7 @@ const HEADING_ACTIONS: StructureAction[] = [
     group: "whole",
     glyph: "🗑",
     label: "headingDelete",
-    ...onHeading(
-      () => heads.canDeleteSection(),
-      (doc, h) => heads.deleteSection(doc, h),
-    ),
+    ...onHeading("delete", "delete"),
   },
   {
     // *"Choose exactly what enters the table of contents, including excluding
@@ -981,23 +963,17 @@ const HEADING_ACTIONS: StructureAction[] = [
     // heading operation in the way `heading.contents` never was: it acts on the
     // heading the caret is on and changes nothing else about it.
     //
-    // `headingHere` rather than `onHeading`, for the same reason the level
-    // buttons use it: `onHeading` resolves to the section the caret is *inside*,
-    // so standing in a paragraph this would have marked the heading above —
-    // silently, and three lines away from where the writer was looking.
+    // The heading in hand rather than the section, for the same reason the level
+    // buttons use it: the section the caret is *inside* would have marked the
+    // heading above — silently, and three lines away from where the writer was
+    // looking.
     id: "heading.inContents",
     why: "why.notOnHeading",
     structure: "heading",
     group: "whole",
     glyph: "☰",
     label: "headingInContents",
-    ...op(
-      (ctx) => !!ctx.headingHere() && heads.canToggleInContents(),
-      (ctx) => {
-        const h = ctx.headingHere();
-        return h ? heads.toggleInContents(ctx.doc, h, ctx.pos) : null;
-      },
-    ),
+    ...onHeading("toggle-in-contents", "toggle-in-contents", "here"),
   },
   // `heading.contents` was here, and a table of contents is not a heading
   // operation. It was wrapped in `onHeading`, which means it required the caret

@@ -1207,6 +1207,27 @@ export type HeadingEditOp =
   | "set-contents-depth"
   | "can";
 
+/** One heading, with where its command, its arguments and its title are. */
+export interface HeadingRow {
+  /** Range of the whole call. */
+  from: number;
+  to: number;
+  /** Range of the title, inside the brackets. */
+  bodyFrom: number;
+  bodyTo: number;
+  level: number;
+  /** The prelude pins this level and no rewrite can change it (`#סימן`). */
+  levelFixed: boolean;
+  /** The command as written, so a rewrite keeps the document's language. */
+  name: string;
+  lang: "he" | "en";
+  /** One past the command's name — where an argument list would start. */
+  nameTo: number;
+  /** Inside the `(…)`, when the call has one; null when it does not. */
+  argsFrom: number | null;
+  argsTo: number | null;
+}
+
 export interface HeadingEditAnswer {
   edit?: { text: string; caret: number } | null;
   level?: number;
@@ -1216,6 +1237,8 @@ export interface HeadingEditAnswer {
   depth?: number | null;
   /** `can`: whether the caret could run the operation named. */
   enabled?: boolean;
+  /** `headings`: every heading in the document, in source order. */
+  headings?: HeadingRow[];
 }
 
 /** `narrowing`: the span of the notes a scope takes, or the pinned note (#442). */

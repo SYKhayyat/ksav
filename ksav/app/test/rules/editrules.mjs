@@ -116,6 +116,69 @@ async function main() {
     same("commandedit · fold-lists · the line of every list at that depth", lists.lines?.length, 1);
   }
 
+  // ---- headingedit: what promoting or demoting a heading does --------------
+
+  {
+    const doc = "#כותרת2[ראשי]\n\nגוף\n\n#כותרת2[אחרון]\n\nעוד גוף\n";
+    const list = await ask("/headingedit", { text: doc, pos: null, op: "headings" });
+    same(
+      "headingedit · headings · every heading, in source order, with its level and range",
+      list.headings?.map((h) => [h.level, h.name, h.from]),
+      [
+        [2, "כותרת2", 0],
+        [2, "כותרת2", doc.indexOf("#כותרת2[אחרון]")],
+      ],
+    );
+    same("headingedit · headings · a heading's title is inside its brackets", doc.slice(list.headings?.[0]?.bodyFrom, list.headings?.[0]?.bodyTo), "ראשי");
+
+    const up = await ask("/headingedit", { text: doc, pos: 3, op: "promote" });
+    same("headingedit · promote · the heading one level shallower, its title alone", up.edit?.text, "#כותרת1[ראשי]\n\nגוף\n\n#כותרת2[אחרון]\n\nעוד גוף\n");
+    const down = await ask("/headingedit", { text: doc, pos: 3, op: "demote" });
+    same("headingedit · demote · and one level deeper", down.edit?.text?.slice(0, 8), "#כותרת3[");
+    same("headingedit · level-under · one below the section the caret is in", (await ask("/headingedit", { text: doc, pos: 3, op: "level-under" })).level, 3);
+    same("headingedit · level-under · and 1 with no heading above it", (await ask("/headingedit", { text: "גוף\n", pos: 2, op: "level-under" })).level, 1);
+    const moved = await ask("/headingedit", { text: doc, pos: 3, op: "move", by: 1 });
+    same(
+      "headingedit · move · the whole section swaps with the one below, gap and all",
+      [moved.edit?.text?.indexOf("אחרון") < moved.edit?.text?.indexOf("ראשי"), moved.edit?.text?.includes("עוד גוף")],
+      [true, true],
+    );
+    const del = await ask("/headingedit", { text: doc, pos: 3, op: "delete" });
+    same("headingedit · delete · the heading and everything under it go", del.edit?.text?.includes("ראשי"), false);
+    const unwrapped = await ask("/headingedit", { text: doc, pos: 3, op: "unwrap" });
+    same("headingedit · unwrap · the heading becomes its own words", unwrapped.edit?.text?.startsWith("ראשי\n"), true);
+    const made = await ask("/headingedit", { text: "גוף\n", pos: 1, op: "make", level: 3 });
+    same("headingedit · make · the line in hand becomes a heading at that level", made.edit?.text, "#כותרת3[גוף]\n");
+    const marked = await ask("/headingedit", { text: doc, pos: 3, op: "toggle-in-contents" });
+    same("headingedit · toggle-in-contents · the heading is kept out of the contents", marked.edit?.text?.includes("בתוכן: false"), true);
+    const back = await ask("/headingedit", { text: marked.edit?.text ?? "", pos: 3, op: "toggle-in-contents" });
+    same("headingedit · toggle-in-contents · and put back", back.edit?.text, doc);
+    const withCall = "#תוכן()\n\n#כותרת1[א]\n";
+    same("headingedit · contents-depth · every level, when the call names no depth", (await ask("/headingedit", { text: withCall, pos: null, op: "contents-depth" })).depth, null);
+    const deep = await ask("/headingedit", { text: withCall, pos: null, op: "set-contents-depth", depth: 3 });
+    same("headingedit · set-contents-depth · the argument is written on the call", deep.edit?.text?.includes("#תוכן(עומק: 3)"), true);
+    same("headingedit · contents-depth · and read back", (await ask("/headingedit", { text: deep.edit?.text ?? "", pos: null, op: "contents-depth" })).depth, 3);
+    const cleared = await ask("/headingedit", { text: deep.edit?.text ?? "", pos: null, op: "set-contents-depth", depth: null });
+    same("headingedit · set-contents-depth · and cleared back to the call it started as", cleared.edit?.text?.includes("#תוכן()"), true);
+
+    const can = async (text, pos, action, extra = {}) => (await ask("/headingedit", { text, pos, op: "can", action, ...extra })).enabled;
+    same("headingedit · can · a level-2 heading can be promoted", await can(doc, 3, "promote"), true);
+    same("headingedit · can · the first section cannot move up", await can(doc, 3, "move", { by: -1 }), false);
+    same("headingedit · can · a document with a contents is not offered another", await can(withCall, null, "add-contents"), false);
+    same("headingedit · can · and one without is", await can(doc, null, "add-contents"), true);
+    const siman = "#סימן(\"א\", [דיני תפילה])\n\nגוף\n";
+    same(
+      "headingedit · can · a siman moves and deletes but cannot be demoted or unwrapped",
+      [
+        await can(siman, 3, "move", { by: 1 }),
+        await can(siman, 3, "delete"),
+        await can(siman, 3, "demote"),
+        await can(siman, 3, "unwrap"),
+      ],
+      [false, true, false, false],
+    );
+  }
+
   // ---- listedit: what Enter, Tab and Backspace do in a list ------------------
 
   {

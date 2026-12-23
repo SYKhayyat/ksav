@@ -24,7 +24,7 @@
 // and for the same reason: it can be tested without a browser. The CodeMirror
 // wiring is in `deferred-editor.ts`.
 
-import { headingsFromScan, sectionAt, sectionEnd, type HeadingInfo } from "./headings";
+import { headings, sectionAt, sectionEnd, type HeadingInfo } from "./headings";
 import {
   assertScanText,
   commandAt,
@@ -793,7 +793,7 @@ interface FilingSource {
 function filingSource(text: string, includeHeadings = false): FilingSource {
   if (!includeHeadings) return { text, notes: scan(text), headings: [] };
   const spans = scanSpans(text);
-  return { text, notes: scan(text, spans), headings: headingsFromScan(spans) };
+  return { text, notes: scan(text, spans), headings: headings(text) };
 }
 
 function fileBody(

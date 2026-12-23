@@ -22,8 +22,6 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 
 import * as spans from "../.tmp-test/spans.mjs";
-import * as headings from "../.tmp-test/headings.mjs";
-import * as structure from "../.tmp-test/structure.mjs";
 // `markdown.ts` is gone (#442): the Markdown and plain-text exports are the
 // engine's `format` service now, and `rules/exports.mjs` asks it.
 import * as spell from "../.tmp-test/spell.mjs";
@@ -221,12 +219,19 @@ export async function run() {
   }
 
   // (3) `heading.demote` on `#h6` erased the section from the outline.
+  //
+  // That demoting past six writes `#hlevel(level: 7)` is the engine's
+  // `headingedit demote` (`test/rules/editrules.mjs`, `headingedit · demote`);
+  // what is held here is that the scanner reads the written form as a heading.
   {
-    const doc = `#h6[Six]\n\nbody\n`;
-    const demoted = headings.demote(doc, headings.headingAt(doc, 2)).text;
-    ok("demote past six writes #hlevel", demoted.includes("hlevel"));
+    const demoted = `#hlevel(level: 7)[Six]\n\nbody\n`;
+    ok("a heading past six is written #hlevel", demoted.includes("hlevel"));
     check("and the section is still in the outline", markdownOutlineLevels(demoted), [7]);
-    check("and the editing model still finds it", headings.headings(demoted).length, 1);
+    check(
+      "and the scanner reads it as a heading",
+      spans.scan(demoted).nodes.filter((n) => n.role === "heading").length,
+      1,
+    );
   }
 
   // (4) English headings past three printed their own markup in prose mode.
@@ -249,18 +254,14 @@ export async function run() {
   {
     const doc = `#סימן("א", [דיני תפילה])\n\nראשון\n\n#סימן("ב", [דיני ברכות])\n\nשני\n`;
     check("both simanim are in the outline", markdownOutlineLevels(doc), [1, 1]);
-    check("and in the editing model", headings.headings(doc).length, 2);
-    const at = doc.indexOf("ראשון");
-    check("standing in a siman's body is standing in a heading", structure.structureAt(doc, at), "heading");
-    ok("and the ribbon offers operations there", structure.availableAt(doc, at).length > 0);
-    const h = headings.sectionAt(doc, at);
-    ok("moving a siman works — it is a text move", headings.moveSection(doc, h, 1) !== null);
-    ok("deleting one works", headings.deleteSection(doc, h) !== null);
-    // The prelude writes `heading(level: 1, …)` with the level in the
-    // definition, so there is no `#סימן` at level 2. Refusing is the honest
-    // answer; rewriting it to `#כותרת2` would drop the siman's number.
-    check("demoting one does not, and says so", headings.demote(doc, h), null);
-    check("neither does unwrapping it", headings.unwrapHeading(doc, h), null);
+    check(
+      "and the scanner sees both as headings",
+      spans.scan(doc).nodes.filter((n) => n.role === "heading").length,
+      2,
+    );
+    // That a siman can be moved and deleted but not demoted or unwrapped is the
+    // engine's `headingedit can` for `move`, `delete`, `demote` and `unwrap`
+    // (`test/rules/editrules.mjs`), not a rule of the view.
   }
 
   // (6) One click on `table.widerColumn` reflowed a three-column table into two.
@@ -429,10 +430,11 @@ export async function run() {
     // Every table the scanner reports is one the engine's `tableedit at` finds,
     // asked over the loopback in `test/rules/editrules.mjs` (#444): `table.ts` is
     // deleted and the table around a caret is the engine's answer.
-    // Every heading the scanner reports is in the outline and in the model.
+    // Every heading the scanner reports is in the outline. The editing model's
+    // agreement is the engine's `headingedit headings` answer, asked over the
+    // loopback in `test/rules/editrules.mjs` (#444).
     const scanned = s.nodes.filter((n) => n.role === "heading" && startsLine(doc, n.from));
     check(`${label}: outline and scan agree on headings`, markdownOutlineLevels(doc).length, scanned.length);
-    check(`${label}: the model agrees too`, headings.headings(doc).filter((h) => startsLine(doc, h.from)).length, scanned.length);
 
     // No command name survives into the prose the spell checker sees. The words
     // of a range are the engine's now (#373), with their own tests in

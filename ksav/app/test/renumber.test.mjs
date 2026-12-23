@@ -20,7 +20,6 @@ import {
   continueSeries,
 } from "../.tmp-test/numbering.mjs";
 import { numberMarks, renumberAll } from "../.tmp-test/numbering-lint.mjs";
-import { levelUnder, continueLevel } from "../.tmp-test/headings.mjs";
 import { fakeView, installChrome } from "./harness.mjs";
 
 const doc = (...lines) => lines.join("\n") + "\n";
@@ -240,34 +239,11 @@ check("a footnote is not", inSeries("#הערה[|]"), false);
 // at all, when the document knows the answer — the heading you are standing
 // under.
 
-check("with no heading above it, a heading is level 1", levelUnder("Body text.\n", 5), 1);
-check("under a level-1 heading it is level 2", levelUnder("#h1[Chapter]\n\nBody.\n", 20), 2);
-check(
-  "and under a level-3 it is level 4 — which is what the literal guessed",
-  levelUnder("#h1[A]\n\n#h2[B]\n\n#h3[C]\n\nBody.\n", 32),
-  4,
-);
-
-{
-  const under = "#h1[Chapter]\n\nBody.\n";
-  check(
-    "the snippet is rewritten to fit where it lands",
-    continueLevel(under, under.length, "#כותרת(רמה: 4)[|]"),
-    "#כותרת(רמה: 2)[|]",
-  );
-  check(
-    "the English spelling too",
-    continueLevel(under, under.length, "#hlevel(level: 4)[|]"),
-    "#hlevel(level: 2)[|]",
-  );
-}
-
-check("nothing else is touched", continueLevel("#h1[A]\n", 8, "#bold[|]"), "#bold[|]");
-check(
-  "and prose that happens to say the word is not a template",
-  continueLevel("#h1[A]\n", 8, "some prose about רמה: 4"),
-  "some prose about רמה: 4",
-);
+// Which level "any level" means is the engine's now (#444): `headingedit
+// level-under` for the level under the caret, and the `insertedit plan` that
+// writes a snippet continues `#כותרת(רמה: …)` / `#hlevel(level: …)` with it.
+// Both are asserted over the loopback in `test/rules/editrules.mjs`
+// (`headingedit · level-under`, `insertedit · plan`) and in Rust.
 
 
 }

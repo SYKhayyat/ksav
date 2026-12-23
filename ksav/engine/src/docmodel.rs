@@ -2322,6 +2322,33 @@ pub fn heading_edit_request(input: &str) -> Reply {
                 section_at(&hs, pos.unwrap_or(0)).map_or(1, |h| (h.level + 1).min(MAX_LEVEL));
             Reply::ok(json!({ "level": level }))
         }
+        // Every heading in the document, with what the view needs to ask the
+        // rest: which command it is written as, where its name, its argument
+        // list and its title are. It is the same list the operations above are
+        // decided from, handed over rather than derived a second time (#444).
+        "headings" => {
+            let rows: Vec<Value> = hs
+                .iter()
+                .map(|h| {
+                    let (body_from, body_to) =
+                        h.title_groups.first().copied().unwrap_or((h.body_from, h.body_to));
+                    json!({
+                        "from": byte_to_utf16(text, h.from),
+                        "to": byte_to_utf16(text, h.to),
+                        "bodyFrom": byte_to_utf16(text, body_from),
+                        "bodyTo": byte_to_utf16(text, body_to),
+                        "level": h.level,
+                        "levelFixed": h.level_fixed,
+                        "name": h.name,
+                        "lang": h.lang,
+                        "nameTo": byte_to_utf16(text, h.name_to),
+                        "argsFrom": h.args.map(|a| byte_to_utf16(text, a.0)),
+                        "argsTo": h.args.map(|a| byte_to_utf16(text, a.1)),
+                    })
+                })
+                .collect();
+            Reply::ok(json!({ "headings": rows }))
+        }
         "in-contents" => {
             if let Some(refusal) = needs_pos(op) {
                 return refusal;
@@ -3197,6 +3224,28 @@ mod tests {
         let req = json!({"text": text, "pos": 18, "op": "level-under"});
         let answer = value(heading_edit_request(&req.to_string()));
         assert_eq!(answer["level"], 3);
+    }
+
+    /// `headings` hands the client the same list every operation is decided
+    /// from, so the view needs no reader of its own (#444).
+    #[test]
+    fn heading_edit_lists_the_headings_with_their_ranges() {
+        let text = "#כותרת1[ראשי]\n\nגוף\n\n#סימן(\"א\", [דיני תפילה])\n";
+        let answer = heading(text, 0, "headings", json!({}));
+        let rows = answer["headings"].as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["level"], 1);
+        assert_eq!(rows[0]["levelFixed"], false);
+        assert_eq!(rows[0]["name"], "כותרת1");
+        assert_eq!(rows[0]["from"], 0);
+        assert_eq!(rows[0]["bodyFrom"], at16(text, text.find('[').unwrap() + 1));
+        // A heading whose level the prelude pins says so, and carries its
+        // argument list where the other has none.
+        assert_eq!(rows[1]["levelFixed"], true);
+        assert_eq!(rows[1]["level"], 1);
+        assert_eq!(rows[1]["lang"], "he");
+        assert!(rows[1]["argsFrom"].is_u64());
+        assert!(rows[0]["argsFrom"].is_null());
     }
 
     /// A byte offset in a string, as the UTF-16 offset the wire speaks.

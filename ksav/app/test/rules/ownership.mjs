@@ -35,7 +35,6 @@ export const CLASSIFIED = {
   numbering: { kind: "model", issue: 442, why: "list numbers and declared counters" },
   deferred: { kind: "model", issue: 442, why: "which page a deferred note prints on" },
   insertion: { kind: "transport", issue: null, why: "the client half of the engine's insertedit: the one insertion path and the writer's snippet settings" },
-  headings: { kind: "model", issue: 444, why: "promote and demote, and the level under the caret" },
   notenav: { kind: "transport", issue: null, why: "the client half of the engine's noteflow: which box shows a note, and the two keys" },
   // `BUILT_IN` is the command vocabulary — what the palette lists, what a key can
   // be bound to. The engine has that table (`/commands`), so this one is a second
@@ -222,7 +221,11 @@ export const QUESTIONS = [
     id: "edit-headings",
     question: "what promoting or demoting a heading does to its subtree",
     engine: "headingedit",
-    view: ["headings.ts:208 promote · :213 demote · :622 levelUnder"],
+    // `headings.ts` is the client half of `headingedit` now (#444): the rules
+    // are the engine's and what is left here is the shelf reads, two lookups
+    // over the answer (which heading holds an offset, where its section ends,
+    // which sections fold to a level) and `MAX_LEVEL`.
+    view: [],
     issue: 444,
   },
   {

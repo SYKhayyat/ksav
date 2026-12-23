@@ -26,6 +26,7 @@ import { docLang, insertSnippet } from "./insertion";
 import { docTextOf } from "./spans";
 import { typstString } from "./typst-escape";
 import { scheduleCompile } from "./compile";
+import { voidAction } from "./asyncaction";
 
 // ------------------------------------------------------------------- wiring
 //
@@ -86,6 +87,16 @@ export const chromeWiring = (): ChromeWiring => {
  * second implementation of one choice, which is the shape this repository keeps
  * having to collapse.
  */
+/** Set the depth on this document's contents, or write one with it. */
+async function applyContentsDepth(has: boolean, depth: number | null): Promise<void> {
+  const doc = docTextNow();
+  const made = has ? await heads.setContentsDepth(doc, depth) : await heads.addContents(doc, docLang(), depth);
+  closeMenus();
+  if (!made) return;
+  runtime.editDoc(made.text, made.caret);
+  runtime.view?.focus();
+}
+
 export function contentsDepthRow(): HTMLElement {
   const doc = docTextNow();
   const live = heads.contentsDepth(doc);
@@ -97,13 +108,10 @@ export function contentsDepthRow(): HTMLElement {
       onChange: (e: Event) => {
         const raw = (e.target as HTMLSelectElement).value;
         const depth = raw === "" ? null : Number(raw);
-        const made = has
-          ? heads.setContentsDepth(doc, depth)
-          : heads.addContents(doc, docLang(), depth);
-        closeMenus();
-        if (!made) return;
-        runtime.editDoc(made.text, made.caret);
-        runtime.view?.focus();
+        // The contents call, and the depth written on it, are the engine's
+        // `commandedit add-contents` and `headingedit set-contents-depth`
+        // (#444): the choice is applied when the answer lands.
+        voidAction("general", () => applyContentsDepth(has, depth));
       },
     },
     [
@@ -350,6 +358,15 @@ function whyNot(): string {
   return t(runtime.commandsReg.length ? "whyNot.registry" : "whyNot.loading");
 }
 
+/** Unwrap a heading into prose — the engine's answer, applied when it lands. */
+async function unwrapToProse(doc: string, h: heads.HeadingInfo): Promise<void> {
+  const e = await heads.unwrapHeading(doc, h);
+  if (!e) return;
+  runtime.editDoc(e.text, e.caret);
+  scheduleCompile();
+  runtime.view.focus();
+}
+
 function applyParagraphStyle(value: string) {
   const doc = docTextOf(runtime.view.state.doc);
   const pos = runtime.view.state.selection.main.head;
@@ -374,12 +391,10 @@ function applyParagraphStyle(value: string) {
     const h = heads.headingAt(doc, pos);
     if (!h) return;
     // Null for a heading whose level the prelude fixes (`#סימן`): unwrapping
-    // one would drop its number, which is the writer's text.
-    const e = heads.unwrapHeading(doc, h);
-    if (!e) return;
-    runtime.editDoc(e.text, e.caret);
-    scheduleCompile();
-    runtime.view.focus();
+    // one would drop its number, which is the writer's text. The rule is the
+    // engine's `headingedit unwrap` now (#444), so the answer arrives a frame
+    // after the press.
+    voidAction("general", () => unwrapToProse(doc, h));
     return;
   }
   const action = structure.actionById(`heading.level${want}`);

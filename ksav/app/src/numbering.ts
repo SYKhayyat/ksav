@@ -20,7 +20,7 @@
 // and `insertionAt` beside it.
 
 import { assertScanText, commandAt, scan, type Scan } from "./spans";
-import { headingsFromScan } from "./headings";
+import { headings } from "./headings";
 
 /**
  * Letter values, largest first, which is the order a numeral is built in.
@@ -290,7 +290,7 @@ export function restarts(doc: string, series: Series, spans: Scan = scan(doc)): 
     else if (CONTINUE_NAMES.includes(n.name)) out.push({ at: n.from, kind: "continue" });
   }
   if (level !== null) {
-    for (const h of headingsFromScan(spans)) {
+    for (const h of headings(doc)) {
       if (series.names.includes(h.name)) continue;
       if (h.level <= level) out.push({ at: h.from, kind: "restart" });
     }

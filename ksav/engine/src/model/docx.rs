@@ -2574,7 +2574,7 @@ mod tests {
         let (_exported, files) = package("#טבלה(עמודות: 1, תא[א])\n", &cfg, &Assets::default());
         let document = text_of(&files, "word/document.xml");
         assert!(
-            document.contains("</w:tbl><w:p/></w:body>"),
+            document.contains("</w:tbl><w:p/><w:sectPr>"),
             "a table at the end of the body has no closing paragraph: {document}"
         );
         let (_exported, files) = package("", &cfg, &Assets::default());

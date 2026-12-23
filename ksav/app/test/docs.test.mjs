@@ -51,6 +51,33 @@ export async function run() {
     check("…and its assets survive as an array", back.assets, []);
   }
 
+  // ------------------------------------------------- a field write and a save
+  //
+  // Changing the page setup writes one field of the stored document. It used to
+  // read the record and write it back in two transactions, so a save landing
+  // between the two was overwritten with the older body the setup write had
+  // read — every character typed since the last save, gone.
+  {
+    await resetStorage();
+    const doc = await docs.createDoc("t", "old body");
+    // The live document already carries the new setup when the writer changes
+    // it (main.ts's `setPageSetup`), and that is what the save writes.
+    const setup = docs.rememberConfig(doc.id, { dir: "ltr" });
+    const saving = docs.putDoc({ ...doc, body: "new body", config: { dir: "ltr" } });
+    await Promise.all([saving, setup]);
+    const back = await docs.getDoc(doc.id);
+    check("a page-setup write beside a save keeps the saved text", back.body, "new body");
+    check("…and the setup that was written", back.config?.dir, "ltr");
+
+    const layout = { panes: [] };
+    const layouting = docs.rememberLayout(doc.id, layout);
+    const savingAgain = docs.putDoc({ ...doc, body: "newer body", config: { dir: "ltr" }, layout });
+    await Promise.all([layouting, savingAgain]);
+    const again = await docs.getDoc(doc.id);
+    check("a layout write beside a save keeps the saved text", again.body, "newer body");
+    check("…and the layout that was written", JSON.stringify(again.layout), JSON.stringify(layout));
+  }
+
   // ------------------------------------------------------------ the blocker
   //
   // A save that cannot be completed must *reject*. The whole failure was that

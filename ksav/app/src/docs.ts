@@ -250,35 +250,29 @@ export function autoInterval(on: boolean | undefined, minutes: number | undefine
  * Its own function rather than a general `update`, because this is the one field
  * a writer changes by dragging a number in a panel — often, and while typing — and
  * it must not carry the body along with it and race the editor's own saves.
+ * It used to: a read then a write in two transactions could be parted by the
+ * debounced save, so the page-setup write put back the older body it had read
+ * and every character typed since the last save was gone. `store.update` does
+ * both in one transaction, which the store runs in order against the save.
  *
  * A file-backed document's page setup is part of the document and lives in its
  * file, so there is nothing to write here: the caller has already put the new
  * setup on the open document, and the save that follows writes the file.
  */
 export async function rememberConfig(id: string, config: PageSetup): Promise<void> {
-  const doc = await store.get<KsavDoc>(DOCS, id);
-  if (!doc) return;
-  if (doc.fileBacked) return;
-  await store.put(DOCS, id, { ...doc, config, updated: Date.now() });
+  await store.update<KsavDoc>(DOCS, id, (doc) =>
+    doc.fileBacked ? undefined : { ...doc, config, updated: Date.now() },
+  );
 }
 
 /** Keep the window this document was saved with (see `KsavDoc.layout`). */
 export async function rememberLayout(id: string, layout: unknown): Promise<void> {
-  // Writes are chained per document: two layout saves racing through get-then-
-  // put would let the older one land last and undo the newer window (#352).
-  const previous = layoutWrites.get(id) ?? Promise.resolve();
-  const write = previous.then(async () => {
-    const doc = await store.get<KsavDoc>(DOCS, id);
-    if (!doc) return;
-    // A file-backed record is metadata, so a layout write stays metadata too.
-    await store.put(DOCS, id, { ...doc, layout });
-  });
-  const settled = write.catch(() => undefined);
-  layoutWrites.set(id, settled);
-  await write;
+  // Two layout saves racing used to let the older one land last (#352), and a
+  // layout save racing a document save could put the previous body back. One
+  // transaction for the read and the write settles both: IndexedDB serialises
+  // readwrite transactions on the store, so neither can read under the other.
+  await store.update<KsavDoc>(DOCS, id, (doc) => ({ ...doc, layout }));
 }
-
-const layoutWrites = new Map<string, Promise<void>>();
 
 export function newId(): string {
   return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);

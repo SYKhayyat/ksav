@@ -68,7 +68,14 @@ export async function attachAsset(f: File, kind: DocAsset["kind"]): Promise<stri
   const added: DocAsset = { name, data: await readAsDataUrl(f), kind };
   runtime.currentDoc.assets.push(added);
   try {
-    await docs.putDoc(runtime.currentDoc);
+    // The live text, and in the same queue the saves use. This write used to
+    // carry `doc.body` as it stood when the file was picked — behind the editor
+    // whenever typing was still inside the save debounce — and to run beside
+    // the save queue rather than in it: a save that carried the newer text
+    // could land first and be overwritten by this older copy, losing every
+    // character typed since the previous save.
+    if (runtime.view) runtime.currentDoc.body = runtime.docText();
+    await save.serialized(() => docs.putDoc(runtime.currentDoc));
   } catch (e) {
     // Take the attachment back out rather than leaving the in-memory document
     // referring to bytes that were never stored.

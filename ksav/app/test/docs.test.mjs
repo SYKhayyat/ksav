@@ -809,6 +809,10 @@ export async function run() {
       srcOf("assets.ts").includes("save.markFileDirty()"),
   );
   ok(
+    "attaching writes the document through the save queue, never beside it",
+    srcOf("assets.ts").includes("save.serialized(") && !srcOf("assets.ts").includes("await docs.putDoc("),
+  );
+  ok(
     "the file doors route through save's rule, not their own",
     srcOf("fileui.ts").includes("save.saveRoute(") &&
       srcOf("fileui.ts").includes("export async function openFile") &&

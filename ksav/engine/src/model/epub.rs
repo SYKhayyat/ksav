@@ -44,6 +44,7 @@ pub fn export(doc: &Document, assets: &Assets) -> Exported {
         media_by_name: HashMap::new(),
         next_media: 0,
         bookmarks: HashMap::new(),
+        anchor_chapter: HashMap::new(),
         next_bookmark: 0,
         note_count: 0,
         in_note: false,
@@ -98,6 +99,9 @@ struct Exporter<'a> {
     media_by_name: HashMap<String, usize>,
     next_media: u32,
     bookmarks: HashMap<String, u32>,
+    /// Which chapter file each anchor id was written into, so a reference from
+    /// another chapter links into that file rather than to nothing.
+    anchor_chapter: HashMap<u32, usize>,
     next_bookmark: u32,
     note_count: u32,
     in_note: bool,
@@ -201,6 +205,7 @@ impl Exporter<'_> {
             }
             BlockKind::Anchor(a) => {
                 let id = self.bookmark_id(&a.name);
+                self.anchor_chapter.insert(id, self.chapter_xhtml.len());
                 self.out
                     .push_str(&format!("<span id=\"ksav_ref_{id}\"></span>"));
             }
@@ -260,8 +265,7 @@ impl Exporter<'_> {
             Some(style) => self.out.push_str(&format!("<p style=\"{style}\">")),
             None => self.out.push_str("<p>"),
         }
-        let props = Props::default();
-        self.write_inlines(inlines, &props);
+        self.write_inlines(inlines);
         self.out.push_str("</p>");
     }
 
@@ -274,33 +278,21 @@ impl Exporter<'_> {
             ""
         };
         self.out.push_str(&format!("<h{level}{class}>"));
-        let props = Props::default();
-        self.write_inlines(&h.body, &props);
+        self.write_inlines(&h.body);
         self.out.push_str(&format!("</h{level}>"));
     }
 }
 
 // ---------------------------------------------------------------- inline nodes
 
-#[derive(Debug, Clone, Default)]
-struct Props {
-    bold: bool,
-    italic: bool,
-    underline: bool,
-    strike: bool,
-    highlight: Option<String>,
-    vert: Option<&'static str>,
-    small_caps: bool,
-}
-
 impl Exporter<'_> {
-    fn write_inlines(&mut self, inlines: &[Inline], props: &Props) {
+    fn write_inlines(&mut self, inlines: &[Inline]) {
         for (i, inline) in inlines.iter().enumerate() {
-            self.write_inline(inline, props, inlines, i);
+            self.write_inline(inline, inlines, i);
         }
     }
 
-    fn write_inline(&mut self, inline: &Inline, props: &Props, inlines: &[Inline], i: usize) {
+    fn write_inline(&mut self, inline: &Inline, inlines: &[Inline], i: usize) {
         match inline {
             Inline::Text(t) => {
                 let t = t.clone();
@@ -323,18 +315,27 @@ impl Exporter<'_> {
                 self.write_text(mark);
             }
             Inline::Comment(_) => {}
-            Inline::Marked(m) => self.write_marked(m, props),
+            Inline::Marked(m) => self.write_marked(m),
             Inline::Note(n) => self.write_note(n),
             Inline::Anchor(a) => {
                 let id = self.bookmark_id(&a.name);
+                self.anchor_chapter.insert(id, self.chapter_xhtml.len());
                 self.out
                     .push_str(&format!("<span id=\"ksav_ref_{id}\"></span>"));
             }
             Inline::Reference(r) => {
                 let id = self.bookmark_id(&r.name);
                 let name = escape_text(&r.name);
+                // An anchor in another chapter is another file: a bare
+                // `#ksav_ref` would point at nothing there.
+                let target = match self.anchor_chapter.get(&id) {
+                    Some(&chapter) if chapter != self.chapter_xhtml.len() => {
+                        format!("chapter{}.xhtml#ksav_ref_{id}", chapter + 1)
+                    }
+                    _ => format!("#ksav_ref_{id}"),
+                };
                 self.out
-                    .push_str(&format!("<a href=\"#ksav_ref_{id}\">{name}</a>"));
+                    .push_str(&format!("<a href=\"{target}\">{name}</a>"));
             }
             Inline::Image(image) => self.write_image(image),
             Inline::Foreign(f) => {
@@ -354,54 +355,30 @@ impl Exporter<'_> {
         }
     }
 
-    fn write_marked(&mut self, m: &Marked, props: &Props) {
-        let mut p = props.clone();
+    /// A mark is an HTML element around its body, so marks compose by nesting
+    /// and nothing is carried from one to the next.
+    fn write_marked(&mut self, m: &Marked) {
         let (open, close): (String, &'static str) = match m.mark {
-            Mark::Bold | Mark::Strong => {
-                p.bold = true;
-                ("<strong>".to_string(), "</strong>")
-            }
-            Mark::Italic | Mark::Emphasis => {
-                p.italic = true;
-                ("<em>".to_string(), "</em>")
-            }
-            Mark::Underline => {
-                p.underline = true;
-                ("<u>".to_string(), "</u>")
-            }
-            Mark::Strike => {
-                p.strike = true;
-                ("<s>".to_string(), "</s>")
-            }
+            Mark::Bold | Mark::Strong => ("<strong>".to_string(), "</strong>"),
+            Mark::Italic | Mark::Emphasis => ("<em>".to_string(), "</em>"),
+            Mark::Underline => ("<u>".to_string(), "</u>"),
+            Mark::Strike => ("<s>".to_string(), "</s>"),
             Mark::Highlight => match super::paint::painted(&m.options) {
                 Some(c) => {
                     let hex = escape_attr(&c.hex);
-                    p.highlight = Some(hex.clone());
                     (
                         format!("<span style=\"background-color:#{hex}\">"),
                         "</span>",
                     )
                 }
-                None => {
-                    p.highlight = Some("FFFF00".to_string());
-                    ("<mark>".to_string(), "</mark>")
-                }
+                None => ("<mark>".to_string(), "</mark>"),
             },
-            Mark::Superscript => {
-                p.vert = Some("super");
-                ("<sup>".to_string(), "</sup>")
-            }
-            Mark::Subscript => {
-                p.vert = Some("sub");
-                ("<sub>".to_string(), "</sub>")
-            }
-            Mark::SmallCaps => {
-                p.small_caps = true;
-                ("<span class=\"smallcaps\">".to_string(), "</span>")
-            }
+            Mark::Superscript => ("<sup>".to_string(), "</sup>"),
+            Mark::Subscript => ("<sub>".to_string(), "</sub>"),
+            Mark::SmallCaps => ("<span class=\"smallcaps\">".to_string(), "</span>"),
         };
         self.out.push_str(&open);
-        self.write_inlines(&m.body, &p);
+        self.write_inlines(&m.body);
         self.out.push_str(close);
     }
 
@@ -447,16 +424,15 @@ impl Exporter<'_> {
         let Some(args) = &call.args else {
             return;
         };
-        let props = Props::default();
         let mut wrote = false;
         for value in &args.positional {
             match value {
                 Value::Content(flow) => {
-                    self.write_flow_inline(flow, &props);
+                    self.write_flow_inline(flow);
                     wrote = true;
                 }
                 Value::Inline(inline) => {
-                    self.write_inline(inline, &props, &[], 0);
+                    self.write_inline(inline, &[], 0);
                     wrote = true;
                 }
                 _ => {}
@@ -481,22 +457,22 @@ impl Exporter<'_> {
         }
     }
 
-    fn write_flow_inline(&mut self, flow: &Flow, props: &Props) {
+    fn write_flow_inline(&mut self, flow: &Flow) {
         for (i, block) in flow.blocks.iter().enumerate() {
             if i > 0 {
                 self.out.push_str("<br/>");
             }
             match &block.kind {
-                BlockKind::Paragraph(inlines) => self.write_inlines(inlines, props),
-                BlockKind::Heading(h) => self.write_inlines(&h.body, props),
+                BlockKind::Paragraph(inlines) => self.write_inlines(inlines),
+                BlockKind::Heading(h) => self.write_inlines(&h.body),
                 BlockKind::List(l) => {
                     for (j, entry) in l.items.iter().enumerate() {
                         if j > 0 {
                             self.write_text(" ");
                         }
                         match entry {
-                            ListEntry::Item(item) => self.write_flow_inline(item, props),
-                            ListEntry::Other(inline) => self.write_inline(inline, props, &[], 0),
+                            ListEntry::Item(item) => self.write_flow_inline(item),
+                            ListEntry::Other(inline) => self.write_inline(inline, &[], 0),
                         }
                     }
                 }
@@ -509,7 +485,7 @@ impl Exporter<'_> {
                             if c > 0 {
                                 self.write_text(" ");
                             }
-                            self.write_flow_inline(&cell.body, props);
+                            self.write_flow_inline(&cell.body);
                         }
                     }
                 }
@@ -520,26 +496,32 @@ impl Exporter<'_> {
                 }
                 BlockKind::Parallel(p) => {
                     let (left, right) = super::parallel::sides(p);
-                    self.write_flow_inline(&left, props);
+                    self.write_flow_inline(&left);
                     self.write_text(" ");
-                    self.write_flow_inline(&right, props);
+                    self.write_flow_inline(&right);
+                }
+                BlockKind::Anchor(a) => {
+                    // A chunk anchor inside an inline flow is still an id.
+                    let id = self.bookmark_id(&a.name);
+                    self.anchor_chapter.insert(id, self.chapter_xhtml.len());
+                    self.out
+                        .push_str(&format!("<span id=\"ksav_ref_{id}\"></span>"));
                 }
                 BlockKind::Channel(_)
                 | BlockKind::Region(_)
                 | BlockKind::Define(_)
-                | BlockKind::ShowRegion(_)
-                | BlockKind::Anchor(_) => {}
+                | BlockKind::ShowRegion(_) => {}
             }
         }
     }
 
     fn write_text(&mut self, text: &str) {
-        let mut first = true;
-        for line in text.split('\n') {
-            if !first {
+        for (line_no, line) in text.split('\n').enumerate() {
+            if line_no > 0 {
                 self.out.push_str("<br/>");
             }
-            first = false;
+            // A `\r` before the `\n` is not a character of the text.
+            let line = line.strip_suffix('\r').unwrap_or(line);
             self.out.push_str(&escape_text(line));
         }
     }
@@ -579,8 +561,7 @@ impl Exporter<'_> {
                         self.current_line = Some(self.doc.line_of_offset(block.span.from));
                         match &block.kind {
                             BlockKind::Paragraph(inlines) if i == 0 => {
-                                let props = Props::default();
-                                self.write_inlines(inlines, &props);
+                                self.write_inlines(inlines);
                             }
                             BlockKind::List(nested) => self.write_list(nested, _level + 1),
                             _ => self.write_block(block, _level + 1),
@@ -591,8 +572,7 @@ impl Exporter<'_> {
                 ListEntry::Other(inline) => {
                     self.out.push_str("<li>");
                     let inline = inline.clone();
-                    let props = Props::default();
-                    self.write_inline(&inline, &props, &[], 0);
+                    self.write_inline(&inline, &[], 0);
                     self.out.push_str("</li>");
                 }
             }
@@ -602,15 +582,21 @@ impl Exporter<'_> {
 
     fn write_table(&mut self, table: &Table) {
         self.out.push_str("<table>");
+        // HTML allows one `<thead>`, ahead of every data row. A header row after
+        // a data row is an ordinary row whose cells are `<th>`.
         let mut in_header = false;
+        let mut seen_data_row = false;
         for row in &table.rows {
-            let has_header = row.iter().any(|c| c.header);
+            let has_header = !seen_data_row && row.iter().any(|c| c.header);
             if has_header && !in_header {
                 self.out.push_str("<thead>");
                 in_header = true;
             } else if !has_header && in_header {
                 self.out.push_str("</thead>");
                 in_header = false;
+            }
+            if !has_header {
+                seen_data_row = true;
             }
             self.out.push_str("<tr>");
             for cell in row {
@@ -668,7 +654,6 @@ impl Exporter<'_> {
         let outer = std::mem::take(&mut self.out);
         let was_in_note = self.in_note;
         self.in_note = true;
-        let props = Props::default();
         self.out.push_str(&format!(
             "<aside epub:type=\"footnote\" id=\"fn{id}\"><p><a href=\"#fnref{id}\">[{id}]</a> "
         ));
@@ -676,7 +661,7 @@ impl Exporter<'_> {
         let mut rest = 0usize;
         if let Some(block) = body.blocks.first() {
             if let BlockKind::Paragraph(inlines) = &block.kind {
-                self.write_inlines(inlines, &props);
+                self.write_inlines(inlines);
                 rest = 1;
             }
         }
@@ -915,10 +900,16 @@ impl Exporter<'_> {
         let cfg = self.cfg;
         let dir = if self.rtl_doc() { "rtl" } else { "ltr" };
         let align = if self.rtl_doc() { "right" } else { "left" };
-        let font = cfg.font.replace('"', "");
+        // A CSS string, so a quote, a brace or a line end in the font name is
+        // dropped rather than closing the declaration.
+        let font: String = cfg
+            .font
+            .chars()
+            .filter(|c| !matches!(c, '"' | '\\' | '{' | '}' | ';' | '\n' | '\r'))
+            .collect();
         format!(
             "html, body {{ direction: {dir}; }}\n\
-             body {{ font-family: \"{font}\", serif; font-size: {size}pt; text-align: {align}; line-height: {line}; margin: 0 4%; }}\n\
+             body {{ font-family: \"{font}\", serif; font-size: {size}pt; text-align: {align}; line-height: {line}; margin: 0 4%; white-space: pre-wrap; }}\n\
              p {{ margin: 0 0 0.4em; text-indent: {indent}em; }}\n\
              h1, h2, h3, h4, h5, h6 {{ font-weight: bold; margin: 0.8em 0 0.3em; text-indent: 0; }}\n\
              .centered {{ text-align: center; }}\n\
@@ -957,22 +948,32 @@ fn epub_lang(lang: &str) -> &str {
     }
 }
 
+/// The book's identifier from its title: ASCII only, because a URN carrying raw
+/// Hebrew is not a URN a checker accepts, and a hash of the title beside the
+/// slug so two books with the same ASCII title do not share an identifier and
+/// one book gets the same one every export.
 fn simple_id(text: &str) -> String {
-    let mut out = String::new();
+    let mut slug = String::new();
     for c in text.chars() {
-        if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-            out.push(c);
-        } else if !c.is_whitespace() && c.is_alphanumeric() {
-            out.push(c);
-        } else if c.is_whitespace() {
-            out.push('-');
+        if c.is_ascii_alphanumeric() {
+            slug.push(c.to_ascii_lowercase());
+        } else if !slug.is_empty() && !slug.ends_with('-') {
+            slug.push('-');
+        }
+        if slug.len() >= 24 {
+            break;
         }
     }
-    let trimmed = out.trim_matches('-');
-    if trimmed.is_empty() {
-        "ksav".to_string()
+    let slug = slug.trim_matches('-');
+    let mut hash = 0xcbf2_9ce4_8422_2325u64;
+    for byte in text.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    if slug.is_empty() {
+        format!("ksav-{hash:016x}")
     } else {
-        trimmed.to_string()
+        format!("ksav-{slug}-{:08x}", hash & 0xffff_ffff)
     }
 }
 
@@ -1303,5 +1304,68 @@ mod tests {
             .warnings
             .iter()
             .any(|w| w.feature == "image" && w.detail.contains("missing.png")));
+    }
+
+    /// What an EPUB checker refuses and what a reader would lose: an identifier
+    /// that has to be a URN, a second `<thead>` after a data row, a run of
+    /// spaces, an anchor that was the whole paragraph, a reference into another
+    /// chapter that pointed at nothing, and niqqud.
+    #[test]
+    fn identifiers_tables_anchors_and_niqqud_survive() {
+        let body = "\
+#כותרת1[פרק א]
+
+#טבלה(עמודות: 2, תא[א], תא[ב], כותרת_תא[ג], כותרת_תא[ד])
+
+#סמן(\"יסוד\") וטקסט עם #לטך(\"א  ב\").
+
+בְּרֵאשִׁית בָּרָא אֱלֹהִים
+
+#כותרת1[פרק ב]
+
+וראו #הפניה(\"יסוד\") שוב.
+";
+        let cfg = rtl_setup();
+        let (_exported, files) = package(body, &cfg, &Assets::default());
+        let opf = text_of(&files, "OEBPS/content.opf");
+        let identifier = opf
+            .split("<dc:identifier id=\"pub-id\">")
+            .nth(1)
+            .and_then(|rest| rest.split('<').next())
+            .expect("an identifier");
+        assert!(
+            identifier.is_ascii(),
+            "a URN carrying non-ASCII characters: {identifier}"
+        );
+        assert!(identifier.starts_with("urn:ksav:ksav-"), "{identifier}");
+
+        let one = text_of(&files, "OEBPS/text/chapter1.xhtml");
+        assert!(
+            !one.contains("<thead>"),
+            "a header row after a data row is not a thead"
+        );
+        assert!(
+            one.contains("<th><p>ג</p></th>"),
+            "the header cell keeps its th"
+        );
+        // A paragraph holding only an anchor still carries its id.
+        assert!(one.contains("<span id=\"ksav_ref_1\"></span>"));
+        for word in ["בְּרֵאשִׁית", "בָּרָא", "אֱלֹהִים"] {
+            assert!(one.contains(word), "the pointed word {word} was lost");
+        }
+        assert!(one.contains("א  ב"), "the run of spaces was lost");
+
+        let two = text_of(&files, "OEBPS/text/chapter2.xhtml");
+        assert!(
+            two.contains("href=\"chapter1.xhtml#ksav_ref_1\""),
+            "a reference into another chapter must link into that chapter: {two}"
+        );
+        assert!(two.contains(">יסוד</a>"));
+
+        let css = text_of(&files, "OEBPS/style.css");
+        assert!(
+            css.contains("white-space: pre-wrap"),
+            "the stylesheet must keep the spaces the text carries"
+        );
     }
 }

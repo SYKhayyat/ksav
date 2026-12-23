@@ -3070,6 +3070,13 @@
       "reach": "native"
     },
     {
+      "name": "docx",
+      "method": "post",
+      "path": "/docx",
+      "cost": "work",
+      "reach": "all"
+    },
+    {
       "name": "jump",
       "method": "post",
       "path": "/jump",

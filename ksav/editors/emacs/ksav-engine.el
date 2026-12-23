@@ -386,6 +386,13 @@ browser's editor uses the same `scan' service for asynchronous work, while
 CodeMirror-only decoration paths remain synchronous in TypeScript."
   (ksav-call "scan" `((text . ,text))))
 
+(defun ksav-docx (body)
+  "The document BODY as a real Word package, base64, with any warnings.
+
+The answer is the engine's alist: `docx_base64' is the `.docx' zip and
+`warnings' names what in the document Word has no equivalent for."
+  (ksav-ask "docx" `((body . ,body))))
+
 (defun ksav-words (text)
   "The words TEXT prints, with Ksav's markup taken out.
 

@@ -1028,6 +1028,21 @@ export interface BuildResult {
   cancelled?: boolean;
 }
 
+/** A construct Word has no equivalent for, and what became of its text (#482). */
+export interface DocxWarning {
+  feature: string;
+  detail: string;
+  line?: number;
+}
+
+/** `/docx`'s answer: a real OOXML package (base64) and its warnings (#482). */
+export interface DocxAnswer {
+  ok: boolean;
+  mime: string;
+  docx_base64: string;
+  warnings: DocxWarning[];
+}
+
 /** Where the TeX that `/build` uses came from (§8). */
 export type TexSource = "ksav" | "texlive" | "miktex" | "nix" | "system";
 
@@ -1102,6 +1117,11 @@ export interface Backend {
    * wasm build answers with a sentence saying so.
    */
   build(body: string, cfg: DocConfig, assets?: RequestAssets, format?: "pdf" | "source"): Promise<BuildResult>;
+  /**
+   * The document as a real Word package (`.docx`), written from the model.
+   * `warnings` names what Word has no equivalent for; its text is kept.
+   */
+  docx(body: string, cfg: DocConfig, assets?: RequestAssets): Promise<DocxAnswer>;
   jump(body: string, cfg: DocConfig, at: PagePoint, assets?: RequestAssets): Promise<Located | null>;
   /**
    * Forward search: where on the page did this land?

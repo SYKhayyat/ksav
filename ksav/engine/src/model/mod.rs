@@ -61,6 +61,7 @@
 pub mod capability;
 mod channels;
 pub mod context;
+pub mod docx;
 pub mod heading;
 pub mod latex;
 mod lower;

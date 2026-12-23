@@ -34,6 +34,7 @@ import type {
   CompileOpts,
   CompileResult,
   DocConfig,
+  DocxAnswer,
   GitAnswer,
   TexAction,
   TexStatus,
@@ -277,6 +278,11 @@ abstract class ServiceClient {
     const service: ServiceName =
       format === "pdf" && (cfg.engine === "latex" || cfg.engine === "context") ? "build-tex" : "build";
     return this.ask(service, { body, ...cfg, ...assets, format });
+  }
+
+  /** A real Word package written from the model (#482). */
+  async docx(body: string, cfg: DocConfig, assets = NO_ASSETS): Promise<DocxAnswer> {
+    return this.ask("docx", { body, ...cfg, ...assets });
   }
 
   /** No timeout anywhere below: none of these lays a document out. */

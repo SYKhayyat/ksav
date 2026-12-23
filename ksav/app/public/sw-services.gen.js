@@ -17,6 +17,7 @@ export const SERVICE_PATHS = [
   "/assemble",
   "/build",
   "/build-tex",
+  "/docx",
   "/jump",
   "/reveal",
   "/places",

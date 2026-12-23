@@ -137,6 +137,18 @@ const CALLS = [
   // The TeX PDF door is separate from `/build` because only it starts LuaLaTeX
   // or ConTeXt (#324); the same method chooses it by the document's engine.
   ["build-tex", (b) => b.build("שלום", { engine: "latex" }), { ok: true, engine: "latex", unprintable: "stop", report: [], files: [] }],
+  // #482: a real Word package from the model, and the list of what Word has
+  // no equivalent for.
+  [
+    "docx",
+    (b) => b.docx("שלום", {}),
+    {
+      ok: true,
+      mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      docx_base64: "",
+      warnings: [],
+    },
+  ],
 ];
 
 export async function run() {

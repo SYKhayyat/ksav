@@ -37,6 +37,8 @@ pub mod dispatch;
 /// editor writes for a document carrying images, page setup or its own commands.
 /// Every client that is not the browser used to assume the first.
 pub mod docfile;
+/// `POST /docx`: a Ksav document as a real Word package (#482).
+pub mod docx;
 /// Somebody else's text, put into Typst markup. One string-literal escaper and
 /// one content escaper, for the four and two copies there used to be.
 pub mod escape;

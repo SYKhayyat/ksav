@@ -125,7 +125,7 @@ it at one you are already running — a desktop Ksav, or another Emacs — with
 
 ### Every service, and where it is
 
-The engine answers twenty-five services and this package reaches all twenty-five. That
+The engine answers twenty-six services and this package reaches all twenty-six. That
 is a claim `ksav/app/test/emacs.test.mjs` holds, with an exemption list that is
 **empty** — because the version before this one reached three of them, and a
 client that quietly cannot do thirteen of the things the product does cannot
@@ -138,6 +138,7 @@ the first as the second, every time.
 | `assemble` | `C-c C-t` |
 | `build` | `C-c C-b` (Typst, and the source of any engine) |
 | `build-tex` | `C-c C-b` for a LuaLaTeX or ConTeXt PDF |
+| `docx` | `ksav-docx` — the document as a real Word package (a library call, no key yet) |
 | `tex` | `C-c C-l` |
 | `jump` | clicking a word in `*ksav page*` |
 | `reveal` | `C-c C-r` |

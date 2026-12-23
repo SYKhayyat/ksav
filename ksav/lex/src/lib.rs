@@ -110,6 +110,23 @@ fn scalar_utf16(b: u8) -> usize {
     }
 }
 
+/// The byte length of the newline scalar at `at`, or `None` when the scalar is
+/// not a newline in Typst's sense: `\n`, vertical tab, form feed, `\r`, next
+/// line, line separator, or paragraph separator.
+#[inline]
+fn newline_len(bytes: &[u8], at: usize) -> Option<usize> {
+    match *bytes.get(at)? {
+        b'\n' | 0x0b | 0x0c | b'\r' => Some(1),
+        0xc2 if bytes.get(at + 1) == Some(&0x85) => Some(2),
+        0xe2 if bytes.get(at + 1) == Some(&0x80)
+            && matches!(bytes.get(at + 2), Some(&0xa8) | Some(&0xa9)) =>
+        {
+            Some(3)
+        }
+        _ => None,
+    }
+}
+
 /// UTF-16 code units of `bytes`, which must begin and end on scalar boundaries.
 #[inline]
 fn utf16_width(bytes: &[u8]) -> usize {
@@ -333,16 +350,99 @@ fn empty_name() -> Arc<str> {
     Arc::clone(EMPTY.get_or_init(|| Arc::from("")))
 }
 
-fn raw_end(text: &str, start: usize, run: usize) -> Option<usize> {
-    let bytes = text.as_bytes();
+/// One past the closing backticks of the raw text opened at `start`, or `None`
+/// when it is unterminated.
+///
+/// Typst's rule, not Markdown's: the closing run is the first `run` backticks in
+/// a row, whatever follows them, and a run of exactly two is the empty raw text
+/// with both delimiters adjacent. Comparing a whole slice at every byte was
+/// also quadratic in the length of a long backtick run.
+fn raw_end(bytes: &[u8], start: usize, run: usize) -> Option<usize> {
+    if run == 2 {
+        return Some(start + 2);
+    }
+    let mut found = 0usize;
     let mut at = start + run;
-    while at + run <= bytes.len() {
-        if bytes[at..at + run] == bytes[start..start + run]
-            && (at + run == bytes.len() || bytes[at + run] != b'`')
-        {
-            return Some(at + run);
+    while at < bytes.len() {
+        if bytes[at] == b'`' {
+            found += 1;
+            if found == run {
+                return Some(at + 1);
+            }
+        } else {
+            found = 0;
         }
         at += 1;
+    }
+    None
+}
+
+/// Whether the `//` at `at` is the `//` of an `http://` or `https://` link
+/// Typst lexes in markup rather than the start of a comment.
+fn is_http_link_colon(bytes: &[u8], at: usize) -> bool {
+    let before = &bytes[..at];
+    before.ends_with(b"http:") || before.ends_with(b"https:")
+}
+
+/// One past the closing quote of the string starting at `open`, its end in
+/// UTF-16, and the content range without the quotes.
+///
+/// `None` is impossible: an unclosed string runs to the end of the text, as it
+/// does in Typst.
+fn string_span(bytes: &[u8], open: usize, at: usize) -> (usize, usize, usize, usize) {
+    let n = bytes.len();
+    let mut j = open + 1;
+    let mut inner = 0usize;
+    while j < n {
+        match bytes[j] {
+            b'\\' => {
+                j += 1;
+                inner += 1;
+                if j < n {
+                    let lead = bytes[j];
+                    inner += scalar_utf16(lead);
+                    j += scalar_len(lead);
+                }
+            }
+            b'"' => break,
+            lead => {
+                inner += scalar_utf16(lead);
+                j += scalar_len(lead);
+            }
+        }
+    }
+    if j < n {
+        (j + 1, at + 1 + inner + 1, at + 1, at + 1 + inner)
+    } else {
+        (n, at + 1 + inner, at + 1, at + 1 + inner)
+    }
+}
+
+/// One past the end of the block comment opened at `start` (`/*`), counting
+/// nested `/* … */` pairs the way Typst's lexer does.
+///
+/// Returns `None` when the comment runs to the end of the text.
+fn block_comment_end(bytes: &[u8], start: usize) -> Option<usize> {
+    let mut depth = 1usize;
+    let mut state = 0u8;
+    let mut at = start + 2;
+    while at < bytes.len() {
+        let c = bytes[at];
+        at += 1;
+        match (state, c) {
+            (b'*', b'/') => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(at);
+                }
+                state = 0;
+            }
+            (b'/', b'*') => {
+                depth += 1;
+                state = 0;
+            }
+            _ => state = c,
+        }
     }
     None
 }
@@ -462,7 +562,7 @@ pub fn scan_pass(text: &str, recover: bool) -> Facts {
     while i < n {
         let c = bytes[i];
 
-        if c == b'\n' {
+        if let Some(width) = newline_len(bytes, i) {
             if let Some((depth, restore, frame)) = code_line {
                 if stack.len() == depth {
                     context = restore;
@@ -470,15 +570,20 @@ pub fn scan_pass(text: &str, recover: bool) -> Facts {
                     code_line = None;
                 }
             }
-            i += 1;
+            i += width;
             at += 1;
             continue;
         }
 
         // Comments are recognized in both contexts and before strings/raws.
         if c == b'/' && i + 1 < n {
-            if bytes[i + 1] == b'/' && (i == 0 || bytes[i - 1] != b':') {
-                let to = text[i..].find('\n').map_or(n, |skip| i + skip);
+            if bytes[i + 1] == b'/'
+                && !(context == Context::Content && is_http_link_colon(bytes, i))
+            {
+                let mut to = i;
+                while to < n && newline_len(bytes, to).is_none() {
+                    to += scalar_len(bytes[to]);
+                }
                 let width = utf16_width(&bytes[i..to]);
                 push_range(&mut facts.comments, at, at + width, false);
                 at += width;
@@ -486,8 +591,7 @@ pub fn scan_pass(text: &str, recover: bool) -> Facts {
                 continue;
             }
             if bytes[i + 1] == b'*' {
-                if let Some(end) = text[i + 2..].find("*/") {
-                    let to = i + 2 + end + 2;
+                if let Some(to) = block_comment_end(bytes, i) {
                     let width = utf16_width(&bytes[i..to]);
                     push_range(&mut facts.comments, at, at + width, false);
                     at += width;
@@ -510,7 +614,7 @@ pub fn scan_pass(text: &str, recover: bool) -> Facts {
             while i + run < n && bytes[i + run] == b'`' {
                 run += 1;
             }
-            if let Some(end) = raw_end(text, i, run) {
+            if let Some(end) = raw_end(bytes, i, run) {
                 let width = utf16_width(&bytes[i..end]);
                 push_range(&mut facts.raws, at, at + width, false);
                 at += width;
@@ -529,41 +633,32 @@ pub fn scan_pass(text: &str, recover: bool) -> Facts {
                 i += 1;
                 at += 1;
                 if i < n {
-                    let lead = bytes[i];
-                    i += scalar_len(lead);
-                    at += scalar_utf16(lead);
+                    if bytes[i] == b'u' && bytes.get(i + 1) == Some(&b'{') {
+                        // Typst's `\u{...}` escape is one token: the braces are
+                        // not delimiters and the code point inside them is
+                        // never markup.
+                        let mut end = i + 2;
+                        while end < n && bytes[end].is_ascii_alphanumeric() {
+                            end += 1;
+                        }
+                        if end < n && bytes[end] == b'}' {
+                            end += 1;
+                        }
+                        at += utf16_width(&bytes[i..end]);
+                        i = end;
+                    } else {
+                        let lead = bytes[i];
+                        i += scalar_len(lead);
+                        at += scalar_utf16(lead);
+                    }
                 }
                 continue;
             }
         } else if c == b'"' {
-            let mut j = i + 1;
-            let mut inner = 0usize;
-            while j < n {
-                match bytes[j] {
-                    b'\\' => {
-                        j += 1;
-                        inner += 1;
-                        if j < n {
-                            let lead = bytes[j];
-                            inner += scalar_utf16(lead);
-                            j += scalar_len(lead);
-                        }
-                    }
-                    b'"' => break,
-                    lead => {
-                        inner += scalar_utf16(lead);
-                        j += scalar_len(lead);
-                    }
-                }
-            }
-            push_range(&mut facts.strings, at + 1, at + 1 + inner, false);
-            if j < n {
-                at += 1 + inner + 1;
-                i = j + 1;
-            } else {
-                at += 1 + inner;
-                i = n;
-            }
+            let (end_i, end_at, from, to) = string_span(bytes, i, at);
+            push_range(&mut facts.strings, from, to, false);
+            at = end_at;
+            i = end_i;
             continue;
         }
 
@@ -686,6 +781,15 @@ pub fn scan_pass(text: &str, recover: bool) -> Facts {
         if c == b'#' {
             let start = i + 1;
             if start < n {
+                if bytes[start] == b'"' {
+                    // `#"…"`: the hash puts the next token in code, where a
+                    // quote opens a string literal and its brackets are inert.
+                    let (end_i, end_at, from, to) = string_span(bytes, start, at + 1);
+                    push_range(&mut facts.strings, from, to, false);
+                    at = end_at;
+                    i = end_i;
+                    continue;
+                }
                 if let Some(first) = name_start_at(bytes, start) {
                     let mut end = start + first;
                     while end < n {
@@ -946,5 +1050,175 @@ mod tests {
         assert_eq!(a.text_length, b.text_length);
         assert_eq!(a.strict.delims.len(), b.strict.delims.len());
         assert_eq!(a.merged_delims().len(), b.merged_delims().len());
+    }
+
+    /// Typst nests `/* /* */ */`: the inner closer does not end the outer
+    /// comment, and brackets inside the still-open comment are inert.
+    #[test]
+    fn a_block_comment_nests_and_hides_the_brackets_it_contains() {
+        let text = "/* outer /* inner */ still [x] */ #f[a]";
+        let facts = scan_pass(text, false);
+        assert_eq!(facts.comments.len(), 1, "one comment, not two");
+        assert_eq!(facts.comments[0].from, 0);
+        let end = text.find(" #f").expect("the prose after the comment");
+        assert_eq!(facts.comments[0].to, end);
+        assert!(!facts.comments[0].unterminated);
+        let delims: Vec<usize> = facts.delims.iter().map(|d| d.pos).collect();
+        assert_eq!(delims.len(), 2, "only the brackets of #f[a]: {delims:?}");
+        assert!(delims.iter().all(|&pos| pos > end));
+    }
+
+    #[test]
+    fn an_unclosed_nested_block_comment_reaches_the_end_and_says_so() {
+        let text = "/* outer /* inner */ still open";
+        let facts = scan_pass(text, false);
+        assert_eq!(facts.comments.len(), 1);
+        assert!(facts.comments[0].unterminated);
+        assert_eq!(facts.comments[0].to, facts.text_length);
+    }
+
+    /// Two backticks are Typst's empty raw text, not the opener of a block
+    /// that swallows the closing bracket after them.
+    #[test]
+    fn two_backticks_are_an_empty_raw_and_do_not_swallow_the_next_bracket() {
+        let text = "#f[``]";
+        let facts = scan_pass(text, false);
+        assert_eq!(facts.raws.len(), 1);
+        assert_eq!(facts.raws[0].from, 3);
+        assert_eq!(facts.raws[0].to, 5);
+        assert!(!facts.raws[0].unterminated);
+        assert_eq!(facts.closes, vec![(2, 5)]);
+        assert_eq!(facts.frames[0].close, 5);
+    }
+
+    /// Inline raw closes at the first run of backticks, and a longer run is
+    /// consumed from its start, not from its end.
+    #[test]
+    fn an_inline_raw_closes_at_the_first_backtick_it_meets() {
+        let facts = scan_pass("`a``b`", false);
+        assert_eq!(facts.raws.len(), 2);
+        assert_eq!((facts.raws[0].from, facts.raws[0].to), (0, 3));
+        assert_eq!((facts.raws[1].from, facts.raws[1].to), (3, 6));
+        assert!(facts.raws.iter().all(|r| !r.unterminated));
+    }
+
+    #[test]
+    fn a_block_raw_closed_by_a_longer_run_consumes_three_backticks_only() {
+        let facts = scan_pass("```a````", false);
+        assert_eq!(facts.raws.len(), 2);
+        assert_eq!((facts.raws[0].from, facts.raws[0].to), (0, 7));
+        assert_eq!((facts.raws[1].from, facts.raws[1].to), (7, 8));
+        assert!(facts.raws[1].unterminated);
+    }
+
+    /// A colon before `//` starts a comment unless the two slashes belong to a
+    /// Typst `http://` or `https://` link in markup.
+    #[test]
+    fn a_comment_after_a_colon_is_still_a_comment() {
+        let text = "הערה:// לא [x]\n#f[א]";
+        let facts = scan_pass(text, false);
+        assert_eq!(facts.comments.len(), 1, "the comment after the colon");
+        assert_eq!(facts.comments[0].from, 5);
+        assert!(!facts.comments[0].unterminated);
+        // The `[x]` inside the comment is inert; the next line's `#f[א]` is
+        // the only group.
+        assert_eq!(facts.frames.len(), 1);
+        assert_eq!(facts.delims.len(), 2);
+        assert!(facts.delims.iter().all(|d| &*d.name == "f" || !d.opener));
+    }
+
+    /// Code comments are always comments, even straight after a colon.
+    #[test]
+    fn a_comment_after_a_colon_in_code_is_still_a_comment() {
+        let facts = scan_pass("#f(a://b)\n#g[c]", false);
+        assert_eq!(facts.comments.len(), 1, "the comment in the argument list");
+        assert_eq!(facts.comments[0].from, 5);
+        // The `)` and the rest of the line were eaten by the comment, so the
+        // `#f(` frame is still open at the end of the document.
+        assert_eq!(&*facts.frames[0].name, "f");
+        assert_eq!(facts.frames[0].close, facts.text_length);
+        assert!(!facts.closes.iter().any(|&(open, _)| open == 2));
+    }
+
+    #[test]
+    fn an_http_link_is_not_a_comment() {
+        let facts = scan_pass("ראה http://example.com [x]", false);
+        assert!(facts.comments.is_empty());
+        assert_eq!(facts.frames.len(), 1);
+    }
+
+    /// `\u{5B}` is the escape for a literal `[`; its braces are not delimiters
+    /// and the bracket inside it opens nothing.
+    #[test]
+    fn a_unicode_escape_is_one_token_and_opens_no_braces() {
+        let text = "#הדגשה[א\\u{5B}ב]";
+        let facts = scan_pass(text, false);
+        let delims: Vec<(usize, u8, bool)> = facts
+            .delims
+            .iter()
+            .map(|d| (d.pos, d.ch, d.opener))
+            .collect();
+        assert_eq!(
+            facts.delims.len(),
+            2,
+            "only the content brackets: {delims:?}"
+        );
+        assert_eq!(facts.delims[0].ch, b'[');
+        assert_eq!(facts.delims[1].ch, b']');
+        assert_eq!(facts.frames.len(), 1);
+        assert_eq!(facts.frames[0].close, facts.text_length - 1);
+    }
+
+    #[test]
+    fn an_unclosed_unicode_escape_does_not_panic_or_eat_the_rest() {
+        let facts = scan_pass("#f[\\u{5B]", false);
+        assert_eq!(facts.frames.len(), 1);
+        assert_eq!(facts.delims.last().map(|d| d.ch), Some(b']'));
+    }
+
+    /// In markup `#` puts the next token in code, so a string after it hides
+    /// the brackets inside the quotes from the group around it.
+    #[test]
+    fn a_string_after_a_hash_hides_its_brackets_from_the_group_around_it() {
+        let text = "#f[#\"a]b\" x]";
+        let facts = scan_pass(text, false);
+        assert_eq!(facts.strings.len(), 1);
+        assert_eq!((facts.strings[0].from, facts.strings[0].to), (5, 8));
+        assert_eq!(facts.frames.len(), 1);
+        assert_eq!(facts.frames[0].open, 2);
+        assert_eq!(facts.frames[0].close, 11);
+        assert_eq!(facts.closes, vec![(2, 11)]);
+    }
+
+    /// Typst ends a line comment at any of its newline characters, and a CRLF
+    /// line ends a `#let` frame at the `\r` rather than after the `\n`.
+    #[test]
+    fn a_line_comment_ends_before_a_crlf_not_after_it() {
+        let text = "// א\r\nב";
+        let facts = scan_pass(text, false);
+        assert_eq!(facts.comments.len(), 1);
+        assert_eq!(facts.comments[0].from, 0);
+        assert_eq!(facts.comments[0].to, 4);
+        assert!(!facts.comments[0].unterminated);
+    }
+
+    #[test]
+    fn a_unicode_line_separator_ends_a_line_comment_too() {
+        let text = "// א\u{2028}ב";
+        let facts = scan_pass(text, false);
+        assert_eq!(facts.comments.len(), 1);
+        assert_eq!(facts.comments[0].from, 0);
+        assert_eq!(facts.comments[0].to, 4);
+    }
+
+    #[test]
+    fn a_keyword_line_ends_at_a_carriage_return() {
+        let text = "#let x = 1\r\n#f[a]";
+        let facts = scan_pass(text, false);
+        assert_eq!(facts.frames[0].close, 10);
+        // The `#f[a]` after the CRLF is content again, not inside `#let`.
+        let last = facts.heads.last().expect("the #f head");
+        assert_eq!(&*last.name, "f");
+        assert!(matches!(last.ctx, Context::Content));
     }
 }

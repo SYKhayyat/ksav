@@ -2084,9 +2084,18 @@ fn change_between(a: &str, b: &str) -> (usize, usize, String) {
     while p < room && ab[p] == bb[p] {
         p += 1;
     }
+    // A shared UTF-8 lead byte is not a shared character: `א` and `ב` both
+    // begin with `0xD7`, and stopping between their bytes would panic when the
+    // slice is taken. Back up to a character boundary in both strings.
+    while p > 0 && !(a.is_char_boundary(p) && b.is_char_boundary(p)) {
+        p -= 1;
+    }
     let mut q = 0usize;
     while q < room - p && ab[a.len() - 1 - q] == bb[b.len() - 1 - q] {
         q += 1;
+    }
+    while q > 0 && !(a.is_char_boundary(a.len() - q) && b.is_char_boundary(b.len() - q)) {
+        q -= 1;
     }
     (p, a.len() - q, b[p..b.len() - q].to_string())
 }
@@ -2169,22 +2178,13 @@ pub fn noteflow_request(input: &str) -> Reply {
             // A deferred note is deleted from both ends: the marker and its
             // body call together.
             if let Some(d) = &n.deferred {
-                let def = d.def.as_ref();
-                let mut out = String::new();
-                let (fa, fb) = if let Some(r) = def {
-                    if r.start >= n.to {
-                        (n.from, r.end)
-                    } else {
-                        (r.start, r.end)
-                    }
-                } else {
-                    (n.from, n.to)
+                // The body may stand before its marker as well as after it:
+                // the range has to cover both halves wherever they are.
+                let (fa, fb) = match d.def.as_ref() {
+                    Some(r) => (n.from.min(r.start), n.to.max(r.end)),
+                    None => (n.from, n.to),
                 };
-                let mut hi = (fb, String::new());
-                if let Some(r) = def {
-                    hi = (r.end, String::new());
-                }
-                let _ = hi;
+                let mut out = String::new();
                 out.push_str(&text[..fa]);
                 out.push_str(&text[fb..]);
                 let (cf, ct, ins) = change_between(text, &out);
@@ -3953,6 +3953,34 @@ mod tests {
             &json!({"text": "שלום", "op": "can", "action": "deleteTable", "pos": 1}).to_string(),
         ));
         assert_eq!(outside["enabled"], false);
+    }
+
+    #[test]
+    fn change_between_keeps_its_offsets_on_character_boundaries() {
+        // Two Hebrew letters share their first UTF-8 byte (`0xD7`), so a byte
+        // diff stops between the bytes of a character unless it backs up.
+        assert_eq!(change_between("אא", "אב"), (2, 4, "ב".to_string()));
+        assert_eq!(change_between("אא", "בא"), (0, 2, "ב".to_string()));
+    }
+
+    #[test]
+    fn noteflow_deletes_a_deferred_body_standing_before_its_marker() {
+        let text = "#גוף_הערה(\"א\")[הערה]\n\nלפני #הערה_בשם(\"א\") ואחרי";
+        let marker = text.find("#הערה_בשם").unwrap();
+        let tail = text[marker..].find(')').unwrap() + marker + 1;
+        let answer = value(noteflow_request(
+            &json!({
+                "text": text,
+                "op": "delete",
+                "pos": u16p(text, marker),
+                "to": u16p(text, tail),
+            })
+            .to_string(),
+        ));
+        let out = answer["edit"]["text"].as_str().unwrap();
+        assert!(!out.contains("הערה_בשם"), "{out}");
+        assert!(!out.contains("גוף_הערה"), "{out}");
+        assert!(out.contains("לפני") && out.contains("ואחרי"), "{out}");
     }
 
     #[test]

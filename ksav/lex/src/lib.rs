@@ -333,14 +333,27 @@ fn empty_name() -> Arc<str> {
     Arc::clone(EMPTY.get_or_init(|| Arc::from("")))
 }
 
-fn raw_end(text: &str, start: usize, run: usize) -> Option<usize> {
-    let bytes = text.as_bytes();
+/// One past the closing backticks of the raw text opened at `start`, or `None`
+/// when it is unterminated.
+///
+/// Typst's rule, not Markdown's: the closing run is the first `run` backticks in
+/// a row, whatever follows them, and a run of exactly two is the empty raw text
+/// with both delimiters adjacent. Comparing a whole slice at every byte was
+/// also quadratic in the length of a long backtick run.
+fn raw_end(bytes: &[u8], start: usize, run: usize) -> Option<usize> {
+    if run == 2 {
+        return Some(start + 2);
+    }
+    let mut found = 0usize;
     let mut at = start + run;
-    while at + run <= bytes.len() {
-        if bytes[at..at + run] == bytes[start..start + run]
-            && (at + run == bytes.len() || bytes[at + run] != b'`')
-        {
-            return Some(at + run);
+    while at < bytes.len() {
+        if bytes[at] == b'`' {
+            found += 1;
+            if found == run {
+                return Some(at + 1);
+            }
+        } else {
+            found = 0;
         }
         at += 1;
     }
@@ -524,7 +537,7 @@ pub fn scan_pass(text: &str, recover: bool) -> Facts {
             while i + run < n && bytes[i + run] == b'`' {
                 run += 1;
             }
-            if let Some(end) = raw_end(text, i, run) {
+            if let Some(end) = raw_end(bytes, i, run) {
                 let width = utf16_width(&bytes[i..end]);
                 push_range(&mut facts.raws, at, at + width, false);
                 at += width;
@@ -985,5 +998,39 @@ mod tests {
         assert_eq!(facts.comments.len(), 1);
         assert!(facts.comments[0].unterminated);
         assert_eq!(facts.comments[0].to, facts.text_length);
+    }
+
+    /// Two backticks are Typst's empty raw text, not the opener of a block
+    /// that swallows the closing bracket after them.
+    #[test]
+    fn two_backticks_are_an_empty_raw_and_do_not_swallow_the_next_bracket() {
+        let text = "#f[``]";
+        let facts = scan_pass(text, false);
+        assert_eq!(facts.raws.len(), 1);
+        assert_eq!(facts.raws[0].from, 3);
+        assert_eq!(facts.raws[0].to, 5);
+        assert!(!facts.raws[0].unterminated);
+        assert_eq!(facts.closes, vec![(2, 5)]);
+        assert_eq!(facts.frames[0].close, 5);
+    }
+
+    /// Inline raw closes at the first run of backticks, and a longer run is
+    /// consumed from its start, not from its end.
+    #[test]
+    fn an_inline_raw_closes_at_the_first_backtick_it_meets() {
+        let facts = scan_pass("`a``b`", false);
+        assert_eq!(facts.raws.len(), 2);
+        assert_eq!((facts.raws[0].from, facts.raws[0].to), (0, 3));
+        assert_eq!((facts.raws[1].from, facts.raws[1].to), (3, 6));
+        assert!(facts.raws.iter().all(|r| !r.unterminated));
+    }
+
+    #[test]
+    fn a_block_raw_closed_by_a_longer_run_consumes_three_backticks_only() {
+        let facts = scan_pass("```a````", false);
+        assert_eq!(facts.raws.len(), 2);
+        assert_eq!((facts.raws[0].from, facts.raws[0].to), (0, 7));
+        assert_eq!((facts.raws[1].from, facts.raws[1].to), (7, 8));
+        assert!(facts.raws[1].unterminated);
     }
 }

@@ -1,23 +1,25 @@
 // Getting a document out of Ksav.
 //
-// Seven routes, and the interesting thing about them is that they are not
+// The routes out, and the interesting thing about them is that they are not
 // interchangeable. Print and the HTML fallback want *pictures* of pages, because
-// what comes out of a printer must look exactly like the PDF. The Word handoff
-// wants reflowable HTML and must refuse to fall back to pictures, because a
-// picture is precisely what Word cannot edit. Markdown and plain text want
-// neither and go straight from the source.
+// what comes out of a printer must look exactly like the PDF. The office formats
+// (Word, ODT, EPUB) are written by the engine from the document model and must
+// refuse to fall back to pictures, because a picture is precisely what the
+// reader cannot edit. Markdown and plain text want neither and go straight from
+// the source. The clipboard Word route is the one HTML paste left, and it says so.
 
-import type { DocConfig, ShemosStyle } from "./api";
+import type { DocConfig, DocxAnswer, ShemosStyle } from "./api";
 import { analyze } from "./brackets";
 import { scanForBackend } from "./scanmemo";
 import {
-  destinationForChannel,
-  noteCounts,
-  TIER_CHANNELS,
-  type DestinationId,
-} from "./channels";
-import { buildForExport, compileForExport, reflowableHtml, sourceForExport } from "./compile";
+  buildForExport,
+  compileForExport,
+  includedParts,
+  reflowableHtml,
+  sourceForExport,
+} from "./compile";
 import { escapeAttr } from "./dom";
+import * as docs from "./docs";
 import { PAPERS, paperName } from "./engine.gen";
 import { saveExportAs } from "./files";
 import { troubleSaid } from "./diagnostics";
@@ -163,6 +165,7 @@ async function handOver(
   blob: Blob,
   said = tf("exported", name),
   kind: "ok" | "warn" = "ok",
+  detail = "",
 ) {
   let outcome: Awaited<ReturnType<typeof saveExportAs>>;
   try {
@@ -187,7 +190,7 @@ async function handOver(
     runtime.setStatus("", "");
     return;
   }
-  runtime.setStatus(`✓ ${said}`, kind);
+  runtime.setStatus(`✓ ${said}`, kind, detail);
 }
 
 /**
@@ -205,7 +208,7 @@ function fileKind(name: string): { filter: string; extensions: string[] } {
     typ: "Typst source",
     zip: "ZIP archive",
     html: "HTML page",
-    doc: "Word document",
+    docx: "Word document",
     md: "Markdown",
     org: "Org",
     txt: "Plain text",
@@ -578,19 +581,18 @@ export async function exportHtml() {
   else await warnIfHealed();
 }
 
-// ---------------------------------------------------------------- Word handoff
+// ---------------------------------------------------------------- office formats
 //
-// `.docx` from Typst is not feasible and is correctly ruled out. But "produce a
-// .docx" was never the requirement — the requirement is that the rebbi, the
-// chavrusa or the kovetz editor this document is sent to can *edit* it, and all
-// of them open Word. Word reads HTML natively and converts it to a real editable
-// document, so Typst's own reflowable HTML export reaches them after all.
+// Word, ODT and EPUB are written by the engine from the document model — the
+// same tree the Typst, LaTeX and ConTeXt backends read (#482). The service
+// answers a package in base64 and the list of constructs the format has no
+// equivalent for; the text of each of those is kept and named here, so a stated
+// downgrade stays stated rather than being discovered by whoever opens the file.
 //
-// What crosses over: prose, headings, bold/italic, lists, tables and plain
-// footnotes. What flattens: the multi-stream apparatus, fixed bands and side
-// columns — which is honest, and no loss, because nobody edits an eleven-layer
-// apparatus in Word anyway. `wordFlattenNote` says so rather than letting it be
-// discovered.
+// This replaces the old Word route, which wrapped Typst's reflowable HTML in a
+// Word envelope under a `.doc` name. That lost everything the HTML flattens and
+// showed the writer a web page; the label, the extension and the MIME type now
+// agree on a real `.docx`.
 
 // This used to be a `PAPER_CSS` table here — four papers, and A4 for the rest.
 // It was the **fourth** copy of the paper-size table (#106): `lib.rs::paper_cm_of`,
@@ -606,11 +608,9 @@ function paperCss(name: string): string {
 /**
  * Wrap reflowable HTML in the envelope Word looks for.
  *
- * The `mso` namespaces plus the `<w:WordDocument>` block are what make Word treat
- * the file as its own document rather than a web page it is merely displaying —
- * without them it opens in Web Layout with no page size, and "Save As .docx"
- * produces something that prints wrong. `@page` carries the real paper and
- * margins across, and `dir` carries the RTL.
+ * This is the **clipboard** route's envelope now, and only that: Word pastes
+ * HTML as a real editable document, and the writer is told the paste is HTML.
+ * The file route writes a real `.docx` from the model and does not use this.
  */
 function wordEnvelope(inner: string, styles: string): string {
   // The document's own page setup (B26): an export is of a sefer, and which
@@ -652,106 +652,101 @@ function splitHtml(html: string): { inner: string; styles: string } {
 }
 
 /**
- * Say that the Word handoff produced nothing, and why.
+ * Say that the clipboard paste produced nothing, and why.
  *
- * Both Word routes used to `return` here in silence, on top of a status line
- * `reflowableHtml` had already set to "exporting page images instead" — so the
- * writer was told an export had happened, in a shape they did not ask for, when
- * in fact no file existed and nothing was on the clipboard. Refusing is correct;
- * refusing quietly under somebody else's announcement is not.
+ * It used to `return` here in silence, on top of a status line `reflowableHtml`
+ * had already set to "exporting page images instead" — so the writer was told
+ * something had happened when in fact nothing was on the clipboard.
  */
 function wordUnavailable(why: string) {
-  runtime.setStatus(`✗ ${t("wordNoHtml")}${why ? ` — ${why}` : ""}`, "err", why);
+  runtime.setStatus(`✗ ${t("copyNeedsHtml")}${why ? ` — ${why}` : ""}`, "err", why);
+}
+
+/** The engine refuser's reason, when it sent one. */
+function reasonOf(res: { error?: string } | null | undefined): string {
+  return res && typeof res.error === "string" ? res.error : "";
+}
+
+/** One warning per line, with the source line when the node carried a span. */
+function warningLines(warnings: readonly { feature: string; detail: string; line?: number }[]): string {
+  return warnings
+    .map((w) => `${w.line ? `${w.line}: ` : ""}${w.feature} — ${w.detail}`)
+    .join("\n");
+}
+
+/** The document request the export services read, with its assets and parts. */
+async function officeAssets(body: string) {
+  return {
+    ...docs.requestAssets(runtime.currentDoc?.assets ?? []),
+    parts: await includedParts(body),
+  };
 }
 
 /**
- * What *this* sefer loses on the way to Word, named destination by destination.
- *
- * `NOTES-PLAN` decision 15 puts export in its place: it is **the only** point at
- * which a note becomes a different kind of note, and it never happens in layout.
- * And it says what that costs the writer — *"say so at export: a stated
- * downgrade beats a silent one."*
- *
- * This used to be one constant sentence, printed on every Word export whether or
- * not the document had anything to lose. Two things wrong with that, and they
- * pull in opposite directions: a sefer of plain footnotes was warned about an
- * apparatus it does not have, and a sefer with a side column was told that
- * "the multi-layer apparatus flattens" without being told **into what**. A
- * warning that is always the same is a warning nobody reads.
- *
- * So it reads the document's own destinations. Foot notes and end notes cross
- * over as Word's own footnotes and endnotes and are not mentioned, because
- * nothing happens to them; the rest are named, each with what it becomes.
+ * Hand over a package the engine wrote, naming what it wrote and what the
+ * format has no equivalent for.
  */
-function wordDegradations(doc: string): string[] {
-  const out: string[] = [];
-  const seen = new Set<DestinationId>();
-  for (const [channel] of noteCounts(doc)) {
-    // The seven tier channels are the native apparatus written the short way —
-    // an ordinary footnote and its sub-notes — and they are the destination
-    // Word has. Asked through `destinationForChannel` alone they come back
-    // `null`, because the foot's channel is `רגל` and a bare `#הערה` never
-    // writes one: which reported every plain sefer as carrying a region it does
-    // not have, and warned it about losing a section commentary it never wrote.
-    if (TIER_CHANNELS.includes(channel)) {
-      seen.add("foot");
-      continue;
-    }
-    const dest = destinationForChannel(channel);
-    // A channel that is not one of the five destinations is a **region** — the
-    // named list — which is where a section commentary lives.
-    seen.add(dest ?? "region");
-  }
-  // Ordered as the writer would meet them rather than as the map iterates, so
-  // two exports of one document say the same thing in the same order.
-  if (seen.has("side")) out.push(t("wordLosesSide"));
-  if (seen.has("region") || seen.has("section")) out.push(t("wordLosesSection"));
-  if (seen.has("file")) out.push(t("wordLosesFile"));
-  return out;
-}
-
-/**
- * What the handoff cost, or that it cost nothing, as a sentence and a severity.
- *
- * Split out from the announcement because it is no longer the whole status line
- * (#131): the file that reaches the writer is an HTML document under a `.doc`
- * name, and saying what it is has to come first — `Wrote sefer.doc.` on its own
- * reads as a real Word file, and `Saved. Everything crosses over unchanged.` on
- * its own reads as one too, which was the actual state of the status bar before
- * this: the fidelity sentence *replaced* the filename, so the writer was told
- * neither the name of the file nor what kind of file it was.
- */
-function wordCost(doc: string): { said: string; kind: "ok" | "warn" } {
-  const lost = wordDegradations(doc);
-  return lost.length === 0
-    ? { said: t("wordKeepsEverything"), kind: "ok" }
-    : { said: `${t("wordFlattenNote")} ${lost.join(" ")}`, kind: "warn" };
-}
-
-export async function exportWord() {
-  runtime.closeMenus();
-  const { html, why } = await reflowableHtml(exportConfig());
-  if (!html) return wordUnavailable(why);
-  const { inner, styles } = splitHtml(html);
-  // `.doc` (not `.docx`): Word opens HTML under this extension and converts it,
-  // and the writer can then Save As a genuine .docx from inside Word. That is a
-  // **contract**, not an accident, and #131 is what happens when a contract is
-  // only written in a source comment: the writer got a file called `.doc`, and
-  // found out what it really was by opening it. So the label names the
-  // extension (`Word (.doc)`), the file is that extension, the MIME type is
-  // `application/msword`, and the status line says the rest — that this is HTML
-  // Word will convert, and where the conversion happens.
-  const name = runtime.fileStem() + ".doc";
-  const cost = wordCost(runtime.docText());
+async function handOverPackage(
+  name: string,
+  mime: string,
+  base64: string,
+  warnings: readonly { feature: string; detail: string; line?: number }[],
+  wroteKey: string,
+) {
+  const said = warnings.length
+    ? tf("exportWarnings", name, String(warnings.length))
+    : tf(wroteKey, name);
   await handOver(
     name,
-    new Blob([wordEnvelope(inner, styles)], { type: "application/msword;charset=utf-8" }),
-    `${tf("wordIsHtml", name)} ${cost.said}`,
-    cost.kind,
+    new Blob([base64Bytes(base64)], { type: mime || "application/octet-stream" }),
+    said,
+    warnings.length ? "warn" : "ok",
+    warningLines(warnings),
   );
 }
 
-/** The same content onto the clipboard, for pasting into an already-open Word. */
+/**
+ * The document as a real Word package (`.docx`), written from the model.
+ *
+ * The service's `warnings` are the constructs Word has no equivalent for; their
+ * text is kept in the file and each one is named in the status line (its detail
+ * on hover), replacing the old document scan that guessed from note channels.
+ */
+export async function exportWord() {
+  runtime.closeMenus();
+  await flushSaves();
+  const backend = runtime.backend;
+  if (!backend) return runtime.setStatus(`✗ ${t("exportFailed")}`, "err");
+  const name = runtime.fileStem() + ".docx";
+  try {
+    const body = runtime.docText();
+    const res: DocxAnswer = await backend.docx(
+      body,
+      { ...docConfig(), ...exportConfig() },
+      await officeAssets(body),
+    );
+    if (!res?.ok || !res.docx_base64) {
+      const why = reasonOf(res);
+      return runtime.setStatus(`✗ ${t("exportFailed")}${why ? ` — ${why}` : ""}`, "err", why);
+    }
+    await handOverPackage(
+      name,
+      res.mime || "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      res.docx_base64,
+      res.warnings ?? [],
+      "wordWrote",
+    );
+  } catch (e) {
+    const bad = troubleSaid(e, "compile");
+    runtime.setStatus(`✗ ${t("exportFailed")} — ${bad.said}`, "err", bad.detail);
+  }
+}
+
+/**
+ * The same content onto the clipboard, as **HTML** for pasting into an
+ * already-open Word document. It says it is an HTML paste; the file route is
+ * the real `.docx`.
+ */
 export async function copyForWord() {
   runtime.closeMenus();
   const { html, why } = await reflowableHtml(exportConfig());
@@ -765,14 +760,7 @@ export async function copyForWord() {
         "text/plain": new Blob([toPlainText(runtime.docText())], { type: "text/plain" }),
       }),
     ]);
-    // The same sentence the file route says: it is the same handoff, and a
-    // stated downgrade beats a silent one whichever door it leaves by.
-    const lost = wordDegradations(runtime.docText());
-    if (lost.length === 0) {
-      runtime.setStatus(t("copiedForWord"), "ok");
-    } else {
-      runtime.setStatus(`${t("copiedForWord")} — ${t("wordFlattenNote")} ${lost.join(" ")}`, "warn");
-    }
+    runtime.setStatus(t("copiedForWord"), "ok");
   } catch {
     runtime.setStatus(t("copyFailed"), "warn");
   }

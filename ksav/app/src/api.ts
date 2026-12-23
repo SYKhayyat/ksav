@@ -1028,7 +1028,7 @@ export interface BuildResult {
   cancelled?: boolean;
 }
 
-/** A construct Word has no equivalent for, and what became of its text (#482). */
+/** A construct the export format has no equivalent for, and what became of its text (#482). */
 export interface DocxWarning {
   feature: string;
   detail: string;
@@ -1041,7 +1041,10 @@ export interface DocxAnswer {
   mime: string;
   docx_base64: string;
   warnings: DocxWarning[];
+  /** The engine's refusal sentence when `ok` is false. */
+  error?: string;
 }
+
 
 /** Where the TeX that `/build` uses came from (§8). */
 export type TexSource = "ksav" | "texlive" | "miktex" | "nix" | "system";

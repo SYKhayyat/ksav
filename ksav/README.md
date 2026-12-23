@@ -565,20 +565,16 @@ the reasoning, not the reference, and this file is long enough.
   page. One pure scan feeds all three, so they cannot disagree. Held by
   `app/test/brackets.test.mjs` (`npm test`), including the invariant that healed
   text is always balanced and healing is idempotent.
-- **Word handoff** — `.docx` from Typst is not feasible, but that was never the
-  requirement: what matters is that the rebbi or kovetz editor you send it to can
-  *edit* it. Typst's reflowable HTML export wrapped in Word's own HTML envelope
-  (mso namespaces, `@page` size and margins, RTL) opens in Word as a real
-  editable document, either as a `.doc` file or straight off the clipboard.
-  Prose, headings, emphasis, lists, tables and plain footnotes carry across; the
-  multi-stream apparatus flattens, and the app says so rather than letting you
-  find out.
-  This is a **stated contract** rather than a private one (#131): the menu item
-  is `Word (.doc)`, the file is `.doc`, the MIME type is `application/msword`,
-  and the status line says the rest — that the file is HTML Word converts, and
-  that `File → Save As → Word Document (*.docx)` inside Word is where a real
-  `.docx` comes from. Before that sentence existed the fidelity note *replaced*
-  the filename, so a writer learned neither the name of the file nor its kind.
+- **Word export** — `Word (.docx)` writes a real OOXML package from the document
+  model through `/docx` (#482): paragraphs, headings, marks, lists, tables, real
+  Word footnotes, images, and RTL/Hebrew properties (`w:bidi`, `w:rtl`,
+  complex-script fonts). A construct Word has no equivalent for keeps its text
+  and the service names it in `warnings`; the status line counts them and its
+  tooltip lists each with its source line.
+  The menu item is `Word (.docx)`, the file is `.docx`, and the MIME type is
+  `application/vnd.openxmlformats-officedocument.wordprocessingml.document`.
+  **Copy for Word** is the remaining HTML route: it pastes Typst's reflowable
+  HTML into an open Word document and says that is what it copied.
 - **Review panel** — every tracked change and editorial comment in the document,
   accepted or rejected one at a time (which rewrites the source, so the decision
   is in the file), plus a switch between reading the markup, the document as if

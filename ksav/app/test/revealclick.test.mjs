@@ -63,6 +63,7 @@ export async function run() {
   runtime.setBackend({
     reveal: async () => [{ page: 0, x_pt: 10, y_pt: 80 }],
     places: async () => ({ places: [], first: null, file: null, line: 1 }),
+    deferred: async () => ({ anchor: null }),
   });
 
   try {

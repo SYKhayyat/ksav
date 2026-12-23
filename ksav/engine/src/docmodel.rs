@@ -2958,6 +2958,106 @@ mod tests {
         let body_open = text.find('[').unwrap() + 1;
         assert!(body_start >= body_open);
         assert_eq!(answer["anchor"], byte_to_utf16(text, body_open));
+
+        // The cases `deferred.test.mjs` held while the walk was TypeScript's
+        // (#442): both directions, innermost, the two missing halves, the body
+        // text, the anchor remap and the English pair.
+        let pair = "ראש#הערה_בשם(\"א\") סוף.\n#גוף_הערה(\"א\")[הביאור]\n";
+        let at = |needle: &str, extra: usize| -> usize {
+            pair[..pair.find(needle).unwrap()]
+                .chars()
+                .map(char::len_utf16)
+                .sum::<usize>()
+                + extra
+        };
+        let answer = value(deferred_request(
+            &json!({"text": pair, "op": "jump", "pos": at("#הערה_בשם", 3)}).to_string(),
+        ));
+        assert_eq!(answer["jump"]["kind"], "toBody");
+        assert_eq!(answer["jump"]["pos"], at("הביאור", 0));
+        let answer = value(deferred_request(
+            &json!({"text": pair, "op": "jump", "pos": at("#גוף_הערה", 3)}).to_string(),
+        ));
+        assert_eq!(answer["jump"]["kind"], "toMarker");
+        assert_eq!(answer["jump"]["pos"], at("#הערה_בשם", 0));
+        let answer = value(deferred_request(
+            &json!({"text": pair, "op": "jump", "pos": 0}).to_string(),
+        ));
+        assert!(answer["jump"].is_null());
+        let missing = "ראש#הערה_בשם(\"א\") סוף.";
+        let pos16: usize = missing[..missing.find("בשם").unwrap()]
+            .chars()
+            .map(char::len_utf16)
+            .sum::<usize>()
+            + 1;
+        let answer = value(deferred_request(
+            &json!({"text": missing, "op": "jump", "pos": pos16}).to_string(),
+        ));
+        assert_eq!(answer["jump"]["kind"], "bodyMissing");
+        assert_eq!(answer["jump"]["name"], "א");
+        assert_eq!(answer["jump"]["ref"]["name"], "א");
+        let orphan = "#גוף_הערה(\"א\")[הביאור]";
+        let answer = value(deferred_request(
+            &json!({"text": orphan, "op": "jump", "pos": 3}).to_string(),
+        ));
+        assert_eq!(answer["jump"]["kind"], "markerMissing");
+        assert_eq!(answer["jump"]["def"]["name"], "א");
+        // Innermost wins: a marker inside a body goes to its own body.
+        let nested = "#גוף_הערה(\"א\")[הפירוש#הערה_בשם(\"ב\")]\n#גוף_הערה(\"ב\")[על הפירוש]";
+        let npos: usize = nested[..nested.find("#הערה_בשם").unwrap()]
+            .chars()
+            .map(char::len_utf16)
+            .sum::<usize>()
+            + 3;
+        let answer = value(deferred_request(
+            &json!({"text": nested, "op": "jump", "pos": npos}).to_string(),
+        ));
+        assert_eq!(answer["jump"]["kind"], "toBody");
+        assert_eq!(
+            answer["jump"]["pos"],
+            nested[..nested.find("על הפירוש").unwrap()]
+                .chars()
+                .map(char::len_utf16)
+                .sum::<usize>()
+        );
+        let answer = value(deferred_request(
+            &json!({"text": pair, "op": "body", "name": "א"}).to_string(),
+        ));
+        assert_eq!(answer["body"], "הביאור");
+        let answer = value(deferred_request(
+            &json!({"text": pair, "op": "body", "name": "ב"}).to_string(),
+        ));
+        assert!(answer["body"].is_null());
+        // The anchor remaps a marker and a body head, and declines inside prose
+        // and on a marker with no body or an empty one.
+        let answer = value(deferred_request(
+            &json!({"text": pair, "op": "anchor", "pos": at("#הערה_בשם", 3)}).to_string(),
+        ));
+        assert_eq!(answer["anchor"], at("הביאור", 0));
+        let answer = value(deferred_request(
+            &json!({"text": pair, "op": "anchor", "pos": at("#גוף_הערה", 2)}).to_string(),
+        ));
+        assert_eq!(answer["anchor"], at("הביאור", 0));
+        let answer = value(deferred_request(
+            &json!({"text": pair, "op": "anchor", "pos": at("הביאור", 2)}).to_string(),
+        ));
+        assert!(answer["anchor"].is_null());
+        let empty = "#הערה_בשם(\"א\")\n#גוף_הערה(\"א\")[]\n";
+        let answer = value(deferred_request(
+            &json!({"text": empty, "op": "anchor", "pos": 3}).to_string(),
+        ));
+        assert!(answer["anchor"].is_null());
+        let en = "a#note_named(\"1\")\n#note_body(\"1\")[see Rashi]\n";
+        let answer = value(deferred_request(
+            &json!({"text": en, "op": "anchor", "pos": 3}).to_string(),
+        ));
+        assert_eq!(
+            answer["anchor"],
+            en[..en.find("see Rashi").unwrap()]
+                .chars()
+                .map(char::len_utf16)
+                .sum::<usize>()
+        );
     }
 
     #[test]

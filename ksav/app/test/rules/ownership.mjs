@@ -32,7 +32,10 @@ export const CLASSIFIED = {
   // an edit's changed window; it decides no markup of its own (#443).
   spans: { kind: "transport", issue: null, why: "the client half of the engine's lexer: assembles its facts into Scan and splices edits" },
   notes: { kind: "model", issue: 443, why: "the note index" },
-  deferred: { kind: "model", issue: 442, why: "which page a deferred note prints on" },
+  // The jump, the anchor and the body preview are the engine's `deferred`
+  // service (#442). What is left here reads the scan for the *edits* —
+  // deferring, inlining and filing bodies — which are #444's rules.
+  deferred: { kind: "model", issue: 444, why: "deferring, inlining and filing a note's body" },
   lists: { kind: "model", issue: 444, why: "what Enter, Tab and Backspace do in a list" },
   insert: { kind: "model", issue: 444, why: "what a command or snippet becomes at the caret" },
   headings: { kind: "model", issue: 444, why: "promote and demote, and the level under the caret" },
@@ -151,7 +154,10 @@ export const QUESTIONS = [
     id: "deferred",
     question: "which page a deferred note prints on",
     engine: "deferred",
-    view: ["deferred.ts:465 jump"],
+    // The engine answers `jump`, `anchor`, `body` and `scan` (#442,
+    // `docmodel::deferred_request`); the key, the hover and the reveal ask it.
+    // What `deferred.ts` keeps is the scan it reads to *edit* a note, under #444.
+    view: [],
     issue: 442,
   },
   {
@@ -243,7 +249,11 @@ export const QUESTIONS = [
     id: "edit-note-flow",
     question: "where a note goes when it is hung, moved or split, and what deleting one takes with it",
     engine: "noteflow",
-    view: ["noteflow.ts (note placement on edit)", "notedelete.ts (the bytes a note deletion takes)"],
+    view: [
+      "noteflow.ts (note placement on edit)",
+      "notedelete.ts (the bytes a note deletion takes)",
+      "deferred.ts (defer and inline, which rewrite a marker and its body)",
+    ],
     issue: 444,
   },
   {

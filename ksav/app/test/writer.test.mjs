@@ -79,6 +79,11 @@ export async function run() {
   check("…and only one", lineBelowLastBlock(opened), null);
   check("a caret above the table asks for nothing", lineBelowLastBlock(at(table, 2)), null);
   check("text at the end asks for nothing", lineBelowLastBlock(at("פתיחה", 5)), null);
+  check(
+    "a state with no prose mode there asks for nothing",
+    lineBelowLastBlock(EditorState.create({ doc: table, selection: { anchor: table.length } })),
+    null,
+  );
 
   // Backspace from that line: deleting it would only be undone, so the table
   // above is selected, and the next press takes it.

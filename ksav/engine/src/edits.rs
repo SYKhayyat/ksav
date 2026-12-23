@@ -2361,9 +2361,12 @@ fn is_fold_mark(line: &str) -> bool {
 }
 
 fn hide_edit(doc: &str, text: String, select: (usize, usize), start: usize, end: usize) -> Value {
+    // `select` is already in UTF-16 units of the *new* text: its anchors are the
+    // old offsets plus the inserted prefix, and that prefix is not measured in
+    // the old text's characters.
     json!({
         "text": text, "from": u16(doc, start), "to": u16(doc, end),
-        "select": [u16(doc, select.0), u16(doc, select.1)],
+        "select": [select.0, select.1],
     })
 }
 
@@ -2390,7 +2393,8 @@ pub fn commandedit_request(input: &str) -> Reply {
             let live: Vec<&&str> = lines.iter().filter(|l| !l.trim().is_empty()).collect();
             if live.is_empty() {
                 let t = "// ".to_string();
-                return Reply::ok(hide_edit(text, t, (start + 3, start + 3), start, end));
+                let at = u16(text, start) + 3;
+                return Reply::ok(hide_edit(text, t, (at, at), start, end));
             }
             let hidden = live
                 .iter()
@@ -2414,7 +2418,8 @@ pub fn commandedit_request(input: &str) -> Reply {
                 })
                 .collect();
             let joined = out.join("\n");
-            Reply::ok(hide_edit(text, joined, (start, start), start, end))
+            let at = u16(text, start);
+            Reply::ok(hide_edit(text, joined, (at, at), start, end))
         }
         "hide-block" => {
             let label = v.get("label").and_then(Value::as_str).unwrap_or("");
@@ -2431,10 +2436,11 @@ pub fn commandedit_request(input: &str) -> Reply {
                 if body.ends_with(' ') {
                     body.pop();
                 }
-                let end = c.from + body.len();
+                let at = u16(text, c.from);
+                let end = at + body.chars().map(char::len_utf16).sum::<usize>();
                 return Reply::ok(json!({
                     "text": body, "from": u16(text, c.from), "to": u16(text, c.to),
-                    "select": [u16(text, c.from), u16(text, end)],
+                    "select": [at, end],
                 }));
             }
             let body = if from == to {
@@ -2443,10 +2449,10 @@ pub fn commandedit_request(input: &str) -> Reply {
                 text[from..to].to_string()
             };
             let t = format!("/* {body} */");
-            let at = from + 3;
+            let at = u16(text, from) + 3;
             Reply::ok(json!({
                 "text": t, "from": u16(text, from), "to": u16(text, to),
-                "select": [u16(text, at), u16(text, at) + body.chars().map(char::len_utf16).sum::<usize>()],
+                "select": [at, at + body.chars().map(char::len_utf16).sum::<usize>()],
             }))
         }
         "fold" => {
@@ -2457,10 +2463,13 @@ pub fn commandedit_request(input: &str) -> Reply {
                 "{lead}{FOLD_OPEN} {label}\n{}\n{FOLD_CLOSE}\n",
                 &text[from..to]
             );
-            let at = from + lead.len() + FOLD_OPEN.len() + 1;
+            let at = u16(text, from)
+                + lead.chars().map(char::len_utf16).sum::<usize>()
+                + FOLD_OPEN.len()
+                + 1;
             Reply::ok(json!({
                 "text": t, "from": u16(text, from), "to": u16(text, to),
-                "select": [u16(text, at), u16(text, at + label.len())],
+                "select": [at, at + label.chars().map(char::len_utf16).sum::<usize>()],
             }))
         }
         "fold-closer" => {

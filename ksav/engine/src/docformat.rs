@@ -1154,20 +1154,27 @@ impl OrgCtx {
             }
             // `[fn:label: …]` — a named inline note.
             if let Some(after) = rest.strip_prefix("[fn:") {
-                if let Some(colon) = after.find("]:") {
-                    let _label = &after[..colon];
-                    if let Some(body_start) = after.find(": ") {
-                        if body_start < colon + 1 {
-                            let body = &after[body_start + 2..];
-                            if let Some(end) = find_fn_close(body) {
-                                let inner = body[..end].trim().to_string();
-                                let converted = self.raw_ksav(&inner);
-                                out.push_str(&format!("\u{0}#הערה[\u{0}{}\u{0}]\u{0}", converted));
-                                // `[fn:` is four characters, not five: five
-                                // skipped the character after the note.
-                                i = abs + 4 + body_start + 2 + end + 1;
-                                continue;
-                            }
+                // The label is the run up to the first colon: it cannot hold a
+                // `]` or a colon of its own, and it may not open with
+                // whitespace (the view's `NAMED_INLINE` said the same).
+                if let Some(colon) = after.find(':') {
+                    let label = &after[..colon];
+                    let label_ok = !label.is_empty()
+                        && !label.starts_with(|c: char| c == ']' || c.is_whitespace())
+                        && !label.contains(']');
+                    if label_ok {
+                        let tail = &after[colon + 1..];
+                        let ws = tail.len() - tail.trim_start().len();
+                        let body_start = colon + 1 + ws;
+                        let body = &after[body_start..];
+                        if let Some(end) = find_fn_close(body) {
+                            let inner = body[..end].trim().to_string();
+                            let converted = self.raw_ksav(&inner);
+                            out.push_str(&format!("\u{0}#הערה[\u{0}{}\u{0}]\u{0}", converted));
+                            // `[fn:` is four characters, not five: five
+                            // skipped the character after the note.
+                            i = abs + 4 + body_start + end + 1;
+                            continue;
                         }
                     }
                 }
@@ -1976,6 +1983,11 @@ mod tests {
         let inline = convert("org", "ksav", "א[fn:x: note]ב");
         let body = inline["body"].as_str().unwrap();
         assert!(body.contains("#הערה[note]ב"), "{body}");
+        // The whitespace after the label's colon is optional, as it was in the
+        // view's `NAMED_INLINE` (`:\s*`).
+        let tight = convert("org", "ksav", "א[fn:y:tight]ב");
+        let body = tight["body"].as_str().unwrap();
+        assert!(body.contains("#הערה[tight]ב"), "{body}");
     }
 
     /// A value out of the Org file never becomes live markup on the way in.

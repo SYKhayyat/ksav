@@ -616,7 +616,7 @@ the reasoning, not the reference, and this file is long enough.
     break is Markdown's trailing spaces and Org's `\\`, and **plain text gets
     neither** — a rule, a page break and a fill are all just the paragraph break,
     because those three spellings are other formats' syntax and a text file is
-    meant to be only the words. The table is at the top of `app/src/markdown.ts`.
+    meant to be only the words. The table is in the engine's `format` dialect (`engine/src/docformat.rs`), where the conversion lives.
   - **Org mode, both directions** (Export ▸ Org mode, File ▸ Import from Org).
     Of the interchange formats this is the one whose structure is closest to a
     sefer's — a tree of headings with footnotes hanging off it — and it has no
@@ -627,7 +627,7 @@ the reasoning, not the reference, and this file is long enough.
     has no word for — property drawers, TODO keywords, tags, `#+` keywords
     nobody reads — is dropped and **named** in the sentence that follows the
     import, because an import that quietly loses the drawers is the kind of
-    thing somebody finds a month later. See `app/src/org.ts`.
+    thing somebody finds a month later. See the engine's `format` service (`engine/src/docformat.rs`).
 
 ## Runs in the browser (WASM)
 
@@ -1201,6 +1201,24 @@ registry**, `engine/src/services.rs`, and none of them keeps a list of its own:
 | `docfile` | `POST /docfile` | `{op: "read", text}` → `{wrapped, body, raw?, customCommands?, config?, assets?, preambleNames?, preambleLines?}`; `{op: "write", original, body}` → `{text}`. The engine's reader and writer for the `.ksav` container, so a client does not keep a copy of the format |
 | `notes` | `POST /notes` | `{doc, text?, rules?, edit?: {from, to, insert}, close?}` → `{length, notes[], reparsed?}`: the notes in a document the engine keeps open, edit by edit, read off Typst's syntax tree, with JavaScript UTF-16 offsets; without `rules` it reads by the app's own (#238) |
 | `words` | `POST /words` | `{text, from?, to?}` → `{words}`: the words the range prints, with the markup taken out — one space per comment, call, argument list and content-group bracket, whitespace collapsed, native heading markers gone; the range is UTF-16 and the whole text when absent (#373) |
+| `direction` | `POST /direction` | `{text}` → `{dir}`: `rtl` when the writer's own letters are mostly Hebrew, `ltr` otherwise, ignoring ksav's own command names (#442) |
+| `outline` | `POST /outline` | `{text}` → `{rows: [{level, title, from, section}]}`: the headings that open a line, in order (#442) |
+| `marks` | `POST /marks` | `{text}` → `{marks: [{cls, command, from, to, text}]}`: the collected mark classes and each mark's own words (#442) |
+| `numbering` | `POST /numbering` | `{text}` → `{sequence: [{name, from, to, written, wanted}]}`: how the siman and seif series count, with restarts and `#המשך_מספור` (#442) |
+| `deferred` | `POST /deferred` | `{text, op, pos?, name?}` → the deferred note's marker and body halves: `jump`, `anchor`, `body` or `scan` (#442) |
+| `tags` | `POST /tags` | `{text, pos, op}` → `{tag}`: the `[…]` tag at the opener or innermost around the caret (#442) |
+| `validity` | `POST /validity` | `{setup}` → `{valid, refusals[], spec_refusals[]}`: which page-setup values the engine refuses and what it uses instead (#442) |
+| `brackets` | `POST /brackets` | `{text, op, pos?, mode?}` → the groups around a caret, where move-out lands, or the unbalanced-delimiter analysis and its heal (#444) |
+| `headingedit` | `POST /headingedit` | `{text, pos, op}` → promote or demote the heading at the caret, or the level a new heading under it takes (#444) |
+| `narrowing` | `POST /narrowing` | `{text, op, scope?, caret?, id?}` → the span of the notes a scope takes, or the note pinned with an id (#442) |
+| `styles` | `POST /styles` | `{text, op, pos?, name?, taken?}` → the custom styles a document defines, the one a caret is in, or whether a name may be used for one (#442) |
+| `format` | `POST /format` | `{from, to, text}` → the document in another dialect — `ksav` out to `markdown`, `plaintext` or `org`, and `org` back in (#442) |
+| `listedit` | `POST /listedit` | `{text, op, pos?, …}` → what Enter, Tab and Backspace mean in a list: add, split, break, indent, outdent, move, set the kind, delete, make a list (#444) |
+| `tableedit` | `POST /tableedit` | `{text, op, pos?, …}` → the table around a caret, its grid, and every structural row and column edit (#444) |
+| `structure` | `POST /structure` | `{text, pos, op}` → which structure the caret is in and where it stands: `at` or `near` (#444) |
+| `commandedit` | `POST /commandedit` | `{text, op, from?, to?}` → the document commands a key may run over a range: fold, hide, contents, entity select/unwrap/remove (#444) |
+| `noteflow` | `POST /noteflow` | `{text, op, pos?, …}` → the note the caret is inside and where it goes, and what deleting one takes with it (#444) |
+| `insertedit` | `POST /insertedit` | `{text, op, …}` → what a command or snippet becomes at the caret: `plan`, `command-of`, `tiered-note`, `doc-lang` (#444) |
 | `commands` | `GET /commands` | the command registry (JSON) |
 | `templates` | `GET /templates` | the template registry (JSON, includes each body) |
 | `sefarim` | `GET /sefarim` | the sefer catalogue, for citation autocomplete |

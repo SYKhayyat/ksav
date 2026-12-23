@@ -496,20 +496,6 @@ export const CHECKS = [
       "A document with no row is a shape nobody wrote down; a row with no document is a " +
       "claim that stopped being true. The ceiling on every rule check is this folder.",
   },
-  // The importer held over the whole corpus: no note text outside a note, no
-  // note dropped, a title that stays a title, and a round trip through Org that
-  // says the same words and the same markup (#366). No engine, no browser.
-  {
-    id: "editor-roundtrip",
-    group: "editor",
-    tree: "editor",
-    name: "the importer keeps every note, and a round trip keeps the document",
-    cwd: "app",
-    command: ["node", "test/rules/roundtrip.mjs"],
-    why:
-      "#364 and #353 were found by a person reading an imported document, and the round " +
-      "trip found four more that nobody had looked at.",
-  },
   {
     id: "editor-wordimport",
     group: "editor",
@@ -546,50 +532,6 @@ export const CHECKS = [
     cwd: "app",
     command: ["node", "test/rules/uat.mjs"],
     why: "34 complaints from real use, none of them executable until now.",
-  },
-  // The same complaints, asked again of the code: a closed issue is a claim,
-  // and UAT 20's (#129) held only for the spelling its fence used (#388).
-  {
-    id: "editor-uatlive",
-    group: "editor",
-    tree: "editor",
-    name: "the UAT complaints a module can answer are gone, in the writer's spelling",
-    cwd: "app",
-    command: ["node", "test/rules/uatlive.mjs"],
-    why: "A fix fenced in one spelling left the writer's spelling broken.",
-  },
-  // The writer's words, asked of every export over the whole corpus: UAT 20
-  // was two lines; the rule is every document, in text, Markdown and Org.
-  {
-    id: "editor-exports",
-    group: "editor",
-    tree: "editor",
-    name: "every export carries the writer's words and notes, and none of ksav's markup",
-    cwd: "app",
-    command: ["node", "test/rules/exports.mjs"],
-    why: "An export was checked on two lines; a real document lost notes to Org (#391) and printed backslashes (#392).",
-  },
-  {
-    id: "editor-spellings",
-    group: "editor",
-    tree: "editor",
-    name: "every Org spelling of a note, an emphasis and a heading imports as its plain form does",
-    cwd: "app",
-    command: ["node", "test/rules/spellings.mjs"],
-    why:
-      "The corpus holds the spellings its writers happened to use; a file that uses another " +
-      "one put its note in the body text (#396), and no corpus check could see it.",
-  },
-  {
-    id: "editor-docdir",
-    group: "editor",
-    tree: "editor",
-    name: "an imported document opens in the direction of its prose, in every shape and both languages",
-    cwd: "app",
-    command: ["node", "test/rules/docdir.mjs"],
-    why:
-      "The direction guess counted ksav's own Hebrew markup, so an English list or table opened " +
-      "right to left (#404); the corpus's one English document had prose enough to hide it.",
   },
   {
     id: "browser-explore",
@@ -637,6 +579,75 @@ export const CHECKS = [
     command: ["cargo", "test", "--test", "latex"],
     releasable: true,
     why: "A writer whose output no TeX ever ran is a writer of plausible-looking text.",
+  },
+  // The checks below ask the engine's `format` and `direction` services (#442):
+  // the view's own Org reader and Markdown/plain-text writers are deleted, so a
+  // corpus document is converted by the release binary, the same answer the
+  // writer's import gets. They live beside the other latex checks because the
+  // engine binary is built by the cargo tests above.
+  //
+  // The importer held over the whole corpus: no note text outside a note, no
+  // note dropped, a title that stays a title, and a round trip through Org that
+  // says the same words and the same markup (#366). No browser.
+  {
+    id: "editor-roundtrip",
+    group: "latex",
+    tree: "editor",
+    needs: RELEASE_ENGINE,
+    name: "the importer keeps every note, and a round trip keeps the document",
+    cwd: "app",
+    command: ["node", "test/rules/roundtrip.mjs"],
+    why:
+      "#364 and #353 were found by a person reading an imported document, and the round " +
+      "trip found four more that nobody had looked at.",
+  },
+  // The same complaints, asked again of the code: a closed issue is a claim,
+  // and UAT 20's (#129) held only for the spelling its fence used (#388).
+  {
+    id: "editor-uatlive",
+    group: "latex",
+    tree: "editor",
+    needs: RELEASE_ENGINE,
+    name: "the UAT complaints a module can answer are gone, in the writer's spelling",
+    cwd: "app",
+    command: ["node", "test/rules/uatlive.mjs"],
+    why: "A fix fenced in one spelling left the writer's spelling broken.",
+  },
+  // The writer's words, asked of every export over the whole corpus: UAT 20
+  // was two lines; the rule is every document, in text, Markdown and Org.
+  {
+    id: "editor-exports",
+    group: "latex",
+    tree: "editor",
+    needs: RELEASE_ENGINE,
+    name: "every export carries the writer's words and notes, and none of ksav's markup",
+    cwd: "app",
+    command: ["node", "test/rules/exports.mjs"],
+    why: "An export was checked on two lines; a real document lost notes to Org (#391) and printed backslashes (#392).",
+  },
+  {
+    id: "editor-spellings",
+    group: "latex",
+    tree: "editor",
+    needs: RELEASE_ENGINE,
+    name: "every Org spelling of a note, an emphasis and a heading imports as its plain form does",
+    cwd: "app",
+    command: ["node", "test/rules/spellings.mjs"],
+    why:
+      "The corpus holds the spellings its writers happened to use; a file that uses another " +
+      "one put its note in the body text (#396), and no corpus check could see it.",
+  },
+  {
+    id: "editor-docdir",
+    group: "latex",
+    tree: "editor",
+    needs: RELEASE_ENGINE,
+    name: "an imported document opens in the direction of its prose, in every shape and both languages",
+    cwd: "app",
+    command: ["node", "test/rules/docdir.mjs"],
+    why:
+      "The direction guess counted ksav's own Hebrew markup, so an English list or table opened " +
+      "right to left (#404); the corpus's one English document had prose enough to hide it.",
   },
   // The same for ConTeXt (BACKENDS.md step 8): its own test file, its own
   // binary, and its own first run, which makes the format (about two minutes in

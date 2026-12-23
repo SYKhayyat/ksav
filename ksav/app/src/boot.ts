@@ -122,6 +122,18 @@ export async function boot() {
   // It is decided here and applied below, after the document exists. Deciding
   // and applying have to be the same expression or this happens again.
   const englishStarter = getLang() === "en" && !localStorage.getItem("ksav.onboarded");
+  // The unload guard goes in before anything is awaited, so a slow engine start
+  // cannot leave a window that would discard work on close. It used to sit
+  // just before `createBackend()`; it is earlier now only because the desktop
+  // engine is picked before the store opens (below), and the order it protects
+  // is the same one.
+  save.wireUnloadGuard();
+  // The desktop engine is in-process and answers at once, so a file-backed
+  // document that states no page setup can be read with its direction asked of
+  // the engine (`docs.inferredDir`, #442). The web builds keep the probe below,
+  // after the first paint: their documents live in the store and carry their
+  // own setup.
+  if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) runtime.setBackend(await createBackend());
   // Whether a durable store is available. When it is not — a private window, or
   // storage blocked — the fix is to lose *persistence* and nothing else. The old
   // fallback returned early here, and in doing so skipped the command/template
@@ -170,10 +182,9 @@ export async function boot() {
   reportSettingsWriteFailures((why: string) => showChromeNotice(tf("settingsNotKept", why)));
   render();
   wiring().wireKeys();
-  save.wireUnloadGuard();
   const status = document.getElementById("status")!;
   status.textContent = t("rendering");
-  runtime.setBackend(await createBackend());
+  if (!runtime.backend) runtime.setBackend(await createBackend());
   const badge = document.getElementById("engine-badge");
   if (badge) {
     const labels: Record<string, string> = {

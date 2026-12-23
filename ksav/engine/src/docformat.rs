@@ -1,0 +1,1833 @@
+//! What the document is in another format, in and out (#442).
+//!
+//! `app/src/interchange.ts`, `org.ts` and `markdown.ts` held the whole of this
+//! in TypeScript: what each construct *is* and the walk over the document, plus
+//! the two dialects that spell them. The engine answers it now: `ksav` out to
+//! Markdown, plain text or Org, and back in from Org. Offsets in the answer's
+//! `ImportResult` are the client's UTF-16, as everywhere else.
+//!
+//! What is deliberately not here yet: Word (`.docx`) is a zip of XML, and the
+//! reader for it is still the client's (`docx.ts`). The service says so rather
+//! than answering nothing.
+
+use std::collections::{HashMap, HashSet};
+
+use serde_json::{json, Value};
+
+use crate::docnodes::{nodes, split_args, Node, Role};
+use crate::noteindex::Rules;
+use crate::scan::{scan_pass, Facts};
+use crate::services::Reply;
+
+// ---------------------------------------------------------------- names
+
+/// The mark classes' meanings, as `interchange.ts::EMPHASIS` states them.
+fn emphasis_of(name: &str) -> Option<&'static str> {
+    let canon = crate::docnodes::canonical_name(name);
+    Some(match canon {
+        "הדגשה" | "דיבור_המתחיל" | "אות" => "bold",
+        "נטוי" | "פסוק" | "גמרא" => "italic",
+        "קו_חוצה" => "strike",
+        "קוד" => "code",
+        "סימון" => "mark",
+        _ => return None,
+    })
+}
+
+/// The pair constructs, whose two bodies mean different things (#200).
+fn pair_of(name: &str) -> Option<&'static str> {
+    match crate::docnodes::canonical_name(name) {
+        "הגדרה" => Some("definition"),
+        "פסוק" => Some("verse"),
+        _ => None,
+    }
+}
+
+/// The layout atoms, in the vocabulary the dialects write.
+fn atom_of(name: &str) -> Option<&'static str> {
+    Some(match crate::docnodes::canonical_name(name) {
+        "חסר" => "gap",
+        "קו_מפריד" => "rule",
+        "מרווח" => "vspace",
+        "רווח_אופקי" => "hspace",
+        "מעבר_עמוד" => "pagebreak",
+        "מעבר_שורה" => "linebreak",
+        "מעבר_טור" => "colbreak",
+        _ => return None,
+    })
+}
+
+/// A document's own title, which every dialect writes as a heading but Org has
+/// a spelling of its own for.
+fn title_level(name: &str) -> Option<u32> {
+    match crate::docnodes::canonical_name(name) {
+        "שער" => Some(1),
+        "תת_שער" => Some(2),
+        _ => None,
+    }
+}
+
+const DROPPED: &[&str] = &[
+    "הערות_בסוף",
+    "הערות_בסוף_צד",
+    "הערות_מדורגות",
+    "תוכן",
+    "סמן",
+    "הגדרות_הערות",
+    "הגדרות_מדורגות",
+    "הגדרות_מדפים",
+    "הגדרות_זרמים",
+    "הגדרות_כותרות",
+    "הגדרות_רשימות",
+    "הגדרות_טבלאות",
+    "הגדרות_הערות_צד",
+    "הגדרות_סקירה",
+    "מחיקה",
+    "הערת_עורך",
+];
+
+fn is_dropped(name: &str) -> bool {
+    let canon = crate::docnodes::canonical_name(name);
+    if DROPPED.contains(&canon) {
+        return true;
+    }
+    matches!(
+        name,
+        "endnotes"
+            | "endnotes_side"
+            | "banded_notes"
+            | "toc"
+            | "anchor"
+            | "footnote_config"
+            | "banded_config"
+            | "pagebands_config"
+            | "streams_config"
+            | "headings_config"
+            | "lists_config"
+            | "tables_config"
+            | "sidenotes_config"
+            | "review_config"
+            | "deleted"
+            | "comment_"
+    )
+}
+
+fn list_kind_of(name: &str) -> Option<&'static str> {
+    Some(match crate::docnodes::canonical_name(name) {
+        "רשימה" => "bullet",
+        "ממוספרת" | "ממוספרת_עברית" => "number",
+        _ => return None,
+    })
+}
+
+// ---------------------------------------------------------------- dialects
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Dialect {
+    Markdown,
+    Plain,
+    Org,
+}
+
+impl Dialect {
+    fn atom(self, kind: &str) -> &'static str {
+        match (self, kind) {
+            (Dialect::Markdown, "rule" | "pagebreak") => "\n\n---\n\n",
+            (Dialect::Markdown, "linebreak") => "\\\n",
+            (Dialect::Markdown, "colbreak" | "gap" | "vspace") => "\n\n",
+            (Dialect::Markdown, "hspace") => " ",
+            (Dialect::Org, "rule" | "pagebreak") => "\n\n-----\n\n",
+            (Dialect::Org, "linebreak") => "\\\\\n",
+            (Dialect::Org, "colbreak" | "gap" | "vspace") => "\n\n",
+            (Dialect::Org, "hspace") => " ",
+            (Dialect::Plain, "rule" | "pagebreak" | "colbreak" | "vspace") => "\n\n",
+            (Dialect::Plain, "linebreak") => "\n",
+            (Dialect::Plain, "gap") => "",
+            (Dialect::Plain, "hspace") => " ",
+            _ => "",
+        }
+    }
+
+    fn heading(self, level: u32, text: &str) -> String {
+        match self {
+            Dialect::Markdown => format!("\n\n{} {}\n\n", "#".repeat(level.clamp(1, 6) as usize), text),
+            Dialect::Org => format!("\n\n{} {}\n\n", "*".repeat(level.max(1) as usize), text),
+            Dialect::Plain => format!("\n\n{text}\n\n"),
+        }
+    }
+
+    fn title(self, level: u32, text: &str) -> String {
+        match self {
+            Dialect::Org => {
+                if level <= 1 {
+                    format!("\n\n#+TITLE: {text}\n\n")
+                } else {
+                    format!("\n\n#+SUBTITLE: {text}\n\n")
+                }
+            }
+            _ => self.heading(level, text),
+        }
+    }
+
+    fn emphasis(self, kind: &str, text: &str) -> String {
+        let wrap = match (self, kind) {
+            (Dialect::Markdown, "bold") => "**",
+            (Dialect::Markdown, "italic") => "*",
+            (Dialect::Markdown, "strike") => "~~",
+            (Dialect::Markdown, "code") => "`",
+            (Dialect::Markdown, "mark") => "==",
+            (Dialect::Org, "bold") => "*",
+            (Dialect::Org, "italic") => "/",
+            (Dialect::Org, "strike") => "+",
+            (Dialect::Org, "code") => "~",
+            (Dialect::Org, "mark") => "_",
+            _ => return text.to_string(),
+        };
+        format!("{wrap}{text}{wrap}")
+    }
+
+    fn list_item(self, index: usize, kind: &str, text: &str) -> String {
+        match (self, kind) {
+            (Dialect::Plain, _) => format!("• {text}\n"),
+            (_, "number") => format!("{index}. {text}\n"),
+            _ => format!("- {text}\n"),
+        }
+    }
+
+    fn note(self, text: &str, number: usize, at_line_start: bool) -> String {
+        match self {
+            Dialect::Markdown => format!("[^{number}]"),
+            Dialect::Plain => format!(" ({text})"),
+            Dialect::Org => {
+                if at_line_start {
+                    format!("[fn::{text}]")
+                } else {
+                    format!("[fn:{number}]")
+                }
+            }
+        }
+    }
+
+    fn notes(self, collected: &[String]) -> String {
+        match self {
+            Dialect::Markdown => {
+                let rows: Vec<String> = collected
+                    .iter()
+                    .enumerate()
+                    .map(|(k, n)| format!("[^{}]: {n}", k + 1))
+                    .collect();
+                format!("\n\n{}\n", rows.join("\n"))
+            }
+            Dialect::Org => {
+                let rows: Vec<String> = collected
+                    .iter()
+                    .enumerate()
+                    .map(|(k, n)| format!("[fn:{}] {}", k + 1, n))
+                    .collect();
+                format!("\n\n{}\n", rows.join("\n"))
+            }
+            Dialect::Plain => String::new(),
+        }
+    }
+
+    fn table(self, rows: &[Vec<String>], cols: usize, header: bool) -> String {
+        let line = |r: &[String]| {
+            let mut cells: Vec<String> = r.to_vec();
+            while cells.len() < cols {
+                cells.push(String::new());
+            }
+            cells.truncate(cols);
+            format!("| {} |", cells.join(" | "))
+        };
+        match self {
+            Dialect::Markdown => {
+                let Some(head) = rows.first() else { return String::new() };
+                let mut out = vec![line(head), format!("|{}", " --- |".repeat(cols))];
+                for r in &rows[1..] {
+                    out.push(line(r));
+                }
+                out.join("\n")
+            }
+            Dialect::Org => {
+                let mut out: Vec<String> = rows.iter().map(|r| line(r)).collect();
+                if header && out.len() > 1 {
+                    out.insert(1, format!("|{}---|", "---+".repeat(cols.saturating_sub(1))));
+                }
+                out.join("\n")
+            }
+            Dialect::Plain => rows
+                .iter()
+                .map(|r| r.join("\t"))
+                .collect::<Vec<_>>()
+                .join("\n"),
+        }
+    }
+
+    fn quote(self, text: &str) -> String {
+        match self {
+            Dialect::Markdown => {
+                let body: Vec<String> = text.split('\n').map(|l| format!("> {l}")).collect();
+                format!("\n\n{}\n\n", body.join("\n"))
+            }
+            Dialect::Org => format!("\n\n#+begin_quote\n{text}\n#+end_quote\n\n"),
+            Dialect::Plain => format!("\n\n{text}\n\n"),
+        }
+    }
+
+    fn pair(self, kind: &str, first: &str, second: &str) -> String {
+        match (self, kind) {
+            (Dialect::Markdown, "definition") => format!("\n\n**{first}** — {second}\n\n"),
+            (Dialect::Markdown, _) => {
+                let body: Vec<String> = second.split('\n').map(|l| format!("> {l}")).collect();
+                format!("\n\n{}\n>\n> — {first}\n\n", body.join("\n"))
+            }
+            (Dialect::Org, "definition") => format!("- {first} :: {second}\n"),
+            (Dialect::Org, _) => format!("\n\n#+begin_quote\n{second}\n#+end_quote\n\n{first}\n"),
+            (Dialect::Plain, "definition") => format!("\n{first} — {second}\n"),
+            (Dialect::Plain, _) => format!("\n{second}\n    — {first}\n"),
+        }
+    }
+
+    fn formula(self, math: &str, display: bool) -> String {
+        match self {
+            Dialect::Markdown => {
+                if display {
+                    format!("\n\n$${math}$$\n\n")
+                } else {
+                    format!("${math}$")
+                }
+            }
+            Dialect::Org => {
+                if display {
+                    format!("\\[{math}\\]")
+                } else {
+                    format!("${math}$")
+                }
+            }
+            Dialect::Plain => math.to_string(),
+        }
+    }
+
+    fn image(self, name: &str) -> String {
+        match self {
+            Dialect::Markdown => format!("![]({name})"),
+            Dialect::Org => format!("[[file:{name}]]"),
+            Dialect::Plain => name.to_string(),
+        }
+    }
+
+    fn xref(self) -> &'static str {
+        "(§)"
+    }
+}
+
+// ---------------------------------------------------------------- deferred
+
+fn unquote_arg(raw: &str) -> String {
+    let s = raw.trim();
+    if s.len() >= 2 && s.starts_with('"') && s.ends_with('"') {
+        return s[1..s.len() - 1].to_string();
+    }
+    if s.len() >= 2 && s.starts_with('[') && s.ends_with(']') {
+        return s[1..s.len() - 1].trim().to_string();
+    }
+    s.to_string()
+}
+
+fn arg_name_of(arg: &str) -> Option<&str> {
+    let colon = arg.find(':')?;
+    let key = arg[..colon].trim();
+    if key.chars().all(|c| c.is_alphanumeric() || c == '_') && !key.is_empty() {
+        Some(key)
+    } else {
+        None
+    }
+}
+
+/// A deferred note resolved into the inline one it stands for, so an export is
+/// the whole document rather than a marker with loose prose after it.
+fn resolve_deferred(text: &str) -> String {
+    let facts = scan_pass(text, false);
+    let ns = nodes(text, &facts);
+    let rules = Rules::app();
+    let mut bodies: HashMap<String, &str> = HashMap::new();
+    for n in &ns {
+        if !rules.defs.contains(&n.name) {
+            continue;
+        }
+        let Some((a2, b2)) = n.args else { continue };
+        let raw = text[a2..b2].trim();
+        let bare = raw.split(',').next().unwrap_or("").trim();
+        let name = unquote_arg(bare);
+        if let Some(&(bf, bt)) = n.bodies.first() {
+            bodies.entry(name).or_insert(&text[bf..bt]);
+        }
+    }
+    let refs: Vec<&Node> = ns
+        .iter()
+        .filter(|n| rules.refs.contains_key(&n.name))
+        .collect();
+    if refs.is_empty() && bodies.is_empty() {
+        return text.to_string();
+    }
+    let mut edits: Vec<(usize, usize, String)> = Vec::new();
+    for r in refs {
+        let (_, name, rest) = ref_parts(text, &facts, r);
+        let Some(body) = bodies.get(&name).copied() else { continue };
+        let expanded = expand(body, &bodies, &rules, 1);
+        let kind = r
+            .args
+            .and_then(|(a, b)| {
+                text[a..b].split(',').find_map(|part| {
+                    let name = arg_name_of(part)?;
+                    if name == "סוג" || name == "kind" {
+                        Some(unquote_arg(part[name.len() + 1..].trim()))
+                    } else {
+                        None
+                    }
+                })
+            })
+            .or_else(|| rules.refs.get(&r.name).cloned())
+            .unwrap_or_else(|| "הערה".to_string());
+        let call = if rest.is_empty() {
+            format!("#{kind}[{expanded}]")
+        } else {
+            format!("#{kind}({rest})[{expanded}]")
+        };
+        edits.push((r.from, r.to, call));
+    }
+    // The definitions go with their own line.
+    let defs: Vec<&Node> = ns
+        .iter()
+        .filter(|n| rules.defs.contains(&n.name) && !n.bodies.is_empty())
+        .collect();
+    let top: Vec<&Node> = defs
+        .iter()
+        .copied()
+        .filter(|d| !defs.iter().any(|o| !std::ptr::eq(*o, *d) && o.from <= d.from && o.to >= d.to))
+        .collect();
+    for d in &top {
+        let from = line_start_if_alone(text, d.from, d.to);
+        let to = line_end_if_alone(text, d.from, d.to);
+        edits.push((from, to, String::new()));
+    }
+    edits.sort_by_key(|e| std::cmp::Reverse(e.0));
+    let mut out = text.to_string();
+    for (from, to, insert) in edits {
+        out.replace_range(from..to, &insert);
+    }
+    if !top.is_empty() {
+        let trimmed = out.trim_end().len();
+        out.truncate(trimmed);
+        out.push('\n');
+    }
+    out
+}
+
+fn ref_parts(text: &str, facts: &Facts, n: &Node) -> (Vec<String>, String, String) {
+    let Some((a, b)) = n.args else {
+        // `#הערה_בשם[א]` — brackets carry the name.
+        let name = n
+            .bodies
+            .first()
+            .map_or_else(String::new, |&(f, t)| unquote_arg(&text[f..t]));
+        return (Vec::new(), name, String::new());
+    };
+    let mut name = String::new();
+    let mut rest: Vec<String> = Vec::new();
+    for (ga, gb) in split_args(text, facts, a, b) {
+        let arg = &text[ga..gb];
+        match arg_name_of(arg) {
+            Some("שם") | Some("name") => {
+                if let Some(colon) = arg.find(':') {
+                    name = unquote_arg(arg[colon + 1..].trim());
+                }
+            }
+            Some(_) => rest.push(arg.trim().to_string()),
+            None if name.is_empty() => name = unquote_arg(arg),
+            None => rest.push(arg.trim().to_string()),
+        }
+    }
+    (Vec::new(), name, rest.join(", "))
+}
+
+fn expand(body: &str, bodies: &HashMap<String, &str>, rules: &Rules, depth: usize) -> String {
+    if depth >= 8 {
+        return String::new();
+    }
+    let facts = scan_pass(body, false);
+    let ns = nodes(body, &facts);
+    let mut out = String::new();
+    let mut cursor = 0usize;
+    for r in ns.iter().filter(|n| rules.refs.contains_key(&n.name)) {
+        if r.from < cursor {
+            continue;
+        }
+        let (_, name, rest) = ref_parts(body, &facts, r);
+        let Some(b) = bodies.get(&name).copied() else { continue };
+        let kind = rules.refs.get(&r.name).cloned().unwrap_or_else(|| "הערה".to_string());
+        out.push_str(&body[cursor..r.from]);
+        let expanded = expand(b, bodies, rules, depth + 1);
+        if rest.is_empty() {
+            out.push_str(&format!("#{kind}[{expanded}]"));
+        } else {
+            out.push_str(&format!("#{kind}({rest})[{expanded}]"));
+        }
+        cursor = r.to;
+    }
+    out.push_str(&body[cursor..]);
+    out
+}
+
+fn line_start_if_alone(text: &str, from: usize, to: usize) -> usize {
+    let start = text[..from].rfind('\n').map_or(0, |i| i + 1);
+    if text[start..from].trim().is_empty() && text[to..].split('\n').next().unwrap_or("").trim().is_empty() {
+        start
+    } else {
+        from
+    }
+}
+
+fn line_end_if_alone(text: &str, from: usize, to: usize) -> usize {
+    let start = text[..from].rfind('\n').map_or(0, |i| i + 1);
+    if text[start..from].trim().is_empty() {
+        text[to..].find('\n').map_or(text.len(), |i| to + i + 1)
+    } else {
+        to
+    }
+}
+
+// ---------------------------------------------------------------- render
+
+struct Walk<'a> {
+    text: &'a str,
+    ns: &'a [Node],
+    by_start: HashMap<usize, usize>,
+    dialect: Dialect,
+    notes_in_doc: HashSet<String>,
+    collected: Vec<String>,
+}
+
+impl<'a> Walk<'a> {
+    fn collect(&mut self, prose: String) -> usize {
+        self.collected.push(prose);
+        self.collected.len()
+    }
+
+    fn table_of(&mut self, node: &Node) -> String {
+        let cols = node.cols.max(1);
+        let mut cells: Vec<(String, bool)> = Vec::new();
+        for &ci in &node.children {
+            let c = &self.ns[ci];
+            if let Role::Cell { header, .. } = c.role {
+                if let Some(&(bf, bt)) = c.bodies.first() {
+                    let text = self.walk(bf, bt, None, false).trim().replace('|', "\\|").replace('\n', " ");
+                    let mut cleaned = String::new();
+                    let mut blank = false;
+                    for ch in text.chars() {
+                        if ch == '\n' {
+                            if !blank {
+                                cleaned.push(' ');
+                                blank = true;
+                            }
+                        } else {
+                            cleaned.push(ch);
+                            blank = false;
+                        }
+                    }
+                    cells.push((cleaned, header));
+                }
+            }
+        }
+        if cells.is_empty() {
+            let bodies = node.bodies.clone();
+            for (bf, bt) in bodies {
+                let text = self.walk(bf, bt, None, false).trim().replace('|', "\\|");
+                if !text.is_empty() {
+                    cells.push((text, false));
+                }
+            }
+        }
+        if cells.is_empty() {
+            return String::new();
+        }
+        let header = cells.iter().any(|(_, h)| *h);
+        let mut rows: Vec<Vec<String>> = Vec::new();
+        let mut i = 0;
+        while i < cells.len() {
+            let row: Vec<String> = cells[i..(i + cols).min(cells.len())]
+                .iter()
+                .map(|(t, _)| t.clone())
+                .collect();
+            rows.push(row);
+            i += cols;
+        }
+        self.dialect.table(&rows, cols, header)
+    }
+
+    fn walk(&mut self, from: usize, to: usize, list_kind: Option<&str>, between: bool) -> String {
+        let mut out = String::new();
+        let mut i = from;
+        let mut item_index = 0usize;
+        while i < to {
+            let rest = &self.text[i..to];
+            if rest.starts_with("//") && !self.text[..i].ends_with(':') {
+                let nl = self.text[i..].find('\n').map_or(to, |k| i + k);
+                i = if nl > to { to } else { nl };
+                continue;
+            }
+            if rest.starts_with("/*") {
+                let end = self.text[i..].find("*/").map_or(to, |k| i + k + 2);
+                i = if end > to { to } else { end };
+                continue;
+            }
+            let ni = self
+                .by_start
+                .get(&i)
+                .copied()
+                .filter(|&ni| self.ns[ni].to <= to);
+            let Some(ni) = ni else {
+                let ch = self.text[i..].chars().next().unwrap();
+                let len = ch.len_utf8();
+                if list_kind.is_none() && !between {
+                    if ch == '\\' {
+                        // A backslash at the end of a line is Typst's own line break.
+                        let mut nl = i + 1;
+                        let bytes = self.text.as_bytes();
+                        while nl < to && (bytes[nl] == b' ' || bytes[nl] == b'\t') {
+                            nl += 1;
+                        }
+                        if nl < to && bytes[nl] == b'\n' {
+                            out.push_str(self.dialect.atom("linebreak"));
+                            i = nl + 1;
+                            continue;
+                        }
+                        // An escape of markup is the character alone; a parenthesis
+                        // escape is the Org reader's own (#378).
+                        if i + 1 < to {
+                            let next = self.text[i + 1..].chars().next().unwrap();
+                            if crate::escape::MARKUP.contains(&next) || next == '(' {
+                                out.push(next);
+                                i += 1 + next.len_utf8();
+                                continue;
+                            }
+                        }
+                    }
+                    out.push(ch);
+                }
+                i += len;
+                continue;
+            };
+            let node = self.ns[ni].clone();
+            let mut end = node.to;
+            let has_body = !node.bodies.is_empty();
+            let canon = crate::docnodes::canonical_name(&node.name);
+            if is_dropped(&node.name) {
+                // drop the whole call
+            } else if atom_of(&node.name).is_some() && !has_body {
+                let kind = atom_of(&node.name).unwrap();
+                out.push_str(self.dialect.atom(kind));
+                if kind == "linebreak" && end < to && self.text.as_bytes().get(end) == Some(&b'\n') {
+                    end += 1;
+                }
+            } else if canon == "הפניה" {
+                out.push_str(self.dialect.xref());
+            } else if matches!(canon, "נוסחה" | "נוסחה_בשורה") {
+                let args = node.args.map_or("", |(a, b)| &self.text[a..b]);
+                let math = first_string_arg(args).unwrap_or_default();
+                out.push_str(&self.dialect.formula(&math, canon == "נוסחה"));
+            } else if canon == "תמונה" {
+                let args = node.args.map_or("", |(a, b)| &self.text[a..b]);
+                let name = first_string_arg(args).unwrap_or_default();
+                out.push_str(&self.dialect.image(&name));
+            } else if matches!(node.role, Role::Heading { .. }) || title_level(&node.name).is_some() {
+                let (level, text) = if let Role::Heading { level, .. } = node.role {
+                    (level, self.inner(&node, false).trim().to_string())
+                } else {
+                    (title_level(&node.name).unwrap(), self.inner(&node, false).trim().to_string())
+                };
+                if title_level(&node.name).is_some() && self.dialect == Dialect::Org {
+                    out.push_str(&self.dialect.title(level, &text));
+                } else {
+                    out.push_str(&self.dialect.heading(level, &text));
+                }
+            } else if node.role == Role::Table {
+                let t = self.table_of(&node);
+                out.push_str("\n\n");
+                out.push_str(&t);
+                out.push_str("\n\n");
+            } else if let Some(kind) = list_kind_of(&node.name) {
+                let groups: Vec<(usize, usize)> = if has_body {
+                    node.bodies.clone()
+                } else {
+                    node.args.into_iter().collect()
+                };
+                let mut items: Vec<String> = Vec::new();
+                for (ga, gb) in groups {
+                    let kids: Vec<Node> = node
+                        .children
+                        .iter()
+                        .map(|&ci| self.ns[ci].clone())
+                        .filter(|c| c.role == Role::Item && c.from >= ga && c.to <= gb)
+                        .collect();
+                    if !kids.is_empty() {
+                        for k in kids {
+                            let text = k
+                                .bodies
+                                .first()
+                                .map_or_else(String::new, |&(bf, bt)| self.walk(bf, bt, None, false).trim().to_string());
+                            items.push(text);
+                        }
+                    } else {
+                        let text = self.walk(ga, gb, None, false).trim().to_string();
+                        if !text.is_empty() {
+                            items.push(text);
+                        }
+                    }
+                }
+                let mut block = String::from("\n");
+                for (n, text) in items.iter().enumerate() {
+                    block.push_str(&self.dialect.list_item(n + 1, kind, text));
+                }
+                block.push('\n');
+                out.push_str(&block);
+            } else if node.role == Role::Item && list_kind.is_some() {
+                item_index += 1;
+                let text = self.inner(&node, false).trim().to_string();
+                if let Some(kind) = list_kind {
+                    out.push_str(&self.dialect.list_item(item_index, kind, &text));
+                }
+            } else if self.notes_in_doc.contains(&node.name) && canon != "פריט" {
+                let text = self.inner(&node, false).trim().to_string();
+                let at_line_start = out.is_empty() || out.ends_with('\n');
+                if self.dialect == Dialect::Plain {
+                    out.push_str(&self.dialect.note(&text, 0, at_line_start));
+                } else {
+                    let number = self.collect_before(text.clone());
+                    let _ = text;
+                    let prose = self.collected[number - 1].clone();
+                    out.push_str(&self.dialect.note(&prose, number, at_line_start));
+                }
+            } else if pair_of(&node.name).is_some() && node.bodies.len() >= 2 {
+                let kind = pair_of(&node.name).unwrap();
+                let halves: Vec<String> = node
+                    .bodies
+                    .iter()
+                    .map(|&(a, b)| self.walk(a, b, None, false).trim().to_string())
+                    .collect();
+                let second = halves[1..].join(" ");
+                out.push_str(&self.dialect.pair(kind, &halves[0], &second));
+            } else if let Some(kind) = emphasis_of(&node.name) {
+                let text = self.inner(&node, false);
+                if text.trim().is_empty() {
+                    out.push_str(&text);
+                } else {
+                    out.push_str(&self.dialect.emphasis(kind, &text));
+                }
+            } else if canon == "ציטוט" {
+                let text = self.inner(&node, false).trim().to_string();
+                out.push_str(&self.dialect.quote(&text));
+            } else {
+                let container = node.children.iter().any(|&ci| {
+                    matches!(crate::docnodes::canonical_name(&self.ns[ci].name), "הגדרה")
+                        && canon == "רשימת_הגדרות"
+                });
+                out.push_str(&self.inner(&node, container));
+            }
+            i = end;
+            let _ = &mut end;
+        }
+        out
+    }
+
+    fn collect_before(&mut self, text: String) -> usize {
+        self.collect(text)
+    }
+
+    fn inner(&mut self, node: &Node, between: bool) -> String {
+        if !node.bodies.is_empty() {
+            let bodies = node.bodies.clone();
+            let mut parts: Vec<String> = Vec::new();
+            for (a, b) in bodies {
+                let t = self.walk(a, b, None, between).trim().to_string();
+                if !t.is_empty() {
+                    parts.push(t);
+                }
+            }
+            parts.join(" ")
+        } else if let Some((a, b)) = node.args {
+            self.walk(a, b, None, between)
+        } else {
+            String::new()
+        }
+    }
+}
+
+fn first_string_arg(args: &str) -> Option<String> {
+    let start = args.find('"')? + 1;
+    let mut out = String::new();
+    let mut chars = args[start..].chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            if let Some(next) = chars.next() {
+                out.push(next);
+            }
+        } else if c == '"' {
+            return Some(out);
+        } else {
+            out.push(c);
+        }
+    }
+    None
+}
+
+fn tidy(text: &str) -> String {
+    let mut lines: Vec<String> = text
+        .split('\n')
+        .map(|l| l.trim_end_matches([' ', '\t']).to_string())
+        .collect();
+    let mut collapsed: Vec<String> = Vec::new();
+    for l in lines.drain(..) {
+        if l.is_empty() && collapsed.last().is_some_and(String::is_empty) && collapsed.len() >= 2 {
+            continue;
+        }
+        collapsed.push(l);
+    }
+    // Collapse runs of two or more blank lines (`\n{3,}`) to one.
+    let mut out: Vec<String> = Vec::new();
+    let mut blanks = 0usize;
+    for l in collapsed {
+        if l.is_empty() {
+            blanks += 1;
+            if blanks > 2 {
+                continue;
+            }
+        } else {
+            blanks = 0;
+        }
+        out.push(l);
+    }
+    format!("{}\n", out.join("\n").trim())
+}
+
+fn render(source: &str, dialect: Dialect) -> String {
+    let src = resolve_deferred(source);
+    let facts = scan_pass(&src, false);
+    let ns = nodes(&src, &facts);
+    let by_start: HashMap<usize, usize> = ns.iter().enumerate().map(|(i, n)| (n.from, i)).collect();
+    let rules = Rules::app();
+    let mut walk = Walk {
+        text: &src,
+        ns: &ns,
+        by_start,
+        dialect,
+        notes_in_doc: rules.body,
+        collected: Vec::new(),
+    };
+    let mut text = walk.walk(0, src.len(), None, false);
+    if !walk.collected.is_empty() {
+        text.push_str(&dialect.notes(&walk.collected));
+    }
+    let tidy = tidy(&text);
+    if dialect == Dialect::Org {
+        // A forced break at the end of a source line must not become a blank line.
+        tidy.replace("\\\\\n\n", "\\\\\n")
+    } else {
+        tidy
+    }
+}
+
+// ---------------------------------------------------------------- Org in
+
+fn content(s: &str) -> String {
+    crate::escape::content(s)
+}
+
+fn escape_marked(raw: &str) -> String {
+    let parts: Vec<&str> = raw.split('\u{0}').collect();
+    let mut out = String::new();
+    for (i, part) in parts.iter().enumerate() {
+        let mut piece = if i % 2 == 1 {
+            (*part).to_string()
+        } else {
+            content(part)
+        };
+        if i % 2 == 0 && i > 1 && piece.starts_with('(') {
+            piece = format!("\\{piece}");
+        }
+        out.push_str(&piece);
+    }
+    out
+}
+
+fn marked(s: &str) -> String {
+    format!("\u{0}{s}\u{0}")
+}
+
+fn is_hebrew_letter(c: char) -> bool {
+    ('\u{05d0}'..='\u{05ea}').contains(&c)
+}
+
+/// Org's paired inline markup, with the border rules `org.ts` writes down: the
+/// delimiters hug their content, and stand on a border (start/whitespace/open
+/// bracket before, end/whitespace/punctuation after; `/` also takes a Hebrew
+/// letter before it, because a prefix letter glued to an italic word is ordinary
+/// in a sefer).
+fn inline_emphasis(line: &str, delim: char, hebrew_border: bool, command: &str) -> String {
+    let chars: Vec<char> = line.chars().collect();
+    let n = chars.len();
+    let mut out = String::new();
+    let mut i = 0usize;
+    let border_before = |idx: usize| -> bool {
+        if idx == 0 {
+            return true;
+        }
+        let c = chars[idx - 1];
+        c.is_whitespace()
+            || matches!(c, '-' | '(' | '{' | '\'' | '"')
+            || (hebrew_border && is_hebrew_letter(c))
+    };
+    let border_after = |idx: usize| -> bool {
+        if idx >= n {
+            return true;
+        }
+        let c = chars[idx];
+        c.is_whitespace()
+            || matches!(c, '-' | '.' | ',' | ';' | ':' | '!' | '?' | '\'' | '"' | ')' | ']' | '}')
+            || (hebrew_border && is_hebrew_letter(c))
+    };
+    while i < n {
+        if chars[i] == delim && border_before(i) {
+            // content starts at i+1, must not be whitespace or the delimiter
+            if i + 1 < n && chars[i + 1] != delim && !chars[i + 1].is_whitespace() {
+                let mut j = i + 2;
+                let mut close: Option<usize> = None;
+                while j < n {
+                    if chars[j] == delim && !chars[j - 1].is_whitespace() && border_after(j + 1) {
+                        close = Some(j);
+                        break;
+                    }
+                    j += 1;
+                }
+                if let Some(close) = close {
+                    let inner: String = chars[i + 1..close].iter().collect();
+                    out.push_str(&marked(&format!("#{command}[")));
+                    out.push_str(&inner);
+                    out.push_str(&marked("]"));
+                    i = close + 1;
+                    continue;
+                }
+            }
+        }
+        out.push(chars[i]);
+        i += 1;
+    }
+    out
+}
+
+struct OrgCtx {
+    footnotes: HashMap<String, Vec<String>>,
+    dropped: Vec<String>,
+    cited: HashSet<String>,
+    resolving: Vec<String>,
+}
+
+impl OrgCtx {
+    fn drop_(&mut self, what: &str) {
+        if !self.dropped.iter().any(|d| d == what) {
+            self.dropped.push(what.to_string());
+        }
+    }
+
+    fn referenced(&mut self, label: &str) -> String {
+        if self.resolving.iter().any(|l| l == label) {
+            self.drop_("footnote references that cite each other");
+            return String::new();
+        }
+        let lines = self.footnotes.get(label).cloned();
+        let Some(lines) = lines else {
+            self.drop_("footnote references with no definition");
+            return String::new();
+        };
+        self.cited.insert(label.to_string());
+        self.resolving.push(label.to_string());
+        let body = self.definition_body(&lines);
+        self.resolving.pop();
+        format!("\u{0}#הערה[\u{0}{}\u{0}]\u{0}", body)
+    }
+
+    fn definition_body(&mut self, lines: &[String]) -> String {
+        let mut blocks: Vec<String> = Vec::new();
+        let mut para: Vec<String> = Vec::new();
+        let mut items: Vec<String> = Vec::new();
+        let mut ordered = false;
+        let flush_para = |para: &mut Vec<String>, blocks: &mut Vec<String>, ctx: &mut Self| {
+            if para.is_empty() {
+                return;
+            }
+            blocks.push(ctx.paragraph_to_ksav(para));
+            para.clear();
+        };
+        let flush_list = |items: &mut Vec<String>, blocks: &mut Vec<String>, ordered: &mut bool| {
+            if items.is_empty() {
+                return;
+            }
+            let command = if *ordered { "ממוספרת" } else { "רשימה" };
+            let mut s = marked(&format!("#{command}(\n"));
+            let rows: Vec<String> = items
+                .iter()
+                .map(|i| format!("  {}פריט[{}{},", "", i, marked("]")))
+                .collect();
+            for (k, row) in rows.iter().enumerate() {
+                if k > 0 {
+                    s.push('\n');
+                }
+                s.push_str(row);
+            }
+            s.push('\n');
+            s.push_str(&marked(")"));
+            blocks.push(s);
+            items.clear();
+            *ordered = false;
+        };
+        for raw in lines {
+            let line = raw.trim_end();
+            if line.trim().is_empty() {
+                flush_para(&mut para, &mut blocks, self);
+                flush_list(&mut items, &mut blocks, &mut ordered);
+                continue;
+            }
+            if let Some((indent, ord, text)) = list_item_of(line) {
+                let _ = indent;
+                flush_para(&mut para, &mut blocks, self);
+                ordered = ord;
+                let converted = self.raw_ksav(&text);
+                items.push(converted);
+                continue;
+            }
+            flush_list(&mut items, &mut blocks, &mut ordered);
+            para.push(line.to_string());
+        }
+        flush_para(&mut para, &mut blocks, self);
+        flush_list(&mut items, &mut blocks, &mut ordered);
+        blocks.join("\n\n")
+    }
+
+    fn paragraph_to_ksav(&mut self, lines: &[String]) -> String {
+        let mut out = String::new();
+        let mut after_break = false;
+        for raw in lines {
+            let line = raw.trim_end();
+            let forced = line.ends_with("\\\\");
+            let text = if forced { &line[..line.len() - 2] } else { line };
+            let piece = format!("{}{}", self.raw_ksav(text), if forced { "#מעבר_שורה" } else { "" });
+            if out.is_empty() {
+                out = piece;
+            } else if after_break {
+                out.push('\n');
+                out.push_str(&piece);
+            } else {
+                out.push(' ');
+                out.push_str(&piece);
+            }
+            after_break = forced;
+        }
+        out
+    }
+
+    fn raw_ksav(&mut self, line: &str) -> String {
+        let mut out = self.resolve_footnotes(line);
+        out = self.links(&out);
+        out = self.math(&out);
+        // Inline emphasis, in the order `org.ts` fixes: verbatim and code first.
+        out = inline_emphasis(&out, '=', false, "קוד");
+        out = inline_emphasis(&out, '~', false, "קוד");
+        out = inline_emphasis(&out, '*', false, "הדגשה");
+        out = inline_emphasis(&out, '/', true, "נטוי");
+        out = inline_emphasis(&out, '+', false, "קו_חוצה");
+        out = inline_emphasis(&out, '_', false, "קו_תחתון");
+        out
+    }
+
+    fn resolve_footnotes(&mut self, line: &str) -> String {
+        let mut out = String::new();
+        let mut i = 0usize;
+        while let Some(at) = line[i..].find("[fn:") {
+            let abs = i + at;
+            out.push_str(&line[i..abs]);
+            let rest = &line[abs..];
+            // `[fn::…]` — an inline note.
+            if let Some(body) = rest.strip_prefix("[fn::") {
+                if let Some(end) = find_fn_close(body) {
+                    let inner = body[..end].trim().to_string();
+                    let converted = self.raw_ksav(&inner);
+                    out.push_str(&format!("\u{0}#הערה[\u{0}{}\u{0}]\u{0}", converted));
+                    i = abs + 5 + end + 1;
+                    continue;
+                }
+            }
+            // `[fn:label: …]` — a named inline note.
+            if let Some(after) = rest.strip_prefix("[fn:") {
+                if let Some(colon) = after.find("]:") {
+                    let _label = &after[..colon];
+                    if let Some(body_start) = after.find(": ") {
+                        if body_start < colon + 1 {
+                            let body = &after[body_start + 2..];
+                            if let Some(end) = find_fn_close(body) {
+                                let inner = body[..end].trim().to_string();
+                                let converted = self.raw_ksav(&inner);
+                                out.push_str(&format!("\u{0}#הערה[\u{0}{}\u{0}]\u{0}", converted));
+                                i = abs + 5 + body_start + 2 + end + 1;
+                                continue;
+                            }
+                        }
+                    }
+                }
+                // `[fn:label]` — a citation of a definition.
+                if let Some(close) = after.find(']') {
+                    let label = after[..close].trim().to_string();
+                    if !label.contains(':') {
+                        out.push_str(&self.referenced(&label));
+                        i = abs + 5 + close + 1;
+                        continue;
+                    }
+                }
+            }
+            out.push_str("[fn:");
+            i = abs + 4;
+        }
+        out.push_str(&line[i..]);
+        out
+    }
+
+    fn links(&mut self, line: &str) -> String {
+        let mut out = String::new();
+        let mut i = 0usize;
+        while let Some(at) = line[i..].find("[[") {
+            let abs = i + at;
+            out.push_str(&line[i..abs]);
+            let rest = &line[abs + 2..];
+            let Some(close) = rest.find(']') else {
+                out.push_str("[[");
+                i = abs + 2;
+                continue;
+            };
+            let target = &rest[..close];
+            let mut consumed = close + 1;
+            let label = if rest[close + 1..].starts_with('[') {
+                let l = &rest[close + 2..];
+                if let Some(lc) = l.find(']') {
+                    consumed = close + 2 + lc + 1;
+                    Some(l[..lc].to_string())
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            let lower = target.to_lowercase();
+            let image = lower.starts_with("file:")
+                && [".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp"]
+                    .iter()
+                    .any(|e| lower.ends_with(e));
+            if image {
+                let name = &target["file:".len()..];
+                out.push_str(&marked(&format!("#תמונה(\"{name}\")")));
+            } else {
+                self.drop_("links");
+                out.push_str(&label.unwrap_or_else(|| target.to_string()));
+            }
+            i = abs + 2 + consumed;
+        }
+        out.push_str(&line[i..]);
+        out
+    }
+
+    fn math(&mut self, line: &str) -> String {
+        let mut out = String::new();
+        let chars: Vec<char> = line.chars().collect();
+        let n = chars.len();
+        let mut i = 0usize;
+        let escape_math = |s: &str| s.replace('\\', "\\\\").replace('"', "\\\"");
+        while i < n {
+            if chars[i] == '\\' && i + 1 < n && chars[i + 1] == '[' {
+                if let Some(end) = (i + 2..n.saturating_sub(1)).find(|&j| chars[j] == '\\' && chars[j + 1] == ']') {
+                    let math: String = chars[i + 2..end].iter().collect();
+                    out.push_str(&marked(&format!("#נוסחה(\"{}\")", escape_math(math.trim()))));
+                    i = end + 2;
+                    continue;
+                }
+            }
+            if chars[i] == '$' {
+                if i + 1 < n && chars[i + 1] == '$' {
+                    if let Some(end) = (i + 2..n.saturating_sub(1)).find(|&j| chars[j] == '$' && chars[j + 1] == '$') {
+                        let math: String = chars[i + 2..end].iter().collect();
+                        out.push_str(&marked(&format!("#נוסחה(\"{}\")", escape_math(math.trim()))));
+                        i = end + 2;
+                        continue;
+                    }
+                } else if let Some(end) = (i + 1..n).find(|&j| chars[j] == '$' && chars[j - 1] != ' ' && !chars[j - 1].is_whitespace()) {
+                    let math: String = chars[i + 1..end].iter().collect();
+                    if !math.contains('\n') && !math.is_empty() {
+                        out.push_str(&marked(&format!("#נוסחה_בשורה(\"{}\")", escape_math(math.trim()))));
+                        i = end + 1;
+                        continue;
+                    }
+                }
+            }
+            out.push(chars[i]);
+            i += 1;
+        }
+        out
+    }
+}
+
+fn find_fn_close(s: &str) -> Option<usize> {
+    let chars: Vec<char> = s.chars().collect();
+    let mut depth = 0i32;
+    for (i, &c) in chars.iter().enumerate() {
+        match c {
+            '[' => depth += 1,
+            ']' => {
+                if depth == 0 {
+                    return Some(s.char_indices().nth(i).map_or(s.len(), |(b, _)| b));
+                }
+                depth -= 1;
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn list_item_of(line: &str) -> Option<(usize, bool, String)> {
+    let indent = line.len() - line.trim_start().len();
+    let t = line.trim_start();
+    for bullet in ['-', '+', '*'] {
+        if let Some(rest) = t.strip_prefix(bullet) {
+            if rest.starts_with(char::is_whitespace) {
+                if bullet == '*' && indent == 0 {
+                    return None;
+                }
+                return Some((indent, false, rest.trim_start().to_string()));
+            }
+        }
+    }
+    let digits: String = t.chars().take_while(char::is_ascii_digit).collect();
+    if !digits.is_empty() {
+        let after = &t[digits.len()..];
+        if let Some(rest) = after.strip_prefix('.').or_else(|| after.strip_prefix(')')) {
+            if rest.starts_with(char::is_whitespace) {
+                return Some((indent, true, rest.trim_start().to_string()));
+            }
+        }
+    }
+    None
+}
+
+fn mostly_hebrew_ink(text: &str) -> bool {
+    // Count the writer's letters, not ksav's own command names (#404).
+    let mut ink = String::new();
+    let chars: Vec<char> = text.chars().collect();
+    let mut i = 0usize;
+    while i < chars.len() {
+        if chars[i] == '#' && i + 1 < chars.len() && chars[i + 1].is_alphabetic() {
+            i += 2;
+            while i < chars.len() && (chars[i].is_alphanumeric() || chars[i] == '_') {
+                i += 1;
+            }
+            ink.push(' ');
+            continue;
+        }
+        ink.push(chars[i]);
+        i += 1;
+    }
+    let mut hebrew = 0usize;
+    let mut latin = 0usize;
+    for c in ink.chars() {
+        let code = c as u32;
+        if (0x0590..=0x05ff).contains(&code) {
+            hebrew += 1;
+        } else if c.is_ascii_alphabetic() {
+            latin += 1;
+        }
+    }
+    hebrew >= latin
+}
+
+fn from_org(text: &str) -> Value {
+    let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
+    let lines: Vec<String> = normalized.split('\n').map(str::to_string).collect();
+    let mut footnotes: HashMap<String, Vec<String>> = HashMap::new();
+    let mut definition_end: HashMap<usize, usize> = HashMap::new();
+    let mut ctx = OrgCtx {
+        footnotes: HashMap::new(),
+        dropped: Vec::new(),
+        cited: HashSet::new(),
+        resolving: Vec::new(),
+    };
+    // First pass: footnote definitions.
+    let def_line = |l: &str| -> Option<(String, String)> {
+        let rest = l.strip_prefix("[fn:")?;
+        let close = rest.find(']')?;
+        let label = &rest[..close];
+        if label.contains(':') {
+            return None;
+        }
+        Some((label.to_string(), rest[close + 1..].trim_start().to_string()))
+    };
+    let is_heading = |l: &str| -> bool {
+        let stars = l.chars().take_while(|&c| c == '*').count();
+        stars > 0 && l[stars..].starts_with(char::is_whitespace)
+    };
+    let mut i = 0usize;
+    while i < lines.len() {
+        if let Some((label, first)) = def_line(&lines[i]) {
+            let mut body = vec![first];
+            let mut blanks = 0usize;
+            let mut j = i + 1;
+            while j < lines.len() {
+                let l = &lines[j];
+                if def_line(l).is_some() || is_heading(l) {
+                    break;
+                }
+                if l.trim().is_empty() {
+                    if non_blank_cites(&lines, j, &label) {
+                        break;
+                    }
+                    blanks += 1;
+                    if blanks == 2 {
+                        break;
+                    }
+                    body.push(String::new());
+                    j += 1;
+                    continue;
+                }
+                blanks = 0;
+                body.push(l.clone());
+                j += 1;
+            }
+            footnotes.insert(label, body);
+            definition_end.insert(i, j);
+            i = j;
+            continue;
+        }
+        i += 1;
+    }
+    ctx.footnotes = footnotes;
+
+    let mut out: Vec<String> = Vec::new();
+    let mut list: (Vec<String>, bool, usize) = (Vec::new(), false, 0);
+    let flush_list = |list: &mut (Vec<String>, bool, usize), out: &mut Vec<String>| {
+        if list.0.is_empty() {
+            return;
+        }
+        let command = if list.1 { "ממוספרת" } else { "רשימה" };
+        let body: Vec<String> = list.0.iter().map(|it| format!("  פריט[{it}],")).collect();
+        out.push(format!("#{command}(\n{}\n)", body.join("\n")));
+        *list = (Vec::new(), false, 0);
+    };
+    let mut table: (Vec<Vec<String>>, bool) = (Vec::new(), false);
+    let flush_table = |table: &mut (Vec<Vec<String>>, bool), out: &mut Vec<String>| {
+        if table.0.is_empty() {
+            return;
+        }
+        let cols = table.0.iter().map(Vec::len).max().unwrap_or(0);
+        let mut cells: Vec<String> = Vec::new();
+        for row in &table.0 {
+            for c in 0..cols {
+                cells.push(format!("תא[{}]", row.get(c).cloned().unwrap_or_default()));
+            }
+        }
+        let mut grid: Vec<String> = Vec::new();
+        let mut k = 0;
+        while k < cells.len() {
+            let end = (k + cols).min(cells.len());
+            grid.push(format!("  {},", cells[k..end].join(", ")));
+            k = end;
+        }
+        out.push(format!("#טבלה(עמודות: {cols},\n{}\n)", grid.join("\n")));
+        *table = (Vec::new(), false);
+    };
+    let mut para: Vec<String> = Vec::new();
+    let flush_para = |para: &mut Vec<String>, out: &mut Vec<String>, ctx: &mut OrgCtx| {
+        if para.is_empty() {
+            return;
+        }
+        let text = ctx.paragraph_to_ksav(para);
+        out.push(escape_marked(&text));
+        para.clear();
+    };
+    let mut i = 0usize;
+    while i < lines.len() {
+        let line = lines[i].trim_end().to_string();
+        // `#+begin_x` … `#+end_x`
+        if let Some(begin) = begin_block(&line) {
+            flush_para(&mut para, &mut out, &mut ctx);
+            flush_list(&mut list, &mut out);
+            flush_table(&mut table, &mut out);
+            let mut body: Vec<String> = Vec::new();
+            let end_pat = format!("#+end_{begin}");
+            let mut j = i + 1;
+            while j < lines.len() && !lines[j].to_lowercase().trim_start().starts_with(&end_pat) {
+                body.push(lines[j].clone());
+                j += 1;
+            }
+            let converted: Vec<String> = body
+                .iter()
+                .map(|l| {
+                    let raw = ctx.raw_ksav(l);
+                    escape_marked(&raw)
+                })
+                .collect();
+            let block = match begin.as_str() {
+                "quote" => format!("#ציטוט[\n{}\n]", converted.join("\n")),
+                "center" => format!("#מרכז[{}]", converted.join("#מעבר_שורה\n")),
+                "verse" => converted.join("#מעבר_שורה\n"),
+                "src" | "example" => format!(
+                    "#קוד[{}]",
+                    body.iter().map(|l| content(l)).collect::<Vec<_>>().join("#מעבר_שורה\n")
+                ),
+                other => {
+                    ctx.drop_(&format!("#+begin_{other} blocks"));
+                    converted.join("\n")
+                }
+            };
+            out.push(block);
+            i = j + 1;
+            continue;
+        }
+        if line.to_lowercase().trim().starts_with(":properties:") {
+            flush_para(&mut para, &mut out, &mut ctx);
+            flush_list(&mut list, &mut out);
+            flush_table(&mut table, &mut out);
+            ctx.drop_("property drawers");
+            while i < lines.len() && !lines[i].to_lowercase().trim().starts_with(":end:") {
+                i += 1;
+            }
+            i += 1;
+            continue;
+        }
+        if let Some(&stop) = definition_end.get(&i) {
+            flush_para(&mut para, &mut out, &mut ctx);
+            flush_list(&mut list, &mut out);
+            flush_table(&mut table, &mut out);
+            i = stop;
+            continue;
+        }
+        if let Some((key, value)) = keyword_line(&line) {
+            flush_para(&mut para, &mut out, &mut ctx);
+            flush_list(&mut list, &mut out);
+            flush_table(&mut table, &mut out);
+            let key = key.to_uppercase();
+            if key == "TITLE" && !value.trim().is_empty() {
+                let body = {
+                    let raw = ctx.raw_ksav(value.trim());
+                    escape_marked(&raw)
+                };
+                out.push(format!("#שער[{body}]"));
+            } else if key == "SUBTITLE" && !value.trim().is_empty() {
+                let body = {
+                    let raw = ctx.raw_ksav(value.trim());
+                    escape_marked(&raw)
+                };
+                out.push(format!("#תת_שער[{body}]"));
+            } else {
+                ctx.drop_("#+keyword lines");
+            }
+            i += 1;
+            continue;
+        }
+        let trimmed = line.trim_start();
+        if trimmed.starts_with('#') && (trimmed.len() == 1 || trimmed[1..].starts_with(char::is_whitespace)) {
+            flush_para(&mut para, &mut out, &mut ctx);
+            flush_list(&mut list, &mut out);
+            flush_table(&mut table, &mut out);
+            i += 1;
+            continue;
+        }
+        if is_rule(&line) {
+            flush_para(&mut para, &mut out, &mut ctx);
+            flush_list(&mut list, &mut out);
+            flush_table(&mut table, &mut out);
+            out.push("#קו_מפריד".to_string());
+            i += 1;
+            continue;
+        }
+        if let Some((level, text)) = heading_line(&line) {
+            flush_para(&mut para, &mut out, &mut ctx);
+            flush_list(&mut list, &mut out);
+            flush_table(&mut table, &mut out);
+            let mut text = text;
+            if let Some(rest) = strip_todo(&text) {
+                ctx.drop_("TODO keywords");
+                text = rest;
+            }
+            if let Some(rest) = strip_priority(&text) {
+                ctx.drop_("heading priorities");
+                text = rest;
+            }
+            if let Some((rest, _tags)) = strip_tags(&text) {
+                ctx.drop_("heading tags");
+                text = rest;
+            }
+            let raw = ctx.raw_ksav(text.trim());
+            let body = escape_marked(&raw);
+            if level <= 6 {
+                out.push(format!("#כותרת{level}[{body}]"));
+            } else {
+                out.push(format!("#כותרת(רמה: {level})[{body}]"));
+            }
+            i += 1;
+            continue;
+        }
+        if let Some(row) = table_row(&line) {
+            flush_para(&mut para, &mut out, &mut ctx);
+            flush_list(&mut list, &mut out);
+            if row.chars().all(|c| c.is_whitespace() || c == '|' || c == '+' || c == '-') {
+                table.1 = true;
+                ctx.drop_("table header rules");
+                i += 1;
+                continue;
+            }
+            let cells: Vec<String> = row
+                .split('|')
+                .map(|c| {
+                    let raw = ctx.raw_ksav(c.trim());
+                    escape_marked(&raw)
+                })
+                .collect();
+            table.0.push(cells);
+            i += 1;
+            continue;
+        }
+        if let Some((indent, ordered, text)) = list_item_of(&line) {
+            flush_para(&mut para, &mut out, &mut ctx);
+            flush_table(&mut table, &mut out);
+            if !list.0.is_empty() && list.1 != ordered {
+                flush_list(&mut list, &mut out);
+            }
+            if !list.0.is_empty() && indent > list.2 {
+                ctx.drop_("nested list levels");
+            }
+            if list.0.is_empty() {
+                list.2 = indent;
+            }
+            list.1 = ordered;
+            if text.contains(" :: ") {
+                ctx.drop_("definition lists");
+            }
+            let raw = ctx.raw_ksav(&text);
+            list.0.push(escape_marked(&raw));
+            i += 1;
+            continue;
+        }
+        if trimmed.starts_with("#+") {
+            flush_para(&mut para, &mut out, &mut ctx);
+            ctx.drop_("#+keyword lines");
+            i += 1;
+            continue;
+        }
+        if line.trim().is_empty() {
+            flush_para(&mut para, &mut out, &mut ctx);
+            flush_list(&mut list, &mut out);
+            flush_table(&mut table, &mut out);
+            if out.last().is_some_and(|l| !l.is_empty()) {
+                out.push(String::new());
+            }
+            i += 1;
+            continue;
+        }
+        flush_list(&mut list, &mut out);
+        flush_table(&mut table, &mut out);
+        para.push(line);
+        i += 1;
+    }
+    flush_para(&mut para, &mut out, &mut ctx);
+    flush_list(&mut list, &mut out);
+    flush_table(&mut table, &mut out);
+
+    // An uncited definition is still the writer's prose, and stays.
+    let mut labels: Vec<String> = ctx.footnotes.keys().cloned().collect();
+    labels.sort();
+    for label in labels {
+        if ctx.cited.contains(&label) {
+            continue;
+        }
+        ctx.resolving.push(label.clone());
+        let body = ctx
+            .footnotes
+            .get(&label)
+            .cloned()
+            .map(|lines| ctx.definition_body(&lines))
+            .unwrap_or_default();
+        ctx.resolving.pop();
+        out.push(escape_marked(&format!("\u{0}#הערה[\u{0}{body}\u{0}]\u{0}")));
+    }
+
+    let body = out.join("\n\n");
+    let collapsed = collapse_blank_runs(&body);
+    let body = collapsed.trim().to_string();
+    let body = format!("{body}\n");
+    let dir = if mostly_hebrew_ink(&body) { "rtl" } else { "ltr" };
+    json!({ "body": body, "dir": dir, "dropped": ctx.dropped })
+}
+
+fn collapse_blank_runs(s: &str) -> String {
+    let mut out = String::new();
+    let mut newlines = 0usize;
+    for c in s.chars() {
+        if c == '\n' {
+            newlines += 1;
+            if newlines >= 3 {
+                continue;
+            }
+        } else {
+            newlines = 0;
+        }
+        out.push(c);
+    }
+    out
+}
+
+fn non_blank_cites(lines: &[String], at: usize, label: &str) -> bool {
+    let cite = format!("[fn:{label}");
+    let mut k = at;
+    while k < lines.len() && lines[k].trim().is_empty() {
+        k += 1;
+    }
+    while k < lines.len() {
+        let l = &lines[k];
+        if l.trim().is_empty() {
+            return false;
+        }
+        if l.contains(&cite) {
+            return true;
+        }
+        k += 1;
+    }
+    false
+}
+
+fn begin_block(line: &str) -> Option<String> {
+    let t = line.trim_start();
+    let rest = t.strip_prefix("#+begin_")?;
+    let kind: String = rest.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
+    if kind.is_empty() {
+        None
+    } else {
+        Some(kind.to_lowercase())
+    }
+}
+
+fn keyword_line(line: &str) -> Option<(String, String)> {
+    let t = line.trim_start();
+    let rest = t.strip_prefix("#+")?;
+    let end = rest.find(':')?;
+    let key = &rest[..end];
+    if key.is_empty() || key.contains(char::is_whitespace) {
+        return None;
+    }
+    Some((key.to_string(), rest[end + 1..].trim_start().to_string()))
+}
+
+fn is_rule(line: &str) -> bool {
+    let t = line.trim();
+    t.len() >= 5 && t.chars().all(|c| c == '-')
+}
+
+fn heading_line(line: &str) -> Option<(usize, String)> {
+    let stars = line.chars().take_while(|&c| c == '*').count();
+    if stars == 0 {
+        return None;
+    }
+    let rest = &line[stars..];
+    if !rest.starts_with(char::is_whitespace) {
+        return None;
+    }
+    Some((stars, rest.trim_start().to_string()))
+}
+
+fn strip_todo(text: &str) -> Option<String> {
+    for key in ["TODO", "DONE", "NEXT", "WAITING", "CANCELLED"] {
+        if let Some(rest) = text.strip_prefix(key) {
+            if rest.starts_with(char::is_whitespace) {
+                return Some(rest.trim_start().to_string());
+            }
+        }
+    }
+    None
+}
+
+fn strip_priority(text: &str) -> Option<String> {
+    let rest = text.strip_prefix("[#")?;
+    let mut chars = rest.chars();
+    let c = chars.next()?;
+    if !c.is_ascii_alphanumeric() {
+        return None;
+    }
+    let rest = &rest[1..];
+    let rest = rest.strip_prefix(']')?;
+    if !rest.starts_with(char::is_whitespace) {
+        return None;
+    }
+    Some(rest.trim_start().to_string())
+}
+
+fn strip_tags(text: &str) -> Option<(String, String)> {
+    let t = text.trim_end();
+    let start = t.rfind(':')?;
+    if start + 1 >= t.len() {
+        return None;
+    }
+    let before = t[..start].trim_end();
+    if before.is_empty() {
+        return None;
+    }
+    let tag_body = &t[start..];
+    if !tag_body.starts_with(':') || !tag_body.ends_with(':') {
+        return None;
+    }
+    let inner = &tag_body[1..tag_body.len() - 1];
+    if inner.is_empty()
+        || !inner
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '@' | '#' | '%' | '_' | ':'))
+    {
+        return None;
+    }
+    Some((before.to_string(), tag_body.to_string()))
+}
+
+fn table_row(line: &str) -> Option<String> {
+    let t = line.trim();
+    if t.len() < 2 || !t.starts_with('|') || !t.ends_with('|') {
+        return None;
+    }
+    Some(t[1..t.len() - 1].to_string())
+}
+
+// ---------------------------------------------------------------- request
+
+/// `format`: `{from, to, text, markup?}` — a document converted to or from a
+/// plain-text dialect.
+pub fn format_request(input: &str) -> Reply {
+    let v: Value = match serde_json::from_str(input) {
+        Ok(v) => v,
+        Err(e) => return Reply::fail(format!("malformed format request: {e}")),
+    };
+    let from = v.get("from").and_then(Value::as_str).unwrap_or("ksav");
+    let to = v.get("to").and_then(Value::as_str).unwrap_or("ksav");
+    let text = match v.get("text").and_then(Value::as_str) {
+        Some(t) => t,
+        None => return Reply::fail("malformed format request: text must be a string"),
+    };
+    match (from, to) {
+        ("ksav", "markdown") => {
+            let markup = v.get("markup").and_then(Value::as_bool).unwrap_or(true);
+            let out = render(text, if markup { Dialect::Markdown } else { Dialect::Plain });
+            Reply::ok(json!({ "text": out }))
+        }
+        ("ksav", "plaintext" | "plain") => {
+            Reply::ok(json!({ "text": render(text, Dialect::Plain) }))
+        }
+        ("ksav", "org") => Reply::ok(json!({ "text": render(text, Dialect::Org) })),
+        ("org", "ksav") => {
+            let answer = from_org(text);
+            let mut obj = answer.as_object().cloned().unwrap_or_default();
+            let body = obj.remove("body").and_then(|b| b.as_str().map(str::to_string)).unwrap_or_default();
+            Reply::ok(json!({
+                "body": body,
+                "text": body,
+                "dir": obj.remove("dir"),
+                "dropped": obj.remove("dropped"),
+            }))
+        }
+        ("docx", "ksav") => Reply::fail(
+            "format: Reading a Word document is still the client's (docx.ts): the zip and XML reader is not in the engine yet",
+        ),
+        (f, t) if f == t => Reply::ok(json!({ "text": text })),
+        (f, t) => Reply::fail(format!(
+            "format: there is no conversion from {f} to {t}"
+        )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn value(reply: Reply) -> Value {
+        serde_json::from_str(&reply.json()).unwrap()
+    }
+
+    fn convert(from: &str, to: &str, text: &str) -> Value {
+        value(format_request(&json!({"from": from, "to": to, "text": text}).to_string()))
+    }
+
+    #[test]
+    fn markdown_writes_headings_emphasis_lists_and_notes() {
+        let text = "#כותרת1[ראשון]\n\nטקסט #הדגשה[חשוב] ועוד #הערה[הערה].\n\n#רשימה(פריט[א], פריט[ב],)\n";
+        let answer = convert("ksav", "markdown", text);
+        let out = answer["text"].as_str().unwrap();
+        assert!(out.contains("# ראשון"), "{out}");
+        assert!(out.contains("**חשוב**"), "{out}");
+        assert!(out.contains("[^1]"), "{out}");
+        assert!(out.contains("- א\n- ב\n"), "{out}");
+        assert!(out.contains("[^1]: הערה"), "{out}");
+    }
+
+    #[test]
+    fn plaintext_keeps_the_words_and_drops_the_markup() {
+        let text = "#כותרת1[ראשון]\n\nטקסט #הדגשה[חשוב] #הערה[הערה].\n";
+        let answer = convert("ksav", "plaintext", text);
+        let out = answer["text"].as_str().unwrap();
+        assert!(!out.contains('#'), "{out}");
+        assert!(!out.contains('*'), "{out}");
+        assert!(out.contains("חשוב"), "{out}");
+        assert!(out.contains("(הערה)"), "{out}");
+    }
+
+    #[test]
+    fn org_round_trips_a_heading_emphasis_and_a_note() {
+        let text = "#כותרת1[ראשון]\n\nטקסט #הדגשה[חשוב] #הערה[הערה].\n";
+        let org = convert("ksav", "org", text)["text"].as_str().unwrap().to_string();
+        assert!(org.contains("* ראשון"), "{org}");
+        assert!(org.contains("*חשוב*"), "{org}");
+        assert!(org.contains("[fn:1]"), "{org}");
+        let back = convert("org", "ksav", &org);
+        assert_eq!(back["ok"], true);
+        let body = back["body"].as_str().unwrap();
+        assert!(body.contains("#כותרת1[ראשון]"), "{body}");
+        assert!(body.contains("#הדגשה[חשוב]"), "{body}");
+        assert!(body.contains("#הערה[הערה]"), "{body}");
+        assert_eq!(back["dir"], "rtl");
+    }
+
+    #[test]
+    fn org_import_reads_a_footnote_definition_and_citation() {
+        let org = "* Siman\n\nText[fn:1] more.\n\n[fn:1] The note.\n";
+        let answer = convert("org", "ksav", org);
+        let body = answer["body"].as_str().unwrap();
+        assert!(body.contains("#כותרת1[Siman]"), "{body}");
+        assert!(body.contains("#הערה[The note.]"), "{body}");
+        assert_eq!(answer["dir"], "ltr");
+    }
+
+    #[test]
+    fn a_deferred_note_exports_as_the_note_it_stands_for() {
+        let text = "לפני #הערה_בשם(\"א\") ואחרי\n\n#גוף_הערה(\"א\")[הערה שלי]";
+        let out = convert("ksav", "markdown", text)["text"].as_str().unwrap().to_string();
+        assert!(out.contains("[^1]"), "{out}");
+        assert!(out.contains("[^1]: הערה שלי"), "{out}");
+        assert!(!out.contains("גוף_הערה"), "{out}");
+    }
+
+    #[test]
+    fn docx_is_refused_in_words_and_unknown_pairs_are_refused() {
+        let answer = convert("docx", "ksav", "");
+        assert_eq!(answer["ok"], false);
+        let answer = convert("markdown", "org", "x");
+        assert_eq!(answer["ok"], false);
+    }
+}

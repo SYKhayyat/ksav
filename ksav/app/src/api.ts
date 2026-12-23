@@ -1059,6 +1059,167 @@ export interface TexStatus {
 
 export type TexAction = "status" | "install" | "cancel" | "remove";
 
+export interface OutlineRow {
+  level: number;
+  title: string;
+  from: number;
+  section: boolean;
+}
+
+export interface MarkSpan {
+  cls: string;
+  command: string;
+  from: number;
+  to: number;
+  text: string;
+}
+
+export interface NumberedSpan {
+  name: string;
+  from: number;
+  to: number;
+  written: string;
+  wanted: string;
+}
+
+export interface DeferredAnswer {
+  refs?: unknown[];
+  defs?: unknown[];
+  region?: unknown;
+  jump?: unknown;
+  anchor?: number | null;
+  body?: string | null;
+}
+
+export interface TagAnswer {
+  tag: unknown;
+}
+
+export interface ValidityAnswer {
+  valid: boolean;
+  refusals: { key: string; asked: number; used: number }[];
+  spec_refusals: { key: string; asked: string; used: string }[];
+}
+
+export interface BracketsAnswer {
+  groups?: { opener: number; ch: string; closer: string }[];
+  target?: number | null;
+  problems?: unknown[];
+  edits?: { from: number; to: number; insert: string }[];
+  healed?: string;
+}
+
+export interface HeadingEditAnswer {
+  edit?: { text: string; caret: number } | null;
+  level?: number;
+}
+
+/** `narrowing`: the span of the notes a scope takes, or the pinned note (#442). */
+export interface NarrowingAnswer {
+  span: Record<string, unknown>;
+  length?: number;
+}
+
+/** `styles`: the custom styles a document defines, or the one at a caret (#442). */
+export interface StylesAnswer {
+  styles?: Record<string, unknown>[];
+  style?: Record<string, unknown> | null;
+  error?: string | null;
+}
+
+/** `format`: a document in another dialect, or the result of reading one (#442). */
+export interface FormatAnswer {
+  /** The envelope's verdict: `false` is a refusal, with the sentence in `error`. */
+  ok?: boolean;
+  error?: string;
+  text?: string;
+  body?: string;
+  dir?: "rtl" | "ltr";
+  dropped?: string[];
+}
+
+/**
+ * What an import route hands back: the Ksav body, and what did not come across.
+ *
+ * Shared rather than per-format because one sentence reports the gaps for every
+ * import route there is. The direction is not here: which way the prose runs is
+ * the engine's answer (`direction`), asked of the converted text.
+ */
+export interface ImportResult {
+  body: string;
+  /** What was in the file and did not come across, for the writer to be told. */
+  dropped: string[];
+}
+
+/** An edit a service decided, as the text it leaves and where the caret goes. */
+export interface EditAnswer {
+  text: string;
+  caret: number;
+  to?: number;
+  change?: { from: number; to: number; insert: string };
+}
+
+/** `listedit`: a list around a caret, or the edit an operation means (#444). */
+export interface ListEditAnswer {
+  list?: Record<string, unknown> | null;
+  item?: unknown;
+  enabled?: boolean;
+  edit?: EditAnswer | null;
+  lists?: Record<string, unknown>[];
+}
+
+/** `tableedit`: the table around a caret and its grid (#444). */
+export interface TableEditAnswer {
+  table?: Record<string, unknown> | null;
+  cellIndex?: number | null;
+  row?: number;
+  col?: number;
+  caret?: number | null;
+  edit?: { text: string } | null;
+}
+
+/** `structure`: which structure the caret is in and where it stands (#444). */
+export interface StructureAnswer {
+  structure: string | null;
+  at?: number;
+  where?: Record<string, unknown> | null;
+}
+
+/** `commandedit`: a document command's rewrite of a range (#444). */
+export interface CommandEditAnswer {
+  text?: string;
+  from?: number;
+  to?: number;
+  select?: [number, number];
+  edit?: EditAnswer | { insert: string; caret: number } | null;
+  node?: Record<string, unknown> | null;
+  headings?: { from: number; level: number }[];
+  lines?: number[];
+}
+
+/** `noteflow`: where a note goes, and what deleting one takes with it (#444). */
+export interface NoteFlowAnswer {
+  note?: Record<string, unknown> | null;
+  inBody?: Record<string, unknown> | null;
+  scope?: Record<string, unknown> | null;
+  edit?: EditAnswer | null;
+  select?: { anchor: number; head: number };
+  hint?: string;
+  hold?: boolean;
+}
+
+/** `insertedit`: what a command or snippet becomes at the caret (#444). */
+export interface InsertEditAnswer {
+  command?: string | null;
+  snippet?: string;
+  lang?: string;
+  result?:
+    | { kind: "refuse"; reason: string }
+    | { kind: "note"; pick: Record<string, unknown>; marker?: string }
+    | { kind: "edit"; text: string; cursor: number }
+    | { kind: "rewrite"; text: string; caret: number };
+}
+
 export interface Backend {
   /** For the engine badge only; behaviour asks the capability flags below. */
   readonly kind: "server" | "wasm" | "desktop";
@@ -1130,6 +1291,52 @@ export interface Backend {
   scan(text: string, opts?: { signal?: AbortSignal }): Promise<ScanResult>;
   /** The words a range prints, with the markup taken out (#373). */
   words(text: string, from?: number, to?: number, opts?: { signal?: AbortSignal }): Promise<string>;
+  /** Which way the prose runs (#442). */
+  direction(text: string): Promise<"rtl" | "ltr">;
+  /** Where the headings are, in order (#442). */
+  outline(text: string): Promise<OutlineRow[]>;
+  /** Which ranges are the document's collected marks (#442). */
+  marks(text: string): Promise<MarkSpan[]>;
+  /** How the numbered series count (#442). */
+  numbering(text: string): Promise<NumberedSpan[]>;
+  /** Where a deferred note's other half is (#442). */
+  deferred(
+    text: string,
+    op: "scan" | "jump" | "anchor" | "body",
+    pos?: number,
+    name?: string,
+  ): Promise<DeferredAnswer>;
+  /** Which tag the caret is on or inside (#442). */
+  tags(text: string, pos: number, op?: "at-opener" | "containing"): Promise<TagAnswer>;
+  /** Whether a page setup is acceptable, and what was refused (#442). */
+  validity(setup: Record<string, unknown>): Promise<ValidityAnswer>;
+  /** What brackets enclose a caret, where move-out lands, what is unbalanced (#444). */
+  brackets(
+    text: string,
+    op?: "enclosing" | "move-out" | "analyze",
+    pos?: number,
+    mode?: "innermost" | "outermost",
+  ): Promise<BracketsAnswer>;
+  /** What promoting, demoting or reading the level under the caret means (#444). */
+  headingEdit(text: string, pos: number, op?: "promote" | "demote" | "level-under"): Promise<HeadingEditAnswer>;
+  /** Which note the caret is inside, or the span a notes scope takes (#442). */
+  narrowing(text: string, op?: "notes" | "note", args?: Record<string, unknown>): Promise<NarrowingAnswer>;
+  /** What the document's custom styles are, and which one a caret is in (#442). */
+  styles(text: string, op?: "customs" | "at" | "name-error", args?: Record<string, unknown>): Promise<StylesAnswer>;
+  /** The document in another format, in or out (#442). */
+  format(text: string, from: string, to: string, opts?: { markup?: boolean }): Promise<FormatAnswer>;
+  /** What Enter, Tab and Backspace mean in a list (#444). */
+  listEdit(text: string, op: string, args?: Record<string, unknown>): Promise<ListEditAnswer>;
+  /** What a table cell edit means, and what a row is (#444). */
+  tableEdit(text: string, op: string, args?: Record<string, unknown>): Promise<TableEditAnswer>;
+  /** Which structure the caret is in (#444). */
+  structure(text: string, pos: number, op?: "at" | "near"): Promise<StructureAnswer>;
+  /** Which document commands a key may run over a range (#444). */
+  commandEdit(text: string, op: string, args?: Record<string, unknown>): Promise<CommandEditAnswer>;
+  /** Where a note goes when it is hung, moved or split (#444). */
+  noteFlow(text: string, op: string, args?: Record<string, unknown>): Promise<NoteFlowAnswer>;
+  /** What a command or snippet becomes at the caret (#444). */
+  insertEdit(text: string, op: string, args?: Record<string, unknown>): Promise<InsertEditAnswer>;
   /** The engine's note index for an open document, kept edit by edit (#238). */
   notes(req: NotesRequest): Promise<NotesAnswer>;
   /** Check text against both lexicons plus the writer's own words. */

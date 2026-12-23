@@ -6,9 +6,11 @@
 // # Why
 //
 // Org and Word imports, and a plain `.ksav` opened without a setup line, all
-// choose the document's direction with one rule, `mostlyHebrew` in
-// `src/interchange.ts`: more Hebrew letters than Latin ones means RTL. It counts
-// the letters of the *converted* text. The converted text is ksav markup, and
+// choose the document's direction with one rule — the engine's `direction`
+// service (#442; it was `mostlyHebrew` in `src/interchange.ts` until the
+// conversion moved to the engine and that module was deleted): more Hebrew
+// letters than Latin ones means RTL. It counts the letters of the *converted*
+// text. The converted text is ksav markup, and
 // ksav's command names are Hebrew: `#כותרת1[…]`, `#טבלה(…)`, `תא[…]`,
 // `פריט[…]`, `#הערה[…]`. So every heading, cell, list item and note an
 // importer writes adds Hebrew letters that the writer never typed. An English
@@ -27,8 +29,8 @@
 //      population is the shapes, Org and Word, not one example.
 //
 // The rule belongs to the model (TEST-STAGES 2 G: "direction is a fact the model
-// reports, not one the view guesses"). Today it is TypeScript. When it moves to
-// the engine, this file is the comparison that proves the move.
+// reports, not one the view guesses"). It is the engine's now, and this file is
+// the comparison over the corpus and the shapes that proves the move.
 //
 // A shape that fails is listed in `expected.mjs` under its issue, or it is red.
 //
@@ -48,6 +50,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { corpus } from "./corpus.mjs";
+import { engineServer } from "./engine.mjs";
+import { formatsFor } from "./formats.mjs";
 import { judge } from "./expected.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -104,7 +108,13 @@ async function bundle(entry, name) {
 }
 
 async function main() {
-  const { fromOrg } = await bundle("src/org.ts", "org");
+  const engine = await engineServer();
+  if (!engine) {
+    console.log("✗ docdir: no ksav release binary (cargo build --release in ksav/engine)");
+    process.exit(1);
+  }
+  // The Org reader and the direction are the engine's now (#442).
+  const formats = await formatsFor(engine);
   const { convertDocument } = await bundle("src/docx.ts", "docx");
   const results = [];
   const record = (id, ok, detail) => {
@@ -118,23 +128,28 @@ async function main() {
 
   // 1. the corpus
   for (const d of docs) {
-    const got = fromOrg(readFileSync(d.org, "utf8")).dir;
+    const got = (await formats.fromOrg(readFileSync(d.org, "utf8"))).dir;
     record(`docdir · corpus · ${d.name} opens ${d.dir}`, got === d.dir, `opens ${got}`);
   }
 
   // 2. the shapes
+  //
+  // What is asked is the direction the view would write onto the imported
+  // document: `docs.inferredDir` over the converted body, which asks the
+  // engine's `direction` service — the same ask for every import route.
   const shapes = [
-    ["org", ORG, (doc) => fromOrg(doc)],
-    ["word", WORD, (body) => convertDocument(wordDocument(body))],
+    ["org", ORG, async (doc) => (await formats.fromOrg(doc)).body],
+    ["word", WORD, async (body) => convertDocument(wordDocument(body)).body],
   ];
   for (const [format, table, read] of shapes) {
     for (const [shape, write] of Object.entries(table)) {
       for (const [lang, want] of [["en", "ltr"], ["he", "rtl"]]) {
-        const got = read(write(WORDS[lang]));
+        const body = await read(write(WORDS[lang]));
+        const got = await formats.direction(body);
         record(
           `docdir · ${format} · ${shape} · in ${lang === "en" ? "English" : "Hebrew"} opens ${want}`,
-          got.dir === want,
-          `opens ${got.dir}: ${JSON.stringify(got.body)}`,
+          got === want,
+          `opens ${got}: ${JSON.stringify(body)}`,
         );
       }
     }

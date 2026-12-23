@@ -35,11 +35,10 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
-import { build } from "esbuild";
 import { corpus } from "./corpus.mjs";
 import * as budget from "./budget.mjs";
-import { APP, KSAV } from "./engine.mjs";
+import { KSAV, engineServer } from "./engine.mjs";
+import { formatsFor } from "./formats.mjs";
 import { judge } from "./expected.mjs";
 import { readPdf } from "./pdf.mjs";
 
@@ -51,9 +50,13 @@ if (!existsSync(bin)) {
   console.log("✗ linegaps: no ksav binary: build it with `cargo build --release` in ksav/engine");
   process.exit(1);
 }
-const orgOut = path.join(APP, ".tmp-test", "linegaps-org.mjs");
-await build({ entryPoints: [path.join(APP, "src/org.ts")], outfile: orgOut, bundle: true, format: "esm", platform: "node", logLevel: "error" });
-const { fromOrg } = await import(pathToFileURL(orgOut).href);
+const engine = await engineServer();
+if (!engine) {
+  console.log("✗ linegaps: no ksav binary: build it with `cargo build --release` in ksav/engine");
+  process.exit(1);
+}
+// The Org reader is the engine's `format` service (#442), not `src/org.ts`.
+const formats = await formatsFor(engine);
 const work = mkdtempSync(path.join(tmpdir(), "ksav-linegaps-"));
 
 const templates = path.join(KSAV, "engine/templates");
@@ -69,7 +72,7 @@ const DOCS = [
   // heavy ones (over 64 KB) rotate through this fence one quarter of the corpus per
   // push rather than being dropped (`budget.mjs`). `biurim-tos` used to be filtered
   // out here, which made 44% of the corpus' bytes unmeasured in this rule.
-  ...POPULATION.now.map((d) => ({ name: d.name, body: fromOrg(readFileSync(d.org, "utf8")).body, dir: d.dir })),
+  ...(await Promise.all(POPULATION.now.map(async (d) => ({ name: d.name, body: (await formats.fromOrg(readFileSync(d.org, "utf8"))).body, dir: d.dir })))),
 ].filter((d) => d.name.includes(FILTER));
 
 /** The page's lines, top to bottom: `{ y, size, x0, x1, letters, text }`. */

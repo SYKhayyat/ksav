@@ -44,7 +44,8 @@ import { pathToFileURL } from "node:url";
 import { corpus } from "./corpus.mjs";
 import { engineServer } from "./engine.mjs";
 import { judge } from "./expected.mjs";
-import { commandNames, hasWord, load, words, writersWords } from "./exports.mjs";
+import { commandNames, hasWord, words, writersWords } from "./exports.mjs";
+import { formatsFor } from "./formats.mjs";
 
 const FILTER = process.argv[2] ?? "";
 
@@ -96,12 +97,12 @@ async function main() {
     console.log("✗ htmlexport: no ksav release binary (cargo build --release in ksav/engine)");
     process.exit(1);
   }
-  const org = await load("src/org.ts", "htmlexport-org");
+  const formats = await formatsFor(engine);
   try {
     for (const doc of corpus()) {
       const id = `htmlexport · ${doc.name}`;
       if (FILTER && !id.includes(FILTER)) continue;
-      const { body: src, dir } = org.fromOrg(readFileSync(doc.org, "utf8"));
+      const { body: src, dir } = await formats.fromOrg(readFileSync(doc.org, "utf8"));
       let html = null;
       let why = "";
       try {

@@ -116,6 +116,11 @@ pub mod jump;
 pub mod knobs;
 /// Every note in an open document, kept edit by edit (#238).
 pub mod noteindex;
+/// The document questions the view used to answer (#442, #444).
+pub mod docmodel;
+pub(crate) mod docnodes;
+pub mod docformat;
+pub(crate) mod edits;
 /// What the engine embeds and the notice each embedding owes — one table, tied
 /// to the `include_bytes!` lines below and to `THIRD-PARTY-NOTICES.md`.
 pub mod notemarks;

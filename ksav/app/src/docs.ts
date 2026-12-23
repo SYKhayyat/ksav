@@ -26,7 +26,7 @@
 // disagrees, so it can never become the authority on what exists.
 
 import { settings, settingsPageSetup, ownPageSetup, readPageSetup } from "./settings";
-import { mostlyHebrew } from "./interchange";
+import * as runtime from "./runtime";
 import type { PageSetup } from "./settings";
 import * as store from "./store";
 import { ASSETS, DOCS, HISTORY, StorageFullError } from "./store";
@@ -390,7 +390,7 @@ export async function getDoc(id: string): Promise<KsavDoc | null> {
       ...(parsed.customCommands ? { customCommands: parsed.customCommands } : {}),
       // A file that states no page setup still has to open the same way on
       // every machine: the direction is read off the text (`openFile`'s rule).
-      config: parsed.config ?? { dir: inferredDir(parsed.body) },
+      config: parsed.config ?? { dir: await inferredDir(parsed.body) },
       ...(d.layout !== undefined ? { layout: d.layout } : {}),
     };
   }
@@ -1017,16 +1017,27 @@ function readAsset(raw: unknown): DocAsset {
  * for the writer who pastes English prose into a file and watches it come back
  * mirrored, with nothing on screen saying a default was chosen for them.
  *
- * Both import routes already answer this question the same way (`docx.ts:376`,
- * `org.ts:444`): *mostly Hebrew reads right to left*. This is that answer, named
- * once so the open path cannot invent a third policy.
+ * The rule is the engine's `direction` service (#442) — *mostly Hebrew reads
+ * right to left* — and it is asked here so the open path, the plain-text route
+ * and both import routes cannot invent a second policy between them.
  *
  * It is a property of the text and not of the reader, so the same file opens the
  * same way on every machine — which is the guarantee `fileui.ts` was protecting
- * when it replaced an absent config with `{}`.
+ * when it replaced an absent config with `{}`. The engine states the answer in
+ * words, so `inferredDir` only asks.
+ *
+ * A failed ask keeps the Hebrew-first default instead of standing between a
+ * writer and their own file: the same default the engine answers for a document
+ * with no prose at all.
  */
-export function inferredDir(body: string): "rtl" | "ltr" {
-  return mostlyHebrew(body) ? "rtl" : "ltr";
+export async function inferredDir(body: string): Promise<"rtl" | "ltr"> {
+  const backend = runtime.backend;
+  if (!backend) return "rtl";
+  try {
+    return await backend.direction(body);
+  } catch {
+    return "rtl";
+  }
 }
 
 export function parseDoc(

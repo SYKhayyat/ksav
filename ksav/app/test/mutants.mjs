@@ -337,12 +337,12 @@ const MUTANTS = [
   {
     id: "boundary-converter-grows",
     fence: "boundary",
-    why: "a fifth dialect is written in the view: the conversion count has no cap on the file it lands in, so the model grows where nothing was counting",
+    why: "another dialect is written in the view: the conversion count has no cap on the file it lands in, so the model grows where nothing was counting",
     run: ["node", "test/run.mjs", "boundary"],
     steps: [
       {
-        replace: "src/markdown.ts",
-        from: "export function toPlainText(src: string): string {",
+        replace: "src/docx.ts",
+        from: "export function convertDocument(",
         to: [
           "// A fourth dialect, written out here while the engine grows one.",
           "export function toHtmlTweet(src: string): string {",
@@ -356,7 +356,7 @@ const MUTANTS = [
           "  return out.join(\"\\n\");",
           "}",
           "",
-          "export function toPlainText(src: string): string {",
+          "export function convertDocument(",
         ].join("\n"),
       },
     ],
@@ -364,20 +364,20 @@ const MUTANTS = [
   {
     id: "boundary-direction-guessed-twice",
     fence: "boundary",
-    why: "a second converter answers the direction of the prose for itself, so there are two guesses at one question and only one of them is #404's",
+    why: "a second answer to the direction of the prose appears beside the engine's `direction` service, so there are two guesses at one question and only one of them is #404's",
     run: ["node", "test/run.mjs", "boundary"],
     steps: [
       {
-        replace: "src/markdown.ts",
-        from: "export function toPlainText(src: string): string {",
+        replace: "src/docs.ts",
+        from: "export async function inferredDir(body: string): Promise<\"rtl\" | \"ltr\"> {",
         to: [
-          "/** Which way the prose runs: the same question `interchange.ts` answers. */",
+          "/** Which way the prose runs: a second answer beside the engine's. */",
           "export function mostlyHebrew(text: string): boolean {",
           "  const hebrew = (text.match(/[\\u0590-\\u05FF]/gu) ?? []).length;",
           "  return hebrew > text.length / 20;",
           "}",
           "",
-          "export function toPlainText(src: string): string {",
+          "export async function inferredDir(body: string): Promise<\"rtl\" | \"ltr\"> {",
         ].join("\n"),
       },
     ],
@@ -436,14 +436,17 @@ const MUTANTS = [
     why: "the plain-text export leaves a backslash for a forced break, so UAT 20 comes back for the spelling #129 fixed",
     run: ["node", "test/rules/uatlive.mjs"],
     red: /✗ uatlive/u,
-    steps: [{ replace: "src/markdown.ts", from: '  linebreak: "\\n",', to: '  linebreak: "\\\\\\n",' }],
-  },  {
+    rebuild: "build:engine",
+    steps: [{ replace: "../engine/src/docformat.rs", from: String.raw`(Dialect::Plain, "linebreak") => "\n",`, to: String.raw`(Dialect::Plain, "linebreak") => "\\\n",` }],
+  },
+  {
     id: "exports-plain-drops-note",
     fence: "exports",
     why: "the plain-text export drops what a note says, and a writer's .txt is missing every note with no sign of it",
     run: ["node", "test/rules/exports.mjs"],
     red: /✗ exports/u,
-    steps: [{ replace: "src/markdown.ts", from: "note: (text) => ` (${text})`,", to: 'note: () => "",' }],
+    rebuild: "build:engine",
+    steps: [{ replace: "../engine/src/docformat.rs", from: String.raw`Dialect::Plain => format!(" ({text})"),`, to: String.raw`Dialect::Plain => format!(""),` }],
   },
   {
     id: "exports-markdown-short-a-note",
@@ -451,7 +454,21 @@ const MUTANTS = [
     why: "the Markdown export writes one definition fewer than it cites, so the last note points at nothing",
     run: ["node", "test/rules/exports.mjs"],
     red: /✗ exports/u,
-    steps: [{ replace: "src/markdown.ts", from: "all.map((n, k) => `[^${k + 1}]: ${n}`)", to: "all.slice(0, -1).map((n, k) => `[^${k + 1}]: ${n}`)" }],
+    rebuild: "build:engine",
+    steps: [
+      {
+        replace: "../engine/src/docformat.rs",
+        from: [
+          "                    .enumerate()",
+          "                    .map(|(k, n)| format!(\"[^{}]: {n}\", k + 1))",
+        ].join("\n"),
+        to: [
+          "                    .enumerate()",
+          "                    .take(collected.len().saturating_sub(1))",
+          "                    .map(|(k, n)| format!(\"[^{}]: {n}\", k + 1))",
+        ].join("\n"),
+      },
+    ],
   },
   {
     id: "exports-plain-keeps-heading-command",
@@ -459,7 +476,20 @@ const MUTANTS = [
     why: "the plain-text export writes a heading as ksav spells it, `#כותרת1[…]`, and the writer's .txt shows markup",
     run: ["node", "test/rules/exports.mjs"],
     red: /✗ exports/u,
-    steps: [{ replace: "src/markdown.ts", from: "heading: (_level, text) => `\\n\\n${text}\\n\\n`,", to: "heading: (level, text) => `\\n\\n#כותרת${level}[${text}]\\n\\n`," }],
+    rebuild: "build:engine",
+    steps: [
+      {
+        replace: "../engine/src/docformat.rs",
+        from: [
+          "            Dialect::Org => format!(\"\\n\\n{} {}\\n\\n\", \"*\".repeat(level.max(1) as usize), text),",
+          "            Dialect::Plain => format!(\"\\n\\n{text}\\n\\n\"),",
+        ].join("\n"),
+        to: [
+          "            Dialect::Org => format!(\"\\n\\n{} {}\\n\\n\", \"*\".repeat(level.max(1) as usize), text),",
+          "            Dialect::Plain => format!(\"\\n\\n#כותרת{level}[{text}]\\n\\n\"),",
+        ].join("\n"),
+      },
+    ],
   },
   {
     id: "fileactions-download-never-clicked",
@@ -512,7 +542,7 @@ const MUTANTS = [
     red: /✗ direction:/u,
     needs: ["KSAV_CHROMIUM"],
     rebuild: "build:wasm",
-    steps: [{ replace: "src/interchange.ts", from: "  return hebrew >= latin;", to: "  return hebrew >= latin || true;" }],
+    steps: [{ replace: "src/docs.ts", from: "    return await backend.direction(body);", to: '    return "rtl";' }],
   },
   {
     id: "keeping-edits-never-stored",
@@ -568,7 +598,14 @@ const MUTANTS = [
     why: "every Org export puts a backslash in front of a note, and the import escapes it: the words survive (rule 5 drops backslashes), and the note grows on every save and reopen, which is #393's shape",
     run: ["node", "test/rules/roundtrip.mjs"],
     red: /✗ roundtrip/u,
-    steps: [{ replace: "src/org.ts", from: "`[fn:${k + 1}] ${n}`", to: "`[fn:${k + 1}] \\\\${n}`" }],
+    rebuild: "build:engine",
+    steps: [
+      {
+        replace: "../engine/src/docformat.rs",
+        from: String.raw`.map(|(k, n)| format!("[fn:{}] {}", k + 1, n))`,
+        to: String.raw`.map(|(k, n)| format!("[fn:{}] \\{}", k + 1, n))`,
+      },
+    ],
   },
   {
     id: "understood-org-notes-inline",
@@ -576,7 +613,8 @@ const MUTANTS = [
     why: "toOrg writes each note's words inline in the sentence: the words survive, and the engine reads no note where there was one",
     run: ["node", "test/rules/understood.mjs", "synth-multiline-note"],
     red: /✗ understood · synth-multiline-note · the same notes after a round trip/u,
-    steps: [{ replace: "src/org.ts", from: "note: (text, collect, atLineStart) => (atLineStart ? `[fn::${text}]` : `[fn:${collect(text)}]`),", to: "note: (text) => ` ${text}`," }],
+    rebuild: "build:engine",
+    steps: [{ replace: "../engine/src/docformat.rs", from: String.raw`format!("[fn:{number}]")`, to: String.raw`format!(" {text}")` }],
   },
   {
     id: "spellings-numbered-labels-only",
@@ -584,7 +622,8 @@ const MUTANTS = [
     why: "the reader takes a citation's label as digits only, so `[fn:rava]` is not a note: the corpus spells its labels as numbers and stays green",
     run: ["node", "test/rules/spellings.mjs"],
     red: /✗ spellings/u,
-    steps: [{ replace: "src/org.ts", from: "const LABEL_REF = /\\[fn:([^\\]:]+)\\]/uy;", to: "const LABEL_REF = /\\[fn:([0-9]+)\\]/uy;" }],
+    rebuild: "build:engine",
+    steps: [{ replace: "../engine/src/docformat.rs", from: "if !label.contains(':') {", to: "if !label.contains(':') && label.chars().all(|c| c.is_ascii_digit()) {" }],
   },
   {
     id: "spellings-word-one-is-off",
@@ -600,7 +639,8 @@ const MUTANTS = [
     why: "the guess leans so far to Hebrew that only a document with a hundred Latin letters for each Hebrew one opens LTR: an English document that quotes one Hebrew word opens RTL",
     run: ["node", "test/rules/docdir.mjs"],
     red: /✗ docdir/u,
-    steps: [{ replace: "src/interchange.ts", from: "return hebrew >= latin;", to: "return hebrew >= latin / 100;" }],
+    rebuild: "build:engine",
+    steps: [{ replace: "../engine/src/docmodel.rs", from: "    hebrew >= latin", to: "    hebrew >= latin / 100" }],
   },
   {
     id: "docdir-markup-votes",
@@ -608,7 +648,8 @@ const MUTANTS = [
     why: "#404 again: the guess counts the letters of ksav's own Hebrew command names, so an English list, table or outline opens right to left",
     run: ["node", "test/rules/docdir.mjs"],
     red: /✗ docdir · (?:org|word) · .* · in English opens ltr/u,
-    steps: [{ replace: "src/interchange.ts", from: "  for (const ch of ink) {", to: "  for (const ch of text) {" }],
+    rebuild: "build:engine",
+    steps: [{ replace: "../engine/src/docmodel.rs", from: "    for c in chars {", to: "    for c in text.chars() {" }],
   },
   {
     id: "messagekeys-refusal-misspelt",

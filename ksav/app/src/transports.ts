@@ -52,6 +52,23 @@ import type {
   RefreshResult,
   Refusable,
   ScanResult,
+  OutlineRow,
+  MarkSpan,
+  NumberedSpan,
+  DeferredAnswer,
+  TagAnswer,
+  ValidityAnswer,
+  BracketsAnswer,
+  HeadingEditAnswer,
+  NarrowingAnswer,
+  StylesAnswer,
+  FormatAnswer,
+  ListEditAnswer,
+  TableEditAnswer,
+  StructureAnswer,
+  CommandEditAnswer,
+  NoteFlowAnswer,
+  InsertEditAnswer,
   InboxList,
   Sources,
   SpellResult,
@@ -333,6 +350,90 @@ abstract class ServiceClient {
     if (from !== undefined) request.from = from;
     if (to !== undefined) request.to = to;
     return (await this.ask<{ words: string }>("words", request, opts)).words ?? "";
+  }
+
+  async direction(text: string): Promise<"rtl" | "ltr"> {
+    const out = await this.ask<{ dir?: string }>("direction", { text });
+    return out.dir === "ltr" ? "ltr" : "rtl";
+  }
+
+  async outline(text: string): Promise<OutlineRow[]> {
+    return (await this.ask<{ rows?: OutlineRow[] }>("outline", { text })).rows ?? [];
+  }
+
+  async marks(text: string): Promise<MarkSpan[]> {
+    return (await this.ask<{ marks?: MarkSpan[] }>("marks", { text })).marks ?? [];
+  }
+
+  async numbering(text: string): Promise<NumberedSpan[]> {
+    return (await this.ask<{ sequence?: NumberedSpan[] }>("numbering", { text })).sequence ?? [];
+  }
+
+  async deferred(text: string, op: "scan" | "jump" | "anchor" | "body", pos?: number, name?: string): Promise<DeferredAnswer> {
+    const body: Record<string, unknown> = { text, op };
+    if (pos !== undefined) body.pos = pos;
+    if (name !== undefined) body.name = name;
+    return this.ask<DeferredAnswer>("deferred", body);
+  }
+
+  async tags(text: string, pos: number, op: "at-opener" | "containing" = "containing"): Promise<TagAnswer> {
+    return this.ask<TagAnswer>("tags", { text, pos, op });
+  }
+
+  async validity(setup: Record<string, unknown>): Promise<ValidityAnswer> {
+    return this.ask<ValidityAnswer>("validity", { setup });
+  }
+
+  async brackets(
+    text: string,
+    op: "enclosing" | "move-out" | "analyze" = "analyze",
+    pos?: number,
+    mode?: "innermost" | "outermost",
+  ): Promise<BracketsAnswer> {
+    const body: Record<string, unknown> = { text, op };
+    if (pos !== undefined) body.pos = pos;
+    if (mode !== undefined) body.mode = mode;
+    return this.ask<BracketsAnswer>("brackets", body);
+  }
+
+  async headingEdit(text: string, pos: number, op: "promote" | "demote" | "level-under" = "level-under"): Promise<HeadingEditAnswer> {
+    return this.ask<HeadingEditAnswer>("headingedit", { text, pos, op });
+  }
+
+  async narrowing(text: string, op: "notes" | "note" = "notes", args: Record<string, unknown> = {}): Promise<NarrowingAnswer> {
+    return this.ask<NarrowingAnswer>("narrowing", { text, op, ...args });
+  }
+
+  async styles(text: string, op: "customs" | "at" | "name-error" = "customs", args: Record<string, unknown> = {}): Promise<StylesAnswer> {
+    return this.ask<StylesAnswer>("styles", { text, op, ...args });
+  }
+
+  async format(text: string, from: string, to: string, opts: { markup?: boolean } = {}): Promise<FormatAnswer> {
+    return this.ask<FormatAnswer>("format", { text, from, to, ...opts });
+  }
+
+  async listEdit(text: string, op: string, args: Record<string, unknown> = {}): Promise<ListEditAnswer> {
+    return this.ask<ListEditAnswer>("listedit", { text, op, ...args });
+  }
+
+  async tableEdit(text: string, op: string, args: Record<string, unknown> = {}): Promise<TableEditAnswer> {
+    return this.ask<TableEditAnswer>("tableedit", { text, op, ...args });
+  }
+
+  async structure(text: string, pos: number, op: "at" | "near" = "at"): Promise<StructureAnswer> {
+    return this.ask<StructureAnswer>("structure", { text, pos, op });
+  }
+
+  async commandEdit(text: string, op: string, args: Record<string, unknown> = {}): Promise<CommandEditAnswer> {
+    return this.ask<CommandEditAnswer>("commandedit", { text, op, ...args });
+  }
+
+  async noteFlow(text: string, op: string, args: Record<string, unknown> = {}): Promise<NoteFlowAnswer> {
+    return this.ask<NoteFlowAnswer>("noteflow", { text, op, ...args });
+  }
+
+  async insertEdit(text: string, op: string, args: Record<string, unknown> = {}): Promise<InsertEditAnswer> {
+    return this.ask<InsertEditAnswer>("insertedit", { text, op, ...args });
   }
 
   async notes(req: NotesRequest): Promise<NotesAnswer> {

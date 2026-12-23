@@ -27,7 +27,8 @@ import * as lists from "../.tmp-test/lists.mjs";
 import * as headings from "../.tmp-test/headings.mjs";
 import * as tables from "../.tmp-test/table.mjs";
 import * as structure from "../.tmp-test/structure.mjs";
-import * as markdown from "../.tmp-test/markdown.mjs";
+// `markdown.ts` is gone (#442): the Markdown and plain-text exports are the
+// engine's `format` service now, and `rules/exports.mjs` asks it.
 import * as spell from "../.tmp-test/spell.mjs";
 import * as brackets from "../.tmp-test/brackets.mjs";
 import { dirOf } from "../tools/paths.mjs";
@@ -202,7 +203,6 @@ export async function run() {
     // had two answers. Now they are the same answer.
     const tbl = `#טבלה(עמודות: 2,\n  תא[דברי רש"י], תא[שני],\n)`;
     check("a table cell reads it the same way", tables.tableAt(tbl, tbl.indexOf("דברי") + 2).cells.length, 2);
-    ok("and the export keeps the abbreviation", markdown.toMarkdown(withG).includes(`רש"י`));
   }
 
   // (2) `list.hebrew` produced a list that prose mode had never heard of.
@@ -270,7 +270,6 @@ export async function run() {
     const node = spans.scan(doc).nodes.find((n) => n.role === "table");
     check("and so does every other reader", node.cols, 3);
     check("with the track list intact", node.widths, ["2fr", "1fr", "1fr"]);
-    ok("the export agrees", markdown.toMarkdown(doc).split("\n")[0].split("|").length === 5);
     // And the round trip the ribbon actually performs.
     const wider = structure.actionById("table.widerColumn").run(doc, doc.indexOf("תא") + 1);
     check("after widening a column it is still three columns", tables.tableAt(wider.text, wider.text.indexOf("תא") + 1).cols, 3);
@@ -311,7 +310,7 @@ export async function run() {
     check("the bracket linter finds nothing wrong", brackets.analyze(paren).problems.length, 0);
     check("so the speculative heal is a no-op", brackets.analyze(paren).healed, paren);
     ok("the spell checker can still see the prose", spell.checkableText(paren).includes("כאן"));
-    ok("and the export keeps it", markdown.toPlainText(paren).includes("פרק ב"));
+    ok("and the plain text keeps it", plainText(paren).includes("פרק ב"));
   }
   {
     // The ribbon. This is verbatim the failure the top of `spans.ts` names as
@@ -454,10 +453,10 @@ export async function run() {
     check(`${label}: the bracket linter finds nothing wrong`, brackets.analyze(doc).problems.length, 0);
     check(`${label}: …so healing is a no-op`, brackets.analyze(doc).healed, doc);
 
-    // No command name survives into the export or into the spell checker.
-    const md = markdown.toPlainText(doc);
+    // No command name survives into the plain text or into the spell checker.
+    const md = plainText(doc);
     for (const n of s.nodes) {
-      notOk(`${label}: #${n.name} does not leak into the export`, md.includes("#" + n.name));
+      notOk(`${label}: #${n.name} does not leak into the plain text`, md.includes("#" + n.name));
       notOk(
         `${label}: #${n.name} is not offered to the spell checker`,
         spell.checkableText(doc).includes(n.name) && !isProse(doc, s, n.name),

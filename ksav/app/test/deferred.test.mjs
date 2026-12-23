@@ -26,7 +26,6 @@ import {
 import { applyPick, noteAt, notesIn, retargetNote } from "../.tmp-test/notes.mjs";
 import { BODY_HOMES, defersBody, COMPANION, includes, includeLine } from "../.tmp-test/deferred.mjs";
 import { DESTINATIONS, destinationArg } from "../.tmp-test/channels.mjs";
-import { toMarkdown } from "../.tmp-test/markdown.mjs";
 
 // Deferred note bodies: the editing model behind #הערה_בשם / #גוף_הערה.
 //
@@ -460,12 +459,10 @@ export async function run() {
 }
 
 // 36. the Word/Markdown export therefore carries deferred notes as footnotes
-{
-  const inline = toMarkdown(`ראש#הערה[הביאור] סוף.\n`);
-  const deferredDoc = toMarkdown(`ראש#הערה_בשם("1") סוף.\n\n#גוף_הערה("1")[הביאור]\n`);
-  check("export: identical to the inline form", deferredDoc, inline);
-  ok("export: it really is a footnote", inline.includes("[^1]"));
-}
+//
+// The export is the engine's now (#442) and this is its own test:
+// `engine/src/docformat.rs`, `a_deferred_note_exports_as_the_note_it_stands_for`.
+// The view no longer has a Markdown writer to test here.
 
 // ---------------------------------------------------------------- the chooser
 

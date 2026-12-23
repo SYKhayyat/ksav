@@ -65,11 +65,9 @@ import {
   englishValue,
 } from "../.tmp-test/channels.mjs";
 import { DEFAULTS, defaultPageSetup } from "../.tmp-test/settings.mjs";
-// The classification moved to `interchange.ts` when Org arrived and the tables
-// stopped being able to say both what a command means and how one format spells
-// it. `toMarkdown` is still Markdown's own.
-import { CLASSIFIED_NAMES } from "../.tmp-test/interchange.mjs";
-import { toMarkdown } from "../.tmp-test/markdown.mjs";
+// `interchange.ts` and `markdown.ts` are deleted (#442): what each construct is
+// and how a dialect spells it moved to the engine's `format` service, with its
+// own tests in `engine/src/docformat.rs`. `plainText` is still the view's.
 import { plainText } from "../.tmp-test/plaintext.mjs";
 import { commands } from "../tools/commands.mjs";
 import { dirOf } from "../tools/paths.mjs";
@@ -239,31 +237,11 @@ export async function run() {
   }
 
   // ------------------------------------------- 4. the export tables are real
-
-  {
-    // `withAliases` keeps an unrecognised key rather than throwing, which is
-    // right — some prelude spellings are not in the pairing — but it means a
-    // mistyped Hebrew name produces a table entry that simply never matches. So
-    // the names are checked against the prelude, from the export's own side.
-    //
-    // The list comes from the module, not from a regex over its source text.
-    // The regex could not tell a table key from a Hebrew word in a comment, it
-    // re-derived the seven tier suffixes on its own side, and it needed a floor
-    // of fifty to prove it had matched anything — a fence whose subject is the
-    // formatting of the file it is guarding. It went red the first time seven
-    // rows moved out of a table for a good reason, which is the whole argument
-    // against reading source as data, made by the fence itself.
-    const keys = new Set(CLASSIFIED_NAMES);
-    const unknown = [...keys].filter((k) => !defined.has(k));
-    check("every export-table name is a command the prelude defines", unknown, []);
-
-    // And the point of all of it, from the outside: both spellings export the
-    // same, including the tier the palette never offered.
-    check("a Hebrew tier-6 note exports", toMarkdown("א#הערה_ו[הערה]").includes("[^1]"), true);
-    check("and so does its English twin", toMarkdown("a#tier6[note]").includes("[^1]"), true);
-    check("a Hebrew list exports", toMarkdown("#רשימה(פריט[א])").trim(), "- א");
-    check("and its English twin", toMarkdown("#bullets(item[a])").trim(), "- a");
-  }
+  //
+  // They are the engine's now (#442): the classification and the two dialects
+  // live in `engine/src/docformat.rs`, which reads the prelude's own pairing
+  // (`docnodes::canonical_name`), and its tests hold both spellings of a
+  // command to the same export.
 
   // ------------------------------- 4½. what one element may overrule, once
 

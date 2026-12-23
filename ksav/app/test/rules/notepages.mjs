@@ -22,8 +22,8 @@
 //   2. A printed line is a note line when its letters are in a note's text on
 //      that source line and not in the prose around it. Lines under ten
 //      letters are left out, as too short to place.
-//   3. It builds the PDF the way `previewpages.mjs` does (`src/org.ts`, then
-//      the release binary's `--engine typst`). It reads the PDF's text per
+//   3. It builds the PDF the way `previewpages.mjs` does (the engine's `format`
+//      service reads the Org, #442, then the release binary's `--engine typst`). It reads the PDF's text per
 //      page with `pdf.mjs`. The runs are put back in reading order: runs right
 //      to left and each run's letters reversed in a right-to-left document.
 //      Only letters are compared: Hebrew in an rtl document, Latin in an ltr
@@ -46,10 +46,9 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
-import { build } from "esbuild";
 import { corpus } from "./corpus.mjs";
-import { APP, KSAV } from "./engine.mjs";
+import { KSAV, engineServer } from "./engine.mjs";
+import { formatsFor } from "./formats.mjs";
 import { judge } from "./expected.mjs";
 import { readPdf } from "./pdf.mjs";
 import { openApp } from "../pageserve.mjs";
@@ -70,9 +69,12 @@ if (!existsSync(bin)) {
   console.log("✗ notepages: no ksav binary: build it with `cargo build --release` in ksav/engine");
   process.exit(1);
 }
-const orgOut = path.join(APP, ".tmp-test", "notepages-org.mjs");
-await build({ entryPoints: [path.join(APP, "src/org.ts")], outfile: orgOut, bundle: true, format: "esm", platform: "node", logLevel: "error" });
-const { fromOrg } = await import(pathToFileURL(orgOut).href);
+const engine = await engineServer();
+if (!engine) {
+  console.log("✗ notepages: no ksav binary: build it with `cargo build --release` in ksav/engine");
+  process.exit(1);
+}
+const formats = await formatsFor(engine);
 const work = mkdtempSync(path.join(tmpdir(), "ksav-notepages-"));
 
 // Every corpus document with a note, heavy ones on their rotation (`budget.mjs`):
@@ -81,8 +83,7 @@ const work = mkdtempSync(path.join(tmpdir(), "ksav-notepages-"));
 const POPULATION = budget.expensiveNow(corpus().filter((d) => d.name.includes(FILTER)));
 console.log(`  ${budget.populationNote("notepages", POPULATION)}`);
 record("the population measured this push", true, budget.populationNote("notepages", POPULATION));
-const DOCS = POPULATION.now
-  .map((d) => ({ ...d, ...fromOrg(readFileSync(d.org, "utf8")) }))
+const DOCS = (await Promise.all(POPULATION.now.map(async (d) => ({ ...d, ...(await formats.fromOrg(readFileSync(d.org, "utf8"))) }))))
   .filter((d) => d.body.includes(NOTE));
 
 // ---- letters -------------------------------------------------------------

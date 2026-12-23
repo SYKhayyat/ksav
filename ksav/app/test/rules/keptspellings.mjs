@@ -14,7 +14,7 @@
 //
 // # What it does
 //
-// - Per corpus document, its Org body (`src/org.ts`) written seven ways:
+// - Per corpus document, its Org body (the engine's `format` service) written seven ways:
 //   - `plain`: the body as it is;
 //   - `crlf`: every line ending `\r\n`;
 //   - `bom`: a UTF-8 byte-order mark in front;
@@ -49,7 +49,8 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { corpus } from "./corpus.mjs";
-import { APP, KSAV } from "./engine.mjs";
+import { APP, KSAV, engineServer } from "./engine.mjs";
+import { formatsFor } from "./formats.mjs";
 import { judge } from "./expected.mjs";
 import { printDifference, readPdf } from "./pdf.mjs";
 
@@ -67,16 +68,23 @@ if (!existsSync(bin)) {
   console.log("✗ keptspellings: no ksav binary: build it with `cargo build --release` in ksav/engine");
   process.exit(1);
 }
+const engine = await engineServer();
+if (!engine) {
+  console.log("✗ keptspellings: no ksav binary: build it with `cargo build --release` in ksav/engine");
+  process.exit(1);
+}
+// The Org reader is the engine's `format` service (#442), not `src/org.ts`.
+const formats = await formatsFor(engine);
 const modOut = path.join(APP, ".tmp-test", "keptspellings-model.mjs");
 await build({
-  stdin: { contents: 'export { fromOrg } from "./src/org.ts"; export { defaultPageSetup } from "./src/settings.ts"; export { parseDoc } from "./src/docs.ts";', resolveDir: APP, loader: "ts" },
+  stdin: { contents: 'export { defaultPageSetup } from "./src/settings.ts"; export { parseDoc } from "./src/docs.ts";', resolveDir: APP, loader: "ts" },
   outfile: modOut,
   bundle: true,
   format: "esm",
   platform: "node",
   logLevel: "error",
 });
-const { fromOrg, defaultPageSetup, parseDoc } = await import(pathToFileURL(modOut).href);
+const { defaultPageSetup, parseDoc } = await import(pathToFileURL(modOut).href);
 const work = mkdtempSync(path.join(tmpdir(), "ksav-keptspellings-"));
 
 const crlf = (s) => s.replace(/\r?\n/gu, "\r\n");
@@ -109,7 +117,7 @@ const wants = (doc, checks) =>
 const ENGINE_CHECKS = ["builds", "prints what plain prints"];
 const DOCS = corpus().filter((d) => wants(d.name, [...ENGINE_CHECKS, "the app reads the plain body"]));
 for (const [i, doc] of DOCS.entries()) {
-  const { body } = fromOrg(readFileSync(doc.org, "utf8"));
+  const { body } = await formats.fromOrg(readFileSync(doc.org, "utf8"));
   // The app's leg: its file reader (`files.ts`, `Blob.text()`) and
   // `parseDoc`. The editor splits lines on `\r\n` itself, so a CRLF body is
   // the plain body.

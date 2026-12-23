@@ -16,9 +16,8 @@ import * as save from "./save";
 import { flushSaves } from "./save";
 import * as docs from "./docs";
 import * as watch from "./watch";
-import * as interchange from "./interchange";
+import type { ImportResult } from "./api";
 import * as docx from "./docx";
-import * as org from "./org";
 import * as share from "./share";
 import * as runtime from "./runtime";
 import { setStatus, holdStatus, closeMenus } from "./runtime";
@@ -113,7 +112,7 @@ export async function openFile() {
     parsed.body,
     parsed.assets,
     parsed.customCommands,
-    parsed.config ?? { dir: docs.inferredDir(parsed.body) },
+    parsed.config ?? { dir: await docs.inferredDir(parsed.body) },
     // Desktop: the file just opened *is* the store (#309). The library gets a
     // metadata record — the path and the title — not a second copy of the text.
     { fileBacked: opened.binding.kind === "tauri" },
@@ -400,7 +399,7 @@ export async function reloadFromDisk() {
  */
 export async function importAs(
   extension: string,
-  convert: (file: File) => Promise<interchange.ImportResult>,
+  convert: (file: File) => Promise<ImportResult>,
 ) {
   closeMenus();
   const picked = await new Promise<File | null>((resolve) => {
@@ -426,9 +425,10 @@ export async function importAs(
   }
   const title = picked.name.replace(new RegExp(`\\${extension}$`, "i"), "") || t("untitled");
   const created = await docs.createDoc(title, result.body);
-  // The direction is read off the text rather than guessed, and written onto the
-  // document's own page setup — where it belongs since B26.
-  await docs.rememberConfig(created.id, { dir: result.dir });
+  // The direction is read off the text by the engine (`direction`), for every
+  // route alike, and written onto the document's own page setup — where it
+  // belongs since B26.
+  await docs.rememberConfig(created.id, { dir: await docs.inferredDir(result.body) });
   await enterDoc(created.id);
   // **Held, not merely set** (#231). An import compiles the document it just
   // created, and the compile's `✓ N pages` landed in this same slot a few
@@ -478,7 +478,24 @@ function droppedLabel(reason: string): string {
 export const importWord = async () =>
   importAs(".docx", async (f) => docx.importDocx(new Uint8Array(await f.arrayBuffer())));
 
-export const importOrg = async () => importAs(".org", async (f) => org.fromOrg(await f.text()));
+/**
+ * Read an Org file as Ksav, through the engine's `format` service (#442).
+ *
+ * The reader used to be `org.ts` in the view, a second implementation of the
+ * same conversion the engine performs. A refusal is thrown with the engine's
+ * own sentence so `importAs` reports it like any other failed import.
+ */
+async function importOrgText(text: string): Promise<ImportResult> {
+  const backend = runtime.backend;
+  if (!backend) throw new Error(t("networkError"));
+  const answer = await backend.format(text, "org", "ksav");
+  if (answer.ok === false || typeof answer.body !== "string") {
+    throw new Error(answer.error ?? t("networkError"));
+  }
+  return { body: answer.body, dropped: answer.dropped ?? [] };
+}
+
+export const importOrg = async () => importAs(".org", async (f) => importOrgText(await f.text()));
 
 /**
  * The door a file name belongs to, when it is not a Ksav document at all.

@@ -337,8 +337,8 @@ function makeState(body: string, writer: boolean, at?: number): EditorState {
 /**
  * The count, on a short beat rather than on every keystroke.
  *
- * `plainText` runs the whole document through five regular expressions, and
- * this was called synchronously from the update listener: 1.9 ms per keystroke on
+ * The words of the document used to be stripped in the view and this was
+ * called synchronously from the update listener: 1.9 ms per keystroke on
  * a 64 KB document, 6.4 ms on a 192 KB one, inside a frame budget of 16 ms that
  * prose mode and CodeMirror are also spending from. Nobody reads a word count at
  * sixty frames a second; a fifth of a second late it is still the same number,
@@ -1132,18 +1132,21 @@ function installHooks() {
       // text that is no longer on screen are the stale surface this app is
       // repeatedly reported for, and the next debounce is already scheduled.
       const text = docTextNow();
-      return scanForBackend(runtime.backend, text).then((scanned) => {
-        if (text !== docTextNow()) return;
-        if (isReviewOpen()) renderReviewPanel(scanned);
+      const stale = () => text !== docTextNow();
+      return scanForBackend(runtime.backend, text).then(async (scanned) => {
+        if (stale()) return;
+        if (isReviewOpen()) await renderReviewPanel(scanned);
+        if (stale()) return;
         if (settings.outline) renderOutline(scanned);
-        if (settings.notesPane) renderNotesPane(scanned);
-        if (settings.marksPane) renderMarksPane(scanned);
+        if (settings.notesPane) await renderNotesPane(scanned);
+        if (stale()) return;
+        if (settings.marksPane) await renderMarksPane(scanned);
         // The find drawer is a view of the document too — of two of them. The
         // source half moves on every keystroke and the printed half moves when
         // the compile lands, and a list of hits into a document that has since
         // been edited is the stale surface this application is repeatedly
         // reported for.
-        if (isPanelOpen("find-drawer")) renderFindPane();
+        if (isPanelOpen("find-drawer")) await renderFindPane();
       });
     },
     openDocHanded: (id) => openDoc(id, { handedOver: true }),

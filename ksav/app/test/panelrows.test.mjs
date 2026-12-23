@@ -15,6 +15,7 @@ import { markersFor, notesIn } from "../.tmp-test/notes.mjs";
 import { LOOKS } from "../.tmp-test/rowlists.mjs";
 import * as commandsdrawer from "../.tmp-test/commandsdrawer.mjs";
 import { outline } from "../.tmp-test/ksav-lang.mjs";
+import { stubWords } from "./fakewords.mjs";
 
 // What the four list panels list, asked directly.
 //
@@ -39,6 +40,9 @@ const DOC = [
 ].join("\n");
 
 export async function run() {
+  // The rows are named by the engine's words now (#373); the stub answers.
+  const words = stubWords();
+  try {
   // ------------------------------------------------------------- row identity
 
   {
@@ -98,7 +102,7 @@ export async function run() {
   // ------------------------------------------------------------- the notes pane
 
   {
-    const list = noteList(notesIn(DOC));
+    const list = await noteList(notesIn(DOC));
     check("both notes are rows", list.rows.length, 2);
     ok("note rows carry semantic identities", list.rows.every((r) => r.id?.startsWith("note:")));
     check("…numbered in reading order", list.rows.map((r) => r.chip), ["1", "2"]);
@@ -115,11 +119,11 @@ export async function run() {
     // A marker whose body has not been written yet has no words. Naming the
     // command is the only honest thing left to show, and showing nothing is not
     // an option — a blank row is a row that looks broken.
-    const list = noteList(notesIn("טקסט#הערה[]\n"));
+    const list = await noteList(notesIn("טקסט#הערה[]\n"));
     ok("an empty note still says what it is", list.rows[0].label.startsWith("#"), list.rows[0].label);
   }
   {
-    check("a document with no notes says so", noteList([]).empty, "notesPaneEmpty");
+    check("a document with no notes says so", (await noteList([])).empty, "notesPaneEmpty");
   }
 
   // ------------------------------------------- the number is the note's, not the row's
@@ -141,7 +145,7 @@ export async function run() {
       "שני#הערה_זרם(\"מקורות\")[מקור־א]\n" +
       "שלישי#הערה_זרם(\"מקורות\")[מקור־ב]\n" +
       "רביעי#הערה_זרם(\"ביאור\")[ביאור־ב]\n";
-    const list = noteList(notesIn(doc), doc);
+    const list = await noteList(notesIn(doc), doc);
     check("four notes, four rows", list.rows.length, 4);
     check(
       "each series counts from one",
@@ -175,7 +179,7 @@ export async function run() {
       { marker: "ב", at: doc.indexOf("שני") },
       { marker: "א", at: doc.indexOf("ביאור־א") },
     ];
-    const list = noteList(notes, doc, markersFor(notes, marks));
+    const list = await noteList(notes, doc, markersFor(notes, marks));
     check(
       "the chip is the glyph the page printed, not the count",
       list.rows.map((r) => r.chip),
@@ -194,7 +198,7 @@ export async function run() {
     // because the fallback would print the same string and the check would pass
     // with the whole mechanism removed.
     const marks = [{ marker: "ב", at: doc.indexOf("שנייה") }];
-    const list = noteList(notes, doc, markersFor(notes, marks));
+    const list = await noteList(notes, doc, markersFor(notes, marks));
     check(
       "an unmarked note counts and the marked one does not shift",
       list.rows.map((r) => r.chip),
@@ -218,7 +222,7 @@ export async function run() {
       { marker: "1", at: doc.indexOf("אבג") },
       { marker: "ב", at: doc.indexOf("דהו") },
     ];
-    const list = noteList(notes, doc, markersFor(notes, marks));
+    const list = await noteList(notes, doc, markersFor(notes, marks));
     check(
       "parent and child each keep their own marker",
       list.rows.map((r) => r.chip),
@@ -248,7 +252,7 @@ export async function run() {
     // With one series there is nothing to tell apart, and a label on every row
     // repeating the only answer is noise. The ordinal is the marker here.
     const doc = "א#הערה[ראשונה]\nב#הערה[שנייה]\nג#הערה[שלישית]\n";
-    const list = noteList(notesIn(doc), doc);
+    const list = await noteList(notesIn(doc), doc);
     check("one series still counts 1, 2, 3", list.rows.map((r) => r.chip), ["1", "2", "3"]);
     check("and says nothing about the series", list.rows.map((r) => r.note), [
       undefined,
@@ -267,7 +271,7 @@ export async function run() {
       "ב#הערה_זרם(\"ביאור\")[במיקום]\n" +
       "ג#הערת_מקור[מקור]\n" +
       "ד#הערה[רגילה]\n";
-    const list = noteList(notesIn(doc), doc);
+    const list = await noteList(notesIn(doc), doc);
     check(
       "one series however it was written",
       list.rows.map((r) => r.note),
@@ -280,7 +284,7 @@ export async function run() {
     // note sits on." One line of a note is enough to recognise it and never
     // enough to read it.
     const long = "פתיחה#הערה[" + "מילה ".repeat(40).trim() + "] וכאן.\n\nשורה אחרת\n";
-    const row = noteList(notesIn(long), long).rows[0];
+    const row = (await noteList(notesIn(long), long)).rows[0];
     ok("the label is cut", row.label.endsWith("…"));
     notOk("…and the whole note is not", row.full.endsWith("…"));
     ok("…and is the note's own words", row.full.startsWith("מילה מילה"));
@@ -290,14 +294,14 @@ export async function run() {
     // The marker's line, not the note's — for a deferred note those are two
     // different lines, and the one worth reading is the sentence.
     const doc = "פתיחה#הערה_בשם(\"א\") וכאן.\n\n#גוף_הערה(\"א\")[דברי הערה]\n";
-    const row = noteList(notesIn(doc), doc).rows[0];
+    const row = (await noteList(notesIn(doc), doc)).rows[0];
     check("the sentence is the context", row.context, "פתיחה † וכאן.");
     check("and the note's own words are the expansion", row.full, "דברי הערה");
   }
   {
     // Without the document there is nothing to quote, and a row must not
     // invent one.
-    const row = noteList(notesIn(DOC)).rows[0];
+    const row = (await noteList(notesIn(DOC))).rows[0];
     check("no document, no context line", row.context, undefined);
     check("the note itself is still there", row.full, "עיין שם היטב");
   }
@@ -305,7 +309,7 @@ export async function run() {
     // A note on a line of its own: nothing but the marker, so there is no
     // sentence to show and the row says so by not offering one.
     const doc = "#הערה[לבד]\n";
-    check("a line that is only the note offers no context", noteList(notesIn(doc), doc).rows[0].context, undefined);
+    check("a line that is only the note offers no context", (await noteList(notesIn(doc), doc)).rows[0].context, undefined);
   }
 
   // ----------------------------------------------------------------- the history
@@ -316,7 +320,7 @@ export async function run() {
     // `#שער[קונטרס בעניני שבת]` — markup, in a list of versions. The notes pane
     // had been flattening its rows with `plainText` all along; the two panels
     // were asked the same question and one of them answered with the source.
-    const list = historyList([{ t: 1000, body: DOC }]);
+    const list = await historyList([{ t: 1000, body: DOC }]);
     ok(
       "a version is named by its words",
       list.rows[0].label.startsWith("קונטרס בעניני שבת פרק א"),
@@ -329,7 +333,7 @@ export async function run() {
     // Newest first, decided here rather than by whoever calls it — "which end is
     // the newest" is exactly the sort of thing that is right in one caller and
     // wrong in the next.
-    const list = historyList([
+    const list = await historyList([
       { t: 1, body: "ראשון" },
       { t: 2, body: "שני" },
       { t: 3, body: "שלישי" },
@@ -344,18 +348,18 @@ export async function run() {
     );
   }
   {
-    check("no versions says so", historyList([]).empty, "noHistory");
-    check("a blank version still gets a row", historyList([{ t: 1, body: "" }]).rows[0].label, "—");
+    check("no versions says so", (await historyList([])).empty, "noHistory");
+    check("a blank version still gets a row", (await historyList([{ t: 1, body: "" }])).rows[0].label, "—");
   }
 
   // ------------------------------------------------------------------ the gist
 
   {
-    check("markup is flattened away", gist("#הדגשה[שלום] עולם"), "שלום עולם");
-    check("whitespace collapses", gist("שלום\n\n   עולם"), "שלום עולם");
-    check("a short line is left alone", gist("שלום"), "שלום");
+    check("markup is flattened away", await gist("#הדגשה[שלום] עולם"), "שלום עולם");
+    check("whitespace collapses", await gist("שלום\n\n   עולם"), "שלום עולם");
+    check("a short line is left alone", await gist("שלום"), "שלום");
     const long = "מילה ".repeat(40);
-    const cut = gist(long);
+    const cut = await gist(long);
     ok("a long line is cut", cut.endsWith("…"), cut);
     ok("…to about the limit", [...cut].length <= 61, `${[...cut].length} characters`);
     // Counted in characters, not in UTF-16 units. Every nikud point is a unit of
@@ -365,8 +369,8 @@ export async function run() {
     const plain = "בראשית ".repeat(12);
     check(
       "nikud does not count as words",
-      gist(pointed).split(" ").length,
-      gist(plain).split(" ").length,
+      (await gist(pointed)).split(" ").length,
+      (await gist(plain)).split(" ").length,
     );
   }
 
@@ -494,6 +498,9 @@ export async function run() {
     // sixty is the failure the palette's `hidden` count exists to confess to.
     const many = Array.from({ length: PALETTE_COMMANDS + 40 }, (_, i) => command("פקודה" + i));
     check("every command is listed", commandGroups(many, {}, "", "he", "default").shown, many.length);
+  }
+  } finally {
+    words.restore();
   }
 }
 

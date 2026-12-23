@@ -15,11 +15,12 @@
 // through the one door nobody was watching.
 //
 // So the population here is **computed**: every module in `app/src` that reads the
-// document (`docTextOf`, `sliceDoc(`, `scan(`, `plainText(`) and does not build
-// DOM (`el(`, `createElement`, `classList`, `innerHTML`, `append(`). A module that
-// draws is a renderer and has a reason to read; a module that reads without
-// drawing is either the model or the wiring between it and the renderers, and
-// which one it is has to be *said*, in this file, with a category.
+// document (`docTextOf`, `sliceDoc(`, `scan(`) and does not build DOM (`el(`,
+// `createElement`, `classList`, `innerHTML`, `append(`). A module that draws is a
+// renderer and has a reason to read; a module that reads without drawing is either
+// the model or the wiring between it and the renderers, and which one it is has
+// to be *said*, in this file, with a category. `plainText(` left this list with
+// `plaintext.ts` (#373): words are the engine's `words` service now.
 //
 // A module that draws through CodeMirror decorations — `narrowing.ts` marks a
 // note, `paneview.ts` draws a line — is a renderer that this rule does not see,
@@ -64,7 +65,7 @@ import { CLASSIFIED, KINDS } from "./ownership.mjs";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SRC = path.join(HERE, "../../src");
 
-const READS = /docTextOf|sliceDoc\(|\bscan\(|plainText\(/u;
+const READS = /docTextOf|sliceDoc\(|\bscan\(/u;
 const DRAWS = /\bel\(|createElement|classList|innerHTML|append\(/u;
 
 
@@ -111,12 +112,15 @@ const noIssue = model.filter(([, v]) => !Number.isInteger(v.issue)).map(([n]) =>
 record("every model entry names the issue that moves it", noIssue.length === 0, noIssue.join(", "));
 
 // ---- 5. the two numbers that may only fall ----
-const MODEL_OF_VIEW = 16; // 2026-12-15. The target is 0: lower it in the commit that retires one.
+const MODEL_OF_VIEW = 15; // 2026-12-15. The target is 0: lower it in the commit that retires one.
 // 43 since 21 December 2026, with no new reading: the word count moved out of
 // `layout.ts`, which draws and so was never counted here, into `wordcount.ts`.
 // 42 since the format conversion moved to the engine (#442): `interchange.ts`
 // was the one reader of that group.
-const READERS = 42; // A new reader is red until it is classified; a retired one lowers this.
+// 40 since `plaintext.ts` and `panelrows.ts` stopped reading the document (#373):
+// the words of a range are the engine's `words` service now, and `panelrows.ts`
+// asks it rather than stripping markup itself.
+const READERS = 40; // A new reader is red until it is classified; a retired one lowers this.
 
 record(
   `at most ${MODEL_OF_VIEW} modules of the view hold part of the model`,

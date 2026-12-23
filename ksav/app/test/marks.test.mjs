@@ -14,10 +14,13 @@ import { check, notOk, ok } from "./harness.mjs";
 import * as marks from "../.tmp-test/marks.mjs";
 import * as panelrows from "../.tmp-test/panelrows.mjs";
 import { hasKey } from "../.tmp-test/i18n.mjs";
+import { stubWords } from "./fakewords.mjs";
 
 const found = (doc) => marks.marksIn(doc).map((m) => [m.cls, m.text]);
 
 export async function run() {
+  const words = stubWords();
+  try {
   // ---------------------------------------------------------------- the classes
   {
     // Styled and collected are two registers, and they no longer nest. They did
@@ -135,7 +138,7 @@ export async function run() {
   // ---------------------------------------------------------------- the rows
   {
     const doc = "#ציון[א] #ציון[ב] #דיבור_המתחיל[ג]";
-    const list = panelrows.markList(marks.marksIn(doc), marks.MARK_CLASSES);
+    const list = await panelrows.markList(marks.marksIn(doc), marks.MARK_CLASSES);
     check(
       "grouped by class, in the register's order",
       list.rows.map((r) => [r.indent, r.label, r.chip ?? ""]),
@@ -155,12 +158,12 @@ export async function run() {
     // The count is on the class row, which is the answer to the question a writer
     // opened the list with. Without it the pane says "here they are" and leaves
     // the counting to the reader.
-    const list = panelrows.markList(marks.marksIn("#ציון[א] #ציון[ב] #ציון[ג]"), marks.MARK_CLASSES);
+    const list = await panelrows.markList(marks.marksIn("#ציון[א] #ציון[ב] #ציון[ג]"), marks.MARK_CLASSES);
     check("the class row carries the count", list.rows[0].chip, "3");
   }
 
   {
-    const empty = panelrows.markList([], marks.MARK_CLASSES);
+    const empty = await panelrows.markList([], marks.MARK_CLASSES);
     check("an empty document says so rather than showing a blank", empty.empty, "marksPaneEmpty");
     check("…with no rows", empty.rows, []);
     ok("and the empty state is a real key", hasKey("marksPaneEmpty"));
@@ -169,7 +172,7 @@ export async function run() {
   {
     // A class the caller does not ask for is not printed, which is what makes a
     // filtered list possible without a second row builder.
-    const list = panelrows.markList(marks.marksIn("#ציון[א] #דיבור_המתחיל[ב]"), ["דיבור_המתחיל"]);
+    const list = await panelrows.markList(marks.marksIn("#ציון[א] #דיבור_המתחיל[ב]"), ["דיבור_המתחיל"]);
     check("only the asked-for class is listed", list.rows.map((r) => r.label), ["דיבור_המתחיל", "ב"]);
   }
 
@@ -177,7 +180,7 @@ export async function run() {
     // A mark with no words falls back to naming its command, the way a note with
     // no body does in the notes pane. Blank rows in a list of clickable things are
     // rows nobody can tell apart.
-    const list = panelrows.markList(marks.marksIn("#גמרא[][]"), marks.MARK_CLASSES);
+    const list = await panelrows.markList(marks.marksIn("#גמרא[][]"), marks.MARK_CLASSES);
     check("an empty mark is labelled by its command", list.rows[1].label, "#גמרא");
     notOk("and carries no full text", list.rows[1].full);
   }
@@ -224,5 +227,8 @@ export async function run() {
         ok(part + " is a part of " + cls, marks.CLASS_PARTS[cls].includes(part));
       }
     }
+  }
+  } finally {
+    words.restore();
   }
 }

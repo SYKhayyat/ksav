@@ -17,7 +17,7 @@
 // **What the counts cannot see** is work on a list already taken out of the
 // scan: the walk over every bracket per visible line was exactly that. So a run
 // of caret moves is also timed against a scan of the same document in the same
-// process, the way `plaintextcost.test.mjs` does it.
+// process, the way `changecost.test.mjs` does it.
 //
 // The other half holds the answer still: the nesting is checked against its
 // definition written out the long way, at every position of a few hundred

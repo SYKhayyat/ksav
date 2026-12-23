@@ -26,13 +26,14 @@ import { type AssembledSource, type BuildResult, type CompileResult, type DocCon
 import { scanForBackend } from "./scanmemo";
 import { docTextOf, lexPassCount, scanMissCount } from "./spans";
 import type { Scan as SpanScan } from "./spans";
-import { markupPassCount } from "./plaintext";
 
 // The work counters, registered here because this module already imports both
 // sources of the taller counts and `counters.ts` deliberately imports neither
 // (see its header: the boundary fence counts the modules that import the
-// grammar, and a tally is not a reading of the document).
-exposeCounters({ lex: lexPassCount, scanMiss: scanMissCount, markup: markupPassCount });
+// grammar, and a tally is not a reading of the document). The markup pass was
+// `plaintext.ts`'s; it is the engine's `words` service now (#373), so its count
+// retired with the module.
+exposeCounters({ lex: lexPassCount, scanMiss: scanMissCount });
 
 /** Called after a compile lands, so the shell can refresh what depends on it. */
 let afterCompile: () => void = () => {};

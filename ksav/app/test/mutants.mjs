@@ -161,8 +161,8 @@ const MUTANTS = [
     steps: [
       {
         replace: "test/boundary.test.mjs",
-        from: '    file: "plaintext",\n    service: "words",',
-        to: '    file: "plaintext",\n    service: null,',
+        from: '    file: "spans",\n    service: "scan",',
+        to: '    file: "spans",\n    service: null,',
       },
     ],
   },

@@ -322,7 +322,7 @@ export interface Scan {
    *
    * Literal text to Typst, and now to this scanner: a command written inside a
    * code sample is not a call. Kept apart from `comments` because a code sample
-   * **prints**, so `plainText` must keep it and colouring it as a comment would
+   * **prints**, so the words of a range must keep it and colouring it as a comment would
    * grey out the one thing the writer put there to be read.
    */
   raws: Comment[];
@@ -840,7 +840,7 @@ function lexCore(
     // Skipped the way a comment is skipped — by moving `i` past it — so no
     // head, delimiter or group inside it exists to be filtered out later. The
     // region is recorded separately rather than added to `comments`, because a
-    // code sample **prints**: `plainText` must keep it, and colouring it as a
+    // code sample **prints**: the words of a range must keep it, and colouring it as a
     // comment would grey out the one thing the writer put there to be read.
     //
     // In both contexts: a raw block is an expression too, so
@@ -1889,7 +1889,7 @@ function scanUncached(text: string): Scan {
 /**
  * The scan of `text` from nothing, reading and writing no cache — the oracle
  * the incremental path is held to, and the scan of a string that is not a
- * document (`plaintext.ts::plainTextApart`).
+ * document (the note chips ask the engine's `words` service now, #373).
  */
 export function scanFromScratch(text: string): Scan {
   const strict = lexCore(text, { recover: false });

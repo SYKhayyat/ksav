@@ -15,7 +15,7 @@
 import type { EditorView, KeyBinding } from "@codemirror/view";
 import { deleteNote, notesIn, type NoteSpan } from "./notes";
 import { docTextOf, scan } from "./spans";
-import { plainText } from "./plaintext";
+import { wordsOf } from "./words";
 
 type NoteDelete = "twoStep" | "immediate";
 
@@ -36,10 +36,19 @@ export function changeBetween(a: string, b: string): { from: number; to: number;
   return { from: p, to: a.length - q, insert: b.slice(p, b.length - q) };
 }
 
-/** The first words of a note, for the hint a first keystroke shows. */
-function firstWords(note: NoteSpan, n = 5): string {
-  const words = plainText(note.text).split(/\s+/).filter(Boolean);
-  return words.slice(0, n).join(" ") + (words.length > n ? "…" : "");
+/**
+ * The first words of a note, for the hint a first keystroke shows.
+ *
+ * The words are the engine's answer (#373), so the hint lands when that answer
+ * does; the marker is selected and the key consumed at once, and the cache keeps
+ * a second press on the same note from asking again. This is the one Backspace
+ * on a marker, never an ordinary keystroke.
+ */
+function firstWords(note: NoteSpan, say: (words: string) => void, n = 5): void {
+  void wordsOf(note.text).then((plain) => {
+    const words = plain.split(/\s+/).filter(Boolean);
+    say(words.slice(0, n).join(" ") + (words.length > n ? "…" : ""));
+  });
 }
 
 /**
@@ -53,7 +62,7 @@ export function deleteIntoNote(view: EditorView, forward: boolean, mode: NoteDel
   if (!note) return sel.empty ? unwrapAt(view, doc, sel.head, forward) : false;
   if (mode === "twoStep" && sel.empty) {
     view.dispatch({ selection: { anchor: note.from, head: note.to }, scrollIntoView: true });
-    hint(firstWords(note));
+    firstWords(note, hint);
     return true;
   }
   const { text, caret } = deleteNote(doc, note);

@@ -7,6 +7,7 @@
 
 import { check, ok } from "./harness.mjs";
 import * as review from "../.tmp-test/review.mjs";
+import { stubWords } from "./fakewords.mjs";
 
 export async function run() {
   // ------------------------------------------------------------ scanning
@@ -101,11 +102,16 @@ export async function run() {
 
   // ------------------------------------------------------------ excerpts
   {
-    check("an excerpt strips the markup", review.excerpt("#הדגשה[מודגש] רגיל"), "מודגש רגיל");
-    check("an excerpt collapses whitespace", review.excerpt("א   \n  ב"), "א ב");
-    const long = review.excerpt("א".repeat(200));
-    ok(`an excerpt is bounded (${long.length})`, long.length <= 60);
-    check("…and says it was cut", long.endsWith("…"), true);
+    const words = stubWords();
+    try {
+      check("an excerpt strips the markup", await review.excerpt("#הדגשה[מודגש] רגיל"), "מודגש רגיל");
+      check("an excerpt collapses whitespace", await review.excerpt("א   \n  ב"), "א ב");
+      const long = await review.excerpt("א".repeat(200));
+      ok(`an excerpt is bounded (${long.length})`, long.length <= 60);
+      check("…and says it was cut", long.endsWith("…"), true);
+    } finally {
+      words.restore();
+    }
   }
 
   // ------------------------------------------------------------ the view

@@ -29,6 +29,7 @@ import * as panelrows from "../.tmp-test/panelrows.mjs";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { dirOf } from "../tools/paths.mjs";
+import { stubWords } from "./fakewords.mjs";
 
 const SRC = path.join(dirOf(import.meta.url), "..", "src");
 const ROWLISTS = readFileSync(path.join(SRC, "rowlists.ts"), "utf8");
@@ -53,6 +54,9 @@ function traced(text, line, y = 100) {
 }
 
 export async function run() {
+  // The find rows are named by the engine's words now (#373).
+  const words = stubWords();
+  try {
   // --------------------------------------------------------- the source half
 
   {
@@ -228,7 +232,7 @@ export async function run() {
   // ------------------------------------------------------------- the rows
 
   {
-    const rows = panelrows.findList(
+    const rows = await panelrows.findList(
       find.findIn("אלף", [page("אלף")], "אלף", { scope: "both" }),
       "אלף",
       "both",
@@ -241,7 +245,7 @@ export async function run() {
   {
     // A "0 in the source" heading under a preview-only scope would be a count
     // of something nobody counted.
-    const rows = panelrows.findList(
+    const rows = await panelrows.findList(
       find.findIn("אלף", [page("אלף")], "אלף", { scope: "preview" }),
       "אלף",
       "preview",
@@ -253,7 +257,7 @@ export async function run() {
   {
     // The empty half is still named. A list that silently omits it reads as
     // though the search never looked there — the marks pane's complaint again.
-    const rows = panelrows.findList(
+    const rows = await panelrows.findList(
       find.findIn("אלף", [page("בית")], "אלף", { scope: "both" }),
       "אלף",
       "both",
@@ -265,7 +269,7 @@ export async function run() {
   }
 
   {
-    const rows = panelrows.findList(
+    const rows = await panelrows.findList(
       find.findIn("אלף", null, "אלף", { scope: "both" }),
       "אלף",
       "both",
@@ -281,13 +285,13 @@ export async function run() {
   }
 
   {
-    const rows = panelrows.findList(find.findIn("אלף", null, "", { scope: "both" }), "", "both");
+    const rows = await panelrows.findList(find.findIn("אלף", null, "", { scope: "both" }), "", "both");
     check("nothing asked is its own empty state", rows.empty, "findNothingAsked");
   }
 
   {
-    const hit = panelrows
-      .findList(find.findIn("", [[traced("אלף בית", 4, 260)]], "אלף", { scope: "preview" }), "אלף", "preview")
+    const hit = (await panelrows
+      .findList(find.findIn("", [[traced("אלף בית", 4, 260)]], "אלף", { scope: "preview" }), "אלף", "preview"))
       .rows.find((r) => r.does.kind === "hit" && r.does.page !== undefined);
     check("a printed row carries the page", hit.does.page, 1);
     check("...and the point on it", hit.does.y, 260);
@@ -382,5 +386,8 @@ export async function run() {
       },
     );
     check("a hit puts the caret where it can be typed", events, [["jump", 12], ["page", 3, 48]]);
+  }
+  } finally {
+    words.restore();
   }
 }

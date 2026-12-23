@@ -96,7 +96,7 @@ export async function renderHistory() {
   // reconciling; deleting only the first empty marker left old cost notes and
   // clear buttons behind on every refresh.
   host.querySelectorAll<HTMLElement>(".history-scope, .history-footer").forEach((node) => node.remove());
-  drawList(host, historyList(snaps), LOOKS.history, snaps);
+  drawList(host, await historyList(snaps), LOOKS.history, snaps);
   // Say whose history this is: with one list per document, the title is the
   // thing that makes "restore" a safe button to press. Prepended after the fact
   // because `drawList` owns the list and this is not part of it.

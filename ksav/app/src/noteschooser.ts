@@ -17,7 +17,7 @@ import { t, tf } from "./i18n";
 import { dirLang } from "./insert";
 import { applyPick } from "./notes";
 import { docTextOf } from "./spans";
-import { plainText } from "./plaintext";
+import { wordsOf } from "./words";
 import { setSafeSvg } from "./svgsafe";
 import { docConfig } from "./settings";
 import { settings } from "./settings";
@@ -169,8 +169,9 @@ async function fillNotePreview(host: HTMLElement, pick: NotePick) {
   // The writer's own words, with the markup taken out. Slicing raw source at 700
   // characters lands in the middle of a bracket about as often as not, and a
   // preview that silently never appears because the excerpt would not compile is
-  // worse than an honest sketch. So: strip the commands, keep the prose.
-  const own = plainText(docTextOf(runtime.view.state.doc)).slice(0, 700);
+  // worse than an honest sketch. So: the engine's words of the document, kept to
+  // the opening. Asked on opening the chooser, not on a keystroke.
+  const own = (await wordsOf(docTextOf(runtime.view.state.doc))).slice(0, 700);
   const filler = Array.from({ length: 18 }, (_, i) => t("notePreviewLine") + " " + (i + 1)).join(
     "\n\n",
   );

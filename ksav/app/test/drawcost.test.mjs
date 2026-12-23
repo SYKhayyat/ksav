@@ -27,8 +27,9 @@
 // tally says how many of the rest were.
 //
 // A chip now outlives the version of the document it was made in, so what it
-// holds is fenced too: its words come from its own markup by a function no
-// chip owns, and asking for them leaves the scan's memo alone.
+// holds is fenced too: its words are the engine's answer for its own markup
+// (#373), asked through the shared cache and never made by a function the chip
+// owns, and asking for them leaves the scan's memo alone.
 
 import { check, ok } from "./harness.mjs";
 import { atMost, meter } from "./costs.mjs";
@@ -36,7 +37,8 @@ import { EditorState } from "@codemirror/state";
 import { FootnoteWidget, proseMode, wholeDrawCount } from "../.tmp-test/ksav-lang.mjs";
 import { hiding, leaderCaret, narrowAnchor, narrowedTo, narrowing, notesSpanFromNothing, setLeaderCaret, setNarrow, spanAt, wholeListCount } from "../.tmp-test/narrowing.mjs";
 import { notesIn } from "../.tmp-test/notes.mjs";
-import { plainTextApart, plainTextIn } from "../.tmp-test/plaintext.mjs";
+import { wordsOf } from "../.tmp-test/words.mjs";
+import { settled, stubWords } from "./fakewords.mjs";
 import { clearScanCache, editBetween, scan, scanMissCount } from "../.tmp-test/spans.mjs";
 import { SEFER_810, list, sefer, table } from "../tools/seferfixture.mjs";
 
@@ -212,7 +214,7 @@ function chain(start, narrow, seed, steps) {
   return tally;
 }
 
-export function run() {
+export async function run() {
   // ------------------------------------------------ the answer, held still
   const docs = {
     sefer: sefer(30),
@@ -370,26 +372,53 @@ export function run() {
 
   // ------------------------------------------------ what a chip holds
   {
-    const doc = docs["notes of every kind"];
-    clearScanCache();
-    const state = EditorState.create({ doc, extensions: WRITER });
-    const chips = [];
-    for (const it = state.field(proseMode).deco.iter(); it.value; it.next()) {
-      if (it.value.spec.widget instanceof FootnoteWidget) chips.push({ from: it.from, widget: it.value.spec.widget });
+    const words = stubWords();
+    try {
+      const doc = docs["notes of every kind"];
+      clearScanCache();
+      const state = EditorState.create({ doc, extensions: WRITER });
+      const chips = [];
+      for (const it = state.field(proseMode).deco.iter(); it.value; it.next()) {
+        if (it.value.spec.widget instanceof FootnoteWidget) chips.push({ from: it.from, widget: it.value.spec.widget });
+      }
+      const s = scan(doc);
+      const inline = notesIn(doc).filter((n) => n.hasBody && s.byStart.get(n.from)?.bodies[0]?.from === n.bodyFrom);
+      const byStart = new Map(inline.map((n) => [n.from, n]));
+      const drawn = chips.filter((c) => byStart.has(c.from));
+      ok("the document's notes are drawn as chips", drawn.length > 300, drawn.length);
+      check("a chip owns no words function of its own", drawn.findIndex((c) => "words" in c.widget), -1);
+      check(
+        "and a chip carries the source where the note stands",
+        drawn.findIndex((c) => {
+          const n = byStart.get(c.from);
+          return c.widget.source !== doc.slice(n.bodyFrom, n.bodyTo);
+        }),
+        -1,
+      );
+      const misses = scanMissCount();
+      const chip = drawn[0].widget;
+      const had = globalThis.document;
+      globalThis.document = { createElement: (tag) => ({ tag }) };
+      try {
+        const before = words.asked.length;
+        const shown = chip.toDOM();
+        check("a chip that is drawn carries its label", [shown.tag, shown.className, shown.textContent], ["sup", "pm-fn", chip.label]);
+        await settled();
+        const want = await wordsOf(chip.source);
+        check("and its note's words on hover are the engine's answer", shown.title, want);
+        check("asked once for that source", words.asked.length - before, 1);
+        const again = chip.toDOM();
+        await settled();
+        check("a chip drawn again reads the answer from the cache", again.title, want);
+        check("and asks nothing more", words.asked.length - before, 1);
+      } finally {
+        if (had === undefined) delete globalThis.document;
+        else globalThis.document = had;
+      }
+      check("asking for a chip's words scans nothing into the memo the next edit is scanned from", scanMissCount() - misses, 0);
+    } finally {
+      words.restore();
     }
-    const s = scan(doc);
-    const inline = notesIn(doc).filter((n) => n.hasBody && s.byStart.get(n.from)?.bodies[0]?.from === n.bodyFrom);
-    const byStart = new Map(inline.map((n) => [n.from, n]));
-    const drawn = chips.filter((c) => byStart.has(c.from));
-    ok("the document's notes are drawn as chips", drawn.length > 300, drawn.length);
-    check("a chip's words are made by a function no chip owns", drawn.findIndex((c) => c.widget.words !== plainTextApart), -1);
-    const misses = scanMissCount();
-    const differs = drawn.findIndex((c) => {
-      const n = byStart.get(c.from);
-      return c.widget.words(c.widget.source) !== plainTextIn(s, n.bodyFrom, n.bodyTo);
-    });
-    check("and they are the words the note has where it stands", differs, -1);
-    check("asking for them scans nothing into the memo the next edit is scanned from", scanMissCount() - misses, 0);
   }
 
   // ------------------------------------------------ a keystroke, counted

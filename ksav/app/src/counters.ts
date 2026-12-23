@@ -9,13 +9,13 @@
 // documents on 2026-12-15, all green when run alone.
 //
 // What can be asserted is *work*: how many times the lexer ran, how many
-// whole-document scans were taken, how many times the markup was walked. Those
-// numbers are the same on a fast machine and a loaded one, and they are the thing
+// whole-document scans were taken. Those numbers are the same on a fast machine
+// and a loaded one, and they are the thing
 // the writer actually feels — a keystroke that re-lexes a 500 KB sefer is slow on
 // every machine there will ever be.
 //
 // The counters came first and were written for exactly this (`lexPassCount` in
-// `spans.ts:994`, `markupPassCount` in `plaintext.ts:44`); what did not exist was
+// `spans.ts:994`, `markupPassCount` in the now-deleted `plaintext.ts:44`); what did not exist was
 // a way for a *browser* fence to read the page's own copy, which is the copy that
 // did the work. `customizeState()` in `ribboncustomize.ts:689` is the precedent:
 // a named export whose doc comment says it is for a fence.
@@ -37,8 +37,6 @@ export interface WorkCounters {
   lex: number;
   /** Times a whole-document scan was taken rather than an incremental one. */
   scanMiss: number;
-  /** Times the markup of a whole document was worked out for the plain text. */
-  markup: number;
 }
 
 /**
@@ -54,11 +52,10 @@ export function countCompile(): void {
   LAYOUTS++;
 }
 
-/** Where the three taller counts live. Handed in, not imported — see the header. */
+/** Where the two taller counts live. Handed in, not imported — see the header. */
 export interface Sources {
   lex: () => number;
   scanMiss: () => number;
-  markup: () => number;
 }
 
 let SOURCES: Sources | null = null;
@@ -69,7 +66,6 @@ export function counters(): WorkCounters {
     compiles: LAYOUTS,
     lex: SOURCES?.lex() ?? 0,
     scanMiss: SOURCES?.scanMiss() ?? 0,
-    markup: SOURCES?.markup() ?? 0,
   };
 }
 

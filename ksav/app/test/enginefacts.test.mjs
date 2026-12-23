@@ -295,8 +295,16 @@ export async function run() {
       const at = prelude.indexOf(`#let ${name} = (`);
       ok(`the prelude declares ${name}`, at >= 0, () => `${name} is not in ksav.typ`);
       if (at < 0) return [];
-      const block = prelude.slice(at, prelude.indexOf("\n)", at));
-      return [...block.matchAll(/^\s{2}([A-Za-z֐-׿_][A-Za-z0-9֐-׿_]*):/gmu)].map((m) => m[1]);
+      // Every key in the dictionary, whatever the layout puts on one line: a
+      // key is an identifier after the block's `(` or a `,` and before its `:`.
+      // #69 wrote five heading keys and three list keys onto a shared line, and
+      // a reader that only saw a key at the start of a line reported them
+      // missing while the panel offered them — the fence was measuring the
+      // file's line breaks instead of the dictionary.
+      const block = prelude
+        .slice(at, prelude.indexOf("\n)", at))
+        .replace(/\/\/[^\n]*/gu, "");
+      return [...block.matchAll(/[(,]\s*([A-Za-z֐-׿_][A-Za-z0-9֐-׿_]*)\s*:/gu)].map((m) => m[1]);
     };
 
     // Which of the prelude's lists each kind is actually split against. Without

@@ -790,3 +790,31 @@ fn typst_prints_a_lone_parallel_side_and_refuses_an_unknown_layout() {
         "an unknown option compiled"
     );
 }
+
+/// Six notes deep in two series inside a parallel pair: every level's text
+/// and every series survives in each writer, and nothing is refused.
+#[test]
+fn six_deep_notes_and_two_series_in_a_parallel_pair_keep_every_text() {
+    let source = "#מקביל(פריסה: \"עמודים\", עיגון: \"בלוקים\")[\
+        אב#הערה[בן#הערה_ב[גד#הערה_ג[דה#הערה_ד[הו#הערה_ה[זן]]]]] \
+        מקור#הערה_זרם(\"מקורות\")[מראה]][Translation]\n";
+    let doc = read(source);
+    let tex = latex::emit(&doc);
+    assert!(tex.contains("series={A,B,C,D,E,F}"), "{tex}");
+    assert!(!tex.contains("\\ksavrefused"), "{tex}");
+    for word in ["אב", "בן", "גד", "דה", "הו", "זן", "מראה", "Translation"] {
+        assert!(tex.contains(word), "{word} missing from:\n{tex}");
+    }
+    let ctx = context::emit(&doc);
+    assert!(!ctx.contains("\\ksavrefused"), "{ctx}");
+    for word in ["אב", "בן", "גד", "דה", "הו", "זן", "מראה", "Translation"] {
+        assert!(ctx.contains(word), "{word} missing from:\n{ctx}");
+    }
+    let printed = common::page_text(source);
+    for word in ["אב", "בן", "גד", "דה", "הו", "זן", "מראה", "Translation"] {
+        assert!(
+            printed.contains(word),
+            "{word} missing from Typst:\n{printed}"
+        );
+    }
+}

@@ -271,7 +271,7 @@ export function fillParagraphStyles(sel: HTMLSelectElement) {
 }
 
 /** What the dropdown should be showing, given where the caret is. */
-export function paragraphStyleAt(doc: string, pos: number): string {
+function paragraphStyleAt(doc: string, pos: number): string {
   const own = styles.customStyleAt(doc, pos);
   if (own) return `custom:${own.name}`;
   const heading = heads.headingAt(doc, pos);

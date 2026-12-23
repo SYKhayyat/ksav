@@ -28,9 +28,6 @@
 
 /** Typst's line comment. Everything after it on the line is not the document. */
 export const LINE = "//";
-/** Typst's block comment, which may span lines. */
-export const BLOCK_OPEN = "/*";
-export const BLOCK_CLOSE = "*/";
 /**
  * The fold's marks — line comments, so they are invisible to the compiler, and
  * braces, so they are legible to a person.

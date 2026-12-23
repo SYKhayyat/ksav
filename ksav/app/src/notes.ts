@@ -942,7 +942,7 @@ function destRest(rest: string, pick: NotePick, lang: "he" | "en"): string {
  * the engine about the very same string before it does (`snippetAtNow`): two
  * spellings would warm the shelf under a key whose answer is about other text.
  */
-export function noteChosen(doc: string, selectionFrom: number, pick: NotePick, sel: { marker?: string } = {}): string {
+function noteChosen(doc: string, selectionFrom: number, pick: NotePick, sel: { marker?: string } = {}): string {
   const lang = docLangAt(doc, selectionFrom);
   return sel.marker ? translated(sel.marker, lang) : pickLine(pick, lang);
 }

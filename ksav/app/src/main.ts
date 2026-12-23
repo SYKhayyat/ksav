@@ -1122,7 +1122,7 @@ function wirePanels() {
  * every one of them, and how the panel came to print a margin the open document
  * was not laid out on.
  */
-export function adoptPageSetupAsDefault(): void {
+function adoptPageSetupAsDefault(): void {
   settings.newDocument = ownPageSetup(docConfig());
   saveSettings();
   showChromeNotice("setupIsDefault");

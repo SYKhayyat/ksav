@@ -17,7 +17,7 @@ import type { InsertEditAnswer } from "./api";
 import { insertEdit, remembered } from "./edits";
 
 /** The three edges, in the order every surface offers them (`settings.ALIGN_ORDER`). */
-export const ALIGN_EDGES = ["left", "center", "right"] as const;
+const ALIGN_EDGES = ["left", "center", "right"] as const;
 export type AlignEdge = (typeof ALIGN_EDGES)[number];
 
 /**

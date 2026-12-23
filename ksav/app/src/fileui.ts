@@ -181,6 +181,25 @@ function showChosenBody(id: string, body: string) {
   loadBody(body);
 }
 
+/**
+ * Keep the version about to be replaced in that document's history.
+ *
+ * `id` may be a document other than the one on screen (`openBound` is reached
+ * from Open, which can match a library entry that is not the current tab), so
+ * the text is passed rather than read off the editor, and the current-document
+ * path keeps the baseline refresh only when it really is the current one.
+ */
+async function keepBeforeReplace(id: string, body: string): Promise<boolean> {
+  if (runtime.currentDoc?.id === id) return keepCurrentText();
+  try {
+    await docs.pushSnapshot(id, body);
+    return true;
+  } catch (e) {
+    save.reportSaveFailure(e);
+    return false;
+  }
+}
+
 async function openBound(id: string, opened: { text: string; binding: files.FileBinding }) {
   await takeLayoutBeside(id, opened.binding);
   const stored = await docs.getDoc(id);
@@ -193,7 +212,7 @@ async function openBound(id: string, opened: { text: string; binding: files.File
       if (runtime.currentDoc?.id === id && runtime.docText() !== stored.body) {
         // Replacing the editor's own text with the file's is the same
         // destructive act as reload-from-disk, and gets the same safety copy.
-        if (!(await keepCurrentText())) return;
+        if (!(await keepBeforeReplace(id, stored.body))) return;
         showChosenBody(id, stored.body);
       }
       save.markFileSaved(id);
@@ -219,7 +238,7 @@ async function openBound(id: string, opened: { text: string; binding: files.File
       // The text being replaced is kept first: taking the file is destructive,
       // and the history is the only thing that makes it reversible (the same
       // rule `reloadFromDisk` follows).
-      if (!(await keepCurrentText())) return;
+      if (!(await keepBeforeReplace(id, stored.body))) return;
       const merged = {
         ...stored,
         body: onDisk.body,

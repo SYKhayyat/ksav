@@ -978,8 +978,9 @@ mod tests {
         let before = "𝔸#הדגשה[א]ב";
         let doc = "astral";
         let mut held = open(doc, before);
-        // `𝔸` is two UTF-16 units; insert after the `[` (offset 8).
-        let m = edit(doc, 8, 8, "ג");
+        // `𝔸` is two UTF-16 units; the `[` is at offset 8, so inserting after
+        // it is offset 9.
+        let m = edit(doc, 9, 9, "ג");
         held = apply(&held, &m);
         let next = "𝔸#הדגשה[גא]ב";
         assert_eq!(held, fresh(next));

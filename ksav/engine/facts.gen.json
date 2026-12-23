@@ -1866,66 +1866,6 @@
       "why": "its notes are collected and printed where it is shown, not in a frame of its own"
     },
     {
-      "command": "הערה_על_הערה",
-      "engine": "latex",
-      "kind": "refused",
-      "why": "no LaTeX body for this command yet"
-    },
-    {
-      "command": "הערה_על_הערה",
-      "engine": "context",
-      "kind": "refused",
-      "why": "no ConTeXt body for this command yet"
-    },
-    {
-      "command": "הערה_א",
-      "engine": "latex",
-      "kind": "refused",
-      "why": "no LaTeX body for this command yet"
-    },
-    {
-      "command": "הערה_א",
-      "engine": "context",
-      "kind": "refused",
-      "why": "no ConTeXt body for this command yet"
-    },
-    {
-      "command": "הערה_ב",
-      "engine": "latex",
-      "kind": "refused",
-      "why": "no LaTeX body for this command yet"
-    },
-    {
-      "command": "הערה_ב",
-      "engine": "context",
-      "kind": "refused",
-      "why": "no ConTeXt body for this command yet"
-    },
-    {
-      "command": "הערה_ג",
-      "engine": "latex",
-      "kind": "refused",
-      "why": "no LaTeX body for this command yet"
-    },
-    {
-      "command": "הערה_ג",
-      "engine": "context",
-      "kind": "refused",
-      "why": "no ConTeXt body for this command yet"
-    },
-    {
-      "command": "הערה_בדרגה",
-      "engine": "latex",
-      "kind": "refused",
-      "why": "no LaTeX body for this command yet"
-    },
-    {
-      "command": "הערה_בדרגה",
-      "engine": "context",
-      "kind": "refused",
-      "why": "no ConTeXt body for this command yet"
-    },
-    {
       "command": "הגדרות_הערות",
       "engine": "latex",
       "kind": "refused",
@@ -2209,42 +2149,6 @@
     },
     {
       "command": "הגדרות_מדפים",
-      "engine": "context",
-      "kind": "refused",
-      "why": "no ConTeXt body for this command yet"
-    },
-    {
-      "command": "הערה_זרם",
-      "engine": "latex",
-      "kind": "refused",
-      "why": "no LaTeX body for this command yet"
-    },
-    {
-      "command": "הערה_זרם",
-      "engine": "context",
-      "kind": "refused",
-      "why": "no ConTeXt body for this command yet"
-    },
-    {
-      "command": "הערת_תוכן",
-      "engine": "latex",
-      "kind": "refused",
-      "why": "no LaTeX body for this command yet"
-    },
-    {
-      "command": "הערת_תוכן",
-      "engine": "context",
-      "kind": "refused",
-      "why": "no ConTeXt body for this command yet"
-    },
-    {
-      "command": "הערת_מקור",
-      "engine": "latex",
-      "kind": "refused",
-      "why": "no LaTeX body for this command yet"
-    },
-    {
-      "command": "הערת_מקור",
       "engine": "context",
       "kind": "refused",
       "why": "no ConTeXt body for this command yet"
@@ -2343,7 +2247,7 @@
       "command": "מקביל",
       "engine": "context",
       "kind": "approximate",
-      "why": "the two texts are set side by side in paragraph pairs, with no chunk synchronisation"
+      "why": "the two texts are set side by side in a two-column table, one row per chunk: a pair breaks across pages, a note in a chunk is set at the foot of the page where that chunk ends (a note in a chunk that crosses a page waits for that chunk's last page), a heading inside a chunk is set as plain bold text, and there is no chunk synchronisation across pages"
     },
     {
       "command": "לטך",

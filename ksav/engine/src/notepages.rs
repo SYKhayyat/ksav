@@ -93,18 +93,15 @@ pub(crate) fn misplaced_notes(
     let mut placed: BTreeMap<(usize, usize), Placed> = BTreeMap::new();
     let offset = crate::diagnostics::body_offset_of(main.text(), body);
     let offsets = crate::diagnostics::Offsets::of(main);
+    let walk = SpanWalk {
+        main,
+        offset,
+        offsets: &offsets,
+        bodies: &bodies,
+    };
     for (i, page) in doc.pages().iter().enumerate() {
         let number = i + 1;
-        walk_spans(
-            &page.frame,
-            main,
-            offset,
-            number,
-            &bodies,
-            &mut entry,
-            &mut placed,
-            &offsets,
-        );
+        walk.walk(&page.frame, number, &mut entry, &mut placed);
     }
 
     // The inline marker page, from the walk that pairs generated markers with
@@ -193,57 +190,66 @@ fn body_at(bodies: &[BodySpan], byte: usize) -> Option<usize> {
     best.map(|(_, i)| i)
 }
 
-/// Every glyph's source span on one page: note-body spans fill `entry`, the
-/// rest fill `placed`.
-fn walk_spans(
-    frame: &Frame,
-    main: &Source,
+/// The fixed context one page walk reads: where the writer's source is, the
+/// body offset, the Typst-offset map, and the note bodies.
+struct SpanWalk<'a> {
+    main: &'a Source,
     offset: usize,
-    page: usize,
-    bodies: &[BodySpan],
-    entry: &mut [Option<usize>],
-    placed: &mut BTreeMap<(usize, usize), Placed>,
-    offsets: &crate::diagnostics::Offsets,
-) {
-    for (_, item) in frame.items() {
-        match item {
-            FrameItem::Group(g) => {
-                walk_spans(&g.frame, main, offset, page, bodies, entry, placed, offsets)
-            }
-            FrameItem::Text(t) => {
-                let mut last: Option<typst::syntax::Span> = None;
-                for glyph in &t.glyphs {
-                    if last == Some(glyph.span.0) {
-                        continue;
+    offsets: &'a crate::diagnostics::Offsets,
+    bodies: &'a [BodySpan],
+}
+
+impl SpanWalk<'_> {
+    /// Every glyph's source span on one page: note-body spans fill `entry`, the
+    /// rest fill `placed`.
+    fn walk(
+        &self,
+        frame: &Frame,
+        page: usize,
+        entry: &mut [Option<usize>],
+        placed: &mut BTreeMap<(usize, usize), Placed>,
+    ) {
+        for (_, item) in frame.items() {
+            match item {
+                FrameItem::Group(g) => self.walk(&g.frame, page, entry, placed),
+                FrameItem::Text(t) => {
+                    let mut last: Option<typst::syntax::Span> = None;
+                    for glyph in &t.glyphs {
+                        if last == Some(glyph.span.0) {
+                            continue;
+                        }
+                        last = Some(glyph.span.0);
+                        let Some((start, end)) = crate::diagnostics::body_range_of(
+                            glyph.span.0,
+                            self.main,
+                            self.offset,
+                            self.offsets,
+                        ) else {
+                            continue;
+                        };
+                        if start >= end {
+                            continue;
+                        }
+                        if let Some(bi) = body_at(self.bodies, start) {
+                            let row = self.bodies[bi].row;
+                            entry[row] = Some(entry[row].map_or(page, |p| p.min(page)));
+                            continue;
+                        }
+                        // A span partly inside a body is not prose outside it; skip
+                        // rather than let a note's own text become an anchor.
+                        if self.bodies.iter().any(|b| start < b.to && end > b.from) {
+                            continue;
+                        }
+                        let slot = placed.entry((start, end)).or_insert(Placed {
+                            min: page,
+                            max: page,
+                        });
+                        slot.min = slot.min.min(page);
+                        slot.max = slot.max.max(page);
                     }
-                    last = Some(glyph.span.0);
-                    let Some((start, end)) =
-                        crate::diagnostics::body_range_of(glyph.span.0, main, offset, offsets)
-                    else {
-                        continue;
-                    };
-                    if start >= end {
-                        continue;
-                    }
-                    if let Some(bi) = body_at(bodies, start) {
-                        let row = bodies[bi].row;
-                        entry[row] = Some(entry[row].map_or(page, |p| p.min(page)));
-                        continue;
-                    }
-                    // A span partly inside a body is not prose outside it; skip
-                    // rather than let a note's own text become an anchor.
-                    if bodies.iter().any(|b| start < b.to && end > b.from) {
-                        continue;
-                    }
-                    let slot = placed.entry((start, end)).or_insert(Placed {
-                        min: page,
-                        max: page,
-                    });
-                    slot.min = slot.min.min(page);
-                    slot.max = slot.max.max(page);
                 }
+                _ => {}
             }
-            _ => {}
         }
     }
 }

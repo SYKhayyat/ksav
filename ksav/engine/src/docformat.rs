@@ -1163,7 +1163,9 @@ impl OrgCtx {
                                 let inner = body[..end].trim().to_string();
                                 let converted = self.raw_ksav(&inner);
                                 out.push_str(&format!("\u{0}#הערה[\u{0}{}\u{0}]\u{0}", converted));
-                                i = abs + 5 + body_start + 2 + end + 1;
+                                // `[fn:` is four characters, not five: five
+                                // skipped the character after the note.
+                                i = abs + 4 + body_start + 2 + end + 1;
                                 continue;
                             }
                         }
@@ -1174,7 +1176,10 @@ impl OrgCtx {
                     let label = after[..close].trim().to_string();
                     if !label.contains(':') {
                         out.push_str(&self.referenced(&label));
-                        i = abs + 5 + close + 1;
+                        // `[fn:` is four characters: `abs + 5` here ate the
+                        // character after the citation, and on a line ending
+                        // in one it indexed past the end.
+                        i = abs + 4 + close + 1;
                         continue;
                     }
                 }
@@ -1955,6 +1960,22 @@ mod tests {
         assert!(out.contains("[^1]"), "{out}");
         assert!(out.contains("[^1]: הערה שלי"), "{out}");
         assert!(!out.contains("גוף_הערה"), "{out}");
+    }
+
+    /// What follows a footnote marker stays in the sentence.
+    ///
+    /// `[fn:` is four characters and the port counted it as five, so the
+    /// character after every `[fn:1]` citation — a space, usually — was eaten,
+    /// and a line that ended in one indexed past the end of the line.
+    #[test]
+    fn org_import_keeps_the_character_after_a_footnote_marker() {
+        let org = "* Siman\n\nText[fn:1] more.\n\n[fn:1] The note.\n";
+        let answer = convert("org", "ksav", org);
+        let body = answer["body"].as_str().unwrap();
+        assert!(body.contains("#הערה[The note.] more."), "{body}");
+        let inline = convert("org", "ksav", "א[fn:x: note]ב");
+        let body = inline["body"].as_str().unwrap();
+        assert!(body.contains("#הערה[note]ב"), "{body}");
     }
 
     /// A value out of the Org file never becomes live markup on the way in.

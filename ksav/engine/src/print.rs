@@ -875,9 +875,13 @@ mod tests {
 
     #[test]
     fn the_replace_table_works_without_any_other_choice() {
+        // The pair is literal, so `from` is the word as it stands in `POINTED`
+        // — with the tipeha under the yod. Written without it the pair matched
+        // nothing, and the text came back pointed: the fixture named a word the
+        // corpus string does not contain.
         let cfg = with(Shemos {
             replace: vec![Replacement {
-                from: "בְּרֵאשִׁית".into(),
+                from: "בְּרֵאשִׁ֖ית".into(),
                 to: "בראשית".into(),
             }],
             ..Default::default()

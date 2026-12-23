@@ -333,14 +333,13 @@ export function render() {
     tabs.reset();
     const kept = panes.validTree(settings.panes);
     tabs.add(kept ?? layouts.layoutOf(runtime.currentDoc));
-    if (!kept) {
-      // Boot opened the document in the derived default instead of going
-      // through `openDoc`: remember that so the note index landing after this
-      // first draw can derive the window again. `windowOpened` still records
-      // nothing for a document that carries a saved window of its own.
-      windowOpened(runtime.currentDoc, tabs.current()!.tree);
-    }
   }
+  // Boot draws the window without going through `openDoc`: remember it, so the
+  // note index landing after this first draw can derive it again. A restored tab
+  // counts too — a reload just after opening restores the window as it was before
+  // the index landed (#480). `windowOpened` records nothing for a document that
+  // carries a saved window of its own.
+  windowOpened(runtime.currentDoc, tabs.current()!.tree);
   setPaneTree(tabs.current()!.tree);
   setFocusedPane(tabs.current()!.focusedPane);
   // A reload comes back to the places the last session left (#433): the saved

@@ -324,8 +324,8 @@ export async function run() {
       const layout = srcOf("layout.ts");
       ok("boot imports the record from the window's own module", /import \{ windowOpened \} from "\.\/docswitch"/u.test(layout));
       ok(
-        "…and records the derived window it restores without openDoc",
-        /if \(!kept\) \{[\s\S]{0,600}windowOpened\(runtime\.currentDoc, tabs\.current\(\)!\.tree\)/u.test(layout),
+        "…and records the window it draws itself, restored tabs included",
+        /\n {2}windowOpened\(runtime\.currentDoc, tabs\.current\(\)!\.tree\)/u.test(layout),
       );
     }
   } finally {

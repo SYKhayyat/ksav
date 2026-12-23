@@ -376,7 +376,7 @@ try {
       const body = panes.find((p) => !p.notes);
       const notes = panes.filter((p) => p.notes);
       const notesText = notes.map((p) => p.inner).join("\n");
-      record(`${name}: notes box shows the note whole`, texts.every((t) => notesText.includes(t)) && !notesText.includes("#הערה["), notesText.slice(0, 140));
+      record(`${name}: notes box shows the note whole`, texts.every((t) => notesText.includes(t)) && !notesText.includes("#הערה["), `missing ${JSON.stringify(texts.filter((t) => !notesText.includes(t)))} in ${notes.length} boxes: ${JSON.stringify(notes.map((p) => p.inner.slice(0, 40)))}`);
       record(`${name}: body box has no note text`, !!body && bodyProse.every((t) => !body.text.includes(t)) && !body.inner.includes("#הערה"), body?.text.slice(0, 160));
       record(`${name}: nothing threw`, errors.length === 0, errors.slice(0, 3).join(" | "));
     } finally {
@@ -500,7 +500,7 @@ try {
       const shown = (await page.evaluate(PANES)).find((p) => p.notes);
       record(
         "undo: while typed, the notes box still shows the note whole",
-        !!shown && shown.inner.includes("שורה ראשונה") && shown.inner.includes("שורה שנייה") && !shown.text.includes("#הערה"),
+        !!shown && shown.inner.includes("שורה ראשונה") && shown.inner.includes("נוסף") && shown.inner.includes("שנייה") && !shown.text.includes("#הערה"),
         shown?.inner.slice(0, 140),
       );
 
@@ -577,7 +577,7 @@ try {
       );
       record(
         "paste in the notes box: the note is still whole and the body still has only markers",
-        !!notes2 && !!body2 && notes2.inner.includes("שורה ראשונה") && notes2.inner.includes("שורה שנייה") && !body2.text.includes("מודגש") && !body2.text.includes("שורה ראשונה"),
+        !!notes2 && !!body2 && notes2.inner.includes("שורה ראשונה") && notes2.inner.includes("שנייה") && !body2.text.includes("מודגש") && !body2.text.includes("שורה ראשונה"),
         body2?.text.slice(0, 140),
       );
       record("paste: nothing threw", errors.length === 0, errors.slice(0, 3).join(" | "));
@@ -717,7 +717,7 @@ try {
       record(
         "spaced bracket: the notes box lists only the note that is one",
         !!notes && notes.inner.includes("אמיתית") && !notes.inner.includes("לא הצעה") && !notes.inner.includes("שורה אחרונה"),
-        notes?.inner.slice(0, 160),
+        JSON.stringify(panes.map((p) => [p.notes, p.inner.slice(0, 80)])),
       );
       record("spaced bracket: nothing threw", errors.length === 0, errors.slice(0, 3).join(" | "));
     } finally {

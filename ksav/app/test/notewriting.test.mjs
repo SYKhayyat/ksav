@@ -124,7 +124,7 @@ export async function run() {
     const rows = rowsOf(st);
     ok("notes box: the note is whole, last line included", doc.slice(piece.from, piece.to).includes("שורה אחרונה"));
     ok("notes box: bold is a bold mark", rows.some((r) => r.cls === "pm-bold" && r.from <= doc.indexOf("שנייה") && r.to > doc.indexOf("שנייה")));
-    ok("notes box: a list item is a bullet", rows.some((r) => r.widget?.label === "• "));
+    ok("notes box: a list item is a bullet", rows.some((r) => r.widget?.text === "• "));
     const heading = rows.find((r) => r.cls?.includes("pm-in-note"));
     ok("notes box: a heading written in the note keeps its heading mark", !!heading && heading.cls.includes("pm-h3"));
     const bad = markupHidden(rows, doc, piece.from, piece.to);

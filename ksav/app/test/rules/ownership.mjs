@@ -43,7 +43,7 @@ export const CLASSIFIED = {
   // be bound to. The engine has that table (`/commands`), so this one is a second
   // answer rather than a move (#443).
   actionsurface: { kind: "model", issue: 443, why: "the command vocabulary, which the core also has" },
-  tagselect: { kind: "model", issue: 442, why: "which tag a caret's word is, and what it may become" },
+  tagselect: { kind: "plumbing", issue: null, why: "tag selection over the engine's tags answer: the ranges are asked, the selection is the view's" },
   styles: { kind: "model", issue: 442, why: "what a style class means, and which are declared" },
   editorcommands: { kind: "model", issue: 444, why: "the document commands a key can run" },
 
@@ -243,7 +243,9 @@ export const QUESTIONS = [
     id: "edit-tags",
     question: "which tag a selection may be marked with",
     engine: "tags",
-    view: ["tagselect.ts (tag classes at the caret)"],
+    // Which tag an opener or a caret belongs to is the engine's `tags` service
+    // (#442); `tagselect.ts` asks it and keeps the selection rule.
+    view: [],
     issue: 442,
   },
   {

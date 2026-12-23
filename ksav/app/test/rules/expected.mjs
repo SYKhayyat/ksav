@@ -94,7 +94,6 @@ export const EXPECTED = [
     ["what a table cell edit means, and what a row is", 444, "table.ts (cells, rows, and structural table edits)", "tableedit"],
     ["which document commands a key may run over a range", 444, "editorcommands.ts (the editor command set)", "commandedit"],
     ["where a note goes when it is hung, moved or split, and what deleting one takes with it", 444, "noteflow.ts (note placement on edit), notedelete.ts (the bytes a note deletion takes)", "noteflow"],
-    ["which tag a selection may be marked with", 442, "tagselect.ts (tag classes at the caret)", "tags"],
     ["what a style class means, and which paragraph style a line has", 442, "styles.ts (style classes and paragraph styles)", "styles"],
     ["what a command is called, in both languages", 443, "actionsurface.ts (a second command vocabulary beside /commands)", "commands"],
   ].flatMap(([question, issue, view, engine]) => [

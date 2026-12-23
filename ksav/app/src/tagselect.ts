@@ -31,7 +31,8 @@
 import { docTextOf, scan, type Frame } from "./spans";
 import type { EditorState, Extension, TransactionSpec } from "@codemirror/state";
 import { EditorSelection, StateEffect, StateField } from "@codemirror/state";
-import { EditorView } from "@codemirror/view";
+import { EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view";
+import * as runtime from "./runtime";
 
 /** Which of the two answers a selection should be. */
 export type TagSelection = "body" | "whole";
@@ -72,90 +73,67 @@ export function rangeFor(tag: TagRange, mode: TagSelection): { from: number; to:
   return mode === "body" ? tag.body : tag.whole;
 }
 
-/**
- * The tag whose **opener `[`** sits at `pos`, or `null`.
- *
- * This is the click entry point and it is deliberately strict: `pos` must be the
- * `[` itself. A click just inside the brackets is a click on prose — the writer
- * put their caret there to write words, and stealing that would be the same
- * mistake as stealing a click on any other character.
- *
- * Only `[`. Not `(`, not `{`: #86 is about *tags*, and a parenthesis in a sentence
- * is a parenthesis in a sentence.
- */
-export function tagAtOpener(doc: string, pos: number): TagRange | null {
-  const s = scan(doc);
-  for (const frame of s.frames) {
-    if (frame.open === pos && doc[pos] === "[") return tagOf(s, frame, doc.length);
-  }
-  return null;
+// ---------------------------------------------------- the engine's tag answer
+//
+// Which tag an opener or a caret belongs to is the engine's `tags` service
+// (#442). It used to be `tagAtOpener`/`tagContaining` walking the scan here;
+// those walkers are deleted. What is left is the selection: an async ask, a
+// short-lived cache for the key binding, and the typing rule below.
+
+/** The wire's tag, as `docmodel.rs::tags_request` writes it. */
+interface WireTag {
+  body?: { from: number; to: number };
+  whole?: { from: number; to: number };
+  name?: string;
+  frame?: Frame;
+  closed?: boolean;
 }
 
-/**
- * The innermost tag **containing** `pos`, or `null` when the caret is in none.
- *
- * The key-binding entry point, where there is no clicked bracket to go on. The
- * innermost wins for the same reason `structureAt` says so (`structure.ts:1003`):
- * the tag you are writing inside is the one you meant.
- *
- * ## Why this reads `frames` and not `Node.bodies`
- *
- * `Node.bodies` is empty for a tag that never closes — measured, `#הערה[לא נסגר`
- * scans to `bodies: []` while its frame runs `open 5 → close 13`. A body range
- * that a half-written note does not have cannot be the source for "where am I?",
- * and `spans.ts:250` is explicit that half of `#רשימה(` is the **normal state of a
- * document being written** and every path has to answer while it is. The frames
- * are always there, closed or not.
- */
-export function tagContaining(doc: string, pos: number): TagRange | null {
-  const s = scan(doc);
-  let best: TagRange | null = null;
-  for (const frame of s.frames) {
-    if (doc[frame.open] !== "[") continue;
-    // `close` is already `text.length` for a group nothing closes, so `<=` here is
-    // what puts a caret at the very end of the document *inside* the note whose
-    // words run up against that end.
-    if (!(frame.open < pos && pos <= frame.close)) continue;
-    const tag = tagOf(s, frame, doc.length);
-    // Innermost: the smallest group that still contains the caret.
-    if (!best || tag.body.to - tag.body.from <= best.body.to - best.body.from) best = tag;
-  }
-  return best;
+function asTag(value: unknown): TagRange | null {
+  if (!value || typeof value !== "object") return null;
+  const v = value as WireTag;
+  if (!v.body || !v.whole || !v.frame) return null;
+  return { body: v.body, whole: v.whole, name: v.name ?? "", frame: v.frame, closed: !!v.closed };
 }
+
+async function askTag(
+  text: string,
+  pos: number,
+  op: "at-opener" | "containing",
+): Promise<TagRange | null> {
+  const backend = runtime.backend;
+  if (!backend || typeof backend.tags !== "function") return null;
+  try {
+    return asTag((await backend.tags(text, pos, op)).tag);
+  } catch {
+    return null;
+  }
+}
+
+/** The last engine answer for the caret, kept so a key press can read it sync. */
+let cached: { doc: string; pos: number; tag: TagRange | null } | null = null;
+let prefetchTimer: ReturnType<typeof setTimeout> | undefined;
 
 /** The innermost tag around the caret of `state` — what the selection keys ask. */
 export function tagAroundCaret(state: EditorState): TagRange | null {
-  return tagContaining(docTextOf(state.doc), state.selection.main.head);
+  const doc = docTextOf(state.doc);
+  const pos = state.selection.main.head;
+  return cached && cached.doc === doc && cached.pos === pos ? cached.tag : null;
 }
 
-/**
- * A frame as a `TagRange`, finding the command that owns it.
- *
- * # `Math.max(owner.to, frame.close)` is not defensive coding
- *
- * For a closed tag the node already ends at its `]`, and the two agree. For an
- * unclosed one the node stops **at the `[`** — `#הערה[לא נסגר` scans to a node of
- * `0…5`, before a single word of the note it is opening. So the node's `to` cannot
- * be the end of a tag that does not end yet, and the frame's `close` can. Taking
- * the larger of the two gives the same number for the common case and the right
- * one for the case that only happens while somebody is typing.
- */
-function tagOf(s: ReturnType<typeof scan>, frame: Frame, docLength: number): TagRange {
-  let owner: { from: number; to: number; name: string } | null = null;
-  for (const node of s.nodes) {
-    // Outermost-first in document order, so the last match is the innermost call
-    // the opener belongs to — which is the command, not some `#let` around it.
-    if (node.from <= frame.open && frame.open <= node.to) owner = node;
-  }
-  const from = owner ? owner.from : frame.open;
-  const to = owner ? Math.max(owner.to, frame.close) : frame.close;
-  return {
-    body: { from: frame.open + 1, to: Math.min(frame.close, docLength) },
-    whole: { from, to },
-    name: frame.name,
-    frame,
-    closed: frame.close < docLength,
-  };
+/** One engine ask after a pause in moving the caret, never one per keystroke. */
+function prefetchTag(view: EditorView): void {
+  clearTimeout(prefetchTimer);
+  prefetchTimer = setTimeout(() => {
+    const doc = docTextOf(view.state.doc);
+    const pos = view.state.selection.main.head;
+    if (cached && cached.doc === doc && cached.pos === pos) return;
+    void askTag(doc, pos, "containing").then((tag) => {
+      if (docTextOf(view.state.doc) === doc && view.state.selection.main.head === pos) {
+        cached = { doc, pos, tag };
+      }
+    });
+  }, 120);
 }
 
 /**
@@ -202,10 +180,20 @@ export function typingRestoresBrackets(
 // The selection made by a click or a key, remembered so that typing over it can be
 // recognised as typing over *this* thing rather than over an arbitrary range the
 // writer dragged to exactly the same offsets.
-const TAG_SELECTION = StateEffect.define<{ from: number; to: number; mode: TagSelection } | null>();
+const TAG_SELECTION = StateEffect.define<{
+  from: number;
+  to: number;
+  mode: TagSelection;
+  tag: TagRange;
+} | null>();
 
 /** Set by `selectTag`; read by the input handler. Cleared on any other selection. */
-const tagSelectionField = StateField.define<{ from: number; to: number; mode: TagSelection } | null>({
+const tagSelectionField = StateField.define<{
+  from: number;
+  to: number;
+  mode: TagSelection;
+  tag: TagRange;
+} | null>({
   create: () => null,
   update(value, tr) {
     for (const e of tr.effects) if (e.is(TAG_SELECTION)) return e.value;
@@ -231,7 +219,7 @@ function tagSelectionSpec(tag: TagRange, mode: TagSelection): TransactionSpec {
     selection: EditorSelection.range(from, to),
     // Marked, so typing over it can tell a tag selection from a range the writer
     // dragged to exactly the same offsets.
-    effects: TAG_SELECTION.of({ from, to, mode }),
+    effects: TAG_SELECTION.of({ from, to, mode, tag }),
     scrollIntoView: true,
   };
 }
@@ -249,6 +237,14 @@ export function selectTag(view: EditorView, tag: TagRange, mode: TagSelection): 
 export function tagSelectExtension(mode: () => TagSelection): Extension {
   return [
     tagSelectionField,
+    ViewPlugin.define((view: EditorView) => {
+      prefetchTag(view);
+      return {
+        update(u: ViewUpdate) {
+          if (u.selectionSet || u.docChanged) prefetchTag(u.view);
+        },
+      };
+    }),
     // `Alt` is free here: `main.ts:10810` and `main.ts:14235` both let modified
     // keys through so `Mod-S` still saves with a hydra up, and `Shift`+click
     // already selects a range in the preview (`jump.ts:isPlainClick`) — it had a
@@ -281,10 +277,15 @@ export function tagSelectExtension(mode: () => TagSelection): Extension {
           : null;
         if (pos == null) return false;
         const doc = docTextOf(view.state.doc);
-        const tag = tagAtOpener(doc, pos);
-        if (!tag) return false;
+        // Whether this click is on a tag opener is the engine lexer's own fact
+        // (`scan` is its wasm projection); the tag's ranges come from `tags`.
+        if (!scan(doc).frames.some((f) => f.open === pos && doc[pos] === "[")) return false;
+        if (!runtime.backend || typeof runtime.backend.tags !== "function") return false;
         event.preventDefault();
-        selectTag(view, tag, event.altKey ? otherSelection(mode()) : mode());
+        const want = event.altKey ? otherSelection(mode()) : mode();
+        void askTag(doc, pos, "at-opener").then((tag) => {
+          if (tag && docTextOf(view.state.doc) === doc) selectTag(view, tag, want);
+        });
         return true;
       },
     }),
@@ -293,10 +294,8 @@ export function tagSelectExtension(mode: () => TagSelection): Extension {
       if (!marked || !text) return false;
       // Only ours, and only if the writer has not moved the caret since.
       if (from !== marked.from || to !== marked.to) return false;
-      const tag =
-        marked.mode === "whole" ? tagContaining(docTextOf(view.state.doc), from) : null;
-      if (!tag) return false;
-      const spec = typingRestoresBrackets(tag, marked.mode, text);
+      if (marked.mode !== "whole") return false;
+      const spec = typingRestoresBrackets(marked.tag, marked.mode, text);
       if (!spec) return false;
       view.dispatch({ ...spec, userEvent: "input.type" });
       return true;

@@ -19,6 +19,7 @@ import {
   stash,
   recovery,
   clearRecovery,
+  clearFor,
   worthOffering,
   describe,
   install,
@@ -57,6 +58,15 @@ export async function run() {
       ok("with an at, so a stale one can be recognised", typeof r?.at === "number", String(r?.at));
       clearRecovery();
       check("clearing removes it", recovery(), null);
+
+      // A save for a document clears that document's rescue (the stash the
+      // leaving hooks keep is a moment, not a permanent copy), and leaves a
+      // rescue belonging to another document alone.
+      stash("דף", "הטקסט", "d1");
+      clearFor("another");
+      ok("saving another document leaves this rescue alone", recovery() !== null);
+      clearFor("d1");
+      check("saving the rescued document clears it", recovery(), null);
     }
 
     {

@@ -23,6 +23,7 @@ import * as runtime from "./runtime";
 import { settings } from "./settings";
 import { troubleSaid } from "./diagnostics";
 import * as watch from "./watch";
+import * as crash from "./crash";
 
 const SAVE_DEBOUNCE_MS = 600;
 
@@ -219,11 +220,13 @@ export function saveNow(opts: { force?: boolean } = {}): Promise<boolean> {
         await watch.markInSync(doc.id, binding);
         fileWritten();
         clearSaveFailure();
+        crash.clearFor(doc.id);
         return true;
       }
       await docs.putDoc(doc);
       if (editGeneration === gen) unsavedChanges = false;
       clearSaveFailure();
+      crash.clearFor(doc.id);
       return true;
     } catch (e) {
       reportSaveFailure(e);
@@ -397,6 +400,7 @@ export async function autosaveToFile(enabled: boolean, text: () => Promise<strin
     await watch.markInSync(docId, binding);
     if (!moved) updateTitleBar(); // the background write cleared the file: drop the dot
     clearSaveFailure();
+    crash.clearFor(docId);
     // …and the library learns where the document is, on an autosave as much as
     // on a Ctrl+S. A registry that only heard about the saves a writer made by
     // hand would answer *nothing cites this* for every document they left the
@@ -427,7 +431,23 @@ export async function autosaveToFile(enabled: boolean, text: () => Promise<strin
  * to lose them with no prompt at all.
  */
 export function wireUnloadGuard() {
+  /**
+   * Park the unsaved text in localStorage before anything asynchronous runs.
+   *
+   * `saveNow` on the way out starts an IndexedDB transaction, and the browser is
+   * free to abandon it when the page goes away — so the flush is best effort and
+   * this is the copy that survives. It is synchronous on purpose, the same
+   * reason `crash.ts`'s rescue is. `crash.clearFor` removes it once a real save
+   * lands, and `worthOffering` refuses to offer text the document already has.
+   */
+  const stashLeaving = () => {
+    if (!unsavedChanges && !hasUnsavedFileChanges()) return;
+    const doc = runtime.currentDoc;
+    if (!doc) return;
+    crash.stash(doc.title, runtime.docText(), doc.id);
+  };
   window.addEventListener("beforeunload", (e) => {
+    stashLeaving();
     if (unsavedChanges) void saveNow();
     const binding = runtime.currentBinding;
     if (saveFailure || (hasUnsavedFileChanges() && binding && files.canWriteBack(binding))) {
@@ -442,9 +462,12 @@ export function wireUnloadGuard() {
   // `beforeunload` is not guaranteed on mobile or when a tab is discarded;
   // `pagehide` is the one that actually fires there.
   window.addEventListener("pagehide", () => {
+    stashLeaving();
     if (unsavedChanges) void saveNow();
   });
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden" && unsavedChanges) void saveNow();
+    if (document.visibilityState !== "hidden") return;
+    stashLeaving();
+    if (unsavedChanges) void saveNow();
   });
 }

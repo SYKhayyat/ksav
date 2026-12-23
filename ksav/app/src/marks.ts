@@ -8,14 +8,13 @@
 // some), as well as see just these in some list somewhere."*
 //
 // `engine/typst/ksav.typ` answers the first two — `#רשימת_סימונים` prints a class
-// with its page numbers, `#הגדרות_סימונים` styles one. This module is the third:
-// *see just these in some list somewhere*, which is a question about the source
-// and therefore the editor's to answer rather than the engine's. The page numbers
-// belong to the print; the words and where they are belong to the file.
+// with its page numbers, `#הגדרות_סימונים` styles one. Which marks a document
+// has is the engine's `marks` service (#442): the view asked its own scan for
+// them until that walk was deleted, and `rowlists.ts` asks the engine now. What
+// is left here is the register — the classes, their parts, their knobs — which
+// `test/enginefacts.test.mjs` holds to the prelude.
 
 import { bothSpellings } from "./engine.gen";
-import { scan, splitArgs } from "./spans";
-import type { Group, Scan } from "./spans";
 
 /**
  * The classes whose look a control may set.
@@ -227,106 +226,10 @@ export const MARK_CLASSES: readonly string[] = [
   "מראה_מקום",
 ];
 
-/** One mark in the document. */
-export interface MarkSpan {
-  /** The class, canonicalised to the Hebrew name whichever spelling was used. */
-  cls: string;
-  /** The command as the document spells it. */
-  command: string;
-  /** The `#`. */
-  from: number;
-  /** Past the end of the call. */
-  to: number;
-  /**
-   * The mark's own words, as written.
-   *
-   * Its positional arguments, flattened — and deliberately **not** a
-   * reconstruction of what `#רשימת_סימונים` prints. The printed entry is derived
-   * per class in the prelude (a citation prints its sefer's canonical spelling, a
-   * pasuk files under its source), and a second implementation of those rules
-   * here would be a table that agrees with the prelude until one of them is
-   * edited. A reader scanning this list is looking for the words they typed.
-   */
-  text: string;
-}
-
-/** Which Hebrew class a command name belongs to, in either spelling. */
-const CLASS_OF: Record<string, string> = Object.fromEntries(
-  MARK_CLASSES.flatMap((cls) => bothSpellings(cls).map((name) => [name, cls])),
-);
-
 /**
- * Every mark in the document, in reading order.
+ * One mark in the document, as the engine's `marks` service answers it (#442).
  *
- * Off the one scanner, like every other survey of the source in this app: a
- * regular expression over `#name[…]` cannot tell a command from the same letters
- * inside a string, a comment or a raw block, and this file would have been the
- * eleventh place to find that out.
+ * `marks.ts` used to walk the scan for these itself. That walk is deleted; the
+ * marks pane asks the engine (`rowlists.ts`), and the type here is the wire's.
  */
-export function marksIn(doc: string): MarkSpan[] {
-  return marksOf(doc, scan(doc));
-}
-
-/**
- * The same marks, from a scan somebody else already made — the pane refresh has
- * one in hand, and a second walk of a 634 KB document on the typing thread is
- * the cost #219 was filed about.
- */
-export function marksOf(doc: string, scanned: Scan): MarkSpan[] {
-  const out: MarkSpan[] = [];
-  for (const n of scanned.nodes) {
-    if (!n.hash) continue;
-    const cls = CLASS_OF[n.name];
-    if (!cls) continue;
-    out.push({
-      cls,
-      command: n.name,
-      from: n.from,
-      to: n.to,
-      text: ownWords(doc, n),
-    });
-  }
-  return out;
-}
-
-/**
- * A mark's own words: its positional arguments and its bracketed bodies.
- *
- * Both halves, because the same mark is written either way — `#גמרא("ברכות",
- * "ב.")` from the palette and `#גמרא[ברכות][ב.]` from a writer's hand are one
- * reference, and a list that showed the words for one spelling and a blank row
- * for the other would look broken on exactly the documents people type.
- *
- * Named arguments are left out on purpose: `#ציון(צבע: red)[רמב״ם]` is one mark
- * whose words are רמב״ם, and a row reading `red רמב״ם` would be showing the
- * writer their own styling instead of their own text. `מקום:` on a citation is
- * the one that costs something — the daf is worth seeing — and it is still one
- * click away in the document, which is what the row is for.
- */
-function ownWords(doc: string, n: { args: Group | null; bodies: Group[] }): string {
-  const parts: string[] = [];
-  if (n.args) {
-    for (const g of splitArgs(doc, n.args.from, n.args.to)) {
-      const raw = doc.slice(g.from, g.to).trim();
-      if (!raw) continue;
-      if (/^[\p{L}\p{N}_]+\s*:/u.test(raw)) continue;
-      parts.push(unquote(raw));
-    }
-  }
-  for (const b of n.bodies) parts.push(doc.slice(b.from, b.to));
-  return parts.join(" ").replace(/\s+/gu, " ").trim();
-}
-
-/** A string literal down to what is inside it; anything else as written. */
-function unquote(raw: string): string {
-  if (raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"')) {
-    return raw.slice(1, -1).replace(/\\(.)/g, "$1");
-  }
-  return raw;
-}
-
-/** Every class present in the document, in `MARK_CLASSES` order. */
-export function classesIn(doc: string): string[] {
-  const seen = new Set(marksIn(doc).map((m) => m.cls));
-  return MARK_CLASSES.filter((c) => seen.has(c));
-}
+export type { MarkSpan } from "./api";

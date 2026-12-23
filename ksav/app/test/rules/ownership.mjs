@@ -34,7 +34,6 @@ export const CLASSIFIED = {
   notes: { kind: "model", issue: 443, why: "the note index" },
   numbering: { kind: "model", issue: 442, why: "list numbers and declared counters" },
   deferred: { kind: "model", issue: 442, why: "which page a deferred note prints on" },
-  marks: { kind: "model", issue: 442, why: "which ranges are notes, headings, emphasis" },
   lists: { kind: "model", issue: 444, why: "what Enter, Tab and Backspace do in a list" },
   insert: { kind: "model", issue: 444, why: "what a command or snippet becomes at the caret" },
   headings: { kind: "model", issue: 444, why: "promote and demote, and the level under the caret" },
@@ -118,7 +117,9 @@ export const QUESTIONS = [
     id: "marks",
     question: "which ranges are notes, headings, emphasis — and of which kind",
     engine: "marks",
-    view: ["marks.ts:266 marksIn"],
+    // The walk moved to the engine's `marks` service (#442). What is left in
+    // `marks.ts` is the class register, held to the prelude by enginefacts.
+    view: [],
     issue: 442,
   },
   {

@@ -1145,7 +1145,7 @@ function installHooks() {
         if (settings.outline) renderOutline(scanned);
         if (settings.notesPane) await renderNotesPane(scanned);
         if (stale()) return;
-        if (settings.marksPane) await renderMarksPane(scanned);
+        if (settings.marksPane) await renderMarksPane();
         // The find drawer is a view of the document too — of two of them. The
         // source half moves on every keystroke and the printed half moves when
         // the compile lands, and a list of hits into a document that has since

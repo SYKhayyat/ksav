@@ -21,7 +21,7 @@ import * as panelrows from "./panelrows";
 import type { PanelRow, PanelList } from "./panelrows";
 import { togglePanel, mountPanel, placeAtPointer } from "./panels";
 import { setTree, paneTree } from "./panestate";
-import { marksIn, marksOf } from "./marks";
+import type { MarkSpan } from "./api";
 import { notesIn, notesOf, markersFor, noteAt, noteDestination, destinationTargets, retargetNote, scaffold, deleteNote } from "./notes";
 import { closeNoteMenu, closeSpellMenu } from "./spellcheck";
 import { outline, outlineOf } from "./ksav-lang";
@@ -130,7 +130,8 @@ export function toggleNotesPane() {
 // Grouped by class rather than in reading order, because the question is always
 // about one class — every lemma, every siman, every place in Shas. What a row
 // shows and how the groups are ordered is `panelrows.markList`; what a mark *is*
-// is `marks.ts`; this is the two of them drawn into every home the list has.
+// is the engine's `marks` service (#442); this is the two of them drawn into
+// every home the list has.
 
 export function toggleMarksPane() {
   settings.marksPane = !settings.marksPane;
@@ -140,13 +141,21 @@ export function toggleMarksPane() {
   runtime.rerenderChrome();
 }
 
-export async function renderMarksPane(scanned?: Scan) {
+export async function renderMarksPane() {
   if (!runtime.view) return;
   const doc = docTextOf(runtime.view.state.doc);
-  const rows = await panelrows.markList(scanned ? marksOf(doc, scanned) : marksIn(doc), marks.MARK_CLASSES);
+  const backend = runtime.backend;
+  if (!backend || typeof backend.marks !== "function") return;
+  let spans: MarkSpan[];
+  try {
+    spans = await backend.marks(doc);
+  } catch {
+    return;
+  }
   // An answer for a text the writer has typed past is dropped, as the shared
   // scan drops a stale one.
   if (!runtime.view || docTextOf(runtime.view.state.doc) !== doc) return;
+  const rows = await panelrows.markList(spans, marks.MARK_CLASSES);
   // The class rows carry their Hebrew class name; `panelrows` does not resolve
   // language, so the translation happens here, once, where every other string in
   // this file is translated.

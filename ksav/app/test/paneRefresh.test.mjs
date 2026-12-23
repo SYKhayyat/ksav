@@ -111,9 +111,12 @@ export async function run() {
       /export function notesOf\(doc: string, scanned: Scan\)/u.test(notes),
     );
     ok(
-      "…and the marks, and the review marks",
-      /export function marksOf\(doc: string, scanned: Scan\)/u.test(srcOf("marks.ts")) &&
-        /export function scanMarks\(doc: string, scanned\?: Scan\)/u.test(srcOf("review.ts")),
+      "…and the review marks still build over the scan it was given",
+      /export function scanMarks\(doc: string, scanned\?: Scan\)/u.test(srcOf("review.ts")),
+    );
+    ok(
+      "…while the marks pane asks the engine's marks service instead of walking the scan",
+      !/marksIn|marksOf/u.test(srcOf("marks.ts")) && /backend\.marks\(doc\)/u.test(rows),
     );
     ok(
       "…passing the scan on to the deferred half rather than letting it scan again",

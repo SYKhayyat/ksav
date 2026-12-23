@@ -1415,47 +1415,10 @@ function titleOf(text: string, n: Node): string {
   return joined || text.slice(n.from, n.to).trim();
 }
 
-/**
- * Extract the document outline.
- *
- * A heading is outlined only when it starts its own line, which is what keeps
- * an inline `#כותרת3[…]` in the middle of a sentence out of the pane and out of
- * the fold service — the same rule the old line-anchored regex enforced, now
- * applied to a node the rest of the app agrees exists.
- */
-export function outline(text: string): OutlineRow[] {
-  return outlineOf(text, scan(text));
-}
-
-/**
- * The same outline, from a scan somebody else already made.
- *
- * `outline` walked the document itself, which put a whole-document scan on the
- * pane refresh — the one path in the app that had a shared, off-thread scan
- * available and did not use it (#219). The typing path now asks for the scan and
- * builds rows over the answer; the walk is the worker's.
- */
-export function outlineOf(text: string, scanned: Scan): OutlineRow[] {
-  const res: OutlineRow[] = [];
-  for (const n of scanned.nodes) {
-    if (!startsItsLine(text, n)) continue;
-    if (n.role === "heading") {
-      res.push({ level: n.level ?? 1, title: titleOf(text, n), from: lineStartOf(text, n.from), section: true });
-    } else if (n.name === "שער" || n.name === "title") {
-      res.push({ level: 0, title: titleOf(text, n), from: lineStartOf(text, n.from), section: false });
-    }
-  }
-  return res;
-}
-
-function lineStartOf(text: string, pos: number): number {
-  return text.lastIndexOf("\n", pos - 1) + 1;
-}
-
-/** Nothing but whitespace before this call on its line. */
-function startsItsLine(text: string, n: Node): boolean {
-  return text.slice(lineStartOf(text, n.from), n.from).trim() === "";
-}
+// The document outline is the engine's `outline` service (#442). It used to be
+// `outline()`/`outlineOf()` here, walking the scan the pane refresh had in hand;
+// the rows now arrive from the engine (`rowlists.ts::renderOutline`) and this
+// file keeps only the row type the panel builder reads.
 
 /**
  * The section heading that starts the line at `lineFrom`, and its level.

@@ -110,7 +110,9 @@ export const QUESTIONS = [
     id: "headings",
     question: "where the headings are, in order",
     engine: "outline",
-    view: ["ksav-lang.ts:1267 outline"],
+    // The engine's `outline` service answers the rows (#442); `renderOutline`
+    // asks it. `ksav-lang.ts` keeps the row type and its fold machinery.
+    view: [],
     issue: 442,
   },
   {

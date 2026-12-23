@@ -966,11 +966,11 @@ function wirePanels() {
   // back on the next launch, which is the same class of lie as a menu item that
   // does nothing.
   wirePanel("outline-drawer", {
-    rebuild: renderOutline,
+    rebuild: () => void renderOutline(),
     open: () => {
       settings.outline = true;
       saveSettings();
-      renderOutline();
+      void renderOutline();
       rerenderChrome();
     },
     close: () => {
@@ -1121,7 +1121,7 @@ function installHooks() {
     makePaneState: (body, writer, at) => makeState(body, writer, at),
     applyEditingModes: () => voidAction("save_file", () => setEditingMode(settings.editingMode)),
     fillSidePanes: () => {
-      renderOutline();
+      void renderOutline();
       void renderNotesPane();
       voidAction("general", () => fillEmittedPanes());
       fillPrintedPanes();
@@ -1142,7 +1142,7 @@ function installHooks() {
         if (stale()) return;
         if (isReviewOpen()) await renderReviewPanel(scanned);
         if (stale()) return;
-        if (settings.outline) renderOutline(scanned);
+        if (settings.outline) await renderOutline();
         if (settings.notesPane) await renderNotesPane(scanned);
         if (stale()) return;
         if (settings.marksPane) await renderMarksPane();

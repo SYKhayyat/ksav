@@ -24,7 +24,7 @@ import { setTree, paneTree } from "./panestate";
 import type { MarkSpan } from "./api";
 import { notesIn, notesOf, markersFor, noteAt, noteDestination, destinationTargets, retargetNote, scaffold, deleteNote } from "./notes";
 import { closeNoteMenu, closeSpellMenu } from "./spellcheck";
-import { outline, outlineOf } from "./ksav-lang";
+import type { OutlineRow } from "./api";
 import { keyedReconciler, type KeyedReconciler } from "./reconcile";
 import { insertSnippet, tieredNoteHere, dirLang } from "./insert";
 import { setStatus } from "./runtime";
@@ -321,10 +321,21 @@ export function openNoteMenu(e: MouseEvent, at: number) {
 
 
 
-export function renderOutline(scanned?: Scan) {
+export async function renderOutline() {
   if (!runtime.view) return;
   const doc = docTextOf(runtime.view.state.doc);
-  const rows = panelrows.outlineList(scanned ? outlineOf(doc, scanned) : outline(doc));
+  const backend = runtime.backend;
+  if (!backend || typeof backend.outline !== "function") return;
+  let answer: OutlineRow[];
+  try {
+    answer = await backend.outline(doc);
+  } catch {
+    return;
+  }
+  // An answer for a text the writer has typed past is dropped, as the shared
+  // scan drops a stale one.
+  if (!runtime.view || docTextOf(runtime.view.state.doc) !== doc) return;
+  const rows = panelrows.outlineList(answer);
   // Every home the list has: the drawer, and a pane if the writer docked it.
   // A class rather than an id, for the same reason the preview stopped being
   // `#preview` — "the outline" is however many of them are on screen.

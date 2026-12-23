@@ -447,6 +447,29 @@ async function hydrateAssets(assets: DocAsset[]): Promise<DocAsset[]> {
  * and an autosave 600 ms after a pause in typing writes a few hundred bytes of
  * document instead of 5.5 MB of base64 that did not change.
  */
+/**
+ * Blobs this window has written and whose document record is not committed yet.
+ *
+ * The bytes go in before the record that names them (that order is the whole
+ * safety argument above), so there is a moment in which a blob is in the store
+ * with nothing referencing it. A sweep running in that same moment — another
+ * document's save, a delete, an asset removal — saw it as unreferenced and
+ * deleted it, and the record then pointed at nothing: an image gone from a
+ * document that still refers to it by name.
+ */
+const pendingAssets = new Set<string>();
+
+/**
+ * How long a blob with no document naming it is still left alone.
+ *
+ * `pendingAssets` covers this window inside one window's own store. Another
+ * window (or another tab) saving the same library has its own set, and the only
+ * thing shared is the blob itself — so a blob written moments ago is given the
+ * benefit of the doubt until it is old enough that any save that wrote it has
+ * long finished or failed.
+ */
+export const ASSET_GRACE_MS = 5 * 60_000;
+
 async function fileAssets(assets: DocAsset[]): Promise<StoredAsset[]> {
   if (!assets.length) return [];
   const thin = assets.map((a): StoredAsset => {
@@ -461,9 +484,17 @@ async function fileAssets(assets: DocAsset[]): Promise<StoredAsset[]> {
     const hash = thin[i].hash;
     if (!hash || thin[i].data !== undefined || have.has(hash) || seen.has(hash)) return;
     seen.add(hash);
-    writes.push([hash, { data: a.data }]);
+    // `at` is what the sweep reads to tell a blob that is about to be claimed
+    // from one that was left behind. It is not part of the record above.
+    writes.push([hash, { data: a.data, at: Date.now() }]);
   });
-  await store.putMany(ASSETS, writes);
+  for (const [hash] of writes) pendingAssets.add(hash);
+  try {
+    await store.putMany(ASSETS, writes);
+  } catch (e) {
+    for (const [hash] of writes) pendingAssets.delete(hash);
+    throw e;
+  }
   return thin;
 }
 
@@ -495,7 +526,14 @@ export async function putDoc(doc: KsavDoc): Promise<void> {
   upsert(entryFor(saved, existing?.fileName));
   // The stored record carries hashes, not megabytes. See `fileAssets`.
   const thin = await fileAssets(saved.assets);
-  await store.put(DOCS, saved.id, { ...saved, assets: thin });
+  try {
+    await store.put(DOCS, saved.id, { ...saved, assets: thin });
+  } finally {
+    // The record now names the blobs, so the sweep needs no protecting from
+    // this window any more — whether the record was written or the write failed
+    // and the bytes are simply garbage to be collected.
+    for (const a of thin) if (a.hash) pendingAssets.delete(a.hash);
+  }
   // Refiling a legacy inline/blob key leaves the old key behind. Sweep after
   // the new document is durable, so a failed save cannot delete its only blob;
   // shared blobs remain because another document still references them.
@@ -843,7 +881,20 @@ export async function collectAssets(): Promise<void> {
     for (const a of d.assets ?? []) if (a.hash) referenced.add(a.hash);
   });
   const stored = await store.keys(ASSETS);
-  await Promise.all(stored.filter((h) => !referenced.has(h)).map((h) => store.del(ASSETS, h)));
+  const unreferenced = stored.filter((h) => !referenced.has(h) && !pendingAssets.has(h));
+  if (!unreferenced.length) return;
+  // A blob written a moment ago may be one whose document record is still on
+  // its way — in this window, or in another tab of the same library. Left alone
+  // until it is old enough that no save could still be about to name it. A blob
+  // from before the timestamp existed has no `at` and is swept as it always
+  // was.
+  const values = await store.getMany<{ data?: string; at?: number }>(ASSETS, unreferenced);
+  const now = Date.now();
+  const doomed = unreferenced.filter((_, i) => {
+    const at = values[i]?.at;
+    return typeof at !== "number" || now - at > ASSET_GRACE_MS;
+  });
+  await Promise.all(doomed.map((h) => store.del(ASSETS, h)));
 }
 
 /**

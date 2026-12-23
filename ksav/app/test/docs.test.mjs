@@ -578,6 +578,34 @@ export async function run() {
     check("malformed assets survive independently in storage", (await docs.getDoc(broken.id)).assets.map((a) => a.data), ["not base64", "also broken"]);
   }
 
+  // A save writes the asset bytes before the document record that names them,
+  // and a sweep running in that window (another document's save, a delete, an
+  // asset removal) used to see the blob as unreferenced and delete it — leaving
+  // the record pointing at an image that was gone. A blob written a moment ago
+  // is left alone; one nobody has claimed long after is swept as before.
+  {
+    await resetStorage();
+    const fresh = docs.assetDigest("YQ==");
+    await store.put(store.ASSETS, fresh, { data: "YQ==", at: Date.now() });
+    await docs.collectAssets();
+    ok(
+      "a blob written a moment ago is not swept out from under the save that wrote it",
+      !!(await store.get(store.ASSETS, fresh)),
+    );
+    const stale = docs.assetDigest("Yg==");
+    await store.put(store.ASSETS, stale, {
+      data: "Yg==",
+      at: Date.now() - docs.ASSET_GRACE_MS - 1000,
+    });
+    await docs.collectAssets();
+    check(
+      "a blob nobody claimed, from long ago, is swept",
+      await store.get(store.ASSETS, stale),
+      null,
+    );
+    check("…and the fresh one is still there", !!(await store.get(store.ASSETS, fresh)), true);
+  }
+
   // ------------------------------------------------------------ ids
   {
     const ids = new Set();

@@ -45,10 +45,17 @@ impl Channels {
         let mut shown = Vec::new();
         declarations(body, &mut declared, &mut regions, &mut shown);
         // Declared channels take B onward, in declaration order, as they
-        // always have. A channel a note names without declaring it takes the
-        // next letter after those, so a note in it counts on its own.
+        // always have. The default channel is always series A, however it was
+        // declared: `#ערוץ("הערה", …)` names the channel every plain `#הערה`
+        // is already in, and must not make a second series of it. A channel a
+        // note names without declaring it takes the next letter after those,
+        // so a note in it counts on its own.
         let mut declared_out: Vec<(ChannelDecl, char)> = Vec::new();
         for decl in declared {
+            if decl.name == "הערה" {
+                declared_out.push((decl, 'A'));
+                continue;
+            }
             let Some(letter) = ('B'..='Z').find(|l| {
                 !declared_out
                     .iter()
@@ -95,11 +102,22 @@ impl Channels {
     }
 
     pub(super) fn decl(&self, channel: Option<&str>) -> Option<&ChannelDecl> {
-        let name = channel?;
+        // No channel named is the default channel, which a document may also
+        // declare by its name (`#ערוץ("הערה", …)`).
+        let name = channel.unwrap_or("הערה");
         self.declared
             .iter()
             .map(|(d, _)| d)
             .find(|d| d.name == name)
+    }
+
+    /// The channel a note belongs to, whichever way it named it: directly, or
+    /// by the built-in tier of `#הערה_בדרגה`. Tier 1 is the default channel
+    /// (`None`), as [`super::tier_channel_name`] says.
+    pub(super) fn note_channel(note: &Note) -> Option<String> {
+        note.channel
+            .clone()
+            .or_else(|| note.tier.and_then(super::tier_channel_name))
     }
 
     /// The series a note in this channel goes into. A channel the body never
@@ -126,14 +144,8 @@ impl Channels {
     /// The series of a note, whichever way it named its channel: directly, or
     /// by the built-in tier of `#הערה_בדרגה`.
     pub(super) fn note_series(&self, note: &Note) -> char {
-        match (&note.channel, note.tier) {
-            (Some(name), _) => self.series(Some(name)),
-            (None, Some(tier)) => match super::tier_channel_name(tier) {
-                Some(name) => self.series(Some(&name)),
-                None => 'A',
-            },
-            _ => 'A',
-        }
+        let channel = Self::note_channel(note);
+        self.series(channel.as_deref())
     }
 
     /// Where a channel's notes print, when the channel declared it: by the
@@ -146,10 +158,23 @@ impl Channels {
             .and_then(|(d, _)| d.placement)
     }
 
+    /// Where one note prints, through the channel it named or the tier it named.
+    pub(super) fn note_placement(&self, note: &Note) -> Option<Placement> {
+        let channel = Self::note_channel(note);
+        self.channel_placement(channel.as_deref())
+    }
+
     /// What heads a channel's entries, when it is a critical series: its
     /// `ראש` leaves out the number. `None` for a numbered channel.
     pub(super) fn head(&self, channel: Option<&str>) -> Option<Head> {
         head(&self.decl(channel)?.options)
+    }
+
+    /// [`Channels::head`] for one note, through the channel it named or the
+    /// tier it named.
+    pub(super) fn note_head(&self, note: &Note) -> Option<Head> {
+        let channel = Self::note_channel(note);
+        self.head(channel.as_deref())
     }
 
     /// Whether any channel set at the page foot is a critical series, which
@@ -169,7 +194,7 @@ impl Channels {
 
     pub(super) fn letters(&self) -> impl Iterator<Item = char> + '_ {
         std::iter::once('A')
-            .chain(self.declared.iter().map(|(_, l)| *l))
+            .chain(self.declared.iter().map(|(_, l)| *l).filter(|l| *l != 'A'))
             .chain(self.implicit.iter().map(|(_, l)| *l))
     }
 
@@ -181,7 +206,8 @@ impl Channels {
         if let Some(region) = &note.region {
             return Some(region.clone());
         }
-        let decl = self.decl(note.channel.as_deref())?;
+        let channel = Self::note_channel(note);
+        let decl = self.decl(channel.as_deref())?;
         if let Some(region) = &decl.region {
             if self.regions.iter().any(|r| &r.name == region) {
                 return Some(region.clone());
@@ -226,15 +252,52 @@ impl Channels {
         for block in &flow.blocks {
             match &block.kind {
                 BlockKind::Paragraph(inlines) => self.find_bins_in(inlines),
-                BlockKind::Heading(h) => self.find_bins_in(&h.body),
+                BlockKind::Heading(h) => {
+                    self.find_bins_in(&h.body);
+                    self.find_bins_options(&h.options);
+                }
                 BlockKind::List(list) => {
+                    self.find_bins_options(&list.options);
                     for entry in &list.items {
-                        if let ListEntry::Item(item) = entry {
-                            self.find_bins(item);
+                        match entry {
+                            ListEntry::Item(item) => self.find_bins(item),
+                            ListEntry::Other(inline) => {
+                                self.find_bins_in(std::slice::from_ref(inline));
+                            }
                         }
                     }
                 }
-                _ => {}
+                BlockKind::Table(t) => {
+                    self.find_bins_options(&t.options);
+                    for row in &t.rows {
+                        for cell in row {
+                            self.find_bins(&cell.body);
+                        }
+                    }
+                }
+                BlockKind::Channel(d) => self.find_bins_options(&d.options),
+                BlockKind::Region(d) => self.find_bins_options(&d.options),
+                BlockKind::ShowRegion(s) => self.find_bins_options(&s.options),
+                BlockKind::Parallel(p) => {
+                    self.find_bins_options(&p.options);
+                    if let Some(left) = &p.left {
+                        self.find_bins(left);
+                    }
+                    if let Some(right) = &p.right {
+                        self.find_bins(right);
+                    }
+                }
+                BlockKind::Define(d) => {
+                    for p in &d.params {
+                        if let super::Param::Named {
+                            default: Some(v), ..
+                        } = p
+                        {
+                            self.find_bins_value(v);
+                        }
+                    }
+                }
+                BlockKind::Anchor(_) | BlockKind::Raw(_) => {}
             }
         }
     }
@@ -242,7 +305,10 @@ impl Channels {
     pub(super) fn find_bins_in(&mut self, inlines: &[Inline]) {
         for inline in inlines {
             match inline {
-                Inline::Marked(m) => self.find_bins_in(&m.body),
+                Inline::Marked(m) => {
+                    self.find_bins_in(&m.body);
+                    self.find_bins_options(&m.options);
+                }
                 Inline::Note(n) => {
                     if let Some(region) = self.region_of(n) {
                         if !self.kept.contains(&region) {
@@ -255,9 +321,43 @@ impl Channels {
                         }
                     }
                     self.find_bins(&n.body);
+                    self.find_bins_options(&n.options);
+                }
+                Inline::Image(i) => self.find_bins_options(&i.options),
+                Inline::Call(c) => {
+                    if let Some(args) = &c.args {
+                        for v in &args.positional {
+                            self.find_bins_value(v);
+                        }
+                        self.find_bins_options(&args.named);
+                    }
                 }
                 _ => {}
             }
+        }
+    }
+
+    fn find_bins_options(&mut self, options: &[Opt]) {
+        for opt in options {
+            self.find_bins_value(&opt.value);
+        }
+    }
+
+    fn find_bins_value(&mut self, value: &Value) {
+        match value {
+            Value::Content(flow) => self.find_bins(flow),
+            Value::Inline(inline) => self.find_bins_in(std::slice::from_ref(inline)),
+            Value::List(items) => {
+                for item in items {
+                    self.find_bins_value(item);
+                }
+            }
+            Value::Map(pairs) => {
+                for (_, v) in pairs {
+                    self.find_bins_value(v);
+                }
+            }
+            _ => {}
         }
     }
 }
@@ -393,15 +493,108 @@ pub(super) fn declarations(
                 regions.push(d.clone());
             }
             BlockKind::ShowRegion(s) if !shown.contains(&s.name) => shown.push(s.name.clone()),
+            BlockKind::Paragraph(inlines) => {
+                declarations_inlines(inlines, channels, regions, shown);
+            }
+            BlockKind::Heading(h) => {
+                declarations_inlines(&h.body, channels, regions, shown);
+            }
             BlockKind::List(list) => {
                 for entry in &list.items {
-                    if let ListEntry::Item(item) = entry {
-                        declarations(item, channels, regions, shown);
+                    match entry {
+                        ListEntry::Item(item) => declarations(item, channels, regions, shown),
+                        ListEntry::Other(inline) => declarations_inlines(
+                            std::slice::from_ref(inline),
+                            channels,
+                            regions,
+                            shown,
+                        ),
                     }
+                }
+            }
+            BlockKind::Table(t) => {
+                for row in &t.rows {
+                    for cell in row {
+                        declarations(&cell.body, channels, regions, shown);
+                    }
+                }
+            }
+            BlockKind::Parallel(p) => {
+                if let Some(left) = &p.left {
+                    declarations(left, channels, regions, shown);
+                }
+                if let Some(right) = &p.right {
+                    declarations(right, channels, regions, shown);
                 }
             }
             _ => {}
         }
+    }
+}
+
+fn declarations_inlines(
+    inlines: &[Inline],
+    channels: &mut Vec<ChannelDecl>,
+    regions: &mut Vec<RegionDecl>,
+    shown: &mut Vec<String>,
+) {
+    for inline in inlines {
+        match inline {
+            Inline::Marked(m) => {
+                declarations_inlines(&m.body, channels, regions, shown);
+                declarations_options(&m.options, channels, regions, shown);
+            }
+            Inline::Note(n) => {
+                declarations(&n.body, channels, regions, shown);
+                declarations_options(&n.options, channels, regions, shown);
+            }
+            Inline::Image(i) => declarations_options(&i.options, channels, regions, shown),
+            Inline::Call(c) => {
+                if let Some(args) = &c.args {
+                    for v in &args.positional {
+                        declarations_value(v, channels, regions, shown);
+                    }
+                    declarations_options(&args.named, channels, regions, shown);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn declarations_options(
+    options: &[Opt],
+    channels: &mut Vec<ChannelDecl>,
+    regions: &mut Vec<RegionDecl>,
+    shown: &mut Vec<String>,
+) {
+    for opt in options {
+        declarations_value(&opt.value, channels, regions, shown);
+    }
+}
+
+fn declarations_value(
+    value: &Value,
+    channels: &mut Vec<ChannelDecl>,
+    regions: &mut Vec<RegionDecl>,
+    shown: &mut Vec<String>,
+) {
+    match value {
+        Value::Content(flow) => declarations(flow, channels, regions, shown),
+        Value::Inline(inline) => {
+            declarations_inlines(std::slice::from_ref(inline), channels, regions, shown);
+        }
+        Value::List(items) => {
+            for item in items {
+                declarations_value(item, channels, regions, shown);
+            }
+        }
+        Value::Map(pairs) => {
+            for (_, v) in pairs {
+                declarations_value(v, channels, regions, shown);
+            }
+        }
+        _ => {}
     }
 }
 

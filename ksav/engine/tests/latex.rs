@@ -1596,3 +1596,259 @@ fn ksav_sty_takes_the_knee_placement_and_refuses_the_centre() {
         "ksav.sty does not refuse a hand-written central knee:\n{sty}"
     );
 }
+
+/// Declaring the default channel by its own name (`הערה`) must not make a
+/// second series of it: a plain `#הערה` and `#הערה(ערוץ: "הערה")` are one
+/// channel, one series and one bin.
+#[test]
+fn naming_the_default_channel_in_a_declaration_keeps_one_series() {
+    let source = "#ערוץ(\"הערה\", מיקום: \"סוף\")\n\n\
+        אב#הערה[ראשונה] גד#הערה(ערוץ: \"הערה\")[שנייה].\n";
+    let doc = Document::read(source, &DocConfig::default(), &Assets::default());
+    let tex = latex::emit(&doc);
+    assert!(tex.contains("\\usepackage[series={A}]{ksav}"), "{tex}");
+    assert!(
+        tex.contains("\\ksavchannel{A}{הערה}{end}{normal}{familiar}"),
+        "{tex}"
+    );
+    let body = body_of(&tex);
+    assert!(
+        body.contains("\\ksavendnote{A}{A0}{ראשונה}")
+            && body.contains("\\ksavendnote{A}{A0}{שנייה}"),
+        "both notes are kept in the default series:\n{body}"
+    );
+    assert!(body.trim_end().ends_with("\\ksavendnotes{A0}"), "{body}");
+    assert!(!tex.contains("\\ksavchannel{B}"), "{tex}");
+
+    let ctx = context::emit(&doc);
+    assert!(ctx.contains("\\definenote[ksavnoteA]"), "{ctx}");
+    assert!(!ctx.contains("\\definenote[ksavnoteB]"), "{ctx}");
+    assert!(
+        ctx.contains("\\ksavendnote{A}{A0}{ראשונה}") && ctx.contains("\\ksavendnote{A}{A0}{שנייה}"),
+        "{ctx}"
+    );
+    assert!(ctx.contains("\\ksavendnotes{A0}"), "{ctx}");
+}
+
+/// The built-in tier of `#הערה_בדרגה(2)` is the channel `הערה_ב`: declaring
+/// that channel at the end of the document keeps the tier note there, and its
+/// `ראש` makes the tier note a critical entry, as it does for `#הערה_ב`.
+#[test]
+fn a_tier_note_follows_the_channel_it_names() {
+    let kept = "#ערוץ(\"הערה_ב\", מיקום: \"סוף\")\n\nאב#הערה_בדרגה(2)[בן].\n";
+    let tex = written(kept);
+    assert!(tex.contains("\\ksavchannel{B}{הערה_ב}{end}"), "{tex}");
+    assert!(body_of(&tex).contains("\\ksavendnote{B}{B0}{בן}"), "{tex}");
+    assert!(body_of(&tex).contains("\\ksavendnotes{B0}"), "{tex}");
+    assert!(!body_of(&tex).contains("\\footnoteB{בן}"), "{tex}");
+
+    let ctx = context::emit(&Document::read(
+        kept,
+        &DocConfig::default(),
+        &Assets::default(),
+    ));
+    assert!(ctx.contains("\\ksavendnote{B}{B0}{בן}"), "{ctx}");
+    assert!(ctx.contains("\\ksavendnotes{B0}"), "{ctx}");
+
+    let critical = "#ערוץ(\"הערה_ב\", ראש: ())\n\nאב#הערה_בדרגה(2)[בן].\n";
+    let tex = written(critical);
+    assert!(
+        tex.contains("\\ksavchannel{B}{הערה_ב}{foot}{normal}{critical}"),
+        "{tex}"
+    );
+    assert!(tex.contains("\\ksavhidelinenumbers"), "{tex}");
+    assert!(
+        body_of(&tex).contains("\\Bfootnote[nonum,nosep]{בן}"),
+        "{tex}"
+    );
+    assert!(!tex.contains("\\ksavrefused"), "{tex}");
+}
+
+/// A kept note inside a table cell or a parallel side must reach its region:
+/// the bins `Channels` computes are what `\ksavendnotes` later prints, and a
+/// note missing from them is a note whose text is dropped in silence.
+#[test]
+fn a_kept_note_in_a_table_or_a_parallel_is_printed() {
+    let table = "#אזור(\"מקורות\", מיקום: \"סוף\")\n\n\
+        #טבלה(עמודות: 2, תא[א#הערה(אזור: \"מקורות\")[מקור]], תא[ב])\n";
+    for (name, out) in [
+        (
+            "latex",
+            latex::emit(&Document::read(
+                table,
+                &DocConfig::default(),
+                &Assets::default(),
+            )),
+        ),
+        (
+            "context",
+            context::emit(&Document::read(
+                table,
+                &DocConfig::default(),
+                &Assets::default(),
+            )),
+        ),
+    ] {
+        assert!(
+            out.contains("\\ksavendnote{A}{A0}{מקור}"),
+            "{name}: the note is kept in the bin:\n{out}"
+        );
+        assert!(
+            out.contains("\\ksavendnotes{A0}"),
+            "{name}: the bin is printed at the region:\n{out}"
+        );
+    }
+
+    let parallel = "#אזור(\"מקורות\", מיקום: \"סוף\")\n\n\
+        #מקביל(פריסה: \"עמודים\", עיגון: \"בלוקים\")[מקור#הערה(אזור: \"מקורות\")[הערת מקור]][Translation]\n";
+    for (name, out) in [
+        (
+            "latex",
+            latex::emit(&Document::read(
+                parallel,
+                &DocConfig::default(),
+                &Assets::default(),
+            )),
+        ),
+        (
+            "context",
+            context::emit(&Document::read(
+                parallel,
+                &DocConfig::default(),
+                &Assets::default(),
+            )),
+        ),
+    ] {
+        assert!(
+            out.contains("\\ksavendnote{A}{A0}{הערת מקור}"),
+            "{name}: the note in the parallel is kept:\n{out}"
+        );
+        assert!(
+            out.contains("\\ksavendnotes{A0}"),
+            "{name}: the bin is printed at the region:\n{out}"
+        );
+    }
+}
+
+/// A note on a side note is split: its mark stands in the margin note and its
+/// text follows the side note, before any later note can take it.
+#[test]
+fn a_note_inside_a_side_note_hoists_after_it() {
+    let source = "#ערוץ(\"צד\", מיקום: \"צד\")\n\n\
+        אב#הערה(ערוץ: \"צד\")[בחוץ#הערה[פנים]] גד#הערה[אחרת].\n";
+    let tex = written(source);
+    let body = body_of(&tex).to_string();
+    let side = body
+        .find("\\ksavside{B}{outside}{בחוץ\\footnoteAmark{}}")
+        .expect(&body);
+    let inner = body.find("\\footnoteAtext{פנים}").expect(&body);
+    let later = body.find("\\footnoteA{אחרת}").expect(&body);
+    assert!(side < inner && inner < later, "{body}");
+}
+
+/// A channel declared inside a parallel side (or inside the leading document
+/// a two-document declaration wraps) is a declaration of the document: its
+/// placement and its letter are kept, not dropped with the side's blocks.
+#[test]
+fn a_channel_declared_inside_a_parallel_side_is_honoured() {
+    let source = "#מקביל(פריסה: \"עמודים\", עיגון: \"בלוקים\")[\
+        #ערוץ(\"ביאור\", מיקום: \"סוף\")\n\nמקור#הערה(ערוץ: \"ביאור\")[הערת מקור]][Translation]\n";
+    let doc = Document::read(source, &DocConfig::default(), &Assets::default());
+    let tex = latex::emit(&doc);
+    assert!(
+        tex.contains("\\ksavchannel{B}{ביאור}{end}{normal}{familiar}"),
+        "{tex}"
+    );
+    assert!(
+        body_of(&tex).contains("\\ksavendnote{B}{B0}{הערת מקור}"),
+        "{tex}"
+    );
+    assert!(body_of(&tex).contains("\\ksavendnotes{B0}"), "{tex}");
+    assert!(!tex.contains("\\ksavrefused"), "{tex}");
+
+    let ctx = context::emit(&doc);
+    assert!(ctx.contains("\\definenote[ksavnoteB]"), "{ctx}");
+    assert!(ctx.contains("\\ksavendnote{B}{B0}{הערת מקור}"), "{ctx}");
+    assert!(ctx.contains("\\ksavendnotes{B0}"), "{ctx}");
+}
+
+/// Five notes on notes in the one default series: every level's mark stays
+/// where the writer put it and every text follows the outermost note, in
+/// order, and the document builds.
+#[test]
+fn five_deep_notes_in_one_series_hoist_in_order_and_build() {
+    let source = "א#הערה[אב#הערה[בן#הערה[גד#הערה[הוי#הערה[זן]]]]] ת.\n";
+    let tex = written(source);
+    let body = body_of(&tex);
+    let want = "\\footnoteA{אב\\footnoteAmark{}}\
+        \\footnoteAtext{בן\\footnoteAmark{}}\
+        \\footnoteAtext{גד\\footnoteAmark{}}\
+        \\footnoteAtext{הוי\\footnoteAmark{}}\
+        \\footnoteAtext{זן}";
+    assert!(body.contains(want), "{body}");
+    assert!(!tex.contains("\\ksavrefused"), "{tex}");
+    builds(
+        "five_deep_notes_in_one_series_hoist_in_order_and_build",
+        source,
+        &DocConfig::default(),
+    );
+}
+
+/// Deep notes each in its own series, with niqqud and mixed direction in the
+/// prose and notes; the bidi marks editors leave are dropped, LaTeX's
+/// ligatures are broken, and lualatex sets the lot.
+#[test]
+fn deep_notes_in_each_series_with_niqqud_and_mixed_direction_build() {
+    let source = "#ערוץ(\"ביאור\", מקור: \"הערה\")\n\n\
+        \u{200f}בְּרֵאשִׁית#הערה[א#הערה(ערוץ: \"ביאור\")[ב#הערה_ג[ג#הערה_ד[ד#הערה_ה[ה]]]]] \
+        (Rashi 12a) -- ת.\n";
+    let tex = written(source);
+    assert!(
+        tex.contains("\\usepackage[series={A,B,C,D,E}]{ksav}"),
+        "{tex}"
+    );
+    assert!(!tex.contains('\u{200f}'), "{tex}");
+    let body = body_of(&tex);
+    for want in [
+        "\\footnoteA{א\\footnoteBmark{}}",
+        "\\footnoteBtext{ב\\footnoteCmark{}}",
+        "\\footnoteCtext{ג\\footnoteDmark{}}",
+        "\\footnoteDtext{ד\\footnoteEmark{}}",
+        "\\footnoteEtext{ה}",
+        "בְּרֵאשִׁית",
+        "(Rashi 12a)",
+        "-{}-",
+    ] {
+        assert!(body.contains(want), "{want:?} missing from:\n{body}");
+    }
+    builds(
+        "deep_notes_in_each_series_with_niqqud_and_mixed_direction_build",
+        source,
+        &DocConfig::default(),
+    );
+}
+
+/// A deep note on a note written inside a heading: the heading carries only
+/// the mark and every text follows the heading, in order, before the body.
+#[test]
+fn a_deep_note_on_a_note_in_a_heading_keeps_every_text_after_it() {
+    let source = "#כותרת1[ראש#הערה[אב#הערה_ב[בן#הערה_ג[גד]]]]\n\nגוף.\n";
+    let tex = written(source);
+    let body = body_of(&tex);
+    let want = "\\footnoteAtext{אב\\footnoteBmark{}}\
+        \\footnoteBtext{בן\\footnoteCmark{}}\
+        \\footnoteCtext{גד}";
+    assert!(body.contains(want), "{body}");
+    let note = body.find("\\footnoteAtext{אב").expect(&body);
+    let prose = body.find("גוף.").expect(&body);
+    assert!(
+        note < prose,
+        "the heading's note texts must precede the body:\n{body}"
+    );
+    assert!(!tex.contains("\\ksavrefused"), "{tex}");
+    builds(
+        "a_deep_note_on_a_note_in_a_heading_keeps_every_text_after_it",
+        source,
+        &DocConfig::default(),
+    );
+}

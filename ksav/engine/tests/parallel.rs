@@ -1,6 +1,8 @@
 //! Parallel texts in sync (#277): the model, the capability table, and the
 //! two TeX writers.
 
+mod common;
+
 use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
 
@@ -259,4 +261,372 @@ fn a_parallel_document_builds_with_reledpar() {
         }
         Err(e) => panic!("{e}"),
     }
+}
+
+/// A named chunk with no counterpart must not take the slot of the chunk whose
+/// name does stand on the other side: both texts would then be paired with the
+/// wrong paragraph, even though nothing is dropped.
+#[test]
+fn named_chunks_pair_by_name_before_a_lone_chunk_takes_a_slot() {
+    let source = "#מקביל(פריסה: \"עמודים\", עיגון: \"עוגנים\")[\
+        #עוגן(\"א\")\n\nמקור א\n\n#עוגן(\"ב\")\n\nמקור ב][\
+        #עוגן(\"ב\")\n\nTranslation B]\n";
+    let doc = read(source);
+    let tex = latex::emit(&doc);
+    let left = &tex[tex.find("\\begin{Leftside}").unwrap()..tex.find("\\end{Leftside}").unwrap()];
+    let right =
+        &tex[tex.find("\\begin{Rightside}").unwrap()..tex.find("\\end{Rightside}").unwrap()];
+    assert!(
+        left.find("מקור א") < left.find("מקור ב"),
+        "the left order changed:\n{left}"
+    );
+    assert_eq!(right.matches("\\pstart").count(), 2, "{right}");
+    let empty = right
+        .find("\\pstart \\pend")
+        .unwrap_or_else(|| panic!("no empty right chunk:\n{right}"));
+    let b = right
+        .find("Translation B")
+        .unwrap_or_else(|| panic!("Translation B missing:\n{right}"));
+    assert!(
+        empty < b,
+        "left א took right ב as its pair, and left ב got the empty chunk:\n{right}"
+    );
+
+    let ctx = context::emit(&doc);
+    let pairs: Vec<&str> = ctx.split("\\startksavpair").skip(1).collect();
+    assert_eq!(pairs.len(), 2, "{ctx}");
+    assert!(
+        pairs[0].contains("מקור א") && !pairs[0].contains("Translation B"),
+        "pair 1 paired left א with right ב:\n{ctx}"
+    );
+    assert!(
+        pairs[1].contains("מקור ב") && pairs[1].contains("Translation B"),
+        "pair 2 did not pair left ב with right ב:\n{ctx}"
+    );
+}
+
+/// Empty sides: a pair with nothing on one side still sets the text of the
+/// other, and two empty sides print nothing at all rather than a phantom
+/// environment the engine might refuse.
+#[test]
+fn empty_sides_print_only_what_they_carry() {
+    for (source, want) in [
+        (
+            "#מקביל(פריסה: \"עמודים\", עיגון: \"בלוקים\")[מקור][]\n",
+            "מקור",
+        ),
+        (
+            "#מקביל(פריסה: \"עמודים\", עיגון: \"בלוקים\")[][Translation]\n",
+            "Translation",
+        ),
+    ] {
+        let text = common::page_text(source);
+        assert!(text.contains(want), "{want} did not print on Typst: {text}");
+        let doc = read(source);
+        let tex = latex::emit(&doc);
+        assert!(tex.contains("\\begin{pages}"), "{tex}");
+        assert_eq!(tex.matches("\\pstart").count(), 2, "{tex}");
+        assert_eq!(tex.matches("\\pend").count(), 2, "{tex}");
+        assert!(tex.contains(want), "{tex}");
+        assert!(!tex.contains("\\ksavrefused"), "{tex}");
+        let ctx = context::emit(&doc);
+        assert_eq!(ctx.matches("\\startksavpair").count(), 1, "{ctx}");
+        assert!(ctx.contains(want), "{ctx}");
+        assert!(!ctx.contains("\\ksavrefused"), "{ctx}");
+    }
+
+    let empty = "#מקביל(פריסה: \"עמודים\", עיגון: \"בלוקים\")[][]\n";
+    let text = common::page_text(empty);
+    assert!(
+        !text.contains("מקור") && !text.contains("Translation"),
+        "{text}"
+    );
+    let doc = read(empty);
+    let tex = latex::emit(&doc);
+    assert!(!tex.contains("\\begin{pages}"), "{tex}");
+    assert!(!tex.contains("\\ksavrefused"), "{tex}");
+    let ctx = context::emit(&doc);
+    assert!(!ctx.contains("\\startksavpair"), "{ctx}");
+    assert!(!ctx.contains("\\ksavrefused"), "{ctx}");
+}
+
+/// `n` short paragraphs, each with a unique word, separated by a blank line.
+fn paragraphs(prefix: &str, n: usize) -> String {
+    (1..=n)
+        .map(|i| format!("{prefix} {i}\n\n"))
+        .collect::<String>()
+        .trim_end()
+        .to_string()
+}
+
+/// A long parallel document, with more paragraphs on the left than the right
+/// so its chunks cross a page boundary and some left chunks have no right
+/// counterpart.
+fn long_parallel_source(left: usize, right: usize) -> String {
+    format!(
+        "#מקביל(פריסה: \"עמודים\", עיגון: \"בלוקים\")[{}][{}]\n",
+        paragraphs("פסקה של הצד הראשון", left),
+        paragraphs("Translation paragraph of the right side", right)
+    )
+}
+
+/// A note on a note three deep, in its own series, inside a parallel pair with
+/// a stream note on the other side, with niqqud and mixed direction: every
+/// writer keeps every text and every series.
+#[test]
+fn parallel_notes_niqqud_and_mixed_direction_on_all_three_engines() {
+    let source = "#מקביל(פריסה: \"עמודים\", עיגון: \"עוגנים\")[\
+        #עוגן(\"א\")\n\n\u{200f}בְּרֵאשִׁית#הערה[פֵּרוּשׁ#הערה_ב[שֵׁנִית#הערה_ג[שְׁלִישִׁית]]] (Rashi 12a) -- מקור\n\n\
+        #עוגן(\"ב\")\n\nמקור ב][\
+        #עוגן(\"א\")\n\n\u{200e}Translation A#הערה_זרם(\"מקורות\")[note stream] (12a)\n\n\
+        #עוגן(\"ב\")\n\nTranslation B]\n";
+    let flow = model::lower(source);
+    let written = model::typst::emit(&flow);
+    assert_eq!(
+        model::lower(&written),
+        flow,
+        "written from the model it is a different document:\n{written}"
+    );
+    let printed = common::page_text(source);
+    for want in [
+        "בְּרֵאשִׁית",
+        "פֵּרוּשׁ",
+        "שֵׁנִית",
+        "שְׁלִישִׁית",
+        "Translation A",
+        "Translation B",
+        "note stream",
+        "מקור ב",
+        "(Rashi 12a)",
+    ] {
+        assert!(
+            printed.contains(want),
+            "{want:?} did not print on Typst: {printed}"
+        );
+    }
+
+    let doc = read(source);
+    let tex = latex::emit(&doc);
+    assert!(
+        tex.contains("\\usepackage[series={A,B,C,D}]{ksav}"),
+        "{tex}"
+    );
+    assert!(!tex.contains('\u{200f}'), "{tex}");
+    let left = &tex[tex.find("\\begin{Leftside}").unwrap()..tex.find("\\end{Leftside}").unwrap()];
+    let right =
+        &tex[tex.find("\\begin{Rightside}").unwrap()..tex.find("\\end{Rightside}").unwrap()];
+    for want in [
+        "בְּרֵאשִׁית",
+        "\\footnoteA{פֵּרוּשׁ\\footnoteBmark{}}",
+        "\\footnoteBtext{שֵׁנִית\\footnoteCmark{}}",
+        "\\footnoteCtext{שְׁלִישִׁית}",
+        "(Rashi 12a)",
+        "-{}-",
+        "מקור ב",
+    ] {
+        assert!(
+            left.contains(want),
+            "{want:?} missing from Leftside:\n{left}"
+        );
+    }
+    assert!(
+        right.contains("Translation A\\footnoteD{note stream}"),
+        "{right}"
+    );
+    assert!(right.contains("Translation B"), "{right}");
+    assert!(!tex.contains("\\ksavrefused"), "{tex}");
+
+    let ctx = context::emit(&doc);
+    for line in [
+        "\\definenote[ksavnoteA]",
+        "\\definenote[ksavnoteB]",
+        "\\definenote[ksavnoteC]",
+        "\\definenote[ksavnoteD]",
+    ] {
+        assert!(ctx.contains(line), "{line} missing:\n{ctx}");
+    }
+    for want in [
+        "בְּרֵאשִׁית",
+        "\\ksavnoteA{פֵּרוּשׁ\\note[ksavnoteB][ksavinner1]}",
+        "\\setnotetext[ksavnoteB][ksavinner1]{שֵׁנִית\\note[ksavnoteC][ksavinner2]}",
+        "\\setnotetext[ksavnoteC][ksavinner2]{שְׁלִישִׁית}",
+        "\\ksavnoteD{note stream}",
+        "Translation A",
+        "Translation B",
+        "--",
+    ] {
+        assert!(ctx.contains(want), "{want:?} missing:\n{ctx}");
+    }
+    assert!(!ctx.contains("\\ksavrefused"), "{ctx}");
+    assert!(!ctx.contains('\u{200e}'), "{ctx}");
+    build_latex("parallel-notes-niqqud", source);
+}
+
+/// Long chunks: every paragraph of both sides is emitted, a side with fewer
+/// chunks pairs the rest with empty chunks, and the LaTeX document builds
+/// across the page break.
+#[test]
+fn a_long_parallel_document_keeps_every_paragraph_and_builds() {
+    let source = long_parallel_source(40, 30);
+    let doc = read(&source);
+    let tex = latex::emit(&doc);
+    assert_eq!(tex.matches("\\pstart").count(), 80, "{tex}");
+    assert_eq!(tex.matches("\\pend").count(), 80, "{tex}");
+    assert_eq!(tex.matches("פסקה של הצד הראשון ").count(), 40, "{tex}");
+    assert_eq!(
+        tex.matches("Translation paragraph of the right side ")
+            .count(),
+        30,
+        "{tex}"
+    );
+    assert!(tex.contains("פסקה של הצד הראשון 40"), "{tex}");
+    assert!(
+        tex.contains("Translation paragraph of the right side 30"),
+        "{tex}"
+    );
+    let right =
+        &tex[tex.find("\\begin{Rightside}").unwrap()..tex.find("\\end{Rightside}").unwrap()];
+    assert_eq!(
+        right.matches("\\pstart \\pend\n").count(),
+        10,
+        "the ten lone left chunks did not get empty right chunks:\n{right}"
+    );
+
+    let ctx = context::emit(&doc);
+    let pairs: Vec<&str> = ctx.split("\\startksavpair").skip(1).collect();
+    assert_eq!(pairs.len(), 40, "{ctx}");
+    for (i, pair) in pairs.iter().enumerate() {
+        let n = i + 1;
+        assert!(
+            pair.contains(&format!("פסקה של הצד הראשון {n}")),
+            "pair {n} lost its left paragraph:\n{pair}"
+        );
+        if n <= 30 {
+            assert!(
+                pair.contains(&format!("Translation paragraph of the right side {n}")),
+                "pair {n} lost its right paragraph:\n{pair}"
+            );
+        } else {
+            assert!(
+                !pair.contains("Translation paragraph of the right side"),
+                "pair {n} took a right paragraph that belongs later:\n{pair}"
+            );
+        }
+    }
+
+    let flow = model::lower(&source);
+    let written = model::typst::emit(&flow);
+    assert_eq!(
+        model::lower(&written),
+        flow,
+        "the long parallel does not read back from the model"
+    );
+    assert!(written.contains("פסקה של הצד הראשון 40"), "{written}");
+    assert!(
+        written.contains("Translation paragraph of the right side 30"),
+        "{written}"
+    );
+
+    build_latex("long-parallel", &source);
+}
+
+/// A two-document parallel: the leading document declares its channel, both
+/// sides carry notes in it, and the kept bin prints both notes at the end.
+#[test]
+fn a_two_document_parallel_keeps_its_declarations_and_notes() {
+    let source = "#ערוץ(\"ביאור\", מיקום: \"סוף\")\n\
+        #מקביל(\"translation.ksav\", פריסה: \"עמודים\", עיגון: \"עוגנים\")\n\n\
+        מקור#הערה(ערוץ: \"ביאור\")[הערת מקור]\n";
+    let doc = read_parts(
+        source,
+        &[(
+            "translation.ksav",
+            "Translation#הערה(ערוץ: \"ביאור\")[הערת תרגום]\n",
+        )],
+    );
+    let tex = latex::emit(&doc);
+    assert!(
+        tex.contains("\\ksavchannel{B}{ביאור}{end}{normal}{familiar}"),
+        "{tex}"
+    );
+    assert!(tex.contains("\\ksavendnote{B}{B0}{הערת מקור}"), "{tex}");
+    assert!(tex.contains("\\ksavendnote{B}{B0}{הערת תרגום}"), "{tex}");
+    assert!(tex.contains("\\ksavendnotes{B0}"), "{tex}");
+    assert!(!tex.contains("\\footnoteB"), "{tex}");
+    assert!(!tex.contains("\\ksavrefused"), "{tex}");
+
+    let ctx = context::emit(&doc);
+    assert!(ctx.contains("\\definenote[ksavnoteB]"), "{ctx}");
+    assert!(ctx.contains("\\ksavendnote{B}{B0}{הערת מקור}"), "{ctx}");
+    assert!(ctx.contains("\\ksavendnote{B}{B0}{הערת תרגום}"), "{ctx}");
+    assert!(ctx.contains("\\ksavendnotes{B0}"), "{ctx}");
+
+    let compiled = model::typst::compile(&doc, &Assets::default(), ksav_engine::Wants::default());
+    assert!(compiled.ok(), "{:?}", compiled.diagnostics);
+}
+
+/// Built with LuaLaTeX when TeX is here; the source on failure.
+fn build_latex(test: &str, source: &str) {
+    let Some(install) = install() else {
+        return;
+    };
+    let cache =
+        std::env::temp_dir().join(format!("ksav-parallel-hard-{test}-{}", std::process::id()));
+    std::fs::create_dir_all(&cache).unwrap();
+    let doc = read(source);
+    match tex::build(
+        &doc,
+        &Assets::default(),
+        &install,
+        &cache,
+        &AtomicBool::new(false),
+    ) {
+        Ok(built) => assert!(built.pdf.starts_with(b"%PDF"), "not a PDF"),
+        Err(tex::BuildError::Failed { errors, .. }) => panic!(
+            "LuaLaTeX stopped:\n{}\n{}",
+            errors.join("\n"),
+            latex::emit(&doc)
+        ),
+        Err(e) => panic!("{e}"),
+    }
+    let _ = std::fs::remove_dir_all(&cache);
+}
+
+/// Built with ConTeXt when it is here, for a pair whose text (niqqud, mixed
+/// direction, chunk anchors) is more than an ASCII probe.
+#[test]
+fn a_parallel_document_with_niqqud_builds_with_context() {
+    let Some(install) = tex::detect().filter(|i| tex::context_binary(i).is_some()) else {
+        assert!(
+            std::env::var_os("KSAV_REQUIRE_TEX").is_none(),
+            "KSAV_REQUIRE_TEX is set and there is no ConTeXt beside lualatex"
+        );
+        eprintln!("skipped: no ConTeXt beside lualatex");
+        return;
+    };
+    let doc = read(
+        "#מקביל(פריסה: \"עמודים\", עיגון: \"עוגנים\")[\
+         #עוגן(\"א\")\n\nבְּרֵאשִׁית (Rashi 12a) -- מקור\n\n\
+         #עוגן(\"ב\")\n\nמקור ב][\
+         #עוגן(\"א\")\n\nTranslation A (12a)\n\n\
+         #עוגן(\"ב\")\n\nTranslation B]\n",
+    );
+    let cache = std::env::temp_dir().join(format!("ksav-parallel-ctx-hard-{}", std::process::id()));
+    std::fs::create_dir_all(&cache).unwrap();
+    match tex::build_context(
+        &doc,
+        &Assets::default(),
+        &install,
+        &cache,
+        &AtomicBool::new(false),
+    ) {
+        Ok(built) => assert!(built.pdf.starts_with(b"%PDF"), "not a PDF"),
+        Err(tex::BuildError::Failed { errors, .. }) => panic!(
+            "ConTeXt stopped:\n{}\n{}",
+            errors.join("\n"),
+            context::emit(&doc)
+        ),
+        Err(e) => panic!("{e}"),
+    }
+    let _ = std::fs::remove_dir_all(&cache);
 }

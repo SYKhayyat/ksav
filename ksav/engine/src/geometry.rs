@@ -636,6 +636,14 @@ pub(crate) fn channel_region_cm(
     if feet.is_empty() {
         return None;
     }
+    // A foot that named no height is the working default, which already includes
+    // the rule the apparatus draws (the streams' own default is the same). Adding
+    // BAND_RULE_CM on top made `#הערה(ערוץ: "מקורות")` measure 0.25cm taller than
+    // the same note written `#הערת_מקור`, so the two spellings of one note were
+    // two bodies to the model's own text reader.
+    if !feet.iter().any(|(_, height)| height.is_some()) {
+        return Some(DEFAULT_REGION_CM);
+    }
     // Exactly what was asked for plus the furniture the prelude draws, and the
     // working default for a region that did not say — the same arithmetic the
     // bands and streams get, because they share the block.

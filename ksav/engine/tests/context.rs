@@ -527,3 +527,63 @@ fn a_central_knee_is_refused_in_context() {
     );
     assert!(tex.contains("\\ksavcall{ברך}[]{"), "{tex}");
 }
+
+/// Five notes on notes, each in its own class, keep every level's mark and
+/// text in order, with niqqud and mixed direction in the prose, and build.
+#[test]
+fn five_deep_notes_keep_every_class_and_level_in_context() {
+    let source = "\u{200e}בְּרֵאשִׁית#הערה[אב#הערה_ב[בן#הערה_ג[גד#הערה_ד[הוי#הערה_ה[זן]]]]] \
+        English (Rashi 12a) -- סוף.\n";
+    let doc = read(source, Unprintable::Stop);
+    let tex = context::emit(&doc);
+    for line in [
+        "\\definenote[ksavnoteA]",
+        "\\definenote[ksavnoteB]",
+        "\\definenote[ksavnoteC]",
+        "\\definenote[ksavnoteD]",
+        "\\definenote[ksavnoteE]",
+    ] {
+        assert!(tex.contains(line), "{line} missing:\n{tex}");
+    }
+    assert!(!tex.contains('\u{200e}'), "{tex}");
+    for want in ["בְּרֵאשִׁית", "English (Rashi 12a)", "--", "סוף"] {
+        assert!(tex.contains(want), "{want:?} missing:\n{tex}");
+    }
+    let body = context::emit_body(&doc.body);
+    let want = "\\ksavnoteA{אב\\note[ksavnoteB][ksavinner1]}\
+        \\setnotetext[ksavnoteB][ksavinner1]{בן\\note[ksavnoteC][ksavinner2]}\
+        \\setnotetext[ksavnoteC][ksavinner2]{גד\\note[ksavnoteD][ksavinner3]}\
+        \\setnotetext[ksavnoteD][ksavinner3]{הוי\\note[ksavnoteE][ksavinner4]}\
+        \\setnotetext[ksavnoteE][ksavinner4]{זן}";
+    assert!(body.contains(want), "{body}");
+    assert!(!tex.contains("\\ksavrefused"), "{tex}");
+    builds(&doc, &Assets::default());
+}
+
+/// A stream note on a note, with a tiered note inside it: each names a class
+/// of its own and the hoisted texts follow the outermost note.
+#[test]
+fn a_stream_and_a_tier_on_a_note_keep_their_classes() {
+    let doc = read(
+        "אב#הערה[בן#הערה_זרם(\"מקורות\")[גד#הערה_בדרגה(3)[הוי]]] סוף.\n",
+        Unprintable::Stop,
+    );
+    let tex = context::emit(&doc);
+    for line in [
+        "\\definenote[ksavnoteA]",
+        "\\definenote[ksavnoteB]",
+        "\\definenote[ksavnoteC]",
+    ] {
+        assert!(tex.contains(line), "{line} missing:\n{tex}");
+    }
+    let body = context::emit_body(&doc.body);
+    assert!(
+        body.contains(
+            "\\ksavnoteA{בן\\note[ksavnoteB][ksavinner1]}\
+             \\setnotetext[ksavnoteB][ksavinner1]{גד\\note[ksavnoteC][ksavinner2]}\
+             \\setnotetext[ksavnoteC][ksavinner2]{הוי}"
+        ),
+        "{body}"
+    );
+    builds(&doc, &Assets::default());
+}

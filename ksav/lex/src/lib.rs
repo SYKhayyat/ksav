@@ -367,6 +367,40 @@ fn is_http_link_colon(bytes: &[u8], at: usize) -> bool {
     before.ends_with(b"http:") || before.ends_with(b"https:")
 }
 
+/// One past the closing quote of the string starting at `open`, its end in
+/// UTF-16, and the content range without the quotes.
+///
+/// `None` is impossible: an unclosed string runs to the end of the text, as it
+/// does in Typst.
+fn string_span(bytes: &[u8], open: usize, at: usize) -> (usize, usize, usize, usize) {
+    let n = bytes.len();
+    let mut j = open + 1;
+    let mut inner = 0usize;
+    while j < n {
+        match bytes[j] {
+            b'\\' => {
+                j += 1;
+                inner += 1;
+                if j < n {
+                    let lead = bytes[j];
+                    inner += scalar_utf16(lead);
+                    j += scalar_len(lead);
+                }
+            }
+            b'"' => break,
+            lead => {
+                inner += scalar_utf16(lead);
+                j += scalar_len(lead);
+            }
+        }
+    }
+    if j < n {
+        (j + 1, at + 1 + inner + 1, at + 1, at + 1 + inner)
+    } else {
+        (n, at + 1 + inner, at + 1, at + 1 + inner)
+    }
+}
+
 /// One past the end of the block comment opened at `start` (`/*`), counting
 /// nested `/* … */` pairs the way Typst's lexer does.
 ///
@@ -587,34 +621,10 @@ pub fn scan_pass(text: &str, recover: bool) -> Facts {
                 continue;
             }
         } else if c == b'"' {
-            let mut j = i + 1;
-            let mut inner = 0usize;
-            while j < n {
-                match bytes[j] {
-                    b'\\' => {
-                        j += 1;
-                        inner += 1;
-                        if j < n {
-                            let lead = bytes[j];
-                            inner += scalar_utf16(lead);
-                            j += scalar_len(lead);
-                        }
-                    }
-                    b'"' => break,
-                    lead => {
-                        inner += scalar_utf16(lead);
-                        j += scalar_len(lead);
-                    }
-                }
-            }
-            push_range(&mut facts.strings, at + 1, at + 1 + inner, false);
-            if j < n {
-                at += 1 + inner + 1;
-                i = j + 1;
-            } else {
-                at += 1 + inner;
-                i = n;
-            }
+            let (end_i, end_at, from, to) = string_span(bytes, i, at);
+            push_range(&mut facts.strings, from, to, false);
+            at = end_at;
+            i = end_i;
             continue;
         }
 
@@ -737,6 +747,15 @@ pub fn scan_pass(text: &str, recover: bool) -> Facts {
         if c == b'#' {
             let start = i + 1;
             if start < n {
+                if bytes[start] == b'"' {
+                    // `#"…"`: the hash puts the next token in code, where a
+                    // quote opens a string literal and its brackets are inert.
+                    let (end_i, end_at, from, to) = string_span(bytes, start, at + 1);
+                    push_range(&mut facts.strings, from, to, false);
+                    at = end_at;
+                    i = end_i;
+                    continue;
+                }
                 if let Some(first) = name_start_at(bytes, start) {
                     let mut end = start + first;
                     while end < n {
@@ -1124,5 +1143,19 @@ mod tests {
         let facts = scan_pass("#f[\\u{5B]", false);
         assert_eq!(facts.frames.len(), 1);
         assert_eq!(facts.delims.last().map(|d| d.ch), Some(b']'));
+    }
+
+    /// In markup `#` puts the next token in code, so a string after it hides
+    /// the brackets inside the quotes from the group around it.
+    #[test]
+    fn a_string_after_a_hash_hides_its_brackets_from_the_group_around_it() {
+        let text = "#f[#\"a]b\" x]";
+        let facts = scan_pass(text, false);
+        assert_eq!(facts.strings.len(), 1);
+        assert_eq!((facts.strings[0].from, facts.strings[0].to), (5, 8));
+        assert_eq!(facts.frames.len(), 1);
+        assert_eq!(facts.frames[0].open, 2);
+        assert_eq!(facts.frames[0].close, 11);
+        assert_eq!(facts.closes, vec![(2, 11)]);
     }
 }

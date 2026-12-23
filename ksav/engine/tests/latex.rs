@@ -1699,7 +1699,8 @@ fn a_kept_note_in_a_table_or_a_parallel_is_printed() {
 fn a_note_inside_a_side_note_hoists_after_it() {
     let source = "#ערוץ(\"צד\", מיקום: \"צד\")\n\n\
         אב#הערה(ערוץ: \"צד\")[בחוץ#הערה[פנים]] גד#הערה[אחרת].\n";
-    let body = body_of(&written(source)).to_string();
+    let tex = written(source);
+    let body = body_of(&tex).to_string();
     let side = body
         .find("\\ksavside{B}{outside}{בחוץ\\footnoteAmark{}}")
         .expect(&body);

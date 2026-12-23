@@ -1,0 +1,21 @@
+\input{preamble-latex.tex}
+\usepackage[series={A,B,C,F,G}]{reledmac}
+\usepackage{reledpar}
+\newcommand{\ksavanchor}[1]{\phantomsection\label{#1}}
+\begin{document}
+\begin{pairs}
+\begin{Leftside}
+\beginnumbering
+\pstart מקור\footnoteA{הערת מקור} א\pend
+\pstart מקור ב\pend
+\endnumbering
+\end{Leftside}
+\begin{Rightside}
+\beginnumbering
+\pstart Translation\footnoteB{note B} one\pend
+\pstart Translation two\pend
+\endnumbering
+\end{Rightside}
+\end{pairs}
+\Columns
+\end{document}

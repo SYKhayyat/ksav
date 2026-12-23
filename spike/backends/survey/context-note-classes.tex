@@ -1,0 +1,18 @@
+\setuppapersize[A5]
+\definefontfamily[ksav][rm][Frank Ruhl Hofshi]
+\setupbodyfont[ksav,11pt]
+\mainlanguage[he]
+\setupdirections[bidi=global,method=three]
+\setupalign[r2l]
+\definenote[ksavnoteA]
+\definenote[ksavnoteB]
+\definenote[ksavnoteC]
+\setupnote[ksavnoteA][split=tolerant]
+\setupnote[ksavnoteB][n=2]
+\setupnote[ksavnoteC][paragraph=yes]
+\setupnotation[ksavnoteA][numberconversion=hebrewnumerals]
+\setupnotation[ksavnoteB][numberconversion=set 2]
+\setupnotation[ksavnoteC][numberconversion=numbers]
+\starttext
+שלום\ksavnoteA{ראשונה}\ksavnoteB{שניה}\ksavnoteC{שלישית} עולם\ksavnoteA{רביעית}.
+\stoptext

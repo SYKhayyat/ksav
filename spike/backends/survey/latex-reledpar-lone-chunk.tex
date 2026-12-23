@@ -1,0 +1,23 @@
+\input{preamble-latex.tex}
+\usepackage[series={A}]{reledmac}
+\usepackage{reledpar}
+\newcommand{\ksavanchor}[1]{\phantomsection\label{#1}}
+\begin{document}
+\begin{pairs}
+\begin{Leftside}
+\beginnumbering
+\pstart מקור א\pend
+\pstart מקור ב\pend
+\pstart מקור ג\pend
+\endnumbering
+\end{Leftside}
+\begin{Rightside}
+\beginnumbering
+\pstart תרגום א\pend
+\pstart \pend
+\pstart תרגום ג\pend
+\endnumbering
+\end{Rightside}
+\end{pairs}
+\Columns
+\end{document}

@@ -1,0 +1,22 @@
+\setuppapersize[A5]
+\definefontfamily[ksav][rm][Frank Ruhl Hofshi]
+\setupbodyfont[ksav,11pt]
+\mainlanguage[he]
+\setupdirections[bidi=global,method=three]
+\setupalign[r2l]
+\defineparagraphs[ksavpair][n=2,distance=1em]
+\starttext
+\startksavpair
+מקור א
+\ksavpair
+תרגום א
+\stopksavpair
+\startksavpair
+מקור ב
+\ksavpair
+\stopksavpair
+\startksavpair
+\ksavpair
+תרגום ג
+\stopksavpair
+\stoptext

@@ -1,0 +1,12 @@
+\setuppapersize[A5]
+\definefontfamily[ksav][rm][Frank Ruhl Hofshi]
+\setupbodyfont[ksav,11pt]
+\mainlanguage[he]
+\setupdirections[bidi=global,method=three]
+\setupalign[r2l]
+\definelayer[ksavlay][x=2cm,y=1cm,width=6cm,height=2cm]
+\setlayer[ksavlay][x=1cm,y=2cm]{שכבה: שלום עולם}
+\setupbackgrounds[page][background=ksavlay]
+\starttext
+גוף הטקסט.
+\stoptext

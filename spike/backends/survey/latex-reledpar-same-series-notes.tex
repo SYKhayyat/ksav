@@ -1,0 +1,19 @@
+\input{preamble-latex.tex}
+\usepackage[series={A}]{reledmac}
+\usepackage{reledpar}
+\newcommand{\ksavanchor}[1]{\phantomsection\label{#1}}
+\begin{document}
+\begin{pairs}
+\begin{Leftside}
+\beginnumbering
+\pstart מקור\footnoteA{הערת מקור} א\pend
+\endnumbering
+\end{Leftside}
+\begin{Rightside}
+\beginnumbering
+\pstart תרגום\footnoteA{הערת תרגום} א\pend
+\endnumbering
+\end{Rightside}
+\end{pairs}
+\Columns
+\end{document}

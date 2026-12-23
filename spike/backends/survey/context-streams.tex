@@ -1,0 +1,12 @@
+\setuppapersize[A5]
+\definefontfamily[ksav][rm][Frank Ruhl Hofshi]
+\setupbodyfont[ksav,11pt]
+\mainlanguage[he]
+\setupdirections[bidi=global,method=three]
+\setupalign[r2l]
+\starttext
+\startoutputstream[one]זרם ראשון: שלום עולם.\stopoutputstream
+\startoutputstream[two]זרם שני: עולם שלום.\stopoutputstream
+\flushoutputstream[one]
+\flushoutputstream[two]
+\stoptext

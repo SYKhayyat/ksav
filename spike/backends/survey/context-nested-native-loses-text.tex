@@ -1,0 +1,12 @@
+\setuppapersize[A5]
+\definefontfamily[ksav][rm][Frank Ruhl Hofshi]
+\setupbodyfont[ksav,11pt]
+\mainlanguage[he]
+\setupdirections[bidi=global,method=three]
+\setupalign[r2l]
+\definenote[ksavnoteA]
+\definenote[ksavnoteB]
+\definenote[ksavnoteC]
+\starttext
+שלום\ksavnoteA{חיצוני \ksavnoteB{פנימי \ksavnoteC{עמוק}}} עולם.
+\stoptext

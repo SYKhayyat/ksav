@@ -369,7 +369,10 @@ fn title_heading_name(name: &str) -> bool {
     matches!(name, "שער" | "title" | "תת_שער" | "subtitle")
 }
 
-fn level_arg(text: &str, from: usize, to: usize) -> Option<u32> {
+/// The value of a generic heading's `רמה:` / `level:` argument, as a span in
+/// the document rather than only a number — changing a heading's level rewrites
+/// this value and nothing else.
+fn level_arg_span(text: &str, from: usize, to: usize) -> Option<(usize, usize)> {
     let s = &text[from..to];
     let mut at = 0usize;
     while at < s.len() {
@@ -404,7 +407,7 @@ fn level_arg(text: &str, from: usize, to: usize) -> Option<u32> {
                         m += 1;
                     }
                     if m > start {
-                        return s[start..m].parse::<u32>().ok();
+                        return Some((from + start, from + m));
                     }
                 }
             }
@@ -412,6 +415,11 @@ fn level_arg(text: &str, from: usize, to: usize) -> Option<u32> {
         at += s[at..].chars().next().map_or(1, char::len_utf8);
     }
     None
+}
+
+fn level_arg(text: &str, from: usize, to: usize) -> Option<u32> {
+    let (a, b) = level_arg_span(text, from, to)?;
+    text[a..b].parse::<u32>().ok()
 }
 
 fn headings(text: &str, facts: &Facts, calls: &[Call]) -> Vec<Heading> {
@@ -1963,18 +1971,67 @@ fn open_heading(lang: &str, level: u32) -> String {
     }
 }
 
+/// Re-level one heading, rewriting only its name and its `רמה:` / `level:`
+/// value. The heading's other arguments — `בתוכן: false`, an id, anything a
+/// later feature puts there — and the spelling of its command stay as written.
+/// Rebuilding the head from `open_heading` dropped all of them.
 fn set_level(text: &str, h: &Heading, level: u32) -> Option<(String, usize)> {
     let clamped = level.clamp(1, MAX_LEVEL);
     if h.level_fixed || clamped == h.level {
         return None;
     }
-    let head = open_heading(h.lang, clamped);
-    let start = h.body_from.checked_sub(1)?;
-    let mut out = String::with_capacity(text.len() + head.len());
-    out.push_str(&text[..h.from]);
-    out.push_str(&head);
-    out.push_str(&text[start..]);
-    let caret = h.from + head.len() + 1;
+    let en = h.lang == "en";
+    let named = heading_kind(&h.name).and_then(|(named, _)| named);
+    let name_from = h.from + usize::from(text.as_bytes().get(h.from) == Some(&b'#'));
+    let mut edits: Vec<(usize, usize, String)> = Vec::new();
+    if named.is_some() {
+        // A named heading carries its level in the name. Past the named levels
+        // the writer's call becomes the generic one, keeping its arguments.
+        let replacement = if clamped <= MAX_NAMED_LEVEL {
+            open_heading(h.lang, clamped)
+                .trim_start_matches('#')
+                .to_string()
+        } else if en {
+            "hlevel".to_string()
+        } else {
+            "כותרת".to_string()
+        };
+        edits.push((name_from, h.name_to, replacement));
+    }
+    if named.is_none() || clamped > MAX_NAMED_LEVEL {
+        let arg = if en { "level" } else { "רמה" };
+        match h.args {
+            Some((a, b)) => match level_arg_span(text, a, b) {
+                Some((va, vb)) => edits.push((va, vb, clamped.to_string())),
+                None => {
+                    let inner = text[a..b].trim();
+                    let written = if inner.is_empty() {
+                        format!("{arg}: {clamped}")
+                    } else {
+                        format!("{arg}: {clamped}, ")
+                    };
+                    edits.push((a, a, written));
+                }
+            },
+            None => edits.push((h.name_to, h.name_to, format!("({arg}: {clamped})"))),
+        }
+    }
+    edits.sort_by_key(|e| (e.0, e.1));
+    let mut out = String::with_capacity(text.len() + 16);
+    let mut at = 0usize;
+    let mut caret = h.body_from;
+    for (from, to, insert) in &edits {
+        if *from < at {
+            continue;
+        }
+        out.push_str(&text[at..*from]);
+        out.push_str(insert);
+        at = *to;
+        if *to <= h.body_from {
+            caret = (caret as isize + insert.len() as isize - (*to - *from) as isize) as usize;
+        }
+    }
+    out.push_str(&text[at..]);
     Some((out, caret))
 }
 
@@ -3813,6 +3870,24 @@ mod tests {
         // `set-level` names the level; level 9 is written in the generic form.
         let answer = heading(text, 2, "set-level", json!({"level": 9}));
         assert_eq!(answer["edit"]["text"], "#כותרת(רמה: 9)[א]");
+    }
+
+    /// Re-levelling a heading changes its level and nothing else: the
+    /// arguments the writer put on the call stay where they are (#485's class).
+    #[test]
+    fn heading_edit_keeps_a_headings_arguments_when_it_re_levels() {
+        let answer = heading("#כותרת2(בתוכן: false)[שני]", 2, "promote", json!({}));
+        assert_eq!(answer["edit"]["text"], "#כותרת1(בתוכן: false)[שני]");
+        let answer = heading("#h2(outlined: false)[two]", 2, "demote", json!({}));
+        assert_eq!(answer["edit"]["text"], "#h3(outlined: false)[two]");
+        let answer = heading("#כותרת(רמה: 2, בתוכן: false)[שני]", 2, "demote", json!({}));
+        assert_eq!(answer["edit"]["text"], "#כותרת(רמה: 3, בתוכן: false)[שני]");
+        // Crossing past the named levels replaces the name and adds the level
+        // argument beside the one the writer wrote.
+        let answer = heading("#כותרת6[שש]", 2, "demote", json!({}));
+        assert_eq!(answer["edit"]["text"], "#כותרת(רמה: 7)[שש]");
+        let answer = heading("#כותרת6(בתוכן: false)[שש]", 2, "demote", json!({}));
+        assert_eq!(answer["edit"]["text"], "#כותרת(רמה: 7, בתוכן: false)[שש]");
     }
 
     #[test]

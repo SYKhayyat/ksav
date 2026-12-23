@@ -582,8 +582,9 @@ fn digest_bytes(bytes: &[u8]) -> String {
 /// changes the answer.
 ///
 /// A payload that fails all four is corrupt, and the caller says so by name
-/// rather than dropping it.
-fn decode_payload(data: &str) -> Option<Vec<u8>> {
+/// rather than dropping it. `docformat::format_request` decodes a `.docx`
+/// file's bytes through this same function: one base64 grammar on the wire.
+pub(crate) fn decode_payload(data: &str) -> Option<Vec<u8>> {
     let payload = match data.find(";base64,") {
         Some(i) => &data[i + 8..],
         None => data,

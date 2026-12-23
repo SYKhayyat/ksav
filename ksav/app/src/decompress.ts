@@ -1,23 +1,23 @@
 // Decompression, with a ceiling.
 //
-// Two things in this application inflate bytes that came from somebody else: a
-// `.docx` the writer imported, and the `#ksav=…` fragment of a link a stranger
-// sent. Both used `DecompressionStream` straight into `new Response(stream)`,
-// which reads to the end and buffers whatever comes out. Deflate's ratio is
-// bounded only by its window — a few hundred kilobytes of input can describe
-// gigabytes of output — so both routes let the *input* decide how much memory the
-// application allocates.
+// Two routes used to inflate bytes that came from somebody else: a `.docx` the
+// writer imported, and the `#ksav=…` fragment of a link a stranger sent. Both
+// used `DecompressionStream` straight into `new Response(stream)`, which reads
+// to the end and buffers whatever came out. Deflate's ratio is bounded only by
+// its window — a few hundred kilobytes of input can describe gigabytes of
+// output — so both routes let the *input* decide how much memory the application
+// allocates.
 //
 // That is not a crash the writer can recognise. In a browser tab it is a tab
 // that dies with no message; in the desktop shell it is a process that
 // disappears. Neither leaves a trace a bug report can name, and neither is a
 // narrative anybody would connect to "I opened the file my colleague sent".
 //
-// So there is one bounded inflate and both routes use it. The ceiling is argued
-// from the documents themselves rather than picked out of the air: the largest
-// `.ksav` in the engine's own templates is a few hundred kilobytes and a Word
-// document of the same sefer is under ten megabytes, so a limit an order of
-// magnitude above that refuses only files that were never going to open.
+// **One route is left here.** Word import moved into the engine with the rest of
+// the format conversion (#442), and the zip reader that inflated it now counts
+// its own bytes against the same 48 MB / 128 MB ceiling (`engine/src/docx.rs`).
+// A share link is still opened by the view, so one bounded inflate remains, for
+// the `#ksav=…` fragment and nothing else.
 //
 // **The declared size is not the control.** A zip's central directory states what
 // each entry *claims* to decompress to, and an archive is free to lie; the number
@@ -33,15 +33,6 @@ export interface Ceiling {
 }
 
 const MB = 1024 * 1024;
-
-/**
- * A Word document: one `word/document.xml` and its footnotes.
- *
- * 48 MB per entry because WordprocessingML is verbose — every run carries its
- * `w:rPr` — and a long sefer with tables measured at roughly 1:400 against the
- * text's own size. 128 MB in total across the entries the importer reads.
- */
-export const DOCX_CEILING: Ceiling = { entry: 48 * MB, total: 128 * MB };
 
 /**
  * A share link.

@@ -1080,7 +1080,15 @@ export interface StylesAnswer {
   error?: string | null;
 }
 
-/** `format`: a document in another dialect, or the result of reading one (#442). */
+/**
+ * `format`: a document in another dialect, or the result of reading one (#442).
+ *
+ * `body` and `dropped` are the import answers (Org or Word in); `text` is the
+ * export answer (`ksav` out to Markdown, plain text or Org) and is echoed beside
+ * `body` on an import. For `docx` in, the request's `text` is the `.docx` file's
+ * bytes in base64 — the service is JSON, and a Word document is a zip of binary
+ * (`engine/src/docx.rs`).
+ */
 export interface FormatAnswer {
   /** The envelope's verdict: `false` is a refusal, with the sentence in `error`. */
   ok?: boolean;
@@ -1276,7 +1284,12 @@ export interface Backend {
   narrowing(text: string, op?: "notes" | "note", args?: Record<string, unknown>): Promise<NarrowingAnswer>;
   /** What the document's custom styles are, and which one a caret is in (#442). */
   styles(text: string, op?: "customs" | "at" | "name-error", args?: Record<string, unknown>): Promise<StylesAnswer>;
-  /** The document in another format, in or out (#442). */
+  /**
+   * The document in another format, in or out (#442).
+   *
+   * For `from: "docx"`, `text` is the `.docx` file's bytes in base64: the one
+   * service whose input is not text.
+   */
   format(text: string, from: string, to: string, opts?: { markup?: boolean }): Promise<FormatAnswer>;
   /** What Enter, Tab and Backspace mean in a list (#444). */
   listEdit(text: string, op: string, args?: Record<string, unknown>): Promise<ListEditAnswer>;

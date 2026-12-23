@@ -71,16 +71,23 @@ export async function run() {
 
   // #346: the converters name each gap with a token and fileui maps it to a
   // dictionary key; the literals there are not `t(...)` calls, so the sweep
-  // above cannot see them.
+  // above cannot see them. The converters are the engine's now (#442): the Org
+  // reader is `docformat.rs` (`ctx.drop_("…")`) and the Word reader is
+  // `docx.rs` (`note_dropped(&mut dropped, "…")`). Both files are read here so
+  // a token the engine writes and `fileui.ts` does not translate is red.
   const fileui = readFileSync(path.join(SRC, "fileui.ts"), "utf8");
   const table = /const DROPPED_KEYS:[^=]*= \{([\s\S]*?)\n\};/.exec(fileui)?.[1] ?? "";
   const labels = new Map();
   for (const m of table.matchAll(/^\s+(?:"([^"]+)"|(\w+)):\s*"([^"]+)",$/gm)) labels.set(m[1] ?? m[2], m[3]);
   const reasons = new Set();
-  for (const f of ["org.ts", "docx.ts"]) {
-    const src = readFileSync(path.join(SRC, f), "utf8");
-    for (const m of src.matchAll(/dropped\.add\(\s*"([^"]+)"\s*\)/g)) reasons.add(m[1]);
+  const ENGINE = path.resolve(SRC, "../../engine/src");
+  for (const f of ["docformat.rs", "docx.rs"]) {
+    const src = readFileSync(path.join(ENGINE, f), "utf8");
+    for (const m of src.matchAll(/\bdrop_\(\s*"([^"]+)"\s*\)|\bnote_dropped\(\s*&mut\s+\w+,\s*"([^"]+)"\s*\)/g)) {
+      reasons.add(m[1] ?? m[2]);
+    }
   }
+  ok(`the engine's dropped tokens were found (${reasons.size})`, reasons.size >= 8);
   const untranslated = [...reasons].filter((r) => !labels.has(r));
   ok(`every dropped reason has a translated label (${untranslated.length} missing: ${untranslated.join(", ")})`, untranslated.length === 0);
   const he = dictKeys("i18n-he.ts");

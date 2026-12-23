@@ -47,11 +47,15 @@
 //      writing `src/probe-new-reader.ts` with one import: 1 red;
 //   2. a debt entry names a service the engine does not have — verified by
 //      pointing `spans.ts` at `nosuch`: 1 red.
-//   3. a converter grows — `boundary-converter-grows` writes another dialect
-//      into `docx.ts`, the one converter left in the view: 1 red;
-//   4. a second module guesses the direction of the prose —
+//   3. a second module guesses the direction of the prose —
 //      `boundary-direction-guessed-twice` gives `docs.ts` its own
 //      `mostlyHebrew`: 1 red.
+//
+// The third mutant this header used to carry — `boundary-converter-grows`, one
+// more dialect written into `docx.ts` — retired with the converter it grew
+// (#442): Word import is the engine's `format` service now and no format
+// conversion is left in the view (`CONVERTERS` below is empty), so there is no
+// file to grow.
 //
 // Raising a number (`READERS`, `CONVERTER_LINES`, a converter's own lines)
 // cannot be demonstrated from outside the file, which is why each lives in a
@@ -118,22 +122,20 @@ const MODEL = [
 /**
  * Format conversion still in TypeScript: the model's answer, written in the view.
  *
- * Markdown, plain text and Org — both directions — moved to the engine's
- * `format` service (#442): `interchange.ts`, `org.ts` and `markdown.ts` are
- * deleted and their line counts with them. What is left is Word, which the
- * engine's service refuses in words because the zip and XML reader is not there
- * yet.
+ * **Empty since #442.** Markdown, plain text and Org — both directions — moved
+ * to the engine's `format` service first (`interchange.ts`, `org.ts` and
+ * `markdown.ts` deleted), and Word followed: `docx.ts` is deleted and the zip
+ * and XML reader is `engine/src/docx.rs`. No dialect is converted in the view,
+ * so there is nothing left to list with a line cap.
  *
- * Measured as code lines — no comments, no blanks. The cap is not a claim that
- * the number is right; it is the line a new dialect has to stop at and argue
- * with, and Word belongs in the engine too (#368).
+ * The list and the count stay rather than being deleted with the converter: a
+ * new converter written in TypeScript is a decision, and the cap says where it
+ * has to stop and argue. Measured as code lines — no comments, no blanks.
  */
-const CONVERTERS = [
-  { file: "docx", lines: 435, issue: 368, why: "a Word document in: the zip, `word/document.xml`, runs, tables, notes" },
-];
+const CONVERTERS = [];
 
 /** What is left, as measured. It may fall, and lowering it is part of the commit. */
-const CONVERTER_LINES = 435;
+const CONVERTER_LINES = 0;
 
 /** A line that carries code: not blank, not a comment. Used only by the converters. */
 const codeLines = (body) =>
@@ -226,10 +228,13 @@ export async function run() {
 
   // ---- format conversion: the model the count above cannot see ----
   //
-  // `org.ts`, `docx.ts` and `markdown.ts` import `interchange.ts`, which imports the
-  // grammar not at all: it is a table of what a construct *is* plus the walk over
-  // the document. So 882 lines that turn a document into another format, in the
-  // view, are invisible to a number that counts importers of `spans.ts`.
+  // `org.ts`, `docx.ts` and `markdown.ts` imported `interchange.ts`, which imported
+  // the grammar not at all: it is a table of what a construct *is* plus the walk
+  // over the document. So 882 lines that turn a document into another format, in
+  // the view, were invisible to a number that counts importers of `spans.ts`.
+  //
+  // All three are deleted and the list is empty since #442; the count stays so a
+  // new converter has to be declared here with its cap, and this says 0.
   const code = new Map(SOURCES.map(([f, body]) => [f.replace(/\.ts$/u, ""), codeLines(body)]));
   check(
     "boundary · no converter grows past the lines it had when it was measured",

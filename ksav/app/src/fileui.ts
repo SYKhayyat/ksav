@@ -17,7 +17,6 @@ import { flushSaves } from "./save";
 import * as docs from "./docs";
 import * as watch from "./watch";
 import type { ImportResult } from "./api";
-import * as docx from "./docx";
 import * as share from "./share";
 import * as runtime from "./runtime";
 import { setStatus, holdStatus, closeMenus } from "./runtime";
@@ -475,27 +474,55 @@ function droppedLabel(reason: string): string {
   return reason;
 }
 
-export const importWord = async () =>
-  importAs(".docx", async (f) => docx.importDocx(new Uint8Array(await f.arrayBuffer())));
+/**
+ * A file's bytes as base64, for the one service whose input is not text.
+ *
+ * The engine's `format` service is JSON: a `.docx` arrives in its `text` field
+ * as the file's bytes in base64 (`engine/src/docx.rs`). Chunked because
+ * `String.fromCharCode(...bytes)` on a whole sefer is one call with a
+ * hundred thousand arguments, which is a stack overflow in every engine.
+ */
+function base64Of(bytes: Uint8Array): string {
+  const parts: string[] = [];
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    const end = Math.min(i + chunk, bytes.length);
+    let part = "";
+    for (let j = i; j < end; j++) part += String.fromCharCode(bytes[j]);
+    parts.push(part);
+  }
+  return btoa(parts.join(""));
+}
 
 /**
- * Read an Org file as Ksav, through the engine's `format` service (#442).
+ * Read an Org or Word file as Ksav, through the engine's `format` service (#442).
  *
- * The reader used to be `org.ts` in the view, a second implementation of the
- * same conversion the engine performs. A refusal is thrown with the engine's
- * own sentence so `importAs` reports it like any other failed import.
+ * Both readers used to live in the view — `org.ts` and `docx.ts`, two
+ * implementations of conversions the engine now performs — and a refusal is
+ * thrown with the engine's own sentence so `importAs` reports it like any
+ * other failed import. The `.docx` file's bytes travel as base64: the service
+ * is JSON, and a Word document is a zip of binary.
  */
-async function importOrgText(text: string): Promise<ImportResult> {
+async function importThroughFormat(
+  text: string,
+  from: "org" | "docx",
+): Promise<ImportResult> {
   const backend = runtime.backend;
   if (!backend) throw new Error(t("networkError"));
-  const answer = await backend.format(text, "org", "ksav");
+  const answer = await backend.format(text, from, "ksav");
   if (answer.ok === false || typeof answer.body !== "string") {
     throw new Error(answer.error ?? t("networkError"));
   }
   return { body: answer.body, dropped: answer.dropped ?? [] };
 }
 
-export const importOrg = async () => importAs(".org", async (f) => importOrgText(await f.text()));
+export const importWord = async () =>
+  importAs(".docx", async (f) =>
+    importThroughFormat(base64Of(new Uint8Array(await f.arrayBuffer())), "docx"),
+  );
+
+export const importOrg = async () =>
+  importAs(".org", async (f) => importThroughFormat(await f.text(), "org"));
 
 /**
  * The door a file name belongs to, when it is not a Ksav document at all.

@@ -3,6 +3,11 @@
 //   node test/rules/wordimport.mjs           the corpus
 //   node test/rules/wordimport.mjs gittin    one document's results
 //
+// The reader is the engine's `format` service now (`engine/src/docx.rs`, #442):
+// this file used to bundle `src/docx.ts`, and the reader it measured was the
+// view's own copy. It asks `/format` with the .docx bytes in base64 — the same
+// answer and the same code the writer's import gets.
+//
 // # Why
 //
 // The corpus has no .docx in it and ksav writes none (Word export is HTML under
@@ -25,28 +30,30 @@
 //      from Org, and not as one more level-1 heading;
 //   6. a nested list is one list: an item one level in does not close the list
 //      it is in and open another;
-//   7. a level it flattens is said: ksav has no nested list, and the Org reader
-//      reports "nested list levels" in the import line (org.ts:430).
+//   7. a level it flattens is said: ksav has no nested list, and the reader
+//      reports "nested list levels" in the import line (engine/src/docx.rs).
 //
 // Words are compared as letters, marks and digits only, after ksav's own markup
 // (`#command`, `פריט[`, `תא[`) is taken off, so a bracket or a comma the
 // markup adds is not a lost word.
 //
 // A rule that fails is listed in `expected.mjs` under its issue, or it is red.
-// Pandoc is the one thing this needs (`needs: { bin: "pandoc" }` in the gate).
+// Pandoc is the one thing this needs (`needs: { bin: "pandoc" }` in the gate),
+// and the release engine binary the other: the reader is the engine's now.
 //
 // # mutants:
 //
 //   `wordimport-footnote-loses-its-tail` (test/mutants.mjs) keeps only the first
 //   paragraph of each footnote: red on "each note says its footnote's words".
 
-import { build } from "esbuild";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { judge } from "./expected.mjs";
 import { corpus } from "./corpus.mjs";
+import { engineServer } from "./engine.mjs";
+import { formatsFor } from "./formats.mjs";
 import { noteSpans } from "./roundtrip.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -264,15 +271,15 @@ export const RULES = [
 
 // ---------------------------------------------------------------- the run
 
-async function reader() {
-  const out = path.join(APP, ".tmp-test", "rules-docx.mjs");
-  await build({ entryPoints: [path.join(APP, "src/docx.ts")], outfile: out, bundle: true, format: "esm", platform: "node", logLevel: "error" });
-  return (await import(pathToFileURL(out).href)).importDocx;
-}
-
 async function main() {
   mkdirSync(OUT, { recursive: true });
-  const importDocx = await reader();
+  const engine = await engineServer();
+  if (!engine) {
+    console.log("✗ wordimport: no ksav release binary (cargo build --release in ksav/engine)");
+    process.exit(1);
+  }
+  const formats = await formatsFor(engine);
+  const importDocx = (bytes) => formats.fromDocx(bytes);
   const results = [];
   const record = (id, { ok, detail }) => {
     if (FILTER && !id.includes(FILTER)) return;

@@ -3,15 +3,16 @@
 //   const formats = await formatsFor();          // starts an engine server
 //   const formats = await formatsFor(engine);    // reuses one already running
 //   const { body } = await formats.fromOrg(orgText);
+//   const { body } = await formats.fromDocx(docxBytes);
 //
 // # Why it is here
 //
-// `src/org.ts` and `src/markdown.ts` were the view's own Org reader and its
-// Markdown and plain-text writers until #442. The conversion is the engine's
-// `format` service now — the TypeScript copy is deleted, and `fileui.ts` and
-// `exports.ts` ask this same service — so a check that needs a corpus document
-// as Ksav asks the engine the question the writer's import asks, and measures
-// the product's only answer.
+// `src/org.ts`, `src/docx.ts` and `src/markdown.ts` were the view's own Org
+// reader, Word reader and Markdown and plain-text writers until #442. The
+// conversion is the engine's `format` service now — the TypeScript copies are
+// deleted, and `fileui.ts` and `exports.ts` ask this same service — so a check
+// that needs a corpus document as Ksav asks the engine the question the writer's
+// import asks, and measures the product's only answer.
 //
 // The server is `engine.mjs`'s: one per process, started by `ksav serve`, with
 // the port derived from the process id. A check that already has one passes it
@@ -24,8 +25,8 @@
 import { engineServer } from "./engine.mjs";
 
 /**
- * The engine's conversions, over the loopback: Org in, and Org / Markdown /
- * plain text out, plus the direction of the prose.
+ * The engine's conversions, over the loopback: Org or Word in, and Org /
+ * Markdown / plain text out, plus the direction of the prose.
  *
  * `engine` may be passed when the caller already started a server; otherwise one
  * is started here. Answers are the engine's own (`ok: false` carries `error`),
@@ -63,6 +64,16 @@ export async function formatsFor(engine) {
       const answer = await ask("/format", { from: "org", to: "ksav", text });
       if (answer.ok === false) {
         throw new Error(`format org → ksav: ${answer.error ?? JSON.stringify(answer).slice(0, 200)}`);
+      }
+      return { body: answer.body ?? answer.text ?? "", dir: answer.dir, dropped: answer.dropped ?? [] };
+    },
+
+    /** Word in: the .docx bytes go over the wire as base64 (`engine/src/docx.rs`). */
+    async fromDocx(bytes) {
+      const text = Buffer.from(bytes).toString("base64");
+      const answer = await ask("/format", { from: "docx", to: "ksav", text });
+      if (answer.ok === false) {
+        throw new Error(`format docx → ksav: ${answer.error ?? JSON.stringify(answer).slice(0, 200)}`);
       }
       return { body: answer.body ?? answer.text ?? "", dir: answer.dir, dropped: answer.dropped ?? [] };
     },

@@ -334,33 +334,12 @@ const MUTANTS = [
       },
     ],
   },
-  {
-    id: "boundary-converter-grows",
-    fence: "boundary",
-    why: "another dialect is written in the view: the conversion count has no cap on the file it lands in, so the model grows where nothing was counting",
-    run: ["node", "test/run.mjs", "boundary"],
-    steps: [
-      {
-        replace: "src/docx.ts",
-        from: "export function convertDocument(",
-        to: [
-          "// A fourth dialect, written out here while the engine grows one.",
-          "export function toHtmlTweet(src: string): string {",
-          "  const lines = src.split(\"\\n\");",
-          "  const out: string[] = [];",
-          "  for (const line of lines) {",
-          "    const t = line.trim();",
-          "    if (!t) continue;",
-          "    out.push(t.startsWith(\"#\") ? `» ${t.slice(1)}` : t);",
-          "  }",
-          "  return out.join(\"\\n\");",
-          "}",
-          "",
-          "export function convertDocument(",
-        ].join("\n"),
-      },
-    ],
-  },
+  // `boundary-converter-grows` stood here until #442: it wrote a fourth dialect
+  // into `src/docx.ts`, the one converter left in the view. `docx.ts` is deleted
+  // with Word import in the engine (`engine/src/docx.rs`) and `boundary`'s
+  // CONVERTERS list is empty, so there is no file left for a converter to grow
+  // in. `boundary-direction-guessed-twice` below still holds the other half of
+  // the fence.
   {
     id: "boundary-direction-guessed-twice",
     fence: "boundary",
@@ -590,7 +569,14 @@ const MUTANTS = [
     why: "A Word footnote of several paragraphs keeps only its first: the note is there and its marker too, so nothing but a word-by-word reading sees the rest is gone",
     run: ["node", "test/rules/wordimport.mjs"],
     red: /✗ wordimport · .* · each note says its footnote's words/u,
-    steps: [{ replace: "src/docx.ts", from: 'kids(note, "w:p")', to: 'kids(note, "w:p").slice(0, 1)' }],
+    rebuild: "build:engine",
+    steps: [
+      {
+        replace: "../engine/src/docx.rs",
+        from: '        for p in kids(note, "w:p") {',
+        to: '        for p in kids(note, "w:p").into_iter().take(1) {',
+      },
+    ],
   },
   {
     id: "roundtrip-note-grows-each-trip",
@@ -631,7 +617,14 @@ const MUTANTS = [
     why: "the Word reader takes w:val=\"1\" as off, so a run Word marked bold that way comes in plain: pandoc writes a bare <w:b/>, so no corpus document says it",
     run: ["node", "test/rules/spellings.mjs", "word bold"],
     red: /✗ spellings · word bold · w:val="1"/u,
-    steps: [{ replace: "src/docx.ts", from: 'return v !== "0" && v !== "false" && v !== "off" && v !== "none";', to: 'return v !== "0" && v !== "1" && v !== "false" && v !== "off" && v !== "none";' }],
+    rebuild: "build:engine",
+    steps: [
+      {
+        replace: "../engine/src/docx.rs",
+        from: '    !matches!(v, Some("0" | "false" | "off" | "none"))',
+        to: '    !matches!(v, Some("0" | "1" | "false" | "off" | "none"))',
+      },
+    ],
   },
   {
     id: "docdir-hebrew-unless-latin-is-a-hundred-to-one",

@@ -496,18 +496,6 @@ export const CHECKS = [
       "A document with no row is a shape nobody wrote down; a row with no document is a " +
       "claim that stopped being true. The ceiling on every rule check is this folder.",
   },
-  {
-    id: "editor-wordimport",
-    group: "editor",
-    tree: "editor",
-    name: "a Word document imports with its notes, words, headings, title and lists",
-    cwd: "app",
-    command: ["node", "test/rules/wordimport.mjs"],
-    needs: { bin: "pandoc" },
-    why:
-      "The Word reader had no check against a real .docx: every corpus document is made " +
-      "into Word by pandoc, and its XML says what the import must give back (#418, #419).",
-  },
   // The fences, shown red on demand (#371). Every `# mutants:` header in this
   // repository is a claim that the check beside it can fail; this applies each
   // claim and expects it to, and fails on a mutation that survives.
@@ -581,10 +569,10 @@ export const CHECKS = [
     why: "A writer whose output no TeX ever ran is a writer of plausible-looking text.",
   },
   // The checks below ask the engine's `format` and `direction` services (#442):
-  // the view's own Org reader and Markdown/plain-text writers are deleted, so a
-  // corpus document is converted by the release binary, the same answer the
-  // writer's import gets. They live beside the other latex checks because the
-  // engine binary is built by the cargo tests above.
+  // the view's own Org and Word readers and Markdown/plain-text writers are
+  // deleted, so a corpus document is converted by the release binary, the same
+  // answer the writer's import gets. They live beside the other latex checks
+  // because the engine binary is built by the cargo tests above.
   //
   // The importer held over the whole corpus: no note text outside a note, no
   // note dropped, a title that stays a title, and a round trip through Org that
@@ -648,6 +636,19 @@ export const CHECKS = [
     why:
       "The direction guess counted ksav's own Hebrew markup, so an English list or table opened " +
       "right to left (#404); the corpus's one English document had prose enough to hide it.",
+  },
+  {
+    id: "editor-wordimport",
+    group: "latex",
+    tree: "editor",
+    needs: { bin: "pandoc", built: "engine/target/release/ksav" },
+    name: "a Word document imports with its notes, words, headings, title and lists",
+    cwd: "app",
+    command: ["node", "test/rules/wordimport.mjs"],
+    why:
+      "The Word reader had no check against a real .docx: every corpus document is made " +
+      "into Word by pandoc, and its XML says what the import must give back (#418, #419). " +
+      "The reader is the engine's `format` service now (#442), so this needs the release binary too.",
   },
   // The same for ConTeXt (BACKENDS.md step 8): its own test file, its own
   // binary, and its own first run, which makes the format (about two minutes in

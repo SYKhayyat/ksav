@@ -12,12 +12,21 @@
 //!
 //! # The correction
 //!
-//! Printing is already right: `/ToUnicode` is only the copy/search mapping, so
-//! this pass changes nothing that is drawn. For every font whose CMap maps two
-//! or more glyphs to the same multi-codepoint cluster, a glyph whose advance
-//! width is zero (a mark) loses its mapping when the same cluster is already
-//! mapped from a glyph with a positive advance (its base). The base keeps the
-//! cluster's text.
+//! Printing is already right: `/ToUnicode` and `/ActualText` are only the
+//! copy/search mappings, so this pass changes nothing that is drawn.
+//!
+//! Two places put a cluster's text on more than one glyph:
+//!
+//!   - `/ToUnicode` maps a zero-width (mark) glyph to the whole cluster beside
+//!     its base glyph. A mark glyph loses every multi-character cluster
+//!     mapping; a pointed cluster's text is carried by its base glyph's
+//!     mapping and, per occurrence, by the `/ActualText` span around it.
+//!   - A mark GPOS moves off the baseline starts a text object of its own, and
+//!     Typst gives each such object its own `/ActualText` with the whole
+//!     cluster. So the mark object repeats in the text layer what the base
+//!     glyph's object already says. A page's `/ActualText` spans are read with
+//!     the font widths; a multi-character span whose glyphs are all zero-width
+//!     is emptied when the same cluster has a span with a positive-width glyph.
 //!
 //! # Why a post-pass
 //!
@@ -26,7 +35,7 @@
 //! and does not touch the page content, fonts or structure tree. A PDF this
 //! does not recognise is returned unchanged rather than damaged.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{Read, Write};
 
 use flate2::read::ZlibDecoder;
@@ -64,6 +73,37 @@ pub fn duplicate_cluster_glyphs(pdf: &[u8]) -> usize {
             .filter(|&&n| n > 1)
             .map(|&n| n - 1)
             .sum::<usize>();
+    }
+    total
+}
+
+/// How many mark-only `/ActualText` spans repeat a pointed cluster that a
+/// positive-width glyph's span already carries, across the PDF's pages.
+///
+/// The companion of [`duplicate_cluster_glyphs`]: the CMap measure says zero
+/// while a split cluster can still be read once per text object, because
+/// Typst's `/ActualText` spans carry the whole cluster too. Zero after the pass
+/// is what `tests/pdf_document.rs` asserts over the bold template.
+#[must_use]
+pub fn duplicate_actual_text_spans(pdf: &[u8]) -> usize {
+    let Some(parsed) = Parsed::read(pdf) else {
+        return 0;
+    };
+    let mut total = 0;
+    for obj in &parsed.objects {
+        if stream_of(&obj.body).is_some() || !is_page(&obj.body) {
+            continue;
+        }
+        let Some((content_num, fonts)) = parsed.page_content(obj) else {
+            continue;
+        };
+        let Some(cobj) = parsed.object(content_num) else {
+            continue;
+        };
+        let Some(content) = stream_bytes(&cobj.body) else {
+            continue;
+        };
+        total += blank_ranges(&content, &fonts).len();
     }
     total
 }
@@ -159,6 +199,55 @@ impl<'a> Parsed<'a> {
         }
         None
     }
+
+    /// One page's content stream, with its resource name → glyph width map.
+    ///
+    /// `None` for a page this pass cannot read safely: a content stream that
+    /// is an array or has a filter other than flate, or a font whose widths do
+    /// not parse. A page left out keeps its text layer as Typst wrote it.
+    fn page_content(&self, page: &Object) -> Option<(u32, HashMap<String, FontWidths>)> {
+        let content = single_ref(&page.body, b"/Contents")?;
+        // An array of streams is legal PDF and not something Typst writes;
+        // left alone rather than guessed at.
+        if array_after(&page.body, b"/Contents") {
+            return None;
+        }
+        let resources = self.dict_value(&page.body, b"/Resources")?;
+        let font_dict = self.dict_value(resources, b"/Font")?;
+        let mut fonts = HashMap::new();
+        for (name, num) in font_refs(font_dict) {
+            let Some(obj) = self.object(num) else {
+                continue;
+            };
+            let two_byte = find(&obj.body, b"/Type0", 0).is_some();
+            let Some(cmap_num) = reference(&obj.body, b"/ToUnicode") else {
+                continue;
+            };
+            let Some(widths) = self.widths_of(cmap_num) else {
+                continue;
+            };
+            if widths.has_positive() {
+                fonts.insert(name, FontWidths { widths, two_byte });
+            }
+        }
+        if fonts.is_empty() {
+            return None;
+        }
+        Some((content, fonts))
+    }
+
+    /// The body of a dictionary value: inline (`<<…>>`) or an indirect object.
+    fn dict_value<'b>(&'b self, body: &'b [u8], key: &[u8]) -> Option<&'b [u8]> {
+        let at = find(body, key, 0)?;
+        let i = skip_ws(body, at + key.len());
+        if body[i..].starts_with(b"<<") {
+            let (dict, _) = balanced_dict(body, i)?;
+            return Some(dict);
+        }
+        let num = reference_at(body, at + key.len(), false)?;
+        let obj = self.object(num)?;
+        Some(&obj.body)
+    }
 }
 
 fn rewrite(pdf: &[u8]) -> Option<Vec<u8>> {
@@ -185,15 +274,61 @@ fn rewrite(pdf: &[u8]) -> Option<Vec<u8>> {
         replacements.push((cmap_num, body));
         changed = true;
     }
-    if !changed {
-        return None;
-    }
     for (num, body) in replacements {
         if let Ok(i) = parsed.objects.binary_search_by_key(&num, |o| o.num) {
             parsed.objects[i].body = body;
+            changed = true;
         }
     }
+    if dedupe_actual_texts(&mut parsed) {
+        changed = true;
+    }
+    if !changed {
+        return None;
+    }
     Some(serialise(&parsed))
+}
+
+/// Empty the `/ActualText` of a mark-only text object when the same pointed
+/// cluster is carried by a text object that draws its base glyph.
+///
+/// Returns whether any page was rewritten.
+fn dedupe_actual_texts(parsed: &mut Parsed) -> bool {
+    let page_nums: Vec<u32> = parsed
+        .objects
+        .iter()
+        .filter(|o| stream_of(&o.body).is_none() && is_page(&o.body))
+        .map(|o| o.num)
+        .collect();
+    let mut changed = false;
+    for num in page_nums {
+        let next = {
+            let Some(page) = parsed.object(num) else {
+                continue;
+            };
+            let Some((content_num, fonts)) = parsed.page_content(page) else {
+                continue;
+            };
+            let Some(obj) = parsed.object(content_num) else {
+                continue;
+            };
+            let Some(content) = stream_bytes(&obj.body) else {
+                continue;
+            };
+            let Some(next) = rewrite_content(&content, &fonts) else {
+                continue;
+            };
+            let Some(body) = replace_stream(&obj.body, &next) else {
+                continue;
+            };
+            (content_num, body)
+        };
+        if let Ok(i) = parsed.objects.binary_search_by_key(&next.0, |o| o.num) {
+            parsed.objects[i].body = next.1;
+            changed = true;
+        }
+    }
+    changed
 }
 
 // ---------------------------------------------------------------- PDF reading
@@ -415,20 +550,23 @@ fn direct_length(dict: &[u8]) -> Option<usize> {
     std::str::from_utf8(&dict[start..i]).ok()?.parse().ok()
 }
 
-fn stream_text(body: &[u8]) -> Option<String> {
+fn stream_bytes(body: &[u8]) -> Option<Vec<u8>> {
     let stream = stream_of(body)?;
     let raw = &body[stream.data_start..stream.data_end];
-    let bytes = if find(stream.dict, b"/FlateDecode", 0).is_some() {
+    if find(stream.dict, b"/FlateDecode", 0).is_some() {
         let mut decoder = ZlibDecoder::new(raw);
         let mut out = Vec::new();
         decoder.read_to_end(&mut out).ok()?;
-        out
+        Some(out)
     } else if find(stream.dict, b"/Filter", 0).is_some() {
-        return None;
+        None
     } else {
-        raw.to_vec()
-    };
-    String::from_utf8(bytes).ok()
+        Some(raw.to_vec())
+    }
+}
+
+fn stream_text(body: &[u8]) -> Option<String> {
+    String::from_utf8(stream_bytes(body)?).ok()
 }
 
 fn replace_stream(body: &[u8], text: &[u8]) -> Option<Vec<u8>> {
@@ -556,6 +694,13 @@ impl Widths {
     fn width(&self, glyph: u32) -> f64 {
         self.map.get(&glyph).copied().unwrap_or(self.default)
     }
+
+    /// Whether the font has any advance width at all. A font whose widths did
+    /// not parse reads as all-zero, and treating every glyph in it as a mark
+    /// would throw away its whole text layer.
+    fn has_positive(&self) -> bool {
+        self.default > 0.0 || self.map.values().any(|w| *w > 0.0)
+    }
 }
 
 enum Item {
@@ -670,28 +815,20 @@ fn rewrite_cmap(cmap: &str, widths: &Widths) -> Option<String> {
     }
     // A cluster is any multi-character destination; a single character shared
     // by two glyphs can be two real glyphs and must not be touched.
-    let mut groups: HashMap<&str, Vec<usize>> = HashMap::new();
-    for (i, (_, value)) in entries.iter().enumerate() {
-        if cluster_chars(value) > 1 {
-            groups.entry(value.as_str()).or_default().push(i);
-        }
-    }
+    //
+    // A zero-advance glyph is a mark, and a mark's whole-cluster mapping is
+    // always a repeat: the cluster's text is carried by its base glyph's
+    // mapping or by the `/ActualText` span around the base glyph's text object.
+    // Unconditional, not only when another glyph maps the same string — in the
+    // bold face a base glyph carries one vowel's cluster in `/ToUnicode` and
+    // every other vowel comes through `/ActualText`, so the mark glyph's
+    // mapping of `בֶּ` can be the only entry for that value and still be the
+    // duplicate. Never on a font whose widths did not parse.
     let mut drop = vec![false; entries.len()];
     let mut any = false;
-    for group in groups.values() {
-        if group.len() < 2 {
-            continue;
-        }
-        let positive = group
-            .iter()
-            .filter(|&&i| hex_glyph(&entries[i].0).is_some_and(|g| widths.width(g) > 0.0))
-            .count();
-        if positive == 0 {
-            continue;
-        }
-        for &i in group {
-            let zero = hex_glyph(&entries[i].0).is_some_and(|g| widths.width(g) <= 0.0);
-            if zero {
+    if widths.has_positive() {
+        for (i, (key, value)) in entries.iter().enumerate() {
+            if cluster_chars(value) > 1 && hex_glyph(key).is_some_and(|g| widths.width(g) <= 0.0) {
                 drop[i] = true;
                 any = true;
             }
@@ -768,4 +905,443 @@ fn serialise(parsed: &Parsed) -> Vec<u8> {
     out.extend_from_slice(xref_off.to_string().as_bytes());
     out.extend_from_slice(b"\n%%EOF\n");
     out
+}
+
+// ---------------------------------------------------- content streams (#425)
+
+/// A font a page's content selects: its glyph advance widths and whether its
+/// character codes are two bytes (`Type0` / `Identity-H`).
+struct FontWidths {
+    widths: Widths,
+    two_byte: bool,
+}
+
+#[derive(Debug, Clone)]
+struct Actual {
+    /// The `/ActualText` hex string, uppercase, BOM included.
+    text: String,
+    /// The byte range of the hex digits between `<` and `>` in the content.
+    digits: (usize, usize),
+}
+
+/// One marked-content span, with the glyphs shown inside it when it carries an
+/// `/ActualText`.
+#[derive(Debug, Clone)]
+struct Span {
+    actual: Option<Actual>,
+    any_glyph: bool,
+    /// Every glyph shown in the span so far has zero advance.
+    zero_only: bool,
+}
+
+#[derive(Debug, Clone)]
+enum Tok {
+    Name(String),
+    Str(Vec<u8>),
+    Array(Vec<Tok>),
+    Dict(Option<Actual>),
+    Num,
+    Op(String),
+}
+
+fn delim(b: u8) -> bool {
+    matches!(
+        b,
+        b'(' | b')' | b'<' | b'>' | b'[' | b']' | b'{' | b'}' | b'/' | b'%'
+    )
+}
+
+fn is_page(body: &[u8]) -> bool {
+    let mut from = 0;
+    while let Some(at) = find(body, b"/Type", from) {
+        let i = skip_ws(body, at + b"/Type".len());
+        if body[i..].starts_with(b"/Page") && body.get(i + b"/Page".len()) != Some(&b's') {
+            return true;
+        }
+        from = at + b"/Type".len();
+    }
+    false
+}
+
+fn array_after(body: &[u8], key: &[u8]) -> bool {
+    find(body, key, 0).is_some_and(|at| body.get(skip_ws(body, at + key.len())) == Some(&b'['))
+}
+
+fn single_ref(body: &[u8], key: &[u8]) -> Option<u32> {
+    let at = find(body, key, 0)?;
+    reference_at(body, at + key.len(), false)
+}
+
+/// The `/name N 0 R` entries of a page's font resource dictionary.
+fn font_refs(dict: &[u8]) -> Vec<(String, u32)> {
+    let mut out = Vec::new();
+    let mut i = skip_ws(dict, 0);
+    if dict[i..].starts_with(b"<<") {
+        i += 2;
+    }
+    while i < dict.len() {
+        i = skip_ws(dict, i);
+        if i >= dict.len() || dict[i] != b'/' {
+            break;
+        }
+        let start = i + 1;
+        let mut j = start;
+        while j < dict.len() && !ws(dict[j]) && !delim(dict[j]) {
+            j += 1;
+        }
+        let name = String::from_utf8_lossy(&dict[start..j]).into_owned();
+        i = skip_ws(dict, j);
+        let Some(num) = uint(dict, &mut i) else {
+            break;
+        };
+        i = skip_ws(dict, i);
+        if uint(dict, &mut i).is_none() {
+            break;
+        }
+        i = skip_ws(dict, i);
+        if dict.get(i) != Some(&b'R') {
+            break;
+        }
+        i += 1;
+        out.push((name, num as u32));
+    }
+    out
+}
+
+/// The `/ActualText` property of a BDC property dictionary, if it has one.
+fn actual_in_dict(content: &[u8], dict_start: usize, dict_end: usize) -> Option<Actual> {
+    let dict = &content[dict_start..dict_end];
+    let at = find(dict, b"/ActualText", 0)?;
+    let mut i = skip_ws(dict, at + b"/ActualText".len());
+    if dict.get(i) != Some(&b'<') {
+        return None;
+    }
+    i += 1;
+    let open = i;
+    while i < dict.len() && dict[i] != b'>' {
+        i += 1;
+    }
+    if i >= dict.len() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&dict[open..i])
+        .trim()
+        .to_uppercase();
+    Some(Actual {
+        text,
+        digits: (dict_start + open, dict_start + i),
+    })
+}
+
+struct Tokenizer<'a> {
+    b: &'a [u8],
+    i: usize,
+}
+
+impl Tokenizer<'_> {
+    fn skip(&mut self) {
+        loop {
+            while self.i < self.b.len() && ws(self.b[self.i]) {
+                self.i += 1;
+            }
+            if self.i < self.b.len() && self.b[self.i] == b'%' {
+                while self.i < self.b.len() && self.b[self.i] != b'\n' && self.b[self.i] != b'\r' {
+                    self.i += 1;
+                }
+            } else {
+                break;
+            }
+        }
+    }
+
+    fn token(&mut self) -> Option<Tok> {
+        self.skip();
+        let c = *self.b.get(self.i)?;
+        match c {
+            b'/' => {
+                self.i += 1;
+                let start = self.i;
+                while self.i < self.b.len() && !ws(self.b[self.i]) && !delim(self.b[self.i]) {
+                    self.i += 1;
+                }
+                Some(Tok::Name(
+                    String::from_utf8_lossy(&self.b[start..self.i]).into_owned(),
+                ))
+            }
+            b'(' => Some(Tok::Str(self.literal())),
+            b'<' => {
+                if self.b.get(self.i + 1) == Some(&b'<') {
+                    let start = self.i;
+                    let (_, end) = balanced_dict(self.b, start)?;
+                    self.i = end;
+                    Some(Tok::Dict(actual_in_dict(self.b, start, end)))
+                } else {
+                    let start = self.i + 1;
+                    let close = self.b[start..].iter().position(|&b| b == b'>')? + start;
+                    let mut hex: String = self.b[start..close]
+                        .iter()
+                        .filter(|b| !ws(**b))
+                        .map(|&b| b as char)
+                        .collect();
+                    if hex.len() % 2 == 1 {
+                        hex.push('0');
+                    }
+                    self.i = close + 1;
+                    Some(Tok::Str(hex_bytes(&hex)?))
+                }
+            }
+            b'[' => {
+                self.i += 1;
+                let mut items = Vec::new();
+                loop {
+                    self.skip();
+                    match self.b.get(self.i) {
+                        None => break,
+                        Some(b']') => {
+                            self.i += 1;
+                            break;
+                        }
+                        _ => {}
+                    }
+                    let before = self.i;
+                    match self.token() {
+                        Some(t) => items.push(t),
+                        None => {
+                            if self.i == before {
+                                self.i += 1;
+                            }
+                        }
+                    }
+                }
+                Some(Tok::Array(items))
+            }
+            b'\'' | b'"' => {
+                self.i += 1;
+                Some(Tok::Op((c as char).to_string()))
+            }
+            b'0'..=b'9' | b'-' | b'+' | b'.' => {
+                self.i += 1;
+                while self.i < self.b.len()
+                    && (self.b[self.i].is_ascii_digit() || self.b[self.i] == b'.')
+                {
+                    self.i += 1;
+                }
+                Some(Tok::Num)
+            }
+            _ => {
+                let start = self.i;
+                while self.i < self.b.len()
+                    && !ws(self.b[self.i])
+                    && !delim(self.b[self.i])
+                    && self.b[self.i] != b'\''
+                    && self.b[self.i] != b'"'
+                {
+                    self.i += 1;
+                }
+                if self.i == start {
+                    self.i += 1;
+                    return Some(Tok::Num);
+                }
+                Some(Tok::Op(
+                    String::from_utf8_lossy(&self.b[start..self.i]).into_owned(),
+                ))
+            }
+        }
+    }
+
+    fn literal(&mut self) -> Vec<u8> {
+        self.i += 1;
+        let mut depth = 0usize;
+        let mut out = Vec::new();
+        while self.i < self.b.len() {
+            let c = self.b[self.i];
+            self.i += 1;
+            if c == b'\\' {
+                let Some(&n) = self.b.get(self.i) else { break };
+                self.i += 1;
+                match n {
+                    b'n' => out.push(b'\n'),
+                    b'r' => out.push(b'\r'),
+                    b't' => out.push(b'\t'),
+                    b'b' => out.push(8),
+                    b'f' => out.push(12),
+                    b'0'..=b'7' => {
+                        let mut v = (n - b'0') as u32;
+                        let mut k = 1;
+                        while k < 3
+                            && self
+                                .b
+                                .get(self.i)
+                                .is_some_and(|b| (b'0'..=b'7').contains(b))
+                        {
+                            v = v * 8 + (self.b[self.i] - b'0') as u32;
+                            self.i += 1;
+                            k += 1;
+                        }
+                        out.push((v & 0xFF) as u8);
+                    }
+                    b'\n' | b'\r' => {
+                        if n == b'\r' && self.b.get(self.i) == Some(&b'\n') {
+                            self.i += 1;
+                        }
+                    }
+                    other => out.push(other),
+                }
+            } else if c == b'(' {
+                depth += 1;
+                out.push(c);
+            } else if c == b')' {
+                if depth == 0 {
+                    break;
+                }
+                depth -= 1;
+                out.push(c);
+            } else {
+                out.push(c);
+            }
+        }
+        out
+    }
+}
+
+fn record_show(stack: &mut [Span], font: &str, bytes: &[u8], fonts: &HashMap<String, FontWidths>) {
+    // The nearest open span that carries an `/ActualText` — a plain `BMC` span
+    // inside it (Typst's `/ReversedChars`) does not interrupt the ActualText.
+    let Some(span) = stack.iter_mut().rev().find(|s| s.actual.is_some()) else {
+        return;
+    };
+    span.any_glyph = true;
+    let Some(info) = fonts.get(font) else {
+        // A font this pass could not read: its glyphs may carry text.
+        span.zero_only = false;
+        return;
+    };
+    if info.two_byte {
+        for pair in bytes.chunks(2) {
+            if pair.len() < 2 {
+                span.zero_only = false;
+                break;
+            }
+            let code = u32::from(u16::from_be_bytes([pair[0], pair[1]]));
+            if info.widths.width(code) > 0.0 {
+                span.zero_only = false;
+            }
+        }
+    } else {
+        for &code in bytes {
+            if info.widths.width(u32::from(code)) > 0.0 {
+                span.zero_only = false;
+            }
+        }
+    }
+}
+
+/// The hex-digit ranges of mark-only `/ActualText` spans whose cluster also
+/// has a span drawing a positive-width glyph.
+fn blank_ranges(content: &[u8], fonts: &HashMap<String, FontWidths>) -> Vec<(usize, usize)> {
+    let mut tk = Tokenizer { b: content, i: 0 };
+    let mut operands: Vec<Tok> = Vec::new();
+    let mut font = String::new();
+    let mut stack: Vec<Span> = Vec::new();
+    let mut spans: Vec<Span> = Vec::new();
+    while let Some(tok) = tk.token() {
+        match tok {
+            Tok::Op(op) => {
+                match op.as_str() {
+                    "Tf" => {
+                        if let Some(Tok::Name(n)) =
+                            operands.iter().rev().find(|t| matches!(t, Tok::Name(_)))
+                        {
+                            font.clone_from(n);
+                        }
+                    }
+                    "BDC" | "BMC" => {
+                        let actual = if op == "BDC" {
+                            operands.iter().rev().find_map(|t| match t {
+                                Tok::Dict(a) => a.clone(),
+                                _ => None,
+                            })
+                        } else {
+                            None
+                        };
+                        stack.push(Span {
+                            actual,
+                            any_glyph: false,
+                            zero_only: true,
+                        });
+                    }
+                    "EMC" => {
+                        if let Some(span) = stack.pop() {
+                            if span.actual.is_some() {
+                                spans.push(span);
+                            }
+                        }
+                    }
+                    "Tj" | "'" | "\"" => {
+                        if let Some(Tok::Str(bytes)) =
+                            operands.iter().rev().find(|t| matches!(t, Tok::Str(_)))
+                        {
+                            record_show(&mut stack, &font, bytes, fonts);
+                        }
+                    }
+                    "TJ" => {
+                        if let Some(Tok::Array(items)) =
+                            operands.iter().rev().find(|t| matches!(t, Tok::Array(_)))
+                        {
+                            for item in items {
+                                if let Tok::Str(bytes) = item {
+                                    record_show(&mut stack, &font, bytes, fonts);
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                operands.clear();
+            }
+            other => operands.push(other),
+        }
+    }
+    let mut positive: HashSet<String> = HashSet::new();
+    for span in &spans {
+        let Some(a) = &span.actual else { continue };
+        if cluster_chars(&a.text) > 1 && span.any_glyph && !span.zero_only {
+            positive.insert(a.text.clone());
+        }
+    }
+    let mut blanks: Vec<(usize, usize)> = Vec::new();
+    for span in &spans {
+        let Some(a) = &span.actual else { continue };
+        if cluster_chars(&a.text) > 1
+            && span.any_glyph
+            && span.zero_only
+            && positive.contains(&a.text)
+        {
+            blanks.push(a.digits);
+        }
+    }
+    blanks.sort_unstable();
+    blanks.dedup();
+    blanks
+}
+
+/// Empty the `/ActualText` of a mark-only span when the same cluster has a
+/// span drawing a positive-width glyph. `None` when nothing changed.
+fn rewrite_content(content: &[u8], fonts: &HashMap<String, FontWidths>) -> Option<Vec<u8>> {
+    let blanks = blank_ranges(content, fonts);
+    if blanks.is_empty() {
+        return None;
+    }
+    let mut out = Vec::with_capacity(content.len());
+    let mut at = 0usize;
+    for (start, end) in blanks {
+        if start < at || end > content.len() || start > end {
+            continue;
+        }
+        out.extend_from_slice(&content[at..start]);
+        out.extend_from_slice(b"FEFF");
+        at = end;
+    }
+    out.extend_from_slice(&content[at..]);
+    Some(out)
 }

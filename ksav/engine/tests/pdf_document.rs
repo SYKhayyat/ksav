@@ -209,6 +209,85 @@ fn the_text_layer_pass_leaves_the_drawing_alone() {
     );
 }
 
+/// #425, the bold half: a pointed cluster whose mark GPOS moves off the
+/// baseline is split into several text objects, and Typst gives each object an
+/// `/ActualText` with the whole cluster. Both the CMap and the ActualText must
+/// carry the cluster once, or copying and searching read every bold pointed
+/// word two or three times (the kesubah's `בן`, `בת`, `והכל`).
+#[test]
+fn a_split_pointed_cluster_is_carried_once_in_the_text_layer() {
+    let body = include_str!("../templates/kesubah.ksav");
+    let bytes = compile_pdf(body, &DocConfig::default());
+    assert_eq!(
+        ksav_engine::pdftext::duplicate_cluster_glyphs(&bytes),
+        0,
+        "a pointed cluster is mapped by more than one glyph in the CMap"
+    );
+    assert_eq!(
+        ksav_engine::pdftext::duplicate_actual_text_spans(&bytes),
+        0,
+        "a mark-only text object repeats the whole cluster in /ActualText"
+    );
+}
+
+/// The ActualText half of the pass, on a PDF built by hand: the mark-only
+/// span's ActualText is emptied, the base glyph's span keeps it, and both
+/// glyphs are still drawn.
+#[test]
+fn a_mark_only_actual_text_span_is_emptied_and_the_drawing_is_kept() {
+    let cmap = "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n1 beginbfchar\n<0004> <05D105B605BC>\nendbfchar\nendcmap\nend\nend\n%%EOF\n";
+    let content = "/Span<</ActualText<FEFF05D105B605BC>>>BDC /f0 12 Tf (\\000\\003) Tj EMC /Span<</ActualText<FEFF05D105B605BC>>>BDC /f0 12 Tf (\\000\\004) Tj EMC\n";
+    let objects: Vec<String> = vec![
+        "<</Type/Catalog/Pages 2 0 R>>".into(),
+        "<</Type/Pages/Count 1/Kids[6 0 R]>>".into(),
+        // glyph 3 is a zero-width mark; glyph 4 is its base letter.
+        "<</Type/Font/Subtype/CIDFontType0/DW 0/W[3 3 0 4 4 500]>>".into(),
+        format!(
+            "<</Length {}/Type/CMap>>\nstream\n{}endstream",
+            cmap.len(),
+            cmap
+        ),
+        "<</Type/Font/Subtype/Type0/ToUnicode 4 0 R/DescendantFonts[3 0 R]>>".into(),
+        "<</Type/Page/Resources<</Font<</f0 5 0 R>>>>/Contents 7 0 R>>".into(),
+        format!(
+            "<</Length {}>>\nstream\n{}endstream",
+            content.len(),
+            content
+        ),
+    ];
+    let mut pdf = Vec::from(&b"%PDF-1.7\n"[..]);
+    let mut offsets = Vec::new();
+    for (i, body) in objects.iter().enumerate() {
+        offsets.push(pdf.len());
+        pdf.extend_from_slice(format!("{} 0 obj\n{}\nendobj\n", i + 1, body).as_bytes());
+    }
+    let xref = pdf.len();
+    pdf.extend_from_slice(b"xref\n0 8\n0000000000 65535 f\r\n");
+    for off in &offsets {
+        pdf.extend_from_slice(format!("{off:010} 00000 n\r\n").as_bytes());
+    }
+    pdf.extend_from_slice(
+        format!("trailer\n<</Size 8/Root 1 0 R>>\nstartxref\n{xref}\n%%EOF\n").as_bytes(),
+    );
+    assert_eq!(ksav_engine::pdftext::duplicate_actual_text_spans(&pdf), 1);
+
+    let fixed = ksav_engine::pdftext::dedupe_mark_glyphs(&pdf);
+    assert_eq!(ksav_engine::pdftext::duplicate_actual_text_spans(&fixed), 0);
+    // The mark's span is emptied; the base glyph's span still names the
+    // cluster, and both glyphs are still drawn.
+    assert!(
+        has(&fixed, "<FEFF>>>BDC /f0 12 Tf (\\000\\003) Tj"),
+        "the mark-only span was not emptied"
+    );
+    assert!(
+        has(
+            &fixed,
+            "/ActualText<FEFF05D105B605BC>>>BDC /f0 12 Tf (\\000\\004) Tj"
+        ),
+        "the base glyph lost its ActualText"
+    );
+}
+
 /// The warnings that name pages for #386 and #387, as (message, line).
 fn note_page_warnings(body: &str) -> Vec<(String, Option<usize>)> {
     let out = ksav_engine::compile(body, &DocConfig::default());

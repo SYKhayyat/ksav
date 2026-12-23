@@ -178,6 +178,60 @@ export function put(store: StoreName, key: string, value: unknown): Promise<void
   return tx<IDBValidKey>(store, "readwrite", (s) => s.put(value, key)).then(() => undefined);
 }
 
+/**
+ * Read one record, change it, and write it back in **one** transaction.
+ *
+ * A read-modify-write in two transactions can be parted by a save that lands
+ * between them: the writer reads the document before the save, the save commits
+ * the new text, and the writer puts back the older body it had read — losing
+ * every character typed since the previous save. IndexedDB runs readwrite
+ * transactions on one store in order, and a request issued from `onsuccess`
+ * belongs to the same transaction, so the read and its write cannot be parted.
+ *
+ * `change` returns the value to store, or `undefined` to leave a record that is
+ * no longer there alone.
+ */
+export function update<T>(
+  store: StoreName,
+  key: string,
+  change: (value: T) => unknown,
+): Promise<void> {
+  return open().then(
+    (db) =>
+      new Promise<void>((resolve, reject) => {
+        let transaction: IDBTransaction;
+        try {
+          transaction = db.transaction(store, "readwrite");
+        } catch (e) {
+          reject(e);
+          return;
+        }
+        const s = transaction.objectStore(store);
+        const read = s.get(key);
+        read.onsuccess = () => {
+          if (read.result === undefined) return;
+          let next: unknown;
+          try {
+            next = change(read.result as T);
+          } catch (e) {
+            // A throw in a request handler would otherwise leave the promise
+            // neither resolved nor rejected, as `forEach`'s header warns.
+            reject(e);
+            transaction.abort();
+            return;
+          }
+          if (next === undefined) return;
+          s.put(next, key);
+        };
+        transaction.oncomplete = () => resolve();
+        const fail = (e: unknown) => reject(isQuotaError(e) ? new StorageFullError(e) : e);
+        transaction.onabort = () => fail(transaction.error);
+        transaction.onerror = () => fail(transaction.error);
+        read.onerror = () => fail(read.error);
+      }),
+  );
+}
+
 export function del(store: StoreName, key: string): Promise<void> {
   return tx<undefined>(store, "readwrite", (s) => s.delete(key)).then(() => undefined);
 }

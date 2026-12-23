@@ -775,11 +775,15 @@ impl<'a> Walk<'a> {
             } else if self.notes_in_doc.contains(&node.name) && canon != "פריט" {
                 let text = self.inner(&node, false).trim().to_string();
                 let at_line_start = out.is_empty() || out.ends_with('\n');
-                if self.dialect == Dialect::Plain {
+                // An Org note at the start of a line is written inline
+                // (`[fn::…]`) and has no numbered reference for the foot. It
+                // was collected anyway, so the same note also printed as a
+                // `[fn:N] …` definition and appeared twice.
+                if self.dialect == Dialect::Plain || (self.dialect == Dialect::Org && at_line_start)
+                {
                     out.push_str(&self.dialect.note(&text, 0, at_line_start));
                 } else {
-                    let number = self.collect_before(text.clone());
-                    let _ = text;
+                    let number = self.collect_before(text);
                     let prose = self.collected[number - 1].clone();
                     out.push_str(&self.dialect.note(&prose, number, at_line_start));
                 }
@@ -981,8 +985,16 @@ fn inline_emphasis(line: &str, delim: char, hebrew_border: bool, command: &str) 
                 let mut j = i + 2;
                 let mut close: Option<usize> = None;
                 while j < n {
-                    if chars[j] == delim && !chars[j - 1].is_whitespace() && border_after(j + 1) {
-                        close = Some(j);
+                    if chars[j] == delim {
+                        // The first delimiter ends the span, whether or not it is
+                        // a legal close. Skipping one that fails `border_after`
+                        // and pairing with a later one read `/foo/bar/` as one
+                        // italic run and `*a*b*` as bold — the original Org
+                        // pattern's content class could hold no delimiter at
+                        // all.
+                        if !chars[j - 1].is_whitespace() && border_after(j + 1) {
+                            close = Some(j);
+                        }
                         break;
                     }
                     j += 1;
@@ -1709,8 +1721,17 @@ fn non_blank_cites(lines: &[String], at: usize, label: &str) -> bool {
         if l.trim().is_empty() {
             return false;
         }
-        if l.contains(&cite) {
-            return true;
+        // The label has to end after `[fn:` (then `]` or `:`), not continue:
+        // `contains("[fn:1")` matched `[fn:10]` and ended note 1 at a block that
+        // only cited note 10.
+        let bytes = l.as_bytes();
+        let mut from = 0usize;
+        while let Some(off) = l[from..].find(&cite) {
+            let end = from + off + cite.len();
+            if matches!(bytes.get(end), Some(b']') | Some(b':')) {
+                return true;
+            }
+            from = end;
         }
         k += 1;
     }
@@ -1787,15 +1808,16 @@ fn strip_priority(text: &str) -> Option<String> {
 
 fn strip_tags(text: &str) -> Option<(String, String)> {
     let t = text.trim_end();
-    let start = t.rfind(':')?;
-    if start + 1 >= t.len() {
+    // The tags are the trailing word after the last whitespace: `כותרת :tag:`.
+    // `rfind(':')` used to find the last colon of the tag group itself, so the
+    // group began with that one colon and could never both start and end with
+    // one — every heading's tags stayed in its text and none was reported.
+    let sep = t.rfind(char::is_whitespace)?;
+    let tag_body = t[sep..].trim_start();
+    let before = t[..sep].trim_end();
+    if before.is_empty() || tag_body.len() < 3 {
         return None;
     }
-    let before = t[..start].trim_end();
-    if before.is_empty() {
-        return None;
-    }
-    let tag_body = &t[start..];
     if !tag_body.starts_with(':') || !tag_body.ends_with(':') {
         return None;
     }
@@ -1954,6 +1976,23 @@ mod tests {
         assert_eq!(back["dir"], "rtl");
     }
 
+    /// A note written at the start of a line becomes Org's inline form
+    /// (`[fn::…]`), which needs no foot definition. Collecting it anyway wrote
+    /// the note's prose twice: once inline and once as `[fn:1] …` below.
+    #[test]
+    fn an_org_note_at_the_start_of_a_line_is_not_also_a_definition() {
+        let text = "#הערה[הערה אחת]\n\nטקסט #הערה[הערה שתיים]\n";
+        let out = convert("ksav", "org", text)["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(out.contains("[fn::הערה אחת]"), "{out}");
+        assert_eq!(out.matches("הערה אחת").count(), 1, "{out}");
+        assert!(!out.contains("[fn:1] הערה אחת"), "{out}");
+        assert!(out.contains("[fn:1]"), "{out}");
+        assert!(out.contains("[fn:1] הערה שתיים"), "{out}");
+    }
+
     #[test]
     fn org_import_reads_a_footnote_definition_and_citation() {
         let org = "* Siman\n\nText[fn:1] more.\n\n[fn:1] The note.\n";
@@ -1974,6 +2013,59 @@ mod tests {
         assert!(out.contains("[^1]"), "{out}");
         assert!(out.contains("[^1]: הערה שלי"), "{out}");
         assert!(!out.contains("גוף_הערה"), "{out}");
+    }
+
+    /// A block that cites `[fn:10]` does not cite `[fn:1]`, so it stays part of
+    /// note 1's definition. `contains("[fn:1")` read the prefix as a citation.
+    /// Org's paired delimiters hug their content and the content holds no
+    /// delimiter of its own, so an internal slash or star that is not a legal
+    /// close does not pair with a later one.
+    #[test]
+    fn org_import_does_not_pair_emphasis_across_an_inner_delimiter() {
+        let answer = convert("org", "ksav", " path /foo/bar/ and *a*b*\n");
+        let body = answer["body"].as_str().unwrap();
+        assert!(body.contains("/foo/bar/"), "{body}");
+        assert!(!body.contains("#נטוי["), "{body}");
+        assert!(!body.contains("#הדגשה["), "{body}");
+        // Ordinary emphasis is unchanged.
+        let good = convert("org", "ksav", "טקסט /נטוי/ ו-*חזק*\n");
+        let good = good["body"].as_str().unwrap();
+        assert!(good.contains("#נטוי[נטוי]"), "{good}");
+        assert!(good.contains("#הדגשה[חזק]"), "{good}");
+    }
+
+    #[test]
+    fn a_citation_of_a_longer_label_does_not_end_another_note() {
+        let org = "* Siman\n\nText[fn:1]\n\n[fn:1] first line\n\nOther[fn:10]\n\n[fn:10] tenth\n";
+        let answer = convert("org", "ksav", org);
+        let body = answer["body"].as_str().unwrap();
+        assert!(
+            body.contains("#הערה[first line\n\nOther#הערה[tenth]]"),
+            "{body}"
+        );
+    }
+
+    /// Org's heading tags (`* כותרת :tag:other:`) are Emacs bookkeeping, not
+    /// part of the heading. `strip_tags` searched backwards for the last colon,
+    /// which is the tag group's own closing one, so it never matched and every
+    /// tag was imported as prose in the heading.
+    #[test]
+    fn org_import_strips_heading_tags_and_says_so() {
+        let answer = convert("org", "ksav", "* Siman :torah:chiddush:\n");
+        let body = answer["body"].as_str().unwrap();
+        assert!(body.contains("#כותרת1[Siman]"), "{body}");
+        assert!(!body.contains(":torah"), "{body}");
+        let dropped = answer["dropped"].as_array().unwrap();
+        assert!(dropped.iter().any(|d| d == "heading tags"), "{dropped:?}");
+        // A colon inside the heading is prose, not a tag.
+        let plain = convert("org", "ksav", "* פרק א: מבוא\n");
+        assert!(
+            plain["body"]
+                .as_str()
+                .unwrap()
+                .contains("#כותרת1[פרק א: מבוא]"),
+            "{plain}"
+        );
     }
 
     /// What follows a footnote marker stays in the sentence.

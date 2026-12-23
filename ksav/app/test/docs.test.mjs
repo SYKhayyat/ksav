@@ -18,7 +18,7 @@ import * as runtime from "../.tmp-test/runtime.mjs";
 import * as settings from "../.tmp-test/settings.mjs";
 import * as store from "../.tmp-test/store.mjs";
 import { StorageFullError } from "../.tmp-test/store.mjs";
-import { wireSnapshots, snapWiring } from "../.tmp-test/snapshots.mjs";
+import { wireSnapshots, snapWiring, restoreSnapshot, keepCurrentText } from "../.tmp-test/snapshots.mjs";
 import { wireGit, gitWiring } from "../.tmp-test/gitui.mjs";
 import { wireStyles, stylesWiring } from "../.tmp-test/stylespanel.mjs";
 import * as customstyles from "../.tmp-test/customstyles.mjs";
@@ -665,6 +665,54 @@ export async function run() {
   };
   wireSnapshots(WIRING);
   ok("the snapshots wiring hands back what was registered", snapWiring() === WIRING);
+}
+
+{
+  // Restoring a snapshot replaces the editor's text, so the text it replaces
+  // must be in the history first. That safety snapshot used to be taken through
+  // `takeSnapshot`, whose `false` means either *nothing changed* or *the write
+  // failed* — and a failed write was read as "already kept" and the text was
+  // replaced anyway. `keepCurrentText` answers only the question the restore
+  // asks: was it kept.
+  await resetStorage();
+  const doc = await docs.createDoc("R", "current text");
+  runtime.setCurrentDoc(doc);
+  runtime.setView({
+    state: { doc: "current text" },
+    dispatch() {},
+    focus() {},
+  });
+  await docs.pushSnapshot(doc.id, "current text");
+  ok(
+    "a text already in the history counts as kept, so a restore may go ahead",
+    await keepCurrentText(),
+  );
+  let loaded = null;
+  wireSnapshots({
+    confirm: async () => true,
+    refreshBaseline: async () => {},
+    loadBody: (b) => {
+      loaded = b;
+    },
+  });
+  await restoreSnapshot({ t: 1, body: "older text" });
+  check("a restore whose snapshot was already kept still replaces the text", loaded, "older text");
+
+  // And the text being replaced is kept first, not only when it was already in
+  // the history: the safety snapshot is taken, then the swap.
+  runtime.setView({
+    state: { doc: "edited since the last snapshot" },
+    dispatch() {},
+    focus() {},
+  });
+  loaded = null;
+  await restoreSnapshot({ t: 1, body: "yet older" });
+  check("the text being replaced is swapped out", loaded, "yet older");
+  check(
+    "…and the text it replaced was kept in the history first",
+    (await docs.snapshots(doc.id)).map((s) => s.body),
+    ["current text", "edited since the last snapshot"],
+  );
 }
 
 {

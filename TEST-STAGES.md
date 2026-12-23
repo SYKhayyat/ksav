@@ -128,13 +128,13 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
   (`test/rules/readers.mjs`). The fence that closes the door the model used to
   arrive through.
   - The population is **computed from the tree**, not written by hand: every
-    module in `app/src` that reads the document (`docTextOf`, `sliceDoc(`, `scan(`,
-    `plainText(`) and does not build DOM. 42 modules today.
+    module in `app/src` that reads the document (`docTextOf`, `sliceDoc(`, `scan(`)
+    and does not build DOM. 41 modules today.
   - Every one must be **classified here** with a category — `model`, `render`,
     `cache`, `transport`, `plumbing`, `linter` — and a `model` entry must name the
     issue that moves it. A new module that answers a document question is red on
     the push that adds it, which is the moment the decision is cheap.
-  - 17 of the 42 are `model`. That count and the total are ratchets that may only
+  - 15 of the 41 are `model`. That count and the total are ratchets that may only
     fall; a stale entry is red (a module that stopped reading, or a name that no
     longer exists).
   - The table is shared with `owners` (one data file, `test/rules/ownership.mjs`), and the two fences

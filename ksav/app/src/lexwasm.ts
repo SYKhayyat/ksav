@@ -2,8 +2,8 @@
 // small synchronous WebAssembly module, compiled and installed on first use on
 // the main thread.
 //
-// The engine's `scan` service is async, and synchronous readers (`plainText`,
-// `deferred.scan`, `scan`, ...) cannot await it. This module closes that gap
+// The engine's `scan` service is async, and synchronous readers (`deferred.scan`,
+// `scan`, ...) cannot await it. This module closes that gap
 // with the *same* Rust lexer rather than a second implementation: the engine's
 // `scan` service and this module both call `ksav_lex::scan_parts`, so the
 // passes, UTF-16 conversion and the #384 opener/closer split are one source.

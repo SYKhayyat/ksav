@@ -15,7 +15,8 @@ import { editDoc, setStatus, closeMenus } from "./runtime";
 import { openPanel, closePanel } from "./panels";
 import { t, tf } from "./i18n";
 import { dirLang, snippetAtNow } from "./insertion";
-import { applyPick, noteMarker } from "./notes";
+import { applyPick, noteMarker, preparePick } from "./notes";
+import { headingEdit, rememberedNow } from "./edits";
 import { docTextOf } from "./spans";
 import { wordsOf } from "./words";
 import { setSafeSvg } from "./svgsafe";
@@ -105,18 +106,34 @@ export async function applyNotePick(
   const before = docTextOf(runtime.view.state.doc);
   await snippetAtNow(before, at, sel.to ?? at, noteMarker(before, at, pick, sel, defersBody(home)));
   const from = runtime.view.state.selection.main.from;
+  const doc = docTextOf(runtime.view.state.doc);
+  // The filing has to know about the blocks, or the option is true only until
+  // the writer adds a note. See `neighbours` in `deferred.ts`.
+  const grouped = settings.deferGrouped === true;
+  const chosen = preset ? presetOf(preset) : null;
+  // Filing at the end of the section is the engine's `headingedit headings`
+  // answer (#444), and it is asked about the text with the marker already in
+  // it — the same shelf key `headings()` reads, so the synchronous filing sees
+  // the answer rather than its conservative "no headings" fallback.
+  let heads: Awaited<ReturnType<typeof headingEdit>>["headings"] | null = null;
+  if (home === "section") {
+    const prepared = preparePick(doc, from, pick, defersBody(home), sel, dirLang(), grouped, chosen);
+    const answer = await rememberedNow("headingedit:headings", prepared.text, () =>
+      headingEdit(prepared.text, null, "headings"),
+    );
+    heads = answer?.headings ?? [];
+  }
   const { text, caret, errand } = applyPick(
-    docTextOf(runtime.view.state.doc),
+    doc,
     from,
     pick,
     defersBody(home),
     sel,
     dirLang(),
-    // The filing has to know about the blocks, or the option is true only until
-    // the writer adds a note. See `neighbours` in `deferred.ts`.
-    settings.deferGrouped === true,
-    preset ? presetOf(preset) : null,
+    grouped,
+    chosen,
     home,
+    heads,
   );
   editDoc(text, caret);
   // A body filed in a companion document. `applyPick` is one string in and one

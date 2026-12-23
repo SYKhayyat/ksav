@@ -729,8 +729,9 @@ export function fileNewBody(
   home: BodyHome = "file",
   near = -1,
   companion = COMPANION,
+  heads: HeadingInfo[] | null = null,
 ): { text: string; at: number; errand?: Errand; insertAt?: number; definitionFrom?: number } {
-  return fileBody(text, entry, name, grouped, home, near, companion);
+  return fileBody(text, entry, name, grouped, home, near, companion, undefined, heads);
 }
 
 interface FilingSource {
@@ -739,10 +740,14 @@ interface FilingSource {
   headings: HeadingInfo[];
 }
 
-function filingSource(text: string, includeHeadings = false): FilingSource {
+function filingSource(
+  text: string,
+  includeHeadings = false,
+  heads: HeadingInfo[] | null = null,
+): FilingSource {
   if (!includeHeadings) return { text, notes: scan(text), headings: [] };
   const spans = scanSpans(text);
-  return { text, notes: scan(text, spans), headings: headings(text) };
+  return { text, notes: scan(text, spans), headings: heads ?? headings(text) };
 }
 
 function fileBody(
@@ -754,6 +759,7 @@ function fileBody(
   near: number,
   companion: string,
   known?: FilingSource,
+  heads: HeadingInfo[] | null = null,
 ): { text: string; at: number; errand?: Errand; insertAt?: number; definitionFrom?: number } {
   // A document of its own. The body does not go into this file at all: it goes
   // beside the returned text as an errand for the caller to run, and this file
@@ -773,7 +779,7 @@ function fileBody(
       errand: { file: companion, entry },
     };
   }
-  const source = known ?? filingSource(text, home === "section");
+  const source = known ?? filingSource(text, home === "section", heads);
   if (home === "section" && near >= 0) {
     const filed = fileInSection(text, entry, name, grouped, near, source);
     // A document with no headings has no sections, and filing at the foot of the

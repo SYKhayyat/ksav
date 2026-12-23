@@ -56,6 +56,7 @@ import {
   type Errand,
 } from "./deferred";
 import type { NoteMarker } from "./api";
+import type { HeadingInfo } from "./headings";
 import {
   PLACEMENTS,
   channelLine,
@@ -1008,7 +1009,51 @@ export function applyPick(
   preset: Preset | null = null,
   /** Where the prose goes in the file. See `deferred.BODY_HOMES`. */
   home: BodyHome = "file",
+  /** The engine's `headingedit headings` answer for the text with the marker in it, when the caller awaited it. */
+  heads: HeadingInfo[] | null = null,
 ): { text: string; caret: number; errand?: Errand } {
+  const prepared = preparePick(doc, selectionFrom, pick, deferred, sel, _whenSilent, grouped, preset);
+  let { text, caret } = prepared;
+  // The body last, so it is filed *after* the destination's own scaffolding
+  // rather than being pushed below it — and the caret follows the writer to it,
+  // since the prose is what they are about to type.
+  if (deferred) {
+    const body = prepared.body;
+    // The name, which is the whole reason `fileNewBody` takes one. Without it
+    // `neighbours` has nothing to place this body relative to and falls through
+    // to "after the last one", so bodies come out in the order they were created
+    // rather than the order their markers are read in.
+    const filed = fileNewBody(text, body.replace("|", ""), prepared.name, grouped, home, caret, undefined, heads);
+    text = filed.text;
+    // A body filed in a companion document is not in this text, so there is
+    // nothing here for the caret to land on: it stays where the marker was
+    // written, and `fileNewBody` says so by handing `near` straight back.
+    caret = filed.errand ? filed.at : filed.at + body.indexOf("|");
+    if (filed.errand) return { text, caret, errand: filed.errand };
+  }
+
+  return { text, caret };
+}
+
+/**
+ * The text a pick writes before its body is filed, and the deferred body it
+ * would file.
+ *
+ * Split out of `applyPick` because filing at the end of the section is the
+ * engine's `headingedit headings` answer (#444), and the caller that can await
+ * it (`applyNotePick`) has to ask about the text with the marker already in it,
+ * then hand the answer back to the synchronous one-string-in producer.
+ */
+export function preparePick(
+  doc: string,
+  selectionFrom: number,
+  pick: NotePick,
+  deferred = false,
+  sel: { to?: number; text?: string; marker?: string } = {},
+  _whenSilent: "he" | "en" = "he",
+  grouped = false,
+  preset: Preset | null = null,
+): { text: string; caret: number; name: string; body: string } {
   // Spelt in the document's language before anything else happens to it, so the
   // deferred pair, the caret arithmetic and `scaffold`'s own reading of the
   // document all see the string that is actually going in (`noteChosen`).
@@ -1047,24 +1092,5 @@ export function applyPick(
   let caret = selectionFrom + (caretInSnippet < 0 ? clean.length : caretInSnippet);
 
   ({ text, caret } = scaffold(text, caret, pick, _whenSilent, preset, sel.marker ?? null));
-
-  // The body last, so it is filed *after* the destination's own scaffolding
-  // rather than being pushed below it — and the caret follows the writer to it,
-  // since the prose is what they are about to type.
-  if (pair) {
-    const body = pair.body.replace("|", taken + "|");
-    // The name, which is the whole reason `fileNewBody` takes one. Without it
-    // `neighbours` has nothing to place this body relative to and falls through
-    // to "after the last one", so bodies come out in the order they were created
-    // rather than the order their markers are read in.
-    const filed = fileNewBody(text, body.replace("|", ""), name, grouped, home, caret);
-    text = filed.text;
-    // A body filed in a companion document is not in this text, so there is
-    // nothing here for the caret to land on: it stays where the marker was
-    // written, and `fileNewBody` says so by handing `near` straight back.
-    caret = filed.errand ? filed.at : filed.at + body.indexOf("|");
-    if (filed.errand) return { text, caret, errand: filed.errand };
-  }
-
-  return { text, caret };
+  return { text, caret, name, body: pair ? pair.body.replace("|", taken + "|") : "" };
 }

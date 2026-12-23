@@ -7,17 +7,18 @@
 //
 // # Why
 //
-// There are two live answers to *what does this document say*: `app/src/spans.ts`
-// (2,533 lines, imported by most of `app/src`) and the engine's `scan`
-// (`engine/src/scan.rs`, whose own header says its rules *"deliberately mirror
-// the lexical core in `app/src/spans.ts`"*). Nobody has ever compared them. Where
-// they disagree the writer gets whichever one the path reached, and which one
-// that is changes with the feature — #238, #304 and #320 are downstream of it.
+// *What does this document say* has one answer now (#443): the engine's `scan`
+// (`engine/src/scan.rs` over `ksav-lex`). `app/src/spans.ts` no longer lexes —
+// it assembles the facts the same crate's in-editor wasm module answers — so
+// what is compared here is the wasm projection (`rules-spans.mjs`) against the
+// service over the corpus, catching a disagreement in the assembly or the
+// splice before it reaches a writer. Before #443 the two sides were two
+// implementations, which is what #238, #304 and #320 were downstream of.
 //
 // The comparison is also the oracle the boundary needs (#368's `MODEL`): a
 // module that answers a question the engine answers can only be *proved*
-// redundant against the engine's answer for the same document. When the engine
-// is the only scanner, this check turns from *they agree* into *there is one*.
+// redundant against the engine's answer for the same document. Now that the
+// engine is the only scanner, this check holds its projection to its own service.
 //
 // # What is compared
 //

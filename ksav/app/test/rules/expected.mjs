@@ -41,7 +41,6 @@ export const EXPECTED = [
   // still makes, and it goes green only when the service is built (#442), the
   // client's copy is deleted (#443), or the editing rule moves into the engine
   // (#444). The count is the distance; the target is zero.
-  { id: "owners · what the document's markup is · the view does not answer it too", issue: 443, why: "spans.ts (a second lexer, 2,533 lines)" },
   { id: "owners · which notes it has, and where each one stands · the view does not answer it too", issue: 443, why: "notes.ts (the note index, rebuilt per keystroke)" },
   { id: "owners · where the headings are, in order · the view does not answer it too", issue: 442, why: "ksav-lang.ts:1267 outline" },
   { id: "owners · which ranges are notes, headings, emphasis — and of which kind · the view does not answer it too", issue: 442, why: "marks.ts:266 marksIn" },

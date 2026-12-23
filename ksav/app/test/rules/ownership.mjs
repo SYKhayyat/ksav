@@ -27,7 +27,10 @@ export const KINDS = ["model", "render", "cache", "transport", "plumbing", "lint
 
 export const CLASSIFIED = {
   // ---- the model, in the view: each names the issue that moves it ----
-  spans: { kind: "model", issue: 443, why: "the lexer and the whole-document scan" },
+  // The lexer is the engine's: `ksav/src/lex` compiled to the in-editor wasm
+  // module. `spans.ts` assembles that answer into the view's `Scan` and splices
+  // an edit's changed window; it decides no markup of its own (#443).
+  spans: { kind: "transport", issue: null, why: "the client half of the engine's lexer: assembles its facts into Scan and splices edits" },
   notes: { kind: "model", issue: 443, why: "the note index" },
   numbering: { kind: "model", issue: 442, why: "list numbers and declared counters" },
   deferred: { kind: "model", issue: 442, why: "which page a deferred note prints on" },
@@ -84,7 +87,9 @@ export const QUESTIONS = [
     id: "markup",
     question: "what the document's markup is",
     engine: "scan",
-    view: ["spans.ts (a second lexer, 2,533 lines)"],
+    // The second lexer is gone (#443): `ksav-lex` is the scanner, compiled to
+    // the in-editor wasm module and asked synchronously through `lexwasm.ts`.
+    view: [],
     issue: 443,
   },
   {

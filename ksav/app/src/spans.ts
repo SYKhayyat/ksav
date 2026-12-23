@@ -1,5 +1,17 @@
 // One scan of the markup, for everybody.
 //
+// # Whose answer this is
+//
+// The lexer is the engine's — `ksav/lex` (`ksav-lex`), the same crate the
+// engine's `scan` service reads, compiled to the small synchronous wasm module
+// `lexwasm.ts` loads at startup (#443). This file does not lex. It assembles
+// the module's facts into the `Scan` every module in the app reads, carries the
+// answer across a keystroke by splicing the engine's changed window
+// (`applyScanEdit`/`carryScan`), and keeps `scan(text)` synchronous for its
+// callers. The TypeScript lexer that used to live beside it is deleted; the
+// historical notes below describe the disagreement that made one lexer
+// necessary, not a second implementation still kept here.
+//
 // # The finding this file answers
 //
 // `README.md` states the architectural centre of the project:

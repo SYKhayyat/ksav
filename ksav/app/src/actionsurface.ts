@@ -317,8 +317,10 @@ export const BUILT_IN: { id: string; run: (v: EditorView) => boolean }[] = [
   {
     id: "healBrackets",
     run: (v) => {
-      const n = healAll(v);
-      setStatus(n ? tf("healedCount", n) : t("healedNothing"), n ? "ok" : "");
+      voidAction("general", async () => {
+        const n = await healAll(v);
+        setStatus(n ? tf("healedCount", n) : t("healedNothing"), n ? "ok" : "");
+      });
       return true;
     },
   },

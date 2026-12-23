@@ -515,7 +515,7 @@ fn move_item(
     Some((text, moved + (pos - item.from)))
 }
 
-fn bracket_lists(doc: &str, ns: &[Node]) -> Vec<Value> {
+pub(crate) fn bracket_lists(doc: &str, ns: &[Node]) -> Vec<Value> {
     let mut out = Vec::new();
     for n in ns {
         let Role::List(_) = n.role else { continue };

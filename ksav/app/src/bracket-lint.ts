@@ -1,131 +1,136 @@
 import { lintGutter, type Diagnostic } from "@codemirror/lint";
-// The editor half of bracket healing: turns the findings from `brackets.ts` into
+// The editor half of bracket healing: turns the engine's `brackets` answer into
 // a gutter marker, an underline, and a one-click fix.
 //
 // The point is *where* the error is reported. Typst can only tell you a group is
 // unbalanced once it reaches end of file, so its message lands at the bottom of
 // the document, nowhere near the mistake. This marks the opener that never
 // closes, names its command, and offers to close it — before any compile runs.
+//
+// The findings themselves are the engine's `brackets` service (#442, #443):
+// the unbalanced delimiters, the orphan structural children and the bracket
+// lists are all answered there (`engine/src/docmodel.rs`). This module maps an
+// answer to a CodeMirror diagnostic and dispatches the edit the engine named.
 
 import { docTextOf } from "./spans";
 import type { EditorView } from "@codemirror/view";
-import { analyze } from "./brackets";
-import { orphanChildren } from "./mode";
-import { bracketLists } from "./lists";
-import type { Problem } from "./brackets";
+import type { BracketProblem } from "./api";
 import { t, tf } from "./i18n";
 import { scanLinter } from "./lintkit";
+import * as runtime from "./runtime";
+import { voidAction } from "./asyncaction";
 
-function message(p: Problem): string {
+function message(p: BracketProblem): string {
   if (p.kind === "unclosed") {
-    return p.cmd ? tf("lintUnclosedCmd", p.cmd) : tf("lintUnclosed", p.ch);
+    return p.cmd ? tf("lintUnclosedCmd", p.cmd) : tf("lintUnclosed", p.ch ?? "");
   }
-  if (p.kind === "stray") return tf("lintStray", p.ch);
+  if (p.kind === "stray") return tf("lintStray", p.ch ?? "");
   return t("lintUnterminatedComment");
 }
 
 /** Repair one problem, leaving the rest of the document alone. */
-function healOne(view: EditorView, p: Problem) {
+async function healOne(view: EditorView, p: BracketProblem): Promise<void> {
+  const backend = runtime.backend;
+  if (!backend) return;
   const text = docTextOf(view.state.doc);
   // Recompute against the current text: the writer may have typed since the
   // lint ran, which moves every position after the edit.
-  const fresh = analyze(text).problems.find((q) => q.kind === p.kind && q.pos === p.pos) ?? p;
+  const answer = await backend.brackets(text, "analyze");
+  const fresh = (answer.problems ?? []).find((q) => q.kind === p.kind && q.pos === p.pos) ?? p;
   if (fresh.kind === "unclosed") {
+    const at = fresh.healAt ?? fresh.pos;
     view.dispatch({
-      changes: { from: fresh.healAt, to: fresh.healAt, insert: fresh.closer },
-      selection: { anchor: fresh.healAt + 1 },
+      changes: { from: at, to: at, insert: fresh.closer ?? "" },
+      selection: { anchor: at + 1 },
       scrollIntoView: true,
     });
   } else if (fresh.kind === "stray") {
     view.dispatch({ changes: { from: fresh.pos, to: fresh.pos + 1, insert: "" } });
   } else {
-    // Taken from `analyze` rather than spelled again here. These were two
-    // copies of one repair and they had drifted: this one appended `\n*/` and
-    // the batch repair appended `*/`, so healing one problem and healing all of
-    // them produced different documents — and only one of them kept the line
-    // count the diagnostic mapping depends on. Two spellings of one decision is
-    // the defect family this repository is named for; there is one now.
+    // Taken from the engine's own edits rather than spelled again here. These
+    // were two copies of one repair and they had drifted: this one appended
+    // `\n*/` and the batch repair appended `*/`, so healing one problem and
+    // healing all of them produced different documents — and only one of them
+    // kept the line count the diagnostic mapping depends on.
     const end = view.state.doc.length;
-    const edit = analyze(text).edits.find((e) => e.from === text.length);
+    const edit = (answer.edits ?? []).find((e) => e.from === text.length);
     view.dispatch({ changes: { from: end, to: end, insert: edit?.insert ?? "*/" } });
   }
 }
 
 /** Repair everything at once. Returns how many problems it closed. */
-export function healAll(view: EditorView): number {
-  const { problems, edits } = analyze(docTextOf(view.state.doc));
+export async function healAll(view: EditorView): Promise<number> {
+  const backend = runtime.backend;
+  if (!backend) return 0;
+  const text = docTextOf(view.state.doc);
+  const answer = await backend.brackets(text, "analyze");
+  if (docTextOf(view.state.doc) !== text) return 0;
+  const edits = answer.edits ?? [];
   if (!edits.length) return 0;
   view.dispatch({ changes: edits });
-  return problems.length;
+  return (answer.problems ?? []).length;
 }
 
-/**
- * A `#פריט` or a `#תא` with no list or table around it.
- *
- * The engine draws a badge on one of these now, so the preview says so — but
- * the preview says it *where the page is*, and this says it where the writing
- * is, which for a mistake made while typing is the difference between noticing
- * and not. Same argument as the module opening: report it at the mistake.
- *
- * No `actions`. There is no one repair — the writer may have meant to open a
- * list around it, or to have typed something else entirely, and a quick fix
- * that guesses wrong on a structural command is worse than none.
- */
-function orphanDiagnostics(text: string, spans?: import("./spans").Scan): Diagnostic[] {
-  return orphanChildren(text, spans).map((o) => ({
-    from: o.from,
-    to: o.to,
-    severity: "error" as const,
-    source: "ksav",
-    message: tf("lintOrphanChild", o.name),
-  }));
-}
-
-/**
- * A list whose items are in its body rather than its argument list.
- *
- * Not an error: the engine lays all three spellings out identically, and saying
- * "error" about a list that prints correctly is how a writer learns to ignore
- * the gutter. It is an *offer* — the list ribbon writes into the argument list,
- * so add-item, split, indent, outdent and both moves are grey until the list is
- * in that form, and this is the one click that puts it there.
- */
-function bracketListDiagnostics(text: string, spans?: import("./spans").Scan): Diagnostic[] {
-  return bracketLists(text, spans).map((l) => ({
-    from: l.from,
-    to: l.to,
-    severity: "info" as const,
-    source: "ksav",
-    message: tf("lintBracketList", l.name),
-    actions: [
-      {
-        name: t("lintBracketListAction"),
-        apply: (view: EditorView) => {
-          // Recomputed against the live document: the writer may have typed
-          // since the lint ran, which moves every position after the edit.
-          const now = bracketLists(docTextOf(view.state.doc)).find((q) => q.from === l.from);
-          if (!now) return;
-          view.dispatch({
-            changes: { from: now.from, to: now.to, insert: now.text },
-            selection: { anchor: now.from + now.text.length },
-            scrollIntoView: true,
-          });
+const bracketLinter = scanLinter(
+  async (text) => {
+    const backend = runtime.backend;
+    if (!backend) return [];
+    const answer = await backend.brackets(text, "analyze");
+    const out: Diagnostic[] = [];
+    for (const o of answer.orphans ?? []) {
+      out.push({
+        from: o.from,
+        to: o.to,
+        severity: "error" as const,
+        source: "ksav",
+        message: tf("lintOrphanChild", o.name),
+      });
+    }
+    for (const l of answer.lists ?? []) {
+      out.push({
+        from: l.from,
+        to: l.to,
+        severity: "info" as const,
+        source: "ksav",
+        message: tf("lintBracketList", l.name),
+        actions: [
+          {
+            name: t("lintBracketListAction"),
+            apply: (view: EditorView) => {
+              voidAction("general", async () => {
+                const now = docTextOf(view.state.doc);
+                const fresh = await backend.brackets(now, "analyze");
+                const row = (fresh.lists ?? []).find((q) => q.from === l.from);
+                if (!row) return;
+                view.dispatch({
+                  changes: { from: row.from, to: row.to, insert: row.text },
+                  selection: { anchor: row.from + row.text.length },
+                  scrollIntoView: true,
+                });
+              });
+            },
+          },
+        ],
+      });
+    }
+    const problems = answer.problems ?? [];
+    for (const p of problems) {
+      const actions = [
+        {
+          name: t("healAction"),
+          apply: (v: EditorView) => voidAction("general", () => healOne(v, p)),
         },
-      },
-    ],
-  }));
-}
-
-const bracketLinter = scanLinter((text, spans) => {
-    const orphans = orphanDiagnostics(text, spans).concat(bracketListDiagnostics(text, spans));
-    const { problems } = analyze(text, { delims: spans.delims, comments: spans.recoveryComments });
-    if (!problems.length) return orphans;
-    return orphans.concat(problems.map((p): Diagnostic => {
-      const actions = [{ name: t("healAction"), apply: (v: EditorView) => healOne(v, p) }];
+      ];
       if (problems.length > 1) {
-        actions.push({ name: t("healAllAction"), apply: (v: EditorView) => void healAll(v) });
+        actions.push({
+          name: t("healAllAction"),
+          apply: (v: EditorView) =>
+            voidAction("general", async () => {
+              await healAll(v);
+            }),
+        });
       }
-      return {
+      out.push({
         // A one-character range: the marker sits on the offending delimiter
         // itself, so the squiggle points at a character rather than a region.
         from: p.pos,
@@ -134,8 +139,9 @@ const bracketLinter = scanLinter((text, spans) => {
         source: "ksav",
         message: message(p),
         actions,
-      };
-    }));
+      });
+    }
+    return out;
   },
   // Long enough that it does not fire mid-word while a group is legitimately
   // half-typed — every `#הערה[` is unclosed for the moment before its body.

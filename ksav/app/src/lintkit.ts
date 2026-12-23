@@ -24,7 +24,7 @@ import * as runtime from "./runtime";
 type Scan = Awaited<ReturnType<typeof scanForBackend>>;
 
 export function scanLinter(
-  build: (text: string, spans: Scan) => Diagnostic[],
+  build: (text: string, spans: Scan) => Diagnostic[] | Promise<Diagnostic[]>,
   options?: Parameters<typeof linter>[1],
 ): ReturnType<typeof linter> {
   return linter(async (view) => {
@@ -32,6 +32,6 @@ export function scanLinter(
     const text = docTextOf(doc);
     const spans = await scanForBackend(runtime.backend, text);
     if (view.state.doc !== doc) return [];
-    return build(text, spans);
+    return await build(text, spans);
   }, options);
 }

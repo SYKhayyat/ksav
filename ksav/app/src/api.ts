@@ -1133,12 +1133,36 @@ export interface ValidityAnswer {
   spec_refusals: { key: string; asked: string; used: string }[];
 }
 
+export interface BracketProblem {
+  kind: "unclosed" | "stray" | "unterminatedComment";
+  pos: number;
+  ch?: string;
+  closer?: string;
+  cmd?: string | null;
+  healAt?: number;
+}
+
+export interface BracketList {
+  from: number;
+  to: number;
+  name: string;
+  text: string;
+}
+
+export interface BracketOrphan {
+  from: number;
+  to: number;
+  name: string;
+}
+
 export interface BracketsAnswer {
   groups?: { opener: number; ch: string; closer: string }[];
   target?: number | null;
-  problems?: unknown[];
+  problems?: BracketProblem[];
   edits?: { from: number; to: number; insert: string }[];
   healed?: string;
+  orphans?: BracketOrphan[];
+  lists?: BracketList[];
 }
 
 export interface HeadingEditAnswer {

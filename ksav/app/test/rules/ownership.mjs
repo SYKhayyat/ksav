@@ -74,7 +74,7 @@ export const CLASSIFIED = {
   editorstate: { kind: "plumbing", issue: null, why: "the editor's extensions and its key handlers" },
   mode: { kind: "plumbing", issue: null, why: "the nikkud mode a caret is in" },
   lintkit: { kind: "linter", issue: null, why: "a parse finding as a diagnostic" },
-  "bracket-lint": { kind: "linter", issue: 443, why: "unclosed brackets, from the client's own parse" },
+  "bracket-lint": { kind: "linter", issue: null, why: "maps the engine's brackets answer into gutter marks and dispatches its edits" },
   "apparatus-lint": { kind: "linter", issue: 443, why: "apparatus findings, from the client's own parse" },
   "numbering-lint": { kind: "linter", issue: 443, why: "numbering findings, from the client's own parse" },
   "sourcenote-lint": { kind: "linter", issue: 443, why: "source notes, from the client's own parse" },
@@ -206,7 +206,7 @@ export const QUESTIONS = [
     id: "edit-brackets",
     question: "which bracket closes which, and when a closer is refused",
     engine: "brackets",
-    view: ["brackets.ts:124 enclosingGroups · :186 moveOutTarget · bracket-lint.ts"],
+    view: ["brackets.ts:124 enclosingGroups · :186 moveOutTarget"],
     issue: 444,
   },
   {
@@ -277,7 +277,11 @@ export const QUESTIONS = [
     id: "diagnostics",
     question: "what is wrong, where, and in which words",
     engine: "compile",
-    view: ["bracket-lint.ts (a linter over the client's own parse)"],
+    // The pre-compile findings — unbalanced delimiters, orphan structural
+    // children and bracket lists — are the engine's `brackets` answer now;
+    // `bracket-lint.ts` maps that answer into gutter marks and dispatches the
+    // edits it names (#442, #443).
+    view: [],
     issue: 443,
   },
 

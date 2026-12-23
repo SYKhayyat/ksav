@@ -1559,6 +1559,71 @@ fn heal_position(text: &str, open_pos: usize) -> usize {
     trim_back(text, text.len())
 }
 
+/// The Hebrew name a command is written under, in either spelling.
+fn hebrew_name(name: &str) -> String {
+    if name.starts_with("הגדרות_")
+        || name
+            .chars()
+            .next()
+            .is_some_and(|c| !c.is_ascii_alphabetic())
+    {
+        return name.to_string();
+    }
+    let facts = crate::facts::facts();
+    facts
+        .command_en
+        .iter()
+        .find(|(en, _)| en == name)
+        .map_or_else(|| name.to_string(), |(_, he)| he.clone())
+}
+
+/// Every spelling of a structural parent name: the Hebrew one and its alias.
+fn spelling_set(name: &str) -> Vec<String> {
+    let facts = crate::facts::facts();
+    let he = hebrew_name(name);
+    let mut out = vec![he.clone(), name.to_string()];
+    for (en, h) in &facts.command_en {
+        if h == &he {
+            out.push(en.clone());
+        }
+        if en == name || h == name {
+            out.push(h.clone());
+            out.push(en.clone());
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// Every `#פריט` / `#תא` / `#הגדרה` / `#כותרת_תא` / `#מיזוג` written where its
+/// parent is not the innermost frame around it (#442, from `mode.ts`).
+fn orphan_children(text: &str, facts: &Facts, ns: &[crate::docnodes::Node]) -> Vec<Value> {
+    let all = crate::facts::facts();
+    let mut out = Vec::new();
+    for n in ns {
+        let canon = hebrew_name(&n.name);
+        let Some(parents) = all.structural_children.get(&canon) else {
+            continue;
+        };
+        let legal: Vec<String> = parents.iter().flat_map(|p| spelling_set(p)).collect();
+        let inner = facts
+            .frames
+            .iter()
+            .rev()
+            .find(|f| f.open < n.from && f.close >= n.from);
+        if inner.is_some_and(|f| legal.contains(&f.name)) {
+            continue;
+        }
+        out.push(json!({
+            "from": u16(text, n.from),
+            "to": u16(text, n.name_to),
+            "name": n.name,
+        }));
+    }
+    out
+}
+
 /// `brackets`: `{text, op, pos?, mode?}` with `op` `enclosing`, `move-out` or `analyze`.
 pub fn brackets_request(input: &str) -> Reply {
     let v = match request(input) {
@@ -1620,6 +1685,7 @@ pub fn brackets_request(input: &str) -> Reply {
             Reply::ok(json!({ "target": target }))
         }
         "analyze" => {
+            let facts = scan_pass(text, false);
             let (delims, comments) = merged_delims(text);
             let mut problems: Vec<Value> = Vec::new();
             if let Some(unterminated) = comments.iter().find(|c| c.unterminated) {
@@ -1715,7 +1781,16 @@ pub fn brackets_request(input: &str) -> Reply {
                 }));
             }
             healed.push_str(&text[cursor..]);
-            Reply::ok(json!({ "problems": problems, "edits": out_edits, "healed": healed }))
+            let ns = crate::docnodes::nodes(text, &facts);
+            let orphans = orphan_children(text, &facts, &ns);
+            let lists = crate::edits::bracket_lists(text, &ns);
+            Reply::ok(json!({
+                "problems": problems,
+                "edits": out_edits,
+                "healed": healed,
+                "orphans": orphans,
+                "lists": lists,
+            }))
         }
         other => Reply::fail(format!("brackets: unknown operation {other}")),
     }
@@ -2513,7 +2588,9 @@ mod tests {
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0]["text"], "#ציון בגמרא");
 
-        let comment = value(marks_request(&json!({"text": "// #ציון[לא]\nגוף."}).to_string()));
+        let comment = value(marks_request(
+            &json!({"text": "// #ציון[לא]\nגוף."}).to_string(),
+        ));
         assert_eq!(comment["marks"].as_array().unwrap().len(), 0);
 
         let empty = value(marks_request(&json!({"text": "#גמרא[][]"}).to_string()));
@@ -2599,6 +2676,34 @@ mod tests {
         let answer = value(brackets_request(&req.to_string()));
         assert_eq!(answer["problems"][0]["kind"], "unclosed");
         assert_eq!(answer["healed"], "א [ב]");
+
+        // The linter's other two findings moved here from `bracket-lint.ts`
+        // (#442, #443): a structural child outside its parent, and a list
+        // written in its body brackets with the argument form offered.
+        let orphan = "יתום: #פריט[בודד]\n#טבלה(עמודות: 1, תא[ב])";
+        let answer = value(brackets_request(
+            &json!({"text": orphan, "op": "analyze"}).to_string(),
+        ));
+        let orphans = answer["orphans"].as_array().unwrap();
+        assert_eq!(orphans.len(), 1);
+        assert_eq!(orphans[0]["name"], "פריט");
+        assert_eq!(orphans[0]["from"], 6);
+        assert_eq!(orphans[0]["to"], 11);
+        // A child where it belongs is quiet.
+        let placed = "#רשימה(פריט[א], פריט[ב])\n#טבלה(עמודות: 1, כותרת_תא[א], תא[ב], מיזוג(2)[ג])";
+        let answer = value(brackets_request(
+            &json!({"text": placed, "op": "analyze"}).to_string(),
+        ));
+        assert!(answer["orphans"].as_array().unwrap().is_empty());
+
+        let bracketed = "#רשימה[#פריט[אלף] #פריט[בית]]\n#רשימה(פריט[א], פריט[ב])";
+        let answer = value(brackets_request(
+            &json!({"text": bracketed, "op": "analyze"}).to_string(),
+        ));
+        let lists = answer["lists"].as_array().unwrap();
+        assert_eq!(lists.len(), 1);
+        assert_eq!(lists[0]["name"], "רשימה");
+        assert_eq!(lists[0]["text"], "#רשימה(פריט[אלף], פריט[בית])");
     }
 
     fn text_u16(_t: &str, byte: usize) -> usize {

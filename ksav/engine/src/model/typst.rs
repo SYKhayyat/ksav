@@ -93,8 +93,9 @@ pub(crate) fn measured_alike(a: &str, b: &str) -> bool {
             .map(|b| {
                 (
                     b.name.clone(),
+                    b.side,
                     b.share.map(f64::to_bits),
-                    b.width_cm.to_bits(),
+                    b.size_cm.to_bits(),
                 )
             })
             .collect::<Vec<_>>()),

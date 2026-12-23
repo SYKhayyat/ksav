@@ -215,6 +215,11 @@
   right: "ימין",
   left: "שמאל",
   end: "סוף",
+  // ברך · מיקום — where the knee's neighbour sits: at the reading side's far
+  // edge (`side` above, the default) or in the middle with the text down both
+  // sides of it (#65).
+  center: "מרכז",
+  centre: "מרכז",
   // הגדרות_סקירה · תצוגה
   marks: "סימון",
   marked: "סימון",
@@ -2863,6 +2868,14 @@
 // rest goes underneath. One `_ct_fit`, and the seam is continuous because the
 // two halves are two slices of one string.
 //
+// # Where the neighbour sits
+//
+// `מיקום: "צד"` (the default) puts it at the reading side's far edge with the
+// column beside it. `מיקום: "מרכז"` puts it in the **middle** with the text
+// down both sides of it — the Vilna daf, and the one shape the TeX engines do
+// not set (#65). `רוחב` names the side column in both: one of them at the edge,
+// each of them in the middle, and the neighbour takes the measure left over.
+//
 // Several knees stack: each row is a knee of its own, which is what `vilna.ksav`
 // draws by hand and what this replaces.
 #let ברך(
@@ -2871,22 +2884,45 @@
   רוחב: 40%,
   גובה: auto,
   מרווח: 8pt,
+  מיקום: "צד",
 ) = context {
   let full = page.width - _pg_margin("left") - _pg_margin("right")
   let w = if type(רוחב) == ratio { full * רוחב } else { רוחב }
   let body = _as_string(טקסט)
+  let centre = _val(מיקום) == "מרכז"
+  // What the neighbour itself is given: the measure but one column and one gap
+  // at the edge, or but two of each in the middle.
+  let held = if centre { full - 2 * (w + מרווח) } else { full - w - מרווח }
+  if held <= 0pt {
+    panic("ברך: רוחב ומרווח אינם משאירים מקום לשכן · the side columns and their gaps are wider than the page")
+  }
   // The neighbour's own height is the height of the knee, unless the writer
-  // overruled it — the whole point is that the column runs exactly as deep as
-  // the thing it is running beside.
-  let h = if גובה == auto { measure(block(width: full - w - מרווח, שכן)).height } else { גובה }
-  let (ראש, שאר) = _ct_fit(body, w, h)
-  grid(
-    columns: (w, 1fr),
-    column-gutter: מרווח,
-    block(width: w, ראש),
-    שכן,
-  )
-  if שאר != "" { block(width: 100%, שאר) }
+  // overruled it — the whole point is that the columns run exactly as deep as
+  // the thing they are running beside.
+  let h = if גובה == auto { measure(block(width: held, שכן)).height } else { גובה }
+  if centre {
+    // Two measured cuts, not one: down the reading side's near column, down the
+    // far one after it, and on at full width under both.
+    let (ראש, שאר) = _ct_fit(body, w, h)
+    let (שני, שאר) = _ct_fit(שאר, w, h)
+    grid(
+      columns: (w, held, w),
+      column-gutter: מרווח,
+      block(width: w, ראש),
+      שכן,
+      block(width: w, שני),
+    )
+    if שאר != "" { block(width: 100%, שאר) }
+  } else {
+    let (ראש, שאר) = _ct_fit(body, w, h)
+    grid(
+      columns: (w, 1fr),
+      column-gutter: מרווח,
+      block(width: w, ראש),
+      שכן,
+    )
+    if שאר != "" { block(width: 100%, שאר) }
+  }
 }
 #let knee = _en(ברך)
 
@@ -6023,10 +6059,10 @@
 // ============================================================
 #let _ch_own = (
   "מקור", "מיקום", "אזור", "גובה", "גלישה",
-  // How wide the band is when מיקום is "גוף" — a length, or a share of the text
-  // area. The one knob a body placement cannot do without: the engine takes the
-  // width off the page before it lays the body out, so a band that said nothing
-  // would leave no room for itself. See זרם_גוף on #מסמך. (#79)
+  // How big the band is when מיקום is גוף: `רוחב` beside the text, #79, or
+  // `גובה` under it, #43 — a length or a share of the text area. The one knob
+  // a body placement cannot do without, because the engine takes it off the
+  // page before it lays the body out. See זרם_גוף on #מסמך.
   "רוחב",
   "מספור", "גודל", "סגנון", "צבע", "טורים", "כותרת", "הקטנה_מזערית",
   // What stands at the head of an entry — the number, the dibbur hamaschil and

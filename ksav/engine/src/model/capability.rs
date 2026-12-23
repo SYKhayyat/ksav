@@ -98,6 +98,10 @@ pub enum Feature {
     },
     /// An argument value of this shape, in a call.
     Argument(ArgShape),
+    /// A knee whose neighbour sits in the middle of the measure, with the text
+    /// down both sides of it (#65): `#ברך(…, מיקום: "מרכז")`. The edge knee is
+    /// [`Feature::Command`].
+    CentralKnee,
     /// Typst the model could not type.
     TypstSource,
 }
@@ -171,6 +175,22 @@ pub fn support(engine: Engine, feature: Feature) -> Support {
         // Unreachable through a document: Typst has no escape block, because
         // Typst in a body is the body. Kept total for the table's sake.
         (_, F::Foreign(Typst)) => Refused("Typst source: only Typst prints it"),
+
+        // A central block with the text down both sides (#65). Typst measures
+        // the two cuts, `_ct_fit` twice. wrapfig and `\starthanging` each put
+        // the neighbour at one edge and nothing beside it, so the two TeX
+        // engines refuse the central knee rather than set the edge knee under
+        // the wrong name.
+        (Latex, F::CentralKnee) => Refused(
+            "a central block with the text down both sides is not set in LaTeX: \
+             wrapfig places the neighbour at one edge, and the route is cutwin's \
+             opencutcenter, which ksav.sty does not load (#65)",
+        ),
+        (Context, F::CentralKnee) => Refused(
+            "a central block with the text down both sides is not set in ConTeXt: \
+             its hanging indent is one-sided, and a middle span is a page of columns, \
+             not a knee (#65)",
+        ),
 
         // reledpar prints paired texts chunk by chunk on facing pages or
         // columns (#277). Typst and ConTeXt set the two flows beside each
@@ -323,10 +343,18 @@ pub fn support(engine: Engine, feature: Feature) -> Support {
                 | Placement::Outside
                 | Placement::Inside
                 | Placement::Right
-                | Placement::Left
-                | Placement::Body,
+                | Placement::Left,
             )),
         ) => Approximate("set at the page foot, as a series of its own, for now (#269)"),
+        // A stream in the page body — a column beside the text (#79) or a band
+        // under it (#43) — is laid out as a document of its own and composited
+        // page by page, which is the Typst engine's (`bodystream`). Neither TeX
+        // engine has that compositor: its notes print at the page foot as a
+        // series of its own, one column, and are not divided off the sheet.
+        (Latex | Context, F::Channel(Some(Placement::Body))) => Approximate(
+            "a stream in the page body — a column beside the text or a band under it — is \
+             set at the page foot, as a series of its own (#79, #43)",
+        ),
         // reledmac arranges a familiar series as `normal`, `twocol`,
         // `threecol` or `paragraph` (`BACKENDS.md` §5, step 6).
         (Latex, F::NoteColumns(1..=3)) => Native,
@@ -987,6 +1015,7 @@ impl std::fmt::Display for Feature {
             Feature::Argument(ArgShape::Map) => write!(f, "a dictionary argument"),
             Feature::Argument(ArgShape::Fraction) => write!(f, "a fraction argument"),
             Feature::Argument(ArgShape::Angle) => write!(f, "an angle argument"),
+            Feature::CentralKnee => write!(f, "#ברך with a central block"),
             Feature::TypstSource => write!(f, "Typst source"),
         }
     }
@@ -1007,7 +1036,7 @@ pub fn call_features(
         super::Command::Vocab(name)
             if !own.latex.contains_key(*name) && !own.context.contains_key(*name) =>
         {
-            vec![
+            let mut out = vec![
                 Feature::Command(name),
                 Feature::Signature {
                     command: name,
@@ -1016,7 +1045,11 @@ pub fn call_features(
                     lists,
                     maps,
                 },
-            ]
+            ];
+            if let Some(feature) = setting_feature(name, c.args.as_ref()) {
+                out.push(feature);
+            }
+            out
         }
         super::Command::Vocab(name) => vec![Feature::Own {
             vocab: Some(name),
@@ -1036,6 +1069,32 @@ pub fn call_features(
             lists,
             maps,
         }],
+    }
+}
+
+/// The setting of a call that changes what an engine can do, by the command's
+/// Hebrew name.
+///
+/// A knee's `מיקום` names where the neighbour sits: at the reading side's far
+/// edge (`"צד"`, the default) or in the middle of the measure, which only
+/// Typst sets (#65). The value is read in either language, because an English
+/// document writes `placement: "center"` and the model sees the value as the
+/// writer spelled it.
+#[must_use]
+pub fn setting_feature(command: &str, args: Option<&super::Args>) -> Option<Feature> {
+    let args = args?;
+    match command {
+        "ברך" => args
+            .named
+            .iter()
+            .find(|o| o.name == "מיקום")
+            .and_then(|o| match &o.value {
+                Value::Str(s) if matches!(s.as_str(), "מרכז" | "center" | "centre") => {
+                    Some(Feature::CentralKnee)
+                }
+                _ => None,
+            }),
+        _ => None,
     }
 }
 

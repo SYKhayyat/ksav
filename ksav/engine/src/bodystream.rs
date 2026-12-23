@@ -36,11 +36,22 @@
 //! 2. Lay the body out on a page the bands are already taken out of, so the text
 //!    keeps the sheet's own margins and its pagination stays a function of the
 //!    text alone.
-//! 3. Lay each band out on its own page, at its own width, with no furniture — a
+//! 3. Lay each band out on its own page, at its own size, with no furniture — a
 //!    band that printed its own folio would print it over the body's.
-//! 4. Composite: page `i` of the body beside page `i` of every band, on one
-//!    sheet, and hand the whole thing back as one document so the preview, the
-//!    PDF and every query answer about the sheet a reader is looking at.
+//! 4. Composite: page `i` of the body beside (or above) page `i` of every band,
+//!    on one sheet, and hand the whole thing back as one document so the
+//!    preview, the PDF and every query answer about the sheet a reader is
+//!    looking at.
+//!
+//! # The sheet is divided one way, and the declaration says which
+//!
+//! A band **beside** the text takes a share of the writing width (`רוחב`, #79).
+//! A band **under** it takes a share of the writing height (`גובה`, #43): the
+//! top/bottom independent streams of that issue, set as two half-page documents
+//! and merged page-aligned. It is the same four moves with the sheet cut the
+//! other way, and page `i` is sheet `i` in either. A document that asks for both
+//! at once is refused: the sheet is divided one way, and a body with bands on
+//! two of its edges is a shape nothing here lays out.
 //!
 //! # The three questions the issue left open, and which way each went
 //!
@@ -62,14 +73,29 @@ use typst_layout::{Page, PagedDocument};
 
 use crate::{Assets, Diagnostic, DocConfig};
 
-/// One band: the channel it holds, and how wide it is.
+/// Which way a band takes its share off the sheet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    /// Beside the text: a column of its own, `רוחב` wide, as tall as the sheet
+    /// (#79). The text keeps the start edge and the bands run out from it.
+    Beside,
+    /// Under the text: a band of its own, `גובה` tall and as wide as the sheet
+    /// (#43). The text runs on top and the bands stack beneath it.
+    Below,
+}
+
+/// One band: the channel it holds, which way it sits, and how big it is.
 pub struct Band {
     /// The channel whose entries are the band's content.
     pub name: String,
-    /// A share of the text area, when the width was written as a percentage.
+    /// Beside the text or under it.
+    pub side: Side,
+    /// A share of the text area — the writing width for a band beside the
+    /// text, the writing height for one under it — when the size was written as
+    /// a percentage.
     pub share: Option<f64>,
-    /// An absolute width in centimetres, when it was written as a length.
-    pub width_cm: f64,
+    /// An absolute size in centimetres, when it was written as a length.
+    pub size_cm: f64,
 }
 
 /// The command names a channel declaration may take, in both spellings.
@@ -125,6 +151,7 @@ fn read_declaration(args: LinkedNode, bands: &mut Vec<Band>, refused: &mut Vec<D
     let mut name: Option<String> = None;
     let mut placement: Option<String> = None;
     let mut width: Option<String> = None;
+    let mut height: Option<String> = None;
     for arg in args.children().filter(|c| !c.kind().is_trivia()) {
         if arg.kind() == SyntaxKind::Named {
             let parts: Vec<_> = arg.children().filter(|c| !c.kind().is_trivia()).collect();
@@ -140,6 +167,7 @@ fn read_declaration(args: LinkedNode, bands: &mut Vec<Band>, refused: &mut Vec<D
             match key.as_str() {
                 "מיקום" | "placement" => placement = Some(unquote(&value)),
                 "רוחב" | "width" => width = Some(value),
+                "גובה" | "height" => height = Some(value),
                 _ => {}
             }
         } else if name.is_none() {
@@ -159,40 +187,65 @@ fn read_declaration(args: LinkedNode, bands: &mut Vec<Band>, refused: &mut Vec<D
     if !BODY_PLACEMENTS.contains(&placement.as_str()) {
         return;
     }
-    match width.as_deref() {
-        Some(w) => match parse_width(w) {
-            Some((share, width_cm)) => bands.push(Band {
-                name,
-                share,
-                width_cm,
-            }),
-            // Refused rather than defaulted: a band whose width cannot be read
-            // would either take a share nobody asked for or leave the body
-            // narrower than it needs to be. Both are the engine un-choosing.
-            None => refused.push(Diagnostic::ours(
+    // Which edge the band takes its share off. One sheet is divided one way, so
+    // a declaration that names both is refused rather than guessed at.
+    let (side, size) = match (width.as_deref(), height.as_deref()) {
+        (Some(_), Some(_)) => {
+            refused.push(Diagnostic::ours(
                 "error",
                 format!(
-                    "ערוץ(\"{name}\", מיקום: \"גוף\") · רוחב · the body stream \"{name}\" says how \
-                     wide its band is, and \"{w}\" is neither a length nor a share: try 30% or 6cm."
+                    "ערוץ(\"{name}\", מיקום: \"גוף\") · רוחב / גובה · the body stream \"{name}\" \
+                     gives both a width and a height. A body stream is a column beside the text \
+                     (רוחב) or a band under it (גובה), and one sheet is divided one way."
                 ),
-            )),
-        },
+            ));
+            return;
+        }
+        (None, Some(h)) => (Side::Below, h),
+        (Some(w), None) => (Side::Beside, w),
+        (None, None) => {
+            refused.push(Diagnostic::ours(
+                "error",
+                format!(
+                    "ערוץ(\"{name}\", מיקום: \"גוף\") · רוחב / גובה · the body stream \"{name}\" \
+                     has no size. The engine takes it off the page before it lays the body out, \
+                     so a band that said nothing would leave no room for itself: try רוחב: 30% \
+                     (beside the text) or גובה: 50% (under it)."
+                ),
+            ));
+            return;
+        }
+    };
+    match parse_size(size) {
+        Some((share, size_cm)) => bands.push(Band {
+            name,
+            side,
+            share,
+            size_cm,
+        }),
+        // Refused rather than defaulted: a band whose size cannot be read would
+        // either take a share nobody asked for or leave the body smaller than it
+        // needs to be. Both are the engine un-choosing.
         None => refused.push(Diagnostic::ours(
             "error",
             format!(
-                "ערוץ(\"{name}\", מיקום: \"גוף\") · רוחב · the body stream \"{name}\" has no width. \
-                 The engine takes it off the page before it lays the body out, so a band that \
-                 said nothing would leave no room for itself: try רוחב: 30%."
+                "ערוץ(\"{name}\", מיקום: \"גוף\") · {} · the body stream \"{name}\" says how \
+                 big its band is, and \"{size}\" is neither a length nor a share: try 30% or 6cm.",
+                if side == Side::Below {
+                    "גובה"
+                } else {
+                    "רוחב"
+                },
             ),
         )),
     }
 }
 
-/// A width as `(share, centimetres)` — exactly one of the two is set.
+/// A size as `(share, centimetres)` — exactly one of the two is set.
 ///
 /// `cm`, `mm` and `pt` are honoured, which is every unit a page dimension is
 /// written in. Anything else is `None`, and `None` is a refusal.
-fn parse_width(value: &str) -> Option<(Option<f64>, f64)> {
+fn parse_size(value: &str) -> Option<(Option<f64>, f64)> {
     let v = value.trim();
     if let Some(pct) = v.strip_suffix('%') {
         return pct
@@ -216,7 +269,7 @@ fn unquote(value: &str) -> String {
         .to_string()
 }
 
-/// Lay the document out with its body streams composited beside the text.
+/// Lay the document out with its body streams composited beside it or under it.
 ///
 /// Every compile goes through here, so a document with no body stream pays one
 /// parse of its own source — the same one `unknown_destinations` already walked —
@@ -231,7 +284,23 @@ pub fn compose(
     if declared.is_empty() {
         return Ok(doc);
     }
+    // One sheet, divided one way. The two are each a working arrangement and a
+    // document asking for both is a shape nothing here lays out.
+    let beside = declared.iter().any(|b| b.side == Side::Beside);
+    let below = declared.iter().any(|b| b.side == Side::Below);
+    if beside && below {
+        return Err(vec![Diagnostic::ours(
+            "error",
+            "ערוץ(מיקום: \"גוף\") · one body stream sits beside the text (רוחב) and another \
+             under it (גובה). The sheet is divided one way: give every band a רוחב or every \
+             band a גובה."
+                .to_string(),
+        )]);
+    }
     let (sheet_w, sheet_h) = crate::sheet_cm_of(cfg);
+    if below {
+        return stack(body, cfg, assets, &declared, sheet_w, sheet_h);
+    }
     let m = cfg.margin_cm;
     // The writing width the sheet would have had with no bands: the paper less
     // the two side margins. `רוחב` is a share of **this**, so a sefer that set
@@ -252,7 +321,7 @@ pub fn compose(
     // first declared is the one beside the text.
     let widths: Vec<f64> = declared
         .iter()
-        .map(|b| b.share.map(|s| s * text_area).unwrap_or(b.width_cm))
+        .map(|b| b.share.map(|s| s * text_area).unwrap_or(b.size_cm))
         .collect();
     let named: Vec<String> = declared.into_iter().map(|b| b.name).collect();
     // A band's page is its text plus **one** margin — the outer one — because a
@@ -332,7 +401,113 @@ pub fn compose(
         band_docs.push((*page_w, compile_band(body, &band_cfg, assets, name)?));
     }
 
-    Ok(composite(body_doc, band_docs, sheet_w, sheet_h, cfg))
+    Ok(composite(
+        body_doc,
+        band_docs,
+        sheet_w,
+        sheet_h,
+        cfg,
+        Side::Beside,
+    ))
+}
+
+/// The sheet cut the other way (#43): the text on top, each band under it.
+///
+/// The mirror of a band beside the text — the same moves, the same documents,
+/// the same page-by-page zip — with the writing height divided instead of the
+/// width. Two half-page documents, one above the other, page-aligned: what the
+/// issue asks for as "top/bottom independent streams".
+fn stack(
+    body: &str,
+    cfg: &DocConfig,
+    assets: &Assets,
+    declared: &[Band],
+    sheet_w: f64,
+    sheet_h: f64,
+) -> Result<PagedDocument, Vec<Diagnostic>> {
+    let m = cfg.margin_cm;
+    // The writing height the sheet would have had with no bands: the paper less
+    // the two margins. `גובה` is a share of **this**, as `רוחב` is of the
+    // writing width.
+    let text_area = sheet_h - 2.0 * m;
+    if text_area <= 0.0 {
+        return Err(vec![Diagnostic::ours(
+            "error",
+            format!(
+                "ערוץ(מיקום: \"גוף\") · גובה · a {sheet_h:.1}cm sheet with {m:.1}cm margins \
+                 leaves no writing height for a body stream to sit under."
+            ),
+        )]);
+    }
+    // Each band's **text** height, in the order the writer declared them: the
+    // first declared is the one directly under the text.
+    let heights: Vec<f64> = declared
+        .iter()
+        .map(|b| b.share.map(|s| s * text_area).unwrap_or(b.size_cm))
+        .collect();
+    let named: Vec<String> = declared.iter().map(|b| b.name.clone()).collect();
+    // A band's page is its text plus **one** margin — the bottom one, the edge
+    // away from the text — for the reason the band beside the text takes one:
+    // a band that paid the margin on both sides had a text area smaller than
+    // the margin it was asked to hold, and Typst panics with *bounded inline
+    // layout is incomplete* rather than print it.
+    let pages: Vec<f64> = heights.iter().map(|h| h + m).collect();
+    let total: f64 = pages.iter().sum();
+    if total >= text_area {
+        return Err(vec![Diagnostic::ours(
+            "error",
+            format!(
+                "ערוץ(מיקום: \"גוף\") · גובה · the body streams ask for {total:.1}cm of a \
+                 {text_area:.1}cm text area, margins included. A band under the text has to leave \
+                 the text somewhere to be: lower the heights, or use fewer streams."
+            ),
+        )]);
+    }
+
+    // The body, on a page the bands are already taken out of, by height.
+    let body_cfg = DocConfig {
+        page_height_cm: Some(sheet_h - total),
+        ..cfg.clone()
+    };
+    let body_doc = crate::layout_document(body, &body_cfg, assets)?;
+
+    // Each band, on its own page, at its own height, with no furniture of its
+    // own and the sheet's full width.
+    let mut band_docs: Vec<(f64, PagedDocument)> = Vec::new();
+    for (name, page_h) in named.iter().zip(&pages) {
+        let band_cfg = DocConfig {
+            page_height_cm: Some(*page_h),
+            columns: 1,
+            // The band's own margins: the bottom one is the document's, the top
+            // one — the edge toward the text — is nothing. See the note on
+            // `pages` above.
+            margin_top_cm: Some(0.0),
+            margin_bottom_cm: Some(m),
+            header: String::new(),
+            footer: String::new(),
+            header_even: String::new(),
+            header_odd: String::new(),
+            footer_even: String::new(),
+            footer_odd: String::new(),
+            title: String::new(),
+            author: String::new(),
+            keywords: Vec::new(),
+            numbering: false,
+            two_sided: false,
+            separate_volume: false,
+            ..cfg.clone()
+        };
+        band_docs.push((*page_h, compile_band(body, &band_cfg, assets, name)?));
+    }
+
+    Ok(composite(
+        body_doc,
+        band_docs,
+        sheet_w,
+        sheet_h,
+        cfg,
+        Side::Below,
+    ))
 }
 
 /// A band's document: the same source, with the body hidden and the channel
@@ -383,9 +558,10 @@ fn composite(
     sheet_w: f64,
     sheet_h: f64,
     cfg: &DocConfig,
+    side: Side,
 ) -> PagedDocument {
     let rtl = cfg.dir != "ltr";
-    let total: f64 = bands.iter().map(|(w, _)| w).sum();
+    let total: f64 = bands.iter().map(|(size, _)| size).sum();
     let sheets = body.pages().len().max(
         bands
             .iter()
@@ -401,29 +577,51 @@ fn composite(
         // The bands first, then the body over them. Nothing overlaps in a
         // well-formed document, and the order that matters is the one that keeps
         // the body's own paint last.
-        //
-        // Each band's page is placed by its distance from the **outer** edge,
-        // counting inward through the bands declared *after* it — so the first
-        // band a writer declared is the one beside the text and the last is the
-        // outermost. In a right-to-left document the outer edge is the left, so
-        // the offsets run right to left; in a left-to-right one, the mirror.
-        //
-        // That order is a reading order, not an arrangement: the stream a writer
-        // declared first is the one their eye finds beside the text, which is
-        // the only ordering a reader of a Vilna page would accept. An inner
-        // loop that accumulated the offsets as it went placed the first band
-        // outermost instead, and the test that names this caught it.
-        let mut inner = total;
-        for (width, doc) in &bands {
-            inner -= *width;
-            if let Some(page) = doc.pages().get(i) {
-                let x = if rtl { inner } else { sheet_w - inner - *width };
-                frame.push_frame(Point::new(Abs::cm(x), Abs::zero()), page.frame.clone());
+        match side {
+            // Each band's page is placed by its distance from the **outer**
+            // edge, counting inward through the bands declared *after* it — so
+            // the first band a writer declared is the one beside the text and
+            // the last is the outermost. In a right-to-left document the outer
+            // edge is the left, so the offsets run right to left; in a
+            // left-to-right one, the mirror.
+            //
+            // That order is a reading order, not an arrangement: the stream a
+            // writer declared first is the one their eye finds beside the text,
+            // which is the only ordering a reader of a Vilna page would accept.
+            // An inner loop that accumulated the offsets as it went placed the
+            // first band outermost instead, and the test that names this caught
+            // it.
+            Side::Beside => {
+                let mut inner = total;
+                for (width, doc) in &bands {
+                    inner -= *width;
+                    if let Some(page) = doc.pages().get(i) {
+                        let x = if rtl { inner } else { sheet_w - inner - *width };
+                        frame.push_frame(Point::new(Abs::cm(x), Abs::zero()), page.frame.clone());
+                    }
+                }
+                if let Some(page) = body.pages().get(i) {
+                    let x = if rtl { total } else { 0.0 };
+                    frame.push_frame(Point::new(Abs::cm(x), Abs::zero()), page.frame.clone());
+                }
             }
-        }
-        if let Some(page) = body.pages().get(i) {
-            let x = if rtl { total } else { 0.0 };
-            frame.push_frame(Point::new(Abs::cm(x), Abs::zero()), page.frame.clone());
+            // The body keeps the top of the sheet — where a reader starts — and
+            // the bands stack under it in declaration order, for the same
+            // reading-order reason: the stream declared first is the one the
+            // eye finds directly under the text. Direction says nothing about a
+            // vertical division, so an English sefer stacks the same way up.
+            Side::Below => {
+                let mut y = sheet_h - total;
+                for (height, doc) in &bands {
+                    if let Some(page) = doc.pages().get(i) {
+                        frame.push_frame(Point::new(Abs::zero(), Abs::cm(y)), page.frame.clone());
+                    }
+                    y += *height;
+                }
+                if let Some(page) = body.pages().get(i) {
+                    frame.push_frame(Point::new(Abs::zero(), Abs::zero()), page.frame.clone());
+                }
+            }
         }
         // The sheet is the body's own page with the frame replaced, so the fill,
         // the bleed and everything else the body said about its paper still
@@ -449,7 +647,7 @@ fn composite(
     }
 
     // The introspector is rebuilt from the pages, so a query against the
-    // composited document sees both columns — which is what makes the folio, the
+    // composited document sees both flows — which is what makes the folio, the
     // references and the page text answer about the sheet a reader is looking at
     // rather than about the half of it that came from the body.
     let mut body = body;

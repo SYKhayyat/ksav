@@ -4,7 +4,9 @@
 // writer box, and beside it one box per series of notes the document declares
 // or uses, each following the body by scroll — so a plain document opens as
 // its body and its footnotes, and a sefer with a Rashi and a Tosafot opens with
-// a box for each. Notes on notes get a box of their own once there is one.
+// a box for each. Notes on notes get a box of their own, and so does every
+// deeper level the document nests to, with no cap: one box per level, each
+// following the box of the level above it (#484).
 // Preview and source are not in it: they are a box away, and a writer who
 // wants them beside the body says so once and the layout keeps them.
 //
@@ -20,8 +22,12 @@ import { notesIn, type NoteSpan } from "./notes";
 export interface LayoutFacts {
   /** Every series with a box: used first, in reading order, then declared. */
   series: string[];
-  /** Whether any note is written on another note. */
-  nested: boolean;
+  /**
+   * The note levels past the body's that the document has, as scope depths:
+   * 2 for notes on notes, 3 for notes on those, and so on — every level there
+   * is, in order, with no cap and no gaps.
+   */
+  depths: number[];
 }
 
 /** The facts, from a document's notes and its declared series. */
@@ -35,24 +41,45 @@ export function factsOf(spans: readonly NoteSpan[], declared: readonly string[])
   // and since both boxes draw prose in the same type, the writer saw "two
   // panes, and I cannot tell which is which". The window is the body and the
   // notes *there are*; a document with no notes is one box.
-  return { series, nested: spans.some((n) => n.depth > 0) };
+  // A note on the body is span depth 0, which is scope depth 1 — the series
+  // boxes. Every deeper span depth is a level of its own: span depth 1 is
+  // notes on notes (scope depth 2), span depth 2 the level below that, and so
+  // on. A document that nests four notes deep therefore has the levels 2, 3
+  // and 4 beside its series boxes.
+  const deepest = spans.reduce((m, n) => Math.max(m, n.depth), 0);
+  const depths: number[] = [];
+  for (let d = 2; d <= deepest + 1; d++) depths.push(d);
+  return { series, depths };
 }
 
 /**
  * The derived layout: the body, and its notes in a column beside it.
  *
- * Every notes box follows the body by scroll and shows one series' notes on
- * the body (`depth: 1`); the notes-on-notes box shows every series at depth 2.
- * A column of boxes splits its height evenly, which is what a column of
- * nested halves would not do on its own.
+ * Every level-1 box follows the body by scroll and shows one series' notes on
+ * the body (`depth: 1`). Each deeper level gets its own box — one per level the
+ * document nests to, with no cap — and each follows **the box of the level
+ * above it**: the level-2 box shows every series' notes on notes, and from
+ * level 3 down a box shows the notes directly under the note its leader's
+ * caret is in (`under: "caret"`), so a caret moving in level 2 decides what
+ * level 3 shows. A column of boxes splits its height evenly, which is what a
+ * column of nested halves would not do on its own.
  */
 function derivedLayout(facts: LayoutFacts): panes.PaneNode {
   const body = panes.leaf({ scope: { part: "body" }, mode: "writer" });
-  const follow = { link: { leader: body.id, mode: "scroll" } } as const;
+  const followBody = { link: { leader: body.id, mode: "scroll" } } as const;
   const boxes: panes.Leaf[] = facts.series.map((s) =>
-    panes.leaf({ scope: { part: "notes", series: [s], depth: 1 }, mode: "writer" }, null, follow),
+    panes.leaf({ scope: { part: "notes", series: [s], depth: 1 }, mode: "writer" }, null, followBody),
   );
-  if (facts.nested) boxes.push(panes.leaf({ scope: { part: "notes", depth: 2 }, mode: "writer" }, null, follow));
+  // Level 2 hangs off the first level-1 box. There is always one when a note is
+  // nested, since a nested note lies inside a note on the body; the body is the
+  // fallback for a document whose notes are not on it, which cannot happen.
+  let leader = (boxes[0] ?? body).id;
+  for (const d of facts.depths) {
+    const scope: views.Scope = d === 2 ? { part: "notes", depth: 2 } : { part: "notes", depth: 1, under: "caret" };
+    const box = panes.leaf({ scope, mode: "writer" }, null, { link: { leader, mode: "scroll" } });
+    boxes.push(box);
+    leader = box.id;
+  }
   // A document with no notes is the body alone — the one box, not a body and an
   // empty column. `column` would have nothing to stack.
   if (!boxes.length) return body;
@@ -68,7 +95,16 @@ function derivedLayout(facts: LayoutFacts): panes.PaneNode {
  */
 const BODY_SHARE = 0.7;
 
-/** Boxes stacked top to bottom, each the same height. */
+/**
+ * Boxes stacked top to bottom, each the same height.
+ *
+ * The whole stack divides the height in `boxes.length` equal parts, however
+ * many levels there are — there is no cap on the count, so nothing halves the
+ * height level after level and leaves the last box a sliver: a document eight
+ * levels deep has eight boxes in the column, each an eighth of its height
+ * (about 110px of a 900px window, three or four lines of prose under its mode
+ * line), and each still scrolls.
+ */
 function column(boxes: panes.Leaf[]): panes.PaneNode {
   if (boxes.length === 1) return boxes[0];
   return panes.splitOf("col", boxes[0], column(boxes.slice(1)), 1 / boxes.length);

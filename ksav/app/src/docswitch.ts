@@ -219,8 +219,10 @@ export async function openDoc(id: string, opts: { handedOver?: boolean } = {}) {
   // can say what it is holding. See `retargetPanes` for why this is a mutation.
   retargetPanes(leaving, id);
   refreshTabStrip();
-  // A window still waiting for the note index is not this document's window:
-  // saving it now would keep a sefer's notes boxes shut for good (#480).
+  // A derived window is not this document's own window: saving it now would keep
+  // a sefer's notes boxes shut for good (#480), and a derived window is derived
+  // again the next time the document opens (#484) — the writer's own arrangement
+  // is what gets saved.
   rememberPanes(derivedWindow?.id !== id);
   await refreshBaseline();
   // `refreshBaseline` reads the document out of the store and dispatches a
@@ -553,13 +555,20 @@ export function newDoc() {
 // window opened with says, the same comparison `#352` uses to leave a live
 // arrangement alone.
 //
-// `derivedWindow` is the whole of that memory — which document opened in a
-// derived window, and the shape that window had. `windowOpened` is its only
-// writer; the first index answer for the opened document is its only reader and
-// drops it whether or not the shape changed (one-shot), so a note typed after
-// that answer — its own answer arriving later — never grows a box. A document
-// that arrived with a saved window of its own leaves it null, so a saved window
-// is never replaced by a derivation.
+// `derivedWindow` is the whole of that memory — which document is on screen in
+// a derived window, and the shape that window has now. `windowOpened` writes it
+// and `noteIndexInstalled` reads it.
+//
+// **The derived window follows the document's notes** (#484): an answer that
+// says a level appeared — a note on a note, a level below that — or that the
+// last note of a level is gone derives the window again, and keeps the record
+// for the next answer. Every level the document nests to has its box, so the
+// boxes on screen have to keep up with the nesting that is there.
+//
+// It is dropped the moment the window on screen is no longer the derived shape:
+// that is a window the writer arranged or saved by hand, and no answer about
+// the notes rewrites it. A document that arrived with a saved window of its own
+// opens with the record null, so its window is never replaced by a derivation.
 let derivedWindow: { id: string; shape: string } | null = null;
 
 /**
@@ -587,15 +596,10 @@ export function windowOpened(doc: { id: string; body: string; layout?: unknown }
 export function noteIndexInstalled(text: string): boolean {
   if (text !== runtime.docText()) return false;
   let redrew = false;
-  // 1. The default window, derived when the index was still pending.
+  // 1. The default window, derived from the notes the answer describes.
   const cur = runtime.currentDoc;
   if (derivedWindow && cur && derivedWindow.id === cur.id) {
     const opened = derivedWindow;
-    // One-shot: the first answer for the opened document is the only one that
-    // may re-derive the window. The record is dropped here whether or not the
-    // shape changed, so an answer for text edited later (a first note typed
-    // after this) finds no derived window to replace.
-    derivedWindow = null;
     if (layouts.shape(panestate.paneTree) === opened.shape) {
       // From the text, never `cur.layout`: a saved window is what this replaces.
       const next = layouts.layoutFor(text);
@@ -610,11 +614,16 @@ export function noteIndexInstalled(text: string): boolean {
         panestate.paneWiring().rebuildPanes();
         // Saved only where an earlier save already filed the pending window on the record.
         panestate.rememberPanes(runtime.currentDoc.layout !== undefined);
+        // The record follows the window it just derived, so the next answer is
+        // read against the boxes that are on screen now.
+        derivedWindow = { id: cur.id, shape };
         redrew = true;
       }
+    } else {
+      // The writer has arranged the window since it was opened: that is their
+      // window now, and no answer about their notes replaces it.
+      derivedWindow = null;
     }
-    // Else the writer has arranged the window since opening it: that is the
-    // window now, and no answer about their notes replaces it.
   }
   // 2. Every surface drawn from the index — the notes pane and the context bar
   // (main.ts's update listener), and every box narrowed to a list of notes (the

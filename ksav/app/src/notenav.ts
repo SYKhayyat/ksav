@@ -73,9 +73,18 @@ function shows(leaf: panes.Leaf, v: EditorView, pos: number): boolean {
   return !span || !reaches(span, pos, pos);
 }
 
-/** The scope of the box a note opens when nothing shows it: the derived layout's rule. */
+/**
+ * The scope of the box a note opens when nothing shows it: the derived layout's
+ * rule, for any depth (#484).
+ *
+ * `note.depth` counts enclosing notes, so a note on the body is 0 and its box
+ * is that series' level-1 box; a note at depth N lives in the box of level
+ * N + 1 — `{part: "notes", depth: N + 1}`, which is the scope the derived
+ * window has a box for at that level. Each depth gets its own box and no depth
+ * is refused for being deeper than some other.
+ */
 export function scopeFor(note: NoteHere): views.Scope {
-  return note.depth === 0 ? { part: "notes", series: [note.series], depth: 1 } : { part: "notes", depth: 2 };
+  return note.depth === 0 ? { part: "notes", series: [note.series], depth: 1 } : { part: "notes", depth: note.depth + 1 };
 }
 
 /**

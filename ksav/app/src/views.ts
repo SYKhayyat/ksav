@@ -49,7 +49,11 @@ export interface Scope {
   part: Part;
   /** Notes: which series (`NoteSpan.series`). Absent is all of them. */
   series?: string[];
-  /** Notes: 1 is notes on the body, 2 notes on notes. A pair is a range. */
+  /**
+   * Notes: 1 is notes on the body, 2 notes on notes, 3 notes on those, and so
+   * on to any depth there is — no level is refused for being deep (#484). A
+   * pair is a range.
+   */
   depth?: number | [number, number];
   /** Notes: everything, the children of the leader's caret note, or one pinned note. */
   under?: "all" | "caret" | (string & {});
@@ -254,7 +258,8 @@ export function viewRefusal(view: View): Refusal | null {
  *
  * `leaderOf` answers the current link of any box, so a cycle is found by
  * walking from the proposed leader up its own chain. Chains are allowed —
- * notes on notes follow the footnotes, which follow the body — and a cycle is
+ * notes on notes follow the footnotes, which follow the body, and the box of
+ * each deeper level follows the box of the level above it (#484) — and a cycle is
  * refused at the moment it would be made, because a loop of boxes each
  * scrolling to the one before has no answer to where any of them should be.
  */

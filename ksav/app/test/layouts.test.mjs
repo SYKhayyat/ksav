@@ -76,7 +76,38 @@ export function run() {
     ]);
     const facts = layouts.factsOf(notes, []);
     check("a note on a note adds no series box of its own", facts.series.length, 1);
-    ok("…only the nested one", facts.nested);
+    check("…only the level it nests to", facts.depths, [2]);
+  }
+
+  {
+    // Four levels of nesting (#484): a box for every level, with no cap, and
+    // each deeper box following the box of the level above it.
+    const deep = "#fnote[a #tier1[b #tier2[c #tier3[d]]]]";
+    const rows = install(deep, [
+      inline(deep, "#fnote[", "a #tier1[b #tier2[c #tier3[d]]]", { command: "fnote" }),
+      inline(deep, "#tier1[", "b #tier2[c #tier3[d]]", { command: "tier1", depth: 1 }),
+      inline(deep, "#tier2[", "c #tier3[d]", { command: "tier2", depth: 2 }),
+      inline(deep, "#tier3[", "d", { command: "tier3", depth: 3 }),
+    ]);
+    const t = layouts.layoutFor(deep);
+    check("every level the document nests to gets its own box", boxes(t), [
+      ["writer", { part: "body" }],
+      ["writer", { part: "notes", series: ["fnote"], depth: 1 }],
+      ["writer", { part: "notes", depth: 2 }],
+      ["writer", { part: "notes", depth: 1, under: "caret" }],
+      ["writer", { part: "notes", depth: 1, under: "caret" }],
+    ]);
+    const [body, one, two, three, four] = panes.leaves(t);
+    check("the level-2 box follows the first series box, not the body", two.link, { leader: one.id, mode: "scroll" });
+    check("…and level 3 follows level 2, and level 4 level 3", [three.link, four.link], [
+      { leader: two.id, mode: "scroll" },
+      { leader: three.id, mode: "scroll" },
+    ]);
+    check("…in a chain that ends at the body", panes.leaders(t, four.id).at(-1).id, body.id);
+    check("the levels past the first share the column's height evenly", panes.rects(t).slice(1).map((r) => +r.h.toFixed(3)), [
+      0.25, 0.25, 0.25, 0.25,
+    ]);
+    check("facts carry every level, in order", layouts.factsOf(rows, []).depths, [2, 3, 4]);
   }
 
   {

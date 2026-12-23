@@ -66,7 +66,10 @@ pub fn chunks(flow: &Flow, anchoring: ParallelAnchoring) -> Vec<Chunk> {
                         blocks: Vec::new(),
                     });
                 } else if prints(block) {
-                    current.get_or_insert_with(Chunk::default).blocks.push(block.clone());
+                    current
+                        .get_or_insert_with(Chunk::default)
+                        .blocks
+                        .push(block.clone());
                 }
             }
             if let Some(chunk) = current {
@@ -141,9 +144,9 @@ pub fn left_of(flow: &Flow) -> Flow {
     let blocks = flow
         .blocks
         .iter()
-        .filter(|b| {
-            !matches!(&b.kind, BlockKind::Parallel(p) if p.other.is_some() && p.left.is_none())
-        })
+        .filter(
+            |b| !matches!(&b.kind, BlockKind::Parallel(p) if p.other.is_some() && p.left.is_none()),
+        )
         .cloned()
         .collect();
     Flow {
@@ -166,9 +169,7 @@ pub fn left_of(flow: &Flow) -> Flow {
 #[must_use]
 pub fn apply_declaration(flow: &Flow, require_right: bool) -> Option<Flow> {
     let declaration = flow.blocks.iter().find_map(|block| match &block.kind {
-        BlockKind::Parallel(p) if p.other.is_some() && p.left.is_none() => {
-            Some((block, p))
-        }
+        BlockKind::Parallel(p) if p.other.is_some() && p.left.is_none() => Some((block, p)),
         _ => None,
     })?;
     let (block, parallel) = declaration;

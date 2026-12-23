@@ -93,8 +93,7 @@ pub fn emit_mapped(doc: &Document) -> (String, Vec<usize>) {
     let mut out = preamble(&doc.setup, &channels);
     // A parallel pair numbers each side itself (reledpar's beginnumbering), so
     // the whole body is not wrapped in a second numbered text.
-    let numbered = (doc.setup.line_numbers > 0 || channels.any_critical())
-        && !has_parallel(flow);
+    let numbered = (doc.setup.line_numbers > 0 || channels.any_critical()) && !has_parallel(flow);
     let (body, marks) = body_text_mapped(flow, &channels, numbered, &doc.setup);
     out.lit("\\begin{document}\n");
     let prefix = out.len();

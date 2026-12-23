@@ -364,12 +364,7 @@ impl Writer {
                 );
             }
             BlockKind::Anchor(a) => {
-                self.call(
-                    "עוגן",
-                    vec![escape::string_literal(&a.name)],
-                    &[],
-                    false,
-                );
+                self.call("עוגן", vec![escape::string_literal(&a.name)], &[], false);
             }
             BlockKind::Parallel(p) => {
                 let mut args = Vec::new();

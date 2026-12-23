@@ -25,6 +25,7 @@ export const SERVICE_PATHS = [
   "/scan",
   "/docfile",
   "/words",
+  "/linked",
   "/notes",
   "/commands",
   "/templates",

@@ -41,6 +41,8 @@ import type {
   DocfileAnswer,
   DocfileRequest,
   KeptDictionary,
+  LinkedAnswer,
+  LinkedRequest,
   Linkified,
   Located,
   Mekoros,
@@ -333,6 +335,10 @@ abstract class ServiceClient {
     if (from !== undefined) request.from = from;
     if (to !== undefined) request.to = to;
     return (await this.ask<{ words: string }>("words", request, opts)).words ?? "";
+  }
+
+  async linked(req: LinkedRequest): Promise<LinkedAnswer> {
+    return this.ask<LinkedAnswer>("linked", req);
   }
 
   async notes(req: NotesRequest): Promise<NotesAnswer> {

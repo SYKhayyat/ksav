@@ -33,6 +33,7 @@
     ("scan" "POST" "/scan" nil)
     ("docfile" "POST" "/docfile" nil)
     ("words" "POST" "/words" nil)
+    ("linked" "POST" "/linked" nil)
     ("notes" "POST" "/notes" nil)
     ("commands" "GET" "/commands" nil)
     ("templates" "GET" "/templates" nil)

@@ -414,6 +414,18 @@ arithmetic as the desktop application's status bar."
              words (if (= words 1) "" "s")
              (length plain) (if (= (length plain) 1) "" "s"))))
 
+(defun ksav-linked (request)
+  "Ask the engine the linked-commentary service (#64, #68).
+
+REQUEST is an alist: `op' is one of \"base-order\", \"explicit-order\",
+\"sort\", \"note-plan\" or \"transfer-headings\", with `base' (the base text,
+or a list of titles for an explicit order), `commentary' and optional
+`options' as the engine's `linked' service takes them.  The answer is the
+reference order of a base text, a commentary sorted into its base's order,
+the note flow when the two are laid side by side, or the base's headings
+mirrored into the sorted units."
+  (ksav-ask "linked" request))
+
 (defun ksav--utf16-positions (text)
   "A function from a UTF-16 offset in TEXT to its buffer position.
 

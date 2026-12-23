@@ -148,6 +148,7 @@ the first as the second, every time.
 | `words` | `M-x ksav-count-words` — the words the buffer prints, with the markup taken out |
 | `docfile` | opening and saving a wrapped `.ksav` |
 | `notes` | `M-x ksav-notes` — every note in the buffer, nested under its parent, each a button to it |
+| `linked` | `ksav-linked` — linked commentary: a base text's reference order, a commentary sorted into it, its note plan, and the base's headings mirrored into it |
 | `commands` | `C-c C-i` |
 | `templates` | `C-c C-n` |
 | `sefarim` | `C-c C-f`, and `completion-at-point` |

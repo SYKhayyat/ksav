@@ -90,6 +90,7 @@ const CALLS = [
   ["suggest", (b) => b.suggest("שלום", ""), { suggestions: [] }],
   ["scan", (b) => b.scan("abc#f[x]"), scanWire("abc#f[x]")],
   ["words", (b) => b.words("abc"), { words: "abc" }],
+  ["linked", (b) => b.linked({ op: "base-order", base: "#כותרת1[א]" }), { references: [], notes: [], headings: [] }],
   ["notes", (b) => b.notes({ doc: "a", text: "#הערה[x]" }), { length: 8, notes: [] }],
   ["docfile", (b) => b.docfile({ op: "read", text: "שלום" }), { wrapped: false, body: "שלום" }],
   // The engine's own envelope, not the shape the client hopes for. A registry is a

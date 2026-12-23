@@ -61,7 +61,22 @@ pub fn words(text: &str, from: usize, to: usize) -> Result<String, String> {
         std::mem::take(&mut strict.comments)
     };
     let markup = markup_of(text, &strict, &comments);
+    Ok(plain_text_in(text, &markup, from_b, to_b))
+}
 
+/// The words of the byte range `from_b..to_b` of `text`, given the scan's markup
+/// ranges.
+///
+/// The half of [`words`] a caller that already holds a scan and its markup asks
+/// — `linked.rs` reads the title words of every heading without rescanning the
+/// document once per heading. Offsets here are bytes, as in the scan they came
+/// from; [`words`] converts the client's UTF-16 at its own edge.
+pub(crate) fn plain_text_in(
+    text: &str,
+    markup: &[(usize, usize)],
+    from_b: usize,
+    to_b: usize,
+) -> String {
     let mut out = String::new();
     let first = markup.partition_point(|r| r.1 <= from_b);
     let mut at = from_b;
@@ -80,11 +95,15 @@ pub fn words(text: &str, from: usize, to: usize) -> Result<String, String> {
         out.push_str(&text[at..to_b]);
     }
     let stripped = strip_headings(&out);
-    Ok(collapse_space(&stripped))
+    collapse_space(&stripped)
 }
 
 /// Every range of the text that is markup rather than words, merged and sorted.
-fn markup_of(text: &str, facts: &Facts, comments: &[crate::scan::Range]) -> Vec<(usize, usize)> {
+pub(crate) fn markup_of(
+    text: &str,
+    facts: &Facts,
+    comments: &[crate::scan::Range],
+) -> Vec<(usize, usize)> {
     let len = text.len();
     let mut out: Vec<(usize, usize)> = Vec::new();
     let mut add = |a: usize, b: usize| {

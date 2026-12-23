@@ -181,6 +181,10 @@ pub const SERVICES: &[Service] = &[
     // fourth copy of the format in elisp.
     svc("docfile", Post, "/docfile", Quick, All, crate::docfile::request),
     svc("words", Post, "/words", Work, All, crate::words::words_request),
+    // Linked commentary (#64, #68): the reference order of a base text, the
+    // sort of a commentary into it, the note flow beside it, and the base's
+    // headings mirrored into the sorted units.
+    svc("linked", Post, "/linked", Work, All, crate::linked::linked_request),
     svc("notes", Post, "/notes", Work, All, crate::noteindex::notes_request),
     svc("commands", Get, "/commands", Quick, All, commands),
     svc("templates", Get, "/templates", Quick, All, templates),

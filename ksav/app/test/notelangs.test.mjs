@@ -17,6 +17,9 @@ import {
   tieredNoteAt,
 } from "../.tmp-test/notes.mjs";
 import { inline, install } from "./noterows.mjs";
+import { stubEdits, settledEdits } from "./fakeedits.mjs";
+import { docLangAt } from "../.tmp-test/insertion.mjs";
+import * as runtime from "../.tmp-test/runtime.mjs";
 
 // Every question the note path answers, asked in **both** languages.
 //
@@ -56,6 +59,31 @@ function docIn(lang) {
 const LANGS = ["he", "en"];
 
 export async function run() {
+  // `applyPick` spells a note in the document's language through
+  // `docLangAt`, and the answer is the engine's `insertedit doc-lang` (#444),
+  // read synchronously off the shelf. The node suite has no engine, so this
+  // stub answers it — Hebrew for a document with Hebrew letters, English for
+  // an English one — and each document's answer is let to land before a
+  // synchronous `applyPick` reads it.
+  const langs = stubEdits({
+    insertEdit: (text, op) => (op === "doc-lang" ? { lang: /[\u0590-\u05ff]/.test(text) ? "he" : "en" } : {}),
+  });
+  // The page direction is the engine's `whenSilent` tiebreak too (`dirLang`):
+  // the English fixtures are written left to right. Without an engine answer
+  // for a position the reader falls back to the document's direction, and the
+  // prefetch below covers the positions the scaffold asks about as well.
+  const wasDoc = runtime.currentDoc;
+  const useLang = (lang) => {
+    runtime.setCurrentDoc({ ...(wasDoc ?? {}), config: { ...((wasDoc && wasDoc.config) || {}), dir: lang === "en" ? "ltr" : "rtl" } });
+  };
+  const settledLang = async (doc) => {
+    // The caret lands past the end after the marker is spliced, so the
+    // scaffolding's own `docLangAt` asks at a position a little further on.
+    // Ask for that stretch, newest first so the nearest positions stay in the
+    // shelf, and let the answers land before the synchronous `applyPick`.
+    for (let pos = doc.length + 80; pos >= doc.length; pos--) docLangAt(doc, pos);
+    await settledEdits();
+  };
   // ------------------------------------------------- §6.1 a tiered note is a note
   //
   // `tieredNoteAt` calls `tierCommand(tier, docLang())` on purpose, so in an
@@ -64,6 +92,7 @@ export async function run() {
   // plain splice and skipped the two things only the note path does: the
   // destination's scaffolding, and where the prose is filed.
   for (const lang of LANGS) {
+    useLang(lang);
     const doc = docIn(lang);
     for (let tier = 1; tier <= TIERS.length; tier++) {
       const snippet = `#${tierCommand(tier, lang)}[|]`;
@@ -84,6 +113,7 @@ export async function run() {
   // pick has no vocabulary for a tier, so losing the marker would flatten every
   // sub-note into its parent's series.
   for (const lang of LANGS) {
+    useLang(lang);
     const inside = `#${tierCommand(1, lang)}[`;
     const doc = docIn(lang) + inside;
     // The engine's row for the half-typed note at the end of this document.
@@ -91,6 +121,7 @@ export async function run() {
     const snippet = tieredNoteAt(doc, doc.length, lang);
     const found = noteFor(snippet);
     ok(`${lang}: a note inside a note is tier 2`, !!found, snippet);
+    await settledLang(doc);
     const r = applyPick(doc, doc.length, found.pick, false, { marker: found.marker }, lang);
     ok(
       `${lang}: and the tier command is what lands in the document`,
@@ -128,9 +159,11 @@ export async function run() {
   // in the list. The language question moved to what the *conversion writes*,
   // which is where it always mattered.
   for (const lang of LANGS) {
-    const marker = `#${DEFAULT_NOTE_KIND[lang]}[a note]`;
+    useLang(lang);
+    const head = `#${DEFAULT_NOTE_KIND[lang]}[`;
+    const marker = `${head}a note]`;
     const doc = docIn(lang) + marker + "\n";
-    install(doc, [inline(doc, marker, "a note", { command: DEFAULT_NOTE_KIND[lang] })]);
+    install(doc, [inline(doc, head, "a note", { command: DEFAULT_NOTE_KIND[lang] })]);
     const note = noteAt(doc, doc.indexOf(marker) + 2);
     ok(`${lang}: the note is found`, !!note);
     const targets = destinationTargets(doc, note);
@@ -179,12 +212,20 @@ export async function run() {
   {
     const he = "בראשית#הערתסיום[עיין שם] ברא.\n";
     const en = "In the beginning#endnote[see there] he created the world.\n";
+    useLang("he");
+    await settledLang(he);
     check("he: the fix is spelt in Hebrew", unrendered(he)[0]?.fix, "#הערות_בסוף()");
+    useLang("en");
+    await settledLang(en);
     check("en: the fix is spelt in English", unrendered(en)[0]?.fix, "#endnotes()");
 
     const heBand = "בראשית#מדור_א[עיין שם] ברא.\n";
     const enBand = "In the beginning#band1[see there] he created the world here.\n";
+    useLang("he");
+    await settledLang(heBand);
     check("he: the banded fix is Hebrew", unrendered(heBand)[0]?.fix, "#הערות_מדורגות()");
+    useLang("en");
+    await settledLang(enBand);
     check("en: the banded fix is English", unrendered(enBand)[0]?.fix, "#banded_notes()");
   }
 
@@ -194,6 +235,8 @@ export async function run() {
   {
     const en =
       'In the beginning#endnote(stream: "sources")[see there] he created the world here.\n';
+    useLang("en");
+    await settledLang(en);
     const p = unrendered(en)[0];
     ok("en: a streamed endnote is reported", !!p);
     check("en: and its stream is read", p?.stream, "sources");
@@ -204,6 +247,8 @@ export async function run() {
     ok("en: with no Hebrew anywhere in the call", !/[֐-׿]/u.test(written.split("#endnotes")[1] ?? ""), written);
 
     const he = 'בראשית#הערתסיום(זרם: "מקורות")[עיין שם] ברא.\n';
+    useLang("he");
+    await settledLang(he);
     const heWritten = addDump(he, unrendered(he)[0]).text;
     ok("he: the repair is unchanged", heWritten.includes('#הערות_בסוף(זרם: "מקורות")'), heWritten);
   }
@@ -321,6 +366,7 @@ export async function run() {
   // actually carries, in both languages, as the rule at the top of this file
   // requires.
   for (const lang of LANGS) {
+    useLang(lang);
     const doc = docIn(lang);
     for (const he of ["הערה", "הערתסיום", "הערת_גיליון"]) {
       const want = nameIn(he, lang);
@@ -329,6 +375,7 @@ export async function run() {
       // Through the real door: the button's Hebrew snippet, read as the note it
       // is (`note_for`, the engine's reader) at the caret of a document written
       // in `lang`, then applied.
+      await settledLang(doc);
       const r = applyPick(doc, doc.length, found.pick, false, { marker: found.marker }, lang);
       // The whole document, not a slice: a destination that prints anywhere but
       // the page foot gets its scaffolding written at the top and the bottom of
@@ -353,7 +400,9 @@ export async function run() {
   //
   // The end of the road: what actually lands in the document.
   for (const lang of LANGS) {
+    useLang(lang);
     const doc = docIn(lang);
+    await settledLang(doc);
     for (const d of DESTINATIONS) {
       const pick = { dest: d.id, region: d.id === "region" ? "shaar" : null };
       const { text } = applyPick(doc, doc.length, pick, false, {}, lang);
@@ -374,4 +423,6 @@ export async function run() {
       );
     }
   }
+  langs.restore();
+  if (wasDoc) runtime.setCurrentDoc(wasDoc);
 }

@@ -2860,11 +2860,17 @@ pub fn narrowing_request(input: &str) -> Reply {
                     "span": { "from": 0, "to": 0, "anchor": 0, "title": "", "kind": "note", "gone": true }
                 }));
             };
-            let words = crate::words::words(text, n.body_from, n.body_to)
-                .unwrap_or_default()
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ");
+            // `words` speaks UTF-16 at its edge, as the service does; the
+            // note's own offsets are bytes.
+            let words = crate::words::words(
+                text,
+                byte_to_utf16(text, n.body_from),
+                byte_to_utf16(text, n.body_to),
+            )
+            .unwrap_or_default()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ");
             let count = words.chars().count();
             let title = if count > 32 {
                 let cut: String = words.chars().take(31).collect();
@@ -3942,6 +3948,24 @@ mod tests {
         let req = json!({"text": text, "op": "note", "id": "n1"});
         let answer = value(narrowing_request(&req.to_string()));
         assert_eq!(answer["span"]["gone"], true);
+    }
+
+    #[test]
+    fn a_pinned_note_title_reads_the_words_of_its_own_body() {
+        let text = "פתיחה #הערה(מזהה: \"n1\")[תוכן ראשון ושני] סוף";
+        let answer = value(narrowing_request(
+            &json!({"text": text, "op": "note", "id": "n1"}).to_string(),
+        ));
+        assert_eq!(answer["span"]["gone"], Value::Null);
+        assert_eq!(answer["span"]["title"], "תוכן ראשון ושני");
+        assert_eq!(
+            answer["span"]["from"],
+            byte_to_utf16(text, text.find("תוכן").unwrap())
+        );
+        assert_eq!(
+            answer["span"]["to"],
+            byte_to_utf16(text, text.find(']').unwrap())
+        );
     }
 
     #[test]

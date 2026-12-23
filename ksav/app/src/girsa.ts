@@ -6,7 +6,7 @@
 // (`attachRefToNote`), the drop-into-Girsa door, and the courtesy call
 // `tellGirsaWhereItIs`.
 // Defers: what a citation *is* to `citation.ts`, and writes through the one
-// insertion path in `insert.ts` (`insertSnippet`), imported directly;
+// insertion path in `insertion.ts` (`insertSnippet`), imported directly;
 // a refusal is an answer — the prose is left exactly as written.
 // Refuses: deciding which places a phrase could be — that is Girsa's answer,
 // printed citation and all. This module chooses which one is highlighted and

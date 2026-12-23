@@ -703,7 +703,7 @@ body.dragging-pane * { cursor: grabbing !important; }
 }
 .diag-dismiss:hover { color: var(--danger); }
 /* The line the compiler is complaining about. A tint rather than a squiggle:
-   `brackets.ts` already owns the squiggle, and two underlines on one line reads
+   `bracket-lint.ts` already owns the squiggle, and two underlines on one line reads
    as two mistakes. */
 .cm-error-line { background: color-mix(in srgb, var(--danger) 12%, transparent); }
 .engine-badge { font-size: 11px; color: var(--muted); font-family: var(--mono); }

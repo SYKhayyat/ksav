@@ -29,8 +29,8 @@
 // So an action carries `enabled(ctx)` beside `run`, answered from a context that
 // resolves the caret's list, table geometry and heading **once** and hands the
 // same answer to all of them. The two are not allowed to drift: every predicate
-// lives next to the operation it guards, in `lists.ts`, `table.ts` and
-// `headings.ts`, and each operation asks its own before doing anything — so
+// lives next to the operation it guards, in this file's list, table and heading
+// entries and in `headings.ts`, and each operation asks its own before doing anything — so
 // "the control is enabled" and "the operation acts" are one sentence. What keeps
 // them honest is `test/structure.test.mjs`, which sweeps every action over every
 // caret position of a corpus and fails if `enabled` and `run` ever disagree.
@@ -200,9 +200,7 @@ function makeContext(doc: string, pos: number): StructureContext {
   const item = once<Here>(() => listAnswer()?.item ?? null);
   // The table around the caret and the cell the caret is in are one question to
   // the engine (`tableedit at`, #444), which answers both or neither.
-  const tableAnswer = once(() =>
-    remembered<TableEditAnswer>(`tableedit:at:${pos}`, doc, () => tableEdit(doc, "at", { pos })),
-  );
+  const tableAnswer = once(() => tableAtAnswer(doc, pos));
   const table = once(() => tableAnswer()?.table ?? null);
   const cursor = once<Cell>(() => ({
     row: tableAnswer()?.row ?? 0,
@@ -527,9 +525,14 @@ function onTable(
   };
 }
 
+/** The `tableedit at` answer, on the shelf under one key. */
+function tableAtAnswer(doc: string, pos: number): TableEditAnswer | null {
+  return remembered<TableEditAnswer>(`tableedit:at:${pos}`, doc, () => tableEdit(doc, "at", { pos }));
+}
+
 /** The `tableedit at` answer a context was built from — for the cell index. */
 function contextAnswer(doc: string, pos: number): TableEditAnswer | null {
-  return remembered<TableEditAnswer>(`tableedit:at:${pos}`, doc, () => tableEdit(doc, "at", { pos }));
+  return tableAtAnswer(doc, pos);
 }
 
 /**

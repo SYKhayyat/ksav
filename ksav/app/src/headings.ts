@@ -142,23 +142,7 @@ export function contentsDepth(doc: string): number | null {
   return typeof answer?.depth === "number" ? answer.depth : null;
 }
 
-/**
- * The level a heading inserted at `pos` should take: one below the section the
- * caret is in, clamped to what the engine has, and 1 with no heading above it.
- */
-export function levelUnder(doc: string, pos: number): number {
-  const answer = remembered<HeadingEditAnswer>(`headingedit:level-under:${pos}`, doc, () =>
-    headingEdit(doc, pos, "level-under"),
-  );
-  return typeof answer?.level === "number" ? answer.level : 1;
-}
-
 // ---------------------------------------------------------------- the edits
-
-/** Rewrite a heading at a new level, leaving its title alone. */
-export function setLevel(doc: string, h: HeadingRow, level: number): Promise<Edit | null> {
-  return act(doc, h.from, "set-level", { level });
-}
 
 /** One level shallower — Shift+Tab on a heading, in every outliner. */
 export function promote(doc: string, h: HeadingRow): Promise<Edit | null> {
@@ -178,11 +162,6 @@ export function moveSection(doc: string, h: HeadingRow, by: -1 | 1, pos = h.from
   return act(doc, pos, "move", { by });
 }
 
-/** Delete the heading and everything under it. */
-export function deleteSection(doc: string, h: HeadingRow): Promise<Edit | null> {
-  return act(doc, h.from, "delete");
-}
-
 /**
  * Turn a heading back into an ordinary line, keeping its words.
  *
@@ -191,19 +170,6 @@ export function deleteSection(doc: string, h: HeadingRow): Promise<Edit | null> 
  */
 export function unwrapHeading(doc: string, h: HeadingRow): Promise<Edit | null> {
   return act(doc, h.from, "unwrap");
-}
-
-/**
- * Turn the line the caret is on into a heading — or change the level of the
- * heading it is already on.
- */
-export function makeHeading(doc: string, pos: number, level: number): Promise<Edit | null> {
-  return act(doc, pos, "make", { level });
-}
-
-/** Keep this heading out of the contents, or put it back. */
-export function toggleInContents(doc: string, h: HeadingRow, pos = h.from): Promise<Edit | null> {
-  return act(doc, pos, "toggle-in-contents");
 }
 
 /**

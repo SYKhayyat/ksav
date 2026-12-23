@@ -106,9 +106,9 @@ for (const row of FACTS.command_support ?? []) {
 export const supportOf = (he, engine) => SUPPORT.get(he)?.[engine] ?? "native";
 
 /**
- * The values the app's own insertion path puts in a caret that is not prose
- * (`app/tools/emit-insertion-fixtures.mjs`'s `SAMPLE`, the same table the
- * insertion grid compiles):
+ * The values the engine's insertion path puts in a caret that is not prose
+ * (the same `SAMPLE` table the checked-in insertion fixtures were emitted from
+ * before that generator retired with #444):
  *
  *   - math is math, not a Hebrew word;
  *   - a picture path a one-document walk does not have is the empty placeholder

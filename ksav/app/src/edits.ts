@@ -119,6 +119,9 @@ export async function structure(
   return b.structure(text, pos, op);
 }
 
+/** The shelf key for the one fixed-shape `brackets` ask. */
+const BRACKET_ANALYSIS = "brackets:analyze";
+
 /**
  * The engine's bracket analysis of `text`, for a reader that cannot await.
  *
@@ -128,7 +131,7 @@ export async function structure(
  * linter await the ask itself rather than reading this.
  */
 export function bracketAnalysis(text: string): BracketsAnswer | null {
-  return remembered<BracketsAnswer>("brackets:analyze", text, () => brackets(text, "analyze"));
+  return remembered<BracketsAnswer>(BRACKET_ANALYSIS, text, () => brackets(text, "analyze"));
 }
 
 /**
@@ -141,7 +144,7 @@ export function bracketAnalysis(text: string): BracketsAnswer | null {
 export async function bracketAnalysisNow(text: string): Promise<BracketsAnswer> {
   const b = backend();
   const answer = await brackets(text, "analyze");
-  if (b) remember(b, "brackets:analyze", text, answer);
+  if (b) remember(b, BRACKET_ANALYSIS, text, answer);
   return answer;
 }
 

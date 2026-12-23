@@ -326,7 +326,7 @@ function makeState(body: string, writer: boolean, at?: number): EditorState {
  * `#גוף[… #הערה[…] …]` — and `toNextLine` lands at the start of the following
  * line rather than just past the closer.
  *
- * The *where* is `brackets.ts`'s, asked of the delimiter stack: one paragraph of
+ * The *where* is the engine's `brackets` service, asked of the delimiter stack: one paragraph of
  * logic rather than a second walker with its own idea of nesting (#121). What is
  * here is only the caret arithmetic, which needs a document to ask.
  *

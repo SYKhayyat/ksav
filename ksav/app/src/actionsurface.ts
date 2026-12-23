@@ -138,8 +138,8 @@ export const BUILT_IN: { id: string; run: (v: EditorView) => boolean }[] = [
   // The verb the product had no word for: take what is written and make it a
   // list, reading the numbers the writer typed by hand and throwing them away.
   { id: "makeList", run: () => makeListHere() },
-  // Selecting a whole construct, and taking one off. See `entity.ts` for why
-  // all three are generic over `Node` rather than a list of command names.
+  // Selecting a whole construct, and taking one off. All three are generic over
+  // `Node` rather than a list of command names.
   //
   // `entitySelect` widens on every press, which is why it is the one bound
   // nearest to hand: *see the extent before you act on it* is the whole answer

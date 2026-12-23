@@ -37,7 +37,7 @@ import { docTextOf, scan, scanDoc } from "./spans";
 
 /** The dials, as the issue names them. */
 export interface IndentOptions {
-  /** Spaces of indent per level of nesting. Default 2, per `table.ts:258`. */
+  /** Spaces of indent per level of nesting. Default 2, the engine's own table indent. */
   amount: number;
   /**
    * Minimum words in a body before it is re-presented at all.

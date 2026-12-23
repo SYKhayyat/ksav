@@ -140,7 +140,7 @@ function prefetchTag(view: EditorView): void {
  # Typing over a whole-tag selection puts the brackets back.
 
  Decided, and unchanged: selecting `#הערה[…]` whole and typing over it would
- otherwise leave plain text where a note was. That is `brackets.ts:3`'s *"the
+ otherwise leave plain text where a note was. That is the bracket rule's *"the
  worst moment in Ksav"* happening **as a feature** — the one place this application
  is allowed to delete a bracket silently should be the one place it never does.
 

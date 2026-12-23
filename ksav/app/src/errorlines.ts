@@ -1,6 +1,6 @@
 // The lines the compiler is complaining about, marked in the editor.
 //
-// `brackets.ts` already marks an unclosed opener, and it exists *because* Typst
+// `bracket-lint.ts` already marks an unclosed opener, and it exists *because* Typst
 // reports an unclosed `[` at end of file and there was no other way to point at
 // the real place. Every other class of error had no location at all: the writer
 // got a sentence in the status bar and a blank preview, and had to find the line

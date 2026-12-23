@@ -30,9 +30,8 @@ import { dirOf } from "../tools/paths.mjs";
 const SRC = path.join(dirOf(import.meta.url), "..", "src");
 // The panels' markup is drawn by the layout composition (wave 5 of #188), so
 // the lede may be stated in either file.
-// The fold-by-depth commands moved to `editorcommands.ts` (wave 6 of #188) and
-// to `editoracts.ts` with the engine's `commandedit` (#444), so the composing
-// surfaces are read across all five.
+// The fold-by-depth commands moved to `editoracts.ts` with the engine's
+// `commandedit` (#444), so the composing surfaces are read across all five.
 const MAIN =
   readFileSync(path.join(SRC, "main.ts"), "utf8") +
   readFileSync(path.join(SRC, "actionsurface.ts"), "utf8") +

@@ -45,7 +45,7 @@ export interface NumberMark {
  * Every number in the document that disagrees with its position.
  *
  * Separated from the `linter()` below so the answer can be asserted without an
- * editor — the split `insert.ts` makes, for the same class of bug: a model that
+ * editor — the split `insertion.ts` makes, for the same class of bug: a model that
  * is right and a mark on the wrong span is a defect no test of the model
  * catches, and here the span is a numeral three characters wide.
  */

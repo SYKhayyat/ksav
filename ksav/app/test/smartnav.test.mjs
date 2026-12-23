@@ -419,7 +419,9 @@ export async function run() {
 
     // --------------------------------------- Girsa not running is not silence
     {
-      const down = new Error("post-not-running: girsa is not running");
+      // The code before the colon is what the app reads; the prose after it
+      // is not API and is never matched.
+      const down = new Error("post-not-running: girsa unavailable");
       runtime.setBackend(withQuote(down).backend);
       runtime.setView(fakeView("", 0));
       await openAndType(dom, "berachos 2a");

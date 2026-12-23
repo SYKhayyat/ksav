@@ -568,7 +568,7 @@ fn skeleton(text: &str) -> String {
     let mut out = String::new();
     let mut chars = lower.chars().peekable();
     while let Some(c) = chars.next() {
-        if is_hebrew_mark(c) {
+        if girsa_hebrew::is_mark(c) {
             continue;
         }
         let hebrew = match c {
@@ -637,10 +637,6 @@ fn skeleton(text: &str) -> String {
         }
     }
     out
-}
-
-fn is_hebrew_mark(c: char) -> bool {
-    matches!(c as u32, 0x0591..=0x05C7)
 }
 
 fn parse_daf_word(word: &str) -> Option<Daf> {

@@ -640,7 +640,15 @@ const RULES = [
     // attached — `engine/tests/includes.rs` proves the marker escapes every
     // character in `escape::MARKUP` — so if the marker ever stops escaping, the
     // Rust suite goes red and this exemption goes with it.
-    allow: ["ksav/engine/src/include.rs"],
+    allow: [
+      "ksav/engine/src/include.rs",
+      // `query_markup` wraps the output of `girsa_ksav::quote_block` and
+      // `to_ksav` in one `#תיבה[…]`; those renderers escape the document's own
+      // text (`girsa-ksav`'s `escape`, which escapes every markup character),
+      // and `smart_navigation.rs`'s combined-sheet test compiles a quote that
+      // carries `]`, `[`, `#` and `\` to prove the box closes around it.
+      "ksav/engine/src/post.rs",
+    ],
   },
   {
     // #53, and the class: **the engine's SVG reaches the DOM through the

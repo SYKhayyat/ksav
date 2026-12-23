@@ -197,6 +197,22 @@ fn a_combined_source_sheet_is_one_block_and_it_compiles() {
         "the combined source sheet is not valid Ksav: {:?}",
         compiled.diagnostics
     );
+
+    // The quote is arbitrary text from a sefer and routinely holds the markup
+    // characters. Inside the `#תיבה[…]` wrapper they must arrive escaped or the
+    // box closes early and the sheet does not compile.
+    let hostile = packet(
+        "girsa:bavli/berakhot/2a",
+        "ברכות ב.",
+        "תנא קמא אמר ] [ # \\ עוד",
+    );
+    let wrapped = query_markup(&[hostile], true, Amount::Both);
+    let compiled = ksav_engine::compile(&wrapped, &ksav_engine::DocConfig::default());
+    assert!(
+        compiled.ok(),
+        "a quote with markup characters breaks the source sheet: {:?}\n{wrapped}",
+        compiled.diagnostics
+    );
 }
 
 // ------------------------------------------------------------------- the service

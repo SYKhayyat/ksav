@@ -206,6 +206,52 @@ try {
     }
     await page.keyboard.press("Escape");
   }
+
+  // ---- UAT 6: typewriter on and off are two different looks, live ----
+  //
+  // The report: "it looks like typewriter mode is on even when it is
+  // unchecked." The flag, the `data-typewriter` attribute and the padding the
+  // pane holds are one fact. Checked through the drawer's own checkbox, in the
+  // open window: on puts the padding there, unchecking takes it away, and a
+  // second round comes back to the same look (so nothing outlives the flag).
+  {
+    await page.keyboard.press("Escape");
+    await page.locator('[data-chip="settings"]').first().click({ timeout: 5000 });
+    const box = page.locator('[data-setting="typewriter"]');
+    await box.waitFor({ state: "attached", timeout: 10_000 });
+    const look = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll(".source-pane .cm-content")].map((e) => ({
+          on: e.getAttribute("data-typewriter") === "true",
+          pad: Math.round(parseFloat(getComputedStyle(e).paddingTop) || 0),
+        })),
+      );
+    if (await box.isChecked()) await box.click();
+    await page.waitForTimeout(400);
+    const off0 = await look();
+    await box.click();
+    await page.waitForTimeout(400);
+    const on = await look();
+    await box.click();
+    await page.waitForTimeout(400);
+    const off = await look();
+    record(
+      "UAT 6 · checking typewriter puts the padding on every source pane",
+      on.length > 0 && on.every((p) => p.on && p.pad > 100),
+      JSON.stringify(on),
+    );
+    record(
+      "UAT 6 · unchecking it takes the attribute and the padding away",
+      off.length > 0 && off.every((p) => !p.on && p.pad < 40),
+      JSON.stringify(off),
+    );
+    record(
+      "UAT 6 · off has one look before and after, so nothing outlives the flag",
+      off0.length === off.length && off0.every((p, i) => !p.on && p.pad === off[i].pad),
+      `${JSON.stringify(off0)} vs ${JSON.stringify(off)}`,
+    );
+    await page.keyboard.press("Escape");
+  }
 } catch (e) {
   record("the window", false, String(e?.message ?? e).split("\n")[0]);
 } finally {

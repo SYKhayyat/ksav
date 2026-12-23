@@ -277,6 +277,41 @@ try {
       ["הערה פנימית"],
       ["הערה פנימית"],
     ],
+    [
+      "blank-line",
+      "פתיחה #הערה[שורה ראשונה\n\nשורה שנייה] סוף.",
+      "פתיחה",
+      ["שורה ראשונה", "שורה שנייה"],
+      ["שורה ראשונה", "שורה שנייה"],
+    ],
+    [
+      "in-table",
+      "פתיחה\n#טבלה(\n  עמודות: 2,\n  תא[א #הערה[גוף בטבלה] ב],\n  תא[ג],\n)\nסוף.",
+      "פתיחה",
+      ["גוף בטבלה"],
+      ["גוף בטבלה"],
+    ],
+    [
+      "in-heading",
+      "#כותרת1[פרק #הערה[הערה בכותרת]]\nסוף.",
+      "פרק",
+      ["הערה בכותרת"],
+      ["הערה בכותרת"],
+    ],
+    [
+      "channels",
+      'א #הערתסיום[סיום] ב #הערת_גיליון[צד] ג #הערת_ימין[ימין] ד #הערה(ערוץ: "סוף")[ערוץ] ה #הערה_זרם("זרם")[זרם] ו #fnote[אנגלית] ז #endnote[אנגלית סיום] ח #sidenote[אנגלית צד] ט #הערת_שמאל[שמאל] י #הערת_מקור[מקור] כ #הערת_תוכן[תוכן] ל #מראה_מקום[מראה] מ #הערה_ב[דרגה] נ #tier2[אנגלית דרגה]',
+      "אנגלית",
+      ["סיום", "צד", "ימין", "ערוץ", "זרם", "אנגלית", "אנגלית סיום", "אנגלית צד", "שמאל", "מקור", "תוכן", "מראה", "דרגה"],
+      ["סיום", "צד", "ימין", "ערוץ", "זרם", "אנגלית", "אנגלית סיום", "אנגלית צד", "שמאל", "מקור", "תוכן", "מראה", "דרגה"],
+    ],
+    [
+      "long-line",
+      `פתיחה #הערה[${Array.from({ length: 40 }, (_, i) => `מילה${i}`).join(" ")}] סוף.`,
+      "פתיחה",
+      ["מילה0", "מילה39"],
+      ["מילה0", "מילה39"],
+    ],
   ]) {
     const win = await openDerived(app, `${name}.ksav`, doc, sentinel);
     const { page, errors, close } = win;
@@ -288,6 +323,44 @@ try {
       record(`${name}: notes box shows the note whole`, texts.every((t) => notesText.includes(t)) && !notesText.includes("#הערה["), notesText.slice(0, 140));
       record(`${name}: body box has no note text`, !!body && bodyProse.every((t) => !body.text.includes(t)) && !body.inner.includes("#הערה"), body?.text.slice(0, 160));
       record(`${name}: nothing threw`, errors.length === 0, errors.slice(0, 3).join(" | "));
+    } finally {
+      await close();
+    }
+  }
+
+  // ---- a bracket on the next line is not a note, in either box
+  {
+    const doc = "פתיחה\n#הערה\n[לא הערה] סוף.";
+    const win = await openDerived(app, "nextline.ksav", doc, "פתיחה");
+    const { page, errors, close } = win;
+    try {
+      const panes = await page.evaluate(PANES);
+      const body = panes.find((p) => !p.notes);
+      record("next-line bracket: the body box treats it as plain text, not a chip", !!body && body.fn === 0 && body.text.includes("#הערה") && body.text.includes("[לא הערה]"), body?.text.slice(0, 120));
+      record("next-line bracket: nothing threw", errors.length === 0, errors.slice(0, 3).join(" | "));
+    } finally {
+      await close();
+    }
+  }
+
+  // ---- a saved window with a notes box: the box is drawn before the engine's
+  // note index lands and has to draw again when it does
+  {
+    const doc = "פתיחה #הערה[שורה ראשונה\n#הדגשה[שנייה מודגשת]] סוף.";
+    const win = await openDerived(app, "reopen.ksav", doc, "שורה ראשונה");
+    const { page, errors, close } = win;
+    try {
+      await page.reload({ waitUntil: "networkidle" });
+      await page.waitForFunction(() => document.querySelector("[data-pane] .cm-content")?.cmView, null, { timeout: 30_000 });
+      await page.waitForTimeout(1500);
+      const panes = await page.evaluate(PANES);
+      const notes = panes.find((p) => p.notes);
+      record(
+        "reopened: the notes box is drawn, not raw, once the answer lands",
+        !!notes && notes.inner.includes("שורה ראשונה") && notes.inner.includes("שנייה מודגשת") && !notes.text.includes("#הדגשה") && notes.bold > 0,
+        notes?.text.slice(0, 160),
+      );
+      record("reopened: nothing threw", errors.length === 0, errors.slice(0, 3).join(" | "));
     } finally {
       await close();
     }

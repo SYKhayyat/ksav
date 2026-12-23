@@ -7,11 +7,17 @@
 // at the bottom of the body box, an unclosed note left raw, a note inside a note
 // chipped in the notes box instead of drawn, and a note's own headings and lists
 // kept in the notes box.
+//
+// The notes are the engine's index now (#238, #443), so every test installs the
+// rows it is asking about (`noterows.mjs`): without them `notesIn` answers the
+// pending empty list and there is no notes box to draw.
 
 import { check, ok, notOk } from "./harness.mjs";
 import { EditorState } from "@codemirror/state";
 import { FootnoteWidget, proseMode } from "../.tmp-test/ksav-lang.mjs";
 import { narrowedTo, narrowing, setNarrow } from "../.tmp-test/narrowing.mjs";
+import { noteIndexLanded } from "../.tmp-test/notes.mjs";
+import { deferred, inline, install } from "./noterows.mjs";
 
 const ALL = { part: "notes", depth: 1 };
 
@@ -48,11 +54,18 @@ function markupHidden(rows, doc, from, to) {
   return -1;
 }
 
+/** The drawing after the engine's note index for `doc` lands. */
+function landed(state, doc, rows) {
+  install(doc, rows);
+  return state.update({ effects: noteIndexLanded.of(null) }).state;
+}
+
 export async function run() {
   // ---- a deferred body is a marker in the body box, and prose in the notes box
   {
     const doc = 'ראש #הערה_בשם("1") סוף.\n\n#גוף_הערה("1")[שורה ראשונה\nשורה שנייה]';
     const defFrom = doc.indexOf("#גוף_הערה");
+    install(doc, [deferred(doc, "#הערה_בשם", { name: "1", def: '#גוף_הערה("1")[שורה ראשונה\nשורה שנייה]', body: "שורה ראשונה\nשורה שנייה" })]);
     const body = rowsOf(stateOf(doc));
     const chip = body.find((r) => r.widget instanceof FootnoteWidget && r.from === defFrom && r.to === doc.length);
     ok("body box: a deferred body is one chip over the whole call", !!chip);
@@ -73,6 +86,7 @@ export async function run() {
   {
     const doc = "פתיחה #הערה[לא נסגר מילים";
     const from = doc.indexOf("#הערה[");
+    install(doc, [inline(doc, "#הערה", "לא נסגר מילים", { unclosed: true })]);
     const body = rowsOf(stateOf(doc));
     const chip = body.find((r) => r.widget instanceof FootnoteWidget && r.from === from && r.to === doc.length);
     ok("body box: an unclosed note is a chip over its text to the end", !!chip);
@@ -94,6 +108,10 @@ export async function run() {
     const doc = "פתיחה #הערה[חיצונית #הערה[פנימית] עוד] סוף.";
     const innerFrom = doc.indexOf("#הערה[פנימית]");
     const innerText = doc.indexOf("פנימית");
+    install(doc, [
+      inline(doc, "#הערה[חיצונית", "חיצונית #הערה[פנימית] עוד"),
+      inline(doc, "#הערה[פנימית", "פנימית", { depth: 1 }),
+    ]);
     const body = rowsOf(stateOf(doc));
     ok("body box: the outer note is a chip", body.some((r) => r.widget instanceof FootnoteWidget && r.from === doc.indexOf("#הערה[")));
 
@@ -109,6 +127,7 @@ export async function run() {
     const doc = "פתיחה\n#רשימה(\n  פריט[א #הערה[הערה פנימית] ב],\n)\nסוף";
     const from = doc.indexOf("#הערה[");
     const to = doc.indexOf("] ב]") + 1;
+    install(doc, [inline(doc, "#הערה", "הערה פנימית")]);
     const rows = rowsOf(stateOf(doc));
     ok("body box: a note in a list item is a chip", rows.some((r) => r.widget instanceof FootnoteWidget && r.from === from && r.to === to));
     const hole = Array.from({ length: to - from }, (_, i) => from + i).find((i) => !replaced(rows, i));
@@ -119,6 +138,7 @@ export async function run() {
   {
     const doc =
       "#הערה[שורה ראשונה\n#הדגשה[שנייה מודגשת]\n#רשימה(\n  פריט[אלף],\n  פריט[בית],\n)\n#כותרת_בהערה[כותרת פנימית]\nשורה אחרונה]";
+    install(doc, [inline(doc, "#הערה", doc.slice(doc.indexOf("[") + 1, doc.lastIndexOf("]")))]);
     const st = stateOf(doc, ALL);
     const piece = narrowedTo(st).pieces[0];
     const rows = rowsOf(st);
@@ -129,5 +149,40 @@ export async function run() {
     ok("notes box: a heading written in the note keeps its heading mark", !!heading && heading.cls.includes("pm-h3"));
     const bad = markupHidden(rows, doc, piece.from, piece.to);
     check("notes box: no markup command is left visible in the note", bad, -1);
+  }
+
+  // ---- a note's prose never leaks through a table grid
+  {
+    const doc = "פתיחה\n#טבלה(\n  עמודות: 2,\n  תא[א #הערה[גוף בטבלה] ב],\n  תא[ג],\n)\nסוף";
+    install(doc, [inline(doc, "#הערה", "גוף בטבלה")]);
+    const body = rowsOf(stateOf(doc));
+    const table = body.find((r) => r.widget?.html);
+    ok("body box: the table is a grid", !!table);
+    notOk("body box: the grid does not carry the note's prose", (table?.widget?.html ?? "").includes("גוף בטבלה"));
+    ok("…and the grid has a note marker instead", (table?.widget?.html ?? "").includes("pm-fn"));
+  }
+
+  // ---- the index landing after the box was drawn redraws the notes box
+  {
+    const doc = "#הערה[שורה ראשונה\n#הדגשה[שנייה]] סוף";
+    const st = stateOf(doc, ALL);
+    check("pending: the notes box has no list before the answer lands", narrowedTo(st).pieces, []);
+    const after = landed(st, doc, [inline(doc, "#הערה", "שורה ראשונה\n#הדגשה[שנייה]")]);
+    const piece = narrowedTo(after).pieces[0];
+    ok("landed: the notes box lists the note", !!piece && doc.slice(piece.from, piece.to).includes("שנייה"));
+    const rows = rowsOf(after);
+    check("landed: the note is not left as raw markup", markupHidden(rows, doc, piece.from, piece.to), -1);
+    ok("landed: the note's bold is drawn", rows.some((r) => r.cls === "pm-bold"));
+    ok("landed: nothing in the body replaced the note's words", !rows.some((r) => r.widget instanceof FootnoteWidget && r.from >= piece.from && r.to <= piece.to));
+  }
+
+  // ---- a failed / pending engine answer never puts a note's prose in the body box
+  {
+    const doc = "פתיחה #הערה[גוף ההערה] סוף";
+    const body = rowsOf(stateOf(doc));
+    ok("pending: the body box still chips a note from the scan", body.some((r) => r.widget instanceof FootnoteWidget));
+    notOk("pending: the note's words are hidden in the body box", doc.slice(doc.indexOf("[") + 1, doc.indexOf("]")).split(" ").some((w) => w && !replaced(body, doc.indexOf(w))));
+    const notes = stateOf(doc, ALL);
+    check("pending: the notes box shows no note list rather than a raw one", narrowedTo(notes).pieces, []);
   }
 }

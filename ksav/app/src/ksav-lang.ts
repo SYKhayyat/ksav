@@ -24,7 +24,7 @@ import {
 } from "./note-commands";
 import { wordsCached, wordsOf } from "./words";
 import { markerFields } from "./deferred";
-import { unclosedBody } from "./notes";
+import { indexGeneration, unclosedBody } from "./notes";
 import {
   scan,
   splitArgs,
@@ -588,12 +588,42 @@ function escapeHtml(s: string): string {
  * arguments, which the old `(?:\([^()]*\))?` could only manage while the
  * argument list held no nested parentheses of its own.
  */
+/** Is this call a note, a deferred marker or a deferred body? */
+function isNoteCall(n: Node): boolean {
+  return FOOTNOTE_NAMES.has(n.name) || DEFER_REF_NAMES.has(n.name) || DEFER_BODY_NAMES.has(n.name);
+}
+
+/**
+ * One past the last character of a note call, closed or still being typed.
+ *
+ * A table cell is rendered to HTML as a string, so every word inside it is
+ * text on the page: a note written in a cell used to come out as its own
+ * prose, without a marker (the body box's "still part of the note at the
+ * bottom" in a grid). The note is represented by its marker here, as a chip
+ * is in the prose around the table, and its prose goes nowhere near the cell.
+ */
+function noteCallEnd(s: Scan, n: Node, limit: number): number {
+  const last = n.bodies[n.bodies.length - 1];
+  if (last) return Math.min(limit, last.to + 1);
+  if (isNoteCall(n) && !n.args && n.bodies.length === 0) {
+    const u = unclosedBody(s, n);
+    if (u) return Math.min(limit, u.to);
+  }
+  return Math.min(limit, n.to);
+}
+
 function renderInline(s: Scan, from: number, to: number): string {
   const text = s.text;
   let out = "";
   let i = from;
   while (i < to) {
     const n = s.byStart.get(i);
+    if (n && isNoteCall(n)) {
+      out += '<sup class="pm-fn">*</sup>';
+      const end = noteCallEnd(s, n, to);
+      i = end > i ? end : i + 1;
+      continue;
+    }
     if (!n || n.to > to || n.bodies.length === 0) {
       out += escapeHtml(text[i]);
       i++;
@@ -716,6 +746,14 @@ interface Basis {
   shown: readonly Extent[];
   /** Where each numbered note begins, by series, in document order. */
   counted: Record<string, number[]>;
+  /**
+   * Which engine note index the drawing was made from (#443).
+   *
+   * The index arrives a round trip after the text does, and it is not an edit:
+   * a notes box drawn from the pending empty list has drawn every note as raw
+   * markup (or nothing at all), and nothing else in the transaction says so.
+   */
+  index: number;
 }
 
 /**
@@ -927,7 +965,11 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
     if (n.role !== "table" || !n.args) continue;
     const cmdStart = n.from;
     if (insideFootnote(cmdStart) || insideList(cmdStart)) continue;
+    // A notes box that shows a note written inside a table draws the note's
+    // prose, not a grid: a block widget over the table would cover the one
+    // body the box exists to let the writer read and type into.
     const closeParen = n.args.to;
+    if (opened(n.from, n.to)) continue;
     const startLine = state.doc.lineAt(cmdStart);
     const endLine = state.doc.lineAt(closeParen);
     // Block-eligible only if the markup owns whole lines (nothing else on them).
@@ -1291,7 +1333,7 @@ function proseDecorations(state: EditorState): ProseValue {
     inSight(drawn.ranges, narrowed).map((r) => r.deco.range(r.from, r.to)),
     true,
   );
-  return { deco, touch, at: sel, stale: false, basis: { scan: doc, shown: shownIn(narrowed), counted: drawn.counted } };
+  return { deco, touch, at: sel, stale: false, basis: { scan: doc, shown: shownIn(narrowed), counted: drawn.counted, index: indexGeneration() } };
 }
 
 /**
@@ -1383,7 +1425,7 @@ function redrawn(prev: ProseValue, state: EditorState): ProseValue | null {
     add: inSight(drawn.ranges, narrowed).map((r) => r.deco.range(r.from, r.to)),
     sort: true,
   });
-  return { deco, touch, at: state.selection, stale: false, basis: { scan: doc, shown, counted } };
+  return { deco, touch, at: state.selection, stale: false, basis: { scan: doc, shown, counted, index: indexGeneration() } };
 }
 
 // ---- folding (org-mode style: headings + lists + any multi-line command) ----
@@ -1800,6 +1842,12 @@ function noteBeingTyped(state: EditorState, touch: { from: number; to: number }[
 export const proseMode = StateField.define<ProseValue>({
   create: (state) => proseDecorations(state),
   update(prev, tr) {
+    // The engine's note index landing replaces the pending empty rows for the
+    // same text (#443): a notes box drawn before it landed was drawn from no
+    // notes at all, so its notes were chips over the whole call or raw markup
+    // with every decoration filtered out. The text did not change; the drawing
+    // still has to be made again.
+    if (prev.basis.index !== indexGeneration()) return proseDecorations(tr.state);
     if (tr.docChanged) return redrawn(prev, tr.state) ?? proseDecorations(tr.state);
     // A box narrowed to other notes shows other bodies open.
     if (tr.effects.some((e) => e.is(drawProseReveal) || e.is(setNarrow))) return proseDecorations(tr.state);

@@ -830,6 +830,21 @@ pub fn listedit_request(input: &str) -> Reply {
                 "setKind" => list.as_ref().is_some_and(|l| {
                     l.kind != v.get("kind").and_then(Value::as_str).unwrap_or(l.kind)
                 }),
+                // Nothing to make a list out of, or the caret is already in one.
+                // The block is the selection's, or — with no selection — the
+                // paragraph the caret is in, run out to the blank lines.
+                "makeList" => {
+                    let to = opt_pos(&v, "to", text, "listedit")
+                        .ok()
+                        .flatten()
+                        .unwrap_or(pos);
+                    if list_at(text, &ns, pos).is_some() || list_at(text, &ns, to).is_some() {
+                        false
+                    } else {
+                        let (from, to) = block_around(text, pos, to);
+                        !items_for(&text[from..to]).is_empty()
+                    }
+                }
                 _ => false,
             };
             Reply::ok(json!({ "enabled": ok }))
@@ -3886,5 +3901,23 @@ mod tests {
             &json!({"text": "שלום", "op": "can", "action": "deleteTable", "pos": 1}).to_string(),
         ));
         assert_eq!(outside["enabled"], false);
+    }
+
+    #[test]
+    fn listedit_says_whether_a_list_can_be_made_of_the_block() {
+        let text = "1. ראשון\n2. שני\n";
+        let to = u16p(text, text.len());
+        let answer = value(listedit_request(
+            &json!({"text": text, "op": "can", "action": "makeList", "pos": 0, "to": to})
+                .to_string(),
+        ));
+        assert_eq!(answer["enabled"], true);
+        // Inside a list there is nothing to make: it already is one.
+        let inside = "#רשימה(פריט[א],)";
+        let pos = u16p(inside, inside.find('א').unwrap());
+        let answer = value(listedit_request(
+            &json!({"text": inside, "op": "can", "action": "makeList", "pos": pos}).to_string(),
+        ));
+        assert_eq!(answer["enabled"], false);
     }
 }

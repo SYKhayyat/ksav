@@ -264,12 +264,13 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
   importer writes markup for (Org: prose, headings, table, two lists,
   emphasis, notes, a centred block, a quote; Word: prose, headings, table,
   centred lines), written once in English and once in Hebrew, opens LTR and
-  RTL. 41 checks, 33 pass. The 8 that fail are #404: `mostlyHebrew` counts the
+  RTL. 41 checks, 33 pass. The 8 that fail are #404: the rule counts the
   *converted* text, and ksav's Hebrew command names (`פריט`, `תא`, `#מרכז`)
-  outvote an English item shorter than its wrapping. Half, because the rule
-  lives in `interchange.ts`: direction is still a fact the view guesses, not
-  one the model reports (UAT 30). When it moves to the engine, this file is
-  the comparison.
+  outvote an English item shorter than its wrapping. Half when this was
+  written, because the rule lived in the view's own TypeScript and direction
+  was a fact the view guessed, not one the model reports (UAT 30); it is the
+  engine's `direction` service now (`ksav/engine/src/docmodel.rs`, #442), and
+  this file is the comparison.
 
 ### 1. Getting input
 
@@ -571,8 +572,9 @@ against it. So stage 2 comes first, and its B and C cells decide the rest.
   document whose *preview* does not settle at all in five minutes, and it says so
   with the measurement (#445). Each is imported through File ▸ Import from Org
   in a window of its own, and its preview counted once it has held still for
-  four seconds. The same Org file goes through `src/org.ts` and the release
-  binary's `--engine typst`, and the PDF's pages are counted. Per document:
+  four seconds. The same Org file goes through the engine's `format` service
+  (`formats.mjs`) and the release binary's `--engine typst`, and the PDF's
+  pages are counted. Per document:
   the import lands, the preview shows pages, the PDF builds, the two counts
   are equal, nothing threw. 62 checks on a push's rotation, all pass: the WebAssembly Typst and the
   binary's agree today (synth-long-note is 3 and 3, the rest of the synth

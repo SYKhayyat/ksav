@@ -923,7 +923,8 @@ section at the top of this plan.
   *panicking* compile was reported to the writer as a slow compile still running in the
   background, and it left its slot charged forever, so a few bad documents turned every
   later keystroke into "the server is busy" (`e70ca9f`). Correctness and export fidelity:
-  `ksav/app/test/integrity.test.mjs` (#199), the measured SVG vocabulary in `svg_output.rs`, the
+  the word-for-word export round trip (#199; `ksav/app/test/rules/roundtrip.mjs` now, the
+  format conversions being `ksav/engine/src/docformat.rs`'s), the measured SVG vocabulary in `svg_output.rs`, the
   deferred-note resolver tests. Nesting depth on pathological input is stated in
   `hostile.rs` as an open question rather than run — a stack overflow is an abort no test
   can catch.
@@ -944,9 +945,11 @@ section at the top of this plan.
   arrive (`e4e5b88`). Unverified and recorded there: where a link goes in the installed
   build, and the runtime CSP header.
 - [x] Data integrity: round-trip every saved format; check that nothing is silently dropped.
-  The seven formats, and which code owns each. **Org, Markdown, plain text** are
-  `ksav/app/src/interchange.ts`'s: `ksav/app/test/integrity.test.mjs` compares every word
-  of the engine's own 14 documents against a *masked* oracle, and found two silent losses
+  The seven formats, and which code owns each. **Org, Markdown, plain text** are the
+  engine's `format` service since #442 (`ksav/engine/src/docformat.rs`; they were the
+  view's own converters): `ksav/app/test/rules/roundtrip.mjs` compares the imported
+  document against the Org it came from, and the first word-for-word comparison against
+  a *masked* oracle found two silent losses
   (#199: `inner()` read `bodies[0]` only; a quoted note name never matched its body).
   **HTML and Word** are Typst's HTML backend under two extensions: the structural claims
   are in `engine/tests/assets.rs` (`<h1>`, `<strong>`, `lang`, `dir`, no `<svg` fallback)
@@ -961,8 +964,9 @@ section at the top of this plan.
   documents, found two silent-loss defects — `#פסוק[ref][verse]` and
   `#הגדרה[term][definition]` exported only their first body, and a quoted
   `#note_named["…"]` kept its quotes where its `#note_body["…"]` did not, so the note
-  was deleted on export and called broken by the lint. Both fixed, fenced in
-  `ksav/app/test/integrity.test.mjs`. The **import** half is fenced command by
+  was deleted on export and called broken by the lint. Both fixed; the export is fenced in
+  `ksav/engine/src/docformat.rs`'s tests and the import in `ksav/app/test/rules/roundtrip.mjs`.
+  The **import** half is fenced command by
   command — `docx.test.mjs` and `org.test.mjs` over constructed XML and Org, not a
   file saved by Word. The document-level check on that side now exists as an
   **out-and-back**: every engine document exported to Org and re-imported, word for

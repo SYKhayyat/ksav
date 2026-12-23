@@ -21,7 +21,7 @@
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { ok } from "./harness.mjs";
-import { dirOf } from "../tools/paths.mjs";
+import { dirOf, ENGINE } from "../tools/paths.mjs";
 
 const SRC = path.join(dirOf(import.meta.url), "..", "src");
 
@@ -77,10 +77,16 @@ export async function run() {
   const labels = new Map();
   for (const m of table.matchAll(/^\s+(?:"([^"]+)"|(\w+)):\s*"([^"]+)",$/gm)) labels.set(m[1] ?? m[2], m[3]);
   const reasons = new Set();
-  for (const f of ["org.ts", "docx.ts"]) {
+  for (const f of ["docx.ts"]) {
     const src = readFileSync(path.join(SRC, f), "utf8");
     for (const m of src.matchAll(/dropped\.add\(\s*"([^"]+)"\s*\)/g)) reasons.add(m[1]);
   }
+  // The Org reader is the engine's now (#442): its `format` service answers with
+  // the same reasons `org.ts` used to add, recorded through `drop_` in
+  // `docformat.rs`. The composed form (`#+begin_… blocks`) is mapped by prefix
+  // in `droppedLabel`, so only the literals are collected here.
+  const org = readFileSync(path.join(ENGINE, "src", "docformat.rs"), "utf8");
+  for (const m of org.matchAll(/\bdrop_\(\s*"([^"]+)"\s*\)/g)) reasons.add(m[1]);
   const untranslated = [...reasons].filter((r) => !labels.has(r));
   ok(`every dropped reason has a translated label (${untranslated.length} missing: ${untranslated.join(", ")})`, untranslated.length === 0);
   const he = dictKeys("i18n-he.ts");

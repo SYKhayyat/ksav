@@ -23,10 +23,12 @@
 //!     order it at all, so an explicit key always wins.
 //!   · **Auto/explicit base order.** A's reference order is read from its anchors
 //!     and headings (`base_order`), or supplied outright (`explicit_order`).
-//!   · **Scoped and stable.** Only whole units inside `scope` are sorted, ties
-//!     keep the order they were written in, and a unit with no resolvable key is
-//!     never moved or guessed at: it stands as a barrier and the sort continues
-//!     in the runs between barriers.
+//!   · **Scoped and stable.** Only whole units inside `scope` are sorted and ties
+//!     keep the order they were written in. A unit with no resolvable key — a
+//!     titleless orphan, or a dangling linker pointing nowhere in A — is never
+//!     guessed at: it sorts last keyed `Infinity`, exactly the rule
+//!     `deferred.ts::sortBodies` already uses for an orphan body, and is still
+//!     reported in `unlinked`.
 //!   · **The sort generalises `sortBodies`.** Like the deferred-body tidy it
 //!     permutes whole blocks between the slots they already occupy, leaving the
 //!     whitespace between them exactly where the writer put it.
@@ -1139,16 +1141,18 @@ pub struct SortResult {
     /// How many slots received a different unit than the one that occupied them.
     pub moved: usize,
     pub units: Vec<UnitResult>,
-    /// Units whose key matched no reference in the base text.
+    /// Units with no rank in the base text: a dangling linker whose key
+    /// matched nothing, or a titleless orphan with no key at all.
     pub unlinked: Vec<UnitResult>,
     pub base: BaseOrder,
 }
 
 /// Sort the commentary's units into the base text's reference order.
 ///
-/// A run of consecutive sortable units is stably sorted by rank; an unresolved
-/// unit, a unit outside the scope and the front matter before the first unit are
-/// barriers, never guessed at. The whitespace between units stays in its slot, so
+/// Every unit inside the scope is stably sorted by rank; a unit that is outside
+/// the scope stays where it is, and an unresolved unit (a titleless orphan or a
+/// dangling linker) sorts last keyed `Infinity`, keeping its written order among
+/// the other unresolved units. The whitespace between units stays in its slot, so
 /// a sort that moves nothing returns the text unchanged, byte for byte.
 pub fn sort_commentary(commentary: &str, order: &BaseOrder, options: &SortOptions) -> SortResult {
     let scan = Scan::new(commentary);
@@ -1168,20 +1172,16 @@ pub fn sort_commentary(commentary: &str, order: &BaseOrder, options: &SortOption
         .collect();
 
     let mut slots: Vec<usize> = (0..keyed.len()).collect();
-    let mut i = 0usize;
-    while i < keyed.len() {
-        if !in_scope(&keyed[i].raw) || ranks[i].is_none() {
-            i += 1;
-            continue;
-        }
-        let mut j = i;
-        while j < keyed.len() && in_scope(&keyed[j].raw) && ranks[j].is_some() {
-            j += 1;
-        }
-        let mut run: Vec<usize> = slots[i..j].to_vec();
-        run.sort_by_key(|&a| (ranks[a].unwrap_or(0), a));
-        slots[i..j].copy_from_slice(&run);
-        i = j;
+    // Resolved units first, in base order; unresolved ones (rank `None` — a
+    // titleless orphan or a dangling linker) last, keyed `Infinity` and stable
+    // in the order they were written, as `sortBodies` files an orphan body.
+    let inside: Vec<usize> = (0..keyed.len())
+        .filter(|&i| in_scope(&keyed[i].raw))
+        .collect();
+    let mut sorted = inside.clone();
+    sorted.sort_by_key(|&a| (ranks[a].is_none(), ranks[a].unwrap_or(0), a));
+    for (slot, target) in inside.into_iter().zip(sorted) {
+        slots[slot] = target;
     }
 
     let mut out = String::with_capacity(commentary.len());
@@ -2402,7 +2402,7 @@ mod tests {
     // ------------------------------------------------------ stable, scoped
 
     #[test]
-    fn an_unlinked_unit_stays_exactly_where_it_stood() {
+    fn a_dangling_linker_sorts_last_and_is_reported_unlinked() {
         let base = doc(&[
             "#עוגן(\"א\")",
             "#עוגן(\"ב\")",
@@ -2433,24 +2433,161 @@ mod tests {
                 "#עוגן(\"א\")",
                 "א.",
                 "",
-                "#עוגן(\"ד\")",
-                "ד.",
-                "",
-                "#עוגן(\"לא קיים\")",
-                "יתום.",
-                "",
                 "#עוגן(\"ב\")",
                 "ב.",
                 "",
                 "#עוגן(\"ג\")",
                 "ג.",
+                "",
+                "#עוגן(\"ד\")",
+                "ד.",
+                "",
+                "#עוגן(\"לא קיים\")",
+                "יתום.",
             ])
         );
         let unlinked: Vec<Option<&str>> =
             result.unlinked.iter().map(|u| u.key.as_deref()).collect();
         assert_eq!(unlinked, [Some("לא קיים")]);
-        assert_eq!(result.units[2].placed, 2);
-        assert!(!result.units[2].moved);
+        assert_eq!(result.units[2].placed, 4);
+        assert!(result.units[2].moved);
+        assert_eq!(result.moved, 5);
+        let twice = sort_commentary(&result.text, &order, &SortOptions::default());
+        assert_eq!(twice.text, result.text);
+        assert_eq!(twice.moved, 0);
+    }
+
+    #[test]
+    fn a_unit_with_no_title_is_an_orphan_and_sorts_last() {
+        let base = doc(&["#עוגן(\"א\")", "#עוגן(\"ב\")"]);
+        let b = doc(&["פסקה א.", "", "פסקה יתומה.", "", "פסקה ב."]);
+        let order = base_order(&base);
+        let linkers = vec![Some("א".to_string()), None, Some("ב".to_string())];
+        let result = sort_commentary(
+            &b,
+            &order,
+            &SortOptions {
+                linkers,
+                ..Default::default()
+            },
+        );
+        assert_eq!(
+            result.text,
+            doc(&["פסקה א.", "", "פסקה ב.", "", "פסקה יתומה."])
+        );
+        assert_eq!(result.moved, 2);
+        assert_eq!(result.units[1].source, "none");
+        assert_eq!(result.units[1].rank, None);
+        assert_eq!(result.units[1].placed, 2);
+        let unlinked: Vec<Option<&str>> =
+            result.unlinked.iter().map(|u| u.key.as_deref()).collect();
+        assert_eq!(unlinked, [None]);
+        let twice = sort_commentary(
+            &result.text,
+            &order,
+            &SortOptions {
+                linkers: vec![Some("א".to_string()), Some("ב".to_string()), None],
+                ..Default::default()
+            },
+        );
+        assert_eq!(twice.text, result.text);
+        assert_eq!(twice.moved, 0);
+    }
+
+    #[test]
+    fn the_resolving_corpus_sorts_five_units_and_files_the_unresolved_last() {
+        let base = doc(&[
+            "#כותרת1[משנה א]",
+            "#כותרת1[משנה ב]",
+            "#כותרת1[משנה ג]",
+            "#כותרת1[משנה ד]",
+            "#כותרת1[משנה ה]",
+        ]);
+        let b = doc(&[
+            "פירוש לה.",
+            "",
+            "פירוש לא.",
+            "",
+            "פירוש ראשון לב.",
+            "",
+            "פירוש יתום.",
+            "",
+            "פירוש שני לב.",
+            "",
+            "פירוש לג.",
+            "",
+            "פירוש בלי כותרת.",
+            "",
+            "פירוש לד.",
+        ]);
+        let order = base_order(&base);
+        let linkers = vec![
+            Some("משנה ה".to_string()),
+            Some("משנה א".to_string()),
+            Some("משנה ב".to_string()),
+            Some("לא קיים".to_string()),
+            Some("משנה ב".to_string()),
+            Some("משנה ג".to_string()),
+            None,
+            Some("משנה ד".to_string()),
+        ];
+        let result = sort_commentary(
+            &b,
+            &order,
+            &SortOptions {
+                linkers,
+                ..Default::default()
+            },
+        );
+        assert_eq!(
+            result.text,
+            doc(&[
+                "פירוש לא.",
+                "",
+                "פירוש ראשון לב.",
+                "",
+                "פירוש שני לב.",
+                "",
+                "פירוש לג.",
+                "",
+                "פירוש לד.",
+                "",
+                "פירוש לה.",
+                "",
+                "פירוש יתום.",
+                "",
+                "פירוש בלי כותרת.",
+            ])
+        );
+        assert_eq!(result.moved, 8);
+        let placed: Vec<usize> = result.units.iter().map(|u| u.placed).collect();
+        assert_eq!(placed, [5, 0, 1, 6, 2, 3, 7, 4]);
+        let unlinked: Vec<Option<&str>> =
+            result.unlinked.iter().map(|u| u.key.as_deref()).collect();
+        assert_eq!(unlinked, [Some("לא קיים"), None]);
+        // The last unit is the titleless orphan, and nothing is guessed at it.
+        assert_eq!(result.units[6].placed, 7);
+        assert_eq!(result.units[6].source, "none");
+        let twice_linkers = vec![
+            Some("משנה א".to_string()),
+            Some("משנה ב".to_string()),
+            Some("משנה ב".to_string()),
+            Some("משנה ג".to_string()),
+            Some("משנה ד".to_string()),
+            Some("משנה ה".to_string()),
+            Some("לא קיים".to_string()),
+            None,
+        ];
+        let twice = sort_commentary(
+            &result.text,
+            &order,
+            &SortOptions {
+                linkers: twice_linkers,
+                ..Default::default()
+            },
+        );
+        assert_eq!(twice.text, result.text);
+        assert_eq!(twice.moved, 0);
     }
 
     #[test]
@@ -2625,6 +2762,25 @@ mod tests {
         assert_eq!(top_titles, ["ספר א"]);
         assert!(!top.text.contains("#כותרת2"), "{}", top.text);
 
+        // Levels: level 2 only copies the chapters, not the book heading.
+        let chapters = transfer_headings(
+            &sorted.text,
+            &base,
+            &TransferOptions {
+                levels: Some(vec![2]),
+                ..Default::default()
+            },
+        );
+        let chapter_titles: Vec<&str> =
+            chapters.inserted.iter().map(|h| h.title.as_str()).collect();
+        assert_eq!(chapter_titles, ["פרק א", "פרק ב"]);
+        assert_eq!(chapters.skipped, 1);
+        assert!(
+            !chapters.text.contains("#כותרת1[ספר א]"),
+            "{}",
+            chapters.text
+        );
+
         // Shift: every copied heading moves down a level.
         let shifted = transfer_headings(
             &sorted.text,
@@ -2658,6 +2814,190 @@ mod tests {
         assert_eq!(titles, ["פרק א"]);
         assert_eq!(scoped.skipped, 2);
         assert!(!scoped.text.contains("#כותרת1"), "{}", scoped.text);
+    }
+
+    #[test]
+    fn regenerating_after_editing_the_base_heading_replaces_the_copy() {
+        let base_before = doc(&["#כותרת1[ספר א]", "#עוגן(\"u1\")", "טקסט."]);
+        let base_after = doc(&["#כותרת1[ספר ב]", "#עוגן(\"u1\")", "טקסט."]);
+        let commentary = doc(&["#עוגן(\"u1\")", "תוכן."]);
+        let first = transfer_headings(&commentary, &base_before, &TransferOptions::default());
+        assert_eq!(
+            first.text,
+            doc(&[
+                "// ksav:from-source",
+                "#כותרת1[ספר א]",
+                "#עוגן(\"u1\")",
+                "תוכן.",
+            ])
+        );
+        let second = transfer_headings(&first.text, &base_after, &TransferOptions::default());
+        assert_eq!(
+            second.text,
+            doc(&[
+                "// ksav:from-source",
+                "#כותרת1[ספר ב]",
+                "#עוגן(\"u1\")",
+                "תוכן.",
+            ])
+        );
+        assert_eq!(second.inserted.len(), 1);
+        assert_eq!(second.inserted[0].title, "ספר ב");
+        assert!(!second.text.contains("ספר א"), "{}", second.text);
+    }
+
+    #[test]
+    fn a_heading_the_writer_already_wrote_is_not_duplicated() {
+        let base = doc(&["#כותרת1[ספר א]", "טקסט."]);
+        let commentary = doc(&["#כותרת1[ספר א]", "תוכן."]);
+        let transferred = transfer_headings(&commentary, &base, &TransferOptions::default());
+        assert_eq!(transferred.text, commentary);
+        assert!(transferred.inserted.is_empty());
+        assert!(!transferred.text.contains(TRANSFER_MARKER));
+    }
+
+    #[test]
+    fn an_explicit_title_overrides_the_units_heading_when_transferring() {
+        let base = doc(&["#כותרת1[א]", "#עוגן(\"u1\")", "#כותרת1[ב]", "#עוגן(\"u2\")"]);
+        let commentary = doc(&["#כותרת1[שגוי]", "תוכן."]);
+        let transferred = transfer_headings(
+            &commentary,
+            &base,
+            &TransferOptions {
+                linkers: vec![Some("u1".to_string())],
+                ..Default::default()
+            },
+        );
+        let titles: Vec<&str> = transferred
+            .inserted
+            .iter()
+            .map(|h| h.title.as_str())
+            .collect();
+        assert_eq!(titles, ["א"]);
+        assert_eq!(transferred.inserted[0].level, 1);
+        assert!(
+            transferred
+                .text
+                .contains("// ksav:from-source\n#כותרת1[א]\n#כותרת1[שגוי]"),
+            "{}",
+            transferred.text
+        );
+    }
+
+    #[test]
+    fn a_duplicate_linker_shares_one_heading_and_unresolved_units_are_skipped() {
+        let base = doc(&["#כותרת1[ספר א]", "טקסט."]);
+        let commentary = doc(&[
+            "פסקה ראשונה.",
+            "",
+            "פסקה שנייה.",
+            "",
+            "פסקה יתומה.",
+            "",
+            "פסקה בלי כותרת.",
+        ]);
+        let transferred = transfer_headings(
+            &commentary,
+            &base,
+            &TransferOptions {
+                linkers: vec![
+                    Some("ספר א".to_string()),
+                    Some("ספר א".to_string()),
+                    Some("לא קיים".to_string()),
+                    None,
+                ],
+                ..Default::default()
+            },
+        );
+        assert_eq!(transferred.inserted.len(), 1);
+        assert_eq!(transferred.inserted[0].unit, 0);
+        assert_eq!(transferred.skipped, 2);
+        assert_eq!(
+            transferred.text,
+            doc(&[
+                "// ksav:from-source",
+                "#כותרת1[ספר א]",
+                "פסקה ראשונה.",
+                "",
+                "פסקה שנייה.",
+                "",
+                "פסקה יתומה.",
+                "",
+                "פסקה בלי כותרת.",
+            ])
+        );
+    }
+
+    #[test]
+    fn a_transferred_heading_lands_in_its_unit_under_each_interweave_flag() {
+        let base = doc(&[
+            "#כותרת1[ספר]",
+            "טקסט#הערה[בסיס #עוגן(\"u1\")].",
+            "#עוגן(\"u2\")",
+        ]);
+        let commentary = doc(&[
+            "#עוגן(\"u2\")",
+            "תוכן שני.",
+            "",
+            "#עוגן(\"u1\")",
+            "תוכן ראשון#הערה[הערת הפירוש].",
+        ]);
+        let order = base_order(&base);
+        let sorted = sort_commentary(&commentary, &order, &SortOptions::default());
+        assert_eq!(sorted.moved, 2);
+        for interweave in [Interweave::Reserve, Interweave::Append] {
+            let transferred = transfer_headings(&sorted.text, &base, &TransferOptions::default());
+            assert_eq!(transferred.inserted.len(), 1, "{interweave:?}");
+            assert_eq!(transferred.inserted[0].unit, 0, "{interweave:?}");
+            assert_eq!(transferred.inserted[0].title, "ספר", "{interweave:?}");
+            assert_eq!(transferred.inserted[0].level, 1, "{interweave:?}");
+            let heading = &transferred.inserted[0];
+            assert!(
+                transferred.text[heading.from..heading.to].contains("#כותרת1[ספר]"),
+                "{interweave:?}: {}",
+                transferred.text
+            );
+
+            let plan = note_plan(
+                &order,
+                &transferred.text,
+                &NotePlanOptions {
+                    interweave: Some(interweave),
+                    ..Default::default()
+                },
+            );
+            assert_eq!(plan.interweave, interweave);
+            let base_numbers: Vec<usize> = plan.base.iter().map(|n| n.number).collect();
+            assert_eq!(base_numbers, [1], "{interweave:?}");
+            assert_eq!(plan.commentary.len(), 1, "{interweave:?}");
+            let note = &plan.commentary[0];
+            assert_eq!(note.unit, Some(0), "{interweave:?}");
+            assert_eq!(note.under, Some(0), "{interweave:?}");
+            assert_eq!(note.number, 1, "{interweave:?}");
+            assert_eq!(note.series, "פירוש", "{interweave:?}");
+            let declaration = &plan.declarations[0];
+            match interweave {
+                Interweave::Reserve => {
+                    assert_eq!(note.placement, "foot");
+                    assert!(declaration.contains("מיקום: \"רגל\""), "{declaration}");
+                }
+                Interweave::Append => {
+                    assert_eq!(note.placement, "end");
+                    assert!(declaration.contains("מיקום: \"סוף\""), "{declaration}");
+                }
+            }
+
+            // The injected heading is furniture: a second sort does not order
+            // against it, and regenerating the transfer is a no-op, under both
+            // interweave flags.
+            let again = sort_commentary(&transferred.text, &order, &SortOptions::default());
+            assert_eq!(again.moved, 0, "{interweave:?}");
+            assert_eq!(again.text, transferred.text, "{interweave:?}");
+            let regenerated =
+                transfer_headings(&transferred.text, &base, &TransferOptions::default());
+            assert_eq!(regenerated.inserted.len(), 1, "{interweave:?}");
+            assert_eq!(regenerated.text, transferred.text, "{interweave:?}");
+        }
     }
 
     #[test]

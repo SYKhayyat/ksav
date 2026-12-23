@@ -3,6 +3,8 @@ import { atMost, countedIn, meter } from "./costs.mjs";
 import { readFileSync } from "node:fs";
 import { ksavFold } from "../.tmp-test/ksav-lang.mjs";
 import { scanDoc } from "../.tmp-test/spans.mjs";
+import { bracketAnalysis } from "../.tmp-test/edits.mjs";
+import { stubEdits, settledEdits } from "./fakeedits.mjs";
 import { SEFER_810 } from "../tools/seferfixture.mjs";
 import { EditorState } from "@codemirror/state";
 import { foldService } from "@codemirror/language";
@@ -253,9 +255,45 @@ const { foldLength } = await import("../.tmp-test/ksav-lang.mjs");
 /** The number as the chip prints it, or `null` when it prints nothing. */
 const chip = (doc, from, to) => foldLength(doc, { from, to }).length;
 
+/**
+ * Put the engine's bracket answer on the shelf for `doc`, then ask the chip.
+ *
+ * Since #444 "unclosed" is the engine's judgement: `edits.ts::bracketAnalysis`
+ * returns `null` until the answer is in, so the chip says nothing about a
+ * length on the frame before it lands — the conservative answer the application
+ * shows. The pure test has to obtain the answer the way the application does,
+ * by asking `brackets analyze` through a stub engine (as `exports.test.mjs`
+ * does) and letting the settled answer sit on the shelf `foldLength` reads.
+ *
+ * `open` is the offset of every opener the engine reports unclosed in `doc`.
+ */
+async function chipAnswered(doc, from, to, open) {
+  const edits = stubEdits({
+    brackets: (text) => ({
+      problems: open.map((pos) => ({
+        kind: "unclosed",
+        pos,
+        ch: "[",
+        closer: "]",
+        cmd: "הערה",
+        healAt: 0,
+      })),
+      edits: [],
+      healed: text,
+    }),
+  });
+  try {
+    bracketAnalysis(doc);
+    await settledEdits();
+    return chip(doc, from, to);
+  } finally {
+    edits.restore();
+  }
+}
+
 {
   const doc = "#הערה[שלום עולם]";
-  ok("a closed note measures the whole construct it hides", chip(doc, 0, doc.length) === 16);
+  ok("a closed note measures the whole construct it hides", (await chipAnswered(doc, 0, doc.length, [])) === 16);
 }
 
 {
@@ -264,7 +302,14 @@ const chip = (doc, from, to) => foldLength(doc, { from, to }).length;
   // tell them apart — and this test is the one the first attempt at #87 could not
   // write.
   const doc = "#הערה[שלום עולם";
-  ok("an unclosed note refuses to measure", chip(doc, 0, doc.length) === null);
+  ok("an unclosed note refuses to measure", (await chipAnswered(doc, 0, doc.length, [doc.indexOf("[")])) === null);
+  // The refusal can fail: the same range with the engine reporting nothing open
+  // is a number, so a `foldLength` that stopped reading the engine's verdict
+  // would not be null above.
+  ok(
+    "…and the same fold measures when the engine says it is closed",
+    (await chipAnswered(doc, 0, doc.length, [])) === doc.length,
+  );
 }
 
 {
@@ -272,7 +317,7 @@ const chip = (doc, from, to) => foldLength(doc, { from, to }).length;
   // the `]` the very last character in the file. A rule of "reaches the end of
   // the document means unclosed" gets this one wrong.
   const doc = "#הערה[שלום עולם]";
-  ok("a note closed by the file's last character still measures", chip(doc, 0, doc.length) !== null);
+  ok("a note closed by the file's last character still measures", (await chipAnswered(doc, 0, doc.length, [])) !== null);
 }
 
 {
@@ -281,8 +326,14 @@ const chip = (doc, from, to) => foldLength(doc, { from, to }).length;
   const doc = "#הערה[ראשון\n\n#הערה[שני]";
   const first = doc.indexOf("[");
   const second = doc.indexOf("[", first + 1);
-  ok("an unclosed tag does not poison a later closed one", chip(doc, second, doc.length) !== null);
-  ok("and the unclosed one still refuses", chip(doc, first, doc.length) === null);
+  ok("an unclosed tag does not poison a later closed one", (await chipAnswered(doc, second, doc.length, [first])) !== null);
+  ok("and the unclosed one still refuses", (await chipAnswered(doc, first, doc.length, [first])) === null);
+  // And this refusal can fail too: with the engine reporting nothing open, the
+  // same fold is a length and not null.
+  ok(
+    "…and it measures when the engine reports nothing open",
+    (await chipAnswered(doc, first, doc.length, [])) === doc.length - first,
+  );
 }
 
 {
@@ -290,14 +341,14 @@ const chip = (doc, from, to) => foldLength(doc, { from, to }).length;
   // the construct it swallowed — which is 7, not 0. `0` would be the answer that
   // makes the chip look like a lie about its own size.
   const doc = "#הערה[]";
-  ok("an empty note still measures its own characters", chip(doc, 0, doc.length) === 7);
+  ok("an empty note still measures its own characters", (await chipAnswered(doc, 0, doc.length, [])) === 7);
 }
 
 {
   // A fold with no `[` at all — a `//{ … //}` region. No opener, no unclosed
   // verdict, so it measures itself rather than refusing.
   const doc = "//{ אזור\nשורה שנייה\n//}";
-  ok("a region with no brackets measures itself", chip(doc, 0, doc.length) === doc.length);
+  ok("a region with no brackets measures itself", (await chipAnswered(doc, 0, doc.length, [])) === doc.length);
 }
 
 // The wiring fence.

@@ -19,6 +19,7 @@ import {
   narrowedTo,
   noteSpan,
   notesSpan,
+  wholeListCount,
   caretPiece,
   setLeaderCaret,
   leaderCaret,
@@ -376,6 +377,37 @@ export async function run() {
     check("a pad is drawn on its header", heads(padded), [37]);
     check("…and kept through an edit", edited(padded, { from: 0, to: 0, insert: "X" }, (rows) => carried(rows, 0, "X")).field(alignPads), [37]);
     check("…and dropped when the narrowing changes", padded.update({ effects: setNarrow.of({ notes: { part: "notes" } }) }).state.field(alignPads), []);
+  }
+
+  // Two boxes holding the same scope — `{ depth: 1, under: "caret" }` on every
+  // level past the first — with their leaders in different notes are two
+  // lists, not one cache slot (#484): each keeps its own, reading one after the
+  // other does not make either whole again, and neither can be answered with
+  // the other's bodies.
+  {
+    const TWO = "גוף #הערה[חיצונית #הערה[פנימית] עוד] אמצע #הערה[שנייה #הערה[נוספת] סוף] אחרית.";
+    install(TWO, [
+      inline(TWO, "#הערה[", "חיצונית #הערה[פנימית] עוד"),
+      inline(TWO, "#הערה[", "פנימית", { depth: 1 }),
+      inline(TWO, "#הערה[", "שנייה #הערה[נוספת] סוף"),
+      inline(TWO, "#הערה[", "נוספת", { depth: 1 }),
+    ]);
+    const scope = { part: "notes", depth: 1, under: "caret" };
+    const inFirst = TWO.indexOf("חיצונית") + 1;
+    const inSecond = TWO.indexOf("שנייה") + 1;
+    const bodies = (span) => span.pieces.map((p) => TWO.slice(p.from, p.to));
+    check(
+      "two boxes on one scope under different notes show their own notes",
+      [bodies(notesSpan(TWO, scope, inFirst)), bodies(notesSpan(TWO, scope, inSecond))],
+      [["פנימית"], ["נוספת"]],
+    );
+    const whole = wholeListCount();
+    const readInTurn = [];
+    for (let i = 0; i < 3; i += 1) {
+      readInTurn.push(bodies(notesSpan(TWO, scope, inFirst))[0], bodies(notesSpan(TWO, scope, inSecond))[0]);
+    }
+    check("and reading them in turn shows each its own list every time", readInTurn, ["פנימית", "נוספת", "פנימית", "נוספת", "פנימית", "נוספת"]);
+    check("with neither list made whole again for the other's read", wholeListCount() - whole, 0);
   }
 }
 headStub.restore();

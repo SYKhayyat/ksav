@@ -188,6 +188,120 @@ fn the_index_after_edits_is_the_index_of_a_new_document() {
     );
 }
 
+/// Documents built to stress the shapes the corpus does not have (#238's audit
+/// note): three notes nested at depth 2, a deferred body inside a nested note,
+/// and a deferred pair in a document long enough to cross a block.
+const HOSTILE: &[&str] = &[
+    "#הערה[א #הערה[ב #הערה[ג]]]",
+    "#הערה[חיצונה #הערה_בשם(\"פנימי\")]
+
+סוף.
+
+#גוף_הערה(\"פנימי\")[פנימית]",
+    "#כותרת1[פרק]
+
+פסקה ראשונה #הערה_בשם(\"א\") עם סימון.
+
+פסקה שנייה #הערה[רגילה] וגוף.
+
+#כותרת2[תת]
+
+פסקה שלישית #הערה_בשם(\"ב\") ועוד.
+
+#גוף_הערה(\"א\")[גוף ראשון]
+
+#גוף_הערה(\"ב\")[גוף שני]",
+];
+
+/// Every row's offsets name its own text, in order, and its depth names a parent
+/// that encloses it. This is the invariant the parity oracle cannot state: it
+/// holds whether or not a TypeScript copy agrees.
+#[test]
+fn every_indexed_row_slices_its_own_text_and_names_its_parent() {
+    let (rules, docs) = fixture();
+    let mut broken = Vec::new();
+    for text in docs
+        .iter()
+        .map(|d| d["text"].as_str().expect("text"))
+        .chain(HOSTILE.iter().copied())
+    {
+        let len = utf16_len(text);
+        let mut doc = Doc::new(text, rules.clone());
+        let got = rows(&mut doc);
+        let mut spans: Vec<(u64, u64, u64, u64, u64)> = Vec::new();
+        for row in &got {
+            let from = row["from"].as_u64().expect("from");
+            let to = row["to"].as_u64().expect("to");
+            let body_from = row["bodyFrom"].as_u64().expect("bodyFrom");
+            let body_to = row["bodyTo"].as_u64().expect("bodyTo");
+            let depth = row["depth"].as_u64().expect("depth");
+            if from > to || body_from > body_to || to > len as u64 || body_to > len as u64 {
+                broken.push(format!("out of range in {text:?}: {row}"));
+            }
+            if row["deferred"].is_null() && !(from <= body_from && body_to <= to) {
+                broken.push(format!("inline body outside its call in {text:?}: {row}"));
+            }
+            if let Some(def) = row["deferred"].as_object() {
+                let df = def["defFrom"].as_i64().unwrap_or(-1);
+                let dt = def["defTo"].as_i64().unwrap_or(-1);
+                if (df >= 0 || dt >= 0) && (df < 0 || dt < df || dt as u64 > len as u64) {
+                    broken.push(format!("deferred range out of bounds in {text:?}: {row}"));
+                }
+            }
+            spans.push((from, to, body_from, body_to, depth));
+        }
+        for (i, &(from, _to, body_from, body_to, depth)) in spans.iter().enumerate() {
+            if depth == 0 {
+                continue;
+            }
+            let has_parent = spans.iter().enumerate().any(|(j, &(pf, pt, pbf, pbt, pd))| {
+                j != i
+                    && pd + 1 == depth
+                    && ((pf <= from && from <= pt) || (pbf <= body_from && body_to <= pbt))
+            });
+            if !has_parent {
+                broken.push(format!("a depth-{depth} note in {text:?} has no enclosing parent"));
+            }
+        }
+    }
+    assert!(
+        broken.is_empty(),
+        "{} invariant failures:\n{}",
+        broken.len(),
+        broken.iter().take(25).cloned().collect::<Vec<_>>().join("\n")
+    );
+}
+
+/// The hostile shapes index the same from scratch and after a cut-and-paste, and
+/// the three-deep document really is three deep.
+#[test]
+fn hostile_nesting_is_indexed_and_survives_an_edit() {
+    let (rules, _) = fixture();
+    let deep = HOSTILE[0];
+    let got = rows(&mut Doc::new(deep, rules.clone()));
+    let depths: Vec<u64> = got.iter().map(|r| r["depth"].as_u64().unwrap_or(0)).collect();
+    assert_eq!(depths, vec![0, 1, 2], "three nested notes are depth 0, 1, 2");
+    // A deferred body inside a nested note is still that note's body.
+    let nested = rows(&mut Doc::new(HOSTILE[1], rules.clone()));
+    assert!(nested.iter().any(|r| !r["deferred"].is_null() && r["depth"] == 1));
+    for text in HOSTILE {
+        let chars: Vec<char> = text.chars().collect();
+        let (a, b) = (chars.len() / 3, chars.len() * 2 / 3);
+        let head: String = chars[..a].iter().collect();
+        let middle: String = chars[a..b].iter().collect();
+        let tail: String = chars[b..].iter().collect();
+        let mut doc = Doc::new(&format!("{head}{tail}"), rules.clone());
+        let at = utf16_len(&head);
+        doc.edit(at, at, &middle).expect("the edit applies");
+        let after_edit = rows(&mut doc);
+        let fresh = rows(&mut Doc::new(text, rules.clone()));
+        assert_eq!(
+            after_edit, fresh,
+            "the edit independence property failed on {text:?}"
+        );
+    }
+}
+
 /// What the `notes` service costs at the size of a real sefer — #238's step 0,
 /// for a quiet machine only:
 ///

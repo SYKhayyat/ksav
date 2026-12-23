@@ -25,7 +25,7 @@
 //   - **two lookups over the answer**: which heading contains an offset, and
 //     where its section ends. Both are one `find` over rows the engine produced,
 //     not a judgement about the document.
-//   - `MAX_LEVEL`, which is the markup's own bound and lives with the scanner.
+//   - `MAX_LEVEL`, how many levels the menus list (the model has no ceiling).
 
 import type { HeadingEditAnswer, HeadingEditOp, HeadingRow } from "./api";
 import { commandEdit, headingEdit, remembered } from "./edits";

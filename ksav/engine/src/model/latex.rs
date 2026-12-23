@@ -187,8 +187,9 @@ fn body_text_mapped(
     (w.out, w.marks)
 }
 
-/// The command for each heading level; a deeper heading is written as the
-/// last, as the prelude's ramp has it. The sixth is ksav.sty's own (#472).
+/// The command for the six named heading levels. A deeper one is written with
+/// `\ksavdeepheading{level}`, which leaves its level intact (#484). The sixth
+/// is ksav.sty's own (#472).
 const HEADS: [&str; heading::LEVELS] = [
     "section",
     "subsection",
@@ -761,8 +762,13 @@ impl Writer<'_> {
         if let Some(keys) = &own {
             self.put(&tex!["\\ksavheadingwith{", keys, "}{"]);
         }
-        // The head's name is one of the two closed lists this file holds.
-        self.put(&tex!["\\", heads[head], "{"]);
+        // Six named heads; a deeper level names itself in the deep command.
+        match head {
+            heading::Head::Named(i) => self.put(&tex!["\\", heads[i], "{"]),
+            heading::Head::Deep => {
+                self.put(&tex!["\\ksavdeepheading{", h.level.max(1), "}{"]);
+            }
+        }
         self.in_heading = true;
         self.small_caps = look.small_caps;
         if look.underline {

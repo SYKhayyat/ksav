@@ -690,20 +690,14 @@ fn parse_styles(xml: &str) -> Result<Styles, String> {
     Ok(out)
 }
 
-/// `heading N` as a style's own name spells it, in any case.
+/// `heading N` as a style's own name spells it, in any case, at any depth.
 fn heading_named(name: &str) -> Option<u32> {
     let lower = name.trim().to_lowercase();
-    let rest = lower.strip_prefix("heading")?;
-    let rest = rest.trim_start();
-    let mut chars = rest.chars();
-    let digit = chars.next()?;
-    if chars.next().is_some() {
+    let rest = lower.strip_prefix("heading")?.trim_start();
+    if rest.is_empty() || !rest.chars().all(|c| c.is_ascii_digit()) {
         return None;
     }
-    match digit {
-        '1'..='6' => Some(digit as u32 - '0' as u32),
-        _ => None,
-    }
+    rest.parse::<u32>().ok().filter(|n| *n >= 1)
 }
 
 /// The heading level a paragraph style means, or `None`.
@@ -730,10 +724,11 @@ fn heading_level_of(style_id: &str, styles: &Styles) -> Option<u32> {
             .filter(|ol| !ol.is_empty() && ol.chars().all(|c| c.is_ascii_digit()));
         if let Some(ol) = outline {
             let n: u32 = ol.parse().unwrap_or(u32::MAX);
-            if n < 6 {
+            // 9 is Word's "body text"; every other outline level is a heading.
+            if n != 9 && n != u32::MAX {
                 return Some(n + 1);
             }
-            if n != 9 {
+            if n == 9 {
                 break;
             }
         }
@@ -744,15 +739,11 @@ fn heading_level_of(style_id: &str, styles: &Styles) -> Option<u32> {
         .filter(|c| !c.is_whitespace())
         .collect::<String>()
         .to_lowercase();
-    match key.as_str() {
-        "heading1" => Some(1),
-        "heading2" => Some(2),
-        "heading3" => Some(3),
-        "heading4" => Some(4),
-        "heading5" => Some(5),
-        "heading6" => Some(6),
-        _ => None,
+    let rest = key.strip_prefix("heading")?;
+    if rest.is_empty() || !rest.chars().all(|c| c.is_ascii_digit()) {
+        return None;
     }
+    rest.parse::<u32>().ok().filter(|n| *n >= 1)
 }
 
 /// Is a `w:val` of a toggle property on? `off` is off as truly as `0` is.
@@ -2003,5 +1994,23 @@ pub(crate) mod tests {
             import_docx(&zip).is_ok(),
             "plain text is one paragraph of nothing, not a crash"
         );
+    }
+
+    #[test]
+    fn a_heading_style_deeper_than_six_is_imported() {
+        assert_eq!(heading_named("heading 10"), Some(10));
+        assert_eq!(heading_named("Heading 30"), Some(30));
+        assert_eq!(heading_named("heading"), None);
+        let mut styles = Styles::new();
+        styles.insert(
+            "Deep".to_string(),
+            StyleDef {
+                name: "Deep".to_string(),
+                based_on: None,
+                outline_lvl: Some("29".to_string()),
+                r_pr: None,
+            },
+        );
+        assert_eq!(heading_level_of("Deep", &styles), Some(30));
     }
 }

@@ -870,8 +870,9 @@ fn builds(test: &str, source: &str, config: &DocConfig) {
     let _ = std::fs::remove_dir_all(&cache);
 }
 
-/// LaTeX has five heading commands and the prelude's ramp six sizes, so a sixth
-/// level printed as a fifth (#472). Deeper ones are the ramp's last.
+/// LaTeX has five built-in heading commands and the prelude's ramp six sizes,
+/// so a sixth level has a command of its own (#472) and every deeper level is
+/// written with its own number rather than flattened to the sixth (#484).
 #[test]
 fn a_sixth_heading_level_has_its_own_command() {
     let source = "#כותרת5[חמישית]\n\n#כותרת6[שישית]\n\nטקסט.\n\n#כותרת(רמה: 7)[שביעית]\n\nסוף.\n";
@@ -879,7 +880,7 @@ fn a_sixth_heading_level_has_its_own_command() {
     for line in [
         "\\subparagraph{חמישית}",
         "\\subsubparagraph{שישית}",
-        "\\subsubparagraph{שביעית}",
+        "\\ksavdeepheading{7}{שביעית}",
     ] {
         assert!(tex.contains(line), "{line} is not in\n{tex}");
     }
@@ -888,6 +889,23 @@ fn a_sixth_heading_level_has_its_own_command() {
         source,
         &DocConfig::default(),
     );
+}
+
+/// Depths 10, 12 and 30 each keep their number in the LaTeX emission and get
+/// a look of their own, with nothing clamped to the sixth (#484).
+#[test]
+fn headings_deeper_than_nine_keep_their_depth_in_latex() {
+    let mut source = String::new();
+    for lvl in [10, 12, 30] {
+        source.push_str(&format!("#כותרת(רמה: {lvl})[רמה{lvl}]\n\nגוף.\n\n"));
+    }
+    let tex = written(&source);
+    for lvl in [10, 12, 30] {
+        let want = format!("\\ksavdeepheading{{{lvl}}}{{רמה{lvl}}}");
+        assert!(tex.contains(&want), "{want} is not in\n{tex}");
+        assert!(tex.contains("\\ksavheadingwith{"), "{tex}");
+    }
+    assert!(!tex.contains("\\subsubparagraph{רמה10}"), "{tex}");
 }
 
 /// A heading level's settings reach the class, and one heading's own arguments

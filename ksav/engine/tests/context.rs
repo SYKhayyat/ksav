@@ -408,7 +408,7 @@ fn a_sixth_heading_level_has_its_own_head() {
     for line in [
         "\\subsubsubsubsection{חמישית}",
         "\\subsubsubsubsubsection{שישית}",
-        "\\subsubsubsubsubsection{שביעית}",
+        "\\ksavdeepheading{7}{שביעית}",
     ] {
         assert!(tex.contains(line), "{line} is not in\n{tex}");
     }
@@ -586,4 +586,19 @@ fn a_stream_and_a_tier_on_a_note_keep_their_classes() {
         "{body}"
     );
     builds(&doc, &Assets::default());
+}
+
+/// Depths 10, 12 and 30 keep their number in the ConTeXt emission (#484).
+#[test]
+fn headings_deeper_than_nine_keep_their_depth_in_context() {
+    let mut source = String::new();
+    for lvl in [10, 12, 30] {
+        source.push_str(&format!("#כותרת(רמה: {lvl})[רמה{lvl}]\n\nגוף.\n\n"));
+    }
+    let doc = read(&source, Unprintable::Stop);
+    let tex = context::emit(&doc);
+    for lvl in [10, 12, 30] {
+        let want = format!("\\ksavdeepheading{{{lvl}}}{{רמה{lvl}}}");
+        assert!(tex.contains(&want), "{want} is not in\n{tex}");
+    }
 }

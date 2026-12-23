@@ -485,11 +485,10 @@ export const STRUCTURAL_NAMES: string[] = [
 ];
 
 /**
- * Nine, matching what the page can now show.
+ * How many levels the menus and command lists enumerate — nine.
  *
- * Typst itself has no ceiling, and neither does the outline — but past nine the
- * indent ramp runs into the text and one more level of nesting stops being a
- * thing a reader can see. A limit the page can honour beats a promise it cannot.
+ * This is not a ceiling on the model: headings parse, nest, number and fold at
+ * any depth, and the number box beside the dropdown reaches deeper levels.
  */
 export const MAX_LEVEL = 9;
 

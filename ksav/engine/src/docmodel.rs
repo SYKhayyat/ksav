@@ -196,13 +196,13 @@ pub(crate) fn is_name_char(c: char) -> bool {
 }
 
 /// The level a new heading written at `pos` takes: one past the heading whose
-/// section the caret is in, capped at the deepest level the page can show.
+/// section the caret is in. There is no ceiling — nesting is unlimited.
 pub(crate) fn level_under(doc: &str, pos: usize) -> u32 {
     let facts = scan_bytes(doc, false);
     let cs = calls(doc, &facts);
     let hs = headings(doc, &facts, &cs);
     let here = hs.iter().rfind(|h| h.from <= pos);
-    here.map_or(1, |h| (h.level + 1).min(MAX_LEVEL))
+    here.map_or(1, |h| h.level + 1)
 }
 
 fn is_letter(c: char) -> bool {
@@ -330,7 +330,6 @@ pub fn direction_request(input: &str) -> Reply {
 
 // ---------------------------------------------------------------- the headings
 
-const MAX_LEVEL: u32 = 9;
 const MAX_NAMED_LEVEL: u32 = 6;
 
 #[derive(Debug, Clone)]
@@ -1951,6 +1950,7 @@ pub fn brackets_request(input: &str) -> Reply {
 // ---------------------------------------------------------------- heading edits
 
 fn open_heading(lang: &str, level: u32) -> String {
+    let level = level.max(1);
     if level <= MAX_NAMED_LEVEL {
         let prefix = if lang == "en" { "h" } else { "כותרת" };
         format!("#{prefix}{level}")
@@ -1964,11 +1964,11 @@ fn open_heading(lang: &str, level: u32) -> String {
 }
 
 fn set_level(text: &str, h: &Heading, level: u32) -> Option<(String, usize)> {
-    let clamped = level.clamp(1, MAX_LEVEL);
-    if h.level_fixed || clamped == h.level {
+    let wanted = level.max(1);
+    if h.level_fixed || wanted == h.level {
         return None;
     }
-    let head = open_heading(h.lang, clamped);
+    let head = open_heading(h.lang, wanted);
     let start = h.body_from.checked_sub(1)?;
     let mut out = String::with_capacity(text.len() + head.len());
     out.push_str(&text[..h.from]);
@@ -2165,7 +2165,7 @@ fn line_trimmed(text: &str, pos: usize) -> (&str, usize, usize) {
 /// A heading whose level the prelude pins cannot be re-levelled at all, and one
 /// already at the level asked for has nothing to do.
 fn can_set_level(h: &Heading, level: u32) -> bool {
-    !h.level_fixed && level.clamp(1, MAX_LEVEL) != h.level
+    !h.level_fixed && level.max(1) != h.level
 }
 
 /// Can the line in hand become a heading at `level`? A line that is already
@@ -2480,7 +2480,7 @@ pub fn heading_edit_request(input: &str) -> Reply {
             let allowed = if op == "promote" {
                 h.level > 1 && can_set_level(h, h.level.saturating_sub(1))
             } else {
-                h.level < MAX_LEVEL && can_set_level(h, h.level + 1)
+                can_set_level(h, h.level + 1)
             };
             let target = if op == "promote" {
                 h.level.wrapping_sub(1)
@@ -2536,8 +2536,7 @@ pub fn heading_edit_request(input: &str) -> Reply {
             if let Some(refusal) = needs_pos(op) {
                 return refusal;
             }
-            let level =
-                section_at(&hs, pos.unwrap_or(0)).map_or(1, |h| (h.level + 1).min(MAX_LEVEL));
+            let level = section_at(&hs, pos.unwrap_or(0)).map_or(1, |h| h.level + 1);
             Reply::ok(json!({ "level": level }))
         }
         // Every heading in the document, with what the view needs to ask the
@@ -2603,7 +2602,7 @@ pub fn heading_edit_request(input: &str) -> Reply {
                     .is_some_and(|h| h.level > 1 && can_set_level(h, h.level - 1)),
                 "demote" => pos
                     .and_then(|p| section_at(&hs, p))
-                    .is_some_and(|h| h.level < MAX_LEVEL && can_set_level(h, h.level + 1)),
+                    .is_some_and(|h| can_set_level(h, h.level + 1)),
                 "set-level" | "make" => match pos {
                     None => false,
                     Some(p) => {

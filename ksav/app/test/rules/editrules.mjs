@@ -167,6 +167,22 @@ async function main() {
     same("headingedit · demote · and one level deeper", down.edit?.text?.slice(0, 8), "#כותרת3[");
     same("headingedit · level-under · one below the section the caret is in", (await ask("/headingedit", { text: doc, pos: 3, op: "level-under" })).level, 3);
     same("headingedit · level-under · and 1 with no heading above it", (await ask("/headingedit", { text: "גוף\n", pos: 2, op: "level-under" })).level, 1);
+    const deepDoc = "#כותרת(רמה: 30)[עמוק]\n\nגוף\n";
+    same(
+      "headingedit · demote · past nine keeps the depth rather than stopping (depth 30 → 31)",
+      (await ask("/headingedit", { text: deepDoc, pos: 0, op: "demote" })).edit?.text,
+      "#כותרת(רמה: 31)[עמוק]\n\nגוף\n",
+    );
+    same(
+      "headingedit · level-under · below a depth-30 heading is 31",
+      (await ask("/headingedit", { text: deepDoc, pos: 0, op: "level-under" })).level,
+      31,
+    );
+    same(
+      "headingedit · headings · a depth-12 heading is reported at 12",
+      (await ask("/headingedit", { text: "#כותרת(רמה: 12)[עמוק]\n", pos: null, op: "headings" })).headings?.map((h) => h.level),
+      [12],
+    );
     const moved = await ask("/headingedit", { text: doc, pos: 3, op: "move", by: 1 });
     same(
       "headingedit · move · the whole section swaps with the one below, gap and all",

@@ -139,6 +139,14 @@
 \processcommalist
   [section,subsection,subsubsection,subsubsubsection,subsubsubsubsection,subsubsubsubsubsection]
   \ksavsetuphead
+% The level itself for a heading deeper than the six named heads (#484).
+% Its look is passed by \ksavheadingwith, so nothing is clamped to the sixth.
+\protected\def\ksavdeepheading#1#2%
+  {\begingroup
+   \ksavheadbefore{#1}%
+   \ksavheadstyle #2\par
+   \ksavheadafter
+   \endgroup}
 \def\ksavheadalign{\ksavheadsides{\ksavheadknob{יישור}}}
 \def\ksavheadsides#1{\ifcsname ksavheadside:#1\endcsname\lastnamedcs\fi}
 % ConTeXt's flushleft and flushright name the paragraph's start and end, not

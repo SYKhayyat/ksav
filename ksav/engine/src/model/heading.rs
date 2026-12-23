@@ -21,12 +21,23 @@ use super::tex::{tex, Tex};
 use super::{Align, Args, Call, Command, Measure, Opt, Unit, Value};
 use crate::DocConfig;
 
-/// The levels the prelude's ramp tells apart, and so the heads the TeX macros
-/// have. A deeper heading is the sixth with a look of its own.
+/// The levels the prelude's ramp tells apart, and so the named heads the TeX
+/// macros have. Deeper headings use `\ksavdeepheading`, which takes the level
+/// itself, so this is how many built-in names exist rather than a ceiling.
 pub(super) const LEVELS: usize = 6;
 
-/// The levels `#הגדרות_כותרת1` … `9` can set.
+/// The levels `#הגדרות_כותרת1` … `9` name, and the width of the shipped ramps.
+/// A settings call for a deeper level is still honoured: the tuple grows to it.
 const SETTABLE: usize = 9;
+
+/// Which TeX head command a heading is written with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Head {
+    /// One of the six built-in names (`\section` … `\subsubparagraph`).
+    Named(usize),
+    /// A level deeper than the six names: `\ksavdeepheading{level}{…}`.
+    Deep,
+}
 
 const ALL: &str = "הגדרות_כותרות";
 const ONE: &str = "הגדרות_כותרת";
@@ -130,8 +141,9 @@ impl Headings {
             None => vec![Value::None],
         };
         let last = each.last().cloned().unwrap_or(Value::None);
-        if each.len() < SETTABLE {
-            each.resize(SETTABLE, last);
+        let width = SETTABLE.max(level);
+        if each.len() < width {
+            each.resize(width, last);
         }
         each[level - 1] = value.clone();
         Value::List(each)
@@ -226,12 +238,22 @@ impl Headings {
         out
     }
 
-    /// The head a heading of this level is written with, from 0, and the look
-    /// to write beside it when the head's own is another.
-    pub fn head(&self, level: u32, look: &Look, text: fn(&str) -> Tex) -> (usize, Option<Tex>) {
-        let head = (level.max(1) as usize).min(LEVELS) - 1;
+    /// The head a heading of this level is written with, and the look to write
+    /// beside it when the head's own is another. A level past the six named
+    /// heads is never flattened to the sixth: it gets `Head::Deep` and its own
+    /// look, which carries its size, slant and indent.
+    pub fn head(&self, level: u32, look: &Look, text: fn(&str) -> Tex) -> (Head, Option<Tex>) {
+        let level = level.max(1) as usize;
         let keys = look.keys(text);
-        (head, (keys != self.written[head]).then_some(keys))
+        if level <= LEVELS {
+            let head = level - 1;
+            (
+                Head::Named(head),
+                (keys != self.written[head]).then_some(keys),
+            )
+        } else {
+            (Head::Deep, Some(keys))
+        }
     }
 }
 

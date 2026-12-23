@@ -301,3 +301,67 @@ fn both_tex_writers_refuse_an_unknown_heading_knob() {
         );
     }
 }
+
+/// Depth 10, 12 and 30 are real in the engine as well as the page (#484): the
+/// outline reports them, promote/demote/set-level move them without a ceiling,
+/// and level-under opens the next level rather than stopping at nine.
+#[test]
+fn headings_deeper_than_nine_keep_their_depth_in_the_heading_services() {
+    use serde_json::{json, Value};
+    fn ask(request: Value) -> Value {
+        let text = ksav_engine::docmodel::heading_edit_request(&request.to_string()).json();
+        serde_json::from_str(&text).expect("a json answer")
+    }
+    for level in [10u32, 12, 30] {
+        let source = format!("#כותרת(רמה: {level})[כותרת]\n\nגוף.\n");
+        let answer = ask(json!({"text": source, "op": "headings"}));
+        let rows = answer["headings"].as_array().expect("headings rows");
+        assert_eq!(rows.len(), 1, "{answer}");
+        assert_eq!(rows[0]["level"], level, "{answer}");
+
+        let outlined: Value = serde_json::from_str(
+            &ksav_engine::docmodel::outline_request(&json!({"text": source}).to_string()).json(),
+        )
+        .expect("outline json");
+        assert_eq!(outlined["rows"][0]["level"], level, "{outlined}");
+
+        let demoted = ask(json!({"text": source, "op": "demote", "pos": 0}));
+        assert_eq!(
+            demoted["edit"]["text"].as_str().unwrap_or(""),
+            format!("#כותרת(רמה: {})[כותרת]\n\nגוף.\n", level + 1),
+            "{demoted}"
+        );
+        let promoted = ask(json!({"text": source, "op": "promote", "pos": 0}));
+        assert_eq!(
+            promoted["edit"]["text"].as_str().unwrap_or(""),
+            format!("#כותרת(רמה: {})[כותרת]\n\nגוף.\n", level - 1),
+            "{promoted}"
+        );
+        let under = ask(json!({"text": source, "op": "level-under", "pos": 0}));
+        assert_eq!(under["level"], level + 1, "{under}");
+        let can = ask(json!({"text": source, "op": "can", "action": "demote", "pos": 0}));
+        assert_eq!(can["enabled"], true, "{can}");
+    }
+    let source = "#כותרת1[ראשית]\n\nגוף.\n";
+    let levelled = ask(json!({"text": source, "op": "set-level", "pos": 0, "level": 30}));
+    assert_eq!(
+        levelled["edit"]["text"].as_str().unwrap_or(""),
+        "#כותרת(רמה: 30)[ראשית]\n\nגוף.\n",
+        "{levelled}"
+    );
+}
+
+/// The page itself lays out headings at 10, 12 and 30, and each enters the
+/// table of contents as a heading rather than disappearing or flattening.
+#[test]
+fn headings_at_depth_ten_twelve_and_thirty_reach_the_page() {
+    for level in [10u32, 12, 30] {
+        let src = format!("#תוכן()\n\n#כותרת(רמה: {level})[{MARK}]\n\nגוף.\n");
+        let lines = lines_of(&src);
+        let hits = lines.iter().filter(|l| l.contains(MARK)).count();
+        assert!(
+            hits >= 2,
+            "level {level} should appear in the contents and on the page, found {hits}: {lines:?}"
+        );
+    }
+}

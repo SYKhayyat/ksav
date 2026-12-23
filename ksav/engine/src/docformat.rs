@@ -185,11 +185,7 @@ impl Dialect {
 
     fn heading(self, level: u32, text: &str) -> String {
         match self {
-            Dialect::Markdown => format!(
-                "\n\n{} {}\n\n",
-                "#".repeat(level.clamp(1, 6) as usize),
-                text
-            ),
+            Dialect::Markdown => format!("\n\n{} {}\n\n", "#".repeat(level.max(1) as usize), text),
             Dialect::Org => format!("\n\n{} {}\n\n", "*".repeat(level.max(1) as usize), text),
             Dialect::Plain => format!("\n\n{text}\n\n"),
         }

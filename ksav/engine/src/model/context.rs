@@ -57,8 +57,9 @@ pub const KSAV_ENV: &str = include_str!("ksav-env.tex");
 /// The file [`font_map`] is written to, which the document reads.
 pub const FONT_MAP: &str = "ksav-fonts.tex";
 
-/// ConTeXt's head for each heading level; a deeper heading is written as the
-/// last. None is numbered (#354): `DocConfig::numbering` is page numbers.
+/// ConTeXt's head for the six named heading levels. A deeper one is written
+/// with `\ksavdeepheading{level}`, which leaves its level intact (#484). None
+/// is numbered (#354): `DocConfig::numbering` is page numbers.
 const HEADS: [&str; heading::LEVELS] = [
     "section",
     "subsection",
@@ -648,7 +649,12 @@ impl Writer<'_> {
         if let Some(keys) = &own {
             self.put(&tex!["\\ksavheadingwith{", keys, "}{"]);
         }
-        self.put(&tex!["\\", HEADS[head], "{"]);
+        match head {
+            heading::Head::Named(i) => self.put(&tex!["\\", HEADS[i], "{"]),
+            heading::Head::Deep => {
+                self.put(&tex!["\\ksavdeepheading{", h.level.max(1), "}{"]);
+            }
+        }
         self.small_caps = look.small_caps;
         if look.underline {
             self.lit("\\ksavheadline{");

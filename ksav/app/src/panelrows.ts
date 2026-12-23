@@ -15,7 +15,7 @@
 //   1. **How far to indent.** `8 + level * 14` in the outline, `8 + depth * 14`
 //      in the notes pane. One rule, two spellings, and nothing comparing them.
 //   2. **What a row's words are.** The notes pane flattens the markup with
-//      `plainText`, so a row reads *"עיין שם היטב"*. The history panel takes
+//      the engine's words, so a row reads *"עיין שם היטב"*. The history panel takes
 //      the first non-blank line raw — so a snapshot of a document that opens
 //      with a title page is listed as `#שער[קונטרס בעניני שבת]`, markup and
 //      all. The two panels were asked the same question and gave different
@@ -42,7 +42,7 @@
 // what a click does — a row carries a [`RowAction`] saying what it *is for*, and
 // the shell's six lines of `switch` perform it.
 
-import { plainText } from "./plaintext";
+import { wordsOf } from "./words";
 import type { OutlineRow } from "./ksav-lang";
 import type { NoteSpan } from "./notes";
 import type { MarkSpan } from "./marks";
@@ -218,8 +218,8 @@ const GIST = 60;
  * a cut can land between a letter and its own vowels. Combining marks are
  * therefore not counted and never separated from the letter they belong to.
  */
-export function gist(text: string, limit = GIST): string {
-  const flat = plainText(text).replace(/\s+/gu, " ").trim();
+export async function gist(text: string, limit = GIST): Promise<string> {
+  const flat = await wordsOf(text);
   let letters = 0;
   let end = -1;
   for (const ch of flat) {
@@ -264,8 +264,8 @@ export function outlineList(items: readonly OutlineRow[]): PanelList {
 }
 
 /** Markup out, whitespace collapsed — a note's words as words. */
-function flat(text: string): string {
-  return plainText(text).replace(/\s+/gu, " ").trim();
+async function flat(text: string): Promise<string> {
+  return wordsOf(text);
 }
 
 /**
@@ -280,7 +280,7 @@ function flat(text: string): string {
  * the note directly under the note, and the sentence it is supposed to show
  * cannot be read through it.
  */
-function lineAround(doc: string, n: NoteSpan): string | undefined {
+async function lineAround(doc: string, n: NoteSpan): Promise<string | undefined> {
   const from = doc.lastIndexOf("\n", Math.max(0, n.from - 1)) + 1;
   const nl = doc.indexOf("\n", n.from);
   const to = nl < 0 ? doc.length : nl;
@@ -288,7 +288,8 @@ function lineAround(doc: string, n: NoteSpan): string | undefined {
   // a deferred note: its prose is on another line entirely, and everything from
   // the marker to there would go with it.
   const end = Math.min(n.to, to);
-  const line = flat(doc.slice(from, n.from)) + " † " + flat(doc.slice(end, to));
+  const [left, right] = await Promise.all([flat(doc.slice(from, n.from)), flat(doc.slice(end, to))]);
+  const line = left + " † " + right;
   const said = line.replace(/\s+/gu, " ").trim();
   return said === "†" ? undefined : said;
 }
@@ -303,11 +304,11 @@ function lineAround(doc: string, n: NoteSpan): string | undefined {
  * within its own series, which is the right count in the right series and still
  * not the right glyph.
  */
-export function noteList(
+export async function noteList(
   items: readonly NoteSpan[],
   doc = "",
   printed: readonly (string | null)[] = [],
-): PanelList {
+): Promise<PanelList> {
   if (!items.length) return { rows: [], empty: "notesPaneEmpty", hidden: 0 };
   // Counted **within its own series**, because that is how notes are numbered.
   //
@@ -338,29 +339,31 @@ export function noteList(
   // saying `הערה` is noise that makes the drawer harder to read, not easier.
   const many = seen.size > 1;
   return {
-    rows: items.map((n, i) => ({
-      does: { kind: "note", at: n.bodyFrom, marker: n.from },
-      indent: n.depth,
-      id: `note:${n.series}:${n.command}:${n.bodyFrom}`,
-      chip: printed[i] ?? String(ordinals[i]),
-      // The whole note, and the sentence it hangs off — *"the notes drawer
-      // should expand to the whole note, and to the line the note sits on"*.
-      // One line of a note is enough to recognise it and never enough to read
-      // it, and a note read away from the sentence it annotates is half a note.
-      full: flat(n.text),
-      context: doc ? lineAround(doc, n) : undefined,
-      // The quiet label: which series this note prints in, and — for a note
-      // written the deferred way — what its two halves are called in the source,
-      // because reading a row without that means hunting for which marker this
-      // prose belongs to. The series comes first: it is what tells a `ב` in the
-      // mareh-mekomos band apart from a `2` in the ביאור band, and the ordinal
-      // beside it means nothing without it.
-      note: [many ? n.series : null, n.deferred?.name].filter(Boolean).join(" · ") || undefined,
-      // A marker whose body is not written yet has no words; naming the command
-      // is the only honest thing left to show.
-      label: gist(n.text) || "#" + n.command,
-      title: n.deferred ? "noteJumpDeferred" : "noteJump",
-    })),
+    rows: await Promise.all(
+      items.map(async (n, i) => ({
+        does: { kind: "note" as const, at: n.bodyFrom, marker: n.from },
+        indent: n.depth,
+        id: `note:${n.series}:${n.command}:${n.bodyFrom}`,
+        chip: printed[i] ?? String(ordinals[i]),
+        // The whole note, and the sentence it hangs off — *"the notes drawer
+        // should expand to the whole note, and to the line the note sits on"*.
+        // One line of a note is enough to recognise it and never enough to read
+        // it, and a note read away from the sentence it annotates is half a note.
+        full: await flat(n.text),
+        context: doc ? await lineAround(doc, n) : undefined,
+        // The quiet label: which series this note prints in, and — for a note
+        // written the deferred way — what its two halves are called in the source,
+        // because reading a row without that means hunting for which marker this
+        // prose belongs to. The series comes first: it is what tells a `ב` in the
+        // mareh-mekomos band apart from a `2` in the ביאור band, and the ordinal
+        // beside it means nothing without it.
+        note: [many ? n.series : null, n.deferred?.name].filter(Boolean).join(" · ") || undefined,
+        // A marker whose body is not written yet has no words; naming the command
+        // is the only honest thing left to show.
+        label: (await gist(n.text)) || "#" + n.command,
+        title: n.deferred ? "noteJumpDeferred" : "noteJump",
+      })),
+    ),
     empty: null,
     hidden: 0,
   };
@@ -384,7 +387,7 @@ export function noteList(
  * translates it through `markClass.<name>`, and a class with no key would show
  * its own name rather than a blank.
  */
-export function markList(items: readonly MarkSpan[], order: readonly string[]): PanelList {
+export async function markList(items: readonly MarkSpan[], order: readonly string[]): Promise<PanelList> {
   if (!items.length) return { rows: [], empty: "marksPaneEmpty", hidden: 0 };
   const rows: PanelRow[] = [];
   for (const cls of order) {
@@ -397,18 +400,22 @@ export function markList(items: readonly MarkSpan[], order: readonly string[]): 
       label: cls,
       id: "markclass:" + cls,
     });
-    for (const m of mine) {
-      rows.push({
-        does: { kind: "jump", at: m.from },
-        indent: 1,
-        id: `mark:${m.cls}:${m.from}`,
-        // A mark whose words are not written yet — `#גמרא[][]` straight out of
-        // the Insert menu — has nothing to show but what it is, and naming the
-        // command is the only honest row left.
-        label: gist(m.text) || "#" + m.command,
-        full: flat(m.text) || undefined,
-      });
-    }
+    const built = await Promise.all(
+      mine.map(async (m) => {
+        const [label, full] = await Promise.all([gist(m.text), flat(m.text)]);
+        return {
+          does: { kind: "jump" as const, at: m.from },
+          indent: 1,
+          id: `mark:${m.cls}:${m.from}`,
+          // A mark whose words are not written yet — `#גמרא[][]` straight out of
+          // the Insert menu — has nothing to show but what it is, and naming the
+          // command is the only honest row left.
+          label: label || "#" + m.command,
+          full: full || undefined,
+        };
+      }),
+    );
+    rows.push(...built);
   }
   return { rows, empty: null, hidden: 0 };
 }
@@ -420,22 +427,21 @@ export function markList(items: readonly MarkSpan[], order: readonly string[]): 
  * because "which end is the newest" is exactly the sort of thing that is right
  * in one caller and wrong in the next.
  */
-export function historyList(snapshots: readonly Snapshot[]): PanelList {
+export async function historyList(snapshots: readonly Snapshot[]): Promise<PanelList> {
   if (!snapshots.length) return { rows: [], empty: "noHistory", hidden: 0 };
-  return {
-    rows: snapshots
+  const rows = await Promise.all(
+    snapshots
       .map((s, index) => ({ s, index }))
       .reverse()
-      .map(({ s, index }) => ({
+      .map(async ({ s, index }) => ({
         does: { kind: "restore" as const, index },
         indent: 0,
-        label: gist(s.body) || "—",
+        label: (await gist(s.body)) || "—",
         when: s.t,
         id: String(s.t),
       })),
-    empty: null,
-    hidden: 0,
-  };
+  );
+  return { rows, empty: null, hidden: 0 };
 }
 
 /**
@@ -451,17 +457,17 @@ export function historyList(snapshots: readonly Snapshot[]): PanelList {
  * that is the coordinate the writer is actually holding in their head on each
  * side.
  */
-export function findList(
+export async function findList(
   result: FindResult,
   query: string,
   scope: SearchScope,
-): PanelList {
+): Promise<PanelList> {
   if (!query) return { rows: [], empty: "findNothingAsked", hidden: 0 };
   const rows: PanelRow[] = [];
   const source = result.hits.filter((h) => h.where === "source");
   const printed = result.hits.filter((h) => h.where === "preview");
 
-  const group = (heading: string, hits: readonly Hit[], empty: string) => {
+  const group = async (heading: string, hits: readonly Hit[], empty: string) => {
     rows.push({
       does: { kind: "hit" },
       indent: 0,
@@ -473,9 +479,9 @@ export function findList(
       rows.push({ does: { kind: "hit" }, indent: 1, label: empty, id: "findempty:" + heading });
       return;
     }
-    for (const h of hits) {
-      rows.push({
-        does: { kind: "hit", at: h.at, page: h.page, y: h.y },
+    const built = await Promise.all(
+      hits.map(async (h) => ({
+        does: { kind: "hit" as const, at: h.at, page: h.page, y: h.y },
         indent: 1,
         id: `hit:${h.where}:${h.file ?? ""}:${h.line ?? ""}:${h.page ?? ""}:${h.from}`,
         chip: h.where === "preview" ? String(h.page) : String(h.line),
@@ -483,16 +489,17 @@ export function findList(
         // it, line 12 of an included chapter and line 12 of the sefer that
         // included it are the same row twice.
         note: h.file ?? undefined,
-        label: gist(h.text),
+        label: await gist(h.text),
         full: h.text,
-      });
-    }
+      })),
+    );
+    rows.push(...built);
   };
 
   // Only the groups the search actually looked in. A "0 in the source" heading
   // under a preview-only scope would be a count of something nobody counted,
   // which is worse than no heading at all.
-  if (scope !== "preview") group("findInSource", source, "findNoSourceHits");
+  if (scope !== "preview") await group("findInSource", source, "findNoSourceHits");
   if (scope !== "source") {
     if (result.previewUnavailable) {
       // Said out loud, and said *instead of* an empty list. "No matches" and
@@ -505,7 +512,7 @@ export function findList(
         id: "findgroup:unavailable",
       });
     } else {
-      group("findOnPage", printed, "findNoPageHits");
+      await group("findOnPage", printed, "findNoPageHits");
     }
   }
   return { rows, empty: null, hidden: result.hidden };

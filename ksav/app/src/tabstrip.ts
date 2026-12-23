@@ -441,9 +441,9 @@ async function renameTab(i: number) {
  * keystroke**, and they are not cheap:
  *
  *   - `renderOutline()` scans the document and rebuilds the list.
- *   - `renderNotesPane()` scans it, then calls `plainText()` once per note — on
- *     a sefer with 200 notes that is 200 more scanner invocations and ~600 DOM
- *     nodes, per character typed.
+ *   - `renderNotesPane()` scans it, then asks the engine's `words` service
+ *     once per note — on a sefer with 200 notes that is 200 more word asks and
+ *     ~600 DOM nodes, per character typed (#373).
  *   - `renderReviewPanel()` scans, rebuilds, and in doing so **destroys the
  *     reviewer-name input** — including while somebody is typing into it. That
  *     one is not a performance bug at all; it is why the field could not be

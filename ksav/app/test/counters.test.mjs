@@ -33,7 +33,7 @@ export async function run() {
   // these numbers would pass while measuring nothing.
   {
     const now = counters();
-    const allNumbers = [now.compiles, now.lex, now.scanMiss, now.markup].every((n) => Number.isInteger(n));
+    const allNumbers = [now.compiles, now.lex, now.scanMiss].every((n) => Number.isInteger(n));
     ok("every tally is a number, so a ratchet over them cannot pass on `undefined`", allNumbers, JSON.stringify(now));
     check("the layout tally starts from a number the module owns", Number.isInteger(now.compiles), true);
   }
@@ -44,13 +44,11 @@ export async function run() {
     exposeCounters({
       lex: () => lex,
       scanMiss: () => 7,
-      markup: () => 2,
     });
     check("a registered source is the answer", counters().lex, 3);
-    check("…and the other two come from their own sources", counters().scanMiss, 7);
+    check("…and the other comes from its own source", counters().scanMiss, 7);
     lex = 4;
     check("the answer is read on every call, not captured once", counters().lex, 4);
-    check("the markup count is the plaintext tally", counters().markup, 2);
   }
 
   // ------------------------------------------------ 3. the layout tally only rises
@@ -72,7 +70,7 @@ export async function run() {
   // a *copy* the counters made at registration, every fence would read the same
   // numbers before and after typing and "typing costs nothing" would pass.
   {
-    exposeCounters({ lex: () => 11, scanMiss: () => 0, markup: () => 0 });
+    exposeCounters({ lex: () => 11, scanMiss: () => 0 });
     const hook = globalThis.__ksavCounters;
     ok("registering puts a callable on the global the browser fence reads", typeof hook === "function", typeof hook);
     check("…and it answers what the module answers", hook?.().lex, 11);

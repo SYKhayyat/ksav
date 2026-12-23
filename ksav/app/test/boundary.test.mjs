@@ -74,7 +74,7 @@ const SOURCES = readdirSync(SRC)
   .map((f) => [f, readFileSync(path.join(SRC, f), "utf8")]);
 
 /** The modules that hold the grammar. Anything importing one of them reads it. */
-const GRAMMAR = ["spans", "notes", "plaintext", "numbering", "deferred", "structure", "narrowing"];
+const GRAMMAR = ["spans", "notes", "numbering", "deferred", "structure", "narrowing"];
 const importsGrammar = (body) =>
   new RegExp(`from "\\./(${GRAMMAR.join("|")})"`, "u").test(body);
 
@@ -98,12 +98,6 @@ const MODEL = [
     service: "notes",
     issue: 320,
     why: "the note index, rebuilt in TypeScript on every keystroke; the engine's `notes` answers it",
-  },
-  {
-    file: "plaintext",
-    service: "words",
-    issue: 373,
-    why: "the words of a range, for the gist and the excerpt; the engine's `words` answers it",
   },
   {
     file: "numbering",
@@ -153,11 +147,14 @@ const codeLines = (body) =>
  * not a second answer added — the private regexes they replace were already
  * reading the grammar, and the sweep in `spans.test.mjs` now forbids another.
  *
- * 84 → 85 (2026-12-22, #238): `scanmirror.ts` is the editor's half of the
+ * 83 → 84 (2026-12-22, #238): `scanmirror.ts` is the editor's half of the
  * engine's stateful scan; it reads `docTextOf` and installs the engine's
  * answer. A transport, not a new decision — `owners.mjs` classifies it so.
+ *
+ * 84 → 83 (#373): `plaintext.ts`, the words of a range, is deleted; the engine's
+ * `words` service answers it and the callers ask that.
  */
-const READERS = 84;
+const READERS = 83;
 
 /** The debt may shrink; a new entry needs an issue and a service that answers it. */
 const DEBT = MODEL.length;
@@ -165,9 +162,9 @@ const DEBT = MODEL.length;
 /**
  * Debt whose answer the engine does not have yet, so the entry names `null`.
  *
- * None today: `words` answers what `plaintext.ts` asks (#373). A count of these
- * is the difference between *move this* and *build this first*, and it may not
- * grow either.
+ * None today: the `words` service is built and `plaintext.ts` is deleted (#373).
+ * A count of these is the difference between *move this* and *build this first*,
+ * and it may not grow either.
  */
 const NO_SERVICE_YET = 0;
 

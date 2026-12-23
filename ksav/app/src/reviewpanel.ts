@@ -100,28 +100,31 @@ function setReviewView(v: review.ReviewView) {
   replaceDoc(next);
 }
 
-export function renderReviewPanel(scanned?: Scan) {
+export async function renderReviewPanel(scanned?: Scan) {
   const box = document.getElementById("review-body");
   if (!box || !runtime.view) return;
-  box.replaceChildren(
-    ...panelviews.reviewPanel(
-      {
-        marks: review.scanMarks(docTextOf(runtime.view.state.doc), scanned),
-        reading: reviewView(),
-        reviewer: settings.reviewer ?? "",
+  const doc = docTextOf(runtime.view.state.doc);
+  const built = await panelviews.reviewPanel(
+    {
+      marks: review.scanMarks(doc, scanned),
+      reading: reviewView(),
+      reviewer: settings.reviewer ?? "",
+    },
+    {
+      setReading: setReviewView,
+      mark: markReview,
+      comment: () => voidAction("general", addComment),
+      setReviewer: (name) => {
+        settings.reviewer = name;
+        saveSettings();
       },
-      {
-        setReading: setReviewView,
-        mark: markReview,
-        comment: () => voidAction("general", addComment),
-        setReviewer: (name) => {
-          settings.reviewer = name;
-          saveSettings();
-        },
-        goTo: (m) => jumpTo(m.from),
-        decide: decideMark,
-        decideAll: (d) => voidAction("general", () => decideEverything(d)),
-      },
-    ),
+      goTo: (m) => jumpTo(m.from),
+      decide: decideMark,
+      decideAll: (d) => voidAction("general", () => decideEverything(d)),
+    },
   );
+  // An answer that arrives after the document changed is dropped, as the side
+  // panes drop a stale scan.
+  if (!runtime.view || docTextOf(runtime.view.state.doc) !== doc) return;
+  box.replaceChildren(...built);
 }

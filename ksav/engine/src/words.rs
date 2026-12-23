@@ -1,13 +1,15 @@
 //! The words a range of a document prints, with its markup taken out (#373).
 //!
-//! The one answer `app/src/plaintext.ts` gave in TypeScript, over the wire:
-//! every comment, call, argument list and content-group bracket becomes a
+//! The one answer `app/src/plaintext.ts` used to give in TypeScript, over the
+//! wire: every comment, call, argument list and content-group bracket becomes a
 //! single space, runs of whitespace collapse, and Typst's native heading
 //! markers (`= `) go. The offsets in and out are UTF-16, as in `scan.rs` and
-//! `noteindex.rs`: the editor's.
+//! `noteindex.rs`: the editor's. The TypeScript module is deleted (#373); this is
+//! the only implementation now, and the view asks it through `words`.
 //!
-//! The rules mirror `plaintext.ts::markupOf` + `plainTextIn` exactly;
-//! `app/test/rules/scanners.mjs` holds the two answers equal on the corpus.
+//! The long-way definition that held the answer still (`wordsTheLongWay` in
+//! `app/test/plaintextcost.test.mjs`) lives here as `tests::long_way` and is
+//! held against the fast path over the corpus.
 
 use std::collections::HashMap;
 
@@ -312,6 +314,10 @@ mod tests {
     /// The definition written out the long way: every markup range, clipped to
     /// the range asked about, sorted, merged, then cut out of the text. The
     /// fast answer above is held to this over the repository's own corpus.
+    ///
+    /// Moved here from `app/test/plaintextcost.test.mjs` with the deletion of
+    /// `plaintext.ts` (#373): it was written to hold a refactor still, not to
+    /// bless the broken nested-argument answer.
     fn long_way(text: &str, from: usize, to: usize) -> String {
         let from_b = utf16_to_byte(text, from).unwrap();
         let to_b = utf16_to_byte(text, to).unwrap();

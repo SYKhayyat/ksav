@@ -89,7 +89,7 @@ export async function run() {
     // The renderers must accept the scan, and the pane module must not take one.
     const rows = srcOf("rowlists.ts");
     ok("the outline renderer takes a scan", /export function renderOutline\(scanned\?: Scan\)/u.test(rows));
-    ok("the notes renderer takes one too", /export function renderNotesPane\(scanned\?: Scan\)/u.test(rows));
+    ok("the notes renderer takes one too", /export async function renderNotesPane\(scanned\?: Scan\)/u.test(rows));
     ok(
       "…and both renderers build over that scan when they are given one",
       /scanned \? notesOf\(doc, scanned\) : notesIn\(doc\)/u.test(rows) &&

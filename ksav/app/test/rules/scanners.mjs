@@ -22,7 +22,10 @@
 // # What is compared
 //
 // The seven facts the two share, each its own rule, so a disagreement names what
-// kind of thing disagrees rather than "the scans differ":
+// kind of thing disagrees rather than "the scans differ". The words of a range
+// are no longer one of the two: `plaintext.ts` is deleted (#373) and the engine's
+// `words` service is the only answer, held to the long-way definition in
+// `engine/src/words.rs`:
 //
 //   frames · content groups · comments · delimiters · closes · raws · strings
 //
@@ -82,7 +85,6 @@ async function buildSide(entry, name) {
 import { formatsFor } from "./formats.mjs";
 
 const { scan: localScan } = await buildSide("spans", "rules-spans.mjs");
-const { plainTextIn } = await buildSide("plaintext", "rules-plaintext.mjs");
 
 /**
  * The engine's scan, over the loopback, with the server started here.
@@ -155,42 +157,6 @@ const scanByEngine = async (text) => {
   return answer;
 };
 
-const wordsByEngine = async (text, from, to) => {
-  const r = await fetch(`${engine.url}/words`, {
-    method: "POST",
-    body: JSON.stringify({ text, from, to }),
-    signal: AbortSignal.timeout(120_000),
-  });
-  const answer = await r.json();
-  if (!answer.ok) throw new Error(`the engine refused the words: ${answer.error ?? JSON.stringify(answer).slice(0, 200)}`);
-  return answer.words;
-};
-
-/** A bounded spread of ranges through a document: bodies, groups, comments, and random cuts. */
-function rangesOf(text, scan) {
-  const at = new Set();
-  const add = (from, to) => {
-    const a = Math.max(0, Math.min(from, text.length));
-    const b = Math.max(a, Math.min(to, text.length));
-    if (b > a) at.add(`${a}:${b}`);
-  };
-  add(0, text.length);
-  for (const g of scan.contentGroups.slice(0, 8)) add(g.from, g.to);
-  for (const c of scan.comments.slice(0, 4)) add(c.from, c.to);
-  for (const n of scan.nodes) {
-    for (const b of n.bodies) add(b.from, b.to);
-    if (at.size > 24) break;
-  }
-  let seed = 0x51ed;
-  for (let i = 0; i < 16 && text.length; i++) {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    const a = seed % (text.length + 1);
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    add(a, a + (seed % Math.max(1, Math.min(4096, text.length))));
-  }
-  return [...at].map((k) => k.split(":").map(Number));
-}
-
 const results = [];
 const record = (id, ok, detail) => {
   if (FILTER && !id.includes(FILTER)) return;
@@ -220,25 +186,10 @@ for (const doc of docs) {
     const detail = disagreement(a, b);
     record(`scanners · ${doc.name} · the ${name} agree`, detail === "", detail);
   }
-  // #373: the words of a range, and the whole document, are one answer.
-  {
-    let detail = "";
-    for (const [from, to] of rangesOf(text, mine)) {
-      const localWords = plainTextIn(mine, from, to);
-      let engineWords;
-      try {
-        engineWords = await wordsByEngine(text, from, to);
-      } catch (e) {
-        detail = String(e.message ?? e).slice(0, 200);
-        break;
-      }
-      if (localWords !== engineWords) {
-        detail = `range ${from}..${to}: plaintext.ts ${JSON.stringify(localWords).slice(0, 120)} against engine ${JSON.stringify(engineWords).slice(0, 120)}`;
-        break;
-      }
-    }
-    record(`scanners · ${doc.name} · the words of a range agree`, detail === "", detail);
-  }
+  // #373: the words of a range were compared here against `plaintext.ts` while
+  // the view still answered them. The module is deleted and the engine's
+  // `words` service is the only answer; `engine/src/words.rs` holds it to the
+  // long-way definition over the corpus.
 }
 
 console.log(`  (${scanned} documents scanned both ways)`);

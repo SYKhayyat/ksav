@@ -140,10 +140,13 @@ export function toggleMarksPane() {
   runtime.rerenderChrome();
 }
 
-export function renderMarksPane(scanned?: Scan) {
+export async function renderMarksPane(scanned?: Scan) {
   if (!runtime.view) return;
   const doc = docTextOf(runtime.view.state.doc);
-  const rows = panelrows.markList(scanned ? marksOf(doc, scanned) : marksIn(doc), marks.MARK_CLASSES);
+  const rows = await panelrows.markList(scanned ? marksOf(doc, scanned) : marksIn(doc), marks.MARK_CLASSES);
+  // An answer for a text the writer has typed past is dropped, as the shared
+  // scan drops a stale one.
+  if (!runtime.view || docTextOf(runtime.view.state.doc) !== doc) return;
   // The class rows carry their Hebrew class name; `panelrows` does not resolve
   // language, so the translation happens here, once, where every other string in
   // this file is translated.
@@ -165,9 +168,10 @@ export function renderMarksPane(scanned?: Scan) {
  * name, which is the fake the item warns about and the only way this feature
  * can be got wrong while looking right.
  */
-export function renderFindPane() {
+export async function renderFindPane() {
   const host = document.getElementById("find-list");
   if (!host || !runtime.view) return;
+  const doc = docTextOf(runtime.view.state.doc);
   const query = (document.getElementById("find-query") as HTMLInputElement | null)?.value ?? "";
   const scope = settings.searchScope ?? "source";
   // The chooser on the drawer follows the setting, wherever the setting was
@@ -177,12 +181,14 @@ export function renderFindPane() {
   const chooser = document.getElementById("find-scope") as HTMLSelectElement | null;
   if (chooser && chooser.value !== scope) chooser.value = scope;
   const result = find.findIn(
-    docTextOf(runtime.view.state.doc),
+    doc,
     currentPageText(),
     query,
     { scope, caseSensitive: !!settings.searchCaseSensitive },
   );
-  const rows = panelrows.findList(result, query, scope);
+  const rows = await panelrows.findList(result, query, scope);
+  const nowQuery = (document.getElementById("find-query") as HTMLInputElement | null)?.value ?? "";
+  if (!runtime.view || docTextOf(runtime.view.state.doc) !== doc || nowQuery !== query) return;
   // The group headings and the two empty states carry i18n keys rather than
   // words: `panelrows` does not resolve language. The same arrangement as the
   // marks pane's class rows, and translated in the same place — here, once.
@@ -192,7 +198,7 @@ export function renderFindPane() {
   drawList(host, rows, LOOKS.find);
 }
 
-export function renderNotesPane(scanned?: Scan) {
+export async function renderNotesPane(scanned?: Scan) {
   if (!runtime.view) return;
   // A row jumps to wherever the prose actually is. For a deferred note that is
   // the `#גוף_הערה` at the end of the file, which is the whole point of the row:
@@ -204,7 +210,8 @@ export function renderNotesPane(scanned?: Scan) {
   // no longer names the same note simply matches nothing and that row counts
   // instead — which is why the marker is matched against the *current* scan
   // rather than cached against the one the compile saw.
-  const rows = panelrows.noteList(notes, doc, markersFor(notes, runtime.lastResult?.note_markers ?? []));
+  const rows = await panelrows.noteList(notes, doc, markersFor(notes, runtime.lastResult?.note_markers ?? []));
+  if (!runtime.view || docTextOf(runtime.view.state.doc) !== doc) return;
   for (const host of document.querySelectorAll<HTMLElement>(".notes-list")) {
     drawList(host, rows, LOOKS.notes);
   }

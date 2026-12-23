@@ -13,17 +13,17 @@
 // 2026-12-15, every one green when run alone.
 //
 // So this asserts **work**: how many times the editor asked for a layout, how
-// many times the lexer ran, how many *whole-document* scans were taken, how many
-// times the markup of the whole document was walked. Those counts are the same on
-// an idle machine and a loaded one, and they are what the writer feels: a
-// keystroke that re-lexes a 500 KB sefer is slow on every machine there will ever
-// be.
+// many times the lexer ran, how many *whole-document* scans were taken. Those
+// counts are the same on an idle machine and a loaded one, and they are what the
+// writer feels: a keystroke that re-lexes a 500 KB sefer is slow on every machine
+// there will ever be. The markup walk retired with `plaintext.ts` (#373): the
+// words are the engine's `words` service now, asked on the debounced beat.
 //
 // # What was measured on 2026-12-15, and what it says
 //
 // `gittin-perek-1` (120 KB), a six-character burst in the source box:
 //
-//   compiles 1 · lexer passes 6 · whole-document scans 6 · markup walks 1
+//   compiles 1 · lexer passes 6 · whole-document scans 6 (markup walks 1, then)
 //
 // and the same burst with a preview on screen: **1 compile, 5 scans**. So the
 // debounce does its job — one layout per burst — while the *model* is rebuilt for
@@ -38,9 +38,9 @@
 // # The counters
 //
 // `src/counters.ts` puts them on the window: they are the editor's own tallies
-// (`lexPassCount`, `scanMissCount`, `markupPassCount`, and the layout count added
-// for this fence), exposed under the same precedent as `customizeState()`. There
-// is no timing anywhere in this file, and there must never be one.
+// (`lexPassCount`, `scanMissCount`, and the layout count added for this fence),
+// exposed under the same precedent as `customizeState()`. There is no timing
+// anywhere in this file, and there must never be one.
 //
 // Needs: `KSAV_CHROMIUM` and a fresh `dist/` (`npm run build:wasm`).
 //
@@ -70,7 +70,6 @@ const DOC = path.join(APP, "test/rules/corpus/gittin-perek-1.org");
 const CAPS = {
   compilesPerBurst: 1,
   lexPerBurst: 10,
-  markupPerBurst: 2,
   scansPerPage: 12,
 };
 
@@ -108,7 +107,6 @@ async function burst(text = "שלום12") {
     compiles: delta(after, before, "compiles"),
     lex: delta(after, before, "lex"),
     scanMiss: delta(after, before, "scanMiss"),
-    markup: delta(after, before, "markup"),
     before,
     after,
   };
@@ -152,11 +150,6 @@ try {
       `${b.compiles} compiles for five characters`,
     );
     record(`a burst lexes at most ${CAPS.lexPerBurst} times`, a.lex <= CAPS.lexPerBurst, `${a.lex} lexer passes`);
-    record(
-      `a burst walks the markup at most ${CAPS.markupPerBurst} times`,
-      a.markup <= CAPS.markupPerBurst,
-      `${a.markup} whole-document walks`,
-    );
     record(
       `opening a preview takes at most ${CAPS.scansPerPage} whole-document scans per page`,
       openScans <= CAPS.scansPerPage * Math.max(1, openPages),

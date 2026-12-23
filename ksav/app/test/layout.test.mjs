@@ -80,7 +80,11 @@ export async function run() {
   // (1.9 ms/keystroke at 64 KB). A debounce that lost its timer would still
   // count correctly, just on every keystroke, so the timer is what is fenced.
   ok("the word count is debounced", /setTimeout\(countNow/.test(COUNT));
-  ok("and is read off the plain text, not off a list of its words", /countsOf\(docTextOf\(/.test(COUNT) && !/\.match\(\/\[\^\\s\]/.test(COUNT));
+  ok(
+    "and asks the engine's words of the document (#373)",
+    /wordsOf\(/.test(COUNT) && /docTextOf\(/.test(COUNT) && !/\.match\(\/\[\^\\s\]/.test(COUNT),
+  );
+  ok("…and tallies the answer without listing its words", /tallyOf\(/.test(COUNT));
   ok("...by a cleared timer", /clearTimeout\(countTimer\)/.test(COUNT));
   const count = await import("../.tmp-test/wordcount.mjs");
   check("wordcount exports updateCounts", typeof count.updateCounts, "function");

@@ -103,6 +103,12 @@ const INVENTORY = {
   "src/actionsurface.ts:askForMekor": "guarded; asks the OS, and a refusal is an answer",
   "src/girsa.ts:askForMekor": "guarded; asks the OS, and a refusal is an answer",
   "src/noteschooser.ts:fillNotePreview": "guarded; a note that will not preview is left alone",
+  // The words of a range (#373) come from the engine's `words` service; a
+  // refused ask answers empty rather than rejecting, so these three call sites
+  // have nothing to report.
+  "src/ksav-lang.ts:wordsOf": "guarded; wordsOf never rejects — a refused ask answers empty",
+  "src/notedelete.ts:wordsOf": "guarded; wordsOf never rejects — a refused ask answers empty",
+  "src/narrowing.ts:wordsOf": "guarded; wordsOf never rejects — a refused ask answers empty",
   "src/actionsurface.ts:openSpellMenu": "guarded; the menu's own failure path",
   // The extension list moved here in the `main.ts` split; the same call, the
   // same guard, at its new address.

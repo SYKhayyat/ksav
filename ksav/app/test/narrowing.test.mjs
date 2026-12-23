@@ -29,6 +29,8 @@ import {
   setNarrow,
   spanAt,
 } from "../.tmp-test/narrowing.mjs";
+import { wordsOf } from "../.tmp-test/words.mjs";
+import { stubWords } from "./fakewords.mjs";
 
 const DOC = [
   "פתיחה לפני כל סימן.",
@@ -204,12 +206,17 @@ export async function run() {
 {
   const NOTES = "פתיחה #הערה(מזהה: \"n1\")[גוף ההערה] אמצע #הערה[אחרת] סוף.\nשורה שנייה.";
   const body = NOTES.indexOf("גוף ההערה");
+  // The title is the engine's words of the note (#373). The box reads the
+  // cache synchronously; one ask fills it.
+  const words = stubWords();
+  await wordsOf("גוף ההערה");
   const span = noteSpan(NOTES, "n1");
   check("a pinned note's span is its body", NOTES.slice(span.from, span.to), "גוף ההערה");
   check("…titled by its words", span.title, "גוף ההערה");
   ok("…and it is a note span", span.kind === "note" && !span.gone);
   check("an id nobody carries is gone", noteSpan(NOTES, "nope").gone, true);
   ok("a gone span refuses even an insertion at its edge", reaches(noteSpan(NOTES, "nope"), 0, 0));
+  words.restore();
 
   const state = EditorState.create({ doc: NOTES, extensions: [narrowing] }).update({ effects: setNarrow.of({ note: "n1" }) }).state;
   check("the state knows which note", narrowedNote(state), "n1");

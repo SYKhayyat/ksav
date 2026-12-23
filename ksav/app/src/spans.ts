@@ -323,7 +323,7 @@ export interface Scan {
    *
    * Literal text to Typst, and now to this scanner: a command written inside a
    * code sample is not a call. Kept apart from `comments` because a code sample
-   * **prints**, so `plainText` must keep it and colouring it as a comment would
+   * **prints**, so the words of a range must keep it and colouring it as a comment would
    * grey out the one thing the writer put there to be read.
    */
   raws: Comment[];
@@ -2166,8 +2166,8 @@ function lazyWire(scan: Scan): ScanWire {
 
 /**
  * The scan of `text` from nothing, reading and writing no cache — the oracle
- * the splice is held to, and the scan of a string that is not a document
- * (`plaintext.ts::plainTextApart`).
+ * the incremental path is held to, and the scan of a string that is not a
+ * document (the note chips ask the engine's `words` service now, #373).
  */
 export function scanFromScratch(text: string): Scan {
   return scanThroughWasm(text);

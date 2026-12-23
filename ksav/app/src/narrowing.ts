@@ -50,7 +50,8 @@ import { Decoration, EditorView, WidgetType, type DecorationSet } from "@codemir
 import { headings, sectionAt, sectionEnd, type HeadingInfo } from "./headings";
 import type { LineWindow } from "./preview";
 import { docTextOf, editBetween, scan, type Scan } from "./spans";
-import { plainText } from "./plaintext";
+import * as runtime from "./runtime";
+import { wordsCached, wordsOf } from "./words";
 import { pinnedNote } from "./subrange";
 import { notesIn, type NoteSpan } from "./notes";
 import { DEFER_BODY_COMMANDS, DEFER_REF_COMMANDS } from "./note-commands";
@@ -454,12 +455,36 @@ function sectionNamed(doc: string, title: string): { from: number; to: number } 
   return h ? { from: h.from, to: sectionEnd(doc, h, all) } : null;
 }
 
+/** How long a sync reader waits before asking for words it has not got yet. */
+const NOTE_WORDS_MS = 250;
+let noteWordsTimer: ReturnType<typeof setTimeout> | undefined;
+let noteWordsPending = "";
+
+/** A note's title, cut to the pane's width, from the engine's cache if it is in. */
+function noteTitle(source: string): string {
+  const known = wordsCached(source);
+  if (known !== null) return known.length > 32 ? known.slice(0, 31).trimEnd() + "…" : known;
+  // This runs inside a CodeMirror state update, so it cannot wait. Ask once
+  // after the typing stops — never once per keystroke — and the next read of
+  // the span gets the engine's answer from the cache.
+  if (runtime.backend && typeof runtime.backend.words === "function") {
+    noteWordsPending = source;
+    if (noteWordsTimer === undefined) {
+      noteWordsTimer = setTimeout(() => {
+        noteWordsTimer = undefined;
+        const text = noteWordsPending;
+        if (text) void wordsOf(text);
+      }, NOTE_WORDS_MS);
+    }
+  }
+  return "";
+}
+
 /** The span of the note pinned with `id`, or the "gone" span. */
 export function noteSpan(doc: string, id: string): Span {
   const n = pinnedNote(doc, id);
   if (!n) return { from: 0, to: 0, anchor: 0, title: "", kind: "note", gone: true };
-  const words = plainText(doc.slice(n.bodyFrom, n.bodyTo)).replace(/\s+/g, " ").trim();
-  const title = words.length > 32 ? words.slice(0, 31).trimEnd() + "…" : words;
+  const title = noteTitle(doc.slice(n.bodyFrom, n.bodyTo));
   return { from: n.bodyFrom, to: n.bodyTo, anchor: n.from, title, kind: "note" };
 }
 

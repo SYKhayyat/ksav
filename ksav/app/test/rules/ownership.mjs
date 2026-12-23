@@ -29,7 +29,6 @@ export const CLASSIFIED = {
   // ---- the model, in the view: each names the issue that moves it ----
   spans: { kind: "model", issue: 443, why: "the lexer and the whole-document scan" },
   notes: { kind: "model", issue: 443, why: "the note index" },
-  plaintext: { kind: "model", issue: 373, why: "the words of a range" },
   numbering: { kind: "model", issue: 442, why: "list numbers and declared counters" },
   deferred: { kind: "model", issue: 442, why: "which page a deferred note prints on" },
   marks: { kind: "model", issue: 442, why: "which ranges are notes, headings, emphasis" },
@@ -49,7 +48,7 @@ export const CLASSIFIED = {
   // ---- the wiring, which reads the text and decides nothing ----
   // ---- renderers that draw through decorations, not DOM ----
   paneview: { kind: "render", issue: null, why: "the lines of a source box, as CodeMirror decorations" },
-  wordcount: { kind: "render", issue: null, why: "plaintext's count, written into the status bar" },
+  wordcount: { kind: "render", issue: null, why: "the engine's words, counted into the status bar" },
   reviewpanel: { kind: "render", issue: null, why: "the review panel's rows" },
 
   // ---- and the rest of the wiring ----
@@ -70,7 +69,6 @@ export const CLASSIFIED = {
   entity: { kind: "plumbing", issue: null, why: "entities to characters" },
   citation: { kind: "plumbing", issue: null, why: "a citation's reference and its place" },
   review: { kind: "plumbing", issue: null, why: "an excerpt for the review panel" },
-  panelrows: { kind: "plumbing", issue: null, why: "rows for a panel, from a list another module built" },
   editorstate: { kind: "plumbing", issue: null, why: "the editor's extensions and its key handlers" },
   mode: { kind: "plumbing", issue: null, why: "the nikkud mode a caret is in" },
   lintkit: { kind: "linter", issue: null, why: "a parse finding as a diagnostic" },
@@ -100,7 +98,8 @@ export const QUESTIONS = [
     id: "words",
     question: "the words a range holds",
     engine: "words",
-    view: ["plaintext.ts:170 countsOf (#373)"],
+    // `plaintext.ts` is deleted (#373): every reader asks the engine's `words`.
+    view: [],
     issue: 373,
   },
   {

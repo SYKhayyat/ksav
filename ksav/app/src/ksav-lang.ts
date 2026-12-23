@@ -22,7 +22,7 @@ import {
   TIERS,
   TIER_FAMILY,
 } from "./note-commands";
-import { plainTextApart } from "./plaintext";
+import { wordsCached, wordsOf } from "./words";
 import { markerFields } from "./deferred";
 import {
   scan,
@@ -404,24 +404,24 @@ class TextWidget extends WidgetType {
  * A numbered footnote marker chip (the body is hidden in prose mode).
  *
  * `source` is what the hover text is made *from* — the note's own markup — and
- * `words` makes it, when the chip is drawn. A sefer has thousands of notes and a
- * screen shows a few dozen chips, and every edit makes every chip again; working
- * out the words up front was a pass over every note in the document per
- * keystroke for hover texts nobody was looking at. Two chips are the same chip
- * when their labels and their sources agree: the words are a function of the
- * source, so nothing is lost by comparing the cheaper thing.
+ * the words are the engine's `words` service now (#373). A sefer has thousands
+ * of notes and a screen shows a few dozen chips, and every edit makes every chip
+ * again; working out the words up front was a pass over every note in the
+ * document per keystroke for hover texts nobody was looking at. Two chips are
+ * the same chip when their labels and their sources agree: the words are a
+ * function of the source, so nothing is lost by comparing the cheaper thing.
  *
  * Of the source and nothing else — not of the scan the chip was made from, nor
  * of where the note stood in it. A chip outlives both (`redrawn`), and one
- * that held its scan would hold that version of the document with it.
+ * that held its scan would hold that version of the document with it. The
+ * words arrive from the shared cache when the engine has answered once for that
+ * source; a chip drawn before then asks in the background and takes no round
+ * trip per keystroke — the long document's unchanged notes are cache hits, and
+ * the note being typed in is drawn open, not as a chip.
  */
 export class FootnoteWidget extends WidgetType {
   readonly source: string;
-  constructor(
-    readonly label: string,
-    source: string,
-    readonly words: (source: string) => string = (said) => said,
-  ) {
+  constructor(readonly label: string, source: string) {
     super();
     this.source = ownCopy(source);
   }
@@ -433,7 +433,12 @@ export class FootnoteWidget extends WidgetType {
     s.className = "pm-fn";
     s.textContent = this.label;
     // The note's own text, so a writer can read it without revealing markup.
-    s.title = this.words(this.source);
+    s.title = wordsCached(this.source) ?? (this.source === "?" ? "?" : "");
+    if (!s.title && this.source !== "?") {
+      void wordsOf(this.source).then((words) => {
+        s.title = words;
+      });
+    }
     return s;
   }
   // A click on the marker goes to its note (`followMarker`), so the editor has
@@ -1019,7 +1024,7 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
           from: s.from,
           to: s.to,
           deco: Decoration.replace({
-            widget: body == null ? new FootnoteWidget(label, "?") : new FootnoteWidget(label, body, plainTextApart),
+            widget: body == null ? new FootnoteWidget(label, "?") : new FootnoteWidget(label, body),
           }),
           side: 0,
         });
@@ -1038,7 +1043,7 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
           from: s.from,
           to: s.to,
           deco: Decoration.replace({
-            widget: new FootnoteWidget(noteLabel(kind.scheme, n), text.slice(body.from, body.to), plainTextApart),
+            widget: new FootnoteWidget(noteLabel(kind.scheme, n), text.slice(body.from, body.to)),
           }),
           side: 0,
         });

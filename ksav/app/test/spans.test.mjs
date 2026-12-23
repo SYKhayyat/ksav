@@ -22,7 +22,6 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 
 import * as spans from "../.tmp-test/spans.mjs";
-import { plainText } from "../.tmp-test/plaintext.mjs";
 import * as lists from "../.tmp-test/lists.mjs";
 import * as headings from "../.tmp-test/headings.mjs";
 import * as tables from "../.tmp-test/table.mjs";
@@ -302,7 +301,7 @@ export async function run() {
     check("both bodies are still content", s.contentGroups.length, 2);
     check(
       "and the words inside the parentheses are prose",
-      plainText(paren).includes(`(רש"י)`),
+      spell.checkableText(paren).includes(`(רש"י)`),
       true,
     );
 
@@ -310,7 +309,7 @@ export async function run() {
     check("the bracket linter finds nothing wrong", brackets.analyze(paren).problems.length, 0);
     check("so the speculative heal is a no-op", brackets.analyze(paren).healed, paren);
     ok("the spell checker can still see the prose", spell.checkableText(paren).includes("כאן"));
-    ok("and the plain text keeps it", plainText(paren).includes("פרק ב"));
+    ok("and the spell checker keeps the heading's words", spell.checkableText(paren).includes("פרק ב"));
   }
   {
     // The ribbon. This is verbatim the failure the top of `spans.ts` names as
@@ -453,13 +452,15 @@ export async function run() {
     check(`${label}: the bracket linter finds nothing wrong`, brackets.analyze(doc).problems.length, 0);
     check(`${label}: …so healing is a no-op`, brackets.analyze(doc).healed, doc);
 
-    // No command name survives into the plain text or into the spell checker.
-    const md = plainText(doc);
+    // No command name survives into the prose the spell checker sees. The words
+    // of a range are the engine's now (#373), with their own tests in
+    // `engine/src/words.rs`.
+    const md = spell.checkableText(doc);
     for (const n of s.nodes) {
-      notOk(`${label}: #${n.name} does not leak into the plain text`, md.includes("#" + n.name));
+      notOk(`${label}: #${n.name} does not leak into the prose the speller sees`, md.includes("#" + n.name));
       notOk(
         `${label}: #${n.name} is not offered to the spell checker`,
-        spell.checkableText(doc).includes(n.name) && !isProse(doc, s, n.name),
+        md.includes(n.name) && !isProse(doc, s, n.name),
       );
     }
   }

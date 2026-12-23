@@ -65,10 +65,10 @@ import {
   englishValue,
 } from "../.tmp-test/channels.mjs";
 import { DEFAULTS, defaultPageSetup } from "../.tmp-test/settings.mjs";
-// `interchange.ts` and `markdown.ts` are deleted (#442): what each construct is
-// and how a dialect spells it moved to the engine's `format` service, with its
-// own tests in `engine/src/docformat.rs`. `plainText` is still the view's.
-import { plainText } from "../.tmp-test/plaintext.mjs";
+// `interchange.ts`, `markdown.ts` and `plaintext.ts` are deleted (#442, #373):
+// what each construct is, how a dialect spells it and the words of a range moved
+// to the engine's `format` and `words` services, with their own tests in
+// `engine/src/docformat.rs` and `engine/src/words.rs`.
 import { commands } from "../tools/commands.mjs";
 import { dirOf } from "../tools/paths.mjs";
 
@@ -741,36 +741,22 @@ export async function run() {
   }
 
   // ------------------------------------------- 5. "strip the markup", once
+  //
+  // Six askers, six regexes, one question — the word count, the notes pane's
+  // gist, the note-chooser's preview, the review excerpt and two footnote
+  // widgets. The answer is the engine's `words` service now (#373), and its
+  // rules are held in `engine/src/words.rs`; the view keeps no second answer.
 
   {
-    // Six askers, six regexes, one question — the word count, the notes pane's
-    // gist, the note-chooser's preview, the review excerpt and two footnote
-    // widgets. Each was wrong in its own direction, which is what a duplicated
-    // rule looks like when nobody compares the copies.
-    check("markup goes, words stay", plainText("#הדגשה[חזק] ועוד"), "חזק ועוד");
-    check("comments are not words", plainText("// הערה\nטקסט"), "טקסט");
-    check("block comments too", plainText("/* בלוק */ אחרי"), "אחרי");
-    // Three of the six used `\([^()]*\)` for an argument list, which stops at
-    // the first *inner* `)` — so a colour left a stray paren in the word count
-    // and in the preview.
-    check("a nested paren does not leak", plainText('#צבע(rgb("#b91c1c"))[אדום]'), "אדום");
-    // And the other direction: prose inside an argument list is still prose.
-    // `#סימן("א", [דיני תפילה])` prints those words, and every regex that ate
-    // the whole `(…)` threw them away.
-    check("content inside an argument list is words", plainText('#סימן("א", [דיני תפילה])'), "דיני תפילה");
-    // A settings call prints nothing, so it contributes nothing.
-    check("a call with no body contributes nothing", plainText('#כלול("פרק ג")'), "");
-    // Markup becomes a space, never nothing: two adjacent calls are two words.
-    check("adjacent calls stay two words", plainText("#הדגשה[א]#הדגשה[ב]"), "א ב");
-    check("native heading markers go too", plainText("= כותרת\nגוף"), "כותרת גוף");
+    const names = (await readdir(SRC)).filter((f) => f.endsWith(".ts"));
+    check("the view no longer holds plaintext.ts", names.includes("plaintext.ts"), false);
 
-    // The prohibition. `spans.ts` is the scanner and `plainText`, in
-    // `plaintext.ts`, is the answer; any other module that writes
+    // The prohibition. `spans.ts` is the scanner; any other module that writes
     // `replace(/#…/)` has gone back to guessing where a command ends, which is
     // the whole of §1 one level up.
     const offenders = [];
-    for (const f of (await readdir(SRC)).filter((f) => f.endsWith(".ts"))) {
-      if (f === "spans.ts" || f === "plaintext.ts") continue;
+    for (const f of names) {
+      if (f === "spans.ts") continue;
       const body = await readFile(path.join(SRC, f), "utf8");
       body.split("\n").forEach((line, i) => {
         const s = line.trim();
@@ -778,6 +764,6 @@ export async function run() {
         if (/\.replace\(\s*\/[^/]*#\[/.test(line)) offenders.push(`${f}:${i + 1}`);
       });
     }
-    check("only the scanner and plaintext.ts strip markup with a regex", offenders, []);
+    check("only the scanner strips markup with a regex", offenders, []);
   }
 }

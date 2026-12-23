@@ -221,8 +221,9 @@ pub struct DocConfig {
     /// 128 times is 128 copies, and the copies are *correct* — the writer asked
     /// for them. What is not correct is that nothing bounded the total: one 200KB
     /// part pulled in 128 times measured **25.6 million lines in 15.9 seconds**
-    /// with no error and nothing refused. So this is a budget somebody chose,
-    /// where `MAX_DEPTH` was a cap that fell out of the recursion.
+    /// with no error and nothing refused. So this is a budget somebody chose.
+    /// There is no depth cap: nesting is unlimited (#484), and a chain is
+    /// bounded by this budget, not by its shape.
     ///
     /// The soft one tells the writer while the document is still worth laying
     /// out; the hard one stops the walk, because past a point there is nothing

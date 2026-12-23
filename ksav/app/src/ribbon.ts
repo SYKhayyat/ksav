@@ -288,11 +288,15 @@ function paragraphStyleAt(doc: string, pos: number): string {
  * never left saying "body text" until the next caret move.
  */
 export function refreshParagraphStyleBox(): void {
-  if (typeof document === "undefined" || !document.querySelectorAll) return;
+  // The guard is the whole of "is there a document to draw on": the redraw
+  // runs from `onEditAnswer`, which fires in a test that installed a document
+  // with less than the browser has (and while the writer's view is a fake with
+  // no selection). A surface that cannot draw says nothing rather than throwing
+  // out of the listener, where the catch would only log it.
+  if (typeof document === "undefined" || typeof document.getElementById !== "function") return;
   const v = runtime.view;
-  if (!v) return;
   const sel = document.getElementById("heading-level") as HTMLSelectElement | null;
-  if (!sel) return;
+  if (!v || !sel || !v.state?.selection?.main) return;
   const doc = docTextOf(v.state.doc);
   const pos = v.state.selection.main.head;
   const want = paragraphStyleAt(doc, pos);
@@ -324,16 +328,26 @@ export function refreshParagraphStyleBox(): void {
  * remembered value would then be a control lying about the file.
  */
 export function refreshAlignState(): void {
-  if (typeof document === "undefined" || !document.querySelectorAll) return;
+  // `onEditAnswer` calls this from a listener, so it runs in whatever the suite
+  // has installed as a document, and with whatever it left as the view. The
+  // redraw needs both halves of a browser document and a view with a selection;
+  // without them there is no surface to redraw, and that is not an error.
+  if (
+    typeof document === "undefined" ||
+    typeof document.querySelectorAll !== "function" ||
+    typeof document.querySelector !== "function"
+  )
+    return;
   const v = runtime.view;
+  const head = v?.state?.selection?.main?.head;
   const buttons = document.querySelectorAll(".tb-align-btn[data-align]");
   if (buttons.length) {
-    const edge = v ? edgeAt(docTextOf(v.state.doc), v.state.selection.main.head) : null;
+    const edge = v && head !== undefined ? edgeAt(docTextOf(v.state.doc), head) : null;
     for (const btn of buttons) setPressed(btn, btn.getAttribute("data-align") === edge);
   }
   // The toggles (#233, §8): B/I/U and the rest are pressed when the caret is
   // inside their body — read from the markup until the engine says (#118).
-  const calls = v ? wrappersIn(scanDoc(v.state.doc), v.state.selection.main.head) : [];
+  const calls = v && head !== undefined ? wrappersIn(scanDoc(v.state.doc), head) : [];
   refreshFontBoxes(calls);
   const toggles = document.querySelectorAll(".tb-toggle-btn[data-command]");
   if (!toggles.length) return;

@@ -40,7 +40,10 @@ function fakeView(doc) {
   const disp = [];
   return {
     disp,
-    state: { doc },
+    // `selection` is here because the view can outlive the file that made it:
+    // the editing-answer listeners redraw the ribbon and the context strip from
+    // `runtime.view`, and they read `state.selection.main.head`.
+    state: { doc, selection: { main: { head: 0, from: 0, to: 0 } } },
     dispatch(spec) {
       disp.push(spec);
     },
@@ -336,6 +339,6 @@ export async function run() {
     runtime.setCurrentDoc(wasDoc);
     // A text no test writes to, so a later test's `install` never looks like an
     // answer for the document this file left in the runtime.
-    runtime.setView({ state: { doc: "\u0000redrawindex" }, dispatch() {} });
+    runtime.setView(fakeView("\u0000redrawindex"));
   }
 }

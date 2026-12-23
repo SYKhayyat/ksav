@@ -127,10 +127,54 @@ fn the_capability_table_holds_the_three_engines_to_their_answers() {
         support(Engine::Typst, feature),
         Support::Approximate(_)
     ));
-    assert!(matches!(
-        support(Engine::Context, feature),
-        Support::Approximate(_)
-    ));
+    match support(Engine::Context, feature) {
+        Support::Approximate(why) => {
+            assert!(why.contains("breaks across pages"), "{why}");
+            assert!(why.contains("where that chunk ends"), "{why}");
+            assert!(why.contains("no chunk synchronisation"), "{why}");
+        }
+        other => panic!("ConTeXt parallel is not Approximate: {other:?}"),
+    }
+}
+
+/// The ConTeXt pair is a two-column tabulate row with split-paragraph columns:
+/// the construct that breaks across a page where the old paragraph box did not.
+#[test]
+fn context_pairs_are_a_two_column_tabulate_that_breaks_across_pages() {
+    let doc = read("#מקביל(פריסה: \"עמודים\", עיגון: \"בלוקים\")[מקור][תרגום]\n");
+    let tex = context::emit(&doc);
+    assert!(tex.contains("\\startksavpair"), "{tex}");
+    assert!(tex.contains("\\stopksavpair\n\\stoptabulate\n"), "{tex}");
+    assert_eq!(tex.matches("\\stoptabulate").count(), 1, "{tex}");
+    assert!(!tex.contains("\\ksavrefused"), "{tex}");
+    let env = context::KSAV_ENV;
+    assert!(
+        env.contains("\\starttabulate[|P(\\ksavpairwidth)|P(\\ksavpairwidth)|]"),
+        "the environment no longer opens the pair as a two-column split tabulate"
+    );
+    assert!(
+        !env.contains("\\defineparagraphs[ksavpair]"),
+        "the unbreakable paragraph box is still defined"
+    );
+}
+
+/// A table in a parallel cell is a Natural TABLE: a tabulate inside a tabulate
+/// is refused by ConTeXt and would print its refusal in place of the table.
+#[test]
+fn a_table_inside_a_context_pair_is_a_natural_table() {
+    let source = "#מקביל(פריסה: \"עמודים\", עיגון: \"בלוקים\")[\
+        #טבלה(עמודות: 2)[#כותרת_תא[ראש] #כותרת_תא[שני] #תא[א] #תא[ב]]][Translation]\n";
+    let doc = read(source);
+    let tex = context::emit(&doc);
+    assert!(tex.contains("\\startksavpair"), "{tex}");
+    assert!(tex.contains("\\bTABLE[frame=off]"), "{tex}");
+    assert!(tex.contains("\\bTD "), "{tex}");
+    assert!(!tex.contains("Nested tabulate"), "{tex}");
+    for word in ["ראש", "שני", "א", "ב", "Translation"] {
+        assert!(tex.contains(word), "{word} missing from:\n{tex}");
+    }
+    assert_eq!(tex.matches("\\starttabulate").count(), 1, "{tex}");
+    assert_eq!(tex.matches("\\stoptabulate").count(), 1, "{tex}");
 }
 
 #[test]
@@ -332,6 +376,7 @@ fn empty_sides_print_only_what_they_carry() {
         let ctx = context::emit(&doc);
         assert_eq!(ctx.matches("\\startksavpair").count(), 1, "{ctx}");
         assert!(ctx.contains(want), "{ctx}");
+        assert!(ctx.contains("\\ksavempty"), "{ctx}");
         assert!(!ctx.contains("\\ksavrefused"), "{ctx}");
     }
 
@@ -612,6 +657,48 @@ fn a_parallel_document_with_niqqud_builds_with_context() {
          #עוגן(\"ב\")\n\nTranslation B]\n",
     );
     let cache = std::env::temp_dir().join(format!("ksav-parallel-ctx-hard-{}", std::process::id()));
+    std::fs::create_dir_all(&cache).unwrap();
+    match tex::build_context(
+        &doc,
+        &Assets::default(),
+        &install,
+        &cache,
+        &AtomicBool::new(false),
+    ) {
+        Ok(built) => assert!(built.pdf.starts_with(b"%PDF"), "not a PDF"),
+        Err(tex::BuildError::Failed { errors, .. }) => panic!(
+            "ConTeXt stopped:\n{}\n{}",
+            errors.join("\n"),
+            context::emit(&doc)
+        ),
+        Err(e) => panic!("{e}"),
+    }
+    let _ = std::fs::remove_dir_all(&cache);
+}
+
+/// A pair whose chunks cross a page keeps every word, both notes and builds:
+/// the pair is a split tabulate row, not one box that cuts off what overflows.
+#[test]
+fn a_long_parallel_chunk_with_notes_builds_with_context() {
+    let left = format!("{} סוף_שמאל#הערה[הערת שמאל]", "מילה ".repeat(300));
+    let right = format!("{} סוף_ימין#הערה[הערת ימין]", "word ".repeat(450));
+    let source = format!("#מקביל(פריסה: \"עמודים\", עיגון: \"בלוקים\")[{left}][{right}]\n");
+    let doc = read(&source);
+    let tex = context::emit(&doc);
+    assert_eq!(tex.matches("\\startksavpair").count(), 1, "{tex}");
+    assert_eq!(tex.matches("\\stoptabulate").count(), 1, "{tex}");
+    for want in ["סוף_שמאל", "הערת שמאל", "סוף_ימין", "הערת ימין"] {
+        assert!(tex.contains(want), "{want} missing from the ConTeXt source");
+    }
+    let Some(install) = tex::detect().filter(|i| tex::context_binary(i).is_some()) else {
+        assert!(
+            std::env::var_os("KSAV_REQUIRE_TEX").is_none(),
+            "KSAV_REQUIRE_TEX is set and there is no ConTeXt beside lualatex"
+        );
+        eprintln!("skipped: no ConTeXt beside lualatex");
+        return;
+    };
+    let cache = std::env::temp_dir().join(format!("ksav-parallel-ctx-long-{}", std::process::id()));
     std::fs::create_dir_all(&cache).unwrap();
     match tex::build_context(
         &doc,

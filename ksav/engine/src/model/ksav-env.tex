@@ -12,7 +12,22 @@
 
 % --- Parallel texts -------------------------------------------------------
 % Two flows beside each other, with no chunk synchronisation (#277).
-\defineparagraphs[ksavpair][n=2,distance=1em]
+%
+% One pair is one row of a two-column tabulate, each column a `P` (split
+% paragraph) column. A row breaks across a page with the two columns kept in
+% step. `\defineparagraphs` packed both cells into one \vtop box, which could
+% not break and cut off a pair taller than the page. The writer emits the
+% \stoptabulate itself: tabulate scans its body from the input stream for that
+% literal token, so a macro cannot supply it.
+\newdimen\ksavpairwidth
+\protected\def\ksavempty{\strut}
+\protected\def\startksavpair
+  {\par
+   \ksavpairwidth\dimexpr(\hsize-\emwidth)/2\relax
+   \starttabulate[|P(\ksavpairwidth)|P(\ksavpairwidth)|]%
+   \NC\ignorespaces}
+\protected\def\ksavpair{\NC\ignorespaces}
+\protected\def\stopksavpair{\NC\NR}
 
 % --- Refusals -------------------------------------------------------------
 % \ksavrefused{what}{why}: a feature the model holds and ConTeXt cannot

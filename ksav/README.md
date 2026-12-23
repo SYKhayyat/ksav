@@ -556,7 +556,7 @@ the reasoning, not the reference, and this file is long enough.
 - **Live preview** — real Typst SVG, ~20-90ms round-trip.
 - **Word-like toolbar**, **command palette** (Ctrl+K, searches all 168 commands
   in Hebrew or English), **templates** menu, **export** menu (PDF / **Word** /
-  HTML / Markdown / text / Typst / print).
+  ODT / EPUB / HTML / Markdown / text / Typst / print).
 - **Bracket healing** (`app/src/brackets.ts`) — Typst can only report an unclosed
   `[` once it reaches end of file, thousands of characters from the mistake, and
   the preview goes blank. Instead: a live lint marks the opener that never closes
@@ -575,6 +575,12 @@ the reasoning, not the reference, and this file is long enough.
   `application/vnd.openxmlformats-officedocument.wordprocessingml.document`.
   **Copy for Word** is the remaining HTML route: it pastes Typst's reflowable
   HTML into an open Word document and says that is what it copied.
+- **ODT and EPUB export** — the same document model written as an OpenDocument
+  text (`.odt`) and an EPUB 3 book (`.epub`) through `/odt` and `/epub`, with the
+  same warnings list for constructs their format has no equivalent for. The ODT
+  package keeps real footnotes, tables, lists, images and RTL direction; the
+  EPUB splits chapters at top-level headings and writes footnotes as linked
+  `aside` elements.
 - **Review panel** — every tracked change and editorial comment in the document,
   accepted or rejected one at a time (which rewrites the source, so the decision
   is in the file), plus a switch between reading the markup, the document as if
@@ -1189,6 +1195,8 @@ registry**, `engine/src/services.rs`, and none of them keeps a list of its own:
 | `build` | `POST /build` | `{body, parts, format?, …DocConfig}` → `{ok, engine, unprintable, report[], pdf_base64?, files[]?, errors[]?, install?, missing[]?, passes?, cancelled?}` — the document printed by **its own engine** (`engine`: Typst or LuaLaTeX), or with `format: "source"` the files that engine is handed. `report` is the capability gaps, there whether or not the build succeeded: under `unprintable: "stop"` it is why it stopped. `/build` answers Typst and every engine's source everywhere, but refuses to start TeX: that is `build-tex`'s door, loopback-only |
 | `build-tex` | `POST /build-tex` | the same request and answer as `build`, and the only door that runs LuaLaTeX or ConTeXt. Native only, so only a loopback caller reaches it |
 | `docx` | `POST /docx` | `{body \| text, parts?, …DocConfig, assets?, fonts?}` → `{ok, mime, docx_base64, warnings[]}` — the document as a real OOXML (`.docx`) package, written from the document model (#482): paragraphs, headings, marks, lists, tables, real Word footnotes, images, RTL/Hebrew properties (`w:bidi`, `w:rtl`, complex-script fonts). A construct Word has no equivalent for keeps its text and is named in `warnings` |
+| `odt` | `POST /odt` | the same request → `{ok, mime, odt_base64, warnings[]}` — an OpenDocument text package (`.odt`) from the same model: `content.xml`, `styles.xml`, `meta.xml`, `META-INF/manifest.xml` and `Pictures/`, with headings, marks, lists, tables, real footnotes, images and RTL direction. Constructs ODF has no equivalent for keep their text and are named in `warnings` |
+| `epub` | `POST /epub` | the same request → `{ok, mime, epub_base64, warnings[]}` — an EPUB 3 book (`.epub`) from the same model: `content.opf`, a navigation document, one XHTML chapter per top-level heading, the stylesheet and images, with footnotes as `aside epub:type="footnote"`. Constructs EPUB has no equivalent for keep their text and are named in `warnings` |
 | `jump` | `POST /jump` | inverse search: `{body, page, x_pt, y_pt, …DocConfig}` → `{line, column}`, or `{}` for a point the writer did not type (a margin, a running head, a note-band rule) |
 | `reveal` | `POST /reveal` | forward search: `{body, line, column, …DocConfig}` → `{points: [{page, x_pt, y_pt}]}`, empty when it printed nowhere and several when it printed more than once |
 | `places` | `POST /places` | every place a line was printed, in reading order: `{body, line, column, …DocConfig}` → `{places: [line], first: line \| null}` — the list `reveal` uses only the first of, for a part included more than once. `first` is `reveal`'s own answer rather than `places[0]`, so a client does not reimplement *"first is reading order"* across the wire; `null` means the line is in no part, which is a different answer from one that is the main body |

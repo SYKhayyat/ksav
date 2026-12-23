@@ -149,6 +149,27 @@ const CALLS = [
       warnings: [],
     },
   ],
+  // The other two office formats, written from the same document model.
+  [
+    "odt",
+    (b) => b.odt("שלום", {}),
+    {
+      ok: true,
+      mime: "application/vnd.oasis.opendocument.text",
+      odt_base64: "",
+      warnings: [],
+    },
+  ],
+  [
+    "epub",
+    (b) => b.epub("שלום", {}),
+    {
+      ok: true,
+      mime: "application/epub+zip",
+      epub_base64: "",
+      warnings: [],
+    },
+  ],
 ];
 
 export async function run() {

@@ -297,6 +297,11 @@ export const EXPORTS = [
   "exportPdf",
   "exportWord",
   "copyForWord",
+  // ODT and EPUB are the other two office formats, written from the same model
+  // as the Word package; the clipboard's HTML paste stays beside Word because
+  // that is the document it pastes into.
+  "exportOdt",
+  "exportEpub",
   "exportHtml",
   "exportMarkdown",
   // Beside Markdown, because it answers the same question — "get this out as

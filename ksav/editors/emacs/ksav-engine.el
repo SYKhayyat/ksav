@@ -393,6 +393,20 @@ The answer is the engine's alist: `docx_base64' is the `.docx' zip and
 `warnings' names what in the document Word has no equivalent for."
   (ksav-ask "docx" `((body . ,body))))
 
+(defun ksav-odt (body)
+  "The document BODY as an OpenDocument text package, base64, with warnings.
+
+`odt_base64' is the `.odt' zip and `warnings' names what ODF has no equivalent
+for."
+  (ksav-ask "odt" `((body . ,body))))
+
+(defun ksav-epub (body)
+  "The document BODY as an EPUB 3 book, base64, with any warnings.
+
+`epub_base64' is the `.epub' zip and `warnings' names what EPUB has no
+equivalent for."
+  (ksav-ask "epub" `((body . ,body))))
+
 (defun ksav-words (text)
   "The words TEXT prints, with Ksav's markup taken out.
 

@@ -18,6 +18,8 @@ export const SERVICE_PATHS = [
   "/build",
   "/build-tex",
   "/docx",
+  "/odt",
+  "/epub",
   "/jump",
   "/reveal",
   "/places",

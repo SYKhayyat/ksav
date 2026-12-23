@@ -137,11 +137,13 @@ export async function run() {
   // The two kinds of reason are genuinely different, and the split is the part
   // worth holding: reflow has no pages because the reader decides them, source
   // has no pages because it was never laid out.
-  check("Word and web HTML reflow", [
+  check("Word, ODT, EPUB and web HTML reflow", [
     pr.whyNoRange("exportWord"),
     pr.whyNoRange("copyForWord"),
+    pr.whyNoRange("exportOdt"),
+    pr.whyNoRange("exportEpub"),
     pr.whyNoRange("exportHtml"),
-  ], ["noPagesReflow", "noPagesReflow", "noPagesReflow"]);
+  ], ["noPagesReflow", "noPagesReflow", "noPagesReflow", "noPagesReflow", "noPagesReflow"]);
   check("Markdown, text and .typ are the source", [
     pr.whyNoRange("exportMarkdown"),
     pr.whyNoRange("exportText"),

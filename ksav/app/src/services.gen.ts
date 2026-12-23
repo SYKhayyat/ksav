@@ -9,7 +9,7 @@
 // service reaches all four builds by being added once, in Rust.
 
 /** Every service the engine can be asked for. A typo here is a `tsc` error. */
-export type ServiceName = "compile" | "assemble" | "build" | "build-tex" | "docx" | "jump" | "reveal" | "places" | "spell" | "suggest" | "scan" | "docfile" | "words" | "notes" | "commands" | "templates" | "sefarim" | "inbox" | "mekoros" | "linkify" | "refresh" | "quote" | "clipboard-source" | "saved-here" | "git" | "tex";
+export type ServiceName = "compile" | "assemble" | "build" | "build-tex" | "docx" | "odt" | "epub" | "jump" | "reveal" | "places" | "spell" | "suggest" | "scan" | "docfile" | "words" | "notes" | "commands" | "templates" | "sefarim" | "inbox" | "mekoros" | "linkify" | "refresh" | "quote" | "clipboard-source" | "saved-here" | "git" | "tex";
 
 export interface ServiceDef {
   readonly name: ServiceName;
@@ -29,6 +29,8 @@ export const SERVICES: readonly ServiceDef[] = [
   { name: "build", method: "POST", path: "/build", cost: "work", nativeOnly: false },
   { name: "build-tex", method: "POST", path: "/build-tex", cost: "work", nativeOnly: true },
   { name: "docx", method: "POST", path: "/docx", cost: "work", nativeOnly: false },
+  { name: "odt", method: "POST", path: "/odt", cost: "work", nativeOnly: false },
+  { name: "epub", method: "POST", path: "/epub", cost: "work", nativeOnly: false },
   { name: "jump", method: "POST", path: "/jump", cost: "layout", nativeOnly: false },
   { name: "reveal", method: "POST", path: "/reveal", cost: "layout", nativeOnly: false },
   { name: "places", method: "POST", path: "/places", cost: "layout", nativeOnly: false },

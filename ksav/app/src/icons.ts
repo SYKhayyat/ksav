@@ -25,6 +25,8 @@ export const ICON_OF: Readonly<Record<string, IconId>> = {
   print: "printer",
   exportPdf: "file-type-pdf",
   exportWord: "file-type-docx",
+  exportOdt: "file-text",
+  exportEpub: "book",
   exportHtml: "file-type-html",
   exportMarkdown: "markdown",
   exportText: "file-text",

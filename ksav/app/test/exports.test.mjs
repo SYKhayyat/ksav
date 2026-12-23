@@ -167,6 +167,8 @@ function backendThat({
   ok: isOk = true,
   why = "",
   docx = null,
+  odt = null,
+  epub = null,
 }) {
   const answer = (key, mime, answerOverride) => {
     if (answerOverride) return answerOverride;
@@ -188,6 +190,12 @@ function backendThat({
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         docx,
       );
+    },
+    async odt() {
+      return answer("odt_base64", "application/vnd.oasis.opendocument.text", odt);
+    },
+    async epub() {
+      return answer("epub_base64", "application/epub+zip", epub);
     },
   });
 }
@@ -431,7 +439,11 @@ export async function run() {
       // Every format the app writes has a menu label naming its extension, in
       // both languages, so a writer told `.docx` in one language and `.doc` in
       // the other is not a contract that holds half the time.
-      for (const [key, ext] of [["exportWord", "(.docx)"]]) {
+      for (const [key, ext] of [
+        ["exportWord", "(.docx)"],
+        ["exportOdt", "(.odt)"],
+        ["exportEpub", "(.epub)"],
+      ]) {
         for (const lang of ["he", "en"]) {
           ok(
             `${lang}: ${key} names ${ext}`,
@@ -439,6 +451,62 @@ export async function run() {
             DICTS[lang][key],
           );
         }
+      }
+    }
+
+    {
+      // ODT and EPUB come from the same model through the same shape of service,
+      // so the same three assertions: the file, the MIME type and the name.
+      for (const [fn, ext, mime, wroteKey] of [
+        ["exportOdt", ".odt", "application/vnd.oasis.opendocument.text", "odtWrote"],
+        ["exportEpub", ".epub", "application/epub+zip", "epubWrote"],
+      ]) {
+        withDoc(BALANCED);
+        backendThat({});
+        captured.downloads.length = 0;
+        captured.blobs.length = 0;
+        await exports_[fn]();
+        check(`${fn} produces a ${ext} file`, captured.downloads.length, 1);
+        ok(`${fn} names the document`, captured.downloads[0].name.endsWith(ext));
+        check(`${fn} declares its MIME type`, captured.blobs.at(-1).type, mime);
+        ok(
+          `${fn} says what it wrote`,
+          statusText().includes(
+            DICTS.he[wroteKey].replace("{0}", captured.downloads[0].name),
+          ),
+          statusText(),
+        );
+        check(`${fn} with nothing to warn about is ok`, statusClass(), "ok");
+
+        withDoc(BALANCED);
+        backendThat({
+          [ext.slice(1)]: {
+            ok: true,
+            mime,
+            [`${ext.slice(1)}_base64`]: ZIP64,
+            warnings: [{ feature: "#טבלה", detail: "no equal — its text is kept", line: 2 }],
+          },
+        });
+        captured.downloads.length = 0;
+        await exports_[fn]();
+        check(`${fn} still writes the file with warnings`, captured.downloads.length, 1);
+        check(`${fn} warns`, statusClass(), "warn");
+        ok(
+          `${fn} names the warning`,
+          statusText().includes(
+            DICTS.he.exportWarnings
+              .replace("{0}", captured.downloads[0].name)
+              .replace("{1}", "1"),
+          ) && statusDetail().includes("2: #טבלה"),
+          `${statusText()} / ${statusDetail()}`,
+        );
+
+        withDoc(BALANCED);
+        backendThat({ ok: false, why: "no model" });
+        captured.downloads.length = 0;
+        await exports_[fn]();
+        check(`${fn} writes nothing when refused`, captured.downloads.length, 0);
+        check(`${fn} reports the failure`, statusClass(), "err");
       }
     }
 

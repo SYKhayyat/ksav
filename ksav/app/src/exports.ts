@@ -8,7 +8,7 @@
 // reader cannot edit. Markdown and plain text want neither and go straight from
 // the source. The clipboard Word route is the one HTML paste left, and it says so.
 
-import type { DocConfig, DocxAnswer, ShemosStyle } from "./api";
+import type { DocConfig, DocxAnswer, EpubAnswer, OdtAnswer, ShemosStyle } from "./api";
 import { analyze } from "./brackets";
 import { scanForBackend } from "./scanmemo";
 import {
@@ -209,6 +209,8 @@ function fileKind(name: string): { filter: string; extensions: string[] } {
     zip: "ZIP archive",
     html: "HTML page",
     docx: "Word document",
+    odt: "OpenDocument text",
+    epub: "EPUB book",
     md: "Markdown",
     org: "Org",
     txt: "Plain text",
@@ -735,6 +737,68 @@ export async function exportWord() {
       res.docx_base64,
       res.warnings ?? [],
       "wordWrote",
+    );
+  } catch (e) {
+    const bad = troubleSaid(e, "compile");
+    runtime.setStatus(`✗ ${t("exportFailed")} — ${bad.said}`, "err", bad.detail);
+  }
+}
+
+/** The document as an OpenDocument text (`.odt`), written from the model. */
+export async function exportOdt() {
+  runtime.closeMenus();
+  await flushSaves();
+  const backend = runtime.backend;
+  if (!backend) return runtime.setStatus(`✗ ${t("exportFailed")}`, "err");
+  const name = runtime.fileStem() + ".odt";
+  try {
+    const body = runtime.docText();
+    const res: OdtAnswer = await backend.odt(
+      body,
+      { ...docConfig(), ...exportConfig() },
+      await officeAssets(body),
+    );
+    if (!res?.ok || !res.odt_base64) {
+      const why = reasonOf(res);
+      return runtime.setStatus(`✗ ${t("exportFailed")}${why ? ` — ${why}` : ""}`, "err", why);
+    }
+    await handOverPackage(
+      name,
+      res.mime || "application/vnd.oasis.opendocument.text",
+      res.odt_base64,
+      res.warnings ?? [],
+      "odtWrote",
+    );
+  } catch (e) {
+    const bad = troubleSaid(e, "compile");
+    runtime.setStatus(`✗ ${t("exportFailed")} — ${bad.said}`, "err", bad.detail);
+  }
+}
+
+/** The document as an EPUB book (`.epub`), written from the model. */
+export async function exportEpub() {
+  runtime.closeMenus();
+  await flushSaves();
+  const backend = runtime.backend;
+  if (!backend) return runtime.setStatus(`✗ ${t("exportFailed")}`, "err");
+  const name = runtime.fileStem() + ".epub";
+  try {
+    const body = runtime.docText();
+    const res: EpubAnswer = await backend.epub(
+      body,
+      { ...docConfig(), ...exportConfig() },
+      await officeAssets(body),
+    );
+    if (!res?.ok || !res.epub_base64) {
+      const why = reasonOf(res);
+      return runtime.setStatus(`✗ ${t("exportFailed")}${why ? ` — ${why}` : ""}`, "err", why);
+    }
+    await handOverPackage(
+      name,
+      res.mime || "application/epub+zip",
+      res.epub_base64,
+      res.warnings ?? [],
+      "epubWrote",
     );
   } catch (e) {
     const bad = troubleSaid(e, "compile");

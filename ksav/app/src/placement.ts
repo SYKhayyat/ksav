@@ -283,6 +283,8 @@ export const ACTION_PLACE: Readonly<Record<string, Place>> = {
   exportPdf: { menu: "file", group: "export" },
   exportWord: { menu: "file", group: "export" },
   copyForWord: { menu: "file", group: "export" },
+  exportOdt: { menu: "file", group: "export" },
+  exportEpub: { menu: "file", group: "export" },
   exportHtml: { menu: "file", group: "export" },
   exportMarkdown: { menu: "file", group: "export" },
   exportOrg: { menu: "file", group: "export" },

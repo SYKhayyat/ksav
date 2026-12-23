@@ -166,6 +166,8 @@ export const EXPORT_RUN: Record<header.ExportId, () => void> = {
   exportPdf: () => voidAction("general", () => exports.exportPdf()),
   exportWord: () => voidAction("general", () => exports.exportWord()),
   copyForWord: () => voidAction("general", () => exports.copyForWord()),
+  exportOdt: () => voidAction("general", () => exports.exportOdt()),
+  exportEpub: () => voidAction("general", () => exports.exportEpub()),
   exportHtml: () => voidAction("general", () => exports.exportHtml()),
   exportMarkdown: () => voidAction("general", () => exports.exportMarkdown()),
   exportOrg: () => voidAction("general", () => exports.exportOrg()),

@@ -1045,6 +1045,23 @@ export interface DocxAnswer {
   error?: string;
 }
 
+/** `/odt`'s answer: an OpenDocument package (base64) and its warnings. */
+export interface OdtAnswer {
+  ok: boolean;
+  mime: string;
+  odt_base64: string;
+  warnings: DocxWarning[];
+  error?: string;
+}
+
+/** `/epub`'s answer: an EPUB package (base64) and its warnings. */
+export interface EpubAnswer {
+  ok: boolean;
+  mime: string;
+  epub_base64: string;
+  warnings: DocxWarning[];
+  error?: string;
+}
 
 /** Where the TeX that `/build` uses came from (§8). */
 export type TexSource = "ksav" | "texlive" | "miktex" | "nix" | "system";
@@ -1125,6 +1142,10 @@ export interface Backend {
    * `warnings` names what Word has no equivalent for; its text is kept.
    */
   docx(body: string, cfg: DocConfig, assets?: RequestAssets): Promise<DocxAnswer>;
+  /** The document as an OpenDocument text (`.odt`), written from the model. */
+  odt(body: string, cfg: DocConfig, assets?: RequestAssets): Promise<OdtAnswer>;
+  /** The document as an EPUB book (`.epub`), written from the model. */
+  epub(body: string, cfg: DocConfig, assets?: RequestAssets): Promise<EpubAnswer>;
   jump(body: string, cfg: DocConfig, at: PagePoint, assets?: RequestAssets): Promise<Located | null>;
   /**
    * Forward search: where on the page did this land?

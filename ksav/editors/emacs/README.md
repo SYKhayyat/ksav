@@ -139,6 +139,8 @@ the first as the second, every time.
 | `build` | `C-c C-b` (Typst, and the source of any engine) |
 | `build-tex` | `C-c C-b` for a LuaLaTeX or ConTeXt PDF |
 | `docx` | `ksav-docx` — the document as a real Word package (a library call, no key yet) |
+| `odt` | `ksav-odt` — the document as an OpenDocument text package (a library call, no key yet) |
+| `epub` | `ksav-epub` — the document as an EPUB 3 book (a library call, no key yet) |
 | `tex` | `C-c C-l` |
 | `jump` | clicking a word in `*ksav page*` |
 | `reveal` | `C-c C-r` |

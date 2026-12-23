@@ -147,6 +147,10 @@ export const PAGINATED: readonly string[] = ["exportPdf", "print"];
 const WHY_NOT: Readonly<Record<string, string>> = {
   exportWord: "noPagesReflow",
   copyForWord: "noPagesReflow",
+  // ODT and EPUB reflow to the reader's window as Word does, and a reflowable
+  // book has no page 4 either.
+  exportOdt: "noPagesReflow",
+  exportEpub: "noPagesReflow",
   exportHtml: "noPagesReflow",
   exportMarkdown: "noPagesSource",
   // Org, for the same reason and not a new one: it is a plain-text tree, and a

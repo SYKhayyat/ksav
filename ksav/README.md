@@ -1214,7 +1214,7 @@ registry**, `engine/src/services.rs`, and none of them keeps a list of its own:
 | `styles` | `POST /styles` | `{text, op, pos?, name?, taken?}` → the custom styles a document defines, the one a caret is in, or whether a name may be used for one (#442) |
 | `format` | `POST /format` | `{from, to, text}` → the document in another dialect — `ksav` out to `markdown`, `plaintext` or `org`, and `org` back in (#442) |
 | `listedit` | `POST /listedit` | `{text, op, pos?, …}` → what Enter, Tab and Backspace mean in a list: add, split, break, indent, outdent, move, set the kind, delete, make a list (#444) |
-| `tableedit` | `POST /tableedit` | `{text, op, pos?, …}` → the table around a caret, its grid, and every structural row and column edit (#444) |
+| `tableedit` | `POST /tableedit` | `{text, op, pos?, …}` → the table around a caret, its grid, every structural row and column edit, and which of them the caret can run (#444) |
 | `structure` | `POST /structure` | `{text, pos, op}` → which structure the caret is in and where it stands: `at` or `near` (#444) |
 | `commandedit` | `POST /commandedit` | `{text, op, from?, to?}` → the document commands a key may run over a range: fold, hide, contents, entity select/unwrap/remove (#444) |
 | `noteflow` | `POST /noteflow` | `{text, op, pos?, …}` → the note the caret is inside and where it goes, and what deleting one takes with it (#444) |

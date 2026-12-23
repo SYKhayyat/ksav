@@ -26,25 +26,21 @@
 //   synth-multiline-note. Verified 2026-12-15 — 1 killed.
 
 import { readFileSync } from "node:fs";
-import path from "node:path";
-import { pathToFileURL } from "node:url";
-import { build } from "esbuild";
 import { judge } from "./expected.mjs";
 import { corpus } from "./corpus.mjs";
-import { engineServer, APP } from "./engine.mjs";
+import { engineServer } from "./engine.mjs";
+import { formatsFor } from "./formats.mjs";
 
 const FILTER = process.argv[2] ?? "";
 const REQUIRED = !!process.env.KSAV_REQUIRE_ENGINE;
-
-const out = path.join(APP, ".tmp-test", "understood-org.mjs");
-await build({ entryPoints: [path.join(APP, "src/org.ts")], outfile: out, bundle: true, format: "esm", platform: "node", logLevel: "error" });
-const { fromOrg, toOrg } = await import(pathToFileURL(out).href);
 
 const engine = await engineServer();
 if (!engine) {
   console.log("✗ understood: no ksav release binary (cargo build --release in ksav/engine)");
   process.exit(REQUIRED ? 1 : 0);
 }
+// The Org reader and writer are the engine's `format` service (#442).
+const formats = await formatsFor(engine);
 
 const ask = async (route, body) => {
   const r = await fetch(`${engine.url}/${route}`, { method: "POST", body: JSON.stringify(body), signal: AbortSignal.timeout(120_000) });
@@ -86,8 +82,8 @@ let measured = 0;
 try {
   for (const doc of docs) {
     if (FILTER && !doc.name.includes(FILTER)) continue;
-    const first = fromOrg(readFileSync(doc.org, "utf8")).body;
-    const second = fromOrg(toOrg(first)).body;
+    const first = (await formats.fromOrg(readFileSync(doc.org, "utf8"))).body;
+    const second = (await formats.fromOrg(await formats.toOrg(first))).body;
     try {
       const [n1, n2] = [await notesOf(first, `${doc.name}-1`), await notesOf(second, `${doc.name}-2`)];
       const [f1, f2] = [await framesOf(first), await framesOf(second)];

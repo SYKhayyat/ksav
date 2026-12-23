@@ -46,22 +46,14 @@
 // 1–3 are in `test/mutants.mjs` (`node test/mutants.mjs exports`), so the
 // claim is run, not remembered.
 
-import { build } from "esbuild";
 import { readFileSync } from "node:fs";
-import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 import { corpus } from "./corpus.mjs";
 import { judge } from "./expected.mjs";
+import { engineServer } from "./engine.mjs";
+import { formatsFor } from "./formats.mjs";
 
-const HERE = path.dirname(fileURLToPath(import.meta.url));
-const APP = path.resolve(HERE, "../..");
 const FILTER = process.argv[2] ?? "";
-
-export async function load(entry, name) {
-  const out = path.join(APP, ".tmp-test", `exports-${name}.mjs`);
-  await build({ entryPoints: [path.join(APP, entry)], outfile: out, bundle: true, format: "esm", platform: "node", logLevel: "error" });
-  return import(pathToFileURL(out).href);
-}
 
 /** A word: a run of letters (with the geresh and gershayim inside a word). */
 export const WORD = /[\p{L}][\p{L}\p{M}'"״׳]*[\p{L}\p{M}]|[\p{L}]/gu;
@@ -103,15 +95,22 @@ export function writersWords(src) {
 export const hasWord = (have, run) => (w) => have.has(w) || run.includes(w);
 
 const FORMATS = {
-  text: { fn: "toPlainText", notes: null },
-  markdown: { fn: "toMarkdown", notes: (s) => (s.match(/^\[\^[^\]]+\]:/gmu) ?? []).length },
-  org: { fn: "toOrg", notes: (s) => (s.match(/^\[fn:[^\]]+\]/gmu) ?? []).length },
+  text: { to: "plaintext", notes: null },
+  markdown: { to: "markdown", notes: (s) => (s.match(/^\[\^[^\]]+\]:/gmu) ?? []).length },
+  org: { to: "org", notes: (s) => (s.match(/^\[fn:[^\]]+\]/gmu) ?? []).length },
 };
 
 async function main() {
-  const md = await load("src/markdown.ts", "markdown");
-  const org = await load("src/org.ts", "org");
-  const fns = { toPlainText: md.toPlainText, toMarkdown: md.toMarkdown, toOrg: org.toOrg };
+  const engine = await engineServer();
+  if (!engine) {
+    console.log("✗ exports: no ksav release binary (cargo build --release in ksav/engine)");
+    process.exit(1);
+  }
+  // The Org reader and the three text exports are the engine's `format`
+  // service (#442): `src/org.ts` and `src/markdown.ts` are deleted.
+  const formats = await formatsFor(engine);
+  const convert = (to, text) =>
+    to === "plaintext" ? formats.toPlainText(text) : to === "markdown" ? formats.toMarkdown(text) : formats.toOrg(text);
 
   const results = [];
   const record = (id, ok, detail) => {
@@ -121,15 +120,15 @@ async function main() {
   };
 
   for (const doc of corpus()) {
-    const src = org.fromOrg(readFileSync(doc.org, "utf8")).body;
+    const src = (await formats.fromOrg(readFileSync(doc.org, "utf8"))).body;
     const names = commandNames(src);
     const wanted = writersWords(src);
     const notes = (src.match(/#הערה\[/gu) ?? []).length;
-    for (const [format, { fn, notes: countNotes }] of Object.entries(FORMATS)) {
+    for (const [format, { to, notes: countNotes }] of Object.entries(FORMATS)) {
       const id = `exports · ${doc.name} · ${format}`;
       let out;
       try {
-        out = fns[fn](src);
+        out = await convert(to, src);
       } catch (e) {
         record(`${id} · exports`, false, String(e).slice(0, 200));
         continue;

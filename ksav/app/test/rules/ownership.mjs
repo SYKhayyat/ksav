@@ -33,7 +33,6 @@ export const CLASSIFIED = {
   numbering: { kind: "model", issue: 442, why: "list numbers and declared counters" },
   deferred: { kind: "model", issue: 442, why: "which page a deferred note prints on" },
   marks: { kind: "model", issue: 442, why: "which ranges are notes, headings, emphasis" },
-  interchange: { kind: "model", issue: 442, why: "the walk between the model and a dialect" },
   lists: { kind: "model", issue: 444, why: "what Enter, Tab and Backspace do in a list" },
   insert: { kind: "model", issue: 444, why: "what a command or snippet becomes at the caret" },
   headings: { kind: "model", issue: 444, why: "promote and demote, and the level under the caret" },
@@ -128,7 +127,7 @@ export const QUESTIONS = [
     id: "direction",
     question: "which way the prose runs",
     engine: "direction",
-    view: ["interchange.ts:227 mostlyHebrew (#404)"],
+    view: [],
     issue: 442,
   },
   {
@@ -163,7 +162,11 @@ export const QUESTIONS = [
     id: "formats",
     question: "what the document is in another format, in and out",
     engine: "format",
-    view: ["interchange.ts, org.ts, docx.ts, markdown.ts (882 code lines)"],
+    // Markdown, plain text and Org both ways are the engine's now (#442). Word
+    // is still read in the view: the engine's `format` refuses `.docx` in words
+    // because the zip and XML reader is not there yet, so `docx.ts` is the one
+    // second answer left on this row.
+    view: ["docx.ts (Word in)"],
     issue: 442,
   },
 

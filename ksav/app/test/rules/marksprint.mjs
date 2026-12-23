@@ -51,7 +51,8 @@ import { build } from "esbuild";
 import { corpus } from "./corpus.mjs";
 import * as budget from "./budget.mjs";
 
-import { APP, KSAV } from "./engine.mjs";
+import { APP, KSAV, engineServer } from "./engine.mjs";
+import { formatsFor } from "./formats.mjs";
 import { judge } from "./expected.mjs";
 import { readPdf } from "./pdf.mjs";
 
@@ -66,7 +67,7 @@ const appOut = path.join(APP, ".tmp-test", "marksprint-app.mjs");
 await build({
   stdin: {
     contents:
-      'export { fromOrg } from "./src/org"; export { scan } from "./src/spans"; ' +
+      'export { scan } from "./src/spans"; ' +
       'export { wrappersIn } from "./src/pressed"; export { bothSpellings } from "./src/engine.gen";',
     resolveDir: APP,
     loader: "ts",
@@ -77,7 +78,14 @@ await build({
   platform: "node",
   logLevel: "error",
 });
-const { fromOrg, scan, wrappersIn, bothSpellings } = await import(pathToFileURL(appOut).href);
+const { scan, wrappersIn, bothSpellings } = await import(pathToFileURL(appOut).href);
+const engine = await engineServer();
+if (!engine) {
+  console.log("✗ marksprint: no ksav binary: build it with `cargo build --release` in ksav/engine");
+  process.exit(1);
+}
+// The Org reader is the engine's `format` service (#442), not `src/org.ts`.
+const formats = await formatsFor(engine);
 const BOLD = new Set(bothSpellings("הדגשה"));
 const ITALIC = new Set(bothSpellings("נטוי"));
 const work = mkdtempSync(path.join(tmpdir(), "ksav-marksprint-"));
@@ -90,7 +98,7 @@ const DOCS = [
   // Every corpus document, heavy ones on their rotation (`budget.mjs`): the 587 KB
   // sefer used to be filtered out of this rule, so a third of the corpus had no
   // measure of what a printed mark looks like.
-  ...POPULATION.now.map((d) => ({ name: d.name, body: fromOrg(readFileSync(d.org, "utf8")).body, dir: d.dir })),
+  ...(await Promise.all(POPULATION.now.map(async (d) => ({ name: d.name, body: (await formats.fromOrg(readFileSync(d.org, "utf8"))).body, dir: d.dir })))),
   ...readdirSync(templates)
     .filter((f) => f.endsWith(".ksav"))
     .sort()

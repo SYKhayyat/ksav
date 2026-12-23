@@ -12,9 +12,6 @@
 
 import { check, ok, notOk } from "./harness.mjs";
 import { convertDocument, parseXml, unzip } from "../.tmp-test/docx.mjs";
-// Not from `docx.mjs`: the direction of an imported document is a question every
-// import route asks, and it moved to `interchange.ts` when Org became the second.
-import { mostlyHebrew } from "../.tmp-test/interchange.mjs";
 
 /** Wrap body XML in the document element Word writes. */
 const doc = (inner) =>
@@ -188,13 +185,10 @@ export function run() {
   }
 
   // -------------------------------------------------------------- direction
-  ok("a Hebrew document is right-to-left", mostlyHebrew("שלום עולם"));
-  notOk("an English one is not", mostlyHebrew("hello world"));
-  // A document with no prose at all must not be declared English by the Latin
-  // letters in its own generated markup.
-  ok("no prose defaults to Hebrew", mostlyHebrew(""));
-  check("the direction is reported", convertDocument(doc(para("hello"))).dir, "ltr");
-  check("…and for Hebrew", convertDocument(doc(para("שלום"))).dir, "rtl");
+  //
+  // The direction of an imported document is the engine's `direction` service
+  // now (#442): `direction.test.mjs` holds the rule and `docs.test.mjs` holds
+  // that `docs.inferredDir` asks it. The Word reader no longer answers it.
 
   // ---------------------------------------------------------------- honesty
   {

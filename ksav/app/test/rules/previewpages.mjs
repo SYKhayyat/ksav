@@ -19,8 +19,9 @@
 //      a preview box opened (◫, then the mode line's *preview*: `showPreview`)
 //      and read; once it has pages and
 //      the count has held still for a few seconds, the pages are counted;
-//   2. through the same Org reader (`src/org.ts`), saved as a .ksav, and built
-//      by the release binary with `--engine typst`; the PDF's pages counted.
+//   2. through the engine's `format` service (#442; the view's own `org.ts` is
+//      deleted), saved as a .ksav, and built by the release binary with
+//      `--engine typst`; the PDF's pages counted.
 //
 // Per document it asks: the import lands, the preview shows pages (5 A: it
 // compiles), and the preview has as many pages as the PDF (5 C). Then that
@@ -44,12 +45,11 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
-import { build } from "esbuild";
 import { corpus } from "./corpus.mjs";
 import * as budget from "./budget.mjs";
 
-import { APP, KSAV } from "./engine.mjs";
+import { KSAV, engineServer } from "./engine.mjs";
+import { formatsFor } from "./formats.mjs";
 import { judge } from "./expected.mjs";
 import { readPdf } from "./pdf.mjs";
 import { openApp } from "../pageserve.mjs";
@@ -76,14 +76,18 @@ if (!existsSync(bin)) {
   console.log("✗ previewpages: no ksav binary: build it with `cargo build --release` in ksav/engine");
   process.exit(1);
 }
-const orgOut = path.join(APP, ".tmp-test", "previewpages-org.mjs");
-await build({ entryPoints: [path.join(APP, "src/org.ts")], outfile: orgOut, bundle: true, format: "esm", platform: "node", logLevel: "error" });
-const { fromOrg } = await import(pathToFileURL(orgOut).href);
+const engine = await engineServer();
+if (!engine) {
+  console.log("✗ previewpages: no ksav binary: build it with `cargo build --release` in ksav/engine");
+  process.exit(1);
+}
+// The Org reader is the engine's `format` service (#442), not `src/org.ts`.
+const formats = await formatsFor(engine);
 const work = mkdtempSync(path.join(tmpdir(), "ksav-previewpages-"));
 
 /** The binary's Typst PDF of one Org file: its page count, or why there is none. */
-function pdfPages(doc) {
-  const { body, dir } = fromOrg(readFileSync(doc.org, "utf8"));
+async function pdfPages(doc) {
+  const { body, dir } = await formats.fromOrg(readFileSync(doc.org, "utf8"));
   const out = path.join(work, doc.name);
   mkdirSync(out, { recursive: true });
   const file = path.join(out, `${doc.name}.ksav`);
@@ -127,7 +131,7 @@ record("the population measured this push", true, budget.populationNote("preview
 console.log(`previewpages: ${DOCS.length} documents (left out: ${[...PREVIEW_CEILING].map(([n, why]) => `${n}, ${why}`).join("; ")})`);
 try {
   for (const doc of DOCS) {
-    const pdf = pdfPages(doc);
+    const pdf = await pdfPages(doc);
     const shown = await previewPages(doc);
     record(`${doc.name} · imports`, !shown.failed, shown.failed ?? "");
     if (shown.failed) continue;

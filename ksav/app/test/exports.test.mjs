@@ -161,9 +161,24 @@ function withDoc(text) {
   });
 }
 
+/** A backend whose `format` answers every conversion by returning the text (#442). */
+function formatBackend(onCall) {
+  runtime.setBackend({
+    async format(text, from, to, opts) {
+      onCall?.(text, from, to, opts);
+      return { ok: true, text };
+    },
+  });
+}
+
 /** A backend whose HTML export behaves as told. */
 function backendThat({ html = "<html><body><p>שלום</p></body></html>", ok: isOk = true, why = "" }) {
   runtime.setBackend({
+    // The text exports ask the engine's `format` service now (#442); the HTML
+    // handoff has nothing to say about it, so it answers with the text it was given.
+    async format(text) {
+      return { ok: true, text };
+    },
     async compile(_body, _config, opts) {
       if (opts?.format === "html") {
         return isOk
@@ -533,6 +548,45 @@ export async function run() {
       ok("the last one names the file it wrote", statusText().includes(".txt"), statusText());
     }
 
+    // --------------------------------- 4a. the conversion is the engine's (#442)
+    //
+    // `src/markdown.ts` and `src/org.ts` are deleted: the text exports ask the
+    // engine's `format` service and write what it answers. A writer's file is
+    // the engine's text, and a refusal is a sentence rather than an empty file.
+    {
+      withDoc("טקסט.#הדגשה[חזק]\n");
+      const called = [];
+      formatBackend((text, from, to) => called.push({ text, from, to }));
+      captured.downloads.length = 0;
+      captured.blobs.length = 0;
+      await exports_.exportMarkdown();
+      await exports_.exportOrg();
+      await exports_.exportText();
+      check(
+        "the three text exports ask the engine's format service",
+        called.map((c) => `${c.from}→${c.to}`),
+        ["ksav→markdown", "ksav→org", "ksav→plaintext"],
+      );
+      ok("with the document's own text", called.every((c) => c.text === "טקסט.#הדגשה[חזק]\n"));
+      const written = await Promise.all(captured.blobs.map((b) => b.text()));
+      ok(
+        "and the file is what the engine answered",
+        captured.downloads.length === 3 && written.length === 3 && written.every((s) => s.includes("טקסט.")),
+      );
+
+      // A refusal: no file, and the engine's sentence in the status line.
+      runtime.setBackend({
+        async format() {
+          return { ok: false, error: "format: there is no conversion here" };
+        },
+      });
+      captured.downloads.length = 0;
+      await exports_.exportMarkdown();
+      check("a refused conversion writes no file", captured.downloads.length, 0);
+      check("and is reported as an error", statusClass(), "err");
+      ok("in the engine's own words", statusText().includes("no conversion here"), statusText());
+    }
+
     // ------------------------------------ 4b. a file never leaves in silence
     //
     // The class, rather than the four instances. Seven routes hand a file over
@@ -542,12 +596,13 @@ export async function run() {
     // goes quiet again, and nothing else in the suite would notice.
 
     {
-      // The three that take no backend and flush nothing. `exportTypst` and
+      // The three that flush nothing. `exportTypst` and
       // `exportPdf` are asserted where they already run, deliberately: both
       // begin with `flushSaves()`, and a save inside these fakes genuinely
       // fails — which is the right behaviour and leaves `save.ts` holding a
       // recorded failure that the next *file* in the suite reads as its own.
       // The structural check below covers all seven anyway.
+      formatBackend();
       const routes = [
         ["exportMarkdown", ".md"],
         ["exportOrg", ".org"],
@@ -817,6 +872,7 @@ export async function run() {
       // see.
       const asked = [];
       let answer = "/home/natan/מסמך.md";
+      formatBackend();
       globalThis.window.__TAURI_INTERNALS__ = {
         invoke: async (cmd, args) => {
           asked.push({ cmd, args });

@@ -11,8 +11,9 @@
 // every line it draws is read, except the caret's line, which shows its markup
 // on purpose (`proseReveal`).
 //
-// The model is `scan()` (`src/spans.ts`), run over the same Org text through
-// `src/org.ts`. Per document:
+// The model is `scan()` (`src/spans.ts`), run over the same Org text through the
+// engine's `format` service (#442; the view's own `org.ts` is deleted). Per
+// document:
 //
 //   - the import lands;
 //   - no command the scan reports is drawn with its `#name`;
@@ -53,7 +54,8 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { corpus } from "./corpus.mjs";
-import { APP } from "./engine.mjs";
+import { APP, engineServer } from "./engine.mjs";
+import { formatsFor } from "./formats.mjs";
 import { judge } from "./expected.mjs";
 import { spellingBlocks } from "./spelled.mjs";
 import { openApp } from "../pageserve.mjs";
@@ -74,14 +76,14 @@ const out = path.join(APP, ".tmp-test", "drawn-model.mjs");
 await build({
   stdin: {
     contents:
-      'export { fromOrg } from "./src/org.ts"; export { scan } from "./src/spans.ts"; export { NOTE_BODY_COMMANDS, DEFER_REF_COMMANDS } from "./src/note-commands.ts"; export { COMMAND_EN, paramsOf } from "./src/engine.gen.ts";', resolveDir: APP, loader: "ts" },
+      'export { scan } from "./src/spans.ts"; export { NOTE_BODY_COMMANDS, DEFER_REF_COMMANDS } from "./src/note-commands.ts"; export { COMMAND_EN, paramsOf } from "./src/engine.gen.ts";', resolveDir: APP, loader: "ts" },
   outfile: out,
   bundle: true,
   format: "esm",
   platform: "node",
   logLevel: "error",
 });
-const { fromOrg, scan, NOTE_BODY_COMMANDS, DEFER_REF_COMMANDS, COMMAND_EN, paramsOf } = await import(pathToFileURL(out).href);
+const { scan, NOTE_BODY_COMMANDS, DEFER_REF_COMMANDS, COMMAND_EN, paramsOf } = await import(pathToFileURL(out).href);
 
 /**
  * What the writer should draw for one text: how many chips, and the styled
@@ -125,8 +127,8 @@ function expectedDrawing(text) {
 }
 
 /** The command names the scan reports with a `#`, in one Org file. */
-function commandNames(doc) {
-  const { body } = fromOrg(readFileSync(doc.org, "utf8"));
+async function commandNames(doc) {
+  const { body } = await formats.fromOrg(readFileSync(doc.org, "utf8"));
   return [...new Set(scan(body).nodes.filter((n) => n.hash).map((n) => n.name))];
 }
 
@@ -181,6 +183,13 @@ const DRAWN = async () => {
   }
   return { text, lines, chips, classes };
 };
+
+const engine = await engineServer();
+if (!engine) {
+  console.log("✗ drawn: no ksav release binary (cargo build --release in ksav/engine)");
+  process.exit(1);
+}
+const formats = await formatsFor(engine);
 
 const app = await openApp({ wait: 1500 });
 if (app.skip) {
@@ -254,7 +263,7 @@ const show = (hits) => hits.slice(0, 3).map((h) => `${h.pane}:${h.line} «${h.te
 console.log(`drawn: ${DOCS.length} documents`);
 try {
   for (const doc of DOCS) {
-    const names = commandNames(doc);
+    const names = await commandNames(doc);
     const { page, errors, close } = await openWindow(app);
     try {
       const failed = await importFile(page, doc.org, "importOrg").catch((e) => String(e?.message ?? e).split("\n")[0]);

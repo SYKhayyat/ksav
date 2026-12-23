@@ -1082,10 +1082,26 @@ export interface StylesAnswer {
 
 /** `format`: a document in another dialect, or the result of reading one (#442). */
 export interface FormatAnswer {
+  /** The envelope's verdict: `false` is a refusal, with the sentence in `error`. */
+  ok?: boolean;
+  error?: string;
   text?: string;
   body?: string;
   dir?: "rtl" | "ltr";
   dropped?: string[];
+}
+
+/**
+ * What an import route hands back: the Ksav body, and what did not come across.
+ *
+ * Shared rather than per-format because one sentence reports the gaps for every
+ * import route there is. The direction is not here: which way the prose runs is
+ * the engine's answer (`direction`), asked of the converted text.
+ */
+export interface ImportResult {
+  body: string;
+  /** What was in the file and did not come across, for the writer to be told. */
+  dropped: string[];
 }
 
 /** An edit a service decided, as the text it leaves and where the caret goes. */

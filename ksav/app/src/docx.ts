@@ -17,7 +17,7 @@
 // channel and be renamed), styles as styles rather than as their effects, and
 // anything Word calls a "field". `importReport` says what was dropped.
 
-import { mostlyHebrew, type ImportResult } from "./interchange";
+import type { ImportResult } from "./api";
 import { typstContent } from "./typst-escape";
 
 // ---------------------------------------------------------------- the zip
@@ -201,9 +201,10 @@ function findAll(node: XmlNode, tag: string): XmlNode[] {
 
 // ---------------------------------------------------------------- conversion
 
-// `ImportResult` and `mostlyHebrew` moved to `interchange.ts` when Org became a
-// second way in: both are about importing, not about Word, and `main.ts` reports
-// what did not come across in one sentence for every route there is.
+// `ImportResult` is shared rather than per-format: one sentence reports what did
+// not come across for every import route there is. The direction is not part of
+// it — which way the prose runs is the engine's `direction` service (#442), and
+// `fileui.ts` asks it of the converted body for every route alike.
 
 const HEADING_LEVELS: Record<string, number> = {
   heading1: 1, heading2: 2, heading3: 3, heading4: 4, heading5: 5, heading6: 6,
@@ -532,7 +533,7 @@ export function convertDocument(
   }
 
   const text = out.join("\n\n").replace(/\n{3,}/g, "\n\n").trim();
-  return { body: text + "\n", dir: mostlyHebrew(text) ? "rtl" : "ltr", dropped: [...dropped] };
+  return { body: text + "\n", dropped: [...dropped] };
 }
 
 /** Footnote (or endnote) bodies by `kind:id`, flattened to a single line of markup each. */

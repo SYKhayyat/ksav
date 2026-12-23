@@ -87,6 +87,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { readPdf } from "./pdf.mjs";
 import { judge } from "./expected.mjs";
 import { corpus } from "./corpus.mjs";
+import { engineServer } from "./engine.mjs";
+import { formatsFor } from "./formats.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const APP = path.resolve(HERE, "../..");
@@ -824,9 +826,13 @@ function pageLetters(runs) {
 // ---- run ----------------------------------------------------------------
 
 async function importer() {
-  const out = path.join(APP, ".tmp-test", "rules-org.mjs");
-  await build({ entryPoints: [path.join(APP, "src/org.ts")], outfile: out, bundle: true, format: "esm", platform: "node", logLevel: "error" });
-  return (await import(pathToFileURL(out).href)).fromOrg;
+  const engine = await engineServer();
+  if (!engine) {
+    console.log("✗ engines: no ksav release binary (cargo build --release in ksav/engine)");
+    process.exit(1);
+  }
+  // The Org reader is the engine's `format` service (#442), not `src/org.ts`.
+  return await formatsFor(engine);
 }
 
 const results = [];
@@ -848,12 +854,13 @@ if (missing.length) {
   process.exit(require ? 1 : 0);
 }
 
-const fromOrg = await importer();
+const formats = await importer();
+const fromOrg = (text) => formats.fromOrg(text);
 const work = mkdtempSync(path.join(tmpdir(), "ksav-engines-"));
 console.log(`engines: ${CORPUS.length} documents × ${ENGINES.length} engines × ${RULES.length} rules, with ${bin}`);
 
 for (const doc of CORPUS) {
-  const { body: text, dir: direction } = fromOrg(readFileSync(doc.org, "utf8"));
+  const { body: text, dir: direction } = await fromOrg(readFileSync(doc.org, "utf8"));
   record(`engines · ${doc.name} · import · no Org syntax is left`, {
     ok: !/\[fn:[^\]]*\]/.test(text),
     detail: (text.match(/\[fn:[^\]]*\]/g) ?? []).join(" "),

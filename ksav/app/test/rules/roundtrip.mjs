@@ -39,7 +39,9 @@
 //      twice finds the page different each time.
 //
 // A rule that fails is listed in `expected.mjs` under its issue, or it is red.
-// Nothing here needs an engine or a browser, which is why it runs in seconds.
+// The conversion is the engine's `format` service (#442) — `src/org.ts` was
+// deleted — so this check asks a release engine over the loopback, the same
+// question the writer's import asks. It still needs no browser.
 //
 // # mutants:
 //
@@ -47,16 +49,13 @@
 //   of every note in the Org export: red on rule 7 alone, six documents, and on
 //   no other rule, which is the reason rule 7 exists (#393, #394).
 
-import { build } from "esbuild";
 import { readFileSync } from "node:fs";
-import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 import { judge } from "./expected.mjs";
 import { corpus } from "./corpus.mjs";
+import { engineServer } from "./engine.mjs";
+import { formatsFor } from "./formats.mjs";
 
-const HERE = path.dirname(fileURLToPath(import.meta.url));
-/** `ksav/app` */
-const APP = path.resolve(HERE, "../..");
 const FILTER = process.argv[2] ?? "";
 
 // ---------------------------------------------------------------- the analysis
@@ -323,7 +322,7 @@ const RULES = [
   },
   {
     name: "the heading tree survives the round trip",
-    test: (org, first, second) => {
+    test: async (org, first, second) => {
       // Two things are not this rule's findings, and both would drown it:
       // a citation in a heading's text becomes a note, so the marker goes from
       // both sides; and a title that came back as a level-1 heading is the
@@ -341,7 +340,7 @@ const RULES = [
             .replace(/\s+(:[\w@#%:]+:)\s*$/u, ""),
         );
       const title = titleOf(first.body)?.words;
-      const after = readOrg(toOrgFn(second.body)).headings.filter((h) => !(title && h.level === 1 && heading(h) === title));
+      const after = readOrg(await toOrgFn(second.body)).headings.filter((h) => !(title && h.level === 1 && heading(h) === title));
       const want = org.headings.map((h) => `${h.level}:${heading(h)}`).join(" | ");
       const got = after.map((h) => `${h.level}:${heading(h)}`).join(" | ");
       return { ok: want === got, detail: want === got ? "" : `${want.slice(0, 90)} → ${got.slice(0, 90)}` };
@@ -349,8 +348,8 @@ const RULES = [
   },
   {
     name: "a second round trip changes nothing",
-    test: (_org, _first, second) => {
-      const third = fromOrgFn(toOrgFn(second.body)).body;
+    test: async (_org, _first, second) => {
+      const third = (await fromOrgFn(await toOrgFn(second.body))).body;
       if (third === second.body) return { ok: true, detail: "" };
       return { ok: false, detail: whereTheyPart(second.body, third) };
     },
@@ -365,17 +364,12 @@ let fromOrgFn = null;
 // ---------------------------------------------------------------- the run
 
 async function org() {
-  const out = path.join(APP, ".tmp-test", "rules-org.mjs");
-  await build({
-    entryPoints: [path.join(APP, "src/org.ts")],
-    outfile: out,
-    bundle: true,
-    format: "esm",
-    platform: "node",
-    logLevel: "error",
-  });
-  const mod = await import(pathToFileURL(out).href);
-  return { fromOrg: mod.fromOrg, toOrg: mod.toOrg };
+  const engine = await engineServer();
+  if (!engine) {
+    console.log("✗ roundtrip: no ksav release binary (cargo build --release in ksav/engine)");
+    process.exit(1);
+  }
+  return await formatsFor(engine);
 }
 
 /** Everything above is a library: this file is also the oracle for other checks. */
@@ -396,10 +390,10 @@ async function main() {
   for (const doc of docs) {
     const text = readFileSync(doc.org, "utf8");
     const org = readOrg(text);
-    const first = fromOrg(text);
-    const second = fromOrg(toOrg(first.body));
+    const first = await fromOrg(text);
+    const second = await fromOrg(await toOrg(first.body));
     for (const rule of RULES) {
-      record(`roundtrip · ${doc.name} · ${rule.name}`, rule.test(org, first, second));
+      record(`roundtrip · ${doc.name} · ${rule.name}`, await rule.test(org, first, second));
     }
   }
 

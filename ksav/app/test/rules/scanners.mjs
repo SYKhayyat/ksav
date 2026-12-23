@@ -79,9 +79,10 @@ async function buildSide(entry, name) {
   return import(pathToFileURL(out).href);
 }
 
+import { formatsFor } from "./formats.mjs";
+
 const { scan: localScan } = await buildSide("spans", "rules-spans.mjs");
 const { plainTextIn } = await buildSide("plaintext", "rules-plaintext.mjs");
-const { fromOrg } = await buildSide("org", "rules-org.mjs");
 
 /**
  * The engine's scan, over the loopback, with the server started here.
@@ -140,6 +141,8 @@ if (!engine) {
   console.log("✗ scanners: no ksav release binary (cargo build --release in ksav/engine)");
   process.exit(REQUIRED ? 1 : 0);
 }
+// The Org reader is the engine's `format` service (#442), not `src/org.ts`.
+const formats = await formatsFor(engine);
 
 const scanByEngine = async (text) => {
   const r = await fetch(`${engine.url}/scan`, {
@@ -199,7 +202,7 @@ const docs = corpus();
 console.log(`scanners: ${docs.length} documents × ${FACTS.length} facts, TS scan against /scan`);
 let scanned = 0;
 for (const doc of docs) {
-  const text = fromOrg(readFileSync(doc.org, "utf8")).body;
+  const text = (await formats.fromOrg(readFileSync(doc.org, "utf8"))).body;
   let wire;
   try {
     wire = await scanByEngine(text);

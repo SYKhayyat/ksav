@@ -24,8 +24,6 @@ import { troubleSaid } from "./diagnostics";
 import { voidAction } from "./asyncaction";
 import { zip } from "./zip";
 import { t, tf } from "./i18n";
-import { toMarkdown, toPlainText } from "./markdown";
-import { toOrg } from "./org";
 import * as pagerange from "./pagerange";
 import { currentPages } from "./preview";
 import * as runtime from "./runtime";
@@ -758,11 +756,13 @@ export async function copyForWord() {
   if (!html) return wordUnavailable(why);
   const { inner, styles } = splitHtml(html);
   const full = wordEnvelope(inner, styles);
+  const plain = await inDialect(runtime.docText(), "plaintext");
+  if (plain === null) return;
   try {
     await navigator.clipboard.write([
       new ClipboardItem({
         "text/html": new Blob([full], { type: "text/html" }),
-        "text/plain": new Blob([toPlainText(runtime.docText())], { type: "text/plain" }),
+        "text/plain": new Blob([plain], { type: "text/plain" }),
       }),
     ]);
     // The same sentence the file route says: it is the same handoff, and a
@@ -780,11 +780,44 @@ export async function copyForWord() {
 
 // ---------------------------------------------------------------- plain formats
 
+/**
+ * The document in another dialect, converted by the engine (#442).
+ *
+ * The three text exports used to walk the document in the view — `markdown.ts`
+ * and `org.ts`, over `interchange.ts` — which was a second implementation of a
+ * question the engine already answers (`format`). The service is the only
+ * implementation now, and this is the client's one door to it.
+ *
+ * `null` means nothing is exported and the status line already says why.
+ */
+async function inDialect(text: string, to: "markdown" | "org" | "plaintext"): Promise<string | null> {
+  const backend = runtime.backend;
+  if (!backend) {
+    runtime.setStatus(t("networkError"), "err");
+    return null;
+  }
+  try {
+    const answer = await backend.format(text, "ksav", to);
+    if (answer.ok === false || typeof answer.text !== "string") {
+      const why = answer.error ?? t("networkError");
+      runtime.setStatus(why, "err", answer.error ?? "");
+      return null;
+    }
+    return answer.text;
+  } catch (e) {
+    const bad = troubleSaid(e, "general");
+    runtime.setStatus(`${t("networkError")} — ${bad.said}`, "err", bad.detail);
+    return null;
+  }
+}
+
 export async function exportMarkdown() {
   runtime.closeMenus();
+  const text = await inDialect(runtime.docText(), "markdown");
+  if (text === null) return;
   await handOver(
     runtime.fileStem() + ".md",
-    new Blob([toMarkdown(runtime.docText())], { type: "text/markdown;charset=utf-8" }),
+    new Blob([text], { type: "text/markdown;charset=utf-8" }),
   );
 }
 
@@ -796,17 +829,21 @@ export async function exportMarkdown() {
  */
 export async function exportOrg() {
   runtime.closeMenus();
+  const text = await inDialect(runtime.docText(), "org");
+  if (text === null) return;
   await handOver(
     runtime.fileStem() + ".org",
-    new Blob([toOrg(runtime.docText())], { type: "text/plain;charset=utf-8" }),
+    new Blob([text], { type: "text/plain;charset=utf-8" }),
   );
 }
 
 export async function exportText() {
   runtime.closeMenus();
+  const text = await inDialect(runtime.docText(), "plaintext");
+  if (text === null) return;
   await handOver(
     runtime.fileStem() + ".txt",
-    new Blob([toPlainText(runtime.docText())], { type: "text/plain;charset=utf-8" }),
+    new Blob([text], { type: "text/plain;charset=utf-8" }),
   );
 }
 

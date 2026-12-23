@@ -59,6 +59,7 @@ import { pathToFileURL } from "node:url";
 import { judge } from "./expected.mjs";
 import { corpus } from "./corpus.mjs";
 import { APP, engineServer } from "./engine.mjs";
+import { formatsFor } from "./formats.mjs";
 
 const REQUIRED = !!process.env.KSAV_REQUIRE_ENGINE;
 /** How many generated documents this run makes. 24 is ~2 s; the nightly is 400. */
@@ -79,8 +80,6 @@ async function buildSide(entry, name) {
   return import(pathToFileURL(out).href);
 }
 const { scan: localScan } = await buildSide("spans", "rules-spans.mjs");
-const { fromOrg, toOrg } = await buildSide("org", "rules-org.mjs");
-const { toPlainText, toMarkdown } = await buildSide("markdown", "rules-markdown.mjs");
 
 // ---------------------------------------------------------------- the generator
 
@@ -170,6 +169,9 @@ if (!engine) {
   console.log("✗ generated: no ksav release binary (cargo build --release in ksav/engine)");
   process.exit(REQUIRED ? 1 : 0);
 }
+// The Org reader and the three text exports are the engine's `format` service
+// (#442): `src/org.ts` and `src/markdown.ts` are deleted.
+const formats = await formatsFor(engine);
 
 const results = [];
 const record = (id, ok, detail) => {
@@ -241,10 +243,14 @@ for (const doc of made) {
 // came from, and every file asked of it: the three exports the app writes
 // itself, and the engine's PDF and HTML. A broken document may fail to build;
 // it may not throw, kill the server or go unanswered.
-const imported = new Map(docs.map((d) => {
-  const { body, dir } = fromOrg(readFileSync(d.org, "utf8"));
-  return [d.name, { body, dir }];
-}));
+const imported = new Map(
+  await Promise.all(
+    docs.map(async (d) => {
+      const { body, dir } = await formats.fromOrg(readFileSync(d.org, "utf8"));
+      return [d.name, { body, dir }];
+    }),
+  ),
+);
 // A compile is seconds where a scan is milliseconds: the nightly's 400 would be
 // twenty minutes, so the files see at most 48.
 const broken = generate(docs, Math.min(BUDGET, 48), (d) => imported.get(d.name).body).map((g) => ({ ...g, dir: imported.get(g.name).dir }));
@@ -252,9 +258,11 @@ const exportThrew = [];
 const compileUnanswered = [];
 for (const doc of broken) {
   const id = `${doc.name}#${doc.seed} ${doc.op} ${doc.where} (ksav)`;
-  for (const [name, fn] of [["text", toPlainText], ["markdown", toMarkdown], ["org", toOrg]]) {
+  for (const [name, to] of [["text", "plaintext"], ["markdown", "markdown"], ["org", "org"]]) {
     try {
-      fn(doc.text);
+      if (to === "plaintext") await formats.toPlainText(doc.text);
+      else if (to === "markdown") await formats.toMarkdown(doc.text);
+      else await formats.toOrg(doc.text);
     } catch (e) {
       exportThrew.push(`${id} ${name}: ${String(e.message ?? e).slice(0, 120)}`);
     }

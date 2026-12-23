@@ -44,12 +44,12 @@
 //     and every document's row goes red.
 //   Executable: `node test/mutants.mjs typfile` (rebuilds the release binary).
 
-import { build } from "esbuild";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 import { corpus } from "./corpus.mjs";
 import { engineServer } from "./engine.mjs";
+import { formatsFor } from "./formats.mjs";
 import { judge } from "./expected.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -78,26 +78,14 @@ const record = (id, ok, detail) => {
   if (ok) console.log(`  ✓ ${id}`);
 };
 
-async function loadOrg() {
-  const out = path.join(APP, ".tmp-test", "typfile-org.mjs");
-  await build({
-    entryPoints: [path.join(APP, "src/org.ts")],
-    outfile: out,
-    bundle: true,
-    format: "esm",
-    platform: "node",
-    logLevel: "error",
-  });
-  return import(pathToFileURL(out).href);
-}
-
 const engine = await engineServer();
 if (!engine) {
   console.log("✗ typfile: no ksav release binary (cargo build --release in ksav/engine)");
   process.exit(1);
 }
 
-const org = await loadOrg();
+// The Org reader is the engine's `format` service (#442), not `src/org.ts`.
+const formats = await formatsFor(engine);
 const ask = async (body, dir, compact) => {
   const r = await fetch(`${engine.url}/assemble`, {
     method: "POST",
@@ -111,7 +99,7 @@ const ask = async (body, dir, compact) => {
 const preludes = [];
 try {
   for (const doc of corpus()) {
-    const { body, dir } = org.fromOrg(readFileSync(doc.org, "utf8"));
+    const { body, dir } = await formats.fromOrg(readFileSync(doc.org, "utf8"));
     let whole;
     let small;
     try {

@@ -616,7 +616,7 @@ the reasoning, not the reference, and this file is long enough.
     break is Markdown's trailing spaces and Org's `\\`, and **plain text gets
     neither** — a rule, a page break and a fill are all just the paragraph break,
     because those three spellings are other formats' syntax and a text file is
-    meant to be only the words. The table is at the top of `app/src/markdown.ts`.
+    meant to be only the words. The table is in the engine's `format` dialect (`engine/src/docformat.rs`), where the conversion lives.
   - **Org mode, both directions** (Export ▸ Org mode, File ▸ Import from Org).
     Of the interchange formats this is the one whose structure is closest to a
     sefer's — a tree of headings with footnotes hanging off it — and it has no
@@ -627,7 +627,7 @@ the reasoning, not the reference, and this file is long enough.
     has no word for — property drawers, TODO keywords, tags, `#+` keywords
     nobody reads — is dropped and **named** in the sentence that follows the
     import, because an import that quietly loses the drawers is the kind of
-    thing somebody finds a month later. See `app/src/org.ts`.
+    thing somebody finds a month later. See the engine's `format` service (`engine/src/docformat.rs`).
 
 ## Runs in the browser (WASM)
 

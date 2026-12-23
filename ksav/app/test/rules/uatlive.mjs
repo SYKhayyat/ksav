@@ -17,10 +17,12 @@
 // # What it does
 //
 // One row per complaint that can be asked without a browser. Each row writes
-// the complaint the way the writer would have met it, and asks the module the
-// app calls. A row that fails is listed in `expected.mjs` under its issue, or
-// it is red. Rows that need the running app (the caret, scrolling, menus)
-// belong to a browser runner, not here.
+// the complaint the way the writer would have met it, and asks the service the
+// app asks — the engine's `format` (#442): the Markdown, plain-text and Org
+// writers used to be `src/markdown.ts` and `src/org.ts` in the view, and they
+// are the engine's now. A row that fails is listed in `expected.mjs` under its
+// issue, or it is red. Rows that need the running app (the caret, scrolling,
+// menus) belong to a browser runner, not here.
 //
 // # mutants: the check goes red when —
 //
@@ -36,22 +38,14 @@
 //      `PLAIN_BREAKS` linebreak → `"\\\n"`): the command row for text goes red
 //      and is unlisted, so `judge` is red.
 
-import { build } from "esbuild";
-import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 import { judge } from "./expected.mjs";
 import { corpus } from "./corpus.mjs";
 import { readFileSync } from "node:fs";
+import { engineServer } from "./engine.mjs";
+import { formatsFor } from "./formats.mjs";
 
-const HERE = path.dirname(fileURLToPath(import.meta.url));
-const APP = path.resolve(HERE, "../..");
 const FILTER = process.argv[2] ?? "";
-
-async function load(entry, name) {
-  const out = path.join(APP, ".tmp-test", `uatlive-${name}.mjs`);
-  await build({ entryPoints: [path.join(APP, entry)], outfile: out, bundle: true, format: "esm", platform: "node", logLevel: "error" });
-  return import(pathToFileURL(out).href);
-}
 
 /** Two short lines joined by a forced break, in each spelling a writer has. */
 const BREAKS = {
@@ -63,11 +57,11 @@ const BREAKS = {
 const FORMATS = {
   // Plain text has no markup, so it has no escapes either: a backslash in a .txt
   // is a character the writer did not write, which is UAT 20's whole complaint.
-  text: { fn: "toPlainText", escapes: false, ok: (s) => /^שורה ראשונה *\nשורה שנייה\s*$/u.test(s) },
+  text: { to: "plaintext", escapes: false, ok: (s) => /^שורה ראשונה *\nשורה שנייה\s*$/u.test(s) },
   // Markdown has a hard break: two spaces or a backslash at the end of the line.
-  markdown: { fn: "toMarkdown", escapes: true, ok: (s) => /^שורה ראשונה(  | ?\\)\nשורה שנייה\s*$/u.test(s) },
+  markdown: { to: "markdown", escapes: true, ok: (s) => /^שורה ראשונה(  | ?\\)\nשורה שנייה\s*$/u.test(s) },
   // Org's is two backslashes; one is a stray character.
-  org: { fn: "toOrg", escapes: true, ok: (s) => /^שורה ראשונה ?\\\\\nשורה שנייה\s*$/u.test(s) },
+  org: { to: "org", escapes: true, ok: (s) => /^שורה ראשונה ?\\\\\nשורה שנייה\s*$/u.test(s) },
 };
 
 /**
@@ -98,9 +92,14 @@ const SHAPES = [
 const COMMAND_NAME = /#[\u0590-\u05FFa-zA-Z]/u;
 
 async function main() {
-  const md = await load("src/markdown.ts", "markdown");
-  const org = await load("src/org.ts", "org");
-  const fns = { toPlainText: md.toPlainText, toMarkdown: md.toMarkdown, toOrg: org.toOrg };
+  const engine = await engineServer();
+  if (!engine) {
+    console.log("✗ uatlive: no ksav release binary (cargo build --release in ksav/engine)");
+    process.exit(1);
+  }
+  const formats = await formatsFor(engine);
+  const convert = (to, text) =>
+    to === "plaintext" ? formats.toPlainText(text) : to === "markdown" ? formats.toMarkdown(text) : formats.toOrg(text);
 
   const results = [];
   const record = (id, ok, detail) => {
@@ -112,8 +111,8 @@ async function main() {
   // UAT 20: "In the exported txt file, there are extra line breaks for headers
   // and slashes which were used to make line breaks."
   for (const [spelling, src] of Object.entries(BREAKS)) {
-    for (const [format, { fn, ok }] of Object.entries(FORMATS)) {
-      const out = fns[fn](src);
+    for (const [format, { to, ok }] of Object.entries(FORMATS)) {
+      const out = await convert(to, src);
       record(`uatlive · 20 · ${format} · a forced break written as ${spelling} leaves no mark`, ok(out), JSON.stringify(out));
     }
   }
@@ -121,8 +120,8 @@ async function main() {
   // UAT 20 over a population: every construct the writer has, in every text
   // format the product offers.
   for (const shape of SHAPES) {
-    for (const [format, { fn, escapes }] of Object.entries(FORMATS)) {
-      const out = fns[fn](shape.src);
+    for (const [format, { to, escapes }] of Object.entries(FORMATS)) {
+      const out = await convert(to, shape.src);
       const missing = shape.words.filter((w) => !out.includes(w));
       const leaked = COMMAND_NAME.exec(out)?.[0] ?? "";
       // A backslash is Markdown's and Org's own escape (`\#` renders as `#`); in
@@ -141,9 +140,9 @@ async function main() {
 
   // And over the corpus, which is where a construct nobody thought of lives.
   for (const doc of corpus()) {
-    const src = org.fromOrg(readFileSync(doc.org, "utf8")).body;
-    for (const [format, { fn }] of Object.entries(FORMATS)) {
-      const out = fns[fn](src);
+    const src = (await formats.fromOrg(readFileSync(doc.org, "utf8"))).body;
+    for (const [format, { to }] of Object.entries(FORMATS)) {
+      const out = await convert(to, src);
       const leaked = COMMAND_NAME.exec(out)?.[0] ?? "";
       record(
         `uatlive · 20 · ${format} · ${doc.name} is written without a command name`,

@@ -47,11 +47,11 @@
 //      writing `src/probe-new-reader.ts` with one import: 1 red;
 //   2. a debt entry names a service the engine does not have — verified by
 //      pointing `spans.ts` at `nosuch`: 1 red.
-//   3. a converter grows — `boundary-converter-grows` writes a fourth dialect
-//      into `markdown.ts`: 1 red, verified 2026-12-15;
+//   3. a converter grows — `boundary-converter-grows` writes another dialect
+//      into `docx.ts`, the one converter left in the view: 1 red;
 //   4. a second module guesses the direction of the prose —
-//      `boundary-direction-guessed-twice` gives `markdown.ts` its own
-//      `mostlyHebrew`: 1 red, verified 2026-12-15.
+//      `boundary-direction-guessed-twice` gives `docs.ts` its own
+//      `mostlyHebrew`: 1 red.
 //
 // Raising a number (`READERS`, `CONVERTER_LINES`, a converter's own lines)
 // cannot be demonstrated from outside the file, which is why each lives in a
@@ -116,25 +116,24 @@ const MODEL = [
 ];
 
 /**
- * Format conversion in TypeScript: the model's answer, written in the view.
+ * Format conversion still in TypeScript: the model's answer, written in the view.
  *
- * Measured as code lines — no comments, no blanks; 15 December 2026, and raised
- * once, on 18 December, for the Org round-trip fixes (#353, #364, #374, #375,
- * #376, #378, #391–#396, #406): the importer reads a definition whole, resolves a
- * citation inside one, and the exporter has to unescape, write a title and keep
- * a note off column 0. The cap is not a claim that the number is right; it is
- * the line a new dialect has to stop at and argue with, and all four belong in
- * the engine (#368).
+ * Markdown, plain text and Org — both directions — moved to the engine's
+ * `format` service (#442): `interchange.ts`, `org.ts` and `markdown.ts` are
+ * deleted and their line counts with them. What is left is Word, which the
+ * engine's service refuses in words because the zip and XML reader is not there
+ * yet.
+ *
+ * Measured as code lines — no comments, no blanks. The cap is not a claim that
+ * the number is right; it is the line a new dialect has to stop at and argue
+ * with, and Word belongs in the engine too (#368).
  */
 const CONVERTERS = [
-  { file: "interchange", lines: 251, issue: 368, why: "what each construct is, and the walk between the model and a dialect" },
-  { file: "org", lines: 428, issue: 368, why: "Org mode in and out" },
   { file: "docx", lines: 435, issue: 368, why: "a Word document in: the zip, `word/document.xml`, runs, tables, notes" },
-  { file: "markdown", lines: 74, issue: 368, why: "the Markdown and plain-text dialects out" },
 ];
 
-/** The four together, as measured. It may fall, and lowering it is part of the commit. */
-const CONVERTER_LINES = 1188;
+/** What is left, as measured. It may fall, and lowering it is part of the commit. */
+const CONVERTER_LINES = 435;
 
 /** A line that carries code: not blank, not a comment. Used only by the converters. */
 const codeLines = (body) =>
@@ -152,7 +151,7 @@ const codeLines = (body) =>
  * not a second answer added — the private regexes they replace were already
  * reading the grammar, and the sweep in `spans.test.mjs` now forbids another.
  */
-const READERS = 84;
+const READERS = 83;
 
 /** The debt may shrink; a new entry needs an issue and a service that answers it. */
 const DEBT = MODEL.length;
@@ -252,14 +251,15 @@ export async function run() {
     [],
   );
 
-  // ---- the direction of the prose: one guess, in one place ----
+  // ---- the direction of the prose: asked of the engine, never guessed here ----
   //
-  // `mostlyHebrew` is a model rule — what language a document is mostly in — and
-  // it is wrong on short English lists (#404). `docx.ts`, `org.ts` and `docs.ts`
-  // all ask it; a second copy is how the two answers to one question start.
+  // `mostlyHebrew` was a model rule — what language a document is mostly in —
+  // living in `interchange.ts` and asked by `docx.ts`, `org.ts` and `docs.ts`.
+  // It is the engine's `direction` service now (#442), and `docs.inferredDir` is
+  // the one place the view asks it.
   check(
-    "boundary · the direction of a document is guessed in exactly one place",
+    "boundary · the direction of a document is not guessed in the view",
     SOURCES.filter(([, body]) => /export function mostlyHebrew\b/u.test(body)).map(([f]) => f),
-    ["interchange.ts"],
+    [],
   );
 }

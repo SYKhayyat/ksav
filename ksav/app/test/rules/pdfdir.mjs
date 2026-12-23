@@ -37,12 +37,11 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { pathToFileURL } from "node:url";
-import { build } from "esbuild";
 import { corpus } from "./corpus.mjs";
 import * as budget from "./budget.mjs";
 
-import { APP, KSAV } from "./engine.mjs";
+import { KSAV, engineServer } from "./engine.mjs";
+import { formatsFor } from "./formats.mjs";
 import { judge } from "./expected.mjs";
 import { readPdf } from "./pdf.mjs";
 
@@ -57,9 +56,13 @@ if (!existsSync(bin)) {
   console.log("✗ pdfdir: no ksav binary: build it with `cargo build --release` in ksav/engine");
   process.exit(1);
 }
-const orgOut = path.join(APP, ".tmp-test", "pdfdir-org.mjs");
-await build({ entryPoints: [path.join(APP, "src/org.ts")], outfile: orgOut, bundle: true, format: "esm", platform: "node", logLevel: "error" });
-const { fromOrg } = await import(pathToFileURL(orgOut).href);
+const engine = await engineServer();
+if (!engine) {
+  console.log("✗ pdfdir: no ksav binary: build it with `cargo build --release` in ksav/engine");
+  process.exit(1);
+}
+// The Org reader is the engine's `format` service (#442), not `src/org.ts`.
+const formats = await formatsFor(engine);
 const work = mkdtempSync(path.join(tmpdir(), "ksav-pdfdir-"));
 
 // ---- shapes ----------------------------------------------------------------
@@ -89,8 +92,8 @@ const SHAPES = {
 // ---- measuring ---------------------------------------------------------------
 
 /** Build one Org text with the given direction; the share of short lines at each edge. */
-function measure(name, org, dir) {
-  const { body } = fromOrg(org);
+async function measure(name, org, dir) {
+  const { body } = await formats.fromOrg(org);
   const out = path.join(work, name.replace(/[^\w-]+/gu, "_"));
   mkdirSync(out, { recursive: true });
   const file = path.join(out, "doc.ksav");
@@ -143,13 +146,13 @@ function check(id, dir, m) {
 const POPULATION = budget.expensiveNow(corpus().filter((d) => d.dir && !SILENT.has(d.name)));
 for (const doc of POPULATION.now) {
   if (FILTER && !`pdfdir · corpus · ${doc.name} runs ${doc.dir}`.includes(FILTER)) continue;
-  check(`corpus · ${doc.name} runs ${doc.dir}`, doc.dir, measure(doc.name, readFileSync(doc.org, "utf8"), doc.dir));
+  check(`corpus · ${doc.name} runs ${doc.dir}`, doc.dir, await measure(doc.name, readFileSync(doc.org, "utf8"), doc.dir));
 }
 for (const [shape, make] of Object.entries(SHAPES)) {
   for (const [lang, dir, word] of [["en", "ltr", "English"], ["he", "rtl", "Hebrew"]]) {
     const id = `${shape} · in ${word} runs ${dir}`;
     if (FILTER && !`pdfdir · ${id}`.includes(FILTER)) continue;
-    check(id, dir, measure(`${shape}-${lang}`, make(WORDS[lang]), dir));
+    check(id, dir, await measure(`${shape}-${lang}`, make(WORDS[lang]), dir));
   }
 }
 

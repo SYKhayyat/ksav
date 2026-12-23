@@ -73,7 +73,7 @@ whether a language boundary is genuinely in the way:
   now, `cargo test --test facts` keeps the artefact honest, and `runner.test.mjs`
   sweeps `test/` and `tools/` for anything that opens a `.rs` file at all.
 
-  The command tables in `markdown.ts`, `spans.ts`
+  The command tables in the exporter (`engine/src/docformat.rs`), `spans.ts`
   and `ksav-lang.ts` are now keyed by the Hebrew name alone and expanded through
   the prelude's own pairing — which also gets them the four tiers per note
   family that the palette registry deliberately stops short of.

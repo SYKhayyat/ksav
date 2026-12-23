@@ -2178,15 +2178,24 @@ pub fn noteflow_request(input: &str) -> Reply {
             // A deferred note is deleted from both ends: the marker and its
             // body call together.
             if let Some(d) = &n.deferred {
-                // The body may stand before its marker as well as after it:
-                // the range has to cover both halves wherever they are.
-                let (fa, fb) = match d.def.as_ref() {
-                    Some(r) => (n.from.min(r.start), n.to.max(r.end)),
-                    None => (n.from, n.to),
-                };
+                // The body may stand before its marker as well as after it, and
+                // whatever lies between them is the writer's prose: delete the
+                // two halves, not the stretch from one to the other.
+                let mut ranges = vec![(n.from, n.to)];
+                if let Some(r) = d.def.as_ref() {
+                    ranges.push((r.start, r.end));
+                }
+                ranges.sort_by_key(|r| r.0);
                 let mut out = String::new();
-                out.push_str(&text[..fa]);
-                out.push_str(&text[fb..]);
+                let mut at = 0usize;
+                for (a, b) in ranges {
+                    if a < at {
+                        continue;
+                    }
+                    out.push_str(&text[at..a]);
+                    at = b;
+                }
+                out.push_str(&text[at..]);
                 let (cf, ct, ins) = change_between(text, &out);
                 let caret = n.from.min(out.len());
                 let caret16 = u16(&out, caret);

@@ -18,7 +18,7 @@
 // arriving one level up: the scanner was unified and the questions asked *of*
 // the scanner were not.
 
-import { scan, scanFromScratch } from "./spans";
+import { scanFromScratch, scanLexed } from "./spans";
 import type { Scan } from "./spans";
 
 /**
@@ -148,7 +148,7 @@ export function plainTextIn(scan: Scan, from: number, to: number): string {
 
 /** The words a document would print, with the markup taken out. */
 export function plainText(text: string): string {
-  return plainTextIn(scan(text), 0, text.length);
+  return plainTextIn(scanLexed(text), 0, text.length);
 }
 
 /**

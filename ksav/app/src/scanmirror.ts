@@ -90,11 +90,11 @@ export function mirrorScan(
     // Lost while this waited: the next change starts over, and these edits
     // are in the coordinates of a document the engine does not have.
     if (lost || batch.stale) return;
-    let state = synced;
-    if (!state) {
+    if (!synced) {
       lost = true;
       return;
     }
+    let state: Synced = synced;
     for (const edit of editsOf(batch.changes)) {
       let answer: ScanDocAnswer | undefined;
       try {
@@ -198,7 +198,7 @@ export function mirrorScan(
  * engine can arrive after the first editor does: a document opened before it
  * starts mirroring on its first change, with the whole text as it is then.
  */
-export function mirrorScanWhenReady(
+function mirrorScanWhenReady(
   backend: () => Pick<Backend, "scanDoc"> | undefined,
   initial: Doc,
 ): Pick<ScanMirror, "update" | "close"> {

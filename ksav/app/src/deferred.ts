@@ -31,7 +31,7 @@ import {
   nameEnd,
   nodesNamed,
   langOf,
-  scan as scanSpans,
+  scanLexed as scanSpans,
   splitArgsRaw,
   type Scan as SpanScan,
 } from "./spans";

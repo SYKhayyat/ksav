@@ -107,6 +107,7 @@
 
 import { COMMAND_EN, bothSpellings, withAliases } from "./engine.gen";
 import { delimsOfLex, demandDelims } from "./delimits";
+import { lexWire } from "./lexwasm";
 
 // ---------------------------------------------------------------- characters
 
@@ -1419,7 +1420,7 @@ export function carryScan(before: string, edits: readonly ScanChange[], after: s
     while (lo > 0 && WORD_CHAR.test(current[lo - 1] ?? "")) lo--;
     let hi = b;
     while (hi < current.length && WORD_CHAR.test(current[hi] ?? "")) hi++;
-    if (current[lo - 1] === "#" || "[(.".includes(current[hi] ?? " "))) return false;
+    if (current[lo - 1] === "#" || "[(.".includes(current[hi] ?? " ")) return false;
     const wire = WIRE_OF.get(scan);
     if (!wire || editTouchesMarkup(wire, scan.nodes, a, b)) return false;
     const next = i === edits.length - 1 ? after : current.slice(0, a) + insert + current.slice(b);
@@ -1816,6 +1817,23 @@ function readColumns(text: string, node: Node, closes: Map<number, number>, fact
  * compiled beside it.
  */
 export function scan(text: string): Scan {
+  return scanBy(text, null);
+}
+
+/**
+ * Scan through the engine's wasm lexer when its module is installed, and
+ * through the local TypeScript scanner when it is not.
+ *
+ * Only the callers explicitly switched to this (`plaintext.ts::plainText`,
+ * `deferred.ts`'s default span scan) use it: the module is a prototype proof of
+ * the seam, not yet the scanner every caller reads. The answer is the engine's
+ * wire facts hydrated by the same `hydrateScan` the stateful mirror uses.
+ */
+export function scanLexed(text: string): Scan {
+  return scanBy(text, lexWire);
+}
+
+function scanBy(text: string, lexer: ((text: string) => unknown | null) | null): Scan {
   if (INSTALLED?.text === text) {
     if (text.length >= INCREMENTAL_FROM) RESUME = INSTALLED;
     return INSTALLED;
@@ -1852,9 +1870,13 @@ export function scan(text: string): Scan {
   // keystroke). What is left for a text no answer is held for -- a snippet, a
   // title, the frame before the engine replied, a unit test with no backend --
   // is the local scanner below, including its windowed rescan.
-  const resumed = rescan(text);
-  if (resumed === null) SCAN_MISSES++;
-  const fresh = resumed ?? scanUncached(text);
+  // A switched caller asks the in-editor wasm lexer (the engine's own Rust
+  // lexer) first; a null answer means the module is absent or failed, and the
+  // local scanner below is the fallback.
+  const wire = lexer ? lexer(text) : null;
+  const resumed = wire === null ? rescan(text) : null;
+  if (wire === null && resumed === null) SCAN_MISSES++;
+  const fresh = wire !== null ? hydrateScan(text, wire) : (resumed ?? scanUncached(text));
   CACHE.push(fresh);
   if (CACHE.length > CACHE_SIZE) CACHE.shift();
   if (text.length >= INCREMENTAL_FROM) RESUME = fresh;
@@ -2494,17 +2516,6 @@ export function editBetween(was: Scan, now: Scan): ScanEdit | null {
   const edit = EDIT_OF.get(now);
   if (!edit || edit.was !== MARK_OF.get(was)) return null;
   return { head: edit.head, tail: edit.tail, delta: edit.delta };
-}
-
-/**
- * Whether the next edit of this scan's text will be scanned from it.
- *
- * For whoever keeps something from one scan to the next: what was worked out
- * from this scan is what the next version's can be made from, and what was
- * worked out from any other scan is not.
- */
-export function resumable(scan: Scan): boolean {
-  return scan === RESUME;
 }
 
 /**

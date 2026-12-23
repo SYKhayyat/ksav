@@ -95,6 +95,7 @@ const INVENTORY = {
   "src/actionsurface.ts:refreshSources": "guarded; reports through troubleSaid and setStatus",
   "src/texpanel.ts:refresh": "guarded; a failed answer is drawn into the panel, and render only builds elements",
   "src/boot.ts:refreshBaseline": "guarded; a stale baseline is a Girsa answer, not a crash",
+  "src/boot.ts:loadLexWasm": "guarded; the loader catches its failure, records it, and leaves the TypeScript scanner in place",
   "src/noteschooser.ts:runErrand": "guarded; a background errand reports its own failure",
   "src/docswitch.ts:saveNow": "guarded; reports a failed save as a notice, which is the point",
   "src/boot.ts:saveFile": "guarded; same notice path as saveNow",

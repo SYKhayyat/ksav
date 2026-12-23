@@ -354,7 +354,7 @@ export async function run() {
     // package loaded eight, and it is the same defect.
     const version = (text, re) => (re.exec(text) ?? [])[1] ?? null;
     const crates = {};
-    for (const rel of ["engine", "wasm", path.join("app", "src-tauri")]) {
+    for (const rel of ["engine", "lex", "lexwasm", "wasm", path.join("app", "src-tauri")]) {
       const file = path.join(ROOT, "ksav", rel, "Cargo.toml");
       crates[`${rel.replace(/\\/gu, "/")}/Cargo.toml`] = version(
         readFileSync(file, "utf8"),

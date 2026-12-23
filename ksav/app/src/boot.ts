@@ -44,6 +44,7 @@ import { runCompile } from "./compile";
 import { saveFile, reloadFromDisk, openSharedIfLinked, autosaveToFile } from "./fileui";
 import { scheduleSpellCheck } from "./spellcheck";
 import { setEditingMode } from "./compartments";
+import { loadLexWasm } from "./lexwasm";
 import { settings, settingsLoadFailure, reportSettingsWriteFailures, setPageSetup } from "./settings";
 import { reportSaveFailure } from "./save";
 import { starterDoc } from "./starter";
@@ -86,6 +87,11 @@ export function scheduleAutoSnapshots() {
 }
 
 export async function boot() {
+  // The in-editor lexer: fetch the engine's lexer module on the main thread and
+  // install it as the synchronous lexical source. Started, not awaited: a build
+  // with no artifact keeps the TypeScript scanner, and the first frames must
+  // not wait on a fetch.
+  void loadLexWasm();
   // First, so a fence can read the counts before any work happens: they are the
   // only way to say "typing stays cheap" without asserting milliseconds on a
   // machine it does not own (`src/counters.ts`).

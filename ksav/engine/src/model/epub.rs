@@ -100,7 +100,10 @@ struct Exporter<'a> {
     next_media: u32,
     bookmarks: HashMap<String, u32>,
     /// Which chapter file each anchor id was written into, so a reference from
-    /// another chapter links into that file rather than to nothing.
+    /// another chapter links into that file rather than to nothing. Every
+    /// reference is written as a fragment of its own chapter and rewritten
+    /// from this map once all chapters are written, because a forward
+    /// reference is written before its anchor's chapter is known.
     anchor_chapter: HashMap<u32, usize>,
     next_bookmark: u32,
     note_count: u32,
@@ -154,6 +157,23 @@ impl Exporter<'_> {
             let title = self.chapter_title(ci);
             let xhtml = self.chapter_document(&title);
             self.chapter_xhtml.push((title, xhtml));
+        }
+        // A reference to an anchor in a later chapter was written before that
+        // anchor's chapter was known: every reference is written as a bare
+        // `#ksav_ref_N`, and here — once every chapter has its anchors — the
+        // ones that point into another file are given that file's name. A bare
+        // fragment only means something inside its own chapter.
+        for ci in 0..self.chapter_xhtml.len() {
+            let mut xhtml = self.chapter_xhtml[ci].1.clone();
+            for (&id, &chapter) in &self.anchor_chapter {
+                if chapter != ci {
+                    xhtml = xhtml.replace(
+                        &format!("href=\"#ksav_ref_{id}\""),
+                        &format!("href=\"chapter{}.xhtml#ksav_ref_{id}\"", chapter + 1),
+                    );
+                }
+            }
+            self.chapter_xhtml[ci].1 = xhtml;
         }
     }
 
@@ -326,16 +346,12 @@ impl Exporter<'_> {
             Inline::Reference(r) => {
                 let id = self.bookmark_id(&r.name);
                 let name = escape_text(&r.name);
-                // An anchor in another chapter is another file: a bare
-                // `#ksav_ref` would point at nothing there.
-                let target = match self.anchor_chapter.get(&id) {
-                    Some(&chapter) if chapter != self.chapter_xhtml.len() => {
-                        format!("chapter{}.xhtml#ksav_ref_{id}", chapter + 1)
-                    }
-                    _ => format!("#ksav_ref_{id}"),
-                };
+                // Written as a fragment of this chapter; `write_chapters`
+                // rewrites it to `chapterK.xhtml#ksav_ref_N` when the anchor
+                // turns out to live in another file (a later chapter is not
+                // known yet while this one is being written).
                 self.out
-                    .push_str(&format!("<a href=\"{target}\">{name}</a>"));
+                    .push_str(&format!("<a href=\"#ksav_ref_{id}\">{name}</a>"));
             }
             Inline::Image(image) => self.write_image(image),
             Inline::Foreign(f) => {
@@ -868,7 +884,13 @@ impl Exporter<'_> {
                 media.media_type
             ));
         }
-        out.push_str("</manifest><spine>");
+        // A Hebrew book turns its pages right to left: without the spine's
+        // direction a reader advances through the chapters backwards.
+        if self.rtl_doc() {
+            out.push_str("</manifest><spine page-progression-direction=\"rtl\">");
+        } else {
+            out.push_str("</manifest><spine>");
+        }
         for i in 0..self.chapter_xhtml.len() {
             out.push_str(&format!("<itemref idref=\"chapter{}\"/>", i + 1));
         }
@@ -1366,6 +1388,51 @@ mod tests {
         assert!(
             css.contains("white-space: pre-wrap"),
             "the stylesheet must keep the spaces the text carries"
+        );
+    }
+
+    /// A reference written before the anchor it names lives in a later chapter:
+    /// the bare fragment would point at nothing in its own file, so the link
+    /// must name the file the anchor is in.
+    #[test]
+    fn a_forward_reference_links_into_the_later_chapter() {
+        let body = "\
+#כותרת1[פרק א]
+
+וראו #הפניה(\"יסוד\").
+
+#כותרת1[פרק ב]
+
+#סמן(\"יסוד\") וטקסט.
+";
+        let cfg = rtl_setup();
+        let (_exported, files) = package(body, &cfg, &Assets::default());
+        let one = text_of(&files, "OEBPS/text/chapter1.xhtml");
+        let two = text_of(&files, "OEBPS/text/chapter2.xhtml");
+        assert!(two.contains("<span id=\"ksav_ref_1\"></span>"), "{two}");
+        assert!(
+            one.contains("href=\"chapter2.xhtml#ksav_ref_1\""),
+            "a forward reference must link into the later chapter: {one}"
+        );
+    }
+
+    /// A Hebrew book turns its pages right to left.
+    #[test]
+    fn the_spine_runs_right_to_left_for_a_hebrew_book() {
+        let body = "טקסט.\n";
+        let (_, files) = package(body, &rtl_setup(), &Assets::default());
+        let opf = text_of(&files, "OEBPS/content.opf");
+        assert!(
+            opf.contains("<spine page-progression-direction=\"rtl\">"),
+            "the spine of a Hebrew book runs right to left: {opf}"
+        );
+        let mut cfg = rtl_setup();
+        cfg.dir = "ltr".to_string();
+        let (_, files) = package(body, &cfg, &Assets::default());
+        let opf = text_of(&files, "OEBPS/content.opf");
+        assert!(
+            opf.contains("<spine>"),
+            "an English book keeps the default direction: {opf}"
         );
     }
 }

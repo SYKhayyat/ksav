@@ -43,6 +43,7 @@ pub fn export(doc: &Document, assets: &Assets) -> Exported {
         next_bookmark: 0,
         footnote_count: 0,
         in_note: false,
+        last_space: false,
         table_count: 0,
         warnings: Vec::new(),
         warned: HashSet::new(),
@@ -70,6 +71,10 @@ struct Exporter<'a> {
     next_bookmark: u32,
     footnote_count: u32,
     in_note: bool,
+    /// Whether the last character written in this paragraph is a literal space
+    /// that a following space would collapse into. ODF collapses white space
+    /// across inline elements too, so the flag is not cleared by a span's tags.
+    last_space: bool,
     table_count: u32,
     warnings: Vec<Warning>,
     warned: HashSet<String>,
@@ -178,6 +183,7 @@ impl Exporter<'_> {
                     return;
                 };
                 let style = heading_style(level.clamp(1, 6), centered);
+                self.last_space = false;
                 self.out.push_str(&format!(
                     "<text:h text:style-name=\"{style}\" text:outline-level=\"{}\">",
                     level.clamp(1, 6)
@@ -190,6 +196,7 @@ impl Exporter<'_> {
                     return;
                 };
                 let style = align_style(align);
+                self.last_space = false;
                 self.out
                     .push_str(&format!("<text:p text:style-name=\"{style}\">"));
                 self.write_call_content(call);
@@ -209,6 +216,7 @@ impl Exporter<'_> {
         if style == "Text_20_body" && !has_visible(inlines) {
             return;
         }
+        self.last_space = false;
         self.out
             .push_str(&format!("<text:p text:style-name=\"{style}\">"));
         self.write_inlines(inlines);
@@ -222,6 +230,7 @@ impl Exporter<'_> {
             Some(align) => self.heading_align_style(level, align),
             None => heading_style(level, centered),
         };
+        self.last_space = false;
         self.out.push_str(&format!(
             "<text:h text:style-name=\"{style}\" text:outline-level=\"{level}\">"
         ));
@@ -492,6 +501,7 @@ impl Exporter<'_> {
         for (line_no, line) in text.split('\n').enumerate() {
             if line_no > 0 {
                 self.out.push_str("<text:line-break/>");
+                self.last_space = false;
             }
             // A `\r` before the `\n` is not a character of the text: XML
             // line-ending normalisation would turn it into a second break.
@@ -499,6 +509,7 @@ impl Exporter<'_> {
             for (i, segment) in line.split('\t').enumerate() {
                 if i > 0 {
                     self.out.push_str("<text:tab/>");
+                    self.last_space = false;
                 }
                 self.write_segment(segment);
             }
@@ -515,17 +526,23 @@ impl Exporter<'_> {
             if spaces == 0 {
                 let end = rest.find(' ').unwrap_or(rest.len());
                 self.out.push_str(&escape_text(&rest[..end]));
+                self.last_space = false;
                 rest = &rest[end..];
                 continue;
             }
-            if self.out.ends_with(' ') {
+            // A literal space already written (even inside the previous span)
+            // collapses with the first of these, so only the extra spaces have
+            // to be preserved with `<text:s>`.
+            if self.last_space {
                 self.out.push_str(&format!("<text:s text:c=\"{spaces}\"/>"));
-            } else if spaces == 1 {
-                self.out.push(' ');
             } else {
-                self.out
-                    .push_str(&format!(" <text:s text:c=\"{}\"/>", spaces - 1));
+                self.out.push(' ');
+                if spaces > 1 {
+                    self.out
+                        .push_str(&format!("<text:s text:c=\"{}\"/>", spaces - 1));
+                }
             }
+            self.last_space = true;
             rest = &rest[spaces..];
         }
     }
@@ -1543,5 +1560,21 @@ mod tests {
         assert!(content.contains("fo:text-align=\"right\""));
         assert!(content
             .contains("<text:h text:style-name=\"HeadingAlign1Right\" text:outline-level=\"1\">"));
+    }
+
+    /// ODF collapses white space across inline element boundaries as well as
+    /// inside one text node: a space at the end of one span and a space at the
+    /// start of the next would read as one space, so the second is written as
+    /// `<text:s>`.
+    #[test]
+    fn a_space_between_two_inline_spans_is_not_collapsed() {
+        let body = "טקסט #לטך(\"א \")#לטך(\" ב\") ועוד.\n";
+        let cfg = rtl_setup();
+        let (_exported, files) = package(body, &cfg, &Assets::default());
+        let content = text_of(&files, "content.xml");
+        assert!(
+            content.contains("א <text:s text:c=\"1\"/>ב"),
+            "the two spaces across the inline boundary collapsed into one: {content}"
+        );
     }
 }

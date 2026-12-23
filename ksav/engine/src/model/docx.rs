@@ -1469,10 +1469,17 @@ const CT_HEADER: &str = "application/vnd.openxmlformats-officedocument.wordproce
 const CT_FOOTER: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml";
 
 impl Exporter<'_> {
-    fn finish(self) -> Exported {
+    fn finish(mut self) -> Exported {
+        let mut body = std::mem::take(&mut self.out);
+        // Word writes a paragraph after a table, and opens a body with no
+        // block at all only after repairing it: the body always closes with a
+        // paragraph before its section properties.
+        if body.is_empty() || body.ends_with("</w:tbl>") {
+            body.push_str("<w:p/>");
+        }
         let document = format!(
             "{XML_DECLARATION}<w:document xmlns:w=\"{NS_W}\" xmlns:r=\"{NS_R}\" xmlns:wp=\"{NS_WP}\" xmlns:a=\"{NS_A}\" xmlns:pic=\"{NS_PIC}\"><w:body>{}{}</w:body></w:document>",
-            self.out,
+            body,
             self.sect_pr()
         );
         let styles = styles_xml(self.cfg);
@@ -2566,5 +2573,25 @@ mod tests {
             "a Hebrew run hints cs: {run}"
         );
         assert!(document.contains("<w:bidi/>"), "the paragraph is bidi");
+    }
+
+    /// Word writes a paragraph after a table and opens a body with no block at
+    /// all only after repairing it: the body always closes with a paragraph
+    /// before its section properties.
+    #[test]
+    fn the_body_closes_with_a_paragraph_after_a_table_or_when_empty() {
+        let cfg = rtl_setup();
+        let (_exported, files) = package("#טבלה(עמודות: 1, תא[א])\n", &cfg, &Assets::default());
+        let document = text_of(&files, "word/document.xml");
+        assert!(
+            document.contains("</w:tbl><w:p/></w:body>"),
+            "a table at the end of the body has no closing paragraph: {document}"
+        );
+        let (_exported, files) = package("", &cfg, &Assets::default());
+        let document = text_of(&files, "word/document.xml");
+        assert!(
+            document.contains("<w:body><w:p/><w:sectPr>"),
+            "an empty document opens with no paragraph at all: {document}"
+        );
     }
 }

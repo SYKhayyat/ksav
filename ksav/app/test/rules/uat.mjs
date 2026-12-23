@@ -51,6 +51,9 @@ const REPO = path.resolve(HERE, "..", "..", "..", ".."); // `test/rules/` → th
 const UAT = path.join(REPO, "UAT.org");
 const UATKSAV = path.join(REPO, "UAT.ksav");
 
+/** How many numbered sections the acceptance workbook has. */
+const SECTIONS = 15;
+
 /** A complaint: a bullet, `-` or `_` (one line was typed with `_`), numbered. */
 export function complaints(text) {
   return text
@@ -138,7 +141,7 @@ const ROWS = [
   { line: 25, starts: "The notion of document name and file name", closed: [128], carrier: "nothing", watch: ["ksav/app/test/header.test.mjs"], note: "fixed (#128); the file line is labelled and its saved, unsaved, copy and no-file states are asserted" },
   { line: 26, starts: "Many things (like new doc, save as)", closed: [128, 125], carrier: "nothing", watch: ["ksav/app/test/header.test.mjs", "ksav/app/test/rules/fileactions.mjs"], note: "fixed (#128 one home per action, #125 both Save As paths go through the error boundary)" },
   { line: 27, starts: "It is not easy to tell what the different icons do", closed: [128], carrier: "nothing", watch: ["ksav/app/test/shellmenu.test.mjs", "ksav/app/test/dom.test.mjs"], note: "fixed (#128); the legend names ⧉ ⌄ × in both languages and every glyph button has a name" },
-  { line: 28, starts: "Now, ksav will not open", closed: [195], carrier: "unfiled", watch: ["ksav/app/test/rules/shortcut.mjs"], note: "the shortcut itself stays manual (#195 closed with docs/troubleshooting.md: Properties → Target, then reinstall); shortcut.mjs watches the tree's half (installer, uninstaller, stale ksav:// repair, startup guards); a stale .lnk/.desktop repair is unfiled in pi/uat-issues.md" },
+  { line: 28, starts: "Now, ksav will not open", closed: [195], carrier: "nothing", watch: ["ksav/app/test/rules/shortcut.mjs"], note: "the installed shortcut outlived the binary it named (#195 closed with docs/troubleshooting.md: Properties → Target, then reinstall); the shell now reports a stale .desktop/.lnk at startup (src-tauri/src/shortcut.rs) and shortcut.mjs watches the tree half; installing and clicking the shortcut stays manual" },
   { line: 30, starts: "An english ksav doc open RTL", closed: [135, 404], carrier: "nothing", watch: ["ksav/app/test/rules/direction.mjs", "ksav/app/test/rules/docdir.mjs"], note: "fixed (#135, #404); an English document opens LTR in the browser rule and the importer rule" },
   { line: 31, starts: "The right align button is the one on the left", closed: [136], carrier: "nothing", watch: ["ksav/app/test/rules/direction.mjs", "ksav/app/test/alignorder.test.mjs"], note: "fixed (#136); align left < centre < right on screen and Settings ▸ Direction turns the pane" },
   { line: 32, starts: "Scrolling in the source makes jerky scrolling", closed: [137], carrier: "nothing", watch: ["ksav/app/test/rules/scroll.mjs", "ksav/app/test/scrollmap.test.mjs", ".github/scripts/acceptance.mjs"], note: "fixed (#137); the linked scroll is a glide and reaches both ends" },
@@ -163,6 +166,21 @@ export async function run() {
   let ksavEnd = ksavLines.length - 1;
   while (ksavEnd >= 0 && ksavLines[ksavEnd].trim() === "") ksavEnd--;
   check("uat · UAT.ksav ends at the closing bracket of its document", ksavLines[ksavEnd]?.trim(), "]");
+
+  // The workbook ends where its `#document(…)[…]` call ends, and its level-1
+  // headings are the fifteen numbered sections in order and then the
+  // conclusion — nothing else at that level.
+  const LEVEL1 = "#hlevel(level: 1)[";
+  const topLevel = ksavLines
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith(LEVEL1) && line.endsWith("]"))
+    .map((line) => line.slice(LEVEL1.length, -1));
+  const unnumbered = topLevel
+    .slice(0, -1)
+    .flatMap((heading, i) => (heading.startsWith(`${i + 1}. `) ? [] : [`${i + 1}: ${heading}`]));
+  check("uat · UAT.ksav's top-level headings are its numbered sections 1..15 in order", unnumbered, []);
+  check("uat · UAT.ksav has fifteen numbered sections", topLevel.length - 1, SECTIONS);
+  check("uat · UAT.ksav ends on its conclusion", topLevel.at(-1), "Conclusion");
 
   // The detector has to be able to fail: the two lines 6beb9bbb removed
   // (`git show 6beb9bbb~1:UAT.ksav`, lines 132–133) are its first case, and a

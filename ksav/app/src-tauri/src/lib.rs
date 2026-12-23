@@ -41,6 +41,11 @@
 /// away from a `setup` closure — see the table in its header.
 mod scheme;
 
+/// The shortcut that starts Ksav, and what it points at (#481, UAT 28). Its own
+/// module for the same reason: a launcher is read as data and decided in a
+/// test, away from a `setup` closure — see the header of the file.
+mod shortcut;
+
 /// A document's link, opened outside the application (#202). Its own module for
 /// the same reason: the scheme list is a policy question, and it is asked of the
 /// shell as well as of the page.
@@ -1449,6 +1454,17 @@ pub fn run() {
                     Ok(None) => {}
                     Err(e) => log::warn!("could not read the URL Ksav was started with: {e}"),
                 }
+            }
+            // The launcher that starts Ksav is the one thing the application
+            // cannot repair: a shortcut outlives the binary it points at, and
+            // clicking it then opens nothing at all, because the program that
+            // would have said why is the one that is gone (#195, #481). Read
+            // here, on the next start by any route, and said in the log that
+            // docs/troubleshooting.md already tells a writer to look at. On
+            // macOS there is no launcher file to read, so this finds nothing
+            // there (see shortcut::system_dirs).
+            for (launcher, target) in crate::shortcut::system_stale_shortcuts() {
+                log::warn!("{}", crate::shortcut::stale_warning(&launcher, &target));
             }
             tauri_plugin_deep_link::DeepLinkExt::deep_link(app).on_open_url(|event| {
                 for url in event.urls() {

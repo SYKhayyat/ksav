@@ -2484,6 +2484,44 @@ mod tests {
         assert_eq!(marks[0]["text"], "ברכות ב.");
         assert_eq!(marks[1]["cls"], "ציון");
         assert_eq!(marks[1]["text"], "רמב״ם");
+
+        // The cases marks.test.mjs held while the walk was TypeScript's: an
+        // English alias files under the same class, a named argument is styling
+        // and not the mark's words, a name inside a string is not a mark, and a
+        // mark with no words yet is still a mark.
+        let alias = value(marks_request(
+            &json!({"text": "#dh[Lemma] and #refmark[Rambam]"}).to_string(),
+        ));
+        let rows = alias["marks"].as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0]["cls"], "דיבור_המתחיל");
+        assert_eq!(rows[0]["text"], "Lemma");
+        assert_eq!(rows[1]["cls"], "ציון");
+        assert_eq!(rows[1]["text"], "Rambam");
+
+        let named = value(marks_request(
+            &json!({"text": "#ציון(צבע: red)[רמב״ם]"}).to_string(),
+        ));
+        let rows = named["marks"].as_array().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["text"], "רמב״ם");
+
+        let string = value(marks_request(
+            &json!({"text": "#ציון_מקור(\"#ציון בגמרא\")"}).to_string(),
+        ));
+        let rows = string["marks"].as_array().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["text"], "#ציון בגמרא");
+
+        let comment = value(marks_request(&json!({"text": "// #ציון[לא]\nגוף."}).to_string()));
+        assert_eq!(comment["marks"].as_array().unwrap().len(), 0);
+
+        let empty = value(marks_request(&json!({"text": "#גמרא[][]"}).to_string()));
+        let rows = empty["marks"].as_array().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["text"], "");
+        assert_eq!(rows[0]["from"], 0);
+        assert_eq!(rows[0]["to"], 9);
     }
 
     #[test]

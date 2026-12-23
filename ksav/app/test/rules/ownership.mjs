@@ -27,11 +27,13 @@ export const KINDS = ["model", "render", "cache", "transport", "plumbing", "lint
 
 export const CLASSIFIED = {
   // ---- the model, in the view: each names the issue that moves it ----
-  spans: { kind: "model", issue: 443, why: "the lexer and the whole-document scan" },
+  // The lexer is the engine's: `ksav/src/lex` compiled to the in-editor wasm
+  // module. `spans.ts` assembles that answer into the view's `Scan` and splices
+  // an edit's changed window; it decides no markup of its own (#443).
+  spans: { kind: "transport", issue: null, why: "the client half of the engine's lexer: assembles its facts into Scan and splices edits" },
   notes: { kind: "model", issue: 443, why: "the note index" },
   numbering: { kind: "model", issue: 442, why: "list numbers and declared counters" },
   deferred: { kind: "model", issue: 442, why: "which page a deferred note prints on" },
-  marks: { kind: "model", issue: 442, why: "which ranges are notes, headings, emphasis" },
   lists: { kind: "model", issue: 444, why: "what Enter, Tab and Backspace do in a list" },
   insert: { kind: "model", issue: 444, why: "what a command or snippet becomes at the caret" },
   headings: { kind: "model", issue: 444, why: "promote and demote, and the level under the caret" },
@@ -41,7 +43,7 @@ export const CLASSIFIED = {
   // be bound to. The engine has that table (`/commands`), so this one is a second
   // answer rather than a move (#443).
   actionsurface: { kind: "model", issue: 443, why: "the command vocabulary, which the core also has" },
-  tagselect: { kind: "model", issue: 442, why: "which tag a caret's word is, and what it may become" },
+  tagselect: { kind: "plumbing", issue: null, why: "tag selection over the engine's tags answer: the ranges are asked, the selection is the view's" },
   styles: { kind: "model", issue: 442, why: "what a style class means, and which are declared" },
   editorcommands: { kind: "model", issue: 444, why: "the document commands a key can run" },
 
@@ -84,7 +86,9 @@ export const QUESTIONS = [
     id: "markup",
     question: "what the document's markup is",
     engine: "scan",
-    view: ["spans.ts (a second lexer, 2,533 lines)"],
+    // The second lexer is gone (#443): `ksav-lex` is the scanner, compiled to
+    // the in-editor wasm module and asked synchronously through `lexwasm.ts`.
+    view: [],
     issue: 443,
   },
   {
@@ -106,14 +110,18 @@ export const QUESTIONS = [
     id: "headings",
     question: "where the headings are, in order",
     engine: "outline",
-    view: ["ksav-lang.ts:1267 outline"],
+    // The engine's `outline` service answers the rows (#442); `renderOutline`
+    // asks it. `ksav-lang.ts` keeps the row type and its fold machinery.
+    view: [],
     issue: 442,
   },
   {
     id: "marks",
     question: "which ranges are notes, headings, emphasis — and of which kind",
     engine: "marks",
-    view: ["marks.ts:266 marksIn"],
+    // The walk moved to the engine's `marks` service (#442). What is left in
+    // `marks.ts` is the class register, held to the prelude by enginefacts.
+    view: [],
     issue: 442,
   },
   {
@@ -155,7 +163,12 @@ export const QUESTIONS = [
     id: "places",
     question: "where in the pages a source position lands",
     engine: "places",
-    view: ["preview.ts (the caret's page, computed beside the layout)"],
+    // #443 named preview.ts for a caret-to-page computation beside the layout.
+    // The engine answers both directions now — `reveal` for forward search and
+    // `places` for every place a line printed — and `reveal.ts`/`panescroll.ts`
+    // ask them. preview.ts keeps the renderer's page boxes and the source-line
+    // window a narrowed preview shows over the engine's `pages_lines`.
+    view: [],
     issue: 443,
   },
   {
@@ -235,7 +248,9 @@ export const QUESTIONS = [
     id: "edit-tags",
     question: "which tag a selection may be marked with",
     engine: "tags",
-    view: ["tagselect.ts (tag classes at the caret)"],
+    // Which tag an opener or a caret belongs to is the engine's `tags` service
+    // (#442); `tagselect.ts` asks it and keeps the selection rule.
+    view: [],
     issue: 442,
   },
   {
@@ -251,7 +266,11 @@ export const QUESTIONS = [
     id: "validity",
     question: "whether a parameter, a height or a page-setup value is acceptable",
     engine: "validity",
-    view: ["settings.ts, pagefields, styles.ts (refusals computed beside the compile)"],
+    // #442 named settings.ts and styles.ts here, for refusals beside the
+    // compile. The refusals are the engine's `validity` service (`DocConfig`
+    // and `spec_refusals_of`); what those files keep is the field schema and
+    // the controls, which is a settings form rather than a value judgment.
+    view: [],
     issue: 442,
   },
   {

@@ -14,7 +14,6 @@ import {
 import { markersFor, notesIn } from "../.tmp-test/notes.mjs";
 import { LOOKS } from "../.tmp-test/rowlists.mjs";
 import * as commandsdrawer from "../.tmp-test/commandsdrawer.mjs";
-import { outline } from "../.tmp-test/ksav-lang.mjs";
 import { stubWords } from "./fakewords.mjs";
 
 // What the four list panels list, asked directly.
@@ -73,7 +72,12 @@ export async function run() {
   // ---------------------------------------------------------------- the outline
 
   {
-    const list = outlineList(outline(DOC));
+    const rows = [
+      { level: 0, title: "קונטרס בעניני שבת", from: 0, section: false },
+      { level: 1, title: "פרק א", from: 32, section: true },
+      { level: 2, title: "סימן א", from: 71, section: true },
+    ];
+    const list = outlineList(rows);
     check("nothing is hidden from the outline", list.hidden, 0);
     check("…and it is not empty", list.empty, null);
     ok("every heading is a row", list.rows.length >= 3, `${list.rows.length} rows`);
@@ -85,8 +89,11 @@ export async function run() {
     check("the shallowest row is flush", Math.min(...list.rows.map((r) => r.indent)), 0);
   }
   {
-    const only3 = "#כותרת3[א]\n\nגוף\n\n#כותרת3[ב]\n\nעוד\n";
-    const list = outlineList(outline(only3));
+    const only3 = [
+      { level: 3, title: "א", from: 0, section: true },
+      { level: 3, title: "ב", from: 16, section: true },
+    ];
+    const list = outlineList(only3);
     check(
       "headings all at one level all sit flush",
       list.rows.map((r) => r.indent),

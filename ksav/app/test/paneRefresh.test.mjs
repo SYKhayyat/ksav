@@ -33,7 +33,6 @@ import { srcOf } from "./source.mjs";
 import { SEFER_810 } from "../tools/seferfixture.mjs";
 import { scan, scanFromScratch } from "../.tmp-test/spans.mjs";
 import { notesOf } from "../.tmp-test/notes.mjs";
-import { outlineOf } from "../.tmp-test/ksav-lang.mjs";
 
 /** Time `fn`, after one warm-up pass. */
 function ms(fn, n) {
@@ -73,27 +72,22 @@ export async function run() {
       "…and it asks `scanForBackend` rather than walking the document",
       /scanForBackend\(runtime\.backend, text\)/u.test(block),
     );
-    ok(
-      "…and hands that answer to the outline",
-      /renderOutline\(scanned\)/u.test(block),
-      block.slice(0, 0),
-    );
-    ok("…and to the notes pane", /renderNotesPane\(scanned\)/u.test(block));
-    ok("…and to the marks pane", /renderMarksPane\(scanned\)/u.test(block));
+    ok("…and asks the engine for the outline", /await renderOutline\(\)/u.test(block));
+    ok("…and hands the scan answer to the notes pane", /renderNotesPane\(scanned\)/u.test(block));
+    ok("…while the marks pane asks the engine itself", /await renderMarksPane\(\)/u.test(block));
     ok("…and to the review panel", /renderReviewPanel\(scanned\)/u.test(block));
     ok(
       "…and drops an answer that arrived after another keystroke",
       /text !== docTextNow\(\)/u.test(block),
     );
 
-    // The renderers must accept the scan, and the pane module must not take one.
+    // The renderers that still take a scan build over it; the outline asks the engine.
     const rows = srcOf("rowlists.ts");
-    ok("the outline renderer takes a scan", /export function renderOutline\(scanned\?: Scan\)/u.test(rows));
-    ok("the notes renderer takes one too", /export async function renderNotesPane\(scanned\?: Scan\)/u.test(rows));
+    ok("the outline renderer asks the engine", /export async function renderOutline\(\)/u.test(rows) && /backend\.outline\(doc\)/u.test(rows));
+    ok("the notes renderer takes a scan", /export async function renderNotesPane\(scanned\?: Scan\)/u.test(rows));
     ok(
-      "…and both renderers build over that scan when they are given one",
-      /scanned \? notesOf\(doc, scanned\) : notesIn\(doc\)/u.test(rows) &&
-        /scanned \? outlineOf\(doc, scanned\) : outline\(doc\)/u.test(rows),
+      "…and builds over that scan when it is given one",
+      /scanned \? notesOf\(doc, scanned\) : notesIn\(doc\)/u.test(rows),
     );
     ok(
       "…and the pane module never scans the document itself",
@@ -102,8 +96,8 @@ export async function run() {
 
     const lang = srcOf("ksav-lang.ts");
     ok(
-      "the outline is built over a scan it was given",
-      /export function outlineOf\(text: string, scanned: Scan\)/u.test(lang),
+      "the outline is not built in the view any more",
+      !/export function outline(Of)?\(/u.test(lang),
     );
     const notes = srcOf("notes.ts");
     ok(
@@ -111,9 +105,12 @@ export async function run() {
       /export function notesOf\(doc: string, scanned: Scan\)/u.test(notes),
     );
     ok(
-      "…and the marks, and the review marks",
-      /export function marksOf\(doc: string, scanned: Scan\)/u.test(srcOf("marks.ts")) &&
-        /export function scanMarks\(doc: string, scanned\?: Scan\)/u.test(srcOf("review.ts")),
+      "…and the review marks still build over the scan it was given",
+      /export function scanMarks\(doc: string, scanned\?: Scan\)/u.test(srcOf("review.ts")),
+    );
+    ok(
+      "…while the marks pane asks the engine's marks service instead of walking the scan",
+      !/marksIn|marksOf/u.test(srcOf("marks.ts")) && /backend\.marks\(doc\)/u.test(rows),
     );
     ok(
       "…passing the scan on to the deferred half rather than letting it scan again",
@@ -135,7 +132,6 @@ export async function run() {
 
     const paneWork = quickest((i) => {
       notesOf(variants[i % 4], scans[i % 4]);
-      outlineOf(variants[i % 4], scans[i % 4]);
     }, 4);
 
     // The whole-document walk, on the same document, in the same process. Eight

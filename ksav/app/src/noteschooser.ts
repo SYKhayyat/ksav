@@ -117,7 +117,7 @@ export async function applyNotePick(
   // the answer rather than its conservative "no headings" fallback.
   let heads: Awaited<ReturnType<typeof headingEdit>>["headings"] | null = null;
   if (home === "section") {
-    const prepared = preparePick(doc, from, pick, defersBody(home), sel, dirLang(), grouped, chosen);
+    const prepared = preparePick(doc, from, pick, defersBody(home), sel, dirLang(), chosen);
     const answer = await rememberedNow("headingedit:headings", prepared.text, () =>
       headingEdit(prepared.text, null, "headings"),
     );

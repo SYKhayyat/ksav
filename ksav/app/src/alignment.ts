@@ -17,8 +17,7 @@ import type { InsertEditAnswer } from "./api";
 import { insertEdit, remembered } from "./edits";
 
 /** The three edges, in the order every surface offers them (`settings.ALIGN_ORDER`). */
-const ALIGN_EDGES = ["left", "center", "right"] as const;
-export type AlignEdge = (typeof ALIGN_EDGES)[number];
+export type AlignEdge = "left" | "center" | "right";
 
 /**
  * Which edge a document position is already aligned to, for the ribbon's own

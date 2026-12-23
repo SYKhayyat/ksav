@@ -1012,7 +1012,7 @@ export function applyPick(
   /** The engine's `headingedit headings` answer for the text with the marker in it, when the caller awaited it. */
   heads: HeadingInfo[] | null = null,
 ): { text: string; caret: number; errand?: Errand } {
-  const prepared = preparePick(doc, selectionFrom, pick, deferred, sel, _whenSilent, grouped, preset);
+  const prepared = preparePick(doc, selectionFrom, pick, deferred, sel, _whenSilent, preset);
   let { text, caret } = prepared;
   // The body last, so it is filed *after* the destination's own scaffolding
   // rather than being pushed below it — and the caret follows the writer to it,
@@ -1051,7 +1051,6 @@ export function preparePick(
   deferred = false,
   sel: { to?: number; text?: string; marker?: string } = {},
   _whenSilent: "he" | "en" = "he",
-  grouped = false,
   preset: Preset | null = null,
 ): { text: string; caret: number; name: string; body: string } {
   // Spelt in the document's language before anything else happens to it, so the

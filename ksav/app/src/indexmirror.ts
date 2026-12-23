@@ -290,7 +290,7 @@ export function mirrorWhenReady(
   return {
     update(u) {
       if (closed) return;
-      latest = u.state.doc as Doc;
+      latest = u.state.doc;
       if (mirror) mirror.update(u);
       else if (u.docChanged) start(u.state.doc);
     },

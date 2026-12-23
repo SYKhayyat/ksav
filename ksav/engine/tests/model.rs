@@ -268,6 +268,143 @@ fn the_acceptance_document_is_the_same_pages_written_from_the_model() {
     same_pages("UAT.ksav", &source, &doc.cfg, &doc.assets);
 }
 
+/// The acceptance workbook is the workbook and nothing else (#483).
+///
+/// `UAT.ksav` is compiled to the PDF a reader proofs, so text pasted into the
+/// file is printed on the page. It once ended with the tail of the shell
+/// session that compiled it — a bare `EOF` and the absolute command line —
+/// after the `]` that closes `#document(…)[…]`. Typst treats text outside a
+/// call as content, so both lines printed on the last page as though they were
+/// part of the workbook, and the test above was green because it compared the
+/// footer against itself.
+///
+/// So the workbook is read twice here: the source must end at its closing `]`
+/// and stand as its numbered sections at the top level, and the pages it lays
+/// out must print those sections and the conclusion without a line of shell
+/// output.
+#[test]
+fn the_acceptance_document_is_only_its_numbered_sections() {
+    const SECTIONS: usize = 15;
+    let text = std::fs::read_to_string(engine_dir().join("../../UAT.ksav")).expect("UAT.ksav");
+
+    // 1. The source ends at the closing bracket of its document call.
+    let last = text
+        .lines()
+        .rev()
+        .map(str::trim)
+        .find(|line| !line.is_empty());
+    assert_eq!(
+        last,
+        Some("]"),
+        "UAT.ksav must end at the `]` that closes #document(…)[…]; anything after it prints as prose"
+    );
+
+    // 2. A shell session is not workbook prose. Each shape is one the footer
+    //    had: a heredoc terminator on its own line, an absolute path, a
+    //    redirection or a pipeline.
+    let leftover: Vec<&str> = text
+        .lines()
+        .map(str::trim)
+        .filter(|line| {
+            *line == "EOF"
+                || line.contains("2>&1")
+                || line.contains("| head")
+                || line.starts_with("~/")
+                || line.starts_with("/home/")
+        })
+        .collect();
+    assert!(
+        leftover.is_empty(),
+        "UAT.ksav carries shell lines: {leftover:?}"
+    );
+
+    // 3. The top-level headings are the numbered sections, 1..=15 in order,
+    //    and the conclusion — nothing else stands at that level.
+    let headings: Vec<String> = text
+        .lines()
+        .map(str::trim)
+        .filter_map(|line| {
+            let rest = line.strip_prefix("#hlevel(level: 1)[")?;
+            Some(
+                rest.strip_suffix(']')
+                    .unwrap_or_else(|| {
+                        panic!("a level-1 heading is not closed on its line: {line}")
+                    })
+                    .to_string(),
+            )
+        })
+        .collect();
+    let (numbered, conclusion) = headings.split_last().expect("UAT.ksav has headings");
+    assert_eq!(
+        numbered.len(),
+        SECTIONS,
+        "the workbook has {} numbered sections, expected {SECTIONS}: {headings:?}",
+        numbered.len()
+    );
+    for (n, heading) in numbered.iter().enumerate() {
+        let prefix = format!("{}. ", n + 1);
+        assert!(
+            heading.starts_with(&prefix),
+            "section {} of the workbook is {heading:?}, which does not begin with {prefix:?}",
+            n + 1
+        );
+    }
+    assert_eq!(
+        conclusion, "Conclusion",
+        "the last level-1 heading is not the conclusion"
+    );
+
+    // 4. It still compiles to its workbook pages, and they print the sections
+    //    and the conclusion — and no footer.
+    let doc = docfile::read(&text);
+    let out = compile_parts(
+        &doc.source(),
+        &doc.cfg,
+        &doc.assets,
+        Wants {
+            pdf: true,
+            text: true,
+            ..Wants::default()
+        },
+        &HashSet::new(),
+    );
+    assert!(out.ok(), "UAT.ksav does not compile: {:?}", out.diagnostics);
+    assert!(!out.pages_text.is_empty(), "UAT.ksav laid out no pages");
+    let page_text = |page: &[ksav_engine::pagetext::PageLine]| {
+        page.iter()
+            .map(|l| l.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    let printed = out
+        .pages_text
+        .iter()
+        .map(|page| page_text(page))
+        .collect::<Vec<_>>()
+        .join("\n");
+    for heading in &headings {
+        assert!(
+            printed.contains(heading.as_str()),
+            "the workbook pages do not print {heading:?}"
+        );
+    }
+    for shell in ["EOF", "2>&1", "target/release/ksav"] {
+        assert!(
+            !printed.contains(shell),
+            "the printed workbook carries {shell:?}, which is not its text"
+        );
+    }
+    let last_page = out
+        .pages_text
+        .last()
+        .map(|p| page_text(p))
+        .unwrap_or_default();
+    assert!(
+        last_page.contains("Conclusion"),
+        "the workbook's conclusion is not on its last page"
+    );
+}
+
 /// The notes corpus is where the raw Typst is: `#let`, `#show`, `#context`.
 #[test]
 fn the_notes_corpus_is_the_same_pages_written_from_the_model() {

@@ -129,5 +129,3 @@ Exercise 4: Add a footnote to a Hebrew word: תורה#fnote[תורה שבעל פ
 
 All features above should compile and render. Report any mismatch.
 ]
-EOF
-/home/shaul/ksav/ksav/engine/target/release/ksav /home/shaul/ksav/UAT.ksav /tmp/uatout 2>&1 | head -40

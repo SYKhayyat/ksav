@@ -22,6 +22,13 @@
 // what keeps the list alive after this file is written, which is the whole
 // difference between a document and a work list.
 //
+// The workbook the writer compiles is read here too (#483). `UAT.ksav` once
+// carried the tail of a shell heredoc — a bare `EOF` and the absolute command
+// line that compiled it — after the document's closing `]`, and the compiler
+// printed both lines as prose on the last page of the acceptance PDF. Neither
+// UAT document is a shell session: a leftover line is red, and `UAT.ksav` must
+// end at its closing bracket with only its numbered sections above it.
+//
 // # What it does not claim
 //
 // A row does not say the complaint is still true, and it does not say a fence
@@ -40,6 +47,10 @@ import { dirOf } from "../../tools/paths.mjs";
 const HERE = dirOf(import.meta.url);
 const REPO = path.resolve(HERE, "..", "..", "..", ".."); // `test/rules/` → the repository root, where `UAT.org` lives
 const UAT = path.join(REPO, "UAT.org");
+const UATKSAV = path.join(REPO, "UAT.ksav");
+
+/** How many numbered sections the acceptance workbook has. */
+const SECTIONS = 15;
 
 /** A complaint: a bullet, `-` or `_` (one line was typed with `_`), numbered. */
 export function complaints(text) {
@@ -47,6 +58,33 @@ export function complaints(text) {
     .split("\n")
     .map((line, i) => ({ line: i + 1, text: line.replace(/^[-_]\s*/u, "").trim() }))
     .filter((c, i, all) => /^[-_]\s/u.test(all.length ? text.split("\n")[c.line - 1] : ""));
+}
+
+/**
+ * Shell session fragments pasted into a document (#483).
+ *
+ * The footer `UAT.ksav` carried was a heredoc terminator on a line of its own
+ * and an absolute path invoked with a pipeline and a redirection. Neither UAT
+ * document is a shell session, so each of those shapes is a leftover rather
+ * than prose. Typst display math (`$ … $`) is not a prompt and is left alone.
+ * Each match carries the rule that matched it, so a red says which shape it
+ * saw.
+ */
+export function shellLeftovers(text) {
+  const found = [];
+  for (const [i, raw] of text.split("\n").entries()) {
+    const line = raw.trim();
+    if (!line) continue;
+    const why = /^(?:EOF|__END__|END_OF_FILE)$/u.test(line)
+      ? "a heredoc terminator on a line of its own"
+      : /^(?:~\/|\/(?:home|usr|opt|tmp|Users|nix|mnt|var)\/)\S*/u.test(line)
+        ? "a command invoked by an absolute path"
+        : /2>&1/u.test(line) || /\|\s*(?:head|tail|grep|cat|tee|sort|wc|less|more)\b/u.test(line)
+          ? "a shell pipeline or redirection"
+          : null;
+    if (why) found.push({ line: i + 1, text: line, why });
+  }
+  return found;
 }
 
 /**
@@ -119,6 +157,50 @@ function testTexts() {
 export async function run() {
   const text = readFileSync(UAT, "utf8");
   const lines = text.split("\n");
+  const ksavText = readFileSync(UATKSAV, "utf8");
+  const ksavLines = ksavText.split("\n");
+
+  // 0. the two UAT documents are text, not a shell session (#483)
+  const leftovers = [
+    ...shellLeftovers(ksavText).map((l) => `UAT.ksav:${l.line}: ${l.text} — ${l.why}`),
+    ...shellLeftovers(text).map((l) => `UAT.org:${l.line}: ${l.text} — ${l.why}`),
+  ];
+  check("uat · neither UAT document carries a shell leftover", leftovers, []);
+
+  // The detector has to be able to fail: the exact two lines the footer was is
+  // its first case, and a Typst display formula is the line it must leave alone.
+  check(
+    "uat · the shell-leftover detector flags the footer UAT.ksav had",
+    shellLeftovers(
+      "EOF\n/home/shaul/ksav/ksav/engine/target/release/ksav /home/shaul/ksav/UAT.ksav /tmp/uatout 2>&1 | head -40",
+    ).map((l) => l.line),
+    [1, 2],
+  );
+  check(
+    "uat · the shell-leftover detector leaves Typst display math alone",
+    shellLeftovers('$ integral_0^1 x^2 "dx" = 1/3 $'),
+    [],
+  );
+
+  // The workbook ends where its `#document(…)[…]` call ends, and its level-1
+  // headings are the fifteen numbered sections in order and then the
+  // conclusion — nothing else at that level.
+  let end = ksavLines.length - 1;
+  while (end >= 0 && ksavLines[end].trim() === "") end--;
+  check("uat · UAT.ksav ends at the closing bracket of its document", ksavLines[end]?.trim(), "]");
+
+  const LEVEL1 = "#hlevel(level: 1)[";
+  const topLevel = ksavLines
+    .map((line) => line.trim())
+    .filter((line) => line.startsWith(LEVEL1) && line.endsWith("]"))
+    .map((line) => line.slice(LEVEL1.length, -1));
+  const unnumbered = topLevel
+    .slice(0, -1)
+    .flatMap((heading, i) => (heading.startsWith(`${i + 1}. `) ? [] : [`${i + 1}: ${heading}`]));
+  check("uat · UAT.ksav's top-level headings are its numbered sections 1..15 in order", unnumbered, []);
+  check("uat · UAT.ksav has fifteen numbered sections", topLevel.length - 1, SECTIONS);
+  check("uat · UAT.ksav ends on its conclusion", topLevel.at(-1), "Conclusion");
+
   const numbered = lines.map((line, i) => ({ line: i + 1, text: line.trim() })).filter((c) => /^[-_]\s/u.test(c.text));
 
   ok("uat · the file still has its complaints", numbered.length >= 30, `${numbered.length} bullet lines`);

@@ -14,7 +14,15 @@
 // the impression the problem is handled.
 
 import { check, ok, notOk } from "./harness.mjs";
-import { sameStamp, checkFile, markInSync, markConflicted, forget, believedStamp } from "../.tmp-test/watch.mjs";
+import {
+  sameStamp,
+  checkFile,
+  markInSync,
+  markOpened,
+  markConflicted,
+  forget,
+  believedStamp,
+} from "../.tmp-test/watch.mjs";
 
 export function run() {
   // ------------------------------------------------------------ the comparison
@@ -120,5 +128,25 @@ export function run() {
     markConflicted("doc5");
     await markInSync("doc5", binding);
     check("and agreeing again clears it", await checkFile("doc5", binding), "unchanged");
+
+    // ------------------------------------ a conflict survives being put on screen
+    //
+    // `openDoc` recalls the binding after the text is on screen and stamped it
+    // with `markInSync`. For a document already known to differ from its file —
+    // the "keep Ksav's copy" answer, or a document switched away from and back
+    // after the file moved — that erased the conflict, and the next automatic
+    // save overwrote the file with no prompt.
+    markConflicted("doc6");
+    await markOpened("doc6", binding);
+    check("reopening a conflicted document keeps the conflict", await checkFile("doc6", binding), "changed");
+
+    // …and a document nobody has looked at yet still gets its first stamp.
+    forget("doc7");
+    await markOpened("doc7", binding);
+    check("opening a fresh document records what its file looks like", believedStamp("doc7"), {
+      mtime: 9000,
+      size: 42,
+    });
+    check("…and then it is in sync", await checkFile("doc7", binding), "unchanged");
   })();
 }

@@ -23,6 +23,7 @@ import * as runtime from "./runtime";
 import { settings } from "./settings";
 import { troubleSaid } from "./diagnostics";
 import * as watch from "./watch";
+import * as crash from "./crash";
 
 const SAVE_DEBOUNCE_MS = 600;
 
@@ -219,11 +220,13 @@ export function saveNow(opts: { force?: boolean } = {}): Promise<boolean> {
         await watch.markInSync(doc.id, binding);
         fileWritten();
         clearSaveFailure();
+        crash.clearFor(doc.id);
         return true;
       }
       await docs.putDoc(doc);
       if (editGeneration === gen) unsavedChanges = false;
       clearSaveFailure();
+      crash.clearFor(doc.id);
       return true;
     } catch (e) {
       reportSaveFailure(e);
@@ -358,37 +361,59 @@ export const FILE_AUTOSAVE_MS = 30_000;
  * would be its own bug.
  */
 export async function autosaveToFile(enabled: boolean, text: () => Promise<string>) {
+  const doc = runtime.currentDoc;
   const binding = runtime.currentBinding;
-  if (!hasUnsavedFileChanges() || !enabled || !binding || !files.canWriteBack(binding)) return false;
+  if (!doc || !hasUnsavedFileChanges(doc.id) || !enabled || !binding || !files.canWriteBack(binding)) {
+    return false;
+  }
+  const docId = doc.id;
+  // The document and its binding can both move while this is awaiting: the
+  // timer fires every thirty seconds, and opening another sefer does not wait
+  // for it. A write that captured A's binding and then read B's text puts one
+  // sefer's words into another sefer's file, and clears B's dirty mark. So the
+  // identity is checked again on the far side of every await that could have
+  // let a switch in, and the write only lands if both still name the same doc.
+  const samePlace = () => runtime.currentDoc?.id === docId && runtime.currentBinding === binding;
   if (!(await files.hasWritePermission(binding))) return false;
+  if (!samePlace()) return false;
   // The check this whole module was missing. A background timer overwriting a
   // file that somebody else changed is the quietest data loss there is: no
   // error, no prompt, nothing in the log, and the other copy simply gone. An
   // *automatic* write must never resolve a conflict — it stands down and leaves
   // it to the writer, who is told by the watcher.
-  const docId = runtime.currentDoc?.id;
-  if (docId && (await watch.checkFile(docId, binding)) === "changed") {
+  if ((await watch.checkFile(docId, binding)) === "changed") {
     return false;
   }
+  if (!samePlace()) return false;
   try {
     const gen = editGeneration;
-    if (!(await files.saveTo(binding, await text()))) return false;
+    const body = await text();
+    if (!samePlace()) return false;
+    if (!(await files.saveTo(binding, body))) return false;
     // The dot in the title bar means *the file is behind the editor*, and an
     // edit that arrived while this write was in flight is behind too — so the
     // dot stays. Same race as the library copy's flag, same counter (#177).
     const moved = editGeneration !== gen;
-    if (!moved) markFileSaved();
-    await watch.markInSync(docId ?? "", binding);
+    // Named, not the current doc: this write belongs to `docId` whatever the
+    // window switched to while it was in flight.
+    if (!moved) markFileSaved(docId);
+    await watch.markInSync(docId, binding);
     if (!moved) updateTitleBar(); // the background write cleared the file: drop the dot
+    clearSaveFailure();
+    crash.clearFor(docId);
     // …and the library learns where the document is, on an autosave as much as
     // on a Ctrl+S. A registry that only heard about the saves a writer made by
     // hand would answer *nothing cites this* for every document they left the
     // autosave to look after — which is most of them.
     fileWritten();
     return true;
-  } catch {
-    // silent: a background save that fails must not steal the writer's attention; the
-    // next manual Save will report it properly.
+  } catch (e) {
+    // A background save that cannot write is still a save that failed. It used
+    // to be swallowed here, so a full disk or a lapsed permission looked like a
+    // quiet thirty-second timer while the bound file fell further behind the
+    // editor. The failure banner is the same one a manual save raises, and it
+    // stays until a later write lands (`clearSaveFailure` above).
+    reportSaveFailure(e);
     return false;
   }
 }
@@ -406,7 +431,23 @@ export async function autosaveToFile(enabled: boolean, text: () => Promise<strin
  * to lose them with no prompt at all.
  */
 export function wireUnloadGuard() {
+  /**
+   * Park the unsaved text in localStorage before anything asynchronous runs.
+   *
+   * `saveNow` on the way out starts an IndexedDB transaction, and the browser is
+   * free to abandon it when the page goes away — so the flush is best effort and
+   * this is the copy that survives. It is synchronous on purpose, the same
+   * reason `crash.ts`'s rescue is. `crash.clearFor` removes it once a real save
+   * lands, and `worthOffering` refuses to offer text the document already has.
+   */
+  const stashLeaving = () => {
+    if (!unsavedChanges && !hasUnsavedFileChanges()) return;
+    const doc = runtime.currentDoc;
+    if (!doc) return;
+    crash.stash(doc.title, runtime.docText(), doc.id);
+  };
   window.addEventListener("beforeunload", (e) => {
+    stashLeaving();
     if (unsavedChanges) void saveNow();
     const binding = runtime.currentBinding;
     if (saveFailure || (hasUnsavedFileChanges() && binding && files.canWriteBack(binding))) {
@@ -421,9 +462,12 @@ export function wireUnloadGuard() {
   // `beforeunload` is not guaranteed on mobile or when a tab is discarded;
   // `pagehide` is the one that actually fires there.
   window.addEventListener("pagehide", () => {
+    stashLeaving();
     if (unsavedChanges) void saveNow();
   });
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden" && unsavedChanges) void saveNow();
+    if (document.visibilityState !== "hidden") return;
+    stashLeaving();
+    if (unsavedChanges) void saveNow();
   });
 }

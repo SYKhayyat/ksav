@@ -33,8 +33,10 @@ import {
   reportSaveFailure,
   autosaveToFile,
   saveRoute,
+  wireUnloadGuard,
   FILE_AUTOSAVE_MS,
 } from "../.tmp-test/save.mjs";
+import { recovery, clearRecovery, clearFor } from "../.tmp-test/crash.mjs";
 import { canWriteBack, supportsRealFiles, fileStamp, saveTo, saveAs } from "../.tmp-test/files.mjs";
 import { troubleSaid } from "../.tmp-test/diagnostics.mjs";
 import * as runtime from "../.tmp-test/runtime.mjs";
@@ -497,6 +499,39 @@ export async function run() {
       }
     }
 
+    // -------------------------- a document switch during the background write
+    //
+    // The timer fires every thirty seconds and does not wait for a switch. It
+    // captured `runtime.currentBinding` first and read the text after awaiting
+    // permission and the stamp, so a document switch in that window wrote B's
+    // text into A's file and cleared the wrong document's dirty mark.
+    {
+      const writes = [];
+      const handle = {
+        queryPermission: async () => "granted",
+        getFile: async () => ({ lastModified: 5, size: 10 }),
+        createWritable: async () => ({
+          write: async (t) => writes.push(t),
+          close: async () => {},
+        }),
+      };
+      const binding = { kind: "handle", name: "a.ksav", handle };
+      runtime.setCurrentDoc({ id: "auto-a", title: "א", body: "", assets: [] });
+      runtime.setCurrentBinding(binding);
+      watch.markInSync("auto-a", binding);
+      markFileSaved("auto-a");
+      markFileDirty("auto-a");
+      const landed = await autosaveToFile(true, async () => {
+        runtime.setCurrentDoc({ id: "auto-b", title: "ב", body: "", assets: [] });
+        return "הטקסט של א";
+      });
+      check("a switch during the read stops the file autosave", landed, false);
+      check("…so nothing was written to the old binding", writes.length, 0);
+      ok("…and the old document is still unwritten", hasUnsavedFileChanges("auto-a"));
+      watch.forget("auto-a");
+      runtime.setCurrentBinding(null);
+    }
+
     // --------------- and the browser tier: a dismissed dialog is not a refusal
     //
     // `saveAs` had one `try` around both the picker and the write, so a
@@ -534,6 +569,42 @@ export async function run() {
       } finally {
         delete globalThis.window.showSaveFilePicker;
       }
+    }
+    // ------------------------- closing a tab with unsaved text leaves a copy
+    //
+    // The flush on the way out starts an IndexedDB transaction the browser may
+    // abandon, so the leaving hooks park the text synchronously as well. This
+    // is the last line of defence for closing a tab inside the 600 ms debounce.
+    {
+      const listeners = new Map();
+      const fakeWindow = {
+        setTimeout: () => 0,
+        addEventListener(type, fn) {
+          listeners.set(type, [...(listeners.get(type) ?? []), fn]);
+        },
+        removeEventListener() {},
+      };
+      chrome.set("window", fakeWindow);
+      chrome.set("document", {
+        addEventListener() {},
+        getElementById: () => null,
+      });
+      wireUnloadGuard();
+      clearRecovery();
+      runtime.setCurrentDoc({ id: "leave-1", title: "עוזב", body: "", assets: [] });
+      runtime.setCurrentBinding(null);
+      runtime.setView({
+        state: { doc: { toString: () => "מה שכתבתי", length: 9 } },
+        dispatch() {},
+        focus() {},
+      });
+      markFileSaved("leave-1");
+      scheduleSave();
+      for (const fn of listeners.get("pagehide") ?? []) fn({});
+      check("closing the tab stashes the unsaved text", recovery()?.body, "מה שכתבתי");
+      check("…with the document's id, so a save can clear it", recovery()?.id, "leave-1");
+      clearFor("leave-1");
+      check("and a landed save clears it", recovery(), null);
     }
   } finally {
     runtime.setSwitching(false);

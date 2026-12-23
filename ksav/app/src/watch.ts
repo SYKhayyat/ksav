@@ -62,6 +62,25 @@ export function forget(docId: string): void {
 }
 
 /**
+ * Record the stamp of a document as it is put on screen.
+ *
+ * **Only when there is no belief yet.** `openDoc` used to call `markInSync`
+ * unconditionally, and that erased every conflict Ksav had already seen: a
+ * document caught with a changed file on disk, switched away from and back, or
+ * reopened from the same path, was stamped as agreeing with the file again —
+ * and the next automatic save overwrote the other copy with no prompt. The
+ * same race hit `openBound`'s "keep Ksav's copy", where `markConflicted` ran
+ * just before this tail resolved.
+ *
+ * A document with no belief still gets one, which is the whole of what opening
+ * is for: there is nothing to compare against until Ksav has looked once.
+ */
+export async function markOpened(docId: string, binding: FileBinding | null): Promise<void> {
+  if (known.has(docId)) return;
+  await markInSync(docId, binding);
+}
+
+/**
  * The stamp of a file Ksav has *seen* disagree with what it holds.
  *
  * Never equal to any real stamp — mtimes and sizes are not negative — so

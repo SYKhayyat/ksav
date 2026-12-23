@@ -166,6 +166,40 @@ async function keepLayout(binding: files.FileBinding | null) {
  * to compare against and `checkFile` correctly says `unknown`. Here there is
  * something better than a stamp — both texts.
  */
+/**
+ * Show a body the writer just chose, when its document is already the open one.
+ *
+ * `enterDoc` returns without doing anything when the document on screen is the
+ * one it was asked to enter, which is right for switching and wrong here: the
+ * store had been given the disk's copy while the editor kept Ksav's older text,
+ * so the next autosave wrote the old text straight back over the file the
+ * writer had just chosen to take.
+ */
+function showChosenBody(id: string, body: string) {
+  if (runtime.currentDoc?.id !== id || runtime.docText() === body) return;
+  runtime.currentDoc.body = body;
+  loadBody(body);
+}
+
+/**
+ * Keep the version about to be replaced in that document's history.
+ *
+ * `id` may be a document other than the one on screen (`openBound` is reached
+ * from Open, which can match a library entry that is not the current tab), so
+ * the text is passed rather than read off the editor, and the current-document
+ * path keeps the baseline refresh only when it really is the current one.
+ */
+async function keepBeforeReplace(id: string, body: string): Promise<boolean> {
+  if (runtime.currentDoc?.id === id) return keepCurrentText();
+  try {
+    await docs.pushSnapshot(id, body);
+    return true;
+  } catch (e) {
+    save.reportSaveFailure(e);
+    return false;
+  }
+}
+
 async function openBound(id: string, opened: { text: string; binding: files.FileBinding }) {
   await takeLayoutBeside(id, opened.binding);
   const stored = await docs.getDoc(id);
@@ -174,6 +208,16 @@ async function openBound(id: string, opened: { text: string; binding: files.File
   // with, and the copy just read is the document.
   if (!stored || stored.fileBacked) {
     await enterDoc(id);
+    if (stored) {
+      if (runtime.currentDoc?.id === id && runtime.docText() !== stored.body) {
+        // Replacing the editor's own text with the file's is the same
+        // destructive act as reload-from-disk, and gets the same safety copy.
+        if (!(await keepBeforeReplace(id, stored.body))) return;
+        showChosenBody(id, stored.body);
+      }
+      save.markFileSaved(id);
+      await watch.markInSync(id, opened.binding);
+    }
     return;
   }
   const sameAssets =
@@ -191,6 +235,10 @@ async function openBound(id: string, opened: { text: string; binding: files.File
     if (await ask(tf("fileChangedSinceOpen", opened.binding.name))) {
       // Take the file. The library entry keeps its identity, its history and its
       // binding — this is the same document, with what is actually on disk in it.
+      // The text being replaced is kept first: taking the file is destructive,
+      // and the history is the only thing that makes it reversible (the same
+      // rule `reloadFromDisk` follows).
+      if (!(await keepBeforeReplace(id, stored.body))) return;
       const merged = {
         ...stored,
         body: onDisk.body,
@@ -201,6 +249,9 @@ async function openBound(id: string, opened: { text: string; binding: files.File
       if (opened.binding.kind === "tauri") await docs.adoptFileBacked(merged);
       else await docs.putDoc(merged);
       await enterDoc(id);
+      showChosenBody(id, merged.body);
+      save.markFileSaved(id);
+      await watch.markInSync(id, opened.binding);
       setStatus(t("loadedFromDisk"), "ok");
       return;
     }
@@ -339,6 +390,15 @@ export async function saveFile() {
   // document to a file on disk is a deliberate act with its own door — File →
   // Save as… — and is not what Ctrl+S is for.
   await keepLayout(null);
+  // `fileText` flushed the library copy, and a failed flush has already raised
+  // the banner — but the status line below used to say *saved* regardless, so a
+  // full store looked like a save in the one sentence the writer reads. The
+  // banner is still the durable notice; the status must not contradict it.
+  const failed = save.currentFailure();
+  if (failed) {
+    setStatus(failed, "err");
+    return;
+  }
   if (route === "pickAFile") {
     setStatus(t("savedToLibrary"), "ok", t("savedToLibraryWhy"));
     return;

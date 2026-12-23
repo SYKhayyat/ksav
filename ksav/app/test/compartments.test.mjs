@@ -121,11 +121,16 @@ export async function run() {
     const [name, by] = latex[0];
     check("…and completion is told so, with the reason", commandGap(name, "latex"), by.latex);
     ok("…every gap says why", latex.every(([, b]) => b.latex.why.length > 0));
-    // Typst prints every command but another engine's escape block.
+    // Typst prints every command but another engine's escape block, and it
+    // approximates the parallel-text pair side by side with no chunk sync
+    // (#277) rather than refusing it.
     check(
-      "Typst, the reference engine, refuses only other engines' source",
-      Object.entries(COMMAND_SUPPORT).filter(([, b]) => b.typst).map(([name]) => name).sort(),
-      ["לטך", "קונטקסט"].sort(),
+      "Typst refuses only other engines' source and approximates parallel texts",
+      Object.entries(COMMAND_SUPPORT)
+        .filter(([, b]) => b.typst)
+        .map(([name, b]) => `${name}:${b.typst.kind}`)
+        .sort(),
+      ["לטך:refused", "קונטקסט:refused", "מקביל:approximate"].sort(),
     );
     check("a command with no entry prints", commandGap("no such command", "latex"), null);
   }

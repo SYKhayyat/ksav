@@ -148,6 +148,8 @@ export async function run() {
   const app = await openApp();
   if (app.skip) {
     console.log(`SKIPPED importui: ${app.skip}`);
+    // A skip is not a pass: say what was absent, and check that is what it is.
+    ok("importui: the built application is absent — the skip names why", /dist\//u.test(app.skip), app.skip);
     return;
   }
   // **Which bundle this is, asked rather than assumed** — the same question

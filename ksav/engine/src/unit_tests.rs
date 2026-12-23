@@ -257,7 +257,13 @@ mod tests {
         // bottom of the sheet with nothing reserved.
         assert_eq!(
             auto_notes_region_cm("טקסט#הערה(ערוץ: \"מקורות\")[גוף]"),
-            DEFAULT_REGION_CM + BAND_RULE_CM
+            DEFAULT_REGION_CM
+        );
+        // The channel spelling and the stream alias are one note in the prelude
+        // and must measure as one note here too.
+        assert_eq!(
+            auto_notes_region_cm("טקסט#הערה(ערוץ: \"מקורות\")[גוף]"),
+            auto_notes_region_cm("טקסט#הערת_מקור[גוף]")
         );
         // Declaring one and never writing into it reserves nothing — the rule the
         // band and stream configuration commands already follow.

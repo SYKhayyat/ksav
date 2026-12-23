@@ -145,7 +145,6 @@ const INVENTORY = {
   // list and were briefly wrapped; the typechecker said `number` and `boolean`
   // are not `Promise<unknown>`, which is the honest answer.
   "src/apparatus-lint.ts:renderAllNotes": "returns the number of dumps added; no promise",
-  "src/numbering-lint.ts:renumberAll": "returns the number of fields renumbered; no promise",
   "src/appheader.ts:undoHere": "a synchronous command that returns a boolean; no promise",
   // moved with the layout scan (wave 5 of #188)
   "src/layout.ts:takeSnapshot": "returns a promise the snapshot module already handles",

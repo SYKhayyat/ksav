@@ -45,6 +45,7 @@ import { legalAt, insertionAt, docLang as modeDocLang } from "./mode";
 import { noteFor } from "./notes";
 import type { NotePick } from "./channels";
 import { continueSeries, inSeries, resequenceAt } from "./numbering";
+import { voidAction } from "./asyncaction";
 import type { EditorView } from "@codemirror/view";
 import { SPELLING, commandAt, docTextOf, langOf, type ListKind } from "./spans";
 import { alignPlan, edgeOf } from "./alignment";
@@ -105,11 +106,12 @@ export function plan(
    */
   whenSilent: "he" | "en" = "he",
 ): Insertion {
-  // Two rewrites that read the document rather than trust the registry's
-  // literal: the number a siman gets, and the level "heading at any level"
-  // takes. Both are the same finding — a static string in a table that has
-  // never seen the document, producing the same value every time.
-  const snippetInSeries = continueLevel(doc, from, continueSeries(doc, from, rawSnippet));
+  // One rewrite that reads the document rather than trust the registry's
+  // literal: the level "heading at any level" takes. The number a series
+  // member gets is the engine's `numbering` answer, asked before `plan` runs
+  // (`insertSnippet`), because the wire is asynchronous and this function is
+  // the pure synchronous half.
+  const snippetInSeries = continueLevel(doc, from, rawSnippet);
 
   // A note is a layout, not a string. Answered before legality because the
   // layouts place themselves — a note's marker is legal wherever prose is, and
@@ -313,6 +315,44 @@ export function insertSnippet(rawSnippet: string): boolean {
   const selText = runtime.view.state.sliceDoc(sel.from, sel.to);
   const doc = docTextOf(runtime.view.state.doc);
 
+  // A series member's number and the run it belongs to are the engine's
+  // `numbering` answer (#442). The ask is asynchronous and this entry point is
+  // not: a siman or a se'if goes through the async path below and every other
+  // snippet stays on the synchronous one.
+  if (inSeries(rawSnippet)) {
+    voidAction("general", async () => {
+      const continued = await continueSeries(doc, sel.from, rawSnippet);
+      const answer = plan(doc, sel.from, sel.to, selText, continued, dirLang());
+      if (answer.kind === "refuse") {
+        setStatus(t(answer.reason), "warn");
+        return;
+      }
+      if (answer.kind === "note") {
+        if (insertWiring().returnFromNote(runtime.view)) return;
+        insertWiring().applyNotePick(answer.pick, { to: sel.to, text: selText, marker: answer.marker });
+        return;
+      }
+      if (answer.kind === "rewrite") {
+        editDoc(answer.text, answer.caret);
+        runtime.view.focus();
+        return;
+      }
+      const inserted = doc.slice(0, sel.from) + answer.text + doc.slice(sel.to);
+      const done = await resequenceAt(inserted, sel.from + answer.cursor);
+      if (done.changed) {
+        editDoc(done.text, done.caret);
+        if (done.changed > 1) setStatus(tf("renumbered", done.changed), "ok");
+      } else {
+        runtime.view.dispatch({
+          changes: { from: sel.from, to: sel.to, insert: answer.text },
+          selection: { anchor: sel.from + answer.cursor },
+        });
+      }
+      runtime.view.focus();
+    });
+    return true;
+  }
+
   // Every decision is `insert.plan`, which is a pure function and therefore
   // testable; what is left here is performing it.
   const answer = plan(doc, sel.from, sel.to, selText, rawSnippet, dirLang());
@@ -333,22 +373,6 @@ export function insertSnippet(rawSnippet: string): boolean {
     editDoc(answer.text, answer.caret);
     runtime.view.focus();
     return true;
-  }
-  // A siman or a se'if added in the middle leaves every one after it holding
-  // the wrong number, because a siman's number is written in the source by hand
-  // — that is what a siman *is* — where a list's numbers are Typst's and
-  // renumber for free. `continueSeries` gave the new one the number of the one
-  // it now precedes, which is right; the rest of the run is what nothing ever
-  // fixed. One transaction, so it is one undo.
-  if (inSeries(rawSnippet)) {
-    const inserted = doc.slice(0, sel.from) + answer.text + doc.slice(sel.to);
-    const done = resequenceAt(inserted, sel.from + answer.cursor);
-    if (done.changed) {
-      editDoc(done.text, done.caret);
-      if (done.changed > 1) setStatus(tf("renumbered", done.changed), "ok");
-      runtime.view.focus();
-      return true;
-    }
   }
   runtime.view.dispatch({
     changes: { from: sel.from, to: sel.to, insert: answer.text },

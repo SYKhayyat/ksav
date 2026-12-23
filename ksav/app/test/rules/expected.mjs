@@ -43,7 +43,6 @@ export const EXPECTED = [
   // (#444). The count is the distance; the target is zero.
   { id: "owners · which notes it has, and where each one stands · the view does not answer it too", issue: 443, why: "notes.ts (the note index, rebuilt per keystroke)" },
   { id: "owners · which note the caret is inside · the view does not answer it too", issue: 442, why: "narrowing.ts:146 notesSpan" },
-  { id: "owners · how a numbered list counts · the view does not answer it too", issue: 442, why: "numbering.ts:297 sequence" },
   { id: "owners · which page a deferred note prints on · the view does not answer it too", issue: 442, why: "deferred.ts:465 jump" },
   { id: "owners · what Enter, Tab and Backspace do in a list · the view does not answer it too", issue: 444, why: "lists.ts:234 addItem · :286 splitItem · indent · outdent · move · setKind · deleteItem" },
   { id: "owners · what a command or snippet becomes at the caret · the view does not answer it too", issue: 444, why: "insert.ts:93 plan · :226 tieredNoteHere · :59 commandOf" },

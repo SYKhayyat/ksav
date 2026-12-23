@@ -122,8 +122,10 @@ export const BUILT_IN: { id: string; run: (v: EditorView) => boolean }[] = [
     // reachable here, and what a repair that only exists inside a lint is not.
     id: "renumber",
     run: (v) => {
-      const n = renumberAll(v);
-      setStatus(n ? tf("renumbered", n) : t("renumberedNothing"), n ? "ok" : "");
+      voidAction("general", async () => {
+        const n = await renumberAll(v);
+        setStatus(n ? tf("renumbered", n) : t("renumberedNothing"), n ? "ok" : "");
+      });
       return true;
     },
   },

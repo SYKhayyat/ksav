@@ -125,11 +125,13 @@ export async function run() {
 
   {
     // A siman's number is a value, so inserting a second one after
-    // `#סימן[א׳]` must continue the series rather than write `א׳` again.
+    // `#סימן[א׳]` continues the series — in the engine's `numbering` service
+    // (#442), asked before `plan` runs because the wire is asynchronous. `plan`
+    // itself is the synchronous half and leaves the numeral the engine wrote.
     const doc = "#סימן[א׳][פתיחה]\n\nגוף.\n\n";
-    const p = plan(doc, doc.length, doc.length, "", "#סימן[|][]");
-    ok("a second siman continues the series", p.kind === "edit" && !p.text.includes("|"), JSON.stringify(p));
-    ok("…and does not repeat the first one's number", !p.text.startsWith("#סימן[א׳]"), p.text);
+    const p = plan(doc, doc.length, doc.length, "", "#סימן[ב׳][|][]");
+    check("a continued siman snippet is spliced as given", p.kind, "edit");
+    check("…with the caret after the pipe", p.text, "#סימן[ב׳][][]");
   }
 
   // `regionAround` was here and is now `foldAround` — see `hiding.test.mjs`,

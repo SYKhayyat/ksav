@@ -32,7 +32,6 @@ export const CLASSIFIED = {
   // an edit's changed window; it decides no markup of its own (#443).
   spans: { kind: "transport", issue: null, why: "the client half of the engine's lexer: assembles its facts into Scan and splices edits" },
   notes: { kind: "model", issue: 443, why: "the note index" },
-  numbering: { kind: "model", issue: 442, why: "list numbers and declared counters" },
   deferred: { kind: "model", issue: 442, why: "which page a deferred note prints on" },
   lists: { kind: "model", issue: 444, why: "what Enter, Tab and Backspace do in a list" },
   insert: { kind: "model", issue: 444, why: "what a command or snippet becomes at the caret" },
@@ -76,7 +75,7 @@ export const CLASSIFIED = {
   lintkit: { kind: "linter", issue: null, why: "a parse finding as a diagnostic" },
   "bracket-lint": { kind: "linter", issue: null, why: "maps the engine's brackets answer into gutter marks and dispatches its edits" },
   "apparatus-lint": { kind: "linter", issue: 443, why: "apparatus findings, from the client's own parse" },
-  "numbering-lint": { kind: "linter", issue: 443, why: "numbering findings, from the client's own parse" },
+  "numbering-lint": { kind: "linter", issue: null, why: "maps the engine's numbering answer into a warning and dispatches its repair" },
   "sourcenote-lint": { kind: "linter", issue: 443, why: "source notes, from the client's own parse" },
 };
 
@@ -142,7 +141,10 @@ export const QUESTIONS = [
     id: "numbering",
     question: "how a numbered list counts",
     engine: "numbering",
-    view: ["numbering.ts:297 sequence"],
+    // The engine's `numbering` service answers the sequence, the continued
+    // snippet and the resequenced document (#442, `docmodel::numbering_request`).
+    // `numbering.ts` is the client half of that wire.
+    view: [],
     issue: 442,
   },
   {

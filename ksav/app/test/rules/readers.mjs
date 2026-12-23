@@ -112,7 +112,7 @@ const noIssue = model.filter(([, v]) => !Number.isInteger(v.issue)).map(([n]) =>
 record("every model entry names the issue that moves it", noIssue.length === 0, noIssue.join(", "));
 
 // ---- 5. the two numbers that may only fall ----
-const MODEL_OF_VIEW = 12; // 2026-12-15. The target is 0: lower it in the commit that retires one.
+const MODEL_OF_VIEW = 11; // 2026-12-15. The target is 0: lower it in the commit that retires one.
 // 43 since 21 December 2026, with no new reading: the word count moved out of
 // `layout.ts`, which draws and so was never counted here, into `wordcount.ts`.
 // 42 since the format conversion moved to the engine (#442): `interchange.ts`
@@ -124,7 +124,7 @@ const MODEL_OF_VIEW = 12; // 2026-12-15. The target is 0: lower it in the commit
 // (#373): the words of a range are the engine's `words` service now, and
 // `panelrows.ts` asks it rather than stripping markup itself. `linked.ts` was
 // not in this population, so deleting it (#64, #68) leaves the number at 41.
-const READERS = 40; // A new reader is red until it is classified; a retired one lowers this.
+const READERS = 39; // A new reader is red until it is classified; a retired one lowers this.
 
 record(
   `at most ${MODEL_OF_VIEW} modules of the view hold part of the model`,

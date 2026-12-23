@@ -375,6 +375,26 @@ abstract class ServiceClient {
     return (await this.ask<{ sequence?: NumberedSpan[] }>("numbering", { text })).sequence ?? [];
   }
 
+  async numberingContinue(text: string, pos: number, snippet: string): Promise<string> {
+    const out = await this.ask<{ snippet?: string }>("numbering", {
+      text,
+      op: "continue",
+      pos,
+      snippet,
+    });
+    return out.snippet ?? snippet;
+  }
+
+  async numberingResequence(
+    text: string,
+    caret?: number,
+  ): Promise<{ text: string; caret?: number | null; changed: number }> {
+    const body: Record<string, unknown> = { text, op: "resequence" };
+    if (caret !== undefined) body.caret = caret;
+    const out = await this.ask<{ text?: string; caret?: number | null; changed?: number }>("numbering", body);
+    return { text: out.text ?? text, caret: out.caret ?? null, changed: out.changed ?? 0 };
+  }
+
   async deferred(text: string, op: "scan" | "jump" | "anchor" | "body", pos?: number, name?: string): Promise<DeferredAnswer> {
     const body: Record<string, unknown> = { text, op };
     if (pos !== undefined) body.pos = pos;

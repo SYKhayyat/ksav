@@ -1492,6 +1492,13 @@ export interface Backend {
   marks(text: string): Promise<MarkSpan[]>;
   /** How the numbered series count (#442). */
   numbering(text: string): Promise<NumberedSpan[]>;
+  /** The snippet with its series member continued from what precedes the caret (#442). */
+  numberingContinue(text: string, pos: number, snippet: string): Promise<string>;
+  /** Every series member renumbered to its place, and the caret moved by what changed (#442). */
+  numberingResequence(
+    text: string,
+    caret?: number,
+  ): Promise<{ text: string; caret?: number | null; changed: number }>;
   /** Where a deferred note's other half is (#442). */
   deferred(
     text: string,

@@ -837,22 +837,21 @@ fn restarts(
     out
 }
 
-/// `numbering`: `{text}` → `{sequence: [{name, from, to, written, wanted}]}`.
-pub fn numbering_request(input: &str) -> Reply {
-    let v = match request(input) {
-        Ok(v) => v,
-        Err(r) => return r,
-    };
-    let text = match text_of(&v, "numbering") {
-        Ok(t) => t,
-        Err(r) => return r,
-    };
+struct NumberedRow {
+    name: String,
+    from: usize,
+    to: usize,
+    written: String,
+    wanted: String,
+}
+
+fn sequence_rows(text: &str) -> Vec<NumberedRow> {
     let facts = scan_pass(text, false);
     let calls = calls(text, &facts);
     let hs = headings(text, &facts, &calls);
     let mut nodes: Vec<&Call> = calls.iter().collect();
     nodes.sort_by_key(|c| c.from);
-    let mut out: Vec<Value> = Vec::new();
+    let mut out: Vec<NumberedRow> = Vec::new();
     for series in SERIES {
         let marks = restarts(text, &facts, &calls, &hs, series);
         let mut mark = 0usize;
@@ -892,17 +891,162 @@ pub fn numbering_request(input: &str) -> Reply {
                 hebrew_numeral(count),
                 suffix.clone().unwrap_or_default()
             );
-            out.push(json!({
-                "name": c.name,
-                "from": byte_to_utf16(text, bf),
-                "to": byte_to_utf16(text, bt),
-                "written": written,
-                "wanted": wanted,
-            }));
+            out.push(NumberedRow {
+                name: c.name.clone(),
+                from: bf,
+                to: bt,
+                written: written.to_string(),
+                wanted,
+            });
         }
     }
-    out.sort_by_key(|row| row["from"].as_u64().unwrap_or(0));
-    Reply::ok(json!({ "sequence": out }))
+    out.sort_by_key(|row| row.from);
+    out
+}
+
+fn utf16_len(s: &str) -> usize {
+    s.chars().map(char::len_utf16).sum()
+}
+
+/// The snippet a series command continues, from the last member before `pos`.
+fn continue_series_numbering(text: &str, at: usize, snippet: &str) -> String {
+    let trimmed = snippet.trim();
+    let Some(rest) = trimmed.strip_prefix('#') else {
+        return snippet.to_string();
+    };
+    let name: String = rest
+        .chars()
+        .take_while(|c| is_name_start_char(*c) || c.is_ascii_digit())
+        .collect();
+    let (reset_by, _): (&[&str], &str) = match name.as_str() {
+        "סימן" | "siman" => (&[], "א׳"),
+        "סעיף" | "seif" => (&["סימן", "siman"], "א"),
+        _ => return snippet.to_string(),
+    };
+    let facts = scan_pass(text, false);
+    let calls = calls(text, &facts);
+    let mut nodes: Vec<&Call> = calls.iter().filter(|c| c.from < at).collect();
+    nodes.sort_by_key(|c| c.from);
+    let mut from = 0usize;
+    if !reset_by.is_empty() {
+        for c in &nodes {
+            if reset_by.contains(&c.name.as_str()) && c.from >= from {
+                from = c.from;
+            }
+        }
+    }
+    let previous = nodes
+        .iter()
+        .filter(|c| c.from >= from && c.name == name && !c.bodies.is_empty())
+        .next_back();
+    let Some(previous) = previous else {
+        return snippet.to_string();
+    };
+    let (bf, bt) = previous.bodies[0];
+    let written = &text[bf..bt];
+    let value = gematria(written);
+    if value == 0 {
+        return snippet.to_string();
+    }
+    let next = format!("{}{}", hebrew_numeral(value + 1), suffix_of(written));
+    // Only the first group, off the lexer — the brackets are the lexer's to
+    // find (#304). The title is the writer's and the caret is in it.
+    let sfacts = scan_pass(snippet, false);
+    let Some(group) = sfacts.content_groups.first() else {
+        return snippet.to_string();
+    };
+    let mut out = String::new();
+    out.push_str(&snippet[..group.from]);
+    out.push_str(&next);
+    out.push_str(&snippet[group.to..]);
+    out
+}
+
+fn resequence_rows(text: &str, caret: Option<usize>) -> (String, usize, Option<usize>) {
+    let mut wrong: Vec<NumberedRow> = sequence_rows(text)
+        .into_iter()
+        .filter(|r| r.written != r.wanted)
+        .collect();
+    if wrong.is_empty() {
+        return (text.to_string(), 0, caret);
+    }
+    let changed = wrong.len();
+    let moved = caret.map(|at| {
+        let mut moved = at as i64;
+        for r in &wrong {
+            let r_to16 = byte_to_utf16(text, r.to);
+            if r_to16 <= at {
+                moved += utf16_len(&r.wanted) as i64 - utf16_len(&r.written) as i64;
+            }
+        }
+        moved.max(0) as usize
+    });
+    wrong.sort_by_key(|r| std::cmp::Reverse(r.from));
+    let mut out = text.to_string();
+    for r in wrong {
+        out.replace_range(r.from..r.to, &r.wanted);
+    }
+    (out, changed, moved)
+}
+
+/// `numbering`: `{text, op?}` with `op` `sequence` (the default), `continue`
+/// (`{text, pos, snippet}` → `{snippet}`) or `resequence` (`{text, caret?}` →
+/// `{text, changed, caret?}`).
+pub fn numbering_request(input: &str) -> Reply {
+    let v = match request(input) {
+        Ok(v) => v,
+        Err(r) => return r,
+    };
+    let text = match text_of(&v, "numbering") {
+        Ok(t) => t,
+        Err(r) => return r,
+    };
+    let op = v.get("op").and_then(Value::as_str).unwrap_or("sequence");
+    match op {
+        "sequence" => {
+            let out: Vec<Value> = sequence_rows(text)
+                .into_iter()
+                .map(|row| {
+                    json!({
+                        "name": row.name,
+                        "from": byte_to_utf16(text, row.from),
+                        "to": byte_to_utf16(text, row.to),
+                        "written": row.written,
+                        "wanted": row.wanted,
+                    })
+                })
+                .collect();
+            Reply::ok(json!({ "sequence": out }))
+        }
+        "continue" => {
+            let pos = match pos_of(&v, text, "numbering") {
+                Ok(p) => p,
+                Err(r) => return r,
+            };
+            let snippet = v.get("snippet").and_then(Value::as_str).unwrap_or("");
+            Reply::ok(json!({ "snippet": continue_series_numbering(text, pos, snippet) }))
+        }
+        "resequence" => {
+            let caret = match v.get("caret").and_then(Value::as_u64) {
+                Some(raw) => {
+                    if utf16_to_byte(text, raw as usize).is_none() {
+                        return Reply::fail(format!(
+                            "numbering: offset {raw} is not a character boundary"
+                        ));
+                    }
+                    Some(raw as usize)
+                }
+                None => None,
+            };
+            let (next, changed, moved) = resequence_rows(text, caret);
+            Reply::ok(json!({
+                "text": next,
+                "changed": changed,
+                "caret": moved,
+            }))
+        }
+        other => Reply::fail(format!("numbering: unknown operation {other}")),
+    }
 }
 
 // ---------------------------------------------------------------- deferred notes
@@ -2617,6 +2761,182 @@ mod tests {
             .map(|r| r["wanted"].as_str().unwrap())
             .collect();
         assert_eq!(wanted, ["א׳", "א׳", "ב׳"]);
+
+        // The round trip and the two restarts, moved here from
+        // `numbering.test.mjs` and `restarts.test.mjs` (#442).
+        let mut wrong = vec![];
+        for n in 1..=613u32 {
+            if gematria(&hebrew_numeral(n)) != n {
+                wrong.push(n);
+            }
+        }
+        assert!(wrong.is_empty(), "numeral round trip: {wrong:?}");
+        assert_eq!(hebrew_numeral(15), "טו");
+        assert_eq!(hebrew_numeral(16), "טז");
+        assert_eq!(gematria("פתיחה"), 0, "a word is not a numeral");
+        assert_eq!(gematria("אב"), 0, "ascending letters are not a numeral");
+        assert_eq!(gematria("ך"), 20);
+
+        let d = "#הגדרות_מספור(אפס_לפי: 1)\n#כותרת1[פרק א]\n#סימן[א׳][א]\n#כותרת1[פרק ב]\n#סימן[ב׳][ב]\n";
+        let answer = value(numbering_request(&json!({"text": d}).to_string()));
+        assert_eq!(answer["sequence"][0]["wanted"], "א׳");
+        assert_eq!(answer["sequence"][1]["wanted"], "א׳");
+        let with_cfg = |t: &str| {
+            let facts = scan_pass(t, false);
+            let cs = calls(t, &facts);
+            let hs = headings(t, &facts, &cs);
+            restart_level(t, &facts, &cs).map(|_| restarts(t, &facts, &cs, &hs, &SERIES[0]).len())
+        };
+        assert_eq!(with_cfg("#הגדרות_מספור(אפס_לפי: 1)\n#כותרת1[פרק]"), Some(1));
+        assert_eq!(with_cfg("#הגדרות_מספור(אפס_לפי: none)\n#כותרת1[פרק]"), None);
+        assert_eq!(
+            with_cfg("#numbering_config(restart_by: 2)\n#כותרת1[א]\n#כותרת2[ב]\n#כותרת2[ג]"),
+            Some(3)
+        );
+    }
+
+    #[test]
+    fn numbering_continues_a_snippet_and_resequences_the_document() {
+        let siman = "#סימן[א׳][|]";
+        let answer = value(numbering_request(
+            &json!({"text": "", "op": "continue", "pos": 0, "snippet": siman}).to_string(),
+        ));
+        assert_eq!(answer["snippet"], siman);
+        let one = "#סימן[א׳][דין ברכה]\n\n";
+        let pos16: usize = one.chars().map(char::len_utf16).sum();
+        let answer = value(numbering_request(
+            &json!({"text": one, "op": "continue", "pos": pos16, "snippet": siman}).to_string(),
+        ));
+        assert_eq!(answer["snippet"], "#סימן[ב׳][|]");
+        let bare = "#סימן[א][כותרת]\n\n";
+        let pos16: usize = bare.chars().map(char::len_utf16).sum();
+        let answer = value(numbering_request(
+            &json!({"text": bare, "op": "continue", "pos": pos16, "snippet": siman}).to_string(),
+        ));
+        assert_eq!(answer["snippet"], "#סימן[ב][|]");
+        // A numeric or named series is left alone.
+        for text in ["#סימן[1][פתיחה]\n\n", "#סימן[פתיחה][מבוא]\n\n"] {
+            let pos16: usize = text.chars().map(char::len_utf16).sum();
+            let answer = value(numbering_request(
+                &json!({"text": text, "op": "continue", "pos": pos16, "snippet": siman})
+                    .to_string(),
+            ));
+            assert_eq!(answer["snippet"], siman);
+        }
+
+        let d = "#סימן[א׳][א]\n#סימן[ב׳][חדש]\n#סימן[ב׳][ב]\n#סימן[ג׳][ג]\n";
+        let answer = value(numbering_request(
+            &json!({"text": d, "op": "resequence"}).to_string(),
+        ));
+        assert_eq!(answer["changed"], 2);
+        assert_eq!(
+            answer["text"],
+            "#סימן[א׳][א]\n#סימן[ב׳][חדש]\n#סימן[ג׳][ב]\n#סימן[ד׳][ג]\n"
+        );
+        let d = "#סימן[א׳][a]\n#סימן[ג׳][b]\n";
+        let caret = "#סימן[א׳][a]\n#סימן["
+            .chars()
+            .map(char::len_utf16)
+            .sum::<usize>()
+            + 1;
+        let answer = value(numbering_request(
+            &json!({"text": d, "op": "resequence", "caret": caret}).to_string(),
+        ));
+        assert_eq!(answer["changed"], 1);
+        assert_eq!(answer["caret"], caret);
+        assert_eq!(answer["text"], "#סימן[א׳][a]\n#סימן[ב׳][b]\n");
+        // Se'if still restarts inside each siman, and the caret follows a
+        // numeral whose length changed.
+        let d = "#סימן[א׳][א]\n#סעיף[א][x] #סעיף[ג][y]\n#סימן[ב׳][ב]\n#סעיף[ה][z]\n";
+        let answer = value(numbering_request(
+            &json!({"text": d, "op": "resequence"}).to_string(),
+        ));
+        assert!(answer["text"].as_str().unwrap().contains("#סעיף[א][z]"));
+    }
+
+    #[test]
+    fn numbering_restraint_and_the_explicit_restarts() {
+        let wanted = |text: &str| -> Vec<String> {
+            sequence_rows(text).into_iter().map(|r| r.wanted).collect()
+        };
+        assert_eq!(
+            wanted("#סימן[א׳][א]\n#התחל_מספור()\n#סימן[ב׳][ב]\n"),
+            ["א׳", "א׳"]
+        );
+        let d = "#הגדרות_מספור(אפס_לפי: 1)\n#כותרת1[פרק א]\n#סימן[א׳][א]\n#כותרת1[פרק ב]\n#המשך_מספור()\n#סימן[ב׳][ב]\n";
+        assert_eq!(wanted(d), ["א׳", "ב׳"]);
+        assert_eq!(
+            wanted("#הגדרות_מספור(אפס_לפי: 1)\n#סימן[א׳][א]\n#סימן[ב׳][ב]\n"),
+            ["א׳", "ב׳"]
+        );
+        assert_eq!(
+            wanted("#הגדרות_מספור(אפס_לפי: 1)\n#כותרת1[פרק]\n#סימן[א׳][א]\n#כותרת2[חלק]\n#סימן[ב׳][ב]\n"),
+            ["א׳", "ב׳"]
+        );
+        assert_eq!(
+            wanted("#סימן[א׳][א]\n#סעיף[א][x] #סעיף[ב][y]\n#סימן[ב׳][ב]\n#סעיף[א][z]\n"),
+            ["א׳", "א", "ב", "ב׳", "א"]
+        );
+        assert_eq!(wanted("#siman[א׳][a]\n#siman[ג׳][b]\n"), ["א׳", "ב׳"]);
+        assert_eq!(
+            wanted("#סימן[פתיחה][מבוא]\n#סימן[א׳][א]\n#סימן[ב׳][ב]\n"),
+            ["א׳", "ב׳"]
+        );
+        assert!(wanted("#סימן[1][a]\n#סימן[2][b]\n").is_empty());
+        assert_eq!(
+            wanted("#סימן[א׳][דיני ב׳ הפסקות]\n#סימן[ג׳][עוד]\n"),
+            ["א׳", "ב׳"]
+        );
+        assert_eq!(
+            sequence_rows("#usefont(\"#סימן\")[a]\n#סימן[ג׳][b]\n").len(),
+            1
+        );
+        let answer = value(numbering_request(
+            &json!({"text": "#סימן[א][א]\n#סימן[ג][ב]\n", "op": "resequence"}).to_string(),
+        ));
+        assert_eq!(answer["text"], "#סימן[א][א]\n#סימן[ב][ב]\n");
+        let answer = value(numbering_request(
+            &json!({"text": "#סימן[א׳][א]\n#סימן[ג׳][ג]\n#סימן[ד׳][ד]\n", "op": "resequence"})
+                .to_string(),
+        ));
+        assert_eq!(answer["text"], "#סימן[א׳][א]\n#סימן[ב׳][ג]\n#סימן[ג׳][ד]\n");
+        let answer = value(numbering_request(
+            &json!({"text": "#סימן[ב׳][שני]\n#סימן[א׳][ראשון]\n", "op": "resequence"}).to_string(),
+        ));
+        assert_eq!(answer["text"], "#סימן[א׳][שני]\n#סימן[ב׳][ראשון]\n");
+        let mid = "#סימן[א׳][א]\n\nMIDDLE\n\n#סימן[ה׳][ה]\n";
+        let at: usize = mid[..mid.find("MIDDLE").unwrap()]
+            .chars()
+            .map(char::len_utf16)
+            .sum();
+        let answer = value(numbering_request(
+            &json!({"text": mid, "op": "continue", "pos": at, "snippet": "#סימן[א׳][|]"})
+                .to_string(),
+        ));
+        assert_eq!(answer["snippet"], "#סימן[ב׳][|]");
+        let seif = "#סימן[א׳][א]\n\n#סעיף[א][ראשון]\n\n#סעיף[ב][שני]\n\n#סימן[ב׳][ב]\n\n";
+        let cut: usize = seif[..seif.find("#סימן[ב׳]").unwrap()]
+            .chars()
+            .map(char::len_utf16)
+            .sum();
+        let answer = value(numbering_request(
+            &json!({"text": seif, "op": "continue", "pos": cut, "snippet": "#סעיף[א][|]"})
+                .to_string(),
+        ));
+        assert_eq!(answer["snippet"], "#סעיף[ג][|]");
+        let end: usize = seif.chars().map(char::len_utf16).sum();
+        let answer = value(numbering_request(
+            &json!({"text": seif, "op": "continue", "pos": end, "snippet": "#סעיף[א][|]"})
+                .to_string(),
+        ));
+        assert_eq!(answer["snippet"], "#סעיף[א][|]");
+        for snippet in ["#הדגשה[|]", "#כותרת1[|]", "#תוכן()", "#הערה[|]"] {
+            let answer = value(numbering_request(
+                &json!({"text": "#סימן[א׳][x]\n", "op": "continue", "pos": 12, "snippet": snippet})
+                    .to_string(),
+            ));
+            assert_eq!(answer["snippet"], snippet);
+        }
     }
 
     #[test]

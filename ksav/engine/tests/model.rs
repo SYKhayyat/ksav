@@ -370,6 +370,7 @@ fn a_note_keeps_its_channel_and_its_nesting() {
         model::lower("א#הערה(ערוץ: \"ביאור\")[ב#fnote(channel: \"שער\", name: \"פלוני\")[ג]] ד");
     let inner = Note {
         channel: Some("שער".to_string()),
+        tier: None,
         region: None,
         name: Some("פלוני".to_string()),
         options: Vec::new(),
@@ -377,6 +378,7 @@ fn a_note_keeps_its_channel_and_its_nesting() {
     };
     let outer = Note {
         channel: Some("ביאור".to_string()),
+        tier: None,
         region: None,
         name: None,
         options: Vec::new(),
@@ -393,6 +395,52 @@ fn a_note_keeps_its_channel_and_its_nesting() {
         paragraph(&flow),
         [text("א"), Inline::Note(outer), Inline::Space, text("ד")]
     );
+}
+
+/// The tier and stream spellings of a note lower to the same `Note` node as
+/// `#הערה`, carrying the channel or tier the spelling fixes, and write back to
+/// a body that lowers to the same node again.
+#[test]
+fn the_tier_and_stream_spellings_are_notes() {
+    let note_of = |source: &str| -> Note {
+        paragraph(&model::lower(source))
+            .iter()
+            .find_map(|i| match i {
+                Inline::Note(n) => Some(n.clone()),
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("no note in {source}"))
+    };
+    let channel = |source: &str| {
+        let n = note_of(source);
+        (n.channel, n.tier)
+    };
+    assert_eq!(channel("א#הערה_ב[ב] ד"), (Some("הערה_ב".to_string()), None));
+    assert_eq!(channel("א#הערה_ג[ב] ד"), (Some("הערה_ג".to_string()), None));
+    assert_eq!(channel("א#הערה_על_הערה[ב] ד"), (None, Some(2)));
+    assert_eq!(channel("א#הערה_בדרגה(3)[ב] ד"), (None, Some(3)));
+    assert_eq!(
+        channel("א#הערה_זרם(\"מקורות\")[ב] ד"),
+        (Some("מקורות".to_string()), None)
+    );
+    assert_eq!(
+        channel("א#הערת_תוכן[ב] ד"),
+        (Some("תוכן".to_string()), None)
+    );
+    assert_eq!(
+        channel("א#הערת_מקור[ב] ד"),
+        (Some("מקורות".to_string()), None)
+    );
+    for source in [
+        "א#הערה_ב[ב] ד",
+        "א#הערה_על_הערה[ב] ד",
+        "א#הערה_בדרגה(3)[ב] ד",
+        "א#הערה_זרם(\"מקורות\")[ב] ד",
+    ] {
+        let flow = model::lower(source);
+        let written = emit(&flow);
+        assert_eq!(model::lower(&written), flow, "{source} wrote {written}");
+    }
 }
 
 #[test]

@@ -389,7 +389,7 @@ impl Feature {
             E::Heading(_) => Feature::Heading,
             E::List(k) => Feature::List(k),
             E::Table => Feature::Table,
-            E::Note => Feature::Note,
+            E::Note | E::NoteIn(_) | E::NoteTier(_) | E::TierNote | E::StreamNote => Feature::Note,
             E::Channel => Feature::Channel(None),
             E::Region => Feature::Region(None),
             E::ShowRegion => Feature::ShowRegion,

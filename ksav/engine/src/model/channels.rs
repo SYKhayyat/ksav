@@ -19,6 +19,11 @@ pub(super) fn family_name_ok(name: &str) -> bool {
 /// letter, and the regions its kept notes are printed in.
 pub(super) struct Channels {
     pub(super) declared: Vec<(ChannelDecl, char)>,
+    /// Channels notes name that the body never declared: each gets a series
+    /// of its own, after the declared ones, so two streams never share a
+    /// counter. The built-in tiers (`הערה_ב`…) and the shared spelling of the
+    /// default (`הערה`) are part of this list's rule too.
+    pub(super) implicit: Vec<(String, char)>,
     /// The regions the body declares with `#אזור`.
     pub(super) regions: Vec<RegionDecl>,
     /// The regions the body shows with `#הצג_אזור`. What is kept for one of
@@ -39,13 +44,46 @@ impl Channels {
         let mut regions = Vec::new();
         let mut shown = Vec::new();
         declarations(body, &mut declared, &mut regions, &mut shown);
-        let declared = declared.into_iter().zip('B'..='Z').collect::<Vec<_>>();
+        // Declared channels take B onward, in declaration order, as they
+        // always have. A channel a note names without declaring it takes the
+        // next letter after those, so a note in it counts on its own.
+        let mut declared_out: Vec<(ChannelDecl, char)> = Vec::new();
+        for decl in declared {
+            let Some(letter) = ('B'..='Z').find(|l| {
+                !declared_out
+                    .iter()
+                    .any(|(_, used): &(ChannelDecl, char)| used == l)
+            }) else {
+                break;
+            };
+            declared_out.push((decl, letter));
+        }
+        let mut used_channels = Vec::new();
+        channels_used(body, &mut used_channels);
+        let mut implicit: Vec<(String, char)> = Vec::new();
+        for name in used_channels {
+            if name == "הערה"
+                || declared_out.iter().any(|(d, _)| d.name == name)
+                || implicit.iter().any(|(n, _)| n == &name)
+            {
+                continue;
+            }
+            let Some(letter) = ('B'..='Z').find(|l| {
+                *l != 'A'
+                    && !declared_out.iter().any(|(_, used)| used == l)
+                    && !implicit.iter().any(|(_, used)| used == l)
+            }) else {
+                break;
+            };
+            implicit.push((name, letter));
+        }
         let kept = regions
             .iter()
             .map(|r: &RegionDecl| r.name.clone())
             .collect();
         let mut channels = Channels {
-            declared,
+            declared: declared_out,
+            implicit,
             regions,
             shown,
             kept,
@@ -65,11 +103,37 @@ impl Channels {
     }
 
     /// The series a note in this channel goes into. A channel the body never
-    /// declared is the default series: that is what Typst does with it too.
+    /// declared is a series of its own (see [`Channels::implicit`]); only a
+    /// note naming no channel, or naming the default one when it was never
+    /// declared, is series `A`.
     pub(super) fn series(&self, channel: Option<&str>) -> char {
-        channel
-            .and_then(|name| self.declared.iter().find(|(d, _)| d.name == name))
-            .map_or('A', |(_, letter)| *letter)
+        let Some(name) = channel else {
+            return 'A';
+        };
+        self.declared
+            .iter()
+            .find(|(d, _)| d.name == name)
+            .map(|(_, letter)| *letter)
+            .or_else(|| {
+                self.implicit
+                    .iter()
+                    .find(|(n, _)| n == name)
+                    .map(|(_, letter)| *letter)
+            })
+            .unwrap_or('A')
+    }
+
+    /// The series of a note, whichever way it named its channel: directly, or
+    /// by the built-in tier of `#הערה_בדרגה`.
+    pub(super) fn note_series(&self, note: &Note) -> char {
+        match (&note.channel, note.tier) {
+            (Some(name), _) => self.series(Some(name)),
+            (None, Some(tier)) => match super::tier_channel_name(tier) {
+                Some(name) => self.series(Some(&name)),
+                None => 'A',
+            },
+            _ => 'A',
+        }
     }
 
     /// Where a channel's notes print, when the channel declared it: by the
@@ -104,7 +168,9 @@ impl Channels {
     }
 
     pub(super) fn letters(&self) -> impl Iterator<Item = char> + '_ {
-        std::iter::once('A').chain(self.declared.iter().map(|(_, l)| *l))
+        std::iter::once('A')
+            .chain(self.declared.iter().map(|(_, l)| *l))
+            .chain(self.implicit.iter().map(|(_, l)| *l))
     }
 
     /// The region a note is kept for, to be printed where the region is
@@ -183,7 +249,7 @@ impl Channels {
                             self.kept.push(region.clone());
                         }
                         let index = self.kept.iter().position(|r| *r == region).unwrap_or(0);
-                        let bin = (index, self.series(n.channel.as_deref()));
+                        let bin = (index, self.note_series(n));
                         if !self.bins.contains(&bin) {
                             self.bins.push(bin);
                         }
@@ -193,6 +259,105 @@ impl Channels {
                 _ => {}
             }
         }
+    }
+}
+
+/// Every channel a note in this flow names, in order, including a channel
+/// implied by a built-in tier and channels inside note bodies, list items,
+/// table cells and parallel sides.
+fn channels_used(flow: &Flow, out: &mut Vec<String>) {
+    for block in &flow.blocks {
+        match &block.kind {
+            BlockKind::Paragraph(inlines) => inlines_used(inlines, out),
+            BlockKind::Heading(h) => {
+                inlines_used(&h.body, out);
+                options_used(&h.options, out);
+            }
+            BlockKind::List(list) => {
+                options_used(&list.options, out);
+                for entry in &list.items {
+                    match entry {
+                        ListEntry::Item(item) => channels_used(item, out),
+                        ListEntry::Other(inline) => inlines_used(std::slice::from_ref(inline), out),
+                    }
+                }
+            }
+            BlockKind::Table(t) => {
+                options_used(&t.options, out);
+                for row in &t.rows {
+                    for cell in row {
+                        channels_used(&cell.body, out);
+                    }
+                }
+            }
+            BlockKind::Channel(d) => options_used(&d.options, out),
+            BlockKind::Region(d) => options_used(&d.options, out),
+            BlockKind::ShowRegion(s) => options_used(&s.options, out),
+            BlockKind::Parallel(p) => {
+                options_used(&p.options, out);
+                if let Some(left) = &p.left {
+                    channels_used(left, out);
+                }
+                if let Some(right) = &p.right {
+                    channels_used(right, out);
+                }
+            }
+            BlockKind::Define(_) | BlockKind::Anchor(_) | BlockKind::Raw(_) => {}
+        }
+    }
+}
+
+fn inlines_used(inlines: &[Inline], out: &mut Vec<String>) {
+    for inline in inlines {
+        match inline {
+            Inline::Marked(m) => {
+                inlines_used(&m.body, out);
+                options_used(&m.options, out);
+            }
+            Inline::Note(n) => {
+                if let Some(channel) = &n.channel {
+                    out.push(channel.clone());
+                } else if let Some(tier) = n.tier.and_then(super::tier_channel_name) {
+                    out.push(tier);
+                }
+                channels_used(&n.body, out);
+                options_used(&n.options, out);
+            }
+            Inline::Image(i) => options_used(&i.options, out),
+            Inline::Call(c) => {
+                if let Some(args) = &c.args {
+                    for v in &args.positional {
+                        value_used(v, out);
+                    }
+                    options_used(&args.named, out);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn options_used(options: &[Opt], out: &mut Vec<String>) {
+    for opt in options {
+        value_used(&opt.value, out);
+    }
+}
+
+fn value_used(value: &Value, out: &mut Vec<String>) {
+    match value {
+        Value::Content(flow) => channels_used(flow, out),
+        Value::Inline(inline) => inlines_used(std::slice::from_ref(inline), out),
+        Value::List(items) => {
+            for item in items {
+                value_used(item, out);
+            }
+        }
+        Value::Map(pairs) => {
+            for (_, v) in pairs {
+                value_used(v, out);
+            }
+        }
+        _ => {}
     }
 }
 

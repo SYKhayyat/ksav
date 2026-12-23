@@ -1040,6 +1040,49 @@ fn a_critical_note_inside_a_note_follows_it() {
     );
 }
 
+/// A note on a note, more than one level, in the series each names: the
+/// declared channel is series B and the built-in tiers take the next series
+/// after the declarations, each with its own counter. The inner marks stay
+/// where the writer put them and the inner texts follow the outermost note.
+#[test]
+fn a_note_on_a_note_of_its_own_series_is_kept_in_order() {
+    let declared =
+        "#ערוץ(\"ביאור\", מקור: \"הערה\")\n\nמלים#הערה[אב#הערה(ערוץ: \"ביאור\")[בן#הערה(ערוץ: \"ביאור\")[גד]]] עוד.\n";
+    let tex = written(declared);
+    assert!(tex.contains("\\usepackage[series={A,B}]{ksav}"), "{tex}");
+    let body = body_of(&tex);
+    assert!(body.contains("\\footnoteA{אב\\footnoteBmark{}}"), "{body}");
+    assert!(
+        body.contains("\\footnoteBtext{בן\\footnoteBmark{}}"),
+        "{body}"
+    );
+    assert!(body.contains("\\footnoteBtext{גד}"), "{body}");
+    builds("nested-channel-note", declared, &DocConfig::default());
+
+    let tiered = "מלים#הערה[אב#הערה_ב[בן#הערה_ג[גד]]] עוד.\n";
+    let tex = written(tiered);
+    assert!(tex.contains("\\usepackage[series={A,B,C}]{ksav}"), "{tex}");
+    let body = body_of(&tex);
+    assert!(body.contains("\\footnoteA{אב\\footnoteBmark{}}"), "{body}");
+    assert!(
+        body.contains("\\footnoteBtext{בן\\footnoteCmark{}}"),
+        "{body}"
+    );
+    assert!(body.contains("\\footnoteCtext{גד}"), "{body}");
+    builds("nested-tier-note", tiered, &DocConfig::default());
+}
+
+/// A channel named by a note and never declared is a series of its own, not
+/// folded into the default series.
+#[test]
+fn an_undeclared_channel_is_a_series_of_its_own() {
+    let tex = written("אב#הערה(ערוץ: \"מקורות\")[מקור] גד#הערה[רגילה].\n");
+    assert!(tex.contains("\\usepackage[series={A,B}]{ksav}"), "{tex}");
+    let body = body_of(&tex);
+    assert!(body.contains("\\footnoteB{מקור}"), "{body}");
+    assert!(body.contains("\\footnoteA{רגילה}"), "{body}");
+}
+
 /// A command the document defines (`#let`) prints in LaTeX through the body
 /// the document gives it in a `#לטך` block, which the writer moves into the
 /// preamble so it is declared before any call.

@@ -195,12 +195,35 @@ fn a_note_inside_a_note_follows_the_outer_one() {
     let body = context::emit_body(&doc.body);
     assert!(
         body.contains(
-            "\\ksavnoteA{בחוץ\\note[ksavinner1]}\
-             \\setnotetext[ksavnoteA][ksavinner1]{בפנים\\note[ksavinner2]}\
+            "\\ksavnoteA{בחוץ\\note[ksavnoteA][ksavinner1]}\
+             \\setnotetext[ksavnoteA][ksavinner1]{בפנים\\note[ksavnoteA][ksavinner2]}\
              \\setnotetext[ksavnoteA][ksavinner2]{עמוק}"
         ),
         "{body}"
     );
+}
+
+/// A nested note in another series prints its mark from that series' class,
+/// and the note on a note of a note keeps every level.
+#[test]
+fn a_note_on_a_note_of_its_own_series_keeps_its_class() {
+    let doc = read(
+        "מלים#הערה[חיצוני#הערה_ב[פנימי#הערה_ג[עמוק]]] ועוד.\n",
+        Unprintable::Stop,
+    );
+    let tex = context::emit(&doc);
+    assert!(tex.contains("\\definenote[ksavnoteB]"), "{tex}");
+    assert!(tex.contains("\\definenote[ksavnoteC]"), "{tex}");
+    let body = context::emit_body(&doc.body);
+    assert!(
+        body.contains(
+            "\\ksavnoteA{חיצוני\\note[ksavnoteB][ksavinner1]}\
+             \\setnotetext[ksavnoteB][ksavinner1]{פנימי\\note[ksavnoteC][ksavinner2]}\
+             \\setnotetext[ksavnoteC][ksavinner2]{עמוק}"
+        ),
+        "{body}"
+    );
+    builds(&doc, &Assets::default());
 }
 
 #[test]

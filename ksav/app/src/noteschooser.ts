@@ -36,6 +36,7 @@ import { el } from "./dom";
 import { scheduleCompile } from "./compile";
 import { contextOf } from "./boxlayers";
 import { followIntoNote } from "./notenav";
+import { voidAction } from "./asyncaction";
 export function openNotesChooser() {
   closeMenus();
   openPanel("notes-chooser");
@@ -263,7 +264,7 @@ export function renderNotesChooser() {
           renderNotesChooser();
         },
         use: () => {
-          void applyNotePick(notesPick, {}, notesPreset);
+          voidAction("general", () => applyNotePick(notesPick, {}, notesPreset));
           closeNotesChooser();
         },
         preview: (host, pick) => void fillNotePreview(host, pick),

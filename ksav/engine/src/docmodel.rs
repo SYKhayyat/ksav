@@ -4070,7 +4070,13 @@ mod tests {
             u16_at(text, text.find("] סוֹף").unwrap()),
             "{answer}"
         );
-        assert_eq!(span["anchor"], span["from"]);
+        // The anchor is the note's marker, not its body: the pane narrows to
+        // the body and the anchor says where the note stands in the document.
+        assert_eq!(
+            span["anchor"],
+            u16_at(text, text.find("#הערה").unwrap()),
+            "{answer}"
+        );
         assert_eq!(span["title"], "תּוֹכֵן 😀");
     }
 }

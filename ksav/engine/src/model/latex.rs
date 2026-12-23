@@ -947,7 +947,7 @@ impl Writer<'_> {
     /// A note, where it is kept, set at the foot, beside the text or inside
     /// another note (see the module's notes on hoisting).
     fn note(&mut self, n: &Note) {
-        let series = self.channels.series(n.channel.as_deref());
+        let series = self.channels.note_series(n);
         if let Some(region) = self.channels.region_of(n) {
             // Kept, not inserted, so never hoisted; and a note inside it is a
             // note in kept text, not in an insert.

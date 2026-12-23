@@ -1,0 +1,8 @@
+\input{preamble-latex.tex}
+\usepackage{bigfoot}
+\DeclareNewFootnote{A}
+\DeclareNewFootnote[para]{B}[fnsymbol]
+\DeclareNewFootnote{C}
+\begin{document}
+שלום\footnoteA{חיצוני\footnoteB{פנימי Hebrew}\footnoteC{מקור}} עולם\footnoteA{שני}.
+\end{document}

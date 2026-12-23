@@ -1,0 +1,15 @@
+\setuppapersize[A4]
+\setuplayout[grid=yes,backspace=15mm,width=middle,header=0pt]
+\definefontfamily[ksav][rm][Frank Ruhl Hofshi]
+\setupbodyfont[ksav,11pt]
+\mainlanguage[he]
+\setupdirections[bidi=global,method=three]
+\setupalign[r2l]
+\definecolumnset[daf][n=3,direction=reverse]
+\definecolumnsetspan[mid][n=1]
+\starttext
+\startcolumnset[daf]
+\startcolumnsetspan[mid][c=2]מרכז: אסור לו לאדם שיהנה מן העולם הזה בלא ברכה, וכל הנהנה בלא ברכה כאילו מעל.\stopcolumnsetspan
+{\tfx והטעם, שכל הנהנה בלא ברכה כאילו נהנה מקדשי שמים, שהעולם כולו קדש הוא עד שיתירנו בברכה. והטעם, שכל הנהנה בלא ברכה כאילו נהנה מקדשי שמים. }
+\stopcolumnset
+\stoptext

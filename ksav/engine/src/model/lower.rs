@@ -836,23 +836,76 @@ impl Cx<'_> {
                     rows,
                 }))
             }
-            Entry::Note => {
-                let body = match args.positional.as_slice() {
-                    [one] if one.kind() == SyntaxKind::ContentBlock => markup_of(one),
+            Entry::Note
+            | Entry::NoteIn(_)
+            | Entry::NoteTier(_)
+            | Entry::TierNote
+            | Entry::StreamNote => {
+                // `#הערה`, its tier and stream spellings, and `#הערה_בדרגה`:
+                // one node, with the channel and tier each spelling fixes or
+                // the call names.
+                let mut channel: Option<String> = match spelled.entry {
+                    Entry::NoteIn(name) => Some(name.to_string()),
                     _ => None,
-                }
-                .map(|markup| self.flow(&markup))
-                .ok_or_else(|| refuse("its text is not one […] body"))?;
-                let mut name = |param: &str| match args.take(param) {
-                    None => Ok(None),
-                    Some(node) => string(&node)
-                        .map(Some)
-                        .ok_or_else(|| refuse(&format!("{param} is not a quoted name"))),
                 };
+                let mut tier: Option<u32> = match spelled.entry {
+                    Entry::NoteTier(tier) => Some(tier),
+                    _ => None,
+                };
+                let body = match spelled.entry {
+                    Entry::TierNote => {
+                        if args.positional.len() != 2 {
+                            return Err(refuse("a tiered note takes a tier and one […] body"));
+                        }
+                        tier = Some(
+                            args.positional[0]
+                                .cast::<ast::Int>()
+                                .and_then(|n| u32::try_from(n.get()).ok())
+                                .ok_or_else(|| refuse("its tier is not a whole number"))?,
+                        );
+                        let markup = markup_of(&args.positional[1])
+                            .ok_or_else(|| refuse("its text is not one […] body"))?;
+                        self.flow(&markup)
+                    }
+                    Entry::StreamNote => {
+                        if args.positional.len() != 2 {
+                            return Err(refuse(
+                                "a stream note takes a channel name and one […] body",
+                            ));
+                        }
+                        channel = Some(
+                            string(&args.positional[0])
+                                .ok_or_else(|| refuse("its channel is not a quoted name"))?,
+                        );
+                        let markup = markup_of(&args.positional[1])
+                            .ok_or_else(|| refuse("its text is not one […] body"))?;
+                        self.flow(&markup)
+                    }
+                    _ => {
+                        let markup = match args.positional.as_slice() {
+                            [one] if one.kind() == SyntaxKind::ContentBlock => markup_of(one),
+                            _ => None,
+                        }
+                        .ok_or_else(|| refuse("its text is not one […] body"))?;
+                        self.flow(&markup)
+                    }
+                };
+                let region = self
+                    .note_name(&mut args, vocab::REGION)
+                    .map_err(|what| refuse(&what))?;
+                let name = self
+                    .note_name(&mut args, vocab::NAME)
+                    .map_err(|what| refuse(&what))?;
+                if matches!(spelled.entry, Entry::Note) {
+                    channel = self
+                        .note_name(&mut args, vocab::CHANNEL)
+                        .map_err(|what| refuse(&what))?;
+                }
                 Lowered::Inline(Inline::Note(Note {
-                    channel: name(vocab::CHANNEL)?,
-                    region: name(vocab::REGION)?,
-                    name: name(vocab::NAME)?,
+                    channel,
+                    tier,
+                    region,
+                    name,
                     options: self.options(args).map_err(|what| refuse(&what))?,
                     body,
                 }))
@@ -1044,6 +1097,16 @@ impl Cx<'_> {
         }
         .ok_or("its text is not one […] body")?;
         inline_run(self.flow(&markup)).ok_or("its text is more than one run of prose")
+    }
+
+    /// One named argument that is a quoted name, read if it is there.
+    fn note_name(&self, args: &mut Args, param: &str) -> Result<Option<String>, String> {
+        match args.take(param) {
+            None => Ok(None),
+            Some(node) => string(&node)
+                .map(Some)
+                .ok_or_else(|| format!("{param} is not a quoted name")),
+        }
     }
 
     /// The one quoted name a declaration, a reference or an image takes.

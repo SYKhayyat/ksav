@@ -1,0 +1,15 @@
+\setuppapersize[A5]
+\definefontfamily[ksav][rm][Frank Ruhl Hofshi]
+\setupbodyfont[ksav,11pt]
+\mainlanguage[he]
+\setupdirections[bidi=global,method=three]
+\setupalign[r2l]
+\definenote[ksavnoteA]
+\definenote[ksavnoteB]
+\definenote[ksavnoteC]
+\setupnotation[ksavnoteA][numberconversion=hebrewnumerals]
+\setupnotation[ksavnoteB][numberconversion=set 2]
+\setupnotation[ksavnoteC][numberconversion=numbers]
+\starttext
+שלום\ksavnoteA{חיצוני\note[ksavnoteB][ksavinner1] ועוד\note[ksavnoteB][ksavinner2]}\setnotetext[ksavnoteB][ksavinner1]{פנימי אחד\note[ksavnoteC][ksavinner3]}\setnotetext[ksavnoteB][ksavinner2]{פנימי שתים}\setnotetext[ksavnoteC][ksavinner3]{עמוק} עולם.
+\stoptext

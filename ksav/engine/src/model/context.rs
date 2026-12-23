@@ -25,8 +25,9 @@
 //! # Notes inside notes
 //!
 //! A note's text cannot hold another note's insert. The inner mark is
-//! `\note[ref]`, and its text follows the outermost note as
-//! `\setnotetext[series][ref]{…}`, in the order the marks were written.
+//! `\note[series][ref]`, in the inner note's own note class, and its text
+//! follows the outermost note as `\setnotetext[series][ref]{…}`, in the
+//! order the marks were written.
 //!
 //! # Regions keep their notes
 //!
@@ -690,13 +691,29 @@ impl Writer<'_> {
         }
     }
 
+    /// Two texts beside each other, one pair of columns per paired chunk, so
+    /// the chunks reledpar would keep together at least start together here.
+    /// ConTeXt has no chunk-synchronised flow across pages: a chunk taller
+    /// than the page is not carried in step, and the capability report says
+    /// so. Every chunk of either side is written, including one with no
+    /// counterpart, so no text is dropped.
     fn parallel(&mut self, p: &Parallel) {
         let (left, right) = parallel::sides(p);
-        self.lit("\\startksavpair ");
-        self.flow(&left);
-        self.lit("\\ksavpair ");
-        self.flow(&right);
-        self.lit("\\stopksavpair");
+        for (left_chunk, right_chunk) in parallel::pairs(&left, &right, p.anchoring) {
+            self.lit("\\startksavpair\n");
+            self.parallel_chunk(&left_chunk);
+            self.lit("\\ksavpair\n");
+            self.parallel_chunk(&right_chunk);
+            self.lit("\\stopksavpair\n");
+        }
+    }
+
+    fn parallel_chunk(&mut self, chunk: &parallel::Chunk) {
+        if let Some(name) = &chunk.name {
+            self.put(&tex!["\\ksavanchor{", Tex::label(name), "}"]);
+        }
+        let flow = parallel::chunk_flow(chunk);
+        self.flow(&flow);
     }
 
     /// A table as ConTeXt's tabulate, one column per model column.
@@ -758,7 +775,7 @@ impl Writer<'_> {
     }
 
     fn note(&mut self, n: &Note) {
-        let series = self.channels.series(n.channel.as_deref());
+        let series = self.channels.note_series(n);
         let head = self.channels.head(n.channel.as_deref());
         if let Some(region) = self.channels.region_of(n) {
             // Kept, not inserted, so never hoisted; and a note inside it is a
@@ -793,7 +810,10 @@ impl Writer<'_> {
         } else {
             self.refs += 1;
             let reference = tex!["ksavinner", self.refs];
-            self.put(&tex!["\\note[", &reference, "]"]);
+            // The note class is the inner note's own series: `\note[ref]`
+            // without it names the footnote class, whatever series the note
+            // was set in, and prints the wrong mark (or a `??`).
+            self.put(&tex!["\\note[ksavnote", series, "][", &reference, "]"]);
             // Reserve the slot first, so a note inside this one follows it.
             let slot = self.hoisted.len();
             self.hoisted.push(Tex::new());

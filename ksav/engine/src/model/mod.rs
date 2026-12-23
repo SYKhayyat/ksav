@@ -599,12 +599,34 @@ pub enum ListEntry {
 pub struct Note {
     /// The channel it is numbered in. `None` is the default channel.
     pub channel: Option<String>,
+    /// The built-in tier of a note written by a tier command (`#הערה_בדרגה(n)`):
+    /// where in the apparatus it sits, as against `channel`, which names a
+    /// stream the writer declared. A channel of the prelude's own tier names
+    /// is carried in `channel`, so only the bare tier command uses this.
+    pub tier: Option<u32>,
     /// The named region it is filed into, if the writer named one.
     pub region: Option<String>,
     /// The note's own name, which a reference to the note uses.
     pub name: Option<String>,
     pub options: Vec<Opt>,
     pub body: Flow,
+}
+
+/// The prelude's name for a tier of the built-in apparatus: tier 1 is the
+/// default channel (`None` here), tier 2 is `הערה_ב`, and so on
+/// (`_ch_tier_name` in `ksav.typ`).
+#[must_use]
+pub fn tier_channel_name(tier: u32) -> Option<String> {
+    match tier {
+        0 | 1 => None,
+        2 => Some("הערה_ב".to_string()),
+        3 => Some("הערה_ג".to_string()),
+        4 => Some("הערה_ד".to_string()),
+        5 => Some("הערה_ה".to_string()),
+        6 => Some("הערה_ו".to_string()),
+        7 => Some("הערה_ז".to_string()),
+        n => Some(format!("הערה_{n}")),
+    }
 }
 
 /// Where a channel or a region prints. The names are the prelude's

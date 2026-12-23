@@ -477,6 +477,18 @@ impl Writer {
                 },
                 Inline::Note(n) => {
                     let mut args = Vec::new();
+                    // A bare tier (`#הערה_בדרגה(n)`) has no channel or region:
+                    // it is written back as the tier command, which is what
+                    // the tier aliases are definitions of.
+                    let tiered = n.tier.is_some() && n.channel.is_none() && n.region.is_none();
+                    let command = if tiered {
+                        "הערה_בדרגה"
+                    } else {
+                        "הערה"
+                    };
+                    if let Some(tier) = n.tier.filter(|_| tiered) {
+                        args.push(tier.to_string());
+                    }
                     for (param, value) in [
                         (vocab::CHANNEL, &n.channel),
                         (vocab::REGION, &n.region),
@@ -486,7 +498,7 @@ impl Writer {
                             args.push(format!("{param}: {}", escape::string_literal(value)));
                         }
                     }
-                    self.call("הערה", args, &n.options, true);
+                    self.call(command, args, &n.options, true);
                     self.bracketed(|w| w.flow(&n.body));
                     self.after = After::Call;
                 }

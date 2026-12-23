@@ -83,6 +83,30 @@ fn the_shared_vocabulary_is_portable() {
     assert!(uses.iter().any(|(f, _, _)| *f == Feature::NestedNote));
 }
 
+/// The tier and stream spellings of a note are notes on every engine: they
+/// are the same node as `#הערה`, not commands an engine has to have a body
+/// for.
+#[test]
+fn the_note_tier_spellings_are_printable_everywhere() {
+    for source in [
+        "א#הערה_ב[ב]\n",
+        "א#הערה_על_הערה[ב]\n",
+        "א#הערה_בדרגה(3)[ב]\n",
+        "א#הערה_זרם(\"מקורות\")[ב]\n",
+    ] {
+        let flow = model::lower(source);
+        for &engine in Engine::ALL {
+            let report = Report::of(&flow, engine);
+            assert_eq!(
+                report.refused().count(),
+                0,
+                "{source} on {engine:?}: {:?}",
+                report.gaps
+            );
+        }
+    }
+}
+
 /// Every engine prints its own escape blocks, and refuses every other's.
 #[test]
 fn each_engine_prints_only_its_own_source() {

@@ -6,11 +6,11 @@
 // thread, and scan time for a snippet and a sefer-size document, for
 //   - the raw wasm call (UTF-8 encode + scan + typed-array views)
 //   - a full synchronous `scan` (cache cleared)
-//   - `plainText`, which scans and strips the markup
 //
 // The TypeScript scanner this was first measured against is gone (#443); the
 // facts a scan carries are checked equal to a scan from nothing before any
-// timing.
+// timing. The third row, `plainText`, went with `plaintext.ts` (#373): the words
+// of a range are the engine's `words` service now, not a view-side pass.
 //
 // Scan timings are process CPU time (`process.cpuUsage`), not wall clock: this
 // machine runs several other cargo builds at once and wall medians swung by
@@ -89,24 +89,20 @@ console.log(
     `  |  WebAssembly.instantiate (async, no fetch): median ${fmt(asyncSamples[7])}, min ${fmt(asyncSamples[0])}`,
 );
 
-const app = await loadMany(["spans", "lexwasm", "plaintext"]);
+const app = await loadMany(["spans", "lexwasm"]);
 const spans = app.spans;
 const lex = app.lexwasm;
-const plaintext = app.plaintext;
 
-// Parity before timing: a cache miss and a scan from nothing must agree, and
-// `plainText` must be the words of the scan it made.
+// Parity before timing: a cache miss and a scan from nothing must agree.
 for (const [name, text] of [["snippet", SNIPPET], ["sefer", SEFER_810]]) {
   spans.clearScanCache();
   const fresh = spans.scan(text);
   const scratch = spans.scanFromScratch(text);
   const factsSame = isDeepStrictEqual(serviceOf(fresh), serviceOf(scratch));
-  const plainSame = plaintext.plainText(text) === plaintext.plainTextIn(scratch, 0, text.length);
   console.log(
-    `parity ${name} (${text.length} UTF-16 units): ` +
-      `facts ${factsSame ? "equal" : "MISMATCH"}, plainText ${plainSame ? "equal" : "MISMATCH"}`,
+    `parity ${name} (${text.length} UTF-16 units): ` + `facts ${factsSame ? "equal" : "MISMATCH"}`,
   );
-  if (!factsSame || !plainSame) process.exitCode = 1;
+  if (!factsSame) process.exitCode = 1;
 }
 
 for (const [name, text, runs, warmup] of [
@@ -118,15 +114,10 @@ for (const [name, text, runs, warmup] of [
     spans.clearScanCache();
     spans.scan(text);
   }, runs, warmup);
-  const wasmPlain = cpu(() => {
-    spans.clearScanCache();
-    plaintext.plainText(text);
-  }, runs, warmup);
   console.log(
     `\n${name}: ${text.length} UTF-16 units, ${Buffer.byteLength(text)} UTF-8 bytes, ` +
       `CPU ms over ${runs} runs after ${warmup} warmup`,
   );
   console.log(`  wasm call only (encode + scan + views): ${fmt(wasmRaw.median)} median, ${fmt(wasmRaw.min)} min`);
   console.log(`  full scan (cache cleared):              ${fmt(wasmScan.median)} median, ${fmt(wasmScan.min)} min`);
-  console.log(`  plainText:                              ${fmt(wasmPlain.median)} median, ${fmt(wasmPlain.min)} min`);
 }

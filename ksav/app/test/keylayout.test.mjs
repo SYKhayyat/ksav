@@ -220,7 +220,11 @@ export async function run() {
   // no Mod or Alt (a bare or Shift-only character, including shifted
   // punctuation). No shipped binding may be one — if a binding table entry ever
   // needs one outside the editor, the split needs a mechanism, not an entry.
-  const charKey = Object.entries(DEFAULT_KEYS).filter(([, chord]) => {
+  const shipped = [
+    ...Object.entries(DEFAULT_KEYS),
+    ...Object.entries(KEY_ALIASES).flatMap(([id, keys]) => keys.map((chord) => [`${id} (alias)`, chord])),
+  ];
+  const charKey = shipped.filter(([, chord]) => {
     const parts = chord.split(/-(?!$)/);
     const name = parts.pop();
     if (parts.includes("Mod") || parts.includes("Alt")) return false;

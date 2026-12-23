@@ -122,9 +122,6 @@ import { syncGlobals, fitDrawings, setEditingMode, reconfigureShortcuts, whose, 
 import { focusCompartment, focusExtension } from "./focus";
 import { wireCompartments } from "./compartments";
 import "./keytips"; // Alt alone or F10: the ribbon's key tips (§8); it wires itself.
-// The source's movement keys (#126) are read at keypress time, so the shell
-// asks the module for them rather than holding a copy — the same reason the
-// structure keys are a function and not an array.
 // ---- configurable keyboard shortcuts ----
 // Each action has an id (localized in Settings) and a runner. Keys are CM key
 // strings ("Mod-b" etc.; Mod = Ctrl on Win/Linux, Cmd on macOS) and are user-

@@ -166,6 +166,21 @@ async function keepLayout(binding: files.FileBinding | null) {
  * to compare against and `checkFile` correctly says `unknown`. Here there is
  * something better than a stamp — both texts.
  */
+/**
+ * Show a body the writer just chose, when its document is already the open one.
+ *
+ * `enterDoc` returns without doing anything when the document on screen is the
+ * one it was asked to enter, which is right for switching and wrong here: the
+ * store had been given the disk's copy while the editor kept Ksav's older text,
+ * so the next autosave wrote the old text straight back over the file the
+ * writer had just chosen to take.
+ */
+function showChosenBody(id: string, body: string) {
+  if (runtime.currentDoc?.id !== id || runtime.docText() === body) return;
+  runtime.currentDoc.body = body;
+  loadBody(body);
+}
+
 async function openBound(id: string, opened: { text: string; binding: files.FileBinding }) {
   await takeLayoutBeside(id, opened.binding);
   const stored = await docs.getDoc(id);
@@ -174,6 +189,16 @@ async function openBound(id: string, opened: { text: string; binding: files.File
   // with, and the copy just read is the document.
   if (!stored || stored.fileBacked) {
     await enterDoc(id);
+    if (stored) {
+      if (runtime.currentDoc?.id === id && runtime.docText() !== stored.body) {
+        // Replacing the editor's own text with the file's is the same
+        // destructive act as reload-from-disk, and gets the same safety copy.
+        if (!(await keepCurrentText())) return;
+        showChosenBody(id, stored.body);
+      }
+      save.markFileSaved(id);
+      await watch.markInSync(id, opened.binding);
+    }
     return;
   }
   const sameAssets =
@@ -191,6 +216,10 @@ async function openBound(id: string, opened: { text: string; binding: files.File
     if (await ask(tf("fileChangedSinceOpen", opened.binding.name))) {
       // Take the file. The library entry keeps its identity, its history and its
       // binding — this is the same document, with what is actually on disk in it.
+      // The text being replaced is kept first: taking the file is destructive,
+      // and the history is the only thing that makes it reversible (the same
+      // rule `reloadFromDisk` follows).
+      if (!(await keepCurrentText())) return;
       const merged = {
         ...stored,
         body: onDisk.body,
@@ -201,6 +230,9 @@ async function openBound(id: string, opened: { text: string; binding: files.File
       if (opened.binding.kind === "tauri") await docs.adoptFileBacked(merged);
       else await docs.putDoc(merged);
       await enterDoc(id);
+      showChosenBody(id, merged.body);
+      save.markFileSaved(id);
+      await watch.markInSync(id, opened.binding);
       setStatus(t("loadedFromDisk"), "ok");
       return;
     }

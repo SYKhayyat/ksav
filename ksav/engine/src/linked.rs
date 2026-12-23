@@ -949,13 +949,14 @@ fn parse_units(text: &str, scan: &Scan, level: Option<u32>) -> Vec<RawUnit> {
             real.push(c);
         }
     }
-    let anchor_nodes: Vec<usize> = scan
+    let mut anchor_nodes: Vec<usize> = scan
         .nodes
         .iter()
         .enumerate()
         .filter(|(_, n)| is_anchor(&n.name) && n.depth == 0)
         .map(|(i, _)| i)
         .collect();
+    anchor_nodes.sort_by_key(|&i| scan.nodes[i].from);
     for &i in &anchor_nodes {
         let n = &scan.nodes[i];
         real.push(Candidate {
@@ -1033,10 +1034,7 @@ fn parse_units(text: &str, scan: &Scan, level: Option<u32>) -> Vec<RawUnit> {
             .filter(|x| matches!(scan.nodes[x.0].role, Role::Heading { .. }))
             .find(|x| !x.1)
             .map(|x| x.0);
-        let anchor = anchor_nodes
-            .iter()
-            .copied()
-            .find(|&ai| scan.nodes[ai].from >= cl.start && scan.nodes[ai].from < to);
+        let anchor = anchor_in(&anchor_nodes, scan, cl.start, to);
         let anchor_key = anchor.and_then(|ai| anchor_key_of(text, &scan.facts, &scan.nodes[ai]));
         let heading_key = own_heading.and_then(|hi| {
             let title = heading_title(scan, &scan.nodes[hi]);
@@ -1056,6 +1054,60 @@ fn parse_units(text: &str, scan: &Scan, level: Option<u32>) -> Vec<RawUnit> {
         });
     }
     units
+}
+
+#[cfg(test)]
+thread_local! {
+    static LINK_STEPS: std::cell::Cell<usize> = std::cell::Cell::new(0);
+}
+
+#[cfg(test)]
+fn count_link_step() {
+    LINK_STEPS.with(|c| c.set(c.get() + 1));
+}
+
+/// The first anchor at or after `start`, if it lies before `to`.
+///
+/// `anchor_nodes` is in document order, so the search is a bisection rather
+/// than a walk over every anchor for every unit of the commentary.
+fn anchor_in(anchor_nodes: &[usize], scan: &Scan, start: usize, to: usize) -> Option<usize> {
+    let mut lo = 0usize;
+    let mut hi = anchor_nodes.len();
+    while lo < hi {
+        #[cfg(test)]
+        count_link_step();
+        let mid = lo + (hi - lo) / 2;
+        if scan.nodes[anchor_nodes[mid]].from < start {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    anchor_nodes
+        .get(lo)
+        .copied()
+        .filter(|&ai| scan.nodes[ai].from < to)
+}
+
+/// The unit holding `from`, by bisection over the sorted commentary units.
+///
+/// The walk that asked every unit in turn for every note was the square of the
+/// note count on a sefer of commentary.
+fn unit_at(keyed: &[KeyedUnit], from: usize) -> Option<usize> {
+    let mut lo = 0usize;
+    let mut hi = keyed.len();
+    while lo < hi {
+        #[cfg(test)]
+        count_link_step();
+        let mid = lo + (hi - lo) / 2;
+        if keyed[mid].raw.from <= from {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    lo.checked_sub(1)
+        .filter(|&i| from < keyed[i].raw.to)
 }
 
 /// A unit with the key it is ordered by, and where the key came from: `set`,
@@ -1447,9 +1499,7 @@ fn note_plan_with(
     let mut commentary_notes: Vec<PlannedNote> = Vec::new();
     #[allow(clippy::explicit_counter_loop)]
     for n in &notes {
-        let unit_index = keyed
-            .iter()
-            .position(|u| n.from >= u.raw.from && n.from < u.raw.to);
+        let unit_index = unit_at(&keyed, n.from);
         let under = unit_index
             .and_then(|i| keyed[i].key.as_ref())
             .and_then(|k| order.index_of(k))
@@ -3312,6 +3362,24 @@ mod tests {
             plan.declarations[0],
             "#channel(\"פירוש\", placement: \"document\")"
         );
+    }
+
+    #[test]
+    fn a_commentary_lookup_costs_a_bisection() {
+        let base = doc(&["#כותרת1[ראשית]"]);
+        let order = base_order(&base);
+        let mut commentary = String::new();
+        for i in 0..300 {
+            commentary.push_str(&format!("#עוגן(\"a{i}\")\nטקסט {i} #הערה[הערה {i}]\n\n"));
+        }
+        LINK_STEPS.with(|c| c.set(0));
+        let plan = note_plan(&order, &commentary, &NotePlanOptions::default());
+        let steps = LINK_STEPS.with(|c| c.get());
+        assert_eq!(plan.commentary.len(), 300);
+        // The old walks asked every unit for every note and every anchor for
+        // every unit: 180,000 steps. Two bisections per note and unit stay in
+        // the low thousands.
+        assert!(steps <= 600 * 12, "{steps} steps for 300 units and 300 notes");
     }
 
     #[test]

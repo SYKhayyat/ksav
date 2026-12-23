@@ -319,7 +319,7 @@ export async function run() {
       ok("the window's own module hears the install", /onIndexInstall\(noteIndexInstalled\)/u.test(docswitch));
       ok(
         "…remembers what the window opened as",
-        /windowOpened\(next, panestate\.paneTree\)/u.test(docswitch),
+        /windowOpened\(\{ id: next\.id, body: next\.body, layout: ownLayout \}, panestate\.paneTree\)/u.test(docswitch),
       );
       const layout = srcOf("layout.ts");
       ok("boot imports the record from the window's own module", /import \{ windowOpened \} from "\.\/docswitch"/u.test(layout));

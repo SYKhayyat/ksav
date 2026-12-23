@@ -170,6 +170,8 @@ export async function openDoc(id: string, opts: { handedOver?: boolean } = {}) {
   // its place. A caller that handed over has already put its own tree on screen
   // — a tab's arrangement is the tab's, and applying the document's over it
   // threw away the tab's panes and any pane just moved into it.
+  // Read before anything below can file a window for this document.
+  const ownLayout = next.layout;
   const arriving = layouts.layoutOf(next);
   if (!opts.handedOver && layouts.shape(arriving) !== layouts.shape(panestate.paneTree)) {
     panestate.setPaneTree(arriving);
@@ -179,7 +181,7 @@ export async function openDoc(id: string, opts: { handedOver?: boolean } = {}) {
   // Which arrangement this document opened in, for the note index that lands
   // after this function returns (#443): the derived default when it had no
   // saved window of its own, nothing when it had one.
-  windowOpened(next, panestate.paneTree);
+  windowOpened({ id: next.id, body: next.body, layout: ownLayout }, panestate.paneTree);
   docswitchWiring().syncGlobals();
   if (runtime.view) runtime.view.scrollDOM.scrollTop = entry.scrollTop;
   // …and then each pane that has been in this document before goes back to
@@ -217,7 +219,9 @@ export async function openDoc(id: string, opts: { handedOver?: boolean } = {}) {
   // can say what it is holding. See `retargetPanes` for why this is a mutation.
   retargetPanes(leaving, id);
   refreshTabStrip();
-  rememberPanes();
+  // A window still waiting for the note index is not this document's window:
+  // saving it now would keep a sefer's notes boxes shut for good (#480).
+  rememberPanes(derivedWindow?.id !== id);
   await refreshBaseline();
   // `refreshBaseline` reads the document out of the store and dispatches a
   // snapshot baseline into the view. A switch that started while it was in
@@ -593,7 +597,8 @@ export function noteIndexInstalled(text: string): boolean {
     // after this) finds no derived window to replace.
     derivedWindow = null;
     if (layouts.shape(panestate.paneTree) === opened.shape) {
-      const next = layouts.layoutOf(cur);
+      // From the text, never `cur.layout`: a saved window is what this replaces.
+      const next = layouts.layoutFor(text);
       const shape = layouts.shape(next);
       if (shape !== opened.shape) {
         panestate.setPaneTree(next);
@@ -603,7 +608,8 @@ export function noteIndexInstalled(text: string): boolean {
         // history and the live text all come across. Panehost drops the focus
         // to a live leaf on its own once the window is drawn.
         panestate.paneWiring().rebuildPanes();
-        panestate.rememberPanes(false);
+        // Saved only where an earlier save already filed the pending window on the record.
+        panestate.rememberPanes(runtime.currentDoc.layout !== undefined);
         redrew = true;
       }
     }

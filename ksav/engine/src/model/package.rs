@@ -425,7 +425,9 @@ pub fn has_visible(inlines: &[Inline]) -> bool {
         Inline::Comment(_) => false,
         Inline::Marked(m) => has_visible(&m.body),
         Inline::Note(_) | Inline::Reference(_) | Inline::Image(_) => true,
-        Inline::Anchor(_) => false,
+        // An anchor prints no ink, but it does write a bookmark or an id, and a
+        // paragraph holding only one must not be dropped with it.
+        Inline::Anchor(_) => true,
         Inline::Foreign(f) => !f.source.is_empty(),
         Inline::Call(c) => match &c.command {
             Command::Vocab(n) if super::heading::is_settings(n) => false,

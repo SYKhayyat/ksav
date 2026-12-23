@@ -179,7 +179,7 @@ impl Exporter<'_> {
                     "<text:h text:style-name=\"{style}\" text:outline-level=\"{}\">",
                     level.clamp(1, 6)
                 ));
-                self.write_call_content(call, &Props::default());
+                self.write_call_content(call);
                 self.out.push_str("</text:h>");
             }
             ParaShape::Align(align) => {
@@ -189,7 +189,7 @@ impl Exporter<'_> {
                 let style = align_style(align);
                 self.out
                     .push_str(&format!("<text:p text:style-name=\"{style}\">"));
-                self.write_call_content(call, &Props::default());
+                self.write_call_content(call);
                 self.out.push_str("</text:p>");
             }
             ParaShape::Rule => {
@@ -208,8 +208,7 @@ impl Exporter<'_> {
         }
         self.out
             .push_str(&format!("<text:p text:style-name=\"{style}\">"));
-        let props = Props::default();
-        self.write_inlines(inlines, &props);
+        self.write_inlines(inlines);
         self.out.push_str("</text:p>");
     }
 
@@ -219,34 +218,21 @@ impl Exporter<'_> {
         self.out.push_str(&format!(
             "<text:h text:style-name=\"{style}\" text:outline-level=\"{level}\">"
         ));
-        let props = Props::default();
-        self.write_inlines(&h.body, &props);
+        self.write_inlines(&h.body);
         self.out.push_str("</text:h>");
     }
 }
 
 // ---------------------------------------------------------------- inline nodes
 
-#[derive(Debug, Clone, Default)]
-struct Props {
-    bold: bool,
-    italic: bool,
-    underline: bool,
-    strike: bool,
-    highlight: Option<String>,
-    vert: Option<&'static str>,
-    small_caps: bool,
-    link: bool,
-}
-
 impl Exporter<'_> {
-    fn write_inlines(&mut self, inlines: &[Inline], props: &Props) {
+    fn write_inlines(&mut self, inlines: &[Inline]) {
         for (i, inline) in inlines.iter().enumerate() {
-            self.write_inline(inline, props, inlines, i);
+            self.write_inline(inline, inlines, i);
         }
     }
 
-    fn write_inline(&mut self, inline: &Inline, props: &Props, inlines: &[Inline], i: usize) {
+    fn write_inline(&mut self, inline: &Inline, inlines: &[Inline], i: usize) {
         match inline {
             Inline::Text(t) => self.write_text(t),
             Inline::Space => self.write_text(" "),
@@ -266,8 +252,8 @@ impl Exporter<'_> {
                 self.write_text(mark);
             }
             Inline::Comment(_) => {}
-            Inline::Marked(m) => self.write_marked(m, props),
-            Inline::Note(n) => self.write_note(n, props),
+            Inline::Marked(m) => self.write_marked(m),
+            Inline::Note(n) => self.write_note(n),
             Inline::Anchor(a) => {
                 let id = self.bookmark_id(&a.name);
                 self.out.push_str("<text:bookmark text:name=\"ksav_ref_");
@@ -276,16 +262,12 @@ impl Exporter<'_> {
             }
             Inline::Reference(r) => {
                 let id = self.bookmark_id(&r.name);
-                let own = Props {
-                    link: true,
-                    ..props.clone()
-                };
                 self.out.push_str(
                     "<text:bookmark-ref text:reference-format=\"text\" text:ref-name=\"ksav_ref_",
                 );
                 self.out.push_str(&id.to_string());
                 self.out.push_str("\">");
-                self.write_text_like(&r.name, &own);
+                self.write_text(&r.name);
                 self.out.push_str("</text:bookmark-ref>");
             }
             Inline::Image(image) => self.write_image(image),
@@ -297,7 +279,7 @@ impl Exporter<'_> {
                 let source = f.source.clone();
                 self.write_text(&source);
             }
-            Inline::Call(c) => self.write_call(c, props),
+            Inline::Call(c) => self.write_call(c),
             Inline::Raw(raw) => {
                 self.warn("Typst source", super::capability::describe(&raw.why));
                 let source = raw.source.clone();
@@ -306,60 +288,30 @@ impl Exporter<'_> {
         }
     }
 
-    /// Write text inside an already-open span (the props are the span's).
-    fn write_text_like(&mut self, text: &str, _props: &Props) {
-        self.write_text(text);
-    }
-
-    fn write_marked(&mut self, m: &Marked, props: &Props) {
-        let mut p = props.clone();
-        let mut span_style: Option<String> = None;
-        match m.mark {
-            Mark::Bold | Mark::Strong => {
-                p.bold = true;
-                span_style = Some("Strong".to_string());
-            }
-            Mark::Italic | Mark::Emphasis => {
-                p.italic = true;
-                span_style = Some("Emphasis".to_string());
-            }
-            Mark::Underline => {
-                p.underline = true;
-                span_style = Some("Underline".to_string());
-            }
-            Mark::Strike => {
-                p.strike = true;
-                span_style = Some("Strike".to_string());
-            }
-            Mark::Highlight => {
-                let style = match super::paint::painted(&m.options) {
-                    Some(c) => self.highlight_style(&c.hex),
-                    None => "Highlight".to_string(),
-                };
-                p.highlight = Some(style.clone());
-                span_style = Some(style);
-            }
-            Mark::Superscript => {
-                p.vert = Some("super");
-                span_style = Some("Superscript".to_string());
-            }
-            Mark::Subscript => {
-                p.vert = Some("sub");
-                span_style = Some("Subscript".to_string());
-            }
-            Mark::SmallCaps => {
-                p.small_caps = true;
-                span_style = Some("SmallCaps".to_string());
-            }
-        }
+    /// A mark is a nested `<text:span>` with a character style, so the marks
+    /// compose by nesting: no property set is carried from one to the next.
+    fn write_marked(&mut self, m: &Marked) {
+        let span_style: Option<String> = match m.mark {
+            Mark::Bold | Mark::Strong => Some("Strong".to_string()),
+            Mark::Italic | Mark::Emphasis => Some("Emphasis".to_string()),
+            Mark::Underline => Some("Underline".to_string()),
+            Mark::Strike => Some("Strike".to_string()),
+            Mark::Highlight => Some(match super::paint::painted(&m.options) {
+                Some(c) => self.highlight_style(&c.hex),
+                None => "Highlight".to_string(),
+            }),
+            Mark::Superscript => Some("Superscript".to_string()),
+            Mark::Subscript => Some("Subscript".to_string()),
+            Mark::SmallCaps => Some("SmallCaps".to_string()),
+        };
         match span_style {
             Some(style) => {
                 self.out
                     .push_str(&format!("<text:span text:style-name=\"{style}\">"));
-                self.write_inlines(&m.body, &p);
+                self.write_inlines(&m.body);
                 self.out.push_str("</text:span>");
             }
-            None => self.write_inlines(&m.body, &p),
+            None => self.write_inlines(&m.body),
         }
     }
 
@@ -376,7 +328,7 @@ impl Exporter<'_> {
         name
     }
 
-    fn write_call(&mut self, call: &Call, props: &Props) {
+    fn write_call(&mut self, call: &Call) {
         let name = call.command.name();
         match &call.command {
             Command::Vocab("מעבר_שורה") => {
@@ -396,7 +348,7 @@ impl Exporter<'_> {
                 return;
             }
             Command::Vocab("מרכז" | "ימין" | "שמאל" | "שער" | "תת_שער") => {
-                self.write_call_content(call, props);
+                self.write_call_content(call);
                 return;
             }
             _ => {}
@@ -411,10 +363,10 @@ impl Exporter<'_> {
                 "no ODT equivalent — its text is kept".to_string(),
             ),
         }
-        self.write_call_content(call, props);
+        self.write_call_content(call);
     }
 
-    fn write_call_content(&mut self, call: &Call, props: &Props) {
+    fn write_call_content(&mut self, call: &Call) {
         let Some(args) = &call.args else {
             return;
         };
@@ -422,11 +374,11 @@ impl Exporter<'_> {
         for value in &args.positional {
             match value {
                 Value::Content(flow) => {
-                    self.write_flow_inline(flow, props);
+                    self.write_flow_inline(flow);
                     wrote = true;
                 }
                 Value::Inline(inline) => {
-                    self.write_inline(inline, props, &[], 0);
+                    self.write_inline(inline, &[], 0);
                     wrote = true;
                 }
                 _ => {}
@@ -450,22 +402,22 @@ impl Exporter<'_> {
         }
     }
 
-    fn write_flow_inline(&mut self, flow: &Flow, props: &Props) {
+    fn write_flow_inline(&mut self, flow: &Flow) {
         for (i, block) in flow.blocks.iter().enumerate() {
             if i > 0 {
                 self.out.push_str("<text:line-break/>");
             }
             match &block.kind {
-                BlockKind::Paragraph(inlines) => self.write_inlines(inlines, props),
-                BlockKind::Heading(h) => self.write_inlines(&h.body, props),
+                BlockKind::Paragraph(inlines) => self.write_inlines(inlines),
+                BlockKind::Heading(h) => self.write_inlines(&h.body),
                 BlockKind::List(l) => {
                     for (j, entry) in l.items.iter().enumerate() {
                         if j > 0 {
                             self.write_text(" ");
                         }
                         match entry {
-                            ListEntry::Item(item) => self.write_flow_inline(item, props),
-                            ListEntry::Other(inline) => self.write_inline(inline, props, &[], 0),
+                            ListEntry::Item(item) => self.write_flow_inline(item),
+                            ListEntry::Other(inline) => self.write_inline(inline, &[], 0),
                         }
                     }
                 }
@@ -478,7 +430,7 @@ impl Exporter<'_> {
                             if c > 0 {
                                 self.write_text(" ");
                             }
-                            self.write_flow_inline(&cell.body, props);
+                            self.write_flow_inline(&cell.body);
                         }
                     }
                 }
@@ -489,32 +441,64 @@ impl Exporter<'_> {
                 }
                 BlockKind::Parallel(p) => {
                     let (left, right) = super::parallel::sides(p);
-                    self.write_flow_inline(&left, props);
+                    self.write_flow_inline(&left);
                     self.write_text(" ");
-                    self.write_flow_inline(&right, props);
+                    self.write_flow_inline(&right);
+                }
+                BlockKind::Anchor(a) => {
+                    // A chunk anchor inside an inline flow is still a bookmark.
+                    let id = self.bookmark_id(&a.name);
+                    self.out.push_str("<text:bookmark text:name=\"ksav_ref_");
+                    self.out.push_str(&id.to_string());
+                    self.out.push_str("\"/>");
                 }
                 BlockKind::Channel(_)
                 | BlockKind::Region(_)
                 | BlockKind::Define(_)
-                | BlockKind::ShowRegion(_)
-                | BlockKind::Anchor(_) => {}
+                | BlockKind::ShowRegion(_) => {}
             }
         }
     }
 
     fn write_text(&mut self, text: &str) {
-        let mut first = true;
-        for line in text.split('\n') {
-            if !first {
+        for (line_no, line) in text.split('\n').enumerate() {
+            if line_no > 0 {
                 self.out.push_str("<text:line-break/>");
             }
-            first = false;
+            // A `\r` before the `\n` is not a character of the text: XML
+            // line-ending normalisation would turn it into a second break.
+            let line = line.strip_suffix('\r').unwrap_or(line);
             for (i, segment) in line.split('\t').enumerate() {
                 if i > 0 {
                     self.out.push_str("<text:tab/>");
                 }
-                self.out.push_str(&escape_text(segment));
+                self.write_segment(segment);
             }
+        }
+    }
+
+    /// ODF collapses white space the way XSL-FO does: a run of spaces becomes
+    /// one space unless it is written as `<text:s>`, which is the element a
+    /// reader keeps. A single space stays text.
+    fn write_segment(&mut self, segment: &str) {
+        let mut rest = segment;
+        while !rest.is_empty() {
+            let spaces = rest.bytes().take_while(|b| *b == b' ').count();
+            if spaces == 0 {
+                let end = rest.find(' ').unwrap_or(rest.len());
+                self.out.push_str(&escape_text(&rest[..end]));
+                rest = &rest[end..];
+                continue;
+            }
+            if self.out.ends_with(' ') {
+                self.out.push_str(&format!("<text:s text:c=\"{spaces}\"/>"));
+            } else if spaces == 1 {
+                self.out.push(' ');
+            } else {
+                self.out
+                    .push_str(&format!(" <text:s text:c=\"{}\"/>", spaces - 1));
+            }
+            rest = &rest[spaces..];
         }
     }
 }
@@ -578,15 +562,22 @@ impl Exporter<'_> {
             "<table:table table:name=\"{name}\" table:style-name=\"Table1\">\
              <table:table-column table:style-name=\"TableCol\" table:number-columns-repeated=\"{columns}\"/>"
         ));
+        // `table:table-header-rows` may hold only the rows a table starts with:
+        // a header row written after a data row is an ordinary row whose header
+        // cells keep the header style.
         let mut in_header = false;
+        let mut seen_data_row = false;
         for row in &table.rows {
-            let is_header = row.iter().any(|c| c.header);
+            let is_header = !seen_data_row && row.iter().any(|c| c.header);
             if is_header && !in_header {
                 self.out.push_str("<table:table-header-rows>");
                 in_header = true;
             } else if !is_header && in_header {
                 self.out.push_str("</table:table-header-rows>");
                 in_header = false;
+            }
+            if !is_header {
+                seen_data_row = true;
             }
             self.out.push_str("<table:table-row>");
             for cell in row {
@@ -634,7 +625,7 @@ impl Exporter<'_> {
 // ---------------------------------------------------------------- notes, images
 
 impl Exporter<'_> {
-    fn write_note(&mut self, note: &Note, _props: &Props) {
+    fn write_note(&mut self, note: &Note) {
         if self.in_note {
             self.warn(
                 "nested note",
@@ -1106,9 +1097,10 @@ fn list_styles_xml() -> String {
                      </text:list-level-style-bullet>"
                 ));
             } else {
-                let format = if kind == "hebrew" { "א" } else { "1" };
+                // ODF spells Hebrew letter numbering with the letter א.
+                let num_format = if kind == "hebrew" { "א" } else { "1" };
                 out.push_str(&format!(
-                    "<text:list-level-style-number text:level=\"{level}\" style:num-suffix=\".\" style:num-format=\"{format}\">\
+                    "<text:list-level-style-number text:level=\"{level}\" style:num-suffix=\".\" style:num-format=\"{num_format}\">\
                      <style:list-level-properties text:space-before=\"{before}\" text:min-label-width=\"{min}\"/>\
                      </text:list-level-style-number>"
                 ));
@@ -1473,5 +1465,46 @@ mod tests {
             .warnings
             .iter()
             .any(|w| w.feature == "image" && w.detail.contains("missing.png")));
+    }
+
+    /// What an ODF reader collapses or refuses: a run of spaces, a header row
+    /// written after a data row, an anchor that was the whole paragraph, and
+    /// niqqud.
+    #[test]
+    fn spaces_header_order_anchors_and_niqqud_survive() {
+        let body = "\
+#טבלה(עמודות: 2, תא[א], תא[ב], כותרת_תא[ג], כותרת_תא[ד])
+
+טקסט #לטך(\"א  ב\") ועוד.
+
+#סמן(\"לבד\")
+
+בְּרֵאשִׁית בָּרָא אֱלֹהִים
+";
+        let cfg = rtl_setup();
+        let (_exported, files) = package(body, &cfg, &Assets::default());
+        let content = text_of(&files, "content.xml");
+
+        // A run of spaces is written as `<text:s>`, the element a reader keeps
+        // where XSL-FO white-space collapsing would keep one space.
+        assert!(
+            content.contains("א <text:s text:c=\"1\"/>ב"),
+            "the run of spaces was collapsed: {content}"
+        );
+
+        // `table:table-header-rows` holds only a table's leading header rows.
+        assert!(
+            !content.contains("<table:table-header-rows>"),
+            "a header row after a data row is not a table-header-rows"
+        );
+        assert!(content.contains("table:style-name=\"HeaderCell\""));
+
+        // A paragraph holding only an anchor still carries its bookmark.
+        assert!(content.contains("<text:bookmark text:name=\"ksav_ref_"));
+
+        // Niqqud is text: the pointed words cross unchanged.
+        for word in ["בְּרֵאשִׁית", "בָּרָא", "אֱלֹהִים"] {
+            assert!(content.contains(word), "the pointed word {word} was lost");
+        }
     }
 }

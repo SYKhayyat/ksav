@@ -4,7 +4,7 @@
 // left in the view is the box routing — which box shows a note, which box the
 // caret came from — and the two keys that hand the question to the engine.
 
-import { check, ok } from "./harness.mjs";
+import { check, ok, fakeView } from "./harness.mjs";
 import * as notenav from "../.tmp-test/notenav.mjs";
 import * as layouts from "../.tmp-test/layouts.mjs";
 import * as panes from "../.tmp-test/panes.mjs";
@@ -12,7 +12,7 @@ import { notesIn } from "../.tmp-test/notes.mjs";
 import { stubEdits, settledEdits } from "./fakeedits.mjs";
 import { inline, install } from "./noterows.mjs";
 
-export function run() {
+export async function run() {
   panes._resetIds();
 
   const doc = "טקסט#הערה[גוף#הערה[פנימי] עוד] סוף";
@@ -61,6 +61,24 @@ export function run() {
       void notenav.followIntoNote(null, v);
       check("the engine was asked which note holds the caret", edits.to("noteFlow")[0]?.op, "at");
       check("…at that position", edits.to("noteFlow")[0]?.args.pos, 1);
+    } finally {
+      edits.restore();
+    }
+  }
+
+  {
+    // A delete answer that lands after the writer has typed is about a text
+    // that is gone: its offsets must not be dispatched onto the new one.
+    const v = fakeView("שלום", 0);
+    let resolve;
+    const answer = new Promise((r) => (resolve = r));
+    const edits = stubEdits({ noteFlow: () => answer });
+    try {
+      ok("the delete key is claimed while the answer is out", notenav.deleteIntoNote(v, false, "twoStep", () => {}));
+      v.dispatch({ changes: { from: 0, to: 0, insert: "X" } });
+      resolve({ edit: { text: "", change: { from: 0, to: 4, insert: "" }, caret: 0 } });
+      await settledEdits();
+      check("the stale delete does not touch the edited document", v.text(), "Xשלום");
     } finally {
       edits.restore();
     }

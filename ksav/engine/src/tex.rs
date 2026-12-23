@@ -30,7 +30,8 @@ pub const PACKAGES: &[(&str, &str)] = &[
     ("iftex.sty", "iftex"),
     ("geometry.sty", "geometry"),
     ("reledmac.sty", "reledmac"),
-    ("reledpar.sty", "reledpar"),
+    // reledmac ships reledpar.sty too; TeX Live has no reledpar package.
+    ("reledpar.sty", "reledmac"),
     ("lua-ul.sty", "lua-ul"),
     ("enumitem.sty", "enumitem"),
     ("hyperref.sty", "hyperref"),
@@ -75,7 +76,6 @@ pub const TL_PACKAGES: &[&str] = &[
     "lua-ul",
     "luacolor",
     "reledmac",
-    "reledpar",
     "xstring",
     "etoolbox",
     "xkeyval",

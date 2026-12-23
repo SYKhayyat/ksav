@@ -223,8 +223,9 @@ chips and an edit redraws almost none of them.
 - **Left**: the first chip drawn from a new version of the document — on a
   scroll, or when the edited line itself holds a chip that has to be redrawn —
   still makes the one pass over that version's markup.
-- **Fence**: `ksav/app/test/plaintextcost.test.mjs` — `plaintext.ts` counts its
-  passes over a document's markup, and keystrokes in the prose field make none.
+- **Fence**: `ksav/engine/src/words.rs` — the words of a range are the engine's
+  `words` service now (#373 retired `plaintext.ts` and its pass counter), and
+  `the_words_are_the_long_ways_over_the_corpus` holds them to the long way.
 
 ### P6 · one comment made the line directions blank the whole document — fixed
 
@@ -359,8 +360,9 @@ made to read its length — and then collapsed the whitespace of a text that
   characters are the length.
 - **Left**: making the plain text itself, about 9 ms at 634 KB, which is most
   of what the count still costs a pause.
-- **Fence**: `ksav/app/test/plaintextcost.test.mjs` — the tally held against
-  the long way, and timed against a scan.
+- **Fence**: `ksav/app/test/words.test.mjs` and `ksav/engine/src/words.rs` —
+  the tally (`wordcount.ts::tallyOf`) and the words it counts over, held to the
+  long way since the engine's `words` service took the answer (#373).
 
 ### P13 · a box of notes held every note against every note — fixed
 
@@ -689,8 +691,8 @@ about which window counts could leave it out.
   from the drawing, which has the same need), so what an index holds of old
   versions is one document, the last to be indexed whole, and not one for
   every paragraph edited since.
-- **Fence**: `ksav/app/test/noteindexcost.test.mjs`. Indexes made whole and
-  notes read off a scan are counted (`wholeIndexCount`, `notesIndexedCount`):
+- **Fence**: `ksav/app/test/indexmirror.test.mjs` and `ksav/engine/src/noteindex.rs`.
+  Indexes made whole and notes read off a scan are counted (`wholeIndexCount`, `notesIndexedCount`):
   a letter typed in the body or in a note, a note typed or taken out, a
   letter typed over another and forty letters in a row make no index whole
   and read their paragraph's notes; a note before the edit is the same

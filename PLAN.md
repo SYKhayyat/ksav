@@ -83,7 +83,7 @@ path, under a comment that said the trim made it affordable.
       **Closed**: the markup of a scan is worked out once and kept with it
       (`markupOf`), an argument list finds its groups by search, and a range is
       a search into the merged list. After, at the same five sizes: 0.6, 0.8,
-      1.6, 3.0 and 12.5 ms. Fenced by `app/test/plaintextcost.test.mjs` — a
+      1.6, 3.0 and 12.5 ms. Fenced by `ksav/engine/src/words.rs` — a
       scan whose lists count what is taken from them (600 notes read the markup
       35,426 times over before, under 8 after), and the words of 1,800 random
       ranges held against the definition written out the long way. The count
@@ -211,8 +211,8 @@ path, under a comment that said the trim made it affordable.
       itself). The fix is to skip a group that starts before the current
       position — it is inside the one just handled — which was tried and
       reverted here: one line, and the sentence above comes back whole. The
-      resolving test is that sentence plus the same shape two levels deep. `plaintextcost.test.mjs` holds the present
-      answer in its long-way definition (`wordsTheLongWay`), which has to change
+      resolving test is that sentence plus the same shape two levels deep. `ksav/engine/src/words.rs` holds the present
+      answer in its long-way definition (`long_way`), which has to change
       in the same commit — it was written to hold a refactor still, not to
       bless this.
 - [x] **no issue filed yet** — dimming outside the tag copied the document on
@@ -359,7 +359,7 @@ path, under a comment that said the trim made it affordable.
       deferred body. Measured with `app/tools/bench-keystroke.mjs --window
       all`, the bundles alternated five times: **7.54 → 6.45 ms** in the
       default window and 4.75 → 3.64 in a box of raw text; the page is the
-      same in every window. Fenced in `app/test/noteindexcost.test.mjs`;
+      same in every window. Fenced in `app/test/indexmirror.test.mjs`;
       twenty-two of twenty-three mutants red, the other out of a test's
       sight. P20 in `NOTES-PERF-FINDINGS.md`, which was O4.
 - [x] **the windows that are not the default, benched** —
@@ -958,7 +958,7 @@ section at the top of this plan.
   one document, which is the shape that would lose a body if the prelude's rendering
   drifted. **PDF** is Typst's own and needs no fidelity test. **`.ksav` itself** round-trips
   through `engine/tests/docfile_oracle.rs`, and the `.docx` import route is fenced in
-  `ksav/app/test/docx.test.mjs`.
+  `ksav/engine/src/docx.rs`.
   Started from the export side (`3662bb4`, #199): a comparison of every prose word a
   document prints against the words an export contains, over the engine's own 14
   documents, found two silent-loss defects — `#פסוק[ref][verse]` and
@@ -967,7 +967,7 @@ section at the top of this plan.
   was deleted on export and called broken by the lint. Both fixed; the export is fenced in
   `ksav/engine/src/docformat.rs`'s tests and the import in `ksav/app/test/rules/roundtrip.mjs`.
   The **import** half is fenced command by
-  command — `docx.test.mjs` and `org.test.mjs` over constructed XML and Org, not a
+  command — `ksav/engine/src/docx.rs`'s tests and `ksav/engine/src/docformat.rs`'s over constructed XML and Org, not a
   file saved by Word. The document-level check on that side now exists as an
   **out-and-back**: every engine document exported to Org and re-imported, word for
   word. It found **#206** — an uncited Org note was deleted with its paragraph, and

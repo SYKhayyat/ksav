@@ -164,16 +164,48 @@ export interface DocConfig {
   /** Take the cantillation accents off the printed page. */
   strip_taamim?: boolean;
   /**
-   * Replace sacred names on the printed page: `"he"` prints the four-letter
-   * name as ה׳, `"yod"` as י״י, and the אֱלֹהִים family always as אלקים. Empty
-   * or absent leaves them as written. Per-export, like `strip_nikud`, and never
-   * persisted.
+   * Replace sacred names on the printed page. The legacy one-word style is
+   * `"he"` (the four-letter name as ה׳) or `"yod"` (as י״י), both with the
+   * Elokim family as אלקים; empty leaves everything written. The granular form
+   * is the five built-in rules — switched on one by one, each with a changeable
+   * replacement — plus the writer's own "this becomes that" table. Per-export,
+   * like `strip_nikud`, and never persisted.
    */
-  shemos?: ShemosStyle;
+  shemos?: ShemosStyle | ShemosRules;
 }
 
-/** The four-letter name's printed form: ה׳ or י״י. Empty means as written. */
+/** The legacy one-word sacred-name style: ה׳ or י״י. Empty means as written. */
 export type ShemosStyle = "" | "he" | "yod";
+
+/** One built-in sacred-name rule: on or off, and what it prints instead. */
+export interface ShemosRule {
+  /** True or absent-with-a-replacement switches the rule on; false keeps it off. */
+  on?: boolean;
+  /** What the name prints as. For `elokim` this replaces the letter He. */
+  replacement?: string;
+}
+
+/** One pair of the writer's own replacement table. */
+export interface PrintReplacement {
+  from: string;
+  to: string;
+}
+
+/**
+ * The five built-in rules and the writer's replace table, all off by default.
+ *
+ * `adnus` is `אדני`, `elokim` the `אלהים` family, `shakai` is `שדי`, and
+ * `tzevakos` is `צבאות` only after a divine name (`יהוה צבאות`); `צבאות` alone
+ * is "armies" and is never touched. Ambiguous words such as `אל` are not rules.
+ */
+export interface ShemosRules {
+  havayah?: boolean | ShemosRule;
+  adnus?: boolean | ShemosRule;
+  elokim?: boolean | ShemosRule;
+  shakai?: boolean | ShemosRule;
+  tzevakos?: boolean | ShemosRule;
+  replace?: PrintReplacement[];
+}
 
 /**
  * Files that travel with the document on every compile.

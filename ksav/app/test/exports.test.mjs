@@ -1014,6 +1014,29 @@ export async function run() {
         shemos: "",
       });
     }
+
+    {
+      // The granular data layer: the five built-in rules switched on one by one
+      // with their own replacements, and the writer's own replace table.
+      const sent = [];
+      withDoc("יהוה אלהים\n");
+      const rules = {
+        havayah: { on: true, replacement: "ה׳" },
+        elokim: true,
+        replace: [{ from: "משה", to: "מש״ה" }],
+      };
+      exports_.setCleanOptions({ shemos: "", shemosRules: rules });
+      runtime.setBackend({
+        async compile(_body, config) {
+          sent.push({ config });
+          return { ok: true, pages_svg: ["<svg/>"], pages_hash: ["h"], diagnostics: [], pdf_base64: "AA==" };
+        },
+      });
+      await exports_.exportPdf();
+      check("the granular rules and replace table reach the engine", sent[0]?.config.shemos, rules);
+      check("and the document in the editor is untouched", runtime.docText(), "יהוה אלהים\n");
+      exports_.setCleanOptions({ shemosRules: undefined });
+    }
   } finally {
     restore();
   }

@@ -5,7 +5,9 @@
 //! them to a copy, and the next preview compile of the same document is pointed
 //! and carries the names the writer typed.
 
-use ksav_engine::print::{is_nikud, is_taamim};
+use ksav_engine::print::{
+    is_nikud, is_taamim, NameRule, Replacement, Shemos, ADNUS, ELOKIM, HAVAYAH, SHAKAI, TZEVAKOS,
+};
 use ksav_engine::probe::{self, Line};
 use ksav_engine::DocConfig;
 
@@ -18,6 +20,13 @@ fn page_text(src: &str, cfg: &DocConfig) -> String {
         .map(Line::text)
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+fn with(set: Shemos) -> DocConfig {
+    DocConfig {
+        shemos: set,
+        ..Default::default()
+    }
 }
 
 #[test]
@@ -105,17 +114,19 @@ fn the_page_prints_the_sacred_names_the_export_chose() {
     let unpointed = "יהוה אלהים";
 
     // Nothing asked for: the page carries the names as they were written — the
-    // four-letter name has two he's and a vav, the Elokim family one more he.
+    // four-letter name has a vav, the Elokim family one more he.
     let plain = page_text(pointed, &DocConfig::default());
     assert_eq!(count(&plain, 'ו'), 1, "{plain}");
     assert_eq!(count(&plain, 'ה'), 3, "{plain}");
     assert_eq!(count(&plain, 'ק'), 0, "{plain}");
 
-    // `ה׳`: the four-letter name is a he and a geresh, the Elokim family a kuf.
-    let he = DocConfig {
-        shemos: ksav_engine::print::Shemos::He,
+    // Havayah + Elokim, the old `he` style: the four-letter name is a he and a
+    // geresh, the Elokim family a kuf.
+    let he = with(Shemos {
+        havayah: NameRule::on(HAVAYAH),
+        elokim: NameRule::on(ELOKIM),
         ..Default::default()
-    };
+    });
     for src in [pointed, unpointed] {
         let page = page_text(src, &he);
         assert_eq!(count(&page, 'ו'), 0, "the name survived: {page}");
@@ -124,11 +135,13 @@ fn the_page_prints_the_sacred_names_the_export_chose() {
         assert!(!page.contains("יהוה") && !page.contains("אלהים"), "{page}");
     }
 
-    // `י״י`: two yods and gershayim, and no he is left anywhere on the page.
-    let yod = DocConfig {
-        shemos: ksav_engine::print::Shemos::Yod,
+    // The other printed convention for the four-letter name: two yods and
+    // gershayim, and no he is left anywhere on the page.
+    let yod = with(Shemos {
+        havayah: NameRule::on("י״י"),
+        elokim: NameRule::on(ELOKIM),
         ..Default::default()
-    };
+    });
     for src in [pointed, unpointed] {
         let page = page_text(src, &yod);
         assert_eq!(count(&page, 'ו'), 0, "the name survived: {page}");
@@ -140,30 +153,197 @@ fn the_page_prints_the_sacred_names_the_export_chose() {
 }
 
 #[test]
-fn the_request_carries_the_name_style_and_refuses_one_it_cannot_print() {
-    let cfg = DocConfig::from_json(&serde_json::json!({
+fn each_rule_reaches_the_laid_out_page_on_its_own() {
+    // Havayah alone: only the four-letter name changes; Elokim stays written.
+    let h = page_text(
+        "יהוה אלהים",
+        &with(Shemos {
+            havayah: NameRule::on(HAVAYAH),
+            ..Default::default()
+        }),
+    );
+    assert_eq!(count(&h, '׳'), 1, "{h}");
+    assert_eq!(count(&h, 'ק'), 0, "{h}");
+    assert_eq!(count(&h, 'ו'), 0, "{h}");
+
+    // Elokim alone: the name's vav survives, the sacred he becomes a kuf.
+    let e = page_text(
+        "יהוה אלהים",
+        &with(Shemos {
+            elokim: NameRule::on(ELOKIM),
+            ..Default::default()
+        }),
+    );
+    assert_eq!(count(&e, 'ק'), 1, "{e}");
+    assert_eq!(count(&e, '׳'), 0, "{e}");
+    assert_eq!(count(&e, 'ו'), 1, "{e}");
+
+    // Adnus and Shakai alone.
+    let a = page_text(
+        "אדני",
+        &with(Shemos {
+            adnus: NameRule::on(ADNUS),
+            ..Default::default()
+        }),
+    );
+    assert_eq!(count(&a, '׳'), 1, "{a}");
+    let s = page_text(
+        "שדי",
+        &with(Shemos {
+            shakai: NameRule::on(SHAKAI),
+            ..Default::default()
+        }),
+    );
+    assert_eq!(count(&s, '׳'), 1, "{s}");
+
+    // Tzevakos after a divine name, and not standing alone.
+    let t = with(Shemos {
+        tzevakos: NameRule::on(TZEVAKOS),
+        ..Default::default()
+    });
+    let phrase = page_text("יהוה צבאות", &t);
+    assert_eq!(count(&phrase, '׳'), 1, "{phrase}");
+    assert_eq!(count(&phrase, 'ו'), 1, "{phrase}");
+    let alone = page_text("צבאות", &t);
+    assert_eq!(count(&alone, '׳'), 0, "{alone}");
+    assert_eq!(count(&alone, 'ו'), 1, "{alone}");
+}
+
+#[test]
+fn the_writers_replace_table_reaches_the_page_and_never_the_source() {
+    let src = "משה";
+    let plain = page_text(src, &DocConfig::default());
+    assert_eq!(count(&plain, '״'), 0, "{plain}");
+    let cfg = with(Shemos {
+        replace: vec![Replacement {
+            from: "משה".into(),
+            to: "מש״ה".into(),
+        }],
+        ..Default::default()
+    });
+    let page = page_text(src, &cfg);
+    assert_eq!(count(&page, '״'), 1, "{page}");
+    assert_eq!(src, "משה");
+}
+
+#[test]
+fn the_request_carries_the_name_rules_and_refuses_what_it_cannot_read() {
+    // The old one-word style is still read as the same page it used to print.
+    let he = DocConfig::from_json(&serde_json::json!({
         "body": "יהוה אלהים",
         "shemos": "he",
     }));
-    assert_eq!(cfg.shemos, ksav_engine::print::Shemos::He);
-    let cfg = DocConfig::from_json(&serde_json::json!({
+    assert_eq!(he.shemos.havayah, NameRule::on(HAVAYAH));
+    assert_eq!(he.shemos.elokim, NameRule::on(ELOKIM));
+    assert!(!he.shemos.adnus.on && !he.shemos.shakai.on && !he.shemos.tzevakos.on);
+
+    let yod = DocConfig::from_json(&serde_json::json!({
         "body": "יהוה אלהים",
         "shemos": "yod",
     }));
-    assert_eq!(cfg.shemos, ksav_engine::print::Shemos::Yod);
-    // Absent or empty means as written.
+    assert_eq!(yod.shemos.havayah, NameRule::on("י״י"));
+    assert_eq!(yod.shemos.elokim, NameRule::on(ELOKIM));
+
+    // The granular object: rules by bool or by object, and the writer's table.
+    let cfg = DocConfig::from_json(&serde_json::json!({
+        "body": "יהוה אלהים",
+        "shemos": {
+            "havayah": { "on": true, "replacement": "י״י" },
+            "adnus": true,
+            "elokim": { "on": true, "replacement": "כ" },
+            "shakai": false,
+            "replace": [
+                { "from": "משה", "to": "מש״ה" },
+                { "from": "X", "to": "" }
+            ]
+        }
+    }));
+    assert_eq!(cfg.shemos.havayah, NameRule::on("י״י"));
+    assert_eq!(cfg.shemos.adnus, NameRule::on(ADNUS));
+    assert_eq!(cfg.shemos.elokim, NameRule::on("כ"));
+    assert!(!cfg.shemos.shakai.on);
+    assert_eq!(cfg.shemos.tzevakos, NameRule::off(TZEVAKOS));
+    assert_eq!(
+        cfg.shemos.replace,
+        vec![
+            Replacement {
+                from: "משה".into(),
+                to: "מש״ה".into(),
+            },
+            Replacement {
+                from: "X".into(),
+                to: String::new(),
+            },
+        ]
+    );
+    assert!(cfg.spec_refusals.is_empty(), "{:?}", cfg.spec_refusals);
+
+    // An object with a replacement and no `on` switches the rule on; a bare
+    // `on: false` keeps its default replacement.
+    let by_replacement = DocConfig::from_json(&serde_json::json!({
+        "body": "יהוה",
+        "shemos": { "havayah": { "replacement": "א׳" }, "elokim": { "on": false } }
+    }));
+    assert_eq!(by_replacement.shemos.havayah, NameRule::on("א׳"));
+    assert_eq!(by_replacement.shemos.elokim, NameRule::off(ELOKIM));
+
+    // Absent, empty and null all mean off with the documented defaults.
     let none = DocConfig::from_json(&serde_json::json!({ "body": "יהוה" }));
-    assert_eq!(none.shemos, ksav_engine::print::Shemos::Off);
-    let empty = DocConfig::from_json(&serde_json::json!({ "body": "יהוה", "shemos": "" }));
-    assert_eq!(empty.shemos, ksav_engine::print::Shemos::Off);
-    // A style the engine cannot print is named rather than silently dropped.
+    assert!(none.shemos.is_off());
+    assert_eq!(none.shemos, Shemos::default());
+    for value in [serde_json::json!(""), serde_json::json!(null)] {
+        let off = DocConfig::from_json(&serde_json::json!({ "body": "יהוה", "shemos": value }));
+        assert!(off.shemos.is_off(), "{value}");
+        assert_eq!(off.shemos, Shemos::default());
+    }
+
+    // An unknown style is named rather than silently dropped.
     let bad = DocConfig::from_json(&serde_json::json!({ "body": "יהוה", "shemos": "yud" }));
-    assert_eq!(bad.shemos, ksav_engine::print::Shemos::Off);
+    assert!(bad.shemos.is_off());
     assert!(
         bad.spec_refusals
             .iter()
             .any(|r| r.key == "shemos" && r.asked == "yud"),
         "{:?}",
         bad.spec_refusals
+    );
+
+    // A bad rule name, an empty replacement and a malformed pair are each named
+    // and skipped; what can be read is still used.
+    let bad_rules = DocConfig::from_json(&serde_json::json!({
+        "body": "יהוה",
+        "shemos": {
+            "havayah": { "on": true, "replacement": "  " },
+            "nope": true,
+            "elokim": "yes",
+            "replace": [
+                { "from": "", "to": "x" },
+                { "from": "א" },
+                3
+            ]
+        }
+    }));
+    assert!(bad_rules.shemos.havayah.on, "the readable half survived");
+    assert_eq!(bad_rules.shemos.havayah.replacement, HAVAYAH);
+    assert!(!bad_rules.shemos.elokim.on);
+    assert!(bad_rules.shemos.replace.is_empty());
+    for key in [
+        "shemos.havayah.replacement",
+        "shemos.elokim",
+        "shemos.replace",
+    ] {
+        assert!(
+            bad_rules.spec_refusals.iter().any(|r| r.key == key),
+            "no refusal for {key}: {:?}",
+            bad_rules.spec_refusals
+        );
+    }
+    assert!(
+        bad_rules
+            .spec_refusals
+            .iter()
+            .any(|r| r.key == "shemos" && r.asked == "nope"),
+        "{:?}",
+        bad_rules.spec_refusals
     );
 }

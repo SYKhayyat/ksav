@@ -20,11 +20,28 @@
 //! `girsa-hebrew`'s own `is_mark` exists to prevent.
 //!
 //! **Shemos kedoshim** (#44) is the third choice, and it replaces rather than
-//! deletes: the four-letter name is printed as the style the writer picked for
-//! this export (`ה׳` or `י״י`), and the אֱלֹהִים family is printed with a ק
-//! (`אלקים`). Only names that are never an ordinary word are touched; doubtful
-//! ones are left alone — `אל` is also "to", `אלה` is "these", and `אדני` is
-//! "my lord" as often as it is the name.
+//! deletes. It is five built-in rules, each switched on on its own and each
+//! with a replacement the writer may change, so the writer never has to type a
+//! shem:
+//!
+//! * **Havayah** — the four-letter name (`יהוה`), printed `ה׳` by default.
+//! * **Adnus** — `אדני`, printed `אד׳` by default.
+//! * **Elokim** — the `אֱלֹהִים` family; its sacred He is printed `ק` by
+//!   default, so `אֱלֹהִים` is printed `אֱלֹקִים`.
+//! * **Shakai** — `שדי`, printed `ש׳` by default.
+//! * **Tzevakos** — `צבאות` in a divine-name phrase (`יהוה צבאות`), printed
+//!   `צב׳` by default. `צבאות` on its own is "armies" and is never touched.
+//!
+//! Ambiguous words are never touched by a built-in rule: `אל`, `אלה`, `אלי`,
+//! `אדון`, `אדנות`, `יה`, `אהיה`. When a word carries its nikud, a pointed
+//! `אֲדֹנִי` ("my lord") and a pointed `שֵׁדִי` ("my demon") are also left
+//! alone — those are the secular readings, not the names. Unpointed, the two
+//! readings have the same letters and the rule the writer switched on applies.
+//!
+//! On top of the rules sits the writer's own replacement table — literal "this
+//! becomes that" pairs, applied after the rules in one left-to-right pass.
+//! Everything is off by default and applies only to what is printed; the saved
+//! document keeps every mark and every name.
 
 use crate::DocConfig;
 
@@ -50,63 +67,133 @@ pub fn is_nikud(c: char) -> bool {
     girsa_hebrew::is_mark(c) && c >= '\u{05B0}'
 }
 
-/// How the printed page writes the four-letter name (שם ה׳).
+/// The default printed form of the four-letter name.
+pub const HAVAYAH: &str = "ה׳";
+/// The default printed form of Adnus (`אדני`).
+pub const ADNUS: &str = "אד׳";
+/// What replaces the sacred He of the Elokim family.
+pub const ELOKIM: &str = "ק";
+/// The default printed form of Shakai (`שדי`).
+pub const SHAKAI: &str = "ש׳";
+/// The default printed form of Tzevakos (`צבאות`) in a divine-name phrase.
+pub const TZEVAKOS: &str = "צב׳";
+
+/// One built-in rule: switched on or off, and what it prints instead.
 ///
-/// A per-export choice, like `strip_nikud`: the source keeps the name the way
-/// the writer typed it, and two exports of one sefer may follow two conventions.
-/// The common printed forms are the He with a geresh (`ה׳`) and the two yods
-/// with gershayim (`י״י`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Shemos {
-    /// Left as written.
-    #[default]
-    Off,
-    /// `ה׳` — the He with a geresh.
-    He,
-    /// `י״י` — two yods with gershayim.
-    Yod,
+/// For `elokim`, `replacement` is what replaces the letter He in the name; for
+/// the other four it replaces the whole name, and an attached prefix stays.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct NameRule {
+    pub on: bool,
+    pub replacement: String,
+}
+
+impl NameRule {
+    /// This rule off, holding its default replacement for when it is switched on.
+    #[must_use]
+    pub fn off(replacement: &str) -> Self {
+        Self {
+            on: false,
+            replacement: replacement.to_string(),
+        }
+    }
+
+    /// This rule on, printing `replacement`.
+    #[must_use]
+    pub fn on(replacement: &str) -> Self {
+        Self {
+            on: true,
+            replacement: replacement.to_string(),
+        }
+    }
+
+    /// What this rule prints. A direct builder that left the replacement empty
+    /// gets the rule's default rather than a name deleted from the page.
+    fn printed<'a>(&'a self, default: &'a str) -> &'a str {
+        if self.replacement.is_empty() {
+            default
+        } else {
+            &self.replacement
+        }
+    }
+}
+
+/// One pair of the writer's own replacement table: `from` becomes `to`.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Replacement {
+    pub from: String,
+    pub to: String,
+}
+
+/// The export's sacred-name choices: five built-in rules and the writer's own
+/// "this becomes that" table. All off and empty by default.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Shemos {
+    pub havayah: NameRule,
+    pub adnus: NameRule,
+    pub elokim: NameRule,
+    pub shakai: NameRule,
+    pub tzevakos: NameRule,
+    pub replace: Vec<Replacement>,
+}
+
+impl Default for Shemos {
+    fn default() -> Self {
+        Self {
+            havayah: NameRule::off(HAVAYAH),
+            adnus: NameRule::off(ADNUS),
+            elokim: NameRule::off(ELOKIM),
+            shakai: NameRule::off(SHAKAI),
+            tzevakos: NameRule::off(TZEVAKOS),
+            replace: Vec::new(),
+        }
+    }
 }
 
 impl Shemos {
-    pub const ALL: &'static [Shemos] = &[Shemos::Off, Shemos::He, Shemos::Yod];
-
-    /// The wire spelling: empty for `Off`.
+    /// Nothing asked for: no rule switched on and no replacement pair.
     #[must_use]
-    pub fn name(self) -> &'static str {
-        match self {
-            Shemos::Off => "",
-            Shemos::He => "he",
-            Shemos::Yod => "yod",
-        }
+    pub fn is_off(&self) -> bool {
+        !self.havayah.on
+            && !self.adnus.on
+            && !self.elokim.on
+            && !self.shakai.on
+            && !self.tzevakos.on
+            && self.replace.is_empty()
     }
 
-    /// What the four-letter name is printed as, unpointed.
+    /// The old one-word wire spelling, kept for a caller written before the
+    /// rules became individual: empty is all off, `he` is Havayah `ה׳` with the
+    /// Elokim family, `yod` is Havayah `י״י` with the Elokim family.
     #[must_use]
-    pub fn replacement(self) -> &'static str {
-        match self {
-            Shemos::Off => "",
-            Shemos::He => "ה׳",
-            Shemos::Yod => "י״י",
-        }
-    }
-
-    /// Read the style named on the wire, in any case. An empty string is `Off`.
-    #[must_use]
-    pub fn read(written: &str) -> Option<Shemos> {
+    pub fn read_shorthand(written: &str) -> Option<Shemos> {
         let w = written.trim().to_ascii_lowercase();
-        if w.is_empty() {
-            return Some(Shemos::Off);
+        let mut set = Shemos::default();
+        match w.as_str() {
+            "" => {}
+            "he" => {
+                set.havayah = NameRule::on(HAVAYAH);
+                set.elokim = NameRule::on(ELOKIM);
+            }
+            "yod" => {
+                set.havayah = NameRule::on("י״י");
+                set.elokim = NameRule::on(ELOKIM);
+            }
+            _ => return None,
         }
-        Shemos::ALL.iter().copied().find(|s| s.name() == w)
+        Some(set)
     }
 }
 
 /// The consonant skeletons of the אֱלֹהִים family that a printed page writes
 /// with a ק, and which letter of each is the sacred He: the third in `אלה…`,
 /// the fourth in `אלוה…`. Anything not on this list — `אל`, `אלה`, `אדני`,
-/// `שדי`, `יה` — is doubtful and stays as written.
-const ELOKIM: &[(&str, usize)] = &[
+/// `שדי`, `יה` — is doubtful and stays as written by this rule.
+///
+/// `אלהים אחרים` ("other gods") has the same letters as the name and is not
+/// special-cased here: the rule is about the form, not about what the phrase
+/// means. That is a judgement call for the owner, reported rather than guessed.
+const ELOKIM_FORMS: &[(&str, usize)] = &[
     ("אלהים", 2),
     ("אלהי", 2),
     ("אלהיך", 2),
@@ -117,6 +204,7 @@ const ELOKIM: &[(&str, usize)] = &[
     ("אלהיה", 2),
     ("אלהיהם", 2),
     ("אלהיהן", 2),
+    ("אלהימו", 2),
     ("אלוה", 3),
     ("אלוהים", 3),
     ("אלוהי", 3),
@@ -128,6 +216,7 @@ const ELOKIM: &[(&str, usize)] = &[
     ("אלוהיה", 3),
     ("אלוהיהם", 3),
     ("אלוהיהן", 3),
+    ("אלוהימו", 3),
 ];
 
 /// A Hebrew letter, as distinct from the marks that hang on one.
@@ -146,18 +235,149 @@ fn is_prefix(c: char) -> bool {
     matches!(c, 'ו' | 'ה' | 'ב' | 'כ' | 'ל' | 'מ' | 'ש')
 }
 
+/// A pointed "my lord" (`אֲדֹנִי`) has a hiriq under the nun; the divine name
+/// has a qamatz there. Unpointed, the rule the writer switched on applies.
+const HIRIQ: char = '\u{05B4}';
+/// A pointed "my demon" / "demons of" (`שֵׁדִי`, `שֵׁדֵי`) has a tsere or a
+/// hiriq where `שַׁדַּי` has a patah.
+const TSERE: char = '\u{05B5}';
+
+/// The marks hanging off the letter at `letter` (which is a char index).
+fn marks_after(chars: &[char], letter: usize) -> &[char] {
+    let mut q = letter + 1;
+    while q < chars.len() && is_mark(chars[q]) {
+        q += 1;
+    }
+    &chars[letter + 1..q]
+}
+
+/// Which letter of this consonant skeleton is the sacred He, if it is one of
+/// the אֱלֹהִים forms at all.
+fn elokim_he(stem: &str) -> Option<usize> {
+    ELOKIM_FORMS
+        .iter()
+        .find(|(s, _)| *s == stem)
+        .map(|(_, n)| *n)
+}
+
+/// Whether a consonant skeleton is one of the names a divine-name phrase can
+/// be built on. `צבאות` itself is not one: only what comes before it is asked.
+fn is_divine_stem(stem: &str) -> bool {
+    stem == "יהוה" || stem == "אדני" || stem == "שדי" || elokim_he(stem).is_some()
+}
+
+/// `אֲדֹנִי` ("my lord") is a person, not the name, when its nun is pointed
+/// with a hiriq. A word with no nikud has no such answer and the rule applies.
+fn secular_adnus(chars: &[char], at: &[usize], split: usize) -> bool {
+    marks_after(chars, at[split + 2]).contains(&HIRIQ)
+}
+
+/// `שֵׁדִי` ("my demon") and `שֵׁדֵי` ("demons of") are not `שַׁדַּי`.
+fn secular_shakai(chars: &[char], at: &[usize], split: usize) -> bool {
+    marks_after(chars, at[split]).contains(&TSERE)
+        || marks_after(chars, at[split + 1]).contains(&HIRIQ)
+}
+
+/// The divine-name skeleton a word carries after its attached prefixes, if it
+/// carries one. This is what makes `יהוה צבאות` a phrase and `צבאות` alone an
+/// ordinary word.
+fn divine_stem_of(chars: &[char], at: &[usize], max_prefix: usize) -> Option<&'static str> {
+    for split in 0..=max_prefix {
+        if split >= at.len() {
+            break;
+        }
+        let stem: String = at[split..].iter().map(|&k| chars[k]).collect();
+        for candidate in ["יהוה", "אדני", "שדי"] {
+            if candidate == stem {
+                return Some(candidate);
+            }
+        }
+        if let Some((found, _)) = ELOKIM_FORMS.iter().find(|(s, _)| *s == stem) {
+            return Some(*found);
+        }
+    }
+    None
+}
+
+/// What one word asks the printer to do to it.
+enum Hit {
+    /// Print `to` in place of the whole name; the attached prefix stays.
+    Whole { split: usize, to: String },
+    /// Replace just the letter at char index `he` with `to`, keeping every
+    /// other letter and every mark.
+    Letter { he: usize, to: String },
+}
+
+/// The first enabled rule that claims this word, trying the longest stem first
+/// so that a name whose own first letter can be a prefix (`שדי`) is still the
+/// name and not a prefix followed by nonsense.
+fn hit_for_word(
+    chars: &[char],
+    at: &[usize],
+    max_prefix: usize,
+    rules: &Shemos,
+    prev: Option<&str>,
+) -> Option<Hit> {
+    for split in 0..=max_prefix {
+        if split >= at.len() {
+            break;
+        }
+        let stem: String = at[split..].iter().map(|&k| chars[k]).collect();
+        if rules.havayah.on && stem == "יהוה" {
+            return Some(Hit::Whole {
+                split,
+                to: rules.havayah.printed(HAVAYAH).to_string(),
+            });
+        }
+        if rules.adnus.on && stem == "אדני" && !secular_adnus(chars, at, split) {
+            return Some(Hit::Whole {
+                split,
+                to: rules.adnus.printed(ADNUS).to_string(),
+            });
+        }
+        if rules.elokim.on {
+            if let Some(idx) = elokim_he(&stem) {
+                return Some(Hit::Letter {
+                    he: at[split + idx],
+                    to: rules.elokim.printed(ELOKIM).to_string(),
+                });
+            }
+        }
+        if rules.shakai.on && stem == "שדי" && !secular_shakai(chars, at, split) {
+            return Some(Hit::Whole {
+                split,
+                to: rules.shakai.printed(SHAKAI).to_string(),
+            });
+        }
+        if rules.tzevakos.on && stem == "צבאות" && prev.is_some_and(is_divine_stem) {
+            return Some(Hit::Whole {
+                split,
+                to: rules.tzevakos.printed(TZEVAKOS).to_string(),
+            });
+        }
+    }
+    None
+}
+
 /// Replace the sacred names a printed page changes, word by word.
 ///
 /// A word is a run of letters and the marks hanging on them, so a name inside a
 /// larger word is never half-matched, and every mark stays on the letter it was
 /// on: pointed `אֱלֹהִים` becomes `אֱלֹקִים`, unpointed `אלהים` becomes `אלקים`.
-fn replace_names(body: &str, style: Shemos) -> String {
+fn replace_names(body: &str, rules: &Shemos) -> String {
     let chars: Vec<char> = body.chars().collect();
     let mut out = String::with_capacity(body.len());
+    let mut prev: Option<&'static str> = None;
     let mut i = 0;
     while i < chars.len() {
         if !is_letter(chars[i]) {
-            out.push(chars[i]);
+            let c = chars[i];
+            out.push(c);
+            // A phrase's two words are separated by whitespace. Punctuation,
+            // markup or a Latin letter in between ends the phrase.
+            if !c.is_whitespace() {
+                prev = None;
+            }
             i += 1;
             continue;
         }
@@ -166,22 +386,51 @@ fn replace_names(body: &str, style: Shemos) -> String {
             end += 1;
         }
         let at: Vec<usize> = (i..end).filter(|&k| is_letter(chars[k])).collect();
-        // A name never begins with a prefix letter, so every leading prefix
-        // letter is one and stays in the printed word.
-        let split = at.iter().take_while(|&&k| is_prefix(chars[k])).count();
-        let stem: String = at[split..].iter().map(|&k| chars[k]).collect();
-        if stem == "יהוה" {
-            out.extend(&chars[i..at[split]]);
-            out.push_str(style.replacement());
-        } else if let Some(idx) = ELOKIM.iter().find(|(s, _)| *s == stem).map(|(_, n)| *n) {
-            let he = at[split + idx];
-            out.extend(&chars[i..he]);
-            out.push('ק');
-            out.extend(&chars[he + 1..end]);
-        } else {
-            out.extend(&chars[i..end]);
+        let max_prefix = at.iter().take_while(|&&k| is_prefix(chars[k])).count();
+        match hit_for_word(&chars, &at, max_prefix, rules, prev) {
+            Some(Hit::Whole { split, to }) => {
+                out.extend(&chars[i..at[split]]);
+                out.push_str(&to);
+            }
+            Some(Hit::Letter { he, to }) => {
+                out.extend(&chars[i..he]);
+                out.push_str(&to);
+                out.extend(&chars[he + 1..end]);
+            }
+            None => out.extend(&chars[i..end]),
         }
+        prev = divine_stem_of(&chars, &at, max_prefix);
         i = end;
+    }
+    out
+}
+
+/// The writer's own "this becomes that" table: one left-to-right pass over the
+/// already-cleaned text, first matching pair wins, and what a replacement
+/// writes is never scanned again (so `א → ב` and `ב → ג` turn `א` into `ב`, not
+/// `ג`). An empty `from` would match everywhere and is skipped.
+fn apply_replacements(body: &str, table: &[Replacement]) -> String {
+    let active: Vec<(&str, &str)> = table
+        .iter()
+        .filter(|r| !r.from.is_empty())
+        .map(|r| (r.from.as_str(), r.to.as_str()))
+        .collect();
+    if active.is_empty() {
+        return body.to_string();
+    }
+    let mut out = String::with_capacity(body.len());
+    let mut i = 0;
+    'scan: while i < body.len() {
+        for &(from, to) in &active {
+            if body[i..].starts_with(from) {
+                out.push_str(to);
+                i += from.len();
+                continue 'scan;
+            }
+        }
+        let c = body[i..].chars().next().expect("a char boundary");
+        out.push(c);
+        i += c.len_utf8();
     }
     out
 }
@@ -189,12 +438,13 @@ fn replace_names(body: &str, style: Shemos) -> String {
 /// The document as it should be printed, with the export's choices applied.
 ///
 /// Returns the input unchanged when no choice is on, so a preview and a document
-/// nobody asked to clean pay no allocation. Applying it twice is the same as
-/// applying it once: it only deletes marks and replaces names, and nothing it
-/// has already cleaned is still a mark or still a name.
+/// nobody asked to clean pay no allocation. The source is borrowed and never
+/// modified. The caller applies this once per printed output; the built-in
+/// rules are idempotent, the writer's replace table is applied once because a
+/// pair like `א → אא` would otherwise grow on a second pass.
 #[must_use]
 pub fn clean(body: &str, cfg: &DocConfig) -> String {
-    if !cfg.strip_nikud && !cfg.strip_taamim && cfg.shemos == Shemos::Off {
+    if !cfg.strip_nikud && !cfg.strip_taamim && cfg.shemos.is_off() {
         return body.to_string();
     }
     let stripped: String = if cfg.strip_nikud || cfg.strip_taamim {
@@ -204,10 +454,16 @@ pub fn clean(body: &str, cfg: &DocConfig) -> String {
     } else {
         body.to_string()
     };
-    if cfg.shemos == Shemos::Off {
-        return stripped;
+    let named = if cfg.shemos.is_off() {
+        stripped
+    } else {
+        replace_names(&stripped, &cfg.shemos)
+    };
+    if cfg.shemos.replace.is_empty() {
+        named
+    } else {
+        apply_replacements(&named, &cfg.shemos.replace)
     }
-    replace_names(&stripped, cfg.shemos)
 }
 
 #[cfg(test)]
@@ -222,15 +478,41 @@ mod tests {
         }
     }
 
-    fn names(style: Shemos) -> DocConfig {
+    fn with(set: Shemos) -> DocConfig {
         DocConfig {
-            shemos: style,
+            shemos: set,
             ..Default::default()
+        }
+    }
+
+    fn only(set: impl FnOnce(&mut Shemos)) -> DocConfig {
+        let mut rules = Shemos::default();
+        set(&mut rules);
+        with(rules)
+    }
+
+    fn all_on() -> Shemos {
+        Shemos {
+            havayah: NameRule::on(HAVAYAH),
+            adnus: NameRule::on(ADNUS),
+            elokim: NameRule::on(ELOKIM),
+            shakai: NameRule::on(SHAKAI),
+            tzevakos: NameRule::on(TZEVAKOS),
+            replace: Vec::new(),
         }
     }
 
     /// The pointed opening of Bereshis, with both kinds of mark in one word.
     const POINTED: &str = "בְּרֵאשִׁ֖ית בָּרָ֣א אֱלֹהִ֑ים";
+
+    /// `אֲדֹנָי` — the divine name, with a qamatz under the nun.
+    const ADNUS_DIVINE: &str = "א\u{05B2}ד\u{05B9}נ\u{05B8}י";
+    /// `אֲדֹנִי` — "my lord", with a hiriq under the nun.
+    const ADNUS_SECULAR: &str = "א\u{05B2}ד\u{05B9}נ\u{05B4}י";
+    /// `שַׁדַּי` — the name.
+    const SHAKAI_DIVINE: &str = "ש\u{05B7}ד\u{05BC}\u{05B7}י";
+    /// `שֵׁדִי` — "my demon".
+    const SHAKAI_SECULAR: &str = "ש\u{05B5}ד\u{05B4}י";
 
     #[test]
     fn stripping_nikud_leaves_the_taamim() {
@@ -269,69 +551,218 @@ mod tests {
     #[test]
     fn nothing_asked_for_is_the_same_bytes() {
         assert_eq!(clean(POINTED, &cfg(false, false)), POINTED);
+        assert!(Shemos::default().is_off());
+        let named = "יְהוָה אֱלֹהִים אֲדֹנָי שַׁדַּי צְבָאוֹת";
+        assert_eq!(clean(named, &DocConfig::default()), named);
     }
 
     #[test]
-    fn the_four_letter_name_takes_the_chosen_style_pointed_or_not() {
-        assert_eq!(clean("יהוה", &names(Shemos::He)), "ה׳");
-        assert_eq!(clean("יהוה", &names(Shemos::Yod)), "י״י");
-        // The pointed form is the same word: the marks go with the name.
-        assert_eq!(clean("יְהוָה", &names(Shemos::He)), "ה׳");
-        assert_eq!(clean("יְהוָה", &names(Shemos::Yod)), "י״י");
-        // A prefix letter stays, with the mark that hangs on it.
-        assert_eq!(clean("וַיהוָה", &names(Shemos::He)), "וַה׳");
-        assert_eq!(clean("בַּיהוָה", &names(Shemos::Yod)), "בַּי״י");
-        assert_eq!(
-            clean("אֶת־יְהוָה׃", &names(Shemos::He)),
-            "אֶת־ה׳׃",
-            "word separators stay"
-        );
-    }
-
-    #[test]
-    fn the_elokim_family_is_printed_with_a_kuf_keeping_every_mark() {
-        assert_eq!(clean("אלהים", &names(Shemos::He)), "אלקים");
-        assert_eq!(clean("אֱלֹהִים", &names(Shemos::He)), "אֱלֹקִים");
-        assert_eq!(clean("אֱלֹהֵי", &names(Shemos::Yod)), "אֱלֹקֵי");
-        assert_eq!(clean("אֱלֹהֵינוּ", &names(Shemos::He)), "אֱלֹקֵינוּ");
-        assert_eq!(clean("אֱלוֹהַּ", &names(Shemos::He)), "אֱלוֹקַּ");
-        // Prefixes are kept; the name inside the word is what changes.
-        assert_eq!(clean("הָאֱלֹהִים", &names(Shemos::He)), "הָאֱלֹקִים");
-        assert_eq!(clean("לֵאלֹהִים", &names(Shemos::He)), "לֵאלֹקִים");
-        assert_eq!(clean("וֵאלֹהֵיכֶם", &names(Shemos::He)), "וֵאלֹקֵיכֶם");
-    }
-
-    #[test]
-    fn doubtful_words_are_left_alone() {
-        for word in [
-            "אל",
-            "אלה",
-            "אלי",
-            "אדני",
-            "שדי",
-            "יה",
-            "אליהו",
-            "כשדים",
-            "הללויה",
+    fn havayah_prints_its_replacement_pointed_or_not_with_prefixes() {
+        let h = only(|s| s.havayah = NameRule::on(HAVAYAH));
+        assert_eq!(clean("יהוה", &h), "ה׳");
+        assert_eq!(clean("יְהוָה", &h), "ה׳");
+        assert_eq!(clean("וַיהוָה", &h), "וַה׳");
+        assert_eq!(clean("בַּיהוָה", &h), "בַּה׳");
+        assert_eq!(clean("אֶת־יְהוָה׃", &h), "אֶת־ה׳׃", "separators stay");
+        for (src, want) in [
+            ("ויהוה", "וה׳"),
+            ("ליהוה", "לה׳"),
+            ("ביהוה", "בה׳"),
+            ("מיהוה", "מה׳"),
+            ("שיהוה", "שה׳"),
+            ("כיהוה", "כה׳"),
+            ("היהוה", "הה׳"),
         ] {
-            assert_eq!(clean(word, &names(Shemos::He)), word, "{word} was changed");
-            assert_eq!(clean(word, &names(Shemos::Yod)), word, "{word} was changed");
+            assert_eq!(clean(src, &h), want, "{src}");
         }
     }
 
     #[test]
-    fn a_name_is_not_matched_in_the_middle_of_a_plain_word() {
-        // `אֱלֹהִים` is the name; `אלהים` inside a longer word is not one we know.
-        assert_eq!(clean("באלוהימה", &names(Shemos::He)), "באלוהימה");
-        assert_eq!(clean("כאלה", &names(Shemos::He)), "כאלה");
+    fn havayah_replacement_is_changeable() {
+        let h = only(|s| s.havayah = NameRule::on("י״י"));
+        assert_eq!(clean("יְהוָה", &h), "י״י");
+        assert_eq!(clean("וַיהוָה", &h), "וַי״י");
     }
 
     #[test]
-    fn shemos_off_changes_nothing_and_the_change_is_idempotent() {
-        assert_eq!(clean(POINTED, &names(Shemos::Off)), POINTED);
-        let once = clean("יְהוָה אֱלֹהִים", &names(Shemos::He));
+    fn adnus_prints_its_replacement_and_leaves_my_lord_alone() {
+        let a = only(|s| s.adnus = NameRule::on(ADNUS));
+        assert_eq!(clean("אדני", &a), "אד׳");
+        assert_eq!(clean(ADNUS_DIVINE, &a), "אד׳");
+        assert_eq!(clean("ואדני", &a), "ואד׳");
+        assert_eq!(
+            clean(ADNUS_SECULAR, &a),
+            ADNUS_SECULAR,
+            "my lord is not the name"
+        );
+        for word in ["אדון", "אדנות", "אדונים", "אד"] {
+            assert_eq!(clean(word, &a), word, "{word} was changed");
+        }
+        let custom = only(|s| s.adnus = NameRule::on("אדנ׳"));
+        assert_eq!(clean("אדני", &custom), "אדנ׳");
+    }
+
+    #[test]
+    fn the_elokim_family_is_printed_with_a_kuf_keeping_every_mark() {
+        let e = only(|s| s.elokim = NameRule::on(ELOKIM));
+        assert_eq!(clean("אלהים", &e), "אלקים");
+        assert_eq!(clean("אֱלֹהִים", &e), "אֱלֹקִים");
+        assert_eq!(clean("אֱלֹהֵי", &e), "אֱלֹקֵי");
+        assert_eq!(clean("אֱלֹהֵינוּ", &e), "אֱלֹקֵינוּ");
+        assert_eq!(clean("אֱלוֹהַּ", &e), "אֱלוֹקַּ");
+        // Prefixes are kept; the name inside the word is what changes.
+        assert_eq!(clean("הָאֱלֹהִים", &e), "הָאֱלֹקִים");
+        assert_eq!(clean("לֵאלֹהִים", &e), "לֵאלֹקִים");
+        assert_eq!(clean("וֵאלֹהֵיכֶם", &e), "וֵאלֹקֵיכֶם");
+        // Every form on the list is a form the rule claims, and a form not on
+        // it is not.
+        for (form, _) in ELOKIM_FORMS {
+            let out = clean(form, &e);
+            assert_ne!(out, *form, "{form} was not changed");
+            assert!(out.contains('ק'), "{form} -> {out}");
+        }
+    }
+
+    #[test]
+    fn elokim_replacement_is_changeable_and_names_only_the_he() {
+        let e = only(|s| s.elokim = NameRule::on("כ"));
+        assert_eq!(clean("אלהים", &e), "אלכים");
+        assert_eq!(clean("אֱלֹהִים", &e), "אֱלֹכִים");
+        // A direct builder that leaves the replacement empty gets the default.
+        let mut empty = all_on();
+        empty.elokim.replacement.clear();
+        assert_eq!(clean("אלהים", &with(empty)), "אלקים");
+    }
+
+    #[test]
+    fn shakai_prints_its_replacement_and_leaves_demons_alone() {
+        let s = only(|s| s.shakai = NameRule::on(SHAKAI));
+        assert_eq!(clean("שדי", &s), "ש׳");
+        assert_eq!(clean(SHAKAI_DIVINE, &s), "ש׳");
+        assert_eq!(clean("אל שדי", &s), "אל ש׳");
+        for (src, want) in [
+            ("ושדי", "וש׳"),
+            ("לשדי", "לש׳"),
+            ("בשדי", "בש׳"),
+            ("משדי", "מש׳"),
+            ("ששדי", "שש׳"),
+            ("כשדי", "כש׳"),
+            ("השדי", "הש׳"),
+        ] {
+            assert_eq!(clean(src, &s), want, "{src}");
+        }
+        assert_eq!(
+            clean(SHAKAI_SECULAR, &s),
+            SHAKAI_SECULAR,
+            "my demon is not the name"
+        );
+        for word in ["שדים", "כשדים", "שד", "שיד"] {
+            assert_eq!(clean(word, &s), word, "{word} was changed");
+        }
+        let custom = only(|s| s.shakai = NameRule::on("שד׳"));
+        assert_eq!(clean("שדי", &custom), "שד׳");
+    }
+
+    #[test]
+    fn tzevakos_replaces_only_after_a_divine_name() {
+        let t = only(|s| s.tzevakos = NameRule::on(TZEVAKOS));
+        assert_eq!(clean("יהוה צבאות", &t), "יהוה צב׳");
+        assert_eq!(clean("יְהוָה צְבָאוֹת", &t), "יְהוָה צב׳");
+        assert_eq!(clean("אלהים צבאות", &t), "אלהים צב׳");
+        assert_eq!(clean("אדני צבאות", &t), "אדני צב׳");
+        assert_eq!(clean("שדי צבאות", &t), "שדי צב׳");
+        assert_eq!(clean("יהוה ובצבאות", &t), "יהוה ובצב׳");
+        // Alone it is "armies", and no built-in rule touches it.
+        for phrase in [
+            "צבאות",
+            "צבאות פרעה",
+            "צבאות האויב",
+            "ויצאו הצבאות",
+            "צבאות ישראל",
+        ] {
+            assert_eq!(clean(phrase, &t), phrase, "{phrase} was changed");
+        }
+        let custom = only(|s| s.tzevakos = NameRule::on("צבק"));
+        assert_eq!(clean("יהוה צבאות", &custom), "יהוה צבק");
+    }
+
+    #[test]
+    fn every_built_in_rule_keeps_an_attached_prefix() {
+        let e = only(|s| s.elokim = NameRule::on(ELOKIM));
+        for (src, want) in [
+            ("ואלהים", "ואלקים"),
+            ("לאלהים", "לאלקים"),
+            ("באלהים", "באלקים"),
+            ("מאלהים", "מאלקים"),
+            ("שאלהים", "שאלקים"),
+            ("כאלהים", "כאלקים"),
+            ("האלהים", "האלקים"),
+        ] {
+            assert_eq!(clean(src, &e), want, "{src}");
+        }
+        let a = only(|s| s.adnus = NameRule::on(ADNUS));
+        for (src, want) in [
+            ("ואדני", "ואד׳"),
+            ("לאדני", "לאד׳"),
+            ("באדני", "באד׳"),
+            ("מאדני", "מאד׳"),
+            ("שאדני", "שאד׳"),
+            ("כאדני", "כאד׳"),
+            ("האדני", "האד׳"),
+        ] {
+            assert_eq!(clean(src, &a), want, "{src}");
+        }
+    }
+
+    #[test]
+    fn all_rules_together_handle_a_whole_phrase() {
+        let cfg = with(all_on());
+        assert_eq!(clean("יְהוָה אֱלֹהִים צְבָאוֹת", &cfg), "ה׳ אֱלֹקִים צב׳");
+        assert_eq!(clean("יְהוָה אֱלֹהִים אֲדֹנָי שַׁדַּי", &cfg), "ה׳ אֱלֹקִים אד׳ ש׳");
+    }
+
+    #[test]
+    fn ambiguous_words_are_never_changed_by_a_built_in_rule() {
+        let all = with(all_on());
+        for word in [
+            "אל",
+            "אלה",
+            "אלי",
+            "אהיה",
+            "יה",
+            "אדון",
+            "אדנות",
+            "אליהו",
+            "הללויה",
+            "כשדים",
+            "שדים",
+            "צבאות",
+            "צבאות פרעה",
+            "כאלה",
+            "באלוהימה",
+        ] {
+            assert_eq!(clean(word, &all), word, "{word} was changed");
+        }
+        // `אֱלֹהִים` inside a longer word is not one of the forms.
+        assert_eq!(clean("באלוהימה", &all), "באלוהימה");
+    }
+
+    #[test]
+    fn elokim_other_gods_is_a_judgement_call_reported_not_guessed() {
+        // `אלהים אחרים` ("other gods") has the same letters as the name. The
+        // built-in rule is about the form, so it changes it; whether it should
+        // is for the owner, and is reported rather than guessed either way.
+        let e = only(|s| s.elokim = NameRule::on(ELOKIM));
+        assert_eq!(clean("אלהים אחרים", &e), "אלקים אחרים");
+        assert_eq!(clean("אֱלֹהִים אֲחֵרִים", &e), "אֱלֹקִים אֲחֵרִים");
+    }
+
+    #[test]
+    fn the_change_is_idempotent_for_the_built_in_rules() {
+        let cfg = with(all_on());
+        let once = clean("יְהוָה אֱלֹהִים", &cfg);
         assert_eq!(once, "ה׳ אֱלֹקִים");
-        assert_eq!(clean(&once, &names(Shemos::He)), once);
+        assert_eq!(clean(&once, &cfg), once);
     }
 
     #[test]
@@ -341,7 +772,7 @@ mod tests {
             &DocConfig {
                 strip_nikud: true,
                 strip_taamim: true,
-                shemos: Shemos::He,
+                shemos: all_on(),
                 ..Default::default()
             },
         );
@@ -349,11 +780,122 @@ mod tests {
     }
 
     #[test]
-    fn the_style_is_read_in_any_case_and_an_unknown_one_is_refused() {
-        assert_eq!(Shemos::read(""), Some(Shemos::Off));
-        assert_eq!(Shemos::read("he"), Some(Shemos::He));
-        assert_eq!(Shemos::read(" YOD "), Some(Shemos::Yod));
-        assert_eq!(Shemos::read("yud"), None);
+    fn the_writers_replace_table_runs_after_the_rules_and_never_rescans() {
+        let literal = with(Shemos {
+            replace: vec![Replacement {
+                from: "משה".into(),
+                to: "משֶׁה".into(),
+            }],
+            ..Default::default()
+        });
+        assert_eq!(clean("משה", &literal), "משֶׁה");
+        // The table is after the rules: a pair naming the source name does not
+        // pre-empt a rule, and a pair naming the printed form does.
+        let after = with(Shemos {
+            havayah: NameRule::on(HAVAYAH),
+            replace: vec![
+                Replacement {
+                    from: "יהוה".into(),
+                    to: "X".into(),
+                },
+                Replacement {
+                    from: "ה׳".into(),
+                    to: "Y".into(),
+                },
+            ],
+            ..Default::default()
+        });
+        assert_eq!(clean("יהוה", &after), "Y");
+        // First matching pair wins, in one left-to-right pass.
+        let first = with(Shemos {
+            replace: vec![
+                Replacement {
+                    from: "אב".into(),
+                    to: "X".into(),
+                },
+                Replacement {
+                    from: "אברהם".into(),
+                    to: "Y".into(),
+                },
+            ],
+            ..Default::default()
+        });
+        assert_eq!(clean("אברהם", &first), "Xרהם");
+        let longer = with(Shemos {
+            replace: vec![
+                Replacement {
+                    from: "אברהם".into(),
+                    to: "Y".into(),
+                },
+                Replacement {
+                    from: "אב".into(),
+                    to: "X".into(),
+                },
+            ],
+            ..Default::default()
+        });
+        assert_eq!(clean("אברהם", &longer), "Y");
+        // What a pair writes is not scanned again.
+        let no_cascade = with(Shemos {
+            replace: vec![
+                Replacement {
+                    from: "א".into(),
+                    to: "ב".into(),
+                },
+                Replacement {
+                    from: "ב".into(),
+                    to: "ג".into(),
+                },
+            ],
+            ..Default::default()
+        });
+        assert_eq!(clean("א", &no_cascade), "ב");
+        assert_eq!(clean("אב", &no_cascade), "בג");
+    }
+
+    #[test]
+    fn the_replace_table_can_delete_and_an_empty_from_is_ignored() {
+        let delete = with(Shemos {
+            replace: vec![Replacement {
+                from: "טקסט".into(),
+                to: String::new(),
+            }],
+            ..Default::default()
+        });
+        assert_eq!(clean("טקסט", &delete), "");
+        let empty_from = with(Shemos {
+            replace: vec![Replacement {
+                from: String::new(),
+                to: "X".into(),
+            }],
+            ..Default::default()
+        });
+        assert_eq!(clean("אב", &empty_from), "אב");
+    }
+
+    #[test]
+    fn the_replace_table_works_without_any_other_choice() {
+        let cfg = with(Shemos {
+            replace: vec![Replacement {
+                from: "בְּרֵאשִׁית".into(),
+                to: "בראשית".into(),
+            }],
+            ..Default::default()
+        });
+        assert_eq!(clean(POINTED, &cfg), "בראשית בָּרָ֣א אֱלֹהִ֑ים");
+    }
+
+    #[test]
+    fn the_shorthand_is_read_in_any_case_and_an_unknown_one_is_refused() {
+        assert_eq!(Shemos::read_shorthand(""), Some(Shemos::default()));
+        let he = Shemos::read_shorthand("he").expect("he");
+        assert_eq!(he.havayah, NameRule::on(HAVAYAH));
+        assert_eq!(he.elokim, NameRule::on(ELOKIM));
+        assert!(!he.adnus.on && !he.shakai.on && !he.tzevakos.on);
+        let yod = Shemos::read_shorthand(" YOD ").expect("yod");
+        assert_eq!(yod.havayah, NameRule::on("י״י"));
+        assert_eq!(yod.elokim, NameRule::on(ELOKIM));
+        assert_eq!(Shemos::read_shorthand("yud"), None);
     }
 
     #[test]
@@ -361,7 +903,7 @@ mod tests {
         // `clean` takes `&str` and returns a new string; the caller's source is
         // the editor's and the preview's, and is not this function's to change.
         let source = POINTED.to_string();
-        let _ = clean(&source, &cfg(true, true));
+        let _ = clean(&source, &with(all_on()));
         assert_eq!(source, POINTED);
     }
 }

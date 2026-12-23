@@ -1050,6 +1050,26 @@ fn convert_table(tbl: &Node, notes: &Notes, styles: &Styles) -> String {
     format!("#טבלה(עמודות: {columns},\n{}\n)", lines.join("\n"))
 }
 
+/// Every fixed reason the Word reader records against its `dropped` list.
+///
+/// The client maps each reason to a translated label (`fileui.ts`'s
+/// `DROPPED_KEYS`); one it has never seen reaches the writer in English. The
+/// list is stated once here and used at each `note_dropped` call, and it
+/// crosses to the app in `facts.gen.json` (`facts.rs::docx_dropped`) so the
+/// labels can be held to it as a value rather than by reading Rust source.
+pub const DROPPED_ENDNOTES: &str = "endnotes became footnotes";
+pub const DROPPED_SDT: &str = "sdt";
+pub const DROPPED_NESTED_LIST_LEVELS: &str = "nested list levels";
+pub const DROPPED_IMAGES: &str = "images";
+pub const DROPPED_FIELDS: &str = "fields";
+pub const DROPPED_REASONS: &[&str] = &[
+    DROPPED_ENDNOTES,
+    DROPPED_SDT,
+    DROPPED_NESTED_LIST_LEVELS,
+    DROPPED_IMAGES,
+    DROPPED_FIELDS,
+];
+
 /// Record a gap once, in the order it was met — the order the import report
 /// names them in.
 fn note_dropped(dropped: &mut Vec<String>, what: &str) {
@@ -1142,7 +1162,7 @@ pub(crate) fn convert_document(
     }
     // Ksav has one kind of note; an endnote becomes one where it stands.
     if notes.keys().any(|k| k.starts_with("endnote:")) {
-        note_dropped(&mut dropped, "endnotes became footnotes");
+        note_dropped(&mut dropped, DROPPED_ENDNOTES);
     }
     let ordered = ordered_num_ids(numbering_xml)?;
     let document = kids(&doc, "w:document").into_iter().next().unwrap_or(&doc);
@@ -1164,7 +1184,7 @@ pub(crate) fn convert_document(
         }
         if block.tag != "w:p" {
             if block.tag == "w:sdt" {
-                note_dropped(&mut dropped, "sdt");
+                note_dropped(&mut dropped, DROPPED_SDT);
             }
             continue;
         }
@@ -1183,7 +1203,7 @@ pub(crate) fn convert_document(
             // new list (#419). Ksav's lists are one level, so the depth flattens
             // and the report says so, in the words the Org reader uses.
             if level > 0 {
-                note_dropped(&mut dropped, "nested list levels");
+                note_dropped(&mut dropped, DROPPED_NESTED_LIST_LEVELS);
             }
             if level == 0
                 && list.num_id.is_some()
@@ -1240,11 +1260,11 @@ pub(crate) fn convert_document(
     flush_list(&mut list, &mut out);
 
     if !find_all(body_el, "w:drawing").is_empty() || !find_all(body_el, "w:pict").is_empty() {
-        note_dropped(&mut dropped, "images");
+        note_dropped(&mut dropped, DROPPED_IMAGES);
     }
     if !find_all(body_el, "w:fldSimple").is_empty() || !find_all(body_el, "w:instrText").is_empty()
     {
-        note_dropped(&mut dropped, "fields");
+        note_dropped(&mut dropped, DROPPED_FIELDS);
     }
 
     let joined = out.join("\n\n");

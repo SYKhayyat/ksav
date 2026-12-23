@@ -5832,5 +5832,12 @@
     "table header rules",
     "nested list levels",
     "definition lists"
+  ],
+  "docx_dropped": [
+    "endnotes became footnotes",
+    "sdt",
+    "nested list levels",
+    "images",
+    "fields"
   ]
 }

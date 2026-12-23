@@ -565,9 +565,24 @@ pub fn scan_pass(text: &str, recover: bool) -> Facts {
                 i += 1;
                 at += 1;
                 if i < n {
-                    let lead = bytes[i];
-                    i += scalar_len(lead);
-                    at += scalar_utf16(lead);
+                    if bytes[i] == b'u' && bytes.get(i + 1) == Some(&b'{') {
+                        // Typst's `\u{...}` escape is one token: the braces are
+                        // not delimiters and the code point inside them is
+                        // never markup.
+                        let mut end = i + 2;
+                        while end < n && bytes[end].is_ascii_alphanumeric() {
+                            end += 1;
+                        }
+                        if end < n && bytes[end] == b'}' {
+                            end += 1;
+                        }
+                        at += utf16_width(&bytes[i..end]);
+                        i = end;
+                    } else {
+                        let lead = bytes[i];
+                        i += scalar_len(lead);
+                        at += scalar_utf16(lead);
+                    }
                 }
                 continue;
             }
@@ -1080,5 +1095,34 @@ mod tests {
         let facts = scan_pass("ראה http://example.com [x]", false);
         assert!(facts.comments.is_empty());
         assert_eq!(facts.frames.len(), 1);
+    }
+
+    /// `\u{5B}` is the escape for a literal `[`; its braces are not delimiters
+    /// and the bracket inside it opens nothing.
+    #[test]
+    fn a_unicode_escape_is_one_token_and_opens_no_braces() {
+        let text = "#הדגשה[א\\u{5B}ב]";
+        let facts = scan_pass(text, false);
+        let delims: Vec<(usize, u8, bool)> = facts
+            .delims
+            .iter()
+            .map(|d| (d.pos, d.ch, d.opener))
+            .collect();
+        assert_eq!(
+            facts.delims.len(),
+            2,
+            "only the content brackets: {delims:?}"
+        );
+        assert_eq!(facts.delims[0].ch, b'[');
+        assert_eq!(facts.delims[1].ch, b']');
+        assert_eq!(facts.frames.len(), 1);
+        assert_eq!(facts.frames[0].close, facts.text_length - 1);
+    }
+
+    #[test]
+    fn an_unclosed_unicode_escape_does_not_panic_or_eat_the_rest() {
+        let facts = scan_pass("#f[\\u{5B]", false);
+        assert_eq!(facts.frames.len(), 1);
+        assert_eq!(facts.delims.last().map(|d| d.ch), Some(b']'));
     }
 }

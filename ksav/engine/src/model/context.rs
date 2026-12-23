@@ -342,6 +342,16 @@ fn paper(name: &str) -> Tex {
     }
 }
 
+/// The quotation a note is on (`ציטוט:`), when it gave one.
+fn note_quote(note: &Note) -> Option<&str> {
+    note.options
+        .iter()
+        .find_map(|o| match (&*o.name, &o.value) {
+            ("ציטוט", Value::Str(s)) => Some(s.as_str()),
+            _ => None,
+        })
+}
+
 /// A series' own settings: its `טורים` as columns, and run in as a
 /// paragraph when its `גלישה` lists `רצף`.
 fn series_settings(options: &[Opt]) -> Tex {
@@ -445,7 +455,12 @@ impl Writer<'_> {
             self.flow(head);
             self.lit("}");
         }
-        for bin in bins {
+        for (letter, bin) in bins {
+            if let Some(head) = channels.channel_title(letter) {
+                self.lit("\\ksavchanneltitle{");
+                self.flow(head);
+                self.lit("}");
+            }
             self.put(&tex!["\\ksavendnotes{", &bin, "}"]);
         }
     }
@@ -608,8 +623,27 @@ impl Writer<'_> {
 
     /// A heading, its number and its line under the text within its title. A
     /// look its head does not have is given beside it.
+    ///
+    /// Inside a parallel pair's tabulate cell ConTeXt's heading setup fails
+    /// (`Missing \endcsname inserted` from `\getgparameters` inside the cell),
+    /// so the heading's text is kept as plain bold text and the log says what
+    /// was left out, rather than losing the whole run.
     fn heading(&mut self, h: &Heading) {
         let look = self.headings.next(h.level, &h.options);
+        if self.parallel_depth > 0 {
+            self.put(&tex![
+                "\\ksavwarn{",
+                text("a heading inside a parallel pair is set as plain bold text"),
+                "}\n{\\bf "
+            ]);
+            if let Some(number) = &look.number {
+                self.letters(number);
+                self.lit(" ");
+            }
+            self.inlines(&h.body);
+            self.lit("}");
+            return;
+        }
         let (head, own) = self.headings.head(h.level, &look, text);
         if let Some(keys) = &own {
             self.put(&tex!["\\ksavheadingwith{", keys, "}{"]);
@@ -821,13 +855,7 @@ impl Writer<'_> {
     /// A critical channel's note: its quotation, when the channel heads its
     /// entries with one, leads the text.
     fn lemma(head: Option<Head>, note: &Note, body: Out) -> Tex {
-        let quote = note
-            .options
-            .iter()
-            .find_map(|o| match (&*o.name, &o.value) {
-                ("ציטוט", Value::Str(s)) => Some(s),
-                _ => None,
-            });
+        let quote = note_quote(note);
         match (head, quote) {
             (Some(h), Some(q)) if h.quote => tex!["\\ksavlemma{", text(q), "}", body],
             _ => tex![body],
@@ -851,13 +879,22 @@ impl Writer<'_> {
             let body = std::mem::replace(&mut self.out, outer);
             self.depth = depth;
             self.hoisted = hoisted;
+            let quote = if self.channels.quotes_head(n) {
+                note_quote(n)
+            } else {
+                None
+            };
+            let entry = match quote {
+                Some(quote) => tex!["{\\bf ", text(quote), "}\\ ", body.trimmed()],
+                None => body.trimmed(),
+            };
             self.put(&tex![
                 "\\ksavendnote{",
                 series,
                 "}{",
                 &bin,
                 "}{",
-                body.trimmed(),
+                &entry,
                 "}"
             ]);
         } else if self.depth == 0 {

@@ -92,8 +92,10 @@ pub fn emit_mapped(doc: &Document) -> (String, Vec<usize>) {
     let channels = Channels::of(flow);
     let mut out = preamble(&doc.setup, &channels);
     // A parallel pair numbers each side itself (reledpar's beginnumbering), so
-    // the whole body is not wrapped in a second numbered text.
-    let numbered = (doc.setup.line_numbers > 0 || channels.any_critical()) && !has_parallel(flow);
+    // the numbered text around it stops at each pair and starts again after
+    // (`body_text_mapped`). The body outside the pairs is still numbered, so a
+    // critical note or line number outside a pair keeps its lines.
+    let numbered = doc.setup.line_numbers > 0 || channels.any_critical();
     let (body, marks) = body_text_mapped(flow, &channels, numbered, &doc.setup);
     out.lit("\\begin{document}\n");
     let prefix = out.len();
@@ -151,22 +153,38 @@ fn body_text_mapped(
         marks: Vec::new(),
     };
     if numbered {
-        w.lit("\\beginnumbering\n");
-    }
-    w.flow(body);
-    if numbered {
-        w.lit("\n\\endnumbering\n");
+        // Each side of a reledpar pair carries its own `\beginnumbering`
+        // (`parallel_side`). A `\beginnumbering` around the pair itself, or a
+        // `\pstart` around the parallel block, would nest reledmac's numbered
+        // text inside reledpar's; so the numbered text stops before the pair and
+        // starts again after it, and every other block is numbered as usual.
+        let mut open = false;
+        for block in &body.blocks {
+            w.anchor(block.span.from);
+            w.gap(block.gap);
+            if let BlockKind::Parallel(p) = &block.kind {
+                if open {
+                    w.lit("\\endnumbering\n");
+                    open = false;
+                }
+                w.parallel(p);
+            } else {
+                if !open {
+                    w.lit("\\beginnumbering\n");
+                    open = true;
+                }
+                w.numbered_block(block);
+            }
+        }
+        w.gap(body.tail);
+        if open {
+            w.lit("\n\\endnumbering\n");
+        }
+    } else {
+        w.flow(body);
     }
     w.kept_at_end();
     (w.out, w.marks)
-}
-
-/// Whether any top-level block is a parallel pair: reledpar numbers each side
-/// itself, so the body around it is not also reledmac's numbered text.
-fn has_parallel(flow: &Flow) -> bool {
-    flow.blocks
-        .iter()
-        .any(|b| matches!(b.kind, BlockKind::Parallel(_)))
 }
 
 /// The command for each heading level; a deeper heading is written as the
@@ -322,6 +340,16 @@ fn arrangement(options: &[Opt]) -> &'static str {
     }
 }
 
+/// The quotation a note is on (`ציטוט:`), when it gave one.
+fn note_quote(note: &Note) -> Option<&str> {
+    note.options
+        .iter()
+        .find_map(|o| match (&*o.name, &o.value) {
+            ("ציטוט", Value::Str(s)) => Some(s.as_str()),
+            _ => None,
+        })
+}
+
 /// The key `ksav.sty`'s `\ksavchannel` takes for a placement.
 fn placement_key(p: Placement) -> &'static str {
     match p {
@@ -452,7 +480,12 @@ impl Writer<'_> {
             self.flow(head);
             self.lit("}");
         }
-        for bin in bins {
+        for (letter, bin) in bins {
+            if let Some(head) = channels.channel_title(letter) {
+                self.lit("\\ksavchanneltitle{");
+                self.flow(head);
+                self.lit("}");
+            }
             self.put(&tex!["\\ksavendnotes{", &bin, "}"]);
         }
     }
@@ -708,7 +741,12 @@ impl Writer<'_> {
                 self.put(&tex!["\\ksavanchor{", Tex::label(name), "}"]);
             }
             let flow = parallel::chunk_flow(chunk);
+            // The side's own `\pstart … \pend` is the whole of this chunk's
+            // numbered text. `in_text` keeps a block inside it from opening a
+            // second nested `\pstart` now that the outer body is numbered too.
+            let in_text = std::mem::replace(&mut self.in_text, true);
             self.flow(&flow);
+            self.in_text = in_text;
             self.lit("\\pend\n");
         }
         self.lit("\\endnumbering\n");
@@ -819,13 +857,7 @@ impl Writer<'_> {
     /// A note in a critical series: no mark, its text in reledmac's critical
     /// footnote, headed as the channel asks.
     fn lemma(&self, series: char, head: Head, note: &Note, body: Out) -> Tex {
-        let quote = note
-            .options
-            .iter()
-            .find_map(|o| match (&*o.name, &o.value) {
-                ("ציטוט", Value::Str(s)) => Some(text(s)),
-                _ => None,
-            });
+        let quote = note_quote(note).map(text);
         let mut options = Tex::new();
         if !head.line {
             options.lit("nonum");
@@ -968,6 +1000,11 @@ impl Writer<'_> {
             let body = std::mem::replace(&mut self.out, outer);
             self.depth = depth;
             self.hoisted = hoisted;
+            if self.channels.quotes_head(n) {
+                if let Some(quote) = note_quote(n) {
+                    self.put(&tex!["\\textbf{", text(quote), "}\\ "]);
+                }
+            }
             self.out.append(body.trimmed());
             self.lit("}");
         } else if self.depth == 0

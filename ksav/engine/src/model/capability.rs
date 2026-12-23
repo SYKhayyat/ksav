@@ -203,7 +203,8 @@ pub fn support(engine: Engine, feature: Feature) -> Support {
             "the two texts are set side by side in a two-column table, one row per chunk: \
              a pair breaks across pages, a note in a chunk is set at the foot of the page \
              where that chunk ends (a note in a chunk that crosses a page waits for that \
-             chunk's last page), and there is no chunk synchronisation across pages",
+             chunk's last page), a heading inside a chunk is set as plain bold text, and \
+             there is no chunk synchronisation across pages",
         ),
 
         (Typst, _) => Native,
@@ -370,6 +371,7 @@ pub fn support(engine: Engine, feature: Feature) -> Support {
              and it applies to every page rather than only to a full one",
         ),
         (Latex, F::EntryHead { part: "מספר", .. }) => Native,
+        (Latex, F::EntryHead { part: "ציטוט", kept: true }) => Native,
         (Latex, F::EntryHead { part: "ציטוט" | "שורה", kept: false }) => Native,
         (Latex, F::EntryHead { part: "תווית", .. }) => {
             Approximate("a channel's label is not printed in LaTeX yet")
@@ -388,7 +390,9 @@ pub fn support(engine: Engine, feature: Feature) -> Support {
             "only the run-in move reaches ConTeXt, as the series' paragraph setting, \
              and it applies to every page rather than only to a full one",
         ),
+        (Context, F::ChannelOption("כותרת")) => Native,
         (Context, F::EntryHead { part: "מספר", .. }) => Native,
+        (Context, F::EntryHead { part: "ציטוט", kept: true }) => Native,
         (Context, F::EntryHead { kept: true, .. }) => {
             Approximate("collected notes in ConTeXt are headed by their number only")
         }

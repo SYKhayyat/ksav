@@ -981,6 +981,49 @@ fn numbered_lines_are_reledmacs_numbered_text() {
     );
 }
 
+/// A parallel pair carries its own `\beginnumbering` on each side. The text
+/// outside the pair is still reledmac's numbered text, so a line number or a
+/// critical note outside a pair is not left in a numbered-less body.
+#[test]
+fn the_text_around_a_parallel_pair_is_still_numbered() {
+    let source = "#ערוץ(\"נוסחאות\", ראש: (\"שורה\", \"ציטוט\"))\n\n\
+        פתיחה#הערה(ערוץ: \"נוסחאות\", ציטוט: \"פתיחה\")[נוסח] וסוף.\n\n\
+        #מקביל(פריסה: \"עמודים\", עיגון: \"בלוקים\")[מקור א][תרגום א]\n\n\
+        אחרית#הערה(ערוץ: \"נוסחאות\", ציטוט: \"אחרית\")[נוסח שני].\n";
+    let tex = written(source);
+    let body = body_of(&tex);
+    let first_begin = body.find("\\beginnumbering").expect(body);
+    let opening = body.find("פתיחה").expect(body);
+    let first_note = body.find("\\Bfootnote{נוסח}").expect(body);
+    let end_before_pair = body.find("\\endnumbering\n\\begin{pages}").expect(body);
+    let pair_end = body.find("\\end{pages}\n\\Pages").expect(body);
+    let second_begin = body[pair_end..]
+        .find("\\beginnumbering")
+        .map(|i| i + pair_end)
+        .expect(body);
+    let last_note = body.find("\\Bfootnote{נוסח שני}").expect(body);
+    let last_end = body.rfind("\\endnumbering").expect(body);
+    assert!(
+        first_begin < opening
+            && opening < first_note
+            && first_note < end_before_pair
+            && end_before_pair < pair_end
+            && pair_end < second_begin
+            && second_begin < last_note
+            && last_note < last_end,
+        "{body}"
+    );
+    assert!(
+        !body.contains("\\begin{pages}\n\\pstart"),
+        "the pair is not wrapped in a \\pstart: {body}"
+    );
+    builds(
+        "the_text_around_a_parallel_pair_is_still_numbered",
+        source,
+        &DocConfig::default(),
+    );
+}
+
 #[test]
 fn a_channel_headed_by_line_and_quotation_is_a_critical_series() {
     let source = "#ערוץ(\"נוסחאות\", ראש: (\"שורה\", \"ציטוט\"))\n\n\
@@ -1728,6 +1771,96 @@ fn a_kept_note_in_a_table_or_a_parallel_is_printed() {
             "{name}: the bin is printed at the region:\n{out}"
         );
     }
+}
+
+/// A collected channel's own `כותרת` heads its entries in both TeX writers,
+/// where a reader looks for it, and is not dropped.
+#[test]
+fn a_collected_channels_title_is_printed_above_its_entries() {
+    let source = "#אזור(\"מקורות\", מיקום: \"סוף\")\n\
+        #ערוץ(\"ביאור\", אזור: \"מקורות\", כותרת: [ביאורי הגר״א])\n\n\
+        מלים#הערה(ערוץ: \"ביאור\")[טעם].\n";
+    let tex = written(source);
+    let body = body_of(&tex);
+    let title = body.find("\\ksavchanneltitle{ביאורי הגר״א}").expect(body);
+    let entries = body.find("\\ksavendnotes{B0}").expect(body);
+    assert!(title < entries, "{body}");
+    assert!(body.contains("\\ksavendnote{B}{B0}{טעם}"), "{body}");
+
+    let ctx = context::emit(&Document::read(
+        source,
+        &DocConfig::default(),
+        &Assets::default(),
+    ));
+    let title = ctx.find("\\ksavchanneltitle{ביאורי הגר״א}").expect(&ctx);
+    let entries = ctx.find("\\ksavendnotes{B0}").expect(&ctx);
+    assert!(title < entries, "{ctx}");
+    assert!(ctx.contains("\\ksavendnote{B}{B0}{טעם}"), "{ctx}");
+}
+
+/// A quotation named by `ציטוט:` and asked for by the channel's `ראש`
+/// heads a collected entry in both TeX writers, not only a critical note at
+/// the page foot.
+#[test]
+fn a_collected_channels_quotation_heads_its_entry() {
+    let source = "#ערוץ(\"ב\", מיקום: \"סוף\", ראש: (\"מספר\", \"ציטוט\"))\n\n\
+        אב#הערה(ערוץ: \"ב\", ציטוט: \"אב\")[טעם].\n";
+    let tex = written(source);
+    assert!(
+        tex.contains("\\ksavendnote{B}{B0}{\\textbf{אב}\\ טעם}"),
+        "{tex}"
+    );
+    let ctx = context::emit(&Document::read(
+        source,
+        &DocConfig::default(),
+        &Assets::default(),
+    ));
+    assert!(
+        ctx.contains("\\ksavendnote{B}{B0}{{\\bf אב}\\ טעם}"),
+        "{ctx}"
+    );
+}
+
+/// A note filed into a region nothing prints — a name the document never
+/// declared, or a declared region with no collecting placement and no
+/// `#הצג_אזור` — is set at the page foot, as Typst sets it, rather than kept in
+/// a bin no `\ksavendnotes` ever empties (its text would be dropped silently).
+#[test]
+fn a_note_in_a_region_nothing_prints_is_still_set_at_the_foot() {
+    for (what, source) in [
+        (
+            "undeclared region",
+            "מלים#הערה(אזור: \"טיפים\")[גוף ההערה] ועוד.\n",
+        ),
+        (
+            "declared region with no collecting placement",
+            "#אזור(\"טיפים\")\n\nמלים#הערה(אזור: \"טיפים\")[גוף ההערה] ועוד.\n",
+        ),
+        (
+            "declared region placed at the foot",
+            "#אזור(\"טיפים\", מיקום: \"רגל\")\n\nמלים#הערה(אזור: \"טיפים\")[גוף ההערה] ועוד.\n",
+        ),
+    ] {
+        let doc = Document::read(source, &DocConfig::default(), &Assets::default());
+        let tex = latex::emit(&doc);
+        assert!(
+            body_of(&tex).contains("\\footnoteA{גוף ההערה}"),
+            "{what}: LaTeX dropped the note text:\n{tex}"
+        );
+        assert!(!tex.contains("\\ksavendnote"), "{what}: {tex}");
+        let ctx = context::emit(&doc);
+        assert!(
+            ctx.contains("\\ksavnoteA{גוף ההערה}"),
+            "{what}: ConTeXt dropped the note text:\n{ctx}"
+        );
+        assert!(!ctx.contains("\\ksavendnote"), "{what}: {ctx}");
+    }
+
+    // A region shown by hand is printed there even when it was never declared.
+    let shown = "מלים#הערה(אזור: \"טיפים\")[גוף ההערה] ועוד.\n\n#הצג_אזור(\"טיפים\")\n";
+    let doc = Document::read(shown, &DocConfig::default(), &Assets::default());
+    assert!(latex::emit(&doc).contains("\\ksavendnotes{A0}"));
+    assert!(context::emit(&doc).contains("\\ksavendnotes{A0}"));
 }
 
 /// A note on a side note is split: its mark stands in the margin note and its

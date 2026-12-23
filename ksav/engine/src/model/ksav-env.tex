@@ -30,6 +30,10 @@
 \protected\def\stopksavpair{\NC\NR}
 
 % --- Refusals -------------------------------------------------------------
+% \ksavwarn{what}: a feature left out or approximated while the text is kept;
+% it is written to the log, not an error.
+\protected\def\ksavwarn#1{\writestatus{ksav}{#1}}
+
 % \ksavrefused{what}{why}: a feature the model holds and ConTeXt cannot
 % print. It stops the run; \ksavomitrefused makes it leave the feature out.
 \protected\def\ksavrefused#1#2%
@@ -540,6 +544,9 @@ end
 \protected\def\ksavsheet{\page\setuserpagenumber[number=1]}
 \protected\def\ksavregiontitle#1%
   {\par\blank[medium]\noindent{\small\bf #1}\par\nobreak\blank[small]}
+% A collected channel's own title, above the entries it heads.
+\protected\def\ksavchanneltitle#1%
+  {\par\noindent{\bf #1}\par\nobreak}
 
 % A critical note, which ConTeXt sets as a marked note: its quotation first.
 \protected\def\ksavlemma#1{#1\thinspace]\enspace}

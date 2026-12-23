@@ -317,6 +317,10 @@
 \NewDocumentCommand\ksavregiontitle{+m}{
   \par\medskip\noindent{\small\bfseries #1}\par\nobreak\smallskip
 }
+% A collected channel's own title, above the entries it heads.
+\NewDocumentCommand\ksavchanneltitle{+m}{
+  \par\noindent{\bfseries #1}\par\nobreak
+}
 
 % --- Quotation marks, by language ------------------------------------------
 \NewDocumentCommand\ksavlqq{}{\iflanguage{hebrew}{\symbol{"22}}{\textquotedblleft}}

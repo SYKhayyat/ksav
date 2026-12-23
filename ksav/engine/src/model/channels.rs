@@ -177,6 +177,21 @@ impl Channels {
         self.head(channel.as_deref())
     }
 
+    /// Whether a channel's `ראש` asks for the note's quotation to head its
+    /// entries. Unlike [`Channels::note_head`] this is true for a numbered
+    /// channel too: the quotation is an ingredient of the head, not only of a
+    /// markerless series.
+    pub(super) fn quotes_head(&self, note: &Note) -> bool {
+        let channel = Self::note_channel(note);
+        let Some(decl) = self.decl(channel.as_deref()) else {
+            return false;
+        };
+        let Some(opt) = decl.options.iter().find(|o| o.name == "ראש") else {
+            return false;
+        };
+        capability::entry_head(&opt.value).contains(&"ציטוט")
+    }
+
     /// Whether any channel set at the page foot is a critical series, which
     /// needs the text numbered.
     pub(super) fn any_critical(&self) -> bool {
@@ -198,24 +213,45 @@ impl Channels {
             .chain(self.implicit.iter().map(|(_, l)| *l))
     }
 
+    /// Whether a region is one the writers print something for: shown by hand
+    /// (`#הצג_אזור`), or placed where `kept_at_end` dumps it. A region placed at
+    /// the page foot (or any placement that is not a collected bin) has its
+    /// notes set at the foot, as Typst's own foot region does.
+    pub(super) fn kept_printed(&self, region: &str) -> bool {
+        self.shown.iter().any(|s| s == region)
+            || matches!(
+                self.placement(region),
+                Some(Placement::SectionEnd | Placement::DocumentEnd | Placement::File)
+            )
+    }
+
     /// The region a note is kept for, to be printed where the region is
     /// shown, or `None` for a note set at the page foot. A note names its
     /// region, or its channel points into a declared one, or its channel is
     /// placed somewhere notes are collected for and is its own region.
+    ///
+    /// A note that names a region nothing will print is not kept: a bin with no
+    /// `\ksavendnotes` (or ConTeXt's `\ksavendnotes`) is text dropped in
+    /// silence. Typst sets such a note at the page foot and warns
+    /// (`layout::unknown_destinations`); the TeX writers set it at the foot too.
     pub(super) fn region_of(&self, note: &Note) -> Option<String> {
         if let Some(region) = &note.region {
-            return Some(region.clone());
+            if self.kept_printed(region) {
+                return Some(region.clone());
+            }
         }
         let channel = Self::note_channel(note);
         let decl = self.decl(channel.as_deref())?;
         if let Some(region) = &decl.region {
-            if self.regions.iter().any(|r| &r.name == region) {
+            if self.kept_printed(region) {
                 return Some(region.clone());
             }
         }
+        let region = decl.region.clone().unwrap_or_else(|| decl.name.clone());
         decl.placement
             .filter(|p| collects(*p))
-            .map(|_| decl.region.clone().unwrap_or_else(|| decl.name.clone()))
+            .filter(|_| self.kept_printed(&region))
+            .map(|_| region)
     }
 
     /// Where a region prints when no `#הצג_אזור` shows it: its own placement,
@@ -237,15 +273,23 @@ impl Channels {
         tex![series, index]
     }
 
-    /// A region's bins, in channel order.
-    pub(super) fn bins_of(&self, region: &str) -> Vec<Tex> {
+    /// A region's bins, in channel order, with the channel letter each belongs to.
+    pub(super) fn bins_of(&self, region: &str) -> Vec<(char, Tex)> {
         let Some(index) = self.kept.iter().position(|r| r == region) else {
             return Vec::new();
         };
         self.letters()
             .filter(|l| self.bins.contains(&(index, *l)))
-            .map(|l| tex![l, index])
+            .map(|l| (*l, tex![l, index]))
             .collect()
+    }
+
+    /// The title a collected channel asks to print above its entries (`כותרת`).
+    pub(super) fn channel_title(&self, letter: char) -> Option<&Flow> {
+        self.declared
+            .iter()
+            .find(|(_, l)| *l == letter)
+            .and_then(|(d, _)| title(&d.options))
     }
 
     pub(super) fn find_bins(&mut self, flow: &Flow) {

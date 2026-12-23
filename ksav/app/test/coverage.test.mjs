@@ -97,9 +97,11 @@ const NOT_OFFERED = {
   // evidence for this one is the registry of command spellings the view reads —
   // not a module of the view that spells it.
   פריט: { kind: "argument", by: "engine.gen.ts" },
-  תא: { kind: "argument", by: "table.ts" },
-  כותרת_תא: { kind: "argument", by: "table.ts" },
-  מיזוג: { kind: "argument", by: "table.ts" },
+  // The table operations are the engine's `tableedit` now (#444): `table.ts` is
+  // deleted and what spells these is the command register the view reads.
+  תא: { kind: "argument", by: "engine.gen.ts" },
+  כותרת_תא: { kind: "argument", by: "engine.gen.ts" },
+  מיזוג: { kind: "argument", by: "engine.gen.ts" },
 };
 
 export async function run() {

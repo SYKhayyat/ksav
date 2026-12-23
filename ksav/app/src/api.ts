@@ -1314,14 +1314,42 @@ export interface ListEditAnswer {
   lists?: BracketListAnswer[];
 }
 
+/** One cell of a table, as `tableedit at` reports it. */
+export interface TableCellAnswer {
+  from: number;
+  to: number;
+  body: string;
+  header: boolean;
+  /** How many columns it spans. */
+  span: number;
+}
+
+/** The table around a caret, laid out, as `tableedit at` reports it. */
+export interface TableInfoAnswer {
+  from: number;
+  to: number;
+  argsFrom: number;
+  argsTo: number;
+  cols: number;
+  rows: number;
+  /** The declared track widths, or null when the columns are `auto`. */
+  widths: string[] | null;
+  options: string[];
+  names: { table: string; cell: string; header: string; merge: string; cols: string };
+  cells: TableCellAnswer[];
+}
+
 /** `tableedit`: the table around a caret and its grid (#444). */
 export interface TableEditAnswer {
-  table?: Record<string, unknown> | null;
+  table?: TableInfoAnswer | null;
+  /** The cell the caret is in, or null between cells. */
   cellIndex?: number | null;
   row?: number;
   col?: number;
+  /** Where `caret-in`, `step-cell` and `step-grid` say to go. */
   caret?: number | null;
   edit?: { text: string } | null;
+  enabled?: boolean;
 }
 
 /** `structure`: which structure the caret is in and where it stands (#444). */

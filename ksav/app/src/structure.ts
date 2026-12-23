@@ -35,14 +35,27 @@
 // them honest is `test/structure.test.mjs`, which sweeps every action over every
 // caret position of a corpus and fails if `enabled` and `run` ever disagree.
 
-import type { ListEditAnswer, ListInfoAnswer, ListItemInfo, NoteFlowAnswer } from "./api";
-import { listEdit, noteFlow, onEditAnswer, remembered } from "./edits";
+import type {
+  EditAnswer,
+  ListEditAnswer,
+  ListInfoAnswer,
+  ListItemInfo,
+  NoteFlowAnswer,
+  TableEditAnswer,
+  TableInfoAnswer,
+} from "./api";
+import { listEdit, noteFlow, onEditAnswer, remembered, tableEdit } from "./edits";
 import * as heads from "./headings";
-import * as tables from "./table";
 import * as notes from "./notes";
 
 /** One item of a list, and where it stands in its list. */
 type Here = { item: ListItemInfo; index: number } | null;
+
+/** A cell of a table's grid: which row, which column. */
+interface Cell {
+  row: number;
+  col: number;
+}
 
 /** The arguments an engine operation takes beyond the caret. */
 type Args = Record<string, unknown>;
@@ -132,9 +145,9 @@ export interface StructureAction {
  * on demand and at most once each.
  *
  * Lazy rather than eager, because the ribbon in a list must not pay to lay out a
- * table it is not in, and the fields differ wildly in price: `item()` is a scan
- * of one list's items, `geometry()` lays out every cell in the table, `headings()`
- * walks every node in the document. Lazy also means this stays cheap to
+ * table it is not in, and the fields differ in what they cost: `item()` is part
+ * of the `listedit at` answer, `table()` asks `tableedit at` once, and
+ * `headings()` walks the document. Lazy also means this stays cheap to
  * construct, which is what lets `run` build one for a single click without
  * anybody having to thread a context through the call.
  */
@@ -145,10 +158,8 @@ export interface StructureContext {
   list(): ListInfoAnswer | null;
   /** The item of that list the caret is in, and its index. */
   item(): Here;
-  /** The innermost table containing the caret. */
-  table(): tables.TableInfo | null;
-  /** That table laid out — cells padded to a rectangle, rows indexed. */
-  geometry(): tables.TableGeometry | null;
+  /** The innermost table containing the caret, laid out. */
+  table(): TableInfoAnswer | null;
   /**
    * The grid cell the table operations act on.
    *
@@ -156,7 +167,7 @@ export interface StructureContext {
    * column instead of nothing: "add a row" should always mean something while
    * the caret is inside a table.
    */
-  cursor(): { row: number; col: number };
+  cursor(): Cell;
   /** The innermost note containing the caret — its marker for an inline note, its body for a deferred one. */
   note(): notes.NoteSpan | null;
   /** Every heading in the document, in source order. */
@@ -192,21 +203,16 @@ function makeContext(doc: string, pos: number): StructureContext {
   );
   const list = once(() => listAnswer()?.list ?? null);
   const item = once<Here>(() => listAnswer()?.item ?? null);
-  const table = once(() => tables.tableAt(doc, pos));
-  const geometry = once(() => {
-    const t = table();
-    return t ? tables.geometry(t) : null;
-  });
-  const cursor = once(() => {
-    const t = table();
-    const g = geometry();
-    if (!t || !g) return { row: 0, col: 0 };
-    const idx = tables.cellIndexAt(t, pos);
-    const p = idx == null ? undefined : g.grid[idx];
-    return p
-      ? { row: p.row, col: p.col }
-      : { row: Math.max(0, g.rows - 1), col: Math.max(0, g.cols - 1) };
-  });
+  // The table around the caret and the cell the caret is in are one question to
+  // the engine (`tableedit at`, #444), which answers both or neither.
+  const tableAnswer = once(() =>
+    remembered<TableEditAnswer>(`tableedit:at:${pos}`, doc, () => tableEdit(doc, "at", { pos })),
+  );
+  const table = once(() => tableAnswer()?.table ?? null);
+  const cursor = once<Cell>(() => ({
+    row: tableAnswer()?.row ?? 0,
+    col: tableAnswer()?.col ?? 0,
+  }));
   const note = once(() => notes.noteAt(doc, pos));
   const all = once(() => heads.headings(doc));
   return {
@@ -215,7 +221,6 @@ function makeContext(doc: string, pos: number): StructureContext {
     list,
     item,
     table,
-    geometry,
     cursor,
     note,
     headings: all,
@@ -458,50 +463,112 @@ const LIST_ACTIONS: StructureAction[] = [
 // ---------------------------------------------------------------- tables
 
 /**
- * Wrap a table operation.
+ * A table operation that is one `tableedit` operation (#444).
  *
- * Both halves work from the geometry the context laid out once — the question
- * eighteen times per caret move, the edit once per click — and the operations in
- * `table.ts` ask the same `can*` before they touch anything, so neither half can
- * be right while the other is wrong.
+ * `can` is the engine's own predicate for this cell, and the edit is its answer
+ * for the same cell. The engine's table edits return the document and no caret,
+ * so where the caret goes is its second answer — `tableedit caret-in`, asked
+ * against the text the edit produced: the sentences "the caret's distance from
+ * the end of its cell" is the distance the rebuilt cell still has, and "the row
+ * the writer was in" is `moves` below. Nothing here clamps an offset: that is how
+ * a caret came to sit inside a command name and turn a table back into prose.
+ *
+ * Both are shelf reads, like the list operations: the registry is asked
+ * eighteen times per caret move, and a key handler has to answer now.
  */
 function onTable(
-  can: (
-    t: tables.TableInfo,
-    g: tables.TableGeometry,
-    row: number,
-    col: number,
-  ) => boolean,
-  fn: (doc: string, t: tables.TableInfo, row: number, col: number) => string,
+  action: string,
+  op: string,
+  /**
+   * The arguments the operation takes beside the caret: which row, which column,
+   * how far. `row` and `col` are the caret's own cell unless this overrides them.
+   */
+  args: (cell: Cell, t: TableInfoAnswer) => Args = () => ({}),
   /**
    * Where the writer's own cell ended up, when the operation moved it.
    *
    * Defaults to "where it was", which is the answer for most of these: adding a
    * row below, merging, splitting, toggling the header and every width control
    * leave the caret's cell exactly where it was in the grid. The six that do
-   * move it say so, and `tables.caretIn` does the rest. Nothing here clamps an
-   * offset — see the note above `caretIn` for what that cost.
+   * move it say so, and the engine's `caret-in` does the rest.
    */
-  moves: (at: tables.CellAt) => tables.CellAt = (at) => at,
+  moves: (cell: Cell) => Cell = (cell) => cell,
 ): Pick<StructureAction, "enabled" | "run"> {
-  return op(
-    (ctx) => {
-      const g = ctx.geometry();
-      if (!g) return false;
-      const { row, col } = ctx.cursor();
-      return can(ctx.table()!, g, row, col);
+  const packed = (cell: Cell, t: TableInfoAnswer) => ({ row: cell.row, col: cell.col, ...args(cell, t) });
+  const key = (cell: Cell, t: TableInfoAnswer) => JSON.stringify(packed(cell, t));
+  return {
+    enabled(ctx) {
+      const t = ctx.table();
+      if (!t) return false;
+      const cell = ctx.cursor();
+      const answer = remembered<TableEditAnswer>(
+        `tableedit:can:${action}:${ctx.pos}:${key(cell, t)}`,
+        ctx.doc,
+        () => tableEdit(ctx.doc, "can", { pos: ctx.pos, action, ...packed(cell, t) }),
+      );
+      return answer?.enabled === true;
     },
-    (ctx) => {
-      const t = ctx.table()!;
-      const { row, col } = ctx.cursor();
-      const cell = tables.cellIndexAt(t, ctx.pos);
-      // Distance from the end of the cell, not from its start: the closing
-      // bracket is the fixed point a rebuilt cell keeps.
-      const fromEnd = cell === null ? 1 : Math.max(0, t.cells[cell].to - ctx.pos);
-      const text = fn(ctx.doc, t, row, col);
-      return { text, caret: tables.caretIn(text, t.from, moves({ row, col }), fromEnd) };
+    run(doc, pos) {
+      const ctx = contextAt(doc, pos);
+      const t = ctx.table();
+      if (!t) return null;
+      const cell = ctx.cursor();
+      const index = contextAnswer(doc, pos)?.cellIndex ?? null;
+      const fromEnd = index === null ? 1 : Math.max(0, t.cells[index].to - pos);
+      const answer = remembered<EditAnswer | null>(`tableedit:${op}:${pos}:${key(cell, t)}`, doc, async () => {
+        const edited = await tableEdit(doc, op, { pos, ...packed(cell, t) }).catch(() => null);
+        const text = edited?.edit?.text;
+        if (typeof text !== "string") return null;
+        const where = moves(cell);
+        const put = await tableEdit(text, "caret-in", {
+          pos: t.from,
+          row: where.row,
+          col: where.col,
+          fromEnd,
+        }).catch(() => null);
+        if (typeof put?.caret !== "number") return null;
+        return { text, caret: put.caret };
+      });
+      return answer ? { text: answer.text, caret: answer.caret } : null;
     },
-  );
+  };
+}
+
+/** The `tableedit at` answer a context was built from — for the cell index. */
+function contextAnswer(doc: string, pos: number): TableEditAnswer | null {
+  return remembered<TableEditAnswer>(`tableedit:at:${pos}`, doc, () => tableEdit(doc, "at", { pos }));
+}
+
+/**
+ * A table operation that only moves the caret: `step-cell` and `step-grid`.
+ *
+ * The text is the document itself and the caret is the engine's `caret`
+ * answer, which is why these are marked `moves` rather than excused.
+ */
+function tableCaret(
+  action: string,
+  op: string,
+  args: () => Args,
+): Pick<StructureAction, "enabled" | "run"> {
+  const keyOf = (pos: number) => `${op}:${pos}:${JSON.stringify(args())}`;
+  return {
+    enabled(ctx) {
+      if (!ctx.table()) return false;
+      const answer = remembered<TableEditAnswer>(
+        `tableedit:can:${action}:${ctx.pos}:${JSON.stringify(args())}`,
+        ctx.doc,
+        () => tableEdit(ctx.doc, "can", { pos: ctx.pos, action, ...args() }),
+      );
+      return answer?.enabled === true;
+    },
+    run(doc, pos) {
+      if (!contextAt(doc, pos).table()) return null;
+      const answer = remembered<TableEditAnswer>(`tableedit:${keyOf(pos)}`, doc, () =>
+        tableEdit(doc, op, { pos, ...args() }).catch(() => ({}) as TableEditAnswer),
+      );
+      return typeof answer?.caret === "number" ? { text: doc, caret: answer.caret } : null;
+    },
+  };
 }
 
 /**
@@ -513,7 +580,7 @@ function onTable(
  * starts from 1fr, which is what `auto` looks like once its neighbours are
  * sized.
  */
-function stepWidth(t: tables.TableInfo, col: number, by: 1 | -1): string {
+function stepWidth(t: TableInfoAnswer, col: number, by: 1 | -1): string {
   const current = t.widths?.[col] ?? "auto";
   const m = /^([\d.]+)fr$/.exec(current);
   const n = m ? parseFloat(m[1]) : 1;
@@ -529,12 +596,8 @@ const TABLE_ACTIONS: StructureAction[] = [
     group: "rows",
     glyph: "↑＋",
     label: "insertRowAbove",
-    ...onTable(
-      () => tables.canInsertRow(),
-      (doc, t, row) => tables.insertRow(doc, t, row - 1),
-      // The new row goes in above, so the writer's row is one further down.
-      (at) => ({ ...at, row: at.row + 1 }),
-    ),
+    // The new row goes in above, so the writer's row is one further down.
+    ...onTable("insertRow", "insert-row", ({ row }) => ({ index: row - 1 }), (c) => ({ ...c, row: c.row + 1 })),
   },
   {
     id: "table.rowBelow",
@@ -544,10 +607,7 @@ const TABLE_ACTIONS: StructureAction[] = [
     group: "rows",
     glyph: "↓＋",
     label: "insertRowBelow",
-    ...onTable(
-      () => tables.canInsertRow(),
-      (doc, t, row) => tables.insertRow(doc, t, row),
-    ),
+    ...onTable("insertRow", "insert-row", ({ row }) => ({ index: row })),
   },
   {
     id: "table.rowUp",
@@ -556,12 +616,8 @@ const TABLE_ACTIONS: StructureAction[] = [
     group: "rows",
     glyph: "▲",
     label: "moveRowUp",
-    ...onTable(
-      (_t, g, row) => tables.canMoveRow(g, row, -1),
-      (doc, t, row) => tables.moveRow(doc, t, row, -1),
-      // The caret follows the row it moved, which is the point of pressing it.
-      (at) => ({ ...at, row: at.row - 1 }),
-    ),
+    // The caret follows the row it moved, which is the point of pressing it.
+    ...onTable("moveRow", "move-row", ({ row }) => ({ row, by: -1 }), (c) => ({ ...c, row: c.row - 1 })),
   },
   {
     id: "table.rowDown",
@@ -570,11 +626,7 @@ const TABLE_ACTIONS: StructureAction[] = [
     group: "rows",
     glyph: "▼",
     label: "moveRowDown",
-    ...onTable(
-      (_t, g, row) => tables.canMoveRow(g, row, 1),
-      (doc, t, row) => tables.moveRow(doc, t, row, 1),
-      (at) => ({ ...at, row: at.row + 1 }),
-    ),
+    ...onTable("moveRow", "move-row", ({ row }) => ({ row, by: 1 }), (c) => ({ ...c, row: c.row + 1 })),
   },
   {
     id: "table.rowDelete",
@@ -583,10 +635,7 @@ const TABLE_ACTIONS: StructureAction[] = [
     group: "rows",
     glyph: "⊖",
     label: "deleteRow",
-    ...onTable(
-      (_t, g) => tables.canDeleteRow(g),
-      (doc, t, row) => tables.deleteRow(doc, t, row),
-    ),
+    ...onTable("deleteRow", "delete-row"),
   },
   {
     id: "table.colBefore",
@@ -595,12 +644,8 @@ const TABLE_ACTIONS: StructureAction[] = [
     group: "cols",
     glyph: "＋←",
     label: "insertColBefore",
-    ...onTable(
-      () => tables.canInsertColumn(),
-      (doc, t, _row, col) => tables.insertColumn(doc, t, col - 1),
-      // As with a row above: the new column pushes the writer's one along.
-      (at) => ({ ...at, col: at.col + 1 }),
-    ),
+    // As with a row above: the new column pushes the writer's one along.
+    ...onTable("insertColumn", "insert-column", ({ col }) => ({ index: col - 1 }), (c) => ({ ...c, col: c.col + 1 })),
   },
   {
     id: "table.colAfter",
@@ -610,10 +655,7 @@ const TABLE_ACTIONS: StructureAction[] = [
     group: "cols",
     glyph: "→＋",
     label: "insertColAfter",
-    ...onTable(
-      () => tables.canInsertColumn(),
-      (doc, t, _row, col) => tables.insertColumn(doc, t, col),
-    ),
+    ...onTable("insertColumn", "insert-column", ({ col }) => ({ index: col })),
   },
   {
     id: "table.colStart",
@@ -622,11 +664,7 @@ const TABLE_ACTIONS: StructureAction[] = [
     group: "cols",
     glyph: "◀",
     label: "moveColStart",
-    ...onTable(
-      (_t, g, _row, col) => tables.canMoveColumn(g, col, -1),
-      (doc, t, _row, col) => tables.moveColumn(doc, t, col, -1),
-      (at) => ({ ...at, col: at.col - 1 }),
-    ),
+    ...onTable("moveColumn", "move-column", ({ col }) => ({ col, by: -1 }), (c) => ({ ...c, col: c.col - 1 })),
   },
   {
     id: "table.colEnd",
@@ -635,11 +673,7 @@ const TABLE_ACTIONS: StructureAction[] = [
     group: "cols",
     glyph: "▶",
     label: "moveColEnd",
-    ...onTable(
-      (_t, g, _row, col) => tables.canMoveColumn(g, col, 1),
-      (doc, t, _row, col) => tables.moveColumn(doc, t, col, 1),
-      (at) => ({ ...at, col: at.col + 1 }),
-    ),
+    ...onTable("moveColumn", "move-column", ({ col }) => ({ col, by: 1 }), (c) => ({ ...c, col: c.col + 1 })),
   },
   {
     id: "table.colDelete",
@@ -648,13 +682,10 @@ const TABLE_ACTIONS: StructureAction[] = [
     group: "cols",
     glyph: "⊗",
     label: "deleteCol",
-    ...onTable(
-      (_t, g) => tables.canDeleteColumn(g),
-      (doc, t, _row, col) => tables.deleteColumn(doc, t, col),
-    ),
+    ...onTable("deleteColumn", "delete-column"),
   },
   // Moving through the table, which is the thing a writer does most and the one
-  // thing a table had no key for. See `table.stepCell`.
+  // thing a table had no key for: `tableedit step-cell`.
   {
     id: "table.nextCell",
     why: "why.lastCell",
@@ -664,10 +695,7 @@ const TABLE_ACTIONS: StructureAction[] = [
     glyph: "⇥",
     label: "nextCell",
     moves: true,
-    ...op(
-      (ctx) => !!ctx.table() && tables.canStepCell(ctx.table()!, ctx.pos, 1),
-      (ctx) => ({ text: ctx.doc, caret: tables.stepCell(ctx.table()!, ctx.pos, 1)! }),
-    ),
+    ...tableCaret("stepCell", "step-cell", () => ({ by: 1 })),
   },
   {
     id: "table.prevCell",
@@ -677,10 +705,7 @@ const TABLE_ACTIONS: StructureAction[] = [
     glyph: "⇤",
     label: "prevCell",
     moves: true,
-    ...op(
-      (ctx) => !!ctx.table() && tables.canStepCell(ctx.table()!, ctx.pos, -1),
-      (ctx) => ({ text: ctx.doc, caret: tables.stepCell(ctx.table()!, ctx.pos, -1)! }),
-    ),
+    ...tableCaret("stepCell", "step-cell", () => ({ by: -1 })),
   },
   // Through the **grid**, which is a different question from through the cells.
   //
@@ -704,10 +729,7 @@ const TABLE_ACTIONS: StructureAction[] = [
     glyph: "↑",
     label: "cellUp",
     moves: true,
-    ...op(
-      (ctx) => !!ctx.table() && tables.canStepGrid(ctx.table()!, ctx.pos, -1, 0),
-      (ctx) => ({ text: ctx.doc, caret: tables.stepGrid(ctx.table()!, ctx.pos, -1, 0)! }),
-    ),
+    ...tableCaret("stepGrid", "step-grid", () => ({ drow: -1, dcol: 0 })),
   },
   {
     id: "table.cellDown",
@@ -717,10 +739,7 @@ const TABLE_ACTIONS: StructureAction[] = [
     glyph: "↓",
     label: "cellDown",
     moves: true,
-    ...op(
-      (ctx) => !!ctx.table() && tables.canStepGrid(ctx.table()!, ctx.pos, 1, 0),
-      (ctx) => ({ text: ctx.doc, caret: tables.stepGrid(ctx.table()!, ctx.pos, 1, 0)! }),
-    ),
+    ...tableCaret("stepGrid", "step-grid", () => ({ drow: 1, dcol: 0 })),
   },
   {
     id: "table.cellStartward",
@@ -730,10 +749,7 @@ const TABLE_ACTIONS: StructureAction[] = [
     glyph: "⇤",
     label: "cellStartward",
     moves: true,
-    ...op(
-      (ctx) => !!ctx.table() && tables.canStepGrid(ctx.table()!, ctx.pos, 0, -1),
-      (ctx) => ({ text: ctx.doc, caret: tables.stepGrid(ctx.table()!, ctx.pos, 0, -1)! }),
-    ),
+    ...tableCaret("stepGrid", "step-grid", () => ({ drow: 0, dcol: -1 })),
   },
   {
     id: "table.cellEndward",
@@ -743,10 +759,7 @@ const TABLE_ACTIONS: StructureAction[] = [
     glyph: "⇥",
     label: "cellEndward",
     moves: true,
-    ...op(
-      (ctx) => !!ctx.table() && tables.canStepGrid(ctx.table()!, ctx.pos, 0, 1),
-      (ctx) => ({ text: ctx.doc, caret: tables.stepGrid(ctx.table()!, ctx.pos, 0, 1)! }),
-    ),
+    ...tableCaret("stepGrid", "step-grid", () => ({ drow: 0, dcol: 1 })),
   },
   {
     id: "table.mergeRight",
@@ -755,10 +768,7 @@ const TABLE_ACTIONS: StructureAction[] = [
     group: "cells",
     glyph: "⇥⇤",
     label: "mergeRight",
-    ...onTable(
-      (_t, g, row, col) => tables.canMergeRight(g, row, col),
-      (doc, t, row, col) => tables.mergeRight(doc, t, row, col),
-    ),
+    ...onTable("mergeRight", "merge"),
   },
   {
     id: "table.splitCell",
@@ -767,10 +777,7 @@ const TABLE_ACTIONS: StructureAction[] = [
     group: "cells",
     glyph: "⇤⇥",
     label: "splitCell",
-    ...onTable(
-      (_t, g, row, col) => tables.canSplitCell(g, row, col),
-      (doc, t, row, col) => tables.splitCell(doc, t, row, col),
-    ),
+    ...onTable("splitCell", "split"),
   },
   {
     id: "table.widerColumn",
@@ -780,8 +787,9 @@ const TABLE_ACTIONS: StructureAction[] = [
     glyph: "↔＋",
     label: "widerColumn",
     ...onTable(
-      (t, g, _row, col) => tables.canSetColumnWidth(t, g, col, stepWidth(t, col, 1)),
-      (doc, t, _row, col) => tables.setColumnWidth(doc, t, col, stepWidth(t, col, 1)),
+      "setColumnWidth",
+      "set-width",
+      ({ col }, t) => ({ col, width: stepWidth(t, col, 1) }),
     ),
   },
   {
@@ -794,8 +802,9 @@ const TABLE_ACTIONS: StructureAction[] = [
     // Greyed at the floor rather than clamping silently: a quarter-width column
     // pressed narrower again would look like the button had stopped working.
     ...onTable(
-      (t, g, _row, col) => tables.canSetColumnWidth(t, g, col, stepWidth(t, col, -1)),
-      (doc, t, _row, col) => tables.setColumnWidth(doc, t, col, stepWidth(t, col, -1)),
+      "setColumnWidth",
+      "set-width",
+      ({ col }, t) => ({ col, width: stepWidth(t, col, -1) }),
     ),
   },
   {
@@ -805,10 +814,7 @@ const TABLE_ACTIONS: StructureAction[] = [
     group: "width",
     glyph: "≡",
     label: "equalColumns",
-    ...onTable(
-      (t, g) => tables.canEqualColumns(t, g),
-      (doc, t) => tables.equalColumns(doc, t),
-    ),
+    ...onTable("equalColumns", "equal-columns"),
   },
   {
     id: "table.autoColumns",
@@ -817,10 +823,7 @@ const TABLE_ACTIONS: StructureAction[] = [
     group: "width",
     glyph: "⤢",
     label: "autoColumns",
-    ...onTable(
-      (t, g) => tables.canAutoColumns(t, g),
-      (doc, t) => tables.autoColumns(doc, t),
-    ),
+    ...onTable("autoColumns", "auto-columns"),
   },
   {
     id: "table.headerRow",
@@ -830,10 +833,7 @@ const TABLE_ACTIONS: StructureAction[] = [
     group: "whole",
     glyph: "H",
     label: "toggleHeaderRow",
-    ...onTable(
-      (_t, g, row) => tables.canToggleHeaderRow(g, row),
-      (doc, t, row) => tables.toggleHeaderRow(doc, t, row),
-    ),
+    ...onTable("toggleHeaderRow", "toggle-header"),
   },
   {
     id: "table.delete",
@@ -842,10 +842,7 @@ const TABLE_ACTIONS: StructureAction[] = [
     group: "whole",
     glyph: "🗑",
     label: "deleteTable",
-    ...onTable(
-      () => tables.canDeleteTable(),
-      (doc, t) => tables.deleteTable(doc, t),
-    ),
+    ...onTable("deleteTable", "delete"),
   },
 ];
 
@@ -1164,14 +1161,14 @@ export function whereAmI(
     return { structure, row: n.depth + 1, rows: n.depth + 1, col: 1, cols: 1 };
   }
   if (structure === "table") {
-    const g = ctx.geometry()!;
+    const t = ctx.table()!;
     const { row, col } = ctx.cursor();
     return {
       structure,
       row: row + 1,
-      rows: Math.max(1, g.rows),
+      rows: Math.max(1, t.rows),
       col: col + 1,
-      cols: g.cols,
+      cols: t.cols,
     };
   }
   return null;

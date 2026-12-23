@@ -52,7 +52,6 @@ export const CLASSIFIED = {
   reviewpanel: { kind: "render", issue: null, why: "the review panel's rows" },
 
   // ---- and the rest of the wiring ----
-  table: { kind: "model", issue: 444, why: "what a table cell edit means" },
   panescroll: { kind: "plumbing", issue: null, why: "a source offset as a scroll place" },
   panestate: { kind: "plumbing", issue: null, why: "the pane tree, its zoom and its focus" },
   scrollmap: { kind: "plumbing", issue: null, why: "the mapping between a caret and a scroll place" },
@@ -237,7 +236,10 @@ export const QUESTIONS = [
     id: "edit-table",
     question: "what a table cell edit means, and what a row is",
     engine: "tableedit",
-    view: ["table.ts (cells, rows, and structural table edits)"],
+    // `table.ts` is deleted (#444): the table around a caret, its grid, what
+    // each structural edit does and whether one applies are the engine's
+    // `tableedit`. The registry reads its answers off the shelf.
+    view: [],
     issue: 444,
   },
   {

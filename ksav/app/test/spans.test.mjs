@@ -23,7 +23,6 @@ import path from "node:path";
 
 import * as spans from "../.tmp-test/spans.mjs";
 import * as headings from "../.tmp-test/headings.mjs";
-import * as tables from "../.tmp-test/table.mjs";
 import * as structure from "../.tmp-test/structure.mjs";
 // `markdown.ts` is gone (#442): the Markdown and plain-text exports are the
 // engine's `format` service now, and `rules/exports.mjs` asks it.
@@ -198,7 +197,11 @@ export async function run() {
     // The same text in a table cell always worked, which is how one document
     // had two answers. Now they are the same answer.
     const tbl = `#טבלה(עמודות: 2,\n  תא[דברי רש"י], תא[שני],\n)`;
-    check("a table cell reads it the same way", tables.tableAt(tbl, tbl.indexOf("דברי") + 2).cells.length, 2);
+    check(
+      "a table cell reads it the same way",
+      spans.scan(tbl).nodes.filter((n) => n.role === "cell").length,
+      2,
+    );
   }
 
   // (2) `list.hebrew` produced a list that prose mode had never heard of.
@@ -261,16 +264,16 @@ export async function run() {
   }
 
   // (6) One click on `table.widerColumn` reflowed a three-column table into two.
+  //
+  // Which columns a table has, and what widening one does to them, is the
+  // engine's `tableedit` now (#444): `test/rules/editrules.mjs` asks it
+  // (`tableedit · set-width`, `tableedit · at`). What is left here is the
+  // scanner's reading of the same table.
   {
     const doc = `#טבלה(עמודות: (2fr, 1fr, 1fr),\n  תא[א], תא[ב], תא[ג],\n)`;
-    const t = tables.tableAt(doc, doc.indexOf("תא") + 1);
-    check("the editing model reads three columns", t.cols, 3);
     const node = spans.scan(doc).nodes.find((n) => n.role === "table");
-    check("and so does every other reader", node.cols, 3);
+    check("the scanner reads three columns", node.cols, 3);
     check("with the track list intact", node.widths, ["2fr", "1fr", "1fr"]);
-    // And the round trip the ribbon actually performs.
-    const wider = structure.actionById("table.widerColumn").run(doc, doc.indexOf("תא") + 1);
-    check("after widening a column it is still three columns", tables.tableAt(wider.text, wider.text.indexOf("תא") + 1).cols, 3);
   }
 
   // ------------------------------ 2b. a parenthesis inside a content body
@@ -333,8 +336,9 @@ export async function run() {
   {
     // A table cell, which is a content body reached through an argument list.
     const tbl = `#טבלה(עמודות: 2,\n  תא[ראה (שו"ע סי' ב') שם], תא[שני],\n)`;
-    check("a table cell reads it the same way", tables.tableAt(tbl, tbl.indexOf("ראה")).cells.length, 2);
-    check("and the column count is untouched", tables.tableAt(tbl, tbl.indexOf("ראה")).cols, 2);
+    const cellNode = spans.scan(tbl).nodes.find((n) => n.role === "table");
+    check("a table cell reads it the same way", spans.scan(tbl).nodes.filter((n) => n.role === "cell").length, 2);
+    check("and the column count is untouched", cellNode.cols, 2);
   }
   {
     // Top level, with no call around it at all.
@@ -422,13 +426,9 @@ export async function run() {
     // Every list the scanner reports is one the engine's `listedit at` finds is
     // asked over the loopback in `test/rules/editrules.mjs` (#444): `lists.ts` is
     // deleted and the list around a caret is the engine's answer.
-    // Every table the scanner reports, the table editor finds, with the same
-    // column count. This is the pair that disagreed about track lists.
-    for (const n of s.nodes.filter((n) => n.role === "table")) {
-      const found = tables.tableAt(doc, n.args.from);
-      ok(`${label}: the table editor finds the table`, found !== null);
-      if (found) check(`${label}: …with the same columns`, found.cols, n.cols);
-    }
+    // Every table the scanner reports is one the engine's `tableedit at` finds,
+    // asked over the loopback in `test/rules/editrules.mjs` (#444): `table.ts` is
+    // deleted and the table around a caret is the engine's answer.
     // Every heading the scanner reports is in the outline and in the model.
     const scanned = s.nodes.filter((n) => n.role === "heading" && startsLine(doc, n.from));
     check(`${label}: outline and scan agree on headings`, markdownOutlineLevels(doc).length, scanned.length);

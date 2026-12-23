@@ -87,7 +87,6 @@ export const EXPECTED = [
   // The seven model modules that no question named now have questions (#446);
   // the client's answers are the debt of #442 and #444, one row each.
   ...[
-    ["what a table cell edit means, and what a row is", 444, "table.ts (cells, rows, and structural table edits)", "tableedit"],
     ["what a style class means, and which paragraph style a line has", 442, "styles.ts (style classes and paragraph styles)", "styles"],
     ["what a command is called, in both languages", 443, "actionsurface.ts (a second command vocabulary beside /commands)", "commands"],
   ].flatMap(([question, issue, view, engine]) => [

@@ -206,6 +206,75 @@ async function main() {
     );
   }
 
+  // ---- tableedit: what a table cell edit means, and what a row is -----------
+
+  {
+    const T = "#טבלה(עמודות: (2fr, 1fr, 1fr),\n  תא[א], תא[ב], תא[ג],\n  תא[ד], תא[ה], תא[ו],\n)\n";
+    const at = await ask("/tableedit", { text: T, op: "at", pos: T.indexOf("ה") });
+    same(
+      "tableedit · at · the table, its grid and the cell the caret is in",
+      [at.table?.cols, at.table?.rows, at.row, at.col, at.table?.cells?.length],
+      [3, 2, 1, 1, 6],
+    );
+    same("tableedit · at · outside every table there is none", (await ask("/tableedit", { text: "סתם טקסט", op: "at", pos: 3 })).table, null);
+
+    const can = async (text, args) => (await ask("/tableedit", { text, op: "can", ...args })).enabled;
+    same("tableedit · can · a row can always be added", await can(T, { pos: T.indexOf("ה"), action: "insertRow" }), true);
+    same("tableedit · can · the top row cannot move up", await can(T, { pos: T.indexOf("ב"), action: "moveRow", by: -1 }), false);
+    same("tableedit · can · the second row can move up", await can(T, { pos: T.indexOf("ה"), action: "moveRow", by: -1 }), true);
+    const one = "#טבלה(עמודות: 1,\n  תא[א],\n)\n";
+    same(
+      "tableedit · can · the last row and the last column cannot be deleted",
+      [
+        await can(one, { pos: one.indexOf("א"), action: "deleteRow" }),
+        await can(one, { pos: one.indexOf("א"), action: "deleteColumn" }),
+      ],
+      [false, false],
+    );
+    same(
+      "tableedit · can · a table with nothing equal to make of it is not offered equal columns",
+      await can("#טבלה(עמודות: (1fr, 1fr),\n  תא[א], תא[ב],\n)\n", { pos: 30, action: "equalColumns" }),
+      false,
+    );
+
+    const added = await ask("/tableedit", { text: T, op: "insert-row", pos: T.indexOf("ב"), index: -1 });
+    const blank = added.edit?.text?.indexOf("תא[]") ?? -1;
+    const afterAdd = await ask("/tableedit", { text: added.edit?.text ?? "", op: "at", pos: blank < 0 ? 0 : blank + 2 });
+    same("tableedit · insert-row · a row above the first, and the columns are untouched", [afterAdd.table?.rows, afterAdd.table?.cols], [3, 3]);
+    const movedRow = await ask("/tableedit", { text: T, op: "move-row", pos: T.indexOf("ה"), row: 1, by: -1 });
+    same(
+      "tableedit · move-row · the row swaps with the one above it",
+      [movedRow.edit?.text?.indexOf("ה") < movedRow.edit?.text?.indexOf("ב"), movedRow.edit?.text?.includes("א")],
+      [true, true],
+    );
+    const delCol = await ask("/tableedit", { text: T, op: "delete-column", pos: T.indexOf("ה"), col: 1 });
+    const afterDel = await ask("/tableedit", { text: delCol.edit?.text ?? "", op: "at", pos: 30 });
+    same("tableedit · delete-column · one column fewer, the cells around it stay", [afterDel.table?.cols, delCol.edit?.text?.includes("תא[א]")], [2, true]);
+    const merged = await ask("/tableedit", { text: T, op: "merge", pos: T.indexOf("א"), row: 0, col: 0 });
+    const afterMerge = await ask("/tableedit", { text: merged.edit?.text ?? "", op: "at", pos: (merged.edit?.text ?? "").indexOf("א") + 2 });
+    same("tableedit · merge · two cells become one spanning cell", [afterMerge.table?.cells?.length, afterMerge.table?.cells?.[0]?.span], [5, 2]);
+    const split = await ask("/tableedit", { text: merged.edit?.text ?? "", op: "split", pos: (merged.edit?.text ?? "").indexOf("א") + 2, row: 0, col: 0 });
+    same("tableedit · split · and back again", split.edit?.text?.includes("תא[א]"), true);
+    const headed = await ask("/tableedit", { text: T, op: "toggle-header", pos: T.indexOf("א"), row: 0 });
+    same("tableedit · toggle-header · the first row becomes a header row", headed.edit?.text?.includes("כותרת_תא["), true);
+    const wider = await ask("/tableedit", { text: T, op: "set-width", pos: T.indexOf("א"), col: 0, width: "2.5fr" });
+    const afterWider = await ask("/tableedit", { text: wider.edit?.text ?? "", op: "at", pos: 30 });
+    same("tableedit · set-width · the column widens and the table keeps its columns", [afterWider.table?.cols, afterWider.table?.widths?.[0]], [3, "2.5fr"]);
+    const equal = await ask("/tableedit", { text: T, op: "equal-columns", pos: T.indexOf("א") });
+    same("tableedit · equal-columns · every track is one fr", equal.edit?.text?.includes("עמודות: (1fr, 1fr, 1fr)"), true);
+    const auto = await ask("/tableedit", { text: T, op: "auto-columns", pos: T.indexOf("א") });
+    same("tableedit · auto-columns · the track list goes away", auto.edit?.text?.includes("עמודות: 3"), true);
+    const gone = await ask("/tableedit", { text: T, op: "delete", pos: T.indexOf("א") });
+    same("tableedit · delete · the whole table goes", gone.edit?.text?.trim(), "");
+
+    const next = await ask("/tableedit", { text: T, op: "step-cell", pos: T.indexOf("א") + 1, by: 1 });
+    same("tableedit · step-cell · the tab order walks the cells as written", T.slice(next.caret - 2, next.caret), "ב]");
+    const down = await ask("/tableedit", { text: T, op: "step-grid", pos: T.indexOf("א") + 1, drow: 1, dcol: 0 });
+    same("tableedit · step-grid · and the grid walks them by row and column", T.slice(down.caret - 2, down.caret), "ד]");
+    const put = await ask("/tableedit", { text: added.edit?.text ?? "", op: "caret-in", pos: 0, row: 1, col: 0, fromEnd: 1 });
+    same("tableedit · caret-in · the writer's own cell is where the caret lands", (added.edit?.text ?? "").slice(put.caret - 3, put.caret), "א]");
+  }
+
   // ---- brackets: which bracket closes which, and where moving out lands ----
 
   {

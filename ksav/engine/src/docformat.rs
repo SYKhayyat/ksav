@@ -26,6 +26,12 @@ use crate::services::Reply;
 // ---------------------------------------------------------------- names
 
 /// The mark classes' meanings, as `interchange.ts::EMPHASIS` states them.
+///
+/// Underline, superscript, subscript and small caps were missing from this table,
+/// so `#קו_תחתון[…]` and the other three fell through to the generic container
+/// branch and exported as bare words — the writer's emphasis silently gone in
+/// every plain-text format. Their English spellings (`#uline`, `#sup`, `#sub_`,
+/// `#scaps`) are not in `canonical_name`'s table, so they are named here too.
 fn emphasis_of(name: &str) -> Option<&'static str> {
     let canon = crate::docnodes::canonical_name(name);
     Some(match canon {
@@ -34,6 +40,10 @@ fn emphasis_of(name: &str) -> Option<&'static str> {
         "קו_חוצה" => "strike",
         "קוד" => "code",
         "סימון" => "mark",
+        "קו_תחתון" | "uline" => "underline",
+        "עילי" | "sup" => "superscript",
+        "תחתי" | "sub_" => "subscript",
+        "רברבתי" | "scaps" => "smallcaps",
         _ => return None,
     })
 }
@@ -95,6 +105,23 @@ fn is_dropped(name: &str) -> bool {
     if DROPPED.contains(&canon) {
         return true;
     }
+    // Every `#הגדרות_…` command and its English `…_config` alias is a setting:
+    // it prints nothing, and its named arguments are not prose. The table above
+    // named twelve of them and the prelude defines sixty-odd: the rest fell
+    // through to the generic branch and exported their arguments literally —
+    // `#הגדרות_כותרת2(גודל: 14)` arrived in a Markdown file as ``גודל: 14``.
+    if name.starts_with("הגדרות_") || name.ends_with("_config") {
+        return true;
+    }
+    // Declarations and markers that print nothing in the compiled document.
+    // Their names and options are not text: exporting `#ערוץ("צד", מיקום: "צד")`
+    // wrote the quoted channel name and its option into the file.
+    if matches!(
+        canon,
+        "ערוץ" | "אזור" | "הצג_אזור" | "עוגן" | "התחל_מספור" | "המשך_מספור"
+    ) {
+        return true;
+    }
     matches!(
         name,
         "endnotes"
@@ -113,6 +140,12 @@ fn is_dropped(name: &str) -> bool {
             | "review_config"
             | "deleted"
             | "comment_"
+            | "channel"
+            | "region"
+            | "show_region"
+            | "chunk_anchor"
+            | "restart_numbering"
+            | "continue_numbering"
     )
 }
 
@@ -134,6 +167,26 @@ enum Dialect {
 }
 
 impl Dialect {
+    fn name(self) -> &'static str {
+        match self {
+            Dialect::Markdown => "Markdown",
+            Dialect::Plain => "plain text",
+            Dialect::Org => "Org",
+        }
+    }
+
+    /// Whether this format has a spelling for the mark class. A format without
+    /// one keeps the words and the caller says so; plain text is *by contract*
+    /// the words alone, so it loses nothing it claimed to carry.
+    fn carries(self, kind: &str) -> bool {
+        match (self, kind) {
+            (Dialect::Plain, _) => true,
+            (Dialect::Markdown, "underline" | "smallcaps") => false,
+            (Dialect::Org, "smallcaps") => false,
+            _ => true,
+        }
+    }
+
     fn atom(self, kind: &str) -> &'static str {
         match (self, kind) {
             (Dialect::Markdown, "rule" | "pagebreak") => "\n\n---\n\n",
@@ -178,28 +231,46 @@ impl Dialect {
     }
 
     fn emphasis(self, kind: &str, text: &str) -> String {
-        let wrap = match (self, kind) {
-            (Dialect::Markdown, "bold") => "**",
-            (Dialect::Markdown, "italic") => "*",
-            (Dialect::Markdown, "strike") => "~~",
-            (Dialect::Markdown, "code") => "`",
-            (Dialect::Markdown, "mark") => "==",
-            (Dialect::Org, "bold") => "*",
-            (Dialect::Org, "italic") => "/",
-            (Dialect::Org, "strike") => "+",
-            (Dialect::Org, "code") => "~",
-            (Dialect::Org, "mark") => "_",
+        // The pairs that are not a symmetric wrap: Org's `_` underline collides
+        // with its subscript `_{…}`, and Markdown has no underline at all — so
+        // an unsupported class returns the words unchanged and the walker warns.
+        let pair = match (self, kind) {
+            (Dialect::Markdown, "bold") => ("**", "**"),
+            (Dialect::Markdown, "italic") => ("*", "*"),
+            (Dialect::Markdown, "strike") => ("~~", "~~"),
+            (Dialect::Markdown, "code") => ("`", "`"),
+            (Dialect::Markdown, "mark") => ("==", "=="),
+            (Dialect::Markdown, "superscript") => ("<sup>", "</sup>"),
+            (Dialect::Markdown, "subscript") => ("<sub>", "</sub>"),
+            (Dialect::Org, "bold") => ("*", "*"),
+            (Dialect::Org, "italic") => ("/", "/"),
+            (Dialect::Org, "strike") => ("+", "+"),
+            (Dialect::Org, "code") => ("~", "~"),
+            (Dialect::Org, "mark" | "underline") => ("_", "_"),
+            (Dialect::Org, "superscript") => ("^{", "}"),
+            (Dialect::Org, "subscript") => ("_{", "}"),
             _ => return text.to_string(),
         };
-        format!("{wrap}{text}{wrap}")
+        format!("{}{text}{}", pair.0, pair.1)
     }
 
     fn list_item(self, index: usize, kind: &str, text: &str) -> String {
-        match (self, kind) {
-            (Dialect::Plain, _) => format!("• {text}\n"),
-            (_, "number") => format!("{index}. {text}\n"),
-            _ => format!("- {text}\n"),
-        }
+        // A nested list arrives as the item's own text with a leading newline;
+        // writing it out untouched made every nested item a sibling at the top
+        // level. Continuation lines are indented to the marker's own width,
+        // which is what both Markdown and Org read as nesting.
+        let marker = match (self, kind) {
+            (Dialect::Plain, _) => "• ".to_string(),
+            (_, "number") => format!("{index}. "),
+            _ => "- ".to_string(),
+        };
+        let pad = " ".repeat(marker.chars().count());
+        let body = text
+            .split('\n')
+            .map(|line| line.trim())
+            .collect::<Vec<_>>()
+            .join(&format!("\n{pad}"));
+        format!("{marker}{body}\n")
     }
 
     fn note(self, text: &str, number: usize, at_line_start: bool) -> String {
@@ -326,8 +397,16 @@ impl Dialect {
         }
     }
 
-    fn xref(self) -> &'static str {
-        "(§)"
+    /// A cross-reference, keeping the target's name beside the sign: the number
+    /// it prints is resolved at layout and cannot be recovered here, but the
+    /// writer's own label can, and dropping it lost which note was meant.
+    fn xref(self, name: &str) -> String {
+        let name = name.trim();
+        if name.is_empty() {
+            "(§)".to_string()
+        } else {
+            format!("(§ {name})")
+        }
     }
 }
 
@@ -566,13 +645,26 @@ fn line_end_if_alone(text: &str, from: usize, to: usize) -> usize {
 
 // ---------------------------------------------------------------- render
 
+/// A construct the export dialect cannot carry, and what became of its text.
+///
+/// The same shape `/docx`, `/odt` and `/epub` answer with, so one surface in
+/// the app can report the gaps of every export (#482). Nothing in the app reads
+/// this yet; the format answer carries it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Warning {
+    pub feature: String,
+    pub detail: String,
+}
+
 struct Walk<'a> {
     text: &'a str,
     ns: &'a [Node],
+    facts: &'a Facts,
     by_start: HashMap<usize, usize>,
     dialect: Dialect,
     notes_in_doc: HashSet<String>,
     collected: Vec<String>,
+    warnings: Vec<Warning>,
 }
 
 impl<'a> Walk<'a> {
@@ -581,12 +673,50 @@ impl<'a> Walk<'a> {
         self.collected.len()
     }
 
+    fn warn(&mut self, feature: &str, detail: String) {
+        if self
+            .warnings
+            .iter()
+            .any(|w| w.feature == feature && w.detail == detail)
+        {
+            return;
+        }
+        self.warnings.push(Warning {
+            feature: feature.to_string(),
+            detail,
+        });
+    }
+
+    /// The content blocks written straight in an argument list — `[א]` in
+    /// `#טבלה(עמודות: 2, [א], [ב])` or `#מקביל([צד][צד])`. They are not calls, so
+    /// the call tree has no node for them and the walk has to reach their bytes.
+    fn content_args(&self, node: &Node) -> Vec<(usize, usize)> {
+        let Some((a, b)) = node.args else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for (ga, gb) in split_args(self.text, self.facts, a, b) {
+            let slice = &self.text[ga..gb];
+            let trimmed = slice.trim();
+            if trimmed.len() >= 2 && trimmed.starts_with('[') && trimmed.ends_with(']') {
+                let lead = slice.len() - slice.trim_start().len();
+                out.push((ga + lead + 1, ga + lead + trimmed.len() - 1));
+            }
+        }
+        out
+    }
+
     fn table_of(&mut self, node: &Node) -> String {
         let cols = node.cols.max(1);
         let mut cells: Vec<(String, bool)> = Vec::new();
         for &ci in &node.children {
             let c = &self.ns[ci];
-            if let Role::Cell { header, .. } = c.role {
+            if let Role::Cell {
+                header,
+                merge,
+                span,
+            } = c.role
+            {
                 if let Some(&(bf, bt)) = c.bodies.first() {
                     let text = self
                         .walk(bf, bt, None, false)
@@ -606,13 +736,27 @@ impl<'a> Walk<'a> {
                             blank = false;
                         }
                     }
+                    if span > 1 || merge {
+                        self.warn(
+                            "merged cell",
+                            format!(
+                                "{} has no merged cells — the cell's text is kept in its own column",
+                                self.dialect.name()
+                            ),
+                        );
+                    }
                     cells.push((cleaned, header));
                 }
             }
         }
         if cells.is_empty() {
-            let bodies = node.bodies.clone();
-            for (bf, bt) in bodies {
+            // Cells written as bare content blocks inside the argument list —
+            // `#טבלה(עמודות: 2, [א], [ב])`, which the engine lays out and which
+            // neither branch here used to find: the whole table exported as
+            // nothing.
+            let mut ranges: Vec<(usize, usize)> = node.bodies.clone();
+            ranges.extend(self.content_args(node));
+            for (bf, bt) in ranges {
                 let text = self.walk(bf, bt, None, false).trim().replace('|', "\\|");
                 if !text.is_empty() {
                     cells.push((text, false));
@@ -703,7 +847,9 @@ impl<'a> Walk<'a> {
                     end += 1;
                 }
             } else if canon == "הפניה" {
-                out.push_str(self.dialect.xref());
+                let args = node.args.map_or("", |(a, b)| &self.text[a..b]);
+                let name = first_string_arg(args).unwrap_or_default();
+                out.push_str(&self.dialect.xref(&name));
             } else if matches!(canon, "נוסחה" | "נוסחה_בשורה") {
                 let args = node.args.map_or("", |(a, b)| &self.text[a..b]);
                 let math = first_string_arg(args).unwrap_or_default();
@@ -760,9 +906,14 @@ impl<'a> Walk<'a> {
                         }
                     }
                 }
+                let start = if kind == "number" {
+                    list_start(node, self.text, self.facts).unwrap_or(1)
+                } else {
+                    1
+                };
                 let mut block = String::from("\n");
                 for (n, text) in items.iter().enumerate() {
-                    block.push_str(&self.dialect.list_item(n + 1, kind, text));
+                    block.push_str(&self.dialect.list_item(start + n, kind, text));
                 }
                 block.push('\n');
                 out.push_str(&block);
@@ -773,6 +924,16 @@ impl<'a> Walk<'a> {
                     out.push_str(&self.dialect.list_item(item_index, kind, &text));
                 }
             } else if self.notes_in_doc.contains(&node.name) && canon != "פריט" {
+                if !matches!(node.name.as_str(), "הערה" | "fnote") {
+                    self.warn(
+                        "note stream",
+                        format!(
+                            "a note written with #{} keeps its text as an ordinary footnote in {} — its stream and tier are not carried",
+                            node.name,
+                            self.dialect.name()
+                        ),
+                    );
+                }
                 let text = self.inner(&node, false).trim().to_string();
                 let at_line_start = out.is_empty() || out.ends_with('\n');
                 // An Org note at the start of a line is written inline
@@ -801,7 +962,42 @@ impl<'a> Walk<'a> {
                 if text.trim().is_empty() {
                     out.push_str(&text);
                 } else {
+                    if !self.dialect.carries(kind) {
+                        self.warn(
+                            kind,
+                            format!(
+                                "{} has no {} — the words are kept without it",
+                                self.dialect.name(),
+                                kind.replace("smallcaps", "small caps")
+                            ),
+                        );
+                    }
                     out.push_str(&self.dialect.emphasis(kind, &text));
+                }
+            } else if matches!(node.name.as_str(), "מקביל" | "parallel") {
+                // Parallel texts: no plain-text format has facing columns or
+                // pages. Both sides are kept, one after the other, and the
+                // other document's name (a string argument, not prose) is not
+                // written into the text. This used to fall through to the
+                // generic branch and print the quoted file name as a paragraph.
+                self.warn(
+                    "parallel text",
+                    format!(
+                        "a parallel text has no {} equivalent — both sides are kept one after the other",
+                        self.dialect.name()
+                    ),
+                );
+                let mut sides: Vec<(usize, usize)> = self.content_args(&node);
+                sides.extend(node.bodies.iter().copied());
+                let halves: Vec<String> = sides
+                    .into_iter()
+                    .map(|(a, b)| self.walk(a, b, None, false).trim().to_string())
+                    .filter(|t| !t.is_empty())
+                    .collect();
+                if !halves.is_empty() {
+                    out.push_str("\n\n");
+                    out.push_str(&halves.join("\n\n"));
+                    out.push_str("\n\n");
                 }
             } else if canon == "ציטוט" {
                 let text = self.inner(&node, false).trim().to_string();
@@ -840,6 +1036,33 @@ impl<'a> Walk<'a> {
             String::new()
         }
     }
+}
+
+/// Where a numbered list starts: `התחלה: 3` or `start: 3` in its own arguments.
+///
+/// The export numbered every list from 1, which quietly renumbered a list the
+/// writer started at another value.
+fn list_start(node: &Node, text: &str, facts: &Facts) -> Option<usize> {
+    let (a, b) = node.args?;
+    for (ga, gb) in split_args(text, facts, a, b) {
+        let arg = text[ga..gb].trim();
+        let rest = match arg
+            .strip_prefix("התחלה")
+            .or_else(|| arg.strip_prefix("start"))
+        {
+            Some(rest) => rest,
+            None => continue,
+        };
+        let Some(value) = rest.trim_start().strip_prefix(':') else {
+            continue;
+        };
+        if let Ok(n) = value.trim().parse::<usize>() {
+            if n >= 1 {
+                return Some(n);
+            }
+        }
+    }
+    None
 }
 
 fn first_string_arg(args: &str) -> Option<String> {
@@ -889,7 +1112,7 @@ fn tidy(text: &str) -> String {
     format!("{}\n", out.join("\n").trim())
 }
 
-fn render(source: &str, dialect: Dialect) -> String {
+fn render(source: &str, dialect: Dialect) -> (String, Vec<Warning>) {
     let src = resolve_deferred(source);
     let facts = scan_bytes(&src, false);
     let ns = nodes(&src, &facts);
@@ -898,22 +1121,25 @@ fn render(source: &str, dialect: Dialect) -> String {
     let mut walk = Walk {
         text: &src,
         ns: &ns,
+        facts: &facts,
         by_start,
         dialect,
         notes_in_doc: rules.body,
         collected: Vec::new(),
+        warnings: Vec::new(),
     };
     let mut text = walk.walk(0, src.len(), None, false);
     if !walk.collected.is_empty() {
         text.push_str(&dialect.notes(&walk.collected));
     }
     let tidy = tidy(&text);
-    if dialect == Dialect::Org {
+    let out = if dialect == Dialect::Org {
         // A forced break at the end of a source line must not become a blank line.
         tidy.replace("\\\\\n\n", "\\\\\n")
     } else {
         tidy
-    }
+    };
+    (out, walk.warnings)
 }
 
 // ---------------------------------------------------------------- Org in
@@ -1862,7 +2088,7 @@ pub fn format_request(input: &str) -> Reply {
     match (from, to) {
         ("ksav", "markdown") => {
             let markup = v.get("markup").and_then(Value::as_bool).unwrap_or(true);
-            let out = render(
+            let (out, warnings) = render(
                 text,
                 if markup {
                     Dialect::Markdown
@@ -1870,12 +2096,16 @@ pub fn format_request(input: &str) -> Reply {
                     Dialect::Plain
                 },
             );
-            Reply::ok(json!({ "text": out }))
+            Reply::ok(json!({ "text": out, "warnings": warnings }))
         }
         ("ksav", "plaintext" | "plain") => {
-            Reply::ok(json!({ "text": render(text, Dialect::Plain) }))
+            let (out, warnings) = render(text, Dialect::Plain);
+            Reply::ok(json!({ "text": out, "warnings": warnings }))
         }
-        ("ksav", "org") => Reply::ok(json!({ "text": render(text, Dialect::Org) })),
+        ("ksav", "org") => {
+            let (out, warnings) = render(text, Dialect::Org);
+            Reply::ok(json!({ "text": out, "warnings": warnings }))
+        }
         ("org", "ksav") => {
             let answer = from_org(text);
             let mut obj = answer.as_object().cloned().unwrap_or_default();
@@ -2129,6 +2359,135 @@ mod tests {
         );
         let answer = convert("markdown", "org", "x");
         assert_eq!(answer["ok"], false);
+    }
+
+    /// A setting, a channel declaration, a region and a chunk anchor print
+    /// nothing. The export dropped the twelve settings it named and let the
+    /// rest fall through to the generic branch, which walked their arguments —
+    /// so `#הגדרות_אות(גודל: 12)` became ``גודל: 12`` in the .md file, and a
+    /// channel declaration wrote its quoted name and options into the text.
+    #[test]
+    fn settings_and_declarations_do_not_write_their_arguments_as_prose() {
+        let text = "#הגדרות_אות(גודל: 12)\n\n#הגדרות_כותרת2(גודל: 14)\n\n#image_config(רוחב: 5)\n\n#ערוץ(\"צד\", מיקום: \"צד\")\n\n#אזור(\"תחתית\")\n\n#עוגן(\"א\")\n\nטקסט #הדגשה[חשוב].\n";
+        for to in ["markdown", "org", "plaintext"] {
+            let out = convert("ksav", to, text)["text"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            assert!(out.contains("טקסט"), "{to}: {out}");
+            assert!(out.contains("חשוב"), "{to}: {out}");
+            assert!(!out.contains("גודל"), "{to}: {out}");
+            assert!(!out.contains("רוחב"), "{to}: {out}");
+            assert!(!out.contains("מיקום"), "{to}: {out}");
+            assert!(!out.contains("תחתית"), "{to}: {out}");
+            assert!(!out.contains("#ערוץ"), "{to}: {out}");
+        }
+    }
+
+    /// A parallel text is two sides no plain-text format can set side by side.
+    /// The generic branch walked the call's arguments and wrote the other
+    /// document's quoted name into the text as a paragraph of its own; the two
+    /// bodies joined with a space carried no sign one was a separate side.
+    #[test]
+    fn a_parallel_text_keeps_both_sides_and_never_prints_the_file_name() {
+        let two = "#מקביל([צד שמאל], [צד ימין])\n";
+        let answer = convert("ksav", "markdown", two);
+        let out = answer["text"].as_str().unwrap();
+        assert!(out.contains("צד שמאל"), "{out}");
+        assert!(out.contains("צד ימין"), "{out}");
+        assert!(out.find("צד שמאל") < out.find("צד ימין"), "{out}");
+        let warnings = answer["warnings"].as_array().unwrap();
+        assert!(
+            warnings.iter().any(|w| w["feature"] == "parallel text"),
+            "{warnings:?}"
+        );
+        let named = convert("ksav", "markdown", "#מקביל(\"other.ksav\")\n\nשלום\n");
+        let out = named["text"].as_str().unwrap();
+        assert!(out.contains("שלום"), "{out}");
+        assert!(!out.contains("other.ksav"), "{out}");
+    }
+
+    /// `#קו_תחתון`, `#עילי`, `#תחתי` and `#רברבתי` had no entry in the mark
+    /// table, so they fell through to the generic container branch and their
+    /// words came out unmarked in every plain-text format. Markdown has no
+    /// underline, so it keeps the words and says so.
+    #[test]
+    fn underline_and_the_other_marks_reach_the_dialects_that_have_them() {
+        let org = convert("ksav", "org", "טקסט #קו_תחתון[חשוב] #עילי[א] #תחתי[ב]\n");
+        let out = org["text"].as_str().unwrap();
+        assert!(out.contains("_חשוב_"), "{out}");
+        assert!(out.contains("^{א}"), "{out}");
+        assert!(out.contains("_{ב}"), "{out}");
+
+        let md = convert("ksav", "markdown", "טקסט #קו_תחתון[חשוב]\n");
+        let out = md["text"].as_str().unwrap();
+        assert!(out.contains("חשוב"), "{out}");
+        let warnings = md["warnings"].as_array().unwrap();
+        assert!(
+            warnings.iter().any(|w| w["feature"] == "underline"),
+            "{warnings:?}"
+        );
+        // The English spelling of the command reaches the same table.
+        let en = convert("ksav", "org", "#uline[ג]\n");
+        assert!(en["text"].as_str().unwrap().contains("_ג_"), "{en}");
+    }
+
+    /// A nested list arrived as its parent item's text with a newline in it,
+    /// and was written out flush left: every nested item became a sibling.
+    #[test]
+    fn a_nested_list_keeps_its_indentation() {
+        let text = "#רשימה(פריט[חיצוני #רשימה(פריט[פנימי],)], פריט[שני],)\n";
+        for to in ["markdown", "org"] {
+            let out = convert("ksav", to, text)["text"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            assert!(
+                out.contains("  - פנימי") || out.contains("  * פנימי"),
+                "{to}: {out}"
+            );
+            assert!(out.contains("שני"), "{to}: {out}");
+        }
+    }
+
+    /// `#טבלה(עמודות: 2, [א], [ב])` writes its cells as bare content blocks.
+    /// The export looked for `תא[…]` children and the table's trailing bodies,
+    /// found neither, and returned nothing — the whole table was lost.
+    #[test]
+    fn a_table_of_bare_content_block_cells_is_exported() {
+        let text = "#טבלה(עמודות: 2, [א], [ב], [ג], [ד])\n";
+        let answer = convert("ksav", "markdown", text);
+        let out = answer["text"].as_str().unwrap();
+        assert!(out.contains("| א | ב |"), "{out}");
+        assert!(out.contains("| ג | ד |"), "{out}");
+        let plain = convert("ksav", "plaintext", text);
+        let out = plain["text"].as_str().unwrap();
+        assert!(out.contains("א\tב"), "{out}");
+        assert!(out.contains("ג\tד"), "{out}");
+    }
+
+    /// A numbered list that starts at 3 was renumbered from 1 on export.
+    #[test]
+    fn a_numbered_list_keeps_its_start() {
+        let text = "#ממוספרת(התחלה: 3, פריט[א], פריט[ב])\n";
+        let out = convert("ksav", "markdown", text)["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(out.contains("3. א"), "{out}");
+        assert!(out.contains("4. ב"), "{out}");
+    }
+
+    /// The cross-reference's target name was dropped with the number it prints:
+    /// `#הפניה("א")` exported as bare `(§)`, with nothing to say which note it
+    /// pointed at.
+    #[test]
+    fn a_reference_keeps_the_name_it_points_at() {
+        let out = convert("ksav", "markdown", "ראו #הפניה(\"הערה א\")\n")["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(out.contains("(§ הערה א)"), "{out}");
     }
 
     #[test]

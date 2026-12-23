@@ -571,9 +571,11 @@ export type KeyPress = Pick<KeyboardEvent, "key" | "code" | "ctrlKey" | "metaKey
  *   digit lands here too, so `Mod-Shift-8` is not `Mod-*`.
  *
  * `keylayout.test.mjs` puts the same keydowns through CodeMirror and through
- * this, layout by layout, and they must agree. What it cannot hold, because
- * what the keyboard sends is not knowable from here, is still read by position
- * and may differ from the editor:
+ * this, layout by layout, and they must agree. It also refuses a shipped
+ * binding on a bare or Shift-only character key — the one class where the two
+ * readers disagree by construction — so the split cannot widen silently. What
+ * it cannot hold, because what the keyboard sends is not knowable from here, is
+ * still read by position and may differ from the editor:
  *
  * - **Punctuation on a layout that moves it** (`hideBlock` and `hiddenBreak`
  *   on `/`, `narrow` and `widen` on `,` and `.`, the zoom pair on `=` and `-`,

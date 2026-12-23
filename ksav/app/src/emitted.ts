@@ -7,7 +7,7 @@
 // emitter's line map (#271).
 
 import type { BuildGap, BuildResult } from "./api";
-import { bodyOnScreen, buildForExport } from "./compile";
+import { buildForExport, exportBody } from "./compile";
 import { el } from "./dom";
 import { buildMap, emittedLineForOffset, setHostMap } from "./emittedmap";
 import { t, tf } from "./i18n";
@@ -43,7 +43,7 @@ function draw(res: BuildResult | null): void {
         if (offset !== undefined) jumpToSourceOffset(offset, paneId);
       }),
     );
-    setHostMap(host, buildMap(res?.line_map ?? [], bodyOnScreen().body));
+    setHostMap(host, buildMap(res?.line_map ?? [], exportBody().body));
   }
 }
 

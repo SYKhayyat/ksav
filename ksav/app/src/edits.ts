@@ -32,10 +32,12 @@
 
 import type {
   Backend,
+  BracketsAnswer,
   CommandEditAnswer,
   InsertEditAnswer,
   ListEditAnswer,
   NoteFlowAnswer,
+  StructureAnswer,
 } from "./api";
 import * as runtime from "./runtime";
 
@@ -47,6 +49,8 @@ const NOTHING = {
   commandEdit: {} as CommandEditAnswer,
   noteFlow: { note: null, edit: null } as NoteFlowAnswer,
   insertEdit: {} as InsertEditAnswer,
+  brackets: { problems: [], edits: [] } as BracketsAnswer,
+  structure: { structure: null } as StructureAnswer,
 };
 
 // ---------------------------------------------------------------- the asks
@@ -77,6 +81,68 @@ export async function insertEdit(text: string, op: string, args: Args = {}): Pro
   const b = backend();
   if (!b || typeof b.insertEdit !== "function") return NOTHING.insertEdit;
   return b.insertEdit(text, op, args);
+}
+
+/**
+ * Which brackets enclose a caret, where moving out of them lands, and what is
+ * unbalanced.
+ *
+ * `analyze` is the one ask with a fixed shape (`problems`, `edits`, `healed`),
+ * because the compile path and the linter both read it; `enclosing` and
+ * `move-out` are one question each with one `pos`.
+ */
+export async function brackets(
+  text: string,
+  op: "enclosing" | "move-out" | "analyze",
+  pos?: number,
+  mode?: "innermost" | "outermost",
+): Promise<BracketsAnswer> {
+  const b = backend();
+  if (!b || typeof b.brackets !== "function") return NOTHING.brackets;
+  return b.brackets(text, op, pos, mode);
+}
+
+/**
+ * Which structure the caret is in, and where it stands in it.
+ *
+ * `at` is the structure holding the caret; `near` is the same question asked of
+ * a caret that has just stepped out of one — the sticky ribbon reads it so the
+ * strip does not vanish on the character after the closing bracket.
+ */
+export async function structure(
+  text: string,
+  pos: number,
+  op: "at" | "near" = "at",
+): Promise<StructureAnswer> {
+  const b = backend();
+  if (!b || typeof b.structure !== "function") return NOTHING.structure;
+  return b.structure(text, pos, op);
+}
+
+/**
+ * The engine's bracket analysis of `text`, for a reader that cannot await.
+ *
+ * `null` until the answer lands: an ask is made and the reader answers
+ * conservatively ("nothing is wrong that I know of") for that frame. The lens
+ * fold chip and the inline repair are the callers; the compile path and the
+ * linter await the ask itself rather than reading this.
+ */
+export function bracketAnalysis(text: string): BracketsAnswer | null {
+  return remembered<BracketsAnswer>("brackets:analyze", text, () => brackets(text, "analyze"));
+}
+
+/**
+ * The same analysis, awaited — for a reader that can wait.
+ *
+ * The compile is the caller, and keeping the answer on the shelf is the point:
+ * the synchronous readers (the print banner, the fold chip) then answer from the
+ * very answer the compile used, instead of asking a second time or guessing.
+ */
+export async function bracketAnalysisNow(text: string): Promise<BracketsAnswer> {
+  const b = backend();
+  const answer = await brackets(text, "analyze");
+  if (b) remember(b, "brackets:analyze", text, answer);
+  return answer;
 }
 
 // ---------------------------------------------------------------- the shelf
@@ -137,10 +203,51 @@ export function remembered<T>(
       if (shelf.get(key) !== slot) return;
       slot.answer = answer;
       slot.pending = false;
+      tell();
     },
     () => {
       if (shelf.get(key) === slot) shelf.delete(key);
     },
   );
   return null;
+}
+
+/** Put an answer that has already landed on the shelf, for the synchronous readers. */
+function remember<T>(b: Backend, key: string, text: string, answer: T): void {
+  const shelf = shelfOf(b);
+  shelf.set(key, { text, answer, pending: false });
+  trim(shelf);
+  tell();
+}
+
+// ---------------------------------------------------------------- the telling
+//
+// A synchronous reader answers conservatively while the ask is out, and that
+// answer changes under it when the answer lands. A surface that has already
+// drawn the control is told, so it can redraw with the engine's answer instead
+// of showing "not enabled" until the next caret move — the one visible cost of
+// asking instead of computing, and this is what removes it.
+
+const LISTENERS = new Set<() => void>();
+let telling = false;
+
+/** Ask to be told when an answer lands on the shelf. */
+export function onEditAnswer(fn: () => void): void {
+  LISTENERS.add(fn);
+}
+
+/** One redraw per batch of answers: a caret move asks a dozen questions at once. */
+function tell(): void {
+  if (telling) return;
+  telling = true;
+  void Promise.resolve().then(() => {
+    telling = false;
+    for (const fn of LISTENERS) {
+      try {
+        fn();
+      } catch (e) {
+        console.warn("ksav: a surface could not redraw on an editing answer", e);
+      }
+    }
+  });
 }

@@ -1,7 +1,7 @@
 // The two repairs a writer can click, and what they do to a real document.
 //
-// `bracket-lint.ts` and `apparatus-lint.ts` are the editor halves of
-// `brackets.ts` and `apparatus.ts`. Both were unreachable from the test suite —
+// `bracket-lint.ts` and `apparatus-lint.ts` are the editor halves of the
+// engine's `brackets` service and of `apparatus.ts`. Both were unreachable from the test suite —
 // neither was on `run.mjs`'s module list — and both are one-click *edits*, which
 // is the most expensive kind of untested code in a writing tool: the model can
 // be right and the dispatch still delete the wrong span.
@@ -18,127 +18,106 @@
 import { check, ok, notOk, fakeView, installChrome } from "./harness.mjs";
 import { healAll } from "../.tmp-test/bracket-lint.mjs";
 import { renderAllNotes } from "../.tmp-test/apparatus-lint.mjs";
-import { analyze } from "../.tmp-test/brackets.mjs";
-import * as runtime from "../.tmp-test/runtime.mjs";
 import { unrendered } from "../.tmp-test/apparatus.mjs";
+import { stubEdits } from "./fakeedits.mjs";
 
 export async function run() {
   const chrome = installChrome();
-  const was = runtime.backend;
-  // The view no longer parses for its diagnostics: the engine's `brackets`
-  // service answers, and this stub answers with the reference still in
-  // `brackets.ts` (#444) so the dispatch half is what these cases exercise.
-  runtime.setBackend({
-    ...(was ?? {}),
-    brackets: async (text, op) => (op === "analyze" ? { ...analyze(text), orphans: [], lists: [] } : {}),
-  });
   try {
     // ------------------------------------------------ healing brackets
+    //
+    // The findings and the edits are the engine's `brackets analyze` answer
+    // (#444). What is driven here is the *dispatch*: that a heal dispatches what
+    // the answer names, says how many problems it closed, and changes nothing
+    // when the ask is dropped. Which document is unbalanced, where a closer
+    // belongs and that healing moves no line are asked of the running engine in
+    // `test/rules/editrules.mjs`.
 
     {
       const doc = "פתיחה#הערה[הגוף לא נסגר\nעוד שורה\n";
       const v = fakeView(doc, 0);
-      check("the document is diagnosed as unbalanced", analyze(doc).problems.length, 1);
-      check("the heal reports what it closed", await healAll(v), 1);
-      check("and the document is balanced afterwards", analyze(v.text()).problems, []);
-      ok("the writer's own text survived it", v.text().includes("הגוף לא נסגר"));
+      const edits = stubEdits({
+        brackets: () => ({
+          problems: [{ kind: "unclosed", pos: 10, ch: "[", closer: "]", cmd: "הערה", healAt: 23 }],
+          edits: [{ from: 23, to: 23, insert: "]" }],
+          healed: "פתיחה#הערה[הגוף לא נסגר]\nעוד שורה\n",
+        }),
+      });
+      try {
+        check("the heal reports what the engine closed", await healAll(v), 1);
+        check("the engine was asked to analyze the writer's text", edits.to("brackets")[0], {
+          service: "brackets",
+          text: doc,
+          op: "analyze",
+          args: { pos: undefined, mode: undefined },
+        });
+        check(
+          "and the document is what the answer's edits make of it",
+          v.text(),
+          "פתיחה#הערה[הגוף לא נסגר]\nעוד שורה\n",
+        );
+        ok("the writer's own text survived it", v.text().includes("הגוף לא נסגר"));
+      } finally {
+        edits.restore();
+      }
     }
 
     {
-      // Several at once. Healing one at a time and re-scanning is what the
-      // module does internally; what matters here is that the answer is stable.
-      const doc = "א#הערה[אחת\nב#הדגשה[שתיים\nג#נטוי[שלוש\n";
+      // Several at once: the edits are a batch and they are dispatched in the
+      // answer's order, so two closers at one point land nested the right way.
+      const doc = "א#הערה[אחת\nב#הדגשה[שתיים\n";
       const v = fakeView(doc, 0);
-      check("three problems", analyze(doc).problems.length, 3);
-      check("all three close", await healAll(v), 3);
-      check("and nothing is left", analyze(v.text()).problems, []);
+      const edits = stubEdits({
+        brackets: () => ({
+          problems: [
+            { kind: "unclosed", pos: 8, ch: "[", closer: "]", healAt: 14 },
+            { kind: "unclosed", pos: 18, ch: "[", closer: "]", healAt: 27 },
+          ],
+          edits: [
+            { from: 14, to: 14, insert: "]" },
+            { from: 27, to: 27, insert: "]" },
+          ],
+          healed: "…",
+        }),
+      });
+      try {
+        check("all three close at once", await healAll(v), 2);
+        check("and both closers landed", v.text(), "א#הערה[אחת]\nב#הדגשה[שתיים]\n");
+      } finally {
+        edits.restore();
+      }
     }
 
     {
-      // The documents §1 established the compiler *accepts*. A heal that fires
-      // on these is the bug that was live: it deleted a real closing paren, a
-      // real closing bracket, and appended a bogus `]` — and the preview then
-      // rendered the corrupted text, because the preview compiles the healed
-      // copy. Asserted as "changes nothing", from both ends.
-      const legal = [
-        `#רשימה(פריט[דברי רש"י],)\n`,
-        `#הערה_זרם("a)b")[גוף]\n`,
-        `#הדגשה[סוגר \\] בתוך]\n`,
-      ];
-      for (const doc of legal) {
-        const v = fakeView(doc, 0);
-        check(`nothing to heal in ${JSON.stringify(doc.slice(0, 18))}`, analyze(doc).problems, []);
-        check("and the heal declines", await healAll(v), 0);
+      // Nothing to repair: no dispatch at all, and the source is byte-identical.
+      const doc = "טקסט ללא בעיה\n";
+      const v = fakeView(doc, 0);
+      const edits = stubEdits({ brackets: () => ({ problems: [], edits: [], healed: doc }) });
+      try {
+        check("the heal declines", await healAll(v), 0);
         check("leaving the source byte-identical", v.text(), doc);
+      } finally {
+        edits.restore();
       }
     }
 
     {
-      // Punctuation. Reported against the Word import — "reports missing
-      // brackets and then renders correctly" — and it renders correctly because
-      // there is nothing wrong with it. Hebrew typed in visual order stores a
-      // parenthetical as `)טקסט(`, which read as a stray closer *and* an
-      // unclosed opener, twice per parenthetical, with a repair button beside
-      // each that would have written brackets into the writer's sentences.
-      //
-      // Every document here compiles: `engine/tests/delimiters.rs` is the
-      // oracle, and it asks the compiler rather than assuming.
-      const prose = [
-        "טקסט) מיותר\n",
-        "שלום (עולם\n",
-        ")טקסט(\n",
-        "1) פריט ראשון\n",
-        "#הדגשה[מודגש (ולא נסגר]\n",
-      ];
-      for (const doc of prose) {
-        const v = fakeView(doc, 0);
-        check(`a paren in prose is not a delimiter: ${JSON.stringify(doc.trim())}`, analyze(doc).problems, []);
-        check("and the heal declines", await healAll(v), 0);
-        check("leaving the sentence alone", v.text(), doc);
+      // A dropped ask repairs nothing. An invented repair would be a change to
+      // the writer's text that no rule stands behind, and a rejection escaping
+      // into the command table is a crash panel over a bracket.
+      const doc = "טקסט] רגיל\n";
+      const v = fakeView(doc, 0);
+      const edits = stubEdits({
+        brackets: () => {
+          throw new Error("the engine is not there");
+        },
+      });
+      try {
+        check("a dropped ask closes nothing", await healAll(v), 0);
+        check("and the writer's text is untouched", v.text(), doc);
+      } finally {
+        edits.restore();
       }
-    }
-
-    {
-      // In code it is structure again, and the chiluk is the `#`.
-      const doc = "#כותרת(רמה: 1)[פרק]\n#כותרת(רמה: 1\n";
-      const problems = analyze(doc).problems;
-      check("an unclosed argument list is still a problem", problems.length, 1);
-      check("and it is the opener that never closed", problems[0].ch, "(");
-    }
-
-    {
-      // A stray closer is deleted, not "closed". The two repairs are different
-      // edits and the module picks between them by kind.
-      //
-      // A `]`, and it used to be a `)`. A parenthesis in a sentence is not a
-      // delimiter — `engine/tests/delimiters.rs` asks the compiler, and it
-      // compiles — so this had been testing the repair through the one document
-      // shape where the finding itself was wrong.
-      const doc = "טקסט רגיל] המשך\n";
-      const v = fakeView(doc, 0);
-      ok("a stray closer is a problem", analyze(doc).problems.length > 0);
-      ok("it is repaired", (await healAll(v)) > 0);
-      check("and the result is clean", analyze(v.text()).problems, []);
-      ok("by removing it rather than adding more", v.text().length < doc.length);
-    }
-
-    {
-      // An unterminated block comment is closed, and closed *without* adding a
-      // line. This is not cosmetic: `compile.ts` compiles the healed copy on
-      // every keystroke and maps the engine's line numbers straight back onto
-      // the writer's text, which is only sound while the repair leaves the line
-      // count alone. It used to append a newline before the closer, and this
-      // was the one document shape where that invariant was false.
-      const doc = "/* פתוח ולא נסגר\nהמשך\n";
-      const v = fakeView(doc, 0);
-      ok("it is diagnosed", analyze(doc).problems.length > 0);
-      ok("and repaired", (await healAll(v)) > 0);
-      check("the comment is closed", analyze(v.text()).problems, []);
-      check(
-        "and the line count is exactly what the writer left",
-        v.text().split(String.fromCharCode(10)).length,
-        doc.split(String.fromCharCode(10)).length,
-      );
     }
 
     // ------------------------------------------------ rendering collected notes
@@ -257,15 +236,24 @@ export async function run() {
       // writing a dump must not unbalance the document.
       const doc = "א#מדור_א[פתוח\n";
       const v = fakeView(doc, 0);
-      ok("it is both unbalanced and unrendered", analyze(doc).problems.length > 0);
-      await healAll(v);
-      renderAllNotes(v);
-      check("after both repairs the brackets balance", analyze(v.text()).problems, []);
-      check("and the notes render", unrendered(v.text()), []);
-      notOk("and the writer's word is still there", !v.text().includes("פתוח"));
+      const edits = stubEdits({
+        brackets: () => ({
+          problems: [{ kind: "unclosed", pos: 8, ch: "[", closer: "]", healAt: 14 }],
+          edits: [{ from: 14, to: 14, insert: "]" }],
+          healed: "א#מדור_א[פתוח]\n",
+        }),
+      });
+      try {
+        await healAll(v);
+        renderAllNotes(v);
+        check("after both repairs the brackets balance", v.text(), "א#מדור_א[פתוח]\n");
+        check("and the notes render", unrendered(v.text()), []);
+        notOk("and the writer's word is still there", !v.text().includes("פתוח"));
+      } finally {
+        edits.restore();
+      }
     }
   } finally {
-    runtime.setBackend(was);
     chrome.restore();
   }
 }

@@ -120,6 +120,7 @@ const INVENTORY = {
   // wrote, or the empty string.
   "src/actionsurface.ts:tieredNoteHere": "guarded; tieredNoteHere answers empty rather than rejecting",
   "src/assets.ts:insertSnippet": "guarded; insertSnippet never rejects — a refusal answers false",
+  "src/compartments.ts:insertSnippet": "guarded; a completed note is handed to the one insertion path, which cannot reject",
   "src/destinations.ts:insertSnippet": "guarded; insertSnippet never rejects — a refusal answers false",
   "src/formulas.ts:insertSnippet": "guarded; insertSnippet never rejects — a refusal answers false",
   "src/girsa.ts:insertSnippet": "guarded; insertSnippet never rejects — a refusal answers false",
@@ -143,6 +144,10 @@ const INVENTORY = {
   "src/main.ts:renderMarksPane": "guarded; the words ask answers empty rather than rejecting",
   "src/main.ts:renderNotesPane": "guarded; the words ask answers empty rather than rejecting",
   "src/main.ts:renderReviewPanel": "guarded; the words ask answers empty rather than rejecting",
+  // The outline ask is wrapped in its own try/catch (`rowlists.ts`): a dropped
+  // or failed answer leaves the panel as it was, so the three call sites that
+  // start it without waiting are safe.
+  "src/main.ts:renderOutline": "guarded; a dropped outline ask leaves the panel unchanged",
   "src/reviewpanel.ts:renderReviewPanel": "guarded; the words ask answers empty rather than rejecting",
   "src/actionsurface.ts:openSpellMenu": "guarded; the menu's own failure path",
   // The extension list moved here in the `main.ts` split; the same call, the
@@ -163,6 +168,9 @@ const INVENTORY = {
   // The box's debounce timer starts `lookup`, whose whole body is a try/catch
   // that shows a failed query through `troubleSaid` in the box itself.
   "src/smartnav.ts:lookup": "guarded; a failed query is shown in the box through troubleSaid",
+  // `askTag` answers null on any failed ask, so the two fire-and-forget call
+  // sites (`tagselect.ts` itself) only ever see a tag or nothing.
+  "src/tagselect.ts:askTag": "guarded; a dropped tag ask answers null rather than rejecting",
 
   // --- no promise at all ------------------------------------------------------
   // These return a number, a boolean, or nothing. `void f()` on a value that is
@@ -170,6 +178,15 @@ const INVENTORY = {
   // noise pretending to be safety. `startFind` and `renumberAll` were on this
   // list and were briefly wrapped; the typechecker said `number` and `boolean`
   // are not `Promise<unknown>`, which is the honest answer.
+  // The repairs are the engine's `brackets analyze` answer now (#444), so
+  // `healAll` answers a promise and the two callers that fire it without waiting
+  // — the lint's own "fix all" action and `healBrackets` — rely on its guard:
+  // `analysis()` catches a dropped ask and answers "nothing to repair", so the
+  // promise cannot reject. `healOne` is the same guard on the one-click repair.
+  "src/bracket-lint.ts:healAll": "guarded; a dropped ask repairs nothing and the promise cannot reject",
+  "src/bracket-lint.ts:healOne": "guarded; the same ask as healAll, and a dropped ask dispatches nothing",
+  "src/actionsurface.ts:healAll": "guarded; healAll cannot reject, and the `then` only writes the status line",
+  "src/bracket-lint.ts:applyBracketList": "guarded; a dropped ask changes nothing — the lists are in the engine's `brackets analyze` answer",
   "src/apparatus-lint.ts:renderAllNotes": "returns the number of dumps added; no promise",
   "src/appheader.ts:undoHere": "a synchronous command that returns a boolean; no promise",
   // moved with the layout scan (wave 5 of #188)

@@ -33,6 +33,8 @@ import * as exports_ from "../.tmp-test/exports.mjs";
 import * as runtime from "../.tmp-test/runtime.mjs";
 import { drawPages } from "../.tmp-test/preview.mjs";
 import { DICTS } from "../.tmp-test/i18n.mjs";
+import { bracketAnalysis } from "../.tmp-test/edits.mjs";
+import { stubEdits, settledEdits } from "./fakeedits.mjs";
 
 /**
  * Put pages on the screen, which is not the same as recording a compile.
@@ -221,6 +223,35 @@ const statusDetail = () => globalThis.document.getElementById("status").title;
 const UNBALANCED = "פתיחה#הערה[הגוף לא נסגר\nעוד שורה\n";
 const BALANCED = "פתיחה#הערה[הגוף נסגר] סוף.\n";
 
+/**
+ * Put the engine's bracket analysis on the shelf for the document open now.
+ *
+ * The print banner is drawn synchronously — `window.open` has to happen inside
+ * the click — so the analysis it reads is the one already landed, and a document
+ * that has compiled has exactly that: the compile asks `brackets analyze` and
+ * keeps the answer. The count is the engine's (#444), so the test stands in for
+ * the engine rather than for the rule.
+ */
+async function warmAnalysis(problems) {
+  const edits = stubEdits({
+    brackets: (text) => ({
+      problems: Array.from({ length: problems }, (_, i) => ({
+        kind: "unclosed",
+        pos: i,
+        ch: "[",
+        closer: "]",
+        cmd: "הערה",
+        healAt: 0,
+      })),
+      edits: [],
+      healed: text,
+    }),
+  });
+  bracketAnalysis(runtime.docText());
+  await settledEdits();
+  return edits;
+}
+
 export async function run() {
   const restore = installDom();
   try {
@@ -233,44 +264,60 @@ export async function run() {
       // The bug, from the writer's end: an unbalanced document, and what reaches
       // the paper is the repaired copy.
       withDoc(UNBALANCED);
-      captured.printed = null;
-      exports_.doPrint();
-      ok("print opened a window", !!captured.printed);
-      ok(
-        "print says the pages were built from a repair",
-        /<div class="healed">/.test(captured.printed.html),
-      );
-      ok(
-        "and says it in the status bar too",
-        statusText().includes("⚠"),
-      );
-      check("the status bar calls it a warning", statusClass(), "warn");
-      // The banner is on the screen and not on the paper. Printing the warning
-      // would be a second bug in the opposite direction.
-      ok(
-        "the banner is suppressed when printing",
-        /@mediaprint\{\.healed\{display:none\}\}/.test(captured.printed.html.replace(/\s+/g, "")),
-      );
+      const edits = await warmAnalysis(1);
+      try {
+        captured.printed = null;
+        exports_.doPrint();
+        ok("print opened a window", !!captured.printed);
+        ok(
+          "print says the pages were built from a repair",
+          /<div class="healed">/.test(captured.printed.html),
+        );
+        ok(
+          "and says it in the status bar too",
+          statusText().includes("⚠"),
+        );
+        check("the status bar calls it a warning", statusClass(), "warn");
+        // The banner is on the screen and not on the paper. Printing the warning
+        // would be a second bug in the opposite direction.
+        ok(
+          "the banner is suppressed when printing",
+          /@mediaprint\{\.healed\{display:none\}\}/.test(captured.printed.html.replace(/\s+/g, "")),
+        );
+      } finally {
+        edits.restore();
+      }
     }
 
     {
       // And the control: a balanced document prints with nothing added.
       withDoc(BALANCED);
-      captured.printed = null;
-      globalThis.document.getElementById("status").textContent = "";
-      exports_.doPrint();
-      notOk("a balanced document gets no banner", /<div class="healed">/.test(captured.printed.html));
-      check("and nothing is said about it", statusText(), "");
+      const edits = await warmAnalysis(0);
+      try {
+        captured.printed = null;
+        globalThis.document.getElementById("status").textContent = "";
+        exports_.doPrint();
+        notOk("a balanced document gets no banner", /<div class="healed">/.test(captured.printed.html));
+        check("and nothing is said about it", statusText(), "");
+      } finally {
+        edits.restore();
+      }
     }
 
     {
-      // The number in the warning is the number of repairs, not a fixed string.
+      // The number in the warning is the number of problems the engine reported,
+      // not a fixed string.
       withDoc("א#הערה[אחת\nב#הדגשה[שתיים\n");
-      captured.printed = null;
-      exports_.doPrint();
-      const n = DICTS.he.previewHealed.replace("{0}", "2");
-      ok("the count is the document's own", captured.printed.html.includes("2") && statusText().includes("2"));
-      ok("and it is the translated sentence", n.includes("2"));
+      const edits = await warmAnalysis(2);
+      try {
+        captured.printed = null;
+        exports_.doPrint();
+        const n = DICTS.he.previewHealed.replace("{0}", "2");
+        ok("the count is the document's own", captured.printed.html.includes("2") && statusText().includes("2"));
+        ok("and it is the translated sentence", n.includes("2"));
+      } finally {
+        edits.restore();
+      }
     }
 
     // ------------------------------------------------ 1b. print and the range

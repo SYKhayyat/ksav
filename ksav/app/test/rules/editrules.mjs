@@ -116,6 +116,337 @@ async function main() {
     same("commandedit · fold-lists · the line of every list at that depth", lists.lines?.length, 1);
   }
 
+  // ---- structure: which structure the caret is in, and where it stands ------
+
+  {
+    const L = "#רשימה(\n  פריט[ראשון],\n  פריט[שני],\n  פריט[שלישי],\n)\n";
+    const at = await ask("/structure", { text: L, pos: L.indexOf("שני"), op: "at" });
+    same("structure · at · the innermost structure holding the caret, and where it stands in it", [at.structure, at.where?.row, at.where?.rows], ["list", 2, 3]);
+    const T = "#טבלה(עמודות: 2,\n  תא[א], תא[ב],\n  תא[ג], תא[ד],\n)\n";
+    const cell = await ask("/structure", { text: T, pos: T.indexOf("ג"), op: "at" });
+    same("structure · at · a table cell: its row and its column", [cell.structure, cell.where?.row, cell.where?.col, cell.where?.cols], ["table", 2, 1, 2]);
+    const both = "#טבלה(עמודות: 1,\n  תא[#רשימה(פריט[פנימי],)],\n)\n";
+    same("structure · at · a list in a cell is a list", (await ask("/structure", { text: both, pos: both.indexOf("פנימי"), op: "at" })).structure, "list");
+    same("structure · at · and the cell around it is still a table", (await ask("/structure", { text: both, pos: both.indexOf("תא["), op: "at" })).structure, "table");
+    const prose = await ask("/structure", { text: "סתם טקסט", pos: 4, op: "at" });
+    same("structure · at · prose is in no structure", [prose.structure, prose.where], [null, null]);
+    const heading = "#כותרת1[ראשי]\n\nגוף\n";
+    same("structure · at · a heading's body is a heading", (await ask("/structure", { text: heading, pos: heading.indexOf("גוף"), op: "at" })).structure, "heading");
+    const blank = "#כותרת2[משנה]\n\nטקסט\n";
+    same("structure · at · a blank line after a heading is not a heading (#345)", (await ask("/structure", { text: blank, pos: blank.indexOf("\n\n") + 1, op: "at" })).structure, null);
+
+    // The sticky ribbon's question: the same answer, plus the position just
+    // inside the structure when the caret has stepped out of one.
+    same(
+      "structure · near · a caret inside a structure is its own position",
+      (await ask("/structure", { text: L, pos: L.indexOf("שני"), op: "near" })).at,
+      L.indexOf("שני"),
+    );
+    const proseOnly = await ask("/structure", { text: "סתם טקסט", pos: 4, op: "near" });
+    same("structure · near · and in prose there is nothing to be near", proseOnly.structure, null);
+  }
+
+  // ---- headingedit: what promoting or demoting a heading does --------------
+
+  {
+    const doc = "#כותרת2[ראשי]\n\nגוף\n\n#כותרת2[אחרון]\n\nעוד גוף\n";
+    const list = await ask("/headingedit", { text: doc, pos: null, op: "headings" });
+    same(
+      "headingedit · headings · every heading, in source order, with its level and range",
+      list.headings?.map((h) => [h.level, h.name, h.from]),
+      [
+        [2, "כותרת2", 0],
+        [2, "כותרת2", doc.indexOf("#כותרת2[אחרון]")],
+      ],
+    );
+    same("headingedit · headings · a heading's title is inside its brackets", doc.slice(list.headings?.[0]?.bodyFrom, list.headings?.[0]?.bodyTo), "ראשי");
+
+    const up = await ask("/headingedit", { text: doc, pos: 3, op: "promote" });
+    same("headingedit · promote · the heading one level shallower, its title alone", up.edit?.text, "#כותרת1[ראשי]\n\nגוף\n\n#כותרת2[אחרון]\n\nעוד גוף\n");
+    const down = await ask("/headingedit", { text: doc, pos: 3, op: "demote" });
+    same("headingedit · demote · and one level deeper", down.edit?.text?.slice(0, 8), "#כותרת3[");
+    same("headingedit · level-under · one below the section the caret is in", (await ask("/headingedit", { text: doc, pos: 3, op: "level-under" })).level, 3);
+    same("headingedit · level-under · and 1 with no heading above it", (await ask("/headingedit", { text: "גוף\n", pos: 2, op: "level-under" })).level, 1);
+    const moved = await ask("/headingedit", { text: doc, pos: 3, op: "move", by: 1 });
+    same(
+      "headingedit · move · the whole section swaps with the one below, gap and all",
+      [moved.edit?.text?.indexOf("אחרון") < moved.edit?.text?.indexOf("ראשי"), moved.edit?.text?.includes("עוד גוף")],
+      [true, true],
+    );
+    const del = await ask("/headingedit", { text: doc, pos: 3, op: "delete" });
+    same("headingedit · delete · the heading and everything under it go", del.edit?.text?.includes("ראשי"), false);
+    const unwrapped = await ask("/headingedit", { text: doc, pos: 3, op: "unwrap" });
+    same("headingedit · unwrap · the heading becomes its own words", unwrapped.edit?.text?.startsWith("ראשי\n"), true);
+    const made = await ask("/headingedit", { text: "גוף\n", pos: 1, op: "make", level: 3 });
+    same("headingedit · make · the line in hand becomes a heading at that level", made.edit?.text, "#כותרת3[גוף]\n");
+    const marked = await ask("/headingedit", { text: doc, pos: 3, op: "toggle-in-contents" });
+    same("headingedit · toggle-in-contents · the heading is kept out of the contents", marked.edit?.text?.includes("בתוכן: false"), true);
+    const back = await ask("/headingedit", { text: marked.edit?.text ?? "", pos: 3, op: "toggle-in-contents" });
+    same("headingedit · toggle-in-contents · and put back", back.edit?.text, doc);
+    const withCall = "#תוכן()\n\n#כותרת1[א]\n";
+    same("headingedit · contents-depth · every level, when the call names no depth", (await ask("/headingedit", { text: withCall, pos: null, op: "contents-depth" })).depth, null);
+    const deep = await ask("/headingedit", { text: withCall, pos: null, op: "set-contents-depth", depth: 3 });
+    same("headingedit · set-contents-depth · the argument is written on the call", deep.edit?.text?.includes("#תוכן(עומק: 3)"), true);
+    same("headingedit · contents-depth · and read back", (await ask("/headingedit", { text: deep.edit?.text ?? "", pos: null, op: "contents-depth" })).depth, 3);
+    const cleared = await ask("/headingedit", { text: deep.edit?.text ?? "", pos: null, op: "set-contents-depth", depth: null });
+    same("headingedit · set-contents-depth · and cleared back to the call it started as", cleared.edit?.text?.includes("#תוכן()"), true);
+
+    const can = async (text, pos, action, extra = {}) => (await ask("/headingedit", { text, pos, op: "can", action, ...extra })).enabled;
+    same("headingedit · can · a level-2 heading can be promoted", await can(doc, 3, "promote"), true);
+    same("headingedit · can · the first section cannot move up", await can(doc, 3, "move", { by: -1 }), false);
+    same("headingedit · can · a document with a contents is not offered another", await can(withCall, null, "add-contents"), false);
+    same("headingedit · can · and one without is", await can(doc, null, "add-contents"), true);
+    const siman = "#סימן(\"א\", [דיני תפילה])\n\nגוף\n";
+    same(
+      "headingedit · can · a siman moves and deletes but cannot be demoted or unwrapped",
+      [
+        await can(siman, 3, "move", { by: 1 }),
+        await can(siman, 3, "delete"),
+        await can(siman, 3, "demote"),
+        await can(siman, 3, "unwrap"),
+      ],
+      [false, true, false, false],
+    );
+  }
+
+  // ---- listedit: what Enter, Tab and Backspace do in a list ------------------
+
+  {
+    const L = "#רשימה(\n  פריט[ראשון],\n  פריט[שני],\n  פריט[שלישי],\n)\n";
+    const at = await ask("/listedit", { text: L, op: "at", pos: L.indexOf("שני") });
+    same(
+      "listedit · at · the list and the item the caret is in",
+      [at.list?.kind, at.list?.items?.length, at.item?.index],
+      ["bullets", 3, 1],
+    );
+    same("listedit · at · outside every list there is none", (await ask("/listedit", { text: L + "\nאחרי", op: "at", pos: L.length + 3 })).list, null);
+    const nestedDoc = "#רשימה(\n  פריט[חיצוני\n    #רשימה(פריט[פנימי],)],\n  פריט[אחרון],\n)\n";
+    const inner = await ask("/listedit", { text: nestedDoc, op: "at", pos: nestedDoc.indexOf("פנימי") });
+    same("listedit · at · the innermost list, and its depth", [inner.list?.items?.length, inner.list?.depth], [1, 1]);
+
+    const can = async (text, args) => (await ask("/listedit", { text, op: "can", ...args })).enabled;
+    same("listedit · can · adding an item is always possible in a list", await can(L, { pos: L.indexOf("שני"), action: "addItem" }), true);
+    same("listedit · can · the first item cannot nest", await can(L, { pos: L.indexOf("ראשון"), action: "indentItem" }), false);
+    same("listedit · can · the last item cannot move down", await can(L, { pos: L.indexOf("שלישי"), action: "moveDown" }), false);
+    same("listedit · can · the last item can move up", await can(L, { pos: L.indexOf("שלישי"), action: "moveUp" }), true);
+    same("listedit · can · a list is not offered the kind it already is", await can(L, { pos: L.indexOf("שני"), action: "setKind", kind: "bullets" }), false);
+    same("listedit · can · and is offered another", await can(L, { pos: L.indexOf("שני"), action: "setKind", kind: "numbered" }), true);
+
+    const add = await ask("/listedit", { text: L, op: "add", pos: L.indexOf("שני") });
+    const afterAdd = await ask("/listedit", { text: add.edit?.text, op: "at", pos: add.edit?.caret });
+    same(
+      "listedit · add · a fourth item, and the caret is inside it",
+      [afterAdd.list?.items?.length, add.edit?.text?.[add.edit.caret]],
+      [4, "]"],
+    );
+    const split = await ask("/listedit", { text: "#רשימה(פריט[שתיים],)", op: "split", pos: "#רשימה(פריט[ש".length });
+    same(
+      "listedit · split · the item is cut at the caret and the tail moves to a new one",
+      [split.edit?.text?.includes("פריט[ש]"), split.edit?.text?.includes("פריט[תיים]")],
+      [true, true],
+    );
+    const brk = await ask("/listedit", { text: L, op: "break", pos: L.indexOf("שני") + 1 });
+    same("listedit · break · a line break inside the item", brk.edit?.text?.includes(" \\\n"), true);
+    const para = await ask("/listedit", { text: L, op: "para", pos: L.indexOf("שני") + 1 });
+    const atPara = para.edit?.caret ?? 0;
+    same(
+      "listedit · para · a blank line, which is what a paragraph break is",
+      [para.edit?.text?.slice(atPara - 2, atPara), para.edit?.text?.includes("\\\n")],
+      ["\n\n", false],
+    );
+    const indented = await ask("/listedit", { text: L, op: "indent", pos: L.indexOf("שני") });
+    const inside = await ask("/listedit", { text: indented.edit?.text, op: "at", pos: indented.edit?.caret });
+    same("listedit · indent · the item is nested in a list of its own", [inside.list?.depth, inside.list?.items?.length], [1, 1]);
+    const deleted = await ask("/listedit", { text: L, op: "delete", pos: L.indexOf("שני") });
+    same(
+      "listedit · delete · the item goes and its neighbours stay",
+      [deleted.edit?.text?.includes("שני"), deleted.edit?.text?.includes("ראשון"), deleted.edit?.text?.includes("שלישי")],
+      [false, true, true],
+    );
+    const moved = await ask("/listedit", { text: L, op: "move", pos: L.indexOf("שני"), by: -1 });
+    same("listedit · move · the item swaps with the one above", moved.edit?.text?.indexOf("שני") < moved.edit?.text?.indexOf("ראשון"), true);
+    const kind = await ask("/listedit", { text: L, op: "set-kind", pos: L.indexOf("שני"), kind: "numbered" });
+    const retyped = await ask("/listedit", { text: kind.edit?.text, op: "at", pos: kind.edit?.caret });
+    same("listedit · set-kind · the command changes and every item survives", [retyped.list?.kind, retyped.list?.items?.length], ["numbered", 3]);
+
+    const P = "אחת\nשתים\nשלש";
+    const made = await ask("/listedit", { text: P, op: "make", pos: 0, to: P.length, kind: "auto", lang: "he" });
+    same("listedit · make · one item per line, bullets when nothing was numbered", made.edit?.text?.startsWith("#רשימה("), true);
+    same("listedit · make · the caret lands in the first item", made.edit?.text?.slice(made.edit.caret, made.edit.caret + 3), "אחת");
+    const digits = "1. אחת\n2. שתים";
+    const numbered = await ask("/listedit", { text: digits, op: "make", pos: 0, to: digits.length, kind: "auto", lang: "he" });
+    same("listedit · make · typed digits choose a numbered list, and the digits come off", [numbered.edit?.text?.startsWith("#ממוספרת("), /1\./.test(numbered.edit?.text ?? "")], [true, false]);
+    same("listedit · make · refused inside a list", (await ask("/listedit", { text: L, op: "make", pos: L.indexOf("ראשון"), to: L.indexOf("ראשון"), kind: "auto", lang: "he" })).edit, null);
+
+    const bracket = "#רשימה[#פריט[אלף] #פריט[בית]]";
+    const offers = (await ask("/listedit", { text: bracket, op: "bracket-lists" })).lists ?? [];
+    same("listedit · bracket-lists · a bracketed list is offered a conversion", [offers.length, offers[0]?.text], [1, "#רשימה(פריט[אלף], פריט[בית])"]);
+    same("listedit · bracket-lists · the argument form is left alone", (await ask("/listedit", { text: "#רשימה(פריט[א], פריט[ב])", op: "bracket-lists" })).lists?.length, 0);
+    same(
+      "listedit · bracket-lists · named arguments are carried across",
+      (await ask("/listedit", { text: "#רשימה(סמן: [–])[א][ב]", op: "bracket-lists" })).lists?.[0]?.text,
+      "#רשימה(סמן: [–], פריט[א], פריט[ב])",
+    );
+    same(
+      "listedit · bracket-lists · an English list keeps its own spelling",
+      (await ask("/listedit", { text: "#bullets[#item[a] #item[b]]", op: "bracket-lists" })).lists?.[0]?.text,
+      "#bullets(item[a], item[b])",
+    );
+    same(
+      "listedit · bracket-lists · the conversion is a list the ribbon can act on",
+      (await ask("/listedit", { text: offers[0]?.text ?? "", op: "at", pos: (offers[0]?.text ?? "").indexOf("אלף") })).list?.items?.length,
+      2,
+    );
+  }
+
+  // ---- tableedit: what a table cell edit means, and what a row is -----------
+
+  {
+    const T = "#טבלה(עמודות: (2fr, 1fr, 1fr),\n  תא[א], תא[ב], תא[ג],\n  תא[ד], תא[ה], תא[ו],\n)\n";
+    const at = await ask("/tableedit", { text: T, op: "at", pos: T.indexOf("ה") });
+    same(
+      "tableedit · at · the table, its grid and the cell the caret is in",
+      [at.table?.cols, at.table?.rows, at.row, at.col, at.table?.cells?.length],
+      [3, 2, 1, 1, 6],
+    );
+    same("tableedit · at · outside every table there is none", (await ask("/tableedit", { text: "סתם טקסט", op: "at", pos: 3 })).table, null);
+
+    const can = async (text, args) => (await ask("/tableedit", { text, op: "can", ...args })).enabled;
+    same("tableedit · can · a row can always be added", await can(T, { pos: T.indexOf("ה"), action: "insertRow" }), true);
+    same("tableedit · can · the top row cannot move up", await can(T, { pos: T.indexOf("ב"), action: "moveRow", by: -1 }), false);
+    same("tableedit · can · the second row can move up", await can(T, { pos: T.indexOf("ה"), action: "moveRow", by: -1 }), true);
+    const one = "#טבלה(עמודות: 1,\n  תא[א],\n)\n";
+    same(
+      "tableedit · can · the last row and the last column cannot be deleted",
+      [
+        await can(one, { pos: one.indexOf("א"), action: "deleteRow" }),
+        await can(one, { pos: one.indexOf("א"), action: "deleteColumn" }),
+      ],
+      [false, false],
+    );
+    same(
+      "tableedit · can · a table with nothing equal to make of it is not offered equal columns",
+      await can("#טבלה(עמודות: (1fr, 1fr),\n  תא[א], תא[ב],\n)\n", { pos: 30, action: "equalColumns" }),
+      false,
+    );
+
+    const added = await ask("/tableedit", { text: T, op: "insert-row", pos: T.indexOf("ב"), index: -1 });
+    const blank = added.edit?.text?.indexOf("תא[]") ?? -1;
+    const afterAdd = await ask("/tableedit", { text: added.edit?.text ?? "", op: "at", pos: blank < 0 ? 0 : blank + 2 });
+    same("tableedit · insert-row · a row above the first, and the columns are untouched", [afterAdd.table?.rows, afterAdd.table?.cols], [3, 3]);
+    const movedRow = await ask("/tableedit", { text: T, op: "move-row", pos: T.indexOf("ה"), row: 1, by: -1 });
+    same(
+      "tableedit · move-row · the row swaps with the one above it",
+      [movedRow.edit?.text?.indexOf("ה") < movedRow.edit?.text?.indexOf("ב"), movedRow.edit?.text?.includes("א")],
+      [true, true],
+    );
+    const delCol = await ask("/tableedit", { text: T, op: "delete-column", pos: T.indexOf("ה"), col: 1 });
+    const afterDel = await ask("/tableedit", { text: delCol.edit?.text ?? "", op: "at", pos: 30 });
+    same("tableedit · delete-column · one column fewer, the cells around it stay", [afterDel.table?.cols, delCol.edit?.text?.includes("תא[א]")], [2, true]);
+    const merged = await ask("/tableedit", { text: T, op: "merge", pos: T.indexOf("א"), row: 0, col: 0 });
+    const afterMerge = await ask("/tableedit", { text: merged.edit?.text ?? "", op: "at", pos: (merged.edit?.text ?? "").indexOf("א") + 2 });
+    same("tableedit · merge · two cells become one spanning cell", [afterMerge.table?.cells?.length, afterMerge.table?.cells?.[0]?.span], [5, 2]);
+    const split = await ask("/tableedit", { text: merged.edit?.text ?? "", op: "split", pos: (merged.edit?.text ?? "").indexOf("א") + 2, row: 0, col: 0 });
+    same("tableedit · split · and back again", split.edit?.text?.includes("תא[א]"), true);
+    const headed = await ask("/tableedit", { text: T, op: "toggle-header", pos: T.indexOf("א"), row: 0 });
+    same("tableedit · toggle-header · the first row becomes a header row", headed.edit?.text?.includes("כותרת_תא["), true);
+    const wider = await ask("/tableedit", { text: T, op: "set-width", pos: T.indexOf("א"), col: 0, width: "2.5fr" });
+    const afterWider = await ask("/tableedit", { text: wider.edit?.text ?? "", op: "at", pos: 30 });
+    same("tableedit · set-width · the column widens and the table keeps its columns", [afterWider.table?.cols, afterWider.table?.widths?.[0]], [3, "2.5fr"]);
+    const equal = await ask("/tableedit", { text: T, op: "equal-columns", pos: T.indexOf("א") });
+    same("tableedit · equal-columns · every track is one fr", equal.edit?.text?.includes("עמודות: (1fr, 1fr, 1fr)"), true);
+    const auto = await ask("/tableedit", { text: T, op: "auto-columns", pos: T.indexOf("א") });
+    same("tableedit · auto-columns · the track list goes away", auto.edit?.text?.includes("עמודות: 3"), true);
+    const gone = await ask("/tableedit", { text: T, op: "delete", pos: T.indexOf("א") });
+    same("tableedit · delete · the whole table goes", gone.edit?.text?.trim(), "");
+
+    const next = await ask("/tableedit", { text: T, op: "step-cell", pos: T.indexOf("א") + 1, by: 1 });
+    same("tableedit · step-cell · the tab order walks the cells as written", T.slice(next.caret - 2, next.caret), "ב]");
+    const down = await ask("/tableedit", { text: T, op: "step-grid", pos: T.indexOf("א") + 1, drow: 1, dcol: 0 });
+    same("tableedit · step-grid · and the grid walks them by row and column", T.slice(down.caret - 2, down.caret), "ד]");
+    const put = await ask("/tableedit", { text: added.edit?.text ?? "", op: "caret-in", pos: 0, row: 1, col: 0, fromEnd: 1 });
+    same("tableedit · caret-in · the writer's own cell is where the caret lands", (added.edit?.text ?? "").slice(put.caret - 3, put.caret), "א]");
+  }
+
+  // ---- brackets: which bracket closes which, and where moving out lands ----
+
+  {
+    const inline = "שלום #הדגשה[עולם\nשורה שניה שלא קשורה.\n";
+    const a = await ask("/brackets", { text: inline, op: "analyze" });
+    same(
+      "brackets · analyze · an inline unclosed group closes at the end of its own line",
+      [a.problems?.length, a.problems?.[0]?.kind, a.problems?.[0]?.cmd, a.problems?.[0]?.closer, a.healed],
+      [1, "unclosed", "הדגשה", "]", "שלום #הדגשה[עולם]\nשורה שניה שלא קשורה.\n"],
+    );
+    const balanced = await ask("/brackets", { text: "שלום #הדגשה[עולם]\n", op: "analyze" });
+    same(
+      "brackets · analyze · a balanced document has nothing to report",
+      [balanced.problems?.length, balanced.edits?.length, balanced.healed],
+      [0, 0, "שלום #הדגשה[עולם]\n"],
+    );
+    const comment = await ask("/brackets", { text: "/* פתוח ולא נסגר\nהמשך\n", op: "analyze" });
+    same(
+      "brackets · analyze · an unterminated comment is closed and gains no line",
+      [comment.problems?.[0]?.kind, comment.healed],
+      ["unterminatedComment", "/* פתוח ולא נסגר\nהמשך\n*/"],
+    );
+    const stray = await ask("/brackets", { text: "טקסט] רגיל\n", op: "analyze" });
+    same("brackets · analyze · a stray closer is deleted", [stray.problems?.[0]?.kind, stray.healed], ["stray", "טקסט רגיל\n"]);
+    const prose = await ask("/brackets", { text: "שלום (עולם\n", op: "analyze" });
+    same("brackets · analyze · a parenthesis in prose is not a delimiter", prose.problems?.length, 0);
+    const gershayim = await ask("/brackets", { text: "#טבלה(עמודות: 2, תא[רש\"י], תא[שו\"ע])\n", op: "analyze" });
+    same("brackets · analyze · a gershayim is a letter, not a quote", gershayim.problems?.length, 0);
+
+    const mixed = "#הדגשה[א #הערה(ב) ג]";
+    const inside = mixed.indexOf("ב") + 1;
+    const inner = await ask("/brackets", { text: mixed, op: "move-out", pos: inside, mode: "innermost" });
+    same("brackets · move-out · the innermost pair is the one the caret is in", inner.target, mixed.indexOf(")") + 1);
+    const outer = await ask("/brackets", { text: mixed, op: "move-out", pos: inside, mode: "outermost" });
+    same("brackets · move-out · all of them leaves the outer bracket too", outer.target, mixed.length);
+    const none = await ask("/brackets", { text: "שלום", op: "move-out", pos: 2 });
+    same("brackets · move-out · nothing around the caret means nothing to do", none.target, null);
+    const unclosed = await ask("/brackets", { text: "#הערה[אב", op: "move-out", pos: 6 });
+    same("brackets · move-out · an unclosed opener has nowhere to move to", unclosed.target, null);
+    const deep = "#א[#ב[#ג(ד)]]";
+    const at = deep.indexOf("ד") + 1;
+    const groups = await ask("/brackets", { text: deep, op: "enclosing", pos: at });
+    same("brackets · enclosing · the groups around the caret, outermost first", groups.groups?.map((g) => g.ch).join(""), "[[(");
+    same("brackets · enclosing · and ends at the group the caret is in", groups.groups?.at(-1)?.closer, ")");
+
+    // The invariant the whole diagnostic line number rests on: healing never
+    // moves a line. `runCompile` sends the healed copy to the engine and
+    // `diagview` reads the engine's line as a line in the writer's document, so
+    // no character the writer typed may change the line it is on.
+    const documents = [
+      "#הערה[פתוח\nשורה\nשורה",
+      "#רשימה[\n#פריט[א]\n#פריט[ב\n",
+      "#כותרת1[א\n\n#הדגשה[ב",
+      "טקסט ]מיותר[ ועוד",
+      "/* פתוח\nשורה\nשורה",
+      "#טבלה(עמודות: 2)[א][ב",
+      "שורה אחת ללא בעיה\n",
+      "א\nב\n/* פתוח #הערה[\nג",
+    ];
+    const lineOf = (text, at) => text.slice(0, at).split("\n").length;
+    let movedBad = null;
+    for (const doc of documents) {
+      const { healed, edits } = await ask("/brackets", { text: doc, op: "analyze" });
+      let shift = 0;
+      let cursor = 0;
+      for (const e of [...(edits ?? [])].sort((a, b) => a.from - b.from)) {
+        for (let at = cursor; at < e.from; at++) {
+          if (lineOf(doc, at) !== lineOf(healed, at + shift)) movedBad = { doc, at };
+        }
+        cursor = e.to;
+        shift += e.insert.length - (e.to - e.from);
+      }
+      for (let at = cursor; at < doc.length; at++) {
+        if (lineOf(doc, at) !== lineOf(healed, at + shift)) movedBad = { doc, at };
+      }
+    }
+    same("brackets · analyze · healing moves no line", movedBad, null);
+  }
+
   // ---- insertedit: what a command or snippet becomes at the caret ----------
 
   {

@@ -1168,15 +1168,22 @@ export interface ValidityAnswer {
   spec_refusals: { key: string; asked: string; used: string }[];
 }
 
+/** One unbalanced delimiter the engine's `brackets analyze` reports. */
 export interface BracketProblem {
   kind: "unclosed" | "stray" | "unterminatedComment";
+  /** Offset of the delimiter (or of the unterminated comment's opener). */
   pos: number;
+  /** Which delimiter, for `unclosed` and `stray`. */
   ch?: string;
+  /** What would close it, for `unclosed`. */
   closer?: string;
+  /** The `#command` the opener belongs to, for a lint message. */
   cmd?: string | null;
+  /** Where a missing closer belongs, for `unclosed`. */
   healAt?: number;
 }
 
+/** A list written in body brackets, as the engine's `brackets analyze` names it. */
 export interface BracketList {
   from: number;
   to: number;
@@ -1184,12 +1191,12 @@ export interface BracketList {
   text: string;
 }
 
+/** A structural child with no list or table around it, as `brackets analyze` names it. */
 export interface BracketOrphan {
   from: number;
   to: number;
   name: string;
 }
-
 export interface BracketsAnswer {
   groups?: { opener: number; ch: string; closer: string }[];
   target?: number | null;
@@ -1216,6 +1223,27 @@ export type HeadingEditOp =
   | "set-contents-depth"
   | "can";
 
+/** One heading, with where its command, its arguments and its title are. */
+export interface HeadingRow {
+  /** Range of the whole call. */
+  from: number;
+  to: number;
+  /** Range of the title, inside the brackets. */
+  bodyFrom: number;
+  bodyTo: number;
+  level: number;
+  /** The prelude pins this level and no rewrite can change it (`#סימן`). */
+  levelFixed: boolean;
+  /** The command as written, so a rewrite keeps the document's language. */
+  name: string;
+  lang: "he" | "en";
+  /** One past the command's name — where an argument list would start. */
+  nameTo: number;
+  /** Inside the `(…)`, when the call has one; null when it does not. */
+  argsFrom: number | null;
+  argsTo: number | null;
+}
+
 export interface HeadingEditAnswer {
   edit?: { text: string; caret: number } | null;
   level?: number;
@@ -1225,6 +1253,8 @@ export interface HeadingEditAnswer {
   depth?: number | null;
   /** `can`: whether the caret could run the operation named. */
   enabled?: boolean;
+  /** `headings`: every heading in the document, in source order. */
+  headings?: HeadingRow[];
 }
 
 /** `narrowing`: the span of the notes a scope takes, or the pinned note (#442). */
@@ -1280,30 +1310,102 @@ export interface EditAnswer {
   change?: { from: number; to: number; insert: string };
 }
 
+/** One item of a list, as `listedit` reports it. */
+export interface ListItemInfo {
+  from: number;
+  to: number;
+  bodyFrom: number;
+  bodyTo: number;
+}
+
+/** A list around a caret, as `listedit at` reports it. */
+export interface ListInfoAnswer {
+  from: number;
+  to: number;
+  argsFrom: number;
+  argsTo: number;
+  /** `bullets` | `numbered` | `hebrew` — what the list numbers with. */
+  kind: string;
+  /** The name it was written with, so a rewrite keeps its language. */
+  name: string;
+  lang: "he" | "en";
+  /** Nesting depth among lists, 0 for one that is not inside another. */
+  depth: number;
+  indent: string;
+  items: ListItemInfo[];
+}
+
+/** A list written in body brackets, and the same list as an argument list. */
+export interface BracketListAnswer {
+  from: number;
+  to: number;
+  name: string;
+  text: string;
+}
+
 /** `listedit`: a list around a caret, or the edit an operation means (#444). */
 export interface ListEditAnswer {
-  list?: Record<string, unknown> | null;
-  item?: unknown;
+  list?: ListInfoAnswer | null;
+  /** The item the caret is in, and its index in the list. */
+  item?: { item: ListItemInfo; index: number } | null;
   enabled?: boolean;
   edit?: EditAnswer | null;
-  lists?: Record<string, unknown>[];
+  lists?: BracketListAnswer[];
+}
+
+/** One cell of a table, as `tableedit at` reports it. */
+export interface TableCellAnswer {
+  from: number;
+  to: number;
+  body: string;
+  header: boolean;
+  /** How many columns it spans. */
+  span: number;
+}
+
+/** The table around a caret, laid out, as `tableedit at` reports it. */
+export interface TableInfoAnswer {
+  from: number;
+  to: number;
+  argsFrom: number;
+  argsTo: number;
+  cols: number;
+  rows: number;
+  /** The declared track widths, or null when the columns are `auto`. */
+  widths: string[] | null;
+  options: string[];
+  names: { table: string; cell: string; header: string; merge: string; cols: string };
+  cells: TableCellAnswer[];
 }
 
 /** `tableedit`: the table around a caret and its grid (#444). */
 export interface TableEditAnswer {
-  table?: Record<string, unknown> | null;
+  table?: TableInfoAnswer | null;
+  /** The cell the caret is in, or null between cells. */
   cellIndex?: number | null;
   row?: number;
   col?: number;
+  /** Where `caret-in`, `step-cell` and `step-grid` say to go. */
   caret?: number | null;
   edit?: { text: string } | null;
+  enabled?: boolean;
 }
 
 /** `structure`: which structure the caret is in and where it stands (#444). */
+/** Where the caret stands in the structure it is in: which row, of how many. */
+export interface StructureWhere {
+  structure: string;
+  row: number;
+  rows: number;
+  col: number;
+  cols: number;
+}
+
 export interface StructureAnswer {
   structure: string | null;
+  /** `near`: the position just inside the structure the caret stepped out of. */
   at?: number;
-  where?: Record<string, unknown> | null;
+  where?: StructureWhere | null;
 }
 
 /** `commandedit`: a document command's rewrite of a range (#444). */
@@ -1334,6 +1436,8 @@ export interface InsertEditAnswer {
   command?: string | null;
   snippet?: string;
   lang?: string;
+  /** `edge-at`: which edge the paragraph is already aligned to, or null. */
+  edge?: "left" | "center" | "right" | null;
   result?:
     | { kind: "refuse"; reason: string }
     | { kind: "note"; pick: Record<string, unknown>; marker?: string }

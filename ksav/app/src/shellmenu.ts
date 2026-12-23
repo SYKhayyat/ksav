@@ -35,10 +35,11 @@ import { closeMenus } from "./panels";
 import { keybindings, hintFor } from "./keyhint";
 import { actionName } from "./actions";
 import { askText } from "./formmodal";
-import { docLang, insertSnippet } from "./insertion";
+import { dirLang, docLang, insertSnippet } from "./insertion";
+import { insertEdit, remembered } from "./edits";
+import type { InsertEditAnswer } from "./api";
 import { closeOpenDoc, removeDoc } from "./docswitch";
 import { savedMacros, playMacro, deleteMacro, currentRecording, savedNameMap } from "./macros";
-import { legalAt } from "./mode";
 import { voidAction } from "./asyncaction";
 import { BUILT_IN, runAction } from "./actionsurface";
 import * as boxlayers from "./boxlayers";
@@ -96,8 +97,14 @@ function whyNot(a: PlacedAction, h: Here): string | null {
   if (a.id === "tieredNote" && !notes.canTierNoteAt(h.doc, h.pos)) return "whyNoteOnNoteNeedsANote";
   if (a.id === "toc" && !heads.canAddContents(h.doc)) return "why.contentsAlready";
   if (a.command) {
-    const legality = legalAt(h.doc, h.pos, a.command.he);
-    if (!legality.ok) return legality.reason!;
+    // Whether a command may be written here is the engine's `insertedit plan`
+    // (#444) — the same answer a refusal comes back as when the writer tries
+    // it. Shelf read: the menus are drawn synchronously.
+    const answer = remembered<InsertEditAnswer>(`insertedit:legal:${a.command.he}:${h.pos}`, h.doc, () =>
+      insertEdit(h.doc, "plan", { pos: h.pos, snippet: "#" + a.command!.he, whenSilent: dirLang() }),
+    );
+    const refused = answer?.result;
+    if (refused && refused.kind === "refuse") return refused.reason;
   }
   if ((EXPORTS as readonly string[]).includes(a.id) && exports.pagesSpec().spans) return pagerange.whyNoRange(a.id);
   return null;

@@ -56,7 +56,7 @@ export async function revealCursor(opts: { quiet?: boolean; from?: number; ancho
     if (!quiet) setStatus(t("revealNoPages"), "warn");
     return true;
   }
-  const { body, offset } = bodyOnScreen();
+  const { body, offset } = await bodyOnScreen();
   const raw = runtime.view.state.selection.main.head;
   // A caret on a deferred note is a caret on a command, and a command prints
   // nothing — so the most obvious thing in the document to click, the footnote
@@ -174,7 +174,7 @@ export async function revealPlaces(): Promise<boolean> {
     setStatus(t("revealNoPages"), "warn");
     return true;
   }
-  const { body, offset } = bodyOnScreen();
+  const { body, offset } = await bodyOnScreen();
   const doc = runtime.view.state.doc;
   const head = runtime.view.state.selection.main.head;
   const line = doc.lineAt(head);
@@ -241,7 +241,7 @@ export function renderPlaces() {
         type: "button",
         onClick: () => {
           closePlaces();
-          revealToExpandedLine(line);
+          voidAction("general", () => revealToExpandedLine(line));
         },
       }, [el("span", { class: "row-main" }, [tf("placesRow", line)])]),
     ),
@@ -256,8 +256,8 @@ export function renderPlaces() {
  * writer's document is arithmetic with an offset in it, and a second copy of that
  * arithmetic is a second thing to be wrong.
  */
-function revealToExpandedLine(expandedLine: number) {
-  const { offset } = bodyOnScreen();
+async function revealToExpandedLine(expandedLine: number) {
+  const { offset } = await bodyOnScreen();
   const doc = runtime.view.state.doc;
   const target = Math.max(1, expandedLine - offset);
   const line = doc.line(Math.min(target, doc.lines));

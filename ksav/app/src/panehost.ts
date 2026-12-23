@@ -680,7 +680,7 @@ async function jumpFromClick(e: MouseEvent) {
   const at = pointInPage(found.index, found.node.getBoundingClientRect(), box, e.clientX, e.clientY);
   if (!at) return;
 
-  const { body, offset } = bodyOnScreen();
+  const { body, offset } = await bodyOnScreen();
   const spot = await runtime.backend.jump(body, docConfig(), at, docs.requestAssets(runtime.currentDoc?.assets ?? []));
 
   // # The line belongs to a chapter, so the caret belongs in the chapter

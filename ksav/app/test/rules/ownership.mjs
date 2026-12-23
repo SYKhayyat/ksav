@@ -35,9 +35,7 @@ export const CLASSIFIED = {
   // service (#442). What is left here reads the scan for the *edits* —
   // deferring, inlining and filing bodies — which are #444's rules.
   deferred: { kind: "model", issue: 444, why: "deferring, inlining and filing a note's body" },
-  lists: { kind: "model", issue: 444, why: "what Enter, Tab and Backspace do in a list" },
   insertion: { kind: "transport", issue: null, why: "the client half of the engine's insertedit: the one insertion path and the writer's snippet settings" },
-  headings: { kind: "model", issue: 444, why: "promote and demote, and the level under the caret" },
   notenav: { kind: "transport", issue: null, why: "the client half of the engine's noteflow: which box shows a note, and the two keys" },
   // `BUILT_IN` is the command vocabulary — what the palette lists, what a key can
   // be bound to. The engine has that table (`/commands`), so this one is a second
@@ -54,7 +52,6 @@ export const CLASSIFIED = {
   reviewpanel: { kind: "render", issue: null, why: "the review panel's rows" },
 
   // ---- and the rest of the wiring ----
-  table: { kind: "model", issue: 444, why: "what a table cell edit means" },
   panescroll: { kind: "plumbing", issue: null, why: "a source offset as a scroll place" },
   panestate: { kind: "plumbing", issue: null, why: "the pane tree, its zoom and its focus" },
   scrollmap: { kind: "plumbing", issue: null, why: "the mapping between a caret and a scroll place" },
@@ -67,12 +64,20 @@ export const CLASSIFIED = {
   transports: { kind: "transport", issue: null, why: "HTTP, the desktop command and the wasm worker" },
   api: { kind: "transport", issue: null, why: "the types of the wire" },
   channels: { kind: "transport", issue: null, why: "the wire's channels and their queues" },
-  compartments: { kind: "plumbing", issue: null, why: "editor state slots" },
+  compartments: { kind: "plumbing", issue: null, why: "editor state slots, and what the two pairing switches mean (pairedDelimiters, which is all that is left of brackets.ts)" },
   citation: { kind: "plumbing", issue: null, why: "a citation's reference and its place" },
   review: { kind: "plumbing", issue: null, why: "an excerpt for the review panel" },
   editorstate: { kind: "plumbing", issue: null, why: "the editor's extensions and its key handlers" },
-  mode: { kind: "plumbing", issue: null, why: "the nikkud mode a caret is in" },
+  // `insertionAt`, `legalAt` and `docLang` are the engine's `insertedit` now
+  // (#444). What is left is the vocabulary half: which command name is which
+  // in either language, a snippet translated into the document's language, and
+  // the orphan-child finding the bracket lint draws.
+  mode: { kind: "plumbing", issue: null, why: "mode and command vocabulary: nameIn, translated, the orphan-child lint finding" },
   lintkit: { kind: "linter", issue: null, why: "a parse finding as a diagnostic" },
+  // The lint is the engine's `brackets analyze` answer drawn as diagnostics
+  // (#442, #443, #444): `brackets.ts` is deleted and `bracket-lint.ts` decides
+  // nothing — the problems, the orphan children and the bracket lists are all
+  // in that one answer.
   "bracket-lint": { kind: "linter", issue: null, why: "maps the engine's brackets answer into gutter marks and dispatches its edits" },
   "apparatus-lint": { kind: "linter", issue: 443, why: "apparatus findings, from the client's own parse" },
   "numbering-lint": { kind: "linter", issue: null, why: "maps the engine's numbering answer into a warning and dispatches its repair" },
@@ -200,7 +205,10 @@ export const QUESTIONS = [
     id: "edit-list",
     question: "what Enter, Tab and Backspace do in a list",
     engine: "listedit",
-    view: ["lists.ts:234 addItem · :286 splitItem · indent · outdent · move · setKind · deleteItem"],
+    // `lists.ts` is deleted (#444): the list around a caret, what each operation
+    // does to it and whether one applies are the engine's `listedit`. The
+    // registry reads its answers off the shelf and `LIST_DEPTHS` is presentation.
+    view: [],
     issue: 444,
   },
   {
@@ -216,28 +224,43 @@ export const QUESTIONS = [
     id: "edit-brackets",
     question: "which bracket closes which, and when a closer is refused",
     engine: "brackets",
-    view: ["brackets.ts:124 enclosingGroups · :186 moveOutTarget"],
+    // `brackets.ts` is deleted (#444): which delimiter is unclosed, where its
+    // closer belongs, what repairs each problem and where moving out of a group
+    // lands are the engine's `brackets` service. `bracket-lint.ts` asks it and
+    // draws the answer; the compile path awaits the same ask for its plan.
+    view: [],
     issue: 444,
   },
   {
     id: "edit-headings",
     question: "what promoting or demoting a heading does to its subtree",
     engine: "headingedit",
-    view: ["headings.ts:208 promote · :213 demote · :622 levelUnder"],
+    // `headings.ts` is the client half of `headingedit` now (#444): the rules
+    // are the engine's and what is left here is the shelf reads, two lookups
+    // over the answer (which heading holds an offset, where its section ends,
+    // which sections fold to a level) and `MAX_LEVEL`.
+    view: [],
     issue: 444,
   },
   {
     id: "structure",
     question: "which operation is available at this caret",
     engine: "structure",
-    view: ["structure.ts:1056 structureAt"],
+    // Which structure holds the caret — innermost wins, and a heading last —
+    // and where the caret stands in it are the engine's `structure` service
+    // (#444). `structure.ts` keeps the registry (the ids, the glyphs, the
+    // labels, the `why`) and asks the engine which of them apply here.
+    view: [],
     issue: 444,
   },
   {
     id: "edit-table",
     question: "what a table cell edit means, and what a row is",
     engine: "tableedit",
-    view: ["table.ts (cells, rows, and structural table edits)"],
+    // `table.ts` is deleted (#444): the table around a caret, its grid, what
+    // each structural edit does and whether one applies are the engine's
+    // `tableedit`. The registry reads its answers off the shelf.
+    view: [],
     issue: 444,
   },
   {
@@ -292,9 +315,9 @@ export const QUESTIONS = [
     question: "what is wrong, where, and in which words",
     engine: "compile",
     // The pre-compile findings — unbalanced delimiters, orphan structural
-    // children and bracket lists — are the engine's `brackets` answer now;
-    // `bracket-lint.ts` maps that answer into gutter marks and dispatches the
-    // edits it names (#442, #443).
+    // children and bracket lists — are the engine's `brackets analyze` answer
+    // now; `bracket-lint.ts` maps that answer into gutter marks and dispatches
+    // the edits it names (#442, #443, #444).
     view: [],
     issue: 443,
   },

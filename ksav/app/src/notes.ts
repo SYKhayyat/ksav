@@ -76,7 +76,8 @@ import {
   type Preset,
 } from "./channels";
 import { dumpFor } from "./apparatus";
-import { canonicalName, docLang, insertionAt, translated } from "./mode";
+import { canonicalName, translated } from "./mode";
+import { docLangAt, snippetAt } from "./insertion";
 import { DEFAULT_NOTE_KIND, TIERS, opensNoteBody, tierCommand } from "./note-commands";
 import {
   commandAt,
@@ -713,7 +714,7 @@ export function scaffold(
   caret: number,
   pick: NotePick,
   /** What the page direction says, for a document that has said nothing yet. */
-  whenSilent: "he" | "en" = "he",
+  _whenSilent: "he" | "en" = "he",
   /** The preset this pick came from, when it came from one. */
   preset: Preset | null = null,
   /**
@@ -739,7 +740,7 @@ export function scaffold(
   // gives about the same decision: the callers forgot the mode three separate
   // times in one day, and there is no version of "each surface remembers" that
   // survives a fourth surface.
-  const lang = docLang(doc, caret, whenSilent);
+  const lang = docLangAt(doc, caret);
   const made = preset ? presetLines(preset, lang) : { head: [], tail: [] };
   // A preset declares its region in this same act, so its placement is the one
   // to ask about — the document does not carry it yet.
@@ -863,9 +864,9 @@ export function retargetNote(
   doc: string,
   note: NoteSpan,
   pick: NotePick,
-  whenSilent: "he" | "en" = "he",
+  _whenSilent: "he" | "en" = "he",
 ): { text: string; caret: number } {
-  const lang = docLang(doc, note.from, whenSilent);
+  const lang = docLangAt(doc, note.from);
   if (note.deferred) {
     const ref = scanDeferred(doc).refs.find((r) => r.from === note.from);
     if (!ref) return { text: doc, caret: note.from };
@@ -936,7 +937,7 @@ export function applyPick(
    */
   sel: { to?: number; text?: string; marker?: string } = {},
   /** What the page direction says, for a document that has said nothing yet. */
-  whenSilent: "he" | "en" = "he",
+  _whenSilent: "he" | "en" = "he",
   /**
    * Whether the deferred bodies at the foot of the file are kept in one block
    * per apparatus.
@@ -953,7 +954,7 @@ export function applyPick(
   /** Where the prose goes in the file. See `deferred.BODY_HOMES`. */
   home: BodyHome = "file",
 ): { text: string; caret: number; errand?: Errand } {
-  const lang = docLang(doc, selectionFrom, whenSilent);
+  const lang = docLangAt(doc, selectionFrom);
   // Spelt in the document's language before anything else happens to it, so the
   // deferred pair, the caret arithmetic and `scaffold`'s own reading of the
   // document all see the string that is actually going in.
@@ -989,7 +990,7 @@ export function applyPick(
   // is unchanged. The *body* is a different question: it is filed at top level,
   // which is never code mode, so putting it through here would add a comma to a
   // line that has no argument list.
-  const snippet = insertionAt(doc, selectionFrom, bare, sel.to ?? selectionFrom, whenSilent);
+  const snippet = snippetAt(doc, selectionFrom, sel.to ?? selectionFrom, bare);
   const filled = pair ? snippet : snippet.replace("|", taken + "|");
   const caretInSnippet = filled.indexOf("|");
   const clean = filled.replace("|", "");
@@ -998,7 +999,7 @@ export function applyPick(
   let text = doc.slice(0, selectionFrom) + clean + doc.slice(to);
   let caret = selectionFrom + (caretInSnippet < 0 ? clean.length : caretInSnippet);
 
-  ({ text, caret } = scaffold(text, caret, pick, whenSilent, preset, sel.marker ?? null));
+  ({ text, caret } = scaffold(text, caret, pick, _whenSilent, preset, sel.marker ?? null));
 
   // The body last, so it is filed *after* the destination's own scaffolding
   // rather than being pushed below it — and the caret follows the writer to it,

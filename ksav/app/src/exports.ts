@@ -9,8 +9,7 @@
 // the source. The clipboard Word route is the one HTML paste left, and it says so.
 
 import type { DocConfig, DocxAnswer, EpubAnswer, OdtAnswer, ShemosRules, ShemosStyle } from "./api";
-import { analyze } from "./brackets";
-import { scanForBackend } from "./scanmemo";
+import { bracketAnalysis, brackets } from "./edits";
 import {
   buildForExport,
   compileForExport,
@@ -130,8 +129,7 @@ export function setPages(text: string): pagerange.PageSpec {
 async function warnIfHealed() {
   const text = runtime.docText();
   const docId = runtime.currentDoc?.id ?? null;
-  const scanned = await scanForBackend(runtime.backend, text);
-  const n = analyze(text, { delims: scanned.delims, comments: scanned.recoveryComments }).problems.length;
+  const n = (await brackets(text, "analyze")).problems?.length ?? 0;
   // An export can outlive a document switch. Do not report the old document's
   // repair count over the new document's status bar.
   if (docId !== (runtime.currentDoc?.id ?? null) || text !== runtime.docText()) return;
@@ -551,7 +549,10 @@ function pageImageHtml(banner = "", pages: readonly string[] = currentPages()): 
 
 /** How many closers the preview is holding that the writer never typed. */
 function healedCount(): number {
-  return analyze(runtime.docText()).problems.length;
+  // Synchronous because the print window has to open inside the click (#175's
+  // neighbour): the answer is the engine's, read off the shelf when it has
+  // landed, and the ask this misses is the one `warnIfHealed` goes on to make.
+  return bracketAnalysis(runtime.docText())?.problems?.length ?? 0;
 }
 
 /**

@@ -27,7 +27,6 @@ import * as zoom from "./zoom";
 import { ACTION_COMMAND, BREAK_COMMAND, PLACED_COMMANDS, runRegisteredAction } from "./actions";
 import { syncSettingsDrawer } from "./settingsdrawer";
 import { EditorView } from "@codemirror/view";
-import { LIST_DEPTHS } from "./lists";
 import { applyCustomStyle } from "./customstyles";
 import { compileNow } from "./compile";
 import { cyclePaneZoom } from "./panehost";
@@ -41,7 +40,14 @@ import { jumpDeferred, deferHere, recallHere, deferAll, inlineAll, sortDeferredB
 import { linkifySelection, refreshSources, askForMekor } from "./girsa";
 import { openSmartNav } from "./smartnav";
 import { markReview, addComment } from "./reviewpanel";
-import { moveOutTarget } from "./brackets";
+import { brackets } from "./edits";
+
+/**
+ * The list depths the lists feature offers — shared by the ribbon's list row and
+ * main's action-command door builder. Presentation: how many nested lists a
+ * fold is offered for, not a rule about the document (#444).
+ */
+const LIST_DEPTHS = [1, 2, 3] as const;
 import { narrowHere, widenHere, undoHere, redoHere } from "./paneview";
 import * as macros from "./macros";
 import { noteAction, toggleRecording, savedMacros, playMacro } from "./macros";
@@ -319,10 +325,12 @@ export const BUILT_IN: { id: string; run: (v: EditorView) => boolean }[] = [
   {
     id: "healBrackets",
     run: (v) => {
-      voidAction("general", async () => {
-        const n = await healAll(v);
-        setStatus(n ? tf("healedCount", n) : t("healedNothing"), n ? "ok" : "");
-      });
+      // The repairs are the engine's `brackets analyze` answer now (#444), so
+      // the command claims the key and says what it closed when the answer
+      // lands. `healAll` never rejects: a dropped ask repairs nothing.
+      void healAll(v).then((n) =>
+        setStatus(n ? tf("healedCount", n) : t("healedNothing"), n ? "ok" : ""),
+      );
       return true;
     },
   },
@@ -646,16 +654,25 @@ function toggleIsolateSelection(v: EditorView): boolean {
 export function moveOutOfBracket(v: EditorView, toNextLine: boolean, all = false): boolean {
   const doc = docTextOf(v.state.doc);
   const pos = v.state.selection.main.head;
-  const nextPos = moveOutTarget(doc, pos, all ? "outermost" : "innermost");
-  if (nextPos === null) return false;
-  let target = nextPos;
-  if (toNextLine) {
-    const line = v.state.doc.lineAt(nextPos);
-    if (line.number < v.state.doc.lines) {
-      target = v.state.doc.line(line.number + 1).from;
-    }
-  }
-  if (target !== pos) v.dispatch({ selection: { anchor: target } });
+  // Where the caret leaves the group is the engine's `brackets move-out` now
+  // (#444). A command has no editor default to fall through to, so it claims
+  // the key and moves the caret when the answer lands; a caret with nothing
+  // around it stays where it is.
+  brackets(doc, "move-out", pos, all ? "outermost" : "innermost").then(
+    (answer) => {
+      const nextPos = answer.target ?? null;
+      if (nextPos === null) return;
+      let target = nextPos;
+      if (toNextLine) {
+        const line = v.state.doc.lineAt(nextPos);
+        if (line.number < v.state.doc.lines) {
+          target = v.state.doc.line(line.number + 1).from;
+        }
+      }
+      if (target !== pos) v.dispatch({ selection: { anchor: target } });
+    },
+    (e: unknown) => console.warn("ksav: the bracket move did not answer", e),
+  );
   return true;
 }
 

@@ -23,7 +23,6 @@
 
 import { check, ok, notOk, fakeView, installChrome } from "./harness.mjs";
 import { bodyOnScreen, compileForExport, reflowableHtml, runCompile } from "../.tmp-test/compile.mjs";
-import { analyze } from "../.tmp-test/brackets.mjs";
 import { scanFromScratch, hydrateScan, clearScanCache, lexPassCount } from "../.tmp-test/spans.mjs";
 import { serviceOf } from "../tools/scanwire.mjs";
 import { scanForBackend } from "../.tmp-test/scanmemo.mjs";
@@ -36,17 +35,23 @@ import { dirOf } from "../tools/paths.mjs";
 const HERE = dirOf(import.meta.url);
 const SRC = path.resolve(HERE, "..", "src");
 
-const lines = (s) => s.split(String.fromCharCode(10)).length;
-
 /** An engine that records what it was asked for and answers as told. */
-function backendThat(answer) {
+function backendThat(answer, analysis = null) {
   const seen = [];
   seen.scanCalls = [];
+  seen.analysisCalls = [];
   runtime.setBackend({
     async scan(text) {
       seen.scanCalls.push(text);
       const wire = serviceOf(scanFromScratch(text));
       return { ...wire, scan: hydrateScan(text, wire) };
+    },
+    // The bracket analysis is the engine's `brackets analyze` now (#444): the
+    // plan the compile sends is its `healed` text, and its `problems` are what
+    // the status line counts. A test that does not care answers "balanced".
+    async brackets(text, op) {
+      seen.analysisCalls.push([text, op]);
+      return analysis ?? { problems: [], edits: [], healed: text };
     },
     async compile(body, config, opts) {
       seen.push({ body, config, opts });
@@ -56,45 +61,41 @@ function backendThat(answer) {
   return seen;
 }
 
+/** The engine's answer for one unbalanced document, as `brackets analyze` sends it. */
+const UNCLOSED = {
+  problems: [{ kind: "unclosed", pos: 10, ch: "[", closer: "]", cmd: "הערה", healAt: 23 }],
+  edits: [{ from: 23, to: 23, insert: "]" }],
+  healed: "פתיחה#הערה[לא נסגר]\nעוד שורה\n",
+};
+
 export async function run() {
   const chrome = installChrome();
   try {
     // ------------------------------------------------ the heal, and what sees it
 
     {
-      const doc = "פתיחה#הערה[הגוף לא נסגר\nעוד שורה\n";
+      const doc = "פתיחה#הערה[לא נסגר\nעוד שורה\n";
       runtime.setView(fakeView(doc, 0));
-      const { body } = bodyOnScreen();
+      const seen = backendThat({ ok: true, pages_svg: [], diagnostics: [] }, UNCLOSED);
+      const { body } = await bodyOnScreen();
       ok("the text on screen is the repaired copy", body.includes("]"));
-      check("and it is what the analyzer would produce", body.endsWith(analyze(doc).healed), true);
+      check("and it is what the engine's analysis says to compile", body.endsWith(UNCLOSED.healed), true);
       check("the writer's document itself is untouched", runtime.docText(), doc);
-    }
-
-    {
-      // The invariant everything downstream rests on. Healing inserts closers
-      // and never a newline, which is the only reason an engine line number can
-      // be treated as a line number in the writer's own text.
-      const docs = [
-        "פתיחה#הערה[לא נסגר\nעוד שורה\nושלישית\n",
-        "א#הערה[אחת\nב#הדגשה[שתיים\nג#נטוי[שלוש\n",
-        "#רשימה(\n  פריט[אלף\n  פריט[בית\n",
-        "טקסט] מיותר\n",
-        "/* פתוח ולא נסגר\nהמשך\n",
-      ];
-      for (const doc of docs) {
-        const { healed, problems } = analyze(doc);
-        ok(`${JSON.stringify(doc.slice(0, 14))} is unbalanced`, problems.length > 0);
-        check("and the repair adds no line", lines(healed), lines(doc));
-      }
+      check("the analysis was asked for the writer's own text", seen.analysisCalls, [[doc, "analyze"]]);
     }
 
     {
       // A balanced document is sent exactly as written — no repair, no
-      // difference between what is compiled and what is on screen.
+      // difference between what is compiled and what is on screen. The claim
+      // that healing moves no line is the engine's answer's to keep now (#444);
+      // `test/rules/editrules.mjs` sweeps it over a corpus.
       const doc = "פתיחה#הערה[נסגר] סוף.\n";
       runtime.setView(fakeView(doc, 0));
-      check("nothing to repair", analyze(doc).problems, []);
-      ok("so the body ends with the writer's own text", bodyOnScreen().body.endsWith(doc));
+      const seen = backendThat({ ok: true, pages_svg: [], diagnostics: [] });
+      const plan = await bodyOnScreen();
+      check("nothing to repair", plan.healed, 0);
+      check("and the analysis was still asked", seen.analysisCalls, [[doc, "analyze"]]);
+      ok("so the body ends with the writer's own text", plan.body.endsWith(doc));
     }
 
     {
@@ -107,19 +108,19 @@ export async function run() {
       const doc = "פתיחה#הערה[לא נסגר\nעוד שורה\n";
       runtime.setCurrentDoc(await docs.createDoc("תוכנית", doc));
       runtime.setView(fakeView(doc, 0));
-      const seen = backendThat({ ok: true, pages_svg: [], diagnostics: [] });
+      const seen = backendThat({ ok: true, pages_svg: [], diagnostics: [] }, UNCLOSED);
       await runCompile();
-      const onScreen = bodyOnScreen();
+      const onScreen = await bodyOnScreen();
       check("the plan on screen is exactly what the engine was sent", onScreen.body, seen[0].body);
       check("the compile asks the asynchronous scan seam first", seen.scanCalls, [doc]);
       ok("the heal is reported, not silent", onScreen.healed > 0);
-      check("and it counts the analyzer's own repairs", onScreen.healed, analyze(doc).problems.length);
+      check("and it counts the engine's own problems", onScreen.healed, UNCLOSED.problems.length);
 
       // The writer keeps typing while the next debounce runs; a click in that
       // window still maps through the layout on screen, so the plan holds until
       // a newer compile of this same document lands.
       runtime.setView(fakeView(doc + "עוד מילה\n", 0));
-      check("an edited document still answers with the page that was drawn", bodyOnScreen(), onScreen);
+      check("an edited document still answers with the page that was drawn", await bodyOnScreen(), onScreen);
     }
 
     // ------------------------------------------------ what the export asks for

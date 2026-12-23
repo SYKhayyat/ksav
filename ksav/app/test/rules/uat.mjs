@@ -11,28 +11,30 @@
 // anything, or even numbered. #128 is a UAT line that became an issue and then a
 // bug of its own, and it got there by somebody remembering.
 //
-// So this file gives every line a row and one of three carriers:
+// So this file gives every line a row with four facts:
 //
-//   issue N    an open issue carries it today
-//   wish       it is a preference, not a bug: the row says why
-//   nothing    nothing carries it — no issue, no fence. The line is here so it
-//              is not lost, and the count of these is the number to watch
+//   check       the check that watches the complaint (a path, so it can be
+//               found, run and shown to fail), or an empty list
+//   issue N     an open issue that tracks it today
+//   wish        a preference, not a bug: the row says why
+//   unfiled     a missing issue, written in pi/uat-issues.md for filing
+//   nothing     no open issue: the complaint is fixed and watched, and the row
+//               names the check. A `nothing` row with no check is red.
 //
-// The check's job is small and strict: **a line with no row is red.** That is
-// what keeps the list alive after this file is written, which is the whole
-// difference between a document and a work list.
+// `closed` records the issues that were closed as fixed — one number or a list.
+// A closed issue is a claim, not a watcher: #129 closed UAT 20 and the writer's
+// `\` still leaked (#388). The row's `watch` is the answer to "who asks again".
 //
-// # What it does not claim
+// The check's job is small and strict: **a line with no row is red**, a row
+// whose named check does not exist is red, and a row with no open issue and no
+// check is red. That is what keeps the list alive after this file is written,
+// which is the whole difference between a document and a work list.
 //
-// A row does not say the complaint is still true, and it does not say a fence
-// would catch its return. `nothing` records that nobody is watching, which is
-// the honest answer for most of them: the UAT was written months ago against a
-// product that has changed a great deal, and stamping "fenced" on a complaint
-// nobody has looked at since would be the same lie as a check that cannot go
-// red.
+// Audited against the tree on 22 December 2026: the tests named here were read
+// and, where the machine allowed, run; the report is pi/uat-report.md.
 
 import { check, ok, summary } from "../harness.mjs";
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { dirOf } from "../../tools/paths.mjs";
@@ -49,72 +51,53 @@ export function complaints(text) {
     .filter((c, i, all) => /^[-_]\s/u.test(all.length ? text.split("\n")[c.line - 1] : ""));
 }
 
+/** Every closed issue a row records, as a list even when it is one number. */
+const closedOf = (r) => (r.closed === undefined ? [] : Array.isArray(r.closed) ? r.closed : [r.closed]);
+
 /**
  * The rows. `line` is the line in `UAT.org`; `starts` is the first few words, so
  * an edit to the complaint is noticed rather than silently re-pointed.
  *
- * The classification was done by reading each line on 13 December 2026 and
- * asking one question: does an open issue carry this? Where the answer needed a
- * judgement I could not make from the tree, the row says `nothing` rather than
- * guessing.
- *
- * `closed: N` names the November "[UAT N]" issue that was closed as fixed. A
- * closed issue is a claim, not a watcher: row 20's was closed and is broken
- * again (#388). test/rules/uatlive.mjs re-asks the rows a module can answer;
- * the count printed below is how many claims nothing re-asks yet.
+ * `watch` paths are repository-relative, so the check can say a named watcher
+ * vanished when a file is renamed. They say a check exists and names this
+ * complaint; whether it goes red is its own `# mutants:` header's claim.
  */
 const ROWS = [
-  { line: 1, starts: "When scrolling up in the source", closed: 119, carrier: "nothing", note: "the scroll policy fights the caret; nobody has an issue for it" },
-  { line: 2, starts: "Every time I click a heading", closed: 134, carrier: 345, note: "the heading context bar appears and shifts the workspace" },
-  { line: 3, starts: "The prose mode button", closed: 134, carrier: "nothing", note: "the A is always lit, so on and off look the same" },
-  { line: 4, starts: "I tried import from org", closed: 134, carrier: "nothing", note: "a fatal crash on the menu item; #365's corpus work is the nearest thing to it" },
-  { line: 5, starts: "shortcut keys seem not to work", closed: 134, carrier: 164, note: "the e.code / e.key split is decided by record only" },
-  { line: 6, starts: "The scroll speed through settings", closed: 170, carrier: "nothing", note: "typewriter mode on or off cannot be told apart" },
-  { line: 7, starts: "There should be a shortcut", closed: 121, carrier: "wish", note: "asking for a key to leave a bracket; no bug either way" },
-  { line: 8, starts: "Even when typing hebrew", closed: 122, carrier: "nothing", note: "the caret sits on the wrong side of the last letter in the source" },
-  { line: 9, starts: "I can't figure out how to make a new paragraph", closed: 123, carrier: "nothing", note: "no way into a paragraph inside a note item" },
-  { line: 10, starts: "Pressing enter in the middle of a footnote", closed: 134, carrier: "nothing", note: "Enter in a note inside a list writes the word פריט into it" },
-  { line: 11, starts: "Error messages, when clicking on the red", closed: 124, carrier: "nothing", note: "the diagnostics panel is covered by the preview" },
-  { line: 12, starts: "There is no way to type", closed: 134, carrier: "nothing", note: "a bracket cannot be closed alone: both are always typed" },
-  { line: 13, starts: "When I click file - open", closed: 125, carrier: "nothing", note: "a crash on File → Open" },
-  { line: 14, starts: "Enhancement - I think unless a mode is enabled", carrier: 126, note: "source navigation should optionally skip Typst markup" },
-  { line: 15, starts: "Save as crashes ksav", closed: 125, carrier: "nothing", note: "a crash on Save As" },
-  { line: 16, starts: "Import from word crashes ksav", closed: 134, carrier: "nothing", note: "a crash on Word import; #366 now measures what the importer does, not whether it crashes" },
-  { line: 17, starts: "The copy a link error message", closed: 134, carrier: "nothing", note: "the no-Girsa message is cryptic" },
-  { line: 18, starts: "In export as pdf", closed: 127, carrier: "nothing", note: "no choice of where a PDF goes" },
-  { line: 19, starts: "There are a bunch of ways to make a new document", carrier: 128, note: "document identity and the Documents/File menus are duplicated" },
-  { line: 20, starts: "In the exported txt file", closed: 129, carrier: 388, note: "#129 fixed the command spelling; the writer's `\\` still leaks, asked by uatlive.mjs" },
-  { line: 21, starts: "The exported typst file", closed: 130, carrier: "nothing", note: "the emitted Typst is enormous; no issue measures its size" },
-  { line: 22, starts: "It saves a .doc", closed: 131, carrier: "nothing", note: "Word export writes .doc for a .docx file" },
-  { line: 23, starts: "The html exported is LTR", closed: 132, carrier: "nothing", note: "HTML export ignores the document's direction" },
-  { line: 24, starts: "At least in the provided article template", carrier: "nothing", note: "the endnote sits against the last line of text" },
-  { line: 25, starts: "The notion of document name and file name", carrier: 128, note: "the same duplication seen from the writer's side" },
-  { line: 26, starts: "Many things (like new doc, save as)", carrier: 128, note: "duplicated menu items, and both Save As paths crash" },
-  { line: 27, starts: "It is not easy to tell what the different icons do", carrier: 128, note: "icon-only rows in the document menu" },
-  { line: 28, starts: "Now, ksav will not open", closed: 195, carrier: "nothing", note: "the application would not start at all" },
-  { line: 30, starts: "An english ksav doc open RTL", closed: 135, carrier: "nothing", note: "an English document opens right to left" },
-  { line: 31, starts: "The right align button is the one on the left", closed: 136, carrier: "nothing", note: "the alignment control is mirrored, and the setting to force LTR did not take" },
-  { line: 32, starts: "Scrolling in the source makes jerky scrolling", closed: 137, carrier: "nothing", note: "the preview follows the source badly, and never reaches its top" },
-  { line: 33, starts: "When I select all", carrier: "nothing", note: "select-all scrolls the preview to the end" },
-  { line: 34, starts: "It is easy to swap or split", closed: 138, carrier: 352, note: "opening another document in a tab; the arrangement half is #352's" },
-  { line: 35, starts: "Move to a new tab often does not work", closed: 139, carrier: "nothing", note: "moving a pane between tabs duplicates or destroys; no issue covers it" },
+  { line: 1, starts: "When scrolling up in the source", closed: [119, 402], carrier: "nothing", watch: ["ksav/app/test/rules/scroll.mjs", "ksav/app/test/caretfollow.test.mjs", "ksav/app/test/scrollmap.test.mjs"], note: "fixed (#119, #402); browser-scroll and the follow arithmetic ask it again" },
+  { line: 2, starts: "Every time I click a heading", closed: [134, 345, 211], carrier: "nothing", watch: ["ksav/app/test/rules/firstlook.mjs", ".github/scripts/acceptance.mjs"], note: "fixed (#345 context bar, #211 second click); firstlook and acceptance step 20 measure it" },
+  { line: 3, starts: "The prose mode button", closed: [134], carrier: "nothing", watch: ["ksav/app/test/rules/toggles.mjs", "ksav/app/test/chrome.test.mjs", ".github/scripts/acceptance.mjs"], note: "prose mode deleted (#253); writer mode is named in the mode line and marked in the mode menu" },
+  { line: 4, starts: "I tried import from org", closed: [134], carrier: "nothing", watch: ["ksav/app/test/rules/fileactions.mjs", "ksav/app/test/importui.test.mjs"], note: "fixed (#134); File ▸ Import from Org driven from every state and with malformed bytes, no crash panel" },
+  { line: 5, starts: "shortcut keys seem not to work", closed: [134], carrier: 164, watch: ["ksav/app/test/keylayout.test.mjs", "ksav/app/test/bindings.test.mjs", ".github/scripts/acceptance.mjs"], note: "letters and digits agree on every layout; punctuation and Alt chords are #164's open half" },
+  { line: 6, starts: "The scroll speed through settings", closed: [170, 120], carrier: "nothing", watch: ["ksav/app/test/scrollpolicy.test.mjs", "ksav/app/test/prohibitions.test.mjs", "ksav/app/test/rules/toggles.mjs", ".github/scripts/acceptance.mjs"], note: "fixed (#120 scroll policy, #170 every pane); watched live by toggles and acceptance step 18" },
+  { line: 7, starts: "There should be a shortcut", closed: [121], carrier: "wish", watch: ["ksav/app/test/brackets.test.mjs"], note: "moveOutOfBracket, moveOutOfBracketToNextLine and moveOutOfAllBrackets exist (#121); no bug either way" },
+  { line: 8, starts: "Even when typing hebrew", closed: [122], carrier: "nothing", watch: ["ksav/app/test/rules/direction.mjs", "ksav/app/test/bidi.test.mjs"], note: "fixed (#122); the caret side after typed Hebrew is measured in browser-direction" },
+  { line: 9, starts: "I can't figure out how to make a new paragraph", closed: [123], carrier: 480, watch: ["ksav/app/test/rules/typing.mjs", "ksav/app/test/structure.test.mjs"], note: "fixed and driven (#123: Ctrl+Enter starts a paragraph in a note); #480 also names this line" },
+  { line: 10, starts: "Pressing enter in the middle of a footnote", closed: [134, 123], carrier: 480, watch: ["ksav/app/test/rules/typing.mjs", "ksav/app/test/lists.test.mjs"], note: "fixed and driven (#134/#123: Enter in a note inside a list is not a list split); #480 also names this line" },
+  { line: 11, starts: "Error messages, when clicking on the red", closed: [124], carrier: "nothing", watch: ["ksav/app/test/rules/diagnostics.mjs", "ksav/app/test/rules/covered.mjs", ".github/scripts/acceptance.mjs"], note: "fixed (#124); the row is on screen, uncovered, and clicking it goes to its line" },
+  { line: 12, starts: "There is no way to type", closed: [134], carrier: "nothing", watch: ["ksav/app/test/rules/typing.mjs", "ksav/app/test/brackets.test.mjs", ".github/scripts/acceptance.mjs"], note: "fixed (#134); a closer skips the auto-inserted closer and a lone ] closes an open [" },
+  { line: 13, starts: "When I click file - open", closed: [125, 398], carrier: "nothing", watch: ["ksav/app/test/rules/fileactions.mjs"], note: "fixed (#125, #398); Open from every state leaves no error status and no page error" },
+  { line: 14, starts: "Enhancement - I think unless a mode is enabled", carrier: 126, watch: [], note: "enhancement tracked by #126 (open): source navigation can skip Typst markup" },
+  { line: 15, starts: "Save as crashes ksav", closed: [125, 398], carrier: "nothing", watch: ["ksav/app/test/rules/fileactions.mjs"], note: "fixed (#125, #398); Save As writes and closes its file from every state" },
+  { line: 16, starts: "Import from word crashes ksav", closed: [134], carrier: "nothing", watch: ["ksav/app/test/rules/fileactions.mjs", "ksav/app/test/importui.test.mjs", "ksav/app/test/rules/wordimport.mjs", "ksav/app/test/rules/spellings.mjs"], note: "fixed (#134); File-menu Word import and the corpus round trip are driven" },
+  { line: 17, starts: "The copy a link error message", closed: [134], carrier: "nothing", watch: ["ksav/app/test/girsaabsence.test.mjs", "ksav/app/test/share.test.mjs", "ksav/app/test/messagekeys.test.mjs"], note: "fixed (#134); every no-Girsa route says girsaNeedsApp in a sentence, and share refuses with shareNoHost" },
+  { line: 18, starts: "In export as pdf", closed: [127], carrier: "nothing", watch: ["ksav/app/test/exports.test.mjs", "ksav/app/test/chrome.test.mjs"], note: "fixed (#127); the PDF route asks the desktop save dialog, and every export reaches saveExportAs" },
+  { line: 19, starts: "There are a bunch of ways to make a new document", closed: [128], carrier: "nothing", watch: ["ksav/app/test/header.test.mjs", "ksav/app/test/opening.test.mjs"], note: "fixed (#128); the title and file lines are labelled, one home per action, and the Emacs open default is checked" },
+  { line: 20, starts: "In the exported txt file", closed: [129, 388, 439], carrier: "nothing", watch: ["ksav/app/test/rules/uatlive.mjs", "ksav/app/test/markdown.test.mjs", "ksav/app/test/rules/exports.mjs"], note: "fixed (#129, #388, #439); uatlive re-asks the writer's spellings over the corpus" },
+  { line: 21, starts: "The exported typst file", closed: [130], carrier: "nothing", watch: ["ksav/app/test/rules/typfile.mjs"], note: "fixed for the size complaint (#130 compact export and the stated size); #306 (open) tracks the package migration" },
+  { line: 22, starts: "It saves a .doc", closed: [131], carrier: "unfiled", watch: ["ksav/app/test/exports.test.mjs"], note: "still writes .doc: #131 closed by documenting the HTML-under-.doc contract; a missing issue in pi/uat-issues.md asks whether the owner wants a real .docx" },
+  { line: 23, starts: "The html exported is LTR", closed: [132, 410], carrier: "nothing", watch: ["ksav/app/test/rules/htmlexport.mjs"], note: "fixed (#132, #410); <html dir> matches the document over the corpus" },
+  { line: 24, starts: "At least in the provided article template", closed: [424], carrier: "nothing", watch: ["ksav/app/test/rules/linegaps.mjs"], note: "fixed (#424, missing from this row before); linegaps holds the gap above 0.8 over templates and corpus" },
+  { line: 25, starts: "The notion of document name and file name", closed: [128], carrier: "nothing", watch: ["ksav/app/test/header.test.mjs"], note: "fixed (#128); the file line is labelled and its saved, unsaved, copy and no-file states are asserted" },
+  { line: 26, starts: "Many things (like new doc, save as)", closed: [128, 125], carrier: "nothing", watch: ["ksav/app/test/header.test.mjs", "ksav/app/test/rules/fileactions.mjs"], note: "fixed (#128 one home per action, #125 both Save As paths go through the error boundary)" },
+  { line: 27, starts: "It is not easy to tell what the different icons do", closed: [128], carrier: "nothing", watch: ["ksav/app/test/shellmenu.test.mjs", "ksav/app/test/dom.test.mjs"], note: "fixed (#128); the legend names ⧉ ⌄ × in both languages and every glyph button has a name" },
+  { line: 28, starts: "Now, ksav will not open", closed: [195], carrier: "unfiled", watch: [], note: "not a code check: #195 closed with troubleshooting only; nothing watches the installed shortcut or a stale .lnk; missing issue in pi/uat-issues.md" },
+  { line: 30, starts: "An english ksav doc open RTL", closed: [135, 404], carrier: "nothing", watch: ["ksav/app/test/rules/direction.mjs", "ksav/app/test/rules/docdir.mjs"], note: "fixed (#135, #404); an English document opens LTR in the browser rule and the importer rule" },
+  { line: 31, starts: "The right align button is the one on the left", closed: [136], carrier: "nothing", watch: ["ksav/app/test/rules/direction.mjs", "ksav/app/test/alignorder.test.mjs"], note: "fixed (#136); align left < centre < right on screen and Settings ▸ Direction turns the pane" },
+  { line: 32, starts: "Scrolling in the source makes jerky scrolling", closed: [137], carrier: "nothing", watch: ["ksav/app/test/rules/scroll.mjs", "ksav/app/test/scrollmap.test.mjs", ".github/scripts/acceptance.mjs"], note: "fixed (#137); the linked scroll is a glide and reaches both ends" },
+  { line: 33, starts: "When I select all", closed: [403], carrier: "nothing", watch: ["ksav/app/test/rules/scroll.mjs", "ksav/app/test/caretfollow.test.mjs"], note: "fixed (#403, missing from this row before); Select All leaves the preview where it was" },
+  { line: 34, starts: "It is easy to swap or split", closed: [138, 352], carrier: "nothing", watch: ["ksav/app/test/opening.test.mjs", "ksav/app/test/rules/arrangement.mjs", "ksav/app/test/rules/panewalk.mjs"], note: "fixed (#138 Emacs default, #352 arrangement belongs to the document)" },
+  { line: 35, starts: "Move to a new tab often does not work", closed: [139], carrier: "nothing", watch: ["ksav/app/test/rules/panewalk.mjs"], note: "fixed (#139); the seeded pane walk keeps every pane in one tab and each tab its document" },
 ];
-
-/** Every test's text, minus the files that only list issues (this one, expected.mjs). */
-function testTexts() {
-  const out = [];
-  const walk = (dir, ext) => {
-    for (const e of readdirSync(dir, { withFileTypes: true })) {
-      const p = path.join(dir, e.name);
-      if (e.isDirectory()) { if (!["corpus", "node_modules", "fixtures"].includes(e.name)) walk(p, ext); }
-      else if (ext.test(e.name) && !["uat.mjs", "expected.mjs"].includes(e.name)) out.push(readFileSync(p, "utf8"));
-    }
-  };
-  walk(path.join(HERE, ".."), /\.mjs$/u);
-  walk(path.join(HERE, "../../../engine/tests"), /\.rs$/u);
-  walk(path.join(HERE, "../../../engine/src"), /\.rs$/u);
-  return out;
-}
 
 export async function run() {
   const text = readFileSync(UAT, "utf8");
@@ -134,37 +117,46 @@ export async function run() {
   }).map((r) => `line ${r.line}: expected it to start ${JSON.stringify(r.starts)}`);
   check("uat · every row still points at the complaint it was written for", moved, []);
 
-  // 3. a row's carrier is one of the three, and each is a claim
-  const bad = ROWS.filter((r) => !(Number.isInteger(r.carrier) || ["wish", "nothing"].includes(r.carrier)));
-  check("uat · every row names an issue, a wish or nothing", bad.map((r) => `line ${r.line}`), []);
+  // 3. a row's carrier is one of the four, and each is a claim
+  const bad = ROWS.filter((r) => !(Number.isInteger(r.carrier) || ["wish", "nothing", "unfiled"].includes(r.carrier)));
+  check("uat · every row names an issue, a wish, an unfiled issue or nothing", bad.map((r) => `line ${r.line}`), []);
 
   const silent = ROWS.filter((r) => typeof r.carrier === "string" && !r.note?.trim());
-  check("uat · a row with no issue says why in one line", silent.map((r) => `line ${r.line}`), []);
+  check("uat · a row with no open issue says why in one line", silent.map((r) => `line ${r.line}`), []);
 
-  // 4. a November fix is a claim, and a claim is recorded, not trusted (#388)
-  const badClosed = ROWS.filter((r) => "closed" in r && !Number.isInteger(r.closed));
-  check("uat · a row's closed issue is an issue number", badClosed.map((r) => `line ${r.line}`), []);
+  // 4. a closed issue is a claim, and a claim is recorded, not trusted (#388)
+  const badClosed = ROWS.filter((r) => "closed" in r && !closedOf(r).every(Number.isInteger));
+  check("uat · a row's closed issues are issue numbers", badClosed.map((r) => `line ${r.line}`), []);
 
-  // Measured, not written down: which tests name the closed issue (the fixer's
-  // question), and whether uatlive.mjs re-asks the row in the writer's words.
-  // Row 20 is why the two are counted apart: #129 was named in
-  // markdown.test.mjs and still broke for the writer's `\\`.
-  const tests = testTexts();
+  // 5. a row that is fixed but has no open issue must name the check that watches it
+  const lonely = ROWS.filter((r) => r.carrier === "nothing" && !(r.watch?.length > 0));
+  check("uat · every fixed row with no open issue names the check that watches it", lonely.map((r) => `line ${r.line}`), []);
+
+  // 6. every named check exists — a watcher renamed away is a complaint nobody watches
+  const absent = ROWS.flatMap((r) => (r.watch ?? []).filter((w) => !existsSync(path.join(REPO, w))).map((w) => `line ${r.line}: ${w}`));
+  check("uat · every check named in a row exists in the tree", absent, []);
+
+  // Which closed rows are re-asked by uatlive.mjs in the writer's own words?
+  // Row 20 is why this is counted apart: #129 closed it for the command spelling
+  // and the writer's `\` was still broken (#388).
   const live = readFileSync(path.join(HERE, "uatlive.mjs"), "utf8");
-  const closed = ROWS.filter((r) => Number.isInteger(r.closed));
-  const fenced = closed.filter((r) => tests.some((t) => new RegExp(`#${r.closed}\\b`, "u").test(t)));
-  const reasked = closed.filter((r) => live.includes(`uatlive · ${r.line} ·`));
-  const bare = closed.filter((r) => !fenced.includes(r) && !reasked.includes(r));
+  const closedRows = ROWS.filter((r) => closedOf(r).length > 0);
+  const reasked = closedRows.filter((r) => live.includes(`uatlive · ${r.line} ·`));
   ok("uat · the measurement sees the one row uatlive re-asks", reasked.some((r) => r.line === 20), reasked.map((r) => r.line).join(","));
+  const unrechecked = closedRows.filter((r) => !(r.watch?.length > 0) && !reasked.includes(r) && r.carrier !== "unfiled" && !Number.isInteger(r.carrier));
+  check("uat · every closed row has a named check, a re-ask or an unfiled issue", unrechecked.map((r) => `line ${r.line}`), []);
 
   const carried = ROWS.filter((r) => Number.isInteger(r.carrier)).length;
   const wishes = ROWS.filter((r) => r.carrier === "wish").length;
-  const unwatched = ROWS.filter((r) => r.carrier === "nothing").length;
+  const unfiled = ROWS.filter((r) => r.carrier === "unfiled").length;
+  const fixedWatched = ROWS.filter((r) => r.carrier === "nothing" && r.watch?.length > 0).length;
+  const unwatched = ROWS.filter((r) => !(r.watch?.length > 0));
   console.log(
-    `  ${ROWS.length} complaints — carried by an issue: ${carried}, wishes: ${wishes}, nobody watching: ${unwatched}\n` +
-      `  ${closed.length} closed as fixed — a test names the issue: ${fenced.length}, ` +
-      `re-asked in the writer's words: ${reasked.length}, a claim only: ${bare.length}` +
-      (bare.length ? ` (rows ${bare.map((r) => `${r.line}/#${r.closed}`).join(", ")})` : ""),
+    `  ${ROWS.length} complaints — open issue: ${carried}, wishes: ${wishes}, unfiled: ${unfiled}, ` +
+      `fixed and watched: ${fixedWatched}\n` +
+      `  no watcher: ${unwatched.length} (${unwatched.map((r) => `${r.line}${Number.isInteger(r.carrier) ? `/#${r.carrier}` : ""}`).join(", ")})\n` +
+      `  ${closedRows.length} rows carry a closed issue — re-asked by uatlive: ${reasked.length}, ` +
+      `with a named check: ${closedRows.filter((r) => r.watch?.length > 0).length}`,
   );
   process.exitCode = summary("uat") ? 1 : 0;
 }

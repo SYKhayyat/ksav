@@ -730,11 +730,10 @@ impl<'a> Walk<'a> {
             } = c.role
             {
                 if let Some(&(bf, bt)) = c.bodies.first() {
-                    let text = self
-                        .walk(bf, bt, None, false)
-                        .trim()
-                        .replace('|', "\\|")
-                        .replace('\n', " ");
+                    let mut text = self.walk(bf, bt, None, false).trim().replace('\n', " ");
+                    if self.dialect != Dialect::Plain {
+                        text = text.replace('|', "\\|");
+                    }
                     let mut cleaned = String::new();
                     let mut blank = false;
                     for ch in text.chars() {
@@ -769,7 +768,10 @@ impl<'a> Walk<'a> {
             let mut ranges: Vec<(usize, usize)> = node.bodies.clone();
             ranges.extend(self.content_args(node));
             for (bf, bt) in ranges {
-                let text = self.walk(bf, bt, None, false).trim().replace('|', "\\|");
+                let mut text = self.walk(bf, bt, None, false).trim().to_string();
+                if self.dialect != Dialect::Plain {
+                    text = text.replace('|', "\\|");
+                }
                 if !text.is_empty() {
                     cells.push((text, false));
                 }
@@ -1305,9 +1307,13 @@ impl OrgCtx {
                 "רשימה"
             };
             let mut s = marked(&format!("#{command}(\n"));
+            // The list's own markup has to stay marked: this body is later
+            // wrapped in a note and passed through `escape_marked`, which
+            // escapes every unmarked stretch. An unmarked `פריט[` therefore
+            // came out as `פריט\[`, a literal instead of an item.
             let rows: Vec<String> = items
                 .iter()
-                .map(|i| format!("  {}פריט[{}{},", "", i, marked("]")))
+                .map(|i| format!("{}{}{}", marked("  פריט["), i, marked("],")))
                 .collect();
             for (k, row) in rows.iter().enumerate() {
                 if k > 0 {
@@ -1843,8 +1849,8 @@ fn from_org(text: &str) -> Value {
                 i += 1;
                 continue;
             }
-            let cells: Vec<String> = row
-                .split('|')
+            let cells: Vec<String> = table_cells(&row)
+                .into_iter()
                 .map(|c| {
                     let raw = ctx.raw_ksav(c.trim());
                     escape_marked(&raw)
@@ -2075,6 +2081,33 @@ fn table_row(line: &str) -> Option<String> {
         return None;
     }
     Some(t[1..t.len() - 1].to_string())
+}
+
+/// A table row's cells, split on the bars Org does not escape. The Org export
+/// writes a literal bar inside a cell as `\|`; splitting on every `|` cut that
+/// cell in two and dropped the bar on every round trip.
+fn table_cells(row: &str) -> Vec<String> {
+    let mut cells = Vec::new();
+    let mut cell = String::new();
+    let mut chars = row.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            match chars.next() {
+                Some('|') => cell.push('|'),
+                Some(other) => {
+                    cell.push('\\');
+                    cell.push(other);
+                }
+                None => cell.push('\\'),
+            }
+        } else if c == '|' {
+            cells.push(std::mem::take(&mut cell));
+        } else {
+            cell.push(c);
+        }
+    }
+    cells.push(cell);
+    cells
 }
 
 // ---------------------------------------------------------------- request
@@ -2516,9 +2549,48 @@ mod tests {
         assert_eq!(answer["dir"], asked["dir"], "{body}");
     }
 
-    /// The export path reads the scan in bytes while the document carries
-    /// Hebrew+nikud and an astral character (#443): a range read as bytes
-    /// would slice the emoji in half or land on the wrong markup.
+    /// A list inside a footnote definition is wrapped with the note and then
+    /// escaped; its own item markup was not marked as markup, so `פריט[` came
+    /// back as `פריט\[` and the list was lost.
+    #[test]
+    fn a_list_inside_an_org_footnote_keeps_its_item_markup() {
+        let org = "* ראשון\n\nטקסט[fn:1]\n\n[fn:1] פסקה ראשונה\n\n- אחד\n- שניים\n";
+        let body = convert("org", "ksav", org)["body"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(body.contains("#הערה["), "{body}");
+        assert!(body.contains("#רשימה("), "{body}");
+        assert!(body.contains("פריט[אחד]"), "{body}");
+        assert!(body.contains("פריט[שניים]"), "{body}");
+        assert!(!body.contains("פריט\\["), "{body}");
+    }
+
+    /// The Org export writes a bar inside a table cell as `\|`. The reader
+    /// split on every bar, so the cell broke in two and the bar vanished.
+    #[test]
+    fn a_table_cell_holding_a_pipe_survives_the_org_round_trip() {
+        let text = "#טבלה(עמודות: 2, תא[א | ב], תא[ג])\n";
+        let org = convert("ksav", "org", text)["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(org.contains("א \\| ב"), "{org}");
+        let body = convert("org", "ksav", &org)["body"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(body.contains("א | ב"), "{body}");
+        assert!(body.contains("ג"), "{body}");
+        // Plain text has no markup to escape, so the bar needs no backslash.
+        let plain = convert("ksav", "plaintext", text)["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(plain.contains("א | ב"), "{plain}");
+        assert!(!plain.contains("\\|"), "{plain}");
+    }
+
     /// Every English spelling the prelude defines is a command in the model's
     /// own alias table, and the text exports used a shorter hand-written one.
     /// `#vspace(מידה: 1em)` wrote `מידה: 1em` as prose, `#deflist` printed its
@@ -2584,6 +2656,9 @@ mod tests {
         assert!(org.contains("- מונח :: הסבר"), "{org}");
     }
 
+    /// The export path reads the scan in bytes while the document carries
+    /// Hebrew+nikud and an astral character (#443): a range read as bytes
+    /// would slice the emoji in half or land on the wrong markup.
     #[test]
     fn hebrew_nikud_and_astral_text_renders_its_markup_whole() {
         let text = "😀 לִפְנֵי #הדגשה[חָשׁוּב] וְ#הערה_בשם(\"א\") אַחַר\n\n#גוף_הערה(\"א\")[הֶעָרָה 😀]";

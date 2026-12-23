@@ -100,8 +100,10 @@ function whyNot(a: PlacedAction, h: Here): string | null {
     // Whether a command may be written here is the engine's `insertedit plan`
     // (#444) — the same answer a refusal comes back as when the writer tries
     // it. Shelf read: the menus are drawn synchronously.
-    const answer = remembered<InsertEditAnswer>(`insertedit:legal:${a.command.he}:${h.pos}`, h.doc, () =>
-      insertEdit(h.doc, "plan", { pos: h.pos, snippet: "#" + a.command!.he, whenSilent: dirLang() }),
+    const answer = remembered<InsertEditAnswer>(
+      `insertedit:legal:${a.command.he}:${h.pos}:${dirLang()}`,
+      h.doc,
+      () => insertEdit(h.doc, "plan", { pos: h.pos, snippet: "#" + a.command!.he, whenSilent: dirLang() }),
     );
     const refused = answer?.result;
     if (refused && refused.kind === "refuse") return refused.reason;

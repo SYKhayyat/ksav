@@ -92,6 +92,43 @@ export async function run() {
     stub2.restore();
   }
 
+  // ---------------------------------- 2b. the snippet is part of the shelf key
+  //
+  // A footnote and an endnote at the same from/to are two different questions:
+  // the shelf key carries the snippet (and `dirLang()`), so the second pick is
+  // asked rather than answered from the first one's slot.
+  const plans = [];
+  const stub3 = stubEdits({
+    insertEdit: (_text, op, args) => {
+      if (op !== "plan") return {};
+      plans.push(args.snippet);
+      return { result: { kind: "edit", text: `#${args.snippet === "#הערה[|]" ? "footnote" : "endnote"}[|]`, cursor: 2 } };
+    },
+  });
+  try {
+    const foot = await snippetAtNow(DOC, 4, 4, "#הערה[|]");
+    check("a note marker is planned as its own snippet", foot, "#footnote[|]");
+    const end = await snippetAtNow(DOC, 4, 4, "#סיום[|]");
+    check(
+      "…and a different snippet at the same from/to is asked, not read off the first",
+      end,
+      "#endnote[|]",
+    );
+    check(
+      "…so the engine was asked twice for the two snippets",
+      plans.length,
+      2,
+    );
+    check(
+      "…and the synchronous read of the same snippet hits that answer",
+      snippetAt(DOC, 4, 4, "#סיום[|]"),
+      "#endnote[|]",
+    );
+    check("…without a third ask", plans.length, 2);
+  } finally {
+    stub3.restore();
+  }
+
   // --------------------------------------------------------- the wiring
   const ribbon = srcOf("ribbon.ts");
   ok(

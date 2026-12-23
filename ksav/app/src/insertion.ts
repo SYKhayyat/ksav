@@ -128,8 +128,24 @@ export function docLang(): "he" | "en" {
  * the same reason: the callers are synchronous.
  */
 export function docLangAt(doc: string, pos: number): "he" | "en" {
-  const answer = remembered<InsertEditAnswer>(`doc-lang:${pos}`, doc, () => askDocLang(doc, pos));
+  // `dirLang()` is part of the question: it is the `whenSilent` the engine was
+  // given, and a document with no letters in it is answered by that tiebreak.
+  const answer = remembered<InsertEditAnswer>(`doc-lang:${pos}:${dirLang()}`, doc, () =>
+    askDocLang(doc, pos),
+  );
   return langOf(answer) ?? dirLang();
+}
+
+/**
+ * The shelf key for `insertedit plan` at a range.
+ *
+ * The key must name the whole question, and the answer depends on the snippet
+ * itself (a footnote and an endnote at the same from/to are different asks)
+ * and on `dirLang()` (the `whenSilent` tiebreak). A key of just `<from>:<to>`
+ * answered a second snippet from the first one's shelf slot.
+ */
+function snippetKey(from: number, to: number, snippet: string): string {
+  return `insertedit:snippet:${JSON.stringify([from, to, snippet, dirLang()])}`;
 }
 
 /**
@@ -141,7 +157,7 @@ export function docLangAt(doc: string, pos: number): "he" | "en" {
  * snippet untouched, and the answer that lands redraws what reads it.
  */
 export function snippetAt(doc: string, from: number, to: number, snippet: string): string {
-  const answer = remembered<InsertEditAnswer>(`insertedit:snippet:${from}:${to}`, doc, () =>
+  const answer = remembered<InsertEditAnswer>(snippetKey(from, to, snippet), doc, () =>
     insertEdit(doc, "plan", { pos: from, to, snippet, whenSilent: dirLang() }),
   );
   const result = answer?.result;
@@ -158,12 +174,12 @@ export function snippetAt(doc: string, from: number, to: number, snippet: string
  * already holds it). The note's own producer can wait, so it asks here first
  * and `snippetAt` then reads the engine's answer instead of its fallback.
  *
- * Same key, same text, same snippet: the shelf answer belongs to this very
- * question.
+ * Same key, same text, same snippet (`snippetKey`): the shelf answer belongs to
+ * this very question.
  */
 export async function snippetAtNow(doc: string, from: number, to: number, snippet: string): Promise<string> {
   try {
-    const answer = await rememberedNow<InsertEditAnswer>(`insertedit:snippet:${from}:${to}`, doc, () =>
+    const answer = await rememberedNow<InsertEditAnswer>(snippetKey(from, to, snippet), doc, () =>
       insertEdit(doc, "plan", { pos: from, to, snippet, whenSilent: dirLang() }),
     );
     const result = answer?.result;

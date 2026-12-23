@@ -266,7 +266,9 @@ export function asked(
   at: number = pos,
 ): { can: boolean; edit: Edit | null } | null {
   return remembered<{ can: boolean; edit: Edit | null }>(
-    `headingedit:${action}:${JSON.stringify(args)}:${pos}`,
+    // Both positions are kept: `pos` is the predicate's caret and `at` the
+    // edit's, and they are not always the same one.
+    `headingedit:${action}:${JSON.stringify(args)}:${pos}:${at}`,
     doc,
     async () => {
       const yes = await headingEdit(doc, pos, "can", { action, ...args }).catch(() => null);

@@ -1141,9 +1141,31 @@ export interface BracketsAnswer {
   healed?: string;
 }
 
+/** What `headingedit` can be asked (#444). */
+export type HeadingEditOp =
+  | "promote"
+  | "demote"
+  | "set-level"
+  | "move"
+  | "delete"
+  | "unwrap"
+  | "make"
+  | "level-under"
+  | "in-contents"
+  | "toggle-in-contents"
+  | "contents-depth"
+  | "set-contents-depth"
+  | "can";
+
 export interface HeadingEditAnswer {
   edit?: { text: string; caret: number } | null;
   level?: number;
+  /** `in-contents`: whether this heading enters the table of contents. */
+  inContents?: boolean | null;
+  /** `contents-depth`: how many levels enter it, or null for every level. */
+  depth?: number | null;
+  /** `can`: whether the caret could run the operation named. */
+  enabled?: boolean;
 }
 
 /** `narrowing`: the span of the notes a scope takes, or the pinned note (#442). */
@@ -1486,8 +1508,17 @@ export interface Backend {
     pos?: number,
     mode?: "innermost" | "outermost",
   ): Promise<BracketsAnswer>;
-  /** What promoting, demoting or reading the level under the caret means (#444). */
-  headingEdit(text: string, pos: number, op?: "promote" | "demote" | "level-under"): Promise<HeadingEditAnswer>;
+  /**
+   * Every heading rule: what promoting, demoting, moving, deleting, making or
+   * unmarking a heading does, how deep the contents goes, and the level under
+   * the caret (#444). `pos` is null for the two that read no caret.
+   */
+  headingEdit(
+    text: string,
+    pos: number | null,
+    op?: HeadingEditOp,
+    args?: Record<string, unknown>,
+  ): Promise<HeadingEditAnswer>;
   /** Which note the caret is inside, or the span a notes scope takes (#442). */
   narrowing(text: string, op?: "notes" | "note", args?: Record<string, unknown>): Promise<NarrowingAnswer>;
   /** What the document's custom styles are, and which one a caret is in (#442). */

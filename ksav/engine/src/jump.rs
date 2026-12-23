@@ -201,6 +201,9 @@ pub fn from_cursor(body: &str, cfg: &DocConfig, assets: &Assets, at: BodySpot) -
 /// a line the writer has.
 fn spot(main: &typst::syntax::Source, cursor: usize, offset: usize) -> Option<BodySpot> {
     let text = main.text();
+    // A Typst span can be one byte into a character (the same raw-block drift
+    // `diagnostics::floor_boundary` names). The floor is the character it means.
+    let cursor = crate::diagnostics::floor_boundary(text, cursor);
     if cursor < offset || cursor > text.len() {
         return None;
     }
@@ -393,6 +396,24 @@ mod tests {
 
     fn cfg() -> DocConfig {
         DocConfig::default()
+    }
+
+    /// A Typst span can land inside a character (the parser's raw-block offset
+    /// drift). `spot` must floor it to the start of that character instead of
+    /// slicing the text at a non-boundary and panicking.
+    #[test]
+    fn spot_floors_a_cursor_inside_an_astral_character() {
+        let text = "שלום 😀 עולם";
+        let source = typst::syntax::Source::detached(text.to_owned());
+        let emoji = text.find('😀').unwrap();
+        // One byte into the four-byte emoji: not a character boundary.
+        let at = spot(&source, emoji + 1, 0).expect("a place in the text");
+        assert_eq!(at.line, 1);
+        assert_eq!(
+            at.column,
+            text[..emoji].chars().count() + 1,
+            "the column is the start of the character, counted in characters"
+        );
     }
 
     /// The two conversions are each other's inverse for every place in a body,

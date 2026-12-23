@@ -71,6 +71,11 @@ function build(view: EditorView): DecorationSet {
  * is what the outline and the review panel use — a second function that moves the
  * cursor would be a second mechanism, and this file is not the place to grow one.
  *
+ * The column the engine reports is counted in characters (Unicode scalar
+ * values), while CodeMirror's positions are UTF-16 code units: an astral
+ * character is one column and two units. Converting through the line's own text
+ * keeps the two in step, the same walk `panehost.ts` makes from a jump answer.
+ *
  * A column past the end of the line is clamped rather than refused: a column is a
  * hint about where to look, and landing on the right line beats not going.
  */
@@ -78,5 +83,8 @@ export function offsetOf(view: EditorView, line: number, column: number | null):
   const total = view.state.doc.lines;
   if (line < 1 || line > total) return null;
   const l = view.state.doc.line(line);
-  return column == null ? l.from : Math.min(l.to, l.from + Math.max(0, column - 1));
+  if (column == null) return l.from;
+  const col = Math.max(0, column - 1);
+  const units = [...l.text].slice(0, col).join("").length;
+  return Math.min(l.to, l.from + units);
 }

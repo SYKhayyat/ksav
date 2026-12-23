@@ -252,7 +252,7 @@ pub(crate) fn gap_marks(body: &str, cfg: &DocConfig, assets: &Assets) -> Vec<Dia
                 Support::Approximate(how) => ("warning", "prints differently", how),
                 Support::Native => return None,
             };
-            let at = gap.span.from.min(body.len());
+            let at = crate::diagnostics::floor_boundary(body, gap.span.from);
             let start = body[..at].rfind('\n').map_or(0, |i| i + 1);
             let what = gap.detail.as_ref().map_or_else(
                 || gap.feature.to_string(),

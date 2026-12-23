@@ -61,6 +61,21 @@ fn a_latex_build_stops_at_what_latex_cannot_print_when_the_document_says_so() {
     assert!(out["pdf_base64"].is_null());
 }
 
+/// A UTF-16 offset as the byte offset in `text` it names.
+///
+/// `/build`'s offsets are on the wire, and every other wire position is the
+/// client's UTF-16; the test's own slicing is in bytes.
+fn byte_of_utf16(text: &str, at: usize) -> usize {
+    let mut seen = 0usize;
+    for (byte, ch) in text.char_indices() {
+        if seen == at {
+            return byte;
+        }
+        seen += ch.len_utf16();
+    }
+    text.len()
+}
+
 /// #271: the source export says which document offset each line of
 /// `document.tex` starts from, for both TeX writers.
 #[test]
@@ -81,13 +96,14 @@ fn the_source_carries_the_table_back_to_the_documents_lines() {
             .position(|l| l.contains("פסקה שניה"))
             .expect("the second paragraph in the emitted source");
         let offset = map[line].as_u64().unwrap() as usize;
+        let byte = byte_of_utf16(body, offset);
         assert_eq!(
-            body[..offset.min(body.len())].matches('\n').count() + 1,
+            body[..byte].matches('\n').count() + 1,
             3,
             "{engine}: the line of the second paragraph maps to its own source line"
         );
         assert!(
-            offset <= body.len(),
+            offset <= body.encode_utf16().count(),
             "{engine}: the offset is inside the document"
         );
         assert!(
@@ -95,6 +111,44 @@ fn the_source_carries_the_table_back_to_the_documents_lines() {
             "{engine}: the table runs forward"
         );
     }
+}
+
+/// The line map and the report's `from` are positions in the writer's text, and
+/// JavaScript indexes strings in UTF-16: Hebrew is two bytes and one unit, an
+/// astral emoji is four bytes and two units. Returning byte offsets put every
+/// later line and gap at a different place in the editor than in the source.
+#[test]
+fn the_source_line_map_and_report_are_utf16_across_hebrew_and_astral_text() {
+    let body = "😀 שלום\n\n#let x = 1\n\nפסקה אחרונה\n";
+    let out = build(json!({ "body": body, "engine": "latex", "format": "source" }));
+    assert_eq!(out["ok"], true, "{out}");
+    let text = out["files"][0]["text"].as_str().unwrap();
+    let map = out["line_map"].as_array().expect("a line map");
+    let line = text
+        .lines()
+        .position(|l| l.contains("פסקה אחרונה"))
+        .expect("the last paragraph in the emitted source");
+    let want = body[..body.find("פסקה אחרונה").unwrap()]
+        .chars()
+        .map(char::len_utf16)
+        .sum::<usize>();
+    assert_eq!(
+        map[line].as_u64().unwrap() as usize,
+        want,
+        "the emitted line points at the paragraph in UTF-16 units"
+    );
+    let report = out["report"].as_array().expect("a report");
+    let gap = report
+        .iter()
+        .find(|g| g["kind"] == "refused")
+        .expect("#let is refused by LaTeX");
+    let at = body.find("#let").unwrap();
+    let want_from = body[..at].chars().map(char::len_utf16).sum::<usize>();
+    assert_eq!(
+        gap["from"].as_u64().unwrap() as usize,
+        want_from,
+        "the report's span is in UTF-16 units too"
+    );
 }
 
 #[test]

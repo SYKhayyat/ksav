@@ -150,7 +150,15 @@ fn fnv(text: &str) -> u64 {
 /// The report, as the client shows it: one row per construct the engine does
 /// not print as written, with its line in the document.
 fn report(doc: &Document, body: &str, engine: Engine) -> Vec<serde_json::Value> {
-    let line = |at: usize| body[..at.min(body.len())].matches('\n').count() + 1;
+    // The line is a count of newlines, so bytes and characters agree; the span
+    // itself is on the wire and the client indexes strings in UTF-16.
+    let line = |at: usize| {
+        body.as_bytes()[..at.min(body.len())]
+            .iter()
+            .filter(|&&b| b == b'\n')
+            .count()
+            + 1
+    };
     Report::of(&doc.body, engine)
         .gaps
         .iter()
@@ -166,8 +174,8 @@ fn report(doc: &Document, body: &str, engine: Engine) -> Vec<serde_json::Value> 
                 "detail": gap.detail,
                 "why": why,
                 "line": line(gap.span.from),
-                "from": gap.span.from,
-                "to": gap.span.to,
+                "from": crate::docnodes::byte_to_utf16(body, gap.span.from),
+                "to": crate::docnodes::byte_to_utf16(body, gap.span.to),
             }))
         })
         .collect()
@@ -277,6 +285,12 @@ fn build_common(input_json: &str, allow_tex: bool) -> Reply {
                             })
                         }
                     })
+                    .collect();
+                // The map is read by the client against a JavaScript string,
+                // whose offsets are UTF-16; the emitter's own map is in bytes.
+                let line_map: Vec<usize> = line_map
+                    .into_iter()
+                    .map(|at| crate::docnodes::byte_to_utf16(body, at))
                     .collect();
                 return Reply::ok(with(
                     base,

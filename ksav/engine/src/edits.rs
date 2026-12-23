@@ -2373,9 +2373,12 @@ fn is_fold_mark(line: &str) -> bool {
 }
 
 fn hide_edit(doc: &str, text: String, select: (usize, usize), start: usize, end: usize) -> Value {
+    // `select` is already in UTF-16 units of the *new* text: its anchors are the
+    // old offsets plus the inserted prefix, and that prefix is not measured in
+    // the old text's characters.
     json!({
         "text": text, "from": u16(doc, start), "to": u16(doc, end),
-        "select": [u16(doc, select.0), u16(doc, select.1)],
+        "select": [select.0, select.1],
     })
 }
 
@@ -2402,7 +2405,8 @@ pub fn commandedit_request(input: &str) -> Reply {
             let live: Vec<&&str> = lines.iter().filter(|l| !l.trim().is_empty()).collect();
             if live.is_empty() {
                 let t = "// ".to_string();
-                return Reply::ok(hide_edit(text, t, (start + 3, start + 3), start, end));
+                let at = u16(text, start) + 3;
+                return Reply::ok(hide_edit(text, t, (at, at), start, end));
             }
             let hidden = live
                 .iter()
@@ -2426,7 +2430,8 @@ pub fn commandedit_request(input: &str) -> Reply {
                 })
                 .collect();
             let joined = out.join("\n");
-            Reply::ok(hide_edit(text, joined, (start, start), start, end))
+            let at = u16(text, start);
+            Reply::ok(hide_edit(text, joined, (at, at), start, end))
         }
         "hide-block" => {
             let label = v.get("label").and_then(Value::as_str).unwrap_or("");
@@ -2443,10 +2448,11 @@ pub fn commandedit_request(input: &str) -> Reply {
                 if body.ends_with(' ') {
                     body.pop();
                 }
-                let end = c.from + body.len();
+                let at = u16(text, c.from);
+                let end = at + body.chars().map(char::len_utf16).sum::<usize>();
                 return Reply::ok(json!({
                     "text": body, "from": u16(text, c.from), "to": u16(text, c.to),
-                    "select": [u16(text, c.from), u16(text, end)],
+                    "select": [at, end],
                 }));
             }
             let body = if from == to {
@@ -2455,10 +2461,10 @@ pub fn commandedit_request(input: &str) -> Reply {
                 text[from..to].to_string()
             };
             let t = format!("/* {body} */");
-            let at = from + 3;
+            let at = u16(text, from) + 3;
             Reply::ok(json!({
                 "text": t, "from": u16(text, from), "to": u16(text, to),
-                "select": [u16(text, at), u16(text, at) + body.chars().map(char::len_utf16).sum::<usize>()],
+                "select": [at, at + body.chars().map(char::len_utf16).sum::<usize>()],
             }))
         }
         "fold" => {
@@ -2469,10 +2475,13 @@ pub fn commandedit_request(input: &str) -> Reply {
                 "{lead}{FOLD_OPEN} {label}\n{}\n{FOLD_CLOSE}\n",
                 &text[from..to]
             );
-            let at = from + lead.len() + FOLD_OPEN.len() + 1;
+            let at = u16(text, from)
+                + lead.chars().map(char::len_utf16).sum::<usize>()
+                + FOLD_OPEN.len()
+                + 1;
             Reply::ok(json!({
                 "text": t, "from": u16(text, from), "to": u16(text, to),
-                "select": [u16(text, at), u16(text, at + label.len())],
+                "select": [at, at + label.chars().map(char::len_utf16).sum::<usize>()],
             }))
         }
         "fold-closer" => {
@@ -4144,6 +4153,70 @@ mod tests {
         ));
         assert_eq!(outside["enabled"], false);
         assert!(outside["edit"].is_null());
+    }
+
+    /// Slice `text` by UTF-16 offsets, the units a selection on the wire uses.
+    fn slice16(text: &str, from: usize, to: usize) -> String {
+        text.chars()
+            .scan(0usize, |seen, ch| {
+                let start = *seen;
+                *seen += ch.len_utf16();
+                Some((start, *seen, ch))
+            })
+            .filter(|&(start, end, _)| start >= from && end <= to)
+            .map(|(_, _, ch)| ch)
+            .collect()
+    }
+
+    #[test]
+    fn command_edit_selections_are_utf16_across_hebrew_and_astral_text() {
+        // `hide-block`: `select` names the label in the returned text. These
+        // offsets are UTF-16 on the wire; adding the byte piece lengths to a
+        // byte offset of the old text put them inside an astral character.
+        let text = "😀 עולם";
+        let answer = value(commandedit_request(
+            &json!({
+                "text": text, "op": "hide-block", "from": 0, "to": 0, "label": "שלום"
+            })
+            .to_string(),
+        ));
+        let got = answer["text"].as_str().unwrap();
+        let sel = answer["select"].as_array().unwrap();
+        let (from, to) = (
+            sel[0].as_u64().unwrap() as usize,
+            sel[1].as_u64().unwrap() as usize,
+        );
+        assert_eq!(slice16(got, from, to), "שלום");
+
+        // `fold`: the selection covers the label after the fold opener.
+        let answer = value(commandedit_request(
+            &json!({
+                "text": text,
+                "op": "fold",
+                "from": 0,
+                "to": u16p(text, text.len()),
+                "label": "שלום"
+            })
+            .to_string(),
+        ));
+        let got = answer["text"].as_str().unwrap();
+        let sel = answer["select"].as_array().unwrap();
+        let (from, to) = (
+            sel[0].as_u64().unwrap() as usize,
+            sel[1].as_u64().unwrap() as usize,
+        );
+        assert_eq!(slice16(got, from, to), "שלום");
+
+        // `hide-lines` on a whitespace-only line before an astral character:
+        // the three-byte prefix `"// "` is three UTF-16 units, not three bytes
+        // of the old text (which land inside the emoji).
+        let text = " \n😀 שלום";
+        let answer = value(commandedit_request(
+            &json!({ "text": text, "op": "hide-lines", "from": 0, "to": 0 }).to_string(),
+        ));
+        let sel = answer["select"].as_array().unwrap();
+        assert_eq!(sel[0].as_u64().unwrap(), 3);
+        assert_eq!(sel[1].as_u64().unwrap(), 3);
     }
 
     #[test]

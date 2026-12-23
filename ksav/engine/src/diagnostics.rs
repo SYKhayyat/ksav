@@ -212,7 +212,7 @@ pub fn body_offset_of(main: &str, body: &str) -> usize {
 /// that character — the only position in the text it can name — and rounding
 /// down to it keeps line, column and the line's text all pointing at the line
 /// the writer can see instead of panicking on the keystroke.
-fn floor_boundary(text: &str, byte: usize) -> usize {
+pub(crate) fn floor_boundary(text: &str, byte: usize) -> usize {
     let mut at = byte.min(text.len());
     while at > 0 && !text.is_char_boundary(at) {
         at -= 1;
@@ -1720,6 +1720,20 @@ impl<T> Pipe for T {}
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_byte_inside_a_character_floors_to_its_start() {
+        let text = "א😀ב";
+        // `א` is bytes 0..2, `😀` is 2..6, `ב` is 6..8.
+        assert_eq!(floor_boundary(text, 0), 0);
+        assert_eq!(floor_boundary(text, 1), 0);
+        assert_eq!(floor_boundary(text, 2), 2);
+        assert_eq!(floor_boundary(text, 3), 2);
+        assert_eq!(floor_boundary(text, 5), 2);
+        assert_eq!(floor_boundary(text, 6), 6);
+        assert_eq!(floor_boundary(text, 8), 8);
+        assert_eq!(floor_boundary(text, 99), 8);
+    }
 
     #[test]
     fn a_line_and_a_column_are_counted_in_characters() {

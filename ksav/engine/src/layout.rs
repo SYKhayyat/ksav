@@ -385,13 +385,11 @@ pub(crate) fn unknown_destinations(body: &str, shape: &parse::ApparatusShape) ->
 /// The same convention `Diagnostic` states: a Hebrew letter is two bytes and no
 /// writer counts in bytes.
 pub(crate) fn line_column(body: &str, offset: usize) -> (usize, usize) {
-    let upto = &body[..offset.min(body.len())];
+    let at = crate::diagnostics::floor_boundary(body, offset);
+    let upto = &body[..at];
     let line = upto.matches('\n').count() + 1;
     let start = upto.rfind('\n').map_or(0, |i| i + 1);
-    (
-        line,
-        body[start..offset.min(body.len())].chars().count() + 1,
-    )
+    (line, body[start..at].chars().count() + 1)
 }
 
 /// The warning a document earns by asking **Typst itself** for a face its font

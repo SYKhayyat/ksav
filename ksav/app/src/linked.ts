@@ -56,6 +56,9 @@ import { DEFAULT_CHANNEL, channelLine, seriesOf } from "./channels";
 import { DEFER_BODY_COMMANDS, opensNoteBody } from "./note-commands";
 import { plainTextIn } from "./plaintext";
 import {
+  MAX_LEVEL,
+  MAX_NAMED_LEVEL,
+  SPELLING,
   scan as scanSpans,
   splitArgs,
   topLevelColon,
@@ -411,19 +414,25 @@ function parseUnits(text: string, scan: SpanScan, level?: number): ParsedUnits {
   const unitLevel =
     level ?? (headings.length ? Math.min(...headings.map((n) => n.level ?? 1)) : 1);
 
-  const candidates: Candidate[] = [];
+  const real: Candidate[] = [];
+  const generated: Candidate[] = [];
   for (const n of headings) {
     if ((n.level ?? 1) > unitLevel) continue;
     const mark = markerAbove(text, n);
-    candidates.push({ start: mark ?? n.from, end: n.to, node: n, generated: mark !== null });
+    const c: Candidate = { start: mark ?? n.from, end: n.to, node: n, generated: mark !== null };
+    (c.generated ? generated : real).push(c);
   }
   const anchorNodes = scan.nodes.filter((n) => ANCHOR_NAMES.has(n.name) && n.depth === 0);
   for (const n of anchorNodes) {
-    candidates.push({ start: n.from, end: n.to, node: n, generated: false });
+    real.push({ start: n.from, end: n.to, node: n, generated: false });
   }
-  candidates.sort((a, b) => a.start - b.start || b.end - a.end);
 
-  if (!candidates.length) {
+  // A document whose only boundaries would be headings this module transferred
+  // has no structural boundaries of its own: its paragraphs are the units, and
+  // a transferred heading rides along inside the paragraph it was placed in.
+  // That is also the shape the clarification asks about — a title the writer set
+  // and did not display must not turn into a title the sorter reads back.
+  if (!real.length) {
     const units: RawUnit[] = paragraphSpans(text).map((p, index) => ({
       index,
       from: p.from,
@@ -436,6 +445,10 @@ function parseUnits(text: string, scan: SpanScan, level?: number): ParsedUnits {
     }));
     return { units, level: unitLevel };
   }
+
+  const candidates = [...real, ...generated].sort(
+    (a, b) => a.start - b.start || b.end - a.end,
+  );
 
   const clusters: Cluster[] = [];
   for (const c of candidates) {
@@ -487,13 +500,13 @@ interface KeyedUnit extends RawUnit {
  * unit's own heading — and never a heading this module transferred.
  */
 function keyUnits(units: readonly RawUnit[], linkers?: readonly (string | null | undefined)[]): KeyedUnit[] {
-  return units.map((u, i) => {
+  return units.map((u, i): KeyedUnit => {
     const raw = linkers?.[i];
     const set = raw ? normKey(raw) : "";
-    if (set) return { ...u, key: set, source: "set" as const };
-    if (u.anchorKey) return { ...u, key: u.anchorKey, source: "anchor" as const };
-    if (u.headingKey) return { ...u, key: u.headingKey, source: "heading" as const };
-    return { ...u, key: null, source: "none" as const };
+    if (set) return { ...u, key: set, source: "set" };
+    if (u.anchorKey) return { ...u, key: u.anchorKey, source: "anchor" };
+    if (u.headingKey) return { ...u, key: u.headingKey, source: "heading" };
+    return { ...u, key: null, source: "none" };
   });
 }
 
@@ -746,4 +759,181 @@ export function notePlan(
     commentary: commentaryNotes,
     declarations: [declaration],
   };
+}
+
+// ---------------------------------------------------------------- headings (#68)
+
+export interface TransferOptions {
+  /** Which base heading levels are copied; omitted means every level. */
+  levels?: readonly number[];
+  /** Only reference points inside this base source range mirror headings. */
+  scope?: { from?: number; to?: number };
+  /** Added to each copied heading's level, clamped to 1..MAX_LEVEL. */
+  shift?: number;
+  /** The level whose headings open a commentary unit; default the shallowest. */
+  level?: number;
+  /** The titles `sortCommentary` was given for units, in the sorted text's order. */
+  linkers?: readonly (string | null | undefined)[];
+  /** Language of the copied heading calls; default the commentary's own. */
+  lang?: Lang;
+}
+
+/** One heading `transferHeadings` placed, with where it landed. */
+export interface PlacedHeading {
+  /** Range of the generated block (marker, heading and its newline) in the result. */
+  from: number;
+  to: number;
+  /** The level the heading is written at. */
+  level: number;
+  /** The base heading's normalised title. */
+  title: string;
+  /** The base heading's source range. */
+  baseFrom: number;
+  baseTo: number;
+  /** The commentary unit the heading stands before. */
+  unit: number;
+}
+
+export interface TransferResult {
+  text: string;
+  inserted: PlacedHeading[];
+  /** Units whose reference had no heading to copy, or stood outside the scope. */
+  skipped: number;
+}
+
+/** The heading call for a level, in the language the commentary is written in. */
+function headingCall(level: number, titleMarkup: string, lang: Lang): string {
+  const lvl = Math.min(Math.max(1, level), MAX_LEVEL);
+  if (lvl <= MAX_NAMED_LEVEL) {
+    return `#${SPELLING.headingNamed[lang]}${lvl}[${titleMarkup}]`;
+  }
+  return `#${SPELLING.headingGeneric[lang]}(${SPELLING.headingLevel[lang]}: ${lvl})[${titleMarkup}]`;
+}
+
+/**
+ * The commentary without the headings a previous transfer placed, marker lines
+ * and the newline after each removed too — the exact block `transferHeadings`
+ * writes, so a regenerate puts back the same text it removed.
+ */
+function stripTransferred(text: string): string {
+  const scan = scanSpans(text);
+  const blocks: { from: number; to: number }[] = [];
+  for (const n of scan.nodes) {
+    if (n.role !== "heading") continue;
+    const mark = markerAbove(text, n);
+    if (mark === null) continue;
+    const to = text[n.to] === "\n" ? n.to + 1 : n.to;
+    blocks.push({ from: mark, to });
+  }
+  if (!blocks.length) return text;
+  blocks.sort((a, b) => b.from - a.from);
+  let out = text;
+  for (const b of blocks) out = out.slice(0, b.from) + out.slice(b.to);
+  return out;
+}
+
+/**
+ * Mirror the base text's headings into the sorted commentary (#68).
+ *
+ * At each sort boundary the base heading path active at that unit's reference
+ * is copied in — filtered by `levels` and `scope`, shifted by `shift` — and only
+ * the part that changed since the previous unit is written. An existing heading
+ * of the writer's that already says the same thing is left alone rather than
+ * duplicated.
+ *
+ * The copy is version 1 of a draft, not a live link: running this again strips
+ * the previous copies first and writes the headings the current sorted text
+ * needs. A copied heading carries [`TRANSFER_MARKER`] above it, and the sort
+ * reads that marker: a transferred heading is never promoted to a unit's
+ * ordering key, so a second sort cannot re-order against its own furniture.
+ */
+export function transferHeadings(
+  commentary: string,
+  base: string,
+  options: TransferOptions = {},
+): TransferResult {
+  const order = baseOrder(base);
+  const stripped = stripTransferred(commentary);
+  const scan = scanSpans(stripped);
+  const { units } = parseUnits(stripped, scan, options.level);
+  const keyed = keyUnits(units, options.linkers);
+  const lang = options.lang ?? detectLang(scan);
+  const shift = options.shift ?? 0;
+  const levels = options.levels ? new Set(options.levels) : null;
+  const lo = options.scope?.from ?? 0;
+  const hi = options.scope?.to ?? base.length;
+
+  let skipped = 0;
+  let lastPath: number[] = [];
+  const inserts: {
+    at: number;
+    block: string;
+    heading: HeadingRef;
+    level: number;
+    unit: number;
+  }[] = [];
+
+  for (const u of keyed) {
+    const ref = u.key ? order.byKey.get(u.key) : undefined;
+    if (!ref || ref.from < lo || ref.from > hi) {
+      skipped++;
+      continue;
+    }
+    const desired = ref.path.filter(
+      (h) => h.from >= lo && h.from <= hi && (!levels || levels.has(h.level)),
+    );
+    if (!desired.length) {
+      skipped++;
+      lastPath = [];
+      continue;
+    }
+    let common = 0;
+    while (
+      common < lastPath.length &&
+      common < desired.length &&
+      lastPath[common] === desired[common].from
+    ) {
+      common++;
+    }
+    const own = u.ownHeading ? headingTitle(scan, u.ownHeading) : "";
+    for (let i = common; i < desired.length; i++) {
+      const h = desired[i];
+      const level = h.levelFixed
+        ? h.level
+        : Math.min(Math.max(1, h.level + shift), MAX_LEVEL);
+      // The writer already has this heading at the boundary; do not print it
+      // twice. It is skipped only when it says the same words at the same level.
+      if (i === common && u.ownHeading && own === h.title && (u.ownHeading.level ?? 1) === level) {
+        continue;
+      }
+      const markup =
+        level === h.level
+          ? base.slice(h.from, h.to)
+          : headingCall(level, base.slice(h.titleFrom, h.titleTo), lang);
+      const block = `${TRANSFER_MARKER}\n${markup}\n`;
+      inserts.push({ at: u.from, block, heading: h, level, unit: u.index });
+    }
+    lastPath = desired.map((h) => h.from);
+  }
+
+  let out = "";
+  let cursor = 0;
+  const inserted: PlacedHeading[] = [];
+  for (const ins of inserts) {
+    out += stripped.slice(cursor, ins.at);
+    const from = out.length;
+    out += ins.block;
+    inserted.push({
+      from,
+      to: out.length,
+      level: ins.level,
+      title: ins.heading.title,
+      baseFrom: ins.heading.from,
+      baseTo: ins.heading.to,
+      unit: ins.unit,
+    });
+    cursor = ins.at;
+  }
+  out += stripped.slice(cursor);
+  return { text: out, inserted, skipped };
 }

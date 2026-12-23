@@ -13,9 +13,19 @@
 //   - the footnote-interweave toggle produces two documents: a reserved foot
 //     sequence versus a collection at the end — and neither renumbers the base
 //     text's own notes.
+//
+// #68 is the heading transfer: levels, scope and shift are configurable, a
+// regenerate strips its own draft first, and a transferred heading is never
+// promoted to a title by a later sort.
 
 import { check, ok, notOk } from "./harness.mjs";
-import { baseOrder, explicitOrder, notePlan, sortCommentary } from "../.tmp-test/linked.mjs";
+import {
+  baseOrder,
+  explicitOrder,
+  notePlan,
+  sortCommentary,
+  transferHeadings,
+} from "../.tmp-test/linked.mjs";
 
 /** Join lines with real newlines; no escape has to survive a quote. */
 const doc = (...lines) => lines.join("\n") + "\n";
@@ -363,5 +373,144 @@ export async function run() {
     const named = notePlan(base, sorted.text, { interweave: "append", channel: "ביאורים" });
     check("the channel can be named by the writer", named.commentary[0].series, "ביאורים");
     ok("...and its declaration uses that name", named.declarations[0].includes("\"ביאורים\""));
+  }
+
+  // --------------------------------------- headings mirrored into the sorted text (#68)
+
+  {
+    const baseTree = doc(
+      "#כותרת1[ספר א]",
+      "טקסט.",
+      "#כותרת2[פרק א]",
+      "טקסט.",
+      "#כותרת2[פרק ב]",
+      "טקסט.",
+      "#כותרת1[ספר ב]",
+      "טקסט.",
+    );
+    const commentaryTree = doc(
+      "#עוגן(\"פרק ב\")",
+      "תוכן פרק ב.",
+      "",
+      "#עוגן(\"ספר א\")",
+      "תוכן ספר א.",
+      "",
+      "#עוגן(\"פרק א\")",
+      "תוכן פרק א.",
+    );
+    const sorted = sortCommentary(commentaryTree, baseTree);
+    check("the commentary sorts into the base's reference order", sorted.text, doc(
+      "#עוגן(\"ספר א\")",
+      "תוכן ספר א.",
+      "",
+      "#עוגן(\"פרק א\")",
+      "תוכן פרק א.",
+      "",
+      "#עוגן(\"פרק ב\")",
+      "תוכן פרק ב.",
+    ));
+
+    const transferred = transferHeadings(sorted.text, baseTree);
+    check("the base headings are copied at the sort boundaries", transferred.text, doc(
+      "// ksav:from-source",
+      "#כותרת1[ספר א]",
+      "#עוגן(\"ספר א\")",
+      "תוכן ספר א.",
+      "",
+      "// ksav:from-source",
+      "#כותרת2[פרק א]",
+      "#עוגן(\"פרק א\")",
+      "תוכן פרק א.",
+      "",
+      "// ksav:from-source",
+      "#כותרת2[פרק ב]",
+      "#עוגן(\"פרק ב\")",
+      "תוכן פרק ב.",
+    ));
+    check("...one heading per boundary, at its base level",
+      transferred.inserted.map((h) => [h.level, h.title]),
+      [[1, "ספר א"], [2, "פרק א"], [2, "פרק ב"]],
+    );
+    check("...and nothing was skipped", transferred.skipped, 0);
+
+    // Regenerate is the same copy: the previous draft is stripped first, so
+    // running it again is idempotent rather than accumulating headings.
+    const twice = transferHeadings(transferred.text, baseTree);
+    check("regenerate strips the old draft and writes the same one", twice.text, transferred.text);
+    check("...with the same count of headings", twice.inserted.length, 3);
+
+    // Levels: only the level-1 headings are copied; a level-2 boundary under the
+    // same chapter adds nothing.
+    const top = transferHeadings(sorted.text, baseTree, { levels: [1] });
+    check("a levels filter copies only those base levels", top.inserted.map((h) => h.title), ["ספר א"]);
+    notOk("a filtered-out level leaves no heading behind", top.text.includes("#כותרת2"), top.text);
+
+    // Shift: every copied heading is moved down a level.
+    const shifted = transferHeadings(sorted.text, baseTree, { shift: 1 });
+    check("a level shift moves every copied heading",
+      shifted.inserted.map((h) => h.level),
+      [2, 3, 3],
+    );
+    ok("...and the written call carries the shifted level",
+      shifted.text.includes("#כותרת2[ספר א]") && shifted.text.includes("#כותרת3[פרק א]"),
+      shifted.text,
+    );
+
+    // Scope: only references inside the base range copy headings — here only the
+    // chapter inside the range, without the outer book it sits in.
+    const lo = baseTree.indexOf("#כותרת2[פרק א]");
+    const hi = baseTree.indexOf("#כותרת2[פרק ב]") - 1;
+    const scoped = transferHeadings(sorted.text, baseTree, { scope: { from: lo, to: hi } });
+    check("a scope narrows which references mirror headings", scoped.inserted.map((h) => h.title), ["פרק א"]);
+    check("...and reports the units it left alone", scoped.skipped, 2);
+    notOk("...and does not copy an ancestor outside the scope", scoped.text.includes("#כותרת1"), scoped.text);
+  }
+
+  {
+    // A transferred heading must not be promoted to a title. The unit's own key
+    // is the invisible anchor it was keyed to; after the copy, a second sort still
+    // reads that anchor and not the heading (#68 clarification).
+    const base = doc(
+      "#כותרת1[כללי]",
+      "טקסט.",
+      "#עוגן(\"אחר\")",
+      "#עוגן(\"מיוחד\")",
+    );
+    const commentary = doc(
+      "#עוגן(\"מיוחד\")",
+      "תוכן מיוחד.",
+      "",
+      "#עוגן(\"אחר\")",
+      "תוכן אחר.",
+    );
+    const sorted = sortCommentary(commentary, base);
+    const transferred = transferHeadings(sorted.text, base);
+    ok("the base heading is copied above the sorted units", transferred.text.includes("#כותרת1[כללי]"));
+    const again = sortCommentary(transferred.text, base);
+    check("a second sort moves nothing", again.moved, 0);
+    check("...and leaves the text as it was", again.text, transferred.text);
+    check("the unit is still keyed by its anchor, not the transferred heading",
+      [again.units[0].key, again.units[0].source],
+      ["אחר", "anchor"],
+    );
+  }
+
+  {
+    // The title the writer set is not displayed at all: the paragraphs are the
+    // units, and the heading that gets copied in is furniture, never a linker a
+    // later sort reads back.
+    const base = doc("#כותרת1[ספר]", "טקסט.");
+    const commentary = doc("פסקה ראשונה.", "", "פסקה שנייה.");
+    const transferred = transferHeadings(commentary, base, { linkers: ["ספר", "ספר"] });
+    ok("a heading is copied above the first paragraph",
+      transferred.text.startsWith("// ksav:from-source\n#כותרת1[ספר]\nפסקה ראשונה."),
+      transferred.text,
+    );
+    const again = sortCommentary(transferred.text, base);
+    check("a later sort does not promote that heading to a title",
+      again.units.map((u) => u.key),
+      [null, null],
+    );
+    check("...and leaves the paragraphs as they are", again.text, transferred.text);
   }
 }

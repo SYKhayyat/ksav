@@ -20,7 +20,7 @@ import { editDoc, closeMenus } from "./runtime";
 import * as runtime from "./runtime";
 import { scheduleCompile } from "./compile";
 import { openPanel, panelHead } from "./panels";
-import { docLang, insertSnippet } from "./insert";
+import { docLang, insertSnippet } from "./insertion";
 import { typstString } from "./typst-escape";
 import * as styles from "./styles";
 import * as marks from "./marks";
@@ -1088,7 +1088,7 @@ function markStyleRows(): Node[] {
             // document's own language here. The engine reads either spelling —
             // this is about what the writer finds in their file afterwards.
             onClick: () =>
-              insertSnippet(
+              void insertSnippet(
                 `#רשימת_סימונים(${typstString(
                   docLang() === "en" ? (COMMAND_EN[markClass] ?? markClass) : markClass,
                 )})\n`,

@@ -157,7 +157,7 @@ const codeLines = (body) =>
  * 83 (#64, #68): `linked.ts` is deleted for the engine's `linked` service; it
  * was not one of the grammar importers on this tree, so the ceiling stays 83.
  */
-const READERS = 83;
+const READERS = 80; // 83 → 82 → 80 with the noteflow and commandedit commits (#444).
 
 /** The debt may shrink; a new entry needs an issue and a service that answers it. */
 const DEBT = MODEL.length;

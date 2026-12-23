@@ -53,9 +53,11 @@ const GENERATORS = [
   ["services", "emit-services.mjs"],
   ["engine facts", "emit-engine.mjs"],
   ["note fixtures", "emit-note-fixtures.mjs"],
-  ["structure fixtures", "emit-structure-fixtures.mjs"],
-  ["insertion fixtures", "emit-insertion-fixtures.mjs"],
-  ["note insertion fixtures", "emit-note-insertion-fixtures.mjs"],
+  // The structure, insertion and note-insertion fixtures were emitted from the
+  // TypeScript editing rules until #444. Those rules are the engine's now and
+  // the modules are deleted, so nothing in the view can regenerate them: the
+  // checked-in JSON under engine/tests/fixtures is a fixed corpus the engine's
+  // own tests compile.
   ["scan oracle", "emit-scan-oracle.mjs"],
   // What `notes.ts` believes, for the engine's note index to match (#238).
   // After the scan oracle, whose documents it reads.

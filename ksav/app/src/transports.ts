@@ -65,6 +65,7 @@ import type {
   ValidityAnswer,
   BracketsAnswer,
   HeadingEditAnswer,
+  HeadingEditOp,
   NarrowingAnswer,
   StylesAnswer,
   FormatAnswer,
@@ -420,8 +421,13 @@ abstract class ServiceClient {
     return this.ask<BracketsAnswer>("brackets", body);
   }
 
-  async headingEdit(text: string, pos: number, op: "promote" | "demote" | "level-under" = "level-under"): Promise<HeadingEditAnswer> {
-    return this.ask<HeadingEditAnswer>("headingedit", { text, pos, op });
+  async headingEdit(
+    text: string,
+    pos: number | null,
+    op: HeadingEditOp = "level-under",
+    args: Record<string, unknown> = {},
+  ): Promise<HeadingEditAnswer> {
+    return this.ask<HeadingEditAnswer>("headingedit", { text, op, ...(pos === null ? {} : { pos }), ...args });
   }
 
   async narrowing(text: string, op: "notes" | "note" = "notes", args: Record<string, unknown> = {}): Promise<NarrowingAnswer> {

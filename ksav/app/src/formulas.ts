@@ -7,7 +7,7 @@
 import { el, checkField, fieldRow } from "./dom";
 import { t } from "./i18n";
 import { closeMenus } from "./runtime";
-import { insertSnippet } from "./insert";
+import { insertSnippet } from "./insertion";
 import { scheduleCompile } from "./compile";
 import { openModal } from "./formmodal";
 import { typstString } from "./typst-escape";
@@ -75,7 +75,7 @@ export function openFormula() {
     const body = src.value.trim();
     if (!body) return;
     const q = typstString(body);
-    insertSnippet(
+    void insertSnippet(
       display.checked
         ? `#נוסחה(${q}${numbered.checked ? ", ממוספרת: true" : ""})`
         : `#נוסחה_בשורה(${q})`,

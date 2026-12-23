@@ -1,4 +1,5 @@
 import { check, ok, notOk } from "./harness.mjs";
+import { stubEdits } from "./fakeedits.mjs";
 import * as tables from "../.tmp-test/table.mjs";
 import * as lists from "../.tmp-test/lists.mjs";
 import * as actions from "../.tmp-test/notes.mjs";
@@ -230,66 +231,42 @@ check("prose offers none", availableAt("טקסט", 2).length, 0);
 //
 // `note.paraInNote` is the UAT #123 verb: Mod-Enter inside a note body breaks a
 // paragraph there, as `list.paraInItem` does inside a list item — the two share
-// the key because they can never both apply. The sweeps above hold `enabled` to
-// `run`; these pin what the edit *is*, because one that inserted into the wrong
-// place would pass every sweep here and still wreck the note. Each edit is also
-// re-scanned, so the note must survive as one note — a break that split the
-// note into two, or reported a body that no longer scans, would fly otherwise.
+// the key because they can never both apply. The rule is the engine's
+// `noteflow` operation `para-in-note` now (#444); the registry asks it and
+// applies the edit it answers. What is checked here is that the registry asks
+// the right question at the caret and hands the edit back untouched — the rule
+// itself is `engine/src/edits.rs`'s `noteflow_breaks_a_paragraph_inside_a_note_body`.
 
 {
   const inline = `גוף הפסק.\n#הערה[גוף ההערה כאן,\nשורה שניה] המשך.\n`;
   const mid = inline.indexOf("שניה");
-  const note = (text) => actions.notesIn(text)[0];
-
-  const breaks = actionById("note.paraInNote").run(inline, mid);
-  ok("a break works in an inline note body", breaks !== null);
-  check(
-    "the break lands at the caret, the caret after it",
-    [breaks.text, breaks.caret],
-    [inline.slice(0, mid) + "\n\n" + inline.slice(mid), mid + 2],
-  );
-  check("exactly one note remains", actions.notesIn(breaks.text).length, 1);
-  const was = note(inline);
-  const now = note(breaks.text);
-  check("the same body, grown by the break", [now.bodyFrom, now.bodyTo], [was.bodyFrom, was.bodyTo + 2]);
-
-  // The deferred half: the body lives in the `#גוף_הערה` at the foot of the
-  // file, and the break there must keep marker and body one note.
-  const deferred = `גוף.\n#הערה_בשם("א")\n\nעוד גוף.\n#גוף_הערה("א")[גוף נדחה,\nשורה שניה]\n`;
-  const defAt = deferred.indexOf("נדחה");
-  const defBreak = actionById("note.paraInNote").run(deferred, defAt);
-  ok("a break works in a deferred note body", defBreak !== null);
-  check("…and the deferred body grows around its caret", defBreak,
-    { text: deferred.slice(0, defAt) + "\n\n" + deferred.slice(defAt), caret: defAt + 2 });
-
-  // The edges: a caret at the body's first glyph breaks above everything, and
-  // one at the last breaks below — the uniform rule, deliberately (see #123).
-  const atFirst = inline.indexOf("#הערה[") + "#הערה[".length;
-  const atLast = inline.indexOf("שניה") + "שניה".length;
-  check("carets at either end of the body still break",
-    [actionById("note.paraInNote").run(inline, atFirst) !== null,
-     actionById("note.paraInNote").run(inline, atLast) !== null],
-    [true, true]);
-
-  // Outside a body it declines: in the prose, past the body, and in a document
-  // whose note has no body anywhere.
-  const declines = [];
-  const noBody = `גוף.\n#הערה_בשם("א")\nעוד גוף.\n`;
-  for (const [doc, pos] of [[inline, inline.indexOf("הפסק")],
-    [inline, inline.indexOf("המשך")],
-    [deferred, deferred.indexOf("עוד גוף")],
-    [noBody, noBody.length - 1]]) {
-    if (actionById("note.paraInNote").run(doc, pos) !== null) declines.push(pos);
+  // The engine's answer for that caret: the break goes in there, the caret after it.
+  const broken = { text: inline.slice(0, mid) + "\n\n" + inline.slice(mid), caret: mid + 2 };
+  const stub = stubEdits({
+    noteFlow: (text, op, args) => {
+      if (op !== "para-in-note" || text !== inline) return { enabled: false, edit: null };
+      return args.pos === mid ? { enabled: true, edit: broken } : { enabled: false, edit: null };
+    },
+  });
+  try {
+    const action = actionById("note.paraInNote");
+    ok("a break works in an inline note body", action.run(inline, mid) !== null);
+    check("the break the engine answered is the edit the registry returns", action.run(inline, mid), broken);
+    check("…and the engine was asked at the caret", stub.to("noteFlow").at(-1)?.args.pos, mid);
+    ok("…and the control is live where the answer said so", isEnabled(action, inline, mid));
+    notOk("…and grey elsewhere", isEnabled(action, inline, inline.indexOf("הפסק")));
+    check("outside a note body the operation declines", action.run(inline, inline.indexOf("הפסק")), null);
+    // The key the two share: in a note body inside a list, the list's own
+    // predicate must be false, or Mod-Enter would act twice.
+    const inList = `#רשימה(\n  פריט[חיצוני #הערה[בפנים],],\n  פריט[אחרון],\n)\n`;
+    check(
+      "in a note body inside a list, the list paragraph break declines there",
+      actionById("list.paraInItem").run(inList, inList.indexOf("בפנים")),
+      null,
+    );
+  } finally {
+    stub.restore();
   }
-  check("outside every note body the break declines", declines, []);
-
-  // Mod-Enter is shared with `list.paraInItem`; inside the note body of a list
-  // item only the note half may be live, or the shared key would act twice.
-  const inList = `#רשימה(\n  פריט[חיצוני #הערה[בפנים],],\n  פריט[אחרון],\n)\n`;
-  const shared = ["note.paraInNote", "list.paraInItem"].filter(
-    (id) => isEnabled(actionById(id), inList, inList.indexOf("בפנים")),
-  );
-  check("in a note body inside a list, Mod-Enter belongs to one action", shared, ["note.paraInNote"]);
 }
 
 // ---------------------------------------------------------------- asking is not doing

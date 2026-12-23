@@ -16,7 +16,7 @@ import { t } from "./i18n";
 import { docTextOf, type Scan } from "./spans";
 import { scheduleCompile } from "./compile";
 import { isPanelOpen, openPanel } from "./panels";
-import { insertSnippet } from "./insert";
+import { insertSnippet } from "./insertion";
 import { typstString, typstContent } from "./typst-escape";
 import * as styles from "./styles";
 import { settings, saveSettings } from "./settings";
@@ -33,7 +33,9 @@ import { voidAction } from "./asyncaction";
 export function markReview(kind: "insert" | "delete") {
   const cmd = kind === "insert" ? "הוספה" : "מחיקה";
   const by = settings.reviewer?.trim();
-  if (insertSnippet(by ? `#${cmd}(מאת: ${typstString(by)})[|]` : `#${cmd}[|]`)) scheduleCompile();
+  void insertSnippet(by ? `#${cmd}(מאת: ${typstString(by)})[|]` : `#${cmd}[|]`).then((went) => {
+    if (went) scheduleCompile();
+  });
   if (isReviewOpen()) void renderReviewPanel();
 }
 

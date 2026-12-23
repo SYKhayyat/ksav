@@ -1,10 +1,15 @@
 // An inserted note's caret goes to the box that shows it (FRONTENDS §2, Q9).
+//
+// Which note holds a caret is the engine's `noteflow at` now (#444); what is
+// left in the view is the box routing — which box shows a note, which box the
+// caret came from — and the two keys that hand the question to the engine.
 
 import { check, ok } from "./harness.mjs";
-import * as noteflow from "../.tmp-test/noteflow.mjs";
+import * as notenav from "../.tmp-test/notenav.mjs";
 import * as layouts from "../.tmp-test/layouts.mjs";
 import * as panes from "../.tmp-test/panes.mjs";
 import { notesIn } from "../.tmp-test/notes.mjs";
+import { stubEdits, settledEdits } from "./fakeedits.mjs";
 
 export function run() {
   panes._resetIds();
@@ -15,17 +20,12 @@ export function run() {
   const inner = notes.find((n) => n.depth > 0);
   ok("the document has an outer note and one inside it", outer && inner, notes);
 
-  const inBody = (n) => n.bodyFrom + 1;
-  check("a caret in a note's body is in that note", noteflow.noteAt(notes, inBody(outer))?.from, outer.from);
-  check("…and in a note inside it, the inner one", noteflow.noteAt(notes, inBody(inner))?.from, inner.from);
-  check("a caret in the prose is in no note", noteflow.noteAt(notes, 1), null);
-
-  check("a note opens a box of its series", noteflow.scopeFor(outer), { part: "notes", series: ["הערה"], depth: 1 });
-  check("a note in a note opens the box of nested notes", noteflow.scopeFor(inner), { part: "notes", depth: 2 });
+  check("a note opens a box of its series", notenav.scopeFor(outer), { part: "notes", series: ["הערה"], depth: 1 });
+  check("a note in a note opens the box of nested notes", notenav.scopeFor(inner), { part: "notes", depth: 2 });
 
   {
     const solo = panes.leaf({ scope: { part: "body" }, mode: "writer" }, null);
-    const { tree, box } = noteflow.withBoxFor(solo, solo.id, outer);
+    const { tree, box } = notenav.withBoxFor(solo, solo.id, outer);
     const [body, fresh] = panes.leaves(tree);
     check("with no box for it, one opens beside the body", [body.id, fresh.id], [solo.id, box]);
     check("…in a row", tree.kind === "split" && tree.dir, "row");
@@ -38,12 +38,28 @@ export function run() {
     // alone — there is no notes box to type from.
     const t = layouts.layoutFor("טקסט#הערה[א]");
     const notesBox = panes.leaves(t)[1];
-    const { tree } = noteflow.withBoxFor(t, notesBox.id, inner);
+    const { tree } = notenav.withBoxFor(t, notesBox.id, inner);
     const leaves = panes.leaves(tree);
     check("typed from a notes box, the new box opens beside that one", leaves.map((l) => l.id).indexOf(notesBox.id) + 1, leaves.length - 1);
     check("…and still follows the body", leaves.at(-1).link.leader, leaves[0].id);
   }
 
-  check("Esc with no note just entered is the editor's own", noteflow.returnFrom({}), false);
-  check("…and is bound as Escape", noteflow.escapeBack.key, "Escape");
+  {
+    // `followIntoNote` asks the engine which note the caret landed in and opens
+    // no box when the answer is "none".
+    const v = { state: { doc, selection: { main: { head: 1 } } }, dispatch: () => {}, focus: () => {} };
+    const edits = stubEdits({ noteFlow: () => ({ note: null }) });
+    try {
+      void notenav.followIntoNote(null, v);
+      check("the engine was asked which note holds the caret", edits.to("noteFlow")[0]?.op, "at");
+      check("…at that position", edits.to("noteFlow")[0]?.args.pos, 1);
+    } finally {
+      edits.restore();
+    }
+  }
+
+  check("Esc with no note just entered is the editor's own", notenav.returnFrom({}), false);
+  check("…and is bound as Escape", notenav.escapeBack.key, "Escape");
+  ok("the two note-delete keys are bound", notenav.noteDeleteKeys(() => "twoStep", () => {}).map((k) => k.key).join(",") === "Backspace,Delete");
+  return settledEdits();
 }

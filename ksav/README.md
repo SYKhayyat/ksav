@@ -1214,15 +1214,15 @@ registry**, `engine/src/services.rs`, and none of them keeps a list of its own:
 | `tags` | `POST /tags` | `{text, pos, op}` → `{tag}`: the `[…]` tag at the opener or innermost around the caret (#442) |
 | `validity` | `POST /validity` | `{setup}` → `{valid, refusals[], spec_refusals[]}`: which page-setup values the engine refuses and what it uses instead (#442) |
 | `brackets` | `POST /brackets` | `{text, op, pos?, mode?}` → the groups around a caret, where move-out lands, or the unbalanced-delimiter analysis and its heal (#444) |
-| `headingedit` | `POST /headingedit` | `{text, pos, op}` → promote or demote the heading at the caret, or the level a new heading under it takes (#444) |
+| `headingedit` | `POST /headingedit` | `{text, pos?, op, …}` → every heading rule: promote, demote, set the level, move or delete a section with its subsections, unwrap or make a heading, the level a new heading takes, the contents call's depth, whether a heading enters the contents, and which of these the caret can run (#444) |
 | `narrowing` | `POST /narrowing` | `{text, op, scope?, caret?, id?}` → the span of the notes a scope takes, or the note pinned with an id (#442) |
 | `styles` | `POST /styles` | `{text, op, pos?, name?, taken?}` → the custom styles a document defines, the one a caret is in, or whether a name may be used for one (#442) |
 | `format` | `POST /format` | `{from, to, text}` → the document in another dialect — `ksav` out to `markdown`, `plaintext` or `org`, and `org` back in (#442) |
 | `listedit` | `POST /listedit` | `{text, op, pos?, …}` → what Enter, Tab and Backspace mean in a list: add, split, break, indent, outdent, move, set the kind, delete, make a list (#444) |
-| `tableedit` | `POST /tableedit` | `{text, op, pos?, …}` → the table around a caret, its grid, and every structural row and column edit (#444) |
+| `tableedit` | `POST /tableedit` | `{text, op, pos?, …}` → the table around a caret, its grid, every structural row and column edit, and which of them the caret can run (#444) |
 | `structure` | `POST /structure` | `{text, pos, op}` → which structure the caret is in and where it stands: `at` or `near` (#444) |
 | `commandedit` | `POST /commandedit` | `{text, op, from?, to?}` → the document commands a key may run over a range: fold, hide, contents, entity select/unwrap/remove (#444) |
-| `noteflow` | `POST /noteflow` | `{text, op, pos?, …}` → the note the caret is inside and where it goes, and what deleting one takes with it (#444) |
+| `noteflow` | `POST /noteflow` | `{text, op, pos?, …}` → the note the caret is inside and where it goes, a paragraph break inside one, and what deleting one takes with it (#444) |
 | `insertedit` | `POST /insertedit` | `{text, op, …}` → what a command or snippet becomes at the caret: `plan`, `command-of`, `tiered-note`, `doc-lang` (#444) |
 | `linked` | `POST /linked` | linked commentary (#64, #68), one service carrying an `op`: `base-order` (`{base}`) and `explicit-order` (`{titles}`) answer `{references[], notes[], headings[]}`; `sort` (`{commentary, base, options?}`) answers `{text, moved, units[], unlinked[], order}`; `note-plan` (`{base, commentary, options?}`) answers `{interweave, channel, base[], commentary[], declarations[]}`; `transfer-headings` (`{commentary, base, options?}`) answers `{text, inserted[], skipped}`. `base` is the base text or a list of titles; `options` takes `scope`, `level`, `linkers`, `levels`, `shift`, `interweave`, `channel` and `lang`. A reference inside a deferred footnote's body ranks at its `#הערה_בשם` marker. Offsets are UTF-16 throughout |
 | `commands` | `GET /commands` | the command registry (JSON) |

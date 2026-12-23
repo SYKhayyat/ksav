@@ -1,0 +1,146 @@
+// The view's one door to the engine's editing services (#444).
+//
+// What an edit means — where a note goes when it is hung or deleted, what the
+// editor's structure commands do to a range, what a command or snippet becomes
+// at the caret — is the engine's now (`engine/src/edits.rs`,
+// `engine/src/docmodel.rs`). This file is how the view asks, and nothing here
+// decides anything: every answer is the engine's, and the only thing kept is
+// the answer itself. A door is added here in the commit that deletes the
+// TypeScript rules it replaces.
+//
+// # Why a shelf beside the asks
+//
+// The asks are async on every transport (`fetch` under `ksav serve`, `invoke`
+// on the desktop, a worker message in the tab), and most readers are not: a
+// CodeMirror key handler has to answer now, and the ribbon, the hydra and the
+// context strip ask their predicates on every caret move. So the door keeps the
+// last answer for each question, keyed by the text it was about:
+//
+//   - an **async** reader awaits the ask and gets the answer it needs;
+//   - a **synchronous** reader calls `remembered` — a hit is the engine's own
+//     answer for this very text; a miss asks once in the background and returns
+//     the conservative answer (`null`, `false`, `[]`), which is a control that
+//     is grey for a frame, never a second implementation of the rule. The
+//     answer that lands is then a hit for the next reader.
+//
+// The text is compared by identity first: the view memoises the document's
+// string on the CodeMirror `Text`, so an untouched document hands over the same
+// string object and the hit test costs one pointer compare.
+//
+// This file refuses to answer for: what any operation means, how an answer is
+// drawn, or how the request travels (`transports.ts`).
+
+import type {
+  Backend,
+  CommandEditAnswer,
+  InsertEditAnswer,
+  ListEditAnswer,
+  NoteFlowAnswer,
+} from "./api";
+import * as runtime from "./runtime";
+
+type Args = Record<string, unknown>;
+
+/** The conservative answer of each service: no structure, no edit, nothing on. */
+const NOTHING = {
+  listEdit: { list: null, edit: null } as ListEditAnswer,
+  commandEdit: {} as CommandEditAnswer,
+  noteFlow: { note: null, edit: null } as NoteFlowAnswer,
+  insertEdit: {} as InsertEditAnswer,
+};
+
+// ---------------------------------------------------------------- the asks
+
+function backend(): Backend | undefined {
+  return runtime.backend;
+}
+
+export async function listEdit(text: string, op: string, args: Args = {}): Promise<ListEditAnswer> {
+  const b = backend();
+  if (!b || typeof b.listEdit !== "function") return NOTHING.listEdit;
+  return b.listEdit(text, op, args);
+}
+
+export async function commandEdit(text: string, op: string, args: Args = {}): Promise<CommandEditAnswer> {
+  const b = backend();
+  if (!b || typeof b.commandEdit !== "function") return NOTHING.commandEdit;
+  return b.commandEdit(text, op, args);
+}
+
+export async function noteFlow(text: string, op: string, args: Args = {}): Promise<NoteFlowAnswer> {
+  const b = backend();
+  if (!b || typeof b.noteFlow !== "function") return NOTHING.noteFlow;
+  return b.noteFlow(text, op, args);
+}
+
+export async function insertEdit(text: string, op: string, args: Args = {}): Promise<InsertEditAnswer> {
+  const b = backend();
+  if (!b || typeof b.insertEdit !== "function") return NOTHING.insertEdit;
+  return b.insertEdit(text, op, args);
+}
+
+// ---------------------------------------------------------------- the shelf
+
+interface Slot {
+  /** The text the answer is about — one string per document version. */
+  text: string;
+  answer: unknown;
+  pending: boolean;
+}
+
+/** Requests kept: the caret's questions, not a library of documents. */
+const KEPT = 96;
+
+const SHELVES = new WeakMap<Backend, Map<string, Slot>>();
+
+function shelfOf(b: Backend): Map<string, Slot> {
+  let shelf = SHELVES.get(b);
+  if (!shelf) {
+    shelf = new Map();
+    SHELVES.set(b, shelf);
+  }
+  return shelf;
+}
+
+function trim(shelf: Map<string, Slot>): void {
+  while (shelf.size > KEPT) {
+    const oldest = shelf.keys().next().value;
+    if (oldest === undefined) break;
+    shelf.delete(oldest);
+  }
+}
+
+/**
+ * The engine's answer for `key` over `text`, asked once and kept.
+ *
+ * `null` while there is nothing yet — the caller answers with its conservative
+ * value and the surface redraws when the answer lands. A refused ask (no
+ * backend, a dropped request) is not kept, so the next reader asks again.
+ */
+export function remembered<T>(
+  key: string,
+  text: string,
+  ask: () => Promise<T>,
+): T | null {
+  const b = backend();
+  if (!b) return null;
+  const shelf = shelfOf(b);
+  const hit = shelf.get(key);
+  if (hit && hit.text === text) return hit.pending ? null : (hit.answer as T);
+  // A different question, or the same one over a text that has changed: the
+  // old answer is no answer for this text.
+  const slot: Slot = { text, answer: null, pending: true };
+  shelf.set(key, slot);
+  trim(shelf);
+  void ask().then(
+    (answer) => {
+      if (shelf.get(key) !== slot) return;
+      slot.answer = answer;
+      slot.pending = false;
+    },
+    () => {
+      if (shelf.get(key) === slot) shelf.delete(key);
+    },
+  );
+  return null;
+}

@@ -18,7 +18,7 @@
 // Two things come in from the caller: `deps.structureKeymap`, which resolves
 // keys through `runStructureAction`, and the two compartments a live state owns.
 
-import { followMarker } from "./noteflow";
+import { followMarker } from "./notenav";
 import { EditorSelection, EditorState, Prec, Compartment } from "@codemirror/state";
 import { EditorView, keymap, drawSelection, highlightActiveLine } from "@codemirror/view";
 import type { KeyBinding } from "@codemirror/view";
@@ -27,7 +27,7 @@ import { bracketMatching, foldGutter } from "@codemirror/language";
 import { closeBrackets } from "@codemirror/autocomplete";
 import { search } from "@codemirror/search";
 
-import * as hiding from "./hiding";
+import { commandEdit } from "./edits";
 import * as spell from "./spell";
 import { sourcesOf } from "./api";
 import { apparatusLint } from "./apparatus-lint";
@@ -143,14 +143,22 @@ export function buildExtensions(writer: boolean, deps: StateDeps): Extension[] {
       const sel = view.state.selection.main;
       if (!sel.empty || from !== sel.from || to !== sel.to) return false;
       const doc = docTextOf(view.state.doc);
-      const closer = hiding.foldCloser(doc, from);
-      if (!closer) return false;
-      view.dispatch({
-        changes: { from, to, insert: "{" + closer.insert },
-        selection: { anchor: closer.caret },
-        userEvent: "input.type",
+      // The brace itself is the editor's — let it through — and the closer,
+      // the blank line and the caret are the engine's answer (`commandedit
+      // fold-closer`): applied only while the document is still the one the
+      // question was asked about, so a fast typist is never edited under.
+      void commandEdit(doc, "fold-closer", { from, to, pos: from }).then((answer) => {
+        const edit = answer.edit;
+        if (!edit || !("insert" in edit) || typeof edit.insert !== "string") return;
+        const here = docTextOf(view.state.doc);
+        if (here !== doc.slice(0, from) + "{" + doc.slice(from)) return;
+        view.dispatch({
+          changes: { from: from + 1, insert: edit.insert },
+          selection: { anchor: edit.caret },
+          userEvent: "input.type",
+        });
       });
-      return true;
+      return false;
     }),
     closeBrackets(),
     // What it is allowed to close: two switches, in a compartment because they
@@ -381,8 +389,10 @@ export function buildExtensions(writer: boolean, deps: StateDeps): Extension[] {
         if (e.button !== 0) return false;
         if (!isPlainClick(window.getSelection())) return false;
         const chip = (e.target as Element).closest?.(".pm-fn");
-        if (chip && followMarker(v, chip)) return false;
-        revealFromSourceClick(e);
+        // The engine answers which note the chip is (async): the reveal is the
+        // click's own work only when no note took the caret.
+        if (chip) void followMarker(v, chip).then((went) => went || revealFromSourceClick(e));
+        else revealFromSourceClick(e);
         return false;
       },
     }),

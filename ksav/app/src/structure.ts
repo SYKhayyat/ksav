@@ -35,6 +35,8 @@
 // them honest is `test/structure.test.mjs`, which sweeps every action over every
 // caret position of a corpus and fails if `enabled` and `run` ever disagree.
 
+import type { NoteFlowAnswer } from "./api";
+import { noteFlow, remembered } from "./edits";
 import * as heads from "./headings";
 import * as lists from "./lists";
 import * as tables from "./table";
@@ -1006,18 +1008,31 @@ const HEADING_ACTIONS: StructureAction[] = [
 // invisible to the palette, the settings drawer, the help list and the keymap
 // gate that certifies which actions may share a key.
 
-/** Wrap a note operation so it finds its own note and reports inapplicability. */
-function onNote(
-  can: (note: notes.NoteSpan, pos: number) => boolean,
-  fn: (doc: string, note: notes.NoteSpan, pos: number) => Edit | null,
-): Pick<StructureAction, "enabled" | "run"> {
-  return op(
-    (ctx) => {
-      const note = ctx.note();
-      return note !== null && can(note, ctx.pos);
+/**
+ * The engine's `noteflow` operation as a registry entry.
+ *
+ * The registry's two questions are synchronous — `enabled(ctx)` colours a
+ * control on every caret move, and `run` is called from a key handler — and the
+ * service is asked asynchronously. `edits.remembered` answers with the engine's
+ * last answer for this text and caret and asks once when it has none, so a
+ * control is grey for the frame before the answer lands and is never wrong; a
+ * key pressed before it lands does nothing rather than guess.
+ */
+function onNoteParabreak(): Pick<StructureAction, "enabled" | "run"> {
+  const ask = (doc: string, pos: number) =>
+    remembered<NoteFlowAnswer>(`para-in-note:${pos}`, doc, () =>
+      noteFlow(doc, "para-in-note", { pos }),
+    );
+  return {
+    enabled(ctx) {
+      return ask(ctx.doc, ctx.pos)?.enabled === true;
     },
-    (ctx) => fn(ctx.doc, ctx.note()!, ctx.pos),
-  );
+    run(doc, pos) {
+      const answer = ask(doc, pos);
+      if (!answer || answer.enabled !== true || !answer.edit) return null;
+      return { text: answer.edit.text, caret: answer.edit.caret };
+    },
+  };
 }
 
 const NOTE_ACTIONS: StructureAction[] = [
@@ -1028,10 +1043,7 @@ const NOTE_ACTIONS: StructureAction[] = [
     group: "notes",
     glyph: "¶",
     label: "noteParaInNote",
-    ...onNote(
-      (note, here) => notes.canParaInNote(note, here),
-      (doc, note, pos) => notes.paraInNote(doc, note, pos),
-    ),
+    ...onNoteParabreak(),
   },
 ];
 

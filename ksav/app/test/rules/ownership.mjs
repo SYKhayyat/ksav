@@ -35,17 +35,16 @@ export const CLASSIFIED = {
   numbering: { kind: "model", issue: 442, why: "list numbers and declared counters" },
   deferred: { kind: "model", issue: 442, why: "which page a deferred note prints on" },
   lists: { kind: "model", issue: 444, why: "what Enter, Tab and Backspace do in a list" },
-  insert: { kind: "model", issue: 444, why: "what a command or snippet becomes at the caret" },
+  insertion: { kind: "transport", issue: null, why: "the client half of the engine's insertedit: the one insertion path and the writer's snippet settings" },
   headings: { kind: "model", issue: 444, why: "promote and demote, and the level under the caret" },
-  noteflow: { kind: "model", issue: 444, why: "where a note goes when it is hung, moved or split" },
-  notedelete: { kind: "model", issue: 444, why: "which bytes Backspace takes when it lands on a marker" },
+  notenav: { kind: "transport", issue: null, why: "the client half of the engine's noteflow: which box shows a note, and the two keys" },
   // `BUILT_IN` is the command vocabulary — what the palette lists, what a key can
   // be bound to. The engine has that table (`/commands`), so this one is a second
   // answer rather than a move (#443).
   actionsurface: { kind: "model", issue: 443, why: "the command vocabulary, which the core also has" },
   tagselect: { kind: "plumbing", issue: null, why: "tag selection over the engine's tags answer: the ranges are asked, the selection is the view's" },
   styles: { kind: "model", issue: 442, why: "what a style class means, and which are declared" },
-  editorcommands: { kind: "model", issue: 444, why: "the document commands a key can run" },
+  editoracts: { kind: "transport", issue: null, why: "the client half of the engine's commandedit: claim the command, ask, dispatch the answer" },
 
   // ---- the wiring, which reads the text and decides nothing ----
   // ---- renderers that draw through decorations, not DOM ----
@@ -68,7 +67,6 @@ export const CLASSIFIED = {
   api: { kind: "transport", issue: null, why: "the types of the wire" },
   channels: { kind: "transport", issue: null, why: "the wire's channels and their queues" },
   compartments: { kind: "plumbing", issue: null, why: "editor state slots" },
-  entity: { kind: "plumbing", issue: null, why: "entities to characters" },
   citation: { kind: "plumbing", issue: null, why: "a citation's reference and its place" },
   review: { kind: "plumbing", issue: null, why: "an excerpt for the review panel" },
   editorstate: { kind: "plumbing", issue: null, why: "the editor's extensions and its key handlers" },
@@ -199,7 +197,9 @@ export const QUESTIONS = [
     id: "edit-insert",
     question: "what a command or snippet becomes at the caret",
     engine: "insertedit",
-    view: ["insert.ts:93 plan · :226 tieredNoteHere · :59 commandOf"],
+    // `insert.ts` is deleted (#444): `insertion.ts` is the insertion path and
+    // the rules are the engine's `insertedit`.
+    view: [],
     issue: 444,
   },
   {
@@ -234,14 +234,18 @@ export const QUESTIONS = [
     id: "edit-commands",
     question: "which document commands a key may run over a range",
     engine: "commandedit",
-    view: ["editorcommands.ts (the editor command set)"],
+    // `editorcommands.ts` and `entity.ts` are deleted (#444): the commands are
+    // `editoracts.ts` and the rules are the engine's `commandedit`.
+    view: [],
     issue: 444,
   },
   {
     id: "edit-note-flow",
     question: "where a note goes when it is hung, moved or split, and what deleting one takes with it",
     engine: "noteflow",
-    view: ["noteflow.ts (note placement on edit)", "notedelete.ts (the bytes a note deletion takes)"],
+    // `noteflow.ts` and `notedelete.ts` are deleted (#444): the rule is the
+    // engine's `noteflow`, and `notenav.ts` routes the boxes and the keys.
+    view: [],
     issue: 444,
   },
   {

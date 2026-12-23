@@ -40,10 +40,9 @@ import { proseMode, proseReveal, writerAtomic, writerLastLine } from "./ksav-lan
 import { pairedDelimiters } from "./brackets";
 import * as sefarim from "./sefarim";
 import { insertionAt } from "./mode";
-import { docLang, snippetTab } from "./insert";
+import { docLang, snippetTab } from "./insertion";
 import { docTextOf, isNameCh } from "./spans";
-import { noteDeleteKeys } from "./notedelete";
-import { escapeBack } from "./noteflow";
+import { noteDeleteKeys, escapeBack } from "./notenav";
 import * as commands from "./commands";
 import * as structure from "./structure";
 import { BIDI_MARKS, visibleBidiMarks } from "./bidi";

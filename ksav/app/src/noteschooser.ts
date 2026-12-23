@@ -14,7 +14,7 @@ import * as runtime from "./runtime";
 import { editDoc, setStatus, closeMenus } from "./runtime";
 import { openPanel, closePanel } from "./panels";
 import { t, tf } from "./i18n";
-import { dirLang } from "./insert";
+import { dirLang } from "./insertion";
 import { applyPick } from "./notes";
 import { docTextOf } from "./spans";
 import { wordsOf } from "./words";
@@ -35,7 +35,7 @@ import * as docs from "./docs";
 import { el } from "./dom";
 import { scheduleCompile } from "./compile";
 import { contextOf } from "./boxlayers";
-import { followIntoNote } from "./noteflow";
+import { followIntoNote } from "./notenav";
 export function openNotesChooser() {
   closeMenus();
   openPanel("notes-chooser");
@@ -121,7 +121,7 @@ export function applyNotePick(
   // in. Return the focus to where the caret already is.
   runtime.view.focus();
   // …and then to the box that shows the note, when the one it was typed in does not.
-  followIntoNote(contextOf(runtime.view).box, runtime.view);
+  void followIntoNote(contextOf(runtime.view).box, runtime.view);
 }
 
 /**

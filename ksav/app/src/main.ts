@@ -3,7 +3,7 @@ import { EditorView } from "@codemirror/view";
 import { buildExtensions } from "./editorstate";
 import { applyTheme, applySourceZoom, rerenderChrome } from "./layout";
 import { updateCounts } from "./wordcount";
-import { returnFrom } from "./noteflow";
+import { returnFrom } from "./notenav";
 import { wireHeader } from "./appheader";
 import { EditorState } from "@codemirror/state";
 import type { KeyBinding } from "@codemirror/view";
@@ -64,6 +64,7 @@ import {
   applyPreset,
   undoPreset,
   docConfig,
+  ownPageSetup,
   setSetting,
   setPageSetup,
   now,
@@ -105,7 +106,7 @@ import { searchPhrases, swapUntouchedStarter, wireStarter, maybeOnboard } from "
 import { wireTemplates } from "./templates";
 import { boot, scheduleAutoSnapshots, wireBoot } from "./boot";
 import { actions, actionById, runAction, toggleMinimap, minimapDeps, isRunningAction } from "./actionsurface";
-import { insertFold, hideBlockHere, hideLineHere, hiddenBreak, makeListHere, addContentsHere, replaceAll, foldToLevel, foldListsToDepth, runStructureAction, entityAct, adoptPageSetupAsDefault } from "./editorcommands";
+import { insertFold, hideBlockHere, hideLineHere, hiddenBreak, makeListHere, addContentsHere, replaceAll, foldToLevel, foldListsToDepth, runStructureAction, entityAct } from "./editoracts";
 import { saveFileAs } from "./fileui";
 import { showChromeNotice, clearChromeNotice } from "./ribbon";
 import { openDoc, refreshBaseline, updateTitleBar, loadBody, wireDocswitch } from "./docswitch";
@@ -116,7 +117,7 @@ import { openKeys } from "./keysdrawer";
 import { noteTyped, noteSnippet, isRecording, wireMacros } from "./macros";
 import { resetHydra, wireHydra } from "./hydra";
 import { revealCursor, renderPlaces } from "./reveal";
-import { docLang, wireInsert } from "./insert";
+import { docLang, wireInsert } from "./insertion";
 import { renderPaletteList, wirePalette } from "./palette";
 import { syncGlobals, fitDrawings, setEditingMode, reconfigureShortcuts, whose, phraseCompartment, themeCompartment, dirCompartment, autoCompartment, pairCompartment, whitespaceCompartment, editorTheme, autoExtension, pairExtension, whitespaceExtension } from "./compartments";
 import { focusCompartment, focusExtension } from "./focus";
@@ -1104,6 +1105,21 @@ function wirePanels() {
   });
   wirePanel("welcome", { close: () => localStorage.setItem("ksav.onboarded", "1") });
 }
+/**
+ * Make the open document's page setup the default for new documents.
+ *
+ * One field, holding the same subtraction a document stores: only what differs
+ * from the shipped defaults. This used to copy all thirty page fields onto
+ * `settings` itself — which is how the app came to hold a second opinion about
+ * every one of them, and how the panel came to print a margin the open document
+ * was not laid out on.
+ */
+export function adoptPageSetupAsDefault(): void {
+  settings.newDocument = ownPageSetup(docConfig());
+  saveSettings();
+  showChromeNotice("setupIsDefault");
+}
+
 function installHooks() {
   wirePanels();
   runtime.onRerenderChrome(rerenderChrome);

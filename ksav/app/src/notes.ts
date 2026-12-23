@@ -696,21 +696,10 @@ function arrange(
   return out;
 }
 
-/**
- * Whether the caret is inside a note's body (inline or deferred).
- */
-export function canParaInNote(note: NoteSpan | null, pos: number): note is NoteSpan {
-  return note !== null && note.hasBody && note.bodyFrom <= pos && pos <= note.bodyTo;
-}
-
-/**
- * Insert a paragraph break (blank line) inside a note body at `pos`.
- */
-export function paraInNote(doc: string, note: NoteSpan, pos: number): Edit | null {
-  if (!canParaInNote(note, pos)) return null;
-  const snippet = "\n\n";
-  return { text: doc.slice(0, pos) + snippet + doc.slice(pos), caret: pos + snippet.length };
-}
+// `canParaInNote` and `paraInNote` were here. Whether a paragraph break may go
+// in at a caret — a blank line inside a note's body, and only there — is the
+// engine's `noteflow` operation `para-in-note` now (#444); the structure
+// registry asks it through `edits.ts`.
 
 /**
  * The innermost note at `pos`, if any.

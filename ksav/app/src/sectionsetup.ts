@@ -7,7 +7,7 @@
 import { el, numberField, checkField, textField, fieldRow } from "./dom";
 import { t } from "./i18n";
 import { closeMenus } from "./runtime";
-import { insertSnippet } from "./insert";
+import { insertSnippet } from "./insertion";
 import { scheduleCompile } from "./compile";
 import { openModal } from "./formmodal";
 import { typstString } from "./typst-escape";
@@ -50,6 +50,8 @@ export function openSectionSetup() {
     if (numbering.value) args.push(`מספור: ${q(numbering.value)}`);
     if (border.checked) args.push("מסגרת: true");
     if (watermark.value.trim()) args.push(`סימן_מים: ${q(watermark.value.trim())}`);
-    if (insertSnippet(`#מקטע_עמוד(${args.join(", ")})[\n|\n]`)) scheduleCompile();
+    void insertSnippet(`#מקטע_עמוד(${args.join(", ")})[\n|\n]`).then((went) => {
+      if (went) scheduleCompile();
+    });
   });
 }

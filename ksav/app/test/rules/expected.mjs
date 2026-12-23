@@ -46,7 +46,6 @@ export const EXPECTED = [
   { id: "owners · how a numbered list counts · the view does not answer it too", issue: 442, why: "numbering.ts:297 sequence" },
   { id: "owners · which page a deferred note prints on · the view does not answer it too", issue: 442, why: "deferred.ts:465 jump" },
   { id: "owners · what Enter, Tab and Backspace do in a list · the view does not answer it too", issue: 444, why: "lists.ts:234 addItem · :286 splitItem · indent · outdent · move · setKind · deleteItem" },
-  { id: "owners · what a command or snippet becomes at the caret · the view does not answer it too", issue: 444, why: "insert.ts:93 plan · :226 tieredNoteHere · :59 commandOf" },
   { id: "owners · which bracket closes which, and when a closer is refused · the view does not answer it too", issue: 444, why: "brackets.ts:124 enclosingGroups · :186 moveOutTarget · bracket-lint.ts" },
   { id: "owners · what promoting or demoting a heading does to its subtree · the view does not answer it too", issue: 444, why: "headings.ts:208 promote · :213 demote · :622 levelUnder" },
   { id: "owners · which operation is available at this caret · the view does not answer it too", issue: 444, why: "structure.ts:1056 structureAt" },
@@ -91,8 +90,6 @@ export const EXPECTED = [
   // the client's answers are the debt of #442 and #444, one row each.
   ...[
     ["what a table cell edit means, and what a row is", 444, "table.ts (cells, rows, and structural table edits)", "tableedit"],
-    ["which document commands a key may run over a range", 444, "editorcommands.ts (the editor command set)", "commandedit"],
-    ["where a note goes when it is hung, moved or split, and what deleting one takes with it", 444, "noteflow.ts (note placement on edit), notedelete.ts (the bytes a note deletion takes)", "noteflow"],
     ["what a style class means, and which paragraph style a line has", 442, "styles.ts (style classes and paragraph styles)", "styles"],
     ["what a command is called, in both languages", 443, "actionsurface.ts (a second command vocabulary beside /commands)", "commands"],
   ].flatMap(([question, issue, view, engine]) => [

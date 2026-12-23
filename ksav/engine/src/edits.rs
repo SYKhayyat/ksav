@@ -830,6 +830,21 @@ pub fn listedit_request(input: &str) -> Reply {
                 "setKind" => list.as_ref().is_some_and(|l| {
                     l.kind != v.get("kind").and_then(Value::as_str).unwrap_or(l.kind)
                 }),
+                // Nothing to make a list out of, or the caret is already in one.
+                // The block is the selection's, or — with no selection — the
+                // paragraph the caret is in, run out to the blank lines.
+                "makeList" => {
+                    let to = opt_pos(&v, "to", text, "listedit")
+                        .ok()
+                        .flatten()
+                        .unwrap_or(pos);
+                    if list_at(text, &ns, pos).is_some() || list_at(text, &ns, to).is_some() {
+                        false
+                    } else {
+                        let (from, to) = block_around(text, pos, to);
+                        !items_for(&text[from..to]).is_empty()
+                    }
+                }
                 _ => false,
             };
             Reply::ok(json!({ "enabled": ok }))
@@ -1558,11 +1573,150 @@ fn step_grid(t: &TableInfo, pos: usize, drow: i32, dcol: i32) -> Option<usize> {
     Some(cell_body_from_end(&t.cells[p.index]).0)
 }
 
+/// The track list this table renders with — none when it renders a bare count.
+///
+/// `render_table` writes a track list only when it has one per column, so a
+/// list of the wrong length is already invisible; the width questions compare
+/// what would be written against what is written now.
+fn tracks_now<'a>(t: &'a TableInfo, g: &Geometry) -> Option<&'a [String]> {
+    t.widths.as_deref().filter(|w| w.len() == g.cols)
+}
+
+fn same_tracks(a: Option<&[String]>, b: Option<&[String]>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => a == b,
+        _ => a.is_none() && b.is_none(),
+    }
+}
+
+/// The tracks this table would declare once one column is set to `width`.
+fn tracks_with(t: &TableInfo, g: &Geometry, col: usize, width: &str) -> Option<Vec<String>> {
+    let mut widths: Vec<String> = match tracks_now(t, g) {
+        Some(w) => w.to_vec(),
+        None => vec!["auto".to_string(); g.cols],
+    };
+    if col < widths.len() {
+        let w = width.trim();
+        widths[col] = if w.is_empty() {
+            "auto".to_string()
+        } else {
+            w.to_string()
+        };
+    }
+    // Every track `auto` says exactly what the bare count says, so drop back to
+    // the count rather than leaving noise in the writer's source.
+    if widths.iter().all(|w| w == "auto") {
+        None
+    } else {
+        Some(widths)
+    }
+}
+
+/// Is the table operation named available where the caret is?
+///
+/// Answered from the geometry alone: no rendering, no second copy of the
+/// document. These are what the ribbon, the menus and the hydra ask on every
+/// caret move, and each edit below asks its own predicate — so "the control is
+/// enabled" and "the operation acts" are one sentence rather than two that can
+/// drift apart (the client's `table.ts` puts them side by side too).
+///
+/// The rule is *structurally possible here*, which is not always "the text
+/// differs": swapping two identical rows applies and produces identical source.
+fn table_can(t: &TableInfo, g: &Geometry, v: &Value, pos: usize) -> bool {
+    let action = v.get("action").and_then(Value::as_str).unwrap_or("");
+    let by = v.get("by").and_then(Value::as_i64).unwrap_or(1) as i32;
+    let (caret_row, caret_col) = t
+        .cells
+        .iter()
+        .position(|c| pos >= c.from && pos <= c.to)
+        .and_then(|i| g.grid.get(i))
+        .map_or((0usize, 0usize), |p| (p.row, p.col));
+    let row = v
+        .get("row")
+        .and_then(Value::as_u64)
+        .map_or(caret_row, |n| n as usize);
+    let col = v
+        .get("col")
+        .and_then(Value::as_u64)
+        .map_or(caret_col, |n| n as usize);
+    match action {
+        "insertRow" | "insertColumn" | "deleteTable" => true,
+        // Never the last one: a table with no rows cannot be edited back into one.
+        "deleteRow" => g.rows > 1,
+        "deleteColumn" => g.cols > 1,
+        "moveRow" => {
+            let other = row as i64 + by as i64;
+            row < g.rows && other >= 0 && other < g.rows as i64
+        }
+        // Refused when either column is crossed by a merge: there is no honest
+        // way to reorder half of a spanning cell.
+        "moveColumn" => {
+            let other = col as i64 + by as i64;
+            if col >= g.cols || other < 0 || other >= g.cols as i64 {
+                return false;
+            }
+            let other = other as usize;
+            !g.grid.iter().any(|p| {
+                p.span > 1
+                    && [col, other]
+                        .iter()
+                        .any(|&c| c > p.col && c < p.col + p.span)
+            })
+        }
+        "mergeRight" => {
+            let Some(here) = placement_at(g, row, col) else {
+                return false;
+            };
+            let next = g
+                .by_row
+                .get(row)
+                .and_then(|r| r.iter().find(|p| p.col == here.col + here.span));
+            match next {
+                Some(n) => here.col + here.span + n.span <= g.cols,
+                None => false,
+            }
+        }
+        "splitCell" => placement_at(g, row, col).is_some_and(|p| p.span > 1),
+        // A header row toggles when at least one *single* cell in it would
+        // change: `cell_source` has no spanning-header form, so a row made only
+        // of merges renders identically whichever way the flag goes.
+        "toggleHeaderRow" => {
+            let Some(slice) = g.by_row.get(row).filter(|s| !s.is_empty()) else {
+                return false;
+            };
+            let make_header = !slice.iter().all(|p| g.cells[p.index].header);
+            slice
+                .iter()
+                .any(|p| p.span == 1 && g.cells[p.index].header != make_header)
+        }
+        "setColumnWidth" => {
+            let width = v.get("width").and_then(Value::as_str).unwrap_or("auto");
+            if col >= g.cols {
+                return false;
+            }
+            let want = tracks_with(t, g, col, width);
+            !same_tracks(tracks_now(t, g), want.as_deref())
+        }
+        "equalColumns" => {
+            let equal = vec!["1fr".to_string(); g.cols];
+            !same_tracks(tracks_now(t, g), Some(equal.as_slice()))
+        }
+        "autoColumns" => tracks_now(t, g).is_some(),
+        "stepCell" => step_cell(t, pos, by).is_some(),
+        "stepGrid" => {
+            let drow = v.get("drow").and_then(Value::as_i64).unwrap_or(0) as i32;
+            let dcol = v.get("dcol").and_then(Value::as_i64).unwrap_or(0) as i32;
+            step_grid(t, pos, drow, dcol).is_some()
+        }
+        _ => false,
+    }
+}
+
 /// `tableedit`: the table around a caret, its grid, and every structural edit —
 /// `at`, `row`, `col`, `insert-row`, `delete-row`, `move-row`, `insert-column`,
 /// `delete-column`, `move-column`, `toggle-header`, `merge`, `split`,
 /// `set-width`, `equal-columns`, `auto-columns`, `delete`, `step-cell`,
-/// `step-grid`, `caret-in`.
+/// `step-grid`, `caret-in`, and `can` — which of those the caret can run.
 pub fn tableedit_request(input: &str) -> Reply {
     let v = match request(input) {
         Ok(v) => v,
@@ -1700,6 +1854,13 @@ pub fn tableedit_request(input: &str) -> Reply {
                 _ => None,
             };
             Reply::ok(json!({ "edit": out.map(|t2| json!({ "text": t2 })) }))
+        }
+        "can" => {
+            let Some(t) = table else {
+                return Reply::ok(json!({ "enabled": false }));
+            };
+            let g = geom.clone().unwrap();
+            Reply::ok(json!({ "enabled": table_can(&t, &g, &v, pos) }))
         }
         "set-width" | "equal-columns" | "auto-columns" => {
             let Some(t) = table else {
@@ -1941,8 +2102,8 @@ fn first_words(text: &str, n: usize) -> String {
 }
 
 /// `noteflow`: where a note goes when it is hung, moved or split, and what
-/// deleting one takes with it — `at`, `scope`, `delete`, `delete-into` and
-/// `unwrap-range`.
+/// deleting one takes with it — `at`, `scope`, `delete`, `delete-into`,
+/// `unwrap-range` and `para-in-note`.
 pub fn noteflow_request(input: &str) -> Reply {
     let v = match request(input) {
         Ok(v) => v,
@@ -2037,6 +2198,28 @@ pub fn noteflow_request(input: &str) -> Reply {
             out.push_str(&text[..n.from]);
             out.push_str(&text[n.to..]);
             Reply::ok(json!({ "edit": { "text": out, "caret": u16(text, n.from) } }))
+        }
+        // A second paragraph under one note number: a blank line inside a
+        // note's body, and only inside one — elsewhere it is ordinary prose.
+        "para-in-note" => {
+            let here = notes
+                .iter()
+                .filter(|n| n.has_body && n.body_from <= pos && pos <= n.body_to)
+                .max_by_key(|n| (n.depth, n.from));
+            let made = here.map(|_| {
+                let mut out = String::with_capacity(text.len() + 2);
+                out.push_str(&text[..pos]);
+                out.push_str("\n\n");
+                out.push_str(&text[pos..]);
+                (out, pos + 2)
+            });
+            Reply::ok(json!({
+                "enabled": here.is_some(),
+                "edit": made.map(|(body, caret)| json!({
+                    "text": body,
+                    "caret": u16(&body, caret),
+                })),
+            }))
         }
         "delete-into" => {
             let from = pos;
@@ -3701,4 +3884,79 @@ mod tests {
         ));
         assert_eq!(command["command"], "הדגשה");
     }
+
+    #[test]
+    fn tableedit_says_which_operations_the_cell_can_run() {
+        let text = "#טבלה(עמודות: 2, תא[א], תא[ב], תא[ג], תא[ד],)";
+        let pos = u16p(text, text.find('א').unwrap());
+        let can = |action: &str, extra: Value| -> bool {
+            let mut req = json!({ "text": text, "op": "can", "action": action, "pos": pos });
+            if let (Some(dst), Some(src)) = (req.as_object_mut(), extra.as_object()) {
+                for (k, val) in src {
+                    dst.insert(k.clone(), val.clone());
+                }
+            }
+            value(tableedit_request(&req.to_string()))["enabled"]
+                .as_bool()
+                .unwrap_or(false)
+        };
+        assert!(can("insertRow", json!({})));
+        assert!(can("deleteRow", json!({})));
+        assert!(can("moveRow", json!({"row": 0, "by": 1})));
+        assert!(!can("moveRow", json!({"row": 1, "by": 1})));
+        assert!(can("deleteColumn", json!({})));
+        // The cell beside the last column has nothing to merge with.
+        assert!(can("mergeRight", json!({"row": 0, "col": 0})));
+        assert!(!can("mergeRight", json!({"row": 0, "col": 1})));
+        assert!(!can("splitCell", json!({"row": 0, "col": 0})));
+        assert!(can("toggleHeaderRow", json!({"row": 0})));
+        // A table written with a bare column count declares no tracks, so there
+        // is nothing to make automatic and the width questions start from none.
+        assert!(!can("autoColumns", json!({})));
+        assert!(can("equalColumns", json!({})));
+        assert!(can("setColumnWidth", json!({"col": 0, "width": "2fr"})));
+        assert!(!can("setColumnWidth", json!({"col": 0, "width": "auto"})));
+        assert!(can("stepCell", json!({"by": 1})));
+        assert!(!can("nothingOfTheKind", json!({})));
+        // A caret in prose is in no table, so nothing is offered.
+        let outside = value(tableedit_request(
+            &json!({"text": "שלום", "op": "can", "action": "deleteTable", "pos": 1}).to_string(),
+        ));
+        assert_eq!(outside["enabled"], false);
+    }
+
+    #[test]
+    fn listedit_says_whether_a_list_can_be_made_of_the_block() {
+        let text = "1. ראשון\n2. שני\n";
+        let to = u16p(text, text.len());
+        let answer = value(listedit_request(
+            &json!({"text": text, "op": "can", "action": "makeList", "pos": 0, "to": to})
+                .to_string(),
+        ));
+        assert_eq!(answer["enabled"], true);
+        // Inside a list there is nothing to make: it already is one.
+        let inside = "#רשימה(פריט[א],)";
+        let pos = u16p(inside, inside.find('א').unwrap());
+        let answer = value(listedit_request(
+            &json!({"text": inside, "op": "can", "action": "makeList", "pos": pos}).to_string(),
+        ));
+        assert_eq!(answer["enabled"], false);
+    }
+}
+
+#[test]
+fn noteflow_breaks_a_paragraph_inside_a_note_body() {
+    let text = "לפני #הערה[תוכן] אחרי";
+    let inside = u16p(text, text.find("תוכן").unwrap());
+    let answer = value(noteflow_request(
+        &json!({"text": text, "op": "para-in-note", "pos": inside}).to_string(),
+    ));
+    assert_eq!(answer["enabled"], true);
+    assert_eq!(answer["edit"]["text"], "לפני #הערה[\n\nתוכן] אחרי");
+    // A caret in the prose beside the note is in no note body.
+    let outside = value(noteflow_request(
+        &json!({"text": text, "op": "para-in-note", "pos": 0}).to_string(),
+    ));
+    assert_eq!(outside["enabled"], false);
+    assert!(outside["edit"].is_null());
 }

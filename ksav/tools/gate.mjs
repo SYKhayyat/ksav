@@ -653,6 +653,22 @@ export const CHECKS = [
     command: ["node", "test/rules/exports.mjs"],
     why: "An export was checked on two lines; a real document lost notes to Org (#391) and printed backslashes (#392).",
   },
+  // The editing rules' own half that a Rust unit test cannot see: the eight
+  // services the view calls (#444), asked over the loopback with the arguments
+  // the view sends. The TypeScript copies are deleted; this is their replacement
+  // check.
+  {
+    id: "editor-editrules",
+    group: "latex",
+    tree: "editor",
+    needs: RELEASE_ENGINE,
+    name: "the eight editing services answer the rules the view asks them",
+    cwd: "app",
+    command: ["node", "test/rules/editrules.mjs"],
+    why:
+      "#444 deleted the TypeScript editing rules; a renamed request field or a drifted " +
+      "answer shape would only show in a writer's hands.",
+  },
   {
     id: "editor-spellings",
     group: "latex",

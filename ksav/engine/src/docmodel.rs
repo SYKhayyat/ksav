@@ -338,6 +338,11 @@ struct Heading {
     from: usize,
     to: usize,
     body_from: usize,
+    body_to: usize,
+    /// One past the command's name — where an argument list would start.
+    name_to: usize,
+    /// Inside the `(…)`, or none when the call has no argument list.
+    args: Option<(usize, usize)>,
     level: u32,
     level_fixed: bool,
     name: String,
@@ -453,10 +458,14 @@ fn headings(text: &str, facts: &Facts, calls: &[Call]) -> Vec<Heading> {
             title_groups = c.bodies.iter().take(1).copied().collect();
         }
         let body_from = title_groups.first().map_or(c.to, |&(f, _)| f);
+        let body_to = title_groups.first().map_or(c.to, |&(_, t)| t);
         out.push(Heading {
             from: c.from,
             to: c.to,
             body_from,
+            body_to,
+            name_to: c.name_to,
+            args,
             level,
             level_fixed: fixed,
             name: c.name.clone(),
@@ -1751,7 +1760,446 @@ fn set_level(text: &str, h: &Heading, level: u32) -> Option<(String, usize)> {
     Some((out, caret))
 }
 
-/// `headingedit`: `{text, pos, op}` with `op` `promote`, `demote` or `level-under`.
+// ---------------------------------------------------------------- the heading operations
+//
+// `headingedit` is the editor's whole heading vocabulary (#444): what Enter, Tab
+// and the ribbon's arrows mean on a heading, as one pure function of the
+// document and a position. The client's `headings.ts` still answers these too —
+// its copy is the debt the owners fence lists — and every rule below is the same
+// rule, so the two cannot disagree about what promoting a section does to the
+// subsections under it.
+
+/// The arguments that say how many levels enter the table of contents.
+const DEPTH_ARGS: [&str; 2] = ["עומק", "depth"];
+/// The argument on a heading that keeps it out of the contents.
+const IN_CONTENTS_ARGS: [&str; 2] = ["בתוכן", "outlined"];
+
+/// The heading the caret is *on*: the one whose call spans `pos`.
+fn heading_at<'a>(hs: &'a [Heading], pos: usize) -> Option<&'a Heading> {
+    hs.iter().find(|h| pos >= h.from && pos <= h.to)
+}
+
+/// The heading whose section contains `pos` — the last one at or above it.
+fn section_at<'a>(hs: &'a [Heading], pos: usize) -> Option<&'a Heading> {
+    let mut found: Option<&Heading> = None;
+    for h in hs {
+        if h.from > pos {
+            break;
+        }
+        found = Some(h);
+    }
+    found
+}
+
+/// Where a heading's section ends: the next heading at the same or a higher
+/// level, or the end of the document. A deeper heading is part of this section,
+/// which is what makes moving a section carry its subsections.
+fn section_end(len: usize, h: &Heading, all: &[Heading]) -> usize {
+    all.iter()
+        .find(|o| o.from > h.from && o.level <= h.level)
+        .map_or(len, |o| o.from)
+}
+
+/// The two spans a move would exchange, in bytes.
+struct Swap {
+    mine: (usize, usize),
+    theirs: (usize, usize),
+}
+
+/// The two spans a move would exchange, or none when there is nothing to
+/// exchange with. The whole decision lives here so that *can this section move*
+/// and moving it are one answer rather than two that can drift apart.
+fn section_swap(len: usize, h: &Heading, by: i32, all: &[Heading]) -> Option<Swap> {
+    let siblings: Vec<&Heading> = all.iter().filter(|o| o.level == h.level).collect();
+    let i = siblings.iter().position(|o| o.from == h.from)?;
+    let mine = (h.from, section_end(len, h, all));
+    if by > 0 {
+        let next = siblings.get(i + 1)?;
+        // Only the very next section can be exchanged with: one further down
+        // would mean jumping over a section at a different level.
+        if next.from != mine.1 {
+            return None;
+        }
+        let theirs = (next.from, section_end(len, next, all));
+        return Some(Swap { mine, theirs });
+    }
+    let prev = siblings.get(i.checked_sub(1)?)?;
+    if section_end(len, prev, all) != mine.0 {
+        return None;
+    }
+    Some(Swap {
+        mine,
+        theirs: (prev.from, mine.0),
+    })
+}
+
+/// A block's words and the whitespace that follows them.
+fn trailing_words(text: &str, span: (usize, usize)) -> (&str, &str) {
+    let whole = &text[span.0..span.1];
+    let words = whole.trim_end();
+    (words, &whole[words.len()..])
+}
+
+/// Move a whole section — heading, body and every subsection — past its
+/// neighbour at the same level.
+///
+/// The two spans are adjacent, so a move is an exchange of two blocks — and the
+/// blank line **between** them belongs to neither. Swapping the spans whole
+/// carried each block's trailing whitespace with it, which moved the spacing
+/// every time a section did and glued a heading onto the paragraph above it when
+/// the last section had no trailing newline. So the words are exchanged and the
+/// whitespace stays where it was.
+fn move_section(
+    text: &str,
+    all: &[Heading],
+    h: &Heading,
+    by: i32,
+    pos: Option<usize>,
+) -> Option<(String, usize)> {
+    let swap = section_swap(text.len(), h, by, all)?;
+    let (first, second) = if by > 0 {
+        (swap.mine, swap.theirs)
+    } else {
+        (swap.theirs, swap.mine)
+    };
+    let (words_a, gap_a) = trailing_words(text, first);
+    let (words_b, gap_b) = trailing_words(text, second);
+    let mut out = String::with_capacity(text.len());
+    out.push_str(&text[..first.0]);
+    out.push_str(words_b);
+    out.push_str(gap_a);
+    out.push_str(words_a);
+    out.push_str(gap_b);
+    out.push_str(&text[second.1..]);
+    // Where the writer was inside their own section, so the caret arrives with
+    // it rather than at its first character — landing on the `#` meant the next
+    // keystroke wrote a heading's `#` into the paragraph.
+    let own = if by > 0 { words_a.len() } else { words_b.len() };
+    let at = match pos {
+        Some(p) if p >= swap.mine.0 && p <= swap.mine.1 => (p - swap.mine.0).min(own),
+        _ => 0,
+    };
+    let start = if by > 0 {
+        first.0 + words_b.len() + gap_a.len()
+    } else {
+        first.0
+    };
+    Some((out, start + at))
+}
+
+/// Three or more newlines become two, as deleting a section leaves behind.
+fn collapse_blank_lines(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut run = 0usize;
+    for c in text.chars() {
+        if c == '\n' {
+            run += 1;
+            if run > 2 {
+                continue;
+            }
+        } else {
+            run = 0;
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// Delete the heading and everything under it.
+fn delete_section(text: &str, all: &[Heading], h: &Heading) -> (String, usize) {
+    let end = section_end(text.len(), h, all);
+    let mut joined = String::with_capacity(text.len());
+    joined.push_str(&text[..h.from]);
+    joined.push_str(&text[end..]);
+    let out = collapse_blank_lines(&joined);
+    let caret = h.from.min(out.len());
+    (out, caret)
+}
+
+/// Turn a heading back into an ordinary line, keeping its words.
+///
+/// Refused for a heading whose level the prelude pins: `#סימן`'s number lives
+/// in an argument that unwrapping would throw away.
+fn unwrap_heading(text: &str, h: &Heading) -> Option<(String, usize)> {
+    if h.level_fixed {
+        return None;
+    }
+    let title = &text[h.body_from..h.body_to];
+    let mut out = String::with_capacity(text.len());
+    out.push_str(&text[..h.from]);
+    out.push_str(title);
+    out.push_str(&text[h.to..]);
+    Some((out, h.from + title.len()))
+}
+
+/// The line `pos` is on: its trimmed text and its range in bytes.
+fn line_trimmed(text: &str, pos: usize) -> (&str, usize, usize) {
+    let pos = pos.min(text.len());
+    let from = if pos == 0 {
+        0
+    } else {
+        text[..pos].rfind('\n').map_or(0, |i| i + 1)
+    };
+    let to = text[pos..].find('\n').map_or(text.len(), |i| pos + i);
+    (text[from..to].trim(), from, to)
+}
+
+/// A heading whose level the prelude pins cannot be re-levelled at all, and one
+/// already at the level asked for has nothing to do.
+fn can_set_level(h: &Heading, level: u32) -> bool {
+    !h.level_fixed && level.clamp(1, MAX_LEVEL) != h.level
+}
+
+/// Can the line in hand become a heading at `level`? A line that is already
+/// some other command is left alone.
+fn can_make_heading(on: Option<&Heading>, line: &str, level: u32) -> bool {
+    match on {
+        Some(h) => can_set_level(h, level),
+        None => !line.starts_with('#'),
+    }
+}
+
+/// Turn the line the caret is on into a heading — or change the level of the
+/// heading it is already on. This is what "Heading 3" means in a word processor:
+/// it applies to the paragraph in hand, so pressing it in body text does not
+/// restyle the heading above.
+fn make_heading(text: &str, all: &[Heading], pos: usize, level: u32) -> Option<(String, usize)> {
+    if let Some(on) = heading_at(all, pos) {
+        return set_level(text, on, level);
+    }
+    let (line, from, to) = line_trimmed(text, pos);
+    if !can_make_heading(None, line, level) {
+        return None;
+    }
+    let en = !line.is_empty() && line.is_ascii();
+    let head = open_heading(if en { "en" } else { "he" }, level);
+    let mut out = String::with_capacity(text.len() + head.len() + 2);
+    out.push_str(&text[..from]);
+    out.push_str(&head);
+    out.push('[');
+    out.push_str(line);
+    out.push(']');
+    out.push_str(&text[to..]);
+    let caret = from + head.len() + 1 + line.len();
+    Some((out, caret))
+}
+
+/// The `#תוכן` call this document has, if it has one.
+fn contents_call<'a>(calls: &'a [Call]) -> Option<&'a Call> {
+    calls.iter().find(|c| c.name == "תוכן" || c.name == "toc")
+}
+
+/// The value ranges of the named arguments among `names`, in order.
+fn named_args_in(
+    text: &str,
+    facts: &Facts,
+    from: usize,
+    to: usize,
+    names: &[&str],
+) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    for (ga, gb) in split_args(text, facts, from, to) {
+        let raw = &text[ga..gb];
+        let Some(key) = arg_name(raw) else {
+            continue;
+        };
+        if !names.contains(&key) {
+            continue;
+        }
+        let Some(colon) = raw.find(':') else {
+            continue;
+        };
+        let mut a = ga + colon + 1;
+        let mut b = gb;
+        while a < b && text[a..].chars().next().is_some_and(char::is_whitespace) {
+            a += text[a..].chars().next().unwrap().len_utf8();
+        }
+        while b > a
+            && text[..b]
+                .chars()
+                .next_back()
+                .is_some_and(char::is_whitespace)
+        {
+            b -= text[..b].chars().next_back().unwrap().len_utf8();
+        }
+        out.push((a, b));
+    }
+    out
+}
+
+/// Every argument of an argument list that is not one of `names`, trimmed.
+fn args_without(text: &str, facts: &Facts, from: usize, to: usize, names: &[&str]) -> Vec<String> {
+    let mut out = Vec::new();
+    for (ga, gb) in split_args(text, facts, from, to) {
+        let raw = &text[ga..gb];
+        if let Some(key) = arg_name(raw) {
+            if names.contains(&key) {
+                continue;
+            }
+        }
+        let v = raw.trim();
+        if !v.is_empty() {
+            out.push(v.to_string());
+        }
+    }
+    out
+}
+
+/// How deep this document's contents goes, or none for "every level".
+fn contents_depth(text: &str, facts: &Facts, calls: &[Call]) -> Option<u32> {
+    let c = contents_call(calls)?;
+    let (a, b) = c.args?;
+    let found = named_args_in(text, facts, a, b, &DEPTH_ARGS);
+    let &(va, vb) = found.first()?;
+    let n: u32 = text[va..vb].parse().ok()?;
+    (n > 0).then_some(n)
+}
+
+/// Set — or clear — the depth of the contents this document already has.
+///
+/// `None` is *every level*, which is written by removing the argument rather
+/// than by passing a sentinel: `#תוכן()` is what a document that has never been
+/// asked the question says.
+fn set_contents_depth(
+    text: &str,
+    facts: &Facts,
+    calls: &[Call],
+    depth: Option<u32>,
+) -> Option<(String, usize)> {
+    let c = contents_call(calls)?;
+    let (a, b) = c.args.unwrap_or((c.to, c.to));
+    let rest = args_without(text, facts, a, b, &DEPTH_ARGS);
+    let lang = lang_of(&c.name);
+    let mut inner: Vec<String> = Vec::new();
+    if let Some(d) = depth {
+        inner.push(format!(
+            "{}: {}",
+            if lang == "en" { "depth" } else { "עומק" },
+            d
+        ));
+    }
+    inner.extend(rest);
+    let name = if lang == "en" { "#toc" } else { "#תוכן" };
+    let replacement = format!("{name}({})", inner.join(", "));
+    let mut out = String::with_capacity(text.len() + replacement.len());
+    out.push_str(&text[..c.from]);
+    out.push_str(&replacement);
+    out.push_str(&text[c.to..]);
+    Some((out, c.from + replacement.len()))
+}
+
+/// Does this heading enter the table of contents?
+fn in_contents(text: &str, facts: &Facts, h: &Heading) -> bool {
+    let Some((a, b)) = h.args else {
+        return true;
+    };
+    let found = named_args_in(text, facts, a, b, &IN_CONTENTS_ARGS);
+    let Some(&(va, vb)) = found.last() else {
+        return true;
+    };
+    let v = &text[va..vb];
+    v != "false" && v != "לא"
+}
+
+/// Keep this heading out of the contents, or put it back.
+///
+/// The argument reaches Typst's own `heading(outlined:)`, so this is a name for
+/// something the engine could always do and nothing could say. Never renumbers
+/// and never moves anything.
+fn toggle_in_contents(
+    text: &str,
+    facts: &Facts,
+    h: &Heading,
+    pos: Option<usize>,
+) -> Option<(String, usize)> {
+    let arg = format!(
+        "{}: false",
+        if h.lang == "en" {
+            "outlined"
+        } else {
+            "בתוכן"
+        }
+    );
+    // The writer is in the heading's text, not in its argument list. Parking
+    // the caret on the argument this writes left it between `)` and `[`, where
+    // the next character typed splits the call in two — so a caret already past
+    // the edit moves with it and everything else keeps the old behaviour.
+    let carry = |from: usize, delta: isize, fallback: usize| -> usize {
+        match pos {
+            Some(p) if p >= from => (p as isize + delta).max(0) as usize,
+            _ => fallback,
+        }
+    };
+    if !in_contents(text, facts, h) {
+        // Put it back: strip the argument, and the empty `()` with it when that
+        // is all there was.
+        let (a, b) = h.args?;
+        let inner = args_without(text, facts, a, b, &IN_CONTENTS_ARGS).join(", ");
+        let (from, to) = if inner.is_empty() {
+            (h.name_to, b + 1)
+        } else {
+            (a, b)
+        };
+        let mut out = String::with_capacity(text.len() + inner.len());
+        out.push_str(&text[..from]);
+        out.push_str(&inner);
+        out.push_str(&text[to..]);
+        let delta = inner.len() as isize - (to - from) as isize;
+        let caret = carry(to, delta, from + inner.len());
+        return Some((out, caret));
+    }
+    match h.args {
+        None => {
+            // No argument list at all: give it one, immediately after the name.
+            let head = format!("({arg})");
+            let mut out = String::with_capacity(text.len() + head.len());
+            out.push_str(&text[..h.name_to]);
+            out.push_str(&head);
+            out.push_str(&text[h.name_to..]);
+            let caret = carry(h.name_to, head.len() as isize, h.name_to + head.len());
+            Some((out, caret))
+        }
+        Some((a, b)) => {
+            let inner = text[a..b].trim();
+            let merged = if inner.is_empty() {
+                arg.clone()
+            } else {
+                format!("{inner}, {arg}")
+            };
+            let mut out = String::with_capacity(text.len() + merged.len());
+            out.push_str(&text[..a]);
+            out.push_str(&merged);
+            out.push_str(&text[b..]);
+            let delta = merged.len() as isize - (b - a) as isize;
+            let caret = carry(b, delta, a + merged.len());
+            Some((out, caret))
+        }
+    }
+}
+
+/// `headingedit`: every heading rule of the editor, over one document.
+///
+/// `op` is one of:
+///
+///   - `promote`, `demote`, `set-level` `{level}` — the level the heading at
+///     `pos` becomes, refusing one whose level the prelude pins;
+///   - `move` `{by, pos?}` — the whole section past its neighbour at the same
+///     level, subsections and all, with the whitespace between them staying put;
+///   - `delete` — the section; `unwrap` — just the heading call, keeping its
+///     words;
+///   - `make` `{level}` — the line in hand as a heading, or the heading on it
+///     re-levelled;
+///   - `level-under` — the level a new heading under `pos` takes;
+///   - `in-contents`, `toggle-in-contents` — whether this heading enters the
+///     table of contents, and the argument that keeps it out;
+///   - `contents-depth`, `set-contents-depth` `{depth}` — how deep the
+///     document's contents goes;
+///   - `can` `{action, level?, by?}` — whether the caret could run the heading
+///     operation named, which is what greys a surface's control.
+///
+/// Every answer carrying an `edit` gives `{text, caret}` with the offsets in
+/// UTF-16, as everywhere on the wire; the caret is an offset into the *new*
+/// text.
 pub fn heading_edit_request(input: &str) -> Reply {
     let v = match request(input) {
         Ok(v) => v,
@@ -1761,45 +2209,177 @@ pub fn heading_edit_request(input: &str) -> Reply {
         Ok(t) => t,
         Err(r) => return r,
     };
-    let pos = match pos_of(&v, text, "headingedit") {
-        Ok(p) => p,
-        Err(r) => return r,
+    let pos = match v.get("pos").and_then(Value::as_u64) {
+        Some(raw) => match utf16_to_byte(text, raw as usize) {
+            Some(byte) => Some(byte),
+            None => {
+                return Reply::fail(format!(
+                    "headingedit: offset {raw} is not a character boundary"
+                ))
+            }
+        },
+        None => None,
     };
     let op = v.get("op").and_then(Value::as_str).unwrap_or("level-under");
     let facts = scan_pass(text, false);
     let calls = calls(text, &facts);
     let hs = headings(text, &facts, &calls);
+    let edit_json = |pair: Option<(String, usize)>| -> Value {
+        match pair {
+            Some((body, caret)) => json!({
+                "edit": { "text": body, "caret": byte_to_utf16(&body, caret) }
+            }),
+            None => json!({ "edit": Value::Null }),
+        }
+    };
+    let level_of = |default: u32| -> u32 {
+        v.get("level")
+            .and_then(Value::as_u64)
+            .map(|n| n as u32)
+            .unwrap_or(default)
+    };
+    let by_of = || -> i32 { v.get("by").and_then(Value::as_i64).unwrap_or(0) as i32 };
+    let needs_pos = |op: &str| -> Option<Reply> {
+        if pos.is_none() {
+            Some(Reply::fail(format!(
+                "headingedit: pos is required for {op}"
+            )))
+        } else {
+            None
+        }
+    };
     match op {
         "promote" | "demote" => {
-            let Some(h) = hs.iter().find(|h| pos >= h.from && pos <= h.to) else {
-                return Reply::ok(json!({ "edit": Value::Null }));
+            if let Some(refusal) = needs_pos(op) {
+                return refusal;
+            }
+            let pos = pos.unwrap_or(0);
+            // The section the caret is in: a heading's own ribbon acts on the
+            // section above the caret when the caret is in its body text.
+            let Some(h) = section_at(&hs, pos) else {
+                return Reply::ok(edit_json(None));
+            };
+            let allowed = if op == "promote" {
+                h.level > 1 && can_set_level(h, h.level.saturating_sub(1))
+            } else {
+                h.level < MAX_LEVEL && can_set_level(h, h.level + 1)
             };
             let target = if op == "promote" {
                 h.level.wrapping_sub(1)
             } else {
                 h.level + 1
             };
-            let allowed = if op == "promote" {
-                h.level > 1 && !h.level_fixed
-            } else {
-                h.level < MAX_LEVEL && !h.level_fixed
-            };
-            let edit = if allowed {
+            let out = if allowed {
                 set_level(text, h, target)
             } else {
                 None
             };
-            Reply::ok(json!({
-                "edit": edit.map(|(text, caret)| json!({
-                    "text": text,
-                    "caret": caret,
-                }))
-            }))
+            Reply::ok(edit_json(out))
+        }
+        "set-level" => {
+            if let Some(refusal) = needs_pos(op) {
+                return refusal;
+            }
+            let level = level_of(1);
+            let out = heading_at(&hs, pos.unwrap_or(0)).and_then(|h| set_level(text, h, level));
+            Reply::ok(edit_json(out))
+        }
+        "move" => {
+            if let Some(refusal) = needs_pos(op) {
+                return refusal;
+            }
+            let pos = pos.unwrap_or(0);
+            let out =
+                section_at(&hs, pos).and_then(|h| move_section(text, &hs, h, by_of(), Some(pos)));
+            Reply::ok(edit_json(out))
+        }
+        "delete" => {
+            if let Some(refusal) = needs_pos(op) {
+                return refusal;
+            }
+            let out = section_at(&hs, pos.unwrap_or(0)).map(|h| delete_section(text, &hs, h));
+            Reply::ok(edit_json(out))
+        }
+        "unwrap" => {
+            if let Some(refusal) = needs_pos(op) {
+                return refusal;
+            }
+            let out = heading_at(&hs, pos.unwrap_or(0)).and_then(|h| unwrap_heading(text, h));
+            Reply::ok(edit_json(out))
+        }
+        "make" => {
+            if let Some(refusal) = needs_pos(op) {
+                return refusal;
+            }
+            let out = make_heading(text, &hs, pos.unwrap_or(0), level_of(1));
+            Reply::ok(edit_json(out))
         }
         "level-under" => {
-            let here = hs.iter().rfind(|h| h.from <= pos);
-            let level = here.map_or(1, |h| (h.level + 1).min(MAX_LEVEL));
+            if let Some(refusal) = needs_pos(op) {
+                return refusal;
+            }
+            let level =
+                section_at(&hs, pos.unwrap_or(0)).map_or(1, |h| (h.level + 1).min(MAX_LEVEL));
             Reply::ok(json!({ "level": level }))
+        }
+        "in-contents" => {
+            if let Some(refusal) = needs_pos(op) {
+                return refusal;
+            }
+            let counted = heading_at(&hs, pos.unwrap_or(0)).map(|h| in_contents(text, &facts, h));
+            Reply::ok(match counted {
+                Some(yes) => json!({ "inContents": yes }),
+                None => json!({ "inContents": Value::Null }),
+            })
+        }
+        "toggle-in-contents" => {
+            if let Some(refusal) = needs_pos(op) {
+                return refusal;
+            }
+            let pos = pos.unwrap_or(0);
+            let out =
+                heading_at(&hs, pos).and_then(|h| toggle_in_contents(text, &facts, h, Some(pos)));
+            Reply::ok(edit_json(out))
+        }
+        "contents-depth" => Reply::ok(json!({ "depth": contents_depth(text, &facts, &calls) })),
+        "set-contents-depth" => {
+            let depth = v.get("depth").and_then(Value::as_u64).map(|n| n as u32);
+            let out = set_contents_depth(text, &facts, &calls, depth);
+            Reply::ok(edit_json(out))
+        }
+        "can" => {
+            let action = v.get("action").and_then(Value::as_str).unwrap_or("");
+            let enabled = match action {
+                "promote" => pos
+                    .and_then(|p| section_at(&hs, p))
+                    .is_some_and(|h| h.level > 1 && can_set_level(h, h.level - 1)),
+                "demote" => pos
+                    .and_then(|p| section_at(&hs, p))
+                    .is_some_and(|h| h.level < MAX_LEVEL && can_set_level(h, h.level + 1)),
+                "set-level" | "make" => match pos {
+                    None => false,
+                    Some(p) => {
+                        let level = level_of(1);
+                        if action == "set-level" {
+                            heading_at(&hs, p).is_some_and(|h| can_set_level(h, level))
+                        } else {
+                            let (line, _, _) = line_trimmed(text, p);
+                            can_make_heading(heading_at(&hs, p), line, level)
+                        }
+                    }
+                },
+                "move" => pos
+                    .and_then(|p| section_at(&hs, p))
+                    .is_some_and(|h| section_swap(text.len(), h, by_of(), &hs).is_some()),
+                "delete" => pos.and_then(|p| section_at(&hs, p)).is_some(),
+                "toggle-in-contents" => pos.and_then(|p| heading_at(&hs, p)).is_some(),
+                "unwrap" => pos
+                    .and_then(|p| heading_at(&hs, p))
+                    .is_some_and(|h| !h.level_fixed),
+                "add-contents" => contents_call(&calls).is_none(),
+                _ => false,
+            };
+            Reply::ok(json!({ "enabled": enabled }))
         }
         other => Reply::fail(format!("headingedit: unknown operation {other}")),
     }
@@ -2617,6 +3197,146 @@ mod tests {
         let req = json!({"text": text, "pos": 18, "op": "level-under"});
         let answer = value(heading_edit_request(&req.to_string()));
         assert_eq!(answer["level"], 3);
+    }
+
+    /// A byte offset in a string, as the UTF-16 offset the wire speaks.
+    fn at16(text: &str, byte: usize) -> usize {
+        text[..byte].chars().map(char::len_utf16).sum()
+    }
+
+    fn heading(text: &str, pos: usize, op: &str, extra: Value) -> Value {
+        let mut req = json!({ "text": text, "pos": pos, "op": op });
+        if let (Some(dst), Some(src)) = (req.as_object_mut(), extra.as_object()) {
+            for (k, v) in src {
+                dst.insert(k.clone(), v.clone());
+            }
+        }
+        value(heading_edit_request(&req.to_string()))
+    }
+
+    /// Every answer is an offset into the document as the client counts it, and
+    /// the caret is an offset into the *new* text (#444).
+    #[test]
+    fn heading_edit_answers_in_utf16_offsets() {
+        let text = "#כותרת2[א]";
+        let answer = heading(text, 2, "promote", json!({}));
+        assert_eq!(answer["edit"]["text"], "#כותרת1[א]");
+        // `#כותרת1[` is eight UTF-16 units, and the caret sits inside the brackets.
+        assert_eq!(answer["edit"]["caret"], 8);
+        let answer = heading(text, 2, "demote", json!({}));
+        assert_eq!(answer["edit"]["text"], "#כותרת3[א]");
+        // One level shallower than the shallowest is a refusal, not a rewrite.
+        let answer = heading("#כותרת1[א]", 2, "promote", json!({}));
+        assert!(answer["edit"].is_null());
+        // `set-level` names the level; level 9 is written in the generic form.
+        let answer = heading(text, 2, "set-level", json!({"level": 9}));
+        assert_eq!(answer["edit"]["text"], "#כותרת(רמה: 9)[א]");
+    }
+
+    #[test]
+    fn heading_edit_moves_a_section_with_its_subsections_and_keeps_the_gap() {
+        let text = "#כותרת1[א]\n\nגוף א\n\n#כותרת1[ב]\n\nגוף ב\n";
+        let pos = at16(text, text.find('ג').unwrap());
+        let answer = heading(text, pos, "move", json!({"by": 1}));
+        assert_eq!(
+            answer["edit"]["text"],
+            "#כותרת1[ב]\n\nגוף ב\n\n#כותרת1[א]\n\nגוף א\n"
+        );
+        let back = answer["edit"]["text"].as_str().unwrap();
+        // The section that moved down is now the second one, and moving it back
+        // up is the same exchange from the other side.
+        let pos = at16(back, back.find('א').unwrap());
+        let answer = heading(back, pos, "move", json!({"by": -1}));
+        assert_eq!(answer["edit"]["text"], text);
+        // The first section has nothing above it to exchange with.
+        let answer = heading(text, 1, "move", json!({"by": -1}));
+        assert!(answer["edit"].is_null());
+    }
+
+    #[test]
+    fn heading_edit_deletes_a_section_and_unwraps_a_heading() {
+        let text = "#כותרת1[א]\n\nגוף א\n\n#כותרת1[ב]\n\nגוף ב\n";
+        let answer = heading(text, 1, "delete", json!({}));
+        assert_eq!(answer["edit"]["text"], "#כותרת1[ב]\n\nגוף ב\n");
+        let answer = heading("#כותרת1[שלום]", 1, "unwrap", json!({}));
+        assert_eq!(answer["edit"]["text"], "שלום");
+        assert_eq!(answer["edit"]["caret"], 4);
+        // A heading whose level the prelude pins carries an argument that
+        // unwrapping would throw away, so it is refused.
+        let fixed = "#סימן(\"א\", [דיני תפילה])";
+        let answer = heading(fixed, 1, "unwrap", json!({}));
+        assert!(answer["edit"].is_null());
+    }
+
+    #[test]
+    fn heading_edit_makes_a_heading_of_the_line_in_hand() {
+        let answer = heading("שלום\n", 2, "make", json!({"level": 2}));
+        assert_eq!(answer["edit"]["text"], "#כותרת2[שלום]\n");
+        assert_eq!(answer["edit"]["caret"], 12);
+        let answer = heading("hello\n", 2, "make", json!({"level": 3}));
+        assert_eq!(answer["edit"]["text"], "#h3[hello]\n");
+        // A line that is already another command is left alone.
+        let answer = heading("#הדגשה[א]\n", 3, "make", json!({"level": 2}));
+        assert!(answer["edit"].is_null());
+        // The heading the caret is *on* is re-levelled, not wrapped again.
+        let answer = heading("#כותרת2[א]", 2, "make", json!({"level": 1}));
+        assert_eq!(answer["edit"]["text"], "#כותרת1[א]");
+    }
+
+    #[test]
+    fn heading_edit_reads_the_contents_and_marks_a_heading_out_of_it() {
+        let text = "#כותרת1[א]\n\n#תוכן(עומק: 2)\n";
+        let answer = value(heading_edit_request(
+            &json!({"text": text, "op": "contents-depth"}).to_string(),
+        ));
+        assert_eq!(answer["depth"], 2);
+        let answer = value(heading_edit_request(
+            &json!({"text": text, "op": "set-contents-depth"}).to_string(),
+        ));
+        assert_eq!(answer["edit"]["text"], "#כותרת1[א]\n\n#תוכן()\n");
+        let answer = value(heading_edit_request(
+            &json!({"text": "#תוכן()\n", "op": "set-contents-depth", "depth": 3}).to_string(),
+        ));
+        assert_eq!(answer["edit"]["text"], "#תוכן(עומק: 3)\n");
+        // A heading with no argument list gets one after its name …
+        let marked = heading("#כותרת1[א]", 2, "toggle-in-contents", json!({}));
+        assert_eq!(marked["edit"]["text"], "#כותרת1(בתוכן: false)[א]");
+        let out = marked["edit"]["text"].as_str().unwrap();
+        let answer = heading(out, 2, "in-contents", json!({}));
+        assert_eq!(answer["inContents"], false);
+        // … and putting it back strips the argument and the empty `()` with it.
+        let back = heading(out, 2, "toggle-in-contents", json!({}));
+        assert_eq!(back["edit"]["text"], "#כותרת1[א]");
+        let answer = heading("#כותרת1[א]", 2, "in-contents", json!({}));
+        assert_eq!(answer["inContents"], true);
+    }
+
+    #[test]
+    fn heading_edit_says_which_operations_the_caret_can_run() {
+        let two = "#כותרת1[א]\n\nגוף\n\n#כותרת1[ב]\n";
+        let can = |text: &str, pos: usize, action: &str, extra: Value| -> bool {
+            let mut req = json!({ "text": text, "pos": pos, "op": "can", "action": action });
+            if let (Some(dst), Some(src)) = (req.as_object_mut(), extra.as_object()) {
+                for (k, v) in src {
+                    dst.insert(k.clone(), v.clone());
+                }
+            }
+            value(heading_edit_request(&req.to_string()))["enabled"]
+                .as_bool()
+                .unwrap_or(false)
+        };
+        assert!(can("#כותרת2[א]", 2, "promote", json!({})));
+        assert!(!can("#כותרת1[א]", 2, "promote", json!({})));
+        assert!(can(two, 1, "move", json!({"by": 1})));
+        assert!(!can(two, 1, "move", json!({"by": -1})));
+        assert!(can(two, 1, "delete", json!({})));
+        assert!(!can("שלום\n", 1, "delete", json!({})));
+        assert!(can("שלום\n", 1, "make", json!({"level": 2})));
+        assert!(!can("#הדגשה[א]\n", 2, "make", json!({"level": 2})));
+        assert!(!can("#סימן(\"א\", [דיני תפילה])", 1, "unwrap", json!({})));
+        assert!(can(two, 1, "toggle-in-contents", json!({})));
+        assert!(!can("#תוכן()\n", 1, "add-contents", json!({})));
+        assert!(can(two, 1, "add-contents", json!({})));
     }
 
     #[test]

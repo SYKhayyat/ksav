@@ -16,7 +16,6 @@ import {
   retargetNote,
   tieredNoteAt,
 } from "../.tmp-test/notes.mjs";
-import { plan } from "../.tmp-test/insert.mjs";
 
 // Every question the note path answers, asked in **both** languages.
 //
@@ -74,9 +73,9 @@ export async function run() {
       // parent is the note the caret is in, and nothing about it is a pick.
       check(`${lang}: tier ${tier} goes to the page foot`, found?.pick.dest, "foot");
     }
-    // And through the real door, which is what a toolbar press goes through.
-    const p1 = plan(doc, doc.length, doc.length, "", tieredNoteAt(doc, doc.length, lang), lang);
-    check(`${lang}: a tier-1 insertion is planned as a note`, p1.kind, "note");
+    // …and through the real door, `insertedit plan`: the tier-1 snippet the
+    // toolbar writes is planned as a note — the engine's answer, checked in
+    // `test/rules/editrules.mjs`.
   }
 
   // A note inside a note is tier 2, in both languages, and the tier command is
@@ -321,14 +320,10 @@ export async function run() {
       const want = nameIn(he, lang);
       const found = noteFor(`#${he}[|]`);
       ok(`${lang}: ${he} is a note — the ribbon's button is one of these`, !!found, `#${he}[|]`);
-      // Through the real door: the button's Hebrew snippet, planned at the
-      // caret of a document written in `lang`, then applied.
-      const p = plan(doc, doc.length, doc.length, "", `#${he}[|]`);
-      check(`${lang}: ${he} is planned as a note, not as plain text`, p.kind, "note");
-      // The marker `plan` handed over — not one built here — so this is the
-      // button's whole journey: the ribbon's Hebrew snippet, planned at the
-      // caret, then applied to the document.
-      const r = applyPick(doc, doc.length, p.pick, false, { marker: p.marker }, lang);
+      // Through the real door: the button's Hebrew snippet, read as the note it
+      // is (`note_for`, the engine's reader) at the caret of a document written
+      // in `lang`, then applied.
+      const r = applyPick(doc, doc.length, found.pick, false, { marker: found.marker }, lang);
       // The whole document, not a slice: a destination that prints anywhere but
       // the page foot gets its scaffolding written at the top and the bottom of
       // the file, so the note is not at the end of what changed.

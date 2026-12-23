@@ -107,7 +107,33 @@ const INVENTORY = {
   // refused ask answers empty rather than rejecting, so these three call sites
   // have nothing to report.
   "src/ksav-lang.ts:wordsOf": "guarded; wordsOf never rejects — a refused ask answers empty",
-  "src/notedelete.ts:wordsOf": "guarded; wordsOf never rejects — a refused ask answers empty",
+  // The note-deletion hint's words are the engine's `noteflow` answer now (#444),
+  // so `notedelete.ts` is gone and its `void wordsOf` with it. The three sites
+  // that replaced it in the noteflow commit:
+  "src/edits.ts:ask": "guarded; the shelf asks once and answers with the engine's reply or nothing",
+  // The structure commands claim their key and ask the engine (#444).
+  "src/editorstate.ts:commandEdit": "guarded; a failed fold-closer ask leaves the brace the writer typed alone",
+  // The insertion path is the engine's `insertedit` now (#444): `insertSnippet`
+  // answers whether anything went in (false on a refusal, which is a status
+  // line), and it catches its own failed ask, so every call site that starts it
+  // without waiting is safe. `tieredNoteHere` answers the snippet the engine
+  // wrote, or the empty string.
+  "src/actionsurface.ts:tieredNoteHere": "guarded; tieredNoteHere answers empty rather than rejecting",
+  "src/assets.ts:insertSnippet": "guarded; insertSnippet never rejects — a refusal answers false",
+  "src/destinations.ts:insertSnippet": "guarded; insertSnippet never rejects — a refusal answers false",
+  "src/formulas.ts:insertSnippet": "guarded; insertSnippet never rejects — a refusal answers false",
+  "src/girsa.ts:insertSnippet": "guarded; insertSnippet never rejects — a refusal answers false",
+  "src/macros.ts:insertSnippet": "guarded; insertSnippet never rejects — a refusal answers false",
+  "src/reviewpanel.ts:insertSnippet": "guarded; insertSnippet never rejects — a refusal answers false",
+  "src/ribbon.ts:insertSnippet": "guarded; insertSnippet never rejects — a refusal answers false",
+  "src/rowlists.ts:insertSnippet": "guarded; insertSnippet never rejects — a refusal answers false",
+  "src/rowlists.ts:tieredNoteHere": "guarded; tieredNoteHere answers empty rather than rejecting",
+  "src/sectionsetup.ts:insertSnippet": "guarded; insertSnippet never rejects — a refusal answers false",
+  "src/shellmenu.ts:insertSnippet": "guarded; insertSnippet never rejects — a refusal answers false",
+  "src/smartnav.ts:insertSnippet": "guarded; insertSnippet never rejects — a refusal answers false",
+  "src/stylespanel.ts:insertSnippet": "guarded; insertSnippet never rejects — a refusal answers false",
+  "src/editorstate.ts:followMarker": "guarded; a refused note lookup falls back to the click's own reveal",
+  "src/noteschooser.ts:followIntoNote": "guarded; a refused placement leaves the caret where the insertion put it",
   "src/narrowing.ts:wordsOf": "guarded; wordsOf never rejects — a refused ask answers empty",
   // The pane redraws went async when the words came from the engine's `words`
   // service (#373): every await inside them is `wordsOf`, which answers empty

@@ -16,7 +16,7 @@ import { sourcesOf, type QuoteAnswer } from "./api";
 import * as runtime from "./runtime";
 import { closeMenus, setStatus } from "./runtime";
 import { troubleSaid } from "./diagnostics";
-import { insertSnippet } from "./insert";
+import { insertSnippet } from "./insertion";
 import { scheduleCompile } from "./compile";
 
 /** How much of a source the writer chose to put in, this time. */
@@ -163,10 +163,11 @@ export function openSmartNav(): void {
         setStatus(t(answer?.ask ? "smartNavWhich" : "smartNavNothing"), "warn");
         return;
       }
-      if (insertSnippet(markup)) {
+      void insertSnippet(markup).then((went) => {
+        if (!went) return;
         setStatus(t("smartNavInserted"), "ok");
         scheduleCompile();
-      }
+      });
     },
     t("insertAction"),
   );

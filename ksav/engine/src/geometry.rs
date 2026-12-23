@@ -25,8 +25,8 @@ use std::collections::HashMap;
 use crate::parse;
 use crate::DocConfig;
 use crate::{
-    named_arg, sanitize_paper, ChannelDecl, BAND_COMMANDS, BAND_CONFIG, CHANNEL_ARG, CHANNEL_DECL,
-    FOOT_PLACEMENT, HEIGHT_ARG, PLACEMENT_ARG, REGION_ARG, REGION_DECL, SOURCE_ARG,
+    code_ranges, named_arg, sanitize_paper, ChannelDecl, BAND_COMMANDS, BAND_CONFIG, CHANNEL_ARG,
+    CHANNEL_DECL, FOOT_PLACEMENT, HEIGHT_ARG, PLACEMENT_ARG, REGION_ARG, REGION_DECL, SOURCE_ARG,
     STREAM_COMMANDS, STREAM_CONFIG, TIER_CHANNELS,
 };
 
@@ -385,30 +385,21 @@ pub(crate) fn auto_notes_region_cm_scan(body: &str, page_h_cm: Option<f64>) -> f
     let mut used_any = false;
     // Per apparatus, not once for the document. The footer renders the bands and
     // then the streams into the *same* reserved block, one under the other, so
-    // what the page needs is the sum of what each of them needs — and reading the
-    // reserve off `#הגדרות_מדפים` alone meant three declared streams got the flat
-    // 3 cm default and printed the third at y=823.62, below the page number at
-    // 799.02 and on its way off an 841.89pt sheet. The same defect that had just
-    // been fixed for the bands, one apparatus over, which is the shape this
-    // repository keeps rebuilding: the class is named, one instance is fixed, the
-    // sibling is never swept.
-    for (commands, config) in [
-        (BAND_COMMANDS, BAND_CONFIG),
-        (STREAM_COMMANDS, STREAM_CONFIG),
-    ] {
-        let used = commands
-            .iter()
-            .any(|c| apparatus_is_called(&shape, c) || apparatus_is_named_as_kind(body, &shape, c));
-        if !used {
-            continue;
-        }
+    // what the page needs is the sum of what each of them needs. A stream note
+    // whose name has a channel declaration is the exception: it is measured by
+    // the channel arithmetic below, with the channel spelling it is rewritten
+    // to, so the two spellings of one note reserve one answer.
+    let bands_used = BAND_COMMANDS
+        .iter()
+        .any(|c| apparatus_is_called(&shape, c) || apparatus_is_named_as_kind(body, &shape, c));
+    if bands_used {
         used_any = true;
-        total += match declared_region_cm(body, &shape, config, page_h_cm) {
-            // Fixed regions: reserve exactly what the document asked for, plus the
-            // furniture the prelude draws around the bands — a rule above the
-            // apparatus and a gap between adjacent bands (`ריווח_בין`, 0.35em). Those
-            // are small, but they are what pushes the last band past its slot, and a
-            // band past its slot is a clipped sentence.
+        // Fixed regions: reserve exactly what the document asked for, plus the
+        // furniture the prelude draws around the bands — a rule above the
+        // apparatus and a gap between adjacent bands (`ריווח_בין`, 0.35em). Those
+        // are small, but they are what pushes the last band past its slot, and a
+        // band past its slot is a clipped sentence.
+        total += match declared_region_cm(body, &shape, BAND_CONFIG, page_h_cm) {
             Some(heights) => {
                 let sum: f64 = heights.iter().sum();
                 let gaps = (heights.len().saturating_sub(1)) as f64;
@@ -419,10 +410,60 @@ pub(crate) fn auto_notes_region_cm_scan(body: &str, page_h_cm: Option<f64>) -> f
             None => DEFAULT_REGION_CM,
         };
     }
+
+    let channels = channel_declarations(body, &shape, CHANNEL_DECL);
+    let regions = channel_declarations(body, &shape, REGION_DECL);
+    let mut used = used_channel_names(body, &shape);
+    let stream_used = STREAM_COMMANDS
+        .iter()
+        .any(|c| apparatus_is_called(&shape, c) || apparatus_is_named_as_kind(body, &shape, c));
+    let stream_names = if stream_used {
+        stream_command_names(body, &shape)
+    } else {
+        Vec::new()
+    };
+    let stream_config = if stream_used {
+        declared_region_cm(body, &shape, STREAM_CONFIG, page_h_cm)
+    } else {
+        None
+    };
+    // `#הערה_זרם("מקורות")` and `#הערה(ערוץ: "מקורות")` are one note in the
+    // prelude, and the emitted model rewrites the stream spelling to the
+    // channel one. When the stream's channel is declared (by `#ערוץ` or by
+    // `#אזור`), its placement and height are what the channel spelling
+    // reserves, so read them here too: a body whose stream name has a declared
+    // channel must measure the same as its rewritten self, or `measured_alike`
+    // keeps the whole body as Raw. A stream height declared through
+    // `#הגדרות_זרמים(גבהים: …)` still uses the stream dictionary below, as it
+    // always did.
+    let stream_declared = stream_names
+        .iter()
+        .any(|n| channels.contains_key(n) || regions.contains_key(n));
+    let streams_through_channels =
+        stream_used && !stream_names.is_empty() && (stream_config.is_none() || stream_declared);
+    if stream_used && !streams_through_channels {
+        used_any = true;
+        total += match stream_config {
+            Some(heights) => {
+                let sum: f64 = heights.iter().sum();
+                let gaps = (heights.len().saturating_sub(1)) as f64;
+                sum + BAND_GAP_CM * gaps + BAND_RULE_CM
+            }
+            None => DEFAULT_REGION_CM,
+        };
+    }
+    if streams_through_channels {
+        used_any = true;
+        for name in stream_names {
+            if !used.contains(&name) {
+                used.push(name);
+            }
+        }
+    }
     // …and the channels, which are the same footer and the same block. A document
     // may carry both — the eighteen commands still work — so this is a third
     // summand and not a third answer.
-    if let Some(cm) = channel_region_cm(body, &shape, page_h_cm) {
+    if let Some(cm) = foot_regions_cm(&channels, &regions, &used, page_h_cm) {
         used_any = true;
         total += cm;
     }
@@ -578,11 +619,15 @@ pub(crate) fn channel_region_cm(
 ) -> Option<f64> {
     let channels = channel_declarations(body, shape, CHANNEL_DECL);
     let regions = channel_declarations(body, shape, REGION_DECL);
+    let used = used_channel_names(body, shape);
+    foot_regions_cm(&channels, &regions, &used, page_h_cm)
+}
 
-    // Which channels notes were actually written into. `אזור:` names the target
-    // too — the filing reads the region's placement, and when both arguments
-    // are given the region wins — so a note written `#הערה(אזור: "x")` into a
-    // foot region reserves for it exactly as `#הערה(ערוץ: "x")` does.
+/// Which channels notes were actually written into. `אזור:` names the target
+/// too — the filing reads the region's placement, and when both arguments
+/// are given the region wins — so a note written `#הערה(אזור: "x")` into a
+/// foot region reserves for it exactly as `#הערה(ערוץ: "x")` does.
+fn used_channel_names(body: &str, shape: &parse::ApparatusShape) -> Vec<String> {
     let mut used: Vec<String> = Vec::new();
     for call in &shape.calls {
         if !call.hash {
@@ -605,14 +650,105 @@ pub(crate) fn channel_region_cm(
             }
         }
     }
+    used
+}
 
-    // Each such channel's region, when that region is at the foot of the page.
+/// The names stream commands write notes into: the fixed names of the alias
+/// commands and the first positional (or named `זרם:`/`stream:`) argument of
+/// `#הערה_זרם` and its English spellings.
+fn stream_command_names(body: &str, shape: &parse::ApparatusShape) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for call in &shape.calls {
+        if !call.hash {
+            continue;
+        }
+        let fixed = match call.name.as_str() {
+            "הערת_תוכן" | "contentnote" => Some("תוכן"),
+            "הערת_מקור" | "sourcenote_stream" => Some("מקורות"),
+            "הערה_זרם" | "_sf_stream_note" | "stream_note" => None,
+            _ => continue,
+        };
+        let name = if let Some(fixed) = fixed {
+            Some(fixed.to_string())
+        } else {
+            let Some((from, to)) = call.args else {
+                continue;
+            };
+            let args = &body[from..to];
+            named_arg(args, STREAM_NAME_ARG).or_else(|| first_positional_arg(args))
+        };
+        if let Some(name) = name {
+            if !name.is_empty() && !out.iter().any(|n| *n == name) {
+                out.push(name);
+            }
+        }
+    }
+    out
+}
+
+/// The stream name argument's key, in both spellings.
+const STREAM_NAME_ARG: &[&str] = &["זרם", "stream"];
+
+/// The first positional argument in an argument list, before the first
+/// top-level comma and outside strings; a named argument is not one.
+fn first_positional_arg(args: &str) -> Option<String> {
+    let code = code_ranges(args);
+    let mut depth = 0i32;
+    let mut end = args.len();
+    for (i, c) in args.char_indices() {
+        if !code.iter().any(|r| r.start <= i && i < r.end) {
+            continue;
+        }
+        match c {
+            '(' | '[' => depth += 1,
+            ')' | ']' => {
+                if depth == 0 {
+                    end = i;
+                    break;
+                }
+                depth -= 1;
+            }
+            ',' if depth == 0 => {
+                end = i;
+                break;
+            }
+            _ => {}
+        }
+    }
+    let part = args[..end].trim();
+    if part.is_empty() {
+        return None;
+    }
+    let name = if let Some(rest) = part.strip_prefix('"') {
+        let end = rest.find('"').unwrap_or(rest.len());
+        rest[..end].to_string()
+    } else {
+        if part.contains(':') {
+            return None;
+        }
+        part.to_string()
+    };
+    if name.is_empty() {
+        None
+    } else {
+        Some(name)
+    }
+}
+
+/// The page foot a set of channel names needs, in cm: each name's region,
+/// when that region is at the foot of the page.
+fn foot_regions_cm(
+    channels: &HashMap<String, ChannelDecl>,
+    regions: &HashMap<String, ChannelDecl>,
+    used: &[String],
+    page_h_cm: Option<f64>,
+) -> Option<f64> {
     let mut feet: Vec<(String, Option<String>)> = Vec::new();
     for name in used {
         if TIER_CHANNELS.contains(&name.as_str()) {
             continue;
         }
-        let ch = channels.get(&name).cloned().unwrap_or_default();
+        let ch = channels.get(name).cloned().unwrap_or_default();
         let region = ch.region.clone().unwrap_or_else(|| name.clone());
         let rg = regions.get(&region).cloned().unwrap_or_default();
         // The channel's own placement, else its region's, else the page foot.

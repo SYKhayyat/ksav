@@ -200,8 +200,10 @@ pub fn support(engine: Engine, feature: Feature) -> Support {
             Approximate("the two texts are set side by side, with no chunk synchronisation")
         }
         (Context, F::Parallel { .. }) => Approximate(
-            "the two texts are set side by side in paragraph pairs, one pair per chunk, \
-             with no chunk synchronisation across pages",
+            "the two texts are set side by side in a two-column table, one row per chunk: \
+             a pair breaks across pages, a note in a chunk is set at the foot of the page \
+             where that chunk ends (a note in a chunk that crosses a page waits for that \
+             chunk's last page), and there is no chunk synchronisation across pages",
         ),
 
         (Typst, _) => Native,

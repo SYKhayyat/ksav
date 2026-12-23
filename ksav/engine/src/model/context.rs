@@ -138,6 +138,7 @@ fn body_text_mapped(
         out: Out::default(),
         channels,
         depth: 0,
+        parallel_depth: 0,
         hoisted: Vec::new(),
         refs: 0,
         headings,
@@ -363,6 +364,9 @@ struct Writer<'a> {
     channels: &'a Channels,
     /// How many notes deep the writer is.
     depth: usize,
+    /// How deep inside a parallel pair the writer is; inside a pair a table
+    /// cannot be a nested tabulate, so it is a Natural TABLE instead.
+    parallel_depth: usize,
     /// The texts of notes written inside the outermost note, in order, to be
     /// written after it.
     hoisted: Vec<Tex>,
@@ -685,27 +689,47 @@ impl Writer<'_> {
                 self.put(&tex!["\\ksavanchor{", Tex::label(&a.name), "}"]);
             }
             // ConTeXt has no chunk-synchronised pairs here: the two texts are
-            // set side by side in a paragraph pair, and the report says so.
+            // set side by side in a two-column table, one row per chunk, and the
+            // capability report says what a page break does to a pair and its
+            // notes.
             BlockKind::Parallel(p) => self.parallel(p),
             BlockKind::Raw(_) => self.refused(Feature::TypstSource),
         }
     }
 
-    /// Two texts beside each other, one pair of columns per paired chunk, so
-    /// the chunks reledpar would keep together at least start together here.
-    /// ConTeXt has no chunk-synchronised flow across pages: a chunk taller
-    /// than the page is not carried in step, and the capability report says
-    /// so. Every chunk of either side is written, including one with no
-    /// counterpart, so no text is dropped.
+    /// Two texts beside each other, one row of a two-column tabulate per paired
+    /// chunk (`ksav-env.tex`: `P` split-paragraph columns). A row breaks across
+    /// pages with both columns kept in step, where `\defineparagraphs` boxed the
+    /// pair into one block that could not break and cut off what overflowed.
+    /// The chunks reledpar would keep together start together here; there is no
+    /// chunk synchronisation across pages, and the capability report says so.
+    /// Every chunk of either side is written, including one with no counterpart,
+    /// so no text is dropped.
     fn parallel(&mut self, p: &Parallel) {
         let (left, right) = parallel::sides(p);
+        // A pair inside a pair's cell has no tabulate to open: set both sides
+        // one after the other, so no nested table swallows their text.
+        if self.parallel_depth > 0 {
+            for (left_chunk, right_chunk) in parallel::pairs(&left, &right, p.anchoring) {
+                self.parallel_chunk(&left_chunk);
+                self.lit("\n");
+                self.parallel_chunk(&right_chunk);
+                self.lit("\n");
+            }
+            return;
+        }
+        self.parallel_depth += 1;
         for (left_chunk, right_chunk) in parallel::pairs(&left, &right, p.anchoring) {
             self.lit("\\startksavpair\n");
             self.parallel_chunk(&left_chunk);
             self.lit("\\ksavpair\n");
             self.parallel_chunk(&right_chunk);
             self.lit("\\stopksavpair\n");
+            // The stop is literal: tabulate finds its end in the input stream,
+            // so a macro cannot expand to it.
+            self.lit("\\stoptabulate\n");
         }
+        self.parallel_depth -= 1;
     }
 
     fn parallel_chunk(&mut self, chunk: &parallel::Chunk) {
@@ -713,11 +737,25 @@ impl Writer<'_> {
             self.put(&tex!["\\ksavanchor{", Tex::label(name), "}"]);
         }
         let flow = parallel::chunk_flow(chunk);
+        if flow.blocks.is_empty() {
+            if self.parallel_depth > 0 {
+                // An empty tabulate cell collapses its row to the next cell;
+                // a strut holds the side's column open.
+                self.lit("\\ksavempty");
+            }
+            return;
+        }
         self.flow(&flow);
     }
 
-    /// A table as ConTeXt's tabulate, one column per model column.
+    /// A table as ConTeXt's tabulate, one column per model column. Inside a
+    /// parallel cell it is a Natural TABLE: a tabulate cannot carry another
+    /// tabulate's row scan and would print a refusal in place of the table.
     fn table(&mut self, table: &Table) {
+        if self.parallel_depth > 0 {
+            self.pair_table(table);
+            return;
+        }
         let mut columns = Tex::new();
         columns.lit("|");
         for _ in 0..table.columns {
@@ -739,6 +777,28 @@ impl Writer<'_> {
             self.lit("\\NC\\NR\n");
         }
         self.lit("\\stoptabulate\n");
+    }
+
+    /// A table inside a parallel cell, as a Natural TABLE (nestable where a
+    /// tabulate is not).
+    fn pair_table(&mut self, table: &Table) {
+        self.lit("\\bTABLE[frame=off]\n");
+        for row in &table.rows {
+            self.lit("\\bTR\n");
+            for cell in row {
+                self.lit("\\bTD ");
+                if cell.header {
+                    self.lit("{\\bf ");
+                }
+                self.cell_body(&cell.body);
+                if cell.header {
+                    self.lit("}");
+                }
+                self.lit(" \\eTD\n");
+            }
+            self.lit("\\eTR\n");
+        }
+        self.lit("\\eTABLE\n");
     }
 
     fn cell_body(&mut self, flow: &Flow) {

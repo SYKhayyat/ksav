@@ -580,6 +580,33 @@ fn the_tier_and_stream_spellings_are_notes() {
     }
 }
 
+/// A stream note whose name has a channel declaration is no longer outside
+/// what the reserve reader measures alike: the stream spelling and the
+/// channel spelling lower to the same note and measure the same page foot, so
+/// the body is taken apart rather than kept whole as `Raw`.
+#[test]
+fn a_stream_note_under_its_channel_declaration_is_not_kept_whole() {
+    for source in [
+        "#ערוץ(\"מקורות\", מיקום: \"רגל\", גובה: 2cm)\n\nמקור#הערת_מקור[הערת מקור]\n",
+        "#ערוץ(\"מקורות\", מיקום: \"רגל\", גובה: 2cm)\n\nמקור#הערה_זרם(\"מקורות\")[הערת מקור]\n",
+        "#ערוץ(\"מקורות\", מיקום: \"סוף\")\n\nמקור#הערת_מקור[הערת מקור]\n",
+    ] {
+        assert_eq!(kept_whole(source), None, "kept whole: {source}");
+        let flow = model::lower(source);
+        let has_note = flow.blocks.iter().any(|block| {
+            matches!(&block.kind, BlockKind::Paragraph(inlines)
+                if inlines.iter().any(|i| matches!(i, Inline::Note(_))))
+        });
+        assert!(has_note, "the stream note was not typed: {source}");
+        let written = emit(&flow);
+        assert!(written.contains("#ערוץ("), "{written}");
+        assert!(
+            model::lower(&written) == flow,
+            "the body does not read back from the model: {written}"
+        );
+    }
+}
+
 #[test]
 fn a_declaration_is_what_the_writer_declared() {
     let flow =

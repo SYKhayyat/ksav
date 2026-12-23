@@ -26,7 +26,11 @@ export function run() {
     // The notes are the *apparatus beside* the writing, so they get a column and
     // not half the window: 0.62 read as "two panes that look the same" — the
     // body and its footnotes were the same width and the same type.
-    const t = layouts.layoutFor("טקסט#הערה[א]");
+    const oneNote = "טקסט#הערה[א]";
+    // The note index is the engine's (#443); the node suite has no engine, so
+    // the row it would answer is installed for this document.
+    install(oneNote, [inline(oneNote, "#הערה[", "א")]);
+    const t = layouts.layoutFor(oneNote);
     check("a document with a note opens as its body and its footnotes", boxes(t), [
       ["writer", { part: "body" }],
       ["writer", { part: "notes", series: ["הערה"], depth: 1 }],
@@ -38,6 +42,10 @@ export function run() {
 
   {
     const doc = '#ערוץ("מקורות")\nטקסט#הערה(ערוץ: "ביאור")[גוף] ועוד#הערה[א]';
+    install(doc, [
+      inline(doc, '#הערה(ערוץ: "ביאור")[', "גוף", { series: "ביאור" }),
+      inline(doc, "#הערה[", "א", { after: doc.indexOf("ועוד") }),
+    ]);
     const t = layouts.layoutFor(doc);
     check(
       "a box per series, used in reading order and then declared",
@@ -50,7 +58,12 @@ export function run() {
   }
 
   {
-    const t = layouts.layoutFor("#fnote[a #tier1[b]]");
+    const nested = "#fnote[a #tier1[b]]";
+    install(nested, [
+      inline(nested, "#fnote[", "a #tier1[b]", { command: "fnote" }),
+      inline(nested, "#tier1[", "b", { command: "tier1", depth: 1 }),
+    ]);
+    const t = layouts.layoutFor(nested);
     check("notes on notes get a box of their own once there is one", boxes(t).at(-1), ["writer", { part: "notes", depth: 2 }]);
     check("…below the body's notes", boxes(t).length, 3);
   }
@@ -103,12 +116,22 @@ export function run() {
   {
     // A window kept under a name, for any document.
     const from = '#ערוץ("מקורות")\nטקסט#הערה(ערוץ: "ביאור")[גוף] ועוד#הערה[א]';
+    install(from, [
+      inline(from, '#הערה(ערוץ: "ביאור")[', "גוף", { series: "ביאור" }),
+      inline(from, "#הערה[", "א", { after: from.indexOf("ועוד") }),
+    ]);
     const n = layouts.named("three", layouts.layoutFor(from), from, "d1");
     const kept = JSON.parse(JSON.stringify(n));
     check("a named layout keeps its series by role, not by name", panes.leaves(kept.tree).slice(1).map((l) => l.view.scope.roles), [[0], [1], [2]]);
     check("…and survives being stored", layouts.namedLayouts([kept, { junk: 1 }, null]).map((x) => x.name), ["three"]);
 
     const other = 'טקסט#הערה(ערוץ: "רשי")[x] ועוד#הערה[y]';
+    const installOther = () =>
+      install(other, [
+        inline(other, '#הערה(ערוץ: "רשי")[', "x", { series: "רשי" }),
+        inline(other, "#הערה[", "y", { after: other.indexOf("ועוד") }),
+      ]);
+    installOther();
     const t = layouts.applied(kept, other, "d2");
     check(
       "applied elsewhere, each role finds that document's series",
@@ -121,13 +144,22 @@ export function run() {
     // A box pinned to one note.
     const body = panes.leaf({ scope: { part: "body" }, mode: "writer" });
     const pin = panes.leaf({ scope: { part: "notes", under: "n7" }, mode: "writer" });
+    install(from, [
+      inline(from, '#הערה(ערוץ: "ביאור")[', "גוף", { series: "ביאור" }),
+      inline(from, "#הערה[", "א", { after: from.indexOf("ועוד") }),
+    ]);
     const p = JSON.parse(JSON.stringify(layouts.named("pin", panes.splitOf("row", body, pin), from, "d1")));
     check("a pin holds in the document it was made in", panes.leaves(layouts.applied(p, from, "d1"))[1].view.scope.under, "n7");
     check("…and is let go anywhere else", panes.leaves(layouts.applied(p, from, "d2"))[1].view.scope, { part: "notes" });
 
     // Nothing left of it.
     const lone = panes.leaf({ scope: { part: "notes", series: ["מקורות"] }, mode: "writer" });
+    install(from, [
+      inline(from, '#הערה(ערוץ: "ביאור")[', "גוף", { series: "ביאור" }),
+      inline(from, "#הערה[", "א", { after: from.indexOf("ועוד") }),
+    ]);
     const gone = JSON.parse(JSON.stringify(layouts.named("lone", lone, from, "d1")));
+    installOther();
     check("a layout with no box for this document is the document's own", boxes(layouts.applied(gone, other, "d2")), boxes(layouts.layoutFor(other)));
     check("…and so is one that is not a window", boxes(layouts.applied({ ...gone, tree: 7 }, other, "d2")), boxes(layouts.layoutFor(other)));
   }

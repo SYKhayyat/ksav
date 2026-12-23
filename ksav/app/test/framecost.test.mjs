@@ -25,7 +25,8 @@
 import { check, ok } from "./harness.mjs";
 import { atMost, counting, quickest, withinScans } from "./costs.mjs";
 import { soup, stream } from "./soup.mjs";
-import { scan, scanFromScratch, framesAt, ctxAt, frameParents, scanWire, hydrateScan } from "../.tmp-test/spans.mjs";
+import { scan, scanFromScratch, framesAt, ctxAt, frameParents, hydrateScan } from "../.tmp-test/spans.mjs";
+import { serviceOf } from "../tools/scanwire.mjs";
 import { orphanChildren } from "../.tmp-test/mode.mjs";
 import { sefer } from "../tools/seferfixture.mjs";
 
@@ -102,7 +103,7 @@ export function run() {
       const text = soup(next, 8 + Math.floor(next() * 40));
       const local = scan(text);
       // Every fourth document also goes out over the wire and comes back.
-      const scans = d % 4 === 0 ? [local, hydrateScan(text, JSON.parse(JSON.stringify(scanWire(text))))] : [local];
+      const scans = d % 4 === 0 ? [local, hydrateScan(text, JSON.parse(JSON.stringify(serviceOf(scanFromScratch(text)))))] : [local];
       if (scans.length > 1) met.wire += 1;
       if (local.frames.some((f) => f.close === text.length)) met.unclosed += 1;
       if (local.frames.some((f) => text[f.open] === "#")) met.statements += 1;

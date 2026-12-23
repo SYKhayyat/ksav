@@ -34,10 +34,11 @@ import { join } from "node:path";
 import { runAsScript } from "./generated.mjs";
 import { load } from "./load.mjs";
 import { ENGINE, SRC } from "./paths.mjs";
+import { serviceOf } from "./scanwire.mjs";
 
 const OUT = join(ENGINE, "tests", "fixtures", "scan-oracle.json");
 
-const { scan, scanWire, ctxAt } = await load("spans");
+const { scan, ctxAt } = await load("spans");
 
 /**
  * The two documents a writer meets before they have written anything.
@@ -194,7 +195,7 @@ function beliefs(text) {
     raws: s.raws.map((r) => [r.from, r.to]),
     // Complete version-one service projection, including recovery facts and
     // strict assembly facts. The engine parity test consumes this directly.
-    service: scanWire(text),
+    service: serviceOf(s),
   };
 }
 

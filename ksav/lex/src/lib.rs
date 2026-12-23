@@ -1,0 +1,936 @@
+//! The lexical core of the engine's scan: the one Rust implementation of the
+//! markup rules, shared by `ksav-engine` (the `scan`/`scanDoc`/`words`
+//! services) and by the small in-editor wasm lexer (`ksav/lexwasm`).
+//!
+//! It has no typst, no server and no services — only the lexer and its facts —
+//! so the editor can compile exactly this and nothing else. The JSON wire
+//! serializer is the optional `json` feature (on for the engine, off for the
+//! wasm module, which reads the facts straight out of memory).
+//!
+//! The rules here deliberately mirror the lexical core in `app/src/spans.ts`.
+//! Byte offsets are used while scanning UTF-8; every recorded position is
+//! carried as a UTF-16 offset as the scan advances, the form the service wire
+//! and the editor use.
+
+use std::collections::HashMap;
+use std::sync::{Arc, OnceLock};
+
+#[cfg(feature = "json")]
+use serde_json::{json, Value};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Context {
+    Content,
+    Code,
+}
+
+#[derive(Clone)]
+pub struct Range {
+    pub from: usize,
+    pub to: usize,
+    pub unterminated: bool,
+}
+
+#[derive(Clone)]
+pub struct Delimiter {
+    pub pos: usize,
+    pub ch: u8,
+    pub opener: bool,
+    pub name: Arc<str>,
+    pub structural: bool,
+}
+
+#[derive(Clone)]
+pub struct Head {
+    pub from: usize,
+    pub name_from: usize,
+    pub name_to: usize,
+    pub hash: bool,
+    pub ctx: Context,
+}
+
+#[derive(Clone)]
+pub struct Frame {
+    pub open: usize,
+    pub close: usize,
+    pub ctx: Context,
+    pub name: Arc<str>,
+}
+
+#[derive(Clone, Copy)]
+struct Open {
+    pos: usize,
+    /// UTF-16 position of `pos`, for the facts recorded in UTF-16.
+    at: usize,
+    ch: u8,
+    restore: Context,
+    structural: bool,
+    frame: usize,
+}
+
+pub struct Facts {
+    /// Length of the scanned text in UTF-16 code units.
+    pub text_length: usize,
+    pub comments: Vec<Range>,
+    pub raws: Vec<Range>,
+    pub strings: Vec<Range>,
+    pub content_groups: Vec<Range>,
+    pub closes: Vec<(usize, usize)>,
+    pub heads: Vec<Head>,
+    pub frames: Vec<Frame>,
+    pub delims: Vec<Delimiter>,
+    pub needs_recovery: bool,
+}
+
+const KEYWORDS: &[&str] = &[
+    "let", "set", "show", "import", "include", "context", "return", "if", "else", "for", "while",
+];
+
+/// Length in bytes of the UTF-8 scalar whose lead byte is `b`.
+#[inline]
+fn scalar_len(b: u8) -> usize {
+    if b < 0x80 {
+        1
+    } else if b < 0xe0 {
+        2
+    } else if b < 0xf0 {
+        3
+    } else {
+        4
+    }
+}
+
+/// UTF-16 code units of the scalar whose lead byte is `b`.
+#[inline]
+fn scalar_utf16(b: u8) -> usize {
+    if b < 0xf0 {
+        1
+    } else {
+        2
+    }
+}
+
+/// UTF-16 code units of `bytes`, which must begin and end on scalar boundaries.
+#[inline]
+fn utf16_width(bytes: &[u8]) -> usize {
+    let mut width = 0;
+    let mut i = 0;
+    while i < bytes.len() {
+        let lead = bytes[i];
+        if lead < 0x80 {
+            i += 1;
+            width += 1;
+        } else if lead < 0xe0 {
+            i += 2;
+            width += 1;
+        } else if lead < 0xf0 {
+            i += 3;
+            width += 1;
+        } else {
+            i += 4;
+            width += 2;
+        }
+    }
+    width
+}
+
+/// Whether the scalar at `at` is a name character, and its byte length.
+///
+/// A name character is ASCII alphanumeric, `_`, or a Hebrew letter in
+/// U+0590..=U+05FF, which is exactly two bytes (`0xD6 0x90..=0xBF` or
+/// `0xD7 0x80..=0xBF`). Deciding that from the bytes keeps the hot loop off
+/// `char` decoding (#443).
+#[inline]
+fn name_char_at(bytes: &[u8], at: usize) -> Option<usize> {
+    let b = *bytes.get(at)?;
+    if b < 0x80 {
+        return (b.is_ascii_alphanumeric() || b == b'_').then_some(1);
+    }
+    let next = *bytes.get(at + 1)?;
+    let hebrew = (b == 0xd6 && (0x90..=0xbf).contains(&next))
+        || (b == 0xd7 && (0x80..=0xbf).contains(&next));
+    hebrew.then_some(2)
+}
+
+/// Whether the scalar at `at` may start a name, and its byte length.
+#[inline]
+fn name_start_at(bytes: &[u8], at: usize) -> Option<usize> {
+    let b = *bytes.get(at)?;
+    if b < 0x80 {
+        return (b.is_ascii_alphabetic() || b == b'_').then_some(1);
+    }
+    let next = *bytes.get(at + 1)?;
+    let hebrew = (b == 0xd6 && (0x90..=0xbf).contains(&next))
+        || (b == 0xd7 && (0x80..=0xbf).contains(&next));
+    hebrew.then_some(2)
+}
+
+/// Whether the scalar ending at `at` is a name character.
+#[inline]
+fn name_char_before(bytes: &[u8], at: usize) -> bool {
+    if at == 0 {
+        return false;
+    }
+    let mut previous = at - 1;
+    while previous > 0 && (bytes[previous] & 0xc0) == 0x80 {
+        previous -= 1;
+    }
+    let b = bytes[previous];
+    if b < 0x80 {
+        b.is_ascii_alphanumeric() || b == b'_'
+    } else {
+        name_char_at(bytes, previous).is_some()
+    }
+}
+
+/// Names are shared: a sefer has dozens of command names and tens of thousands
+/// of frames, so each distinct name is allocated once per pass and cloned as an
+/// `Arc` (#443). Most documents use only a handful of names, so a small linear
+/// list serves them without a hash table allocation; past that it switches to
+/// a map so a document with hundreds of distinct names stays linear overall.
+struct NamePool<'a> {
+    small: Vec<(&'a str, Arc<str>)>,
+    large: Option<HashMap<&'a str, Arc<str>>>,
+}
+
+impl<'a> NamePool<'a> {
+    fn new() -> Self {
+        NamePool {
+            small: Vec::new(),
+            large: None,
+        }
+    }
+
+    fn intern(&mut self, name: &'a str) -> Arc<str> {
+        if let Some(map) = &self.large {
+            if let Some(held) = map.get(name) {
+                return Arc::clone(held);
+            }
+        } else {
+            for (held, shared) in &self.small {
+                if *held == name {
+                    return Arc::clone(shared);
+                }
+            }
+        }
+        let shared: Arc<str> = Arc::from(name);
+        match &mut self.large {
+            Some(map) => {
+                map.insert(name, Arc::clone(&shared));
+            }
+            None => {
+                self.small.push((name, Arc::clone(&shared)));
+                if self.small.len() > 32 {
+                    let mut map = HashMap::with_capacity(64);
+                    for (held, at) in self.small.drain(..) {
+                        map.insert(held, at);
+                    }
+                    self.large = Some(map);
+                }
+            }
+        }
+        shared
+    }
+}
+
+/// The name/hash immediately before an opener, skipping complete groups that
+/// have already closed. This is the byte-indexed equivalent of spans.ts's
+/// `headBefore`; in particular, a numeric-start token is not a name.
+fn head_before<'a>(text: &'a str, at: usize, open_of: &[u32]) -> (&'a str, bool) {
+    let bytes = text.as_bytes();
+    let mut j = at;
+    loop {
+        if j == 0 {
+            return ("", false);
+        }
+        let mut prev = j - 1;
+        while prev > 0 && (bytes[prev] & 0xc0) == 0x80 {
+            prev -= 1;
+        }
+        let head = bytes[prev];
+        if head == b')' || head == b']' {
+            // Stored plus one, so the table's zero fill is "nothing opens here".
+            let open = open_of[prev];
+            if open != 0 {
+                j = (open - 1) as usize;
+                continue;
+            }
+        }
+        let is_name = if head < 0x80 {
+            head.is_ascii_alphanumeric() || head == b'_'
+        } else {
+            name_char_at(bytes, prev).is_some()
+        };
+        if !is_name {
+            return if head == b'#' {
+                ("", true)
+            } else {
+                ("", false)
+            };
+        }
+        let end = j;
+        let mut start = prev;
+        while start > 0 {
+            let mut before = start - 1;
+            while before > 0 && (bytes[before] & 0xc0) == 0x80 {
+                before -= 1;
+            }
+            let ok = if bytes[before] < 0x80 {
+                let b = bytes[before];
+                b.is_ascii_alphanumeric() || b == b'_'
+            } else {
+                name_char_at(bytes, before).is_some()
+            };
+            if !ok {
+                break;
+            }
+            start = before;
+        }
+        if name_start_at(bytes, start).is_none() {
+            return ("", false);
+        }
+        let hash = start > 0 && bytes[start - 1] == b'#';
+        return (&text[start..end], hash);
+    }
+}
+
+fn opener_for(c: u8) -> u8 {
+    match c {
+        b']' => b'[',
+        b')' => b'(',
+        b'}' => b'{',
+        _ => 0,
+    }
+}
+
+fn closer(c: u8) -> bool {
+    matches!(c, b']' | b')' | b'}')
+}
+
+fn opener(c: u8) -> bool {
+    matches!(c, b'[' | b'(' | b'{')
+}
+
+pub fn delimiter_char(c: u8) -> &'static str {
+    match c {
+        b'[' => "[",
+        b'(' => "(",
+        b'{' => "{",
+        b']' => "]",
+        b')' => ")",
+        b'}' => "}",
+        _ => unreachable!("not a delimiter"),
+    }
+}
+
+/// A frame's `close` until it closes or the scan ends; replaced by the text's
+/// UTF-16 length at the end of `scan_pass`.
+const OPEN_CLOSE: usize = usize::MAX;
+
+/// The shared empty name: closers and keyword frames have no command name.
+fn empty_name() -> Arc<str> {
+    static EMPTY: OnceLock<Arc<str>> = OnceLock::new();
+    Arc::clone(EMPTY.get_or_init(|| Arc::from("")))
+}
+
+fn raw_end(text: &str, start: usize, run: usize) -> Option<usize> {
+    let bytes = text.as_bytes();
+    let mut at = start + run;
+    while at + run <= bytes.len() {
+        if bytes[at..at + run] == bytes[start..start + run]
+            && (at + run == bytes.len() || bytes[at + run] != b'`')
+        {
+            return Some(at + run);
+        }
+        at += 1;
+    }
+    None
+}
+
+fn push_range(out: &mut Vec<Range>, from: usize, to: usize, unterminated: bool) {
+    out.push(Range {
+        from,
+        to,
+        unterminated,
+    });
+}
+
+/// Convert a [`Facts`] from UTF-16 offsets back to UTF-8 byte offsets.
+///
+/// `scan_pass` records UTF-16 positions (the service wire's and the editor's
+/// coordinate); the engine's `words` service slices the text by byte, and used
+/// to read byte offsets straight from the scan. This restores that reading
+/// without slowing the scan itself (#443).
+pub fn to_byte_offsets(text: &str, facts: &mut Facts) {
+    if text.is_ascii() {
+        return;
+    }
+    let units = text.encode_utf16().count();
+    let mut map = vec![0u32; units + 1];
+    let mut byte = 0usize;
+    let mut utf16 = 0usize;
+    for c in text.chars() {
+        let width = c.len_utf16();
+        for slot in &mut map[utf16..utf16 + width] {
+            *slot = byte as u32;
+        }
+        byte += c.len_utf8();
+        utf16 += width;
+    }
+    map[units] = byte as u32;
+    let convert = |value: &mut usize| *value = map[*value] as usize;
+    for range in facts
+        .comments
+        .iter_mut()
+        .chain(&mut facts.raws)
+        .chain(&mut facts.strings)
+        .chain(&mut facts.content_groups)
+    {
+        convert(&mut range.from);
+        convert(&mut range.to);
+    }
+    for (open, close) in &mut facts.closes {
+        convert(open);
+        convert(close);
+    }
+    for head in &mut facts.heads {
+        convert(&mut head.from);
+        convert(&mut head.name_from);
+        convert(&mut head.name_to);
+    }
+    for frame in &mut facts.frames {
+        convert(&mut frame.open);
+        convert(&mut frame.close);
+    }
+    for delimiter in &mut facts.delims {
+        convert(&mut delimiter.pos);
+    }
+}
+
+/// One lexical pass. `recover` is the only difference between strict assembly
+/// facts and the delimiter-lint pass: a mismatched closer pops one frame only
+/// in recovery mode.
+///
+/// Every recorded position is already a UTF-16 code unit: the scan carries
+/// both the byte position (`i`) and the UTF-16 position (`at`) as it goes, so
+/// there is no conversion pass afterwards (#443).
+pub fn scan_pass(text: &str, recover: bool) -> Facts {
+    let bytes = text.as_bytes();
+    let n = bytes.len();
+    // Facts are proportional to the markup, not the prose; reserving a modest
+    // share of the text up front keeps the vectors from re-copying megabytes of
+    // records as they grow (#443).
+    let mut facts = Facts {
+        text_length: 0,
+        comments: Vec::new(),
+        raws: Vec::new(),
+        strings: Vec::new(),
+        content_groups: Vec::with_capacity(n / 48 + 8),
+        closes: Vec::with_capacity(n / 48 + 8),
+        heads: Vec::with_capacity(n / 64 + 8),
+        frames: Vec::with_capacity(n / 48 + 8),
+        delims: Vec::with_capacity(n / 24 + 8),
+        needs_recovery: false,
+    };
+    let mut pool = NamePool::new();
+    let mut stack: Vec<Open> = Vec::new();
+    // `closer position → opener position + 1`, zero meaning none: a dense table
+    // indexed by byte position. This was a `HashMap`, hashed on every opener's
+    // backwards hop and on every matched closer; positions are a range known up
+    // front, so a vector is both cheaper and smaller (#443).
+    let mut open_of: Vec<u32> = vec![0; n + 1];
+    let mut context = Context::Content;
+    // depth, context to restore, frame index
+    let mut code_line: Option<(usize, Context, usize)> = None;
+    let mut i = 0usize;
+    let mut at = 0usize;
+
+    while i < n {
+        let c = bytes[i];
+
+        if c == b'\n' {
+            if let Some((depth, restore, frame)) = code_line {
+                if stack.len() == depth {
+                    context = restore;
+                    facts.frames[frame].close = at;
+                    code_line = None;
+                }
+            }
+            i += 1;
+            at += 1;
+            continue;
+        }
+
+        // Comments are recognized in both contexts and before strings/raws.
+        if c == b'/' && i + 1 < n {
+            if bytes[i + 1] == b'/' && (i == 0 || bytes[i - 1] != b':') {
+                let to = text[i..].find('\n').map_or(n, |skip| i + skip);
+                let width = utf16_width(&bytes[i..to]);
+                push_range(&mut facts.comments, at, at + width, false);
+                at += width;
+                i = to;
+                continue;
+            }
+            if bytes[i + 1] == b'*' {
+                if let Some(end) = text[i + 2..].find("*/") {
+                    let to = i + 2 + end + 2;
+                    let width = utf16_width(&bytes[i..to]);
+                    push_range(&mut facts.comments, at, at + width, false);
+                    at += width;
+                    i = to;
+                } else {
+                    let width = utf16_width(&bytes[i..n]);
+                    push_range(&mut facts.comments, at, at + width, true);
+                    at += width;
+                    break;
+                }
+                continue;
+            }
+        }
+
+        // A raw block in either context: it is an expression too, so
+        // `#לטך(```latex …```)` holds one in code, and a `)` or `"` inside it
+        // is as inert there as a `]` is in content.
+        if c == b'`' {
+            let mut run = 1;
+            while i + run < n && bytes[i + run] == b'`' {
+                run += 1;
+            }
+            if let Some(end) = raw_end(text, i, run) {
+                let width = utf16_width(&bytes[i..end]);
+                push_range(&mut facts.raws, at, at + width, false);
+                at += width;
+                i = end;
+            } else {
+                let width = utf16_width(&bytes[i..n]);
+                push_range(&mut facts.raws, at, at + width, true);
+                at += width;
+                break;
+            }
+            continue;
+        }
+
+        if context == Context::Content {
+            if c == b'\\' {
+                i += 1;
+                at += 1;
+                if i < n {
+                    let lead = bytes[i];
+                    i += scalar_len(lead);
+                    at += scalar_utf16(lead);
+                }
+                continue;
+            }
+        } else if c == b'"' {
+            let mut j = i + 1;
+            let mut inner = 0usize;
+            while j < n {
+                match bytes[j] {
+                    b'\\' => {
+                        j += 1;
+                        inner += 1;
+                        if j < n {
+                            let lead = bytes[j];
+                            inner += scalar_utf16(lead);
+                            j += scalar_len(lead);
+                        }
+                    }
+                    b'"' => break,
+                    lead => {
+                        inner += scalar_utf16(lead);
+                        j += scalar_len(lead);
+                    }
+                }
+            }
+            push_range(&mut facts.strings, at + 1, at + 1 + inner, false);
+            if j < n {
+                at += 1 + inner + 1;
+                i = j + 1;
+            } else {
+                at += 1 + inner;
+                i = n;
+            }
+            continue;
+        }
+
+        if opener(c) {
+            let (name, hash) = head_before(text, i, &open_of);
+            let name = pool.intern(name);
+            let inner = if c == b'[' {
+                Context::Content
+            } else if context == Context::Code || hash {
+                Context::Code
+            } else {
+                context
+            };
+            let structural = c == b'[' || inner == Context::Code;
+            let frame = facts.frames.len();
+            facts.frames.push(Frame {
+                open: at,
+                close: OPEN_CLOSE,
+                ctx: inner,
+                name: Arc::clone(&name),
+            });
+            facts.delims.push(Delimiter {
+                pos: at,
+                ch: c,
+                opener: true,
+                name,
+                structural,
+            });
+            stack.push(Open {
+                pos: i,
+                at,
+                ch: c,
+                restore: context,
+                structural,
+                frame,
+            });
+            context = inner;
+            i += 1;
+            at += 1;
+            continue;
+        }
+
+        if closer(c) {
+            let want = opener_for(c);
+            // A bare `(` or `{` in prose is a character, and the matching stack
+            // has to agree: a closer skips the non-structural frames it cannot
+            // match, or a `]` met a `(` it could not match and the `[` around it
+            // never closed (#405, #436). A `)` still closes a prose `(`, so
+            // `(ג)` inside a body is unchanged.
+            while stack
+                .last()
+                .is_some_and(|open| !open.structural && open.ch != want)
+            {
+                // The frame it was ends at the closer that dropped it, and a
+                // text that had to skip is not a balanced one: both as in
+                // `spans.ts`. Without the first, an unclosed prose `(` ran to
+                // the end of the document.
+                let open = stack.pop().expect("a last frame was just seen");
+                facts.frames[open.frame].close = at;
+                facts.needs_recovery = true;
+            }
+            let top = stack.last().copied();
+            let structural = c == b']'
+                || top.is_some_and(|open| open.ch == want && open.structural)
+                || (top.is_none() && context == Context::Code)
+                || (top.is_some_and(|open| open.ch != want) && context == Context::Code);
+            facts.delims.push(Delimiter {
+                pos: at,
+                ch: c,
+                opener: false,
+                name: empty_name(),
+                structural,
+            });
+
+            if top.is_some_and(|open| open.ch == want) {
+                let open = stack.pop().expect("top exists");
+                open_of[i] = (open.pos + 1) as u32;
+                facts.closes.push((open.at, at));
+                facts.frames[open.frame].close = at;
+                if want == b'[' {
+                    facts.content_groups.push(Range {
+                        from: open.at + 1,
+                        to: at,
+                        unterminated: false,
+                    });
+                }
+                context = open.restore;
+            } else {
+                // A `)` or `}` in prose is a character, not a closer of the `[`
+                // around it: a stray one in a note's body leaves the body open
+                // (#405).
+                let stray_prose =
+                    c != b']' && context == Context::Content && top.is_some_and(|o| o.structural);
+                if !stray_prose && (top.is_some() || context != Context::Content) {
+                    facts.needs_recovery = true;
+                }
+                if recover && !stray_prose {
+                    if let Some(open) = stack.pop() {
+                        facts.frames[open.frame].close = at;
+                        context = open.restore;
+                    } else {
+                        context = Context::Content;
+                    }
+                }
+            }
+            if let Some((depth, restore, frame)) = code_line {
+                if stack.len() < depth {
+                    facts.frames[frame].close = at;
+                    // `restore` is already reflected by the closer's branch;
+                    // keep it named here to document the tuple's role.
+                    let _ = restore;
+                    code_line = None;
+                }
+            }
+            i += 1;
+            at += 1;
+            continue;
+        }
+
+        if c == b'#' {
+            let start = i + 1;
+            if start < n {
+                if let Some(first) = name_start_at(bytes, start) {
+                    let mut end = start + first;
+                    while end < n {
+                        let Some(len) = name_char_at(bytes, end) else {
+                            break;
+                        };
+                        end += len;
+                    }
+                    let width = utf16_width(&bytes[start..end]);
+                    facts.heads.push(Head {
+                        from: at,
+                        name_from: at + 1,
+                        name_to: at + 1 + width,
+                        hash: true,
+                        ctx: context,
+                    });
+                    if code_line.is_none()
+                        && context == Context::Content
+                        && end - start <= 7
+                        && bytes[start..end].iter().all(|b| b.is_ascii_lowercase())
+                        && KEYWORDS.contains(&&text[start..end])
+                    {
+                        let frame = facts.frames.len();
+                        facts.frames.push(Frame {
+                            open: at,
+                            close: OPEN_CLOSE,
+                            ctx: Context::Code,
+                            name: empty_name(),
+                        });
+                        code_line = Some((stack.len(), context, frame));
+                        context = Context::Code;
+                    }
+                    at += 1 + width;
+                    i = end;
+                    continue;
+                }
+            }
+        }
+
+        if context == Context::Code {
+            if let Some(first) = name_start_at(bytes, i) {
+                if !name_char_before(bytes, i) {
+                    let mut end = i + first;
+                    while end < n {
+                        let Some(len) = name_char_at(bytes, end) else {
+                            break;
+                        };
+                        end += len;
+                    }
+                    let mut next = end;
+                    while next < n && matches!(bytes[next], b' ' | b'\t') {
+                        next += 1;
+                    }
+                    let width = utf16_width(&bytes[i..end]);
+                    if matches!(bytes.get(next), Some(b'(' | b'[')) {
+                        facts.heads.push(Head {
+                            from: at,
+                            name_from: at,
+                            name_to: at + width,
+                            hash: false,
+                            ctx: context,
+                        });
+                    }
+                    at += width;
+                    i = end;
+                    continue;
+                }
+            }
+        }
+
+        let lead = c;
+        i += scalar_len(lead);
+        at += scalar_utf16(lead);
+    }
+
+    let text_length = at;
+    for frame in &mut facts.frames {
+        if frame.close == OPEN_CLOSE {
+            frame.close = text_length;
+        }
+    }
+    facts.text_length = text_length;
+    facts.content_groups.sort_by_key(|group| group.from);
+    facts
+}
+
+pub fn context_name(ctx: Context) -> &'static str {
+    match ctx {
+        Context::Content => "content",
+        Context::Code => "code",
+    }
+}
+
+/// Both lexical passes and the UTF-16 conversion, with the recovery pass run
+/// only when the strict one says the text needs it.
+///
+/// The one place the passes are chosen: the JSON answer (`scan_text`) and the
+/// wasm module's binary answer both start here, and both read the delimiter
+/// list through [`ScanParts::merged_delims`].
+pub struct ScanParts {
+    pub strict: Facts,
+    pub recovery: Option<Facts>,
+    pub text_length: usize,
+}
+
+pub fn scan_parts(text: &str) -> ScanParts {
+    let strict = scan_pass(text, false);
+    // Balanced input uses the strict pass for the recovery-facing fields too.
+    // Only a mismatched closer asks for the exceptional second pass.
+    let recovery = strict.needs_recovery.then(|| scan_pass(text, true));
+    let text_length = strict.text_length;
+    ScanParts {
+        strict,
+        recovery,
+        text_length,
+    }
+}
+
+impl ScanParts {
+    /// The pass whose comments and closers the answer carries.
+    pub fn recovery(&self) -> &Facts {
+        self.recovery.as_ref().unwrap_or(&self.strict)
+    }
+
+    /// #384: openers from the strict pass, closers from the recovery one.
+    ///
+    /// `spans.ts` reports exactly that split, and the reason is that the lint
+    /// reads `frames` — which are strict — together with this list. Taking both
+    /// halves from the recovery pass made the two fields contradict each other:
+    /// on biurim-tos the recovery pass, mis-tracked into code, called a run of
+    /// prose quotes a string and swallowed 1,254 characters, so this list lost
+    /// 49 brackets that the `frames` next to it still had. The user-visible
+    /// shape of that is a writer's parenthesis the editor never pairs.
+    ///
+    /// `frames` are strict because they describe the document as written; the
+    /// closers are recovery because they are what the bracket lint matches
+    /// against. A position is an opener or a closer according to its character
+    /// alone, so the two halves cannot collide and a merge by position is exact.
+    pub fn merged_delims(&self) -> Vec<&Delimiter> {
+        let recovery = self.recovery();
+        let mut merged: Vec<&Delimiter> = Vec::with_capacity(self.strict.delims.len());
+        let mut openers = self.strict.delims.iter().filter(|d| d.opener).peekable();
+        let mut closers = recovery.delims.iter().filter(|d| !d.opener).peekable();
+        loop {
+            let next = match (openers.peek(), closers.peek()) {
+                (Some(o), Some(c)) => {
+                    if o.pos <= c.pos {
+                        openers.next()
+                    } else {
+                        closers.next()
+                    }
+                }
+                (Some(_), None) => openers.next(),
+                (None, Some(_)) => closers.next(),
+                (None, None) => break,
+            };
+            if let Some(delimiter) = next {
+                merged.push(delimiter);
+            }
+        }
+        merged
+    }
+}
+
+#[cfg(feature = "json")]
+fn ranges_json(ranges: &[Range]) -> Vec<Value> {
+    ranges
+        .iter()
+        .map(|range| {
+            let mut value = json!({
+                "from": range.from,
+                "to": range.to,
+            });
+            if range.unterminated {
+                value["unterminated"] = json!(true);
+            }
+            value
+        })
+        .collect()
+}
+
+/// The version-1 JSON wire answer the engine's `scan` service returns.
+#[cfg(feature = "json")]
+pub fn scan_text(text: &str) -> Value {
+    let parts = scan_parts(text);
+    let strict = &parts.strict;
+    let recovery = parts.recovery();
+    let merged = parts.merged_delims();
+
+    let delims: Vec<Value> = merged
+        .into_iter()
+        .map(|delimiter| {
+            json!({
+                "pos": delimiter.pos,
+                "ch": delimiter_char(delimiter.ch),
+                "opener": delimiter.opener,
+                "name": &*delimiter.name,
+                "structural": delimiter.structural,
+            })
+        })
+        .collect();
+    let heads: Vec<Value> = strict
+        .heads
+        .iter()
+        .map(|head| {
+            json!({
+                "from": head.from,
+                "nameFrom": head.name_from,
+                "nameTo": head.name_to,
+                "hash": head.hash,
+                "ctx": context_name(head.ctx),
+            })
+        })
+        .collect();
+    let frames: Vec<Value> = strict
+        .frames
+        .iter()
+        .map(|frame| {
+            json!({
+                "open": frame.open,
+                "close": frame.close,
+                "ctx": context_name(frame.ctx),
+                "name": &*frame.name,
+            })
+        })
+        .collect();
+    let closes: Vec<Value> = strict
+        .closes
+        .iter()
+        .map(|&(open, close)| json!([open, close]))
+        .collect();
+
+    json!({
+        "version": 1,
+        "text_length": parts.text_length,
+        "delims": delims,
+        "comments": ranges_json(&recovery.comments),
+        "strictComments": ranges_json(&strict.comments),
+        "raws": ranges_json(&strict.raws),
+        "strings": ranges_json(&strict.strings),
+        "contentGroups": ranges_json(&strict.content_groups),
+        "closes": closes,
+        "heads": heads,
+        "frames": frames,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The shared core's own guard: repeated scans of the same text are identical.
+    #[test]
+    fn scan_parts_is_deterministic() {
+        let text = "#f(g[x]) // [c]\nאב😀";
+        let a = scan_parts(text);
+        let b = scan_parts(text);
+        assert_eq!(a.text_length, b.text_length);
+        assert_eq!(a.strict.delims.len(), b.strict.delims.len());
+        assert_eq!(a.merged_delims().len(), b.merged_delims().len());
+    }
+}

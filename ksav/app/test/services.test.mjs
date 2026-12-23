@@ -23,7 +23,8 @@
 import { check, ok, notOk } from "./harness.mjs";
 import { sourcesOf } from "../.tmp-test/api.mjs";
 import { HttpBackend, TauriBackend, WasmBackend } from "../.tmp-test/transports.mjs";
-import { scanWire } from "../.tmp-test/spans.mjs";
+import { scanFromScratch } from "../.tmp-test/spans.mjs";
+import { serviceOf } from "../tools/scanwire.mjs";
 
 /**
  * Let every pending microtask run.
@@ -88,7 +89,8 @@ const CALLS = [
   ["places", (b) => b.places("שלום", {}, { line: 1 }), { places: [3, 7], first: 3 }],
   ["spell", (b) => b.spell("שלום", ""), { misspellings: [] }],
   ["suggest", (b) => b.suggest("שלום", ""), { suggestions: [] }],
-  ["scan", (b) => b.scan("abc#f[x]"), scanWire("abc#f[x]")],
+  ["scan", (b) => b.scan("abc#f[x]"), serviceOf(scanFromScratch("abc#f[x]"))],
+  ["scan", (b) => b.scanDoc({ doc: "a", text: "abc#f[x]" }), serviceOf(scanFromScratch("abc#f[x]"))],
   ["words", (b) => b.words("abc"), { words: "abc" }],
   ["direction", (b) => b.direction("abc"), { dir: "ltr" }],
   ["outline", (b) => b.outline("#כותרת1[א]"), { rows: [] }],

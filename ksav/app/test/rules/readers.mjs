@@ -116,7 +116,9 @@ const MODEL_OF_VIEW = 16; // 2026-12-15. The target is 0: lower it in the commit
 // `layout.ts`, which draws and so was never counted here, into `wordcount.ts`.
 // 42 since the format conversion moved to the engine (#442): `interchange.ts`
 // was the one reader of that group.
-const READERS = 42; // A new reader is red until it is classified; a retired one lowers this.
+// 43 since 2026-12-22: +1 for scanmirror.ts, the transport half of the engine's
+// stateful scan (#238).
+const READERS = 43; // A new reader is red until it is classified; a retired one lowers this.
 
 record(
   `at most ${MODEL_OF_VIEW} modules of the view hold part of the model`,

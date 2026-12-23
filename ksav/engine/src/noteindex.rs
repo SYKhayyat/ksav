@@ -97,6 +97,9 @@ pub struct Doc {
     cache: Option<Cache>,
     /// Edits applied to `source` since the cache was last brought up to date.
     pending: Vec<Change>,
+    /// The rows the last answer described, in the bytes of the text it
+    /// described: what an edit's answer is a delta against (#238, #443).
+    sent: Option<(usize, Vec<NoteRow>)>,
 }
 
 /// One change applied to the source, in the bytes the cache speaks.
@@ -135,6 +138,7 @@ impl Doc {
             rules,
             cache: None,
             pending: Vec::new(),
+            sent: None,
         }
     }
 
@@ -207,17 +211,112 @@ impl Doc {
         self.cache = Some(fresh_cache(&self.source, &self.rules));
     }
 
-    /// The service's answer: every note, in UTF-16. A note's prose is not sent:
-    /// it is the caller's own text between `bodyFrom` and `bodyTo` (#325).
+    /// The service's answer to an edit: **changed rows only** (#443).
+    ///
+    /// A whole answer (`{length, notes}`) is the opening answer and the
+    /// fallback. After one edit it is `{length, from, removed, inserted}`: the
+    /// client keeps its rows before `from`, replaces `removed` of them with
+    /// `inserted`, and shifts every row after that by the text's length change
+    /// — rows wholly after the edit are not resent. Rows the edit tore through
+    /// (an endpoint inside the replaced range, or a marker on one side and its
+    /// deferred body on the other) are in the replaced stretch, not in the
+    /// kept tail.
     pub fn answer(&mut self, reparsed: Option<Range<usize>>) -> Value {
+        let changes = self.pending.clone();
+        let sent = self.sent.clone();
         self.refresh();
+        let rows = self.cache.as_ref().expect("refreshed").rows.clone();
+        let new_len = self.source.text().len();
         let lines = self.source.lines();
         let utf16 = |byte: usize| lines.byte_to_utf16(byte).unwrap_or(0);
-        let rows: Vec<Value> = self
-            .cache
-            .as_ref()
-            .expect("refreshed")
-            .rows
+        let to_json = |n: &NoteRow| -> Value {
+            json!({
+                "from": utf16(n.from),
+                "to": utf16(n.to),
+                "bodyFrom": utf16(n.body_from),
+                "bodyTo": utf16(n.body_to),
+                "hasBody": n.has_body,
+                "command": n.command,
+                "depth": n.depth,
+                "series": n.series,
+                "deferred": n.deferred.as_ref().map(|d| {
+                    let (from, to) = d
+                        .def
+                        .as_ref()
+                        .map_or((-1, -1), |r| (utf16(r.start) as i64, utf16(r.end) as i64));
+                    json!({ "name": d.name, "defFrom": from, "defTo": to })
+                }),
+            })
+        };
+        let mut delta: Option<Value> = None;
+        if let (Some((old_len, old_rows)), [change]) = (&sent, changes.as_slice()) {
+            if new_len as i64
+                == *old_len as i64 - (change.to as i64 - change.from as i64)
+                    + change.inserted as i64
+                && change.to <= *old_len
+            {
+                let shift = new_len as i64 - *old_len as i64;
+                let before = |r: &NoteRow| row_ends_before(r, change.from);
+                let after = |r: &NoteRow| row_starts_after(r, change.to);
+                let mut prefix = 0;
+                while prefix < old_rows.len()
+                    && prefix < rows.len()
+                    && before(&old_rows[prefix])
+                    && old_rows[prefix] == rows[prefix]
+                {
+                    prefix += 1;
+                }
+                let mut suffix = 0;
+                while suffix < old_rows.len() - prefix
+                    && suffix < rows.len() - prefix
+                    && after(&old_rows[old_rows.len() - 1 - suffix])
+                    && shifted_row(&old_rows[old_rows.len() - 1 - suffix], shift)
+                        == rows[rows.len() - 1 - suffix]
+                {
+                    suffix += 1;
+                }
+                let removed = old_rows.len() - prefix - suffix;
+                let inserted: Vec<Value> = rows[prefix..rows.len() - suffix]
+                    .iter()
+                    .map(|n| to_json(n))
+                    .collect();
+                let mut out = json!({
+                    "length": utf16(new_len),
+                    "from": prefix,
+                    "removed": removed,
+                    "inserted": inserted,
+                });
+                if let Some(r) = &reparsed {
+                    out["reparsed"] = json!({ "from": utf16(r.start), "to": utf16(r.end) });
+                }
+                delta = Some(out);
+            }
+        }
+        if let Some(out) = delta {
+            self.sent = Some((new_len, rows));
+            return out;
+        }
+        let whole = self.whole_value(&rows, reparsed);
+        self.sent = Some((new_len, rows));
+        whole
+    }
+
+    /// Every note, in UTF-16 — the opening answer and the fallback after an
+    /// edit that cannot be answered as changed rows. A note's prose is not
+    /// sent: it is the caller's own text between `bodyFrom` and `bodyTo` (#325).
+    pub fn answer_whole(&mut self, reparsed: Option<Range<usize>>) -> Value {
+        self.refresh();
+        let rows = self.cache.as_ref().expect("refreshed").rows.clone();
+        let new_len = self.source.text().len();
+        let whole = self.whole_value(&rows, reparsed);
+        self.sent = Some((new_len, rows));
+        whole
+    }
+
+    fn whole_value(&self, rows: &[NoteRow], reparsed: Option<Range<usize>>) -> Value {
+        let lines = self.source.lines();
+        let utf16 = |byte: usize| lines.byte_to_utf16(byte).unwrap_or(0);
+        let rows: Vec<Value> = rows
             .iter()
             .map(|n| {
                 json!({
@@ -247,6 +346,48 @@ impl Doc {
             out["reparsed"] = json!({ "from": utf16(r.start), "to": utf16(r.end) });
         }
         out
+    }
+}
+
+/// Every endpoint of the row, present ones only: `(from, to, bodyFrom, bodyTo,
+/// defFrom, defTo, hasDef)`.
+fn row_endpoints(r: &NoteRow) -> Vec<usize> {
+    let mut ends = vec![r.from, r.to, r.body_from, r.body_to];
+    if let Some(d) = &r.deferred {
+        if let Some(def) = &d.def {
+            ends.push(def.start);
+            ends.push(def.end);
+        }
+    }
+    ends
+}
+
+/// No endpoint of the row is at or after `at`: the edit lies wholly after it.
+fn row_ends_before(r: &NoteRow, at: usize) -> bool {
+    row_endpoints(r).into_iter().all(|p| p < at)
+}
+
+/// No endpoint of the row is at or before `at`: the edit lies wholly before it.
+fn row_starts_after(r: &NoteRow, at: usize) -> bool {
+    row_endpoints(r).into_iter().all(|p| p > at)
+}
+
+/// The row moved by `delta` everywhere — an edit wholly before it.
+fn shifted_row(r: &NoteRow, delta: i64) -> NoteRow {
+    let shift = |p: usize| (p as i64 + delta).max(0) as usize;
+    NoteRow {
+        from: shift(r.from),
+        to: shift(r.to),
+        body_from: shift(r.body_from),
+        body_to: shift(r.body_to),
+        has_body: r.has_body,
+        command: r.command.clone(),
+        depth: r.depth,
+        series: r.series.clone(),
+        deferred: r.deferred.as_ref().map(|d| Deferred {
+            name: d.name.clone(),
+            def: d.def.as_ref().map(|def| shift(def.start)..shift(def.end)),
+        }),
     }
 }
 
@@ -1023,9 +1164,11 @@ struct Request {
 }
 
 /// `notes`: `{doc, text, rules}` opens a document, `{doc, edit: {from, to,
-/// insert}}` changes it, `{doc, close: true}` forgets it. Each answer is the
-/// whole note list and the text's `length`, which a caller compares with its
-/// own to know it is in step.
+/// insert}}` changes it, `{doc, close: true}` forgets it. Opening (and a read
+/// with no edit) answers the whole note list; an edit answers **changed rows
+/// only** — `{length, from, removed, inserted}` — against the rows the last
+/// answer described (#443). Either way `length` is the text's length, which a
+/// caller compares with its own to know it is in step.
 ///
 /// The table is one lock for every window's documents, so it is held only to
 /// look a document up or put one in, and the document itself is behind its own
@@ -1057,7 +1200,7 @@ pub fn notes_request(input_json: &str) -> Reply {
         };
         // The parse and the walk, with every lock dropped.
         let mut doc = Doc::new(&text, rules);
-        let answer = doc.answer(None);
+        let answer = doc.answer_whole(None);
         let mut docs = DOCS.lock().unwrap_or_else(|e| e.into_inner());
         docs.get_or_insert_with(Open::default)
             .insert(request.doc, doc);
@@ -1076,14 +1219,16 @@ pub fn notes_request(input_json: &str) -> Reply {
     if let Some(rules) = request.rules {
         doc.set_rules(rules);
     }
-    let reparsed = match request.edit {
-        Some(e) => match doc.edit(e.from, e.to, &e.insert) {
-            Ok(r) => Some(r),
-            Err(why) => return Reply::Refused(format!("notes: {why}")),
-        },
-        None => None,
-    };
-    Reply::Answer(doc.answer(reparsed))
+    match request.edit {
+        Some(e) => {
+            let reparsed = match doc.edit(e.from, e.to, &e.insert) {
+                Ok(r) => r,
+                Err(why) => return Reply::Refused(format!("notes: {why}")),
+            };
+            Reply::Answer(doc.answer(Some(reparsed)))
+        }
+        None => Reply::Answer(doc.answer_whole(None)),
+    }
 }
 
 #[cfg(test)]
@@ -1248,8 +1393,12 @@ mod tests {
         let Reply::Answer(a) = notes_request(&edit.to_string()) else {
             panic!()
         };
-        assert_eq!(a["notes"][0]["from"], 0);
+        // Changed rows only: the edit removed the astral character, which was
+        // before the note, so the note is resent shifted rather than kept.
         assert_eq!(a["length"], 8);
+        assert_eq!(a["from"], 0);
+        assert_eq!(a["removed"], 1);
+        assert_eq!(a["inserted"][0]["from"], 0);
         notes_request(&json!({ "doc": "t", "close": true }).to_string());
     }
 
@@ -1323,14 +1472,14 @@ mod tests {
         let at = text.encode_utf16().count();
         doc.edit(at, at, "א").unwrap();
         text.push('א');
-        let answer = doc.answer(None);
+        let answer = doc.answer_whole(None);
         let after = doc.walked();
         assert!(
             after * 4 < whole,
             "one edit walked {after} syntax nodes of {whole}"
         );
         let mut fresh = Doc::new(&text, rules());
-        assert_eq!(answer["notes"], fresh.answer(None)["notes"]);
+        assert_eq!(answer["notes"], fresh.answer_whole(None)["notes"]);
     }
 
     #[test]
@@ -1339,7 +1488,7 @@ mod tests {
         // body's block must still re-pair the marker's row.
         let mut text = "א#הערה_בשם[\"x\"] ב\n\n#גוף_הערה(\"x\")[ראשון]\n".to_owned();
         let mut doc = Doc::new(&text, rules());
-        let before = doc.answer(None);
+        let before = doc.answer_whole(None);
         assert_eq!(before["notes"][0]["hasBody"], true);
         let at = before["notes"][0]["bodyTo"].as_u64().unwrap() as usize;
         doc.edit(at, at, " ועוד").unwrap();
@@ -1354,6 +1503,99 @@ mod tests {
         }
         text.insert_str(byte, " ועוד");
         let mut fresh = Doc::new(&text, rules());
-        assert_eq!(doc.answer(None)["notes"], fresh.answer(None)["notes"]);
+        assert_eq!(
+            doc.answer_whole(None)["notes"],
+            fresh.answer_whole(None)["notes"]
+        );
+    }
+
+    #[test]
+    fn edit_answers_are_changed_rows_and_rebuild_the_whole_list() {
+        let mut text =
+            "פתיחה#הערה_בשם(\"1\") סוף.\n\n#גוף_הערה(\"1\")[עיין שם]\n\nא#הערה[ב] ג\n".to_owned();
+        let mut doc = Doc::new(&text, rules());
+        let mut rows = doc.answer_whole(None)["notes"].as_array().unwrap().clone();
+        let pieces = [
+            "א",
+            " ",
+            "\n",
+            "[",
+            "]",
+            "#הערה[ב]",
+            "#הערה_בשם[\"1\"]",
+            "#גוף_הערה(\"1\")[",
+            "טקסט",
+            "#הדגשה[",
+        ];
+        let mut seed: u64 = 0x5eed_2345;
+        let mut next = || {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 33) as usize
+        };
+        for step in 0..80 {
+            let chars: Vec<char> = text.chars().collect();
+            let at_char = next() % (chars.len() + 1);
+            let cut = if next() % 3 == 0 {
+                0
+            } else {
+                let room = chars.len() - at_char;
+                (next() % 4).min(room)
+            };
+            let piece = if next() % 3 == 0 {
+                ""
+            } else {
+                pieces[next() % pieces.len()]
+            };
+            // Every character in this document is one UTF-16 unit, so a char
+            // index is its UTF-16 offset.
+            let from = at_char;
+            let to = at_char + cut;
+            let old_len = chars.len();
+            doc.edit(from, to, piece).unwrap();
+            let answer = doc.answer(None);
+            if answer["notes"].is_array() {
+                rows = answer["notes"].as_array().unwrap().clone();
+            } else {
+                let from_row = answer["from"].as_u64().unwrap() as usize;
+                let removed = answer["removed"].as_u64().unwrap() as usize;
+                let inserted = answer["inserted"].as_array().unwrap().clone();
+                let shift = answer["length"].as_u64().unwrap() as i64 - old_len as i64;
+                let mut kept_tail = rows.split_off(from_row + removed);
+                rows.truncate(from_row);
+                rows.extend(inserted);
+                for row in &mut kept_tail {
+                    if let Some(o) = row.as_object_mut() {
+                        for key in ["from", "to", "bodyFrom", "bodyTo"] {
+                            let x = o[key].as_i64().unwrap();
+                            o.insert(key.to_owned(), json!(x + shift));
+                        }
+                        if let Some(Value::Object(d)) = o.get_mut("deferred") {
+                            for key in ["defFrom", "defTo"] {
+                                let x = d[key].as_i64().unwrap();
+                                if x >= 0 {
+                                    d.insert(key.to_owned(), json!(x + shift));
+                                }
+                            }
+                        }
+                    }
+                }
+                rows.extend(kept_tail);
+            }
+            let mut next_chars: Vec<char> = chars[..at_char].to_vec();
+            next_chars.extend(piece.chars());
+            next_chars.extend_from_slice(&chars[at_char + cut..]);
+            text = next_chars.into_iter().collect();
+            let mut fresh = Doc::new(&text, rules());
+            assert_eq!(
+                rows,
+                fresh.answer_whole(None)["notes"]
+                    .as_array()
+                    .unwrap()
+                    .clone(),
+                "step {step}"
+            );
+        }
     }
 }

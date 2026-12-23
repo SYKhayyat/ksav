@@ -359,4 +359,73 @@ export async function run() {
     m.close();
   }
 
+
+  {
+    // Changed rows only (#443): the answer names the stretch of rows it
+    // replaced, and the mirror shifts the kept tail by the text's length change.
+    const docs = new Map();
+    const calls = [];
+    const row = (from, to, command = "הערה") => ({
+      from,
+      to,
+      bodyFrom: from + 1,
+      bodyTo: to,
+      hasBody: true,
+      command,
+      depth: 0,
+      series: "",
+      deferred: null,
+    });
+    const deltaEngine = {
+      async notes(req) {
+        calls.push(req);
+        if (req.close) {
+          docs.delete(req.doc);
+          return {};
+        }
+        if (req.text) {
+          docs.set(req.doc, req.text);
+          return { length: req.text.length, notes: [row(0, 2), row(6, 8)] };
+        }
+        const { from, to, insert } = req.edit;
+        const text = docs.get(req.doc);
+        const next = text.slice(0, from) + insert + text.slice(to);
+        docs.set(req.doc, next);
+        if (calls.filter((c) => c.edit).length === 1)
+          return { length: next.length, from: 1, removed: 0, inserted: [row(from, from + insert.length, "הדגשה")] };
+        return { length: next.length, from: 1, removed: 1, inserted: [row(from, from + 1)] };
+      },
+    };
+    let state = EditorState.create({ doc: "אבגדהוזחטי" });
+    const m = mirrorNotes(deltaEngine, state.doc, "delta");
+    await m.settled();
+    check("the whole opening answer is installed", notesIn("אבגדהוזחטי").map((n) => [n.from, n.to]), [[0, 2], [6, 8]]);
+
+    ({ state } = (() => {
+      const r = step(state, { changes: { from: 2, insert: "XY" } });
+      m.update(r.update);
+      return r;
+    })());
+    await m.settled();
+    check(
+      "a delta answer inserts its rows and the kept tail moves by the length change",
+      notesIn(state.doc.toString()).map((n) => [n.from, n.to, n.text]),
+      [[0, 2, "ב"], [2, 4, "Y"], [8, 10, "ח"]],
+    );
+
+    ({ state } = (() => {
+      const r = step(state, { changes: { from: 4, to: 5 } });
+      m.update(r.update);
+      return r;
+    })());
+    await m.settled();
+    check(
+      "and a second delta removes a row and shifts the tail back",
+      notesIn(state.doc.toString()).map((n) => [n.from, n.to, n.text]),
+      [[0, 2, "ב"], [4, 5, ""], [7, 9, "ח"]],
+    );
+    m.close();
+    await m.settled();
+  }
+
 }

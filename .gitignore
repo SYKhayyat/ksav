@@ -24,6 +24,10 @@ coverage/
 
 # WASM build artifacts
 /ksav/wasm/pkg/
+# The in-editor lexer build output (built by tools/lexwasmbuild.mjs).
+/ksav/lexwasm/pkg/
+/ksav/lexwasm/target/
+/ksav/app/src/lexpkg/
 
 # Env / secrets
 .env*

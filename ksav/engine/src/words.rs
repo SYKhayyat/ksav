@@ -13,7 +13,7 @@ use std::collections::HashMap;
 
 use serde_json::{json, Value};
 
-use crate::scan::{scan_pass, Facts};
+use crate::scan::{scan_pass, to_byte_offsets, Facts};
 
 /// `words`: `{text, from?, to?}` → `{words}`.
 ///
@@ -55,10 +55,14 @@ pub fn words(text: &str, from: usize, to: usize) -> Result<String, String> {
     let mut strict = scan_pass(text, false);
     // As `spans.ts::scanUncached`: the comments a scan carries are the recovery
     // pass's when the strict pass says the document is unbalanced.
-    let comments = if strict.needs_recovery {
-        scan_pass(text, true).comments
-    } else {
-        std::mem::take(&mut strict.comments)
+    let mut recovery = strict.needs_recovery.then(|| scan_pass(text, true));
+    to_byte_offsets(text, &mut strict);
+    if let Some(rec) = recovery.as_mut() {
+        to_byte_offsets(text, rec);
+    }
+    let comments = match recovery {
+        Some(rec) => rec.comments,
+        None => std::mem::take(&mut strict.comments),
     };
     let markup = markup_of(text, &strict, &comments);
 
@@ -312,10 +316,14 @@ mod tests {
         let from_b = utf16_to_byte(text, from).unwrap();
         let to_b = utf16_to_byte(text, to).unwrap();
         let mut strict = scan_pass(text, false);
-        let comments = if strict.needs_recovery {
-            scan_pass(text, true).comments
-        } else {
-            std::mem::take(&mut strict.comments)
+        let mut recovery = strict.needs_recovery.then(|| scan_pass(text, true));
+        to_byte_offsets(text, &mut strict);
+        if let Some(rec) = recovery.as_mut() {
+            to_byte_offsets(text, rec);
+        }
+        let comments = match recovery {
+            Some(rec) => rec.comments,
+            None => std::mem::take(&mut strict.comments),
         };
         let groups = &strict.content_groups;
         let mut out: Vec<(usize, usize)> = Vec::new();

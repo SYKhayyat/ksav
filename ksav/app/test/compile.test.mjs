@@ -24,7 +24,8 @@
 import { check, ok, notOk, fakeView, installChrome } from "./harness.mjs";
 import { bodyOnScreen, compileForExport, reflowableHtml, runCompile } from "../.tmp-test/compile.mjs";
 import { analyze } from "../.tmp-test/brackets.mjs";
-import { scanWire, hydrateScan, clearScanCache, lexPassCount } from "../.tmp-test/spans.mjs";
+import { scanFromScratch, hydrateScan, clearScanCache, lexPassCount } from "../.tmp-test/spans.mjs";
+import { serviceOf } from "../tools/scanwire.mjs";
 import { scanForBackend } from "../.tmp-test/scanmemo.mjs";
 import * as docs from "../.tmp-test/docs.mjs";
 import * as runtime from "../.tmp-test/runtime.mjs";
@@ -44,7 +45,7 @@ function backendThat(answer) {
   runtime.setBackend({
     async scan(text) {
       seen.scanCalls.push(text);
-      const wire = scanWire(text);
+      const wire = serviceOf(scanFromScratch(text));
       return { ...wire, scan: hydrateScan(text, wire) };
     },
     async compile(body, config, opts) {
@@ -125,7 +126,7 @@ export async function run() {
 
     {
       const doc = '#table(columns: (1fr, 2fr), cell[😀], cell[ב],)';
-      const wire = scanWire(doc);
+      const wire = serviceOf(scanFromScratch(doc));
       clearScanCache();
       let finish;
       let scanCalls = 0;
@@ -144,13 +145,13 @@ export async function run() {
       await Promise.all([lint, rendering]);
       check("a stale scan cannot start an old document compile", compileCalls, 0);
       check("compile and lint share the in-flight service scan", scanCalls, 1);
-      check("successful scan does not run the TS lexer", lexPassCount(), 0);
+      check("successful service scan is hydrated without running the lexer", lexPassCount(), 0);
     }
 
     {
       // Superseding the first preview cancels its wait, not the shared facts.
       const doc = '#f[shared]';
-      const wire = scanWire(doc);
+      const wire = serviceOf(scanFromScratch(doc));
       let finish;
       let calls = 0;
       const compiled = [];

@@ -109,6 +109,15 @@ jobs:
       - name: Install
         working-directory: ./ksav/app
         run: npm ci
+      # The editor's own build compiles `ksav/lexwasm` (the in-editor lexer) for
+      # wasm32 and embeds its bytes (`npm run build:lex`); the typechecker reads
+      # the generated module and `npm run build` fails without the target.
+      - uses: dtolnay/rust-toolchain@da2b554c362a8fbda0a607a8a294b84449b1f5a4 # 1.97.1
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: "./ksav/lexwasm -> target"
       # **Before** the gate, not after it. #91.
       #
       # `dist/` is git-ignored, so a checkout has none, and the browser-language
@@ -121,7 +130,7 @@ jobs:
       # its browser coverage on a directory that did not exist yet.
       - name: Build
         working-directory: ./ksav/app
-        run: npx vite build
+        run: npm run build
       # editor-wordimport makes its .docx files with pandoc and reads them with
       # unzip. The release is pinned: apt's 2.9 writes Word XML of its own, and
       # the rule's facts are read off that XML.
@@ -550,6 +559,8 @@ jobs:
           cache: npm
           cache-dependency-path: ksav/app/package-lock.json
       - uses: dtolnay/rust-toolchain@da2b554c362a8fbda0a607a8a294b84449b1f5a4 # 1.97.1
+        with:
+          targets: wasm32-unknown-unknown
       - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: "./ksav/engine -> target"
@@ -810,6 +821,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@da2b554c362a8fbda0a607a8a294b84449b1f5a4 # 1.97.1
         with:
           components: clippy, rustfmt
+          # `shell-render` builds the frontend, whose build compiles the editor's
+          # wasm lexer (`npm run build:lex`).
+          targets: wasm32-unknown-unknown
       - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           workspaces: "./ksav/app/src-tauri -> target"

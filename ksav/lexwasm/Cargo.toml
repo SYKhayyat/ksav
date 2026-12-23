@@ -1,0 +1,25 @@
+[package]
+name = "ksav-lex-wasm"
+version = "0.1.1"
+edition = "2021"
+description = "The Ksav lexer compiled to a small WebAssembly module for the editor's main thread"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/SYKhayyat/ksav"
+
+[lib]
+name = "ksav_lex_wasm"
+crate-type = ["cdylib"]
+path = "src/lib.rs"
+
+[dependencies]
+# The same `ksav-lex` source the engine's `scan` service uses; no typst, no
+# server, no services are in that crate, and the JSON serializer feature is
+# off: the wasm module encodes the facts without `serde_json`.
+ksav-lex = { path = "../lex", default-features = false }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

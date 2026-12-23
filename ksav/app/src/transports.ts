@@ -81,7 +81,7 @@ import type {
   WireCompileResult,
 } from "./api";
 import { NO_ASSETS, type RequestAssets } from "./api";
-import { hydrateScan, type ScanWire } from "./spans";
+import { hydrateScan, type ScanDocAnswer, type ScanDocRequest, type ScanWire } from "./spans";
 import type { NotesAnswer, NotesRequest } from "./noteindex";
 import { CompileCache } from "./compilecache";
 import { tokenFromPage, tokenHeader } from "./served";
@@ -338,6 +338,10 @@ abstract class ServiceClient {
     const result = await this.ask<ScanWire>("scan", { text }, opts);
     const scan = hydrateScan(text, result);
     return { ...result, scan };
+  }
+
+  async scanDoc(req: ScanDocRequest): Promise<ScanDocAnswer> {
+    return this.ask<ScanDocAnswer>("scan", req);
   }
 
   async words(

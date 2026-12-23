@@ -62,7 +62,7 @@
         fontspec babel babel-hebrew babel-english
         ragged2e iftex geometry enumitem hyperref xcolor graphics graphics-def
         lua-ul luacolor
-        reledmac reledpar xstring etoolbox xkeyval xargs bigfoot
+        reledmac xstring etoolbox xkeyval xargs bigfoot
         tcolorbox pgf tikzfill pdfcol
         wrapfig
         tools

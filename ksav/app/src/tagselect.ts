@@ -106,6 +106,8 @@ async function askTag(
   try {
     return asTag((await backend.tags(text, pos, op)).tag);
   } catch {
+    // silent: the tag answer only shapes what the selection keys act on; a
+    // dropped ask leaves them with no tag rather than reporting a failure.
     return null;
   }
 }

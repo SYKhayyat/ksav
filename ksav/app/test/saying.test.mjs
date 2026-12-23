@@ -19,6 +19,7 @@
 // it is the top row, and until now those were the same 38% opacity.
 
 import { check, ok, notOk } from "./harness.mjs";
+import { stubEdits, settledEdits } from "./fakeedits.mjs";
 import { STRUCTURE_ACTIONS, actionById, whyNot } from "../.tmp-test/structure.mjs";
 import { MARKS, helpSections } from "../.tmp-test/help.mjs";
 import { DEFAULT_KEYS } from "../.tmp-test/bindings.mjs";
@@ -55,56 +56,118 @@ export async function run() {
 // the first is true sends the writer looking for a top row they are nowhere
 // near — which is what one shared reason per structure would have done.
 
+// Which structure holds the caret, and whether an operation can act there, are
+// the engine's `structure`, `listedit` and `tableedit` answers now (#444). The
+// node suite has no engine, so a stub answers for these documents, and each
+// reading is repeated once its shelf answer has landed.
 {
-  const plain = "Just a paragraph, with no structure in it at all.\n";
-  const rowUp = actionById("table.rowUp");
-  check(
-    "outside a table, the reason is that you are outside a table",
-    whyNot(rowUp, plain, 5),
-    "why.notIn.table",
-  );
+  const tableDoc = (text) => text.includes("#mktable");
+  const tableFor = (text, pos) => {
+    const from = text.indexOf("#mktable");
+    const to = text.lastIndexOf(")") + 1;
+    const second = text.indexOf("cell[c]");
+    const row = pos < second ? 1 : 2;
+    return {
+      table: {
+        from, to, argsFrom: from, argsTo: to, cols: 2, rows: 2,
+        widths: null, options: [],
+        names: { table: "mktable", cell: "cell", header: "headcell", merge: "merge", cols: "columns" },
+        cells: [],
+      },
+      cellIndex: 0,
+      row,
+      col: 1,
+    };
+  };
+  const stub = stubEdits({
+    structure: (text, op, args) => {
+      const pos = args.pos;
+      if (tableDoc(text) && pos >= text.indexOf("#mktable") && pos <= text.lastIndexOf(")")) {
+        const row = pos < text.indexOf("cell[c]") ? 1 : 2;
+        return { structure: "table", where: { structure: "table", row, rows: 2, col: 1, cols: 2 } };
+      }
+      if (text.includes("#bullets") && pos >= text.indexOf("#bullets") && pos <= text.lastIndexOf(")")) {
+        return { structure: "list", where: { structure: "list", row: 1, rows: 2, col: 1, cols: 1 } };
+      }
+      if (/^#h[12]\[/m.test(text) && pos <= text.length) {
+        return { structure: "heading", where: { structure: "heading", row: 1, rows: 1, col: 1, cols: 1 } };
+      }
+      return { structure: null, where: null };
+    },
+    tableEdit: (text, op, args) => {
+      if (!tableDoc(text)) return { table: null };
+      if (op === "at") return tableFor(text, args.pos);
+      if (op === "can") return { enabled: args.action === "moveRow" && args.row === 2 };
+      return { edit: null };
+    },
+  });
+  const settledWhy = async (action, doc, pos) => {
+    for (let i = 0; i < 3; i++) {
+      whyNot(action, doc, pos);
+      await settledEdits();
+    }
+    return whyNot(action, doc, pos);
+  };
+  try {
+    const plain = "Just a paragraph, with no structure in it at all.\n";
+    const rowUp = actionById("table.rowUp");
+    check(
+      "outside a table, the reason is that you are outside a table",
+      await settledWhy(rowUp, plain, 5),
+      "why.notIn.table",
+    );
 
-  const table = "#mktable(columns: (1fr, 1fr),\n  cell[a], cell[b],\n  cell[c], cell[d],\n)\n";
-  const inFirstRow = table.indexOf("cell[a]") + 5;
-  check(
-    "in the top row, the reason is that it is the top row",
-    whyNot(rowUp, table, inFirstRow),
-    "why.topRow",
-  );
+    const table = "#mktable(columns: (1fr, 1fr),\n  cell[a], cell[b],\n  cell[c], cell[d],\n)\n";
+    const inFirstRow = table.indexOf("cell[a]") + 5;
+    check(
+      "in the top row, the reason is that it is the top row",
+      await settledWhy(rowUp, table, inFirstRow),
+      "why.topRow",
+    );
 
-  const inSecondRow = table.indexOf("cell[c]") + 5;
-  check(
-    "and a row that can move up says nothing at all",
-    whyNot(rowUp, table, inSecondRow),
-    null,
-  );
-}
+    const inSecondRow = table.indexOf("cell[c]") + 5;
+    check(
+      "and a row that can move up says nothing at all",
+      await settledWhy(rowUp, table, inSecondRow),
+      null,
+    );
 
-// The two answers agree with `isEnabled`, everywhere. A reason that appears
-// while the control is live, or a greyed control with no reason, is the same
-// defect from either side.
-{
-  const docs = [
-    "",
-    "Plain prose.\n",
-    "#bullets(\n  item[one],\n  item[two],\n)\n",
-    "#mktable(columns: (1fr, 1fr),\n  cell[a], cell[b],\n  cell[c], cell[d],\n)\n",
-    "#h1[Chapter]\n\nBody text.\n\n#h2[Part]\n\nMore.\n",
-  ];
-  let disagreements = 0;
-  let reasonsSeen = new Set();
-  for (const doc of docs) {
-    for (let pos = 0; pos <= doc.length; pos++) {
-      for (const a of STRUCTURE_ACTIONS) {
-        const why = whyNot(a, doc, pos);
-        if (why === null) continue;
-        reasonsSeen.add(why);
-        if (!DICTS.en[why]) disagreements++;
+    // The two answers agree with `isEnabled`, everywhere. A reason that appears
+    // while the control is live, or a greyed control with no reason, is the same
+    // defect from either side.
+    {
+    const docs = [
+      "",
+      "Plain prose.\n",
+      "#bullets(\n  item[one],\n  item[two],\n)\n",
+      "#mktable(columns: (1fr, 1fr),\n  cell[a], cell[b],\n  cell[c], cell[d],\n)\n",
+      "#h1[Chapter]\n\nBody text.\n\n#h2[Part]\n\nMore.\n",
+    ];
+    let disagreements = 0;
+    let reasonsSeen = new Set();
+    for (const doc of docs) {
+      // The shelf keeps a bounded number of answers and one text per key, so
+      // each caret is warmed and read on its own. The first pass asks the
+      // structure and the grid, the next asks what each operation can do there.
+      for (let pos = 0; pos <= doc.length; pos++) {
+        for (let pass = 0; pass < 3; pass++) {
+          for (const a of STRUCTURE_ACTIONS) whyNot(a, doc, pos);
+          await settledEdits();
+        }
+        for (const a of STRUCTURE_ACTIONS) {
+          const why = whyNot(a, doc, pos);
+          if (why === null) continue;
+          reasonsSeen.add(why);
+          if (!DICTS.en[why]) disagreements++;
+        }
       }
     }
+    check("no reason is ever an unwritten key", disagreements, 0);
+    ok("the sweep exercised a good spread of them", reasonsSeen.size >= 8);
+    }
+  } finally {
+    stub.restore();
   }
-  check("no reason is ever an unwritten key", disagreements, 0);
-  ok("the sweep exercised a good spread of them", reasonsSeen.size >= 8);
 }
 
 // ------------------------------------------- 3. the legend

@@ -92,8 +92,8 @@ export async function run() {
   {
     const doc = "#הערה[שלום עולם]";
     const tag = tagOf(doc, 5);
-    check("body mode selects the words", rangeFor(tag, "body"), { from: 6, to: 16 });
-    check("whole mode selects the call", rangeFor(tag, "whole"), { from: 0, to: 17 });
+    check("body mode selects the words", rangeFor(tag, "body"), { from: 6, to: 15 });
+    check("whole mode selects the call", rangeFor(tag, "whole"), { from: 0, to: 16 });
   }
 
   {

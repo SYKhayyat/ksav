@@ -1516,3 +1516,40 @@ fn a_note_two_deep_keeps_its_order_in_latex() {
         "{tex}"
     );
 }
+
+/// A knee whose neighbour is a central block (#65) is refused in LaTeX: the
+/// table says why and the writer says so in the document's place, rather than
+/// setting the edge knee under a name that asked for the middle. The edge knee
+/// in the same document still prints.
+#[test]
+fn a_central_knee_is_refused_in_latex() {
+    let doc = Document::read(
+        "#ברך(\"מילים\", [שכן], מיקום: \"מרכז\")\n\n#ברך(\"מילים\", [שכן])\n",
+        &DocConfig::default(),
+        &Assets::default(),
+    );
+    let tex = latex::emit(&doc);
+    assert_eq!(tex.matches("\\ksavrefused{").count(), 1, "{tex}");
+    assert!(
+        tex.contains("ברך with a central block") && tex.contains("wrapfig"),
+        "{tex}"
+    );
+    assert!(body_of(&tex).contains("\\ksavcall{ברך}[]{"), "{tex}");
+}
+
+/// The package itself refuses a hand-written central knee (`\ksavcall` in an
+/// escape block), and takes `מיקום` as a key so that the edge one is not an
+/// unknown key.
+#[test]
+fn ksav_sty_takes_the_knee_placement_and_refuses_the_centre() {
+    let sty = latex::KSAV_STY;
+    assert!(
+        sty.contains("מיקום .tl_set:N = \\l__ksav_knee_place_tl"),
+        "{sty}"
+    );
+    assert!(
+        sty.contains("\\str_if_eq:VnT \\l__ksav_knee_place_tl {מרכז}")
+            && sty.contains("a central block is not set in LaTeX"),
+        "ksav.sty does not refuse a hand-written central knee:\n{sty}"
+    );
+}

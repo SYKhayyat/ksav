@@ -203,8 +203,25 @@ of their own, even though Typst will approximate or refuse them:
   **Done for one knee (step 6d):** `ברך` has a LaTeX body in `ksav.sty` that
   sets the text beside its neighbour with wrapfig, line by line, and clears a
   neighbour taller than the text. That is the page Typst's grid makes. The
-  neighbour sits on the reading side's far edge, as in Typst. A central block
-  with text on both sides (Vilna) is still `\parshape` work for later.
+  neighbour sits on the reading side's far edge, as in Typst.
+  **Where the neighbour sits, per engine (step 6e):** `ברך`'s `מיקום` names it —
+  `"צד"` (the default) at the reading side's far edge, `"מרכז"` in the middle
+  of the measure with the text down **both** sides of it, and on at full width
+  under both — the Vilna daf.
+  - **Typst sets both.** `"מרכז"` is `_ct_fit` twice: the reading side's near
+    column, the far one, then the rest at full width. `רוחב` is the side column
+    in either placement and the neighbour takes the measure left over.
+  - **LaTeX sets the edge knee only.** wrapfig places the neighbour at one edge
+    and nothing beside it; the route to the middle is cutwin's `\opencutcenter`,
+    verified for Hebrew in the spike (§3) and not loaded by `ksav.sty`. A
+    central knee is **refused**: the emitter writes `\ksavrefused`, the report
+    names it, and a hand-written `\ksavcall` is refused by the package rather
+    than printing the edge knee under the wrong name.
+  - **ConTeXt sets the edge knee only.** `\starthanging` is one-sided. Its
+    verified route to a middle span (a three-column column set with
+    `direction=reverse` and the neighbour in the middle column, §3) is a page of
+    columns, not a knee — no flow continues full width under the neighbour — so
+    `"מרכז"` is refused there as well.
 
 Each new word goes through the normal registry (`commands.rs`), with a
 description, an English alias, and a capability row per engine.

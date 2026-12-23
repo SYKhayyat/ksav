@@ -129,3 +129,102 @@ fn a_narrower_column_runs_out_sooner() {
          — the split is not being computed"
     );
 }
+
+/// A knee whose neighbour is a **central block** (#65): the text runs down
+/// both sides of it, and on at full width underneath.
+///
+/// The edge knee puts the neighbour at the reading side's far edge, so the only
+/// evidence it leaves is a column on one side of it. Here the measure is split
+/// three ways and the first words are on the other side of the neighbour as
+/// well, which is the shape a one-sided knee cannot make.
+#[test]
+fn a_central_block_has_the_text_down_both_sides() {
+    let words: Vec<String> = (1..=60).map(|i| format!("מילה{i:03}")).collect();
+    let gemara = "גמרא ".repeat(18);
+    let runs = laid(&format!(
+        "#ברך(\n  \"{}\",\n  [{}],\n  רוחב: 30%,\n  מיקום: \"מרכז\",\n)\n",
+        words.join(" "),
+        gemara
+    ));
+    // Every word arrives, once — the two cuts are two slices of one string,
+    // and a seam that repeated or dropped a word is silent on the page.
+    let all: String = runs.iter().map(|r| r.text.clone()).collect();
+    for i in 1..=60 {
+        let w = format!("מילה{i:03}");
+        let n = all.matches(&w).count();
+        assert_eq!(n, 1, "{w} appears {n} times, and should appear once");
+    }
+    // The neighbour's own box, from its first line.
+    let gem: Vec<&probe::TextRun> = runs.iter().filter(|r| r.text.contains("גמרא")).collect();
+    let gem_lo = gem.iter().map(|r| r.x).fold(f64::MAX, f64::min);
+    let gem_hi = gem.iter().map(|r| r.x + r.width).fold(f64::MIN, f64::max);
+    let gem_y = gem.iter().map(|r| r.y).fold(f64::MAX, f64::min);
+    // Words on the neighbour's first line, on each side of it.
+    let mut left = 0usize;
+    let mut right = 0usize;
+    for i in 1..=60 {
+        let w = format!("מילה{i:03}");
+        for r in runs.iter().filter(|r| r.text.contains(&w)) {
+            if (r.y - gem_y).abs() >= 2.0 {
+                continue;
+            }
+            if r.x + r.width <= gem_lo + 1.0 {
+                left += 1;
+            } else if r.x >= gem_hi - 1.0 {
+                right += 1;
+            }
+        }
+    }
+    assert!(
+        left > 0 && right > 0,
+        "the neighbour has {left} word(s) on its left and {right} on its right on its \
+         first line — a central block has text on both sides of it"
+    );
+    // And what did not fit beside it carries on underneath, at full width: the
+    // last word is below the neighbour and on a line that reaches past it.
+    let last = runs
+        .iter()
+        .find(|r| r.text.contains("מילה060"))
+        .expect("the last word printed nowhere");
+    assert!(
+        last.y > gem_y + 2.0,
+        "the tail printed at y={} and the neighbour starts at y={gem_y}",
+        last.y
+    );
+    let tail: Vec<&probe::TextRun> = runs
+        .iter()
+        .filter(|r| r.text.contains("מילה") && (r.y - last.y).abs() < 1.0)
+        .collect();
+    let tail_lo = tail.iter().map(|r| r.x).fold(f64::MAX, f64::min);
+    let tail_hi = tail.iter().map(|r| r.x + r.width).fold(f64::MIN, f64::max);
+    assert!(
+        tail_hi - tail_lo > gem_hi - gem_lo,
+        "the line under the neighbour spans {:.1}pt and the neighbour {:.1}pt — the \
+         tail is not at full width",
+        tail_hi - tail_lo,
+        gem_hi - gem_lo
+    );
+}
+
+/// The edge knee is still the default: `מיקום` unspoken puts the neighbour at
+/// the reading side's far edge, with the column on one side of it only.
+#[test]
+fn the_edge_knee_has_no_text_on_the_far_side_of_its_neighbour() {
+    let words: Vec<String> = (1..=60).map(|i| format!("מילה{i:03}")).collect();
+    let gemara = "גמרא ".repeat(18);
+    let runs = laid(&format!(
+        "#ברך(\n  \"{}\",\n  [{}],\n  רוחב: 30%,\n)\n",
+        words.join(" "),
+        gemara
+    ));
+    let gem: Vec<&probe::TextRun> = runs.iter().filter(|r| r.text.contains("גמרא")).collect();
+    let gem_lo = gem.iter().map(|r| r.x).fold(f64::MAX, f64::min);
+    let gem_y = gem.iter().map(|r| r.y).fold(f64::MAX, f64::min);
+    let beside_on_the_far_side = runs.iter().any(|r| {
+        r.text.contains("מילה") && (r.y - gem_y).abs() < 2.0 && r.x + r.width <= gem_lo + 1.0
+    });
+    assert!(
+        !beside_on_the_far_side,
+        "the edge knee put a word beyond its neighbour, which is the central knee"
+    );
+}

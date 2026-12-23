@@ -325,3 +325,56 @@ fn a_documents_bodies_are_read_off_its_escape_blocks() {
     let a = own.latex["א"];
     assert_eq!((a.positional, a.named), (2, true));
 }
+
+/// A knee whose neighbour is a central block (#65): Typst measures the two
+/// cuts, and the two TeX engines refuse it and say why.
+///
+/// The edge knee is the other question and stays portable: `ברך` has a body in
+/// `ksav.sty` (wrapfig) and in `ksav-env.tex` (`\starthanging`), so what makes
+/// the central one a gap is the setting and not the command.
+#[test]
+fn a_central_knee_is_typst_only() {
+    let flow = model::lower("טקסט #ברך(\"מילים\", [שכן], מיקום: \"מרכז\") עוד טקסט\n");
+    let uses = capability::uses(&flow);
+    assert!(
+        uses.iter().any(|(f, _, _)| *f == Feature::CentralKnee),
+        "{uses:?}"
+    );
+    assert!(Report::of(&flow, Engine::Typst).is_clean());
+    for engine in [Engine::Latex, Engine::Context] {
+        let report = Report::of(&flow, engine);
+        let gap = report
+            .gaps
+            .iter()
+            .find(|g| g.feature == Feature::CentralKnee)
+            .unwrap_or_else(|| {
+                panic!(
+                    "the central knee is not reported for {engine:?}: {:?}",
+                    report.gaps
+                )
+            });
+        assert!(matches!(gap.support, Support::Refused(_)), "{gap:?}");
+        assert!(!portable(&flow).contains(&engine), "{engine:?}");
+    }
+
+    // Written in English, through the alias, the value is the same request.
+    let english = model::lower("text #knee(\"words\", [neighbour], placement: \"center\") text\n");
+    assert!(capability::uses(&english)
+        .iter()
+        .any(|(f, _, _)| *f == Feature::CentralKnee));
+
+    // The edge knee asks for nothing either TeX engine refuses.
+    let edge = model::lower("טקסט #ברך(\"מילים\", [שכן]) עוד טקסט\n");
+    assert!(!capability::uses(&edge)
+        .iter()
+        .any(|(f, _, _)| *f == Feature::CentralKnee));
+    for &engine in Engine::ALL {
+        assert!(
+            !matches!(
+                support(engine, Feature::Command("ברך")),
+                Support::Refused(_)
+            ),
+            "{engine:?} refuses the edge knee"
+        );
+    }
+}

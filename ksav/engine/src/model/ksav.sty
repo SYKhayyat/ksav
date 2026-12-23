@@ -742,18 +742,28 @@
 % mirrors them, so under right-to-left {r} is the left, where Typst's grid
 % puts the neighbour. A text shorter than the neighbour still clears it:
 % the lines wrapfig has left to wrap are skipped, as Typst's grid row is.
+%
+% `מיקום` names where the neighbour sits. Only the far edge is set here: a
+% central block needs a window cut in the paragraph (cutwin's \opencutcenter,
+% verified in the backend spike), which ksav.sty does not load. The emitter
+% refuses a central knee for LaTeX, and a hand-written call refuses here rather
+% than print the edge knee under the wrong name (#65).
 \tl_new:N \l__ksav_knee_width_tl
 \tl_new:N \l__ksav_knee_gap_tl
 \tl_new:N \l__ksav_knee_height_tl
+\tl_new:N \l__ksav_knee_place_tl
 \keys_define:nn {ksav/knee}
   {
     רוחב .tl_set:N = \l__ksav_knee_width_tl,
     מרווח .tl_set:N = \l__ksav_knee_gap_tl,
     גובה .tl_set:N = \l__ksav_knee_height_tl,
+    מיקום .tl_set:N = \l__ksav_knee_place_tl,
   }
 \ksavdefine{ברך}{O{}+m+m}{
   \par \group_begin:
-    \keys_set:nn {ksav/knee} {רוחב=0.4\linewidth, מרווח=8bp, גובה=, #1}
+    \keys_set:nn {ksav/knee} {רוחב=0.4\linewidth, מרווח=8bp, גובה=, מיקום=צד, #1}
+    \str_if_eq:VnT \l__ksav_knee_place_tl {מרכז}
+      { \ksavrefused{ברך, מיקום מרכז}{a central block is not set in LaTeX (#65)} }
     \dim_set:Nn \l_tmpa_dim
       { \linewidth - (\l__ksav_knee_width_tl) - (\l__ksav_knee_gap_tl) }
     \setlength\columnsep{\l__ksav_knee_gap_tl}

@@ -485,3 +485,22 @@ fn hebrew_lost_to_the_default_face_is_a_failed_build() {
     let latin = log.lines().next().unwrap_or_default();
     assert!(ksav_engine::tex::lost_to_fallback(latin).is_empty());
 }
+
+/// A knee whose neighbour is a central block (#65) is refused in ConTeXt as it
+/// is in LaTeX: `\starthanging` is one-sided, and a middle span is a page of
+/// columns rather than a knee. The edge knee still prints.
+#[test]
+fn a_central_knee_is_refused_in_context() {
+    let doc = Document::read(
+        "#ברך(\"מילים\", [שכן], מיקום: \"מרכז\")\n\n#ברך(\"מילים\", [שכן])\n",
+        &DocConfig::default(),
+        &Assets::default(),
+    );
+    let tex = context::emit(&doc);
+    assert_eq!(tex.matches("\\ksavrefused{").count(), 1, "{tex}");
+    assert!(
+        tex.contains("ברך with a central block") && tex.contains("hanging indent"),
+        "{tex}"
+    );
+    assert!(tex.contains("\\ksavcall{ברך}[]{"), "{tex}");
+}

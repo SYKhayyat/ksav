@@ -60,16 +60,21 @@ const FILTER = process.argv[2] ?? "";
 const HEADER = 1024;
 
 /**
- * The prelude's size in bytes, as measured on 21 December 2026 (532,421).
+ * The prelude's size in characters, as measured on 22 December 2026 (539,602).
  *
- * Raised once, from 530,000: every attribute of a heading can now be set for
- * each level (#468), and those settings are part of what a sefer prints.
+ * Raised, from 534,000: #69 gave headings and lists a per-level template and
+ * its own counter (`קידומת`, `סיומת`, `התחלה`, `כיוון`, `צעדים`,
+ * `בתוכן_תבנית`), #277 added the parallel-text anchors (`עוגן`, `מקביל`), and
+ * #66's address schemes added spellings to the sefer index the prelude carries
+ * — features a writer sets or types, not prose. What was wasteful in what
+ * #69/#277 added (a dead binding in `מקביל`, comments saying again what the
+ * code says) is cut; the rest is code, so the guard moves by what it weighs.
  *
  * It may fall and it may not grow: this number is the weight a writer's exported
  * file carries for every sefer they send somewhere. A prelude that grows is a
  * decision about every export — taken deliberately, with this line in the diff.
  */
-const PRELUDE = 534_000;
+const PRELUDE = 539_700;
 
 const results = [];
 const record = (id, ok, detail) => {

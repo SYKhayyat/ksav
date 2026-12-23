@@ -9549,9 +9549,7 @@
 #let xref = הפניה
 
 // ---- עוגן · chunk anchors for parallel texts (#277) ----
-// A block-level anchor names the chunk it stands before. It prints nothing:
-// it is the document saying which block of one side goes with which block of
-// the other.
+// Names the chunk it stands before; prints nothing.
 #let עוגן(שם) = {
   let שם = _as_string(שם)
   [#metadata((עוגן: שם))#label("ksav-chunk-" + שם)]
@@ -9559,13 +9557,9 @@
 #let chunk_anchor = עוגן
 
 // ---- מקביל · parallel texts (#277) ----
-// Two texts side by side. The leading document names the other side
-// (`#מקביל("translation.ksav", פריסה: "עמודים", עיגון: "עוגנים")`), or one
-// document carries both sides as two bodies. Typst sets the two bodies beside
-// each other; keeping their chunks together is reledpar's work.
+// Two sides beside each other; chunk sync is reledpar's work.
 #let מקביל(..args) = {
   let pos = args.pos()
-  let named = args.named()
   let bodies = if pos.len() > 0 and type(pos.at(0)) == str { pos.slice(1) } else { pos }
   if bodies.len() >= 2 {
     grid(columns: (1fr, 1fr), column-gutter: 1em, bodies.at(0), bodies.at(1))

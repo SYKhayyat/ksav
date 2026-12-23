@@ -2483,7 +2483,7 @@
    "en": "parallel",
    "legal": true,
    "reason": null,
-   "source": "A line of prose with some wor#parallel(\"\", layout: \"עמודים\", anchoring: \"עוגנים\")ds to continue."
+   "source": "A line of prose with some wor#parallel(\"\", layout: \"pages\", anchoring: \"anchors\")ds to continue."
   },
   {
    "ctx": "prose",
@@ -5561,7 +5561,7 @@
    "en": "parallel",
    "legal": true,
    "reason": null,
-   "source": "#h1[Chapter #parallel(\"\", layout: \"עמודים\", anchoring: \"עוגנים\")One]\n\nBody."
+   "source": "#h1[Chapter #parallel(\"\", layout: \"pages\", anchoring: \"anchors\")One]\n\nBody."
   },
   {
    "ctx": "heading-body",
@@ -8639,7 +8639,7 @@
    "en": "parallel",
    "legal": true,
    "reason": null,
-   "source": "Text#fnote[a note #parallel(\"\", layout: \"עמודים\", anchoring: \"עוגנים\")inside] continues."
+   "source": "Text#fnote[a note #parallel(\"\", layout: \"pages\", anchoring: \"anchors\")inside] continues."
   },
   {
    "ctx": "note-body",
@@ -11717,7 +11717,7 @@
    "en": "parallel",
    "legal": true,
    "reason": null,
-   "source": "#bullets(\n  item[first #parallel(\"\", layout: \"עמודים\", anchoring: \"עוגנים\")here],\n  item[second],\n)"
+   "source": "#bullets(\n  item[first #parallel(\"\", layout: \"pages\", anchoring: \"anchors\")here],\n  item[second],\n)"
   },
   {
    "ctx": "list-in-item",
@@ -14795,7 +14795,7 @@
    "en": "parallel",
    "legal": true,
    "reason": null,
-   "source": "#bullets(\n  item[first],parallel(\"\", layout: \"עמודים\", anchoring: \"עוגנים\"),\n  item[second],\n)"
+   "source": "#bullets(\n  item[first],parallel(\"\", layout: \"pages\", anchoring: \"anchors\"),\n  item[second],\n)"
   },
   {
    "ctx": "list-between-items",
@@ -17873,7 +17873,7 @@
    "en": "parallel",
    "legal": true,
    "reason": null,
-   "source": "#bullets(parallel(\"\", layout: \"עמודים\", anchoring: \"עוגנים\"),\n  item[first],\n  item[second],\n)"
+   "source": "#bullets(parallel(\"\", layout: \"pages\", anchoring: \"anchors\"),\n  item[first],\n  item[second],\n)"
   },
   {
    "ctx": "list-after-open",
@@ -20951,7 +20951,7 @@
    "en": "parallel",
    "legal": true,
    "reason": null,
-   "source": "#mktable(columns: (1fr, 1fr),\n  cell[one #parallel(\"\", layout: \"עמודים\", anchoring: \"עוגנים\")here], cell[two],\n)"
+   "source": "#mktable(columns: (1fr, 1fr),\n  cell[one #parallel(\"\", layout: \"pages\", anchoring: \"anchors\")here], cell[two],\n)"
   },
   {
    "ctx": "table-in-cell",
@@ -24029,7 +24029,7 @@
    "en": "parallel",
    "legal": true,
    "reason": null,
-   "source": "#mktable(columns: (1fr, 1fr),\n  cell[one],parallel(\"\", layout: \"עמודים\", anchoring: \"עוגנים\"), cell[two],\n)"
+   "source": "#mktable(columns: (1fr, 1fr),\n  cell[one],parallel(\"\", layout: \"pages\", anchoring: \"anchors\"), cell[two],\n)"
   },
   {
    "ctx": "table-between-cells",
@@ -27107,7 +27107,7 @@
    "en": "parallel",
    "legal": true,
    "reason": null,
-   "source": "#bullets(\n  item[first #fnote[in a note #parallel(\"\", layout: \"עמודים\", anchoring: \"עוגנים\")here] end],\n)"
+   "source": "#bullets(\n  item[first #fnote[in a note #parallel(\"\", layout: \"pages\", anchoring: \"anchors\")here] end],\n)"
   },
   {
    "ctx": "nested-deep",
@@ -30185,7 +30185,7 @@
    "en": "parallel",
    "legal": true,
    "reason": null,
-   "source": "#h4[Section #parallel(\"\", layout: \"עמודים\", anchoring: \"עוגנים\")Four]\n\nBody."
+   "source": "#h4[Section #parallel(\"\", layout: \"pages\", anchoring: \"anchors\")Four]\n\nBody."
   },
   {
    "ctx": "deep-heading-body",
@@ -33263,7 +33263,7 @@
    "en": "parallel",
    "legal": true,
    "reason": null,
-   "source": "#siman[1][The laws of #parallel(\"\", layout: \"עמודים\", anchoring: \"עוגנים\")prayer]"
+   "source": "#siman[1][The laws of #parallel(\"\", layout: \"pages\", anchoring: \"anchors\")prayer]"
   },
   {
    "ctx": "siman-body",
@@ -36341,7 +36341,7 @@
    "en": "parallel",
    "legal": true,
    "reason": null,
-   "source": "#title[The #parallel(\"\", layout: \"עמודים\", anchoring: \"עוגנים\")Title]\n\nBody."
+   "source": "#title[The #parallel(\"\", layout: \"pages\", anchoring: \"anchors\")Title]\n\nBody."
   },
   {
    "ctx": "title-body",
@@ -39419,7 +39419,7 @@
    "en": "parallel",
    "legal": true,
    "reason": null,
-   "source": "#fnote[#note_heading[Head#parallel(\"\", layout: \"עמודים\", anchoring: \"עוגנים\")ing] the note body]"
+   "source": "#fnote[#note_heading[Head#parallel(\"\", layout: \"pages\", anchoring: \"anchors\")ing] the note body]"
   },
   {
    "ctx": "note-heading-body",

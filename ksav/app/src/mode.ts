@@ -288,6 +288,13 @@ const CONTENT: readonly (readonly [string, string])[] = [
   ["סימון", "marks"],
   ["סופי", "final"],
   ["מקורי", "original"],
+  // #277 parallel texts — its layout and anchoring values. Read by the
+  // engine's own model, which takes either spelling; translated so an English
+  // command's template carries no Hebrew.
+  ["עמודים", "pages"],
+  ["טורים", "columns"],
+  ["עוגנים", "anchors"],
+  ["בלוקים", "blocks"],
 ];
 
 const CONTENT_EN: Record<string, string> = Object.fromEntries(CONTENT);

@@ -551,8 +551,11 @@ export function newDoc() {
 //
 // `derivedWindow` is the whole of that memory — which document opened in a
 // derived window, and the shape that window had. `windowOpened` is its only
-// writer, and a document that arrived with a saved window of its own leaves it
-// null, so a saved window is never replaced by a derivation.
+// writer; the first index answer for the opened document is its only reader and
+// drops it whether or not the shape changed (one-shot), so a note typed after
+// that answer — its own answer arriving later — never grows a box. A document
+// that arrived with a saved window of its own leaves it null, so a saved window
+// is never replaced by a derivation.
 let derivedWindow: { id: string; shape: string } | null = null;
 
 /**
@@ -583,14 +586,16 @@ export function noteIndexInstalled(text: string): boolean {
   // 1. The default window, derived when the index was still pending.
   const cur = runtime.currentDoc;
   if (derivedWindow && cur && derivedWindow.id === cur.id) {
-    if (layouts.shape(panestate.paneTree) !== derivedWindow.shape) {
-      // The writer has arranged the window since opening it: that is the window
-      // now, and no answer about their notes replaces it.
-      derivedWindow = null;
-    } else {
+    const opened = derivedWindow;
+    // One-shot: the first answer for the opened document is the only one that
+    // may re-derive the window. The record is dropped here whether or not the
+    // shape changed, so an answer for text edited later (a first note typed
+    // after this) finds no derived window to replace.
+    derivedWindow = null;
+    if (layouts.shape(panestate.paneTree) === opened.shape) {
       const next = layouts.layoutOf(cur);
       const shape = layouts.shape(next);
-      if (shape !== derivedWindow.shape) {
+      if (shape !== opened.shape) {
         panestate.setPaneTree(next);
         // The focused pane is left as it is: the boxes that survived are new
         // leaves with new ids, and `panehost.renderPanes` seeds them from the
@@ -599,10 +604,11 @@ export function noteIndexInstalled(text: string): boolean {
         // to a live leaf on its own once the window is drawn.
         panestate.paneWiring().rebuildPanes();
         panestate.rememberPanes(false);
-        derivedWindow = { id: cur.id, shape };
         redrew = true;
       }
     }
+    // Else the writer has arranged the window since opening it: that is the
+    // window now, and no answer about their notes replaces it.
   }
   // 2. Every surface drawn from the index — the notes pane and the context bar
   // (main.ts's update listener), and every box narrowed to a list of notes (the

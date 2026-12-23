@@ -125,6 +125,35 @@ export async function run() {
       check("…and the document's record was not given a saved window by it", record.layout, undefined);
     }
 
+    // ------------------------------------- the derivation is one-shot
+    {
+      const doc = "גוף בלי הערות כלל.";
+      install("טקסט אחר לגמרי שוב", []);
+      panestate.forgetPaneViews();
+      panestate.setPaneTree(layouts.plainLayout());
+      const record = recordOf("d-first-note", doc);
+      runtime.setCurrentDoc(record);
+      runtime.setView(fakeView(doc));
+      windowOpened(record, panestate.paneTree);
+      const opened = panestate.paneTree;
+      const before = rebuilt.n;
+
+      // The first answer for this document has no notes in it, so the shape
+      // does not change — and the record is dropped anyway.
+      install(doc, []);
+      ok("the first answer leaves a matching derived window alone", panestate.paneTree === opened);
+      check("…without rebuilding it", rebuilt.n - before, 0);
+
+      // Typing a first note changes the text, and the engine answers again for
+      // the edited text. There is no derived-window record left to re-derive,
+      // so the box does not grow later.
+      const typed = "גוף עם #הערה[ראשונה] וסוף.";
+      runtime.setView(fakeView(typed));
+      install(typed, [inline(typed, "#הערה[", "ראשונה")]);
+      ok("a first note typed after the first answer grows no box", panestate.paneTree === opened);
+      check("…and rebuilds nothing", rebuilt.n - before, 0);
+    }
+
     // ----------------------------------- a window the writer arranged before the answer
     {
       const doc = "גוף עם #הערה[אחת] ועוד.";

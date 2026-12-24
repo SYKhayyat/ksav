@@ -235,12 +235,10 @@ fn is_prefix(c: char) -> bool {
     matches!(c, 'ו' | 'ה' | 'ב' | 'כ' | 'ל' | 'מ' | 'ש')
 }
 
-/// A pointed "my lord" (`אֲדֹנִי`) has a hiriq under the nun; the divine name
-/// has a qamatz there. Unpointed, the rule the writer switched on applies.
-const HIRIQ: char = '\u{05B4}';
-/// A pointed "my demon" / "demons of" (`שֵׁדִי`, `שֵׁדֵי`) has a tsere or a
-/// hiriq where `שַׁדַּי` has a patah.
-const TSERE: char = '\u{05B5}';
+/// The vowel under the nun of the divine name (`אֲדֹנָי`).
+const QAMATZ: char = '\u{05B8}';
+/// The vowel under the shin and dalet of the name (`שַׁדַּי`).
+const PATAH: char = '\u{05B7}';
 
 /// The marks hanging off the letter at `letter` (which is a char index).
 fn marks_after(chars: &[char], letter: usize) -> &[char] {
@@ -266,16 +264,24 @@ fn is_divine_stem(stem: &str) -> bool {
     stem == "יהוה" || stem == "אדני" || stem == "שדי" || elokim_he(stem).is_some()
 }
 
-/// `אֲדֹנִי` ("my lord") is a person, not the name, when its nun is pointed
-/// with a hiriq. A word with no nikud has no such answer and the rule applies.
+/// `אֲדֹנִי` ("my lord") and `אֲדֹנֵי` ("my lords") are people, not the name:
+/// their nun is pointed with a vowel other than the divine name's qamatz. A
+/// word with no nikud has no such answer and the rule applies.
 fn secular_adnus(chars: &[char], at: &[usize], split: usize) -> bool {
-    marks_after(chars, at[split + 2]).contains(&HIRIQ)
+    let nun = marks_after(chars, at[split + 2]);
+    !nun.is_empty() && !nun.contains(&QAMATZ)
 }
 
-/// `שֵׁדִי` ("my demon") and `שֵׁדֵי` ("demons of") are not `שַׁדַּי`.
+/// `שֵׁדִי` ("my demon") and `שֵׁדֵי` ("demons of") are not `שַׁדַּי`: pointed,
+/// the name carries a patah under both stem letters, and any other pointing is
+/// a secular reading. Unpointed, the rule the writer switched on applies.
 fn secular_shakai(chars: &[char], at: &[usize], split: usize) -> bool {
-    marks_after(chars, at[split]).contains(&TSERE)
-        || marks_after(chars, at[split + 1]).contains(&HIRIQ)
+    let shin = marks_after(chars, at[split]);
+    let dalet = marks_after(chars, at[split + 1]);
+    if shin.is_empty() && dalet.is_empty() {
+        return false;
+    }
+    !(shin.contains(&PATAH) && (dalet.contains(&PATAH) || dalet.contains(&QAMATZ)))
 }
 
 /// The divine-name skeleton a word carries after its attached prefixes, if it
@@ -782,6 +788,20 @@ mod tests {
             },
         );
         assert_eq!(out, "בראשית ברא אלקים");
+    }
+
+    #[test]
+    fn every_pointed_secular_reading_of_the_names_is_left_alone() {
+        // The whole family, not one example: `אֲדֹנֵי` / `שֵׁדֵי` carry a tsere
+        // under the last stem letter where the name has its qamatz or patah.
+        let a = only(|s| s.adnus = NameRule::on(ADNUS));
+        let adnus_plural = "א\u{05B2}ד\u{05B9}נ\u{05B5}י";
+        assert_eq!(clean(adnus_plural, &a), adnus_plural);
+        assert_eq!(clean(ADNUS_SECULAR, &a), ADNUS_SECULAR);
+        let s = only(|s| s.shakai = NameRule::on(SHAKAI));
+        let shakai_plural = "ש\u{05B5}ד\u{05B5}י";
+        assert_eq!(clean(shakai_plural, &s), shakai_plural);
+        assert_eq!(clean(SHAKAI_SECULAR, &s), SHAKAI_SECULAR);
     }
 
     #[test]

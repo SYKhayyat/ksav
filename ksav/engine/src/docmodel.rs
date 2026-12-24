@@ -2275,33 +2275,30 @@ fn move_section(
     Some((out, start + at))
 }
 
-/// Three or more newlines become two, as deleting a section leaves behind.
-fn collapse_blank_lines(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut run = 0usize;
-    for c in text.chars() {
-        if c == '\n' {
-            run += 1;
-            if run > 2 {
-                continue;
-            }
-        } else {
-            run = 0;
-        }
-        out.push(c);
-    }
-    out
-}
-
 /// Delete the heading and everything under it.
+///
+/// Where the deleted section was cut out, three or more newlines left across
+/// the seam become two. Only the seam: this used to run over the whole joined
+/// document, so deleting one section also rewrote every other run of blank
+/// lines in the sefer — in a note on another page, in a block of code,
+/// anywhere at all.
 fn delete_section(text: &str, facts: &Facts, all: &[Heading], h: &Heading) -> (String, usize) {
     let end = section_end(text.len(), facts, h, all);
+    let before = &text[..h.from];
+    let after = &text[end..];
+    let trail = before.len() - before.trim_end_matches('\n').len();
+    let lead = after.len() - after.trim_start_matches('\n').len();
     let mut joined = String::with_capacity(text.len());
-    joined.push_str(&text[..h.from]);
-    joined.push_str(&text[end..]);
-    let out = collapse_blank_lines(&joined);
-    let caret = h.from.min(out.len());
-    (out, caret)
+    if trail + lead > 2 {
+        let keep = trail.min(2);
+        joined.push_str(&before[..before.len() - (trail - keep)]);
+        joined.push_str(&after[lead - (2 - keep)..]);
+    } else {
+        joined.push_str(before);
+        joined.push_str(after);
+    }
+    let caret = h.from.min(joined.len());
+    (joined, caret)
 }
 
 /// Turn a heading back into an ordinary line, keeping its words.
@@ -4162,6 +4159,20 @@ mod tests {
         assert_eq!(
             answer["edit"]["text"],
             "#תיבה[\n#כותרת1[ב]\n\n#כותרת1[א]\n]\n"
+        );
+    }
+
+    /// Deleting a section tidies the blank lines at the seam it leaves and
+    /// nowhere else: a document's own run of blank lines — in another chapter,
+    /// in a note, in a block of code — is not the edit's to rewrite.
+    #[test]
+    fn heading_edit_deletes_a_section_without_touching_blank_lines_elsewhere() {
+        let text = "#כותרת1[א]\n\nפסקה\n\n\n\nפסקה שנייה\n\n#כותרת1[ב]\n\nגוף ב\n";
+        let pos = at16(text, text.find("גוף ב").unwrap());
+        let answer = heading(text, pos, "delete", json!({}));
+        assert_eq!(
+            answer["edit"]["text"],
+            "#כותרת1[א]\n\nפסקה\n\n\n\nפסקה שנייה\n\n"
         );
     }
 

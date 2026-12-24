@@ -721,7 +721,7 @@ const MUTANTS = [
     needs: ["KSAV_CHROMIUM"],
     rebuild: "build:wasm",
     steps: [
-      { replace: "src/editorstate.ts", from: 'const plain = e.clipboardData?.getData("text/plain") ?? "";', to: 'const plain = e.clipboardData?.getData("text/html") || (e.clipboardData?.getData("text/plain") ?? "");' },
+      { replace: "src/editorstate.ts", from: 'const plain = (e.clipboardData?.getData("text/plain") ?? "").replace(/\\r\\n?/g, "\\n");', to: 'const plain = (e.clipboardData?.getData("text/html") || (e.clipboardData?.getData("text/plain") ?? "")).replace(/\\r\\n?/g, "\\n");' },
       { replace: "src/editorstate.ts", from: "if (!sources || !plain) return false;", to: "if (!plain) return false;" },
       { replace: "src/editorstate.ts", from: "          .clipboardSource()", to: "          ?.clipboardSource()" },
     ],

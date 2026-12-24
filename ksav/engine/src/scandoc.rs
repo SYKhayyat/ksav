@@ -346,7 +346,14 @@ fn shift_range(range: &Range, delta: i64) -> Range {
     }
 }
 
-fn splice_ranges(old: &[Range], win: &[Range], head: usize, tail: usize, delta: i64) -> Vec<Range> {
+fn splice_ranges(
+    old: &[Range],
+    win: &[Range],
+    head: usize,
+    tail: usize,
+    delta: i64,
+    old_len: usize,
+) -> Vec<Range> {
     let mut out = Vec::new();
     for range in old {
         if range.from < head {
@@ -356,9 +363,15 @@ fn splice_ranges(old: &[Range], win: &[Range], head: usize, tail: usize, delta: 
     for range in win {
         out.push(shift_range(range, head as i64));
     }
-    for range in old {
-        if range.from >= tail {
-            out.push(shift_range(range, delta));
+    // When the window reaches the end of the old text there is no suffix to
+    // keep. A zero-length range may sit exactly at `old_len` (an unclosed
+    // string at the very end has `from == to == text_length`); keeping it as
+    // well as the window's copy would duplicate the fact.
+    if tail < old_len {
+        for range in old {
+            if range.from >= tail {
+                out.push(shift_range(range, delta));
+            }
         }
     }
     out
@@ -506,17 +519,25 @@ fn splice(
     Snapshot {
         text_length: new_len,
         delims: splice_delims(&old.delims, &win.delims, head, tail, delta),
-        comments: splice_ranges(&old.comments, &win.comments, head, tail, delta),
+        comments: splice_ranges(&old.comments, &win.comments, head, tail, delta, old_len),
         strict_comments: splice_ranges(
             &old.strict_comments,
             &win.strict_comments,
             head,
             tail,
             delta,
+            old_len,
         ),
-        raws: splice_ranges(&old.raws, &win.raws, head, tail, delta),
-        strings: splice_ranges(&old.strings, &win.strings, head, tail, delta),
-        content_groups: splice_ranges(&old.content_groups, &win.content_groups, head, tail, delta),
+        raws: splice_ranges(&old.raws, &win.raws, head, tail, delta, old_len),
+        strings: splice_ranges(&old.strings, &win.strings, head, tail, delta, old_len),
+        content_groups: splice_ranges(
+            &old.content_groups,
+            &win.content_groups,
+            head,
+            tail,
+            delta,
+            old_len,
+        ),
         closes: splice_closes(&old.closes, &win.closes, head, tail, delta),
         heads: splice_offsets(&old.heads, &win.heads, head, tail, delta),
         frames: splice_frames(
@@ -878,9 +899,11 @@ mod tests {
             for v in &win {
                 out.push(shift(v, head as i64));
             }
-            for v in &old {
-                if (v["from"].as_u64().unwrap_or(0) as usize) >= tail {
-                    out.push(shift(v, delta));
+            if tail < old_len {
+                for v in &old {
+                    if (v["from"].as_u64().unwrap_or(0) as usize) >= tail {
+                        out.push(shift(v, delta));
+                    }
                 }
             }
             out

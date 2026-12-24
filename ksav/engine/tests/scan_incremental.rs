@@ -293,14 +293,27 @@ fn chained_random_edits_are_the_fresh_scan() {
         let mut held = open(&name, &text);
         for step in 0..50 {
             let len = utf16_len(&text);
-            let from = next() % (len + 1);
+            // An offset inside a surrogate pair is not a position the service
+            // can take (it is not a character boundary), so the random one is
+            // moved back to the boundary before it.
+            let boundary = |at: usize| -> usize {
+                let mut seen = 0;
+                for ch in text.chars() {
+                    if seen >= at {
+                        return seen;
+                    }
+                    seen += ch.len_utf16();
+                }
+                seen
+            };
+            let from = boundary(next() % (len + 1));
             let cut = if next() % 3 == 0 {
                 0
             } else {
                 let room = len - from;
                 (next() % 6).min(room)
             };
-            let to = (from + cut).min(len);
+            let to = boundary((from + cut).min(len));
             let piece = if next() % 3 == 0 {
                 ""
             } else {

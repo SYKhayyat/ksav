@@ -1181,8 +1181,10 @@ function wrapperOf(text: string): Record<string, unknown> | null {
         ? (parsed as Record<string, unknown>)
         : null;
     if (v && v.format === FILE_MAGIC) return v;
-  } catch {
-    // silent: not our JSON — the file is an ordinary text document.
+  } catch (e) {
+    // Not our JSON — the file is an ordinary text document — but an unexpected
+    // failure is not hidden here.
+    if (!(e instanceof SyntaxError)) throw e;
   }
   return null;
 }

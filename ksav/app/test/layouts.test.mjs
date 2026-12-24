@@ -84,7 +84,7 @@ export function run() {
     // each deeper box following the box of the level above it.
     const deep = "#fnote[a #tier1[b #tier2[c #tier3[d]]]]";
     const rows = install(deep, [
-      inline(deep, "#fnote[", "a #tier1[b #tier2[c #tier3[d]]]", { command: "fnote" }),
+      inline(deep, "#fnote[", "a #tier1[b #tier2[c #tier3[d]]]", { command: "fnote", series: "fnote" }),
       inline(deep, "#tier1[", "b #tier2[c #tier3[d]]", { command: "tier1", depth: 1 }),
       inline(deep, "#tier2[", "c #tier3[d]", { command: "tier2", depth: 2 }),
       inline(deep, "#tier3[", "d", { command: "tier3", depth: 3 }),

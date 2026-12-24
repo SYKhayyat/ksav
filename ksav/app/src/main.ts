@@ -14,7 +14,7 @@ import * as panelviews from "./panelviews";
 import { setLang, t, tf } from "./i18n";
 import type { Lang } from "./i18n";
 import * as docs from "./docs";
-import { actionOnChord, eventToKey, fixShiftLetter } from "./bindings";
+import { actionOnChord, eventToKey, fixShiftLetter, shortcutOutsideEditor } from "./bindings";
 import * as sefarim from "./sefarim";
 import * as spell from "./spell";
 import { clearSpellCheck, forceFullSpellCheck, markSpellDirty, scheduleSpellCheck } from "./spellcheck";
@@ -893,9 +893,9 @@ function runShortcutOutsideEditor(e: KeyboardEvent): boolean {
   // so. Without this, two resolvers (the editor's and this one) can answer the
   // same chord once each.
   if (e.defaultPrevented) return false;
-  if (!e.ctrlKey && !e.metaKey && !e.altKey) return false;
   const key = eventToKey(e);
   if (!key) return false;
+  if (!shortcutOutsideEditor(key, e)) return false;
   const id = actionOnChord(keybindings(), key);
   if (!id || !actionById(id)) return false;
   e.preventDefault();
@@ -912,7 +912,7 @@ function wireKeys() {
       // CodeMirror's tab focus mode ignores every Tab keydown for 2 s after
       // Escape, modified or not (#408). A modified Tab is a command, not focus
       // movement, so clear the window before CodeMirror reads it.
-      if (e.key === "Tab" && (e.ctrlKey || e.altKey || e.metaKey)) {
+      if (e.key === "Tab" && (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey)) {
         for (const v of sourceViews()) v.setTabFocusMode(false);
       }
     },
@@ -1044,16 +1044,26 @@ function wirePanels() {
   wirePanel("settings-drawer", { close: () => runtime.view?.focus() });
   wirePanel("commands-drawer", {
     open: () => {
+      // Reopening shows the whole inventory; a box still holding the previous
+      // query then disagrees with the list underneath it.
+      const input = document.getElementById("commands-search") as HTMLInputElement | null;
+      if (input) input.value = "";
       renderCommands("");
-      (document.getElementById("commands-search") as HTMLInputElement | null)?.focus();
+      input?.focus();
     },
+    rebuild: () =>
+      renderCommands((document.getElementById("commands-search") as HTMLInputElement | null)?.value ?? ""),
     close: () => runtime.view?.focus(),
   });
   wirePanel("help-panel", {
     open: () => {
+      const input = document.getElementById("help-search") as HTMLInputElement | null;
+      if (input) input.value = "";
       renderHelp("");
-      (document.getElementById("help-search") as HTMLInputElement | null)?.focus();
+      input?.focus();
     },
+    rebuild: () =>
+      renderHelp((document.getElementById("help-search") as HTMLInputElement | null)?.value ?? ""),
     close: () => runtime.view?.focus(),
   });
   wirePanel("styles-panel", { open: renderStylesPanel, rebuild: renderStylesPanel });
@@ -1069,6 +1079,7 @@ function wirePanels() {
       renderKeysPanel();
       (document.getElementById("keys-search") as HTMLInputElement | null)?.focus();
     },
+    rebuild: renderKeysPanel,
     close: () => runtime.view?.focus(),
   });
   wirePanel("palette", {
@@ -1081,6 +1092,8 @@ function wirePanels() {
       // with the caret still in the document is a command palette nobody uses.
       input.focus();
     },
+    rebuild: () =>
+      renderPaletteList((document.getElementById("palette-input") as HTMLInputElement | null)?.value ?? ""),
     close: () => runtime.view.focus(),
   });
   wirePanel("notes-chooser", {

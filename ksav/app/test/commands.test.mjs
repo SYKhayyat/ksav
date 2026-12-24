@@ -38,6 +38,11 @@ export async function run() {
   check("Hebrew and Latin both", definedIn("#let mine(x)=x\n#let שלי(y)=y"), ["mine", "שלי"]);
   check("nothing is nothing", definedIn(""), []);
   check("prose is not a definition", definedIn("סתם טקסט"), []);
+  check("a word that ends in let is not a definition", definedIn("outlet x = 1"), []);
+  check("a line comment does not define anything", definedIn("// let x = 1"), []);
+  check("a block comment does not define anything", definedIn("/* let x = 1 */"), []);
+  check("text inside a string does not define anything", definedIn('#let א = "let ב = 1"'), ["א"]);
+  check("a comment after a real definition is ignored", definedIn("#let א = 1 // let ב = 2"), ["א"]);
 
   // ------------------------------------------------- the document's own win
   let names = available(REGISTRY, YOURS).map((c) => c.name);

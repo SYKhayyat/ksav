@@ -523,11 +523,18 @@ export function keybindingsFrom(changed: Record<string, string> | undefined): Re
  * something of their own, redo does not also answer to it — two actions on one
  * combination is a keystroke whose effect depends on which list was consulted
  * first, which is not a thing anybody can debug from the writing side.
+ *
+ * An alias also belongs to an action that has a key of its own. Clearing an
+ * action's chord in Settings is an instruction to leave it unbound, so an alias
+ * must not turn that into "still bound to the other combination": the row's
+ * clear button was honest about the primary key and silently ignored by the
+ * alias, and the key the writer removed stayed live.
  */
 export function aliasesInForce(bound: Record<string, string>): Record<string, string[]> {
   const claimed = new Set(Object.values(bound));
   const out: Record<string, string[]> = {};
   for (const [id, keys] of Object.entries(KEY_ALIASES)) {
+    if (!bound[id]) continue;
     const free = keys.filter((key) => !claimed.has(key));
     if (free.length) out[id] = free;
   }
@@ -620,6 +627,23 @@ export function eventToKey(e: KeyPress): string | null {
   parts.push(/^[A-Za-z0-9]$/.test(e.key ?? "") ? e.key.toLowerCase() : codeToKey(code));
   return parts.join("-");
 }
+/**
+ * Whether a chord may be answered while focus is outside the editor.
+ *
+ * The first version admitted every Ctrl/Alt/Meta chord and nothing else, which
+ * left F1, Shift+F1, F3, F4, F6 and F9 dead the moment the writer clicked a
+ * toolbar button or a panel. Bare Enter, Tab and arrows still belong to
+ * whatever has focus, but a function key is an application shortcut wherever
+ * focus is.
+ */
+export function shortcutOutsideEditor(
+  key: string,
+  e: Pick<KeyboardEvent, "ctrlKey" | "metaKey" | "altKey">,
+): boolean {
+  if (e.ctrlKey || e.metaKey || e.altKey) return true;
+  return /^(?:Shift-)?F(?:[1-9]|1[0-9]|2[0-4])$/.test(key);
+}
+
 /** A key position as the table names it — what that position types on a US layout. */
 export function codeToKey(code: string): string {
   if (code.startsWith("Key")) return code.slice(3).toLowerCase();
@@ -663,6 +687,27 @@ export function actionOnChord(bound: Record<string, string>, key: string): strin
   if (held) return held;
   const aliases = aliasesInForce(bound);
   return Object.keys(aliases).find((id) => aliases[id].includes(key));
+}
+
+/**
+ * The spellings a CodeMirror keymap needs for one chord.
+ *
+ * Shift makes a letter event arrive as its uppercase character, and
+ * CodeMirror's usual lowercase fallback is skipped for Ctrl+Alt on Windows
+ * because that is AltGr there. So `Mod-Alt-Shift-m` matched neither
+ * `Ctrl-Alt-Shift-M` (the binding was lowercase) nor the base-letter fallback,
+ * and every Ctrl+Alt+Shift+letter shortcut did nothing in the editor on
+ * Windows. Register the uppercase spelling too; the outside-the-editor resolver
+ * already lowercases through `eventToKey`.
+ */
+export function chordSpellings(key: string): string[] {
+  const parts = key.split(/-(?!$)/);
+  const name = parts.pop() ?? "";
+  const out = [key];
+  if (parts.includes("Shift") && /^[a-z]$/.test(name)) {
+    out.push([...parts, name.toUpperCase()].join("-"));
+  }
+  return out;
 }
 
 /**

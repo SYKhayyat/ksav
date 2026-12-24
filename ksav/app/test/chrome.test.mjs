@@ -158,6 +158,13 @@ for (const p of PANELS) {
   const wireKeys = /function wireKeys\(\)[\s\S]*/.exec(MAIN)?.[0] ?? "";
   ok("main.ts handles Escape in its window key handler", /e\.key === "Escape"/.test(wireKeys));
   ok("the window handler delegates Escape to the panel handler", /handleEscape\(closeOnEscape/.test(wireKeys));
+  // #408's sibling: CodeMirror ignores every Tab for two seconds after Escape
+  // when tab focus mode is on, Shift+Tab included. A modified Tab is a command,
+  // so the clear condition has to include Shift as well as Ctrl/Alt/Meta.
+  ok(
+    "every modified Tab, Shift included, clears CodeMirror's tab focus mode",
+    /e\.key === "Tab" && \(e\.ctrlKey \|\| e\.altKey \|\| e\.metaKey \|\| e\.shiftKey\)/.test(wireKeys),
+  );
   const events = [];
   const closed = handleEscape(
     () => {
@@ -680,6 +687,30 @@ check(
     ribbon.wireChrome({ docLang: () => (askedLang++, "he") });
     ribbon.chromeWiring().docLang();
     ok("and after registration the shell's answer is the one that comes back", askedLang === 1);
+  }
+  {
+    // A drawer that renders its full list again on reopen must clear the box
+    // that filtered it: otherwise the box still reads the old query while the
+    // list shows everything, and the next keystroke filters from stale text.
+    ok(
+      "reopening the commands drawer clears its search box",
+      /wirePanel\("commands-drawer",\s*\{[\s\S]{0,400}?getElementById\("commands-search"\)[\s\S]{0,120}?\.value = ""/.test(MAIN),
+    );
+    ok(
+      "reopening the help panel clears its search box",
+      /wirePanel\("help-panel",\s*\{[\s\S]{0,400}?getElementById\("help-search"\)[\s\S]{0,120}?\.value = ""/.test(MAIN),
+    );
+  }
+  {
+    // The language switch runs `rebuildOpenPanels`, but a panel with no
+    // `rebuild` hook falls back to a `data-i18n` sweep — and these four draw
+    // their rows from the registries and settings at render time, so their
+    // labels are not tagged. Without a hook an open command list, help page,
+    // key list or palette kept the language it was opened in.
+    for (const id of ["commands-drawer", "help-panel", "keys-drawer", "palette"]) {
+      const block = MAIN.match(new RegExp(`wirePanel\\("${id}", \\{[\\s\\S]*?\\n  \\}\\);`));
+      ok(`${id} re-renders on a language switch`, !!block && /\brebuild:/.test(block[0]), block?.[0]?.slice(0, 160) ?? "missing wirePanel block");
+    }
   }
   {
     // Wave 4 of the split moved the command palette into `palette.ts` and the

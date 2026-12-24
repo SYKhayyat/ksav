@@ -244,19 +244,75 @@ fn build_common(input_json: &str, allow_tex: bool) -> Reply {
                 markers: false,
                 text: false,
             };
-            let result = compile_parts(body, &cfg, &assets, wants, &Default::default());
-            let ok = result.ok();
-            let (pages, pages_error) = pages_of(result.pdf.as_deref());
-            Reply::ok(with(
-                base,
-                serde_json::json!({
-                    "ok": ok,
-                    "pdf_base64": result.pdf.as_ref().map(|p| base64::engine::general_purpose::STANDARD.encode(p)),
-                    "pages_svg": pages,
-                    "pages_error": pages_error,
-                    "errors": result.diagnostics.iter().map(|d| d.message.clone()).collect::<Vec<_>>(),
-                }),
-            ))
+            // **A Typst export is a layout, and a layout has a deadline.**
+            //
+            // `build` is `Cost::Work` because its LaTeX branch runs an external
+            // engine with a deadline of its own, so `dispatch` gave it neither
+            // the compile deadline nor the in-flight cap. The Typst branch is
+            // `compile_parts` — exactly what `/compile` runs — so a runaway
+            // `#for` posted to `/build` held a server worker thread until Typst
+            // finished on its own, where `/compile` would have answered at the
+            // deadline and released the worker.
+            let shape = base.clone();
+            let export = {
+                let base = base;
+                let cfg = cfg.clone();
+                let assets = assets.clone();
+                move |body: String| -> Reply {
+                    let result = compile_parts(&body, &cfg, &assets, wants, &Default::default());
+                    let ok = result.ok();
+                    let (pages, pages_error) = pages_of(result.pdf.as_deref());
+                    Reply::ok(with(
+                        base,
+                        serde_json::json!({
+                            "ok": ok,
+                            "pdf_base64": result.pdf.as_ref().map(|p| base64::engine::general_purpose::STANDARD.encode(p)),
+                            "pages_svg": pages,
+                            "pages_error": pages_error,
+                            "errors": result.diagnostics.iter().map(|d| d.message.clone()).collect::<Vec<_>>(),
+                        }),
+                    ))
+                }
+            };
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                // The deadline-and-cap policy returns the work's own answer, and
+                // a refusal in the compile envelope. `/build`'s own reader draws
+                // `report` and `errors`, so those fields are added beside the
+                // sentence rather than instead of it.
+                match crate::dispatch::run_bounded_with(
+                    body.to_string(),
+                    crate::dispatch::compile_deadline(),
+                    crate::dispatch::compile_slots(),
+                    export,
+                ) {
+                    Ok(reply) => reply,
+                    Err(refusal) => {
+                        let mut value: serde_json::Value = serde_json::from_str(&refusal)
+                            .unwrap_or_else(|_| serde_json::json!({ "ok": false }));
+                        if let (Some(object), Some(fields)) =
+                            (value.as_object_mut(), shape.as_object())
+                        {
+                            for key in ["engine", "unprintable", "report", "pages_svg"] {
+                                if let Some(field) = fields.get(key) {
+                                    object.insert(key.to_string(), field.clone());
+                                }
+                            }
+                            let said = object
+                                .get("error")
+                                .and_then(serde_json::Value::as_str)
+                                .unwrap_or("")
+                                .to_string();
+                            object.insert("errors".to_string(), serde_json::json!([said]));
+                        }
+                        Reply::relayed(value.to_string())
+                    }
+                }
+            }
+            #[cfg(target_arch = "wasm32")]
+            {
+                export(body.to_string())
+            }
         }
         tex @ (Engine::Latex | Engine::Context) => {
             let refused = gaps.iter().any(|g| g["kind"] == "refused");

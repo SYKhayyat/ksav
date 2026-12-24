@@ -20,7 +20,7 @@ import { searchKeymap } from "@codemirror/search";
 import { boxFindNext, boxFindPrevious } from "./boxsearch";
 import { closeBracketsKeymap, completionKeymap } from "@codemirror/autocomplete";
 import { foldKeymap } from "@codemirror/language";
-import { Compartment, Prec, EditorState, EditorSelection, type Line } from "@codemirror/state";
+import { CharCategory, Compartment, Prec, EditorState, EditorSelection, findClusterBreak, type Line } from "@codemirror/state";
 import { autocompletion, type Completion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
 import { COMMAND_SUPPORT, type CommandGap } from "./engine.gen";
 import * as runtime from "./runtime";
@@ -223,7 +223,7 @@ function logicalLineBoundary(view: EditorView, forward: boolean, extend: boolean
  * of the line, returns false and leaves CodeMirror's own answer to run.
  */
 /** The offsets of a one-row line that a caret may stand at, in visual order. */
-function visualLineOffsets(view: EditorView, line: Line): number[] | null {
+function visualLineOffsets(view: EditorView, line: Line): { offsets: number[]; spans: { from: number; to: number; level: number }[] } | null {
   const block = view.lineBlockAt(line.from);
   if (block.from !== line.from || block.to !== line.to) return null;
   const spans = view.bidiSpans(line).map((s) => ({ from: s.from, to: s.to, level: s.level }));
@@ -231,7 +231,9 @@ function visualLineOffsets(view: EditorView, line: Line): number[] | null {
   const order = visualOrder(line.length, spans, baseRtl);
   if (!order) return null;
   // Positions strictly inside a replaced range are not places the writer can
-  // stand: the syntax a writer mode box hides is stepped over whole.
+  // stand: the syntax a writer mode box hides is stepped over whole. A
+  // combining mark is not a place either: a letter and its niqqud move as one
+  // grapheme, as they do in CodeMirror's own character motion.
   const atoms: [number, number][] = [];
   for (const facet of view.state.facet(EditorView.atomicRanges)) {
     const set = facet(view);
@@ -239,14 +241,25 @@ function visualLineOffsets(view: EditorView, line: Line): number[] | null {
       if (to > from) atoms.push([from - line.from, to - line.from]);
     });
   }
-  return atoms.length ? order.filter((o) => !atoms.some(([a, b]) => a < o && o < b)) : order;
+  const boundary = new Uint8Array(line.length + 1);
+  boundary[0] = 1;
+  const text = view.state.sliceDoc(line.from, line.to);
+  for (let p = 0; p < text.length; ) {
+    const next = findClusterBreak(text, p, true);
+    if (next <= p) break;
+    p = next;
+    boundary[p] = 1;
+  }
+  const offsets = order.filter((o) => boundary[o] && !atoms.some(([a, b]) => a < o && o < b));
+  return { offsets, spans };
 }
 
 function visualCaretMove(view: EditorView, direction: -1 | 1, extend: boolean): boolean {
   const range = view.state.selection.main;
   const line = view.state.doc.lineAt(range.head);
-  const valid = visualLineOffsets(view, line);
-  if (!valid) return false;
+  const got = visualLineOffsets(view, line);
+  if (!got) return false;
+  const valid = got.offsets;
   const at = (pos: number) => valid.indexOf(pos - line.from);
   if (!extend && !range.empty) {
     const a = at(range.from);
@@ -268,11 +281,83 @@ function visualCaretMove(view: EditorView, direction: -1 | 1, extend: boolean): 
     const want = line.number + direction;
     if (want < 1 || want > view.state.doc.lines) return true;
     const other = view.state.doc.line(want);
-    const offsets = visualLineOffsets(view, other);
-    if (!offsets) return false;
+    const there = visualLineOffsets(view, other);
+    if (!there) return false;
+    const offsets = there.offsets;
     target = other.from + (direction > 0 ? offsets[0] : offsets[offsets.length - 1]);
   } else {
     target = line.from + valid[next];
+  }
+  if (target === range.head) return false;
+  view.dispatch({
+    selection: extend
+      ? EditorSelection.range(range.anchor, target)
+      : EditorSelection.cursor(target, direction < 0 ? -1 : 1),
+    scrollIntoView: true,
+    userEvent: "select",
+  });
+  return true;
+}
+
+/**
+ * Word motion, the same way: along the visual offsets, grouping what the eye
+ * crosses. A jump between two runs is a word edge (the whitespace a direction
+ * change usually sits on), and a grapheme cluster inside a run is one letter.
+ */
+function visualGroupMove(view: EditorView, direction: -1 | 1, extend: boolean): boolean {
+  const range = view.state.selection.main;
+  const line = view.state.doc.lineAt(range.head);
+  const got = visualLineOffsets(view, line);
+  if (!got) return false;
+  const valid = got.offsets;
+  const text = line.text;
+  const spans = got.spans;
+  const at = (pos: number) => valid.indexOf(pos - line.from);
+  if (!extend && !range.empty) {
+    const a = at(range.from);
+    const b = at(range.to);
+    if (a < 0 || b < 0) return false;
+    const target = line.from + valid[direction < 0 ? Math.min(a, b) : Math.max(a, b)];
+    if (target === range.head) return false;
+    view.dispatch({ selection: EditorSelection.cursor(target), scrollIntoView: true, userEvent: "select" });
+    return true;
+  }
+  let cur = at(range.head);
+  if (cur < 0) return false;
+  const categorize = view.state.charCategorizer(range.head);
+  const sameSpan = (a: number, b: number) => spans.some((s) => s.from <= Math.min(a, b) && Math.max(a, b) <= s.to);
+  const crossed = (a: number, b: number): string => {
+    if (sameSpan(a, b)) return text.slice(Math.min(a, b), Math.max(a, b));
+    return " ";
+  };
+  let check: ((next: string) => boolean) | null = null;
+  let target = range.head;
+  let moved = false;
+  for (;;) {
+    const next = cur + direction;
+    if (next < 0 || next >= valid.length) break;
+    const seg = crossed(valid[cur], valid[next]);
+    if (!check) {
+      let cat = categorize(seg);
+      check = (following: string) => {
+        const nextCat = categorize(following);
+        if (cat === CharCategory.Space) cat = nextCat;
+        return cat === nextCat;
+      };
+    } else if (!check(seg)) {
+      break;
+    }
+    cur = next;
+    target = line.from + valid[cur];
+    moved = true;
+  }
+  if (!moved) {
+    const want = line.number + direction;
+    if (want < 1 || want > view.state.doc.lines) return true;
+    const other = view.state.doc.line(want);
+    const there = visualLineOffsets(view, other);
+    if (!there) return false;
+    target = other.from + (direction > 0 ? there.offsets[0] : there.offsets[there.offsets.length - 1]);
   }
   if (target === range.head) return false;
   view.dispatch({
@@ -295,6 +380,10 @@ function lineBoundaryKeys(): KeyBinding[] {
     { key: "ArrowRight", run: (v) => visualCaretMove(v, 1, false), preventDefault: true },
     { key: "Shift-ArrowLeft", run: (v) => visualCaretMove(v, -1, true), preventDefault: true },
     { key: "Shift-ArrowRight", run: (v) => visualCaretMove(v, 1, true), preventDefault: true },
+    { key: "Mod-ArrowLeft", run: (v) => visualGroupMove(v, -1, false), preventDefault: true },
+    { key: "Mod-ArrowRight", run: (v) => visualGroupMove(v, 1, false), preventDefault: true },
+    { key: "Mod-Shift-ArrowLeft", run: (v) => visualGroupMove(v, -1, true), preventDefault: true },
+    { key: "Mod-Shift-ArrowRight", run: (v) => visualGroupMove(v, 1, true), preventDefault: true },
   ];
 }
 

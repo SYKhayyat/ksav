@@ -251,6 +251,38 @@ fn an_outside_aligned_page_number_changes_edge_with_the_leaf() {
 }
 
 #[test]
+fn a_one_sided_outside_page_number_is_on_the_far_edge_from_the_binding() {
+    // A one-sided sefer still has a binding. Hebrew binds on the right and
+    // English on the left, so "outside" is the left edge for Hebrew and the
+    // right edge for English on every page — the same edge the side-note
+    // column calls outside for a one-sided document.
+    let number_x = |cfg: &DocConfig| {
+        let runs = render(&long_body(), cfg);
+        runs.iter()
+            .filter(|r| r.page == 1 && r.size < 11.0)
+            .map(|r| r.x)
+            .fold(f64::INFINITY, f64::min)
+    };
+    let hebrew = number_x(&DocConfig {
+        head_align: "outside".into(),
+        ..Default::default()
+    });
+    assert!(
+        hebrew < 120.0,
+        "a Hebrew one-sided outside number belongs on the left edge, landed at {hebrew:.1}pt"
+    );
+    let english = number_x(&DocConfig {
+        head_align: "outside".into(),
+        dir: "ltr".into(),
+        ..Default::default()
+    });
+    assert!(
+        english > 460.0,
+        "an English one-sided outside number belongs on the right edge, landed at {english:.1}pt"
+    );
+}
+
+#[test]
 fn head_alignment_is_accepted_in_either_language() {
     let english = render(
         &long_body(),

@@ -123,3 +123,33 @@ fn an_unknown_setting_is_refused() {
         "the refusal does not say what exists: {text}"
     );
 }
+
+/// Page numbers are Hebrew numbers too, and the house style applies to them.
+///
+/// The footer drew the page number with Typst's own `numbering("א", …)`,
+/// which produces the letters and none of the marks — so a sefer that set
+/// גרשיים printed its notes as י״ג and its eleventh page as יא.
+#[test]
+fn page_numbers_carry_the_house_marks() {
+    let mut body = String::from("#מסמך(גרשיים: \"גרשיים\", מספור_עברי: true)[\n");
+    for i in 1..=11 {
+        body.push_str(&format!("דף {i}\n\n#מעבר_עמוד\n\n"));
+    }
+    body.push_str("סוף\n]");
+    let doc = probe::layout(&body, &DocConfig::default())
+        .unwrap_or_else(|d| panic!("did not compile: {d:?}"));
+    let runs = probe::text_runs(&doc);
+    let number_on = |page: usize| -> String {
+        runs.iter()
+            .filter(|r| r.page == page && r.size < 11.0)
+            .map(|r| r.text.trim().to_string())
+            .collect::<Vec<_>>()
+            .join("")
+    };
+    assert_eq!(number_on(1), "א׳", "page one should carry a geresh");
+    assert_eq!(
+        number_on(11),
+        "י״א",
+        "page eleven should carry gershayim inside the number"
+    );
+}

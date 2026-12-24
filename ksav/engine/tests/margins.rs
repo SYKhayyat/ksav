@@ -343,6 +343,10 @@ fn the_text_region_is_never_negative_on_either_axis() {
         json!({ "page_width_cm": 10.5, "page_height_cm": 14.8, "margin_inner_cm": 13.0, "margin_outer_cm": 0.0 }),
         json!({ "margin_inner_cm": 18.0, "margin_outer_cm": 0.5 }),
         json!({ "margin_top_cm": 28.0, "margin_bottom_cm": 1.0 }),
+        // The gutter is part of the inner margin. It was added after the pair
+        // was checked, so two legal margins could leave a negative text width.
+        json!({ "margin_inner_cm": 9.0, "margin_outer_cm": 9.0, "gutter_cm": 5.0 }),
+        json!({ "margin_cm": 10.0, "gutter_cm": 5.0 }),
     ] {
         let cfg = DocConfig::from_json(&json);
         let sheet = json.get("page_width_cm").and_then(|x| x.as_f64());
@@ -368,4 +372,25 @@ fn the_text_region_is_never_negative_on_either_axis() {
             h - top - bottom
         );
     }
+}
+
+/// The gutter takes part in the margin budget, and a refusal says so.
+#[test]
+fn a_gutter_is_part_of_the_margin_budget() {
+    let cfg = DocConfig::from_json(&json!({
+        "margin_inner_cm": 9.0,
+        "margin_outer_cm": 9.0,
+        "gutter_cm": 5.0,
+    }));
+    assert!(
+        cfg.margin_inner_cm.expect("inner") + cfg.margin_outer_cm.expect("outer") + cfg.gutter_cm
+            <= 20.0,
+        "the margins and gutter still consume the page: {:?}",
+        cfg.refusals
+    );
+    assert!(
+        cfg.refusals.iter().any(|r| r.key == "margin_inner_cm"),
+        "the inner margin was reduced without a word: {:?}",
+        cfg.refusals
+    );
 }

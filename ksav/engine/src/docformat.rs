@@ -197,7 +197,13 @@ impl Dialect {
 
     fn heading(self, level: u32, text: &str) -> String {
         match self {
-            Dialect::Markdown => format!("\n\n{} {}\n\n", "#".repeat(level.max(1) as usize), text),
+            Dialect::Markdown => {
+                // Markdown reads at most six hashes as a heading. A deeper
+                // level was written with its full count and stayed prose full
+                // of hashes; six is the deepest heading the format has.
+                let level = level.clamp(1, 6);
+                format!("\n\n{} {}\n\n", "#".repeat(level as usize), text)
+            }
             Dialect::Org => format!("\n\n{} {}\n\n", "*".repeat(level.max(1) as usize), text),
             Dialect::Plain => format!("\n\n{text}\n\n"),
         }
@@ -246,6 +252,7 @@ impl Dialect {
         // level. Continuation lines are indented to the marker's own width,
         // which is what both Markdown and Org read as nesting.
         let marker = match (self, kind) {
+            (Dialect::Plain, "number") => format!("{index}. "),
             (Dialect::Plain, _) => "• ".to_string(),
             (_, "number") => format!("{index}. "),
             _ => "- ".to_string(),
@@ -760,6 +767,10 @@ struct Walk<'a> {
     collected: Vec<String>,
     warnings: Vec<Warning>,
     depth: usize,
+    /// The emphasis classes open around the current call. A mark of the same
+    /// class nested inside itself is flattened instead of closing the outer
+    /// delimiter early (`**a **b****` was not bold, it was asterisks).
+    active_marks: Vec<&'static str>,
 }
 
 impl<'a> Walk<'a> {
@@ -1102,6 +1113,37 @@ impl<'a> Walk<'a> {
                     ),
                 );
                 out.push_str(&name);
+            } else if matches!(canon, "לטך" | "קונטקסט") {
+                // The block is already another engine's source. Printing its
+                // quoted string argument put the quotes and the escapes of the
+                // call into the exported file; its words are the source alone.
+                let args = node.args.map_or("", |(a, b)| &self.text[a..b]);
+                out.push_str(&first_string_arg(args).unwrap_or_default());
+            } else if canon == "ציון_מקור" || canon == "ציון" {
+                // A source citation and an inline reference print their words,
+                // not the quotes and named arguments of the call. The source's
+                // canonical name and place are what the page shows.
+                let text = if node.bodies.is_empty() {
+                    self.mark_text(&node, canon)
+                } else {
+                    self.inner(&node, false)
+                };
+                out.push_str(&text);
+            } else if matches!(
+                canon,
+                "מפתח_ענינים" | "מפתח_מקורות" | "מראה_מקומות" | "רשימת_סימונים"
+            ) {
+                // A collected index is built from the document's own marks at
+                // layout. The text writers have no index to build; writing the
+                // call's options as prose showed `כותרת: "..."` to the reader.
+                self.warn(
+                    "index",
+                    format!(
+                        "#{} has no {} equivalent — the collected index is left out",
+                        canon,
+                        self.dialect.name()
+                    ),
+                );
             } else if matches!(canon, "נוסחה" | "נוסחה_בשורה") {
                 let args = node.args.map_or("", |(a, b)| &self.text[a..b]);
                 let math = first_string_arg(args).unwrap_or_default();
@@ -1199,7 +1241,21 @@ impl<'a> Walk<'a> {
                 let groups: Vec<(usize, usize)> = if has_body {
                     node.bodies.clone()
                 } else {
-                    node.args.into_iter().collect()
+                    // A list without `פריט[…]` children is a list of bare
+                    // content arguments — `#רשימה([א], [ב])`. Passing the
+                    // whole argument list as one group made one item out of
+                    // every argument, brackets and commas included.
+                    node.args
+                        .map(|(a, b)| {
+                            split_args(self.text, self.facts, a, b)
+                                .into_iter()
+                                .filter(|(ga, gb)| {
+                                    let s = self.text[*ga..*gb].trim();
+                                    !s.is_empty() && arg_name_of(s).is_none()
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default()
                 };
                 let mut items: Vec<String> = Vec::new();
                 for (ga, gb) in groups {
@@ -1217,7 +1273,16 @@ impl<'a> Walk<'a> {
                             items.push(text);
                         }
                     } else {
-                        let text = self.walk(ga, gb, None, false).trim().to_string();
+                        let slice = self.text[ga..gb].trim();
+                        let lead = self.text[ga..gb].len() - self.text[ga..gb].trim_start().len();
+                        let (mut ca, mut cb) = (ga, gb);
+                        if slice.len() >= 2 && slice.starts_with('[') && slice.ends_with(']') {
+                            ca = ga + lead + 1;
+                            cb = gb
+                                - (self.text[ga..gb].len() - self.text[ga..gb].trim_end().len())
+                                - 1;
+                        }
+                        let text = self.walk(ca, cb, None, false).trim().to_string();
                         if !text.is_empty() {
                             items.push(text);
                         }
@@ -1278,8 +1343,27 @@ impl<'a> Walk<'a> {
                 let second = halves[1..].join(" ");
                 out.push_str(&self.dialect.pair(kind, &halves[0], &second));
             } else if let Some(kind) = emphasis_of(&node.name) {
-                let text = self.inner(&node, false);
+                // A mark of the same class nested inside itself is the outer
+                // mark's own text: wrapping it again closes the outer delimiter
+                // at the inner one, and what reached the file was literal
+                // asterisks (or slashes). The stack is pushed before the body
+                // is walked, so the inner mark sees its parent.
+                let nested = self.active_marks.contains(&kind);
+                if !nested {
+                    self.active_marks.push(kind);
+                }
+                let text = if node.bodies.is_empty() && matches!(canon, "גמרא" | "דיבור_המתחיל")
+                {
+                    self.mark_text(&node, canon)
+                } else {
+                    self.inner(&node, false)
+                };
+                if !nested {
+                    self.active_marks.pop();
+                }
                 if text.trim().is_empty() {
+                    out.push_str(&text);
+                } else if nested {
                     out.push_str(&text);
                 } else {
                     if !self.dialect.carries(kind) {
@@ -1336,6 +1420,80 @@ impl<'a> Walk<'a> {
 
     fn collect_before(&mut self, text: String) -> usize {
         self.collect(text)
+    }
+
+    /// The positional and named arguments of a call, as plain text. A named
+    /// argument's key is not prose.
+    fn call_args(&self, node: &Node) -> (Vec<String>, HashMap<String, String>) {
+        let mut positional = Vec::new();
+        let mut named = HashMap::new();
+        if let Some((a, b)) = node.args {
+            for (ga, gb) in split_args(self.text, self.facts, a, b) {
+                let slice = self.text[ga..gb].trim();
+                if slice.is_empty() {
+                    continue;
+                }
+                if let Some(key) = arg_name_of(slice) {
+                    if let Some(rest) = slice[key.len()..].strip_prefix(':') {
+                        named.insert(key.to_string(), plain_arg(rest));
+                        continue;
+                    }
+                }
+                positional.push(plain_arg(slice));
+            }
+        }
+        (positional, named)
+    }
+
+    /// What a collected-mark command prints, read from its arguments the way
+    /// the prelude reads them. Its words are content, not command syntax.
+    fn mark_text(&mut self, node: &Node, canon: &str) -> String {
+        let (positional, named) = self.call_args(node);
+        match canon {
+            "ציון_מקור" => {
+                let own = positional.get(1).cloned().unwrap_or_default();
+                if !own.trim().is_empty() {
+                    return own.trim().to_string();
+                }
+                let sefer = positional.first().cloned().unwrap_or_default();
+                let canon_sefer = if sefer.trim().is_empty() {
+                    String::new()
+                } else {
+                    crate::sefarim::canonical(sefer.trim())
+                };
+                let place = named
+                    .get("מקום")
+                    .or_else(|| named.get("place"))
+                    .cloned()
+                    .unwrap_or_default();
+                if place.trim().is_empty() {
+                    canon_sefer
+                } else {
+                    format!("{} {}", canon_sefer.trim(), place.trim())
+                        .trim()
+                        .to_string()
+                }
+            }
+            "גמרא" => {
+                let joined = positional
+                    .iter()
+                    .map(|s| s.trim())
+                    .filter(|s| !s.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                if joined.is_empty() {
+                    self.inner(node, false).trim().to_string()
+                } else {
+                    joined
+                }
+            }
+            _ => positional
+                .iter()
+                .map(|s| s.trim())
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join(" "),
+        }
     }
 
     fn inner(&mut self, node: &Node, between: bool) -> String {
@@ -1402,6 +1560,21 @@ fn first_string_arg(args: &str) -> Option<String> {
     None
 }
 
+/// One argument as the text it stands for, without its quoting syntax.
+///
+/// A string literal is unescaped; a content block is its inner text; anything
+/// else is itself. The mark commands below take their printed words as string
+/// literals, and writing the raw slice put the quote marks and the named
+/// argument (`מקום:`) into the exported prose.
+fn plain_arg(raw: &str) -> String {
+    let s = raw.trim();
+    if s.starts_with('"') {
+        first_string_arg(s).unwrap_or_default()
+    } else {
+        unquote_arg(s)
+    }
+}
+
 fn tidy(text: &str) -> String {
     let mut lines: Vec<String> = text
         .split('\n')
@@ -1447,6 +1620,7 @@ fn render(source: &str, dialect: Dialect) -> (String, Vec<Warning>) {
         collected: Vec::new(),
         warnings: deferred_warnings,
         depth: 0,
+        active_marks: Vec::new(),
     };
     let mut text = walk.walk(0, src.len(), None, false);
     if !walk.collected.is_empty() {
@@ -3663,5 +3837,114 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// A source citation and the other collected marks print their words, not
+    /// the call's quoting syntax: the exported sentence used to read
+    /// `"ברכות", מקום: "ל״ה ע״א"`, named argument and all.
+    #[test]
+    fn a_source_citation_exports_its_printed_words_without_its_argument_syntax() {
+        let text = "ראו #ציון_מקור(\"ברכות\", מקום: \"ל״ה ע״א\") וכן #גמרא(\"שבת\", \"ג.\").\n";
+        for to in ["markdown", "org", "plaintext"] {
+            let out = convert("ksav", to, text)["text"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            assert!(out.contains("ברכות ל״ה ע״א"), "{to}: {out}");
+            assert!(out.contains("שבת ג."), "{to}: {out}");
+            assert!(
+                !out.contains("מקום"),
+                "{to}: the argument name leaked: {out}"
+            );
+            assert!(!out.contains('"'), "{to}: the quotes leaked: {out}");
+        }
+    }
+
+    /// A collected index cannot be built by a text writer, but its options
+    /// are not prose either. They used to be written out literally.
+    #[test]
+    fn an_index_command_does_not_write_its_options_as_prose() {
+        let text = "לפני\n\n#מפתח_ענינים(כותרת: \"ענינים\")\n\n#רשימת_סימונים(\"ערך\", כותרת: \"רשימה\")\n\nאחרי\n";
+        for to in ["markdown", "org", "plaintext"] {
+            let answer = convert("ksav", to, text);
+            let out = answer["text"].as_str().unwrap();
+            assert!(out.contains("לפני") && out.contains("אחרי"), "{to}: {out}");
+            assert!(!out.contains("כותרת"), "{to}: {out}");
+            assert!(!out.contains("רשימה"), "{to}: {out}");
+            let warnings = answer["warnings"].as_array().unwrap();
+            assert!(
+                warnings.iter().any(|w| w["feature"] == "index"),
+                "{to}: {warnings:?}"
+            );
+        }
+    }
+
+    /// A list of bare content arguments is a list of items, not one item
+    /// carrying the whole argument list's brackets and commas. Plain text keeps
+    /// a numbered list's numbers too.
+    #[test]
+    fn a_list_of_bare_content_arguments_is_one_item_per_argument() {
+        for to in ["markdown", "org"] {
+            let out = convert("ksav", to, "#רשימה([א], [ב])\n")["text"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            assert!(out.contains("א") && out.contains("ב"), "{to}: {out}");
+            assert!(!out.contains('[') && !out.contains(']'), "{to}: {out}");
+            assert_eq!(out.matches("- ").count(), 2, "{to}: {out}");
+        }
+        let plain = convert("ksav", "plaintext", "#ממוספרת([א], [ב])\n")["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(plain.contains("1. א"), "{plain}");
+        assert!(plain.contains("2. ב"), "{plain}");
+        assert!(!plain.contains('•'), "{plain}");
+    }
+
+    /// Markdown has six heading levels. A deeper heading written as eight
+    /// hashes was not a heading at all in any Markdown reader.
+    #[test]
+    fn a_markdown_heading_deeper_than_six_is_still_a_heading() {
+        let md = convert("ksav", "markdown", "#כותרת(רמה: 8)[עמוק]\n")["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(md.starts_with("###### עמוק"), "{md}");
+        assert!(!md.contains("#######"), "{md}");
+    }
+
+    /// A foreign engine's source is kept as its source, not as the quoted
+    /// string literal of the call.
+    #[test]
+    fn a_foreign_source_export_keeps_the_source_without_its_quotes() {
+        for to in ["markdown", "org", "plaintext"] {
+            let out = convert("ksav", to, "#לטך(\"\\\\textbf{שלום}\")\n")["text"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            assert!(out.contains(r"\textbf{שלום}"), "{to}: {out}");
+            assert!(!out.contains('"'), "{to}: {out}");
+        }
+    }
+
+    /// A mark of the same class inside itself must not close the outer
+    /// delimiter early: `**a **b****` is not bold, it is asterisks.
+    #[test]
+    fn nested_same_kind_emphasis_stays_one_mark_in_each_dialect() {
+        let text = "טקסט #הדגשה[א #הדגשה[ב]] #נטוי[ג #נטוי[ד]]\n";
+        let md = convert("ksav", "markdown", text)["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(md.contains("**א ב**"), "{md}");
+        assert!(md.contains("*ג ד*"), "{md}");
+        assert!(!md.contains("**ב**"), "{md}");
+        let org = convert("ksav", "org", text)["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(org.contains("*א ב*"), "{org}");
+        assert!(org.contains("/ג ד/"), "{org}");
     }
 }

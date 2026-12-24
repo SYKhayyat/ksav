@@ -31,11 +31,12 @@
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
 
-use super::paint;
 use super::package;
+use super::paint;
 use super::{
     Block, BlockKind, Call, Cell, ChannelDecl, Command, Document, Flow, Foreign, Heading, Image,
-    Index, Inline, List, ListEntry, ListKind, Mark, Marked, Note, Opt, Placement, Table, Unit, Value,
+    Index, Inline, List, ListEntry, ListKind, Mark, Marked, Note, Opt, Placement, Table, Unit,
+    Value,
 };
 use crate::assets::Assets;
 use crate::DocConfig;
@@ -333,8 +334,7 @@ impl Exporter<'_> {
             self.push_bidi();
             self.push_spacing();
             if indent > 0 {
-                self.out
-                    .push_str(&format!("<w:ind w:left=\"{indent}\"/>"));
+                self.out.push_str(&format!("<w:ind w:left=\"{indent}\"/>"));
             }
             let align = self.default_align();
             self.out.push_str(&format!("<w:jc w:val=\"{align}\"/>"));
@@ -415,8 +415,7 @@ impl Exporter<'_> {
                     self.push_spacing();
                     if entry.indent > 0 {
                         let indent = i32::from(entry.indent) * 360;
-                        self.out
-                            .push_str(&format!("<w:ind w:left=\"{indent}\"/>"));
+                        self.out.push_str(&format!("<w:ind w:left=\"{indent}\"/>"));
                     }
                     self.out.push_str(&format!("<w:jc w:val=\"{align}\"/>"));
                     self.out.push_str("</w:pPr>");
@@ -1531,100 +1530,6 @@ fn has_visible(inlines: &[Inline]) -> bool {
 fn has_hebrew(text: &str) -> bool {
     text.chars()
         .any(|c| girsa_hebrew::is_hebrew_letter(c) || girsa_hebrew::is_mark(c))
-}
-
-fn flow_text(flow: &Flow) -> String {
-    let mut out = String::new();
-    for block in &flow.blocks {
-        if !out.is_empty() {
-            out.push(' ');
-        }
-        match &block.kind {
-            BlockKind::Paragraph(inlines) => out.push_str(&inline_text(inlines)),
-            BlockKind::Heading(h) => out.push_str(&inline_text(&h.body)),
-            BlockKind::List(l) => {
-                for entry in &l.items {
-                    match entry {
-                        ListEntry::Item(item) => out.push_str(&flow_text(item)),
-                        ListEntry::Other(inline) => {
-                            out.push_str(&inline_text(std::slice::from_ref(inline)))
-                        }
-                    }
-                }
-            }
-            BlockKind::Table(t) => {
-                for row in &t.rows {
-                    for cell in row {
-                        out.push_str(&flow_text(&cell.body));
-                        out.push(' ');
-                    }
-                }
-            }
-            BlockKind::Raw(raw) => out.push_str(&raw.source),
-            BlockKind::Parallel(p) => {
-                let (left, right) = super::parallel::sides(p);
-                out.push_str(&flow_text(&left));
-                out.push(' ');
-                out.push_str(&flow_text(&right));
-            }
-            BlockKind::ShowRegion(_) | BlockKind::Contents(_) | BlockKind::Index(_) => {}
-            BlockKind::Anchor(_)
-            | BlockKind::Channel(_)
-            | BlockKind::Region(_)
-            | BlockKind::Define(_) => {}
-        }
-    }
-    out
-}
-
-fn inline_text(inlines: &[Inline]) -> String {
-    let mut out = String::new();
-    for inline in inlines {
-        match inline {
-            Inline::Text(t) => out.push_str(t),
-            Inline::Space => out.push(' '),
-            Inline::Quote { double } => out.push(if *double { '"' } else { '\'' }),
-            Inline::Comment(_) | Inline::Anchor(_) => {}
-            Inline::Marked(m) => out.push_str(&inline_text(&m.body)),
-            Inline::Note(n) => {
-                let text = flow_text(&n.body);
-                if !text.trim().is_empty() {
-                    out.push_str(&format!(" ({})", text.trim()));
-                }
-            }
-            Inline::Reference(r) => out.push_str(&r.name),
-            Inline::Image(i) => out.push_str(&i.asset),
-            Inline::Foreign(f) => out.push_str(&f.source),
-            Inline::Call(c) => out.push_str(&call_text(c)),
-            Inline::Raw(raw) => out.push_str(&raw.source),
-        }
-    }
-    out
-}
-
-fn call_text(call: &Call) -> String {
-    let Some(args) = &call.args else {
-        return String::new();
-    };
-    let mut out = String::new();
-    for value in &args.positional {
-        match value {
-            Value::Content(flow) => {
-                if !out.is_empty() {
-                    out.push(' ');
-                }
-                out.push_str(&flow_text(flow));
-            }
-            Value::Str(s) => {
-                if !out.is_empty() {
-                    out.push(' ');
-                }
-                out.push_str(s);
-            }
-            _ => {}
-        }
-    }
-    out
 }
 
 fn channel_placements(flow: &Flow) -> HashMap<String, Option<Placement>> {
@@ -2941,7 +2846,10 @@ mod tests {
         let cfg = rtl_setup();
         let (exported, files) = package(body, &cfg, &Assets::default());
         let document = text_of(&files, "word/document.xml");
-        assert!(document.contains("TOC \\o \"1-9\" \\h \\z \\u"), "{document}");
+        assert!(
+            document.contains("TOC \\o \"1-9\" \\h \\z \\u"),
+            "{document}"
+        );
         assert_eq!(document.matches("w:fldCharType=\"begin\"").count(), 1);
         assert_eq!(document.matches("w:fldCharType=\"separate\"").count(), 1);
         assert_eq!(document.matches("w:fldCharType=\"end\"").count(), 1);
@@ -2969,13 +2877,26 @@ mod tests {
         let index = &document[heading..];
         let positions: Vec<usize> = ["גמרא", "שבת", "הדלקה", "תפילין"]
             .into_iter()
-            .map(|entry| index.find(entry).unwrap_or_else(|| panic!("{entry} missing from {index}")))
+            .map(|entry| {
+                index
+                    .find(entry)
+                    .unwrap_or_else(|| panic!("{entry} missing from {index}"))
+            })
             .collect();
-        assert!(positions.windows(2).all(|w| w[0] < w[1]), "entries are not sorted: {index}");
-        assert_eq!(document.matches("w:hyperlink w:anchor=\"ksav_ref_").count() >= 4, true);
-        assert!(document.contains("w:name=\"ksav_ref_"), "mark anchors missing");
         assert!(
-            !exported.warnings.iter().any(|w| w.feature == "#מפתח_ענינים"),
+            positions.windows(2).all(|w| w[0] < w[1]),
+            "entries are not sorted: {index}"
+        );
+        assert!(document.matches("w:hyperlink w:anchor=\"ksav_ref_").count() >= 4);
+        assert!(
+            document.contains("w:name=\"ksav_ref_"),
+            "mark anchors missing"
+        );
+        assert!(
+            !exported
+                .warnings
+                .iter()
+                .any(|w| w.feature == "#מפתח_ענינים"),
             "index was warned about: {:?}",
             exported.warnings
         );
@@ -2989,13 +2910,27 @@ mod tests {
         let document = text_of(&files, "word/document.xml");
         let heading = document.find("מפתח המקורות").expect("the index title");
         let index = &document[heading..];
-        assert!(index.contains("משנה וגמרא"), "the kind group heading is missing: {index}");
+        assert!(
+            index.contains("משנה וגמרא"),
+            "the kind group heading is missing: {index}"
+        );
         let positions: Vec<usize> = ["ברכות", "שבת", "בבא בתרא"]
             .into_iter()
-            .map(|entry| index.find(entry).unwrap_or_else(|| panic!("{entry} missing from {index}")))
+            .map(|entry| {
+                index
+                    .find(entry)
+                    .unwrap_or_else(|| panic!("{entry} missing from {index}"))
+            })
             .collect();
-        assert!(positions.windows(2).all(|w| w[0] < w[1]), "sefarim are not in Shas order: {index}");
-        assert!(index.contains("xlink") || index.contains("w:hyperlink") || document.contains("w:hyperlink"));
+        assert!(
+            positions.windows(2).all(|w| w[0] < w[1]),
+            "sefarim are not in Shas order: {index}"
+        );
+        assert!(
+            index.contains("xlink")
+                || index.contains("w:hyperlink")
+                || document.contains("w:hyperlink")
+        );
     }
 
     /// A note inside a note has no Word footnote form, so it becomes a
@@ -3077,14 +3012,7 @@ mod tests {
         let cfg = rtl_setup();
         let (exported, files) = package(body, &cfg, &Assets::default());
         let footnotes = text_of(&files, "word/footnotes.xml");
-        for needle in [
-            "<w:numPr>",
-            "<w:tbl>",
-            "<w:b/>",
-            "ברשימה",
-            "בתא",
-            "מודגש",
-        ] {
+        for needle in ["<w:numPr>", "<w:tbl>", "<w:b/>", "ברשימה", "בתא", "מודגש"] {
             assert!(footnotes.contains(needle), "{needle} missing: {footnotes}");
         }
         for label in ["1.1", "1.2"] {
@@ -3099,5 +3027,4 @@ mod tests {
             exported.warnings
         );
     }
-
 }

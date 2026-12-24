@@ -661,10 +661,9 @@ fn mark_record(call: &Call) -> Option<IndexMark> {
         return None;
     };
     let args = call.args.as_ref()?;
-    let listed = !args
-        .named
-        .iter()
-        .any(|o| (o.name == "ברשימה" || o.name == "inlist") && matches!(o.value, Value::Bool(false)));
+    let listed = !args.named.iter().any(|o| {
+        (o.name == "ברשימה" || o.name == "inlist") && matches!(o.value, Value::Bool(false))
+    });
     if !listed {
         return None;
     }
@@ -710,13 +709,9 @@ fn mark_record(call: &Call) -> Option<IndexMark> {
             }
         }
         "גמרא" => {
-            let entry = format!(
-                "{} {}",
-                positional(0).trim(),
-                positional(1).trim()
-            )
-            .trim()
-            .to_string();
+            let entry = format!("{} {}", positional(0).trim(), positional(1).trim())
+                .trim()
+                .to_string();
             IndexMark {
                 anchor: 0,
                 class: "גמרא",
@@ -1072,10 +1067,7 @@ fn pad6(n: u32) -> String {
 /// gematria compared by value, the amud as a second key.
 fn place_key(place: &str) -> String {
     let s = place;
-    let amud = s.contains(':')
-        || s.contains("ע\"ב")
-        || s.contains("ע״ב")
-        || s.ends_with('b');
+    let amud = s.contains(':') || s.contains("ע\"ב") || s.contains("ע״ב") || s.ends_with('b');
     let mut clean = s.to_string();
     for junk in [
         "ע״א", "ע״ב", "ע\"א", "ע\"ב", "דף", ".", ":", "״", "\"", "׳", "'", " ", "a", "b",
@@ -1108,14 +1100,23 @@ fn kind_heading(kind: &str) -> &'static str {
 
 /// Build the list a collected-list block prints, sorted and grouped as the
 /// Typst prelude does it.
+/// A topic under collection: its term, its own anchors, and each sub-entry's.
+type TopicGroup = (String, Vec<u32>, Vec<(String, Vec<u32>)>);
+/// A sefer under collection: its name, order, kind, and the places cited in it.
+type SeferGroup = (String, u32, &'static str, Vec<(String, Vec<u32>)>);
+
 #[must_use]
 pub fn index_list(kind: &IndexKind, options: &[Opt], marks: &[IndexMark]) -> IndexList {
-    let heading_level = if matches!(kind, IndexKind::Places) { 2 } else { 1 };
+    let heading_level = if matches!(kind, IndexKind::Places) {
+        2
+    } else {
+        1
+    };
     let title = index_title(kind, options);
     let mut items = Vec::new();
     match kind {
         IndexKind::Topics => {
-            let mut groups: Vec<(String, Vec<u32>, Vec<(String, Vec<u32>)>)> = Vec::new();
+            let mut groups: Vec<TopicGroup> = Vec::new();
             for m in marks.iter().filter(|m| m.class == "ערך") {
                 let at = match groups.iter().position(|(term, ..)| *term == m.entry) {
                     Some(i) => i,
@@ -1134,7 +1135,7 @@ pub fn index_list(kind: &IndexKind, options: &[Opt], marks: &[IndexMark]) -> Ind
                     }
                 }
             }
-            groups.sort_by(|a, b| index_sort_key(&a.0).cmp(&index_sort_key(&b.0)));
+            groups.sort_by_key(|a| index_sort_key(&a.0));
             for (term, anchors, mut subs) in groups {
                 items.push(IndexItem::Entry(IndexEntry {
                     text: term,
@@ -1142,7 +1143,7 @@ pub fn index_list(kind: &IndexKind, options: &[Opt], marks: &[IndexMark]) -> Ind
                     indent: 0,
                     bold: true,
                 }));
-                subs.sort_by(|a, b| index_sort_key(&a.0).cmp(&index_sort_key(&b.0)));
+                subs.sort_by_key(|a| index_sort_key(&a.0));
                 for (sub, anchors) in subs {
                     items.push(IndexItem::Entry(IndexEntry {
                         text: sub,
@@ -1158,8 +1159,7 @@ pub fn index_list(kind: &IndexKind, options: &[Opt], marks: &[IndexMark]) -> Ind
                 option_value(options, &["קבוצות", "groups"]),
                 Some(Value::Bool(false))
             );
-            let mut sefarim: Vec<(String, u32, &'static str, Vec<(String, Vec<u32>)>)> =
-                Vec::new();
+            let mut sefarim: Vec<SeferGroup> = Vec::new();
             for m in marks.iter().filter(|m| m.class == "ציון_מקור") {
                 let at = match sefarim.iter().position(|(name, ..)| *name == m.sefer) {
                     Some(i) => i,
@@ -1195,7 +1195,7 @@ pub fn index_list(kind: &IndexKind, options: &[Opt], marks: &[IndexMark]) -> Ind
                     bold: true,
                 }));
                 places.retain(|(place, ..)| !place.is_empty());
-                places.sort_by(|a, b| place_key(&a.0).cmp(&place_key(&b.0)));
+                places.sort_by_key(|a| place_key(&a.0));
                 for (place, anchors) in places {
                     items.push(IndexItem::Entry(IndexEntry {
                         text: place,
@@ -1222,7 +1222,7 @@ pub fn index_list(kind: &IndexKind, options: &[Opt], marks: &[IndexMark]) -> Ind
                 }
             }
             if sort {
-                entries.sort_by(|a, b| index_sort_key(&a.0).cmp(&index_sort_key(&b.0)));
+                entries.sort_by_key(|a| index_sort_key(&a.0));
             }
             for (text, anchors) in entries {
                 items.push(IndexItem::Entry(IndexEntry {
@@ -1312,11 +1312,7 @@ fn has_index_inlines(inlines: &[Inline], found: &mut bool) {
         match inline {
             Inline::Marked(m) => has_index_inlines(&m.body, found),
             Inline::Note(n) => has_index_flow(&n.body, found),
-            Inline::Call(c) => {
-                if mark_record(c).is_some() {
-                    *found = true;
-                }
-            }
+            Inline::Call(c) if mark_record(c).is_some() => *found = true,
             _ => {}
         }
     }

@@ -338,8 +338,10 @@ impl Exporter<'_> {
                     }
                     if !entry.text.is_empty() {
                         if entry.bold {
-                            self.out
-                                .push_str(&format!("<strong>{}</strong>", escape_text(&entry.text)));
+                            self.out.push_str(&format!(
+                                "<strong>{}</strong>",
+                                escape_text(&entry.text)
+                            ));
                         } else {
                             self.out.push_str(&escape_text(&entry.text));
                         }
@@ -350,10 +352,8 @@ impl Exporter<'_> {
                         }
                         let key = format!("ksav_idx_{anchor}");
                         let id = self.bookmark_id(&key);
-                        self.out.push_str(&format!(
-                            "<a href=\"#ksav_ref_{id}\">{}</a>",
-                            i + 1
-                        ));
+                        self.out
+                            .push_str(&format!("<a href=\"#ksav_ref_{id}\">{}</a>", i + 1));
                     }
                     self.out.push_str("</p>");
                 }
@@ -365,9 +365,8 @@ impl Exporter<'_> {
     /// heading, linked into the heading's chapter when that is another file.
     fn write_contents(&mut self) {
         let entries = self.toc_entries.clone();
-        self.out.push_str(
-            "<nav class=\"contents\"><h2>תוכן העניינים</h2><ol class=\"toc\">",
-        );
+        self.out
+            .push_str("<nav class=\"contents\"><h2>תוכן העניינים</h2><ol class=\"toc\">");
         for entry in &entries {
             let bookmark = format!("ksav_toc_{}", entry.index);
             let id = self.bookmark_id(&bookmark);
@@ -613,9 +612,7 @@ impl Exporter<'_> {
                 BlockKind::Channel(_)
                 | BlockKind::Region(_)
                 | BlockKind::Define(_)
-                | BlockKind::ShowRegion(_)
-                | BlockKind::Contents(_)
-                | BlockKind::Index(_) => {}
+                | BlockKind::ShowRegion(_) => {}
             }
         }
     }
@@ -1577,7 +1574,10 @@ mod tests {
         assert!(one.contains("href=\"chapter2.xhtml#ksav_ref_"), "{one}");
         assert!(two.contains("<span id=\"ksav_ref_"), "{two}");
         for wanted in ["פרק א", "סעיף"] {
-            assert!(one.contains(wanted), "{wanted} missing from contents: {one}");
+            assert!(
+                one.contains(wanted),
+                "{wanted} missing from contents: {one}"
+            );
         }
         assert!(
             !exported.warnings.iter().any(|w| w.feature == "#תוכן"),
@@ -1596,9 +1596,16 @@ mod tests {
         let index = &three[heading..];
         let positions: Vec<usize> = ["גמרא", "שבת", "הדלקה", "תפילין"]
             .into_iter()
-            .map(|entry| index.find(entry).unwrap_or_else(|| panic!("{entry} missing from {index}")))
+            .map(|entry| {
+                index
+                    .find(entry)
+                    .unwrap_or_else(|| panic!("{entry} missing from {index}"))
+            })
             .collect();
-        assert!(positions.windows(2).all(|w| w[0] < w[1]), "entries are not sorted: {index}");
+        assert!(
+            positions.windows(2).all(|w| w[0] < w[1]),
+            "entries are not sorted: {index}"
+        );
         assert!(index.contains("href=\"chapter1.xhtml#ksav_ref_"), "{index}");
         assert!(index.contains("href=\"chapter2.xhtml#ksav_ref_"), "{index}");
         let one = text_of(&files, "OEBPS/text/chapter1.xhtml");
@@ -1606,7 +1613,10 @@ mod tests {
         let two = text_of(&files, "OEBPS/text/chapter2.xhtml");
         assert!(two.contains("<span id=\"ksav_ref_"), "{two}");
         assert!(
-            !exported.warnings.iter().any(|w| w.feature == "#מפתח_ענינים"),
+            !exported
+                .warnings
+                .iter()
+                .any(|w| w.feature == "#מפתח_ענינים"),
             "index was warned about: {:?}",
             exported.warnings
         );
@@ -1620,12 +1630,22 @@ mod tests {
         let one = text_of(&files, "OEBPS/text/chapter1.xhtml");
         let heading = one.find("מפתח המקורות").expect("the index title");
         let index = &one[heading..];
-        assert!(index.contains("משנה וגמרא"), "the kind group heading is missing: {index}");
+        assert!(
+            index.contains("משנה וגמרא"),
+            "the kind group heading is missing: {index}"
+        );
         let positions: Vec<usize> = ["ברכות", "שבת", "בבא בתרא"]
             .into_iter()
-            .map(|entry| index.find(entry).unwrap_or_else(|| panic!("{entry} missing from {index}")))
+            .map(|entry| {
+                index
+                    .find(entry)
+                    .unwrap_or_else(|| panic!("{entry} missing from {index}"))
+            })
             .collect();
-        assert!(positions.windows(2).all(|w| w[0] < w[1]), "sefarim are not in Shas order: {index}");
+        assert!(
+            positions.windows(2).all(|w| w[0] < w[1]),
+            "sefarim are not in Shas order: {index}"
+        );
         assert!(index.contains("href=\"#ksav_ref_"), "{index}");
     }
 
@@ -1697,5 +1717,4 @@ mod tests {
             "{chapter}"
         );
     }
-
 }

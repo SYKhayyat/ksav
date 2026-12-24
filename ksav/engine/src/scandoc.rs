@@ -601,9 +601,7 @@ impl DocScan {
         // line is read as, and a window scan starting at the line would not
         // know the state the line began in. Those edits are rare enough to
         // answer whole.
-        let lexical = |s: &str| {
-            s.contains(['\n', '\r', '"', '`', '/', '*', '\\', '#'])
-        };
+        let lexical = |s: &str| s.contains(['\n', '\r', '"', '`', '/', '*', '\\', '#']);
         if structural(insert)
             || structural(&old[byte_from..byte_to])
             || lexical(insert)

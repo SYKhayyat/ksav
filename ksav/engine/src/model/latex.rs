@@ -60,8 +60,8 @@ use super::paint::{self, Forms};
 use super::tex::{plain_name, tex, Out, Tex};
 use super::{
     parallel, Args, Block, BlockKind, Call, Colour, Command, Document, Engine, Flow, Gap, Heading,
-    Index, Inline, ListEntry, ListKind, Mark, Measure, Note, Opt, Parallel, ParallelLayout, Placement,
-    Table, Unprintable, Value,
+    Index, Inline, ListEntry, ListKind, Mark, Measure, Note, Opt, Parallel, ParallelLayout,
+    Placement, Table, Unprintable, Value,
 };
 use crate::assets::Assets;
 use crate::DocConfig;

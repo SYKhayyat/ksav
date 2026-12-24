@@ -976,9 +976,8 @@ fn html_export_keeps_grid_layouts_and_renders_the_contents() {
     // A bare `#תוכן` is what the writer enters; it must be a list of headings,
     // not the function name as a code block.
     let contents = "#תוכן\n\n#כותרת1[פרק א]\n\nטקסט";
-    let (html, _) =
-        ksav_engine::compile_html(contents, &DocConfig::default(), &Assets::default())
-            .unwrap_or_else(|d| panic!("html export failed: {d:?}"));
+    let (html, _) = ksav_engine::compile_html(contents, &DocConfig::default(), &Assets::default())
+        .unwrap_or_else(|d| panic!("html export failed: {d:?}"));
     assert!(
         !html.contains("<code data-lang=\"typc\">תוכן</code>"),
         "the contents came out as a code block: {html}"

@@ -733,7 +733,10 @@ fn a_long_parallel_chunk_with_notes_builds_with_context() {
     // source with that put back before asking for the words.
     let printed = tex.replace("\\letterunderscore{}", "_");
     for want in ["סוף_שמאל", "הערת שמאל", "סוף_ימין", "הערת ימין"] {
-        assert!(printed.contains(want), "{want} missing from the ConTeXt source");
+        assert!(
+            printed.contains(want),
+            "{want} missing from the ConTeXt source"
+        );
     }
     let Some(install) = tex::detect().filter(|i| tex::context_binary(i).is_some()) else {
         assert!(

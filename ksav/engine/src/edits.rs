@@ -3164,7 +3164,7 @@ fn doc_lang_in(
     let mut inner: Option<(usize, &str)> = None;
     let mut he = 0i32;
     let mut en = 0i32;
-    for n in &ns {
+    for n in ns {
         let lang = crate::docnodes::lang_of(&n.name);
         if lang == "en" {
             en += 1;
@@ -3247,6 +3247,7 @@ fn tiered_note_snippet(tier: usize, lang: &str) -> String {
     }
 }
 
+#[cfg(test)]
 fn legal_at(doc: &str, pos: usize, command: &str) -> Option<&'static str> {
     let facts = scan_bytes(doc, false);
     let ns = nodes(doc, &facts);
@@ -3628,6 +3629,7 @@ fn note_for(snippet: &str) -> Option<Value> {
 /// and a third time in `doc_lang`, and `translated` rebuilt the whole facts
 /// table twice for good measure. Every one of those is the same document, so
 /// the caller scans once and hands the result down.
+#[allow(clippy::too_many_arguments)] // one request's parts, each already scanned by the caller
 fn plan_one(
     text: &str,
     from: usize,
@@ -3638,12 +3640,8 @@ fn plan_one(
     facts: &crate::scan::Facts,
     ns: &[Node],
 ) -> Value {
-    let snippet_in_series = continue_level(
-        text,
-        from,
-        &continue_series(text, from, raw, ns),
-        facts,
-    );
+    let snippet_in_series =
+        continue_level(text, from, &continue_series(text, from, raw, ns), facts);
     if let Some(note) = note_for(&snippet_in_series) {
         return json!({ "result": { "kind": "note", "pick": note["pick"], "marker": note["marker"] } });
     }
@@ -3675,19 +3673,18 @@ fn plan_one(
             _ => None,
         });
     if let Some(kind) = kind {
-        if to > from {
-            if items_for(&text[from..to]).len() > 1 {
-                let lang = if written.as_deref().is_some_and(|w| {
-                    w.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
-                }) {
-                    "en"
-                } else {
-                    "he"
-                };
-                if let Some((t, caret)) = make_list(text, ns, from, to, kind, lang) {
-                    let caret16 = u16(&t, caret);
-                    return json!({ "result": { "kind": "rewrite", "text": t, "caret": caret16 } });
-                }
+        if to > from && items_for(&text[from..to]).len() > 1 {
+            let lang = if written
+                .as_deref()
+                .is_some_and(|w| w.chars().next().is_some_and(|c| c.is_ascii_alphabetic()))
+            {
+                "en"
+            } else {
+                "he"
+            };
+            if let Some((t, caret)) = make_list(text, ns, from, to, kind, lang) {
+                let caret16 = u16(&t, caret);
+                return json!({ "result": { "kind": "rewrite", "text": t, "caret": caret16 } });
             }
         }
     }
@@ -3768,7 +3765,16 @@ pub fn insertedit_request(input: &str) -> Reply {
             let when_silent = v.get("whenSilent").and_then(Value::as_str).unwrap_or("he");
             let facts = scan_bytes(text, false);
             let ns = nodes(text, &facts);
-            Reply::ok(plan_one(text, from, to, sel_text, raw, when_silent, &facts, &ns))
+            Reply::ok(plan_one(
+                text,
+                from,
+                to,
+                sel_text,
+                raw,
+                when_silent,
+                &facts,
+                &ns,
+            ))
         }
         // The menu asks about every command row at once: the same question as
         // `plan` for a list of snippets at one caret, with one scan of the
@@ -4129,7 +4135,9 @@ mod tests {
         let many = value(insertedit_request(
             &json!({"text": text, "op": "plan-many", "pos": pos, "snippets": snippets}).to_string(),
         ));
-        let results = many["results"].as_array().expect("plan-many returns results");
+        let results = many["results"]
+            .as_array()
+            .expect("plan-many returns results");
         assert_eq!(results.len(), snippets.len());
         for (i, snippet) in snippets.iter().enumerate() {
             let one = value(insertedit_request(
@@ -4451,7 +4459,11 @@ mod tests {
         // were asked with a range equal to the node and answered null.
         let text = "לפני #הדגשה[מילה בתוך תג] אחרי.";
         let from = u16p(text, text.find("#הדגשה").unwrap());
-        let to = from + "#הדגשה[מילה בתוך תג]".chars().map(char::len_utf16).sum::<usize>();
+        let to = from
+            + "#הדגשה[מילה בתוך תג]"
+                .chars()
+                .map(char::len_utf16)
+                .sum::<usize>();
         let at = value(commandedit_request(
             &json!({"text": text, "op": "entity-at", "from": from, "to": to}).to_string(),
         ));

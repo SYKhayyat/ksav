@@ -2384,7 +2384,10 @@ fn deep_notes_on_notes_with_tiers_and_streams_round_trip_on_typst() {
 #[test]
 fn contents_is_a_typed_block_and_keeps_its_call() {
     let flow = model::lower("#תוכן()\n\n#כותרת1[א]\n");
-    assert!(matches!(flow.blocks.first().map(|b| &b.kind), Some(BlockKind::Contents(_))));
+    assert!(matches!(
+        flow.blocks.first().map(|b| &b.kind),
+        Some(BlockKind::Contents(_))
+    ));
     let written = emit(&flow);
     assert!(written.contains("#תוכן()"), "{written}");
     assert_eq!(model::lower(&written), flow);
@@ -2408,7 +2411,10 @@ fn each_collected_list_is_a_typed_block_and_round_trips() {
     for (source, command) in cases {
         let flow = model::lower(source);
         assert!(
-            matches!(flow.blocks.first().map(|b| &b.kind), Some(BlockKind::Index(_))),
+            matches!(
+                flow.blocks.first().map(|b| &b.kind),
+                Some(BlockKind::Index(_))
+            ),
             "{command} did not lower to an index block: {source}"
         );
         let written = emit(&flow);

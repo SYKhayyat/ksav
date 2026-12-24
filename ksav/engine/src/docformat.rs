@@ -497,11 +497,7 @@ fn resolve_deferred(text: &str) -> (String, Vec<Warning>) {
     let refs: Vec<&Node> = ns
         .iter()
         .filter(|n| rules.refs.contains_key(&n.name))
-        .filter(|n| {
-            !all_defs
-                .iter()
-                .any(|d| d.from <= n.from && n.to <= d.to)
-        })
+        .filter(|n| !all_defs.iter().any(|d| d.from <= n.from && n.to <= d.to))
         .collect();
     if refs.is_empty() && bodies.is_empty() {
         return (text.to_string(), Vec::new());
@@ -2916,5 +2912,4 @@ mod tests {
             }
         }
     }
-
 }

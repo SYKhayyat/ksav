@@ -289,8 +289,7 @@ impl Exporter<'_> {
                 .push_str("<text:p text:style-name=\"Text_20_body\">");
             match item {
                 package::IndexItem::Group(text) => {
-                    self.out
-                        .push_str("<text:span text:style-name=\"Strong\">");
+                    self.out.push_str("<text:span text:style-name=\"Strong\">");
                     self.out.push_str(&escape_text(text));
                     self.out.push_str("</text:span>");
                 }
@@ -301,8 +300,7 @@ impl Exporter<'_> {
                     }
                     if !entry.text.is_empty() {
                         if entry.bold {
-                            self.out
-                                .push_str("<text:span text:style-name=\"Strong\">");
+                            self.out.push_str("<text:span text:style-name=\"Strong\">");
                             self.out.push_str(&escape_text(&entry.text));
                             self.out.push_str("</text:span>");
                         } else {
@@ -338,7 +336,8 @@ impl Exporter<'_> {
              <text:index-title text:name=\"Contents_Head\"><text:p text:style-name=\"Heading_20_1\">תוכן העניינים</text:p></text:index-title>",
         );
         for entry in &entries {
-            self.out.push_str("<text:p text:style-name=\"Text_20_body\">");
+            self.out
+                .push_str("<text:p text:style-name=\"Text_20_body\">");
             self.out.push_str(&format!(
                 "<text:a xlink:type=\"simple\" xlink:href=\"#ksav_toc_{}\">",
                 entry.index
@@ -346,7 +345,8 @@ impl Exporter<'_> {
             self.out.push_str(&escape_text(&entry.text));
             self.out.push_str("</text:a></text:p>");
         }
-        self.out.push_str("</text:index-body></text:table-of-content>");
+        self.out
+            .push_str("</text:index-body></text:table-of-content>");
     }
 }
 
@@ -611,9 +611,7 @@ impl Exporter<'_> {
                 BlockKind::Channel(_)
                 | BlockKind::Region(_)
                 | BlockKind::Define(_)
-                | BlockKind::ShowRegion(_)
-                | BlockKind::Contents(_)
-                | BlockKind::Index(_) => {}
+                | BlockKind::ShowRegion(_) => {}
             }
         }
     }
@@ -1824,13 +1822,26 @@ mod tests {
         let index = &content[heading..];
         let positions: Vec<usize> = ["גמרא", "שבת", "הדלקה", "תפילין"]
             .into_iter()
-            .map(|entry| index.find(entry).unwrap_or_else(|| panic!("{entry} missing from {index}")))
+            .map(|entry| {
+                index
+                    .find(entry)
+                    .unwrap_or_else(|| panic!("{entry} missing from {index}"))
+            })
             .collect();
-        assert!(positions.windows(2).all(|w| w[0] < w[1]), "entries are not sorted: {index}");
-        assert!(index.contains("<text:a xlink:type=\"simple\" xlink:href=\"#ksav_ref_"));
-        assert!(content.contains("<text:bookmark text:name=\"ksav_ref_"), "mark anchors missing");
         assert!(
-            !exported.warnings.iter().any(|w| w.feature == "#מפתח_ענינים"),
+            positions.windows(2).all(|w| w[0] < w[1]),
+            "entries are not sorted: {index}"
+        );
+        assert!(index.contains("<text:a xlink:type=\"simple\" xlink:href=\"#ksav_ref_"));
+        assert!(
+            content.contains("<text:bookmark text:name=\"ksav_ref_"),
+            "mark anchors missing"
+        );
+        assert!(
+            !exported
+                .warnings
+                .iter()
+                .any(|w| w.feature == "#מפתח_ענינים"),
             "index was warned about: {:?}",
             exported.warnings
         );
@@ -1844,12 +1855,22 @@ mod tests {
         let content = text_of(&files, "content.xml");
         let heading = content.find("מפתח המקורות").expect("the index title");
         let index = &content[heading..];
-        assert!(index.contains("משנה וגמרא"), "the kind group heading is missing: {index}");
+        assert!(
+            index.contains("משנה וגמרא"),
+            "the kind group heading is missing: {index}"
+        );
         let positions: Vec<usize> = ["ברכות", "שבת", "בבא בתרא"]
             .into_iter()
-            .map(|entry| index.find(entry).unwrap_or_else(|| panic!("{entry} missing from {index}")))
+            .map(|entry| {
+                index
+                    .find(entry)
+                    .unwrap_or_else(|| panic!("{entry} missing from {index}"))
+            })
             .collect();
-        assert!(positions.windows(2).all(|w| w[0] < w[1]), "sefarim are not in Shas order: {index}");
+        assert!(
+            positions.windows(2).all(|w| w[0] < w[1]),
+            "sefarim are not in Shas order: {index}"
+        );
         assert!(index.contains("xlink:href=\"#ksav_ref_"));
     }
 
@@ -1869,10 +1890,7 @@ mod tests {
             1,
             "{content}"
         );
-        assert!(
-            content.contains("<text:note text:id=\"ftn1\""),
-            "{content}"
-        );
+        assert!(content.contains("<text:note text:id=\"ftn1\""), "{content}");
 
         for label in ["1.1", "1.1.1", "1.1.1.1"] {
             let key = label.replace('.', "_");
@@ -1952,5 +1970,4 @@ mod tests {
             exported.warnings
         );
     }
-
 }

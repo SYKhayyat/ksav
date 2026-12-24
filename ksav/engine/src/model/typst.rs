@@ -29,9 +29,8 @@ use std::collections::HashSet;
 
 use super::vocab;
 use super::{
-    Block, BlockKind, Call, Define, Document, Flow, Gap, IndexKind, Inline, ListEntry, Measure, Opt,
-    Raw,
-    RawShape, Unit, Value,
+    Block, BlockKind, Call, Define, Document, Flow, Gap, IndexKind, Inline, ListEntry, Measure,
+    Opt, Raw, RawShape, Unit, Value,
 };
 use crate::assets::Assets;
 use crate::escape;

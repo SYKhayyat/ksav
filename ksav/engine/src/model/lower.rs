@@ -13,9 +13,8 @@ use super::vocab::{self, Entry};
 use super::{
     Anchor, Block, BlockKind, Call, Cell, ChannelDecl, Command, Comment, Contents, Define, Flow,
     Foreign, Gap, Heading, Image, Index, IndexKind, Inline, List, ListEntry, Marked, Measure, Note,
-    Opt, Parallel,
-    ParallelAnchoring, ParallelLayout, Param, Placement, Raw, RawShape, RawWhy, Reference,
-    RegionDecl, ShowRegion, Span, Value,
+    Opt, Parallel, ParallelAnchoring, ParallelLayout, Param, Placement, Raw, RawShape, RawWhy,
+    Reference, RegionDecl, ShowRegion, Span, Value,
 };
 use crate::diagnostics::Offsets;
 
@@ -628,9 +627,7 @@ impl Cx<'_> {
         match expr.kind() {
             SyntaxKind::FuncCall => self.call(expr).unwrap_or_else(expression),
             // A bare name: `#מעבר_עמוד`, the command's value.
-            SyntaxKind::Ident => self
-                .bare(expr.leaf_text())
-                .unwrap_or_else(|why| expression(why)),
+            SyntaxKind::Ident => self.bare(expr.leaf_text()).unwrap_or_else(expression),
             SyntaxKind::LetBinding => match self.define(expr, hash) {
                 Some(define) => Lowered::Block(BlockKind::Define(define)),
                 None => statement("let"),

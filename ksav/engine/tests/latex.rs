@@ -775,15 +775,19 @@ fn every_command_body_builds_with_lualatex() {
 fn completion_does_not_dim_a_command_with_a_body() {
     use ksav_engine::model::capability::command_support;
     use ksav_engine::model::Engine;
-    let dimmed: Vec<&str> = command_support()
+    // An approximation is dimmed on purpose (a formula's source is set as
+    // text, and `a_formula_in_a_tex_engine_is_reported_as_text` holds that
+    // report). What a body rules out is a *refusal*: a command the engine
+    // prints must never be offered as unsupported.
+    let refused: Vec<&str> = command_support()
         .into_iter()
-        .filter(|s| s.engine == Engine::Latex)
+        .filter(|s| s.engine == Engine::Latex && s.kind == "refused")
         .map(|s| s.command)
         .collect();
     for name in latex::bodies().keys() {
         assert!(
-            !dimmed.contains(name),
-            "{name} has a LaTeX body but completion dims it"
+            !refused.contains(name),
+            "{name} has a LaTeX body but completion refuses it"
         );
     }
 }

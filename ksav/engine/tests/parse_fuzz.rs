@@ -512,13 +512,21 @@ fn a_mutated_small_document_is_a_refusal_naming_a_line_or_a_page_without_syntax(
                     .map(|r| r.text)
                     .collect::<Vec<_>>()
                     .join("");
+                // A `#` the writer escaped (`\#`) is their own text, not a
+                // command that leaked: allow as many literal hashes as the
+                // document wrote escapes for.
+                let escaped = text.matches("\\#").count();
+                let mut seen = 0usize;
                 let mut chars = printed.chars().peekable();
                 while let Some(c) = chars.next() {
                     if c == '#' && chars.peek().is_some_and(|n| (*n).is_alphabetic()) {
-                        panic!(
-                            "{id}: the engine printed source syntax on the page:\n{printed}\n\
-                             Document:\n{text:?}"
-                        );
+                        seen += 1;
+                        if seen > escaped {
+                            panic!(
+                                "{id}: the engine printed source syntax on the page:\n{printed}\n\
+                                 Document:\n{text:?}"
+                            );
+                        }
                     }
                 }
             }

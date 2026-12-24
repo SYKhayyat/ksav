@@ -173,7 +173,10 @@ fn a_table_inside_a_context_pair_is_a_natural_table() {
     for word in ["ראש", "שני", "א", "ב", "Translation"] {
         assert!(tex.contains(word), "{word} missing from:\n{tex}");
     }
-    assert_eq!(tex.matches("\\starttabulate").count(), 1, "{tex}");
+    // The pair's own tabulate lives inside \startksavpair, so the source names
+    // it once; the table inside the cell must not open a tabulate at all.
+    assert_eq!(tex.matches("\\startksavpair").count(), 1, "{tex}");
+    assert_eq!(tex.matches("\\starttabulate").count(), 0, "{tex}");
     assert_eq!(tex.matches("\\stoptabulate").count(), 1, "{tex}");
 }
 
@@ -726,8 +729,11 @@ fn a_long_parallel_chunk_with_notes_builds_with_context() {
     let tex = context::emit(&doc);
     assert_eq!(tex.matches("\\startksavpair").count(), 1, "{tex}");
     assert_eq!(tex.matches("\\stoptabulate").count(), 1, "{tex}");
+    // ConTeXt prints an underscore as `\letterunderscore{}`, so read the
+    // source with that put back before asking for the words.
+    let printed = tex.replace("\\letterunderscore{}", "_");
     for want in ["סוף_שמאל", "הערת שמאל", "סוף_ימין", "הערת ימין"] {
-        assert!(tex.contains(want), "{want} missing from the ConTeXt source");
+        assert!(printed.contains(want), "{want} missing from the ConTeXt source");
     }
     let Some(install) = tex::detect().filter(|i| tex::context_binary(i).is_some()) else {
         assert!(

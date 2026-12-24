@@ -405,15 +405,19 @@ fn population(docs: &[Doc], count: usize) -> Vec<(usize, String, String, String)
 #[test]
 fn a_near_miss_mutation_of_the_corpus_is_a_verdict_from_the_parser() {
     let docs = corpus();
-    assert!(
-        std::env::var_os("CI").is_none(),
-        "KSAV_FUZZ is honoured only where somebody chose it, not in CI"
-    );
-    let count = std::env::var("KSAV_FUZZ")
-        .ok()
-        .and_then(|v| v.parse::<usize>().ok())
-        .unwrap_or(MUTATIONS.len() * docs.len())
-        .max(1);
+    // `KSAV_FUZZ` widens the grid on a desk. In CI the per-push grid is the
+    // default: an exported value that leaked into the runner would turn the
+    // engine job into an hours-long run, and the nightly's big walk is the node
+    // rules' (`generated.mjs`, where the workflow sets `KSAV_FUZZ=400` on
+    // purpose), not this test's. So the knob is honoured only outside CI.
+    let asked = if std::env::var_os("CI").is_some() {
+        None
+    } else {
+        std::env::var("KSAV_FUZZ")
+            .ok()
+            .and_then(|v| v.parse::<usize>().ok())
+    };
+    let count = asked.unwrap_or(MUTATIONS.len() * docs.len()).max(1);
     let made = population(&docs, count);
     assert!(
         made.len() >= count / 2,
@@ -483,14 +487,17 @@ fn a_mutated_small_document_is_a_refusal_naming_a_line_or_a_page_without_syntax(
         "only {} small corpus documents — the compile sample would measure almost nothing",
         small.len()
     );
-    assert!(
-        std::env::var_os("CI").is_none(),
-        "KSAV_FUZZ_COMPILE is honoured only where somebody chose it, not in CI"
-    );
-    let count = std::env::var("KSAV_FUZZ_COMPILE")
-        .ok()
-        .and_then(|v| v.parse::<usize>().ok())
-        .unwrap_or(32);
+    // The knob widens the compiled sample on a desk; in CI the per-push 32 is
+    // what runs, so a stray export cannot stretch the engine job (see
+    // `KSAV_FUZZ` above).
+    let count = if std::env::var_os("CI").is_some() {
+        32
+    } else {
+        std::env::var("KSAV_FUZZ_COMPILE")
+            .ok()
+            .and_then(|v| v.parse::<usize>().ok())
+            .unwrap_or(32)
+    };
     let made = population(&small, count);
 
     let cfg = DocConfig::default();

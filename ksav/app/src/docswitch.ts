@@ -44,7 +44,7 @@ import { ask, askText } from "./formmodal";
 import { troubleSaid } from "./diagnostics";
 import * as paneplaces from "./paneplaces";
 import { updateCounts } from "./wordcount";
-import { indexDescribes, noteIndexLanded, onIndexInstall } from "./notes";
+import { indexDescribes, noteIndexLanded, notesIn, onIndexInstall, type NoteSpan } from "./notes";
 
 /**
  * What the switch machine borrows from the shell: the state factory (the
@@ -623,6 +623,35 @@ export function windowOpened(doc: { id: string; body: string; layout?: unknown }
  *
  * Returns whether the default window was derived again.
  */
+/** The box a derived window puts a caret at `pos` in: the notes box that takes the note, else the body. */
+function restoreCaretAfterDerive(text: string, pos: number, focus: boolean): void {
+  const all = notesIn(text);
+  let inNote: NoteSpan | null = null;
+  for (const n of all) {
+    if (!n.hasBody || pos < n.bodyFrom || pos > n.bodyTo) continue;
+    if (!inNote || n.depth > inNote.depth) inNote = n;
+  }
+  const takes = (scope: panes.Leaf["view"]["scope"], n: NoteSpan): boolean => {
+    if (scope.part !== "notes") return false;
+    if ((scope.under ?? "all") !== "all") return false;
+    const [lo, hi] =
+      scope.depth === undefined ? [1, Infinity] : typeof scope.depth === "number" ? [scope.depth, scope.depth] : scope.depth;
+    const d = n.depth + 1;
+    if (d < lo || d > hi) return false;
+    return !scope.series || scope.series.includes(n.series);
+  };
+  const leaves = panes.leaves(panestate.paneTree);
+  const target = inNote
+    ? leaves.find((l) => l.view.mode !== "preview" && takes(l.view.scope, inNote!))
+    : leaves.find((l) => l.view.mode !== "preview" && l.view.scope.part === "body");
+  const v = target ? panestate.paneViewOf(target.id) : undefined;
+  if (!target || !v) return;
+  panestate.setFocusedPane(target.id);
+  runtime.setView(v);
+  v.dispatch({ selection: { anchor: Math.min(pos, v.state.doc.length) }, scrollIntoView: true });
+  if (focus) v.focus();
+}
+
 export function noteIndexInstalled(text: string): boolean {
   if (text !== runtime.docText()) return false;
   let redrew = false;
@@ -639,13 +668,19 @@ export function noteIndexInstalled(text: string): boolean {
         // no document follows whichever is focused, so another tab's document
         // could appear here (#352). Name this document on every box, then draw:
         // `redrawTree` rebuilds the panes, and `setPaneTree` alone does not.
-        // The focus is dropped because the surviving boxes are new leaves with
-        // new ids; panehost moves it to a live leaf once the window is drawn.
         // Saved only where an earlier save already filed the window on the record.
+        const before = runtime.view;
+        const caret = before?.state.selection.main.head ?? null;
+        const hadFocus = !!before?.hasFocus;
         panestate.setPaneTree(next);
         retargetPanes(null, cur.id);
         panestate.setFocusedPane(null);
         panestate.redrawTree(panestate.paneTree, runtime.currentDoc.layout !== undefined);
+        // A new box for the first note typed into an empty document is made a
+        // round trip after the keystroke, so the writer is still typing. Keep
+        // the caret where it was, in the box that now shows that spot: the
+        // notes box when the caret is inside a note body, the body otherwise.
+        if (caret !== null) restoreCaretAfterDerive(text, caret, hadFocus);
         refreshTabStrip();
         // The record follows the window it just derived, so the next answer is
         // read against the boxes that are on screen now.

@@ -1067,6 +1067,55 @@ try {
     }
   }
 
+  // ---- the first note typed into an empty document appears at once
+  {
+    const win = await openWindow(app, { width: 1440, height: 900, init: [PICK_FILE] });
+    const { page, errors, close } = win;
+    try {
+      await page.evaluate(() => {
+        window.__pick = { name: "empty.ksav", bytes: [] };
+      });
+      await fileMenu(page, "open");
+      await page.waitForFunction(
+        () => {
+          const v = document.querySelector("[data-pane] .cm-content")?.cmView?.rootView?.view;
+          return !!v && v.state.doc.length === 0;
+        },
+        null,
+        { timeout: 20_000 },
+      );
+      await page.waitForTimeout(500);
+      await page.evaluate(() => {
+        document.querySelector("[data-pane] .cm-content").cmView.rootView.view.focus();
+      });
+      await page.keyboard.type("#הערה[");
+      await page.waitForFunction(
+        () => document.querySelectorAll("[data-pane] .notes-box-head, [data-pane] .cm-notes-list").length > 0,
+        null,
+        { timeout: 8_000 },
+      );
+      await page.waitForTimeout(200);
+      await page.keyboard.insertText("שלום עולם");
+      await page.waitForTimeout(500);
+      const panes = await page.evaluate(PANES);
+      const body = panes.find((p) => !p.notes);
+      const notes = panes.find((p) => p.notes);
+      record(
+        "first note: the notes box shows it whole at once",
+        !!notes && notes.inner.includes("שלום עולם") && !notes.text.includes("#הערה"),
+        notes?.inner.slice(0, 120) ?? "(no notes box)",
+      );
+      record(
+        "first note: the body box holds only the marker",
+        !!body && body.fn >= 1 && !body.text.includes("שלום עולם"),
+        `${body?.fn} marker(s); ${body?.text.slice(0, 120)}`,
+      );
+      record("first note: nothing threw", errors.length === 0, errors.slice(0, 3).join(" | "));
+    } finally {
+      await close();
+    }
+  }
+
 } finally {
   await app.close();
 }

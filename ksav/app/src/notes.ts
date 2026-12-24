@@ -666,10 +666,17 @@ export function deleteNote(doc: string, note: NoteSpan): { text: string; caret: 
 export function hasLine(doc: string, line: string): boolean {
   const head = line.split("(")[0].trim();
   if (!head) return false;
+  // A command name ends where the identifier ends: `#הערות_בסוף_צד` is a
+  // different call from `#הערות_בסוף`, and `#endnotes_side` from `#endnotes`.
+  const hasCommand = (name: string) =>
+    new RegExp(
+      `(?:^|[^\\p{L}\\p{N}_-])${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\p{L}\\p{N}_-])`,
+      "u",
+    ).test(doc);
   return (
-    doc.includes(head) ||
-    doc.includes(translated(head, "he")) ||
-    doc.includes(translated(head, "en"))
+    hasCommand(head) ||
+    hasCommand(translated(head, "he")) ||
+    hasCommand(translated(head, "en"))
   );
 }
 

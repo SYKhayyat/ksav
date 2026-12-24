@@ -279,6 +279,9 @@ impl<'a, 'b> Distributor<'a, 'b, '_, '_, '_> {
         // If the line doesn't fit and a followup region may improve things,
         // finish the region.
         if !self.regions.size.y.fits(line.frame.height()) && self.regions.may_progress() {
+            // Ksav #387: the entry of a note anchored in this line must move
+            // with the line, not stay behind in this region.
+            self.composer.drop_footnotes_in(&line.frame);
             return Err(Stop::Finish(false));
         }
 
@@ -293,6 +296,8 @@ impl<'a, 'b> Distributor<'a, 'b, '_, '_, '_> {
                 .nth(1)
                 .is_some_and(|region| region.y.fits(line.need))
         {
+            // Ksav #387: as above, the line migrates, so its notes migrate.
+            self.composer.drop_footnotes_in(&line.frame);
             return Err(Stop::Finish(false));
         }
 

@@ -525,7 +525,7 @@ impl<'a, 'b> Composer<'a, 'b, '_, '_> {
         }
 
         // Save the footnote's frame.
-        area.push_footnote(self.config, first);
+        area.push_footnote(self.config, first, Some(loc));
         area.skips.push(loc);
         regions.size.y -= note_need;
 
@@ -570,7 +570,7 @@ impl<'a, 'b> Composer<'a, 'b, '_, '_> {
 
         // Save the footnote's frame.
         let frame = iter.next().unwrap();
-        area.push_footnote(self.config, frame);
+        area.push_footnote(self.config, frame, None);
 
         // Save the spill.
         if !iter.as_slice().is_empty() {
@@ -578,6 +578,22 @@ impl<'a, 'b> Composer<'a, 'b, '_, '_> {
         }
 
         Ok(())
+    }
+
+    /// Drop footnote entries placed for a line that is moving to the next
+    /// region, so that each entry follows its marker (#387).
+    pub fn drop_footnotes_in(&mut self, frame: &Frame) {
+        if self.config.mode != FlowMode::Root {
+            return;
+        }
+        let mut notes = vec![];
+        find_in_frame_impl::<FootnoteElem>(&mut notes, frame, Abs::zero());
+        for (_, note) in notes {
+            let Some(loc) = note.location() else { continue };
+            if self.column_insertions.has_footnote(loc) {
+                self.column_insertions.remove_footnote(self.config, loc);
+            }
+        }
     }
 
     /// Checks whether an insertion was already processed and doesn't need to be
@@ -679,7 +695,10 @@ pub(super) struct InsertionMark {
 struct Insertions<'a, 'b> {
     top_floats: Vec<(&'b PlacedChild<'a>, Frame)>,
     bottom_floats: Vec<(&'b PlacedChild<'a>, Frame)>,
-    footnotes: Vec<Frame>,
+    // Ksav #387: each entry carries the location of the note it belongs to,
+    // so a relayout can drop it again when its line migrates. `None` is a
+    // spill, whose location lives in `Work`.
+    footnotes: Vec<(Option<Location>, Frame)>,
     footnote_separator: Option<Frame>,
     top_size: Abs,
     bottom_size: Abs,
@@ -738,10 +757,47 @@ impl<'a, 'b> Insertions<'a, 'b> {
     }
 
     /// Add a footnote to the bottom area.
-    fn push_footnote(&mut self, config: &Config, frame: Frame) {
+    ///
+    /// The location is the note's own location when the entry was laid out in
+    /// this region, and `None` for a spill whose location lives in `Work`.
+    fn push_footnote(&mut self, config: &Config, frame: Frame, loc: Option<Location>) {
         self.width.set_max(frame.width());
         self.bottom_size += config.footnote.gap + frame.height();
-        self.footnotes.push(frame);
+        self.footnotes.push((loc, frame));
+    }
+
+    /// Whether this region holds the entry of the note at `loc` (#387).
+    fn has_footnote(&self, loc: Location) -> bool {
+        self.footnotes.iter().any(|(l, _)| *l == Some(loc))
+    }
+
+    /// Drop the entry and skip of the note at `loc`.
+    ///
+    /// Used when a relayout moves the note's origin line to the next region:
+    /// the entry must follow the line instead of staying behind on a page its
+    /// marker never reaches (#387).
+    fn remove_footnote(&mut self, config: &Config, loc: Location) {
+        let mut removed = false;
+        let mut height = Abs::zero();
+        self.footnotes.retain(|(l, frame)| {
+            if *l == Some(loc) {
+                removed = true;
+                height += config.footnote.gap + frame.height();
+                false
+            } else {
+                true
+            }
+        });
+        if !removed {
+            return;
+        }
+        self.bottom_size -= height;
+        self.skips.retain(|&l| l != loc);
+        if self.footnotes.is_empty() {
+            if let Some(frame) = self.footnote_separator.take() {
+                self.bottom_size -= config.footnote.clearance + frame.height();
+            }
+        }
     }
 
     /// Add a footnote separator to the bottom area.
@@ -820,7 +876,7 @@ impl<'a, 'b> Insertions<'a, 'b> {
             output.push_frame(Point::with_y(y), frame);
         }
 
-        for frame in self.footnotes {
+        for (_, frame) in self.footnotes {
             offset_bottom += config.footnote.gap;
             let y = offset_bottom;
             offset_bottom += frame.height();

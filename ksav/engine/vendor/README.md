@@ -1,20 +1,21 @@
 # The vendored `typst-layout`
 
 `typst-layout/` is a copy of the crates.io crate **`typst-layout` 0.15.0** with
-a footnote fix applied on top, and `typst-layout.patch` is the diff between the
-pristine crate and this copy. Nothing else in the directory is Ksav's: the
+two footnote fixes applied on top, and `typst-layout.patch` is the diff between
+the pristine crate and this copy. Nothing else in the directory is Ksav's: the
 crate's own source, manifest and README are upstream's, unedited.
 
 ## Why
 
-The fault is upstream's, it is in `typst-layout`'s column composition loop, and
-it prints a footnote entry on a page its marker is not on:
+Both faults are upstream's, both are in `typst-layout`'s column composition
+loop, and both print a footnote entry on a page its marker is not on:
 
 | Ksav issue | What goes wrong | Upstream |
 | --- | --- | --- |
 | #386 | A run of sticky headings migrates to the next page and leaves its notes' entries behind on the page before. `Composer` only snapshots `work` and `items`, so the column insertions and skips added in the earlier relayout pass survive the restore. | typst/typst#5314 |
+| #387 | A line carrying several notes is laid out near the bottom of a page; `Composer::footnotes` places the first note's entry and asks for a relayout; the line then no longer fits and moves to the next page, leaving that entry (and its skip) behind. | typst/typst#5314 |
 
-**Upstream issue: <https://github.com/typst/typst/issues/5314>.** The fix is not
+**Upstream issue: <https://github.com/typst/typst/issues/5314>.** Neither fix is
 in a released crate as of 0.15.0, so the patched copy is selected with
 `[patch.crates-io]`.
 
@@ -31,11 +32,20 @@ Two files, both in the flow composer:
     restored to is the one remembered from the **first** pass that reached it,
     because the note was already placed in an earlier relayout pass of the same
     column.
+  - `Insertions::footnotes` becomes `Vec<(Option<Location>, Frame)>` (#387):
+    each entry knows the note it belongs to; a spill passes `None`, since its
+    location lives in `Work`.
+  - `Insertions::has_footnote` / `remove_footnote` and
+    `Composer::drop_footnotes_in` (#387): drop the entries and skips of the
+    notes anchored in a frame that is moving, recompute the insertion height and
+    drop the footnote separator when nothing is left.
 - `ksav/engine/vendor/typst-layout/src/flow/distribute.rs`
   - `DistributionSnapshot` carries the insertion mark and `restore` rolls the
     column insertions back to it (#386).
+  - `Distributor::line` calls `drop_footnotes_in` on both region-finishing paths
+    (#387), so the entries follow their line to the next region.
 
-The patch is 173 lines, 10 hunks and no other file changes — the vendored copy is
+The patch is 306 lines, 17 hunks and no other file changes — the vendored copy is
 **not** run through `cargo fmt`, so the diff stays readable and re-applies.
 
 ## Who uses it
@@ -94,9 +104,9 @@ cd ksav/engine/vendor/typst-layout && patch -p1 < ../typst-layout.patch
 
    `ksav/engine/vendor/typst-layout/src/flow/compose.rs` is where both fixes live
    and where upstream touches the same functions most often; a rejected hunk
-   there is a conflict to resolve by hand — the invariant to keep is the one in
-   the table above (a restored sticky group's insertions roll back with it).
-   Delete any
+   there is a conflict to resolve by hand — the two invariants to keep are the
+   same as in the table above (a restored sticky group's insertions roll back
+   with it; a line that migrates takes its notes' entries with it). Delete any
    `.orig`/`.rej` files a reject leaves behind; vendored files carry no backup
    copies.
 
@@ -121,14 +131,14 @@ V=ksav/engine/vendor/typst-layout
    `ksav/app/src-tauri`. If the requirement line (`typst-layout = "0.15"`) in
    `ksav/engine/Cargo.toml` no longer admits the new version, bump it there.
 6. **Run the guard and the two regression tests:**
-   `cargo test --test heading_notes` in `ksav/engine`, then the whole engine
-   suite.
+   `cargo test --test vendored_layout --test heading_notes --test footnote_relayout`
+   in `ksav/engine`, then the whole engine suite.
 
 ## When upstream ships the fix
 
 Drop the `[patch.crates-io]` block from the three manifests, delete this
 directory and `typst-layout.patch`, remove `ksav/engine/tests/vendored_layout.rs`
 and `.github/workflows/upstream-watch.yml` with its script and test, and let the
-lock files resolve the registry crate again. `heading_notes.rs` stays: it is the
-test for #386 and it passes against the pristine crate once upstream has the fix
-in.
+lock files resolve the registry crate again. `heading_notes.rs` and
+`footnote_relayout.rs` stay: they are the tests for #386 and #387 and they pass
+against the pristine crate once upstream has the fix in.

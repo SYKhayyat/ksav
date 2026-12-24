@@ -39,6 +39,7 @@ import { matchFraction, clampScroll } from "./panescroll";
 import * as docs from "./docs";
 import * as marks from "./marks";
 import * as find from "./find";
+import { revealNoteAt } from "./notenav";
 // # The wiring
 //
 // What the rows dispatch to that is still shell-held arrives as one registered
@@ -507,8 +508,12 @@ export function goToOffset(at: number) {
     target.dispatch({ selection: { anchor: p }, scrollIntoView: where !== "preview" });
     target.focus();
     runtime.setView(target);
+    void revealNoteAt(target, p);
   } else {
     jumpTo(at, where !== "preview");
+    if (focused && focused.state.selection.main.head === Math.min(at, focused.state.doc.length)) {
+      void revealNoteAt(focused, focused.state.selection.main.head);
+    }
   }
   // Ask the preview for the place the line **printed**, whatever `outlineJump`
   // says about the caret.

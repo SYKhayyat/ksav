@@ -724,7 +724,8 @@ export function findInstance(doc: string, kind: StyleCommand, pos: number): Inst
   let bestDepth = -1;
   for (const n of scan(doc).nodes) {
     if (!names.has(n.name)) continue;
-    if (pos < n.from || pos > n.to) continue;
+    // `to` is one past the closing bracket: the caret is inside only up to it.
+    if (pos < n.from || pos >= n.to) continue;
     if (n.depth < bestDepth) continue;
     const raw = n.args ? argSpans(doc, n.args.from, n.args.to) : [];
     bestDepth = n.depth;
@@ -1152,7 +1153,8 @@ export function customStyleAt(doc: string, pos: number): CustomStyle | null {
   for (const n of scan(doc).nodes) {
     const style = byName.get(n.name);
     if (!style || !n.hash) continue;
-    if (pos < n.from || pos > n.to) continue;
+    // `to` is one past the closing bracket: the caret is inside only up to it.
+    if (pos < n.from || pos >= n.to) continue;
     if (n.depth < bestDepth) continue;
     bestDepth = n.depth;
     best = style;

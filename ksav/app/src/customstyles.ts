@@ -82,7 +82,8 @@ export function unwrapCustomStyle(name: string) {
   // Innermost first, the same rule `customStyleAt` uses to decide which style the
   // dropdown is showing — so the pair always act on the same one.
   const node = scanDoc(view.state.doc)
-    .nodes.filter((n) => n.hash && n.name === name && pos >= n.from && pos <= n.to && n.bodies.length)
+    // `to` is one past the closing bracket: the caret is inside only up to it.
+    .nodes.filter((n) => n.hash && n.name === name && pos >= n.from && pos < n.to && n.bodies.length)
     .sort((a, b) => b.depth - a.depth)[0];
   if (!node) return;
   const body = node.bodies[node.bodies.length - 1];

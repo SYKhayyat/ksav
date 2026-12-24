@@ -240,6 +240,22 @@ Body`;
     check("emphasis is not a styleable element", styles.findInstance("#הדגשה[חזק]\n", "lists", 8), null);
   }
 
+  {
+    // The end of a call is exclusive: a caret standing on the space right after
+    // `#כותרת1[פרק]` is in the prose, not inside the heading.
+    const doc = "#כותרת1[פרק] אחר";
+    check(
+      "a caret at the end of the body is inside the heading",
+      styles.findInstance(doc, "headings", doc.indexOf("פרק") + 2)?.name,
+      "כותרת1",
+    );
+    check(
+      "a caret right after the closing bracket is outside",
+      styles.findInstance(doc, "headings", doc.indexOf(" אחר")),
+      null,
+    );
+  }
+
   // -------------------------------------- writing one element's own settings
 
   {
@@ -598,6 +614,11 @@ Body`;
       "שאלה",
     );
     check("and outside it, none", styles.customStyleAt(doc, doc.indexOf("אחר")), null);
+    check(
+      "and right after its closing bracket, none either",
+      styles.customStyleAt(doc, doc.indexOf(" אחר")),
+      null,
+    );
     // Standing on the definition is standing in the document, not in styled text:
     // the dropdown must not claim the paragraph is a style because the caret
     // happens to be on the `#let` line.

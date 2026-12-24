@@ -15,7 +15,7 @@
 
 import { t, tf } from "./i18n";
 import { el } from "./dom";
-import { docTextOf } from "./spans";
+import { docTextOf, matchGroup } from "./spans";
 import * as runtime from "./runtime";
 import * as panelrows from "./panelrows";
 import type { PanelRow, PanelList } from "./panelrows";
@@ -380,21 +380,11 @@ export function titleOffsetOf(doc: string, from: number, title: string): number 
   if (!title) return null;
   const open = doc.indexOf("[", from);
   if (open < 0) return null;
-  let depth = 0;
-  let close = -1;
-  for (let i = open; i < doc.length; i++) {
-    const ch = doc[i];
-    if (ch === "\\") {
-      i++;
-      continue;
-    }
-    if (ch === "[") depth++;
-    else if (ch === "]" && --depth === 0) {
-      close = i;
-      break;
-    }
-  }
-  const end = close < 0 ? doc.length : close;
+  // The matching closer is the scanner's answer, not a second bracket counter
+  // here: one that ignores strings and escapes reports the wrong group for a
+  // title holding a `]` in a string or an escaped bracket.
+  const close = matchGroup(doc, open);
+  const end = close === null ? doc.length : close;
   const i = doc.indexOf(title, open + 1);
   return i < 0 || i + title.length > end ? null : i;
 }

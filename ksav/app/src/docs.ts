@@ -335,6 +335,9 @@ function readJson<T>(key: string, fallback: T): T {
 
 let index: LibraryEntry[] = [];
 
+/** Documents deleted this session; late writes to one are ignored. */
+const deletedDocs = new Set<string>();
+
 /**
  * The library, newest first.
  *
@@ -554,6 +557,12 @@ async function fileAssets(assets: DocAsset[]): Promise<StoredAsset[]> {
  * admitted this session) throws, so the caller cannot believe a save landed.
  */
 export async function putDoc(doc: KsavDoc): Promise<void> {
+  // A save that was queued before the document was deleted must not bring it
+  // back. Deleting the open document leaves it as `runtime.currentDoc` until
+  // the switch completes, and `openDoc` flushes saves before switching — so the
+  // deleted document's own stale object was written straight back into the
+  // library, with its text. A tombstone makes deletion final for late writes.
+  if (deletedDocs.has(doc.id)) return;
   if (doc.fileBacked) {
     const text = serializeDoc(doc, settings.customCommands);
     const written = await boundFiles.write(doc.id, text);
@@ -747,6 +756,7 @@ export async function appendToBody(id: string, entry: string): Promise<boolean> 
 }
 
 export async function deleteDoc(id: string): Promise<void> {
+  deletedDocs.add(id);
   index = index.filter((e) => e.id !== id);
   writeIndex();
   if (currentId() === id) localStorage.removeItem(CURRENT_KEY);
@@ -779,6 +789,7 @@ export async function createDoc(
   opts: { fileBacked?: boolean } = {},
 ): Promise<KsavDoc> {
   const doc: KsavDoc = { id: newId(), title, body, assets, updated: Date.now() };
+  deletedDocs.delete(doc.id);
   if (customCommands?.trim()) doc.customCommands = customCommands;
   // A *new* document starts laid out the way this writer has said new documents
   // should be (B26) — `settingsPageSetup`, which is what *set as default* writes.

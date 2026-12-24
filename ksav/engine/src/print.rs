@@ -447,22 +447,27 @@ pub fn clean(body: &str, cfg: &DocConfig) -> String {
     if !cfg.strip_nikud && !cfg.strip_taamim && cfg.shemos.is_off() {
         return body.to_string();
     }
+    // The name rules read the pointing before anything strips it: a pointed
+    // `אֲדֹנִי` ("my lord") is a different word from the name, and after
+    // `strip_nikud` the two have the same letters. The rule decides on the
+    // pointed word, then the marks it kept are stripped from the printed page.
+    let named = if cfg.shemos.is_off() {
+        body.to_string()
+    } else {
+        replace_names(body, &cfg.shemos)
+    };
     let stripped: String = if cfg.strip_nikud || cfg.strip_taamim {
-        body.chars()
+        named
+            .chars()
             .filter(|c| !((cfg.strip_taamim && is_taamim(*c)) || (cfg.strip_nikud && is_nikud(*c))))
             .collect()
     } else {
-        body.to_string()
-    };
-    let named = if cfg.shemos.is_off() {
-        stripped
-    } else {
-        replace_names(&stripped, &cfg.shemos)
+        named
     };
     if cfg.shemos.replace.is_empty() {
-        named
+        stripped
     } else {
-        apply_replacements(&named, &cfg.shemos.replace)
+        apply_replacements(&stripped, &cfg.shemos.replace)
     }
 }
 
@@ -777,6 +782,32 @@ mod tests {
             },
         );
         assert_eq!(out, "בראשית ברא אלקים");
+    }
+
+    #[test]
+    fn stripping_marks_does_not_turn_a_pointed_ordinary_word_into_a_name() {
+        // The pointed words are what tell `my lord` and `my demon` from the
+        // names. Stripping first would erase that evidence and print a name in
+        // place of an ordinary word, so the rules read the pointing first.
+        let a = DocConfig {
+            strip_nikud: true,
+            ..with(Shemos {
+                adnus: NameRule::on(ADNUS),
+                ..Default::default()
+            })
+        };
+        assert_eq!(clean(ADNUS_SECULAR, &a), "אדני");
+        let s = DocConfig {
+            strip_nikud: true,
+            ..with(Shemos {
+                shakai: NameRule::on(SHAKAI),
+                ..Default::default()
+            })
+        };
+        assert_eq!(clean(SHAKAI_SECULAR, &s), "שדי");
+        // The name still becomes its printed form, marks and all.
+        assert_eq!(clean(ADNUS_DIVINE, &a), "אד׳");
+        assert_eq!(clean(SHAKAI_DIVINE, &s), "ש׳");
     }
 
     #[test]

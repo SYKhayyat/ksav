@@ -449,6 +449,47 @@ pub(crate) fn italic_warning(
     Some(said)
 }
 
+/// The characters the laid-out pages could not find a glyph for.
+///
+/// Typst draws `.notdef` for a character no face has, and says nothing about
+/// it: an emoji, a rare symbol or a letter from a script none of the bundled
+/// fonts covers comes out as an empty box with no diagnostic. The writer is
+/// entitled to know which character did it and that choosing or attaching a
+/// font that has it is the fix.
+pub(crate) fn missing_glyph_warning(doc: &PagedDocument, body: &str) -> Option<Diagnostic> {
+    let missing = crate::probe::missing_glyphs(doc);
+    if missing.is_empty() {
+        return None;
+    }
+    let list = missing
+        .iter()
+        .map(|c| format!("'{c}' (U+{:04X})", *c as u32))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut said = Diagnostic::ours(
+        "warning",
+        format!(
+            concat!(
+                "התווים האלה אינם קיימים באף אחד מהגופנים הזמינים ולכן יודפסו כמשבצות ריקות: {list}. ",
+                "צרפו גופן שיש בו אותם או החליפו אותם · ",
+                "These characters are not in any available font and will print as empty boxes: {list}. ",
+                "Attach a font that has them, or replace them",
+            ),
+            list = list,
+        ),
+    );
+    // A character the source itself carries can be pointed at; one the prelude
+    // or a template added has no line of the writer's to name.
+    if let Some(c) = missing.first() {
+        if let Some(at) = body.find(*c) {
+            let (line, column) = line_column(body, at);
+            said.line = Some(line);
+            said.column = Some(column);
+        }
+    }
+    Some(said)
+}
+
 pub(crate) fn bundled_fonts() -> Vec<&'static [u8]> {
     vec![
         FONT_FRANK_REG,
@@ -788,6 +829,9 @@ pub fn compile_parts(
             // the bottom of the sheet with nothing reported (#74). The document
             // compiled, so this is the only place the loss is visible.
             diagnostics.extend(crate::diagnostics::overflow_audit(&doc, body));
+            // A character no available font can draw is a `.notdef` box on the
+            // page and nothing in Typst's own warnings. Say which one.
+            diagnostics.extend(missing_glyph_warning(&doc, body));
             diagnostics.extend(italic.clone());
             diagnostics.extend(dangling.clone());
             diagnostics.extend(stray.clone());

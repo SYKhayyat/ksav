@@ -1409,6 +1409,23 @@
   }
 }
 
+// A family with the bundled pointed face behind it.
+//
+// Frank Ruhl Hofshi is the default body face and carries no cantillation
+// accents: Typst's implicit fallback then leaves the failed glyphs as .notdef
+// boxes in the laid-out text beside the real fallback ones, so a pointed line
+// with te'amim comes out spaced with tofu. Naming David Libre explicitly as the
+// next family makes the fallback shape the cluster cleanly in the face that
+// has the mark. A writer's own family list keeps its order and gains the
+// bundled pointed face when it does not name it already.
+#let _font_chain(f) = {
+  if f == none { none } else if type(f) == array {
+    if "David Libre" in f { f } else { f + ("David Libre",) }
+  } else {
+    (f, "David Libre")
+  }
+}
+
 // A per-tier value: an array is per-tier, 1-based, falling back outside its
 // range; anything else is one value for every tier.
 //
@@ -7366,7 +7383,7 @@
       // and `auto` is the *first available* family rather than the inherited
       // one, so a heading with no family of its own must not name the argument
       // at all.
-      ..(if _cfg_pick(c, "גופן", lvl, none) != none { (font: _cfg_pick(c, "גופן", lvl, none)) } else { (:) }),
+      ..(if _cfg_pick(c, "גופן", lvl, none) != none { (font: _font_chain(_cfg_pick(c, "גופן", lvl, none))) } else { (:) }),
       size: _cfg_pick(c, "גודל", lvl, 1em),
       weight: _cfg_pick(c, "משקל", lvl, "bold"),
       fill: _cfg_pick(c, "צבע", lvl, luma(0)),
@@ -7813,7 +7830,7 @@
   let _grid = _bl_read(רשת_בסיס, גודל, ratio: רשת_יחס)
   let _gmin = רשת_מרווח_מזערי
   _bl_grid.update(_grid)
-  set text(font: גופן, size: גודל, lang: שפה, dir: כיוון)
+  set text(font: _font_chain(גופן), size: גודל, lang: שפה, dir: כיוון)
   set text(..(if _grid != none { (top-edge: _bl_edges.top, bottom-edge: _bl_edges.bottom) } else { (:) }))
   // Every n-th line numbered, in the margin. `true` means every fifth, which is
   // what a critical edition sets; a number means every n-th.
@@ -8300,8 +8317,8 @@
 // own face when none of them is present. A commentary that comes out in Frank
 // Ruhl is a commentary; one that fails to compile is not.
 #let כתב_רשי(body, גופן: none) = text(
-  font: if גופן != none { גופן } else {
-    ("Rashi", "Keter YG Rashi", "Shofar Rashi", "Vilna", "Frank Ruhl Hofshi")
+  font: if גופן != none { _font_chain(גופן) } else {
+    ("Rashi", "Keter YG Rashi", "Shofar Rashi", "Vilna", "Frank Ruhl Hofshi", "David Libre")
   },
   body,
 )
@@ -8378,10 +8395,10 @@
 #let צבע(גוון, body) = text(fill: גוון, body)
 #let רקע(גוון, body) = סימון(צבע: גוון, body)
 #let מרווח_אותיות(מידה, body) = text(tracking: מידה, body)
-#let גופן_שונה(שם, body) = text(font: _as_string(שם), body)
+#let גופן_שונה(שם, body) = text(font: _font_chain(_as_string(שם)), body)
 #let קוד(body) = box(
   fill: luma(240), inset: (x: 3pt), outset: (y: 3pt), radius: 2pt,
-  text(font: ("Cascadia Mono", "Consolas", "monospace"), body),
+  text(font: _font_chain(("Cascadia Mono", "Consolas", "monospace")), body),
 )
 
 // עיצוב — a look, as one command.
@@ -9964,7 +9981,7 @@
     let t = table(..a, ..kids)
     let f = c.at("גופן", default: none)
     let s = c.at("גודל", default: none)
-    if f != none { t = text(font: f, t) }
+    if f != none { t = text(font: _font_chain(f), t) }
     if s != none { t = text(size: s, t) }
     t
   }

@@ -302,12 +302,12 @@ export function onOpenDoc(fn: (id: string) => Promise<void>) {
 // Where the caret stands, for the contextual tabs (#233, §4). `contextbar.ts`
 // knows the caret and `shelltabs.ts` owns the tabs; the hook keeps the first
 // from importing the second (which would close a cycle back through the menu).
-let caretContextHook: (structureHere: string | undefined, noteDepth: number) => void = () => {};
-export function onCaretContext(fn: (structureHere: string | undefined, noteDepth: number) => void) {
+let caretContextHook: (structureHere: string | null | undefined, noteDepth: number) => void = () => {};
+export function onCaretContext(fn: (structureHere: string | null | undefined, noteDepth: number) => void) {
   caretContextHook = fn;
 }
 /** The caret moved: the structure it is in (if any) and how deep in notes. */
-export function caretContext(structureHere: string | undefined, noteDepth: number): void {
+export function caretContext(structureHere: string | null | undefined, noteDepth: number): void {
   caretContextHook(structureHere, noteDepth);
 }
 

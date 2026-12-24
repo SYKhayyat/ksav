@@ -71,7 +71,7 @@ function tabFor(tabs: readonly ShownTab[], id: string): ShownTab | undefined {
 const groupName = (g: TabGroup) => groupLabel(g.group, g.name);
 
 /** Which contextual tab a caret asks for: a table wins over the note around it, being the nearer thing. */
-export function contextOf(structureHere: string | undefined, noteDepth: number): ContextTab | null {
+export function contextOf(structureHere: string | null | undefined, noteDepth: number): ContextTab | null {
   if (structureHere === "table") return "table";
   if (noteDepth > 0) return "notes";
   return null;

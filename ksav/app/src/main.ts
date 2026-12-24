@@ -529,6 +529,11 @@ let keysQuery = "";
 function renderKeysPanel(): void {
   const box = document.getElementById("keys-body");
   if (!box) return;
+  // The rows are rebuilt whole on every change; remember which row's control
+  // held the keyboard so clearing or resetting does not drop focus to <body>.
+  const active = document.activeElement as HTMLElement | null;
+  const clearedRow = active && box.contains(active) ? active.getAttribute("data-key-clear") : null;
+  const resetHadFocus = active?.id === "keys-reset";
   const kb = keybindings();
   const mode = keymodes.activeMode();
   box.replaceChildren(
@@ -574,6 +579,15 @@ function renderKeysPanel(): void {
       },
     ),
   );
+  if (clearedRow) {
+    // The × that was pressed belongs to a binding that no longer exists. The
+    // row's capture button is the same row and still there.
+    [...box.querySelectorAll<HTMLElement>("[data-key-for]")]
+      .find((e) => e.getAttribute("data-key-for") === clearedRow)
+      ?.focus();
+  } else if (resetHadFocus) {
+    box.querySelector<HTMLElement>("#keys-reset")?.focus();
+  }
 }
 function columnStepFor(id: string): string {
   const rtl = docConfig().dir !== "ltr";

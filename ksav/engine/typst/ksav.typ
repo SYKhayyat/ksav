@@ -8255,12 +8255,6 @@
 // is also why a plain `= פרק` gets the global and nothing else — nothing set it.
 // Strays go to `heading` itself, so `#כותרת1(outlined: false)[…]` reaches the
 // element and a misspelled knob gets Typst's own error naming it.
-// A heading level is a number, and a document can arrive with any number in it.
-// Typst builds a heading's outline/counter entry per level, so
-// `#כותרת(רמה: 4294967295)[א]` spent over twenty seconds and still never
-// compiled. One thousand levels is far beyond any sefer and still a quick
-// compile; past it the argument itself is refused with a sentence, before
-// Typst is asked to allocate anything for it.
 #let _hd_max_level = 1000
 #let _hd_check_level(lvl) = {
   if lvl > _hd_max_level {

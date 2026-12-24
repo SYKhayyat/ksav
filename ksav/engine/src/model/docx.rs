@@ -909,10 +909,10 @@ impl Exporter<'_> {
         }
         self.out.push_str("</w:tcPr>");
         let before = self.out.len();
-        let was_bold = self.base_bold;
-        self.base_bold = cell.header;
+        // The header is marked by `<w:tblHeader/>` and the shaded fill, not by
+        // bolding the runs: a bold run would come back as `#הדגשה` inside the
+        // cell, which the writer never wrote.
         self.write_flow(&cell.body);
-        self.base_bold = was_bold;
         // A `w:tc` must hold at least one block, and a table must be followed by
         // a paragraph. `paragraph` writes nothing for an empty one, so the cell's
         // closing paragraph is written here.
@@ -2626,7 +2626,8 @@ mod tests {
             "#שער[ספר]",
             "#רברבתי[רבתי]",
             "#סימון[מסומן]",
-            "rgb(\"#FF0000\")",
+            // Typst's named `red` is this hex, and Word stores the hex.
+            "rgb(\"#FF4136\")",
             "#קו_מפריד",
             "כותרת_תא[א]",
             "תא[ג]",

@@ -852,10 +852,10 @@ fn convert_run(run: &Node, styles: &Styles) -> String {
             "w:br" => {
                 flush_text(&mut text, &mut parts);
                 parts.push(
-                    if c.attr("w:type") == Some("page") {
-                        "\n\n#מעבר_עמוד\n\n"
-                    } else {
-                        "#מעבר_שורה\n"
+                    match c.attr("w:type") {
+                        Some("page") => "\n\n#מעבר_עמוד\n\n",
+                        Some("column") => "\n\n#מעבר_טור\n\n",
+                        _ => "#מעבר_שורה\n",
                     }
                     .to_string(),
                 );
@@ -1807,6 +1807,14 @@ pub(crate) mod tests {
         let risky = "<w:p><w:r><w:t>a]b</w:t><w:br/><w:t>c#d</w:t></w:r></w:p>";
         let both = convert(&doc(risky)).body;
         assert!(both.contains(r"a\]b") && both.contains(r"c\#d"), "{both}");
+    }
+
+    #[test]
+    fn a_word_column_break_imports_as_a_column_break() {
+        let p = "<w:p><w:r><w:t>א</w:t><w:br w:type=\"column\"/><w:t>ב</w:t></w:r></w:p>";
+        let out = convert(&doc(p)).body;
+        assert!(out.contains("#מעבר_טור"), "{out}");
+        assert!(!out.contains("#מעבר_שורה"), "{out}");
     }
 
     #[test]

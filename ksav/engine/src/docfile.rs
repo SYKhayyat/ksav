@@ -181,6 +181,27 @@ impl DocFile {
 /// which is the app's own reason and it is as good a one.
 fn defined_let_names(preamble: &str) -> Vec<String> {
     let chars: Vec<char> = preamble.chars().collect();
+    let offsets: Vec<usize> = preamble.char_indices().map(|(at, _)| at).collect();
+    let byte_of = |i: usize| offsets.get(i).copied().unwrap_or(preamble.len());
+    // The same lexical facts the editor's `definedIn` reads: a definition in a
+    // comment, a string or a raw block is not one, and a `let` inside another
+    // definition's brackets is local to that definition.
+    let facts = ksav_lex::scan_bytes(preamble, false);
+    let ignored: Vec<(usize, usize)> = facts
+        .comments
+        .iter()
+        .chain(facts.raws.iter())
+        .chain(facts.strings.iter())
+        .map(|r| (r.from, r.to))
+        .collect();
+    let in_quiet = |from: usize, to: usize| ignored.iter().any(|&(a, b)| from < b && to > a);
+    let nested = |from: usize, to: usize| {
+        facts.frames.iter().any(|f| {
+            matches!(preamble.as_bytes().get(f.open), Some(b'[' | b'(' | b'{'))
+                && f.open < from
+                && to <= f.close
+        })
+    };
     let ident = |c: char| c.is_alphanumeric() || c == '_';
     let mut out = Vec::new();
     let mut i = 0;
@@ -200,7 +221,7 @@ fn defined_let_names(preamble: &str) -> Vec<String> {
             continue;
         }
         let word: String = chars[start.min(chars.len())..].iter().take(3).collect();
-        if !word.eq_ignore_ascii_case("let") {
+        if word != "let" {
             i += 1;
             continue;
         }
@@ -219,7 +240,12 @@ fn defined_let_names(preamble: &str) -> Vec<String> {
         }
         let name: String = chars[j..].iter().take_while(|c| ident(**c)).collect();
         if !name.is_empty() {
-            out.push(name);
+            let name_end = j + name.chars().count();
+            let from = byte_of(i);
+            let to = byte_of(name_end);
+            if !in_quiet(from, to) && !nested(from, to) {
+                out.push(name);
+            }
         }
         i = j.max(i + 1);
     }
@@ -596,6 +622,19 @@ mod tests {
             read(r#"{"format":"ksav-document","body":"x"}"#).preamble_lines(),
             0
         );
+    }
+
+    #[test]
+    fn the_advisory_names_only_the_commands_the_preamble_binds() {
+        let d = read(
+            r##"{"format":"ksav-document","body":"x","customCommands":"#let א = 1\n// #let ישן = 2\n#let הודעה = \"let מזויף = 1\"\n#let outer(x) = [#let inner = 1]"}"##,
+        );
+        let advice = d.advisories().join("\n");
+        assert!(advice.contains("3 commands"), "{advice}");
+        assert!(advice.ends_with("א, הודעה, outer"), "{advice}");
+        for ghost in ["ישן", "מזויף", "inner"] {
+            assert!(!advice.contains(ghost), "{ghost} was named: {advice}");
+        }
     }
 
     /// Whitespace-only custom commands are no preamble at all — otherwise every

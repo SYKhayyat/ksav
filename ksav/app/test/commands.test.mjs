@@ -88,6 +88,11 @@ export async function run() {
     definedIn("#let א = 1\nlet ב = 2"),
     ["א", "ב"],
   );
+  check(
+    "a hyphenated name is one command, as Typst reads it",
+    definedIn("#let my-cmd(x) = [X #x X]"),
+    ["my-cmd"],
+  );
 
   // ------------------------------------------------- the document's own win
   let names = available(REGISTRY, YOURS).map((c) => c.name);

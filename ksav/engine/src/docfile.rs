@@ -202,7 +202,7 @@ fn defined_let_names(preamble: &str) -> Vec<String> {
                 && to <= f.close
         })
     };
-    let ident = |c: char| c.is_alphanumeric() || c == '_';
+    let ident = |c: char| c.is_alphanumeric() || c == '_' || c == '-';
     let mut out = Vec::new();
     let mut i = 0;
     while i < chars.len() {
@@ -622,6 +622,15 @@ mod tests {
             read(r#"{"format":"ksav-document","body":"x"}"#).preamble_lines(),
             0
         );
+    }
+
+    #[test]
+    fn a_hyphenated_command_is_one_name() {
+        let d = read(
+            r##"{"format":"ksav-document","body":"x","customCommands":"#let my-cmd(x) = [X #x X]"}"##,
+        );
+        let advice = d.advisories().join("\n");
+        assert!(advice.contains("my-cmd"), "{advice}");
     }
 
     #[test]

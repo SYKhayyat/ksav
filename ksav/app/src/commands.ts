@@ -133,30 +133,15 @@ function insertionFor(
   while (i < preamble.length && /\s/.test(preamble[i])) i++;
   if (preamble[i] !== "(") return `#${name}`;
   const close = closes.get(i);
-  const params = close === undefined ? "" : preamble.slice(i + 1, close);
-  // Any top-level segment before a comma that is not `name:` is positional.
-  let depth = 0;
-  let quoted = false;
-  let segmentHasColon = false;
-  let any = false;
-  for (let k = 0; k < params.length; k++) {
-    const c = params[k];
-    if (quoted) {
-      if (c === "\\") k++;
-      else if (c === '"') quoted = false;
-      continue;
-    }
-    if (c === '"') quoted = true;
-    else if (c === "(" || c === "[" || c === "{") depth++;
-    else if (c === ")" || c === "]" || c === "}") depth = Math.max(0, depth - 1);
-    else if (depth === 0 && c === ",") {
-      if (any && !segmentHasColon) return `#${name}[|]`;
-      segmentHasColon = false;
-      any = false;
-    } else if (depth === 0 && c === ":") segmentHasColon = true;
-    else if (!/\s/.test(c)) any = true;
-  }
-  return any && !segmentHasColon ? `#${name}[|]` : `#${name}(|)`;
+  const params = close === undefined ? "" : preamble.slice(i + 1, close).trim();
+  if (!params) return `#${name}(|)`;
+  // The first parameter is named when its colon comes before the first comma:
+  // `גודל: 2` is named, `x, ב: 2` is positional. Typst has no positional
+  // parameter with a colon before it, so the first punctuation decides.
+  const comma = params.indexOf(",");
+  const colon = params.indexOf(":");
+  const firstNamed = colon >= 0 && (comma < 0 || colon < comma);
+  return firstNamed ? `#${name}(|)` : `#${name}[|]`;
 }
 
 /** The names a `#let` preamble defines, in declaration order. */

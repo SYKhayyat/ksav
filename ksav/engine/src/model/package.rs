@@ -1206,7 +1206,33 @@ pub fn index_list(kind: &IndexKind, options: &[Opt], marks: &[IndexMark]) -> Ind
                 }
             }
         }
-        IndexKind::Marks(_class) => {}
+        IndexKind::Marks(class) => {
+            let sort = matches!(
+                option_value(options, &["מיון", "sort"]),
+                Some(Value::Bool(true))
+            );
+            let mut entries: Vec<(String, Vec<u32>)> = Vec::new();
+            for m in marks.iter().filter(|m| m.class == class.as_str()) {
+                if m.entry.is_empty() {
+                    continue;
+                }
+                match entries.iter().position(|(entry, ..)| *entry == m.entry) {
+                    Some(i) => entries[i].1.push(m.anchor),
+                    None => entries.push((m.entry.clone(), vec![m.anchor])),
+                }
+            }
+            if sort {
+                entries.sort_by(|a, b| index_sort_key(&a.0).cmp(&index_sort_key(&b.0)));
+            }
+            for (text, anchors) in entries {
+                items.push(IndexItem::Entry(IndexEntry {
+                    text,
+                    anchors,
+                    indent: 0,
+                    bold: false,
+                }));
+            }
+        }
         IndexKind::Places => {}
     }
     IndexList {
@@ -1474,6 +1500,28 @@ pub fn page_box(cfg: &DocConfig) -> (f64, f64, f64, f64, f64, f64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_mark_list_collects_one_class_in_order_of_first_appearance() {
+        let flow = super::super::lower(
+            "#גמרא(\"ברכות\", \"ב.\")\n\n#גמרא(\"שבת\", \"ג.\")\n",
+        );
+        let marks = collect_index_marks(&flow);
+        let list = index_list(&IndexKind::Marks("גמרא".to_string()), &[], &marks);
+        assert_eq!(list.title.as_deref(), Some("מראי המקומות בגמרא"));
+        let entries: Vec<(&str, Vec<u32>)> = list
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                IndexItem::Entry(entry) => Some((entry.text.as_str(), entry.anchors.clone())),
+                IndexItem::Group(_) => None,
+            })
+            .collect();
+        assert_eq!(
+            entries,
+            vec![("ברכות ב.", vec![1]), ("שבת ג.", vec![2])]
+        );
+    }
 
     #[test]
     fn marks_inside_notes_notes_on_notes_and_table_cells_are_collected() {

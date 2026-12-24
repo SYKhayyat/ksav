@@ -44,7 +44,7 @@ import { ask, askText } from "./formmodal";
 import { troubleSaid } from "./diagnostics";
 import * as paneplaces from "./paneplaces";
 import { updateCounts } from "./wordcount";
-import { noteIndexLanded, onIndexInstall } from "./notes";
+import { indexDescribes, noteIndexLanded, onIndexInstall } from "./notes";
 
 /**
  * What the switch machine borrows from the shell: the state factory (the
@@ -597,8 +597,21 @@ let derivedWindow: { id: string; shape: string } | null = null;
  * own (a tab's arrangement handed over), and is not recorded as a derivation.
  */
 export function windowOpened(doc: { id: string; body: string; layout?: unknown }, tree: panes.PaneNode): void {
-  const derived = panes.validTree(doc.layout) === null && layouts.shape(tree) === layouts.shape(layouts.layoutFor(doc.body));
-  derivedWindow = derived ? { id: doc.id, shape: layouts.shape(tree) } : null;
+  const shape = layouts.shape(tree);
+  const pending = layouts.shape(layouts.plainLayout());
+  const derived = layouts.shape(layouts.layoutFor(doc.body));
+  const isDerived = panes.validTree(doc.layout) === null && (shape === derived || shape === pending);
+  derivedWindow = isDerived ? { id: doc.id, shape } : null;
+  // The note index can land between `layoutOf` (which built the pending
+  // body-only tree) and this call, and its install event has then already
+  // fired while the window was still being opened. The window is recorded as
+  // derived above, but nothing is left to tell it so: draw it now from the
+  // answer that is already in hand, or the note boxes never appear at all.
+  if (isDerived && shape !== derived && indexDescribes(doc.body)) {
+    queueMicrotask(() => {
+      if (derivedWindow?.id === doc.id) noteIndexInstalled(doc.body);
+    });
+  }
 }
 
 /**
@@ -626,10 +639,12 @@ export function noteIndexInstalled(text: string): boolean {
         // no document follows whichever is focused, so another tab's document
         // could appear here (#352). Name this document on every box, then draw:
         // `redrawTree` rebuilds the panes, and `setPaneTree` alone does not.
-        // The focused pane is left as it is; `panehost.renderPanes` seeds the new
-        // leaves from it, so caret, undo history and live text come across.
+        // The focus is dropped because the surviving boxes are new leaves with
+        // new ids; panehost moves it to a live leaf once the window is drawn.
+        // Saved only where an earlier save already filed the window on the record.
         panestate.setPaneTree(next);
         retargetPanes(null, cur.id);
+        panestate.setFocusedPane(null);
         panestate.redrawTree(panestate.paneTree, runtime.currentDoc.layout !== undefined);
         refreshTabStrip();
         // The record follows the window it just derived, so the next answer is

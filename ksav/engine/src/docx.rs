@@ -860,6 +860,19 @@ fn convert_run(run: &Node, styles: &Styles) -> String {
                     .to_string(),
                 );
             }
+            // A carriage return is Word's other spelling of a line break.
+            // Dropped here, it glued the runs on either side of it together.
+            "w:cr" => {
+                flush_text(&mut text, &mut parts);
+                parts.push("#מעבר_שורה\n".to_string());
+            }
+            // Word stores a hyphen the writer asked not to break, and an
+            // optional hyphenation point, as elements rather than as text.
+            // `w:noBreakHyphen` names a visible character, so losing it turned
+            // `ג־ד` into `גד`; the soft hyphen is invisible but is still the
+            // writer's text and travels as the character Word meant.
+            "w:noBreakHyphen" => text.push('\u{2011}'),
+            "w:softHyphen" => text.push('\u{00ad}'),
             _ => {}
         }
     }
@@ -1746,6 +1759,18 @@ pub(crate) mod tests {
         let risky = "<w:p><w:r><w:t>a]b</w:t><w:br/><w:t>c#d</w:t></w:r></w:p>";
         let both = convert(&doc(risky)).body;
         assert!(both.contains(r"a\]b") && both.contains(r"c\#d"), "{both}");
+    }
+
+    #[test]
+    fn a_carriage_return_and_a_non_breaking_hyphen_in_a_run_are_text() {
+        let p = "<w:p><w:r><w:t>א</w:t><w:cr/><w:t>ב</w:t></w:r>\
+                 <w:r><w:t>ג</w:t><w:noBreakHyphen/><w:t>ד</w:t></w:r></w:p>";
+        let out = convert(&doc(p)).body;
+        assert!(out.contains("#מעבר_שורה"), "{out}");
+        assert!(out.contains("ג\u{2011}ד"), "{out}");
+        let soft = "<w:p><w:r><w:t>ה</w:t><w:softHyphen/><w:t>ו</w:t></w:r></w:p>";
+        let out = convert(&doc(soft)).body;
+        assert!(out.contains("ה\u{00ad}ו"), "{out}");
     }
 
     #[test]

@@ -152,6 +152,14 @@ export async function run() {
     check("two sources, two previews: the caret in the first moves its own preview", ids(panescroll.followedPreviews(four, a.id)), [pa.id]);
     check("…and in the second, the second's", ids(panescroll.followedPreviews(four, b.id)), [pb.id]);
 
+    // One preview, and two sources: the preview belongs to the source it
+    // follows, so the caret in the other source must not drag it away.
+    const [x, y] = [panes.leaf("source"), panes.leaf("source")];
+    const px = following(x);
+    const oneEach = box("row", px, box("col", x, y));
+    check("one preview follows the caret only in the source it follows", ids(panescroll.followedPreviews(oneEach, x.id)), [px.id]);
+    check("…and not in the other source", ids(panescroll.followedPreviews(oneEach, y.id)), []);
+
     // An unlinked third preview is nobody's, whoever holds the caret.
     const loose = panes.leaf("preview");
     const withLoose = box("row", box("col", box("col", p1, p2), loose), src);

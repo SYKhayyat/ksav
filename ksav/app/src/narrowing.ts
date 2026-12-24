@@ -737,10 +737,12 @@ export const setNarrow = StateEffect.define<NarrowTo | null>();
 /**
  * The anchor, mapped through every change that reaches this pane.
  *
- * Mapped with an association of `-1` — the anchor is the head of a section, and
- * text inserted exactly at that point belongs to what is above it, not to the
- * section being anchored. Getting that backwards means a paragraph typed at the
- * very top of siman 3 pushes the anchor into siman 4.
+ * Mapped with an association of `1` — the anchor is the heading itself, and
+ * text inserted exactly at that point is above it: the anchor has to move past
+ * the insertion so it still resolves to the same section. Non-associative
+ * mapping left the anchor on the inserted text, which `spanAt` then read as the
+ * section above — typing at the very start of a narrowed siman jumped to the
+ * previous siman.
  */
 export const narrowAnchor = StateField.define<NarrowTo | null>({
   create: () => null,
@@ -748,7 +750,7 @@ export const narrowAnchor = StateField.define<NarrowTo | null>({
     for (const e of tr.effects) if (e.is(setNarrow)) return e.value;
     // A pin or a scope is a name, not a position: nothing to map.
     if (value === null || typeof value === "object") return value;
-    return tr.changes.mapPos(value, -1);
+    return tr.changes.mapPos(value, 1);
   },
 });
 

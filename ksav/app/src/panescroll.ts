@@ -532,7 +532,15 @@ export function syncLinkedScroll(
   }
   if (panes.drawn(from) === panes.drawn(to)) {
     const src = panes.drawn(from) === "source" ? panestate.paneViewOf(from.id)!.scrollDOM : panestate.paneHostOf(from.id)!;
-    target.scrollTop = (top / Math.max(1, src.scrollHeight)) * target.scrollHeight;
+    // The scrollable range, not the content height: a pane's bottom is
+    // `scrollHeight - clientHeight`, and two panes of one text at different
+    // heights only agree on which fraction of the range they are at. Using
+    // content height alone left the follower short of its own bottom by the
+    // difference in viewport heights.
+    const srcMax = Math.max(0, src.scrollHeight - src.clientHeight);
+    const targetMax = Math.max(0, target.scrollHeight - target.clientHeight);
+    const frac = srcMax > 0 ? Math.min(1, Math.max(0, top / srcMax)) : 0;
+    target.scrollTop = frac * targetMax;
     return;
   }
   // Where the two panes line up — the top, middle or bottom of the viewport.
@@ -830,10 +838,16 @@ function followerGroup(tree: panes.PaneNode, id: string): Set<string> {
  */
 export function followedPreviews(tree: panes.PaneNode, caretPane: string | null): panes.Leaf[] {
   const linked = panes.leaves(tree).filter((l) => panes.drawn(l) === "preview" && panes.leaderOf(tree, l.id) !== undefined);
-  if (linked.length <= 1) return linked;
-  if (!caretPane || !panes.find(tree, caretPane)) return [];
-  const group = followerGroup(tree, caretPane);
-  return linked.filter((l) => group.has(l.id));
+  // With a caret pane to ask about, only the previews that scroll with it are
+  // the ones showing what is being typed — a single preview belonging to the
+  // other source is still somebody else's. Without one (or with a stale id),
+  // one linked preview keeps the historical behaviour; several cannot say
+  // which, so none is the only honest answer.
+  if (caretPane && panes.find(tree, caretPane)) {
+    const group = followerGroup(tree, caretPane);
+    return linked.filter((l) => group.has(l.id));
+  }
+  return linked.length <= 1 ? linked : [];
 }
 
 function followedPreviewHosts(): HTMLElement[] {

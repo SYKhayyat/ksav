@@ -317,7 +317,14 @@ export function restore(data: unknown): boolean {
   tabs = (d.tabs as Tab[]).map((t, i) => ({ ...t, tree: trees[i]! }));
   active = typeof d.active === "number" && d.active >= 0 && d.active < tabs.length ? d.active : 0;
   // Ids come back with the strip, so a session that restores two tabs does not
-  // hand both of them the same generated id the first time one is added.
+  // hand both of them the same generated id the first time one is added. The
+  // counter continues past the highest restored id, not the tab count: a strip
+  // that had a tab closed before it was saved has gaps (`t1`, `t3`), and
+  // `tabs.length` would generate `t3` again.
   nextId = tabs.length;
+  for (const tab of tabs) {
+    const m = /^t(\d+)$/.exec(tab.id);
+    if (m) nextId = Math.max(nextId, Number(m[1]));
+  }
   return true;
 }

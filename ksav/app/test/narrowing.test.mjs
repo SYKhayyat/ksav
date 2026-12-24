@@ -159,6 +159,23 @@ export async function run() {
     "שורה חדשה לגמרי למעלה.\n".length,
   );
 
+  // Text inserted exactly at the anchor — the heading's own start — is above
+  // the heading after the change, and the anchor has to move past it. Mapping
+  // it without an association left the anchor on the inserted text, so the
+  // span was read as the previous siman (or none at all).
+  {
+    await settleHeadings(DOC);
+    const secondAnchor = spanAt(DOC, at("גוף הסימן השני")).anchor;
+    const second = state.update({ effects: setNarrow.of(secondAnchor) }).state;
+    const before = "הערה על הסימן.\n";
+    const headId = DOC.indexOf("#כותרת[סימן ב]");
+    const withBefore = DOC.slice(0, headId) + before + DOC.slice(headId);
+    await settleHeadings(withBefore);
+    const editedAtAnchor = second.update({ changes: { from: headId, insert: before } }).state;
+    check("text inserted exactly at the anchor keeps the section", narrowedTo(editedAtAnchor)?.title, "סימן ב");
+    check("…and the anchor moves with the heading", narrowedTo(editedAtAnchor)?.anchor, headId + before.length);
+  }
+
   // A section that grows as it is written stays narrowed to all of itself,
   // which is what re-deriving the span from an anchor buys over storing a range.
   const added = "\nעוד פסקה בתוך הסימן.";

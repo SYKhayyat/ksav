@@ -25,7 +25,10 @@ function fakeDom() {
       setAttribute(k, v) {
         this.attrs[k] = String(v);
       },
-      addEventListener() {},
+      listeners: {},
+      addEventListener(type, fn) {
+        this.listeners[type] = [...(this.listeners[type] ?? []), fn];
+      },
       append(...c) {
         this.children.push(...c);
       },
@@ -112,6 +115,15 @@ export async function run() {
     check("a box's head has its three parts, in the order they are read", parts, ["scope", "mode", "link"]);
     const link = all(head).find((n) => n.attrs?.["data-ml"] === "link");
     ok("the link part names the box it follows", textOf(link).includes(`→ ${panestate.paneNumberOf(src.id)}`), textOf(link));
+    for (const part of ["scope", "mode", "link"]) {
+      const node = all(head).find((n) => n.attrs?.["data-ml"] === part);
+      check(`the ${part} part is reachable by Tab`, node?.attrs?.tabindex, "0");
+      ok(
+        `the ${part} part answers Enter and Space`,
+        (node?.listeners?.keydown ?? []).length > 0,
+        `no keydown listener on ${part}`,
+      );
+    }
     check("…and the kind of link", link.attrs["data-link"], "scroll");
     const mode = all(head).find((n) => n.attrs?.["data-ml"] === "mode");
     check("the mode part re-localises by its key", mode.attrs["data-i18n"], "viewMode.preview");

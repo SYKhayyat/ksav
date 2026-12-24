@@ -158,7 +158,11 @@ const codeLines = (body) =>
 // scan for the immediate Enter split, and `docswitch.ts` wires the engine's
 // note-index landing. Both are transports of the engine's own answers, not a
 // new semantic reading.
-const READERS = 76;
+// 76 → 77: `boxsearch.ts` scopes CodeMirror's search and replace to the
+// ranges a narrowed box shows (`narrowedTo`), so a find in a notes box stays
+// inside the bodies on screen. That is the view's own range, not a question
+// the engine answers.
+const READERS = 77;
 
 /** The debt may shrink; a new entry needs an issue and a service that answers it. */
 const DEBT = MODEL.length;

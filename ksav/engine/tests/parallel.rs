@@ -63,6 +63,21 @@ fn a_leading_document_names_the_other_side() {
     assert_eq!(right.blocks.len(), 2);
 }
 
+/// A two-document declaration whose other side was not handed over prints the
+/// side that exists in order: nothing sits beside it, so ConTeXt opens no
+/// tabulate row for it, and a page break in it is not a break inside a cell.
+#[test]
+fn a_context_declaration_without_its_other_side_sets_no_pair() {
+    let source = "#מקביל(\"translation.ksav\", פריסה: \"עמודים\", עיגון: \"עוגנים\")\n\nמקור א\n\n#מעבר_עמוד\n\nמקור ב\n";
+    let doc = read(source);
+    let ctx = context::emit(&doc);
+    assert!(!ctx.contains("\\startksavpair"), "{ctx}");
+    assert!(ctx.contains("\\ksavcall{מעבר_עמוד}"), "{ctx}");
+    for word in ["מקור א", "מקור ב"] {
+        assert!(ctx.contains(word), "{word} missing from:\n{ctx}");
+    }
+}
+
 #[test]
 fn reledpar_prints_paired_chunks_on_pages_or_columns() {
     for (layout, open, close) in [
@@ -418,7 +433,7 @@ fn empty_sides_print_only_what_they_carry() {
         let ctx = context::emit(&doc);
         assert_eq!(ctx.matches("\\startksavpair").count(), 1, "{ctx}");
         assert!(ctx.contains(want), "{ctx}");
-        assert!(ctx.contains("\\ksavempty"), "{ctx}");
+        assert!(ctx.contains("\\ksavcellstrut"), "{ctx}");
         assert!(!ctx.contains("\\ksavrefused"), "{ctx}");
     }
 

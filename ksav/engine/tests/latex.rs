@@ -2049,6 +2049,24 @@ fn right_tiny_rtl_and_pagebreak_have_latex_bodies() {
     }
 }
 
+/// A line break on a line of its own reaches LaTeX in vertical mode, where
+/// `\newline` has no line to end; the body opens the line first and still
+/// breaks the line when it stands inside one.
+#[test]
+fn a_line_break_on_its_own_line_starts_horizontally() {
+    assert!(
+        latex::KSAV_STY.contains("\\ksavdefine{מעבר_שורה}{}{ \\leavevmode\\newline }"),
+        "the line-break body no longer starts a paragraph before breaking"
+    );
+    let doc = Document::read(
+        "#מעבר_שורה\n\nא\n",
+        &DocConfig::default(),
+        &Assets::default(),
+    );
+    let tex = latex::emit(&doc);
+    assert!(tex.contains("\\ksavcall{מעבר_שורה}"), "{tex}");
+}
+
 #[test]
 fn a_collected_index_registers_native_index_entries_and_prints_with_printindex() {
     let tex = written("#ערך(\"שבת\")[מלאכת בורר]\n\n#מפתח_ענינים()\n");

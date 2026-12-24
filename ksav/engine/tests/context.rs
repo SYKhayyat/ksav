@@ -195,11 +195,11 @@ fn a_note_inside_a_note_follows_the_outer_one() {
     let body = context::emit_body(&doc.body);
     assert!(
         body.contains(
-            "\\ksavnoteA{בחוץ\\note[ksavnoteA][ksavinner1]}\
-             \\setnotetext[ksavnoteA][ksavinner1]{בפנים\\note[ksavnoteA][ksavinner2]}\
+            "\\ksavnoteA{בחוץ\\note[ksavinner1]}\
+             \\setnotetext[ksavnoteA][ksavinner1]{בפנים\\note[ksavinner2]}\
              \\setnotetext[ksavnoteA][ksavinner2]{עמוק}"
         ),
-        "{body}"
+        "a note in the same class keeps the plain reference form: {body}"
     );
 }
 
@@ -648,7 +648,7 @@ fn context_rule_honours_its_colour_and_alignment() {
     );
     let env = context::KSAV_ENV;
     assert!(
-        env.contains("\\ksavifknob{צבע}{\\ksavcolor{ksavrule}{צבע}\\color[ksavrule]}{}"),
+        env.contains("\\ksavcolor{ksavrule}{צבע}") && env.contains(",color=ksavrule"),
         "the rule body no longer reads its colour"
     );
     assert!(
@@ -711,4 +711,5 @@ fn a_note_four_deep_keeps_every_level_once_and_in_order() {
             last = at;
         }
     }
+    builds(&doc, &Assets::default());
 }

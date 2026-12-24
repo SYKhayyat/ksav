@@ -20,7 +20,7 @@
 % \stoptabulate itself: tabulate scans its body from the input stream for that
 % literal token, so a macro cannot supply it.
 \newdimen\ksavpairwidth
-\protected\def\ksavempty{\strut}
+\protected\def\ksavcellstrut{\strut}
 \protected\def\startksavpair
   {\par
    \ksavpairwidth\dimexpr(\hsize-\emwidth)/2\relax
@@ -481,8 +481,10 @@ end
     {\scratchdimen\ksavknob{עובי}\relax}
     {\scratchdimen.5bp}%
   \ksavifknob{יישור}{\ksavflush}{}%
-  \ksavifknob{צבע}{\ksavcolor{ksavrule}{צבע}\color[ksavrule]}{}%
-  \noindent\blackrule[width=\scratchwidth,height=\scratchdimen]\par
+  \ksavifknob{צבע}
+    {\ksavcolor{ksavrule}{צבע}}
+    {\definecolor[ksavrule][h=B4B4B4]}%
+  \noindent\blackrule[width=\scratchwidth,height=\scratchdimen,color=ksavrule]\par
   \endgroup}
 % \ksavdefine{ברך}{O{}+m+m}
 \expandafter\gdef\csname ksav_cmd_ברך\endcsname[#1]#2#3{%

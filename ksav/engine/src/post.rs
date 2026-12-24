@@ -375,10 +375,23 @@ fn take(body: &str) -> Reply {
     // UTF-8 and valid JSON, so it deserializes cleanly and only shows up as
     // garbage once it is in the document. Caught here for the same reason the
     // schema is — a quote that is quietly wrong is the worst thing to deliver.
+    // All three strings that become the document. `note` is written in as
+    // literally as the quote is (as an editor's comment), and it used to be
+    // the one skipped.
     if crate::source::looks_double_encoded(&packet.text)
         || crate::source::looks_double_encoded(&packet.display)
+        || packet
+            .note
+            .as_deref()
+            .is_some_and(crate::source::looks_double_encoded)
     {
         return Reply::refused(422, crate::source::DOUBLE_ENCODED);
+    }
+    // The other half of the handshake: `from_json` checks the schema, and the
+    // ref has to be one the shared grammar reads or the citation is a name
+    // nothing can follow.
+    if let Err(e) = packet.reference() {
+        return Reply::refused(400, e.to_string());
     }
     let arrival = Arrival {
         id: mint_id(),

@@ -230,3 +230,119 @@ fn the_quote_service_is_registered_and_refuses_an_empty_request() {
     assert!(out.contains("no reference"), "{out}");
     assert!(out.contains("הפניה"), "{out}");
 }
+
+// -------------------------------------------------- hard references a writer types
+//
+// Every case below was read wrongly before the fixes beside it. They are
+// ordinary references — a perek and a passuk written apart, a sefer whose name
+// has a one-letter word in it, the abbreviation everybody uses for Shulchan
+// Aruch, and the filler words a writer puts between a name and its address.
+
+#[test]
+fn a_hebrew_address_that_is_not_an_amud_belongs_to_its_sefer() {
+    // Tanach numbers a perek and a passuk, not a daf and an amud. `ישעיהו מ א`
+    // came back as `Daf("ישעיהו", 40a)` and asked the library for
+    // `girsa:isaiah/40a`; `בראשית א:א` came back as daf 1a; `בראשית א א` too.
+    assert_eq!(nav::parse("ישעיהו מ א"), Nav::PerekPassuk("ישעיהו", 40, 1));
+    assert_eq!(nav::parse("בראשית א:א"), Nav::PerekPassuk("בראשית", 1, 1));
+    assert_eq!(nav::parse("בראשית א א"), Nav::PerekPassuk("בראשית", 1, 1));
+    assert_eq!(
+        nav::shelf(&nav::parse("בראשית א:א"))
+            .expect("on the shelf")
+            .reference(),
+        "girsa:genesis/1:1"
+    );
+    // The poskim's two numbers are a siman and a se'if, even without the word
+    // Shulchan Aruch in front.
+    assert_eq!(nav::parse("אורח חיים א א"), Nav::Siman("אורח חיים", 1, 1));
+    // And a mishnah-only masechet's are a perek and a mishnah.
+    assert_eq!(nav::parse("פאה א ב"), Nav::PerekMishnah("פאה", 1, 2));
+    // The Bavli keeps its daf, unchanged.
+    assert_eq!(nav::parse("ברכות ב א"), Nav::Daf("ברכות", Daf(2, 'a')));
+}
+
+#[test]
+fn a_sefer_whose_name_has_a_one_letter_word_is_still_read() {
+    // `שמואל א` and `מלכים א` contain a word of one letter, and the guard that
+    // kept a daf from being swallowed into a name also swallowed the name.
+    assert_eq!(nav::parse("שמואל א 1:1"), Nav::PerekPassuk("שמואל א", 1, 1));
+    assert_eq!(nav::parse("שמואל א א א"), Nav::PerekPassuk("שמואל א", 1, 1));
+    assert_eq!(nav::parse("מלכים א ב ג"), Nav::PerekPassuk("מלכים א", 2, 3));
+    assert_eq!(
+        nav::parse("דברי הימים א א א"),
+        Nav::PerekPassuk("דברי הימים א", 1, 1)
+    );
+    assert_eq!(
+        nav::shelf(&nav::parse("שמואל א 1:1"))
+            .expect("on the shelf")
+            .reference(),
+        "girsa:i-samuel/1:1"
+    );
+}
+
+#[test]
+fn the_abbreviation_everybody_writes_is_shulchan_aruch() {
+    // `שו"ע או"ח א:א` went to the fuzzy sefer matcher and came back as
+    // *Masechet Sukkah, daf 1a* — a citation of a different sefer.
+    for typed in ["שו\"ע או\"ח א:א", "שו״ע או״ח א:א"] {
+        assert_eq!(nav::parse(typed), Nav::Siman("אורח חיים", 1, 1), "{typed}");
+        assert_eq!(
+            nav::shelf(&nav::parse(typed))
+                .expect("on the shelf")
+                .reference(),
+            "girsa:shulchan-arukh/orach-chayim/1:1"
+        );
+    }
+}
+
+#[test]
+fn an_address_is_not_swallowed_by_a_fuzzy_sefer_name() {
+    // `ראש השנה ב.` fuzzy-matched the whole string to `ראש השנה` and returned
+    // the masechet with the daf dropped; `ברכות ב׳` lost its amud the same way.
+    assert_eq!(nav::parse("ראש השנה ב."), Nav::Daf("ראש השנה", Daf(2, 'a')));
+    assert_eq!(nav::parse("ברכות ב׳"), Nav::Daf("ברכות", Daf(2, 'a')));
+    assert_eq!(nav::parse("ברכות ב'"), Nav::Daf("ברכות", Daf(2, 'a')));
+}
+
+#[test]
+fn the_filler_words_between_a_name_and_its_address_are_stepped_past() {
+    // The words name the level, not the place. Left in, they became the last
+    // word of the sefer's name and the query read as nothing at all.
+    assert_eq!(
+        nav::parse("שו\"ע או\"ח סימן א סעיף א"),
+        Nav::Siman("אורח חיים", 1, 1)
+    );
+    assert_eq!(
+        nav::parse("שולחן ערוך אורח חיים סימן א סעיף א"),
+        Nav::Siman("אורח חיים", 1, 1)
+    );
+    assert_eq!(
+        nav::parse("ברכות דף ב עמוד א"),
+        Nav::Daf("ברכות", Daf(2, 'a'))
+    );
+}
+
+#[test]
+fn gemara_rambam_and_level_words_read_the_same_with_or_without_them() {
+    // `בבלי ברכות ב.` is the same question as `ברכות ב.`. The prefix used to
+    // stay in the words handed to the sefer lookup, which found nothing.
+    assert_eq!(nav::parse("בבלי ברכות ב."), Nav::Daf("ברכות", Daf(2, 'a')));
+    assert_eq!(
+        nav::parse("תלמוד בבלי שבת ג ב"),
+        Nav::Daf("שבת", Daf(3, 'b'))
+    );
+    // Rambam's perek and halacha written apart, and with the level words.
+    assert_eq!(
+        nav::parse("רמב\"ם הלכות תשובה ג ד"),
+        Nav::Halacha("רמב\"ם", "הלכות תשובה", 3, 4)
+    );
+    assert_eq!(
+        nav::parse("רמב\"ם הלכות תשובה פרק ג הלכה ד"),
+        Nav::Halacha("רמב\"ם", "הלכות תשובה", 3, 4)
+    );
+    // And a sefer's level word does not turn a whole-work reference away.
+    assert_eq!(
+        nav::parse("רמב\"ם הלכות תשובה"),
+        Nav::Halacha("רמב\"ם", "הלכות תשובה", 0, 0)
+    );
+}

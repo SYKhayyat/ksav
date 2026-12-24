@@ -290,7 +290,7 @@ fn parse_words(words: &[String]) -> Option<Nav> {
         if rest.is_empty() {
             return Some(Nav::Halacha(RAMBAM, halacha, 0, 0));
         }
-        let (perek, halacha_no) = colon_pair(rest)?;
+        let (perek, halacha_no) = colon_pair(rest).or_else(|| pair_without_colon(rest))?;
         return Some(Nav::Halacha(RAMBAM, halacha, perek, halacha_no));
     }
 
@@ -301,7 +301,7 @@ fn parse_words(words: &[String]) -> Option<Nav> {
         if rest.is_empty() {
             return Some(Nav::PerekMishnah(sefer.canonical, 0, 0));
         }
-        let (perek, mishnah) = colon_pair(rest)?;
+        let (perek, mishnah) = colon_pair(rest).or_else(|| pair_without_colon(rest))?;
         return Some(Nav::PerekMishnah(sefer.canonical, perek, mishnah));
     }
 
@@ -312,7 +312,7 @@ fn parse_words(words: &[String]) -> Option<Nav> {
         if rest.is_empty() {
             return Some(Nav::Siman(section, 0, 0));
         }
-        let (siman, seif) = colon_pair(rest)?;
+        let (siman, seif) = colon_pair(rest).or_else(|| pair_without_colon(rest))?;
         return Some(Nav::Siman(section, siman, seif));
     }
 
@@ -322,8 +322,14 @@ fn parse_words(words: &[String]) -> Option<Nav> {
             return None;
         }
         if rest.len() == 1 {
-            return parse_daf_word(&rest[0]).map(Nav::AmbiguousDaf);
+            if let Some(d) = parse_daf_word(&rest[0]) {
+                return Some(Nav::AmbiguousDaf(d));
+            }
         }
+        // `בבלי ברכות ב.` is the same question as `ברכות ב.`; the prefix names
+        // the corpus, not the place. It used to fall through to the generic
+        // lookup with `בבלי` still in the words, and found no sefer at all.
+        return parse_words(rest);
     }
 
     let (n, sefer) = lookup_sefer_words(words)?;
@@ -339,10 +345,19 @@ fn parse_words(words: &[String]) -> Option<Nav> {
     if rest.is_empty() {
         return None;
     }
-    if let Some(d) = parse_daf(rest) {
-        return Some(Nav::Daf(sefer.canonical, d));
+    // A daf and an amud is the Bavli's scheme only. Every other kind of
+    // sefer numbers its address in pairs under names of its own — a perek and
+    // a passuk in Tanach, a siman and a se'if in the poskim, a perek and a
+    // mishnah in the Mishnah — and `ישעיהו מ א` was being read as daf 40a and
+    // asked for as `girsa:isaiah/40a`. The address is the sefer's, not the
+    // parser's.
+    if sefer.work.starts_with("bavli/") {
+        if let Some(d) = parse_daf(rest) {
+            return Some(Nav::Daf(sefer.canonical, d));
+        }
     }
-    if let Some((one, two)) = colon_pair(rest) {
+    let pair = colon_pair(rest).or_else(|| pair_without_colon(rest));
+    if let Some((one, two)) = pair {
         return Some(match sefer.kind {
             Kind::Tanach => Nav::PerekPassuk(sefer.canonical, one, two),
             Kind::Poskim => Nav::Siman(sefer.canonical, one, two),
@@ -357,9 +372,32 @@ fn words_of(input: &str) -> Vec<String> {
     input
         .split_whitespace()
         .map(|w| w.trim_matches(|c: char| matches!(c, ',' | '(' | ')' | '[' | ']')))
-        .filter(|w| !w.is_empty())
+        .filter(|w| !w.is_empty() && !is_filler(w))
         .map(str::to_string)
         .collect()
+}
+
+/// A word a writer puts between a name and its address: `שו"ע או"ח **סימן**
+/// א **סעיף** א`, `ברכות דף ב **עמוד** א`. It names the level rather than the
+/// place, so the reader has to step past it; left in, it became the last word
+/// of the sefer's name and the whole query was unreadable.
+fn is_filler(word: &str) -> bool {
+    matches!(
+        word,
+        "סימן"
+            | "סעיף"
+            | "עמוד"
+            | "עמודים"
+            | "פרק"
+            | "הלכה"
+            | "siman"
+            | "seif"
+            | "se'if"
+            | "amud"
+            | "amudim"
+            | "perek"
+            | "halacha"
+    )
 }
 
 fn split_commas(input: &str) -> Vec<String> {
@@ -460,6 +498,13 @@ fn shulchan_prefix(lower: &[String]) -> Option<usize> {
     ) {
         return Some(1);
     }
+    // The abbreviation everybody writes: `שו"ע או"ח א:א`. Without the quotes
+    // it folds to `שוע`, which was not a prefix at all — so the whole string
+    // went to the fuzzy sefer matcher, and came back as *Masechet Sukkah,
+    // daf 1a*.
+    if matches!(first.as_str(), "שוע" | "שועאח") {
+        return Some(1);
+    }
     None
 }
 
@@ -473,10 +518,18 @@ fn lookup_in(
             continue;
         }
         let want = sefarim::fold(&joined).to_lowercase();
+        // The skeleton ignores vowels and spaces, so two names of different
+        // word counts can share one (`אוח` and `אוח א א` are both `X`). A
+        // skeleton match is a spelling tolerance, not a licence to swallow the
+        // address — so it is only allowed between names of the same length in
+        // words.
+        let words_in = joined.split_whitespace().count();
+        let same_words = |a: &str| a.split_whitespace().count() == words_in;
         for (canonical, slug, aliases) in table {
             if sefarim::fold(canonical).to_lowercase() == want
                 || aliases.iter().any(|a| {
-                    sefarim::fold(a).to_lowercase() == want || skeleton(a) == skeleton(&joined)
+                    sefarim::fold(a).to_lowercase() == want
+                        || (same_words(a) && skeleton(a) == skeleton(&joined))
                 })
             {
                 return Some((len, canonical, slug));
@@ -486,7 +539,7 @@ fn lookup_in(
         if !sk.is_empty() {
             if let Some((canonical, slug, _)) = table
                 .iter()
-                .find(|(canonical, _, _)| skeleton(canonical) == sk)
+                .find(|(canonical, _, _)| same_words(canonical) && skeleton(canonical) == sk)
             {
                 return Some((len, canonical, slug));
             }
@@ -497,17 +550,31 @@ fn lookup_in(
 
 fn lookup_sefer_words(words: &[String]) -> Option<(usize, &'static sefarim::Sefer)> {
     for len in (1..=words.len().min(4)).rev() {
-        // A second word of one letter is a daf or an amud (`ברכות ב א`), not
-        // part of a multi-word sefer name.
-        if len > 1 && words[..len].iter().any(|w| w.chars().count() < 2) {
-            continue;
+        let candidate = &words[..len];
+        let joined = candidate.join(" ");
+        // A name the catalogue knows exactly may contain a one-letter word
+        // (`שמואל א`, `מלכים ב`), so the exact lookup is tried first. What the
+        // old one-letter guard was for is the *fuzzy* pass below, where a
+        // short word is a daf or an amud and not part of a sefer's name.
+        if let Some(sefer) = sefarim::lookup(&joined) {
+            return Some((len, sefer));
         }
-        let joined = words[..len].join(" ");
         if joined.chars().any(|c| c.is_ascii_digit() || c == ':') {
             continue;
         }
-        if let Some(sefer) = sefarim::lookup(&joined) {
-            return Some((len, sefer));
+        // A word that reads as an address is an address, never a misspelling
+        // of the sefer's name. `ראש השנה ב.` was fuzzy-matched whole to
+        // `ראש השנה` and came back as the masechet with its daf gone; and
+        // `ברכות ב'` lost its address the same way.
+        if len > 1
+            && candidate.iter().any(|w| {
+                w.chars().count() < 2
+                    || is_daf_word(&fold_word(w))
+                    || parse_daf_word(w).is_some()
+                    || parse_number(w).is_some()
+            })
+        {
+            continue;
         }
         if let Some(sefer) = fuzzy_sefer(&joined) {
             return Some((len, sefer));
@@ -641,6 +708,13 @@ fn skeleton(text: &str) -> String {
 
 fn parse_daf_word(word: &str) -> Option<Daf> {
     let word = word.trim_matches(|c: char| matches!(c, '.' | '\'' | '"' | '׳' | '״'));
+    // `א:א` is an address of levels, not a daf whose number happens to end in
+    // a colon: `parse_number` trims colons, so `בראשית א:א` read as daf 1a
+    // and asked the library for `girsa:genesis/1a`. The colon is checked
+    // before the last character is taken for an amud.
+    if word.contains(':') {
+        return None;
+    }
     let mut chars: Vec<char> = word.chars().collect();
     if chars.len() < 2 {
         return None;
@@ -688,6 +762,18 @@ fn colon_pair(rest: &[String]) -> Option<(u32, u32)> {
     }
     let (a, b) = rest[0].split_once(':')?;
     Some((parse_number(a)?, parse_number(b)?))
+}
+
+/// Two numbers written apart: `ישעיהו מ א`, `בראשית א ב`.
+///
+/// Only for the sefarim who never use an amud — a perek and a passuk, a siman
+/// and a se'if, a perek and a mishnah. A masechet's `ב א` is a daf and an
+/// amud and is handled above, before this is reached.
+fn pair_without_colon(rest: &[String]) -> Option<(u32, u32)> {
+    if rest.len() != 2 {
+        return None;
+    }
+    Some((parse_number(&rest[0])?, parse_number(&rest[1])?))
 }
 
 fn parse_number(word: &str) -> Option<u32> {

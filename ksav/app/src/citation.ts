@@ -127,3 +127,80 @@ export function sourceNotes(doc: string): SourceNote[] {
   }
   return out;
 }
+
+// -------------------------------------------------------------- refresh edits
+//
+// What "Update" does to a citation the library refreshed. It used to locate the
+// citation by `doc.indexOf(ref)` and then ask `bodyAt(scan, at)` for its body —
+// but `at` is inside the `מקור: "…"` argument list, where `bodyAt` answers null
+// by definition. So every Update reported that the citation was no longer in
+// the document, on a document it had just found. The scan node that owns the
+// args is the one that owns the body; and because a refresh row is about the
+// *source*, the quote block in front of the citation is part of the update too.
+
+/** One source as the library has it now. Structurally `Refreshed`. */
+export interface RefreshedSource {
+  ref: string;
+  display: string;
+  text: string;
+}
+
+/** A CodeMirror change: replace `[from, to)` with `insert`. */
+export interface SourceChange {
+  from: number;
+  to: number;
+  insert: string;
+}
+
+/** The commands that carry a stored ref in a `מקור:` / `source:` argument. */
+const REF_CALLS = ["מראה_מקום", "sourcenote", "מקור_חי", "livecite"];
+const QUOTE_CALLS = ["ציטוט", "quote"];
+
+/**
+ * The edits that put one refreshed source into the document, or `null` when the
+ * `nth` citation carrying that ref is no longer there.
+ *
+ * The `nth` is counted among citation *nodes*, not raw occurrences of the ref
+ * string: a document discussing a source it cites writes the ref in its prose
+ * too, and the old `indexOf` counted that mention as a citation.
+ */
+export function refreshEdits(doc: string, row: RefreshedSource, nth = 0): SourceChange[] | null {
+  const s = scan(doc);
+  const quoted = `"${row.ref}"`;
+  const owners = s.nodes.filter(
+    (n) =>
+      REF_CALLS.includes(n.name) &&
+      n.args !== null &&
+      doc.slice(n.args.from, n.args.to).includes(quoted) &&
+      n.bodies.length > 0,
+  );
+  const node = owners[nth];
+  if (!node) return null;
+  const changes: SourceChange[] = [];
+
+  // The quote block that stands immediately in front of the citation, if any.
+  // Whitespace between them is allowed; another word is not — a `#ציטוט` from
+  // an earlier paragraph is not this source's words.
+  const at = s.nodes.indexOf(node);
+  for (let i = at - 1; i >= 0; i--) {
+    const prev = s.nodes[i];
+    if (prev.to > node.from) continue;
+    const gap = doc.slice(prev.to, node.from);
+    if (QUOTE_CALLS.includes(prev.name) && gap.trim() === "") {
+      const body = prev.bodies[0];
+      if (body) changes.push({ from: body.from, to: body.to, insert: typstContent(row.text) });
+      break;
+    }
+    if (gap.trim() !== "") break;
+  }
+
+  const body = node.bodies[0];
+  if (body) {
+    changes.push({
+      from: body.from,
+      to: body.to,
+      insert: typstContent(row.display || row.text),
+    });
+  }
+  return changes;
+}

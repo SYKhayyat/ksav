@@ -67,7 +67,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { readPdf } from "./pdf.mjs";
 import { judge } from "./expected.mjs";
 import { engineServer } from "./engine.mjs";
@@ -476,4 +476,4 @@ const verdict = judge("grammarwalk", results, { complete: results.length === EXP
 process.exitCode = verdict ? 1 : 0;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) await main();
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) await main();

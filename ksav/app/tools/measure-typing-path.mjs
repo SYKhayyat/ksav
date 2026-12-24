@@ -24,6 +24,7 @@
 // shared target directory is not this script's business); otherwise it is run
 // through cargo with the manifest beside this app.
 
+import { pathToFileURL } from "node:url";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -479,6 +480,6 @@ async function main() {
   process.stdout.write(text + "\n");
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   await main();
 }

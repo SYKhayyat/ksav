@@ -232,7 +232,7 @@ function mirrorScanWhenReady(
 export function scanMirror(backend: () => Pick<Backend, "scanDoc"> | undefined) {
   return ViewPlugin.define((view: EditorView) => {
     const key = () =>
-      view.state.field(docKeyField, false) ?? `scan:${PAGE}:${++opened}`;
+      view.state.field(docKeyField, false) ?? editorKey();
     const m = mirrorScanWhenReady(backend, view.state.doc, key);
     return { update: (u: ViewUpdate) => m.update(u), destroy: () => m.close() };
   });

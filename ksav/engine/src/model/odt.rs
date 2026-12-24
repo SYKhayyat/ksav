@@ -15,8 +15,8 @@ use super::package::{
     list_start, measure_cm, measure_option, para_shape, single_call, ParaShape, Warning, ZipEntry,
 };
 use super::{
-    Block, BlockKind, Call, Cell, Command, Document, Flow, Heading, Image, Index, Inline, List,
-    ListEntry, ListKind, Mark, Marked, Note, Placement, Table, Value,
+    Block, BlockKind, Call, Cell, Command, Contents, Document, Flow, Heading, Image, Index, Inline,
+    List, ListEntry, ListKind, Mark, Marked, Note, Placement, Table, Value,
 };
 use crate::assets::Assets;
 use crate::DocConfig;
@@ -53,6 +53,7 @@ pub fn export(doc: &Document, assets: &Assets) -> Exported {
         next_heading: 0,
         index_marks: package::collect_index_marks(&doc.body),
         next_mark: 0,
+        anchor_numbers: package::anchor_numbers(&doc.body),
     };
     x.write_flow(&doc.body);
     x.finish()
@@ -93,6 +94,7 @@ struct Exporter<'a> {
     next_heading: u32,
     index_marks: Vec<package::IndexMark>,
     next_mark: u32,
+    anchor_numbers: HashMap<String, u32>,
 }
 
 /// One open note: its label (`1`, `1.1`, `1.1.1`) and the child notes
@@ -158,7 +160,7 @@ impl Exporter<'_> {
         match &block.kind {
             BlockKind::Paragraph(inlines) => self.write_paragraph_block(inlines),
             BlockKind::Heading(h) => self.write_heading(h, false),
-            BlockKind::Contents(_) => self.write_contents(),
+            BlockKind::Contents(c) => self.write_contents(c),
             BlockKind::Index(i) => self.write_index(i),
             BlockKind::List(l) => self.write_list(l, level),
             BlockKind::Table(t) => self.write_table(t),
@@ -326,15 +328,33 @@ impl Exporter<'_> {
 
     /// A real ODF table of contents: every heading, each entry linked to the
     /// bookmark on its heading.
-    fn write_contents(&mut self) {
-        let entries = self.toc_entries.clone();
-        self.out.push_str(
-            "<text:table-of-content text:name=\"Contents\">\
-             <text:table-of-content-source text:outline-level=\"10\">\
-             <text:index-title-template text:style-name=\"Heading_20_1\">תוכן העניינים</text:index-title-template>\
-             </text:table-of-content-source><text:index-body>\
-             <text:index-title text:name=\"Contents_Head\"><text:p text:style-name=\"Heading_20_1\">תוכן העניינים</text:p></text:index-title>",
-        );
+    fn write_contents(&mut self, contents: &Contents) {
+        let depth = package::contents_depth(&contents.options);
+        let entries: Vec<package::ContentsEntry> = self
+            .toc_entries
+            .iter()
+            .filter(|entry| depth.is_none_or(|d| entry.level <= d))
+            .cloned()
+            .collect();
+        let title =
+            package::contents_title(&contents.options, crate::config::effective_lang(self.cfg));
+        let outline_level = entries.iter().map(|e| e.level).max().unwrap_or(1).max(1);
+        self.out.push_str(&format!(
+            "<text:table-of-content text:name=\"Contents\"><text:table-of-content-source text:outline-level=\"{outline_level}\">"
+        ));
+        if let Some(title) = &title {
+            self.out.push_str(&format!(
+                "<text:index-title-template text:style-name=\"Heading_20_1\">{}</text:index-title-template>",
+                escape_text(title)
+            ));
+        }
+        self.out.push_str("</text:table-of-content-source><text:index-body>");
+        if let Some(title) = &title {
+            self.out.push_str(&format!(
+                "<text:index-title text:name=\"Contents_Head\"><text:p text:style-name=\"Heading_20_1\">{}</text:p></text:index-title>",
+                escape_text(title)
+            ));
+        }
         for entry in &entries {
             self.out
                 .push_str("<text:p text:style-name=\"Text_20_body\">");
@@ -386,6 +406,9 @@ impl Exporter<'_> {
                 self.out.push_str("<text:bookmark text:name=\"ksav_ref_");
                 self.out.push_str(&id.to_string());
                 self.out.push_str("\"/>");
+                if let Some(number) = self.anchor_numbers.get(&a.name) {
+                    self.write_text(&number.to_string());
+                }
             }
             Inline::Reference(r) => {
                 let id = self.bookmark_id(&r.name);
@@ -394,7 +417,11 @@ impl Exporter<'_> {
                 );
                 self.out.push_str(&id.to_string());
                 self.out.push_str("\">");
-                self.write_text(&r.name);
+                let shown = self
+                    .anchor_numbers
+                    .get(&r.name)
+                    .map_or_else(|| "?".to_string(), u32::to_string);
+                self.write_text(&shown);
                 self.out.push_str("</text:bookmark-ref>");
             }
             Inline::Image(image) => self.write_image(image),
@@ -564,7 +591,13 @@ impl Exporter<'_> {
             }
             match &block.kind {
                 BlockKind::Paragraph(inlines) => self.write_inlines(inlines),
-                BlockKind::Heading(h) => self.write_inlines(&h.body),
+                BlockKind::Heading(h) => {
+                    self.next_heading += 1;
+                    let bookmark = format!("ksav_toc_{}", self.next_heading);
+                    self.out
+                        .push_str(&format!("<text:bookmark text:name=\"{bookmark}\"/>"));
+                    self.write_inlines(&h.body);
+                }
                 BlockKind::Contents(_) | BlockKind::Index(_) => {}
                 BlockKind::List(l) => {
                     for (j, entry) in l.items.iter().enumerate() {
@@ -1805,6 +1838,56 @@ mod tests {
         for wanted in ["פרק א", "סעיף", "עמוק"] {
             assert!(content.contains(wanted), "{wanted} missing");
         }
+        assert!(
+            !exported.warnings.iter().any(|w| w.feature == "#תוכן"),
+            "contents was warned about: {:?}",
+            exported.warnings
+        );
+    }
+
+    #[test]
+    fn an_anchor_and_a_reference_print_their_numbers() {
+        let body = "#סמן(\"start\") first #הפניה(\"start\")\n";
+        let (_exported, files) = package(body, &rtl_setup(), &Assets::default());
+        let content = text_of(&files, "content.xml");
+        assert!(content.contains("/>1"), "the anchor did not print its number: {content}");
+        assert!(
+            content.contains(">1</text:bookmark-ref>"),
+            "the reference did not print its number: {content}"
+        );
+    }
+
+    #[test]
+    fn contents_honours_its_depth_and_title() {
+        let body = "#תוכן(עומק: 1, כותרת: \"ראשי\")\n\n#כותרת1[אחד]\n\n#כותרת2[שניים]\n";
+        let cfg = rtl_setup();
+        let (_exported, files) = package(body, &cfg, &Assets::default());
+        let content = text_of(&files, "content.xml");
+        let start = content.find("<text:table-of-content").expect("a contents");
+        let end = content.find("</text:table-of-content>").expect("a contents end");
+        let toc = &content[start..end];
+        assert!(toc.contains("ראשי"), "the contents title is missing: {toc}");
+        assert!(toc.contains("אחד"), "{toc}");
+        assert!(!toc.contains("שניים"), "a level-2 heading was listed under depth 1: {toc}");
+        let (_exported, files) = package("#תוכן(כותרת: none)\n\n#כותרת1[אחד]\n", &cfg, &Assets::default());
+        let content = text_of(&files, "content.xml");
+        assert!(!content.contains("תוכן העניינים"), "{content}");
+    }
+
+    #[test]
+    fn contents_lists_a_heading_inside_a_box_and_links_to_it() {
+        let body = "#תוכן()\n\n#תיבה[#כותרת2[בפנים]]\n";
+        let cfg = rtl_setup();
+        let (exported, files) = package(body, &cfg, &Assets::default());
+        let content = text_of(&files, "content.xml");
+        assert!(
+            content.contains("xlink:href=\"#ksav_toc_1\""),
+            "the boxed heading is missing from the contents: {content}"
+        );
+        assert!(
+            content.contains("<text:bookmark text:name=\"ksav_toc_1\"/>"),
+            "{content}"
+        );
         assert!(
             !exported.warnings.iter().any(|w| w.feature == "#תוכן"),
             "contents was warned about: {:?}",

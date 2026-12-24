@@ -565,6 +565,33 @@ pub fn contents_entries(flow: &Flow) -> Vec<ContentsEntry> {
     out
 }
 
+/// How deep the contents go, from `#תוכן(עומק: n)` — `None` is every level.
+#[must_use]
+pub fn contents_depth(options: &[Opt]) -> Option<u32> {
+    match option_value(options, &["עומק", "depth"]) {
+        Some(Value::Int(n)) if *n > 0 => u32::try_from(*n).ok(),
+        _ => None,
+    }
+}
+
+/// The title over the contents, from `#תוכן(כותרת: …)`. `None` is no title at
+/// all; an absent or `auto` title is the document language's own.
+#[must_use]
+pub fn contents_title(options: &[Opt], lang: &str) -> Option<String> {
+    match option_value(options, &["כותרת", "title"]) {
+        None | Some(Value::Auto) => Some(if lang == "he" {
+            "תוכן העניינים".to_string()
+        } else {
+            "Contents".to_string()
+        }),
+        Some(Value::None) => None,
+        Some(value) => {
+            let text = value_text(value).trim().to_string();
+            (!text.is_empty()).then_some(text)
+        }
+    }
+}
+
 fn collect_contents(flow: &Flow, index: &mut u32, out: &mut Vec<ContentsEntry>) {
     for block in &flow.blocks {
         match &block.kind {
@@ -611,8 +638,32 @@ fn collect_contents_inlines(inlines: &[Inline], index: &mut u32, out: &mut Vec<C
         match inline {
             Inline::Marked(m) => collect_contents_inlines(&m.body, index, out),
             Inline::Note(n) => collect_contents(&n.body, index, out),
+            Inline::Call(c) => {
+                if let Some(args) = &c.args {
+                    for value in &args.positional {
+                        collect_contents_value(value, index, out);
+                    }
+                    for opt in &args.named {
+                        collect_contents_value(&opt.value, index, out);
+                    }
+                }
+            }
             _ => {}
         }
+    }
+}
+
+fn collect_contents_value(value: &Value, index: &mut u32, out: &mut Vec<ContentsEntry>) {
+    match value {
+        Value::Content(flow) => collect_contents(flow, index, out),
+        Value::Inline(inline) => collect_contents_inlines(std::slice::from_ref(inline), index, out),
+        Value::List(items) => items
+            .iter()
+            .for_each(|v| collect_contents_value(v, index, out)),
+        Value::Map(pairs) => pairs
+            .iter()
+            .for_each(|(_, v)| collect_contents_value(v, index, out)),
+        _ => {}
     }
 }
 
@@ -813,6 +864,91 @@ fn value_text(value: &Value) -> String {
         Value::Inline(inline) => inline_text(std::slice::from_ref(inline)),
         Value::None | Value::Auto => String::new(),
         _ => String::new(),
+    }
+}
+
+/// The number each `#סמן` prints: its 1-based place among all anchors in
+/// document order, as the prelude's `_xref_number` counts them. A name that
+/// appears more than once is numbered by its first appearance, matching the
+/// prelude's `position`.
+#[must_use]
+pub fn anchor_numbers(flow: &Flow) -> HashMap<String, u32> {
+    let mut out = HashMap::new();
+    let mut next = 0u32;
+    collect_anchor_flow(flow, &mut next, &mut out);
+    out
+}
+
+fn collect_anchor_flow(flow: &Flow, next: &mut u32, out: &mut HashMap<String, u32>) {
+    for block in &flow.blocks {
+        match &block.kind {
+            BlockKind::Paragraph(inlines) => collect_anchor_inlines(inlines, next, out),
+            BlockKind::Heading(h) => collect_anchor_inlines(&h.body, next, out),
+            BlockKind::List(l) => {
+                for entry in &l.items {
+                    match entry {
+                        ListEntry::Item(item) => collect_anchor_flow(item, next, out),
+                        ListEntry::Other(inline) => {
+                            collect_anchor_inlines(std::slice::from_ref(inline), next, out)
+                        }
+                    }
+                }
+            }
+            BlockKind::Table(t) => {
+                for row in &t.rows {
+                    for cell in row {
+                        collect_anchor_flow(&cell.body, next, out);
+                    }
+                }
+            }
+            BlockKind::Parallel(p) => {
+                if let Some(left) = &p.left {
+                    collect_anchor_flow(left, next, out);
+                }
+                if let Some(right) = &p.right {
+                    collect_anchor_flow(right, next, out);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn collect_anchor_inlines(inlines: &[Inline], next: &mut u32, out: &mut HashMap<String, u32>) {
+    for inline in inlines {
+        match inline {
+            Inline::Marked(m) => collect_anchor_inlines(&m.body, next, out),
+            Inline::Note(n) => collect_anchor_flow(&n.body, next, out),
+            Inline::Anchor(a) => {
+                *next += 1;
+                out.entry(a.name.clone()).or_insert(*next);
+            }
+            Inline::Call(c) => {
+                if let Some(args) = &c.args {
+                    for value in &args.positional {
+                        collect_anchor_value(value, next, out);
+                    }
+                    for opt in &args.named {
+                        collect_anchor_value(&opt.value, next, out);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn collect_anchor_value(value: &Value, next: &mut u32, out: &mut HashMap<String, u32>) {
+    match value {
+        Value::Content(flow) => collect_anchor_flow(flow, next, out),
+        Value::Inline(inline) => {
+            collect_anchor_inlines(std::slice::from_ref(inline), next, out)
+        }
+        Value::List(items) => items.iter().for_each(|v| collect_anchor_value(v, next, out)),
+        Value::Map(pairs) => pairs
+            .iter()
+            .for_each(|(_, v)| collect_anchor_value(v, next, out)),
+        _ => {}
     }
 }
 
@@ -1388,10 +1524,30 @@ fn max_inline_heading(inlines: &[Inline]) -> u32 {
         match inline {
             Inline::Marked(m) => max = max.max(max_inline_heading(&m.body)),
             Inline::Note(n) => max = max.max(max_heading_level(&n.body)),
+            Inline::Call(c) => {
+                if let Some(args) = &c.args {
+                    for value in &args.positional {
+                        max = max.max(max_value_heading(value));
+                    }
+                    for opt in &args.named {
+                        max = max.max(max_value_heading(&opt.value));
+                    }
+                }
+            }
             _ => {}
         }
     }
     max
+}
+
+fn max_value_heading(value: &Value) -> u32 {
+    match value {
+        Value::Content(flow) => max_heading_level(flow),
+        Value::Inline(inline) => max_inline_heading(std::slice::from_ref(inline)),
+        Value::List(items) => items.iter().map(max_value_heading).max().unwrap_or(1),
+        Value::Map(pairs) => pairs.iter().map(|(_, v)| max_value_heading(v)).max().unwrap_or(1),
+        _ => 1,
+    }
 }
 
 fn walk_channels(flow: &Flow, out: &mut HashMap<String, Option<Placement>>) {
@@ -1552,5 +1708,21 @@ mod tests {
         assert_eq!(names, vec!["ראשון", "שני", "שלישי", "רביעי"]);
         let anchors: Vec<u32> = marks.iter().map(|m| m.anchor).collect();
         assert_eq!(anchors, vec![1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn a_heading_inside_a_box_is_listed_in_the_contents() {
+        let flow = super::super::lower(
+            "#כותרת1[ראשון]\n\n#תיבה[#כותרת2[בפנים]]\n\n#כותרת1[אחרון]\n",
+        );
+        let entries = contents_entries(&flow);
+        let rows: Vec<(&str, u32, u32)> = entries
+            .iter()
+            .map(|e| (e.text.as_str(), e.level, e.index))
+            .collect();
+        assert_eq!(
+            rows,
+            vec![("ראשון", 1, 1), ("בפנים", 2, 2), ("אחרון", 1, 3)]
+        );
     }
 }

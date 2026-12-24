@@ -34,9 +34,9 @@ use std::io::Write;
 use super::package;
 use super::paint;
 use super::{
-    Block, BlockKind, Call, Cell, ChannelDecl, Command, Document, Flow, Foreign, Heading, Image,
-    Index, Inline, List, ListEntry, ListKind, Mark, Marked, Note, Opt, Placement, Table, Unit,
-    Value,
+    Block, BlockKind, Call, Cell, ChannelDecl, Command, Contents, Document, Flow, Foreign, Heading,
+    Image, Index, Inline, List, ListEntry, ListKind, Mark, Marked, Note, Opt, Placement, Table,
+    Unit, Value,
 };
 use crate::assets::Assets;
 use crate::DocConfig;
@@ -101,6 +101,7 @@ pub fn export(doc: &Document, assets: &Assets) -> Exported {
         next_heading: 0,
         index_marks: package::collect_index_marks(&doc.body),
         next_mark: 0,
+        anchor_numbers: package::anchor_numbers(&doc.body),
     };
     x.write_flow(&doc.body);
     x.finish()
@@ -139,6 +140,7 @@ struct Exporter<'a> {
     next_heading: u32,
     index_marks: Vec<package::IndexMark>,
     next_mark: u32,
+    anchor_numbers: HashMap<String, u32>,
 }
 
 /// One open note: its label (`1`, `1.1`, `1.1.1`) and the child notes
@@ -232,7 +234,7 @@ impl Exporter<'_> {
         match &block.kind {
             BlockKind::Paragraph(inlines) => self.write_paragraph_block(inlines, list),
             BlockKind::Heading(h) => self.write_heading(h),
-            BlockKind::Contents(_) => self.write_contents(),
+            BlockKind::Contents(c) => self.write_contents(c),
             BlockKind::Index(i) => self.write_index(i),
             BlockKind::List(l) => self.write_list(l, level),
             BlockKind::Table(t) => self.write_table(t),
@@ -313,8 +315,34 @@ impl Exporter<'_> {
 
     /// A real Word table of contents: a `TOC` field whose result is the
     /// document's headings, each one linked to its heading's bookmark.
-    fn write_contents(&mut self) {
-        let entries = self.toc_entries.clone();
+    fn write_contents(&mut self, contents: &Contents) {
+        let depth = package::contents_depth(&contents.options);
+        let entries: Vec<package::ContentsEntry> = self
+            .toc_entries
+            .iter()
+            .filter(|entry| depth.is_none_or(|d| entry.level <= d))
+            .cloned()
+            .collect();
+        if let Some(title) =
+            package::contents_title(&contents.options, crate::config::effective_lang(self.cfg))
+        {
+            let align = self.default_align();
+            self.open_paragraph(
+                Some("Heading1"),
+                None,
+                Some(align),
+                &ParaExtra {
+                    outline: Some(0),
+                    ..ParaExtra::default()
+                },
+            );
+            let props = Props {
+                bold: self.base_bold,
+                ..Props::default()
+            };
+            self.write_text(&title, &props);
+            self.close_paragraph();
+        }
         if entries.is_empty() {
             self.out.push_str(
                 "<w:p><w:pPr></w:pPr><w:r><w:fldChar w:fldCharType=\"begin\"/></w:r>\
@@ -695,6 +723,10 @@ impl Exporter<'_> {
                 self.out.push_str(&format!(
                     "<w:bookmarkStart w:id=\"{id}\" w:name=\"ksav_ref_{id}\"/><w:bookmarkEnd w:id=\"{id}\"/>"
                 ));
+                if let Some(number) = self.anchor_numbers.get(&a.name) {
+                    let props = props.clone();
+                    self.write_text(&number.to_string(), &props);
+                }
             }
             Inline::Reference(r) => {
                 let id = self.bookmark_id(&r.name);
@@ -702,9 +734,13 @@ impl Exporter<'_> {
                     rstyle: Some("Hyperlink"),
                     ..props.clone()
                 };
+                let shown = self
+                    .anchor_numbers
+                    .get(&r.name)
+                    .map_or_else(|| "?".to_string(), u32::to_string);
                 self.out
                     .push_str(&format!("<w:hyperlink w:anchor=\"ksav_ref_{id}\">"));
-                self.write_text(&r.name, &props);
+                self.write_text(&shown, &props);
                 self.out.push_str("</w:hyperlink>");
             }
             Inline::Image(image) => self.write_image(image, props),
@@ -838,7 +874,16 @@ impl Exporter<'_> {
             }
             match &block.kind {
                 BlockKind::Paragraph(inlines) => self.write_inlines(inlines, props),
-                BlockKind::Heading(h) => self.write_inlines(&h.body, props),
+                BlockKind::Heading(h) => {
+                    self.next_heading += 1;
+                    let bookmark = format!("ksav_toc_{}", self.next_heading);
+                    let id = self.bookmark_id(&bookmark);
+                    self.out.push_str(&format!(
+                        "<w:bookmarkStart w:id=\"{id}\" w:name=\"{bookmark}\"/>"
+                    ));
+                    self.write_inlines(&h.body, props);
+                    self.out.push_str(&format!("<w:bookmarkEnd w:id=\"{id}\"/>"));
+                }
                 BlockKind::List(l) => {
                     for (j, entry) in l.items.iter().enumerate() {
                         if j > 0 {
@@ -2860,6 +2905,53 @@ mod tests {
         for wanted in ["פרק א", "סעיף", "עמוק"] {
             assert!(document.contains(wanted), "{wanted} missing");
         }
+        assert!(
+            !exported.warnings.iter().any(|w| w.feature == "#תוכן"),
+            "contents was warned about: {:?}",
+            exported.warnings
+        );
+    }
+
+    #[test]
+    fn an_anchor_and_a_reference_print_their_numbers() {
+        let body = "#סמן(\"start\") first #הפניה(\"start\")\n";
+        let cfg = rtl_setup();
+        let (_exported, files) = package(body, &cfg, &Assets::default());
+        let document = text_of(&files, "word/document.xml");
+        let text = all_text(&document);
+        assert_eq!(text.matches('1').count(), 2, "expected two 1s, got {text:?}");
+        assert!(!text.contains("start"), "the anchor name was printed: {text:?}");
+    }
+
+    #[test]
+    fn contents_honours_its_depth_and_title() {
+        let body = "#תוכן(עומק: 1, כותרת: \"ראשי\")\n\n#כותרת1[אחד]\n\n#כותרת2[שניים]\n";
+        let cfg = rtl_setup();
+        let (_exported, files) = package(body, &cfg, &Assets::default());
+        let document = text_of(&files, "word/document.xml");
+        assert!(document.contains("ראשי"), "the contents title is missing: {document}");
+        assert!(document.contains("<w:hyperlink w:anchor=\"ksav_toc_1\">"), "{document}");
+        assert!(
+            !document.contains("<w:hyperlink w:anchor=\"ksav_toc_2\">"),
+            "a level-2 heading was listed under depth 1: {document}"
+        );
+        // `כותרת: none` prints no title at all.
+        let (_exported, files) = package("#תוכן(כותרת: none)\n\n#כותרת1[אחד]\n", &cfg, &Assets::default());
+        let document = text_of(&files, "word/document.xml");
+        assert!(!document.contains("תוכן העניינים"), "{document}");
+    }
+
+    #[test]
+    fn contents_lists_a_heading_inside_a_box_and_links_to_it() {
+        let body = "#תוכן()\n\n#תיבה[#כותרת2[בפנים]]\n";
+        let cfg = rtl_setup();
+        let (exported, files) = package(body, &cfg, &Assets::default());
+        let document = text_of(&files, "word/document.xml");
+        assert!(
+            document.contains("<w:hyperlink w:anchor=\"ksav_toc_1\">"),
+            "the boxed heading is missing from the contents: {document}"
+        );
+        assert!(document.contains("w:name=\"ksav_toc_1\""), "{document}");
         assert!(
             !exported.warnings.iter().any(|w| w.feature == "#תוכן"),
             "contents was warned about: {:?}",

@@ -18,8 +18,8 @@ use super::package::{
     measure_cm, measure_option, para_shape, single_call, ParaShape, Warning, ZipEntry,
 };
 use super::{
-    Block, BlockKind, Call, Cell, Command, Document, Flow, Heading, Image, Index, Inline, List,
-    ListEntry, ListKind, Mark, Marked, Note, Placement, Table, Value,
+    Block, BlockKind, Call, Cell, Command, Contents, Document, Flow, Heading, Image, Index, Inline,
+    List, ListEntry, ListKind, Mark, Marked, Note, Placement, Table, Value,
 };
 use crate::assets::Assets;
 use crate::DocConfig;
@@ -55,6 +55,7 @@ pub fn export(doc: &Document, assets: &Assets) -> Exported {
         next_heading: 0,
         index_marks: package::collect_index_marks(&doc.body),
         next_mark: 0,
+        anchor_numbers: package::anchor_numbers(&doc.body),
     };
     x.write_chapters();
     x.finish()
@@ -118,6 +119,7 @@ struct Exporter<'a> {
     next_heading: u32,
     index_marks: Vec<package::IndexMark>,
     next_mark: u32,
+    anchor_numbers: HashMap<String, u32>,
 }
 
 #[derive(Debug, Clone)]
@@ -217,7 +219,7 @@ impl Exporter<'_> {
         match &block.kind {
             BlockKind::Paragraph(inlines) => self.write_paragraph_block(inlines),
             BlockKind::Heading(h) => self.write_heading(h),
-            BlockKind::Contents(_) => self.write_contents(),
+            BlockKind::Contents(c) => self.write_contents(c),
             BlockKind::Index(i) => self.write_index(i),
             BlockKind::List(l) => self.write_list(l, level),
             BlockKind::Table(t) => self.write_table(t),
@@ -363,10 +365,21 @@ impl Exporter<'_> {
 
     /// The document's own list of headings as real HTML anchors into each
     /// heading, linked into the heading's chapter when that is another file.
-    fn write_contents(&mut self) {
-        let entries = self.toc_entries.clone();
-        self.out
-            .push_str("<nav class=\"contents\"><h2>תוכן העניינים</h2><ol class=\"toc\">");
+    fn write_contents(&mut self, contents: &Contents) {
+        let depth = package::contents_depth(&contents.options);
+        let entries: Vec<package::ContentsEntry> = self
+            .toc_entries
+            .iter()
+            .filter(|entry| depth.is_none_or(|d| entry.level <= d))
+            .cloned()
+            .collect();
+        self.out.push_str("<nav class=\"contents\">");
+        if let Some(title) =
+            package::contents_title(&contents.options, crate::config::effective_lang(self.cfg))
+        {
+            self.out.push_str(&format!("<h2>{}</h2>", escape_text(&title)));
+        }
+        self.out.push_str("<ol class=\"toc\">");
         for entry in &entries {
             let bookmark = format!("ksav_toc_{}", entry.index);
             let id = self.bookmark_id(&bookmark);
@@ -419,10 +432,17 @@ impl Exporter<'_> {
                 self.anchor_chapter.insert(id, self.chapter_xhtml.len());
                 self.out
                     .push_str(&format!("<span id=\"ksav_ref_{id}\"></span>"));
+                if let Some(number) = self.anchor_numbers.get(&a.name) {
+                    self.write_text(&number.to_string());
+                }
             }
             Inline::Reference(r) => {
                 let id = self.bookmark_id(&r.name);
-                let name = escape_text(&r.name);
+                let name = self
+                    .anchor_numbers
+                    .get(&r.name)
+                    .map_or_else(|| "?".to_string(), u32::to_string);
+                let name = escape_text(&name);
                 // Written as a fragment of this chapter; `write_chapters`
                 // rewrites it to `chapterK.xhtml#ksav_ref_N` when the anchor
                 // turns out to live in another file (a later chapter is not
@@ -565,7 +585,15 @@ impl Exporter<'_> {
             }
             match &block.kind {
                 BlockKind::Paragraph(inlines) => self.write_inlines(inlines),
-                BlockKind::Heading(h) => self.write_inlines(&h.body),
+                BlockKind::Heading(h) => {
+                    self.next_heading += 1;
+                    let bookmark = format!("ksav_toc_{}", self.next_heading);
+                    let id = self.bookmark_id(&bookmark);
+                    self.anchor_chapter.insert(id, self.chapter_xhtml.len());
+                    self.out
+                        .push_str(&format!("<span id=\"ksav_ref_{id}\"></span>"));
+                    self.write_inlines(&h.body);
+                }
                 BlockKind::Contents(_) | BlockKind::Index(_) => {}
                 BlockKind::List(l) => {
                     for (j, entry) in l.items.iter().enumerate() {
@@ -1487,7 +1515,11 @@ mod tests {
             two.contains("href=\"chapter1.xhtml#ksav_ref_2\""),
             "a reference into another chapter must link into that chapter: {two}"
         );
-        assert!(two.contains(">יסוד</a>"));
+        assert!(two.contains(">1</a>"), "the reference prints the anchor's number");
+        assert!(
+            one.contains("</span>1"),
+            "the anchor prints its own number"
+        );
 
         let css = text_of(&files, "OEBPS/style.css");
         assert!(
@@ -1580,6 +1612,46 @@ mod tests {
                 "{wanted} missing from contents: {one}"
             );
         }
+        assert!(
+            !exported.warnings.iter().any(|w| w.feature == "#תוכן"),
+            "contents was warned about: {:?}",
+            exported.warnings
+        );
+    }
+
+    #[test]
+    fn an_anchor_and_a_reference_print_their_numbers() {
+        let body = "#סמן(\"start\") first #הפניה(\"start\")\n";
+        let (_exported, files) = package(body, &rtl_setup(), &Assets::default());
+        let one = text_of(&files, "OEBPS/text/chapter1.xhtml");
+        assert!(one.contains("</span>1"), "the anchor did not print its number: {one}");
+        assert!(one.contains(">1</a>"), "the reference did not print its number: {one}");
+    }
+
+    #[test]
+    fn contents_honours_its_depth_and_title() {
+        let body = "#תוכן(עומק: 1, כותרת: \"ראשי\")\n\n#כותרת1[אחד]\n\n#כותרת2[שניים]\n";
+        let cfg = rtl_setup();
+        let (_exported, files) = package(body, &cfg, &Assets::default());
+        let one = text_of(&files, "OEBPS/text/chapter1.xhtml");
+        let nav = &one[one.find("<nav class=\"contents\">").expect("a contents nav")
+            ..one.find("</nav>").expect("a contents end")];
+        assert!(nav.contains("ראשי"), "the contents title is missing: {nav}");
+        assert!(nav.contains("אחד"), "{nav}");
+        assert!(!nav.contains("שניים"), "a level-2 heading was listed under depth 1: {nav}");
+    }
+
+    #[test]
+    fn contents_lists_a_heading_inside_a_box_and_links_to_it() {
+        let body = "#תוכן()\n\n#תיבה[#כותרת2[בפנים]]\n";
+        let cfg = rtl_setup();
+        let (exported, files) = package(body, &cfg, &Assets::default());
+        let one = text_of(&files, "OEBPS/text/chapter1.xhtml");
+        assert!(
+            one.contains("<a href=\"#ksav_ref_"),
+            "the boxed heading is missing from the contents: {one}"
+        );
+        assert!(one.contains("<span id=\"ksav_ref_"), "{one}");
         assert!(
             !exported.warnings.iter().any(|w| w.feature == "#תוכן"),
             "contents was warned about: {:?}",

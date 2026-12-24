@@ -409,6 +409,13 @@ export async function run() {
       split.run(sameLine, splitHere)?.text,
       "#רשימה(\n  פריט[א], פריט[ב],\n  פריט[],\n)\n",
     );
+
+    // A `#`-spelt item carried into a nested list is written as an item, not as
+    // a command inside the nested list's argument list.
+    const hashed = "#רשימה(\n  פריט[אחד],\n  #פריט[שני],\n)\n";
+    const hashedOut = ind.run(hashed, hashed.indexOf("שני") + 2);
+    ok("Tab splits a #-spelt item into the nested list", (hashedOut?.text ?? "").includes("#רשימה(פריט[שני],)"));
+    ok("…without a stray # before the item name", !(hashedOut?.text ?? "").includes("#רשימה(#"));
   }
 
   // Innermost structure wins: a list inside a note body is the list, a note

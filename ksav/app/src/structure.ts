@@ -448,7 +448,10 @@ function localListIndent(doc: string, pos: number): Edit | null {
   const prevBody = prev.bodies[0];
   if (!prevBody) return null;
   const argsTo = list.args?.to ?? list.to;
-  const raw = doc.slice(item.from, item.to);
+  // The item's source without the leading `#`: inside a nested list's argument
+  // list the name is an item, and `#פריט` there is a command where a bare name
+  // belongs.
+  const raw = doc.slice(item.from, item.to).replace(/^#/u, "");
   let cut = item.to;
   while (cut < argsTo && (doc[cut] === "," || doc[cut] === " ")) cut++;
   if (doc[cut] === "\n") cut++;
@@ -518,7 +521,7 @@ function localListOutdent(doc: string, pos: number): Edit | null {
   const list = stack[listIndex];
   const outer = stack[outerIndex];
   const items = list.children.filter((c) => c.role === "item");
-  const raw = doc.slice(item.from, item.to);
+  const raw = doc.slice(item.from, item.to).replace(/^#/u, "");
   const argsTo = list.args?.to ?? list.to;
   let cut = item.to;
   while (cut < argsTo && (doc[cut] === "," || doc[cut] === " ")) cut++;

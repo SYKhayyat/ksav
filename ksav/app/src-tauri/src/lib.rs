@@ -544,7 +544,7 @@ fn write_beside(path: &Path, contents: impl AsRef<[u8]>) -> std::io::Result<()> 
     // process share the pid, and two writes to one temp file interleave.
     static SAVING: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let seq = SAVING.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let temp = dir.join(format!(".{name}.saving-{}-{seq}", std::process::id()));
+    let temp = dir.join(saving_name(&name, std::process::id(), seq));
     let existing = std::fs::metadata(&target).ok();
     if let Err(e) = write_new(&temp, contents.as_ref()) {
         let _ = std::fs::remove_file(&temp);
@@ -566,6 +566,33 @@ fn write_beside(path: &Path, contents: impl AsRef<[u8]>) -> std::io::Result<()> 
         let _ = d.sync_all();
     }
     Ok(())
+}
+
+/// The name of the neighbour a save writes before renaming it over the target.
+///
+/// It cannot carry the whole document name: NTFS allows 255 UTF-16 units and
+/// ext4 255 bytes in one component, and `.בבא קמא פרק א ….ksav.saving-<pid>-<seq>`
+/// passes that for a document name that was perfectly legal — the save then
+/// failed with "the filename is too long" on a file the writer could see in
+/// their own folder.
+///
+/// So a readable prefix of the name travels with the pid and per-call number,
+/// which are what make the neighbour ours and unique; the whole name adds
+/// nothing but bytes. The prefix is cut on a character boundary and by UTF-8
+/// bytes, which is never more than the limit on either filesystem.
+fn saving_name(name: &str, pid: u32, seq: u64) -> String {
+    let suffix = format!(".saving-{pid}-{seq}");
+    // 255 for the component, one for the leading dot, and the suffix; 180
+    // leaves plenty of room for a long pid and sequence number.
+    let room = 180usize.min(254usize.saturating_sub(suffix.len()));
+    let mut stem = String::new();
+    for ch in name.chars() {
+        if stem.len() + ch.len_utf8() > room {
+            break;
+        }
+        stem.push(ch);
+    }
+    format!(".{stem}{suffix}")
 }
 
 /// Create `path`, which must not exist, and put the bytes on the disk before
@@ -2076,6 +2103,27 @@ mod tests {
             "מילה חדשה\n",
             "the real dictionary, which the link names, did not get the words"
         );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_long_hebrew_name_with_spaces_still_saves() {
+        // The temp neighbour used to carry the whole document name, so a name
+        // that is legal on the filesystem — a long sefer title, in Hebrew, with
+        // spaces — was refused by the save with "the filename is too long":
+        // the neighbour went past the component limit (255 UTF-16 units on
+        // NTFS, 255 bytes on ext4).
+        let dir = std::env::temp_dir().join(format!("ksav-long-name-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        #[cfg(windows)]
+        let name = format!("{}.ksav", "בבא קמא פרק א ".repeat(17));
+        #[cfg(not(windows))]
+        let name = format!("{}.ksav", "a".repeat(249));
+        let doc = dir.join(&name);
+
+        write_beside(&doc, "תוכן").expect("a legal file name must be saveable");
+        assert_eq!(std::fs::read_to_string(&doc).unwrap(), "תוכן");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

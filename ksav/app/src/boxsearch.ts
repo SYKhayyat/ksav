@@ -68,7 +68,7 @@ export function matchesInRanges(
   const scan = (from: number, to: number) => {
     const cursor = query.getCursor(state, from, to);
     for (let next = cursor.next(); !next.done; next = cursor.next()) {
-      out.push(next.value as unknown as Match);
+      out.push(next.value);
     }
   };
   if (ranges === null) scan(0, state.doc.length);
@@ -251,7 +251,7 @@ class BoxSearchPanel implements Panel {
     const initial = getSearchQuery(view.state);
     this.query = initial;
     const phrase = (word: string) => view.state.phrase(word);
-    this.searchField = el("input", {
+    this.searchField = el<"input">("input", {
       value: initial.search,
       placeholder: phrase("Find"),
       "aria-label": phrase("Find"),
@@ -261,8 +261,8 @@ class BoxSearchPanel implements Panel {
       "main-field": "true",
       onchange: () => this.commit(),
       onkeyup: () => this.commit(),
-    }) as HTMLInputElement;
-    this.replaceField = el("input", {
+    });
+    this.replaceField = el<"input">("input", {
       value: initial.replace,
       placeholder: phrase("Replace"),
       "aria-label": phrase("Replace"),
@@ -271,28 +271,28 @@ class BoxSearchPanel implements Panel {
       form: "",
       onchange: () => this.commit(),
       onkeyup: () => this.commit(),
-    }) as HTMLInputElement;
-    this.caseField = el("input", {
+    });
+    this.caseField = el<"input">("input", {
       type: "checkbox",
       name: "case",
       form: "",
       ...(initial.caseSensitive ? { checked: "checked" } : {}),
       onchange: () => this.commit(),
-    }) as HTMLInputElement;
-    this.reField = el("input", {
+    });
+    this.reField = el<"input">("input", {
       type: "checkbox",
       name: "re",
       form: "",
       ...(initial.regexp ? { checked: "checked" } : {}),
       onchange: () => this.commit(),
-    }) as HTMLInputElement;
-    this.wordField = el("input", {
+    });
+    this.wordField = el<"input">("input", {
       type: "checkbox",
       name: "word",
       form: "",
       ...(initial.wholeWord ? { checked: "checked" } : {}),
       onchange: () => this.commit(),
-    }) as HTMLInputElement;
+    });
     const button = (name: string, onclick: () => void, content: string) =>
       el("button", { class: "cm-button", name, onclick, type: "button" }, [content]);
     this.dom = el("div", { class: "cm-search", onkeydown: (e: Event) => this.keydown(e as KeyboardEvent) }, [

@@ -27,7 +27,7 @@ import type { EditorView, KeyBinding } from "@codemirror/view";
 import { deleteCharBackward, deleteCharForward } from "@codemirror/commands";
 import type { NoteFlowAnswer } from "./api";
 import { minimalChange } from "./diff";
-import { noteFlow, remembered, rememberedNow } from "./edits";
+import { noteFlow, remembered } from "./edits";
 import * as panes from "./panes";
 import * as panestate from "./panestate";
 import * as tabs from "./tabs";
@@ -239,7 +239,7 @@ export async function revealNoteAt(v: EditorView, pos?: number): Promise<boolean
     if (docTextOf(v.state.doc) !== doc) return false;
     const note = noteOf(answer.note);
     if (!note || !note.hasBody || where < note.bodyFrom || where > note.bodyTo) return false;
-    if (leaf && shows(leaf, v, where)) return false;
+    if (leaf && shows(leaf, v, where, note)) return false;
     back = null;
     if (leaf) {
       enter(leaf.id, note, where);

@@ -146,8 +146,10 @@ function silentCatches() {
  * 55 since e507cc1c: the background file save now reports a failed write on the
  * same failure banner a manual save raises instead of swallowing it, so its catch
  * is no longer silent.
+ * 56 since work/hunt-fonts: a font blob that is not valid base64 is unreadable,
+ * and the family falls back to the name the asset already carries.
  */
-const TOTAL = 55;
+const TOTAL = 56;
 
 export async function run() {
   const silent = silentCatches();

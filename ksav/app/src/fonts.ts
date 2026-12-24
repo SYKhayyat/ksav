@@ -165,6 +165,7 @@ function decodeFontData(data: string): Uint8Array | null {
     for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
     return bytes;
   } catch {
+    // silent: a font blob that is not valid base64 cannot be read; the family falls back to the name the asset already carries.
     return null;
   }
 }

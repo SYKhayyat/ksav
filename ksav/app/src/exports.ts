@@ -13,6 +13,7 @@ import { bracketAnalysis, brackets } from "./edits";
 import {
   buildForExport,
   compileForExport,
+  exportBody,
   includedParts,
   reflowableHtml,
   sourceForExport,
@@ -727,7 +728,7 @@ export async function exportWord() {
   if (!backend) return runtime.setStatus(`✗ ${t("exportFailed")}`, "err");
   const name = runtime.fileStem() + ".docx";
   try {
-    const body = runtime.docText();
+    const body = exportBody().body;
     const res: DocxAnswer = await backend.docx(
       body,
       { ...docConfig(), ...exportConfig() },
@@ -758,7 +759,7 @@ export async function exportOdt() {
   if (!backend) return runtime.setStatus(`✗ ${t("exportFailed")}`, "err");
   const name = runtime.fileStem() + ".odt";
   try {
-    const body = runtime.docText();
+    const body = exportBody().body;
     const res: OdtAnswer = await backend.odt(
       body,
       { ...docConfig(), ...exportConfig() },
@@ -789,7 +790,7 @@ export async function exportEpub() {
   if (!backend) return runtime.setStatus(`✗ ${t("exportFailed")}`, "err");
   const name = runtime.fileStem() + ".epub";
   try {
-    const body = runtime.docText();
+    const body = exportBody().body;
     const res: EpubAnswer = await backend.epub(
       body,
       { ...docConfig(), ...exportConfig() },

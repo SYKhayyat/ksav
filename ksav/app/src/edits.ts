@@ -360,6 +360,19 @@ export function onEditAnswer(fn: () => void): void {
   LISTENERS.add(fn);
 }
 
+/**
+ * Set the listeners aside, returning the way to put them back. For a test that
+ * reads the shelf right after an answer lands: a listener left by another file
+ * redraws, asks the same question of its own text, and takes the one slot.
+ */
+export function isolateEditListeners(): () => void {
+  const held = [...LISTENERS];
+  LISTENERS.clear();
+  return () => {
+    for (const fn of held) LISTENERS.add(fn);
+  };
+}
+
 /** One redraw per batch of answers: a caret move asks a dozen questions at once. */
 function tell(): void {
   if (telling) return;

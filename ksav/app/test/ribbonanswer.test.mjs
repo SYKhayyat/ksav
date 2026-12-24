@@ -24,7 +24,7 @@ import { srcOf } from "./source.mjs";
 import { edgeAt } from "../.tmp-test/alignment.mjs";
 import { headings, headingAt } from "../.tmp-test/headings.mjs";
 import { snippetAt, snippetAtNow } from "../.tmp-test/insertion.mjs";
-import { onEditAnswer } from "../.tmp-test/edits.mjs";
+import { onEditAnswer, isolateEditListeners } from "../.tmp-test/edits.mjs";
 import { stubEdits, settledEdits } from "./fakeedits.mjs";
 
 const DOC = "#כותרת[שלום]\nטקסט";
@@ -46,6 +46,7 @@ const HEADING = {
 export async function run() {
   // ---------------------------------------------- 1. the shelf says when
   let told = 0;
+  const restoreListeners = isolateEditListeners();
   onEditAnswer(() => {
     told += 1;
   });
@@ -67,6 +68,7 @@ export async function run() {
     ok("the surfaces that drew those readings were told", told > 0);
   } finally {
     stub.restore();
+    restoreListeners();
   }
 
   // ------------------------------------------ 2. the note marker is planned

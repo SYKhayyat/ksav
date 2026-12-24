@@ -1750,6 +1750,10 @@ fn list_item_of(line: &str) -> Option<(usize, bool, String, Option<usize>)> {
 }
 
 fn from_org(text: &str) -> Value {
+    // A UTF-8 byte-order mark is what many Windows editors write at the front
+    // of an Org file. Left in, it stood before the first heading or keyword
+    // line and made both of them ordinary prose.
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
     let lines: Vec<String> = normalized.split('\n').map(str::to_string).collect();
     let mut footnotes: HashMap<String, Vec<String>> = HashMap::new();
@@ -2541,6 +2545,21 @@ mod tests {
         assert!(out.contains("[fn:1] הערה שתיים"), "{out}");
     }
 
+    /// A UTF-8 byte-order mark is what Notepad and many Windows editors put
+    /// at the front of an `.org` file. The first line then began with U+FEFF,
+    /// so a heading was read as prose and `#+TITLE` as a literal escaped line.
+    #[test]
+    fn org_import_ignores_a_byte_order_mark() {
+        let heading = convert("org", "ksav", "\u{feff}* ראשון\n\nטקסט\n");
+        let body = heading["body"].as_str().unwrap();
+        assert!(body.contains("#כותרת1[ראשון]"), "{body}");
+        assert!(!body.contains('\u{feff}'), "{body}");
+        let title = convert("org", "ksav", "\u{feff}#+TITLE: שער\n\nטקסט\n");
+        let body = title["body"].as_str().unwrap();
+        assert!(body.contains("#שער[שער]"), "{body}");
+        assert!(!body.contains("TITLE"), "{body}");
+    }
+
     #[test]
     fn org_import_reads_a_footnote_definition_and_citation() {
         let org = "* Siman\n\nText[fn:1] more.\n\n[fn:1] The note.\n";
@@ -2856,7 +2875,10 @@ mod tests {
         assert_eq!(rows.len(), 2, "{out}");
         assert!(rows[0].contains("א") && rows[0].contains("ב"), "{out}");
         assert!(!rows[0].contains("ג"), "{out}");
-        assert!(rows[1].contains("ג") && rows[1].contains("ד") && rows[1].contains("ה"), "{out}");
+        assert!(
+            rows[1].contains("ג") && rows[1].contains("ד") && rows[1].contains("ה"),
+            "{out}"
+        );
     }
 
     /// The caption is the only text a picture prints, and the text writers
@@ -2870,7 +2892,10 @@ mod tests {
                 .unwrap()
                 .to_string();
             assert!(out.contains("diagram.png"), "{to}: {out}");
-            assert!(out.contains("תרשים של הכל"), "{to}: the caption was lost: {out}");
+            assert!(
+                out.contains("תרשים של הכל"),
+                "{to}: the caption was lost: {out}"
+            );
         }
     }
 
@@ -2880,8 +2905,11 @@ mod tests {
     /// table exported as one column.
     #[test]
     fn a_track_list_after_a_leading_comment_keeps_its_columns() {
-        let comment = format!("// {}
-", "א".repeat(40));
+        let comment = format!(
+            "// {}
+",
+            "א".repeat(40)
+        );
         let text = format!(
             "{comment}#טבלה(עמודות: (1fr, 1fr, 1fr), תא[א], תא[ב], תא[ג], תא[ד], תא[ה], תא[ו])
 "

@@ -16,7 +16,7 @@
 // loader find it.
 
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -60,6 +60,31 @@ function builtPath() {
   return path.join(target, "wasm32-unknown-unknown", "release", WASM);
 }
 
+/**
+ * Write `content` to `dest` only when it differs from what is already there.
+ *
+ * The files this recipe emits live under `app/src/`, and `test/pageserve.mjs`
+ * refuses to measure a `dist/` older than `app/src/`. Editing a source file is
+ * what that check is for; re-emitting bytes nobody changed is not, and a plain
+ * `writeFileSync` moved the mtime on every build. The editor job builds the
+ * bundle, then runs `build:lex` again as a gate step, and that second run made
+ * every browser test throw "refusing to measure a stale build" (#181's check
+ * firing on an identical file). The recipe is idempotent in content, so it is
+ * idempotent in mtime too.
+ */
+function writeIfChanged(dest, content) {
+  // A string is not a Uint8Array: `Buffer#equals` answers false against one,
+  // and the bytes module would be rewritten on every run.
+  const bytes = typeof content === "string" ? Buffer.from(content, "utf8") : content;
+  try {
+    if (readFileSync(dest).equals(bytes)) return false;
+  } catch {
+    // silent: the file is not there yet, so there is nothing to compare to
+  }
+  writeFileSync(dest, bytes);
+  return true;
+}
+
 /** The same artifact as a module the editor imports: the lexer is then there on
  * the first synchronous `scan`, with no fetch and no fallback scanner. */
 function emitBytesModule(bytes) {
@@ -68,7 +93,7 @@ function emitBytesModule(bytes) {
     "// The in-editor lexer module (ksav/lexwasm) as base64, so the editor can\n" +
     "// instantiate it synchronously on its first scan.\n" +
     `export const LEX_WASM_BASE64 =\n  "${bytes.toString("base64")}";\n`;
-  writeFileSync(path.join(APP_PKG, BYTES_TS), body);
+  writeIfChanged(path.join(APP_PKG, BYTES_TS), body);
 }
 
 const main = () => {
@@ -90,8 +115,9 @@ const main = () => {
   const from = builtPath();
   mkdirSync(PKG, { recursive: true });
   mkdirSync(APP_PKG, { recursive: true });
-  copyFileSync(from, path.join(PKG, WASM));
-  copyFileSync(from, path.join(APP_PKG, WASM));
+  const built = readFileSync(from);
+  writeIfChanged(path.join(PKG, WASM), built);
+  writeIfChanged(path.join(APP_PKG, WASM), built);
   const bytes = readFileSync(path.join(PKG, WASM));
   const size = statSync(path.join(PKG, WASM)).size;
   emitBytesModule(bytes);

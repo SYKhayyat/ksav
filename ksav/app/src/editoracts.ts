@@ -368,13 +368,24 @@ export function entityAct(what: "select" | "unwrap" | "remove"): boolean {
   if (!view) return false;
   const doc = docTextOf(view.state.doc);
   const sel = view.state.selection.main;
-  asks(doc, commandEdit(doc, "entity-at", { from: sel.from, to: sel.to }), (at) => {
+  // A selection that exactly covers the command is the selection entitySelect
+  // makes — and the engine's `entity-at` answers "no node" for a range that is
+  // the node itself, while the same question at any point inside it answers
+  // with the node. So the wide question is tried first, and a miss asks at the
+  // caret, and the operation is asked about that point rather than the range.
+  const point = sel.head;
+  const locate = async () => {
+    const wide = await commandEdit(doc, "entity-at", { from: sel.from, to: sel.to });
+    if (wide.node || sel.from === sel.to) return { at: wide, point };
+    return { at: await commandEdit(doc, "entity-at", { from: point, to: point }), point };
+  };
+  asks(doc, locate(), ({ at, point: found }) => {
     const node = at.node;
     if (!node) {
       setStatus(t("noEntityHere"), "warn");
       return;
     }
-    asks(doc, commandEdit(doc, what, { from: sel.from, to: sel.to }), (answer) => {
+    asks(doc, commandEdit(doc, what, { from: found, to: found }), (answer) => {
       const edit = answer.edit;
       if (what === "select") {
         if (!isTextEdit(edit)) {

@@ -73,9 +73,10 @@
 // terminal too.
 
 import { commandName } from "./bindings";
+import { cursorGroupBackward, cursorGroupForward } from "@codemirror/commands";
 import { Compartment, Prec } from "@codemirror/state";
 import type { Extension } from "@codemirror/state";
-import type { EditorView } from "@codemirror/view";
+import { EditorView } from "@codemirror/view";
 
 export type EditingMode = "default" | "vim" | "emacs";
 
@@ -446,10 +447,42 @@ export async function extensionFor(mode: EditingMode): Promise<Extension> {
       Vim.mapCommand("x", "action", "ksavDeleteCluster", {}, { context: "normal" });
       // And the palette, for the same reason `M-x` opens it in Emacs mode.
       Vim.defineEx("ksav", "ksav", () => bridge.prompt());
+      // Vim's motions work in offsets and know nothing of CodeMirror's atomic
+      // ranges, so `l` on a note marker in a body box walked into the hidden
+      // note text a character at a time. The caret vanished, and the next
+      // letter landed at the marker's far end. The same rule CodeMirror's own
+      // arrows follow — a range drawn as one thing is crossed in one step — is
+      // applied here to whatever vim motion lands inside one.
+      const atomicGuard = EditorView.updateListener.of((update) => {
+        if (!update.selectionSet || update.docChanged) return;
+        const before = update.startState.selection.main.head;
+        const after = update.state.selection.main.head;
+        if (before === after) return;
+        const forward = after > before;
+        for (const facet of update.state.facet(EditorView.atomicRanges)) {
+          let hit: { from: number; to: number } | null = null;
+          const set = facet(update.view);
+          for (let it = set.iter(); it.value; it.next()) {
+            if (it.from <= after && after < it.to) {
+              hit = { from: it.from, to: it.to };
+              break;
+            }
+          }
+          if (!hit) continue;
+          const target = forward ? hit.to : hit.from;
+          if (target === after) continue;
+          const view = update.view;
+          queueMicrotask(() => {
+            if (!view.state || view.state.selection.main.head !== after) return;
+            view.dispatch({ selection: { anchor: target }, scrollIntoView: true });
+          });
+          break;
+        }
+      });
       // `status: true` is the `-- INSERT --` line. Without it a modal editor
       // gives no indication of which mode it is in, which is the single most
       // disorienting thing modal editing can do to somebody.
-      loaded.set(mode, Prec.highest(vim({ status: true })));
+      loaded.set(mode, Prec.highest([atomicGuard, vim({ status: true })]));
     } else {
       const { emacs, EmacsHandler } = await import("@replit/codemirror-emacs");
       EmacsHandler.addCommands({
@@ -460,6 +493,27 @@ export async function extensionFor(mode: EditingMode): Promise<Extension> {
       // The package binds `M-x` to its own `focusCommandLine`. Ksav's palette is
       // the better prompt over the same list — see `registerCommands`.
       EmacsHandler.bindKey("M-x", "ksavPrompt");
+      // M-f and M-b move by words *forward and back in the text*, not to the
+      // screen's right and left. The package binds them to cursorGroupRight and
+      // cursorGroupLeft, which in an RTL line run the other way — so on a
+      // Hebrew line M-f went backwards and M-b forwards, while C-f and C-b in
+      // the same package are logical. A writer expects both families to agree.
+      EmacsHandler.addCommands({
+        ksavWordForward: {
+          exec: (handler: { view: EditorView }) => {
+            cursorGroupForward(handler.view);
+            return true;
+          },
+        },
+        ksavWordBackward: {
+          exec: (handler: { view: EditorView }) => {
+            cursorGroupBackward(handler.view);
+            return true;
+          },
+        },
+      });
+      for (const key of ["M-f", "C-Right"]) EmacsHandler.bindKey(key, "ksavWordForward");
+      for (const key of ["M-b", "C-Left"]) EmacsHandler.bindKey(key, "ksavWordBackward");
       registerCommands((name, id) => {
         EmacsHandler.addCommands({ [name]: { exec: () => bridge.run(id) } });
       });

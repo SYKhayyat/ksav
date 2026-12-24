@@ -19,7 +19,7 @@ import { defaultKeymap, historyKeymap, indentWithTab } from "@codemirror/command
 import { searchKeymap } from "@codemirror/search";
 import { closeBracketsKeymap, completionKeymap } from "@codemirror/autocomplete";
 import { foldKeymap } from "@codemirror/language";
-import { Compartment, Prec, EditorState } from "@codemirror/state";
+import { Compartment, Prec, EditorState, EditorSelection } from "@codemirror/state";
 import { autocompletion, type Completion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
 import { COMMAND_SUPPORT, type CommandGap } from "./engine.gen";
 import * as runtime from "./runtime";
@@ -174,6 +174,45 @@ const W = makeWiring<CompartmentsWiring>("wireCompartments");
 export const wireCompartments = W.wire;
 const compartmentsWiring = W.get;
 
+/**
+ * Home and End for a line that does not wrap.
+ *
+ * CodeMirror's own Home/End measure the line by screen coordinates whenever
+ * `lineWrapping` is on, and that measurement stops at the edge of a bidi run:
+ * on an RTL line holding `hello world`, End from the Hebrew side stops at the
+ * start of the English run, and pressing End again bounces back. A line that is
+ * one visual row has one start and one end, whatever runs it holds; a wrapped
+ * line still goes through CodeMirror's own answer, because there the edge of a
+ * visual row is the real boundary. Returns false to let that answer run.
+ */
+function logicalLineBoundary(view: EditorView, forward: boolean, extend: boolean): boolean {
+  const range = view.state.selection.main;
+  const line = view.state.doc.lineAt(range.head);
+  const block = view.lineBlockAt(range.head);
+  if (block.from !== line.from || block.to !== line.to) return false;
+  let pos: number;
+  if (forward) pos = line.to;
+  else {
+    const lead = /^[ \t]*/.exec(line.text)?.[0].length ?? 0;
+    pos = lead > 0 && range.head !== line.from + lead ? line.from + lead : line.from;
+  }
+  view.dispatch({
+    selection: extend ? EditorSelection.range(range.anchor, pos) : EditorSelection.cursor(pos, forward ? -1 : 1),
+    scrollIntoView: true,
+    userEvent: "select",
+  });
+  return true;
+}
+
+function lineBoundaryKeys(): KeyBinding[] {
+  return [
+    { key: "Home", run: (v) => logicalLineBoundary(v, false, false), preventDefault: true },
+    { key: "End", run: (v) => logicalLineBoundary(v, true, false), preventDefault: true },
+    { key: "Shift-Home", run: (v) => logicalLineBoundary(v, false, true), preventDefault: true },
+    { key: "Shift-End", run: (v) => logicalLineBoundary(v, true, true), preventDefault: true },
+  ];
+}
+
 export function buildShortcutKeymap(): KeyBinding[] {
   // A mode that is really here takes the whole keyboard.
   //
@@ -193,7 +232,12 @@ export function buildShortcutKeymap(): KeyBinding[] {
   const kb = keybindings();
   // The focused box's layers first: a key a layer binds or unbinds there is
   // decided by the box, and one no layer names falls through to the table.
-  const bindings: KeyBinding[] = [...layerKeys((id, v) => compartmentsWiring().runAction(id, v)), ...nikudKeymap(scheduleCompile), escapeBack];
+  const bindings: KeyBinding[] = [
+    ...lineBoundaryKeys(),
+    ...layerKeys((id, v) => compartmentsWiring().runAction(id, v)),
+    ...nikudKeymap(scheduleCompile),
+    escapeBack,
+  ];
   // Which aliases survive is `bindings.aliasesInForce`, not a `claimed` set built
   // here: it is the same rule the settings panel needs when it warns about a
   // conflict, and two copies of it is how one of them stops matching.

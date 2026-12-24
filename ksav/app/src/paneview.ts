@@ -133,12 +133,32 @@ export function makePaneView(host: HTMLElement, state: EditorState): EditorView 
       // is pulled back to the piece it left before it is applied.
       if (tr.selection && !tr.docChanged && !panestate.mirroring && !panestate.forwarding) {
         const span = narrowedTo(view.state);
-        if (span?.pieces?.length) {
+        // A pending list does not hold the note just inserted, so clamping the
+        // caret into its pieces put the writer's next letters into the last
+        // note the old index knew about.
+        if (span?.pieces?.length && !span.pending) {
           const main = tr.state.selection.main;
           const head = insideSpan(span, main.head);
           const piece = span.pieces.find((p) => head >= p.from && head <= p.to) ?? span.pieces[0];
           let anchor = main.anchor;
           if (anchor < piece.from || anchor > piece.to) anchor = anchor <= head ? piece.from : piece.to;
+          if (head !== main.head || anchor !== main.anchor) {
+            view.update([tr]);
+            view.dispatch({
+              selection: { anchor, head },
+              annotations: Transaction.addToHistory.of(false),
+            });
+            return;
+          }
+        } else if (span && span.kind === "note" && !span.empty && !span.gone && !span.away) {
+          // A box pinned to one note: the hidden text around it shares the
+          // same line, so a click beside the note or an End lands outside the
+          // span, where every keystroke was refused as "not the note". Keep
+          // the caret in the note the box is pinned to.
+          const main = tr.state.selection.main;
+          const clamp = (p: number) => Math.max(span.from, Math.min(span.to, p));
+          const head = clamp(main.head);
+          const anchor = clamp(main.anchor);
           if (head !== main.head || anchor !== main.anchor) {
             view.update([tr]);
             view.dispatch({

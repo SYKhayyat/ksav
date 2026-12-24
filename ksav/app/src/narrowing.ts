@@ -686,7 +686,10 @@ export function reaches(span: Span, from: number, to: number): boolean {
   // it again when the index lands. Refusing it dropped the letter, and — when
   // the engine's request had failed, since the mirror re-asks only on the next
   // change — left the box refusing every keystroke there ever was.
-  if (span.empty && span.pending) return false;
+  // Pending: the index has not caught up with the edit, and the text the
+  // writer is typing (a note just inserted) is not in the provisional pieces
+  // yet. Allowing it is the whole of "the box does not refuse the next letter".
+  if (span.pending) return false;
   if (span.gone || span.empty) return true;
   // A list of notes: inside one of them. An edit that spans two notes would
   // reach into the text between them, which the pane does not show.
@@ -749,6 +752,13 @@ export function narrowedTo(state: EditorState): Span | null {
  */
 function hiddenBy(state: EditorState, span: Span | null, pads: readonly number[]): DecorationSet {
   if (!span) return Decoration.none;
+  // Pending: the engine has not described this edit yet, so the pieces (or the
+  // absence of any) are about the text before it. Hiding by them hid the note
+  // the writer had just inserted — an empty pending box hid the whole document
+  // behind its sentence — and the first keystroke into that hidden range was
+  // swallowed. Show the text as it is for the round trip; the index redraws
+  // the list when it lands.
+  if (span.pending) return Decoration.none;
   const len = state.doc.length;
   if (span.gone || span.empty) {
     // The whole document, behind one sentence. A block widget, so an empty

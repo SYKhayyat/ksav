@@ -14,20 +14,22 @@ import * as runtime from "./runtime";
 import { editDoc, setStatus, closeMenus } from "./runtime";
 import { openPanel, closePanel } from "./panels";
 import { t, tf } from "./i18n";
-import { dirLang, snippetAtNow } from "./insertion";
-import { applyPick, noteMarker, preparePick } from "./notes";
-import { headingEdit, rememberedNow } from "./edits";
-import { docTextOf } from "./spans";
+import { dirLang } from "./insertion";
+import { applyPick, noteDepthAt, noteMarker, preparePick } from "./notes";
+import { headings } from "./headings";
+import { docTextOf, scan as scanSpans } from "./spans";
 import { wordsOf } from "./words";
 import { setSafeSvg } from "./svgsafe";
 import { docConfig } from "./settings";
 import { settings } from "./settings";
 import {
+  DEFAULT_CHANNEL,
   PRESETS,
   caveatsFor,
   presetOf,
   regionsIn,
   samePick,
+  seriesOf,
   setDeclaredArgs,
   type NotePick,
 } from "./channels";
@@ -37,6 +39,8 @@ import { el } from "./dom";
 import { scheduleCompile } from "./compile";
 import { contextOf } from "./boxlayers";
 import { followIntoNote } from "./notenav";
+import * as panes from "./panes";
+import * as panestate from "./panestate";
 import { voidAction } from "./asyncaction";
 export function openNotesChooser() {
   closeMenus();
@@ -81,6 +85,41 @@ function bodyHomeFor(pick: NotePick): BodyHome {
   return bodyHome();
 }
 
+/** The box whose scope takes notes at this depth (1 for notes on the body). */
+function boxForDepth(depth: number, series: string): panes.Leaf | undefined {
+  return panes.leaves(panestate.paneTree).find((l) => {
+    const s = l.view.scope;
+    if (s.part !== "notes") return false;
+    if ((s.under ?? "all") !== "all") return false;
+    if (l.view.mode === "preview") return false;
+    if (s.series && !s.series.includes(series)) return false;
+    const [lo, hi] =
+      s.depth === undefined ? [1, Infinity] : typeof s.depth === "number" ? [s.depth, s.depth] : s.depth;
+    return depth >= lo && depth <= hi;
+  });
+}
+
+/** The series a note's own marker names, read from the pure command rules. */
+function seriesOfMarker(marker: string): string {
+  const node = scanSpans(marker).nodes.find((n) => n.hash && n.from === 0);
+  if (!node) return DEFAULT_CHANNEL;
+  const args = node.args ? marker.slice(node.args.from, node.args.to) : "";
+  return seriesOf(node.name, args);
+}
+
+/** Open the box a new note needs when the window has none for it yet. */
+function openBoxFor(depth: number, series: string): panes.Leaf {
+  const tree = panestate.paneTree;
+  const leaves = panes.leaves(tree);
+  const body = leaves.find((l) => l.view.scope.part === "body" && l.view.mode !== "preview");
+  const at = body ?? leaves[0];
+  const scope =
+    depth > 1 ? { part: "notes" as const, depth } : { part: "notes" as const, series: [series], depth: 1 };
+  const fresh = panes.leaf({ scope, mode: "writer" }, null, body ? { link: { leader: body.id, mode: "scroll" } } : {});
+  panestate.setTree(panes.split(tree, at.id, "row", fresh));
+  return fresh;
+}
+
 /**
  * Write a note into the document. The only place that does.
  *
@@ -97,16 +136,18 @@ export async function applyNotePick(
   preset: string | null = null,
 ) {
   const home = bodyHomeFor(pick);
-  // The marker goes through the engine's `insertedit plan` for its language, its
-  // mode and the separator a splice needs — and `applyPick` is one string in and
-  // one string out, so it cannot wait for the answer. Asked here first and kept
-  // on the shelf (`insertion.snippetAtNow`), so the document receives the
-  // engine's marker rather than the raw snippet for one frame.
-  const at = runtime.view.state.selection.main.from;
-  const before = docTextOf(runtime.view.state.doc);
-  await snippetAtNow(before, at, sel.to ?? at, noteMarker(before, at, pick, sel, defersBody(home)));
+  // The marker is written now, not after a round trip. The writer presses the
+  // footnote key and types: an answer awaited before the marker went in let the
+  // first keystrokes land in the prose (and the insertion be dropped when they
+  // changed the text it was asked about). `applyPick` builds the marker from
+  // the pure rule and the shelf, both of which answer synchronously.
   const from = runtime.view.state.selection.main.from;
   const doc = docTextOf(runtime.view.state.doc);
+  // How deep this note sits, read before the edit from the enclosing notes the
+  // index knows: it is what picks the box whose scope takes the new note.
+  const depth = noteDepthAt(doc, from);
+  const markerText = noteMarker(doc, from, pick, sel, defersBody(home));
+  const series = seriesOfMarker(markerText);
   // The filing has to know about the blocks, or the option is true only until
   // the writer adds a note. See `neighbours` in `deferred.ts`.
   const grouped = settings.deferGrouped === true;
@@ -115,13 +156,10 @@ export async function applyNotePick(
   // answer (#444), and it is asked about the text with the marker already in
   // it — the same shelf key `headings()` reads, so the synchronous filing sees
   // the answer rather than its conservative "no headings" fallback.
-  let heads: Awaited<ReturnType<typeof headingEdit>>["headings"] | null = null;
+  let heads: ReturnType<typeof headings> | null = null;
   if (home === "section") {
     const prepared = preparePick(doc, from, pick, defersBody(home), sel, dirLang(), chosen);
-    const answer = await rememberedNow("headingedit:headings", prepared.text, () =>
-      headingEdit(prepared.text, null, "headings"),
-    );
-    heads = answer?.headings ?? [];
+    heads = headings(prepared.text);
   }
   const { text, caret, errand } = applyPick(
     doc,
@@ -146,7 +184,20 @@ export async function applyNotePick(
   // clicked, so the writer's next keystroke goes nowhere until they click back
   // in. Return the focus to where the caret already is.
   runtime.view.focus();
-  // …and then to the box that shows the note, when the one it was typed in does not.
+  // And then to the box that shows it — now, not after the engine says which
+  // note it is. A writer's next keystroke arrives before that answer does, and
+  // in the body box a caret inside a marker types *after* the marker, outside
+  // the note. The box is picked by the scope the new note belongs to (its
+  // depth); the pending list lets the caret stand at the position the edit
+  // left until the note index catches up.
+  const box = boxForDepth(depth + 1, series) ?? openBoxFor(depth + 1, series);
+  const target = panestate.paneViewOf(box.id);
+  if (target) {
+    target.dispatch({ selection: { anchor: Math.min(caret, target.state.doc.length), scrollIntoView: true } });
+    target.focus();
+    panestate.setActivePane(box.id);
+  }
+  // …and then the follow-up, when the one it was typed in does not show it.
   void followIntoNote(contextOf(runtime.view).box, runtime.view);
 }
 

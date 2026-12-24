@@ -64,12 +64,38 @@ function noteOf(raw: unknown): NoteHere | null {
   };
 }
 
+/**
+ * Does this notes scope take this note, by depth and series?
+ *
+ * Read from the note the engine just answered about, so a box that will hold
+ * it can be recognised before the note index catches up with the edit.
+ */
+function scopeTakes(scope: views.Scope, note: NoteHere): boolean {
+  if (scope.part !== "notes") return false;
+  if ((scope.under ?? "all") !== "all") return false;
+  const [lo, hi] =
+    scope.depth === undefined
+      ? [1, Infinity]
+      : typeof scope.depth === "number"
+        ? [scope.depth, scope.depth]
+        : scope.depth;
+  const d = note.depth + 1;
+  if (d < lo || d > hi) return false;
+  if (scope.series && !scope.series.includes(note.series)) return false;
+  return true;
+}
+
 /** Whether a box's editor, as it stands, shows a position inside a note. */
-function shows(leaf: panes.Leaf, v: EditorView, pos: number): boolean {
+function shows(leaf: panes.Leaf, v: EditorView, pos: number, note: NoteHere): boolean {
   if (leaf.view.mode === "preview") return false;
   // The body's own box draws a note as its marker: the prose is not there to type in.
   if (leaf.view.scope.part === "body") return false;
   const span = narrowedTo(v.state);
+  // The index is still answering this edit. A notes box whose scope takes the
+  // note already shows it — opening a second one beside it was a duplicate box
+  // the writer never asked for, and the caret in it was pulled into the last
+  // note the stale list knew about.
+  if (span?.pending && scopeTakes(leaf.view.scope, note)) return true;
   return !span || !reaches(span, pos, pos);
 }
 
@@ -180,7 +206,7 @@ function enter(origin: string | null, note: NoteHere, pos: number): void {
   let into: string | null = null;
   for (const leaf of panes.leaves(tree)) {
     const pv = panestate.paneViewOf(leaf.id);
-    if (pv && shows(leaf, pv, pos)) {
+    if (pv && shows(leaf, pv, pos, note)) {
       into = leaf.id;
       break;
     }
@@ -257,7 +283,11 @@ export function deleteIntoNote(
       if (answer.hint) hint(answer.hint);
       return true;
     }
-    if (answer.hold) return true;
+    // A held key at the edge of a command is right for a caret standing
+    // there, and never for a selection: selecting a note's text and pressing
+    // Backspace started at the note body's first character — the edge of the
+    // marker — and the hold swallowed the key so nothing was deleted.
+    if (answer.hold) return view.state.selection.main.from === view.state.selection.main.to;
     if (!answer.edit) return false;
     view.dispatch({
       changes: answer.edit.change ?? minimalChange(doc, answer.edit.text),

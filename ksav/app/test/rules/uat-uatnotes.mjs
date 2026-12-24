@@ -159,6 +159,170 @@ try {
       await close();
     }
   });
+
+  // ---- Selecting a note's text in the notes box and pressing Backspace
+  //
+  // A note's body starts right after its "[", which is the edge of an inline
+  // command; the engine's `delete-into` held the key there, so a writer who
+  // selected the note and pressed Backspace watched nothing happen.
+  await only("backspace-selection", async () => {
+    const win = await openDerived(app, "bs.ksav", "פתיחה #הערה[אבג] סוף.", "פתיחה");
+    const { page, errors, close } = win;
+    try {
+      await page.evaluate(() => {
+        const p = [...document.querySelectorAll("[data-pane]")].find((x) => !!x.querySelector(".notes-box-head"));
+        const v = p.querySelector(".cm-content").cmView.rootView.view;
+        v.focus();
+        const at = v.state.doc.toString().indexOf("אבג");
+        v.dispatch({ selection: { anchor: at, head: at + 3 } });
+      });
+      await page.keyboard.press("Backspace");
+      await page.waitForTimeout(500);
+      const a = await page.evaluate(PANES);
+      const body = a.find((p) => !p.notes);
+      record(
+        "select a note in the notes box and Backspace removes it",
+        !!body && body.doc.includes("#הערה[]") && !body.doc.includes("אבג"),
+        body?.doc,
+      );
+      record("backspace selection: nothing threw", errors.length === 0, errors.slice(0, 3).join(" | "));
+    } finally {
+      await close();
+    }
+  });
+
+  // ---- A footnote added by its key, typed into at once
+  //
+  // The marker is what says where the writer's letters go; inserting it only
+  // after the engine's answer let the first keystrokes land in the prose and
+  // the note arrive empty behind them.
+  await only("footnote-key-fast-typing", async () => {
+    const win = await openDerived(app, "fast.ksav", "פתיחה אמצע סוף.", "פתיחה");
+    const { page, errors, close } = win;
+    try {
+      await page.evaluate(() => {
+        const p = [...document.querySelectorAll("[data-pane]")].find((x) => !x.querySelector(".notes-box-head"));
+        const v = p.querySelector(".cm-content").cmView.rootView.view;
+        v.focus();
+        v.dispatch({ selection: { anchor: v.state.doc.toString().indexOf("אמצע") } });
+      });
+      await page.keyboard.press("Control+Shift+f");
+      await page.keyboard.type("חדשה");
+      await page.waitForTimeout(2500);
+      const a = await page.evaluate(PANES);
+      const body = a.find((p) => !p.notes);
+      const notes = a.filter((p) => p.notes);
+      record(
+        "footnote key then typing at once: the words are in the new note",
+        !!body && /#הערה\[חדשה\]/.test(body.doc),
+        body?.doc,
+      );
+      record(
+        "footnote key then typing at once: the notes box shows the new note",
+        notes.some((p) => p.inner.includes("חדשה")),
+        notes.map((p) => p.inner.slice(0, 60)).join(" | "),
+      );
+      record("fast footnote: nothing threw", errors.length === 0, errors.slice(0, 3).join(" | "));
+    } finally {
+      await close();
+    }
+  });
+
+  // ---- A footnote added beside an existing notes box: one box, new note
+  await only("footnote-key-with-notes-box", async () => {
+    const win = await openDerived(app, "second.ksav", "פתיחה #הערה[אבג] אמצע סוף.", "פתיחה");
+    const { page, errors, close } = win;
+    try {
+      await page.evaluate(() => {
+        const p = [...document.querySelectorAll("[data-pane]")].find((x) => !x.querySelector(".notes-box-head"));
+        const v = p.querySelector(".cm-content").cmView.rootView.view;
+        v.focus();
+        v.dispatch({ selection: { anchor: v.state.doc.toString().indexOf("אמצע") } });
+      });
+      await page.keyboard.press("Control+Shift+f");
+      await page.waitForTimeout(2500);
+      const a = await page.evaluate(PANES);
+      const notes = a.filter((p) => p.notes);
+      record(
+        "a second footnote: still one notes box",
+        notes.length === 1,
+        `${a.length} boxes: ${a.map((p) => p.head).join(" | ")}`,
+      );
+      await page.keyboard.type("חדשה");
+      await page.waitForTimeout(600);
+      const b = await page.evaluate(PANES);
+      const body = b.find((p) => !p.notes);
+      record(
+        "a second footnote: typing lands in the new note, not the old one",
+        !!body && body.doc.includes("#הערה[אבג]") && body.doc.includes("#הערה[חדשה]"),
+        body?.doc,
+      );
+      record("second footnote: nothing threw", errors.length === 0, errors.slice(0, 3).join(" | "));
+    } finally {
+      await close();
+    }
+  });
+
+  // ---- The note at the caret, opened in a box of its own from the notes box
+  await only("pin-note-from-notes-box", async () => {
+    const win = await openDerived(app, "pin.ksav", "פתיחה #הערה[אבג] סוף.", "פתיחה");
+    const { page, errors, close } = win;
+    try {
+      await page.locator("[data-pane] .pane-picker").nth(1).click();
+      await page.locator('[data-open-scope="this-note"]').first().click();
+      await page.locator('[data-open-mode="writer"]').first().click();
+      await page.waitForTimeout(800);
+      const a = await page.evaluate(PANES);
+      const body = a.find((p) => !p.notes);
+      const pinned = a.filter((p) => p.notes || p.head.includes("הערה אחת"));
+      const last = a[a.length - 1];
+      record(
+        "this note opens a box holding the note, not a 'gone' message",
+        !!last && last.gone === 0 && last.inner.includes("אבג"),
+        `${last?.head} — gone ${last?.gone} — ${last?.inner.slice(0, 60)}`,
+      );
+      record(
+        "opening a note in its own box writes its pin into the document",
+        !!body && /מזהה:/.test(body.doc),
+        body?.doc,
+      );
+      record("this note box: nothing threw", errors.length === 0, errors.slice(0, 3).join(" | "));
+    } finally {
+      await close();
+    }
+  });
+  // ---- Typing in a pinned one-note box after End or a click beside the text
+  await only("pinned-note-typing", async () => {
+    const win = await openDerived(app, "pinned.ksav", 'פתיחה #הערה(מזהה: "n1")[אבג] סוף.', "פתיחה");
+    const { page, errors, close } = win;
+    try {
+      await page.locator("[data-pane] .pane-picker").nth(1).click();
+      await page.locator('[data-open-scope="this-note"]').first().click();
+      await page.locator('[data-open-mode="writer"]').first().click();
+      await page.waitForTimeout(700);
+      const pt = await page.evaluate(() => {
+        const p = [...document.querySelectorAll("[data-pane]")].find((x) =>
+          x.querySelector(".pane-head")?.textContent?.includes("הערה אחת"),
+        );
+        const r = p.querySelector(".cm-line").getBoundingClientRect();
+        return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+      });
+      await page.mouse.click(pt.x, pt.y);
+      await page.keyboard.press("End");
+      await page.keyboard.type("X");
+      await page.waitForTimeout(400);
+      const a = await page.evaluate(PANES);
+      const body = a.find((p) => !p.notes && !p.head.includes("הערה אחת"));
+      record(
+        "a pinned one-note box keeps the caret in its note: End then typing adds to the note",
+        !!body && body.doc.includes("אבגX"),
+        body?.doc,
+      );
+      record("pinned typing: nothing threw", errors.length === 0, errors.slice(0, 3).join(" | "));
+    } finally {
+      await close();
+    }
+  });
 } finally {
   await app.close();
 }

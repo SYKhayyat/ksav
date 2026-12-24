@@ -610,28 +610,79 @@ fn ref_kind(text: &str, n: &Node, rules: &Rules) -> String {
 /// deep as the writer nests it. What is refused is a **cycle** — a body that
 /// leads back to itself — named once in the export's warnings rather than
 /// silently cut at depth 8.
-fn expand(
-    body: &str,
-    bodies: &HashMap<String, &str>,
+fn expand<'a>(
+    body: &'a str,
+    bodies: &HashMap<String, &'a str>,
     rules: &Rules,
     stack: &mut Vec<String>,
     warnings: &mut Vec<Warning>,
 ) -> String {
-    let facts = scan_bytes(body, false);
-    let ns = nodes(body, &facts);
-    let mut out = String::new();
-    let mut cursor = 0usize;
-    for r in ns.iter().filter(|n| rules.refs.contains_key(&n.name)) {
-        if r.from < cursor {
+    // An explicit frame stack rather than recursion: a deferred note may name
+    // another without limit, and a few thousand links in a row overflowed the
+    // worker stack before the export could start. A frame is one body being
+    // scanned; its \`tail\` closes the marker wrapper the parent opened.
+    struct Frame<'a> {
+        body: &'a str,
+        facts: Facts,
+        refs: Vec<Node>,
+        next: usize,
+        cursor: usize,
+        out: String,
+        tail: &'static str,
+        name: Option<String>,
+    }
+
+    impl<'a> Frame<'a> {
+        fn new(body: &'a str, tail: &'static str, name: Option<String>, rules: &Rules) -> Self {
+            let facts = scan_bytes(body, false);
+            let refs = nodes(body, &facts)
+                .into_iter()
+                .filter(|n| rules.refs.contains_key(&n.name))
+                .collect();
+            Self {
+                body,
+                facts,
+                refs,
+                next: 0,
+                cursor: 0,
+                out: String::new(),
+                tail,
+                name,
+            }
+        }
+    }
+
+    let mut frames: Vec<Frame<'a>> = vec![Frame::new(body, "", None, rules)];
+    let mut active = stack.clone();
+
+    loop {
+        let Some(top) = frames.last_mut() else {
+            break;
+        };
+        let Some(r) = top.refs.get(top.next).cloned() else {
+            let mut finished = frames.pop().expect("a frame was just seen");
+            finished.out.push_str(&finished.body[finished.cursor..]);
+            finished.out.push_str(finished.tail);
+            if finished.name.is_some() {
+                active.pop();
+            }
+            if let Some(parent) = frames.last_mut() {
+                parent.out.push_str(&finished.out);
+            } else {
+                return finished.out;
+            }
+            continue;
+        };
+        top.next += 1;
+        if r.from < top.cursor {
             continue;
         }
-        let (_, name, rest) = ref_parts(body, &facts, r);
+        let (_, name, rest) = ref_parts(top.body, &top.facts, &r);
         let Some(b) = bodies.get(&name).copied() else {
             continue;
         };
-        let kind = ref_kind(body, r, rules);
-        out.push_str(&body[cursor..r.from]);
-        if stack.iter().any(|n| n == &name) {
+        let kind = ref_kind(top.body, &r, rules);
+        if active.iter().any(|n| n == &name) {
             if !warnings
                 .iter()
                 .any(|w| w.feature == DEFERRED_CYCLE && w.detail == name)
@@ -641,23 +692,24 @@ fn expand(
                     detail: name.clone(),
                 });
             }
-            cursor = r.to;
+            let top = frames.last_mut().expect("the top frame");
+            top.out.push_str(&top.body[top.cursor..r.from]);
+            top.cursor = r.to;
             continue;
         }
-        stack.push(name.clone());
-        let expanded = expand(b, bodies, rules, stack, warnings);
-        stack.pop();
+        let top = frames.last_mut().expect("the top frame");
+        top.out.push_str(&top.body[top.cursor..r.from]);
         if rest.is_empty() {
-            out.push_str(&format!("#{kind}[{expanded}]"));
+            top.out.push_str(&format!("#{kind}["));
         } else {
-            out.push_str(&format!("#{kind}({rest})[{expanded}]"));
+            top.out.push_str(&format!("#{kind}({rest})["));
         }
-        cursor = r.to;
+        top.cursor = r.to;
+        active.push(name.clone());
+        frames.push(Frame::new(b, "]", Some(name), rules));
     }
-    out.push_str(&body[cursor..]);
-    out
+    String::new()
 }
-
 fn line_start_if_alone(text: &str, from: usize, to: usize) -> usize {
     let start = text[..from].rfind('\n').map_or(0, |i| i + 1);
     if text[start..from].trim().is_empty()

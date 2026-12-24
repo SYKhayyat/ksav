@@ -410,7 +410,13 @@ export function channelsIn(doc: string): Channel[] {
    */
   const isNative = (name: string): boolean => {
     let cur = name;
-    for (let guard = 0; guard < 16; guard++) {
+    // No depth cap: a source chain is as long as the document declares it
+    // (#484). `seen` is what stops a cycle — a channel that hangs off itself
+    // through a ring of others is not a tier of the native apparatus.
+    const seen = new Set<string>();
+    for (;;) {
+      if (seen.has(cur)) return false;
+      seen.add(cur);
       if (placement(cur) !== "רגל") return false;
       const own = args.get(cur) ?? {};
       if (own["אזור"] || own["גובה"]) return false;
@@ -418,7 +424,6 @@ export function channelsIn(doc: string): Channel[] {
       if (src === null || src === cur) return cur === DEFAULT_CHANNEL;
       cur = src;
     }
-    return false;
   };
 
   return order.map((name) => ({

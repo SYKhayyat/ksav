@@ -107,6 +107,26 @@ export async function run() {
     check("channels: and is native too", channel("טקסט", "הערה_ב").kind, "native");
   }
 
+  // ------------------------------------------------- a source chain has no depth cap
+  {
+    const names = Array.from({ length: 20 }, (_, i) => `ערוץ${i + 1}`);
+    const decls = ['#ערוץ("ערוץ1", מקור: "הערה", מיקום: "רגל")']
+      .concat(names.slice(1).map((n, i) => `#ערוץ("${n}", מקור: "ערוץ${i + 1}", מיקום: "רגל")`))
+      .join("\n");
+    const doc = decls + "\nטקסט";
+    check(
+      "channels: a source chain twenty deep still reaches the native apparatus",
+      channel(doc, "ערוץ20").kind,
+      "native",
+    );
+    const ring = ['#ערוץ("א", מקור: "ב", מיקום: "רגל")', '#ערוץ("ב", מקור: "א", מיקום: "רגל")'].join("\n");
+    notOk(
+      "channels: a cycle in the sources is refused rather than walked forever",
+      channel(ring + "\nטקסט", "א").kind === "native",
+      channel(ring + "\nטקסט", "א").kind,
+    );
+  }
+
   // ------------------------------------------------------------ declarations
 
   {

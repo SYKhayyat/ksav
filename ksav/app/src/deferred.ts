@@ -779,7 +779,8 @@ export function fileNewBody(
 }
 
 interface FilingSource {
-  text: string;
+  /** The text, or in the bulk path only its length, which is all a splice reads. */
+  text: string | { length: number };
   notes: Scan;
   headings: HeadingInfo[];
 }
@@ -1180,7 +1181,7 @@ function lineEndIfAlone(text: string, from: number, to: number): number {
  */
 function afterBodyInsertion(
   source: FilingSource,
-  text: string,
+  text: string | { length: number },
   entry: string,
   insertAt: number,
   definitionFrom: number,
@@ -1567,7 +1568,7 @@ export function deferAllInlineNotes(
       length += delta;
       working = afterBodyInsertion(
         working,
-        { length } as unknown as string,
+        { length },
         b.entry,
         insertAt,
         definitionFrom,

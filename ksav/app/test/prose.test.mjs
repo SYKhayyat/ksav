@@ -174,6 +174,21 @@ export async function run() {
     ok("prose: a bracket-form table draws its body cells", html?.includes("<th>א</th>"), `${html}`);
     ok("prose: …and the ordinary cell beside it", html?.includes("<td>ב</td>"), `${html}`);
   }
+  {
+    const withImage = `#טבלה(עמודות: 2, תא[#תמונה("x.png")], תא[#קו_מפריד],)
+`;
+    const st = EditorState.create({ doc: withImage, selection: { anchor: 0 }, extensions: [proseMode] });
+    let html = null;
+    const it6 = st.field(proseMode).deco.iter();
+    while (it6.value) {
+      const w = it6.value.spec.widget;
+      if (w?.constructor?.name === "TableWidget") html = w.html;
+      it6.next();
+    }
+    ok("prose: an image in a cell draws as an image, not its markup", html?.includes('class="pm-image"'), `${html}`);
+    ok("prose: …with its command name gone", !html?.includes("#תמונה"), `${html}`);
+    ok("prose: a rule in a cell draws as a rule too", html?.includes('class="pm-hr"'), `${html}`);
+  }
 
   // ---- escapes draw the character, not the backslash (#342) ----------------
   //

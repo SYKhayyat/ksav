@@ -764,7 +764,21 @@ function renderInline(
       i = end > i ? end : i + 1;
       continue;
     }
-    if (!n || n.to > to || n.bodies.length === 0) {
+    if (!n || n.to > to) {
+      out += escapeHtml(text[i]);
+      i++;
+      continue;
+    }
+    if (n.bodies.length === 0) {
+      // A body-less command is still a thing on the page: an image is an
+      // image and a rule is a rule. Left to the raw-text branch it printed
+      // `#תמונה("x.png")` inside an otherwise WYSIWYG table cell.
+      const mark = SELF_CLOSING[n.name];
+      if (mark) {
+        out += `<span class="${mark.cls}">${escapeHtml(mark.text)}</span>`;
+        i = Math.max(i + 1, n.to);
+        continue;
+      }
       out += escapeHtml(text[i]);
       i++;
       continue;

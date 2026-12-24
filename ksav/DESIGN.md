@@ -149,9 +149,10 @@ written against it. (That constant is gone: it exempted nine commands from
 nestings by `insertion.rs` at the same time, and both tests were green. The file
 is deleted and `the_grid_exempts_nothing` asserts the grid has no holes instead.)
 
-Two facts live in `test/run.mjs` instead: how many assertions the suite runs and
-across how many files. Nothing knows those without running, and a test that
-counted itself would never settle.
+The two test counts that used to be fenced here — assertions and files — were
+deleted from the README (#315): a test that counted itself would never settle,
+and a number that drifts is worse than no number. The suite prints its own tally
+and the page says the engine has a test suite.
 
 ### Nesting depth
 

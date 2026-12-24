@@ -44,7 +44,7 @@ import { voidAction } from "./asyncaction";
 import { BUILT_IN, runAction } from "./actionsurface";
 import * as boxlayers from "./boxlayers";
 import { chromeWiring, contentsDepthRow, docTextNow, keyCode, lazyMenu } from "./ribbon";
-import { menuTree, placed, type MenuExtra, type PlacedAction } from "./placement";
+import { btnKey, menuTree, placed, type MenuExtra, type PlacedAction } from "./placement";
 
 /** Every placed action, read off the running application. */
 export function currentPlaced(): PlacedAction[] {
@@ -116,6 +116,17 @@ function whyNot(a: PlacedAction, h: Here): string | null {
 export function shellLabel(a: PlacedAction): string {
   if (a.id === "saveAs") return saveAsLabel(files.supportsRealFiles());
   if (a.id === "macroRecord" && currentRecording()) return t("macroStop");
+  // A command placement has no `sc.` name: its id is `cmd:<Hebrew name>` and the
+  // dictionary keys the short label by the command's own name (`btn.<hebrew>`).
+  // Falling through to `actionName` asked for `sc.cmd:…`, which is not a key in
+  // either shelf, so `t` handed the key back and the customize drawer listed
+  // commands as `sc.cmd:גופן_שונה`. The ribbon's own faces already answer this
+  // way (`faceLabel` in `shelltabs.ts`).
+  if (a.kind === "command" && a.command) {
+    const key = btnKey(a);
+    if (hasKey(key)) return t(key);
+    return getLang() === "he" ? a.command.he.replace(/_/g, " ") : a.command.en.replace(/_/g, " ");
+  }
   return actionName(a.id, savedNameMap());
 }
 

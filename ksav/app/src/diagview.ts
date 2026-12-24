@@ -34,7 +34,7 @@
 //     because if it ever stops being true every line number here becomes a lie.
 
 import type { Diagnostic } from "./api";
-import { t } from "./i18n";
+import { t, tf } from "./i18n";
 
 export interface Shown {
   /** The diagnostic, unchanged. */
@@ -105,7 +105,12 @@ export function show(d: Diagnostic, offset: number): Shown {
   const fromPart = !!d.file;
   const line = fromPart ? (d.line ?? null) : lineInDocument(d.line, offset);
   const column = line == null ? null : (d.column ?? null);
-  const at = line == null ? "" : `שורה ${line}${column == null ? "" : `:${column}`}`;
+  // The prefix is interface text: it reads in whichever language the window
+  // is in, and the line number and column ride after it unchanged.
+  const at =
+    line == null
+      ? ""
+      : tf("diagLine", String(line)) + (column == null ? "" : `:${column}`);
   // The chapter's name in front of the line number, because in a twelve-chapter
   // sefer "line 12" is not a location.
   const where = !at && !fromPart ? "" : `${d.file ? `${d.file} · ` : ""}${at}${at ? " · " : ""}`;

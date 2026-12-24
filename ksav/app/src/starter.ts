@@ -107,6 +107,24 @@ const SEARCH_WORDS = [
   "close",
   "Go to line",
   "go",
+  // The rest of what CodeMirror asks `state.phrase` for: fold gutter tooltips,
+  // the completion list's name, the lint panel and the announcements.
+  "Completions",
+  "Selection deleted",
+  "Folded lines",
+  "Unfolded lines",
+  "to",
+  "folded code",
+  "unfold",
+  "Fold line",
+  "Unfold line",
+  "Diagnostics",
+  "No diagnostics",
+  "replaced match on line $",
+  "replaced $ matches",
+  "current match",
+  "on line",
+  "Control character",
 ] as const;
 
 // This file refuses to answer for: the editor state the starter is poured into

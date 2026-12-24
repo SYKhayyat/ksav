@@ -14,6 +14,7 @@
 // corpus this file used to sweep.
 
 import { check, ok, notOk } from "./harness.mjs";
+import { getLang, setLang } from "../.tmp-test/i18n.mjs";
 import { preambleLines, lineInDocument, show, shown, markedLines, shorten, MAX_MESSAGE_CHARS } from "../.tmp-test/diagview.mjs";
 
 const err = (over) => ({ severity: "error", message: "m", raw: "r", line: null, column: null, ...over });
@@ -49,6 +50,14 @@ export async function run() {
   const unlocated = show(err({ line: null, message: "משהו" }), 0);
   check("no line, no prefix", unlocated.said, "משהו");
   check("and no line to go to", unlocated.line, null);
+
+  // The prefix is interface text, so an English window must not say `שורה`.
+  {
+    const was = getLang();
+    setLang("en");
+    check("the line prefix follows the interface language", show(err({ line: 7, column: 4, message: "m" }), 0).said, "line 7:4 · m");
+    setLang(was);
+  }
 
   // A line that resolves into the preamble is not shown as a location either.
   const inPreamble = show(err({ line: 1, column: 2, message: "משהו" }), 4);

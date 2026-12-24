@@ -19,6 +19,7 @@
 // window instead of closing it is the worst bug a draggable panel can have.
 
 import { minimapHost, clampPlacement, defaultPlacement, type Placement } from "./minimap";
+import { t } from "./i18n";
 import { mountPanel, closePanel, panelHead, wirePanel } from "./panels";
 
 /** How wide the strip is, in pixels. Narrow on purpose: it is a picture, not a pane. */
@@ -78,7 +79,10 @@ export function openMinimap(deps: MinimapDeps): HTMLElement {
   // green because every one of them opened it.
   box.id = "minimap";
   box.setAttribute("role", "dialog");
-  box.setAttribute("aria-label", "minimap");
+  // The strip's own name, in the interface's language, and tagged so a language
+  // switch renames the dialog as well as its head.
+  box.setAttribute("aria-label", t("minimapLabel"));
+  box.setAttribute("data-i18n-label", "minimapLabel");
 
   // The head — and the `×` in it — come from `panelHead`, **not** from a hand-built
   // one. `chrome.test.mjs` asks every declared surface to have its `×` built through

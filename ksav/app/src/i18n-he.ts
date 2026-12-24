@@ -467,6 +467,26 @@ export const HE: Dict = {
   "find.close": "סגירה",
   "find.Go to line": "מעבר לשורה",
   "find.go": "עבור",
+  // The rest of CodeMirror's own phrases. The library keys each one on its
+  // English literal, so these are the same `find.` table under the words it
+  // actually asks for: the fold gutter, the completion list, the lint panel,
+  // the screen-reader announcements and the control-character chip.
+  "find.Completions": "השלמות",
+  "find.Selection deleted": "הבחירה נמחקה",
+  "find.Folded lines": "שורות מקופלות",
+  "find.Unfolded lines": "שורות פרושות",
+  "find.to": "עד",
+  "find.folded code": "קוד מקופל",
+  "find.unfold": "פרישה",
+  "find.Fold line": "קיפול שורה",
+  "find.Unfold line": "פרישת שורה",
+  "find.Diagnostics": "בעיות",
+  "find.No diagnostics": "אין בעיות",
+  "find.replaced match on line $": "ההתאמה הוחלפה בשורה $",
+  "find.replaced $ matches": "הוחלפו $ התאמות",
+  "find.current match": "ההתאמה הנוכחית",
+  "find.on line": "בשורה",
+  "find.Control character": "תו בקרה",
   // greyed controls
   illegalPageLevel: "אי אפשר להתחיל עמוד חדש מתוך רשימה, טבלה, כותרת או הערה — סגרו אותה קודם.",
   illegalInHeading: "תוכן העניינים מציג את הכותרות, ולכן אינו יכול לשבת בתוך כותרת.",
@@ -480,6 +500,7 @@ export const HE: Dict = {
   emittedFile: "איזה קובץ",
   emittedGaps: "{0} דברים שהמנוע הזה אינו מדפיס כפי שנכתבו",
   emittedLine: "שורה {0}",
+  diagLine: "שורה {0}",
   "commandGap.refused": "{0} אינו מדפיס זאת",
   "commandGap.approximate": "{0} מדפיס זאת אחרת",
   jobBuilding: "בונה…",
@@ -989,6 +1010,7 @@ export const HE: Dict = {
   "headAlign.inside": "בצד הפנימי",
   // מידע הקובץ וייצוא PDF
   engineTitle: "מנוע ההדפסה",
+  computeEngineTitle: "מנוע החישוב",
   engine: "מנוע",
   unprintable: "מה שהמנוע אינו יכול להדפיס",
   "unprintable.stop": "לעצור ולומר מדוע",

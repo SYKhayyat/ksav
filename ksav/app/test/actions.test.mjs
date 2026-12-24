@@ -4,10 +4,11 @@ import {
   BREAKS,
   BREAK_COMMAND,
   BREAK_GLYPH,
+  actionName,
 } from "../.tmp-test/actions.mjs";
 import { commands } from "../tools/commands.mjs";
 import { DEFAULT_KEYS } from "../.tmp-test/bindings.mjs";
-import { DICTS } from "../.tmp-test/i18n.mjs";
+import { DICTS, getLang, setLang } from "../.tmp-test/i18n.mjs";
 
 // The registry was the single source of truth and `ACTIONS` held a hand-written
 // second copy beside it. They had already drifted:
@@ -137,5 +138,25 @@ export async function run() {
       "and it declares track sizes rather than a bare column count",
       /עמודות:\s*\(/.test(table?.insert ?? ""),
     );
+  }
+
+  // ------------------------------------------------- generated fold actions
+  //
+  // `foldLevel1..3` have dictionary entries and chords; levels 4 to 9 and the
+  // three list depths exist as actions for the palette and the menus, but the
+  // keys drawer resolved their names through `actionName` and got the raw id
+  // back (`sc.foldLevel4`, `sc.foldListDepth1`).
+  {
+    const langWas = getLang();
+    const generated = [
+      ...Array.from({ length: 9 }, (_, i) => `foldLevel${i + 1}`),
+      ...Array.from({ length: 3 }, (_, i) => `foldListDepth${i + 1}`),
+    ];
+    for (const lang of ["he", "en"]) {
+      setLang(lang);
+      const raw = generated.filter((id) => /^sc\./.test(actionName(id, new Map())));
+      check(`every generated fold action has a name in ${lang}`, raw, []);
+    }
+    setLang(langWas);
   }
 }

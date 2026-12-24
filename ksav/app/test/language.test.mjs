@@ -23,7 +23,7 @@
 import { check, ok } from "./harness.mjs";
 import { stubEdits, settledEdits } from "./fakeedits.mjs";
 import { facts } from "../tools/facts.mjs";
-import { hasKey, t } from "../.tmp-test/i18n.mjs";
+import { hasKey, setLang, t } from "../.tmp-test/i18n.mjs";
 import { dirOf } from "../tools/paths.mjs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
@@ -307,7 +307,16 @@ ok(
   const shown = [
     "Find", "Replace", "next", "previous", "all", "match case",
     "regexp", "by word", "replace", "replace all", "close", "Go to line", "go",
+    // The rest of what CodeMirror asks `state.phrase` for: the fold gutter's
+    // tooltips, the completion list's name, the lint panel, the announcements
+    // and the phrase that names a control character. Unlisted, all of them
+    // stayed English in a Hebrew window.
+    "Completions", "Selection deleted", "Folded lines", "Unfolded lines", "to",
+    "folded code", "unfold", "Fold line", "Unfold line", "Diagnostics",
+    "No diagnostics", "replaced match on line $", "replaced $ matches",
+    "current match", "on line", "Control character",
   ];
+  setLang("he");
   const missing = shown.filter((w) => !hasKey("find." + w));
   check("every label the search panel draws is translated", missing, []);
   const untranslated = shown.filter((w) => t("find." + w) === w);

@@ -134,6 +134,11 @@
    takes it to (1,1,0), which wins without an `!important` that would then have
    to be worked around by anything wanting the panel higher for a good reason. */
 #app .cm-panels { z-index: var(--z-cm-panels); }
+/* The find/replace panel is interface chrome, not document text, so it follows
+   the interface's direction. Its ancestor is `main`, which is forced LTR so the
+   pane layout stays physical; without this the Hebrew panel's labels and its
+   close button sat in left-to-right order under a right-to-left page. */
+[dir="rtl"] #app .cm-panels { direction: rtl; }
 :root[data-theme="dark"] {
   --bg: #0f172a;
   --panel: #1e293b;

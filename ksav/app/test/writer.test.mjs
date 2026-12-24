@@ -25,6 +25,51 @@ function hidden(state) {
   return out;
 }
 
+/**
+ * One step of CodeMirror's own char motion over a writer's atomic spans.
+ *
+ * This is `skipAtomicRanges`/`skipAtoms` from `@codemirror/view` restated for a
+ * headless state: the real command needs an `EditorView`, and a test has no
+ * DOM. The rule is the package's — a position strictly inside an atomic range
+ * is pushed to the edge the motion is heading for — so the walk below is the
+ * stops the arrow keys make, not a second opinion about them.
+ */
+function charStep(state, at, forward) {
+  const atoms = atomicOf(state.field(proseMode).deco);
+  let pos = at + (forward ? 1 : -1);
+  if (pos < 0 || pos > state.doc.length) return at;
+  const bias = forward ? 1 : -1;
+  for (;;) {
+    let moved = 0;
+    atoms.between(pos - 1, pos + 1, (from, to) => {
+      if (pos > from && pos < to) {
+        const side = moved || bias || (pos - from < to - pos ? -1 : 1);
+        pos = side < 0 ? from : to;
+        moved = side;
+      }
+    });
+    if (!moved) return pos;
+  }
+}
+
+/** Every position a caret walking one char at a time from `from` can stop at. */
+function walk(text, from, forward) {
+  const state = EditorState.create({ doc: text, extensions: [proseMode] });
+  const out = [from];
+  for (let at = from, n = 0; n <= text.length; n++) {
+    const next = charStep(state, at, forward);
+    if (next === at) break;
+    out.push(next);
+    at = next;
+  }
+  return out;
+}
+
+/** No stop may land strictly inside a hidden span: that is UAT 14 itself. */
+function outside(scaffold, stops) {
+  return stops.every((p) => scaffold.every(([f, t]) => !(f < p && p < t)));
+}
+
 export async function run() {
   // A note typed by hand is left as written until the caret leaves it (#479).
   {
@@ -195,5 +240,82 @@ export async function run() {
     } finally {
       edits.restore();
     }
+  }
+
+  // UAT 14 / #126: the writer's motion skips markup and keeps the prose
+  // reachable. Each row of the runs table is a fixture here; the stops are
+  // CodeMirror's char step over the atomic spans `proseMode` draws, so a
+  // regression that makes a scaffold char reachable, or a body char
+  // unreachable, reddens this block.
+  {
+    // The issue's own example: `a #strong[bc] d`.
+    const d = "a #הדגשה[bc] d";
+    const spans = hidden(EditorState.create({ doc: d, extensions: [proseMode] }));
+    check("writer: hidden scaffolding is `#הדגשה[` and `]`", spans, [[2, 9], [11, 12]]);
+    check("walking right visits a, space, b, c, space, d — never the # or the brackets",
+      walk(d, 0, true), [0, 1, 2, 9, 10, 11, 12, 13, 14]);
+    check("walking left is the same stops in reverse", walk(d, d.length, false), [14, 13, 12, 11, 10, 9, 2, 1, 0]);
+    ok("no stop lands inside the hidden `#הדגשה[` or `]`", outside(spans, walk(d, 0, true)));
+    // Backspace after c (the caret at 11, the stop after the c and before the
+    // hidden `]`): the char behind it is 10..11, and that is only the c.
+    const afterC = EditorState.create({ doc: d, selection: { anchor: 11 }, extensions: [proseMode] });
+    const back = charStep(afterC, 11, false);
+    const backspaced = afterC.update({ changes: { from: back, to: 11 } }).state.doc.toString();
+    check("Backspace after c deletes only the c", backspaced, "a #הדגשה[b] d");
+
+    // Nested commands: the inner note's body is its own chip, the outer body
+    // stays prose, and the outer closing bracket is skipped.
+    const nested = "#הדגשה[טקסט #הערה[הערה פנימית] עוד]";
+    const nspans = hidden(EditorState.create({ doc: nested, extensions: [proseMode] }));
+    const nstops = walk(nested, 0, true);
+    ok("nested: no stop inside any hidden span", outside(nspans, nstops));
+    check("nested: the outer body is walked letter by letter", nstops.slice(0, 6), [0, 7, 8, 9, 10, 11]);
+    check("nested: the inner note is crossed as one unit", [nstops.includes(30), nstops.includes(13)], [true, false]);
+    ok("nested: the text after the inner note is still reachable", nstops.includes(31) && nstops.includes(32));
+
+    // A note is one chip; the prose on either side is untouched.
+    const note = "לפני#הערה[עיין שם] אחרי";
+    const pspans = hidden(EditorState.create({ doc: note, extensions: [proseMode] }));
+    check("note: the marker and its body are one hidden span", pspans, [[4, 18]]);
+    check("note: walking right steps over the whole note", walk(note, 0, true), [0, 1, 2, 3, 4, 18, 19, 20, 21, 22, 23]);
+
+    // A list: the opener, each item's marker and the commas are scaffolding;
+    // each item's own text is prose.
+    const list = "#רשימה(\n  #פריט[א],\n  #פריט[ב],\n)";
+    const lspans = hidden(EditorState.create({ doc: list, extensions: [proseMode] }));
+    const lstops = walk(list, 0, true);
+    ok("list: no stop inside the list scaffolding", outside(lspans, lstops));
+    ok("list: both item texts are reachable", lstops.includes(16) && lstops.includes(28));
+    check("list: forward and backward walks are mirror images", [...lstops].reverse(), walk(list, list.length, false));
+
+    // A table is one block.
+    const table = "פתיחה\n\n#טבלה(columns: 2, [א], [ב])\nסוף";
+    const tspans = hidden(EditorState.create({ doc: table, extensions: [proseMode] }));
+    const tstops = walk(table, 0, true);
+    ok("table: no stop inside the grid or its source", outside(tspans, tstops));
+    ok("table: the text before and after it is reachable", tstops.includes(0) && tstops.includes(table.length));
+
+    // Strings and comments are one unit each.
+    for (const [label, text, hiddenRange] of [
+      ["string argument", 'a #תמונה("x.png") b', [2, 17]],
+      ["line comment", "a // comment\nb", [2, 12]],
+      ["block comment", "a /* comment */ b", [2, 15]],
+    ]) {
+      const st = EditorState.create({ doc: text, extensions: [proseMode] });
+      const ss = hidden(st);
+      ok(`${label}: the unit is hidden`, ss.some(([f, t]) => f === hiddenRange[0] && t === hiddenRange[1]), ss);
+      const stops = walk(text, 0, true);
+      check(`${label}: the caret crosses it in one step`, [stops.includes(hiddenRange[0]), stops.includes(hiddenRange[0] + 1)], [true, false]);
+      ok(`${label}: the text around it is reachable`, stops.includes(0) && stops.includes(text.length));
+    }
+
+    // Mixed Hebrew and English prose: every character is a stop in logical
+    // order — the atomic set does not split or merge a direction run.
+    const mixed = "אבג #הדגשה[abc] xyz";
+    const mixedStops = walk(mixed, 0, true);
+    check("mixed: prose on both sides is walked one character at a time",
+      mixedStops, [0, 1, 2, 3, 4, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
+    ok("mixed: no stop inside the Hebrew command's scaffolding",
+      outside(hidden(EditorState.create({ doc: mixed, extensions: [proseMode] })), mixedStops));
   }
 }

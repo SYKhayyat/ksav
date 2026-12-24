@@ -779,6 +779,20 @@ function renderInline(
         i = Math.max(i + 1, n.to);
         continue;
       }
+      // A formula carries its source in a quoted argument and has no body;
+      // like the body view, show the formula rather than its command.
+      const tag = n.args ? inlineTagOf(n, text) : null;
+      if (tag) {
+        let a = n.args!.from;
+        let b = n.args!.to;
+        if (text[a] === '"' && text[b - 1] === '"') {
+          a++;
+          b--;
+        }
+        out += tag[0] + escapeHtml(text.slice(a, b)) + tag[1];
+        i = Math.max(i + 1, n.to);
+        continue;
+      }
       out += escapeHtml(text[i]);
       i++;
       continue;

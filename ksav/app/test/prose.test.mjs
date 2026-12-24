@@ -202,6 +202,19 @@ export async function run() {
     }
     ok("prose: a two-bodied command in a cell keeps both bodies", html?.includes("ברכות") && html?.includes("ב."), `${html}`);
   }
+  {
+    const formula = `#טבלה(עמודות: 1, תא[#נוסחה("x^2")],)
+`;
+    const st = EditorState.create({ doc: formula, selection: { anchor: 0 }, extensions: [proseMode] });
+    let html = null;
+    const it8 = st.field(proseMode).deco.iter();
+    while (it8.value) {
+      const w = it8.value.spec.widget;
+      if (w?.constructor?.name === "TableWidget") html = w.html;
+      it8.next();
+    }
+    ok("prose: a formula in a cell draws its source, not its command", html?.includes("x^2") && !html?.includes("#נוסחה"), `${html}`);
+  }
 
   // ---- escapes draw the character, not the backslash (#342) ----------------
   //

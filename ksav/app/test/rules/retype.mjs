@@ -119,15 +119,25 @@ function parseInlinesOrg(text, defs, stack = []) {
   return out;
 }
 
-/** Split an Org list body into items, with OrG indentation kept as a level. */
+/**
+ * Split an Org list body into items, with Org indentation kept as a level.
+ *
+ * The level is the depth of the indent among the indents seen so far, not the
+ * indent divided by two: a list indented three spaces per level is three spaces
+ * per level, and dividing by two made its third item level 3 with no level 2
+ * anywhere above it.
+ */
 function parseOrgList(lines, defs) {
   const items = [];
+  const indents = [];
   for (const line of lines) {
     const m = /^(\s*)([-+*]|\d+\.)\s+(.*)$/u.exec(line);
     if (!m) continue;
     const indent = m[1].replace(/\t/g, "  ").length;
+    while (indents.length && indent <= indents[indents.length - 1]) indents.pop();
+    if (!indents.length || indent > indents[indents.length - 1]) indents.push(indent);
     items.push({
-      level: Math.floor(indent / 2),
+      level: indents.length - 1,
       ordered: /^\d+\.$/u.test(m[2]),
       inlines: parseInlinesOrg(m[3], defs),
     });
@@ -297,6 +307,26 @@ function plainInlines(inlines) {
   }
   return s;
 }
+/** Plain words of a block list without what a nested note's own box shows. */
+function plainBlocksOwn(blocks) {
+  return (blocks ?? [])
+    .map((b) => {
+      if (b.kind === "paragraph" || b.kind === "heading" || b.kind === "title") return plainInlinesOwn(b.inlines);
+      if (b.kind === "list") return (b.items ?? []).map((it) => plainInlinesOwn(it.inlines)).join(" ");
+      if (b.kind === "table") return (b.rows ?? []).flat().map((c) => plainInlinesOwn(c)).join(" ");
+      return "";
+    })
+    .filter(Boolean)
+    .join(" ");
+}
+function plainInlinesOwn(inlines) {
+  let s = "";
+  for (const t of inlines ?? []) {
+    if (t.type === "text") s += t.text;
+    else if (t.type === "bold" || t.type === "italic") s += plainInlinesOwn(t.inlines);
+  }
+  return s;
+}
 function plainBlocks(blocks) {
   return (blocks ?? [])
     .map((b) => {
@@ -318,9 +348,9 @@ function plainBlocks(blocks) {
  * `#name[body]`, `#name(args)`. It only needs to be right about brackets,
  * quotes and escapes, which is all the document carries.
  */
-function scanCall(src, at) {
-  if (src[at] !== "#") return null;
-  let i = at + 1;
+function scanCall(src, at, bare = false) {
+  if (!bare && src[at] !== "#") return null;
+  let i = at + (bare ? 0 : 1);
   const nm = /^[A-Za-zא-ת_][\wא-ת]*/u.exec(src.slice(i));
   if (!nm) return null;
   const name = nm[0];
@@ -430,13 +460,87 @@ function parseInlinesKsav(src) {
   return out;
 }
 
+/**
+ * Split a run of prose into paragraphs at blank lines that are really bare.
+ *
+ * A blank line inside an inline command's body — a note with two paragraphs, a
+ * list between them — is part of that command's prose, not a break in the
+ * document around it. Walking the calls (rather than splitting the text) keeps
+ * the command in one piece so the inline parser can read it whole.
+ */
+function splitTopLevelParas(src) {
+  const out = [];
+  let start = 0;
+  let i = 0;
+  const flush = (end) => {
+    const piece = src.slice(start, end).trim();
+    if (piece) out.push(piece);
+  };
+  while (i < src.length) {
+    if (src[i] === "#") {
+      const c = scanCall(src, i);
+      if (c) {
+        i = c.to;
+        continue;
+      }
+    }
+    if (src[i] === "\n") {
+      let j = i + 1;
+      while (j < src.length && (src[j] === " " || src[j] === "\t")) j++;
+      if (src[j] === "\n") {
+        flush(i);
+        let k = j;
+        while (k < src.length && /\s/u.test(src[k])) k++;
+        start = k;
+        i = k;
+        continue;
+      }
+    }
+    i++;
+  }
+  flush(src.length);
+  return out;
+}
+
+/**
+ * The items of a list, including the items of a list written inside an item's
+ * body: those sit one level deeper and come right after their parent.
+ */
+function parseListEntries(body, ordered, level, out = []) {
+  let j = 0;
+  while (j < body.length) {
+    // A list item inside its list is written bare (`פריט[…]`), with no `#` —
+    // it is a call in an argument list, not a document command.
+    const ic = body[j] === "#" ? scanCall(body, j) : scanCall(body, j, true);
+    if (ic && (ic.name === "פריט" || ic.name === "item") && ic.body !== null) {
+      const inner = parseKsavBlocks(ic.body ?? "");
+      const inlines = [];
+      const nested = [];
+      for (const b of inner) {
+        if (b.kind === "paragraph") inlines.push(...b.inlines);
+        else if (b.kind === "list") nested.push(b);
+      }
+      out.push({ level, ordered, inlines });
+      for (const nl of nested) {
+        for (const it of nl.items ?? []) {
+          out.push({ level: level + 1 + it.level, ordered: it.ordered, inlines: it.inlines });
+        }
+      }
+      j = ic.to;
+      continue;
+    }
+    j++;
+  }
+  return out;
+}
+
 /** Split source on top-level commands that are block constructs. */
 function parseKsavBlocks(src) {
   const blocks = [];
   // Paragraph text between block commands.
   let textBuf = "";
   const pushText = () => {
-    const paras = textBuf.split(/\n\s*\n/gu).map((p) => p.trim()).filter(Boolean);
+    const paras = splitTopLevelParas(textBuf);
     for (const p of paras) {
       const inlines = parseInlinesKsav(p.replace(/\n/u, " "));
       if (inlines.length) blocks.push({ kind: "paragraph", inlines });
@@ -465,41 +569,34 @@ function parseKsavBlocks(src) {
         if (LIST_BULLETS.has(c.name) || LIST_NUMBERED.has(c.name)) {
           pushText();
           const ordered = LIST_NUMBERED.has(c.name);
-          const items = [];
-          const body = c.body ?? "";
-          let j = 0;
-          while (j < body.length) {
-            if (body[j] === "#") {
-              const ic = scanCall(body, j);
-              if (ic && (ic.name === "פריט" || ic.name === "item")) {
-                items.push({ level: 0, ordered, inlines: parseInlinesKsav(ic.body ?? "") });
-                j = ic.to;
-                continue;
-              }
-            }
-            j++;
-          }
-          blocks.push({ kind: "list", ordered, items });
+          // A list's items live in its argument list `#רשימה(פריט[…]…)`.
+          const body = c.args ?? c.body ?? "";
+          blocks.push({ kind: "list", ordered, items: parseListEntries(body, ordered, 0) });
           i = c.to;
           continue;
         }
         if (c.name === "טבלה" || c.name === "mktable") {
           pushText();
-          const body = c.body ?? "";
+          const body = c.args ?? c.body ?? "";
           const cells = [];
           let j = 0;
           while (j < body.length) {
-            if (body[j] === "#") {
-              const tc = scanCall(body, j);
-              if (tc && (tc.name === "תא" || tc.name === "כותרת_תא" || tc.name === "cell")) {
-                cells.push({ header: tc.name === "כותרת_תא" || tc.name === "cell", inlines: parseInlinesKsav(tc.body ?? "") });
-                j = tc.to;
-                continue;
-              }
+            // Cells too are written bare inside the table call.
+            const tc = body[j] === "#" ? scanCall(body, j) : scanCall(body, j, true);
+            if (tc && (tc.name === "תא" || tc.name === "כותרת_תא" || tc.name === "cell") && tc.body !== null) {
+              cells.push({ header: tc.name === "כותרת_תא" || tc.name === "cell", inlines: parseInlinesKsav(tc.body ?? "") });
+              j = tc.to;
+              continue;
             }
             j++;
           }
-          const cols = Number(/עמודות\s*:\s*(\d+)/u.exec(body)?.[1] ?? /columns\s*:\s*(\d+)/u.exec(body)?.[1] ?? 0);
+          // The column count is written either as a number or as a track
+          // list — `עמודות: (1fr, 1fr, …)`, which is what the table command
+          // writes — and the track list is one entry per column.
+          const tracks = /(?:עמודות|columns)\s*:\s*\(([^)]*)\)/u.exec(body)?.[1];
+          const cols = tracks
+            ? tracks.split(",").filter((t) => t.trim()).length
+            : Number(/עמודות\s*:\s*(\d+)/u.exec(body)?.[1] ?? /columns\s*:\s*(\d+)/u.exec(body)?.[1] ?? 0);
           blocks.push({ kind: "table", cells, cols });
           i = c.to;
           continue;
@@ -511,6 +608,13 @@ function parseKsavBlocks(src) {
           i = c.to;
           continue;
         }
+        // Anything else is inline prose, and what is written inside it — a
+        // list in a note body — belongs to that command, not to the document
+        // around it. Copy the whole call into the text so the block scanner
+        // does not walk into it and take its commands for top-level blocks.
+        textBuf += src.slice(i, c.to);
+        i = c.to;
+        continue;
       }
     }
     textBuf += src[i++];
@@ -572,6 +676,7 @@ const PANES = () =>
       text: cm ? (cm.innerText ?? cm.textContent ?? "") : "",
       sel: v ? { from: v.state.selection.main.from, to: v.state.selection.main.to, head: v.state.selection.main.head } : null,
       rect: { left: r.left, right: r.right, top: r.top, bottom: r.bottom },
+      active: p.contains(document.activeElement),
       overflowX: scroller ? scroller.scrollWidth - scroller.clientWidth : 0,
       lines: [...p.querySelectorAll(".cm-line")].map((l) => {
         const lr = l.getBoundingClientRect();
@@ -670,7 +775,7 @@ function panelsFor(hasNotes, hasNested) {
 }
 
 const RECORDER = () => {
-  window.__rt = { keys: [], samples: [], recording: false };
+  window.__rt = { keys: [], inputs: [], samples: [], recording: false };
   document.addEventListener(
     "keydown",
     (e) => {
@@ -683,6 +788,18 @@ const RECORDER = () => {
         alt: e.altKey,
         meta: e.metaKey,
       });
+    },
+    true,
+  );
+  // What actually entered the document, and when. Playwright types a Hebrew
+  // letter through the browser's text insertion rather than a key press on a
+  // US layout, so the keydown table has the spaces and not the letters; the
+  // beforeinput event is the one both arrive through.
+  document.addEventListener(
+    "beforeinput",
+    (e) => {
+      if (!window.__rt.recording || typeof e.data !== "string" || !e.data) return;
+      window.__rt.inputs.push({ t: performance.now(), data: e.data });
     },
     true,
   );
@@ -711,6 +828,7 @@ const RECORDER = () => {
   };
   window.__rt.start = () => {
     window.__rt.keys = [];
+    window.__rt.inputs = [];
     window.__rt.samples = [];
     window.__rt.recording = true;
     requestAnimationFrame(sample);
@@ -721,6 +839,7 @@ const RECORDER = () => {
     const v = p?.cmView?.rootView?.view;
     return {
       keys: window.__rt.keys,
+      inputs: window.__rt.inputs,
       samples: window.__rt.samples,
       finalDoc: v ? v.state.doc.toString() : "",
       head: v ? v.state.selection.main.head : null,
@@ -851,6 +970,7 @@ class Writer {
     this.events = [];
     this.metrics = { worstKey: 0, worstSettle: 0, worstGeometry: 0, keyLatencies: [], settles: [] };
     this.expectedNotes = [];
+    this.noteDepth = 0;
     this.consoleErrors = [];
     this.stepName = "start";
     this.after = [];
@@ -925,6 +1045,10 @@ class Writer {
     await this.page.keyboard.type(text, { delay });
     const rec = await this.stopRecording();
     const keys = rec.keys.filter((k) => k.key.length === 1 && !k.ctrl && !k.meta && !k.alt);
+    // A letter typed through text insertion has no keydown on a US layout, but
+    // it has a beforeinput: that is the time the character reached the editor.
+    const inputs = (rec.inputs ?? []).flatMap((e) => [...e.data].map(() => ({ t: e.t })));
+    const typed = inputs.length >= (rec.inputs?.length ?? 0) && inputs.length > 0 ? inputs : keys;
     const samples = [...rec.samples].sort((a, b) => a.t - b.t);
     const last = samples[samples.length - 1] ?? { body: beforeCombined.split("\u0000")[0], notes: "" };
     const afterCombined = `${last.body}\u0000${last.notes}`;
@@ -952,16 +1076,35 @@ class Writer {
     }
     let worst = 0;
     const insertedChars = [...inserted];
-    const keyAt = keysForInserted(keys, insertedChars);
-    for (let k = 1; k <= keyAt.length; k++) {
-      const prefix = insertedChars.slice(0, k).join("");
-      if (!prefix) continue;
-      const hit = samples.find(
-        (s) => s.t >= keyAt[k - 1].t && `${s.body}\u0000${s.notes}\u0000${s.doc ?? ""}`.includes(prefix),
-      );
-      if (hit) {
-        const dt = hit.t - keyAt[k - 1].t;
-        if (dt > worst) worst = dt;
+    const typedChars = [...text];
+    const active = snap0.find((p) => p.active) ?? bodyOf(snap0);
+    if (typed.length === typedChars.length && active?.sel && active?.doc !== undefined) {
+      // The document state after each character is known: the selection before
+      // typing, with the characters typed so far put in its place. The first
+      // sample holding that state is when the writer could see the character.
+      const before = active.doc;
+      const from = active.sel.from;
+      const to = active.sel.to;
+      for (let j = 0; j < typedChars.length; j++) {
+        const expected = before.slice(0, from) + typedChars.slice(0, j + 1).join("") + before.slice(to);
+        const hit = samples.find((s) => s.t >= typed[j].t && s.doc === expected);
+        if (hit) {
+          const dt = hit.t - typed[j].t;
+          if (dt > worst) worst = dt;
+        }
+      }
+    } else {
+      const keyAt = keysForInserted(typed, insertedChars);
+      for (let k = 1; k <= keyAt.length; k++) {
+        const prefix = insertedChars.slice(0, k).join("");
+        if (!prefix) continue;
+        const hit = samples.find(
+          (s) => s.t >= keyAt[k - 1].t && `${s.body}\u0000${s.notes}\u0000${s.doc ?? ""}`.includes(prefix),
+        );
+        if (hit) {
+          const dt = hit.t - keyAt[k - 1].t;
+          if (dt > worst) worst = dt;
+        }
       }
     }
     if (worst > 0) {
@@ -1005,11 +1148,21 @@ class Writer {
     const t = normText(noteText);
     if (!t) return;
     this.expectedNotes.push(t);
+    // Spaces are not compared here: a note inside a note is drawn inline with
+    // its body right against the word before it, and that is still the note
+    // shown whole. Every letter and word must be there.
+    const squash = (s) => normText(s.replace(/•/gu, "")).replace(/\s+/gu, "");
+    const want = squash(t).slice(0, 60);
     const r = await waitUntil(
       this.page,
       (panes) => {
-        const shown = notesOf(panes).map((p) => normText(p.text)).join("\n");
-        return shown.includes(t.slice(0, Math.min(t.length, 60)));
+        // A note's list is drawn with its bullet: that is the rendered note,
+        // not a different word in it, so the bullet is not part of the text a
+        // writer reads there.
+        const shown = notesOf(panes)
+          .map((p) => squash(p.text))
+          .join("\n");
+        return shown.includes(want);
       },
       3500,
     );
@@ -1061,7 +1214,20 @@ class Writer {
   async writeInlineNote(tok) {
     const before = await snapshot(this.page);
     const hadNote = notesOf(before).some((p) => p.notes);
-    await this.commandAdvance("Control+Shift+f", /#(?:הערה|fnote)\s*\[/u, "footnote");
+    // Inside a note the plain note key goes back to the marker; a note on a
+    // note has its own key (`tieredNote`), which writes the tier the caret's
+    // depth calls for.
+    const nested = this.noteDepth > 0;
+    if (nested) {
+      await this.commandAdvance(
+        "Control+Shift+n",
+        /#(?:הערה_[בגדהוז]|tier[2-7]|הערה_בדרגה|tier)\s*[\[(]/u,
+        "footnote",
+      );
+    } else {
+      await this.commandAdvance("Control+Shift+f", /#(?:הערה|fnote)\s*\[/u, "footnote");
+    }
+    this.noteDepth += 1;
     const noteBlocks = tok.blocks ?? [];
     for (let bi = 0; bi < noteBlocks.length; bi++) {
       const block = noteBlocks[bi];
@@ -1076,7 +1242,16 @@ class Writer {
       } else if (block.kind === "unsupported") {
         this.event("cannot-ui", `unsupported block inside note: ${block.label}`);
       }
-      if (bi < noteBlocks.length - 1) {
+      if (block.kind === "list") {
+        // A list is left by Enter on an empty item, as everywhere else: the
+        // second Enter ends the list into a paragraph in the note. Done even
+        // for the last block so a one-item list does not keep its spare
+        // empty item.
+        await this.page.keyboard.press("Enter");
+        await sleep(30);
+        await this.page.keyboard.press("Enter");
+        await sleep(30);
+      } else if (bi < noteBlocks.length - 1) {
         await this.page.keyboard.press("Control+Enter");
         await sleep(30);
       }
@@ -1085,6 +1260,7 @@ class Writer {
     await this.noteFinished(noteText);
     await this.exitNote();
     const after = await snapshot(this.page);
+    this.noteDepth -= 1;
     if (!hadNote && !notesOf(after).some((p) => p.notes)) {
       this.event("note-box-missing", "no notes box appeared after the first footnote");
     }
@@ -1119,10 +1295,22 @@ class Writer {
   }
 
   async writeList(block) {
-    const ordered = !!block.items?.[0]?.ordered;
-    const key = ordered ? "Control+Shift+7" : "Control+Shift+8";
-    const re = ordered ? /#(?:ממוספרת|numbered)\s*\(/u : /#(?:רשימה|bullets)\s*\(/u;
-    await this.commandAdvance(key, re, "list");
+    let ordered = !!block.items?.[0]?.ordered;
+    const commandFor = async (kind) => {
+      const key = kind ? "Control+Shift+7" : "Control+Shift+8";
+      const re = kind ? /#(?:ממוספרת|numbered)\s*\(/u : /#(?:רשימה|bullets)\s*\(/u;
+      await this.commandAdvance(key, re, "list");
+    };
+    const leaveList = async () => {
+      // Enter on an empty item ends the list and removes that item: the same
+      // keys a writer uses, and what keeps a spare empty bullet from being
+      // written into the document.
+      await this.page.keyboard.press("Enter");
+      await sleep(this.mode === "calm" ? 30 : 0);
+      await this.page.keyboard.press("Enter");
+      await sleep(this.mode === "calm" ? 30 : 0);
+    };
+    await commandFor(ordered);
     let currentLevel = 0;
     for (let i = 0; i < block.items.length; i++) {
       const it = block.items[i];
@@ -1141,8 +1329,23 @@ class Writer {
         currentLevel--;
         await sleep(10);
       }
+      if (i > 0 && !!it.ordered !== ordered && want === 0) {
+        // A numbered run inside a bulleted one is a list of its own: the
+        // command names its kind, so a writer ends one and starts the other.
+        // The new item is empty: Enter on it ends the list where it stands.
+        await this.page.keyboard.press("Enter");
+        await sleep(this.mode === "calm" ? 30 : 0);
+        ordered = !!it.ordered;
+        await commandFor(ordered);
+        currentLevel = 0;
+      }
       await this.writeInlines(it.inlines, "list-item");
     }
+    // A one-item list still has the template's spare empty item below it;
+    // ending the list removes it. A longer list has used the spare already,
+    // and ending from its last (possibly nested) item would leave a stray
+    // paragraph inside that item.
+    if (block.items.length === 1) await leaveList();
   }
 
   async writeTable(block) {
@@ -1150,13 +1353,51 @@ class Writer {
     const rows = block.rows ?? [];
     const cells = rows.flat();
     const maxCols = Math.max(0, ...rows.map((r) => r.length));
-    if (maxCols > 2) this.event("cannot-ui", `table has ${maxCols} columns; the keyboard table command makes 2`);
+    // The table command makes two columns; the rest are added from the table
+    // ribbon, which is the writer's own control for it. A dispatch keeps the
+    // caret in the editor where the writer is typing.
+    const ribbon = async (id) => {
+      const before = bodyOf(await snapshot(this.page)).doc;
+      let clicked = false;
+      for (let tries = 0; tries < 50 && !clicked; tries++) {
+        clicked = await this.page.evaluate((act) => {
+          const all = [...document.querySelectorAll(`[data-action="${act}"]`)];
+          const b = all.find((e) => e.getAttribute("aria-disabled") !== "true");
+          if (!b) return false;
+          b.click();
+          return true;
+        }, id);
+        if (!clicked) await sleep(50);
+      }
+      if (!clicked) {
+        this.event("cannot-ui", `${id}: no table control for it was ever offered live`);
+        return false;
+      }
+      const changed = await waitUntil(this.page, (panes) => bodyOf(panes).doc !== before, 1500, 30);
+      if (!changed.ok) {
+        this.event("cannot-ui", `${id}: the table control did not change the table`);
+        return false;
+      }
+      await settle(this.page, { quiet: 80, max: 1000 });
+      return true;
+    };
+    for (let c = 2; c < maxCols; c++) {
+      if (!(await ribbon("table.colAfter"))) break;
+    }
     for (let i = 0; i < cells.length; i++) {
       if (i > 0) {
         await this.page.keyboard.press("Tab");
         await sleep(10);
       }
       await this.writeInlines(cells[i], "table-cell");
+    }
+    // The template carries three rows (a heading and two data rows); an extra
+    // empty row at the end is removed from the cell it stands in.
+    const extra = 3 - rows.length;
+    for (let r = 0; r < extra; r++) {
+      await this.page.keyboard.press("Tab");
+      await sleep(20);
+      if (!(await ribbon("table.rowDelete"))) break;
     }
   }
 

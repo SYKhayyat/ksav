@@ -6,7 +6,7 @@
 // second one moved.
 
 import { check } from "./harness.mjs";
-import { layoutShift, keysForInserted } from "./rules/retype.mjs";
+import { layoutShift, keysForInserted, parseKsavBlocks, signature } from "./rules/retype.mjs";
 
 export function run() {
   const line = (text, top, left = 40) => ({ text, top, bottom: top + 26, left, right: 400 });
@@ -39,5 +39,16 @@ export function run() {
     "a whole typed string is timed from the first key",
     keysForInserted(keys.slice(0, 2), [..."שש"]).map((k) => k.t),
     [0, 30],
+  );
+
+  // A list inside a note is the note's block, not a block of the document
+  // around it. The scanner used to walk into the note and steal it.
+  const src = "טקסט#הערה[פתיחה.\n\n#רשימה(\n  פריט[אחד],\n  פריט[שנים],\n)\n\nסוף.] ועוד";
+  const sig = signature(parseKsavBlocks(src));
+  check("the note keeps the list inside it", sig.length, 1);
+  check(
+    "…as one paragraph with the note and its list and tail",
+    sig[0],
+    "P:טקסט{NOTE:P:פתיחה.|L0:0:אחד|L0:0:שנים|P:סוף.} ועוד",
   );
 }

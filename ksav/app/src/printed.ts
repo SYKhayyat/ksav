@@ -38,6 +38,36 @@ interface Printed {
 /** The last build's pages, per document — another document's are never this box's. */
 const printed = new Map<string | null, Printed>();
 
+/** How many documents' printed page sets are kept.
+ *
+ * The same ceiling as `preview.REMEMBERED_DOCUMENTS`, and for the same reason:
+ * these are full SVG page sets, and a writer who moves through seforim in a
+ * printed pane should not keep every one of them in memory for the life of the
+ * tab. Least recently built goes first — `Map` insertion order, re-inserted on
+ * every build so the document on screen is the newest entry. */
+export const PRINTED_DOCUMENTS = 8;
+
+/** File one document's pages, evicting the oldest when the ceiling is reached. */
+function filePrinted(docId: string | null, hold: Printed): void {
+  printed.delete(docId);
+  printed.set(docId, hold);
+  while (printed.size > PRINTED_DOCUMENTS) {
+    const oldest = printed.keys().next();
+    if (oldest.done) break;
+    printed.delete(oldest.value);
+  }
+}
+
+/** A document that is gone takes its printed pages with it. */
+export function forgetPrinted(docId: string | null): void {
+  printed.delete(docId);
+}
+
+/** How many documents' printed pages are held. For tests, and for a reader. */
+export function printedCount(): number {
+  return printed.size;
+}
+
 let generation = 0;
 let timer: number | undefined;
 
@@ -130,6 +160,7 @@ async function buildPrinted(): Promise<void> {
   const errors = [...(res.errors ?? [])];
   if (res.pages_error) errors.push(res.pages_error);
   const pages = res.ok ? res.pages_svg ?? [] : [];
-  printed.set(docId, { pages, text, engine, errors });
-  draw(printed.get(docId)!);
+  const hold = { pages, text, engine, errors };
+  filePrinted(docId, hold);
+  draw(hold);
 }

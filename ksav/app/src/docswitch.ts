@@ -34,7 +34,7 @@ import { refreshPaneHeads } from "./panehost";
 import { openPanel, closePanel } from "./panels";
 import { forgetGit } from "./gitui";
 import { scheduleCompile } from "./compile";
-import { fillPrintedPanes } from "./printed";
+import { fillPrintedPanes, forgetPrinted } from "./printed";
 import { setBaseline } from "./changes";
 import { voidAction } from "./asyncaction";
 import * as header from "./header";
@@ -364,6 +364,7 @@ export async function closeOpenDoc(id: string) {
     // pages, so releasing them first would be undone one line later. They are
     // megabytes of SVG for a tab that is no longer there.
     forgetPages(id);
+    forgetPrinted(id);
     return;
   }
   // The last one. An editor with no document is not a state this application
@@ -371,6 +372,7 @@ export async function closeOpenDoc(id: string) {
   // leaving a writer looking at nothing.
   await newNamedDoc();
   forgetPages(id);
+  forgetPrinted(id);
 }
 
 /**
@@ -465,6 +467,7 @@ export async function removeDoc(id: string) {
   // A deleted document's kept pages are a layout of text that no longer exists.
   // After the switch, for the reason `closeOpenDoc` gives.
   forgetPages(id);
+  forgetPrinted(id);
 }
 
 export async function renameDoc() {

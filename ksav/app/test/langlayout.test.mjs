@@ -58,6 +58,19 @@ export async function run() {
       /[\u0590-\u05FF]/.test(badge ?? ""),
       badge ?? "(no title)",
     );
+    await page.keyboard.press("Escape");
+    await page.locator("main .cm-content").first().click({ timeout: 15_000 }).catch(() => {});
+    await page.keyboard.press("Control+Alt+Shift+m");
+    await page.waitForTimeout(500);
+    const minimap = await page.evaluate(() => {
+      const m = document.getElementById("minimap");
+      return m ? m.getAttribute("aria-label") : null;
+    });
+    ok(
+      "the minimap's accessible name is in Hebrew",
+      /[\u0590-\u05FF]/.test(minimap ?? ""),
+      minimap ?? "(no minimap)",
+    );
   } finally {
     check("the page did not throw while the panel was opened", errors, []);
     await close();

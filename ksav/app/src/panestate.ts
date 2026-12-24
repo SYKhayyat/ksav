@@ -593,6 +593,12 @@ export function forgetClosedPanes(): void {
 /** Persist the arrangement, so a restart comes back to the same window. */
 export function rememberPanes(saveLayout = true) {
   tabs.stash(paneTree, focusedPane);
+  // Every arrangement change ends here once the active tab holds the tree on
+  // screen, so this is the one place the sweep can tell a live pane from one
+  // that was dropped. `setTree` and `redrawTree` called it by hand; `closeTab`
+  // and a document switch that replaced the tree did not, and a closed tab's
+  // panes stayed in the places table (and in its saved copy) for good.
+  forgetClosedPanes();
   settings.tabs = tabs.serialise();
   saveSettings();
   // The arrangement belongs to the document (#352): changing the window is

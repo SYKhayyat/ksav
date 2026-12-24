@@ -1529,7 +1529,7 @@ export function deferAllInlineNotes(
         definitionFrom = insertAt + 1;
         lineStart = definitionFrom;
       } else if (before) {
-        insertAt = lineStarts.get(before as Def) ?? out.length;
+        insertAt = lineStarts.get(before) ?? out.length;
         insert = b.entry + "\n";
         definitionFrom = insertAt;
         lineStart = insertAt;
@@ -1576,7 +1576,7 @@ export function deferAllInlineNotes(
       const made = atEnd
         ? working.notes.defs[working.notes.defs.length - 1]
         : working.notes.defs.find((d) => d.from === definitionFrom && d.name === b.name);
-      if (made) lineStarts.set(made as Def, lineStart);
+      if (made) lineStarts.set(made, lineStart);
     }
     out = pieces.join("");
   }

@@ -575,7 +575,7 @@ export function markersFor(
   items: readonly NoteSpan[],
   marks: readonly NoteMarker[],
 ): (string | null)[] {
-  const out: (string | null)[] = new Array(items.length).fill(null);
+  const out = new Array<string | null>(items.length).fill(null);
   if (!marks.length || !items.length) return out;
 
   // A sweep over the notes' body ranges and the marks, rather than asking every

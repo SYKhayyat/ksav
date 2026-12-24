@@ -224,6 +224,14 @@ fn item_end_before(list: &ListInfo, pos: usize) -> usize {
     end
 }
 
+/// The item's own source, ready to sit inside another list's argument list:
+/// its arguments and every body it was written with, without the leading `#`
+/// that would be markup inside code (#487's family).
+fn item_source<'a>(doc: &'a str, item: &ItemInfo) -> &'a str {
+    let raw = &doc[item.from..item.to];
+    raw.strip_prefix('#').unwrap_or(raw)
+}
+
 fn add_item(doc: &str, list: &ListInfo, pos: usize, facts: &Facts, ns: &[Node]) -> (String, usize) {
     let here = item_at(list, pos, doc, Some(facts), ns);
     let multiline = list.items.is_empty() || doc[list.args_from..list.args_to].contains('\n');
@@ -328,7 +336,7 @@ fn indent_item(
         return None;
     }
     let prev = &list.items[index - 1];
-    let body = &doc[item.body_from..item.body_to];
+    let raw = item_source(doc, &item);
     let prev_body = &doc[prev.body_from..prev.body_to];
     let inner = list_at(doc, ns, prev.body_to.saturating_sub(1));
     let nested = inner.filter(|l| l.from > prev.body_from && l.to <= prev.body_to);
@@ -345,7 +353,7 @@ fn indent_item(
     };
     if let Some(nested) = nested {
         let at = shift(nested.args_to);
-        let snippet = format!(" {}[{body}],", item_name(list));
+        let snippet = format!(" {raw},");
         let mut text = String::new();
         text.push_str(&without[..at]);
         text.push_str(&snippet);
@@ -372,7 +380,7 @@ fn indent_item(
     } else {
         format!("\n{}  ", list.indent)
     };
-    let snippet = format!("{spacer}#{cmd}({}[{body}],)", item_name(list));
+    let snippet = format!("{spacer}#{cmd}({raw},)");
     let mut text = String::new();
     text.push_str(&without[..at]);
     text.push_str(&snippet);
@@ -389,7 +397,7 @@ fn outdent_item(
 ) -> Option<(String, usize)> {
     let (item, _) = item_at(list, pos, doc, Some(facts), ns)?;
     let outer = list_at(doc, ns, list.from.saturating_sub(1))?;
-    let body = &doc[item.body_from..item.body_to];
+    let raw = item_source(doc, &item);
     let cut = cut_after_item(doc, &item, list.args_to);
     let emptied = list.items.len() == 1;
     let from = if emptied { list.from } else { item.from };
@@ -415,7 +423,7 @@ fn outdent_item(
     } else {
         ", ".to_string()
     };
-    let snippet = format!("{lead}{}[{body}]", item_name(&outer));
+    let snippet = format!("{lead}{raw}");
     let mut text = String::new();
     text.push_str(&without[..at]);
     text.push_str(&snippet);
@@ -967,6 +975,12 @@ struct TableCell {
     /// a header cell. Empty for a blank cell and for a merged one, which takes
     /// the table's own spelling below.
     name: String,
+    /// The cell's own argument list, parentheses included, as written. A
+    /// re-render used to drop it (#487's family); a merged cell carries its
+    /// span there instead.
+    args: String,
+    /// Any bodies after the first, written back verbatim.
+    extra: String,
 }
 
 #[derive(Debug, Clone)]
@@ -1022,17 +1036,28 @@ fn table_at(doc: &str, facts: &Facts, ns: &[Node], pos: usize) -> Option<TableIn
                 .bodies
                 .first()
                 .map_or(String::new(), |&(a, b)| doc[a..b].to_string());
+            let extra = c
+                .bodies
+                .iter()
+                .skip(1)
+                .map(|&(a, b)| format!("[{}]", &doc[a..b]))
+                .collect::<String>();
+            let merge = matches!(c.role, Role::Cell { merge: true, .. });
+            let args = if merge {
+                String::new()
+            } else {
+                c.args
+                    .map_or(String::new(), |(a, b)| format!("({})", &doc[a..b]))
+            };
             cells.push(TableCell {
                 from: c.from,
                 to: c.to,
                 body,
                 header,
                 span: span.max(1) as usize,
-                name: if matches!(c.role, Role::Cell { merge: true, .. }) {
-                    String::new()
-                } else {
-                    c.name.clone()
-                },
+                name: if merge { String::new() } else { c.name.clone() },
+                args,
+                extra,
             });
         }
     }
@@ -1149,6 +1174,8 @@ fn blank_cell(header: bool) -> TableCell {
         header,
         span: 1,
         name: String::new(),
+        args: String::new(),
+        extra: String::new(),
     }
 }
 
@@ -1190,13 +1217,13 @@ fn placement_at(g: &Geometry, row: usize, col: usize) -> Option<Placement> {
 
 fn cell_source(names: &TableNames, c: &TableCell) -> String {
     if c.span > 1 {
-        format!("{}({})[{}]", names.merge, c.span, c.body)
+        format!("{}({})[{}]{}", names.merge, c.span, c.body, c.extra)
     } else if !c.name.is_empty() {
-        format!("{}[{}]", c.name, c.body)
+        format!("{}{}[{}]{}", c.name, c.args, c.body, c.extra)
     } else if c.header {
-        format!("{}[{}]", names.header, c.body)
+        format!("{}{}[{}]{}", names.header, c.args, c.body, c.extra)
     } else {
-        format!("{}[{}]", names.cell, c.body)
+        format!("{}{}[{}]{}", names.cell, c.args, c.body, c.extra)
     }
 }
 
@@ -3897,6 +3924,31 @@ mod tests {
         );
     }
 
+    /// A list move carries the whole item, arguments and further bodies
+    /// included — moving an item into a nested list used to keep only its first
+    /// body and drop the rest (#487's family).
+    #[test]
+    fn list_moves_keep_the_items_arguments_and_extra_bodies() {
+        let text = "#רשימה(פריט[א], פריט(סמן: [–])[ב],)";
+        let pos = u16p(text, text.rfind('ב').unwrap());
+        let answer = edit(text, "indent", json!({"pos": pos}));
+        let indented = answer["edit"]["text"].as_str().unwrap();
+        assert!(indented.contains("פריט(סמן: [–])[ב]"), "{indented}");
+        let answer = edit(
+            indented,
+            "outdent",
+            json!({"pos": u16p(indented, indented.find('ב').unwrap())}),
+        );
+        let back = answer["edit"]["text"].as_str().unwrap();
+        assert!(back.contains("פריט(סמן: [–])[ב]"), "{back}");
+
+        let text = "#רשימה(פריט[א], פריט[ב][המשך],)";
+        let pos = u16p(text, text.rfind('ב').unwrap());
+        let answer = edit(text, "indent", json!({"pos": pos}));
+        let indented = answer["edit"]["text"].as_str().unwrap();
+        assert!(indented.contains("פריט[ב][המשך]"), "{indented}");
+    }
+
     #[test]
     fn list_make_turns_numbered_paragraphs_into_a_list() {
         let text = "1. ראשון\n2. שני";
@@ -3960,6 +4012,17 @@ mod tests {
         let t = answer["edit"]["text"].as_str().unwrap();
         assert!(t.contains("כותרת_תא[א], cell[ב],"), "{t}");
         assert!(t.contains("תא[], תא[],"), "{t}");
+
+        // A cell's own arguments and further bodies are its text too (#487's
+        // family): the re-render keeps them.
+        let text = "#טבלה(עמודות: 2, תא(רקע: אדום)[א], תא[ב][הערה],)";
+        let pos = u16p(text, text.find("א]").unwrap());
+        let answer = value(tableedit_request(
+            &json!({"text": text, "op": "insert-row", "pos": pos, "index": 0}).to_string(),
+        ));
+        let t = answer["edit"]["text"].as_str().unwrap();
+        assert!(t.contains("תא(רקע: אדום)[א],"), "{t}");
+        assert!(t.contains("תא[ב][הערה],"), "{t}");
     }
 
     #[test]

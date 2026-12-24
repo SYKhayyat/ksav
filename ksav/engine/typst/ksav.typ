@@ -8082,6 +8082,15 @@
   } else {
     it
   }
+  // The same is true of `columns`, which is what `#טורים_בלוק` (and `#cols`) is:
+  // Typst's HTML backend ignores it and drops the element with its content, so
+  // every word of a columns block left the reflowable export. In HTML the body
+  // is emitted in document order inside one div, beside the grid rule above.
+  show columns: it => if target() == "html" {
+    html.elem("div", attrs: (class: "ksav-columns"), it.body)
+  } else {
+    it
+  }
   // A bare `#תוכן` (and `#toc`) is a function value in Typst, which prints the
   // command's own name as a code block in HTML instead of the contents list.
   // Writers write the command without parentheses, as they do for every

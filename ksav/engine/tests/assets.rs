@@ -998,6 +998,36 @@ fn html_export_keeps_grid_layouts_and_renders_the_contents() {
 }
 
 #[test]
+fn a_columns_block_survives_html_export() {
+    // `#טורים_בלוק` (and `#cols`) is Typst's `columns` element, and the HTML
+    // backend ignores it and drops the element with its content — the same way
+    // it ignored `grid` before the rule above. A columns block is a layout, so
+    // the words belong in the reflowable export in document order.
+    let block = "לפני\n\n#טורים_בלוק(2)[אלף בית גימל]\n\nאחרי";
+    let (html, warnings) =
+        ksav_engine::compile_html(block, &DocConfig::default(), &Assets::default())
+            .unwrap_or_else(|d| panic!("html export failed: {d:?}"));
+    for word in ["אלף", "בית", "גימל"] {
+        assert!(html.contains(word), "{word} lost from the columns block: {html}");
+    }
+    assert!(
+        !warnings
+            .iter()
+            .any(|d| d.message.contains("columns was ignored")),
+        "the export still reports columns as ignored: {warnings:?}"
+    );
+
+    let english = "#cols(2)[Aleph Beis Gimmel]";
+    let (html, _) =
+        ksav_engine::compile_html(english, &DocConfig::default(), &Assets::default())
+            .unwrap_or_else(|d| panic!("html export failed: {d:?}"));
+    assert!(
+        html.contains("Aleph") && html.contains("Gimmel"),
+        "the English spelling lost the block too: {html}"
+    );
+}
+
+#[test]
 fn an_html_request_returns_html_rather_than_pages() {
     let req = serde_json::json!({ "body": "#כותרת2[כותרת]", "format": "html" }).to_string();
     let out: serde_json::Value =

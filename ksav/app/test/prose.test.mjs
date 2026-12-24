@@ -59,6 +59,7 @@ const DOCS = {
   "two bodies": `#גמרא[ברכות][ב.] ו#פסוק[בראשית א, א][בראשית ברא] ו#סעיף[א][גוף] סוף.\n`,
   "two bodies, one empty": `#גמרא[][] סוף.\n`,
   "two bodies with an argument": `#גמרא[ברכות][ב.] ו#ציון(פטור: true)[רמב״ם] סוף.\n`,
+  "commentary and columns": `#עם_פירוש[עיקר][פירוש]\n#עם_הערות_צד[גוף]\n#עם_הערות_דו_צד[גוף]\n#טורים_בלוק(2)[עמוד א]\n`,
   empty: ``,
 };
 
@@ -214,6 +215,31 @@ export async function run() {
       it8.next();
     }
     ok("prose: a formula in a cell draws its source, not its command", html?.includes("x^2") && !html?.includes("#נוסחה"), `${html}`);
+  }
+  // ---- a commentary wrapper is a layout, not markup ---------------------- --
+  //
+  // `#עם_פירוש[main][commentary]`, `#עם_הערות_צד`, `#עם_הערות_דו_צד` and
+  // `#טורים_בלוק` were in no prose table, so the writer view printed the whole
+  // call — brackets and all — in the middle of the text it exists to make look
+  // like the page.
+  {
+    const wrapped = `#עם_פירוש[עיקר][פירוש] #עם_הערות_צד[גוף] #עם_הערות_דו_צד[גוף] #טורים_בלוק(2)[עמוד א]`;
+    const st = EditorState.create({
+      doc: wrapped,
+      selection: { anchor: wrapped.length },
+      extensions: [proseMode],
+    });
+    const covered = [];
+    const it = st.field(proseMode).deco.iter();
+    while (it.value) {
+      if (it.value.point && it.from < it.to) covered.push(wrapped.slice(it.from, it.to));
+      it.next();
+    }
+    ok("prose: the commentary wrapper's opening is hidden", covered.some((c) => c.startsWith("#עם_פירוש[")));
+    ok("prose: so is the bracket between its two bodies", covered.includes("]["));
+    ok("prose: the side-note wrapper's opening is hidden", covered.some((c) => c.startsWith("#עם_הערות_צד[")));
+    ok("prose: the two-sided wrapper's opening is hidden", covered.some((c) => c.startsWith("#עם_הערות_דו_צד[")));
+    ok("prose: the columns block's opening is hidden", covered.some((c) => c.startsWith("#טורים_בלוק(")));
   }
 
   // ---- escapes draw the character, not the backslash (#342) ----------------

@@ -73,6 +73,35 @@ export async function run() {
   );
   check("and each named once", referenced('#כלול("א")\n#כלול("א")'), ["א"]);
 
+  // ------------------------------------------- parallel declarations (#277)
+  //
+  // A parallel text names its other side the same way `#כלול` names a chapter,
+  // and the body has to travel on the request too. The declaration is a real
+  // Typst call, so its argument list may wrap across lines; a reader that only
+  // matched one line sends no right side and the engine pairs the document with
+  // nothing.
+  check("a parallel declaration names its other side", referenced('#מקביל("translation.ksav")'), ["translation.ksav"]);
+  check(
+    "…with its settings",
+    referenced('#מקביל("translation.ksav", פריסה: "עמודים", עיגון: "עוגנים")'),
+    ["translation.ksav"],
+  );
+  check(
+    "…and when the argument list wraps across lines",
+    referenced('#מקביל("translation.ksav",\n  פריסה: "עמודים",\n  עיגון: "עוגנים")'),
+    ["translation.ksav"],
+  );
+  check(
+    "…in the English spelling too",
+    referenced('#parallel("translation.ksav",\n  layout: "pages")'),
+    ["translation.ksav"],
+  );
+  check(
+    "a commentary wrapper is not a parallel declaration",
+    referenced('#עם_פירוש[עיקר]\n[פירוש]'),
+    [],
+  );
+
   // --------------------------------------------------------------- collecting
   {
     const got = await collectAsync('#כלול("א")', from({ א: "שלום" }));

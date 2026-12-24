@@ -140,6 +140,13 @@ const PROSE_STYLE: Record<string, string> = withAliases({
   // so the whole `#מקביל(פריסה: "טורים"…)[…][…]` call printed as its own
   // markup in the view whose one promise is that it looks like the page.
   מקביל: "pm-parallel",
+  // A commentary wrapped around a main text, the two side-note wrappers and a
+  // columns block are layouts too; without an entry here the whole call printed
+  // its own brackets in the writer view.
+  עם_פירוש: "pm-parallel",
+  עם_הערות_צד: "pm-parallel",
+  עם_הערות_דו_צד: "pm-parallel",
+  טורים_בלוק: "pm-parallel",
   קוד: "pm-code",
   // A formula is written as its source inside a string argument, not as a
   // body: prose mode shows the formula, not `#נוסחה_בשורה("…")` (#406).

@@ -841,33 +841,42 @@ impl<'a> Walk<'a> {
         }
         self.dialect.table(&rows, cols, header)
     }
-    /// One literal character of prose, escaped where the Org reader would
-    /// otherwise take it for syntax.
+    /// One literal character of prose, escaped where the target dialect's
+    /// reader would otherwise take it for syntax.
     fn prose(&self, out: &str, at: usize, ch: char) -> String {
-        if self.dialect != Dialect::Org {
+        if self.dialect == Dialect::Plain {
             return ch.to_string();
         }
-        let line_start = out
-            .rsplit('\n')
-            .next()
-            .is_none_or(|line| line.chars().all(|c| c == ' ' || c == '\t'));
-        let inline = matches!(
-            ch,
-            '\\' | '*' | '/' | '+' | '=' | '~' | '_' | '$' | '[' | ']'
-        );
-        let begins = line_start
-            && match ch {
-                '#' | '-' | '|' | ':' => true,
-                '0'..='9' => {
-                    let rest = &self.text[at..];
-                    let digits = rest.chars().take_while(char::is_ascii_digit).count();
-                    let after = &rest[digits..];
-                    let mut chars = after.chars();
-                    matches!(chars.next(), Some('.') | Some(')'))
-                        && chars.next().is_none_or(char::is_whitespace)
-                }
-                _ => false,
-            };
+        let line_head = out.rsplit('\n').next().unwrap_or("");
+        let line_start = line_head.chars().all(|c| c == ' ' || c == '\t');
+        // A numbered list is recognised by the `.` or `)` after the digits;
+        // escaping the digits instead would put a backslash before an ordinary
+        // number in both Markdown and Org.
+        let head = line_head.trim_start_matches([' ', '\t']);
+        let numbered = (ch == '.' || ch == ')')
+            && !head.is_empty()
+            && head.chars().all(|c| c.is_ascii_digit())
+            && self.text[at + ch.len_utf8()..]
+                .chars()
+                .next()
+                .is_none_or(char::is_whitespace);
+        let (inline, begins) = match self.dialect {
+            Dialect::Markdown => (
+                matches!(
+                    ch,
+                    '\\' | '*' | '_' | '`' | '[' | ']' | '<' | '>' | '~' | '$'
+                ),
+                line_start && matches!(ch, '#' | '-' | '+' | '>') || numbered,
+            ),
+            Dialect::Org => (
+                matches!(
+                    ch,
+                    '\\' | '*' | '/' | '+' | '=' | '~' | '_' | '$' | '[' | ']'
+                ),
+                line_start && matches!(ch, '#' | '-' | '|' | ':') || numbered,
+            ),
+            Dialect::Plain => (false, false),
+        };
         if inline || begins {
             format!("\\{ch}")
         } else {
@@ -2661,6 +2670,39 @@ mod tests {
         assert!(!out.contains("toc"), "{out}");
         assert!(!out.contains("anchor"), "{out}");
         assert!(out.contains("לפני") && out.contains("אחרי"), "{out}");
+    }
+
+    /// A literal character that Markdown reads as markup must not become
+    /// markup in the exported `.md`: `*b*` became italics, `[ ]` links and a
+    /// line starting `- ` a list.
+    #[test]
+    fn markdown_export_escapes_markdown_syntax_in_prose() {
+        let text = r#"טקסט \*כוכב\* \_קו\_ \[סוגר\] \$מטבע\$
+
+\# לא כותרת
+
+- פריט
+
+1. ממוספר
+
+> ציטוט
+"#;
+        let md = convert("ksav", "markdown", text)["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        for needle in [
+            r"\*כוכב\*",
+            r"\_קו\_",
+            r"\[סוגר\]",
+            r"\$מטבע\$",
+            r"\# לא כותרת",
+            r"\- פריט",
+            r"1\. ממוספר",
+            r"\> ציטוט",
+        ] {
+            assert!(md.contains(needle), "{needle} was not escaped in: {md}");
+        }
     }
 
     #[test]

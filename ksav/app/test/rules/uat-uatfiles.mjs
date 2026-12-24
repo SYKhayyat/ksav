@@ -151,6 +151,34 @@ uat("a note typed in a new document opens its derived notes box", async () => {
   }
 });
 
+uat("closing a document leaves the document it switches to on screen", async () => {
+  const win = await openCase();
+  const { page, errors } = win;
+  try {
+    for (const word of ["מסמך א", "מסמך ב"]) {
+      await menu(page, "docs", "newDocTab");
+      await page.waitForTimeout(800);
+      await typeInto(page, word);
+      await page.waitForTimeout(1000);
+    }
+    const before = await page.evaluate(PANES);
+    record("closeDoc: the second document is on screen before closing", before.some((p) => p.text.includes("מסמך ב")), before.map((p) => p.text).join(" | "));
+    await menu(page, "docs", "closeDoc");
+    await page.waitForTimeout(2000);
+    const after = await page.evaluate(PANES);
+    const title = await page.title();
+    const shown = after.map((p) => p.text).join(" | ");
+    record(
+      "closeDoc: the box shows the document the title names, not the closed one",
+      title.includes("מסמך א") && shown.includes("מסמך א") && !shown.includes("מסמך ב"),
+      `title ${title}; box ${shown.slice(0, 80)}`,
+    );
+    record("closeDoc: nothing threw", errors.length === 0, errors.slice(0, 3).join(" | "));
+  } finally {
+    await win.close();
+  }
+});
+
 uat("a tab keeps its own document after its notes box is derived", async () => {
   const win = await openCase();
   const { page, errors } = win;

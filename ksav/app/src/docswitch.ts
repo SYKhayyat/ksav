@@ -306,10 +306,20 @@ export function goToLastDoc() {
   voidAction("save_file", () => openDoc(to));
 }
 
-/** Put what the view currently holds back into the open set, before leaving it. */
+/**
+ * Put what the view currently holds back into the open set, before leaving it.
+ *
+ * The document is **the one on screen**, not the open set's focused entry.
+ * `closeOpenDoc` closes the record before calling `openDoc`, so the open set's
+ * focus is already the document being switched *to* while the view still holds
+ * the document being closed — and stashing under the focused id wrote the
+ * closed document's text into the arriving document's record, which put it on
+ * screen under the other document's name and let the next keystroke save it
+ * there.
+ */
 function stashFocused() {
-  const id = opendocs.focusedId();
-  if (!id || !runtime.view) return;
+  const id = runtime.currentDoc?.id;
+  if (!id || !runtime.view || !opendocs.isOpen(id)) return;
   opendocs.stash(id, runtime.view.state, runtime.view.scrollDOM.scrollTop);
 }
 

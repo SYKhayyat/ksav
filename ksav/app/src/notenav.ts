@@ -27,7 +27,7 @@ import type { EditorView, KeyBinding } from "@codemirror/view";
 import { deleteCharBackward, deleteCharForward } from "@codemirror/commands";
 import type { NoteFlowAnswer } from "./api";
 import { minimalChange } from "./diff";
-import { noteFlow, remembered } from "./edits";
+import { noteFlow, remembered, rememberedNow } from "./edits";
 import * as panes from "./panes";
 import * as panestate from "./panestate";
 import { narrowedTo, reaches } from "./narrowing";
@@ -209,17 +209,31 @@ export function returnFrom(v: EditorView): boolean {
   if (!back || panestate.paneViewOf(back.into) !== v) return false;
   const doc = docTextOf(v.state.doc);
   const pos = v.state.selection.main.head;
-  const answer = remembered<NoteFlowAnswer>(`at:${pos}`, doc, () => noteFlow(doc, "at", { pos }));
-  const note = answer ? noteOf(answer.note) : null;
-  // The marker's offset moves as the writer types above it, so the note is
-  // found again by where its marker started relative to the caret's note.
-  if (!note || note.from !== back.note) {
+  const mine = back;
+  // The answer has to be for the note the caret is still in: returning on the
+  // first Escape after a click asked the engine for an answer that had not
+  // landed yet, treated the pending question as "not a note", and threw the
+  // way back away. So a miss keeps `back` and finishes when the answer lands.
+  const go = (answer: NoteFlowAnswer | null): boolean => {
+    if (back !== mine) return false;
+    if (docTextOf(v.state.doc) !== doc) return false;
+    if (v.state.selection.main.head !== pos) return false;
+    const note = answer ? noteOf(answer.note) : null;
+    if (!note || note.from !== mine.note) {
+      back = null;
+      return false;
+    }
     back = null;
-    return false;
-  }
-  const { from } = back;
-  back = null;
-  return caretIn(from, note.to);
+    return caretIn(mine.from, note.to);
+  };
+  const key = `at:${pos}`;
+  const answer = remembered<NoteFlowAnswer>(key, doc, () => noteFlow(doc, "at", { pos }));
+  if (answer) return go(answer);
+  void rememberedNow<NoteFlowAnswer>(key, doc, () => noteFlow(doc, "at", { pos })).then(
+    (late) => go(late ?? null),
+    () => go(null),
+  );
+  return true;
 }
 
 /** Esc, in the box a note was just entered in. */

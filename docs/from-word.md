@@ -71,19 +71,21 @@ entire reason these two applications exist. See
 | Tables | rich | `#טבלה`, and the toolbar builds one |
 | Anybody can open your file | yes | `.ksav` is ours; export to `.docx` and PDF |
 | Real-time collaboration | yes | no, and none is planned |
-| `.docx` fidelity | it is the format | **Typst's HTML in a Word envelope; the apparatus flattens** |
+| `.docx` fidelity | it is the format | **a real OOXML package written from the model; the apparatus flattens** |
 | Somebody has written a book in it | millions | **nobody, yet** |
 
 That `.docx` row is worth reading twice. Exporting to Word is a compatibility exit,
 not a workflow — the footnotes and the multi-stream apparatus flatten, and the app
 says so when you do it rather than letting you find out from your printer.
 
-What the export actually writes is an **HTML document under a `.doc` name**, with
-Word's own envelope around it: open it in Word and you get a real editable
-document, then `File → Save As → Word Document (*.docx)` to make the `.docx` you
-send on. The menu item says `.doc`, the file it writes says `.doc`, and the
-status line says both that and where the conversion happens, so the extension is
-a promise rather than a surprise.
+What the export writes is a **real `.docx`** — a WordprocessingML package built
+from the same document model as the PDF (#482), with paragraphs, headings, marks,
+lists, tables, footnotes, images and RTL properties. The menu item says `.docx`,
+the file is `.docx`, and the MIME type is Word's own; it opens in Word without a
+conversion step. A construct Word has no equivalent for keeps its text as
+ordinary text or a plain footnote, and the status line counts those constructs
+(its tooltip names each with its source line), so the downgrade is stated rather
+than discovered.
 
 And the last row is the one that should decide it. Ksav compiles, spell-checks
 Hebrew and English, has 171<!--=commands--> bilingual commands and twelve<!--=templates--> templates that all build.

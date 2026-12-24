@@ -407,9 +407,9 @@ it, on `Ctrl+S` and on its own every thirty seconds.
 
 A `.ksav` is **text**: your words, your markup, and this document's page setup, in
 one readable file. It diffs, it goes in git, and somebody can read it with `cat` in
-ten years. Export to PDF for reading and `.docx` for somebody who needs Word — with
-the caveat that the `.docx` is Typst's HTML in a Word envelope and the footnote
-apparatus flattens, which the app tells you when you do it.
+ten years. Export to PDF for reading and `.docx` for somebody who needs Word — the
+`.docx` is a real Word package written from the document model, with the caveat
+that the footnote apparatus flattens, which the app tells you when you do it.
 
 **Every export asks where the file should go**, in the desktop app: the same save
 dialog a document gets, with the right extension and a name taken from the sefer.

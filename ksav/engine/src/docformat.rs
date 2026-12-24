@@ -796,7 +796,9 @@ impl<'a> Walk<'a> {
             let mut ranges: Vec<(usize, usize)> = node.bodies.clone();
             ranges.extend(self.content_args(node));
             for (bf, bt) in ranges {
-                let mut text = self.walk(bf, bt, None, false).trim().to_string();
+                // A cell is one line in a table. A line break inside a bare
+                // content cell broke the exported row in two.
+                let mut text = self.walk(bf, bt, None, false).trim().replace('\n', " ");
                 if self.dialect != Dialect::Plain {
                     text = text.replace('|', "\\|");
                 }
@@ -3098,6 +3100,26 @@ mod tests {
                 .to_string();
             assert!(out.contains("שני שורות"), "{to}: {out}");
             assert!(!out.contains("שני\nשורות"), "{to}: {out}");
+        }
+    }
+
+    /// A table cell written as a bare content block can hold a line break;
+    /// the exported row must stay one row per line.
+    #[test]
+    fn a_bare_table_cell_with_a_line_break_stays_in_its_row() {
+        let text = "#טבלה(עמודות: 2, [א\nב], [ג], [ד], [ה])\n";
+        for to in ["markdown", "org", "plaintext"] {
+            let out = convert("ksav", to, text)["text"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            assert!(out.contains("א ב"), "{to}: {out}");
+            if to != "plaintext" {
+                assert!(
+                    out.lines().all(|l| l.starts_with('|') && l.ends_with('|')),
+                    "{to}: {out}"
+                );
+            }
         }
     }
 }

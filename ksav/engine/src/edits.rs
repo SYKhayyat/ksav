@@ -532,9 +532,6 @@ fn move_item(
 /// one body and no arguments of its own. A list that fails this is not offered
 /// the conversion at all rather than losing the text between its items.
 fn bracket_list_keeps_its_text(doc: &str, n: &Node, kids: &[&Node]) -> bool {
-    if n.bodies.len() > 1 {
-        return false;
-    }
     for k in kids {
         if k.args.is_some() || k.bodies.len() > 1 {
             return false;
@@ -546,6 +543,10 @@ fn bracket_list_keeps_its_text(doc: &str, n: &Node, kids: &[&Node]) -> bool {
             .copied()
             .filter(|c| c.from >= ba && c.to <= bb)
             .collect();
+        if inside.is_empty() {
+            // A body written as prose becomes one item verbatim; nothing is lost.
+            continue;
+        }
         inside.sort_by_key(|c| c.from);
         let mut at = ba;
         for k in inside {
@@ -715,6 +716,51 @@ fn strip_mark(line: &str) -> String {
     strip_typed_number(t)
 }
 
+/// Is this token a typed list marker rather than the first word of prose?
+///
+/// `1`, `א`, `A` and roman numerals (`iv`, `xii`) are; an ordinary word is
+/// not, however much it looks like letters followed by punctuation. Stripping
+/// ``הערה:`` or ``משהו.`` from a paragraph turned its first word into a list
+/// label and threw it away.
+fn is_typed_marker(token: &str) -> bool {
+    if token.is_empty() {
+        return false;
+    }
+    if token.chars().all(|c| c.is_ascii_digit()) {
+        return true;
+    }
+    let chars: Vec<char> = token.chars().collect();
+    if chars.len() == 1 && chars[0].is_alphabetic() {
+        return true;
+    }
+    if chars.iter().all(|c| c.is_ascii_alphabetic()) {
+        let lower: String = chars.iter().flat_map(|c| c.to_lowercase()).collect();
+        return matches!(
+            lower.as_str(),
+            "i" | "ii"
+                | "iii"
+                | "iv"
+                | "v"
+                | "vi"
+                | "vii"
+                | "viii"
+                | "ix"
+                | "x"
+                | "xi"
+                | "xii"
+                | "xiii"
+                | "xiv"
+                | "xv"
+                | "xvi"
+                | "xvii"
+                | "xviii"
+                | "xix"
+                | "xx"
+        );
+    }
+    false
+}
+
 fn strip_typed_number(line: &str) -> String {
     // `1.` / `(2)` / `א)` / `iv.` / `A.`
     let t = line.trim_start();
@@ -723,14 +769,11 @@ fn strip_typed_number(line: &str) -> String {
     for (i, c) in t.char_indices() {
         if c.is_ascii_digit() || c.is_alphabetic() {
             end = i + c.len_utf8();
-            if end - i > 8 {
-                break;
-            }
         } else {
             break;
         }
     }
-    if end > 0 {
+    if end > 0 && is_typed_marker(&t[..end]) {
         let after = &t[end..];
         if let Some(rest) = after
             .strip_prefix('.')
@@ -744,6 +787,43 @@ fn strip_typed_number(line: &str) -> String {
         }
     }
     line.trim().to_string()
+}
+
+/// Did this line carry a typed marker that `strip_typed_number` took off?
+///
+/// `make_list` used to decide the kind from the line's first character alone,
+/// so every Hebrew paragraph read as an `א.`-numbered list.
+fn typed_marker_kind(line: &str) -> Option<&'static str> {
+    let t = line.trim_start();
+    let t = t.strip_prefix('(').unwrap_or(t).trim_start();
+    let mut end = 0usize;
+    for (i, c) in t.char_indices() {
+        if c.is_ascii_digit() || c.is_alphabetic() {
+            end = i + c.len_utf8();
+        } else {
+            break;
+        }
+    }
+    if end == 0 || !is_typed_marker(&t[..end]) {
+        return None;
+    }
+    let after = &t[end..];
+    let rest = after
+        .strip_prefix('.')
+        .or_else(|| after.strip_prefix(')'))
+        .or_else(|| after.strip_prefix(']'))
+        .or_else(|| after.strip_prefix(':'))?;
+    if !rest.starts_with(char::is_whitespace) {
+        return None;
+    }
+    let first = t[..end].chars().next()?;
+    if first.is_ascii_digit() {
+        Some("numbered")
+    } else if ('א'..='ת').contains(&first) {
+        Some("hebrew")
+    } else {
+        None
+    }
 }
 
 fn make_list(
@@ -769,14 +849,12 @@ fn make_list(
         let mut has_num = false;
         let mut has_letter = false;
         for l in &lines {
-            let t = strip_mark(l);
-            let _ = t;
-            let raw = l.trim_start();
-            let raw = raw.strip_prefix('(').unwrap_or(raw).trim_start();
-            if raw.chars().next().is_some_and(|c| c.is_ascii_digit()) {
-                has_num = true;
-            } else if raw.chars().next().is_some_and(|c| ('א'..='ת').contains(&c)) {
-                has_letter = true;
+            // The kind is what the writer *typed as a marker*. A paragraph
+            // that merely begins with a Hebrew letter is still a paragraph.
+            match typed_marker_kind(l) {
+                Some("numbered") => has_num = true,
+                Some("hebrew") => has_letter = true,
+                _ => {}
             }
         }
         if has_letter && !has_num {
@@ -1405,6 +1483,9 @@ fn toggle_header_row(doc: &str, t: &TableInfo, row: usize) -> String {
     let mut cells = g.cells.clone();
     for p in &slice {
         cells[p.index].header = make_header;
+        // The cell's own spelling may be the other kind's command name; clear
+        // it so the renderer writes the header or ordinary spelling it chose.
+        cells[p.index].name.clear();
     }
     replace_range(
         doc,
@@ -2569,7 +2650,7 @@ pub fn commandedit_request(input: &str) -> Reply {
             let body = if from == to {
                 label.to_string()
             } else {
-                text[from..to].to_string()
+                text[from..to].trim().to_string()
             };
             let t = format!("/* {body} */");
             let at = u16(text, from) + 3;
@@ -2597,8 +2678,7 @@ pub fn commandedit_request(input: &str) -> Reply {
         }
         "fold-closer" => {
             let start = line_start(text, from);
-            let mut line = text[start..from].to_string();
-            line.push('{');
+            let line = text[start..from].to_string();
             if line.trim_start() != FOLD_OPEN {
                 return Reply::ok(json!({ "edit": Value::Null }));
             }
@@ -2737,7 +2817,7 @@ pub fn commandedit_request(input: &str) -> Reply {
                     }
                     p = ns[pi].parent;
                 }
-                if d < depth {
+                if d + 1 < depth {
                     continue;
                 }
                 let lf = line_start(text, n.from);
@@ -3981,6 +4061,104 @@ mod tests {
             &json!({"text": text, "op": "delete", "pos": pos}).to_string(),
         ));
         assert_eq!(answer["edit"]["text"], "\n");
+    }
+
+    #[test]
+    fn list_kinds_keep_the_names_the_services_read() {
+        let text = "#ממוספרת(\n  פריט[א],\n  פריט[ב],\n)\n";
+        let pos = u16p(text, text.find('א').unwrap());
+        let at = edit(text, "at", json!({"pos": pos}));
+        assert_eq!(at["list"]["kind"], "numbered", "{at}");
+        let can = edit(
+            text,
+            "can",
+            json!({"pos": pos, "action": "setKind", "kind": "numbered"}),
+        );
+        assert_eq!(can["enabled"], false, "{can}");
+        let hebrew = "#ממוספרת_עברית(\n  פריט[א],\n)\n";
+        let at = edit(
+            hebrew,
+            "at",
+            json!({"pos": u16p(hebrew, hebrew.find('א').unwrap())}),
+        );
+        assert_eq!(at["list"]["kind"], "hebrew", "{at}");
+    }
+
+    #[test]
+    fn list_make_keeps_a_words_colon_and_plain_hebrew_paragraphs_are_bullets() {
+        let text = "הערה: דבר ראשון\nהמשך: דבר שני";
+        let answer = edit(
+            text,
+            "make",
+            json!({"pos": 0, "to": text.encode_utf16().count(), "kind": "auto", "lang": "he"}),
+        );
+        let made = answer["edit"]["text"].as_str().unwrap();
+        assert!(made.starts_with("#רשימה("), "{made}");
+        assert!(made.contains("פריט[הערה: דבר ראשון]"), "{made}");
+        let plain = "אחת\nשתים\nשלש";
+        let answer = edit(
+            plain,
+            "make",
+            json!({"pos": 0, "to": plain.encode_utf16().count(), "kind": "auto", "lang": "he"}),
+        );
+        let made = answer["edit"]["text"].as_str().unwrap();
+        assert!(made.starts_with("#רשימה("), "{made}");
+    }
+
+    #[test]
+    fn bracket_lists_carry_named_arguments_and_multiple_bodies() {
+        let text = "#רשימה(סמן: [–])[א][ב]";
+        let answer = value(listedit_request(
+            &json!({"text": text, "op": "bracket-lists"}).to_string(),
+        ));
+        assert_eq!(
+            answer["lists"][0]["text"], "#רשימה(סמן: [–], פריט[א], פריט[ב])",
+            "{answer}"
+        );
+    }
+
+    #[test]
+    fn command_edit_trims_hidden_blocks_closes_folds_and_walks_list_depth() {
+        let doc = "שורה אחת\nשורה שתיים\n";
+        let block = value(commandedit_request(
+            &json!({"text": doc, "op": "hide-block", "from": 0, "to": 5, "label": ""}).to_string(),
+        ));
+        assert_eq!(block["text"], "/* שורה */", "{block}");
+        let shown = value(commandedit_request(
+            &json!({"text": "/* שורה */", "op": "hide-block", "from": 3, "to": 3, "label": ""})
+                .to_string(),
+        ));
+        assert_eq!(shown["text"], "שורה", "{shown}");
+        let closer = value(commandedit_request(
+            &json!({"text": "//{\n", "op": "fold-closer", "pos": 3, "from": 3}).to_string(),
+        ));
+        assert_eq!(closer["edit"]["insert"], " \n\n//}", "{closer}");
+        assert_eq!(closer["edit"]["caret"], 5, "{closer}");
+        let lists = "#רשימה(\n  פריט[א\n    #רשימה(פריט[ב],)],\n)\n";
+        let folded = value(commandedit_request(
+            &json!({"text": lists, "op": "fold-lists", "depth": 2}).to_string(),
+        ));
+        assert_eq!(
+            folded["lines"].as_array().map(Vec::len),
+            Some(1),
+            "{folded}"
+        );
+    }
+
+    #[test]
+    fn table_toggle_header_rewrites_the_cells_command_name() {
+        let text = "#טבלה(עמודות: 2,\n  תא[א], תא[ב],\n)\n";
+        let pos = u16p(text, text.find('א').unwrap());
+        let answer = value(tableedit_request(
+            &json!({"text": text, "op": "toggle-header", "pos": pos, "row": 0}).to_string(),
+        ));
+        assert!(
+            answer["edit"]["text"]
+                .as_str()
+                .unwrap()
+                .contains("כותרת_תא[א]"),
+            "{answer}"
+        );
     }
 
     #[test]

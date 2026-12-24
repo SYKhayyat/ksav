@@ -16,8 +16,10 @@
 // The panel is CodeMirror's own controls with its commands replaced by ones
 // that read the box's visible pieces (`narrowedTo`), so "next", "previous",
 // "replace" and "replace all" see only what the box shows. Replace all from a
-// narrowed box says in the status line how many matches it left outside. A
-// normal (un-narrowed) pane delegates to CodeMirror's own commands unchanged.
+// narrowed box says in the status line how many matches it left outside. The
+// same commands serve an un-narrowed pane, where the one visible piece is the
+// whole document: that is what lets a literal query read Hebrew in its normal
+// form (points away, finals folded) instead of matching bytes.
 
 import { EditorView, type Panel, type ViewUpdate } from "@codemirror/view";
 import { CharCategory, EditorSelection, findClusterBreak, type EditorState, type Text } from "@codemirror/state";

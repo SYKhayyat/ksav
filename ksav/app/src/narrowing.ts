@@ -53,9 +53,8 @@ import { docTextOf, editBetween, scan, type Scan } from "./spans";
 import * as runtime from "./runtime";
 import { wordsCached, wordsOf } from "./words";
 import { pinnedNote } from "./subrange";
-import { indexDescribes, indexGeneration, notesIn, unclosedBody, type NoteSpan } from "./notes";
-import { DEFER_BODY_COMMANDS, DEFER_REF_COMMANDS, opensNoteBody } from "./note-commands";
-import { canonicalName } from "./mode";
+import { indexDescribes, indexGeneration, notesIn, type NoteSpan } from "./notes";
+import { DEFER_BODY_COMMANDS, DEFER_REF_COMMANDS } from "./note-commands";
 import { notesInScope, sameScope, type Scope } from "./views";
 import { t } from "./i18n";
 
@@ -213,8 +212,7 @@ export function notesSpan(doc: string, scope: Scope, caret: number | null = null
   // across the edit the scan recorded, is what the box showed a moment ago and
   // is still the note being typed in; the engine's answer replaces it.
   const shown =
-    (made.span.empty && made.span.pending && held ? provisionalSpan(held, doc, scope) : null) ??
-    (made.span.empty && made.span.pending ? provisionalScan(now, doc, scope) : null);
+    made.span.empty && made.span.pending && held ? provisionalSpan(held, doc, scope) : null;
   if (shown) made.span = shown;
   LISTS.delete(key);
   LISTS.set(key, { doc, scan: now, all, caretNote, index: generation, ...made });
@@ -271,66 +269,6 @@ function provisionalSpan(held: Held, doc: string, scope: Scope): Span | null {
       label: p.label,
       ...(def ? { def } : {}),
     });
-  }
-  if (!pieces.length) return null;
-  const span = spanOfPieces(pieces);
-  span.pending = true;
-  return span;
-}
-
-/**
- * A list for the round trip when there was no list before it.
- *
- * The first note in a document has no earlier piece to move, so
- * `provisionalSpan` could not show it: the notes box stayed on the pending
- * sentence until the engine's index landed, and the writer typed into a box
- * that did not show the note they had just made. The scan already knows note
- * bodies — including the one whose bracket has not been typed yet
- * (`unclosedBody`) — so the same list is made from it until the answer.
- *
- * Only a stand-in: the span is marked pending and the engine's index replaces
- * it. A scope anchored on the leader's caret is left alone, since which note
- * that is is the index's answer.
- */
-function provisionalScan(sc: Scan, doc: string, scope: Scope): Span | null {
-  if (scope.part !== "notes" || (scope.under ?? "all") !== "all") return null;
-  type Row = { from: number; to: number; bodyFrom: number; bodyTo: number; name: string };
-  const rows: Row[] = [];
-  for (const n of sc.nodes) {
-    if (!n.hash) continue;
-    const name = canonicalName(n.name);
-    if (!opensNoteBody(name)) continue;
-    const b = n.bodies.length ? n.bodies[n.bodies.length - 1] : unclosedBody(sc, n);
-    if (!b) continue;
-    rows.push({ from: n.from, to: n.to, bodyFrom: b.from, bodyTo: b.to, name });
-  }
-  if (!rows.length) return null;
-  const spans: NoteSpan[] = rows.map((r) => ({
-    from: r.from,
-    to: r.to,
-    bodyFrom: r.bodyFrom,
-    bodyTo: r.bodyTo,
-    hasBody: true,
-    command: r.name,
-    text: doc.slice(r.bodyFrom, r.bodyTo),
-    depth: rows.filter((o) => o !== r && o.bodyFrom <= r.from && r.to <= o.bodyTo).length,
-    series: r.name,
-    deferred: null,
-  }));
-  const taken = notesInScope(spans, scope).filter((n) => n.hasBody).sort((a, b) => a.bodyFrom - b.bodyFrom);
-  if (!taken.length) return null;
-  const counts = new Map<string, number>();
-  const numbered = new Map<NoteSpan, number>();
-  for (const n of spans) {
-    const k = (counts.get(n.series) ?? 0) + 1;
-    counts.set(n.series, k);
-    numbered.set(n, k);
-  }
-  const pieces: Piece[] = [];
-  for (const n of taken) {
-    const last = pieces[pieces.length - 1];
-    if (last && n.bodyFrom >= last.from && n.bodyTo <= last.to) continue;
-    pieces.push(pieceOf(n, numbered.get(n)));
   }
   if (!pieces.length) return null;
   const span = spanOfPieces(pieces);

@@ -299,7 +299,10 @@ export async function run() {
     ok("notes box: a table written in a note is a grid", !!grid, rows.map((r) => r.widget?.constructor?.name ?? r.cls).join(", "));
     check("notes box: the table's markup is not left raw in the note", markupHidden(rows, doc, piece.from, piece.to), -1);
 
-    const bodyBox = rowsOf(stateOf(doc));
+    // The same table in the body text itself, outside any note: the body box
+    // draws it as the grid it is, mid-line and all.
+    const outside = "טקסט לפני #טבלה(עמודות: 2, תא[א], תא[ב]) אחרי";
+    const bodyBox = rowsOf(stateOf(outside));
     ok("body box: a mid-line table outside the note is a grid too", bodyBox.some((r) => r.widget?.html?.includes("<td>א</td>")));
   }
 
@@ -373,6 +376,6 @@ export async function run() {
     const second = typed.doc.toString().indexOf("שנייה") + 1;
     const moved = typed.update({ selection: { anchor: second } }).state;
     const drawn = moved.update({ effects: setNarrow.of(null) }).state;
-    ok("a second note the writer did not type in stays a marker", rowsOf(drawn).some((r) => r.widget instanceof FootnoteWidget && r.from === doc.indexOf("#הערה[שנייה")));
+    ok("a second note the writer did not type in stays a marker", rowsOf(drawn).some((r) => r.widget instanceof FootnoteWidget && r.from === drawn.doc.toString().indexOf("#הערה[שנייה")));
   }
 }

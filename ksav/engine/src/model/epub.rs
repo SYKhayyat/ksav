@@ -18,8 +18,8 @@ use super::package::{
     measure_cm, measure_option, para_shape, single_call, ParaShape, Warning, ZipEntry,
 };
 use super::{
-    Block, BlockKind, Call, Cell, Command, Document, Flow, Heading, Image, Inline, List, ListEntry,
-    ListKind, Mark, Marked, Note, Placement, Table, Value,
+    Block, BlockKind, Call, Cell, Command, Document, Flow, Heading, Image, Index, Inline, List,
+    ListEntry, ListKind, Mark, Marked, Note, Placement, Table, Value,
 };
 use crate::assets::Assets;
 use crate::DocConfig;
@@ -54,6 +54,8 @@ pub fn export(doc: &Document, assets: &Assets) -> Exported {
         channels: package::channel_placements(&doc.body),
         toc_entries: package::contents_entries(&doc.body),
         next_heading: 0,
+        index_marks: package::collect_index_marks(&doc.body),
+        next_mark: 0,
     };
     x.write_chapters();
     x.finish()
@@ -116,6 +118,8 @@ struct Exporter<'a> {
     channels: HashMap<String, Option<Placement>>,
     toc_entries: Vec<package::ContentsEntry>,
     next_heading: u32,
+    index_marks: Vec<package::IndexMark>,
+    next_mark: u32,
 }
 
 #[derive(Debug, Clone)]
@@ -216,6 +220,7 @@ impl Exporter<'_> {
             BlockKind::Paragraph(inlines) => self.write_paragraph_block(inlines),
             BlockKind::Heading(h) => self.write_heading(h),
             BlockKind::Contents(_) => self.write_contents(),
+            BlockKind::Index(i) => self.write_index(i),
             BlockKind::List(l) => self.write_list(l, level),
             BlockKind::Table(t) => self.write_table(t),
             BlockKind::Channel(_) | BlockKind::Region(_) | BlockKind::Define(_) => {}
@@ -305,6 +310,57 @@ impl Exporter<'_> {
         self.out.push_str(&heading_open(level, centered));
         self.write_inlines(&h.body);
         self.out.push_str(&heading_close(level));
+    }
+
+    /// A collected list: its title, group headings, and one entry per line,
+    /// each entry linked to the ids on the marks it collects.
+    fn write_index(&mut self, index: &Index) {
+        let marks = self.index_marks.clone();
+        let list = package::index_list(&index.kind, &index.options, &marks);
+        if list.is_empty() {
+            return;
+        }
+        if let Some(title) = &list.title {
+            let level = list.heading_level.max(1);
+            self.out.push_str(&heading_open(level, false));
+            self.out.push_str(&escape_text(title));
+            self.out.push_str(&heading_close(level));
+        }
+        for item in &list.items {
+            match item {
+                package::IndexItem::Group(text) => {
+                    self.out
+                        .push_str(&format!("<p><strong>{}</strong></p>", escape_text(text)));
+                }
+                package::IndexItem::Entry(entry) => {
+                    self.out.push_str("<p>");
+                    if entry.indent > 0 {
+                        let spaces = "  ".repeat(usize::from(entry.indent).min(4));
+                        self.out.push_str(&escape_text(&spaces));
+                    }
+                    if !entry.text.is_empty() {
+                        if entry.bold {
+                            self.out
+                                .push_str(&format!("<strong>{}</strong>", escape_text(&entry.text)));
+                        } else {
+                            self.out.push_str(&escape_text(&entry.text));
+                        }
+                    }
+                    for (i, anchor) in entry.anchors.iter().enumerate() {
+                        if !entry.text.is_empty() || i > 0 {
+                            self.out.push(' ');
+                        }
+                        let key = format!("ksav_idx_{anchor}");
+                        let id = self.bookmark_id(&key);
+                        self.out.push_str(&format!(
+                            "<a href=\"#ksav_ref_{id}\">{}</a>",
+                            i + 1
+                        ));
+                    }
+                    self.out.push_str("</p>");
+                }
+            }
+        }
     }
 
     /// The document's own list of headings as real HTML anchors into each
@@ -423,6 +479,14 @@ impl Exporter<'_> {
     }
 
     fn write_call(&mut self, call: &Call) {
+        if package::is_index_mark(call) {
+            self.next_mark += 1;
+            let key = format!("ksav_idx_{}", self.next_mark);
+            let id = self.bookmark_id(&key);
+            self.anchor_chapter.insert(id, self.chapter_xhtml.len());
+            self.out
+                .push_str(&format!("<span id=\"ksav_ref_{id}\"></span>"));
+        }
         let name = call.command.name();
         match &call.command {
             Command::Vocab("מעבר_שורה") => {
@@ -505,7 +569,7 @@ impl Exporter<'_> {
             match &block.kind {
                 BlockKind::Paragraph(inlines) => self.write_inlines(inlines),
                 BlockKind::Heading(h) => self.write_inlines(&h.body),
-                BlockKind::Contents(_) => {}
+                BlockKind::Contents(_) | BlockKind::Index(_) => {}
                 BlockKind::List(l) => {
                     for (j, entry) in l.items.iter().enumerate() {
                         if j > 0 {
@@ -552,7 +616,8 @@ impl Exporter<'_> {
                 | BlockKind::Region(_)
                 | BlockKind::Define(_)
                 | BlockKind::ShowRegion(_)
-                | BlockKind::Contents(_) => {}
+                | BlockKind::Contents(_)
+                | BlockKind::Index(_) => {}
             }
         }
     }
@@ -679,6 +744,7 @@ impl Exporter<'_> {
                 "a note inside a note has no EPUB equivalent — its text is kept inside the outer footnote"
                     .to_string(),
             );
+            self.next_mark += package::collect_index_marks(&note.body).len() as u32;
             let text = package::flow_text(&note.body);
             let text = text.trim();
             if !text.is_empty() {
@@ -1529,4 +1595,32 @@ mod tests {
             exported.warnings
         );
     }
+
+    #[test]
+    fn a_topic_index_is_a_list_of_sorted_entries_linked_across_chapters() {
+        let body = "#ערך(\"שבת\")[מלאכת בורר]\n\n#כותרת1[פרק א]\n\n#הערה[בפנים #ערך(\"תפילין\")[הנחת תפילין]#הערה_על_הערה[עמוק #ערך(\"שבת\", תת: \"הדלקה\")[נרות]]]\n\n#טבלה(עמודות: 1, תא[#ערך(\"גמרא\")[לימוד]])\n\n#כותרת1[מפתח]\n\n#מפתח_ענינים()\n";
+        let cfg = rtl_setup();
+        let (exported, files) = package(body, &cfg, &Assets::default());
+        let three = text_of(&files, "OEBPS/text/chapter3.xhtml");
+        let heading = three.find("מפתח הענינים").expect("the index title");
+        let index = &three[heading..];
+        let positions: Vec<usize> = ["גמרא", "שבת", "הדלקה", "תפילין"]
+            .iter()
+            .map(|entry| index.find(entry).unwrap_or_else(|| panic!("{entry} missing from {index}")))
+            .collect();
+        assert!(positions.windows(2).all(|w| w[0] < w[1]), "entries are not sorted: {index}");
+        assert!(index.contains("href=\"chapter1.xhtml#ksav_ref_"), "{index}");
+        assert!(index.contains("href=\"chapter2.xhtml#ksav_ref_"), "{index}");
+        let one = text_of(&files, "OEBPS/text/chapter1.xhtml");
+        assert!(one.contains("<span id=\"ksav_ref_"), "{one}");
+        let two = text_of(&files, "OEBPS/text/chapter2.xhtml");
+        assert!(two.contains("<span id=\"ksav_ref_"), "{two}");
+        assert!(
+            !exported.warnings.iter().any(|w| w.feature == "#מפתח_ענינים"),
+            "index was warned about: {:?}",
+            exported.warnings
+        );
+    }
+
+
 }

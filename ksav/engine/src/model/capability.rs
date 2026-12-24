@@ -31,6 +31,7 @@ pub enum Feature {
     Paragraph,
     Heading,
     Contents,
+    Index,
     List(ListKind),
     Table,
     Mark(Mark),
@@ -448,6 +449,7 @@ impl Feature {
             E::Mark(m) => Feature::Mark(m),
             E::Heading(_) => Feature::Heading,
             E::Contents => Feature::Contents,
+            E::TopicsIndex | E::SourcesIndex | E::MarkList | E::PlacesIndex => Feature::Index,
             E::List(k) => Feature::List(k),
             E::Table => Feature::Table,
             E::Note | E::NoteIn(_) | E::NoteTier(_) | E::TierNote | E::StreamNote => Feature::Note,
@@ -673,6 +675,12 @@ impl Walk<'_> {
             BlockKind::Contents(c) => {
                 self.add(Feature::Contents, None);
                 for opt in &c.options {
+                    self.value(&opt.value);
+                }
+            }
+            BlockKind::Index(i) => {
+                self.add(Feature::Index, None);
+                for opt in &i.options {
                     self.value(&opt.value);
                 }
             }
@@ -1011,6 +1019,7 @@ impl std::fmt::Display for Feature {
             Feature::Paragraph => write!(f, "paragraph"),
             Feature::Heading => write!(f, "heading"),
             Feature::Contents => write!(f, "table of contents"),
+            Feature::Index => write!(f, "index"),
             Feature::List(k) => write!(f, "list (#{})", k.command()),
             Feature::Table => write!(f, "table"),
             Feature::TableSpan => write!(f, "a merged table cell"),

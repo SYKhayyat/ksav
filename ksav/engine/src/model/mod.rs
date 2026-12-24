@@ -258,6 +258,7 @@ pub enum BlockKind {
     Paragraph(Vec<Inline>),
     Heading(Heading),
     Contents(Contents),
+    Index(Index),
     List(List),
     Table(Table),
     Channel(ChannelDecl),
@@ -566,6 +567,31 @@ pub struct Contents {
     pub options: Vec<Opt>,
     /// Written bare as `#תוכן`, with no parentheses.
     pub bare: bool,
+}
+
+/// A collected list of marks: a topic index, a source index, the list of one
+/// class of marks, or the list of cited places.
+///
+/// Every one is built from marks placed in the document — the same marks the
+/// Typst prelude queries — and the block carries the call's settings so Typst
+/// writes back what the writer wrote.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Index {
+    pub kind: IndexKind,
+    pub options: Vec<Opt>,
+}
+
+/// Which collected list a [`Index`] block is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum IndexKind {
+    /// `#מפתח_ענינים` — the topic index, from the `#ערך` marks.
+    Topics,
+    /// `#מפתח_מקורות` — the source index, from the `#ציון_מקור` marks.
+    Sources,
+    /// `#רשימת_סימונים("class")` — every mark of one class.
+    Marks(String),
+    /// `#מראה_מקומות` — the cited places, from the `#מראה_מקום` marks.
+    Places,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -889,6 +915,10 @@ impl Census {
                 BlockKind::Contents(c) => {
                     self.count("contents");
                     self.options(&c.options);
+                }
+                BlockKind::Index(i) => {
+                    self.count("index");
+                    self.options(&i.options);
                 }
                 BlockKind::List(l) => {
                     self.count("list");

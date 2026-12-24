@@ -33,6 +33,14 @@ pub enum Entry {
     /// `#הערה_זרם(זרם, body)`: a note in the channel its first argument names.
     StreamNote,
     Contents,
+    /// `#מפתח_ענינים` — the topic index.
+    TopicsIndex,
+    /// `#מפתח_מקורות` — the source index.
+    SourcesIndex,
+    /// `#רשימת_סימונים(class)` — every mark of one class.
+    MarkList,
+    /// `#מראה_מקומות` — the list of cited places.
+    PlacesIndex,
     Channel,
     Region,
     ShowRegion,
@@ -73,6 +81,10 @@ pub const COMMANDS: &[(&str, Entry)] = &[
     ("ממוספרת_עברית", Entry::List(ListKind::HebrewNumbered)),
     ("טבלה", Entry::Table),
     ("תוכן", Entry::Contents),
+    ("מפתח_ענינים", Entry::TopicsIndex),
+    ("מפתח_מקורות", Entry::SourcesIndex),
+    ("רשימת_סימונים", Entry::MarkList),
+    ("מראה_מקומות", Entry::PlacesIndex),
     ("הערה", Entry::Note),
     ("הערה_א", Entry::NoteIn("הערה")),
     ("הערה_ב", Entry::NoteIn("הערה_ב")),

@@ -12,7 +12,8 @@ use typst::syntax::{LinkedNode, SyntaxKind, SyntaxNode};
 use super::vocab::{self, Entry};
 use super::{
     Anchor, Block, BlockKind, Call, Cell, ChannelDecl, Command, Comment, Contents, Define, Flow,
-    Foreign, Gap, Heading, Image, Inline, List, ListEntry, Marked, Measure, Note, Opt, Parallel,
+    Foreign, Gap, Heading, Image, Index, IndexKind, Inline, List, ListEntry, Marked, Measure, Note,
+    Opt, Parallel,
     ParallelAnchoring, ParallelLayout, Param, Placement, Raw, RawShape, RawWhy, Reference,
     RegionDecl, ShowRegion, Span, Value,
 };
@@ -717,6 +718,18 @@ impl Cx<'_> {
                 bare: true,
             })));
         }
+        let bare_index = match spelled.entry {
+            Entry::TopicsIndex => Some(IndexKind::Topics),
+            Entry::SourcesIndex => Some(IndexKind::Sources),
+            Entry::PlacesIndex => Some(IndexKind::Places),
+            _ => None,
+        };
+        if let Some(kind) = bare_index {
+            return Ok(Lowered::Block(BlockKind::Index(Index {
+                kind,
+                options: Vec::new(),
+            })));
+        }
         // A typed command's value is a function, not what the node means.
         if spelled.entry != Entry::Call {
             return Err(unread());
@@ -926,6 +939,31 @@ impl Cx<'_> {
                 Lowered::Block(BlockKind::Contents(Contents {
                     options: self.options(args).map_err(|what| refuse(&what))?,
                     bare: false,
+                }))
+            }
+            Entry::TopicsIndex | Entry::SourcesIndex | Entry::PlacesIndex => {
+                if !args.positional.is_empty() {
+                    return Err(refuse("its list takes settings only"));
+                }
+                let kind = match spelled.entry {
+                    Entry::TopicsIndex => IndexKind::Topics,
+                    Entry::SourcesIndex => IndexKind::Sources,
+                    _ => IndexKind::Places,
+                };
+                Lowered::Block(BlockKind::Index(Index {
+                    kind,
+                    options: self.options(args).map_err(|what| refuse(&what))?,
+                }))
+            }
+            Entry::MarkList => {
+                if args.positional.len() != 1 {
+                    return Err(refuse("its class is one quoted name"));
+                }
+                let class = string(&args.positional[0])
+                    .ok_or_else(|| refuse("its class is not a quoted name"))?;
+                Lowered::Block(BlockKind::Index(Index {
+                    kind: IndexKind::Marks(class.trim().to_string()),
+                    options: self.options(args).map_err(|what| refuse(&what))?,
                 }))
             }
             Entry::Channel => {

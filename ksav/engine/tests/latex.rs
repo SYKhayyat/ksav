@@ -2023,3 +2023,14 @@ fn right_tiny_rtl_and_pagebreak_have_latex_bodies() {
         assert!(tex.contains(word), "{word} missing from:\n{tex}");
     }
 }
+
+#[test]
+fn a_collected_index_registers_native_index_entries_and_prints_with_printindex() {
+    let tex = written("#ערך(\"שבת\")[מלאכת בורר]\n\n#מפתח_ענינים()\n");
+    assert!(tex.contains("\\usepackage{makeidx}"), "{tex}");
+    assert!(tex.contains("\\makeindex"), "{tex}");
+    assert!(tex.contains("\\index{"), "{tex}");
+    assert!(tex.contains("שבת"), "{tex}");
+    assert!(tex.contains("\\printindex"), "{tex}");
+    assert!(tex.contains("\\section*{מפתח הענינים}"), "{tex}");
+}

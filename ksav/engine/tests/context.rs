@@ -672,3 +672,16 @@ fn right_tiny_rtl_and_pagebreak_have_context_bodies() {
         assert!(tex.contains(word), "{word} missing from:\n{tex}");
     }
 }
+
+#[test]
+fn a_collected_index_registers_native_index_entries_and_prints_with_placeindex() {
+    let doc = read(
+        "#ערך(\"שבת\")[מלאכת בורר]\n\n#מפתח_ענינים()\n",
+        Unprintable::Omit,
+    );
+    let out = context::emit(&doc);
+    assert!(out.contains("\\index{"), "{out}");
+    assert!(out.contains("שבת"), "{out}");
+    assert!(out.contains("\\placeindex"), "{out}");
+    assert!(out.contains("\\section*{מפתח הענינים}"), "{out}");
+}

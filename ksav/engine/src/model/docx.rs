@@ -35,7 +35,7 @@ use super::paint;
 use super::package;
 use super::{
     Block, BlockKind, Call, Cell, ChannelDecl, Command, Document, Flow, Foreign, Heading, Image,
-    Inline, List, ListEntry, ListKind, Mark, Marked, Note, Opt, Placement, Table, Unit, Value,
+    Index, Inline, List, ListEntry, ListKind, Mark, Marked, Note, Opt, Placement, Table, Unit, Value,
 };
 use crate::assets::Assets;
 use crate::DocConfig;
@@ -97,6 +97,8 @@ pub fn export(doc: &Document, assets: &Assets) -> Exported {
         parts: placed,
         toc_entries: package::contents_entries(&doc.body),
         next_heading: 0,
+        index_marks: package::collect_index_marks(&doc.body),
+        next_mark: 0,
     };
     x.write_flow(&doc.body);
     x.finish()
@@ -127,6 +129,8 @@ struct Exporter<'a> {
     parts: Vec<ExtraPart>,
     toc_entries: Vec<package::ContentsEntry>,
     next_heading: u32,
+    index_marks: Vec<package::IndexMark>,
+    next_mark: u32,
 }
 
 #[derive(Debug, Clone)]
@@ -213,6 +217,7 @@ impl Exporter<'_> {
             BlockKind::Paragraph(inlines) => self.write_paragraph_block(inlines, list),
             BlockKind::Heading(h) => self.write_heading(h),
             BlockKind::Contents(_) => self.write_contents(),
+            BlockKind::Index(i) => self.write_index(i),
             BlockKind::List(l) => self.write_list(l, level),
             BlockKind::Table(t) => self.write_table(t),
             BlockKind::Channel(_) | BlockKind::Region(_) | BlockKind::Define(_) => {}
@@ -341,6 +346,91 @@ impl Exporter<'_> {
                     .push_str("<w:r><w:fldChar w:fldCharType=\"end\"/></w:r>");
             }
             self.out.push_str("</w:p>");
+        }
+    }
+
+    /// A collected list: the title, group headings, and one entry per line,
+    /// each entry linked to the bookmarks on the marks it collects.
+    fn write_index(&mut self, index: &Index) {
+        let marks = self.index_marks.clone();
+        let list = package::index_list(&index.kind, &index.options, &marks);
+        if list.is_empty() {
+            return;
+        }
+        if let Some(title) = &list.title {
+            let level = list.heading_level.max(1);
+            let style = format!("Heading{level}");
+            let align = self.default_align();
+            self.open_paragraph(
+                Some(&style),
+                None,
+                Some(align),
+                &ParaExtra {
+                    outline: (level <= 9).then_some(level - 1),
+                    ..ParaExtra::default()
+                },
+            );
+            let props = Props {
+                bold: self.base_bold,
+                ..Props::default()
+            };
+            self.write_text(title, &props);
+            self.close_paragraph();
+        }
+        for item in &list.items {
+            match item {
+                package::IndexItem::Group(text) => {
+                    let align = self.default_align();
+                    self.out.push_str("<w:p><w:pPr>");
+                    self.push_bidi();
+                    self.push_spacing();
+                    self.out.push_str(&format!("<w:jc w:val=\"{align}\"/>"));
+                    self.out.push_str("</w:pPr>");
+                    let props = Props {
+                        bold: true,
+                        ..Props::default()
+                    };
+                    self.write_text(text, &props);
+                    self.out.push_str("</w:p>");
+                }
+                package::IndexItem::Entry(entry) => {
+                    let align = self.default_align();
+                    self.out.push_str("<w:p><w:pPr>");
+                    self.push_bidi();
+                    self.push_spacing();
+                    if entry.indent > 0 {
+                        let indent = i32::from(entry.indent) * 360;
+                        self.out
+                            .push_str(&format!("<w:ind w:left=\"{indent}\"/>"));
+                    }
+                    self.out.push_str(&format!("<w:jc w:val=\"{align}\"/>"));
+                    self.out.push_str("</w:pPr>");
+                    if !entry.text.is_empty() {
+                        let props = Props {
+                            bold: entry.bold,
+                            ..Props::default()
+                        };
+                        self.write_text(&entry.text, &props);
+                    }
+                    for (i, anchor) in entry.anchors.iter().enumerate() {
+                        if !entry.text.is_empty() || i > 0 {
+                            let props = Props::default();
+                            self.write_text(" ", &props);
+                        }
+                        let key = format!("ksav_idx_{anchor}");
+                        let id = self.bookmark_id(&key);
+                        self.out
+                            .push_str(&format!("<w:hyperlink w:anchor=\"ksav_ref_{id}\">"));
+                        let props = Props {
+                            rstyle: Some("Hyperlink"),
+                            ..Props::default()
+                        };
+                        self.write_text(&(i + 1).to_string(), &props);
+                        self.out.push_str("</w:hyperlink>");
+                    }
+                    self.out.push_str("</w:p>");
+                }
+            }
         }
     }
 
@@ -644,6 +734,14 @@ impl Exporter<'_> {
     }
 
     fn write_call(&mut self, call: &Call, props: &Props) {
+        if package::is_index_mark(call) {
+            self.next_mark += 1;
+            let key = format!("ksav_idx_{}", self.next_mark);
+            let id = self.bookmark_id(&key);
+            self.out.push_str(&format!(
+                "<w:bookmarkStart w:id=\"{id}\" w:name=\"ksav_ref_{id}\"/><w:bookmarkEnd w:id=\"{id}\"/>"
+            ));
+        }
         let name = call.command.name();
         match &call.command {
             Command::Vocab("מעבר_שורה") => {
@@ -773,7 +871,8 @@ impl Exporter<'_> {
                 | BlockKind::Region(_)
                 | BlockKind::Define(_)
                 | BlockKind::ShowRegion(_)
-                | BlockKind::Contents(_) => {}
+                | BlockKind::Contents(_)
+                | BlockKind::Index(_) => {}
             }
         }
     }
@@ -1007,6 +1106,7 @@ impl Exporter<'_> {
                 "a note inside a note has no Word equivalent — its text is kept inside the outer footnote"
                     .to_string(),
             );
+            self.next_mark += package::collect_index_marks(&note.body).len() as u32;
             let text = flow_text(&note.body);
             let text = text.trim();
             if !text.is_empty() {
@@ -1389,7 +1489,7 @@ fn flow_text(flow: &Flow) -> String {
                 out.push(' ');
                 out.push_str(&flow_text(&right));
             }
-            BlockKind::ShowRegion(_) | BlockKind::Contents(_) => {}
+            BlockKind::ShowRegion(_) | BlockKind::Contents(_) | BlockKind::Index(_) => {}
             BlockKind::Anchor(_)
             | BlockKind::Channel(_)
             | BlockKind::Region(_)
@@ -2780,4 +2880,28 @@ mod tests {
             exported.warnings
         );
     }
+
+    #[test]
+    fn a_topic_index_is_a_list_of_sorted_entries_linked_to_their_marks() {
+        let body = "#ערך(\"שבת\")[מלאכת בורר]\n\n#הערה[בפנים #ערך(\"תפילין\")[הנחת תפילין]#הערה_על_הערה[עמוק #ערך(\"שבת\", תת: \"הדלקה\")[נרות]]]\n\n#טבלה(עמודות: 1, תא[#ערך(\"גמרא\")[לימוד]])\n\n#מפתח_ענינים()\n";
+        let cfg = rtl_setup();
+        let (exported, files) = package(body, &cfg, &Assets::default());
+        let document = text_of(&files, "word/document.xml");
+        let heading = document.find("מפתח הענינים").expect("the index title");
+        let index = &document[heading..];
+        let positions: Vec<usize> = ["גמרא", "שבת", "הדלקה", "תפילין"]
+            .iter()
+            .map(|entry| index.find(entry).unwrap_or_else(|| panic!("{entry} missing from {index}")))
+            .collect();
+        assert!(positions.windows(2).all(|w| w[0] < w[1]), "entries are not sorted: {index}");
+        assert_eq!(document.matches("w:hyperlink w:anchor=\"ksav_ref_").count() >= 4, true);
+        assert!(document.contains("w:name=\"ksav_ref_"), "mark anchors missing");
+        assert!(
+            !exported.warnings.iter().any(|w| w.feature == "#מפתח_ענינים"),
+            "index was warned about: {:?}",
+            exported.warnings
+        );
+    }
+
+
 }

@@ -29,7 +29,8 @@ use std::collections::HashSet;
 
 use super::vocab;
 use super::{
-    Block, BlockKind, Call, Define, Document, Flow, Gap, Inline, ListEntry, Measure, Opt, Raw,
+    Block, BlockKind, Call, Define, Document, Flow, Gap, IndexKind, Inline, ListEntry, Measure, Opt,
+    Raw,
     RawShape, Unit, Value,
 };
 use crate::assets::Assets;
@@ -263,6 +264,19 @@ impl Writer {
                 } else {
                     self.call("תוכן", Vec::new(), &c.options, false);
                 }
+            }
+            BlockKind::Index(i) => {
+                let mut args = Vec::new();
+                let name = match &i.kind {
+                    IndexKind::Topics => "מפתח_ענינים",
+                    IndexKind::Sources => "מפתח_מקורות",
+                    IndexKind::Places => "מראה_מקומות",
+                    IndexKind::Marks(class) => {
+                        args.push(escape::string_literal(class));
+                        "רשימת_סימונים"
+                    }
+                };
+                self.call(name, args, &i.options, false);
             }
             BlockKind::List(list) => {
                 self.push("#");

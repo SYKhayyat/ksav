@@ -261,7 +261,10 @@ export async function run() {
     const markerAt = doc.indexOf('#הערה_בשם("d1")');
     const markerEnd = markerAt + '#הערה_בשם("d1")'.length;
     const defAt = doc.indexOf("#גוף_הערה");
-    install(doc, [deferred(doc, "#הערה_בשם", { name: "d1", def: '#גוף_הערה("d1")[שורה ראשונה\nשורה שנייה]', body: "שורה ראשונה\nשורה שנייה" })]);
+    // The marker is the whole call, as the engine reports it: a deferred note's
+    // `to` is one past its closing parenthesis, which is where a caret can
+    // stand beside the chip.
+    install(doc, [deferred(doc, '#הערה_בשם("d1")', { name: "d1", def: '#גוף_הערה("d1")[שורה ראשונה\nשורה שנייה]', body: "שורה ראשונה\nשורה שנייה" })]);
     const st = stateOf(doc, ALL);
     const piece = narrowedTo(st).pieces[0];
     check("a deferred piece knows where its marker ends, not just where it starts", [piece.marker, piece.markerTo], [markerAt, markerEnd]);

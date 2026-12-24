@@ -160,7 +160,7 @@ export function sameNarrow(a: NarrowTo | null, b: NarrowTo | null): boolean {
  * the order their bodies stand in the file, because that is the order
  * decorations must be given in; a deferred note's body is at the end of the
  * file and is shown there.
- *
+ */
 /**
  * The cache key for a list: its scope, and the note the list is anchored on.
  *

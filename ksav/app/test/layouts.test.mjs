@@ -111,6 +111,45 @@ export function run() {
   }
 
   {
+    // No ceiling (#484): thirty notes nested in one another give the body, one
+    // series box and twenty-nine boxes for the levels below it, each following
+    // the box above it, and the column still divides its height evenly.
+    const N = 30;
+    const OPEN = "#fnote[";
+    const deep = OPEN.repeat(N) + "x" + "]".repeat(N);
+    const rows = Array.from({ length: N }, (_, d) => {
+      const from = d * OPEN.length;
+      const close = deep.length - 1 - d;
+      return {
+        from,
+        to: close + 1,
+        bodyFrom: from + OPEN.length,
+        bodyTo: close,
+        hasBody: true,
+        command: "fnote",
+        depth: d,
+        series: d === 0 ? "fnote" : "הערה",
+        deferred: null,
+      };
+    });
+    install(deep, rows);
+    check("facts carry every level to thirty, in order", layouts.factsOf(rows, []).depths, Array.from({ length: N - 1 }, (_, i) => i + 2));
+    const t = layouts.layoutFor(deep);
+    const leaves = panes.leaves(t);
+    check("a document thirty notes deep gets a box for every level", leaves.length, N + 1);
+    check("…the first series' box, the notes on notes, and a caret-anchored box below", leaves.slice(1).map((l) => l.view.scope), [
+      { part: "notes", series: ["fnote"], depth: 1 },
+      { part: "notes", depth: 2 },
+      ...Array.from({ length: N - 2 }, () => ({ part: "notes", depth: 1, under: "caret" })),
+    ]);
+    ok(
+      "…and every box below the first series box follows the one above it",
+      leaves.slice(2).every((l) => l.link.leader === leaves[leaves.indexOf(l) - 1].id),
+    );
+    check("…giving each box an even share of the column", +panes.rects(t)[1].h.toFixed(6), +(1 / N).toFixed(6));
+  }
+
+  {
     const a = panes.leaves(layouts.plainLayout()).map((l) => l.id);
     const b = panes.leaves(layouts.plainLayout()).map((l) => l.id);
     ok("every layout is built with fresh ids", a.every((id) => !b.includes(id)));

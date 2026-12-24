@@ -1427,7 +1427,11 @@ impl OrgCtx {
             let piece = format!(
                 "{}{}",
                 self.raw_ksav(text),
-                if forced { "#מעבר_שורה" } else { "" }
+                if forced {
+                    marked("#מעבר_שורה")
+                } else {
+                    String::new()
+                }
             );
             if out.is_empty() {
                 out = piece;
@@ -1727,7 +1731,10 @@ fn from_org(text: &str) -> Value {
                     continue;
                 }
                 blanks = 0;
-                body.push(l.clone());
+                // The Org writer indents a note's continuation lines by two
+                // spaces so they stay inside its definition. Keeping that
+                // prefix on the way back made every round trip add two more.
+                body.push(l.strip_prefix("  ").unwrap_or(l).to_string());
                 j += 1;
             }
             footnotes.insert(label, body);
@@ -3102,6 +3109,50 @@ mod tests {
             assert!(out.contains("שני שורות"), "{to}: {out}");
             assert!(!out.contains("שני\nשורות"), "{to}: {out}");
         }
+    }
+
+    /// An Org line ending in `\\` is a live forced break after import, not
+    /// escaped prose that exports the command name into every text file.
+    #[test]
+    fn an_org_forced_break_imports_as_a_live_linebreak() {
+        let answer = convert("org", "ksav", "א\\\\\nב\n");
+        let body = answer["body"].as_str().unwrap();
+        assert!(body.contains("#מעבר_שורה"), "{body}");
+        assert!(!body.contains("\\#מעבר"), "{body}");
+        for to in ["plaintext", "markdown", "org"] {
+            let out = convert("ksav", to, body)["text"].as_str().unwrap();
+            assert!(!out.contains("#מעבר"), "{to}: {out}");
+        }
+    }
+
+    /// A multiline note settles: the writer indents its continuation lines in
+    /// Org, and the reader has to take that indentation back off so the next
+    /// save does not add two more spaces.
+    #[test]
+    fn a_multiline_note_stops_growing_on_the_third_round_trip() {
+        let org = "[fn:3] *הקדמה:*\n\nלהקדים למשנה זו\n";
+        let first = convert("org", "ksav", org)
+            .get("body")
+            .and_then(Value::as_str)
+            .unwrap()
+            .to_string();
+        let org2 = convert("ksav", "org", &first)["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let second = convert("org", "ksav", &org2)["body"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let org3 = convert("ksav", "org", &second)["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let third = convert("org", "ksav", &org3)["body"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert_eq!(second, third);
     }
 
     /// A table cell written as a bare content block can hold a line break;

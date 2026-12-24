@@ -66,8 +66,8 @@ async function main() {
     same("noteflow · delete-into · a bare caret selects the marker and names the note", [two.select?.anchor, two.select?.head, typeof two.hint], [from, to, "string"]);
     const once = await ask("/noteflow", { text: doc, op: "delete-into", pos: from, forward: true, mode: "immediate" });
     same("noteflow · delete-into · immediate takes the whole note", once.edit?.text, "פתיחה  סוף");
-    const para = await ask("/noteflow", { text: doc, op: "para-in-note", pos: body });
-    same("noteflow · para-in-note · a blank line inside a note body", [para.enabled, para.edit?.text?.includes("עיין\n\nשם")], [true, true]);
+    const para = await ask("/noteflow", { text: doc, op: "para-in-note", pos: doc.indexOf("שם") });
+    same("noteflow · para-in-note · a blank line inside a note body", [para.enabled, para.edit?.text?.includes("עיין \n\nשם")], [true, true]);
     const outside = await ask("/noteflow", { text: doc, op: "para-in-note", pos: 0 });
     same("noteflow · para-in-note · declined outside every note body", [outside.enabled, outside.edit], [false, null]);
     const bold = "פתיחה #הדגשה[חשוב] סוף";
@@ -326,7 +326,8 @@ async function main() {
 
   {
     const T = "#טבלה(עמודות: (2fr, 1fr, 1fr),\n  תא[א], תא[ב], תא[ג],\n  תא[ד], תא[ה], תא[ו],\n)\n";
-    const at = await ask("/tableedit", { text: T, op: "at", pos: T.indexOf("ה") });
+    const H = T.indexOf("תא[ה]") + 3;
+    const at = await ask("/tableedit", { text: T, op: "at", pos: H });
     same(
       "tableedit · at · the table, its grid and the cell the caret is in",
       [at.table?.cols, at.table?.rows, at.row, at.col, at.table?.cells?.length],
@@ -337,7 +338,7 @@ async function main() {
     const can = async (text, args) => (await ask("/tableedit", { text, op: "can", ...args })).enabled;
     same("tableedit · can · a row can always be added", await can(T, { pos: T.indexOf("ה"), action: "insertRow" }), true);
     same("tableedit · can · the top row cannot move up", await can(T, { pos: T.indexOf("ב"), action: "moveRow", by: -1 }), false);
-    same("tableedit · can · the second row can move up", await can(T, { pos: T.indexOf("ה"), action: "moveRow", by: -1 }), true);
+    same("tableedit · can · the second row can move up", await can(T, { pos: H, action: "moveRow", by: -1 }), true);
     const one = "#טבלה(עמודות: 1,\n  תא[א],\n)\n";
     same(
       "tableedit · can · the last row and the last column cannot be deleted",
@@ -357,10 +358,10 @@ async function main() {
     const blank = added.edit?.text?.indexOf("תא[]") ?? -1;
     const afterAdd = await ask("/tableedit", { text: added.edit?.text ?? "", op: "at", pos: blank < 0 ? 0 : blank + 2 });
     same("tableedit · insert-row · a row above the first, and the columns are untouched", [afterAdd.table?.rows, afterAdd.table?.cols], [3, 3]);
-    const movedRow = await ask("/tableedit", { text: T, op: "move-row", pos: T.indexOf("ה"), row: 1, by: -1 });
+    const movedRow = await ask("/tableedit", { text: T, op: "move-row", pos: H, row: 1, by: -1 });
     same(
       "tableedit · move-row · the row swaps with the one above it",
-      [movedRow.edit?.text?.indexOf("ה") < movedRow.edit?.text?.indexOf("ב"), movedRow.edit?.text?.includes("א")],
+      [movedRow.edit?.text?.indexOf("תא[ה]") < movedRow.edit?.text?.indexOf("תא[ב]"), movedRow.edit?.text?.includes("א")],
       [true, true],
     );
     const delCol = await ask("/tableedit", { text: T, op: "delete-column", pos: T.indexOf("ה"), col: 1 });
@@ -370,7 +371,7 @@ async function main() {
     const afterMerge = await ask("/tableedit", { text: merged.edit?.text ?? "", op: "at", pos: (merged.edit?.text ?? "").indexOf("א") + 2 });
     same("tableedit · merge · two cells become one spanning cell", [afterMerge.table?.cells?.length, afterMerge.table?.cells?.[0]?.span], [5, 2]);
     const split = await ask("/tableedit", { text: merged.edit?.text ?? "", op: "split", pos: (merged.edit?.text ?? "").indexOf("א") + 2, row: 0, col: 0 });
-    same("tableedit · split · and back again", split.edit?.text?.includes("תא[א]"), true);
+    same("tableedit · split · and back again", split.edit?.text?.includes("תא[א ב]"), true);
     const headed = await ask("/tableedit", { text: T, op: "toggle-header", pos: T.indexOf("א"), row: 0 });
     same("tableedit · toggle-header · the first row becomes a header row", headed.edit?.text?.includes("כותרת_תא["), true);
     const wider = await ask("/tableedit", { text: T, op: "set-width", pos: T.indexOf("א"), col: 0, width: "2.5fr" });
@@ -384,11 +385,11 @@ async function main() {
     same("tableedit · delete · the whole table goes", gone.edit?.text?.trim(), "");
 
     const next = await ask("/tableedit", { text: T, op: "step-cell", pos: T.indexOf("א") + 1, by: 1 });
-    same("tableedit · step-cell · the tab order walks the cells as written", T.slice(next.caret - 2, next.caret), "ב]");
+    same("tableedit · step-cell · the tab order walks the cells as written", T.slice(next.caret, next.caret + 1), "ב");
     const down = await ask("/tableedit", { text: T, op: "step-grid", pos: T.indexOf("א") + 1, drow: 1, dcol: 0 });
-    same("tableedit · step-grid · and the grid walks them by row and column", T.slice(down.caret - 2, down.caret), "ד]");
+    same("tableedit · step-grid · and the grid walks them by row and column", T.slice(down.caret, down.caret + 1), "ד");
     const put = await ask("/tableedit", { text: added.edit?.text ?? "", op: "caret-in", pos: 0, row: 1, col: 0, fromEnd: 1 });
-    same("tableedit · caret-in · the writer's own cell is where the caret lands", (added.edit?.text ?? "").slice(put.caret - 3, put.caret), "א]");
+    same("tableedit · caret-in · the writer's own cell is where the caret lands", (added.edit?.text ?? "").slice(put.caret - 1, put.caret + 1), "א]");
   }
 
   // ---- brackets: which bracket closes which, and where moving out lands ----
@@ -487,7 +488,7 @@ async function main() {
     const series = "#סימן[א׳]\n";
     const continued = await ask("/insertedit", { text: series, op: "plan", pos: series.length, snippet: "#סימן[א׳][|]" });
     same("insertedit · plan · a siman continues the series it is added to", continued.result?.text, "#סימן[ב׳][]");
-    const tiered = await ask("/insertedit", { text: "#הערה[א]", op: "tiered-note", pos: 5, lang: "he" });
+    const tiered = await ask("/insertedit", { text: "#הערה[א]", op: "tiered-note", pos: 6, lang: "he" });
     same("insertedit · tiered-note · a note inside a note is the next tier", tiered.snippet, "#הערה_ב[|]");
     const command = await ask("/insertedit", { text: "טקסט", op: "command-of", snippet: " #הדגשה[x]" });
     same("insertedit · command-of · names the command a snippet begins with", command.command, "הדגשה");

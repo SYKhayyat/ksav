@@ -532,9 +532,6 @@ fn move_item(
 /// one body and no arguments of its own. A list that fails this is not offered
 /// the conversion at all rather than losing the text between its items.
 fn bracket_list_keeps_its_text(doc: &str, n: &Node, kids: &[&Node]) -> bool {
-    if n.bodies.len() > 1 {
-        return false;
-    }
     for k in kids {
         if k.args.is_some() || k.bodies.len() > 1 {
             return false;
@@ -546,6 +543,10 @@ fn bracket_list_keeps_its_text(doc: &str, n: &Node, kids: &[&Node]) -> bool {
             .copied()
             .filter(|c| c.from >= ba && c.to <= bb)
             .collect();
+        if inside.is_empty() {
+            // A body written as prose becomes one item verbatim; nothing is lost.
+            continue;
+        }
         inside.sort_by_key(|c| c.from);
         let mut at = ba;
         for k in inside {
@@ -1482,6 +1483,9 @@ fn toggle_header_row(doc: &str, t: &TableInfo, row: usize) -> String {
     let mut cells = g.cells.clone();
     for p in &slice {
         cells[p.index].header = make_header;
+        // The cell's own spelling may be the other kind's command name; clear
+        // it so the renderer writes the header or ordinary spelling it chose.
+        cells[p.index].name.clear();
     }
     replace_range(
         doc,
@@ -2646,7 +2650,7 @@ pub fn commandedit_request(input: &str) -> Reply {
             let body = if from == to {
                 label.to_string()
             } else {
-                text[from..to].to_string()
+                text[from..to].trim().to_string()
             };
             let t = format!("/* {body} */");
             let at = u16(text, from) + 3;
@@ -2674,8 +2678,7 @@ pub fn commandedit_request(input: &str) -> Reply {
         }
         "fold-closer" => {
             let start = line_start(text, from);
-            let mut line = text[start..from].to_string();
-            line.push('{');
+            let line = text[start..from].to_string();
             if line.trim_start() != FOLD_OPEN {
                 return Reply::ok(json!({ "edit": Value::Null }));
             }
@@ -2814,7 +2817,7 @@ pub fn commandedit_request(input: &str) -> Reply {
                     }
                     p = ns[pi].parent;
                 }
-                if d < depth {
+                if d + 1 < depth {
                     continue;
                 }
                 let lf = line_start(text, n.from);
@@ -4105,6 +4108,104 @@ mod tests {
             &json!({"text": text, "op": "delete", "pos": pos}).to_string(),
         ));
         assert_eq!(answer["edit"]["text"], "\n");
+    }
+
+    #[test]
+    fn list_kinds_keep_the_names_the_services_read() {
+        let text = "#ממוספרת(\n  פריט[א],\n  פריט[ב],\n)\n";
+        let pos = u16p(text, text.find('א').unwrap());
+        let at = edit(text, "at", json!({"pos": pos}));
+        assert_eq!(at["list"]["kind"], "numbered", "{at}");
+        let can = edit(
+            text,
+            "can",
+            json!({"pos": pos, "action": "setKind", "kind": "numbered"}),
+        );
+        assert_eq!(can["enabled"], false, "{can}");
+        let hebrew = "#ממוספרת_עברית(\n  פריט[א],\n)\n";
+        let at = edit(
+            hebrew,
+            "at",
+            json!({"pos": u16p(hebrew, hebrew.find('א').unwrap())}),
+        );
+        assert_eq!(at["list"]["kind"], "hebrew", "{at}");
+    }
+
+    #[test]
+    fn list_make_keeps_a_words_colon_and_plain_hebrew_paragraphs_are_bullets() {
+        let text = "הערה: דבר ראשון\nהמשך: דבר שני";
+        let answer = edit(
+            text,
+            "make",
+            json!({"pos": 0, "to": text.encode_utf16().count(), "kind": "auto", "lang": "he"}),
+        );
+        let made = answer["edit"]["text"].as_str().unwrap();
+        assert!(made.starts_with("#רשימה("), "{made}");
+        assert!(made.contains("פריט[הערה: דבר ראשון]"), "{made}");
+        let plain = "אחת\nשתים\nשלש";
+        let answer = edit(
+            plain,
+            "make",
+            json!({"pos": 0, "to": plain.encode_utf16().count(), "kind": "auto", "lang": "he"}),
+        );
+        let made = answer["edit"]["text"].as_str().unwrap();
+        assert!(made.starts_with("#רשימה("), "{made}");
+    }
+
+    #[test]
+    fn bracket_lists_carry_named_arguments_and_multiple_bodies() {
+        let text = "#רשימה(סמן: [–])[א][ב]";
+        let answer = value(listedit_request(
+            &json!({"text": text, "op": "bracket-lists"}).to_string(),
+        ));
+        assert_eq!(
+            answer["lists"][0]["text"], "#רשימה(סמן: [–], פריט[א], פריט[ב])",
+            "{answer}"
+        );
+    }
+
+    #[test]
+    fn command_edit_trims_hidden_blocks_closes_folds_and_walks_list_depth() {
+        let doc = "שורה אחת\nשורה שתיים\n";
+        let block = value(commandedit_request(
+            &json!({"text": doc, "op": "hide-block", "from": 0, "to": 5, "label": ""}).to_string(),
+        ));
+        assert_eq!(block["text"], "/* שורה */", "{block}");
+        let shown = value(commandedit_request(
+            &json!({"text": "/* שורה */", "op": "hide-block", "from": 3, "to": 3, "label": ""})
+                .to_string(),
+        ));
+        assert_eq!(shown["text"], "שורה", "{shown}");
+        let closer = value(commandedit_request(
+            &json!({"text": "//{\n", "op": "fold-closer", "pos": 3, "from": 3}).to_string(),
+        ));
+        assert_eq!(closer["edit"]["insert"], " \n\n//}", "{closer}");
+        assert_eq!(closer["edit"]["caret"], 5, "{closer}");
+        let lists = "#רשימה(\n  פריט[א\n    #רשימה(פריט[ב],)],\n)\n";
+        let folded = value(commandedit_request(
+            &json!({"text": lists, "op": "fold-lists", "depth": 2}).to_string(),
+        ));
+        assert_eq!(
+            folded["lines"].as_array().map(Vec::len),
+            Some(1),
+            "{folded}"
+        );
+    }
+
+    #[test]
+    fn table_toggle_header_rewrites_the_cells_command_name() {
+        let text = "#טבלה(עמודות: 2,\n  תא[א], תא[ב],\n)\n";
+        let pos = u16p(text, text.find('א').unwrap());
+        let answer = value(tableedit_request(
+            &json!({"text": text, "op": "toggle-header", "pos": pos, "row": 0}).to_string(),
+        ));
+        assert!(
+            answer["edit"]["text"]
+                .as_str()
+                .unwrap()
+                .contains("כותרת_תא[א]"),
+            "{answer}"
+        );
     }
 
     #[test]

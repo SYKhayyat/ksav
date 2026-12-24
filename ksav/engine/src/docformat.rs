@@ -696,6 +696,11 @@ pub struct Warning {
     pub detail: String,
 }
 
+/// How deep a command may nest before the walker switches to its iterative
+/// text collector. Deep enough for any real sefer, shallow enough that the
+/// process stack cannot be exhausted.
+const MAX_WALK_DEPTH: usize = 256;
+
 struct Walk<'a> {
     text: &'a str,
     ns: &'a [Node],
@@ -705,6 +710,7 @@ struct Walk<'a> {
     notes_in_doc: HashSet<String>,
     collected: Vec<String>,
     warnings: Vec<Warning>,
+    depth: usize,
 }
 
 impl<'a> Walk<'a> {
@@ -869,7 +875,84 @@ impl<'a> Walk<'a> {
         }
     }
 
+    /// Render a range. Recursion is bounded so hostile or odd nesting cannot
+    /// overflow the process stack; past the bound the inner text is collected
+    /// iteratively and the wrappers are flattened.
     fn walk(&mut self, from: usize, to: usize, list_kind: Option<&str>, between: bool) -> String {
+        if self.depth >= MAX_WALK_DEPTH {
+            self.warn(
+                "nesting",
+                format!(
+                    "commands nested more than {MAX_WALK_DEPTH} levels deep were flattened to their text"
+                ),
+            );
+            return self.flat(from, to);
+        }
+        self.depth += 1;
+        let out = self.walk_impl(from, to, list_kind, between);
+        self.depth -= 1;
+        out
+    }
+
+    /// The text of a deeply nested range, without recursing: bodies are pushed
+    /// on an explicit stack in reading order and the commands themselves drop.
+    fn flat(&self, from: usize, to: usize) -> String {
+        let mut out = String::new();
+        let mut stack: Vec<(usize, usize)> = vec![(from, to)];
+        while let Some((mut i, end)) = stack.pop() {
+            while i < end {
+                let rest = &self.text[i..end];
+                if rest.starts_with("//") && !self.text[..i].ends_with(':') {
+                    let nl = self.text[i..].find('\n').map_or(end, |k| i + k);
+                    i = nl.min(end);
+                    continue;
+                }
+                if rest.starts_with("/*") {
+                    let close = self.text[i..].find("*/").map_or(end, |k| i + k + 2);
+                    i = close.min(end);
+                    continue;
+                }
+                let ni = self
+                    .by_start
+                    .get(&i)
+                    .copied()
+                    .filter(|&ni| self.ns[ni].to <= end);
+                if let Some(ni) = ni {
+                    let node = &self.ns[ni];
+                    if node.bodies.is_empty() {
+                        i = node.to;
+                        continue;
+                    }
+                    stack.push((node.to, end));
+                    for &(a, b) in node.bodies.iter().rev() {
+                        stack.push((a, b));
+                    }
+                    break;
+                }
+                let ch = self.text[i..].chars().next().unwrap();
+                let len = ch.len_utf8();
+                if ch == '\\' && i + 1 < end {
+                    let next = self.text[i + 1..].chars().next().unwrap();
+                    if crate::escape::MARKUP.contains(&next) || next == '(' {
+                        out.push_str(&self.prose(&out, i + 1, next));
+                        i += 1 + next.len_utf8();
+                        continue;
+                    }
+                }
+                out.push_str(&self.prose(&out, i, ch));
+                i += len;
+            }
+        }
+        out
+    }
+
+    fn walk_impl(
+        &mut self,
+        from: usize,
+        to: usize,
+        list_kind: Option<&str>,
+        between: bool,
+    ) -> String {
         let mut out = String::new();
         let mut i = from;
         let mut item_index = 0usize;
@@ -1309,6 +1392,7 @@ fn render(source: &str, dialect: Dialect) -> (String, Vec<Warning>) {
         notes_in_doc: rules.body,
         collected: Vec::new(),
         warnings: deferred_warnings,
+        depth: 0,
     };
     let mut text = walk.walk(0, src.len(), None, false);
     if !walk.collected.is_empty() {
@@ -2633,6 +2717,22 @@ mod tests {
     /// prose, not become a heading, comment, list, table or emphasis on the
     /// way through an Org file. The export writes the words raw and the reader
     /// interpreted them.
+    /// Deeply nested commands must not recurse until the process stack is
+    /// gone: a thousand nested bold commands overflowed the stack in every
+    /// text export.
+    #[test]
+    fn deeply_nested_emphasis_exports_without_overflowing_the_stack() {
+        let depth = 5000usize;
+        let text = format!("{}טקסט{}", "#הדגשה[".repeat(depth), "]".repeat(depth));
+        for to in ["markdown", "org", "plaintext"] {
+            let out = convert("ksav", to, &text);
+            assert!(
+                out["text"].as_str().unwrap_or("").contains("טקסט"),
+                "{to}: {out}"
+            );
+        }
+    }
+
     #[test]
     fn org_round_trip_keeps_prose_that_looks_like_org_syntax() {
         let cases: &[(&str, &str, &str)] = &[

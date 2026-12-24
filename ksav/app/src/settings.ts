@@ -855,6 +855,61 @@ const KEY = "ksav.settings";
  */
 let loadFailure: string | null = null;
 
+/**
+ * The JSON shape a preference must have, for the fields `DEFAULTS` cannot
+ * describe (they have no default and are absent until the writer sets them).
+ *
+ * The stored blob is somebody else's JSON — hand-edited, written by an older
+ * build, or damaged. A wrong-typed preference was carried straight into the
+ * code that reads it, and the failures were a crash on a first-run window:
+ * `customCommands: 9` reached `text.trim()` in the compile path, and the crash
+ * panel appeared over the welcome page. Page setup already had a type check
+ * (`readPageSetup`); these are the rest of the fields that are not in
+ * `DEFAULTS`, and the ones `DEFAULTS` does describe are checked against its
+ * own type below.
+ */
+const OPTIONAL_SHAPES: Readonly<
+  Record<string, "string" | "number" | "boolean" | "object" | "array">
+> = {
+  newDocument: "object",
+  panes: "object",
+  tabs: "object",
+  namedLayouts: "array",
+  panelPlacement: "string",
+  pageView: "boolean",
+  outline: "boolean",
+  notesPane: "boolean",
+  marksPane: "boolean",
+  nikud: "boolean",
+  compileBudgetS: "number",
+  maxSnapshots: "number",
+  maxHistoryMB: "number",
+  customCommands: "string",
+  snippets: "string",
+  keybindings: "object",
+  reviewer: "string",
+  noteBodyHome: "string",
+  deferNoteBodies: "boolean",
+  noteBodyPlacement: "object",
+  hydraKeys: "object",
+  macros: "array",
+  minimapAt: "object",
+};
+
+/** The JSON shape of a value, for comparing a stored preference to its type. */
+function shapeOf(value: unknown): string {
+  if (Array.isArray(value)) return "array";
+  if (value === null) return "null";
+  return typeof value;
+}
+
+/** The shape `key` must have, or null when this build does not know the name. */
+function expectedShape(key: string): string | null {
+  const shipped = (DEFAULTS as unknown as Record<string, unknown>)[key];
+  if (shipped !== undefined) return shapeOf(shipped);
+  return OPTIONAL_SHAPES[key] ?? null;
+}
+
 /** Why the stored preferences could not be read, or null if they were. */
 export function settingsLoadFailure(): string | null {
   return loadFailure;
@@ -910,6 +965,15 @@ export function loadSettings(): Settings {
 
   loadFailure = null;
   const s = { ...DEFAULTS, ...raw } as Settings & Record<string, unknown>;
+  // A preference of the wrong type was not stored by this build, and whichever
+  // reader comes next will not survive it. Dropping it to its default is the
+  // same rule every field below already keeps one at a time: one bad value
+  // costs that value and not the rest of the writer's settings.
+  for (const key of Object.keys(s)) {
+    if (key === "shell" || key === "newDocument") continue; // validated below
+    const want = expectedShape(key);
+    if (want !== null && shapeOf(s[key]) !== want) delete s[key];
+  }
   // `layout` is retired (#434): the pane tree divides the window and `pageView`
   // is the one thing the old value could still mean. A blob that said `"page"`
   // and has no `pageView` of its own keeps that answer once; `"one"` was already

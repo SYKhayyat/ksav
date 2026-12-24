@@ -7,6 +7,7 @@
 
 import { check, ok, resetStorage } from "./harness.mjs";
 import * as docs from "../.tmp-test/docs.mjs";
+import * as settings from "../.tmp-test/settings.mjs";
 
 export async function run() {
   // ------------------------------------------------- a corrupted index cache
@@ -35,5 +36,56 @@ export async function run() {
       docs.library().some((e) => e.id === kept.id),
     );
     check(`…and the writer's document is reopened (${bad})`, opened && opened.id, kept.id);
+  }
+  // ------------------------------------------- wrong-typed stored settings
+  //
+  // The settings blob is somebody else`s JSON too: hand-edited, written by an
+  // older build, or damaged. `loadSettings` only type-checked the page-setup
+  // fields, so a wrong-typed preference was carried straight into the code that
+  // reads it. `customCommands: 9` made the first compile call
+  // `text.trim()` on a number and put the crash panel over a first-run window.
+  {
+    const stored = (raw) => {
+      localStorage.clear();
+      localStorage.setItem("ksav.settings", JSON.stringify(raw));
+      return settings.loadSettings();
+    };
+    const bad = stored({
+      customCommands: 9,
+      snippets: 7,
+      reviewer: 12,
+      keybindings: "abc",
+      hydraKeys: 5,
+      macros: 4,
+      namedLayouts: "x",
+      maxSnapshots: "many",
+      maxHistoryMB: {},
+      compileBudgetS: "soon",
+      panes: 5,
+      tabs: 7,
+      outline: "yes",
+      noteBodyHome: 3,
+      noteBodyPlacement: "inline",
+    });
+    check("a wrong-typed custom command preamble is dropped", bad.customCommands, undefined);
+    check("a wrong-typed snippets list is dropped", bad.snippets, undefined);
+    check("a wrong-typed reviewer name is dropped", bad.reviewer, undefined);
+    check("a wrong-typed keybinding table is dropped", bad.keybindings, undefined);
+    check("a wrong-typed hydra key table is dropped", bad.hydraKeys, undefined);
+    check("a wrong-typed macro list is dropped", bad.macros, undefined);
+    check("a wrong-typed named-layout list is dropped", bad.namedLayouts, undefined);
+    check("a wrong-typed snapshot count is dropped", bad.maxSnapshots, undefined);
+    check("a wrong-typed history ceiling is dropped", bad.maxHistoryMB, undefined);
+    check("a wrong-typed compile budget is dropped", bad.compileBudgetS, undefined);
+    check("a wrong-typed pane tree is dropped", bad.panes, undefined);
+    check("a wrong-typed tab strip is dropped", bad.tabs, undefined);
+    check("a wrong-typed outline flag is dropped", bad.outline, undefined);
+    check("a wrong-typed note body home is dropped", bad.noteBodyHome, undefined);
+    check("a wrong-typed per-destination placement is dropped", bad.noteBodyPlacement, undefined);
+
+    const good = stored({ customCommands: "#let x = 1", snippets: "a = b", maxSnapshots: 12 });
+    check("a good preamble survives", good.customCommands, "#let x = 1");
+    check("good snippets survive", good.snippets, "a = b");
+    check("a good numeric setting survives", good.maxSnapshots, 12);
   }
 }

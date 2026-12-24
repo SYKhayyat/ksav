@@ -519,6 +519,24 @@ export function setTree(next: panes.PaneNode) {
 }
 
 /**
+ * Put a new arrangement on screen, and say whether it is filed as the
+ * document's own.
+ *
+ * `setPaneTree` only swaps the tree the modules read: it draws nothing, which
+ * is why a caller that replaced the window with it saw the model change and the
+ * screen stay as it was. `setTree` is the arrangement a *writer* asked for and
+ * asks the engine to compile again; this one is a window derived from the text
+ * (the notes index landing), and the text has not changed, so nothing is
+ * compiled for it.
+ */
+export function redrawTree(next: panes.PaneNode, saveLayout = true): void {
+  paneTree = next;
+  paneWiring().rebuildPanes();
+  rememberPanes(saveLayout);
+  forgetClosedPanes();
+}
+
+/**
  * Drop the remembered places of panes that no longer exist.
  *
  * Swept from the tabs rather than wired into `closePane`, because closing a

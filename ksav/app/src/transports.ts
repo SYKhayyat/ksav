@@ -485,6 +485,18 @@ abstract class ServiceClient {
 
   async insertEdit(
     text: string,
+    op: "plan-many",
+    args?: Record<string, unknown>,
+    opts?: { signal?: AbortSignal },
+  ): Promise<InsertEditManyAnswer>;
+  async insertEdit(
+    text: string,
+    op: string,
+    args?: Record<string, unknown>,
+    opts?: { signal?: AbortSignal },
+  ): Promise<InsertEditAnswer>;
+  async insertEdit(
+    text: string,
     op: string,
     args: Record<string, unknown> = {},
     opts: { signal?: AbortSignal } = {},

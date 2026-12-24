@@ -195,3 +195,10 @@ lto = "thin"
 [profile.bench]
 inherits = "release"
 lto = false
+
+# #387: a relayout that moves a multi-note line to the next region left the
+# line's first footnote entry behind on the earlier page (upstream typst/typst
+# #5314). The fix is a small change to `flow` in the vendored crate, described
+# in `vendor/typst-layout/FIX-387.md`.
+[patch.crates-io]
+typst-layout = { path = "vendor/typst-layout" }

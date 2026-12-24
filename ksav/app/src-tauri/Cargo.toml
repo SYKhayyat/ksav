@@ -83,3 +83,7 @@ tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 opt-level = 3
 lto = "thin"
 strip = true
+
+# #387: use the patched typst-layout copied into the engine (see ksav/engine/Cargo.toml).
+[patch.crates-io]
+typst-layout = { path = "../../engine/vendor/typst-layout" }

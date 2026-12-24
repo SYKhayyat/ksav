@@ -19,3 +19,7 @@ chrono = { version = "0.4", features = ["wasmbind"] }
 [profile.release]
 opt-level = "s"
 lto = true
+
+# #387: use the patched typst-layout copied into the engine (see ksav/engine/Cargo.toml).
+[patch.crates-io]
+typst-layout = { path = "../engine/vendor/typst-layout" }

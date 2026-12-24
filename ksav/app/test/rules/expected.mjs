@@ -28,11 +28,6 @@
 /** @type {{ id: string, issue: number, why: string, steps?: string, start?: string, match?: string }[]} */
 export const EXPECTED = [
   // ---- popups.mjs: #438, #440 and #441 are fixed; the note menu is clamped at the pointer. ----
-  {
-    id: "engines · avodah-zarah-mishnayos · typst · every note starts on its anchor\'s page or the next",
-    issue: 387,
-    why: "a line with seven notes moves to p7 after a relayout and leaves note 123 on p6; again on p12-13",
-  },
   // ---- diagnostics.mjs: #464 is fixed; every source pane carries the error mark. ----
   // ---- owners.mjs (#442, #443, #444) ----
   //

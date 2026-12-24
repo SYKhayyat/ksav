@@ -625,8 +625,8 @@ export interface Errand {
 }
 
 /** `#כלול("name")`, on a line of its own — the form the engine reads. */
-export function includeLine(name: string): string {
-  return '#כלול("' + name + '")';
+export function includeLine(name: string, lang: "he" | "en" = "he"): string {
+  return `#${lang === "en" ? "include_part" : "כלול"}("${name}")`;
 }
 
 /** Does this document already include that one? */
@@ -767,9 +767,12 @@ function fileBody(
   // nothing includes is a body nothing prints, and adding the line is the
   // difference between a home and a hiding place.
   if (home === "companion") {
+    // The include is written in the language of the document, read off the
+    // definition the caller is filing (which is spelled in that language).
+    const lang = langOf(commandAt(entry)?.name ?? "");
     const withInclude = includes(text, companion)
       ? text
-      : text.replace(/s*$/u, "") + "\n\n" + includeLine(companion) + "\n";
+      : text.replace(/\s*$/u, "") + "\n\n" + includeLine(companion, lang) + "\n";
     return {
       text: withInclude,
       // The caret stays where the marker was written. There is nothing in this

@@ -37,7 +37,7 @@ import { actionName } from "./actions";
 import { askText } from "./formmodal";
 import { dirLang, docLang, insertSnippet } from "./insertion";
 import { forget, insertEdit, rememberAnswer, rememberPending, remembered, shelfState } from "./edits";
-import type { InsertEditAnswer, InsertEditManyAnswer } from "./api";
+import type { InsertEditAnswer } from "./api";
 import { closeOpenDoc, removeDoc } from "./docswitch";
 import { savedMacros, playMacro, deleteMacro, currentRecording, savedNameMap } from "./macros";
 import { voidAction } from "./asyncaction";
@@ -167,7 +167,7 @@ export function prefetchMenuPlans(h: Here, items: readonly PlacedAction[]): void
   ).then(
     (raw) => {
       if (prefetch === ctrl) prefetch = null;
-      const answer = raw as unknown as InsertEditManyAnswer;
+      const answer = raw;
       if (!Array.isArray(answer?.results)) {
         // An older engine: `insertedit` knows no `plan-many` and answered its
         // refusal. Drop the pending slots and ask the rows one at a time as

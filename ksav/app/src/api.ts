@@ -1738,6 +1738,12 @@ export interface Backend {
   /** What a command or snippet becomes at the caret (#444). */
   insertEdit(
     text: string,
+    op: "plan-many",
+    args?: Record<string, unknown>,
+    opts?: { signal?: AbortSignal },
+  ): Promise<InsertEditManyAnswer>;
+  insertEdit(
+    text: string,
     op: string,
     args?: Record<string, unknown>,
     opts?: { signal?: AbortSignal },

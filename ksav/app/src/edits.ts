@@ -37,6 +37,7 @@ import type {
   HeadingEditAnswer,
   HeadingEditOp,
   InsertEditAnswer,
+  InsertEditManyAnswer,
   ListEditAnswer,
   NoteFlowAnswer,
   StructureAnswer,
@@ -104,10 +105,22 @@ export async function noteFlow(text: string, op: string, args: Args = {}): Promi
 
 export async function insertEdit(
   text: string,
+  op: "plan-many",
+  args?: Args,
+  opts?: { signal?: AbortSignal },
+): Promise<InsertEditManyAnswer>;
+export async function insertEdit(
+  text: string,
+  op: string,
+  args?: Args,
+  opts?: { signal?: AbortSignal },
+): Promise<InsertEditAnswer>;
+export async function insertEdit(
+  text: string,
   op: string,
   args: Args = {},
   opts: { signal?: AbortSignal } = {},
-): Promise<InsertEditAnswer> {
+): Promise<InsertEditAnswer | InsertEditManyAnswer> {
   const b = backend();
   if (!b || typeof b.insertEdit !== "function") return NOTHING.insertEdit;
   return b.insertEdit(text, op, args, opts);

@@ -75,6 +75,7 @@ import type {
   CommandEditAnswer,
   NoteFlowAnswer,
   InsertEditAnswer,
+  InsertEditManyAnswer,
   InboxList,
   Sources,
   SpellResult,
@@ -487,8 +488,8 @@ abstract class ServiceClient {
     op: string,
     args: Record<string, unknown> = {},
     opts: { signal?: AbortSignal } = {},
-  ): Promise<InsertEditAnswer> {
-    return this.ask<InsertEditAnswer>("insertedit", { text, op, ...args }, opts);
+  ): Promise<InsertEditAnswer | InsertEditManyAnswer> {
+    return this.ask<InsertEditAnswer | InsertEditManyAnswer>("insertedit", { text, op, ...args }, opts);
   }
 
   async linked(req: LinkedRequest): Promise<LinkedAnswer> {

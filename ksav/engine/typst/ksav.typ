@@ -2256,7 +2256,14 @@
 // tier of this apparatus with a name and a sequence of its own — so the layer
 // above passes both, and a writer who never declares a channel sees exactly the
 // per-tier behaviour this apparatus has always had.
+// Whether a native footnote is being rendered only to register the notes inside
+// it (see `הערתסיום`). A hidden pre-registration pass must not print a page-foot
+// entry of its own: the body is printed for real when its stream is dumped, and
+// that pass would be the second copy.
+#let _fn_dormant = state("ksav-fn-dormant", false)
+
 #let הערה_בדרגה(דרגה, body, שם: none, ציטוט: none, מזהה: none, _ערוץ: none, _מספור: none, ..opts) = context {
+  if _fn_dormant.get() { return }
   let (own, rest) = _cfg_split(opts.named(), _fn_own_keys)
   let cfg = _cfg_with(_nt_under(_fn_cfg.get()), own)
   // The entry's paragraph rhythm, carried here because the wrapper that applies
@@ -3234,13 +3241,17 @@
   // r's window under channel c, which may never have declared any region —
   // and re-deriving answers "c", which loses the entry in silence.
   [#metadata((group: g, body: body, own: own, אזור: אזור))#lbl]
-  // Force nested groups to register in this same pass, in a zero-size inline box
-  // so it can never break the line the marker sits on — including when a band
-  // re-displays this body and the machinery runs again inside it.
-  box(place(hide(body)))
   // The marker's number is this note's rank among the *real* notes of its own
   // group in `scope` — read out of a query, never a counter, so it converges and
   // so an apparatus re-display cannot count itself.
+  //
+  // **This context stands before the hidden pre-registration, and it has to.**
+  // The pre-registration below is what makes nested notes register in the same
+  // pass, and it sits in this note's own flow — so a nested note of the *same*
+  // channel ranked before the outer marker and the outer marker printed the
+  // nested note's number instead of its own (a note `א` whose entry was `א`
+  // carried the marker `ב`). The note's own place is its own registration; the
+  // notes inside its body are numbered from the entry, not before the call.
   context {
     let loc = here()
     let mine = e => e.value.group == g
@@ -3288,6 +3299,10 @@
     // would name a note the reader cannot find.
     if שם != none { _xn_mark(שם, _ap_mark(cfg, g, n)) }
   }
+  // Force nested groups to register in this same pass, in a zero-size inline box
+  // so it can never break the line the marker sits on — including when a band
+  // re-displays this body and the machinery runs again inside it.
+  box(place(hide(body)))
 }
 
 // Every note of an apparatus that is a real note rather than an apparatus
@@ -9280,6 +9295,36 @@
 #let _en_section(זרם, loc) = _ksav_real_of(
   _ksav_between(selector(_en_label(זרם)), _en_dump_label(זרם), loc)
 )
+/// The number an endnote's marker carries, including one drawn inside a
+/// **re-display** of another endnote's body.
+///
+/// The displayed body runs its nested `#הערתסיום` again, so asking for the
+/// rank among real entries before `here()` counts every entry further down the
+/// section as well — a two-level endnote whose outer entry was first and whose
+/// last sibling was fourth printed the nested marker as 4. Reading the origin
+/// the printer set (`_ap_origin`) gives the same composition `_ap_note` uses:
+/// how many entries of this stream came before the entry being shown, plus how
+/// many nested notes this same display has printed so far.
+#let _en_rank(זרם, loc) = {
+  let sel = _en_label(זרם)
+  let og = _ap_origin.get()
+  if og == none or og.real == none {
+    _ksav_rank(
+      _nr_scope(_ksav_between(selector(sel), _en_dump_label(זרם), loc), loc),
+      loc,
+      e => true,
+    )
+  } else {
+    let before = _ksav_count(
+      _nr_scope(_ksav_between(selector(sel), _en_dump_label(זרם), og.real), og.real),
+      og.real,
+      e => true,
+    )
+    let here_in = query(selector(sel).after(og.at).before(loc)).len()
+    calc.max(before + here_in, 1)
+  }
+}
+
 #let הערתסיום(body, זרם: "הערות", ..opts) = {
   let (own, rest) = _cfg_split(opts.named(), _mk_own_keys)
   _cfg_strict("הערתסיום", rest)
@@ -9293,9 +9338,28 @@
     // second authority this register exists to prevent.
     _mk_render(_mk_conf("הערתסיום", own), super[#numbering(
       _es_scheme(),
-      _ksav_rank(_nr_scope(_ksav_between(selector(_en_label(זרם)), _en_dump_label(זרם), loc), loc), loc, e => true),
+      _en_rank(זרם, loc),
     )])
   }
+  // Force a note nested in this body to register in the same pass. A body is
+  // stored in metadata and never laid out until its stream is dumped, so a
+  // nested `#הערתסיום` inside one used to emit nothing at all: the entry was
+  // missing from the section query and its prose was printed nowhere. The box
+  // keeps the hidden registration inline, and it stands after the marker for
+  // the same reason `_ap_note` puts its own there: a note inside this one is
+  // numbered after the call, not before it.
+  //
+  // Native page-foot notes inside the body are switched off in this hidden
+  // pass only. They are not what is being registered here, and they do register
+  // on their own when the body is printed at the end of the sefer — without
+  // this state flag, an endnote holding a `#הערה` (the "endnotes with
+  // footnotes" arrangement) printed its footnote twice, once from the hidden
+  // pass at the call site and once from the dump.
+  box(place(hide({
+    _fn_dormant.update(true)
+    body
+    _fn_dormant.update(false)
+  })))
 }
 #let הגדרות_הערתסיום(..opts) = _mk_set("הערתסיום", opts.named())
 #let endnote_config = _en(הגדרות_הערתסיום)
@@ -9309,7 +9373,15 @@
 // One run when nothing restarts, which is the shipped answer and costs a single
 // state read to establish.
 #let _en_runs(entries) = {
-  if not _nr_any() { return (entries.map(e => e.value.body),) }
+  // What one entry's body is printed as, with the origin it is being shown
+  // from set for the length of that body — so a nested endnote's marker knows
+  // which entry it is inside and not only which entries lie before the dump.
+  let item(e) = {
+    context { _ap_origin.update((real: e.location(), at: here())) }
+    e.value.body
+    _ap_origin.update(none)
+  }
+  if not _nr_any() { return (entries.map(item),) }
   let runs = ()
   let cur = ()
   let last = none
@@ -9322,7 +9394,7 @@
     }
     last = og
     started = true
-    cur.push(e.value.body)
+    cur.push(item(e))
   }
   if cur.len() > 0 { runs.push(cur) }
   runs

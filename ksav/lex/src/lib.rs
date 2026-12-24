@@ -319,9 +319,8 @@ fn head_before<'a>(text: &'a str, at: usize, open_of: &[u32], content: bool) -> 
         if name_start_at(bytes, start).is_none() {
             return ("", false);
         }
-        let hash = start > 0
-            && bytes[start - 1] == b'#'
-            && !(content && escaped_before(bytes, start - 1));
+        let hash =
+            start > 0 && bytes[start - 1] == b'#' && !(content && escaped_before(bytes, start - 1));
         return (&text[start..end], hash);
     }
 }
@@ -679,10 +678,11 @@ pub fn scan_pass(text: &str, recover: bool) -> Facts {
 
         if opener(c) {
             let (name, hash) = head_before(text, i, &open_of, context == Context::Content);
+            let direct_hash = hash && name.is_empty();
             let name = pool.intern(name);
             let inner = if c == b'[' {
                 Context::Content
-            } else if context == Context::Code || hash {
+            } else if context == Context::Code || (hash && (c == b'(' || direct_hash)) {
                 Context::Code
             } else {
                 context
@@ -1257,7 +1257,32 @@ mod tests {
         let live = r#"\\#foo("x")"#;
         let facts = scan_pass(live, false);
         assert_eq!(facts.strings.len(), 1);
-        assert_eq!(&live[facts.strings[0].from as usize..facts.strings[0].to as usize], "x");
+        assert_eq!(
+            &live[facts.strings[0].from as usize..facts.strings[0].to as usize],
+            "x"
+        );
     }
 
+    /// `#f{...}` after a command name is a brace in prose, not a code block:
+    /// Typst only enters code there for `#{...}`, a hash directly before the
+    /// brace. The quotes inside stay gershayim.
+    #[test]
+    fn a_brace_after_a_command_name_is_not_a_code_block() {
+        let text = "#f{\"x\"}";
+        let facts = scan_pass(text, false);
+        assert!(
+            facts.strings.is_empty(),
+            "the quotes are prose: {} strings",
+            facts.strings.len()
+        );
+        assert_eq!(facts.frames.len(), 1);
+        assert!(matches!(facts.frames[0].ctx, Context::Content));
+
+        // A hash directly before the brace is a code block, and there the
+        // same quotes do open a string literal.
+        let code = "#{\"x\"}";
+        let facts = scan_pass(code, false);
+        assert_eq!(facts.strings.len(), 1);
+        assert!(matches!(facts.frames[0].ctx, Context::Code));
+    }
 }

@@ -1051,6 +1051,8 @@ function wirePanels() {
       renderCommands("");
       input?.focus();
     },
+    rebuild: () =>
+      renderCommands((document.getElementById("commands-search") as HTMLInputElement | null)?.value ?? ""),
     close: () => runtime.view?.focus(),
   });
   wirePanel("help-panel", {
@@ -1060,6 +1062,8 @@ function wirePanels() {
       renderHelp("");
       input?.focus();
     },
+    rebuild: () =>
+      renderHelp((document.getElementById("help-search") as HTMLInputElement | null)?.value ?? ""),
     close: () => runtime.view?.focus(),
   });
   wirePanel("styles-panel", { open: renderStylesPanel, rebuild: renderStylesPanel });
@@ -1075,6 +1079,7 @@ function wirePanels() {
       renderKeysPanel();
       (document.getElementById("keys-search") as HTMLInputElement | null)?.focus();
     },
+    rebuild: renderKeysPanel,
     close: () => runtime.view?.focus(),
   });
   wirePanel("palette", {
@@ -1087,6 +1092,8 @@ function wirePanels() {
       // with the caret still in the document is a command palette nobody uses.
       input.focus();
     },
+    rebuild: () =>
+      renderPaletteList((document.getElementById("palette-input") as HTMLInputElement | null)?.value ?? ""),
     close: () => runtime.view.focus(),
   });
   wirePanel("notes-chooser", {

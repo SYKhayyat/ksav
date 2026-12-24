@@ -695,6 +695,17 @@ check(
     );
   }
   {
+    // The language switch runs `rebuildOpenPanels`, but a panel with no
+    // `rebuild` hook falls back to a `data-i18n` sweep — and these four draw
+    // their rows from the registries and settings at render time, so their
+    // labels are not tagged. Without a hook an open command list, help page,
+    // key list or palette kept the language it was opened in.
+    for (const id of ["commands-drawer", "help-panel", "keys-drawer", "palette"]) {
+      const block = MAIN.match(new RegExp(`wirePanel\\("${id}", \\{[\\s\\S]*?\\n  \\}\\);`));
+      ok(`${id} re-renders on a language switch`, !!block && /\brebuild:/.test(block[0]), block?.[0]?.slice(0, 160) ?? "missing wirePanel block");
+    }
+  }
+  {
     // Wave 4 of the split moved the command palette into `palette.ts` and the
     // citation plumbing into `girsa.ts`. The palette's surfaces beyond the
     // content registry (the shell's action arrangement, the macro names, the

@@ -71,7 +71,13 @@ export function preambleInForce(): Preamble {
  * a writer reasonably writes either. Hebrew letters are in the identifier class,
  * which is the whole point of the language.
  */
-export function definedIn(preamble: string): string[] {
+interface OwnDefinition {
+  name: string;
+  insert: string;
+}
+
+/** Every top-level definition in a preamble, with the snippet that calls it. */
+function definitionsIn(preamble: string): OwnDefinition[] {
   // The keyword is matched here; the name after it is read by `spans.nameEnd`,
   // which is the one rule about what a name is made of (#304).
   //
@@ -91,7 +97,7 @@ export function definedIn(preamble: string): string[] {
       const c = preamble.charCodeAt(f.open);
       return (c === 0x5b || c === 0x28 || c === 0x7b) && f.open < from && to <= f.close;
     });
-  const out: string[] = [];
+  const out: OwnDefinition[] = [];
   const keyword = /#?let\s+/gu;
   let m: RegExpExecArray | null;
   while ((m = keyword.exec(preamble)) !== null) {
@@ -100,23 +106,68 @@ export function definedIn(preamble: string): string[] {
     // `let` has to stand on its own: `outlet x` defines nothing.
     const joined = m[0][0] === "l" && m.index > 0 && isNameCh(preamble.charCodeAt(m.index - 1));
     if (end > at && !joined && !inQuiet(m.index, end) && !nested(m.index, end)) {
-      out.push(preamble.slice(at, end));
+      const name = preamble.slice(at, end);
+      out.push({ name, insert: insertionFor(preamble, name, end, lexical.closes) });
     }
     keyword.lastIndex = Math.max(keyword.lastIndex, end);
   }
   return out;
 }
 
+/**
+ * How to call one user-defined command when it is picked.
+ *
+ * A function that takes a positional parameter is called with a content body,
+ * `#name[|]`, the shape every registry command has. A command that takes no
+ * parameters is a value — `#let סימן = [בס"ד]` — and `#name[|]` is a compile
+ * error ("expects a command, and was given content in [brackets]"); it is
+ * called as `#name`, and a function of named-only parameters as `#name(|)`.
+ */
+function insertionFor(
+  preamble: string,
+  name: string,
+  afterName: number,
+  closes: ReadonlyMap<number, number>,
+): string {
+  let i = afterName;
+  while (i < preamble.length && /\s/.test(preamble[i])) i++;
+  if (preamble[i] !== "(") return `#${name}`;
+  const close = closes.get(i);
+  const params = close === undefined ? "" : preamble.slice(i + 1, close);
+  // Any top-level segment before a comma that is not `name:` is positional.
+  let depth = 0;
+  let quoted = false;
+  let segmentHasColon = false;
+  let any = false;
+  for (let k = 0; k < params.length; k++) {
+    const c = params[k];
+    if (quoted) {
+      if (c === "\\") k++;
+      else if (c === '"') quoted = false;
+      continue;
+    }
+    if (c === '"') quoted = true;
+    else if (c === "(" || c === "[" || c === "{") depth++;
+    else if (c === ")" || c === "]" || c === "}") depth = Math.max(0, depth - 1);
+    else if (depth === 0 && c === ",") {
+      if (any && !segmentHasColon) return `#${name}[|]`;
+      segmentHasColon = false;
+      any = false;
+    } else if (depth === 0 && c === ":") segmentHasColon = true;
+    else if (!/\s/.test(c)) any = true;
+  }
+  return any && !segmentHasColon ? `#${name}[|]` : `#${name}(|)`;
+}
+
+/** The names a `#let` preamble defines, in declaration order. */
+export function definedIn(preamble: string): string[] {
+  return definitionsIn(preamble).map((d) => d.name);
+}
+
 /** The writer's own commands, from a preamble and where it came from. */
 function ownCommands(own: Preamble = preambleInForce()): Available[] {
   const { text, from } = own;
-  return definedIn(text).map((name) => ({
-    name,
-    // `#name[|]` is the shape every command in the registry has, so a
-    // user-defined one behaves the same way when it is picked.
-    insert: `#${name}[|]`,
-    from,
-  }));
+  return definitionsIn(text).map(({ name, insert }) => ({ name, insert, from }));
 }
 
 /**

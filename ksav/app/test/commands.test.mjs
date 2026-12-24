@@ -128,4 +128,25 @@ export async function run() {
 
   // And with no preamble at all, the registry stands alone.
   check("no preamble is the registry", available(REGISTRY, NONE).length, REGISTRY.length);
+
+  // ------------------------------------------------- how a user command is called
+  // The insertion is the shape the definition can accept: a content argument
+  // for a function with a positional parameter, no brackets for a value, and
+  // empty parentheses for a command whose parameters are all named.
+  const shapes = available(REGISTRY, {
+    text: [
+      '#let דגש(x) = strong(x)',
+      '#let סימן = [בס"ד]',
+      '#let כותב(גודל: 2) = text(size: גודל)[x]',
+      '#let ריק() = [ריק]',
+      '#let כפול(א, ב: 2) = [ #א #ב ]',
+    ].join("\n"),
+    from: "yours",
+  });
+  const shape = (name) => shapes.find((c) => c.name === name)?.insert;
+  check("a function with a positional parameter takes a body", shape("דגש"), "#דגש[|]");
+  check("a value command is not called with brackets", shape("סימן"), "#סימן");
+  check("a named-only command takes parentheses", shape("כותב"), "#כותב(|)");
+  check("an empty parameter list takes parentheses", shape("ריק"), "#ריק(|)");
+  check("a named parameter after a positional does not hide it", shape("כפול"), "#כפול[|]");
 }

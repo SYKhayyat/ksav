@@ -134,7 +134,7 @@ shape per service; reading the envelope itself as a list of sources inserted
 nothing and reported zero sources from Girsa."
   (with-temp-buffer
     (cl-letf (((symbol-function 'ksav-ask)
-               (lambda (_ _)
+               (lambda (&rest _)
                  '((ok . t)
                    (inbox . (((markup . "#הדגשה[א]") (reference . "x"))
                              ((markup . "ב"))))))))

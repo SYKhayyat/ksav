@@ -256,7 +256,6 @@ fn build_common(input_json: &str, allow_tex: bool) -> Reply {
             // deadline and released the worker.
             let shape = base.clone();
             let export = {
-                let base = base;
                 let cfg = cfg.clone();
                 let assets = assets.clone();
                 move |body: String| -> Reply {

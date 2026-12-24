@@ -852,14 +852,27 @@ fn convert_run(run: &Node, styles: &Styles) -> String {
             "w:br" => {
                 flush_text(&mut text, &mut parts);
                 parts.push(
-                    if c.attr("w:type") == Some("page") {
-                        "\n\n#מעבר_עמוד\n\n"
-                    } else {
-                        "#מעבר_שורה\n"
+                    match c.attr("w:type") {
+                        Some("page") => "\n\n#מעבר_עמוד\n\n",
+                        Some("column") => "\n\n#מעבר_טור\n\n",
+                        _ => "#מעבר_שורה\n",
                     }
                     .to_string(),
                 );
             }
+            // A carriage return is Word's other spelling of a line break.
+            // Dropped here, it glued the runs on either side of it together.
+            "w:cr" => {
+                flush_text(&mut text, &mut parts);
+                parts.push("#מעבר_שורה\n".to_string());
+            }
+            // Word stores a hyphen the writer asked not to break, and an
+            // optional hyphenation point, as elements rather than as text.
+            // `w:noBreakHyphen` names a visible character, so losing it turned
+            // `ג־ד` into `גד`; the soft hyphen is invisible but is still the
+            // writer's text and travels as the character Word meant.
+            "w:noBreakHyphen" => text.push('\u{2011}'),
+            "w:softHyphen" => text.push('\u{00ad}'),
             _ => {}
         }
     }
@@ -1040,11 +1053,12 @@ fn collect_footnotes(
     kind: &str,
     styles: &Styles,
 ) -> Result<HashMap<String, String>, String> {
-    let mut out = HashMap::new();
+    let mut out: HashMap<String, String> = HashMap::new();
     if xml.is_empty() {
         return Ok(out);
     }
     let root = parse_xml(xml)?;
+    let mut raw: HashMap<String, &Node> = HashMap::new();
     for note in find_all(&root, tag) {
         let id = note.attr("w:id").unwrap_or("").to_string();
         // Word's separator and continuation entries carry ids -1 and 0 and hold
@@ -1052,50 +1066,124 @@ fn collect_footnotes(
         if id == "-1" || id == "0" {
             continue;
         }
+        raw.insert(format!("{kind}:{id}"), note);
+    }
+
+    /// Compute one note's prose, first computing every note it cites. A note
+    /// may cite a note that comes later in the file, and a cycle is refused
+    /// rather than followed.
+    fn resolve(
+        key: &str,
+        raw: &HashMap<String, &Node>,
+        styles: &Styles,
+        out: &mut HashMap<String, String>,
+        stack: &mut Vec<String>,
+    ) {
+        if out.contains_key(key) || stack.iter().any(|s| s == key) {
+            return;
+        }
+        let Some(note) = raw.get(key) else { return };
+        stack.push(key.to_string());
+        for (reference, prefix) in [
+            ("w:footnoteReference", "footnote:"),
+            ("w:endnoteReference", "endnote:"),
+        ] {
+            for r in find_all(note, reference) {
+                let id = r.attr("w:id").unwrap_or("");
+                resolve(&format!("{prefix}{id}"), raw, styles, out, stack);
+            }
+        }
         let mut parts: Vec<String> = Vec::new();
         for p in kids(note, "w:p") {
-            let text = paragraph_text(p, &out, styles);
+            let text = paragraph_text(p, out, styles);
             if !text.is_empty() {
                 parts.push(text);
             }
         }
         let text = parts.join(" ");
+        stack.pop();
         if !text.is_empty() {
-            out.insert(format!("{kind}:{id}"), text);
+            out.insert(key.to_string(), text);
         }
+    }
+
+    let mut keys: Vec<String> = raw.keys().cloned().collect();
+    keys.sort();
+    for key in keys {
+        let mut stack = Vec::new();
+        resolve(&key, &raw, styles, &mut out, &mut stack);
     }
     Ok(out)
 }
 
-/// Which `w:numId`s are numbered rather than bulleted.
+/// What kind of list a `w:numId` stands for, and the number it starts at.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ListKind {
+    Bullet,
+    Numbered,
+    HebrewNumbered,
+}
+
+struct NumberingEntry {
+    kind: ListKind,
+    start: Option<u32>,
+}
+
+/// What `numbering.xml` says about each `w:numId`: whether it is bulleted,
+/// numbered, or Hebrew-numbered, and where its level 0 starts.
 ///
 /// `numbering.xml` maps a `w:numId` to an abstract list, and the abstract list
 /// says whether level 0 is `bullet` or a number format. Without it every list
 /// would import as bullets, which silently renumbers a sefer's simanim into
-/// dots.
-fn ordered_num_ids(xml: &str) -> Result<HashSet<String>, String> {
-    let mut out = HashSet::new();
+/// dots. The same file carries the writer's Hebrew numbering and a list's
+/// `w:startOverride`; ignoring those turned a Hebrew list into a decimal one
+/// and restarted a list written to begin at 5.
+fn read_numbering(xml: &str) -> Result<HashMap<String, NumberingEntry>, String> {
+    let mut out: HashMap<String, NumberingEntry> = HashMap::new();
     if xml.is_empty() {
         return Ok(out);
     }
     let root = parse_xml(xml)?;
-    let mut abstract_ordered = HashSet::new();
+    let mut abstracts: HashMap<String, (ListKind, Option<u32>)> = HashMap::new();
     for abs in find_all(&root, "w:abstractNum") {
-        let id = abs.attr("w:abstractNumId").unwrap_or("");
+        let id = abs.attr("w:abstractNumId").unwrap_or("").to_string();
         let lvl = kids(abs, "w:lvl")
             .into_iter()
             .find(|l| l.attr("w:ilvl").unwrap_or("0") == "0");
-        let fmt = lvl.and_then(|l| val(kids(l, "w:numFmt").into_iter().next()));
-        if fmt.is_some_and(|f| !f.is_empty() && f != "bullet" && f != "none") {
-            abstract_ordered.insert(id.to_string());
-        }
+        let fmt = lvl
+            .and_then(|l| val(kids(l, "w:numFmt").into_iter().next()))
+            .unwrap_or_default();
+        let kind = if fmt.is_empty() || fmt == "bullet" || fmt == "none" {
+            ListKind::Bullet
+        } else if fmt.starts_with("hebrew") {
+            ListKind::HebrewNumbered
+        } else {
+            ListKind::Numbered
+        };
+        let start = lvl
+            .and_then(|l| val(kids(l, "w:start").into_iter().next()))
+            .and_then(|v| v.parse::<u32>().ok());
+        abstracts.insert(id, (kind, start));
     }
     for num in find_all(&root, "w:num") {
-        let num_id = num.attr("w:numId").unwrap_or("");
+        let num_id = num.attr("w:numId").unwrap_or("").to_string();
         let abs_id = val(kids(num, "w:abstractNumId").into_iter().next()).unwrap_or_default();
-        if abstract_ordered.contains(&abs_id) {
-            out.insert(num_id.to_string());
-        }
+        let Some(&(kind, start)) = abstracts.get(&abs_id) else {
+            continue;
+        };
+        let override_start = kids(num, "w:lvlOverride")
+            .into_iter()
+            .find(|lo| lo.attr("w:ilvl").unwrap_or("0") == "0")
+            .and_then(|lo| kids(lo, "w:startOverride").into_iter().next())
+            .and_then(|n| n.attr("w:val"))
+            .and_then(|v| v.parse::<u32>().ok());
+        out.insert(
+            num_id,
+            NumberingEntry {
+                kind,
+                start: override_start.or(start),
+            },
+        );
     }
     Ok(out)
 }
@@ -1128,14 +1216,26 @@ fn convert_table(tbl: &Node, notes: &Notes, styles: &Styles) -> String {
             .any(|tr| kids(tr, "w:tblHeader").into_iter().next().is_some());
         for i in 0..columns {
             let (text, header) = match tcs.get(i) {
-                Some(tc) => (
-                    kids(tc, "w:p")
-                        .into_iter()
-                        .map(|p| paragraph_text(p, notes, styles))
-                        .collect::<Vec<_>>()
-                        .join(" "),
-                    row_header || cell_is_header(tc),
-                ),
+                Some(tc) => {
+                    // A cell may hold paragraphs and a nested table. Only the
+                    // direct `w:p` children were read, so a nested table's
+                    // text vanished without a word in `dropped`.
+                    let mut pieces: Vec<String> = Vec::new();
+                    for child in &tc.children {
+                        let Child::Node(n) = child else { continue };
+                        let piece = if n.tag == "w:p" {
+                            paragraph_text(n, notes, styles)
+                        } else if n.tag == "w:tbl" {
+                            convert_table(n, notes, styles)
+                        } else {
+                            String::new()
+                        };
+                        if !piece.trim().is_empty() {
+                            pieces.push(piece);
+                        }
+                    }
+                    (pieces.join(" "), row_header || cell_is_header(tc))
+                }
                 None => (String::new(), row_header),
             };
             let command = if header { "כותרת_תא" } else { "תא" };
@@ -1213,17 +1313,25 @@ struct ListState {
     /// The `w:numId` of the list currently open, or `None`.
     num_id: Option<String>,
     items: Vec<String>,
-    ordered: bool,
+    kind: ListKind,
+    start: Option<u32>,
 }
 
 fn flush_list(list: &mut ListState, out: &mut Vec<String>) {
     if list.items.is_empty() {
         return;
     }
-    let command = if list.ordered {
-        "ממוספרת"
-    } else {
-        "רשימה"
+    let command = match list.kind {
+        ListKind::Bullet => "רשימה",
+        ListKind::Numbered => "ממוספרת",
+        ListKind::HebrewNumbered => "ממוספרת_עברית",
+    };
+    let start = match list.kind {
+        ListKind::Bullet => String::new(),
+        _ => match list.start {
+            Some(n) if n > 1 => format!("  התחלה: {n},\n"),
+            _ => String::new(),
+        },
     };
     let items = list
         .items
@@ -1231,11 +1339,12 @@ fn flush_list(list: &mut ListState, out: &mut Vec<String>) {
         .map(|i| format!("  פריט[{i}],"))
         .collect::<Vec<_>>()
         .join("\n");
-    out.push(format!("#{command}(\n{items}\n)"));
+    out.push(format!("#{command}(\n{start}{items}\n)"));
     *list = ListState {
         num_id: None,
         items: Vec::new(),
-        ordered: false,
+        kind: ListKind::Bullet,
+        start: None,
     };
 }
 
@@ -1266,7 +1375,7 @@ pub(crate) fn convert_document(
     if notes.keys().any(|k| k.starts_with("endnote:")) {
         note_dropped(&mut dropped, DROPPED_ENDNOTES);
     }
-    let ordered = ordered_num_ids(numbering_xml)?;
+    let numbering = read_numbering(numbering_xml)?;
     let document = kids(&doc, "w:document").into_iter().next().unwrap_or(&doc);
     let body_el = find(document, "w:body").unwrap_or(document);
 
@@ -1274,7 +1383,8 @@ pub(crate) fn convert_document(
     let mut list = ListState {
         num_id: None,
         items: Vec::new(),
-        ordered: false,
+        kind: ListKind::Bullet,
+        start: None,
     };
 
     for block in &body_el.children {
@@ -1315,7 +1425,10 @@ pub(crate) fn convert_document(
             }
             if list.num_id.is_none() {
                 list.num_id = Some(num_id.clone());
-                list.ordered = ordered.contains(&num_id);
+                if let Some(entry) = numbering.get(&num_id) {
+                    list.kind = entry.kind;
+                    list.start = entry.start;
+                }
             }
             if !text.is_empty() {
                 list.items.push(text);
@@ -1749,6 +1862,26 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_word_column_break_imports_as_a_column_break() {
+        let p = "<w:p><w:r><w:t>א</w:t><w:br w:type=\"column\"/><w:t>ב</w:t></w:r></w:p>";
+        let out = convert(&doc(p)).body;
+        assert!(out.contains("#מעבר_טור"), "{out}");
+        assert!(!out.contains("#מעבר_שורה"), "{out}");
+    }
+
+    #[test]
+    fn a_carriage_return_and_a_non_breaking_hyphen_in_a_run_are_text() {
+        let p = "<w:p><w:r><w:t>א</w:t><w:cr/><w:t>ב</w:t></w:r>\
+                 <w:r><w:t>ג</w:t><w:noBreakHyphen/><w:t>ד</w:t></w:r></w:p>";
+        let out = convert(&doc(p)).body;
+        assert!(out.contains("#מעבר_שורה"), "{out}");
+        assert!(out.contains("ג\u{2011}ד"), "{out}");
+        let soft = "<w:p><w:r><w:t>ה</w:t><w:softHyphen/><w:t>ו</w:t></w:r></w:p>";
+        let out = convert(&doc(soft)).body;
+        assert!(out.contains("ה\u{00ad}ו"), "{out}");
+    }
+
+    #[test]
     fn markup_characters_in_word_text_are_escaped() {
         // A `]` in the text would close the enclosing call and a `#` would start
         // a code expression — both corrupt the document with no diagnostic.
@@ -1805,6 +1938,24 @@ pub(crate) mod tests {
         .body;
         let lists = two.matches("#רשימה(").count() + two.matches("#ממוספרת(").count();
         assert_eq!(lists, 2, "{two}");
+    }
+
+    #[test]
+    fn a_hebrew_numbered_list_keeps_its_kind_and_start_number() {
+        let numbering = r#"<w:numbering xmlns:w="w">
+          <w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="hebrew1"/></w:lvl></w:abstractNum>
+          <w:num w:numId="7"><w:abstractNumId w:val="0"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="5"/></w:lvlOverride></w:num>
+        </w:numbering>"#;
+        let item = |t: &str| {
+            format!(
+                "<w:p><w:pPr><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"7\"/></w:numPr></w:pPr><w:r><w:t>{t}</w:t></w:r></w:p>"
+            )
+        };
+        let out = convert_document(&doc(&(item("א") + &item("ב"))), "", numbering, "", "")
+            .unwrap()
+            .body;
+        assert!(out.contains("#ממוספרת_עברית("), "{out}");
+        assert!(out.contains("התחלה: 5"), "{out}");
     }
 
     #[test]
@@ -1865,6 +2016,24 @@ pub(crate) mod tests {
         assert!(!out.contains("מחוק"), "{out}");
     }
 
+    /// A note may cite another note by any id order: Word stores footnotes in
+    /// creation order, so the outer note can precede the inner one. Reading
+    /// each footnote in file order with only what has already been read threw
+    /// the inner note away.
+    #[test]
+    fn a_footnote_citing_a_later_defined_footnote_keeps_the_inner_note() {
+        let footnotes = r#"<w:footnotes xmlns:w="w">
+          <w:footnote w:id="1"><w:p><w:r><w:t>outer</w:t></w:r><w:r><w:footnoteReference w:id="2"/></w:r></w:p></w:footnote>
+          <w:footnote w:id="2"><w:p><w:r><w:t>inner</w:t></w:r></w:p></w:footnote>
+        </w:footnotes>"#;
+        let p = "<w:p><w:r><w:t>body</w:t></w:r><w:r><w:footnoteReference w:id=\"1\"/></w:r></w:p>";
+        let out = convert_document(&doc(p), footnotes, "", "", "")
+            .unwrap()
+            .body;
+        assert!(out.contains("outer"), "{out}");
+        assert!(out.contains("inner"), "{out}");
+    }
+
     #[test]
     fn a_footnote_of_several_paragraphs_keeps_its_tail() {
         let footnotes = r#"<w:footnotes xmlns:w="w">
@@ -1895,6 +2064,19 @@ pub(crate) mod tests {
     }
 
     // ----------------------------------------------------------------- tables
+
+    /// A table inside a table cell is still the writer's text. Only the cell's
+    /// own `w:p` children were read, so everything in a nested table vanished
+    /// with nothing in `dropped`.
+    #[test]
+    fn a_table_inside_a_cell_keeps_its_text() {
+        let nested = "<w:p><w:r><w:t>outer</w:t></w:r></w:p>\
+            <w:tbl><w:tr><w:tc><w:p><w:r><w:t>inner</w:t></w:r></w:p></w:tc></w:tr></w:tbl>";
+        let body = format!("<w:tbl><w:tr><w:tc>{nested}</w:tc></w:tr></w:tbl>");
+        let out = convert(&doc(&body)).body;
+        assert!(out.contains("outer"), "{out}");
+        assert!(out.contains("inner"), "{out}");
+    }
 
     #[test]
     fn a_table_is_a_table_with_every_cell() {

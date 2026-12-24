@@ -696,6 +696,11 @@ pub struct Warning {
     pub detail: String,
 }
 
+/// How deep a command may nest before the walker switches to its iterative
+/// text collector. Deep enough for any real sefer, shallow enough that the
+/// process stack cannot be exhausted.
+const MAX_WALK_DEPTH: usize = 256;
+
 struct Walk<'a> {
     text: &'a str,
     ns: &'a [Node],
@@ -705,6 +710,7 @@ struct Walk<'a> {
     notes_in_doc: HashSet<String>,
     collected: Vec<String>,
     warnings: Vec<Warning>,
+    depth: usize,
 }
 
 impl<'a> Walk<'a> {
@@ -835,7 +841,127 @@ impl<'a> Walk<'a> {
         }
         self.dialect.table(&rows, cols, header)
     }
+    /// One literal character of prose, escaped where the target dialect's
+    /// reader would otherwise take it for syntax.
+    fn prose(&self, out: &str, at: usize, ch: char) -> String {
+        if self.dialect == Dialect::Plain {
+            return ch.to_string();
+        }
+        let line_head = out.rsplit('\n').next().unwrap_or("");
+        let line_start = line_head.chars().all(|c| c == ' ' || c == '\t');
+        // A numbered list is recognised by the `.` or `)` after the digits;
+        // escaping the digits instead would put a backslash before an ordinary
+        // number in both Markdown and Org.
+        let head = line_head.trim_start_matches([' ', '\t']);
+        let numbered = (ch == '.' || ch == ')')
+            && !head.is_empty()
+            && head.chars().all(|c| c.is_ascii_digit())
+            && self.text[at + ch.len_utf8()..]
+                .chars()
+                .next()
+                .is_none_or(char::is_whitespace);
+        let (inline, begins) = match self.dialect {
+            Dialect::Markdown => (
+                matches!(
+                    ch,
+                    '\\' | '*' | '_' | '`' | '[' | ']' | '<' | '>' | '~' | '$'
+                ),
+                line_start && matches!(ch, '#' | '-' | '+' | '>') || numbered,
+            ),
+            Dialect::Org => (
+                matches!(
+                    ch,
+                    '\\' | '*' | '/' | '+' | '=' | '~' | '_' | '$' | '[' | ']'
+                ),
+                line_start && matches!(ch, '#' | '-' | '|' | ':') || numbered,
+            ),
+            Dialect::Plain => (false, false),
+        };
+        if inline || begins {
+            format!("\\{ch}")
+        } else {
+            ch.to_string()
+        }
+    }
+
+    /// Render a range. Recursion is bounded so hostile or odd nesting cannot
+    /// overflow the process stack; past the bound the inner text is collected
+    /// iteratively and the wrappers are flattened.
     fn walk(&mut self, from: usize, to: usize, list_kind: Option<&str>, between: bool) -> String {
+        if self.depth >= MAX_WALK_DEPTH {
+            self.warn(
+                "nesting",
+                format!(
+                    "commands nested more than {MAX_WALK_DEPTH} levels deep were flattened to their text"
+                ),
+            );
+            return self.flat(from, to);
+        }
+        self.depth += 1;
+        let out = self.walk_impl(from, to, list_kind, between);
+        self.depth -= 1;
+        out
+    }
+
+    /// The text of a deeply nested range, without recursing: bodies are pushed
+    /// on an explicit stack in reading order and the commands themselves drop.
+    fn flat(&self, from: usize, to: usize) -> String {
+        let mut out = String::new();
+        let mut stack: Vec<(usize, usize)> = vec![(from, to)];
+        while let Some((mut i, end)) = stack.pop() {
+            while i < end {
+                let rest = &self.text[i..end];
+                if rest.starts_with("//") && !self.text[..i].ends_with(':') {
+                    let nl = self.text[i..].find('\n').map_or(end, |k| i + k);
+                    i = nl.min(end);
+                    continue;
+                }
+                if rest.starts_with("/*") {
+                    let close = self.text[i..].find("*/").map_or(end, |k| i + k + 2);
+                    i = close.min(end);
+                    continue;
+                }
+                let ni = self
+                    .by_start
+                    .get(&i)
+                    .copied()
+                    .filter(|&ni| self.ns[ni].to <= end);
+                if let Some(ni) = ni {
+                    let node = &self.ns[ni];
+                    if node.bodies.is_empty() {
+                        i = node.to;
+                        continue;
+                    }
+                    stack.push((node.to, end));
+                    for &(a, b) in node.bodies.iter().rev() {
+                        stack.push((a, b));
+                    }
+                    break;
+                }
+                let ch = self.text[i..].chars().next().unwrap();
+                let len = ch.len_utf8();
+                if ch == '\\' && i + 1 < end {
+                    let next = self.text[i + 1..].chars().next().unwrap();
+                    if crate::escape::MARKUP.contains(&next) || next == '(' {
+                        out.push_str(&self.prose(&out, i + 1, next));
+                        i += 1 + next.len_utf8();
+                        continue;
+                    }
+                }
+                out.push_str(&self.prose(&out, i, ch));
+                i += len;
+            }
+        }
+        out
+    }
+
+    fn walk_impl(
+        &mut self,
+        from: usize,
+        to: usize,
+        list_kind: Option<&str>,
+        between: bool,
+    ) -> String {
         let mut out = String::new();
         let mut i = from;
         let mut item_index = 0usize;
@@ -877,13 +1003,15 @@ impl<'a> Walk<'a> {
                         if i + 1 < to {
                             let next = self.text[i + 1..].chars().next().unwrap();
                             if crate::escape::MARKUP.contains(&next) || next == '(' {
-                                out.push(next);
+                                let text = self.prose(&out, i + 1, next);
+                                out.push_str(&text);
                                 i += 1 + next.len_utf8();
                                 continue;
                             }
                         }
                     }
-                    out.push(ch);
+                    let text = self.prose(&out, i, ch);
+                    out.push_str(&text);
                 }
                 i += len;
                 continue;
@@ -1269,6 +1397,7 @@ fn render(source: &str, dialect: Dialect) -> (String, Vec<Warning>) {
         notes_in_doc: rules.body,
         collected: Vec::new(),
         warnings: deferred_warnings,
+        depth: 0,
     };
     let mut text = walk.walk(0, src.len(), None, false);
     if !walk.collected.is_empty() {
@@ -1309,6 +1438,50 @@ fn escape_marked(raw: &str) -> String {
 
 fn marked(s: &str) -> String {
     format!("\u{0}{s}\u{0}")
+}
+
+/// The characters an Org export escapes with a backslash, and the Org import
+/// reads back as the literal character.
+const ORG_ESCAPABLE: &str = "\\*/+=~_$[]#-|:0123456789";
+
+/// Hide the writer's backslash-escaped Org punctuation behind private-use
+/// characters, so the reader's emphasis, link, math and note passes cannot
+/// mistake a literal character for markup.
+fn protect_org_escapes(line: &str) -> String {
+    if !line.contains('\\') {
+        return line.to_string();
+    }
+    let table: Vec<char> = ORG_ESCAPABLE.chars().collect();
+    let mut out = String::with_capacity(line.len());
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            if let Some(&next) = chars.peek() {
+                if let Some(index) = table.iter().position(|&t| t == next) {
+                    chars.next();
+                    out.push(char::from_u32(0xE000 + index as u32).unwrap_or(next));
+                    continue;
+                }
+            }
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// Put the escaped characters back after the reader's markup passes have run.
+fn restore_org_escapes(s: String) -> String {
+    let table: Vec<char> = ORG_ESCAPABLE.chars().collect();
+    s.chars()
+        .map(|c| {
+            let code = c as u32;
+            if (0xE000..0xE000 + table.len() as u32).contains(&code) {
+                table[(code - 0xE000) as usize]
+            } else {
+                c
+            }
+        })
+        .collect()
 }
 
 fn is_hebrew_letter(c: char) -> bool {
@@ -1514,7 +1687,8 @@ impl OrgCtx {
     }
 
     fn raw_ksav(&mut self, line: &str) -> String {
-        let mut out = self.resolve_footnotes(line);
+        let mut out = protect_org_escapes(line);
+        out = self.resolve_footnotes(&out);
         out = self.links(&out);
         out = self.math(&out);
         // Inline emphasis, in the order `org.ts` fixes: verbatim and code first.
@@ -1524,7 +1698,7 @@ impl OrgCtx {
         out = inline_emphasis(&out, '/', true, "נטוי");
         out = inline_emphasis(&out, '+', false, "קו_חוצה");
         out = inline_emphasis(&out, '_', false, "קו_תחתון");
-        out
+        restore_org_escapes(out)
     }
 
     fn resolve_footnotes(&mut self, line: &str) -> String {
@@ -1746,6 +1920,10 @@ fn list_item_of(line: &str) -> Option<(usize, bool, String, Option<usize>)> {
 }
 
 fn from_org(text: &str) -> Value {
+    // A UTF-8 byte-order mark is what many Windows editors write at the front
+    // of an Org file. Left in, it stood before the first heading or keyword
+    // line and made both of them ordinary prose.
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let normalized = text.replace("\r\n", "\n").replace('\r', "\n");
     let lines: Vec<String> = normalized.split('\n').map(str::to_string).collect();
     let mut footnotes: HashMap<String, Vec<String>> = HashMap::new();
@@ -2490,6 +2668,39 @@ mod tests {
         assert!(out.contains("לפני") && out.contains("אחרי"), "{out}");
     }
 
+    /// A literal character that Markdown reads as markup must not become
+    /// markup in the exported `.md`: `*b*` became italics, `[ ]` links and a
+    /// line starting `- ` a list.
+    #[test]
+    fn markdown_export_escapes_markdown_syntax_in_prose() {
+        let text = r#"טקסט \*כוכב\* \_קו\_ \[סוגר\] \$מטבע\$
+
+\# לא כותרת
+
+- פריט
+
+1. ממוספר
+
+> ציטוט
+"#;
+        let md = convert("ksav", "markdown", text)["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        for needle in [
+            r"\*כוכב\*",
+            r"\_קו\_",
+            r"\[סוגר\]",
+            r"\$מטבע\$",
+            r"\# לא כותרת",
+            r"\- פריט",
+            r"1\. ממוספר",
+            r"\> ציטוט",
+        ] {
+            assert!(md.contains(needle), "{needle} was not escaped in: {md}");
+        }
+    }
+
     #[test]
     fn plaintext_keeps_the_words_and_drops_the_markup() {
         let text = "#כותרת1[ראשון]\n\nטקסט #הדגשה[חשוב] #הערה[הערה].\n";
@@ -2535,6 +2746,76 @@ mod tests {
         assert!(!out.contains("[fn:1] הערה אחת"), "{out}");
         assert!(out.contains("[fn:1]"), "{out}");
         assert!(out.contains("[fn:1] הערה שתיים"), "{out}");
+    }
+
+    /// A UTF-8 byte-order mark is what Notepad and many Windows editors put
+    /// at the front of an `.org` file. The first line then began with U+FEFF,
+    /// so a heading was read as prose and `#+TITLE` as a literal escaped line.
+    /// Ksav prose that happens to look like Org syntax has to come back as
+    /// prose, not become a heading, comment, list, table or emphasis on the
+    /// way through an Org file. The export writes the words raw and the reader
+    /// interpreted them.
+    /// Deeply nested commands must not recurse until the process stack is
+    /// gone: a thousand nested bold commands overflowed the stack in every
+    /// text export.
+    #[test]
+    fn deeply_nested_emphasis_exports_without_overflowing_the_stack() {
+        let depth = 5000usize;
+        let text = format!("{}טקסט{}", "#הדגשה[".repeat(depth), "]".repeat(depth));
+        for to in ["markdown", "org", "plaintext"] {
+            let out = convert("ksav", to, &text);
+            assert!(
+                out["text"].as_str().unwrap_or("").contains("טקסט"),
+                "{to}: {out}"
+            );
+        }
+    }
+
+    #[test]
+    fn org_round_trip_keeps_prose_that_looks_like_org_syntax() {
+        let cases: &[(&str, &str, &str)] = &[
+            (r"\# comment line", "comment line", "#כותרת"),
+            (r"\* heading line", "heading line", "#כותרת"),
+            (r"\- item line", "item line", "#רשימה"),
+            ("1. numbered line", "numbered line", "#ממוספרת"),
+            ("| a | b |", "a", "#טבלה"),
+            ("-----", "-----", "#קו_מפריד"),
+            (r"\#+KEY: v", "KEY", "TITLE"),
+            (r"a \*b\* c", "b", "#הדגשה"),
+            ("a /b/ c", "b", "#נטוי"),
+            (r"a \+b\+ c", "b", "#קו_חוצה"),
+            ("a =b= c", "b", "#קוד"),
+            ("a ~b~ c", "b", "#קוד"),
+            (r"a \_b\_ c", "b", "#קו_חתון"),
+            (r"\[fn:1\]", "fn:1", "#הערה"),
+        ];
+        for (source, word, forbidden) in cases {
+            let org = convert("ksav", "org", source)["text"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            let back = convert("org", "ksav", &org)["body"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            assert!(back.contains(word), "{source:?} -> {org:?} -> {back:?}");
+            assert!(
+                !back.contains(forbidden),
+                "{source:?} turned into {forbidden}: {org:?} -> {back:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn org_import_ignores_a_byte_order_mark() {
+        let heading = convert("org", "ksav", "\u{feff}* ראשון\n\nטקסט\n");
+        let body = heading["body"].as_str().unwrap();
+        assert!(body.contains("#כותרת1[ראשון]"), "{body}");
+        assert!(!body.contains('\u{feff}'), "{body}");
+        let title = convert("org", "ksav", "\u{feff}#+TITLE: שער\n\nטקסט\n");
+        let body = title["body"].as_str().unwrap();
+        assert!(body.contains("#שער[שער]"), "{body}");
+        assert!(!body.contains("TITLE"), "{body}");
     }
 
     #[test]

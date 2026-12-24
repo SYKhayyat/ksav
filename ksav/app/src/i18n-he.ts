@@ -1010,6 +1010,7 @@ export const HE: Dict = {
   "headAlign.inside": "בצד הפנימי",
   // מידע הקובץ וייצוא PDF
   engineTitle: "מנוע ההדפסה",
+  computeEngineTitle: "מנוע החישוב",
   engine: "מנוע",
   unprintable: "מה שהמנוע אינו יכול להדפיס",
   "unprintable.stop": "לעצור ולומר מדוע",

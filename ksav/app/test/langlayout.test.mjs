@@ -50,6 +50,14 @@ export async function run() {
       panel?.inputX != null && panel.inputX > 1440 / 2,
       `input at x=${panel?.inputX}`,
     );
+
+    // Two more interface labels that were English literals in the Hebrew window.
+    const badge = await page.locator("#engine-badge").getAttribute("title");
+    ok(
+      "the engine badge's tooltip is in Hebrew",
+      /[\u0590-\u05FF]/.test(badge ?? ""),
+      badge ?? "(no title)",
+    );
   } finally {
     check("the page did not throw while the panel was opened", errors, []);
     await close();

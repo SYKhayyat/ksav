@@ -137,7 +137,12 @@ export function render() {
     el("div", { class: "statusbar", role: "status", "aria-live": "polite" }, [
       el("span", { id: "status", class: "ok" }, [t("ready")]),
       el("span", { id: "wordcount", class: "wordcount" }),
-      el("span", { id: "engine-badge", class: "engine-badge", title: "compute engine" }),
+      el("span", {
+        id: "engine-badge",
+        class: "engine-badge",
+        title: t("computeEngineTitle"),
+        "data-i18n-title": "computeEngineTitle",
+      }),
       el("span", { class: "spacer" }),
       // The controls that show a state — language, surface, recorder, nikud,
       // theme, version control — where Word keeps its view toggles (#233, §4).

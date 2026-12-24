@@ -991,6 +991,7 @@ export const EN: Dict = {
   "headAlign.inside": "Inside edge",
   // file metadata & PDF export
   engineTitle: "Printing engine",
+  computeEngineTitle: "compute engine",
   engine: "Engine",
   unprintable: "What the engine cannot print",
   "unprintable.stop": "Stop and say why",

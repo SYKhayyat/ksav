@@ -905,7 +905,8 @@ function shapeOf(value: unknown): string {
 
 /** The shape `key` must have, or null when this build does not know the name. */
 function expectedShape(key: string): string | null {
-  const shipped = (DEFAULTS as unknown as Record<string, unknown>)[key];
+  const both: { [P in keyof Settings]?: unknown } = DEFAULTS;
+  const shipped = both[key as keyof Settings];
   if (shipped !== undefined) return shapeOf(shipped);
   return OPTIONAL_SHAPES[key] ?? null;
 }

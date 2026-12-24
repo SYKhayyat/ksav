@@ -250,10 +250,23 @@ impl<'a> NamePool<'a> {
     }
 }
 
+/// Whether the byte at `at` is escaped by an odd run of backslashes before it.
+/// Only markup treats `\` as an escape; code does not.
+#[inline]
+fn escaped_before(bytes: &[u8], at: usize) -> bool {
+    let mut i = at;
+    let mut odd = false;
+    while i > 0 && bytes[i - 1] == 92 {
+        odd = !odd;
+        i -= 1;
+    }
+    odd
+}
+
 /// The name/hash immediately before an opener, skipping complete groups that
 /// have already closed. This is the byte-indexed equivalent of spans.ts's
 /// `headBefore`; in particular, a numeric-start token is not a name.
-fn head_before<'a>(text: &'a str, at: usize, open_of: &[u32]) -> (&'a str, bool) {
+fn head_before<'a>(text: &'a str, at: usize, open_of: &[u32], content: bool) -> (&'a str, bool) {
     let bytes = text.as_bytes();
     let mut j = at;
     loop {
@@ -306,7 +319,9 @@ fn head_before<'a>(text: &'a str, at: usize, open_of: &[u32]) -> (&'a str, bool)
         if name_start_at(bytes, start).is_none() {
             return ("", false);
         }
-        let hash = start > 0 && bytes[start - 1] == b'#';
+        let hash = start > 0
+            && bytes[start - 1] == b'#'
+            && !(content && escaped_before(bytes, start - 1));
         return (&text[start..end], hash);
     }
 }
@@ -663,7 +678,7 @@ pub fn scan_pass(text: &str, recover: bool) -> Facts {
         }
 
         if opener(c) {
-            let (name, hash) = head_before(text, i, &open_of);
+            let (name, hash) = head_before(text, i, &open_of, context == Context::Content);
             let name = pool.intern(name);
             let inner = if c == b'[' {
                 Context::Content
@@ -1221,4 +1236,28 @@ mod tests {
         assert_eq!(&text[last.name_from..last.name_to], "f");
         assert!(matches!(last.ctx, Context::Content));
     }
+
+    /// An escaped `#` in markup is a character, not a call marker, so the
+    /// `(` after the name it would have introduced is prose and the quotes in
+    /// it are gershayim, not a string literal.
+    #[test]
+    fn an_escaped_hash_does_not_turn_a_paren_into_a_call() {
+        let text = r#"\#foo("x")"#;
+        let facts = scan_pass(text, false);
+        assert!(
+            facts.strings.is_empty(),
+            "the quoted text is prose: {} strings",
+            facts.strings.len()
+        );
+        assert_eq!(facts.frames.len(), 1);
+        assert!(matches!(facts.frames[0].ctx, Context::Content));
+
+        // Two backslashes are one literal backslash: the `#` after them is a
+        // live hash, so the same parens do open code and do see a string.
+        let live = r#"\\#foo("x")"#;
+        let facts = scan_pass(live, false);
+        assert_eq!(facts.strings.len(), 1);
+        assert_eq!(&live[facts.strings[0].from as usize..facts.strings[0].to as usize], "x");
+    }
+
 }

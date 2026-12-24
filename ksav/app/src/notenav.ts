@@ -289,8 +289,17 @@ export function deleteIntoNote(
     // marker — and the hold swallowed the key so nothing was deleted.
     if (answer.hold) return view.state.selection.main.from === view.state.selection.main.to;
     if (!answer.edit) return false;
+    // An answer about a *part* of the selection is not a deletion of the
+    // selection. Selecting the whole document and pressing Delete asked the
+    // engine about a selection holding a title and a note, and it answered with
+    // the title unwrapped — leaving its words behind in a document the writer
+    // had just cleared. The note delete applies when it covers what was
+    // selected; anything narrower is the editor's own delete.
+    const selNow = view.state.selection.main;
+    const change = answer.edit.change ?? minimalChange(doc, answer.edit.text);
+    if (!selNow.empty && change && (change.from > selNow.from || change.to < selNow.to)) return false;
     view.dispatch({
-      changes: answer.edit.change ?? minimalChange(doc, answer.edit.text),
+      changes: change,
       selection: { anchor: answer.edit.caret },
       userEvent: "delete.note",
     });

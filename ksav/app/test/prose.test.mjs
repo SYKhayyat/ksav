@@ -245,11 +245,16 @@ export async function run() {
     // And both themes answer for every token those rules name. A token defined
     // in `:root` and forgotten in the dark block is the same bug with an extra
     // step: the fill turns dark and the ink stays dark with it.
-    const used = [...new Set([...css.matchAll(/var\((--pm-[\w-]+)\)/gu)].map((m) => m[1]))];
+    //
+    // A token the stylesheet never declares is not a theme token: the colour
+    // a coloured run carries in its own `style` (set by
+    // `ksav-lang.ts`) is only ever read, never defined in a theme.
+    const used = [...new Set([...css.matchAll(/var\((--pm-[\w-]+)/gu)].map((m) => m[1]))];
     ok("prose: the bands are drawn through tokens", used.length >= 8, `${used.length}`);
     const light = css.slice(css.indexOf(":root {"), css.indexOf('[data-theme="dark"]'));
     const dark = css.slice(css.indexOf(':root[data-theme="dark"] {'));
-    const missing = used.filter((v) => !light.includes(v + ":") || !dark.includes(v + ":"));
+    const themed = used.filter((v) => light.includes(v + ":") || dark.includes(v + ":"));
+    const missing = themed.filter((v) => !light.includes(v + ":") || !dark.includes(v + ":"));
     check("prose: and both themes define every one of them", missing.join(", "), "");
   }
 }

@@ -126,6 +126,31 @@ const cases = [];
 const uat = (name, fn) => cases.push([name, fn]);
 const wanted = (name) => !FILTER || name.includes(FILTER);
 
+uat("a note typed in a new document opens its derived notes box", async () => {
+  const win = await openCase();
+  const { page, errors } = win;
+  try {
+    await menu(page, "docs", "newDocTab");
+    await page.waitForTimeout(900);
+    await typeInto(page, "פתיחה #הערה[הערת שוליים] סוף.");
+    await page.waitForFunction(() => document.querySelectorAll("[data-pane]").length > 1, null, { timeout: 15_000 }).catch(() => {});
+    await page.waitForTimeout(1500);
+    const panes = await page.evaluate(PANES);
+    const boxes = panes.filter((p) => p.notes);
+    record("derived box: typing a note opens the notes box beside the body", boxes.length === 1, panes.map((p) => `${p.id}:${p.notes ? "notes" : "body"}`).join(", "));
+    record(
+      "derived box: the notes box shows the note and the body holds only the marker",
+      boxes.length === 1 && boxes[0].inner.includes("הערת שוליים") && !boxes[0].inner.includes("#הערה"),
+      boxes[0]?.inner.slice(0, 80) || "(no notes box)",
+    );
+    const body = panes.find((p) => !p.notes);
+    record("derived box: the body still shows the prose, not raw markup", !!body && body.inner.includes("פתיחה") && !body.inner.includes("#הערה"), body?.inner.slice(0, 80));
+    record("derived box: nothing threw", errors.length === 0, errors.slice(0, 3).join(" | "));
+  } finally {
+    await win.close();
+  }
+});
+
 uat("a tab keeps its own document after its notes box is derived", async () => {
   const win = await openCase();
   const { page, errors } = win;

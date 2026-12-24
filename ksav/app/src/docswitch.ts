@@ -608,8 +608,14 @@ export function noteIndexInstalled(text: string): boolean {
       const next = layouts.layoutFor(text);
       const shape = layouts.shape(next);
       if (shape !== opened.shape) {
-        // `setPaneTree` rebuilds the panes itself; a second rebuild here would
-        // destroy and recreate every editor a second time for one answer.
+        // `setPaneTree` only stores the tree: **the panes have to be drawn
+        // again**, or the window on screen is the old boxes while the stored
+        // arrangement (and every command that reads it) is the new one — the
+        // notes box a writer's footnote earns never appeared until a reload,
+        // and opening another file over the stale boxes drew raw markup.
+        // `panehost.renderPanes` seeds the new leaves from the focused pane's
+        // state — the same document's, so the caret, the undo history and the
+        // live text all come across.
         panestate.setPaneTree(next);
         // **And which document the new boxes show** (#352): `layoutFor` builds
         // its leaves with no `doc` in the scope, and a box with no document is
@@ -619,11 +625,9 @@ export function noteIndexInstalled(text: string): boolean {
         // their own tab. The same stamp `openDoc` gives every box, for the same
         // reason: this window is derived for `cur.id`, so its boxes say so.
         retargetPanes(null, cur.id);
-        // The focused pane is left as it is: the boxes that survived are new
-        // leaves with new ids, and `panehost.renderPanes` seeds them from the
-        // focused pane's state — the same document's, so the caret, the undo
-        // history and the live text all come across. Panehost drops the focus
-        // to a live leaf on its own once the window is drawn.
+        panestate.setFocusedPane(null);
+        panestate.paneWiring().rebuildPanes();
+        refreshTabStrip();
         // Saved only where an earlier save already filed the pending window on the record.
         panestate.rememberPanes(runtime.currentDoc.layout !== undefined);
         // The record follows the window it just derived, so the next answer is

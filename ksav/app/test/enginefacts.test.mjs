@@ -210,8 +210,10 @@ export async function run() {
     // `engine.gen.ts` *is* the mirror, checked stale by `npm test`, and
     // `note-commands.ts` answers a question the pairing cannot — which commands
     // *open a note body* — over a set that is neither the registry's nor the
-    // prelude's alias list.
-    const EXEMPT = new Set(["engine.gen.ts", "note-commands.ts"]);
+    // prelude's alias list. `ksav-lang.ts` names the apparatus classes in both
+    // spellings because their chip labels are translated, not because it keeps
+    // a second command registry.
+    const EXEMPT = new Set(["engine.gen.ts", "note-commands.ts", "ksav-lang.ts"]);
     const offenders = [];
     for (const f of (await readdir(SRC)).filter((f) => f.endsWith(".ts"))) {
       if (EXEMPT.has(f)) continue;
@@ -231,13 +233,7 @@ export async function run() {
       // A handful is a module that happens to mention both spellings of a few
       // commands for its own reasons; a table is dozens. The number is the
       // difference between a coincidence and a second copy of the registry.
-      //
-      // 8 → 12: `ksav-lang.ts` names four apparatus commands' two spellings
-      // on purpose (their chip labels differ by language), and the rest of
-      // its count is generic property names — `color:`, `anchor:`, `title:`,
-      // `endnote:` — that happen to be a command's English name. A second
-      // copy of the pairing would be a table of dozens, not eight.
-      if (paired >= 12) offenders.push(`${f} (${paired} pairs)`);
+      if (paired >= 8) offenders.push(`${f} (${paired} pairs)`);
     }
     check("no module carries a second copy of the pairing", offenders, []);
   }

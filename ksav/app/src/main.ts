@@ -1044,15 +1044,21 @@ function wirePanels() {
   wirePanel("settings-drawer", { close: () => runtime.view?.focus() });
   wirePanel("commands-drawer", {
     open: () => {
+      // Reopening shows the whole inventory; a box still holding the previous
+      // query then disagrees with the list underneath it.
+      const input = document.getElementById("commands-search") as HTMLInputElement | null;
+      if (input) input.value = "";
       renderCommands("");
-      (document.getElementById("commands-search") as HTMLInputElement | null)?.focus();
+      input?.focus();
     },
     close: () => runtime.view?.focus(),
   });
   wirePanel("help-panel", {
     open: () => {
+      const input = document.getElementById("help-search") as HTMLInputElement | null;
+      if (input) input.value = "";
       renderHelp("");
-      (document.getElementById("help-search") as HTMLInputElement | null)?.focus();
+      input?.focus();
     },
     close: () => runtime.view?.focus(),
   });

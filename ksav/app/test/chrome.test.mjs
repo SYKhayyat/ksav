@@ -682,6 +682,19 @@ check(
     ok("and after registration the shell's answer is the one that comes back", askedLang === 1);
   }
   {
+    // A drawer that renders its full list again on reopen must clear the box
+    // that filtered it: otherwise the box still reads the old query while the
+    // list shows everything, and the next keystroke filters from stale text.
+    ok(
+      "reopening the commands drawer clears its search box",
+      /wirePanel\("commands-drawer",\s*\{[\s\S]{0,400}?getElementById\("commands-search"\)[\s\S]{0,120}?\.value = ""/.test(MAIN),
+    );
+    ok(
+      "reopening the help panel clears its search box",
+      /wirePanel\("help-panel",\s*\{[\s\S]{0,400}?getElementById\("help-search"\)[\s\S]{0,120}?\.value = ""/.test(MAIN),
+    );
+  }
+  {
     // Wave 4 of the split moved the command palette into `palette.ts` and the
     // citation plumbing into `girsa.ts`. The palette's surfaces beyond the
     // content registry (the shell's action arrangement, the macro names, the

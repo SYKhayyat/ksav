@@ -111,12 +111,28 @@ fn ksav_dictionary_read(app: tauri::AppHandle) -> Result<String, String> {
 #[tauri::command]
 fn ksav_dictionary_write(app: tauri::AppHandle, contents: String) -> Result<(), String> {
     let path = dictionary_path(&app)?;
+    write_dictionary(&path, &contents).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Write the dictionary at `path`, creating its directory if it is not there.
+///
+/// The same write a document gets ([`write_beside`]), and for the same reasons:
+///
+/// - a machine that stops mid-write keeps the dictionary it had, because the
+///   new text lands in a neighbour and is renamed over;
+/// - a dictionary the writer symlinked into Dropbox or into git stays a
+///   symlink, and the file it names gets the words (`#299` fixed this for
+///   documents and left the dictionary behind). `ksav_dictionary_where` tells
+///   the writer that symlinking it is the point of it being a file, and the old
+///   `with_extension("writing")` + rename replaced the link itself with a
+///   regular file;
+/// - two Ksav windows sharing one dictionary do not write the same `.writing`
+///   neighbour at once.
+fn write_dictionary(path: &Path, contents: &str) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        std::fs::create_dir_all(dir)?;
     }
-    let temp = path.with_extension("writing");
-    std::fs::write(&temp, contents).map_err(|e| format!("{}: {e}", temp.display()))?;
-    std::fs::rename(&temp, &path).map_err(|e| format!("{}: {e}", path.display()))
+    write_beside(path, contents)
 }
 
 /// The path, so the window can tell the writer where their words are.
@@ -345,6 +361,42 @@ async fn ksav_open_file(
     }))
 }
 
+/// The file name a Save dialog is offered, made legal for the platform's
+/// dialog first.
+///
+/// The document's title is what a Save dialog should suggest, but a title is
+/// free text — a sefer called `שאלות ותשובות: חלק א` or `פרק א/ב` is an ordinary
+/// name — and Windows' `IFileDialog::SetFileName` **rejects the call** when the
+/// name contains `\ < > \" / \\ | ? *` or a control character (and drops
+/// trailing dots and spaces). The dialog then never opens, its callback never
+/// fires, and the shell reports `Ok(None)` — the same answer as the writer
+/// pressing Cancel. Save-As on a document with a colon in its title did
+/// nothing at all, with no sentence.
+///
+/// So the suggestion is cleaned here, in the shell that owns the dialog, rather
+/// than trusted to every caller. A legal name — Hebrew with niqqud, spaces, an
+/// em dash — is returned unchanged.
+fn suggested_file_name(name: &str) -> String {
+    /// Room for a whole sefer's title while still leaving the extension and
+    /// the temp neighbour other parts of the filesystem add.
+    const LIMIT: usize = 200;
+    let trim = |s: &str| s.trim().trim_matches('.').trim().to_string();
+    let cleaned: String = name
+        .chars()
+        .filter(|c| {
+            !c.is_control() && !matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*')
+        })
+        .collect();
+    let mut safe = trim(&cleaned);
+    if safe.chars().count() > LIMIT {
+        safe = trim(&safe.chars().take(LIMIT).collect::<String>());
+    }
+    if safe.is_empty() {
+        return "document".to_string();
+    }
+    safe
+}
+
 /// Show a Save-As dialog, write there, and return the chosen path.
 #[tauri::command]
 async fn ksav_save_file(
@@ -358,7 +410,7 @@ async fn ksav_save_file(
     app.dialog()
         .file()
         .add_filter("Ksav document", &["ksav"])
-        .set_file_name(&suggested)
+        .set_file_name(suggested_file_name(&suggested))
         .save_file(move |f| {
             let _ = tx.send(f);
         });
@@ -405,7 +457,7 @@ async fn ksav_save_export(
     app.dialog()
         .file()
         .add_filter(&filter, &exts)
-        .set_file_name(&suggested)
+        .set_file_name(suggested_file_name(&suggested))
         .save_file(move |f| {
             let _ = tx.send(f);
         });
@@ -528,7 +580,7 @@ fn write_beside(path: &Path, contents: impl AsRef<[u8]>) -> std::io::Result<()> 
     // process share the pid, and two writes to one temp file interleave.
     static SAVING: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let seq = SAVING.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let temp = dir.join(format!(".{name}.saving-{}-{seq}", std::process::id()));
+    let temp = dir.join(saving_name(&name, std::process::id(), seq));
     let existing = std::fs::metadata(&target).ok();
     if let Err(e) = write_new(&temp, contents.as_ref()) {
         let _ = std::fs::remove_file(&temp);
@@ -550,6 +602,33 @@ fn write_beside(path: &Path, contents: impl AsRef<[u8]>) -> std::io::Result<()> 
         let _ = d.sync_all();
     }
     Ok(())
+}
+
+/// The name of the neighbour a save writes before renaming it over the target.
+///
+/// It cannot carry the whole document name: NTFS allows 255 UTF-16 units and
+/// ext4 255 bytes in one component, and `.בבא קמא פרק א ….ksav.saving-<pid>-<seq>`
+/// passes that for a document name that was perfectly legal — the save then
+/// failed with "the filename is too long" on a file the writer could see in
+/// their own folder.
+///
+/// So a readable prefix of the name travels with the pid and per-call number,
+/// which are what make the neighbour ours and unique; the whole name adds
+/// nothing but bytes. The prefix is cut on a character boundary and by UTF-8
+/// bytes, which is never more than the limit on either filesystem.
+fn saving_name(name: &str, pid: u32, seq: u64) -> String {
+    let suffix = format!(".saving-{pid}-{seq}");
+    // 255 for the component, one for the leading dot, and the suffix; 180
+    // leaves plenty of room for a long pid and sequence number.
+    let room = 180usize.min(254usize.saturating_sub(suffix.len()));
+    let mut stem = String::new();
+    for ch in name.chars() {
+        if stem.len() + ch.len_utf8() > room {
+            break;
+        }
+        stem.push(ch);
+    }
+    format!(".{stem}{suffix}")
 }
 
 /// Create `path`, which must not exist, and put the bytes on the disk before
@@ -593,13 +672,46 @@ fn write_allowed(allowed: &AllowedPaths, path: &str, contents: &str) -> Result<(
 
 /// The layout file that belongs to a document: `.ksav` swapped for
 /// `.ksav-layout.json`, or the suffix appended to any other name.
+///
+/// A long document name — a legal one, near the component limit — cannot carry
+/// `.ksav-layout.json` (17 more units) inside the same limit, so the layout
+/// beside it could never be written. When the whole name does not fit, the
+/// stem is shortened on a character boundary and a short hash of the whole
+/// stem is kept, so the two names that share a prefix do not share a layout.
 fn layout_path(doc: &Path) -> PathBuf {
+    const SUFFIX: &str = ".ksav-layout.json";
+    /// Byte budget for the component, which is never more than the 255-unit
+    /// limit on NTFS or the 255-byte limit on ext4.
+    const ROOM: usize = 200;
     let name = doc
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| "document".to_string());
     let stem = name.strip_suffix(".ksav").unwrap_or(&name);
-    doc.with_file_name(format!("{stem}.ksav-layout.json"))
+    let mut layout = format!("{stem}{SUFFIX}");
+    if layout.len() > ROOM {
+        let tail = format!("-{:08x}{SUFFIX}", fnv1a(stem.as_bytes()));
+        let room = ROOM.saturating_sub(tail.len());
+        let mut keep = String::new();
+        for ch in stem.chars() {
+            if keep.len() + ch.len_utf8() > room {
+                break;
+            }
+            keep.push(ch);
+        }
+        layout = format!("{keep}{tail}");
+    }
+    doc.with_file_name(layout)
+}
+
+/// 64-bit FNV-1a, for the short hash in a shortened layout file name.
+fn fnv1a(bytes: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in bytes {
+        h ^= u64::from(*b);
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h
 }
 
 /// Read the layout beside a chosen document: `None` when there is none.
@@ -2007,6 +2119,177 @@ mod tests {
         // …and only that one.
         assert!(!allowed.permits(&dir.join("other.ksav")));
         let _ = std::fs::remove_file(&file);
+    }
+
+    /// Create a file symlink, or say it was not possible on this account.
+    ///
+    /// Windows needs SeCreateSymbolicLinkPrivilege (Administrator, or Developer
+    /// Mode); an account without it gets `false` and the test says it skipped.
+    fn make_file_symlink(target: &Path, link: &Path) -> bool {
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(target, link).is_ok()
+        }
+        #[cfg(windows)]
+        {
+            std::os::windows::fs::symlink_file(target, link).is_ok()
+        }
+        #[cfg(not(any(unix, windows)))]
+        {
+            let _ = (target, link);
+            false
+        }
+    }
+
+    #[test]
+    fn a_dictionary_save_keeps_a_symlink_to_the_real_file() {
+        // `ksav_dictionary_where` tells the writer their dictionary is a file
+        // they own — *"backing it up or symlinking it is the whole point"* —
+        // and a save used to replace the link with a regular file, leaving the
+        // real dictionary (in Dropbox, in git, beside the seforim) untouched.
+        let dir = std::env::temp_dir().join(format!("ksav-dictionary-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let real = dir.join("real dictionary.txt");
+        std::fs::write(&real, "מילה\n").unwrap();
+        let link = dir.join("dictionary.txt");
+        if !make_file_symlink(&real, &link) {
+            eprintln!("note: skipped — this account may not create symbolic links");
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+
+        write_dictionary(&link, "מילה חדשה\n").unwrap();
+        assert!(
+            std::fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink(),
+            "a save replaced the writer's symlink with a regular file"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&real).unwrap(),
+            "מילה חדשה\n",
+            "the real dictionary, which the link names, did not get the words"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_title_the_dialog_would_refuse_is_still_saveable_as() {
+        // The title is free text and a real sefer title carries a colon or a
+        // slash (`שאלות ותשובות: חלק א`). Windows' dialog API refuses the whole
+        // call for such a name, so the dialog never opened and the shell
+        // reported a cancel. The suggestion is made legal before it is offered.
+        for title in [
+            "שאלות ותשובות: חלק א",
+            "פרק א/ב",
+            "שם? עם *כוכבית*",
+            "מה\"שכתבתי <כאן>",
+            "כותרת עם קו אנכי |",
+            "סוף בנקודה.",
+            "בבא קמא\\פרק א",
+        ] {
+            let name = suggested_file_name(title);
+            assert!(!name.is_empty(), "{title:?} left nothing to suggest");
+            assert!(
+                !name.contains(|c: char| matches!(
+                    c,
+                    '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*'
+                ) || c.is_control()),
+                "{title:?} still has a character the dialog refuses: {name:?}"
+            );
+            assert!(
+                !name.ends_with('.') && !name.ends_with(' '),
+                "{title:?} ends in something Windows strips: {name:?}"
+            );
+        }
+        // A name that was already legal — Hebrew with niqqud, spaces, an em
+        // dash — comes through untouched, as does the document's extension.
+        let good = "בְּרֵאשִׁית — Parashat Bereshit.ksav";
+        assert_eq!(suggested_file_name(good), good);
+        assert!(suggested_file_name("שאלות ותשובות: חלק א.ksav").ends_with(".ksav"));
+        // An empty title, or one that was nothing but refused characters, still
+        // suggests a file rather than failing the dialog.
+        assert!(!suggested_file_name("").is_empty());
+        assert!(!suggested_file_name("???").is_empty());
+        // And a title longer than any filesystem component is cut, not rejected.
+        let long = "ש".repeat(600);
+        assert!(suggested_file_name(&long).chars().count() <= 200);
+    }
+
+    #[test]
+    fn the_layout_beside_a_long_named_document_can_be_written() {
+        // The document name is legal, but `.ksav-layout.json` added to the whole
+        // stem goes past the 255-unit component limit, so the layout beside it
+        // could never be written (and the silent failure lost the window on
+        // disk). The name is kept legal and made unique by a short hash.
+        let dir = std::env::temp_dir().join(format!("ksav-long-layout-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        #[cfg(windows)]
+        let (long, other) = {
+            let base = format!("{}!", "בבא קמא פרק א ".repeat(17));
+            (format!("{base}.ksav"), format!("{base} ב.ksav"))
+        };
+        #[cfg(not(windows))]
+        let (long, other) = {
+            let base = "a".repeat(245);
+            (format!("{base}.ksav"), format!("{base}b.ksav"))
+        };
+        let doc = dir.join(&long);
+        let sibling = dir.join(&other);
+        std::fs::write(&doc, "").unwrap();
+        std::fs::write(&sibling, "").unwrap();
+        let allowed = AllowedPaths::default();
+        allowed.allow(&doc);
+        allowed.allow(&sibling);
+
+        layout_write(&allowed, doc.to_str().unwrap(), "{\"a\":1}").unwrap();
+        layout_write(&allowed, sibling.to_str().unwrap(), "{\"b\":2}").unwrap();
+        assert_eq!(
+            layout_read(&allowed, doc.to_str().unwrap())
+                .unwrap()
+                .as_deref(),
+            Some("{\"a\":1}"),
+            "the layout beside the long-named document did not come back"
+        );
+        let second = layout_read(&allowed, sibling.to_str().unwrap()).unwrap();
+        assert_ne!(
+            second.as_deref().unwrap_or("{\"a\":1}"),
+            "{\"a\":1}",
+            "two long names sharing a prefix landed on the same layout file"
+        );
+        for doc in [&doc, &sibling] {
+            let name = layout_path(doc)
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned();
+            assert!(name.len() <= 255, "layout file name is not legal: {name}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_long_hebrew_name_with_spaces_still_saves() {
+        // The temp neighbour used to carry the whole document name, so a name
+        // that is legal on the filesystem — a long sefer title, in Hebrew, with
+        // spaces — was refused by the save with "the filename is too long":
+        // the neighbour went past the component limit (255 UTF-16 units on
+        // NTFS, 255 bytes on ext4).
+        let dir = std::env::temp_dir().join(format!("ksav-long-name-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        #[cfg(windows)]
+        let name = format!("{}.ksav", "בבא קמא פרק א ".repeat(17));
+        #[cfg(not(windows))]
+        let name = format!("{}.ksav", "a".repeat(249));
+        let doc = dir.join(&name);
+
+        write_beside(&doc, "תוכן").expect("a legal file name must be saveable");
+        assert_eq!(std::fs::read_to_string(&doc).unwrap(), "תוכן");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -351,6 +351,20 @@ fn headings_deeper_than_nine_keep_their_depth_in_the_heading_services() {
     );
 }
 
+/// The smallest document with a heading compiles.
+///
+/// The level guard was written below `_hd_show`, which is its first reader,
+/// and a `#let` in Typst is bound where it is written: every heading in every
+/// document — the contents, the numbering, the page — was an unknown variable
+/// until the two were put in order.
+#[test]
+fn the_smallest_document_with_a_heading_compiles() {
+    for src in ["#כותרת1[א]\n", "#h2[two]\n", "#כותרת(רמה: 8)[deep]\n"] {
+        probe::layout(src, &DocConfig::default())
+            .unwrap_or_else(|d| panic!("{src:?} did not compile: {d:?}"));
+    }
+}
+
 /// A heading level the writer typed by accident — a number past any real
 /// depth — is refused at once with the limit in the sentence, not handed to
 /// Typst where every level costs time and a hundred million never returns.

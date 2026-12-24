@@ -28,7 +28,7 @@
 //! page. This module reads the model instead, the same tree `tests/model.rs`
 //! proves is the document.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io::Write;
 
 use super::package;
@@ -1697,7 +1697,8 @@ impl Exporter<'_> {
             body,
             self.sect_pr()
         );
-        let styles = styles_xml(self.cfg, super::package::max_heading_level(&self.doc.body));
+        let levels = super::package::heading_levels(&self.doc.body);
+        let styles = styles_xml(self.cfg, &levels);
         let settings = settings_xml(self.cfg);
         let numbering = self.numbering_xml();
         let footnotes = self.footnotes_xml();
@@ -2028,7 +2029,11 @@ fn styles_xml(cfg: &DocConfig, max_heading: u32) -> String {
         "<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/><w:qFormat/></w:style>",
     );
     let ramp = [1.75f64, 1.5, 1.25, 1.1, 1.0, 0.95];
-    for level in 1..=max_heading.max(6) {
+    let mut all: BTreeSet<u32> = (1..=6).collect();
+    for &level in levels {
+        all.insert(level.max(1));
+    }
+    for level in all {
         let scale = ramp.get((level - 1) as usize).copied().unwrap_or(0.95);
         let half = (cfg.size_pt.max(1.0) * scale * 2.0).round() as i64;
         let outline = if level <= 9 {
@@ -3208,5 +3213,24 @@ mod tests {
             document.contains("</w:tbl><w:p/><w:tbl>"),
             "no separating paragraph between the tables: {document}"
         );
+    }
+
+    /// One very deep heading should define its own style and the stock six,
+    /// not a style for every level from one to its depth.
+    #[test]
+    fn a_deep_heading_does_not_write_a_style_for_every_level_below_it() {
+        let (_exported, files) = package(
+            "#כותרת(רמה: 4000)[עמוק]\n",
+            &DocConfig::default(),
+            &Assets::default(),
+        );
+        let styles = text_of(&files, "word/styles.xml");
+        assert!(
+            styles.contains("w:styleId=\"Heading4000\""),
+            "the deep heading has no style: {}",
+            &styles[..styles.len().min(200)]
+        );
+        let count = styles.matches("<w:style ").count();
+        assert!(count <= 20, "one heading wrote {count} style definitions");
     }
 }

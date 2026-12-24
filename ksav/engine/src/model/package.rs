@@ -7,7 +7,7 @@
 //! them from here, so the three packages are built by the same deflate and the
 //! same CRC rather than by three that agree only by inspection.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io::Write;
 
 use super::{
@@ -1485,72 +1485,90 @@ pub fn mark_index_key(call: &Call) -> Option<String> {
 /// defines a heading style for every level up to this one, so a document
 /// nested deeper than Word's or ODF's stock six keeps every level (#484).
 pub(crate) fn max_heading_level(flow: &Flow) -> u32 {
-    let mut max = 1;
+    heading_levels(flow).last().copied().unwrap_or(1)
+}
+
+/// Every heading level a flow actually uses. A writer that needs a style per
+/// level defines these (plus the stock six) rather than one for every level
+/// up to the deepest, which made a single deep heading write thousands of
+/// unused styles.
+pub(crate) fn heading_levels(flow: &Flow) -> BTreeSet<u32> {
+    let mut out = BTreeSet::new();
+    collect_heading_levels(flow, &mut out);
+    out
+}
+
+fn collect_heading_levels(flow: &Flow, out: &mut BTreeSet<u32>) {
     for block in &flow.blocks {
         match &block.kind {
-            BlockKind::Heading(h) => max = max.max(h.level.max(1)),
-            BlockKind::Paragraph(inlines) => max = max.max(max_inline_heading(inlines)),
+            BlockKind::Heading(h) => {
+                out.insert(h.level.max(1));
+            }
+            BlockKind::Paragraph(inlines) => collect_inline_heading_levels(inlines, out),
             BlockKind::List(list) => {
                 for entry in &list.items {
                     if let ListEntry::Item(item) = entry {
-                        max = max.max(max_heading_level(item));
+                        collect_heading_levels(item, out);
                     }
                 }
             }
             BlockKind::Table(table) => {
                 for row in &table.rows {
                     for cell in row {
-                        max = max.max(max_heading_level(&cell.body));
+                        collect_heading_levels(&cell.body, out);
                     }
                 }
             }
             BlockKind::Parallel(p) => {
                 if let Some(left) = &p.left {
-                    max = max.max(max_heading_level(left));
+                    collect_heading_levels(left, out);
                 }
                 if let Some(right) = &p.right {
-                    max = max.max(max_heading_level(right));
+                    collect_heading_levels(right, out);
                 }
             }
             _ => {}
         }
     }
-    max
 }
 
-fn max_inline_heading(inlines: &[Inline]) -> u32 {
-    let mut max = 1;
+fn collect_inline_heading_levels(inlines: &[Inline], out: &mut BTreeSet<u32>) {
     for inline in inlines {
         match inline {
-            Inline::Marked(m) => max = max.max(max_inline_heading(&m.body)),
-            Inline::Note(n) => max = max.max(max_heading_level(&n.body)),
+            Inline::Marked(m) => collect_inline_heading_levels(&m.body, out),
+            Inline::Note(n) => collect_heading_levels(&n.body, out),
             Inline::Call(c) => {
                 if let Some(args) = &c.args {
                     for value in &args.positional {
-                        max = max.max(max_value_heading(value));
+                        collect_value_heading_levels(value, out);
                     }
                     for opt in &args.named {
-                        max = max.max(max_value_heading(&opt.value));
+                        collect_value_heading_levels(&opt.value, out);
                     }
                 }
             }
             _ => {}
         }
     }
-    max
 }
 
-fn max_value_heading(value: &Value) -> u32 {
+fn collect_value_heading_levels(value: &Value, out: &mut BTreeSet<u32>) {
     match value {
-        Value::Content(flow) => max_heading_level(flow),
-        Value::Inline(inline) => max_inline_heading(std::slice::from_ref(inline)),
-        Value::List(items) => items.iter().map(max_value_heading).max().unwrap_or(1),
-        Value::Map(pairs) => pairs
-            .iter()
-            .map(|(_, v)| max_value_heading(v))
-            .max()
-            .unwrap_or(1),
-        _ => 1,
+        Value::Content(flow) => collect_heading_levels(flow, out),
+        Value::Inline(inline) => {
+            collect_inline_heading_levels(std::slice::from_ref(inline), out);
+        }
+        Value::List(items) => {
+            for item in items {
+                collect_value_heading_levels(item, out);
+            }
+        }
+        Value::Map(pairs) => {
+            for (_, v) in pairs {
+                collect_value_heading_levels(v, out);
+            }
+        }
+        _ => {}
     }
 }
 

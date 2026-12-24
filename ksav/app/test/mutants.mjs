@@ -710,7 +710,7 @@ const MUTANTS = [
     red: /✗ typing · the paste button/u,
     needs: ["KSAV_CHROMIUM"],
     rebuild: "build:wasm",
-    steps: [{ replace: "src/actionsurface.ts", from: "if (view.contentDOM.dispatchEvent(ev)) view.dispatch", to: "if (view.contentDOM.dispatchEvent(ev) || true) view.dispatch" }],
+    steps: [{ replace: "src/actionsurface.ts", from: "if (view.contentDOM.dispatchEvent(ev)) {", to: "if (view.contentDOM.dispatchEvent(ev) || true) {" }],
   },
   {
     id: "typing-paste-takes-the-html",

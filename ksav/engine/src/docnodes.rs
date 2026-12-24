@@ -41,6 +41,62 @@ pub(crate) fn byte_to_utf16(text: &str, byte: usize) -> usize {
     text[..at].chars().map(char::len_utf16).sum()
 }
 
+/// The byte → UTF-16 offset conversion, amortised over many lookups of one
+/// text.
+///
+/// `byte_to_utf16` walks the whole prefix for every question, so a service
+/// that answers a list — one call per row — is quadratic in the document: a
+/// commentary of ten thousand Hebrew paragraphs took over ten seconds just
+/// converting its own offsets. This records the UTF-16 count every 256 bytes,
+/// so each lookup walks at most one short window and the whole table is built
+/// in one linear pass.
+pub(crate) struct Utf16Table<'a> {
+    text: &'a str,
+    ascii: bool,
+    marks: Vec<(usize, usize)>,
+}
+
+impl<'a> Utf16Table<'a> {
+    pub(crate) fn new(text: &'a str) -> Self {
+        let ascii = text.is_ascii();
+        let mut marks = Vec::new();
+        if !ascii {
+            let mut units = 0usize;
+            let mut next = 0usize;
+            for (i, ch) in text.char_indices() {
+                if i >= next {
+                    marks.push((i, units));
+                    next = i + 256;
+                }
+                units += ch.len_utf16();
+            }
+            marks.push((text.len(), units));
+        }
+        Self { text, ascii, marks }
+    }
+
+    pub(crate) fn at(&self, byte: usize) -> usize {
+        let mut at = byte.min(self.text.len());
+        if self.ascii {
+            return at;
+        }
+        while at > 0 && !self.text.is_char_boundary(at) {
+            at -= 1;
+        }
+        let idx = self
+            .marks
+            .partition_point(|&(start, _)| start <= at)
+            .saturating_sub(1);
+        let (mut b, mut units) = self.marks[idx];
+        while b < at {
+            let ch = self.text[b..].chars().next().unwrap();
+            b += ch.len_utf8();
+            units += ch.len_utf16();
+        }
+        units
+    }
+}
+
 /// What a call is, as far as the document model's questions go.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Role {

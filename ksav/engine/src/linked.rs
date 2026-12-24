@@ -85,7 +85,9 @@ use std::collections::{HashMap, HashSet};
 use serde_json::{json, Value};
 
 use crate::commands::COMMANDS;
-use crate::docnodes::{byte_to_utf16, lang_of, nodes, split_args, utf16_to_byte, Node, Role};
+#[cfg(test)]
+use crate::docnodes::byte_to_utf16;
+use crate::docnodes::{lang_of, nodes, split_args, utf16_to_byte, Node, Role, Utf16Table};
 use crate::noteindex::Rules;
 use crate::scan::{scan_bytes, Facts};
 use crate::services::Reply;
@@ -1775,23 +1777,19 @@ fn transfer_headings_with(
 
 // ---------------------------------------------------------------- the service
 
-fn u16_at(text: &str, byte: usize) -> usize {
-    byte_to_utf16(text, byte)
-}
-
-fn offset_json(v: i64, base: Option<&str>) -> Value {
+fn offset_json(v: i64, base: Option<&Utf16Table>) -> Value {
     if v < 0 {
         json!(-1)
     } else {
         match base {
-            Some(text) => json!(u16_at(text, v as usize) as i64),
+            Some(t) => json!(t.at(v as usize) as i64),
             None => json!(v),
         }
     }
 }
 
-fn heading_json(h: &HeadingRef, base: Option<&str>) -> Value {
-    let conv = |b: usize| -> usize { base.map_or(b, |t| u16_at(t, b)) };
+fn heading_json(h: &HeadingRef, base: Option<&Utf16Table>) -> Value {
+    let conv = |b: usize| -> usize { base.map_or(b, |t| t.at(b)) };
     json!({
         "level": h.level,
         "title": &h.title,
@@ -1804,7 +1802,7 @@ fn heading_json(h: &HeadingRef, base: Option<&str>) -> Value {
     })
 }
 
-fn reference_json(r: &BaseReference, base: Option<&str>) -> Value {
+fn reference_json(r: &BaseReference, base: Option<&Utf16Table>) -> Value {
     json!({
         "key": &r.key,
         "title": &r.title,
@@ -1819,11 +1817,11 @@ fn reference_json(r: &BaseReference, base: Option<&str>) -> Value {
     })
 }
 
-fn note_json(n: &BaseNote, base: Option<&str>) -> Value {
+fn note_json(n: &BaseNote, base: Option<&Utf16Table>) -> Value {
     json!({
         "index": n.index,
-        "from": base.map_or(n.from, |t| u16_at(t, n.from)),
-        "to": base.map_or(n.to, |t| u16_at(t, n.to)),
+        "from": base.map_or(n.from, |t| t.at(n.from)),
+        "to": base.map_or(n.to, |t| t.at(n.to)),
         "command": &n.command,
         "channel": &n.channel,
         "depth": n.depth,
@@ -1831,7 +1829,7 @@ fn note_json(n: &BaseNote, base: Option<&str>) -> Value {
     })
 }
 
-fn base_order_json(order: &BaseOrder, base: Option<&str>) -> Value {
+fn base_order_json(order: &BaseOrder, base: Option<&Utf16Table>) -> Value {
     json!({
         "references": order.references.iter().map(|r| reference_json(r, base)).collect::<Vec<_>>(),
         "notes": order.notes.iter().map(|n| note_json(n, base)).collect::<Vec<_>>(),
@@ -1839,11 +1837,11 @@ fn base_order_json(order: &BaseOrder, base: Option<&str>) -> Value {
     })
 }
 
-fn unit_json(u: &UnitResult, commentary: &str) -> Value {
+fn unit_json(u: &UnitResult, commentary: &Utf16Table) -> Value {
     json!({
         "index": u.index,
-        "from": u16_at(commentary, u.from),
-        "to": u16_at(commentary, u.to),
+        "from": commentary.at(u.from),
+        "to": commentary.at(u.to),
         "key": &u.key,
         "source": &u.source,
         "rank": u.rank,
@@ -1853,12 +1851,12 @@ fn unit_json(u: &UnitResult, commentary: &str) -> Value {
     })
 }
 
-fn planned_json(n: &PlannedNote, text: Option<&str>) -> Value {
+fn planned_json(n: &PlannedNote, text: Option<&Utf16Table>) -> Value {
     json!({
         "side": &n.side,
         "unit": n.unit,
-        "from": text.map_or(n.from, |t| u16_at(t, n.from)),
-        "to": text.map_or(n.to, |t| u16_at(t, n.to)),
+        "from": text.map_or(n.from, |t| t.at(n.from)),
+        "to": text.map_or(n.to, |t| t.at(n.to)),
         "command": &n.command,
         "series": &n.series,
         "number": n.number,
@@ -1867,18 +1865,19 @@ fn planned_json(n: &PlannedNote, text: Option<&str>) -> Value {
     })
 }
 
-fn transfer_json(result: &TransferResult, base: &str) -> Value {
+fn transfer_json(result: &TransferResult, base: &Utf16Table) -> Value {
+    let text_table = Utf16Table::new(&result.text);
     let inserted: Vec<Value> = result
         .inserted
         .iter()
         .map(|h| {
             json!({
-                "from": u16_at(&result.text, h.from),
-                "to": u16_at(&result.text, h.to),
+                "from": text_table.at(h.from),
+                "to": text_table.at(h.to),
                 "level": h.level,
                 "title": &h.title,
-                "baseFrom": u16_at(base, h.base_from),
-                "baseTo": u16_at(base, h.base_to),
+                "baseFrom": base.at(h.base_from),
+                "baseTo": base.at(h.base_to),
                 "unit": h.unit,
             })
         })
@@ -2083,7 +2082,8 @@ pub fn linked_request(input: &str) -> Reply {
                 return Reply::fail("linked: base-order needs base, the base text");
             };
             let order = base_order_with(base, &rules);
-            Reply::ok(base_order_json(&order, Some(base)))
+            let base_table = Utf16Table::new(base);
+            Reply::ok(base_order_json(&order, Some(&base_table)))
         }
         "explicit-order" => {
             let Some(items) = v.get("titles").and_then(Value::as_array) else {
@@ -2111,12 +2111,14 @@ pub fn linked_request(input: &str) -> Reply {
                 Err(r) => return r,
             };
             let result = sort_commentary(commentary, &order, &options);
+            let commentary_table = Utf16Table::new(commentary);
+            let base_table = base.map(Utf16Table::new);
             Reply::ok(json!({
                 "text": &result.text,
                 "moved": result.moved,
-                "units": result.units.iter().map(|u| unit_json(u, commentary)).collect::<Vec<_>>(),
-                "unlinked": result.unlinked.iter().map(|u| unit_json(u, commentary)).collect::<Vec<_>>(),
-                "order": base_order_json(&result.base, base),
+                "units": result.units.iter().map(|u| unit_json(u, &commentary_table)).collect::<Vec<_>>(),
+                "unlinked": result.unlinked.iter().map(|u| unit_json(u, &commentary_table)).collect::<Vec<_>>(),
+                "order": base_order_json(&result.base, base_table.as_ref()),
             }))
         }
         "note-plan" => {
@@ -2132,11 +2134,13 @@ pub fn linked_request(input: &str) -> Reply {
                 Err(r) => return r,
             };
             let plan = note_plan_with(&rules, &order, commentary, &options);
+            let base_table = base.map(Utf16Table::new);
+            let commentary_table = Utf16Table::new(commentary);
             Reply::ok(json!({
                 "interweave": plan.interweave.as_str(),
                 "channel": &plan.channel,
-                "base": plan.base.iter().map(|n| planned_json(n, base)).collect::<Vec<_>>(),
-                "commentary": plan.commentary.iter().map(|n| planned_json(n, Some(commentary))).collect::<Vec<_>>(),
+                "base": plan.base.iter().map(|n| planned_json(n, base_table.as_ref())).collect::<Vec<_>>(),
+                "commentary": plan.commentary.iter().map(|n| planned_json(n, Some(&commentary_table))).collect::<Vec<_>>(),
                 "declarations": &plan.declarations,
             }))
         }
@@ -2154,7 +2158,8 @@ pub fn linked_request(input: &str) -> Reply {
                 Err(r) => return r,
             };
             let result = transfer_headings_with(&rules, commentary, base, &options);
-            Reply::ok(transfer_json(&result, base))
+            let base_table = Utf16Table::new(base);
+            Reply::ok(transfer_json(&result, &base_table))
         }
         other => Reply::fail(format!("linked: unknown operation {other}")),
     }

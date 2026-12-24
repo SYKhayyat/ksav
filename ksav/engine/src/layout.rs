@@ -997,12 +997,17 @@ pub(crate) fn pdf_bytes(
         Ok(v) => v,
         Err(m) => return (None, vec![Diagnostic::ours("error", m)]),
     };
-    match typst_pdf::pdf(doc, &opts) {
+    // The PDF writer has panicked inside a dependency on hostile text shapes
+    // (a paragraph longer than 65,535 bytes splits a glyph range mid-character
+    // in krilla). A panic on the compile path would take down the worker
+    // thread and, on the desktop, the window: answer a diagnostic instead, as
+    // the page serialiser already does for its own panics.
+    match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| typst_pdf::pdf(doc, &opts))) {
         // Typst's writer gives a split cluster its whole text on every glyph
         // that started its own text object, so pointed Hebrew copies twice
         // (#425). Printing is unaffected; this corrects the copy/search map.
-        Ok(bytes) => (Some(crate::pdftext::dedupe_mark_glyphs(&bytes)), notes),
-        Err(diags) => {
+        Ok(Ok(bytes)) => (Some(crate::pdftext::dedupe_mark_glyphs(&bytes)), notes),
+        Ok(Err(diags)) => {
             // Export diagnostics carry spans into the assembled source, but they
             // are about the *document as a whole* far more often than about one
             // line of it ("the document title is empty", "this font cannot be
@@ -1013,6 +1018,13 @@ pub(crate) fn pdf_bytes(
                     .iter()
                     .map(|d| Diagnostic::ours("error", d.message.to_string())),
             );
+            (None, notes)
+        }
+        Err(_) => {
+            notes.push(Diagnostic::ours(
+                "error",
+                "כתיבת ה-PDF נכשלה · the PDF writer failed on this document".to_string(),
+            ));
             (None, notes)
         }
     }

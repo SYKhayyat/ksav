@@ -128,8 +128,14 @@ jobs:
       #
       # So this step was a no-op: nothing after it read `dist/`, and the job spent
       # its browser coverage on a directory that did not exist yet.
+      # The same profile as the Check step below. Check runs `build:lex` again, and a
+      # different profile makes different wasm: the source tree then looks newer than
+      # `dist/` and every browser test refuses to measure it.
       - name: Build
         working-directory: ./ksav/app
+        env:
+          CARGO_PROFILE_RELEASE_LTO: "false"
+          CARGO_PROFILE_BENCH_LTO: "false"
         run: npm run build
       # editor-wordimport makes its .docx files with pandoc and reads them with
       # unzip. The release is pinned: apt's 2.9 writes Word XML of its own, and

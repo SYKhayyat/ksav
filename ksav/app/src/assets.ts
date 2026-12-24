@@ -21,6 +21,7 @@ import { t, tf } from "./i18n";
 import { insertSnippet } from "./insertion";
 import { scheduleCompile } from "./compile";
 import { pickFile, readAsDataUrl, humanSize } from "./dom";
+import { typstString } from "./typst-escape";
 // ---------------------------------------------------------------- assets
 //
 // An image belongs to the document, not to a path on someone's disk: the engine
@@ -106,13 +107,27 @@ export async function attachAsset(f: File, kind: DocAsset["kind"]): Promise<stri
   return name;
 }
 
+/**
+ * The image call that goes at the caret for an attached file.
+ *
+ * The name is a Typst string literal, so it goes through the shared escaper:
+ * a file whose name contains a quote (`my "photo".png`, legal on Linux and
+ * macOS) used to be pasted into the call raw and closed the literal early, so
+ * the document the writer had just attached an image to stopped compiling. A
+ * backslash is doubled the same way, though the engine refuses such a name as
+ * one a Typst path cannot hold.
+ */
+export function imageCall(name: string): string {
+  return `#תמונה(${typstString(name)}, רוחב: 60%)`;
+}
+
 export async function insertImage() {
   closeMenus();
   const f = await pickFile("image/*");
   if (!f) return;
   const name = await attachAsset(f, "image");
   if (!name) return;
-  void insertSnippet(`#תמונה("${name}", רוחב: 60%)`).then((went) => {
+  void insertSnippet(imageCall(name)).then((went) => {
     if (went) scheduleCompile();
   });
 }

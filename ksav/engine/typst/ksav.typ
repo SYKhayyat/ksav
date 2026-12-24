@@ -7100,6 +7100,21 @@
     _ksav_count(heading, loc, e => e.level == lvl),
   ))
 } else { numbering(scheme, ..counter(heading).at(loc)) }
+// A heading level is a number, and a document can arrive with any number in it.
+// Typst builds a heading's outline/counter entry per level, so
+// `#כותרת(רמה: 4294967295)[א]` spent over twenty seconds and still never
+// compiled. One thousand levels is far beyond any sefer and still a quick
+// compile; past it the argument itself is refused with a sentence, before
+// Typst is asked to allocate anything for it.
+#let _hd_max_level = 1000
+#let _hd_check_level(lvl) = {
+  if lvl > _hd_max_level {
+    panic(
+      "כותרת: רמה מקבלת בין 1 ל־" + str(_hd_max_level)
+        + " · heading: level takes 1 to " + str(_hd_max_level)
+    )
+  }
+}
 #let _hd_show(it) = context {
   // In HTML export, leave the heading alone: Typst turns a real heading into an
   // <h1>…<h6>, and replacing it with a styled block would emit a semantically
@@ -8255,21 +8270,6 @@
 // is also why a plain `= פרק` gets the global and nothing else — nothing set it.
 // Strays go to `heading` itself, so `#כותרת1(outlined: false)[…]` reaches the
 // element and a misspelled knob gets Typst's own error naming it.
-// A heading level is a number, and a document can arrive with any number in it.
-// Typst builds a heading's outline/counter entry per level, so
-// `#כותרת(רמה: 4294967295)[א]` spent over twenty seconds and still never
-// compiled. One thousand levels is far beyond any sefer and still a quick
-// compile; past it the argument itself is refused with a sentence, before
-// Typst is asked to allocate anything for it.
-#let _hd_max_level = 1000
-#let _hd_check_level(lvl) = {
-  if lvl > _hd_max_level {
-    panic(
-      "כותרת: רמה מקבלת בין 1 ל־" + str(_hd_max_level)
-        + " · heading: level takes 1 to " + str(_hd_max_level)
-    )
-  }
-}
 #let _hd_styled(lvl, body, named) = {
   _hd_check_level(lvl)
   // בתוכן — does this heading enter #תוכן? Typst's own name for it is `outlined`,

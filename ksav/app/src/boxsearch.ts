@@ -48,8 +48,14 @@ export interface BoxRange {
  */
 export function boxRanges(span: Span | null): BoxRange[] | null {
   if (!span) return null;
-  if (span.gone || span.empty || span.pending) return [];
+  if (span.gone || span.empty) return [];
+  // A pending list that already has pieces is the list the previous answer
+  // gave for this text moved across the edit: the box draws those notes and
+  // lets the writer type in them, so a search that treated the box as empty
+  // would answer "no matches" about words on screen. Only a pending box with
+  // no pieces shows nothing of its own.
   if (span.pieces?.length) return span.pieces.map((p) => ({ from: p.from, to: p.to }));
+  if (span.pending) return [];
   return [{ from: span.from, to: span.to }];
 }
 

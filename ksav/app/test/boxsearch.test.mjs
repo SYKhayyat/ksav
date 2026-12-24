@@ -31,6 +31,14 @@ export async function run() {
   check("a narrowed box shows only its pieces", boxRanges(span), [{ from: noteFrom, to: noteTo }]);
   check("an un-narrowed pane has no ranges (the whole document)", boxRanges(null), null);
   check("a gone box shows nothing", boxRanges({ from: 0, to: 0, anchor: 0, title: "", gone: true }), []);
+  // A pending list whose pieces are already on screen (the previous list moved
+  // across the edit, while the engine index catches up) is a box the writer
+  // can read and type in, so its notes are searchable like any other list's.
+  check(
+    "a pending box that draws its notes still shows their ranges",
+    boxRanges({ ...span, pending: true }),
+    [{ from: noteFrom, to: noteTo }],
+  );
 
   const all = matchesInRanges(state, query, null);
   const inside = matchesInRanges(state, query, boxRanges(span));

@@ -114,6 +114,35 @@ pub fn run_bounded<F>(body: String, deadline: Duration, max: usize, work: F) -> 
 where
     F: FnOnce(String) -> String + Send + 'static,
 {
+    match run_bounded_with(body, deadline, max, work) {
+        Ok(json) => json,
+        // The refusal, already in the envelope every caller can read.
+        Err(refusal) => refusal,
+    }
+}
+
+/// [`run_bounded`], for work whose answer is not already JSON text.
+///
+/// The policy is the same — one slot, one deadline, the three answers — and the
+/// refusal is still the compile-shaped JSON `run_bounded` returns. A caller with
+/// an answer of its own (`/build`'s `BuildResult`) can then keep that shape when
+/// it reports the refusal; before this, the only bounded thing was a service
+/// that answered `String`, so a service that lays a document out under a
+/// different envelope went round the policy entirely.
+///
+/// `Ok` is the work's own answer, given before the deadline. `Err` is the JSON a
+/// refusal is written in: busy, panicked, or abandoned.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn run_bounded_with<T, F>(
+    body: String,
+    deadline: Duration,
+    max: usize,
+    work: F,
+) -> Result<T, String>
+where
+    T: Send + 'static,
+    F: FnOnce(String) -> T + Send + 'static,
+{
     use std::sync::atomic::Ordering;
     let taken = IN_FLIGHT.fetch_add(1, Ordering::SeqCst);
     if taken >= max {
@@ -124,14 +153,14 @@ where
         // means "wait a moment". Since an abandoned compile keeps its slot until
         // it truly ends, this number is also the only visible trace that any were
         // abandoned at all.
-        return crate::services::error_json(&format!(
+        return Err(crate::services::error_json(&format!(
             "השרת עסוק — {taken}/{max} הידורים באוויר, ובהם הידורים שננטשו וממשיכים ברקע; \
              נסו שוב בעוד רגע · the server is busy — {taken}/{max} compiles in flight, \
              including any that were abandoned and are still finishing; try again in a moment",
-        ));
+        )));
     }
 
-    let (tx, rx) = std::sync::mpsc::sync_channel::<String>(1);
+    let (tx, rx) = std::sync::mpsc::sync_channel::<T>(1);
     std::thread::spawn(move || {
         // **The slot is released by a guard, not by the line after the work.**
         //
@@ -151,7 +180,7 @@ where
     });
 
     match rx.recv_timeout(deadline) {
-        Ok(json) => json,
+        Ok(answer) => Ok(answer),
         // **A panic is not a timeout**, and the sender is what tells them apart:
         // a detached compile that overran leaves its `tx` alive and the wait
         // times out, while a compile that panicked drops `tx` on the way out and
@@ -162,9 +191,9 @@ where
         //
         // The document is not lost either way — the sources are the client's —
         // so what a writer needs is: it was us, here is what to send.
-        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => crate::services::error_json(
+        Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => Err(crate::services::error_json(
             "ההידור נכשל בשל תקלה פנימית ולא בגלל המסמך — שמרו את הקובץ ופתחו תקלה,              וצרפו את המסמך אם אפשר · the compile failed with an internal error rather              than because of the document — save the file and open an issue, attaching              the document if you can",
-        ),
+        )),
         // *Abandoned*, not stopped. Typst offers no interruption, so the compute
         // is still running on the detached thread above, still holding one of
         // `max` slots and still burning a core until it finishes on its own. The
@@ -172,7 +201,7 @@ where
         // the writer read said "was stopped", which is the opposite, and it is
         // the reason a later refusal naming the slot count would otherwise look
         // like a lie.
-        Err(_) => crate::services::error_json(&format!(
+        Err(_) => Err(crate::services::error_json(&format!(
             "ההידור ארך יותר מ־{secs} שניות ולכן ננטש — הוא ימשיך ברקע עד שיסתיים, \
              ותופס מקום אחד מ־{max} עד אז. לולאה או חזרה עם מספר גדול מאוד עלולה לגרום \
              לכך; בדקו את הגבולות של #עבור/#כלעוד · the compile ran longer than {secs}s \
@@ -180,7 +209,7 @@ where
              slots until it does. A loop or repetition with a very large count can cause \
              this; check any #for/#while bounds",
             secs = deadline.as_secs().max(1)
-        )),
+        ))),
     }
 }
 

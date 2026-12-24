@@ -289,6 +289,15 @@ fn read_body(request: &mut tiny_http::Request) -> Result<String, String> {
     if body.len() as u64 > max {
         return Err(format!("request body over {max} bytes"));
     }
+    // A byte-order mark is not content. A request file saved by Notepad (or any
+    // Windows tool that marks UTF-8 that way) starts with one, and `serde_json`
+    // read it as a stray character and failed the whole request — answered as
+    // *"the transfer may have been truncated"*, which is a wrong reason for a
+    // body that arrived whole. The CLI strips the same mark from a `.ksav` file
+    // for the same reason (#437).
+    if let Some(rest) = body.strip_prefix('\u{feff}') {
+        body = rest.to_string();
+    }
     Ok(body)
 }
 
@@ -383,9 +392,20 @@ fn handle(mut request: tiny_http::Request, addr_str: &str) {
     match method {
         Method::Options => {
             let cors = cors_header(&request, addr_str);
+            // `X-Ksav-Token` beside the content type: `KSAV_TOKEN` makes that
+            // header mandatory on every `Native` service, and the browser client
+            // sends it on every request (`app/src/served.ts`). The same-origin
+            // build needs no preflight, but the dev server on port 5173 is an
+            // origin this server deliberately allows, and its browser asks what
+            // it may send before it sends anything. The preflight named only the
+            // content type, so the browser refused the real request and every
+            // native service was unreachable from `npm run dev` with a token set.
             let resp = Response::empty(204)
                 .with_header(header("Access-Control-Allow-Methods", "POST, GET, OPTIONS"))
-                .with_header(header("Access-Control-Allow-Headers", "Content-Type"));
+                .with_header(header(
+                    "Access-Control-Allow-Headers",
+                    "Content-Type, X-Ksav-Token",
+                ));
             let _ = request.respond(with_cors(resp, cors));
         }
         Method::Get => serve_static(request, &url),

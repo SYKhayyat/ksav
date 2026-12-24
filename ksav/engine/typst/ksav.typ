@@ -2250,11 +2250,12 @@
   let sz = _fn_pick(cfg.at("גודל", default: ()), tier, 0.85em)
   let st = _fn_pick(cfg.at("סגנון", default: ()), tier, "normal")
   let cl = _fn_pick(cfg.at("צבע", default: ()), tier, luma(0))
+  let fam = _fn_pick(cfg.at("גופן", default: ()), tier, none)
   // Tier 1 is an ordinary footnote, and since #הערה now *is* tier 1 it has to
   // stay byte-identical to one: a text() wrapper forcing "normal" and black
   // would quietly strip a slant or a colour the surrounding document had set.
-  if sz == 1em and st == "normal" and cl == luma(0) { body } else {
-    text(size: sz, fill: cl, _ks_style(st, body))
+  if sz == 1em and st == "normal" and cl == luma(0) and fam == none { body } else {
+    text(..(if fam != none { (font: _font_chain(fam)) } else { (:) }), size: sz, fill: cl, _ks_style(st, body))
   }
 }
 
@@ -3079,6 +3080,8 @@
   // whole shipped ramp of this apparatus, every band below the first, has been
   // asking for a slant that came back upright.
   {
+    let f = _ap_pick(cfg, "גופן", g, none)
+    set text(..(if f != none { (font: _font_chain(f)) } else { (:) }))
     set par(..(if ריווח_שורה != none { (leading: ריווח_שורה) } else { (:) }))
     // Line numbers are the **body's**. An apparatus is margin furniture, and it
     // was being numbered along with the prose — a band of commentary came out
@@ -6520,7 +6523,10 @@
   _cfg_validate("הגדרות_הערות_צד", opts.named(), _sn_defaults, extra: _sn_own_keys)
   _sn_cfg.update(c => { let d = c; for (k, v) in opts.named() { d.insert(k, v) }; _nt_explicit(d, opts.named()) })
 }
-#let _sn_wrap(cfg, mark, body) = text(
+#let _sn_wrap(cfg, mark, body) = {
+  let fam = cfg.at("גופן", default: none)
+  text(
+  ..(if fam != none { (font: _font_chain(fam)) } else { (:) }),
   size: cfg.at("גודל", default: 0.78em),
   // Slant and weight, which a side column had no way to ask for. A peirush
   // running down the margin set in italic is an ordinary arrangement in a
@@ -6540,6 +6546,7 @@
     [#super[#mark] #body]
   }),
 )
+}
 
 // A sidenote's marker, in the document's own numerals.
 //

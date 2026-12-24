@@ -72,3 +72,20 @@ fn a_font_override_still_gets_the_pointed_fallback_chain() {
         );
     }
 }
+
+/// `גופן` on the shared note style is a real setting, not a dead knob: the
+/// note entry prints in the family it names.
+#[test]
+fn a_note_font_setting_sets_the_note_entry_font() {
+    let body = "#הגדרות_טקסט_הערות(גופן: \"David Libre\")\nטקסט#הערה[הערה פנימית]\n";
+    let doc = ksav_engine::probe::layout(body, &DocConfig::default()).expect("lays out");
+    let runs = ksav_engine::probe::text_runs(&doc);
+    let entry = runs
+        .iter()
+        .find(|r| r.text.contains("הערה פנימית"))
+        .unwrap_or_else(|| panic!("no note entry run: {runs:?}"));
+    assert_eq!(
+        entry.font, "David Libre",
+        "the note font setting was ignored: {runs:?}"
+    );
+}

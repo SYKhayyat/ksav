@@ -230,6 +230,22 @@ fn a_split_pointed_cluster_is_carried_once_in_the_text_layer() {
     );
 }
 
+/// A pointed cluster with cantillation can split a single base letter or mark
+/// into a zero-width text object of its own, whose `/ActualText` is just that
+/// one character while the full cluster is carried beside it. That one
+/// character is a duplicate too, and extracting the page showed the letter
+/// twice (`בְּרֵאשִׁ֖ית` has a repeated shin). Empty it as well.
+#[test]
+fn a_single_character_mark_object_in_a_taamim_cluster_does_not_repeat() {
+    let body = "בְּרֵאשִׁ֖ית בָּרָ֣א אֱלֹהִ֑ים\n";
+    let bytes = compile_pdf(body, &DocConfig::default());
+    assert_eq!(
+        ksav_engine::pdftext::duplicate_actual_text_spans(&bytes),
+        0,
+        "a cantillated cluster repeats a letter or mark in /ActualText"
+    );
+}
+
 /// The ActualText half of the pass, on a PDF built by hand: the mark-only
 /// span's ActualText is emptied, the base glyph's span keeps it, and both
 /// glyphs are still drawn.

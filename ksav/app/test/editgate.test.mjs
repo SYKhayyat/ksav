@@ -8,7 +8,7 @@
 // and show no crash panel.
 
 import { check, ok } from "./harness.mjs";
-import { openApp } from "./pageserve.mjs";
+import { engineInBundle, openApp } from "./pageserve.mjs";
 import { beginEdit, editPending } from "../.tmp-test/editgate.mjs";
 import { keymap, runScopeHandlers } from "@codemirror/view";
 import { EditorState } from "@codemirror/state";
@@ -408,6 +408,15 @@ export async function run() {
       await setDoc("שלום");
       await page.waitForTimeout(150);
       await page.selectOption("#heading-level", "1");
+      // Registered after the gate's own capture listener, so the writer's paste
+      // is stopped before it reaches this one and only the replay is counted:
+      // a held paste replayed as typing raises none, one replayed as a paste
+      // raises one.
+      await page.evaluate(() => {
+        window.__pastes = 0;
+        window.addEventListener("paste", () => window.__pastes += 1, true);
+      });
+      const pastesBefore = 0;
       await page.evaluate((sel) => {
         const el = document.querySelector(sel);
         const data = new DataTransfer();
@@ -416,7 +425,17 @@ export async function run() {
       }, source);
       await page.waitForTimeout(2500);
       const text = await readDoc();
-      ok(`a source packet pasted during a pending heading still becomes the quote (${text})`, text.includes("#ציטוט[מקור]"));
+      const pastes = await page.evaluate((before) => window.__pastes - before, pastesBefore);
+      ok(`a held paste is replayed as a paste event, not as typing (${pastes})`, pastes >= 1);
+      // The offline bundle has no Girsa half (`sourcesOf` is null), so there is
+      // no packet on its clipboard to read and the pasted words stay words.
+      // The wire build asks the engine for the packet and shows the quote.
+      ok(
+        engineInBundle()
+          ? `a held paste in the offline bundle still lands in the pending heading (${text})`
+          : `a source packet pasted during a pending heading still becomes the quote (${text})`,
+        engineInBundle() ? text.includes("מילים") : text.includes("#ציטוט[מקור]"),
+      );
       await noCrash("paste packet");
       packet = null;
       mode = { delay: 0, fail: 0 };

@@ -56,6 +56,13 @@ async function roomFor(bytes: number): Promise<boolean> {
 }
 
 export async function attachAsset(f: File, kind: DocAsset["kind"]): Promise<string | null> {
+  // The document the picker was opened for, named once. Reading the file and
+  // waiting in the save queue are awaits, and either can outlive a document
+  // switch: using `runtime.currentDoc` after them put the attachment on the
+  // *arriving* document (or saved it there) and left the document the writer
+  // attached to without its image.
+  const doc = runtime.currentDoc;
+  if (!doc) return null;
   if (f.size > MAX_ASSET_BYTES) {
     setStatus(tf("assetTooBig", humanSize(f.size), humanSize(MAX_ASSET_BYTES)), "err");
     return null;
@@ -64,9 +71,9 @@ export async function attachAsset(f: File, kind: DocAsset["kind"]): Promise<stri
     setStatus(t("storageFull"), "err");
     return null;
   }
-  const name = docs.uniqueAssetName(runtime.currentDoc.assets, f.name);
+  const name = docs.uniqueAssetName(doc.assets, f.name);
   const added: DocAsset = { name, data: await readAsDataUrl(f), kind };
-  runtime.currentDoc.assets.push(added);
+  doc.assets.push(added);
   try {
     // The live text, and in the same queue the saves use. This write used to
     // carry `doc.body` as it stood when the file was picked — behind the editor
@@ -74,12 +81,12 @@ export async function attachAsset(f: File, kind: DocAsset["kind"]): Promise<stri
     // the save queue rather than in it: a save that carried the newer text
     // could land first and be overwritten by this older copy, losing every
     // character typed since the previous save.
-    if (runtime.view) runtime.currentDoc.body = runtime.docText();
-    await save.serialized(() => docs.putDoc(runtime.currentDoc));
+    if (runtime.view && runtime.currentDoc === doc) doc.body = runtime.docText();
+    await save.serialized(() => docs.putDoc(doc));
   } catch (e) {
     // Take the attachment back out rather than leaving the in-memory document
     // referring to bytes that were never stored.
-    runtime.currentDoc.assets = runtime.currentDoc.assets.filter((a) => a !== added);
+    doc.assets = doc.assets.filter((a) => a !== added);
     reportSaveFailure(e);
     return null;
   }
@@ -95,7 +102,7 @@ export async function attachAsset(f: File, kind: DocAsset["kind"]): Promise<stri
   //
   // Here rather than in `addFont`, because attaching is the fact: whatever the
   // caller does next, this document's bytes are not the file's bytes any more.
-  save.markFileDirty();
+  save.markFileDirty(doc.id);
   return name;
 }
 

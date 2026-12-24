@@ -358,7 +358,7 @@ export function setStyleArgs(
     // Nothing left to say: remove the call rather than leaving `#הגדרות_כותרות()`
     // sitting in the document doing nothing.
     if (!existing) return doc;
-    return trimBlankLine(doc.slice(0, existing.from) + doc.slice(existing.to));
+    return withoutStyleCall(doc, existing.from, existing.to);
   }
 
   const out = existing ? existing.lang : lang;
@@ -377,8 +377,16 @@ export function setStyleArgs(
   return rendered + "\n" + doc;
 }
 
-function trimBlankLine(s: string): string {
-  return s.replace(/\n{3,}/g, "\n\n");
+/** Remove one call and tidy only the newline run where it stood. */
+function withoutStyleCall(doc: string, from: number, to: number): string {
+  const before = doc.slice(0, from);
+  const after = doc.slice(to);
+  const left = /\n+$/.exec(before)?.[0] ?? "";
+  const right = /^\n+/.exec(after)?.[0] ?? "";
+  if (left && right && left.length + right.length > 2) {
+    return before.slice(0, before.length - left.length) + "\n\n" + after.slice(right.length);
+  }
+  return before + after;
 }
 
 // ------------------------------------------------------- the per-instance layer

@@ -83,6 +83,13 @@ export async function run() {
   }
 
   {
+    // Removing a style call must not reformat spacing elsewhere in the sefer.
+    const doc = "א\n\n\nב\n#הגדרות_כותרות(קו: true)";
+    const out = styles.setStyleArgs(doc, "headings", { קו: null });
+    check("removing a call leaves unrelated blank lines alone", out, "א\n\n\nב\n");
+  }
+
+  {
     check(
       "writing nothing to a document that has nothing changes nothing",
       styles.setStyleArgs("גוף", "headings", { קו: null }),

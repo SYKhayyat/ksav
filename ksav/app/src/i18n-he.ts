@@ -500,6 +500,7 @@ export const HE: Dict = {
   emittedFile: "איזה קובץ",
   emittedGaps: "{0} דברים שהמנוע הזה אינו מדפיס כפי שנכתבו",
   emittedLine: "שורה {0}",
+  diagLine: "שורה {0}",
   "commandGap.refused": "{0} אינו מדפיס זאת",
   "commandGap.approximate": "{0} מדפיס זאת אחרת",
   jobBuilding: "בונה…",

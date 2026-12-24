@@ -479,6 +479,7 @@ export const EN: Dict = {
   emittedFile: "Which file",
   emittedGaps: "{0} things this engine does not print as written",
   emittedLine: "line {0}",
+  diagLine: "line {0}",
   "commandGap.refused": "{0} does not print this",
   "commandGap.approximate": "{0} prints this differently",
   jobBuilding: "building…",

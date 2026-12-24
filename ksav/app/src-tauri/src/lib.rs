@@ -111,12 +111,28 @@ fn ksav_dictionary_read(app: tauri::AppHandle) -> Result<String, String> {
 #[tauri::command]
 fn ksav_dictionary_write(app: tauri::AppHandle, contents: String) -> Result<(), String> {
     let path = dictionary_path(&app)?;
+    write_dictionary(&path, &contents).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Write the dictionary at `path`, creating its directory if it is not there.
+///
+/// The same write a document gets ([`write_beside`]), and for the same reasons:
+///
+/// - a machine that stops mid-write keeps the dictionary it had, because the
+///   new text lands in a neighbour and is renamed over;
+/// - a dictionary the writer symlinked into Dropbox or into git stays a
+///   symlink, and the file it names gets the words (`#299` fixed this for
+///   documents and left the dictionary behind). `ksav_dictionary_where` tells
+///   the writer that symlinking it is the point of it being a file, and the old
+///   `with_extension("writing")` + rename replaced the link itself with a
+///   regular file;
+/// - two Ksav windows sharing one dictionary do not write the same `.writing`
+///   neighbour at once.
+fn write_dictionary(path: &Path, contents: &str) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        std::fs::create_dir_all(dir)?;
     }
-    let temp = path.with_extension("writing");
-    std::fs::write(&temp, contents).map_err(|e| format!("{}: {e}", temp.display()))?;
-    std::fs::rename(&temp, &path).map_err(|e| format!("{}: {e}", path.display()))
+    write_beside(path, contents)
 }
 
 /// The path, so the window can tell the writer where their words are.
@@ -2007,6 +2023,60 @@ mod tests {
         // …and only that one.
         assert!(!allowed.permits(&dir.join("other.ksav")));
         let _ = std::fs::remove_file(&file);
+    }
+
+    /// Create a file symlink, or say it was not possible on this account.
+    ///
+    /// Windows needs SeCreateSymbolicLinkPrivilege (Administrator, or Developer
+    /// Mode); an account without it gets `false` and the test says it skipped.
+    fn make_file_symlink(target: &Path, link: &Path) -> bool {
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(target, link).is_ok()
+        }
+        #[cfg(windows)]
+        {
+            std::os::windows::fs::symlink_file(target, link).is_ok()
+        }
+        #[cfg(not(any(unix, windows)))]
+        {
+            let _ = (target, link);
+            false
+        }
+    }
+
+    #[test]
+    fn a_dictionary_save_keeps_a_symlink_to_the_real_file() {
+        // `ksav_dictionary_where` tells the writer their dictionary is a file
+        // they own — *"backing it up or symlinking it is the whole point"* —
+        // and a save used to replace the link with a regular file, leaving the
+        // real dictionary (in Dropbox, in git, beside the seforim) untouched.
+        let dir = std::env::temp_dir().join(format!("ksav-dictionary-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let real = dir.join("real dictionary.txt");
+        std::fs::write(&real, "מילה\n").unwrap();
+        let link = dir.join("dictionary.txt");
+        if !make_file_symlink(&real, &link) {
+            eprintln!("note: skipped — this account may not create symbolic links");
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+
+        write_dictionary(&link, "מילה חדשה\n").unwrap();
+        assert!(
+            std::fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink(),
+            "a save replaced the writer's symlink with a regular file"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&real).unwrap(),
+            "מילה חדשה\n",
+            "the real dictionary, which the link names, did not get the words"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

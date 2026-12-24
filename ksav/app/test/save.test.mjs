@@ -288,6 +288,26 @@ export async function run() {
       notOk("…and the next save clears it", hasUnsavedChanges());
     }
 
+    // A library-only document has no file to be behind. `scheduleSave` marked
+    // it dirty for the dot, and the save never cleared that because the file
+    // write was assumed to be the thing that does. The mark outlived the save
+    // and kept telling the leaving hooks that a saved document was unsaved.
+    {
+      const doc = { id: "library-only", title: "ספרייה", body: "שמור", updated: 1, assets: [] };
+      runtime.setCurrentDoc(doc);
+      runtime.setCurrentBinding(null);
+      runtime.setView({
+        state: { doc: { toString: () => "שמור", length: 4 } },
+        dispatch() {},
+        focus() {},
+      });
+      markFileSaved("library-only");
+      scheduleSave();
+      await saveNow();
+      notOk("a saved library-only document is not a file behind", hasUnsavedFileChanges("library-only"));
+      check("…and it is not left in the dirty set", dirtyDocuments().includes("library-only"), false);
+    }
+
     // The same race on the *bound file*, which had it too: the dot in the title
     // bar was dropped by an autosave that had already read the text when the
     // writer typed again, so a document that was behind its file said it was

@@ -815,14 +815,39 @@ function parseTable(
   labelOf: ((n: Node) => string | undefined) | null = null,
 ): TableModel {
   const cells: TableModel["cells"] = [];
-  for (const c of node.children) {
-    if (c.role !== "cell" || !c.bodies[0]) continue;
+  // Read the table's arguments in order. A cell is either a cell call or a
+  // bare content argument, which Typst treats as a cell too
+  // (`#טבלה(עמודות: 2, [א], [ב])`). Walking the node's children alone left
+  // every bare table empty in the view that promises to look like the page.
+  const args = node.args ? splitArgs(s.text, node.args.from, node.args.to) : [];
+  for (const g of args) {
+    if (topLevelColon(s.text, g.from, g.to) >= 0) continue;
+    const slice = s.text.slice(g.from, g.to);
+    const lead = slice.length - slice.trimStart().length;
+    const first = g.from + lead;
+    const child = node.children.find((c) => c.role === "cell" && c.from === first);
+    if (child) {
+      if (!child.bodies[0]) continue;
+      cells.push({
+        html: renderInline(s, child.bodies[0].from, child.bodies[0].to, open, labelOf),
+        header: child.header === true,
+        span: child.span ?? 1,
+        from: child.bodies[0].from,
+        to: child.bodies[0].to,
+      });
+      continue;
+    }
+    const trimmed = slice.trim();
+    const end = g.to - (slice.length - slice.trimEnd().length);
+    const from = trimmed.startsWith("[") ? first + 1 : first;
+    const to = trimmed.endsWith("]") ? end - 1 : end;
+    if (to < from) continue;
     cells.push({
-      html: renderInline(s, c.bodies[0].from, c.bodies[0].to, open, labelOf),
-      header: c.header === true,
-      span: c.span ?? 1,
-      from: c.bodies[0].from,
-      to: c.bodies[0].to,
+      html: renderInline(s, from, to, open, labelOf),
+      header: false,
+      span: 1,
+      from,
+      to,
     });
   }
   return { cols: node.cols ?? 2, cells };

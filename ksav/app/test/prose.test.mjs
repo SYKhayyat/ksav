@@ -137,6 +137,30 @@ export async function run() {
     ok("prose: and so is the daf", covered.includes("ב."));
   }
 
+  // ---- a table's bare cells are cells to Typst too ----
+  // `#טבלה(עמודות: 2, [א], [ב])` lays out a grid with the two words in it, but
+  // prose mode read only cell nodes, so the view that promises to look like the
+  // page drew an empty table for it.
+  {
+    const bare = `#טבלה(עמודות: 2, [א], [ב],)\n`;
+    const st = EditorState.create({ doc: bare, selection: { anchor: 0 }, extensions: [proseMode] });
+    let html = null;
+    let cellStarts = [];
+    const it4 = st.field(proseMode).deco.iter();
+    while (it4.value) {
+      const w = it4.value.spec.widget;
+      if (w?.constructor?.name === "TableWidget") {
+        html = w.html;
+        cellStarts = w.cells.map((c) => c.from);
+      }
+      it4.next();
+    }
+    ok("prose: a table of bare cells still draws a table", html !== null);
+    ok("prose: and its first bare cell is in the grid", html?.includes("<td>א</td>"), `${html}`);
+    ok("prose: and its second bare cell is in the grid", html?.includes("<td>ב</td>"), `${html}`);
+    check("prose: clicking a bare cell lands inside its words", cellStarts, [bare.indexOf("א"), bare.lastIndexOf("ב")]);
+  }
+
   // ---- escapes draw the character, not the backslash (#342) ----------------
   //
   // An imported `[א]` is stored `\[א\]`. The page shows the bracketed letter;

@@ -199,6 +199,20 @@ export async function run() {
     check("a deleted document is gone from the index", docs.library().filter((e) => e.id === doomed.id).length, 0);
     check("…and from the store", await docs.getDoc(doomed.id), null);
     check("…and takes its history with it", (await docs.snapshots(doomed.id)).length, 0);
+
+    // The tombstone used to be checked only at the start of putDoc, before the
+    // store awaits. A save already in flight when the writer deleted the
+    // document landed its record after the delete transaction, and the next
+    // boot rebuilt the library from the store and brought the document back.
+    const racing = await docs.createDoc("רץ", "אחד");
+    const saving = docs.putDoc({ ...racing, body: "שנים" });
+    const deleting = docs.deleteDoc(racing.id);
+    await Promise.all([saving, deleting]);
+    check(
+      "a save in flight when its document is deleted does not resurrect it",
+      await store.get(store.DOCS, racing.id),
+      null,
+    );
   }
 
   // ------------------------------------------------------------ history

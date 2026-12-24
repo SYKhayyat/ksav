@@ -569,6 +569,11 @@ export async function putDoc(doc: KsavDoc): Promise<void> {
     if (!written) {
       throw new Error("NotAllowedError: the file this document is bound to could not be written");
     }
+    // The tombstone was checked before the write was awaited. A delete that
+    // arrived while the file write was in flight is just as final, and writing
+    // the metadata record now would put the deleted document back into the
+    // library on the next boot.
+    if (deletedDocs.has(doc.id)) return;
     await putFileMetadata(doc);
     return;
   }
@@ -587,12 +592,17 @@ export async function putDoc(doc: KsavDoc): Promise<void> {
     // from this same window (a setup change beside a save) from colliding with
     // each other — they are one window, and the store serialises them anyway.
     await store.updateMany<KsavDoc>(DOCS, saved.id, (cur) => {
+      // The tombstone was checked before `fileAssets` awaited the store, so a
+      // delete could land while this save was in flight. Checking again inside
+      // the transaction is what stops a late save from resurrecting the
+      // deleted document's record after the delete transaction has committed.
+      if (deletedDocs.has(saved.id)) return undefined;
       const curRev = cur?.rev ?? 0;
       if (cur && cur.writer !== WRITER && curRev !== expected) throw new StorageConflictError();
       nextRev = curRev + 1;
       return [[saved.id, { ...saved, assets: thin, rev: nextRev, writer: WRITER }]];
     });
-    seenRev.set(saved.id, nextRev);
+    if (nextRev) seenRev.set(saved.id, nextRev);
   } finally {
     // The record now names the blobs, so the sweep needs no protecting from
     // this window any more — whether the record was written or the write failed

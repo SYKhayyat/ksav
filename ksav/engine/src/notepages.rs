@@ -172,7 +172,7 @@ pub(crate) fn misplaced_notes(
 }
 
 #[cfg(test)]
-thread_local! {
+std::thread_local! {
     static PAIR_STEPS: std::cell::Cell<usize> = std::cell::Cell::new(0);
 }
 
@@ -188,7 +188,7 @@ fn last_call_before(by_call: &[(usize, usize)], at: usize) -> Option<usize> {
     while lo < hi {
         #[cfg(test)]
         count_pair_step();
-        let mid = lo + (hi - lo) / 2;
+        let mid = usize::midpoint(lo, hi);
         if by_call[mid].0 < at {
             lo = mid + 1;
         } else {

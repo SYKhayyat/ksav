@@ -160,7 +160,7 @@ export function sameNarrow(a: NarrowTo | null, b: NarrowTo | null): boolean {
  * the order their bodies stand in the file, because that is the order
  * decorations must be given in; a deferred note's body is at the end of the
  * file and is shown there.
- *
+ */
 /**
  * The cache key for a list: its scope, and the note the list is anchored on.
  *
@@ -355,8 +355,8 @@ function listAfter(doc: string, held: Held, scope: Scope, now: Scan, all: readon
     const shift = (at: number) => (at >= oldTail ? at + delta : at);
     const marker = shift(p.marker);
     const markerTo = shift(p.markerTo);
-    const def = p.def && { from: shift(p.def.from), to: shift(p.def.to) };
-    const sameDef = (!def && !p.def) || (!!def && !!p.def && def.from === p.def.from && def.to === p.def.to);
+    const def = p.def ? { from: shift(p.def.from), to: shift(p.def.to) } : undefined;
+    const sameDef = def?.from === p.def?.from && def?.to === p.def?.to;
     return by === 0 && marker === p.marker && markerTo === p.markerTo && sameDef
       ? p
       : { from: p.from + by, to: p.to + by, marker, markerTo, label: p.label, ...(def ? { def } : {}) };

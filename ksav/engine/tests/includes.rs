@@ -632,7 +632,14 @@ fn a_deep_diamond_expands_whole_and_says_nothing() {
 fn a_chain_of_twenty_parts_expands_whole() {
     let mut parts: HashMap<String, String> = HashMap::new();
     for i in 0..20 {
-        parts.insert(format!("p{i}"), format!("שורה {i}\n#כלול(\"p{}\")", i + 1));
+        // The last link includes nothing: a missing part is reported as its
+        // own problem, and this test is about depth rather than a dangling name.
+        let body = if i == 19 {
+            format!("שורה {i}\n")
+        } else {
+            format!("שורה {i}\n#כלול(\"p{}\")", i + 1)
+        };
+        parts.insert(format!("p{i}"), body);
     }
     let out = ksav_engine::include::expand(
         "#כלול(\"p0\")",

@@ -668,7 +668,14 @@ mod tests {
         // than_followed` and the diamond tests hold.
         let mut map = HashMap::new();
         for i in 0..30 {
-            map.insert(format!("p{i}"), format!("שורה {i}\n#כלול(\"p{}\")", i + 1));
+            // The last link includes nothing: a missing part is a problem of
+            // its own, and this test is about depth, not about a dangling name.
+            let body = if i == 29 {
+                format!("שורה {i}\n")
+            } else {
+                format!("שורה {i}\n#כלול(\"p{}\")", i + 1)
+            };
+            map.insert(format!("p{i}"), body);
         }
         let out = expand("#כלול(\"p0\")", &map, Limits::default());
         assert!(out.problems.is_empty(), "{:?}", out.problems);

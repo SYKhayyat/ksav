@@ -153,6 +153,25 @@ function clearPageField(key: Field): void {
 }
 
 /**
+ * The sheet height a percentage reserve is a share of, in centimetres.
+ *
+ * A custom page size only replaces the named paper when *both* dimensions are
+ * set; otherwise the named paper is the sheet. The old code read
+ * `page_height_cm` and fell back to A4 when it was absent, so 10% on A5 or
+ * Letter was computed from the wrong page.
+ */
+export function sheetHeightCm(cfg: {
+  paper?: string;
+  page_width_cm?: number;
+  page_height_cm?: number;
+}): number {
+  const { page_width_cm: w, page_height_cm: h } = cfg;
+  if (typeof w === "number" && Number.isFinite(w) && typeof h === "number" && Number.isFinite(h)) return h;
+  const paper = PAPERS.find((p) => p.name === paperName(cfg.paper ?? "a4"));
+  return paper?.h_cm ?? PAPERS[0].h_cm;
+}
+
+/**
  * The page-foot reserve row: a length (`2cm`, `40pt`) or a percent of a
  * chosen base, blank meaning the engine decides. The percent is converted
  * to centimetres here — the engine's knob is centimetres — using the open
@@ -193,7 +212,7 @@ function reserveRow() {
     if (raw.endsWith("%")) {
       const frac = Number(raw.slice(0, -1)) / 100;
       if (!Number.isFinite(frac)) return;
-      const pageH = Number(settingsWiring().live("page_height_cm")) || 29.7;
+      const pageH = sheetHeightCm(docConfig());
       const mTop = Number(settingsWiring().live("margin_top_cm") ?? settingsWiring().live("margin_cm") ?? 2.5);
       const mBot = Number(settingsWiring().live("margin_bottom_cm") ?? settingsWiring().live("margin_cm") ?? 2.5);
       const baseH = (base).value === "text" ? pageH - mTop - mBot : pageH;

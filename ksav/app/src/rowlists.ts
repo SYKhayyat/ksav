@@ -342,12 +342,33 @@ export async function renderOutline() {
   // scan drops a stale one.
   if (!runtime.view || docTextOf(runtime.view.state.doc) !== doc) return;
   const rows = panelrows.outlineList(answer);
+  // A row's offset is the engine's — the `#` of the heading's command, which is
+  // not text and so prints nowhere. A writer who clicks a heading in the map
+  // and then asks "where did this print" (or watches the preview) got no answer
+  // at all, because a position inside a command name prints nothing. Land the
+  // caret on the heading's own words where the line holds them, and keep the
+  // engine's offset where it does not.
+  for (const r of rows.rows) {
+    if (r.does.kind !== "jump") continue;
+    const at = titleOffsetOf(doc, r.does.at, r.label);
+    if (at !== null) r.does.at = at;
+  }
   // Every home the list has: the drawer, and a pane if the writer docked it.
   // A class rather than an id, for the same reason the preview stopped being
   // `#preview` — "the outline" is however many of them are on screen.
   for (const host of document.querySelectorAll<HTMLElement>(".outline-list")) {
     drawList(host, rows, LOOKS.outline);
   }
+}
+
+/** Where a heading's title begins on its line, or null when the line does not hold it. */
+function titleOffsetOf(doc: string, from: number, title: string): number | null {
+  if (!title) return null;
+  const nl = doc.indexOf("\n", from);
+  const line = doc.slice(from, nl < 0 ? doc.length : nl);
+  const open = line.indexOf("[");
+  const i = line.indexOf(title, open >= 0 ? open + 1 : 0);
+  return i < 0 ? null : from + i;
 }
 
 /**

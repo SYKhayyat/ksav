@@ -235,6 +235,40 @@ try {
     }
   }
 
+  // ---- clicking a heading in the outline scrolls the preview to where it printed
+  {
+    const filler = Array.from({ length: 60 }, (_, i) => `שורה ${i} טקסט רגיל מאוד כאן.`).join("\n\n");
+    const doc = `#hlevel(level: 1)[פרק ראשון]\n${filler}\n\n#hlevel(level: 1)[פרק שני]\nסוף הטקסט.\n`;
+    const { page, errors, close } = await openDoc(app, "outlinepreview.ksav", doc);
+    try {
+      await page.locator('[data-pane-act="menu"]').first().click();
+      await page.locator('.pane-menu [data-pane-act="split-across"]').first().click();
+      await page.waitForTimeout(500);
+      const panes = page.locator("[data-pane]");
+      const last = panes.nth((await panes.count()) - 1);
+      await last.locator('[data-ml="mode"]').click();
+      await page.locator('[data-ml-mode="preview"]').click();
+      await page.waitForFunction(() => document.querySelectorAll(".preview-host .page").length >= 2, null, { timeout: 60_000 }).catch(() => {});
+      await page.waitForTimeout(1500);
+      const pages = await page.locator(".preview-host .page").count();
+      record("outline→preview: the document laid out over more than one page", pages >= 2, `${pages} page(s)`);
+      await panes.nth(0).locator(".cm-content").click();
+      await page.keyboard.press("Control+k");
+      await page.waitForTimeout(300);
+      await page.locator("#palette-input").fill("מפת מסמך");
+      await page.waitForTimeout(300);
+      await page.locator("#palette-list .pal-item").first().click();
+      await page.waitForTimeout(1000);
+      await page.locator('.outline-item').filter({ hasText: "פרק שני" }).first().click();
+      await page.waitForTimeout(1500);
+      const scrolled = await page.evaluate(() => document.querySelector(".preview-host")?.scrollTop ?? 0);
+      record("outline: a heading clicked in the map scrolls the preview to its page", scrolled > 0, `preview scrollTop ${scrolled}`);
+      record("outline→preview: nothing threw", errors.length === 0, errors.slice(0, 3).join(" | "));
+    } finally {
+      await close();
+    }
+  }
+
   // ---- the source window of the find drawer reports a pointed hit with the
   //      writer's own offsets, so clicking it lands on the word
   {

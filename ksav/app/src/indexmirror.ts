@@ -168,6 +168,21 @@ export function mirrorNotes(
     installIndex(text, spansOf(rows, text));
   };
 
+  /**
+   * An answer that could not be applied — a delta whose length disagrees with
+   * the text, or a range past the rows — left the index not describing the text
+   * on screen until the writer's *next* edit triggered `open`. After a note was
+   * inserted (an edit `carryIndex` refuses) that meant the notes box stayed on
+   * its pending stand-in, showing the whole source, until another key was
+   * pressed. Ask for the whole text as it is now instead, with a small limit so
+   * a permanently disagreeing engine cannot loop.
+   */
+  let retries = 0;
+  function retry(): void {
+    if (closed || retries++ > 3) return;
+    open(latest);
+  }
+
   const send = async (batch: NonNullable<typeof waiting>) => {
     if (waiting === batch) waiting = null;
     // Lost while this waited: the next change starts over, and these edits
@@ -183,17 +198,20 @@ export function mirrorNotes(
       }
       if (!answer || !engine) {
         lost = true;
+        retry();
         return;
       }
       const oldText = engine.text;
       const text = oldText.slice(0, edit.from) + edit.insert + oldText.slice(edit.to);
       if (answer.length !== text.length) {
         lost = true;
+        retry();
         return;
       }
       if ("inserted" in answer) {
         if (answer.from + answer.removed > engine.rows.length) {
           lost = true;
+          retry();
           return;
         }
         const shift = text.length - oldText.length;
@@ -214,8 +232,10 @@ export function mirrorNotes(
   const acceptWhole = (doc: Doc, text: string, answer: NotesWhole) => {
     if (answer.length !== text.length) {
       lost = true;
+      retry();
       return;
     }
+    retries = 0;
     engine = { text, rows: answer.notes };
     installFor(doc, text, answer.notes);
   };

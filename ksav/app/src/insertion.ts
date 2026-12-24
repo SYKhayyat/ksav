@@ -43,6 +43,7 @@ import { editDoc, setStatus } from "./runtime";
 import { docConfig, settings } from "./settings";
 import { docTextOf } from "./spans";
 import { t, tf } from "./i18n";
+import { noteFor } from "./notes";
 
 // # The wiring
 //
@@ -275,6 +276,19 @@ export async function insertSnippet(rawSnippet: string): Promise<boolean> {
   const sel = v.state.selection.main;
   const selText = v.state.sliceDoc(sel.from, sel.to);
   const doc = docTextOf(v.state.doc);
+
+  // A note is a layout, and the pure rules already know one when they see it
+  // (`notes.noteFor`). Answering that here — before the engine's plan is
+  // awaited — is what makes the marker exist by the time the writer's next
+  // keystroke arrives: with the round trip in front of it, typing after the
+  // footnote key landed in the prose and the insertion was dropped because the
+  // text it had asked about was gone.
+  const known = noteFor(rawSnippet);
+  if (known) {
+    if (insertWiring().returnFromNote(v)) return true;
+    await insertWiring().applyNotePick(known.pick, { to: sel.to, text: selText, marker: known.marker });
+    return true;
+  }
 
   let answer: InsertEditAnswer;
   try {

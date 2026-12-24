@@ -351,9 +351,21 @@ function openThisNote(from: panes.Leaf, at: HTMLElement) {
     return;
   }
   openModeStage(from, r.scope, at, () => {
-    // Written through `from`'s own editor, so a mirror forwards it to the
-    // primary and it is one change in the one history.
-    if (r.pin) v.dispatch({ changes: r.pin, userEvent: "input.pin" });
+    // The pin belongs to the note's marker, which lies outside the bodies a
+    // notes box is narrowed to: dispatching it through that box was refused as
+    // "not the text between them", the pin never reached the document, and the
+    // box opened on a note id the document did not hold — "this note is gone"
+    // about the note the writer had just pointed at. Written through the
+    // primary, one change in the one history.
+    if (r.pin) {
+      const target = panestate.primaryView() ?? v;
+      panestate.setForwarding(true);
+      try {
+        target.dispatch({ changes: r.pin, userEvent: "input.pin" });
+      } finally {
+        panestate.setForwarding(false);
+      }
+    }
   });
 }
 

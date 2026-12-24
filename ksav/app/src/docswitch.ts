@@ -608,18 +608,16 @@ export function noteIndexInstalled(text: string): boolean {
       const next = layouts.layoutFor(text);
       const shape = layouts.shape(next);
       if (shape !== opened.shape) {
-        // `setPaneTree` only names the new arrangement; the panes on screen are
-        // rebuilt by the wiring, the same pair `openDoc` calls when a document
-        // arrives in another window shape.
-        panestate.setPaneTree(next);
-        panestate.paneWiring().rebuildPanes();
+        // `redrawTree` draws the window it is handed: the answer that says a
+        // notes box belongs beside the body has to put it on screen, not only
+        // in the tree the next render would read. Each editor is rebuilt once
+        // for the answer, which is the price of the box appearing at all.
+        panestate.redrawTree(next, runtime.currentDoc.layout !== undefined);
         // The focused pane is left as it is: the boxes that survived are new
         // leaves with new ids, and `panehost.renderPanes` seeds them from the
         // focused pane's state — the same document's, so the caret, the undo
         // history and the live text all come across. Panehost drops the focus
         // to a live leaf on its own once the window is drawn.
-        // Saved only where an earlier save already filed the pending window on the record.
-        panestate.rememberPanes(runtime.currentDoc.layout !== undefined);
         // The record follows the window it just derived, so the next answer is
         // read against the boxes that are on screen now.
         derivedWindow = { id: cur.id, shape };

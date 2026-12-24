@@ -1622,5 +1622,21 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_source_index_groups_by_kind_and_sorts_in_shas_order() {
+        let body = "#ציון_מקור(\"ב״ב\", מקום: \"ב.\")\n\n#ציון_מקור(\"ברכות\", מקום: \"ב:\")\n\n#ציון_מקור(\"שבת\", מקום: \"ג.\")\n\n#מפתח_מקורות()\n";
+        let cfg = rtl_setup();
+        let (_exported, files) = package(body, &cfg, &Assets::default());
+        let one = text_of(&files, "OEBPS/text/chapter1.xhtml");
+        let heading = one.find("מפתח המקורות").expect("the index title");
+        let index = &one[heading..];
+        assert!(index.contains("משנה וגמרא"), "the kind group heading is missing: {index}");
+        let positions: Vec<usize> = ["ברכות", "שבת", "בבא בתרא"]
+            .iter()
+            .map(|entry| index.find(entry).unwrap_or_else(|| panic!("{entry} missing from {index}")))
+            .collect();
+        assert!(positions.windows(2).all(|w| w[0] < w[1]), "sefarim are not in Shas order: {index}");
+        assert!(index.contains("href=\"#ksav_ref_"), "{index}");
+    }
 
 }

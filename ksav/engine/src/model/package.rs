@@ -1153,7 +1153,59 @@ pub fn index_list(kind: &IndexKind, options: &[Opt], marks: &[IndexMark]) -> Ind
                 }
             }
         }
-        IndexKind::Sources => {}
+        IndexKind::Sources => {
+            let grouped = !matches!(
+                option_value(options, &["קבוצות", "groups"]),
+                Some(Value::Bool(false))
+            );
+            let mut sefarim: Vec<(String, u32, &'static str, Vec<(String, Vec<u32>)>)> =
+                Vec::new();
+            for m in marks.iter().filter(|m| m.class == "ציון_מקור") {
+                let at = match sefarim.iter().position(|(name, ..)| *name == m.sefer) {
+                    Some(i) => i,
+                    None => {
+                        sefarim.push((m.sefer.clone(), m.order, m.kind, Vec::new()));
+                        sefarim.len() - 1
+                    }
+                };
+                let places = &mut sefarim[at].3;
+                match places.iter().position(|(place, ..)| *place == m.sub) {
+                    Some(i) => places[i].1.push(m.anchor),
+                    None => places.push((m.sub.clone(), vec![m.anchor])),
+                }
+            }
+            sefarim.sort_by(|a, b| {
+                (pad6(a.1), index_sort_key(&a.0)).cmp(&(pad6(b.1), index_sort_key(&b.0)))
+            });
+            let mut last_kind: Option<&'static str> = None;
+            for (name, _order, kind, mut places) in sefarim {
+                if grouped && last_kind != Some(kind) {
+                    last_kind = Some(kind);
+                    items.push(IndexItem::Group(kind_heading(kind).to_string()));
+                }
+                let bare = places
+                    .iter()
+                    .find(|(place, ..)| place.is_empty())
+                    .map(|(_, anchors)| anchors.clone())
+                    .unwrap_or_default();
+                items.push(IndexItem::Entry(IndexEntry {
+                    text: name,
+                    anchors: bare,
+                    indent: 0,
+                    bold: true,
+                }));
+                places.retain(|(place, ..)| !place.is_empty());
+                places.sort_by(|a, b| place_key(&a.0).cmp(&place_key(&b.0)));
+                for (place, anchors) in places {
+                    items.push(IndexItem::Entry(IndexEntry {
+                        text: place,
+                        anchors,
+                        indent: 1,
+                        bold: false,
+                    }));
+                }
+            }
+        }
         IndexKind::Marks(_class) => {}
         IndexKind::Places => {}
     }

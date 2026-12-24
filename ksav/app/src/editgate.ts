@@ -131,9 +131,12 @@ function insertText(text: string): void {
   const view = runtime.view;
   if (!view) return;
   const sel = view.state.selection.main;
+  // The same line-ending rule as the paste handler: CodeMirror stores `\n`,
+  // so a queued paste from Word must measure the text it actually inserted.
+  const insert = text.replace(/\r\n?/g, "\n");
   view.dispatch({
-    changes: { from: sel.from, to: sel.to, insert: text },
-    selection: { anchor: sel.from + text.length },
+    changes: { from: sel.from, to: sel.to, insert },
+    selection: { anchor: sel.from + insert.length },
     scrollIntoView: true,
     userEvent: "input.type",
   });

@@ -93,6 +93,7 @@ pub fn export(doc: &Document, assets: &Assets) -> Exported {
         current_line: None,
         base_bold: false,
         in_note: false,
+        note_stack: Vec::new(),
         channels: channel_placements(&doc.body),
         parts: placed,
         toc_entries: package::contents_entries(&doc.body),
@@ -125,12 +126,26 @@ struct Exporter<'a> {
     current_line: Option<usize>,
     base_bold: bool,
     in_note: bool,
+    /// The notes whose text is open right now, outermost first. Word refuses
+    /// a footnote reference inside a footnote, so a note inside a note is
+    /// kept as a numbered child note gathered under its parent (see
+    /// [`Exporter::write_child_note`]); the stack carries each open note's
+    /// label and the child notes gathered under it.
+    note_stack: Vec<NoteFrame>,
     channels: HashMap<String, Option<Placement>>,
     parts: Vec<ExtraPart>,
     toc_entries: Vec<package::ContentsEntry>,
     next_heading: u32,
     index_marks: Vec<package::IndexMark>,
     next_mark: u32,
+}
+
+/// One open note: its label (`1`, `1.1`, `1.1.1`) and the child notes
+/// gathered under it.
+struct NoteFrame {
+    label: String,
+    next_child: u32,
+    gathered: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -1099,20 +1114,9 @@ impl Exporter<'_> {
 // ---------------------------------------------------------------- notes, images, parts
 
 impl Exporter<'_> {
-    fn write_note(&mut self, note: &Note, props: &Props) {
+    fn write_note(&mut self, note: &Note, _props: &Props) {
         if self.in_note {
-            self.warn(
-                "nested note",
-                "a note inside a note has no Word equivalent — its text is kept inside the outer footnote"
-                    .to_string(),
-            );
-            self.next_mark += package::collect_index_marks(&note.body).len() as u32;
-            let text = flow_text(&note.body);
-            let text = text.trim();
-            if !text.is_empty() {
-                let shown = format!(" ({text})");
-                self.write_text(&shown, props);
-            }
+            self.write_child_note(note);
             return;
         }
         self.warn_note_destination(note);
@@ -1121,11 +1125,23 @@ impl Exporter<'_> {
         let outer = std::mem::take(&mut self.out);
         let was_in_note = self.in_note;
         self.in_note = true;
+        self.note_stack.push(NoteFrame {
+            label: id.to_string(),
+            next_child: 0,
+            gathered: Vec::new(),
+        });
         let prefix =
             "<w:r><w:rPr><w:rStyle w:val=\"FootnoteReference\"/></w:rPr><w:footnoteRef/></w:r>\
              <w:r><w:t xml:space=\"preserve\"> </w:t></w:r>"
                 .to_string();
         self.write_note_flow(&note.body, &prefix);
+        // The notes written inside this one are gathered under it, in the
+        // order their markers appeared.
+        if let Some(frame) = self.note_stack.pop() {
+            for child in frame.gathered {
+                self.out.push_str(&child);
+            }
+        }
         let body = std::mem::replace(&mut self.out, outer);
         self.in_note = was_in_note;
         self.footnotes
@@ -1133,6 +1149,68 @@ impl Exporter<'_> {
         self.out.push_str(&format!(
             "<w:r><w:rPr><w:rStyle w:val=\"FootnoteReference\"/></w:rPr><w:footnoteReference w:id=\"{id}\"/></w:r>"
         ));
+    }
+
+    /// A note inside a note. Word's footnotes cannot hold a footnote
+    /// reference, so the note is kept as the next child note of the note it
+    /// was written in: numbered `parent.n` (a series of its own per parent,
+    /// `1.1`, `1.1.1`, at any depth), marked at the place it was written by a
+    /// superscript link to the child's bookmark, and its text gathered under
+    /// the parent's note body with a link back to that marker.
+    fn write_child_note(&mut self, note: &Note) {
+        self.warn(
+            "nested note",
+            "a note inside a note has no Word footnote form — kept as a numbered child note gathered under its parent, with a two-way link"
+                .to_string(),
+        );
+        let (label, number) = match self.note_stack.last_mut() {
+            Some(frame) => {
+                frame.next_child += 1;
+                (frame.label.clone(), frame.next_child)
+            }
+            None => return,
+        };
+        let label = format!("{label}.{number}");
+        let key = label.replace('.', "_");
+        let marker_bookmark = format!("ksav_note_ref_{key}");
+        let body_bookmark = format!("ksav_note_{key}");
+        let marker_id = self.bookmark_id(&marker_bookmark);
+        let body_id = self.bookmark_id(&body_bookmark);
+        // The marker stays where the note was written, and links to the
+        // child's text below.
+        self.out.push_str(&format!(
+            "<w:bookmarkStart w:id=\"{marker_id}\" w:name=\"{marker_bookmark}\"/>\
+             <w:hyperlink w:anchor=\"{body_bookmark}\">\
+             <w:r><w:rPr><w:rStyle w:val=\"FootnoteReference\"/></w:rPr><w:t>{label}</w:t></w:r>\
+             </w:hyperlink>\
+             <w:bookmarkEnd w:id=\"{marker_id}\"/>"
+        ));
+        let outer = std::mem::take(&mut self.out);
+        self.note_stack.push(NoteFrame {
+            label: label.clone(),
+            next_child: 0,
+            gathered: Vec::new(),
+        });
+        // The child's first paragraph opens with its bookmark and a marker
+        // linking back to where it was written.
+        let prefix = format!(
+            "<w:bookmarkStart w:id=\"{body_id}\" w:name=\"{body_bookmark}\"/>\
+             <w:bookmarkEnd w:id=\"{body_id}\"/>\
+             <w:hyperlink w:anchor=\"{marker_bookmark}\">\
+             <w:r><w:rPr><w:rStyle w:val=\"FootnoteReference\"/></w:rPr><w:t>{label}</w:t></w:r>\
+             </w:hyperlink>\
+             <w:r><w:t xml:space=\"preserve\"> </w:t></w:r>"
+        );
+        self.write_note_flow(&note.body, &prefix);
+        if let Some(frame) = self.note_stack.pop() {
+            for child in frame.gathered {
+                self.out.push_str(&child);
+            }
+        }
+        let body = std::mem::replace(&mut self.out, outer);
+        if let Some(frame) = self.note_stack.last_mut() {
+            frame.gathered.push(body);
+        }
     }
 
     fn warn_note_destination(&mut self, note: &Note) {
@@ -2918,6 +2996,108 @@ mod tests {
             .collect();
         assert!(positions.windows(2).all(|w| w[0] < w[1]), "sefarim are not in Shas order: {index}");
         assert!(index.contains("xlink") || index.contains("w:hyperlink") || document.contains("w:hyperlink"));
+    }
+
+    /// A note inside a note has no Word footnote form, so it becomes a
+    /// numbered child note gathered under its parent with a two-way link, at
+    /// any depth: `1.1`, `1.1.1`, `1.1.1.1`.
+    #[test]
+    fn a_note_inside_a_note_keeps_its_number_marker_and_links_four_deep() {
+        let body = "טקסט#הערה[רמה1 #הערה[רמה2 #הערה[רמה3 #הערה[רמה4]]]] סוף.\n";
+        let cfg = rtl_setup();
+        let (exported, files) = package(body, &cfg, &Assets::default());
+        let document = text_of(&files, "word/document.xml");
+        let footnotes = text_of(&files, "word/footnotes.xml");
+
+        // Only the outermost note is a Word footnote of its own.
+        assert_eq!(
+            footnotes.matches("<w:footnote w:id=\"").count(),
+            1,
+            "{footnotes}"
+        );
+        assert!(footnotes.contains("<w:footnote w:id=\"1\">"), "{footnotes}");
+        assert!(
+            !footnotes.contains("<w:footnoteReference"),
+            "a footnote reference inside a footnote: {footnotes}"
+        );
+        assert!(
+            document.contains("<w:footnoteReference w:id=\"1\"/>"),
+            "{document}"
+        );
+
+        for label in ["1.1", "1.1.1", "1.1.1.1"] {
+            let key = label.replace('.', "_");
+            let body_bookmark = format!("ksav_note_{key}");
+            let marker_bookmark = format!("ksav_note_ref_{key}");
+            assert!(
+                footnotes.contains(&format!("<w:hyperlink w:anchor=\"{body_bookmark}\">")),
+                "no marker link for {label}: {footnotes}"
+            );
+            assert!(
+                footnotes.contains(&format!("<w:hyperlink w:anchor=\"{marker_bookmark}\">")),
+                "no back link for {label}: {footnotes}"
+            );
+            assert!(
+                footnotes.contains(&format!("w:name=\"{body_bookmark}\"")),
+                "no bookmark for {label}: {footnotes}"
+            );
+            assert!(
+                footnotes.contains(&format!("w:name=\"{marker_bookmark}\"")),
+                "no marker bookmark for {label}: {footnotes}"
+            );
+            assert!(
+                footnotes.contains(&format!("<w:t>{label}</w:t>")),
+                "no label {label}: {footnotes}"
+            );
+        }
+        let positions: Vec<usize> = ["רמה1", "רמה2", "רמה3", "רמה4"]
+            .into_iter()
+            .map(|t| {
+                footnotes
+                    .find(t)
+                    .unwrap_or_else(|| panic!("{t} missing: {footnotes}"))
+            })
+            .collect();
+        assert!(
+            positions.windows(2).all(|w| w[0] < w[1]),
+            "child notes are out of order: {footnotes}"
+        );
+        assert!(
+            exported.warnings.iter().any(|w| w.feature == "nested note"),
+            "warnings: {:?}",
+            exported.warnings
+        );
+    }
+
+    /// A list, a table and a bold run inside a note keep their structure, and
+    /// the notes inside them are numbered in their parent note's series.
+    #[test]
+    fn a_list_a_table_and_a_nested_note_inside_a_note_keep_their_structure() {
+        let body = "#הערה[פסקה\n\n#רשימה(פריט[אחד#הערה[ברשימה]])\n\n#טבלה(עמודות: 1, תא[בתא#הערה[בתא]])\n\n#הדגשה[מודגש]]\n";
+        let cfg = rtl_setup();
+        let (exported, files) = package(body, &cfg, &Assets::default());
+        let footnotes = text_of(&files, "word/footnotes.xml");
+        for needle in [
+            "<w:numPr>",
+            "<w:tbl>",
+            "<w:b/>",
+            "ברשימה",
+            "בתא",
+            "מודגש",
+        ] {
+            assert!(footnotes.contains(needle), "{needle} missing: {footnotes}");
+        }
+        for label in ["1.1", "1.2"] {
+            assert!(
+                footnotes.contains(&format!("<w:t>{label}</w:t>")),
+                "no label {label}: {footnotes}"
+            );
+        }
+        assert!(
+            exported.warnings.iter().any(|w| w.feature == "nested note"),
+            "warnings: {:?}",
+            exported.warnings
+        );
     }
 
 }

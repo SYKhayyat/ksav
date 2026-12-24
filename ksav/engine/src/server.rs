@@ -289,7 +289,21 @@ fn read_body(request: &mut tiny_http::Request) -> Result<String, String> {
     if body.len() as u64 > max {
         return Err(format!("request body over {max} bytes"));
     }
-    Ok(body)
+    // A byte-order mark is not content. A request file saved by Notepad (or any
+    // Windows tool that marks UTF-8 that way) starts with one, and `serde_json`
+    // read it as a stray character and failed the whole request — answered as
+    // *"the transfer may have been truncated"*, which is a wrong reason for a
+    // body that arrived whole. The CLI strips the same mark from a `.ksav` file
+    // for the same reason (#437).
+    Ok(strip_bom(body))
+}
+
+/// A request body without a leading UTF-8 byte-order mark.
+fn strip_bom(body: String) -> String {
+    match body.strip_prefix('\u{feff}') {
+        Some(rest) => rest.to_string(),
+        None => body,
+    }
 }
 
 fn json_response(json: String) -> Response<std::io::Cursor<Vec<u8>>> {
@@ -680,6 +694,7 @@ fn header(key: &str, value: &str) -> Header {
 
 #[cfg(test)]
 mod tests {
+    use super::strip_bom;
     use super::{
         addr_is_loopback, allowed_origin, asset_path, budget_meta, content_type_for, csp,
         dev_origins, max_body_bytes, network_bind_notes, page_for_run, policy_for,
@@ -688,6 +703,19 @@ mod tests {
     use crate::dispatch::{compile_deadline, compile_slots, pool_threads, run_bounded, IN_FLIGHT};
     use crate::facts::DEFAULT_COMPILE_TIMEOUT_MS;
     use std::time::Duration;
+
+    /// A byte-order mark in front of a request is not content, and the server
+    /// strips it before the JSON reader sees it.
+    #[test]
+    fn a_request_body_that_starts_with_a_byte_order_mark_is_still_json() {
+        let body = strip_bom("\u{feff}{\"body\": \"שלום\"}".to_string());
+        assert_eq!(body, "{\"body\": \"שלום\"}");
+        assert!(
+            serde_json::from_str::<serde_json::Value>(&body).is_ok(),
+            "{body}"
+        );
+        assert_eq!(strip_bom("{\"ok\":true}".to_string()), "{\"ok\":true}");
+    }
 
     /// `IN_FLIGHT` is a process-wide count of compiles in flight, and cargo runs
     /// these tests side by side in one process. Each test that calls

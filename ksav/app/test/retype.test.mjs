@@ -1,0 +1,31 @@
+// The retype harness's own measurements.
+//
+// Its layout-jump check is what would notice a reflow that moved the writer's
+// text for no reason, so it has to be right itself: comparing lines by their
+// text matched the first of two blank lines and reported a jump whenever the
+// second one moved.
+
+import { check } from "./harness.mjs";
+import { layoutShift } from "./rules/retype.mjs";
+
+export function run() {
+  const line = (text, top, left = 40) => ({ text, top, bottom: top + 26, left, right: 400 });
+  check(
+    "two identical blank lines are compared in place, not matched by text",
+    layoutShift(
+      [line("א", 10), line("", 40), line("", 70)],
+      [line("א", 10), line("", 40), line("", 70)],
+    ),
+    null,
+  );
+  check(
+    "a real jump is still reported by line index",
+    layoutShift([line("א", 10), line("ב", 40)], [line("א", 10), line("ב", 90)]),
+    { index: 1, d: 50 },
+  );
+  check(
+    "a different document's line count is not a jump",
+    layoutShift([line("א", 10)], [line("א", 10), line("ב", 40)]),
+    null,
+  );
+}

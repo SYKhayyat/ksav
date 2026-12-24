@@ -804,6 +804,26 @@ const isRtl = (text) => {
   return he >= en;
 };
 
+/**
+ * A line that moved on screen although the document did not change.
+ *
+ * Lines are compared by index: two blank lines in the same document have the
+ * same text and the same left edge, so matching by text found the first blank
+ * line for both and reported a jump whenever a second one changed height.
+ */
+export function layoutShift(before, after) {
+  if (before.length !== after.length) return null;
+  let worst = null;
+  for (let i = 0; i < before.length; i++) {
+    const l = before[i];
+    const a = after[i];
+    if (l.text !== a.text || l.left !== a.left) continue;
+    const d = Math.abs(a.top - l.top);
+    if (d > 6 && (!worst || d > worst.d)) worst = { index: i, d };
+  }
+  return worst;
+}
+
 class Writer {
   constructor(page, { rtl, mode, docName }) {
     this.page = page;
@@ -850,14 +870,10 @@ class Writer {
     }
     const bBefore = bodyOf(before);
     if (bBefore && b && bBefore.doc === b.doc) {
-      for (const l of bBefore.lines) {
-        const same = b.lines.find((x) => x.text === l.text && x.left === l.left);
-        if (same && Math.abs(same.top - l.top) > 6) {
-          const d = Math.abs(same.top - l.top);
-          this.metrics.worstGeometry = Math.max(this.metrics.worstGeometry, d);
-          this.event("layout-jump", `${name}: line moved ${d}px with no edit`);
-          break;
-        }
+      const jump = layoutShift(bBefore.lines, b.lines);
+      if (jump) {
+        this.metrics.worstGeometry = Math.max(this.metrics.worstGeometry, jump.d);
+        this.event("layout-jump", `${name}: line ${jump.index} moved ${jump.d}px with no edit`);
       }
     }
   }

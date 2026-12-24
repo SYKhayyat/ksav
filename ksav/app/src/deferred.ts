@@ -507,6 +507,32 @@ export interface Change {
   caret: number;
 }
 
+/** First marker per name and the apparatuses in reading order, built once per scan. */
+interface RefIndex {
+  first: Map<string, Ref>;
+  order: string[];
+}
+const REF_INDEX = new WeakMap<Scan, RefIndex>();
+
+function refIndex(s: Scan): RefIndex {
+  const hit = REF_INDEX.get(s);
+  if (hit) return hit;
+  const first = new Map<string, Ref>();
+  const order: string[] = [];
+  const kinds = new Set<string>();
+  for (const r of s.refs) {
+    if (!first.has(r.name)) first.set(r.name, r);
+    const k = kindOf(r);
+    if (!kinds.has(k)) {
+      kinds.add(k);
+      order.push(k);
+    }
+  }
+  const made = { first, order };
+  REF_INDEX.set(s, made);
+  return made;
+}
+
 /**
  * Where this note's marker sits, for the two bodies it has to be filed between.
  *
@@ -514,7 +540,7 @@ export interface Change {
  * reading order, so it sorts to the end rather than to an arbitrary middle.
  */
 function markerOf(s: Scan, name: string): number {
-  return s.refs.find((r) => r.name === name)?.from ?? Infinity;
+  return refIndex(s).first.get(name)?.from ?? Infinity;
 }
 
 /**
@@ -544,18 +570,36 @@ function neighbours(
 ): { after: Def | null; before: Def | null } {
   const last = s.defs.length ? s.defs[s.defs.length - 1] : null;
   if (name == null) return { after: last, before: null };
-  const mine = s.refs.find((r) => r.name === name)?.from;
+  const ix = refIndex(s);
+  const mine = ix.first.get(name)?.from;
   if (mine == null) return { after: last, before: null };
-  const order = apparatusOrder(s);
+  // The apparatuses in reading order are few; the ranks are indexed once so
+  // filing a document full of notes does not re-walk every marker for every
+  // body it puts down.
+  const ranks = new Map<string, number>();
+  if (grouped) {
+    for (const k of ix.order) ranks.set(k, ranks.size);
+  }
   const rank = (n: string) => {
     if (!grouped) return 0;
-    const kind = apparatusOf(s, n);
-    return kind === null ? Infinity : order.indexOf(kind);
+    const ref = ix.first.get(n);
+    if (!ref) return Infinity;
+    return ranks.get(kindOf(ref)) ?? Infinity;
   };
   // Where this note sits, on both keys.
   const myRank = rank(name);
   let after: Def | null = null;
   let before: Def | null = null;
+  if (!grouped) {
+    for (const d of s.defs) {
+      if (d.name === name) continue;
+      const ref = ix.first.get(d.name);
+      const pos = ref ? ref.from : Infinity;
+      if (pos < mine) after = d;
+      else if (!before) before = d;
+    }
+    return { after, before };
+  }
   for (const d of s.defs) {
     if (d.name === name) continue;
     const r = rank(d.name);
@@ -748,6 +792,26 @@ function filingSource(
   if (!includeHeadings) return { text, notes: scan(text), headings: [] };
   const spans = scanSpans(text);
   return { text, notes: scan(text, spans), headings: heads ?? headings(text) };
+}
+
+/**
+ * A filing source whose rows the bulk pass may move in place.
+ *
+ * `scan` memoises its answer by the scan's text, so its rows belong to the
+ * document version and not to the caller. Filing thousands of bodies one after
+ * another is the one caller that advances the model repeatedly; copying the rows
+ * once keeps that from rewriting what any other reader sees.
+ */
+function ownedFilingSource(source: FilingSource): FilingSource {
+  return {
+    text: source.text,
+    notes: {
+      refs: source.notes.refs.map((r) => ({ ...r })),
+      defs: source.notes.defs.map((d) => ({ ...d })),
+      region: source.notes.region ? { ...source.notes.region } : null,
+    },
+    headings: source.headings.map((h) => ({ ...h })),
+  };
 }
 
 function fileBody(
@@ -1117,22 +1181,47 @@ function afterBodyInsertion(
   entry: string,
   insertAt: number,
   definitionFrom: number,
+  atEnd = false,
 ): FilingSource {
   const delta = text.length - source.text.length;
   const from = (pos: number) => (pos >= insertAt ? pos + delta : pos);
   const to = (pos: number) => (pos > insertAt ? pos + delta : pos);
-  const refAt = (r: Ref, start: (pos: number) => number, end = start): Ref => ({
-    ...r, from: start(r.from), to: end(r.to), nameFrom: start(r.nameFrom), nameTo: end(r.nameTo),
-  });
-  const defAt = (d: Def, start: (pos: number) => number, end = start): Def => ({
-    ...d, from: start(d.from), to: end(d.to), nameFrom: start(d.nameFrom), nameTo: end(d.nameTo),
-    bodyFrom: start(d.bodyFrom), bodyTo: end(d.bodyTo),
-  });
-  const headingAt = (h: HeadingInfo, start: (pos: number) => number, end = start): HeadingInfo => ({
-    ...h, from: start(h.from), to: end(h.to), bodyFrom: start(h.bodyFrom), bodyTo: end(h.bodyTo),
-    nameTo: end(h.nameTo), argsFrom: h.argsFrom == null ? null : start(h.argsFrom),
-    argsTo: h.argsTo == null ? null : end(h.argsTo),
-  });
+  const refs = source.notes.refs as Ref[];
+  const defs = source.notes.defs as Def[];
+  let region = source.notes.region;
+  if (!atEnd) {
+    for (const r of refs) {
+      r.from = from(r.from);
+      r.to = to(r.to);
+      r.nameFrom = from(r.nameFrom);
+      r.nameTo = to(r.nameTo);
+    }
+    for (const d of defs) {
+      d.from = from(d.from);
+      d.to = to(d.to);
+      d.nameFrom = from(d.nameFrom);
+      d.nameTo = to(d.nameTo);
+      d.bodyFrom = from(d.bodyFrom);
+      d.bodyTo = to(d.bodyTo);
+    }
+    for (const h of source.headings) {
+      h.from = from(h.from);
+      h.to = to(h.to);
+      h.bodyFrom = from(h.bodyFrom);
+      h.bodyTo = to(h.bodyTo);
+      h.nameTo = to(h.nameTo);
+      if (h.argsFrom != null) h.argsFrom = from(h.argsFrom);
+      if (h.argsTo != null) h.argsTo = to(h.argsTo);
+    }
+    region = source.notes.region
+      ? {
+          from: from(source.notes.region.from),
+          to: from(source.notes.region.to),
+          innerFrom: from(source.notes.region.innerFrom),
+          innerTo: from(source.notes.region.innerTo),
+        }
+      : null;
+  }
   const nameOpen = entry.indexOf('"');
   const nameClose = entry.indexOf('"', nameOpen + 1);
   // `entry` is generated as `#גוף_הערה("name")[body]`. The first bracket
@@ -1150,24 +1239,23 @@ function afterBodyInsertion(
     lang: langOf(entry.slice(1, entry.indexOf("("))),
     hash: entry.startsWith("#"),
   };
-  const region = source.notes.region
-    ? {
-        from: from(source.notes.region.from),
-        to: from(source.notes.region.to),
-        innerFrom: from(source.notes.region.innerFrom),
-        innerTo: from(source.notes.region.innerTo),
-      }
-    : null;
-  const ordered = <T extends { from: number }>(rows: T[]) => rows.sort((a, b) => a.from - b.from);
-  return {
-    text,
-    notes: {
-      refs: source.notes.refs.map((r) => refAt(r, from, to)),
-      defs: ordered([...source.notes.defs.map((d) => defAt(d, from, to)), definition]),
-      region,
-    },
-    headings: ordered(source.headings.map((h) => headingAt(h, from, to))),
-  };
+  // The rows are in `from` order and only positions after the insertion moved,
+  // so the new row goes where binary search puts it.
+  if (atEnd) defs.push(definition);
+  else {
+    let lo = 0;
+    let hi = defs.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (defs[mid].from <= definition.from) lo = mid + 1;
+      else hi = mid;
+    }
+    defs.splice(lo, 0, definition);
+  }
+  source.text = text;
+  // Keep the same notes object so the index built for it stays valid.
+  (source.notes as { region: FilingSource["notes"]["region"] }).region = region;
+  return source;
 }
 
 /**
@@ -1374,9 +1462,122 @@ export function deferAllInlineNotes(
 
   // This one scan describes the assembled marker text. The model is advanced
   // structurally after each insertion below, so ordinary file/region filing
-  // does not lex the evolving document once per note.
-  let working = filingSource(out, home === "section");
-  for (let i = 0; i < bodies.length; i++) {
+  // does not lex the evolving document once per note. The model is copied once
+  // so the bulk pass owns it and can shift its offsets in place instead of
+  // allocating new rows for every note.
+  let working = ownedFilingSource(filingSource(out, home === "section"));
+  // The no-definitions shape of `fileBody` writes into the text with its
+  // trailing whitespace trimmed. Doing that once up front is the same text and
+  // keeps the batch path below to pure insertions.
+  if (home === "file" && !working.notes.defs.length && !working.notes.region) {
+    const trimmed = out.replace(/\s+$/, "");
+    if (trimmed !== out) {
+      out = trimmed;
+      working = ownedFilingSource(filingSource(out, false));
+    }
+  }
+  const original = out;
+  let length = out.length;
+  // The file home is the common one and every body is a plain insertion into
+  // one growing string. Building that string again per note copied the whole
+  // document thousands of times (a 4,860-note sefer ran for minutes); the text
+  // is kept as pieces and inserted into in place, then joined once at the end.
+  const pieces: string[] = [original];
+  const insertPiece = (at: number, text: string) => {
+    let pos = at;
+    for (let k = 0; k < pieces.length; k++) {
+      const len = pieces[k].length;
+      if (pos > len) {
+        pos -= len;
+        continue;
+      }
+      if (pos === len) pieces.splice(k + 1, 0, text);
+      else if (pos === 0) pieces.splice(k, 0, text);
+      else pieces.splice(k, 1, pieces[k].slice(0, pos), text, pieces[k].slice(pos));
+      return;
+    }
+    pieces.push(text);
+  };
+  const regionBlank = working.notes.region
+    ? out.slice(working.notes.region.innerFrom, working.notes.region.innerTo).trim() === ""
+    : false;
+  let regionFilled = false;
+  const lineStarts = new Map<Def, number>();
+  const lineStartAt = (text: string, from: number) => text.lastIndexOf("\n", from - 1) + 1;
+  for (const d of working.notes.defs) lineStarts.set(d, lineStartAt(out, d.from));
+  let modelEnd = 0;
+  for (const r of working.notes.refs) modelEnd = Math.max(modelEnd, r.to);
+  for (const d of working.notes.defs) modelEnd = Math.max(modelEnd, d.to);
+  for (const h of working.headings) modelEnd = Math.max(modelEnd, h.to);
+  if (working.notes.region) modelEnd = Math.max(modelEnd, working.notes.region.innerTo);
+  let i = 0;
+  if (home === "file") {
+    for (; i < bodies.length; i++) {
+      const b = bodies[i];
+      const s = working.notes;
+      const { after, before } = neighbours(s, b.name, grouped);
+      let insertAt: number;
+      let insert: string;
+      let definitionFrom: number;
+      let lineStart: number;
+      if (after) {
+        insertAt = after.to;
+        insert = "\n" + b.entry;
+        definitionFrom = insertAt + 1;
+        lineStart = definitionFrom;
+      } else if (before) {
+        insertAt = lineStarts.get(before as Def) ?? out.length;
+        insert = b.entry + "\n";
+        definitionFrom = insertAt;
+        lineStart = insertAt;
+      } else if (s.region) {
+        const r = s.region;
+        const pad = regionFilled || !regionBlank ? "" : "\n";
+        insertAt = r.innerTo;
+        insert = `${pad}${b.entry}\n`;
+        definitionFrom = insertAt + pad.length;
+        lineStart = lineStartAt(out, Math.min(insertAt, out.length));
+        regionFilled = true;
+      } else if (s.defs.length) {
+        insertAt = s.defs[s.defs.length - 1].to;
+        insert = "\n" + b.entry;
+        definitionFrom = insertAt + 1;
+        lineStart = definitionFrom;
+      } else {
+        insertAt = length;
+        insert = `\n\n${b.entry}\n`;
+        definitionFrom = insertAt + 2;
+        lineStart = definitionFrom;
+      }
+      // A later insertion at or before an earlier one moves it. A body appended
+      // after every fact of the model moves nothing, which is the ordinary case
+      // here and skips the walks over the model entirely.
+      const delta = insert.length;
+      const atEnd = insertAt >= modelEnd;
+      if (!atEnd) {
+        for (const [d, ls] of lineStarts) if (ls >= insertAt) lineStarts.set(d, ls + delta);
+        modelEnd += delta;
+      } else {
+        modelEnd = Math.max(modelEnd, definitionFrom + b.entry.length);
+      }
+      insertPiece(insertAt, insert);
+      length += delta;
+      working = afterBodyInsertion(
+        working,
+        { length } as unknown as string,
+        b.entry,
+        insertAt,
+        definitionFrom,
+        atEnd,
+      );
+      const made = atEnd
+        ? working.notes.defs[working.notes.defs.length - 1]
+        : working.notes.defs.find((d) => d.from === definitionFrom && d.name === b.name);
+      if (made) lineStarts.set(made as Def, lineStart);
+    }
+    out = pieces.join("");
+  }
+  for (; i < bodies.length; i++) {
     const b = bodies[i];
     const before = out;
     const filed = fileBody(
@@ -1593,7 +1794,7 @@ export function kindOf(ref: Ref): string {
 
 /** The apparatus a body belongs to, via its marker. `null` for an orphan. */
 export function apparatusOf(s: Scan, name: string): string | null {
-  const ref = s.refs.find((r) => r.name === name);
+  const ref = refIndex(s).first.get(name);
   return ref ? kindOf(ref) : null;
 }
 
@@ -1606,12 +1807,7 @@ export function apparatusOf(s: Scan, name: string): string | null {
  * would move somebody's text on the strength of a guess.
  */
 function apparatusOrder(s: Scan): string[] {
-  const seen: string[] = [];
-  for (const r of s.refs) {
-    const k = kindOf(r);
-    if (!seen.includes(k)) seen.push(k);
-  }
-  return seen;
+  return refIndex(s).order;
 }
 
 /** The separator line written above each block, and the shape that finds it. */

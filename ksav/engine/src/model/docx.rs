@@ -1113,11 +1113,15 @@ impl Exporter<'_> {
             self.out.push_str(&format!("<w:gridCol w:w=\"{col_w}\"/>"));
         }
         self.out.push_str("</w:tblGrid>");
+        let mut leading_headers = true;
         for row in &table.rows {
             let has_header = row.iter().any(|c| c.header);
             self.out.push_str("<w:tr>");
-            if has_header {
+            if has_header && leading_headers {
                 self.out.push_str("<w:trPr><w:tblHeader/></w:trPr>");
+            }
+            if !has_header {
+                leading_headers = false;
             }
             for cell in row {
                 self.write_cell(cell, col_w);
@@ -3159,6 +3163,26 @@ mod tests {
         assert!(
             document.contains("<w:numPr><w:ilvl w:val=\"1\"/><w:numId w:val=\"3\"/></w:numPr>"),
             "{document}"
+        );
+    }
+
+    /// `<w:tblHeader/>` repeats a row at the top of every page; only leading
+    /// rows are a table header, not a header row written after data rows.
+    #[test]
+    fn only_leading_table_rows_are_repeating_header_rows() {
+        let body = "#טבלה(עמודות: 2, תא[א], תא[ב], כותרת_תא[ג], כותרת_תא[ד])\n\n#טבלה(עמודות: 2, כותרת_תא[ה], כותרת_תא[ו], תא[ז], תא[ח])\n";
+        let (_exported, files) = package(body, &rtl_setup(), &Assets::default());
+        let document = text_of(&files, "word/document.xml");
+        let tables: Vec<&str> = document.split("<w:tbl>").skip(1).collect();
+        let late = tables[0].split("</w:tbl>").next().unwrap_or("");
+        assert!(
+            !late.contains("<w:tblHeader/>"),
+            "a header row after data rows was marked repeating: {late}"
+        );
+        let leading = tables[1].split("</w:tbl>").next().unwrap_or("");
+        assert!(
+            leading.contains("<w:tblHeader/>"),
+            "a leading header row was not marked: {leading}"
         );
     }
 }

@@ -52,6 +52,8 @@ pub fn export(doc: &Document, assets: &Assets) -> Exported {
         warned: HashSet::new(),
         current_line: None,
         channels: package::channel_placements(&doc.body),
+        toc_entries: package::contents_entries(&doc.body),
+        next_heading: 0,
     };
     x.write_chapters();
     x.finish()
@@ -112,6 +114,8 @@ struct Exporter<'a> {
     warned: HashSet<String>,
     current_line: Option<usize>,
     channels: HashMap<String, Option<Placement>>,
+    toc_entries: Vec<package::ContentsEntry>,
+    next_heading: u32,
 }
 
 #[derive(Debug, Clone)]
@@ -211,6 +215,7 @@ impl Exporter<'_> {
         match &block.kind {
             BlockKind::Paragraph(inlines) => self.write_paragraph_block(inlines),
             BlockKind::Heading(h) => self.write_heading(h),
+            BlockKind::Contents(_) => self.write_contents(),
             BlockKind::List(l) => self.write_list(l, level),
             BlockKind::Table(t) => self.write_table(t),
             BlockKind::Channel(_) | BlockKind::Region(_) | BlockKind::Define(_) => {}
@@ -291,9 +296,34 @@ impl Exporter<'_> {
     fn write_heading(&mut self, h: &Heading) {
         let level = h.level.max(1);
         let centered = package::align_option(&h.options) == Some("center");
+        self.next_heading += 1;
+        let bookmark = format!("ksav_toc_{}", self.next_heading);
+        let id = self.bookmark_id(&bookmark);
+        self.anchor_chapter.insert(id, self.chapter_xhtml.len());
+        self.out
+            .push_str(&format!("<span id=\"ksav_ref_{id}\"></span>"));
         self.out.push_str(&heading_open(level, centered));
         self.write_inlines(&h.body);
         self.out.push_str(&heading_close(level));
+    }
+
+    /// The document's own list of headings as real HTML anchors into each
+    /// heading, linked into the heading's chapter when that is another file.
+    fn write_contents(&mut self) {
+        let entries = self.toc_entries.clone();
+        self.out.push_str(
+            "<nav class=\"contents\"><h2>תוכן העניינים</h2><ol class=\"toc\">",
+        );
+        for entry in &entries {
+            let bookmark = format!("ksav_toc_{}", entry.index);
+            let id = self.bookmark_id(&bookmark);
+            self.out.push_str(&format!(
+                "<li class=\"toc-level-{}\"><a href=\"#ksav_ref_{id}\">{}</a></li>",
+                entry.level,
+                escape_text(&entry.text)
+            ));
+        }
+        self.out.push_str("</ol></nav>");
     }
 }
 
@@ -475,6 +505,7 @@ impl Exporter<'_> {
             match &block.kind {
                 BlockKind::Paragraph(inlines) => self.write_inlines(inlines),
                 BlockKind::Heading(h) => self.write_inlines(&h.body),
+                BlockKind::Contents(_) => {}
                 BlockKind::List(l) => {
                     for (j, entry) in l.items.iter().enumerate() {
                         if j > 0 {
@@ -520,7 +551,8 @@ impl Exporter<'_> {
                 BlockKind::Channel(_)
                 | BlockKind::Region(_)
                 | BlockKind::Define(_)
-                | BlockKind::ShowRegion(_) => {}
+                | BlockKind::ShowRegion(_)
+                | BlockKind::Contents(_) => {}
             }
         }
     }
@@ -1475,5 +1507,26 @@ mod tests {
         );
         let css = text_of(&files, "OEBPS/style.css");
         assert!(css.contains("div[role=\"heading\"]"), "{css}");
+    }
+
+    #[test]
+    fn contents_is_a_list_of_anchored_heading_links() {
+        let body = "#תוכן()\n\n#כותרת1[פרק א]\n\nטקסט.\n\n#כותרת2[סעיף]\n";
+        let cfg = rtl_setup();
+        let (exported, files) = package(body, &cfg, &Assets::default());
+        let one = text_of(&files, "OEBPS/text/chapter1.xhtml");
+        let two = text_of(&files, "OEBPS/text/chapter2.xhtml");
+        assert!(one.contains("<nav class=\"contents\">"));
+        assert!(one.contains("<ol class=\"toc\">"));
+        assert!(one.contains("href=\"chapter2.xhtml#ksav_ref_"), "{one}");
+        assert!(two.contains("<span id=\"ksav_ref_"), "{two}");
+        for wanted in ["פרק א", "סעיף"] {
+            assert!(one.contains(wanted), "{wanted} missing from contents: {one}");
+        }
+        assert!(
+            !exported.warnings.iter().any(|w| w.feature == "#תוכן"),
+            "contents was warned about: {:?}",
+            exported.warnings
+        );
     }
 }

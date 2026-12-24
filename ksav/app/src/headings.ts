@@ -28,7 +28,7 @@
 //   - `MAX_LEVEL`, how many levels the menus list (the model has no ceiling).
 
 import type { HeadingEditAnswer, HeadingEditOp, HeadingRow } from "./api";
-import { commandEdit, headingEdit, remembered } from "./edits";
+import { commandEdit, headingEdit, remembered, rememberedNow } from "./edits";
 import { MAX_LEVEL } from "./spans";
 
 export { MAX_LEVEL };
@@ -222,6 +222,31 @@ export async function addContents(
  * and a miss reads as "no edit". `structure.ts` asks its list and table entries
  * the same way.
  */
+type AskedHeading = { can: boolean; edit: Edit | null };
+
+function askedKey(pos: number, action: string, args: Args, at: number): string {
+  // Both positions are kept: `pos` is the predicate's caret and `at` the
+  // edit's, and they are not always the same one.
+  return `headingedit:${action}:${JSON.stringify(args)}:${pos}:${at}`;
+}
+
+async function askHeading(
+  doc: string,
+  pos: number,
+  action: string,
+  op: HeadingEditOp,
+  args: Args,
+  at: number,
+): Promise<AskedHeading> {
+  const yes = await headingEdit(doc, pos, "can", { action, ...args }).catch(() => null);
+  const did = await headingEdit(doc, at, op, args).catch(() => null);
+  const edit = did?.edit ?? null;
+  return {
+    can: yes?.enabled === true,
+    edit: edit ? { text: edit.text, caret: edit.caret } : null,
+  };
+}
+
 export function asked(
   doc: string,
   pos: number,
@@ -230,20 +255,22 @@ export function asked(
   args: Args = {},
   /** The caret the *edit* is asked about, when it is not the one the predicate is. */
   at: number = pos,
-): { can: boolean; edit: Edit | null } | null {
-  return remembered<{ can: boolean; edit: Edit | null }>(
-    // Both positions are kept: `pos` is the predicate's caret and `at` the
-    // edit's, and they are not always the same one.
-    `headingedit:${action}:${JSON.stringify(args)}:${pos}:${at}`,
-    doc,
-    async () => {
-      const yes = await headingEdit(doc, pos, "can", { action, ...args }).catch(() => null);
-      const did = await headingEdit(doc, at, op, args).catch(() => null);
-      const edit = did?.edit ?? null;
-      return {
-        can: yes?.enabled === true,
-        edit: edit ? { text: edit.text, caret: edit.caret } : null,
-      };
-    },
+): AskedHeading | null {
+  return remembered<AskedHeading>(askedKey(pos, action, args, at), doc, () =>
+    askHeading(doc, pos, action, op, args, at),
+  );
+}
+
+/** The same question, awaited: for a key pressed before the answer is on the shelf. */
+export async function askedNow(
+  doc: string,
+  pos: number,
+  action: string,
+  op: HeadingEditOp,
+  args: Args = {},
+  at: number = pos,
+): Promise<AskedHeading | null> {
+  return rememberedNow<AskedHeading>(askedKey(pos, action, args, at), doc, () =>
+    askHeading(doc, pos, action, op, args, at),
   );
 }

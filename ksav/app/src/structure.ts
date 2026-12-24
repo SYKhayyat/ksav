@@ -47,6 +47,8 @@ import type {
 } from "./api";
 import { listEdit, noteFlow, onEditAnswer, remembered, structure, tableEdit } from "./edits";
 import * as heads from "./headings";
+import { noteAt } from "./notes";
+import { scan, stackAt } from "./spans";
 
 /** One item of a list, and where it stands in its list. */
 type Here = { item: ListItemInfo; index: number } | null;
@@ -134,6 +136,52 @@ export interface StructureAction {
    * just calls this still cannot be lied to.
    */
   run(doc: string, pos: number): Edit | null;
+  /**
+   * A synchronous guess that this operation belongs where the caret stands.
+   *
+   * `run` reads the engine's last answer for this caret and answers nothing
+   * while the question is still out. A key press cannot wait for that and must
+   * not fall through to an unrelated default (Tab indenting a table cell); this
+   * local reading of the same document is what tells the key handler to claim
+   * the key and finish when the answer lands.
+   */
+  mayAct?(doc: string, pos: number): boolean;
+  /** The same operation asked fresh, without the shelf. */
+  ready?(doc: string, pos: number): Promise<Edit | null>;
+}
+
+/**
+ * The innermost structure at `pos`, read from the local scan rather than the
+ * engine. Only the kinds the structure actions are bound to answer here.
+ */
+function localStructure(doc: string, pos: number): Structure | null {
+  const stack = stackAt(scan(doc), pos);
+  let kind: Structure | null = null;
+  let from = -1;
+  let to = -1;
+  for (let i = stack.length - 1; i >= 0; i--) {
+    const n = stack[i];
+    const k: Structure | null =
+      n.role === "list" || n.role === "item"
+        ? "list"
+        : n.role === "table" || n.role === "cell"
+          ? "table"
+          : n.role === "heading"
+            ? "heading"
+            : null;
+    if (k) {
+      kind = k;
+      from = n.from;
+      to = n.to;
+      break;
+    }
+  }
+  const note = noteAt(doc, pos);
+  if (!note) return kind;
+  if (!kind) return "note";
+  if (from >= note.bodyFrom && to <= note.bodyTo) return kind;
+  if (note.from >= from && note.to <= to) return "note";
+  return kind;
 }
 
 // ---------------------------------------------------------------- the context
@@ -297,22 +345,19 @@ function onList(
   op: string,
   action: string,
   args: (doc: string, pos: number) => Args = () => ({}),
-): Pick<StructureAction, "enabled" | "run"> {
+): Pick<StructureAction, "enabled" | "run" | "mayAct" | "ready"> {
+  const raw = async (doc: string, pos: number, extra: Args): Promise<Asked> => {
+    const can = await listEdit(doc, "can", { pos, action, ...extra });
+    const edit = await listEdit(doc, op, { pos, ...extra });
+    const found = edit.edit ?? null;
+    return {
+      can: can.enabled === true,
+      edit: found ? { text: found.text, caret: found.caret } : null,
+    };
+  };
   const ask = (doc: string, pos: number): Asked | null => {
     const extra = args(doc, pos);
-    return remembered<Asked>(
-      `listedit:${action}:${JSON.stringify(extra)}:${pos}`,
-      doc,
-      async () => {
-        const can = await listEdit(doc, "can", { pos, action, ...extra });
-        const edit = await listEdit(doc, op, { pos, ...extra });
-        const found = edit.edit ?? null;
-        return {
-          can: can.enabled === true,
-          edit: found ? { text: found.text, caret: found.caret } : null,
-        };
-      },
-    );
+    return remembered<Asked>(`listedit:${action}:${JSON.stringify(extra)}:${pos}`, doc, () => raw(doc, pos, extra));
   };
   return {
     enabled(ctx) {
@@ -320,6 +365,12 @@ function onList(
     },
     run(doc, pos) {
       return ask(doc, pos)?.edit ?? null;
+    },
+    mayAct(doc, pos) {
+      return localStructure(doc, pos) === "list";
+    },
+    async ready(doc, pos) {
+      return (await raw(doc, pos, args(doc, pos))).edit;
     },
   };
 }
@@ -482,29 +533,40 @@ function onTable(
    * move it say so, and the engine's `caret-in` does the rest.
    */
   moves: (cell: Cell) => Cell = (cell) => cell,
-): Pick<StructureAction, "enabled" | "run"> {
+): Pick<StructureAction, "enabled" | "run" | "mayAct" | "ready"> {
   const packed = (cell: Cell, t: TableInfoAnswer) => ({ row: cell.row, col: cell.col, ...args(cell, t) });
   const key = (cell: Cell, t: TableInfoAnswer) => JSON.stringify(packed(cell, t));
   // One key for the enablement question and the edit — see `Asked`.
   // `fromEnd` is part of the key: it is what the engine's `caret-in` is asked,
   // and two carets in the same cell at different distances ask different things.
+  const raw = async (
+    doc: string,
+    pos: number,
+    t: TableInfoAnswer,
+    cell: Cell,
+    fromEnd: number,
+  ): Promise<Asked> => {
+    const can = await tableEdit(doc, "can", { pos, action, ...packed(cell, t) }).catch(() => null);
+    const edited = await tableEdit(doc, op, { pos, ...packed(cell, t) }).catch(() => null);
+    const text = edited?.edit?.text;
+    const yes = can?.enabled === true;
+    if (typeof text !== "string") return { can: yes, edit: null };
+    const where = moves(cell);
+    const put = await tableEdit(text, "caret-in", {
+      pos: t.from,
+      row: where.row,
+      col: where.col,
+      fromEnd,
+    }).catch(() => null);
+    const edit = typeof put?.caret === "number" ? { text, caret: put.caret } : null;
+    return { can: yes, edit };
+  };
   const ask = (doc: string, pos: number, t: TableInfoAnswer, cell: Cell, fromEnd: number): Asked | null =>
-    remembered<Asked>(`tableedit:${action}:${pos}:${key(cell, t)}:${fromEnd}`, doc, async () => {
-      const can = await tableEdit(doc, "can", { pos, action, ...packed(cell, t) }).catch(() => null);
-      const edited = await tableEdit(doc, op, { pos, ...packed(cell, t) }).catch(() => null);
-      const text = edited?.edit?.text;
-      const yes = can?.enabled === true;
-      if (typeof text !== "string") return { can: yes, edit: null };
-      const where = moves(cell);
-      const put = await tableEdit(text, "caret-in", {
-        pos: t.from,
-        row: where.row,
-        col: where.col,
-        fromEnd,
-      }).catch(() => null);
-      const edit = typeof put?.caret === "number" ? { text, caret: put.caret } : null;
-      return { can: yes, edit };
-    });
+    remembered<Asked>(
+      `tableedit:${action}:${pos}:${key(cell, t)}:${fromEnd}`,
+      doc,
+      () => raw(doc, pos, t, cell, fromEnd),
+    );
   return {
     enabled(ctx) {
       const t = ctx.table();
@@ -522,6 +584,18 @@ function onTable(
       // bracket is the fixed point a rebuilt cell keeps.
       const fromEnd = index === null ? 1 : Math.max(0, t.cells[index].to - pos);
       return ask(doc, pos, t, cell, fromEnd)?.edit ?? null;
+    },
+    mayAct(doc, pos) {
+      return localStructure(doc, pos) === "table";
+    },
+    async ready(doc, pos) {
+      const at = await tableEdit(doc, "at", { pos }).catch(() => null);
+      const t = at?.table ?? null;
+      if (!t) return null;
+      const cell: Cell = { row: at?.row ?? 0, col: at?.col ?? 0 };
+      const index = at?.cellIndex ?? null;
+      const fromEnd = index === null ? 1 : Math.max(0, t.cells[index].to - pos);
+      return (await raw(doc, pos, t, cell, fromEnd)).edit;
     },
   };
 }
@@ -546,16 +620,17 @@ function tableCaret(
   action: string,
   op: string,
   args: () => Args,
-): Pick<StructureAction, "enabled" | "run"> {
+): Pick<StructureAction, "enabled" | "run" | "mayAct" | "ready"> {
+  const raw = async (doc: string, pos: number): Promise<Asked> => {
+    const can = await tableEdit(doc, "can", { pos, action, ...args() }).catch(() => null);
+    const step = await tableEdit(doc, op, { pos, ...args() }).catch(() => null);
+    return {
+      can: can?.enabled === true,
+      edit: typeof step?.caret === "number" ? { text: doc, caret: step.caret } : null,
+    };
+  };
   const ask = (doc: string, pos: number): Asked | null =>
-    remembered<Asked>(`tableedit:${action}:${JSON.stringify(args())}:${pos}`, doc, async () => {
-      const can = await tableEdit(doc, "can", { pos, action, ...args() }).catch(() => null);
-      const step = await tableEdit(doc, op, { pos, ...args() }).catch(() => null);
-      return {
-        can: can?.enabled === true,
-        edit: typeof step?.caret === "number" ? { text: doc, caret: step.caret } : null,
-      };
-    });
+    remembered<Asked>(`tableedit:${action}:${JSON.stringify(args())}:${pos}`, doc, () => raw(doc, pos));
   return {
     enabled(ctx) {
       if (!ctx.table()) return false;
@@ -564,6 +639,12 @@ function tableCaret(
     run(doc, pos) {
       if (!contextAt(doc, pos).table()) return null;
       return ask(doc, pos)?.edit ?? null;
+    },
+    mayAct(doc, pos) {
+      return localStructure(doc, pos) === "table";
+    },
+    async ready(doc, pos) {
+      return (await raw(doc, pos)).edit;
     },
   };
 }
@@ -866,7 +947,7 @@ function onHeading(
   op: HeadingEditOp,
   where: "section" | "here" = "section",
   args: () => Args = () => ({}),
-): Pick<StructureAction, "enabled" | "run"> {
+): Pick<StructureAction, "enabled" | "run" | "mayAct" | "ready"> {
   const posOf = (ctx: StructureContext): number | null => {
     if (where === "here") return ctx.headingHere() ? ctx.pos : null;
     return ctx.section() ? ctx.pos : null;
@@ -885,6 +966,14 @@ function onHeading(
     },
     run(doc, pos) {
       return ask(doc, pos)?.edit ?? null;
+    },
+    mayAct(doc, pos) {
+      return posOf(contextAt(doc, pos)) !== null;
+    },
+    async ready(doc, pos) {
+      const at = posOf(contextAt(doc, pos));
+      if (at === null) return null;
+      return (await heads.askedNow(doc, at, action, op, args(), at))?.edit ?? null;
     },
   };
 }
@@ -1001,19 +1090,26 @@ const HEADING_ACTIONS: StructureAction[] = [
  * control is grey for the frame before the answer lands and is never wrong; a
  * key pressed before it lands does nothing rather than guess.
  */
-function onNoteParabreak(): Pick<StructureAction, "enabled" | "run"> {
+function onNoteParabreak(): Pick<StructureAction, "enabled" | "run" | "mayAct" | "ready"> {
+  const raw = (doc: string, pos: number) => noteFlow(doc, "para-in-note", { pos });
+  const editOf = (answer: NoteFlowAnswer | null): Edit | null =>
+    answer && answer.enabled === true && answer.edit
+      ? { text: answer.edit.text, caret: answer.edit.caret }
+      : null;
   const ask = (doc: string, pos: number) =>
-    remembered<NoteFlowAnswer>(`para-in-note:${pos}`, doc, () =>
-      noteFlow(doc, "para-in-note", { pos }),
-    );
+    remembered<NoteFlowAnswer>(`para-in-note:${pos}`, doc, () => raw(doc, pos));
   return {
     enabled(ctx) {
       return ask(ctx.doc, ctx.pos)?.enabled === true;
     },
     run(doc, pos) {
-      const answer = ask(doc, pos);
-      if (!answer || answer.enabled !== true || !answer.edit) return null;
-      return { text: answer.edit.text, caret: answer.edit.caret };
+      return editOf(ask(doc, pos));
+    },
+    mayAct(doc, pos) {
+      return localStructure(doc, pos) === "note";
+    },
+    async ready(doc, pos) {
+      return editOf(await raw(doc, pos));
     },
   };
 }

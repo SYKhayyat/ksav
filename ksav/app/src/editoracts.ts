@@ -244,21 +244,43 @@ export function foldListsToDepth(view: EditorView, depth: number): void {
  * operation is bound to nothing else.
  */
 export function runStructureAction(action: structure.StructureAction, sticky = false): boolean {
-  if (!runtime.view) return false;
+  const view = runtime.view;
+  if (!view) return false;
   noteAction(action.id);
-  const doc = docTextOf(runtime.view.state.doc);
-  const caret = runtime.view.state.selection.main.head;
+  const doc = docTextOf(view.state.doc);
+  const caret = view.state.selection.main.head;
   const pos = sticky ? (structure.structureNear(doc, caret)?.pos ?? caret) : caret;
-  const edit = action.run(doc, pos);
-  if (!edit) return false;
   // An operation can apply and still produce the same source — swapping two
   // identical rows is a real edit with no visible result. Dispatching the
   // document over itself would push an empty step onto the undo stack and
   // recompile for nothing, so only the caret moves.
-  const changed = edit.text !== doc;
-  editDoc(edit.text, edit.caret, { scrollIntoView: true });
-  if (changed) scheduleCompile();
-  requestAnimationFrame(updateContextBar);
+  const apply = (edit: { text: string; caret: number }) => {
+    const changed = edit.text !== doc;
+    editDoc(edit.text, edit.caret, { scrollIntoView: true });
+    if (changed) scheduleCompile();
+    requestAnimationFrame(updateContextBar);
+  };
+  const edit = action.run(doc, pos);
+  if (edit) {
+    apply(edit);
+    return true;
+  }
+  // The first press at a new caret asks the engine; its answer lands a round
+  // trip later. A key handler cannot return "not yet" — that is how Tab fell
+  // through to CodeMirror's indenter and changed a table cell's source line.
+  // So when the caret is plainly in this operation's structure, the key is
+  // claimed now and the edit applied when the answer lands, as long as nothing
+  // moved in the meantime.
+  if (!action.ready || !action.mayAct?.(doc, pos)) return false;
+  void action.ready(doc, pos).then(
+    (later) => {
+      if (!later || runtime.view !== view) return;
+      if (docTextOf(view.state.doc) !== doc) return;
+      if (view.state.selection.main.head !== caret) return;
+      apply(later);
+    },
+    () => {},
+  );
   return true;
 }
 

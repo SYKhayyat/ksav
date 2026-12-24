@@ -42,7 +42,7 @@ pub fn export(doc: &Document, assets: &Assets) -> Exported {
         bookmarks: HashMap::new(),
         next_bookmark: 0,
         footnote_count: 0,
-        in_note: false,
+        note_stack: Vec::new(),
         last_space: false,
         table_count: 0,
         warnings: Vec::new(),
@@ -74,7 +74,12 @@ struct Exporter<'a> {
     bookmarks: HashMap<String, u32>,
     next_bookmark: u32,
     footnote_count: u32,
-    in_note: bool,
+    /// The notes whose text is open right now, outermost first. ODF has no
+    /// note inside a note, so a note written inside one is kept as a numbered
+    /// child note gathered under its parent (see
+    /// [`Exporter::write_child_note`]); the stack carries each open note's
+    /// label and the child notes gathered under it.
+    note_stack: Vec<NoteFrame>,
     /// Whether the last character written in this paragraph is a literal space
     /// that a following space would collapse into. ODF collapses white space
     /// across inline elements too, so the flag is not cleared by a span's tags.
@@ -88,6 +93,14 @@ struct Exporter<'a> {
     next_heading: u32,
     index_marks: Vec<package::IndexMark>,
     next_mark: u32,
+}
+
+/// One open note: its label (`1`, `1.1`, `1.1.1`) and the child notes
+/// gathered under it.
+struct NoteFrame {
+    label: String,
+    next_child: u32,
+    gathered: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -779,19 +792,8 @@ impl Exporter<'_> {
 
 impl Exporter<'_> {
     fn write_note(&mut self, note: &Note) {
-        if self.in_note {
-            self.warn(
-                "nested note",
-                "a note inside a note has no ODT equivalent — its text is kept inside the outer footnote"
-                    .to_string(),
-            );
-            self.next_mark += package::collect_index_marks(&note.body).len() as u32;
-            let text = package::flow_text(&note.body);
-            let text = text.trim();
-            if !text.is_empty() {
-                let shown = format!(" ({text})");
-                self.write_text(&shown);
-            }
+        if !self.note_stack.is_empty() {
+            self.write_child_note(note);
             return;
         }
         self.warn_note_destination(note);
@@ -801,20 +803,92 @@ impl Exporter<'_> {
             "<text:note text:id=\"ftn{id}\" text:note-class=\"footnote\">\
              <text:note-citation>{id}</text:note-citation><text:note-body>"
         ));
-        let was_in_note = self.in_note;
-        self.in_note = true;
+        self.note_stack.push(NoteFrame {
+            label: id.to_string(),
+            next_child: 0,
+            gathered: Vec::new(),
+        });
         let body = &note.body;
         // The note's own blocks are ordinary ODF blocks inside note-body.
         for block in &body.blocks {
             self.current_line = Some(self.doc.line_of_offset(block.span.from));
             self.write_block(block, 0);
         }
+        // The notes written inside this one are gathered under it, in the
+        // order their markers appeared.
+        if let Some(frame) = self.note_stack.pop() {
+            for child in frame.gathered {
+                self.out.push_str(&child);
+            }
+        }
         if self.out.ends_with("<text:note-body>") {
             self.out
                 .push_str("<text:p text:style-name=\"Text_20_body\"/>");
         }
-        self.in_note = was_in_note;
         self.out.push_str("</text:note-body></text:note>");
+    }
+
+    /// A note inside a note. ODF footnotes do not nest, so the note is kept
+    /// as the next child note of the note it was written in: numbered
+    /// `parent.n` (a series of its own per parent, `1.1`, `1.1.1`, at any
+    /// depth), marked at the place it was written by a superscript link to
+    /// the child's bookmark, and its text gathered under the parent's note
+    /// body with a link back to that marker.
+    fn write_child_note(&mut self, note: &Note) {
+        self.warn(
+            "nested note",
+            "a note inside a note has no ODT footnote form — kept as a numbered child note gathered under its parent, with a two-way link"
+                .to_string(),
+        );
+        let (parent_label, number) = match self.note_stack.last_mut() {
+            Some(frame) => {
+                frame.next_child += 1;
+                (frame.label.clone(), frame.next_child)
+            }
+            None => return,
+        };
+        let label = format!("{parent_label}.{number}");
+        let key = label.replace('.', "_");
+        let marker_bookmark = format!("ksav_note_ref_{key}");
+        let body_bookmark = format!("ksav_note_{key}");
+        let _ = self.bookmark_id(&marker_bookmark);
+        let _ = self.bookmark_id(&body_bookmark);
+        // The marker stays where the note was written, and links to the
+        // child's text below.
+        self.last_space = false;
+        self.out.push_str(&format!(
+            "<text:bookmark text:name=\"{marker_bookmark}\"/>\
+             <text:a xlink:type=\"simple\" xlink:href=\"#{body_bookmark}\">\
+             <text:span text:style-name=\"Superscript\">{label}</text:span></text:a>"
+        ));
+        let outer = std::mem::take(&mut self.out);
+        self.note_stack.push(NoteFrame {
+            label: label.clone(),
+            next_child: 0,
+            gathered: Vec::new(),
+        });
+        // The child's text opens with a paragraph holding its bookmark and a
+        // marker linking back to where it was written.
+        self.last_space = false;
+        self.out.push_str(&format!(
+            "<text:p text:style-name=\"Text_20_body\">\
+             <text:bookmark text:name=\"{body_bookmark}\"/>\
+             <text:a xlink:type=\"simple\" xlink:href=\"#{marker_bookmark}\">\
+             <text:span text:style-name=\"Superscript\">{label}</text:span></text:a><text:s/></text:p>"
+        ));
+        for block in &note.body.blocks {
+            self.current_line = Some(self.doc.line_of_offset(block.span.from));
+            self.write_block(block, 0);
+        }
+        if let Some(frame) = self.note_stack.pop() {
+            for child in frame.gathered {
+                self.out.push_str(&child);
+            }
+        }
+        let body = std::mem::replace(&mut self.out, outer);
+        if let Some(frame) = self.note_stack.last_mut() {
+            frame.gathered.push(body);
+        }
     }
 
     fn warn_note_destination(&mut self, note: &Note) {
@@ -1777,6 +1851,106 @@ mod tests {
             .collect();
         assert!(positions.windows(2).all(|w| w[0] < w[1]), "sefarim are not in Shas order: {index}");
         assert!(index.contains("xlink:href=\"#ksav_ref_"));
+    }
+
+    /// A note inside a note has no ODF footnote form, so it becomes a
+    /// numbered child note gathered under its parent with a two-way link, at
+    /// any depth: `1.1`, `1.1.1`, `1.1.1.1`.
+    #[test]
+    fn a_note_inside_a_note_keeps_its_number_marker_and_links_four_deep() {
+        let body = "טקסט#הערה[רמה1 #הערה[רמה2 #הערה[רמה3 #הערה[רמה4]]]] סוף.\n";
+        let cfg = rtl_setup();
+        let (exported, files) = package(body, &cfg, &Assets::default());
+        let content = text_of(&files, "content.xml");
+
+        // Only the outermost note is a `<text:note>` of its own.
+        assert_eq!(
+            content.matches("text:note-class=\"footnote\"").count(),
+            1,
+            "{content}"
+        );
+        assert!(
+            content.contains("<text:note text:id=\"ftn1\""),
+            "{content}"
+        );
+
+        for label in ["1.1", "1.1.1", "1.1.1.1"] {
+            let key = label.replace('.', "_");
+            assert!(
+                content.contains(&format!("<text:bookmark text:name=\"ksav_note_{key}\"/>")),
+                "no bookmark for {label}: {content}"
+            );
+            assert!(
+                content.contains(&format!(
+                    "<text:bookmark text:name=\"ksav_note_ref_{key}\"/>"
+                )),
+                "no marker bookmark for {label}: {content}"
+            );
+            assert!(
+                content.contains(&format!("xlink:href=\"#ksav_note_{key}\"")),
+                "no marker link for {label}: {content}"
+            );
+            assert!(
+                content.contains(&format!("xlink:href=\"#ksav_note_ref_{key}\"")),
+                "no back link for {label}: {content}"
+            );
+            assert!(
+                content.contains(&format!(
+                    "<text:span text:style-name=\"Superscript\">{label}</text:span>"
+                )),
+                "no label {label}: {content}"
+            );
+        }
+        let positions: Vec<usize> = ["רמה1", "רמה2", "רמה3", "רמה4"]
+            .into_iter()
+            .map(|t| {
+                content
+                    .find(t)
+                    .unwrap_or_else(|| panic!("{t} missing: {content}"))
+            })
+            .collect();
+        assert!(
+            positions.windows(2).all(|w| w[0] < w[1]),
+            "child notes are out of order: {content}"
+        );
+        assert!(
+            exported.warnings.iter().any(|w| w.feature == "nested note"),
+            "warnings: {:?}",
+            exported.warnings
+        );
+    }
+
+    /// A list, a table and a bold run inside a note keep their structure, and
+    /// the notes inside them are numbered in their parent note's series.
+    #[test]
+    fn a_list_a_table_and_a_nested_note_inside_a_note_keep_their_structure() {
+        let body = "#הערה[פסקה\n\n#רשימה(פריט[אחד#הערה[ברשימה]])\n\n#טבלה(עמודות: 1, תא[בתא#הערה[בתא]])\n\n#הדגשה[מודגש]]\n";
+        let cfg = rtl_setup();
+        let (exported, files) = package(body, &cfg, &Assets::default());
+        let content = text_of(&files, "content.xml");
+        for needle in [
+            "<text:list ",
+            "<table:table ",
+            "<text:span text:style-name=\"Strong\">",
+            "ברשימה",
+            "בתא",
+            "מודגש",
+        ] {
+            assert!(content.contains(needle), "{needle} missing: {content}");
+        }
+        for label in ["1.1", "1.2"] {
+            assert!(
+                content.contains(&format!(
+                    "<text:span text:style-name=\"Superscript\">{label}</text:span>"
+                )),
+                "no label {label}: {content}"
+            );
+        }
+        assert!(
+            exported.warnings.iter().any(|w| w.feature == "nested note"),
+            "warnings: {:?}",
+            exported.warnings
+        );
     }
 
 }

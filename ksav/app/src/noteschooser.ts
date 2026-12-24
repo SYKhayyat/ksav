@@ -85,14 +85,27 @@ function bodyHomeFor(pick: NotePick): BodyHome {
   return bodyHome();
 }
 
-/** The box whose scope takes notes at this depth (1 for notes on the body). */
-function boxForDepth(depth: number, series: string): panes.Leaf | undefined {
+/**
+ * The box whose scope takes notes at this depth (1 for notes on the body).
+ *
+ * A box below level 2 is a caret-anchored one (`under: "caret"`, depth 1):
+ * the derived window makes one box per nesting level and every level past the
+ * second follows the caret of the box above it. Before #484 this search only
+ * compared the absolute `depth` number, so it never saw those boxes and a note
+ * added inside a level-3 note opened a duplicate box — every new note past
+ * level 2 added another box for the same level. The box the note was written
+ * from is the leader of the one that takes the new note, so that is the match.
+ */
+function boxForDepth(depth: number, series: string, origin: string | null = null): panes.Leaf | undefined {
   return panes.leaves(panestate.paneTree).find((l) => {
     const s = l.view.scope;
     if (s.part !== "notes") return false;
-    if ((s.under ?? "all") !== "all") return false;
     if (l.view.mode === "preview") return false;
     if (s.series && !s.series.includes(series)) return false;
+    if ((s.under ?? "all") === "caret") {
+      return origin !== null && l.link.mode !== "unlinked" && l.link.leader === origin;
+    }
+    if ((s.under ?? "all") !== "all") return false;
     const [lo, hi] =
       s.depth === undefined ? [1, Infinity] : typeof s.depth === "number" ? [s.depth, s.depth] : s.depth;
     return depth >= lo && depth <= hi;
@@ -173,6 +186,8 @@ export async function applyNotePick(
     home,
     heads,
   );
+  const origin = runtime.view;
+  const originBox = contextOf(origin).box;
   editDoc(text, caret);
   // A body filed in a companion document. `applyPick` is one string in and one
   // string out by design, so it hands the write back rather than reaching into
@@ -194,9 +209,15 @@ export async function applyNotePick(
   // to the marker there, and `followIntoNote` only records that return when it
   // is told the origin is the other box. Passing the notes box it had just
   // focused made `origin === into` and left Esc with nowhere to go.
-  const origin = runtime.view;
-  const originBox = contextOf(origin).box;
-  const box = boxForDepth(depth + 1, series) ?? openBoxFor(depth + 1, series);
+  const box = boxForDepth(depth + 1, series, originBox) ?? openBoxFor(depth + 1, series);
+  // A caret-anchored box shows the children of the note its leader's caret is
+  // in. The edit left that leader's caret inside the new note, which would make
+  // its own box ask for the level below it; put the leader back in the parent
+  // note (just before the marker) so the box that takes the new note shows it.
+  if ((box.view.scope.under ?? "all") === "caret" && box.link.mode !== "unlinked" && box.link.leader) {
+    const leader = panestate.paneViewOf(box.link.leader);
+    if (leader) leader.dispatch({ selection: { anchor: Math.min(from, leader.state.doc.length) } });
+  }
   const target = panestate.paneViewOf(box.id);
   if (target) {
     target.dispatch({ selection: { anchor: Math.min(caret, target.state.doc.length) }, scrollIntoView: true });

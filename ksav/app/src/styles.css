@@ -86,6 +86,9 @@
   --pm-ok-bg: #f0fdf4;
   --pm-ok-ink: #14532d;
   --pm-ok-edge: #16a34a;
+  --pm-color-ink: #b91c1c;
+  --pm-ins-ink: #15803d;
+  --pm-del-ink: #b91c1c;
   --hebrew: "Frank Ruhl Libre", "David Libre", "Segoe UI", sans-serif;
   --mono: "Cascadia Mono", "Consolas", ui-monospace, monospace;
 
@@ -157,6 +160,9 @@
   --pm-ok-bg: #052e16;
   --pm-ok-ink: #dcfce7;
   --pm-ok-edge: #4ade80;
+  --pm-color-ink: #fca5a5;
+  --pm-ins-ink: #4ade80;
+  --pm-del-ink: #f87171;
 }
 
 * { box-sizing: border-box; }
@@ -1037,6 +1043,7 @@ body.dragging-pane * { cursor: grabbing !important; }
 .pm-fn::after { content: ""; position: absolute; inset: -4px; }
 .pm-quote { font-style: italic; color: var(--muted); border-inline-start: 3px solid var(--line); padding-inline-start: 8px; }
 .pm-source { font-size: 0.85em; font-style: italic; color: var(--muted); }
+.pm-parallel { border-inline-start: 3px solid var(--line); padding-inline-start: 6px; }
 .pm-code { font-family: var(--mono); font-size: 0.9em; background: var(--accent-soft); border-radius: 3px; padding: 0 3px; }
 .pm-formula { font-style: italic; font-family: var(--mono); font-size: 0.92em; }
 .pm-callout {
@@ -1376,7 +1383,8 @@ p.note-caveat.blocks { background: var(--warn-soft, var(--accent-soft)); font-we
    Everything below is an approximation of the printed result, not the result
    itself — prose mode is a legible stand-in for the page, and the live preview
    is the authority. */
-.pm-color { color: #b91c1c; }
+.pm-color { color: var(--pm-c, var(--pm-color-ink)); }
+:root[data-theme="dark"] .pm-color[style*="--pm-c"] { color: color-mix(in srgb, var(--pm-c) 55%, white); }
 .pm-scaps { font-variant: small-caps; }
 .pm-sup { vertical-align: super; font-size: .78em; }
 .pm-sub { vertical-align: sub; font-size: .78em; }
@@ -1792,8 +1800,8 @@ p.note-caveat.blocks { background: var(--warn-soft, var(--accent-soft)); font-we
 .git-said pre { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 11px; }
 
 /* Review marks in prose mode look like what they mean on the page. */
-.pm-ins { color: #15803d; text-decoration: underline; }
-.pm-del { color: #b91c1c; text-decoration: line-through; }
+.pm-ins { color: var(--pm-ins-ink); text-decoration: underline; }
+.pm-del { color: var(--pm-del-ink); text-decoration: line-through; }
 
 /* ---- the shared form modal (section page setup, formulas) --------------- */
 .form-modal-box { padding: 14px 16px 16px; max-height: 84vh; overflow: auto; }

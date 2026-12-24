@@ -136,6 +136,10 @@ const PROSE_STYLE: Record<string, string> = withAliases({
   כותרת_בהערה: "pm-h3",
   ציטוט: "pm-quote",
   מקור: "pm-source",
+  // Parallel texts are a layout, not a mark, and they were in no table here —
+  // so the whole `#מקביל(פריסה: "טורים"…)[…][…]` call printed as its own
+  // markup in the view whose one promise is that it looks like the page.
+  מקביל: "pm-parallel",
   קוד: "pm-code",
   // A formula is written as its source inside a string argument, not as a
   // body: prose mode shows the formula, not `#נוסחה_בשורה("…")` (#406).
@@ -192,6 +196,58 @@ function proseClass(n: Node): string | null {
     return HEADING_CLASS[Math.min(n.level ?? 1, HEADING_CLASS.length) - 1];
   }
   return PROSE_STYLE[n.name] ?? null;
+}
+
+/** The colour a `#צבע` / `#רקע` / `#סימון` argument names, safely. */
+function colorValue(n: Node, text: string): string | null {
+  if (!n.args) return null;
+  const raw = text.slice(n.args.from, n.args.to);
+  const hex = /#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})(?![0-9a-fA-F])/u.exec(raw);
+  if (hex) {
+    const v = hex[1];
+    return v.length === 3 ? `#${v[0]}${v[0]}${v[1]}${v[1]}${v[2]}${v[2]}` : `#${v}`;
+  }
+  const rgb = /rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})/u.exec(raw);
+  if (!rgb) return null;
+  const c = [rgb[1], rgb[2], rgb[3]].map((x) => Math.max(0, Math.min(255, Number(x))));
+  return `rgb(${c[0]}, ${c[1]}, ${c[2]})`;
+}
+
+/** Readable ink on a filled colour: dark on a light fill, light on a dark one. */
+function inkOn(color: string): string {
+  const m = /^rgb\((\d+), (\d+), (\d+)\)$/u.exec(color);
+  const [r, g, b] = m ? [Number(m[1]), Number(m[2]), Number(m[3])] : /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/iu.exec(color)?.slice(1).map((h) => parseInt(h, 16)) ?? [255, 255, 255];
+  const lin = (v: number) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  const lum = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  return lum > 0.45 ? "#111827" : "#f8fafc";
+}
+
+/** Inline style a prose mark needs when its construct has an argument of its own. */
+function proseAttributes(cls: string, n: Node, text: string): Record<string, string> | null {
+  const color = colorValue(n, text);
+  if (!color) return null;
+  if (cls === "pm-color") return { style: `--pm-c: ${color}` };
+  if (cls === "pm-mark") return { style: `background: ${color}; color: ${inkOn(color)}` };
+  return null;
+}
+
+/** A mark decoration carrying the class and any argument style it needs. */
+function proseMark(cls: string, n: Node, text: string): Decoration {
+  const attrs = proseAttributes(cls, n, text);
+  return attrs ? Decoration.mark({ class: cls, attributes: attrs }) : Decoration.mark({ class: cls });
+}
+
+/** The opening/closing tags for an inline mark inside a table cell. */
+function inlineTagOf(n: Node, text: string): [string, string] | null {
+  const tag = INLINE_TAG[n.name];
+  if (!tag) return null;
+  const m = /class="([^"]+)"/u.exec(tag[0]);
+  const attrs = m ? proseAttributes(m[1], n, text) : null;
+  if (!attrs) return tag;
+  return [tag[0].replace(/>$/u, ` style="${attrs.style}">`), tag[1]];
 }
 
 const hide = Decoration.replace({});
@@ -557,21 +613,41 @@ function noteLabel(scheme: NoteScheme, n: number): string {
 // anything else — a colour, a highlight, small caps — showed its raw markup
 // inside an otherwise WYSIWYG table. These are the same styles the body honours.
 const INLINE_TAG: Record<string, [string, string]> = withAliases<[string, string]>({
-  הדגשה: ["<strong>", "</strong>"],
-  נטוי: ["<em>", "</em>"],
-  קו_תחתון: ["<u>", "</u>"],
-  קו_חוצה: ["<s>", "</s>"],
-  קוד: ["<code>", "</code>"],
+  הדגשה: ['<span class="pm-bold">', "</span>"],
+  נטוי: ['<span class="pm-italic">', "</span>"],
+  קו_תחתון: ['<span class="pm-underline">', "</span>"],
+  קו_חוצה: ['<span class="pm-strike">', "</span>"],
+  קוד: ['<code class="pm-code">', "</code>"],
   סימון: ['<span class="pm-mark">', "</span>"],
   רקע: ['<span class="pm-mark">', "</span>"],
   צבע: ['<span class="pm-color">', "</span>"],
   רברבתי: ['<span class="pm-scaps">', "</span>"],
-  עילי: ["<sup>", "</sup>"],
-  תחתי: ["<sub>", "</sub>"],
+  עילי: ['<span class="pm-sup">', "</span>"],
+  תחתי: ['<span class="pm-sub">', "</span>"],
   גדול: ['<span class="pm-big">', "</span>"],
+  גודל_גופן: ['<span class="pm-big">', "</span>"],
   קטן: ['<span class="pm-small">', "</span>"],
-  דיבור_המתחיל: ["<strong>", "</strong>"],
+  דיבור_המתחיל: ['<span class="pm-bold">', "</span>"],
   ציון: ['<span class="pm-source">', "</span>"],
+  ציטוט: ['<span class="pm-quote">', "</span>"],
+  מקור: ['<span class="pm-source">', "</span>"],
+  נוסחה: ['<span class="pm-formula">', "</span>"],
+  נוסחה_בשורה: ['<span class="pm-formula">', "</span>"],
+  גופן_שונה: ['<span class="pm-otherfont">', "</span>"],
+  מרווח_אותיות: ['<span class="pm-tracked">', "</span>"],
+  הזחה: ['<span class="pm-indent">', "</span>"],
+  הערת_צד: ['<span class="pm-callout">', "</span>"],
+  אזהרה: ['<span class="pm-warn">', "</span>"],
+  הצלחה: ['<span class="pm-ok">', "</span>"],
+  תיבה: ['<span class="pm-box">', "</span>"],
+  מרכז: ['<span class="pm-center">', "</span>"],
+  ימין: ['<span class="pm-right">', "</span>"],
+  שמאל: ['<span class="pm-left">', "</span>"],
+  משמאל_לימין: ['<span class="pm-ltr">', "</span>"],
+  מימין_לשמאל: ['<span class="pm-rtl">', "</span>"],
+  כותרת_בהערה: ['<span class="pm-h3">', "</span>"],
+  הוספה: ['<span class="pm-ins">', "</span>"],
+  מחיקה: ['<span class="pm-del">', "</span>"],
 });
 
 function escapeHtml(s: string): string {
@@ -660,6 +736,13 @@ function renderInline(
    * on screen.
    */
   open: ((n: Node) => boolean) | null = null,
+  /**
+   * The marker a note in a cell draws, by the number the document gave it. The
+   * cell is HTML, not an editor line, so the chip is built here rather than by
+   * the main loop; the number comes from the same sequence as every other chip
+   * and as the notes box's own head.
+   */
+  labelOf: ((n: Node) => string | undefined) | null = null,
 ): string {
   const text = s.text;
   let out = "";
@@ -669,9 +752,10 @@ function renderInline(
     if (n && attachedNote(n)) {
       const body = open?.(n) ? noteOpenBody(s, n) : null;
       if (body) {
-        out += renderInline(s, body.from, body.to, open);
+        out += renderInline(s, body.from, body.to, open, labelOf);
       } else {
-        out += '<sup class="pm-fn">*</sup>';
+        const label = labelOf?.(n) ?? "*";
+        out += `<sup class="pm-fn">${escapeHtml(label)}</sup>`;
       }
       const end = noteCallEnd(s, n, to);
       i = end > i ? end : i + 1;
@@ -683,8 +767,8 @@ function renderInline(
       continue;
     }
     const body = n.bodies[0];
-    const inner = renderInline(s, body.from, body.to, open);
-    const tag = INLINE_TAG[n.name];
+    const inner = renderInline(s, body.from, body.to, open, labelOf);
+    const tag = inlineTagOf(n, text);
     out += tag ? tag[0] + inner + tag[1] : inner;
     i = n.to;
   }
@@ -721,12 +805,17 @@ interface TableModel {
  * them wrong, and the ribbon button that produced the disagreement was
  * `table.widerColumn`.
  */
-function parseTable(s: Scan, node: Node, open: ((n: Node) => boolean) | null = null): TableModel {
+function parseTable(
+  s: Scan,
+  node: Node,
+  open: ((n: Node) => boolean) | null = null,
+  labelOf: ((n: Node) => string | undefined) | null = null,
+): TableModel {
   const cells: TableModel["cells"] = [];
   for (const c of node.children) {
     if (c.role !== "cell" || !c.bodies[0]) continue;
     cells.push({
-      html: renderInline(s, c.bodies[0].from, c.bodies[0].to, open),
+      html: renderInline(s, c.bodies[0].from, c.bodies[0].to, open, labelOf),
       header: c.header === true,
       span: c.span ?? 1,
       from: c.bodies[0].from,
@@ -1044,6 +1133,30 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
   for (const p of defPlans) if (p.mode === "chip") paint(defMask, p.d.s.from - base, p.d.to - base);
   const insideFootnote = (pos: number) => fnMask[pos - base] === 1 || defMask[pos - base] === 1;
 
+  // ---- one numbering sequence for the whole document ----
+  // Every note in document order, including the ones inside another note's
+  // body and the ones inside a table cell, which the loops below skip as chips
+  // of their own. The engine's index numbers all of them, so a body chip and a
+  // notes box head must count the same list; before this the skipped ones left
+  // every later chip one or two behind the notes box's own numbers.
+  const noteLabels = new Map<number, string>();
+  const noteFamily = new Map<number, string>();
+  {
+    const seq: Record<string, number> = {};
+    for (const s of doc.nodes) {
+      let kind: NoteKind | null = NOTE_KINDS[s.name] ?? null;
+      if (!kind && DEFER_REF_NAMES.has(s.name) && attached(s) && (s.args || s.bodies.length)) {
+        const layout = s.args ? markerFields(text.slice(s.args.from, s.args.to)).kind : null;
+        kind = (layout != null ? NOTE_KINDS[layout] : null) ?? NOTE_KINDS["הערה"];
+      }
+      if (!kind) continue;
+      if (!DEFER_REF_NAMES.has(s.name) && !noteBody(s)) continue;
+      const n = (seq[kind.family] = (seq[kind.family] ?? 0) + 1);
+      noteLabels.set(s.from, noteLabel(kind.scheme, n));
+      noteFamily.set(s.from, kind.family);
+    }
+  }
+
   // ---- list coverage (outermost lists), used to keep a nested table raw ----
   const listSpans: { from: number; to: number }[] = [];
   for (const n of allCmds) {
@@ -1087,7 +1200,7 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
     const block = clean;
     const from = block ? startLine.from : cmdStart;
     const to = block ? endLine.to : n.to;
-    const model = parseTable(doc, n, noteOpenHere);
+    const model = parseTable(doc, n, noteOpenHere, (note) => noteLabels.get(note.from));
     const html = tableHtml(model);
     const cells = model.cells;
     // A table with the caret in it is being edited, not read: show its source
@@ -1176,21 +1289,15 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
   /** The chip a name's marker got, filled in as the main loop meets the markers. */
   const deferLabels = new Map<string, string>();
 
-  // One counter per apparatus, not one for the whole document.
+  // Where each numbered note in this stretch begins, by series. The number on
+  // a chip comes from `noteLabels` above; this list is what an edit inside the
+  // stretch is compared against, so a note added or removed anywhere is seen
+  // as a renumbering.
   const counted: Record<string, number[]> = {};
-  /** The next number in a series, with the note at `at` counted in. */
-  const numbered = (family: string, at: number): number => {
-    const here = (counted[family] ??= []);
-    // A note nested in one this view reads open is drawn, as a chip in that
-    // note's text, but takes no number of the sequence: the body has it inside
-    // its parent's chip, uncounted, and a list that counted it would number
-    // every later chip one more than the body does. It shares its parent's.
-    // Asked of the box, not of this stretch: after an edit the stretch can begin
-    // inside the open note, and the note itself is then not among its nodes.
-    if (around.inOpenNote(at)) return (around.before[family] ?? 0) + here.length;
-    here.push(at);
-    return (around.before[family] ?? 0) + here.length;
-  };
+  for (const s of allCmds) {
+    const family = noteFamily.get(s.from);
+    if (family) (counted[family] ??= []).push(s.from);
+  }
   for (const s of allCmds) {
     if (insideFootnote(s.from) || insideTable(s.from)) continue; // covered by another widget
     if (!s.hash) continue; // a bare call is decorated by its container (a list, a table)
@@ -1218,7 +1325,7 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
         // `סוג` defaults to a plain footnote, so an unrecognised layout counts in
         // the native series rather than starting a sequence of its own.
         const k = (layout != null ? NOTE_KINDS[layout] : null) ?? NOTE_KINDS["הערה"];
-        const label = noteLabel(k.scheme, numbered(k.family, s.from));
+        const label = noteLabels.get(s.from) ?? noteLabel(k.scheme, 1);
         deferLabels.set(name, label);
         const body = deferBodies.get(name);
         ranges.push({
@@ -1238,7 +1345,7 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
     const kind = NOTE_KINDS[s.name];
     const nb = kind ? noteBody(s) : null;
     if (kind && nb) {
-      const n = numbered(kind.family, s.from);
+      const label = noteLabels.get(s.from) ?? "*";
       const own = noteOwn(s.from, nb.to);
       const nested = noteNested(s.from, nb.body.from, own);
       if (nested) {
@@ -1252,7 +1359,7 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
           from: s.from,
           to: nb.to,
           deco: Decoration.replace({
-            widget: new FootnoteWidget(noteLabel(kind.scheme, n), text.slice(nb.body.from, nb.body.to)),
+            widget: new FootnoteWidget(label, text.slice(nb.body.from, nb.body.to)),
           }),
           side: 0,
         });
@@ -1278,7 +1385,7 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
       ranges.push({ from: s.from, to: openTo, deco: hide, side: -1 });
       ranges.push({ from: closeFrom, to: s.to, deco: hide, side: 1 });
       if (closeFrom > openTo) {
-        ranges.push({ from: openTo, to: closeFrom, deco: Decoration.mark({ class: cls }), side: 0 });
+        ranges.push({ from: openTo, to: closeFrom, deco: proseMark(cls, s, text), side: 0 });
       }
       continue;
     }
@@ -1309,7 +1416,7 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
         });
       }
       if (g.to > g.from) {
-        ranges.push({ from: g.from, to: g.to, deco: Decoration.mark({ class: cls }), side: 0 });
+        ranges.push({ from: g.from, to: g.to, deco: proseMark(cls, s, text), side: 0 });
       }
     }
   }
@@ -1427,7 +1534,20 @@ function inOpenNoteOf(narrowed: Span | null): (at: number) => boolean {
  * against a body it shows, and no more.
  */
 function inSight(ranges: readonly Drawing[], narrowed: Span | null): readonly Drawing[] {
-  return narrowed?.pieces ? ranges.filter((r) => showsAny(narrowed, r.from, r.to)) : ranges;
+  if (!narrowed) return ranges;
+  // A notes box shows the body of a note, not the words around its marker. A
+  // mark decoration made for the prose around the marker (bold, a quote, a
+  // colour) spans the whole call, so it also covers the note body — and the
+  // box, which shows only that body, drew the note in the anchor's style. A
+  // mark that belongs to the note itself sits wholly inside the body shown;
+  // one that reaches outside it came from the anchor and is dropped here.
+  const bodies = narrowed.kind === "note" || narrowed.kind === "notes" ? shownIn(narrowed) : [];
+  return ranges.filter((r) => {
+    if (bodies.length && r.deco.spec?.class !== undefined) {
+      if (!bodies.some((e) => e.from <= r.from && r.to <= e.to)) return false;
+    }
+    return narrowed.pieces ? showsAny(narrowed, r.from, r.to) : true;
+  });
 }
 
 let WHOLE_DRAWS = 0;

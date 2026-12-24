@@ -20,7 +20,8 @@ import * as runtime from "./runtime";
 import * as panelrows from "./panelrows";
 import type { PanelRow, PanelList } from "./panelrows";
 import { togglePanel, mountPanel, placeAtPointer } from "./panels";
-import { setTree, paneTree } from "./panestate";
+import { setTree, paneTree, primaryView } from "./panestate";
+import { narrowedTo } from "./narrowing";
 import type { MarkSpan } from "./api";
 import { notesIn, markersFor, noteAt, noteDestination, destinationTargets, retargetNote, scaffold, deleteNote } from "./notes";
 import { closeNoteMenu, closeSpellMenu } from "./spellcheck";
@@ -471,7 +472,23 @@ export function drawList(host: HTMLElement, list: PanelList, look: Look, snaps: 
  */
 export function goToOffset(at: number) {
   const where = settings.outlineJump ?? "source";
-  jumpTo(at, where !== "preview");
+  // A jump names a position in the document. A narrowed box — a notes box, a
+  // pane leaning to one section — holds only the pieces it shows, and its
+  // positions are not the document's: a document offset dispatched there was
+  // clamped to the end of the piece, so clicking a heading in the outline while
+  // the caret was in the notes box landed at the end of the notes and left the
+  // body where it was. The primary view holds the document, so the jump goes
+  // there and takes the focus with it.
+  const focused = runtime.view;
+  const target = focused && narrowedTo(focused.state) ? (primaryView() ?? focused) : focused;
+  if (target && focused && target !== focused) {
+    const p = Math.min(at, target.state.doc.length);
+    target.dispatch({ selection: { anchor: p }, scrollIntoView: where !== "preview" });
+    target.focus();
+    runtime.setView(target);
+  } else {
+    jumpTo(at, where !== "preview");
+  }
   // Ask the preview for the place the line **printed**, whatever `outlineJump`
   // says about the caret.
   //

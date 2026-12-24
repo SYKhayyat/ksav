@@ -191,6 +191,50 @@ try {
     }
   }
 
+  // ---- the outline jumps the document even when a notes box holds the caret
+  {
+    const doc = "#hlevel(level: 1)[פרק ראשון]\nטקסט #הערה[הערה ראשונה] סוף.\n\n#hlevel(level: 1)[פרק שני]\nעוד טקסט.\n";
+    const { page, errors, close } = await openDoc(app, "outline.ksav", doc);
+    try {
+      await page.locator('[data-pane-act="menu"]').first().click();
+      await page.locator('.pane-menu [data-pane-act="split-across"]').first().click();
+      await page.waitForTimeout(500);
+      const panes = page.locator("[data-pane]");
+      const last = panes.nth((await panes.count()) - 1);
+      await last.locator('[data-ml="scope"]').click();
+      await page.waitForTimeout(200);
+      await page.locator('[data-ml-scope*="notes"]').first().click();
+      await page.waitForTimeout(1000);
+      // The writer is editing in the notes box and clicks a heading in the outline.
+      await last.locator(".cm-content").click();
+      await page.keyboard.press("Control+k");
+      await page.waitForTimeout(300);
+      await page.locator("#palette-input").fill("מפת מסמך");
+      await page.waitForTimeout(300);
+      await page.locator("#palette-list .pal-item").first().click();
+      await page.waitForTimeout(1000);
+      await page.locator('.outline-item').filter({ hasText: "פרק שני" }).first().click();
+      await page.waitForTimeout(700);
+      const jumped = await page.evaluate(() => {
+        const body = [...document.querySelectorAll("[data-pane]")].find(
+          (p) => !p.querySelector(".notes-box-head") && !p.querySelector(".cm-notes-list"),
+        );
+        const v = body?.querySelector(".cm-content")?.cmView?.rootView?.view;
+        if (!v) return null;
+        const at = v.state.selection.main.head;
+        return v.state.doc.lineAt(at).text;
+      });
+      record(
+        "outline: the jump lands in the body on the heading clicked, even from a notes box",
+        !!jumped && String(jumped).includes("פרק שני"),
+        JSON.stringify(jumped),
+      );
+      record("outline from a notes box: nothing threw", errors.length === 0, errors.slice(0, 3).join(" | "));
+    } finally {
+      await close();
+    }
+  }
+
   // ---- the source window of the find drawer reports a pointed hit with the
   //      writer's own offsets, so clicking it lands on the word
   {

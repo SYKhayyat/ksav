@@ -1254,9 +1254,13 @@ function onHeading(
       return ask(doc, pos)?.edit ?? null;
     },
     async resolve(doc, pos) {
-      const at = posOf(contextAt(doc, pos));
-      if (at === null) return null;
-      return heads.editNow(doc, at, op, args());
+      // Asked at the caret, not at the section read off the memoised context:
+      // the engine's own `promote`, `demote`, `move` and `delete` find the
+      // section above the caret, and `make`/`toggle-in-contents` find the
+      // heading on it. Reading `contextAt` here answered from a heading list
+      // that had not landed yet on a fresh document, so the first key press
+      // was claimed and then dropped.
+      return heads.editNow(doc, pos, op, args());
     },
   };
 }

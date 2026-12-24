@@ -88,6 +88,9 @@ const RTL_LETTER =
   /[\p{Script=Hebrew}\p{Script=Arabic}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}\p{Script=Samaritan}\p{Script=Mandaic}\p{Script=Adlam}]/u;
 const LETTER = /\p{L}/u;
 
+/** The brackets whose nesting `resolveLineDirections` tracks for a line. */
+const BRACKET_CHAR = /[()[\]{}]/gu;
+
 /** The isolate controls, which delimit a run whose direction is its own. */
 const ISOLATE_START = /[⁦⁧⁨]/; // LRI, RLI, FSI
 const PDI = "⁩";
@@ -174,13 +177,16 @@ export function resolveLineDirections(lines: string[], fallback: Dir, seed: Dir 
     out.push(dir);
     previous = dir;
     // Applied after this line has been given its direction, so the line holding
-    // the closer still sees the group it is closing. By code unit rather than
-    // `for … of`: a single-line chapter is 200,000 characters, and the iterator
-    // protocol made one line cost more than a whole scan of the document.
-    for (let i = 0; i < line.length; i++) {
-      const c = line.charCodeAt(i);
+    // the closer still sees the group it is closing. Found by the regex engine
+    // rather than walked by hand: a single-line chapter is 200,000 characters,
+    // and a JavaScript loop over every one of them cost more than a whole scan
+    // of the document in the wasm lexer.
+    BRACKET_CHAR.lastIndex = 0;
+    let found: RegExpExecArray | null;
+    while ((found = BRACKET_CHAR.exec(line))) {
+      const c = line.charCodeAt(found.index);
       if (c === 91 /* [ */ || c === 40 /* ( */ || c === 123 /* { */) openers.push(dir);
-      else if (c === 93 /* ] */ || c === 41 /* ) */ || c === 125 /* } */) openers.pop();
+      else openers.pop();
     }
   }
   return out;

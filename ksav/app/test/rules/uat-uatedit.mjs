@@ -155,7 +155,14 @@ try {
       await page.keyboard.insertText("פריט אלף");
       await page.keyboard.press("Enter");
       await page.keyboard.insertText("פריט בית");
-      await page.waitForTimeout(1500);
+      await page.waitForFunction(
+        () =>
+          document.querySelector("[data-pane] .cm-content")?.cmView?.rootView?.view?.state.doc
+            .toString()
+            .includes("פריט[פריט בית]"),
+        null,
+        { timeout: 6_000 },
+      ).catch(() => {});
       const s = await stateOf(page);
       const two =
         s.doc.includes("פריט[פריט אלף]") &&
@@ -167,6 +174,56 @@ try {
         s.doc.replace(/\n/g, "\\n").slice(0, 220),
       );
       record("list checks: nothing threw", errors.length === 0, errors.slice(0, 3).join(" | "));
+    } finally {
+      await close();
+    }
+  }
+
+  // ---- pressing a command and typing straight away does not lose the command
+  {
+    const { page, errors, close } = await freshWindow(app);
+    try {
+      await page.click(".cm-content");
+      await page.keyboard.press("Control+Shift+8");
+      await page.keyboard.insertText("פריט");
+      await page.waitForFunction(
+        () =>
+          document.querySelector("[data-pane] .cm-content")?.cmView?.rootView?.view?.state.doc
+            .toString()
+            .includes("פריט[פריט]"),
+        null,
+        { timeout: 8_000 },
+      ).catch(() => {});
+      const list = await docOf(page);
+      record(
+        "a list command pressed just before typing still makes the list holding what was typed",
+        list.includes("#רשימה(") && list.includes("פריט[פריט]"),
+        list.replace(/\n/g, "\\n").slice(0, 180),
+      );
+
+      await page.click(".cm-content");
+      await page.keyboard.press("Control+a");
+      await page.keyboard.press("Backspace");
+      await page.keyboard.insertText("מילה");
+      await page.waitForTimeout(400);
+      await page.keyboard.press("Control+a");
+      await page.keyboard.press("Control+b");
+      await page.keyboard.insertText("אחרי");
+      await page.waitForFunction(
+        () =>
+          document.querySelector("[data-pane] .cm-content")?.cmView?.rootView?.view?.state.doc
+            .toString()
+            .includes("#הדגשה["),
+        null,
+        { timeout: 8_000 },
+      ).catch(() => {});
+      const bold = await docOf(page);
+      record(
+        "bold pressed on a selection and typed over still bolds the replacement",
+        bold.includes("#הדגשה[אחרי]"),
+        bold.replace(/\n/g, "\\n").slice(0, 180),
+      );
+      record("fast command checks: nothing threw", errors.length === 0, errors.slice(0, 3).join(" | "));
     } finally {
       await close();
     }

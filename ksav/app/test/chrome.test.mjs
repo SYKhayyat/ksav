@@ -158,6 +158,13 @@ for (const p of PANELS) {
   const wireKeys = /function wireKeys\(\)[\s\S]*/.exec(MAIN)?.[0] ?? "";
   ok("main.ts handles Escape in its window key handler", /e\.key === "Escape"/.test(wireKeys));
   ok("the window handler delegates Escape to the panel handler", /handleEscape\(closeOnEscape/.test(wireKeys));
+  // #408's sibling: CodeMirror ignores every Tab for two seconds after Escape
+  // when tab focus mode is on, Shift+Tab included. A modified Tab is a command,
+  // so the clear condition has to include Shift as well as Ctrl/Alt/Meta.
+  ok(
+    "every modified Tab, Shift included, clears CodeMirror's tab focus mode",
+    /e\.key === "Tab" && \(e\.ctrlKey \|\| e\.altKey \|\| e\.metaKey \|\| e\.shiftKey\)/.test(wireKeys),
+  );
   const events = [];
   const closed = handleEscape(
     () => {

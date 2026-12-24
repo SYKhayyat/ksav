@@ -912,7 +912,7 @@ function wireKeys() {
       // CodeMirror's tab focus mode ignores every Tab keydown for 2 s after
       // Escape, modified or not (#408). A modified Tab is a command, not focus
       // movement, so clear the window before CodeMirror reads it.
-      if (e.key === "Tab" && (e.ctrlKey || e.altKey || e.metaKey)) {
+      if (e.key === "Tab" && (e.ctrlKey || e.altKey || e.metaKey || e.shiftKey)) {
         for (const v of sourceViews()) v.setTabFocusMode(false);
       }
     },

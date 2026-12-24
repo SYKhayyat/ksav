@@ -13,7 +13,7 @@
 
 import * as files from "./files";
 import * as save from "./save";
-import { flushSaves } from "./save";
+import { flushSaves, saveBeforeLeaving } from "./save";
 import * as docs from "./docs";
 import * as watch from "./watch";
 import type { ImportResult } from "./api";
@@ -83,7 +83,9 @@ export async function openFile() {
     holdStatus(`${t("openIsAnImport")} ${t("openUseInstead")} ${t(door)}`, "warn");
     return;
   }
-  await flushSaves();
+  // Opening another file leaves the one on screen. It does not replace a
+  // document whose changes could not be saved, and the failure banner says why.
+  if (!(await saveBeforeLeaving())) return;
   // Opening the same file twice used to make a second document bound to the same
   // path, filling the library with duplicates of one sefer. If one is already
   // open, switch to it instead of cloning it.

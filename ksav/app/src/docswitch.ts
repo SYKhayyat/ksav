@@ -18,7 +18,7 @@ import * as runtime from "./runtime";
 import { setStatus, closeMenus, rerenderChrome } from "./runtime";
 import type { EditorState } from "@codemirror/state";
 import { isolateHistory } from "@codemirror/commands";
-import { flushSaves, saveNow, hasUnsavedFileChanges } from "./save";
+import { flushSaves, saveBeforeLeaving, saveNow, hasUnsavedFileChanges } from "./save";
 import * as files from "./files";
 import * as watch from "./watch";
 import { spellCheckFromScratch } from "./spellcheck";
@@ -104,7 +104,10 @@ export async function openDoc(id: string, opts: { handedOver?: boolean } = {}) {
   // a document moves the open set's focus before this runs, so the set can name
   // a document the view is not yet showing.
   if (opendocs.focusedId() === id && runtime.currentDoc?.id === id) return;
-  await flushSaves();
+  // Leaving a document whose changes cannot be saved would put another sefer
+  // over the one whose text never reached storage. Stay where the writer is;
+  // the failed save has already put its reason in the failure banner.
+  if (!(await saveBeforeLeaving())) return;
   // The last await before the synchronous run of mutations below. Everything
   // from here to `refreshBaseline` happens in one turn, so a newer switch can
   // only overtake at this line and at the one after it.
@@ -337,7 +340,11 @@ function stashFocused() {
  * assumes their work has been dealt with.
  */
 export async function closeOpenDoc(id: string) {
-  await flushSaves();
+  if (runtime.currentDoc?.id === id) {
+    if (!(await saveBeforeLeaving())) return false;
+  } else {
+    await flushSaves();
+  }
   if (opendocs.focusedId() === id) stashFocused();
   // No pane is standing in a document that is not open, and one that is
   // reopened is opened at its own caret. Keeping the rows would put a pane back
@@ -365,7 +372,7 @@ export async function closeOpenDoc(id: string) {
     // megabytes of SVG for a tab that is no longer there.
     forgetPages(id);
     forgetPrinted(id);
-    return;
+    return true;
   }
   // The last one. An editor with no document is not a state this application
   // has, so closing the only open document opens a new empty one rather than
@@ -373,6 +380,7 @@ export async function closeOpenDoc(id: string) {
   await newNamedDoc();
   forgetPages(id);
   forgetPrinted(id);
+  return true;
 }
 
 /**
@@ -406,14 +414,15 @@ export async function refreshBaseline() {
 
 /** The blank sefer both new-document doors open; the doors differ only in where
  *  it lands — a full switch, or the arrangement already on screen. */
-async function createBlankDoc(): Promise<ReturnType<typeof docs.createDoc>> {
-  await flushSaves();
+async function createBlankDoc(): Promise<ReturnType<typeof docs.createDoc> | null> {
+  if (!(await saveBeforeLeaving())) return null;
   return docs.createDoc(t("untitled"), "");
 }
 
 export async function newNamedDoc() {
   closeMenus();
-  await openDoc((await createBlankDoc()).id);
+  const doc = await createBlankDoc();
+  if (doc) await openDoc(doc.id);
 }
 
 export async function duplicateDoc(id: string) {
@@ -559,7 +568,8 @@ export function loadBody(body: string) {
  */
 async function newBlankDoc() {
   closeMenus();
-  await enterDoc((await createBlankDoc()).id);
+  const doc = await createBlankDoc();
+  if (doc) await enterDoc(doc.id);
 }
 
 export function newDoc() {

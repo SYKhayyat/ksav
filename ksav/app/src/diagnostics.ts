@@ -75,6 +75,13 @@ const CODED: Record<string, { he: (d: { he: string }) => string; en: (d: { en: s
     en: () =>
       "the document changed in another window — this copy was not saved; copy it out or reload the document",
   },
+  // The bound file moved outside Ksav before the save could write it. An
+  // automatic save stands down for the watcher to explain, but a save on the
+  // way out of a document must say why the tab did not close.
+  FileChangedOnDiskError: {
+    he: () => "הקובץ השתנה מחוץ לכתב מאז הפתיחה — העותק הזה לא נשמר",
+    en: () => "the file changed on disk since it was opened — this copy was not saved",
+  },
 };
 
 /** What Rust put in front of the colon, if it is a name this file knows. */

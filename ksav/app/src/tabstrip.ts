@@ -23,7 +23,7 @@ import { scheduleCompile, supersedeCompiles } from "./compile";
 import { t, tf } from "./i18n";
 import { el, glyphBtn } from "./dom";
 import { closeMenus } from "./panels";
-import { flushSaves } from "./save";
+import { saveBeforeLeaving } from "./save";
 import { setStatus } from "./runtime";
 import { voidAction } from "./asyncaction";
 
@@ -142,7 +142,7 @@ export function movePaneToTab(pane: panes.Leaf, index: number) {
     b: carried,
   };
   target.focusedPane = carried.id;
-  selectTab(index);
+  voidAction("save_file", () => selectTab(index));
   setStatus(tf("movedToTab", named(target)), "ok");
 }
 
@@ -174,7 +174,7 @@ export function buildTabStrip(): HTMLElement {
             // puts it — and the moment an arrangement stops being a document
             // tab is the moment somebody wants to name it.
             onDblClick: () => renameTab(i),
-            onClick: () => selectTab(i),
+            onClick: () => voidAction("save_file", () => selectTab(i)),
           },
           [tabs.label(tab, titleOf, t("untitled"))],
         ),
@@ -187,7 +187,7 @@ export function buildTabStrip(): HTMLElement {
           t("closeTab"),
           (e: Event) => {
             e.stopPropagation();
-            closeTab(i);
+            voidAction("save_file", () => closeTab(i));
           },
           "tab-close",
           { "data-i18n-both": "closeTab", "data-action": "closeTab" },
@@ -272,6 +272,7 @@ export function newTab() {
  */
 export async function openInNewTab(docId: string) {
   closeMenus();
+  if (!(await saveBeforeLeaving())) return;
   const leaving = runtime.currentDoc?.id ?? null;
   // The window it was saved with, which is in the library and not in memory:
   // a document that is not open yet has nothing on screen to read it off.
@@ -322,6 +323,11 @@ export async function enterDoc(docId: string) {
   // Without this, `newTab` makes a second arrangement onto the sefer you are
   // already reading every time you click its own row in the switcher.
   if (how !== "newTab" && runtime.currentDoc?.id === docId) return;
+  // Whatever the route below does — handing the arranged panes over, reusing a
+  // tab, or opening a new one — it is a departure from this document first. If
+  // its changes cannot be saved, the window stays exactly where it is and the
+  // failure banner names the reason.
+  if (!(await saveBeforeLeaving())) return;
   if (how === "current") {
     // A document with notes arriving into a plain one-box window gets its
     // derived arrangement (body + notes box), instead of keeping the empty one
@@ -365,7 +371,7 @@ export async function enterDoc(docId: string) {
     // not showing — a tab restored from the session before its document
     // arrived. So the active tab means "open it here", not "do nothing".
     if (found >= 0 && found !== tabs.activeIndex()) {
-      selectTab(found);
+      await selectTab(found);
       return;
     }
     if (found >= 0) {
@@ -379,12 +385,16 @@ export async function enterDoc(docId: string) {
 /** A blank document, in an arrangement of its own. */
 export async function newDocTab() {
   closeMenus();
-  await flushSaves();
+  if (!(await saveBeforeLeaving())) return;
   const doc = await docs.createDoc(t("untitled"), "");
   await openInNewTab(doc.id);
 }
 
-export function selectTab(i: number) {
+export async function selectTab(i: number) {
+  if (i === tabs.activeIndex()) return;
+  // Switching tabs is leaving the document the active tab shows. It does not
+  // move while that document's changes cannot be saved.
+  if (!(await saveBeforeLeaving())) return;
   if (i === tabs.activeIndex()) return;
   tabs.stash(panestate.paneTree, panestate.focusedPane);
   const tab = tabs.select(i);
@@ -407,12 +417,18 @@ export function selectTab(i: number) {
   } else scheduleCompile();
 }
 
-export function closeTab(i: number) {
+export async function closeTab(i: number) {
+  const closingActive = i === tabs.activeIndex();
+  // Closing the arrangement that is on screen is leaving its document when the
+  // tab that takes its place shows another one. A document whose changes cannot
+  // be saved keeps its tab, its editor state and the writer's place in it; the
+  // failure banner says why.
+  if (closingActive && !(await saveBeforeLeaving())) return false;
   // Stash first, or closing a tab that is not the active one writes the closed
   // tab's index over the active tab's arrangement.
   tabs.stash(panestate.paneTree, panestate.focusedPane);
   const next = tabs.close(i);
-  if (!next) return;
+  if (!next) return false;
   panestate.setPaneTree(next.tree);
   panestate.setFocusedPane(next.focusedPane);
   panestate.paneWiring().rebuildPanes();
@@ -423,6 +439,7 @@ export function closeTab(i: number) {
     handOverPages(runtime.currentDoc?.id ?? null, want);
     voidAction("save_file", () => panestate.paneWiring().openDocHanded(want));
   } else scheduleCompile();
+  return true;
 }
 
 async function renameTab(i: number) {

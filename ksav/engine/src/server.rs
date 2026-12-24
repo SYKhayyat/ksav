@@ -689,6 +689,32 @@ mod tests {
     use crate::facts::DEFAULT_COMPILE_TIMEOUT_MS;
     use std::time::Duration;
 
+    /// `IN_FLIGHT` is a process-wide count of compiles in flight, and cargo runs
+    /// these tests side by side in one process. Each test that calls
+    /// `run_bounded` takes this turn first, and waits for any work an earlier
+    /// test left running, so one test's slot is never read as another's leak.
+    static SLOTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn slot_turn() -> std::sync::MutexGuard<'static, ()> {
+        let turn = SLOTS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        wait_for_slots(0);
+        turn
+    }
+
+    /// Waits until the process holds `wanted` compile slots, giving up after ten
+    /// seconds so a real leak fails the test that made it.
+    fn wait_for_slots(wanted: usize) -> bool {
+        for _ in 0..2_000 {
+            if IN_FLIGHT.load(std::sync::atomic::Ordering::SeqCst) == wanted {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        false
+    }
+
     /// The services that touch this machine answer only on loopback.
     ///
     /// `origin_allowed` lets a request with no `Origin` through, deliberately,
@@ -808,6 +834,7 @@ mod tests {
 
     #[test]
     fn work_that_finishes_in_time_returns_its_result() {
+        let _turn = slot_turn();
         let json = run_bounded("hi".into(), Duration::from_secs(5), 16, |b| {
             format!("{{\"ok\":true,\"body\":\"{b}\"}}")
         });
@@ -816,6 +843,7 @@ mod tests {
 
     #[test]
     fn work_that_overruns_the_deadline_is_reported_not_awaited() {
+        let _turn = slot_turn();
         // The compute keeps running (Typst cannot be interrupted); what must not
         // happen is the caller waiting for it. The waiter returns a timeout
         // diagnostic promptly, and the background thread finishes on its own.
@@ -840,6 +868,7 @@ mod tests {
 
     #[test]
     fn compiles_beyond_the_cap_are_refused_at_once() {
+        let _turn = slot_turn();
         // With no free slot a new compile is turned away immediately rather than
         // piling another thread onto a server already full of overran work.
         let json = run_bounded("x".into(), Duration::from_secs(5), 0, |_| unreachable!());
@@ -890,6 +919,7 @@ mod tests {
     /// than a bug, because it teaches the writer to stop reading.
     #[test]
     fn an_overran_compile_is_reported_as_abandoned_and_not_as_stopped() {
+        let _turn = slot_turn();
         let json = run_bounded("x".into(), Duration::from_millis(50), 16, |_| {
             std::thread::sleep(Duration::from_millis(400));
             "\"never seen\"".into()
@@ -923,6 +953,7 @@ mod tests {
     /// is "we have a bug, send it to us".
     #[test]
     fn a_compile_that_panics_is_not_reported_as_a_timeout() {
+        let _turn = slot_turn();
         let started = std::time::Instant::now();
         let json = run_bounded("x".into(), Duration::from_secs(30), 16, |_| {
             panic!("a panic in the compile path")
@@ -951,6 +982,7 @@ mod tests {
     /// nothing running and no way to clear it but a restart.
     #[test]
     fn a_panicking_compile_gives_its_slot_back() {
+        let _turn = slot_turn();
         let before = IN_FLIGHT.load(std::sync::atomic::Ordering::SeqCst);
         run_bounded("x".into(), Duration::from_secs(30), 16, |_| {
             panic!("a panic that must not leak a slot")
@@ -1024,6 +1056,7 @@ mod tests {
     /// The count is the difference between a message and a fact.
     #[test]
     fn a_busy_refusal_says_how_many_are_in_flight() {
+        let _turn = slot_turn();
         let json = run_bounded("x".into(), Duration::from_secs(5), 0, |_| unreachable!());
         assert!(json.contains("busy"), "still says it is busy: {json}");
         // `IN_FLIGHT` is a process-wide static and these tests run in parallel, so

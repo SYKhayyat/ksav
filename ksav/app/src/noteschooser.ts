@@ -340,8 +340,39 @@ function presetForPick(pick: NotePick): string | null {
   return PRESETS.find((p) => samePick(p.pick, pick))?.id ?? null;
 }
 
+/**
+ * The answer that had the keyboard before the panel was rebuilt.
+ *
+ * Redrawing the chooser replaces every button in it, and a browser drops focus
+ * to `<body>` when the focused node is removed. A writer who pressed a
+ * destination or preset with Enter is still in the dialog and their next Tab
+ * should be the next answer beside them, not a jump back to its first control.
+ * Only the three answer attributes are remembered: buttons that do not redraw
+ * the panel keep their own node and focus.
+ */
+const ANSWER_ATTRS = ["data-dest", "data-note-preset", "data-region"] as const;
+
+function heldAnswer(box: HTMLElement): { attr: string; value: string } | null {
+  const active = document.activeElement as HTMLElement | null;
+  if (!active || !box.contains(active)) return null;
+  for (const attr of ANSWER_ATTRS) {
+    const value = active.getAttribute(attr);
+    if (value !== null) return { attr, value };
+  }
+  return null;
+}
+
+function restoreAnswerFocus(box: HTMLElement, held: { attr: string; value: string } | null): void {
+  if (!held) return;
+  const same = [...box.querySelectorAll<HTMLElement>(`[${held.attr}]`)].find(
+    (e) => e.getAttribute(held.attr) === held.value,
+  );
+  same?.focus();
+}
+
 export function renderNotesChooser() {
   const box = document.getElementById("notes-chooser-body")!;
+  const held = heldAnswer(box);
   const doc = docTextOf(runtime.view.state.doc);
   const regions = regionsIn(doc).map((r) => r.name);
   // A pick naming a region the document has since lost is a stale answer, and
@@ -422,4 +453,6 @@ export function renderNotesChooser() {
   // `nearest` rather than `center`: a card that is already on screen must not
   // jump, and the bottom edge is the one that carries the button.
   box.querySelector<HTMLElement>("[data-note-card]")?.scrollIntoView?.({ block: "nearest" });
+  // The rebuilt answer takes the keyboard back from `<body>` (see `heldAnswer`).
+  restoreAnswerFocus(box, held);
 }

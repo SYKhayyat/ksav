@@ -242,6 +242,22 @@ export async function run() {
     check("…and a tree with one id twice", panes.validTree(twice), null);
     const dangling = { ...stored, b: { ...stored.b, link: { leader: "p999", mode: "scroll" } } };
     check("a link to a box not in the tree comes back unlinked", panes.validTree(dangling).b.link.mode, "unlinked");
+    // A saved layout from a broken or hostile file must be refused, not blow
+    // the stack while it is being read.
+    let deep = "";
+    const leaf = JSON.stringify({ kind: "leaf", id: "p1", view: { scope: { part: "body" }, mode: "writer" }, link: { leader: null, mode: "unlinked" }, scrollTop: 0 });
+    for (let i = 0; i < 20000; i++) deep += `{"kind":"split","id":"s${i}","dir":"row","frac":0.5,"a":`;
+    deep += leaf;
+    for (let i = 19999; i >= 0; i--) deep += `,"b":${leaf}}`;
+    let refused = false;
+    let refusedAs = "threw";
+    try {
+      refusedAs = panes.validTree(JSON.parse(deep));
+      refused = refusedAs === null;
+    } catch {
+      refused = false;
+    }
+    ok("a stored layout with twenty thousand nested splits is refused, not a stack overflow", refused, refusedAs);
 
     const fresh = panes.freshIds(t);
     notOk("fresh ids are fresh", panes.leaves(fresh).some((l) => panes.find(t, l.id)));

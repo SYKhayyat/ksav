@@ -723,13 +723,27 @@ export function follow(
  * renders nothing. Null asks the caller for its default rather than drawing
  * a broken window; a tree from before boxes held views is such a tree.
  */
+// A saved layout is a tree from disk, and nothing promises how deep it goes.
+// A hand-edited or hostile file with tens of thousands of nested splits used
+// to overflow the JavaScript stack inside the recursive validation below —
+// the open failed instead of opening with the derived layout. Sixty-four
+// nested splits is already impossible to draw; past that the file is not a
+// layout this version can draw.
+const MAX_LAYOUT_DEPTH = 64;
+
 export function validTree(raw: unknown): PaneNode | null {
-  const ok = (n: unknown): n is PaneNode => {
+  const ok = (n: unknown, depth = 0): n is PaneNode => {
+    if (depth > MAX_LAYOUT_DEPTH) return false;
     if (!n || typeof n !== "object") return false;
     const x = n as Record<string, unknown>;
     if (typeof x.id !== "string") return false;
     if (x.kind === "split") {
-      return (x.dir === "row" || x.dir === "col") && typeof x.frac === "number" && ok(x.a) && ok(x.b);
+      return (
+        (x.dir === "row" || x.dir === "col") &&
+        typeof x.frac === "number" &&
+        ok(x.a, depth + 1) &&
+        ok(x.b, depth + 1)
+      );
     }
     if (x.kind !== "leaf") return false;
     const v = x.view as View | undefined;

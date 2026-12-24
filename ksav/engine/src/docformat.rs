@@ -1830,18 +1830,31 @@ impl OrgCtx {
             // the `]` that closes the target (or its description). Leaving
             // that outer bracket behind put a stray `]` into every paragraph
             // an Org file imported.
-            let mut consumed = close + 2;
-            let label = if rest[close + 1..].starts_with('[') {
+            //
+            // Only a **complete** link is consumed. A truncated Org link
+            // (`[[a]` or `[[a][b]` at the end of a file) used to be treated as
+            // if its closing bracket were there: `consumed` ran past the end
+            // of the line and the next slice panicked, or ate the character
+            // that followed the missing bracket. An incomplete link is plain
+            // text; keeping it loses nothing.
+            let mut consumed = 0usize;
+            let mut label = None;
+            if rest.as_bytes().get(close + 1) == Some(&b']') {
+                consumed = close + 2;
+            } else if rest.as_bytes().get(close + 1) == Some(&b'[') {
                 let l = &rest[close + 2..];
                 if let Some(lc) = l.find(']') {
-                    consumed = close + 2 + lc + 2;
-                    Some(l[..lc].to_string())
-                } else {
-                    None
+                    if l.as_bytes().get(lc + 1) == Some(&b']') {
+                        consumed = close + 2 + lc + 2;
+                        label = Some(l[..lc].to_string());
+                    }
                 }
-            } else {
-                None
-            };
+            }
+            if consumed == 0 {
+                out.push_str("[[");
+                i = abs + 2;
+                continue;
+            }
             let lower = target.to_lowercase();
             let image = lower.starts_with("file:")
                 && [".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp"]
@@ -3518,6 +3531,22 @@ mod tests {
         let bare = convert("org", "ksav", "[[https://example.com]]\n");
         let body = bare["body"].as_str().unwrap();
         assert_eq!(body, "https://example.com\n");
+    }
+
+    /// A truncated Org link is text, not a reason to panic or to eat the
+    /// characters after it. `[[a]` and `[[a][b]` used to run `consumed` past
+    /// the closing `]` the reader assumed was present.
+    #[test]
+    fn org_import_does_not_panic_or_lose_text_on_a_truncated_link() {
+        for text in ["[[a]", "[[a][b]", "[[a]x", "[[a][b]cd"] {
+            let answer = convert("org", "ksav", text);
+            let body = answer["body"].as_str().unwrap();
+            let plain = body.replace('\\', "");
+            assert!(
+                plain.contains(text),
+                "an incomplete link is text and all of it survives: {text:?} -> {body:?}"
+            );
+        }
     }
 
     /// A note whose body has a paragraph break cannot be Org's one-line

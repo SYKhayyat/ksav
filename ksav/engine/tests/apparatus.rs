@@ -363,6 +363,21 @@ fn two_sided_notes_go_to_opposite_gutters() {
 }
 
 #[test]
+fn an_orphan_sidenote_prints_one_marker() {
+    // An orphan sidenote falls back to a real footnote, whose own series prints
+    // its own marker. Printing the sidenote's marker beside it gave the reader
+    // two numbers for one note — א and 1 — on the line the note annotates.
+    let runs = render("טקסט#הערת_גיליון[הערת גיליון] ועוד.");
+    let lines = visual_lines(&runs);
+    let line = line_with(&lines, "ועוד");
+    let text = line.text();
+    assert!(
+        !(text.contains('א') && text.contains('1')),
+        "the orphan sidenote printed two markers on one line: {text:?}"
+    );
+}
+
+#[test]
 fn a_sidenote_outside_a_side_column_falls_back_to_a_footnote() {
     // With no column open there is nowhere to place the note; it must become a
     // real footnote rather than being laid out past the edge of the paper.

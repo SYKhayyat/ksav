@@ -1116,6 +1116,38 @@ try {
     }
   }
 
+  // ---- a mark on an anchor (or another note) does not show in a note's words
+  {
+    const doc =
+      "#הדגשה[מודגש עם #הערה[הערה בתוך הדגשה]]\n\n" +
+      "#הערה[רגילה עם #הדגשה[מודגש פנימי]]";
+    const win = await openDerived(app, "marks.ksav", doc, "הערה בתוך הדגשה");
+    const { page, errors, close } = win;
+    try {
+      const weight = await page.evaluate(() => {
+        const p = [...document.querySelectorAll("[data-pane]")].find(
+          (x) => !!x.querySelector(".notes-box-head") || !!x.querySelector(".cm-notes-list"),
+        );
+        const w = document.createTreeWalker(p.querySelector(".cm-content"), NodeFilter.SHOW_TEXT);
+        for (let n; (n = w.nextNode()); ) {
+          if (n.data.includes("הערה בתוך הדגשה")) return getComputedStyle(n.parentElement).fontWeight;
+        }
+        return "missing";
+      });
+      const panes = await page.evaluate(PANES);
+      const notes = panes.find((p) => p.notes);
+      record("note marks: an anchor's bold does not show in the note's box", weight === "400", `weight ${weight}`);
+      record(
+        "note marks: a mark inside the note itself is still drawn",
+        !!notes && notes.bold > 0 && !notes.text.includes("#הדגשה"),
+        notes?.text.slice(0, 140),
+      );
+      record("note marks: nothing threw", errors.length === 0, errors.slice(0, 3).join(" | "));
+    } finally {
+      await close();
+    }
+  }
+
 } finally {
   await app.close();
 }

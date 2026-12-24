@@ -1136,6 +1136,39 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
   for (const p of defPlans) if (p.mode === "chip") paint(defMask, p.d.s.from - base, p.d.to - base);
   const insideFootnote = (pos: number) => fnMask[pos - base] === 1 || defMask[pos - base] === 1;
 
+  // Every note body the box shows open. A mark written outside one of these
+  // (an anchor's bold, colour, size or quote) does not reach its words: a
+  // note's own text is set in its own type, and only the markup written inside
+  // the note styles it. The notes box showed an anchor's style through the
+  // note it held.
+  const openNoteBodies: Extent[] = [];
+  for (const n of allCmds) {
+    const kind = NOTE_KINDS[n.name];
+    if (!kind) continue;
+    const nb = noteBody(n);
+    if (!nb) continue;
+    if (opened(n.from, nb.to) || around.inOpenNote(nb.body.from)) {
+      openNoteBodies.push({ from: nb.body.from, to: nb.body.to });
+    }
+  }
+  const markRanges = (from: number, to: number, owner: Node): Extent[] => {
+    let parts: Extent[] = [{ from, to }];
+    for (const nb of openNoteBodies) {
+      if (owner.from >= nb.from && owner.from <= nb.to) continue;
+      const next: Extent[] = [];
+      for (const part of parts) {
+        if (part.to <= nb.from || part.from >= nb.to) {
+          next.push(part);
+          continue;
+        }
+        if (part.from < nb.from) next.push({ from: part.from, to: nb.from });
+        if (part.to > nb.to) next.push({ from: nb.to, to: part.to });
+      }
+      parts = next;
+    }
+    return parts.filter((p) => p.to > p.from);
+  };
+
   // ---- one numbering sequence for the whole document ----
   // Every note in document order, including the ones inside another note's
   // body and the ones inside a table cell, which the loops below skip as chips
@@ -1388,7 +1421,9 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
       ranges.push({ from: s.from, to: openTo, deco: hide, side: -1 });
       ranges.push({ from: closeFrom, to: s.to, deco: hide, side: 1 });
       if (closeFrom > openTo) {
-        ranges.push({ from: openTo, to: closeFrom, deco: proseMark(cls, s, text), side: 0 });
+        for (const part of markRanges(openTo, closeFrom, s)) {
+          ranges.push({ from: part.from, to: part.to, deco: proseMark(cls, s, text), side: 0 });
+        }
       }
       continue;
     }
@@ -1419,7 +1454,9 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
         });
       }
       if (g.to > g.from) {
-        ranges.push({ from: g.from, to: g.to, deco: proseMark(cls, s, text), side: 0 });
+        for (const part of markRanges(g.from, g.to, s)) {
+          ranges.push({ from: part.from, to: part.to, deco: proseMark(cls, s, text), side: 0 });
+        }
       }
     }
   }

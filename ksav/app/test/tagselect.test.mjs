@@ -144,7 +144,7 @@ export async function run() {
     ok("the setting has a row in Settings", /selectRow\("clickSelectsTagLabel"/u.test(drawer));
     ok(
       "both keys resolve against the shared registry",
-      /kb\[mode === "whole" \? "selectTagWhole" : "selectTagBody"\]/u.test(main),
+      /kb\[mode === "whole" \? "selectTagWhole" : "selectTagBody"\]/u.test(readFileSync(new URL("../src/editoracts.ts", import.meta.url), "utf8")),
       "a hard-coded key here would ignore a rebind in Settings",
     );
     const src = readFileSync(new URL("../src/tagselect.ts", import.meta.url), "utf8");

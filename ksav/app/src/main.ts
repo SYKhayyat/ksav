@@ -6,8 +6,6 @@ import { updateCounts } from "./wordcount";
 import { returnFrom } from "./notenav";
 import { wireHeader } from "./appheader";
 import { EditorState } from "@codemirror/state";
-import type { KeyBinding } from "@codemirror/view";
-import { tagAroundCaret, selectTag } from "./tagselect";
 import { minimapIsOpen } from "./minimapstrip";
 import { scheduleRenumber } from "./numbering-lint";
 import * as panelviews from "./panelviews";
@@ -92,7 +90,6 @@ import { invalidateScrollMap, followCaretInPreview, followNotes } from "./panesc
 import { refreshPanes, refreshTabStrip } from "./tabstrip";
 import * as keymodes from "./keymodes";
 import { troubleSaid } from "./diagnostics";
-import * as structure from "./structure";
 import { renderHelp } from "./help";
 import { renderOutline, renderNotesPane, renderMarksPane, renderFindPane, drawList, LOOKS, wireRows } from "./rowlists";
 import { captureShortcut, resetShortcuts, wireSettings } from "./settingsdrawer";
@@ -107,7 +104,7 @@ import { searchPhrases, swapUntouchedStarter, wireStarter, maybeOnboard } from "
 import { wireTemplates } from "./templates";
 import { boot, openMinimapIfSaved, scheduleAutoSnapshots, wireBoot } from "./boot";
 import { actions, actionById, runAction, toggleMinimap, isRunningAction } from "./actionsurface";
-import { insertFold, hideBlockHere, hideLineHere, hiddenBreak, makeListHere, addContentsHere, replaceAll, foldToLevel, foldListsToDepth, runStructureAction, runStructureKey, runStructureActionOnce, entityAct } from "./editoracts";
+import { insertFold, hideBlockHere, hideLineHere, hiddenBreak, makeListHere, addContentsHere, replaceAll, foldToLevel, foldListsToDepth, runStructureAction, runStructureActionOnce, entityAct, structureKeymap } from "./editoracts";
 import { saveFileAs } from "./fileui";
 import { showChromeNotice, clearChromeNotice } from "./ribbon";
 import { openDoc, refreshBaseline, updateTitleBar, loadBody, wireDocswitch } from "./docswitch";
@@ -124,103 +121,6 @@ import { syncGlobals, fitDrawings, setEditingMode, reconfigureShortcuts, whose, 
 import { focusCompartment, focusExtension } from "./focus";
 import { wireCompartments } from "./compartments";
 import "./keytips"; // Alt alone or F10: the ribbon's key tips (§8); it wires itself.
-// ---- configurable keyboard shortcuts ----
-// Each action has an id (localized in Settings) and a runner. Keys are CM key
-// strings ("Mod-b" etc.; Mod = Ctrl on Win/Linux, Cmd on macOS) and are user-
-// overridable, persisted in settings.keybindings.
-/**
- * Everything the writer can do, minus the macros.
- *
- * The macros are **not** in here, and that is the fix. They were —
- * `...macros.parseAll(settings.macros).map(…)`, spread into this array at
- * *module load*, under a comment saying `reconfigureShortcuts` runs after a
- * macro is saved. It does, and it rebuilds the keymap from this array, which by
- * then is the one that was frozen before the macro existed.
- *
- * So a macro recorded this session was denied by the palette and by Settings
- * while **Help listed it** — because `help.ts` re-parses `settings.macros` at
- * render time and is the only surface that did. Three views of one list, two of
- * them looking at a snapshot.
- */
-/**
- * How deep a list-depth chooser goes.
- *
- * Three, and unlike the heading levels this one is a genuine judgement rather
- * than a leak: a list nested past three is rare and a chooser offering nine
- * depths of it would be nine rows nobody reads. The commands themselves have no
- * such limit — `foldAll` still takes everything.
- */
-/**
- * Every action, including the macros saved since the page loaded.
- *
- * A function and not an array: a macro recorded this session has to be
- * bindable, findable in the palette and listed in Settings *now*, and the only
- * way an array can promise that is by being rebuilt — which is what the module
- * comment above `BUILT_IN` says was assumed and was not happening.
- *
- * Macros last, so an ordinary action keeps the position it has always had in
- * the shortcut list.
- */
-/**
- * The open document's own styles, as bindable actions.
- *
- * Guarded on the view existing: `actions()` is reachable before the editor is
- * built (the palette and the keymap are both assembled early), and reading the
- * document then is a crash on the first keystroke of the session.
- */
-// What commands this document has is `commands.ts`'s question, and the compiler,
-// the completions and the palette all ask it there. `userCommandNames` used to live
-// here, read `settings.customCommands` only — disagreeing with `compile.ts` about a
-// shared sefer's own commands — and had exactly one caller (B27).
-/**
- * Wrap the selection in a directional isolate, or take one off.
- *
- * The escape hatch for when the automatic isolation in `bidi.ts` does not cover
- * a case — an inline raw run, a citation with brackets in it — which is a real
- * category rather than a hypothetical one, and until now had no answer but
- * pasting an invisible character in from somewhere else.
- *
- * With nothing selected there is nothing to isolate, and saying so is better
- * than dropping an empty pair into the document where it will never be found.
- */
-function structureKeymap() {
-  const kb = keybindings();
-  const out: KeyBinding[] = [];
-  for (const a of structure.STRUCTURE_ACTIONS) {
-    const key = kb[a.id];
-    // No `preventDefault`: returning false has to let the key through, which is
-    // exactly how Enter stays Enter in ordinary prose.
-    // The two column arrows are handed to the action the *document's* direction
-    // says they mean. Resolved when the keymap is built and again whenever
-    // direction changes, which is what `reconfigureShortcuts` is already for.
-    if (!key) continue;
-    const want = columnStepFor(a.id);
-    const act = want === a.id ? a : structure.actionById(want);
-    if (act) out.push({ key, run: (view) => runStructureKey(act, view) });
-  }
-  // #86 — the two tag selections. Not in `STRUCTURE_ACTIONS`: a tag is not the
-  // kind of structure the registry's ribbon view is for. They read the same
-  // `keybindings()` registry, so a
-  // rebind in Settings moves the click's keyboard twin with it.
-  //
-  // Returning `false` when the caret is not in a tag is the arrangement
-  // `structureKeymap` already uses, and the reason `Mod-Shift-]` stays unbound in
-  // ordinary prose rather than eating a bracket.
-  for (const mode of ["whole", "body"] as const) {
-    const key = kb[mode === "whole" ? "selectTagWhole" : "selectTagBody"];
-    if (!key) continue;
-    out.push({
-      key,
-      run: (view) => {
-        const tag = tagAroundCaret(view.state);
-        if (!tag) return false;
-        selectTag(view, tag, mode);
-        return true;
-      },
-    });
-  }
-  return out;
-}
 /**
  * A fresh editor state for one document.
  *
@@ -588,12 +488,6 @@ function renderKeysPanel(): void {
   } else if (resetHadFocus) {
     box.querySelector<HTMLElement>("#keys-reset")?.focus();
   }
-}
-function columnStepFor(id: string): string {
-  const rtl = docConfig().dir !== "ltr";
-  if (id === "table.cellStartward") return rtl ? "table.cellStartward" : "table.cellEndward";
-  if (id === "table.cellEndward") return rtl ? "table.cellEndward" : "table.cellStartward";
-  return id;
 }
 /** Any action by id — built-in, structural, or a saved macro. */
 /**

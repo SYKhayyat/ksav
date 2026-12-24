@@ -6,7 +6,7 @@
 // second one moved.
 
 import { check } from "./harness.mjs";
-import { layoutShift } from "./rules/retype.mjs";
+import { layoutShift, keysForInserted } from "./rules/retype.mjs";
 
 export function run() {
   const line = (text, top, left = 40) => ({ text, top, bottom: top + 26, left, right: 400 });
@@ -27,5 +27,17 @@ export function run() {
     "a different document's line count is not a jump",
     layoutShift([line("א", 10)], [line("א", 10), line("ב", 40)]),
     null,
+  );
+
+  const keys = Array.from({ length: 6 }, (_, i) => ({ t: i * 30 }));
+  check(
+    "a visible insertion is timed from the keys that typed it",
+    keysForInserted(keys, [..." נוסף"]).map((k) => k.t),
+    [30, 60, 90, 120, 150],
+  );
+  check(
+    "a whole typed string is timed from the first key",
+    keysForInserted(keys.slice(0, 2), [..."שש"]).map((k) => k.t),
+    [0, 30],
   );
 }

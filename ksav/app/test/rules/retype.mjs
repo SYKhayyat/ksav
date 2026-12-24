@@ -805,6 +805,23 @@ const isRtl = (text) => {
 };
 
 /**
+ * The key press that typed each character of the visible insertion.
+ *
+ * Typing over a selection replaces words that were already there: the visible
+ * diff holds only the suffix that is new, so its first character was typed by
+ * the key at `keys.length - insertedChars.length`, not by the first key.
+ * Reading them off from the start counted every restored word as lag on the
+ * new one.
+ */
+export function keysForInserted(keys, insertedChars) {
+  const n = Math.min(keys.length, insertedChars.length);
+  const offset = Math.max(0, keys.length - insertedChars.length);
+  const out = [];
+  for (let k = 1; k <= n; k++) out.push(keys[offset + k - 1] ?? keys[k - 1]);
+  return out;
+}
+
+/**
  * A line that moved on screen although the document did not change.
  *
  * Lines are compared by index: two blank lines in the same document have the
@@ -934,15 +951,16 @@ class Writer {
       return;
     }
     let worst = 0;
-    const n = Math.min(keys.length, [...inserted].length);
-    for (let k = 1; k <= n; k++) {
-      const prefix = [...inserted].slice(0, k).join("");
+    const insertedChars = [...inserted];
+    const keyAt = keysForInserted(keys, insertedChars);
+    for (let k = 1; k <= keyAt.length; k++) {
+      const prefix = insertedChars.slice(0, k).join("");
       if (!prefix) continue;
       const hit = samples.find(
-        (s) => s.t >= keys[k - 1].t && `${s.body}\u0000${s.notes}\u0000${s.doc ?? ""}`.includes(prefix),
+        (s) => s.t >= keyAt[k - 1].t && `${s.body}\u0000${s.notes}\u0000${s.doc ?? ""}`.includes(prefix),
       );
       if (hit) {
-        const dt = hit.t - keys[k - 1].t;
+        const dt = hit.t - keyAt[k - 1].t;
         if (dt > worst) worst = dt;
       }
     }

@@ -835,6 +835,40 @@ impl<'a> Walk<'a> {
         }
         self.dialect.table(&rows, cols, header)
     }
+    /// One literal character of prose, escaped where the Org reader would
+    /// otherwise take it for syntax.
+    fn prose(&self, out: &str, at: usize, ch: char) -> String {
+        if self.dialect != Dialect::Org {
+            return ch.to_string();
+        }
+        let line_start = out
+            .rsplit('\n')
+            .next()
+            .is_none_or(|line| line.chars().all(|c| c == ' ' || c == '\t'));
+        let inline = matches!(
+            ch,
+            '\\' | '*' | '/' | '+' | '=' | '~' | '_' | '$' | '[' | ']'
+        );
+        let begins = line_start
+            && match ch {
+                '#' | '-' | '|' | ':' => true,
+                '0'..='9' => {
+                    let rest = &self.text[at..];
+                    let digits = rest.chars().take_while(char::is_ascii_digit).count();
+                    let after = &rest[digits..];
+                    let mut chars = after.chars();
+                    matches!(chars.next(), Some('.') | Some(')'))
+                        && chars.next().is_none_or(char::is_whitespace)
+                }
+                _ => false,
+            };
+        if inline || begins {
+            format!("\\{ch}")
+        } else {
+            ch.to_string()
+        }
+    }
+
     fn walk(&mut self, from: usize, to: usize, list_kind: Option<&str>, between: bool) -> String {
         let mut out = String::new();
         let mut i = from;
@@ -877,13 +911,15 @@ impl<'a> Walk<'a> {
                         if i + 1 < to {
                             let next = self.text[i + 1..].chars().next().unwrap();
                             if crate::escape::MARKUP.contains(&next) || next == '(' {
-                                out.push(next);
+                                let text = self.prose(&out, i + 1, next);
+                                out.push_str(&text);
                                 i += 1 + next.len_utf8();
                                 continue;
                             }
                         }
                     }
-                    out.push(ch);
+                    let text = self.prose(&out, i, ch);
+                    out.push_str(&text);
                 }
                 i += len;
                 continue;
@@ -1315,6 +1351,50 @@ fn marked(s: &str) -> String {
     format!("\u{0}{s}\u{0}")
 }
 
+/// The characters an Org export escapes with a backslash, and the Org import
+/// reads back as the literal character.
+const ORG_ESCAPABLE: &str = "\\*/+=~_$[]#-|:0123456789";
+
+/// Hide the writer's backslash-escaped Org punctuation behind private-use
+/// characters, so the reader's emphasis, link, math and note passes cannot
+/// mistake a literal character for markup.
+fn protect_org_escapes(line: &str) -> String {
+    if !line.contains('\\') {
+        return line.to_string();
+    }
+    let table: Vec<char> = ORG_ESCAPABLE.chars().collect();
+    let mut out = String::with_capacity(line.len());
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            if let Some(&next) = chars.peek() {
+                if let Some(index) = table.iter().position(|&t| t == next) {
+                    chars.next();
+                    out.push(char::from_u32(0xE000 + index as u32).unwrap_or(next));
+                    continue;
+                }
+            }
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// Put the escaped characters back after the reader's markup passes have run.
+fn restore_org_escapes(s: String) -> String {
+    let table: Vec<char> = ORG_ESCAPABLE.chars().collect();
+    s.chars()
+        .map(|c| {
+            let code = c as u32;
+            if (0xE000..0xE000 + table.len() as u32).contains(&code) {
+                table[(code - 0xE000) as usize]
+            } else {
+                c
+            }
+        })
+        .collect()
+}
+
 fn is_hebrew_letter(c: char) -> bool {
     ('\u{05d0}'..='\u{05ea}').contains(&c)
 }
@@ -1518,7 +1598,8 @@ impl OrgCtx {
     }
 
     fn raw_ksav(&mut self, line: &str) -> String {
-        let mut out = self.resolve_footnotes(line);
+        let mut out = protect_org_escapes(line);
+        out = self.resolve_footnotes(&out);
         out = self.links(&out);
         out = self.math(&out);
         // Inline emphasis, in the order `org.ts` fixes: verbatim and code first.
@@ -1528,7 +1609,7 @@ impl OrgCtx {
         out = inline_emphasis(&out, '/', true, "נטוי");
         out = inline_emphasis(&out, '+', false, "קו_חוצה");
         out = inline_emphasis(&out, '_', false, "קו_תחתון");
-        out
+        restore_org_escapes(out)
     }
 
     fn resolve_footnotes(&mut self, line: &str) -> String {
@@ -2548,6 +2629,45 @@ mod tests {
     /// A UTF-8 byte-order mark is what Notepad and many Windows editors put
     /// at the front of an `.org` file. The first line then began with U+FEFF,
     /// so a heading was read as prose and `#+TITLE` as a literal escaped line.
+    /// Ksav prose that happens to look like Org syntax has to come back as
+    /// prose, not become a heading, comment, list, table or emphasis on the
+    /// way through an Org file. The export writes the words raw and the reader
+    /// interpreted them.
+    #[test]
+    fn org_round_trip_keeps_prose_that_looks_like_org_syntax() {
+        let cases: &[(&str, &str, &str)] = &[
+            (r"\# comment line", "comment line", "#כותרת"),
+            (r"\* heading line", "heading line", "#כותרת"),
+            (r"\- item line", "item line", "#רשימה"),
+            ("1. numbered line", "numbered line", "#ממוספרת"),
+            ("| a | b |", "a", "#טבלה"),
+            ("-----", "-----", "#קו_מפריד"),
+            (r"\#+KEY: v", "KEY", "TITLE"),
+            (r"a \*b\* c", "b", "#הדגשה"),
+            ("a /b/ c", "b", "#נטוי"),
+            (r"a \+b\+ c", "b", "#קו_חוצה"),
+            ("a =b= c", "b", "#קוד"),
+            ("a ~b~ c", "b", "#קוד"),
+            (r"a \_b\_ c", "b", "#קו_חתון"),
+            (r"\[fn:1\]", "fn:1", "#הערה"),
+        ];
+        for (source, word, forbidden) in cases {
+            let org = convert("ksav", "org", source)["text"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            let back = convert("org", "ksav", &org)["body"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            assert!(back.contains(word), "{source:?} -> {org:?} -> {back:?}");
+            assert!(
+                !back.contains(forbidden),
+                "{source:?} turned into {forbidden}: {org:?} -> {back:?}"
+            );
+        }
+    }
+
     #[test]
     fn org_import_ignores_a_byte_order_mark() {
         let heading = convert("org", "ksav", "\u{feff}* ראשון\n\nטקסט\n");

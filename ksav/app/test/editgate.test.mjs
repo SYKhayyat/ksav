@@ -9,6 +9,7 @@
 
 import { check, ok } from "./harness.mjs";
 import { openApp } from "./pageserve.mjs";
+import { beginEdit, duringEdit, editPending } from "../.tmp-test/editgate.mjs";
 
 const EDIT_SERVICES = new Set([
   "/insertedit",
@@ -20,6 +21,19 @@ const EDIT_SERVICES = new Set([
 ]);
 
 export async function run() {
+  // The gate's own contract, independent of the browser: one begin holds the
+  // keyboard until its matching end, ending twice is one end, and a promise
+  // wrapped with `duringEdit` releases exactly once when it settles.
+  ok("the edit gate is open at rest", !editPending());
+  const done = beginEdit();
+  ok("an engine edit holds the keyboard", editPending());
+  done();
+  done();
+  ok("ending an edit twice still releases it once", !editPending());
+  const value = await duringEdit(Promise.resolve(7));
+  check("duringEdit passes the answer through", value, 7);
+  ok("and closes the gate again when its promise settles", !editPending());
+
   const app = await openApp({ ribbon: true });
   if (app.skip) {
     console.log(`SKIPPED editgate (browser): ${app.skip}`);

@@ -28,7 +28,7 @@
 //! page. This module reads the model instead, the same tree `tests/model.rs`
 //! proves is the document.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::io::Write;
 
 use super::package;
@@ -101,6 +101,7 @@ pub fn export(doc: &Document, assets: &Assets) -> Exported {
         next_heading: 0,
         index_marks: package::collect_index_marks(&doc.body),
         next_mark: 0,
+        short_note_key: 0,
         anchor_numbers: package::anchor_numbers(&doc.body),
     };
     x.write_flow(&doc.body);
@@ -140,6 +141,8 @@ struct Exporter<'a> {
     next_heading: u32,
     index_marks: Vec<package::IndexMark>,
     next_mark: u32,
+    /// Short bookmark keys for nested notes past the name-length Word allows.
+    short_note_key: u32,
     anchor_numbers: HashMap<String, u32>,
 }
 
@@ -166,6 +169,7 @@ struct Media {
 struct NumDef {
     id: u32,
     abstract_id: u32,
+    level: u32,
     start: Option<u32>,
 }
 
@@ -237,7 +241,14 @@ impl Exporter<'_> {
             BlockKind::Contents(c) => self.write_contents(c),
             BlockKind::Index(i) => self.write_index(i),
             BlockKind::List(l) => self.write_list(l, level),
-            BlockKind::Table(t) => self.write_table(t),
+            BlockKind::Table(t) => {
+                // Two `w:tbl` elements with nothing between them are merged by
+                // Word; a paragraph keeps them separate tables.
+                if self.out.ends_with("</w:tbl>") {
+                    self.out.push_str("<w:p/>");
+                }
+                self.write_table(t);
+            }
             BlockKind::Channel(_) | BlockKind::Region(_) | BlockKind::Define(_) => {}
             BlockKind::ShowRegion(show) => {
                 self.warn(
@@ -1030,8 +1041,8 @@ impl Exporter<'_> {
 impl Exporter<'_> {
     fn write_list(&mut self, list: &List, level: u32) {
         let start = list_start(list);
-        let num_id = self.new_num(list.kind, start);
         let ilvl = level.min(8);
+        let num_id = self.new_num(list.kind, start, ilvl);
         for entry in &list.items {
             match entry {
                 ListEntry::Item(flow) => {
@@ -1069,7 +1080,7 @@ impl Exporter<'_> {
         }
     }
 
-    fn new_num(&mut self, kind: ListKind, start: Option<u32>) -> u32 {
+    fn new_num(&mut self, kind: ListKind, start: Option<u32>, level: u32) -> u32 {
         let abstract_id = match kind {
             ListKind::Bullet => 0,
             ListKind::Numbered => 1,
@@ -1079,6 +1090,7 @@ impl Exporter<'_> {
         self.nums.push(NumDef {
             id,
             abstract_id,
+            level,
             start,
         });
         id
@@ -1111,11 +1123,15 @@ impl Exporter<'_> {
             self.out.push_str(&format!("<w:gridCol w:w=\"{col_w}\"/>"));
         }
         self.out.push_str("</w:tblGrid>");
+        let mut leading_headers = true;
         for row in &table.rows {
             let has_header = row.iter().any(|c| c.header);
             self.out.push_str("<w:tr>");
-            if has_header {
+            if has_header && leading_headers {
                 self.out.push_str("<w:trPr><w:tblHeader/></w:trPr>");
+            }
+            if !has_header {
+                leading_headers = false;
             }
             for cell in row {
                 self.write_cell(cell, col_w);
@@ -1187,6 +1203,9 @@ impl Exporter<'_> {
                 self.out.push_str(&child);
             }
         }
+        if self.out.ends_with("</w:tbl>") {
+            self.out.push_str("<w:p/>");
+        }
         let body = std::mem::replace(&mut self.out, outer);
         self.in_note = was_in_note;
         self.footnotes
@@ -1217,6 +1236,15 @@ impl Exporter<'_> {
         };
         let label = format!("{label}.{number}");
         let key = label.replace('.', "_");
+        // Word allows forty characters in a bookmark name. A note nested
+        // deeper than about a dozen levels outgrows that, so its links use a
+        // short sequential key while the printed label keeps its full depth.
+        let key = if "ksav_note_ref_".len() + key.len() <= 40 {
+            key
+        } else {
+            self.short_note_key += 1;
+            format!("n{}", self.short_note_key)
+        };
         let marker_bookmark = format!("ksav_note_ref_{key}");
         let body_bookmark = format!("ksav_note_{key}");
         let marker_id = self.bookmark_id(&marker_bookmark);
@@ -1251,6 +1279,9 @@ impl Exporter<'_> {
             for child in frame.gathered {
                 self.out.push_str(&child);
             }
+        }
+        if self.out.ends_with("</w:tbl>") {
+            self.out.push_str("<w:p/>");
         }
         let body = std::mem::replace(&mut self.out, outer);
         if let Some(frame) = self.note_stack.last_mut() {
@@ -1510,7 +1541,7 @@ fn list_start(list: &List) -> Option<u32> {
     list.options.iter().find_map(|o| {
         if o.name == "start" || o.name == "התחלה" {
             if let Value::Int(n) = &o.value {
-                u32::try_from(*n).ok().filter(|n| *n >= 1)
+                u32::try_from(*n).ok()
             } else {
                 None
             }
@@ -1684,7 +1715,8 @@ impl Exporter<'_> {
             body,
             self.sect_pr()
         );
-        let styles = styles_xml(self.cfg, super::package::max_heading_level(&self.doc.body));
+        let levels = super::package::heading_levels(&self.doc.body);
+        let styles = styles_xml(self.cfg, &levels);
         let settings = settings_xml(self.cfg);
         let numbering = self.numbering_xml();
         let footnotes = self.footnotes_xml();
@@ -1802,7 +1834,8 @@ impl Exporter<'_> {
             ));
             if let Some(start) = num.start {
                 out.push_str(&format!(
-                    "<w:lvlOverride w:ilvl=\"0\"><w:startOverride w:val=\"{start}\"/></w:lvlOverride>"
+                    "<w:lvlOverride w:ilvl=\"{}\"><w:startOverride w:val=\"{start}\"/></w:lvlOverride>",
+                    num.level
                 ));
             }
             out.push_str("</w:num>");
@@ -1943,7 +1976,7 @@ fn extra_parts(cfg: &DocConfig) -> Vec<ExtraPart> {
             rel_type: REL_HEADER,
             content_type: CT_HEADER,
             ref_kind: Some(("header", "default")),
-            xml: header_footer_xml(true, Some(header), rtl, align),
+            xml: header_footer_xml(true, Some(header), cfg, align),
         });
     }
     let footer = if cfg.two_sided && !cfg.footer_odd.is_empty() {
@@ -1966,7 +1999,7 @@ fn extra_parts(cfg: &DocConfig) -> Vec<ExtraPart> {
                 } else {
                     Some(footer)
                 },
-                rtl,
+                cfg,
                 align,
             ),
         });
@@ -1974,8 +2007,9 @@ fn extra_parts(cfg: &DocConfig) -> Vec<ExtraPart> {
     out
 }
 
-fn header_footer_xml(header: bool, text: Option<&str>, rtl: bool, align: &str) -> String {
+fn header_footer_xml(header: bool, text: Option<&str>, cfg: &DocConfig, align: &str) -> String {
     let tag = if header { "hdr" } else { "ftr" };
+    let rtl = cfg.dir != "ltr";
     let mut out = String::from(XML_DECLARATION);
     out.push_str(&format!(
         "<w:{tag} xmlns:w=\"{NS_W}\" xmlns:r=\"{NS_R}\"><w:p><w:pPr>"
@@ -1984,20 +2018,31 @@ fn header_footer_xml(header: bool, text: Option<&str>, rtl: bool, align: &str) -
         out.push_str("<w:bidi/>");
     }
     out.push_str(&format!("<w:jc w:val=\"{align}\"/></w:pPr>"));
+    // A Hebrew running head is a right-to-left run like any other, not plain
+    // text that merely sits in a bidi paragraph.
+    let text_rtl = text.is_some_and(has_hebrew);
+    let font = escape_attr(&cfg.font);
+    let size = (cfg.size_pt.max(1.0) * 2.0).round() as i64;
+    let rpr = format!(
+        "<w:rPr><w:rFonts w:ascii=\"{font}\" w:hAnsi=\"{font}\" w:cs=\"{font}\"{} />\
+         <w:sz w:val=\"{size}\"/><w:szCs w:val=\"{size}\"/>{}</w:rPr>",
+        if text_rtl { " w:hint=\"cs\"" } else { "" },
+        if text_rtl { "<w:rtl/>" } else { "" }
+    );
     match text {
         Some(text) => out.push_str(&format!(
-            "<w:r><w:t xml:space=\"preserve\">{}</w:t></w:r>",
+            "<w:r>{rpr}<w:t xml:space=\"preserve\">{}</w:t></w:r>",
             escape_text(text)
         )),
-        None => {
-            out.push_str("<w:fldSimple w:instr=\" PAGE \"><w:r><w:t>1</w:t></w:r></w:fldSimple>")
-        }
+        None => out.push_str(&format!(
+            "<w:fldSimple w:instr=\" PAGE \"><w:r>{rpr}<w:t>1</w:t></w:r></w:fldSimple>"
+        )),
     }
     out.push_str(&format!("</w:p></w:{tag}>"));
     out
 }
 
-fn styles_xml(cfg: &DocConfig, max_heading: u32) -> String {
+fn styles_xml(cfg: &DocConfig, levels: &BTreeSet<u32>) -> String {
     let font = escape_attr(&cfg.font);
     let size = (cfg.size_pt.max(1.0) * 2.0).round() as i64;
     let lang = lang_tag(crate::effective_lang(cfg));
@@ -2014,7 +2059,11 @@ fn styles_xml(cfg: &DocConfig, max_heading: u32) -> String {
         "<w:style w:type=\"paragraph\" w:default=\"1\" w:styleId=\"Normal\"><w:name w:val=\"Normal\"/><w:qFormat/></w:style>",
     );
     let ramp = [1.75f64, 1.5, 1.25, 1.1, 1.0, 0.95];
-    for level in 1..=max_heading.max(6) {
+    let mut all: BTreeSet<u32> = (1..=6).collect();
+    for &level in levels {
+        all.insert(level.max(1));
+    }
+    for level in all {
         let scale = ramp.get((level - 1) as usize).copied().unwrap_or(0.95);
         let half = (cfg.size_pt.max(1.0) * scale * 2.0).round() as i64;
         let outline = if level <= 9 {
@@ -3136,5 +3185,147 @@ mod tests {
             "warnings: {:?}",
             exported.warnings
         );
+    }
+
+    /// A numbered list may start at zero, and a nested list's starting number
+    /// belongs to the level the list is actually written at.
+    #[test]
+    fn list_numbering_starts_at_zero_and_overrides_the_lists_own_level() {
+        let body = "#ממוספרת(פריט[אפס], פריט[אחת], התחלה: 0)\n\n#ממוספרת(פריט[אב, #ממוספרת(פריט[בן], פריט[בת], התחלה: 5)])\n";
+        let (_exported, files) = package(body, &rtl_setup(), &Assets::default());
+        let numbering = text_of(&files, "word/numbering.xml");
+        assert!(
+            numbering.contains("<w:num w:numId=\"1\"><w:abstractNumId w:val=\"1\"/><w:lvlOverride w:ilvl=\"0\"><w:startOverride w:val=\"0\"/></w:lvlOverride></w:num>"),
+            "a start of zero was dropped: {numbering}"
+        );
+        assert!(
+            numbering.contains("<w:num w:numId=\"3\"><w:abstractNumId w:val=\"1\"/><w:lvlOverride w:ilvl=\"1\"><w:startOverride w:val=\"5\"/></w:lvlOverride></w:num>"),
+            "a nested list's start was put on level 0: {numbering}"
+        );
+        let document = text_of(&files, "word/document.xml");
+        assert!(
+            document.contains("<w:numPr><w:ilvl w:val=\"1\"/><w:numId w:val=\"3\"/></w:numPr>"),
+            "{document}"
+        );
+    }
+
+    /// `<w:tblHeader/>` repeats a row at the top of every page; only leading
+    /// rows are a table header, not a header row written after data rows.
+    #[test]
+    fn only_leading_table_rows_are_repeating_header_rows() {
+        let body = "#טבלה(עמודות: 2, תא[א], תא[ב], כותרת_תא[ג], כותרת_תא[ד])\n\n#טבלה(עמודות: 2, כותרת_תא[ה], כותרת_תא[ו], תא[ז], תא[ח])\n";
+        let (_exported, files) = package(body, &rtl_setup(), &Assets::default());
+        let document = text_of(&files, "word/document.xml");
+        let tables: Vec<&str> = document.split("<w:tbl>").skip(1).collect();
+        let late = tables[0].split("</w:tbl>").next().unwrap_or("");
+        assert!(
+            !late.contains("<w:tblHeader/>"),
+            "a header row after data rows was marked repeating: {late}"
+        );
+        let leading = tables[1].split("</w:tbl>").next().unwrap_or("");
+        assert!(
+            leading.contains("<w:tblHeader/>"),
+            "a leading header row was not marked: {leading}"
+        );
+    }
+
+    /// Word merges two tables written with nothing between them; a paragraph
+    /// has to separate them.
+    #[test]
+    fn adjacent_tables_are_separated_by_a_paragraph() {
+        let body = "#טבלה(עמודות: 1, תא[א])\n\n#טבלה(עמודות: 1, תא[ב])\n";
+        let (_exported, files) = package(body, &rtl_setup(), &Assets::default());
+        let document = text_of(&files, "word/document.xml");
+        assert!(
+            !document.contains("</w:tbl><w:tbl>"),
+            "two tables stood beside each other: {document}"
+        );
+        assert!(
+            document.contains("</w:tbl><w:p/><w:tbl>"),
+            "no separating paragraph between the tables: {document}"
+        );
+    }
+
+    /// One very deep heading should define its own style and the stock six,
+    /// not a style for every level from one to its depth.
+    #[test]
+    fn a_deep_heading_does_not_write_a_style_for_every_level_below_it() {
+        let (_exported, files) = package(
+            "#כותרת(רמה: 4000)[עמוק]\n",
+            &DocConfig::default(),
+            &Assets::default(),
+        );
+        let styles = text_of(&files, "word/styles.xml");
+        assert!(
+            styles.contains("w:styleId=\"Heading4000\""),
+            "the deep heading has no style: {}",
+            &styles[..styles.len().min(200)]
+        );
+        let count = styles.matches("<w:style ").count();
+        assert!(count <= 20, "one heading wrote {count} style definitions");
+    }
+
+    /// A table at the end of a footnote still gets a closing paragraph before
+    /// the footnote ends, just as the body does.
+    #[test]
+    fn a_note_ending_with_a_table_closes_with_a_paragraph() {
+        let body =
+            "טקסט#הערה[#טבלה(עמודות: 1, תא[פנים])]#הערה[אב#הערה[#טבלה(עמודות: 1, תא[פנימי])]].\n";
+        let (_exported, files) = package(body, &rtl_setup(), &Assets::default());
+        let footnotes = text_of(&files, "word/footnotes.xml");
+        assert!(
+            !footnotes.contains("</w:tbl></w:footnote>"),
+            "a footnote ends with a table: {footnotes}"
+        );
+        assert!(
+            !footnotes.contains("</w:tbl></w:p>"),
+            "a child note ends with a table: {footnotes}"
+        );
+        assert!(
+            footnotes.matches("</w:tbl><w:p/>").count() >= 2,
+            "the closing paragraph is missing: {footnotes}"
+        );
+    }
+
+    /// Word allows forty characters in a bookmark name. Notes nested more
+    /// than a dozen levels deep have longer labels, so their links use short
+    /// bookmark keys.
+    #[test]
+    fn deep_nested_note_bookmarks_fit_the_word_name_limit() {
+        let body = format!("טקסט{}{}", "#הערה[רמה".repeat(20), "]".repeat(20));
+        let (_exported, files) = package(&body, &rtl_setup(), &Assets::default());
+        let footnotes = text_of(&files, "word/footnotes.xml");
+        let names: Vec<&str> = footnotes
+            .split("w:name=\"")
+            .skip(1)
+            .filter_map(|rest| rest.split('"').next())
+            .collect();
+        assert!(
+            names.len() >= 38,
+            "expected child-note bookmarks: {footnotes}"
+        );
+        let longest = names.iter().max_by_key(|n| n.len()).copied().unwrap_or("");
+        assert!(
+            longest.len() <= 40,
+            "a bookmark name is {} characters: {longest}",
+            longest.len()
+        );
+    }
+
+    /// A Hebrew running head is a right-to-left run with the complex-script
+    /// hint, like a Hebrew run in the body.
+    #[test]
+    fn hebrew_header_and_footer_runs_are_right_to_left() {
+        let mut cfg = rtl_setup();
+        cfg.header = "בְּרֵאשִׁית ראש".to_string();
+        cfg.footer = "עמוד".to_string();
+        let (_exported, files) = package("גוף.\n", &cfg, &Assets::default());
+        let header = text_of(&files, "word/header1.xml");
+        let head_run = run_with(&header, "בְּרֵאשִׁית");
+        assert!(head_run.contains("<w:rtl/>"), "{head_run}");
+        assert!(head_run.contains("w:hint=\"cs\""), "{head_run}");
+        let footer = text_of(&files, "word/footer1.xml");
+        let foot_run = run_with(&footer, "עמוד");
+        assert!(foot_run.contains("<w:rtl/>"), "{foot_run}");
     }
 }

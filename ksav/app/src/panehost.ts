@@ -344,6 +344,11 @@ function renderLeaf(pane: panes.Leaf, held: Map<string, EditorState>): HTMLEleme
         el("span", { "data-i18n": "previewStaleHow" }, [t("previewStaleHow")]),
       ]),
     );
+    // A preview that was already open keeps the pages it has drawn. The old
+    // host is still in the document here — this tree is built detached — and
+    // only a preview with no old host draws anything. See `carryPages`.
+    const was = document.getElementById(host.id);
+    if (was && was !== host) carryPages(was, host);
     wirePreviewClicks(host);
   } else if (panes.drawn(pane) === "printed") {
     // The engine's own PDF's pages, drawn from `/build`'s `pages_svg` by
@@ -355,11 +360,6 @@ function renderLeaf(pane: panes.Leaf, held: Map<string, EditorState>): HTMLEleme
     // Filled once on screen, like the lists below: `emitted.fillEmittedPanes`.
     host.classList.add("emitted-host");
   } else {
-    // A preview that was already open keeps the pages it has drawn. The old
-    // host is still in the document here — this tree is built detached — and
-    // only a preview with no old host draws anything. See `carryPages`.
-    const was = document.getElementById(host.id);
-    if (was && was !== host) carryPages(was, host);
     // The outline and the notes list, as panes rather than as drawers over the
     // document. The list itself is the same list, drawn into every home it has.
     // The outline and the notes list, as panes rather than as drawers over the

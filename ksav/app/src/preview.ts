@@ -561,7 +561,7 @@ export function drawRemembered(docId: string): boolean {
 export function clearPages(): void {
   drawPagesEverywhere([], []);
   for (const host of previewHosts()) {
-    host.innerHTML = "";
+    for (const node of pageChildren(host)) node.remove();
     windows.delete(host);
   }
 }
@@ -668,6 +668,23 @@ function placeOf(host: HTMLElement, nodes: readonly HTMLElement[]): Place | null
   return null;
 }
 
+/**
+ * The page boxes this host owns, in order.
+ *
+ * A preview host is not only pages: the stale-preview banner is its first
+ * child, and any future affordance that lives on the page belongs there too.
+ * `host.children` is therefore not the page list — reading it as one counted
+ * the banner as page 0, made the identity check below fail and wipe the banner
+ * (and every page box) on the first draw, and moved the reader's restored place
+ * off by one page.
+ */
+function pageChildren(host: HTMLElement): HTMLElement[] {
+  return Array.from(host.children).filter((node) => {
+    const el = node as HTMLElement;
+    return el.classList?.contains("page") || el.className === "page";
+  }) as HTMLElement[];
+}
+
 /** A reader's place in a preview: a page, and how far down it as a share of its height. */
 export interface PagePlace {
   page: number;
@@ -687,8 +704,9 @@ export interface PagePlace {
 export function pagePlace(host: HTMLElement): PagePlace | null {
   if (typeof host.getBoundingClientRect !== "function") return null;
   const top = host.getBoundingClientRect().top;
-  for (let page = 0; page < host.children.length; page++) {
-    const node = host.children[page] as HTMLElement;
+  const nodes = pageChildren(host);
+  for (let page = 0; page < nodes.length; page++) {
+    const node = nodes[page];
     if (node.hidden) continue;
     const box = node.getBoundingClientRect();
     if (!Number.isFinite(box.bottom)) return null;
@@ -699,7 +717,7 @@ export function pagePlace(host: HTMLElement): PagePlace | null {
 
 /** Put a preview's reader back at a place `pagePlace` gave. `false` when that page is not there to go to. */
 export function putPagePlace(host: HTMLElement, place: PagePlace): boolean {
-  const node = host.children[place.page] as HTMLElement | undefined;
+  const node = pageChildren(host)[place.page];
   if (!node || node.hidden || typeof node.getBoundingClientRect !== "function") return false;
   const box = node.getBoundingClientRect();
   if (!Number.isFinite(box.bottom)) return false;
@@ -1090,11 +1108,13 @@ export function currentPageText(): readonly (readonly PrintedLine[])[] {
 export function carryPages(from: HTMLElement, to: HTMLElement): boolean {
   const w = windows.get(from);
   if (!w || from === to) return false;
-  if (w.nodes.length !== from.children.length || w.nodes.some((n, i) => n !== from.children[i])) return false;
+  const pages = pageChildren(from);
+  if (w.nodes.length !== pages.length || w.nodes.some((n, i) => n !== pages[i])) return false;
   windows.delete(from);
   keptPlaces.delete(from);
   w.observer?.disconnect();
-  to.replaceChildren(...w.nodes);
+  const keep = Array.from(to.children).filter((n) => !pageChildren(to).includes(n as HTMLElement));
+  to.replaceChildren(...keep, ...w.nodes);
   w.observer = watchPages(to);
   for (const node of w.nodes) w.observer.observe(node);
   windows.set(to, w);
@@ -1169,9 +1189,15 @@ function render(host: HTMLElement, pages: string[], hashes?: string[]) {
     // nodes through the host element instead. The wrapper here is *our* markup;
     // what goes inside it has been through the allow-list, which is the part that
     // came from the engine.
+    const keep = Array.from(host.children).filter((n) => !pageChildren(host).includes(n as HTMLElement));
     host.innerHTML = pages
       .map((s) => `<div class="page">${sanitizeSvg(s).safe}</div>`)
       .join("");
+    // `innerHTML` replaces every child, including the stale-preview banner.
+    // Put back what this renderer does not own.
+    for (let i = keep.length - 1; i >= 0; i--) {
+      host.insertBefore(keep[i] as HTMLElement, host.children[0] ?? null);
+    }
     windows.delete(host);
     // Hidden afterwards rather than written into the markup, so both paths
     // through this function narrow by setting the same property on the same
@@ -1182,8 +1208,9 @@ function render(host: HTMLElement, pages: string[], hashes?: string[]) {
     // and are visible by construction, so an un-narrowed host has nothing to
     // clear and this does not have to walk it.
     if (only) {
-      for (let i = 0; i < host.children.length; i++) {
-        (host.children[i] as HTMLElement).hidden = !shown(i);
+      const nodes = pageChildren(host);
+      for (let i = 0; i < nodes.length; i++) {
+        nodes[i].hidden = !shown(i);
       }
     }
     sayWindow(host, only);
@@ -1243,10 +1270,11 @@ function render(host: HTMLElement, pages: string[], hashes?: string[]) {
   // caller that clears the pane. Believing stale bookkeeping shows the reader a
   // row of empty boxes, so the check is by identity and the answer is to start
   // again rather than to guess which half is still true.
-  if (w.nodes.length !== host.children.length || w.nodes.some((n, i) => n !== host.children[i])) {
+  const onScreen = pageChildren(host);
+  if (w.nodes.length !== onScreen.length || w.nodes.some((n, i) => n !== onScreen[i])) {
     w.observer?.disconnect();
     w.pagesReconciler.reset();
-    host.replaceChildren();
+    for (const node of onScreen) node.remove();
     w.nodes = [];
     w.showing = [];
     w.layout = [];

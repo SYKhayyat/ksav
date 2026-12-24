@@ -8865,13 +8865,11 @@
   else if type(base) == array { base.at(calc.min(d - 1, base.len() - 1)) }
   else { base }
 }
-#let _ls_templated_markers(c, base) = {
-  range(1, 10).map(d => _ls_wrap(
-    _cfg_pick(c, "קידומת", d, ""),
-    _ls_marker_at(base, d),
-    _cfg_pick(c, "סיומת", d, ""),
-  ))
-}
+#let _ls_templated_markers(c, base) = d => _ls_wrap(
+  _cfg_pick(c, "קידומת", d + 1, ""),
+  _ls_marker_at(base, d + 1),
+  _cfg_pick(c, "סיומת", d + 1, ""),
+)
 
 #let רשימה(..פריטים) = context {
   let (own, rest) = _cfg_split(פריטים.named(), _ls_defaults.keys())

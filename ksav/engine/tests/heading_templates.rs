@@ -126,3 +126,20 @@ fn list_templates_are_per_depth_and_work_on_bullets_too() {
     let bullets = page_text("#הגדרות_רשימות(קידומת: \"פריט \")\n\n#רשימה[אחד][שתים]\n");
     assert_eq!(bullets.matches("פריט").count(), 2, "{bullets}");
 }
+
+#[test]
+fn a_list_template_has_no_depth_cap() {
+    let letters = ["א", "ב", "ג", "ד", "ה", "ו", "ז", "ח", "ט", "י", "כ", "ל"];
+    let prefix: Vec<String> = letters.iter().map(|l| format!("\"{l}| \"")).collect();
+    let mut body = String::new();
+    for d in (1..=12).rev() {
+        body = format!("#רשימה[עומק{d} {body}]");
+    }
+    let src = format!("#הגדרות_רשימות(קידומת: ({}))\n\n{body}\n", prefix.join(", "));
+    let text = page_text(&src);
+    for letter in letters {
+        let needle = format!("{letter}| ");
+        assert!(text.contains(&needle), "the level starting {needle:?} is missing:\n{text}");
+    }
+    assert!(text.contains("ל| "), "{text}");
+}

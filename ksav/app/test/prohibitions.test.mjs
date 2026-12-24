@@ -636,7 +636,16 @@ const RULES = [
     // assembly. What is forbidden is a brace reaching a `[…]` body.
     what: "a value out of a document never reaches a Typst content block unescaped (issue 50)",
     where: /^ksav\/engine\/src\/.*\.rs$/u,
-    match: /#\s*[\p{L}][\p{L}\p{N}_]*\s*\[(?:[^\]"\\\n]|\\.)*\{/gu,
+    // The test module is cut off before scanning, as the TeX rule above cuts
+    // it: a document built inside `mod tests {` from constant strings and loop
+    // counters (`format!("#הערה[{body}]")` over `0..7`) is not a document value
+    // reaching Typst, and a sweep that counted it would forbid every test that
+    // writes a note. The marker itself is a `{` after a `[` on a real call, so
+    // only shipped code can trip it.
+    probe: (body) => {
+      const code = body.split(/^mod tests\s*\{/mu)[0];
+      return /#\s*[\p{L}][\p{L}\p{N}_]*\s*\[(?:[^\]"\\\n]|\\.)*\{/u.test(code);
+    },
     // `include.rs` owns the one legitimate site: the marker, which escapes the
     // name itself before interpolating. The exemption is a claim with a test
     // attached — `engine/tests/includes.rs` proves the marker escapes every

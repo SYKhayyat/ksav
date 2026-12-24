@@ -43,6 +43,29 @@ export async function run() {
   check("a block comment does not define anything", definedIn("/* let x = 1 */"), []);
   check("text inside a string does not define anything", definedIn('#let א = "let ב = 1"'), ["א"]);
   check("a comment after a real definition is ignored", definedIn("#let א = 1 // let ב = 2"), ["א"]);
+  // A command that has been commented out, or that only appears inside a
+  // string or a raw block, is not bound by the preamble and must not be
+  // offered as one.
+  check(
+    "a commented-out definition is not offered",
+    definedIn("// #let ישן(x) = x\n#let פעיל(x) = x"),
+    ["פעיל"],
+  );
+  check(
+    "a definition inside a block comment is not offered",
+    definedIn("/* #let חבוי(x) = x */\n#let גלוי(x) = x"),
+    ["גלוי"],
+  );
+  check(
+    "a #let inside a string is not offered",
+    definedIn('#let הודעה = "#let מזויף(x) = x"'),
+    ["הודעה"],
+  );
+  check(
+    "a #let inside a raw code block is not offered",
+    definedIn("```\n#let לדוגמה(x) = x\n```\n#let אמיתי(x) = x"),
+    ["אמיתי"],
+  );
 
   // ------------------------------------------------- the document's own win
   let names = available(REGISTRY, YOURS).map((c) => c.name);

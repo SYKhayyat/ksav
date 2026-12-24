@@ -266,8 +266,13 @@ function withPreamble(body: string): { body: string; offset: number } {
   // app-wide set, so a shared sefer compiled with its own commands and
   // autocompleted with yours (B27).
   const { text } = commands.preambleInForce();
-  const pre = text.trim() ? text + "\n\n" : "";
-  return { body: pre + body, offset: preambleLines(text) };
+  // `preambleLines` measures the trimmed preamble, so the text actually put in
+  // front of the body has to be the same trimmed text. Adding the raw preamble
+  // left trailing or leading blank lines in the compiled body while the line
+  // offset counted only the code, mapping every diagnostic to the wrong line.
+  const trimmed = text.trim();
+  const pre = trimmed ? trimmed + "\n\n" : "";
+  return { body: pre + body, offset: preambleLines(trimmed) };
 }
 
 /**

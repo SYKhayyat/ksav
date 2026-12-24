@@ -9,7 +9,7 @@
 // two halves rather than keeping an import alive for the count.
 
 import { check, ok } from "./harness.mjs";
-import { wireSettings, settingsWiring, toggleSettings, syncSettingsDrawer } from "../.tmp-test/settingsdrawer.mjs";
+import { wireSettings, settingsWiring, toggleSettings, syncSettingsDrawer, sheetHeightCm } from "../.tmp-test/settingsdrawer.mjs";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { dirOf } from "../tools/paths.mjs";
@@ -63,4 +63,13 @@ export async function run() {
   const call = /wireSettings\(\{([\s\S]*?)\n  \}\);/u.exec(main)?.[1] ?? "";
   const missing = declared.filter((name) => !new RegExp(`\\b${name}\\s*[,:]`, "u").test(call));
   check("every DrawerWiring member is registered in main", missing, []);
+
+  // A reserve percentage is a share of the actual sheet, not of A4.
+  check("A4 is 29.7cm tall", sheetHeightCm({ paper: "a4" }), 29.7);
+  check("A5 is 21cm tall", sheetHeightCm({ paper: "a5" }), 21);
+  check("Letter is 27.94cm tall", sheetHeightCm({ paper: "us-letter" }), 27.94);
+  check("a complete custom page uses its own height",
+    sheetHeightCm({ paper: "a5", page_width_cm: 17, page_height_cm: 24 }), 24);
+  check("a half custom page still uses the named paper",
+    sheetHeightCm({ paper: "a5", page_width_cm: 17 }), 21);
 }

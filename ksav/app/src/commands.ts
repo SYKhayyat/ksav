@@ -25,7 +25,7 @@
 import type { CommandDef } from "./api";
 import * as runtime from "./runtime";
 import { settings } from "./settings";
-import { isNameCh, nameEnd } from "./spans";
+import { isNameCh, nameEnd, scan } from "./spans";
 
 /** One command a writer can type, from wherever it came from. */
 export interface Available {
@@ -75,58 +75,24 @@ export function definedIn(preamble: string): string[] {
   // The keyword is matched here; the name after it is read by `spans.nameEnd`,
   // which is the one rule about what a name is made of (#304).
   //
-  // The match is a scan rather than a regex because a regex cannot tell code
-  // from the words inside a comment or a string: `// let x = 1` and
-  // `#let א = "let ב = 1"` both offered phantom commands in the palette, and
-  // `outlet x` read as a definition of `x`. Skip comments and strings, and
-  // require `let` to stand on its own.
+  // A definition in a comment, a raw block or a string is not a definition:
+  // commenting a command out used to leave it in the palette and the `#`
+  // completion, where picking it inserted a name the compiler never bound.
+  // Those regions are the scanner's, not a second parser's.
+  const lexical = scan(preamble);
+  const ignored = [...lexical.comments, ...lexical.recoveryComments, ...lexical.raws, ...lexical.strings];
+  const inQuiet = (from: number, to: number) =>
+    ignored.some((r) => from < r.to && to > r.from);
   const out: string[] = [];
-  const space = (c: string | undefined) => c !== undefined && /\s/u.test(c);
-  let i = 0;
-  while (i < preamble.length) {
-    const ch = preamble[i];
-    if (ch === "/" && preamble[i + 1] === "/") {
-      const nl = preamble.indexOf("\n", i + 2);
-      if (nl < 0) break;
-      i = nl + 1;
-      continue;
-    }
-    if (ch === "/" && preamble[i + 1] === "*") {
-      const end = preamble.indexOf("*/", i + 2);
-      i = end < 0 ? preamble.length : end + 2;
-      continue;
-    }
-    if (ch === '"') {
-      i++;
-      while (i < preamble.length) {
-        if (preamble[i] === "\\") {
-          i += 2;
-          continue;
-        }
-        if (preamble[i] === '"') {
-          i++;
-          break;
-        }
-        i++;
-      }
-      continue;
-    }
-    const hashed = ch === "#" && preamble.startsWith("let", i + 1);
-    const bare = ch === "l" && preamble.startsWith("let", i);
-    if (hashed || bare) {
-      const at = hashed ? i + 1 : i;
-      const before = at > 0 ? preamble.charCodeAt(at - 1) : -1;
-      const after = preamble[at + 3];
-      if ((at === 0 || !isNameCh(before)) && space(after)) {
-        let nameAt = at + 3;
-        while (nameAt < preamble.length && space(preamble[nameAt])) nameAt++;
-        const end = nameEnd(preamble, nameAt);
-        if (end > nameAt) out.push(preamble.slice(nameAt, end));
-        i = Math.max(nameAt, end);
-        continue;
-      }
-    }
-    i++;
+  const keyword = /#?let\s+/gu;
+  let m: RegExpExecArray | null;
+  while ((m = keyword.exec(preamble)) !== null) {
+    const at = m.index + m[0].length;
+    const end = nameEnd(preamble, at);
+    // `let` has to stand on its own: `outlet x` defines nothing.
+    const joined = m[0][0] === "l" && m.index > 0 && isNameCh(preamble.charCodeAt(m.index - 1));
+    if (end > at && !joined && !inQuiet(m.index, end)) out.push(preamble.slice(at, end));
+    keyword.lastIndex = Math.max(keyword.lastIndex, end);
   }
   return out;
 }

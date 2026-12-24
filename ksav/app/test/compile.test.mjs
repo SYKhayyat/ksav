@@ -22,7 +22,7 @@
 //     its *caller* was going to do, true for one caller and false for two.
 
 import { check, ok, notOk, fakeView, installChrome } from "./harness.mjs";
-import { bodyOnScreen, compileForExport, reflowableHtml, runCompile } from "../.tmp-test/compile.mjs";
+import { bodyOnScreen, compileForExport, preambleOffset, reflowableHtml, runCompile } from "../.tmp-test/compile.mjs";
 import { scanFromScratch, hydrateScan, clearScanCache, lexPassCount } from "../.tmp-test/spans.mjs";
 import { serviceOf } from "../tools/scanwire.mjs";
 import { scanForBackend } from "../.tmp-test/scanmemo.mjs";
@@ -298,6 +298,17 @@ export async function run() {
       const bad = await reflowableHtml();
       check("a thrown engine is a refusal", bad.html, null);
       ok("with something to say about it", bad.why.length > 0);
+    }
+
+    {
+      // The preamble is trimmed before it is put in front of the body. Adding
+      // the raw text left its leading/trailing blank lines in the compile body
+      // while the line offset counted only the code.
+      runtime.setCurrentDoc({
+        id: "preamble", title: "t", body: "", assets: [], updated: 0,
+        customCommands: "\n#let a = 1\n\n",
+      });
+      check("blank lines around the preamble do not change the line offset", preambleOffset(), 2);
     }
   } finally {
     chrome.restore();

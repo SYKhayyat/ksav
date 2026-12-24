@@ -194,6 +194,26 @@ export async function run() {
     check("and the app field beside it is untouched", s.theme, "dark");
   }
 
+  {
+    // `newDocument` is stored JSON too, and it used to skip the validation the
+    // rescued top-level fields went through. A bad value there would be copied
+    // into every new sefer, so the good fields must survive and the bad one go.
+    const s = stored(
+      JSON.stringify({
+        newDocument: { font: 5, dir: "ltr", margin_top_cm: "wide", size_pt: 14 },
+      }),
+    );
+    check("a stored default's bad font is dropped", s.newDocument.font, undefined);
+    check("a stored default's bad optional margin is dropped", s.newDocument.margin_top_cm, undefined);
+    check("its good fields survive", s.newDocument.dir, "ltr");
+    check("...and so does its good number", s.newDocument.size_pt, 14);
+    check(
+      "an optional margin from a rescued old blob is type-checked",
+      stored(JSON.stringify({ dir: "ltr", margin_top_cm: "wide" })).newDocument.margin_top_cm,
+      undefined,
+    );
+  }
+
   // ---------------------------------- a page field is the document's, full stop
   //
   // `now()` is the one reader that chooses between the document and the app
@@ -390,6 +410,43 @@ export async function run() {
     const page = settings.PAGE_FIELDS;
     ok("justify is page setup", page.includes("justify"));
     ok("and so is the edge", page.includes("text_align"));
+  }
+
+  // ------------------------------------------------ a preset's undo stays in its sefer
+  {
+    const rt = await import("../.tmp-test/runtime.mjs");
+    const docA = { id: "preset-a", title: "א", body: "", assets: [], updated: 0, config: { font: "David Libre" } };
+    const docB = { id: "preset-b", title: "ב", body: "", assets: [], updated: 0, config: { font: "Frank Ruhl Hofshi" } };
+    rt.setCurrentDoc(docA);
+    let applied = null;
+    settings.applyPreset("sefer", (change) => {
+      applied = change;
+    });
+    check("the preset reaches the document it was applied in", applied.font, "Frank Ruhl Hofshi");
+    rt.setCurrentDoc(docB);
+    let wroteToB = false;
+    check(
+      "undoing a preset does not land on another document",
+      settings.undoPreset(() => {
+        wroteToB = true;
+      }),
+      false,
+    );
+    check("and writes nothing to it", wroteToB, false);
+    check("nor is the undo offered while another document is open", settings.pendingUndo(), null);
+    rt.setCurrentDoc(docA);
+    let restored = null;
+    check("back in its own document the undo returns", settings.undoPreset((change) => { restored = change; }), true);
+    check("with what that document said before", restored.font, "David Libre");
+  }
+
+  {
+    // The tab strip is built once and only rebuilt when told; changing when it
+    // is visible from the settings drawer used to leave the old strip on screen.
+    const main = readFileSync(path.join(SRC, "main.ts"), "utf8");
+    const at = main.indexOf("function applySettingChange");
+    const body = main.slice(at, main.indexOf("\n}", at));
+    ok("changing the tab strip setting redraws it", /key === "tabStrip"[\s\S]{0,400}refreshTabStrip\(\)/u.test(body));
   }
 
   everyPreferenceHasAControl();

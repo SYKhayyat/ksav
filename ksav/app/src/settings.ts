@@ -931,9 +931,20 @@ export function loadSettings(): Settings {
   // `readPageSetup` does the same validation it does for a document, so a
   // hand-edited or corrupted blob cannot put a string where a number belongs
   // on the next compile request.
-  if (!s.newDocument) {
-    const rescued = readPageSetup(raw);
-    if (rescued) s.newDocument = rescued;
+  // A stored `newDocument` is somebody else's JSON too, so it goes through the
+  // same validation a document's own setup does. The old code only validated
+  // the *rescued* top-level fields and trusted whatever was under
+  // `newDocument`, which let a corrupted or hand-edited blob put a string
+  // where a number belonged into every new document from then on.
+  const own = raw.newDocument !== undefined ? readPageSetup(raw.newDocument) : undefined;
+  if (own) {
+    s.newDocument = own;
+  } else {
+    delete s.newDocument;
+    if (raw.newDocument === undefined || raw.newDocument === null) {
+      const rescued = readPageSetup(raw);
+      if (rescued) s.newDocument = rescued;
+    }
   }
   for (const key of PAGE_FIELDS) delete s[key];
   // Whole and valid, field by field: a blob from before the shell settings has
@@ -1215,11 +1226,24 @@ export function ownPageSetup(own: PageSetup | undefined): PageSetup {
  * ever having validated it. A field that fails is dropped rather than defaulting
  * the whole document: one bad key must not cost a writer the other twenty.
  *
- * The four per-edge margins and the note region are **absent** from the shipped
- * defaults — absent means "follow the uniform margin", which is a different
- * instruction from any number — so there is no default to compare their type
- * against and they are checked against what JSON can carry instead.
+ * The four per-edge margins, the custom page size and the note region are
+ * **absent** from the shipped defaults — absent means "follow the uniform
+ * margin", which is a different instruction from any number — so there is no
+ * default to compare their type against. They are all numbers, and their type
+ * is named below rather than left as "anything JSON can carry": a hand-edited
+ * `margin_top_cm: "wide"` used to pass this validation and reach the compile
+ * request as a string where the engine reads a number.
  */
+const OPTIONAL_PAGE_FIELDS: Readonly<Record<string, "number">> = {
+  page_width_cm: "number",
+  page_height_cm: "number",
+  margin_top_cm: "number",
+  margin_bottom_cm: "number",
+  margin_inner_cm: "number",
+  margin_outer_cm: "number",
+  notes_region_cm: "number",
+};
+
 export function readPageSetup(raw: unknown): PageSetup | undefined {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
   const src = raw as Record<string, unknown>;
@@ -1232,7 +1256,9 @@ export function readPageSetup(raw: unknown): PageSetup | undefined {
     const strings = (v: unknown) => Array.isArray(v) && v.every((x) => typeof x === "string");
     const ok =
       want === undefined
-        ? typeof value === "string" || typeof value === "number" || typeof value === "boolean"
+        ? OPTIONAL_PAGE_FIELDS[key] === "number" &&
+          typeof value === "number" &&
+          Number.isFinite(value)
         : Array.isArray(want)
           ? strings(value)
           : typeof value === typeof want && !Array.isArray(value) && value !== null;
@@ -1298,11 +1324,15 @@ export interface StyleUndo {
   /** What **this document** said before the skin, so the undo puts it back on the
    * document and not on the application (B26). */
   before: PageSetup;
+  /** Which document it displaced, so the undo cannot land on another sefer. */
+  docId?: string;
 }
 
 let styleUndo: StyleUndo | null = null;
 
 export function pendingUndo(): StyleUndo | null {
+  if (!styleUndo) return null;
+  if (styleUndo.docId !== runtime.currentDoc?.id) return null;
   return styleUndo;
 }
 
@@ -1328,13 +1358,13 @@ export function applyPreset(name: string, onto: (change: PageSetup) => void) {
     (before as Record<string, unknown>)[key] = live[key as string];
     (change as Record<string, unknown>)[key] = (preset as Record<string, unknown>)[key];
   }
-  styleUndo = { name, before };
+  styleUndo = { name, before, docId: runtime.currentDoc?.id };
   onto(change);
 }
 
 /** Put back whatever the last preset displaced, on the document it displaced it in. */
 export function undoPreset(onto: (change: PageSetup) => void): boolean {
-  if (!styleUndo) return false;
+  if (!styleUndo || styleUndo.docId !== runtime.currentDoc?.id) return false;
   onto(styleUndo.before);
   styleUndo = null;
   return true;

@@ -266,6 +266,13 @@ export function actionName(id: string, savedNames: ReadonlyMap<string, string>):
   // is the "shipped unnamed" row `bindings.test.mjs` exists to refuse.
   const style = styles.styleOfAction(id);
   if (style) return tf("styleActionName", style);
+  // The fold actions are generated for every level the editor can write (`MAX_LEVEL`
+  // levels, three list depths). Their names are the same two templates the status
+  // line uses — there is not, and should not be, a string per level.
+  const foldLevel = /^foldLevel(\d+)$/.exec(id);
+  if (foldLevel) return tf("foldLevel", foldLevel[1]);
+  const listDepth = /^foldListDepth(\d+)$/.exec(id);
+  if (listDepth) return tf("foldListDepth", listDepth[1]);
   // `sc.<id>` first; then the bare id, which is how the rows the menus drew
   // before they were actions (`saveAs`, `exportPdf`, `outline`) were already
   // named — a second key with the same words would be two names to keep in

@@ -185,7 +185,19 @@ export function foldText(s: string, caseSensitive: boolean): Folded {
       for (let k = lastUnits; k < ends.length; k++) ends[k] = i;
       continue;
     }
-    const folded = foldPiece(s.slice(at, at + len));
+    // CodeMirror's own string search compares text in compatibility
+    // decomposition, so a precomposed `é` and an `e` with its point agree.
+    // The fold keeps that, dropping Hebrew points that a presentation form
+    // decomposes into.
+    let folded = "";
+    for (const unit of s.slice(at, at + len).normalize("NFKD")) {
+      const cpUnit = unit.codePointAt(0) ?? 0;
+      if (!isHebrewMark(cpUnit)) folded += foldPiece(unit);
+    }
+    if (!folded) {
+      for (let k = lastUnits; k < ends.length; k++) ends[k] = i;
+      continue;
+    }
     const shown = caseSensitive ? folded : folded.toLowerCase();
     const first = ends.length;
     text += shown;

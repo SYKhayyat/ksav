@@ -97,6 +97,11 @@ export async function run() {
     check("by-word ignores a pointed word with a prefix attached", wf.length, 1);
     check("...and finds the one standing on its own", wf[0].from, ws.doc.toString().indexOf("שָׁלוֹם."));
 
+    // The fold keeps CodeMirror's own comparison of a precomposed letter with
+    // the same letter written as a base and its point.
+    const ns = EditorState.create({ doc: "caf\u0065\u0301 bar" });
+    check("a precomposed accent still matches the decomposed spelling", matchesInRanges(ns, new SearchQuery({ search: "caf\u00e9" }), null).length, 1);
+
     // A regular expression is still the writer's own: nothing is folded.
     const rs = EditorState.create({ doc: "שָׁלוֹם" });
     const rq = new SearchQuery({ search: "^שָׁלוֹם$", regexp: true });

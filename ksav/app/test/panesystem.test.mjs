@@ -21,6 +21,7 @@
 
 import { check, notOk, ok } from "./harness.mjs";
 import * as panestate from "../.tmp-test/panestate.mjs";
+import * as panes from "../.tmp-test/panes.mjs";
 import * as paneview from "../.tmp-test/paneview.mjs";
 import * as panehost from "../.tmp-test/panehost.mjs";
 import * as panedrag from "../.tmp-test/panedrag.mjs";
@@ -145,4 +146,21 @@ export async function run() {
   check("clampScroll floors an overshoot", panescroll.clampScroll(-50, scroller), 0);
   check("clampScroll ceilings an undershoot", panescroll.clampScroll(10000, scroller), 900);
   check("clampScroll passes a legal value through", panescroll.clampScroll(450, scroller), 450);
+
+  // 4b. Same-kind panes follow the scrollable range, not the content height.
+  // Two source panes show one document at two sizes: reaching the bottom of
+  // one has to reach the bottom of the other, which only the scrollable range
+  // (content minus viewport) has in common. Using scrollHeight alone leaves
+  // the follower short of its bottom by the difference in viewport heights.
+  {
+    const from = panes.leaf("source");
+    const to = panes.leaf("source");
+    const srcScroll = { scrollHeight: 2000, clientHeight: 500, scrollTop: 0 };
+    panestate.registerPaneView(from.id, { scrollDOM: srcScroll, state: { field: () => null } });
+    const target = { scrollHeight: 4000, clientHeight: 500, scrollTop: 0 };
+    panescroll.syncLinkedScroll(from, to, 1500, target, 1);
+    check("at the bottom of the shorter source, the taller one reaches its bottom", target.scrollTop, 3500);
+    panescroll.syncLinkedScroll(from, to, 750, target, 1);
+    check("…and halfway down maps halfway down the scrollable range", target.scrollTop, 1750);
+  }
 }

@@ -532,7 +532,15 @@ export function syncLinkedScroll(
   }
   if (panes.drawn(from) === panes.drawn(to)) {
     const src = panes.drawn(from) === "source" ? panestate.paneViewOf(from.id)!.scrollDOM : panestate.paneHostOf(from.id)!;
-    target.scrollTop = (top / Math.max(1, src.scrollHeight)) * target.scrollHeight;
+    // The scrollable range, not the content height: a pane's bottom is
+    // `scrollHeight - clientHeight`, and two panes of one text at different
+    // heights only agree on which fraction of the range they are at. Using
+    // content height alone left the follower short of its own bottom by the
+    // difference in viewport heights.
+    const srcMax = Math.max(0, src.scrollHeight - src.clientHeight);
+    const targetMax = Math.max(0, target.scrollHeight - target.clientHeight);
+    const frac = srcMax > 0 ? Math.min(1, Math.max(0, top / srcMax)) : 0;
+    target.scrollTop = frac * targetMax;
     return;
   }
   // Where the two panes line up — the top, middle or bottom of the viewport.

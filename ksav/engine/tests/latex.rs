@@ -2080,3 +2080,41 @@ fn a_note_four_deep_keeps_every_level_once_and_in_order_in_latex() {
     );
     assert_eq!(tex.matches("\\footnoteAmark{}").count(), 3, "{tex}");
 }
+
+/// A font attached under the name of a file the LaTeX export writes itself
+/// must not replace it, and two faces cannot share a file name in the job
+/// directory.
+#[test]
+fn a_font_named_like_a_generated_file_is_handed_over_under_a_plain_one() {
+    let bundled = ksav_engine::BUNDLED_FONTS[0].1;
+    for name in [
+        "document.tex",
+        "ksav.sty",
+        "ksav-fonts.tex",
+        "DavidLibre-Regular.ttf",
+    ] {
+        let assets = Assets {
+            files: vec![],
+            fonts: vec![ksav_engine::assets::Asset {
+                name: name.into(),
+                bytes: std::sync::Arc::new(bundled.to_vec()),
+            }],
+        };
+        let files = latex::font_files(&assets);
+        let names: Vec<&str> = files.iter().map(|(n, _)| n.as_str()).collect();
+        let mut unique = names.clone();
+        unique.sort_unstable();
+        unique.dedup();
+        assert_eq!(
+            unique.len(),
+            names.len(),
+            "duplicate file name for {name}: {names:?}"
+        );
+        let attached = files.last().unwrap();
+        assert!(
+            attached.0.starts_with("font-"),
+            "a font called {name} kept a name that collides: {}",
+            attached.0
+        );
+    }
+}

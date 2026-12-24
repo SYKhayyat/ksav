@@ -456,3 +456,52 @@ pub fn layout_with_files(
 ) -> Result<PagedDocument, Vec<crate::Diagnostic>> {
     crate::layout_plain_with_files(source, files)
 }
+
+/// Characters in the laid-out document that no available font could draw.
+///
+/// Typst shapes a character with no glyph to glyph id 0 (`.notdef`) and draws
+/// the face's empty box. It emits no warning for that, so a sefer with an
+/// emoji, a rare symbol or a letter from a script none of the bundled faces
+/// carries silently prints a tofu box. This is the same walk as [`text_runs`],
+/// reading the glyph ids it already has in hand.
+pub fn missing_glyphs(doc: &PagedDocument) -> Vec<char> {
+    fn ignorable(c: char) -> bool {
+        c.is_control()
+            || c.is_whitespace()
+            || matches!(
+                c,
+                '\u{200b}'..='\u{200f}'
+                    | '\u{202a}'..='\u{202e}'
+                    | '\u{2060}'..='\u{2069}'
+                    | '\u{fe00}'..='\u{fe0f}'
+                    | '\u{feff}'
+            )
+    }
+    fn walk(frame: &Frame, out: &mut Vec<char>) {
+        for (_, item) in frame.items() {
+            match item {
+                FrameItem::Group(g) => walk(&g.frame, out),
+                FrameItem::Text(t) => {
+                    for glyph in &t.glyphs {
+                        if glyph.id != 0 {
+                            continue;
+                        }
+                        if let Some(slice) = t.text.get(glyph.range()) {
+                            for c in slice.chars() {
+                                if !ignorable(c) && !out.contains(&c) {
+                                    out.push(c);
+                                }
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for page in doc.pages() {
+        walk(&page.frame, &mut out);
+    }
+    out
+}

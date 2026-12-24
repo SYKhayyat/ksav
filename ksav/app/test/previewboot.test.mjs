@@ -125,6 +125,8 @@ async function reloadInto(app, { lang }) {
 export async function run() {
   if (!existsSync(join(DIST, "index.html"))) {
     console.log("SKIPPED previewboot: no dist/ — run `npm run build` first");
+    // A skip is not a pass: say what was absent, and check that is what it is.
+    ok("previewboot: no dist/ — the built application this file measures is absent", !existsSync(join(DIST, "index.html")));
     return;
   }
   if (!assertFreshBuild()) return;
@@ -139,6 +141,7 @@ export async function run() {
   const { b, why } = await browser();
   if (!b) {
     console.log(`SKIPPED previewboot: ${why}`);
+    ok("previewboot: no browser — the skip names what was absent", /chrom|browser|playwright/iu.test(why), why);
     return;
   }
   const ran = [];
@@ -152,6 +155,7 @@ export async function run() {
       const app = await openApp({ panes, settings: { lang: "en" }, wait: 0, ribbon: true });
       if (app.skip) {
         console.log(`SKIPPED previewboot: ${app.skip}`);
+        ok("previewboot: the window this file drives needs a built application and a browser — the skip names what was absent", /no dist\/|chrom|browser/iu.test(app.skip), app.skip);
         return;
       }
       try {

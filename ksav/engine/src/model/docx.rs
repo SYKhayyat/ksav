@@ -238,7 +238,14 @@ impl Exporter<'_> {
             BlockKind::Contents(c) => self.write_contents(c),
             BlockKind::Index(i) => self.write_index(i),
             BlockKind::List(l) => self.write_list(l, level),
-            BlockKind::Table(t) => self.write_table(t),
+            BlockKind::Table(t) => {
+                // Two `w:tbl` elements with nothing between them are merged by
+                // Word; a paragraph keeps them separate tables.
+                if self.out.ends_with("</w:tbl>") {
+                    self.out.push_str("<w:p/>");
+                }
+                self.write_table(t);
+            }
             BlockKind::Channel(_) | BlockKind::Region(_) | BlockKind::Define(_) => {}
             BlockKind::ShowRegion(show) => {
                 self.warn(
@@ -3183,6 +3190,23 @@ mod tests {
         assert!(
             leading.contains("<w:tblHeader/>"),
             "a leading header row was not marked: {leading}"
+        );
+    }
+
+    /// Word merges two tables written with nothing between them; a paragraph
+    /// has to separate them.
+    #[test]
+    fn adjacent_tables_are_separated_by_a_paragraph() {
+        let body = "#טבלה(עמודות: 1, תא[א])\n\n#טבלה(עמודות: 1, תא[ב])\n";
+        let (_exported, files) = package(body, &rtl_setup(), &Assets::default());
+        let document = text_of(&files, "word/document.xml");
+        assert!(
+            !document.contains("</w:tbl><w:tbl>"),
+            "two tables stood beside each other: {document}"
+        );
+        assert!(
+            document.contains("</w:tbl><w:p/><w:tbl>"),
+            "no separating paragraph between the tables: {document}"
         );
     }
 }

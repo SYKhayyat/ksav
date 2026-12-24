@@ -268,6 +268,21 @@ export async function run() {
   }
 
   {
+    // A strip saved after a tab was closed has gaps in its generated ids. The
+    // next tab added after restoring must not reuse one of them.
+    tabs.reset();
+    tabs.add(on("a"));
+    tabs.add(on("b"));
+    tabs.add(on("c"));
+    tabs.close(1);
+    const saved = JSON.parse(JSON.stringify(tabs.serialise()));
+    tabs.reset();
+    ok("the strip with an id gap restores", tabs.restore(saved));
+    const made = tabs.add(on("d"));
+    notOk("a tab added after restore gets a fresh id", tabs.all().filter((t) => t.id === made.id).length > 1);
+  }
+
+  {
     // An out-of-range active index in a stored blob is a real possibility — a
     // crash between closing a tab and writing the strip — and landing on the
     // first tab beats landing on undefined.

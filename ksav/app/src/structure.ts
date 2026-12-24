@@ -528,7 +528,7 @@ function onTable(
    * move it say so, and the engine's `caret-in` does the rest.
    */
   moves: (cell: Cell) => Cell = (cell) => cell,
-): Pick<StructureAction, "enabled" | "run"> {
+): Pick<StructureAction, "enabled" | "run" | "resolve"> {
   const packed = (cell: Cell, t: TableInfoAnswer) => ({ row: cell.row, col: cell.col, ...args(cell, t) });
   const key = (cell: Cell, t: TableInfoAnswer) => JSON.stringify(packed(cell, t));
   // One key for the enablement question and the edit — see `Asked`.
@@ -1003,7 +1003,7 @@ function onHeading(
   op: HeadingEditOp,
   where: "section" | "here" = "section",
   args: () => Args = () => ({}),
-): Pick<StructureAction, "enabled" | "run"> {
+): Pick<StructureAction, "enabled" | "run" | "resolve"> {
   const posOf = (ctx: StructureContext): number | null => {
     if (where === "here") return ctx.headingHere() ? ctx.pos : null;
     return ctx.section() ? ctx.pos : null;
@@ -1138,7 +1138,7 @@ const HEADING_ACTIONS: StructureAction[] = [
  * control is grey for the frame before the answer lands and is never wrong; a
  * key pressed before it lands does nothing rather than guess.
  */
-function onNoteParabreak(): Pick<StructureAction, "enabled" | "run"> {
+function onNoteParabreak(): Pick<StructureAction, "enabled" | "run" | "resolve"> {
   const ask = (doc: string, pos: number) =>
     remembered<NoteFlowAnswer>(`para-in-note:${pos}`, doc, () =>
       noteFlow(doc, "para-in-note", { pos }),

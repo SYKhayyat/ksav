@@ -193,7 +193,7 @@ export async function applyNotePick(
   const box = boxForDepth(depth + 1, series) ?? openBoxFor(depth + 1, series);
   const target = panestate.paneViewOf(box.id);
   if (target) {
-    target.dispatch({ selection: { anchor: Math.min(caret, target.state.doc.length), scrollIntoView: true } });
+    target.dispatch({ selection: { anchor: Math.min(caret, target.state.doc.length) }, scrollIntoView: true });
     target.focus();
     panestate.setActivePane(box.id);
   }

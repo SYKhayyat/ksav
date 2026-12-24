@@ -1,0 +1,59 @@
+// Find and replace inside a narrowed box reads only the pieces the box shows.
+//
+// The box's state is the whole document with the rest hidden by decorations,
+// so CodeMirror's own search looked at the body too: "next" stepped to matches
+// the box could not draw, and "replace all" dispatched one ChangeSet across
+// those hidden matches, which the narrowed pane refused whole — so the match
+// inside the box was not replaced either.
+
+import { check, ok } from "./harness.mjs";
+import { EditorState } from "@codemirror/state";
+import { SearchQuery } from "@codemirror/search";
+import { boxRanges, boxReplacePlan, matchesInRanges, nextBoxMatch } from "../.tmp-test/boxsearch.mjs";
+
+export async function run() {
+  const doc = "פתיחה בטקסט עם מילה ייחודית.\nועוד #הערה[מילה ייחודית] סוף.";
+  const bodyFrom = doc.indexOf("ייחודית");
+  const noteFrom = doc.indexOf("ייחודית", bodyFrom + 1);
+  const noteTo = noteFrom + "ייחודית".length;
+  const state = EditorState.create({ doc });
+  const query = new SearchQuery({ search: "ייחודית", replace: "אחרת" });
+
+  // A notes box narrowed to the note's body, as `notesSpan` makes it.
+  const span = {
+    from: noteFrom,
+    to: noteTo,
+    anchor: noteFrom,
+    title: "הערה 1",
+    pieces: [{ from: noteFrom, to: noteTo, label: "הערה 1", marker: 0, markerTo: 0 }],
+  };
+
+  check("a narrowed box shows only its pieces", boxRanges(span), [{ from: noteFrom, to: noteTo }]);
+  check("an un-narrowed pane has no ranges (the whole document)", boxRanges(null), null);
+  check("a gone box shows nothing", boxRanges({ from: 0, to: 0, anchor: 0, title: "", gone: true }), []);
+
+  const all = matchesInRanges(state, query, null);
+  const inside = matchesInRanges(state, query, boxRanges(span));
+  check("the word occurs in the body and in the note", all.length, 2);
+  check("the box sees only its own match", inside.length, 1);
+  check("...and it is the note's offset", inside[0].from, noteFrom);
+
+  // Find next must not step to the body's match.
+  check("find next in the box lands in the note", nextBoxMatch(state, query, boxRanges(span), 0, 0, true)?.from, noteFrom);
+  check("...and does not leave the box", nextBoxMatch(state, query, boxRanges(span), noteFrom, noteTo, true), null);
+
+  // Replace all in the box replaces its own match and says what it left alone.
+  const plan = boxReplacePlan(state, query, boxRanges(span));
+  check("replace all in the box replaces exactly the box's match", plan.changes.length, 1);
+  check("...at the note's offset", plan.changes[0].from, noteFrom);
+  check("...and counts the body's match as outside", plan.outside, 1);
+  const next = state.update({ changes: plan.changes }).state.doc.toString();
+  check("...the body is untouched", next.slice(0, bodyFrom + 10), doc.slice(0, bodyFrom + 10));
+  ok("...and the note's word is replaced", next.includes("#הערה[מילה אחרת]"));
+  ok("...while the body still has the original", next.startsWith("פתיחה בטקסט עם מילה ייחודית."));
+
+  // A query that matches only the body leaves zero changes and one outside.
+  const onlyBody = boxReplacePlan(state, new SearchQuery({ search: "פתיחה", replace: "סוף" }), boxRanges(span));
+  check("a body-only query replaces nothing in the box", onlyBody.changes.length, 0);
+  check("...and says one match is outside", onlyBody.outside, 1);
+}

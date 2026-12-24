@@ -142,6 +142,7 @@ fn body_text_mapped(
         parallel_depth: 0,
         hoisted: Vec::new(),
         refs: 0,
+        note_series: Vec::new(),
         headings,
         small_caps: false,
         marks: Vec::new(),
@@ -385,6 +386,11 @@ struct Writer<'a> {
     hoisted: Vec<Tex>,
     /// How many inner notes have been given a reference.
     refs: usize,
+    /// The series of each note whose text is being written, outermost first.
+    /// A note inside a note of the *same* class keeps ConTeXt's plain
+    /// `\note[ref]`, which stays in the class already being set; naming the
+    /// class again inside itself recurses.
+    note_series: Vec<char>,
     /// What headings look like from here on.
     headings: Headings,
     /// In the text of a heading set in small capitals.
@@ -784,6 +790,17 @@ impl Writer<'_> {
             }
             return;
         }
+        // A two-document declaration whose other file was not handed over has
+        // nothing to set beside its side: print the side that was written in
+        // order, without a tabulate row. Its whole document is that side, so a
+        // page break or table in it must not land in a lone table cell.
+        if p.other.is_some() && (left.blocks.is_empty() || right.blocks.is_empty()) {
+            for (left_chunk, right_chunk) in parallel::pairs(&left, &right, p.anchoring) {
+                self.parallel_chunk(&left_chunk);
+                self.parallel_chunk(&right_chunk);
+            }
+            return;
+        }
         self.parallel_depth += 1;
         for (left_chunk, right_chunk) in parallel::pairs(&left, &right, p.anchoring) {
             self.lit("\\startksavpair\n");
@@ -807,7 +824,7 @@ impl Writer<'_> {
             if self.parallel_depth > 0 {
                 // An empty tabulate cell collapses its row to the next cell;
                 // a strut holds the side's column open.
-                self.lit("\\ksavempty");
+                self.lit("\\ksavcellstrut");
             }
             return;
         }
@@ -881,11 +898,13 @@ impl Writer<'_> {
     }
 
     /// A note's text, written apart from the text around it.
-    fn note_text(&mut self, note: &Note) -> Out {
+    fn note_text(&mut self, note: &Note, series: char) -> Out {
         self.depth += 1;
+        self.note_series.push(series);
         let outer = std::mem::take(&mut self.out);
         self.flow(&note.body);
         let body = std::mem::replace(&mut self.out, outer);
+        self.note_series.pop();
         self.depth -= 1;
         body.trimmed()
     }
@@ -910,7 +929,9 @@ impl Writer<'_> {
             let depth = std::mem::replace(&mut self.depth, 0);
             let hoisted = std::mem::take(&mut self.hoisted);
             let outer = std::mem::take(&mut self.out);
+            self.note_series.push(series);
             self.flow(&n.body);
+            self.note_series.pop();
             for text in std::mem::take(&mut self.hoisted) {
                 self.put(&text);
             }
@@ -936,7 +957,7 @@ impl Writer<'_> {
                 "}"
             ]);
         } else if self.depth == 0 {
-            let body = self.note_text(n);
+            let body = self.note_text(n, series);
             let body = Self::lemma(head, n, body);
             self.put(&tex!["\\ksavnote", series, "{", &body, "}"]);
             for text in std::mem::take(&mut self.hoisted) {
@@ -947,12 +968,18 @@ impl Writer<'_> {
             let reference = tex!["ksavinner", self.refs];
             // The note class is the inner note's own series: `\note[ref]`
             // without it names the footnote class, whatever series the note
-            // was set in, and prints the wrong mark (or a `??`).
-            self.put(&tex!["\\note[ksavnote", series, "][", &reference, "]"]);
+            // was set in, and prints the wrong mark (or a `??`). Inside a note
+            // of the same class, though, naming the class again is the class
+            // already being set: keep the plain reference form.
+            if self.note_series.last().copied() == Some(series) {
+                self.put(&tex!["\\note[", &reference, "]"]);
+            } else {
+                self.put(&tex!["\\note[ksavnote", series, "][", &reference, "]"]);
+            }
             // Reserve the slot first, so a note inside this one follows it.
             let slot = self.hoisted.len();
             self.hoisted.push(Tex::new());
-            let body = self.note_text(n);
+            let body = self.note_text(n, series);
             let body = Self::lemma(head, n, body);
             self.hoisted[slot] = tex![
                 "\\setnotetext[ksavnote",

@@ -25,7 +25,7 @@
 import type { CommandDef } from "./api";
 import * as runtime from "./runtime";
 import { settings } from "./settings";
-import { isNameCh, nameEnd, scan } from "./spans";
+import { preambleDefinitions } from "./spans";
 
 /** One command a writer can type, from wherever it came from. */
 export interface Available {
@@ -78,44 +78,15 @@ interface OwnDefinition {
 
 /** Every top-level definition in a preamble, with the snippet that calls it. */
 function definitionsIn(preamble: string): OwnDefinition[] {
-  // The keyword is matched here; the name after it is read by `spans.nameEnd`,
-  // which is the one rule about what a name is made of (#304).
-  //
-  // A definition in a comment, a raw block or a string is not a definition:
-  // commenting a command out used to leave it in the palette and the `#`
-  // completion, where picking it inserted a name the compiler never bound.
-  // Those regions are the scanner's, not a second parser's.
-  const lexical = scan(preamble);
-  const ignored = [...lexical.comments, ...lexical.recoveryComments, ...lexical.raws, ...lexical.strings];
-  const inQuiet = (from: number, to: number) =>
-    ignored.some((r) => from < r.to && to > r.from);
-  // A `#let` written inside another definition's body or argument list is
-  // local to that definition, not a command of the preamble. A frame whose
-  // opener is `#` is the statement's own frame and not an enclosing bracket.
-  const nested = (from: number, to: number) =>
-    lexical.frames.some((f) => {
-      const c = preamble.charCodeAt(f.open);
-      return (c === 0x5b || c === 0x28 || c === 0x7b) && f.open < from && to <= f.close;
-    });
-  const out: OwnDefinition[] = [];
-  const keyword = /#?let\s+/gu;
-  let m: RegExpExecArray | null;
-  while ((m = keyword.exec(preamble)) !== null) {
-    const at = m.index + m[0].length;
-    const end = nameEnd(preamble, at);
-    // `let` has to stand on its own: `outlet x` defines nothing.
-    const joined = m[0][0] === "l" && m.index > 0 && isNameCh(preamble.charCodeAt(m.index - 1));
-    if (end > at && !joined && !inQuiet(m.index, end) && !nested(m.index, end)) {
-      const name = preamble.slice(at, end);
-      // A later definition of the same name is the one the compiler binds; keep
-      // one entry and let it describe that call shape.
-      const prior = out.findIndex((d) => d.name === name);
-      if (prior >= 0) out.splice(prior, 1);
-      out.push({ name, insert: insertionFor(preamble, name, end, lexical.closes) });
-    }
-    keyword.lastIndex = Math.max(keyword.lastIndex, end);
-  }
-  return out;
+  // The lexical work lives with the scanner: a definition in a comment, a raw
+  // block or a string is not a definition, and a `#let` inside another
+  // definition's body is local to it (#304). The keyword rule and the call-shape
+  // reading stay here.
+  const { defs, closes } = preambleDefinitions(preamble);
+  return defs.map(({ name, after }) => ({
+    name,
+    insert: insertionFor(preamble, name, after, closes),
+  }));
 }
 
 /**

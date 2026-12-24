@@ -154,6 +154,58 @@ export function nameEnd(text: string, at: number): number {
   return e;
 }
 
+/** One top-level `#let` in a preamble: its name and where the name ends. */
+export interface PreambleDefinition {
+  name: string;
+  /** One past the last character of the name. */
+  after: number;
+}
+
+/**
+ * The top-level `#let` definitions of a preamble, in declaration order, with the
+ * bracket-closing map needed to read each definition's call shape.
+ *
+ * A definition in a comment, a raw block or a string is not a definition:
+ * commenting a command out used to leave it in the palette and the `#`
+ * completion, where picking it inserted a name the compiler never bound.
+ *
+ * A `#let` written inside another definition's body or argument list is local to
+ * that definition, not a command of the preamble: a frame whose opener is `#` is
+ * the statement's own frame and not an enclosing bracket. A later definition of
+ * the same name replaces the earlier one, because that is the one the compiler
+ * binds and so the one whose call shape the palette must describe.
+ */
+export function preambleDefinitions(preamble: string): {
+  defs: PreambleDefinition[];
+  closes: ReadonlyMap<number, number>;
+} {
+  const lexical = scan(preamble);
+  const ignored = [...lexical.comments, ...lexical.recoveryComments, ...lexical.raws, ...lexical.strings];
+  const inQuiet = (from: number, to: number) => ignored.some((r) => from < r.to && to > r.from);
+  const nested = (from: number, to: number) =>
+    lexical.frames.some((f) => {
+      const c = preamble.charCodeAt(f.open);
+      return (c === 0x5b || c === 0x28 || c === 0x7b) && f.open < from && to <= f.close;
+    });
+  const defs: PreambleDefinition[] = [];
+  const keyword = /#?let\s+/gu;
+  let m: RegExpExecArray | null;
+  while ((m = keyword.exec(preamble)) !== null) {
+    const at = m.index + m[0].length;
+    const end = nameEnd(preamble, at);
+    // `let` has to stand on its own: `outlet x` defines nothing.
+    const joined = m[0][0] === "l" && m.index > 0 && isNameCh(preamble.charCodeAt(m.index - 1));
+    if (end > at && !joined && !inQuiet(m.index, end) && !nested(m.index, end)) {
+      const name = preamble.slice(at, end);
+      const prior = defs.findIndex((d) => d.name === name);
+      if (prior >= 0) defs.splice(prior, 1);
+      defs.push({ name, after: end });
+    }
+    keyword.lastIndex = Math.max(keyword.lastIndex, end);
+  }
+  return { defs, closes: lexical.closes };
+}
+
 /** The start of the name that ends at `end`, or `end` when there is none. */
 export function nameStartBefore(text: string, end: number): number {
   let i = end;
@@ -2785,6 +2837,12 @@ export function stackAt(scan: Scan, pos: number): Node[] {
     if (n) out.push(n);
   }
   return out;
+}
+
+/** The scan of `doc` and the stack of nodes containing `pos`, read once. */
+export function atPos(doc: string, pos: number): { scan: Scan; nodes: Node[] } {
+  const found = scan(doc);
+  return { scan: found, nodes: stackAt(found, pos) };
 }
 
 /**

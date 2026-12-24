@@ -150,8 +150,12 @@ function silentCatches() {
  * The edit gate's replayed keydown keeps its key when `keyCode` cannot be
  * defined, and the shortcut fix leaves the event's key alone when the base
  * letter cannot replace the layout's character on a Hebrew-layout chord.
+ * 55 since 03be839e: the shortcut fix now asks `Reflect.defineProperty` and
+ * reports a refusal instead of catching it, and the wrapper parse swallows
+ * only its own `SyntaxError`; the edit gate's replayed keydown still keeps its
+ * key when `keyCode` cannot be defined.
  */
-const TOTAL = 57;
+const TOTAL = 55;
 
 export async function run() {
   const silent = silentCatches();

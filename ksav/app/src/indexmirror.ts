@@ -13,12 +13,14 @@
 // This file refuses to answer for: what a note is (`noteindex.rs`, by the rules
 // `noteindex.ts` writes) or how the request travels (`transports.ts`).
 
-import { StateField, type ChangeSet } from "@codemirror/state";
+import type { ChangeSet } from "@codemirror/state";
 import { ViewPlugin, type EditorView, type ViewUpdate } from "@codemirror/view";
 import type { Backend } from "./api";
 import type { NoteRowWire, NotesAnswer, NotesWhole } from "./noteindex";
 import { carryIndex, installIndex, type NoteSpan } from "./notes";
 import { docTextOf } from "./spans";
+import { docKeyField, editorKey } from "./runtime";
+export { docKeyField, editorKey } from "./runtime";
 
 /** A document as CodeMirror holds it: one object per version. */
 type Doc = { toString(): string; readonly length: number };
@@ -89,44 +91,6 @@ export function editsOf(changes: {
   );
   return out.reverse();
 }
-
-let opened = 0;
-
-/**
- * This page's identity for the engine's document table (#296).
- *
- * The counter below starts at 0 in every tab, so two tabs on one `ksav serve`
- * both called their first editor `editor:1` and overwrote each other's document
- * in the engine. A random per-page prefix makes the name unique across tabs.
- */
-const PAGE =
-  globalThis.crypto?.randomUUID?.() ??
-  `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-
-/**
- * The engine's name for one editor document (#238).
- *
- * One name per document, not one per mirror: the note index, the scan and the
- * questions about the document's structure (`edits.ts`) are all asked under
- * it, so the engine holds one document per name and every reader of it shares
- * the held scan and note index instead of building its own.
- */
-export function editorKey(): string {
-  return `editor:${PAGE}:${++opened}`;
-}
-
-/**
- * The engine's key for one editor document, carried in its state.
- *
- * A state field and not a module variable, because a document is a state
- * (`opendocs.ts`): two documents open in one window each carry their own, and
- * a mirror, the scan and a structure question about the same document read
- * back the same name.
- */
-export const docKeyField = StateField.define<string>({
-  create: () => editorKey(),
-  update: (key) => key,
-});
 
 /**
  * Keep the engine's index of one editor's document.

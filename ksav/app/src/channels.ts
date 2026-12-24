@@ -26,6 +26,8 @@
 
 import { COMMAND_EN, VOCABULARY, bothSpellings } from "./engine.gen";
 import { nodesNamed, scan, splitArgs } from "./spans";
+import { canonicalName, translated } from "./mode";
+import { opensNoteBody } from "./note-commands";
 import type { Group, Node, Scan } from "./spans";
 
 /** The command that declares a channel. */
@@ -1002,6 +1004,21 @@ export function pickFor(command: string, args: string): NotePick {
     if (isCommand(command, name)) return { dest, region: null };
   }
   return { dest: DEFAULT_PICK.dest, region: DEFAULT_PICK.region };
+}
+
+/** The destination a raw snippet writes into, if it is a note at all. */
+export function noteFor(snippet: string): { pick: NotePick; marker: string } | null {
+  const s = translated(snippet.trim(), "he");
+  const sc = scan(s);
+  // The call the snippet *is*, not one buried in it: `#רשימה(פריט[|])` holds a
+  // node at offset 0 and one inside it, and only the outer one is what the
+  // writer pressed.
+  const n = sc.nodes.find((x) => x.hash && x.from === 0);
+  if (!n) return null;
+  const name = canonicalName(n.name);
+  if (!opensNoteBody(name)) return null;
+  const args = n.args ? s.slice(n.args.from, n.args.to) : "";
+  return { pick: pickFor(name, args), marker: s };
 }
 
 // ---------------------------------------------------------------- refusals

@@ -331,3 +331,4 @@ function drawContextBar() {
 // answer does land, so the control is never left grey because its answer was
 // still on its way — the one visible cost of asking instead of computing.
 onEditAnswer(() => updateContextBar());
+runtime.onContextBar(updateContextBar);

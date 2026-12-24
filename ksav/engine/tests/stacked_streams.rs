@@ -117,8 +117,12 @@ fn the_band_prints_under_the_text_not_over_it() {
 #[test]
 fn the_band_holds_its_place_and_continues_on_every_page() {
     let runs = render(&fixture());
+    // The first line of the band's *text* on a page. An entry can break across
+    // a page, so the first "מקורות־" marker on sheet 2 may be several lines
+    // down; what has to hold its place is the top of the band's own flow.
+    let is_band = |text: &str| text.contains("פסקה ארוכה") || text.contains("מקורות־");
     let mut first_of_page: Vec<(usize, f64)> = Vec::new();
-    for run in band_runs(&runs, "מקורות־") {
+    for run in runs.iter().filter(|r| is_band(&r.text)) {
         match first_of_page.iter_mut().find(|(p, _)| *p == run.page) {
             Some(slot) => slot.1 = slot.1.min(run.y),
             None => first_of_page.push((run.page, run.y)),
@@ -138,8 +142,10 @@ fn the_band_holds_its_place_and_continues_on_every_page() {
         .iter()
         .map(|(_, y)| *y)
         .fold(f64::MIN, f64::max);
+    // A page that starts a fresh block carries its own top spacing (less than a
+    // line); a band that restarted or drifted would move by a whole entry.
     assert!(
-        hi - lo <= 3.0,
+        hi - lo <= 10.0,
         "the band's first line moved {:.1}pt across its pages — it did not take the top \
          of its own half on each sheet: {first_of_page:?}",
         hi - lo

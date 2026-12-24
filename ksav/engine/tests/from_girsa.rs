@@ -589,3 +589,48 @@ fn the_fixture_is_still_the_packet_this_build_would_be_sent() {
         keys.len(),
     );
 }
+
+// ------------------------------------------------------ the handshake's two holes
+
+/// A packet whose `ref` is not a ref is not a citation.
+///
+/// `girsa-source` refuses such a packet in [`SourcePacket::reference`], with a
+/// message naming the string, because a document that stores a name nobody can
+/// follow is worse than one with no citation at all. Ksav's doors never asked:
+/// `insert` rendered it and `post::take` queued it, and what landed in the
+/// sefer was `מקור: "Berakhot 2a"` — which `girsa_ksav::cited_in` then skipped
+/// in silence, because it is not a `girsa:` name. The writer saw a citation
+/// and the source index did not.
+#[test]
+fn a_packet_whose_ref_is_not_a_girsa_ref_is_refused() {
+    let json = r#"{"schema":1,"ref":"Berakhot 2a","display":"ברכות ב.","text":"תנא קמא"}"#;
+    let err = insert(json, CitationPlacement::Mekor)
+        .expect_err("a ref the shared grammar cannot read must be refused");
+    assert!(err.to_string().contains("Berakhot 2a"), "{err}");
+
+    // And the loopback door, which is the other way in.
+    let _alone = alone();
+    let why = ksav_engine::post::arrived(json).expect_err("arrived must refuse it too");
+    assert!(why.contains("Berakhot 2a"), "{why}");
+}
+
+/// The double-encoding refusal covers the note as well as the words.
+///
+/// A packet from a stale handoff was refused when its `text` or `display` was
+/// Hebrew read through Windows-1252 — and accepted when that corruption was in
+/// `note`, which is written into the document just as literally (as an editor's
+/// comment) as the quote is. `take_document` checks the whole handed text and
+/// the clipboard path checks the rendered markup; the loopback packet path was
+/// the one checking two of three strings.
+#[test]
+fn a_packet_whose_note_is_double_encoded_is_refused() {
+    let _alone = alone();
+    let mut packet = SourcePacket::from_json(PACKET).expect("the fixture parses");
+    packet.note = Some("×¦×¨×™×§ ×¢×™×•×Ÿ".into());
+    let json = packet.to_json().expect("serializes");
+    let why = ksav_engine::post::arrived(&json).expect_err("a mangled note must be refused");
+    assert!(
+        why.contains("wrong character set"),
+        "the refusal names the corruption: {why}"
+    );
+}

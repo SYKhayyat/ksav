@@ -752,8 +752,13 @@ mod girsa {
                     let fetched = crate::post::quote(&reference, asked.style.as_deref())
                         .and_then(|json| SourcePacket::from_json(&json).map_err(|e| e.to_string()))
                         .and_then(|packet| {
+                            packet.reference().map_err(|e| e.to_string())?;
                             if crate::source::looks_double_encoded(&packet.text)
                                 || crate::source::looks_double_encoded(&packet.display)
+                                || packet
+                                    .note
+                                    .as_deref()
+                                    .is_some_and(crate::source::looks_double_encoded)
                             {
                                 Err(crate::source::DOUBLE_ENCODED.to_string())
                             } else {

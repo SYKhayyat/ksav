@@ -45,7 +45,14 @@ pub use girsa_ksav::{to_ksav, CitationPlacement};
 /// deserializing into something that renders looking reasonable and being
 /// slightly wrong — in a printed sefer.
 pub fn insert(json: &str, placement: CitationPlacement) -> Result<String, PacketError> {
-    Ok(to_ksav(&SourcePacket::from_json(json)?, placement))
+    let packet = SourcePacket::from_json(json)?;
+    // The handshake has two halves. `from_json` checks the schema version; the
+    // ref is the other one — `girsa-source` says a ref that does not parse must
+    // be reported rather than written down, because a document holding
+    // `מקור: "Berakhot 2a"` looks like a citation and is never counted by
+    // `cited_in`. Rendering it anyway was the door left open.
+    packet.reference()?;
+    Ok(to_ksav(&packet, placement))
 }
 
 /// The sentence shown when a source arrives already corrupted.

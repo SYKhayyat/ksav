@@ -319,7 +319,7 @@ export function returnFrom(v: EditorView): boolean {
   // the note index answered did nothing and threw the way back away: a writer
   // who pressed the note key and then Esc had to click back into the body.
   const marker = stackAt(scanSpans(doc), pos).find(
-    (n) => n.hash && n.from === back!.note && opensNoteBody(canonicalName(n.name)),
+    (n) => n.hash && n.from === back.note && opensNoteBody(canonicalName(n.name)),
   );
   if (!marker) {
     backs = [];

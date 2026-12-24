@@ -916,7 +916,15 @@ export function retargetNote(
     // deferred note is a rewrite of one argument in `rest` and nothing else —
     // the prose at the end of the file is not touched, and the note keeps its
     // layout, its name and every other argument it was carrying.
-    return retargetRef(doc, ref, ref.kind ?? DEFAULT_NOTE_KIND[ref.lang], destRest(ref.rest, pick, lang));
+    const kind = ref.kind ?? DEFAULT_NOTE_KIND[ref.lang];
+    // A legacy kind names its destination by itself (`סוג: הערתסיום`), and the
+    // foot has no channel argument to say otherwise. Moving such a note to the
+    // foot therefore has to drop the kind, or the edit changes nothing.
+    const command =
+      pick.dest === "foot" && pickFor(kind, ref.rest).dest !== "foot"
+        ? DEFAULT_NOTE_KIND[ref.lang]
+        : kind;
+    return retargetRef(doc, ref, command, destRest(ref.rest, pick, lang));
   }
   // An inline note keeps its command (a tier command included), every other
   // argument and its body: only the destination arguments change, through the
@@ -925,8 +933,15 @@ export function retargetNote(
   const n = scanSpans(doc).byStart.get(note.from);
   const body = doc.slice(note.bodyFrom, note.bodyTo);
   const lead = n ? doc.slice(n.from, n.nameFrom) : "#";
-  const command = n ? doc.slice(n.nameFrom, n.nameTo) : note.command;
+  const written = n ? doc.slice(n.nameFrom, n.nameTo) : note.command;
   const args = n?.args ? doc.slice(n.args.from, n.args.to) : "";
+  // As in the deferred branch: a command whose own name says it prints at the
+  // back or the side has to give way when sent to the foot, because the foot is
+  // the absence of a channel argument.
+  const command =
+    pick.dest === "foot" && pickFor(written, args).dest !== "foot"
+      ? DEFAULT_NOTE_KIND[lang]
+      : written;
   const rest = destRest(args, pick, lang);
   const replacement = `${lead}${command}${rest ? `(${rest})` : ""}[${body}]`;
   return {

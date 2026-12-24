@@ -879,6 +879,7 @@ export const HE: Dict = {
   styleNameEmpty: "צריך שם לסגנון.",
   styleNameBad: "שם של סגנון יכול להכיל אותיות, ספרות וקו תחתון בלבד, ולהתחיל באות.",
   styleNameTaken: "השם הזה כבר תפוס.",
+  styleNameReserved: "המלה הזאת היא חלק מהשפה ואי אפשר לקרוא בה סגנון.",
   styleCreated: "הסגנון {0} נוצר והוחל.",
   editThisStyle: "עריכת הסגנון שכאן",
   editStyleTitle: "עריכת הסגנון {0}",

@@ -240,6 +240,22 @@ Body`;
     check("emphasis is not a styleable element", styles.findInstance("#הדגשה[חזק]\n", "lists", 8), null);
   }
 
+  {
+    // The end of a call is exclusive: a caret standing on the space right after
+    // `#כותרת1[פרק]` is in the prose, not inside the heading.
+    const doc = "#כותרת1[פרק] אחר";
+    check(
+      "a caret at the end of the body is inside the heading",
+      styles.findInstance(doc, "headings", doc.indexOf("פרק") + 2)?.name,
+      "כותרת1",
+    );
+    check(
+      "a caret right after the closing bracket is outside",
+      styles.findInstance(doc, "headings", doc.indexOf(" אחר")),
+      null,
+    );
+  }
+
   // -------------------------------------- writing one element's own settings
 
   {
@@ -598,6 +614,11 @@ Body`;
       "שאלה",
     );
     check("and outside it, none", styles.customStyleAt(doc, doc.indexOf("אחר")), null);
+    check(
+      "and right after its closing bracket, none either",
+      styles.customStyleAt(doc, doc.indexOf(" אחר")),
+      null,
+    );
     // Standing on the definition is standing in the document, not in styled text:
     // the dropdown must not claim the paragraph is a style because the caret
     // happens to be on the `#let` line.
@@ -608,6 +629,12 @@ Body`;
     check("a name is required", styles.styleNameError("", []), "styleNameEmpty");
     check("and must be an identifier", styles.styleNameError("two words", []), "styleNameBad");
     check("Hebrew is an identifier", styles.styleNameError("שאלה", []), null);
+    // A name that is a Typst keyword is an identifier by shape and still cannot
+    // be bound: `#let let(x) = עיצוב(x)` stops the whole sefer from compiling.
+    for (const word of ["let", "true", "none", "auto", "if", "return", "_"]) {
+      check(`a reserved word (${word}) is not a style name`, styles.styleNameError(word, []), "styleNameReserved");
+    }
+    check("a reserved word inside a name is fine", styles.styleNameError("letter", []), null);
     // Shadowing `#הערה` with a paragraph style would take the footnote away from
     // the whole document, and the error would surface a hundred lines later.
     check("a registry name is taken", styles.styleNameError("הערה", ["הערה"]), "styleNameTaken");

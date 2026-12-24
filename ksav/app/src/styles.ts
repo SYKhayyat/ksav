@@ -724,7 +724,8 @@ export function findInstance(doc: string, kind: StyleCommand, pos: number): Inst
   let bestDepth = -1;
   for (const n of scan(doc).nodes) {
     if (!names.has(n.name)) continue;
-    if (pos < n.from || pos > n.to) continue;
+    // `to` is one past the closing bracket: the caret is inside only up to it.
+    if (pos < n.from || pos >= n.to) continue;
     if (n.depth < bestDepth) continue;
     const raw = n.args ? argSpans(doc, n.args.from, n.args.to) : [];
     bestDepth = n.depth;
@@ -1152,7 +1153,8 @@ export function customStyleAt(doc: string, pos: number): CustomStyle | null {
   for (const n of scan(doc).nodes) {
     const style = byName.get(n.name);
     if (!style || !n.hash) continue;
-    if (pos < n.from || pos > n.to) continue;
+    // `to` is one past the closing bracket: the caret is inside only up to it.
+    if (pos < n.from || pos >= n.to) continue;
     if (n.depth < bestDepth) continue;
     bestDepth = n.depth;
     best = style;
@@ -1227,10 +1229,42 @@ export function defineCustomStyle(
  * with a paragraph style would take the footnote away from the whole document,
  * silently, and the error would surface a hundred lines later.
  */
+/**
+ * Words a style cannot be named: Typst's keywords, which have the shape of an
+ * identifier and cannot be bound by `let`. `#let let(x) = עיצוב(x)` is a syntax
+ * error, and `_` is a discard pattern rather than a name.
+ */
+const RESERVED_STYLE_NAMES: ReadonlySet<string> = new Set([
+  "_",
+  "as",
+  "auto",
+  "break",
+  "continue",
+  "context",
+  "else",
+  "false",
+  "for",
+  "if",
+  "import",
+  "in",
+  "include",
+  "let",
+  "none",
+  "not",
+  "or",
+  "and",
+  "return",
+  "set",
+  "show",
+  "true",
+  "while",
+]);
+
 export function styleNameError(name: string, taken: readonly string[]): string | null {
   const n = name.trim();
   if (!n) return "styleNameEmpty";
   if (!isNameStart(n.charCodeAt(0)) || nameEnd(n, 0) !== n.length) return "styleNameBad";
+  if (RESERVED_STYLE_NAMES.has(n)) return "styleNameReserved";
   if (taken.includes(n)) return "styleNameTaken";
   return null;
 }

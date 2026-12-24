@@ -50,3 +50,25 @@ fn a_fully_pointed_hebrew_line_earns_no_missing_glyph_warning() {
         out.diagnostics
     );
 }
+
+/// Every place a document can name a font takes the same chain: an override in
+/// a custom style or on a run does not fall back through the implicit font
+/// book, where a cluster with a missing accent was left with tofu boxes.
+#[test]
+fn a_font_override_still_gets_the_pointed_fallback_chain() {
+    for body in [
+        "#עיצוב(גופן: \"Frank Ruhl Hofshi\")[בְּרֵאשִׁ֖ית בָּרָ֣א]\n",
+        "#גופן_שונה(\"Frank Ruhl Hofshi\")[בְּרֵאשִׁ֖ית בָּרָ֣א]\n",
+        "#כתב_רשי[בְּרֵאשִׁ֖ית בָּרָ֣א]\n",
+    ] {
+        let out = compile_with(body, &DocConfig::default(), &Assets::default());
+        assert!(out.ok, "{body:?}: {:?}", out.diagnostics);
+        assert!(
+            !out.diagnostics
+                .iter()
+                .any(|d| d.message.contains("empty boxes")),
+            "{body:?} still draws tofu: {:?}",
+            out.diagnostics
+        );
+    }
+}

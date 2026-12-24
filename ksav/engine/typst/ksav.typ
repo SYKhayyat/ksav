@@ -8440,7 +8440,7 @@
   if רברבתי { inner = smallcaps(inner) }
   if קו_תחתון { inner = underline(inner) }
   let t = (:)
-  if גופן != auto { t.insert("font", גופן) }
+  if גופן != auto { t.insert("font", _font_chain(גופן)) }
   if גודל != auto { t.insert("size", גודל) }
   if משקל != auto { t.insert("weight", משקל) }
   if צבע != auto { t.insert("fill", צבע) }
@@ -9314,7 +9314,7 @@
   // rendered every key of every dictionary twice and diffed the pages.
   for (k, arg) in (("גופן", "font"), ("גודל", "size"), ("צבע", "fill")) {
     let v = c.at(k, default: auto)
-    if v != auto and v != none { t.insert(arg, v) }
+    if v != auto and v != none { t.insert(arg, if k == "גופן" { _font_chain(v) } else { v }) }
   }
   t
 }

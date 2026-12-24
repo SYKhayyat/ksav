@@ -672,13 +672,46 @@ fn write_allowed(allowed: &AllowedPaths, path: &str, contents: &str) -> Result<(
 
 /// The layout file that belongs to a document: `.ksav` swapped for
 /// `.ksav-layout.json`, or the suffix appended to any other name.
+///
+/// A long document name — a legal one, near the component limit — cannot carry
+/// `.ksav-layout.json` (17 more units) inside the same limit, so the layout
+/// beside it could never be written. When the whole name does not fit, the
+/// stem is shortened on a character boundary and a short hash of the whole
+/// stem is kept, so the two names that share a prefix do not share a layout.
 fn layout_path(doc: &Path) -> PathBuf {
+    const SUFFIX: &str = ".ksav-layout.json";
+    /// Byte budget for the component, which is never more than the 255-unit
+    /// limit on NTFS or the 255-byte limit on ext4.
+    const ROOM: usize = 200;
     let name = doc
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| "document".to_string());
     let stem = name.strip_suffix(".ksav").unwrap_or(&name);
-    doc.with_file_name(format!("{stem}.ksav-layout.json"))
+    let mut layout = format!("{stem}{SUFFIX}");
+    if layout.len() > ROOM {
+        let tail = format!("-{:08x}{SUFFIX}", fnv1a(stem.as_bytes()));
+        let room = ROOM.saturating_sub(tail.len());
+        let mut keep = String::new();
+        for ch in stem.chars() {
+            if keep.len() + ch.len_utf8() > room {
+                break;
+            }
+            keep.push(ch);
+        }
+        layout = format!("{keep}{tail}");
+    }
+    doc.with_file_name(layout)
+}
+
+/// 64-bit FNV-1a, for the short hash in a shortened layout file name.
+fn fnv1a(bytes: &[u8]) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in bytes {
+        h ^= u64::from(*b);
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    h
 }
 
 /// Read the layout beside a chosen document: `None` when there is none.
@@ -2183,6 +2216,59 @@ mod tests {
         // And a title longer than any filesystem component is cut, not rejected.
         let long = "ש".repeat(600);
         assert!(suggested_file_name(&long).chars().count() <= 200);
+    }
+
+    #[test]
+    fn the_layout_beside_a_long_named_document_can_be_written() {
+        // The document name is legal, but `.ksav-layout.json` added to the whole
+        // stem goes past the 255-unit component limit, so the layout beside it
+        // could never be written (and the silent failure lost the window on
+        // disk). The name is kept legal and made unique by a short hash.
+        let dir = std::env::temp_dir().join(format!("ksav-long-layout-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        #[cfg(windows)]
+        let (long, other) = {
+            let base = format!("{}!", "בבא קמא פרק א ".repeat(17));
+            (format!("{base}.ksav"), format!("{base} ב.ksav"))
+        };
+        #[cfg(not(windows))]
+        let (long, other) = {
+            let base = "a".repeat(245);
+            (format!("{base}.ksav"), format!("{base}b.ksav"))
+        };
+        let doc = dir.join(&long);
+        let sibling = dir.join(&other);
+        std::fs::write(&doc, "").unwrap();
+        std::fs::write(&sibling, "").unwrap();
+        let allowed = AllowedPaths::default();
+        allowed.allow(&doc);
+        allowed.allow(&sibling);
+
+        layout_write(&allowed, doc.to_str().unwrap(), "{\"a\":1}").unwrap();
+        layout_write(&allowed, sibling.to_str().unwrap(), "{\"b\":2}").unwrap();
+        assert_eq!(
+            layout_read(&allowed, doc.to_str().unwrap())
+                .unwrap()
+                .as_deref(),
+            Some("{\"a\":1}"),
+            "the layout beside the long-named document did not come back"
+        );
+        let second = layout_read(&allowed, sibling.to_str().unwrap()).unwrap();
+        assert_ne!(
+            second.as_deref().unwrap_or("{\"a\":1}"),
+            "{\"a\":1}",
+            "two long names sharing a prefix landed on the same layout file"
+        );
+        for doc in [&doc, &sibling] {
+            let name = layout_path(doc)
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .into_owned();
+            assert!(name.len() <= 255, "layout file name is not legal: {name}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

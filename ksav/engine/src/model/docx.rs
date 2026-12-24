@@ -1976,7 +1976,7 @@ fn extra_parts(cfg: &DocConfig) -> Vec<ExtraPart> {
             rel_type: REL_HEADER,
             content_type: CT_HEADER,
             ref_kind: Some(("header", "default")),
-            xml: header_footer_xml(true, Some(header), rtl, align),
+            xml: header_footer_xml(true, Some(header), cfg, align),
         });
     }
     let footer = if cfg.two_sided && !cfg.footer_odd.is_empty() {
@@ -1999,7 +1999,7 @@ fn extra_parts(cfg: &DocConfig) -> Vec<ExtraPart> {
                 } else {
                     Some(footer)
                 },
-                rtl,
+                cfg,
                 align,
             ),
         });
@@ -2007,8 +2007,9 @@ fn extra_parts(cfg: &DocConfig) -> Vec<ExtraPart> {
     out
 }
 
-fn header_footer_xml(header: bool, text: Option<&str>, rtl: bool, align: &str) -> String {
+fn header_footer_xml(header: bool, text: Option<&str>, cfg: &DocConfig, align: &str) -> String {
     let tag = if header { "hdr" } else { "ftr" };
+    let rtl = cfg.dir != "ltr";
     let mut out = String::from(XML_DECLARATION);
     out.push_str(&format!(
         "<w:{tag} xmlns:w=\"{NS_W}\" xmlns:r=\"{NS_R}\"><w:p><w:pPr>"
@@ -2017,20 +2018,31 @@ fn header_footer_xml(header: bool, text: Option<&str>, rtl: bool, align: &str) -
         out.push_str("<w:bidi/>");
     }
     out.push_str(&format!("<w:jc w:val=\"{align}\"/></w:pPr>"));
+    // A Hebrew running head is a right-to-left run like any other, not plain
+    // text that merely sits in a bidi paragraph.
+    let text_rtl = text.is_some_and(has_hebrew);
+    let font = escape_attr(&cfg.font);
+    let size = (cfg.size_pt.max(1.0) * 2.0).round() as i64;
+    let rpr = format!(
+        "<w:rPr><w:rFonts w:ascii=\"{font}\" w:hAnsi=\"{font}\" w:cs=\"{font}\"{} />\
+         <w:sz w:val=\"{size}\"/><w:szCs w:val=\"{size}\"/>{}</w:rPr>",
+        if text_rtl { " w:hint=\"cs\"" } else { "" },
+        if text_rtl { "<w:rtl/>" } else { "" }
+    );
     match text {
         Some(text) => out.push_str(&format!(
-            "<w:r><w:t xml:space=\"preserve\">{}</w:t></w:r>",
+            "<w:r>{rpr}<w:t xml:space=\"preserve\">{}</w:t></w:r>",
             escape_text(text)
         )),
-        None => {
-            out.push_str("<w:fldSimple w:instr=\" PAGE \"><w:r><w:t>1</w:t></w:r></w:fldSimple>")
-        }
+        None => out.push_str(&format!(
+            "<w:fldSimple w:instr=\" PAGE \"><w:r>{rpr}<w:t>1</w:t></w:r></w:fldSimple>"
+        )),
     }
     out.push_str(&format!("</w:p></w:{tag}>"));
     out
 }
 
-fn styles_xml(cfg: &DocConfig, max_heading: u32) -> String {
+fn styles_xml(cfg: &DocConfig, levels: &BTreeSet<u32>) -> String {
     let font = escape_attr(&cfg.font);
     let size = (cfg.size_pt.max(1.0) * 2.0).round() as i64;
     let lang = lang_tag(crate::effective_lang(cfg));
@@ -3174,6 +3186,7 @@ mod tests {
             exported.warnings
         );
     }
+
     /// A numbered list may start at zero, and a nested list's starting number
     /// belongs to the level the list is actually written at.
     #[test]
@@ -3297,5 +3310,22 @@ mod tests {
             "a bookmark name is {} characters: {longest}",
             longest.len()
         );
+    }
+
+    /// A Hebrew running head is a right-to-left run with the complex-script
+    /// hint, like a Hebrew run in the body.
+    #[test]
+    fn hebrew_header_and_footer_runs_are_right_to_left() {
+        let mut cfg = rtl_setup();
+        cfg.header = "בְּרֵאשִׁית ראש".to_string();
+        cfg.footer = "עמוד".to_string();
+        let (_exported, files) = package("גוף.\n", &cfg, &Assets::default());
+        let header = text_of(&files, "word/header1.xml");
+        let head_run = run_with(&header, "בְּרֵאשִׁית");
+        assert!(head_run.contains("<w:rtl/>"), "{head_run}");
+        assert!(head_run.contains("w:hint=\"cs\""), "{head_run}");
+        let footer = text_of(&files, "word/footer1.xml");
+        let foot_run = run_with(&footer, "עמוד");
+        assert!(foot_run.contains("<w:rtl/>"), "{foot_run}");
     }
 }

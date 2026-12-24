@@ -1136,37 +1136,35 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
   for (const p of defPlans) if (p.mode === "chip") paint(defMask, p.d.s.from - base, p.d.to - base);
   const insideFootnote = (pos: number) => fnMask[pos - base] === 1 || defMask[pos - base] === 1;
 
-  // Every note body the box shows open. A mark written outside one of these
-  // (an anchor's bold, colour, size or quote) does not reach its words: a
-  // note's own text is set in its own type, and only the markup written inside
-  // the note styles it. The notes box showed an anchor's style through the
-  // note it held.
-  const openNoteBodies: Extent[] = [];
+  // A mark written outside a note's body (an anchor's bold, colour, size or
+  // quote) does not reach its words: a note is set in its own type, and only
+  // the markup written inside it styles it. Every note, shown or hidden, so the
+  // notes box and the body draw the same marks.
+  const noteBodies: Extent[] = [];
   for (const n of allCmds) {
-    const kind = NOTE_KINDS[n.name];
-    if (!kind) continue;
-    const nb = noteBody(n);
-    if (!nb) continue;
-    if (opened(n.from, nb.to) || around.inOpenNote(nb.body.from)) {
-      openNoteBodies.push({ from: nb.body.from, to: nb.body.to });
-    }
+    const nb = NOTE_KINDS[n.name] ? noteBody(n) : null;
+    if (nb) noteBodies.push({ from: nb.body.from, to: nb.body.to });
   }
+  noteBodies.sort((a, b) => a.from - b.from);
   const markRanges = (from: number, to: number, owner: Node): Extent[] => {
-    let parts: Extent[] = [{ from, to }];
-    for (const nb of openNoteBodies) {
-      if (owner.from >= nb.from && owner.from <= nb.to) continue;
-      const next: Extent[] = [];
-      for (const part of parts) {
-        if (part.to <= nb.from || part.from >= nb.to) {
-          next.push(part);
-          continue;
-        }
-        if (part.from < nb.from) next.push({ from: part.from, to: nb.from });
-        if (part.to > nb.to) next.push({ from: nb.to, to: part.to });
-      }
-      parts = next;
+    // Only the notes inside the command that draws the mark can be under it.
+    let lo = 0;
+    let hi = noteBodies.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (noteBodies[mid].from <= owner.from) lo = mid + 1;
+      else hi = mid;
     }
-    return parts.filter((p) => p.to > p.from);
+    const parts: Extent[] = [];
+    let at = from;
+    for (let i = lo; i < noteBodies.length && noteBodies[i].from < to; i++) {
+      const nb = noteBodies[i];
+      if (nb.to <= at) continue;
+      if (nb.from > at) parts.push({ from: at, to: nb.from });
+      at = nb.to;
+    }
+    if (at < to) parts.push({ from: at, to });
+    return parts;
   };
 
   // ---- one numbering sequence for the whole document ----

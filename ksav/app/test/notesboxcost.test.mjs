@@ -440,7 +440,7 @@ export async function run() {
           const now = outerRows(list);
           if (JSON.stringify(now) !== JSON.stringify(heldTheLongWay(body, list))) moved.push(doc.slice(n.from, n.from + 40));
         }
-        ok("the caret's notes are in bold and out of it", new Set(outer.slice(0, 3).map((n) => rowsOf(list.update({ effects: setLeaderCaret.of(n.bodyFrom + 1) }).state).length)).size > 1);
+        ok(`${name}, ${box}: the list shows other notes as the caret goes from note to note`, new Set(outer.slice(0, 3).map((n) => JSON.stringify(narrowedTo(list.update({ effects: setLeaderCaret.of(n.bodyFrom + 1) }).state).pieces))).size > 1);
         check(`${name}, ${box}: and holds the same of the bodies it shows after the caret went to another note`, moved, []);
       }
       if (name === "notes of every kind") {

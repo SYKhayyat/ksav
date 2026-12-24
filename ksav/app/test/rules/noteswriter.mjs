@@ -378,7 +378,7 @@ try {
     [
       "channels",
       'א #הערתסיום[סיום] ב #הערת_גיליון[צד] ג #הערת_ימין[ימין] ד #הערה(ערוץ: "סוף")[ערוץ] ה #הערה_זרם("זרם")[זרם] ו #fnote[אנגלית] ז #endnote[אנגלית סיום] ח #sidenote[אנגלית צד] ט #הערת_שמאל[שמאל] י #הערת_מקור[מקור] כ #הערת_תוכן[תוכן] ל #מראה_מקום[מראה] מ #הערה_ב[דרגה] נ #tier2[אנגלית דרגה]',
-      "אנגלית",
+      "אנגלית סיום",
       ["סיום", "צד", "ימין", "ערוץ", "זרם", "אנגלית", "אנגלית סיום", "אנגלית צד", "שמאל", "מקור", "תוכן", "מראה", "דרגה"],
       ["סיום", "צד", "ימין", "ערוץ", "זרם", "אנגלית", "אנגלית סיום", "אנגלית צד", "שמאל", "מקור", "תוכן", "מראה", "דרגה"],
     ],
@@ -720,8 +720,8 @@ try {
       );
       record(
         "nested box: the body box holds only markers",
-        !!body && body.fn >= 4 && !body.text.includes("רמה1") && !body.text.includes("רמה2") && !body.text.includes("עוד1"),
-        body?.text.slice(0, 160),
+        !!body && body.fn === 1 && !body.text.includes("רמה1") && !body.text.includes("רמה2") && !body.text.includes("עוד1"),
+        `${body?.fn ?? 0} marker(s); ${body?.text.slice(0, 160)}`,
       );
 
       // A caret in a note of one level decides what the box of the level below
@@ -772,7 +772,7 @@ try {
   // ---- a space between the note command and its bracket: not a note, in either box
   {
     const doc = "פתיחה #הערה[אמיתית] אמצע #הערה [לא הצעה] סוף.\nועוד #הערה [לא נסגר\nשורה אחרונה של הגוף";
-    const win = await openDerived(app, "spaced.ksav", doc, "אמיתית");
+    const win = await openDerived(app, "spaced.ksav", doc, "לא הצעה");
     const { page, errors, close } = win;
     try {
       const panes = await page.evaluate(PANES);

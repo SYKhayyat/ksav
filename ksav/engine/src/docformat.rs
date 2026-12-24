@@ -2829,6 +2829,27 @@ mod tests {
         }
     }
 
+    /// A table's track list was counted with the whole document's scan facts
+    /// applied to the slice offsets; a comment at the start of the document
+    /// covering those small offsets swallowed the list and a three-column
+    /// table exported as one column.
+    #[test]
+    fn a_track_list_after_a_leading_comment_keeps_its_columns() {
+        let comment = format!("// {}
+", "א".repeat(40));
+        let text = format!(
+            "{comment}#טבלה(עמודות: (1fr, 1fr, 1fr), תא[א], תא[ב], תא[ג], תא[ד], תא[ה], תא[ו])
+"
+        );
+        let out = convert("ksav", "markdown", &text)["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(out.contains("| --- | --- | --- |"), "{out}");
+        let rows: Vec<&str> = out.lines().filter(|l| l.starts_with("| ")).collect();
+        assert_eq!(rows.len(), 3, "{out}");
+    }
+
     /// A numbered list that starts at 3 was renumbered from 1 on export.
     #[test]
     fn a_numbered_list_keeps_its_start() {

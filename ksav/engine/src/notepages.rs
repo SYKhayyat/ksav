@@ -173,7 +173,7 @@ pub(crate) fn misplaced_notes(
 
 #[cfg(test)]
 std::thread_local! {
-    static PAIR_STEPS: std::cell::Cell<usize> = std::cell::Cell::new(0);
+    static PAIR_STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]

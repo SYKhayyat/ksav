@@ -1930,7 +1930,7 @@ fn line_bounds(doc: &str, pos: usize) -> (usize, usize) {
 
 #[cfg(test)]
 std::thread_local! {
-    static HEADING_STEPS: std::cell::Cell<usize> = std::cell::Cell::new(0);
+    static HEADING_STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]

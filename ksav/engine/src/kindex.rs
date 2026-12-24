@@ -62,7 +62,7 @@ pub(crate) struct Scan {
 // costs instead of timing it (`kperf`'s rule: count steps, not milliseconds).
 #[cfg(test)]
 thread_local! {
-    static SCAN_BUILDS: std::cell::Cell<usize> = std::cell::Cell::new(0);
+    static SCAN_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 impl Scan {

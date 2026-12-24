@@ -1055,7 +1055,7 @@ fn parse_units(text: &str, scan: &Scan, level: Option<u32>) -> Vec<RawUnit> {
 
 #[cfg(test)]
 std::thread_local! {
-    static LINK_STEPS: std::cell::Cell<usize> = std::cell::Cell::new(0);
+    static LINK_STEPS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]

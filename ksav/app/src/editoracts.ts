@@ -272,7 +272,7 @@ export function runStructureAction(action: structure.StructureAction, sticky = f
  * kept typing while the answer was on its way, the ask is made again against
  * the text they are actually looking at, at the caret they are actually in.
  */
-export function runStructureActionWhenReady(
+function runStructureActionWhenReady(
   action: structure.StructureAction,
   sticky = false,
 ): boolean {

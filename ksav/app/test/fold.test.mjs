@@ -369,7 +369,7 @@ async function chipAnswered(doc, from, to, open) {
   );
   ok(
     "the chip prints the length when there is one",
-    /length == null \? "" : ` \$\{length\} \$\{t\("foldChars"\)\}`/u.test(src),
+    /if \(length != null\) parts\.push\(`\$\{length\} \$\{t\("foldChars"\)\}`\)/u.test(src),
     "the pure-function tests cannot see the chip's own text",
   );
   ok(

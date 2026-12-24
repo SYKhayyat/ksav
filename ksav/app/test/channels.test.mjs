@@ -850,6 +850,29 @@ export async function run() {
       'x#fnote(name: "a", quote: "q")[body] y',
     );
   }
+  {
+    // Size and id are neither the destination nor the prose; a move keeps both.
+    const doc = 'x#tier2(size: 1em, id: "n1", channel: "side")[body] y';
+    install(doc, [inline(doc, "#tier2(", "body", { command: "tier2" })]);
+    const n = noteAt(doc, doc.indexOf("body"));
+    check(
+      "notes: size and id survive the destination rewrite",
+      retargetNote(doc, n, { dest: "end", region: null }).text,
+      'x#tier2(size: 1em, id: "n1", channel: "end")[body] y',
+    );
+  }
+  {
+    // A region target swaps only the destination argument, keeping the spacing
+    // and arguments that were already there.
+    const doc = 'א#הערה_ב(גודל: 0.9em, אזור: "צד")[גוף] ב';
+    install(doc, [inline(doc, "#הערה_ב(", "גוף", { command: "הערה_ב" })]);
+    const n = noteAt(doc, doc.indexOf("גוף"));
+    check(
+      "notes: a tier note sent to a region keeps its other arguments",
+      retargetNote(doc, n, { dest: "section", region: null }).text,
+      'א#הערה_ב(גודל: 0.9em, ערוץ: "סוף_מדור")[גוף] ב',
+    );
+  }
 
   // ---------------------------------------------------------------- regions
   //

@@ -748,6 +748,23 @@ unless told otherwise."
         (ksav-places))
       (should (= 3 (alist-get 'line sent))))))
 
+(ert-deftest ksav-format-to-says-what-the-conversion-could-not-keep ()
+  "The engine's export warnings are shown, not swallowed.
+The format answer carries `warnings' (feature and detail), while the client
+read a `dropped' field only an import answer has, so every lost construct in an
+export was silent."
+  (let ((said nil))
+    (cl-letf (((symbol-function 'ksav-ask)
+               (lambda (service _)
+                 (should (equal service "format"))
+                 '((ok . t) (text . "out")
+                   (warnings . (((feature . "underline")
+                                  (detail . "underlined text cannot be carried")))))))
+              ((symbol-function 'message)
+               (lambda (fmt &rest args) (push (apply #'format fmt args) said))))
+      (with-temp-buffer (ksav-format-to "markdown")))
+    (should (cl-some (lambda (m) (string-match-p "underline" m)) said))))
+
 (ert-deftest ksav-validity-sends-a-json-false-as-false ()
   "The page setup's `:false' is `false' on the wire, not the keyword string.
 `json-encode' writes `:false' as a keyword, which the engine declines as a

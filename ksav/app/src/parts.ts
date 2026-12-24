@@ -1,6 +1,4 @@
 
-import { argsEnd } from "./spans";
-
 // Which other documents this one needs, to be compiled.
 //
 // A sefer is chapters, and `#כלול("פרק ג")` names one by its title. The engine
@@ -65,47 +63,23 @@ export function referenced(body: string): string[] {
  * The other-side names of the block-level `#מקביל("…", …)` / `#parallel("…",
  * …)` declarations in a body, in order.
  *
- * The call's argument list is read as syntax rather than as a line: quotes and
- * nested parens are respected so a name with a paren in it survives, and a call
- * whose `(` opens on one line may close on another. Only a call that is the
- * whole of its own line is a declaration, as prose about the command is not the
- * command.
+ * The first string argument is read directly: a literal may span lines or hold
+ * escaped quotes, and the declaration may continue past it on more lines. A
+ * declaration with no further arguments closes on its own line (a comment may
+ * follow); one with arguments has a comma after the name, so its closing paren
+ * need not be found at all. Only a call that starts its own line is read, not
+ * prose about the command.
  */
 function parallelNames(body: string): string[] {
   const out: string[] = [];
-  const start = /^[ \t]*#(?:מקביל|parallel)\(/gmu;
+  const start =
+    /^[ \t]*#(?:מקביל|parallel)\([ \t]*(?:"((?:\\.|[^"\\])*)"|'((?:\\.|[^'\\])*)')[ \t]*(?:\)[ \t]*(?:(?:\/\/|\/\*).*)?$|,)/gmu;
   let m: RegExpExecArray | null;
   while ((m = start.exec(body))) {
-    const open = m.index + m[0].length - 1;
-    const close = argsEnd(body, open + 1);
-    if (close < 0) continue;
-    // The call must own its line: only whitespace (or a comment) may follow it.
-    const lineEnd = body.indexOf("\n", close);
-    const rest = body.slice(close + 1, lineEnd < 0 ? body.length : lineEnd);
-    if (!/^[ \t]*(?:(\/\/|\/\*).*)?$/u.test(rest)) continue;
-    const first = firstStringArg(body.slice(open + 1, close));
+    const first = (m[1] ?? m[2])?.replace(/\\(["'])/gu, "$1");
     if (first) out.push(first);
   }
   return out;
-}
-
-/** The index of the closing quote of the string opening at `at`, or -1. */
-function stringEnd(text: string, at: number): number {
-  const quote = text[at];
-  for (let i = at + 1; i < text.length; i++) {
-    if (text[i] === "\\") i++;
-    else if (text[i] === quote) return i;
-  }
-  return -1;
-}
-
-/** The first positional argument, when it is a string literal. */
-function firstStringArg(args: string): string | null {
-  let i = 0;
-  while (i < args.length && /\s/u.test(args[i])) i++;
-  if (args[i] !== '"' && args[i] !== "'") return null;
-  const end = stringEnd(args, i);
-  return end < 0 ? null : args.slice(i + 1, end).replace(/\\(["'])/gu, "$1");
 }
 
 /**

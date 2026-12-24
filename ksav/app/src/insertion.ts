@@ -499,6 +499,26 @@ function snippetMap(): Record<string, string> {
   return map;
 }
 
+/**
+ * The snippet key that ends the text before the caret, if any.
+ *
+ * The old rule took the whole non-whitespace run (`/(\S+)$/`) and looked it up
+ * verbatim, so a key typed straight after an opening bracket or a quote —
+ * `#הדגשה[בסד` — was read as `#הדגשה[בסד` and matched nothing. A key is now
+ * matched at the end of the text when the character before it is not a name
+ * character, and the longest such key wins.
+ */
+function snippetAtEnd(before: string, map: Record<string, string>): { key: string; exp: string } | null {
+  let best: string | null = null;
+  for (const key of Object.keys(map)) {
+    if (!key || !before.endsWith(key)) continue;
+    const at = before.length - key.length;
+    if (at > 0 && /[\p{L}\p{N}_-]/u.test(before[at - 1])) continue;
+    if (best === null || key.length > best.length) best = key;
+  }
+  return best === null ? null : { key: best, exp: map[best] };
+}
+
 /** The writer's own snippet map, expanded on Tab. Settings, not a rule. */
 export const snippetTab = {
   key: "Tab",
@@ -507,12 +527,10 @@ export const snippetTab = {
     if (!sel.empty) return false;
     const line = v.state.doc.lineAt(sel.head);
     const before = line.text.slice(0, sel.head - line.from);
-    const m = before.match(/(\S+)$/);
-    if (!m) return false;
-    const map = snippetMap();
-    const exp = map[m[1]];
-    if (exp == null) return false;
-    const from = sel.head - m[1].length;
+    const found = snippetAtEnd(before, snippetMap());
+    if (!found) return false;
+    const { key, exp } = found;
+    const from = sel.head - key.length;
     const raw = exp.replace(/\\n/g, "\n");
     const pipe = raw.indexOf("|");
     const text = pipe >= 0 ? raw.slice(0, pipe) + raw.slice(pipe + 1) : raw;

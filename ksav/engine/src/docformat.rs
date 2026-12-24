@@ -1384,9 +1384,7 @@ impl<'a> Walk<'a> {
                 if !nested {
                     self.active_marks.pop();
                 }
-                if text.trim().is_empty() {
-                    out.push_str(&text);
-                } else if nested {
+                if text.trim().is_empty() || nested {
                     out.push_str(&text);
                 } else {
                     if !self.dialect.carries(kind) {

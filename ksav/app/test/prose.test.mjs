@@ -137,6 +137,85 @@ export async function run() {
     ok("prose: and so is the daf", covered.includes("ב."));
   }
 
+  // ---- a table's bare cells are cells to Typst too ----
+  // `#טבלה(עמודות: 2, [א], [ב])` lays out a grid with the two words in it, but
+  // prose mode read only cell nodes, so the view that promises to look like the
+  // page drew an empty table for it.
+  {
+    const bare = `#טבלה(עמודות: 2, [א], [ב],)\n`;
+    const st = EditorState.create({ doc: bare, selection: { anchor: 0 }, extensions: [proseMode] });
+    let html = null;
+    let cellStarts = [];
+    const it4 = st.field(proseMode).deco.iter();
+    while (it4.value) {
+      const w = it4.value.spec.widget;
+      if (w?.constructor?.name === "TableWidget") {
+        html = w.html;
+        cellStarts = w.cells.map((c) => c.from);
+      }
+      it4.next();
+    }
+    ok("prose: a table of bare cells still draws a table", html !== null);
+    ok("prose: and its first bare cell is in the grid", html?.includes("<td>א</td>"), `${html}`);
+    ok("prose: and its second bare cell is in the grid", html?.includes("<td>ב</td>"), `${html}`);
+    check("prose: clicking a bare cell lands inside its words", cellStarts, [bare.indexOf("א"), bare.lastIndexOf("ב")]);
+  }
+  {
+    const bracketed = `#טבלה(עמודות: 2)[#כותרת_תא[א] #תא[ב]]
+`;
+    const st = EditorState.create({ doc: bracketed, selection: { anchor: 0 }, extensions: [proseMode] });
+    let html = null;
+    const it5 = st.field(proseMode).deco.iter();
+    while (it5.value) {
+      const w = it5.value.spec.widget;
+      if (w?.constructor?.name === "TableWidget") html = w.html;
+      it5.next();
+    }
+    ok("prose: a bracket-form table draws its body cells", html?.includes("<th>א</th>"), `${html}`);
+    ok("prose: …and the ordinary cell beside it", html?.includes("<td>ב</td>"), `${html}`);
+  }
+  {
+    const withImage = `#טבלה(עמודות: 2, תא[#תמונה("x.png")], תא[#קו_מפריד],)
+`;
+    const st = EditorState.create({ doc: withImage, selection: { anchor: 0 }, extensions: [proseMode] });
+    let html = null;
+    const it6 = st.field(proseMode).deco.iter();
+    while (it6.value) {
+      const w = it6.value.spec.widget;
+      if (w?.constructor?.name === "TableWidget") html = w.html;
+      it6.next();
+    }
+    ok("prose: an image in a cell draws as an image, not its markup", html?.includes('class="pm-image"'), `${html}`);
+    ok("prose: …with its command name gone", !html?.includes("#תמונה"), `${html}`);
+    ok("prose: a rule in a cell draws as a rule too", html?.includes('class="pm-hr"'), `${html}`);
+  }
+  {
+    const twoBodies = `#טבלה(עמודות: 1, תא[#גמרא[ברכות][ב.]],)
+`;
+    const st = EditorState.create({ doc: twoBodies, selection: { anchor: 0 }, extensions: [proseMode] });
+    let html = null;
+    const it7 = st.field(proseMode).deco.iter();
+    while (it7.value) {
+      const w = it7.value.spec.widget;
+      if (w?.constructor?.name === "TableWidget") html = w.html;
+      it7.next();
+    }
+    ok("prose: a two-bodied command in a cell keeps both bodies", html?.includes("ברכות") && html?.includes("ב."), `${html}`);
+  }
+  {
+    const formula = `#טבלה(עמודות: 1, תא[#נוסחה("x^2")],)
+`;
+    const st = EditorState.create({ doc: formula, selection: { anchor: 0 }, extensions: [proseMode] });
+    let html = null;
+    const it8 = st.field(proseMode).deco.iter();
+    while (it8.value) {
+      const w = it8.value.spec.widget;
+      if (w?.constructor?.name === "TableWidget") html = w.html;
+      it8.next();
+    }
+    ok("prose: a formula in a cell draws its source, not its command", html?.includes("x^2") && !html?.includes("#נוסחה"), `${html}`);
+  }
+
   // ---- escapes draw the character, not the backslash (#342) ----------------
   //
   // An imported `[א]` is stored `\[א\]`. The page shows the bracketed letter;

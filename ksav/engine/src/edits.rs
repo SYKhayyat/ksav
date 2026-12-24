@@ -1059,6 +1059,10 @@ struct TableCell {
     args: String,
     /// Any bodies after the first, written back verbatim.
     extra: String,
+    /// A cell written as a bare argument ([א]) rather than a `תא` call, kept
+    /// verbatim so a table edit does not replace the writer's cell with a
+    /// command name they never wrote.
+    raw: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -1100,6 +1104,49 @@ struct Geometry {
     by_row: Vec<Vec<Placement>>,
 }
 
+/// The `:` that makes an argument a named one, ignoring colons inside a
+/// nested group, a string, raw text or a comment.
+///
+/// `table_at` used `arg.find(':')`, so `תא[א: ב]` — a cell whose prose holds a
+/// colon — was read as an option called `תא[א`, and a table edit wrote the
+/// whole cell a second time into the table's arguments.
+fn arg_top_level_colon(text: &str, facts: &Facts, from: usize, to: usize) -> Option<usize> {
+    let closes: HashMap<usize, usize> = facts.closes.iter().copied().collect();
+    let mut ignored: HashMap<usize, usize> = HashMap::new();
+    for r in &facts.comments {
+        ignored.insert(r.from, r.to);
+    }
+    for r in &facts.raws {
+        ignored.insert(r.from, r.to);
+    }
+    for r in &facts.strings {
+        ignored.insert(r.from.saturating_sub(1), (r.to + 1).min(text.len()));
+    }
+    let bytes = text.as_bytes();
+    let mut i = from;
+    let mut depth = 0usize;
+    while i < to {
+        if let Some(&end) = ignored.get(&i) {
+            i = end.min(to);
+            continue;
+        }
+        if let Some(&close) = closes.get(&i) {
+            if close < to {
+                i = close + 1;
+                continue;
+            }
+        }
+        match bytes.get(i) {
+            Some(b'[' | b'(' | b'{') => depth += 1,
+            Some(b']' | b')' | b'}') => depth = depth.saturating_sub(1),
+            Some(b':') if depth == 0 => return Some(i),
+            _ => {}
+        }
+        i += 1;
+    }
+    None
+}
+
 fn table_at(doc: &str, facts: &Facts, ns: &[Node], pos: usize) -> Option<TableInfo> {
     let found = ns
         .iter()
@@ -1107,8 +1154,123 @@ fn table_at(doc: &str, facts: &Facts, ns: &[Node], pos: usize) -> Option<TableIn
         .max_by_key(|n| n.depth)?;
     let (args_from, args_to) = found.args?;
     let mut cells = Vec::new();
+    let mut options = Vec::new();
+    let mut widths: Option<Vec<String>> = None;
+    let mut cols = found.cols.max(1);
+    let mut cols_name = None;
+    // Cell calls by their first byte, so a wide table's every argument is a
+    // lookup and not a scan over every child. `tableedit at` runs on each
+    // caret move, and a six-hundred-row table has twelve hundred of these.
+    let mut cell_by_from: HashMap<usize, &Node> = HashMap::new();
     for &ci in &found.children {
         let c = &ns[ci];
+        if matches!(c.role, Role::Cell { .. }) {
+            cell_by_from.insert(c.from, c);
+        }
+    }
+    // Walk the arguments in the order the writer wrote them. Cells are either
+    // cell calls — a `תא`/`כותרת_תא`/`מיזוג` node — or bare content arguments,
+    // which Typst reads as cells too (`#טבלה(עמודות: 2, [א], [ב])`). Collecting
+    // only the nodes used to drop every bare cell on the first table edit.
+    for (a, b) in split_args(doc, facts, args_from, args_to) {
+        let slice = &doc[a..b];
+        let arg = slice.trim();
+        let lead = slice.len() - slice.trim_start().len();
+        let first = a + lead;
+        if let Some(colon) = arg_top_level_colon(doc, facts, a, b) {
+            let key = doc[a..colon].trim();
+            let val = doc[colon + 1..b].trim();
+            if key == "עמודות" || key == "columns" {
+                cols_name = Some(key.to_string());
+                if val.starts_with('(') && val.ends_with(')') {
+                    let inner = &val[1..val.len() - 1];
+                    let parts: Vec<String> = inner
+                        .split(',')
+                        .map(|s| s.trim().to_string())
+                        .filter(|s| !s.is_empty())
+                        .collect();
+                    if !parts.is_empty() {
+                        widths = Some(parts);
+                        cols = widths.as_ref().unwrap().len();
+                    }
+                } else if let Ok(n) = val.parse::<usize>() {
+                    cols = n.max(1);
+                }
+            } else {
+                options.push(arg.to_string());
+            }
+            continue;
+        }
+        if let Some(c) = cell_by_from.get(&first).copied() {
+            if let Role::Cell { header, span, .. } = c.role {
+                let body = c
+                    .bodies
+                    .first()
+                    .map_or(String::new(), |&(a, b)| doc[a..b].to_string());
+                let extra = c
+                    .bodies
+                    .iter()
+                    .skip(1)
+                    .map(|&(a, b)| format!("[{}]", &doc[a..b]))
+                    .collect::<String>();
+                let merge = matches!(c.role, Role::Cell { merge: true, .. });
+                let args = if merge {
+                    String::new()
+                } else {
+                    c.args
+                        .map_or(String::new(), |(a, b)| format!("({})", &doc[a..b]))
+                };
+                cells.push(TableCell {
+                    from: c.from,
+                    to: c.to,
+                    body,
+                    header,
+                    span: span.max(1) as usize,
+                    name: if merge { String::new() } else { c.name.clone() },
+                    args,
+                    extra,
+                    raw: None,
+                });
+            }
+            continue;
+        }
+        // A bare positional argument is a cell with no `תא` wrapper. Keep the
+        // writer's own text exactly; `body` is its inner content for a content
+        // block, so a merge or a header toggle can turn it into a real cell.
+        let (body, raw) = if arg.starts_with('[') && arg.ends_with(']') && arg.len() >= 2 {
+            (arg[1..arg.len() - 1].to_string(), Some(arg.to_string()))
+        } else {
+            (arg.to_string(), Some(arg.to_string()))
+        };
+        cells.push(TableCell {
+            from: a,
+            to: b,
+            body,
+            header: false,
+            span: 1,
+            name: String::new(),
+            args: String::new(),
+            extra: String::new(),
+            raw,
+        });
+    }
+    // The bracket form `#טבלה(עמודות: 2)[#תא[א] #תא[ב]]` carries its cells in
+    // the table's body rather than its argument list. Those calls are still
+    // child nodes, and leave them out and the first edit replaces the body
+    // with an empty table.
+    let mut seen: std::collections::HashSet<usize> = cells.iter().map(|c| c.from).collect();
+    for &ci in &found.children {
+        let c = &ns[ci];
+        if !seen.insert(c.from) {
+            continue;
+        }
+        let in_body = found
+            .bodies
+            .iter()
+            .any(|&(a, b)| c.from >= a && c.to <= b);
+        if !in_body {
+            continue;
+        }
         if let Role::Cell { header, span, .. } = c.role {
             let body = c
                 .bodies
@@ -1136,39 +1298,11 @@ fn table_at(doc: &str, facts: &Facts, ns: &[Node], pos: usize) -> Option<TableIn
                 name: if merge { String::new() } else { c.name.clone() },
                 args,
                 extra,
+                raw: None,
             });
         }
     }
-    let mut options = Vec::new();
-    let mut widths: Option<Vec<String>> = None;
-    let mut cols = found.cols.max(1);
-    let mut cols_name = None;
-    for (a, b) in split_args(doc, facts, args_from, args_to) {
-        let arg = doc[a..b].trim();
-        let (key, val) = match arg.find(':') {
-            Some(colon) => (arg[..colon].trim(), arg[colon + 1..].trim()),
-            None => continue,
-        };
-        if key == "עמודות" || key == "columns" {
-            cols_name = Some(key.to_string());
-            if val.starts_with('(') && val.ends_with(')') {
-                let inner = &val[1..val.len() - 1];
-                let parts: Vec<String> = inner
-                    .split(',')
-                    .map(|s| s.trim().to_string())
-                    .filter(|s| !s.is_empty())
-                    .collect();
-                if !parts.is_empty() {
-                    widths = Some(parts);
-                    cols = widths.as_ref().unwrap().len();
-                }
-            } else if let Ok(n) = val.parse::<usize>() {
-                cols = n.max(1);
-            }
-        } else {
-            options.push(arg.to_string());
-        }
-    }
+    cells.sort_by_key(|c| c.from);
     let en = crate::docnodes::lang_of(&found.name) == "en";
     let names = TableNames {
         table: if en {
@@ -1254,6 +1388,7 @@ fn blank_cell(header: bool) -> TableCell {
         name: String::new(),
         args: String::new(),
         extra: String::new(),
+        raw: None,
     }
 }
 
@@ -1296,6 +1431,12 @@ fn placement_at(g: &Geometry, row: usize, col: usize) -> Option<Placement> {
 fn cell_source(names: &TableNames, c: &TableCell) -> String {
     if c.span > 1 {
         format!("{}({})[{}]{}", names.merge, c.span, c.body, c.extra)
+    } else if let Some(raw) = &c.raw {
+        if c.header {
+            format!("{}{}[{}]{}", names.header, c.args, c.body, c.extra)
+        } else {
+            raw.clone()
+        }
     } else if !c.name.is_empty() {
         format!("{}{}[{}]{}", c.name, c.args, c.body, c.extra)
     } else if c.header {
@@ -1541,7 +1682,7 @@ fn move_column(doc: &str, t: &TableInfo, col: usize, by: i32) -> String {
         p.span > 1
             && [col, other]
                 .iter()
-                .any(|&c| c > p.col && c < p.col + p.span)
+                .any(|&c| c >= p.col && c < p.col + p.span)
     }) {
         return doc.to_string();
     }
@@ -1608,6 +1749,7 @@ fn merge_right(doc: &str, t: &TableInfo, row: usize, col: usize) -> String {
         .join(" ");
     merged.body = body;
     merged.span = here.span + next.span;
+    merged.raw = None;
     let out: Vec<TableCell> = g
         .grid
         .iter()
@@ -1825,7 +1967,7 @@ fn table_can(t: &TableInfo, g: &Geometry, v: &Value, pos: usize) -> bool {
                 p.span > 1
                     && [col, other]
                         .iter()
-                        .any(|&c| c > p.col && c < p.col + p.span)
+                        .any(|&c| c >= p.col && c < p.col + p.span)
             })
         }
         "mergeRight" => {
@@ -4248,6 +4390,95 @@ mod tests {
         let t = answer["edit"]["text"].as_str().unwrap();
         assert!(t.contains("תא(רקע: אדום)[א],"), "{t}");
         assert!(t.contains("תא[ב][הערה],"), "{t}");
+    }
+
+    /// A colon inside a cell's prose is not a named argument. The table edit
+    /// used `arg.find(':')`, read `תא[א: ב]` as an option called `תא[א`, and
+    /// wrote the whole cell a second time into the table's argument list.
+    #[test]
+    fn a_table_cell_with_a_colon_is_not_an_option() {
+        let text = "#טבלה(עמודות: 2, תא[א: ב], תא[ג],)";
+        let pos = u16p(text, text.find("א: ").unwrap());
+        let at = value(tableedit_request(
+            &json!({"text": text, "op": "at", "pos": pos}).to_string(),
+        ));
+        assert_eq!(at["table"]["options"], json!([]));
+        assert_eq!(at["table"]["cells"].as_array().unwrap().len(), 2);
+        let answer = value(tableedit_request(
+            &json!({"text": text, "op": "insert-row", "pos": pos, "index": 0}).to_string(),
+        ));
+        let t = answer["edit"]["text"].as_str().unwrap();
+        assert_eq!(t.matches("תא[א: ב]").count(), 1, "{t}");
+        assert!(t.contains("תא[א: ב], תא[ג],"), "{t}");
+        assert!(t.contains("תא[], תא[],"), "{t}");
+    }
+
+    /// Typst reads a bare content argument in a table as a cell, and the table
+    /// commands must not lose it: collecting only `תא` nodes turned
+    /// `#טבלה(עמודות: 2, [א], [ב])` into two empty cells on the first edit.
+    #[test]
+    fn bare_table_cells_are_cells_and_survive_an_edit() {
+        let text = "#טבלה(עמודות: 2, [א], [ב],)";
+        let pos = u16p(text, text.find('א').unwrap());
+        let at = value(tableedit_request(
+            &json!({"text": text, "op": "at", "pos": pos}).to_string(),
+        ));
+        assert_eq!(at["table"]["cells"].as_array().unwrap().len(), 2);
+        assert_eq!(at["table"]["rows"], 1);
+        assert_eq!(at["row"], 0);
+        assert_eq!(at["col"], 0);
+        let answer = value(tableedit_request(
+            &json!({"text": text, "op": "insert-row", "pos": pos, "index": 0}).to_string(),
+        ));
+        let t = answer["edit"]["text"].as_str().unwrap();
+        assert!(t.contains("[א], [ב],"), "{t}");
+        assert!(t.contains("תא[], תא[],"), "{t}");
+        let answer = value(tableedit_request(
+            &json!({"text": text, "op": "insert-column", "pos": pos, "index": 0}).to_string(),
+        ));
+        let t = answer["edit"]["text"].as_str().unwrap();
+        assert!(t.contains("עמודות: 3"), "{t}");
+        assert!(t.contains("[א], תא[], [ב]"), "{t}");
+    }
+
+    /// The bracket spelling writes its cells in the table's body, not its
+    /// argument list. They are still cells, and the first edit must keep them.
+    #[test]
+    fn a_bracket_form_table_keeps_its_cells_on_an_edit() {
+        let text = "#טבלה(עמודות: 2)[#כותרת_תא[א] #תא[ב]]";
+        let pos = u16p(text, text.find('א').unwrap());
+        let at = value(tableedit_request(
+            &json!({"text": text, "op": "at", "pos": pos}).to_string(),
+        ));
+        assert_eq!(at["table"]["cells"].as_array().unwrap().len(), 2);
+        assert_eq!(at["table"]["rows"], 1);
+        let answer = value(tableedit_request(
+            &json!({"text": text, "op": "insert-row", "pos": pos, "index": 0}).to_string(),
+        ));
+        let t = answer["edit"]["text"].as_str().unwrap();
+        assert!(t.contains("כותרת_תא[א], תא[ב],"), "the cells were lost: {t}");
+        assert!(t.contains("תא[], תא[],"), "{t}");
+    }
+
+    /// A merged cell occupies its starting column too. Moving the column
+    /// beside it into that column would have to split the merge; the check
+    /// looked only strictly inside the span, so the ribbon offered the move
+    /// and the merge jumped to another column.
+    #[test]
+    fn a_column_move_that_would_split_a_merge_is_refused() {
+        let text = "#טבלה(עמודות: 3,
+  תא[א], מיזוג(2)[ב],
+  תא[ג], תא[ד], תא[ה],
+)";
+        let pos = u16p(text, text.find('א').unwrap());
+        let can = value(tableedit_request(
+            &json!({"text": text, "op": "can", "pos": pos, "action": "moveColumn", "row": 0, "col": 0, "by": 1}).to_string(),
+        ));
+        assert_eq!(can["enabled"], false, "{can}");
+        let answer = value(tableedit_request(
+            &json!({"text": text, "op": "move-column", "pos": pos, "row": 0, "col": 0, "by": 1}).to_string(),
+        ));
+        assert_eq!(answer["edit"]["text"], text);
     }
 
     #[test]

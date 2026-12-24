@@ -241,24 +241,51 @@ fn level_arg(text: &str, from: usize, to: usize) -> Option<u32> {
 
 fn cols_of(text: &str, facts: &Facts, args: (usize, usize)) -> usize {
     for (a, b) in split_args(text, facts, args.0, args.1) {
-        let g = text[a..b].trim_start();
-        let rest = if let Some(r) = g.strip_prefix("עמודות") {
-            r
-        } else if let Some(r) = g.strip_prefix("columns") {
-            r
+        let arg = &text[a..b];
+        let bytes = arg.as_bytes();
+        let mut k = arg.len() - arg.trim_start().len();
+        if arg[k..].starts_with("עמודות") {
+            k += "עמודות".len();
+        } else if arg[k..].starts_with("columns") {
+            k += "columns".len();
         } else {
             continue;
-        };
-        let Some(rest) = rest.trim_start().strip_prefix(':') else {
-            continue;
-        };
-        let rest = rest.trim();
-        if let Ok(n) = rest.parse::<usize>() {
-            return n.max(1);
         }
-        if rest.starts_with('(') && rest.ends_with(')') {
-            let inner = &rest[1..rest.len() - 1];
-            let n = split_args(inner, facts, 0, inner.len()).len();
+        while k < bytes.len() && bytes[k].is_ascii_whitespace() {
+            k += 1;
+        }
+        if bytes.get(k) != Some(&b':') {
+            continue;
+        }
+        k += 1;
+        while k < bytes.len() && bytes[k].is_ascii_whitespace() {
+            k += 1;
+        }
+        if k >= bytes.len() {
+            continue;
+        }
+        let vstart = a + k;
+        // Work with absolute offsets in the whole document: the old code
+        // split the value slice with the whole document's facts, so a leading
+        // comment whose range covered the small offsets inside that slice
+        // swallowed the whole track list and made a three-column table
+        // export as one column.
+        if text.as_bytes()[vstart] == b'(' {
+            if let Some(&(_, close)) = facts.closes.iter().find(|(open, _)| *open == vstart) {
+                if close < b {
+                    let n = split_args(text, facts, vstart + 1, close).len();
+                    if n > 0 {
+                        return n;
+                    }
+                }
+            }
+            continue;
+        }
+        let digits: String = text[vstart..b]
+            .chars()
+            .take_while(char::is_ascii_digit)
+            .collect();
+        if let Ok(n) = digits.parse::<usize>() {
             if n > 0 {
                 return n;
             }

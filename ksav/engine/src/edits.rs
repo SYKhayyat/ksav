@@ -2645,39 +2645,56 @@ enum Unwrap {
 fn unwrap_range(doc: &str, pos: usize, forward: bool, whole: &crate::kindex::Answer<'_>) -> Unwrap {
     let ns = whole.scan.nodes.as_slice();
     let notes = whole.notes;
-    let mut best: Option<(usize, usize, (usize, usize))> = None;
+    let mut best: Option<(usize, usize, Vec<(usize, usize)>)> = None;
     for n in ns {
-        if !n.hash || n.bodies.len() != 1 {
+        if !n.hash || n.bodies.is_empty() {
             continue;
         }
-        let b = n.bodies[0];
+        let first = n.bodies[0];
+        let last = n.bodies[n.bodies.len() - 1];
         let on_head = if forward {
-            n.from <= pos && pos < b.0
+            n.from <= pos && pos < first.0
         } else {
-            n.from < pos && pos <= b.0
+            n.from < pos && pos <= first.0
         };
         let on_tail = if forward {
-            b.1 <= pos && pos < n.to
+            last.1 <= pos && pos < n.to
         } else {
-            b.1 < pos && pos <= n.to
+            last.1 < pos && pos <= n.to
         };
-        if (on_head || on_tail) && best.is_none_or(|(bf, _, _)| n.from >= bf) {
-            best = Some((n.from, n.to, b));
+        if (on_head || on_tail) && best.as_ref().is_none_or(|(bf, _, _)| n.from >= *bf) {
+            best = Some((n.from, n.to, n.bodies.clone()));
         }
     }
-    let Some((from, to, (bf, bt))) = best else {
+    let Some((from, to, bodies)) = best else {
         return Unwrap::No;
     };
     if notes.iter().any(|n| n.from == from) {
         return Unwrap::Hold;
     }
-    let head = bf - from;
-    let at_tail = if forward { bt <= pos } else { bt < pos };
+    // A command can carry more than one body (`#גמרא[ברכות][ב.]`), and writer
+    // mode draws every body as prose with a single space between them. Unwrap
+    // the same way, keeping every body's words; leaving a multiple-body command
+    // out of this rule let Backspace at its edge delete the hidden closing
+    // bracket instead of the command's formatting.
+    let mut joined = String::new();
+    for (i, &(bf, bt)) in bodies.iter().enumerate() {
+        if i > 0 {
+            joined.push(' ');
+        }
+        joined.push_str(&doc[bf..bt]);
+    }
+    let last_end = bodies.last().map(|b| b.1).unwrap_or(to);
+    let at_tail = if forward {
+        last_end <= pos
+    } else {
+        last_end < pos
+    };
     let mut text = String::new();
     text.push_str(&doc[..from]);
-    text.push_str(&doc[bf..bt]);
+    text.push_str(&joined);
     text.push_str(&doc[to..]);
-    let caret = if at_tail { bt - head } else { from };
+    let caret = if at_tail { from + joined.len() } else { from };
     Unwrap::Edit(text, caret)
 }
 
@@ -4613,6 +4630,17 @@ mod tests {
             &json!({"text": note, "op": "unwrap-range", "pos": end, "forward": false}).to_string(),
         ));
         assert_eq!(answer["hold"], true);
+        // A two-body formatting command unwraps every body into one run of
+        // prose, with the space writer mode shows between them. It used to be
+        // skipped, leaving Backspace to delete the hidden closing bracket.
+        let gemara = "#גמרא[ברכות][ב.]";
+        let end = u16p(gemara, gemara.len());
+        let answer = value(noteflow_request(
+            &json!({"text": gemara, "op": "unwrap-range", "pos": end, "forward": false})
+                .to_string(),
+        ));
+        assert_eq!(answer["edit"]["text"], "ברכות ב.");
+        assert_eq!(answer["edit"]["caret"], 8);
     }
 
     #[test]

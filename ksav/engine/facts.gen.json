@@ -1638,18 +1638,6 @@
       "why": "no ConTeXt body for this command yet"
     },
     {
-      "command": "קטן",
-      "engine": "latex",
-      "kind": "refused",
-      "why": "no LaTeX body for this command yet"
-    },
-    {
-      "command": "קטן",
-      "engine": "context",
-      "kind": "refused",
-      "why": "no ConTeXt body for this command yet"
-    },
-    {
       "command": "צבע",
       "engine": "latex",
       "kind": "refused",
@@ -1741,30 +1729,6 @@
     },
     {
       "command": "הגדרות_כותרת_בהערה",
-      "engine": "context",
-      "kind": "refused",
-      "why": "no ConTeXt body for this command yet"
-    },
-    {
-      "command": "ימין",
-      "engine": "latex",
-      "kind": "refused",
-      "why": "no LaTeX body for this command yet"
-    },
-    {
-      "command": "ימין",
-      "engine": "context",
-      "kind": "refused",
-      "why": "no ConTeXt body for this command yet"
-    },
-    {
-      "command": "מימין_לשמאל",
-      "engine": "latex",
-      "kind": "refused",
-      "why": "no LaTeX body for this command yet"
-    },
-    {
-      "command": "מימין_לשמאל",
       "engine": "context",
       "kind": "refused",
       "why": "no ConTeXt body for this command yet"
@@ -2209,18 +2173,6 @@
     },
     {
       "command": "הגדרות_קו_מפריד",
-      "engine": "context",
-      "kind": "refused",
-      "why": "no ConTeXt body for this command yet"
-    },
-    {
-      "command": "מעבר_עמוד",
-      "engine": "latex",
-      "kind": "refused",
-      "why": "no LaTeX body for this command yet"
-    },
-    {
-      "command": "מעבר_עמוד",
       "engine": "context",
       "kind": "refused",
       "why": "no ConTeXt body for this command yet"
@@ -2848,6 +2800,30 @@
       "engine": "context",
       "kind": "refused",
       "why": "no ConTeXt body for this command yet"
+    },
+    {
+      "command": "נוסחה",
+      "engine": "latex",
+      "kind": "approximate",
+      "why": "a formula is written in Typst's math notation, which LaTeX does not read: its source is set as text"
+    },
+    {
+      "command": "נוסחה",
+      "engine": "context",
+      "kind": "approximate",
+      "why": "a formula is written in Typst's math notation, which ConTeXt does not read: its source is set as text"
+    },
+    {
+      "command": "נוסחה_בשורה",
+      "engine": "latex",
+      "kind": "approximate",
+      "why": "a formula is written in Typst's math notation, which LaTeX does not read: its source is set as text"
+    },
+    {
+      "command": "נוסחה_בשורה",
+      "engine": "context",
+      "kind": "approximate",
+      "why": "a formula is written in Typst's math notation, which ConTeXt does not read: its source is set as text"
     },
     {
       "command": "הגדרות_נוסחה",

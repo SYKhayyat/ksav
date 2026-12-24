@@ -1845,9 +1845,13 @@
   let i = 0
   let cur = none
   let prev = none
-  let base = 0
-  let last = none
-  let started = false
+  // Where each origin's run starts in `locs`. A `#המשך_מספור` restores an
+  // earlier origin, and its count has to continue from where that origin's run
+  // began — not start again at 1 because the origin changed back. This is the
+  // same count `_ksav_rank` reads out of the query for a marker, kept by index
+  // rather than by asking per entry.
+  let origins = ()
+  let bases = ()
   for (j, l) in locs.enumerate() {
     let lk = key(l)
     while i < ms.len() and upto(key(ms.at(i).location()), lk) {
@@ -1872,10 +1876,18 @@
       }
       i += 1
     }
-    if not started or cur != last {
-      base = j
-      last = cur
-      started = true
+    let base = if cur == none {
+      0
+    } else {
+      let found = none
+      for (k, o) in origins.enumerate() {
+        if o == cur { found = bases.at(k) }
+      }
+      if found == none {
+        origins.push(cur)
+        bases.push(j)
+        j
+      } else { found }
     }
     out.push(j - base + 1)
   }
@@ -9311,28 +9323,40 @@
 // One run when nothing restarts, which is the shipped answer and costs a single
 // state read to establish.
 #let _en_runs(entries) = {
-  if not _nr_any() { return (entries.map(e => e.value.body),) }
+  let nums = _nr_numbers(entries.map(e => e.location()))
   let runs = ()
   let cur = ()
   let last = none
   let started = false
-  for e in entries {
-    let og = _nr_origin(e.location())
+  let start = none
+  for (k, e) in entries.enumerate() {
+    let og = if nums == none { none } else { _nr_origin(e.location()) }
     if started and og != last {
-      runs.push(cur)
+      runs.push((start, cur))
       cur = ()
+      start = none
     }
+    if start == none and nums != none { start = nums.at(k) }
     last = og
     started = true
     cur.push(e.value.body)
   }
-  if cur.len() > 0 { runs.push(cur) }
+  if cur.len() > 0 { runs.push((start, cur)) }
   runs
 }
 // The rendered block for one stream's notes in the section around `loc`.
+//
+// Each run is an `enum`, which counts from one, so a run continues from the
+// number `_nr_numbers` gives its first entry — a `#המשך_מספור` that restores an
+// earlier origin would otherwise start again at 1 while the marker in the sefer
+// carried on.
 #let _en_print(entries) = {
-  for run in _en_runs(entries) {
-    enum(numbering: _es_scheme() + ".", spacing: _es_gap(), ..run)
+  for (start, run) in _en_runs(entries) {
+    if start == none {
+      enum(numbering: _es_scheme() + ".", spacing: _es_gap(), ..run)
+    } else {
+      enum(numbering: _es_scheme() + ".", start: start, spacing: _es_gap(), ..run)
+    }
   }
 }
 #let _en_block(זרם, loc) = {

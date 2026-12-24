@@ -350,6 +350,23 @@ fn a_window_over_an_empty_range_at_the_end_does_not_duplicate_it() {
     close("zero-end");
 }
 
+/// A mismatched closer makes the strict pass run a recovery pass whose state
+/// is whole-document state. A later window scan starts with a fresh recovery
+/// history and can disagree about a closer's `structural` flag, so the answer
+/// must be the whole scan.
+#[test]
+fn a_document_that_needed_recovery_is_answered_whole() {
+    let before = "שורה (א]\nשורה שנייה עם מילים\nעוד";
+    let held = open("recovery", before);
+    let answer = edit("recovery", 14, 14, "א");
+    assert_eq!(answer["changed"], json!(false), "{answer}");
+    let after = apply(&held, &answer);
+    let byte = byte_of(before, 14);
+    let text = format!("{}{}{}", &before[..byte], "א", &before[byte..]);
+    assert_eq!(after, stateless(&text));
+    close("recovery");
+}
+
 #[test]
 fn closing_and_reopening_a_name_replaces_the_document() {
     let first = open("reuse", "אחד");

@@ -80,6 +80,13 @@ use crate::services::Reply;
 #[derive(Clone)]
 pub(crate) struct Snapshot {
     pub(crate) text_length: usize,
+    /// The strict pass found a mismatched closer, so the whole-document
+    /// recovery pass may have read the text after it differently from a scan
+    /// that starts mid-document. Such a document is never spliced: an edited
+    /// window would start with a fresh recovery history and disagree about
+    /// facts (a closer's `structural` flag, for one) after an earlier stray
+    /// closer.
+    pub(crate) needs_recovery: bool,
     pub(crate) delims: Vec<Delimiter>,
     /// Recovery-pass comments — the `comments` field on the wire.
     pub(crate) comments: Vec<Range>,
@@ -115,7 +122,7 @@ impl Snapshot {
             heads,
             frames,
             delims,
-            needs_recovery: _,
+            needs_recovery,
         } = strict;
         let (mut openers, mut closers): (Vec<Delimiter>, Vec<Delimiter>) = match recovery_delims {
             Some(rec_delims) => (
@@ -127,6 +134,7 @@ impl Snapshot {
         let delims = merge_delims(&mut openers, &mut closers);
         Snapshot {
             text_length,
+            needs_recovery,
             delims,
             comments,
             strict_comments,
@@ -518,6 +526,7 @@ fn splice(
     let old_len = old.text_length;
     Snapshot {
         text_length: new_len,
+        needs_recovery: old.needs_recovery || win.needs_recovery,
         delims: splice_delims(&old.delims, &win.delims, head, tail, delta),
         comments: splice_ranges(&old.comments, &win.comments, head, tail, delta, old_len),
         strict_comments: splice_ranges(
@@ -634,7 +643,12 @@ impl DocScan {
             return Ok(payload);
         }
 
-        if !old_window_is_safe(&self.snapshot, head, tail, old_len) {
+        // A mismatched closer makes the strict pass request a recovery pass,
+        // and that pass is whole-document state: where it restores context
+        // depends on every earlier closer. A window scan cannot reproduce it,
+        // so a document that needs recovery is always answered whole.
+        if self.snapshot.needs_recovery || !old_window_is_safe(&self.snapshot, head, tail, old_len)
+        {
             let (text, snapshot, payload) = whole(new_text);
             self.text = text;
             self.snapshot = snapshot;
@@ -643,7 +657,7 @@ impl DocScan {
         let window = Snapshot::of(&window_text);
         let new_tail = head + window.text_length;
         let reaches_end = new_tail == new_len;
-        if !new_window_is_safe(&window, reaches_end) {
+        if window.needs_recovery || !new_window_is_safe(&window, reaches_end) {
             let (text, snapshot, payload) = whole(new_text);
             self.text = text;
             self.snapshot = snapshot;

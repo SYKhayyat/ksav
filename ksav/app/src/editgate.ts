@@ -34,7 +34,7 @@ type Queued =
 const LONGEST_HOLD_MS = 10_000;
 
 let pending = 0;
-let installed = false;
+let installedOn: typeof window | undefined;
 let replaying = false;
 const queue: Queued[] = [];
 
@@ -80,8 +80,8 @@ function clipboardKey(e: KeyboardEvent): boolean {
 }
 
 function install(): void {
-  if (installed || typeof window === "undefined") return;
-  installed = true;
+  if (typeof window === "undefined" || installedOn === window) return;
+  installedOn = window;
   const hold = (e: Event): boolean => {
     if (replaying || pending === 0) return false;
     if (!editorTarget(e.target)) return false;

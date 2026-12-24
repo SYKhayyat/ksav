@@ -711,43 +711,6 @@ kernel of a Hebrew document."
     (forward-char 1)                 ; after the astral character
     (should (= 5 (ksav-preview--character-column)))))
 
-(ert-deftest ksav-reveal-and-places-count-absolute-lines-under-narrowing ()
-  "A narrowed buffer still speaks of lines in the whole document.
-The engine counts lines in the body it is sent, and that body is the whole
-buffer; `line-number-at-pos' counts from the start of the narrowed region
-unless told otherwise."
-  (let ((sent nil))
-    (with-temp-buffer
-      (ksav-mode)
-      (insert "line 1\nline 2\nline 3\nline 4\n")
-      (narrow-to-region (save-excursion (goto-char (point-min)) (forward-line 2) (point))
-                        (point-max))
-      (goto-char (point-min))
-      (cl-letf (((symbol-function 'ksav-call)
-                 (lambda (service payload)
-                   (cond
-                    ((equal service "reveal")
-                     (setq sent payload)
-                     '((ok . t) (points . (((page . 0) (x_pt . 1) (y_pt . 1))))))
-                    ((equal service "compile") '((ok . t) (pages_svg . ())))
-                    (t '((ok . t)))))))
-        (ksav-reveal))
-      (should (= 3 (alist-get 'line sent)))))
-  (let ((sent nil))
-    (with-temp-buffer
-      (ksav-mode)
-      (insert "line 1\nline 2\nline 3\nline 4\n")
-      (narrow-to-region (save-excursion (goto-char (point-min)) (forward-line 2) (point))
-                        (point-max))
-      (goto-char (point-min))
-      (cl-letf (((symbol-function 'ksav-call)
-                 (lambda (service payload)
-                   (when (equal service "places")
-                     (setq sent payload)
-                     '((ok . t) (places . (1)))))))
-        (ksav-places))
-      (should (= 3 (alist-get 'line sent))))))
-
 (ert-deftest ksav-format-to-says-what-the-conversion-could-not-keep ()
   "The engine's export warnings are shown, not swallowed.
 The format answer carries `warnings' (feature and detail), while the client

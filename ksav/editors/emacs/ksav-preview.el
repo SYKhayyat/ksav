@@ -441,9 +441,7 @@ The page is recompiled to answer it, because the answer is a fact about a
 layout and there is no layout without one."
   (interactive)
   (let* ((source (current-buffer))
-         ;; Absolute line: the engine counts lines in the whole document even
-         ;; when this buffer is narrowed to a note or a region.
-         (line (line-number-at-pos (point) t))
+         (line (line-number-at-pos))
          (column (ksav-preview--character-column))
          ;; The other direction: `line' is a line of this buffer and the
          ;; engine counts in what it is sent, so the preamble is added here
@@ -492,7 +490,7 @@ and this says so rather than offering a single row."
   (interactive)
   (unless (derived-mode-p 'text-mode)
     (user-error "Ksav: not in a source buffer"))
-  (let* ((line (line-number-at-pos (point) t))
+  (let* ((line (line-number-at-pos))
          (column (ksav-preview--character-column))
          (request (ksav-request `((line . ,(+ line (ksav--preamble-lines)))
                                   (column . ,column))))

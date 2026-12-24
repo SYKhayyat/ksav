@@ -2180,6 +2180,20 @@ fn a_command_as_an_argument_is_typed() {
     assert!(table.rows[0][1].header, "{:?}", table.rows[0][1]);
     assert_eq!(table.rows[1][0].span, 2, "{:?}", table.rows[1][0]);
 
+    // The shape the palette inserts: a column track list, not a count.
+    let body =
+        "#טבלה(עמודות: (1fr, 1fr),\n  כותרת_תא[א], כותרת_תא[],\n  תא[], תא[],\n  תא[], תא[],\n)";
+    let flow = model::lower(body);
+    let census = Census::of(&flow);
+    assert_eq!(census.raw_nodes(), 0, "{body}");
+    assert_eq!(census.typed.get("table"), Some(&1), "{body}");
+    let BlockKind::Table(table) = &flow.blocks[0].kind else {
+        panic!("{flow:?}")
+    };
+    assert_eq!(table.columns, 2, "{body}");
+    assert_eq!(table.rows.len(), 3, "{body}");
+    assert!(table.rows[0][0].header, "{:?}", table.rows[0][0]);
+
     let body = "#צבע(קו_מפריד)[א]";
     let flow = model::lower(body);
     let census = Census::of(&flow);

@@ -822,11 +822,23 @@ impl Cx<'_> {
             Entry::Table => {
                 let columns = match args.take(vocab::COLUMNS) {
                     None => 2,
-                    Some(node) => match node.cast::<ast::Int>() {
-                        Some(n) if n.get() >= 1 => usize::try_from(n.get()).unwrap_or(2),
-                        _ => return Err(refuse("its columns are not a whole number")),
+                    Some(node) => match node.kind() {
+                        // The toolbar inserts a track list, `עמודות: (1fr, 1fr)`:
+                        // the prelude takes either a count or a list of tracks,
+                        // and the number of tracks is the number of columns.
+                        SyntaxKind::Array => node
+                            .children()
+                            .filter(|c| !is_punctuation(c.kind()))
+                            .count(),
+                        _ => match node.cast::<ast::Int>() {
+                            Some(n) if n.get() >= 1 => usize::try_from(n.get()).unwrap_or(2),
+                            _ => return Err(refuse("its columns are not a whole number")),
+                        },
                     },
                 };
+                if columns == 0 {
+                    return Err(refuse("its columns are not a whole number"));
+                }
                 let mut cells = Vec::new();
                 for node in &args.positional {
                     cells.extend(

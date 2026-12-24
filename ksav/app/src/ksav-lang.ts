@@ -680,6 +680,13 @@ function renderInline(
    * on screen.
    */
   open: ((n: Node) => boolean) | null = null,
+  /**
+   * The marker a note in a cell draws, by the number the document gave it. The
+   * cell is HTML, not an editor line, so the chip is built here rather than by
+   * the main loop; the number comes from the same sequence as every other chip
+   * and as the notes box's own head.
+   */
+  labelOf: ((n: Node) => string | undefined) | null = null,
 ): string {
   const text = s.text;
   let out = "";
@@ -689,9 +696,10 @@ function renderInline(
     if (n && attachedNote(n)) {
       const body = open?.(n) ? noteOpenBody(s, n) : null;
       if (body) {
-        out += renderInline(s, body.from, body.to, open);
+        out += renderInline(s, body.from, body.to, open, labelOf);
       } else {
-        out += '<sup class="pm-fn">*</sup>';
+        const label = labelOf?.(n) ?? "*";
+        out += `<sup class="pm-fn">${escapeHtml(label)}</sup>`;
       }
       const end = noteCallEnd(s, n, to);
       i = end > i ? end : i + 1;
@@ -703,7 +711,7 @@ function renderInline(
       continue;
     }
     const body = n.bodies[0];
-    const inner = renderInline(s, body.from, body.to, open);
+    const inner = renderInline(s, body.from, body.to, open, labelOf);
     const tag = INLINE_TAG[n.name];
     out += tag ? tag[0] + inner + tag[1] : inner;
     i = n.to;
@@ -741,12 +749,17 @@ interface TableModel {
  * them wrong, and the ribbon button that produced the disagreement was
  * `table.widerColumn`.
  */
-function parseTable(s: Scan, node: Node, open: ((n: Node) => boolean) | null = null): TableModel {
+function parseTable(
+  s: Scan,
+  node: Node,
+  open: ((n: Node) => boolean) | null = null,
+  labelOf: ((n: Node) => string | undefined) | null = null,
+): TableModel {
   const cells: TableModel["cells"] = [];
   for (const c of node.children) {
     if (c.role !== "cell" || !c.bodies[0]) continue;
     cells.push({
-      html: renderInline(s, c.bodies[0].from, c.bodies[0].to, open),
+      html: renderInline(s, c.bodies[0].from, c.bodies[0].to, open, labelOf),
       header: c.header === true,
       span: c.span ?? 1,
     });
@@ -1042,6 +1055,30 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
   for (const p of defPlans) if (p.mode === "chip") paint(defMask, p.d.s.from - base, p.d.to - base);
   const insideFootnote = (pos: number) => fnMask[pos - base] === 1 || defMask[pos - base] === 1;
 
+  // ---- one numbering sequence for the whole document ----
+  // Every note in document order, including the ones inside another note's
+  // body and the ones inside a table cell, which the loops below skip as chips
+  // of their own. The engine's index numbers all of them, so a body chip and a
+  // notes box head must count the same list; before this the skipped ones left
+  // every later chip one or two behind the notes box's own numbers.
+  const noteLabels = new Map<number, string>();
+  const noteFamily = new Map<number, string>();
+  {
+    const seq: Record<string, number> = {};
+    for (const s of doc.nodes) {
+      let kind: NoteKind | null = NOTE_KINDS[s.name] ?? null;
+      if (!kind && DEFER_REF_NAMES.has(s.name) && attached(s) && (s.args || s.bodies.length)) {
+        const layout = s.args ? markerFields(text.slice(s.args.from, s.args.to)).kind : null;
+        kind = (layout != null ? NOTE_KINDS[layout] : null) ?? NOTE_KINDS["הערה"];
+      }
+      if (!kind) continue;
+      if (!DEFER_REF_NAMES.has(s.name) && !noteBody(s)) continue;
+      const n = (seq[kind.family] = (seq[kind.family] ?? 0) + 1);
+      noteLabels.set(s.from, noteLabel(kind.scheme, n));
+      noteFamily.set(s.from, kind.family);
+    }
+  }
+
   // ---- list coverage (outermost lists), used to keep a nested table raw ----
   const listSpans: { from: number; to: number }[] = [];
   for (const n of allCmds) {
@@ -1081,7 +1118,7 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
     const block = clean;
     const from = block ? startLine.from : cmdStart;
     const to = block ? endLine.to : n.to;
-    const html = tableHtml(parseTable(doc, n, noteOpenHere));
+    const html = tableHtml(parseTable(doc, n, noteOpenHere, (note) => noteLabels.get(note.from)));
     ranges.push({
       from,
       to,
@@ -1163,21 +1200,15 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
   /** The chip a name's marker got, filled in as the main loop meets the markers. */
   const deferLabels = new Map<string, string>();
 
-  // One counter per apparatus, not one for the whole document.
+  // Where each numbered note in this stretch begins, by series. The number on
+  // a chip comes from `noteLabels` above; this list is what an edit inside the
+  // stretch is compared against, so a note added or removed anywhere is seen
+  // as a renumbering.
   const counted: Record<string, number[]> = {};
-  /** The next number in a series, with the note at `at` counted in. */
-  const numbered = (family: string, at: number): number => {
-    const here = (counted[family] ??= []);
-    // A note nested in one this view reads open is drawn, as a chip in that
-    // note's text, but takes no number of the sequence: the body has it inside
-    // its parent's chip, uncounted, and a list that counted it would number
-    // every later chip one more than the body does. It shares its parent's.
-    // Asked of the box, not of this stretch: after an edit the stretch can begin
-    // inside the open note, and the note itself is then not among its nodes.
-    if (around.inOpenNote(at)) return (around.before[family] ?? 0) + here.length;
-    here.push(at);
-    return (around.before[family] ?? 0) + here.length;
-  };
+  for (const s of allCmds) {
+    const family = noteFamily.get(s.from);
+    if (family) (counted[family] ??= []).push(s.from);
+  }
   for (const s of allCmds) {
     if (insideFootnote(s.from) || insideTable(s.from)) continue; // covered by another widget
     if (!s.hash) continue; // a bare call is decorated by its container (a list, a table)
@@ -1205,7 +1236,7 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
         // `סוג` defaults to a plain footnote, so an unrecognised layout counts in
         // the native series rather than starting a sequence of its own.
         const k = (layout != null ? NOTE_KINDS[layout] : null) ?? NOTE_KINDS["הערה"];
-        const label = noteLabel(k.scheme, numbered(k.family, s.from));
+        const label = noteLabels.get(s.from) ?? noteLabel(k.scheme, 1);
         deferLabels.set(name, label);
         const body = deferBodies.get(name);
         ranges.push({
@@ -1225,7 +1256,7 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
     const kind = NOTE_KINDS[s.name];
     const nb = kind ? noteBody(s) : null;
     if (kind && nb) {
-      const n = numbered(kind.family, s.from);
+      const label = noteLabels.get(s.from) ?? "*";
       const own = noteOwn(s.from, nb.to);
       const nested = noteNested(s.from, nb.body.from, own);
       if (nested) {
@@ -1239,7 +1270,7 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
           from: s.from,
           to: nb.to,
           deco: Decoration.replace({
-            widget: new FootnoteWidget(noteLabel(kind.scheme, n), text.slice(nb.body.from, nb.body.to)),
+            widget: new FootnoteWidget(label, text.slice(nb.body.from, nb.body.to)),
           }),
           side: 0,
         });

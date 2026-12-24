@@ -31,3 +31,24 @@ fn an_index_key_keeps_makeindex_quoting_through_the_latex_escaper() {
         "the ConTeXt index key does not keep its quoting:\n{context}"
     );
 }
+
+/// A control character in prose is not TeX: it used to be copied into the
+/// generated source, where the TeX input can choke on it or misread it.
+#[test]
+fn control_characters_in_prose_never_reach_either_tex_source() {
+    let source = "א\u{1}ב\u{7}ג\n";
+    let doc = read(source, &DocConfig::default());
+    for (name, tex) in [
+        ("LaTeX", latex::emit(&doc)),
+        ("ConTeXt", context::emit(&doc)),
+    ] {
+        assert!(
+            tex.chars().all(|c| c == '\n' || !c.is_control()),
+            "{name}: a control character reached the source:\n{tex:?}"
+        );
+        assert!(
+            tex.contains("א ב ג"),
+            "{name}: the prose's control characters were not turned into spaces:\n{tex}"
+        );
+    }
+}

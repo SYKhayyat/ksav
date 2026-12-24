@@ -376,6 +376,7 @@ fn latex_escape(s: &str, quotes: bool) -> String {
     let mut prev = None;
     for c in s.chars() {
         match c {
+            c if c.is_control() => out.push(' '),
             '\\' => out.push_str("\\textbackslash{}"),
             '{' | '}' | '#' | '$' | '%' | '&' | '_' => {
                 out.push('\\');
@@ -412,6 +413,7 @@ fn context_escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
         match c {
+            c if c.is_control() => out.push(' '),
             '\\' => out.push_str("\\letterbackslash{}"),
             '{' => out.push_str("\\letterleftbrace{}"),
             '}' => out.push_str("\\letterrightbrace{}"),

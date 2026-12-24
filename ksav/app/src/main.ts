@@ -85,7 +85,7 @@ import { noteIndexLanded } from "./notes";
 import { scanMirror } from "./scanmirror";
 import { applyPreview, drawCurrentInto } from "./preview";
 import { sourceViews, toEveryPane, wirePanes } from "./panestate";
-import { renderPanes, refreshPaneHeads } from "./panehost";
+import { renderPanes, refreshPaneHeads, wirePreviewClicks } from "./panehost";
 import { invalidateScrollMap, followCaretInPreview, followNotes } from "./panescroll";
 import { refreshPanes, refreshTabStrip } from "./tabstrip";
 import * as keymodes from "./keymodes";
@@ -1025,13 +1025,17 @@ function wirePanels() {
   });
   wirePanel("preview-modal", {
     open: () => {
+      // The full-screen preview is a preview host too, and clicking a word in
+      // it has to find the source exactly as a word in a pane does.
+      const modalBody = document.getElementById("preview-modal-body")!;
+      wirePreviewClicks(modalBody);
       // Drawn from the pages themselves, not copied out of the other pane. It
       // used to be `body.innerHTML = preview.innerHTML`, which serialises ten
       // megabytes of SVG the browser has already parsed and then parses all of
       // it again — and it would now copy the *windowing* too, so every page the
       // reader had not scrolled past would arrive in the full-screen view as an
       // empty box.
-      drawCurrentInto(document.getElementById("preview-modal-body")!);
+      drawCurrentInto(modalBody);
       // The modal is a second pane over the same pages, so it needs the same
       // direction and the same page width. One call, both panes.
       applyPreview();

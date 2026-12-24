@@ -101,7 +101,9 @@ export async function revealCursor(opts: { quiet?: boolean; from?: number; ancho
   let landed = false;
   for (const host of hosts) {
     const node = host.querySelector<HTMLElement>(`.page[data-page="${at.page}"]`);
-    if (!node) continue;
+    // A narrowed preview hides the pages its siman did not print on, but they
+    // are still children; scrolling to a hidden one measures a zero-sized box.
+    if (!node || node.hidden) continue;
     landed = true;
     // Land **the spot**, not the page it is on.
     //

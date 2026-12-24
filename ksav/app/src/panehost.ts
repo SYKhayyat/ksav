@@ -637,7 +637,11 @@ function drawCurrentIntoAll() {
  * common rather than exotic — so a miss says nothing rather than putting up a
  * message about every click on white space.
  */
-function wirePreviewClicks(host: HTMLElement) {
+const clickWired = new WeakSet<HTMLElement>();
+
+export function wirePreviewClicks(host: HTMLElement) {
+  if (clickWired.has(host)) return;
+  clickWired.add(host);
   host.addEventListener("click", (e) => {
     // A drag that ended here is a selection, not a click: the reader is copying
     // a rendered line, and moving the caret would take the selection with it.

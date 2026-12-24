@@ -363,10 +363,31 @@ export function lineDecorations(view: Pick<EditorView, "state" | "visibleRanges"
   for (const run of runs) {
     const starts: number[] = [];
     const lines: string[] = [];
+    // A command's head is isolated, so its letters do not decide the direction
+    // of the prose around it (see the top of this file). The line direction
+    // asked the raw text, so `#color(...)[שלום]` read as an English line in a
+    // Hebrew document. Blank the heads before asking, and fall back to the raw
+    // line only when the prose outside them has no letter at all — a bare
+    // `#raw(...)[` still opens its block the way its own name reads.
+    const heads = nodesAcross(s, doc.line(run.seedFrom).from, doc.line(run.last).to)
+      .map((n) => ({ from: n.from, to: n.args ? n.args.to + 1 : n.nameTo }))
+      .sort((a, b) => a.from - b.from);
+    let firstHead = 0;
     for (let n = run.seedFrom; n <= run.last; n++) {
       const line = doc.line(n);
       starts.push(line.from);
-      lines.push(proseBetween(s, line.from, line.to));
+      const prose = proseBetween(s, line.from, line.to);
+      while (firstHead < heads.length && heads[firstHead].to <= line.from) firstHead++;
+      let chars: string[] | null = null;
+      for (let h = firstHead; h < heads.length && heads[h].from < line.to; h++) {
+        const a = Math.max(heads[h].from, line.from) - line.from;
+        const b = Math.min(heads[h].to, line.to) - line.from;
+        if (b <= a) continue;
+        if (!chars) chars = prose.split("");
+        for (let i = a; i < b; i++) if (chars[i] !== "\n") chars[i] = " ";
+      }
+      const masked = chars ? chars.join("") : prose;
+      lines.push(naturalDirection(masked) !== null ? masked : prose);
     }
     const dirs = resolveLineDirections(lines, fallback);
     for (const [first, last] of run.drawn) {

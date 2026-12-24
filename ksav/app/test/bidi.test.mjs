@@ -8,9 +8,11 @@
 // which is most of the documents anybody will open.
 
 import { check, ok, notOk } from "./harness.mjs";
+import { EditorState } from "@codemirror/state";
 import {
   naturalDirection,
   resolveLineDirections,
+  lineDecorations,
   isolateSpans,
   withoutComments,
   toggleIsolate,
@@ -110,6 +112,37 @@ export function run() {
     resolveLineDirections(["]]]]", "", "שלום"], "ltr").join(" "),
     "ltr ltr rtl",
   );
+
+  // The command head is isolated, so its letters must not decide the line
+  // direction of the prose beside it.
+  {
+    const dirOf = (doc, fallback = "ltr") => {
+      const state = EditorState.create({ doc });
+      const set = lineDecorations({ state, visibleRanges: [{ from: 0, to: state.doc.length }] }, fallback);
+      const out = [];
+      for (const cursor = set.iter(); cursor.value; cursor.next()) {
+        out.push(cursor.value.spec.attributes.dir);
+      }
+      return out[0];
+    };
+    check(
+      "a Latin command head does not turn a Hebrew prose line English",
+      dirOf('#color(rgb("#b91c1c"))[שלום עולם]', "ltr"),
+      "rtl",
+    );
+    check(
+      "a Hebrew command head does not turn an English prose line Hebrew",
+      dirOf("#הערה[hello world]", "rtl"),
+      "ltr",
+    );
+    // A line whose only letters are in the head still reads by its head, so an
+    // English code block's closing bracket and blank lines follow that block.
+    check(
+      "a head with no prose still answers for its own line",
+      dirOf('#raw(lang: "js")[', "rtl"),
+      "ltr",
+    );
+  }
 
   {
     // Every line gets exactly one answer, and it is one of the two.

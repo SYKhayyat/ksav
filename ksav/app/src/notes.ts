@@ -127,19 +127,7 @@ export type { NotePick } from "./channels";
  * mechanism the engine grows is reachable the day `note-commands.ts` learns its
  * name, rather than the day somebody writes it a card.
  */
-export function noteFor(snippet: string): { pick: NotePick; marker: string } | null {
-  const s = translated(snippet.trim(), "he");
-  const sc = scanSpans(s);
-  // The call the snippet *is*, not one buried in it: `#רשימה(פריט[|])` holds a
-  // node at offset 0 and one inside it, and only the outer one is what the
-  // writer pressed.
-  const n = sc.nodes.find((x) => x.hash && x.from === 0);
-  if (!n) return null;
-  const name = canonicalName(n.name);
-  if (!opensNoteBody(name)) return null;
-  const args = n.args ? s.slice(n.args.from, n.args.to) : "";
-  return { pick: pickFor(name, args), marker: s };
-}
+export { noteFor } from "./channels";
 
 
 /**

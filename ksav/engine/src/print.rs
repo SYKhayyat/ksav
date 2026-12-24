@@ -579,11 +579,14 @@ pub fn clean(body: &str, cfg: &DocConfig) -> String {
     // `אֲדֹנִי` ("my lord") is a different word from the name, and after
     // `strip_nikud` the two have the same letters. The rule decides on the
     // pointed word, then the marks it kept are stripped from the printed page.
-    let quiet = Quiet::of(body);
+    // Only a word rewrite needs to know where markup is; stripping marks on
+    // its own does not, and a siddur exporting unpointed pages pays neither
+    // for a lex nor for the ranges.
+    let quiet = (!cfg.shemos.is_off()).then(|| Quiet::of(body));
     let named = if cfg.shemos.is_off() {
         body.to_string()
     } else {
-        replace_names(body, &cfg.shemos, &quiet)
+        replace_names(body, &cfg.shemos, quiet.as_ref().expect("a rule is on"))
     };
     let stripped: String = if cfg.strip_nikud || cfg.strip_taamim {
         named
@@ -602,7 +605,10 @@ pub fn clean(body: &str, cfg: &DocConfig) -> String {
         apply_replacements(
             &stripped,
             &cfg.shemos.replace,
-            after.as_ref().unwrap_or(&quiet),
+            after
+                .as_ref()
+                .or(quiet.as_ref())
+                .expect("a pair is present"),
         )
     }
 }

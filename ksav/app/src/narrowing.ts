@@ -355,8 +355,8 @@ function listAfter(doc: string, held: Held, scope: Scope, now: Scan, all: readon
     const shift = (at: number) => (at >= oldTail ? at + delta : at);
     const marker = shift(p.marker);
     const markerTo = shift(p.markerTo);
-    const def = p.def && { from: shift(p.def.from), to: shift(p.def.to) };
-    const sameDef = (!def && !p.def) || (!!def && !!p.def && def.from === p.def.from && def.to === p.def.to);
+    const def = p.def ? { from: shift(p.def.from), to: shift(p.def.to) } : undefined;
+    const sameDef = def?.from === p.def?.from && def?.to === p.def?.to;
     return by === 0 && marker === p.marker && markerTo === p.markerTo && sameDef
       ? p
       : { from: p.from + by, to: p.to + by, marker, markerTo, label: p.label, ...(def ? { def } : {}) };

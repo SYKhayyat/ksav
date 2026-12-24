@@ -4749,8 +4749,8 @@
   while more {
     if seen.contains(at) {
       panic(
-        "ערוץ: מעגל במקורות — \"" + at + "\" חוזר לעצמו · \
-         channel: a cycle in the source chain — \"" + at + "\" leads back to itself",
+        "ערוץ: מעגל במקורות — \"" + at + "\" חוזר לעצמו · " +
+          "channel: a cycle in the source chain — \"" + at + "\" leads back to itself",
       )
     }
     seen.push(at)

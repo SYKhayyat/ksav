@@ -1385,7 +1385,7 @@ impl OrgCtx {
                 flush_list(&mut items, &mut blocks, &mut ordered);
                 continue;
             }
-            if let Some((indent, ord, text)) = list_item_of(line) {
+            if let Some((indent, ord, text, _)) = list_item_of(line) {
                 let _ = indent;
                 flush_para(&mut para, &mut blocks, self);
                 ordered = ord;
@@ -1629,7 +1629,9 @@ fn find_fn_close(s: &str) -> Option<usize> {
     None
 }
 
-fn list_item_of(line: &str) -> Option<(usize, bool, String)> {
+/// One list line: its indent, whether it is numbered, the text after the
+/// marker, and — for a numbered one — the number the writer wrote.
+fn list_item_of(line: &str) -> Option<(usize, bool, String, Option<usize>)> {
     let indent = line.len() - line.trim_start().len();
     let t = line.trim_start();
     for bullet in ['-', '+', '*'] {
@@ -1638,7 +1640,7 @@ fn list_item_of(line: &str) -> Option<(usize, bool, String)> {
                 if bullet == '*' && indent == 0 {
                     return None;
                 }
-                return Some((indent, false, rest.trim_start().to_string()));
+                return Some((indent, false, rest.trim_start().to_string(), None));
             }
         }
     }
@@ -1647,7 +1649,8 @@ fn list_item_of(line: &str) -> Option<(usize, bool, String)> {
         let after = &t[digits.len()..];
         if let Some(rest) = after.strip_prefix('.').or_else(|| after.strip_prefix(')')) {
             if rest.starts_with(char::is_whitespace) {
-                return Some((indent, true, rest.trim_start().to_string()));
+                let number = digits.parse::<usize>().ok().filter(|&n| n >= 1);
+                return Some((indent, true, rest.trim_start().to_string(), number));
             }
         }
     }
@@ -1719,8 +1722,8 @@ fn from_org(text: &str) -> Value {
     ctx.footnotes = footnotes;
 
     let mut out: Vec<String> = Vec::new();
-    let mut list: (Vec<String>, bool, usize) = (Vec::new(), false, 0);
-    let flush_list = |list: &mut (Vec<String>, bool, usize), out: &mut Vec<String>| {
+    let mut list: (Vec<String>, bool, usize, Option<usize>) = (Vec::new(), false, 0, None);
+    let flush_list = |list: &mut (Vec<String>, bool, usize, Option<usize>), out: &mut Vec<String>| {
         if list.0.is_empty() {
             return;
         }
@@ -1729,9 +1732,16 @@ fn from_org(text: &str) -> Value {
         } else {
             "רשימה"
         };
+        // A numbered list keeps the number it started at: exporting `3.`, then
+        // reading the file back as a fresh list starting at 1 was a silent
+        // renumber.
+        let start = match (list.1, list.3) {
+            (true, Some(n)) if n > 1 => format!("  התחלה: {n},\n"),
+            _ => String::new(),
+        };
         let body: Vec<String> = list.0.iter().map(|it| format!("  פריט[{it}],")).collect();
-        out.push(format!("#{command}(\n{}\n)", body.join("\n")));
-        *list = (Vec::new(), false, 0);
+        out.push(format!("#{command}(\n{start}{}\n)", body.join("\n")));
+        *list = (Vec::new(), false, 0, None);
     };
     let mut table: (Vec<Vec<String>>, bool) = (Vec::new(), false);
     let flush_table = |table: &mut (Vec<Vec<String>>, bool), out: &mut Vec<String>| {
@@ -1915,7 +1925,7 @@ fn from_org(text: &str) -> Value {
             i += 1;
             continue;
         }
-        if let Some((indent, ordered, text)) = list_item_of(&line) {
+        if let Some((indent, ordered, text, number)) = list_item_of(&line) {
             flush_para(&mut para, &mut out, &mut ctx);
             flush_table(&mut table, &mut out);
             if !list.0.is_empty() && list.1 != ordered {
@@ -1926,6 +1936,7 @@ fn from_org(text: &str) -> Value {
             }
             if list.0.is_empty() {
                 list.2 = indent;
+                list.3 = number;
             }
             list.1 = ordered;
             if text.contains(" :: ") {
@@ -3036,5 +3047,16 @@ mod tests {
         assert!(!out.contains("[fn::"), "{out}");
         assert_eq!(out.matches("שורה ראשונה").count(), 1, "{out}");
         assert!(out.contains("[fn:1] שורה ראשונה"), "{out}");
+    }
+
+    /// A numbered list's first number is part of the list. Org writes it as
+    /// `3.`, and reading the file back started the list at 1 again.
+    #[test]
+    fn org_import_keeps_the_start_of_a_numbered_list() {
+        let answer = convert("org", "ksav", "3. א\n4. ב\n");
+        let body = answer["body"].as_str().unwrap();
+        assert!(body.contains("התחלה: 3"), "{body}");
+        assert!(body.contains("פריט[א]"), "{body}");
+        assert!(body.contains("פריט[ב]"), "{body}");
     }
 }

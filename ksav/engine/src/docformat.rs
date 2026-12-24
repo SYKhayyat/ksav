@@ -264,7 +264,11 @@ impl Dialect {
             Dialect::Markdown => format!("[^{number}]"),
             Dialect::Plain => format!(" ({text})"),
             Dialect::Org => {
-                if at_line_start {
+                // Org's inline note is one line. A note whose body has a
+                // paragraph break is a numbered reference and a definition
+                // like any other; writing it as `[fn::…]` as well duplicated
+                // its text, once inline and once in the definitions.
+                if at_line_start && !text.contains('\n') {
                     format!("[fn::{text}]")
                 } else {
                     format!("[fn:{number}]")
@@ -3017,5 +3021,20 @@ mod tests {
         let bare = convert("org", "ksav", "[[https://example.com]]\n");
         let body = bare["body"].as_str().unwrap();
         assert_eq!(body, "https://example.com\n");
+    }
+
+    /// A note whose body has a paragraph break cannot be Org's one-line
+    /// inline form. At the start of the document the export wrote it both as
+    /// `[fn::…]` and as a collected definition, so the note's text appeared
+    /// twice.
+    #[test]
+    fn a_multiline_note_at_the_start_of_an_org_line_is_not_written_twice() {
+        let out = convert("ksav", "org", "#הערה[שורה ראשונה\n\nשורה שנייה]\n")["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(!out.contains("[fn::"), "{out}");
+        assert_eq!(out.matches("שורה ראשונה").count(), 1, "{out}");
+        assert!(out.contains("[fn:1] שורה ראשונה"), "{out}");
     }
 }

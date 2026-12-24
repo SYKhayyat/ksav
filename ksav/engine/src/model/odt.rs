@@ -49,6 +49,8 @@ pub fn export(doc: &Document, assets: &Assets) -> Exported {
         warned: HashSet::new(),
         current_line: None,
         channels: package::channel_placements(&doc.body),
+        toc_entries: package::contents_entries(&doc.body),
+        next_heading: 0,
     };
     x.write_flow(&doc.body);
     x.finish()
@@ -80,6 +82,8 @@ struct Exporter<'a> {
     warned: HashSet<String>,
     current_line: Option<usize>,
     channels: HashMap<String, Option<Placement>>,
+    toc_entries: Vec<package::ContentsEntry>,
+    next_heading: u32,
 }
 
 #[derive(Debug, Clone)]
@@ -137,6 +141,7 @@ impl Exporter<'_> {
         match &block.kind {
             BlockKind::Paragraph(inlines) => self.write_paragraph_block(inlines),
             BlockKind::Heading(h) => self.write_heading(h, false),
+            BlockKind::Contents(_) => self.write_contents(),
             BlockKind::List(l) => self.write_list(l, level),
             BlockKind::Table(t) => self.write_table(t),
             BlockKind::Channel(_) | BlockKind::Region(_) | BlockKind::Define(_) => {}
@@ -230,12 +235,39 @@ impl Exporter<'_> {
             Some(align) => self.heading_align_style(level, align),
             None => heading_style(level, centered),
         };
+        self.next_heading += 1;
+        let bookmark = format!("ksav_toc_{}", self.next_heading);
         self.last_space = false;
         self.out.push_str(&format!(
             "<text:h text:style-name=\"{style}\" text:outline-level=\"{level}\">"
         ));
+        self.out
+            .push_str(&format!("<text:bookmark text:name=\"{bookmark}\"/>"));
         self.write_inlines(&h.body);
         self.out.push_str("</text:h>");
+    }
+
+    /// A real ODF table of contents: every heading, each entry linked to the
+    /// bookmark on its heading.
+    fn write_contents(&mut self) {
+        let entries = self.toc_entries.clone();
+        self.out.push_str(
+            "<text:table-of-content text:name=\"Contents\">\
+             <text:table-of-content-source text:outline-level=\"10\">\
+             <text:index-title-template text:style-name=\"Heading_20_1\">תוכן העניינים</text:index-title-template>\
+             </text:table-of-content-source><text:index-body>\
+             <text:index-title text:name=\"Contents_Head\"><text:p text:style-name=\"Heading_20_1\">תוכן העניינים</text:p></text:index-title>",
+        );
+        for entry in &entries {
+            self.out.push_str("<text:p text:style-name=\"Text_20_body\">");
+            self.out.push_str(&format!(
+                "<text:a xlink:type=\"simple\" xlink:href=\"#ksav_toc_{}\">",
+                entry.index
+            ));
+            self.out.push_str(&escape_text(&entry.text));
+            self.out.push_str("</text:a></text:p>");
+        }
+        self.out.push_str("</text:index-body></text:table-of-content>");
     }
 }
 
@@ -447,6 +479,7 @@ impl Exporter<'_> {
             match &block.kind {
                 BlockKind::Paragraph(inlines) => self.write_inlines(inlines),
                 BlockKind::Heading(h) => self.write_inlines(&h.body),
+                BlockKind::Contents(_) => {}
                 BlockKind::List(l) => {
                     for (j, entry) in l.items.iter().enumerate() {
                         if j > 0 {
@@ -492,7 +525,8 @@ impl Exporter<'_> {
                 BlockKind::Channel(_)
                 | BlockKind::Region(_)
                 | BlockKind::Define(_)
-                | BlockKind::ShowRegion(_) => {}
+                | BlockKind::ShowRegion(_)
+                | BlockKind::Contents(_) => {}
             }
         }
     }
@@ -1607,5 +1641,27 @@ mod tests {
         let styles = text_of(&files, "styles.xml");
         assert!(styles.contains("style:name=\"Heading_20_12\""), "{styles}");
         assert!(styles.contains("style:name=\"Heading_20_30\""), "{styles}");
+    }
+
+    #[test]
+    fn contents_is_an_odf_index_linking_every_heading() {
+        let body = "#תוכן()\n\n#כותרת1[פרק א]\n\nטקסט.\n\n#כותרת2[סעיף]\n\n#כותרת(רמה: 10)[עמוק]\n";
+        let cfg = rtl_setup();
+        let (exported, files) = package(body, &cfg, &Assets::default());
+        let content = text_of(&files, "content.xml");
+        assert!(content.contains("<text:table-of-content"));
+        assert!(content.contains("text:outline-level=\"10\""));
+        for i in 1..=3 {
+            assert!(content.contains(&format!("xlink:href=\"#ksav_toc_{i}\"")));
+            assert!(content.contains(&format!("<text:bookmark text:name=\"ksav_toc_{i}\"/>")));
+        }
+        for wanted in ["פרק א", "סעיף", "עמוק"] {
+            assert!(content.contains(wanted), "{wanted} missing");
+        }
+        assert!(
+            !exported.warnings.iter().any(|w| w.feature == "#תוכן"),
+            "contents was warned about: {:?}",
+            exported.warnings
+        );
     }
 }

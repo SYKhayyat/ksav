@@ -159,14 +159,12 @@ function decodeFontData(data: string): Uint8Array | null {
   if (!payload) return null;
   payload = payload.replace(/-/g, "+").replace(/_/g, "/");
   while (payload.length % 4) payload += "=";
-  try {
-    const binary = atob(payload);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-    return bytes;
-  } catch {
-    return null;
-  }
+  // Asked rather than caught: `atob` throws on exactly what this refuses.
+  if (payload.length % 4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(payload)) return null;
+  const binary = atob(payload);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
 }
 
 /** The family name the font file itself carries, or the file's stem if unreadable. */

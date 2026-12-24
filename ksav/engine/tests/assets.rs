@@ -1008,7 +1008,10 @@ fn a_columns_block_survives_html_export() {
         ksav_engine::compile_html(block, &DocConfig::default(), &Assets::default())
             .unwrap_or_else(|d| panic!("html export failed: {d:?}"));
     for word in ["אלף", "בית", "גימל"] {
-        assert!(html.contains(word), "{word} lost from the columns block: {html}");
+        assert!(
+            html.contains(word),
+            "{word} lost from the columns block: {html}"
+        );
     }
     assert!(
         !warnings
@@ -1018,9 +1021,8 @@ fn a_columns_block_survives_html_export() {
     );
 
     let english = "#cols(2)[Aleph Beis Gimmel]";
-    let (html, _) =
-        ksav_engine::compile_html(english, &DocConfig::default(), &Assets::default())
-            .unwrap_or_else(|d| panic!("html export failed: {d:?}"));
+    let (html, _) = ksav_engine::compile_html(english, &DocConfig::default(), &Assets::default())
+        .unwrap_or_else(|d| panic!("html export failed: {d:?}"));
     assert!(
         html.contains("Aleph") && html.contains("Gimmel"),
         "the English spelling lost the block too: {html}"

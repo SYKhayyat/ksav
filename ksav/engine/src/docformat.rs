@@ -2797,15 +2797,8 @@ mod tests {
         assert!(out.contains("[fn:1] הערה שתיים"), "{out}");
     }
 
-    /// A UTF-8 byte-order mark is what Notepad and many Windows editors put
-    /// at the front of an `.org` file. The first line then began with U+FEFF,
-    /// so a heading was read as prose and `#+TITLE` as a literal escaped line.
-    /// Ksav prose that happens to look like Org syntax has to come back as
-    /// prose, not become a heading, comment, list, table or emphasis on the
-    /// way through an Org file. The export writes the words raw and the reader
-    /// interpreted them.
     /// Deeply nested commands must not recurse until the process stack is
-    /// gone: a thousand nested bold commands overflowed the stack in every
+    /// gone: a few thousand nested bold commands overflow the stack in every
     /// text export.
     #[test]
     fn deeply_nested_emphasis_exports_without_overflowing_the_stack() {
@@ -2820,6 +2813,10 @@ mod tests {
         }
     }
 
+    /// Ksav prose that happens to look like Org syntax has to come back as
+    /// prose, not become a heading, comment, list, table or emphasis on the
+    /// way through an Org file: the export escapes it and the reader reads it
+    /// back.
     #[test]
     fn org_round_trip_keeps_prose_that_looks_like_org_syntax() {
         let cases: &[(&str, &str, &str)] = &[

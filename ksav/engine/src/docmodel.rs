@@ -3794,6 +3794,23 @@ mod tests {
         assert_eq!(lists.len(), 1);
         assert_eq!(lists[0]["name"], "רשימה");
         assert_eq!(lists[0]["text"], "#רשימה(פריט[אלף], פריט[בית])");
+
+        // #487: the offer is withheld for every list whose argument-form
+        // rewrite would drop text — loose prose between the items, a second
+        // body on an item, or an item's own arguments.
+        for lossy in [
+            "#רשימה[לפני #פריט[אלף] באמצע #פריט[בית] אחרי]",
+            "#רשימה[#פריט[אלף][המשך] #פריט[בית]]",
+            "#רשימה[#פריט(סמן: [–])[אלף] #פריט[בית]]",
+        ] {
+            let answer = value(brackets_request(
+                &json!({"text": lossy, "op": "analyze"}).to_string(),
+            ));
+            assert!(
+                answer["lists"].as_array().unwrap().is_empty(),
+                "a list that would lose text was offered the conversion: {lossy}"
+            );
+        }
     }
 
     fn text_u16(_t: &str, byte: usize) -> usize {

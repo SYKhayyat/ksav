@@ -59,10 +59,27 @@ export async function run() {
     // The window may already hold more than one box (a preview beside the
     // source); the ⊞ that matters is the one on the pane holding the editor.
     const id = await page.evaluate(() => document.querySelector("[data-pane] .cm-content").closest("[data-pane]").dataset.pane);
-    await page.click(`[data-pane="${id}"] [data-pane-act="open-box"]`);
-    await page.click('[data-open-scope="this-note"]');
+    // The note at the caret is the engine's note index now (#443): until the
+    // first answer lands the picker has no note to pin and refuses. Ask again
+    // as it does in a writer's window that was open for a moment longer.
+    let modes = 0;
+    for (let attempt = 0; attempt < 50 && !modes; attempt++) {
+      await page.click(`[data-pane="${id}"] [data-pane-act="open-box"]`);
+      await page.click('[data-open-scope="this-note"]');
+      await page.waitForTimeout(100);
+      modes = await page.locator("[data-open-mode]").count();
+    }
     await page.click('[data-open-mode="source"]');
     await page.waitForFunction(() => document.querySelectorAll("[data-pane] .cm-content").length === 2, null, { timeout: 5000 });
+    // The box is drawn at once and narrowed when the note index the narrowing
+    // reads has landed; wait for that state before measuring it.
+    await page
+      .waitForFunction(
+        () => document.querySelectorAll("[data-pane] .cm-content")[1]?.textContent === "גוף ההערה",
+        null,
+        { timeout: 5000 },
+      )
+      .catch(() => {});
     const opened = await read();
     check("the box opened beside it", opened.panes, before.panes + 1);
     ok("the note was pinned in the document, once", (opened.docs[0].match(/מזהה: "n[0-9a-f]{5}"/g) ?? []).length === 1, opened.docs[0]);
@@ -72,6 +89,13 @@ export async function run() {
     // Typed in the box, read in the primary.
     await page.evaluate((src) => new Function(`return (${src})()`)()[1].focus(), VIEWS.toString());
     await page.keyboard.insertText("חדש ");
+    await page
+      .waitForFunction(
+        () => document.querySelectorAll("[data-pane] .cm-content")[1]?.textContent.includes("חדש"),
+        null,
+        { timeout: 5000 },
+      )
+      .catch(() => {});
     const typed = await read();
     ok("what is typed in the box is in the primary", typed.docs[0].includes("חדש "), typed.docs[0]);
     ok("…inside the note", /\[[^\]]*חדש [^\]]*\]/.test(typed.docs[0]), typed.docs[0]);

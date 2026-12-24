@@ -136,6 +136,10 @@ const PROSE_STYLE: Record<string, string> = withAliases({
   כותרת_בהערה: "pm-h3",
   ציטוט: "pm-quote",
   מקור: "pm-source",
+  // Parallel texts are a layout, not a mark, and they were in no table here —
+  // so the whole `#מקביל(פריסה: "טורים"…)[…][…]` call printed as its own
+  // markup in the view whose one promise is that it looks like the page.
+  מקביל: "pm-parallel",
   קוד: "pm-code",
   // A formula is written as its source inside a string argument, not as a
   // body: prose mode shows the formula, not `#נוסחה_בשורה("…")` (#406).

@@ -290,7 +290,7 @@ fn parse_words(words: &[String]) -> Option<Nav> {
         if rest.is_empty() {
             return Some(Nav::Halacha(RAMBAM, halacha, 0, 0));
         }
-        let (perek, halacha_no) = colon_pair(rest)?;
+        let (perek, halacha_no) = colon_pair(rest).or_else(|| pair_without_colon(rest))?;
         return Some(Nav::Halacha(RAMBAM, halacha, perek, halacha_no));
     }
 
@@ -322,8 +322,14 @@ fn parse_words(words: &[String]) -> Option<Nav> {
             return None;
         }
         if rest.len() == 1 {
-            return parse_daf_word(&rest[0]).map(Nav::AmbiguousDaf);
+            if let Some(d) = parse_daf_word(&rest[0]) {
+                return Some(Nav::AmbiguousDaf(d));
+            }
         }
+        // `בבלי ברכות ב.` is the same question as `ברכות ב.`; the prefix names
+        // the corpus, not the place. It used to fall through to the generic
+        // lookup with `בבלי` still in the words, and found no sefer at all.
+        return parse_words(rest);
     }
 
     let (n, sefer) = lookup_sefer_words(words)?;
@@ -378,7 +384,19 @@ fn words_of(input: &str) -> Vec<String> {
 fn is_filler(word: &str) -> bool {
     matches!(
         word,
-        "סימן" | "סעיף" | "עמוד" | "עמודים" | "siman" | "seif" | "se'if" | "amud" | "amudim"
+        "סימן"
+            | "סעיף"
+            | "עמוד"
+            | "עמודים"
+            | "פרק"
+            | "הלכה"
+            | "siman"
+            | "seif"
+            | "se'if"
+            | "amud"
+            | "amudim"
+            | "perek"
+            | "halacha"
     )
 }
 

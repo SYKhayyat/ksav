@@ -321,3 +321,28 @@ fn the_filler_words_between_a_name_and_its_address_are_stepped_past() {
         Nav::Daf("ברכות", Daf(2, 'a'))
     );
 }
+
+#[test]
+fn gemara_rambam_and_level_words_read_the_same_with_or_without_them() {
+    // `בבלי ברכות ב.` is the same question as `ברכות ב.`. The prefix used to
+    // stay in the words handed to the sefer lookup, which found nothing.
+    assert_eq!(nav::parse("בבלי ברכות ב."), Nav::Daf("ברכות", Daf(2, 'a')));
+    assert_eq!(
+        nav::parse("תלמוד בבלי שבת ג ב"),
+        Nav::Daf("שבת", Daf(3, 'b'))
+    );
+    // Rambam's perek and halacha written apart, and with the level words.
+    assert_eq!(
+        nav::parse("רמב\"ם הלכות תשובה ג ד"),
+        Nav::Halacha("רמב\"ם", "הלכות תשובה", 3, 4)
+    );
+    assert_eq!(
+        nav::parse("רמב\"ם הלכות תשובה פרק ג הלכה ד"),
+        Nav::Halacha("רמב\"ם", "הלכות תשובה", 3, 4)
+    );
+    // And a sefer's level word does not turn a whole-work reference away.
+    assert_eq!(
+        nav::parse("רמב\"ם הלכות תשובה"),
+        Nav::Halacha("רמב\"ם", "הלכות תשובה", 0, 0)
+    );
+}

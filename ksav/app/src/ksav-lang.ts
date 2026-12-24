@@ -198,6 +198,58 @@ function proseClass(n: Node): string | null {
   return PROSE_STYLE[n.name] ?? null;
 }
 
+/** The colour a `#צבע` / `#רקע` / `#סימון` argument names, safely. */
+function colorValue(n: Node, text: string): string | null {
+  if (!n.args) return null;
+  const raw = text.slice(n.args.from, n.args.to);
+  const hex = /#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})(?![0-9a-fA-F])/u.exec(raw);
+  if (hex) {
+    const v = hex[1];
+    return v.length === 3 ? `#${v[0]}${v[0]}${v[1]}${v[1]}${v[2]}${v[2]}` : `#${v}`;
+  }
+  const rgb = /rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})/u.exec(raw);
+  if (!rgb) return null;
+  const c = [rgb[1], rgb[2], rgb[3]].map((x) => Math.max(0, Math.min(255, Number(x))));
+  return `rgb(${c[0]}, ${c[1]}, ${c[2]})`;
+}
+
+/** Readable ink on a filled colour: dark on a light fill, light on a dark one. */
+function inkOn(color: string): string {
+  const m = /^rgb\((\d+), (\d+), (\d+)\)$/u.exec(color);
+  const [r, g, b] = m ? [Number(m[1]), Number(m[2]), Number(m[3])] : /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/iu.exec(color)?.slice(1).map((h) => parseInt(h, 16)) ?? [255, 255, 255];
+  const lin = (v: number) => {
+    const c = v / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  const lum = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  return lum > 0.45 ? "#111827" : "#f8fafc";
+}
+
+/** Inline style a prose mark needs when its construct has an argument of its own. */
+function proseAttributes(cls: string, n: Node, text: string): Record<string, string> | null {
+  const color = colorValue(n, text);
+  if (!color) return null;
+  if (cls === "pm-color") return { style: `--pm-c: ${color}` };
+  if (cls === "pm-mark") return { style: `background: ${color}; color: ${inkOn(color)}` };
+  return null;
+}
+
+/** A mark decoration carrying the class and any argument style it needs. */
+function proseMark(cls: string, n: Node, text: string): Decoration {
+  const attrs = proseAttributes(cls, n, text);
+  return attrs ? Decoration.mark({ class: cls, attributes: attrs }) : Decoration.mark({ class: cls });
+}
+
+/** The opening/closing tags for an inline mark inside a table cell. */
+function inlineTagOf(n: Node, text: string): [string, string] | null {
+  const tag = INLINE_TAG[n.name];
+  if (!tag) return null;
+  const m = /class="([^"]+)"/u.exec(tag[0]);
+  const attrs = m ? proseAttributes(m[1], n, text) : null;
+  if (!attrs) return tag;
+  return [tag[0].replace(/>$/u, ` style="${attrs.style}">`), tag[1]];
+}
+
 const hide = Decoration.replace({});
 
 /**
@@ -716,7 +768,7 @@ function renderInline(
     }
     const body = n.bodies[0];
     const inner = renderInline(s, body.from, body.to, open, labelOf);
-    const tag = INLINE_TAG[n.name];
+    const tag = inlineTagOf(n, text);
     out += tag ? tag[0] + inner + tag[1] : inner;
     i = n.to;
   }
@@ -1300,7 +1352,7 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
       ranges.push({ from: s.from, to: openTo, deco: hide, side: -1 });
       ranges.push({ from: closeFrom, to: s.to, deco: hide, side: 1 });
       if (closeFrom > openTo) {
-        ranges.push({ from: openTo, to: closeFrom, deco: Decoration.mark({ class: cls }), side: 0 });
+        ranges.push({ from: openTo, to: closeFrom, deco: proseMark(cls, s, text), side: 0 });
       }
       continue;
     }
@@ -1331,7 +1383,7 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
         });
       }
       if (g.to > g.from) {
-        ranges.push({ from: g.from, to: g.to, deco: Decoration.mark({ class: cls }), side: 0 });
+        ranges.push({ from: g.from, to: g.to, deco: proseMark(cls, s, text), side: 0 });
       }
     }
   }

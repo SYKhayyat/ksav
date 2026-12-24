@@ -1537,20 +1537,7 @@ function inOpenNoteOf(narrowed: Span | null): (at: number) => boolean {
  * against a body it shows, and no more.
  */
 function inSight(ranges: readonly Drawing[], narrowed: Span | null): readonly Drawing[] {
-  if (!narrowed) return ranges;
-  // A notes box shows the body of a note, not the words around its marker. A
-  // mark decoration made for the prose around the marker (bold, a quote, a
-  // colour) spans the whole call, so it also covers the note body — and the
-  // box, which shows only that body, drew the note in the anchor's style. A
-  // mark that belongs to the note itself sits wholly inside the body shown;
-  // one that reaches outside it came from the anchor and is dropped here.
-  const bodies = narrowed.kind === "note" || narrowed.kind === "notes" ? shownIn(narrowed) : [];
-  return ranges.filter((r) => {
-    if (bodies.length && r.deco.spec?.class !== undefined) {
-      if (!bodies.some((e) => e.from <= r.from && r.to <= e.to)) return false;
-    }
-    return narrowed.pieces ? showsAny(narrowed, r.from, r.to) : true;
-  });
+  return narrowed?.pieces ? ranges.filter((r) => showsAny(narrowed, r.from, r.to)) : ranges;
 }
 
 let WHOLE_DRAWS = 0;

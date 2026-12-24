@@ -21,6 +21,7 @@ import { t, tf } from "./i18n";
 import { setStatus } from "./runtime";
 import { revealNoteAt } from "./notenav";
 import { headingsNow } from "./headings";
+import { shelfState } from "./edits";
 
 /**
  * Put a change into every other source pane, without recording it again.
@@ -282,12 +283,19 @@ export async function narrowHere(v: EditorView): Promise<void> {
   }
   const at = v.state.selection.main.head;
   const doc = docTextOf(v.state.doc);
-  // Wait for the engine's heading rows when the answer for this text is still
-  // on its way; the synchronous read would say "there is no section here"
-  // about a section the writer is standing in. An edit in between makes this
-  // answer about a text nobody is looking at any more.
-  await headingsNow(doc).catch(() => null);
-  if (docTextOf(v.state.doc) !== doc) return;
+  // The context strip asks for the heading rows as soon as the text changes, so
+  // the answer is normally already on the shelf: reading it there makes
+  // narrowing the one synchronous transaction it always was, and the pane's
+  // chip is drawn in the frame of the click. Only while the answer is still out
+  // (or has never been asked) is there anything to wait for — and then waiting
+  // is the right thing, because the synchronous read would say "there is no
+  // section here" about the section the writer is standing in.
+  if (shelfState("headingedit:headings", doc) !== "hit") {
+    await headingsNow(doc).catch(() => null);
+    // An edit in between makes this answer about a text nobody is looking at
+    // any more.
+    if (docTextOf(v.state.doc) !== doc) return;
+  }
   const span = spanAt(doc, at);
   // Above the first heading there is no section, and saying so is the answer.
   // "Narrow to the whole document" would be a narrowing that narrows nothing,

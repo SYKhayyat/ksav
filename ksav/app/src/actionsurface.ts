@@ -35,7 +35,7 @@ import { docTextOf } from "./spans";
 import { foldAll, unfoldAll } from "@codemirror/language";
 import { healAll } from "./bracket-lint";
 import { insertFold, hideBlockHere, hideLineHere, hiddenBreak, makeListHere, addContentsHere, foldToLevel, foldListsToDepth, runStructureAction, runStructureActionWhenReady, entityAct } from "./editoracts";
-import { insertSnippet, insertCommand, tieredNoteHere, docLang } from "./insertion";
+import { insertSnippet, insertCommand, docLang } from "./insertion";
 import { jumpDeferred, deferHere, recallHere, deferAll, inlineAll, sortDeferredBodies } from "./deferred-editor";
 import { linkifySelection, refreshSources, askForMekor } from "./girsa";
 import { openSmartNav } from "./smartnav";
@@ -51,7 +51,7 @@ const LIST_DEPTHS = [1, 2, 3] as const;
 import { narrowHere, widenHere, undoHere, redoHere } from "./paneview";
 import * as macros from "./macros";
 import { noteAction, toggleRecording, savedMacros, playMacro } from "./macros";
-import { canTierNoteAt } from "./notes";
+import { canTierNoteAt, tieredNoteAt } from "./notes";
 import { openCommands } from "./commandsdrawer";
 import { openFile, saveFile } from "./fileui";
 import { openGit } from "./gitui";
@@ -117,7 +117,14 @@ export const BUILT_IN: { id: string; run: (v: EditorView) => boolean }[] = [
         setStatus(t("whyNoteOnNoteNeedsANote"), "warn");
         return false;
       }
-      void tieredNoteHere(doc, at).then((snippet) => insertSnippet(snippet));
+      // The tiered note's command is written from the caret's depth now, not
+      // after a round trip: the writer presses the key and types the note's
+      // words, and an answer awaited first let those words arrive before the
+      // marker did. `tieredNoteAt` is the same pure rule the toolbar and the
+      // menu use, and `insertSnippet` then writes the marker through the one
+      // note producer, which puts the caret inside the new note's brackets.
+      const snippet = tieredNoteAt(doc, at, docLang());
+      void insertSnippet(snippet);
       return true;
     },
   },

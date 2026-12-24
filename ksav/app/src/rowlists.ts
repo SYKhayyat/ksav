@@ -22,11 +22,11 @@ import type { PanelRow, PanelList } from "./panelrows";
 import { togglePanel, mountPanel, placeAtPointer } from "./panels";
 import { setTree, paneTree } from "./panestate";
 import type { MarkSpan } from "./api";
-import { notesIn, markersFor, noteAt, noteDestination, destinationTargets, retargetNote, scaffold, deleteNote } from "./notes";
+import { notesIn, markersFor, noteAt, noteDestination, destinationTargets, retargetNote, scaffold, deleteNote, tieredNoteAt } from "./notes";
 import { closeNoteMenu, closeSpellMenu } from "./spellcheck";
 import type { OutlineRow } from "./api";
 import { keyedReconciler, type KeyedReconciler } from "./reconcile";
-import { insertSnippet, tieredNoteHere, dirLang } from "./insertion";
+import { insertSnippet, docLang, dirLang } from "./insertion";
 import { setStatus } from "./runtime";
 import * as panes from "./panes";
 import { settings, saveSettings } from "./settings";
@@ -268,7 +268,9 @@ export function openNoteMenu(e: MouseEvent, at: number) {
           // `to - 1` — the marker has no body to sit inside, and a sub-note
           // written after it would have hung off the sentence, not the note.
           runtime.view.dispatch({ selection: { anchor: note.bodyTo } });
-          void tieredNoteHere(doc, note.bodyTo).then((snippet) => insertSnippet(snippet));
+          // Written from the depth at the note's end now, like every other door
+          // to a note on a note: the menu item closes and the writer types.
+          void insertSnippet(tieredNoteAt(doc, note.bodyTo, docLang()));
         },
       },
       [el("b", {}, ["⁑ " + t("sc.tieredNote")])],

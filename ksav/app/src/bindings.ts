@@ -648,6 +648,8 @@ export function fixAltLetter(e: {
   try {
     Object.defineProperty(e, "key", { value: base, configurable: true });
   } catch {
+    // silent: an event that refuses the redefinition keeps its own key, so the
+    // caller has no base letter to lay out and leaves the press alone.
     return null;
   }
   return base;

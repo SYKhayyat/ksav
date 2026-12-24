@@ -146,8 +146,12 @@ function silentCatches() {
  * 55 since e507cc1c: the background file save now reports a failed write on the
  * same failure banner a manual save raises instead of swallowing it, so its catch
  * is no longer silent.
+ * 57 since d87087c4: two `Object.defineProperty` catches on replayed key events.
+ * The edit gate's replayed keydown keeps its key when `keyCode` cannot be
+ * defined, and the shortcut fix leaves the event's key alone when the base
+ * letter cannot replace the layout's character on a Hebrew-layout chord.
  */
-const TOTAL = 55;
+const TOTAL = 57;
 
 export async function run() {
   const silent = silentCatches();

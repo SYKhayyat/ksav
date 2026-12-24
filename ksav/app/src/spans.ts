@@ -1023,17 +1023,6 @@ export function splitArgsRaw(text: string, from: number, to: number): Group[] {
   return out;
 }
 
-/** The index of the `)` closing an argument list whose text starts at `from`, or -1. */
-export function argsEnd(text: string, from: number): number {
-  let found = -1;
-  walkArgs(text, from, text.length, (i, c) => {
-    if (c !== ")") return false;
-    found = i;
-    return true;
-  });
-  return found;
-}
-
 /**
  * The index of the `:` that makes this argument a named one, or -1.
  *

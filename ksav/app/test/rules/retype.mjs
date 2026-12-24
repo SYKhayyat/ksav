@@ -325,9 +325,14 @@ function scanCall(src, at) {
   if (!nm) return null;
   const name = nm[0];
   i += name.length;
+  // A string literal is written only inside the argument list `(…)`. In the
+  // body `[…]` the words are prose, where a lone ציטוט `"` is an ordinary
+  // character — `רש"י גמ’` and `שט"מ` are exactly that. Quoting there swallowed
+  // the closing bracket and left a perfectly good heading unparsed.
   const readBalanced = (open, close) => {
     if (src[i] !== open) return null;
     const start = i + 1;
+    const quoted = open === "(";
     let depth = 0;
     let quote = null;
     for (let j = i; j < src.length; j++) {
@@ -340,7 +345,7 @@ function scanCall(src, at) {
         if (ch === quote) quote = null;
         continue;
       }
-      if (ch === '"') {
+      if (quoted && ch === '"') {
         quote = ch;
         continue;
       }

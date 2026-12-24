@@ -333,9 +333,9 @@ async function settleNow(from: panes.Leaf, to: panes.Leaf, dir: -1 | 0 | 1) {
   // one that is a few pixels out.
   if (floorAgainst(from.id)) return;
   const node = host.querySelector<HTMLElement>(`.page[data-page="${at.page}"]`);
-  if (!node) return;
+  if (!node || node.hidden) return;
   const spotPx = pixelInPage(at, node.getBoundingClientRect(), box);
-  const y = node.offsetTop + spotPx.y - mp * host.clientHeight;
+  const y = pageTopInScroller(host, node) + spotPx.y - mp * host.clientHeight;
   // At either end the settle answers with the endpoint the follow already chose,
   // so the two never disagree there. See `endOfScroller`.
   const end = endOfScroller(view.scrollDOM.scrollTop, view.scrollDOM.scrollHeight - view.scrollDOM.clientHeight, view.documentPadding.top);
@@ -577,6 +577,16 @@ export function syncLinkedScroll(
   } else {
     const host = panestate.paneHostOf(from.id)!;
     const view = panestate.paneViewOf(to.id)!;
+    // The ends are clamped here too. A fraction of the preview's content is
+    // never 1 at the bottom — the last screenful is still inside scrollHeight —
+    // so scrolling the preview to its end used to leave the source short of
+    // its own end, and scrolling up left it short of the top by the same
+    // amount. Read the range, not the content.
+    const end = endOfScroller(top, Math.max(0, host.scrollHeight - host.clientHeight));
+    if (end) {
+      target.scrollTop = end === "bottom" ? target.scrollHeight - target.clientHeight : 0;
+      return;
+    }
     const map = printedMap();
     const frac = (top + mp * host.clientHeight) / Math.max(1, host.scrollHeight);
     // The line the fraction reaches, and how far past that line's own printed
@@ -793,6 +803,19 @@ export const clamp01 = (n: number) => Math.max(0, Math.min(1, n));
 
 export const clampScroll = (y: number, el: HTMLElement) =>
   Math.max(0, Math.min(y, el.scrollHeight - el.clientHeight));
+
+/**
+ * Where a child stands in its scroller's content coordinates.
+ *
+ * `offsetTop` is relative to the nearest *positioned* ancestor, which here is
+ * the pane (`.pane { position: relative }`), not the scrolling host inside it —
+ * so it silently includes the pane's head strip. The rectangles cancel every
+ * position above the scroller and leave only the distance the scroller itself
+ * has moved.
+ */
+export function pageTopInScroller(host: HTMLElement, node: HTMLElement): number {
+  return host.scrollTop + node.getBoundingClientRect().top - host.getBoundingClientRect().top;
+}
 
 /**
  * Move the preview to where the caret is — *"if the cursor is somewhere, that is

@@ -1517,11 +1517,15 @@ impl OrgCtx {
                 continue;
             };
             let target = &rest[..close];
-            let mut consumed = close + 1;
+            // `consumed` counts through the link's own final `]`, not just
+            // the `]` that closes the target (or its description). Leaving
+            // that outer bracket behind put a stray `]` into every paragraph
+            // an Org file imported.
+            let mut consumed = close + 2;
             let label = if rest[close + 1..].starts_with('[') {
                 let l = &rest[close + 2..];
                 if let Some(lc) = l.find(']') {
-                    consumed = close + 2 + lc + 1;
+                    consumed = close + 2 + lc + 2;
                     Some(l[..lc].to_string())
                 } else {
                     None
@@ -2998,5 +3002,20 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Org's `[[target][description]]` closes with **two** brackets, and the
+    /// reader consumed only one of them. Every imported link therefore left a
+    /// stray `]` in the sentence after its text.
+    #[test]
+    fn org_import_consumes_the_whole_link() {
+        let with_label = convert("org", "ksav", "ראו [[https://example.com][אתר]] כאן.\n");
+        let body = with_label["body"].as_str().unwrap();
+        assert!(body.contains("ראו אתר כאן."), "{body}");
+        assert!(!body.contains("אתר\\]"), "{body}");
+
+        let bare = convert("org", "ksav", "[[https://example.com]]\n");
+        let body = bare["body"].as_str().unwrap();
+        assert_eq!(body, "https://example.com\n");
     }
 }

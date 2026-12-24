@@ -1116,35 +1116,74 @@ fn collect_footnotes(
     Ok(out)
 }
 
-/// Which `w:numId`s are numbered rather than bulleted.
+/// What kind of list a `w:numId` stands for, and the number it starts at.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ListKind {
+    Bullet,
+    Numbered,
+    HebrewNumbered,
+}
+
+struct NumberingEntry {
+    kind: ListKind,
+    start: Option<u32>,
+}
+
+/// What `numbering.xml` says about each `w:numId`: whether it is bulleted,
+/// numbered, or Hebrew-numbered, and where its level 0 starts.
 ///
 /// `numbering.xml` maps a `w:numId` to an abstract list, and the abstract list
 /// says whether level 0 is `bullet` or a number format. Without it every list
 /// would import as bullets, which silently renumbers a sefer's simanim into
-/// dots.
-fn ordered_num_ids(xml: &str) -> Result<HashSet<String>, String> {
-    let mut out = HashSet::new();
+/// dots. The same file carries the writer's Hebrew numbering and a list's
+/// `w:startOverride`; ignoring those turned a Hebrew list into a decimal one
+/// and restarted a list written to begin at 5.
+fn read_numbering(xml: &str) -> Result<HashMap<String, NumberingEntry>, String> {
+    let mut out: HashMap<String, NumberingEntry> = HashMap::new();
     if xml.is_empty() {
         return Ok(out);
     }
     let root = parse_xml(xml)?;
-    let mut abstract_ordered = HashSet::new();
+    let mut abstracts: HashMap<String, (ListKind, Option<u32>)> = HashMap::new();
     for abs in find_all(&root, "w:abstractNum") {
-        let id = abs.attr("w:abstractNumId").unwrap_or("");
+        let id = abs.attr("w:abstractNumId").unwrap_or("").to_string();
         let lvl = kids(abs, "w:lvl")
             .into_iter()
             .find(|l| l.attr("w:ilvl").unwrap_or("0") == "0");
-        let fmt = lvl.and_then(|l| val(kids(l, "w:numFmt").into_iter().next()));
-        if fmt.is_some_and(|f| !f.is_empty() && f != "bullet" && f != "none") {
-            abstract_ordered.insert(id.to_string());
-        }
+        let fmt = lvl
+            .and_then(|l| val(kids(l, "w:numFmt").into_iter().next()))
+            .unwrap_or_default();
+        let kind = if fmt.is_empty() || fmt == "bullet" || fmt == "none" {
+            ListKind::Bullet
+        } else if fmt.starts_with("hebrew") {
+            ListKind::HebrewNumbered
+        } else {
+            ListKind::Numbered
+        };
+        let start = lvl
+            .and_then(|l| val(kids(l, "w:start").into_iter().next()))
+            .and_then(|v| v.parse::<u32>().ok());
+        abstracts.insert(id, (kind, start));
     }
     for num in find_all(&root, "w:num") {
-        let num_id = num.attr("w:numId").unwrap_or("");
+        let num_id = num.attr("w:numId").unwrap_or("").to_string();
         let abs_id = val(kids(num, "w:abstractNumId").into_iter().next()).unwrap_or_default();
-        if abstract_ordered.contains(&abs_id) {
-            out.insert(num_id.to_string());
-        }
+        let Some(&(kind, start)) = abstracts.get(&abs_id) else {
+            continue;
+        };
+        let override_start = kids(num, "w:lvlOverride")
+            .into_iter()
+            .find(|lo| lo.attr("w:ilvl").unwrap_or("0") == "0")
+            .and_then(|lo| kids(lo, "w:startOverride").into_iter().next())
+            .and_then(|n| n.attr("w:val"))
+            .and_then(|v| v.parse::<u32>().ok());
+        out.insert(
+            num_id,
+            NumberingEntry {
+                kind,
+                start: override_start.or(start),
+            },
+        );
     }
     Ok(out)
 }
@@ -1274,17 +1313,25 @@ struct ListState {
     /// The `w:numId` of the list currently open, or `None`.
     num_id: Option<String>,
     items: Vec<String>,
-    ordered: bool,
+    kind: ListKind,
+    start: Option<u32>,
 }
 
 fn flush_list(list: &mut ListState, out: &mut Vec<String>) {
     if list.items.is_empty() {
         return;
     }
-    let command = if list.ordered {
-        "ממוספרת"
-    } else {
-        "רשימה"
+    let command = match list.kind {
+        ListKind::Bullet => "רשימה",
+        ListKind::Numbered => "ממוספרת",
+        ListKind::HebrewNumbered => "ממוספרת_עברית",
+    };
+    let start = match list.kind {
+        ListKind::Bullet => String::new(),
+        _ => match list.start {
+            Some(n) if n > 1 => format!("  התחלה: {n},\n"),
+            _ => String::new(),
+        },
     };
     let items = list
         .items
@@ -1292,11 +1339,12 @@ fn flush_list(list: &mut ListState, out: &mut Vec<String>) {
         .map(|i| format!("  פריט[{i}],"))
         .collect::<Vec<_>>()
         .join("\n");
-    out.push(format!("#{command}(\n{items}\n)"));
+    out.push(format!("#{command}(\n{start}{items}\n)"));
     *list = ListState {
         num_id: None,
         items: Vec::new(),
-        ordered: false,
+        kind: ListKind::Bullet,
+        start: None,
     };
 }
 
@@ -1327,7 +1375,7 @@ pub(crate) fn convert_document(
     if notes.keys().any(|k| k.starts_with("endnote:")) {
         note_dropped(&mut dropped, DROPPED_ENDNOTES);
     }
-    let ordered = ordered_num_ids(numbering_xml)?;
+    let numbering = read_numbering(numbering_xml)?;
     let document = kids(&doc, "w:document").into_iter().next().unwrap_or(&doc);
     let body_el = find(document, "w:body").unwrap_or(document);
 
@@ -1335,7 +1383,8 @@ pub(crate) fn convert_document(
     let mut list = ListState {
         num_id: None,
         items: Vec::new(),
-        ordered: false,
+        kind: ListKind::Bullet,
+        start: None,
     };
 
     for block in &body_el.children {
@@ -1376,7 +1425,10 @@ pub(crate) fn convert_document(
             }
             if list.num_id.is_none() {
                 list.num_id = Some(num_id.clone());
-                list.ordered = ordered.contains(&num_id);
+                if let Some(entry) = numbering.get(&num_id) {
+                    list.kind = entry.kind;
+                    list.start = entry.start;
+                }
             }
             if !text.is_empty() {
                 list.items.push(text);
@@ -1886,6 +1938,24 @@ pub(crate) mod tests {
         .body;
         let lists = two.matches("#רשימה(").count() + two.matches("#ממוספרת(").count();
         assert_eq!(lists, 2, "{two}");
+    }
+
+    #[test]
+    fn a_hebrew_numbered_list_keeps_its_kind_and_start_number() {
+        let numbering = r#"<w:numbering xmlns:w="w">
+          <w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="hebrew1"/></w:lvl></w:abstractNum>
+          <w:num w:numId="7"><w:abstractNumId w:val="0"/><w:lvlOverride w:ilvl="0"><w:startOverride w:val="5"/></w:lvlOverride></w:num>
+        </w:numbering>"#;
+        let item = |t: &str| {
+            format!(
+                "<w:p><w:pPr><w:numPr><w:ilvl w:val=\"0\"/><w:numId w:val=\"7\"/></w:numPr></w:pPr><w:r><w:t>{t}</w:t></w:r></w:p>"
+            )
+        };
+        let out = convert_document(&doc(&(item("א") + &item("ב"))), "", numbering, "", "")
+            .unwrap()
+            .body;
+        assert!(out.contains("#ממוספרת_עברית("), "{out}");
+        assert!(out.contains("התחלה: 5"), "{out}");
     }
 
     #[test]

@@ -107,7 +107,7 @@ import { searchPhrases, swapUntouchedStarter, wireStarter, maybeOnboard } from "
 import { wireTemplates } from "./templates";
 import { boot, scheduleAutoSnapshots, wireBoot } from "./boot";
 import { actions, actionById, runAction, toggleMinimap, minimapDeps, isRunningAction } from "./actionsurface";
-import { insertFold, hideBlockHere, hideLineHere, hiddenBreak, makeListHere, addContentsHere, replaceAll, foldToLevel, foldListsToDepth, runStructureAction, runStructureKey, runStructureActionWhenReady, entityAct } from "./editoracts";
+import { insertFold, hideBlockHere, hideLineHere, hiddenBreak, makeListHere, addContentsHere, replaceAll, foldToLevel, foldListsToDepth, runStructureAction, runStructureKey, runStructureActionOnce, entityAct } from "./editoracts";
 import { saveFileAs } from "./fileui";
 import { showChromeNotice, clearChromeNotice } from "./ribbon";
 import { openDoc, refreshBaseline, updateTitleBar, loadBody, wireDocswitch } from "./docswitch";
@@ -1226,13 +1226,7 @@ function installHooks() {
     foldToLevel,
     foldListsToDepth,
     hiddenBreak,
-    // A control pressed once — the paragraph style box, a ribbon button, the
-    // palette — has no second press to wait for. When the answer for this
-    // caret is not on the shelf yet, ask and apply it rather than doing
-    // nothing; the keymap keeps its own path so a key it does not own still
-    // falls through to the editor.
-    runStructureAction: (action, sticky) =>
-      runStructureAction(action, sticky) || (action.resolve ? runStructureActionWhenReady(action, sticky) : false),
+    runStructureAction: runStructureActionOnce,
     makeListHere,
     applyCustomStyle,
     unwrapCustomStyle,

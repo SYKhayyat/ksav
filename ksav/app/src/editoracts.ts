@@ -263,6 +263,17 @@ export function runStructureAction(action: structure.StructureAction, sticky = f
 }
 
 /**
+ * A structural control pressed once — the paragraph style box, a ribbon button,
+ * the palette — has no second press to wait for: when the answer for this caret
+ * is not on the shelf yet, ask and apply it rather than doing nothing. The
+ * keymap keeps its own path so a key it does not own still falls through to
+ * the editor.
+ */
+export function runStructureActionOnce(action: structure.StructureAction, sticky = false): boolean {
+  return runStructureAction(action, sticky) || (action.resolve ? runStructureActionWhenReady(action, sticky) : false);
+}
+
+/**
  * Run a structural operation whose engine answer has not landed yet.
  *
  * A key pressed on a list the writer has *just* typed arrives before the

@@ -13,7 +13,7 @@ import {
 } from "../.tmp-test/panelrows.mjs";
 import { markersFor, notesIn } from "../.tmp-test/notes.mjs";
 import { deferred as deferredRow, inline, install } from "./noterows.mjs";
-import { LOOKS } from "../.tmp-test/rowlists.mjs";
+import { LOOKS, titleOffsetOf } from "../.tmp-test/rowlists.mjs";
 import * as commandsdrawer from "../.tmp-test/commandsdrawer.mjs";
 import { stubWords } from "./fakewords.mjs";
 
@@ -111,6 +111,38 @@ export async function run() {
     const list = outlineList([]);
     check("a document with no headings says so", list.empty, "noHeadings");
     check("…and lists nothing", list.rows, []);
+  }
+  {
+    // A long sefer's outline is still an outline: spreading every level into
+    // one Math.min call overflows the argument stack around a hundred and
+    // fifty thousand headings and throws before a single row is drawn.
+    const many = Array.from({ length: 200000 }, (_, i) => ({
+      level: (i % 3) + 1,
+      title: "כותרת " + i,
+      from: i * 10,
+      section: true,
+    }));
+    const list = outlineList(many);
+    check("an outline of very many headings is listed", list.rows.length, many.length);
+  }
+  {
+    // The outline's jump lands on the heading's own words so the preview can
+    // follow the click. A heading written across lines is still the same
+    // heading, and its title is not on the line the command opens.
+    const one = "#כותרת1[פרק א]\nטקסט";
+    check("a heading title is found on its own line", titleOffsetOf(one, 0, "פרק א"), one.indexOf("פרק א"));
+    const multi = "#כותרת[\n  פרק ראשון\n]\nטקסט";
+    check(
+      "a heading whose title is written across lines is still found",
+      titleOffsetOf(multi, 0, "פרק ראשון"),
+      multi.indexOf("פרק ראשון"),
+    );
+    const two = "#כותרת[א][ב]\nא ב";
+    check(
+      "a title that is not literally in the heading's body is not guessed at",
+      titleOffsetOf(two, 0, "א ב"),
+      null,
+    );
   }
 
   // ------------------------------------------------------------- the notes pane
@@ -405,6 +437,8 @@ export async function run() {
     check("markup is flattened away", await gist("#הדגשה[שלום] עולם"), "שלום עולם");
     check("whitespace collapses", await gist("שלום\n\n   עולם"), "שלום עולם");
     check("a short line is left alone", await gist("שלום"), "שלום");
+    const exact = "א".repeat(60);
+    check("a line exactly at the limit is not cut", await gist(exact), exact);
     const long = "מילה ".repeat(40);
     const cut = await gist(long);
     ok("a long line is cut", cut.endsWith("…"), cut);

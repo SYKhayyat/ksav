@@ -125,6 +125,53 @@ export async function run() {
   }
 
   {
+    // The row's action needs an offset, not only a line number: clicking a
+    // printed hit whose words are the writer's own moves the caret to the line
+    // they typed, and `at` is what the shell jumps to.
+    const body = "שורה ראשונה\nשורה שניה\nשורה שלישית";
+    const pages = [[{ y: 100, text: "שורה שניה", file: null, line: 2 }]];
+    const hit = find.findIn(body, pages, "שניה", { scope: "preview" }).hits[0];
+    check("...and the offset of the line it traces to", hit.at, body.indexOf("שורה שניה"));
+    const included = find.findIn(
+      body,
+      [[{ y: 100, text: "שורה שניה", file: "פרק ב.ksv", line: 2 }]],
+      "שניה",
+      { scope: "preview" },
+    ).hits[0];
+    check("a line from an included chapter has no offset in this document", included.at, undefined);
+    const untraced = find.findIn(body, [page("שורה שניה")], "שניה", { scope: "preview" }).hits[0];
+    check("ink that was never typed has no offset either", untraced.at, undefined);
+  }
+
+  {
+    // The engine lays out the body the client sends it, which carries the
+    // custom-command preamble in front of the writer's first line. A printed
+    // line's number is in that body, not in what the writer has open: the
+    // drawer must report and jump to the writer's own line.
+    const body = "שורה ראשונה\nשורה שניה\nשורה שלישית";
+    const preamble = 4;
+    const pages = [[{ y: 100, text: "שורה שניה", file: null, line: 2 + preamble }]];
+    const hit = find.findIn(body, pages, "שניה", { scope: "preview", lineOffset: preamble }).hits[0];
+    check("a printed line reports the writer's own line", hit.line, 2);
+    check("…and the offset of that line in the document", hit.at, body.indexOf("שורה שניה"));
+    const inPreamble = find.findIn(
+      body,
+      [[{ y: 100, text: "#let x = 1", file: null, line: 3 }]],
+      "#let",
+      { scope: "preview", lineOffset: preamble },
+    ).hits[0];
+    check("a preamble line is not offered as a line of the document", inPreamble.line, undefined);
+    check("…and has no offset either", inPreamble.at, undefined);
+    const included = find.findIn(
+      body,
+      [[{ y: 100, text: "שורה שניה", file: "פרק.ksv", line: 2 }]],
+      "שניה",
+      { scope: "preview", lineOffset: preamble },
+    ).hits[0];
+    check("an included chapter's own line number is not shifted", included.line, 2);
+  }
+
+  {
     // Ink the writer never typed — a running head, an auto-numbered siman, a
     // note's marker. It can be shown and it cannot be edited, and the row says
     // so rather than putting the caret somewhere plausible.
@@ -298,6 +345,35 @@ export async function run() {
     check("...and the place in the source, when there is one", hit.does.at, undefined);
   }
 
+  {
+    // Two untraced lines on one page can say the same words at the same offset
+    // (two notes beginning alike, a repeated head). The page and the offset in
+    // the line are not a unique row: the keyed list throws on duplicate keys.
+    const body = "";
+    const pages = [page("עיין שם", "עיין שם")];
+    const rows = await panelrows.findList(
+      find.findIn(body, pages, "עיין", { scope: "preview" }),
+      "עיין",
+      "preview",
+    );
+    const keys = rows.rows.map((r) => panelrows.panelRowKey(r));
+    check("two identical printed lines on one page get two rows", rows.rows.length, 3);
+    check("…and every row has its own key", new Set(keys).size, keys.length);
+  }
+
+  {
+    // A printed hit the writer typed is a place to put the caret as well as a
+    // page to show: the row's action must carry the offset, not only the line.
+    const body = "אלף\nבית גימל";
+    const rows = await panelrows.findList(
+      find.findIn(body, [[traced("בית גימל", 2, 100)]], "גימל", { scope: "preview" }),
+      "גימל",
+      "preview",
+    );
+    const hit = rows.rows.find((r) => r.does.kind === "hit" && r.does.page !== undefined);
+    check("a traced printed row carries the place it can be typed", hit.does.at, body.indexOf("בית"));
+  }
+
   // ------------------------------------------------- and it is not the fake
   //
   // The half that cannot be checked by exercising `findIn`: *which document*
@@ -326,6 +402,13 @@ export async function run() {
     // page from a source string. `findIn` receives the pages; it never builds
     // them, and there is no second door into the preview half.
     notOk("...and `find.ts` never manufactures a page of its own", /pages\s*=\s*\[/.test(FIND));
+    // The engine's printed line numbers count the custom-command preamble, and
+    // only the shell knows how long it is; without it the drawer reports and
+    // jumps to the wrong line on any sefer with custom commands.
+    ok(
+      "the drawer shifts printed lines by the preamble it compiled in front",
+      /find\.findIn\([\s\S]{0,400}preambleOffset\(\)/.test(ROWLISTS),
+    );
   }
 
   {

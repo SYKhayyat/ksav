@@ -34,6 +34,7 @@ import { settings, saveSettings } from "./settings";
 import { jumpTo } from "./runtime";
 import { closePalette } from "./palette";
 import { pageBox, currentPages, currentPageText } from "./preview";
+import { preambleOffset } from "./compile";
 import { pixelInPage } from "./jump";
 import { matchFraction, clampScroll } from "./panescroll";
 import * as docs from "./docs";
@@ -195,7 +196,7 @@ export async function renderFindPane() {
     doc,
     currentPageText(),
     query,
-    { scope, caseSensitive: !!settings.searchCaseSensitive },
+    { scope, caseSensitive: !!settings.searchCaseSensitive, lineOffset: preambleOffset() },
   );
   const rows = await panelrows.findList(result, query, scope);
   const nowQuery = (document.getElementById("find-query") as HTMLInputElement | null)?.value ?? "";
@@ -364,14 +365,38 @@ export async function renderOutline() {
   }
 }
 
-/** Where a heading's title begins on its line, or null when the line does not hold it. */
-function titleOffsetOf(doc: string, from: number, title: string): number | null {
+/**
+ * Where a heading's title begins inside its body, or null when the body does
+ * not hold it literally.
+ *
+ * The body is the heading's bracket group, which is not always on one line: a
+ * writer who breaks a long title across lines (`#כותרת[\n  …\n]`) has still
+ * written the title there, and the engine's answer gives the same words. Look
+ * inside the group and no further, so a title that is only a joining of two
+ * groups (`#כותרת[א][ב]`) is not matched against some later line of the
+ * document by accident.
+ */
+export function titleOffsetOf(doc: string, from: number, title: string): number | null {
   if (!title) return null;
-  const nl = doc.indexOf("\n", from);
-  const line = doc.slice(from, nl < 0 ? doc.length : nl);
-  const open = line.indexOf("[");
-  const i = line.indexOf(title, open >= 0 ? open + 1 : 0);
-  return i < 0 ? null : from + i;
+  const open = doc.indexOf("[", from);
+  if (open < 0) return null;
+  let depth = 0;
+  let close = -1;
+  for (let i = open; i < doc.length; i++) {
+    const ch = doc[i];
+    if (ch === "\\") {
+      i++;
+      continue;
+    }
+    if (ch === "[") depth++;
+    else if (ch === "]" && --depth === 0) {
+      close = i;
+      break;
+    }
+  }
+  const end = close < 0 ? doc.length : close;
+  const i = doc.indexOf(title, open + 1);
+  return i < 0 || i + title.length > end ? null : i;
 }
 
 /**

@@ -222,16 +222,22 @@ export async function gist(text: string, limit = GIST): Promise<string> {
   const flat = await wordsOf(text);
   let letters = 0;
   let end = -1;
+  let over = false;
   for (const ch of flat) {
     // A mark rides along with the letter before it: it costs nothing and it
     // cannot be the character the cut lands after.
     if (!/\p{M}/u.test(ch)) {
-      if (letters === limit) break;
+      if (letters === limit) {
+        over = true;
+        break;
+      }
       letters++;
     }
     end += ch.length;
   }
-  if (letters < limit) return flat;
+  // Nothing was dropped: a line of exactly `limit` letters is whole, and an
+  // ellipsis on it would say something was cut that was not.
+  if (!over) return flat;
   const cut = flat.slice(0, end + 1);
   // Back up to the last space, but only if that leaves most of the room used —
   // a single sixty-letter word should be cut, not thrown away.
@@ -248,7 +254,11 @@ export async function gist(text: string, limit = GIST): Promise<string> {
  */
 export function outlineList(items: readonly OutlineRow[]): PanelList {
   if (!items.length) return { rows: [], empty: "noHeadings", hidden: 0 };
-  const shallowest = Math.min(...items.map((i) => i.level));
+  // A loop and not `Math.min(...levels)`: a sefer's outline can hold more
+  // headings than a call can take arguments, and the spread overflows the
+  // stack right about there.
+  let shallowest = items[0].level;
+  for (const it of items) if (it.level < shallowest) shallowest = it.level;
   return {
     rows: items.map((it) => ({
       does: { kind: "jump", at: it.from },
@@ -483,7 +493,10 @@ export async function findList(
       hits.map(async (h) => ({
         does: { kind: "hit" as const, at: h.at, page: h.page, y: h.y },
         indent: 1,
-        id: `hit:${h.where}:${h.file ?? ""}:${h.line ?? ""}:${h.page ?? ""}:${h.from}`,
+        // The baseline and the end are part of the identity: two untraced
+        // lines on one page can carry the same words at the same offset in
+        // their line, and a keyed list refuses duplicate keys outright.
+        id: `hit:${h.where}:${h.file ?? ""}:${h.line ?? ""}:${h.page ?? ""}:${h.y ?? ""}:${h.from}:${h.to}`,
         chip: h.where === "preview" ? String(h.page) : String(h.line),
         // The file, when the line is not in the document that is open: without
         // it, line 12 of an included chapter and line 12 of the sefer that

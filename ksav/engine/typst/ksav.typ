@@ -6727,18 +6727,18 @@
       // The number the reader sees, which is the note's rank since the last
       // restart rather than its rank in the sefer.
       let num = _ksav_rank(_nr_scope(label(lbl), loc0), loc0, e => true)
+      // The marker in the running text, through the column's own `סימן`. Not
+      // through `cfg`: the note's size and colour are the column's, and the
+      // number is standing in the sentence being annotated.
+      let mark = _mk_render(base.at("סימן", default: (:)), super(text(size: 0.68em, _sn_mark_of(kind, num, own)) + h(0.08em)))
       if not _sn_has_column(loc0, מוצב) {
         // No side column is open, so there is nowhere to put the note. Fall back
-        // to a real footnote rather than placing it off the edge of the paper —
-        // **with no mark of ours at the call site either**: Typst numbers that
-        // entry with its own series, and our marker beside it gave the reader
-        // two numbers for one note.
-        footnote(numbering: n => super(text(size: 0.68em, str(n)) + h(0.08em)), _sn_wrap(cfg, none, body))
+        // to a real footnote rather than placing it off the edge of the paper,
+        // **numbered with the note's own marker**: one marker on the line and
+        // the same one on the entry, never Typst's count beside ours.
+        footnote(numbering: _ => mark, _sn_wrap(cfg, none, body))
       } else {
-        // The marker in the running text, through the column's own `סימן`. Not
-        // through `cfg`: the note's size and colour are the column's, and the
-        // number is standing in the sentence being annotated.
-        _mk_render(base.at("סימן", default: (:)), super(text(size: 0.68em, _sn_mark_of(kind, num, own)) + h(0.08em)))
+        mark
       }
       // The **printed** marker under the name the writer gave, for the same reason
       // the page-foot apparatus records the printed one: a column lettered א ב ג is

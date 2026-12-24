@@ -7988,7 +7988,10 @@
         let lines = ()
         if custom != none { lines.push(text(size: 0.85em, fill: luma(100), custom)) }
         if מספור {
-          lines.push(text(size: 0.85em, fill: luma(100), numbering(np, ..counter(page).get())))
+          // The page number is a Hebrew number when the sefer numbers its pages
+          // in Hebrew, and the house style for Hebrew numbers applies to it:
+          // `numbering("א", 11)` prints יא where this document asked for י״א.
+          lines.push(text(size: 0.85em, fill: luma(100), _hb_num(np, _hb_mode.get(), ..counter(page).get())))
         }
         for ln in lines { align(head_align(p), ln) }
         }
@@ -11066,7 +11069,7 @@
     a.insert("footer", align(center, text(size: 0.85em, fill: luma(100), כותרת_תחתונה)))
   } else if מספור != none {
     a.insert("footer", context align(center, text(
-      size: 0.85em, fill: luma(100), numbering(מספור, ..counter(page).get()),
+      size: 0.85em, fill: luma(100), _hb_num(מספור, _hb_mode.get(), ..counter(page).get()),
     )))
   }
   if מסגרת != none or סימן_מים != none {

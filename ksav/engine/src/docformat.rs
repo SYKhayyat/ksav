@@ -274,23 +274,27 @@ impl Dialect {
     }
 
     fn notes(self, collected: &[String]) -> String {
+        // A note body can be several lines: a list, a table or a paragraph
+        // inside a note. Continuation lines are indented so they stay inside
+        // the definition instead of escaping to the top of the document.
+        let indent = match self {
+            Dialect::Markdown => "    ",
+            Dialect::Org => "  ",
+            Dialect::Plain => "",
+        };
+        let rows: Vec<String> = collected
+            .iter()
+            .enumerate()
+            .map(|(k, n)| {
+                let body = n.replace('\n', &format!("\n{indent}"));
+                match self {
+                    Dialect::Markdown => format!("[^{}]: {body}", k + 1),
+                    _ => format!("[fn:{}] {body}", k + 1),
+                }
+            })
+            .collect();
         match self {
-            Dialect::Markdown => {
-                let rows: Vec<String> = collected
-                    .iter()
-                    .enumerate()
-                    .map(|(k, n)| format!("[^{}]: {n}", k + 1))
-                    .collect();
-                format!("\n\n{}\n", rows.join("\n"))
-            }
-            Dialect::Org => {
-                let rows: Vec<String> = collected
-                    .iter()
-                    .enumerate()
-                    .map(|(k, n)| format!("[fn:{}] {}", k + 1, n))
-                    .collect();
-                format!("\n\n{}\n", rows.join("\n"))
-            }
+            Dialect::Markdown | Dialect::Org => format!("\n\n{}\n", rows.join("\n")),
             Dialect::Plain => String::new(),
         }
     }
@@ -998,8 +1002,11 @@ impl<'a> Walk<'a> {
                 // (`[fn::…]`) and has no numbered reference for the foot. It
                 // was collected anyway, so the same note also printed as a
                 // `[fn:N] …` definition and appeared twice.
-                if self.dialect == Dialect::Plain || (self.dialect == Dialect::Org && at_line_start)
-                {
+                // Org's inline form is one line only: a note whose body is
+                // several lines is a definition, like any other note.
+                let inline = self.dialect == Dialect::Plain
+                    || (self.dialect == Dialect::Org && at_line_start && !text.contains('\n'));
+                if inline {
                     out.push_str(&self.dialect.note(&text, 0, at_line_start));
                 } else {
                     let number = self.collect_before(text);
@@ -2850,4 +2857,64 @@ mod tests {
         assert!(out.contains("הֶעָרָה 😀"), "{out}");
         assert!(!out.contains("גוף_הערה"), "{out}");
     }
+    /// Notes on notes on notes export to depth four in every text dialect:
+    /// Markdown and Org each keep a footnote for every level, plain text
+    /// keeps every word.
+    #[test]
+    fn notes_four_deep_keep_every_level_in_markdown_org_and_plain() {
+        let body = "טקסט#הערה[רמה1 #הערה[רמה2 #הערה[רמה3 #הערה[רמה4]]]] סוף.\n";
+        for to in ["markdown", "org", "plaintext"] {
+            let answer = convert("ksav", to, body);
+            let out = answer["text"].as_str().unwrap();
+            for word in ["רמה1", "רמה2", "רמה3", "רמה4"] {
+                assert!(out.contains(word), "{to}: {word} missing: {out}");
+            }
+            if to == "markdown" {
+                for marker in ["[^1]", "[^2]", "[^3]", "[^4]"] {
+                    assert!(out.contains(marker), "markdown: {marker} missing: {out}");
+                }
+            }
+            if to == "org" {
+                // Org writes the nested ones inline, one inside the next.
+                assert!(
+                    out.contains("רמה1 [fn::רמה2 [fn::רמה3 [fn::רמה4]]]"),
+                    "org: the nested notes did not nest: {out}"
+                );
+                assert!(out.contains("[fn:1] "), "org: no definition: {out}");
+            }
+        }
+    }
+
+    /// A list inside a note stays inside the note's definition: its
+    /// continuation lines are indented rather than escaping to the document.
+    #[test]
+    fn a_list_inside_a_note_stays_inside_the_definition() {
+        let body = "לפני#הערה[פסקה\n\n#רשימה(פריט[אחד], פריט[שניים])] אחרי\n";
+        let md = convert("ksav", "markdown", body)["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(md.contains("[^1]: "), "{md}");
+        for line in md.lines() {
+            if line.trim_start().starts_with("- ") {
+                assert!(
+                    line.starts_with("    "),
+                    "a list item escaped the footnote: {md}"
+                );
+            }
+        }
+        let org = convert("ksav", "org", body)["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        for line in org.lines() {
+            if line.trim_start().starts_with("- ") {
+                assert!(
+                    line.starts_with("  "),
+                    "a list item escaped the footnote: {org}"
+                );
+            }
+        }
+    }
+
 }

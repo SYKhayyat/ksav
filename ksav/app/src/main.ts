@@ -55,7 +55,7 @@ import * as runtime from "./runtime";
 import { setStatus, closeMenus, editDoc } from "./runtime";
 import { docTextNow, wireChrome } from "./ribbon";
 import { updateContextBar } from "./contextbar";
-import { openPanel, closePanel, togglePanel, isPanelOpen, wirePanel, closeOnEscape, handleEscape, closeOnOutsideClick } from "./panels";
+import { openPanel, closePanel, togglePanel, isPanelOpen, modalOpen, wirePanel, closeOnEscape, handleEscape, closeOnOutsideClick } from "./panels";
 import {
   settings,
   saveSettings,
@@ -800,6 +800,7 @@ function runShortcutOutsideEditor(e: KeyboardEvent): boolean {
   // the editor would still open a document — the rule would hold only where
   // nobody was typing. A mode here means this resolver stands down too.
   if (keymodes.activeMode() !== "default") return false;
+  if (modalOpen()) return false;
   if (typingIntoSomething(e.target)) return false;
   // A handler that already answered owns the keystroke: this sweep runs on the
   // window *bubble* phase, so anything that preventDefault'ed below us has said

@@ -39,6 +39,7 @@ import {
   closePanel,
   togglePanel,
   isPanelOpen,
+  modalOpen,
   mountPanel,
   wirePanel,
   resetPanels,
@@ -500,6 +501,20 @@ withDom((root) => {
   openPanel("palette");
   check("Escape closes the palette", closeOnEscape(), ["palette"]);
   check("and then has nothing left to close", closeOnEscape(), []);
+});
+
+// A modal owns the keyboard. The window's shortcut fallback must not run a
+// document action behind it just because focus is on one of the modal's buttons.
+withDom((root) => {
+  place(root, "palette");
+  place(root, "help-panel");
+  check("no modal is open on a clean page", modalOpen(), null);
+  openPanel("help-panel");
+  check("a drawer leaves the keyboard with the document", modalOpen(), null);
+  openPanel("palette");
+  check("a modal holds the keyboard", modalOpen(), "palette");
+  closePanel("palette");
+  check("and lets it go when it closes", modalOpen(), null);
 });
 
 // ------------------------------------------------- 6. closing runs the side effects

@@ -8,7 +8,7 @@
 import { EditorView, ViewPlugin, Decoration, ViewUpdate, WidgetType, keymap } from "@codemirror/view";
 import type { DecorationSet } from "@codemirror/view";
 import { Annotation, ChangeDesc, Prec, RangeSetBuilder, StateEffect, StateField, type RangeSet } from "@codemirror/state";
-import type { EditorState, EditorSelection, TransactionSpec } from "@codemirror/state";
+import type { EditorState, EditorSelection, Transaction, TransactionSpec } from "@codemirror/state";
 import type { Command } from "@codemirror/view";
 import { foldService, codeFolding } from "@codemirror/language";
 import { FOLD_OPEN, FOLD_CLOSE } from "./hiding";
@@ -2122,10 +2122,23 @@ export function withoutTyping<R>(f: () => R): R {
  * left as written while it is being typed in. A note put in by a command is not
  * typing: its chip is drawn, and the box that shows notes takes the caret.
  */
+/**
+ * Whether this transaction is the writer typing in this box.
+ *
+ * One predicate for both fields that ask, because two copies of it let a
+ * mutation of one go unnoticed: `typingHere` says *typed here* and `typedHead`
+ * says *where*, and `noteBeingTyped` needs both. When the rule lived twice, a
+ * note forwarded from another box (`forwardedEdit`) still became a chip through
+ * the second copy, so the writer fence never noticed the first one going.
+ */
+function typedInThisBox(tr: Transaction): boolean {
+  return !QUIET_TYPING && !tr.annotation(forwardedEdit) && ["input", "delete", "undo", "redo"].some((e) => tr.isUserEvent(e));
+}
+
 const typingHere = StateField.define<boolean>({
   create: () => false,
   update(on, tr) {
-    if (!QUIET_TYPING && !tr.annotation(forwardedEdit) && ["input", "delete", "undo", "redo"].some((e) => tr.isUserEvent(e))) return true;
+    if (typedInThisBox(tr)) return true;
     return tr.docChanged ? false : on;
   },
 });
@@ -2143,7 +2156,7 @@ const typingHere = StateField.define<boolean>({
 const typedHead = StateField.define<number | null>({
   create: () => null,
   update(at, tr) {
-    if (!QUIET_TYPING && !tr.annotation(forwardedEdit) && ["input", "delete", "undo", "redo"].some((e) => tr.isUserEvent(e))) {
+    if (typedInThisBox(tr)) {
       return tr.state.selection.main.head;
     }
     if (tr.docChanged) return null;

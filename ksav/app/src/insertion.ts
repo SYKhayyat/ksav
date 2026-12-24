@@ -40,6 +40,7 @@ import { insertEdit, remembered, rememberedNow } from "./edits";
 import { inSeries, resequenceAt } from "./numbering";
 import * as runtime from "./runtime";
 import { editDoc, setStatus } from "./runtime";
+import { voidAction } from "./asyncaction";
 import { docConfig, settings } from "./settings";
 import { docTextOf } from "./spans";
 import { t, tf } from "./i18n";
@@ -317,7 +318,9 @@ export async function insertSnippet(rawSnippet: string): Promise<boolean> {
       // The ribbon follows the caret, and this insertion did not pass through
       // the structure helper that redraws it; ask for the redraw on the frame.
       requestAnimationFrame(() => {
-        void import("./contextbar").then((m) => m.updateContextBar());
+        // A chunk that will not load is a failure worth saying, not a silent
+        // unhandled rejection; `voidAction` reports it through the status line.
+        voidAction("general", () => import("./contextbar").then((m) => m.updateContextBar()));
       });
       return true;
     }

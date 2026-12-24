@@ -250,6 +250,19 @@ fn typst_writes_the_pair_back_and_approximates_it_side_by_side() {
     assert!(compiled.ok(), "{:?}", compiled.diagnostics);
 }
 
+/// The ConTeXt beside lualatex, or why this machine has none.
+fn context_install() -> Option<tex::Install> {
+    let found = tex::detect().filter(|i| tex::context_binary(i).is_some());
+    if found.is_none() {
+        assert!(
+            std::env::var_os("KSAV_REQUIRE_TEX").is_none(),
+            "KSAV_REQUIRE_TEX is set and there is no ConTeXt beside lualatex"
+        );
+        eprintln!("skipped: no ConTeXt beside lualatex");
+    }
+    found
+}
+
 /// The TeX to build with, or why this machine has none.
 fn install() -> Option<tex::Install> {
     let found = tex::detect().filter(|i| i.missing.is_empty());
@@ -267,12 +280,7 @@ fn install() -> Option<tex::Install> {
 /// chunk only one side has still set.
 #[test]
 fn a_parallel_document_builds_with_context() {
-    let Some(install) = tex::detect().filter(|i| tex::context_binary(i).is_some()) else {
-        assert!(
-            std::env::var_os("KSAV_REQUIRE_TEX").is_none(),
-            "KSAV_REQUIRE_TEX is set and there is no ConTeXt beside lualatex"
-        );
-        eprintln!("skipped: no ConTeXt beside lualatex");
+    let Some(install) = context_install() else {
         return;
     };
     let doc = read(
@@ -675,12 +683,7 @@ fn build_latex(test: &str, source: &str) {
 /// direction, chunk anchors) is more than an ASCII probe.
 #[test]
 fn a_parallel_document_with_niqqud_builds_with_context() {
-    let Some(install) = tex::detect().filter(|i| tex::context_binary(i).is_some()) else {
-        assert!(
-            std::env::var_os("KSAV_REQUIRE_TEX").is_none(),
-            "KSAV_REQUIRE_TEX is set and there is no ConTeXt beside lualatex"
-        );
-        eprintln!("skipped: no ConTeXt beside lualatex");
+    let Some(install) = context_install() else {
         return;
     };
     let doc = read(
@@ -730,12 +733,7 @@ fn a_long_parallel_chunk_with_notes_builds_with_context() {
             "{want} missing from the ConTeXt source"
         );
     }
-    let Some(install) = tex::detect().filter(|i| tex::context_binary(i).is_some()) else {
-        assert!(
-            std::env::var_os("KSAV_REQUIRE_TEX").is_none(),
-            "KSAV_REQUIRE_TEX is set and there is no ConTeXt beside lualatex"
-        );
-        eprintln!("skipped: no ConTeXt beside lualatex");
+    let Some(install) = context_install() else {
         return;
     };
     let cache = std::env::temp_dir().join(format!("ksav-parallel-ctx-long-{}", std::process::id()));

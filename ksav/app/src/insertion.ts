@@ -193,28 +193,6 @@ export async function snippetAtNow(doc: string, from: number, to: number, snippe
   }
 }
 
-/**
- * The tiered note to write at `pos`, in the document's own language.
- *
- * Four surfaces write this — `Ctrl+Shift+N`, the toolbar's `⁑`, the Insert menu
- * and "hang another note off this one" in the notes pane — and all four had the
- * same line of code in them, which is exactly the arrangement that let the
- * generated command drift out of English in the first place. The engine writes
- * the call (`insertedit tiered-note`) from the note depth at the caret and the
- * document's language.
- */
-export async function tieredNoteHere(doc: string, pos: number): Promise<string> {
-  try {
-    const answer = await insertEdit(doc, "tiered-note", { pos, lang: docLang() });
-    return answer.snippet ?? "";
-  } catch (e) {
-    // No answer, no insertion: an empty snippet inserts nothing and the writer
-    // is not shown a half-written call.
-    console.warn("ksav: the tiered note did not answer", e);
-    return "";
-  }
-}
-
 // ---------------------------------------------------------------- the command
 
 /**

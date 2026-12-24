@@ -124,7 +124,7 @@ let prefetch: AbortController | null = null;
 let batchUnsupported = false;
 
 /** Stop the menu's prefetch: a click is a question that must not queue behind one. */
-export function abortMenuPrefetch(): void {
+function abortMenuPrefetch(): void {
   if (!prefetch) return;
   prefetch.abort();
   prefetch = null;

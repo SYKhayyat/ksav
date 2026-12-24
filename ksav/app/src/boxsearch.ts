@@ -142,7 +142,7 @@ export function boxFindPrevious(view: EditorView): boolean {
 }
 
 /** Replace the match at the selection and step to the next one in the box. */
-export function boxReplaceNext(view: EditorView): boolean {
+function boxReplaceNext(view: EditorView): boolean {
   const ranges = boxRanges(narrowedTo(view.state));
   if (ranges === null) return cmReplaceNext(view);
   if (view.state.readOnly) return false;
@@ -179,7 +179,7 @@ export function boxReplaceNext(view: EditorView): boolean {
  * line says how many were left alone: a replace that silently skipped the body
  * would read as "there were none".
  */
-export function boxReplaceAll(view: EditorView): boolean {
+function boxReplaceAll(view: EditorView): boolean {
   const span = narrowedTo(view.state);
   const ranges = boxRanges(span);
   if (ranges === null) return cmReplaceAll(view);

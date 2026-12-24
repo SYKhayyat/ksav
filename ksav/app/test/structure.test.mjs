@@ -8,6 +8,7 @@ import {
   actionById,
   isEnabled,
   structureAt,
+  structureNow,
   likelyStructure,
   availableAt,
   whereAmI,
@@ -416,6 +417,15 @@ export async function run() {
     check("…and not the list", likelyStructure(inNote, atPara, "list"), false);
     check("a note in a list item is the note", likelyStructure(inList, atNoteInItem, "note"), true);
     check("…and not the list", likelyStructure(inList, atNoteInItem, "list"), false);
+  }
+
+  // The local answer, before any engine answer has landed: the hydra opens on
+  // the key immediately after the ribbon inserted a list, so it cannot wait on
+  // the shelf. `structureNow` is that answer.
+  {
+    const list = "#רשימה(\n  פריט[],\n  פריט[],\n)";
+    check("the local scan knows a fresh list at its first item", structureNow(list, 16), "list");
+    check("…and prose outside it is no structure", structureNow(list, list.length), null);
   }
 
   return settledEdits();

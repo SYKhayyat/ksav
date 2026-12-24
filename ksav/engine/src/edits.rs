@@ -2366,9 +2366,11 @@ pub fn structure_request(input: &str) -> Reply {
             let rows = match structure.as_str() {
                 Some("list") => {
                     let l = list.as_ref().unwrap();
-                    let (_, index) = item_at(l, p, text, Some(facts), ns)
-                        .unwrap_or((l.items[0].clone(), l.items.len().saturating_sub(1)));
-                    json!({ "structure": "list", "row": index + 1, "rows": l.items.len(), "col": l.depth + 1, "cols": l.depth + 1 })
+                    let rows = l.items.len();
+                    let row = item_at(l, p, text, Some(facts), ns)
+                        .map(|(_, i)| i + 1)
+                        .unwrap_or_else(|| if rows == 0 { 1 } else { rows });
+                    json!({ "structure": "list", "row": row, "rows": rows, "col": l.depth + 1, "cols": l.depth + 1 })
                 }
                 Some("heading") => {
                     let h = section.unwrap();
@@ -4209,6 +4211,19 @@ mod tests {
 )
 "
         );
+    }
+
+    /// The structure question inside an empty list asked for a row of a list
+    /// that has none and panicked. It must answer with no rows, not crash.
+    #[test]
+    fn structure_inside_an_empty_list_answers_without_panicking() {
+        let text = "#רשימה()";
+        let pos = u16p(text, text.find('(').unwrap() + 1);
+        let answer = value(structure_request(
+            &json!({"text": text, "pos": pos}).to_string(),
+        ));
+        assert_eq!(answer["structure"], "list", "{answer}");
+        assert_eq!(answer["where"]["rows"], 0, "{answer}");
     }
 
     #[test]

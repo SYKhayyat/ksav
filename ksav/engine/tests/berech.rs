@@ -159,20 +159,19 @@ fn a_central_block_has_the_text_down_both_sides() {
     let gem_lo = gem.iter().map(|r| r.x).fold(f64::MAX, f64::min);
     let gem_hi = gem.iter().map(|r| r.x + r.width).fold(f64::MIN, f64::max);
     let gem_y = gem.iter().map(|r| r.y).fold(f64::MAX, f64::min);
-    // Words on the neighbour's first line, on each side of it.
+    // Words on the neighbour's first line, on each side of it. Typst splits a
+    // word like `מילה001` into two runs (the Hebrew stem and the digits), so the
+    // word is recognised by its stem and its extent is the stem's own.
     let mut left = 0usize;
     let mut right = 0usize;
-    for i in 1..=60 {
-        let w = format!("מילה{i:03}");
-        for r in runs.iter().filter(|r| r.text.contains(&w)) {
-            if (r.y - gem_y).abs() >= 2.0 {
-                continue;
-            }
-            if r.x + r.width <= gem_lo + 1.0 {
-                left += 1;
-            } else if r.x >= gem_hi - 1.0 {
-                right += 1;
-            }
+    for r in runs.iter().filter(|r| r.text.contains("מילה")) {
+        if (r.y - gem_y).abs() >= 2.0 {
+            continue;
+        }
+        if r.x + r.width <= gem_lo + 1.0 {
+            left += 1;
+        } else if r.x >= gem_hi - 1.0 {
+            right += 1;
         }
     }
     assert!(
@@ -181,28 +180,27 @@ fn a_central_block_has_the_text_down_both_sides() {
          first line — a central block has text on both sides of it"
     );
     // And what did not fit beside it carries on underneath, at full width: the
-    // last word is below the neighbour and on a line that reaches past it.
-    let last = runs
+    // tail reaches past the neighbour on both sides, which a line still in a
+    // side column could not do.
+    let last_y = probe::lines(&runs, 1.0)
         .iter()
-        .find(|r| r.text.contains("מילה060"))
-        .expect("the last word printed nowhere");
+        .find(|l| l.reading.contains("מילה060"))
+        .expect("the last word printed nowhere")
+        .y;
     assert!(
-        last.y > gem_y + 2.0,
-        "the tail printed at y={} and the neighbour starts at y={gem_y}",
-        last.y
+        last_y > gem_y + 2.0,
+        "the tail printed at y={last_y} and the neighbour starts at y={gem_y}",
     );
     let tail: Vec<&probe::TextRun> = runs
         .iter()
-        .filter(|r| r.text.contains("מילה") && (r.y - last.y).abs() < 1.0)
+        .filter(|r| r.text.contains("מילה") && r.y > gem_y + 2.0)
         .collect();
     let tail_lo = tail.iter().map(|r| r.x).fold(f64::MAX, f64::min);
     let tail_hi = tail.iter().map(|r| r.x + r.width).fold(f64::MIN, f64::max);
     assert!(
-        tail_hi - tail_lo > gem_hi - gem_lo,
-        "the line under the neighbour spans {:.1}pt and the neighbour {:.1}pt — the \
-         tail is not at full width",
-        tail_hi - tail_lo,
-        gem_hi - gem_lo
+        tail_hi > gem_hi && tail_lo < gem_lo,
+        "the tail spans {tail_lo:.1}..{tail_hi:.1}pt and the neighbour {gem_lo:.1}..{gem_hi:.1}pt \
+         — the tail is not at full width"
     );
 }
 

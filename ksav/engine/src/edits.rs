@@ -1171,6 +1171,54 @@ fn table_at(doc: &str, facts: &Facts, ns: &[Node], pos: usize) -> Option<TableIn
             raw,
         });
     }
+    // The bracket form `#טבלה(עמודות: 2)[#תא[א] #תא[ב]]` carries its cells in
+    // the table's body rather than its argument list. Those calls are still
+    // child nodes, and leave them out and the first edit replaces the body
+    // with an empty table.
+    for &ci in &found.children {
+        let c = &ns[ci];
+        if cells.iter().any(|x| x.from == c.from) {
+            continue;
+        }
+        let in_body = found
+            .bodies
+            .iter()
+            .any(|&(a, b)| c.from >= a && c.to <= b);
+        if !in_body {
+            continue;
+        }
+        if let Role::Cell { header, span, .. } = c.role {
+            let body = c
+                .bodies
+                .first()
+                .map_or(String::new(), |&(a, b)| doc[a..b].to_string());
+            let extra = c
+                .bodies
+                .iter()
+                .skip(1)
+                .map(|&(a, b)| format!("[{}]", &doc[a..b]))
+                .collect::<String>();
+            let merge = matches!(c.role, Role::Cell { merge: true, .. });
+            let args = if merge {
+                String::new()
+            } else {
+                c.args
+                    .map_or(String::new(), |(a, b)| format!("({})", &doc[a..b]))
+            };
+            cells.push(TableCell {
+                from: c.from,
+                to: c.to,
+                body,
+                header,
+                span: span.max(1) as usize,
+                name: if merge { String::new() } else { c.name.clone() },
+                args,
+                extra,
+                raw: None,
+            });
+        }
+    }
+    cells.sort_by_key(|c| c.from);
     let en = crate::docnodes::lang_of(&found.name) == "en";
     let names = TableNames {
         table: if en {
@@ -4160,6 +4208,25 @@ mod tests {
         let t = answer["edit"]["text"].as_str().unwrap();
         assert!(t.contains("עמודות: 3"), "{t}");
         assert!(t.contains("[א], תא[], [ב]"), "{t}");
+    }
+
+    /// The bracket spelling writes its cells in the table's body, not its
+    /// argument list. They are still cells, and the first edit must keep them.
+    #[test]
+    fn a_bracket_form_table_keeps_its_cells_on_an_edit() {
+        let text = "#טבלה(עמודות: 2)[#כותרת_תא[א] #תא[ב]]";
+        let pos = u16p(text, text.find('א').unwrap());
+        let at = value(tableedit_request(
+            &json!({"text": text, "op": "at", "pos": pos}).to_string(),
+        ));
+        assert_eq!(at["table"]["cells"].as_array().unwrap().len(), 2);
+        assert_eq!(at["table"]["rows"], 1);
+        let answer = value(tableedit_request(
+            &json!({"text": text, "op": "insert-row", "pos": pos, "index": 0}).to_string(),
+        ));
+        let t = answer["edit"]["text"].as_str().unwrap();
+        assert!(t.contains("כותרת_תא[א], תא[ב],"), "the cells were lost: {t}");
+        assert!(t.contains("תא[], תא[],"), "{t}");
     }
 
     #[test]

@@ -195,3 +195,10 @@ lto = "thin"
 [profile.bench]
 inherits = "release"
 lto = false
+
+# Ksav #386: typst-layout 0.15.0 carries a sticky-heading footnote rollback fix
+# that is not in a released crate yet. The vendored copy is upstream 0.15.0 with
+# the patch in src/flow/compose.rs and src/flow/distribute.rs; drop this block
+# and the vendor directory once the upstream release has the fix.
+[patch.crates-io]
+typst-layout = { path = "vendor/typst-layout" }

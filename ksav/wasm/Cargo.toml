@@ -19,3 +19,6 @@ chrono = { version = "0.4", features = ["wasmbind"] }
 [profile.release]
 opt-level = "s"
 lto = true
+
+[patch.crates-io]
+typst-layout = { path = "../engine/vendor/typst-layout" }

@@ -83,3 +83,6 @@ tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 opt-level = 3
 lto = "thin"
 strip = true
+
+[patch.crates-io]
+typst-layout = { path = "../../engine/vendor/typst-layout" }

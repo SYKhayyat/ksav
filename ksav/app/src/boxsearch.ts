@@ -20,18 +20,15 @@
 // normal (un-narrowed) pane delegates to CodeMirror's own commands unchanged.
 
 import { EditorView, type Panel, type ViewUpdate } from "@codemirror/view";
-import { EditorSelection } from "@codemirror/state";
+import { CharCategory, EditorSelection, findClusterBreak, type EditorState, type Text } from "@codemirror/state";
 import {
   SearchQuery,
   closeSearchPanel,
-  findNext as cmFindNext,
-  findPrevious as cmFindPrevious,
   getSearchQuery,
-  replaceAll as cmReplaceAll,
-  replaceNext as cmReplaceNext,
   setSearchQuery,
 } from "@codemirror/search";
 import { el } from "./dom";
+import { foldText, occurrences } from "./find";
 import { tf } from "./i18n";
 import { narrowedTo, type Span } from "./narrowing";
 import { holdStatus } from "./runtime";
@@ -58,6 +55,73 @@ export function boxRanges(span: Span | null): BoxRange[] | null {
 
 type Match = { from: number; to: number; [key: string]: unknown };
 
+/** The query text CodeMirror itself would search for (it unquotes `\n` etc. late). */
+function unquotedSearch(query: SearchQuery): string {
+  return query.literal
+    ? query.search
+    : query.search.replace(/\\([nrt\\])/g, (_, ch: string) =>
+        ch === "n" ? "\n" : ch === "r" ? "\r" : ch === "t" ? "\t" : "\\",
+      );
+}
+
+/** Whether a match sits on whole words, by the same rule CodeMirror's own cursor uses. */
+function wholeWordOk(state: EditorState, from: number, to: number): boolean {
+  const doc: Text = state.doc;
+  const cat = state.charCategorizer(state.selection.main.head);
+  const before = doc.sliceString(Math.max(0, from - 2), from);
+  const start = doc.sliceString(from, Math.min(doc.length, from + 2));
+  const tail = doc.sliceString(Math.max(0, to - 2), to);
+  const after = doc.sliceString(to, Math.min(doc.length, to + 2));
+  const charBefore = before.slice(findClusterBreak(before, before.length, false));
+  const charAtStart = start.slice(0, findClusterBreak(start, 0));
+  const charBeforeEnd = tail.slice(findClusterBreak(tail, tail.length, false));
+  const charAfter = after.slice(0, findClusterBreak(after, 0));
+  return (
+    (cat(charBefore) !== CharCategory.Word || cat(charAtStart) !== CharCategory.Word) &&
+    (cat(charAfter) !== CharCategory.Word || cat(charBeforeEnd) !== CharCategory.Word)
+  );
+}
+
+/**
+ * A cursor over a literal query that matches Hebrew without its points and
+ * across final and medial letter shapes, with each match mapped back to the
+ * writer's own offsets.
+ *
+ * The find drawer reads Hebrew this way (`find.ts`); the panel is the other
+ * door into the same text, and a writer who types `שלום` at the keyboard must
+ * find `שָׁלוֹם` and replace it here as well as there.
+ */
+function foldedCursor(state: EditorState, query: SearchQuery, from: number, to: number) {
+  const foldedQuery = foldText(unquotedSearch(query), query.caseSensitive).text;
+  const text = state.doc.sliceString(from, to);
+  const folded = foldText(text, query.caseSensitive);
+  const matches: Match[] = [];
+  if (foldedQuery) {
+    for (const at of occurrences(folded.text, foldedQuery)) {
+      const start = from + folded.starts[at];
+      const end = from + folded.ends[at + foldedQuery.length - 1];
+      if (query.wholeWord && !wholeWordOk(state, start, end)) continue;
+      matches.push({ from: start, to: end, precise: true });
+    }
+  }
+  let index = 0;
+  const value: Match = { from: 0, to: 0, precise: true };
+  return {
+    done: false,
+    value,
+    next() {
+      if (index >= matches.length) {
+        this.done = true;
+        return this;
+      }
+      const match = matches[index++];
+      this.value = match;
+      this.done = false;
+      return this;
+    },
+  };
+}
+
 /** Every match of `query` inside the given ranges, in document order. */
 export function matchesInRanges(
   state: EditorView["state"],
@@ -66,9 +130,9 @@ export function matchesInRanges(
 ): Match[] {
   const out: Match[] = [];
   const scan = (from: number, to: number) => {
-    const cursor = query.getCursor(state, from, to);
+    const cursor = query.regexp ? query.getCursor(state, from, to) : foldedCursor(state, query, from, to);
     for (let next = cursor.next(); !next.done; next = cursor.next()) {
-      out.push(next.value);
+      out.push(next.value as Match);
     }
   };
   if (ranges === null) scan(0, state.doc.length);
@@ -118,7 +182,6 @@ export function nextBoxMatch(
 /** Find the next match inside the box's visible pieces. */
 export function boxFindNext(view: EditorView): boolean {
   const ranges = boxRanges(narrowedTo(view.state));
-  if (ranges === null) return cmFindNext(view);
   const query = getSearchQuery(view.state);
   if (!query.valid) return false;
   const sel = view.state.selection.main;
@@ -131,7 +194,6 @@ export function boxFindNext(view: EditorView): boolean {
 /** Find the previous match inside the box's visible pieces. */
 export function boxFindPrevious(view: EditorView): boolean {
   const ranges = boxRanges(narrowedTo(view.state));
-  if (ranges === null) return cmFindPrevious(view);
   const query = getSearchQuery(view.state);
   if (!query.valid) return false;
   const sel = view.state.selection.main;
@@ -144,7 +206,6 @@ export function boxFindPrevious(view: EditorView): boolean {
 /** Replace the match at the selection and step to the next one in the box. */
 function boxReplaceNext(view: EditorView): boolean {
   const ranges = boxRanges(narrowedTo(view.state));
-  if (ranges === null) return cmReplaceNext(view);
   if (view.state.readOnly) return false;
   const query = getSearchQuery(view.state);
   if (!query.valid) return false;
@@ -182,7 +243,6 @@ function boxReplaceNext(view: EditorView): boolean {
 function boxReplaceAll(view: EditorView): boolean {
   const span = narrowedTo(view.state);
   const ranges = boxRanges(span);
-  if (ranges === null) return cmReplaceAll(view);
   if (view.state.readOnly) return false;
   const state = view.state;
   const query = getSearchQuery(state);
@@ -191,10 +251,14 @@ function boxReplaceAll(view: EditorView): boolean {
   if (plan.changes.length) {
     view.dispatch({ changes: plan.changes, userEvent: "input.replace.all" });
   }
-  holdStatus(
-    tf("replaceInBox", String(plan.changes.length), String(plan.outside)),
-    plan.outside > 0 ? "warn" : "ok",
-  );
+  // The outside count is about a narrowed box; on the whole document there is
+  // no "outside" and saying there was would be a number nobody counted.
+  if (span) {
+    holdStatus(
+      tf("replaceInBox", String(plan.changes.length), String(plan.outside)),
+      plan.outside > 0 ? "warn" : "ok",
+    );
+  }
   return plan.changes.length > 0;
 }
 

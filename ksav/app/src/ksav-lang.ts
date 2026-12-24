@@ -1498,8 +1498,17 @@ function redrawn(prev: ProseValue, state: EditorState): ProseValue | null {
   const narrowed = narrowedTo(state);
   const shown = shownIn(narrowed);
   if (!sameOutside(was.shown, shown, head, oldTail, delta)) return null;
-  // A note left as written outside the stretch would be kept that way.
-  if (prev.touch.some((s) => s.from < head || s.to > oldTail)) return null;
+  // A touch span outside the stretch keeps its old decorations: only a
+  // selection that crossed one of them flips its visibility. A span inside the
+  // stretch is drawn again with the new selection.
+  if (
+    prev.touch.some(
+      (s) =>
+        (s.from < head || s.to > oldTail) &&
+        overlapsSel(prev.at, s.from, s.to) !== overlapsSel(state.selection, s.from, s.to),
+    )
+  )
+    return null;
   const touch: { from: number; to: number }[] = [];
 
   const before: Record<string, number> = {};

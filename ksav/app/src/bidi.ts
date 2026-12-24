@@ -163,10 +163,13 @@ export function resolveLineDirections(lines: string[], fallback: Dir, seed: Dir 
     out.push(dir);
     previous = dir;
     // Applied after this line has been given its direction, so the line holding
-    // the closer still sees the group it is closing.
-    for (const ch of line) {
-      if (ch === "[" || ch === "(" || ch === "{") openers.push(dir);
-      else if (ch === "]" || ch === ")" || ch === "}") openers.pop();
+    // the closer still sees the group it is closing. By code unit rather than
+    // `for … of`: a single-line chapter is 200,000 characters, and the iterator
+    // protocol made one line cost more than a whole scan of the document.
+    for (let i = 0; i < line.length; i++) {
+      const c = line.charCodeAt(i);
+      if (c === 91 /* [ */ || c === 40 /* ( */ || c === 123 /* { */) openers.push(dir);
+      else if (c === 93 /* ] */ || c === 41 /* ) */ || c === 125 /* } */) openers.pop();
     }
   }
   return out;

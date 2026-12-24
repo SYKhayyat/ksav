@@ -377,6 +377,15 @@ main { flex: 1; display: flex; min-height: 0; direction: ltr; }
 .pane-split { flex: 1 1 0; display: flex; min-height: 0; min-width: 0; }
 .pane-split[data-dir="row"] { flex-direction: row; }
 .pane-split[data-dir="col"] { flex-direction: column; }
+/* A column of note boxes keeps a readable height per box and scrolls as a
+   whole. Without this the derived layout divided the window by the number of
+   levels, so a sefer with twenty levels of notes gave every box a 31px strip
+   and a 6px text area (and past that, 0px): all twenty boxes were on screen
+   and none of them could be read or edited. The minimum is a floor, not a
+   cap — every level is still shown, the column simply scrolls. */
+.pane-split[data-dir="col"]:has(.cm-notes-list) { overflow-y: auto; }
+.pane-split[data-dir="col"]:has(.cm-notes-list) > .pane { flex: 0 0 auto !important; min-height: 140px; }
+.pane-split[data-dir="col"]:has(.cm-notes-list) > .pane-split { flex: 0 0 auto !important; min-height: min-content; }
 .pane { min-height: 0; min-width: 0; display: flex; flex-direction: column; overflow: hidden; flex: 1 1 0; }
 .pane-host { flex: 1; min-height: 0; overflow: auto; }
 

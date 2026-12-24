@@ -43,6 +43,7 @@ import {
 import type { Problem } from "./deferred";
 import * as runtime from "./runtime";
 import { setStatus } from "./runtime";
+import { beginEdit } from "./editgate";
 import { scanLinter } from "./lintkit";
 import { voidAction } from "./asyncaction";
 import { t, tf } from "./i18n";
@@ -79,29 +80,37 @@ export function jumpDeferred(view: EditorView): boolean {
     setStatus(t("deferNothingHere"), "");
     return false;
   }
+  // The jump is a caret move the engine answers: a key pressed while it is
+  // out waits for it (`editgate.ts`) instead of typing at the old caret and
+  // then being moved away from.
+  const end = beginEdit();
   voidAction("general", async () => {
-    const j = await jump(text, pos);
-    // The writer may have typed while the answer was on its way: its offsets
-    // are about the text it was asked about, not the one on screen now.
-    if (docTextOf(view.state.doc) !== text) return;
-    if (!j) {
-      setStatus(t("deferNothingHere"), "");
-      return;
+    try {
+      const j = await jump(text, pos);
+      // The writer may have typed while the answer was on its way: its offsets
+      // are about the text it was asked about, not the one on screen now.
+      if (docTextOf(view.state.doc) !== text) return;
+      if (!j) {
+        setStatus(t("deferNothingHere"), "");
+        return;
+      }
+      if (j.kind === "toBody" || j.kind === "toMarker") {
+        goTo(view, j.pos);
+        setStatus(tf(j.kind === "toBody" ? "deferWentToBody" : "deferWentToMarker", j.name), "");
+        return;
+      }
+      if (j.kind === "bodyMissing") {
+        const c = createBody(text, j.name, grouping());
+        apply(view, c.text, c.caret);
+        setStatus(tf("deferWroteBody", j.name), "ok");
+        return;
+      }
+      // A body nothing points at: the marker is what is missing, and only the
+      // writer knows where in the sentence it belongs.
+      setStatus(tf("deferOrphanHere", j.name), "warn");
+    } finally {
+      end();
     }
-    if (j.kind === "toBody" || j.kind === "toMarker") {
-      goTo(view, j.pos);
-      setStatus(tf(j.kind === "toBody" ? "deferWentToBody" : "deferWentToMarker", j.name), "");
-      return;
-    }
-    if (j.kind === "bodyMissing") {
-      const c = createBody(text, j.name, grouping());
-      apply(view, c.text, c.caret);
-      setStatus(tf("deferWroteBody", j.name), "ok");
-      return;
-    }
-    // A body nothing points at: the marker is what is missing, and only the
-    // writer knows where in the sentence it belongs.
-    setStatus(tf("deferOrphanHere", j.name), "warn");
   });
   return true;
 }
@@ -297,13 +306,14 @@ const deferredHover = hoverTooltip(async (view, pos) => {
   const backend = runtime.backend;
   if (!backend) return null;
   const text = docTextOf(view.state.doc);
-  const scanned = await backend.deferred(text, "scan");
-  const ref = ((scanned.refs ?? []) as Ref[])
-    .filter((r) => pos >= r.from && pos <= r.to)
-    .sort((a, b) => b.from - a.from)[0];
-  if (!ref) return null;
-  const answer = await backend.deferred(text, "body", undefined, ref.name);
-  const body = answer.body ?? null;
+  try {
+    const scanned = await backend.deferred(text, "scan");
+    const ref = ((scanned.refs ?? []) as Ref[])
+      .filter((r) => pos >= r.from && pos <= r.to)
+      .sort((a, b) => b.from - a.from)[0];
+    if (!ref) return null;
+    const answer = await backend.deferred(text, "body", undefined, ref.name);
+    const body = answer.body ?? null;
   return {
     pos: ref.from,
     end: ref.to,
@@ -316,6 +326,11 @@ const deferredHover = hoverTooltip(async (view, pos) => {
       return { dom };
     },
   };
+  } catch (e) {
+    // A dropped hover ask is no tooltip, not an unhandled rejection.
+    console.warn("ksav: the deferred note hover did not answer", e);
+    return null;
+  }
 });
 
 const deferredTheme = EditorView.baseTheme({

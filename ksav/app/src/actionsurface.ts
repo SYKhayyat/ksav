@@ -80,6 +80,7 @@ import { takeSnapshot } from "./snapshots";
 import { toggleIsolate } from "./bidi";
 import type { Placement } from "./minimap";
 import { voidAction } from "./asyncaction";
+import { beginEdit } from "./editgate";
 import { EXPORTS } from "./header";
 import { openNotesChooser } from "./noteschooser";
 import { openFormula } from "./formulas";
@@ -675,21 +676,24 @@ export function moveOutOfBracket(v: EditorView, toNextLine: boolean, all = false
   // (#444). A command has no editor default to fall through to, so it claims
   // the key and moves the caret when the answer lands; a caret with nothing
   // around it stays where it is.
-  brackets(doc, "move-out", pos, all ? "outermost" : "innermost").then(
-    (answer) => {
-      const nextPos = answer.target ?? null;
-      if (nextPos === null) return;
-      let target = nextPos;
-      if (toNextLine) {
-        const line = v.state.doc.lineAt(nextPos);
-        if (line.number < v.state.doc.lines) {
-          target = v.state.doc.line(line.number + 1).from;
+  const end = beginEdit();
+  brackets(doc, "move-out", pos, all ? "outermost" : "innermost")
+    .then(
+      (answer) => {
+        const nextPos = answer.target ?? null;
+        if (nextPos === null) return;
+        let target = nextPos;
+        if (toNextLine) {
+          const line = v.state.doc.lineAt(nextPos);
+          if (line.number < v.state.doc.lines) {
+            target = v.state.doc.line(line.number + 1).from;
+          }
         }
-      }
-      if (target !== pos) v.dispatch({ selection: { anchor: target } });
-    },
-    (e: unknown) => console.warn("ksav: the bracket move did not answer", e),
-  );
+        if (target !== pos) v.dispatch({ selection: { anchor: target } });
+      },
+      (e: unknown) => console.warn("ksav: the bracket move did not answer", e),
+    )
+    .finally(end);
   return true;
 }
 

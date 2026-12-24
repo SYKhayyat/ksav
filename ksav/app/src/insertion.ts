@@ -43,6 +43,7 @@ import { editDoc, setStatus } from "./runtime";
 import { docConfig, settings } from "./settings";
 import { docTextOf } from "./spans";
 import { t, tf } from "./i18n";
+import { translated } from "./mode";
 import { noteFor } from "./notes";
 
 // # The wiring
@@ -214,6 +215,32 @@ export function commandOf(snippet: string): string | null {
 
 // ---------------------------------------------------------------- the insertion
 
+/**
+ * Commands whose caret-marked snippet is written synchronously at an empty
+ * caret. Each is a plain insertion in both spellings; anything that has to be
+ * refused, wrapped around a selection or rewritten still goes to the plan.
+ */
+const SYNC_SNIPPET_ROOTS = new Set([
+  "הדגשה",
+  "bold",
+  "נטוי",
+  "italic",
+  "רשימה",
+  "bullets",
+  "ממוספרת",
+  "numbered",
+  "טבלה",
+  "mktable",
+  "כותרת1",
+  "h1",
+  "כותרת2",
+  "h2",
+  "כותרת3",
+  "h3",
+  "שער",
+  "title",
+]);
+
 /** A note pick from the engine's answer, or null when it is not one. */
 function pickOf(raw: Record<string, unknown> | undefined): NotePick | null {
   if (!raw) return null;
@@ -258,12 +285,42 @@ export async function insertSnippet(rawSnippet: string): Promise<boolean> {
   // awaited — is what makes the marker exist by the time the writer's next
   // keystroke arrives: with the round trip in front of it, typing after the
   // footnote key landed in the prose.
+  // Pressing the plain note key again, inside the note it just made, goes back
+  // to the marker. A note-on-a-note key is a different action and must write
+  // the nested note, not step out of the outer one.
+  const plainNote = /^#(?:הערה|fnote|הערה_א|tier1)\s*[[(]/u.test(rawSnippet.trim());
   const known = noteFor(rawSnippet);
   if (known) {
-    if (insertWiring().returnFromNote(v)) return true;
+    if (plainNote && insertWiring().returnFromNote(v)) return true;
     const text = v.state.sliceDoc(first.from, first.to);
     await insertWiring().applyNotePick(known.pick, { to: first.to, text, marker: known.marker });
     return true;
+  }
+
+  // A plain command with its caret marker, pressed with nothing selected, is
+  // its own insertion: the snippet's translation is the same pure rule the
+  // plan uses. Writing it now rather than after the round trip is what lets
+  // the writer type the first item of a list immediately — the words used to
+  // arrive before the list did and ended up outside it. Selections (which are
+  // wrapped), series and refusals still go through the plan.
+  const root = /^#([A-Za-zא-ת_][\wא-ת]*)/u.exec(rawSnippet.trim());
+  if (root && SYNC_SNIPPET_ROOTS.has(root[1]) && first.empty) {
+    const spelled = translated(rawSnippet, dirLang());
+    const pipe = spelled.indexOf("|");
+    if (pipe >= 0) {
+      const insert = spelled.slice(0, pipe) + spelled.slice(pipe + 1);
+      v.dispatch({
+        changes: { from: first.from, to: first.from, insert },
+        selection: { anchor: first.from + pipe },
+      });
+      v.focus();
+      // The ribbon follows the caret, and this insertion did not pass through
+      // the structure helper that redraws it; ask for the redraw on the frame.
+      requestAnimationFrame(() => {
+        void import("./contextbar").then((m) => m.updateContextBar());
+      });
+      return true;
+    }
   }
 
   const plan = async (
@@ -308,7 +365,7 @@ export async function insertSnippet(rawSnippet: string): Promise<boolean> {
     }
     if (result.kind === "note") {
       // The note key again, in the note it just made: back to the marker.
-      if (insertWiring().returnFromNote(v)) return true;
+      if (plainNote && insertWiring().returnFromNote(v)) return true;
       const pick = pickOf(result.pick);
       if (!pick) return false;
       // Awaited: the note's producer asks the engine what the marker becomes at

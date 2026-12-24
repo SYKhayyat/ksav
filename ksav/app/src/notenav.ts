@@ -140,7 +140,25 @@ export function withBoxFor(
 }
 
 /** Where the caret goes back to, while it is still in the note it was taken into. */
-let back: { from: string | null; at: number; into: string; note: number } | null = null;
+interface Back {
+  from: string | null;
+  at: number;
+  into: string;
+  note: number;
+}
+/**
+ * The ways back, innermost last. A note inside a note pushes a second one; Esc
+ * from the inner note returns to the outer one and leaves the outer note's way
+ * back in place for the next Esc. One slot made the outer way back vanish for
+ * good the moment a note on a note was written.
+ */
+let backs: Back[] = [];
+const top = (): Back | null => backs[backs.length - 1] ?? null;
+const remember = (b: Back): void => {
+  const last = top();
+  if (last && last.from === b.from && last.into === b.into && last.note === b.note) backs[backs.length - 1] = b;
+  else backs.push(b);
+};
 
 /** Put the caret at `pos` in a box, and give that box the keys. */
 function caretIn(box: string | null, pos: number): boolean {
@@ -160,7 +178,10 @@ function caretIn(box: string | null, pos: number): boolean {
  * is in already shows it — a source box shows everything.
  */
 export async function followIntoNote(origin: string | null, v: EditorView): Promise<void> {
-  back = null;
+  // The way back was recorded synchronously by `applyNotePick`, before the
+  // writer's next key; this later answer must not clear it when it arrives
+  // (a stale answer returns early here, and used to leave Esc with nowhere to
+  // go after a note was typed in fast enough).
   const pos = v.state.selection.main.head;
   const doc = docTextOf(v.state.doc);
   try {
@@ -199,7 +220,7 @@ export async function followMarker(v: EditorView, chip: Element): Promise<boolea
   // The chip is the marker itself: the note whose marker reaches it, never the
   // outer note whose body merely surrounds it.
   if (!note || !note.hasBody || pos < note.from || pos > note.bodyFrom) return false;
-  back = null;
+  backs = [];
   enter(origin.id, note, note.bodyTo);
   return true;
 }
@@ -240,7 +261,7 @@ export async function revealNoteAt(v: EditorView, pos?: number): Promise<boolean
     const note = noteOf(answer.note);
     if (!note || !note.hasBody || where < note.bodyFrom || where > note.bodyTo) return false;
     if (leaf && shows(leaf, v, where, note)) return false;
-    back = null;
+    backs = [];
     if (leaf) {
       enter(leaf.id, note, where);
     } else {
@@ -275,7 +296,7 @@ function enter(origin: string | null, note: NoteHere, pos: number): void {
     into = next.box;
   }
   if (!caretIn(into, pos)) return;
-  back = { from: origin, at: note.to, into, note: note.from };
+  remember({ from: origin, at: note.to, into, note: note.from });
 }
 
 /**
@@ -289,6 +310,7 @@ function enter(origin: string | null, note: NoteHere, pos: number): void {
  * (`edits.remembered`); a miss asks, and the key is the editor's own this once.
  */
 export function returnFrom(v: EditorView): boolean {
+  const back = top();
   if (!back || panestate.paneViewOf(back.into) !== v) return false;
   const doc = docTextOf(v.state.doc);
   const pos = v.state.selection.main.head;
@@ -300,18 +322,18 @@ export function returnFrom(v: EditorView): boolean {
     (n) => n.hash && n.from === back!.note && opensNoteBody(canonicalName(n.name)),
   );
   if (!marker) {
-    back = null;
+    backs = [];
     return false;
   }
   const { from } = back;
-  back = null;
+  backs.pop();
   // Where the marker ends now, which is further on if the note was typed in.
   return caretIn(from, marker.to);
 }
 
 /** Record the way back to the marker now, before any engine answer lands. */
 export function setNoteBack(origin: string | null, into: string, noteFrom: number, noteAfter: number): void {
-  back = { from: origin, at: noteAfter, into, note: noteFrom };
+  remember({ from: origin, at: noteAfter, into, note: noteFrom });
 }
 
 /** Esc, in the box a note was just entered in. */

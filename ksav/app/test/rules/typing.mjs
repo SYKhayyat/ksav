@@ -222,6 +222,41 @@ try {
     record("…and one undo takes the whole of it away", back === "ראשון שני", JSON.stringify(back));
   }
   {
+    // A Word paragraph pasted into an empty document: CRLF is normalized to
+    // LF on the way in, and the caret must be measured on what was inserted.
+    // It used to be measured on the clipboard's length, putting it past the end
+    // of a short document and losing the whole paste.
+    await put("", 0);
+    await paste("שורה ראשונה\r\nשורה שנייה");
+    const d = await doc();
+    record("a Windows-line-end paste into an empty document lands whole", d === "שורה ראשונה\nשורה שנייה", JSON.stringify(d));
+    await page.keyboard.type("X");
+    const after = await doc();
+    record("…and the next letter follows what was pasted", after === "שורה ראשונה\nשורה שנייהX", JSON.stringify(after));
+  }
+  {
+    // A Girsa source packet arrives through the engine's clipboard reader.
+    // The plain text Girsa puts beside it can carry Windows line ends too;
+    // the packet must still replace that text with the quote.
+    let packet = null;
+    let hits = 0;
+    const clip = (route) => {
+      hits++;
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ markup: packet }) });
+    };
+    await page.route("**/clipboard-source", clip);
+    packet = "#ציטוט[מקור] ";
+    await put("ראשון שני", 6);
+    await paste("שורה ראשונה\r\nשורה שנייה");
+    await page.waitForTimeout(500);
+    const d = await doc();
+    if (hits > 0) {
+      record("a source packet with Windows line ends replaces the plain text", d === "ראשון #ציטוט[מקור] שני", JSON.stringify(d));
+    }
+    packet = null;
+    await page.unroute("**/clipboard-source", clip);
+  }
+  {
     // A clipboard with HTML and no plain text: whatever goes in, no markup
     // of the page's goes with it.
     await put("ראשון שני", 6);

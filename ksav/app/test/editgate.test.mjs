@@ -105,8 +105,12 @@ export async function run() {
   }
   const { page, close } = app;
   let mode = { delay: 0, fail: 0 };
+  let packet = null;
   await page.route("**/*", async (route) => {
     const path = new URL(route.request().url()).pathname;
+    if (path === "/clipboard-source") {
+      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ markup: packet }) });
+    }
     if (!EDIT_SERVICES.has(path)) return route.continue();
     if (mode.fail) return route.fulfill({ status: mode.fail, contentType: "text/plain", body: "no" });
     if (mode.delay) await new Promise((r) => setTimeout(r, mode.delay));
@@ -356,6 +360,30 @@ export async function run() {
       const text = await readDoc();
       ok(`paste during a pending bold lands inside it (${text})`, text.includes("#הדגשה[עולם]"));
       await noCrash("paste");
+    }
+
+    // ---------------------------------------- a source packet pasted while a
+    // heading edit is still out. The held paste used to be replayed as typing,
+    // so it reached the document as its plain text and the engine was never
+    // asked for the Girsa packet beside it.
+    {
+      mode = { delay: 1500, fail: 0 };
+      packet = "#ציטוט[מקור] ";
+      await setDoc("שלום");
+      await page.waitForTimeout(150);
+      await page.selectOption("#heading-level", "1");
+      await page.evaluate((sel) => {
+        const el = document.querySelector(sel);
+        const data = new DataTransfer();
+        data.setData("text/plain", "מילים");
+        el?.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+      }, source);
+      await page.waitForTimeout(2500);
+      const text = await readDoc();
+      ok(`a source packet pasted during a pending heading still becomes the quote (${text})`, text.includes("#ציטוט[מקור]"));
+      await noCrash("paste packet");
+      packet = null;
+      mode = { delay: 0, fail: 0 };
     }
 
     // ---------------------------------------- a failed heading keeps the key

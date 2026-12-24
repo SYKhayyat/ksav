@@ -290,7 +290,12 @@ export function buildExtensions(writer: boolean, deps: StateDeps): Extension[] {
        * and never waits for a clipboard round-trip.
        */
       paste(e, v) {
-        const plain = e.clipboardData?.getData("text/plain") ?? "";
+        // CodeMirror normalizes the line endings of what it inserts, so the
+        // length used for the caret and for finding the pasted text again must
+        // be the normalized one. A Windows clipboard's `\r\n` made the caret a
+        // few characters too far right, and pasting into a short enough
+        // document put it past the end: the paste was lost with no error shown.
+        const plain = (e.clipboardData?.getData("text/plain") ?? "").replace(/\r\n?/g, "\n");
         const sources = sourcesOf(runtime.backend);
         if (!sources || !plain) return false;
         e.preventDefault();

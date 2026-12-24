@@ -86,6 +86,7 @@ const WIRING = {
 const recordOf = (id, body, layout) => ({ id, title: id, body, assets: [], updated: 0, ...(layout === undefined ? {} : { layout }) });
 
 export async function run() {
+  const wasView = runtime.view;
   const wasTree = panestate.paneTree;
   const wasFocused = panestate.focusedPane;
   const wasViews = [...panestate.paneViewEntries()];
@@ -373,8 +374,7 @@ export async function run() {
     panestate.setPaneTree(wasTree);
     panestate.setFocusedPane(wasFocused);
     runtime.setCurrentDoc(wasDoc);
-    // A text no test writes to, so a later test's `install` never looks like an
-    // answer for the document this file left in the runtime.
-    runtime.setView(fakeView("\u0000redrawindex"));
+    // The view is shared module state; leave the one this file found.
+    runtime.setView(wasView);
   }
 }

@@ -743,6 +743,7 @@ export async function run() {
   // asks: was it kept.
   await resetStorage();
   const doc = await docs.createDoc("R", "current text");
+  const wasView = runtime.view;
   runtime.setCurrentDoc(doc);
   runtime.setView({
     state: { doc: "current text" },
@@ -780,6 +781,8 @@ export async function run() {
     (await docs.snapshots(doc.id)).map((s) => s.body),
     ["current text", "edited since the last snapshot"],
   );
+  // The view is shared module state; restore the one this block replaced.
+  runtime.setView(wasView);
 }
 
 {

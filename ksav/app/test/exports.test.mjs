@@ -253,6 +253,7 @@ async function warmAnalysis(problems) {
 }
 
 export async function run() {
+  const wasView = runtime.view;
   const restore = installDom();
   try {
     runtime.setLastResult({ pages_svg: ["<svg id='page1'/>"], pages_hash: ["h"], diagnostics: [] });
@@ -1214,5 +1215,6 @@ export async function run() {
     }
   } finally {
     restore();
+    runtime.setView(wasView);
   }
 }

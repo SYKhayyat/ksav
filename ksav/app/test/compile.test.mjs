@@ -70,6 +70,9 @@ const UNCLOSED = {
 
 export async function run() {
   const chrome = installChrome();
+  const wasView = runtime.view;
+  const wasBackend = runtime.backend;
+  const wasDoc = runtime.currentDoc;
   try {
     // ------------------------------------------------ the heal, and what sees it
 
@@ -312,5 +315,10 @@ export async function run() {
     }
   } finally {
     chrome.restore();
+    // The view and backend are shared module state; put back what we found so
+    // the files after this one read their own document.
+    runtime.setView(wasView);
+    runtime.setBackend(wasBackend);
+    runtime.setCurrentDoc(wasDoc);
   }
 }

@@ -14,6 +14,7 @@ import * as runtime from "../.tmp-test/runtime.mjs";
 import { runStructureKey } from "../.tmp-test/editoracts.mjs";
 
 export async function run() {
+  const wasView = runtime.view;
   const doc = "#כותרת2[א]\nגוף\n";
   const pos = doc.indexOf("א");
   const v = fakeView(doc, pos);
@@ -35,6 +36,6 @@ export async function run() {
     check("…with the caret inside the title", v.caret(), 6);
   } finally {
     stub.restore();
-    runtime.setView(null);
+    runtime.setView(wasView);
   }
 }

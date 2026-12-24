@@ -71,7 +71,13 @@ export function preambleInForce(): Preamble {
  * a writer reasonably writes either. Hebrew letters are in the identifier class,
  * which is the whole point of the language.
  */
-export function definedIn(preamble: string): string[] {
+interface OwnDefinition {
+  name: string;
+  insert: string;
+}
+
+/** Every top-level definition in a preamble, with the snippet that calls it. */
+function definitionsIn(preamble: string): OwnDefinition[] {
   // The keyword is matched here; the name after it is read by `spans.nameEnd`,
   // which is the one rule about what a name is made of (#304).
   //
@@ -83,7 +89,15 @@ export function definedIn(preamble: string): string[] {
   const ignored = [...lexical.comments, ...lexical.recoveryComments, ...lexical.raws, ...lexical.strings];
   const inQuiet = (from: number, to: number) =>
     ignored.some((r) => from < r.to && to > r.from);
-  const out: string[] = [];
+  // A `#let` written inside another definition's body or argument list is
+  // local to that definition, not a command of the preamble. A frame whose
+  // opener is `#` is the statement's own frame and not an enclosing bracket.
+  const nested = (from: number, to: number) =>
+    lexical.frames.some((f) => {
+      const c = preamble.charCodeAt(f.open);
+      return (c === 0x5b || c === 0x28 || c === 0x7b) && f.open < from && to <= f.close;
+    });
+  const out: OwnDefinition[] = [];
   const keyword = /#?let\s+/gu;
   let m: RegExpExecArray | null;
   while ((m = keyword.exec(preamble)) !== null) {
@@ -91,22 +105,58 @@ export function definedIn(preamble: string): string[] {
     const end = nameEnd(preamble, at);
     // `let` has to stand on its own: `outlet x` defines nothing.
     const joined = m[0][0] === "l" && m.index > 0 && isNameCh(preamble.charCodeAt(m.index - 1));
-    if (end > at && !joined && !inQuiet(m.index, end)) out.push(preamble.slice(at, end));
+    if (end > at && !joined && !inQuiet(m.index, end) && !nested(m.index, end)) {
+      const name = preamble.slice(at, end);
+      // A later definition of the same name is the one the compiler binds; keep
+      // one entry and let it describe that call shape.
+      const prior = out.findIndex((d) => d.name === name);
+      if (prior >= 0) out.splice(prior, 1);
+      out.push({ name, insert: insertionFor(preamble, name, end, lexical.closes) });
+    }
     keyword.lastIndex = Math.max(keyword.lastIndex, end);
   }
   return out;
 }
 
+/**
+ * How to call one user-defined command when it is picked.
+ *
+ * A function that takes a positional parameter is called with a content body,
+ * `#name[|]`, the shape every registry command has. A command that takes no
+ * parameters is a value — `#let סימן = [בס"ד]` — and `#name[|]` is a compile
+ * error ("expects a command, and was given content in [brackets]"); it is
+ * called as `#name`, and a function of named-only parameters as `#name(|)`.
+ */
+function insertionFor(
+  preamble: string,
+  name: string,
+  afterName: number,
+  closes: ReadonlyMap<number, number>,
+): string {
+  let i = afterName;
+  while (i < preamble.length && /\s/.test(preamble[i])) i++;
+  if (preamble[i] !== "(") return `#${name}`;
+  const close = closes.get(i);
+  const params = close === undefined ? "" : preamble.slice(i + 1, close).trim();
+  if (!params) return `#${name}(|)`;
+  // The first parameter is named when its colon comes before the first comma:
+  // `גודל: 2` is named, `x, ב: 2` is positional. Typst has no positional
+  // parameter with a colon before it, so the first punctuation decides.
+  const comma = params.indexOf(",");
+  const colon = params.indexOf(":");
+  const firstNamed = colon >= 0 && (comma < 0 || colon < comma);
+  return firstNamed ? `#${name}(|)` : `#${name}[|]`;
+}
+
+/** The names a `#let` preamble defines, in declaration order. */
+export function definedIn(preamble: string): string[] {
+  return definitionsIn(preamble).map((d) => d.name);
+}
+
 /** The writer's own commands, from a preamble and where it came from. */
 function ownCommands(own: Preamble = preambleInForce()): Available[] {
   const { text, from } = own;
-  return definedIn(text).map((name) => ({
-    name,
-    // `#name[|]` is the shape every command in the registry has, so a
-    // user-defined one behaves the same way when it is picked.
-    insert: `#${name}[|]`,
-    from,
-  }));
+  return definitionsIn(text).map(({ name, insert }) => ({ name, insert, from }));
 }
 
 /**

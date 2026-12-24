@@ -140,9 +140,10 @@ export function isNameStart(c: number): boolean {
   );
 }
 
-/** Whether a character may continue a Typst name: a start character or a digit. */
+/** Whether a character may continue a Typst name: a start character, a digit,
+ *  or a hyphen — which Typst allows inside an identifier (`my-command`). */
 export function isNameCh(c: number): boolean {
-  return isNameStart(c) || (c >= 0x30 && c <= 0x39);
+  return isNameStart(c) || (c >= 0x30 && c <= 0x39) || c === 0x2d;
 }
 
 /** One past the end of the name that begins at `at`, or `at` when none does. */

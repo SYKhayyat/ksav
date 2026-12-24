@@ -66,6 +66,45 @@ export async function run() {
     definedIn("```\n#let לדוגמה(x) = x\n```\n#let אמיתי(x) = x"),
     ["אמיתי"],
   );
+  // A definition inside another command's body or code block is local to that
+  // command: not a name the document can call at top level.
+  check(
+    "a #let inside another command's body is not offered",
+    definedIn("#let outer(x) = [#let inner = 1]"),
+    ["outer"],
+  );
+  check(
+    "a #let inside another command's code block is not offered",
+    definedIn("#let outer(x) = { let inner = 1; x }"),
+    ["outer"],
+  );
+  check(
+    "a #let inside a nested call in a body is not offered",
+    definedIn("#let א(x) = text[#let ב = 2]\n#let ג = 3"),
+    ["א", "ג"],
+  );
+  check(
+    "a bare let after a top-level definition is still offered",
+    definedIn("#let א = 1\nlet ב = 2"),
+    ["א", "ב"],
+  );
+  check(
+    "a hyphenated name is one command, as Typst reads it",
+    definedIn("#let my-cmd(x) = [X #x X]"),
+    ["my-cmd"],
+  );
+  check(
+    "a command defined twice is listed once",
+    definedIn("#let א(x) = x\n#let א = 1"),
+    ["א"],
+  );
+  check(
+    "…with the later definition's call shape",
+    available(REGISTRY, { text: "#let א(x) = x\n#let א = 1", from: "yours" }).find(
+      (c) => c.name === "א",
+    )?.insert,
+    "#א",
+  );
 
   // ------------------------------------------------- the document's own win
   let names = available(REGISTRY, YOURS).map((c) => c.name);
@@ -106,4 +145,25 @@ export async function run() {
 
   // And with no preamble at all, the registry stands alone.
   check("no preamble is the registry", available(REGISTRY, NONE).length, REGISTRY.length);
+
+  // ------------------------------------------------- how a user command is called
+  // The insertion is the shape the definition can accept: a content argument
+  // for a function with a positional parameter, no brackets for a value, and
+  // empty parentheses for a command whose parameters are all named.
+  const shapes = available(REGISTRY, {
+    text: [
+      '#let דגש(x) = strong(x)',
+      '#let סימן = [בס"ד]',
+      '#let כותב(גודל: 2) = text(size: גודל)[x]',
+      '#let ריק() = [ריק]',
+      '#let כפול(א, ב: 2) = [ #א #ב ]',
+    ].join("\n"),
+    from: "yours",
+  });
+  const shape = (name) => shapes.find((c) => c.name === name)?.insert;
+  check("a function with a positional parameter takes a body", shape("דגש"), "#דגש[|]");
+  check("a value command is not called with brackets", shape("סימן"), "#סימן");
+  check("a named-only command takes parentheses", shape("כותב"), "#כותב(|)");
+  check("an empty parameter list takes parentheses", shape("ריק"), "#ריק(|)");
+  check("a named parameter after a positional does not hide it", shape("כפול"), "#כפול[|]");
 }

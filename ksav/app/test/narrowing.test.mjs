@@ -286,6 +286,7 @@ export async function run() {
   check("the note box hides everything but the body, with inline ranges", ranges(state), [[0, span.from, false], [span.to, NOTES.length, false]]);
   const goneRanges = ranges(gone);
   check("a gone note is one block that says so", goneRanges, [[0, gone.doc.length, true]]);
+  install("", []);
   const empty = EditorState.create({ doc: "", extensions: [narrowing] }).update({ effects: setNarrow.of({ note: "n1" }) }).state;
   check("…even in an empty document, where it is a widget at 0", ranges(empty), [[0, 0, true]]);
 

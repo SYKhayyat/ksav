@@ -181,7 +181,7 @@ export async function run() {
       check("…which is the edit the engine answered", add.run(L, second), edit);
       ok("…and the control is live where the answer said so", isEnabled(add, L, second));
       notOk("…and grey where the engine said no", byId["list.bullets"]);
-      check("an operation the engine declined returns nothing", actionById("list.splitItem").run(L, second), null);
+      check("an operation the engine declined returns nothing", actionById("list.indent").run(L, second), null);
       // The registry's own operation names, as the engine spells them.
       ok(
         "the operation asked for is the engine's own name",

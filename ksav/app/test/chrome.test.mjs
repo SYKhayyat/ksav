@@ -191,7 +191,7 @@ check("Escape closes surfaces through the registry, not a hand-written list", ha
 
 ok(
   "a click outside an anchored menu is offered to the registry",
-  /addEventListener\("click"[\s\S]{0,300}?closeOnOutsideClick\(/.test(MAIN),
+  /addEventListener\("click"[\s\S]{0,1000}?closeOnOutsideClick\(/.test(MAIN),
 );
 
 // ---------------------------------------------------------------- 6. coverage

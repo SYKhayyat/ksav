@@ -115,8 +115,8 @@ export async function run() {
       const before = rebuilt.n;
       install(doc, rows);
       check("the answer derives the default window again", boxes(panestate.paneTree), [
-        ["writer", { part: "body" }],
-        ["writer", { part: "notes", series: ["הערה"], depth: 1 }],
+        ["writer", { part: "body", doc: "d-notes" }],
+        ["writer", { part: "notes", series: ["הערה"], depth: 1, doc: "d-notes" }],
       ]);
       check("…and the window was rebuilt for it", rebuilt.n - before, 1);
       check("the notes surfaces were told to redraw", view.disp.length, 1);
@@ -154,8 +154,8 @@ export async function run() {
       runtime.setView(fakeView(one));
       install(one, [inline(one, "#הערה[", "ראשונה")]);
       check("a note added after the first answer grows its box", boxes(panestate.paneTree), [
-        ["writer", { part: "body" }],
-        ["writer", { part: "notes", series: ["הערה"], depth: 1 }],
+        ["writer", { part: "body", doc: "d-first-note" }],
+        ["writer", { part: "notes", series: ["הערה"], depth: 1, doc: "d-first-note" }],
       ]);
       check("…and the window was rebuilt once for it", rebuilt.n - before, 1);
 
@@ -167,9 +167,9 @@ export async function run() {
         inline(two, "#הערה[", "פנימית", { depth: 1, after: two.indexOf("ראשונה") }),
       ]);
       check("a new deeper level gets its box", boxes(panestate.paneTree), [
-        ["writer", { part: "body" }],
-        ["writer", { part: "notes", series: ["הערה"], depth: 1 }],
-        ["writer", { part: "notes", depth: 2 }],
+        ["writer", { part: "body", doc: "d-first-note" }],
+        ["writer", { part: "notes", series: ["הערה"], depth: 1, doc: "d-first-note" }],
+        ["writer", { part: "notes", depth: 2, doc: "d-first-note" }],
       ]);
       check("…which follows the box of the level above it", panes.leaves(panestate.paneTree)[2].link.leader, panes.leaves(panestate.paneTree)[1].id);
 
@@ -177,8 +177,8 @@ export async function run() {
       runtime.setView(fakeView(one));
       install(one, [inline(one, "#הערה[", "ראשונה")]);
       check("the last note of a level going takes its box", boxes(panestate.paneTree), [
-        ["writer", { part: "body" }],
-        ["writer", { part: "notes", series: ["הערה"], depth: 1 }],
+        ["writer", { part: "body", doc: "d-first-note" }],
+        ["writer", { part: "notes", series: ["הערה"], depth: 1, doc: "d-first-note" }],
       ]);
 
       // Once the writer arranges the window themselves, no answer rewrites it.
@@ -277,8 +277,8 @@ export async function run() {
       // consume the memory of what B opened with.
       install(docB, [inline(docB, "#הערה[", "ב")]);
       check("…while B's own answer derives B's window", boxes(panestate.paneTree), [
-        ["writer", { part: "body" }],
-        ["writer", { part: "notes", series: ["הערה"], depth: 1 }],
+        ["writer", { part: "body", doc: "d-b" }],
+        ["writer", { part: "notes", series: ["הערה"], depth: 1, doc: "d-b" }],
       ]);
     }
 

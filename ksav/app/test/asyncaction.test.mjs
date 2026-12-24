@@ -113,6 +113,7 @@ const INVENTORY = {
   "src/edits.ts:ask": "guarded; the shelf asks once and answers with the engine's reply or nothing",
   // The structure commands claim their key and ask the engine (#444).
   "src/editorstate.ts:commandEdit": "guarded; a failed fold-closer ask leaves the brace the writer typed alone",
+  "src/editoracts.ts:resolve": "guarded; a failed structural answer is caught and reported through console.warn",
   // The insertion path is the engine's `insertedit` now (#444): `insertSnippet`
   // answers whether anything went in (false on a refusal, which is a status
   // line), and it catches its own failed ask, so every call site that starts it

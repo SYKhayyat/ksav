@@ -150,8 +150,8 @@ export async function run() {
 
   const chooser = srcOf("noteschooser.ts");
   ok(
-    "the note producer asks the engine for the marker before applyPick writes it",
-    chooser.includes("await snippetAtNow(") &&
-      chooser.indexOf("await snippetAtNow(") < chooser.indexOf("applyPick("),
+    "the note producer builds the marker from the shelf before applyPick writes it",
+    chooser.includes("noteMarker(") &&
+      chooser.indexOf("noteMarker(") < chooser.indexOf("applyPick("),
   );
 }

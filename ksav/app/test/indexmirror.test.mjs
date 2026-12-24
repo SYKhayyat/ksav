@@ -233,14 +233,22 @@ export async function run() {
       "an answer of the wrong length is not installed",
       installed(r1.state) !== "1abc" || notesIn("1abc").length !== 1,
     );
+    // The mirror answers a disagreeing answer by asking for the whole text
+    // again, so the index is right before the writer's next key.
+    check(
+      "and the mirror asks for the whole text again",
+      engine.calls.some((c) => c.doc === "d" && c.text === "1abc"),
+      true,
+    );
     lying = false;
     const r2 = step(r1.state, { changes: { from: 0, insert: "2" } });
     m.update(r2.update);
     await m.settled();
-    check("and the next change starts over", engine.calls.at(-1), {
+    check("and the next change goes as an edit of the reopened text", engine.calls.at(-1), {
       doc: "d",
-      text: "21abc",
+      edit: { from: 0, to: 0, insert: "2" },
     });
+    check("and the engine has the text on screen", engine.docs.get("d"), "21abc");
   }
 
   {

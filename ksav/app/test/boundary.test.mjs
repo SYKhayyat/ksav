@@ -154,7 +154,11 @@ const codeLines = (body) =>
 // 83 → 82 → 80 with the noteflow and commandedit commits (#444); 80 → 79 with
 // the brackets commit, which deletes `brackets.ts` — the delimiter balance rule
 // is the engine's `brackets` service and the linter asks it.
-const READERS = 75;
+// 75 → 76 (2026-12-23): `structure.ts` reads the local list item from the
+// scan for the immediate Enter split, and `docswitch.ts` wires the engine's
+// note-index landing. Both are transports of the engine's own answers, not a
+// new semantic reading.
+const READERS = 76;
 
 /** The debt may shrink; a new entry needs an issue and a service that answers it. */
 const DEBT = MODEL.length;

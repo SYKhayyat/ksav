@@ -820,6 +820,7 @@ function parseTable(
   // (`#טבלה(עמודות: 2, [א], [ב])`). Walking the node's children alone left
   // every bare table empty in the view that promises to look like the page.
   const args = node.args ? splitArgs(s.text, node.args.from, node.args.to) : [];
+  const seen = new Set<Node>();
   for (const g of args) {
     if (topLevelColon(s.text, g.from, g.to) >= 0) continue;
     const slice = s.text.slice(g.from, g.to);
@@ -827,6 +828,7 @@ function parseTable(
     const first = g.from + lead;
     const child = node.children.find((c) => c.role === "cell" && c.from === first);
     if (child) {
+      seen.add(child);
       if (!child.bodies[0]) continue;
       cells.push({
         html: renderInline(s, child.bodies[0].from, child.bodies[0].to, open, labelOf),
@@ -850,6 +852,22 @@ function parseTable(
       to,
     });
   }
+  // The bracket form carries its cells in the table's body rather than its
+  // argument list: `#טבלה(עמודות: 2)[#כותרת_תא[א] #תא[ב]]`. Those cells are
+  // still child nodes of the table and must be drawn too.
+  for (const child of node.children) {
+    if (child.role !== "cell" || seen.has(child)) continue;
+    if (!node.bodies.some((b) => child.from >= b.from && child.to <= b.to)) continue;
+    if (!child.bodies[0]) continue;
+    cells.push({
+      html: renderInline(s, child.bodies[0].from, child.bodies[0].to, open, labelOf),
+      header: child.header === true,
+      span: child.span ?? 1,
+      from: child.bodies[0].from,
+      to: child.bodies[0].to,
+    });
+  }
+  cells.sort((a, b) => a.from - b.from);
   return { cols: node.cols ?? 2, cells };
 }
 

@@ -160,6 +160,20 @@ export async function run() {
     ok("prose: and its second bare cell is in the grid", html?.includes("<td>ב</td>"), `${html}`);
     check("prose: clicking a bare cell lands inside its words", cellStarts, [bare.indexOf("א"), bare.lastIndexOf("ב")]);
   }
+  {
+    const bracketed = `#טבלה(עמודות: 2)[#כותרת_תא[א] #תא[ב]]
+`;
+    const st = EditorState.create({ doc: bracketed, selection: { anchor: 0 }, extensions: [proseMode] });
+    let html = null;
+    const it5 = st.field(proseMode).deco.iter();
+    while (it5.value) {
+      const w = it5.value.spec.widget;
+      if (w?.constructor?.name === "TableWidget") html = w.html;
+      it5.next();
+    }
+    ok("prose: a bracket-form table draws its body cells", html?.includes("<th>א</th>"), `${html}`);
+    ok("prose: …and the ordinary cell beside it", html?.includes("<td>ב</td>"), `${html}`);
+  }
 
   // ---- escapes draw the character, not the backslash (#342) ----------------
   //

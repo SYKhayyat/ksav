@@ -951,7 +951,8 @@ section at the top of this plan.
   document against the Org it came from, and the first word-for-word comparison against
   a *masked* oracle found two silent losses
   (#199: `inner()` read `bodies[0]` only; a quoted note name never matched its body).
-  **HTML and Word** are Typst's HTML backend under two extensions: the structural claims
+  **HTML** is Typst's HTML backend, and **Word** is the engine's own OOXML writer
+  (`engine/src/model/docx.rs`, #482), not HTML under a `.doc` name; the structural claims
   are in `engine/tests/assets.rs` (`<h1>`, `<strong>`, `lang`, `dir`, no `<svg` fallback)
   and `every_body_of_a_multi_body_command_reaches_the_word_export` asks each multi-body
   command for its *last* body — a verse, a definition, a second header cell, a note — in

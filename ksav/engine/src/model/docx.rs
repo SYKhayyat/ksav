@@ -166,6 +166,7 @@ struct Media {
 struct NumDef {
     id: u32,
     abstract_id: u32,
+    level: u32,
     start: Option<u32>,
 }
 
@@ -1030,8 +1031,8 @@ impl Exporter<'_> {
 impl Exporter<'_> {
     fn write_list(&mut self, list: &List, level: u32) {
         let start = list_start(list);
-        let num_id = self.new_num(list.kind, start);
         let ilvl = level.min(8);
+        let num_id = self.new_num(list.kind, start, ilvl);
         for entry in &list.items {
             match entry {
                 ListEntry::Item(flow) => {
@@ -1069,7 +1070,7 @@ impl Exporter<'_> {
         }
     }
 
-    fn new_num(&mut self, kind: ListKind, start: Option<u32>) -> u32 {
+    fn new_num(&mut self, kind: ListKind, start: Option<u32>, level: u32) -> u32 {
         let abstract_id = match kind {
             ListKind::Bullet => 0,
             ListKind::Numbered => 1,
@@ -1079,6 +1080,7 @@ impl Exporter<'_> {
         self.nums.push(NumDef {
             id,
             abstract_id,
+            level,
             start,
         });
         id
@@ -1510,7 +1512,7 @@ fn list_start(list: &List) -> Option<u32> {
     list.options.iter().find_map(|o| {
         if o.name == "start" || o.name == "התחלה" {
             if let Value::Int(n) = &o.value {
-                u32::try_from(*n).ok().filter(|n| *n >= 1)
+                u32::try_from(*n).ok()
             } else {
                 None
             }
@@ -1802,7 +1804,8 @@ impl Exporter<'_> {
             ));
             if let Some(start) = num.start {
                 out.push_str(&format!(
-                    "<w:lvlOverride w:ilvl=\"0\"><w:startOverride w:val=\"{start}\"/></w:lvlOverride>"
+                    "<w:lvlOverride w:ilvl=\"{}\"><w:startOverride w:val=\"{start}\"/></w:lvlOverride>",
+                    num.level
                 ));
             }
             out.push_str("</w:num>");
@@ -3135,6 +3138,27 @@ mod tests {
             exported.warnings.iter().any(|w| w.feature == "nested note"),
             "warnings: {:?}",
             exported.warnings
+        );
+    }
+    /// A numbered list may start at zero, and a nested list's starting number
+    /// belongs to the level the list is actually written at.
+    #[test]
+    fn list_numbering_starts_at_zero_and_overrides_the_lists_own_level() {
+        let body = "#ממוספרת(פריט[אפס], פריט[אחת], התחלה: 0)\n\n#ממוספרת(פריט[אב, #ממוספרת(פריט[בן], פריט[בת], התחלה: 5)])\n";
+        let (_exported, files) = package(body, &rtl_setup(), &Assets::default());
+        let numbering = text_of(&files, "word/numbering.xml");
+        assert!(
+            numbering.contains("<w:num w:numId=\"1\"><w:abstractNumId w:val=\"1\"/><w:lvlOverride w:ilvl=\"0\"><w:startOverride w:val=\"0\"/></w:lvlOverride></w:num>"),
+            "a start of zero was dropped: {numbering}"
+        );
+        assert!(
+            numbering.contains("<w:num w:numId=\"3\"><w:abstractNumId w:val=\"1\"/><w:lvlOverride w:ilvl=\"1\"><w:startOverride w:val=\"5\"/></w:lvlOverride></w:num>"),
+            "a nested list's start was put on level 0: {numbering}"
+        );
+        let document = text_of(&files, "word/document.xml");
+        assert!(
+            document.contains("<w:numPr><w:ilvl w:val=\"1\"/><w:numId w:val=\"3\"/></w:numPr>"),
+            "{document}"
         );
     }
 }

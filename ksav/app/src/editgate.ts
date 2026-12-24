@@ -30,6 +30,8 @@ type Queued =
   | { kind: "insert"; text: string }
   | { kind: "beforeinput"; inputType: string; data: string | null };
 
+const LONGEST_HOLD_MS = 10_000;
+
 let pending = 0;
 let installed = false;
 let replaying = false;
@@ -40,12 +42,20 @@ export function beginEdit(): () => void {
   install();
   pending++;
   let ended = false;
-  return () => {
+  const end = (): void => {
     if (ended) return;
     ended = true;
+    clearTimeout(watchdog);
     pending--;
     if (pending === 0) drain();
   };
+  // Only a compile has a deadline in the transport. An answer that never comes
+  // must not take the keyboard with it.
+  const watchdog = setTimeout(() => {
+    console.warn("ksav: an edit was not answered in time; releasing the held keys");
+    end();
+  }, LONGEST_HOLD_MS);
+  return end;
 }
 
 /** Keep the gate closed for the life of one promise. */
@@ -67,6 +77,13 @@ function editorTarget(target: EventTarget | null): boolean {
   return !target.closest("input, textarea, select, [contenteditable='true']:not(.cm-content)");
 }
 
+// Cancelling a clipboard shortcut cancels the clipboard event it would raise,
+// and a held Ctrl+V would paste nothing. Let it through: the paste is held.
+function clipboardKey(e: KeyboardEvent): boolean {
+  if (e.key === "Insert") return true;
+  return (e.ctrlKey || e.metaKey) && !e.altKey && ["KeyC", "KeyV", "KeyX"].includes(e.code);
+}
+
 function install(): void {
   if (installed || typeof window === "undefined") return;
   installed = true;
@@ -78,7 +95,7 @@ function install(): void {
   window.addEventListener(
     "keydown",
     (e) => {
-      if (!hold(e)) return;
+      if (!hold(e) || clipboardKey(e)) return;
       e.preventDefault();
       e.stopImmediatePropagation();
       queue.push({

@@ -352,8 +352,31 @@ function localListExit(
   const removed = cutTo - cutFrom;
   let text = doc.slice(0, cutFrom) + doc.slice(cutTo);
   const listEnd = list.to - (cutTo <= list.to ? removed : 0);
-  text = text.slice(0, listEnd) + "\n\n" + text.slice(listEnd);
+  // The list usually already ends its line; consuming that newline keeps the
+  // paragraph after it one blank line away instead of two.
+  const tailAt = text[listEnd] === "\n" ? listEnd + 1 : listEnd;
+  text = text.slice(0, listEnd) + "\n\n" + text.slice(tailAt);
   return { text, caret: listEnd + 2 };
+}
+
+/**
+ * The indentation of a list's own items, as the engine's `indent_of` reads it:
+ * the whitespace the first item's line begins with when it is all whitespace,
+ * and two spaces per list level otherwise. Reading the line up to whichever
+ * item was being edited put the previous item's text into the indent when two
+ * items were written on one line.
+ */
+function listIndentOf(
+  doc: string,
+  list: { children: readonly { role?: string; from: number }[] },
+  depth: number,
+): string {
+  const fallback = "  ".repeat(depth);
+  const first = list.children.find((c) => c.role === "item");
+  if (!first) return fallback;
+  const line = doc.lastIndexOf("\n", first.from - 1) + 1;
+  const lead = doc.slice(line, first.from);
+  return lead.trim() === "" ? lead : fallback;
 }
 
 /**
@@ -376,8 +399,10 @@ function localListSplit(doc: string, pos: number): Edit | null {
   if (item.role !== "item" || list.role !== "list") return null;
   const body = item.bodies[0];
   if (!body || pos < body.from || pos > body.to) return null;
-  const line = doc.lastIndexOf("\n", item.from - 1) + 1;
-  const indent = doc.slice(line, item.from);
+  // The list's own indentation, not the current line's: two items written on
+  // one line must not carry the first item's text into the second's newline.
+  const depth = nodes.slice(0, nodes.length - 1).filter((n) => n.role === "list").length;
+  const indent = listIndentOf(doc, list, depth);
   const text = doc.slice(body.from, body.to);
   if (text.trim() === "") {
     if (emptyItemAfter(doc, item) !== null) return null;
@@ -426,7 +451,10 @@ function localListIndent(doc: string, pos: number): Edit | null {
   const prevBody = prev.bodies[0];
   if (!prevBody) return null;
   const argsTo = list.args?.to ?? list.to;
-  const raw = doc.slice(item.from, item.to);
+  // The item's source without the leading `#`: inside a nested list's argument
+  // list the name is an item, and `#פריט` there is a command where a bare name
+  // belongs.
+  const raw = doc.slice(item.from, item.to).replace(/^#/u, "");
   let cut = item.to;
   while (cut < argsTo && (doc[cut] === "," || doc[cut] === " ")) cut++;
   if (doc[cut] === "\n") cut++;
@@ -444,11 +472,11 @@ function localListIndent(doc: string, pos: number): Edit | null {
     };
   }
   const at = shift(prevBody.to);
-  // The indent of the list's own items: two spaces per list level. Reading the
-  // line up to the item put the item's own line text into the indent when the
-  // list was written on one line (a nested list from this same rule).
+  // The indent of the list's own items: read off the first item's line, which
+  // is what the engine does — not the edited item's line, which may hold the
+  // previous item's text when the list was written on one line.
   const listDepth = stack.slice(0, listIndex + 1).filter((n) => n.role === "list").length;
-  const indent = "  ".repeat(listDepth);
+  const indent = listIndentOf(doc, list, listDepth);
   const kind = list.listKind ?? "bullets";
   const cmd =
     list.lang === "en"
@@ -496,7 +524,7 @@ function localListOutdent(doc: string, pos: number): Edit | null {
   const list = stack[listIndex];
   const outer = stack[outerIndex];
   const items = list.children.filter((c) => c.role === "item");
-  const raw = doc.slice(item.from, item.to);
+  const raw = doc.slice(item.from, item.to).replace(/^#/u, "");
   const argsTo = list.args?.to ?? list.to;
   let cut = item.to;
   while (cut < argsTo && (doc[cut] === "," || doc[cut] === " ")) cut++;
@@ -511,7 +539,7 @@ function localListOutdent(doc: string, pos: number): Edit | null {
   const outerArgs = outer.args ? doc.slice(outer.args.from, outer.args.to) : "";
   const multiline = outerArgs.includes("\n");
   const outerDepth = stack.slice(0, outerIndex + 1).filter((n) => n.role === "list").length;
-  const lead = multiline ? `,\n${"  ".repeat(outerDepth)}` : ", ";
+  const lead = multiline ? `,\n${listIndentOf(doc, outer, outerDepth)}` : ", ";
   const snippet = `${lead}${raw}`;
   return {
     text: without.slice(0, at) + snippet + without.slice(at),
@@ -880,14 +908,12 @@ function tableCaret(
     },
     run(doc, pos) {
       const a = args();
-      const dcol = typeof a.dcol === "number" ? a.dcol : 0;
       const by = typeof a.by === "number" ? a.by : 0;
+      // Only the written-order cell walk (Tab and Shift+Tab) answers from the
+      // scan. A horizontal grid step needs the table's geometry to stop at the
+      // edge of its row; walking the cells linearly wrapped into the next row.
       if (by === 1 || by === -1) {
         const local = localCellStep(doc, pos, by);
-        if (local) return local;
-      }
-      if (a.drow === 0 && (dcol === 1 || dcol === -1)) {
-        const local = localCellStep(doc, pos, dcol);
         if (local) return local;
       }
       if (!contextAt(doc, pos).table()) return null;
@@ -895,14 +921,9 @@ function tableCaret(
     },
     async resolve(doc, pos) {
       const a = args();
-      const dcol = typeof a.dcol === "number" ? a.dcol : 0;
       const by = typeof a.by === "number" ? a.by : 0;
       if (by === 1 || by === -1) {
         const local = localCellStep(doc, pos, by);
-        if (local) return local;
-      }
-      if (a.drow === 0 && (dcol === 1 || dcol === -1)) {
-        const local = localCellStep(doc, pos, dcol);
         if (local) return local;
       }
       const answer = await rememberedNow<Asked>(shelfKey(pos), doc, () => fetch(doc, pos)).catch(
@@ -1236,9 +1257,13 @@ function onHeading(
       return ask(doc, pos)?.edit ?? null;
     },
     async resolve(doc, pos) {
-      const at = posOf(contextAt(doc, pos));
-      if (at === null) return null;
-      return heads.editNow(doc, at, op, args());
+      // Asked at the caret, not at the section read off the memoised context:
+      // the engine's own `promote`, `demote`, `move` and `delete` find the
+      // section above the caret, and `make`/`toggle-in-contents` find the
+      // heading on it. Reading `contextAt` here answered from a heading list
+      // that had not landed yet on a fresh document, so the first key press
+      // was claimed and then dropped.
+      return heads.editNow(doc, pos, op, args());
     },
   };
 }

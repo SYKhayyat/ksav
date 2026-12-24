@@ -399,6 +399,44 @@ export async function run() {
     ok("Enter on an empty item ends the list", left !== null);
     ok("…and removes the empty item", !(left?.text ?? "").includes("פריט[]"));
     ok("…with the caret in the paragraph after it", (left?.caret ?? 0) > (left?.text ?? "").indexOf(")"));
+    check(
+      "…leaving one blank line, not two, when the list already ended a line",
+      left?.text,
+      "#רשימה(\n  פריט[אחד],\n)\n\n",
+    );
+
+    // Two items written on one line: the new item starts at the list's own
+    // indentation, not at everything the previous item left on that line.
+    const sameLine = "#רשימה(\n  פריט[א], פריט[ב],\n)\n";
+    const splitHere = sameLine.indexOf("ב") + 1;
+    check(
+      "Enter splitting the second item on a line does not copy the first into its indent",
+      split.run(sameLine, splitHere)?.text,
+      "#רשימה(\n  פריט[א], פריט[ב],\n  פריט[],\n)\n",
+    );
+
+    // A `#`-spelt item carried into a nested list is written as an item, not as
+    // a command inside the nested list's argument list.
+    const hashed = "#רשימה(\n  פריט[אחד],\n  #פריט[שני],\n)\n";
+    const hashedOut = ind.run(hashed, hashed.indexOf("שני") + 2);
+    ok("Tab splits a #-spelt item into the nested list", (hashedOut?.text ?? "").includes("#רשימה(פריט[שני],)"));
+    ok("…without a stray # before the item name", !(hashedOut?.text ?? "").includes("#רשימה(#"));
+  }
+
+  // The four arrow keys in a table stop at the grid's edge: a horizontal step
+  // never wraps onto the previous or next row.
+  {
+    const table = "#טבלה(עמודות: 2,\n  תא[א], תא[ב],\n  תא[ג], תא[ד],\n)\n";
+    const inC = table.indexOf("ג") + 1;
+    const inB = table.indexOf("ב") + 1;
+    const startward = actionById("table.cellStartward");
+    const endward = actionById("table.cellEndward");
+    const atC = table.indexOf("תא[ג]") + 3;
+    const atB = table.indexOf("תא[ב]") + 3;
+    ok("a step past the first column does nothing", startward.run(table, atC) === null);
+    ok("…not to the previous row's last cell", startward.run(table, atC)?.caret !== inB);
+    ok("a step past the last column does nothing", endward.run(table, atB) === null);
+    ok("…not to the next row's first cell", endward.run(table, atB)?.caret !== inC);
   }
 
   // Innermost structure wins: a list inside a note body is the list, a note

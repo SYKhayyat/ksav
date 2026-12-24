@@ -293,6 +293,13 @@ async function main() {
     const numbered = await ask("/listedit", { text: digits, op: "make", pos: 0, to: digits.length, kind: "auto", lang: "he" });
     same("listedit · make · typed digits choose a numbered list, and the digits come off", [numbered.edit?.text?.startsWith("#ממוספרת("), /1\./.test(numbered.edit?.text ?? "")], [true, false]);
     same("listedit · make · refused inside a list", (await ask("/listedit", { text: L, op: "make", pos: L.indexOf("ראשון"), to: L.indexOf("ראשון"), kind: "auto", lang: "he" })).edit, null);
+    const labeled = "הערה: דבר ראשון\nהמשך: דבר שני";
+    const madeLabeled = await ask("/listedit", { text: labeled, op: "make", pos: 0, to: labeled.length, kind: "auto", lang: "he" });
+    same(
+      "listedit · make · a leading word and colon is prose, not a typed number to strip",
+      [madeLabeled.edit?.text?.includes("פריט[הערה: דבר ראשון]"), madeLabeled.edit?.text?.includes("פריט[המשך: דבר שני]")],
+      [true, true],
+    );
 
     const bracket = "#רשימה[#פריט[אלף] #פריט[בית]]";
     const offers = (await ask("/listedit", { text: bracket, op: "bracket-lists" })).lists ?? [];

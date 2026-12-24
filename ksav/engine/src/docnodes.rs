@@ -306,8 +306,9 @@ pub(crate) fn nodes(text: &str, facts: &Facts) -> Vec<Node> {
                 Role::Heading { level, fixed }
             }
             _ => match canon {
-                "רשימה" => Role::List("bullet"),
-                "ממוספרת" | "ממוספרת_עברית" => Role::List("number"),
+                "רשימה" => Role::List("bullets"),
+                "ממוספרת" => Role::List("numbered"),
+                "ממוספרת_עברית" => Role::List("hebrew"),
                 "פריט" => Role::Item,
                 "טבלה" => Role::Table,
                 "תא" | "כותרת_תא" | "מיזוג" => {

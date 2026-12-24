@@ -696,6 +696,12 @@ pub struct Warning {
     pub detail: String,
 }
 
+/// The nesting depth the export walk descends to. Deeply nested documents are
+/// legal (see #484); this is not a document limit but the walk's own stack
+/// bound — past it the remaining text is emitted as prose rather than risking
+/// a stack overflow on a malicious or accidental tower of brackets.
+const MAX_WALK_DEPTH: usize = 64;
+
 struct Walk<'a> {
     text: &'a str,
     ns: &'a [Node],
@@ -705,6 +711,7 @@ struct Walk<'a> {
     notes_in_doc: HashSet<String>,
     collected: Vec<String>,
     warnings: Vec<Warning>,
+    depth: usize,
 }
 
 impl<'a> Walk<'a> {
@@ -836,6 +843,26 @@ impl<'a> Walk<'a> {
         self.dialect.table(&rows, cols, header)
     }
     fn walk(&mut self, from: usize, to: usize, list_kind: Option<&str>, between: bool) -> String {
+        if self.depth >= MAX_WALK_DEPTH {
+            self.warn(
+                "nesting",
+                "the content is nested too deeply to keep its emphasis in this format; the words are kept as plain text".to_string(),
+            );
+            return content(&self.text[from..to]);
+        }
+        self.depth += 1;
+        let out = self.walk_inner(from, to, list_kind, between);
+        self.depth -= 1;
+        out
+    }
+
+    fn walk_inner(
+        &mut self,
+        from: usize,
+        to: usize,
+        list_kind: Option<&str>,
+        between: bool,
+    ) -> String {
         let mut out = String::new();
         let mut i = from;
         let mut item_index = 0usize;
@@ -1269,6 +1296,7 @@ fn render(source: &str, dialect: Dialect) -> (String, Vec<Warning>) {
         notes_in_doc: rules.body,
         collected: Vec::new(),
         warnings: deferred_warnings,
+        depth: 0,
     };
     let mut text = walk.walk(0, src.len(), None, false);
     if !walk.collected.is_empty() {

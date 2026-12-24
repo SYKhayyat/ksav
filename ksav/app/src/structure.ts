@@ -405,8 +405,14 @@ function localListSplit(doc: string, pos: number): Edit | null {
   const indent = listIndentOf(doc, list, depth);
   const text = doc.slice(body.from, body.to);
   if (text.trim() === "") {
-    if (emptyItemAfter(doc, item) !== null) return null;
-    return localListExit(doc, item, list);
+    const next = emptyItemAfter(doc, item);
+    if (next !== null) return { text: doc, caret: next };
+    const items = list.children.filter((c) => c.role === "item");
+    // Only the last item leaves the list on Enter. An empty item in the middle
+    // is just another item with nothing in it: Enter adds an item after it.
+    if (items.length === 0 || items[items.length - 1].from === item.from) {
+      return localListExit(doc, item, list);
+    }
   }
   if (pos === body.to) {
     const next = emptyItemAfter(doc, item);

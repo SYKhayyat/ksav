@@ -422,6 +422,16 @@ export async function run() {
     const hashedOut = ind.run(hashed, hashed.indexOf("שני") + 2);
     ok("Tab splits a #-spelt item into the nested list", (hashedOut?.text ?? "").includes("#רשימה(פריט[שני],)"));
     ok("…without a stray # before the item name", !(hashedOut?.text ?? "").includes("#רשימה(#"));
+ 
+    // An empty item in the middle of a list is not the end of the list.
+    const middleEmpty = "#רשימה(\n  פריט[אחד],\n  פריט[],\n  פריט[שלוש],\n)\n";
+    const atMiddleEmpty = middleEmpty.indexOf("פריט[]") + "פריט[".length;
+    const afterMiddle = split.run(middleEmpty, atMiddleEmpty);
+    check(
+      "Enter on an empty item in the middle adds an item after it and stays in the list",
+      afterMiddle?.text,
+      "#רשימה(\n  פריט[אחד],\n  פריט[],\n  פריט[],\n  פריט[שלוש],\n)\n",
+    );
   }
 
   // The four arrow keys in a table stop at the grid's edge: a horizontal step

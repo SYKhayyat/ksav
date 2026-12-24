@@ -222,6 +222,11 @@ try {
         notes.some((p) => p.inner.includes("חדשה")),
         notes.map((p) => p.inner.slice(0, 60)).join(" | "),
       );
+      record(
+        "footnote key then typing at once: the notes box draws the note list, not the whole source",
+        notes.some((p) => p.inner.includes("חדשה") && !p.text.includes("#הערה")),
+        notes.map((p) => p.text.slice(0, 60)).join(" | "),
+      );
       record("fast footnote: nothing threw", errors.length === 0, errors.slice(0, 3).join(" | "));
     } finally {
       await close();

@@ -36,8 +36,16 @@ interface Shelf {
 }
 
 const SHELVES = new WeakMap<Backend, Shelf>();
-/** Requests kept: enough for a screen of chips and notes, small enough to forget. */
-const KEPT = 48;
+/** Requests kept: enough for a screen of chips and notes, small enough to forget.
+ *
+ * A screen of a sefer with many notes on each line holds more chips than 48 —
+ * 59 at 240 notes — and a box is drawn again for every answer that lands. With
+ * a shelf smaller than the screen, each drawing found the oldest chips evicted
+ * and asked for them again: a loop of a hundred requests a second, and on a
+ * larger sefer a browser out of connections (`ERR_INSUFFICIENT_RESOURCES`). The
+ * shelf holds a few screens now.
+ */
+const KEPT = 512;
 /** Characters of text held: the whole-document count does not keep a library. */
 const WEIGHT = 4_000_000;
 
@@ -92,6 +100,35 @@ function remove(shelf: Shelf, slot: Slot): void {
 }
 
 /**
+ * How many word asks may be in the air at once.
+ *
+ * Every note chip on screen asks for its words the first time it is drawn, and
+ * a sefer with many notes on each line draws fifty or more chips on the first
+ * screen, again for every redraw while the document settles. A few hundred
+ * requests made at once ran the browser out of connections
+ * (`net::ERR_INSUFFICIENT_RESOURCES`), which failed the spell check, the
+ * bracket analysis and the compile with it. The rest wait their turn a few at a
+ * time; each is a small request and the queue drains in a blink.
+ */
+const IN_FLIGHT = 6;
+let flying = 0;
+const waiting: (() => void)[] = [];
+
+function slotGo(): Promise<void> {
+  if (flying < IN_FLIGHT) {
+    flying++;
+    return Promise.resolve();
+  }
+  return new Promise((go) => waiting.push(go));
+}
+
+function slotDone(): void {
+  const next = waiting.shift();
+  if (next) next();
+  else flying--;
+}
+
+/**
  * The words of a range, asked of the engine once and kept.
  *
  * `from` and `to` are UTF-16 offsets into `text`; the whole text when absent.
@@ -109,14 +146,17 @@ export async function wordsOf(text: string, from?: number, to?: number): Promise
   const held: Held = {};
   const slot = place(shelf, text, range, held);
   const pending = Promise.resolve()
+    .then(() => slotGo())
     .then(() => backend.words(text, from, to))
     .then(
       (words) => {
+        slotDone();
         held.words = words;
         held.pending = undefined;
         return words;
       },
       () => {
+        slotDone();
         held.pending = undefined;
         remove(shelf, slot);
         return "";

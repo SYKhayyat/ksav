@@ -117,9 +117,8 @@ const INVENTORY = {
   // The insertion path is the engine's `insertedit` now (#444): `insertSnippet`
   // answers whether anything went in (false on a refusal, which is a status
   // line), and it catches its own failed ask, so every call site that starts it
-  // without waiting is safe. `tieredNoteHere` answers the snippet the engine
-  // wrote, or the empty string.
-  "src/actionsurface.ts:tieredNoteHere": "guarded; tieredNoteHere answers empty rather than rejecting",
+  // without waiting is safe.
+  "src/actionsurface.ts:insertSnippet": "guarded; insertSnippet never rejects — a refusal answers false",
   "src/assets.ts:insertSnippet": "guarded; insertSnippet never rejects — a refusal answers false",
   "src/compartments.ts:insertSnippet": "guarded; a completed note is handed to the one insertion path, which cannot reject",
   "src/destinations.ts:insertSnippet": "guarded; insertSnippet never rejects — a refusal answers false",
@@ -129,9 +128,18 @@ const INVENTORY = {
   "src/reviewpanel.ts:insertSnippet": "guarded; insertSnippet never rejects — a refusal answers false",
   "src/ribbon.ts:insertSnippet": "guarded; insertSnippet never rejects — a refusal answers false",
   "src/rowlists.ts:insertSnippet": "guarded; insertSnippet never rejects — a refusal answers false",
-  "src/rowlists.ts:tieredNoteHere": "guarded; tieredNoteHere answers empty rather than rejecting",
+  // The find that lands in a notes box opens the note beside the body box:
+  // `revealNoteAt` catches its own failed `noteflow at` ask and leaves the
+  // caret where the find put it.
+  "src/paneview.ts:revealNoteAt": "guarded; a refused note answer leaves the caret where the find put it",
+  "src/rowlists.ts:revealNoteAt": "guarded; a refused note answer leaves the caret where the find put it",
   "src/sectionsetup.ts:insertSnippet": "guarded; insertSnippet never rejects — a refusal answers false",
   "src/shellmenu.ts:insertSnippet": "guarded; insertSnippet never rejects — a refusal answers false",
+  // The menu's one batch ask has both handlers: the answer fills the rows and
+  // the refusal clears the pending slots. `askOne` goes through `remembered`,
+  // which drops the slot on a failed ask and never rejects.
+  "src/shellmenu.ts:insertEdit": "guarded; both the answer and the refusal are handled in the menu's one batch ask",
+  "src/shellmenu.ts:askOne": "guarded; remembered swallows a failed ask and drops the pending slot",
   "src/smartnav.ts:insertSnippet": "guarded; insertSnippet never rejects — a refusal answers false",
   "src/stylespanel.ts:insertSnippet": "guarded; insertSnippet never rejects — a refusal answers false",
   "src/editorstate.ts:followMarker": "guarded; a refused note lookup falls back to the click's own reveal",

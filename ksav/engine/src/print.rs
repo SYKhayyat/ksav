@@ -372,13 +372,120 @@ fn hit_for_word(
     None
 }
 
+/// Byte ranges of the source that are markup rather than prose: command names,
+/// argument lists, code blocks, comments and raw blocks. A print-time rewrite
+/// of words (the built-in name rules and the writer's replace table) must not
+/// touch these: replacing `תיבה` inside `#תיבה[שלום]` renames the command and
+/// the document stops compiling.
+///
+/// Content blocks `[…]` and string literals are carved out of those ranges
+/// again, because what is written in them is printed prose even when the call
+/// around it is code. Command heads inside a content block stay markup.
+struct Quiet {
+    ranges: Vec<(usize, usize)>,
+}
+
+impl Quiet {
+    fn of(body: &str) -> Self {
+        let facts = ksav_lex::scan_bytes(body, false);
+        let len = body.len();
+        let clamp = |a: usize, b: usize| (a.min(len), b.min(len));
+        let mut blocked: Vec<(usize, usize)> = Vec::new();
+        for frame in &facts.frames {
+            if frame.ctx == ksav_lex::Context::Code {
+                let (a, b) = clamp(frame.open, frame.close);
+                if b > a {
+                    blocked.push((a, b));
+                }
+            }
+        }
+        for range in facts.comments.iter().chain(facts.raws.iter()) {
+            let (a, b) = clamp(range.from, range.to);
+            if b > a {
+                blocked.push((a, b));
+            }
+        }
+        let mut allowed: Vec<(usize, usize)> = Vec::new();
+        for range in facts.content_groups.iter().chain(facts.strings.iter()) {
+            let (a, b) = clamp(range.from, range.to);
+            if b > a {
+                allowed.push((a, b));
+            }
+        }
+        let mut ranges = subtract(merge(blocked), merge(allowed));
+        for head in &facts.heads {
+            let (a, b) = clamp(head.name_from, head.name_to);
+            if b > a {
+                ranges.push((a, b));
+            }
+        }
+        Self {
+            ranges: merge(ranges),
+        }
+    }
+
+    fn at(&self, pos: usize) -> bool {
+        let i = self.ranges.partition_point(|r| r.1 <= pos);
+        self.ranges.get(i).is_some_and(|r| r.0 <= pos && pos < r.1)
+    }
+
+    fn touches(&self, from: usize, to: usize) -> bool {
+        let i = self.ranges.partition_point(|r| r.1 <= from);
+        self.ranges.get(i).is_some_and(|r| r.0 < to && from < r.1)
+    }
+}
+
+fn merge(mut ranges: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
+    ranges.retain(|&(a, b)| b > a);
+    ranges.sort_unstable();
+    let mut out: Vec<(usize, usize)> = Vec::with_capacity(ranges.len());
+    for (a, b) in ranges {
+        if let Some(last) = out.last_mut() {
+            if a <= last.1 {
+                last.1 = last.1.max(b);
+                continue;
+            }
+        }
+        out.push((a, b));
+    }
+    out
+}
+
+fn subtract(base: Vec<(usize, usize)>, cut: Vec<(usize, usize)>) -> Vec<(usize, usize)> {
+    let mut out = Vec::new();
+    let mut c = 0;
+    for (mut a, b) in base {
+        while c < cut.len() && cut[c].1 <= a {
+            c += 1;
+        }
+        let mut j = c;
+        while a < b {
+            match cut.get(j) {
+                Some(&(lo, hi)) if lo < b => {
+                    if lo > a {
+                        out.push((a, lo.min(b)));
+                    }
+                    a = a.max(hi);
+                    j += 1;
+                }
+                _ => {
+                    out.push((a, b));
+                    break;
+                }
+            }
+        }
+    }
+    out
+}
+
 /// Replace the sacred names a printed page changes, word by word.
 ///
 /// A word is a run of letters and the marks hanging on them, so a name inside a
 /// larger word is never half-matched, and every mark stays on the letter it was
 /// on: pointed `אֱלֹהִים` becomes `אֱלֹקִים`, unpointed `אלהים` becomes `אלקים`.
-fn replace_names(body: &str, rules: &Shemos) -> String {
+fn replace_names(body: &str, rules: &Shemos, quiet: &Quiet) -> String {
     let chars: Vec<char> = body.chars().collect();
+    let offsets: Vec<usize> = body.char_indices().map(|(at, _)| at).collect();
     let mut out = String::with_capacity(body.len());
     let mut prev: Option<&'static str> = None;
     let mut i = 0;
@@ -397,6 +504,12 @@ fn replace_names(body: &str, rules: &Shemos) -> String {
         let mut end = i;
         while end < chars.len() && (is_letter(chars[end]) || is_mark(chars[end])) {
             end += 1;
+        }
+        if quiet.at(offsets[i]) {
+            out.extend(&chars[i..end]);
+            prev = None;
+            i = end;
+            continue;
         }
         let at: Vec<usize> = (i..end).filter(|&k| is_letter(chars[k])).collect();
         let max_prefix = at.iter().take_while(|&&k| is_prefix(chars[k])).count();
@@ -422,7 +535,7 @@ fn replace_names(body: &str, rules: &Shemos) -> String {
 /// already-cleaned text, first matching pair wins, and what a replacement
 /// writes is never scanned again (so `א → ב` and `ב → ג` turn `א` into `ב`, not
 /// `ג`). An empty `from` would match everywhere and is skipped.
-fn apply_replacements(body: &str, table: &[Replacement]) -> String {
+fn apply_replacements(body: &str, table: &[Replacement], quiet: &Quiet) -> String {
     let active: Vec<(&str, &str)> = table
         .iter()
         .filter(|r| !r.from.is_empty())
@@ -434,11 +547,13 @@ fn apply_replacements(body: &str, table: &[Replacement]) -> String {
     let mut out = String::with_capacity(body.len());
     let mut i = 0;
     'scan: while i < body.len() {
-        for &(from, to) in &active {
-            if body[i..].starts_with(from) {
-                out.push_str(to);
-                i += from.len();
-                continue 'scan;
+        if !quiet.at(i) {
+            for &(from, to) in &active {
+                if body[i..].starts_with(from) && !quiet.touches(i, i + from.len()) {
+                    out.push_str(to);
+                    i += from.len();
+                    continue 'scan;
+                }
             }
         }
         let c = body[i..].chars().next().expect("a char boundary");
@@ -464,10 +579,11 @@ pub fn clean(body: &str, cfg: &DocConfig) -> String {
     // `אֲדֹנִי` ("my lord") is a different word from the name, and after
     // `strip_nikud` the two have the same letters. The rule decides on the
     // pointed word, then the marks it kept are stripped from the printed page.
+    let quiet = Quiet::of(body);
     let named = if cfg.shemos.is_off() {
         body.to_string()
     } else {
-        replace_names(body, &cfg.shemos)
+        replace_names(body, &cfg.shemos, &quiet)
     };
     let stripped: String = if cfg.strip_nikud || cfg.strip_taamim {
         named
@@ -480,7 +596,14 @@ pub fn clean(body: &str, cfg: &DocConfig) -> String {
     if cfg.shemos.replace.is_empty() {
         stripped
     } else {
-        apply_replacements(&stripped, &cfg.shemos.replace)
+        // Stripping marks moves byte offsets, so the cleaned text gets its own
+        // map when either strip ran; otherwise the map is the same document.
+        let after = (cfg.strip_nikud || cfg.strip_taamim).then(|| Quiet::of(&stripped));
+        apply_replacements(
+            &stripped,
+            &cfg.shemos.replace,
+            after.as_ref().unwrap_or(&quiet),
+        )
     }
 }
 
@@ -977,5 +1100,49 @@ mod tests {
         let source = POINTED.to_string();
         let _ = clean(&source, &with(all_on()));
         assert_eq!(source, POINTED);
+    }
+
+    #[test]
+    fn the_replace_table_leaves_command_names_and_code_alone() {
+        let cfg = with(Shemos {
+            replace: vec![Replacement {
+                from: "תיבה".into(),
+                to: "קופסא".into(),
+            }],
+            ..Default::default()
+        });
+        // The word in prose changes; the command that shares its name does not.
+        assert_eq!(clean("#תיבה[שלום] תיבה", &cfg), "#תיבה[שלום] קופסא");
+        // A named argument is code, not prose.
+        let named = with(Shemos {
+            replace: vec![Replacement {
+                from: "רוחב".into(),
+                to: "גובה".into(),
+            }],
+            ..Default::default()
+        });
+        assert_eq!(
+            clean("#תיבה(רוחב: 2cm)[רוחב]", &named),
+            "#תיבה(רוחב: 2cm)[גובה]"
+        );
+        // A command the document defines keeps the name its calls use.
+        assert_eq!(
+            clean("#let תיבה(x) = [#x]\n\n#תיבה[שלום] תיבה", &cfg),
+            "#let תיבה(x) = [#x]\n\n#תיבה[שלום] קופסא"
+        );
+    }
+
+    #[test]
+    fn a_sacred_name_rule_leaves_command_names_and_code_alone() {
+        let cfg = with(Shemos {
+            havayah: NameRule::on(HAVAYAH),
+            ..Default::default()
+        });
+        assert_eq!(
+            clean("#let יהוה = [X]\n\n#יהוה יהוה", &cfg),
+            "#let יהוה = [X]\n\n#יהוה ה׳"
+        );
+        // Inside a content argument it is prose and still changes.
+        assert_eq!(clean("#הדגשה[יהוה]", &cfg), "#הדגשה[ה׳]");
     }
 }

@@ -25,7 +25,7 @@ const CHROME = process.env.KSAV_CHROMIUM ?? "/etc/profiles/per-user/shaul/bin/go
 const DEFAULTS = [
   { doc: "synth-tiny.org" },
   { doc: "synth-mixed-rtl-ltr.org", lines: [1, 11] },
-  { doc: "chabura-aw.org", lines: [1, 12] },
+  { doc: "chabura-aw.org" },
   { doc: "synth-multiline-note.org" },
   { doc: "synth-note-in-note.org" },
   { doc: "synth-nested-lists.org" },

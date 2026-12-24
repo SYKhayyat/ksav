@@ -104,12 +104,6 @@ export const EXPECTED = [
     issue: 386,
     why: `${pages} pages; Typst takes 72, most of them left part empty by headings that migrate`,
   })),
-  {
-    id: "engines · sikkum-basar-chalav · typst · every note starts on its anchor\'s page or the next",
-    issue: 386,
-    why: "a run of headings migrates to the next page and leaves its notes' entries behind",
-  },
-
   // ---- engines, the note apparatus and the numbering knob (#370) ----
   //
   // The first run of the placement rules found Typst, the reference, putting

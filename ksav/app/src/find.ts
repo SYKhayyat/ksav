@@ -34,6 +34,9 @@
 // The wire's own definition rather than a second one that agrees with it
 // today. A type-only import, so nothing here depends on `api` at runtime.
 import type { PrintedLine } from "./api";
+// The Hebrew marks and the four characters in that block that break words,
+// from the one generated table (`girsa-hebrew` by way of the engine's facts).
+import { HEBREW } from "./engine.gen";
 export type { PrintedLine };
 
 /** Which document a search reads. */
@@ -101,7 +104,8 @@ function occurrences(hay: string, needle: string): number[] {
 
 /**
  * The Hebrew points and cantillation marks that point a letter without being
- * one — U+0591–U+05BD, U+05BF, U+05C1–U+05C2, U+05C4–U+05C5, U+05C7.
+ * one — the combining marks of the block, less the four characters in it that
+ * separate words (the table is `HEBREW` in `engine.gen.ts`).
  *
  * A sefer is written pointed and searched from the keyboard, where a writer
  * types `שלום` and not `שָׁלוֹם`; a search that treated the marks as letters
@@ -109,14 +113,11 @@ function occurrences(hay: string, needle: string): number[] {
  * both sides — the text and the query — while keeping the writer's own offsets
  * for the hit it reports.
  */
+const MARK_LO = HEBREW.markRange[0].codePointAt(0) ?? 0;
+const MARK_HI = HEBREW.markRange[1].codePointAt(0) ?? 0;
+const WORD_BREAKING = new Set([...HEBREW.wordBreaking].map((c) => c.codePointAt(0) ?? 0));
 const isHebrewMark = (cp: number): boolean =>
-  (cp >= 0x0591 && cp <= 0x05bd) ||
-  cp === 0x05bf ||
-  cp === 0x05c1 ||
-  cp === 0x05c2 ||
-  cp === 0x05c4 ||
-  cp === 0x05c5 ||
-  cp === 0x05c7;
+  cp >= MARK_LO && cp <= MARK_HI && !WORD_BREAKING.has(cp);
 
 /** A string folded for matching, with where each folded unit sat in the original. */
 interface Folded {

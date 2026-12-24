@@ -1009,9 +1009,7 @@ fn index_title(kind: &IndexKind, options: &[Opt]) -> Option<String> {
 fn index_sort_key(s: &str) -> String {
     let mut out = String::new();
     for c in s.chars() {
-        if ('\u{0591}'..='\u{05C7}').contains(&c)
-            || matches!(c, '\u{05F3}' | '\u{05F4}' | '"' | '\'')
-        {
+        if girsa_hebrew::is_mark(c) || matches!(c, '\u{05F3}' | '\u{05F4}' | '"' | '\'') {
             continue;
         }
         out.push(match c {

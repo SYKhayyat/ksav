@@ -1218,7 +1218,7 @@ mod tests {
         assert_eq!(facts.frames[0].close, 10);
         // The `#f[a]` after the CRLF is content again, not inside `#let`.
         let last = facts.heads.last().expect("the #f head");
-        assert_eq!(&*last.name, "f");
+        assert_eq!(&text[last.name_from..last.name_to], "f");
         assert!(matches!(last.ctx, Context::Content));
     }
 }

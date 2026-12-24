@@ -8039,7 +8039,9 @@
     // `.+` and not `.`, measured: a rule per **character** made Typst's line
     // layout panic on a real sefer (`bounded inline layout is incomplete`) with
     // several thousand one-character items to fit on a line. One item per run.
-    { show regex(".+"): none; body }
+    // The hidden body still registers the notes; a zero-height block keeps its
+    // block spacing from pushing the band down on the first page.
+    place(block(width: 100%, height: 0pt, { show regex(".+"): none; body }))
   } else if טורים > 1 {
     columns(טורים, body)
   } else {

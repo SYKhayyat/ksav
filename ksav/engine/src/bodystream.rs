@@ -466,6 +466,9 @@ fn stack(
 
     // The body, on a page the bands are already taken out of, by height.
     let body_cfg = DocConfig {
+        // Both or neither: the prelude honours the pair, and a height alone
+        // would leave the body on the whole sheet and under its own band.
+        page_width_cm: Some(sheet_w),
         page_height_cm: Some(sheet_h - total),
         ..cfg.clone()
     };
@@ -476,6 +479,7 @@ fn stack(
     let mut band_docs: Vec<(f64, PagedDocument)> = Vec::new();
     for (name, page_h) in named.iter().zip(&pages) {
         let band_cfg = DocConfig {
+            page_width_cm: Some(sheet_w),
             page_height_cm: Some(*page_h),
             columns: 1,
             // The band's own margins: the bottom one is the document's, the top

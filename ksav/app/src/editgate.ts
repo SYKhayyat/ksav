@@ -58,12 +58,6 @@ export function beginEdit(): () => void {
   return end;
 }
 
-/** Keep the gate closed for the life of one promise. */
-export function duringEdit<T>(work: Promise<T>): Promise<T> {
-  const end = beginEdit();
-  return work.finally(end);
-}
-
 /** Whether an engine edit is in flight. */
 export function editPending(): boolean {
   return pending > 0;

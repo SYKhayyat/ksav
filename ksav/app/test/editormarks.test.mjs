@@ -27,6 +27,7 @@ import { settings } from "../.tmp-test/settings.mjs";
 const DOC = "שורה ראשונה\nשורה שנייה\nשורה שלישית\n";
 
 export async function run() {
+  const wasView = runtime.view;
   const chrome = installChrome();
   try {
     // ------------------------------------------------ the compiler's lines
@@ -213,5 +214,6 @@ export async function run() {
     }
   } finally {
     chrome.restore();
+    runtime.setView(wasView);
   }
 }

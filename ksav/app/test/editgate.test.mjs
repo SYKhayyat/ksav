@@ -9,6 +9,7 @@
 
 import { check, ok } from "./harness.mjs";
 import { openApp } from "./pageserve.mjs";
+import { beginEdit, editPending } from "../.tmp-test/editgate.mjs";
 
 const EDIT_SERVICES = new Set([
   "/insertedit",
@@ -20,9 +21,24 @@ const EDIT_SERVICES = new Set([
 ]);
 
 export async function run() {
+  // The gate's own arithmetic, without a browser: an edit holds it open until
+  // the function it returned settles, and that function settles once.
+  check("nothing is pending before an edit starts", editPending(), false);
+  const endEdit = beginEdit();
+  check("an edit holds the gate open", editPending(), true);
+  endEdit();
+  check("and closing it lets the gate go", editPending(), false);
+  endEdit();
+  check("a second settle is not a second release", editPending(), false);
+
   const app = await openApp({ ribbon: true });
   if (app.skip) {
-    console.log(`SKIPPED editgate (browser): ${app.skip}`);
+    // A skip is not a pass: say what was absent, and check that is what it is.
+    ok(
+      "editgate: the window this file drives needs a built application and an engine — the skip names what was absent",
+      /no dist\/|chrom|browser|engine/iu.test(app.skip),
+      app.skip,
+    );
     return;
   }
   const { page, close } = app;

@@ -29,6 +29,7 @@ const PATH = "/tmp/ksav-filestore-test.ksav";
 const TAURI = { kind: "tauri", name: "kuntres.ksav", path: PATH };
 
 export async function run() {
+  const wasView = runtime.view;
   const chrome = installChrome();
   const disk = new Map();
   let allowed = true;
@@ -225,5 +226,6 @@ export async function run() {
     runtime.setCurrentBinding(null);
     runtime.setSwitching(false);
     chrome.restore();
+    runtime.setView(wasView);
   }
 }

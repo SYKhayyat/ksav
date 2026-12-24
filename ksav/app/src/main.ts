@@ -8,7 +8,7 @@ import { wireHeader } from "./appheader";
 import { EditorState } from "@codemirror/state";
 import type { KeyBinding } from "@codemirror/view";
 import { tagAroundCaret, selectTag } from "./tagselect";
-import { minimapIsOpen, wireMinimapPanel } from "./minimapstrip";
+import { minimapIsOpen } from "./minimapstrip";
 import { scheduleRenumber } from "./numbering-lint";
 import * as panelviews from "./panelviews";
 import { setLang, t, tf } from "./i18n";
@@ -105,8 +105,8 @@ import { applyNotePick, bodyHome, renderNotesChooser } from "./noteschooser";
 import { addFont, removeAsset } from "./assets";
 import { searchPhrases, swapUntouchedStarter, wireStarter, maybeOnboard } from "./starter";
 import { wireTemplates } from "./templates";
-import { boot, scheduleAutoSnapshots, wireBoot } from "./boot";
-import { actions, actionById, runAction, toggleMinimap, minimapDeps, isRunningAction } from "./actionsurface";
+import { boot, openMinimapIfSaved, scheduleAutoSnapshots, wireBoot } from "./boot";
+import { actions, actionById, runAction, toggleMinimap, isRunningAction } from "./actionsurface";
 import { insertFold, hideBlockHere, hideLineHere, hiddenBreak, makeListHere, addContentsHere, replaceAll, foldToLevel, foldListsToDepth, runStructureAction, runStructureKey, runStructureActionOnce, entityAct } from "./editoracts";
 import { saveFileAs } from "./fileui";
 import { showChromeNotice, clearChromeNotice } from "./ribbon";
@@ -1496,24 +1496,6 @@ async function adoptDictionary(): Promise<void> {
  * cannot pile up behind itself — the shape `watch.ts` uses. The other
  * background job, the Girsa inbox poll, lives beside this one in `girsa.ts`.
  */
-/**
- * #89 — open the strip if it was left open.
- *
- * `setSetting` is the only thing that drives the per-key chain above, and it runs on a
- * **change**. A `minimap: true` restored from `localStorage` at startup therefore never
- * reaches the `key === "minimap"` branch, so the setting says the minimap is on, the
- * canvas draws in the gutter, and **no strip appears** — a screenshot of which is
- * indistinguishable from the feature being broken.
- *
- * Which is the third time in this project that a saved preference is read by a handler
- * that only runs on change. The setting is honoured here, once, after boot.
- */
-function openMinimapIfSaved(): void {
-  // Wired before the strip is ever opened, because the registry's own close — the
-  // `×` and Escape both go through it — is what has to run this teardown.
-  wireMinimapPanel(minimapDeps());
-  if (settings.minimap && !minimapIsOpen()) toggleMinimap();
-}
 /**
  * The strip's one set of dependencies.
  *

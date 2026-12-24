@@ -63,6 +63,7 @@ export async function run() {
 
   // ------------------------------------------------- 2. the tab
   installChrome();
+  const wasView = runtime.view;
   runtime.setView(fakeView("שלום"));
   runtime.setRegistries(commands(), []);
   const before = settings.shell;
@@ -123,6 +124,9 @@ export async function run() {
   } finally {
     settings.shell = before;
     setContext(null);
+    // The view is module state like the open tab: put the one we found back so
+    // the files after this one do not read a document this test installed.
+    runtime.setView(wasView);
   }
 
   // ------------------------------------------------- 3. who calls it

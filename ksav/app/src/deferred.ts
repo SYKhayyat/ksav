@@ -1180,13 +1180,13 @@ function lineEndIfAlone(text: string, from: number, to: number): number {
  */
 function afterBodyInsertion(
   source: FilingSource,
-  text: string,
+  delta: number,
   entry: string,
   insertAt: number,
   definitionFrom: number,
   atEnd = false,
+  text: string | null = null,
 ): FilingSource {
-  const delta = text.length - source.text.length;
   const from = (pos: number) => (pos >= insertAt ? pos + delta : pos);
   const to = (pos: number) => (pos > insertAt ? pos + delta : pos);
   const refs = source.notes.refs as Ref[];
@@ -1255,7 +1255,9 @@ function afterBodyInsertion(
     }
     defs.splice(lo, 0, definition);
   }
-  source.text = text;
+  // The piecewise bulk pass grows a piece list rather than a string, so it has
+  // the insertion's length and no joined text to hand over until it is done.
+  if (text !== null) source.text = text;
   // Keep the same notes object so the index built for it stays valid.
   (source.notes as { region: FilingSource["notes"]["region"] }).region = region;
   return source;
@@ -1565,14 +1567,7 @@ export function deferAllInlineNotes(
       }
       insertPiece(insertAt, insert);
       length += delta;
-      working = afterBodyInsertion(
-        working,
-        { length } as unknown as string,
-        b.entry,
-        insertAt,
-        definitionFrom,
-        atEnd,
-      );
+      working = afterBodyInsertion(working, delta, b.entry, insertAt, definitionFrom, atEnd);
       const made = atEnd
         ? working.notes.defs[working.notes.defs.length - 1]
         : working.notes.defs.find((d) => d.from === definitionFrom && d.name === b.name);
@@ -1606,10 +1601,12 @@ export function deferAllInlineNotes(
     if (filed.insertAt != null && filed.definitionFrom != null) {
       working = afterBodyInsertion(
         working,
-        out,
+        out.length - before.length,
         b.entry,
         filed.insertAt,
         filed.definitionFrom,
+        false,
+        out,
       );
     }
   }

@@ -45,6 +45,7 @@ const noGirsa = {
 const scanner = (text) => ({ nodes: [], roots: [], comments: [], recoveryComments: [], delims: [], raw: [], strings: [], contentGroups: [], byStart: new Map(), text });
 
 export async function run() {
+  const wasView = runtime.view;
   const chrome = installChrome();
   try {
     setLang("he");
@@ -174,6 +175,7 @@ export async function run() {
     notRefusalWithoutSentence(src);
   } finally {
     chrome.restore();
+    runtime.setView(wasView);
   }
 }
 

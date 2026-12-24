@@ -30,6 +30,7 @@ const CODE = stripComments(EC);
 
 export async function run() {
   const mod = await import("../.tmp-test/editoracts.mjs");
+  const wasView = runtime.view;
 
   for (const name of [
     "applyHiding",
@@ -132,4 +133,5 @@ export async function run() {
       edits.restore();
     }
   }
+  runtime.setView(wasView);
 }

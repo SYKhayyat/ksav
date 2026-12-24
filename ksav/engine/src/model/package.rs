@@ -611,8 +611,32 @@ fn collect_contents_inlines(inlines: &[Inline], index: &mut u32, out: &mut Vec<C
         match inline {
             Inline::Marked(m) => collect_contents_inlines(&m.body, index, out),
             Inline::Note(n) => collect_contents(&n.body, index, out),
+            Inline::Call(c) => {
+                if let Some(args) = &c.args {
+                    for value in &args.positional {
+                        collect_contents_value(value, index, out);
+                    }
+                    for opt in &args.named {
+                        collect_contents_value(&opt.value, index, out);
+                    }
+                }
+            }
             _ => {}
         }
+    }
+}
+
+fn collect_contents_value(value: &Value, index: &mut u32, out: &mut Vec<ContentsEntry>) {
+    match value {
+        Value::Content(flow) => collect_contents(flow, index, out),
+        Value::Inline(inline) => collect_contents_inlines(std::slice::from_ref(inline), index, out),
+        Value::List(items) => items
+            .iter()
+            .for_each(|v| collect_contents_value(v, index, out)),
+        Value::Map(pairs) => pairs
+            .iter()
+            .for_each(|(_, v)| collect_contents_value(v, index, out)),
+        _ => {}
     }
 }
 
@@ -1388,10 +1412,30 @@ fn max_inline_heading(inlines: &[Inline]) -> u32 {
         match inline {
             Inline::Marked(m) => max = max.max(max_inline_heading(&m.body)),
             Inline::Note(n) => max = max.max(max_heading_level(&n.body)),
+            Inline::Call(c) => {
+                if let Some(args) = &c.args {
+                    for value in &args.positional {
+                        max = max.max(max_value_heading(value));
+                    }
+                    for opt in &args.named {
+                        max = max.max(max_value_heading(&opt.value));
+                    }
+                }
+            }
             _ => {}
         }
     }
     max
+}
+
+fn max_value_heading(value: &Value) -> u32 {
+    match value {
+        Value::Content(flow) => max_heading_level(flow),
+        Value::Inline(inline) => max_inline_heading(std::slice::from_ref(inline)),
+        Value::List(items) => items.iter().map(max_value_heading).max().unwrap_or(1),
+        Value::Map(pairs) => pairs.iter().map(|(_, v)| max_value_heading(v)).max().unwrap_or(1),
+        _ => 1,
+    }
 }
 
 fn walk_channels(flow: &Flow, out: &mut HashMap<String, Option<Placement>>) {
@@ -1552,5 +1596,21 @@ mod tests {
         assert_eq!(names, vec!["ראשון", "שני", "שלישי", "רביעי"]);
         let anchors: Vec<u32> = marks.iter().map(|m| m.anchor).collect();
         assert_eq!(anchors, vec![1, 2, 3, 4]);
+    }
+
+    #[test]
+    fn a_heading_inside_a_box_is_listed_in_the_contents() {
+        let flow = super::super::lower(
+            "#כותרת1[ראשון]\n\n#תיבה[#כותרת2[בפנים]]\n\n#כותרת1[אחרון]\n",
+        );
+        let entries = contents_entries(&flow);
+        let rows: Vec<(&str, u32, u32)> = entries
+            .iter()
+            .map(|e| (e.text.as_str(), e.level, e.index))
+            .collect();
+        assert_eq!(
+            rows,
+            vec![("ראשון", 1, 1), ("בפנים", 2, 2), ("אחרון", 1, 3)]
+        );
     }
 }

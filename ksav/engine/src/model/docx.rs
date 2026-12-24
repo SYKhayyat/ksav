@@ -838,7 +838,16 @@ impl Exporter<'_> {
             }
             match &block.kind {
                 BlockKind::Paragraph(inlines) => self.write_inlines(inlines, props),
-                BlockKind::Heading(h) => self.write_inlines(&h.body, props),
+                BlockKind::Heading(h) => {
+                    self.next_heading += 1;
+                    let bookmark = format!("ksav_toc_{}", self.next_heading);
+                    let id = self.bookmark_id(&bookmark);
+                    self.out.push_str(&format!(
+                        "<w:bookmarkStart w:id=\"{id}\" w:name=\"{bookmark}\"/>"
+                    ));
+                    self.write_inlines(&h.body, props);
+                    self.out.push_str(&format!("<w:bookmarkEnd w:id=\"{id}\"/>"));
+                }
                 BlockKind::List(l) => {
                     for (j, entry) in l.items.iter().enumerate() {
                         if j > 0 {
@@ -2860,6 +2869,24 @@ mod tests {
         for wanted in ["פרק א", "סעיף", "עמוק"] {
             assert!(document.contains(wanted), "{wanted} missing");
         }
+        assert!(
+            !exported.warnings.iter().any(|w| w.feature == "#תוכן"),
+            "contents was warned about: {:?}",
+            exported.warnings
+        );
+    }
+
+    #[test]
+    fn contents_lists_a_heading_inside_a_box_and_links_to_it() {
+        let body = "#תוכן()\n\n#תיבה[#כותרת2[בפנים]]\n";
+        let cfg = rtl_setup();
+        let (exported, files) = package(body, &cfg, &Assets::default());
+        let document = text_of(&files, "word/document.xml");
+        assert!(
+            document.contains("<w:hyperlink w:anchor=\"ksav_toc_1\">"),
+            "the boxed heading is missing from the contents: {document}"
+        );
+        assert!(document.contains("w:name=\"ksav_toc_1\""), "{document}");
         assert!(
             !exported.warnings.iter().any(|w| w.feature == "#תוכן"),
             "contents was warned about: {:?}",

@@ -21,11 +21,25 @@ export const APP = path.resolve(HERE, "../..");
 /** `ksav/` */
 export const KSAV = path.resolve(APP, "..");
 
+/** The release binary, wherever this machine built it (`ksav.exe` on Windows). */
+export function engineBinary() {
+  const exe = process.platform === "win32" ? ".exe" : "";
+  const explicit = process.env.KSAV_ENGINE_BIN;
+  if (explicit && existsSync(explicit)) return explicit;
+  const target = process.env.CARGO_TARGET_DIR;
+  const candidates = [
+    ...(target ? [path.join(target, "release", `ksav${exe}`)] : []),
+    path.join(KSAV, "engine/target/release", `ksav${exe}`),
+  ];
+  for (const candidate of candidates) if (existsSync(candidate)) return candidate;
+  return null;
+}
+
 /** A `/scan`-speaking server, or null. */
 export async function engineServer() {
   if (process.env.KSAV_SCAN_URL) return { url: process.env.KSAV_SCAN_URL, stop: () => {} };
-  const bin = path.join(KSAV, "engine/target/release/ksav");
-  if (!existsSync(bin)) return null;
+  const bin = engineBinary();
+  if (!bin) return null;
   // One engine run at a time on this machine (`rules/budget.mjs`): a layout is CPU
   // the browser fences need, and two at once is how a 10 s click became a flake.
   const unlock = await takeHeavy({ what: "the engine binary" });

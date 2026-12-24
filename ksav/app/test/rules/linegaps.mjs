@@ -37,7 +37,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { corpus } from "./corpus.mjs";
 import * as budget from "./budget.mjs";
-import { KSAV, engineServer } from "./engine.mjs";
+import { KSAV, engineBinary, engineServer } from "./engine.mjs";
 import { formatsFor } from "./formats.mjs";
 import { judge } from "./expected.mjs";
 import { readPdf } from "./pdf.mjs";
@@ -45,7 +45,7 @@ import { readPdf } from "./pdf.mjs";
 const FILTER = process.argv[2] ?? "";
 const LEAST = 0.8;
 
-const bin = path.join(KSAV, "engine/target/release/ksav");
+const bin = engineBinary();
 if (!existsSync(bin)) {
   console.log("✗ linegaps: no ksav binary: build it with `cargo build --release` in ksav/engine");
   process.exit(1);

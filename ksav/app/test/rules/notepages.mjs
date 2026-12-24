@@ -47,7 +47,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { corpus } from "./corpus.mjs";
-import { KSAV, engineServer } from "./engine.mjs";
+import { KSAV, engineBinary, engineServer } from "./engine.mjs";
 import { formatsFor } from "./formats.mjs";
 import { judge } from "./expected.mjs";
 import { readPdf } from "./pdf.mjs";
@@ -64,7 +64,7 @@ const record = (id, ok, detail = "") => {
   if (ok) console.log(`  ✓ notepages · ${id}`);
 };
 
-const bin = path.join(KSAV, "engine/target/release/ksav");
+const bin = engineBinary();
 if (!existsSync(bin)) {
   console.log("✗ notepages: no ksav binary: build it with `cargo build --release` in ksav/engine");
   process.exit(1);

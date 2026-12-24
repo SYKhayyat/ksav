@@ -49,7 +49,7 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
 import { corpus } from "./corpus.mjs";
-import { APP, KSAV, engineServer } from "./engine.mjs";
+import { APP, KSAV, engineBinary, engineServer } from "./engine.mjs";
 import { formatsFor } from "./formats.mjs";
 import { judge } from "./expected.mjs";
 import { printDifference, readPdf } from "./pdf.mjs";
@@ -63,7 +63,7 @@ const record = (id, ok, detail = "") => {
   console.log(`  ${ok ? "✓" : "✗"} ${full}${ok || !detail ? "" : `  — ${detail}`}`);
 };
 
-const bin = path.join(KSAV, "engine/target/release/ksav");
+const bin = engineBinary();
 if (!existsSync(bin)) {
   console.log("✗ keptspellings: no ksav binary: build it with `cargo build --release` in ksav/engine");
   process.exit(1);

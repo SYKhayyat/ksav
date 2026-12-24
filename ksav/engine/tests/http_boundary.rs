@@ -89,6 +89,37 @@ fn a_preflight_allows_the_token_header_the_server_demands() {
         "the preflight must allow the header `native_allowed` demands, got {allowed:?}\n{answer}"
     );
 }
+
+/// A byte-order mark in front of the JSON is not a broken request.
+///
+/// A request file saved by Notepad (or any Windows tool that marks UTF-8 that
+/// way) starts with U+FEFF. `serde_json` reads it as a stray character and the
+/// whole request fails as *"the transfer may have been truncated"* — a wrong
+/// reason for a body that arrived whole, and the same mark the CLI strips from
+/// a `.ksav` file (#437).
+#[test]
+fn a_request_body_that_starts_with_a_byte_order_mark_is_still_a_request() {
+    let port = server();
+    let body = "\u{feff}{\"body\": \"שלום\"}";
+    let request = format!(
+        "POST /compile HTTP/1.1\r\n\
+         Host: 127.0.0.1\r\n\
+         Content-Type: application/json\r\n\
+         Content-Length: {}\r\n\
+         Connection: close\r\n\
+         \r\n\
+         {body}",
+        body.len()
+    );
+    let answer = exchange(port, &request);
+    let json = answer
+        .split_once("\r\n\r\n")
+        .map(|(_, body)| body)
+        .expect("a response body");
+    let value: serde_json::Value = serde_json::from_str(json).expect("JSON");
+    assert_eq!(value["ok"], true, "a BOM is not content: {json}");
+}
+
 /// `/build` on a Typst document is a layout, and a layout has a deadline.
 ///
 /// `dispatch` gives the compile deadline and the in-flight cap to `Cost::Layout`

@@ -289,6 +289,15 @@ fn read_body(request: &mut tiny_http::Request) -> Result<String, String> {
     if body.len() as u64 > max {
         return Err(format!("request body over {max} bytes"));
     }
+    // A byte-order mark is not content. A request file saved by Notepad (or any
+    // Windows tool that marks UTF-8 that way) starts with one, and `serde_json`
+    // read it as a stray character and failed the whole request — answered as
+    // *"the transfer may have been truncated"*, which is a wrong reason for a
+    // body that arrived whole. The CLI strips the same mark from a `.ksav` file
+    // for the same reason (#437).
+    if let Some(rest) = body.strip_prefix('\u{feff}') {
+        body = rest.to_string();
+    }
     Ok(body)
 }
 

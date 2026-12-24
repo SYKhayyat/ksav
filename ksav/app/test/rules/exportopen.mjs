@@ -113,7 +113,7 @@ function libreofficeText(bin, file, outdir) {
   const run = spawnSync(
     bin,
     [
-      `-env:UserInstallation=file://${profile}`,
+      `-env:UserInstallation=${pathToFileURL(profile).href}`,
       "--headless",
       "--norestore",
       "--convert-to",

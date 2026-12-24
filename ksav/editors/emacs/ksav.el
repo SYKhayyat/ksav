@@ -288,15 +288,15 @@ case depend on an engine that had nothing to say about it."
           (set-buffer-modified-p nil))))))
 
 (defun ksav--write-file-atomically (text)
-  "Write TEXT to `buffer-file-name' so a failed write leaves the old file alone.
+  "Write TEXT to the buffer's file atomically, so a failed write is harmless.
 
 `write-region' truncates the target and then writes, so a disk that fills up or
 a crash in the middle leaves a truncated sefer — the same hole the desktop
 shell's `write_beside' closed for Ksav's own saves (app/src-tauri/src/lib.rs).
 Written beside and renamed over, which is atomic in one directory: a reader
-sees the old file or the new one, never half of either. The neighbour is removed
-if anything fails, and the document's own permissions are kept rather than
-replaced with whatever the temp file was created with."
+sees the old file or the new one, never half of either.  The neighbour is
+removed if anything fails, and the document's own permissions are kept rather
+than replaced with whatever the temp file was created with."
   (let* ((target (or buffer-file-name (error "Ksav: this buffer is not visiting a file")))
          (dir (file-name-directory target))
          (modes (or (and (file-exists-p target) (file-modes target))

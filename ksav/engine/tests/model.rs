@@ -2429,10 +2429,20 @@ fn each_collected_list_is_a_typed_block_and_round_trips() {
     ));
     assert_eq!(model::lower(&emit(&bare)), bare);
 
-    // A class that is not a literal string cannot be a typed block.
+    // A class that is not a literal string cannot be a typed block: the call
+    // stays as written inside its paragraph, and nothing is collected.
     let refused = model::lower("#רשימת_סימונים(סוג)\n");
-    assert!(matches!(
+    assert!(
+        !matches!(
+            refused.blocks.first().map(|b| &b.kind),
+            Some(BlockKind::Index(_))
+        ),
+        "a class that is not a quoted name became a typed list: {}",
+        emit(&refused)
+    );
+    let raw = matches!(
         refused.blocks.first().map(|b| &b.kind),
-        Some(BlockKind::Raw(_))
-    ));
+        Some(BlockKind::Paragraph(inlines)) if matches!(inlines.first(), Some(Inline::Raw(_)))
+    );
+    assert!(raw, "the refused call was not kept as raw: {}", emit(&refused));
 }

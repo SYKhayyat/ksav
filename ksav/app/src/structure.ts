@@ -305,14 +305,68 @@ interface Asked {
   edit: Edit | null;
 }
 
+/** The next list item written right after `item`, when it is empty. */
+function emptyItemAfter(doc: string, item: { to: number; name: string }): number | null {
+  const after = doc.slice(item.to);
+  const m = /^\s*,?\s*([^\s[\]]+)\s*\[([^\]]*)\]/u.exec(after);
+  if (!m || m[1] !== item.name || m[2].trim() !== "") return null;
+  return item.to + m[0].indexOf("[") + 1;
+}
+
+/**
+ * Enter on an empty last item ends the list: the item is removed and the caret
+ * goes into a new paragraph after the list, in the note or body it sits in.
+ */
+function localListExit(
+  doc: string,
+  item: { from: number; to: number; children: readonly { role?: string }[] },
+  list: { from: number; to: number; children: readonly { role?: string }[] },
+): Edit | null {
+  const items = list.children.filter((c) => c.role === "item");
+  if (items.length <= 1) {
+    return { text: doc.slice(0, list.from) + doc.slice(list.to), caret: list.from };
+  }
+  const lineStart = doc.lastIndexOf("\n", item.from - 1) + 1;
+  const nl = doc.indexOf("\n", item.to);
+  const lineEnd = nl < 0 ? doc.length : nl;
+  const before = doc.slice(lineStart, item.from);
+  const after = doc.slice(item.to, lineEnd);
+  let cutFrom = lineStart;
+  let cutTo = nl < 0 ? lineEnd : nl + 1;
+  if (before.trim() !== "" || !/^\s*,?\s*$/u.test(after)) {
+    // An item written inline in a one-line list: take the comma before it
+    // (or after it when it is first) with it.
+    let back = item.from - 1;
+    while (back >= list.from && /\s/u.test(doc[back])) back--;
+    if (back >= list.from && doc[back] === ",") {
+      cutFrom = back;
+      cutTo = item.to;
+    } else {
+      let fwd = item.to;
+      while (fwd < list.to && /\s/u.test(doc[fwd])) fwd++;
+      if (doc[fwd] === ",") fwd++;
+      cutFrom = item.from;
+      cutTo = fwd;
+    }
+  }
+  const removed = cutTo - cutFrom;
+  let text = doc.slice(0, cutFrom) + doc.slice(cutTo);
+  const listEnd = list.to - (cutTo <= list.to ? removed : 0);
+  text = text.slice(0, listEnd) + "\n\n" + text.slice(listEnd);
+  return { text, caret: listEnd + 2 };
+}
+
 /**
  * Split the list item at the caret without an engine round trip.
  *
  * Enter at the end of a bullet and the next line's words arrive long before the
  * registry answers; a writer filling a list is already typing in the next item.
  * The item's own text is in the scan, so the closed item and the new `פריט[` are
- * spliced in now. Anything the local shape does not cover (an empty item, a
- * caret inside a nested call) is left to the registry as before.
+ * spliced in now. A fresh list already carries a second, empty item — Enter at
+ * the end of the first carries the caret into it instead of adding a third. And
+ * Enter on an empty last item ends the list into a paragraph after it, which is
+ * the only way out of a list inside a note (the closer it would step past is
+ * hidden). Anything the local shape does not cover is left to the registry.
  */
 function localListSplit(doc: string, pos: number): Edit | null {
   const nodes = stackAt(scan(doc), pos);
@@ -321,12 +375,148 @@ function localListSplit(doc: string, pos: number): Edit | null {
   const list = nodes[nodes.length - 2];
   if (item.role !== "item" || list.role !== "list") return null;
   const body = item.bodies[0];
-  if (!body || pos < body.from || pos > body.to || body.to === body.from) return null;
+  if (!body || pos < body.from || pos > body.to) return null;
   const line = doc.lastIndexOf("\n", item.from - 1) + 1;
   const indent = doc.slice(line, item.from);
-  if (indent.trim() !== "") return null;
-  const insert = `],\n${indent}${item.name}[`;
+  const text = doc.slice(body.from, body.to);
+  if (text.trim() === "") {
+    if (emptyItemAfter(doc, item) !== null) return null;
+    return localListExit(doc, item, list);
+  }
+  if (pos === body.to) {
+    const next = emptyItemAfter(doc, item);
+    if (next !== null) return { text: doc, caret: next };
+  }
+  // A nested list written on one line separates its items with `, `, not the
+  // multiline `],\n<indent>`. Only a multiline list has an indent to keep.
+  const multiline = list.args ? doc.slice(list.args.from, list.args.to).includes("\n") : true;
+  const lead = multiline ? `,\n${indent}` : ", ";
+  const insert = `]${lead}${item.name}[`;
   return { text: doc.slice(0, pos) + insert + doc.slice(pos), caret: pos + insert.length };
+}
+
+/**
+ * Indent one list item under the item before it, without a round trip.
+ *
+ * Tab is pressed in bursts — twice or three times to sink a bullet two or three
+ * levels — and each of those presses must see the item the one before left,
+ * not the text and caret all of them were asked about. Ported from the engine's
+ * `indent_item`: move the item into the previous item's nested list, making one
+ * when the previous item has none yet.
+ */
+function localListIndent(doc: string, pos: number): Edit | null {
+  const sc = scan(doc);
+  const stack = stackAt(sc, pos);
+  let itemIndex = -1;
+  let listIndex = -1;
+  for (let i = stack.length - 1; i >= 0; i--) {
+    if (itemIndex < 0 && stack[i].role === "item") itemIndex = i;
+    else if (itemIndex >= 0 && stack[i].role === "list") {
+      listIndex = i;
+      break;
+    }
+  }
+  if (itemIndex < 0 || listIndex < 0) return null;
+  const item = stack[itemIndex];
+  const list = stack[listIndex];
+  const items = list.children.filter((c) => c.role === "item");
+  const index = items.indexOf(item);
+  if (index <= 0) return null;
+  const prev = items[index - 1];
+  const prevBody = prev.bodies[0];
+  if (!prevBody) return null;
+  const argsTo = list.args?.to ?? list.to;
+  const raw = doc.slice(item.from, item.to);
+  let cut = item.to;
+  while (cut < argsTo && (doc[cut] === "," || doc[cut] === " ")) cut++;
+  if (doc[cut] === "\n") cut++;
+  const without = doc.slice(0, item.from) + doc.slice(cut);
+  const shift = (n: number) => (n > item.from ? n - (cut - item.from) : n);
+  const nested = prev.children.find(
+    (c) => c.role === "list" && c.from > prevBody.from && c.to <= prevBody.to,
+  );
+  if (nested?.args) {
+    const at = shift(nested.args.to);
+    const snippet = ` ${raw},`;
+    return {
+      text: without.slice(0, at) + snippet + without.slice(at),
+      caret: at + snippet.length - 2,
+    };
+  }
+  const at = shift(prevBody.to);
+  // The indent of the list's own items: two spaces per list level. Reading the
+  // line up to the item put the item's own line text into the indent when the
+  // list was written on one line (a nested list from this same rule).
+  const listDepth = stack.slice(0, listIndex + 1).filter((n) => n.role === "list").length;
+  const indent = "  ".repeat(listDepth);
+  const kind = list.listKind ?? "bullets";
+  const cmd =
+    list.lang === "en"
+      ? kind === "numbered"
+        ? "numbered"
+        : kind === "hebrew"
+          ? "henum"
+          : "bullets"
+      : kind === "numbered"
+        ? "ממוספרת"
+        : kind === "hebrew"
+          ? "ממוספרת_עברית"
+          : "רשימה";
+  const spacer = doc.slice(prevBody.from, prevBody.to).trim() === "" ? "" : `\n${indent}  `;
+  const snippet = `${spacer}#${cmd}(${raw},)`;
+  return {
+    text: without.slice(0, at) + snippet + without.slice(at),
+    caret: at + snippet.length - 3,
+  };
+}
+
+/** Outdent one list item into its parent list, ported from the engine. */
+function localListOutdent(doc: string, pos: number): Edit | null {
+  const sc = scan(doc);
+  const stack = stackAt(sc, pos);
+  let itemIndex = -1;
+  let listIndex = -1;
+  for (let i = stack.length - 1; i >= 0; i--) {
+    if (itemIndex < 0 && stack[i].role === "item") itemIndex = i;
+    else if (itemIndex >= 0 && stack[i].role === "list") {
+      listIndex = i;
+      break;
+    }
+  }
+  if (itemIndex < 0 || listIndex < 0) return null;
+  let outerIndex = -1;
+  for (let i = listIndex - 1; i >= 0; i--) {
+    if (stack[i].role === "list") {
+      outerIndex = i;
+      break;
+    }
+  }
+  if (outerIndex < 0) return null;
+  const item = stack[itemIndex];
+  const list = stack[listIndex];
+  const outer = stack[outerIndex];
+  const items = list.children.filter((c) => c.role === "item");
+  const raw = doc.slice(item.from, item.to);
+  const argsTo = list.args?.to ?? list.to;
+  let cut = item.to;
+  while (cut < argsTo && (doc[cut] === "," || doc[cut] === " ")) cut++;
+  if (doc[cut] === "\n") cut++;
+  const emptied = items.length === 1;
+  const from = emptied ? list.from : item.from;
+  const to = emptied ? list.to : cut;
+  const without = doc.slice(0, from) + doc.slice(to);
+  const shift = (n: number) => (n > from ? n - (to - from) : n);
+  const holder = stack.slice(outerIndex + 1, listIndex).find((n) => n.role === "item");
+  const at = shift(holder ? holder.to : (outer.args?.to ?? outer.to));
+  const outerArgs = outer.args ? doc.slice(outer.args.from, outer.args.to) : "";
+  const multiline = outerArgs.includes("\n");
+  const outerDepth = stack.slice(0, outerIndex + 1).filter((n) => n.role === "list").length;
+  const lead = multiline ? `,\n${"  ".repeat(outerDepth)}` : ", ";
+  const snippet = `${lead}${raw}`;
+  return {
+    text: without.slice(0, at) + snippet + without.slice(at),
+    caret: at + snippet.length - 1,
+  };
 }
 
 function onList(
@@ -359,11 +549,27 @@ function onList(
         const local = localListSplit(doc, pos);
         if (local) return local;
       }
+      if (op === "indent" && action === "indentItem") {
+        const local = localListIndent(doc, pos);
+        if (local) return local;
+      }
+      if (op === "outdent" && action === "outdentItem") {
+        const local = localListOutdent(doc, pos);
+        if (local) return local;
+      }
       return ask(doc, pos)?.edit ?? null;
     },
     async resolve(doc, pos) {
       if (op === "split" && action === "splitItem") {
         const local = localListSplit(doc, pos);
+        if (local) return local;
+      }
+      if (op === "indent" && action === "indentItem") {
+        const local = localListIndent(doc, pos);
+        if (local) return local;
+      }
+      if (op === "outdent" && action === "outdentItem") {
+        const local = localListOutdent(doc, pos);
         if (local) return local;
       }
       const answer = await rememberedNow<Asked>(shelfKey(doc, pos), doc, () => fetch(doc, pos));
@@ -1150,6 +1356,14 @@ const HEADING_ACTIONS: StructureAction[] = [
  * key pressed before it lands does nothing rather than guess.
  */
 function onNoteParabreak(): Pick<StructureAction, "enabled" | "run" | "resolve"> {
+  // Inside a note body (and not in a list in it) the paragraph break is a
+  // blank line at the caret. Writing it now rather than after the engine's
+  // answer is what keeps the writer's next key — the list they start, the
+  // first words of the next paragraph — in the paragraph they just made.
+  const local = (doc: string, pos: number): Edit | null =>
+    likelyStructure(doc, pos, "note")
+      ? { text: doc.slice(0, pos) + "\n\n" + doc.slice(pos), caret: pos + 2 }
+      : null;
   const ask = (doc: string, pos: number) =>
     remembered<NoteFlowAnswer>(`para-in-note:${pos}`, doc, () =>
       noteFlow(doc, "para-in-note", { pos }),
@@ -1160,12 +1374,16 @@ function onNoteParabreak(): Pick<StructureAction, "enabled" | "run" | "resolve">
       : { text: answer.edit.text, caret: answer.edit.caret };
   return {
     enabled(ctx) {
-      return ask(ctx.doc, ctx.pos)?.enabled === true;
+      return local(ctx.doc, ctx.pos) !== null || ask(ctx.doc, ctx.pos)?.enabled === true;
     },
     run(doc, pos) {
+      const here = local(doc, pos);
+      if (here) return here;
       return editOf(ask(doc, pos));
     },
     async resolve(doc, pos) {
+      const here = local(doc, pos);
+      if (here) return here;
       const answer = await rememberedNow<NoteFlowAnswer>(`para-in-note:${pos}`, doc, () =>
         noteFlow(doc, "para-in-note", { pos }),
       );
@@ -1223,15 +1441,26 @@ export function structureAt(doc: string, pos: number): Structure | null {
 export function likelyStructure(doc: string, pos: number, structure: Structure): boolean {
   const sc = scan(doc);
   const stack = stackAt(sc, pos);
-  // A note body is innermost even when the note sits inside a list item or a
-  // table cell: Enter and Ctrl+Enter there belong to the note, not to the
-  // structure that encloses it.
-  const inNote = stack.some(
-    (n) => n.hash && opensNoteBody(canonicalName(n.name)) && inBody(sc, n, pos),
-  );
-  if (structure === "note") return inNote;
-  if (inNote) return false;
-  return stack.some((n) => n.role === structure);
+  // Innermost wins, read off the nesting order the scan already has: a note
+  // inside a list item is a note, and a list inside a note body is a list.
+  // Taking the note whenever one appears anywhere in the stack made Enter
+  // inside a list in a note into a newline in the note and refused the list's
+  // own operations there.
+  for (let i = stack.length - 1; i >= 0; i--) {
+    const n = stack[i];
+    if (n.hash && opensNoteBody(canonicalName(n.name))) {
+      if (inBody(sc, n, pos)) return structure === "note";
+      continue;
+    }
+    if (n.role === "list" || n.role === "table" || n.role === "heading") {
+      // `n.to` is one past the closing bracket: a caret just after the list is
+      // outside it. Treating that boundary as inside claimed Enter at the end
+      // of a list and swallowed the new paragraph the writer was starting.
+      if (pos < n.to) return n.role === structure;
+      continue;
+    }
+  }
+  return false;
 }
 
 function asStructure(name: string | null | undefined): Structure | null {

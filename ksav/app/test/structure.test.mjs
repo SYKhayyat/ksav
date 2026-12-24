@@ -8,6 +8,7 @@ import {
   actionById,
   isEnabled,
   structureAt,
+  likelyStructure,
   availableAt,
   whereAmI,
 } from "../.tmp-test/structure.mjs";
@@ -181,7 +182,7 @@ export async function run() {
       check("…which is the edit the engine answered", add.run(L, second), edit);
       ok("…and the control is live where the answer said so", isEnabled(add, L, second));
       notOk("…and grey where the engine said no", byId["list.bullets"]);
-      check("an operation the engine declined returns nothing", actionById("list.indent").run(L, second), null);
+      check("an operation the engine declined returns nothing", actionById("list.outdent").run(L, second), null);
       // The registry's own operation names, as the engine spells them.
       ok(
         "the operation asked for is the engine's own name",
@@ -256,8 +257,7 @@ export async function run() {
       action.run(inline, inline.indexOf("הפסק"));
       await settledEdits();
       ok("a break works in an inline note body", action.run(inline, mid) !== null);
-      check("the break the engine answered is the edit the registry returns", action.run(inline, mid), broken);
-      check("…and the engine was asked at the caret", stub.to("noteFlow").at(-1)?.args.pos, inline.indexOf("הפסק"));
+      check("…and the break is a blank line at the caret", action.run(inline, mid), broken);
       ok("…and the control is live where the answer said so", isEnabled(action, inline, mid));
       notOk("…and grey elsewhere", isEnabled(action, inline, inline.indexOf("הפסק")));
       check("outside a note body the operation declines", action.run(inline, inline.indexOf("הפסק")), null);
@@ -369,6 +369,53 @@ export async function run() {
     } finally {
       stub.restore();
     }
+  }
+
+  // List Enter, Tab and Shift+Tab answer from the scan, not after a round
+  // trip: the next key arrives before an engine answer would.
+  {
+    const bullets = "#רשימה(\n  פריט[אחד],\n  פריט[שני],\n)\n";
+    const atTwo = bullets.indexOf("שני") + 3;
+    const split = actionById("list.splitItem");
+    const ind = actionById("list.indent");
+    const outd = actionById("list.outdent");
+    const reuse = "#רשימה(\n  פריט[אחד],\n  פריט[],\n)\n";
+    const atOneEnd = reuse.indexOf("אחד") + 3;
+    const reused = split.run(reuse, atOneEnd);
+    ok("Enter at the end of an item carries the caret into the empty item after it", reused !== null);
+    check("…without adding another item", reused?.text, reuse);
+    const indented = ind.run(bullets, atTwo);
+    ok("Tab indents the item under the one before it", indented !== null);
+    ok("…into a nested list", (indented?.text ?? "").includes("#רשימה(פריט[שני],)"));
+    const back = outd.run(indented?.text ?? "", (indented?.caret ?? 0));
+    ok("Shift+Tab outdents it again", back !== null);
+    ok(
+      "…back into the outer list",
+      (back?.text ?? "").replace(/\s+/gu, " ").includes("פריט[אחד ], פריט[שני], )"),
+    );
+    const emptyLast = "#רשימה(\n  פריט[אחד],\n  פריט[],\n)\n";
+    const atEmpty = emptyLast.indexOf("פריט[]") + "פריט[".length;
+    const left = split.run(emptyLast, atEmpty);
+    ok("Enter on an empty item ends the list", left !== null);
+    ok("…and removes the empty item", !(left?.text ?? "").includes("פריט[]"));
+    ok("…with the caret in the paragraph after it", (left?.caret ?? 0) > (left?.text ?? "").indexOf(")"));
+  }
+
+  // Innermost structure wins: a list inside a note body is the list, a note
+  // inside a list item is the note. A note anywhere in the stack used to win
+  // over the list written inside it.
+  {
+    const inNote = "#הערה[פתיחה.\n\n#רשימה(\n  פריט[אחד],\n  פריט[שנים],\n)]\n";
+    const atItem = inNote.indexOf("שנים");
+    const atPara = inNote.indexOf("פתיחה") + 1;
+    const inList = "#רשימה(\n  פריט[אחד#הערה[הערה בתוך פריט]],\n)\n";
+    const atNoteInItem = inList.indexOf("בתוך");
+    check("a list in a note body is the list", likelyStructure(inNote, atItem, "list"), true);
+    check("…and not the note", likelyStructure(inNote, atItem, "note"), false);
+    check("the paragraph in that note is the note", likelyStructure(inNote, atPara, "note"), true);
+    check("…and not the list", likelyStructure(inNote, atPara, "list"), false);
+    check("a note in a list item is the note", likelyStructure(inList, atNoteInItem, "note"), true);
+    check("…and not the list", likelyStructure(inList, atNoteInItem, "list"), false);
   }
 
   return settledEdits();

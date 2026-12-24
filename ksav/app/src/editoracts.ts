@@ -297,6 +297,39 @@ export function runStructureActionWhenReady(
   const caret = first.state.selection.main.head;
   const pos = sticky ? (structure.structureNear(doc, caret)?.pos ?? caret) : caret;
   if (action.structure !== "note" && structure.likelyStructure(doc, pos, "note")) return false;
+  pendingStructure.push({ action, sticky });
+  if (!structureWorking) void pumpStructure();
+  return true;
+}
+
+/**
+ * Structural operations asked for faster than the registry answers are run one
+ * after another, each at the caret the one before left.
+ *
+ * Tab pressed twice to indent a bullet two levels used to send two asks about
+ * the same old text and caret; the answers were computed against a document the
+ * first had already changed, and the item came out split in the middle of a
+ * word. The key press is still claimed synchronously; only the applying waits
+ * its turn.
+ */
+type PendingStructure = { action: structure.StructureAction; sticky: boolean };
+const pendingStructure: PendingStructure[] = [];
+let structureWorking = false;
+
+function pumpStructure(): Promise<void> {
+  const next = pendingStructure.shift();
+  if (!next) {
+    structureWorking = false;
+    return Promise.resolve();
+  }
+  structureWorking = true;
+  const view = runtime.view;
+  if (!view || !next.action.resolve) return pumpStructure();
+  const action = next.action;
+  const doc = docTextOf(view.state.doc);
+  const caret = view.state.selection.main.head;
+  const pos = next.sticky ? (structure.structureNear(doc, caret)?.pos ?? caret) : caret;
+  if (action.structure !== "note" && structure.likelyStructure(doc, pos, "note")) return pumpStructure();
   /**
    * What the writer typed while the answer was in flight, if it was a plain
    * insertion at or after the caret where the key was pressed.
@@ -320,13 +353,13 @@ export function runStructureActionWhenReady(
     if (removed !== 0 || pre < at) return null;
     return { at: pre, text: now.slice(pre, now.length - suf) };
   };
-  const attempt = (askedDoc: string, askedPos: number, depth: number): void => {
-    const resolve = action.resolve!;
-    void resolve(askedDoc, askedPos)
+  const attempt = (askedDoc: string, askedPos: number, depth: number): Promise<void> =>
+    action
+      .resolve!(askedDoc, askedPos)
       .then((edit) => {
-        const view = runtime.view;
-        if (!view || !edit) return;
-        const now = docTextOf(view.state.doc);
+        const v = runtime.view;
+        if (!v || !edit) return;
+        const now = docTextOf(v.state.doc);
         if (now !== askedDoc) {
           const kept = typedAfter(askedDoc, now, askedPos);
           if (kept) {
@@ -339,9 +372,9 @@ export function runStructureActionWhenReady(
           // The writer kept going in a way this cannot place. Ask again for
           // where they are now, a bounded number of times: a key press should
           // not become a loop of rewrites.
-          const head = view.state.selection.main.head;
+          const head = v.state.selection.main.head;
           if (depth < 4 && structure.likelyStructure(now, head, action.structure)) {
-            attempt(now, head, depth + 1);
+            return attempt(now, head, depth + 1);
           }
           return;
         }
@@ -351,9 +384,7 @@ export function runStructureActionWhenReady(
         requestAnimationFrame(updateContextBar);
       })
       .catch((e: unknown) => console.warn("ksav: a structural operation did not answer", e));
-  };
-  attempt(doc, pos, 0);
-  return true;
+  return attempt(doc, pos, 0).then(() => pumpStructure());
 }
 
 /**

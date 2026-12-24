@@ -7795,7 +7795,13 @@
   let want_inside = יישור_כותרת in ("פנים", "פנימי", "inside", "inner")
   let head_align(p) = {
     if not (want_outside or want_inside) { center } else {
-      let outside_left = if דו_צדדי { _rc_outside_is_left(p, bind_right) } else { not bind_right }
+      // One-sided has no spine, but it still has the binding the sefer will
+      // be sewn at: for Hebrew on the right, for English on the left. Outside
+      // is the far edge from it — the same edge `_sn_column` calls outside on
+      // a one-sided page. This used to be `not bind_right`, which put a
+      // Hebrew head on the binding edge (the right) while the side column on
+      // the same page put "outside" on the left.
+      let outside_left = if דו_צדדי { _rc_outside_is_left(p, bind_right) } else { bind_right }
       let want_left = if want_outside { outside_left } else { not outside_left }
       if want_left { left } else { right }
     }

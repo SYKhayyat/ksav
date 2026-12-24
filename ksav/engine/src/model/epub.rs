@@ -47,7 +47,6 @@ pub fn export(doc: &Document, assets: &Assets) -> Exported {
         anchor_chapter: HashMap::new(),
         next_bookmark: 0,
         note_count: 0,
-        in_note: false,
         warnings: Vec::new(),
         warned: HashSet::new(),
         current_line: None,
@@ -111,7 +110,6 @@ struct Exporter<'a> {
     anchor_chapter: HashMap<u32, usize>,
     next_bookmark: u32,
     note_count: u32,
-    in_note: bool,
     warnings: Vec<Warning>,
     warned: HashSet<String>,
     current_line: Option<usize>,
@@ -738,21 +736,9 @@ impl Exporter<'_> {
 
 impl Exporter<'_> {
     fn write_note(&mut self, note: &Note) {
-        if self.in_note {
-            self.warn(
-                "nested note",
-                "a note inside a note has no EPUB equivalent — its text is kept inside the outer footnote"
-                    .to_string(),
-            );
-            self.next_mark += package::collect_index_marks(&note.body).len() as u32;
-            let text = package::flow_text(&note.body);
-            let text = text.trim();
-            if !text.is_empty() {
-                let shown = format!(" ({text})");
-                self.write_text(&shown);
-            }
-            return;
-        }
+        // EPUB has no note inside a note restriction: the inner note is a
+        // note of its own in the same series, its marker at the place it was
+        // written and its aside beside its parent's, at any depth.
         self.warn_note_destination(note);
         self.note_count += 1;
         let id = self.note_count;
@@ -760,8 +746,8 @@ impl Exporter<'_> {
             "<a epub:type=\"noteref\" id=\"fnref{id}\" href=\"#fn{id}\">[{id}]</a>"
         ));
         let outer = std::mem::take(&mut self.out);
-        let was_in_note = self.in_note;
-        self.in_note = true;
+        // The asides of the notes inside this one go after it, not before.
+        let at = self.notes.len();
         self.out.push_str(&format!(
             "<aside epub:type=\"footnote\" id=\"fn{id}\"><p><a href=\"#fnref{id}\">[{id}]</a> "
         ));
@@ -779,9 +765,8 @@ impl Exporter<'_> {
             self.write_block(block, 0);
         }
         self.out.push_str("</aside>");
-        self.in_note = was_in_note;
         let aside = std::mem::replace(&mut self.out, outer);
-        self.notes.push(aside);
+        self.notes.insert(at, aside);
     }
 
     fn warn_note_destination(&mut self, note: &Note) {
@@ -1412,7 +1397,6 @@ mod tests {
         for wanted in [
             "note channel",
             "region note",
-            "nested note",
             "region shown",
             "LaTeX escape block",
             "#גופן_שונה",
@@ -1423,6 +1407,12 @@ mod tests {
                 "no warning for {wanted}: {features:?}"
             );
         }
+        // EPUB has a real note inside a note: nothing is flattened, so no
+        // warning names it.
+        assert!(
+            !features.contains(&"nested note"),
+            "a nested note in EPUB is a note: {features:?}"
+        );
         assert!(exported
             .warnings
             .iter()
@@ -1637,6 +1627,75 @@ mod tests {
             .collect();
         assert!(positions.windows(2).all(|w| w[0] < w[1]), "sefarim are not in Shas order: {index}");
         assert!(index.contains("href=\"#ksav_ref_"), "{index}");
+    }
+
+    /// EPUB has no note-inside-a-note restriction: every depth is a real
+    /// note in the same series, its marker where it was written and its
+    /// aside beside its parent's, both ways linked.
+    #[test]
+    fn a_note_inside_a_note_is_a_real_note_four_deep() {
+        let body = "טקסט#הערה[רמה1 #הערה[רמה2 #הערה[רמה3 #הערה[רמה4]]]] סוף.\n";
+        let cfg = rtl_setup();
+        let (exported, files) = package(body, &cfg, &Assets::default());
+        let chapter = text_of(&files, "OEBPS/text/chapter1.xhtml");
+
+        for id in 1..=4u32 {
+            assert!(
+                chapter.contains(&format!("id=\"fnref{id}\" href=\"#fn{id}\"")),
+                "no noteref {id}: {chapter}"
+            );
+            assert!(
+                chapter.contains(&format!("<aside epub:type=\"footnote\" id=\"fn{id}\">")),
+                "no aside {id}: {chapter}"
+            );
+            assert!(
+                chapter.contains(&format!("<a href=\"#fnref{id}\">[{id}]</a>")),
+                "no back link {id}: {chapter}"
+            );
+        }
+        // The inner asides follow the outer one.
+        let mut last = 0;
+        for id in 1..=4u32 {
+            let at = chapter
+                .find(&format!("<aside epub:type=\"footnote\" id=\"fn{id}\">"))
+                .unwrap_or_else(|| panic!("no aside {id}: {chapter}"));
+            assert!(at > last, "asides are out of order: {chapter}");
+            last = at;
+        }
+        let positions: Vec<usize> = ["רמה1", "רמה2", "רמה3", "רמה4"]
+            .into_iter()
+            .map(|t| {
+                chapter
+                    .find(t)
+                    .unwrap_or_else(|| panic!("{t} missing: {chapter}"))
+            })
+            .collect();
+        assert!(
+            positions.windows(2).all(|w| w[0] < w[1]),
+            "note text is out of order: {chapter}"
+        );
+        assert!(
+            !exported.warnings.iter().any(|w| w.feature == "nested note"),
+            "a nested note in EPUB is a note: {:?}",
+            exported.warnings
+        );
+    }
+
+    /// A list, a table and a bold run inside a note keep their structure, and
+    /// the notes inside them are real notes of the same series.
+    #[test]
+    fn a_list_a_table_and_a_nested_note_inside_a_note_keep_their_structure() {
+        let body = "#הערה[פסקה\n\n#רשימה(פריט[אחד#הערה[ברשימה]])\n\n#טבלה(עמודות: 1, תא[בתא#הערה[בתא]])\n\n#הדגשה[מודגש]]\n";
+        let cfg = rtl_setup();
+        let (_exported, files) = package(body, &cfg, &Assets::default());
+        let chapter = text_of(&files, "OEBPS/text/chapter1.xhtml");
+        for needle in ["<ul>", "<table>", "<strong>", "ברשימה", "בתא", "מודגש"] {
+            assert!(chapter.contains(needle), "{needle} missing: {chapter}");
+        }
+        assert!(
+            chapter.contains("<aside epub:type=\"footnote\" id=\"fn3\">"),
+            "{chapter}"
+        );
     }
 
 }

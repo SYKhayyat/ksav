@@ -351,6 +351,31 @@ fn headings_deeper_than_nine_keep_their_depth_in_the_heading_services() {
     );
 }
 
+/// A heading level the writer typed by accident — a number past any real
+/// depth — is refused at once with the limit in the sentence, not handed to
+/// Typst where every level costs time and a hundred million never returns.
+#[test]
+fn a_gigantic_heading_level_is_refused_instead_of_hanging() {
+    let source = "#כותרת(רמה: 4294967295)[א]\n";
+    let started = std::time::Instant::now();
+    let diags = probe::layout(source, &DocConfig::default())
+        .expect_err("a heading four billion levels deep is not a heading");
+    let said = diags
+        .iter()
+        .map(|d| d.message.clone())
+        .collect::<Vec<_>>()
+        .join(" | ");
+    assert!(
+        said.contains("1000") && (said.contains("רמה") || said.to_lowercase().contains("level")),
+        "the refusal has to name the limit and the argument: {said}"
+    );
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "refusing an impossible level took {:?}",
+        started.elapsed()
+    );
+}
+
 /// The page itself lays out headings at 10, 12 and 30, and each enters the
 /// table of contents as a heading rather than disappearing or flattening.
 #[test]

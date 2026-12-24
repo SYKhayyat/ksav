@@ -7328,6 +7328,7 @@
   // exporting in the first place. The page styling below is print styling.
   let c = _cfg_with(_hd_cfg.get(), _hd_own.get())
   let lvl = it.level
+  _hd_check_level(lvl)
   if target() == "html" {
     // Emit a real <h1>…<h6> carrying only the heading's own text: the wrapper
     // keeps Typst's heading counter stepping (so in-body numbering can display),
@@ -8523,7 +8524,23 @@
 // is also why a plain `= פרק` gets the global and nothing else — nothing set it.
 // Strays go to `heading` itself, so `#כותרת1(outlined: false)[…]` reaches the
 // element and a misspelled knob gets Typst's own error naming it.
+// A heading level is a number, and a document can arrive with any number in it.
+// Typst builds a heading's outline/counter entry per level, so
+// `#כותרת(רמה: 4294967295)[א]` spent over twenty seconds and still never
+// compiled. One thousand levels is far beyond any sefer and still a quick
+// compile; past it the argument itself is refused with a sentence, before
+// Typst is asked to allocate anything for it.
+#let _hd_max_level = 1000
+#let _hd_check_level(lvl) = {
+  if lvl > _hd_max_level {
+    panic(
+      "כותרת: רמה מקבלת בין 1 ל־" + str(_hd_max_level)
+        + " · heading: level takes 1 to " + str(_hd_max_level)
+    )
+  }
+}
 #let _hd_styled(lvl, body, named) = {
+  _hd_check_level(lvl)
   // בתוכן — does this heading enter #תוכן? Typst's own name for it is `outlined`,
   // which has always worked here because strays go to `heading` itself; what it
   // did not have was a Hebrew name, so the one thing a writer needs to keep a
@@ -8568,6 +8585,7 @@
   _cfg_strict("כותרת_בהערה", rest)
   let c = _hd_cfg.get()
   let lvl = calc.max(רמה, 1)
+  _hd_check_level(lvl)
   // Three layers under the register's own three, and in this order: the
   // document's headings at this level, then the class, then this heading.
   //

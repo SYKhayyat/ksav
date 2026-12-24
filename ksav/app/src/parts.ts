@@ -33,18 +33,88 @@ export interface Part {
  */
 export function referenced(body: string): string[] {
   const out: string[] = [];
+  const add = (name: string | undefined) => {
+    const n = name?.trim();
+    if (n && !out.includes(n)) out.push(n);
+  };
   for (const line of body.split("\n")) {
     const m = /^\s*#(?:כלול|include_part)\(\s*(?:"([^"]*)"|'([^']*)')\s*\)\s*$/u.exec(line);
-    let name = (m?.[1] ?? m?.[2])?.trim();
-    // A parallel text names its other side the same way, and its body has to
-    // travel on the request too (#277).
-    if (!name) {
-      const p = /^\s*#(?:מקביל|parallel)\(\s*(?:"([^"]*)"|'([^']*)')(?:\s*,[^)]*)?\)\s*$/u.exec(line);
-      name = (p?.[1] ?? p?.[2])?.trim();
-    }
-    if (name && !out.includes(name)) out.push(name);
+    add(m?.[1] ?? m?.[2]);
+  }
+  // A parallel text names its other side the same way, and its body has to
+  // travel on the request too (#277). Unlike an inclusion directive, which the
+  // engine reads as a line, a parallel declaration is a real Typst call and its
+  // argument list may wrap across lines. Reading it line by line found no name
+  // and sent no right side, and the engine then paired the document with an
+  // empty one in silence.
+  for (const name of parallelNames(body)) add(name);
+  return out;
+}
+
+/**
+ * The other-side names of the block-level `#מקביל("…", …)` / `#parallel("…",
+ * …)` declarations in a body, in order.
+ *
+ * The call's argument list is read as syntax rather than as a line: quotes and
+ * nested parens are respected so a name with a paren in it survives, and a call
+ * whose `(` opens on one line may close on another. Only a call that is the
+ * whole of its own line is a declaration, as prose about the command is not the
+ * command.
+ */
+function parallelNames(body: string): string[] {
+  const out: string[] = [];
+  const start = /^[ \t]*#(?:מקביל|parallel)\(/gmu;
+  let m: RegExpExecArray | null;
+  while ((m = start.exec(body))) {
+    const open = m.index + m[0].length - 1;
+    const close = matchingParen(body, open);
+    if (close < 0) continue;
+    // The call must own its line: only whitespace (or a comment) may follow it.
+    const lineEnd = body.indexOf("\n", close);
+    const rest = body.slice(close + 1, lineEnd < 0 ? body.length : lineEnd);
+    if (!/^[ \t]*(?:(\/\/|\/\*).*)?$/u.test(rest)) continue;
+    const first = firstStringArg(body.slice(open + 1, close));
+    if (first) out.push(first);
   }
   return out;
+}
+
+/** The index of the `)` matching the `(` at `open`, or -1 if it never closes. */
+function matchingParen(text: string, open: number): number {
+  let depth = 0;
+  for (let i = open; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === '"' || ch === "'") {
+      i = stringEnd(text, i);
+      if (i < 0) return -1;
+      continue;
+    }
+    if (ch === "(") depth++;
+    else if (ch === ")") {
+      depth--;
+      if (depth === 0) return i;
+    }
+  }
+  return -1;
+}
+
+/** The index of the closing quote of the string opening at `at`, or -1. */
+function stringEnd(text: string, at: number): number {
+  const quote = text[at];
+  for (let i = at + 1; i < text.length; i++) {
+    if (text[i] === "\\") i++;
+    else if (text[i] === quote) return i;
+  }
+  return -1;
+}
+
+/** The first positional argument, when it is a string literal. */
+function firstStringArg(args: string): string | null {
+  let i = 0;
+  while (i < args.length && /\s/u.test(args[i])) i++;
+  if (args[i] !== '"' && args[i] !== "'") return null;
+  const end = stringEnd(args, i);
+  return end < 0 ? null : args.slice(i + 1, end).replace(/\\(["'])/gu, "$1");
 }
 
 /**

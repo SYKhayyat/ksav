@@ -143,8 +143,11 @@ function silentCatches() {
  * the store's keys cannot be listed, because the index in hand is the best answer.
  * 56 since 0f53a2c7 (#442): `tagselect`'s ask answers "no tag" when the engine's
  * `tags` service cannot be asked — the selection keys have nothing to act on.
+ * 55 since e507cc1c: the background file save now reports a failed write on the
+ * same failure banner a manual save raises instead of swallowing it, so its catch
+ * is no longer silent.
  */
-const TOTAL = 56;
+const TOTAL = 55;
 
 export async function run() {
   const silent = silentCatches();

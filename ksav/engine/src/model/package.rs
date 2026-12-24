@@ -1233,7 +1233,22 @@ pub fn index_list(kind: &IndexKind, options: &[Opt], marks: &[IndexMark]) -> Ind
                 }));
             }
         }
-        IndexKind::Places => {}
+        IndexKind::Places => {
+            let mut seen: Vec<String> = Vec::new();
+            for m in marks.iter().filter(|m| m.class == "מראה_מקום") {
+                let key = m.reference.clone().unwrap_or_default();
+                if seen.contains(&key) {
+                    continue;
+                }
+                seen.push(key);
+                items.push(IndexItem::Entry(IndexEntry {
+                    text: m.printed.clone(),
+                    anchors: vec![m.anchor],
+                    indent: 0,
+                    bold: false,
+                }));
+            }
+        }
     }
     IndexList {
         title,
@@ -1257,9 +1272,8 @@ fn has_index_flow(flow: &Flow, found: &mut bool) {
         }
         match &block.kind {
             BlockKind::Index(_) => *found = true,
-            BlockKind::Paragraph(inlines) | BlockKind::Heading(super::Heading { body: inlines, .. }) => {
-                has_index_inlines(inlines, found);
-            }
+            BlockKind::Paragraph(inlines) => has_index_inlines(inlines, found),
+            BlockKind::Heading(h) => has_index_inlines(&h.body, found),
             BlockKind::List(l) => {
                 for entry in &l.items {
                     match entry {
@@ -1502,9 +1516,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_mark_list_collects_one_class_in_order_of_first_appearance() {
+    fn a_mark_list_collects_one_class_and_a_place_list_dedupes_by_ref() {
         let flow = super::super::lower(
-            "#גמרא(\"ברכות\", \"ב.\")\n\n#גמרא(\"שבת\", \"ג.\")\n",
+            "#גמרא(\"ברכות\", \"ב.\")\n\n#גמרא(\"שבת\", \"ג.\")\n\n#מראה_מקום([ברכות ב.], מקור: \"girsa:bavli/berakhot/2a:1\")\n",
         );
         let marks = collect_index_marks(&flow);
         let list = index_list(&IndexKind::Marks("גמרא".to_string()), &[], &marks);
@@ -1519,8 +1533,19 @@ mod tests {
             .collect();
         assert_eq!(
             entries,
-            vec![("ברכות ב.", vec![1]), ("שבת ג.", vec![2])]
+            vec![("ברכות ב.", vec![1u32]), ("שבת ג.", vec![2u32])]
         );
+
+        let places = index_list(&IndexKind::Places, &[], &marks);
+        assert_eq!(places.title, None);
+        assert_eq!(places.items.len(), 1);
+        match &places.items[0] {
+            IndexItem::Entry(entry) => {
+                assert_eq!(entry.text, "ברכות ב.");
+                assert_eq!(entry.anchors, vec![3]);
+            }
+            IndexItem::Group(_) => panic!("a place list has no group heading"),
+        }
     }
 
     #[test]

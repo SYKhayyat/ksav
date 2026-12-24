@@ -2890,7 +2890,7 @@ mod tests {
         let heading = document.find("מפתח הענינים").expect("the index title");
         let index = &document[heading..];
         let positions: Vec<usize> = ["גמרא", "שבת", "הדלקה", "תפילין"]
-            .iter()
+            .into_iter()
             .map(|entry| index.find(entry).unwrap_or_else(|| panic!("{entry} missing from {index}")))
             .collect();
         assert!(positions.windows(2).all(|w| w[0] < w[1]), "entries are not sorted: {index}");
@@ -2913,7 +2913,7 @@ mod tests {
         let index = &document[heading..];
         assert!(index.contains("משנה וגמרא"), "the kind group heading is missing: {index}");
         let positions: Vec<usize> = ["ברכות", "שבת", "בבא בתרא"]
-            .iter()
+            .into_iter()
             .map(|entry| index.find(entry).unwrap_or_else(|| panic!("{entry} missing from {index}")))
             .collect();
         assert!(positions.windows(2).all(|w| w[0] < w[1]), "sefarim are not in Shas order: {index}");

@@ -464,8 +464,23 @@ function applyParagraphStyle(value: string) {
     return;
   }
   const action = structure.actionById(`heading.level${want}`);
-  if (action) chromeWiring().runStructureAction(action);
-  runtime.view.focus();
+  // The registry lists levels 1–9, but the model has no ceiling: the number box
+  // is documented as the way to reach a deeper level, and asking for 12 found
+  // no action and did nothing at all. Ask the engine for any level it did not
+  // list, the same `headingedit make` the listed levels use.
+  if (action) {
+    chromeWiring().runStructureAction(action);
+    runtime.view.focus();
+    return;
+  }
+  voidAction("general", async () => {
+    const edit = await heads.makeHeading(doc, pos, want);
+    if (!edit) return;
+    runtime.editDoc(edit.text, edit.caret, { scrollIntoView: true });
+    if (edit.text !== doc) scheduleCompile();
+    chromeWiring().refreshContextBar();
+    runtime.view.focus();
+  });
 }
 
 /**

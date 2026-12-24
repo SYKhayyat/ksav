@@ -144,6 +144,11 @@ export function contentsDepth(doc: string): number | null {
 
 // ---------------------------------------------------------------- the edits
 
+/** Make the line at `pos` a heading at any whole level, 1 or deeper. */
+export function makeHeading(doc: string, pos: number, level: number): Promise<Edit | null> {
+  return act(doc, pos, "make", { level });
+}
+
 /** One level shallower — Shift+Tab on a heading, in every outliner. */
 export function promote(doc: string, h: HeadingRow): Promise<Edit | null> {
   return act(doc, h.from, "promote");

@@ -447,6 +447,23 @@ export const EN: Dict = {
   "find.close": "close",
   "find.Go to line": "Go to line",
   "find.go": "go",
+  // The rest of CodeMirror's own phrases, keyed on the library's literal.
+  "find.Completions": "Completions",
+  "find.Selection deleted": "Selection deleted",
+  "find.Folded lines": "Folded lines",
+  "find.Unfolded lines": "Unfolded lines",
+  "find.to": "to",
+  "find.folded code": "folded code",
+  "find.unfold": "unfold",
+  "find.Fold line": "Fold line",
+  "find.Unfold line": "Unfold line",
+  "find.Diagnostics": "Diagnostics",
+  "find.No diagnostics": "No diagnostics",
+  "find.replaced match on line $": "replaced match on line $",
+  "find.replaced $ matches": "replaced $ matches",
+  "find.current match": "current match",
+  "find.on line": "on line",
+  "find.Control character": "Control character",
   illegalPageLevel:
     "A page cannot start inside a list, a table, a heading or a note — close it first.",
   illegalInHeading:

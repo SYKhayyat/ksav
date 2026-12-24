@@ -1406,7 +1406,10 @@ behind."
          (file (expand-file-name "sefer.ksav" dir)))
     (unwind-protect
         (progn
-          (with-temp-file file (insert "ישן\n"))
+          ;; Fixed coding, or an Emacs whose locale is not UTF-8 stops in batch
+          ;; to ask which coding system can hold these letters.
+          (let ((coding-system-for-write 'utf-8-unix))
+            (with-temp-file file (insert "ישן\n")))
           (set-file-modes file #o640)
           (let ((buffer-file-name file))
             (ksav--write-file-atomically "חדש\n"))
@@ -1414,7 +1417,10 @@ behind."
                            (insert-file-contents file)
                            (buffer-string))
                          "חדש\n"))
-          (should (equal (file-modes file) #o640))
+          ;; Windows does not keep Unix permission bits; this half can only be
+          ;; measured where the filesystem has them.
+          (unless (eq system-type 'windows-nt)
+            (should (equal (file-modes file) #o640)))
           (should (equal (directory-files dir nil "^\\.ksav-saving-") nil)))
       (delete-directory dir t))))
 

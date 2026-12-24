@@ -536,8 +536,6 @@ export function insertCommand(he: string): boolean {
     setStatus(t("registryMissing"), "warn");
     return true;
   }
-  void insertSnippet(c.insert).catch((e: unknown) => {
-    console.warn("ksav: the insertion did not answer", e);
-  });
+  voidAction("general", () => insertSnippet(c.insert));
   return true;
 }

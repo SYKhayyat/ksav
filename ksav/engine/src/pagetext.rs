@@ -177,6 +177,16 @@ fn assemble(runs: Vec<Run>) -> Vec<PageLine> {
         match found {
             Some(i) => {
                 let o = &mut open[i];
+                // Two runs on one line with a visible gap between them are two
+                // printed pieces — a list marker and its text, a tab, a number
+                // and its word — and the page shows a space there even when
+                // neither run carries a space character of its own.
+                let space = gap(o, &run) > 0.2 * o.size.max(run.size)
+                    && !o.text.ends_with(char::is_whitespace)
+                    && !run.text.starts_with(char::is_whitespace);
+                if space {
+                    o.text.push(' ');
+                }
                 o.text.push_str(&run.text);
                 o.last_x = run.x;
                 o.last_w = run.width;

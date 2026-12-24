@@ -155,6 +155,15 @@ export async function run() {
       [...document.querySelectorAll("#font-face-box option")].some((o) => o.value === "David Libre"),
     );
     await page.selectOption("#font-face-box", bundled ? "David Libre" : "");
+    // The insertion waits for the engine; wait for it before reading the box.
+    await page
+      .waitForFunction(
+        (sel) => document.querySelector(sel)?.textContent?.includes("#גופן_שונה(") ?? false,
+        source,
+        { timeout: 5000 },
+      )
+      .catch(() => {});
+    await settles("#font-face-box", "value", bundled ? "David Libre" : "");
     check("the font box shows the caret's font", await page.inputValue("#font-face-box"), bundled ? "David Libre" : "");
     if (bundled) {
       check(

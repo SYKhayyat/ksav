@@ -27,6 +27,7 @@ import type { EditorView, KeyBinding } from "@codemirror/view";
 import { deleteCharBackward, deleteCharForward } from "@codemirror/commands";
 import type { NoteFlowAnswer } from "./api";
 import { minimalChange } from "./diff";
+import { beginEdit } from "./editgate";
 import { noteFlow, remembered } from "./edits";
 import * as panes from "./panes";
 import * as panestate from "./panestate";
@@ -400,17 +401,20 @@ export function deleteIntoNote(
   // The key is claimed while the engine answers, and the editor's own key runs
   // when the answer is "the caret is not at a marker" — never a swallowed key.
   const fallback = forward ? deleteCharForward : deleteCharBackward;
-  const answered = ask(sel).then(
-    (answer) => {
-      // The offsets in an answer are about the text it was asked over; a
-      // writer who typed in the meantime has moved every one of them.
-      if (docTextOf(view.state.doc) !== doc) return;
-      if (!apply(answer)) fallback(view);
-    },
-    () => {
-      if (docTextOf(view.state.doc) === doc) fallback(view);
-    },
-  );
+  const end = beginEdit();
+  const answered = ask(sel)
+    .then(
+      (answer) => {
+        // The offsets in an answer are about the text it was asked over; a
+        // writer who typed in the meantime has moved every one of them.
+        if (docTextOf(view.state.doc) !== doc) return;
+        if (!apply(answer)) fallback(view);
+      },
+      () => {
+        if (docTextOf(view.state.doc) === doc) fallback(view);
+      },
+    )
+    .finally(end);
   void answered;
   return true;
 }

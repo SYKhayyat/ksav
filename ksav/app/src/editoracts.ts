@@ -18,9 +18,11 @@
 // refusal is a sentence on the status line, not a silent nothing.
 
 import { unfoldAll, foldEffect, foldService } from "@codemirror/language";
+import { indentLess, indentMore } from "@codemirror/commands";
 import type { EditorView } from "@codemirror/view";
 import type { CommandEditAnswer, EditAnswer } from "./api";
 import { commandEdit, listEdit } from "./edits";
+import { beginEdit } from "./editgate";
 import { docLang } from "./insertion";
 import { noteAction } from "./macros";
 import { scheduleCompile } from "./compile";
@@ -289,6 +291,7 @@ export function runStructureActionOnce(action: structure.StructureAction, sticky
 export function runStructureActionWhenReady(
   action: structure.StructureAction,
   sticky = false,
+  fallback?: () => void,
 ): boolean {
   if (!runtime.view || !action.resolve) return false;
   noteAction(action.id);
@@ -297,7 +300,7 @@ export function runStructureActionWhenReady(
   const caret = first.state.selection.main.head;
   const pos = sticky ? (structure.structureNear(doc, caret)?.pos ?? caret) : caret;
   if (action.structure !== "note" && structure.likelyStructure(doc, pos, "note")) return false;
-  pendingStructure.push({ action, sticky });
+  pendingStructure.push({ action, sticky, fallback });
   if (!structureWorking) void pumpStructure();
   return true;
 }
@@ -312,7 +315,11 @@ export function runStructureActionWhenReady(
  * word. The key press is still claimed synchronously; only the applying waits
  * its turn.
  */
-type PendingStructure = { action: structure.StructureAction; sticky: boolean };
+type PendingStructure = {
+  action: structure.StructureAction;
+  sticky: boolean;
+  fallback?: () => void;
+};
 const pendingStructure: PendingStructure[] = [];
 let structureWorking = false;
 
@@ -330,6 +337,16 @@ function pumpStructure(): Promise<void> {
   const caret = view.state.selection.main.head;
   const pos = next.sticky ? (structure.structureNear(doc, caret)?.pos ?? caret) : caret;
   if (action.structure !== "note" && structure.likelyStructure(doc, pos, "note")) return pumpStructure();
+  // The answer is an edit like any other: keys pressed while it is out wait
+  // for it to land (`editgate.ts`), so the offsets it carries are still the
+  // ones the caret sees when its turn comes.
+  const end = beginEdit();
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    end();
+  };
   /**
    * What the writer typed while the answer was in flight, if it was a plain
    * insertion at or after the caret where the key was pressed.
@@ -358,7 +375,10 @@ function pumpStructure(): Promise<void> {
       .resolve!(askedDoc, askedPos)
       .then((edit) => {
         const v = runtime.view;
-        if (!v || !edit) return;
+        if (!v || !edit) {
+          finish();
+          return;
+        }
         const now = docTextOf(v.state.doc);
         if (now !== askedDoc) {
           const kept = typedAfter(askedDoc, now, askedPos);
@@ -367,6 +387,7 @@ function pumpStructure(): Promise<void> {
             editDoc(text, edit.caret + kept.text.length, { scrollIntoView: true });
             scheduleCompile();
             requestAnimationFrame(updateContextBar);
+            finish();
             return;
           }
           // The writer kept going in a way this cannot place. Ask again for
@@ -376,14 +397,26 @@ function pumpStructure(): Promise<void> {
           if (depth < 4 && structure.likelyStructure(now, head, action.structure)) {
             return attempt(now, head, depth + 1);
           }
+          finish();
           return;
         }
         const changed = edit.text !== askedDoc;
         editDoc(edit.text, edit.caret, { scrollIntoView: true });
         if (changed) scheduleCompile();
         requestAnimationFrame(updateContextBar);
+        finish();
       })
-      .catch((e: unknown) => console.warn("ksav: a structural operation did not answer", e));
+      .catch((e: unknown) => {
+        console.warn("ksav: a structural operation did not answer", e);
+        // The key was claimed for this operation. If the engine cannot answer,
+        // the writer's key must still do what it would have done without the
+        // command, rather than disappear into a failed request.
+        try {
+          next.fallback?.();
+        } finally {
+          finish();
+        }
+      });
   return attempt(doc, pos, 0).then(() => pumpStructure());
 }
 
@@ -398,11 +431,25 @@ export function runStructureKey(act: structure.StructureAction, view: EditorView
   if (runStructureAction(act)) return true;
   const doc = docTextOf(view.state.doc);
   const pos = view.state.selection.main.head;
-  return !!(
-    act.resolve &&
-    structure.likelyStructure(doc, pos, act.structure) &&
-    runStructureActionWhenReady(act)
-  );
+  if (!act.resolve || !structure.likelyStructure(doc, pos, act.structure)) return false;
+  const newline = () => {
+    const sel = view.state.selection.main;
+    view.dispatch({
+      changes: { from: sel.from, to: sel.to, insert: "\n" },
+      selection: { anchor: sel.from + 1 },
+      scrollIntoView: true,
+      userEvent: "input",
+    });
+  };
+  const fallback =
+    act.id === "list.splitItem" || act.id === "list.paraInItem" || act.id === "note.paraInNote"
+      ? newline
+      : act.id === "list.indent"
+        ? () => indentMore(view)
+        : act.id === "list.outdent"
+          ? () => indentLess(view)
+          : undefined;
+  return runStructureActionWhenReady(act, false, fallback);
 }
 
 /**

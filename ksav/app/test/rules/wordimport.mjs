@@ -175,8 +175,9 @@ export function readDocx(file) {
 export const letters = (s) =>
   s
     .replace(/#[\p{L}\p{N}_]+/gu, " ")
-    .replace(/(?:פריט|תא)\[/gu, " ")
+    .replace(/(?:כותרת_תא|פריט|תא)\[/gu, " ")
     .replace(/עמודות:\s*\d+/gu, " ")
+    .replace(/(?:רמה|level):\s*\d+/gu, " ")
     .replace(/[^\p{L}\p{M}\p{N}]+/gu, "");
 
 /** The notes of a ksav body, raw, and everything outside them, raw: `letters` takes the markup off. */

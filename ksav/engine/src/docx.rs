@@ -1040,11 +1040,12 @@ fn collect_footnotes(
     kind: &str,
     styles: &Styles,
 ) -> Result<HashMap<String, String>, String> {
-    let mut out = HashMap::new();
+    let mut out: HashMap<String, String> = HashMap::new();
     if xml.is_empty() {
         return Ok(out);
     }
     let root = parse_xml(xml)?;
+    let mut raw: HashMap<String, &Node> = HashMap::new();
     for note in find_all(&root, tag) {
         let id = note.attr("w:id").unwrap_or("").to_string();
         // Word's separator and continuation entries carry ids -1 and 0 and hold
@@ -1052,17 +1053,52 @@ fn collect_footnotes(
         if id == "-1" || id == "0" {
             continue;
         }
+        raw.insert(format!("{kind}:{id}"), note);
+    }
+
+    /// Compute one note's prose, first computing every note it cites. A note
+    /// may cite a note that comes later in the file, and a cycle is refused
+    /// rather than followed.
+    fn resolve(
+        key: &str,
+        raw: &HashMap<String, &Node>,
+        styles: &Styles,
+        out: &mut HashMap<String, String>,
+        stack: &mut Vec<String>,
+    ) {
+        if out.contains_key(key) || stack.iter().any(|s| s == key) {
+            return;
+        }
+        let Some(note) = raw.get(key) else { return };
+        stack.push(key.to_string());
+        for (reference, prefix) in [
+            ("w:footnoteReference", "footnote:"),
+            ("w:endnoteReference", "endnote:"),
+        ] {
+            for r in find_all(note, reference) {
+                let id = r.attr("w:id").unwrap_or("");
+                resolve(&format!("{prefix}{id}"), raw, styles, out, stack);
+            }
+        }
         let mut parts: Vec<String> = Vec::new();
         for p in kids(note, "w:p") {
-            let text = paragraph_text(p, &out, styles);
+            let text = paragraph_text(p, out, styles);
             if !text.is_empty() {
                 parts.push(text);
             }
         }
         let text = parts.join(" ");
+        stack.pop();
         if !text.is_empty() {
-            out.insert(format!("{kind}:{id}"), text);
+            out.insert(key.to_string(), text);
         }
+    }
+
+    let mut keys: Vec<String> = raw.keys().cloned().collect();
+    keys.sort();
+    for key in keys {
+        let mut stack = Vec::new();
+        resolve(&key, &raw, styles, &mut out, &mut stack);
     }
     Ok(out)
 }
@@ -1875,6 +1911,24 @@ pub(crate) mod tests {
         let out = convert(&doc(p)).body;
         assert!(out.contains("אבג"), "{out}");
         assert!(!out.contains("מחוק"), "{out}");
+    }
+
+    /// A note may cite another note by any id order: Word stores footnotes in
+    /// creation order, so the outer note can precede the inner one. Reading
+    /// each footnote in file order with only what has already been read threw
+    /// the inner note away.
+    #[test]
+    fn a_footnote_citing_a_later_defined_footnote_keeps_the_inner_note() {
+        let footnotes = r#"<w:footnotes xmlns:w="w">
+          <w:footnote w:id="1"><w:p><w:r><w:t>outer</w:t></w:r><w:r><w:footnoteReference w:id="2"/></w:r></w:p></w:footnote>
+          <w:footnote w:id="2"><w:p><w:r><w:t>inner</w:t></w:r></w:p></w:footnote>
+        </w:footnotes>"#;
+        let p = "<w:p><w:r><w:t>body</w:t></w:r><w:r><w:footnoteReference w:id=\"1\"/></w:r></w:p>";
+        let out = convert_document(&doc(p), footnotes, "", "", "")
+            .unwrap()
+            .body;
+        assert!(out.contains("outer"), "{out}");
+        assert!(out.contains("inner"), "{out}");
     }
 
     #[test]

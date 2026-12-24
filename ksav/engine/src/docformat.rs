@@ -744,7 +744,11 @@ impl<'a> Walk<'a> {
 
     fn table_of(&mut self, node: &Node) -> String {
         let cols = node.cols.max(1);
-        let mut cells: Vec<(String, bool)> = Vec::new();
+        // The text, whether the cell is a header, and how many columns it
+        // occupies. A merged cell is written into its own column and leaves the
+        // columns it spans empty: chunking the flat list by `cols` ignored the
+        // span, so every cell after a merge slid into the wrong row.
+        let mut cells: Vec<(String, bool, usize)> = Vec::new();
         for &ci in &node.children {
             let c = &self.ns[ci];
             if let Role::Cell {
@@ -780,7 +784,7 @@ impl<'a> Walk<'a> {
                             ),
                         );
                     }
-                    cells.push((cleaned, header));
+                    cells.push((cleaned, header, span.max(1) as usize));
                 }
             }
         }
@@ -797,27 +801,34 @@ impl<'a> Walk<'a> {
                     text = text.replace('|', "\\|");
                 }
                 if !text.is_empty() {
-                    cells.push((text, false));
+                    cells.push((text, false, 1));
                 }
             }
         }
         if cells.is_empty() {
             return String::new();
         }
-        let header = cells.iter().any(|(_, h)| *h);
+        let header = cells.iter().any(|(_, h, _)| *h);
         let mut rows: Vec<Vec<String>> = Vec::new();
-        let mut i = 0;
-        while i < cells.len() {
-            let row: Vec<String> = cells[i..(i + cols).min(cells.len())]
-                .iter()
-                .map(|(t, _)| t.clone())
-                .collect();
+        let mut row: Vec<String> = Vec::new();
+        for (text, _, span) in &cells {
+            if row.len() >= cols {
+                rows.push(std::mem::take(&mut row));
+            }
+            row.push(text.clone());
+            let room = cols.saturating_sub(row.len());
+            for _ in 0..span.saturating_sub(1).min(room) {
+                row.push(String::new());
+            }
+            if row.len() >= cols {
+                rows.push(std::mem::take(&mut row));
+            }
+        }
+        if !row.is_empty() {
             rows.push(row);
-            i += cols;
         }
         self.dialect.table(&rows, cols, header)
     }
-
     fn walk(&mut self, from: usize, to: usize, list_kind: Option<&str>, between: bool) -> String {
         let mut out = String::new();
         let mut i = from;
@@ -2723,6 +2734,25 @@ mod tests {
         let out = plain["text"].as_str().unwrap();
         assert!(out.contains("א\tב"), "{out}");
         assert!(out.contains("ג\tד"), "{out}");
+    }
+
+    /// A merged cell occupies more than one column. Slicing the flat cell
+    /// list by the column count ignored its span, so the cells after the merge
+    /// slid into the wrong rows in the text exports.
+    #[test]
+    fn a_merged_table_cell_keeps_the_rest_of_the_grid_in_its_rows() {
+        let text = "#טבלה(עמודות: 3, תא[א], מיזוג(2)[ב], תא[ג], תא[ד], תא[ה],)
+";
+        let answer = convert("ksav", "markdown", text);
+        let out = answer["text"].as_str().unwrap();
+        let rows: Vec<&str> = out
+            .lines()
+            .filter(|l| l.starts_with("| ") && !l.starts_with("| ---"))
+            .collect();
+        assert_eq!(rows.len(), 2, "{out}");
+        assert!(rows[0].contains("א") && rows[0].contains("ב"), "{out}");
+        assert!(!rows[0].contains("ג"), "{out}");
+        assert!(rows[1].contains("ג") && rows[1].contains("ד") && rows[1].contains("ה"), "{out}");
     }
 
     /// A numbered list that starts at 3 was renumbered from 1 on export.

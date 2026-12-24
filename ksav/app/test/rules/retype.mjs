@@ -957,6 +957,27 @@ class Writer {
     await sleep(10);
   }
 
+  /**
+   * Leave a note box the way the writer's Esc does: back to the marker in the
+   * box the note was written from. ArrowRight inside a notes box does not leave
+   * it, and the next paragraph's words would land in the note. When focus did
+   * not move (a document with no notes box), ArrowRight past the closing
+   * bracket is the old way out.
+   */
+  async exitNote() {
+    const inNotes = await this.page.evaluate(() => {
+      const pane = document.activeElement?.closest?.("[data-pane]");
+      const scope = pane?.querySelector('[data-ml="scope"]')?.innerText ?? "";
+      return scope.startsWith("הערות");
+    });
+    if (inNotes) {
+      await this.page.keyboard.press("Escape");
+      await sleep(60);
+    } else {
+      await this.exitOpening();
+    }
+  }
+
   async writeInlines(inlines, what = "") {
     for (const tok of inlines ?? []) {
       if (tok.type === "text") {
@@ -1002,7 +1023,7 @@ class Writer {
     }
     const noteText = plainBlocks(noteBlocks);
     await this.noteFinished(noteText);
-    await this.exitOpening();
+    await this.exitNote();
     const after = await snapshot(this.page);
     if (!hadNote && !notesOf(after).some((p) => p.notes)) {
       this.event("note-box-missing", "no notes box appeared after the first footnote");

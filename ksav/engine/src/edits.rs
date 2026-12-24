@@ -1929,7 +1929,7 @@ fn line_bounds(doc: &str, pos: usize) -> (usize, usize) {
 }
 
 #[cfg(test)]
-thread_local! {
+std::thread_local! {
     static HEADING_STEPS: std::cell::Cell<usize> = std::cell::Cell::new(0);
 }
 
@@ -3848,7 +3848,9 @@ mod tests {
         use std::cell::Cell;
         // 2,000 headings at three levels is 6,000,000 pairs the old walk would
         // ask of each other. The stack walks each heading once and closes each
-        // at most once: steps stay at most twice the heading count.
+        // at most once: a step for the visit, one for the loop's check, and at
+        // most one more for each heading it pops — never more than three per
+        // heading, whatever the depth.
         let mut text = String::new();
         for i in 0..2_000 {
             let level = 1 + (i % 3);
@@ -3861,7 +3863,7 @@ mod tests {
         let steps = HEADING_STEPS.with(Cell::get);
         assert_eq!(heads.len(), 2_000);
         assert!(
-            steps <= heads.len() * 2,
+            steps <= heads.len() * 3,
             "{steps} steps for {} headings",
             heads.len()
         );

@@ -1054,7 +1054,7 @@ fn parse_units(text: &str, scan: &Scan, level: Option<u32>) -> Vec<RawUnit> {
 }
 
 #[cfg(test)]
-thread_local! {
+std::thread_local! {
     static LINK_STEPS: std::cell::Cell<usize> = std::cell::Cell::new(0);
 }
 
@@ -1073,7 +1073,7 @@ fn anchor_in(anchor_nodes: &[usize], scan: &Scan, start: usize, to: usize) -> Op
     while lo < hi {
         #[cfg(test)]
         count_link_step();
-        let mid = lo + (hi - lo) / 2;
+        let mid = usize::midpoint(lo, hi);
         if scan.nodes[anchor_nodes[mid]].from < start {
             lo = mid + 1;
         } else {
@@ -1096,7 +1096,7 @@ fn unit_at(keyed: &[KeyedUnit], from: usize) -> Option<usize> {
     while lo < hi {
         #[cfg(test)]
         count_link_step();
-        let mid = lo + (hi - lo) / 2;
+        let mid = usize::midpoint(lo, hi);
         if keyed[mid].raw.from <= from {
             lo = mid + 1;
         } else {

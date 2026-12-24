@@ -80,7 +80,7 @@ function clipboardKey(e: KeyboardEvent): boolean {
 }
 
 function install(): void {
-  if (typeof window === "undefined" || installedOn === window) return;
+  if (typeof window === "undefined" || installedOn === window || typeof window.addEventListener !== "function") return;
   installedOn = window;
   const hold = (e: Event): boolean => {
     if (replaying || pending === 0) return false;

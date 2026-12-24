@@ -700,12 +700,22 @@ export function actionOnChord(bound: Record<string, string>, key: string): strin
  * Windows. Register the uppercase spelling too; the outside-the-editor resolver
  * already lowercases through `eventToKey`.
  */
+/** What Shift types for a punctuation or digit key on a US keyboard. */
+const SHIFTED: Readonly<Record<string, string>> = {
+  "1": "!", "2": "@", "3": "#", "4": "$", "5": "%", "6": "^", "7": "&", "8": "*", "9": "(", "0": ")",
+  "`": "~", "-": "_", "=": "+", "[": "{", "]": "}", "\\": "|", ";": ":", "'": "\"", ",": "<", ".": ">", "/": "?",
+};
+
 export function chordSpellings(key: string): string[] {
   const parts = key.split(/-(?!$)/);
   const name = parts.pop() ?? "";
   const out = [key];
-  if (parts.includes("Shift") && /^[a-z]$/.test(name)) {
-    out.push([...parts, name.toUpperCase()].join("-"));
+  if (parts.includes("Shift")) {
+    if (/^[a-z]$/.test(name)) out.push([...parts, name.toUpperCase()].join("-"));
+    // With Alt held CodeMirror does not fall back to the key's position, so a
+    // shifted punctuation binding has to be registered under the character the
+    // press actually types (`}` for Shift+]) or it never matches.
+    else if (SHIFTED[name]) out.push([...parts, SHIFTED[name]].join("-"));
   }
   return out;
 }

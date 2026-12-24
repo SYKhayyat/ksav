@@ -210,6 +210,13 @@ export async function run() {
   check("Ctrl+B on a Hebrew layout is bold in the editor", inEditor(hebrewB), "bold");
   check("…and outside it", outside(hebrewB), "bold");
 
+  // A shifted punctuation chord carries the character Shift produces as its
+  // `key`. With Alt down CodeMirror does not fall back to the key position, so
+  // the keymap needs a spelling for that character too.
+  const altShiftBracket = { ctrlKey: !MAC, metaKey: MAC, altKey: true, shiftKey: true, key: "}", code: "BracketRight", keyCode: 221 };
+  check("Ctrl+Alt+Shift+] runs its action in the editor", inEditor(altShiftBracket), "moveOutOfBracketToNextLine");
+  check("…and outside it", outside(altShiftBracket), "moveOutOfBracketToNextLine");
+
   // What is not a letter or a digit is still named by where it is.
   check("a bracket position is the bracket", codeToKey("BracketLeft"), "[");
   check(

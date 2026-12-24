@@ -64,6 +64,23 @@ const modeName = (id: string) => views.modeOf(id)?.name ?? id;
 const linkName = (id: string) => views.linkModeOf(id)?.name ?? id;
 
 /**
+ * Make a `span role="button"` the same control from the keyboard as from the
+ * pointer. A span is not focusable and answers no key on its own, so without
+ * these three attributes the scope, mode and link menus are mouse-only.
+ */
+function activates(open: (at: HTMLElement) => void) {
+  return {
+    tabindex: "0",
+    onClick: (e: MouseEvent) => open(e.currentTarget as HTMLElement),
+    onKeyDown: (e: KeyboardEvent) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      open(e.currentTarget as HTMLElement);
+    },
+  };
+}
+
+/**
  * The mode line of one box.
  *
  * Three buttons, and each opens the menu that changes its own part: the scope
@@ -82,7 +99,7 @@ export function modeLine(pane: panes.Leaf, wire: ModeLineWiring): HTMLElement {
       role: "button",
       "aria-haspopup": "menu",
       "data-ml": "scope",
-      onClick: (e: MouseEvent) => openScopeMenu(pane, e.currentTarget as HTMLElement),
+      ...activates((at) => openScopeMenu(pane, at)),
     }, scopeParts(v.scope)),
     el("span", { class: "ml-sep" }, ["·"]),
     el("span", {
@@ -91,7 +108,7 @@ export function modeLine(pane: panes.Leaf, wire: ModeLineWiring): HTMLElement {
       "aria-haspopup": "menu",
       "data-ml": "mode",
       "data-i18n": modeName(v.mode),
-      onClick: (e: MouseEvent) => openModeMenu(pane, e.currentTarget as HTMLElement),
+      ...activates((at) => openModeMenu(pane, at)),
     }, [t(modeName(v.mode))]),
   ];
   // The link is only offered when there is another box to follow: a link part
@@ -105,7 +122,7 @@ export function modeLine(pane: panes.Leaf, wire: ModeLineWiring): HTMLElement {
         "aria-haspopup": "menu",
         "data-ml": "link",
         "data-link": pane.link.mode,
-        onClick: (e: MouseEvent) => openLinkMenu(pane, e.currentTarget as HTMLElement, wire),
+        ...activates((at) => openLinkMenu(pane, at, wire)),
       }, [
         el("span", { "data-i18n": lead ? linkName(pane.link.mode) : linkName("unlinked") }, [
           t(lead ? linkName(pane.link.mode) : linkName("unlinked")),
@@ -148,6 +165,7 @@ function float(rows: Node[], at: HTMLElement): void {
   box.style.left = `${Math.max(pad, Math.min(anchor.left, window.innerWidth - size.width - pad))}px`;
   box.style.top = `${anchor.bottom + size.height + pad < window.innerHeight ? anchor.bottom + 4 : Math.max(pad, anchor.top - size.height - 4)}px`;
   box.style.visibility = "";
+  box.querySelector<HTMLElement>("button:not([disabled])")?.focus();
 }
 
 /**

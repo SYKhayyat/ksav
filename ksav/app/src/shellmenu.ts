@@ -254,6 +254,7 @@ function macroRow(a: PlacedAction, btn: HTMLElement): HTMLElement {
     el("button", {
       class: "menu-del",
       title: t("macroRepeat"),
+      "aria-label": t("macroRepeat"),
       onClick: async (e: Event) => {
         e.stopPropagation();
         const n = parseInt((await askText(t("macroRepeatPrompt"), "10")) ?? "", 10);

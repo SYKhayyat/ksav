@@ -63,6 +63,10 @@ export async function run() {
       "and the library's × button has both a title and an aria-label",
       /class: "menu-del"[\s\S]{0,160}?title: t\("delete"\)[\s\S]{0,160}?"aria-label": t\("delete"\)/.test(SRC),
     );
+    ok(
+      "the macro repeat button is named for a screen reader, not just ×n",
+      /class: "menu-del"[\s\S]{0,160}?title: t\("macroRepeat"\)[\s\S]{0,160}?"aria-label": t\("macroRepeat"\)/.test(SRC),
+    );
   }
 
   // ---------------------------------------------- the menu's plan prefetch

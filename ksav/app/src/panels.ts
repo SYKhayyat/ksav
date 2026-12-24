@@ -487,6 +487,60 @@ const OPENERS = new Map<string, Element>();
 const DIALOG_OPENERS = new Map<string, Element | null>();
 const DIALOG_TRAPS = new Map<string, (e: KeyboardEvent) => void>();
 
+/**
+ * Remember what had focus before a modal opened, so closing can put it back.
+ *
+ * Duck-typed rather than `instanceof HTMLElement`, so the node harness's fake
+ * elements (no `HTMLElement` global) are still handled.
+ */
+function rememberModalOpener(id: string): void {
+  const active = document.activeElement;
+  const canFocus = active && typeof (active as { focus?: unknown }).focus === "function";
+  DIALOG_OPENERS.set(id, canFocus ? active : null);
+}
+
+/**
+ * Give a modal the keyboard: focus something inside it, and keep Tab inside.
+ *
+ * Both class-toggled and mounted modals need this. `openPanel` used to do it by
+ * hand for the class-toggled ones while `mountPanel` did neither, so the
+ * backstage and the first-run welcome could be tabbed out of (and welcome took
+ * no focus at all).
+ */
+function trapModalFocus(id: string, node: HTMLElement): void {
+  if (!node.contains(document.activeElement)) {
+    const first = focusablesIn(node)[0];
+    if (first) first.focus();
+    else {
+      const box = node.firstElementChild as HTMLElement | null;
+      if (box) {
+        if (!box.hasAttribute("tabindex")) box.setAttribute("tabindex", "-1");
+        box.focus();
+      }
+    }
+  }
+  const trap = (e: KeyboardEvent) => {
+    if (e.key !== "Tab" || !isPanelOpen(id)) return;
+    const f = focusablesIn(node);
+    if (!f.length) {
+      e.preventDefault();
+      return;
+    }
+    const at = f.indexOf(document.activeElement as HTMLElement);
+    if (e.shiftKey) {
+      if (at <= 0) {
+        e.preventDefault();
+        f[f.length - 1].focus();
+      }
+    } else if (at === -1 || at === f.length - 1) {
+      e.preventDefault();
+      f[0].focus();
+    }
+  };
+  document.addEventListener?.("keydown", trap, true);
+  DIALOG_TRAPS.set(id, trap);
+}
+
 /** The focusable controls inside a modal, in tab order. */
 function focusablesIn(node: Element): HTMLElement[] {
   return [...node.querySelectorAll<HTMLElement>(
@@ -535,13 +589,7 @@ export function openPanel(id: string): void {
     throw new Error(`panels: "${id}" is built when shown — use mountPanel`);
   }
   const wasOpen = isPanelOpen(id);
-  if (p.kind === "modal" && !wasOpen) {
-    const active = document.activeElement;
-    // Duck-typed rather than `instanceof HTMLElement`, so the node harness's
-    // fake elements (no `HTMLElement` global) are still handled.
-    const canFocus = active && typeof (active as { focus?: unknown }).focus === "function";
-    DIALOG_OPENERS.set(id, canFocus ? active : null);
-  }
+  if (p.kind === "modal" && !wasOpen) rememberModalOpener(id);
   for (const n of nodesOf(p)) n.classList.add("open");
   HOOKS.get(id)?.open?.();
   // A modal owns the keyboard while it is open (#401): typing must not go into
@@ -549,39 +597,7 @@ export function openPanel(id: string): void {
   // its input; every other modal gets its first control, or the box itself.
   if (p.kind === "modal" && !wasOpen) {
     const node = nodesOf(p)[0];
-    if (node && !node.contains(document.activeElement)) {
-      const first = focusablesIn(node)[0];
-      if (first) first.focus();
-      else {
-        const box = node.firstElementChild as HTMLElement | null;
-        if (box) {
-          if (!box.hasAttribute("tabindex")) box.setAttribute("tabindex", "-1");
-          box.focus();
-        }
-      }
-    }
-    if (node) {
-      const trap = (e: KeyboardEvent) => {
-        if (e.key !== "Tab" || !isPanelOpen(id)) return;
-        const f = focusablesIn(node);
-        if (!f.length) {
-          e.preventDefault();
-          return;
-        }
-        const at = f.indexOf(document.activeElement as HTMLElement);
-        if (e.shiftKey) {
-          if (at <= 0) {
-            e.preventDefault();
-            f[f.length - 1].focus();
-          }
-        } else if (at === -1 || at === f.length - 1) {
-          e.preventDefault();
-          f[0].focus();
-        }
-      };
-      document.addEventListener?.("keydown", trap, true);
-      DIALOG_TRAPS.set(id, trap);
-    }
+    if (node) trapModalFocus(id, node);
   }
 }
 
@@ -611,7 +627,11 @@ export function closePanel(id: string): void {
   }
   const opener = DIALOG_OPENERS.get(id);
   DIALOG_OPENERS.delete(id);
-  if (opener && opener.isConnected) (opener as HTMLElement).focus?.();
+  // A close hook may already have put the writer where leaving means — the
+  // backstage puts them back in the document. Respect that; otherwise the
+  // modal's opener was the best answer we had.
+  const placed = document.activeElement && document.activeElement !== document.body;
+  if (!placed && opener && opener.isConnected) (opener as HTMLElement).focus?.();
 }
 
 /**
@@ -676,10 +696,19 @@ export function mountPanel(id: string, node: HTMLElement, host: HTMLElement, ope
   }
   closePanel(id);
   if (p.kind === "popup") for (const other of PANELS) if (other.kind === "popup") closePanel(other.id);
+  if (p.kind === "modal") rememberModalOpener(id);
   node.classList.add("open");
   host.append(node);
   if (opener) OPENERS.set(id, opener);
   HOOKS.get(id)?.open?.();
+  if (p.kind === "modal") trapModalFocus(id, node);
+  // A menu with a button opener can be opened from the keyboard; put focus on
+  // its first row so the writer can reach the rows by Tab/Enter rather than
+  // being left on the button while the menu hangs off the end of the document.
+  if (p.kind === "popup" && opener) {
+    const first = focusablesIn(node)[0];
+    if (first) first.focus();
+  }
 }
 
 /**

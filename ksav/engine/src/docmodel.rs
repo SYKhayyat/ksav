@@ -841,6 +841,19 @@ struct Restart {
     kind: &'static str,
 }
 
+/// Does this restart command name a series of its own? `#התחל_מספור(שם: "דעות")`
+/// restarts only דעות; an empty argument list — or an explicit `none` — is the
+/// unnamed restart, which governs every series including simanim.
+fn names_another_series(text: &str, c: &Call) -> bool {
+    let Some((a, b)) = c.args else { return false };
+    let s = text[a..b].trim();
+    if s.is_empty() {
+        return false;
+    }
+    let value = s.split_once(':').map(|(_, v)| v.trim()).unwrap_or(s);
+    !matches!(value, "" | "none")
+}
+
 fn restarts(
     text: &str,
     facts: &Facts,
@@ -852,6 +865,9 @@ fn restarts(
     let mut out = Vec::new();
     for c in calls {
         if matches!(c.name.as_str(), "התחל_מספור" | "restart_numbering") {
+            if names_another_series(text, c) {
+                continue;
+            }
             out.push(Restart {
                 at: c.from,
                 kind: "restart",
@@ -4217,6 +4233,17 @@ mod tests {
             &json!({ "text": wrong, "op": "resequence" }).to_string(),
         ));
         assert!(answer["text"].as_str().unwrap().contains("#סימן[י״א][יא]"));
+    }
+
+    #[test]
+    fn a_restart_for_another_named_series_does_not_restart_a_siman() {
+        let text = "#סימן[א׳][א]\n#התחל_מספור(שם: \"דעות\")\n#סימן[ב׳][ב]\n";
+        let wanted: Vec<String> = sequence_rows(text).into_iter().map(|r| r.wanted).collect();
+        assert_eq!(wanted, ["א׳", "ב׳"], "a named-series restart reset the simanim");
+        let answer = value(numbering_request(
+            &json!({ "text": text, "op": "resequence" }).to_string(),
+        ));
+        assert_eq!(answer["changed"], 0, "{answer}");
     }
 
     #[test]

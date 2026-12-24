@@ -634,3 +634,23 @@ fn a_packet_whose_note_is_double_encoded_is_refused() {
         "the refusal names the corruption: {why}"
     );
 }
+
+/// A multiplication sign in front of a Hebrew word is not mojibake.
+///
+/// The double-encoding check counted any `×`/`Ö` followed by a non-ASCII
+/// character as a corrupt byte pair, so `×א` counted — a sefer explaining a
+/// measurement (`רוחב 3×אורך`) or arithmetic (`א×ב×ג`) had three of them and
+/// was refused as Hebrew read through Windows-1252. A continuation byte read
+/// through that code page lands in Latin-1 or in one of the code page's own
+/// symbols; a Hebrew letter is neither, and is therefore not evidence of it.
+#[test]
+fn a_multiplication_sign_before_a_hebrew_word_is_not_double_encoded() {
+    use ksav_engine::source::looks_double_encoded;
+    assert!(
+        !looks_double_encoded("רוחב 3×אורך ו4×אורך ו5×אורך"),
+        "ordinary arithmetic in a Hebrew sefer was called mojibake"
+    );
+    assert!(!looks_double_encoded("א×ב×ג"));
+    // The real corruption is still caught.
+    assert!(looks_double_encoded("×¨××•×™ ×œ×›×œ ×™×¨× ×©×ž×™×"));
+}

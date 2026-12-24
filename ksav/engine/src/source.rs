@@ -71,19 +71,23 @@ pub const DOUBLE_ENCODED: &str =
 /// Read back through Windows-1252 those lead bytes become `Ö` (U+00D6) and `×`
 /// (U+00D7), each immediately in front of whatever the trailing byte maps to —
 /// so double-encoded Hebrew is a dense run of `×`/`Ö` each sitting right before
-/// another non-ASCII character. Ordinary text does not do this: real Hebrew
-/// contains no U+00D6/U+00D7 at all, and `×` as the multiplication sign stands
-/// between digits (`3 × 4`), which are ASCII. The threshold is three such pairs
-/// so a lone multiplication sign cannot trip it — and refusing is the whole
-/// point, because a quote that is quietly wrong is the worst thing this seam can
-/// deliver into a printed sefer.
+/// a character Windows-1252 decodes a continuation byte (`0x80`–`0xBF`) into.
+/// Real Hebrew contains no U+00D6/U+00D7 at all, and `×` as the multiplication
+/// sign stands between digits (`3 × 4`), which are ASCII — but a sefer about
+/// measurements or arithmetic writes `3×אורך` and `א×ב×ג`, where the character
+/// after the sign is a Hebrew letter. That is not a continuation byte's
+/// decoding and must not be counted: it was, because the test only asked for
+/// "non-ASCII", and three of them refused a perfectly good quote. The threshold
+/// is three pairs so a lone multiplication sign cannot trip it — and refusing is
+/// the whole point, because a quote that is quietly wrong is the worst thing
+/// this seam can deliver into a printed sefer.
 #[must_use]
 pub fn looks_double_encoded(text: &str) -> bool {
     let mut pairs = 0usize;
     let mut chars = text.chars().peekable();
     while let Some(c) = chars.next() {
         if (c == '\u{00d7}' || c == '\u{00d6}')
-            && chars.peek().is_some_and(|&next| next >= '\u{0080}')
+            && chars.peek().is_some_and(|&next| cp1252_continuation(next))
         {
             pairs += 1;
             if pairs >= 3 {
@@ -92,6 +96,44 @@ pub fn looks_double_encoded(text: &str) -> bool {
         }
     }
     false
+}
+
+/// The characters Windows-1252 turns a UTF-8 continuation byte (`0x80`–`0xBF`)
+/// into. Not every non-ASCII character: a Hebrew letter after a `×` is an
+/// operand, not a mangled byte.
+fn cp1252_continuation(c: char) -> bool {
+    matches!(
+        c as u32,
+        0x0080
+            ..=0x00FF
+                | 0x0152
+                | 0x0153
+                | 0x0160
+                | 0x0161
+                | 0x0178
+                | 0x017D
+                | 0x017E
+                | 0x0192
+                | 0x02C6
+                | 0x02DC
+                | 0x2013
+                | 0x2014
+                | 0x2018
+                | 0x2019
+                | 0x201A
+                | 0x201C
+                | 0x201D
+                | 0x201E
+                | 0x2020
+                | 0x2021
+                | 0x2022
+                | 0x2026
+                | 0x2030
+                | 0x2039
+                | 0x203A
+                | 0x20AC
+                | 0x2122
+    )
 }
 
 #[cfg(test)]

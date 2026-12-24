@@ -145,7 +145,6 @@ export function renderPanes() {
     const born = panestate.paneViewOf(leaf.id);
     if (born) born.dispatch({ effects: EditorView.scrollIntoView(born.state.selection.main.head, { y: "center" }) });
   }
-
   // And the editing mode, which a newborn pane has none of: `makeState` builds
   // the mode compartment empty, so a pane made by splitting a window that is in
   // vim starts in plain editing. Applied to the whole arrangement rather than to
@@ -190,6 +189,16 @@ export function renderPanes() {
   // and both are wrong to leave blank: an outline pane that fills in on the
   // next keystroke is an outline pane that looks broken until you type.
   panestate.paneWiring().fillSidePanes();
+  // Each newborn pane's scrollIntoView below walks up to every scrollable
+  // ancestor, and a deep notes column is one (styles.css keeps a readable
+  // floor per box): the last newborn note box left the column scrolled to its
+  // bottom, with every box above the deepest off screen when the document
+  // opened. Start the column at its first box once layout has settled.
+  requestAnimationFrame(() => {
+    for (const stack of document.querySelectorAll(".pane-split[data-dir='col']")) {
+      if (stack.querySelector(".cm-notes-list")) stack.scrollTop = 0;
+    }
+  });
 }
 
 function renderNode(node: panes.PaneNode, held: Map<string, EditorState>): HTMLElement {

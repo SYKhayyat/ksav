@@ -126,6 +126,11 @@ try {
         boxes[0]?.text.includes("רמה1") && !boxes[0]?.text.includes("#"),
         boxes[0]?.text ?? "(none)",
       );
+      const openedAt = await page.evaluate(() => {
+        const col = document.querySelector("main > .pane-split > .pane-split[data-dir=\"col\"]");
+        return col && col.querySelector(".cm-notes-list") ? col.scrollTop : -1;
+      });
+      record("twenty levels: the notes column opens at its first box, not scrolled to the bottom", openedAt === 0, `scrollTop ${openedAt}`);
       record("twenty levels: nothing threw", errors.length === 0, errors.slice(0, 3).join(" | "));
     } finally {
       await close();

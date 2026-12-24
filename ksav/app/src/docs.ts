@@ -1240,13 +1240,20 @@ export function parseDoc(
   customCommands?: string;
   config?: PageSetup;
 } {
-  const trimmed = text.trimStart();
+  // A byte-order mark is a file signature, not part of the document. A `.ksav`
+  // JSON file written by an editor that adds one (Notepad, Word, a Windows
+  // export) starts with U+FEFF, which `trimStart` ignores for the `{` test but
+  // `JSON.parse` refuses in the string it is handed — so the file fell through
+  // to the plain-text branch and opened as raw JSON. Strip it once, here, for
+  // JSON and plain text alike.
+  const source = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+  const trimmed = source.trimStart();
   if (trimmed.startsWith("{")) {
     try {
       // `unknown` until proven an object: `JSON.parse` answers `any`, and an
       // `any` read field by field is how a hand-edited file puts a number where
       // a title belongs. Every field below is narrowed, not trusted.
-      const parsed: unknown = JSON.parse(text);
+      const parsed: unknown = JSON.parse(trimmed);
       const v =
         parsed && typeof parsed === "object" && !Array.isArray(parsed)
           ? (parsed as Record<string, unknown>)
@@ -1267,7 +1274,7 @@ export function parseDoc(
       // silent: not our JSON — fall through and treat it as an ordinary text document.
     }
   }
-  return { title: fallbackTitle, body: text, assets: [] };
+  return { title: fallbackTitle, body: source, assets: [] };
 }
 
 /**

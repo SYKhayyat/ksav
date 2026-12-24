@@ -179,6 +179,23 @@ export async function run() {
       const dropped = await store.get(store.DOCS, same.id);
       check("and its body is dropped from the store", dropped.body, "");
     }
+
+    // A `.ksav` written by an editor that adds a UTF-8 byte-order mark is still
+    // the same document. `trimStart` ignores the mark when deciding it looks like
+    // JSON, but `JSON.parse` refused the mark in the string it was handed, so the
+    // file fell through to the plain-text branch and opened as raw JSON.
+    {
+      const withAsset = docs.serializeDoc({
+        title: "ספר",
+        body: "תוכן",
+        assets: [{ name: "a.png", data: "YQ==", kind: "image" }],
+      });
+      const bomParsed = docs.parseDoc("\uFEFF" + withAsset, "fallback");
+      check("a .ksav file with a BOM still parses as a document", bomParsed.assets.length, 1);
+      check("…keeping its title", bomParsed.title, "ספר");
+      check("…and its body", bomParsed.body, "תוכן");
+      check("a plain text file's BOM is not part of the text", docs.parseDoc("\uFEFFשלום", "F").body, "שלום");
+    }
   } finally {
     delete globalThis.window.__TAURI_INTERNALS__;
     runtime.setCurrentBinding(null);

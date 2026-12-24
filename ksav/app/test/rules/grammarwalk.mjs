@@ -125,8 +125,11 @@ export const VALUE = {
   נוסחה_בשורה: "x^2 + 1",
   תמונה: "",
   כלול: (index) => `part-${index}`,
-  לטך: "x^2",
-  קונטקסט: "x^2",
+  // An escape block is printed verbatim by the engine it names, so the sample
+  // has to be valid in that engine's own text mode: `x^2` is TeX math, and a
+  // document that prints it outside math stops the build.
+  לטך: "\\textbf{x}",
+  קונטקסט: "{\\bf x}",
 };
 
 /** The engines, by the name `ksav --engine` takes. Typst is the reference. */
@@ -347,7 +350,11 @@ function refusedReport(bin, spec, work) {
   const lines = [];
   for (const cmd of refused) {
     const { text } = shapeOf(cmd, "", 0);
-    for (const line of text.split("\n")) lines.push(line);
+    // A palette snippet for a list item or a table cell is written inside its
+    // container without a `#`; at the top level of this document it needs one,
+    // or it is prose and nothing refuses it.
+    const call = text.startsWith("#") ? text : `#${text}`;
+    for (const line of call.split("\n")) lines.push(line);
     lines.push("");
   }
   const body = `${lines.join("\n")}\n`;

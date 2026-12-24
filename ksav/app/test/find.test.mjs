@@ -144,6 +144,34 @@ export async function run() {
   }
 
   {
+    // The engine lays out the body the client sends it, which carries the
+    // custom-command preamble in front of the writer's first line. A printed
+    // line's number is in that body, not in what the writer has open: the
+    // drawer must report and jump to the writer's own line.
+    const body = "שורה ראשונה\nשורה שניה\nשורה שלישית";
+    const preamble = 4;
+    const pages = [[{ y: 100, text: "שורה שניה", file: null, line: 2 + preamble }]];
+    const hit = find.findIn(body, pages, "שניה", { scope: "preview", lineOffset: preamble }).hits[0];
+    check("a printed line reports the writer's own line", hit.line, 2);
+    check("…and the offset of that line in the document", hit.at, body.indexOf("שורה שניה"));
+    const inPreamble = find.findIn(
+      body,
+      [[{ y: 100, text: "#let x = 1", file: null, line: 3 }]],
+      "#let",
+      { scope: "preview", lineOffset: preamble },
+    ).hits[0];
+    check("a preamble line is not offered as a line of the document", inPreamble.line, undefined);
+    check("…and has no offset either", inPreamble.at, undefined);
+    const included = find.findIn(
+      body,
+      [[{ y: 100, text: "שורה שניה", file: "פרק.ksv", line: 2 }]],
+      "שניה",
+      { scope: "preview", lineOffset: preamble },
+    ).hits[0];
+    check("an included chapter's own line number is not shifted", included.line, 2);
+  }
+
+  {
     // Ink the writer never typed — a running head, an auto-numbered siman, a
     // note's marker. It can be shown and it cannot be edited, and the row says
     // so rather than putting the caret somewhere plausible.
@@ -374,6 +402,13 @@ export async function run() {
     // page from a source string. `findIn` receives the pages; it never builds
     // them, and there is no second door into the preview half.
     notOk("...and `find.ts` never manufactures a page of its own", /pages\s*=\s*\[/.test(FIND));
+    // The engine's printed line numbers count the custom-command preamble, and
+    // only the shell knows how long it is; without it the drawer reports and
+    // jumps to the wrong line on any sefer with custom commands.
+    ok(
+      "the drawer shifts printed lines by the preamble it compiled in front",
+      /find\.findIn\([\s\S]{0,400}preambleOffset\(\)/.test(ROWLISTS),
+    );
   }
 
   {

@@ -34,6 +34,7 @@ import { settings, saveSettings } from "./settings";
 import { jumpTo } from "./runtime";
 import { closePalette } from "./palette";
 import { pageBox, currentPages, currentPageText } from "./preview";
+import { preambleOffset } from "./compile";
 import { pixelInPage } from "./jump";
 import { matchFraction, clampScroll } from "./panescroll";
 import * as docs from "./docs";
@@ -195,7 +196,7 @@ export async function renderFindPane() {
     doc,
     currentPageText(),
     query,
-    { scope, caseSensitive: !!settings.searchCaseSensitive },
+    { scope, caseSensitive: !!settings.searchCaseSensitive, lineOffset: preambleOffset() },
   );
   const rows = await panelrows.findList(result, query, scope);
   const nowQuery = (document.getElementById("find-query") as HTMLInputElement | null)?.value ?? "";

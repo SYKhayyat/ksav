@@ -49,6 +49,16 @@ export interface FindOptions {
   caseSensitive?: boolean;
   /** How many hits to return before giving up and saying how many were left. */
   limit?: number;
+  /**
+   * How many lines the compiled body has in front of the writer's first line —
+   * the custom-command preamble (`compile.preambleOffset`).
+   *
+   * A printed line's number is counted in the body the engine laid out, so a
+   * line traced to this document is that many lines further down than the
+   * writer's own. Lines of an included chapter are already in that file's own
+   * numbering and are not shifted. Defaults to none.
+   */
+  lineOffset?: number;
 }
 
 /** Where a hit is, precisely enough to be gone to. */
@@ -264,7 +274,11 @@ export function findIn(
         while (which + 1 < starts.length && starts[which + 1] <= origFrom) which += 1;
         const printed = page[which];
         const from = origFrom - starts[which];
-        const own = !printed.file ? ownLineOffset(printed.line ?? undefined) : undefined;
+        // A line of this document is numbered in the body the engine laid out;
+        // a line of an included chapter is in that file's own numbering.
+        const ownLine = !printed.file && printed.line != null ? printed.line - (opts.lineOffset ?? 0) : null;
+        const line = printed.file ? (printed.line ?? undefined) : ownLine != null && ownLine >= 1 ? ownLine : undefined;
+        const own = ownLine != null && ownLine >= 1 ? ownLineOffset(ownLine) : undefined;
         push({
           where: "preview",
           // The line's own offset in this body, for ink the writer typed: a
@@ -273,7 +287,7 @@ export function findIn(
           ...(own !== undefined ? { at: own } : {}),
           page: i + 1,
           y: printed.y,
-          line: printed.line ?? undefined,
+          line,
           file: printed.file ?? undefined,
           text: printed.text,
           from,

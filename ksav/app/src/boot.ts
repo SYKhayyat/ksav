@@ -50,6 +50,8 @@ import { reportSaveFailure } from "./save";
 import { starterDoc } from "./starter";
 import { takeSnapshot } from "./snapshots";
 import { voidAction } from "./asyncaction";
+import { toggleMinimap, minimapDeps } from "./actionsurface";
+import { minimapIsOpen, wireMinimapPanel } from "./minimapstrip";
 
 /** What boot reaches for that the shell still owns. */
 export interface BootWiring {
@@ -65,6 +67,25 @@ export interface BootWiring {
   adoptDictionary(): Promise<void>;
   /** Fetch the command and template registries, with their retry. */
   loadRegistries(): Promise<void>;
+}
+
+/**
+ * #89 — open the strip if it was left open.
+ *
+ * `setSetting` is the only thing that drives the per-key chain, and it runs on a
+ * **change**. A `minimap: true` restored from `localStorage` at startup therefore never
+ * reaches the `key === "minimap"` branch, so the setting says the minimap is on, the
+ * canvas draws in the gutter, and **no strip appears** — a screenshot of which is
+ * indistinguishable from the feature being broken.
+ *
+ * Which is the third time in this project that a saved preference is read by a handler
+ * that only runs on change. The setting is honoured here, once, after boot.
+ */
+export function openMinimapIfSaved(): void {
+  // Wired before the strip is ever opened, because the registry's own close — the
+  // `×` and Escape both go through it — is what has to run this teardown.
+  wireMinimapPanel(minimapDeps());
+  if (settings.minimap && !minimapIsOpen()) toggleMinimap();
 }
 
 const bootWire = makeWiring<BootWiring>("wireBoot");

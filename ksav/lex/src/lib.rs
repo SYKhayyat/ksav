@@ -782,9 +782,12 @@ pub fn scan_pass(text: &str, recover: bool) -> Facts {
             if let Some((depth, restore, frame)) = code_line {
                 if stack.len() < depth {
                     facts.frames[frame].close = at;
-                    // `restore` is already reflected by the closer's branch;
-                    // keep it named here to document the tuple's role.
-                    let _ = restore;
+                    // A closer that dropped a frame the keyword line stood
+                    // inside ends the keyword's code with it. Without this a
+                    // strict pass left `context` in code past the line, and a
+                    // window scan starting at the next line — knowing no
+                    // history — read the same text as content.
+                    context = restore;
                     code_line = None;
                 }
             }
@@ -1284,5 +1287,26 @@ mod tests {
         let facts = scan_pass(code, false);
         assert_eq!(facts.strings.len(), 1);
         assert!(matches!(facts.frames[0].ctx, Context::Code));
+    }
+
+    /// A prose brace opened before a `#let` line is a frame the line sits
+    /// inside; the stray `)` that drops it closes the keyword line too, and the
+    /// text after it is prose again. Leaving the context in code made the
+    /// whole scan read one thing and a window scan started on the next line
+    /// another.
+    #[test]
+    fn a_stray_closer_that_ends_a_keyword_line_restores_content() {
+        let text = "{ #let x = 1)\n#f \"x\"";
+        let facts = scan_pass(text, false);
+        let last = facts.heads.last().expect("the #f head");
+        assert!(
+            matches!(last.ctx, Context::Content),
+            "the line after the keyword is prose"
+        );
+        assert!(
+            facts.strings.is_empty(),
+            "the quotes after #f are prose: {} strings",
+            facts.strings.len()
+        );
     }
 }

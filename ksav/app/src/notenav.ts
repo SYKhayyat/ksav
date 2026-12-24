@@ -31,7 +31,9 @@ import { noteFlow, remembered } from "./edits";
 import * as panes from "./panes";
 import * as panestate from "./panestate";
 import { narrowedTo, reaches } from "./narrowing";
-import { docTextOf } from "./spans";
+import { docTextOf, scan as scanSpans, stackAt } from "./spans";
+import { canonicalName } from "./mode";
+import { opensNoteBody } from "./note-commands";
 import type * as views from "./views";
 
 type NoteDelete = "twoStep" | "immediate";
@@ -235,17 +237,25 @@ export function returnFrom(v: EditorView): boolean {
   if (!back || panestate.paneViewOf(back.into) !== v) return false;
   const doc = docTextOf(v.state.doc);
   const pos = v.state.selection.main.head;
-  const answer = remembered<NoteFlowAnswer>(`at:${pos}`, doc, () => noteFlow(doc, "at", { pos }));
-  const note = answer ? noteOf(answer.note) : null;
-  // The marker's offset moves as the writer types above it, so the note is
-  // found again by where its marker started relative to the caret's note.
-  if (!note || note.from !== back.note) {
+  // The caret is still in the note it was taken into — asked of the scan, not
+  // of the engine. The old ask went through the shelf, so an Esc pressed before
+  // the note index answered did nothing and threw the way back away: a writer
+  // who pressed the note key and then Esc had to click back into the body.
+  const still = stackAt(scanSpans(doc), pos).some(
+    (n) => n.hash && n.from === back!.note && opensNoteBody(canonicalName(n.name)),
+  );
+  if (!still) {
     back = null;
     return false;
   }
-  const { from } = back;
+  const { from, at } = back;
   back = null;
-  return caretIn(from, note.to);
+  return caretIn(from, at);
+}
+
+/** Record the way back to the marker now, before any engine answer lands. */
+export function setNoteBack(origin: string | null, into: string, noteFrom: number, noteAfter: number): void {
+  back = { from: origin, at: noteAfter, into, note: noteFrom };
 }
 
 /** Esc, in the box a note was just entered in. */

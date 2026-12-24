@@ -51,6 +51,20 @@ export function starterDoc(): string {
 }
 
 /**
+ * Is this text still one of the two welcome documents, untouched?
+ *
+ * Exact equality for the same reason `swapUntouchedStarter` uses it: the moment
+ * a writer has typed a character it is their document. The welcome overlay's two
+ * actions need it too — the document `docs.init` opens on a first run is the
+ * welcome text itself, not an empty one, so "start blank" and picking a
+ * template used to make a second document beside it and leave the welcome sefer
+ * in the library for ever.
+ */
+export function isUntouchedStarter(body: string): boolean {
+  return body === STARTER_HE || body === STARTER_EN;
+}
+
+/**
  * Follow the interface language with the starter, while it is still the starter.
  *
  * The interface opens in Hebrew, because Ksav is Hebrew-first and that is the
@@ -211,7 +225,11 @@ export function maybeOnboard() {
                 "data-template": tpl.id,
                 onClick: () => {
                   dismissOnboard();
-                  voidAction("save_file", () => loadTemplate(tpl));
+                  // On a first run the document on screen is the welcome text,
+                  // so take the template into it rather than opening a second
+                  // document and leaving the welcome sefer in the library.
+                  const inPlace = isUntouchedStarter(runtime.docText());
+                  voidAction("save_file", () => loadTemplate(tpl, { inPlace }));
                 },
               },
               [lang === "he" ? tpl.he : tpl.en],
@@ -225,7 +243,11 @@ export function maybeOnboard() {
           class: "welcome-start",
           onClick: () => {
             dismissOnboard();
-            newDoc();
+            // A first-run document is the welcome text, so blank that one in
+            // place. Making a new document here left the welcome sefer saved in
+            // the library beside the blank one.
+            if (isUntouchedStarter(runtime.docText())) loadBody("");
+            else newDoc();
           },
         },
         [t("welcomeStart")],

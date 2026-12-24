@@ -8,6 +8,7 @@
 import { check, ok, resetStorage } from "./harness.mjs";
 import * as docs from "../.tmp-test/docs.mjs";
 import * as settings from "../.tmp-test/settings.mjs";
+import * as starter from "../.tmp-test/starter.mjs";
 
 export async function run() {
   // ------------------------------------------------- a corrupted index cache
@@ -87,5 +88,23 @@ export async function run() {
     check("a good preamble survives", good.customCommands, "#let x = 1");
     check("good snippets survive", good.snippets, "a = b");
     check("a good numeric setting survives", good.maxSnapshots, 12);
+  }
+
+  // ------------------------------------- the welcome document is not a sefer
+  //
+  // The document docs.init opens on a first run is the welcome text itself, not
+  // an empty one. The welcome overlay's two actions therefore each created a
+  // second document and left the welcome sefer saved in the library: start
+  // blank produced a blank document beside a copy of the welcome page, and a
+  // template produced the template beside it. They now treat the untouched
+  // starter as the document they are starting in.
+  {
+    check("the shipped starter is recognised as untouched", starter.isUntouchedStarter(starter.starterDoc()), true);
+    check("a blank document is not the starter", starter.isUntouchedStarter(""), false);
+    check(
+      "one typed character makes it the writer's own",
+      starter.isUntouchedStarter(starter.starterDoc() + "x"),
+      false,
+    );
   }
 }

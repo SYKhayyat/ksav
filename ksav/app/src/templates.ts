@@ -49,9 +49,12 @@ export const templatesWiring = W.get;
  * first thing a new writer does. Anything else gets a document of its own,
  * placed by `openIn` like every other way in.
  */
-export async function startFromTemplate(body: string, title?: string) {
+export async function startFromTemplate(body: string, title?: string, inPlace = false) {
   closeMenus();
-  if (runtime.docText().trim() === "") {
+  // `inPlace` is for the untouched first-run welcome document, which is not
+  // empty and is not the writer's sefer either: the welcome overlay's template
+  // buttons replace it rather than opening a second document beside it.
+  if (inPlace || runtime.docText().trim() === "") {
     loadBody(body);
     return;
   }
@@ -73,12 +76,12 @@ export async function startFromTemplate(body: string, title?: string) {
  * `lang` is absent on templates coming from an older engine build, in which case
  * the direction is left alone: guessing would be worse than doing nothing.
  */
-export async function loadTemplate(tpl: TemplateDef) {
+export async function loadTemplate(tpl: TemplateDef, opts: { inPlace?: boolean } = {}) {
   // The document first, the direction after: `setSetting` writes the page setup
   // of the document *on screen*, so setting it before a template that starts a
   // new document would flip the direction of the sefer being left behind and
   // leave the arriving one with whatever the new-document default is.
-  await startFromTemplate(tpl.body, getLang() === "he" ? tpl.he : tpl.en);
+  await startFromTemplate(tpl.body, getLang() === "he" ? tpl.he : tpl.en, opts.inPlace);
   const wanted = tpl.lang === "en" ? "ltr" : tpl.lang === "he" ? "rtl" : null;
   if (wanted && docConfig().dir !== wanted) {
     // Through `setSetting`, not by assignment: the direction also reconfigures

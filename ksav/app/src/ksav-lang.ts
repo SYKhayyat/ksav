@@ -783,8 +783,12 @@ function renderInline(
       i++;
       continue;
     }
-    const body = n.bodies[0];
-    const inner = renderInline(s, body.from, body.to, open, labelOf);
+    // Every body is part of the command's text: a gemara reference's second
+    // body (`#גמרא[ברכות][ב.]`) was dropped inside a table cell while the body
+    // view printed both.
+    const inner = n.bodies
+      .map((body) => renderInline(s, body.from, body.to, open, labelOf))
+      .join(" ");
     const tag = inlineTagOf(n, text);
     out += tag ? tag[0] + inner + tag[1] : inner;
     i = n.to;

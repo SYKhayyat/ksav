@@ -189,6 +189,19 @@ export async function run() {
     ok("prose: …with its command name gone", !html?.includes("#תמונה"), `${html}`);
     ok("prose: a rule in a cell draws as a rule too", html?.includes('class="pm-hr"'), `${html}`);
   }
+  {
+    const twoBodies = `#טבלה(עמודות: 1, תא[#גמרא[ברכות][ב.]],)
+`;
+    const st = EditorState.create({ doc: twoBodies, selection: { anchor: 0 }, extensions: [proseMode] });
+    let html = null;
+    const it7 = st.field(proseMode).deco.iter();
+    while (it7.value) {
+      const w = it7.value.spec.widget;
+      if (w?.constructor?.name === "TableWidget") html = w.html;
+      it7.next();
+    }
+    ok("prose: a two-bodied command in a cell keeps both bodies", html?.includes("ברכות") && html?.includes("ב."), `${html}`);
+  }
 
   // ---- escapes draw the character, not the backslash (#342) ----------------
   //

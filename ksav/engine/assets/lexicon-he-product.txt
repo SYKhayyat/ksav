@@ -12,7 +12,7 @@
 # corpus layers already hold are repeated here on purpose — a product word must
 # not depend on a setting somebody else chose.
 #
-# 2795 entries, no bands (nothing here is a corpus frequency).
+# 2796 entries, no bands (nothing here is a corpus frequency).
 אבל
 אבן
 אברהם
@@ -1774,6 +1774,7 @@
 מוצע
 מוקדם
 מורשים
+מותאם
 מותו
 מותקן
 מותקנים

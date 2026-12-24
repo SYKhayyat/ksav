@@ -162,6 +162,9 @@ export function naturalDirection(text: string, limit = SCAN_LIMIT): Dir | null {
  * `spans.test.mjs` names it as the single exemption rather than leaving it to
  * look like one more scanner nobody got round to.
  */
+/** The brackets the group stack counts. */
+const BRACKET = /[\[\](){}]/;
+
 export function resolveLineDirections(lines: string[], fallback: Dir, seed: Dir | null = null): Dir[] {
   const out: Dir[] = [];
   const openers: Dir[] = [];
@@ -176,7 +179,10 @@ export function resolveLineDirections(lines: string[], fallback: Dir, seed: Dir 
     // Applied after this line has been given its direction, so the line holding
     // the closer still sees the group it is closing. By code unit rather than
     // `for … of`: a single-line chapter is 200,000 characters, and the iterator
-    // protocol made one line cost more than a whole scan of the document.
+    // protocol made one line cost more than a whole scan of the document. A line
+    // with no bracket in it at all is skipped by one native test rather than
+    // walked in JavaScript.
+    if (!BRACKET.test(line)) continue;
     for (let i = 0; i < line.length; i++) {
       const c = line.charCodeAt(i);
       if (c === 91 /* [ */ || c === 40 /* ( */ || c === 123 /* { */) openers.push(dir);

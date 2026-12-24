@@ -261,6 +261,44 @@ for (const op of OPERATIONS) {
   record("typing after an undo keeps the undone text undone", undone !== withFirst && afterRedo === withSecond, `${JSON.stringify({ withFirst, undone, withSecond, afterRedo })}`);
 }
 
+// ---- closing the primary pane does not lose the document's history --------
+//
+// The open set holds one undo history per document, and the primary source pane
+// is where it lives. An arrangement change rebuilds every editor: a surviving
+// mirror has the text but never recorded the edit, so closing the primary must
+// carry its state to the pane that becomes primary or the next Ctrl+Z skips the
+// last edit and takes back an older one.
+{
+  await put("בסיס", 0);
+  const focusFirst = () =>
+    page.evaluate(() => {
+      const v = document.querySelector("[data-pane] .cm-content").cmView.rootView.view;
+      v.dispatch({ selection: { anchor: v.state.doc.length } });
+      v.focus();
+    });
+  await focusFirst();
+  await page.keyboard.insertText("א");
+  await page.waitForTimeout(SETTLE);
+  await press(page, { ids, keys }, "pane.splitAcross");
+  await page.waitForTimeout(300);
+  await focusFirst();
+  await page.keyboard.insertText("ב");
+  await page.waitForTimeout(SETTLE);
+  const beforeClose = await doc();
+  await press(page, { ids, keys }, "pane.close");
+  await page.waitForTimeout(300);
+  const afterClose = await doc();
+  await page.evaluate(() => document.querySelector("[data-pane] .cm-content").cmView.rootView.view.focus());
+  await undo();
+  await page.waitForTimeout(120);
+  const afterUndo = await doc();
+  record(
+    "undo after closing the pane that held the history takes back the last edit",
+    beforeClose === "בסיסאב" && afterClose === beforeClose && afterUndo === "בסיסא",
+    JSON.stringify({ beforeClose, afterClose, afterUndo }),
+  );
+}
+
 // ---- undo does not reach across a document swap ---------------------------
 //
 // The rule `test/undo.test.mjs` proves over states, demanded here through the UI:

@@ -153,8 +153,43 @@ export let mirroring = false;
  */
 export let forwarding = false;
 
+/** The primary pane's live state, saved before an arrangement change. */
+let primaryBeforeRebuild: { id: string; state: EditorState } | null = null;
+
+/**
+ * Save which pane held the document's history, and what that history was,
+ * before the tree changes under it.
+ *
+ * The one undo history lives in the primary pane's EditorState. A rebuild that
+ * closes or reorders that pane would otherwise let a surviving mirror (which
+ * never records changes) become primary with a stale history: undo would then
+ * skip the last edit and take back something older.
+ */
+function rememberPrimaryState(): void {
+  // A module cycle can call setPaneTree before this module's body has run and
+  // its view map exists; there is nothing to carry across before then.
+  if (!paneViewsReady) return;
+  for (const l of panes.leaves(paneTree)) {
+    if (panes.drawn(l) !== "source") continue;
+    const v = paneViews.get(l.id);
+    if (v) {
+      primaryBeforeRebuild = { id: l.id, state: v.state };
+      return;
+    }
+  }
+  primaryBeforeRebuild = null;
+}
+
+/** Take the primary state saved before the last arrangement change, once. */
+export function takePrimaryStateBeforeRebuild(): { id: string; state: EditorState } | null {
+  const saved = primaryBeforeRebuild;
+  primaryBeforeRebuild = null;
+  return saved;
+}
+
 /** Set the window's arrangement. */
 export function setPaneTree(next: panes.PaneNode) {
+  rememberPrimaryState();
   paneTree = next;
 }
 /** Say which source pane the writer is in. */
@@ -180,7 +215,10 @@ export function setForwarding(v: boolean) {
 
 // The live editors, keyed by pane id. State, so they are read and written only
 // through the functions below.
+/** Var so the guard above is safe even during module-cycle initialization. */
+var paneViewsReady = false;
 const paneViews = new Map<string, EditorView>();
+paneViewsReady = true;
 
 /** The live editor of one pane, if it has one. */
 export const paneViewOf = (id: string): EditorView | undefined => paneViews.get(id);
@@ -511,6 +549,7 @@ export function applyPreviewWindows(): void {
 
 /** Change the arrangement, redraw, and remember it. */
 export function setTree(next: panes.PaneNode) {
+  rememberPrimaryState();
   paneTree = next;
   paneWiring().rebuildPanes();
   rememberPanes();
@@ -530,6 +569,7 @@ export function setTree(next: panes.PaneNode) {
  * compiled for it.
  */
 export function redrawTree(next: panes.PaneNode, saveLayout = true): void {
+  rememberPrimaryState();
   paneTree = next;
   paneWiring().rebuildPanes();
   rememberPanes(saveLayout);

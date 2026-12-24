@@ -83,3 +83,24 @@ fn a_kept_region_title_is_not_numbered_after_the_numbering_ends() {
         "a \\pstart was opened after the numbering ended:\n{body}"
     );
 }
+
+/// A reference key is one identifier in both engines; the TeX specials that
+/// the label escaper missed (`&`, `~`, `^`, `$`) used to reach `\label` and
+/// `\reference` as active syntax.
+#[test]
+fn an_anchor_keeps_no_tex_specials_either_writer_missed() {
+    let name = "a&b~c^d$e";
+    let source = format!("#סמן(\"{name}\") #הפניה(\"{name}\")\n");
+    let doc = read(&source, &DocConfig::default());
+    for (engine, tex) in [
+        ("LaTeX", latex::emit(&doc)),
+        ("ConTeXt", context::emit(&doc)),
+    ] {
+        let start = tex.find("\\ksavanchor{").expect(&tex) + "\\ksavanchor{".len();
+        let end = tex[start..].find('}').unwrap() + start;
+        assert_eq!(&tex[start..end], "ksav-a_b_c_d_e", "{engine}: {tex}");
+        let start = tex.find("\\ksavref{").expect(&tex) + "\\ksavref{".len();
+        let end = tex[start..].find('}').unwrap() + start;
+        assert_eq!(&tex[start..end], "ksav-a_b_c_d_e", "{engine}: {tex}");
+    }
+}

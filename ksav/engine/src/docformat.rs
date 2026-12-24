@@ -3245,7 +3245,8 @@ mod tests {
         assert!(body.contains("#מעבר_שורה"), "{body}");
         assert!(!body.contains("\\#מעבר"), "{body}");
         for to in ["plaintext", "markdown", "org"] {
-            let out = convert("ksav", to, body)["text"].as_str().unwrap();
+            let answer = convert("ksav", to, body);
+            let out = answer["text"].as_str().unwrap();
             assert!(!out.contains("#מעבר"), "{to}: {out}");
         }
     }

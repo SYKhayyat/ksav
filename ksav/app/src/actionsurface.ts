@@ -257,8 +257,15 @@ export const BUILT_IN: { id: string; run: (v: EditorView) => boolean }[] = [
     id: a.id,
     // A palette row is one press like a ribbon button: when the answer for
     // this caret is not on the shelf yet, ask for it instead of dropping the
-    // action. The list and table keys keep their own keymap path.
-    run: () => runStructureAction(a) || (a.resolve ? runStructureActionWhenReady(a) : false),
+    // action. A key bound to the same action (Enter for a list item) must not
+    // be claimed outside the structure it acts on — prose Enter still makes a
+    // newline — so the fallback asks only when the scan says the caret is in
+    // it, the same guard the structure keymap uses.
+    run: (v) =>
+      runStructureAction(a) ||
+      (a.resolve && structure.likelyStructure(docTextOf(v.state.doc), v.state.selection.main.head, a.structure)
+        ? runStructureActionWhenReady(a)
+        : false),
   })),
   {
     id: "help",

@@ -483,7 +483,10 @@ export async function findList(
       hits.map(async (h) => ({
         does: { kind: "hit" as const, at: h.at, page: h.page, y: h.y },
         indent: 1,
-        id: `hit:${h.where}:${h.file ?? ""}:${h.line ?? ""}:${h.page ?? ""}:${h.from}`,
+        // The baseline and the end are part of the identity: two untraced
+        // lines on one page can carry the same words at the same offset in
+        // their line, and a keyed list refuses duplicate keys outright.
+        id: `hit:${h.where}:${h.file ?? ""}:${h.line ?? ""}:${h.page ?? ""}:${h.y ?? ""}:${h.from}:${h.to}`,
         chip: h.where === "preview" ? String(h.page) : String(h.line),
         // The file, when the line is not in the document that is open: without
         // it, line 12 of an included chapter and line 12 of the sefer that

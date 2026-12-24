@@ -318,6 +318,22 @@ export async function run() {
   }
 
   {
+    // Two untraced lines on one page can say the same words at the same offset
+    // (two notes beginning alike, a repeated head). The page and the offset in
+    // the line are not a unique row: the keyed list throws on duplicate keys.
+    const body = "";
+    const pages = [page("עיין שם", "עיין שם")];
+    const rows = await panelrows.findList(
+      find.findIn(body, pages, "עיין", { scope: "preview" }),
+      "עיין",
+      "preview",
+    );
+    const keys = rows.rows.map((r) => panelrows.panelRowKey(r));
+    check("two identical printed lines on one page get two rows", rows.rows.length, 3);
+    check("…and every row has its own key", new Set(keys).size, keys.length);
+  }
+
+  {
     // A printed hit the writer typed is a place to put the caret as well as a
     // page to show: the row's action must carry the offset, not only the line.
     const body = "אלף\nבית גימל";

@@ -159,7 +159,7 @@ function foldPiece(piece: string): string {
 }
 
 /** A string folded for matching, with where each folded unit sat in the original. */
-export interface Folded {
+interface Folded {
   text: string;
   /** `starts[i]` is the original UTF-16 offset of folded unit `i`. */
   starts: number[];
@@ -214,7 +214,7 @@ export function foldText(s: string, caseSensitive: boolean): Folded {
 }
 
 /** Folded query — the same folding the haystack got. */
-export function foldQuery(q: string, caseSensitive: boolean): string {
+function foldQuery(q: string, caseSensitive: boolean): string {
   return foldText(q, caseSensitive).text;
 }
 

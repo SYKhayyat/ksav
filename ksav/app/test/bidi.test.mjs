@@ -47,6 +47,11 @@ export function run() {
   check("text inside an isolate does not decide", naturalDirection("⁦hello⁩ שלום"), "rtl");
   check("an unterminated isolate swallows the rest", naturalDirection("⁧hello"), null);
   check("and a stray PDI does not go negative", naturalDirection("⁩hello"), "ltr");
+  // LRM, RLM and ALM are invisible but their bidi class is a strong L, R or AL.
+  check("a right-to-left mark before English decides the line", naturalDirection("\u200Fhello"), "rtl");
+  check("a left-to-right mark before Hebrew decides the line the other way", naturalDirection("\u200Eשלום"), "ltr");
+  check("an Arabic letter mark is right-to-left", naturalDirection("\u061Chello"), "rtl");
+  check("and a mark inside an isolate does not decide outside it", naturalDirection("\u2066\u200Fhello\u2069 שלום"), "rtl");
 
   // The cap is the only cost this imposes on a pathological line.
   check("nothing past the scan limit counts", naturalDirection(" ".repeat(SCAN_LIMIT) + "a"), null);

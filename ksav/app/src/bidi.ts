@@ -91,6 +91,10 @@ const LETTER = /\p{L}/u;
 /** The isolate controls, which delimit a run whose direction is its own. */
 const ISOLATE_START = /[⁦⁧⁨]/; // LRI, RLI, FSI
 const PDI = "⁩";
+/** The explicit directional marks: strong like a letter, and invisible. */
+const LRM = "\u200e";
+const RLM = "\u200f";
+const ALM = "\u061c";
 
 /**
  * How far into a line to look for the character that decides its direction.
@@ -127,7 +131,14 @@ export function naturalDirection(text: string, limit = SCAN_LIMIT): Dir | null {
       depth = Math.max(0, depth - 1);
       continue;
     }
-    if (depth > 0 || !LETTER.test(ch)) continue;
+    if (depth > 0) continue;
+    // LRM, RLM and ALM are Unicode bidi class L, R and AL: a strong character
+    // that happens to be invisible. A writer places one at the head of a line
+    // precisely to say which way it reads, so it must decide the line rather
+    // than fall through to the inheritance chain.
+    if (ch === LRM) return "ltr";
+    if (ch === RLM || ch === ALM) return "rtl";
+    if (!LETTER.test(ch)) continue;
     return RTL_LETTER.test(ch) ? "rtl" : "ltr";
   }
   return null;

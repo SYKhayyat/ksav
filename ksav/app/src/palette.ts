@@ -14,7 +14,8 @@ import * as runtime from "./runtime";
 import * as structure from "./structure";
 import * as commands from "./commands";
 import * as panelrows from "./panelrows";
-import { openPanel, closePanel } from "./panels";
+import { openPanel, closePanel, isPanelOpen } from "./panels";
+import { onEditAnswer } from "./edits";
 import { keybindings } from "./keyhint";
 import { getLang } from "./i18n";
 import { docTextOf } from "./spans";
@@ -152,3 +153,16 @@ export function renderPaletteList(q: string) {
     panelrows.paletteList(paletteActions(), commands.available(runtime.commandsReg), q, getLang()),
   );
 }
+
+// The rows are drawn from the shelf, and the operations the caret is in are
+// answered on it asynchronously (#444): a palette opened right after a change
+// — a table just inserted, a list just started — drew the conservative set with
+// the structural operations missing, and the answers that landed a frame later
+// went to the ribbon and the context strip and never to the palette. So the one
+// surface the writer is looking at stayed empty until the query was typed again.
+// Redraw on the same signal the other shelf readers use.
+onEditAnswer(() => {
+  if (typeof document === "undefined" || !isPanelOpen("palette")) return;
+  const input = document.getElementById("palette-input") as HTMLInputElement | null;
+  renderPaletteList(input?.value ?? "");
+});

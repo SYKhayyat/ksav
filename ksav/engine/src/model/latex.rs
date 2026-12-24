@@ -484,13 +484,19 @@ impl Writer<'_> {
         let decl = channels.regions.iter().find(|r| r.name == region);
         if let Some(head) = asked.or_else(|| decl.and_then(|d| title(&d.options))) {
             self.lit("\\ksavregiontitle{");
+            // A kept region printed after `\endnumbering` has no numbered
+            // text open; a title is never a `\pstart`.
+            let in_text = std::mem::replace(&mut self.in_text, true);
             self.flow(head);
+            self.in_text = in_text;
             self.lit("}");
         }
         for (letter, bin) in bins {
             if let Some(head) = channels.channel_title(letter) {
                 self.lit("\\ksavchanneltitle{");
+                let in_text = std::mem::replace(&mut self.in_text, true);
                 self.flow(head);
+                self.in_text = in_text;
                 self.lit("}");
             }
             self.put(&tex!["\\ksavendnotes{", &bin, "}"]);
@@ -515,7 +521,7 @@ impl Writer<'_> {
     /// What its body cannot take is refused, and says why.
     fn call(&mut self, c: &Call) {
         if let Some(key) = super::package::mark_index_key(c) {
-            self.put(&tex!["\\index{", text(&key), "}"]);
+            self.put(&tex!["\\index{", Tex::latex_index(&key), "}"]);
         }
         if !self.channels.own.latex.contains_key(c.command.name()) && self.headings.settle(c) {
             for name in self.headings.unknown(c) {

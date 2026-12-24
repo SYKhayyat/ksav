@@ -46,7 +46,16 @@ impl Tex {
     /// ligatures (`--`, `` ` ``, `'`, `!``, `?``) broken.
     #[must_use]
     pub fn latex(s: &str) -> Tex {
-        Tex(latex_escape(s))
+        Tex(latex_escape(s, true))
+    }
+
+    /// An index key for `\index{…}`: the makeindex syntax's `"` quoting is
+    /// left as makeindex reads it, while everything else is escaped as LaTeX
+    /// text. Escaping the quote turns `!`, `@`, `|` and a literal `"` back
+    /// into active index syntax.
+    #[must_use]
+    pub fn latex_index(s: &str) -> Tex {
+        Tex(latex_escape(s, false))
     }
 
     /// Document text as ConTeXt prints it: its specials, `|` among them, as
@@ -83,6 +92,7 @@ impl Tex {
                     || matches!(
                         c,
                         '{' | '}' | '[' | ']' | '\\' | '#' | '%' | ',' | ':' | '|'
+                            | '$' | '&' | '~' | '^' | '_'
                     )
                 {
                     '_'
@@ -360,12 +370,14 @@ macro_rules! tex {
 
 pub(super) use tex;
 
-/// Characters as LaTeX prints them (see [`Tex::latex`]).
-fn latex_escape(s: &str) -> String {
+/// Characters as LaTeX prints them (see [`Tex::latex`]). `quotes` is false for
+/// an index key, whose `"` is makeindex's quoting and not printed text.
+fn latex_escape(s: &str, quotes: bool) -> String {
     let mut out = String::with_capacity(s.len());
     let mut prev = None;
     for c in s.chars() {
         match c {
+            c if c.is_control() => out.push(' '),
             '\\' => out.push_str("\\textbackslash{}"),
             '{' | '}' | '#' | '$' | '%' | '&' | '_' => {
                 out.push('\\');
@@ -375,7 +387,8 @@ fn latex_escape(s: &str) -> String {
             '^' => out.push_str("\\textasciicircum{}"),
             '\'' | '\u{201b}' => out.push_str("\\textquotesingle{}"),
             '`' => out.push_str("\\textasciigrave{}"),
-            '"' => out.push_str("\\textquotedbl{}"),
+            '"' if quotes => out.push_str("\\textquotedbl{}"),
+            '"' => out.push('"'),
             '<' | '>' if prev == Some(c) => {
                 out.push_str("{}");
                 out.push(c);
@@ -401,6 +414,7 @@ fn context_escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for c in s.chars() {
         match c {
+            c if c.is_control() => out.push(' '),
             '\\' => out.push_str("\\letterbackslash{}"),
             '{' => out.push_str("\\letterleftbrace{}"),
             '}' => out.push_str("\\letterrightbrace{}"),

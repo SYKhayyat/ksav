@@ -112,7 +112,7 @@ interface UserTemplate {
 }
 export function userTemplates(): UserTemplate[] {
   try {
-    const raw = JSON.parse(localStorage.getItem("ksav.userTemplates") || "[]");
+    const raw: unknown = JSON.parse(localStorage.getItem("ksav.userTemplates") || "[]");
     // Valid JSON of the wrong shape is not a list of templates: `null` and `{}`
     // used to come straight through and crash the menu on `.map`, and an entry
     // with no body opened an undefined document.

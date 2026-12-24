@@ -42,6 +42,7 @@ import { troubleSaid } from "../.tmp-test/diagnostics.mjs";
 import * as runtime from "../.tmp-test/runtime.mjs";
 import * as docs from "../.tmp-test/docs.mjs";
 import * as watch from "../.tmp-test/watch.mjs";
+import * as assets from "../.tmp-test/assets.mjs";
 
 const TAURI = { kind: "tauri", name: "kuntres.ksav", path: "/tmp/kuntres.ksav" };
 const DOWNLOAD = { kind: "download", name: "kuntres.ksav" };
@@ -529,6 +530,52 @@ export async function run() {
       check("…so nothing was written to the old binding", writes.length, 0);
       ok("…and the old document is still unwritten", hasUnsavedFileChanges("auto-a"));
       watch.forget("auto-a");
+      runtime.setCurrentBinding(null);
+    }
+
+    // ---------------------- removing an asset marks its bound file as behind too
+    //
+    // `attachAsset` records that the bound file has changed; `removeAsset` did
+    // not. `saveNow` wrote the library copy, left the dirty mark clear, and the
+    // file autosave saw nothing to write — so the image the writer removed
+    // stayed in the bound `.ksav` on disk for good.
+    {
+      const doc = await docs.createDoc("מסיר", "שלום", [
+        { name: "pic.png", data: "YQ==", kind: "image" },
+      ]);
+      const live = { ...doc, assets: [{ name: "pic.png", data: "YQ==", kind: "image" }] };
+      runtime.setCurrentDoc(live);
+      let fileText = docs.serializeDoc(live, "");
+      const handle = {
+        queryPermission: async () => "granted",
+        getFile: async () => ({ lastModified: 7, size: fileText.length }),
+        createWritable: async () => ({
+          write: async (t) => {
+            fileText = t;
+          },
+          close: async () => {},
+        }),
+      };
+      const binding = { kind: "handle", name: "m.ksav", handle };
+      runtime.setCurrentBinding(binding);
+      runtime.setView({
+        state: { doc: { toString: () => "שלום", length: 4 } },
+        dispatch() {},
+        focus() {},
+      });
+      watch.markInSync(live.id, binding);
+      markFileSaved(live.id);
+
+      await assets.removeAsset("pic.png");
+      ok("removing an asset marks the bound file behind", hasUnsavedFileChanges(live.id));
+      check("…and the library copy is updated", (await docs.getDoc(live.id)).assets.length, 0);
+      check(
+        "the file autosave writes the removal",
+        await autosaveToFile(true, async () => docs.serializeDoc(runtime.currentDoc, "")),
+        true,
+      );
+      ok("…and the bound file no longer carries the image", !fileText.includes("pic.png"));
+      watch.forget(live.id);
       runtime.setCurrentBinding(null);
     }
 

@@ -19,7 +19,7 @@
 
 import { unfoldAll, foldEffect, foldService } from "@codemirror/language";
 import { indentLess, indentMore, isolateHistory } from "@codemirror/commands";
-import type { EditorView } from "@codemirror/view";
+import type { EditorView, KeyBinding } from "@codemirror/view";
 import type { CommandEditAnswer, EditAnswer } from "./api";
 import { commandEdit, listEdit } from "./edits";
 import { beginEdit } from "./editgate";
@@ -32,6 +32,9 @@ import { docTextOf } from "./spans";
 import { t, tf } from "./i18n";
 import { updateContextBar } from "./contextbar";
 import * as structure from "./structure";
+import { keybindings } from "./keyhint";
+import { tagAroundCaret, selectTag } from "./tagselect";
+import { docConfig } from "./settings";
 import { docTextNow } from "./ribbon";
 
 /** A replacement the view dispatches, and where the selection lands in it. */
@@ -240,6 +243,54 @@ export function foldListsToDepth(view: EditorView, depth: number): void {
       effects.length ? "ok" : "",
     );
   });
+}
+
+function columnStepFor(id: string): string {
+  const rtl = docConfig().dir !== "ltr";
+  if (id === "table.cellStartward") return rtl ? "table.cellStartward" : "table.cellEndward";
+  if (id === "table.cellEndward") return rtl ? "table.cellEndward" : "table.cellStartward";
+  return id;
+}
+
+/**
+ * The keymap the structure actions answer to, and the two tag selections.
+ *
+ * No `preventDefault`: returning false has to let the key through, which is
+ * exactly how Enter stays Enter in ordinary prose. The two column arrows are
+ * handed to the action the document's direction says they mean, resolved when
+ * the keymap is built and again whenever direction changes.
+ *
+ * The two tag selections are not in `STRUCTURE_ACTIONS`: a tag is not the kind
+ * of structure the registry's ribbon view is for. They read the same
+ * `keybindings()` registry, so a rebind in Settings moves the click's keyboard
+ * twin with it. Returning `false` when the caret is not in a tag is the
+ * arrangement the structure keys already use, and the reason `Mod-Shift-]` stays
+ * unbound in ordinary prose rather than eating a bracket.
+ */
+export function structureKeymap(): KeyBinding[] {
+  const kb = keybindings();
+  const out: KeyBinding[] = [];
+  for (const a of structure.STRUCTURE_ACTIONS) {
+    const key = kb[a.id];
+    if (!key) continue;
+    const want = columnStepFor(a.id);
+    const act = want === a.id ? a : structure.actionById(want);
+    if (act) out.push({ key, run: (view) => runStructureKey(act, view) });
+  }
+  for (const mode of ["whole", "body"] as const) {
+    const key = kb[mode === "whole" ? "selectTagWhole" : "selectTagBody"];
+    if (!key) continue;
+    out.push({
+      key,
+      run: (view) => {
+        const tag = tagAroundCaret(view.state);
+        if (!tag) return false;
+        selectTag(view, tag, mode);
+        return true;
+      },
+    });
+  }
+  return out;
 }
 
 /**

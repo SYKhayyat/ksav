@@ -588,6 +588,11 @@ async function snapshot(page) {
 function bodyOf(panes) {
   return panes.find((p) => p.scope === "גוף") ?? panes.find((p) => !p.scope.startsWith("הערות")) ?? panes[0];
 }
+
+/** How many matches a regex has in a document — for "a new one landed". */
+function countMatches(text, re) {
+  return (text.match(new RegExp(re.source, "gu")) ?? []).length;
+}
 function notesOf(panes) {
   return panes.filter((p) => p.scope.startsWith("הערות"));
 }
@@ -896,7 +901,14 @@ class Writer {
       lcs++;
     const inserted = afterCombined.slice(lcp, afterCombined.length - lcs);
     const normInserted = normText(inserted.replace(/\u0000/gu, " "));
-    if (normInserted.length === 0) {
+    // The source document is the authority on whether the words went in: a
+    // narrowed notes box can lag a drawing frame behind the text it mirrors,
+    // and the visible-text diff then says nothing appeared while the source
+    // already holds every letter. The visible-text samples are still used for
+    // the latency below when they have the character.
+    const finalDocNorm = normText(rec.finalDoc ?? "");
+    const landedInDoc = finalDocNorm.includes(normText(text));
+    if (normInserted.length === 0 && !landedInDoc) {
       this.event("lost-edit", `${what}: typed ${text.length} chars, nothing appeared`);
       return;
     }
@@ -905,7 +917,9 @@ class Writer {
     for (let k = 1; k <= n; k++) {
       const prefix = [...inserted].slice(0, k).join("");
       if (!prefix) continue;
-      const hit = samples.find((s) => s.t >= keys[k - 1].t && `${s.body}\u0000${s.notes}`.includes(prefix));
+      const hit = samples.find(
+        (s) => s.t >= keys[k - 1].t && `${s.body}\u0000${s.notes}\u0000${s.doc ?? ""}`.includes(prefix),
+      );
       if (hit) {
         const dt = hit.t - keys[k - 1].t;
         if (dt > worst) worst = dt;
@@ -920,6 +934,17 @@ class Writer {
       this.event("text-mismatch", `${what}: typed ${JSON.stringify(normText(text))} not in ${JSON.stringify(normText(finalShown).slice(-80))}`);
     }
     if (worst > 400) this.event("slow-key", `${what}: key→char ${Math.round(worst)}ms`);
+  }
+
+  /** Wait until a marker of this kind is *more* than before the key: the
+   *  document may already have one of the same command (a second heading of the
+   *  same level, a second note), and testing for "some match anywhere" returned
+   *  at once, so the next words were typed into a document the engine's plan
+   *  had not answered for. */
+  async commandAdvance(key, re, what) {
+    const doc0 = (await snapshot(this.page)).find((p) => p.scope === "גוף")?.doc ?? "";
+    const before = countMatches(doc0, re);
+    return this.command(key, (panes) => countMatches(bodyOf(panes).doc, re) > before, { what });
   }
 
   async command(key, pred, { what, wait = true, timeout = 4000 } = {}) {
@@ -985,7 +1010,7 @@ class Writer {
       } else if (tok.type === "bold" || tok.type === "italic") {
         const key = tok.type === "bold" ? "Control+b" : "Control+i";
         const re = tok.type === "bold" ? "#(?:הדגשה|bold)\\s*\\[" : "#(?:נטוי|italic)\\s*\\[";
-        await this.command(key, (panes) => new RegExp(re, "u").test(bodyOf(panes).doc), { what: tok.type });
+        await this.commandAdvance(key, new RegExp(re, "u"), tok.type);
         await this.writeInlines(tok.inlines, what);
         await this.exitOpening();
       } else if (tok.type === "note") {
@@ -997,18 +1022,14 @@ class Writer {
   async writeInlineNote(tok) {
     const before = await snapshot(this.page);
     const hadNote = notesOf(before).some((p) => p.notes);
-    await this.command("Control+Shift+f", (panes) => /#(?:הערה|fnote)\s*\[/u.test(bodyOf(panes).doc), {
-      what: "footnote",
-    });
+    await this.commandAdvance("Control+Shift+f", /#(?:הערה|fnote)\s*\[/u, "footnote");
     const noteBlocks = tok.blocks ?? [];
     for (let bi = 0; bi < noteBlocks.length; bi++) {
       const block = noteBlocks[bi];
       if (block.kind === "paragraph") {
         await this.writeInlines(block.inlines, "note");
       } else if (block.kind === "list") {
-        await this.command("Control+Shift+8", (panes) => /#(?:רשימה|bullets)\s*\(/u.test(bodyOf(panes).doc), {
-          what: "list-in-note",
-        });
+        await this.commandAdvance("Control+Shift+8", /#(?:רשימה|bullets)\s*\(/u, "list-in-note");
         for (let ii = 0; ii < block.items.length; ii++) {
           if (ii > 0) await this.page.keyboard.press("Enter");
           await this.writeInlines(block.items[ii].inlines, "note-item");
@@ -1038,7 +1059,7 @@ class Writer {
     if (block.level <= 3) {
       const key = `Control+${block.level}`;
       const re = new RegExp(`#(?:כותרת${block.level}|h${block.level})\\s*\\[`, "u");
-      await this.command(key, (panes) => re.test(bodyOf(panes).doc), { what: `heading${block.level}` });
+      await this.commandAdvance(key, re, `heading${block.level}`);
       await this.writeInlines(block.inlines, "heading");
       await this.exitOpening();
     } else {
@@ -1062,7 +1083,7 @@ class Writer {
     const ordered = !!block.items?.[0]?.ordered;
     const key = ordered ? "Control+Shift+7" : "Control+Shift+8";
     const re = ordered ? /#(?:ממוספרת|numbered)\s*\(/u : /#(?:רשימה|bullets)\s*\(/u;
-    await this.command(key, (panes) => re.test(bodyOf(panes).doc), { what: "list" });
+    await this.commandAdvance(key, re, "list");
     let currentLevel = 0;
     for (let i = 0; i < block.items.length; i++) {
       const it = block.items[i];
@@ -1086,9 +1107,7 @@ class Writer {
   }
 
   async writeTable(block) {
-    await this.command("Control+Shift+t", (panes) => /#(?:טבלה|mktable)\s*\(/u.test(bodyOf(panes).doc), {
-      what: "table",
-    });
+    await this.commandAdvance("Control+Shift+t", /#(?:טבלה|mktable)\s*\(/u, "table");
     const rows = block.rows ?? [];
     const cells = rows.flat();
     const maxCols = Math.max(0, ...rows.map((r) => r.length));
@@ -1183,12 +1202,25 @@ async function selectLine(page) {
   await sleep(30);
 }
 
+/** The prose a line shows before its first note marker: what the writer can
+ *  search the visible line for. A `[note: …]` placeholder is not on screen; the
+ *  body shows the note's number instead. */
+function plainLead(inlines) {
+  let s = "";
+  for (const t of inlines ?? []) {
+    if (t.type === "text") s += t.text;
+    else if (t.type === "bold" || t.type === "italic") s += plainLead(t.inlines);
+    else if (t.type === "note") break;
+  }
+  return normText(s);
+}
+
 async function editingPasses(w, model) {
   const page = w.page;
   const paras = (model.blocks ?? []).filter((b) => b.kind === "paragraph" && inlineText(b.inlines).trim());
   const middle = paras.length > 1 ? paras[Math.floor(paras.length / 2)] : paras[0];
   if (middle) {
-    const oldText = normText(inlineText(middle.inlines));
+    const oldText = plainLead(middle.inlines) || normText(inlineText(middle.inlines));
     const needle = oldText.slice(0, Math.min(18, oldText.length));
     await w.step("rewrite-paragraph", async () => {
       const hit = await clickLine(page, needle, "גוף");
@@ -1222,9 +1254,9 @@ async function editingPasses(w, model) {
     });
   }
 
-  const targetPara = paras.find((b) => normText(inlineText(b.inlines)).length > 5);
+  const targetPara = paras.find((b) => (plainLead(b.inlines) || normText(inlineText(b.inlines))).length > 5);
   if (targetPara) {
-    const t = normText(inlineText(targetPara.inlines));
+    const t = plainLead(targetPara.inlines) || normText(inlineText(targetPara.inlines));
     const needle = t.slice(0, Math.min(16, t.length));
     await w.step("insert-heading-above", async () => {
       const hit = await clickLine(page, needle, "גוף");
@@ -1235,9 +1267,7 @@ async function editingPasses(w, model) {
       await page.keyboard.press("Home");
       await page.keyboard.press("Enter");
       await page.keyboard.press("ArrowUp");
-      await w.command("Control+1", (panes) => /#(?:כותרת1|h1)\s*\[/u.test(bodyOf(panes).doc), {
-        what: "heading-above",
-      });
+      await w.commandAdvance("Control+1", /#(?:כותרת1|h1)\s*\[/u, "heading-above");
       await w.typeText("כותרת חדשה", { what: "heading-above" });
       await w.exitOpening();
       const now = bodyOf(await snapshot(page)).doc;
@@ -1245,9 +1275,9 @@ async function editingPasses(w, model) {
     });
   }
 
-  const movePara = paras.find((b) => normText(inlineText(b.inlines)).length > 18) ?? paras[0];
+  const movePara = paras.find((b) => (plainLead(b.inlines) || normText(inlineText(b.inlines))).length > 18) ?? paras[0];
   if (movePara) {
-    const t = normText(inlineText(movePara.inlines));
+    const t = plainLead(movePara.inlines) || normText(inlineText(movePara.inlines));
     const needle = t.slice(0, Math.min(20, t.length));
     await w.step("cut-paste", async () => {
       const hit = await clickLine(page, needle, "גוף");

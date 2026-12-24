@@ -361,6 +361,42 @@ async fn ksav_open_file(
     }))
 }
 
+/// The file name a Save dialog is offered, made legal for the platform's
+/// dialog first.
+///
+/// The document's title is what a Save dialog should suggest, but a title is
+/// free text — a sefer called `שאלות ותשובות: חלק א` or `פרק א/ב` is an ordinary
+/// name — and Windows' `IFileDialog::SetFileName` **rejects the call** when the
+/// name contains `\ < > \" / \\ | ? *` or a control character (and drops
+/// trailing dots and spaces). The dialog then never opens, its callback never
+/// fires, and the shell reports `Ok(None)` — the same answer as the writer
+/// pressing Cancel. Save-As on a document with a colon in its title did
+/// nothing at all, with no sentence.
+///
+/// So the suggestion is cleaned here, in the shell that owns the dialog, rather
+/// than trusted to every caller. A legal name — Hebrew with niqqud, spaces, an
+/// em dash — is returned unchanged.
+fn suggested_file_name(name: &str) -> String {
+    /// Room for a whole sefer's title while still leaving the extension and
+    /// the temp neighbour other parts of the filesystem add.
+    const LIMIT: usize = 200;
+    let trim = |s: &str| s.trim().trim_matches('.').trim().to_string();
+    let cleaned: String = name
+        .chars()
+        .filter(|c| {
+            !c.is_control() && !matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*')
+        })
+        .collect();
+    let mut safe = trim(&cleaned);
+    if safe.chars().count() > LIMIT {
+        safe = trim(&safe.chars().take(LIMIT).collect::<String>());
+    }
+    if safe.is_empty() {
+        return "document".to_string();
+    }
+    safe
+}
+
 /// Show a Save-As dialog, write there, and return the chosen path.
 #[tauri::command]
 async fn ksav_save_file(
@@ -374,7 +410,7 @@ async fn ksav_save_file(
     app.dialog()
         .file()
         .add_filter("Ksav document", &["ksav"])
-        .set_file_name(&suggested)
+        .set_file_name(suggested_file_name(&suggested))
         .save_file(move |f| {
             let _ = tx.send(f);
         });
@@ -421,7 +457,7 @@ async fn ksav_save_export(
     app.dialog()
         .file()
         .add_filter(&filter, &exts)
-        .set_file_name(&suggested)
+        .set_file_name(suggested_file_name(&suggested))
         .save_file(move |f| {
             let _ = tx.send(f);
         });
@@ -2104,6 +2140,49 @@ mod tests {
             "the real dictionary, which the link names, did not get the words"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_title_the_dialog_would_refuse_is_still_saveable_as() {
+        // The title is free text and a real sefer title carries a colon or a
+        // slash (`שאלות ותשובות: חלק א`). Windows' dialog API refuses the whole
+        // call for such a name, so the dialog never opened and the shell
+        // reported a cancel. The suggestion is made legal before it is offered.
+        for title in [
+            "שאלות ותשובות: חלק א",
+            "פרק א/ב",
+            "שם? עם *כוכבית*",
+            "מה\"שכתבתי <כאן>",
+            "כותרת עם קו אנכי |",
+            "סוף בנקודה.",
+            "בבא קמא\\פרק א",
+        ] {
+            let name = suggested_file_name(title);
+            assert!(!name.is_empty(), "{title:?} left nothing to suggest");
+            assert!(
+                !name.contains(|c: char| matches!(
+                    c,
+                    '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*'
+                ) || c.is_control()),
+                "{title:?} still has a character the dialog refuses: {name:?}"
+            );
+            assert!(
+                !name.ends_with('.') && !name.ends_with(' '),
+                "{title:?} ends in something Windows strips: {name:?}"
+            );
+        }
+        // A name that was already legal — Hebrew with niqqud, spaces, an em
+        // dash — comes through untouched, as does the document's extension.
+        let good = "בְּרֵאשִׁית — Parashat Bereshit.ksav";
+        assert_eq!(suggested_file_name(good), good);
+        assert!(suggested_file_name("שאלות ותשובות: חלק א.ksav").ends_with(".ksav"));
+        // An empty title, or one that was nothing but refused characters, still
+        // suggests a file rather than failing the dialog.
+        assert!(!suggested_file_name("").is_empty());
+        assert!(!suggested_file_name("???").is_empty());
+        // And a title longer than any filesystem component is cut, not rejected.
+        let long = "ש".repeat(600);
+        assert!(suggested_file_name(&long).chars().count() <= 200);
     }
 
     #[test]

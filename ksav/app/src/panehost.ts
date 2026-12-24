@@ -72,6 +72,10 @@ export function refreshPaneHeads(): void {
  */
 let liveTextAtRender: string | null = null;
 
+/** The primary pane's state before this rebuild, and which pane is primary now. */
+let primaryBeforeRender: { id: string; state: EditorState } | null = null;
+let newPrimaryIdAtRender: string | null = null;
+
 /**
  * Build `<main>` from the pane tree.
  *
@@ -87,6 +91,10 @@ export function renderPanes() {
   // What each pane was holding, so rebuilding does not reset it.
   const held = new Map<string, EditorState>();
   for (const [id, v] of panestate.paneViewEntries()) held.set(id, v.state);
+  // The history lives only in the primary pane, so a rebuild that changes
+  // which pane is primary has to carry that state across too.
+  primaryBeforeRender = panestate.takePrimaryStateBeforeRebuild();
+  newPrimaryIdAtRender = panes.leaves(panestate.paneTree).find((l) => panes.drawn(l) === "source")?.id ?? null;
   // And **where each pane was looking**, which the state does not carry.
   //
   // An `EditorState` holds the text and the caret and no scroll at all, so
@@ -273,18 +281,33 @@ function renderLeaf(pane: panes.Leaf, held: Map<string, EditorState>): HTMLEleme
     // `showInEveryPane`: one document, one undo history, wherever the caret is.
     // The mode is the one thing this box was asked for and the seed was not.
     const writer = pane.view.mode === "writer";
-    const state =
-      held.get(pane.id) ??
-      (seed
-        ? seed.update({
-            selection: { anchor: Math.max(0, Math.min(seed.selection.main.head, seed.doc.length)) },
-            effects: proseCompartment.reconfigure(proseOrRaw(writer)),
-          }).state
-        : panestate.paneWiring().makePaneState(
-            liveTextAtRender ?? runtime.currentDoc.body,
-            writer,
-            undefined,
-          ));
+    const carried = held.get(pane.id);
+    const previous =
+      primaryBeforeRender &&
+      pane.id === newPrimaryIdAtRender &&
+      primaryBeforeRender.id !== pane.id &&
+      liveTextAtRender !== null &&
+      docTextOf(primaryBeforeRender.state.doc) === liveTextAtRender
+        ? primaryBeforeRender.state
+        : null;
+    const state = previous
+      ? previous.update({
+          selection: {
+            anchor: Math.min(carried?.selection.main.head ?? previous.selection.main.head, previous.doc.length),
+          },
+          effects: proseCompartment.reconfigure(proseOrRaw(writer)),
+        }).state
+      : carried ??
+        (seed
+          ? seed.update({
+              selection: { anchor: Math.max(0, Math.min(seed.selection.main.head, seed.doc.length)) },
+              effects: proseCompartment.reconfigure(proseOrRaw(writer)),
+            }).state
+          : panestate.paneWiring().makePaneState(
+              liveTextAtRender ?? runtime.currentDoc.body,
+              writer,
+              undefined,
+            ));
     const view = paneview.makePaneView(host, state);
     // Before the narrowing: a list anchored on the caret needs its leader's
     // caret to know which notes it shows, and so where its own caret belongs.

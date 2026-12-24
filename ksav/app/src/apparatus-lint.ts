@@ -12,6 +12,7 @@ import { docTextOf } from "./spans";
 import { linter } from "@codemirror/lint";
 import type { Diagnostic } from "@codemirror/lint";
 import type { EditorView } from "@codemirror/view";
+import { isolateHistory } from "@codemirror/commands";
 import { unrendered, addDump } from "./apparatus";
 import type { Unrendered } from "./apparatus";
 import { t, tf } from "./i18n";
@@ -27,6 +28,7 @@ function fixOne(view: EditorView, p: Unrendered) {
     changes: { from: 0, to: text.length, insert: next },
     selection: { anchor: Math.min(caret, next.length) },
     scrollIntoView: true,
+    annotations: isolateHistory.of("full"),
   });
 }
 
@@ -43,7 +45,7 @@ export function renderAllNotes(view: EditorView): number {
     added++;
   }
   if (added) {
-    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text } });
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text }, annotations: isolateHistory.of("full") });
   }
   return added;
 }

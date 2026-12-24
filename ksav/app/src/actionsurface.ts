@@ -27,6 +27,7 @@ import * as zoom from "./zoom";
 import { ACTION_COMMAND, BREAK_COMMAND, PLACED_COMMANDS, runRegisteredAction } from "./actions";
 import { syncSettingsDrawer } from "./settingsdrawer";
 import { EditorView } from "@codemirror/view";
+import { isolateHistory } from "@codemirror/commands";
 import { applyCustomStyle } from "./customstyles";
 import { compileNow } from "./compile";
 import { cyclePaneZoom } from "./panehost";
@@ -590,7 +591,9 @@ function clipboardOut(view: EditorView, how: "cut" | "copy"): boolean {
   const sel = view.state.selection.main;
   if (sel.empty) return false;
   void navigator.clipboard?.writeText(view.state.sliceDoc(sel.from, sel.to));
-  if (how === "cut") view.dispatch(view.state.replaceSelection(""));
+  if (how === "cut") {
+    view.dispatch({ ...view.state.replaceSelection(""), annotations: isolateHistory.of("full") });
+  }
   return true;
 }
 
@@ -619,7 +622,9 @@ async function pasteInto(view: EditorView): Promise<void> {
     data.setData("text/plain", text);
   }
   const ev = new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true });
-  if (view.contentDOM.dispatchEvent(ev)) view.dispatch(view.state.replaceSelection(data.getData("text/plain")));
+  if (view.contentDOM.dispatchEvent(ev)) {
+    view.dispatch({ ...view.state.replaceSelection(data.getData("text/plain")), annotations: isolateHistory.of("full") });
+  }
 }
 
 export function toggleMinimap(): void {
@@ -664,6 +669,7 @@ function toggleIsolateSelection(v: EditorView): boolean {
     // Keep the writer's own text selected, not the marks around it — the
     // selection is what they chose, and a second press must undo the first.
     selection: { anchor: range.from, head: range.from + next.length },
+    annotations: isolateHistory.of("full"),
   });
   setStatus(next.length < text.length ? t("isolateRemoved") : t("isolateAdded"), "ok");
   return true;

@@ -15,6 +15,7 @@ import { lintGutter, type Diagnostic } from "@codemirror/lint";
 
 import { docTextOf } from "./spans";
 import type { EditorView } from "@codemirror/view";
+import { isolateHistory } from "@codemirror/commands";
 import type { BracketProblem, BracketsAnswer } from "./api";
 import { brackets } from "./edits";
 import { t, tf } from "./i18n";
@@ -59,9 +60,10 @@ async function healOne(view: EditorView, p: BracketProblem): Promise<void> {
       changes: { from: fresh.healAt, to: fresh.healAt, insert: fresh.closer },
       selection: { anchor: fresh.healAt + 1 },
       scrollIntoView: true,
+      annotations: isolateHistory.of("full"),
     });
   } else if (fresh.kind === "stray") {
-    view.dispatch({ changes: { from: fresh.pos, to: fresh.pos + 1, insert: "" } });
+    view.dispatch({ changes: { from: fresh.pos, to: fresh.pos + 1, insert: "" }, annotations: isolateHistory.of("full") });
   } else {
     // The unterminated comment. Taken from the engine's own `edits` rather than
     // spelled again here: these were two copies of one repair and they had
@@ -71,7 +73,7 @@ async function healOne(view: EditorView, p: BracketProblem): Promise<void> {
     const end = view.state.doc.length;
     const edit = (answer.edits ?? []).find((e) => e.from === text.length);
     if (!edit) return;
-    view.dispatch({ changes: { from: end, to: end, insert: edit.insert } });
+    view.dispatch({ changes: { from: end, to: end, insert: edit.insert }, annotations: isolateHistory.of("full") });
   }
 }
 
@@ -86,7 +88,7 @@ export async function healAll(view: EditorView): Promise<number> {
   const { problems, edits } = await analysis(text);
   if (!edits || !edits.length) return 0;
   if (docTextOf(view.state.doc) !== text) return 0;
-  view.dispatch({ changes: edits });
+  view.dispatch({ changes: edits, annotations: isolateHistory.of("full") });
   return problems?.length ?? 0;
 }
 
@@ -159,6 +161,7 @@ async function applyBracketList(view: EditorView, from: number): Promise<void> {
     changes: { from: now.from, to: now.to, insert: now.text },
     selection: { anchor: now.from + now.text.length },
     scrollIntoView: true,
+    annotations: isolateHistory.of("full"),
   });
 }
 

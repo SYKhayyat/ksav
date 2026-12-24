@@ -13,6 +13,7 @@ import { t, tf } from "./i18n";
 import { docTextOf, scanDoc } from "./spans";
 import { paragraphAt } from "./focus";
 import { docTextNow } from "./ribbon";
+import { isolateHistory } from "@codemirror/commands";
 import { editDoc, setStatus } from "./runtime";
 import * as runtime from "./runtime";
 import { updateContextBar } from "./contextbar";
@@ -55,6 +56,7 @@ export function applyCustomStyle(name: string): boolean {
   view.dispatch({
     changes: { from: span.from, to: span.to, insert: `#${name}[${body}]` },
     selection: { anchor: head, head: head + body.length },
+    annotations: isolateHistory.of("full"),
   });
   scheduleCompile();
   view.focus();
@@ -88,6 +90,7 @@ export function unwrapCustomStyle(name: string) {
   view.dispatch({
     changes: { from: node.from, to: node.to, insert: inner },
     selection: { anchor: node.from + inner.length },
+    annotations: isolateHistory.of("full"),
   });
   scheduleCompile();
   view.focus();

@@ -104,6 +104,9 @@ export const paneWiring = (): PaneWiring => {
 //   acts on it, unchanged, because "the editor" was always meant to be "the one
 //   the writer is typing in".
 
+// The live editors, keyed by pane id. State, so they are read and written only
+// through the functions below. Declared above `paneTree`: `setPaneTree` reads both.
+const paneViews = new Map<string, EditorView>();
 /** The window's arrangement. */
 export let paneTree: panes.PaneNode = layouts.plainLayout();
 /** Which pane the writer is in. */
@@ -153,8 +156,40 @@ export let mirroring = false;
  */
 export let forwarding = false;
 
+/** The primary pane's live state, saved before an arrangement change. */
+let primaryBeforeRebuild: { id: string; state: EditorState } | null = null;
+
+/**
+ * Save which pane held the document's history, and what that history was,
+ * before the tree changes under it.
+ *
+ * The one undo history lives in the primary pane's EditorState. A rebuild that
+ * closes or reorders that pane would otherwise let a surviving mirror (which
+ * never records changes) become primary with a stale history: undo would then
+ * skip the last edit and take back something older.
+ */
+function rememberPrimaryState(): void {
+  for (const l of panes.leaves(paneTree)) {
+    if (panes.drawn(l) !== "source") continue;
+    const v = paneViews.get(l.id);
+    if (v) {
+      primaryBeforeRebuild = { id: l.id, state: v.state };
+      return;
+    }
+  }
+  primaryBeforeRebuild = null;
+}
+
+/** Take the primary state saved before the last arrangement change, once. */
+export function takePrimaryStateBeforeRebuild(): { id: string; state: EditorState } | null {
+  const saved = primaryBeforeRebuild;
+  primaryBeforeRebuild = null;
+  return saved;
+}
+
 /** Set the window's arrangement. */
 export function setPaneTree(next: panes.PaneNode) {
+  rememberPrimaryState();
   paneTree = next;
 }
 /** Say which source pane the writer is in. */
@@ -177,10 +212,6 @@ export function setMirroring(v: boolean) {
 export function setForwarding(v: boolean) {
   forwarding = v;
 }
-
-// The live editors, keyed by pane id. State, so they are read and written only
-// through the functions below.
-const paneViews = new Map<string, EditorView>();
 
 /** The live editor of one pane, if it has one. */
 export const paneViewOf = (id: string): EditorView | undefined => paneViews.get(id);
@@ -511,6 +542,7 @@ export function applyPreviewWindows(): void {
 
 /** Change the arrangement, redraw, and remember it. */
 export function setTree(next: panes.PaneNode) {
+  rememberPrimaryState();
   paneTree = next;
   paneWiring().rebuildPanes();
   rememberPanes();
@@ -530,6 +562,7 @@ export function setTree(next: panes.PaneNode) {
  * compiled for it.
  */
 export function redrawTree(next: panes.PaneNode, saveLayout = true): void {
+  rememberPrimaryState();
   paneTree = next;
   paneWiring().rebuildPanes();
   rememberPanes(saveLayout);

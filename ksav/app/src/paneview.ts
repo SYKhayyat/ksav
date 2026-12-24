@@ -11,7 +11,7 @@
 
 import { EditorView } from "@codemirror/view";
 import { EditorState, Transaction, type StateCommand } from "@codemirror/state";
-import { undo, redo } from "@codemirror/commands";
+import { undo, redo, isolateHistory } from "@codemirror/commands";
 import { forwardedEdit, withoutTyping } from "./ksav-lang";
 import * as panestate from "./panestate";
 import { narrowedTo, narrowAnchor, sameNarrow, changeReachesOut, spanAt, insideSpan, setNarrow, type NarrowTo } from "./narrowing";
@@ -174,12 +174,13 @@ export function makePaneView(host: HTMLElement, state: EditorState): EditorView 
       const primary = panestate.primaryView();
       if (tr.docChanged && !panestate.mirroring && !panestate.forwarding && primary && primary !== view) {
         const was = tr.annotation(Transaction.userEvent);
+        const iso = tr.annotation(isolateHistory);
         panestate.setForwarding(true);
         try {
           primary.dispatch({
             changes: tr.changes,
             selection: tr.selection,
-            annotations: forwardedEdit.of(true),
+            annotations: iso ? [forwardedEdit.of(true), isolateHistory.of(iso)] : forwardedEdit.of(true),
             ...(was ? { userEvent: was } : {}),
           });
         } finally {

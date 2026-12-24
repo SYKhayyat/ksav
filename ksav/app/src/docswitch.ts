@@ -17,6 +17,7 @@ import * as opendocs from "./opendocs";
 import * as runtime from "./runtime";
 import { setStatus, closeMenus, rerenderChrome } from "./runtime";
 import type { EditorState } from "@codemirror/state";
+import { isolateHistory } from "@codemirror/commands";
 import { flushSaves, saveNow, hasUnsavedFileChanges } from "./save";
 import * as files from "./files";
 import * as watch from "./watch";
@@ -538,6 +539,7 @@ export function loadBody(body: string) {
   runtime.view.dispatch({
     changes: { from: 0, to: runtime.view.state.doc.length, insert: body },
     selection: { anchor: 0 },
+    annotations: isolateHistory.of("full"),
   });
   closeMenus();
   runtime.view.focus();

@@ -13,6 +13,7 @@
 // where the mekor is inserted, and nothing else.
 
 import type { EditorView } from "@codemirror/view";
+import { isolateHistory } from "@codemirror/commands";
 import * as runtime from "./runtime";
 import { sourcesOf, type Mekoros, type Mekor, type Refreshed, type Refreshing } from "./api";
 import { troubleSaid } from "./diagnostics";
@@ -70,6 +71,7 @@ export async function linkifySelection(): Promise<void> {
     runtime.view.dispatch({
       changes: { from: sel.from, to: sel.to, insert: linked },
       selection: { anchor: sel.from + linked.length },
+      annotations: isolateHistory.of("full"),
     });
     setStatus(t("citationsLinked"), "ok");
     scheduleCompile();
@@ -165,6 +167,7 @@ function movedRow(got: Refreshing): HTMLElement | null {
           const doc = runtime.view.state.doc;
           runtime.view.dispatch({
             changes: { from: 0, to: doc.length, insert: got.retargeted ?? "" },
+            annotations: isolateHistory.of("full"),
           });
           setStatus(t("refreshRetargeted"), "ok");
         },
@@ -274,6 +277,7 @@ function takeRefreshed(row: Refreshed, nth = 0): void {
   }
   runtime.view.dispatch({
     changes: { from: body.from, to: body.to, insert: row.display || row.text },
+    annotations: isolateHistory.of("full"),
   });
   setStatus(t("refreshTook"), "ok");
   scheduleCompile();
@@ -679,6 +683,7 @@ async function takeArrivals(): Promise<boolean> {
       runtime.view.dispatch({
         changes: { from: 0, to: runtime.view.state.doc.length, insert: arrival.markup },
         selection: { anchor: 0 },
+        annotations: isolateHistory.of("full"),
       });
       took.push(arrival.id);
       continue;

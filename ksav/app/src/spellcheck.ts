@@ -19,6 +19,7 @@
 // autocomplete is not spell-check, and its source,
 // `ksavCompletions`, lives in the extension assembly in main.ts. Moving it
 // here would make this module answer for a feature it does not own.
+import { isolateHistory } from "@codemirror/commands";
 import * as keymodes from "./keymodes";
 import * as runtime from "./runtime";
 import * as spell from "./spell";
@@ -304,6 +305,7 @@ export async function openSpellMenu(m: spell.Misspelling, x: number, y: number) 
     runtime.view.dispatch({
       changes: { from: m.start, to: m.start + m.len, insert: word },
       selection: { anchor: m.start + word.length },
+      annotations: isolateHistory.of("full"),
     });
     closeSpellMenu();
     runtime.view.focus();

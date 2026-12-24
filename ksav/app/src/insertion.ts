@@ -517,7 +517,11 @@ export const snippetTab = {
     const pipe = raw.indexOf("|");
     const text = pipe >= 0 ? raw.slice(0, pipe) + raw.slice(pipe + 1) : raw;
     const cursor = pipe >= 0 ? from + pipe : from + text.length;
-    v.dispatch({ changes: { from, to: sel.head, insert: text }, selection: { anchor: cursor } });
+    v.dispatch({
+      changes: { from, to: sel.head, insert: text },
+      selection: { anchor: cursor },
+      annotations: isolateHistory.of("full"),
+    });
     return true;
   },
 };

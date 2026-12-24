@@ -24,7 +24,7 @@
 // is handed to the engine. It answers nothing about a note itself.
 
 import type { EditorView, KeyBinding } from "@codemirror/view";
-import { deleteCharBackward, deleteCharForward } from "@codemirror/commands";
+import { deleteCharBackward, deleteCharForward, isolateHistory } from "@codemirror/commands";
 import type { NoteFlowAnswer } from "./api";
 import { minimalChange } from "./diff";
 import { beginEdit } from "./editgate";
@@ -391,6 +391,7 @@ export function deleteIntoNote(
       changes: change,
       selection: { anchor: answer.edit.caret },
       userEvent: "delete.note",
+      annotations: isolateHistory.of("full"),
     });
     return true;
   };

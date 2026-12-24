@@ -55,7 +55,7 @@ export function docText(): string {
 export function replaceAll(next: string) {
   const doc = docText();
   if (next === doc) return;
-  view.dispatch({ changes: { from: 0, to: doc.length, insert: next } });
+  view.dispatch({ changes: { from: 0, to: doc.length, insert: next }, annotations: isolateHistory.of("full") });
 }
 
 /**

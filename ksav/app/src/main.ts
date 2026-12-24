@@ -12,7 +12,7 @@ import * as panelviews from "./panelviews";
 import { setLang, t, tf } from "./i18n";
 import type { Lang } from "./i18n";
 import * as docs from "./docs";
-import { actionOnChord, eventToKey, fixShiftLetter, shortcutOutsideEditor } from "./bindings";
+import { actionOnChord, eventToKey, fixAltLetter, fixShiftLetter, shortcutOutsideEditor } from "./bindings";
 import * as sefarim from "./sefarim";
 import * as spell from "./spell";
 import { clearSpellCheck, forceFullSpellCheck, markSpellDirty, scheduleSpellCheck } from "./spellcheck";
@@ -822,6 +822,10 @@ function wireKeys() {
     (e) => {
       // Caps Lock + Shift sends a lowercase letter with Shift held (#428).
       fixShiftLetter(e);
+      // Ctrl+Alt on a Hebrew layout sends the Hebrew letter as `key`, which is
+      // not a chord name CodeMirror can match (see `fixAltLetter`).
+      const target = e.target as Element | null;
+      if (target?.closest?.(".cm-content")) fixAltLetter(e);
       // CodeMirror's tab focus mode ignores every Tab keydown for 2 s after
       // Escape, modified or not (#408). A modified Tab is a command, not focus
       // movement, so clear the window before CodeMirror reads it.

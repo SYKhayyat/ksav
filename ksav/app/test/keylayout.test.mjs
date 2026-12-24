@@ -27,7 +27,7 @@
 // bindings that leaves open.
 
 import { check } from "./harness.mjs";
-import { DEFAULT_KEYS, KEY_ALIASES, actionOnChord, chordSpellings, codeToKey, eventToKey, fixShiftLetter } from "../.tmp-test/bindings.mjs";
+import { DEFAULT_KEYS, KEY_ALIASES, actionOnChord, chordSpellings, codeToKey, eventToKey, fixAltLetter, fixShiftLetter } from "../.tmp-test/bindings.mjs";
 import { keymap, runScopeHandlers } from "@codemirror/view";
 import { EditorState } from "@codemirror/state";
 
@@ -209,6 +209,17 @@ export async function run() {
   const hebrewB = { ...mod, key: "נ", code: "KeyB", keyCode: 66 };
   check("Ctrl+B on a Hebrew layout is bold in the editor", inEditor(hebrewB), "bold");
   check("…and outside it", outside(hebrewB), "bold");
+  // Ctrl+Alt is AltGr on Windows, so CodeMirror refuses its position fallback
+  // under it; the Hebrew letter the layout sends must be rewritten before the
+  // keymap sees it, or every Mod-Alt shortcut is dead in the editor.
+  const hebrewAltG = { ...mod, altKey: true, key: "ע", code: "KeyG", keyCode: 71 };
+  check("the Hebrew letter is rewritten for the editor's keymap", fixAltLetter(hebrewAltG), "g");
+  check("Ctrl+Alt+G on a Hebrew layout is the margin note in the editor", inEditor(hebrewAltG), "sidenote");
+  check("…and outside it", outside(hebrewAltG), "sidenote");
+  // AltGr's own symbol is a character someone is typing, not a chord name.
+  const altGrEuro = { ...mod, altKey: true, key: "€", code: "KeyE", keyCode: 69 };
+  check("an AltGr symbol is left alone", fixAltLetter(altGrEuro), null);
+  check("…and its key is unchanged", altGrEuro.key, "€");
 
   // A shifted punctuation chord carries the character Shift produces as its
   // `key`. With Alt down CodeMirror does not fall back to the key position, so

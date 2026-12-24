@@ -85,6 +85,16 @@ export async function run() {
   const desk = previewGeometry({ paneWidth: DESK_PANE, dir: "rtl", fitWidth: false, zoom: 1 });
   notOk("the desk monitor at 100% never overflowed", desk.overflows);
 
+  // A zoom that never came from the keyboard — typed into the settings row, or
+  // left in storage by a hand-edited blob — is held to the same bounds, not
+  // drawn as a page twenty times the pane.
+  const tooBig = previewGeometry({ paneWidth: DESK_PANE, dir: "rtl", fitWidth: false, zoom: 99 });
+  check("a zoom past the ceiling draws at the ceiling", tooBig.pageWidth, PAGE_PX * 2);
+  check("…and says so in CSS", tooBig.pageWidthCss, `calc(${PAGE_PX}px * 2)`);
+  const tooSmall = previewGeometry({ paneWidth: DESK_PANE, dir: "rtl", fitWidth: false, zoom: 0.01 });
+  check("a zoom below the floor draws at the floor", tooSmall.pageWidth, PAGE_PX * 0.5);
+  check("nonsense zoom is 100%", previewGeometry({ paneWidth: DESK_PANE, dir: "rtl", fitWidth: false, zoom: NaN }).pageWidth, PAGE_PX);
+
   // ---------------------------------------------------------------- the property
   //
   // Sweep every pane width a real window can give the preview, both scripts,

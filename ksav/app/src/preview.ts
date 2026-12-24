@@ -28,6 +28,7 @@ import { tf } from "./i18n";
 import { docConfig, settings } from "./settings";
 import { sanitizeSvg, setSafeSvg } from "./svgsafe";
 import { keyedReconciler, type KeyedReconciler } from "./reconcile";
+import { clamp as clampZoom } from "./zoom";
 
 /**
  * The stretch of a document a narrowed preview is following, in lines.
@@ -135,7 +136,10 @@ export function previewGeometry(o: GeometryInput): Geometry {
   const inner = Math.max(0, o.paneWidth - pad * 2);
 
   const { pageWidthCss, direction } = previewStyle(o);
-  const pageWidth = o.fitWidth ? Math.min(inner, pagePx * MAX_FIT) : pagePx * o.zoom;
+  // The zoom row is a plain number input, so a typed `0`, `9` or a stored
+  // string can reach this even though the keyboard commands clamp. The bounds
+  // belong to what a zoom means (`zoom.ts`), not to which control set it.
+  const pageWidth = o.fitWidth ? Math.min(inner, pagePx * MAX_FIT) : pagePx * clampZoom(o.zoom);
 
   const contentWidth = pageWidth + pad * 2;
   return {
@@ -173,12 +177,13 @@ export function previewStyle(o: {
   pagePx?: number;
 }): { pageWidthCss: string; direction: "rtl" | "ltr" } {
   const pagePx = o.pagePx ?? PAGE_PX;
+  const zoom = clampZoom(o.zoom);
   return {
     // `100%` rather than a pixel count, so dragging the splitter reflows without
     // anything having to notice — which is also why no measurement is needed.
     pageWidthCss: o.fitWidth
       ? `min(100%, ${pagePx * MAX_FIT}px)`
-      : `calc(${pagePx}px * ${o.zoom})`,
+      : `calc(${pagePx}px * ${zoom})`,
     direction: o.dir,
   };
 }

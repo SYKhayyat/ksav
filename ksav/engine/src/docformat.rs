@@ -483,9 +483,21 @@ fn resolve_deferred(text: &str) -> (String, Vec<Warning>) {
             bodies.entry(name).or_insert(&text[bf..bt]);
         }
     }
+    // A deferred marker written inside a deferred body is expanded by
+    // `expand` when its body is substituted; it is not a top-level ref, and
+    // its offsets lie inside the definition line that is edited away below.
+    let all_defs: Vec<&Node> = ns
+        .iter()
+        .filter(|n| rules.defs.contains(&n.name) && !n.bodies.is_empty())
+        .collect();
     let refs: Vec<&Node> = ns
         .iter()
         .filter(|n| rules.refs.contains_key(&n.name))
+        .filter(|n| {
+            !all_defs
+                .iter()
+                .any(|d| d.from <= n.from && n.to <= d.to)
+        })
         .collect();
     if refs.is_empty() && bodies.is_empty() {
         return (text.to_string(), Vec::new());
@@ -558,6 +570,9 @@ fn ref_parts(text: &str, facts: &Facts, n: &Node) -> (Vec<String>, String, Strin
                     name = unquote_arg(arg[colon + 1..].trim());
                 }
             }
+            // `סוג:` / `kind:` names the command the marker stands for, so it
+            // is carried by `ref_kind` and is not repeated as an argument.
+            Some("סוג") | Some("kind") => {}
             Some(_) => rest.push(arg.trim().to_string()),
             None if name.is_empty() => name = unquote_arg(arg),
             None => rest.push(arg.trim().to_string()),
@@ -572,6 +587,7 @@ fn ref_kind(text: &str, n: &Node, rules: &Rules) -> String {
     n.args
         .and_then(|(a, b)| {
             text[a..b].split(',').find_map(|part| {
+                let part = part.trim();
                 let name = arg_name_of(part)?;
                 if name == "סוג" || name == "kind" {
                     Some(unquote_arg(part[name.len() + 1..].trim()))

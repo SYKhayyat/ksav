@@ -31,7 +31,14 @@ export interface Part {
  * function by `test/parts.test.mjs` and against `include::directive` by
  * `engine/tests/one_want.rs`. Change the corpus, then both readers.
  */
+const INCLUDE_NAMES = /(?:כלול|include_part|מקביל|parallel)/;
+
 export function referenced(body: string): string[] {
+  // Every compile asks this of the whole document, and a sefer with no
+  // inclusions is the ordinary one. One pass for the four command names costs
+  // less than splitting the text into lines and running two regular expressions
+  // on each line.
+  if (!INCLUDE_NAMES.test(body)) return [];
   const out: string[] = [];
   for (const line of body.split("\n")) {
     const m = /^\s*#(?:כלול|include_part)\(\s*(?:"([^"]*)"|'([^']*)')\s*\)\s*$/u.exec(line);

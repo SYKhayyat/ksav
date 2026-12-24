@@ -209,4 +209,16 @@ export function run() {
     check("and each is the long way's text, cut", wrong, null);
     check("text with no comment in it is returned as it is", proseBetween(scan("שלום עולם"), 0, 9), "שלום עולם");
   }
+
+  // ------------------------------------------------ one long line
+  //
+  // A pasted chapter on a single line has no newline for the bracket count to
+  // stop at, and the iterator over its characters made one line cost five
+  // times a whole scan of the document on every keystroke and scroll in it.
+  {
+    const long = "א".repeat(200_000);
+    const oneScan = quickest(() => scanFromScratch(long));
+    const cost = quickest(() => resolveLineDirections([long], "rtl"));
+    withinScans("a 200,000-character line is resolved for less than a scan of it", cost, oneScan, 1.5);
+  }
 }

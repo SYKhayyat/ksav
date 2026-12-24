@@ -927,6 +927,65 @@ impl<'a> Walk<'a> {
                 let args = node.args.map_or("", |(a, b)| &self.text[a..b]);
                 let name = first_string_arg(args).unwrap_or_default();
                 out.push_str(&self.dialect.image(&name));
+                // The caption is the only text a picture prints. The text
+                // writers used to drop every `כיתוב:` argument silently while
+                // writing the picture, so a sefer exported to Markdown lost
+                // all its captions with no warning.
+                if let Some((a, b)) = node.args {
+                    let mut caption = None;
+                    for (ga, gb) in split_args(self.text, self.facts, a, b) {
+                        let slice = &self.text[ga..gb];
+                        let lead = slice.len() - slice.trim_start().len();
+                        let trimmed = slice.trim();
+                        let key = if let Some(rest) = trimmed.strip_prefix("כיתוב") {
+                            Some(("כיתוב", rest))
+                        } else if let Some(rest) = trimmed.strip_prefix("caption") {
+                            Some(("caption", rest))
+                        } else {
+                            None
+                        };
+                        let Some((k, rest)) = key else { continue };
+                        if !rest.trim_start().starts_with(':') {
+                            continue;
+                        }
+                        let colon = ga + lead + k.len() + rest.find(':').unwrap_or(0);
+                        let mut vs = colon + 1;
+                        while vs < gb && self.text.as_bytes()[vs].is_ascii_whitespace() {
+                            vs += 1;
+                        }
+                        let mut ve = gb;
+                        while ve > vs && self.text.as_bytes()[ve - 1].is_ascii_whitespace() {
+                            ve -= 1;
+                        }
+                        if vs < ve && self.text.as_bytes()[vs] == b'[' {
+                            if let Some(&close) = self
+                                .facts
+                                .closes
+                                .iter()
+                                .find(|(open, _)| *open == vs)
+                                .map(|(_, close)| close)
+                            {
+                                caption = Some(self.walk(vs + 1, close, None, false));
+                                break;
+                            }
+                        }
+                        if vs < ve
+                            && self.text.as_bytes()[vs] == b'"'
+                            && self.text.as_bytes()[ve - 1] == b'"'
+                            && ve - vs >= 2
+                        {
+                            caption = Some(self.text[vs + 1..ve - 1].to_string());
+                            break;
+                        }
+                    }
+                    if let Some(text) = caption {
+                        let text = text.trim();
+                        if !text.is_empty() {
+                            out.push_str("\n\n");
+                            out.push_str(text);
+                        }
+                    }
+                }
             } else if matches!(node.role, Role::Heading { .. }) || title_level(&node.name).is_some()
             {
                 let (level, text) = if let Role::Heading { level, .. } = node.role {
@@ -2753,6 +2812,21 @@ mod tests {
         assert!(rows[0].contains("א") && rows[0].contains("ב"), "{out}");
         assert!(!rows[0].contains("ג"), "{out}");
         assert!(rows[1].contains("ג") && rows[1].contains("ד") && rows[1].contains("ה"), "{out}");
+    }
+
+    /// The caption is the only text a picture prints, and the text writers
+    /// used to write the picture and drop its `כיתוב:` silently.
+    #[test]
+    fn a_captioned_picture_keeps_its_caption_in_text_exports() {
+        let text = "#תמונה(\"diagram.png\", כיתוב: [תרשים של הכל])\n";
+        for to in ["markdown", "org", "plaintext"] {
+            let out = convert("ksav", to, text)["text"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            assert!(out.contains("diagram.png"), "{to}: {out}");
+            assert!(out.contains("תרשים של הכל"), "{to}: the caption was lost: {out}");
+        }
     }
 
     /// A numbered list that starts at 3 was renumbered from 1 on export.

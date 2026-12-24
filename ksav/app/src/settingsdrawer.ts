@@ -546,7 +546,7 @@ function buildFontPicker(): HTMLElement {
       value: current,
       "aria-label": t("font"),
       onChange: (e: Event) => {
-        settingsWiring().write("font", (e.target as HTMLInputElement).value);
+        settingsWiring().write("font", (e.target as HTMLInputElement).value.trim());
         runtime.rerenderChrome();
       },
     });

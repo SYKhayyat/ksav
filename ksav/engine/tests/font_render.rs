@@ -89,3 +89,19 @@ fn a_note_font_setting_sets_the_note_entry_font() {
         "the note font setting was ignored: {runs:?}"
     );
 }
+
+/// A family name pasted into the font box with a stray space around it still
+/// names the face: the engine trims the request before building the document.
+#[test]
+fn a_font_name_with_stray_whitespace_still_names_its_face() {
+    let cfg = DocConfig::from_json(&serde_json::json!({ "font": "  David Libre  " }));
+    assert_eq!(cfg.font, "David Libre");
+    let out = compile_with("שלום\n", &cfg, &Assets::default());
+    assert!(
+        !out.diagnostics
+            .iter()
+            .any(|d| d.raw.contains("unknown font")),
+        "the spaced face name did not resolve: {:?}",
+        out.diagnostics
+    );
+}

@@ -796,6 +796,9 @@ impl DocConfig {
     pub fn from_json(v: &serde_json::Value) -> DocConfig {
         let mut cfg = DocConfig::default();
         if let Some(f) = v.get("font").and_then(|x| x.as_str()) {
+            // A family name is looked up as written; a space pasted with it
+            // ("David Libre ") names no face and silently falls back.
+            let f = f.trim();
             if !f.is_empty() {
                 cfg.font = f.to_string();
             }

@@ -83,6 +83,14 @@ export function definedIn(preamble: string): string[] {
   const ignored = [...lexical.comments, ...lexical.recoveryComments, ...lexical.raws, ...lexical.strings];
   const inQuiet = (from: number, to: number) =>
     ignored.some((r) => from < r.to && to > r.from);
+  // A `#let` written inside another definition's body or argument list is
+  // local to that definition, not a command of the preamble. A frame whose
+  // opener is `#` is the statement's own frame and not an enclosing bracket.
+  const nested = (from: number, to: number) =>
+    lexical.frames.some((f) => {
+      const c = preamble.charCodeAt(f.open);
+      return (c === 0x5b || c === 0x28 || c === 0x7b) && f.open < from && to <= f.close;
+    });
   const out: string[] = [];
   const keyword = /#?let\s+/gu;
   let m: RegExpExecArray | null;
@@ -91,7 +99,9 @@ export function definedIn(preamble: string): string[] {
     const end = nameEnd(preamble, at);
     // `let` has to stand on its own: `outlet x` defines nothing.
     const joined = m[0][0] === "l" && m.index > 0 && isNameCh(preamble.charCodeAt(m.index - 1));
-    if (end > at && !joined && !inQuiet(m.index, end)) out.push(preamble.slice(at, end));
+    if (end > at && !joined && !inQuiet(m.index, end) && !nested(m.index, end)) {
+      out.push(preamble.slice(at, end));
+    }
     keyword.lastIndex = Math.max(keyword.lastIndex, end);
   }
   return out;

@@ -66,6 +66,28 @@ export async function run() {
     definedIn("```\n#let לדוגמה(x) = x\n```\n#let אמיתי(x) = x"),
     ["אמיתי"],
   );
+  // A definition inside another command's body or code block is local to that
+  // command: not a name the document can call at top level.
+  check(
+    "a #let inside another command's body is not offered",
+    definedIn("#let outer(x) = [#let inner = 1]"),
+    ["outer"],
+  );
+  check(
+    "a #let inside another command's code block is not offered",
+    definedIn("#let outer(x) = { let inner = 1; x }"),
+    ["outer"],
+  );
+  check(
+    "a #let inside a nested call in a body is not offered",
+    definedIn("#let א(x) = text[#let ב = 2]\n#let ג = 3"),
+    ["א", "ג"],
+  );
+  check(
+    "a bare let after a top-level definition is still offered",
+    definedIn("#let א = 1\nlet ב = 2"),
+    ["א", "ב"],
+  );
 
   // ------------------------------------------------- the document's own win
   let names = available(REGISTRY, YOURS).map((c) => c.name);

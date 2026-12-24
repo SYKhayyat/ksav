@@ -93,9 +93,11 @@ fn apply(previous: &Value, answer: &Value) -> Value {
                 &["from", "to", "nameFrom", "nameTo"],
             ));
         }
-        for v in &old {
-            if v["from"].as_u64().unwrap() as usize >= tail {
-                out.push(shift_keyed(v, delta, &["from", "to", "nameFrom", "nameTo"]));
+        if tail < old_len {
+            for v in &old {
+                if v["from"].as_u64().unwrap() as usize >= tail {
+                    out.push(shift_keyed(v, delta, &["from", "to", "nameFrom", "nameTo"]));
+                }
             }
         }
         out
@@ -332,6 +334,37 @@ fn chained_random_edits_are_the_fresh_scan() {
         }
         close(&name);
     }
+}
+
+/// A document ending in an unclosed string has a zero-length string range at
+/// the text's end. A window that reaches the end must not keep the old copy as
+/// well as the window's copy.
+#[test]
+fn a_window_over_an_empty_range_at_the_end_does_not_duplicate_it() {
+    let before = "אב\n]#\"";
+    let held = open("zero-end", before);
+    let answer = edit("zero-end", 4, 4, "ג");
+    assert_eq!(answer["changed"], json!(true), "{answer}");
+    let after = apply(&held, &answer);
+    assert_eq!(after, stateless("אב\n]ג#\""));
+    close("zero-end");
+}
+
+/// A mismatched closer makes the strict pass run a recovery pass whose state
+/// is whole-document state. A later window scan starts with a fresh recovery
+/// history and can disagree about a closer's `structural` flag, so the answer
+/// must be the whole scan.
+#[test]
+fn a_document_that_needed_recovery_is_answered_whole() {
+    let before = "שורה (א]\nשורה שנייה עם מילים\nעוד";
+    let held = open("recovery", before);
+    let answer = edit("recovery", 14, 14, "א");
+    assert_eq!(answer["changed"], json!(false), "{answer}");
+    let after = apply(&held, &answer);
+    let byte = byte_of(before, 14);
+    let text = format!("{}{}{}", &before[..byte], "א", &before[byte..]);
+    assert_eq!(after, stateless(&text));
+    close("recovery");
 }
 
 #[test]

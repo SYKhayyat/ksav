@@ -80,6 +80,13 @@ use crate::services::Reply;
 #[derive(Clone)]
 pub(crate) struct Snapshot {
     pub(crate) text_length: usize,
+    /// The strict pass found a mismatched closer, so the whole-document
+    /// recovery pass may have read the text after it differently from a scan
+    /// that starts mid-document. Such a document is never spliced: an edited
+    /// window would start with a fresh recovery history and disagree about
+    /// facts (a closer's `structural` flag, for one) after an earlier stray
+    /// closer.
+    pub(crate) needs_recovery: bool,
     pub(crate) delims: Vec<Delimiter>,
     /// Recovery-pass comments — the `comments` field on the wire.
     pub(crate) comments: Vec<Range>,
@@ -115,7 +122,7 @@ impl Snapshot {
             heads,
             frames,
             delims,
-            needs_recovery: _,
+            needs_recovery,
         } = strict;
         let (mut openers, mut closers): (Vec<Delimiter>, Vec<Delimiter>) = match recovery_delims {
             Some(rec_delims) => (
@@ -127,6 +134,7 @@ impl Snapshot {
         let delims = merge_delims(&mut openers, &mut closers);
         Snapshot {
             text_length,
+            needs_recovery,
             delims,
             comments,
             strict_comments,
@@ -346,7 +354,14 @@ fn shift_range(range: &Range, delta: i64) -> Range {
     }
 }
 
-fn splice_ranges(old: &[Range], win: &[Range], head: usize, tail: usize, delta: i64) -> Vec<Range> {
+fn splice_ranges(
+    old: &[Range],
+    win: &[Range],
+    head: usize,
+    tail: usize,
+    delta: i64,
+    old_len: usize,
+) -> Vec<Range> {
     let mut out = Vec::new();
     for range in old {
         if range.from < head {
@@ -356,9 +371,15 @@ fn splice_ranges(old: &[Range], win: &[Range], head: usize, tail: usize, delta: 
     for range in win {
         out.push(shift_range(range, head as i64));
     }
-    for range in old {
-        if range.from >= tail {
-            out.push(shift_range(range, delta));
+    // When the window reaches the end of the old text there is no suffix to
+    // keep. A zero-length range may sit exactly at `old_len` (an unclosed
+    // string at the very end has `from == to == text_length`); keeping it as
+    // well as the window's copy would duplicate the fact.
+    if tail < old_len {
+        for range in old {
+            if range.from >= tail {
+                out.push(shift_range(range, delta));
+            }
         }
     }
     out
@@ -505,18 +526,27 @@ fn splice(
     let old_len = old.text_length;
     Snapshot {
         text_length: new_len,
+        needs_recovery: old.needs_recovery || win.needs_recovery,
         delims: splice_delims(&old.delims, &win.delims, head, tail, delta),
-        comments: splice_ranges(&old.comments, &win.comments, head, tail, delta),
+        comments: splice_ranges(&old.comments, &win.comments, head, tail, delta, old_len),
         strict_comments: splice_ranges(
             &old.strict_comments,
             &win.strict_comments,
             head,
             tail,
             delta,
+            old_len,
         ),
-        raws: splice_ranges(&old.raws, &win.raws, head, tail, delta),
-        strings: splice_ranges(&old.strings, &win.strings, head, tail, delta),
-        content_groups: splice_ranges(&old.content_groups, &win.content_groups, head, tail, delta),
+        raws: splice_ranges(&old.raws, &win.raws, head, tail, delta, old_len),
+        strings: splice_ranges(&old.strings, &win.strings, head, tail, delta, old_len),
+        content_groups: splice_ranges(
+            &old.content_groups,
+            &win.content_groups,
+            head,
+            tail,
+            delta,
+            old_len,
+        ),
         closes: splice_closes(&old.closes, &win.closes, head, tail, delta),
         heads: splice_offsets(&old.heads, &win.heads, head, tail, delta),
         frames: splice_frames(
@@ -613,7 +643,12 @@ impl DocScan {
             return Ok(payload);
         }
 
-        if !old_window_is_safe(&self.snapshot, head, tail, old_len) {
+        // A mismatched closer makes the strict pass request a recovery pass,
+        // and that pass is whole-document state: where it restores context
+        // depends on every earlier closer. A window scan cannot reproduce it,
+        // so a document that needs recovery is always answered whole.
+        if self.snapshot.needs_recovery || !old_window_is_safe(&self.snapshot, head, tail, old_len)
+        {
             let (text, snapshot, payload) = whole(new_text);
             self.text = text;
             self.snapshot = snapshot;
@@ -622,7 +657,7 @@ impl DocScan {
         let window = Snapshot::of(&window_text);
         let new_tail = head + window.text_length;
         let reaches_end = new_tail == new_len;
-        if !new_window_is_safe(&window, reaches_end) {
+        if window.needs_recovery || !new_window_is_safe(&window, reaches_end) {
             let (text, snapshot, payload) = whole(new_text);
             self.text = text;
             self.snapshot = snapshot;
@@ -878,9 +913,11 @@ mod tests {
             for v in &win {
                 out.push(shift(v, head as i64));
             }
-            for v in &old {
-                if (v["from"].as_u64().unwrap_or(0) as usize) >= tail {
-                    out.push(shift(v, delta));
+            if tail < old_len {
+                for v in &old {
+                    if (v["from"].as_u64().unwrap_or(0) as usize) >= tail {
+                        out.push(shift(v, delta));
+                    }
                 }
             }
             out

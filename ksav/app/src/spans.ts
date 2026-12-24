@@ -755,11 +755,14 @@ export interface ScanChanged {
 export type ScanDocAnswer = ScanWhole | ScanChanged;
 
 /** Old items keyed below `head`, then the window's, then old items from `tail` on, moved. */
-function spliceList<T>(old: readonly T[], win: readonly T[], key: (t: T) => number, head: number, tail: number, at: (t: T, by: number) => T, shift: number): T[] {
+function spliceList<T>(old: readonly T[], win: readonly T[], key: (t: T) => number, head: number, tail: number, at: (t: T, by: number) => T, shift: number, oldLen = Number.POSITIVE_INFINITY): T[] {
   const out: T[] = [];
   for (const x of old) if (key(x) < head) out.push(x);
   for (const x of win) out.push(at(x, head));
-  for (const x of old) if (key(x) >= tail) out.push(at(x, shift));
+  // When the window reaches the end of the old text there is no suffix to
+  // keep: a zero-length range may sit exactly at `oldLen` (an unclosed string
+  // at the very end), and the window's copy has already replaced it.
+  if (tail < oldLen) for (const x of old) if (key(x) >= tail) out.push(at(x, shift));
   return out;
 }
 
@@ -770,17 +773,19 @@ function spliceWire(old: ScanWire, win: ScanWire, head: number, tail: number, sh
     if (f.open < head) frames.push(f.close === oldLen && oldLen !== textLength ? { ...f, close: textLength } : f);
   }
   for (const f of win.frames) frames.push({ ...f, open: f.open + head, close: f.close + head });
-  for (const f of old.frames) {
-    if (f.open >= tail) frames.push({ ...f, open: f.open + shift, close: f.close + shift });
+  if (tail < oldLen) {
+    for (const f of old.frames) {
+      if (f.open >= tail) frames.push({ ...f, open: f.open + shift, close: f.close + shift });
+    }
   }
   const closes: [number, number][] = [];
   for (const [a, b] of old.closes) if (a < head) closes.push([a, b]);
   for (const [a, b] of win.closes) closes.push([a + head, b + head]);
-  for (const [a, b] of old.closes) if (a >= tail) closes.push([a + shift, b + shift]);
+  if (tail < oldLen) for (const [a, b] of old.closes) if (a >= tail) closes.push([a + shift, b + shift]);
   const delims = spliceList(old.delims, win.delims, (d) => d.pos, head, tail, (d, by) => ({ ...d, pos: d.pos + by }), shift);
   const heads = spliceList(old.heads, win.heads, (h) => h.from, head, tail, (h, by) => ({ ...h, from: h.from + by, nameFrom: h.nameFrom + by, nameTo: h.nameTo + by }), shift);
   const range = <T extends { from: number; to: number }>(a: readonly T[], b: readonly T[]): T[] =>
-    spliceList(a, b, (r) => r.from, head, tail, (r, by) => ({ ...r, from: r.from + by, to: r.to + by }), shift);
+    spliceList(a, b, (r) => r.from, head, tail, (r, by) => ({ ...r, from: r.from + by, to: r.to + by }), shift, oldLen);
   return {
     version: 1,
     text_length: textLength,

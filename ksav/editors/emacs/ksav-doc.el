@@ -79,6 +79,7 @@ selected), an `edit' that only inserts at `caret', and the range form a hide
 or a fold answers — `text', `from', `to' and `select'."
   (let* ((edit (alist-get 'edit answer))
          (whole (alist-get 'text edit))
+         (range (alist-get 'text answer))
          (insert (alist-get 'insert edit))
          (caret (alist-get 'caret edit))
          (from (alist-get 'from answer))
@@ -100,13 +101,13 @@ or a fold answers — `text', `from', `to' and `select'."
           (goto-char (ksav-doc--position text (or caret 0)))
           (insert insert)))
       t)
-     ((and (not edit) (stringp whole) from to)
+     ((and (not edit) (stringp range) from to)
       (let ((inhibit-read-only t))
         (save-restriction
           (widen)
           (goto-char (ksav-doc--position text from))
           (delete-region (point) (ksav-doc--position text to))
-          (insert whole))
+          (insert range))
         (let ((sel (alist-get 'select answer))
               (now (ksav-doc--text)))
           (goto-char (ksav-doc--position now (car sel)))
@@ -475,7 +476,11 @@ could not keep is said in the echo area, not swallowed."
   (let* ((text (ksav-doc--text))
          (answer (ksav-ask "format" `((from . "ksav") (to . ,format) (text . ,text))))
          (out (alist-get 'text answer))
-         (dropped (alist-get 'dropped answer)))
+         ;; Export answers carry `warnings' as (feature . detail) pairs; a
+         ;; `dropped' field belongs to the import direction and is kept as a
+         ;; fallback only.
+         (dropped (append (alist-get 'warnings answer)
+                          (alist-get 'dropped answer))))
     (unless (stringp out)
       (error "Ksav: the engine converted nothing"))
     (with-current-buffer (get-buffer-create "*ksav export*")
@@ -489,7 +494,16 @@ could not keep is said in the echo area, not swallowed."
       (message "Ksav: %d thing%s the %s form has no place for: %s"
                (length dropped) (if (= (length dropped) 1) "" "s")
                format
-               (mapconcat #'identity dropped ", ")))))
+               (mapconcat (lambda (thing)
+                            (if (stringp thing)
+                                thing
+                              (let ((feature (alist-get 'feature thing))
+                                    (detail (alist-get 'detail thing)))
+                                (cond
+                                 ((and feature detail) (format "%s (%s)" feature detail))
+                                 ((or feature detail) (or feature detail))
+                                 (t "")))))
+                          dropped ", ")))))
 
 ;;;; -------------------------------------------------------- the editing rules
 

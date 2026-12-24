@@ -271,21 +271,26 @@ Does nothing to a plain-text `.ksav', which is most of them.  Such a file never
 reaches the engine: the wrapper is JSON, so text that does not open with a
 brace cannot be one, and asking about every buffer made opening the common
 case depend on an engine that had nothing to say about it."
-  (when (string-prefix-p "{" (string-trim-left (buffer-string)))
-    (let ((container (ksav--docfile-read (buffer-string))))
-      (when (eq t (alist-get 'wrapped container))
-        (let ((body (or (alist-get 'body container) ""))
-              (inhibit-read-only t))
-          (setq ksav--container container)
-          (ksav--announce-preamble container)
-          (erase-buffer)
-          (insert (if (stringp body) body ""))
-          (goto-char (point-min))
-          ;; The unwrapping is not an edit the writer made, so it is not undoable
-          ;; and does not make the buffer dirty.  Without this, C-x u on a freshly
-          ;; opened document restores the JSON.
-          (setq buffer-undo-list nil)
-          (set-buffer-modified-p nil))))))
+  ;; The engine's docfile reader strips a leading UTF-8 BOM before it looks for
+  ;; the magic, so the decision whether there is anything to ask about must
+  ;; strip it too; otherwise a wrapped file saved with a signature opens as raw
+  ;; JSON and is compiled as prose.
+  (let ((head (string-remove-prefix "\uFEFF" (buffer-string))))
+    (when (string-prefix-p "{" (string-trim-left head))
+      (let ((container (ksav--docfile-read (buffer-string))))
+        (when (eq t (alist-get 'wrapped container))
+          (let ((body (or (alist-get 'body container) ""))
+                (inhibit-read-only t))
+            (setq ksav--container container)
+            (ksav--announce-preamble container)
+            (erase-buffer)
+            (insert (if (stringp body) body ""))
+            (goto-char (point-min))
+            ;; The unwrapping is not an edit the writer made, so it is not undoable
+            ;; and does not make the buffer dirty.  Without this, C-x u on a freshly
+            ;; opened document restores the JSON.
+            (setq buffer-undo-list nil)
+            (set-buffer-modified-p nil)))))))
 
 (defun ksav--write-file-atomically (text)
   "Write TEXT to the buffer's file atomically, so a failed write is harmless.

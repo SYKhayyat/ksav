@@ -629,6 +629,12 @@ Body`;
     check("a name is required", styles.styleNameError("", []), "styleNameEmpty");
     check("and must be an identifier", styles.styleNameError("two words", []), "styleNameBad");
     check("Hebrew is an identifier", styles.styleNameError("שאלה", []), null);
+    // A name that is a Typst keyword is an identifier by shape and still cannot
+    // be bound: `#let let(x) = עיצוב(x)` stops the whole sefer from compiling.
+    for (const word of ["let", "true", "none", "auto", "if", "return", "_"]) {
+      check(`a reserved word (${word}) is not a style name`, styles.styleNameError(word, []), "styleNameReserved");
+    }
+    check("a reserved word inside a name is fine", styles.styleNameError("letter", []), null);
     // Shadowing `#הערה` with a paragraph style would take the footnote away from
     // the whole document, and the error would surface a hundred lines later.
     check("a registry name is taken", styles.styleNameError("הערה", ["הערה"]), "styleNameTaken");

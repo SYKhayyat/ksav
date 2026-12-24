@@ -851,6 +851,7 @@ export const EN: Dict = {
   styleNameEmpty: "A style needs a name.",
   styleNameBad: "A style name may hold letters, digits and underscores, and must begin with a letter.",
   styleNameTaken: "That name is already taken.",
+  styleNameReserved: "That word is part of the language and cannot name a style.",
   styleCreated: "Style {0} created and applied.",
   editThisStyle: "Edit the style applied here",
   editStyleTitle: "Editing {0}",

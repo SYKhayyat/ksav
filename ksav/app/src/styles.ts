@@ -1229,10 +1229,42 @@ export function defineCustomStyle(
  * with a paragraph style would take the footnote away from the whole document,
  * silently, and the error would surface a hundred lines later.
  */
+/**
+ * Words a style cannot be named: Typst's keywords, which have the shape of an
+ * identifier and cannot be bound by `let`. `#let let(x) = עיצוב(x)` is a syntax
+ * error, and `_` is a discard pattern rather than a name.
+ */
+const RESERVED_STYLE_NAMES: ReadonlySet<string> = new Set([
+  "_",
+  "as",
+  "auto",
+  "break",
+  "continue",
+  "context",
+  "else",
+  "false",
+  "for",
+  "if",
+  "import",
+  "in",
+  "include",
+  "let",
+  "none",
+  "not",
+  "or",
+  "and",
+  "return",
+  "set",
+  "show",
+  "true",
+  "while",
+]);
+
 export function styleNameError(name: string, taken: readonly string[]): string | null {
   const n = name.trim();
   if (!n) return "styleNameEmpty";
   if (!isNameStart(n.charCodeAt(0)) || nameEnd(n, 0) !== n.length) return "styleNameBad";
+  if (RESERVED_STYLE_NAMES.has(n)) return "styleNameReserved";
   if (taken.includes(n)) return "styleNameTaken";
   return null;
 }

@@ -738,7 +738,10 @@
   \group_end: }
 \ksavdefine{מעבר_פסקה}{}{ \par }
 \newcommand{\ksavpar}{\par}
-\ksavdefine{מעבר_שורה}{}{ \newline }
+% A line break on a line of its own starts in vertical mode, where `\newline`
+% has no line to end; `\leavevmode` opens the line first and changes nothing
+% when the command stands inside one.
+\ksavdefine{מעבר_שורה}{}{ \leavevmode\newline }
 \ksavdefine{נוסחה_בשורה}{m}{ #1 }
 \ksavdefine{נוסחה}{m}{ \par #1 \par }
 % Typst's colbreak: the next column, or in one column the next page.

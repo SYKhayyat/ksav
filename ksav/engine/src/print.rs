@@ -286,7 +286,8 @@ fn secular_shakai(chars: &[char], at: &[usize], split: usize) -> bool {
 
 /// The divine-name skeleton a word carries after its attached prefixes, if it
 /// carries one. This is what makes `יהוה צבאות` a phrase and `צבאות` alone an
-/// ordinary word.
+/// ordinary word. A pointed secular reading (`אֲדֹנִי`, `שֵׁדִי`) is not one,
+/// so it does not make the next word a divine-name phrase either.
 fn divine_stem_of(chars: &[char], at: &[usize], max_prefix: usize) -> Option<&'static str> {
     for split in 0..=max_prefix {
         if split >= at.len() {
@@ -295,6 +296,12 @@ fn divine_stem_of(chars: &[char], at: &[usize], max_prefix: usize) -> Option<&'s
         let stem: String = at[split..].iter().map(|&k| chars[k]).collect();
         for candidate in ["יהוה", "אדני", "שדי"] {
             if candidate == stem {
+                if candidate == "אדני" && secular_adnus(chars, at, split) {
+                    continue;
+                }
+                if candidate == "שדי" && secular_shakai(chars, at, split) {
+                    continue;
+                }
                 return Some(candidate);
             }
         }
@@ -788,6 +795,16 @@ mod tests {
             },
         );
         assert_eq!(out, "בראשית ברא אלקים");
+    }
+
+    #[test]
+    fn a_pointed_secular_reading_does_not_make_the_next_word_a_divine_phrase() {
+        let t = only(|s| s.tzevakos = NameRule::on(TZEVAKOS));
+        let secular = format!("{ADNUS_SECULAR} צבאות");
+        assert_eq!(clean(&secular, &t), secular);
+        let secular_sh = format!("{SHAKAI_SECULAR} צבאות");
+        assert_eq!(clean(&secular_sh, &t), secular_sh);
+        assert_eq!(clean("אדני צבאות", &t), "אדני צב׳");
     }
 
     #[test]

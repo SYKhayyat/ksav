@@ -1324,11 +1324,15 @@ export interface StyleUndo {
   /** What **this document** said before the skin, so the undo puts it back on the
    * document and not on the application (B26). */
   before: PageSetup;
+  /** Which document it displaced, so the undo cannot land on another sefer. */
+  docId?: string;
 }
 
 let styleUndo: StyleUndo | null = null;
 
 export function pendingUndo(): StyleUndo | null {
+  if (!styleUndo) return null;
+  if (styleUndo.docId !== runtime.currentDoc?.id) return null;
   return styleUndo;
 }
 
@@ -1354,13 +1358,13 @@ export function applyPreset(name: string, onto: (change: PageSetup) => void) {
     (before as Record<string, unknown>)[key] = live[key as string];
     (change as Record<string, unknown>)[key] = (preset as Record<string, unknown>)[key];
   }
-  styleUndo = { name, before };
+  styleUndo = { name, before, docId: runtime.currentDoc?.id };
   onto(change);
 }
 
 /** Put back whatever the last preset displaced, on the document it displaced it in. */
 export function undoPreset(onto: (change: PageSetup) => void): boolean {
-  if (!styleUndo) return false;
+  if (!styleUndo || styleUndo.docId !== runtime.currentDoc?.id) return false;
   onto(styleUndo.before);
   styleUndo = null;
   return true;

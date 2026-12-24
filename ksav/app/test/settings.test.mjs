@@ -412,6 +412,34 @@ export async function run() {
     ok("and so is the edge", page.includes("text_align"));
   }
 
+  // ------------------------------------------------ a preset's undo stays in its sefer
+  {
+    const rt = await import("../.tmp-test/runtime.mjs");
+    const docA = { id: "preset-a", title: "א", body: "", assets: [], updated: 0, config: { font: "David Libre" } };
+    const docB = { id: "preset-b", title: "ב", body: "", assets: [], updated: 0, config: { font: "Frank Ruhl Hofshi" } };
+    rt.setCurrentDoc(docA);
+    let applied = null;
+    settings.applyPreset("sefer", (change) => {
+      applied = change;
+    });
+    check("the preset reaches the document it was applied in", applied.font, "Frank Ruhl Hofshi");
+    rt.setCurrentDoc(docB);
+    let wroteToB = false;
+    check(
+      "undoing a preset does not land on another document",
+      settings.undoPreset(() => {
+        wroteToB = true;
+      }),
+      false,
+    );
+    check("and writes nothing to it", wroteToB, false);
+    check("nor is the undo offered while another document is open", settings.pendingUndo(), null);
+    rt.setCurrentDoc(docA);
+    let restored = null;
+    check("back in its own document the undo returns", settings.undoPreset((change) => { restored = change; }), true);
+    check("with what that document said before", restored.font, "David Libre");
+  }
+
   everyPreferenceHasAControl();
   eachSyncSwitchGatesItsOwnBehaviour();
   // **Called, which the first version of this fence was not.** It was written as

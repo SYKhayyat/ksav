@@ -2168,15 +2168,23 @@ fn container_end(len: usize, facts: &Facts, h: &Heading) -> usize {
 }
 
 /// Where a heading's section ends: the next heading at the same or a higher
-/// level, the closing bracket of the group it is written in, or the end of the
-/// document — whichever comes first. A deeper heading is part of this section,
-/// which is what makes moving a section carry its subsections.
+/// level that is written in this heading's own container, the closing bracket
+/// of the group it is written in, or the end of the document — whichever comes
+/// first. A deeper heading is part of this section, which is what makes moving
+/// a section carry its subsections.
+///
+/// A heading inside a box is not the next boundary of a section outside it:
+/// ending there cut the span in the middle of the box, so deleting the outer
+/// section ate the opening `#תיבה[` and left its closing bracket stranded.
 fn section_end(len: usize, facts: &Facts, h: &Heading, all: &[Heading]) -> usize {
+    let container = container_end(len, facts, h);
     let next = all
         .iter()
-        .find(|o| o.from > h.from && o.level <= h.level)
+        .find(|o| {
+            o.from > h.from && o.level <= h.level && container_end(len, facts, o) >= container
+        })
         .map_or(len, |o| o.from);
-    next.min(container_end(len, facts, h))
+    next.min(container)
 }
 
 /// The two spans a move would exchange, in bytes.
@@ -4153,6 +4161,11 @@ mod tests {
         let outside = "#כותרת1[א]\n#תיבה[\n#כותרת1[ב]\nגוף\n]\n";
         let answer = heading(outside, 2, "move", json!({"by": 1}));
         assert!(answer["edit"].is_null());
+        // A heading inside a box is not where a section outside the box ends:
+        // cutting the span there left the box's opening gone and its `]` behind.
+        let around = "#כותרת1[א]\n#תיבה[\n#כותרת1[ב]\nגוף\n]\n#כותרת1[ג]\n";
+        let answer = heading(around, 2, "delete", json!({}));
+        assert_eq!(answer["edit"]["text"], "#כותרת1[ג]\n");
         // Two sections inside the same box still exchange with each other.
         let inside = "#תיבה[\n#כותרת1[א]\n\n#כותרת1[ב]\n]\n";
         let answer = heading(inside, 9, "move", json!({"by": 1}));

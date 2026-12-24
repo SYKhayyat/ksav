@@ -844,6 +844,10 @@ impl Exporter<'_> {
         let Some(args) = &call.args else {
             return;
         };
+        if let Some(text) = package::mark_printed(call) {
+            self.write_text(&text, props);
+            return;
+        }
         let mut wrote = false;
         for value in &args.positional {
             match value {
@@ -3327,5 +3331,18 @@ mod tests {
         let footer = text_of(&files, "word/footer1.xml");
         let foot_run = run_with(&footer, "עמוד");
         assert!(foot_run.contains("<w:rtl/>"), "{foot_run}");
+    }
+
+    /// A source citation and a Talmud reference print all their words in
+    /// Word: the sefer and its place, the masechta and the daf. Only the first
+    /// string argument used to reach the document.
+    #[test]
+    fn a_source_citation_and_a_gemara_keep_all_their_words() {
+        let body = "ראו #ציון_מקור(\"ברכות\", מקום: \"ל״ה ע״א\") וכן #גמרא(\"שבת\", \"ג.\").\n";
+        let (_exported, files) = package(body, &rtl_setup(), &Assets::default());
+        let document = text_of(&files, "word/document.xml");
+        let text = all_text(&document);
+        assert!(text.contains("ברכות ל״ה ע״א"), "{text}");
+        assert!(text.contains("שבת ג."), "{text}");
     }
 }

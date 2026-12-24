@@ -546,6 +546,10 @@ impl Exporter<'_> {
         let Some(args) = &call.args else {
             return;
         };
+        if let Some(text) = package::mark_printed(call) {
+            self.write_text(&text);
+            return;
+        }
         let mut wrote = false;
         for value in &args.positional {
             match value {
@@ -1801,5 +1805,16 @@ mod tests {
             chapter.contains("<aside epub:type=\"footnote\" id=\"fn3\">"),
             "{chapter}"
         );
+    }
+
+    /// A source citation and a Talmud reference print all their words in
+    /// EPUB: the sefer and its place, the masechta and the daf.
+    #[test]
+    fn a_source_citation_and_a_gemara_keep_all_their_words() {
+        let body = "ראו #ציון_מקור(\"ברכות\", מקום: \"ל״ה ע״א\") וכן #גמרא(\"שבת\", \"ג.\").\n";
+        let (_exported, files) = package(body, &rtl_setup(), &Assets::default());
+        let chapter = text_of(&files, "OEBPS/text/chapter1.xhtml");
+        assert!(chapter.contains("ברכות ל״ה ע״א"), "{chapter}");
+        assert!(chapter.contains("שבת ג."), "{chapter}");
     }
 }

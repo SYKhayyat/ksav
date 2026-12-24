@@ -1090,7 +1090,16 @@ async function openForInit(id: string): Promise<KsavDoc | null> {
 
 export async function init(starter: string, untitled: string): Promise<KsavDoc> {
   initError = null;
-  index = readJson<LibraryEntry[]>(LIBRARY_KEY, []).filter(
+  // The cache is somebody else's JSON: hand-edited, truncated, or written by a
+  // build that stored another shape. `readJson` answers the fallback for a
+  // value that will not parse, and cannot answer for one that parses to the
+  // wrong shape — a `{...}` or a `"string"` reached `.filter` and threw out of
+  // `docs.init`, which boot read as *the store is unavailable*. The whole
+  // library then stayed invisible for the session. Not an array is an index
+  // that says nothing, which is the case `indexIsStale` rebuilds from the
+  // store a few lines below.
+  const cached = readJson<unknown>(LIBRARY_KEY, []);
+  index = (Array.isArray(cached) ? cached : []).filter(
     (e): e is LibraryEntry => !!e && typeof e.id === "string",
   );
   // The one assignment that does not go through `writeIndex` — nothing has read

@@ -51,7 +51,7 @@ function onScreen(pages) {
   // without an IntersectionObserver takes, and the one that needs nothing of the
   // host but somewhere to put a string. The windowed path is `preview.test.mjs`'s
   // subject; what matters here is only that `currentPages` now says these.
-  drawPages({ innerHTML: "" }, pages);
+  drawPages({ innerHTML: "", children: [] }, pages);
 }
 
 // ---------------------------------------------------------------- the fakes

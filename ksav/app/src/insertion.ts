@@ -48,7 +48,6 @@ import { docTextOf } from "./spans";
 import { t, tf } from "./i18n";
 import { translated } from "./mode";
 import { noteFor } from "./notes";
-import { COMMAND_EN } from "./engine.gen";
 
 // # The wiring
 //
@@ -224,12 +223,26 @@ export function commandOf(snippet: string): string | null {
  * caret. Each is a plain insertion in both spellings; anything that has to be
  * refused, wrapped around a selection or rewritten still goes to the plan.
  */
-const SYNC_SNIPPET_ROOTS = new Set(
-  ["הדגשה", "נטוי", "רשימה", "ממוספרת", "טבלה", "כותרת1", "כותרת2", "כותרת3", "שער"].flatMap((he) => [
-    he,
-    COMMAND_EN[he],
-  ]),
-);
+const SYNC_SNIPPET_ROOTS = new Set([
+  "הדגשה",
+  "bold",
+  "נטוי",
+  "italic",
+  "רשימה",
+  "bullets",
+  "ממוספרת",
+  "numbered",
+  "טבלה",
+  "mktable",
+  "כותרת1",
+  "h1",
+  "כותרת2",
+  "h2",
+  "כותרת3",
+  "h3",
+  "שער",
+  "title",
+]);
 
 /** A note pick from the engine's answer, or null when it is not one. */
 function pickOf(raw: Record<string, unknown> | undefined): NotePick | null {

@@ -199,6 +199,20 @@ export async function run() {
     check("a deleted document is gone from the index", docs.library().filter((e) => e.id === doomed.id).length, 0);
     check("…and from the store", await docs.getDoc(doomed.id), null);
     check("…and takes its history with it", (await docs.snapshots(doomed.id)).length, 0);
+
+    // The tombstone used to be checked only at the start of putDoc, before the
+    // store awaits. A save already in flight when the writer deleted the
+    // document landed its record after the delete transaction, and the next
+    // boot rebuilt the library from the store and brought the document back.
+    const racing = await docs.createDoc("רץ", "אחד");
+    const saving = docs.putDoc({ ...racing, body: "שנים" });
+    const deleting = docs.deleteDoc(racing.id);
+    await Promise.all([saving, deleting]);
+    check(
+      "a save in flight when its document is deleted does not resurrect it",
+      await store.get(store.DOCS, racing.id),
+      null,
+    );
   }
 
   // ------------------------------------------------------------ history
@@ -345,6 +359,34 @@ export async function run() {
     check("an empty document falls back", docs.guessTitle("   ", "—"), "—");
 
     check("a document without assets serialises as plain text", docs.serializeDoc({ body: "טקסט", assets: [] }), "טקסט");
+
+    // A plain-text document whose body is itself a `.ksav` wrapper can be
+    // written in a sefer as a sample or quote. Saving it as bare text and
+    // reading it back unwrapped it, returning the sample's empty body and
+    // losing the writer's text.
+    {
+      const body = '{"format":"ksav-document","version":1,"title":"נעלם","body":""}';
+      const saved = docs.serializeDoc({ title: "דוגמה", body, assets: [] });
+      const reopened = docs.parseDoc(saved, "F");
+      check("a body that is itself a ksav wrapper survives a file round trip", reopened.body, body);
+      check("…and keeps its title", reopened.title, "דוגמה");
+      ok("the wrapper cannot be read as the document's own body", saved !== body);
+
+      const leading = '\n\n   {"format":"ksav-document","body":"x"}';
+      check(
+        "…and one after leading whitespace does too",
+        docs.parseDoc(docs.serializeDoc({ title: "T", body: leading, assets: [] }), "F").body,
+        leading,
+      );
+
+      const bom = "\uFEFFהטקסט שלי";
+      check(
+        "a plain body that starts with a byte-order mark is not stripped on reopen",
+        docs.parseDoc(docs.serializeDoc({ title: "T", body: bom, assets: [] }), "F").body,
+        bom,
+      );
+    }
+
     const withAsset = docs.serializeDoc({ title: "T", body: "b", assets: [{ name: "a.png", data: "d", kind: "image" }] });
     ok("a document with assets serialises as JSON", withAsset.trimStart().startsWith("{"));
     const parsed = docs.parseDoc(withAsset, "fallback");

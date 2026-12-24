@@ -569,6 +569,11 @@ export async function putDoc(doc: KsavDoc): Promise<void> {
     if (!written) {
       throw new Error("NotAllowedError: the file this document is bound to could not be written");
     }
+    // The tombstone was checked before the write was awaited. A delete that
+    // arrived while the file write was in flight is just as final, and writing
+    // the metadata record now would put the deleted document back into the
+    // library on the next boot.
+    if (deletedDocs.has(doc.id)) return;
     await putFileMetadata(doc);
     return;
   }
@@ -587,12 +592,17 @@ export async function putDoc(doc: KsavDoc): Promise<void> {
     // from this same window (a setup change beside a save) from colliding with
     // each other — they are one window, and the store serialises them anyway.
     await store.updateMany<KsavDoc>(DOCS, saved.id, (cur) => {
+      // The tombstone was checked before `fileAssets` awaited the store, so a
+      // delete could land while this save was in flight. Checking again inside
+      // the transaction is what stops a late save from resurrecting the
+      // deleted document's record after the delete transaction has committed.
+      if (deletedDocs.has(saved.id)) return undefined;
       const curRev = cur?.rev ?? 0;
       if (cur && cur.writer !== WRITER && curRev !== expected) throw new StorageConflictError();
       nextRev = curRev + 1;
       return [[saved.id, { ...saved, assets: thin, rev: nextRev, writer: WRITER }]];
     });
-    seenRev.set(saved.id, nextRev);
+    if (nextRev) seenRev.set(saved.id, nextRev);
   } finally {
     // The record now names the blobs, so the sweep needs no protecting from
     // this window any more — whether the record was written or the write failed
@@ -1140,6 +1150,34 @@ export function guessTitle(body: string, fallback: string): string {
 
 const FILE_MAGIC = "ksav-document";
 
+/**
+ * The wrapper fields of `text`, when `parseDoc` would read it as one of ours.
+ *
+ * One reader for the question *is this file its own wrapper?*, because both
+ * sides of the round trip have to answer it the same way. `parseDoc` uses it to
+ * decide whether to unwrap, and `serializeDoc` uses it to decide whether a plain
+ * body would be mistaken for a wrapper when it is opened again.
+ */
+function wrapperOf(text: string): Record<string, unknown> | null {
+  const source = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+  const trimmed = source.trimStart();
+  if (!trimmed.startsWith("{")) return null;
+  try {
+    // `unknown` until proven an object: `JSON.parse` answers `any`, and an
+    // `any` read field by field is how a hand-edited file puts a number where
+    // a title belongs. Every field the callers read is narrowed, not trusted.
+    const parsed: unknown = JSON.parse(trimmed);
+    const v =
+      parsed && typeof parsed === "object" && !Array.isArray(parsed)
+        ? (parsed as Record<string, unknown>)
+        : null;
+    if (v && v.format === FILE_MAGIC) return v;
+  } catch {
+    // silent: not our JSON — the file is an ordinary text document.
+  }
+  return null;
+}
+
 export function serializeDoc(doc: KsavDoc, fallbackCustom = ""): string {
   // The document's own custom commands travel with it so a `.ksav` that uses one
   // compiles for whoever opens it, not only its author. `fallbackCustom` is the
@@ -1152,7 +1190,15 @@ export function serializeDoc(doc: KsavDoc, fallbackCustom = ""): string {
   // a document laid out the shipped way still leaves here as plain text.
   const config = ownPageSetup(doc.config);
   const hasConfig = Object.keys(config).length > 0;
-  if (!doc.assets.length && !custom && !hasConfig) return doc.body; // the common case stays text
+  // A plain-text document whose *body* happens to be one of our own wrappers —
+  // a sefer quoting a sample `.ksav`, or a test fixture inside the text —
+  // cannot travel as bare text: `parseDoc` would read the file as a wrapper and
+  // return the sample's `body` (empty, usually) as the sefer, losing the text on
+  // the next open. The same applies to a body that starts with a byte-order
+  // mark, because `parseDoc` strips one from a plain file. Such a body is
+  // written inside the wrapper like any other document with something to carry.
+  const bareWouldMisread = wrapperOf(doc.body) !== null || doc.body.charCodeAt(0) === 0xfeff;
+  if (!doc.assets.length && !custom && !hasConfig && !bareWouldMisread) return doc.body; // the common case stays text
   // `.ksav` is the durable interchange format, so do not write a legacy key
   // back out merely because the file was opened by an older app. Assets with
   // unreadable or absent bytes deliberately lose their key rather than making
@@ -1258,32 +1304,18 @@ export function parseDoc(
   // to the plain-text branch and opened as raw JSON. Strip it once, here, for
   // JSON and plain text alike.
   const source = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
-  const trimmed = source.trimStart();
-  if (trimmed.startsWith("{")) {
-    try {
-      // `unknown` until proven an object: `JSON.parse` answers `any`, and an
-      // `any` read field by field is how a hand-edited file puts a number where
-      // a title belongs. Every field below is narrowed, not trusted.
-      const parsed: unknown = JSON.parse(trimmed);
-      const v =
-        parsed && typeof parsed === "object" && !Array.isArray(parsed)
-          ? (parsed as Record<string, unknown>)
-          : null;
-      if (v && v.format === FILE_MAGIC) {
-        return {
-          title: typeof v.title === "string" && v.title ? v.title : fallbackTitle,
-          body: typeof v.body === "string" ? v.body : "",
-          assets: Array.isArray(v.assets) ? v.assets.map(readAsset) : [],
-          customCommands: typeof v.customCommands === "string" ? v.customCommands : undefined,
-          // Read through `readPageSetup` rather than cast: this is the one field
-          // that goes on to a compile request, and the file it came from is one
-          // somebody could have hand-edited.
-          config: readPageSetup(v.config),
-        };
-      }
-    } catch {
-      // silent: not our JSON — fall through and treat it as an ordinary text document.
-    }
+  const v = wrapperOf(text);
+  if (v) {
+    return {
+      title: typeof v.title === "string" && v.title ? v.title : fallbackTitle,
+      body: typeof v.body === "string" ? v.body : "",
+      assets: Array.isArray(v.assets) ? v.assets.map(readAsset) : [],
+      customCommands: typeof v.customCommands === "string" ? v.customCommands : undefined,
+      // Read through `readPageSetup` rather than cast: this is the one field
+      // that goes on to a compile request, and the file it came from is one
+      // somebody could have hand-edited.
+      config: readPageSetup(v.config),
+    };
   }
   return { title: fallbackTitle, body: source, assets: [] };
 }

@@ -224,7 +224,16 @@ export function saveNow(opts: { force?: boolean } = {}): Promise<boolean> {
         return true;
       }
       await docs.putDoc(doc);
-      if (editGeneration === gen) unsavedChanges = false;
+      if (editGeneration === gen) {
+        unsavedChanges = false;
+        // A document with no writable file has nothing for the dot to be
+        // behind. `scheduleSave` marked it dirty to show the dot for a bound
+        // file, but this write is its whole store — leaving the id in
+        // `dirtyDocs` made a saved library document claim unsaved file changes
+        // forever, so the leaving hooks kept stashing it as a recovery and
+        // could overwrite the rescue of a document that really was in danger.
+        if (!files.canWriteBack(runtime.currentBinding)) markFileSaved(doc.id);
+      }
       clearSaveFailure();
       crash.clearFor(doc.id);
       return true;

@@ -125,6 +125,13 @@ export async function addFont() {
 
 export async function removeAsset(name: string) {
   runtime.currentDoc.assets = runtime.currentDoc.assets.filter((a) => a.name !== name);
+  // Removing an asset changes the bound file as much as attaching one does.
+  // `saveNow` saves the library copy, but for a browser handle that write does
+  // not reach the file and leaves the dirty mark alone — without this line the
+  // dot never appeared and the thirty-second file autosave saw a clean document,
+  // so the removed image stayed in the bound `.ksav` for good. A file-backed
+  // desktop document is written by `saveNow` itself, which clears the mark.
+  save.markFileDirty();
   await saveNow();
   // And reclaim the blob, which nothing did.
   //

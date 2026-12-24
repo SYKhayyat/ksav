@@ -2506,6 +2506,22 @@ fn toggle_in_contents(
         let caret = carry(to, delta, from + inner.len());
         return Some((out, caret));
     }
+    // The heading may already say it is in the contents in so many words —
+    // `בתוכן: true`, which is a thing a writer writes down. Appending a second
+    // `בתוכן: false` beside it made the argument list hold the same name twice,
+    // and Typst refuses a duplicate argument: the edit broke the document it
+    // was meant to change. The value already there is the one to rewrite.
+    if let Some((a, b)) = h.args {
+        if let Some(&(va, vb)) = named_args_in(text, facts, a, b, &IN_CONTENTS_ARGS).last() {
+            let mut out = String::with_capacity(text.len() + 5);
+            out.push_str(&text[..va]);
+            out.push_str("false");
+            out.push_str(&text[vb..]);
+            let delta = "false".len() as isize - (vb - va) as isize;
+            let caret = carry(vb, delta, va + "false".len());
+            return Some((out, caret));
+        }
+    }
     match h.args {
         None => {
             // No argument list at all: give it one, immediately after the name.
@@ -4065,6 +4081,22 @@ mod tests {
         assert_eq!(back["edit"]["text"], "#כותרת1[א]");
         let answer = heading("#כותרת1[א]", 2, "in-contents", json!({}));
         assert_eq!(answer["inContents"], true);
+    }
+
+    /// A heading that says `בתוכן: true` in so many words is put out of the
+    /// contents by changing that word, not by writing a second `בתוכן` beside
+    /// it — a duplicate argument stops the compile.
+    #[test]
+    fn heading_edit_flips_an_explicit_contents_argument_in_place() {
+        let answer = heading("#כותרת1(בתוכן: true)[א]", 2, "toggle-in-contents", json!({}));
+        assert_eq!(answer["edit"]["text"], "#כותרת1(בתוכן: false)[א]");
+        let answer = heading("#h2(outlined: true)[two]", 2, "toggle-in-contents", json!({}));
+        assert_eq!(answer["edit"]["text"], "#h2(outlined: false)[two]");
+        // And the result reads as out of the contents, so a second press puts
+        // it back instead of adding another argument.
+        let text = answer["edit"]["text"].as_str().unwrap();
+        let back = heading(text, 2, "toggle-in-contents", json!({}));
+        assert_eq!(back["edit"]["text"], "#h2[two]");
     }
 
     #[test]

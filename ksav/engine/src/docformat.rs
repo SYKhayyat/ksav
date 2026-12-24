@@ -803,6 +803,25 @@ impl<'a> Walk<'a> {
 
     fn table_of(&mut self, node: &Node) -> String {
         let cols = node.cols.max(1);
+        // Prose escapes its own bars; something a construct wrote raw — a
+        // formula's body, a reference's name — still cannot hold an unescaped
+        // bar inside a cell, so any bar that arrived without one gets it here.
+        let cell_text = |raw: &str| -> String {
+            let mut out = String::with_capacity(raw.len());
+            let mut slashes = 0usize;
+            for ch in raw.chars() {
+                if ch == '|' && slashes % 2 == 0 {
+                    out.push('\\');
+                }
+                if ch == '\\' {
+                    slashes += 1;
+                } else {
+                    slashes = 0;
+                }
+                out.push(ch);
+            }
+            out
+        };
         // The text, whether the cell is a header, and how many columns it
         // occupies. A merged cell is written into its own column and leaves the
         // columns it spans empty: chunking the flat list by `cols` ignored the
@@ -819,7 +838,7 @@ impl<'a> Walk<'a> {
                 if let Some(&(bf, bt)) = c.bodies.first() {
                     let mut text = self.walk(bf, bt, None, false).trim().replace('\n', " ");
                     if self.dialect != Dialect::Plain {
-                        text = text.replace('|', "\\|");
+                        text = cell_text(&text);
                     }
                     let mut cleaned = String::new();
                     let mut blank = false;
@@ -859,7 +878,7 @@ impl<'a> Walk<'a> {
                 // content cell broke the exported row in two.
                 let mut text = self.walk(bf, bt, None, false).trim().replace('\n', " ");
                 if self.dialect != Dialect::Plain {
-                    text = text.replace('|', "\\|");
+                    text = cell_text(&text);
                 }
                 if !text.is_empty() {
                     cells.push((text, false, 1));
@@ -896,6 +915,10 @@ impl<'a> Walk<'a> {
         if self.dialect == Dialect::Plain {
             return ch.to_string();
         }
+        // `|` is table syntax in both dialects. Markdown reads a row only
+        // beside a delimiter row and Org splits a row on every unescaped
+        // bar, so a cell or a sentence holding a literal bar has to carry it
+        // escaped everywhere rather than only at the start of a line.
         let line_head = out.rsplit('\n').next().unwrap_or("");
         let line_start = line_head.chars().all(|c| c == ' ' || c == '\t');
         // A numbered list is recognised by the `.` or `)` after the digits;
@@ -913,16 +936,16 @@ impl<'a> Walk<'a> {
             Dialect::Markdown => (
                 matches!(
                     ch,
-                    '\\' | '*' | '_' | '`' | '[' | ']' | '<' | '>' | '~' | '$'
+                    '\\' | '*' | '_' | '`' | '[' | ']' | '<' | '>' | '~' | '$' | '=' | '|'
                 ),
                 line_start && matches!(ch, '#' | '-' | '+' | '>') || numbered,
             ),
             Dialect::Org => (
                 matches!(
                     ch,
-                    '\\' | '*' | '/' | '+' | '=' | '~' | '_' | '$' | '[' | ']'
+                    '\\' | '*' | '/' | '+' | '=' | '~' | '_' | '$' | '[' | ']' | '|'
                 ),
-                line_start && matches!(ch, '#' | '-' | '|' | ':') || numbered,
+                line_start && matches!(ch, '#' | '-' | ':') || numbered,
             ),
             Dialect::Plain => (false, false),
         };
@@ -1491,7 +1514,7 @@ fn marked(s: &str) -> String {
 
 /// The characters an Org export escapes with a backslash, and the Org import
 /// reads back as the literal character.
-const ORG_ESCAPABLE: &str = "\\*/+=~_$[]#-|:0123456789";
+const ORG_ESCAPABLE: &str = "\\*/+=~_$[]#-|:.()0123456789";
 
 /// Hide the writer's backslash-escaped Org punctuation behind private-use
 /// characters, so the reader's emphasis, link, math and note passes cannot
@@ -2865,7 +2888,80 @@ mod tests {
                 !back.contains(forbidden),
                 "{source:?} turned into {forbidden}: {org:?} -> {back:?}"
             );
+            let again = convert("ksav", "org", &back)["text"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            assert_eq!(
+                org, again,
+                "the Org export grew on a second pass for {source:?}"
+            );
         }
+    }
+
+    /// The review's characters — `*`, `_`, `[`, `]`, a leading `#`, `- `,
+    /// `1.` and `|` — inside Hebrew prose must survive an Org round trip as
+    /// prose rather than becoming a heading, a list, a table or emphasis, and
+    /// the export has to settle on a second pass (the escaped `.` of `1.` used
+    /// to come back as a literal backslash and grow on every trip).
+    #[test]
+    fn org_round_trip_keeps_every_listed_character_as_hebrew_prose() {
+        let cases: &[(&str, &str, &str)] = &[
+            (r"טקסט \*כוכב\* כאן", r"\*כוכב\*", "כוכב"),
+            (r"קו \_תחתון\_ כאן", r"\_תחתון\_", "תחתון"),
+            (r"סוגר \[כאן\] ועוד", r"\[כאן\]", "כאן"),
+            ("# שלום לא כותרת", r"\# שלום לא כותרת", "שלום לא כותרת"),
+            ("- שלום לא פריט", r"\- שלום לא פריט", "שלום לא פריט"),
+            ("1. שלום לא רשימה", r"1\. שלום לא רשימה", "שלום לא רשימה"),
+            ("1) שלום לא רשימה", r"1\) שלום לא רשימה", "שלום לא רשימה"),
+            ("| שלום | לא | טבלה |", r"\| שלום \| לא \| טבלה \|", "שלום"),
+        ];
+        for (source, escaped, word) in cases {
+            let org = convert("ksav", "org", source)["text"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            assert!(
+                org.contains(escaped),
+                "{source:?} wrote {org:?}, which is missing {escaped:?}"
+            );
+            let back = convert("org", "ksav", &org)["body"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            assert!(back.contains(word), "{source:?} -> {org:?} -> {back:?}");
+            for command in ["#כותרת", "#רשימה", "#ממוספרת", "#טבלה"] {
+                assert!(
+                    !back.contains(command),
+                    "{source:?} turned into {command}: {org:?} -> {back:?}"
+                );
+            }
+            let again = convert("ksav", "org", &back)["text"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            assert_eq!(org, again, "the Org export did not settle for {source:?}");
+        }
+    }
+
+    /// A literal `|` in Markdown prose must not be written raw: a table row
+    /// beside a delimiter row or a cell bar in the file would become structure.
+    /// Equals is escaped too because the Markdown writer spells its mark
+    /// emphasis with `==`.
+    #[test]
+    fn markdown_export_escapes_bars_and_equals_in_hebrew_prose() {
+        let md = convert("ksav", "markdown", "עברית | עמודה | ושווה = סימן =\n")["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(md.contains(r"\|"), "{md}");
+        assert!(md.contains(r"\="), "{md}");
+        let table = convert("ksav", "markdown", "#טבלה(עמודות: 2, [א | ב], [ג],)")["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(table.contains(r"א \| ב"), "{table}");
+        assert!(!table.contains(r"א \\|"), "{table}");
     }
 
     #[test]

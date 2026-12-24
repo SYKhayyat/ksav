@@ -223,6 +223,7 @@ export function bookLinkedScroll(from: panes.Leaf, to: panes.Leaf, top: number, 
       // unlinked since the event was booked is not following any more.
       const live = panes.find(panestate.paneTree, job.to.id);
       if (!live || !panes.find(panestate.paneTree, job.from.id)) continue;
+      if (exactHeld(live.id)) continue;
       if (!panes.followers(panestate.paneTree, job.from.id).some((p) => p.id === live.id)) continue;
       const target = panes.drawn(live) === "source" ? panestate.paneViewOf(live.id)?.scrollDOM : panestate.paneHostOf(live.id);
       if (!target) continue;
@@ -286,6 +287,7 @@ async function settleNow(from: panes.Leaf, to: panes.Leaf, dir: -1 | 0 | 1) {
   const host = panestate.paneHostOf(to.id);
   // The arrangement can change between the gesture and the settle.
   if (!view || !host || !runtime.backend) return;
+  if (exactHeld(to.id)) return;
   if (!panes.find(panestate.paneTree, from.id) || !panes.find(panestate.paneTree, to.id)) return;
   const pages = currentPages();
   if (!pages.length) return;
@@ -331,7 +333,7 @@ async function settleNow(from: panes.Leaf, to: panes.Leaf, dir: -1 | 0 | 1) {
   // Somebody started scrolling while the compiler was thinking. Their gesture
   // wins: a preview that jumps a second after you have moved on is worse than
   // one that is a few pixels out.
-  if (floorAgainst(from.id)) return;
+  if (floorAgainst(from.id) || exactHeld(to.id)) return;
   const node = host.querySelector<HTMLElement>(`.page[data-page="${at.page}"]`);
   if (!node) return;
   const spotPx = pixelInPage(at, node.getBoundingClientRect(), box);
@@ -394,6 +396,7 @@ function cancelGlide(paneId?: string) {
  * settling beside the gesture, which is what it is.
  */
 export function glideTo(paneId: string, host: HTMLElement, want: number) {
+  if (exactHeld(paneId)) return;
   cancelGlide(paneId);
   const from = host.scrollTop;
   const delta = want - from;
@@ -795,6 +798,90 @@ export const clampScroll = (y: number, el: HTMLElement) =>
   Math.max(0, Math.min(y, el.scrollHeight - el.clientHeight));
 
 /**
+ * The scroll position that puts the last page's foot on the pane's foot.
+ *
+ * `scrollHeight - clientHeight` is the scroller's maximum and leaves its own
+ * bottom padding and the last page's bottom margin below the fold, so the last
+ * page stops short of the pane's foot by that trailing gap — and at a bottom
+ * end the preview should agree with the source pane on the last page, not on
+ * the invisible margin under it. Use the pane's full box height, not
+ * `clientHeight`: a scrollbar inside the box is part of what the writer sees.
+ */
+export function previewBottom(host: HTMLElement): number {
+  const pages = host.querySelectorAll<HTMLElement>(".page");
+  const last = pages[pages.length - 1];
+  const hr = host.getBoundingClientRect();
+  if (!last || !hr.height) return Math.max(0, host.scrollHeight - host.clientHeight);
+  const lr = last.getBoundingClientRect();
+  const contentBottom = lr.bottom - hr.top + host.scrollTop;
+  return clampScroll(contentBottom - hr.height, host);
+}
+
+/**
+ * Where an exact reveal should land, with the source pane's own ends respected.
+ *
+ * The reveal asks the compiler where the line printed and puts that spot at the
+ * pane's match point. When the caret's source pane is itself at one of its ends
+ * — the first line, or the last — the exact spot would scroll the preview past
+ * that same end: at the top, the first heading's own top margin is pushed out
+ * of sight; at the bottom, scrolling to the scroller's very end leaves the last
+ * page short of the pane's foot. The ends are not mapped, they are the ends of
+ * both panes, the same rule `settleNow` applies.
+ */
+export function revealScroll(host: HTMLElement, want: number, src: EditorView | undefined): number {
+  if (src) {
+    const scroller = src.scrollDOM;
+    const end = endOfScroller(
+      scroller.scrollTop,
+      scroller.scrollHeight - scroller.clientHeight,
+      src.documentPadding.top,
+    );
+    if (end === "top") return 0;
+  }
+  // Never scroll past the point where the last page's foot is on the pane's
+  // foot: beyond it the writer is looking at the trailing padding under the
+  // document, not at anything the caret printed.
+  return Math.min(clampScroll(want, host), previewBottom(host));
+}
+
+/**
+ * Panes an exact reveal has just moved, and the time it stops answering to the
+ * estimates around it.
+ */
+let exactHold: { ids: ReadonlySet<string>; until: number } | null = null;
+
+/**
+ * An exact reveal outranks the linked-scroll estimate and its settle.
+ *
+ * An outline click moves the source caret in the same gesture, and that fires
+ * the linked-scroll machinery: its follow writes the preview a frame later and
+ * books an exact settle behind it. When the reveal's own answer arrives in
+ * between, whichever lands last wins — measured, the last heading stopped at
+ * the scroller's very bottom one run and at the heading other another, and the
+ * first heading at 109px or 0. An exact answer is not a guess to be corrected:
+ * hold those panes briefly so the estimate and the settle stand aside while it
+ * lands and its smooth scroll runs.
+ */
+export function holdExactScroll(paneIds: readonly string[], ms = 1200): void {
+  if (!paneIds.length) return;
+  for (const id of paneIds) {
+    cancelGlide(id);
+    const timer = settleTimers.get(id);
+    if (timer !== undefined) {
+      clearTimeout(timer);
+      settleTimers.delete(id);
+    }
+  }
+  exactHold = { ids: new Set(paneIds), until: performance.now() + ms };
+  scrollFloor = { pane: "caret", until: performance.now() + ms, wrote: [...paneIds] };
+}
+
+/** Is an exact reveal standing in for the panes' own scroll just now? */
+function exactHeld(_id: string, now = performance.now()): boolean {
+  return exactHold !== null && now < exactHold.until;
+}
+
+/**
  * Move the preview to where the caret is — *"if the cursor is somewhere, that is
  * what should match."*
  *
@@ -937,6 +1024,10 @@ export function followCaretInPreview() {
   if (settings.followCaret === false) return;
   clearTimeout(caretFollowTimer);
   caretFollowTimer = window.setTimeout(() => {
+    // An exact reveal is answering this caret's move: the line-fraction
+    // estimate is not just deferred, it is superseded, and running it after
+    // the reveal lands would drag the preview off the compiler's spot.
+    if (exactHold !== null && performance.now() < exactHold.until) return;
     // Not while a pane is being scrolled by hand: that is the writer reading
     // somewhere the caret is not, and yanking the preview back is the opposite
     // of help.

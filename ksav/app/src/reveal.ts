@@ -19,7 +19,7 @@ import { bodyOnScreen } from "./compile";
 import { settings } from "./settings";
 import { currentPages, pageBox, previewHosts } from "./preview";
 import { drawMark, pixelInPage } from "./jump";
-import { clamp01, matchFraction, clampScroll, cancelCaretFollow } from "./panescroll";
+import { clamp01, matchFraction, clampScroll, cancelCaretFollow, holdExactScroll, revealScroll } from "./panescroll";
 import { viewportFraction } from "./scrollmap";
 import { docConfig } from "./settings";
 import * as docs from "./docs";
@@ -50,6 +50,15 @@ export async function revealCursor(opts: { quiet?: boolean; from?: number; ancho
   // cancels before asking). This is the same rule for every caller, in the one
   // place all of them arrive at.
   cancelCaretFollow();
+  // Whatever booked a linked-scroll estimate or settle for the preview panes is
+  // superseded by the exact answer this is about to ask for.
+  if (typeof document !== "undefined") {
+    holdExactScroll(
+      previewHosts()
+        .map((host) => host.id.replace(/^pane-host-/, ""))
+        .filter(Boolean),
+    );
+  }
   if (!runtime.backend) return true;
   const pages = currentPages();
   if (!pages.length) {
@@ -93,6 +102,7 @@ export async function revealCursor(opts: { quiet?: boolean; from?: number; ancho
   // away after the compiler had already computed it.
   const hosts = previewHosts();
   if (!hosts.length) return true;
+  holdExactScroll(hosts.map((host) => host.id.replace(/^pane-host-/, "")).filter(Boolean));
   const mp = opts.anchor !== undefined
     ? opts.anchor
     : settings.clickTarget === "keep" && opts.from !== undefined
@@ -138,8 +148,12 @@ export async function revealCursor(opts: { quiet?: boolean; from?: number; ancho
     // The page's offset inside the scroller, plus the point's offset inside the
     // page, minus where in the viewport it should sit.
     const pageTop = node.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+    const want = pageTop + spot.y - mp * scroller.clientHeight;
     scroller.scrollTo({
-      top: clampScroll(pageTop + spot.y - mp * scroller.clientHeight, scroller),
+      // An outline jump (an explicit anchor) agrees with the source pane at the
+      // document's ends: the first heading returns the preview to its top and
+      // the last leaves the last page's foot on the pane's foot.
+      top: opts.anchor !== undefined ? revealScroll(scroller, want, runtime.view) : clampScroll(want, scroller),
       behavior: "smooth",
     });
     drawMark(node, at, box);

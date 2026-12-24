@@ -147,6 +147,29 @@ export async function run() {
   check("clampScroll ceilings an undershoot", panescroll.clampScroll(10000, scroller), 900);
   check("clampScroll passes a legal value through", panescroll.clampScroll(450, scroller), 450);
 
+  // 4a. A heading jump that lands at an end of the source pane agrees with
+  // that end in the preview: scrollTop 0 at the top, and the last page's foot
+  // on the pane's foot at the bottom — not on its trailing padding and margin.
+  {
+    const page = { getBoundingClientRect: () => ({ top: 0, bottom: 980, left: 0, right: 0 }) };
+    const host = {
+      scrollHeight: 1000,
+      clientHeight: 80,
+      scrollTop: 0,
+      querySelectorAll: () => [page],
+      getBoundingClientRect: () => ({ top: 0, bottom: 100, left: 0, right: 0, height: 100 }),
+    };
+    check("the bottom end is the last page's foot, not the trailing gap", panescroll.previewBottom(host), 880);
+    check("a middle reveal is clamped as before", panescroll.revealScroll(host, 500, undefined), 500);
+    const top = { scrollDOM: { scrollTop: 0, scrollHeight: 2000, clientHeight: 500 }, documentPadding: { top: 10 } };
+    check("a reveal with its source at the top lands at 0", panescroll.revealScroll(host, 120, top), 0);
+    const bottom = { scrollDOM: { scrollTop: 1500, scrollHeight: 2000, clientHeight: 500 }, documentPadding: { top: 10 } };
+    check("…and one with its source at the bottom lands on the last page's foot", panescroll.revealScroll(host, 1500, bottom), 880);
+    const middle = { scrollDOM: { scrollTop: 750, scrollHeight: 2000, clientHeight: 500 }, documentPadding: { top: 10 } };
+    check("…and one in the middle keeps its exact spot", panescroll.revealScroll(host, 120, middle), 120);
+    check("…and a target past the scroller's maximum stops on the last page's foot", panescroll.revealScroll(host, 5000, middle), 880);
+  }
+
   // 4b. Same-kind panes follow the scrollable range, not the content height.
   // Two source panes show one document at two sizes: reaching the bottom of
   // one has to reach the bottom of the other, which only the scrollable range

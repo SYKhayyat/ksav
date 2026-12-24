@@ -930,6 +930,16 @@ impl<'a> Walk<'a> {
                         self.inner(&node, false).trim().to_string(),
                     )
                 };
+                // A heading is one line in every dialect. A source heading
+                // broken over several lines (`#כותרת1[שני\nשורות]`) written
+                // with its newline left the second line as a paragraph, and
+                // the exported heading was cut in half on the way back in.
+                let text = text
+                    .lines()
+                    .map(str::trim)
+                    .filter(|l| !l.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" ");
                 if title_level(&node.name).is_some() && self.dialect == Dialect::Org {
                     out.push_str(&self.dialect.title(level, &text));
                 } else {
@@ -3075,5 +3085,19 @@ mod tests {
         let body = answer["body"].as_str().unwrap();
         assert!(body.contains("#תמונה(\"pic\\\"name.png\")"), "{body}");
         assert!(!body.contains("]\\]"), "{body}");
+    }
+
+    /// A heading whose source spans lines is still one heading line in every
+    /// text export; a bare newline cut it in two.
+    #[test]
+    fn a_heading_spanning_source_lines_is_exported_as_one_line() {
+        for to in ["markdown", "org", "plaintext"] {
+            let out = convert("ksav", to, "#כותרת1[שני\nשורות]\n\nטקסט\n")["text"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            assert!(out.contains("שני שורות"), "{to}: {out}");
+            assert!(!out.contains("שני\nשורות"), "{to}: {out}");
+        }
     }
 }

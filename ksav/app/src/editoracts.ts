@@ -249,6 +249,9 @@ export function runStructureAction(action: structure.StructureAction, sticky = f
   const doc = docTextOf(runtime.view.state.doc);
   const caret = runtime.view.state.selection.main.head;
   const pos = sticky ? (structure.structureNear(doc, caret)?.pos ?? caret) : caret;
+  // A note body is the innermost structure: a list or table operation at a
+  // caret inside one would act on the enclosing row instead of the note.
+  if (action.structure !== "note" && structure.likelyStructure(doc, pos, "note")) return false;
   const edit = action.run(doc, pos);
   if (!edit) return false;
   // An operation can apply and still produce the same source — swapping two
@@ -293,6 +296,7 @@ export function runStructureActionWhenReady(
   const doc = docTextOf(first.state.doc);
   const caret = first.state.selection.main.head;
   const pos = sticky ? (structure.structureNear(doc, caret)?.pos ?? caret) : caret;
+  if (action.structure !== "note" && structure.likelyStructure(doc, pos, "note")) return false;
   /**
    * What the writer typed while the answer was in flight, if it was a plain
    * insertion at or after the caret where the key was pressed.

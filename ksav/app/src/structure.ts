@@ -47,7 +47,9 @@ import type {
 } from "./api";
 import { listEdit, noteFlow, onEditAnswer, remembered, rememberedNow, structure, tableEdit } from "./edits";
 import * as heads from "./headings";
-import { scan, stackAt } from "./spans";
+import { inBody, scan, stackAt } from "./spans";
+import { canonicalName } from "./mode";
+import { opensNoteBody } from "./note-commands";
 
 /** One item of a list, and where it stands in its list. */
 type Here = { item: ListItemInfo; index: number } | null;
@@ -1152,14 +1154,22 @@ function onNoteParabreak(): Pick<StructureAction, "enabled" | "run" | "resolve">
     remembered<NoteFlowAnswer>(`para-in-note:${pos}`, doc, () =>
       noteFlow(doc, "para-in-note", { pos }),
     );
+  const editOf = (answer: NoteFlowAnswer | null) =>
+    !answer || answer.enabled !== true || !answer.edit
+      ? null
+      : { text: answer.edit.text, caret: answer.edit.caret };
   return {
     enabled(ctx) {
       return ask(ctx.doc, ctx.pos)?.enabled === true;
     },
     run(doc, pos) {
-      const answer = ask(doc, pos);
-      if (!answer || answer.enabled !== true || !answer.edit) return null;
-      return { text: answer.edit.text, caret: answer.edit.caret };
+      return editOf(ask(doc, pos));
+    },
+    async resolve(doc, pos) {
+      const answer = await rememberedNow<NoteFlowAnswer>(`para-in-note:${pos}`, doc, () =>
+        noteFlow(doc, "para-in-note", { pos }),
+      );
+      return editOf(answer);
     },
   };
 }
@@ -1211,7 +1221,17 @@ export function structureAt(doc: string, pos: number): Structure | null {
  * what the engine offers once its answer lands.
  */
 export function likelyStructure(doc: string, pos: number, structure: Structure): boolean {
-  return stackAt(scan(doc), pos).some((n) => n.role === structure);
+  const sc = scan(doc);
+  const stack = stackAt(sc, pos);
+  // A note body is innermost even when the note sits inside a list item or a
+  // table cell: Enter and Ctrl+Enter there belong to the note, not to the
+  // structure that encloses it.
+  const inNote = stack.some(
+    (n) => n.hash && opensNoteBody(canonicalName(n.name)) && inBody(sc, n, pos),
+  );
+  if (structure === "note") return inNote;
+  if (inNote) return false;
+  return stack.some((n) => n.role === structure);
 }
 
 function asStructure(name: string | null | undefined): Structure | null {

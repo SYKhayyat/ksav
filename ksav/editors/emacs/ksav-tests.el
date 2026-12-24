@@ -127,6 +127,20 @@ reported as one."
   (cl-letf (((symbol-function 'ksav-call) (lambda (&rest _) '((ok . t) (told . t)))))
     (should (eq t (alist-get 'told (ksav-ask "saved-here" nil))))))
 
+(ert-deftest ksav-inbox-reads-the-arrivals-under-their-own-name ()
+  "The inbox answer is an envelope whose `inbox' field holds the arrivals.
+The service wraps the drained rows in the envelope since the wire took one
+shape per service; reading the envelope itself as a list of sources inserted
+nothing and reported zero sources from Girsa."
+  (with-temp-buffer
+    (cl-letf (((symbol-function 'ksav-ask)
+               (lambda (_ _)
+                 '((ok . t)
+                   (inbox . (((markup . "#הדגשה[א]") (reference . "x"))
+                             ((markup . "ב"))))))))
+      (ksav-inbox))
+    (should (equal (buffer-string) "#הדגשה[א]ב"))))
+
 ;;;; ------------------------------------------------------------------- git
 
 (ert-deftest ksav-git-operations-are-the-engines ()

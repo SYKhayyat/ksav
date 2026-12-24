@@ -76,7 +76,7 @@ A whole document handed over from Girsa's own buffer is asked about before it
 replaces what is open, because that is the one arrival that is not an
 insertion."
   (interactive)
-  (let ((arrivals (ksav-ask "inbox" nil)))
+  (let ((arrivals (alist-get 'inbox (ksav-ask "inbox" nil))))
     (if (null arrivals)
         (message "Ksav: nothing waiting from Girsa")
       (let ((inserted 0))

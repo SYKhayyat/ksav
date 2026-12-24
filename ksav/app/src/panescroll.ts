@@ -830,10 +830,16 @@ function followerGroup(tree: panes.PaneNode, id: string): Set<string> {
  */
 export function followedPreviews(tree: panes.PaneNode, caretPane: string | null): panes.Leaf[] {
   const linked = panes.leaves(tree).filter((l) => panes.drawn(l) === "preview" && panes.leaderOf(tree, l.id) !== undefined);
-  if (linked.length <= 1) return linked;
-  if (!caretPane || !panes.find(tree, caretPane)) return [];
-  const group = followerGroup(tree, caretPane);
-  return linked.filter((l) => group.has(l.id));
+  // With a caret pane to ask about, only the previews that scroll with it are
+  // the ones showing what is being typed — a single preview belonging to the
+  // other source is still somebody else's. Without one (or with a stale id),
+  // one linked preview keeps the historical behaviour; several cannot say
+  // which, so none is the only honest answer.
+  if (caretPane && panes.find(tree, caretPane)) {
+    const group = followerGroup(tree, caretPane);
+    return linked.filter((l) => group.has(l.id));
+  }
+  return linked.length <= 1 ? linked : [];
 }
 
 function followedPreviewHosts(): HTMLElement[] {

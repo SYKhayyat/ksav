@@ -31,7 +31,36 @@ export async function run() {
   endEdit();
   check("a second settle is not a second release", editPending(), false);
 
-  const app = await openApp({ ribbon: true });
+  // The offline bundle's engine is a worker, and `page.route` sees nothing a
+  // worker answers by `postMessage`. The same delay and the same failure are
+  // therefore applied at the worker boundary as well: an editing call is held
+  // or answered `ok: false` the way the HTTP route holds or fails it, so the
+  // two builds are driven through one test.
+  const WORKER_EDIT_HOOK = () => {
+    const EDITS = new Set(["insertedit", "listedit", "tableedit", "commandedit", "headingedit", "noteflow"]);
+    const Orig = window.Worker;
+    if (!Orig) return;
+    window.Worker = class extends Orig {
+      constructor(...args) {
+        super(...args);
+        const post = this.postMessage.bind(this);
+        this.postMessage = (m) => {
+          const mode = window.__engineMode;
+          if (!m || typeof m.call !== "string" || !EDITS.has(m.call) || !mode || (!mode.delay && !mode.fail)) return post(m);
+          const answer = () => {
+            if (mode.fail) {
+              this.dispatchEvent(new MessageEvent("message", { data: { id: m.id, ok: false, error: "no" } }));
+              return;
+            }
+            post(m);
+          };
+          if (mode.delay) setTimeout(answer, mode.delay);
+          else answer();
+        };
+      }
+    };
+  };
+  const app = await openApp({ ribbon: true, init: [WORKER_EDIT_HOOK] });
   if (app.skip) {
     // A skip is not a pass: say what was absent, and check that is what it is.
     ok(
@@ -43,6 +72,13 @@ export async function run() {
   }
   const { page, close } = app;
   let mode = { delay: 0, fail: 0 };
+  /** Change the delay/failure the next editing call meets, in both transports. */
+  const setMode = async (next) => {
+    mode = { delay: 0, fail: 0, ...next };
+    await page.evaluate((m) => {
+      window.__engineMode = m;
+    }, mode);
+  };
   await page.route("**/*", async (route) => {
     const path = new URL(route.request().url()).pathname;
     if (!EDIT_SERVICES.has(path)) return route.continue();
@@ -143,7 +179,7 @@ export async function run() {
 
     // ---------------------------------------- toolbar bold, then a word at once
     for (const delay of [0, 100, 800]) {
-      mode = { delay, fail: 0 };
+      await setMode({ delay, fail: 0 });
       await setDoc("שלום ");
       await page.click('.tb-toggle-btn[data-command="הדגשה"]');
       await page.keyboard.type("עולם");
@@ -156,7 +192,7 @@ export async function run() {
 
     // ---------------------------------------- size box + End, with a word after
     for (const delay of [0, 100, 800]) {
-      mode = { delay, fail: 0 };
+      await setMode({ delay, fail: 0 });
       await setDoc("שלום עולם");
       await page.keyboard.press("Control+Home");
       await page.fill("#font-size-box", "14");
@@ -176,7 +212,7 @@ export async function run() {
 
     // ---------------------------------------- bold then undo at once is one step
     for (const delay of [0, 100, 800]) {
-      mode = { delay, fail: 0 };
+      await setMode({ delay, fail: 0 });
       await setDoc("שלום");
       await page.click('.tb-toggle-btn[data-command="הדגשה"]');
       await page.keyboard.press("Control+z");
@@ -188,7 +224,7 @@ export async function run() {
 
     // ---------------------------------------- font box, then a letter at once
     for (const delay of [0, 800]) {
-      mode = { delay, fail: 0 };
+      await setMode({ delay, fail: 0 });
       await setDoc("שלום");
       await page.selectOption("#font-face-box", "David Libre");
       await page.keyboard.type("א");
@@ -200,7 +236,7 @@ export async function run() {
 
     // ---------------------------------------- highlighter, then a letter at once
     for (const delay of [0, 800]) {
-      mode = { delay, fail: 0 };
+      await setMode({ delay, fail: 0 });
       await setDoc("שלום");
       await page.click('.tb-toggle-btn[data-command="סימון"]');
       await page.keyboard.type("א");
@@ -212,7 +248,7 @@ export async function run() {
 
     // ---------------------------------------- list Enter, then the next item's word
     for (const delay of [0, 100, 800]) {
-      mode = { delay, fail: 0 };
+      await setMode({ delay, fail: 0 });
       const listDoc = "#רשימה(פריט[ראשון])";
       await setDoc(listDoc);
       await placeCaret(listDoc.indexOf("ראשון") + "ראשון".length);
@@ -227,7 +263,7 @@ export async function run() {
 
     // ---------------------------------------- list Tab, then a letter at once
     for (const delay of [0, 800]) {
-      mode = { delay, fail: 0 };
+      await setMode({ delay, fail: 0 });
       const listDoc = "#רשימה(פריט[ראשון], פריט[שני])";
       await setDoc(listDoc);
       await placeCaret(listDoc.indexOf("שני") + "שני".length);
@@ -241,7 +277,7 @@ export async function run() {
 
     // ---------------------------------------- table Tab, then a letter at once
     for (const delay of [0, 800]) {
-      mode = { delay, fail: 0 };
+      await setMode({ delay, fail: 0 });
       const tableDoc = "#טבלה(עמודות: 2, תא[א], תא[])";
       await setDoc(tableDoc);
       await placeCaret(tableDoc.indexOf("א"));
@@ -255,7 +291,7 @@ export async function run() {
 
     // ---------------------------------------- a heading from the style box, then a letter
     for (const delay of [0, 800]) {
-      mode = { delay, fail: 0 };
+      await setMode({ delay, fail: 0 });
       await setDoc("שלום");
       await page.waitForTimeout(150);
       await page.selectOption("#heading-level", "1");
@@ -269,7 +305,7 @@ export async function run() {
 
     // ---------------------------------------- footnote button, then its first word at once
     for (const delay of [0, 800]) {
-      mode = { delay, fail: 0 };
+      await setMode({ delay, fail: 0 });
       await setDoc("שלום ");
       await page.click('.tb-btn[data-command="הערה"]');
       await page.keyboard.type("גוף");
@@ -281,7 +317,7 @@ export async function run() {
 
     // ---------------------------------------- paste while an edit is still out
     {
-      mode = { delay: 800, fail: 0 };
+      await setMode({ delay: 800, fail: 0 });
       await setDoc("שלום ");
       await page.click('.tb-toggle-btn[data-command="הדגשה"]');
       await page.evaluate((sel) => {
@@ -298,7 +334,7 @@ export async function run() {
 
     // ---------------------------------------- a failed heading keeps the key
     {
-      mode = { delay: 0, fail: 500 };
+      await setMode({ delay: 0, fail: 500 });
       await setDoc("בדיקה");
       await page.waitForTimeout(150);
       await page.selectOption("#heading-level", "1");
@@ -307,21 +343,23 @@ export async function run() {
       const text = await readDoc();
       ok(`failed heading leaves the line alone and keeps the key (${text})`, text === "בדיקהX");
       await noCrash("fail heading");
-      mode = { delay: 0, fail: 0 };
+      await setMode({ delay: 0, fail: 0 });
     }
 
     // ---------------------------------------- a failed edit leaves the page calm
     for (const status of [500, 404]) {
-      mode = { delay: 0, fail: status };
+      await setMode({ delay: 0, fail: status });
       await setDoc("שלום ");
-      await page.fill("#font-size-box", "14");
+      // A fresh value each round: the size box commits on `change`, and the
+      // second round's "14" would be the value it already holds and send nothing.
+      await page.fill("#font-size-box", status === 500 ? "14" : "16");
       await page.press("#font-size-box", "Enter");
       await page.keyboard.type("עולם");
       await settled("שלום עולם");
       const text = await readDoc();
       check(`${status}: the document is not changed by a failed edit (${text})`, text, "שלום עולם");
       await noCrash(`fail ${status}`);
-      mode = { delay: 0, fail: 0 };
+      await setMode({ delay: 0, fail: 0 });
     }
 
     check("no uncaught page errors", errors.length, 0);

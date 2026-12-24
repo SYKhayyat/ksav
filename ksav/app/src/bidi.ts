@@ -91,6 +91,8 @@ const LETTER = /\p{L}/u;
 /** The isolate controls, which delimit a run whose direction is its own. */
 const ISOLATE_START = /[⁦⁧⁨]/; // LRI, RLI, FSI
 const PDI = "⁩";
+/** The group delimiters the inheritance stack counts. */
+const GROUP_DELIM = /[()[\]{}]/gu;
 /** The explicit directional marks: strong like a letter, and invisible. */
 const LRM = "\u200e";
 const RLM = "\u200f";
@@ -174,13 +176,16 @@ export function resolveLineDirections(lines: string[], fallback: Dir, seed: Dir 
     out.push(dir);
     previous = dir;
     // Applied after this line has been given its direction, so the line holding
-    // the closer still sees the group it is closing. By code unit rather than
-    // `for … of`: a single-line chapter is 200,000 characters, and the iterator
-    // protocol made one line cost more than a whole scan of the document.
-    for (let i = 0; i < line.length; i++) {
-      const c = line.charCodeAt(i);
+    // the closer still sees the group it is closing. Scanned by a native
+    // delimiter search rather than one JavaScript step per character: a
+    // single-line chapter is 200,000 characters, and a per-character loop there
+    // cost several scans of the document whenever the JIT had not optimised it.
+    GROUP_DELIM.lastIndex = 0;
+    let delim: RegExpExecArray | null;
+    while ((delim = GROUP_DELIM.exec(line))) {
+      const c = line.charCodeAt(delim.index);
       if (c === 91 /* [ */ || c === 40 /* ( */ || c === 123 /* { */) openers.push(dir);
-      else if (c === 93 /* ] */ || c === 41 /* ) */ || c === 125 /* } */) openers.pop();
+      else openers.pop();
     }
   }
   return out;

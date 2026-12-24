@@ -12,7 +12,7 @@
 # corpus layers already hold are repeated here on purpose — a product word must
 # not depend on a setting somebody else chose.
 #
-# 2796 entries, no bands (nothing here is a corpus frequency).
+# 2797 entries, no bands (nothing here is a corpus frequency).
 אבל
 אבן
 אברהם
@@ -929,6 +929,7 @@
 התאים
 התאם
 התאמה
+התאמות
 התאמת
 התאריך
 התבנית

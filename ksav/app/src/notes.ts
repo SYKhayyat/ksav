@@ -925,15 +925,24 @@ const DEST_ARGS = ["ערוץ", "channel", "אזור", "region"];
 function destRest(rest: string, pick: NotePick, lang: "he" | "en"): string {
   // Split into arguments with `spans`, not with a regex over commas and quotes:
   // a channel named in a content body or a string is not an argument (#304).
-  const kept = splitArgsRaw(rest, 0, rest.length)
-    .filter((g) => {
-      const colon = topLevelColon(rest, g.from, g.to);
-      if (colon < 0) return true;
-      return !DEST_ARGS.includes(rest.slice(g.from, colon).trim());
-    })
-    .map((g) => rest.slice(g.from, g.to).trim())
-    .filter(Boolean);
-  return [...kept, destinationArg(pick, lang)].filter(Boolean).join(", ");
+  //
+  // The destination the note already carries gives the spelling back: its own
+  // argument name (`channel:` or `ערוץ:`) is the language this note is written
+  // in, one fact rather than a guess from the document. An English note sent
+  // somewhere else stays English even when the language answer has not landed.
+  let wrote = lang;
+  const kept: string[] = [];
+  for (const g of splitArgsRaw(rest, 0, rest.length)) {
+    const colon = topLevelColon(rest, g.from, g.to);
+    const key = colon < 0 ? null : rest.slice(g.from, colon).trim();
+    if (key !== null && DEST_ARGS.includes(key)) {
+      wrote = key === "channel" || key === "region" ? "en" : "he";
+      continue;
+    }
+    const raw = rest.slice(g.from, g.to).trim();
+    if (raw) kept.push(raw);
+  }
+  return [...kept, destinationArg(pick, wrote)].filter(Boolean).join(", ");
 }
 
 /**

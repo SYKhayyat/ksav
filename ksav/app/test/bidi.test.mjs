@@ -289,6 +289,10 @@ export function run() {
     check("any isolate opener unwraps", toggleIsolate("⁦x⁩"), "x");
     check("an unpaired opener is not an isolate", toggleIsolate("⁦x"), "⁨⁦x⁩");
     check("and neither is a lone character", toggleIsolate("⁩"), "⁨⁩⁩");
+    // An opener at the start and a PDI at the end are not an outer pair when
+    // the opener was already closed in the middle.
+    check("a closed first isolate does not make the whole string wrapped", toggleIsolate("⁦x⁩y⁩"), "⁨⁦x⁩y⁩⁩");
+    check("a genuinely nested isolate still unwraps", toggleIsolate("⁦⁧x⁩⁩"), "⁧x⁩");
   }
 
   // The table and the regex are two spellings of one set, and the regex is

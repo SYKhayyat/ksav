@@ -497,7 +497,24 @@ const ISOLATE_CLOSE = "⁩";
 export function toggleIsolate(text: string, kind: Dir | "auto" = "auto"): string {
   const open = Object.values(ISOLATE_OPEN);
   if (text.length >= 2 && open.includes(text[0]) && text[text.length - 1] === ISOLATE_CLOSE) {
-    return text.slice(1, -1);
+    // The first opener and the last PDI are an outer pair only when the first
+    // opener is still open at the end. `⁦x⁩y⁩` starts with an opener and ends
+    // with a PDI, but that PDI closes the opener at the start, not the string;
+    // unwrapping it would leave a stray PDI behind and delete a real opener.
+    let depth = 0;
+    let closesAtEnd = false;
+    for (let i = 0; i < text.length; i++) {
+      const ch = text[i];
+      if (open.includes(ch)) depth++;
+      else if (ch === ISOLATE_CLOSE) {
+        depth -= 1;
+        if (depth === 0) {
+          closesAtEnd = i === text.length - 1;
+          break;
+        }
+      }
+    }
+    if (closesAtEnd) return text.slice(1, -1);
   }
   return ISOLATE_OPEN[kind] + text + ISOLATE_CLOSE;
 }

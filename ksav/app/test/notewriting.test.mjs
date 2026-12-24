@@ -283,4 +283,93 @@ export async function run() {
     );
     ok("an undo asked for from another box: the note is a marker again", rowsOf(back).some((r) => r.widget instanceof FootnoteWidget));
   }
+
+  // ---- a table in a note is a grid in the notes box, and so is a mid-line one
+  {
+    const body = "לפני #טבלה(עמודות: 2, תא[א], תא[ב]) אחרי";
+    const doc = `טקסט #הערה[${body}] סוף.`;
+    install(doc, [inline(doc, "#הערה[", body)]);
+    const notes = stateOf(doc, ALL);
+    const piece = narrowedTo(notes).pieces[0];
+    const rows = rowsOf(notes);
+    const grid = rows.find((r) => r.widget?.html?.includes("<td>א</td>"));
+    ok("notes box: a table written in a note is a grid", !!grid, rows.map((r) => r.widget?.constructor?.name ?? r.cls).join(", "));
+    check("notes box: the table's markup is not left raw in the note", markupHidden(rows, doc, piece.from, piece.to), -1);
+
+    const bodyBox = rowsOf(stateOf(doc));
+    ok("body box: a mid-line table outside the note is a grid too", bodyBox.some((r) => r.widget?.html?.includes("<td>א</td>")));
+  }
+
+  // ---- a note inside a table inside a note is drawn open in the notes box
+  {
+    const outer = "לפני\n#טבלה(\n  עמודות: 2,\n  תא[א #הערה[פנימית] ב],\n  תא[ב],\n)\nאחרי";
+    const doc = `טקסט #הערה[${outer}] סוף.`;
+    install(doc, [
+      inline(doc, "#הערה[", outer),
+      inline(doc, "#הערה[", "פנימית", { depth: 1, after: doc.indexOf("תא[א") }),
+    ]);
+    const notes = stateOf(doc, ALL);
+    const piece = narrowedTo(notes).pieces[0];
+    const rows = rowsOf(notes);
+    const grid = rows.find((r) => r.widget?.html?.includes("<table"));
+    ok("notes box: a nested note in a table cell is read as prose, not a bare marker", !!grid && grid.widget.html.includes("פנימית") && !grid.widget.html.includes("pm-fn"), grid?.widget?.html);
+    check("notes box: the table's own markup is hidden", markupHidden(rows, doc, piece.from, piece.to), -1);
+  }
+
+  // ---- a pinned note box before the engine describes the text is pending, not gone
+  {
+    const doc = 'פתיחה #הערה(מזהה: "n12345")[גוף ההערה] סוף.';
+    const st = EditorState.create({ doc, selection: { anchor: doc.indexOf("גוף") }, extensions: [narrowing, proseMode] }).update({
+      effects: setNarrow.of({ note: "n12345" }),
+    }).state;
+    const span = narrowedTo(st);
+    check("pinned before the answer: the box is pending, not gone", [span.pending, span.gone], [true, undefined]);
+    notOk("…and an edit inside it is let through rather than refused", reaches(span, doc.indexOf("גוף"), doc.indexOf("גוף") + 1));
+    // Once the index lands the same box is the note itself.
+    install(doc, [inline(doc, "#הערה", "גוף ההערה")]);
+    const answered = st.update({ effects: noteIndexLanded.of(null) }).state;
+    const full = narrowedTo(answered);
+    ok("pinned after the answer: the box is its note's body", full.kind === "note" && !full.gone && doc.slice(full.from, full.to) === "גוף ההערה");
+  }
+
+  // ---- a space-less pin is the same pin
+  {
+    const doc = 'פתיחה #הערה(מזהה:"n12345")[גוף ההערה] סוף.';
+    install(doc, [inline(doc, "#הערה", "גוף ההערה")]);
+    const span = narrowedTo(EditorState.create({ doc, selection: { anchor: 0 }, extensions: [narrowing, proseMode] }).update({
+      effects: setNarrow.of({ note: "n12345" }),
+    }).state);
+    ok("a pin written without a space is found", span.kind === "note" && !span.gone && doc.slice(span.from, span.to) === "גוף ההערה");
+  }
+
+  // ---- typing markup in a note keeps the note on screen while the index is pending
+  {
+    const doc = "פתיחה #הערה[שורה ראשונה\nשורה שנייה] סוף.";
+    const row = inline(doc, "#הערה[", "שורה ראשונה\nשורה שנייה");
+    install(doc, [row]);
+    const notes = stateOf(doc, ALL);
+    ok("before the markup key: the box lists the note", narrowedTo(notes).pieces?.length === 1);
+    const at = doc.indexOf("שורה") + 1;
+    const after = doc.slice(0, at) + "#" + doc.slice(at);
+    carryIndex(doc, [{ from: at, to: at, insert: "#" }], after);
+    const next = notes.update({ changes: { from: at, insert: "#" } }).state;
+    const span = narrowedTo(next);
+    ok("after a markup key the index cannot carry: the note is still on screen, not blanked", !!span.pieces?.[0] && span.pieces[0].to - span.pieces[0].from === row.bodyTo - row.bodyFrom + 1, span.pieces?.map((p) => [p.from, p.to]));
+    check("…and the box still says it is pending, not answered", span.pending, true);
+    check("…and the provisional body does not include the prose around the note", doc.slice(span.pieces?.[0]?.from ?? 0, span.pieces?.[0]?.to ?? 0).includes("פתיחה"), false);
+  }
+
+  // ---- a jump into another note after typing does not reveal that note's markup
+  {
+    const doc = "א #הערה[ראשונה] ב #הערה[שנייה] ג";
+    const st = EditorState.create({ doc, selection: { anchor: 0 }, extensions: [proseMode] });
+    const first = doc.indexOf("ראשונה") + 1;
+    const typed = st.update({ changes: { from: first, insert: "x" }, selection: { anchor: first + 1 }, userEvent: "input.type" }).state;
+    // Move the caret into the *other* note and force the drawing it would have
+    // made after the quiet timer (the same pass, without waiting on a clock).
+    const second = typed.doc.toString().indexOf("שנייה") + 1;
+    const moved = typed.update({ selection: { anchor: second } }).state;
+    const drawn = moved.update({ effects: setNarrow.of(null) }).state;
+    ok("a second note the writer did not type in stays a marker", rowsOf(drawn).some((r) => r.widget instanceof FootnoteWidget && r.from === doc.indexOf("#הערה[שנייה")));
+  }
 }

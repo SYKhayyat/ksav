@@ -348,6 +348,27 @@ try {
       ["גוף בטבלה"],
     ],
     [
+      "table-in-note",
+      "פתיחה #הערה[לפני #טבלה(עמודות: 2, תא[א], תא[ב]) אחרי] סוף.",
+      "פתיחה",
+      ["לפני", "אחרי", "א", "ב"],
+      ["לפני", "אחרי", "א", "ב"],
+    ],
+    [
+      "table-block-in-note",
+      "פתיחה #הערה[לפני\n#טבלה(\n  עמודות: 2,\n  תא[א],\n  תא[ב],\n)\nאחרי] סוף.",
+      "פתיחה",
+      ["לפני", "אחרי", "א", "ב"],
+      ["לפני", "אחרי", "א", "ב"],
+    ],
+    [
+      "nested-table-in-note",
+      "טקסט #הערה[לפני\n#טבלה(\n  עמודות: 2,\n  תא[א #הערה[פנימית] ב],\n  תא[ב],\n)\nאחרי] סוף.",
+      "טקסט",
+      ["לפני", "אחרי", "א", "ב", "פנימית"],
+      ["לפני", "אחרי", "א", "ב", "פנימית"],
+    ],
+    [
       "in-heading",
       "#כותרת1[פרק #הערה[הערה בכותרת]]\nסוף.",
       "פרק",
@@ -376,7 +397,7 @@ try {
       const body = panes.find((p) => !p.notes);
       const notes = panes.filter((p) => p.notes);
       const notesText = notes.map((p) => p.inner).join("\n");
-      record(`${name}: notes box shows the note whole`, texts.every((t) => notesText.includes(t)) && !notesText.includes("#הערה["), `missing ${JSON.stringify(texts.filter((t) => !notesText.includes(t)))} in ${notes.length} boxes: ${JSON.stringify(notes.map((p) => p.inner.slice(0, 40)))}`);
+      record(`${name}: notes box shows the note whole`, texts.every((t) => notesText.includes(t)) && !notesText.includes("#הערה[") && !notesText.includes("#טבלה"), `missing ${JSON.stringify(texts.filter((t) => !notesText.includes(t)))} in ${notes.length} boxes: ${JSON.stringify(notes.map((p) => p.inner.slice(0, 40)))}`);
       record(`${name}: body box has no note text`, !!body && bodyProse.every((t) => !body.text.includes(t)) && !body.inner.includes("#הערה"), body?.text.slice(0, 160));
       record(`${name}: nothing threw`, errors.length === 0, errors.slice(0, 3).join(" | "));
     } finally {

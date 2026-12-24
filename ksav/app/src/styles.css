@@ -1047,8 +1047,11 @@ body.dragging-pane * { cursor: grabbing !important; }
 .pm-right { display: inline-block; width: 100%; text-align: right; }
 .pm-left { display: inline-block; width: 100%; text-align: left; }
 
-/* prose-mode rendered table (WYSIWYG) */
+/* prose-mode rendered table (WYSIWYG). A table written mid-line, or inside the
+   body of a note the notes box is reading, is an inline widget and keeps its
+   place in the sentence instead of becoming a block of its own. */
 .pm-table-wrap { margin: 0.6em 0; overflow-x: auto; }
+.pm-table-wrap.pm-table-inline { display: inline-block; vertical-align: middle; max-width: 100%; margin: 0 0.15em; }
 .pm-table-wrap.pm-selected { outline: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
 .pm-tbl { border-collapse: collapse; width: 100%; font-size: 0.95em; }
 .pm-tbl th, .pm-tbl td {

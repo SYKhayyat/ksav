@@ -98,10 +98,13 @@ export function pinOf(doc: string, note: NoteSpan): string | null {
 
 /** The note pinned with `id`, or null: never a guess. */
 export function pinnedNote(doc: string, id: string): NoteSpan | null {
-  const arg = `מזהה: "${id}"`;
+  // The same whitespace `pinOf` accepts: a pin written `מזהה:"n1"` without the
+  // space after the colon is the same pin, and matching one spaced literal
+  // called its box gone.
+  const arg = new RegExp(`מזהה:\\s*"${id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}"`);
   // Not a deferred note: its "head" runs from the marker in the prose to the
   // body at the end of the file, so every pin in between would be its own.
-  return notesIn(doc).find((n) => n.hasBody && !n.deferred && doc.slice(n.from, n.bodyFrom).includes(arg)) ?? null;
+  return notesIn(doc).find((n) => n.hasBody && !n.deferred && arg.test(doc.slice(n.from, n.bodyFrom))) ?? null;
 }
 
 /** A fresh id: short, and not already in the document. */

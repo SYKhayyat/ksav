@@ -199,10 +199,72 @@ export function notesSpan(doc: string, scope: Scope, caret: number | null = null
   if (same && held.caretNote === caretNote) return held.span;
   const now = scan(doc);
   const made = (held && !same ? listAfter(doc, held, scope, now, all) : null) ?? wholeList(doc, scope, all, caretNote);
+  // The engine's answer has not described this text yet — a keystroke the index
+  // shift refused (a `#` or a bracket typed into a note) — and a box drawn
+  // from nothing blanked the note the writer was typing in behind the "no
+  // notes here" sentence until the answer landed. The list before it, moved
+  // across the edit the scan recorded, is what the box showed a moment ago and
+  // is still the note being typed in; the engine's answer replaces it.
+  const shown =
+    made.span.empty && made.span.pending && held ? provisionalSpan(held, doc, scope) : null;
+  if (shown) made.span = shown;
   LISTS.delete(key);
   LISTS.set(key, { doc, scan: now, all, caretNote, index: generation, ...made });
   if (LISTS.size > LISTS_KEPT) LISTS.delete(LISTS.keys().next().value!);
   return made.span;
+}
+
+/**
+ * The list before, moved across the edit between its text and this one, for a
+ * text the engine has not answered about yet.
+ *
+ * Only a stand-in for the round trip (`Span.pending` stays true): it keeps
+ * the note the writer is typing in on screen instead of the empty-list
+ * sentence. Null when the two texts do not look like one edit of the other (a
+ * fresh document) — an honest pending, not a guess.
+ */
+function provisionalSpan(held: Held, doc: string, scope: Scope): Span | null {
+  const was = held.span.pieces;
+  if (!was?.length) return null;
+  if ((scope.under ?? "all") !== "all" && !held.caretNote) return null;
+  const before = held.doc;
+  // The change between the two texts, by their common ends: the scan's own
+  // window can span a whole note (and a whole document when the note does),
+  // which would map every boundary to the same place, while the text itself
+  // says exactly which range was replaced.
+  let head = 0;
+  const shorter = Math.min(before.length, doc.length);
+  while (head < shorter && before[head] === doc[head]) head++;
+  let tail = 0;
+  while (tail < shorter - head && before[before.length - 1 - tail] === doc[doc.length - 1 - tail]) tail++;
+  // A different document altogether is not an edit of this one: a local edit
+  // keeps almost all of the text, and a replacement of the whole text does not.
+  if (head + tail < 1 || Math.abs(doc.length - before.length) > 4096) return null;
+  if (shorter > 1 && head + tail < shorter * 0.5) return null;
+  const oldTail = before.length - tail;
+  const newTail = doc.length - tail;
+  const delta = doc.length - before.length;
+  const start = (p: number) => (p < head ? p : p >= oldTail ? p + delta : head);
+  const end = (p: number) => (p <= head ? p : p >= oldTail ? p + delta : newTail);
+  const pieces: Piece[] = [];
+  for (const p of was) {
+    const from = start(p.from);
+    const to = end(p.to);
+    if (to <= from) continue;
+    const def = p.def && { from: start(p.def.from), to: end(p.def.to) };
+    pieces.push({
+      from,
+      to,
+      marker: start(p.marker),
+      markerTo: end(p.markerTo),
+      label: p.label,
+      ...(def ? { def } : {}),
+    });
+  }
+  if (!pieces.length) return null;
+  const span = spanOfPieces(pieces);
+  span.pending = true;
+  return span;
 }
 
 /**
@@ -550,7 +612,15 @@ function noteTitle(source: string): string {
 /** The span of the note pinned with `id`, or the "gone" span. */
 export function noteSpan(doc: string, id: string): Span {
   const n = pinnedNote(doc, id);
-  if (!n) return { from: 0, to: 0, anchor: 0, title: "", kind: "note", gone: true };
+  // The note may be there and the engine's index not yet arrived — a box
+  // opened on a note right after its pin was written, or after a keystroke the
+  // shift refused. That is `pending`, not `gone`: saying the note is gone and
+  // refusing every keystroke in the box was the same false claim the notes list
+  // made before `Span.pending` (#480).
+  if (!n) {
+    if (!indexDescribes(doc)) return { from: 0, to: 0, anchor: 0, title: "", kind: "note", empty: true, pending: true };
+    return { from: 0, to: 0, anchor: 0, title: "", kind: "note", gone: true };
+  }
   const title = noteTitle(doc.slice(n.bodyFrom, n.bodyTo));
   return { from: n.bodyFrom, to: n.bodyTo, anchor: n.from, title, kind: "note" };
 }

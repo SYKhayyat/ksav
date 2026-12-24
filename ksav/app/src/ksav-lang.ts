@@ -649,14 +649,30 @@ function noteCallEnd(s: Scan, n: Node, limit: number): number {
   return Math.min(limit, n.to);
 }
 
-function renderInline(s: Scan, from: number, to: number): string {
+function renderInline(
+  s: Scan,
+  from: number,
+  to: number,
+  /**
+   * Whether a note call is drawn open here — a note inside an open note's table
+   * cell in the notes box, whose words the box exists to show. Without this a
+   * note inside a table inside a note was a bare `*` and its prose was nowhere
+   * on screen.
+   */
+  open: ((n: Node) => boolean) | null = null,
+): string {
   const text = s.text;
   let out = "";
   let i = from;
   while (i < to) {
     const n = s.byStart.get(i);
     if (n && attachedNote(n)) {
-      out += '<sup class="pm-fn">*</sup>';
+      const body = open?.(n) ? noteOpenBody(s, n) : null;
+      if (body) {
+        out += renderInline(s, body.from, body.to, open);
+      } else {
+        out += '<sup class="pm-fn">*</sup>';
+      }
       const end = noteCallEnd(s, n, to);
       i = end > i ? end : i + 1;
       continue;
@@ -667,12 +683,26 @@ function renderInline(s: Scan, from: number, to: number): string {
       continue;
     }
     const body = n.bodies[0];
-    const inner = renderInline(s, body.from, body.to);
+    const inner = renderInline(s, body.from, body.to, open);
     const tag = INLINE_TAG[n.name];
     out += tag ? tag[0] + inner + tag[1] : inner;
     i = n.to;
   }
   return out;
+}
+
+/**
+ * The prose inside a note call, closed or still being typed, as a range.
+ *
+ * The last body is the prose — `#גוף_הערה[א][גוף]` puts its name in the first
+ * group and its words in the second — and an unclosed body runs to the end of
+ * the document, as both the index and the drawing read it.
+ */
+function noteOpenBody(s: Scan, n: Node): Group | null {
+  const last = n.bodies[n.bodies.length - 1];
+  if (last) return last;
+  if (s.text[bodyAt(n)] === "[") return unclosedBody(s, n);
+  return null;
 }
 
 interface TableModel {
@@ -691,12 +721,12 @@ interface TableModel {
  * them wrong, and the ribbon button that produced the disagreement was
  * `table.widerColumn`.
  */
-function parseTable(s: Scan, node: Node): TableModel {
+function parseTable(s: Scan, node: Node, open: ((n: Node) => boolean) | null = null): TableModel {
   const cells: TableModel["cells"] = [];
   for (const c of node.children) {
     if (c.role !== "cell" || !c.bodies[0]) continue;
     cells.push({
-      html: renderInline(s, c.bodies[0].from, c.bodies[0].to),
+      html: renderInline(s, c.bodies[0].from, c.bodies[0].to, open),
       header: c.header === true,
       span: c.span ?? 1,
     });
@@ -727,17 +757,23 @@ function tableHtml(model: TableModel): string {
   return html + "</tbody></table>";
 }
 
-// A block widget that renders a Ksav table as an HTML grid in prose mode.
+// A widget that renders a Ksav table as an HTML grid in prose mode. A table
+// that owns whole lines is a block (`block: true`); one written mid-line, or
+// inside the body of a note the notes box is reading, is replaced inline and
+// keeps its place in the sentence — left raw it printed `#טבלה(… תא[א] …)`.
 class TableWidget extends WidgetType {
-  constructor(readonly html: string) {
+  constructor(
+    readonly html: string,
+    readonly block = true,
+  ) {
     super();
   }
   eq(o: TableWidget) {
-    return o.html === this.html;
+    return o.html === this.html && o.block === this.block;
   }
   toDOM() {
-    const d = document.createElement("div");
-    d.className = "pm-table-wrap";
+    const d = document.createElement(this.block ? "div" : "span");
+    d.className = this.block ? "pm-table-wrap" : "pm-table-wrap pm-table-inline";
     d.title = "לחצו כדי לערוך · click to edit";
     d.innerHTML = this.html;
     return d;
@@ -998,19 +1034,22 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
   for (const s of listSpans) paint(listMask, s.from + 1 - base, s.to + 1 - base); // (from, to]
   const insideList = (pos: number) => listMask[pos - base] === 1;
 
-  // ---- tables: render `#טבלה(…)` as a real grid (a block widget) ----
+  // ---- tables: render `#טבלה(…)` as a real grid ----
   // Block widgets and line-break-spanning replaces are only legal from a
-  // StateField (not a plugin) — which is why prose mode is a StateField. A table
-  // is rendered only when it stands on its own line(s) and isn't inside a
-  // footnote/list/comment or under the cursor; otherwise it stays editable raw.
+  // StateField (not a plugin) — which is why prose mode is a StateField. A
+  // table on its own line(s) is a block, and one written mid-line or inside a
+  // note the box is reading is replaced inline: left raw, a table in a note
+  // printed `#טבלה(… תא[א] …)` in the box whose whole promise is the page.
   const tableSpans: { from: number; to: number }[] = [];
+  const noteOpenHere = (n: Node) => around.inOpenNote(n.from) || around.inOpenNote(n.to);
   for (const n of allCmds) {
     if (n.role !== "table" || !n.args) continue;
     const cmdStart = n.from;
-    if (insideFootnote(cmdStart) || insideList(cmdStart)) continue;
+    const inShownNote = around.inOpenNote(cmdStart);
+    if (insideFootnote(cmdStart) || (insideList(cmdStart) && !inShownNote)) continue;
     // A notes box that shows a note written inside a table draws the note's
-    // prose, not a grid: a block widget over the table would cover the one
-    // body the box exists to let the writer read and type into.
+    // prose, not a grid: a widget over the table would cover the one body the
+    // box exists to let the writer read and type into.
     const closeParen = n.args.to;
     if (opened(n.from, n.to)) continue;
     const startLine = state.doc.lineAt(cmdStart);
@@ -1019,15 +1058,17 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
     const clean =
       text.slice(startLine.from, cmdStart).trim() === "" &&
       text.slice(closeParen + 1, endLine.to).trim() === "";
-    if (!clean) continue;
-    const html = tableHtml(parseTable(doc, n));
+    const block = clean;
+    const from = block ? startLine.from : cmdStart;
+    const to = block ? endLine.to : n.to;
+    const html = tableHtml(parseTable(doc, n, noteOpenHere));
     ranges.push({
-      from: startLine.from,
-      to: endLine.to,
-      deco: Decoration.replace({ widget: new TableWidget(html), block: true }),
+      from,
+      to,
+      deco: Decoration.replace({ widget: new TableWidget(html, block), block }),
       side: 0,
     });
-    tableSpans.push({ from: startLine.from, to: endLine.to });
+    tableSpans.push({ from, to });
   }
   const tableMask = new Uint8Array(size);
   for (const s of tableSpans) paint(tableMask, s.from - base, s.to + 1 - base); // [from, to]
@@ -1895,14 +1936,37 @@ const typingHere = StateField.define<boolean>({
 });
 
 /**
+ * Where the caret was left by the last edit the writer made here.
+ *
+ * `typingHere` alone says *this box was typed in recently*, and after a jump
+ * into another note (a search result, a programmatic selection) it revealed
+ * that note as raw markup in the body box until the next edit — body text in
+ * the one box whose promise is that it shows only markers. The typed note is
+ * the one the input left the caret in, so the caret is kept too and the note
+ * revealed must hold both.
+ */
+const typedHead = StateField.define<number | null>({
+  create: () => null,
+  update(at, tr) {
+    if (!QUIET_TYPING && !tr.annotation(forwardedEdit) && ["input", "delete", "undo", "redo"].some((e) => tr.isUserEvent(e))) {
+      return tr.state.selection.main.head;
+    }
+    if (tr.docChanged) return null;
+    return at === null ? null : tr.changes.mapPos(at, 1);
+  },
+});
+
+/**
  * The note being typed in, and the spans that say when the caret has left it:
  * one short at each end, so touching it is standing strictly inside.
  */
 function noteBeingTyped(state: EditorState, touch: { from: number; to: number }[]) {
   const head = state.selection.main.head;
-  const on = state.field(typingHere, false) === true;
+  const at = state.field(typedHead, false) ?? -1;
+  const on = state.field(typingHere, false) === true && at >= 0;
   return (from: number, to: number) => {
     if (!on || head <= from || head >= to) return false;
+    if (!(at > from && at < to)) return false;
     touch.push({ from: from + 1, to: to - 1 });
     return true;
   };
@@ -1997,5 +2061,5 @@ export const proseMode = StateField.define<ProseValue>({
     }
     return { ...prev, deco: prev.deco.map(tr.changes) };
   },
-  provide: (f) => [typingHere, EditorView.decorations.from(f, (v) => v.deco)],
+  provide: (f) => [typingHere, typedHead, EditorView.decorations.from(f, (v) => v.deco)],
 });

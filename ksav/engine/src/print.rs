@@ -1131,6 +1131,11 @@ mod tests {
             clean("#תיבה(רוחב: 2cm)[רוחב]", &named),
             "#תיבה(רוחב: 2cm)[גובה]"
         );
+        // A content block nested inside an argument list is prose again.
+        assert_eq!(
+            clean("#תיבה(רוחב: [תיבה])[תיבה]", &cfg),
+            "#תיבה(רוחב: [קופסא])[קופסא]"
+        );
         // A command the document defines keeps the name its calls use.
         assert_eq!(
             clean("#let תיבה(x) = [#x]\n\n#תיבה[שלום] תיבה", &cfg),

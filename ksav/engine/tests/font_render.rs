@@ -105,3 +105,25 @@ fn a_font_name_with_stray_whitespace_still_names_its_face() {
         out.diagnostics
     );
 }
+
+/// The shared font reaches the side column too, and the endnote section.
+#[test]
+fn the_shared_note_font_reaches_side_notes_and_endnotes() {
+    let side = "#הגדרות_טקסט_הערות(גופן: \"David Libre\")\n#עם_הערות_צד[טקסט#הערת_גיליון[צד פנימי]]\n";
+    let doc = ksav_engine::probe::layout(side, &DocConfig::default()).expect("side note lays out");
+    let runs = ksav_engine::probe::text_runs(&doc);
+    let entry = runs
+        .iter()
+        .find(|r| r.text.contains("צד פנימי"))
+        .unwrap_or_else(|| panic!("no side note run: {runs:?}"));
+    assert_eq!(entry.font, "David Libre", "the side note ignored the font: {runs:?}");
+
+    let end = "#הגדרות_טקסט_הערות(גופן: \"David Libre\")\nטקסט#הערתסיום[סיום פנימי]\n#הערות_בסוף()\n";
+    let doc = ksav_engine::probe::layout(end, &DocConfig::default()).expect("endnote lays out");
+    let runs = ksav_engine::probe::text_runs(&doc);
+    let entry = runs
+        .iter()
+        .find(|r| r.text.contains("סיום פנימי"))
+        .unwrap_or_else(|| panic!("no endnote run: {runs:?}"));
+    assert_eq!(entry.font, "David Libre", "the endnote ignored the font: {runs:?}");
+}

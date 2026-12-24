@@ -398,13 +398,14 @@ mod tests {
 
     #[test]
     fn the_document_asked_about_longest_ago_makes_room() {
-        for n in 0..MAX_OPEN {
+        // One past the bound is what makes room: MAX_OPEN documents fit.
+        for n in 0..=MAX_OPEN {
             open(&format!("kindex-lru-{n}"), "");
         }
         // "kindex-lru-0" is the oldest, so it is the one dropped.
         assert!(find("kindex-lru-0").is_none());
         assert!(find("kindex-lru-1").is_some());
-        for n in 0..MAX_OPEN {
+        for n in 0..=MAX_OPEN {
             close(&format!("kindex-lru-{n}"));
         }
     }

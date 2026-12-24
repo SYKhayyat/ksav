@@ -22,6 +22,7 @@ type Queued =
       kind: "key";
       key: string;
       code: string;
+      keyCode: number;
       shiftKey: boolean;
       ctrlKey: boolean;
       altKey: boolean;
@@ -96,6 +97,7 @@ function install(): void {
         kind: "key",
         key: e.key,
         code: e.code,
+        keyCode: e.keyCode,
         shiftKey: e.shiftKey,
         ctrlKey: e.ctrlKey,
         altKey: e.altKey,
@@ -172,6 +174,14 @@ function replayKey(q: Extract<Queued, { kind: "key" }>): void {
     altKey: q.altKey,
     metaKey: q.metaKey,
   });
+  // A constructor does not carry the legacy `keyCode`, and CodeMirror reads it
+  // to fall back from a character that is not a chord name (a Hebrew letter) to
+  // its key position. Without it a held shortcut was replayed as a dead key.
+  try {
+    Object.defineProperty(ev, "keyCode", { value: q.keyCode, configurable: true });
+  } catch {
+    // silent: an event that refuses the property falls back to matching by key alone
+  }
   view.contentDOM.dispatchEvent(ev);
 }
 

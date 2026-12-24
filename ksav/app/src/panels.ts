@@ -576,6 +576,18 @@ export function isPanelOpen(id: string): boolean {
 }
 
 /**
+ * The modal currently holding the keyboard, if any.
+ *
+ * A modal covers the document and owns the keyboard (#401): the window's
+ * shortcut fallback must not run a document command behind it just because
+ * focus happens to be on one of the modal's buttons rather than in an input.
+ */
+export function modalOpen(): string | null {
+  for (const p of PANELS) if (p.kind === "modal" && isPanelOpen(p.id)) return p.id;
+  return null;
+}
+
+/**
  * Show it.
  *
  * The class goes on before the hook runs, and that order is load-bearing: every

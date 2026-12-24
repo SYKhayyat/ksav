@@ -10,6 +10,8 @@
 import { check, ok } from "./harness.mjs";
 import { openApp } from "./pageserve.mjs";
 import { beginEdit, editPending } from "../.tmp-test/editgate.mjs";
+import { keymap, runScopeHandlers } from "@codemirror/view";
+import { EditorState } from "@codemirror/state";
 
 const EDIT_SERVICES = new Set([
   "/insertedit",
@@ -30,6 +32,66 @@ export async function run() {
   check("and closing it lets the gate go", editPending(), false);
   endEdit();
   check("a second settle is not a second release", editPending(), false);
+
+  // A key held while an edit is in flight is replayed as a synthetic keydown.
+  // The browser fills `keyCode` on a real press and the replay has to carry it,
+  // because CodeMirror reads the key position from it when the layout produced
+  // a character that is not a chord name — a Hebrew letter, for instance.
+  {
+    const runtime = await import("../.tmp-test/runtime.mjs");
+    const listeners = new Map();
+    const savedWindow = globalThis.window;
+    const savedKeyboardEvent = globalThis.KeyboardEvent;
+    const savedElement = globalThis.Element;
+    const savedView = runtime.view;
+    let replayed = null;
+    globalThis.window = {
+      addEventListener: (type, fn) => listeners.set(type, [...(listeners.get(type) ?? []), fn]),
+    };
+    globalThis.KeyboardEvent = class {
+      constructor(type, init = {}) {
+        this.type = type;
+        Object.assign(this, init);
+      }
+      preventDefault() {}
+      stopImmediatePropagation() {}
+    };
+    globalThis.Element = class {};
+    runtime.setView({ contentDOM: { dispatchEvent: (ev) => (replayed = ev) } });
+    try {
+      const end = beginEdit();
+      const keydown = listeners.get("keydown")?.[0];
+      ok("the gate listens for keys", !!keydown);
+      keydown({
+        target: null,
+        key: "נ",
+        code: "KeyB",
+        keyCode: 66,
+        ctrlKey: true,
+        metaKey: false,
+        altKey: false,
+        shiftKey: false,
+        preventDefault() {},
+        stopImmediatePropagation() {},
+      });
+      end();
+      ok("and replays the held press", !!replayed);
+      check("the replayed press keeps its keyCode", replayed?.keyCode, 66);
+      let ran = null;
+      const view = {
+        state: EditorState.create({
+          extensions: [keymap.of([{ key: "Mod-b", run: () => ((ran = "bold"), true) }])],
+        }),
+      };
+      runScopeHandlers(view, replayed, "editor");
+      check("so Ctrl+B on a Hebrew layout still runs in the replayed press", ran, "bold");
+    } finally {
+      globalThis.window = savedWindow;
+      globalThis.KeyboardEvent = savedKeyboardEvent;
+      globalThis.Element = savedElement;
+      runtime.setView(savedView);
+    }
+  }
 
   const app = await openApp({ ribbon: true });
   if (app.skip) {

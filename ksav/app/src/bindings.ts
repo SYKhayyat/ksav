@@ -617,6 +617,42 @@ export function fixShiftLetter(e: { key?: string; shiftKey?: boolean }): string 
   return upper;
 }
 
+/**
+ * A Hebrew-layout Ctrl+Alt chord sends the Hebrew letter as `key`.
+ *
+ * On Windows Ctrl+Alt is AltGr, so CodeMirror deliberately skips its fallback
+ * from the character to the key's position — the character is what AltGr is
+ * supposed to type. Under a Hebrew layout there is no Latin character to match,
+ * so every Mod-Alt shortcut was dead in the editor while the same press worked
+ * outside it, where `eventToKey` already reads the position. Rewrite the letter
+ * to the US base of its position for the editor, and leave AltGr's own symbols
+ * alone.
+ */
+export function fixAltLetter(e: {
+  key?: string;
+  code?: string;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+  altKey?: boolean;
+  shiftKey?: boolean;
+}): string | null {
+  if (!(e.ctrlKey || e.metaKey) || !e.altKey) return null;
+  const key = e.key;
+  if (!key || key.length !== 1 || /[A-Za-z0-9]/.test(key) || !/\p{L}/u.test(key)) return null;
+  const code = e.code ?? "";
+  let base: string | null = null;
+  if (/^Key[A-Z]$/.test(code)) base = code.slice(3).toLowerCase();
+  else if (/^Digit[0-9]$/.test(code)) base = code.slice(5);
+  if (!base) return null;
+  if (e.shiftKey) base = base.toUpperCase();
+  try {
+    Object.defineProperty(e, "key", { value: base, configurable: true });
+  } catch {
+    return null;
+  }
+  return base;
+}
+
 export function eventToKey(e: KeyPress): string | null {
   const code = e.code;
   if (["ControlLeft", "ControlRight", "MetaLeft", "MetaRight", "AltLeft", "AltRight", "ShiftLeft", "ShiftRight"].includes(code)) return null;
@@ -700,12 +736,22 @@ export function actionOnChord(bound: Record<string, string>, key: string): strin
  * Windows. Register the uppercase spelling too; the outside-the-editor resolver
  * already lowercases through `eventToKey`.
  */
+/** What Shift types for a punctuation or digit key on a US keyboard. */
+const SHIFTED: Readonly<Record<string, string>> = {
+  "1": "!", "2": "@", "3": "#", "4": "$", "5": "%", "6": "^", "7": "&", "8": "*", "9": "(", "0": ")",
+  "`": "~", "-": "_", "=": "+", "[": "{", "]": "}", "\\": "|", ";": ":", "'": "\"", ",": "<", ".": ">", "/": "?",
+};
+
 export function chordSpellings(key: string): string[] {
   const parts = key.split(/-(?!$)/);
   const name = parts.pop() ?? "";
   const out = [key];
-  if (parts.includes("Shift") && /^[a-z]$/.test(name)) {
-    out.push([...parts, name.toUpperCase()].join("-"));
+  if (parts.includes("Shift")) {
+    if (/^[a-z]$/.test(name)) out.push([...parts, name.toUpperCase()].join("-"));
+    // With Alt held CodeMirror does not fall back to the key's position, so a
+    // shifted punctuation binding has to be registered under the character the
+    // press actually types (`}` for Shift+]) or it never matches.
+    else if (SHIFTED[name]) out.push([...parts, SHIFTED[name]].join("-"));
   }
   return out;
 }

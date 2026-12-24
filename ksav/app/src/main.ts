@@ -12,7 +12,7 @@ import * as panelviews from "./panelviews";
 import { setLang, t, tf } from "./i18n";
 import type { Lang } from "./i18n";
 import * as docs from "./docs";
-import { actionOnChord, eventToKey, fixShiftLetter, shortcutOutsideEditor } from "./bindings";
+import { actionOnChord, eventToKey, fixAltLetter, fixShiftLetter, shortcutOutsideEditor } from "./bindings";
 import * as sefarim from "./sefarim";
 import * as spell from "./spell";
 import { clearSpellCheck, forceFullSpellCheck, markSpellDirty, scheduleSpellCheck } from "./spellcheck";
@@ -55,7 +55,7 @@ import * as runtime from "./runtime";
 import { setStatus, closeMenus, editDoc } from "./runtime";
 import { docTextNow, wireChrome } from "./ribbon";
 import { updateContextBar } from "./contextbar";
-import { openPanel, closePanel, togglePanel, isPanelOpen, wirePanel, closeOnEscape, handleEscape, closeOnOutsideClick } from "./panels";
+import { openPanel, closePanel, togglePanel, isPanelOpen, modalOpen, wirePanel, closeOnEscape, handleEscape, closeOnOutsideClick } from "./panels";
 import {
   settings,
   saveSettings,
@@ -800,6 +800,7 @@ function runShortcutOutsideEditor(e: KeyboardEvent): boolean {
   // the editor would still open a document — the rule would hold only where
   // nobody was typing. A mode here means this resolver stands down too.
   if (keymodes.activeMode() !== "default") return false;
+  if (modalOpen()) return false;
   if (typingIntoSomething(e.target)) return false;
   // A handler that already answered owns the keystroke: this sweep runs on the
   // window *bubble* phase, so anything that preventDefault'ed below us has said
@@ -822,6 +823,10 @@ function wireKeys() {
     (e) => {
       // Caps Lock + Shift sends a lowercase letter with Shift held (#428).
       fixShiftLetter(e);
+      // Ctrl+Alt on a Hebrew layout sends the Hebrew letter as `key`, which is
+      // not a chord name CodeMirror can match (see `fixAltLetter`).
+      const target = e.target as Element | null;
+      if (target?.closest?.(".cm-content")) fixAltLetter(e);
       // CodeMirror's tab focus mode ignores every Tab keydown for 2 s after
       // Escape, modified or not (#408). A modified Tab is a command, not focus
       // movement, so clear the window before CodeMirror reads it.

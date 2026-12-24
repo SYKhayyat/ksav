@@ -32,6 +32,7 @@ use std::collections::{HashMap, HashSet};
 use std::io::Write;
 
 use super::paint;
+use super::package;
 use super::{
     Block, BlockKind, Call, Cell, ChannelDecl, Command, Document, Flow, Foreign, Heading, Image,
     Inline, List, ListEntry, ListKind, Mark, Marked, Note, Opt, Placement, Table, Unit, Value,
@@ -94,6 +95,8 @@ pub fn export(doc: &Document, assets: &Assets) -> Exported {
         in_note: false,
         channels: channel_placements(&doc.body),
         parts: placed,
+        toc_entries: package::contents_entries(&doc.body),
+        next_heading: 0,
     };
     x.write_flow(&doc.body);
     x.finish()
@@ -122,6 +125,8 @@ struct Exporter<'a> {
     in_note: bool,
     channels: HashMap<String, Option<Placement>>,
     parts: Vec<ExtraPart>,
+    toc_entries: Vec<package::ContentsEntry>,
+    next_heading: u32,
 }
 
 #[derive(Debug, Clone)]
@@ -207,6 +212,7 @@ impl Exporter<'_> {
         match &block.kind {
             BlockKind::Paragraph(inlines) => self.write_paragraph_block(inlines, list),
             BlockKind::Heading(h) => self.write_heading(h),
+            BlockKind::Contents(_) => self.write_contents(),
             BlockKind::List(l) => self.write_list(l, level),
             BlockKind::Table(t) => self.write_table(t),
             BlockKind::Channel(_) | BlockKind::Region(_) | BlockKind::Define(_) => {}
@@ -259,16 +265,83 @@ impl Exporter<'_> {
         let level = h.level.max(1);
         let style = format!("Heading{level}");
         let align = align_option(&h.options);
-        self.paragraph(
-            &h.body,
+        self.next_heading += 1;
+        let bookmark = format!("ksav_toc_{}", self.next_heading);
+        let id = self.bookmark_id(&bookmark);
+        self.open_paragraph(
             Some(&style),
             None,
             align,
-            ParaExtra {
+            &ParaExtra {
                 outline: (level <= 9).then_some(level - 1),
                 ..ParaExtra::default()
             },
         );
+        self.out.push_str(&format!(
+            "<w:bookmarkStart w:id=\"{id}\" w:name=\"{bookmark}\"/>"
+        ));
+        let props = Props {
+            bold: self.base_bold,
+            ..Props::default()
+        };
+        self.write_inlines(&h.body, &props);
+        self.out
+            .push_str(&format!("<w:bookmarkEnd w:id=\"{id}\"/>"));
+        self.close_paragraph();
+    }
+
+    /// A real Word table of contents: a `TOC` field whose result is the
+    /// document's headings, each one linked to its heading's bookmark.
+    fn write_contents(&mut self) {
+        let entries = self.toc_entries.clone();
+        if entries.is_empty() {
+            self.out.push_str(
+                "<w:p><w:pPr></w:pPr><w:r><w:fldChar w:fldCharType=\"begin\"/></w:r>\
+                 <w:r><w:instrText xml:space=\"preserve\"> TOC \\o \"1-9\" \\h \\z \\u </w:instrText></w:r>\
+                 <w:r><w:fldChar w:fldCharType=\"separate\"/></w:r>\
+                 <w:r><w:fldChar w:fldCharType=\"end\"/></w:r></w:p>",
+            );
+            return;
+        }
+        let last = entries.len() - 1;
+        for (i, entry) in entries.iter().enumerate() {
+            let indent = i32::try_from(entry.level.saturating_sub(1))
+                .unwrap_or(9)
+                .min(9)
+                * 360;
+            self.out.push_str("<w:p><w:pPr>");
+            self.push_bidi();
+            self.push_spacing();
+            if indent > 0 {
+                self.out
+                    .push_str(&format!("<w:ind w:left=\"{indent}\"/>"));
+            }
+            let align = self.default_align();
+            self.out.push_str(&format!("<w:jc w:val=\"{align}\"/>"));
+            self.out.push_str("</w:pPr>");
+            if i == 0 {
+                self.out.push_str(
+                    "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r>\
+                     <w:r><w:instrText xml:space=\"preserve\"> TOC \\o \"1-9\" \\h \\z \\u </w:instrText></w:r>\
+                     <w:r><w:fldChar w:fldCharType=\"separate\"/></w:r>",
+                );
+            }
+            self.out.push_str(&format!(
+                "<w:hyperlink w:anchor=\"ksav_toc_{}\">",
+                entry.index
+            ));
+            let props = Props {
+                rstyle: Some("Hyperlink"),
+                ..Props::default()
+            };
+            self.write_text(&entry.text, &props);
+            self.out.push_str("</w:hyperlink>");
+            if i == last {
+                self.out
+                    .push_str("<w:r><w:fldChar w:fldCharType=\"end\"/></w:r>");
+            }
+            self.out.push_str("</w:p>");
+        }
     }
 
     fn write_paragraph_block(&mut self, inlines: &[Inline], list: Option<ListCtx>) {
@@ -699,7 +772,8 @@ impl Exporter<'_> {
                 BlockKind::Channel(_)
                 | BlockKind::Region(_)
                 | BlockKind::Define(_)
-                | BlockKind::ShowRegion(_) => {}
+                | BlockKind::ShowRegion(_)
+                | BlockKind::Contents(_) => {}
             }
         }
     }
@@ -1315,7 +1389,7 @@ fn flow_text(flow: &Flow) -> String {
                 out.push(' ');
                 out.push_str(&flow_text(&right));
             }
-            BlockKind::ShowRegion(_) => {}
+            BlockKind::ShowRegion(_) | BlockKind::Contents(_) => {}
             BlockKind::Anchor(_)
             | BlockKind::Channel(_)
             | BlockKind::Region(_)
@@ -2681,5 +2755,29 @@ mod tests {
         let styles = text_of(&files, "word/styles.xml");
         assert!(styles.contains("w:styleId=\"Heading10\""), "{styles}");
         assert!(styles.contains("w:styleId=\"Heading30\""), "{styles}");
+    }
+
+    #[test]
+    fn contents_is_a_real_toc_field_linking_every_heading() {
+        let body = "#תוכן()\n\n#כותרת1[פרק א]\n\nטקסט.\n\n#כותרת2[סעיף]\n\n#כותרת(רמה: 10)[עמוק]\n";
+        let cfg = rtl_setup();
+        let (exported, files) = package(body, &cfg, &Assets::default());
+        let document = text_of(&files, "word/document.xml");
+        assert!(document.contains("TOC \\o \"1-9\" \\h \\z \\u"), "{document}");
+        assert_eq!(document.matches("w:fldCharType=\"begin\"").count(), 1);
+        assert_eq!(document.matches("w:fldCharType=\"separate\"").count(), 1);
+        assert_eq!(document.matches("w:fldCharType=\"end\"").count(), 1);
+        for i in 1..=3 {
+            assert!(document.contains(&format!("w:anchor=\"ksav_toc_{i}\"")));
+            assert!(document.contains(&format!("w:name=\"ksav_toc_{i}\"")));
+        }
+        for wanted in ["פרק א", "סעיף", "עמוק"] {
+            assert!(document.contains(wanted), "{wanted} missing");
+        }
+        assert!(
+            !exported.warnings.iter().any(|w| w.feature == "#תוכן"),
+            "contents was warned about: {:?}",
+            exported.warnings
+        );
     }
 }

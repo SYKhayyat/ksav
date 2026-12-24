@@ -470,7 +470,11 @@ export async function renameDoc() {
   const name = await askText(t("renamePrompt"), runtime.currentDoc.title);
   if (name === null) return;
   runtime.currentDoc.title = name.trim() || t("untitled");
-  void saveNow();
+  // The tab is called after the document — `tabs.label` reads the library
+  // title — and the library entry is written by the save, which starts in a
+  // later tick. So the strip is redrawn when the save lands, not before it:
+  // synchronously it read the old title and left the old name at the top.
+  void saveNow().then(() => refreshTabStrip());
   updateTitleBar();
   rerenderChrome();
 }

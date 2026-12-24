@@ -179,6 +179,33 @@ uat("closing a document leaves the document it switches to on screen", async () 
   }
 });
 
+uat("renaming a document renames its tab", async () => {
+  const win = await openCase();
+  const { page, errors } = win;
+  try {
+    await menu(page, "docs", "newDocTab");
+    await page.waitForTimeout(800);
+    await typeInto(page, "מסמך א");
+    await page.waitForTimeout(900);
+    await menu(page, "docs", "renameDoc");
+    await page.waitForTimeout(400);
+    const box = page.locator(".form-modal input, #form-modal input").first();
+    await box.fill("שם חדש");
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(800);
+    const tabs = await page.evaluate(TABS);
+    const title = await page.title();
+    record(
+      "rename: the tab shows the new name",
+      title.includes("שם חדש") && tabs.some((t) => t.active && t.label.includes("שם חדש")),
+      `title ${title}; tabs ${tabs.map((t) => `${t.active ? "*" : ""}${t.label}`).join(" | ")}`,
+    );
+    record("rename: nothing threw", errors.length === 0, errors.slice(0, 3).join(" | "));
+  } finally {
+    await win.close();
+  }
+});
+
 uat("the settings drawer names every control in words, not keys", async () => {
   const win = await openCase();
   const { page, errors } = win;

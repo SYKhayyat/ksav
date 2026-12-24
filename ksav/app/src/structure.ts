@@ -1027,6 +1027,11 @@ function onHeading(
     run(doc, pos) {
       return ask(doc, pos)?.edit ?? null;
     },
+    async resolve(doc, pos) {
+      const at = posOf(contextAt(doc, pos));
+      if (at === null) return null;
+      return heads.editNow(doc, at, op, args());
+    },
   };
 }
 

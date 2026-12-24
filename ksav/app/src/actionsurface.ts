@@ -34,7 +34,7 @@ import { docTextNow, editStyleHere } from "./ribbon";
 import { docTextOf } from "./spans";
 import { foldAll, unfoldAll } from "@codemirror/language";
 import { healAll } from "./bracket-lint";
-import { insertFold, hideBlockHere, hideLineHere, hiddenBreak, makeListHere, addContentsHere, foldToLevel, foldListsToDepth, runStructureAction, entityAct } from "./editoracts";
+import { insertFold, hideBlockHere, hideLineHere, hiddenBreak, makeListHere, addContentsHere, foldToLevel, foldListsToDepth, runStructureAction, runStructureActionWhenReady, entityAct } from "./editoracts";
 import { insertSnippet, insertCommand, tieredNoteHere, docLang } from "./insertion";
 import { jumpDeferred, deferHere, recallHere, deferAll, inlineAll, sortDeferredBodies } from "./deferred-editor";
 import { linkifySelection, refreshSources, askForMekor } from "./girsa";
@@ -248,7 +248,10 @@ export const BUILT_IN: { id: string; run: (v: EditorView) => boolean }[] = [
   // same mistake the ribbon used to make: a second place to forget one.
   ...structure.STRUCTURE_ACTIONS.map((a) => ({
     id: a.id,
-    run: () => runStructureAction(a),
+    // A palette row is one press like a ribbon button: when the answer for
+    // this caret is not on the shelf yet, ask for it instead of dropping the
+    // action. The list and table keys keep their own keymap path.
+    run: () => runStructureAction(a) || (a.resolve ? runStructureActionWhenReady(a) : false),
   })),
   {
     id: "help",

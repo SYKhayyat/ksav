@@ -19,7 +19,7 @@ import { sourcesOf, type Mekoros, type Mekor, type Refreshed, type Refreshing } 
 import { troubleSaid } from "./diagnostics";
 import { setStatus } from "./runtime";
 import { docTextOf, bodyAt, scanDoc } from "./spans";
-import { citationMarkup } from "./citation";
+import { citationMarkup, refreshEdits } from "./citation";
 import { t, tf } from "./i18n";
 import { el } from "./dom";
 import { insertSnippet } from "./insertion";
@@ -243,40 +243,21 @@ function showRefreshed(rows: Refreshed[], got?: Refreshing): void {
 /**
  * Put one refreshed quote into the document.
  *
- * The mekor is found by its **ref**, which is the whole reason the ref is
- * stored: `#מראה_מקום(מקור: "girsa:…")[…]` names the place, so the citation to
- * update can be found without parsing prose or trusting a position that the
- * writer may have moved since the rows were asked for.
+ * The citation is found by the `מקור:` argument that stores the ref — through
+ * the scanner, in `citation.ts` — and both the printed citation and the quote
+ * block in front of it are replaced. The lookup used to call `bodyAt` with the
+ * ref string's own offset, which is inside the argument list and therefore not
+ * in any body: every Update said the citation was gone.
  */
 function takeRefreshed(row: Refreshed, nth = 0): void {
   const doc = docTextOf(runtime.view.state.doc);
-  // The `nth` occurrence, not the first. See the counter in `showRefreshed`.
-  let at = -1;
-  for (let i = 0; i <= nth; i++) {
-    at = doc.indexOf(row.ref, at + 1);
-    if (at < 0) break;
-  }
-  if (at < 0) {
-    setStatus(t("refreshGone"), "warn");
-    return;
-  }
-  // The citation's **body**, found through the scanner rather than by counting
-  // brackets here. A first version of this walked the string itself and
-  // `spans.test.mjs` refused it by name — bracket depth is one question with
-  // one answer, and a second counter is how `brackets.ts` came to delete a
-  // call's real closing paren over a `)` inside a string.
-  //
-  // The ref is what locates it, which is the whole reason the ref is stored:
-  // `#מראה_מקום(מקור: "girsa:…")[…]` names the place, so the citation to update
-  // is found without parsing prose or trusting a position the writer may have
-  // moved since the rows were asked for.
-  const body = bodyAt(scanDoc(runtime.view.state.doc), at);
-  if (!body) {
+  const edits = refreshEdits(doc, row, nth);
+  if (!edits) {
     setStatus(t("refreshGone"), "warn");
     return;
   }
   runtime.view.dispatch({
-    changes: { from: body.from, to: body.to, insert: row.display || row.text },
+    changes: edits,
     annotations: isolateHistory.of("full"),
   });
   setStatus(t("refreshTook"), "ok");

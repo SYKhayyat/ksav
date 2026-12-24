@@ -502,6 +502,16 @@ export const CHECKS = [
     command: ["node", "test/rules/noteswriter.mjs"],
     why: "The body box left note text at its foot and the notes box was not WYSIWYG: the writer could not write a footnote in the writing view.",
   },
+  {
+    id: "browser-uatedit",
+    group: "browser",
+    tree: "editor",
+    name: "ordinary writing does what it shows before the registry has answered",
+    cwd: "app",
+    needs: WASM_BUNDLE,
+    command: ["node", "test/rules/uat-uatedit.mjs"],
+    why: "The owner found a footnote bug within a second of using the app: unit tests only try cases somebody thought of, and a writer types into a list or a table before the engine's answer arrives.",
+  },
   // The corpus the rule checks read over: the table in `corpus.mjs`, the page
   // that says what each document is for, and the folder, held to each other in
   // both directions, plus the size budget that keeps the clone quick (#365).

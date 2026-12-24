@@ -273,86 +273,141 @@ export async function insertSnippet(rawSnippet: string): Promise<boolean> {
   insertWiring().noteSnippet(rawSnippet);
   const v = runtime.view;
   if (!v) return false;
-  const sel = v.state.selection.main;
-  const selText = v.state.sliceDoc(sel.from, sel.to);
-  const doc = docTextOf(v.state.doc);
+  const first = v.state.selection.main;
 
   // A note is a layout, and the pure rules already know one when they see it
   // (`notes.noteFor`). Answering that here — before the engine's plan is
   // awaited — is what makes the marker exist by the time the writer's next
   // keystroke arrives: with the round trip in front of it, typing after the
-  // footnote key landed in the prose and the insertion was dropped because the
-  // text it had asked about was gone.
+  // footnote key landed in the prose.
   const known = noteFor(rawSnippet);
   if (known) {
     if (insertWiring().returnFromNote(v)) return true;
-    await insertWiring().applyNotePick(known.pick, { to: sel.to, text: selText, marker: known.marker });
+    const text = v.state.sliceDoc(first.from, first.to);
+    await insertWiring().applyNotePick(known.pick, { to: first.to, text, marker: known.marker });
     return true;
   }
 
-  let answer: InsertEditAnswer;
-  try {
-    answer = await insertEdit(doc, "plan", {
-      pos: sel.from,
-      to: sel.to,
-      selText,
-      snippet: rawSnippet,
-      whenSilent: dirLang(),
-    });
-  } catch (e) {
-    // A dropped ask writes nothing and says so on the console; a refusal is the
-    // engine's answer and has its own sentence on the status line.
-    console.warn("ksav: the insertion plan did not answer", e);
-    return false;
-  }
-  // The writer may have typed while the answer was on its way: the edit is a
-  // splice at the caret it was asked about, so it is applied only to the text
-  // it was asked about.
-  if (docTextOf(v.state.doc) !== doc) return false;
-  const result = answer.result;
-  if (!result) return false;
-  if (result.kind === "refuse") {
-    setStatus(t(result.reason), "warn");
-    return false;
-  }
-  if (result.kind === "note") {
-    // The note key again, in the note it just made: back to the marker.
-    if (insertWiring().returnFromNote(v)) return true;
-    const pick = pickOf(result.pick);
-    if (!pick) return false;
-    // Awaited: the note's producer asks the engine what the marker becomes at
-    // the caret before writing it, so the document never holds the raw marker
-    // for a frame (`snippetAtNow`).
-    await insertWiring().applyNotePick(pick, { to: sel.to, text: selText, marker: result.marker });
-    return true;
-  }
-  if (result.kind === "rewrite") {
-    editDoc(result.text, result.caret);
-    v.focus();
-    return true;
-  }
-  // A siman or a se'if added in the middle leaves every one after it holding
-  // the wrong number, because a siman's number is written in the source by hand
-  // — that is what a siman *is* — where a list's numbers are Typst's and
-  // renumber for free. One transaction, so it is one undo.
-  if (inSeries(rawSnippet)) {
-    const inserted = doc.slice(0, sel.from) + result.text + doc.slice(sel.to);
-    const done = await resequenceAt(inserted, sel.from + result.cursor);
-    // Typed into while the answer was on its way: the text it renumbered is gone.
-    if (docTextOf(v.state.doc) !== doc) return false;
-    if (done.changed) {
-      editDoc(done.text, done.caret);
-      if (done.changed > 1) setStatus(tf("renumbered", done.changed), "ok");
+  const plan = async (
+    from: number,
+    to: number,
+    selText: string,
+    doc: string,
+    attempt: number,
+  ): Promise<boolean> => {
+    let answer: InsertEditAnswer;
+    try {
+      answer = await insertEdit(doc, "plan", {
+        pos: from,
+        to,
+        selText,
+        snippet: rawSnippet,
+        whenSilent: dirLang(),
+      });
+    } catch (e) {
+      // A dropped ask writes nothing and says so on the console; a refusal is
+      // the engine's answer and has its own sentence on the status line.
+      console.warn("ksav: the insertion plan did not answer", e);
+      return false;
+    }
+    // The writer kept typing while the answer was on its way. The plan is about
+    // the text and selection it was asked over, so it is not spliced onto text
+    // it has never seen — instead the plan is asked again for what the writer
+    // is actually looking at, with the run they just typed as the selection.
+    // Pressing bold and typing the word is one gesture, and it must not come
+    // out as an unformatted word.
+    const now = docTextOf(v.state.doc);
+    if (now !== doc) {
+      if (attempt >= 4) return false;
+      const changed = changedSelection(doc, now, from, to, v);
+      return plan(changed.from, changed.to, changed.text, now, attempt + 1);
+    }
+    const result = answer.result;
+    if (!result) return false;
+    if (result.kind === "refuse") {
+      setStatus(t(result.reason), "warn");
+      return false;
+    }
+    if (result.kind === "note") {
+      // The note key again, in the note it just made: back to the marker.
+      if (insertWiring().returnFromNote(v)) return true;
+      const pick = pickOf(result.pick);
+      if (!pick) return false;
+      // Awaited: the note's producer asks the engine what the marker becomes at
+      // the caret before writing it, so the document never holds the raw marker
+      // for a frame (`snippetAtNow`).
+      await insertWiring().applyNotePick(pick, { to, text: selText, marker: result.marker });
+      return true;
+    }
+    if (result.kind === "rewrite") {
+      editDoc(result.text, result.caret);
       v.focus();
       return true;
     }
+    // A siman or a se'if added in the middle leaves every one after it holding
+    // the wrong number, because a siman's number is written in the source by
+    // hand — that is what a siman *is* — where a list's numbers are Typst's and
+    // renumber for free. One transaction, so it is one undo.
+    if (inSeries(rawSnippet)) {
+      const inserted = doc.slice(0, from) + result.text + doc.slice(to);
+      const done = await resequenceAt(inserted, from + result.cursor);
+      // Typed into while the answer was on its way: the text it renumbered is gone.
+      if (docTextOf(v.state.doc) !== doc) return false;
+      if (done.changed) {
+        editDoc(done.text, done.caret);
+        if (done.changed > 1) setStatus(tf("renumbered", done.changed), "ok");
+        v.focus();
+        return true;
+      }
+    }
+    v.dispatch({
+      changes: { from, to, insert: result.text },
+      selection: { anchor: from + result.cursor },
+    });
+    v.focus();
+    return true;
+  };
+  return plan(
+    first.from,
+    first.to,
+    v.state.sliceDoc(first.from, first.to),
+    docTextOf(v.state.doc),
+    0,
+  );
+}
+
+/**
+ * Where the writer's typing landed while a plan was in flight.
+ *
+ * The changed run, if the edit really happened where the command was asked for;
+ * otherwise the selection they are actually standing in. Either way the next
+ * plan is asked for the text on screen and a selection that holds what they
+ * just typed, so a word typed after pressing Bold comes out bold.
+ */
+function changedSelection(
+  oldDoc: string,
+  newDoc: string,
+  from: number,
+  to: number,
+  view: EditorView,
+): { from: number; to: number; text: string } {
+  let pre = 0;
+  const max = Math.min(oldDoc.length, newDoc.length);
+  while (pre < max && oldDoc[pre] === newDoc[pre]) pre++;
+  let suf = 0;
+  while (suf < max - pre && oldDoc[oldDoc.length - 1 - suf] === newDoc[newDoc.length - 1 - suf]) suf++;
+  const newFrom = pre;
+  const newTo = newDoc.length - suf;
+  const near = newFrom <= Math.max(from, to) && newTo >= Math.min(from, to);
+  if (near && newTo > newFrom) {
+    return { from: newFrom, to: newTo, text: newDoc.slice(newFrom, newTo) };
   }
-  v.dispatch({
-    changes: { from: sel.from, to: sel.to, insert: result.text },
-    selection: { anchor: sel.from + result.cursor },
-  });
-  v.focus();
-  return true;
+  if (near) {
+    const at = Math.min(newFrom, newDoc.length);
+    return { from: at, to: at, text: "" };
+  }
+  const cur = view.state.selection.main;
+  return { from: cur.from, to: cur.to, text: view.state.sliceDoc(cur.from, cur.to) };
 }
 
 function snippetMap(): Record<string, string> {

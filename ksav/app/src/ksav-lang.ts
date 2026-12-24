@@ -707,7 +707,7 @@ function noteOpenBody(s: Scan, n: Node): Group | null {
 
 interface TableModel {
   cols: number;
-  cells: { html: string; header: boolean; span: number }[];
+  cells: { html: string; header: boolean; span: number; from: number; to: number }[];
 }
 
 /**
@@ -729,6 +729,8 @@ function parseTable(s: Scan, node: Node, open: ((n: Node) => boolean) | null = n
       html: renderInline(s, c.bodies[0].from, c.bodies[0].to, open),
       header: c.header === true,
       span: c.span ?? 1,
+      from: c.bodies[0].from,
+      to: c.bodies[0].to,
     });
   }
   return { cols: node.cols ?? 2, cells };
@@ -765,17 +767,35 @@ class TableWidget extends WidgetType {
   constructor(
     readonly html: string,
     readonly block = true,
+    readonly cells: readonly { from: number; to: number }[] = [],
   ) {
     super();
   }
   eq(o: TableWidget) {
-    return o.html === this.html && o.block === this.block;
+    return (
+      o.html === this.html &&
+      o.block === this.block &&
+      o.cells.length === this.cells.length &&
+      o.cells.every((c, i) => c.from === this.cells[i].from && c.to === this.cells[i].to)
+    );
   }
-  toDOM() {
+  toDOM(view: EditorView) {
     const d = document.createElement(this.block ? "div" : "span");
     d.className = this.block ? "pm-table-wrap" : "pm-table-wrap pm-table-inline";
     d.title = "לחצו כדי לערוך · click to edit";
     d.innerHTML = this.html;
+    // "Click to edit" has to mean it: clicking a drawn cell puts the caret at
+    // the start of that cell's source, which opens the table for editing in
+    // prose mode instead of leaving the caret on top of the widget.
+    d.querySelectorAll("th, td").forEach((cell, i) => {
+      const at = this.cells[i]?.from ?? null;
+      if (at === null) return;
+      cell.addEventListener("mousedown", (e) => {
+        e.preventDefault();
+        view.focus();
+        view.dispatch({ selection: { anchor: at }, scrollIntoView: true, userEvent: "select" });
+      });
+    });
     return d;
   }
   // Let clicks through to the editor so the cursor lands on the table.
@@ -887,6 +907,8 @@ interface Surroundings {
   typing: (from: number, to: number) => boolean;
   /** Whether `at` is in the body of a note the box shows open. */
   inOpenNote: (at: number) => boolean;
+  /** Spans whose visibility flips when the selection enters or leaves them. */
+  touch?: { from: number; to: number }[];
 }
 
 /** The first index whose key is at least `at`, in a list in ascending order. */
@@ -1042,6 +1064,10 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
   // printed `#טבלה(… תא[א] …)` in the box whose whole promise is the page.
   const tableSpans: { from: number; to: number }[] = [];
   const noteOpenHere = (n: Node) => around.inOpenNote(n.from) || around.inOpenNote(n.to);
+  const tableEditing = (from: number, to: number) =>
+    state.selection.ranges.some((r) =>
+      r.empty ? r.head > from && r.head < to : r.from < to && r.to > from,
+    );
   for (const n of allCmds) {
     if (n.role !== "table" || !n.args) continue;
     const cmdStart = n.from;
@@ -1061,14 +1087,21 @@ function drawStretch(state: EditorState, doc: Scan, w: Stretch, around: Surround
     const block = clean;
     const from = block ? startLine.from : cmdStart;
     const to = block ? endLine.to : n.to;
-    const html = tableHtml(parseTable(doc, n, noteOpenHere));
-    ranges.push({
-      from,
-      to,
-      deco: Decoration.replace({ widget: new TableWidget(html, block), block }),
-      side: 0,
-    });
+    const model = parseTable(doc, n, noteOpenHere);
+    const html = tableHtml(model);
+    const cells = model.cells;
+    // A table with the caret in it is being edited, not read: show its source
+    // for the cell to be typed into, the way a note being typed is shown whole.
+    if (!tableEditing(from, to)) {
+      ranges.push({
+        from,
+        to,
+        deco: Decoration.replace({ widget: new TableWidget(html, block, cells), block }),
+        side: 0,
+      });
+    }
     tableSpans.push({ from, to });
+    if (to > from + 1) around.touch?.push({ from: from + 1, to: to - 1 });
   }
   const tableMask = new Uint8Array(size);
   for (const s of tableSpans) paint(tableMask, s.from - base, s.to + 1 - base); // [from, to]
@@ -1423,7 +1456,7 @@ function proseDecorations(state: EditorState): ProseValue {
   const doc = scan(docTextOf(state.doc));
   const whole = { from: 0, to: doc.text.length, nodes: doc.nodes, comments: doc.comments };
   const inOpenNote = inOpenNoteOf(narrowed);
-  const drawn = drawStretch(state, doc, whole, { whole: true, before: {}, opened, inOpenNote, typing: noteBeingTyped(state, touch) })!;
+  const drawn = drawStretch(state, doc, whole, { whole: true, before: {}, opened, inOpenNote, typing: noteBeingTyped(state, touch), touch })!;
   const deco = Decoration.set(
     inSight(drawn.ranges, narrowed).map((r) => r.deco.range(r.from, r.to)),
     true,
@@ -1483,6 +1516,7 @@ function redrawn(prev: ProseValue, state: EditorState): ProseValue | null {
     opened: (from, to) => showsWithin(narrowed, from, to),
     inOpenNote: inOpenNoteOf(narrowed),
     typing: noteBeingTyped(state, touch),
+    touch,
   });
   if (!drawn) return null;
 
@@ -1736,7 +1770,10 @@ function foldLabelText(state: EditorState, range: { from: number; to: number }):
     const head = s.nodes.find(
       (n) => n.role === "heading" && n.from >= line.from && n.from <= line.to,
     );
-    if (head) return titleOf(s.text, head) || "…";
+    // A section fold starts at the end of the heading line, so the title is
+    // still on screen right beside the chip; repeating it there says the same
+    // words twice on one line.
+    if (head) return range.from >= line.to ? "" : titleOf(s.text, head) || "…";
     const star = text.match(/\/\*\s*(.*)$/); // /* comment
     if (star) return (star[1].replace(/\*\/.*$/, "").trim() || "הערה") + " …";
     // The first call on the line, from the scan rather than a regex over `#`:
@@ -1813,7 +1850,11 @@ export const ksavFolding = codeFolding({
       typeof prepared === "object" && prepared !== null
         ? (prepared as FoldLabel)
         : { label: typeof prepared === "string" ? prepared : "", length: null };
-    s.textContent = "⋯ " + label + (length == null ? "" : ` ${length} ${t("foldChars")}`) + " ⋯";
+    const parts = ["⋯"];
+    if (label) parts.push(label);
+    if (length != null) parts.push(`${length} ${t("foldChars")}`);
+    parts.push("⋯");
+    s.textContent = parts.join(" ");
     s.title = "לחצו כדי לפרוש · click to unfold";
     s.setAttribute("aria-label", "folded");
     s.onclick = onclick;

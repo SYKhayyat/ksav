@@ -45,8 +45,9 @@ import type {
   TableEditAnswer,
   TableInfoAnswer,
 } from "./api";
-import { listEdit, noteFlow, onEditAnswer, remembered, structure, tableEdit } from "./edits";
+import { listEdit, noteFlow, onEditAnswer, remembered, rememberedNow, structure, tableEdit } from "./edits";
 import * as heads from "./headings";
+import { scan, stackAt } from "./spans";
 
 /** One item of a list, and where it stands in its list. */
 type Here = { item: ListItemInfo; index: number } | null;
@@ -134,6 +135,15 @@ export interface StructureAction {
    * just calls this still cannot be lied to.
    */
   run(doc: string, pos: number): Edit | null;
+  /**
+   * The same operation awaited, for a key pressed before the answer has landed.
+   *
+   * A key handler cannot wait — Enter must decide now whether it is a list's
+   * "next item" or a newline — so a structural key that has not got an answer
+   * yet is claimed here and applied when the engine answers. A surface that
+   * cannot wait (the ribbon, the palette) uses `run`.
+   */
+  resolve?(doc: string, pos: number): Promise<Edit | null>;
 }
 
 // ---------------------------------------------------------------- the context
@@ -293,33 +303,69 @@ interface Asked {
   edit: Edit | null;
 }
 
+/**
+ * Split the list item at the caret without an engine round trip.
+ *
+ * Enter at the end of a bullet and the next line's words arrive long before the
+ * registry answers; a writer filling a list is already typing in the next item.
+ * The item's own text is in the scan, so the closed item and the new `פריט[` are
+ * spliced in now. Anything the local shape does not cover (an empty item, a
+ * caret inside a nested call) is left to the registry as before.
+ */
+function localListSplit(doc: string, pos: number): Edit | null {
+  const nodes = stackAt(scan(doc), pos);
+  if (nodes.length < 2) return null;
+  const item = nodes[nodes.length - 1];
+  const list = nodes[nodes.length - 2];
+  if (item.role !== "item" || list.role !== "list") return null;
+  const body = item.bodies[0];
+  if (!body || pos < body.from || pos > body.to || body.to === body.from) return null;
+  const line = doc.lastIndexOf("\n", item.from - 1) + 1;
+  const indent = doc.slice(line, item.from);
+  if (indent.trim() !== "") return null;
+  const insert = `],\n${indent}${item.name}[`;
+  return { text: doc.slice(0, pos) + insert + doc.slice(pos), caret: pos + insert.length };
+}
+
 function onList(
   op: string,
   action: string,
   args: (doc: string, pos: number) => Args = () => ({}),
-): Pick<StructureAction, "enabled" | "run"> {
-  const ask = (doc: string, pos: number): Asked | null => {
+): Pick<StructureAction, "enabled" | "run" | "resolve"> {
+  const shelfKey = (doc: string, pos: number) => {
     const extra = args(doc, pos);
-    return remembered<Asked>(
-      `listedit:${action}:${JSON.stringify(extra)}:${pos}`,
-      doc,
-      async () => {
-        const can = await listEdit(doc, "can", { pos, action, ...extra });
-        const edit = await listEdit(doc, op, { pos, ...extra });
-        const found = edit.edit ?? null;
-        return {
-          can: can.enabled === true,
-          edit: found ? { text: found.text, caret: found.caret } : null,
-        };
-      },
-    );
+    return `listedit:${action}:${JSON.stringify(extra)}:${pos}`;
   };
+  const fetch = async (doc: string, pos: number): Promise<Asked> => {
+    const extra = args(doc, pos);
+    const can = await listEdit(doc, "can", { pos, action, ...extra });
+    const edit = await listEdit(doc, op, { pos, ...extra });
+    const found = edit.edit ?? null;
+    return {
+      can: can.enabled === true,
+      edit: found ? { text: found.text, caret: found.caret } : null,
+    };
+  };
+  const ask = (doc: string, pos: number): Asked | null =>
+    remembered<Asked>(shelfKey(doc, pos), doc, () => fetch(doc, pos));
   return {
     enabled(ctx) {
       return ctx.list() !== null && ask(ctx.doc, ctx.pos)?.can === true;
     },
     run(doc, pos) {
+      if (op === "split" && action === "splitItem") {
+        const local = localListSplit(doc, pos);
+        if (local) return local;
+      }
       return ask(doc, pos)?.edit ?? null;
+    },
+    async resolve(doc, pos) {
+      if (op === "split" && action === "splitItem") {
+        const local = localListSplit(doc, pos);
+        if (local) return local;
+      }
+      const answer = await rememberedNow<Asked>(shelfKey(doc, pos), doc, () => fetch(doc, pos));
+      return answer?.edit ?? null;
     },
   };
 }
@@ -488,23 +534,42 @@ function onTable(
   // One key for the enablement question and the edit — see `Asked`.
   // `fromEnd` is part of the key: it is what the engine's `caret-in` is asked,
   // and two carets in the same cell at different distances ask different things.
+  const fetch = async (
+    doc: string,
+    pos: number,
+    t: TableInfoAnswer,
+    cell: Cell,
+    fromEnd: number,
+  ): Promise<Asked> => {
+    const can = await tableEdit(doc, "can", { pos, action, ...packed(cell, t) }).catch(() => null);
+    const edited = await tableEdit(doc, op, { pos, ...packed(cell, t) }).catch(() => null);
+    const text = edited?.edit?.text;
+    const yes = can?.enabled === true;
+    if (typeof text !== "string") return { can: yes, edit: null };
+    const where = moves(cell);
+    const put = await tableEdit(text, "caret-in", {
+      pos: t.from,
+      row: where.row,
+      col: where.col,
+      fromEnd,
+    }).catch(() => null);
+    const edit = typeof put?.caret === "number" ? { text, caret: put.caret } : null;
+    return { can: yes, edit };
+  };
+  const shelfKey = (pos: number, t: TableInfoAnswer, cell: Cell, fromEnd: number) =>
+    `tableedit:${action}:${pos}:${key(cell, t)}:${fromEnd}`;
   const ask = (doc: string, pos: number, t: TableInfoAnswer, cell: Cell, fromEnd: number): Asked | null =>
-    remembered<Asked>(`tableedit:${action}:${pos}:${key(cell, t)}:${fromEnd}`, doc, async () => {
-      const can = await tableEdit(doc, "can", { pos, action, ...packed(cell, t) }).catch(() => null);
-      const edited = await tableEdit(doc, op, { pos, ...packed(cell, t) }).catch(() => null);
-      const text = edited?.edit?.text;
-      const yes = can?.enabled === true;
-      if (typeof text !== "string") return { can: yes, edit: null };
-      const where = moves(cell);
-      const put = await tableEdit(text, "caret-in", {
-        pos: t.from,
-        row: where.row,
-        col: where.col,
-        fromEnd,
-      }).catch(() => null);
-      const edit = typeof put?.caret === "number" ? { text, caret: put.caret } : null;
-      return { can: yes, edit };
-    });
+    remembered<Asked>(shelfKey(pos, t, cell, fromEnd), doc, () => fetch(doc, pos, t, cell, fromEnd));
+  const params = (pos: number, at: TableEditAnswer | null) => {
+    const t = at?.table ?? null;
+    if (!t) return null;
+    const cell = { row: at?.row ?? 0, col: at?.col ?? 0 };
+    const index = at?.cellIndex ?? null;
+    // Distance from the end of the cell, not from its start: the closing
+    // bracket is the fixed point a rebuilt cell keeps.
+    const fromEnd = index === null ? 1 : Math.max(0, t.cells[index].to - pos);
+    return { t, cell, fromEnd };
+  };
   return {
     enabled(ctx) {
       const t = ctx.table();
@@ -522,6 +587,19 @@ function onTable(
       // bracket is the fixed point a rebuilt cell keeps.
       const fromEnd = index === null ? 1 : Math.max(0, t.cells[index].to - pos);
       return ask(doc, pos, t, cell, fromEnd)?.edit ?? null;
+    },
+    async resolve(doc, pos) {
+      const at = await rememberedNow<TableEditAnswer>(`tableedit:at:${pos}`, doc, () =>
+        tableEdit(doc, "at", { pos }),
+      ).catch(() => null);
+      const p = params(pos, at);
+      if (!p) return null;
+      const answer = await rememberedNow<Asked>(
+        shelfKey(pos, p.t, p.cell, p.fromEnd),
+        doc,
+        () => fetch(doc, pos, p.t, p.cell, p.fromEnd),
+      ).catch(() => null);
+      return answer?.edit ?? null;
     },
   };
 }
@@ -542,28 +620,87 @@ function contextAnswer(doc: string, pos: number): TableEditAnswer | null {
  * The text is the document itself and the caret is the engine's `caret`
  * answer, which is why these are marked `moves` rather than excused.
  */
+/**
+ * Move to the next/previous cell without an engine round trip, for Tab.
+ *
+ * A writer types in a cell, presses Tab and is already typing in the next cell
+ * before a round trip could answer. The cells are in the scan already, so the
+ * caret can move now; leaving it to the registry put the second cell's word
+ * into the first.
+ */
+function localCellStep(doc: string, pos: number, dir: number): Edit | null {
+  const nodes = stackAt(scan(doc), pos);
+  let table: (typeof nodes)[number] | null = null;
+  for (let i = nodes.length - 1; i >= 0; i--) {
+    if (nodes[i].role === "table") {
+      table = nodes[i];
+      break;
+    }
+  }
+  if (!table) return null;
+  const cells = table.children.filter((c) => c.role === "cell" && c.bodies[0]);
+  const idx = cells.findIndex((c) => {
+    const b = c.bodies[0];
+    return (b.from <= pos && pos <= b.to) || (c.from <= pos && pos <= c.to);
+  });
+  if (idx < 0) return null;
+  const next = cells[idx + dir];
+  if (!next) return null;
+  return { text: doc, caret: next.bodies[0].from };
+}
+
 function tableCaret(
   action: string,
   op: string,
   args: () => Args,
-): Pick<StructureAction, "enabled" | "run"> {
+): Pick<StructureAction, "enabled" | "run" | "resolve"> {
+  const shelfKey = (pos: number) => `tableedit:${action}:${JSON.stringify(args())}:${pos}`;
+  const fetch = async (doc: string, pos: number): Promise<Asked> => {
+    const can = await tableEdit(doc, "can", { pos, action, ...args() }).catch(() => null);
+    const step = await tableEdit(doc, op, { pos, ...args() }).catch(() => null);
+    return {
+      can: can?.enabled === true,
+      edit: typeof step?.caret === "number" ? { text: doc, caret: step.caret } : null,
+    };
+  };
   const ask = (doc: string, pos: number): Asked | null =>
-    remembered<Asked>(`tableedit:${action}:${JSON.stringify(args())}:${pos}`, doc, async () => {
-      const can = await tableEdit(doc, "can", { pos, action, ...args() }).catch(() => null);
-      const step = await tableEdit(doc, op, { pos, ...args() }).catch(() => null);
-      return {
-        can: can?.enabled === true,
-        edit: typeof step?.caret === "number" ? { text: doc, caret: step.caret } : null,
-      };
-    });
+    remembered<Asked>(shelfKey(pos), doc, () => fetch(doc, pos));
   return {
     enabled(ctx) {
       if (!ctx.table()) return false;
       return ask(ctx.doc, ctx.pos)?.can === true;
     },
     run(doc, pos) {
+      const a = args();
+      const dcol = typeof a.dcol === "number" ? a.dcol : 0;
+      const by = typeof a.by === "number" ? a.by : 0;
+      if (by === 1 || by === -1) {
+        const local = localCellStep(doc, pos, by);
+        if (local) return local;
+      }
+      if (a.drow === 0 && (dcol === 1 || dcol === -1)) {
+        const local = localCellStep(doc, pos, dcol);
+        if (local) return local;
+      }
       if (!contextAt(doc, pos).table()) return null;
       return ask(doc, pos)?.edit ?? null;
+    },
+    async resolve(doc, pos) {
+      const a = args();
+      const dcol = typeof a.dcol === "number" ? a.dcol : 0;
+      const by = typeof a.by === "number" ? a.by : 0;
+      if (by === 1 || by === -1) {
+        const local = localCellStep(doc, pos, by);
+        if (local) return local;
+      }
+      if (a.drow === 0 && (dcol === 1 || dcol === -1)) {
+        const local = localCellStep(doc, pos, dcol);
+        if (local) return local;
+      }
+      const answer = await rememberedNow<Asked>(shelfKey(pos), doc, () => fetch(doc, pos)).catch(
+        () => null,
+      );
+      return answer?.edit ?? null;
     },
   };
 }
@@ -1053,6 +1190,19 @@ export function actionById(id: string): StructureAction | undefined {
  */
 export function structureAt(doc: string, pos: number): Structure | null {
   return asStructure(structureAnswer(doc, pos, "at")?.structure);
+}
+
+/**
+ * Is `pos` inside `structure` according to the scanner already in hand?
+ *
+ * This is the local half of the question, for a key handler that must decide
+ * *now* whether Enter belongs to a list or to a line break. It reads the same
+ * scan the editor draws from, so a list the writer has just typed is a list
+ * here before the engine has answered; `structureAt` stays the authority for
+ * what the engine offers once its answer lands.
+ */
+export function likelyStructure(doc: string, pos: number, structure: Structure): boolean {
+  return stackAt(scan(doc), pos).some((n) => n.role === structure);
 }
 
 function asStructure(name: string | null | undefined): Structure | null {

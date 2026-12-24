@@ -466,13 +466,13 @@ const MUTANTS = [
       {
         replace: "../engine/src/docformat.rs",
         from: [
-          "                    .enumerate()",
-          "                    .map(|(k, n)| format!(\"[^{}]: {n}\", k + 1))",
+          "            .enumerate()",
+          "            .map(|(k, n)| {",
         ].join("\n"),
         to: [
-          "                    .enumerate()",
-          "                    .take(collected.len().saturating_sub(1))",
-          "                    .map(|(k, n)| format!(\"[^{}]: {n}\", k + 1))",
+          "            .enumerate()",
+          "            .take(collected.len().saturating_sub(1))",
+          "            .map(|(k, n)| {",
         ].join("\n"),
       },
     ],
@@ -559,7 +559,7 @@ const MUTANTS = [
     red: /✗ keeping/u,
     needs: ["KSAV_CHROMIUM"],
     rebuild: "build:wasm",
-    steps: [{ replace: "src/docs.ts", from: "  await store.put(DOCS, saved.id, { ...saved, assets: thin });", to: "  if (existing && Math.random() < 2) return;\n  await store.put(DOCS, saved.id, { ...saved, assets: thin });" }],
+    steps: [{ replace: "src/docs.ts", from: "      return [[saved.id, { ...saved, assets: thin, rev: nextRev, writer: WRITER }]];", to: "      if (cur && Math.random() < 2) return [];\n      return [[saved.id, { ...saved, assets: thin, rev: nextRev, writer: WRITER }]];" }],
   },
   {
     id: "keeping-unsaved-never-drawn",
@@ -616,8 +616,8 @@ const MUTANTS = [
     steps: [
       {
         replace: "../engine/src/docformat.rs",
-        from: String.raw`.map(|(k, n)| format!("[fn:{}] {}", k + 1, n))`,
-        to: String.raw`.map(|(k, n)| format!("[fn:{}] \\{}", k + 1, n))`,
+        from: String.raw`                    _ => format!("[fn:{}] {body}", k + 1),`,
+        to: String.raw`                    _ => format!("[fn:{}] \\{body}", k + 1),`,
       },
     ],
   },
@@ -969,7 +969,7 @@ const MUTANTS = [
     red: /✗ drawn · synth-note-in-note · every note is one chip/u,
     needs: ["KSAV_CHROMIUM"],
     rebuild: "build:wasm",
-    steps: [{ replace: "src/ksav-lang.ts", from: "      if (!opened(s.from, s.to) && !around.typing(s.from, s.to)) {", to: "      if (false) {" }],
+    steps: [{ replace: "src/ksav-lang.ts", from: "      } else if (!own && !around.typing(s.from, nb.closed ? nb.to : text.length + 1)) {", to: "      } else if (false) {" }],
   },
   {
     id: "writer-no-line-below-a-final-table",

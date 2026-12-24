@@ -25,6 +25,7 @@
 // three screens ago.
 
 import type { EditorView } from "@codemirror/view";
+import { isolateHistory } from "@codemirror/commands";
 import { t, tf } from "./i18n";
 import { outOfSequence, resequenceAt } from "./numbering";
 import { docTextOf } from "./spans";
@@ -67,6 +68,7 @@ export async function renumberAll(view: EditorView): Promise<number> {
   view.dispatch({
     changes: { from: 0, to: text.length, insert: next },
     selection: { anchor: Math.min(moved, next.length) },
+    annotations: isolateHistory.of("full"),
   });
   return changed;
 }

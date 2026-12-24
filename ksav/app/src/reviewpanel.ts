@@ -8,6 +8,7 @@
 // This file refuses to answer for: the panel's rows and their reading
 // (`panelviews.reviewPanel`, a pure view the tests build and press).
 
+import { isolateHistory } from "@codemirror/commands";
 import * as review from "./review";
 import * as panelviews from "./panelviews";
 import * as runtime from "./runtime";
@@ -53,7 +54,11 @@ export async function addComment() {
   const args = by ? `(מאת: ${typstString(by)})` : "";
   const at = runtime.view.state.selection.main.to;
   const call = `#הערת_עורך${args}[${typstContent(text)}]`;
-  runtime.view.dispatch({ changes: { from: at, to: at, insert: call }, selection: { anchor: at + call.length } });
+  runtime.view.dispatch({
+    changes: { from: at, to: at, insert: call },
+    selection: { anchor: at + call.length },
+    annotations: isolateHistory.of("full"),
+  });
   runtime.view.focus();
   scheduleCompile();
   if (isReviewOpen()) void renderReviewPanel();

@@ -34,6 +34,7 @@
 // milliseconds later.
 
 import type { EditorView } from "@codemirror/view";
+import { isolateHistory } from "@codemirror/commands";
 import type { InsertEditAnswer } from "./api";
 import type { NotePick } from "./channels";
 import { insertEdit, remembered, rememberedNow } from "./edits";
@@ -312,6 +313,7 @@ export async function insertSnippet(rawSnippet: string): Promise<boolean> {
       v.dispatch({
         changes: { from: first.from, to: first.from, insert },
         selection: { anchor: first.from + pipe },
+        annotations: isolateHistory.of("full"),
       });
       v.focus();
       // The ribbon follows the caret, and this insertion did not pass through
@@ -410,6 +412,7 @@ export async function insertSnippet(rawSnippet: string): Promise<boolean> {
     v.dispatch({
       changes: { from, to, insert: result.text },
       selection: { anchor, head },
+      annotations: isolateHistory.of("full"),
     });
     v.focus();
     return true;
@@ -487,7 +490,11 @@ export const snippetTab = {
     const pipe = raw.indexOf("|");
     const text = pipe >= 0 ? raw.slice(0, pipe) + raw.slice(pipe + 1) : raw;
     const cursor = pipe >= 0 ? from + pipe : from + text.length;
-    v.dispatch({ changes: { from, to: sel.head, insert: text }, selection: { anchor: cursor } });
+    v.dispatch({
+      changes: { from, to: sel.head, insert: text },
+      selection: { anchor: cursor },
+      annotations: isolateHistory.of("full"),
+    });
     return true;
   },
 };

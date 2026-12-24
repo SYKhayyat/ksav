@@ -24,6 +24,7 @@ function grouping(): boolean {
   return settings.deferGrouped === true;
 }
 import { EditorView, hoverTooltip } from "@codemirror/view";
+import { isolateHistory } from "@codemirror/commands";
 import {
   createBody,
   deferAllInlineNotes,
@@ -53,6 +54,7 @@ function apply(view: EditorView, text: string, caret: number) {
     changes: { from: 0, to: view.state.doc.length, insert: text },
     selection: { anchor: Math.min(caret, text.length) },
     scrollIntoView: true,
+    annotations: isolateHistory.of("full"),
   });
 }
 
@@ -220,6 +222,7 @@ function deleteBody(view: EditorView, name: string, which: "first" | "last") {
     changes: alone
       ? { from: ls === 0 ? 0 : ls - 1, to: le, insert: "" }
       : { from: d.from, to: d.to, insert: "" },
+    annotations: isolateHistory.of("full"),
   });
 }
 

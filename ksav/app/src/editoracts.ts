@@ -18,6 +18,7 @@
 // refusal is a sentence on the status line, not a silent nothing.
 
 import { unfoldAll, foldEffect, foldService } from "@codemirror/language";
+import { isolateHistory } from "@codemirror/commands";
 import type { EditorView } from "@codemirror/view";
 import type { CommandEditAnswer, EditAnswer } from "./api";
 import { commandEdit, listEdit } from "./edits";
@@ -39,6 +40,9 @@ interface HidingEdit {
   to: number;
   select: [number, number];
 }
+
+/** A command is its own undo step: it does not join the typing before it. */
+const ISOLATED = { annotations: isolateHistory.of("full") } as const;
 
 /** The document and the selection, as every command here asks about them. */
 function selectionText(): { doc: string; from: number; to: number } {
@@ -84,6 +88,7 @@ export function applyHiding(edit: HidingEdit): void {
   runtime.view.dispatch({
     changes: { from: edit.from, to: edit.to, insert: edit.text },
     selection: { anchor: edit.select[0], head: edit.select[1] },
+    ...ISOLATED,
   });
   runtime.view.focus();
   scheduleCompile();
@@ -139,6 +144,7 @@ export function hiddenBreak(): boolean {
     // After the closer, on the new line: the caret is where the writing
     // continues, and what is typed there joins the word before the break.
     selection: { anchor: sel.from + text.length },
+    ...ISOLATED,
   });
   runtime.view.focus();
   scheduleCompile();

@@ -15,7 +15,7 @@
 // dependency is deliberate and one-directional.
 
 import { EditorView, keymap, type KeyBinding } from "@codemirror/view";
-import { defaultKeymap, historyKeymap, indentWithTab } from "@codemirror/commands";
+import { defaultKeymap, historyKeymap, indentWithTab, isolateHistory } from "@codemirror/commands";
 import { searchKeymap } from "@codemirror/search";
 import { boxFindNext, boxFindPrevious } from "./boxsearch";
 import { closeBracketsKeymap, completionKeymap } from "@codemirror/autocomplete";
@@ -399,7 +399,7 @@ async function completeWith(v: EditorView, raw: string, from: number, to: number
   }
   if (result.kind === "note") {
     // The typed `#word` goes, and the note is the insertion path's to make.
-    v.dispatch({ changes: { from, to, insert: "" }, selection: { anchor: from } });
+    v.dispatch({ changes: { from, to, insert: "" }, selection: { anchor: from }, annotations: isolateHistory.of("full") });
     void insertSnippet(raw);
     return;
   }
@@ -407,12 +407,14 @@ async function completeWith(v: EditorView, raw: string, from: number, to: number
     v.dispatch({
       changes: { from: 0, to: v.state.doc.length, insert: result.text },
       selection: { anchor: result.caret },
+      annotations: isolateHistory.of("full"),
     });
     return;
   }
   v.dispatch({
     changes: { from, to, insert: result.text },
     selection: { anchor: from + result.cursor },
+    annotations: isolateHistory.of("full"),
   });
 }
 

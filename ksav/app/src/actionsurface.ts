@@ -261,7 +261,7 @@ export const BUILT_IN: { id: string; run: (v: EditorView) => boolean }[] = [
     // be claimed outside the structure it acts on — prose Enter still makes a
     // newline — so the fallback asks only when the scan says the caret is in
     // it, the same guard the structure keymap uses.
-    run: (v) =>
+    run: (v: EditorView) =>
       runStructureAction(a) ||
       (a.resolve && structure.likelyStructure(docTextOf(v.state.doc), v.state.selection.main.head, a.structure)
         ? runStructureActionWhenReady(a)

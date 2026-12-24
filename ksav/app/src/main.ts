@@ -93,7 +93,6 @@ import { refreshPanes } from "./tabstrip";
 import * as keymodes from "./keymodes";
 import { troubleSaid } from "./diagnostics";
 import * as structure from "./structure";
-import { docTextOf } from "./spans";
 import { renderHelp } from "./help";
 import { renderOutline, renderNotesPane, renderMarksPane, renderFindPane, drawList, LOOKS, wireRows } from "./rowlists";
 import { captureShortcut, resetShortcuts, wireSettings } from "./settingsdrawer";
@@ -108,7 +107,7 @@ import { searchPhrases, swapUntouchedStarter, wireStarter, maybeOnboard } from "
 import { wireTemplates } from "./templates";
 import { boot, scheduleAutoSnapshots, wireBoot } from "./boot";
 import { actions, actionById, runAction, toggleMinimap, minimapDeps, isRunningAction } from "./actionsurface";
-import { insertFold, hideBlockHere, hideLineHere, hiddenBreak, makeListHere, addContentsHere, replaceAll, foldToLevel, foldListsToDepth, runStructureAction, runStructureActionWhenReady, entityAct } from "./editoracts";
+import { insertFold, hideBlockHere, hideLineHere, hiddenBreak, makeListHere, addContentsHere, replaceAll, foldToLevel, foldListsToDepth, runStructureAction, runStructureKey, entityAct } from "./editoracts";
 import { saveFileAs } from "./fileui";
 import { showChromeNotice, clearChromeNotice } from "./ribbon";
 import { openDoc, refreshBaseline, updateTitleBar, loadBody, wireDocswitch } from "./docswitch";
@@ -191,30 +190,13 @@ function structureKeymap() {
     const key = kb[a.id];
     // No `preventDefault`: returning false has to let the key through, which is
     // exactly how Enter stays Enter in ordinary prose.
-    //
     // The two column arrows are handed to the action the *document's* direction
     // says they mean. Resolved when the keymap is built and again whenever
     // direction changes, which is what `reconfigureShortcuts` is already for.
     if (!key) continue;
     const want = columnStepFor(a.id);
     const act = want === a.id ? a : structure.actionById(want);
-    if (act)
-      out.push({
-        key,
-        run: (view) => {
-          if (runStructureAction(act)) return true;
-          // No answer on the shelf yet: claim the key only when the local scan
-          // says the caret really is in this structure, so Enter in ordinary
-          // prose still makes a newline while Enter in a list that was typed a
-          // moment ago waits for the registry and makes the next item.
-          const doc = docTextOf(view.state.doc);
-          const pos = view.state.selection.main.head;
-          if (act.resolve && structure.likelyStructure(doc, pos, act.structure)) {
-            return runStructureActionWhenReady(act);
-          }
-          return false;
-        },
-      });
+    if (act) out.push({ key, run: (view) => runStructureKey(act, view) });
   }
   // #86 — the two tag selections. Not in `STRUCTURE_ACTIONS`: a tag is not the
   // kind of structure the registry's ribbon view is for. They read the same

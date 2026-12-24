@@ -342,6 +342,24 @@ export function runStructureActionWhenReady(
 }
 
 /**
+ * The key handler for one structure action: run it when the registry has
+ * answered, and otherwise claim the key only when the local scan says the
+ * caret really is in this structure. Enter in ordinary prose still makes a
+ * newline while Enter in a list typed a moment ago waits for the registry and
+ * makes the next item.
+ */
+export function runStructureKey(act: structure.StructureAction, view: EditorView): boolean {
+  if (runStructureAction(act)) return true;
+  const doc = docTextOf(view.state.doc);
+  const pos = view.state.selection.main.head;
+  return !!(
+    act.resolve &&
+    structure.likelyStructure(doc, pos, act.structure) &&
+    runStructureActionWhenReady(act)
+  );
+}
+
+/**
  * Select, unwrap or remove the entity at the caret — `commandedit entity-at`
  * and the three operations that follow it.
  */

@@ -202,6 +202,7 @@ export function buildTabStrip(): HTMLElement {
 }
 
 export function refreshTabStrip() {
+  if (typeof document === "undefined") return;
   document.getElementById("tabstrip")?.replaceWith(buildTabStrip());
 }
 

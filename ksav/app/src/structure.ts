@@ -1005,7 +1005,11 @@ function onHeading(
   args: () => Args = () => ({}),
 ): Pick<StructureAction, "enabled" | "run" | "resolve"> {
   const posOf = (ctx: StructureContext): number | null => {
-    if (where === "here") return ctx.headingHere() ? ctx.pos : null;
+    // `make` is the one action on "here" that must reach a line which is not a
+    // heading yet: the paragraph style control turns a prose line into a
+    // heading, and requiring `headingHere()` first made every level button a
+    // no-op on the line the writer was standing on.
+    if (where === "here") return op === "make" || ctx.headingHere() ? ctx.pos : null;
     return ctx.section() ? ctx.pos : null;
   };
   const ask = (doc: string, pos: number) => {

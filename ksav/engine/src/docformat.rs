@@ -1544,7 +1544,13 @@ impl OrgCtx {
                     .any(|e| lower.ends_with(e));
             if image {
                 let name = &target["file:".len()..];
-                out.push_str(&marked(&format!("#תמונה(\"{name}\")")));
+                // The file name goes inside a Typst string literal, so a
+                // quote or backslash in it must be escaped or it closes the
+                // literal and the rest becomes markup.
+                out.push_str(&marked(&format!(
+                    "#תמונה({})",
+                    crate::escape::string_literal(name)
+                )));
             } else {
                 self.drop_(DROPPED_LINKS);
                 out.push_str(&label.unwrap_or_else(|| target.to_string()));
@@ -3058,5 +3064,16 @@ mod tests {
         assert!(body.contains("התחלה: 3"), "{body}");
         assert!(body.contains("פריט[א]"), "{body}");
         assert!(body.contains("פריט[ב]"), "{body}");
+    }
+
+    /// An Org image link's file name is a Typst string literal after import.
+    /// It was written raw, so a quote in the name closed the literal and what
+    /// followed was live markup.
+    #[test]
+    fn org_import_escapes_an_image_file_name() {
+        let answer = convert("org", "ksav", "[[file:pic\"name.png]]\n");
+        let body = answer["body"].as_str().unwrap();
+        assert!(body.contains("#תמונה(\"pic\\\"name.png\")"), "{body}");
+        assert!(!body.contains("]\\]"), "{body}");
     }
 }

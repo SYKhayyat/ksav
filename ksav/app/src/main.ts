@@ -93,6 +93,7 @@ import { refreshPanes } from "./tabstrip";
 import * as keymodes from "./keymodes";
 import { troubleSaid } from "./diagnostics";
 import * as structure from "./structure";
+import { docTextOf } from "./spans";
 import { renderHelp } from "./help";
 import { renderOutline, renderNotesPane, renderMarksPane, renderFindPane, drawList, LOOKS, wireRows } from "./rowlists";
 import { captureShortcut, resetShortcuts, wireSettings } from "./settingsdrawer";
@@ -107,7 +108,7 @@ import { searchPhrases, swapUntouchedStarter, wireStarter, maybeOnboard } from "
 import { wireTemplates } from "./templates";
 import { boot, scheduleAutoSnapshots, wireBoot } from "./boot";
 import { actions, actionById, runAction, toggleMinimap, minimapDeps, isRunningAction } from "./actionsurface";
-import { insertFold, hideBlockHere, hideLineHere, hiddenBreak, makeListHere, addContentsHere, replaceAll, foldToLevel, foldListsToDepth, runStructureAction, entityAct } from "./editoracts";
+import { insertFold, hideBlockHere, hideLineHere, hiddenBreak, makeListHere, addContentsHere, replaceAll, foldToLevel, foldListsToDepth, runStructureAction, runStructureActionWhenReady, entityAct } from "./editoracts";
 import { saveFileAs } from "./fileui";
 import { showChromeNotice, clearChromeNotice } from "./ribbon";
 import { openDoc, refreshBaseline, updateTitleBar, loadBody, wireDocswitch } from "./docswitch";
@@ -197,7 +198,23 @@ function structureKeymap() {
     if (!key) continue;
     const want = columnStepFor(a.id);
     const act = want === a.id ? a : structure.actionById(want);
-    if (act) out.push({ key, run: () => runStructureAction(act) });
+    if (act)
+      out.push({
+        key,
+        run: (view) => {
+          if (runStructureAction(act)) return true;
+          // No answer on the shelf yet: claim the key only when the local scan
+          // says the caret really is in this structure, so Enter in ordinary
+          // prose still makes a newline while Enter in a list that was typed a
+          // moment ago waits for the registry and makes the next item.
+          const doc = docTextOf(view.state.doc);
+          const pos = view.state.selection.main.head;
+          if (act.resolve && structure.likelyStructure(doc, pos, act.structure)) {
+            return runStructureActionWhenReady(act);
+          }
+          return false;
+        },
+      });
   }
   // #86 — the two tag selections. Not in `STRUCTURE_ACTIONS`: a tag is not the
   // kind of structure the registry's ribbon view is for. They read the same

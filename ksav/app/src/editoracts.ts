@@ -263,6 +263,85 @@ export function runStructureAction(action: structure.StructureAction, sticky = f
 }
 
 /**
+ * Run a structural operation whose engine answer has not landed yet.
+ *
+ * A key pressed on a list the writer has *just* typed arrives before the
+ * registry has answered for that caret. The key cannot wait, so it is claimed
+ * here and the answer is applied when it lands — Enter then makes the next item
+ * instead of falling through to the editor's raw line break. If the writer has
+ * kept typing while the answer was on its way, the ask is made again against
+ * the text they are actually looking at, at the caret they are actually in.
+ */
+export function runStructureActionWhenReady(
+  action: structure.StructureAction,
+  sticky = false,
+): boolean {
+  if (!runtime.view || !action.resolve) return false;
+  noteAction(action.id);
+  const first = runtime.view;
+  const doc = docTextOf(first.state.doc);
+  const caret = first.state.selection.main.head;
+  const pos = sticky ? (structure.structureNear(doc, caret)?.pos ?? caret) : caret;
+  /**
+   * What the writer typed while the answer was in flight, if it was a plain
+   * insertion at or after the caret where the key was pressed.
+   *
+   * Enter at the end of an item and the next item's words arriving before the
+   * registry answers: the words belong in the *next* item, so the engine's
+   * split is applied and the typed run is inserted where the split put the
+   * caret, not thrown away or left in front of it.
+   */
+  const typedAfter = (askedDoc: string, now: string, at: number) => {
+    let pre = 0;
+    const max = Math.min(askedDoc.length, now.length);
+    while (pre < max && askedDoc[pre] === now[pre]) pre++;
+    let suf = 0;
+    while (
+      suf < max - pre &&
+      askedDoc[askedDoc.length - 1 - suf] === now[now.length - 1 - suf]
+    )
+      suf++;
+    const removed = askedDoc.length - pre - suf;
+    if (removed !== 0 || pre < at) return null;
+    return { at: pre, text: now.slice(pre, now.length - suf) };
+  };
+  const attempt = (askedDoc: string, askedPos: number, depth: number): void => {
+    const resolve = action.resolve!;
+    void resolve(askedDoc, askedPos)
+      .then((edit) => {
+        const view = runtime.view;
+        if (!view || !edit) return;
+        const now = docTextOf(view.state.doc);
+        if (now !== askedDoc) {
+          const kept = typedAfter(askedDoc, now, askedPos);
+          if (kept) {
+            const text = edit.text.slice(0, edit.caret) + kept.text + edit.text.slice(edit.caret);
+            editDoc(text, edit.caret + kept.text.length, { scrollIntoView: true });
+            scheduleCompile();
+            requestAnimationFrame(updateContextBar);
+            return;
+          }
+          // The writer kept going in a way this cannot place. Ask again for
+          // where they are now, a bounded number of times: a key press should
+          // not become a loop of rewrites.
+          const head = view.state.selection.main.head;
+          if (depth < 4 && structure.likelyStructure(now, head, action.structure)) {
+            attempt(now, head, depth + 1);
+          }
+          return;
+        }
+        const changed = edit.text !== askedDoc;
+        editDoc(edit.text, edit.caret, { scrollIntoView: true });
+        if (changed) scheduleCompile();
+        requestAnimationFrame(updateContextBar);
+      })
+      .catch((e: unknown) => console.warn("ksav: a structural operation did not answer", e));
+  };
+  attempt(doc, pos, 0);
+  return true;
+}
+
+/**
  * Select, unwrap or remove the entity at the caret — `commandedit entity-at`
  * and the three operations that follow it.
  */

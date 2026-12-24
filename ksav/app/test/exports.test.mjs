@@ -48,10 +48,11 @@ import { stubEdits, settledEdits } from "./fakeedits.mjs";
  */
 function onScreen(pages) {
   // No hashes, which takes the blind full-redraw path — the one a webview
-  // without an IntersectionObserver takes, and the one that needs nothing of the
-  // host but somewhere to put a string. The windowed path is `preview.test.mjs`'s
+  // without an IntersectionObserver takes. The host still has to look enough
+  // like an element for the banner-preserving redraw: it reads `children` and
+  // can put back a node it does not own. The windowed path is `preview.test.mjs`'s
   // subject; what matters here is only that `currentPages` now says these.
-  drawPages({ innerHTML: "" }, pages);
+  drawPages({ innerHTML: "", children: [], insertBefore() {} }, pages);
 }
 
 // ---------------------------------------------------------------- the fakes

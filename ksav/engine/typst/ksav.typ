@@ -3252,6 +3252,14 @@
   // nested note's number instead of its own (a note `א` whose entry was `א`
   // carried the marker `ב`). The note's own place is its own registration; the
   // notes inside its body are numbered from the entry, not before the call.
+  // A zero-size inline boundary between the word (or the number) before the
+  // marker and the marker's own `context` element. The context has to stand
+  // before the hidden pre-registration so a nested note is numbered after this
+  // call, but without the boundary the bidi pass read the marker's super number
+  // as coming before a Latin digit that ends the word before it: `קטע 1#הערה[א]`
+  // set the marker to the right of the `1`. This empty box restores the run
+  // order the old sequence had, and takes no room on the line.
+  box()
   context {
     let loc = here()
     let mine = e => e.value.group == g

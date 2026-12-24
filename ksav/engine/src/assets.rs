@@ -380,6 +380,16 @@ pub fn diagnose_name(name: &str) -> Option<String> {
             escape_it(name)
         ));
     }
+    // Typst resolves an image by a virtual path, and its path grammar has no
+    // backslash: `image("a\\b.png")` fails with "path must not contain a
+    // backslash" and the asset is never reachable. A Linux or macOS writer can
+    // attach such a file, so this is refused by name with the reason here
+    // rather than passing the gate and failing later as a compiler error.
+    if name.contains('\\') {
+        return Some(format!(
+            "“{name}” contains a backslash — a document's file name uses “/” between folders"
+        ));
+    }
     None
 }
 

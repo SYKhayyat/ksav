@@ -40,7 +40,7 @@ async function serve() {
   const server = createServer(async (req, res) => {
     const url = new URL(req.url, "http://x");
     if (SERVICE.test(url.pathname)) {
-      const headers = { ...req.headers, host: target.host };
+      const headers = { ...req.headers, host: target.host, origin: target.origin };
       const up = httpRequest(
         { hostname: target.hostname, port: target.port, path: req.url, method: req.method, headers },
         (r) => {

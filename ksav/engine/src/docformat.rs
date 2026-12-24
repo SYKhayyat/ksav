@@ -2871,12 +2871,38 @@ mod tests {
                 }
             }
             if to == "org" {
-                // Org writes the nested ones inline, one inside the next.
-                assert!(
-                    out.contains("רמה1 [fn::רמה2 [fn::רמה3 [fn::רמה4]]]"),
-                    "org: the nested notes did not nest: {out}"
-                );
-                assert!(out.contains("[fn:1] "), "org: no definition: {out}");
+                // Org writes each level as a footnote definition at the end,
+                // and each definition cites the one inside it, so the chain
+                // from the body reaches every level.
+                let mut defs: std::collections::HashMap<&str, &str> =
+                    std::collections::HashMap::new();
+                for line in out.lines() {
+                    if let Some(rest) = line.strip_prefix("[fn:") {
+                        if let Some((num, body)) = rest.split_once("] ") {
+                            defs.insert(num, body);
+                        }
+                    }
+                }
+                let first = out
+                    .split("[fn:")
+                    .nth(1)
+                    .and_then(|rest| rest.split(']').next())
+                    .expect("the body must cite its note");
+                let mut seen = String::new();
+                let mut cur = first;
+                while let Some(body) = defs.get(cur) {
+                    seen.push_str(body);
+                    match body.split("[fn:").nth(1).and_then(|rest| rest.split(']').next()) {
+                        Some(next) => cur = next,
+                        None => break,
+                    }
+                }
+                for word in ["רמה1", "רמה2", "רמה3", "רמה4"] {
+                    assert!(
+                        seen.contains(word),
+                        "org: {word} is not reached from the body's note: {out}"
+                    );
+                }
             }
         }
     }

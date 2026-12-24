@@ -27,7 +27,7 @@ type Queued =
       altKey: boolean;
       metaKey: boolean;
     }
-  | { kind: "insert"; text: string }
+  | { kind: "paste"; text: string }
   | { kind: "beforeinput"; inputType: string; data: string | null };
 
 const LONGEST_HOLD_MS = 10_000;
@@ -121,7 +121,7 @@ function install(): void {
       e.preventDefault();
       e.stopImmediatePropagation();
       const text = e.clipboardData?.getData("text/plain") ?? "";
-      queue.push({ kind: "insert", text });
+      queue.push({ kind: "paste", text });
     },
     true,
   );
@@ -178,9 +178,27 @@ function replayKey(q: Extract<Queued, { kind: "key" }>): void {
   view.contentDOM.dispatchEvent(ev);
 }
 
+/**
+ * Give a held paste to the editor as a paste, not as typing.
+ *
+ * It used to be replayed with `insertText`, so a source Girsa had put on the
+ * clipboard arrived as its plain text — the engine was never asked for the
+ * packet — and the macro recorder saw typing where the writer pasted. A
+ * synthetic paste event goes through the same handler the writer's Ctrl+V
+ * does, and that handler is the one that knows about a packet.
+ */
+function replayPaste(text: string): void {
+  const view = runtime.view;
+  if (!view) return;
+  const data = new DataTransfer();
+  data.setData("text/plain", text);
+  const ev = new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true });
+  if (view.contentDOM.dispatchEvent(ev)) insertText(text);
+}
+
 function replay(q: Queued): void {
-  if (q.kind === "insert") {
-    insertText(q.text);
+  if (q.kind === "paste") {
+    replayPaste(q.text);
     return;
   }
   if (q.kind === "beforeinput") {

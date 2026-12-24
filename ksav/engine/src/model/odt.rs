@@ -53,6 +53,7 @@ pub fn export(doc: &Document, assets: &Assets) -> Exported {
         next_heading: 0,
         index_marks: package::collect_index_marks(&doc.body),
         next_mark: 0,
+        anchor_numbers: package::anchor_numbers(&doc.body),
     };
     x.write_flow(&doc.body);
     x.finish()
@@ -93,6 +94,7 @@ struct Exporter<'a> {
     next_heading: u32,
     index_marks: Vec<package::IndexMark>,
     next_mark: u32,
+    anchor_numbers: HashMap<String, u32>,
 }
 
 /// One open note: its label (`1`, `1.1`, `1.1.1`) and the child notes
@@ -404,6 +406,9 @@ impl Exporter<'_> {
                 self.out.push_str("<text:bookmark text:name=\"ksav_ref_");
                 self.out.push_str(&id.to_string());
                 self.out.push_str("\"/>");
+                if let Some(number) = self.anchor_numbers.get(&a.name) {
+                    self.write_text(&number.to_string());
+                }
             }
             Inline::Reference(r) => {
                 let id = self.bookmark_id(&r.name);
@@ -412,7 +417,11 @@ impl Exporter<'_> {
                 );
                 self.out.push_str(&id.to_string());
                 self.out.push_str("\">");
-                self.write_text(&r.name);
+                let shown = self
+                    .anchor_numbers
+                    .get(&r.name)
+                    .map_or_else(|| "?".to_string(), u32::to_string);
+                self.write_text(&shown);
                 self.out.push_str("</text:bookmark-ref>");
             }
             Inline::Image(image) => self.write_image(image),
@@ -1833,6 +1842,18 @@ mod tests {
             !exported.warnings.iter().any(|w| w.feature == "#תוכן"),
             "contents was warned about: {:?}",
             exported.warnings
+        );
+    }
+
+    #[test]
+    fn an_anchor_and_a_reference_print_their_numbers() {
+        let body = "#סמן(\"start\") first #הפניה(\"start\")\n";
+        let (_exported, files) = package(body, &rtl_setup(), &Assets::default());
+        let content = text_of(&files, "content.xml");
+        assert!(content.contains("/>1"), "the anchor did not print its number: {content}");
+        assert!(
+            content.contains(">1</text:bookmark-ref>"),
+            "the reference did not print its number: {content}"
         );
     }
 

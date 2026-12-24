@@ -55,6 +55,7 @@ pub fn export(doc: &Document, assets: &Assets) -> Exported {
         next_heading: 0,
         index_marks: package::collect_index_marks(&doc.body),
         next_mark: 0,
+        anchor_numbers: package::anchor_numbers(&doc.body),
     };
     x.write_chapters();
     x.finish()
@@ -118,6 +119,7 @@ struct Exporter<'a> {
     next_heading: u32,
     index_marks: Vec<package::IndexMark>,
     next_mark: u32,
+    anchor_numbers: HashMap<String, u32>,
 }
 
 #[derive(Debug, Clone)]
@@ -430,10 +432,17 @@ impl Exporter<'_> {
                 self.anchor_chapter.insert(id, self.chapter_xhtml.len());
                 self.out
                     .push_str(&format!("<span id=\"ksav_ref_{id}\"></span>"));
+                if let Some(number) = self.anchor_numbers.get(&a.name) {
+                    self.write_text(&number.to_string());
+                }
             }
             Inline::Reference(r) => {
                 let id = self.bookmark_id(&r.name);
-                let name = escape_text(&r.name);
+                let name = self
+                    .anchor_numbers
+                    .get(&r.name)
+                    .map_or_else(|| "?".to_string(), u32::to_string);
+                let name = escape_text(&name);
                 // Written as a fragment of this chapter; `write_chapters`
                 // rewrites it to `chapterK.xhtml#ksav_ref_N` when the anchor
                 // turns out to live in another file (a later chapter is not
@@ -1506,7 +1515,11 @@ mod tests {
             two.contains("href=\"chapter1.xhtml#ksav_ref_2\""),
             "a reference into another chapter must link into that chapter: {two}"
         );
-        assert!(two.contains(">יסוד</a>"));
+        assert!(two.contains(">1</a>"), "the reference prints the anchor's number");
+        assert!(
+            one.contains("</span>1"),
+            "the anchor prints its own number"
+        );
 
         let css = text_of(&files, "OEBPS/style.css");
         assert!(
@@ -1604,6 +1617,15 @@ mod tests {
             "contents was warned about: {:?}",
             exported.warnings
         );
+    }
+
+    #[test]
+    fn an_anchor_and_a_reference_print_their_numbers() {
+        let body = "#סמן(\"start\") first #הפניה(\"start\")\n";
+        let (_exported, files) = package(body, &rtl_setup(), &Assets::default());
+        let one = text_of(&files, "OEBPS/text/chapter1.xhtml");
+        assert!(one.contains("</span>1"), "the anchor did not print its number: {one}");
+        assert!(one.contains(">1</a>"), "the reference did not print its number: {one}");
     }
 
     #[test]

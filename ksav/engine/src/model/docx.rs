@@ -101,6 +101,7 @@ pub fn export(doc: &Document, assets: &Assets) -> Exported {
         next_heading: 0,
         index_marks: package::collect_index_marks(&doc.body),
         next_mark: 0,
+        anchor_numbers: package::anchor_numbers(&doc.body),
     };
     x.write_flow(&doc.body);
     x.finish()
@@ -139,6 +140,7 @@ struct Exporter<'a> {
     next_heading: u32,
     index_marks: Vec<package::IndexMark>,
     next_mark: u32,
+    anchor_numbers: HashMap<String, u32>,
 }
 
 /// One open note: its label (`1`, `1.1`, `1.1.1`) and the child notes
@@ -721,6 +723,10 @@ impl Exporter<'_> {
                 self.out.push_str(&format!(
                     "<w:bookmarkStart w:id=\"{id}\" w:name=\"ksav_ref_{id}\"/><w:bookmarkEnd w:id=\"{id}\"/>"
                 ));
+                if let Some(number) = self.anchor_numbers.get(&a.name) {
+                    let props = props.clone();
+                    self.write_text(&number.to_string(), &props);
+                }
             }
             Inline::Reference(r) => {
                 let id = self.bookmark_id(&r.name);
@@ -728,9 +734,13 @@ impl Exporter<'_> {
                     rstyle: Some("Hyperlink"),
                     ..props.clone()
                 };
+                let shown = self
+                    .anchor_numbers
+                    .get(&r.name)
+                    .map_or_else(|| "?".to_string(), u32::to_string);
                 self.out
                     .push_str(&format!("<w:hyperlink w:anchor=\"ksav_ref_{id}\">"));
-                self.write_text(&r.name, &props);
+                self.write_text(&shown, &props);
                 self.out.push_str("</w:hyperlink>");
             }
             Inline::Image(image) => self.write_image(image, props),
@@ -2900,6 +2910,17 @@ mod tests {
             "contents was warned about: {:?}",
             exported.warnings
         );
+    }
+
+    #[test]
+    fn an_anchor_and_a_reference_print_their_numbers() {
+        let body = "#סמן(\"start\") first #הפניה(\"start\")\n";
+        let cfg = rtl_setup();
+        let (_exported, files) = package(body, &cfg, &Assets::default());
+        let document = text_of(&files, "word/document.xml");
+        let text = all_text(&document);
+        assert_eq!(text.matches('1').count(), 2, "expected two 1s, got {text:?}");
+        assert!(!text.contains("start"), "the anchor name was printed: {text:?}");
     }
 
     #[test]

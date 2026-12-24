@@ -867,6 +867,91 @@ fn value_text(value: &Value) -> String {
     }
 }
 
+/// The number each `#סמן` prints: its 1-based place among all anchors in
+/// document order, as the prelude's `_xref_number` counts them. A name that
+/// appears more than once is numbered by its first appearance, matching the
+/// prelude's `position`.
+#[must_use]
+pub fn anchor_numbers(flow: &Flow) -> HashMap<String, u32> {
+    let mut out = HashMap::new();
+    let mut next = 0u32;
+    collect_anchor_flow(flow, &mut next, &mut out);
+    out
+}
+
+fn collect_anchor_flow(flow: &Flow, next: &mut u32, out: &mut HashMap<String, u32>) {
+    for block in &flow.blocks {
+        match &block.kind {
+            BlockKind::Paragraph(inlines) => collect_anchor_inlines(inlines, next, out),
+            BlockKind::Heading(h) => collect_anchor_inlines(&h.body, next, out),
+            BlockKind::List(l) => {
+                for entry in &l.items {
+                    match entry {
+                        ListEntry::Item(item) => collect_anchor_flow(item, next, out),
+                        ListEntry::Other(inline) => {
+                            collect_anchor_inlines(std::slice::from_ref(inline), next, out)
+                        }
+                    }
+                }
+            }
+            BlockKind::Table(t) => {
+                for row in &t.rows {
+                    for cell in row {
+                        collect_anchor_flow(&cell.body, next, out);
+                    }
+                }
+            }
+            BlockKind::Parallel(p) => {
+                if let Some(left) = &p.left {
+                    collect_anchor_flow(left, next, out);
+                }
+                if let Some(right) = &p.right {
+                    collect_anchor_flow(right, next, out);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn collect_anchor_inlines(inlines: &[Inline], next: &mut u32, out: &mut HashMap<String, u32>) {
+    for inline in inlines {
+        match inline {
+            Inline::Marked(m) => collect_anchor_inlines(&m.body, next, out),
+            Inline::Note(n) => collect_anchor_flow(&n.body, next, out),
+            Inline::Anchor(a) => {
+                *next += 1;
+                out.entry(a.name.clone()).or_insert(*next);
+            }
+            Inline::Call(c) => {
+                if let Some(args) = &c.args {
+                    for value in &args.positional {
+                        collect_anchor_value(value, next, out);
+                    }
+                    for opt in &args.named {
+                        collect_anchor_value(&opt.value, next, out);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn collect_anchor_value(value: &Value, next: &mut u32, out: &mut HashMap<String, u32>) {
+    match value {
+        Value::Content(flow) => collect_anchor_flow(flow, next, out),
+        Value::Inline(inline) => {
+            collect_anchor_inlines(std::slice::from_ref(inline), next, out)
+        }
+        Value::List(items) => items.iter().for_each(|v| collect_anchor_value(v, next, out)),
+        Value::Map(pairs) => pairs
+            .iter()
+            .for_each(|(_, v)| collect_anchor_value(v, next, out)),
+        _ => {}
+    }
+}
+
 /// Every collected mark in a document, in the order the writers meet them, at
 /// any depth: inside notes, notes on notes, table cells, lists and the content
 /// bodies of other commands.

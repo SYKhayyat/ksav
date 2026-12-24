@@ -440,9 +440,12 @@ export class FootnoteWidget extends WidgetType {
     return s;
   }
   // A click on the marker goes to its note (`followMarker`), so the editor has
-  // to hear the release; a widget keeps every event to itself otherwise.
+  // to hear the release; a widget keeps every event to itself otherwise. The
+  // right-click is the other door to the same note: `openNoteMenu` is reached
+  // from the editor's `contextmenu` handler, and a widget that swallowed that
+  // event left a writer right-clicking the marker with nothing happening.
   ignoreEvent(e: Event) {
-    return e.type !== "mouseup";
+    return e.type !== "mouseup" && e.type !== "contextmenu";
   }
 }
 /**

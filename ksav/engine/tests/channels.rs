@@ -739,3 +739,24 @@ fn a_note_into_a_region_alone_still_prints_and_numbers_with_its_peers() {
         "the second entry never printed"
     );
 }
+
+/// A note nested inside a note of the **same** channel does not move the outer
+/// marker's number.
+///
+/// The hidden pre-registration that makes a nested note register runs in the
+/// outer note's own flow. Ranking the outer marker after it counted the nested
+/// note first, so the first note printed marker ב while its entry was numbered
+/// א — a reader sent to the second entry from the first note's call.
+#[test]
+fn a_note_nested_in_its_own_channel_keeps_the_outer_markers_number() {
+    let runs = render("#מדף_א[AAA#מדף_א[BBB]]\n\n#מדף_א[CCC]\n");
+    let body_markers: String = runs
+        .iter()
+        .filter(|r| r.page == 1 && r.y < 200.0 && r.size < 6.0)
+        .map(|r| r.text.trim())
+        .collect();
+    assert_eq!(
+        body_markers, "אג",
+        "the first call carries the nested note's number, not its own: {body_markers:?}"
+    );
+}

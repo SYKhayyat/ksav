@@ -3234,13 +3234,17 @@
   // r's window under channel c, which may never have declared any region —
   // and re-deriving answers "c", which loses the entry in silence.
   [#metadata((group: g, body: body, own: own, אזור: אזור))#lbl]
-  // Force nested groups to register in this same pass, in a zero-size inline box
-  // so it can never break the line the marker sits on — including when a band
-  // re-displays this body and the machinery runs again inside it.
-  box(place(hide(body)))
   // The marker's number is this note's rank among the *real* notes of its own
   // group in `scope` — read out of a query, never a counter, so it converges and
   // so an apparatus re-display cannot count itself.
+  //
+  // **This context stands before the hidden pre-registration, and it has to.**
+  // The pre-registration below is what makes nested notes register in the same
+  // pass, and it sits in this note's own flow — so a nested note of the *same*
+  // channel ranked before the outer marker and the outer marker printed the
+  // nested note's number instead of its own (a note `א` whose entry was `א`
+  // carried the marker `ב`). The note's own place is its own registration; the
+  // notes inside its body are numbered from the entry, not before the call.
   context {
     let loc = here()
     let mine = e => e.value.group == g
@@ -3288,6 +3292,10 @@
     // would name a note the reader cannot find.
     if שם != none { _xn_mark(שם, _ap_mark(cfg, g, n)) }
   }
+  // Force nested groups to register in this same pass, in a zero-size inline box
+  // so it can never break the line the marker sits on — including when a band
+  // re-displays this body and the machinery runs again inside it.
+  box(place(hide(body)))
 }
 
 // Every note of an apparatus that is a real note rather than an apparatus

@@ -89,7 +89,7 @@ import { applyPreview, drawCurrentInto } from "./preview";
 import { sourceViews, toEveryPane, wirePanes } from "./panestate";
 import { renderPanes, refreshPaneHeads } from "./panehost";
 import { invalidateScrollMap, followCaretInPreview, followNotes } from "./panescroll";
-import { refreshPanes } from "./tabstrip";
+import { refreshPanes, refreshTabStrip } from "./tabstrip";
 import * as keymodes from "./keymodes";
 import { troubleSaid } from "./diagnostics";
 import * as structure from "./structure";
@@ -793,6 +793,11 @@ function applySettingChange(key: import("./settings").Field, value: unknown): vo
     );
   } else if (key === "zoom" || key === "fitWidth") {
     applyPreview();
+  } else if (key === "tabStrip") {
+    // The strip is drawn once by the chrome; changing when it is visible has to
+    // redraw it now rather than leave the old strip on screen until something
+    // else happens to re-render the window.
+    refreshTabStrip();
   } else if (key === "sourceZoom") {
     applySourceZoom();
   } else if (key === "autoSnapshot" || key === "autoSnapshotMinutes") {

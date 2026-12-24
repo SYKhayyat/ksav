@@ -440,6 +440,15 @@ export async function run() {
     check("with what that document said before", restored.font, "David Libre");
   }
 
+  {
+    // The tab strip is built once and only rebuilt when told; changing when it
+    // is visible from the settings drawer used to leave the old strip on screen.
+    const main = readFileSync(path.join(SRC, "main.ts"), "utf8");
+    const at = main.indexOf("function applySettingChange");
+    const body = main.slice(at, main.indexOf("\n}", at));
+    ok("changing the tab strip setting redraws it", /key === "tabStrip"[\s\S]{0,400}refreshTabStrip\(\)/u.test(body));
+  }
+
   everyPreferenceHasAControl();
   eachSyncSwitchGatesItsOwnBehaviour();
   // **Called, which the first version of this fence was not.** It was written as

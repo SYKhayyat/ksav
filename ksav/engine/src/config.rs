@@ -924,6 +924,13 @@ impl DocConfig {
         // value that leaves nothing is still refused — and now says so, which is
         // the whole of what was missing.
         let (sheet_w, sheet_h) = sheet_cm_of(&cfg);
+        // Read before the margins, because the gutter is part of the inner
+        // margin and takes width out of the text region just as a margin does.
+        // The pair check alone was blind to it: inner 9 + outer 9 + gutter 5 on
+        // A4 passed every check and left a text width of −2 cm.
+        if let Some(g) = clamped(&mut cfg, v, "gutter_cm", 0.0, 5.0) {
+            cfg.gutter_cm = g;
+        }
 
         // **`margin_cm` is bounded by the sheet, and it is bounded here rather
         // than where it used to be.** It was `0.0..7.0`, with the comment
@@ -940,7 +947,12 @@ impl DocConfig {
         // this line ran *before* the page size was read, so the sheet was not
         // known yet. **A bound that depends on the sheet has to be evaluated
         // after the sheet is known**, which is the whole lesson of #15.
-        let uniform_hi = ((sheet_w.min(sheet_h) - MIN_TEXT_CM) / 2.0).max(0.0);
+        // A uniform margin lands on *both* horizontal edges, and the gutter adds
+        // another width to the inner one, so its bound is the tighter of the two
+        // axes with the gutter taken off the width.
+        let uniform_hi = (((sheet_w - cfg.gutter_cm - MIN_TEXT_CM) / 2.0)
+            .min((sheet_h - MIN_TEXT_CM) / 2.0))
+        .max(0.0);
         if let Some(m) = clamped(&mut cfg, v, "margin_cm", 0.0, uniform_hi) {
             cfg.margin_cm = m;
         }
@@ -989,12 +1001,20 @@ impl DocConfig {
             let (a_set, b_set) = (margin_slot(&cfg, a_key), margin_slot(&cfg, b_key));
             let a = a_set.unwrap_or(cfg.margin_cm);
             let b = b_set.unwrap_or(cfg.margin_cm);
-            if a + b <= allow {
+            // Only the inner/outer pair carries the gutter, and it is on the
+            // inner edge alone.
+            let gutter = if a_key == "margin_inner_cm" {
+                cfg.gutter_cm
+            } else {
+                0.0
+            };
+            let a_eff = a + gutter;
+            if a_eff + b <= allow {
                 continue;
             }
             let (key, asked, other) = match (a_set, b_set) {
                 (Some(_), None) => (a_key, a, b),
-                (None, Some(_)) => (b_key, b, a),
+                (None, Some(_)) => (b_key, b, a_eff),
                 // **The larger margin gives way**, not the second one. The first
                 // version of this took the second, and it was wrong in a way the
                 // pre-existing fence caught at once: `inner 13, outer 0` on a
@@ -1004,12 +1024,22 @@ impl DocConfig {
                 // anyway. Moving the larger makes the pair sum to exactly the
                 // allowance, and the other edge is by construction the smaller,
                 // so the result is never negative. A tie goes to the second, so
-                // the choice is total and reproducible.
-                (Some(_), Some(_)) if a > b => (a_key, a, b),
-                (Some(_), Some(_)) => (b_key, b, a),
+                // the choice is total and reproducible. The inner side is
+                // compared *with* its gutter, which is part of what it costs
+                // the text region.
+                (Some(_), Some(_)) if a_eff > b => (a_key, a, b),
+                (Some(_), Some(_)) => (b_key, b, a_eff),
                 (None, None) => continue,
             };
-            let used = (allow - other).max(0.0);
+            // `other` already includes the gutter where it belongs to the edge
+            // that was not moved; if the inner margin is the one being moved,
+            // the gutter stays and comes off its share too.
+            let keeps_gutter = if key == "margin_inner_cm" {
+                cfg.gutter_cm
+            } else {
+                0.0
+            };
+            let used = (allow - other - keeps_gutter).max(0.0);
             if let Some(slot) = margin_slot_mut(&mut cfg, key) {
                 *slot = Some(used);
             }
@@ -1020,9 +1050,6 @@ impl DocConfig {
             });
         }
 
-        if let Some(g) = clamped(&mut cfg, v, "gutter_cm", 0.0, 5.0) {
-            cfg.gutter_cm = g;
-        }
         // A custom page size, in centimetres. **Both or neither**: Typst's
         // `width`/`height` override `paper` entirely, so a width with no height
         // would keep the named paper's height and produce a shape nobody asked

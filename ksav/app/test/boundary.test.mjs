@@ -162,7 +162,11 @@ const codeLines = (body) =>
 // ranges a narrowed box shows (`narrowedTo`), so a find in a notes box stays
 // inside the bodies on screen. That is the view's own range, not a question
 // the engine answers.
-const READERS = 77;
+// 77 → 78: `parts.ts` closes a parallel declaration's parenthesis with
+// `matchGroup` from `spans.ts` rather than a private bracket counter, so it
+// reads the grammar the one way (the same reason the depth fence forbids the
+// counter it replaced).
+const READERS = 78;
 
 /** The debt may shrink; a new entry needs an issue and a service that answers it. */
 const DEBT = MODEL.length;

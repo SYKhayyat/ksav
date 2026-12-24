@@ -10,6 +10,8 @@
 // cycle in it waiting to happen, and it is much easier to be sure of that here
 // than by opening forty documents and looking.
 
+import { matchGroup } from "./spans";
+
 /** One document as the request carries it. */
 export interface Part {
   name: string;
@@ -74,7 +76,7 @@ function parallelNames(body: string): string[] {
   let m: RegExpExecArray | null;
   while ((m = start.exec(body))) {
     const open = m.index + m[0].length - 1;
-    const close = matchingParen(body, open);
+    const close = matchGroup(body, open) ?? -1;
     if (close < 0) continue;
     // The call must own its line: only whitespace (or a comment) may follow it.
     const lineEnd = body.indexOf("\n", close);
@@ -84,25 +86,6 @@ function parallelNames(body: string): string[] {
     if (first) out.push(first);
   }
   return out;
-}
-
-/** The index of the `)` matching the `(` at `open`, or -1 if it never closes. */
-function matchingParen(text: string, open: number): number {
-  let depth = 0;
-  for (let i = open; i < text.length; i++) {
-    const ch = text[i];
-    if (ch === '"' || ch === "'") {
-      i = stringEnd(text, i);
-      if (i < 0) return -1;
-      continue;
-    }
-    if (ch === "(") depth++;
-    else if (ch === ")") {
-      depth--;
-      if (depth === 0) return i;
-    }
-  }
-  return -1;
 }
 
 /** The index of the closing quote of the string opening at `at`, or -1. */

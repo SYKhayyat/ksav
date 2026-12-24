@@ -132,8 +132,8 @@ export const VALUE = {
 /** The engines, by the name `ksav --engine` takes. Typst is the reference. */
 const ENGINES = [
   { id: "typst", name: "Typst", tex: false },
-  { id: "latex", name: "LuaLaTeX", tex: true },
-  { id: "context", name: "ConTeXt", tex: true },
+  { id: "latex", name: "LuaLaTeX", tex: true, bin: "lualatex" },
+  { id: "context", name: "ConTeXt", tex: true, bin: "context" },
 ];
 
 // ---------------------------------------------------------------- the generator
@@ -365,11 +365,15 @@ if (!bin) {
   console.log("✗ grammarwalk: no ksav release binary (cargo build --release in ksav/engine)");
   process.exit(REQUIRED ? 1 : 0);
 }
-const missingTex = ["lualatex", "context"].filter((b) => !onPath(b));
-if (missingTex.length) {
-  console.log(`- grammarwalk: not measured here — no ${missingTex.join(" or ")} on the PATH (the flake's \`tex\` shell has both)`);
-  process.exit(REQUIRED_TEX ? 1 : 0);
-}
+// A missing TeX engine skips that engine, not the reference one: the Typst
+// walk needs nothing but the binary and still has to run on a machine without
+// the flake's `tex` shell. `KSAV_REQUIRE_TEX` turns the skip into a failure.
+const measured = ENGINES.filter((spec) => {
+  if (!spec.tex || onPath(spec.bin)) return true;
+  console.log(`- grammarwalk: ${spec.name} not measured here — no ${spec.bin} on the PATH (the flake's \`tex\` shell has both)`);
+  return false;
+});
+if (measured.length < ENGINES.length && REQUIRED_TEX) process.exit(1);
 const engine = await engineServer();
 if (!engine) {
   console.log("✗ grammarwalk: the engine server did not start");
@@ -389,7 +393,7 @@ console.log(
     `replay with KSAV_GRAMMAR_SEED=${SEED} KSAV_GRAMMAR=${COUNT}`,
 );
 
-for (const spec of ENGINES) {
+for (const spec of measured) {
   const { pool, docs } = generate(spec.id, COUNT, SEED);
   const builds = [];
   const witnesses = [];
@@ -474,7 +478,7 @@ engine.stop();
 if (process.env.KSAV_RULES_KEEP) console.log(`kept: ${work}`);
 else rmSync(work, { recursive: true, force: true });
 
-const EXPECTED_RESULTS = ENGINES.length * 5;
+const EXPECTED_RESULTS = measured.length * 5;
 const verdict = judge("grammarwalk", results, { complete: results.length === EXPECTED_RESULTS });
 process.exitCode = verdict ? 1 : 0;
 }

@@ -254,7 +254,11 @@ export async function gist(text: string, limit = GIST): Promise<string> {
  */
 export function outlineList(items: readonly OutlineRow[]): PanelList {
   if (!items.length) return { rows: [], empty: "noHeadings", hidden: 0 };
-  const shallowest = Math.min(...items.map((i) => i.level));
+  // A loop and not `Math.min(...levels)`: a sefer's outline can hold more
+  // headings than a call can take arguments, and the spread overflows the
+  // stack right about there.
+  let shallowest = items[0].level;
+  for (const it of items) if (it.level < shallowest) shallowest = it.level;
   return {
     rows: items.map((it) => ({
       does: { kind: "jump", at: it.from },

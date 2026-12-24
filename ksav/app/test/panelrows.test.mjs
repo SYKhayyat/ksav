@@ -113,6 +113,19 @@ export async function run() {
     check("…and lists nothing", list.rows, []);
   }
   {
+    // A long sefer's outline is still an outline: spreading every level into
+    // one Math.min call overflows the argument stack around a hundred and
+    // fifty thousand headings and throws before a single row is drawn.
+    const many = Array.from({ length: 200000 }, (_, i) => ({
+      level: (i % 3) + 1,
+      title: "כותרת " + i,
+      from: i * 10,
+      section: true,
+    }));
+    const list = outlineList(many);
+    check("an outline of very many headings is listed", list.rows.length, many.length);
+  }
+  {
     // The outline's jump lands on the heading's own words so the preview can
     // follow the click. A heading written across lines is still the same
     // heading, and its title is not on the line the command opens.

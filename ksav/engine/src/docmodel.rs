@@ -746,16 +746,44 @@ fn gematria(numeral: &str) -> u32 {
     }
 }
 
-fn suffix_of(numeral: &str) -> String {
-    numeral
-        .trim()
-        .chars()
-        .rev()
-        .take_while(|c| matches!(c, '׳' | '״' | '\'' | '"'))
-        .collect::<String>()
-        .chars()
-        .rev()
-        .collect()
+/// How a Hebrew number carries its marks: none, a geresh after it, or the
+/// gershayim **inside** it before the last letter (`י״א`, never `יא״`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Marks {
+    Bare,
+    Geresh,
+    Gershayim,
+}
+
+/// The convention a written numeral uses. `א׳` is a single letter and looks the
+/// same under both marked conventions; it is read as the trailing geresh, which
+/// is what a series that keeps writing `ב׳`, `ג׳` does. A two-letter number with
+/// its mark inside settles the question: `י״א` is gershayim, `יג׳` is geresh.
+fn marks_of(numeral: &str) -> Marks {
+    let s = numeral.trim();
+    if s.contains('״') || s.contains('"') {
+        Marks::Gershayim
+    } else if s.ends_with('׳') || s.ends_with('\'') {
+        Marks::Geresh
+    } else {
+        Marks::Bare
+    }
+}
+
+/// `bare` with its marks put where the convention puts them.
+fn with_marks(bare: &str, marks: Marks) -> String {
+    let letters: Vec<char> = bare.chars().collect();
+    match marks {
+        Marks::Bare => bare.to_string(),
+        Marks::Geresh => format!("{bare}׳"),
+        Marks::Gershayim if letters.len() >= 2 => {
+            let mut out: String = letters[..letters.len() - 1].iter().collect();
+            out.push('״');
+            out.push(letters[letters.len() - 1]);
+            out
+        }
+        Marks::Gershayim => format!("{bare}׳"),
+    }
 }
 
 #[derive(Clone)]
@@ -813,6 +841,19 @@ struct Restart {
     kind: &'static str,
 }
 
+/// Does this restart command name a series of its own? `#התחל_מספור(שם: "דעות")`
+/// restarts only דעות; an empty argument list — or an explicit `none` — is the
+/// unnamed restart, which governs every series including simanim.
+fn names_another_series(text: &str, c: &Call) -> bool {
+    let Some((a, b)) = c.args else { return false };
+    let s = text[a..b].trim();
+    if s.is_empty() {
+        return false;
+    }
+    let value = s.split_once(':').map(|(_, v)| v.trim()).unwrap_or(s);
+    !matches!(value, "" | "none")
+}
+
 fn restarts(
     text: &str,
     facts: &Facts,
@@ -824,6 +865,9 @@ fn restarts(
     let mut out = Vec::new();
     for c in calls {
         if matches!(c.name.as_str(), "התחל_מספור" | "restart_numbering") {
+            if names_another_series(text, c) {
+                continue;
+            }
             out.push(Restart {
                 at: c.from,
                 kind: "restart",
@@ -872,13 +916,13 @@ fn sequence_rows(text: &str) -> Vec<NumberedRow> {
         let mut mark = 0usize;
         let mut before = 0u32;
         let mut count = 0u32;
-        let mut suffix: Option<String> = None;
+        let mut style = Marks::Bare;
         for c in &nodes {
             while mark < marks.len() && marks[mark].at <= c.from {
                 if marks[mark].kind == "restart" {
                     before = count;
                     count = 0;
-                    suffix = None;
+                    style = Marks::Bare;
                 } else {
                     count = before;
                 }
@@ -886,7 +930,7 @@ fn sequence_rows(text: &str) -> Vec<NumberedRow> {
             }
             if series.reset_by.contains(&c.name.as_str()) {
                 count = 0;
-                suffix = None;
+                style = Marks::Bare;
                 continue;
             }
             if !series.names.contains(&c.name.as_str()) || c.bodies.is_empty() {
@@ -898,14 +942,11 @@ fn sequence_rows(text: &str) -> Vec<NumberedRow> {
                 continue;
             }
             count += 1;
-            if suffix.is_none() {
-                suffix = Some(suffix_of(written));
+            let own = marks_of(written);
+            if own != Marks::Bare {
+                style = own;
             }
-            let wanted = format!(
-                "{}{}",
-                hebrew_numeral(count),
-                suffix.clone().unwrap_or_default()
-            );
+            let wanted = with_marks(&hebrew_numeral(count), if own == Marks::Bare { style } else { own });
             out.push(NumberedRow {
                 name: c.name.clone(),
                 from: bf,
@@ -962,7 +1003,7 @@ fn continue_series_numbering(text: &str, at: usize, snippet: &str) -> String {
     if value == 0 {
         return snippet.to_string();
     }
-    let next = format!("{}{}", hebrew_numeral(value + 1), suffix_of(written));
+    let next = with_marks(&hebrew_numeral(value + 1), marks_of(written));
     // Only the first group, off the lexer — the brackets are the lexer's to
     // find (#304). The title is the writer's and the caret is in it.
     let sfacts = scan_bytes(snippet, false);
@@ -4168,5 +4209,51 @@ mod tests {
             "{answer}"
         );
         assert_eq!(span["title"], "תּוֹכֵן 😀");
+    }
+
+    #[test]
+    fn gershayim_inside_a_number_is_not_a_mismatch() {
+        // A sefer numbered the way a sefer is printed: א׳, ב׳ … י׳, then י״א.
+        // The mark moves *inside* the number once it has two letters.
+        let rows = |text: &str| -> Vec<(String, String)> {
+            sequence_rows(text)
+                .into_iter()
+                .map(|r| (r.written, r.wanted))
+                .collect()
+        };
+        let correct = "#סימן[א׳][א]\n#סימן[ב׳][ב]\n#סימן[ג׳][ג]\n#סימן[ד׳][ד]\n#סימן[ה׳][ה]\n#סימן[ו׳][ו]\n#סימן[ז׳][ז]\n#סימן[ח׳][ח]\n#סימן[ט׳][ט]\n#סימן[י׳][י]\n#סימן[י״א][יא]\n";
+        let got = rows(correct);
+        assert!(
+            got.iter().all(|(w, want)| w == want),
+            "a correct gershayim series was reported out of sequence: {got:?}"
+        );
+        let wrong = correct.replace("י״א", "י״ב");
+        assert_eq!(rows(&wrong).last().unwrap().1, "י״א");
+        let answer = value(numbering_request(
+            &json!({ "text": wrong, "op": "resequence" }).to_string(),
+        ));
+        assert!(answer["text"].as_str().unwrap().contains("#סימן[י״א][יא]"));
+    }
+
+    #[test]
+    fn a_restart_for_another_named_series_does_not_restart_a_siman() {
+        let text = "#סימן[א׳][א]\n#התחל_מספור(שם: \"דעות\")\n#סימן[ב׳][ב]\n";
+        let wanted: Vec<String> = sequence_rows(text).into_iter().map(|r| r.wanted).collect();
+        assert_eq!(wanted, ["א׳", "ב׳"], "a named-series restart reset the simanim");
+        let answer = value(numbering_request(
+            &json!({ "text": text, "op": "resequence" }).to_string(),
+        ));
+        assert_eq!(answer["changed"], 0, "{answer}");
+    }
+
+    #[test]
+    fn continuing_a_gershayim_series_keeps_its_gershayim() {
+        let text = "#סימן[א׳][א]\n#סימן[י״א][יא]\n\n";
+        let end: usize = text.chars().map(char::len_utf16).sum();
+        let answer = value(numbering_request(
+            &json!({ "text": text, "op": "continue", "pos": end, "snippet": "#סימן[א׳][|]" })
+                .to_string(),
+        ));
+        assert_eq!(answer["snippet"], "#סימן[י״ב][|]");
     }
 }

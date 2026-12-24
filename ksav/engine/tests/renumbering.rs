@@ -276,3 +276,43 @@ fn a_side_column_still_stacks_its_notes_when_two_share_a_number() {
     heights.dedup();
     assert_eq!(heights.len(), 3, "two sidenotes were stacked at one height");
 }
+
+#[test]
+fn continuing_after_a_manual_restart_keeps_the_original_count() {
+    // A hand-placed restart, one endnote under it, then a continue: the
+    // continue undoes the restart for everything after it, so the third endnote
+    // is counted with the first and reads 3 — both at its marker and in the
+    // collected section.
+    let body = concat!(
+        "ראשון#הערתסיום[ראשון]\n\n",
+        "#התחל_מספור()\n\n",
+        "שני#הערתסיום[שני]\n\n",
+        "#המשך_מספור()\n\n",
+        "שלישי#הערתסיום[שלישי]\n\n",
+        "#הערות_בסוף()\n"
+    );
+    let lines = lines_of(body);
+    let hits = |word: &str| -> Vec<String> {
+        lines.iter().filter(|l| l.contains(word)).cloned().collect()
+    };
+    let digits = |line: &str| -> String {
+        line.chars().filter(char::is_ascii_digit).collect()
+    };
+    let second = hits("שני");
+    assert!(!second.is_empty(), "{lines:?}");
+    for line in &second {
+        assert_eq!(digits(line), "1", "{line:?} in {lines:?}");
+    }
+    let third = hits("שלישי");
+    assert!(
+        third.len() >= 2,
+        "the marker and the collected entry should both print: {lines:?}"
+    );
+    for line in &third {
+        assert_eq!(digits(line), "3", "{line:?} in {lines:?}");
+    }
+    assert!(
+        third.iter().any(|l| l.contains("שלישי3")),
+        "the marker did not continue: {third:?}"
+    );
+}

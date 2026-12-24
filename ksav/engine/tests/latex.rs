@@ -1972,7 +1972,7 @@ fn deep_notes_in_each_series_with_niqqud_and_mixed_direction_build() {
         "\\footnoteEtext{ה}",
         "בְּרֵאשִׁית",
         "(Rashi 12a)",
-        "-{}-",
+        "–",
     ] {
         assert!(body.contains(want), "{want:?} missing from:\n{body}");
     }

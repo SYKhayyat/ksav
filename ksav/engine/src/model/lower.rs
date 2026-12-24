@@ -488,11 +488,8 @@ impl Cx<'_> {
                     }
                 }
                 SyntaxKind::Shorthand => {
-                    // Keep the writer's own spelling (`--`, `...`): each engine
-                    // is the one that knows how to print it, and the TeX engines
-                    // escape a run of hyphens so it does not become a ligature.
-                    if node.cast::<ast::Shorthand>().is_some() {
-                        b.inline(Inline::Text(self.source[span.from..span.to].to_string()), span);
+                    if let Some(shorthand) = node.cast::<ast::Shorthand>() {
+                        b.inline(Inline::Text(shorthand.get().to_string()), span);
                     }
                 }
                 SyntaxKind::SmartQuote => {

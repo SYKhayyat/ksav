@@ -504,7 +504,7 @@ fn parallel_notes_niqqud_and_mixed_direction_on_all_three_engines() {
         "\\footnoteBtext{שֵׁנִית\\footnoteCmark{}}",
         "\\footnoteCtext{שְׁלִישִׁית}",
         "(Rashi 12a)",
-        "-{}-",
+        "–",
         "מקור ב",
     ] {
         assert!(
@@ -536,7 +536,7 @@ fn parallel_notes_niqqud_and_mixed_direction_on_all_three_engines() {
         "\\ksavnoteD{note stream}",
         "Translation A",
         "Translation B",
-        "--",
+        "–",
     ] {
         assert!(ctx.contains(want), "{want:?} missing:\n{ctx}");
     }

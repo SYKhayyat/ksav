@@ -546,7 +546,7 @@ fn five_deep_notes_keep_every_class_and_level_in_context() {
         assert!(tex.contains(line), "{line} missing:\n{tex}");
     }
     assert!(!tex.contains('\u{200e}'), "{tex}");
-    for want in ["בְּרֵאשִׁית", "English (Rashi 12a)", "--", "סוף"] {
+    for want in ["בְּרֵאשִׁית", "English (Rashi 12a)", "–", "סוף"] {
         assert!(tex.contains(want), "{want:?} missing:\n{tex}");
     }
     let body = context::emit_body(&doc.body);

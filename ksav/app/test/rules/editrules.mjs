@@ -488,6 +488,12 @@ async function main() {
     const series = "#סימן[א׳]\n";
     const continued = await ask("/insertedit", { text: series, op: "plan", pos: series.length, snippet: "#סימן[א׳][|]" });
     same("insertedit · plan · a siman continues the series it is added to", continued.result?.text, "#סימן[ב׳][]");
+    // A gershayim-marked series keeps the mark inside the number: `י״א` is
+    // followed by `י״ב`, not `יב` (the insert plan had its own copy of the
+    // continuation rule, and it dropped the mark).
+    const gershayim = "#סימן[י״א][יא]\n";
+    const gershayimNext = await ask("/insertedit", { text: gershayim, op: "plan", pos: gershayim.length, snippet: "#סימן[א׳][|]" });
+    same("insertedit · plan · a gershayim series continues with its mark inside the number", gershayimNext.result?.text, "#סימן[י״ב][]");
     const tiered = await ask("/insertedit", { text: "#הערה[א]", op: "tiered-note", pos: 6, lang: "he" });
     same("insertedit · tiered-note · a note inside a note is the next tier", tiered.snippet, "#הערה_ב[|]");
     const command = await ask("/insertedit", { text: "טקסט", op: "command-of", snippet: " #הדגשה[x]" });

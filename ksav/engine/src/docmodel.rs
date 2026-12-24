@@ -749,7 +749,7 @@ fn gematria(numeral: &str) -> u32 {
 /// How a Hebrew number carries its marks: none, a geresh after it, or the
 /// gershayim **inside** it before the last letter (`י״א`, never `יא״`).
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Marks {
+pub(crate) enum Marks {
     Bare,
     Geresh,
     Gershayim,
@@ -759,7 +759,7 @@ enum Marks {
 /// same under both marked conventions; it is read as the trailing geresh, which
 /// is what a series that keeps writing `ב׳`, `ג׳` does. A two-letter number with
 /// its mark inside settles the question: `י״א` is gershayim, `יג׳` is geresh.
-fn marks_of(numeral: &str) -> Marks {
+pub(crate) fn marks_of(numeral: &str) -> Marks {
     let s = numeral.trim();
     if s.contains('״') || s.contains('"') {
         Marks::Gershayim
@@ -771,7 +771,7 @@ fn marks_of(numeral: &str) -> Marks {
 }
 
 /// `bare` with its marks put where the convention puts them.
-fn with_marks(bare: &str, marks: Marks) -> String {
+pub(crate) fn with_marks(bare: &str, marks: Marks) -> String {
     let letters: Vec<char> = bare.chars().collect();
     match marks {
         Marks::Bare => bare.to_string(),

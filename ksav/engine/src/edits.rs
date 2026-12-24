@@ -9,6 +9,7 @@ use std::collections::HashMap;
 
 use serde_json::{json, Value};
 
+use crate::docmodel::{marks_of, with_marks};
 use crate::docnodes::{
     byte_to_utf16, nodes, split_args, split_args_raw, utf16_to_byte, Node, Role,
 };
@@ -3078,17 +3079,6 @@ fn gematria(numeral: &str) -> u32 {
     }
 }
 
-fn suffix_of(numeral: &str) -> String {
-    let t = numeral.trim_end();
-    let cut = t
-        .char_indices()
-        .rev()
-        .take_while(|(_, c)| matches!(c, '׳' | '״' | '\'' | '"'))
-        .last()
-        .map_or(t.len(), |(i, _)| i);
-    t[cut..].to_string()
-}
-
 fn command_at(snippet: &str) -> Option<(String, usize, usize)> {
     let bytes = snippet.as_bytes();
     let mut i = 0usize;
@@ -3151,7 +3141,7 @@ fn continue_series(doc: &str, at: usize, snippet: &str, ns: &[Node]) -> String {
     if value == 0 {
         return snippet.to_string();
     }
-    let next = format!("{}{}", hebrew_numeral(value + 1), suffix_of(written));
+    let next = with_marks(&hebrew_numeral(value + 1), marks_of(written));
     let sfacts = scan_bytes(snippet, false);
     let Some(group) = sfacts.content_groups.first() else {
         return snippet.to_string();
@@ -4709,6 +4699,15 @@ mod tests {
             &json!({"text": doc, "op": "plan", "pos": pos, "snippet": "#סימן[א׳][|]"}).to_string(),
         ));
         assert_eq!(answer["result"]["text"], "#סימן[ב׳][]");
+        // A gershayim-style series keeps its gershayim inside the number: the
+        // same rule in the insert plan must not strip it.
+        let gershayim = "#סימן[י״א][יא]\n";
+        let pos = u16p(gershayim, gershayim.len());
+        let answer = value(insertedit_request(
+            &json!({"text": gershayim, "op": "plan", "pos": pos, "snippet": "#סימן[א׳][|]"})
+                .to_string(),
+        ));
+        assert_eq!(answer["result"]["text"], "#סימן[י״ב][]", "{answer}");
         let note_text = "#הערה[א]";
         let pos = u16p(note_text, note_text.find('א').unwrap());
         let tiered = value(insertedit_request(

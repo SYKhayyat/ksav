@@ -73,9 +73,10 @@
 // terminal too.
 
 import { commandName } from "./bindings";
+import { cursorGroupBackward, cursorGroupForward } from "@codemirror/commands";
 import { Compartment, Prec } from "@codemirror/state";
 import type { Extension } from "@codemirror/state";
-import type { EditorView } from "@codemirror/view";
+import { EditorView } from "@codemirror/view";
 
 export type EditingMode = "default" | "vim" | "emacs";
 
@@ -460,6 +461,27 @@ export async function extensionFor(mode: EditingMode): Promise<Extension> {
       // The package binds `M-x` to its own `focusCommandLine`. Ksav's palette is
       // the better prompt over the same list — see `registerCommands`.
       EmacsHandler.bindKey("M-x", "ksavPrompt");
+      // M-f and M-b move by words *forward and back in the text*, not to the
+      // screen's right and left. The package binds them to cursorGroupRight and
+      // cursorGroupLeft, which in an RTL line run the other way — so on a
+      // Hebrew line M-f went backwards and M-b forwards, while C-f and C-b in
+      // the same package are logical. A writer expects both families to agree.
+      EmacsHandler.addCommands({
+        ksavWordForward: {
+          exec: (handler: { view: EditorView }) => {
+            cursorGroupForward(handler.view);
+            return true;
+          },
+        },
+        ksavWordBackward: {
+          exec: (handler: { view: EditorView }) => {
+            cursorGroupBackward(handler.view);
+            return true;
+          },
+        },
+      });
+      for (const key of ["M-f", "C-Right"]) EmacsHandler.bindKey(key, "ksavWordForward");
+      for (const key of ["M-b", "C-Left"]) EmacsHandler.bindKey(key, "ksavWordBackward");
       registerCommands((name, id) => {
         EmacsHandler.addCommands({ [name]: { exec: () => bridge.run(id) } });
       });

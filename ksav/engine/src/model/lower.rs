@@ -488,8 +488,11 @@ impl Cx<'_> {
                     }
                 }
                 SyntaxKind::Shorthand => {
-                    if let Some(shorthand) = node.cast::<ast::Shorthand>() {
-                        b.inline(Inline::Text(shorthand.get().to_string()), span);
+                    // Keep the writer's own spelling (`--`, `...`): each engine
+                    // is the one that knows how to print it, and the TeX engines
+                    // escape a run of hyphens so it does not become a ligature.
+                    if node.cast::<ast::Shorthand>().is_some() {
+                        b.inline(Inline::Text(self.source[span.from..span.to].to_string()), span);
                     }
                 }
                 SyntaxKind::SmartQuote => {
@@ -813,8 +816,8 @@ impl Cx<'_> {
                 };
                 let mut cells = Vec::new();
                 for node in &args.positional {
-                    cells.push(
-                        self.table_cell(node)
+                    cells.extend(
+                        self.table_cells(node)
                             .ok_or_else(|| refuse("a cell that is not a תא body"))?,
                     );
                 }
@@ -1128,6 +1131,60 @@ impl Cx<'_> {
             [one] => string(one).ok_or("its name is not a quoted name"),
             _ => Err("it does not take exactly one name"),
         }
+    }
+
+    /// The cells one positional argument of `#טבלה(…)` stands for.
+    ///
+    /// A content block that holds nothing but cell calls is the bracket form
+    /// writers type — `#טבלה(עמודות: 2)[#כותרת_תא[א] #תא[ב]]` — and each call
+    /// is a cell of its own, as in the prelude's `_kd_all`. Any other content
+    /// block is one plain cell.
+    fn table_cells(&self, node: &LinkedNode) -> Option<Vec<Cell>> {
+        if node.kind() != SyntaxKind::ContentBlock {
+            return self.table_cell(node).map(|cell| vec![cell]);
+        }
+        let mut cells = Vec::new();
+        let mut all_cells = true;
+        let markup = node.children().find(|c| c.kind() == SyntaxKind::Markup)?;
+        let children: Vec<LinkedNode> = markup.children().collect();
+        let mut i = 0;
+        while i < children.len() {
+            let child = &children[i];
+            i += 1;
+            if child.kind().is_trivia() || child.kind() == SyntaxKind::Space {
+                continue;
+            }
+            // In markup a call is a `#` token followed by the expression.
+            let expr = if child.kind() == SyntaxKind::Hash {
+                match children.get(i) {
+                    Some(expr) => {
+                        i += 1;
+                        expr
+                    }
+                    None => {
+                        all_cells = false;
+                        break;
+                    }
+                }
+            } else {
+                child
+            };
+            if expr.kind() != SyntaxKind::FuncCall {
+                all_cells = false;
+                break;
+            }
+            match self.table_cell(expr) {
+                Some(cell) => cells.push(cell),
+                None => {
+                    all_cells = false;
+                    break;
+                }
+            }
+        }
+        if all_cells && !cells.is_empty() {
+            return Some(cells);
+        }
+        self.table_cell(node).map(|cell| vec![cell])
     }
 
     /// One cell of a `#טבלה(…)` argument list: `תא[…]`, `כותרת_תא[…]`,

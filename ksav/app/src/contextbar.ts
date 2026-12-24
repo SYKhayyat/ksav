@@ -66,7 +66,30 @@ export function contextBar(): HTMLElement {
  * is why lists had none: there was no list of operations to render, only a
  * paragraph of DOM.
  */
+/**
+ * How long after the last caret move or edit the strip is drawn.
+ *
+ * Drawing it for every keystroke made every keystroke ask the engine five
+ * questions — the structure near the caret, the structure it is in, where it
+ * stands there, the style box — and each answer carries the whole document.
+ * At 277 KB that was 150–300 ms a keystroke, and the writer saw the letter
+ * arrive a third of a second late. Nothing on the strip changes between two
+ * letters of a word, so it waits for a short quiet beat and is drawn once.
+ */
+const CONTEXT_QUIET_MS = 250;
+let contextTimer: number | undefined;
+
 export function updateContextBar() {
+  if (typeof window === "undefined") return;
+  if (contextTimer !== undefined) return;
+  contextTimer = window.setTimeout(() => {
+    contextTimer = undefined;
+    drawContextBar();
+  }, CONTEXT_QUIET_MS);
+}
+
+/** The drawing itself: one pass, when the caller is ready for the engine's answers. */
+function drawContextBar() {
   // Called from `onEditAnswer` as well as the caret listener, so it runs in a
   // test that installed a document with no `getElementById` and with a fake
   // view that has no selection. Neither is a surface that can be redrawn, and

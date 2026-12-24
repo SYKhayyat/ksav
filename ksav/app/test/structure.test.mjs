@@ -399,6 +399,11 @@ export async function run() {
     ok("Enter on an empty item ends the list", left !== null);
     ok("…and removes the empty item", !(left?.text ?? "").includes("פריט[]"));
     ok("…with the caret in the paragraph after it", (left?.caret ?? 0) > (left?.text ?? "").indexOf(")"));
+    check(
+      "…leaving one blank line, not two, when the list already ended a line",
+      left?.text,
+      "#רשימה(\n  פריט[אחד],\n)\n\n",
+    );
 
     // Two items written on one line: the new item starts at the list's own
     // indentation, not at everything the previous item left on that line.

@@ -352,7 +352,10 @@ function localListExit(
   const removed = cutTo - cutFrom;
   let text = doc.slice(0, cutFrom) + doc.slice(cutTo);
   const listEnd = list.to - (cutTo <= list.to ? removed : 0);
-  text = text.slice(0, listEnd) + "\n\n" + text.slice(listEnd);
+  // The list usually already ends its line; consuming that newline keeps the
+  // paragraph after it one blank line away instead of two.
+  const tailAt = text[listEnd] === "\n" ? listEnd + 1 : listEnd;
+  text = text.slice(0, listEnd) + "\n\n" + text.slice(tailAt);
   return { text, caret: listEnd + 2 };
 }
 

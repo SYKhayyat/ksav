@@ -442,7 +442,25 @@ export function rerenderChrome() {
   applyUiDir();
   nameGutterMarks();
   const app = document.getElementById("app")!;
-  app.querySelector("header")?.replaceWith(buildHeader());
+  // **A redraw does not fold the bar or close an open menu.** The header is
+  // replaced wholesale, and the replacement starts folded with every menu
+  // closed. A writer who had ☰ open — or a menu down — while the registries
+  // arrived, or while a setting was being applied, watched the whole bar fold
+  // and the menu vanish under the pointer; `fileMenu`'s retry was what papered
+  // over it (#459). Capture the two states before the swap and replay them on
+  // the new header, with non-bubbling clicks so the shell's outside-click sweep
+  // does not close the very panels the redraw is keeping.
+  const was = app.querySelector("header");
+  const barWasOpen = was?.querySelector("#shell-menubar")?.getAttribute("data-folded") === "open";
+  const openMenu = was?.querySelector(".menu-list.open")?.closest(".menu")?.getAttribute("data-menu") ?? null;
+  was?.replaceWith(buildHeader());
+  const press = (node: Element | null | undefined) =>
+    node?.dispatchEvent(new MouseEvent("click", { bubbles: false, cancelable: true }));
+  if (barWasOpen) press(app.querySelector(".shell-menu-btn"));
+  if (openMenu) {
+    const menu = [...app.querySelectorAll(".menu[data-menu]")].find((m) => m.getAttribute("data-menu") === openMenu);
+    press(menu?.querySelector(".menu-btn"));
+  }
   document.getElementById("status-tools")?.replaceWith(buildStatusTools());
   // settings drawer keeps open state
   const drawerOpen = isPanelOpen("settings-drawer");

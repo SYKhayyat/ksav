@@ -1200,6 +1200,9 @@ impl Exporter<'_> {
                 self.out.push_str(&child);
             }
         }
+        if self.out.ends_with("</w:tbl>") {
+            self.out.push_str("<w:p/>");
+        }
         let body = std::mem::replace(&mut self.out, outer);
         self.in_note = was_in_note;
         self.footnotes
@@ -1264,6 +1267,9 @@ impl Exporter<'_> {
             for child in frame.gathered {
                 self.out.push_str(&child);
             }
+        }
+        if self.out.ends_with("</w:tbl>") {
+            self.out.push_str("<w:p/>");
         }
         let body = std::mem::replace(&mut self.out, outer);
         if let Some(frame) = self.note_stack.last_mut() {
@@ -3232,5 +3238,27 @@ mod tests {
         );
         let count = styles.matches("<w:style ").count();
         assert!(count <= 20, "one heading wrote {count} style definitions");
+    }
+
+    /// A table at the end of a footnote still gets a closing paragraph before
+    /// the footnote ends, just as the body does.
+    #[test]
+    fn a_note_ending_with_a_table_closes_with_a_paragraph() {
+        let body =
+            "טקסט#הערה[#טבלה(עמודות: 1, תא[פנים])]#הערה[אב#הערה[#טבלה(עמודות: 1, תא[פנימי])]].\n";
+        let (_exported, files) = package(body, &rtl_setup(), &Assets::default());
+        let footnotes = text_of(&files, "word/footnotes.xml");
+        assert!(
+            !footnotes.contains("</w:tbl></w:footnote>"),
+            "a footnote ends with a table: {footnotes}"
+        );
+        assert!(
+            !footnotes.contains("</w:tbl></w:p>"),
+            "a child note ends with a table: {footnotes}"
+        );
+        assert!(
+            footnotes.matches("</w:tbl><w:p/>").count() >= 2,
+            "the closing paragraph is missing: {footnotes}"
+        );
     }
 }

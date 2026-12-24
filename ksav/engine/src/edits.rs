@@ -2314,7 +2314,7 @@ pub fn noteflow_request(input: &str) -> Reply {
                     }));
                 }
                 // The edge of a formatting command: unwrap both edges.
-                let unwrapped = unwrap_range(text, from, forward);
+                let unwrapped = unwrap_range(text, from, forward, whole);
                 match unwrapped {
                     Unwrap::Hold => Reply::ok(json!({ "hold": true })),
                     Unwrap::No => Reply::ok(json!({ "edit": Value::Null })),

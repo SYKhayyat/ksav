@@ -58,8 +58,8 @@ pub(crate) struct Scan {
     pub(crate) nodes: Vec<Node>,
 }
 
-/// Byte scans built in this thread, so a test can count the work a reader
-/// costs instead of timing it (`kperf`'s rule: count steps, not milliseconds).
+// Byte scans built in this thread, so a test can count the work a reader
+// costs instead of timing it (`kperf`'s rule: count steps, not milliseconds).
 #[cfg(test)]
 thread_local! {
     static SCAN_BUILDS: std::cell::Cell<usize> = std::cell::Cell::new(0);

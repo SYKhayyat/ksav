@@ -235,13 +235,15 @@ and writing it back gives `null', which is how a two-sided document would
 quietly stop being one.")
 
 (defun ksav-tests--read-container (text)
-  "Stand in for the engine's `docfile' read service in the offline half."
-  (let ((trimmed (string-trim-left text)))
-    (if (and (string-prefix-p "{" trimmed)
-             (let ((v (ignore-errors (json-parse-string text :object-type 'alist))))
-               (and (listp v) (equal (alist-get 'format v) "ksav-document")
-                    v)))
-        (let* ((v (json-parse-string text :object-type 'alist))
+  "Stand in for the engine's `docfile' read service in the offline half.
+The engine strips a leading BOM before reading the wrapper, so this does too."
+  (let ((clean (string-remove-prefix "\uFEFF" text)))
+    (let ((trimmed (string-trim-left clean)))
+      (if (and (string-prefix-p "{" trimmed)
+               (let ((v (ignore-errors (json-parse-string clean :object-type 'alist))))
+                 (and (listp v) (equal (alist-get 'format v) "ksav-document")
+                      v)))
+        (let* ((v (json-parse-string clean :object-type 'alist))
                (custom (or (alist-get 'customCommands v) ""))
                (trimmed-custom (string-trim custom))
                (names nil)
@@ -258,7 +260,7 @@ quietly stop being one.")
             (preambleNames . ,(nreverse names))
             (preambleLines . ,(if (string-empty-p trimmed-custom) 0
                                 (length (split-string trimmed-custom "\n"))))))
-      `((wrapped . :false) (body . ,text)))))
+        `((wrapped . :false) (body . ,text))))))
 
 (defun ksav-tests--write-container (container body)
   "Stand in for the engine's `docfile' write service in the offline half."
@@ -311,6 +313,17 @@ and wrapping happens on the way out, and neither is reachable without one."
                           (insert-file-contents file))
                         (buffer-string))
                       (concat text "עוד שורה.\n")))))))
+
+(ert-deftest ksav-mode-unwraps-a-wrapper-that-starts-with-a-bom ()
+  "A wrapped document saved with a UTF-8 signature still opens as its body.
+The engine's docfile reader strips the BOM before it looks for the magic, so
+`ksav--unwrap' has to strip it before deciding whether to ask the engine at all."
+  (cl-letf (((symbol-function 'ksav--docfile-read) #'ksav-tests--read-container))
+    (with-temp-buffer
+      (insert (concat "\uFEFF" ksav-tests--wrapped))
+      (ksav-mode)
+      (should (equal (buffer-string) "#כותרת1[פרק א]\n\nשלום.\n"))
+      (should ksav--container))))
 
 (ert-deftest ksav-mode-asks-the-engine-only-for-text-that-opens-with-a-brace ()
   "A plain-text `.ksav' opens without calling the engine at all.

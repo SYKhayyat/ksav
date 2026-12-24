@@ -1741,7 +1741,8 @@ fn from_org(text: &str) -> Value {
 
     let mut out: Vec<String> = Vec::new();
     let mut list: (Vec<String>, bool, usize, Option<usize>) = (Vec::new(), false, 0, None);
-    let flush_list = |list: &mut (Vec<String>, bool, usize, Option<usize>), out: &mut Vec<String>| {
+    let flush_list = |list: &mut (Vec<String>, bool, usize, Option<usize>),
+                      out: &mut Vec<String>| {
         if list.0.is_empty() {
             return;
         }

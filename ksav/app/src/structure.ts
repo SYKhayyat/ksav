@@ -588,28 +588,87 @@ function contextAnswer(doc: string, pos: number): TableEditAnswer | null {
  * The text is the document itself and the caret is the engine's `caret`
  * answer, which is why these are marked `moves` rather than excused.
  */
+/**
+ * Move to the next/previous cell without an engine round trip, for Tab.
+ *
+ * A writer types in a cell, presses Tab and is already typing in the next cell
+ * before a round trip could answer. The cells are in the scan already, so the
+ * caret can move now; leaving it to the registry put the second cell's word
+ * into the first.
+ */
+function localCellStep(doc: string, pos: number, dir: number): Edit | null {
+  const nodes = stackAt(scan(doc), pos);
+  let table: (typeof nodes)[number] | null = null;
+  for (let i = nodes.length - 1; i >= 0; i--) {
+    if (nodes[i].role === "table") {
+      table = nodes[i];
+      break;
+    }
+  }
+  if (!table) return null;
+  const cells = table.children.filter((c) => c.role === "cell" && c.bodies[0]);
+  const idx = cells.findIndex((c) => {
+    const b = c.bodies[0];
+    return (b.from <= pos && pos <= b.to) || (c.from <= pos && pos <= c.to);
+  });
+  if (idx < 0) return null;
+  const next = cells[idx + dir];
+  if (!next) return null;
+  return { text: doc, caret: next.bodies[0].from };
+}
+
 function tableCaret(
   action: string,
   op: string,
   args: () => Args,
-): Pick<StructureAction, "enabled" | "run"> {
+): Pick<StructureAction, "enabled" | "run" | "resolve"> {
+  const shelfKey = (pos: number) => `tableedit:${action}:${JSON.stringify(args())}:${pos}`;
+  const fetch = async (doc: string, pos: number): Promise<Asked> => {
+    const can = await tableEdit(doc, "can", { pos, action, ...args() }).catch(() => null);
+    const step = await tableEdit(doc, op, { pos, ...args() }).catch(() => null);
+    return {
+      can: can?.enabled === true,
+      edit: typeof step?.caret === "number" ? { text: doc, caret: step.caret } : null,
+    };
+  };
   const ask = (doc: string, pos: number): Asked | null =>
-    remembered<Asked>(`tableedit:${action}:${JSON.stringify(args())}:${pos}`, doc, async () => {
-      const can = await tableEdit(doc, "can", { pos, action, ...args() }).catch(() => null);
-      const step = await tableEdit(doc, op, { pos, ...args() }).catch(() => null);
-      return {
-        can: can?.enabled === true,
-        edit: typeof step?.caret === "number" ? { text: doc, caret: step.caret } : null,
-      };
-    });
+    remembered<Asked>(shelfKey(pos), doc, () => fetch(doc, pos));
   return {
     enabled(ctx) {
       if (!ctx.table()) return false;
       return ask(ctx.doc, ctx.pos)?.can === true;
     },
     run(doc, pos) {
+      const a = args();
+      const dcol = typeof a.dcol === "number" ? a.dcol : 0;
+      const by = typeof a.by === "number" ? a.by : 0;
+      if (by === 1 || by === -1) {
+        const local = localCellStep(doc, pos, by);
+        if (local) return local;
+      }
+      if (a.drow === 0 && (dcol === 1 || dcol === -1)) {
+        const local = localCellStep(doc, pos, dcol);
+        if (local) return local;
+      }
       if (!contextAt(doc, pos).table()) return null;
       return ask(doc, pos)?.edit ?? null;
+    },
+    async resolve(doc, pos) {
+      const a = args();
+      const dcol = typeof a.dcol === "number" ? a.dcol : 0;
+      const by = typeof a.by === "number" ? a.by : 0;
+      if (by === 1 || by === -1) {
+        const local = localCellStep(doc, pos, by);
+        if (local) return local;
+      }
+      if (a.drow === 0 && (dcol === 1 || dcol === -1)) {
+        const local = localCellStep(doc, pos, dcol);
+        if (local) return local;
+      }
+      const answer = await rememberedNow<Asked>(shelfKey(pos), doc, () => fetch(doc, pos)).catch(
+        () => null,
+      );
+      return answer?.edit ?? null;
     },
   };
 }

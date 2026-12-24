@@ -107,6 +107,18 @@ try {
         `tables=${before.tables} doc=${after.doc.replace(/\n/g, "\\n").slice(0, 120)}`,
       );
 
+      // Tab is how every table is filled: the next cell's text must land in the
+      // next cell, not run into this one while the registry answers.
+      await page.keyboard.press("Tab");
+      await page.keyboard.insertText("תא שני");
+      await page.waitForTimeout(400);
+      const tabbed = await stateOf(page);
+      record(
+        "Tab in a table moves to the next cell at once, and typing fills that cell",
+        tabbed.doc.includes("כותרת_תא[תא ראשון]") && tabbed.doc.includes("כותרת_תא[תא שני]"),
+        tabbed.doc.replace(/\n/g, "\\n").slice(0, 180),
+      );
+
       // Take the caret out and back by clicking the drawn table: "click to edit".
       await page.keyboard.press("Control+End");
       await page.waitForTimeout(300);

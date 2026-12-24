@@ -33,7 +33,6 @@ import {
   CLAIMS,
   LOGS,
   RUNTIME,
-  FLOORS,
   claimNumber,
   claimHolds,
   group,

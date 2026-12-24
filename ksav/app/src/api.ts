@@ -1718,7 +1718,12 @@ export interface Backend {
    * For `from: "docx"`, `text` is the `.docx` file's bytes in base64: the one
    * service whose input is not text.
    */
-  format(text: string, from: string, to: string, opts?: { markup?: boolean }): Promise<FormatAnswer>;
+  format(
+    text: string,
+    from: string,
+    to: string,
+    opts?: { markup?: boolean; parts?: { name: string; body: string }[] },
+  ): Promise<FormatAnswer>;
   /** What Enter, Tab and Backspace mean in a list (#444). */
   listEdit(text: string, op: string, args?: Record<string, unknown>): Promise<ListEditAnswer>;
   /** What a table cell edit means, and what a row is (#444). */

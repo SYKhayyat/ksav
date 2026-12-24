@@ -453,21 +453,36 @@ pub fn relabel(expanded: &Expanded, diagnostics: &mut [crate::Diagnostic]) {
     }
 }
 
-/// The parts on a compile request, as `{name: body}`.
+/// The parts on a request, as `{name: body}`.
+///
+/// The app sends the array-shaped `[{name, body}]` on every compile; a
+/// `format`-style caller may send a plain `{name: body}` object. Both name the
+/// same documents, so both are read here rather than each service inventing a
+/// reader of its own.
 pub fn from_request(v: &serde_json::Value) -> HashMap<String, String> {
     let mut out = HashMap::new();
-    let Some(list) = v.get("parts").and_then(|x| x.as_array()) else {
+    let Some(parts) = v.get("parts") else {
         return out;
     };
-    for part in list {
-        let (Some(name), Some(body)) = (
-            part.get("name").and_then(|x| x.as_str()),
-            part.get("body").and_then(|x| x.as_str()),
-        ) else {
-            continue;
-        };
-        if !name.trim().is_empty() {
-            out.insert(name.trim().to_string(), body.to_string());
+    if let Some(list) = parts.as_array() {
+        for part in list {
+            let (Some(name), Some(body)) = (
+                part.get("name").and_then(|x| x.as_str()),
+                part.get("body").and_then(|x| x.as_str()),
+            ) else {
+                continue;
+            };
+            if !name.trim().is_empty() {
+                out.insert(name.trim().to_string(), body.to_string());
+            }
+        }
+    } else if let Some(map) = parts.as_object() {
+        for (name, body) in map {
+            let Some(body) = body.as_str() else { continue };
+            let name = name.trim();
+            if !name.is_empty() {
+                out.insert(name.to_string(), body.to_string());
+            }
         }
     }
     out

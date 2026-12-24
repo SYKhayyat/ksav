@@ -685,7 +685,7 @@ export async function run() {
     {
       withDoc("טקסט.#הדגשה[חזק]\n");
       const called = [];
-      formatBackend((text, from, to) => called.push({ text, from, to }));
+      formatBackend((text, from, to, opts) => called.push({ text, from, to, parts: opts?.parts }));
       captured.downloads.length = 0;
       captured.blobs.length = 0;
       await exports_.exportMarkdown();
@@ -697,6 +697,10 @@ export async function run() {
         ["ksav→markdown", "ksav→org", "ksav→plaintext"],
       );
       ok("with the document's own text", called.every((c) => c.text === "טקסט.#הדגשה[חזק]\n"));
+      ok(
+        "and with the parts it includes, so a chapter is not dropped",
+        called.every((c) => Array.isArray(c.parts)),
+      );
       const written = await Promise.all(captured.blobs.map((b) => b.text()));
       ok(
         "and the file is what the engine answered",

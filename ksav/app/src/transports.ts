@@ -459,7 +459,12 @@ abstract class ServiceClient {
     return this.ask<StylesAnswer>("styles", { text, op, ...args });
   }
 
-  async format(text: string, from: string, to: string, opts: { markup?: boolean } = {}): Promise<FormatAnswer> {
+  async format(
+    text: string,
+    from: string,
+    to: string,
+    opts: { markup?: boolean; parts?: { name: string; body: string }[] } = {},
+  ): Promise<FormatAnswer> {
     return this.ask<FormatAnswer>("format", { text, from, to, ...opts });
   }
 

@@ -2176,25 +2176,48 @@ pub fn format_request(input: &str) -> Reply {
         Some(t) => t,
         None => return Reply::fail("malformed format request: text must be a string"),
     };
+    // `#כלול` is expanded before any text writer walks the document, exactly as
+    // it is before a layout and before the office writers read the model. The
+    // parts travel on the request beside `text`; without this the command name
+    // and its argument came out as prose while the chapter was dropped.
+    let parts = crate::include::from_request(&v);
+    let expand_text = |text: &str| -> (String, Vec<Warning>) {
+        let expanded = crate::include::expand(text, &parts, crate::include::Limits::default());
+        let warnings = expanded
+            .problems
+            .into_iter()
+            .map(|detail| Warning {
+                feature: "include".to_string(),
+                detail,
+            })
+            .collect();
+        (expanded.text, warnings)
+    };
     match (from, to) {
         ("ksav", "markdown") => {
             let markup = v.get("markup").and_then(Value::as_bool).unwrap_or(true);
-            let (out, warnings) = render(
-                text,
+            let (source, mut warnings) = expand_text(text);
+            let (out, more) = render(
+                &source,
                 if markup {
                     Dialect::Markdown
                 } else {
                     Dialect::Plain
                 },
             );
+            warnings.extend(more);
             Reply::ok(json!({ "text": out, "warnings": warnings }))
         }
         ("ksav", "plaintext" | "plain") => {
-            let (out, warnings) = render(text, Dialect::Plain);
+            let (source, mut warnings) = expand_text(text);
+            let (out, more) = render(&source, Dialect::Plain);
+            warnings.extend(more);
             Reply::ok(json!({ "text": out, "warnings": warnings }))
         }
         ("ksav", "org") => {
-            let (out, warnings) = render(text, Dialect::Org);
+            let (source, mut warnings) = expand_text(text);
+            let (out, more) = render(&source, Dialect::Org);
+            warnings.extend(more);
             Reply::ok(json!({ "text": out, "warnings": warnings }))
         }
         ("org", "ksav") => {
@@ -2265,6 +2288,40 @@ mod tests {
         assert!(out.contains("[^1]"), "{out}");
         assert!(out.contains("- א\n- ב\n"), "{out}");
         assert!(out.contains("[^1]: הערה"), "{out}");
+    }
+
+    /// `#כלול` is a directive in the engine's text writers too, not a word the
+    /// writer dropped into a sentence: the part was expanded, not printed as
+    /// the command's own name and argument.
+    #[test]
+    fn an_included_part_is_expanded_in_every_text_export() {
+        let text = "לפני\n\n#כלול(\"chapter\")\n\nאחרי";
+        for to in ["markdown", "org", "plaintext"] {
+            let answer = value(format_request(
+                &json!({
+                    "from": "ksav",
+                    "to": to,
+                    "text": text,
+                    "parts": { "chapter": "תוכן הפרק" }
+                })
+                .to_string(),
+            ));
+            let out = answer["text"].as_str().unwrap();
+            assert!(out.contains("תוכן הפרק"), "{to}: {out}");
+            assert!(!out.contains("\"chapter\""), "{to}: {out}");
+        }
+        // The app sends the parts as `[{name, body}]`; the same expansion.
+        let answer = value(format_request(
+            &json!({
+                "from": "ksav",
+                "to": "markdown",
+                "text": text,
+                "parts": [{ "name": "chapter", "body": "תוכן הפרק" }]
+            })
+            .to_string(),
+        ));
+        let out = answer["text"].as_str().unwrap();
+        assert!(out.contains("תוכן הפרק"), "{out}");
     }
 
     /// The Markdown/Org/plain export has to read a command by its role in

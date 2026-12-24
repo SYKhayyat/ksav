@@ -858,7 +858,7 @@ async function inDialect(text: string, to: "markdown" | "org" | "plaintext"): Pr
     return null;
   }
   try {
-    const answer = await backend.format(text, "ksav", to);
+    const answer = await backend.format(text, "ksav", to, { parts: await includedParts(text) });
     if (answer.ok === false || typeof answer.text !== "string") {
       const why = answer.error ?? t("networkError");
       runtime.setStatus(why, "err", answer.error ?? "");

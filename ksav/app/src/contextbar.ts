@@ -119,7 +119,7 @@ function drawContextBar() {
   const around = nearAnswer?.structure ?? structure.structureNow(doc, pos);
   dismissForeignHydra(around ?? null);
   // The contextual tabs (#233, §4): Table in a table, Notes in a note.
-  runtime.caretContext(around ?? undefined, noteDepthAt(doc, pos));
+  runtime.caretContext(around, noteDepthAt(doc, pos));
 
   // The paragraph-style readout follows the caret whether or not the ribbon has
   // anything to show, so it is updated before the early return below.

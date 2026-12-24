@@ -685,3 +685,18 @@ fn a_collected_index_registers_native_index_entries_and_prints_with_placeindex()
     assert!(out.contains("\\placeindex"), "{out}");
     assert!(out.contains("\\section*{מפתח הענינים}"), "{out}");
 }
+
+/// Notes on notes four deep in ConTeXt: every level below the outermost has
+/// its own reference and its own text set, in order.
+#[test]
+fn a_note_four_deep_keeps_every_level_once_and_in_order() {
+    let doc = read(
+        "מלים#הערה[רמה1#הערה[רמה2#הערה[רמה3#הערה[רמה4]]]] ועוד.\n",
+        Unprintable::Stop,
+    );
+    let body = context::emit_body(&doc.body);
+    for (level, word) in ["רמה1", "רמה2", "רמה3", "רמה4"].iter().enumerate() {
+        assert_eq!(body.matches(word).count(), 1, "{word} once: {body}");
+        assert!(body.contains(&format!("ksavinner{}", level + 1)), "{body}");
+    }
+}

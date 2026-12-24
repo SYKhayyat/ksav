@@ -1474,8 +1474,9 @@ mod tests {
             one.contains("<th><p>ג</p></th>"),
             "the header cell keeps its th"
         );
-        // A paragraph holding only an anchor still carries its id.
-        assert!(one.contains("<span id=\"ksav_ref_1\"></span>"));
+        // A paragraph holding only an anchor still carries its id. The heading
+        // above is the book's first anchor, so the anchor's own is the second.
+        assert!(one.contains("<span id=\"ksav_ref_2\"></span>"));
         for word in ["בְּרֵאשִׁית", "בָּרָא", "אֱלֹהִים"] {
             assert!(one.contains(word), "the pointed word {word} was lost");
         }
@@ -1483,7 +1484,7 @@ mod tests {
 
         let two = text_of(&files, "OEBPS/text/chapter2.xhtml");
         assert!(
-            two.contains("href=\"chapter1.xhtml#ksav_ref_1\""),
+            two.contains("href=\"chapter1.xhtml#ksav_ref_2\""),
             "a reference into another chapter must link into that chapter: {two}"
         );
         assert!(two.contains(">יסוד</a>"));
@@ -1513,9 +1514,9 @@ mod tests {
         let (_exported, files) = package(body, &cfg, &Assets::default());
         let one = text_of(&files, "OEBPS/text/chapter1.xhtml");
         let two = text_of(&files, "OEBPS/text/chapter2.xhtml");
-        assert!(two.contains("<span id=\"ksav_ref_1\"></span>"), "{two}");
+        assert!(two.contains("<span id=\"ksav_ref_2\"></span>"), "{two}");
         assert!(
-            one.contains("href=\"chapter2.xhtml#ksav_ref_1\""),
+            one.contains("href=\"chapter2.xhtml#ksav_ref_2\""),
             "a forward reference must link into the later chapter: {one}"
         );
     }

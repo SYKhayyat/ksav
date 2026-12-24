@@ -236,7 +236,18 @@ export function generate(engineId, count, seed) {
       const { text, prints } = shapeOf(cmd, witness, i);
       if (prints) expected.push(witness);
       blocks.push(text);
+      // A running head or foot replaces the previous one on the same page; a
+      // page break gives each command a page of its own so its witness prints.
+      if (cmd.he === "כותרת_עליונה" || cmd.he === "כותרת_תחתונה") blocks.push("#מעבר_עמוד");
     }
+    // Collected notes (section bands and endnotes) print where their apparatus
+    // is called, not where they are collected. Call it once at the end so the
+    // document is complete and their witness words reach the page.
+    const names = new Set(shapes.map((c) => c.he));
+    if ([...names].some((n) => n === "מדור_בדרגה" || /^מדור_[אבגדהוז]$/u.test(n))) {
+      blocks.push("#הערות_מדורגות()");
+    }
+    if (names.has("הערתסיום")) blocks.push("#הערות_בסוף()");
     blocks.push(`${close} שורת סיום במסמך המדקדק.`);
     docs.push({
       index: i,

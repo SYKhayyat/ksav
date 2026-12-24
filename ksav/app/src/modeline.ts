@@ -165,6 +165,7 @@ function float(rows: Node[], at: HTMLElement): void {
   box.style.left = `${Math.max(pad, Math.min(anchor.left, window.innerWidth - size.width - pad))}px`;
   box.style.top = `${anchor.bottom + size.height + pad < window.innerHeight ? anchor.bottom + 4 : Math.max(pad, anchor.top - size.height - 4)}px`;
   box.style.visibility = "";
+  box.querySelector<HTMLElement>("button:not([disabled])")?.focus();
 }
 
 /**

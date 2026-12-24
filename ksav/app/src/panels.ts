@@ -702,6 +702,13 @@ export function mountPanel(id: string, node: HTMLElement, host: HTMLElement, ope
   if (opener) OPENERS.set(id, opener);
   HOOKS.get(id)?.open?.();
   if (p.kind === "modal") trapModalFocus(id, node);
+  // A menu with a button opener can be opened from the keyboard; put focus on
+  // its first row so the writer can reach the rows by Tab/Enter rather than
+  // being left on the button while the menu hangs off the end of the document.
+  if (p.kind === "popup" && opener) {
+    const first = focusablesIn(node)[0];
+    if (first) first.focus();
+  }
 }
 
 /**

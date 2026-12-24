@@ -188,6 +188,27 @@ export function run() {
 
   withDom((root, body, doc) => {
     const opener = new FakeEl("button");
+    opener.setAttribute("data-pane-act", "menu");
+    root.append(opener);
+    opener.focus();
+    const menu = new FakeEl("div");
+    menu.className = "spell-menu pane-menu";
+    const first = new FakeEl("button");
+    first.setAttribute("data-pane-act", "split-across");
+    const second = new FakeEl("button");
+    second.setAttribute("data-pane-act", "split-down");
+    menu.append(first, second);
+    mountPanel("pane-menu", menu, root, opener);
+    ok(
+      "a menu opened from a keyboard button takes focus into its first row",
+      document.activeElement === first,
+      `focus is on ${document.activeElement?.tagName?.toLowerCase()} ${document.activeElement?.getAttribute?.("data-pane-act") ?? ""}`,
+    );
+    closePanel("pane-menu");
+  });
+
+  withDom((root, body, doc) => {
+    const opener = new FakeEl("button");
     root.append(opener);
     opener.focus();
     const { overlay, first, last } = dialog("backstage");

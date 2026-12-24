@@ -2949,7 +2949,11 @@ mod tests {
                 let mut cur = first;
                 while let Some(body) = defs.get(cur) {
                     seen.push_str(body);
-                    match body.split("[fn:").nth(1).and_then(|rest| rest.split(']').next()) {
+                    match body
+                        .split("[fn:")
+                        .nth(1)
+                        .and_then(|rest| rest.split(']').next())
+                    {
                         Some(next) => cur = next,
                         None => break,
                     }

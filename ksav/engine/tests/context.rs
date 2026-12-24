@@ -695,7 +695,10 @@ fn a_note_four_deep_keeps_every_level_once_and_in_order() {
         Unprintable::Stop,
     );
     let body = context::emit_body(&doc.body);
-    assert!(body.contains("ksavnoteA"), "the outermost note is the note: {body}");
+    assert!(
+        body.contains("ksavnoteA"),
+        "the outermost note is the note: {body}"
+    );
     let mut last = 0usize;
     for (level, word) in ["רמה1", "רמה2", "רמה3", "רמה4"].iter().enumerate() {
         assert_eq!(body.matches(word).count(), 1, "{word} once: {body}");

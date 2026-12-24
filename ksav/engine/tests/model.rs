@@ -2444,5 +2444,9 @@ fn each_collected_list_is_a_typed_block_and_round_trips() {
         refused.blocks.first().map(|b| &b.kind),
         Some(BlockKind::Paragraph(inlines)) if matches!(inlines.first(), Some(Inline::Raw(_)))
     );
-    assert!(raw, "the refused call was not kept as raw: {}", emit(&refused));
+    assert!(
+        raw,
+        "the refused call was not kept as raw: {}",
+        emit(&refused)
+    );
 }

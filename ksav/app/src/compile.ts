@@ -733,6 +733,13 @@ export async function reflowableHtml(
       parts: await includedParts(body),
       format: "html",
     });
+    // A diagnostic that names a construct the HTML backend *ignored* means the
+    // page is missing content the writer wrote — `grid` covers a parallel text
+    // (`#מקביל`) and a side-note section (`#עם_הערות_צד`), which come out as an
+    // empty body while the response still says ok. Hand back a failure so the
+    // caller falls back to page images instead of saving a file with text missing.
+    const lost = (res.diagnostics ?? []).find((d) => /\bgrid was ignored during HTML export/.test(d.message ?? ""));
+    if (lost) return { html: null, why: lost.message };
     if (res.ok && res.html) return { html: res.html, why: "" };
     return { html: null, why: res.diagnostics?.[0]?.message ?? "" };
   } catch (e) {

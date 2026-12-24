@@ -79,7 +79,7 @@ async function menu(page, name, action) {
   if (await page.locator('#shell-menubar[data-folded="folded"]').count()) await page.click(".shell-menu-btn");
   await page.click(`.menu[data-menu="${name}"] .menu-btn`);
   await page.waitForTimeout(150);
-  await page.locator(`.menu-item[data-action="${action}"]`).first().click();
+  if (action) await page.locator(`.menu-item[data-action="${action}"]`).first().click();
 }
 
 /** What each pane holds and which document it is showing, from the page. */
@@ -174,6 +174,37 @@ uat("closing a document leaves the document it switches to on screen", async () 
       `title ${title}; box ${shown.slice(0, 80)}`,
     );
     record("closeDoc: nothing threw", errors.length === 0, errors.slice(0, 3).join(" | "));
+  } finally {
+    await win.close();
+  }
+});
+
+uat("the export menu's own controls stay open while you use them", async () => {
+  const win = await openCase();
+  const { page, errors } = win;
+  try {
+    await menu(page, "docs", "newDocTab");
+    await page.waitForTimeout(800);
+    await typeInto(page, "#כותרת1[פרק]\n\nשָׁלוֹם עוֹלָם.\n");
+    await page.waitForTimeout(1200);
+    await menu(page, "file");
+    await page.waitForTimeout(200);
+    await page.locator("#export-stripNikud").click();
+    await page.waitForTimeout(200);
+    const openAfterTick = await page.locator('.menu[data-menu="file"] .menu-btn').getAttribute("aria-expanded");
+    record("export menu: ticking the strip-nikud box leaves the menu open", openAfterTick === "true", `aria-expanded=${openAfterTick}`);
+    record("export menu: the box is ticked", await page.locator("#export-stripNikud").isChecked(), "not checked");
+    if (openAfterTick === "true") {
+      await page.locator("#export-pages").click();
+      await page.keyboard.type("1");
+      await page.waitForTimeout(200);
+      const kept = await page.locator("#export-pages").inputValue();
+      const stillOpen = await page.locator('.menu[data-menu="file"] .menu-btn').getAttribute("aria-expanded");
+      record("export menu: typing a page range keeps the menu open and the value", stillOpen === "true" && kept === "1", `open=${stillOpen} value=${JSON.stringify(kept)}`);
+    } else {
+      record("export menu: typing a page range keeps the menu open and the value", false, "menu closed on the tick");
+    }
+    record("export menu: nothing threw", errors.length === 0, errors.slice(0, 3).join(" | "));
   } finally {
     await win.close();
   }

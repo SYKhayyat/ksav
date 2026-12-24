@@ -153,6 +153,24 @@ export function nameEnd(text: string, at: number): number {
   return e;
 }
 
+/** The names a `#let` preamble defines, in source order. */
+export function definedNames(preamble: string): string[] {
+  const lexical = scan(preamble);
+  const ignored = [...lexical.comments, ...lexical.recoveryComments, ...lexical.raws, ...lexical.strings];
+  const inQuiet = (from: number, to: number) => ignored.some((r) => from < r.to && to > r.from);
+  const out: string[] = [];
+  const keyword = /#?let\s+/gu;
+  let m: RegExpExecArray | null;
+  while ((m = keyword.exec(preamble)) !== null) {
+    const at = m.index + m[0].length;
+    const end = nameEnd(preamble, at);
+    const joined = m[0][0] === "l" && m.index > 0 && isNameCh(preamble.charCodeAt(m.index - 1));
+    if (end > at && !joined && !inQuiet(m.index, end)) out.push(preamble.slice(at, end));
+    keyword.lastIndex = Math.max(keyword.lastIndex, end);
+  }
+  return out;
+}
+
 /** The start of the name that ends at `end`, or `end` when there is none. */
 export function nameStartBefore(text: string, end: number): number {
   let i = end;
@@ -2795,6 +2813,12 @@ export function stackAt(scan: Scan, pos: number): Node[] {
     if (n) out.push(n);
   }
   return out;
+}
+
+/** The scan of `doc` and the stack of nodes containing `pos`, read once. */
+export function atPos(doc: string, pos: number): { scan: Scan; nodes: Node[] } {
+  const found = scan(doc);
+  return { scan: found, nodes: stackAt(found, pos) };
 }
 
 /**

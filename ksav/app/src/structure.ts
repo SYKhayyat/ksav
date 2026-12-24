@@ -47,7 +47,7 @@ import type {
 } from "./api";
 import { listEdit, noteFlow, onEditAnswer, remembered, rememberedNow, structure, tableEdit } from "./edits";
 import * as heads from "./headings";
-import { inBody, scan, stackAt } from "./spans";
+import { atPos, inBody } from "./spans";
 import { canonicalName } from "./mode";
 import { opensNoteBody } from "./note-commands";
 
@@ -392,7 +392,7 @@ function listIndentOf(
  * hidden). Anything the local shape does not cover is left to the registry.
  */
 function localListSplit(doc: string, pos: number): Edit | null {
-  const nodes = stackAt(scan(doc), pos);
+  const { nodes } = atPos(doc, pos);
   if (nodes.length < 2) return null;
   const item = nodes[nodes.length - 1];
   const list = nodes[nodes.length - 2];
@@ -430,8 +430,7 @@ function localListSplit(doc: string, pos: number): Edit | null {
  * when the previous item has none yet.
  */
 function localListIndent(doc: string, pos: number): Edit | null {
-  const sc = scan(doc);
-  const stack = stackAt(sc, pos);
+  const { nodes: stack } = atPos(doc, pos);
   let itemIndex = -1;
   let listIndex = -1;
   for (let i = stack.length - 1; i >= 0; i--) {
@@ -500,8 +499,7 @@ function localListIndent(doc: string, pos: number): Edit | null {
 
 /** Outdent one list item into its parent list, ported from the engine. */
 function localListOutdent(doc: string, pos: number): Edit | null {
-  const sc = scan(doc);
-  const stack = stackAt(sc, pos);
+  const { nodes: stack } = atPos(doc, pos);
   let itemIndex = -1;
   let listIndex = -1;
   for (let i = stack.length - 1; i >= 0; i--) {
@@ -865,7 +863,7 @@ function contextAnswer(doc: string, pos: number): TableEditAnswer | null {
  * into the first.
  */
 function localCellStep(doc: string, pos: number, dir: number): Edit | null {
-  const nodes = stackAt(scan(doc), pos);
+  const { nodes } = atPos(doc, pos);
   let table: (typeof nodes)[number] | null = null;
   for (let i = nodes.length - 1; i >= 0; i--) {
     if (nodes[i].role === "table") {
@@ -1464,8 +1462,7 @@ export function structureAt(doc: string, pos: number): Structure | null {
  * what the engine offers once its answer lands.
  */
 export function structureNow(doc: string, pos: number): Structure | null {
-  const sc = scan(doc);
-  const stack = stackAt(sc, pos);
+  const { scan: sc, nodes: stack } = atPos(doc, pos);
   // Innermost wins, read off the nesting order the scan already has: a note
   // inside a list item is a note, and a list inside a note body is a list.
   // Taking the note whenever one appears anywhere in the stack made Enter

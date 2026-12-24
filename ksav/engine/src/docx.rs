@@ -1216,14 +1216,26 @@ fn convert_table(tbl: &Node, notes: &Notes, styles: &Styles) -> String {
             .any(|tr| kids(tr, "w:tblHeader").into_iter().next().is_some());
         for i in 0..columns {
             let (text, header) = match tcs.get(i) {
-                Some(tc) => (
-                    kids(tc, "w:p")
-                        .into_iter()
-                        .map(|p| paragraph_text(p, notes, styles))
-                        .collect::<Vec<_>>()
-                        .join(" "),
-                    row_header || cell_is_header(tc),
-                ),
+                Some(tc) => {
+                    // A cell may hold paragraphs and a nested table. Only the
+                    // direct `w:p` children were read, so a nested table's
+                    // text vanished without a word in `dropped`.
+                    let mut pieces: Vec<String> = Vec::new();
+                    for child in &tc.children {
+                        let Child::Node(n) = child else { continue };
+                        let piece = if n.tag == "w:p" {
+                            paragraph_text(n, notes, styles)
+                        } else if n.tag == "w:tbl" {
+                            convert_table(n, notes, styles)
+                        } else {
+                            String::new()
+                        };
+                        if !piece.trim().is_empty() {
+                            pieces.push(piece);
+                        }
+                    }
+                    (pieces.join(" "), row_header || cell_is_header(tc))
+                }
                 None => (String::new(), row_header),
             };
             let command = if header { "כותרת_תא" } else { "תא" };
@@ -2044,6 +2056,19 @@ pub(crate) mod tests {
     }
 
     // ----------------------------------------------------------------- tables
+
+    /// A table inside a table cell is still the writer's text. Only the cell's
+    /// own `w:p` children were read, so everything in a nested table vanished
+    /// with nothing in `dropped`.
+    #[test]
+    fn a_table_inside_a_cell_keeps_its_text() {
+        let nested = "<w:p><w:r><w:t>outer</w:t></w:r></w:p>\
+            <w:tbl><w:tr><w:tc><w:p><w:r><w:t>inner</w:t></w:r></w:p></w:tc></w:tr></w:tbl>";
+        let body = format!("<w:tbl><w:tr><w:tc>{nested}</w:tc></w:tr></w:tbl>");
+        let out = convert(&doc(&body)).body;
+        assert!(out.contains("outer"), "{out}");
+        assert!(out.contains("inner"), "{out}");
+    }
 
     #[test]
     fn a_table_is_a_table_with_every_cell() {

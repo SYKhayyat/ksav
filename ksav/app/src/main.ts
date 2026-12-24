@@ -82,7 +82,7 @@ import { scheduleCompile, compileNow, onStale, onAfterCompile, onSchedule } from
 import { fillEmittedPanes } from "./emitted";
 import { fillPrintedPanes, schedulePrintedBuild } from "./printed";
 import { scanForBackend } from "./scanmemo";
-import { noteMirror } from "./indexmirror";
+import { docKeyField, noteMirror } from "./indexmirror";
 import { noteIndexLanded } from "./notes";
 import { scanMirror } from "./scanmirror";
 import { applyPreview, drawCurrentInto } from "./preview";
@@ -248,6 +248,11 @@ function makeState(body: string, writer: boolean, at?: number): EditorState {
     // the listener below, because it is behaviour: it schedules, marks dirty and
     // renumbers, and every one of those is a `main.ts` function.
     extensions: [...buildExtensions(writer, { structureKeymap }),
+    // This document's name in the engine (#238): the mirrors below and the
+    // questions about its structure (`edits.ts`) are all asked under it, so the
+    // engine holds one document — one note index and one scan — per document,
+    // and every reader of it shares what is held instead of rebuilding it.
+    docKeyField,
     // The engine keeps this document's notes edit by edit, and its answer
     // becomes the index every `notesIn` reads (#238).
     noteMirror(() => runtime.backend),

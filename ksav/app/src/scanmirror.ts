@@ -20,7 +20,7 @@
 import type { ChangeSet } from "@codemirror/state";
 import { ViewPlugin, type EditorView, type ViewUpdate } from "@codemirror/view";
 import type { Backend } from "./api";
-import { editsOf } from "./indexmirror";
+import { docKeyField, editorKey, editsOf } from "./indexmirror";
 import {
   applyScanEdit,
   carryScan,
@@ -199,12 +199,13 @@ export function mirrorScan(
 function mirrorScanWhenReady(
   backend: () => Pick<Backend, "scanDoc"> | undefined,
   initial: Doc,
+  key: () => string,
 ): Pick<ScanMirror, "update" | "close"> {
   let mirror: ScanMirror | null = null;
   let closed = false;
   const start = (doc: Doc) => {
     const b = backend();
-    if (b) mirror = mirrorScan(b, doc);
+    if (b) mirror = mirrorScan(b, doc, key());
   };
   start(initial);
   return {
@@ -220,10 +221,19 @@ function mirrorScanWhenReady(
   };
 }
 
-/** The mirror as an editor extension: one per view, closed with the view. */
+/**
+ * The mirror as an editor extension: one per view, closed with the view.
+ *
+ * Its document key is the state's (`indexmirror.ts::docKeyField`), the same one
+ * the note mirror and a structure question send (#238), so the engine holds
+ * one document per editor document and every reader shares it. A view whose
+ * state carries no key gets a scan name of its own.
+ */
 export function scanMirror(backend: () => Pick<Backend, "scanDoc"> | undefined) {
   return ViewPlugin.define((view: EditorView) => {
-    const m = mirrorScanWhenReady(backend, view.state.doc);
+    const key = () =>
+      view.state.field(docKeyField, false) ?? `scan:${PAGE}:${++opened}`;
+    const m = mirrorScanWhenReady(backend, view.state.doc, key);
     return { update: (u: ViewUpdate) => m.update(u), destroy: () => m.close() };
   });
 }

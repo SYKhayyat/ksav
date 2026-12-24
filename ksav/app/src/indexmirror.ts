@@ -13,7 +13,7 @@
 // This file refuses to answer for: what a note is (`noteindex.rs`, by the rules
 // `noteindex.ts` writes) or how the request travels (`transports.ts`).
 
-import type { ChangeSet } from "@codemirror/state";
+import { StateField, type ChangeSet } from "@codemirror/state";
 import { ViewPlugin, type EditorView, type ViewUpdate } from "@codemirror/view";
 import type { Backend } from "./api";
 import type { NoteRowWire, NotesAnswer, NotesWhole } from "./noteindex";
@@ -104,6 +104,31 @@ const PAGE =
   `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 
 /**
+ * The engine's name for one editor document (#238).
+ *
+ * One name per document, not one per mirror: the note index, the scan and the
+ * questions about the document's structure (`edits.ts`) are all asked under
+ * it, so the engine holds one document per name and every reader of it shares
+ * the held scan and note index instead of building its own.
+ */
+export function editorKey(): string {
+  return `editor:${PAGE}:${++opened}`;
+}
+
+/**
+ * The engine's key for one editor document, carried in its state.
+ *
+ * A state field and not a module variable, because a document is a state
+ * (`opendocs.ts`): two documents open in one window each carry their own, and
+ * a mirror, the scan and a structure question about the same document read
+ * back the same name.
+ */
+export const docKeyField = StateField.define<string>({
+  create: () => editorKey(),
+  update: (key) => key,
+});
+
+/**
  * Keep the engine's index of one editor's document.
  *
  * Requests go out strictly in order on one chain, because each edit is in the
@@ -119,7 +144,7 @@ const PAGE =
 export function mirrorNotes(
   backend: Pick<Backend, "notes">,
   initial: Doc,
-  key = `editor:${PAGE}:${++opened}`,
+  key = editorKey(),
 ): NoteMirror {
   let chain: Promise<unknown> = Promise.resolve();
   let latest: Doc = initial;
@@ -274,6 +299,7 @@ export function engineArrived(): void {
 export function mirrorWhenReady(
   backend: () => Pick<Backend, "notes"> | undefined,
   initial: Doc,
+  key: () => string = editorKey,
 ): Pick<NoteMirror, "update" | "close"> {
   let mirror: NoteMirror | null = null;
   let closed = false;
@@ -281,7 +307,7 @@ export function mirrorWhenReady(
   const start = (doc: Doc) => {
     const b = backend();
     if (!b) return;
-    mirror = mirrorNotes(b, doc);
+    mirror = mirrorNotes(b, doc, key());
     WAITING.delete(arrived);
   };
   const arrived = () => start(latest);
@@ -302,10 +328,16 @@ export function mirrorWhenReady(
   };
 }
 
-/** The mirror as an editor extension: one per view, closed with the view. */
+/**
+ * The mirror as an editor extension: one per view, closed with the view.
+ *
+ * The document key is the one in the state when it carries one — the same key
+ * `edits.ts` sends with a structure question — and a fresh name otherwise.
+ */
 export function noteMirror(backend: () => Pick<Backend, "notes"> | undefined) {
   return ViewPlugin.define((view: EditorView) => {
-    const m = mirrorWhenReady(backend, view.state.doc);
+    const key = () => view.state.field(docKeyField, false) ?? editorKey();
+    const m = mirrorWhenReady(backend, view.state.doc, key);
     return { update: (u: ViewUpdate) => m.update(u), destroy: () => m.close() };
   });
 }

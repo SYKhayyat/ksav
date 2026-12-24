@@ -470,8 +470,8 @@ abstract class ServiceClient {
     return this.ask<TableEditAnswer>("tableedit", { text, op, ...args });
   }
 
-  async structure(text: string, pos: number, op: "at" | "near" = "at"): Promise<StructureAnswer> {
-    return this.ask<StructureAnswer>("structure", { text, pos, op });
+  async structure(text: string, pos: number, op: "at" | "near" = "at", doc?: string): Promise<StructureAnswer> {
+    return this.ask<StructureAnswer>("structure", doc === undefined ? { text, pos, op } : { text, pos, op, doc });
   }
 
   async commandEdit(text: string, op: string, args: Record<string, unknown> = {}): Promise<CommandEditAnswer> {

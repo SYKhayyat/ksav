@@ -1716,8 +1716,14 @@ export interface Backend {
   listEdit(text: string, op: string, args?: Record<string, unknown>): Promise<ListEditAnswer>;
   /** What a table cell edit means, and what a row is (#444). */
   tableEdit(text: string, op: string, args?: Record<string, unknown>): Promise<TableEditAnswer>;
-  /** Which structure the caret is in (#444). */
-  structure(text: string, pos: number, op?: "at" | "near"): Promise<StructureAnswer>;
+  /**
+   * Which structure the caret is in (#444).
+   *
+   * `doc` is the editor document's key in the engine (#238): with it the answer
+   * is read from the document's held scan and note index, without it the engine
+   * builds both from the text.
+   */
+  structure(text: string, pos: number, op?: "at" | "near", doc?: string): Promise<StructureAnswer>;
   /** Which document commands a key may run over a range (#444). */
   commandEdit(text: string, op: string, args?: Record<string, unknown>): Promise<CommandEditAnswer>;
   /** Where a note goes when it is hung, moved or split (#444). */

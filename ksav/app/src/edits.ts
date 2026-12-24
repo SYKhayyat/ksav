@@ -42,7 +42,23 @@ import type {
   StructureAnswer,
   TableEditAnswer,
 } from "./api";
+import { docKeyField } from "./indexmirror";
 import * as runtime from "./runtime";
+
+/**
+ * The engine's key for the document on screen (#238), or `undefined` before
+ * there is an editor state.
+ *
+ * The same key the note and scan mirrors send, so a question about this text
+ * is answered from the scan and note index the engine already holds for it
+ * instead of a fresh whole-document read. With no key the engine builds the
+ * answer from the text, which is the same answer and only slower.
+ */
+function docKey(): string | undefined {
+  const state = runtime.view?.state;
+  if (!state) return undefined;
+  return state.field(docKeyField, false);
+}
 
 type Args = Record<string, unknown>;
 
@@ -79,7 +95,8 @@ export async function commandEdit(text: string, op: string, args: Args = {}): Pr
 export async function noteFlow(text: string, op: string, args: Args = {}): Promise<NoteFlowAnswer> {
   const b = backend();
   if (!b || typeof b.noteFlow !== "function") return NOTHING.noteFlow;
-  return b.noteFlow(text, op, args);
+  const doc = docKey();
+  return b.noteFlow(text, op, doc === undefined ? args : { ...args, doc });
 }
 
 export async function insertEdit(text: string, op: string, args: Args = {}): Promise<InsertEditAnswer> {
@@ -138,7 +155,7 @@ export async function structure(
 ): Promise<StructureAnswer> {
   const b = backend();
   if (!b || typeof b.structure !== "function") return NOTHING.structure;
-  return b.structure(text, pos, op);
+  return b.structure(text, pos, op, docKey());
 }
 
 /** The shelf key for the one fixed-shape `brackets` ask. */

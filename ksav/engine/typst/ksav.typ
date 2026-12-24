@@ -9028,7 +9028,13 @@
       if not show_num and show_suf { [#suf] }
     }
   }
-  show outline.entry: it => it.indented(prefix(it.element), it.inner())
+  // The default rule wraps each entry in `link(it.element.location(), …)`;
+  // replacing the whole rule without the link made the printed contents page
+  // dead in the PDF, every entry unclickable. Keep the destination.
+  show outline.entry: it => link(
+    it.element.location(),
+    it.indented(prefix(it.element), it.inner()),
+  )
   outline(title: title, depth: עומק)
 }
 #let toc = _en(תוכן)

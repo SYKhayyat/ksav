@@ -642,7 +642,7 @@ function restoreCaretAfterDerive(text: string, pos: number, focus: boolean): voi
   };
   const leaves = panes.leaves(panestate.paneTree);
   const target = inNote
-    ? leaves.find((l) => l.view.mode !== "preview" && takes(l.view.scope, inNote!))
+    ? leaves.find((l) => l.view.mode !== "preview" && takes(l.view.scope, inNote))
     : leaves.find((l) => l.view.mode !== "preview" && l.view.scope.part === "body");
   const v = target ? panestate.paneViewOf(target.id) : undefined;
   if (!target || !v) return;

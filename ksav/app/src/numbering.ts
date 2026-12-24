@@ -59,7 +59,14 @@ export async function continueSeries(doc: string, at: number, snippet: string): 
 async function sequence(doc: string): Promise<Numbered[]> {
   const backend = runtime.backend;
   if (!backend) return [];
-  return backend.numbering(doc);
+  // This feeds a lint that runs as the writer types. No answer means no
+  // numbers to complain about, not a crashed window.
+  try {
+    return await backend.numbering(doc);
+  } catch (e) {
+    console.warn("ksav: the numbering analysis did not answer", e);
+    return [];
+  }
 }
 
 /** The members whose number disagrees with their position. */

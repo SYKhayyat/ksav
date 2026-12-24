@@ -399,6 +399,16 @@ export async function run() {
     ok("Enter on an empty item ends the list", left !== null);
     ok("…and removes the empty item", !(left?.text ?? "").includes("פריט[]"));
     ok("…with the caret in the paragraph after it", (left?.caret ?? 0) > (left?.text ?? "").indexOf(")"));
+
+    // Two items written on one line: the new item starts at the list's own
+    // indentation, not at everything the previous item left on that line.
+    const sameLine = "#רשימה(\n  פריט[א], פריט[ב],\n)\n";
+    const splitHere = sameLine.indexOf("ב") + 1;
+    check(
+      "Enter splitting the second item on a line does not copy the first into its indent",
+      split.run(sameLine, splitHere)?.text,
+      "#רשימה(\n  פריט[א], פריט[ב],\n  פריט[],\n)\n",
+    );
   }
 
   // Innermost structure wins: a list inside a note body is the list, a note

@@ -357,6 +357,26 @@ function localListExit(
 }
 
 /**
+ * The indentation of a list's own items, as the engine's `indent_of` reads it:
+ * the whitespace the first item's line begins with when it is all whitespace,
+ * and two spaces per list level otherwise. Reading the line up to whichever
+ * item was being edited put the previous item's text into the indent when two
+ * items were written on one line.
+ */
+function listIndentOf(
+  doc: string,
+  list: { children: readonly { role?: string; from: number }[] },
+  depth: number,
+): string {
+  const fallback = "  ".repeat(depth);
+  const first = list.children.find((c) => c.role === "item");
+  if (!first) return fallback;
+  const line = doc.lastIndexOf("\n", first.from - 1) + 1;
+  const lead = doc.slice(line, first.from);
+  return lead.trim() === "" ? lead : fallback;
+}
+
+/**
  * Split the list item at the caret without an engine round trip.
  *
  * Enter at the end of a bullet and the next line's words arrive long before the
@@ -376,8 +396,10 @@ function localListSplit(doc: string, pos: number): Edit | null {
   if (item.role !== "item" || list.role !== "list") return null;
   const body = item.bodies[0];
   if (!body || pos < body.from || pos > body.to) return null;
-  const line = doc.lastIndexOf("\n", item.from - 1) + 1;
-  const indent = doc.slice(line, item.from);
+  // The list's own indentation, not the current line's: two items written on
+  // one line must not carry the first item's text into the second's newline.
+  const depth = nodes.slice(0, nodes.length - 1).filter((n) => n.role === "list").length;
+  const indent = listIndentOf(doc, list, depth);
   const text = doc.slice(body.from, body.to);
   if (text.trim() === "") {
     if (emptyItemAfter(doc, item) !== null) return null;
@@ -444,11 +466,11 @@ function localListIndent(doc: string, pos: number): Edit | null {
     };
   }
   const at = shift(prevBody.to);
-  // The indent of the list's own items: two spaces per list level. Reading the
-  // line up to the item put the item's own line text into the indent when the
-  // list was written on one line (a nested list from this same rule).
+  // The indent of the list's own items: read off the first item's line, which
+  // is what the engine does — not the edited item's line, which may hold the
+  // previous item's text when the list was written on one line.
   const listDepth = stack.slice(0, listIndex + 1).filter((n) => n.role === "list").length;
-  const indent = "  ".repeat(listDepth);
+  const indent = listIndentOf(doc, list, listDepth);
   const kind = list.listKind ?? "bullets";
   const cmd =
     list.lang === "en"
@@ -511,7 +533,7 @@ function localListOutdent(doc: string, pos: number): Edit | null {
   const outerArgs = outer.args ? doc.slice(outer.args.from, outer.args.to) : "";
   const multiline = outerArgs.includes("\n");
   const outerDepth = stack.slice(0, outerIndex + 1).filter((n) => n.role === "list").length;
-  const lead = multiline ? `,\n${"  ".repeat(outerDepth)}` : ", ";
+  const lead = multiline ? `,\n${listIndentOf(doc, outer, outerDepth)}` : ", ";
   const snippet = `${lead}${raw}`;
   return {
     text: without.slice(0, at) + snippet + without.slice(at),

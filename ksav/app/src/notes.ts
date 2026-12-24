@@ -575,21 +575,74 @@ export function markersFor(
   items: readonly NoteSpan[],
   marks: readonly NoteMarker[],
 ): (string | null)[] {
-  const best = new Map<NoteSpan, NoteMarker>();
-  for (const mark of marks) {
-    let innermost: NoteSpan | null = null;
-    for (const n of items) {
-      if (!n.hasBody || mark.at < n.bodyFrom || mark.at >= n.bodyTo) continue;
-      // Deeper means written inside, and `depth` is already the answer — the
-      // engine works it out over the containment tree rather than by comparing
-      // offsets, which is what makes a deferred body's depth right at all.
-      if (!innermost || n.depth > innermost.depth) innermost = n;
-    }
-    if (!innermost) continue;
-    const held = best.get(innermost);
-    if (!held || mark.at < held.at) best.set(innermost, mark);
+  const out: (string | null)[] = new Array(items.length).fill(null);
+  if (!marks.length || !items.length) return out;
+
+  // A sweep over the notes' body ranges and the marks, rather than asking every
+  // note about every mark: the notes box redraws on a keystroke in a sefer with
+  // thousands of notes, and the cross-product of the two lists was tens of
+  // millions of comparisons on every redraw. Bodies nest or stand apart, so
+  // the innermost note at a point is the deepest active range; the heap holds
+  // the active ones by depth (then by position in `items`, which keeps the
+  // first answer when two somehow tie). Expired notes are dropped lazily as
+  // they reach the top. The result is the same answer as the pairwise scan:
+  // the deepest note containing the mark, and its earliest mark.
+  const depth = new Float64Array(items.length);
+  const bodyFrom = new Float64Array(items.length);
+  const bodyTo = new Float64Array(items.length);
+  const starts: number[] = [];
+  for (let i = 0; i < items.length; i++) {
+    const n = items[i];
+    depth[i] = n.depth;
+    bodyFrom[i] = n.bodyFrom;
+    bodyTo[i] = n.bodyTo;
+    if (n.hasBody) starts.push(i);
   }
-  return items.map((n) => best.get(n)?.marker ?? null);
+  starts.sort((a, b) => bodyFrom[a] - bodyFrom[b] || a - b);
+  const queries = marks.map((mark, j) => ({ at: mark.at, j })).sort((a, b) => a.at - b.at || a.j - b.j);
+
+  /** Max-heap of note indices: deeper first, then the earlier note. */
+  const heap: number[] = [];
+  const before = (a: number, b: number): boolean =>
+    depth[a] > depth[b] || (depth[a] === depth[b] && a < b);
+  const push = (i: number) => {
+    let k = heap.length;
+    heap.push(i);
+    while (k > 0) {
+      const up = (k - 1) >> 1;
+      if (!before(heap[k], heap[up])) break;
+      [heap[k], heap[up]] = [heap[up], heap[k]];
+      k = up;
+    }
+  };
+  const pop = () => {
+    const last = heap.pop()!;
+    if (!heap.length) return;
+    heap[0] = last;
+    let k = 0;
+    for (;;) {
+      const l = k * 2 + 1;
+      const r = l + 1;
+      let top = k;
+      if (l < heap.length && before(heap[l], heap[top])) top = l;
+      if (r < heap.length && before(heap[r], heap[top])) top = r;
+      if (top === k) break;
+      [heap[k], heap[top]] = [heap[top], heap[k]];
+      k = top;
+    }
+  };
+
+  let next = 0;
+  for (const { at, j } of queries) {
+    while (next < starts.length && bodyFrom[starts[next]] <= at) push(starts[next++]);
+    while (heap.length && bodyTo[heap[0]] <= at) pop();
+    if (!heap.length) continue;
+    const i = heap[0];
+    // Marks are visited by position, so the first one a note receives is its
+    // earliest; a later mark at the same offset does not displace it.
+    if (out[i] === null) out[i] = marks[j].marker;
+  }
+  return out;
 }
 
 /**

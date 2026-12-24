@@ -194,6 +194,26 @@ export async function run() {
     check("and the app field beside it is untouched", s.theme, "dark");
   }
 
+  {
+    // `newDocument` is stored JSON too, and it used to skip the validation the
+    // rescued top-level fields went through. A bad value there would be copied
+    // into every new sefer, so the good fields must survive and the bad one go.
+    const s = stored(
+      JSON.stringify({
+        newDocument: { font: 5, dir: "ltr", margin_top_cm: "wide", size_pt: 14 },
+      }),
+    );
+    check("a stored default's bad font is dropped", s.newDocument.font, undefined);
+    check("a stored default's bad optional margin is dropped", s.newDocument.margin_top_cm, undefined);
+    check("its good fields survive", s.newDocument.dir, "ltr");
+    check("...and so does its good number", s.newDocument.size_pt, 14);
+    check(
+      "an optional margin from a rescued old blob is type-checked",
+      stored(JSON.stringify({ dir: "ltr", margin_top_cm: "wide" })).newDocument.margin_top_cm,
+      undefined,
+    );
+  }
+
   // ---------------------------------- a page field is the document's, full stop
   //
   // `now()` is the one reader that chooses between the document and the app

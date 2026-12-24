@@ -27,7 +27,7 @@
 // bindings that leaves open.
 
 import { check } from "./harness.mjs";
-import { DEFAULT_KEYS, KEY_ALIASES, actionOnChord, codeToKey, eventToKey, fixShiftLetter } from "../.tmp-test/bindings.mjs";
+import { DEFAULT_KEYS, KEY_ALIASES, actionOnChord, chordSpellings, codeToKey, eventToKey, fixShiftLetter } from "../.tmp-test/bindings.mjs";
 import { keymap, runScopeHandlers } from "@codemirror/view";
 import { EditorState } from "@codemirror/state";
 
@@ -115,9 +115,13 @@ export async function run() {
   let ran = null;
   const bound = { ...DEFAULT_KEYS };
   const editorKeys = [];
-  for (const [id, key] of Object.entries(bound)) editorKeys.push({ key, run: () => ((ran = id), true) });
+  for (const [id, key] of Object.entries(bound)) {
+    for (const spelling of chordSpellings(key)) editorKeys.push({ key: spelling, run: () => ((ran = id), true) });
+  }
   for (const [id, keys] of Object.entries(KEY_ALIASES)) {
-    for (const key of keys) editorKeys.push({ key, run: () => ((ran = id), true) });
+    for (const key of keys) {
+      for (const spelling of chordSpellings(key)) editorKeys.push({ key: spelling, run: () => ((ran = id), true) });
+    }
   }
   const view = { state: EditorState.create({ extensions: [keymap.of(editorKeys)] }) };
   const inEditor = (e) => {

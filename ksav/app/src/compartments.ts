@@ -31,7 +31,7 @@ import * as panes from "./panes";
 import * as keymodes from "./keymodes";
 import { focusCompartment, focusExtension } from "./focus";
 import { keybindings } from "./keyhint";
-import { aliasesInForce } from "./bindings";
+import { aliasesInForce, chordSpellings } from "./bindings";
 import { layerKeys } from "./boxlayers";
 import { scheduleCompile } from "./compile";
 import { t, tf, getLang } from "./i18n";
@@ -254,9 +254,11 @@ export function buildShortcutKeymap(): KeyBinding[] {
     // with the keyboard — and calling `run` directly is what made every one of
     // these operations invisible to it.
     const press = (v: EditorView) => compartmentsWiring().runAction(a.id, v);
-    if (kb[a.id]) bindings.push({ key: kb[a.id], run: press, preventDefault: true });
+    if (kb[a.id]) {
+      for (const key of chordSpellings(kb[a.id])) bindings.push({ key, run: press, preventDefault: true });
+    }
     for (const alias of aliases[a.id] ?? []) {
-      bindings.push({ key: alias, run: press, preventDefault: true });
+      for (const key of chordSpellings(alias)) bindings.push({ key, run: press, preventDefault: true });
     }
   }
   return bindings;

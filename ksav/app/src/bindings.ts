@@ -673,6 +673,27 @@ export function actionOnChord(bound: Record<string, string>, key: string): strin
 }
 
 /**
+ * The spellings a CodeMirror keymap needs for one chord.
+ *
+ * Shift makes a letter event arrive as its uppercase character, and
+ * CodeMirror's usual lowercase fallback is skipped for Ctrl+Alt on Windows
+ * because that is AltGr there. So `Mod-Alt-Shift-m` matched neither
+ * `Ctrl-Alt-Shift-M` (the binding was lowercase) nor the base-letter fallback,
+ * and every Ctrl+Alt+Shift+letter shortcut did nothing in the editor on
+ * Windows. Register the uppercase spelling too; the outside-the-editor resolver
+ * already lowercases through `eventToKey`.
+ */
+export function chordSpellings(key: string): string[] {
+  const parts = key.split(/-(?!$)/);
+  const name = parts.pop() ?? "";
+  const out = [key];
+  if (parts.includes("Shift") && /^[a-z]$/.test(name)) {
+    out.push([...parts, name.toUpperCase()].join("-"));
+  }
+  return out;
+}
+
+/**
  * A binding as a person reads it: `Ctrl+Shift+F`, not `Mod-Shift-f`.
  *
  * For the card and for the panel. `Mod` prints as `Ctrl` because the card is a

@@ -941,6 +941,8 @@ export const HE: Dict = {
   columns: "טורים",
   lineNumbers: "מספור שורות: כל כמה שורות (0 = בלי)",
   paper: "גודל דף",
+  pageWidth: "רוחב דף מותאם (ס״מ)",
+  pageHeight: "גובה דף מותאם (ס״מ)",
   hebrewNumbering: "מספור עברי (א,ב,ג)",
   headerText: "כותרת עליונה",
   footerText: "כותרת תחתונה",

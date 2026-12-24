@@ -179,6 +179,28 @@ uat("closing a document leaves the document it switches to on screen", async () 
   }
 });
 
+uat("the settings drawer names every control in words, not keys", async () => {
+  const win = await openCase();
+  const { page, errors } = win;
+  try {
+    await menu(page, "tools", "settingsDrawer");
+    await page.waitForTimeout(800);
+    const rows = await page.evaluate(() =>
+      [...document.querySelectorAll("#settings-drawer .set-row")].map((r) => ({
+        key: r.querySelector("[data-setting]")?.dataset.setting ?? "",
+        label: (r.querySelector("span")?.textContent ?? "").trim(),
+      })),
+    );
+    const raw = rows.filter((r) => /^[a-z][A-Za-z0-9]*$/.test(r.label));
+    record("settings: no row shows a raw label key", raw.length === 0, raw.map((r) => `${r.key}=${r.label}`).join(", "));
+    const w = rows.find((r) => r.key === "page_width_cm");
+    record("settings: the custom page width row has a real label", !!w && w.label.length > 0 && !/^[a-z]/.test(w.label), w?.label ?? "(no row)");
+    record("settings: nothing threw", errors.length === 0, errors.slice(0, 3).join(" | "));
+  } finally {
+    await win.close();
+  }
+});
+
 uat("a tab keeps its own document after its notes box is derived", async () => {
   const win = await openCase();
   const { page, errors } = win;

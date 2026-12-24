@@ -927,6 +927,8 @@ export const EN: Dict = {
   columns: "Columns",
   lineNumbers: "Number every n-th line (0 = none)",
   paper: "Paper size",
+  pageWidth: "Custom page width (cm)",
+  pageHeight: "Custom page height (cm)",
   hebrewNumbering: "Hebrew numbering (א,ב,ג)",
   headerText: "Header",
   footerText: "Footer",

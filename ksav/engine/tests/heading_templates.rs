@@ -135,11 +135,17 @@ fn a_list_template_has_no_depth_cap() {
     for d in (1..=12).rev() {
         body = format!("#רשימה[עומק{d} {body}]");
     }
-    let src = format!("#הגדרות_רשימות(קידומת: ({}))\n\n{body}\n", prefix.join(", "));
+    let src = format!(
+        "#הגדרות_רשימות(קידומת: ({}))\n\n{body}\n",
+        prefix.join(", ")
+    );
     let text = page_text(&src);
     for letter in letters {
         let needle = format!("{letter}| ");
-        assert!(text.contains(&needle), "the level starting {needle:?} is missing:\n{text}");
+        assert!(
+            text.contains(&needle),
+            "the level starting {needle:?} is missing:\n{text}"
+        );
     }
     assert!(text.contains("ל| "), "{text}");
 }

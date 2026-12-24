@@ -4057,7 +4057,11 @@ mod tests {
         let made = indented["edit"]["text"].as_str().unwrap();
         assert!(made.contains("#ממוספרת("), "{made}");
         let hebrew = "#ממוספרת_עברית(\n  פריט[א],\n)\n";
-        let at = edit(hebrew, "at", json!({"pos": u16p(hebrew, hebrew.find('א').unwrap())}));
+        let at = edit(
+            hebrew,
+            "at",
+            json!({"pos": u16p(hebrew, hebrew.find('א').unwrap())}),
+        );
         assert_eq!(at["list"]["kind"], "hebrew", "{at}");
     }
 

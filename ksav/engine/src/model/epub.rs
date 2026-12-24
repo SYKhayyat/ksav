@@ -377,7 +377,8 @@ impl Exporter<'_> {
         if let Some(title) =
             package::contents_title(&contents.options, crate::config::effective_lang(self.cfg))
         {
-            self.out.push_str(&format!("<h2>{}</h2>", escape_text(&title)));
+            self.out
+                .push_str(&format!("<h2>{}</h2>", escape_text(&title)));
         }
         self.out.push_str("<ol class=\"toc\">");
         for entry in &entries {
@@ -1515,11 +1516,11 @@ mod tests {
             two.contains("href=\"chapter1.xhtml#ksav_ref_2\""),
             "a reference into another chapter must link into that chapter: {two}"
         );
-        assert!(two.contains(">1</a>"), "the reference prints the anchor's number");
         assert!(
-            one.contains("</span>1"),
-            "the anchor prints its own number"
+            two.contains(">1</a>"),
+            "the reference prints the anchor's number"
         );
+        assert!(one.contains("</span>1"), "the anchor prints its own number");
 
         let css = text_of(&files, "OEBPS/style.css");
         assert!(
@@ -1624,8 +1625,14 @@ mod tests {
         let body = "#סמן(\"start\") first #הפניה(\"start\")\n";
         let (_exported, files) = package(body, &rtl_setup(), &Assets::default());
         let one = text_of(&files, "OEBPS/text/chapter1.xhtml");
-        assert!(one.contains("</span>1"), "the anchor did not print its number: {one}");
-        assert!(one.contains(">1</a>"), "the reference did not print its number: {one}");
+        assert!(
+            one.contains("</span>1"),
+            "the anchor did not print its number: {one}"
+        );
+        assert!(
+            one.contains(">1</a>"),
+            "the reference did not print its number: {one}"
+        );
     }
 
     #[test]
@@ -1634,11 +1641,16 @@ mod tests {
         let cfg = rtl_setup();
         let (_exported, files) = package(body, &cfg, &Assets::default());
         let one = text_of(&files, "OEBPS/text/chapter1.xhtml");
-        let nav = &one[one.find("<nav class=\"contents\">").expect("a contents nav")
+        let nav = &one[one
+            .find("<nav class=\"contents\">")
+            .expect("a contents nav")
             ..one.find("</nav>").expect("a contents end")];
         assert!(nav.contains("ראשי"), "the contents title is missing: {nav}");
         assert!(nav.contains("אחד"), "{nav}");
-        assert!(!nav.contains("שניים"), "a level-2 heading was listed under depth 1: {nav}");
+        assert!(
+            !nav.contains("שניים"),
+            "a level-2 heading was listed under depth 1: {nav}"
+        );
     }
 
     #[test]

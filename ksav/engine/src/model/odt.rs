@@ -348,7 +348,8 @@ impl Exporter<'_> {
                 escape_text(title)
             ));
         }
-        self.out.push_str("</text:table-of-content-source><text:index-body>");
+        self.out
+            .push_str("</text:table-of-content-source><text:index-body>");
         if let Some(title) = &title {
             self.out.push_str(&format!(
                 "<text:index-title text:name=\"Contents_Head\"><text:p text:style-name=\"Heading_20_1\">{}</text:p></text:index-title>",
@@ -1850,7 +1851,10 @@ mod tests {
         let body = "#סמן(\"start\") first #הפניה(\"start\")\n";
         let (_exported, files) = package(body, &rtl_setup(), &Assets::default());
         let content = text_of(&files, "content.xml");
-        assert!(content.contains("/>1"), "the anchor did not print its number: {content}");
+        assert!(
+            content.contains("/>1"),
+            "the anchor did not print its number: {content}"
+        );
         assert!(
             content.contains(">1</text:bookmark-ref>"),
             "the reference did not print its number: {content}"
@@ -1864,12 +1868,21 @@ mod tests {
         let (_exported, files) = package(body, &cfg, &Assets::default());
         let content = text_of(&files, "content.xml");
         let start = content.find("<text:table-of-content").expect("a contents");
-        let end = content.find("</text:table-of-content>").expect("a contents end");
+        let end = content
+            .find("</text:table-of-content>")
+            .expect("a contents end");
         let toc = &content[start..end];
         assert!(toc.contains("ראשי"), "the contents title is missing: {toc}");
         assert!(toc.contains("אחד"), "{toc}");
-        assert!(!toc.contains("שניים"), "a level-2 heading was listed under depth 1: {toc}");
-        let (_exported, files) = package("#תוכן(כותרת: none)\n\n#כותרת1[אחד]\n", &cfg, &Assets::default());
+        assert!(
+            !toc.contains("שניים"),
+            "a level-2 heading was listed under depth 1: {toc}"
+        );
+        let (_exported, files) = package(
+            "#תוכן(כותרת: none)\n\n#כותרת1[אחד]\n",
+            &cfg,
+            &Assets::default(),
+        );
         let content = text_of(&files, "content.xml");
         assert!(!content.contains("תוכן העניינים"), "{content}");
     }

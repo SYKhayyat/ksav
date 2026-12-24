@@ -941,10 +941,10 @@ fn collect_anchor_inlines(inlines: &[Inline], next: &mut u32, out: &mut HashMap<
 fn collect_anchor_value(value: &Value, next: &mut u32, out: &mut HashMap<String, u32>) {
     match value {
         Value::Content(flow) => collect_anchor_flow(flow, next, out),
-        Value::Inline(inline) => {
-            collect_anchor_inlines(std::slice::from_ref(inline), next, out)
-        }
-        Value::List(items) => items.iter().for_each(|v| collect_anchor_value(v, next, out)),
+        Value::Inline(inline) => collect_anchor_inlines(std::slice::from_ref(inline), next, out),
+        Value::List(items) => items
+            .iter()
+            .for_each(|v| collect_anchor_value(v, next, out)),
         Value::Map(pairs) => pairs
             .iter()
             .for_each(|(_, v)| collect_anchor_value(v, next, out)),
@@ -1545,7 +1545,11 @@ fn max_value_heading(value: &Value) -> u32 {
         Value::Content(flow) => max_heading_level(flow),
         Value::Inline(inline) => max_inline_heading(std::slice::from_ref(inline)),
         Value::List(items) => items.iter().map(max_value_heading).max().unwrap_or(1),
-        Value::Map(pairs) => pairs.iter().map(|(_, v)| max_value_heading(v)).max().unwrap_or(1),
+        Value::Map(pairs) => pairs
+            .iter()
+            .map(|(_, v)| max_value_heading(v))
+            .max()
+            .unwrap_or(1),
         _ => 1,
     }
 }
@@ -1712,9 +1716,8 @@ mod tests {
 
     #[test]
     fn a_heading_inside_a_box_is_listed_in_the_contents() {
-        let flow = super::super::lower(
-            "#כותרת1[ראשון]\n\n#תיבה[#כותרת2[בפנים]]\n\n#כותרת1[אחרון]\n",
-        );
+        let flow =
+            super::super::lower("#כותרת1[ראשון]\n\n#תיבה[#כותרת2[בפנים]]\n\n#כותרת1[אחרון]\n");
         let entries = contents_entries(&flow);
         let rows: Vec<(&str, u32, u32)> = entries
             .iter()

@@ -882,7 +882,8 @@ impl Exporter<'_> {
                         "<w:bookmarkStart w:id=\"{id}\" w:name=\"{bookmark}\"/>"
                     ));
                     self.write_inlines(&h.body, props);
-                    self.out.push_str(&format!("<w:bookmarkEnd w:id=\"{id}\"/>"));
+                    self.out
+                        .push_str(&format!("<w:bookmarkEnd w:id=\"{id}\"/>"));
                 }
                 BlockKind::List(l) => {
                     for (j, entry) in l.items.iter().enumerate() {
@@ -2919,8 +2920,15 @@ mod tests {
         let (_exported, files) = package(body, &cfg, &Assets::default());
         let document = text_of(&files, "word/document.xml");
         let text = all_text(&document);
-        assert_eq!(text.matches('1').count(), 2, "expected two 1s, got {text:?}");
-        assert!(!text.contains("start"), "the anchor name was printed: {text:?}");
+        assert_eq!(
+            text.matches('1').count(),
+            2,
+            "expected two 1s, got {text:?}"
+        );
+        assert!(
+            !text.contains("start"),
+            "the anchor name was printed: {text:?}"
+        );
     }
 
     #[test]
@@ -2929,14 +2937,24 @@ mod tests {
         let cfg = rtl_setup();
         let (_exported, files) = package(body, &cfg, &Assets::default());
         let document = text_of(&files, "word/document.xml");
-        assert!(document.contains("ראשי"), "the contents title is missing: {document}");
-        assert!(document.contains("<w:hyperlink w:anchor=\"ksav_toc_1\">"), "{document}");
+        assert!(
+            document.contains("ראשי"),
+            "the contents title is missing: {document}"
+        );
+        assert!(
+            document.contains("<w:hyperlink w:anchor=\"ksav_toc_1\">"),
+            "{document}"
+        );
         assert!(
             !document.contains("<w:hyperlink w:anchor=\"ksav_toc_2\">"),
             "a level-2 heading was listed under depth 1: {document}"
         );
         // `כותרת: none` prints no title at all.
-        let (_exported, files) = package("#תוכן(כותרת: none)\n\n#כותרת1[אחד]\n", &cfg, &Assets::default());
+        let (_exported, files) = package(
+            "#תוכן(כותרת: none)\n\n#כותרת1[אחד]\n",
+            &cfg,
+            &Assets::default(),
+        );
         let document = text_of(&files, "word/document.xml");
         assert!(!document.contains("תוכן העניינים"), "{document}");
     }

@@ -799,10 +799,7 @@ fn a_nested_endnote_is_printed_as_its_own_entry() {
 #[test]
 fn a_footnote_inside_an_endnote_prints_once() {
     let runs = render("#הערתסיום[OUTER#הערה[INNER]]\n\n#הערות_בסוף()\n");
-    let inners = runs
-        .iter()
-        .filter(|r| r.text.contains("INNER"))
-        .count();
+    let inners = runs.iter().filter(|r| r.text.contains("INNER")).count();
     assert_eq!(
         inners, 1,
         "the footnote inside the endnote printed {inners} times"

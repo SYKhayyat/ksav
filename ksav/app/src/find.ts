@@ -101,7 +101,7 @@ export interface FindResult {
 const DEFAULT_LIMIT = 500;
 
 /** Every start offset of `needle` in `hay`, non-overlapping, in order. */
-function occurrences(hay: string, needle: string): number[] {
+export function occurrences(hay: string, needle: string): number[] {
   const out: number[] = [];
   if (!needle) return out;
   let at = hay.indexOf(needle);
@@ -129,6 +129,35 @@ const WORD_BREAKING = new Set([...HEBREW.wordBreaking].map((c) => c.codePointAt(
 const isHebrewMark = (cp: number): boolean =>
   cp >= MARK_LO && cp <= MARK_HI && !WORD_BREAKING.has(cp);
 
+/**
+ * Final letters fold to the medial form that letter has inside a word.
+ *
+ * Which shape a letter takes is decided by where it sits, not by what it
+ * means: `מלך` and `מלכים` are one word to a writer searching for it, and the
+ * corpus normalizer (`girsa-hebrew`) folds them the same way.
+ */
+const FINAL_LETTERS: Record<string, string> = { "ך": "כ", "ם": "מ", "ן": "נ", "ף": "פ", "ץ": "צ" };
+
+/** Every spelling of the geresh and gershayim, folded to one character each. */
+const GERESH_FORMS = new Set([...HEBREW.geresh[0]]);
+const GERSHAYIM_FORMS = new Set([...HEBREW.gershayim[0]]);
+const GERESH = HEBREW.geresh[1];
+const GERSHAYIM = HEBREW.gershayim[1];
+
+/** One original character as the normal form for matching, or the same character. */
+function foldPiece(piece: string): string {
+  const final = FINAL_LETTERS[piece];
+  if (final) return final;
+  if (GERESH_FORMS.has(piece)) return GERESH;
+  if (GERSHAYIM_FORMS.has(piece)) return GERSHAYIM;
+  // The four word-breaking marks in the Hebrew block separate words; a query
+  // typed with a space finds `ראש־השנה` too. They are one character, so the
+  // offsets of what follows do not move.
+  const cp = piece.codePointAt(0) ?? 0;
+  if (WORD_BREAKING.has(cp)) return " ";
+  return piece;
+}
+
 /** A string folded for matching, with where each folded unit sat in the original. */
 interface Folded {
   text: string;
@@ -138,23 +167,48 @@ interface Folded {
   ends: number[];
 }
 
-function foldText(s: string, caseSensitive: boolean): Folded {
+export function foldText(s: string, caseSensitive: boolean): Folded {
   let text = "";
   const starts: number[] = [];
   const ends: number[] = [];
   let i = 0;
+  // Where the folded units of the last kept character begin; a mark after it
+  // belongs to the same stretch of text, so the match does not end before the
+  // point that sits on its last letter.
+  let lastUnits = 0;
   while (i < s.length) {
     const cp = s.codePointAt(i)!;
     const len = cp > 0xffff ? 2 : 1;
-    const piece = s.slice(i, i + len);
+    const at = i;
     i += len;
-    if (isHebrewMark(cp)) continue;
-    const shown = caseSensitive ? piece : piece.toLowerCase();
-    for (const unit of shown) {
-      text += unit;
-      starts.push(i - len);
+    if (isHebrewMark(cp)) {
+      for (let k = lastUnits; k < ends.length; k++) ends[k] = i;
+      continue;
+    }
+    // CodeMirror's own string search compares text in compatibility
+    // decomposition, so a precomposed `é` and an `e` with its point agree.
+    // The fold keeps that, dropping Hebrew points that a presentation form
+    // decomposes into.
+    let folded = "";
+    for (const unit of s.slice(at, at + len).normalize("NFKD")) {
+      const cpUnit = unit.codePointAt(0) ?? 0;
+      if (!isHebrewMark(cpUnit)) folded += foldPiece(unit);
+    }
+    if (!folded) {
+      for (let k = lastUnits; k < ends.length; k++) ends[k] = i;
+      continue;
+    }
+    const shown = caseSensitive ? folded : folded.toLowerCase();
+    const first = ends.length;
+    text += shown;
+    // One mapping entry per UTF-16 unit of the folded text, not per code
+    // point: an astral character is two units and would otherwise shift every
+    // offset after it by one.
+    for (let k = 0; k < shown.length; k++) {
+      starts.push(at);
       ends.push(i);
     }
+    lastUnits = first;
   }
   return { text, starts, ends };
 }

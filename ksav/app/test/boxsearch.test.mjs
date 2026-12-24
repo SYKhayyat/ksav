@@ -31,6 +31,14 @@ export async function run() {
   check("a narrowed box shows only its pieces", boxRanges(span), [{ from: noteFrom, to: noteTo }]);
   check("an un-narrowed pane has no ranges (the whole document)", boxRanges(null), null);
   check("a gone box shows nothing", boxRanges({ from: 0, to: 0, anchor: 0, title: "", gone: true }), []);
+  // A pending list whose pieces are already on screen (the previous list moved
+  // across the edit, while the engine index catches up) is a box the writer
+  // can read and type in, so its notes are searchable like any other list's.
+  check(
+    "a pending box that draws its notes still shows their ranges",
+    boxRanges({ ...span, pending: true }),
+    [{ from: noteFrom, to: noteTo }],
+  );
 
   const all = matchesInRanges(state, query, null);
   const inside = matchesInRanges(state, query, boxRanges(span));
@@ -56,4 +64,48 @@ export async function run() {
   const onlyBody = boxReplacePlan(state, new SearchQuery({ search: "פתיחה", replace: "סוף" }), boxRanges(span));
   check("a body-only query replaces nothing in the box", onlyBody.changes.length, 0);
   check("...and says one match is outside", onlyBody.outside, 1);
+
+  // The panel is the other door into the same sefer, so Hebrew is read there
+  // as it is in the find drawer: without its points and across final and
+  // medial letter shapes, with matches still at the writer's own offsets.
+  {
+    const pointed = "טקסט #הערה[שָׁלוֹם עוֹלָם] סוף.";
+    const body = pointed.indexOf("שָׁלוֹם");
+    const note = { from: body, to: pointed.indexOf("]"), anchor: body, title: "הערה 1", pieces: [{ from: body, to: pointed.indexOf("]"), label: "הערה 1", marker: 0, markerTo: 0 }] };
+    const ps = EditorState.create({ doc: pointed });
+    const pq = new SearchQuery({ search: "שלום", replace: "ברכה" });
+    const found = matchesInRanges(ps, pq, boxRanges(note));
+    check("a word typed without niqqud is found in a pointed box", found.length, 1);
+    check("...at the first pointed letter", found[0].from, body);
+    check("...and ending after its last pointed letter", found[0].to, body + "שָׁלוֹם".length);
+    const replaced = boxReplacePlan(ps, pq, boxRanges(note));
+    const after = ps.update({ changes: replaced.changes }).state.doc.toString();
+    ok("replace all in a pointed box replaces the pointed word", after.includes("#הערה[ברכה עוֹלָם]"));
+
+    // Final letters fold to the medial shape, as in the corpus normalizer.
+    const fs = EditorState.create({ doc: "מלכים רבים" });
+    const fq = new SearchQuery({ search: "מלך", replace: "צדיק" });
+    const ff = matchesInRanges(fs, fq, null);
+    check("a final letter in the query finds the medial letter in the text", ff.length, 1);
+    check("...covering the letters the writer typed", [ff[0].from, ff[0].to], [0, 3]);
+
+    // With whole-word on, a pointed word inside a longer pointed word is not a
+    // match, and one standing on its own is.
+    const ws = EditorState.create({ doc: "הַשָּׁלוֹם שָׁלוֹם." });
+    const wq = new SearchQuery({ search: "שלום", wholeWord: true });
+    const wf = matchesInRanges(ws, wq, null);
+    check("by-word ignores a pointed word with a prefix attached", wf.length, 1);
+    check("...and finds the one standing on its own", wf[0].from, ws.doc.toString().indexOf("שָׁלוֹם."));
+
+    // The fold keeps CodeMirror's own comparison of a precomposed letter with
+    // the same letter written as a base and its point.
+    const ns = EditorState.create({ doc: "caf\u0065\u0301 bar" });
+    check("a precomposed accent still matches the decomposed spelling", matchesInRanges(ns, new SearchQuery({ search: "caf\u00e9" }), null).length, 1);
+
+    // A regular expression is still the writer's own: nothing is folded.
+    const rs = EditorState.create({ doc: "שָׁלוֹם" });
+    const rq = new SearchQuery({ search: "^שָׁלוֹם$", regexp: true });
+    check("a regexp query is matched exactly", matchesInRanges(rs, rq, null).length, 1);
+    check("...and one written unpointed does not match pointed text", matchesInRanges(rs, new SearchQuery({ search: "^שלום$", regexp: true }), null).length, 0);
+  }
 }

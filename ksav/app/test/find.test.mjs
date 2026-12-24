@@ -251,6 +251,50 @@ export async function run() {
   // ------------------------------------------------------- the small print
 
   {
+    // Hebrew is searched in its normal form, as the corpus normalizer reads
+    // it: points away, final letters to the medial shape, gershayim and geresh
+    // to one spelling, and a word-breaking mark acting as a space. The hit
+    // still reports the writer's own offsets on the unpointed line.
+    const pointed = find.findIn("שָׁלוֹם עוֹלָם", null, "שלום", { scope: "source" });
+    check("a word typed without niqqud finds the pointed word", pointed.hits.length, 1);
+    check("...and starts at the letter the writer sees", pointed.hits[0].from, 0);
+    check("...and ends after its last pointed letter", pointed.hits[0].to, 7);
+    // A trailing point belongs to the letter it points, not to the gap after it.
+    const dagesh = find.findIn("אַתְּבָּא", null, "את", { scope: "source" }).hits[0];
+    check("a match ending on a pointed letter includes the point after it", dagesh.to, 5);
+    // Which final or medial shape a letter takes is decided by where it sits,
+    // so the word is the same word for searching as it is for the indexer.
+    const finalHit = find.findIn("מלכים רבים", null, "מלך", { scope: "source" }).hits[0];
+    check("a final letter in the query finds the medial letter inside the word", finalHit.from, 0);
+    check("...and the match ends at the folded letter, not the whole word", finalHit.to, 3);
+    check(
+      "...and a medial letter in the query finds the final letter in the text",
+      find.findIn("מלך", null, "מלכ", { scope: "source" }).hits.length,
+      1,
+    );
+    check(
+      "a gershayim typed as a quote finds the Hebrew mark",
+      find.findIn("שו״ע", null, 'שו"ע', { scope: "source" }).hits.length,
+      1,
+    );
+    check(
+      "a space finds the maqaf that divides the same words",
+      find.findIn("ראש־השנה", null, "ראש השנה", { scope: "source" }).hits.length,
+      1,
+    );
+    // An astral character is two UTF-16 units; a table with one entry per code
+    // point puts every offset after it one place early and reads past its end.
+    const astral = find.findIn("😀 אלף בית", null, "אלף", { scope: "source" });
+    check("a hit after an astral character is found", astral.hits.length, 1);
+    check("...at its own offset after the pair", astral.hits[0].from, 3);
+    check("...with an end as well", astral.hits[0].to, 6);
+    check("...and the document offset", astral.hits[0].at, 3);
+    const astralQuery = find.findIn("אלף 😀 בית", null, "😀", { scope: "source" }).hits[0];
+    check("an astral query is matched whole", astralQuery.from, 4);
+    check("...with both of its units", astralQuery.to, 6);
+  }
+
+  {
     check("an empty query finds nothing", find.findIn("אלף", [page("אלף")], "", { scope: "both" }).hits.length, 0);
     // Non-overlapping, which is what a reader means by "how many times does
     // this appear": `אאא` holds one `אא` and a leftover, not two.

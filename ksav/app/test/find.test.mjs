@@ -125,6 +125,25 @@ export async function run() {
   }
 
   {
+    // The row's action needs an offset, not only a line number: clicking a
+    // printed hit whose words are the writer's own moves the caret to the line
+    // they typed, and `at` is what the shell jumps to.
+    const body = "שורה ראשונה\nשורה שניה\nשורה שלישית";
+    const pages = [[{ y: 100, text: "שורה שניה", file: null, line: 2 }]];
+    const hit = find.findIn(body, pages, "שניה", { scope: "preview" }).hits[0];
+    check("...and the offset of the line it traces to", hit.at, body.indexOf("שורה שניה"));
+    const included = find.findIn(
+      body,
+      [[{ y: 100, text: "שורה שניה", file: "פרק ב.ksv", line: 2 }]],
+      "שניה",
+      { scope: "preview" },
+    ).hits[0];
+    check("a line from an included chapter has no offset in this document", included.at, undefined);
+    const untraced = find.findIn(body, [page("שורה שניה")], "שניה", { scope: "preview" }).hits[0];
+    check("ink that was never typed has no offset either", untraced.at, undefined);
+  }
+
+  {
     // Ink the writer never typed — a running head, an auto-numbered siman, a
     // note's marker. It can be shown and it cannot be edited, and the row says
     // so rather than putting the caret somewhere plausible.
@@ -296,6 +315,19 @@ export async function run() {
     check("a printed row carries the page", hit.does.page, 1);
     check("...and the point on it", hit.does.y, 260);
     check("...and the place in the source, when there is one", hit.does.at, undefined);
+  }
+
+  {
+    // A printed hit the writer typed is a place to put the caret as well as a
+    // page to show: the row's action must carry the offset, not only the line.
+    const body = "אלף\nבית גימל";
+    const rows = await panelrows.findList(
+      find.findIn(body, [[traced("בית גימל", 2, 100)]], "גימל", { scope: "preview" }),
+      "גימל",
+      "preview",
+    );
+    const hit = rows.rows.find((r) => r.does.kind === "hit" && r.does.page !== undefined);
+    check("a traced printed row carries the place it can be typed", hit.does.at, body.indexOf("בית"));
   }
 
   // ------------------------------------------------- and it is not the fake

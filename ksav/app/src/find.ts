@@ -218,6 +218,22 @@ export function findIn(
     if (!pages || pages.length === 0) {
       return { hits, hidden, previewUnavailable: "not-compiled" };
     }
+    // Where each line of the writer's own document begins, for a printed hit
+    // that traces to one: its line number is enough to name the line, and the
+    // caret needs an offset. Built only when a traced line asks for it, and
+    // never for a line of an included chapter, whose number means a line in a
+    // different document.
+    let ownLineStarts: number[] | null = null;
+    const ownLineOffset = (line: number | undefined): number | undefined => {
+      if (line === undefined) return undefined;
+      if (!ownLineStarts) {
+        ownLineStarts = [0];
+        for (let k = 0; k < body.length; k++) {
+          if (body.charCodeAt(k) === 10) ownLineStarts.push(k + 1);
+        }
+      }
+      return line >= 1 && line <= ownLineStarts.length ? ownLineStarts[line - 1] : undefined;
+    };
     // **Across the line break, not within one line.**
     //
     // The item names this trap by hand: *"in the laid-out text, words break
@@ -248,8 +264,13 @@ export function findIn(
         while (which + 1 < starts.length && starts[which + 1] <= origFrom) which += 1;
         const printed = page[which];
         const from = origFrom - starts[which];
+        const own = !printed.file ? ownLineOffset(printed.line ?? undefined) : undefined;
         push({
           where: "preview",
+          // The line's own offset in this body, for ink the writer typed: a
+          // printed hit is then a place to put the caret as well as a page to
+          // show. A line of an included chapter has no offset in this text.
+          ...(own !== undefined ? { at: own } : {}),
           page: i + 1,
           y: printed.y,
           line: printed.line ?? undefined,

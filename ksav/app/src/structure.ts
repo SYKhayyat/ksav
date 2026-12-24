@@ -303,6 +303,30 @@ interface Asked {
   edit: Edit | null;
 }
 
+/**
+ * Split the list item at the caret without an engine round trip.
+ *
+ * Enter at the end of a bullet and the next line's words arrive long before the
+ * registry answers; a writer filling a list is already typing in the next item.
+ * The item's own text is in the scan, so the closed item and the new `פריט[` are
+ * spliced in now. Anything the local shape does not cover (an empty item, a
+ * caret inside a nested call) is left to the registry as before.
+ */
+function localListSplit(doc: string, pos: number): Edit | null {
+  const nodes = stackAt(scan(doc), pos);
+  if (nodes.length < 2) return null;
+  const item = nodes[nodes.length - 1];
+  const list = nodes[nodes.length - 2];
+  if (item.role !== "item" || list.role !== "list") return null;
+  const body = item.bodies[0];
+  if (!body || pos < body.from || pos > body.to || body.to === body.from) return null;
+  const line = doc.lastIndexOf("\n", item.from - 1) + 1;
+  const indent = doc.slice(line, item.from);
+  if (indent.trim() !== "") return null;
+  const insert = `],\n${indent}${item.name}[`;
+  return { text: doc.slice(0, pos) + insert + doc.slice(pos), caret: pos + insert.length };
+}
+
 function onList(
   op: string,
   action: string,
@@ -329,9 +353,17 @@ function onList(
       return ctx.list() !== null && ask(ctx.doc, ctx.pos)?.can === true;
     },
     run(doc, pos) {
+      if (op === "split" && action === "splitItem") {
+        const local = localListSplit(doc, pos);
+        if (local) return local;
+      }
       return ask(doc, pos)?.edit ?? null;
     },
     async resolve(doc, pos) {
+      if (op === "split" && action === "splitItem") {
+        const local = localListSplit(doc, pos);
+        if (local) return local;
+      }
       const answer = await rememberedNow<Asked>(shelfKey(doc, pos), doc, () => fetch(doc, pos));
       return answer?.edit ?? null;
     },

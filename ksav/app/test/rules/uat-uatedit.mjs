@@ -185,6 +185,38 @@ try {
         two,
         s.doc.replace(/\n/g, "\\n").slice(0, 220),
       );
+      // A whole short list typed at speed: every item keeps its own words.
+      await page.click(".cm-content");
+      await page.keyboard.press("Control+a");
+      await page.keyboard.press("Backspace");
+      await page.keyboard.press("Control+Shift+8");
+      await page.waitForFunction(
+        () =>
+          document.querySelector("[data-pane] .cm-content")?.cmView?.rootView?.view?.state.doc
+            .toString()
+            .includes("רשימה"),
+        null,
+        { timeout: 10_000 },
+      );
+      await page.keyboard.insertText("אחד");
+      await page.keyboard.press("Enter");
+      await page.keyboard.insertText("שתיים");
+      await page.keyboard.press("Enter");
+      await page.keyboard.insertText("שלוש");
+      await page.waitForFunction(
+        () =>
+          document.querySelector("[data-pane] .cm-content")?.cmView?.rootView?.view?.state.doc
+            .toString()
+            .includes("פריט[שלוש]"),
+        null,
+        { timeout: 6_000 },
+      ).catch(() => {});
+      const many = await docOf(page);
+      record(
+        "typing three list items at speed gives three items, each with its own word",
+        ["פריט[אחד]", "פריט[שתיים]", "פריט[שלוש]"].every((s) => many.includes(s)),
+        many.replace(/\n/g, "\\n").slice(0, 220),
+      );
       record("list checks: nothing threw", errors.length === 0, errors.slice(0, 3).join(" | "));
     } finally {
       await close();

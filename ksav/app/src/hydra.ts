@@ -16,7 +16,7 @@
 // operation gets a key the day it is written, and the key never moves under a
 // writer's fingers because the list happened to grow.
 
-import { STRUCTURE_ACTIONS, structureAt, isEnabled } from "./structure";
+import { STRUCTURE_ACTIONS, structureAt, structureNow, isEnabled } from "./structure";
 import { makeWiring } from "./wiring";
 import type { Structure, StructureAction } from "./structure";
 
@@ -216,7 +216,12 @@ export function openHydra() {
   if (!runtime.view) return;
   const doc = docTextOf(runtime.view.state.doc);
   const pos = runtime.view.state.selection.main.head;
-  const kind = structureAt(doc, pos);
+  // The key is a decision that cannot wait for the engine's answer. `structureAt`
+  // reads the shelf; while the answer for the text just inserted (a list from
+  // the ribbon) is still out, the local scan already says which structure the
+  // caret stands in, so the hydra opens now rather than refusing with
+  // `hydraNothingHere`.
+  const kind = structureAt(doc, pos) ?? structureNow(doc, pos);
   if (!kind) {
     setStatus(t("hydraNothingHere"), "");
     return;

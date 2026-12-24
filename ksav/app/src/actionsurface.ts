@@ -212,7 +212,7 @@ export const BUILT_IN: { id: string; run: (v: EditorView) => boolean }[] = [
   // focused pane and nowhere else — `v` is `runtime.view`, which is the pane the
   // writer is typing in, and narrowing every pane at once would destroy the one
   // arrangement the feature exists for.
-  { id: "narrow", run: (v) => (narrowHere(v), true) },
+  { id: "narrow", run: (v) => (voidAction("general", () => narrowHere(v)), true) },
   { id: "widen", run: (v) => (widenHere(v), true) },
   // Move the caret past the closing bracket of the current bracket pair.
   { id: "moveOutOfBracket", run: (v) => moveOutOfBracket(v, false) },

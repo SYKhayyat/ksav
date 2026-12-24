@@ -209,7 +209,17 @@ export async function applyNotePick(
   // to the marker there, and `followIntoNote` only records that return when it
   // is told the origin is the other box. Passing the notes box it had just
   // focused made `origin === into` and left Esc with nowhere to go.
-  const box = boxForDepth(depth + 1, series, originBox) ?? openBoxFor(depth + 1, series);
+  // A plain source box shows the note as the source text it is: there is
+  // nothing hidden there, and routing to a notes box would open a box nobody
+  // asked for and take the caret out of the sefer being edited. Only a box
+  // that draws notes as markers (a writer body or preview) needs the note's
+  // own box.
+  const originLeaf = originBox ? panes.find(panestate.paneTree, originBox) : undefined;
+  const sourceShows = !!originLeaf && originLeaf.view.mode !== "preview" &&
+    (originLeaf.view.scope.part === "file" || originLeaf.view.mode === "source");
+  const box = sourceShows
+    ? originLeaf
+    : (boxForDepth(depth + 1, series, originBox) ?? openBoxFor(depth + 1, series));
   // A caret-anchored box shows the children of the note its leader's caret is
   // in. The edit left that leader's caret inside the new note, which would make
   // its own box ask for the level below it; put the leader back in the parent
@@ -228,7 +238,7 @@ export async function applyNotePick(
   // `followIntoNote` waits for can arrive after the writer has already pressed
   // Esc. A deferred note's marker is not at the selection, so it keeps the
   // follow-up's own answer.
-  if (!defersBody(home)) setNoteBack(originBox, box.id, from, from + markerText.length);
+  if (!defersBody(home) && box.id !== originBox) setNoteBack(originBox, box.id, from, from + markerText.length);
   // …and then the follow-up, when the one it was typed in does not show it.
   void followIntoNote(originBox, origin);
 }

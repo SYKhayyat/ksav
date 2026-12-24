@@ -12,6 +12,7 @@ import * as runtime from "./runtime";
 import { dismissForeignHydra } from "./hydra";
 import * as chrome from "./ribbon";
 import * as structure from "./structure";
+import { headings } from "./headings";
 import * as styles from "./styles";
 import { listEdit, onEditAnswer, remembered } from "./edits";
 import type { ListEditAnswer } from "./api";
@@ -81,6 +82,12 @@ let contextTimer: number | undefined;
 
 export function updateContextBar() {
   if (typeof window === "undefined") return;
+  // Ask for the heading rows as soon as the text changes, not a quiet beat
+  // later: every synchronous reader of them — the paragraph-style box, the
+  // context strip and narrowing a pane to its section — answers conservatively
+  // until that answer lands, and an action pressed in that window was refused
+  // for a section that was there.
+  if (runtime.view) headings(docTextOf(runtime.view.state.doc));
   if (contextTimer !== undefined) return;
   contextTimer = window.setTimeout(() => {
     contextTimer = undefined;
@@ -105,10 +112,14 @@ function drawContextBar() {
   // Clicking into ordinary prose and then typing would otherwise have every
   // letter swallowed by a panel the writer had stopped thinking about — the
   // keyboard equivalent of a drawer with no close button.
-  const around = structure.structureNear(doc, pos)?.structure;
+  // A hydra opened immediately after a structural insertion read the local scan
+  // while the engine's answer was still out, so this redraw must not treat the
+  // pending shelf as prose and close it. Fall back to the same local answer.
+  const nearAnswer = structure.structureNear(doc, pos);
+  const around = nearAnswer?.structure ?? structure.structureNow(doc, pos);
   dismissForeignHydra(around ?? null);
   // The contextual tabs (#233, §4): Table in a table, Notes in a note.
-  runtime.caretContext(around, noteDepthAt(doc, pos));
+  runtime.caretContext(around ?? undefined, noteDepthAt(doc, pos));
 
   // The paragraph-style readout follows the caret whether or not the ribbon has
   // anything to show, so it is updated before the early return below.

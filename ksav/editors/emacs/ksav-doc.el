@@ -35,7 +35,7 @@
 ;;;; ------------------------------------------------------------------ offsets
 
 (defun ksav-doc--text ()
-  "This buffer's document, widened, as the engine reads it."
+  "This buffer's document, widened, as the engine sees it."
   (save-restriction
     (widen)
     (buffer-substring-no-properties (point-min) (point-max))))
@@ -177,7 +177,7 @@ returned; nil means nothing changed."
 ;;;; ---------------------------------------------------- the document's answers
 
 (defun ksav-direction ()
-  "Say which way the engine reads this document's prose.
+  "Say which way the engine lays out this document's prose.
 The answer is the engine's `direction' service — the same one an imported file
 is opened with — so Emacs and the window cannot disagree about a document."
   (interactive)
@@ -231,7 +231,7 @@ title and a numbered siman, with the level each prints at."
                        shown)))
 
 (defun ksav-marks ()
-  "List the inline marks in this buffer, each a button to it.
+  "List every inline mark in this buffer, each a button to it.
 A mark is a command an export collects — a citation, a reference — with the
 words it contributes to the collected list, which is what the engine's `marks'
 service answers."
@@ -279,8 +279,8 @@ seeing: the engine's `numbering' service counts every series and its restarts."
 
 (defun ksav-deferred ()
   "List the deferred notes in this buffer: each marker and the body it names.
-A deferred note is a marker (`#הערה_בשם') and a body somewhere else
-(`#גוף_הערה'); the engine's `deferred' service pairs them."
+A deferred note is a marker (`#הערה_בשם') and a body somewhere else,
+namely `#גוף_הערה'; the engine's `deferred' service pairs them."
   (interactive)
   (let* ((text (ksav-doc--text))
          (answer (ksav-ask "deferred" `((text . ,text) (op . "scan"))))
@@ -303,7 +303,7 @@ A deferred note is a marker (`#הערה_בשם') and a body somewhere else
                        shown)))
 
 (defun ksav-tags ()
-  "Say which command the caret is inside, and where that command's body runs.
+  "Say which command the caret is inside, and where that command's body reaches.
 Asked of the engine's `tags' service — innermost first — because the answer is
 a frame of the same scan the editor marks up."
   (interactive)
@@ -320,7 +320,7 @@ a frame of the same scan the editor marks up."
                  (or (alist-get 'to body) 0))))))
 
 (defun ksav-styles ()
-  "List the paragraph styles this document defines, each a button to it.
+  "List the paragraph styles this document declares, each a button to it.
 A custom style is a `#let' the document writes with `עיצוב'; the engine's
 `styles' service reads them off the same scan the palette uses."
   (interactive)
@@ -410,7 +410,7 @@ promote command makes — so the two cannot disagree about what a level is."
       (message "Ksav: there is no heading at the caret to %s" op))))
 
 (defun ksav-narrow-to-notes ()
-  "Narrow this buffer to the notes it holds, and say whose they are.
+  "Narrow this buffer to the notes it carries, and say whose they are.
 The scope is the engine's `narrowing' service: the body ranges of the notes a
 notes view would show, so the narrowed buffer is that view's subject."
   (interactive)

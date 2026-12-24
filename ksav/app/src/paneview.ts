@@ -20,6 +20,7 @@ import { docTextOf, holdsTextOf } from "./spans";
 import { t, tf } from "./i18n";
 import { setStatus } from "./runtime";
 import { revealNoteAt } from "./notenav";
+import { headingsNow } from "./headings";
 
 /**
  * Put a change into every other source pane, without recording it again.
@@ -273,13 +274,20 @@ export function narrowToScope(v: EditorView, scope: Scope): void {
  * that this feature exists to make impossible, and it would be visible for a
  * frame every single time.
  */
-export function narrowHere(v: EditorView): void {
+export async function narrowHere(v: EditorView): Promise<void> {
   if (scopeDriven(v.state.field(narrowAnchor, false))) {
     setStatus(t("noteBoxIsOneNote"), "warn");
     return;
   }
   const at = v.state.selection.main.head;
-  const span = spanAt(docTextOf(v.state.doc), at);
+  const doc = docTextOf(v.state.doc);
+  // Wait for the engine's heading rows when the answer for this text is still
+  // on its way; the synchronous read would say "there is no section here"
+  // about a section the writer is standing in. An edit in between makes this
+  // answer about a text nobody is looking at any more.
+  await headingsNow(doc).catch(() => null);
+  if (docTextOf(v.state.doc) !== doc) return;
+  const span = spanAt(doc, at);
   // Above the first heading there is no section, and saying so is the answer.
   // "Narrow to the whole document" would be a narrowing that narrows nothing,
   // reported as success.

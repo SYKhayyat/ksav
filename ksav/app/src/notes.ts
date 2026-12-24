@@ -921,7 +921,7 @@ export function retargetNote(
     // foot has no channel argument to say otherwise. Moving such a note to the
     // foot therefore has to drop the kind, or the edit changes nothing.
     const command =
-      pick.dest === "foot" && pickFor(kind, ref.rest).dest !== "foot"
+      pick.dest === "foot" && pickFor(kind, "").dest !== "foot"
         ? DEFAULT_NOTE_KIND[ref.lang]
         : kind;
     return retargetRef(doc, ref, command, destRest(ref.rest, pick, lang));
@@ -939,7 +939,7 @@ export function retargetNote(
   // back or the side has to give way when sent to the foot, because the foot is
   // the absence of a channel argument.
   const command =
-    pick.dest === "foot" && pickFor(written, args).dest !== "foot"
+    pick.dest === "foot" && pickFor(written, "").dest !== "foot"
       ? DEFAULT_NOTE_KIND[lang]
       : written;
   const rest = destRest(args, pick, lang);

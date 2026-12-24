@@ -29,7 +29,7 @@
 
 import type { HeadingEditAnswer, HeadingEditOp, HeadingRow } from "./api";
 import { beginEdit } from "./editgate";
-import { commandEdit, headingEdit, remembered } from "./edits";
+import { commandEdit, headingEdit, remembered, rememberedNow } from "./edits";
 import { MAX_LEVEL } from "./spans";
 
 export { MAX_LEVEL };
@@ -49,6 +49,22 @@ export function headings(doc: string): HeadingRow[] {
 }
 
 /** The heading `pos` sits on, if any. */
+/**
+ * Every heading in the document, waiting for the engine when the answer for
+ * this text has not landed on the shelf yet.
+ *
+ * A synchronous reader (the ribbon's level box, the context strip) answers
+ * conservatively while the ask is out, and that is right for a keystroke. An
+ * action a writer presses — narrow to this section — cannot silently refuse
+ * the section because the answer happened to be one round trip away.
+ */
+export async function headingsNow(doc: string): Promise<HeadingRow[]> {
+  const answer = await rememberedNow<HeadingEditAnswer>("headingedit:headings", doc, () =>
+    headingEdit(doc, null, "headings"),
+  );
+  return answer?.headings ?? NONE;
+}
+
 export function headingAt(doc: string, pos: number, all: HeadingRow[] = headings(doc)): HeadingRow | null {
   return all.find((h) => pos >= h.from && pos <= h.to) ?? null;
 }

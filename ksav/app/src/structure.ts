@@ -1463,7 +1463,7 @@ export function structureAt(doc: string, pos: number): Structure | null {
  * here before the engine has answered; `structureAt` stays the authority for
  * what the engine offers once its answer lands.
  */
-export function likelyStructure(doc: string, pos: number, structure: Structure): boolean {
+export function structureNow(doc: string, pos: number): Structure | null {
   const sc = scan(doc);
   const stack = stackAt(sc, pos);
   // Innermost wins, read off the nesting order the scan already has: a note
@@ -1474,18 +1474,22 @@ export function likelyStructure(doc: string, pos: number, structure: Structure):
   for (let i = stack.length - 1; i >= 0; i--) {
     const n = stack[i];
     if (n.hash && opensNoteBody(canonicalName(n.name))) {
-      if (inBody(sc, n, pos)) return structure === "note";
+      if (inBody(sc, n, pos)) return "note";
       continue;
     }
     if (n.role === "list" || n.role === "table" || n.role === "heading") {
       // `n.to` is one past the closing bracket: a caret just after the list is
       // outside it. Treating that boundary as inside claimed Enter at the end
       // of a list and swallowed the new paragraph the writer was starting.
-      if (pos < n.to) return n.role === structure;
+      if (pos < n.to) return n.role;
       continue;
     }
   }
-  return false;
+  return null;
+}
+
+export function likelyStructure(doc: string, pos: number, structure: Structure): boolean {
+  return structureNow(doc, pos) === structure;
 }
 
 function asStructure(name: string | null | undefined): Structure | null {

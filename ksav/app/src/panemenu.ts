@@ -103,7 +103,7 @@ export function openPaneMenu(pane: panes.Leaf, at: HTMLElement, actions: PaneMen
             if (view) paneview.widenHere(view);
           })
         : actRow(t("sc.narrow"), hintFor("narrow"), { "data-pane-act": "narrow" }, () => {
-            if (view) paneview.narrowHere(view);
+            if (view) voidAction("general", () => paneview.narrowHere(view));
           }),
     );
   }

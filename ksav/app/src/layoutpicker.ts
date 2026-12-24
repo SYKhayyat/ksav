@@ -25,7 +25,12 @@ import { docTextOf } from "./spans";
 /** The text of the document on screen, as typed rather than as last stored. */
 function textHere(): string {
   const doc = runtime.currentDoc;
-  // The held state when an editor has one, the stored body when none has (#385).
+  // The live editor holds the text as typed. The open-set copy is only stashed
+  // when the window switches away from a document, so it goes stale while a
+  // document stays on screen — and a derived layout read from it was derived
+  // from the text before the last note was typed. Fall back to the held state
+  // or the stored body only when no editor has the document at all (#385).
+  if (runtime.view) return runtime.docText();
   return docTextOf(opendocs.opened(doc.id)?.state?.doc ?? doc.body);
 }
 

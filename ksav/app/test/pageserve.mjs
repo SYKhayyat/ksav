@@ -285,7 +285,7 @@ export const ONE_SOURCE = {
   scrollTop: 0,
 };
 
-export async function openApp({ wait = 2500, ribbon = false, engine = false, panes = null, settings = null } = {}) {
+export async function openApp({ wait = 2500, ribbon = false, engine = false, panes = null, settings = null, init = [] } = {}) {
   if (!existsSync(join(DIST, "index.html"))) return { skip: "no dist/ — run `npm run build` first" };
   // One browser run at a time on this machine (`rules/budget.mjs`, the heavy
   // lock): five corpus documents went red inside a run that overlapped an engine
@@ -320,6 +320,11 @@ export async function openApp({ wait = 2500, ribbon = false, engine = false, pan
   const { server, origin } = await serve(base);
   const page = await b.newPage();
   await page.addInitScript(() => localStorage.setItem("ksav.onboarded", "1"));
+  // Scripts a check needs in the page before the app's own run — the same
+  // option a rules check gets from `openWindow`. `editgate` uses it to make the
+  // offline bundle's worker fail or stall an editing call, which a network
+  // route cannot do when the engine travels by `postMessage`.
+  for (const script of init) await page.addInitScript(script);
   // **`panes`, for the files whose subject is a box and not the window.** The
   // window a document opens in is derived from it (`layouts.ts`); a file about
   // opening one box beside another starts from a window it names instead, so

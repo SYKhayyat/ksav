@@ -2668,7 +2668,9 @@ enum Unwrap {
 fn unwrap_range(doc: &str, pos: usize, forward: bool, whole: &crate::kindex::Answer<'_>) -> Unwrap {
     let ns = whole.scan.nodes.as_slice();
     let notes = whole.notes;
-    let mut best: Option<(usize, usize, Vec<(usize, usize)>)> = None;
+    // Start, end, and the body ranges to keep.
+    type Found = (usize, usize, Vec<(usize, usize)>);
+    let mut best: Option<Found> = None;
     for n in ns {
         if !n.hash || n.bodies.is_empty() {
             continue;

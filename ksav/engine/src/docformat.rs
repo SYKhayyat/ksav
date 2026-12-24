@@ -810,7 +810,7 @@ impl<'a> Walk<'a> {
             let mut out = String::with_capacity(raw.len());
             let mut slashes = 0usize;
             for ch in raw.chars() {
-                if ch == '|' && slashes % 2 == 0 {
+                if ch == '|' && slashes.is_multiple_of(2) {
                     out.push('\\');
                 }
                 if ch == '\\' {

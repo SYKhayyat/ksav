@@ -140,7 +140,7 @@ export function matchesInRanges(
   const scan = (from: number, to: number) => {
     const cursor = query.regexp ? query.getCursor(state, from, to) : foldedCursor(state, query, from, to);
     for (let next = cursor.next(); !next.done; next = cursor.next()) {
-      out.push(next.value as Match);
+      out.push(next.value);
     }
   };
   if (ranges === null) scan(0, state.doc.length);

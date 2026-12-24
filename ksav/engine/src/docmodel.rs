@@ -2149,13 +2149,42 @@ fn section_at(hs: &[Heading], pos: usize) -> Option<&Heading> {
     found
 }
 
+/// The end of the group a heading is written inside — the closing bracket of
+/// the innermost `[…]`, `(…)` or `{…}` around it — or `len` at the top level.
+///
+/// A heading can be written inside a `#תיבה[…]`, a note, a table cell. Its
+/// section is then inside that group too: the bracket is the container's, not
+/// the section's, and a section operation that ran past it ate the closing
+/// bracket (a document that no longer compiles) or lifted the whole body out
+/// of the box it was written in.
+fn container_end(len: usize, facts: &Facts, h: &Heading) -> usize {
+    facts
+        .closes
+        .iter()
+        .filter(|&&(open, close)| open < h.from && h.to <= close)
+        .map(|&(_, close)| close)
+        .min()
+        .unwrap_or(len)
+}
+
 /// Where a heading's section ends: the next heading at the same or a higher
-/// level, or the end of the document. A deeper heading is part of this section,
-/// which is what makes moving a section carry its subsections.
-fn section_end(len: usize, h: &Heading, all: &[Heading]) -> usize {
-    all.iter()
-        .find(|o| o.from > h.from && o.level <= h.level)
-        .map_or(len, |o| o.from)
+/// level that is written in this heading's own container, the closing bracket
+/// of the group it is written in, or the end of the document — whichever comes
+/// first. A deeper heading is part of this section, which is what makes moving
+/// a section carry its subsections.
+///
+/// A heading inside a box is not the next boundary of a section outside it:
+/// ending there cut the span in the middle of the box, so deleting the outer
+/// section ate the opening `#תיבה[` and left its closing bracket stranded.
+fn section_end(len: usize, facts: &Facts, h: &Heading, all: &[Heading]) -> usize {
+    let container = container_end(len, facts, h);
+    let next = all
+        .iter()
+        .find(|o| {
+            o.from > h.from && o.level <= h.level && container_end(len, facts, o) >= container
+        })
+        .map_or(len, |o| o.from);
+    next.min(container)
 }
 
 /// The two spans a move would exchange, in bytes.
@@ -2167,22 +2196,30 @@ struct Swap {
 /// The two spans a move would exchange, or none when there is nothing to
 /// exchange with. The whole decision lives here so that *can this section move*
 /// and moving it are one answer rather than two that can drift apart.
-fn section_swap(len: usize, h: &Heading, by: i32, all: &[Heading]) -> Option<Swap> {
+fn section_swap(len: usize, facts: &Facts, h: &Heading, by: i32, all: &[Heading]) -> Option<Swap> {
     let siblings: Vec<&Heading> = all.iter().filter(|o| o.level == h.level).collect();
     let i = siblings.iter().position(|o| o.from == h.from)?;
-    let mine = (h.from, section_end(len, h, all));
+    let container = container_end(len, facts, h);
+    let mine = (h.from, section_end(len, facts, h, all));
     if by > 0 {
         let next = siblings.get(i + 1)?;
+        // A sibling in another box, note or cell is not this section's
+        // neighbour: exchanging with it would carry one section out of its
+        // container and the other into it.
+        if container_end(len, facts, next) != container {
+            return None;
+        }
         // Only the very next section can be exchanged with: one further down
         // would mean jumping over a section at a different level.
         if next.from != mine.1 {
             return None;
         }
-        let theirs = (next.from, section_end(len, next, all));
+        let theirs = (next.from, section_end(len, facts, next, all));
         return Some(Swap { mine, theirs });
     }
     let prev = siblings.get(i.checked_sub(1)?)?;
-    if section_end(len, prev, all) != mine.0 {
+    if container_end(len, facts, prev) != container || section_end(len, facts, prev, all) != mine.0
+    {
         return None;
     }
     Some(Swap {
@@ -2209,12 +2246,13 @@ fn trailing_words(text: &str, span: (usize, usize)) -> (&str, &str) {
 /// whitespace stays where it was.
 fn move_section(
     text: &str,
+    facts: &Facts,
     all: &[Heading],
     h: &Heading,
     by: i32,
     pos: Option<usize>,
 ) -> Option<(String, usize)> {
-    let swap = section_swap(text.len(), h, by, all)?;
+    let swap = section_swap(text.len(), facts, h, by, all)?;
     let (first, second) = if by > 0 {
         (swap.mine, swap.theirs)
     } else {
@@ -2245,33 +2283,30 @@ fn move_section(
     Some((out, start + at))
 }
 
-/// Three or more newlines become two, as deleting a section leaves behind.
-fn collapse_blank_lines(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut run = 0usize;
-    for c in text.chars() {
-        if c == '\n' {
-            run += 1;
-            if run > 2 {
-                continue;
-            }
-        } else {
-            run = 0;
-        }
-        out.push(c);
-    }
-    out
-}
-
 /// Delete the heading and everything under it.
-fn delete_section(text: &str, all: &[Heading], h: &Heading) -> (String, usize) {
-    let end = section_end(text.len(), h, all);
+///
+/// Where the deleted section was cut out, three or more newlines left across
+/// the seam become two. Only the seam: this used to run over the whole joined
+/// document, so deleting one section also rewrote every other run of blank
+/// lines in the sefer — in a note on another page, in a block of code,
+/// anywhere at all.
+fn delete_section(text: &str, facts: &Facts, all: &[Heading], h: &Heading) -> (String, usize) {
+    let end = section_end(text.len(), facts, h, all);
+    let before = &text[..h.from];
+    let after = &text[end..];
+    let trail = before.len() - before.trim_end_matches('\n').len();
+    let lead = after.len() - after.trim_start_matches('\n').len();
     let mut joined = String::with_capacity(text.len());
-    joined.push_str(&text[..h.from]);
-    joined.push_str(&text[end..]);
-    let out = collapse_blank_lines(&joined);
-    let caret = h.from.min(out.len());
-    (out, caret)
+    if trail + lead > 2 {
+        let keep = trail.min(2);
+        joined.push_str(&before[..before.len() - (trail - keep)]);
+        joined.push_str(&after[lead - (2 - keep)..]);
+    } else {
+        joined.push_str(before);
+        joined.push_str(after);
+    }
+    let caret = h.from.min(joined.len());
+    (joined, caret)
 }
 
 /// Turn a heading back into an ordinary line, keeping its words.
@@ -2506,6 +2541,22 @@ fn toggle_in_contents(
         let caret = carry(to, delta, from + inner.len());
         return Some((out, caret));
     }
+    // The heading may already say it is in the contents in so many words —
+    // `בתוכן: true`, which is a thing a writer writes down. Appending a second
+    // `בתוכן: false` beside it made the argument list hold the same name twice,
+    // and Typst refuses a duplicate argument: the edit broke the document it
+    // was meant to change. The value already there is the one to rewrite.
+    if let Some((a, b)) = h.args {
+        if let Some(&(va, vb)) = named_args_in(text, facts, a, b, &IN_CONTENTS_ARGS).last() {
+            let mut out = String::with_capacity(text.len() + 5);
+            out.push_str(&text[..va]);
+            out.push_str("false");
+            out.push_str(&text[vb..]);
+            let delta = "false".len() as isize - (vb - va) as isize;
+            let caret = carry(vb, delta, va + "false".len());
+            return Some((out, caret));
+        }
+    }
     match h.args {
         None => {
             // No argument list at all: give it one, immediately after the name.
@@ -2647,15 +2698,16 @@ pub fn heading_edit_request(input: &str) -> Reply {
                 return refusal;
             }
             let pos = pos.unwrap_or(0);
-            let out =
-                section_at(&hs, pos).and_then(|h| move_section(text, &hs, h, by_of(), Some(pos)));
+            let out = section_at(&hs, pos)
+                .and_then(|h| move_section(text, &facts, &hs, h, by_of(), Some(pos)));
             Reply::ok(edit_json(out))
         }
         "delete" => {
             if let Some(refusal) = needs_pos(op) {
                 return refusal;
             }
-            let out = section_at(&hs, pos.unwrap_or(0)).map(|h| delete_section(text, &hs, h));
+            let out =
+                section_at(&hs, pos.unwrap_or(0)).map(|h| delete_section(text, &facts, &hs, h));
             Reply::ok(edit_json(out))
         }
         "unwrap" => {
@@ -2757,7 +2809,7 @@ pub fn heading_edit_request(input: &str) -> Reply {
                 },
                 "move" => pos
                     .and_then(|p| section_at(&hs, p))
-                    .is_some_and(|h| section_swap(text.len(), h, by_of(), &hs).is_some()),
+                    .is_some_and(|h| section_swap(text.len(), &facts, h, by_of(), &hs).is_some()),
                 "delete" => pos.and_then(|p| section_at(&hs, p)).is_some(),
                 "toggle-in-contents" => pos.and_then(|p| heading_at(&hs, p)).is_some(),
                 "unwrap" => pos
@@ -4065,6 +4117,76 @@ mod tests {
         assert_eq!(back["edit"]["text"], "#כותרת1[א]");
         let answer = heading("#כותרת1[א]", 2, "in-contents", json!({}));
         assert_eq!(answer["inContents"], true);
+    }
+
+    /// A heading that says `בתוכן: true` in so many words is put out of the
+    /// contents by changing that word, not by writing a second `בתוכן` beside
+    /// it — a duplicate argument stops the compile.
+    #[test]
+    fn heading_edit_flips_an_explicit_contents_argument_in_place() {
+        let answer = heading(
+            "#כותרת1(בתוכן: true)[א]",
+            2,
+            "toggle-in-contents",
+            json!({}),
+        );
+        assert_eq!(answer["edit"]["text"], "#כותרת1(בתוכן: false)[א]");
+        let answer = heading(
+            "#h2(outlined: true)[two]",
+            2,
+            "toggle-in-contents",
+            json!({}),
+        );
+        assert_eq!(answer["edit"]["text"], "#h2(outlined: false)[two]");
+        // And the result reads as out of the contents, so a second press puts
+        // it back instead of adding another argument.
+        let text = answer["edit"]["text"].as_str().unwrap();
+        let back = heading(text, 2, "toggle-in-contents", json!({}));
+        assert_eq!(back["edit"]["text"], "#h2[two]");
+    }
+
+    /// A heading written inside a box or a note is a section of that container:
+    /// its end is the container's closing bracket and not the next heading of
+    /// the sefer. Deleting past the bracket left a document that no longer
+    /// compiles, and moving past it carried the section out of its box.
+    #[test]
+    fn heading_edit_keeps_a_container_when_a_boxed_section_is_deleted_or_moved() {
+        let boxed = "#תיבה[\n#כותרת1[א]\nגוף\n]\n#כותרת1[ב]\nטקסט\n";
+        let pos = at16(boxed, boxed.find('ג').unwrap());
+        let answer = heading(boxed, pos, "delete", json!({}));
+        assert_eq!(answer["edit"]["text"], "#תיבה[\n]\n#כותרת1[ב]\nטקסט\n");
+        let answer = heading(boxed, pos, "move", json!({"by": 1}));
+        assert!(answer["edit"].is_null());
+        // The other way round: a heading outside the box has no neighbour in it.
+        let outside = "#כותרת1[א]\n#תיבה[\n#כותרת1[ב]\nגוף\n]\n";
+        let answer = heading(outside, 2, "move", json!({"by": 1}));
+        assert!(answer["edit"].is_null());
+        // A heading inside a box is not where a section outside the box ends:
+        // cutting the span there left the box's opening gone and its `]` behind.
+        let around = "#כותרת1[א]\n#תיבה[\n#כותרת1[ב]\nגוף\n]\n#כותרת1[ג]\n";
+        let answer = heading(around, 2, "delete", json!({}));
+        assert_eq!(answer["edit"]["text"], "#כותרת1[ג]\n");
+        // Two sections inside the same box still exchange with each other.
+        let inside = "#תיבה[\n#כותרת1[א]\n\n#כותרת1[ב]\n]\n";
+        let answer = heading(inside, 9, "move", json!({"by": 1}));
+        assert_eq!(
+            answer["edit"]["text"],
+            "#תיבה[\n#כותרת1[ב]\n\n#כותרת1[א]\n]\n"
+        );
+    }
+
+    /// Deleting a section tidies the blank lines at the seam it leaves and
+    /// nowhere else: a document's own run of blank lines — in another chapter,
+    /// in a note, in a block of code — is not the edit's to rewrite.
+    #[test]
+    fn heading_edit_deletes_a_section_without_touching_blank_lines_elsewhere() {
+        let text = "#כותרת1[א]\n\nפסקה\n\n\n\nפסקה שנייה\n\n#כותרת1[ב]\n\nגוף ב\n";
+        let pos = at16(text, text.find("גוף ב").unwrap());
+        let answer = heading(text, pos, "delete", json!({}));
+        assert_eq!(
+            answer["edit"]["text"],
+            "#כותרת1[א]\n\nפסקה\n\n\n\nפסקה שנייה\n\n"
+        );
     }
 
     #[test]

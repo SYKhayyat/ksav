@@ -82,6 +82,7 @@ export async function run() {
     ok("the full-screen preview is wired to click-to-source",
       /wirePreviewClicks\(modalBody\)/.test(main) && /export function wirePreviewClicks\(/.test(panehost));
     ok("…and wiring it twice does not duplicate listeners", /const clickWired = new WeakSet<HTMLElement>\(\)/.test(panehost));
+    ok("a preview-only window has no source view to jump into", /if \(!view \|\| line == null \|\| line > view\.state\.doc\.lines\) return;/.test(panehost));
   } finally {
     if (was.document === undefined) delete globalThis.document;
     else globalThis.document = was.document;

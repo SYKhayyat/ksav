@@ -755,7 +755,8 @@ async function jumpFromClick(e: MouseEvent) {
   const paneId = hostEl?.id.replace(/^pane-host-/, "");
   const lead = paneId ? panescroll.sourceLeaderOf(paneId) : undefined;
   const view = (lead && panestate.paneViewOf(lead.id)) || runtime.view;
-  if (line == null || line > view.state.doc.lines) return;
+  // A window with no source pane at all (#385) has nowhere to put a caret.
+  if (!view || line == null || line > view.state.doc.lines) return;
   const at_ = view.state.doc.line(line);
   // The column is counted in characters and CodeMirror counts in UTF-16 units,
   // which differ for anything outside the BMP. Walking the line's own text keeps

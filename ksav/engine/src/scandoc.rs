@@ -268,13 +268,27 @@ fn byte_of_utf16(text: &str, off: usize) -> Option<usize> {
 /// started at `head` with no history, or one that stopped at `tail` — so this
 /// is what makes the window's answer the whole document's answer for that
 /// stretch.
-fn old_window_is_safe(old: &Snapshot, head: usize, tail: usize) -> bool {
+fn old_window_is_safe(old: &Snapshot, head: usize, tail: usize, old_len: usize) -> bool {
     let crosses = |a: usize, b: usize| a < tail && b > head && !(a >= head && b <= tail);
     // A frame's `close` and a close pair's end are the closer character itself,
     // so one standing at `head` is inside the window and the fact crosses it.
     if old.frames.iter().any(|f| crosses(f.open, f.close + 1)) {
         return false;
     }
+    // An unterminated range runs to the end of the text, so an edit at its
+    // right edge — a newline after it, then text typed on the next line — is
+    // still inside it: the whole scan extends the range over what was typed
+    // while a splice would keep the old end.
+    let crosses_range = |r: &Range| {
+        // A string or raw that runs to the end of the text is open even when
+        // the scan did not flag it `unterminated` (strings carry no flag).
+        if r.unterminated || r.to >= old_len {
+            let inside = r.from >= head && r.to <= tail;
+            r.from < tail && r.to >= head && !inside
+        } else {
+            crosses(r.from, r.to)
+        }
+    };
     if old
         .comments
         .iter()
@@ -282,7 +296,7 @@ fn old_window_is_safe(old: &Snapshot, head: usize, tail: usize) -> bool {
         .chain(&old.raws)
         .chain(&old.strings)
         .chain(&old.content_groups)
-        .any(|r| crosses(r.from, r.to))
+        .any(crosses_range)
     {
         return false;
     }
@@ -575,7 +589,33 @@ impl DocScan {
             (text, snapshot, payload)
         };
 
-        if !old_window_is_safe(&self.snapshot, head, tail) {
+        // A structural delimiter changes the context every head after it is
+        // read in, and that context can reach past the edited line. The scan
+        // is cheap enough on the few keys that type a bracket or a brace, so
+        // those edits are answered whole.
+        let structural = |s: &str| {
+            s.chars()
+                .any(|c| matches!(c, '[' | ']' | '(' | ')' | '{' | '}'))
+        };
+        // Quotes, comment markers and escapes change what the rest of the
+        // line is read as, and a window scan starting at the line would not
+        // know the state the line began in. Those edits are rare enough to
+        // answer whole.
+        let lexical = |s: &str| {
+            s.contains(['\n', '\r', '"', '`', '/', '*', '\\', '#'])
+        };
+        if structural(insert)
+            || structural(&old[byte_from..byte_to])
+            || lexical(insert)
+            || lexical(&old[byte_from..byte_to])
+        {
+            let (text, snapshot, payload) = whole(new_text);
+            self.text = text;
+            self.snapshot = snapshot;
+            return Ok(payload);
+        }
+
+        if !old_window_is_safe(&self.snapshot, head, tail, old_len) {
             let (text, snapshot, payload) = whole(new_text);
             self.text = text;
             self.snapshot = snapshot;

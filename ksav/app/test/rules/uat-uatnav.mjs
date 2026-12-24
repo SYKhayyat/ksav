@@ -98,6 +98,22 @@ async function openDerived(app, name, text, sentinel, settings = null, settle = 
     if (s) Object.assign(cur, s);
     localStorage.setItem("ksav.settings", JSON.stringify(cur));
   }, settings);
+  // Reapply the asked-for settings before the reloaded page boots. A settings
+  // save from the open can land after the write above and put the mode back
+  // to default; this runs before the app on the reloaded document.
+  if (settings) {
+    await win.context.addInitScript((wanted) => {
+      try {
+        const cur = JSON.parse(localStorage.getItem("ksav.settings") || "{}");
+        delete cur.tabs;
+        delete cur.panes;
+        Object.assign(cur, wanted);
+        localStorage.setItem("ksav.settings", JSON.stringify(cur));
+      } catch {
+        /* an unreadable setting is the app's problem, not the check's */
+      }
+    }, settings);
+  }
   await page.reload({ waitUntil: "load" });
   await page.locator(".cm-content").first().waitFor();
   await page.waitForFunction(() => document.querySelector("[data-pane] .cm-content")?.cmView, null, { timeout: 30_000 });

@@ -405,8 +405,14 @@ function localListSplit(doc: string, pos: number): Edit | null {
   const indent = listIndentOf(doc, list, depth);
   const text = doc.slice(body.from, body.to);
   if (text.trim() === "") {
-    if (emptyItemAfter(doc, item) !== null) return null;
-    return localListExit(doc, item, list);
+    const next = emptyItemAfter(doc, item);
+    if (next !== null) return { text: doc, caret: next };
+    const items = list.children.filter((c) => c.role === "item");
+    // Only the last item leaves the list on Enter. An empty item in the middle
+    // is just another item with nothing in it: Enter adds an item after it.
+    if (items.length === 0 || items[items.length - 1].from === item.from) {
+      return localListExit(doc, item, list);
+    }
   }
   if (pos === body.to) {
     const next = emptyItemAfter(doc, item);
@@ -418,6 +424,17 @@ function localListSplit(doc: string, pos: number): Edit | null {
   const lead = multiline ? `,\n${indent}` : ", ";
   const insert = `]${lead}${item.name}[`;
   return { text: doc.slice(0, pos) + insert + doc.slice(pos), caret: pos + insert.length };
+}
+
+/**
+ * Where a line's own item source begins: its indentation when the item sits
+ * alone on its line, and the item itself when it shares the line with the
+ * separator before it. Leaving the old line's spaces behind doubled the next
+ * item's indentation on every move.
+ */
+function lineIndentStart(doc: string, from: number): number {
+  const lineStart = doc.lastIndexOf("\n", from - 1) + 1;
+  return doc.slice(lineStart, from).trim() === "" ? lineStart : from;
 }
 
 /**
@@ -458,8 +475,9 @@ function localListIndent(doc: string, pos: number): Edit | null {
   let cut = item.to;
   while (cut < argsTo && (doc[cut] === "," || doc[cut] === " ")) cut++;
   if (doc[cut] === "\n") cut++;
-  const without = doc.slice(0, item.from) + doc.slice(cut);
-  const shift = (n: number) => (n > item.from ? n - (cut - item.from) : n);
+  const from = lineIndentStart(doc, item.from);
+  const without = doc.slice(0, from) + doc.slice(cut);
+  const shift = (n: number) => (n > from ? n - (cut - from) : n);
   const nested = prev.children.find(
     (c) => c.role === "list" && c.from > prevBody.from && c.to <= prevBody.to,
   );
@@ -530,7 +548,7 @@ function localListOutdent(doc: string, pos: number): Edit | null {
   while (cut < argsTo && (doc[cut] === "," || doc[cut] === " ")) cut++;
   if (doc[cut] === "\n") cut++;
   const emptied = items.length === 1;
-  const from = emptied ? list.from : item.from;
+  const from = emptied ? list.from : lineIndentStart(doc, item.from);
   const to = emptied ? list.to : cut;
   const without = doc.slice(0, from) + doc.slice(to);
   const shift = (n: number) => (n > from ? n - (to - from) : n);

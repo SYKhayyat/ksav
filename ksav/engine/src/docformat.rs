@@ -1664,6 +1664,7 @@ impl OrgCtx {
         let mut para: Vec<String> = Vec::new();
         let mut items: Vec<String> = Vec::new();
         let mut ordered = false;
+        let mut start: Option<usize> = None;
         let flush_para = |para: &mut Vec<String>, blocks: &mut Vec<String>, ctx: &mut Self| {
             if para.is_empty() {
                 return;
@@ -1671,7 +1672,10 @@ impl OrgCtx {
             blocks.push(ctx.paragraph_to_ksav(para));
             para.clear();
         };
-        let flush_list = |items: &mut Vec<String>, blocks: &mut Vec<String>, ordered: &mut bool| {
+        let flush_list = |items: &mut Vec<String>,
+                          blocks: &mut Vec<String>,
+                          ordered: &mut bool,
+                          start: &mut Option<usize>| {
             if items.is_empty() {
                 return;
             }
@@ -1680,7 +1684,11 @@ impl OrgCtx {
             } else {
                 "רשימה"
             };
-            let mut s = marked(&format!("#{command}(\n"));
+            let start_line = match (*ordered, *start) {
+                (true, Some(n)) if n > 1 => format!("  התחלה: {n},\n"),
+                _ => String::new(),
+            };
+            let mut s = marked(&format!("#{command}(\n{start_line}"));
             // The list's own markup has to stay marked: this body is later
             // wrapped in a note and passed through `escape_marked`, which
             // escapes every unmarked stretch. An unmarked `פריט[` therefore
@@ -1700,27 +1708,34 @@ impl OrgCtx {
             blocks.push(s);
             items.clear();
             *ordered = false;
+            *start = None;
         };
         for raw in lines {
             let line = raw.trim_end();
             if line.trim().is_empty() {
                 flush_para(&mut para, &mut blocks, self);
-                flush_list(&mut items, &mut blocks, &mut ordered);
+                flush_list(&mut items, &mut blocks, &mut ordered, &mut start);
                 continue;
             }
-            if let Some((indent, ord, text, _)) = list_item_of(line) {
+            if let Some((indent, ord, text, number)) = list_item_of(line) {
                 let _ = indent;
                 flush_para(&mut para, &mut blocks, self);
+                if !items.is_empty() && ordered != ord {
+                    flush_list(&mut items, &mut blocks, &mut ordered, &mut start);
+                }
+                if items.is_empty() {
+                    start = number;
+                }
                 ordered = ord;
                 let converted = self.raw_ksav(&text);
                 items.push(converted);
                 continue;
             }
-            flush_list(&mut items, &mut blocks, &mut ordered);
+            flush_list(&mut items, &mut blocks, &mut ordered, &mut start);
             para.push(line.to_string());
         }
         flush_para(&mut para, &mut blocks, self);
-        flush_list(&mut items, &mut blocks, &mut ordered);
+        flush_list(&mut items, &mut blocks, &mut ordered, &mut start);
         blocks.join("\n\n")
     }
 
@@ -3390,6 +3405,28 @@ mod tests {
         assert!(body.contains("פריט[אחד]"), "{body}");
         assert!(body.contains("פריט[שניים]"), "{body}");
         assert!(!body.contains("פריט\\["), "{body}");
+    }
+
+    /// A list inside an Org footnote mixes bullets and numbers like any
+    /// other. The footnote reader kept one kind per run and let the last item
+    /// decide it, so a bulleted list that was followed by a numbered one
+    /// came back entirely numbered, and a numbered list lost its start.
+    #[test]
+    fn an_org_footnote_keeps_mixed_list_kinds_and_a_starting_number() {
+        let org =
+            "* ראשון\n\nטקסט[fn:1]\n\n[fn:1] פסקה ראשונה\n\n- אחד\n- שניים\n3. שלישי\n4. רביעי\n";
+        let body = convert("org", "ksav", org)["body"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(
+            body.contains("#רשימה(\n  פריט[אחד],\n  פריט[שניים],\n)"),
+            "{body}"
+        );
+        assert!(
+            body.contains("#ממוספרת(\n  התחלה: 3,\n  פריט[שלישי],\n  פריט[רביעי],\n)"),
+            "{body}"
+        );
     }
 
     /// The Org export writes a bar inside a table cell as `\|`. The reader

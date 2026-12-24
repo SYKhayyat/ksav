@@ -325,6 +325,22 @@ fn cut_after_item(doc: &str, item: &ItemInfo, args_to: usize) -> usize {
     cut
 }
 
+/// Where the item's own source starts when it is moved or removed.
+///
+/// An item alone on its line carries its indentation with it; an item on a
+/// line beside another keeps the separator space between them.
+fn line_indent_start(doc: &str, item_from: usize) -> usize {
+    let line_start = doc[..item_from].rfind('\n').map_or(0, |i| i + 1);
+    if doc.as_bytes()[line_start..item_from]
+        .iter()
+        .all(|b| *b == b' ' || *b == b'\t')
+    {
+        line_start
+    } else {
+        item_from
+    }
+}
+
 fn indent_item(
     doc: &str,
     list: &ListInfo,
@@ -342,12 +358,13 @@ fn indent_item(
     let inner = list_at(doc, ns, prev.body_to.saturating_sub(1));
     let nested = inner.filter(|l| l.from > prev.body_from && l.to <= prev.body_to);
     let cut = cut_after_item(doc, &item, list.args_to);
+    let from = line_indent_start(doc, item.from);
     let mut without = String::new();
-    without.push_str(&doc[..item.from]);
+    without.push_str(&doc[..from]);
     without.push_str(&doc[cut..]);
     let shift = |n: usize| -> usize {
-        if n > item.from {
-            n - (cut - item.from)
+        if n > from {
+            n - (cut - from)
         } else {
             n
         }
@@ -401,7 +418,11 @@ fn outdent_item(
     let raw = item_source(doc, &item);
     let cut = cut_after_item(doc, &item, list.args_to);
     let emptied = list.items.len() == 1;
-    let from = if emptied { list.from } else { item.from };
+    let from = if emptied {
+        list.from
+    } else {
+        line_indent_start(doc, item.from)
+    };
     let to = if emptied { list.to } else { cut };
     let mut without = String::new();
     without.push_str(&doc[..from]);
@@ -2345,9 +2366,11 @@ pub fn structure_request(input: &str) -> Reply {
             let rows = match structure.as_str() {
                 Some("list") => {
                     let l = list.as_ref().unwrap();
-                    let (_, index) = item_at(l, p, text, Some(facts), ns)
-                        .unwrap_or((l.items[0].clone(), l.items.len().saturating_sub(1)));
-                    json!({ "structure": "list", "row": index + 1, "rows": l.items.len(), "col": l.depth + 1, "cols": l.depth + 1 })
+                    let rows = l.items.len();
+                    let row = item_at(l, p, text, Some(facts), ns)
+                        .map(|(_, i)| i + 1)
+                        .unwrap_or_else(|| if rows == 0 { 1 } else { rows });
+                    json!({ "structure": "list", "row": row, "rows": rows, "col": l.depth + 1, "cols": l.depth + 1 })
                 }
                 Some("heading") => {
                     let h = section.unwrap();
@@ -4153,6 +4176,56 @@ mod tests {
     /// A list move carries the whole item, arguments and further bodies
     /// included — moving an item into a nested list used to keep only its first
     /// body and drop the rest (#487's family).
+    /// Tab and Shift-Tab on a list whose items each sit on their own line must
+    /// take the item's indentation with it. Leaving the old line's whitespace
+    /// behind doubled the next item's indent on every move.
+    #[test]
+    fn list_indent_and_outdent_carry_the_items_line_indentation() {
+        let text = "#ממוספרת(
+  פריט[א],
+  פריט[ב],
+  פריט[ג],
+)
+";
+        let pos = u16p(text, text.rfind('ב').unwrap());
+        let answer = edit(text, "indent", json!({"pos": pos}));
+        assert_eq!(
+            answer["edit"]["text"],
+            "#ממוספרת(
+  פריט[א
+    #ממוספרת(פריט[ב],)],
+  פריט[ג],
+)
+"
+        );
+        let indented = answer["edit"]["text"].as_str().unwrap().to_string();
+        let caret = answer["edit"]["caret"].as_u64().unwrap() as usize;
+        let answer = edit(&indented, "outdent", json!({"pos": caret}));
+        assert_eq!(
+            answer["edit"]["text"],
+            "#ממוספרת(
+  פריט[א
+    ],
+  פריט[ב],
+  פריט[ג],
+)
+"
+        );
+    }
+
+    /// The structure question inside an empty list asked for a row of a list
+    /// that has none and panicked. It must answer with no rows, not crash.
+    #[test]
+    fn structure_inside_an_empty_list_answers_without_panicking() {
+        let text = "#רשימה()";
+        let pos = u16p(text, text.find('(').unwrap() + 1);
+        let answer = value(structure_request(
+            &json!({"text": text, "pos": pos}).to_string(),
+        ));
+        assert_eq!(answer["structure"], "list", "{answer}");
+        assert_eq!(answer["where"]["rows"], 0, "{answer}");
+    }
+
     #[test]
     fn list_moves_keep_the_items_arguments_and_extra_bodies() {
         let text = "#רשימה(פריט[א], פריט(סמן: [–])[ב],)";

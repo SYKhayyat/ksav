@@ -1703,12 +1703,41 @@ fn closer_of_group(text: &str, opener_pos: usize) -> Option<usize> {
     None
 }
 
-fn line_start_b(text: &str, pos: usize) -> usize {
-    text[..pos].rfind('\n').map_or(0, |i| i + 1)
+/// Line boundaries in one linear pass. Asked per unclosed bracket, finding
+/// the line around each one by searching the text was quadratic on a single
+/// long malformed line.
+struct LineMap {
+    starts: Vec<usize>,
+    len: usize,
 }
 
-fn line_end_b(text: &str, pos: usize) -> usize {
-    text[pos..].find('\n').map_or(text.len(), |i| pos + i)
+impl LineMap {
+    fn new(text: &str) -> Self {
+        let mut starts = vec![0usize];
+        for (i, b) in text.bytes().enumerate() {
+            if b == b'\n' {
+                starts.push(i + 1);
+            }
+        }
+        Self {
+            starts,
+            len: text.len(),
+        }
+    }
+
+    fn line_start(&self, pos: usize) -> usize {
+        let p = pos.min(self.len);
+        let idx = self.starts.partition_point(|&s| s <= p).saturating_sub(1);
+        self.starts[idx]
+    }
+
+    fn line_end(&self, pos: usize) -> usize {
+        let p = pos.min(self.len);
+        let idx = self.starts.partition_point(|&s| s <= p).saturating_sub(1);
+        self.starts
+            .get(idx + 1)
+            .map_or(self.len, |&next| next.saturating_sub(1))
+    }
 }
 
 fn indent_of(s: &str) -> usize {
@@ -1732,22 +1761,22 @@ fn command_head_like(t: &str) -> bool {
     !rest.is_empty() && end == t.len()
 }
 
-fn heal_position(text: &str, open_pos: usize) -> usize {
-    let ls = line_start_b(text, open_pos);
+fn heal_position(text: &str, lines: &LineMap, open_pos: usize) -> usize {
+    let ls = lines.line_start(open_pos);
     let before = text[ls..open_pos].trim();
     let is_block = before.is_empty() || before == "#" || command_head_like(before);
     if !is_block {
-        return trim_back(text, line_end_b(text, open_pos));
+        return trim_back(text, lines.line_end(open_pos));
     }
-    let open_indent = indent_of(&text[ls..line_end_b(text, ls)]);
-    let mut i = line_end_b(text, open_pos);
+    let open_indent = indent_of(&text[ls..lines.line_end(ls)]);
+    let mut i = lines.line_end(open_pos);
     let mut last_content_end = i;
     while i < text.len() {
         let start = i + 1;
         if start > text.len() {
             break;
         }
-        let end = line_end_b(text, start);
+        let end = lines.line_end(start);
         let line = &text[start..end];
         if line.trim().is_empty() {
             return trim_back(text, last_content_end);
@@ -1771,7 +1800,7 @@ pub(crate) fn hebrew_name(name: &str) -> String {
     {
         return name.to_string();
     }
-    let facts = crate::facts::facts();
+    let facts = crate::facts::facts_ref();
     facts
         .command_en
         .iter()
@@ -1781,7 +1810,7 @@ pub(crate) fn hebrew_name(name: &str) -> String {
 
 /// Every spelling of a structural parent name: the Hebrew one and its alias.
 fn spelling_set(name: &str) -> Vec<String> {
-    let facts = crate::facts::facts();
+    let facts = crate::facts::facts_ref();
     let he = hebrew_name(name);
     let mut out = vec![he.clone(), name.to_string()];
     for (en, h) in &facts.command_en {
@@ -1801,7 +1830,7 @@ fn spelling_set(name: &str) -> Vec<String> {
 /// Every `#פריט` / `#תא` / `#הגדרה` / `#כותרת_תא` / `#מיזוג` written where its
 /// parent is not the innermost frame around it (#442, from `mode.ts`).
 fn orphan_children(text: &str, facts: &Facts, ns: &[crate::docnodes::Node]) -> Vec<Value> {
-    let all = crate::facts::facts();
+    let all = crate::facts::facts_ref();
     let mut out = Vec::new();
     for n in ns {
         let canon = hebrew_name(&n.name);
@@ -1889,26 +1918,38 @@ pub fn brackets_request(input: &str) -> Reply {
         "analyze" => {
             let facts = scan_bytes(text, false);
             let (delims, comments) = merged_delims(text);
-            let mut problems: Vec<Value> = Vec::new();
+            let u16s = crate::docnodes::Utf16Table::new(text);
+            let lines = LineMap::new(text);
+            // Each problem keeps the byte offsets its edit needs, so the edits
+            // below never convert a UTF-16 offset back through the whole text.
+            let mut problems: Vec<(Value, &'static str, usize, String)> = Vec::new();
             if let Some(unterminated) = comments.iter().find(|c| c.unterminated) {
-                problems.push(
-                    json!({ "kind": "unterminatedComment", "pos": u16(text, unterminated.from) }),
-                );
+                problems.push((
+                    json!({ "kind": "unterminatedComment", "pos": u16s.at(unterminated.from) }),
+                    "comment",
+                    text.len(),
+                    String::new(),
+                ));
             }
             let mut stack: Vec<(usize, u8, String)> = Vec::new();
-            let mk_unclosed = |o: &(usize, u8, String)| -> Value {
+            let mk_unclosed = |o: &(usize, u8, String)| -> (Value, usize, String) {
                 let ch = o.1 as char;
                 let closer = closer_of(o.1)
                     .map(|c| (c as char).to_string())
                     .unwrap_or_default();
-                json!({
-                    "kind": "unclosed",
-                    "pos": u16(text, o.0),
-                    "ch": ch.to_string(),
-                    "closer": closer,
-                    "cmd": if o.2.is_empty() { Value::Null } else { json!(o.2) },
-                    "healAt": u16(text, heal_position(text, o.0)),
-                })
+                let heal = heal_position(text, &lines, o.0);
+                (
+                    json!({
+                        "kind": "unclosed",
+                        "pos": u16s.at(o.0),
+                        "ch": ch.to_string(),
+                        "closer": closer,
+                        "cmd": if o.2.is_empty() { Value::Null } else { json!(o.2) },
+                        "healAt": u16s.at(heal),
+                    }),
+                    heal,
+                    closer,
+                )
             };
             for d in &delims {
                 if !d.structural {
@@ -1930,37 +1971,35 @@ pub fn brackets_request(input: &str) -> Reply {
                             break;
                         }
                         let orphan = stack.pop().unwrap();
-                        problems.push(mk_unclosed(&orphan));
+                        let (value, heal, closer) = mk_unclosed(&orphan);
+                        problems.push((value, "unclosed", heal, closer));
                     }
                     stack.pop();
                 } else {
-                    problems.push(json!({
-                        "kind": "stray",
-                        "pos": u16(text, d.pos),
-                        "ch": (d.ch as char).to_string(),
-                    }));
+                    problems.push((
+                        json!({
+                            "kind": "stray",
+                            "pos": u16s.at(d.pos),
+                            "ch": (d.ch as char).to_string(),
+                        }),
+                        "stray",
+                        d.pos,
+                        String::new(),
+                    ));
                 }
             }
             while let Some(orphan) = stack.pop() {
-                problems.push(mk_unclosed(&orphan));
+                let (value, heal, closer) = mk_unclosed(&orphan);
+                problems.push((value, "unclosed", heal, closer));
             }
             let mut inserts: HashMap<usize, String> = HashMap::new();
             let mut edits: Vec<(usize, usize, String)> = Vec::new();
-            for p in &problems {
-                match p["kind"].as_str() {
-                    Some("unclosed") => {
-                        let heal = utf16_to_byte(text, p["healAt"].as_u64().unwrap_or(0) as usize)
-                            .unwrap_or(0);
-                        inserts
-                            .entry(heal)
-                            .or_default()
-                            .push_str(p["closer"].as_str().unwrap_or(""));
+            for (_, kind, at, closer) in &problems {
+                match *kind {
+                    "unclosed" => {
+                        inserts.entry(*at).or_default().push_str(closer);
                     }
-                    Some("stray") => {
-                        let at = utf16_to_byte(text, p["pos"].as_u64().unwrap_or(0) as usize)
-                            .unwrap_or(0);
-                        edits.push((at, at + 1, String::new()));
-                    }
+                    "stray" => edits.push((*at, *at + 1, String::new())),
                     _ => edits.push((text.len(), text.len(), "*/".to_string())),
                 }
             }
@@ -1979,10 +2018,11 @@ pub fn brackets_request(input: &str) -> Reply {
                 healed.push_str(&insert);
                 cursor = to;
                 out_edits.push(json!({
-                    "from": u16(text, from), "to": u16(text, to), "insert": insert,
+                    "from": u16s.at(from), "to": u16s.at(to), "insert": insert,
                 }));
             }
             healed.push_str(&text[cursor..]);
+            let problems: Vec<Value> = problems.into_iter().map(|(v, _, _, _)| v).collect();
             let ns = crate::docnodes::nodes(text, &facts);
             let orphans = orphan_children(text, &facts, &ns);
             let lists = crate::edits::bracket_lists(text, &ns);

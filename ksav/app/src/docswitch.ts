@@ -608,9 +608,11 @@ export function noteIndexInstalled(text: string): boolean {
       const next = layouts.layoutFor(text);
       const shape = layouts.shape(next);
       if (shape !== opened.shape) {
-        // `setPaneTree` rebuilds the panes itself; a second rebuild here would
-        // destroy and recreate every editor a second time for one answer.
+        // `setPaneTree` only names the new arrangement; the panes on screen are
+        // rebuilt by the wiring, the same pair `openDoc` calls when a document
+        // arrives in another window shape.
         panestate.setPaneTree(next);
+        panestate.paneWiring().rebuildPanes();
         // The focused pane is left as it is: the boxes that survived are new
         // leaves with new ids, and `panehost.renderPanes` seeds them from the
         // focused pane's state — the same document's, so the caret, the undo

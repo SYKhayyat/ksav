@@ -27,4 +27,14 @@ export async function run() {
   const again = fileNewBody(has, '#גוף_הערה("n1")[גוף]', "n1", false, "companion", 2);
   check("an existing include is not added twice", again.text, has);
   ok("the include is recognised", includes(has, "הערות"));
+
+  // An English document gets the English include command, not a Hebrew one.
+  const en = "Opening prose #note_named(\"n1\") end.";
+  const er = fileNewBody(en, '#note_body("n1")[body]', "n1", false, "companion", 15);
+  ok(
+    "an English document's include is written in English",
+    er.text.includes('#include_part("הערות")') && !/#[֐-׿]/u.test(er.text.replace(en, "")),
+    JSON.stringify(er.text),
+  );
+  ok("…and is recognised as an include", includes(er.text, "הערות"));
 }

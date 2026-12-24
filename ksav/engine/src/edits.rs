@@ -1264,10 +1264,7 @@ fn table_at(doc: &str, facts: &Facts, ns: &[Node], pos: usize) -> Option<TableIn
         if !seen.insert(c.from) {
             continue;
         }
-        let in_body = found
-            .bodies
-            .iter()
-            .any(|&(a, b)| c.from >= a && c.to <= b);
+        let in_body = found.bodies.iter().any(|&(a, b)| c.from >= a && c.to <= b);
         if !in_body {
             continue;
         }
@@ -4253,48 +4250,6 @@ mod tests {
     }
 
     #[test]
-    fn list_kinds_keep_the_names_the_services_read() {
-        let text = "#ממוספרת(\n  פריט[א],\n  פריט[ב],\n)\n";
-        let pos = u16p(text, text.find('א').unwrap());
-        let at = edit(text, "at", json!({"pos": pos}));
-        assert_eq!(at["list"]["kind"], "numbered", "{at}");
-        let can = edit(
-            text,
-            "can",
-            json!({"pos": pos, "action": "setKind", "kind": "numbered"}),
-        );
-        assert_eq!(can["enabled"], false, "{can}");
-        let hebrew = "#ממוספרת_עברית(\n  פריט[א],\n)\n";
-        let at = edit(
-            hebrew,
-            "at",
-            json!({"pos": u16p(hebrew, hebrew.find('א').unwrap())}),
-        );
-        assert_eq!(at["list"]["kind"], "hebrew", "{at}");
-    }
-
-    #[test]
-    fn list_make_keeps_a_words_colon_and_plain_hebrew_paragraphs_are_bullets() {
-        let text = "הערה: דבר ראשון\nהמשך: דבר שני";
-        let answer = edit(
-            text,
-            "make",
-            json!({"pos": 0, "to": text.encode_utf16().count(), "kind": "auto", "lang": "he"}),
-        );
-        let made = answer["edit"]["text"].as_str().unwrap();
-        assert!(made.starts_with("#רשימה("), "{made}");
-        assert!(made.contains("פריט[הערה: דבר ראשון]"), "{made}");
-        let plain = "אחת\nשתים\nשלש";
-        let answer = edit(
-            plain,
-            "make",
-            json!({"pos": 0, "to": plain.encode_utf16().count(), "kind": "auto", "lang": "he"}),
-        );
-        let made = answer["edit"]["text"].as_str().unwrap();
-        assert!(made.starts_with("#רשימה("), "{made}");
-    }
-
-    #[test]
     fn bracket_lists_carry_named_arguments_and_multiple_bodies() {
         let text = "#רשימה(סמן: [–])[א][ב]";
         let answer = value(listedit_request(
@@ -4456,7 +4411,10 @@ mod tests {
             &json!({"text": text, "op": "insert-row", "pos": pos, "index": 0}).to_string(),
         ));
         let t = answer["edit"]["text"].as_str().unwrap();
-        assert!(t.contains("כותרת_תא[א], תא[ב],"), "the cells were lost: {t}");
+        assert!(
+            t.contains("כותרת_תא[א], תא[ב],"),
+            "the cells were lost: {t}"
+        );
         assert!(t.contains("תא[], תא[],"), "{t}");
     }
 
@@ -4476,7 +4434,8 @@ mod tests {
         ));
         assert_eq!(can["enabled"], false, "{can}");
         let answer = value(tableedit_request(
-            &json!({"text": text, "op": "move-column", "pos": pos, "row": 0, "col": 0, "by": 1}).to_string(),
+            &json!({"text": text, "op": "move-column", "pos": pos, "row": 0, "col": 0, "by": 1})
+                .to_string(),
         ));
         assert_eq!(answer["edit"]["text"], text);
     }

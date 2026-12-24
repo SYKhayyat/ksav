@@ -295,9 +295,7 @@ fn continuing_after_a_manual_restart_keeps_the_original_count() {
     let hits = |word: &str| -> Vec<String> {
         lines.iter().filter(|l| l.contains(word)).cloned().collect()
     };
-    let digits = |line: &str| -> String {
-        line.chars().filter(char::is_ascii_digit).collect()
-    };
+    let digits = |line: &str| -> String { line.chars().filter(char::is_ascii_digit).collect() };
     let second = hits("שני");
     assert!(!second.is_empty(), "{lines:?}");
     for line in &second {

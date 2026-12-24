@@ -946,7 +946,10 @@ fn sequence_rows(text: &str) -> Vec<NumberedRow> {
             if own != Marks::Bare {
                 style = own;
             }
-            let wanted = with_marks(&hebrew_numeral(count), if own == Marks::Bare { style } else { own });
+            let wanted = with_marks(
+                &hebrew_numeral(count),
+                if own == Marks::Bare { style } else { own },
+            );
             out.push(NumberedRow {
                 name: c.name.clone(),
                 from: bf,
@@ -4239,7 +4242,11 @@ mod tests {
     fn a_restart_for_another_named_series_does_not_restart_a_siman() {
         let text = "#סימן[א׳][א]\n#התחל_מספור(שם: \"דעות\")\n#סימן[ב׳][ב]\n";
         let wanted: Vec<String> = sequence_rows(text).into_iter().map(|r| r.wanted).collect();
-        assert_eq!(wanted, ["א׳", "ב׳"], "a named-series restart reset the simanim");
+        assert_eq!(
+            wanted,
+            ["א׳", "ב׳"],
+            "a named-series restart reset the simanim"
+        );
         let answer = value(numbering_request(
             &json!({ "text": text, "op": "resequence" }).to_string(),
         ));

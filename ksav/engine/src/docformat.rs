@@ -943,13 +943,9 @@ impl<'a> Walk<'a> {
                         let slice = &self.text[ga..gb];
                         let lead = slice.len() - slice.trim_start().len();
                         let trimmed = slice.trim();
-                        let key = if let Some(rest) = trimmed.strip_prefix("כיתוב") {
-                            Some(("כיתוב", rest))
-                        } else if let Some(rest) = trimmed.strip_prefix("caption") {
-                            Some(("caption", rest))
-                        } else {
-                            None
-                        };
+                        let key = ["כיתוב", "caption"]
+                            .into_iter()
+                            .find_map(|k| trimmed.strip_prefix(k).map(|rest| (k, rest)));
                         let Some((k, rest)) = key else { continue };
                         if !rest.trim_start().starts_with(':') {
                             continue;
@@ -2856,7 +2852,10 @@ mod tests {
         assert_eq!(rows.len(), 2, "{out}");
         assert!(rows[0].contains("א") && rows[0].contains("ב"), "{out}");
         assert!(!rows[0].contains("ג"), "{out}");
-        assert!(rows[1].contains("ג") && rows[1].contains("ד") && rows[1].contains("ה"), "{out}");
+        assert!(
+            rows[1].contains("ג") && rows[1].contains("ד") && rows[1].contains("ה"),
+            "{out}"
+        );
     }
 
     /// The caption is the only text a picture prints, and the text writers
@@ -2870,7 +2869,10 @@ mod tests {
                 .unwrap()
                 .to_string();
             assert!(out.contains("diagram.png"), "{to}: {out}");
-            assert!(out.contains("תרשים של הכל"), "{to}: the caption was lost: {out}");
+            assert!(
+                out.contains("תרשים של הכל"),
+                "{to}: the caption was lost: {out}"
+            );
         }
     }
 
@@ -2880,8 +2882,11 @@ mod tests {
     /// table exported as one column.
     #[test]
     fn a_track_list_after_a_leading_comment_keeps_its_columns() {
-        let comment = format!("// {}
-", "א".repeat(40));
+        let comment = format!(
+            "// {}
+",
+            "א".repeat(40)
+        );
         let text = format!(
             "{comment}#טבלה(עמודות: (1fr, 1fr, 1fr), תא[א], תא[ב], תא[ג], תא[ד], תא[ה], תא[ו])
 "
@@ -3245,7 +3250,8 @@ mod tests {
         assert!(body.contains("#מעבר_שורה"), "{body}");
         assert!(!body.contains("\\#מעבר"), "{body}");
         for to in ["plaintext", "markdown", "org"] {
-            let out = convert("ksav", to, body)["text"].as_str().unwrap();
+            let answer = convert("ksav", to, body);
+            let out = answer["text"].as_str().unwrap();
             assert!(!out.contains("#מעבר"), "{to}: {out}");
         }
     }

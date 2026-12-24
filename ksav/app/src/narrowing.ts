@@ -188,7 +188,13 @@ export function notesSpan(doc: string, scope: Scope, caret: number | null = null
   // leader's caret; the memo is keyed on that note, not on the caret, so a
   // caret moving inside one note costs nothing.
   const all = notesIn(doc);
-  const caretNote = scope.under === "caret" ? innermostAt(all, caret) : null;
+  let caretNote = scope.under === "caret" ? innermostAt(all, caret) : null;
+  // The engine's index has not described this text yet, so the rows say
+  // nothing about where the caret's note is. The caret has not left the note
+  // it was in, and the list this box held a moment ago still names it: without
+  // it the box loses its anchor for the frame between a keystroke and the
+  // engine's answer, and draws as though the caret were in no note at all.
+  if (scope.under === "caret" && !caretNote && caret !== null) caretNote = anchoredNote(scope, caret);
   const key = listKey(scope, caretNote);
   const held = LISTS.get(key);
   // Asked many times of one version, by a box that hands over the same string
@@ -240,7 +246,10 @@ function provisionalSpan(held: Held, doc: string, scope: Scope): Span | null {
   // A different document altogether is not an edit of this one: a local edit
   // keeps almost all of the text, and a replacement of the whole text does not.
   if (head + tail < 1 || Math.abs(doc.length - before.length) > 4096) return null;
-  if (shorter > 1 && head + tail < shorter * 0.5) return null;
+  // Nine characters in ten, not one in two: a document that merely opens the
+  // same way as the last one this box read is a different document, and its
+  // notes box shows nothing rather than the other document's notes.
+  if (shorter > 1 && head + tail < shorter * 0.9) return null;
   const oldTail = before.length - tail;
   const newTail = doc.length - tail;
   const delta = doc.length - before.length;
@@ -554,6 +563,22 @@ function innermostAt<N extends { bodyFrom: number; bodyTo: number; depth: number
   let best: N | null = null;
   for (const n of all) if (n.hasBody && pos >= n.bodyFrom && pos <= n.bodyTo && (!best || n.depth > best.depth)) best = n;
   return best;
+}
+
+/**
+ * The note an `under: "caret"` list was anchored on, read off the lists this
+ * module still holds for that scope, for a text whose rows have not arrived.
+ */
+function anchoredNote(scope: Scope, caret: number): NoteSpan | null {
+  const base = JSON.stringify(scope);
+  let found: NoteSpan | null = null;
+  for (const [key, held] of LISTS) {
+    if (!key.startsWith(base + "|")) continue;
+    const note = held.caretNote;
+    if (!note) continue;
+    if (caret >= note.from && caret <= note.to && (!found || note.depth > found.depth)) found = note;
+  }
+  return found;
 }
 
 /** What `notesSpan` last made for a scope, and what it was made from. */

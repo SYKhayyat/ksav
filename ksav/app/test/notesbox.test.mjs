@@ -34,6 +34,8 @@ export async function run() {
   const app = await openApp({ panes: ONE_SOURCE });
   if (app.skip) {
     console.log(`SKIPPED notesbox: ${app.skip}`);
+    // A skip is not a pass: say what was absent, and check that is what it is.
+    ok("notesbox: the window this file drives needs a built application and a browser — the skip names what was absent", /no dist\/|chrom|browser/iu.test(app.skip), app.skip);
     return;
   }
   const { page, close } = app;

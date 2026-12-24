@@ -681,7 +681,8 @@ export async function run() {
       ];
       const opened = edited(inside.state, { from: at, to: at, insert: open }, openedRows);
       check("a note opened and not closed is the list made from nothing", apart(opened, ALL), null);
-      ok("which has lost the notes after it", narrowedTo(opened).pieces.length < notes.length, narrowedTo(opened).pieces.length);
+      const openedPieces = narrowedTo(opened).pieces.length;
+      ok("which has lost the notes after it", openedPieces < notes.length, openedPieces);
       const typed = edited(opened, { from: at + open.length + 4, to: at + open.length + 4, insert: "x" }, (rows, next) => carried(rows, at + open.length + 4, "x", next));
       check("and so is a letter typed in it", apart(typed, ALL), null);
       const closeAt = at + open.length + 4;
@@ -692,7 +693,7 @@ export async function run() {
       ];
       const closed = edited(typed, { from: closeAt, to: closeAt, insert: "]" }, closedRows);
       check("and the note closed", apart(closed, ALL), null);
-      ok("which has them back", narrowedTo(closed).pieces.length > narrowedTo(opened).pieces.length, narrowedTo(closed).pieces.length);
+      ok("which has them back", narrowedTo(closed).pieces.length > openedPieces, narrowedTo(closed).pieces.length);
     }
 
     // A deferred note has its body somewhere else: a marker with no body yet,

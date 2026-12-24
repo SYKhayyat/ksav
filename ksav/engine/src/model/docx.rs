@@ -101,6 +101,7 @@ pub fn export(doc: &Document, assets: &Assets) -> Exported {
         next_heading: 0,
         index_marks: package::collect_index_marks(&doc.body),
         next_mark: 0,
+        short_note_key: 0,
         anchor_numbers: package::anchor_numbers(&doc.body),
     };
     x.write_flow(&doc.body);
@@ -140,6 +141,8 @@ struct Exporter<'a> {
     next_heading: u32,
     index_marks: Vec<package::IndexMark>,
     next_mark: u32,
+    /// Short bookmark keys for nested notes past the name-length Word allows.
+    short_note_key: u32,
     anchor_numbers: HashMap<String, u32>,
 }
 
@@ -1233,6 +1236,15 @@ impl Exporter<'_> {
         };
         let label = format!("{label}.{number}");
         let key = label.replace('.', "_");
+        // Word allows forty characters in a bookmark name. A note nested
+        // deeper than about a dozen levels outgrows that, so its links use a
+        // short sequential key while the printed label keeps its full depth.
+        let key = if "ksav_note_ref_".len() + key.len() <= 40 {
+            key
+        } else {
+            self.short_note_key += 1;
+            format!("n{}", self.short_note_key)
+        };
         let marker_bookmark = format!("ksav_note_ref_{key}");
         let body_bookmark = format!("ksav_note_{key}");
         let marker_id = self.bookmark_id(&marker_bookmark);
@@ -3259,6 +3271,31 @@ mod tests {
         assert!(
             footnotes.matches("</w:tbl><w:p/>").count() >= 2,
             "the closing paragraph is missing: {footnotes}"
+        );
+    }
+
+    /// Word allows forty characters in a bookmark name. Notes nested more
+    /// than a dozen levels deep have longer labels, so their links use short
+    /// bookmark keys.
+    #[test]
+    fn deep_nested_note_bookmarks_fit_the_word_name_limit() {
+        let body = format!("טקסט{}{}", "#הערה[רמה".repeat(20), "]".repeat(20));
+        let (_exported, files) = package(&body, &rtl_setup(), &Assets::default());
+        let footnotes = text_of(&files, "word/footnotes.xml");
+        let names: Vec<&str> = footnotes
+            .split("w:name=\"")
+            .skip(1)
+            .filter_map(|rest| rest.split('"').next())
+            .collect();
+        assert!(
+            names.len() >= 38,
+            "expected child-note bookmarks: {footnotes}"
+        );
+        let longest = names.iter().max_by_key(|n| n.len()).copied().unwrap_or("");
+        assert!(
+            longest.len() <= 40,
+            "a bookmark name is {} characters: {longest}",
+            longest.len()
         );
     }
 }

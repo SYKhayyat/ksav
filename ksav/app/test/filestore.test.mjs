@@ -179,6 +179,47 @@ export async function run() {
       const dropped = await store.get(store.DOCS, same.id);
       check("and its body is dropped from the store", dropped.body, "");
     }
+
+    // A `.ksav` written by an editor that adds a UTF-8 byte-order mark is still
+    // the same document. `trimStart` ignores the mark when deciding it looks like
+    // JSON, but `JSON.parse` refused the mark in the string it was handed, so the
+    // file fell through to the plain-text branch and opened as raw JSON.
+    {
+      const withAsset = docs.serializeDoc({
+        title: "ספר",
+        body: "תוכן",
+        assets: [{ name: "a.png", data: "YQ==", kind: "image" }],
+      });
+      const bomParsed = docs.parseDoc("\uFEFF" + withAsset, "fallback");
+      check("a .ksav file with a BOM still parses as a document", bomParsed.assets.length, 1);
+      check("…keeping its title", bomParsed.title, "ספר");
+      check("…and its body", bomParsed.body, "תוכן");
+      check("a plain text file's BOM is not part of the text", docs.parseDoc("\uFEFFשלום", "F").body, "שלום");
+    }
+
+    // Deleting the open document removes it from the library, but the switch to
+    // the next document flushes saves first — and the deleted document is still
+    // `runtime.currentDoc` at that moment. Its stale object was written straight
+    // back into the library with its text, resurrecting the document the writer
+    // had just deleted.
+    {
+      const doomed = await docs.createDoc("נמחק", "הטקסט שלו");
+      runtime.setCurrentDoc(doomed);
+      runtime.setCurrentBinding(null);
+      runtime.setView({
+        state: { doc: { toString: () => "הטקסט שלו", length: 11 } },
+        dispatch() {},
+        focus() {},
+      });
+      await docs.deleteDoc(doomed.id);
+      await saveNow();
+      check(
+        "a deleted document's queued save does not bring it back",
+        docs.library().some((e) => e.id === doomed.id),
+        false,
+      );
+      check("and nothing is stored under its id", await docs.getDoc(doomed.id), null);
+    }
   } finally {
     delete globalThis.window.__TAURI_INTERNALS__;
     runtime.setCurrentBinding(null);

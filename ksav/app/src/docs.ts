@@ -335,6 +335,9 @@ function readJson<T>(key: string, fallback: T): T {
 
 let index: LibraryEntry[] = [];
 
+/** Documents deleted this session; late writes to one are ignored. */
+const deletedDocs = new Set<string>();
+
 /**
  * The library, newest first.
  *
@@ -554,6 +557,12 @@ async function fileAssets(assets: DocAsset[]): Promise<StoredAsset[]> {
  * admitted this session) throws, so the caller cannot believe a save landed.
  */
 export async function putDoc(doc: KsavDoc): Promise<void> {
+  // A save that was queued before the document was deleted must not bring it
+  // back. Deleting the open document leaves it as `runtime.currentDoc` until
+  // the switch completes, and `openDoc` flushes saves before switching — so the
+  // deleted document's own stale object was written straight back into the
+  // library, with its text. A tombstone makes deletion final for late writes.
+  if (deletedDocs.has(doc.id)) return;
   if (doc.fileBacked) {
     const text = serializeDoc(doc, settings.customCommands);
     const written = await boundFiles.write(doc.id, text);
@@ -747,6 +756,7 @@ export async function appendToBody(id: string, entry: string): Promise<boolean> 
 }
 
 export async function deleteDoc(id: string): Promise<void> {
+  deletedDocs.add(id);
   index = index.filter((e) => e.id !== id);
   writeIndex();
   if (currentId() === id) localStorage.removeItem(CURRENT_KEY);
@@ -779,6 +789,7 @@ export async function createDoc(
   opts: { fileBacked?: boolean } = {},
 ): Promise<KsavDoc> {
   const doc: KsavDoc = { id: newId(), title, body, assets, updated: Date.now() };
+  deletedDocs.delete(doc.id);
   if (customCommands?.trim()) doc.customCommands = customCommands;
   // A *new* document starts laid out the way this writer has said new documents
   // should be (B26) — `settingsPageSetup`, which is what *set as default* writes.
@@ -1240,13 +1251,20 @@ export function parseDoc(
   customCommands?: string;
   config?: PageSetup;
 } {
-  const trimmed = text.trimStart();
+  // A byte-order mark is a file signature, not part of the document. A `.ksav`
+  // JSON file written by an editor that adds one (Notepad, Word, a Windows
+  // export) starts with U+FEFF, which `trimStart` ignores for the `{` test but
+  // `JSON.parse` refuses in the string it is handed — so the file fell through
+  // to the plain-text branch and opened as raw JSON. Strip it once, here, for
+  // JSON and plain text alike.
+  const source = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+  const trimmed = source.trimStart();
   if (trimmed.startsWith("{")) {
     try {
       // `unknown` until proven an object: `JSON.parse` answers `any`, and an
       // `any` read field by field is how a hand-edited file puts a number where
       // a title belongs. Every field below is narrowed, not trusted.
-      const parsed: unknown = JSON.parse(text);
+      const parsed: unknown = JSON.parse(trimmed);
       const v =
         parsed && typeof parsed === "object" && !Array.isArray(parsed)
           ? (parsed as Record<string, unknown>)
@@ -1267,7 +1285,7 @@ export function parseDoc(
       // silent: not our JSON — fall through and treat it as an ordinary text document.
     }
   }
-  return { title: fallbackTitle, body: text, assets: [] };
+  return { title: fallbackTitle, body: source, assets: [] };
 }
 
 /**

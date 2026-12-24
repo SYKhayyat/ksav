@@ -769,7 +769,7 @@ function fileBody(
   if (home === "companion") {
     const withInclude = includes(text, companion)
       ? text
-      : text.replace(/s*$/u, "") + "\n\n" + includeLine(companion) + "\n";
+      : text.replace(/\s*$/u, "") + "\n\n" + includeLine(companion) + "\n";
     return {
       text: withInclude,
       // The caret stays where the marker was written. There is nothing in this

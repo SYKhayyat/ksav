@@ -89,3 +89,54 @@ fn a_preflight_allows_the_token_header_the_server_demands() {
         "the preflight must allow the header `native_allowed` demands, got {allowed:?}\n{answer}"
     );
 }
+/// `/build` on a Typst document is a layout, and a layout has a deadline.
+///
+/// `dispatch` gives the compile deadline and the in-flight cap to `Cost::Layout`
+/// services only, and `build` was declared `Work` because its LaTeX branch runs
+/// an external engine with its own five-minute deadline. The Typst branch is
+/// `compile_parts` — a full layout — so a runaway `#עבור` posted to `/build`
+/// ran on a server worker thread with no deadline at all: the request never
+/// answered and the worker never came back.
+#[test]
+fn a_runaway_typst_export_is_abandoned_at_the_compile_deadline() {
+    // The budget the server reads, set for this one test. It is the only test in
+    // this binary that looks at the deadline, and the variable is removed again
+    // before the test returns.
+    std::env::set_var("KSAV_COMPILE_TIMEOUT_MS", "300");
+    let svc = ksav_engine::services::find("build").expect("the build service exists");
+    let body = serde_json::json!({
+        "body": "#for i in range(200000) [א ]",
+        "engine": "typst",
+        "format": "pdf",
+    })
+    .to_string();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let out = ksav_engine::dispatch::dispatch(svc, body, Some(Duration::from_millis(300)));
+        let _ = tx.send(out);
+    });
+    let started = Instant::now();
+    let answer = rx
+        .recv_timeout(Duration::from_secs(10))
+        .unwrap_or_else(|_| {
+            panic!(
+                "the export never answered within ten seconds — a Typst export is a layout \
+             and must be given the compile deadline like every other one"
+            )
+        });
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "the deadline was 300 ms and the answer took {:?}",
+        started.elapsed()
+    );
+    std::env::remove_var("KSAV_COMPILE_TIMEOUT_MS");
+    assert!(
+        answer.contains("abandoned") || answer.contains("ננטש"),
+        "a build that ran past its deadline says so: {answer}"
+    );
+    // And it is still a `/build` answer: the reader draws `report` and `errors`.
+    let parsed: serde_json::Value = serde_json::from_str(&answer).expect("a build refusal is JSON");
+    assert!(parsed["report"].is_array(), "{answer}");
+    assert!(parsed["errors"].is_array(), "{answer}");
+    assert_eq!(parsed["engine"], "typst", "{answer}");
+}

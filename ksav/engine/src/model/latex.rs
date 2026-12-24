@@ -1178,26 +1178,38 @@ pub fn font_files(assets: &Assets) -> Vec<(String, &[u8])> {
         .iter()
         .map(|(name, bytes)| ((*name).to_owned(), *bytes))
         .collect();
+    let mut taken: std::collections::BTreeSet<String> =
+        files.iter().map(|(name, _)| name.clone()).collect();
     for font in &assets.fonts {
-        let name = Path::new(&font.name)
+        let original = Path::new(&font.name)
             .file_name()
             .and_then(|n| n.to_str())
             .unwrap_or_default();
-        let name = if plain(name) {
-            name.to_owned()
-        } else {
-            // FNV-1a, not the std hasher: the name must be the same in
-            // every build of Ksav, so one document exports to the same bytes.
-            let hash = font.bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, &b| {
-                (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
-            });
-            let ext = Path::new(name)
-                .extension()
-                .and_then(|e| e.to_str())
-                .filter(|e| plain(e))
-                .unwrap_or("otf");
-            format!("font-{hash:016x}.{ext}")
-        };
+        // A font's file name is a file name in the job directory. The build's
+        // own files — `document.tex`, `ksav.sty`, `ksav-fonts.tex` — and a face
+        // already supplied under that name are not the document's to replace:
+        // a font called `document.tex` was written after the generated source
+        // and could overwrite it on unpack, while `ksav-fonts.tex` would bury
+        // the font map. Give such a face the same content-addressed name as an
+        // unsafe one.
+        let name =
+            if plain(original) && !GENERATED_FILES.contains(&original) && !taken.contains(original)
+            {
+                original.to_owned()
+            } else {
+                // FNV-1a, not the std hasher: the name must be the same in
+                // every build of Ksav, so one document exports to the same bytes.
+                let hash = font.bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, &b| {
+                    (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+                });
+                let ext = Path::new(original)
+                    .extension()
+                    .and_then(|e| e.to_str())
+                    .filter(|e| plain(e))
+                    .unwrap_or("otf");
+                format!("font-{hash:016x}.{ext}")
+            };
+        taken.insert(name.clone());
         files.push((name, font.bytes.as_slice()));
     }
     files

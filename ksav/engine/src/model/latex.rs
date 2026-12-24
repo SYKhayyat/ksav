@@ -315,7 +315,7 @@ fn preamble(setup: &DocConfig, channels: &Channels) -> Out {
             "\\ksavchannel{",
             *letter,
             "}{",
-            text(&decl.name),
+            Tex::key(&decl.name, |s| Tex::latex(s)),
             "}{",
             placement,
             "}{",

@@ -515,7 +515,7 @@ impl Writer<'_> {
     /// What its body cannot take is refused, and says why.
     fn call(&mut self, c: &Call) {
         if let Some(key) = super::package::mark_index_key(c) {
-            self.put(&tex!["\\index{", text(&key), "}"]);
+            self.put(&tex!["\\index{", Tex::latex_index(&key), "}"]);
         }
         if !self.channels.own.latex.contains_key(c.command.name()) && self.headings.settle(c) {
             for name in self.headings.unknown(c) {

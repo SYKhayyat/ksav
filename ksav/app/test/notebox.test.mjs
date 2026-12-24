@@ -32,7 +32,7 @@ const READ = (VIEWS_SRC) => {
 };
 
 export async function run() {
-  const app = await openApp({ panes: ONE_SOURCE });
+  const app = await openApp({ panes: ONE_SOURCE, engine: true });
   if (app.skip) {
     console.log(`SKIPPED notebox: ${app.skip}`);
     // A skip is not a pass: say what was absent, and check that is what it is.
@@ -83,6 +83,8 @@ export async function run() {
       const d = v.state.doc.toString();
       v.dispatch({ changes: { from: d.indexOf("#הערה"), to: d.indexOf("]") + 1 } });
     }, VIEWS.toString());
+    // The box hears of it from the engine, a moment later.
+    await page.waitForSelector("[data-pane] .note-box-gone", { timeout: 5000 }).catch(() => {});
     const gone = await read();
     check("the note is out of the document", gone.docs[0], "פתיחה  סוף.");
     check("the box says the note is gone", gone.gone.length, 1);

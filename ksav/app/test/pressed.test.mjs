@@ -66,6 +66,17 @@ export async function run() {
     return;
   }
   const { page, close } = app;
+  // The buttons and the source follow the engine's answer, a moment after the
+  // click or the key. Wait for the state asked about, then check it.
+  const settles = (selector, read, want) =>
+    page.waitForFunction(
+      ([s, r, w]) => {
+        const el = document.querySelector(s);
+        return (r === "value" ? el?.value : el?.getAttribute(r)) === w;
+      },
+      [selector, read, want],
+      { timeout: 5000 },
+    ).catch(() => {});
   try {
     await page.setViewportSize({ width: 1366, height: 768 });
     await page.waitForSelector('.ribbon-tab[data-tab="insert"]', { timeout: 30_000 });
@@ -125,6 +136,7 @@ export async function run() {
     check("plain text: nothing is pressed", await page.getAttribute(bold, "aria-pressed"), "false");
 
     await page.click(bold);
+    await settles(bold, "aria-pressed", "true");
     check("pressing Bold wraps the word and stays on", await page.getAttribute(bold, "aria-pressed"), "true");
     check(
       "…and the source is the closed snippet",
@@ -134,6 +146,7 @@ export async function run() {
     // End leaves the body. If the state does not follow the caret, the button
     // stays lit and the writer is told they are bold where they are not.
     await page.keyboard.press("End");
+    await settles(bold, "aria-pressed", "false");
     check("past the body: B is not pressed", await page.getAttribute(bold, "aria-pressed"), "false");
 
     // The font box: a choice wraps the selection in the command that sets it,
@@ -151,18 +164,23 @@ export async function run() {
       );
     }
     await page.keyboard.press("End");
+    await settles("#font-face-box", "value", "");
     check("past it: the box goes back to the document's font", await page.inputValue("#font-face-box"), "");
 
     // The size box, the same way: typed and confirmed rather than picked.
     await page.fill("#font-size-box", "14");
     await page.press("#font-size-box", "Enter");
+    // End must not overtake the edit: wait for the size to be in the source.
+    await page.waitForFunction((sel) => /14/.test(document.querySelector(sel)?.textContent ?? ""), source, { timeout: 5000 }).catch(() => {});
     check("a size sets the caret's size, and the box shows it", await page.inputValue("#font-size-box"), "14");
     await page.keyboard.press("End");
+    await settles("#font-size-box", "value", "");
     check("past it: the size box is empty", await page.inputValue("#font-size-box"), "");
 
     // The highlighter is a toggle and the text colour is not: pressing the pen
     // lights it, and the letter beside it never lights.
     await page.click('.tb-toggle-btn[data-command="סימון"]');
+    await settles('.tb-toggle-btn[data-command="סימון"]', "aria-pressed", "true");
     check("the highlighter lights where it is pressed", await page.getAttribute('.tb-toggle-btn[data-command="סימון"]', "aria-pressed"), "true");
     check("…and a text-colour button has no pressed state to show", await page.getAttribute('.tb-btn[data-command="צבע"]', "aria-pressed"), null);
 

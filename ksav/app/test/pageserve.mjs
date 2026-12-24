@@ -153,6 +153,9 @@ export function baseOf(html) {
  * "the page asked for an asset", and only the first wants the app.
  */
 export async function serve(base = "/") {
+  // `KSAV_ENGINE_URL` names a running `ksav serve`: what `dist/` does not hold
+  // is asked of it, so the files that need an engine can run here too.
+  const engine = process.env.KSAV_ENGINE_URL;
   const TYPES = {
     ".html": "text/html", ".js": "text/javascript", ".css": "text/css",
     ".json": "application/json", ".wasm": "application/wasm",
@@ -170,6 +173,22 @@ export async function serve(base = "/") {
         return res.end(body);
       } catch {
         /* try the next candidate */
+      }
+    }
+    if (engine) {
+      try {
+        const chunks = [];
+        for await (const chunk of req) chunks.push(chunk);
+        const answer = await fetch(new URL(rel + new URL(req.url, "http://x").search, engine), {
+          method: req.method,
+          headers: { "content-type": req.headers["content-type"] ?? "application/json" },
+          body: chunks.length ? Buffer.concat(chunks) : undefined,
+        });
+        res.writeHead(answer.status, { "content-type": answer.headers.get("content-type") ?? "application/octet-stream" });
+        return res.end(Buffer.from(await answer.arrayBuffer()));
+      } catch (e) {
+        res.writeHead(502);
+        return res.end(String(e));
       }
     }
     res.writeHead(404);
@@ -266,7 +285,7 @@ export const ONE_SOURCE = {
   scrollTop: 0,
 };
 
-export async function openApp({ wait = 2500, ribbon = false, panes = null, settings = null } = {}) {
+export async function openApp({ wait = 2500, ribbon = false, engine = false, panes = null, settings = null } = {}) {
   if (!existsSync(join(DIST, "index.html"))) return { skip: "no dist/ — run `npm run build` first" };
   // One browser run at a time on this machine (`rules/budget.mjs`, the heavy
   // lock): five corpus documents went red inside a run that overlapped an engine
@@ -283,11 +302,11 @@ export async function openApp({ wait = 2500, ribbon = false, panes = null, setti
   // timeouts in CI's `editor` job (*ci.yml* had already written down that these
   // files "say so out loud instead of passing over nothing"; this is that
   // sentence, said by the thing that knows).
-  if (ribbon && !engineInBundle()) {
+  if ((ribbon || engine) && !engineInBundle() && !process.env.KSAV_ENGINE_URL) {
     return {
       skip:
         "this bundle keeps the engine at the other end of a wire and nothing is serving it here, " +
-        "so there are no commands and therefore no ribbon — needs `npm run build:wasm` " +
+        "so there are no commands, no ribbon and no notes box — needs `npm run build:wasm` " +
         "(CI runs this file in the `browser engine` job, where one exists)",
     };
   }

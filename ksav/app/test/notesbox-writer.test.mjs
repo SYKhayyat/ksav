@@ -38,7 +38,7 @@ const DOC = `= פרק
 const VIEW = (id) => document.querySelector(`[data-pane="${id}"] .cm-content`)?.cmView?.rootView?.view;
 
 export async function run() {
-  const app = await openApp({ panes: PANES });
+  const app = await openApp({ panes: PANES, engine: true });
   if (app.skip) {
     console.log(`SKIPPED notesbox-writer: ${app.skip}`);
     // A skip is not a pass: say what was absent, and check that is what it is.
@@ -124,6 +124,8 @@ export async function run() {
     ok("the second note is on screen", second !== null);
     await page.mouse.click(second.x, second.y);
     await page.waitForFunction(() => document.querySelector('[data-pane="p1"] .note-chip-lit'), null, { timeout: 3000 }).catch(() => {});
+    // The context bar names the place from the engine's answer, a moment later.
+    await page.waitForFunction(() => /הערה|[Nn]ote/.test(document.querySelector(".context-bar-label")?.textContent ?? ""), null, { timeout: 5000 }).catch(() => {});
     const clicked = await read();
     check("a click lights the note clicked, and no other", clicked.lit, "שנייה, נטויה.");
     ok("…with no paragraph-wide band behind the rest", clicked.band.every((c) => c === "rgba(0, 0, 0, 0)" || c === "transparent"), clicked.band);

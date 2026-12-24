@@ -418,6 +418,22 @@ export async function run() {
     ok("…without a stray # before the item name", !(hashedOut?.text ?? "").includes("#רשימה(#"));
   }
 
+  // The four arrow keys in a table stop at the grid's edge: a horizontal step
+  // never wraps onto the previous or next row.
+  {
+    const table = "#טבלה(עמודות: 2,\n  תא[א], תא[ב],\n  תא[ג], תא[ד],\n)\n";
+    const inC = table.indexOf("ג") + 1;
+    const inB = table.indexOf("ב") + 1;
+    const startward = actionById("table.cellStartward");
+    const endward = actionById("table.cellEndward");
+    const atC = table.indexOf("תא[ג]") + 3;
+    const atB = table.indexOf("תא[ב]") + 3;
+    ok("a step past the first column does nothing", startward.run(table, atC) === null);
+    ok("…not to the previous row's last cell", startward.run(table, atC)?.caret !== inB);
+    ok("a step past the last column does nothing", endward.run(table, atB) === null);
+    ok("…not to the next row's first cell", endward.run(table, atB)?.caret !== inC);
+  }
+
   // Innermost structure wins: a list inside a note body is the list, a note
   // inside a list item is the note. A note anywhere in the stack used to win
   // over the list written inside it.

@@ -905,14 +905,12 @@ function tableCaret(
     },
     run(doc, pos) {
       const a = args();
-      const dcol = typeof a.dcol === "number" ? a.dcol : 0;
       const by = typeof a.by === "number" ? a.by : 0;
+      // Only the written-order cell walk (Tab and Shift+Tab) answers from the
+      // scan. A horizontal grid step needs the table's geometry to stop at the
+      // edge of its row; walking the cells linearly wrapped into the next row.
       if (by === 1 || by === -1) {
         const local = localCellStep(doc, pos, by);
-        if (local) return local;
-      }
-      if (a.drow === 0 && (dcol === 1 || dcol === -1)) {
-        const local = localCellStep(doc, pos, dcol);
         if (local) return local;
       }
       if (!contextAt(doc, pos).table()) return null;
@@ -920,14 +918,9 @@ function tableCaret(
     },
     async resolve(doc, pos) {
       const a = args();
-      const dcol = typeof a.dcol === "number" ? a.dcol : 0;
       const by = typeof a.by === "number" ? a.by : 0;
       if (by === 1 || by === -1) {
         const local = localCellStep(doc, pos, by);
-        if (local) return local;
-      }
-      if (a.drow === 0 && (dcol === 1 || dcol === -1)) {
-        const local = localCellStep(doc, pos, dcol);
         if (local) return local;
       }
       const answer = await rememberedNow<Asked>(shelfKey(pos), doc, () => fetch(doc, pos)).catch(

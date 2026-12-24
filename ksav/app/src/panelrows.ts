@@ -222,16 +222,22 @@ export async function gist(text: string, limit = GIST): Promise<string> {
   const flat = await wordsOf(text);
   let letters = 0;
   let end = -1;
+  let over = false;
   for (const ch of flat) {
     // A mark rides along with the letter before it: it costs nothing and it
     // cannot be the character the cut lands after.
     if (!/\p{M}/u.test(ch)) {
-      if (letters === limit) break;
+      if (letters === limit) {
+        over = true;
+        break;
+      }
       letters++;
     }
     end += ch.length;
   }
-  if (letters < limit) return flat;
+  // Nothing was dropped: a line of exactly `limit` letters is whole, and an
+  // ellipsis on it would say something was cut that was not.
+  if (!over) return flat;
   const cut = flat.slice(0, end + 1);
   // Back up to the last space, but only if that leaves most of the room used —
   // a single sixty-letter word should be cut, not thrown away.

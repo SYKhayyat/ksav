@@ -405,6 +405,8 @@ export async function run() {
     check("markup is flattened away", await gist("#הדגשה[שלום] עולם"), "שלום עולם");
     check("whitespace collapses", await gist("שלום\n\n   עולם"), "שלום עולם");
     check("a short line is left alone", await gist("שלום"), "שלום");
+    const exact = "א".repeat(60);
+    check("a line exactly at the limit is not cut", await gist(exact), exact);
     const long = "מילה ".repeat(40);
     const cut = await gist(long);
     ok("a long line is cut", cut.endsWith("…"), cut);

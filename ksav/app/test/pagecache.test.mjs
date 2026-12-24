@@ -484,6 +484,14 @@ export async function run() {
       "a rebuilt preview takes its pages from the host it replaces",
       /const was = document\.getElementById\(host\.id\);\s*if \(was && was !== host\) carryPages\(was, host\);/.test(panehost),
     );
+    const previewBranch = panehost.slice(
+      panehost.indexOf('} else if (panes.drawn(pane) === "preview")'),
+      panehost.indexOf('} else if (panes.drawn(pane) === "printed")'),
+    );
+    ok(
+      "…and it does so in the preview branch, not only in the ones below it",
+      /carryPages\(was, host\)/.test(previewBranch),
+    );
     ok("…and is put back at its page, falling back to the offset", /if \(!on \|\| !putPagePlace\(host, on\)\) host\.scrollTop = at;/.test(panehost));
   }
 
@@ -513,6 +521,34 @@ export async function run() {
     drawCurrentInto(modal);
     allVisible(modal);
     check("the full-screen view draws every page it is shown", shown(modal), ["A", "B"]);
+  }
+
+  {
+    // A preview host holds more than pages: the manual-mode stale banner is its
+    // first child (`.preview-stale`). Page bookkeeping that reads every child as
+    // a page counts the banner as page 0, fails the identity check on the first
+    // draw, and wipes the banner — taking every page box with it — before the
+    // writer can ever see either.
+    const h = host();
+    const banner = new globalThis.FakeElement("button");
+    banner.className = "preview-stale";
+    h.replaceChildren(banner);
+    drawPages(h, ["A", "B"], ["a", "b"]);
+    ok("nothing in the page list removes the stale-preview banner", h.children[0] === banner);
+    check("the pages still follow it", h.children.slice(1).map((c) => c.className), ["page", "page"]);
+    allVisible(h);
+    const pageOne = h.children[1];
+    drawPages(h, ["A!", "B"], ["a2", "b"]);
+    ok("a redraw keeps the banner too", h.children[0] === banner);
+    ok("and an unchanged page above the edit keeps its box", h.children[2] === pageOne || h.children[1] === pageOne);
+
+    const next = host();
+    const nextBanner = new globalThis.FakeElement("button");
+    nextBanner.className = "preview-stale";
+    next.replaceChildren(nextBanner);
+    check("pages are handed to a rebuilt host", carryPages(h, next), true);
+    ok("…without removing the new host's own banner", next.children[0] === nextBanner);
+    check("…and without losing a page", next.children.filter((c) => c.className === "page").length, 2);
   }
 
   {

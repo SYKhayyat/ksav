@@ -126,6 +126,29 @@ export async function run() {
       check("an edited document still answers with the page that was drawn", await bodyOnScreen(), onScreen);
     }
 
+    {
+      // A failed compile leaves the last good page on screen. The plan that
+      // produced that page has to stay with it: replacing it with the document
+      // that failed makes every click in the still-visible page ask the engine
+      // about a layout that was never drawn.
+      const doc = "גוף ראשון\n";
+      runtime.setCurrentDoc(await docs.createDoc("נכשל", doc));
+      runtime.setView(fakeView(doc, 0));
+      let fail = false;
+      backendThat(() => (fail ? { ok: false, pages_svg: [], diagnostics: [] } : { ok: true, pages_svg: [], diagnostics: [] }));
+      await runCompile();
+      const onScreen = await bodyOnScreen();
+      runtime.setView(fakeView("גוף חדש ולא תקין #הערה[\n", 0));
+      fail = true;
+      await runCompile();
+      const afterFailure = await bodyOnScreen();
+      ok(
+        "a failed compile leaves the plan the visible page was drawn from",
+        afterFailure.body === onScreen.body,
+        `before=${JSON.stringify(onScreen.body)} after=${JSON.stringify(afterFailure.body)}`,
+      );
+    }
+
     // ------------------------------------------------ what the export asks for
 
     {

@@ -344,6 +344,11 @@ function renderLeaf(pane: panes.Leaf, held: Map<string, EditorState>): HTMLEleme
         el("span", { "data-i18n": "previewStaleHow" }, [t("previewStaleHow")]),
       ]),
     );
+    // A preview that was already open keeps the pages it has drawn. The old
+    // host is still in the document here — this tree is built detached — and
+    // only a preview with no old host draws anything. See `carryPages`.
+    const was = document.getElementById(host.id);
+    if (was && was !== host) carryPages(was, host);
     wirePreviewClicks(host);
   } else if (panes.drawn(pane) === "printed") {
     // The engine's own PDF's pages, drawn from `/build`'s `pages_svg` by
@@ -355,11 +360,6 @@ function renderLeaf(pane: panes.Leaf, held: Map<string, EditorState>): HTMLEleme
     // Filled once on screen, like the lists below: `emitted.fillEmittedPanes`.
     host.classList.add("emitted-host");
   } else {
-    // A preview that was already open keeps the pages it has drawn. The old
-    // host is still in the document here — this tree is built detached — and
-    // only a preview with no old host draws anything. See `carryPages`.
-    const was = document.getElementById(host.id);
-    if (was && was !== host) carryPages(was, host);
     // The outline and the notes list, as panes rather than as drawers over the
     // document. The list itself is the same list, drawn into every home it has.
     // The outline and the notes list, as panes rather than as drawers over the
@@ -637,7 +637,11 @@ function drawCurrentIntoAll() {
  * common rather than exotic — so a miss says nothing rather than putting up a
  * message about every click on white space.
  */
-function wirePreviewClicks(host: HTMLElement) {
+const clickWired = new WeakSet<HTMLElement>();
+
+export function wirePreviewClicks(host: HTMLElement) {
+  if (clickWired.has(host)) return;
+  clickWired.add(host);
   host.addEventListener("click", (e) => {
     // A drag that ended here is a selection, not a click: the reader is copying
     // a rendered line, and moving the caret would take the selection with it.
@@ -751,7 +755,8 @@ async function jumpFromClick(e: MouseEvent) {
   const paneId = hostEl?.id.replace(/^pane-host-/, "");
   const lead = paneId ? panescroll.sourceLeaderOf(paneId) : undefined;
   const view = (lead && panestate.paneViewOf(lead.id)) || runtime.view;
-  if (line == null || line > view.state.doc.lines) return;
+  // A window with no source pane at all (#385) has nowhere to put a caret.
+  if (!view || line == null || line > view.state.doc.lines) return;
   const at_ = view.state.doc.line(line);
   // The column is counted in characters and CodeMirror counts in UTF-16 units,
   // which differ for anything outside the BMP. Walking the line's own text keeps

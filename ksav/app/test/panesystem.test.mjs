@@ -163,4 +163,40 @@ export async function run() {
     panescroll.syncLinkedScroll(from, to, 750, target, 1);
     check("…and halfway down maps halfway down the scrollable range", target.scrollTop, 1750);
   }
+
+  // 4c. Preview → source has the same two ends. A preview's scrollTop is a
+  // fraction of its content only in the middle; at its bottom the last screenful
+  // still lies inside scrollHeight, so mapping that fraction leaves the source
+  // short of its own end.
+  {
+    const from = panes.leaf("preview");
+    const to = panes.leaf("source");
+    const host = { id: `pane-host-${from.id}`, scrollHeight: 5000, clientHeight: 1000, scrollTop: 4000 };
+    const wasDocument = globalThis.document;
+    globalThis.document = {
+      getElementById: (id) => (id === host.id ? host : null),
+      querySelector: () => null,
+      querySelectorAll: () => [],
+    };
+    const target = { scrollHeight: 3000, clientHeight: 500, scrollTop: 0 };
+    panestate.registerPaneView(to.id, { scrollDOM: target, state: { field: () => null } });
+    try {
+      panescroll.syncLinkedScroll(from, to, 4000, target, 1);
+      check("the bottom of the preview reaches the bottom of the source", target.scrollTop, 2500);
+      panescroll.syncLinkedScroll(from, to, 0, target, -1);
+      check("…and the top of the preview reaches the top of the source", target.scrollTop, 0);
+    } finally {
+      if (wasDocument === undefined) delete globalThis.document;
+      else globalThis.document = wasDocument;
+    }
+  }
+
+  // 4d. A settle is aimed with rectangles, not offsetTop. offsetTop is relative
+  // to the positioned pane (which has a head strip above the scroller), not to
+  // the scroller whose content coordinates scrollTop uses.
+  {
+    const host = { scrollTop: 500, getBoundingClientRect: () => ({ top: 100 }) };
+    const node = { getBoundingClientRect: () => ({ top: 160 }) };
+    check("a page's offset in its scroller counts from the scroller's own edge", panescroll.pageTopInScroller(host, node), 560);
+  }
 }

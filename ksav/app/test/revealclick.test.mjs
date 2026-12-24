@@ -16,6 +16,7 @@ import { EditorState } from "@codemirror/state";
 import * as preview from "../.tmp-test/preview.mjs";
 import * as reveal from "../.tmp-test/reveal.mjs";
 import * as runtime from "../.tmp-test/runtime.mjs";
+import { readFileSync } from "node:fs";
 
 const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 200"><rect width="100" height="200"/></svg>';
 
@@ -72,6 +73,16 @@ export async function run() {
     // 50px page top + 80/200*200 = 130px into the content; centred at the
     // default match point (middle of a 100px viewport) leaves 80px.
     check("…at the spot the engine named, not at the top of the page", Math.round(scroller.scrollTop), 80);
+
+    // The full-screen preview is a preview too. It has no click listener unless
+    // the modal wires one, so clicking a word in it did nothing while the same
+    // click in a pane jumped to the source.
+    const main = readFileSync(new URL("../src/main.ts", import.meta.url), "utf8");
+    const panehost = readFileSync(new URL("../src/panehost.ts", import.meta.url), "utf8");
+    ok("the full-screen preview is wired to click-to-source",
+      /wirePreviewClicks\(modalBody\)/.test(main) && /export function wirePreviewClicks\(/.test(panehost));
+    ok("…and wiring it twice does not duplicate listeners", /const clickWired = new WeakSet<HTMLElement>\(\)/.test(panehost));
+    ok("a preview-only window has no source view to jump into", /if \(!view \|\| line == null \|\| line > view\.state\.doc\.lines\) return;/.test(panehost));
   } finally {
     if (was.document === undefined) delete globalThis.document;
     else globalThis.document = was.document;

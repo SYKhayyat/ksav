@@ -338,9 +338,21 @@ export async function insertSnippet(rawSnippet: string): Promise<boolean> {
         return true;
       }
     }
+    // A command pressed over a selection keeps that selection wrapped: the
+    // writer pressed bold on a word and types over it, so the next keystroke
+    // replaces the word inside the command rather than appending to it.
+    let anchor = from + result.cursor;
+    let head = anchor;
+    if (to > from && selText) {
+      const at = result.text.indexOf(selText);
+      if (at >= 0 && result.text.indexOf(selText, at + 1) < 0) {
+        anchor = from + at;
+        head = anchor + selText.length;
+      }
+    }
     v.dispatch({
       changes: { from, to, insert: result.text },
-      selection: { anchor: from + result.cursor },
+      selection: { anchor, head },
     });
     v.focus();
     return true;

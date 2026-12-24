@@ -460,15 +460,24 @@ export async function runCompile() {
     // there and scheduled the layout that belongs to them.
     if ((runtime.currentDoc?.id ?? null) !== forDoc) return;
     runtime.setLastResult(res);
-    // The pages on screen are now this compile's. `bodyOnScreen` answers from
-    // the plan until the next one lands, because a click is a question about
-    // the page that was drawn, not about the document as it stands this instant.
-    lastPlan = { docId: forDoc, plan };
     const ms = Math.round(performance.now() - t0);
-    if (res.pages_svg.length) {
+    // A successful compile is always drawn — even when it produced no pages,
+    // which is how an emptied document stops showing the last page it had.
+    // A failed one is drawn only if it somehow carried pages, and otherwise the
+    // last good page stays on screen as designed.
+    const drew = res.ok || res.pages_svg.length > 0;
+    if (drew) {
       // Every preview pane, from one compile. See `previewHosts`.
       drawPagesEverywhere(res.pages_svg, res.pages_hash, res.pages_lines, res.pages_text);
       applyPreview();
+      // The pages on screen are now this compile's. `bodyOnScreen` answers from
+      // the plan until the next one lands, because a click is a question about
+      // the page that was drawn, not about the document as it stands this
+      // instant. A failed compile leaves the previous pages up and so must
+      // leave the previous plan beside them; replacing it here made every click
+      // on the stale page ask the engine about the document that failed to
+      // lay out.
+      lastPlan = { docId: forDoc, plan };
     }
     const errs = res.diagnostics.filter((d) => d.severity === "error");
     if (res.ok && healedCount && !runtime.statusIsHeld()) {

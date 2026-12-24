@@ -200,8 +200,13 @@ pub(crate) fn is_name_char(c: char) -> bool {
 /// section the caret is in. There is no ceiling — nesting is unlimited.
 pub(crate) fn level_under(doc: &str, pos: usize) -> u32 {
     let facts = scan_bytes(doc, false);
-    let cs = calls(doc, &facts);
-    let hs = headings(doc, &facts, &cs);
+    level_under_in(doc, pos, &facts)
+}
+
+/// The same answer from a scan the caller already has.
+pub(crate) fn level_under_in(doc: &str, pos: usize, facts: &Facts) -> u32 {
+    let cs = calls(doc, facts);
+    let hs = headings(doc, facts, &cs);
     let here = hs.iter().rfind(|h| h.from <= pos);
     here.map_or(1, |h| h.level + 1)
 }

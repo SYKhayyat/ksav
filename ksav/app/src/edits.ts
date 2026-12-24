@@ -99,10 +99,15 @@ export async function noteFlow(text: string, op: string, args: Args = {}): Promi
   return b.noteFlow(text, op, doc === undefined ? args : { ...args, doc });
 }
 
-export async function insertEdit(text: string, op: string, args: Args = {}): Promise<InsertEditAnswer> {
+export async function insertEdit(
+  text: string,
+  op: string,
+  args: Args = {},
+  opts: { signal?: AbortSignal } = {},
+): Promise<InsertEditAnswer> {
   const b = backend();
   if (!b || typeof b.insertEdit !== "function") return NOTHING.insertEdit;
-  return b.insertEdit(text, op, args);
+  return b.insertEdit(text, op, args, opts);
 }
 
 export async function headingEdit(
@@ -269,6 +274,50 @@ export async function rememberedNow<T>(key: string, text: string, ask: () => Pro
   const answer = await ask();
   if (b) remember(b, key, text, answer);
   return answer;
+}
+
+// The shelf also holds answers that arrived in a batch, and slots that are
+// waiting on one. A menu asks about every command row at once and then draws
+// each row synchronously; without a slot per row the first row's draw would ask
+// the question individually and the batching would save nothing.
+//
+//   - `rememberAnswer` is the batch's landing, under the same key a row reads;
+//   - `rememberPending` marks a row as "asked, not answered" so its draw returns
+//     the conservative answer instead of starting a second request;
+//   - `forget` drops a pending slot when the batch could not be asked (an older
+//     engine), so the next reader asks in the ordinary way;
+//   - `shelfState` lets the batch ask only for the rows it has no answer for.
+
+/** What the shelf knows about a key for a text. */
+export type ShelfState = "hit" | "pending" | "miss";
+
+export function shelfState(key: string, text: string): ShelfState {
+  const b = backend();
+  if (!b) return "miss";
+  const hit = shelfOf(b).get(key);
+  if (!hit || hit.text !== text) return "miss";
+  return hit.pending ? "pending" : "hit";
+}
+
+/** Keep an answer that arrived from a batch, for the row that reads it. */
+export function rememberAnswer<T>(key: string, text: string, answer: T): void {
+  const b = backend();
+  if (b) remember(b, key, text, answer);
+}
+
+/** Mark a question as out, without making it, so its reader waits. */
+export function rememberPending(key: string, text: string): void {
+  const b = backend();
+  if (!b) return;
+  const shelf = shelfOf(b);
+  shelf.set(key, { text, answer: null, pending: true });
+  trim(shelf);
+}
+
+/** Drop a question from the shelf, so the next reader asks it for itself. */
+export function forget(key: string): void {
+  const b = backend();
+  if (b) shelfOf(b).delete(key);
 }
 
 /** Put an answer that has already landed on the shelf, for the synchronous readers. */

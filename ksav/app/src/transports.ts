@@ -482,8 +482,13 @@ abstract class ServiceClient {
     return this.ask<NoteFlowAnswer>("noteflow", { text, op, ...args });
   }
 
-  async insertEdit(text: string, op: string, args: Record<string, unknown> = {}): Promise<InsertEditAnswer> {
-    return this.ask<InsertEditAnswer>("insertedit", { text, op, ...args });
+  async insertEdit(
+    text: string,
+    op: string,
+    args: Record<string, unknown> = {},
+    opts: { signal?: AbortSignal } = {},
+  ): Promise<InsertEditAnswer> {
+    return this.ask<InsertEditAnswer>("insertedit", { text, op, ...args }, opts);
   }
 
   async linked(req: LinkedRequest): Promise<LinkedAnswer> {

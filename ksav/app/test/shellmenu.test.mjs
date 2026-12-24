@@ -5,9 +5,11 @@
 // `MENUS` entry, in that order, each labelled from `menu.<id>` — so a menu
 // added to the data is a menu on screen with no second list to update.
 
-import { check, ok } from "./harness.mjs";
+import { check, ok, fakeView } from "./harness.mjs";
 import { installChrome } from "./harness.mjs";
-import { buildMenus, extraRows } from "../.tmp-test/shellmenu.mjs";
+import { buildMenus, extraRows, prefetchMenuPlans, here, planKey } from "../.tmp-test/shellmenu.mjs";
+import { remembered } from "../.tmp-test/edits.mjs";
+import * as runtime from "../.tmp-test/runtime.mjs";
 import { menuTree, MENU_EXTRAS } from "../.tmp-test/placement.mjs";
 import { t, setLang } from "../.tmp-test/i18n.mjs";
 import { readFileSync } from "node:fs";
@@ -61,5 +63,74 @@ export async function run() {
       "and the library's × button has both a title and an aria-label",
       /class: "menu-del"[\s\S]{0,160}?title: t\("delete"\)[\s\S]{0,160}?"aria-label": t\("delete"\)/.test(SRC),
     );
+  }
+
+  // ---------------------------------------------- the menu's plan prefetch
+  //
+  // A menu greys the command rows the caret cannot take, with the engine's
+  // reason. Asked once per row that was 53 requests for the Insert menu and the
+  // command the writer clicked waited behind all of them. It is one `plan-many`
+  // now, and an engine that does not know that operation falls back to asking
+  // row by row.
+  {
+    const doc = "שלום";
+    runtime.setView(fakeView(doc, 0));
+    const calls = [];
+    runtime.setBackend({
+      insertEdit: async (text, op, args) => {
+        calls.push({ text, op, args });
+        if (op === "plan-many") {
+          return {
+            results: args.snippets.map((snippet) =>
+              snippet === "#תוכן"
+                ? { result: { kind: "refuse", reason: "illegalChildOutside" } }
+                : { result: { kind: "edit", text: snippet, cursor: snippet.length } },
+            ),
+          };
+        }
+        return { result: { kind: "edit", text: args.snippet, cursor: args.snippet.length } };
+      },
+    });
+    const items = [
+      { id: "a", kind: "command", command: { he: "הדגשה" }, place: {} },
+      { id: "b", kind: "command", command: { he: "תוכן" }, place: {} },
+      { id: "c", kind: "command", command: { he: "כותרת1" }, place: {} },
+    ];
+    const h = here();
+    prefetchMenuPlans(h, items);
+    check("a menu's plan prefetch is one batched question", calls.length, 1);
+    check("...which is insertedit plan-many", calls[0]?.op, "plan-many");
+    check("...carrying every command row's snippet", calls[0]?.args?.snippets?.length, 3);
+    await new Promise((r) => setTimeout(r, 0));
+    const refused = remembered(planKey("תוכן", h.pos), doc, () => {
+      throw new Error("a batched answer must not be asked again");
+    });
+    check("...and its answer is on the shelf for that row", refused?.result?.reason, "illegalChildOutside");
+    const allowed = remembered(planKey("הדגשה", h.pos), doc, () => {
+      throw new Error("a batched answer must not be asked again");
+    });
+    check("...with no second request for a row the batch answered", allowed?.result?.kind, "edit");
+  }
+
+  // An older engine refuses `plan-many`; the rows ask for themselves as before.
+  {
+    const doc = "שלום";
+    runtime.setView(fakeView(doc, 0));
+    const calls = [];
+    runtime.setBackend({
+      insertEdit: async (text, op, args) => {
+        calls.push({ op, args });
+        if (op === "plan-many") return { ok: false, error: "insertedit: unknown operation plan-many" };
+        return { result: { kind: "edit", text: args.snippet, cursor: args.snippet.length } };
+      },
+    });
+    const items = [
+      { id: "a", kind: "command", command: { he: "הדגשה" }, place: {} },
+      { id: "b", kind: "command", command: { he: "כותרת1" }, place: {} },
+    ];
+    const h = here();
+    prefetchMenuPlans(h, items);
+    await new Promise((r) => setTimeout(r, 0));
+    check("an older engine's refusal falls back to one plan per row", calls.filter((c) => c.op === "plan").length, 2);
   }
 }

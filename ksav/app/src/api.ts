@@ -1434,6 +1434,13 @@ export interface NoteFlowAnswer {
   enabled?: boolean;
 }
 
+/** `insertedit plan-many`: one answer per snippet at the same caret. */
+export interface InsertEditManyAnswer {
+  results?: InsertEditAnswer[];
+  ok?: boolean;
+  error?: string;
+}
+
 /** `insertedit`: what a command or snippet becomes at the caret (#444). */
 export interface InsertEditAnswer {
   command?: string | null;
@@ -1729,7 +1736,12 @@ export interface Backend {
   /** Where a note goes when it is hung, moved or split (#444). */
   noteFlow(text: string, op: string, args?: Record<string, unknown>): Promise<NoteFlowAnswer>;
   /** What a command or snippet becomes at the caret (#444). */
-  insertEdit(text: string, op: string, args?: Record<string, unknown>): Promise<InsertEditAnswer>;
+  insertEdit(
+    text: string,
+    op: string,
+    args?: Record<string, unknown>,
+    opts?: { signal?: AbortSignal },
+  ): Promise<InsertEditAnswer>;
   /**
    * Linked commentary (#64, #68): the reference order of a base text, a
    * commentary sorted into it, the note flow when the two are laid side by side,

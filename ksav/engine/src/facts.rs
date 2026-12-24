@@ -54,6 +54,7 @@
 //! `npm test` too, and not only by CI's `cargo test`.
 
 use std::collections::BTreeMap;
+use std::sync::OnceLock;
 
 use serde::Serialize;
 
@@ -521,6 +522,18 @@ pub fn facts() -> Facts {
         format_dropped: crate::docformat::DROPPED_REASONS,
         docx_dropped: crate::docx::DROPPED_REASONS,
     }
+}
+
+/// The same facts, built once and shared.
+///
+/// `facts()` builds the whole table — including parsing the prelude for the
+/// parameter and command tables — on every call. The editing services asked
+/// for it inside a single request, so one `insertedit plan` paid for it twice
+/// before it did any work of its own. A `OnceLock` keeps the value for the
+/// process: the facts are static data about this build, not about a document.
+pub fn facts_ref() -> &'static Facts {
+    static FACTS: OnceLock<Facts> = OnceLock::new();
+    FACTS.get_or_init(facts)
 }
 
 /// `engine/facts.gen.json`, exactly as it is committed.

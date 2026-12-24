@@ -55,9 +55,12 @@ import * as runtime from "./runtime";
  * answer from the text, which is the same answer and only slower.
  */
 function docKey(): string | undefined {
-  const state = runtime.view?.state;
-  if (!state) return undefined;
-  return state.field(docKeyField, false);
+  const state = runtime.view?.state as { field?: (f: unknown, b?: boolean) => unknown } | undefined;
+  // A view in the application always holds an `EditorState`; a test's stand-in
+  // view need not, and a structure question is still worth asking without the
+  // document's name for it.
+  if (!state || typeof state.field !== "function") return undefined;
+  return state.field(docKeyField, false) as string | undefined;
 }
 
 type Args = Record<string, unknown>;

@@ -14,7 +14,7 @@ import * as panelviews from "./panelviews";
 import { setLang, t, tf } from "./i18n";
 import type { Lang } from "./i18n";
 import * as docs from "./docs";
-import { actionOnChord, eventToKey, fixShiftLetter } from "./bindings";
+import { actionOnChord, eventToKey, fixShiftLetter, shortcutOutsideEditor } from "./bindings";
 import * as sefarim from "./sefarim";
 import * as spell from "./spell";
 import { clearSpellCheck, forceFullSpellCheck, markSpellDirty, scheduleSpellCheck } from "./spellcheck";
@@ -893,9 +893,9 @@ function runShortcutOutsideEditor(e: KeyboardEvent): boolean {
   // so. Without this, two resolvers (the editor's and this one) can answer the
   // same chord once each.
   if (e.defaultPrevented) return false;
-  if (!e.ctrlKey && !e.metaKey && !e.altKey) return false;
   const key = eventToKey(e);
   if (!key) return false;
+  if (!shortcutOutsideEditor(key, e)) return false;
   const id = actionOnChord(keybindings(), key);
   if (!id || !actionById(id)) return false;
   e.preventDefault();

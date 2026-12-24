@@ -12,6 +12,7 @@ import { check, ok, notOk } from "./harness.mjs";
 import {
   eventToKey,
   actionOnChord,
+  shortcutOutsideEditor,
   DEFAULT_KEYS,
   KEY_ALIASES,
   RENAMED_ACTIONS,
@@ -292,6 +293,23 @@ export async function run() {
     notOk("clearing footnote's own key clears its alias too", aliasesInForce(bound).footnote);
     check("and the alias chord runs nothing", actionOnChord(bound, "Mod-Shift-z"), undefined);
     check("…for either action", actionOnChord(bound, "Mod-Alt-f"), undefined);
+  }
+
+  // --------------------------------------------------- shortcuts away from the editor
+  //
+  // F1, Shift+F1, F3, F4, F6 and F9 are application shortcuts too, but the
+  // outside-the-editor resolver only admitted Ctrl/Alt/Meta chords, so they did
+  // nothing after clicking a toolbar button or a panel. They are function keys,
+  // not bare Enter/Tab/arrows, so they can safely be answered from outside.
+  {
+    const noMods = { ctrlKey: false, metaKey: false, altKey: false };
+    ok("F1 is an application shortcut outside the editor", shortcutOutsideEditor("F1", noMods));
+    ok("Shift+F1 too", shortcutOutsideEditor("Shift-F1", noMods));
+    ok("…and F9", shortcutOutsideEditor("F9", noMods));
+    ok("a modified chord stays one", shortcutOutsideEditor("Mod-k", { ctrlKey: true, metaKey: false, altKey: false }));
+    notOk("a bare letter is not", shortcutOutsideEditor("a", noMods));
+    notOk("a bare Enter is not", shortcutOutsideEditor("Enter", noMods));
+    notOk("a bare Tab is not", shortcutOutsideEditor("Tab", noMods));
   }
 
   // ------------------------------------------------------------ who holds a key

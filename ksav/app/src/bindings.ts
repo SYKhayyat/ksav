@@ -627,6 +627,23 @@ export function eventToKey(e: KeyPress): string | null {
   parts.push(/^[A-Za-z0-9]$/.test(e.key ?? "") ? e.key.toLowerCase() : codeToKey(code));
   return parts.join("-");
 }
+/**
+ * Whether a chord may be answered while focus is outside the editor.
+ *
+ * The first version admitted every Ctrl/Alt/Meta chord and nothing else, which
+ * left F1, Shift+F1, F3, F4, F6 and F9 dead the moment the writer clicked a
+ * toolbar button or a panel. Bare Enter, Tab and arrows still belong to
+ * whatever has focus, but a function key is an application shortcut wherever
+ * focus is.
+ */
+export function shortcutOutsideEditor(
+  key: string,
+  e: Pick<KeyboardEvent, "ctrlKey" | "metaKey" | "altKey">,
+): boolean {
+  if (e.ctrlKey || e.metaKey || e.altKey) return true;
+  return /^(?:Shift-)?F(?:[1-9]|1[0-9]|2[0-4])$/.test(key);
+}
+
 /** A key position as the table names it — what that position types on a US layout. */
 export function codeToKey(code: string): string {
   if (code.startsWith("Key")) return code.slice(3).toLowerCase();

@@ -35,7 +35,7 @@
 //! and does not touch the page content, fonts or structure tree. A PDF this
 //! does not recognise is returned unchanged rather than damaged.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Write};
 
 use flate2::read::ZlibDecoder;
@@ -227,7 +227,24 @@ impl<'a> Parsed<'a> {
                 continue;
             };
             if widths.has_positive() {
-                fonts.insert(name, FontWidths { widths, two_byte });
+                let cmap = self
+                    .object(cmap_num)
+                    .and_then(|o| stream_text(&o.body))
+                    .map(|text| {
+                        parse_entries(&text)
+                            .into_iter()
+                            .filter_map(|(key, value)| hex_glyph(&key).map(|g| (g, value)))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                fonts.insert(
+                    name,
+                    FontWidths {
+                        widths,
+                        two_byte,
+                        cmap,
+                    },
+                );
             }
         }
         if fonts.is_empty() {
@@ -312,13 +329,23 @@ fn dedupe_actual_texts(parsed: &mut Parsed) -> bool {
             let Some(obj) = parsed.object(content_num) else {
                 continue;
             };
-            let Some(content) = stream_bytes(&obj.body) else {
+            let Some(mut content) = stream_bytes(&obj.body) else {
                 continue;
             };
-            let Some(next) = rewrite_content(&content, &fonts) else {
+            let mut touched = false;
+            // One pass can expose another duplicate (two spans with the same
+            // cluster beside a bare CMap glyph), so settle the page.
+            for _ in 0..8 {
+                let Some(next) = rewrite_content(&content, &fonts) else {
+                    break;
+                };
+                content = next;
+                touched = true;
+            }
+            if !touched {
                 continue;
-            };
-            let Some(body) = replace_stream(&obj.body, &next) else {
+            }
+            let Some(body) = replace_stream(&obj.body, &content) else {
                 continue;
             };
             (content_num, body)
@@ -762,7 +789,12 @@ fn cluster_chars(hex: &str) -> usize {
         .chunks_exact(2)
         .map(|c| u16::from_be_bytes([c[0], c[1]]))
         .collect();
-    String::from_utf16(&units).map_or(units.len(), |s| s.chars().count())
+    // `/ActualText` hex strings begin with a UTF-16 BOM (FEFF). It is not a
+    // character of the text, and counting it made every one-character
+    // ActualText look like a multi-character cluster.
+    String::from_utf16(&units).map_or(units.len(), |s| {
+        s.chars().filter(|&c| c != '\u{feff}').count()
+    })
 }
 
 /// Every `<key> <value>` pair inside the `beginbfchar` blocks, in order.
@@ -914,6 +946,8 @@ fn serialise(parsed: &Parsed) -> Vec<u8> {
 struct FontWidths {
     widths: Widths,
     two_byte: bool,
+    /// Glyph code → the multi-character cluster its CMap maps it to.
+    cmap: HashMap<u32, String>,
 }
 
 #[derive(Debug, Clone)]
@@ -932,6 +966,14 @@ struct Span {
     any_glyph: bool,
     /// Every glyph shown in the span so far has zero advance.
     zero_only: bool,
+    /// The text object (`BT` … `ET`) this span was opened in.
+    bt: usize,
+    /// The sum of the widths of the glyphs shown in it, which tells a real
+    /// repeated cluster (same advance) from two glyphs of one split cluster
+    /// (their own different advances).
+    advance: f64,
+    /// The show-operation sequence number of its last glyph.
+    seq: usize,
 }
 
 #[derive(Debug, Clone)]
@@ -1204,13 +1246,20 @@ impl Tokenizer<'_> {
     }
 }
 
-fn record_show(stack: &mut [Span], font: &str, bytes: &[u8], fonts: &HashMap<String, FontWidths>) {
+fn record_show(
+    stack: &mut [Span],
+    font: &str,
+    bytes: &[u8],
+    fonts: &HashMap<String, FontWidths>,
+    seq: usize,
+) {
     // The nearest open span that carries an `/ActualText` — a plain `BMC` span
     // inside it (Typst's `/ReversedChars`) does not interrupt the ActualText.
     let Some(span) = stack.iter_mut().rev().find(|s| s.actual.is_some()) else {
         return;
     };
     span.any_glyph = true;
+    span.seq = seq;
     let Some(info) = fonts.get(font) else {
         // A font this pass could not read: its glyphs may carry text.
         span.zero_only = false;
@@ -1223,15 +1272,49 @@ fn record_show(stack: &mut [Span], font: &str, bytes: &[u8], fonts: &HashMap<Str
                 break;
             }
             let code = u32::from(u16::from_be_bytes([pair[0], pair[1]]));
-            if info.widths.width(code) > 0.0 {
+            let width = info.widths.width(code);
+            span.advance += width;
+            if width > 0.0 {
                 span.zero_only = false;
             }
         }
     } else {
         for &code in bytes {
-            if info.widths.width(u32::from(code)) > 0.0 {
+            let width = info.widths.width(u32::from(code));
+            span.advance += width;
+            if width > 0.0 {
                 span.zero_only = false;
             }
+        }
+    }
+}
+
+/// Note the multi-character CMap clusters shown by glyphs that are not inside
+/// any `/ActualText` span.
+fn collect_bare(
+    bytes: &[u8],
+    font: &str,
+    fonts: &HashMap<String, FontWidths>,
+    seq: usize,
+    bare: &mut Vec<(usize, String)>,
+) {
+    let Some(info) = fonts.get(font) else { return };
+    let mut note = |code: u32| {
+        if let Some(text) = info.cmap.get(&code) {
+            if cluster_chars(text) > 1 {
+                bare.push((seq, text.clone()));
+            }
+        }
+    };
+    if info.two_byte {
+        for pair in bytes.chunks(2) {
+            if pair.len() == 2 {
+                note(u32::from(u16::from_be_bytes([pair[0], pair[1]])));
+            }
+        }
+    } else {
+        for &code in bytes {
+            note(u32::from(code));
         }
     }
 }
@@ -1244,10 +1327,14 @@ fn blank_ranges(content: &[u8], fonts: &HashMap<String, FontWidths>) -> Vec<(usi
     let mut font = String::new();
     let mut stack: Vec<Span> = Vec::new();
     let mut spans: Vec<Span> = Vec::new();
+    let mut bare: Vec<(usize, String)> = Vec::new();
+    let mut bt = 0usize;
+    let mut seq = 0usize;
     while let Some(tok) = tk.token() {
         match tok {
             Tok::Op(op) => {
                 match op.as_str() {
+                    "BT" => bt += 1,
                     "Tf" => {
                         if let Some(Tok::Name(n)) =
                             operands.iter().rev().find(|t| matches!(t, Tok::Name(_)))
@@ -1268,6 +1355,9 @@ fn blank_ranges(content: &[u8], fonts: &HashMap<String, FontWidths>) -> Vec<(usi
                             actual,
                             any_glyph: false,
                             zero_only: true,
+                            bt,
+                            advance: 0.0,
+                            seq: 0,
                         });
                     }
                     "EMC" => {
@@ -1281,7 +1371,11 @@ fn blank_ranges(content: &[u8], fonts: &HashMap<String, FontWidths>) -> Vec<(usi
                         if let Some(Tok::Str(bytes)) =
                             operands.iter().rev().find(|t| matches!(t, Tok::Str(_)))
                         {
-                            record_show(&mut stack, &font, bytes, fonts);
+                            seq += 1;
+                            if !stack.iter().rev().any(|s| s.actual.is_some()) {
+                                collect_bare(bytes, &font, fonts, seq, &mut bare);
+                            }
+                            record_show(&mut stack, &font, bytes, fonts, seq);
                         }
                     }
                     "TJ" => {
@@ -1290,7 +1384,11 @@ fn blank_ranges(content: &[u8], fonts: &HashMap<String, FontWidths>) -> Vec<(usi
                         {
                             for item in items {
                                 if let Tok::Str(bytes) = item {
-                                    record_show(&mut stack, &font, bytes, fonts);
+                                    seq += 1;
+                                    if !stack.iter().rev().any(|s| s.actual.is_some()) {
+                                        collect_bare(bytes, &font, fonts, seq, &mut bare);
+                                    }
+                                    record_show(&mut stack, &font, bytes, fonts, seq);
                                 }
                             }
                         }
@@ -1302,20 +1400,91 @@ fn blank_ranges(content: &[u8], fonts: &HashMap<String, FontWidths>) -> Vec<(usi
             other => operands.push(other),
         }
     }
-    let mut positive: HashSet<String> = HashSet::new();
-    for span in &spans {
+    // Positive multi-character clusters by text object, in content order. A
+    // split cluster's parts belong beside the cluster they were cut from, so
+    // pair them with a nearby cluster in the same text object rather than with
+    // any span on the page (the same mark occurs in many words).
+    let mut clusters: HashMap<usize, Vec<usize>> = HashMap::new();
+    for (i, span) in spans.iter().enumerate() {
         let Some(a) = &span.actual else { continue };
-        if cluster_chars(&a.text) > 1 && span.any_glyph && !span.zero_only {
-            positive.insert(a.text.clone());
+        if span.any_glyph && !span.zero_only && cluster_chars(&a.text) > 1 {
+            clusters.entry(span.bt).or_default().push(i);
         }
     }
     let mut blanks: Vec<(usize, usize)> = Vec::new();
+    for (i, span) in spans.iter().enumerate() {
+        let Some(a) = &span.actual else { continue };
+        if !span.any_glyph || a.text.len() <= 4 {
+            continue;
+        }
+        // A split mark object is zero-width. A cantillated cluster also leaves
+        // one-character objects (the base letter or a mark) drawn with the
+        // placeholder glyph, which has a positive width in the font; their
+        // one character is still already in the full cluster beside them.
+        let split_part = span.zero_only || cluster_chars(&a.text) == 1;
+        if !split_part {
+            continue;
+        }
+        let Some(near) = clusters.get(&span.bt) else {
+            continue;
+        };
+        let at = near.partition_point(|&j| j < i);
+        let mut hit = false;
+        for &j in near[at.saturating_sub(4)..at.min(near.len())]
+            .iter()
+            .rev()
+            .chain(near[at..near.len().min(at + 4)].iter())
+        {
+            if j != i && i.abs_diff(j) <= 8 {
+                if let Some(b) = &spans[j].actual {
+                    if b.text.contains(&a.text) {
+                        hit = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if hit {
+            blanks.push(a.digits);
+        }
+    }
+    // A cluster split between *two* text objects can get the whole cluster as
+    // `/ActualText` on both halves. They are consecutive in the content and
+    // carry different advances: the mark's glyph and the base's glyph are not
+    // the same width. A genuinely repeated word or letter has the same advance
+    // and is left alone. Blank the smaller-advance half — that is the mark's
+    // glyph; the base keeps its CMap mapping and its ActualText.
+    let mut last: HashMap<&str, (usize, f64)> = HashMap::new();
+    for (i, span) in spans.iter().enumerate() {
+        let Some(a) = &span.actual else { continue };
+        if !span.any_glyph || a.text.len() <= 4 {
+            continue;
+        }
+        if let Some(&(j, advance)) = last.get(a.text.as_str()) {
+            if i - j <= 8 && (span.advance - advance).abs() > 0.01 {
+                let earlier = spans[j].actual.as_ref().map(|b| b.digits);
+                if span.advance < advance {
+                    blanks.push(a.digits);
+                } else if let Some(digits) = earlier {
+                    blanks.push(digits);
+                }
+            }
+        }
+        last.insert(a.text.as_str(), (i, span.advance));
+    }
+    // A cluster can also be split between an `/ActualText` span and a *bare*
+    // glyph whose `/ToUnicode` mapping carries the same whole cluster. Both
+    // would be extracted; blank the span, leaving the bare glyph's CMap text
+    // as the one carrier.
     for span in &spans {
         let Some(a) = &span.actual else { continue };
-        if cluster_chars(&a.text) > 1
-            && span.any_glyph
-            && span.zero_only
-            && positive.contains(&a.text)
+        if !span.any_glyph || a.text.len() <= 4 {
+            continue;
+        }
+        let text = a.text.strip_prefix("FEFF").unwrap_or(&a.text);
+        if bare
+            .iter()
+            .any(|(s, t)| s.abs_diff(span.seq) <= 4 && t == text)
         {
             blanks.push(a.digits);
         }

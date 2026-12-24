@@ -8,9 +8,11 @@
 // which is most of the documents anybody will open.
 
 import { check, ok, notOk } from "./harness.mjs";
+import { EditorState } from "@codemirror/state";
 import {
   naturalDirection,
   resolveLineDirections,
+  lineDecorations,
   isolateSpans,
   withoutComments,
   toggleIsolate,
@@ -47,6 +49,11 @@ export function run() {
   check("text inside an isolate does not decide", naturalDirection("⁦hello⁩ שלום"), "rtl");
   check("an unterminated isolate swallows the rest", naturalDirection("⁧hello"), null);
   check("and a stray PDI does not go negative", naturalDirection("⁩hello"), "ltr");
+  // LRM, RLM and ALM are invisible but their bidi class is a strong L, R or AL.
+  check("a right-to-left mark before English decides the line", naturalDirection("\u200Fhello"), "rtl");
+  check("a left-to-right mark before Hebrew decides the line the other way", naturalDirection("\u200Eשלום"), "ltr");
+  check("an Arabic letter mark is right-to-left", naturalDirection("\u061Chello"), "rtl");
+  check("and a mark inside an isolate does not decide outside it", naturalDirection("\u2066\u200Fhello\u2069 שלום"), "rtl");
 
   // The cap is the only cost this imposes on a pathological line.
   check("nothing past the scan limit counts", naturalDirection(" ".repeat(SCAN_LIMIT) + "a"), null);
@@ -105,6 +112,37 @@ export function run() {
     resolveLineDirections(["]]]]", "", "שלום"], "ltr").join(" "),
     "ltr ltr rtl",
   );
+
+  // The command head is isolated, so its letters must not decide the line
+  // direction of the prose beside it.
+  {
+    const dirOf = (doc, fallback = "ltr") => {
+      const state = EditorState.create({ doc });
+      const set = lineDecorations({ state, visibleRanges: [{ from: 0, to: state.doc.length }] }, fallback);
+      const out = [];
+      for (const cursor = set.iter(); cursor.value; cursor.next()) {
+        out.push(cursor.value.spec.attributes.dir);
+      }
+      return out[0];
+    };
+    check(
+      "a Latin command head does not turn a Hebrew prose line English",
+      dirOf('#color(rgb("#b91c1c"))[שלום עולם]', "ltr"),
+      "rtl",
+    );
+    check(
+      "a Hebrew command head does not turn an English prose line Hebrew",
+      dirOf("#הערה[hello world]", "rtl"),
+      "ltr",
+    );
+    // A line whose only letters are in the head still reads by its head, so an
+    // English code block's closing bracket and blank lines follow that block.
+    check(
+      "a head with no prose still answers for its own line",
+      dirOf('#raw(lang: "js")[', "rtl"),
+      "ltr",
+    );
+  }
 
   {
     // Every line gets exactly one answer, and it is one of the two.
@@ -251,6 +289,10 @@ export function run() {
     check("any isolate opener unwraps", toggleIsolate("⁦x⁩"), "x");
     check("an unpaired opener is not an isolate", toggleIsolate("⁦x"), "⁨⁦x⁩");
     check("and neither is a lone character", toggleIsolate("⁩"), "⁨⁩⁩");
+    // An opener at the start and a PDI at the end are not an outer pair when
+    // the opener was already closed in the middle.
+    check("a closed first isolate does not make the whole string wrapped", toggleIsolate("⁦x⁩y⁩"), "⁨⁦x⁩y⁩⁩");
+    check("a genuinely nested isolate still unwraps", toggleIsolate("⁦⁧x⁩⁩"), "⁧x⁩");
   }
 
   // The table and the regex are two spellings of one set, and the regex is

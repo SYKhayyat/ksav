@@ -47,11 +47,12 @@ import { fileURLToPath } from "node:url";
 import { judge } from "./expected.mjs";
 import { load } from "../../tools/load.mjs";
 import { browser as launchBrowser } from "../pageserve.mjs";
+import { engineBinary } from "./engine.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const APP = path.resolve(HERE, "../..");
 const PAGE = path.resolve(APP, "../tools/minigui/index.html");
-const BIN = path.resolve(APP, "../engine/target/release/ksav");
+const BIN = engineBinary();
 const ORG = path.join(APP, "test/rules/corpus/synth-multiline-note.org");
 
 const results = [];

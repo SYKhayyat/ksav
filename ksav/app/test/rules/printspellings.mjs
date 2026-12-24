@@ -37,7 +37,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { build } from "esbuild";
-import { APP, KSAV } from "./engine.mjs";
+import { APP, KSAV, engineBinary } from "./engine.mjs";
 import { judge } from "./expected.mjs";
 import { readPdf } from "./pdf.mjs";
 import { spellingBlocks } from "./spelled.mjs";
@@ -51,7 +51,7 @@ const record = (id, ok, detail = "") => {
   console.log(`  ${ok ? "✓" : "✗"} ${full}${ok || !detail ? "" : `  — ${detail}`}`);
 };
 
-const bin = path.join(KSAV, "engine/target/release/ksav");
+const bin = engineBinary();
 if (!existsSync(bin)) {
   console.log("✗ printspellings: no ksav binary: build it with `cargo build --release` in ksav/engine");
   process.exit(1);

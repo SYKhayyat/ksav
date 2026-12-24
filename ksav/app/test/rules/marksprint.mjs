@@ -51,14 +51,14 @@ import { build } from "esbuild";
 import { corpus } from "./corpus.mjs";
 import * as budget from "./budget.mjs";
 
-import { APP, KSAV, engineServer } from "./engine.mjs";
+import { APP, KSAV, engineBinary, engineServer } from "./engine.mjs";
 import { formatsFor } from "./formats.mjs";
 import { judge } from "./expected.mjs";
 import { readPdf } from "./pdf.mjs";
 
 const FILTER = process.argv[2] ?? "";
 
-const bin = path.join(KSAV, "engine/target/release/ksav");
+const bin = engineBinary();
 if (!existsSync(bin)) {
   console.log("✗ marksprint: no ksav binary: build it with `cargo build --release` in ksav/engine");
   process.exit(1);

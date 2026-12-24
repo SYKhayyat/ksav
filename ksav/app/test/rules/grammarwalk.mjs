@@ -70,7 +70,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { readPdf } from "./pdf.mjs";
 import { judge } from "./expected.mjs";
-import { engineServer } from "./engine.mjs";
+import { engineBinary, engineServer } from "./engine.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 /** `ksav/app` */
@@ -290,14 +290,17 @@ const SOURCE_SYNTAX = /#[\u0590-\u05FFA-Za-z_]/u;
 // ---------------------------------------------------------------- the build
 
 function binary() {
-  const release = path.join(KSAV, "engine/target/release/ksav");
-  if (existsSync(release)) return release;
-  const found = spawnSync("sh", ["-c", "command -v ksav"], { encoding: "utf8" }).stdout.trim();
-  return found || null;
+  return engineBinary();
 }
 
+/** Is `bin` on the PATH? Scanned directly, so no `sh` is needed on Windows. */
 function onPath(bin) {
-  return spawnSync("sh", ["-c", `command -v ${bin}`], { encoding: "utf8" }).status === 0;
+  const exts = process.platform === "win32" ? ["", ".exe", ".cmd", ".bat"] : [""];
+  for (const dir of (process.env.PATH ?? "").split(path.delimiter)) {
+    if (!dir) continue;
+    for (const ext of exts) if (existsSync(path.join(dir, bin + ext))) return true;
+  }
+  return false;
 }
 
 /** Shared with `engines.mjs`: the TeX engines' format caches are minutes to make. */

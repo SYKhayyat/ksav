@@ -84,6 +84,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { engineBinary } from "./engine.mjs";
 import { readPdf } from "./pdf.mjs";
 import { judge } from "./expected.mjs";
 import { corpus } from "./corpus.mjs";
@@ -465,14 +466,17 @@ function placedNotes(ksav) {
 // ---- the build ----------------------------------------------------------
 
 function binary() {
-  const release = path.join(KSAV, "engine/target/release/ksav");
-  if (existsSync(release)) return release;
-  const found = spawnSync("sh", ["-c", "command -v ksav"], { encoding: "utf8" }).stdout.trim();
-  return found || null;
+  return engineBinary();
 }
 
+/** Is `bin` on the PATH? Scanned directly, so no `sh` is needed on Windows. */
 function onPath(bin) {
-  return spawnSync("sh", ["-c", `command -v ${bin}`], { encoding: "utf8" }).status === 0;
+  const exts = process.platform === "win32" ? ["", ".exe", ".cmd", ".bat"] : [""];
+  for (const dir of (process.env.PATH ?? "").split(path.delimiter)) {
+    if (!dir) continue;
+    for (const ext of exts) if (existsSync(path.join(dir, bin + ext))) return true;
+  }
+  return false;
 }
 
 /**

@@ -29,6 +29,7 @@ import { search } from "@codemirror/search";
 import { boxSearchPanel } from "./boxsearch";
 
 import { commandEdit } from "./edits";
+import { beginEdit } from "./editgate";
 import * as spell from "./spell";
 import { sourcesOf } from "./api";
 import { apparatusLint } from "./apparatus-lint";
@@ -148,17 +149,21 @@ export function buildExtensions(writer: boolean, deps: StateDeps): Extension[] {
       // the blank line and the caret are the engine's answer (`commandedit
       // fold-closer`): applied only while the document is still the one the
       // question was asked about, so a fast typist is never edited under.
-      void commandEdit(doc, "fold-closer", { from, to, pos: from }).then((answer) => {
-        const edit = answer.edit;
-        if (!edit || !("insert" in edit) || typeof edit.insert !== "string") return;
-        const here = docTextOf(view.state.doc);
-        if (here !== doc.slice(0, from) + "{" + doc.slice(from)) return;
-        view.dispatch({
-          changes: { from: from + 1, insert: edit.insert },
-          selection: { anchor: edit.caret },
-          userEvent: "input.type",
-        });
-      });
+      const end = beginEdit();
+      void commandEdit(doc, "fold-closer", { from, to, pos: from })
+        .then((answer) => {
+          const edit = answer.edit;
+          if (!edit || !("insert" in edit) || typeof edit.insert !== "string") return;
+          const here = docTextOf(view.state.doc);
+          if (here !== doc.slice(0, from) + "{" + doc.slice(from)) return;
+          view.dispatch({
+            changes: { from: from + 1, insert: edit.insert },
+            selection: { anchor: edit.caret },
+            userEvent: "input.type",
+          });
+        })
+        .catch((e: unknown) => console.warn("ksav: the fold closer did not answer", e))
+        .finally(end);
       return false;
     }),
     closeBrackets(),

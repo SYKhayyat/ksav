@@ -34,9 +34,11 @@
 // milliseconds later.
 
 import type { EditorView } from "@codemirror/view";
+import { isolateHistory } from "@codemirror/commands";
 import type { InsertEditAnswer } from "./api";
 import type { NotePick } from "./channels";
 import { insertEdit, remembered, rememberedNow } from "./edits";
+import { beginEdit } from "./editgate";
 import { inSeries, resequenceAt } from "./numbering";
 import * as runtime from "./runtime";
 import { editDoc, setStatus } from "./runtime";
@@ -244,6 +246,25 @@ function pickOf(raw: Record<string, unknown> | undefined): NotePick | null {
  * `scheduleCompile()` await it: a refusal must not be wiped by a compile.
  */
 export async function insertSnippet(rawSnippet: string): Promise<boolean> {
+  // The whole snippet — its plan, a note's scaffolding, its renumbering — is
+  // one engine edit, so a key the writer presses while it is out waits for it
+  // (`editgate.ts`). A command is one press: the next keystroke belongs after
+  // it, never before.
+  const end = beginEdit();
+  try {
+    return await insertSnippetNow(rawSnippet);
+  } catch (e) {
+    // A dropped request writes nothing, says so in the console, and releases the
+    // keys the writer pressed while it was out. It must not reach the unhandled
+    // rejection handler, which is a crash panel over a document that is fine.
+    console.warn("ksav: the insertion did not answer", e);
+    return false;
+  } finally {
+    end();
+  }
+}
+
+async function insertSnippetNow(rawSnippet: string): Promise<boolean> {
   // Recorded here rather than at each of the toolbar's, the Insert menu's and
   // the palette's call sites, because "a command reached the document" is one
   // event. The recorder and the replay counter stay main-held (the macros' own
@@ -353,6 +374,9 @@ export async function insertSnippet(rawSnippet: string): Promise<boolean> {
     v.dispatch({
       changes: { from, to, insert: result.text },
       selection: { anchor, head },
+      // One press, one operation: an inserted command must not be merged with
+      // the typing before it, or Undo takes both away in one step.
+      annotations: isolateHistory.of("full"),
     });
     v.focus();
     return true;
@@ -449,7 +473,8 @@ export function insertCommand(he: string): boolean {
     setStatus(t("registryMissing"), "warn");
     return true;
   }
-  const inserted = insertSnippet(c.insert);
-  void inserted;
+  void insertSnippet(c.insert).catch((e: unknown) => {
+    console.warn("ksav: the insertion did not answer", e);
+  });
   return true;
 }

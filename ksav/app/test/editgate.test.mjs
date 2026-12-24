@@ -1,0 +1,315 @@
+// A writer typing while an engine edit is still out must not get ahead of it.
+//
+// Every toolbar command, key and ribbon button that asks the engine for an
+// edit is one request with a later answer. The test drives those actions, then
+// types or moves at once, against an engine delayed (0, 100, 800 ms) and one
+// that fails (500, 404). A wrong ordering shows up as text in the wrong place,
+// a lost key, or a stale box; a failed request must leave the document alone
+// and show no crash panel.
+
+import { check, ok } from "./harness.mjs";
+import { openApp } from "./pageserve.mjs";
+
+const EDIT_SERVICES = new Set([
+  "/insertedit",
+  "/listedit",
+  "/tableedit",
+  "/commandedit",
+  "/headingedit",
+  "/noteflow",
+]);
+
+export async function run() {
+  const app = await openApp({ ribbon: true });
+  if (app.skip) {
+    console.log(`SKIPPED editgate (browser): ${app.skip}`);
+    return;
+  }
+  const { page, close } = app;
+  let mode = { delay: 0, fail: 0 };
+  await page.route("**/*", async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (!EDIT_SERVICES.has(path)) return route.continue();
+    if (mode.fail) return route.fulfill({ status: mode.fail, contentType: "text/plain", body: "no" });
+    if (mode.delay) await new Promise((r) => setTimeout(r, mode.delay));
+    return route.continue();
+  });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.addInitScript(() => {
+    window.__rejections = [];
+    window.addEventListener("unhandledrejection", (e) => window.__rejections.push(String(e.reason)));
+  });
+
+  const bodyPane = await page.evaluate(() =>
+    document
+      .querySelector('[data-ml="scope"] [data-i18n="scope.body"]')
+      ?.closest("section.pane")
+      ?.getAttribute("data-pane"),
+  );
+  const bodyBox = `section[data-pane="${bodyPane}"]`;
+  const source = `${bodyBox} .cm-content`;
+  await page.click(`${bodyBox} [data-ml="scope"]`);
+  await page.click(`[data-ml-scope='{"part":"file"}']`);
+  await page.click(`${bodyBox} [data-ml="mode"]`);
+  await page.click('[data-ml-mode="source"]');
+  await page.waitForSelector(source);
+  const failures = [];
+  const fail = (msg, detail) => {
+    failures.push(`${msg}${detail ? ` — ${detail}` : ""}`);
+    check(msg, detail ?? "ok", "ok");
+  };
+  const readDoc = () =>
+    page.evaluate((sel) => [...document.querySelectorAll(`${sel} .cm-line`)].map((l) => l.textContent).join("\n"), source);
+  const setDoc = async (text) => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await page.click(source);
+      await page.keyboard.press("Control+a");
+      await page.keyboard.insertText(text);
+      await page.waitForTimeout(20);
+      if ((await readDoc()) === text) return;
+    }
+  };
+  const placeCaret = async (offset) => {
+    const point = await page.evaluate(
+      ([sel, off]) => {
+        const lines = [...document.querySelectorAll(`${sel} .cm-line`)];
+        let seen = 0;
+        for (const line of lines) {
+          const len = line.textContent?.length ?? 0;
+          if (off <= seen + len) {
+            const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+            let left = off - seen;
+            let node = walker.nextNode();
+            while (node && left > (node.textContent?.length ?? 0)) {
+              left -= node.textContent?.length ?? 0;
+              node = walker.nextNode();
+            }
+            const range = document.createRange();
+            if (node) range.setStart(node, Math.max(0, left));
+            else range.selectNodeContents(line);
+            range.collapse(true);
+            const r = range.getBoundingClientRect();
+            return { x: r.left, y: r.top + (r.height || 8) / 2 };
+          }
+          seen += len + 1;
+        }
+        return null;
+      },
+      [source, offset],
+    );
+    if (point) await page.mouse.click(point.x, point.y);
+  };
+  const settled = async (want) => {
+    try {
+      await page.waitForFunction(
+        ([sel, w]) => {
+          const text = [...document.querySelectorAll(`${sel} .cm-line`)].map((l) => l.textContent).join("\n");
+          return w instanceof RegExp ? w.test(text) : text === w;
+        },
+        [source, want],
+        { timeout: 6000 },
+      );
+    } catch {
+      /* reported by the assertion */
+    }
+  };
+  const noCrash = async (label) => {
+    const panel = await page.evaluate(() => document.getElementById("crash-panel")?.textContent ?? null);
+    check(`${label}: no crash panel`, panel, null);
+    const r = await page.evaluate(() => window.__rejections ?? []);
+    check(`${label}: no unhandled rejection`, r.length, 0);
+  };
+
+  try {
+    await page.setViewportSize({ width: 1366, height: 768 });
+    await page.waitForSelector('.ribbon-tab[data-tab="insert"]', { timeout: 30_000 });
+
+    // ---------------------------------------- toolbar bold, then a word at once
+    for (const delay of [0, 100, 800]) {
+      mode = { delay, fail: 0 };
+      await setDoc("שלום ");
+      await page.click('.tb-toggle-btn[data-command="הדגשה"]');
+      await page.keyboard.type("עולם");
+      await settled(/#הדגשה\[עולם\]/);
+      const text = await readDoc();
+      ok(`bold + type at ${delay}ms: the word is inside the command (${text})`, text.includes("#הדגשה[עולם]"));
+      check(`bold + type at ${delay}ms: nothing lost (${text})`, text, "שלום #הדגשה[עולם]");
+      await noCrash(`bold ${delay}ms`);
+    }
+
+    // ---------------------------------------- size box + End, with a word after
+    for (const delay of [0, 100, 800]) {
+      mode = { delay, fail: 0 };
+      await setDoc("שלום עולם");
+      await page.keyboard.press("Control+Home");
+      await page.fill("#font-size-box", "14");
+      await page.press("#font-size-box", "Enter");
+      await page.keyboard.press("End");
+      await settled(/#גודל_גופן\(14pt\)\[\]שלום עולם/);
+      await page.keyboard.type("X");
+      await settled(/X$/);
+      const text = await readDoc();
+      check(
+        `size + End at ${delay}ms: End followed the edit, the key followed End (${text})`,
+        text,
+        "#גודל_גופן(14pt)[]שלום עולםX",
+      );
+      await noCrash(`size ${delay}ms`);
+    }
+
+    // ---------------------------------------- bold then undo at once is one step
+    for (const delay of [0, 100, 800]) {
+      mode = { delay, fail: 0 };
+      await setDoc("שלום");
+      await page.click('.tb-toggle-btn[data-command="הדגשה"]');
+      await page.keyboard.press("Control+z");
+      await page.waitForTimeout(delay + 300);
+      const text = await readDoc();
+      check(`bold + undo at ${delay}ms is one step (${text})`, text, "שלום");
+      await noCrash(`undo ${delay}ms`);
+    }
+
+    // ---------------------------------------- font box, then a letter at once
+    for (const delay of [0, 800]) {
+      mode = { delay, fail: 0 };
+      await setDoc("שלום");
+      await page.selectOption("#font-face-box", "David Libre");
+      await page.keyboard.type("א");
+      await settled(/#גופן_שונה\\("David Libre"\\)\\[א\\]/);
+      const text = await readDoc();
+      ok(`font + type at ${delay}ms: the letter is inside the command (${text})`, text.includes('#גופן_שונה("David Libre")[א]'));
+      await noCrash(`font ${delay}ms`);
+    }
+
+    // ---------------------------------------- highlighter, then a letter at once
+    for (const delay of [0, 800]) {
+      mode = { delay, fail: 0 };
+      await setDoc("שלום");
+      await page.click('.tb-toggle-btn[data-command="סימון"]');
+      await page.keyboard.type("א");
+      await settled(/#סימון\\[א\\]/);
+      const text = await readDoc();
+      ok(`highlight + type at ${delay}ms: the letter is inside the command (${text})`, text.includes("#סימון[א]"));
+      await noCrash(`highlight ${delay}ms`);
+    }
+
+    // ---------------------------------------- list Enter, then the next item's word
+    for (const delay of [0, 100, 800]) {
+      mode = { delay, fail: 0 };
+      const listDoc = "#רשימה(פריט[ראשון])";
+      await setDoc(listDoc);
+      await placeCaret(listDoc.indexOf("ראשון") + "ראשון".length);
+      await page.keyboard.press("Enter");
+      await page.keyboard.type("שני");
+      await settled(/פריט\[שני\]/);
+      const text = await readDoc();
+      ok(`list Enter at ${delay}ms: the word typed at once is in the new item (${text})`, /פריט\[שני\]/.test(text));
+      ok(`list Enter at ${delay}ms: the typed word was not lost (${text})`, text.includes("שני"));
+      await noCrash(`list Enter ${delay}ms`);
+    }
+
+    // ---------------------------------------- list Tab, then a letter at once
+    for (const delay of [0, 800]) {
+      mode = { delay, fail: 0 };
+      const listDoc = "#רשימה(פריט[ראשון], פריט[שני])";
+      await setDoc(listDoc);
+      await placeCaret(listDoc.indexOf("שני") + "שני".length);
+      await page.keyboard.press("Tab");
+      await page.keyboard.type("X");
+      await page.waitForTimeout(delay * 3 + 500);
+      const text = await readDoc();
+      ok(`list Tab at ${delay}ms: the letter typed at once is kept (${text})`, text.includes("X"));
+      await noCrash(`list Tab ${delay}ms`);
+    }
+
+    // ---------------------------------------- table Tab, then a letter at once
+    for (const delay of [0, 800]) {
+      mode = { delay, fail: 0 };
+      const tableDoc = "#טבלה(עמודות: 2, תא[א], תא[])";
+      await setDoc(tableDoc);
+      await placeCaret(tableDoc.indexOf("א"));
+      await page.keyboard.press("Tab");
+      await page.keyboard.type("X");
+      await page.waitForTimeout(delay * 3 + 500);
+      const text = await readDoc();
+      ok(`table Tab at ${delay}ms: the letter lands in the next cell (${text})`, /תא\[X\]/.test(text));
+      await noCrash(`table Tab ${delay}ms`);
+    }
+
+    // ---------------------------------------- a heading from the style box, then a letter
+    for (const delay of [0, 800]) {
+      mode = { delay, fail: 0 };
+      await setDoc("שלום");
+      await page.waitForTimeout(150);
+      await page.selectOption("#heading-level", "1");
+      await page.keyboard.type("X");
+      await page.waitForTimeout(delay * 3 + 500);
+      const text = await readDoc();
+      ok(`heading at ${delay}ms: the line became a heading (${text})`, /#כותרת1?\[/.test(text));
+      ok(`heading at ${delay}ms: the letter typed at once is kept (${text})`, text.includes("X"));
+      await noCrash(`heading ${delay}ms`);
+    }
+
+    // ---------------------------------------- footnote button, then its first word at once
+    for (const delay of [0, 800]) {
+      mode = { delay, fail: 0 };
+      await setDoc("שלום ");
+      await page.click('.tb-btn[data-command="הערה"]');
+      await page.keyboard.type("גוף");
+      await settled(/הערה\[.*גוף/);
+      const text = await readDoc();
+      ok(`footnote at ${delay}ms: the first word is in the note (${text})`, text.includes("גוף") && /הערה\[/.test(text));
+      await noCrash(`footnote ${delay}ms`);
+    }
+
+    // ---------------------------------------- paste while an edit is still out
+    {
+      mode = { delay: 800, fail: 0 };
+      await setDoc("שלום ");
+      await page.click('.tb-toggle-btn[data-command="הדגשה"]');
+      await page.evaluate((sel) => {
+        const el = document.querySelector(sel);
+        const data = new DataTransfer();
+        data.setData("text/plain", "עולם");
+        el?.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
+      }, source);
+      await settled(/#הדגשה\[עולם\]/);
+      const text = await readDoc();
+      ok(`paste during a pending bold lands inside it (${text})`, text.includes("#הדגשה[עולם]"));
+      await noCrash("paste");
+    }
+
+    // ---------------------------------------- a failed list edit keeps the key
+    {
+      mode = { delay: 0, fail: 500 };
+      const listDoc = "#רשימה(פריט[ראשון])";
+      await setDoc(listDoc);
+      await placeCaret(listDoc.indexOf("ראשון") + "ראשון".length);
+      await page.keyboard.press("Enter");
+      await page.keyboard.type("שני");
+      await page.waitForTimeout(600);
+      const text = await readDoc();
+      ok(`failed list Enter falls back to a line break (${text})`, text.includes("\n") && text.includes("שני"));
+      await noCrash("fail list Enter");
+      mode = { delay: 0, fail: 0 };
+    }
+
+    // ---------------------------------------- a failed edit leaves the page calm
+    for (const status of [500, 404]) {
+      mode = { delay: 0, fail: status };
+      await setDoc("שלום ");
+      await page.click('.tb-toggle-btn[data-command="הדגשה"]');
+      await page.keyboard.type("עולם");
+      await settled("שלום עולם");
+      const text = await readDoc();
+      check(`${status}: the document is not changed by a failed edit (${text})`, text, "שלום עולם");
+      await noCrash(`fail ${status}`);
+      mode = { delay: 0, fail: 0 };
+    }
+
+    check("no uncaught page errors", errors.length, 0);
+  } finally {
+    await close();
+  }
+}

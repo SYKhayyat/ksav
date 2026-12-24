@@ -191,7 +191,17 @@ function drawContextBar() {
     delete bar.dataset.signature;
     return;
   }
-  const at = structure.whereAmI(doc, near)!;
+  const at = structure.whereAmI(doc, near);
+  if (!at) {
+    // The offered list and the position readout are two shelf reads, and during
+    // an engine answer landing one can be there a frame before the other. A
+    // half-answer is not a reason to throw the panel: empty the strip and let
+    // the next redraw fill it.
+    closePanel("context-bar");
+    bar.replaceChildren();
+    delete bar.dataset.signature;
+    return;
+  }
 
   // Rebuild only when the ribbon would come out different.
   //

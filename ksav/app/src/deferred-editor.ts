@@ -297,13 +297,14 @@ const deferredHover = hoverTooltip(async (view, pos) => {
   const backend = runtime.backend;
   if (!backend) return null;
   const text = docTextOf(view.state.doc);
-  const scanned = await backend.deferred(text, "scan");
-  const ref = ((scanned.refs ?? []) as Ref[])
-    .filter((r) => pos >= r.from && pos <= r.to)
-    .sort((a, b) => b.from - a.from)[0];
-  if (!ref) return null;
-  const answer = await backend.deferred(text, "body", undefined, ref.name);
-  const body = answer.body ?? null;
+  try {
+    const scanned = await backend.deferred(text, "scan");
+    const ref = ((scanned.refs ?? []) as Ref[])
+      .filter((r) => pos >= r.from && pos <= r.to)
+      .sort((a, b) => b.from - a.from)[0];
+    if (!ref) return null;
+    const answer = await backend.deferred(text, "body", undefined, ref.name);
+    const body = answer.body ?? null;
   return {
     pos: ref.from,
     end: ref.to,
@@ -316,6 +317,11 @@ const deferredHover = hoverTooltip(async (view, pos) => {
       return { dom };
     },
   };
+  } catch (e) {
+    // A dropped hover ask is no tooltip, not an unhandled rejection.
+    console.warn("ksav: the deferred note hover did not answer", e);
+    return null;
+  }
 });
 
 const deferredTheme = EditorView.baseTheme({

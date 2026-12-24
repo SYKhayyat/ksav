@@ -26,6 +26,7 @@ import { COMMAND_SUPPORT, type CommandGap } from "./engine.gen";
 import * as runtime from "./runtime";
 import { settings, docConfig } from "./settings";
 import { voidAction } from "./asyncaction";
+import { beginEdit } from "./editgate";
 import { sourceViews, paneTree, paneViewOf } from "./panestate";
 import * as panes from "./panes";
 import * as keymodes from "./keymodes";
@@ -384,6 +385,17 @@ export function pairedDelimiters(brackets: boolean, quotes: boolean): string[] {
  * a refusal is the status line's.
  */
 async function completeWith(v: EditorView, raw: string, from: number, to: number): Promise<void> {
+  const end = beginEdit();
+  try {
+    await completeWithNow(v, raw, from, to);
+  } catch (e) {
+    console.warn("ksav: the completion could not be inserted", e);
+  } finally {
+    end();
+  }
+}
+
+async function completeWithNow(v: EditorView, raw: string, from: number, to: number): Promise<void> {
   const doc = docTextOf(v.state.doc);
   const answer = await insertEdit(doc, "plan", {
     pos: from,

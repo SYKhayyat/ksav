@@ -300,6 +300,7 @@ impl Channels {
                     self.find_bins_in(&h.body);
                     self.find_bins_options(&h.options);
                 }
+                BlockKind::Contents(c) => self.find_bins_options(&c.options),
                 BlockKind::List(list) => {
                     self.find_bins_options(&list.options);
                     for entry in &list.items {
@@ -417,6 +418,7 @@ fn channels_used(flow: &Flow, out: &mut Vec<String>) {
                 inlines_used(&h.body, out);
                 options_used(&h.options, out);
             }
+            BlockKind::Contents(c) => options_used(&c.options, out),
             BlockKind::List(list) => {
                 options_used(&list.options, out);
                 for entry in &list.items {

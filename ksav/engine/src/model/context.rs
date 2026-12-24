@@ -685,6 +685,7 @@ impl Writer<'_> {
         match &block.kind {
             BlockKind::Paragraph(inlines) => self.inlines(inlines),
             BlockKind::Heading(h) => self.heading(h),
+            BlockKind::Contents(_) => self.put(&tex!["\\completecontent"]),
             BlockKind::List(list) => {
                 let kind = match list.kind {
                     ListKind::Bullet => "",

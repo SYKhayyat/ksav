@@ -660,6 +660,9 @@ impl Writer<'_> {
             BlockKind::Heading(h) => {
                 self.heading(h, &HEADS);
             }
+            BlockKind::Contents(_) => {
+                self.put(&tex!["\\tableofcontents"]);
+            }
             BlockKind::List(list) => {
                 let env = match list.kind {
                     ListKind::Bullet => "itemize",

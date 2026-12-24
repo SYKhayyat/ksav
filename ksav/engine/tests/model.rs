@@ -2380,3 +2380,19 @@ fn deep_notes_on_notes_with_tiers_and_streams_round_trip_on_typst() {
         assert!(printed.contains(want), "{want:?} did not print: {printed}");
     }
 }
+
+#[test]
+fn contents_is_a_typed_block_and_keeps_its_call() {
+    let flow = model::lower("#תוכן()\n\n#כותרת1[א]\n");
+    assert!(matches!(flow.blocks.first().map(|b| &b.kind), Some(BlockKind::Contents(_))));
+    let written = emit(&flow);
+    assert!(written.contains("#תוכן()"), "{written}");
+    assert_eq!(model::lower(&written), flow);
+
+    let bare = model::lower("#תוכן\n");
+    assert!(matches!(
+        bare.blocks.first().map(|b| &b.kind),
+        Some(BlockKind::Contents(c)) if c.bare
+    ));
+    assert_eq!(model::lower(&emit(&bare)), bare);
+}

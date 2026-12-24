@@ -255,6 +255,15 @@ impl Writer {
                 self.bracketed(|w| w.inlines(&h.body, false));
                 self.after = After::Call;
             }
+            BlockKind::Contents(c) => {
+                if c.bare && c.options.is_empty() {
+                    self.hash();
+                    self.push("תוכן");
+                    self.after = After::Bare;
+                } else {
+                    self.call("תוכן", Vec::new(), &c.options, false);
+                }
+            }
             BlockKind::List(list) => {
                 self.push("#");
                 self.push(list.kind.command());

@@ -30,6 +30,7 @@ use super::{
 pub enum Feature {
     Paragraph,
     Heading,
+    Contents,
     List(ListKind),
     Table,
     Mark(Mark),
@@ -446,6 +447,7 @@ impl Feature {
         match entry {
             E::Mark(m) => Feature::Mark(m),
             E::Heading(_) => Feature::Heading,
+            E::Contents => Feature::Contents,
             E::List(k) => Feature::List(k),
             E::Table => Feature::Table,
             E::Note | E::NoteIn(_) | E::NoteTier(_) | E::TierNote | E::StreamNote => Feature::Note,
@@ -667,6 +669,12 @@ impl Walk<'_> {
                 self.add(Feature::Heading, None);
                 self.settings_but(On::Heading, &h.options, super::heading::reads);
                 self.inlines(&h.body);
+            }
+            BlockKind::Contents(c) => {
+                self.add(Feature::Contents, None);
+                for opt in &c.options {
+                    self.value(&opt.value);
+                }
             }
             BlockKind::List(l) => {
                 self.add(Feature::List(l.kind), None);
@@ -1002,6 +1010,7 @@ impl std::fmt::Display for Feature {
         match self {
             Feature::Paragraph => write!(f, "paragraph"),
             Feature::Heading => write!(f, "heading"),
+            Feature::Contents => write!(f, "table of contents"),
             Feature::List(k) => write!(f, "list (#{})", k.command()),
             Feature::Table => write!(f, "table"),
             Feature::TableSpan => write!(f, "a merged table cell"),

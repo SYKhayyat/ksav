@@ -32,6 +32,7 @@ pub enum Entry {
     TierNote,
     /// `#הערה_זרם(זרם, body)`: a note in the channel its first argument names.
     StreamNote,
+    Contents,
     Channel,
     Region,
     ShowRegion,
@@ -71,6 +72,7 @@ pub const COMMANDS: &[(&str, Entry)] = &[
     ("ממוספרת", Entry::List(ListKind::Numbered)),
     ("ממוספרת_עברית", Entry::List(ListKind::HebrewNumbered)),
     ("טבלה", Entry::Table),
+    ("תוכן", Entry::Contents),
     ("הערה", Entry::Note),
     ("הערה_א", Entry::NoteIn("הערה")),
     ("הערה_ב", Entry::NoteIn("הערה_ב")),

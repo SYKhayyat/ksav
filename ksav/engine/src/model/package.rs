@@ -11,8 +11,8 @@ use std::collections::{HashMap, HashSet};
 use std::io::Write;
 
 use super::{
-    BlockKind, Call, Command, Flow, Image, Inline, List, ListEntry, Measure, Opt, Placement, Unit,
-    Value,
+    BlockKind, Call, Command, Flow, Heading, Image, Inline, List, ListEntry, Measure, Opt,
+    Placement, Unit, Value,
 };
 use crate::DocConfig;
 
@@ -479,7 +479,7 @@ pub fn flow_text(flow: &Flow) -> String {
                 out.push(' ');
                 out.push_str(&flow_text(&right));
             }
-            BlockKind::ShowRegion(_) => {}
+            BlockKind::ShowRegion(_) | BlockKind::Contents(_) => {}
             BlockKind::Anchor(_)
             | BlockKind::Channel(_)
             | BlockKind::Region(_)
@@ -543,6 +543,86 @@ pub fn channel_placements(flow: &Flow) -> HashMap<String, Option<Placement>> {
     let mut out = HashMap::new();
     walk_channels(flow, &mut out);
     out
+}
+
+/// One heading as a contents list shows it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContentsEntry {
+    pub level: u32,
+    pub text: String,
+    /// The heading's 1-based position among all headings, nested ones
+    /// included, which is the number its anchor carries.
+    pub index: u32,
+}
+
+/// Every heading a flow holds, in the order the writers meet them, skipping a
+/// heading that opts out with `בתוכן: false` (`outlined: false`).
+#[must_use]
+pub fn contents_entries(flow: &Flow) -> Vec<ContentsEntry> {
+    let mut out = Vec::new();
+    let mut index = 0u32;
+    collect_contents(flow, &mut index, &mut out);
+    out
+}
+
+fn collect_contents(flow: &Flow, index: &mut u32, out: &mut Vec<ContentsEntry>) {
+    for block in &flow.blocks {
+        match &block.kind {
+            BlockKind::Heading(h) => {
+                *index += 1;
+                if heading_in_contents(h) {
+                    out.push(ContentsEntry {
+                        level: h.level.max(1),
+                        text: inline_text(&h.body),
+                        index: *index,
+                    });
+                }
+            }
+            BlockKind::Paragraph(inlines) => collect_contents_inlines(inlines, index, out),
+            BlockKind::List(list) => {
+                for entry in &list.items {
+                    if let ListEntry::Item(item) = entry {
+                        collect_contents(item, index, out);
+                    }
+                }
+            }
+            BlockKind::Table(table) => {
+                for row in &table.rows {
+                    for cell in row {
+                        collect_contents(&cell.body, index, out);
+                    }
+                }
+            }
+            BlockKind::Parallel(p) => {
+                if let Some(left) = &p.left {
+                    collect_contents(left, index, out);
+                }
+                if let Some(right) = &p.right {
+                    collect_contents(right, index, out);
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn collect_contents_inlines(inlines: &[Inline], index: &mut u32, out: &mut Vec<ContentsEntry>) {
+    for inline in inlines {
+        match inline {
+            Inline::Marked(m) => collect_contents_inlines(&m.body, index, out),
+            Inline::Note(n) => collect_contents(&n.body, index, out),
+            _ => {}
+        }
+    }
+}
+
+/// Whether a heading enters the contents: `בתוכן: false` (or its English
+/// `outlined: false`) leaves it out.
+#[must_use]
+pub fn heading_in_contents(h: &Heading) -> bool {
+    !h.options.iter().any(|o| {
+        (o.name == "בתוכן" || o.name == "outlined") && matches!(o.value, Value::Bool(false))
+    })
 }
 
 /// The deepest heading level a flow contains, at least 1. A package writer

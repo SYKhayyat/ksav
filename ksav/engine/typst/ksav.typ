@@ -6716,26 +6716,34 @@
   context {
     let base = _nt_under(_sn_cfg.get())
     let cfg = _cfg_with(base, own)
-    let loc0 = here()
-    // The number the reader sees, which is the note's rank since the last
-    // restart rather than its rank in the sefer.
-    let num = _ksav_rank(_nr_scope(label(lbl), loc0), loc0, e => true)
-    // The marker in the running text, through the column's own `סימן`. Not
-    // through `cfg`: the note's size and colour are the column's, and the
-    // number is standing in the sentence being annotated.
-    _mk_render(base.at("סימן", default: (:)), super(text(size: 0.68em, _sn_mark_of(kind, num, own)) + h(0.08em)))
-    // The **printed** marker under the name the writer gave, for the same reason
-    // the page-foot apparatus records the printed one: a column lettered א ב ג is
-    // referred to as «עיין הגהה ב», and a reference saying 2 would name a note
-    // the reader cannot find.
-    if שם != none { _xn_mark(שם, _sn_mark_of(kind, num, own)) }
-    if not _sn_has_column(loc0, מוצב) {
-      // No side column is open, so there is nowhere to put the note. Fall back
-      // to a real footnote rather than placing it off the edge of the paper —
-      // **with no mark of ours in the entry**: Typst numbers that entry with
-      // its own series, and two marks from two unrelated counts on one entry
-      // told the reader nothing about either.
+    if target() == "html" {
+      // In reflowable HTML there is no page column to place a side note into,
+      // and the paged apparatus draws the note body from metadata the HTML
+      // backend never emits. A real Typst footnote carries both its marker and
+      // its body into the export, so the note's words stay selectable text.
       footnote(numbering: n => super(text(size: 0.68em, str(n)) + h(0.08em)), _sn_wrap(cfg, none, body))
+    } else {
+      let loc0 = here()
+      // The number the reader sees, which is the note's rank since the last
+      // restart rather than its rank in the sefer.
+      let num = _ksav_rank(_nr_scope(label(lbl), loc0), loc0, e => true)
+      // The marker in the running text, through the column's own `סימן`. Not
+      // through `cfg`: the note's size and colour are the column's, and the
+      // number is standing in the sentence being annotated.
+      _mk_render(base.at("סימן", default: (:)), super(text(size: 0.68em, _sn_mark_of(kind, num, own)) + h(0.08em)))
+      // The **printed** marker under the name the writer gave, for the same reason
+      // the page-foot apparatus records the printed one: a column lettered א ב ג is
+      // referred to as «עיין הגהה ב», and a reference saying 2 would name a note
+      // the reader cannot find.
+      if שם != none { _xn_mark(שם, _sn_mark_of(kind, num, own)) }
+      if not _sn_has_column(loc0, מוצב) {
+        // No side column is open, so there is nowhere to put the note. Fall back
+        // to a real footnote rather than placing it off the edge of the paper —
+        // **with no mark of ours in the entry**: Typst numbers that entry with
+        // its own series, and two marks from two unrelated counts on one entry
+        // told the reader nothing about either.
+        footnote(numbering: n => super(text(size: 0.68em, str(n)) + h(0.08em)), _sn_wrap(cfg, none, body))
+      }
     }
   }
 }
@@ -7520,6 +7528,16 @@
 }
 
 
+// The bare `#תוכן` / `#toc` spellings are function values, which Typst prints
+// as the command's own name (a code block in HTML). This is the contents list
+// for that spelling, defined before `מסמך` because a show rule inside the
+// wrapper cannot name a binding declared later in the file.
+#let _bare_contents() = context {
+  set heading(numbering: none)
+  let title = if text.lang == "he" { [תוכן העניינים] } else { [Contents] }
+  outline(title: title)
+}
+
 #let מסמך(
   גופן: "Frank Ruhl Hofshi",
   גודל: 12pt,
@@ -8004,6 +8022,27 @@
       ),
       it.body,
     )
+  } else {
+    it
+  }
+  // Typst's HTML backend ignores `grid` and drops the element with its content:
+  // `#מקביל`, `#עם_הערות_צד`, `#עם_הערות_דו_צד`, `#עם_פירוש`, `#ברך` and the
+  // side-by-side apparatus are all grids, so their words vanished from the
+  // reflowable export. In HTML the cell content is emitted in document order
+  // inside one div, which keeps every word selectable text; a nested grid is
+  // handled by the same rule as it is realized.
+  show grid: it => if target() == "html" {
+    let cells = it.children.map(c => if c.func() == grid.cell { c.body } else { c })
+    html.elem("div", attrs: (class: "ksav-grid"), cells.join())
+  } else {
+    it
+  }
+  // A bare `#תוכן` (and `#toc`) is a function value in Typst, which prints the
+  // command's own name as a code block in HTML instead of the contents list.
+  // Writers write the command without parentheses, as they do for every
+  // zero-argument command in the palette; make that form call it.
+  show raw: it => if it.lang == "typc" and not it.block and (it.text == "תוכן" or it.text == "toc") {
+    _bare_contents()
   } else {
     it
   }

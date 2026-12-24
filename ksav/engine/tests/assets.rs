@@ -943,6 +943,62 @@ fn an_aligned_title_survives_html_export() {
 }
 
 #[test]
+fn html_export_keeps_grid_layouts_and_renders_the_contents() {
+    // A parallel text and a side-note section were laid out with a grid, and
+    // Typst's HTML backend ignores grid elements and drops their content. The
+    // words must survive as selectable text.
+    let parallel = "לפני\n\n#מקביל(פריסה: \"עמודים\", עיגון: \"בלוקים\")[צד א][צד ב]\n\nאחרי";
+    let (html, warnings) =
+        ksav_engine::compile_html(parallel, &DocConfig::default(), &Assets::default())
+            .unwrap_or_else(|d| panic!("html export failed: {d:?}"));
+    assert!(html.contains("צד א"), "first side lost: {html}");
+    assert!(html.contains("צד ב"), "second side lost: {html}");
+    assert!(
+        !warnings
+            .iter()
+            .any(|d| d.message.contains("grid was ignored")),
+        "the export still reports grid as ignored: {warnings:?}"
+    );
+
+    let side = "#עם_הערות_צד[טקסט עם #הערת_גיליון[הערת צד].]";
+    let (html, warnings) =
+        ksav_engine::compile_html(side, &DocConfig::default(), &Assets::default())
+            .unwrap_or_else(|d| panic!("html export failed: {d:?}"));
+    assert!(html.contains("טקסט"), "the section text was lost: {html}");
+    assert!(html.contains("הערת צד"), "the side note was lost: {html}");
+    assert!(
+        !warnings
+            .iter()
+            .any(|d| d.message.contains("grid was ignored")),
+        "the export still reports grid as ignored: {warnings:?}"
+    );
+
+    // A bare `#תוכן` is what the writer enters; it must be a list of headings,
+    // not the function name as a code block.
+    let contents = "#תוכן\n\n#כותרת1[פרק א]\n\nטקסט";
+    let (html, _) =
+        ksav_engine::compile_html(contents, &DocConfig::default(), &Assets::default())
+            .unwrap_or_else(|d| panic!("html export failed: {d:?}"));
+    assert!(
+        !html.contains("<code data-lang=\"typc\">תוכן</code>"),
+        "the contents came out as a code block: {html}"
+    );
+    assert!(
+        html.contains("<ol") && html.contains("פרק א"),
+        "no contents list in: {html}"
+    );
+
+    // Everything nests without limit: a parallel inside a note inside a table
+    // cell still reaches the export.
+    let nested = "#טבלה(עמודות: 1,\n  תא[#הערה[בהערה #מקביל[צד א][צד ב]]],\n)";
+    let (html, _) = ksav_engine::compile_html(nested, &DocConfig::default(), &Assets::default())
+        .unwrap_or_else(|d| panic!("html export failed: {d:?}"));
+    assert!(html.contains("צד א"), "nested first side lost: {html}");
+    assert!(html.contains("צד ב"), "nested second side lost: {html}");
+    assert!(html.contains("בהערה"), "nested note body lost: {html}");
+}
+
+#[test]
 fn an_html_request_returns_html_rather_than_pages() {
     let req = serde_json::json!({ "body": "#כותרת2[כותרת]", "format": "html" }).to_string();
     let out: serde_json::Value =

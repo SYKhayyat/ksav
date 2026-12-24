@@ -611,6 +611,14 @@ export function noteIndexInstalled(text: string): boolean {
         // `setPaneTree` rebuilds the panes itself; a second rebuild here would
         // destroy and recreate every editor a second time for one answer.
         panestate.setPaneTree(next);
+        // **And which document the new boxes show** (#352): `layoutFor` builds
+        // its leaves with no `doc` in the scope, and a box with no document is
+        // one that follows whichever is focused — so switching to another tab
+        // and back found no document in this tab's panes, left the other tab's
+        // document on screen, and gave a writer somebody else's sefer under
+        // their own tab. The same stamp `openDoc` gives every box, for the same
+        // reason: this window is derived for `cur.id`, so its boxes say so.
+        retargetPanes(null, cur.id);
         // The focused pane is left as it is: the boxes that survived are new
         // leaves with new ids, and `panehost.renderPanes` seeds them from the
         // focused pane's state — the same document's, so the caret, the undo

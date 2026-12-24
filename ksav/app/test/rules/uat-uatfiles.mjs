@@ -1,0 +1,179 @@
+// UAT — documents and windows: what a writer does with the window and the file.
+//
+//   node test/rules/uat-uatfiles.mjs [filter]
+//
+// Each case drives the real app with real clicks and key presses, then reads
+// the DOM and the stored state the way an eye would: what is on screen, in which
+// box, and which document it belongs to. A case that fails names the bug; the
+// fix is in src/ beside it.
+
+import { chromium } from "playwright-core";
+import { openWindow } from "./window.mjs";
+import { openApp } from "../pageserve.mjs";
+
+const FILTER = (process.env.UAT_FILTER ?? "").trim();
+
+/** The file pickers and clipboard, answered by the check. */
+const PICKERS = () => {
+  window.__next = { name: "doc.ksav", bytes: [] };
+  window.__written = [];
+  window.showOpenFilePicker = async () => {
+    const n = window.__next;
+    return [
+      {
+        kind: "file",
+        name: n.name,
+        getFile: async () => new File([new Uint8Array(n.bytes)], n.name),
+        queryPermission: async () => "granted",
+        requestPermission: async () => "granted",
+        isSameEntry: async (o) => o?.name === n.name,
+      },
+    ];
+  };
+  window.showSaveFilePicker = async (opts) => {
+    const name = opts?.suggestedName ?? "out.bin";
+    const rec = { name, writes: [], closed: false };
+    window.__written.push(rec);
+    return {
+      name,
+      createWritable: async () => ({
+        write: async (d) => {
+          rec.writes.push(d);
+        },
+        close: async () => {
+          rec.closed = true;
+        },
+      }),
+      getFile: async () => new File([String(rec.writes.at(-1) ?? "")], name),
+      queryPermission: async () => "granted",
+    };
+  };
+};
+
+const results = [];
+const record = (id, ok, detail = "") => {
+  results.push({ id: `uat-uatfiles · ${id}`, ok: !!ok, detail });
+  console.log(`  ${ok ? "✓" : "✗"} uat-uatfiles · ${id}${ok || !detail ? "" : `  — ${detail}`}`);
+};
+
+async function testApp() {
+  const dev = (process.env.KSAV_DEV_URL ?? "").trim();
+  if (!dev) return openApp({ wait: 1500 });
+  const b = await chromium.launch({
+    executablePath: process.env.KSAV_CHROMIUM,
+    headless: true,
+    args: ["--no-sandbox", "--disable-gpu"],
+  });
+  return { browser: b, origin: dev, close: () => b.close().catch(() => {}) };
+}
+
+const app = await testApp();
+if (app.skip) {
+  console.log(`✗ uat-uatfiles: no app to open: ${app.skip}`);
+  process.exit(1);
+}
+
+/** Open a menu by name and press one of its rows. */
+async function menu(page, name, action) {
+  await page.keyboard.press("Escape");
+  if (await page.locator('#shell-menubar[data-folded="folded"]').count()) await page.click(".shell-menu-btn");
+  await page.click(`.menu[data-menu="${name}"] .menu-btn`);
+  await page.waitForTimeout(150);
+  await page.locator(`.menu-item[data-action="${action}"]`).first().click();
+}
+
+/** What each pane holds and which document it is showing, from the page. */
+const PANES = () =>
+  [...document.querySelectorAll("[data-pane]")].map((p) => {
+    const v = p.querySelector(".cm-content")?.cmView?.rootView?.view;
+    return {
+      id: p.dataset.pane,
+      notes: !!p.querySelector(".notes-box-head, .cm-notes-list"),
+      text: v?.state.doc.toString() ?? "",
+      inner: p.querySelector(".cm-content")?.innerText ?? "",
+    };
+  });
+
+const TABS = () =>
+  [...document.querySelectorAll("#tabstrip .tab")].map((t) => ({
+    label: (t.querySelector(".tab-main")?.textContent ?? "").trim(),
+    active: t.classList.contains("active"),
+  }));
+
+const STORED_TABS = () => {
+  try {
+    return JSON.parse(localStorage.getItem("ksav.settings") || "{}").tabs ?? null;
+  } catch {
+    return null;
+  }
+};
+
+/** Type `text` into the focused editor, as a writer does. */
+async function typeInto(page, text) {
+  await page.locator("[data-pane] .cm-content").first().click();
+  await page.keyboard.insertText(text);
+  await page.waitForTimeout(800);
+}
+
+/** A fresh window with `lang` and the pickers stub. */
+async function openCase(opts = {}) {
+  const win = await openWindow(app, { width: 1440, height: 900, lang: "he", init: [PICKERS], ...opts });
+  await win.page.waitForTimeout(1500);
+  return win;
+}
+
+const cases = [];
+const uat = (name, fn) => cases.push([name, fn]);
+const wanted = (name) => !FILTER || name.includes(FILTER);
+
+uat("a tab keeps its own document after its notes box is derived", async () => {
+  const win = await openCase();
+  const { page, errors } = win;
+  try {
+    await menu(page, "docs", "newDocTab");
+    await page.waitForTimeout(900);
+    await typeInto(page, "פרק ראשון #הערה[הערת שוליים] סוף.");
+    // The note index lands a round trip late; the derived notes layout splits
+    // the window a moment after that.
+    await page.waitForFunction(() => document.querySelectorAll(".notes-box-head, .cm-notes-list").length > 0, null, {
+      timeout: 15_000,
+    }).catch(() => {});
+    await page.waitForTimeout(1200);
+
+    const before = await page.evaluate(PANES);
+    const beforeBody = before.find((p) => !p.notes);
+    record("tabs: the typed document is in its body box", !!beforeBody && beforeBody.text.includes("פרק ראשון"), beforeBody?.text.slice(0, 60));
+
+    // The derived window's panes are the document's; switching away and back
+    // must find it again.
+    await page.locator("#tabstrip .tab .tab-main").first().click();
+    await page.waitForTimeout(1200);
+    await page.locator("#tabstrip .tab .tab-main").nth(1).click();
+    await page.waitForTimeout(1500);
+    const after = await page.evaluate(PANES);
+    const afterBody = after.find((p) => !p.notes);
+    record(
+      "tabs: switching away and back shows the same document again",
+      !!afterBody && afterBody.text.includes("פרק ראשון"),
+      afterBody?.text.slice(0, 80) || "(no body box)",
+    );
+    const tabs = await page.evaluate(TABS);
+    record("tabs: the tab still names its own document", tabs[1]?.active && !tabs[1].label.includes("ברוכים"), tabs.map((t) => `${t.active ? "*" : ""}${t.label}`).join(" | "));
+    record("tabs: nothing threw", errors.length === 0, errors.slice(0, 3).join(" | "));
+  } finally {
+    await win.close();
+  }
+});
+
+try {
+  for (const [name, fn] of cases) {
+    if (!wanted(name)) continue;
+    await fn();
+  }
+} finally {
+  await app.close().catch(() => {});
+}
+
+const failed = results.filter((r) => !r.ok);
+console.log(`  ${results.length - failed.length}/${results.length} passed`);
+if (failed.length) process.exit(1);

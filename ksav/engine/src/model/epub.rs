@@ -957,9 +957,9 @@ fn heading_open(level: u32, centered: bool) -> String {
         format!("<h{level}{class}>")
     } else {
         let class = if centered {
-            "h{level} centered"
+            format!("h{level} centered")
         } else {
-            "h{level}"
+            format!("h{level}")
         };
         format!("<div class=\"{class}\" role=\"heading\" aria-level=\"{level}\">")
     }

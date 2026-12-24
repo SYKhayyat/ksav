@@ -179,6 +179,29 @@ uat("closing a document leaves the document it switches to on screen", async () 
   }
 });
 
+uat("opening a file into a window that has a notes box draws the new document", async () => {
+  const win = await openCase();
+  const { page, errors } = win;
+  try {
+    await menu(page, "docs", "newDocTab");
+    await page.waitForTimeout(800);
+    await typeInto(page, "#כותרת1[ראשון]\n\nטקסט עם #הדגשה[הדגשה] והערה #הערה[הערת ראשון] סוף.");
+    await page.waitForFunction(() => document.querySelectorAll(".notes-box-head, .cm-notes-list").length > 0, null, { timeout: 15_000 }).catch(() => {});
+    await page.waitForTimeout(1200);
+    const next = "#כותרת1[שני]\n\nמסמך אחר עם #הדגשה[הדגשה אחרת] והערה #הערה[הערת שני] סוף.\n";
+    await page.evaluate((s) => (window.__next = { name: "other.ksav", bytes: [...new TextEncoder().encode(s)] }), next);
+    await menu(page, "file", "open");
+    await page.waitForTimeout(4000);
+    const panes = await page.evaluate(PANES);
+    const body = panes.find((p) => !p.notes);
+    record("open over derived: the body shows the new document, drawn, not raw markup", !!body && body.inner.includes("מסמך אחר") && !body.inner.includes("#הדגשה"), body?.inner.slice(0, 70));
+    record("open over derived: the body shows no raw command text", !!body && !body.inner.includes("#כותרת1") && !body.inner.includes("#הערה"), body?.inner.slice(0, 70));
+    record("open over derived: nothing threw", errors.length === 0, errors.slice(0, 3).join(" | "));
+  } finally {
+    await win.close();
+  }
+});
+
 uat("the export menu's own controls stay open while you use them", async () => {
   const win = await openCase();
   const { page, errors } = win;

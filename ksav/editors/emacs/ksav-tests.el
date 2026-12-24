@@ -532,6 +532,26 @@ BMP is two."
     ;; UTF-16 caret 5 is after the fifth character of the new text.
     (should (= 6 (point)))))
 
+(ert-deftest ksav-a-range-edit-from-a-command-operation-is-applied ()
+  "A hide or a fold answers with a range at the root, not an `edit' object.
+`ksav-doc--apply' read the range's text out of `edit', which is nil for
+such an answer, so the branch that replaces a range was dead and a fold or
+a hide silently changed nothing."
+  (with-temp-buffer
+    (ksav-mode)
+    (insert "abc\ndef\n")
+    (cl-letf (((symbol-function 'ksav-ask)
+               (lambda (&rest _)
+                 '((ok . t)
+                   (text . "/* abc */")
+                   (from . 0) (to . 3)
+                   (select . (3 6))))))
+      (ksav-command-edit "hide-block"))
+    (should (equal (buffer-string) "/* abc */\ndef\n"))
+    ;; `select' is in UTF-16 offsets of the new text: here the label `abc'.
+    (should (= (point) 4))
+    (should (= (mark) 7))))
+
 (ert-deftest ksav-insert-snippet-does-not-apply-a-refusal ()
   (with-temp-buffer
     (insert "טקסט")

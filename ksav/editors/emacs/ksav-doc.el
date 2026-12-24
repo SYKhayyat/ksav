@@ -79,6 +79,7 @@ selected), an `edit' that only inserts at `caret', and the range form a hide
 or a fold answers — `text', `from', `to' and `select'."
   (let* ((edit (alist-get 'edit answer))
          (whole (alist-get 'text edit))
+         (range (alist-get 'text answer))
          (insert (alist-get 'insert edit))
          (caret (alist-get 'caret edit))
          (from (alist-get 'from answer))
@@ -100,13 +101,13 @@ or a fold answers — `text', `from', `to' and `select'."
           (goto-char (ksav-doc--position text (or caret 0)))
           (insert insert)))
       t)
-     ((and (not edit) (stringp whole) from to)
+     ((and (not edit) (stringp range) from to)
       (let ((inhibit-read-only t))
         (save-restriction
           (widen)
           (goto-char (ksav-doc--position text from))
           (delete-region (point) (ksav-doc--position text to))
-          (insert whole))
+          (insert range))
         (let ((sel (alist-get 'select answer))
               (now (ksav-doc--text)))
           (goto-char (ksav-doc--position now (car sel)))

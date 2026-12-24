@@ -15,8 +15,8 @@ use super::package::{
     list_start, measure_cm, measure_option, para_shape, single_call, ParaShape, Warning, ZipEntry,
 };
 use super::{
-    Block, BlockKind, Call, Cell, Command, Document, Flow, Heading, Image, Inline, List, ListEntry,
-    ListKind, Mark, Marked, Note, Placement, Table, Value,
+    Block, BlockKind, Call, Cell, Command, Document, Flow, Heading, Image, Index, Inline, List,
+    ListEntry, ListKind, Mark, Marked, Note, Placement, Table, Value,
 };
 use crate::assets::Assets;
 use crate::DocConfig;
@@ -42,13 +42,17 @@ pub fn export(doc: &Document, assets: &Assets) -> Exported {
         bookmarks: HashMap::new(),
         next_bookmark: 0,
         footnote_count: 0,
-        in_note: false,
+        note_stack: Vec::new(),
         last_space: false,
         table_count: 0,
         warnings: Vec::new(),
         warned: HashSet::new(),
         current_line: None,
         channels: package::channel_placements(&doc.body),
+        toc_entries: package::contents_entries(&doc.body),
+        next_heading: 0,
+        index_marks: package::collect_index_marks(&doc.body),
+        next_mark: 0,
     };
     x.write_flow(&doc.body);
     x.finish()
@@ -70,7 +74,12 @@ struct Exporter<'a> {
     bookmarks: HashMap<String, u32>,
     next_bookmark: u32,
     footnote_count: u32,
-    in_note: bool,
+    /// The notes whose text is open right now, outermost first. ODF has no
+    /// note inside a note, so a note written inside one is kept as a numbered
+    /// child note gathered under its parent (see
+    /// [`Exporter::write_child_note`]); the stack carries each open note's
+    /// label and the child notes gathered under it.
+    note_stack: Vec<NoteFrame>,
     /// Whether the last character written in this paragraph is a literal space
     /// that a following space would collapse into. ODF collapses white space
     /// across inline elements too, so the flag is not cleared by a span's tags.
@@ -80,6 +89,18 @@ struct Exporter<'a> {
     warned: HashSet<String>,
     current_line: Option<usize>,
     channels: HashMap<String, Option<Placement>>,
+    toc_entries: Vec<package::ContentsEntry>,
+    next_heading: u32,
+    index_marks: Vec<package::IndexMark>,
+    next_mark: u32,
+}
+
+/// One open note: its label (`1`, `1.1`, `1.1.1`) and the child notes
+/// gathered under it.
+struct NoteFrame {
+    label: String,
+    next_child: u32,
+    gathered: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -137,6 +158,8 @@ impl Exporter<'_> {
         match &block.kind {
             BlockKind::Paragraph(inlines) => self.write_paragraph_block(inlines),
             BlockKind::Heading(h) => self.write_heading(h, false),
+            BlockKind::Contents(_) => self.write_contents(),
+            BlockKind::Index(i) => self.write_index(i),
             BlockKind::List(l) => self.write_list(l, level),
             BlockKind::Table(t) => self.write_table(t),
             BlockKind::Channel(_) | BlockKind::Region(_) | BlockKind::Define(_) => {}
@@ -230,12 +253,100 @@ impl Exporter<'_> {
             Some(align) => self.heading_align_style(level, align),
             None => heading_style(level, centered),
         };
+        self.next_heading += 1;
+        let bookmark = format!("ksav_toc_{}", self.next_heading);
         self.last_space = false;
         self.out.push_str(&format!(
             "<text:h text:style-name=\"{style}\" text:outline-level=\"{level}\">"
         ));
+        self.out
+            .push_str(&format!("<text:bookmark text:name=\"{bookmark}\"/>"));
         self.write_inlines(&h.body);
         self.out.push_str("</text:h>");
+    }
+
+    /// A collected list: its title, group headings, and one entry per line,
+    /// each entry linked to the bookmarks on the marks it collects.
+    fn write_index(&mut self, index: &Index) {
+        let marks = self.index_marks.clone();
+        let list = package::index_list(&index.kind, &index.options, &marks);
+        if list.is_empty() {
+            return;
+        }
+        if let Some(title) = &list.title {
+            let level = list.heading_level.max(1);
+            let style = heading_style(level, false);
+            self.last_space = false;
+            self.out.push_str(&format!(
+                "<text:h text:style-name=\"{style}\" text:outline-level=\"{level}\">"
+            ));
+            self.out.push_str(&escape_text(title));
+            self.out.push_str("</text:h>");
+        }
+        for item in &list.items {
+            self.last_space = false;
+            self.out
+                .push_str("<text:p text:style-name=\"Text_20_body\">");
+            match item {
+                package::IndexItem::Group(text) => {
+                    self.out
+                        .push_str("<text:span text:style-name=\"Strong\">");
+                    self.out.push_str(&escape_text(text));
+                    self.out.push_str("</text:span>");
+                }
+                package::IndexItem::Entry(entry) => {
+                    if entry.indent > 0 {
+                        let spaces = "  ".repeat(usize::from(entry.indent).min(4));
+                        self.out.push_str(&escape_text(&spaces));
+                    }
+                    if !entry.text.is_empty() {
+                        if entry.bold {
+                            self.out
+                                .push_str("<text:span text:style-name=\"Strong\">");
+                            self.out.push_str(&escape_text(&entry.text));
+                            self.out.push_str("</text:span>");
+                        } else {
+                            self.out.push_str(&escape_text(&entry.text));
+                        }
+                    }
+                    for (i, anchor) in entry.anchors.iter().enumerate() {
+                        if !entry.text.is_empty() || i > 0 {
+                            self.out.push(' ');
+                        }
+                        let key = format!("ksav_idx_{anchor}");
+                        let id = self.bookmark_id(&key);
+                        self.out.push_str(&format!(
+                            "<text:a xlink:type=\"simple\" xlink:href=\"#ksav_ref_{id}\">{}</text:a>",
+                            i + 1
+                        ));
+                    }
+                }
+            }
+            self.out.push_str("</text:p>");
+        }
+    }
+
+    /// A real ODF table of contents: every heading, each entry linked to the
+    /// bookmark on its heading.
+    fn write_contents(&mut self) {
+        let entries = self.toc_entries.clone();
+        self.out.push_str(
+            "<text:table-of-content text:name=\"Contents\">\
+             <text:table-of-content-source text:outline-level=\"10\">\
+             <text:index-title-template text:style-name=\"Heading_20_1\">תוכן העניינים</text:index-title-template>\
+             </text:table-of-content-source><text:index-body>\
+             <text:index-title text:name=\"Contents_Head\"><text:p text:style-name=\"Heading_20_1\">תוכן העניינים</text:p></text:index-title>",
+        );
+        for entry in &entries {
+            self.out.push_str("<text:p text:style-name=\"Text_20_body\">");
+            self.out.push_str(&format!(
+                "<text:a xlink:type=\"simple\" xlink:href=\"#ksav_toc_{}\">",
+                entry.index
+            ));
+            self.out.push_str(&escape_text(&entry.text));
+            self.out.push_str("</text:a></text:p>");
+        }
+        self.out.push_str("</text:index-body></text:table-of-content>");
     }
 }
 
@@ -366,6 +477,13 @@ impl Exporter<'_> {
     }
 
     fn write_call(&mut self, call: &Call) {
+        if package::is_index_mark(call) {
+            self.next_mark += 1;
+            let key = format!("ksav_idx_{}", self.next_mark);
+            let id = self.bookmark_id(&key);
+            self.out
+                .push_str(&format!("<text:bookmark text:name=\"ksav_ref_{id}\"/>"));
+        }
         let name = call.command.name();
         match &call.command {
             Command::Vocab("מעבר_שורה") => {
@@ -447,6 +565,7 @@ impl Exporter<'_> {
             match &block.kind {
                 BlockKind::Paragraph(inlines) => self.write_inlines(inlines),
                 BlockKind::Heading(h) => self.write_inlines(&h.body),
+                BlockKind::Contents(_) | BlockKind::Index(_) => {}
                 BlockKind::List(l) => {
                     for (j, entry) in l.items.iter().enumerate() {
                         if j > 0 {
@@ -492,7 +611,9 @@ impl Exporter<'_> {
                 BlockKind::Channel(_)
                 | BlockKind::Region(_)
                 | BlockKind::Define(_)
-                | BlockKind::ShowRegion(_) => {}
+                | BlockKind::ShowRegion(_)
+                | BlockKind::Contents(_)
+                | BlockKind::Index(_) => {}
             }
         }
     }
@@ -671,18 +792,8 @@ impl Exporter<'_> {
 
 impl Exporter<'_> {
     fn write_note(&mut self, note: &Note) {
-        if self.in_note {
-            self.warn(
-                "nested note",
-                "a note inside a note has no ODT equivalent — its text is kept inside the outer footnote"
-                    .to_string(),
-            );
-            let text = package::flow_text(&note.body);
-            let text = text.trim();
-            if !text.is_empty() {
-                let shown = format!(" ({text})");
-                self.write_text(&shown);
-            }
+        if !self.note_stack.is_empty() {
+            self.write_child_note(note);
             return;
         }
         self.warn_note_destination(note);
@@ -692,20 +803,92 @@ impl Exporter<'_> {
             "<text:note text:id=\"ftn{id}\" text:note-class=\"footnote\">\
              <text:note-citation>{id}</text:note-citation><text:note-body>"
         ));
-        let was_in_note = self.in_note;
-        self.in_note = true;
+        self.note_stack.push(NoteFrame {
+            label: id.to_string(),
+            next_child: 0,
+            gathered: Vec::new(),
+        });
         let body = &note.body;
         // The note's own blocks are ordinary ODF blocks inside note-body.
         for block in &body.blocks {
             self.current_line = Some(self.doc.line_of_offset(block.span.from));
             self.write_block(block, 0);
         }
+        // The notes written inside this one are gathered under it, in the
+        // order their markers appeared.
+        if let Some(frame) = self.note_stack.pop() {
+            for child in frame.gathered {
+                self.out.push_str(&child);
+            }
+        }
         if self.out.ends_with("<text:note-body>") {
             self.out
                 .push_str("<text:p text:style-name=\"Text_20_body\"/>");
         }
-        self.in_note = was_in_note;
         self.out.push_str("</text:note-body></text:note>");
+    }
+
+    /// A note inside a note. ODF footnotes do not nest, so the note is kept
+    /// as the next child note of the note it was written in: numbered
+    /// `parent.n` (a series of its own per parent, `1.1`, `1.1.1`, at any
+    /// depth), marked at the place it was written by a superscript link to
+    /// the child's bookmark, and its text gathered under the parent's note
+    /// body with a link back to that marker.
+    fn write_child_note(&mut self, note: &Note) {
+        self.warn(
+            "nested note",
+            "a note inside a note has no ODT footnote form — kept as a numbered child note gathered under its parent, with a two-way link"
+                .to_string(),
+        );
+        let (parent_label, number) = match self.note_stack.last_mut() {
+            Some(frame) => {
+                frame.next_child += 1;
+                (frame.label.clone(), frame.next_child)
+            }
+            None => return,
+        };
+        let label = format!("{parent_label}.{number}");
+        let key = label.replace('.', "_");
+        let marker_bookmark = format!("ksav_note_ref_{key}");
+        let body_bookmark = format!("ksav_note_{key}");
+        let _ = self.bookmark_id(&marker_bookmark);
+        let _ = self.bookmark_id(&body_bookmark);
+        // The marker stays where the note was written, and links to the
+        // child's text below.
+        self.last_space = false;
+        self.out.push_str(&format!(
+            "<text:bookmark text:name=\"{marker_bookmark}\"/>\
+             <text:a xlink:type=\"simple\" xlink:href=\"#{body_bookmark}\">\
+             <text:span text:style-name=\"Superscript\">{label}</text:span></text:a>"
+        ));
+        let outer = std::mem::take(&mut self.out);
+        self.note_stack.push(NoteFrame {
+            label: label.clone(),
+            next_child: 0,
+            gathered: Vec::new(),
+        });
+        // The child's text opens with a paragraph holding its bookmark and a
+        // marker linking back to where it was written.
+        self.last_space = false;
+        self.out.push_str(&format!(
+            "<text:p text:style-name=\"Text_20_body\">\
+             <text:bookmark text:name=\"{body_bookmark}\"/>\
+             <text:a xlink:type=\"simple\" xlink:href=\"#{marker_bookmark}\">\
+             <text:span text:style-name=\"Superscript\">{label}</text:span></text:a><text:s/></text:p>"
+        ));
+        for block in &note.body.blocks {
+            self.current_line = Some(self.doc.line_of_offset(block.span.from));
+            self.write_block(block, 0);
+        }
+        if let Some(frame) = self.note_stack.pop() {
+            for child in frame.gathered {
+                self.out.push_str(&child);
+            }
+        }
+        let body = std::mem::replace(&mut self.out, outer);
+        if let Some(frame) = self.note_stack.last_mut() {
+            frame.gathered.push(body);
+        }
     }
 
     fn warn_note_destination(&mut self, note: &Note) {
@@ -1608,4 +1791,166 @@ mod tests {
         assert!(styles.contains("style:name=\"Heading_20_12\""), "{styles}");
         assert!(styles.contains("style:name=\"Heading_20_30\""), "{styles}");
     }
+
+    #[test]
+    fn contents_is_an_odf_index_linking_every_heading() {
+        let body = "#תוכן()\n\n#כותרת1[פרק א]\n\nטקסט.\n\n#כותרת2[סעיף]\n\n#כותרת(רמה: 10)[עמוק]\n";
+        let cfg = rtl_setup();
+        let (exported, files) = package(body, &cfg, &Assets::default());
+        let content = text_of(&files, "content.xml");
+        assert!(content.contains("<text:table-of-content"));
+        assert!(content.contains("text:outline-level=\"10\""));
+        for i in 1..=3 {
+            assert!(content.contains(&format!("xlink:href=\"#ksav_toc_{i}\"")));
+            assert!(content.contains(&format!("<text:bookmark text:name=\"ksav_toc_{i}\"/>")));
+        }
+        for wanted in ["פרק א", "סעיף", "עמוק"] {
+            assert!(content.contains(wanted), "{wanted} missing");
+        }
+        assert!(
+            !exported.warnings.iter().any(|w| w.feature == "#תוכן"),
+            "contents was warned about: {:?}",
+            exported.warnings
+        );
+    }
+
+    #[test]
+    fn a_topic_index_is_a_list_of_sorted_entries_linked_to_their_marks() {
+        let body = "#ערך(\"שבת\")[מלאכת בורר]\n\n#הערה[בפנים #ערך(\"תפילין\")[הנחת תפילין]#הערה_על_הערה[עמוק #ערך(\"שבת\", תת: \"הדלקה\")[נרות]]]\n\n#טבלה(עמודות: 1, תא[#ערך(\"גמרא\")[לימוד]])\n\n#מפתח_ענינים()\n";
+        let cfg = rtl_setup();
+        let (exported, files) = package(body, &cfg, &Assets::default());
+        let content = text_of(&files, "content.xml");
+        let heading = content.find("מפתח הענינים").expect("the index title");
+        let index = &content[heading..];
+        let positions: Vec<usize> = ["גמרא", "שבת", "הדלקה", "תפילין"]
+            .into_iter()
+            .map(|entry| index.find(entry).unwrap_or_else(|| panic!("{entry} missing from {index}")))
+            .collect();
+        assert!(positions.windows(2).all(|w| w[0] < w[1]), "entries are not sorted: {index}");
+        assert!(index.contains("<text:a xlink:type=\"simple\" xlink:href=\"#ksav_ref_"));
+        assert!(content.contains("<text:bookmark text:name=\"ksav_ref_"), "mark anchors missing");
+        assert!(
+            !exported.warnings.iter().any(|w| w.feature == "#מפתח_ענינים"),
+            "index was warned about: {:?}",
+            exported.warnings
+        );
+    }
+
+    #[test]
+    fn a_source_index_groups_by_kind_and_sorts_in_shas_order() {
+        let body = "#ציון_מקור(\"ב״ב\", מקום: \"ב.\")\n\n#ציון_מקור(\"ברכות\", מקום: \"ב:\")\n\n#ציון_מקור(\"שבת\", מקום: \"ג.\")\n\n#מפתח_מקורות()\n";
+        let cfg = rtl_setup();
+        let (_exported, files) = package(body, &cfg, &Assets::default());
+        let content = text_of(&files, "content.xml");
+        let heading = content.find("מפתח המקורות").expect("the index title");
+        let index = &content[heading..];
+        assert!(index.contains("משנה וגמרא"), "the kind group heading is missing: {index}");
+        let positions: Vec<usize> = ["ברכות", "שבת", "בבא בתרא"]
+            .into_iter()
+            .map(|entry| index.find(entry).unwrap_or_else(|| panic!("{entry} missing from {index}")))
+            .collect();
+        assert!(positions.windows(2).all(|w| w[0] < w[1]), "sefarim are not in Shas order: {index}");
+        assert!(index.contains("xlink:href=\"#ksav_ref_"));
+    }
+
+    /// A note inside a note has no ODF footnote form, so it becomes a
+    /// numbered child note gathered under its parent with a two-way link, at
+    /// any depth: `1.1`, `1.1.1`, `1.1.1.1`.
+    #[test]
+    fn a_note_inside_a_note_keeps_its_number_marker_and_links_four_deep() {
+        let body = "טקסט#הערה[רמה1 #הערה[רמה2 #הערה[רמה3 #הערה[רמה4]]]] סוף.\n";
+        let cfg = rtl_setup();
+        let (exported, files) = package(body, &cfg, &Assets::default());
+        let content = text_of(&files, "content.xml");
+
+        // Only the outermost note is a `<text:note>` of its own.
+        assert_eq!(
+            content.matches("text:note-class=\"footnote\"").count(),
+            1,
+            "{content}"
+        );
+        assert!(
+            content.contains("<text:note text:id=\"ftn1\""),
+            "{content}"
+        );
+
+        for label in ["1.1", "1.1.1", "1.1.1.1"] {
+            let key = label.replace('.', "_");
+            assert!(
+                content.contains(&format!("<text:bookmark text:name=\"ksav_note_{key}\"/>")),
+                "no bookmark for {label}: {content}"
+            );
+            assert!(
+                content.contains(&format!(
+                    "<text:bookmark text:name=\"ksav_note_ref_{key}\"/>"
+                )),
+                "no marker bookmark for {label}: {content}"
+            );
+            assert!(
+                content.contains(&format!("xlink:href=\"#ksav_note_{key}\"")),
+                "no marker link for {label}: {content}"
+            );
+            assert!(
+                content.contains(&format!("xlink:href=\"#ksav_note_ref_{key}\"")),
+                "no back link for {label}: {content}"
+            );
+            assert!(
+                content.contains(&format!(
+                    "<text:span text:style-name=\"Superscript\">{label}</text:span>"
+                )),
+                "no label {label}: {content}"
+            );
+        }
+        let positions: Vec<usize> = ["רמה1", "רמה2", "רמה3", "רמה4"]
+            .into_iter()
+            .map(|t| {
+                content
+                    .find(t)
+                    .unwrap_or_else(|| panic!("{t} missing: {content}"))
+            })
+            .collect();
+        assert!(
+            positions.windows(2).all(|w| w[0] < w[1]),
+            "child notes are out of order: {content}"
+        );
+        assert!(
+            exported.warnings.iter().any(|w| w.feature == "nested note"),
+            "warnings: {:?}",
+            exported.warnings
+        );
+    }
+
+    /// A list, a table and a bold run inside a note keep their structure, and
+    /// the notes inside them are numbered in their parent note's series.
+    #[test]
+    fn a_list_a_table_and_a_nested_note_inside_a_note_keep_their_structure() {
+        let body = "#הערה[פסקה\n\n#רשימה(פריט[אחד#הערה[ברשימה]])\n\n#טבלה(עמודות: 1, תא[בתא#הערה[בתא]])\n\n#הדגשה[מודגש]]\n";
+        let cfg = rtl_setup();
+        let (exported, files) = package(body, &cfg, &Assets::default());
+        let content = text_of(&files, "content.xml");
+        for needle in [
+            "<text:list ",
+            "<table:table ",
+            "<text:span text:style-name=\"Strong\">",
+            "ברשימה",
+            "בתא",
+            "מודגש",
+        ] {
+            assert!(content.contains(needle), "{needle} missing: {content}");
+        }
+        for label in ["1.1", "1.2"] {
+            assert!(
+                content.contains(&format!(
+                    "<text:span text:style-name=\"Superscript\">{label}</text:span>"
+                )),
+                "no label {label}: {content}"
+            );
+        }
+        assert!(
+            exported.warnings.iter().any(|w| w.feature == "nested note"),
+            "warnings: {:?}",
+            exported.warnings
+        );
+    }
+
 }

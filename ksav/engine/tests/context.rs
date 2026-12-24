@@ -672,3 +672,31 @@ fn right_tiny_rtl_and_pagebreak_have_context_bodies() {
         assert!(tex.contains(word), "{word} missing from:\n{tex}");
     }
 }
+
+#[test]
+fn a_collected_index_registers_native_index_entries_and_prints_with_placeindex() {
+    let doc = read(
+        "#ערך(\"שבת\")[מלאכת בורר]\n\n#מפתח_ענינים()\n",
+        Unprintable::Omit,
+    );
+    let out = context::emit(&doc);
+    assert!(out.contains("\\index{"), "{out}");
+    assert!(out.contains("שבת"), "{out}");
+    assert!(out.contains("\\placeindex"), "{out}");
+    assert!(out.contains("\\section*{מפתח הענינים}"), "{out}");
+}
+
+/// Notes on notes four deep in ConTeXt: every level below the outermost has
+/// its own reference and its own text set, in order.
+#[test]
+fn a_note_four_deep_keeps_every_level_once_and_in_order() {
+    let doc = read(
+        "מלים#הערה[רמה1#הערה[רמה2#הערה[רמה3#הערה[רמה4]]]] ועוד.\n",
+        Unprintable::Stop,
+    );
+    let body = context::emit_body(&doc.body);
+    for (level, word) in ["רמה1", "רמה2", "רמה3", "רמה4"].iter().enumerate() {
+        assert_eq!(body.matches(word).count(), 1, "{word} once: {body}");
+        assert!(body.contains(&format!("ksavinner{}", level + 1)), "{body}");
+    }
+}

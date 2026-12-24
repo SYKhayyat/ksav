@@ -18,8 +18,8 @@ use super::package::{
     measure_cm, measure_option, para_shape, single_call, ParaShape, Warning, ZipEntry,
 };
 use super::{
-    Block, BlockKind, Call, Cell, Command, Document, Flow, Heading, Image, Inline, List, ListEntry,
-    ListKind, Mark, Marked, Note, Placement, Table, Value,
+    Block, BlockKind, Call, Cell, Command, Document, Flow, Heading, Image, Index, Inline, List,
+    ListEntry, ListKind, Mark, Marked, Note, Placement, Table, Value,
 };
 use crate::assets::Assets;
 use crate::DocConfig;
@@ -47,11 +47,14 @@ pub fn export(doc: &Document, assets: &Assets) -> Exported {
         anchor_chapter: HashMap::new(),
         next_bookmark: 0,
         note_count: 0,
-        in_note: false,
         warnings: Vec::new(),
         warned: HashSet::new(),
         current_line: None,
         channels: package::channel_placements(&doc.body),
+        toc_entries: package::contents_entries(&doc.body),
+        next_heading: 0,
+        index_marks: package::collect_index_marks(&doc.body),
+        next_mark: 0,
     };
     x.write_chapters();
     x.finish()
@@ -107,11 +110,14 @@ struct Exporter<'a> {
     anchor_chapter: HashMap<u32, usize>,
     next_bookmark: u32,
     note_count: u32,
-    in_note: bool,
     warnings: Vec<Warning>,
     warned: HashSet<String>,
     current_line: Option<usize>,
     channels: HashMap<String, Option<Placement>>,
+    toc_entries: Vec<package::ContentsEntry>,
+    next_heading: u32,
+    index_marks: Vec<package::IndexMark>,
+    next_mark: u32,
 }
 
 #[derive(Debug, Clone)]
@@ -211,6 +217,8 @@ impl Exporter<'_> {
         match &block.kind {
             BlockKind::Paragraph(inlines) => self.write_paragraph_block(inlines),
             BlockKind::Heading(h) => self.write_heading(h),
+            BlockKind::Contents(_) => self.write_contents(),
+            BlockKind::Index(i) => self.write_index(i),
             BlockKind::List(l) => self.write_list(l, level),
             BlockKind::Table(t) => self.write_table(t),
             BlockKind::Channel(_) | BlockKind::Region(_) | BlockKind::Define(_) => {}
@@ -291,9 +299,85 @@ impl Exporter<'_> {
     fn write_heading(&mut self, h: &Heading) {
         let level = h.level.max(1);
         let centered = package::align_option(&h.options) == Some("center");
+        self.next_heading += 1;
+        let bookmark = format!("ksav_toc_{}", self.next_heading);
+        let id = self.bookmark_id(&bookmark);
+        self.anchor_chapter.insert(id, self.chapter_xhtml.len());
+        self.out
+            .push_str(&format!("<span id=\"ksav_ref_{id}\"></span>"));
         self.out.push_str(&heading_open(level, centered));
         self.write_inlines(&h.body);
         self.out.push_str(&heading_close(level));
+    }
+
+    /// A collected list: its title, group headings, and one entry per line,
+    /// each entry linked to the ids on the marks it collects.
+    fn write_index(&mut self, index: &Index) {
+        let marks = self.index_marks.clone();
+        let list = package::index_list(&index.kind, &index.options, &marks);
+        if list.is_empty() {
+            return;
+        }
+        if let Some(title) = &list.title {
+            let level = list.heading_level.max(1);
+            self.out.push_str(&heading_open(level, false));
+            self.out.push_str(&escape_text(title));
+            self.out.push_str(&heading_close(level));
+        }
+        for item in &list.items {
+            match item {
+                package::IndexItem::Group(text) => {
+                    self.out
+                        .push_str(&format!("<p><strong>{}</strong></p>", escape_text(text)));
+                }
+                package::IndexItem::Entry(entry) => {
+                    self.out.push_str("<p>");
+                    if entry.indent > 0 {
+                        let spaces = "  ".repeat(usize::from(entry.indent).min(4));
+                        self.out.push_str(&escape_text(&spaces));
+                    }
+                    if !entry.text.is_empty() {
+                        if entry.bold {
+                            self.out
+                                .push_str(&format!("<strong>{}</strong>", escape_text(&entry.text)));
+                        } else {
+                            self.out.push_str(&escape_text(&entry.text));
+                        }
+                    }
+                    for (i, anchor) in entry.anchors.iter().enumerate() {
+                        if !entry.text.is_empty() || i > 0 {
+                            self.out.push(' ');
+                        }
+                        let key = format!("ksav_idx_{anchor}");
+                        let id = self.bookmark_id(&key);
+                        self.out.push_str(&format!(
+                            "<a href=\"#ksav_ref_{id}\">{}</a>",
+                            i + 1
+                        ));
+                    }
+                    self.out.push_str("</p>");
+                }
+            }
+        }
+    }
+
+    /// The document's own list of headings as real HTML anchors into each
+    /// heading, linked into the heading's chapter when that is another file.
+    fn write_contents(&mut self) {
+        let entries = self.toc_entries.clone();
+        self.out.push_str(
+            "<nav class=\"contents\"><h2>תוכן העניינים</h2><ol class=\"toc\">",
+        );
+        for entry in &entries {
+            let bookmark = format!("ksav_toc_{}", entry.index);
+            let id = self.bookmark_id(&bookmark);
+            self.out.push_str(&format!(
+                "<li class=\"toc-level-{}\"><a href=\"#ksav_ref_{id}\">{}</a></li>",
+                entry.level,
+                escape_text(&entry.text)
+            ));
+        }
+        self.out.push_str("</ol></nav>");
     }
 }
 
@@ -393,6 +477,14 @@ impl Exporter<'_> {
     }
 
     fn write_call(&mut self, call: &Call) {
+        if package::is_index_mark(call) {
+            self.next_mark += 1;
+            let key = format!("ksav_idx_{}", self.next_mark);
+            let id = self.bookmark_id(&key);
+            self.anchor_chapter.insert(id, self.chapter_xhtml.len());
+            self.out
+                .push_str(&format!("<span id=\"ksav_ref_{id}\"></span>"));
+        }
         let name = call.command.name();
         match &call.command {
             Command::Vocab("מעבר_שורה") => {
@@ -475,6 +567,7 @@ impl Exporter<'_> {
             match &block.kind {
                 BlockKind::Paragraph(inlines) => self.write_inlines(inlines),
                 BlockKind::Heading(h) => self.write_inlines(&h.body),
+                BlockKind::Contents(_) | BlockKind::Index(_) => {}
                 BlockKind::List(l) => {
                     for (j, entry) in l.items.iter().enumerate() {
                         if j > 0 {
@@ -520,7 +613,9 @@ impl Exporter<'_> {
                 BlockKind::Channel(_)
                 | BlockKind::Region(_)
                 | BlockKind::Define(_)
-                | BlockKind::ShowRegion(_) => {}
+                | BlockKind::ShowRegion(_)
+                | BlockKind::Contents(_)
+                | BlockKind::Index(_) => {}
             }
         }
     }
@@ -641,20 +736,9 @@ impl Exporter<'_> {
 
 impl Exporter<'_> {
     fn write_note(&mut self, note: &Note) {
-        if self.in_note {
-            self.warn(
-                "nested note",
-                "a note inside a note has no EPUB equivalent — its text is kept inside the outer footnote"
-                    .to_string(),
-            );
-            let text = package::flow_text(&note.body);
-            let text = text.trim();
-            if !text.is_empty() {
-                let shown = format!(" ({text})");
-                self.write_text(&shown);
-            }
-            return;
-        }
+        // EPUB has no note inside a note restriction: the inner note is a
+        // note of its own in the same series, its marker at the place it was
+        // written and its aside beside its parent's, at any depth.
         self.warn_note_destination(note);
         self.note_count += 1;
         let id = self.note_count;
@@ -662,8 +746,8 @@ impl Exporter<'_> {
             "<a epub:type=\"noteref\" id=\"fnref{id}\" href=\"#fn{id}\">[{id}]</a>"
         ));
         let outer = std::mem::take(&mut self.out);
-        let was_in_note = self.in_note;
-        self.in_note = true;
+        // The asides of the notes inside this one go after it, not before.
+        let at = self.notes.len();
         self.out.push_str(&format!(
             "<aside epub:type=\"footnote\" id=\"fn{id}\"><p><a href=\"#fnref{id}\">[{id}]</a> "
         ));
@@ -681,9 +765,8 @@ impl Exporter<'_> {
             self.write_block(block, 0);
         }
         self.out.push_str("</aside>");
-        self.in_note = was_in_note;
         let aside = std::mem::replace(&mut self.out, outer);
-        self.notes.push(aside);
+        self.notes.insert(at, aside);
     }
 
     fn warn_note_destination(&mut self, note: &Note) {
@@ -1314,7 +1397,6 @@ mod tests {
         for wanted in [
             "note channel",
             "region note",
-            "nested note",
             "region shown",
             "LaTeX escape block",
             "#גופן_שונה",
@@ -1325,6 +1407,12 @@ mod tests {
                 "no warning for {wanted}: {features:?}"
             );
         }
+        // EPUB has a real note inside a note: nothing is flattened, so no
+        // warning names it.
+        assert!(
+            !features.contains(&"nested note"),
+            "a nested note in EPUB is a note: {features:?}"
+        );
         assert!(exported
             .warnings
             .iter()
@@ -1476,4 +1564,138 @@ mod tests {
         let css = text_of(&files, "OEBPS/style.css");
         assert!(css.contains("div[role=\"heading\"]"), "{css}");
     }
+
+    #[test]
+    fn contents_is_a_list_of_anchored_heading_links() {
+        let body = "#תוכן()\n\n#כותרת1[פרק א]\n\nטקסט.\n\n#כותרת2[סעיף]\n";
+        let cfg = rtl_setup();
+        let (exported, files) = package(body, &cfg, &Assets::default());
+        let one = text_of(&files, "OEBPS/text/chapter1.xhtml");
+        let two = text_of(&files, "OEBPS/text/chapter2.xhtml");
+        assert!(one.contains("<nav class=\"contents\">"));
+        assert!(one.contains("<ol class=\"toc\">"));
+        assert!(one.contains("href=\"chapter2.xhtml#ksav_ref_"), "{one}");
+        assert!(two.contains("<span id=\"ksav_ref_"), "{two}");
+        for wanted in ["פרק א", "סעיף"] {
+            assert!(one.contains(wanted), "{wanted} missing from contents: {one}");
+        }
+        assert!(
+            !exported.warnings.iter().any(|w| w.feature == "#תוכן"),
+            "contents was warned about: {:?}",
+            exported.warnings
+        );
+    }
+
+    #[test]
+    fn a_topic_index_is_a_list_of_sorted_entries_linked_across_chapters() {
+        let body = "#ערך(\"שבת\")[מלאכת בורר]\n\n#כותרת1[פרק א]\n\n#הערה[בפנים #ערך(\"תפילין\")[הנחת תפילין]#הערה_על_הערה[עמוק #ערך(\"שבת\", תת: \"הדלקה\")[נרות]]]\n\n#טבלה(עמודות: 1, תא[#ערך(\"גמרא\")[לימוד]])\n\n#כותרת1[מפתח]\n\n#מפתח_ענינים()\n";
+        let cfg = rtl_setup();
+        let (exported, files) = package(body, &cfg, &Assets::default());
+        let three = text_of(&files, "OEBPS/text/chapter3.xhtml");
+        let heading = three.find("מפתח הענינים").expect("the index title");
+        let index = &three[heading..];
+        let positions: Vec<usize> = ["גמרא", "שבת", "הדלקה", "תפילין"]
+            .into_iter()
+            .map(|entry| index.find(entry).unwrap_or_else(|| panic!("{entry} missing from {index}")))
+            .collect();
+        assert!(positions.windows(2).all(|w| w[0] < w[1]), "entries are not sorted: {index}");
+        assert!(index.contains("href=\"chapter1.xhtml#ksav_ref_"), "{index}");
+        assert!(index.contains("href=\"chapter2.xhtml#ksav_ref_"), "{index}");
+        let one = text_of(&files, "OEBPS/text/chapter1.xhtml");
+        assert!(one.contains("<span id=\"ksav_ref_"), "{one}");
+        let two = text_of(&files, "OEBPS/text/chapter2.xhtml");
+        assert!(two.contains("<span id=\"ksav_ref_"), "{two}");
+        assert!(
+            !exported.warnings.iter().any(|w| w.feature == "#מפתח_ענינים"),
+            "index was warned about: {:?}",
+            exported.warnings
+        );
+    }
+
+    #[test]
+    fn a_source_index_groups_by_kind_and_sorts_in_shas_order() {
+        let body = "#ציון_מקור(\"ב״ב\", מקום: \"ב.\")\n\n#ציון_מקור(\"ברכות\", מקום: \"ב:\")\n\n#ציון_מקור(\"שבת\", מקום: \"ג.\")\n\n#מפתח_מקורות()\n";
+        let cfg = rtl_setup();
+        let (_exported, files) = package(body, &cfg, &Assets::default());
+        let one = text_of(&files, "OEBPS/text/chapter1.xhtml");
+        let heading = one.find("מפתח המקורות").expect("the index title");
+        let index = &one[heading..];
+        assert!(index.contains("משנה וגמרא"), "the kind group heading is missing: {index}");
+        let positions: Vec<usize> = ["ברכות", "שבת", "בבא בתרא"]
+            .into_iter()
+            .map(|entry| index.find(entry).unwrap_or_else(|| panic!("{entry} missing from {index}")))
+            .collect();
+        assert!(positions.windows(2).all(|w| w[0] < w[1]), "sefarim are not in Shas order: {index}");
+        assert!(index.contains("href=\"#ksav_ref_"), "{index}");
+    }
+
+    /// EPUB has no note-inside-a-note restriction: every depth is a real
+    /// note in the same series, its marker where it was written and its
+    /// aside beside its parent's, both ways linked.
+    #[test]
+    fn a_note_inside_a_note_is_a_real_note_four_deep() {
+        let body = "טקסט#הערה[רמה1 #הערה[רמה2 #הערה[רמה3 #הערה[רמה4]]]] סוף.\n";
+        let cfg = rtl_setup();
+        let (exported, files) = package(body, &cfg, &Assets::default());
+        let chapter = text_of(&files, "OEBPS/text/chapter1.xhtml");
+
+        for id in 1..=4u32 {
+            assert!(
+                chapter.contains(&format!("id=\"fnref{id}\" href=\"#fn{id}\"")),
+                "no noteref {id}: {chapter}"
+            );
+            assert!(
+                chapter.contains(&format!("<aside epub:type=\"footnote\" id=\"fn{id}\">")),
+                "no aside {id}: {chapter}"
+            );
+            assert!(
+                chapter.contains(&format!("<a href=\"#fnref{id}\">[{id}]</a>")),
+                "no back link {id}: {chapter}"
+            );
+        }
+        // The inner asides follow the outer one.
+        let mut last = 0;
+        for id in 1..=4u32 {
+            let at = chapter
+                .find(&format!("<aside epub:type=\"footnote\" id=\"fn{id}\">"))
+                .unwrap_or_else(|| panic!("no aside {id}: {chapter}"));
+            assert!(at > last, "asides are out of order: {chapter}");
+            last = at;
+        }
+        let positions: Vec<usize> = ["רמה1", "רמה2", "רמה3", "רמה4"]
+            .into_iter()
+            .map(|t| {
+                chapter
+                    .find(t)
+                    .unwrap_or_else(|| panic!("{t} missing: {chapter}"))
+            })
+            .collect();
+        assert!(
+            positions.windows(2).all(|w| w[0] < w[1]),
+            "note text is out of order: {chapter}"
+        );
+        assert!(
+            !exported.warnings.iter().any(|w| w.feature == "nested note"),
+            "a nested note in EPUB is a note: {:?}",
+            exported.warnings
+        );
+    }
+
+    /// A list, a table and a bold run inside a note keep their structure, and
+    /// the notes inside them are real notes of the same series.
+    #[test]
+    fn a_list_a_table_and_a_nested_note_inside_a_note_keep_their_structure() {
+        let body = "#הערה[פסקה\n\n#רשימה(פריט[אחד#הערה[ברשימה]])\n\n#טבלה(עמודות: 1, תא[בתא#הערה[בתא]])\n\n#הדגשה[מודגש]]\n";
+        let cfg = rtl_setup();
+        let (_exported, files) = package(body, &cfg, &Assets::default());
+        let chapter = text_of(&files, "OEBPS/text/chapter1.xhtml");
+        for needle in ["<ul>", "<table>", "<strong>", "ברשימה", "בתא", "מודגש"] {
+            assert!(chapter.contains(needle), "{needle} missing: {chapter}");
+        }
+        assert!(
+            chapter.contains("<aside epub:type=\"footnote\" id=\"fn3\">"),
+            "{chapter}"
+        );
+    }
+
 }

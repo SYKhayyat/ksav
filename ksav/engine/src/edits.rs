@@ -2580,8 +2580,10 @@ pub fn commandedit_request(input: &str) -> Reply {
                     .filter(|n| n.from <= from && from <= n.to)
                     .max_by_key(|n| n.depth)
             } else {
+                // A selection that is exactly a command node (`entitySelect`
+                // selects the whole command) names that node, not nothing.
                 ns.iter()
-                    .filter(|n| n.from <= from && n.to >= to && !(n.from == from && n.to == to))
+                    .filter(|n| n.from <= from && n.to >= to)
                     .max_by_key(|n| n.depth)
             };
             Reply::ok(json!({ "node": found.map(|n| node_json(text, n)) }))
@@ -2595,7 +2597,7 @@ pub fn commandedit_request(input: &str) -> Reply {
                     .max_by_key(|n| n.depth)
             } else {
                 ns.iter()
-                    .filter(|n| n.from <= from && n.to >= to && !(n.from == from && n.to == to))
+                    .filter(|n| n.from <= from && n.to >= to)
                     .max_by_key(|n| n.depth)
             };
             let Some(n) = found else {
@@ -4441,5 +4443,33 @@ mod tests {
         let doc = "#bold[hello]";
         let inside = doc.find("hello").unwrap();
         assert_eq!(legal_at(doc, inside, "מעבר_עמוד"), None);
+    }
+
+    #[test]
+    fn a_selection_that_is_exactly_a_command_names_it() {
+        // entitySelect selects the whole command; entity-at, unwrap and remove
+        // were asked with a range equal to the node and answered null.
+        let text = "לפני #הדגשה[מילה בתוך תג] אחרי.";
+        let from = u16p(text, text.find("#הדגשה").unwrap());
+        let to = from + "#הדגשה[מילה בתוך תג]".chars().map(char::len_utf16).sum::<usize>();
+        let at = value(commandedit_request(
+            &json!({"text": text, "op": "entity-at", "from": from, "to": to}).to_string(),
+        ));
+        assert_eq!(at["node"]["name"], "הדגשה", "{at}");
+        assert_eq!(at["node"]["from"], from, "{at}");
+        assert_eq!(at["node"]["to"], to, "{at}");
+
+        let unwrap = value(commandedit_request(
+            &json!({"text": text, "op": "unwrap", "from": from, "to": to}).to_string(),
+        ));
+        assert_eq!(
+            unwrap["edit"]["text"], "לפני מילה בתוך תג אחרי.",
+            "{unwrap}"
+        );
+
+        let remove = value(commandedit_request(
+            &json!({"text": text, "op": "remove", "from": from, "to": to}).to_string(),
+        ));
+        assert_eq!(remove["edit"]["text"], "לפני  אחרי.", "{remove}");
     }
 }

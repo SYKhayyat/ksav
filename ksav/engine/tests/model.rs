@@ -2380,3 +2380,53 @@ fn deep_notes_on_notes_with_tiers_and_streams_round_trip_on_typst() {
         assert!(printed.contains(want), "{want:?} did not print: {printed}");
     }
 }
+
+#[test]
+fn contents_is_a_typed_block_and_keeps_its_call() {
+    let flow = model::lower("#תוכן()\n\n#כותרת1[א]\n");
+    assert!(matches!(flow.blocks.first().map(|b| &b.kind), Some(BlockKind::Contents(_))));
+    let written = emit(&flow);
+    assert!(written.contains("#תוכן()"), "{written}");
+    assert_eq!(model::lower(&written), flow);
+
+    let bare = model::lower("#תוכן\n");
+    assert!(matches!(
+        bare.blocks.first().map(|b| &b.kind),
+        Some(BlockKind::Contents(c)) if c.bare
+    ));
+    assert_eq!(model::lower(&emit(&bare)), bare);
+}
+
+#[test]
+fn each_collected_list_is_a_typed_block_and_round_trips() {
+    let cases = [
+        ("#מפתח_ענינים(טורים: 1)\n", "מפתח_ענינים"),
+        ("#מפתח_מקורות(קבוצות: false)\n", "מפתח_מקורות"),
+        ("#מראה_מקומות()\n", "מראה_מקומות"),
+        ("#רשימת_סימונים(\"גמרא\", מיון: true)\n", "רשימת_סימונים"),
+    ];
+    for (source, command) in cases {
+        let flow = model::lower(source);
+        assert!(
+            matches!(flow.blocks.first().map(|b| &b.kind), Some(BlockKind::Index(_))),
+            "{command} did not lower to an index block: {source}"
+        );
+        let written = emit(&flow);
+        assert!(written.contains(&format!("#{command}(")), "{written}");
+        assert_eq!(model::lower(&written), flow, "{command} did not round-trip");
+    }
+
+    let bare = model::lower("#מראה_מקומות\n");
+    assert!(matches!(
+        bare.blocks.first().map(|b| &b.kind),
+        Some(BlockKind::Index(_))
+    ));
+    assert_eq!(model::lower(&emit(&bare)), bare);
+
+    // A class that is not a literal string cannot be a typed block.
+    let refused = model::lower("#רשימת_סימונים(סוג)\n");
+    assert!(matches!(
+        refused.blocks.first().map(|b| &b.kind),
+        Some(BlockKind::Raw(_))
+    ));
+}

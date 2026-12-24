@@ -32,9 +32,10 @@ use std::collections::{HashMap, HashSet};
 use std::io::Write;
 
 use super::paint;
+use super::package;
 use super::{
     Block, BlockKind, Call, Cell, ChannelDecl, Command, Document, Flow, Foreign, Heading, Image,
-    Inline, List, ListEntry, ListKind, Mark, Marked, Note, Opt, Placement, Table, Unit, Value,
+    Index, Inline, List, ListEntry, ListKind, Mark, Marked, Note, Opt, Placement, Table, Unit, Value,
 };
 use crate::assets::Assets;
 use crate::DocConfig;
@@ -92,8 +93,13 @@ pub fn export(doc: &Document, assets: &Assets) -> Exported {
         current_line: None,
         base_bold: false,
         in_note: false,
+        note_stack: Vec::new(),
         channels: channel_placements(&doc.body),
         parts: placed,
+        toc_entries: package::contents_entries(&doc.body),
+        next_heading: 0,
+        index_marks: package::collect_index_marks(&doc.body),
+        next_mark: 0,
     };
     x.write_flow(&doc.body);
     x.finish()
@@ -120,8 +126,26 @@ struct Exporter<'a> {
     current_line: Option<usize>,
     base_bold: bool,
     in_note: bool,
+    /// The notes whose text is open right now, outermost first. Word refuses
+    /// a footnote reference inside a footnote, so a note inside a note is
+    /// kept as a numbered child note gathered under its parent (see
+    /// [`Exporter::write_child_note`]); the stack carries each open note's
+    /// label and the child notes gathered under it.
+    note_stack: Vec<NoteFrame>,
     channels: HashMap<String, Option<Placement>>,
     parts: Vec<ExtraPart>,
+    toc_entries: Vec<package::ContentsEntry>,
+    next_heading: u32,
+    index_marks: Vec<package::IndexMark>,
+    next_mark: u32,
+}
+
+/// One open note: its label (`1`, `1.1`, `1.1.1`) and the child notes
+/// gathered under it.
+struct NoteFrame {
+    label: String,
+    next_child: u32,
+    gathered: Vec<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -207,6 +231,8 @@ impl Exporter<'_> {
         match &block.kind {
             BlockKind::Paragraph(inlines) => self.write_paragraph_block(inlines, list),
             BlockKind::Heading(h) => self.write_heading(h),
+            BlockKind::Contents(_) => self.write_contents(),
+            BlockKind::Index(i) => self.write_index(i),
             BlockKind::List(l) => self.write_list(l, level),
             BlockKind::Table(t) => self.write_table(t),
             BlockKind::Channel(_) | BlockKind::Region(_) | BlockKind::Define(_) => {}
@@ -259,16 +285,168 @@ impl Exporter<'_> {
         let level = h.level.max(1);
         let style = format!("Heading{level}");
         let align = align_option(&h.options);
-        self.paragraph(
-            &h.body,
+        self.next_heading += 1;
+        let bookmark = format!("ksav_toc_{}", self.next_heading);
+        let id = self.bookmark_id(&bookmark);
+        self.open_paragraph(
             Some(&style),
             None,
             align,
-            ParaExtra {
+            &ParaExtra {
                 outline: (level <= 9).then_some(level - 1),
                 ..ParaExtra::default()
             },
         );
+        self.out.push_str(&format!(
+            "<w:bookmarkStart w:id=\"{id}\" w:name=\"{bookmark}\"/>"
+        ));
+        let props = Props {
+            bold: self.base_bold,
+            ..Props::default()
+        };
+        self.write_inlines(&h.body, &props);
+        self.out
+            .push_str(&format!("<w:bookmarkEnd w:id=\"{id}\"/>"));
+        self.close_paragraph();
+    }
+
+    /// A real Word table of contents: a `TOC` field whose result is the
+    /// document's headings, each one linked to its heading's bookmark.
+    fn write_contents(&mut self) {
+        let entries = self.toc_entries.clone();
+        if entries.is_empty() {
+            self.out.push_str(
+                "<w:p><w:pPr></w:pPr><w:r><w:fldChar w:fldCharType=\"begin\"/></w:r>\
+                 <w:r><w:instrText xml:space=\"preserve\"> TOC \\o \"1-9\" \\h \\z \\u </w:instrText></w:r>\
+                 <w:r><w:fldChar w:fldCharType=\"separate\"/></w:r>\
+                 <w:r><w:fldChar w:fldCharType=\"end\"/></w:r></w:p>",
+            );
+            return;
+        }
+        let last = entries.len() - 1;
+        for (i, entry) in entries.iter().enumerate() {
+            let indent = i32::try_from(entry.level.saturating_sub(1))
+                .unwrap_or(9)
+                .min(9)
+                * 360;
+            self.out.push_str("<w:p><w:pPr>");
+            self.push_bidi();
+            self.push_spacing();
+            if indent > 0 {
+                self.out
+                    .push_str(&format!("<w:ind w:left=\"{indent}\"/>"));
+            }
+            let align = self.default_align();
+            self.out.push_str(&format!("<w:jc w:val=\"{align}\"/>"));
+            self.out.push_str("</w:pPr>");
+            if i == 0 {
+                self.out.push_str(
+                    "<w:r><w:fldChar w:fldCharType=\"begin\"/></w:r>\
+                     <w:r><w:instrText xml:space=\"preserve\"> TOC \\o \"1-9\" \\h \\z \\u </w:instrText></w:r>\
+                     <w:r><w:fldChar w:fldCharType=\"separate\"/></w:r>",
+                );
+            }
+            self.out.push_str(&format!(
+                "<w:hyperlink w:anchor=\"ksav_toc_{}\">",
+                entry.index
+            ));
+            let props = Props {
+                rstyle: Some("Hyperlink"),
+                ..Props::default()
+            };
+            self.write_text(&entry.text, &props);
+            self.out.push_str("</w:hyperlink>");
+            if i == last {
+                self.out
+                    .push_str("<w:r><w:fldChar w:fldCharType=\"end\"/></w:r>");
+            }
+            self.out.push_str("</w:p>");
+        }
+    }
+
+    /// A collected list: the title, group headings, and one entry per line,
+    /// each entry linked to the bookmarks on the marks it collects.
+    fn write_index(&mut self, index: &Index) {
+        let marks = self.index_marks.clone();
+        let list = package::index_list(&index.kind, &index.options, &marks);
+        if list.is_empty() {
+            return;
+        }
+        if let Some(title) = &list.title {
+            let level = list.heading_level.max(1);
+            let style = format!("Heading{level}");
+            let align = self.default_align();
+            self.open_paragraph(
+                Some(&style),
+                None,
+                Some(align),
+                &ParaExtra {
+                    outline: (level <= 9).then_some(level - 1),
+                    ..ParaExtra::default()
+                },
+            );
+            let props = Props {
+                bold: self.base_bold,
+                ..Props::default()
+            };
+            self.write_text(title, &props);
+            self.close_paragraph();
+        }
+        for item in &list.items {
+            match item {
+                package::IndexItem::Group(text) => {
+                    let align = self.default_align();
+                    self.out.push_str("<w:p><w:pPr>");
+                    self.push_bidi();
+                    self.push_spacing();
+                    self.out.push_str(&format!("<w:jc w:val=\"{align}\"/>"));
+                    self.out.push_str("</w:pPr>");
+                    let props = Props {
+                        bold: true,
+                        ..Props::default()
+                    };
+                    self.write_text(text, &props);
+                    self.out.push_str("</w:p>");
+                }
+                package::IndexItem::Entry(entry) => {
+                    let align = self.default_align();
+                    self.out.push_str("<w:p><w:pPr>");
+                    self.push_bidi();
+                    self.push_spacing();
+                    if entry.indent > 0 {
+                        let indent = i32::from(entry.indent) * 360;
+                        self.out
+                            .push_str(&format!("<w:ind w:left=\"{indent}\"/>"));
+                    }
+                    self.out.push_str(&format!("<w:jc w:val=\"{align}\"/>"));
+                    self.out.push_str("</w:pPr>");
+                    if !entry.text.is_empty() {
+                        let props = Props {
+                            bold: entry.bold,
+                            ..Props::default()
+                        };
+                        self.write_text(&entry.text, &props);
+                    }
+                    for (i, anchor) in entry.anchors.iter().enumerate() {
+                        if !entry.text.is_empty() || i > 0 {
+                            let props = Props::default();
+                            self.write_text(" ", &props);
+                        }
+                        let key = format!("ksav_idx_{anchor}");
+                        let id = self.bookmark_id(&key);
+                        self.out
+                            .push_str(&format!("<w:hyperlink w:anchor=\"ksav_ref_{id}\">"));
+                        let props = Props {
+                            rstyle: Some("Hyperlink"),
+                            ..Props::default()
+                        };
+                        self.write_text(&(i + 1).to_string(), &props);
+                        self.out.push_str("</w:hyperlink>");
+                    }
+                    self.out.push_str("</w:p>");
+                }
+            }
+        }
     }
 
     fn write_paragraph_block(&mut self, inlines: &[Inline], list: Option<ListCtx>) {
@@ -571,6 +749,14 @@ impl Exporter<'_> {
     }
 
     fn write_call(&mut self, call: &Call, props: &Props) {
+        if package::is_index_mark(call) {
+            self.next_mark += 1;
+            let key = format!("ksav_idx_{}", self.next_mark);
+            let id = self.bookmark_id(&key);
+            self.out.push_str(&format!(
+                "<w:bookmarkStart w:id=\"{id}\" w:name=\"ksav_ref_{id}\"/><w:bookmarkEnd w:id=\"{id}\"/>"
+            ));
+        }
         let name = call.command.name();
         match &call.command {
             Command::Vocab("מעבר_שורה") => {
@@ -699,7 +885,9 @@ impl Exporter<'_> {
                 BlockKind::Channel(_)
                 | BlockKind::Region(_)
                 | BlockKind::Define(_)
-                | BlockKind::ShowRegion(_) => {}
+                | BlockKind::ShowRegion(_)
+                | BlockKind::Contents(_)
+                | BlockKind::Index(_) => {}
             }
         }
     }
@@ -926,19 +1114,9 @@ impl Exporter<'_> {
 // ---------------------------------------------------------------- notes, images, parts
 
 impl Exporter<'_> {
-    fn write_note(&mut self, note: &Note, props: &Props) {
+    fn write_note(&mut self, note: &Note, _props: &Props) {
         if self.in_note {
-            self.warn(
-                "nested note",
-                "a note inside a note has no Word equivalent — its text is kept inside the outer footnote"
-                    .to_string(),
-            );
-            let text = flow_text(&note.body);
-            let text = text.trim();
-            if !text.is_empty() {
-                let shown = format!(" ({text})");
-                self.write_text(&shown, props);
-            }
+            self.write_child_note(note);
             return;
         }
         self.warn_note_destination(note);
@@ -947,11 +1125,23 @@ impl Exporter<'_> {
         let outer = std::mem::take(&mut self.out);
         let was_in_note = self.in_note;
         self.in_note = true;
+        self.note_stack.push(NoteFrame {
+            label: id.to_string(),
+            next_child: 0,
+            gathered: Vec::new(),
+        });
         let prefix =
             "<w:r><w:rPr><w:rStyle w:val=\"FootnoteReference\"/></w:rPr><w:footnoteRef/></w:r>\
              <w:r><w:t xml:space=\"preserve\"> </w:t></w:r>"
                 .to_string();
         self.write_note_flow(&note.body, &prefix);
+        // The notes written inside this one are gathered under it, in the
+        // order their markers appeared.
+        if let Some(frame) = self.note_stack.pop() {
+            for child in frame.gathered {
+                self.out.push_str(&child);
+            }
+        }
         let body = std::mem::replace(&mut self.out, outer);
         self.in_note = was_in_note;
         self.footnotes
@@ -959,6 +1149,68 @@ impl Exporter<'_> {
         self.out.push_str(&format!(
             "<w:r><w:rPr><w:rStyle w:val=\"FootnoteReference\"/></w:rPr><w:footnoteReference w:id=\"{id}\"/></w:r>"
         ));
+    }
+
+    /// A note inside a note. Word's footnotes cannot hold a footnote
+    /// reference, so the note is kept as the next child note of the note it
+    /// was written in: numbered `parent.n` (a series of its own per parent,
+    /// `1.1`, `1.1.1`, at any depth), marked at the place it was written by a
+    /// superscript link to the child's bookmark, and its text gathered under
+    /// the parent's note body with a link back to that marker.
+    fn write_child_note(&mut self, note: &Note) {
+        self.warn(
+            "nested note",
+            "a note inside a note has no Word footnote form — kept as a numbered child note gathered under its parent, with a two-way link"
+                .to_string(),
+        );
+        let (label, number) = match self.note_stack.last_mut() {
+            Some(frame) => {
+                frame.next_child += 1;
+                (frame.label.clone(), frame.next_child)
+            }
+            None => return,
+        };
+        let label = format!("{label}.{number}");
+        let key = label.replace('.', "_");
+        let marker_bookmark = format!("ksav_note_ref_{key}");
+        let body_bookmark = format!("ksav_note_{key}");
+        let marker_id = self.bookmark_id(&marker_bookmark);
+        let body_id = self.bookmark_id(&body_bookmark);
+        // The marker stays where the note was written, and links to the
+        // child's text below.
+        self.out.push_str(&format!(
+            "<w:bookmarkStart w:id=\"{marker_id}\" w:name=\"{marker_bookmark}\"/>\
+             <w:hyperlink w:anchor=\"{body_bookmark}\">\
+             <w:r><w:rPr><w:rStyle w:val=\"FootnoteReference\"/></w:rPr><w:t>{label}</w:t></w:r>\
+             </w:hyperlink>\
+             <w:bookmarkEnd w:id=\"{marker_id}\"/>"
+        ));
+        let outer = std::mem::take(&mut self.out);
+        self.note_stack.push(NoteFrame {
+            label: label.clone(),
+            next_child: 0,
+            gathered: Vec::new(),
+        });
+        // The child's first paragraph opens with its bookmark and a marker
+        // linking back to where it was written.
+        let prefix = format!(
+            "<w:bookmarkStart w:id=\"{body_id}\" w:name=\"{body_bookmark}\"/>\
+             <w:bookmarkEnd w:id=\"{body_id}\"/>\
+             <w:hyperlink w:anchor=\"{marker_bookmark}\">\
+             <w:r><w:rPr><w:rStyle w:val=\"FootnoteReference\"/></w:rPr><w:t>{label}</w:t></w:r>\
+             </w:hyperlink>\
+             <w:r><w:t xml:space=\"preserve\"> </w:t></w:r>"
+        );
+        self.write_note_flow(&note.body, &prefix);
+        if let Some(frame) = self.note_stack.pop() {
+            for child in frame.gathered {
+                self.out.push_str(&child);
+            }
+        }
+        let body = std::mem::replace(&mut self.out, outer);
+        if let Some(frame) = self.note_stack.last_mut() {
+            frame.gathered.push(body);
+        }
     }
 
     fn warn_note_destination(&mut self, note: &Note) {
@@ -1315,7 +1567,7 @@ fn flow_text(flow: &Flow) -> String {
                 out.push(' ');
                 out.push_str(&flow_text(&right));
             }
-            BlockKind::ShowRegion(_) => {}
+            BlockKind::ShowRegion(_) | BlockKind::Contents(_) | BlockKind::Index(_) => {}
             BlockKind::Anchor(_)
             | BlockKind::Channel(_)
             | BlockKind::Region(_)
@@ -2682,4 +2934,170 @@ mod tests {
         assert!(styles.contains("w:styleId=\"Heading10\""), "{styles}");
         assert!(styles.contains("w:styleId=\"Heading30\""), "{styles}");
     }
+
+    #[test]
+    fn contents_is_a_real_toc_field_linking_every_heading() {
+        let body = "#תוכן()\n\n#כותרת1[פרק א]\n\nטקסט.\n\n#כותרת2[סעיף]\n\n#כותרת(רמה: 10)[עמוק]\n";
+        let cfg = rtl_setup();
+        let (exported, files) = package(body, &cfg, &Assets::default());
+        let document = text_of(&files, "word/document.xml");
+        assert!(document.contains("TOC \\o \"1-9\" \\h \\z \\u"), "{document}");
+        assert_eq!(document.matches("w:fldCharType=\"begin\"").count(), 1);
+        assert_eq!(document.matches("w:fldCharType=\"separate\"").count(), 1);
+        assert_eq!(document.matches("w:fldCharType=\"end\"").count(), 1);
+        for i in 1..=3 {
+            assert!(document.contains(&format!("w:anchor=\"ksav_toc_{i}\"")));
+            assert!(document.contains(&format!("w:name=\"ksav_toc_{i}\"")));
+        }
+        for wanted in ["פרק א", "סעיף", "עמוק"] {
+            assert!(document.contains(wanted), "{wanted} missing");
+        }
+        assert!(
+            !exported.warnings.iter().any(|w| w.feature == "#תוכן"),
+            "contents was warned about: {:?}",
+            exported.warnings
+        );
+    }
+
+    #[test]
+    fn a_topic_index_is_a_list_of_sorted_entries_linked_to_their_marks() {
+        let body = "#ערך(\"שבת\")[מלאכת בורר]\n\n#הערה[בפנים #ערך(\"תפילין\")[הנחת תפילין]#הערה_על_הערה[עמוק #ערך(\"שבת\", תת: \"הדלקה\")[נרות]]]\n\n#טבלה(עמודות: 1, תא[#ערך(\"גמרא\")[לימוד]])\n\n#מפתח_ענינים()\n";
+        let cfg = rtl_setup();
+        let (exported, files) = package(body, &cfg, &Assets::default());
+        let document = text_of(&files, "word/document.xml");
+        let heading = document.find("מפתח הענינים").expect("the index title");
+        let index = &document[heading..];
+        let positions: Vec<usize> = ["גמרא", "שבת", "הדלקה", "תפילין"]
+            .into_iter()
+            .map(|entry| index.find(entry).unwrap_or_else(|| panic!("{entry} missing from {index}")))
+            .collect();
+        assert!(positions.windows(2).all(|w| w[0] < w[1]), "entries are not sorted: {index}");
+        assert_eq!(document.matches("w:hyperlink w:anchor=\"ksav_ref_").count() >= 4, true);
+        assert!(document.contains("w:name=\"ksav_ref_"), "mark anchors missing");
+        assert!(
+            !exported.warnings.iter().any(|w| w.feature == "#מפתח_ענינים"),
+            "index was warned about: {:?}",
+            exported.warnings
+        );
+    }
+
+    #[test]
+    fn a_source_index_groups_by_kind_and_sorts_in_shas_order() {
+        let body = "#ציון_מקור(\"ב״ב\", מקום: \"ב.\")\n\n#ציון_מקור(\"ברכות\", מקום: \"ב:\")\n\n#ציון_מקור(\"שבת\", מקום: \"ג.\")\n\n#מפתח_מקורות()\n";
+        let cfg = rtl_setup();
+        let (_exported, files) = package(body, &cfg, &Assets::default());
+        let document = text_of(&files, "word/document.xml");
+        let heading = document.find("מפתח המקורות").expect("the index title");
+        let index = &document[heading..];
+        assert!(index.contains("משנה וגמרא"), "the kind group heading is missing: {index}");
+        let positions: Vec<usize> = ["ברכות", "שבת", "בבא בתרא"]
+            .into_iter()
+            .map(|entry| index.find(entry).unwrap_or_else(|| panic!("{entry} missing from {index}")))
+            .collect();
+        assert!(positions.windows(2).all(|w| w[0] < w[1]), "sefarim are not in Shas order: {index}");
+        assert!(index.contains("xlink") || index.contains("w:hyperlink") || document.contains("w:hyperlink"));
+    }
+
+    /// A note inside a note has no Word footnote form, so it becomes a
+    /// numbered child note gathered under its parent with a two-way link, at
+    /// any depth: `1.1`, `1.1.1`, `1.1.1.1`.
+    #[test]
+    fn a_note_inside_a_note_keeps_its_number_marker_and_links_four_deep() {
+        let body = "טקסט#הערה[רמה1 #הערה[רמה2 #הערה[רמה3 #הערה[רמה4]]]] סוף.\n";
+        let cfg = rtl_setup();
+        let (exported, files) = package(body, &cfg, &Assets::default());
+        let document = text_of(&files, "word/document.xml");
+        let footnotes = text_of(&files, "word/footnotes.xml");
+
+        // Only the outermost note is a Word footnote of its own.
+        assert_eq!(
+            footnotes.matches("<w:footnote w:id=\"").count(),
+            1,
+            "{footnotes}"
+        );
+        assert!(footnotes.contains("<w:footnote w:id=\"1\">"), "{footnotes}");
+        assert!(
+            !footnotes.contains("<w:footnoteReference"),
+            "a footnote reference inside a footnote: {footnotes}"
+        );
+        assert!(
+            document.contains("<w:footnoteReference w:id=\"1\"/>"),
+            "{document}"
+        );
+
+        for label in ["1.1", "1.1.1", "1.1.1.1"] {
+            let key = label.replace('.', "_");
+            let body_bookmark = format!("ksav_note_{key}");
+            let marker_bookmark = format!("ksav_note_ref_{key}");
+            assert!(
+                footnotes.contains(&format!("<w:hyperlink w:anchor=\"{body_bookmark}\">")),
+                "no marker link for {label}: {footnotes}"
+            );
+            assert!(
+                footnotes.contains(&format!("<w:hyperlink w:anchor=\"{marker_bookmark}\">")),
+                "no back link for {label}: {footnotes}"
+            );
+            assert!(
+                footnotes.contains(&format!("w:name=\"{body_bookmark}\"")),
+                "no bookmark for {label}: {footnotes}"
+            );
+            assert!(
+                footnotes.contains(&format!("w:name=\"{marker_bookmark}\"")),
+                "no marker bookmark for {label}: {footnotes}"
+            );
+            assert!(
+                footnotes.contains(&format!("<w:t>{label}</w:t>")),
+                "no label {label}: {footnotes}"
+            );
+        }
+        let positions: Vec<usize> = ["רמה1", "רמה2", "רמה3", "רמה4"]
+            .into_iter()
+            .map(|t| {
+                footnotes
+                    .find(t)
+                    .unwrap_or_else(|| panic!("{t} missing: {footnotes}"))
+            })
+            .collect();
+        assert!(
+            positions.windows(2).all(|w| w[0] < w[1]),
+            "child notes are out of order: {footnotes}"
+        );
+        assert!(
+            exported.warnings.iter().any(|w| w.feature == "nested note"),
+            "warnings: {:?}",
+            exported.warnings
+        );
+    }
+
+    /// A list, a table and a bold run inside a note keep their structure, and
+    /// the notes inside them are numbered in their parent note's series.
+    #[test]
+    fn a_list_a_table_and_a_nested_note_inside_a_note_keep_their_structure() {
+        let body = "#הערה[פסקה\n\n#רשימה(פריט[אחד#הערה[ברשימה]])\n\n#טבלה(עמודות: 1, תא[בתא#הערה[בתא]])\n\n#הדגשה[מודגש]]\n";
+        let cfg = rtl_setup();
+        let (exported, files) = package(body, &cfg, &Assets::default());
+        let footnotes = text_of(&files, "word/footnotes.xml");
+        for needle in [
+            "<w:numPr>",
+            "<w:tbl>",
+            "<w:b/>",
+            "ברשימה",
+            "בתא",
+            "מודגש",
+        ] {
+            assert!(footnotes.contains(needle), "{needle} missing: {footnotes}");
+        }
+        for label in ["1.1", "1.2"] {
+            assert!(
+                footnotes.contains(&format!("<w:t>{label}</w:t>")),
+                "no label {label}: {footnotes}"
+            );
+        }
+        assert!(
+            exported.warnings.iter().any(|w| w.feature == "nested note"),
+            "warnings: {:?}",
+            exported.warnings
+        );
+    }
+
 }

@@ -45,8 +45,8 @@ use super::paint::{self, Forms};
 use super::tex::{tex, Out, Tex};
 use super::{
     parallel, Args, Block, BlockKind, Call, Colour, Command, Document, Engine, Flow, Gap, Heading,
-    Inline, ListEntry, ListKind, Mark, Measure, Note, Opt, Parallel, Placement, Table, Unprintable,
-    Value,
+    Index, Inline, ListEntry, ListKind, Mark, Measure, Note, Opt, Parallel, Placement, Table,
+    Unprintable, Value,
 };
 use crate::assets::Assets;
 use crate::DocConfig;
@@ -145,6 +145,7 @@ fn body_text_mapped(
         headings,
         small_caps: false,
         marks: Vec::new(),
+        index_marks: super::package::collect_index_marks(body),
     };
     if step > 0 {
         w.put(&tex!["\\startlinenumbering[step=", step, "]\n"]);
@@ -371,6 +372,7 @@ fn series_settings(options: &[Opt]) -> Tex {
 }
 
 struct Writer<'a> {
+    index_marks: Vec<super::package::IndexMark>,
     out: Out,
     channels: &'a Channels,
     /// How many notes deep the writer is.
@@ -483,6 +485,9 @@ impl Writer<'_> {
     /// A command: the body `ksav-env.tex` defines for it, or each refusal the
     /// capability table reports for the call, in its order.
     fn call(&mut self, c: &Call) {
+        if let Some(key) = super::package::mark_index_key(c) {
+            self.put(&tex!["\\index{", text(&key), "}"]);
+        }
         if !self.channels.own.context.contains_key(c.command.name()) && self.headings.settle(c) {
             for name in self.headings.unknown(c) {
                 self.put(&tex![
@@ -613,6 +618,25 @@ impl Writer<'_> {
         }
     }
 
+    /// A native ConTeXt index: the title over `\placeindex`, which prints
+    /// the entries the `\index` marks registered.
+    fn index(&mut self, index: &Index) {
+        let list = super::package::index_list(&index.kind, &index.options, &self.index_marks);
+        if list.is_empty() {
+            return;
+        }
+        if let Some(title) = &list.title {
+            let section = if list.heading_level <= 1 {
+                "section"
+            } else {
+                "subsection"
+            };
+            self.put(&tex!["\\", section, "*{", text(title), "}"]);
+            self.lit("\n");
+        }
+        self.lit("\\placeindex\n");
+    }
+
     fn flow(&mut self, flow: &Flow) {
         for block in &flow.blocks {
             self.anchor(block.span.from);
@@ -685,6 +709,8 @@ impl Writer<'_> {
         match &block.kind {
             BlockKind::Paragraph(inlines) => self.inlines(inlines),
             BlockKind::Heading(h) => self.heading(h),
+            BlockKind::Contents(_) => self.put(&tex!["\\completecontent"]),
+            BlockKind::Index(index) => self.index(index),
             BlockKind::List(list) => {
                 let kind = match list.kind {
                     ListKind::Bullet => "",

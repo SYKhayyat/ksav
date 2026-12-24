@@ -60,7 +60,7 @@ use super::paint::{self, Forms};
 use super::tex::{plain_name, tex, Out, Tex};
 use super::{
     parallel, Args, Block, BlockKind, Call, Colour, Command, Document, Engine, Flow, Gap, Heading,
-    Inline, ListEntry, ListKind, Mark, Measure, Note, Opt, Parallel, ParallelLayout, Placement,
+    Index, Inline, ListEntry, ListKind, Mark, Measure, Note, Opt, Parallel, ParallelLayout, Placement,
     Table, Unprintable, Value,
 };
 use crate::assets::Assets;
@@ -90,7 +90,8 @@ pub fn emit_mapped(doc: &Document) -> (String, Vec<usize>) {
     let paired = parallel::apply_declaration(&doc.body, false);
     let flow = paired.as_ref().unwrap_or(&doc.body);
     let channels = Channels::of(flow);
-    let mut out = preamble(&doc.setup, &channels);
+    let has_index = super::package::has_index(flow);
+    let mut out = preamble(&doc.setup, &channels, has_index);
     // A parallel pair numbers each side itself (reledpar's beginnumbering), so
     // the numbered text around it stops at each pair and starts again after
     // (`body_text_mapped`). The body outside the pairs is still numbered, so a
@@ -151,6 +152,7 @@ fn body_text_mapped(
         headings,
         small_caps: false,
         marks: Vec::new(),
+        index_marks: super::package::collect_index_marks(body),
     };
     if numbered {
         // Each side of a reledpar pair carries its own `\beginnumbering`
@@ -199,9 +201,12 @@ const HEADS: [&str; heading::LEVELS] = [
     "subsubparagraph",
 ];
 
-fn preamble(setup: &DocConfig, channels: &Channels) -> Out {
+fn preamble(setup: &DocConfig, channels: &Channels, has_index: bool) -> Out {
     let mut p = Out::default();
     p.lit("\\documentclass[12pt]{article}\n");
+    if has_index {
+        p.lit("\\usepackage{makeidx}\n\\makeindex\n");
+    }
     // Page and type.
     let mut geometry: Vec<Tex> = Vec::new();
     match (setup.page_width_cm, setup.page_height_cm) {
@@ -378,6 +383,7 @@ fn side_edge(p: Placement) -> Option<&'static str> {
 }
 
 struct Writer<'a> {
+    index_marks: Vec<super::package::IndexMark>,
     out: Out,
     channels: &'a Channels,
     /// How many notes deep the writer is.
@@ -508,6 +514,9 @@ impl Writer<'_> {
     /// A command, as `ksav.sty` defines it: `\ksavcall{name}[key={v},…]{…}…`.
     /// What its body cannot take is refused, and says why.
     fn call(&mut self, c: &Call) {
+        if let Some(key) = super::package::mark_index_key(c) {
+            self.put(&tex!["\\index{", text(&key), "}"]);
+        }
         if !self.channels.own.latex.contains_key(c.command.name()) && self.headings.settle(c) {
             for name in self.headings.unknown(c) {
                 self.put(&tex![
@@ -641,6 +650,25 @@ impl Writer<'_> {
         }
     }
 
+    /// A native LaTeX index: the title, if the list gives one, over
+    /// `\printindex`, which prints the entries the `\index` marks registered.
+    fn index(&mut self, index: &Index) {
+        let list = super::package::index_list(&index.kind, &index.options, &self.index_marks);
+        if list.is_empty() {
+            return;
+        }
+        if let Some(title) = &list.title {
+            let section = if list.heading_level <= 1 {
+                "section"
+            } else {
+                "subsection"
+            };
+            self.put(&tex!["\\", section, "*{", text(title), "}"]);
+            self.lit("\n");
+        }
+        self.lit("\\printindex\n");
+    }
+
     fn flow(&mut self, flow: &Flow) {
         for block in &flow.blocks {
             self.anchor(block.span.from);
@@ -660,6 +688,10 @@ impl Writer<'_> {
             BlockKind::Heading(h) => {
                 self.heading(h, &HEADS);
             }
+            BlockKind::Contents(_) => {
+                self.put(&tex!["\\tableofcontents"]);
+            }
+            BlockKind::Index(index) => self.index(index),
             BlockKind::List(list) => {
                 let env = match list.kind {
                     ListKind::Bullet => "itemize",

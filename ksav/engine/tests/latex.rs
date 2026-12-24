@@ -2023,3 +2023,35 @@ fn right_tiny_rtl_and_pagebreak_have_latex_bodies() {
         assert!(tex.contains(word), "{word} missing from:\n{tex}");
     }
 }
+
+#[test]
+fn a_collected_index_registers_native_index_entries_and_prints_with_printindex() {
+    let tex = written("#ערך(\"שבת\")[מלאכת בורר]\n\n#מפתח_ענינים()\n");
+    assert!(tex.contains("\\usepackage{makeidx}"), "{tex}");
+    assert!(tex.contains("\\makeindex"), "{tex}");
+    assert!(tex.contains("\\index{"), "{tex}");
+    assert!(tex.contains("שבת"), "{tex}");
+    assert!(tex.contains("\\printindex"), "{tex}");
+    assert!(tex.contains("\\section*{מפתח הענינים}"), "{tex}");
+}
+
+/// Notes on notes four deep: each level still has its own mark where it was
+/// written and its own text after the outermost note, in order, once each.
+#[test]
+fn a_note_four_deep_keeps_every_level_once_and_in_order_in_latex() {
+    let doc = Document::read(
+        "א#הערה[רמה1 #הערה[רמה2 #הערה[רמה3 #הערה[רמה4]]]] סוף",
+        &DocConfig::default(),
+        &Assets::default(),
+    );
+    let tex = latex::emit(&doc);
+    let at = |word: &str| {
+        assert_eq!(tex.matches(word).count(), 1, "{word} once:\n{tex}");
+        tex.find(word).unwrap()
+    };
+    assert!(
+        at("רמה1") < at("רמה2") && at("רמה2") < at("רמה3") && at("רמה3") < at("רמה4"),
+        "{tex}"
+    );
+    assert_eq!(tex.matches("\\footnoteAmark{}").count(), 3, "{tex}");
+}

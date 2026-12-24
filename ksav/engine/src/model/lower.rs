@@ -11,8 +11,9 @@ use typst::syntax::{LinkedNode, SyntaxKind, SyntaxNode};
 
 use super::vocab::{self, Entry};
 use super::{
-    Anchor, Block, BlockKind, Call, Cell, ChannelDecl, Command, Comment, Define, Flow, Foreign,
-    Gap, Heading, Image, Inline, List, ListEntry, Marked, Measure, Note, Opt, Parallel,
+    Anchor, Block, BlockKind, Call, Cell, ChannelDecl, Command, Comment, Contents, Define, Flow,
+    Foreign, Gap, Heading, Image, Index, IndexKind, Inline, List, ListEntry, Marked, Measure, Note,
+    Opt, Parallel,
     ParallelAnchoring, ParallelLayout, Param, Placement, Raw, RawShape, RawWhy, Reference,
     RegionDecl, ShowRegion, Span, Value,
 };
@@ -629,7 +630,7 @@ impl Cx<'_> {
             // A bare name: `#מעבר_עמוד`, the command's value.
             SyntaxKind::Ident => self
                 .bare(expr.leaf_text())
-                .map_or_else(expression, Lowered::Inline),
+                .unwrap_or_else(|why| expression(why)),
             SyntaxKind::LetBinding => match self.define(expr, hash) {
                 Some(define) => Lowered::Block(BlockKind::Define(define)),
                 None => statement("let"),
@@ -700,22 +701,40 @@ impl Cx<'_> {
         })))
     }
 
-    /// A bare command name, as a [`Call`] without arguments — or the reason it
-    /// cannot be one.
-    fn bare(&self, written: &str) -> Result<Inline, RawWhy> {
+    /// A bare command name, as a [`Call`] without arguments (or the contents
+    /// block for a bare `#תוכן`) — or the reason it cannot be one.
+    fn bare(&self, written: &str) -> Result<Lowered, RawWhy> {
         let unread = || RawWhy::Command(written.to_string());
         let spelled = vocab::spelled(written).ok_or_else(unread)?;
         if self.rebound.holds(written) || self.rebound.holds(spelled.hebrew) {
             return Err(RawWhy::Rebound(written.to_string()));
         }
+        if spelled.entry == Entry::Contents {
+            return Ok(Lowered::Block(BlockKind::Contents(Contents {
+                options: Vec::new(),
+                bare: true,
+            })));
+        }
+        let bare_index = match spelled.entry {
+            Entry::TopicsIndex => Some(IndexKind::Topics),
+            Entry::SourcesIndex => Some(IndexKind::Sources),
+            Entry::PlacesIndex => Some(IndexKind::Places),
+            _ => None,
+        };
+        if let Some(kind) = bare_index {
+            return Ok(Lowered::Block(BlockKind::Index(Index {
+                kind,
+                options: Vec::new(),
+            })));
+        }
         // A typed command's value is a function, not what the node means.
         if spelled.entry != Entry::Call {
             return Err(unread());
         }
-        Ok(Inline::Call(Call {
+        Ok(Lowered::Inline(Inline::Call(Call {
             command: Command::Vocab(spelled.hebrew),
             args: None,
-        }))
+        })))
     }
 
     /// `*strong*` or `_emph_` markup, as a mark over one run of prose.
@@ -908,6 +927,40 @@ impl Cx<'_> {
                     name,
                     options: self.options(args).map_err(|what| refuse(&what))?,
                     body,
+                }))
+            }
+            Entry::Contents => {
+                if !args.positional.is_empty() {
+                    return Err(refuse("its contents take settings only"));
+                }
+                Lowered::Block(BlockKind::Contents(Contents {
+                    options: self.options(args).map_err(|what| refuse(&what))?,
+                    bare: false,
+                }))
+            }
+            Entry::TopicsIndex | Entry::SourcesIndex | Entry::PlacesIndex => {
+                if !args.positional.is_empty() {
+                    return Err(refuse("its list takes settings only"));
+                }
+                let kind = match spelled.entry {
+                    Entry::TopicsIndex => IndexKind::Topics,
+                    Entry::SourcesIndex => IndexKind::Sources,
+                    _ => IndexKind::Places,
+                };
+                Lowered::Block(BlockKind::Index(Index {
+                    kind,
+                    options: self.options(args).map_err(|what| refuse(&what))?,
+                }))
+            }
+            Entry::MarkList => {
+                if args.positional.len() != 1 {
+                    return Err(refuse("its class is one quoted name"));
+                }
+                let class = string(&args.positional[0])
+                    .ok_or_else(|| refuse("its class is not a quoted name"))?;
+                Lowered::Block(BlockKind::Index(Index {
+                    kind: IndexKind::Marks(class.trim().to_string()),
+                    options: self.options(args).map_err(|what| refuse(&what))?,
                 }))
             }
             Entry::Channel => {
@@ -1252,7 +1305,10 @@ impl Cx<'_> {
                 Ok(Lowered::Inline(inline)) => inline,
                 _ => return None,
             },
-            SyntaxKind::Ident => self.bare(node.leaf_text()).ok()?,
+            SyntaxKind::Ident => match self.bare(node.leaf_text()) {
+                Ok(Lowered::Inline(inline)) => inline,
+                _ => return None,
+            },
             _ => return None,
         };
         (!matches!(

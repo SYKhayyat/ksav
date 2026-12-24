@@ -553,6 +553,10 @@ impl Exporter<'_> {
         let Some(args) = &call.args else {
             return;
         };
+        if let Some(text) = package::mark_printed(call) {
+            self.write_text(&text);
+            return;
+        }
         let mut wrote = false;
         for value in &args.positional {
             match value {
@@ -2065,5 +2069,16 @@ mod tests {
             "warnings: {:?}",
             exported.warnings
         );
+    }
+
+    /// A source citation and a Talmud reference print all their words in the
+    /// ODT: the sefer and its place, the masechta and the daf.
+    #[test]
+    fn a_source_citation_and_a_gemara_keep_all_their_words() {
+        let body = "ראו #ציון_מקור(\"ברכות\", מקום: \"ל״ה ע״א\") וכן #גמרא(\"שבת\", \"ג.\").\n";
+        let (_exported, files) = package(body, &rtl_setup(), &Assets::default());
+        let content = text_of(&files, "content.xml");
+        assert!(content.contains("ברכות ל״ה ע״א"), "{content}");
+        assert!(content.contains("שבת ג."), "{content}");
     }
 }

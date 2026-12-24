@@ -706,6 +706,69 @@ pub fn is_index_mark(call: &Call) -> bool {
     mark_record(call).is_some()
 }
 
+/// The words a collected mark prints, for a writer that keeps the text but
+/// cannot build the index: `#ציון_מקור("ברכות", מקום: "ל״ה ע״א")` prints the
+/// sefer and its place, and `#גמרא("שבת", "ג.")` prints both halves.
+///
+/// A call whose positional arguments already hold content is left to the
+/// ordinary content walker, which writes that content itself.
+#[must_use]
+pub fn mark_printed(call: &Call) -> Option<String> {
+    let Command::Vocab(name) = &call.command else {
+        return None;
+    };
+    let args = call.args.as_ref()?;
+    if args
+        .positional
+        .iter()
+        .any(|value| matches!(value, Value::Content(_) | Value::Inline(_)))
+    {
+        return None;
+    }
+    let text_at = |i: usize| args.positional.get(i).map(value_text).unwrap_or_default();
+    let named = |names: &[&str]| {
+        args.named
+            .iter()
+            .find(|o| names.contains(&o.name.as_str()))
+            .map(|o| value_text(&o.value).trim().to_string())
+            .unwrap_or_default()
+    };
+    match *name {
+        "ציון_מקור" => {
+            let own = text_at(1);
+            if !own.trim().is_empty() {
+                return Some(own.trim().to_string());
+            }
+            let sefer = text_at(0);
+            let canon = if sefer.trim().is_empty() {
+                String::new()
+            } else {
+                crate::sefarim::canonical(sefer.trim())
+            };
+            let place = named(&["מקום", "place"]);
+            let out = if place.is_empty() {
+                canon
+            } else {
+                format!("{} {}", canon.trim(), place.trim())
+                    .trim()
+                    .to_string()
+            };
+            (!out.is_empty()).then_some(out)
+        }
+        "גמרא" => {
+            let joined = args
+                .positional
+                .iter()
+                .map(|value| value_text(value).trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ");
+            (!joined.is_empty()).then_some(joined)
+        }
+        _ => None,
+    }
+}
+
 /// One mark call as the register records it, if it is one.
 fn mark_record(call: &Call) -> Option<IndexMark> {
     let Command::Vocab(name) = &call.command else {

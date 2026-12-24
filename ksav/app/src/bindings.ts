@@ -523,11 +523,18 @@ export function keybindingsFrom(changed: Record<string, string> | undefined): Re
  * something of their own, redo does not also answer to it — two actions on one
  * combination is a keystroke whose effect depends on which list was consulted
  * first, which is not a thing anybody can debug from the writing side.
+ *
+ * An alias also belongs to an action that has a key of its own. Clearing an
+ * action's chord in Settings is an instruction to leave it unbound, so an alias
+ * must not turn that into "still bound to the other combination": the row's
+ * clear button was honest about the primary key and silently ignored by the
+ * alias, and the key the writer removed stayed live.
  */
 export function aliasesInForce(bound: Record<string, string>): Record<string, string[]> {
   const claimed = new Set(Object.values(bound));
   const out: Record<string, string[]> = {};
   for (const [id, keys] of Object.entries(KEY_ALIASES)) {
+    if (!bound[id]) continue;
     const free = keys.filter((key) => !claimed.has(key));
     if (free.length) out[id] = free;
   }

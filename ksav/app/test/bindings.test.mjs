@@ -11,6 +11,7 @@
 import { check, ok, notOk } from "./harness.mjs";
 import {
   eventToKey,
+  actionOnChord,
   DEFAULT_KEYS,
   KEY_ALIASES,
   RENAMED_ACTIONS,
@@ -280,6 +281,17 @@ export async function run() {
   {
     const moved = aliasesInForce(keybindingsFrom({ redo: "F4" }));
     ok("moving an action keeps its alias", moved.redo?.includes("Mod-Shift-z"));
+  }
+
+  // Clearing an action's key is not moving it: the alias must go with it, or
+  // the row's `×` in the keys drawer leaves a key on the action that answers
+  // to a chord the writer just removed.
+  {
+    const bound = keybindingsFrom({ redo: "", footnote: "" });
+    notOk("clearing redo's own key clears its alias too", aliasesInForce(bound).redo);
+    notOk("clearing footnote's own key clears its alias too", aliasesInForce(bound).footnote);
+    check("and the alias chord runs nothing", actionOnChord(bound, "Mod-Shift-z"), undefined);
+    check("…for either action", actionOnChord(bound, "Mod-Alt-f"), undefined);
   }
 
   // ------------------------------------------------------------ who holds a key

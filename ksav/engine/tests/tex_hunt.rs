@@ -9,6 +9,12 @@ fn read(source: &str, config: &DocConfig) -> Document {
     Document::read(source, config, &Assets::default())
 }
 
+fn body_of(tex: &str) -> &str {
+    let start = tex.find("\\begin{document}").unwrap() + "\\begin{document}".len();
+    let end = tex.rfind("\\end{document}").unwrap();
+    &tex[start..end]
+}
+
 /// A makeindex key's `"` is syntax, not printed text: the LaTeX escaper used
 /// to turn it into `\textquotedbl{}`, which left `!`, `@` and `|` active in
 /// the index entry.
@@ -51,4 +57,29 @@ fn control_characters_in_prose_never_reach_either_tex_source() {
             "{name}: the prose's control characters were not turned into spaces:\n{tex}"
         );
     }
+}
+
+/// After `\endnumbering` there is no numbered text to open. A kept region's
+/// title used to be written as a `\pstart … \pend` paragraph there.
+#[test]
+fn a_kept_region_title_is_not_numbered_after_the_numbering_ends() {
+    let source = "#אזור(\"מקורות\", מיקום: \"סוף\", כותרת: [מראי מקומות])\n\n\
+                  מלים#הערה(אזור: \"מקורות\")[מקור].\n";
+    let config = DocConfig {
+        line_numbers: 5,
+        ..DocConfig::default()
+    };
+    let doc = read(source, &config);
+    let tex = latex::emit(&doc);
+    let body = body_of(&tex);
+    let end = body.find("\\endnumbering").expect(body);
+    let after = &body[end..];
+    assert!(
+        after.contains("\\ksavregiontitle{מראי מקומות}"),
+        "the title is not printed whole:\n{body}"
+    );
+    assert!(
+        !after.contains("\\pstart"),
+        "a \\pstart was opened after the numbering ended:\n{body}"
+    );
 }

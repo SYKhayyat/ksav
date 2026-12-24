@@ -44,7 +44,7 @@ import { ask, askText } from "./formmodal";
 import { troubleSaid } from "./diagnostics";
 import * as paneplaces from "./paneplaces";
 import { updateCounts } from "./wordcount";
-import { noteIndexLanded, onIndexInstall } from "./notes";
+import { indexDescribes, noteIndexLanded, onIndexInstall } from "./notes";
 
 /**
  * What the switch machine borrows from the shell: the state factory (the
@@ -583,8 +583,21 @@ let derivedWindow: { id: string; shape: string } | null = null;
  * own (a tab's arrangement handed over), and is not recorded as a derivation.
  */
 export function windowOpened(doc: { id: string; body: string; layout?: unknown }, tree: panes.PaneNode): void {
-  const derived = panes.validTree(doc.layout) === null && layouts.shape(tree) === layouts.shape(layouts.layoutFor(doc.body));
-  derivedWindow = derived ? { id: doc.id, shape: layouts.shape(tree) } : null;
+  const shape = layouts.shape(tree);
+  const pending = layouts.shape(layouts.plainLayout());
+  const derived = layouts.shape(layouts.layoutFor(doc.body));
+  const isDerived = panes.validTree(doc.layout) === null && (shape === derived || shape === pending);
+  derivedWindow = isDerived ? { id: doc.id, shape } : null;
+  // The note index can land between `layoutOf` (which built the pending
+  // body-only tree) and this call, and its install event has then already
+  // fired while the window was still being opened. The window is recorded as
+  // derived above, but nothing is left to tell it so: draw it now from the
+  // answer that is already in hand, or the note boxes never appear at all.
+  if (isDerived && shape !== derived && indexDescribes(doc.body)) {
+    queueMicrotask(() => {
+      if (derivedWindow?.id === doc.id) noteIndexInstalled(doc.body);
+    });
+  }
 }
 
 /**
@@ -608,9 +621,13 @@ export function noteIndexInstalled(text: string): boolean {
       const next = layouts.layoutFor(text);
       const shape = layouts.shape(next);
       if (shape !== opened.shape) {
-        // `setPaneTree` rebuilds the panes itself; a second rebuild here would
-        // destroy and recreate every editor a second time for one answer.
+        // The tree is put on screen as well as into state: `setPaneTree` only
+        // assigns it, and a narrowed box drawn from the state while the DOM
+        // still holds the one pane the index was pending for is a window that
+        // never grows its notes boxes at all.
         panestate.setPaneTree(next);
+        panestate.setFocusedPane(null);
+        panestate.paneWiring().rebuildPanes();
         // The focused pane is left as it is: the boxes that survived are new
         // leaves with new ids, and `panehost.renderPanes` seeds them from the
         // focused pane's state — the same document's, so the caret, the undo

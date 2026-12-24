@@ -18,8 +18,8 @@ use super::package::{
     measure_cm, measure_option, para_shape, single_call, ParaShape, Warning, ZipEntry,
 };
 use super::{
-    Block, BlockKind, Call, Cell, Command, Document, Flow, Heading, Image, Index, Inline, List,
-    ListEntry, ListKind, Mark, Marked, Note, Placement, Table, Value,
+    Block, BlockKind, Call, Cell, Command, Contents, Document, Flow, Heading, Image, Index, Inline,
+    List, ListEntry, ListKind, Mark, Marked, Note, Placement, Table, Value,
 };
 use crate::assets::Assets;
 use crate::DocConfig;
@@ -217,7 +217,7 @@ impl Exporter<'_> {
         match &block.kind {
             BlockKind::Paragraph(inlines) => self.write_paragraph_block(inlines),
             BlockKind::Heading(h) => self.write_heading(h),
-            BlockKind::Contents(_) => self.write_contents(),
+            BlockKind::Contents(c) => self.write_contents(c),
             BlockKind::Index(i) => self.write_index(i),
             BlockKind::List(l) => self.write_list(l, level),
             BlockKind::Table(t) => self.write_table(t),
@@ -363,10 +363,21 @@ impl Exporter<'_> {
 
     /// The document's own list of headings as real HTML anchors into each
     /// heading, linked into the heading's chapter when that is another file.
-    fn write_contents(&mut self) {
-        let entries = self.toc_entries.clone();
-        self.out
-            .push_str("<nav class=\"contents\"><h2>תוכן העניינים</h2><ol class=\"toc\">");
+    fn write_contents(&mut self, contents: &Contents) {
+        let depth = package::contents_depth(&contents.options);
+        let entries: Vec<package::ContentsEntry> = self
+            .toc_entries
+            .iter()
+            .filter(|entry| depth.is_none_or(|d| entry.level <= d))
+            .cloned()
+            .collect();
+        self.out.push_str("<nav class=\"contents\">");
+        if let Some(title) =
+            package::contents_title(&contents.options, crate::config::effective_lang(self.cfg))
+        {
+            self.out.push_str(&format!("<h2>{}</h2>", escape_text(&title)));
+        }
+        self.out.push_str("<ol class=\"toc\">");
         for entry in &entries {
             let bookmark = format!("ksav_toc_{}", entry.index);
             let id = self.bookmark_id(&bookmark);
@@ -1593,6 +1604,19 @@ mod tests {
             "contents was warned about: {:?}",
             exported.warnings
         );
+    }
+
+    #[test]
+    fn contents_honours_its_depth_and_title() {
+        let body = "#תוכן(עומק: 1, כותרת: \"ראשי\")\n\n#כותרת1[אחד]\n\n#כותרת2[שניים]\n";
+        let cfg = rtl_setup();
+        let (_exported, files) = package(body, &cfg, &Assets::default());
+        let one = text_of(&files, "OEBPS/text/chapter1.xhtml");
+        let nav = &one[one.find("<nav class=\"contents\">").expect("a contents nav")
+            ..one.find("</nav>").expect("a contents end")];
+        assert!(nav.contains("ראשי"), "the contents title is missing: {nav}");
+        assert!(nav.contains("אחד"), "{nav}");
+        assert!(!nav.contains("שניים"), "a level-2 heading was listed under depth 1: {nav}");
     }
 
     #[test]

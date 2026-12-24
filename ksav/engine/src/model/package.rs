@@ -565,6 +565,33 @@ pub fn contents_entries(flow: &Flow) -> Vec<ContentsEntry> {
     out
 }
 
+/// How deep the contents go, from `#תוכן(עומק: n)` — `None` is every level.
+#[must_use]
+pub fn contents_depth(options: &[Opt]) -> Option<u32> {
+    match option_value(options, &["עומק", "depth"]) {
+        Some(Value::Int(n)) if *n > 0 => u32::try_from(*n).ok(),
+        _ => None,
+    }
+}
+
+/// The title over the contents, from `#תוכן(כותרת: …)`. `None` is no title at
+/// all; an absent or `auto` title is the document language's own.
+#[must_use]
+pub fn contents_title(options: &[Opt], lang: &str) -> Option<String> {
+    match option_value(options, &["כותרת", "title"]) {
+        None | Some(Value::Auto) => Some(if lang == "he" {
+            "תוכן העניינים".to_string()
+        } else {
+            "Contents".to_string()
+        }),
+        Some(Value::None) => None,
+        Some(value) => {
+            let text = value_text(value).trim().to_string();
+            (!text.is_empty()).then_some(text)
+        }
+    }
+}
+
 fn collect_contents(flow: &Flow, index: &mut u32, out: &mut Vec<ContentsEntry>) {
     for block in &flow.blocks {
         match &block.kind {

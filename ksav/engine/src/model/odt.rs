@@ -15,8 +15,8 @@ use super::package::{
     list_start, measure_cm, measure_option, para_shape, single_call, ParaShape, Warning, ZipEntry,
 };
 use super::{
-    Block, BlockKind, Call, Cell, Command, Document, Flow, Heading, Image, Index, Inline, List,
-    ListEntry, ListKind, Mark, Marked, Note, Placement, Table, Value,
+    Block, BlockKind, Call, Cell, Command, Contents, Document, Flow, Heading, Image, Index, Inline,
+    List, ListEntry, ListKind, Mark, Marked, Note, Placement, Table, Value,
 };
 use crate::assets::Assets;
 use crate::DocConfig;
@@ -158,7 +158,7 @@ impl Exporter<'_> {
         match &block.kind {
             BlockKind::Paragraph(inlines) => self.write_paragraph_block(inlines),
             BlockKind::Heading(h) => self.write_heading(h, false),
-            BlockKind::Contents(_) => self.write_contents(),
+            BlockKind::Contents(c) => self.write_contents(c),
             BlockKind::Index(i) => self.write_index(i),
             BlockKind::List(l) => self.write_list(l, level),
             BlockKind::Table(t) => self.write_table(t),
@@ -326,15 +326,33 @@ impl Exporter<'_> {
 
     /// A real ODF table of contents: every heading, each entry linked to the
     /// bookmark on its heading.
-    fn write_contents(&mut self) {
-        let entries = self.toc_entries.clone();
-        self.out.push_str(
-            "<text:table-of-content text:name=\"Contents\">\
-             <text:table-of-content-source text:outline-level=\"10\">\
-             <text:index-title-template text:style-name=\"Heading_20_1\">תוכן העניינים</text:index-title-template>\
-             </text:table-of-content-source><text:index-body>\
-             <text:index-title text:name=\"Contents_Head\"><text:p text:style-name=\"Heading_20_1\">תוכן העניינים</text:p></text:index-title>",
-        );
+    fn write_contents(&mut self, contents: &Contents) {
+        let depth = package::contents_depth(&contents.options);
+        let entries: Vec<package::ContentsEntry> = self
+            .toc_entries
+            .iter()
+            .filter(|entry| depth.is_none_or(|d| entry.level <= d))
+            .cloned()
+            .collect();
+        let title =
+            package::contents_title(&contents.options, crate::config::effective_lang(self.cfg));
+        let outline_level = entries.iter().map(|e| e.level).max().unwrap_or(1).max(1);
+        self.out.push_str(&format!(
+            "<text:table-of-content text:name=\"Contents\"><text:table-of-content-source text:outline-level=\"{outline_level}\">"
+        ));
+        if let Some(title) = &title {
+            self.out.push_str(&format!(
+                "<text:index-title-template text:style-name=\"Heading_20_1\">{}</text:index-title-template>",
+                escape_text(title)
+            ));
+        }
+        self.out.push_str("</text:table-of-content-source><text:index-body>");
+        if let Some(title) = &title {
+            self.out.push_str(&format!(
+                "<text:index-title text:name=\"Contents_Head\"><text:p text:style-name=\"Heading_20_1\">{}</text:p></text:index-title>",
+                escape_text(title)
+            ));
+        }
         for entry in &entries {
             self.out
                 .push_str("<text:p text:style-name=\"Text_20_body\">");
@@ -1816,6 +1834,23 @@ mod tests {
             "contents was warned about: {:?}",
             exported.warnings
         );
+    }
+
+    #[test]
+    fn contents_honours_its_depth_and_title() {
+        let body = "#תוכן(עומק: 1, כותרת: \"ראשי\")\n\n#כותרת1[אחד]\n\n#כותרת2[שניים]\n";
+        let cfg = rtl_setup();
+        let (_exported, files) = package(body, &cfg, &Assets::default());
+        let content = text_of(&files, "content.xml");
+        let start = content.find("<text:table-of-content").expect("a contents");
+        let end = content.find("</text:table-of-content>").expect("a contents end");
+        let toc = &content[start..end];
+        assert!(toc.contains("ראשי"), "the contents title is missing: {toc}");
+        assert!(toc.contains("אחד"), "{toc}");
+        assert!(!toc.contains("שניים"), "a level-2 heading was listed under depth 1: {toc}");
+        let (_exported, files) = package("#תוכן(כותרת: none)\n\n#כותרת1[אחד]\n", &cfg, &Assets::default());
+        let content = text_of(&files, "content.xml");
+        assert!(!content.contains("תוכן העניינים"), "{content}");
     }
 
     #[test]

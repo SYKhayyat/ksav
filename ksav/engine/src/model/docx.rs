@@ -34,9 +34,9 @@ use std::io::Write;
 use super::package;
 use super::paint;
 use super::{
-    Block, BlockKind, Call, Cell, ChannelDecl, Command, Document, Flow, Foreign, Heading, Image,
-    Index, Inline, List, ListEntry, ListKind, Mark, Marked, Note, Opt, Placement, Table, Unit,
-    Value,
+    Block, BlockKind, Call, Cell, ChannelDecl, Command, Contents, Document, Flow, Foreign, Heading,
+    Image, Index, Inline, List, ListEntry, ListKind, Mark, Marked, Note, Opt, Placement, Table,
+    Unit, Value,
 };
 use crate::assets::Assets;
 use crate::DocConfig;
@@ -232,7 +232,7 @@ impl Exporter<'_> {
         match &block.kind {
             BlockKind::Paragraph(inlines) => self.write_paragraph_block(inlines, list),
             BlockKind::Heading(h) => self.write_heading(h),
-            BlockKind::Contents(_) => self.write_contents(),
+            BlockKind::Contents(c) => self.write_contents(c),
             BlockKind::Index(i) => self.write_index(i),
             BlockKind::List(l) => self.write_list(l, level),
             BlockKind::Table(t) => self.write_table(t),
@@ -313,8 +313,34 @@ impl Exporter<'_> {
 
     /// A real Word table of contents: a `TOC` field whose result is the
     /// document's headings, each one linked to its heading's bookmark.
-    fn write_contents(&mut self) {
-        let entries = self.toc_entries.clone();
+    fn write_contents(&mut self, contents: &Contents) {
+        let depth = package::contents_depth(&contents.options);
+        let entries: Vec<package::ContentsEntry> = self
+            .toc_entries
+            .iter()
+            .filter(|entry| depth.is_none_or(|d| entry.level <= d))
+            .cloned()
+            .collect();
+        if let Some(title) =
+            package::contents_title(&contents.options, crate::config::effective_lang(self.cfg))
+        {
+            let align = self.default_align();
+            self.open_paragraph(
+                Some("Heading1"),
+                None,
+                Some(align),
+                &ParaExtra {
+                    outline: Some(0),
+                    ..ParaExtra::default()
+                },
+            );
+            let props = Props {
+                bold: self.base_bold,
+                ..Props::default()
+            };
+            self.write_text(&title, &props);
+            self.close_paragraph();
+        }
         if entries.is_empty() {
             self.out.push_str(
                 "<w:p><w:pPr></w:pPr><w:r><w:fldChar w:fldCharType=\"begin\"/></w:r>\
@@ -2874,6 +2900,24 @@ mod tests {
             "contents was warned about: {:?}",
             exported.warnings
         );
+    }
+
+    #[test]
+    fn contents_honours_its_depth_and_title() {
+        let body = "#תוכן(עומק: 1, כותרת: \"ראשי\")\n\n#כותרת1[אחד]\n\n#כותרת2[שניים]\n";
+        let cfg = rtl_setup();
+        let (_exported, files) = package(body, &cfg, &Assets::default());
+        let document = text_of(&files, "word/document.xml");
+        assert!(document.contains("ראשי"), "the contents title is missing: {document}");
+        assert!(document.contains("<w:hyperlink w:anchor=\"ksav_toc_1\">"), "{document}");
+        assert!(
+            !document.contains("<w:hyperlink w:anchor=\"ksav_toc_2\">"),
+            "a level-2 heading was listed under depth 1: {document}"
+        );
+        // `כותרת: none` prints no title at all.
+        let (_exported, files) = package("#תוכן(כותרת: none)\n\n#כותרת1[אחד]\n", &cfg, &Assets::default());
+        let document = text_of(&files, "word/document.xml");
+        assert!(!document.contains("תוכן העניינים"), "{document}");
     }
 
     #[test]

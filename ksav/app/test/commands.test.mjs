@@ -38,6 +38,29 @@ export async function run() {
   check("Hebrew and Latin both", definedIn("#let mine(x)=x\n#let שלי(y)=y"), ["mine", "שלי"]);
   check("nothing is nothing", definedIn(""), []);
   check("prose is not a definition", definedIn("סתם טקסט"), []);
+  // A command that has been commented out, or that only appears inside a
+  // string or a raw block, is not bound by the preamble and must not be
+  // offered as one.
+  check(
+    "a commented-out definition is not offered",
+    definedIn("// #let ישן(x) = x\n#let פעיל(x) = x"),
+    ["פעיל"],
+  );
+  check(
+    "a definition inside a block comment is not offered",
+    definedIn("/* #let חבוי(x) = x */\n#let גלוי(x) = x"),
+    ["גלוי"],
+  );
+  check(
+    "a #let inside a string is not offered",
+    definedIn('#let הודעה = "#let מזויף(x) = x"'),
+    ["הודעה"],
+  );
+  check(
+    "a #let inside a raw code block is not offered",
+    definedIn("```\n#let לדוגמה(x) = x\n```\n#let אמיתי(x) = x"),
+    ["אמיתי"],
+  );
 
   // ------------------------------------------------- the document's own win
   let names = available(REGISTRY, YOURS).map((c) => c.name);

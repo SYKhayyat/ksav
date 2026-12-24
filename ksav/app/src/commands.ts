@@ -25,7 +25,7 @@
 import type { CommandDef } from "./api";
 import * as runtime from "./runtime";
 import { settings } from "./settings";
-import { nameEnd } from "./spans";
+import { nameEnd, scan } from "./spans";
 
 /** One command a writer can type, from wherever it came from. */
 export interface Available {
@@ -74,13 +74,22 @@ export function preambleInForce(): Preamble {
 export function definedIn(preamble: string): string[] {
   // The keyword is matched here; the name after it is read by `spans.nameEnd`,
   // which is the one rule about what a name is made of (#304).
+  //
+  // A definition in a comment, a raw block or a string is not a definition:
+  // commenting a command out used to leave it in the palette and the `#`
+  // completion, where picking it inserted a name the compiler never bound.
+  // Those regions are the scanner's, not a second parser's.
+  const lexical = scan(preamble);
+  const ignored = [...lexical.comments, ...lexical.recoveryComments, ...lexical.raws, ...lexical.strings];
+  const inQuiet = (from: number, to: number) =>
+    ignored.some((r) => from < r.to && to > r.from);
   const out: string[] = [];
   const keyword = /#?let\s+/gu;
   let m: RegExpExecArray | null;
   while ((m = keyword.exec(preamble)) !== null) {
     const at = m.index + m[0].length;
     const end = nameEnd(preamble, at);
-    if (end > at) out.push(preamble.slice(at, end));
+    if (end > at && !inQuiet(m.index, end)) out.push(preamble.slice(at, end));
     keyword.lastIndex = Math.max(keyword.lastIndex, end);
   }
   return out;

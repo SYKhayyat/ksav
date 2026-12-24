@@ -34,7 +34,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { SRC } from "../tools/paths.mjs";
 
-/** The modules the 6.4k-line pane system was measured over in #314. */
+/** The `pane*.ts` modules the 6.4k-line pane system was measured over in #314. */
 const PANE_MODULES = [
   "panes.ts",
   "panestate.ts",
@@ -46,6 +46,7 @@ const PANE_MODULES = [
   "paneplaces.ts",
   "panelviews.ts",
   "panels.ts",
+  "panelrows.ts",
 ];
 
 /**

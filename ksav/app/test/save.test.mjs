@@ -387,6 +387,57 @@ export async function run() {
     }
 
     {
+      // Attaching an asset names its document before the file is read and the
+      // write is queued. Both awaits can outlive a switch: reading
+      // `runtime.currentDoc` after them attached the image to the arriving
+      // document and left the one the writer attached it to without it.
+      const a = await docs.createDoc("מקור", "גוף א");
+      const b = await docs.createDoc("אחר", "גוף ב");
+      runtime.setCurrentDoc(a);
+      runtime.setCurrentBinding(null);
+      runtime.setView({
+        state: { doc: { toString: () => "גוף א", length: 5 } },
+        dispatch() {},
+        focus() {},
+      });
+      const RealFileReader = globalThis.FileReader;
+      globalThis.FileReader = class {
+        readAsDataURL() {
+          this.result = "data:image/png;base64,YQ==";
+          queueMicrotask(() => this.onload());
+        }
+      };
+      try {
+        let release;
+        const holding = serialized(() => new Promise((r) => { release = r; }));
+        await new Promise((r) => setTimeout(r, 0));
+        const attaching = assets.attachAsset({ name: "pic.png", size: 4 }, "image");
+        await new Promise((r) => setTimeout(r, 0));
+        // The writer opens another sefer while the attachment waits its turn.
+        runtime.setCurrentDoc(b);
+        runtime.setView({
+          state: { doc: { toString: () => "גוף ב", length: 5 } },
+          dispatch() {},
+          focus() {},
+        });
+        release();
+        await Promise.all([holding, attaching]);
+        const backA = await docs.getDoc(a.id);
+        const backB = await docs.getDoc(b.id);
+        ok(
+          "an asset attached just before a switch lands on the document it was attached to",
+          !!backA && backA.assets.some((x) => x.name === "pic.png"),
+        );
+        ok(
+          "…and not on the document that arrived while it was reading",
+          !backB || !backB.assets.some((x) => x.name === "pic.png"),
+        );
+      } finally {
+        globalThis.FileReader = RealFileReader;
+      }
+    }
+
+    {
       // Switching documents suspends saving, so the outgoing document's text
       // cannot be written over the incoming one. That flag is the whole reason
       // `runtime.switching` exists and nothing asserted it.

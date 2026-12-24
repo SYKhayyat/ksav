@@ -252,3 +252,23 @@ export function asked(
     },
   );
 }
+
+/**
+ * The edit the engine answers for one operation, asked rather than read off the
+ * shelf.
+ *
+ * What `asked` cannot do for a control that has no second press: the paragraph
+ * style box is used once and the writer expects the line to change. The shelf
+ * answers null until the ask lands, so a heading level picked from the box did
+ * nothing at all unless that same question had happened to be asked before.
+ */
+export async function editNow(
+  doc: string,
+  at: number,
+  op: HeadingEditOp,
+  args: Args = {},
+): Promise<Edit | null> {
+  const did = await headingEdit(doc, at, op, args).catch(() => null);
+  const edit = did?.edit ?? null;
+  return edit ? { text: edit.text, caret: edit.caret } : null;
+}

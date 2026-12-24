@@ -225,7 +225,7 @@ export function paragraphStyleControl(): HTMLElement {
     title: t("headingLevel"),
     "aria-label": t("headingLevel"),
   });
-  level.addEventListener("change", () => {
+  const applyLevelNumber = () => {
     const want = parseInt(level.value, 10);
     if (!Number.isFinite(want) || want < 1) {
       runtime.setStatus(t("headingLevelRange"), "warn");
@@ -233,6 +233,16 @@ export function paragraphStyleControl(): HTMLElement {
       return;
     }
     applyParagraphStyle(String(want));
+  };
+  level.addEventListener("change", applyLevelNumber);
+  // Enter applies the number as it is typed: the box's `change` event waits for
+  // a blur, and a writer who has typed 4 and pressed Enter has said what they
+  // want. The level was left a plain paragraph until they clicked elsewhere.
+  level.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    applyLevelNumber();
+    level.blur();
   });
 
   return el("span", { class: "tb-split" }, [

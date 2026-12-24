@@ -81,6 +81,7 @@ import { docLangAt, snippetAt } from "./insertion";
 import { DEFAULT_NOTE_KIND, opensNoteBody, tieredNoteSnippet } from "./note-commands";
 import {
   commandAt,
+  inBody,
   scan as scanSpans,
   splitArgsRaw,
   topLevelColon,
@@ -153,6 +154,22 @@ export function noteFor(snippet: string): { pick: NotePick; marker: string } | n
  * writes for a text the engine has not answered about yet is tier א.
  */
 export function noteDepthAt(doc: string, pos: number): number {
+  // The index is the answer once it describes this text; before the engine's
+  // answer lands (a note marker typed a moment ago, refused by the shift), the
+  // scan is the same containment question the index asks, and answering 0
+  // there made `Ctrl+Shift+N` insert tier א beside the note instead of tier ב
+  // inside it. It is the depth the caret stands in, not a claim about the list.
+  if (!indexDescribes(doc)) {
+    const sc = scanSpans(doc);
+    let depth = 0;
+    for (const n of sc.nodes) {
+      if (!n.hash) continue;
+      const name = canonicalName(n.name);
+      if (!opensNoteBody(name)) continue;
+      if (inBody(sc, n, pos)) depth++;
+    }
+    return depth;
+  }
   let best = -1;
   for (const n of notesIn(doc)) {
     if (n.hasBody && n.bodyFrom <= pos && pos <= n.bodyTo && n.depth > best) best = n.depth;

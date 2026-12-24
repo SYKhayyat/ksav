@@ -1226,7 +1226,13 @@ function installHooks() {
     foldToLevel,
     foldListsToDepth,
     hiddenBreak,
-    runStructureAction,
+    // A control pressed once — the paragraph style box, a ribbon button, the
+    // palette — has no second press to wait for. When the answer for this
+    // caret is not on the shelf yet, ask and apply it rather than doing
+    // nothing; the keymap keeps its own path so a key it does not own still
+    // falls through to the editor.
+    runStructureAction: (action, sticky) =>
+      runStructureAction(action, sticky) || (action.resolve ? runStructureActionWhenReady(action, sticky) : false),
     makeListHere,
     applyCustomStyle,
     unwrapCustomStyle,

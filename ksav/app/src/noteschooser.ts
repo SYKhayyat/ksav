@@ -38,7 +38,7 @@ import * as docs from "./docs";
 import { el } from "./dom";
 import { scheduleCompile } from "./compile";
 import { contextOf } from "./boxlayers";
-import { followIntoNote } from "./notenav";
+import { followIntoNote, setNoteBack } from "./notenav";
 import * as panes from "./panes";
 import * as panestate from "./panestate";
 import { voidAction } from "./asyncaction";
@@ -190,6 +190,12 @@ export async function applyNotePick(
   // the note. The box is picked by the scope the new note belongs to (its
   // depth); the pending list lets the caret stand at the position the edit
   // left until the note index catches up.
+  // The box the note was written from, read before focus moves: Esc returns
+  // to the marker there, and `followIntoNote` only records that return when it
+  // is told the origin is the other box. Passing the notes box it had just
+  // focused made `origin === into` and left Esc with nowhere to go.
+  const origin = runtime.view;
+  const originBox = contextOf(origin).box;
   const box = boxForDepth(depth + 1, series) ?? openBoxFor(depth + 1, series);
   const target = panestate.paneViewOf(box.id);
   if (target) {
@@ -197,8 +203,13 @@ export async function applyNotePick(
     target.focus();
     panestate.setActivePane(box.id);
   }
+  // The way back for Esc, recorded now: the engine's `noteFlow` answer that
+  // `followIntoNote` waits for can arrive after the writer has already pressed
+  // Esc. A deferred note's marker is not at the selection, so it keeps the
+  // follow-up's own answer.
+  if (!defersBody(home)) setNoteBack(originBox, box.id, from, from + markerText.length);
   // …and then the follow-up, when the one it was typed in does not show it.
-  void followIntoNote(contextOf(runtime.view).box, runtime.view);
+  void followIntoNote(originBox, origin);
 }
 
 /**

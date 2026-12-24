@@ -31,7 +31,9 @@ import { noteFlow, remembered, rememberedNow } from "./edits";
 import * as panes from "./panes";
 import * as panestate from "./panestate";
 import { narrowedTo, reaches } from "./narrowing";
-import { docTextOf } from "./spans";
+import { docTextOf, scan as scanSpans, stackAt } from "./spans";
+import { canonicalName } from "./mode";
+import { opensNoteBody } from "./note-commands";
 import type * as views from "./views";
 
 type NoteDelete = "twoStep" | "immediate";
@@ -235,31 +237,26 @@ export function returnFrom(v: EditorView): boolean {
   if (!back || panestate.paneViewOf(back.into) !== v) return false;
   const doc = docTextOf(v.state.doc);
   const pos = v.state.selection.main.head;
-  const mine = back;
-  // The answer has to be for the note the caret is still in: returning on the
-  // first Escape after a click asked the engine for an answer that had not
-  // landed yet, treated the pending question as "not a note", and threw the
-  // way back away. So a miss keeps `back` and finishes when the answer lands.
-  const go = (answer: NoteFlowAnswer | null): boolean => {
-    if (back !== mine) return false;
-    if (docTextOf(v.state.doc) !== doc) return false;
-    if (v.state.selection.main.head !== pos) return false;
-    const note = answer ? noteOf(answer.note) : null;
-    if (!note || note.from !== mine.note) {
-      back = null;
-      return false;
-    }
-    back = null;
-    return caretIn(mine.from, note.to);
-  };
-  const key = `at:${pos}`;
-  const answer = remembered<NoteFlowAnswer>(key, doc, () => noteFlow(doc, "at", { pos }));
-  if (answer) return go(answer);
-  void rememberedNow<NoteFlowAnswer>(key, doc, () => noteFlow(doc, "at", { pos })).then(
-    (late) => go(late ?? null),
-    () => go(null),
+  // The caret is still in the note it was taken into — asked of the scan, not
+  // of the engine. The old ask went through the shelf, so an Esc pressed before
+  // the note index answered did nothing and threw the way back away: a writer
+  // who pressed the note key and then Esc had to click back into the body.
+  const marker = stackAt(scanSpans(doc), pos).find(
+    (n) => n.hash && n.from === back!.note && opensNoteBody(canonicalName(n.name)),
   );
-  return true;
+  if (!marker) {
+    back = null;
+    return false;
+  }
+  const { from } = back;
+  back = null;
+  // Where the marker ends now, which is further on if the note was typed in.
+  return caretIn(from, marker.to);
+}
+
+/** Record the way back to the marker now, before any engine answer lands. */
+export function setNoteBack(origin: string | null, into: string, noteFrom: number, noteAfter: number): void {
+  back = { from: origin, at: noteAfter, into, note: noteFrom };
 }
 
 /** Esc, in the box a note was just entered in. */
@@ -303,8 +300,17 @@ export function deleteIntoNote(
     // marker — and the hold swallowed the key so nothing was deleted.
     if (answer.hold) return view.state.selection.main.from === view.state.selection.main.to;
     if (!answer.edit) return false;
+    // An answer about a *part* of the selection is not a deletion of the
+    // selection. Selecting the whole document and pressing Delete asked the
+    // engine about a selection holding a title and a note, and it answered with
+    // the title unwrapped — leaving its words behind in a document the writer
+    // had just cleared. The note delete applies when it covers what was
+    // selected; anything narrower is the editor's own delete.
+    const selNow = view.state.selection.main;
+    const change = answer.edit.change ?? minimalChange(doc, answer.edit.text);
+    if (!selNow.empty && change && (change.from > selNow.from || change.to < selNow.to)) return false;
     view.dispatch({
-      changes: answer.edit.change ?? minimalChange(doc, answer.edit.text),
+      changes: change,
       selection: { anchor: answer.edit.caret },
       userEvent: "delete.note",
     });

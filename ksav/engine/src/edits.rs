@@ -515,6 +515,44 @@ fn move_item(
     Some((text, moved + (pos - item.from)))
 }
 
+/// Whether the argument form `bracket_lists` writes carries all of a list's
+/// text across (#487).
+///
+/// The rewrite copies one body per item and nothing else. So it is lossless
+/// only when every body of the list holds item calls separated by whitespace,
+/// with no loose text before, between or after them, and each item has at most
+/// one body and no arguments of its own. A list that fails this is not offered
+/// the conversion at all rather than losing the text between its items.
+fn bracket_list_keeps_its_text(doc: &str, n: &Node, kids: &[&Node]) -> bool {
+    if n.bodies.len() > 1 {
+        return false;
+    }
+    for k in kids {
+        if k.args.is_some() || k.bodies.len() > 1 {
+            return false;
+        }
+    }
+    for &(ba, bb) in &n.bodies {
+        let mut inside: Vec<&Node> = kids
+            .iter()
+            .copied()
+            .filter(|c| c.from >= ba && c.to <= bb)
+            .collect();
+        inside.sort_by_key(|c| c.from);
+        let mut at = ba;
+        for k in inside {
+            if k.from < at || !doc[at..k.from].trim().is_empty() {
+                return false;
+            }
+            at = k.to;
+        }
+        if at > bb || !doc[at..bb].trim().is_empty() {
+            return false;
+        }
+    }
+    true
+}
+
 pub(crate) fn bracket_lists(doc: &str, ns: &[Node]) -> Vec<Value> {
     let mut out = Vec::new();
     for n in ns {
@@ -532,6 +570,13 @@ pub(crate) fn bracket_lists(doc: &str, ns: &[Node]) -> Vec<Value> {
             if kids.iter().any(|c| c.from >= a && c.to <= b) {
                 continue;
             }
+        }
+        // #487: the argument form carries only one body per item and nothing
+        // else, so it is offered only when that rewrite keeps every piece of
+        // the list's text: no loose prose before, between or after the items,
+        // no item with a second body, and no item arguments of its own.
+        if !bracket_list_keeps_its_text(doc, n, &kids) {
+            continue;
         }
         let item = if n.lang_is_en() { "item" } else { "פריט" };
         let mut parts: Vec<String> = Vec::new();

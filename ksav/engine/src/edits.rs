@@ -1991,116 +1991,124 @@ pub fn structure_request(input: &str) -> Reply {
         Err(r) => return r,
     };
     let op = v.get("op").and_then(Value::as_str).unwrap_or("at");
-    let facts = scan_bytes(text, false);
-    let ns = nodes(text, &facts);
-    let notes = crate::noteindex::Doc::new(text, Rules::app()).notes();
-    let note_at = |p: usize| -> Option<(usize, usize)> {
-        notes
-            .iter()
-            .filter(|n| {
-                let here = (n.from <= p && p <= n.to)
-                    || (n.has_body && n.body_from <= p && p <= n.body_to)
-                    || n.deferred
-                        .as_ref()
-                        .and_then(|d| d.def.as_ref())
-                        .is_some_and(|r| r.start <= p && p <= r.end);
-                here
-            })
-            .max_by_key(|n| (n.depth, n.from))
-            .map(|n| (n.from, n.depth))
-    };
-    let answer_at = |p: usize| -> Value {
-        let list = list_at(text, &ns, p);
-        let table = table_at(text, &facts, &ns, p);
-        let note = note_at(p);
-        let hs = headings_list(text, &facts, &ns);
-        let section = hs.iter().filter(|h| h.0 <= p).max_by_key(|h| h.0);
-        let (lf, lt) = line_bounds(text, p);
-        let line = text[lf..lt].trim();
-        let mut spans: Vec<(&str, usize)> = Vec::new();
-        if let Some(l) = &list {
-            spans.push(("list", l.from));
-        }
-        if let Some(t) = &table {
-            spans.push(("table", t.from));
-        }
-        if let Some((from, _)) = note {
-            spans.push(("note", from));
-        }
-        let structure = spans
-            .iter()
-            .max_by_key(|(_, from)| *from)
-            .map(|(s, _)| *s)
-            .or_else(|| {
-                if section.is_some() && !line.is_empty() {
-                    Some("heading")
-                } else {
-                    None
+    // The document key the editor's mirrors already send with `notes` and `scan`
+    // (#238). With it, the byte scan and the note list come from the held
+    // document (`kindex.rs`) instead of being rebuilt from the text on every
+    // keystroke and every caret move; without it — a stateless caller, the
+    // tests — the same answer is built from the text, as it always was.
+    let doc = v.get("doc").and_then(Value::as_str);
+    crate::kindex::with_whole(doc, text, Rules::app(), |whole| {
+        let facts = &whole.scan.facts;
+        let ns = whole.scan.nodes.as_slice();
+        let notes = whole.notes;
+        let note_at = |p: usize| -> Option<(usize, usize)> {
+            notes
+                .iter()
+                .filter(|n| {
+                    let here = (n.from <= p && p <= n.to)
+                        || (n.has_body && n.body_from <= p && p <= n.body_to)
+                        || n.deferred
+                            .as_ref()
+                            .and_then(|d| d.def.as_ref())
+                            .is_some_and(|r| r.start <= p && p <= r.end);
+                    here
+                })
+                .max_by_key(|n| (n.depth, n.from))
+                .map(|n| (n.from, n.depth))
+        };
+        let answer_at = |p: usize| -> Value {
+            let list = list_at(text, ns, p);
+            let table = table_at(text, facts, ns, p);
+            let note = note_at(p);
+            let hs = headings_list(text, facts, ns);
+            let section = hs.iter().filter(|h| h.0 <= p).max_by_key(|h| h.0);
+            let (lf, lt) = line_bounds(text, p);
+            let line = text[lf..lt].trim();
+            let mut spans: Vec<(&str, usize)> = Vec::new();
+            if let Some(l) = &list {
+                spans.push(("list", l.from));
+            }
+            if let Some(t) = &table {
+                spans.push(("table", t.from));
+            }
+            if let Some((from, _)) = note {
+                spans.push(("note", from));
+            }
+            let structure = spans
+                .iter()
+                .max_by_key(|(_, from)| *from)
+                .map(|(s, _)| *s)
+                .or_else(|| {
+                    if section.is_some() && !line.is_empty() {
+                        Some("heading")
+                    } else {
+                        None
+                    }
+                });
+            let structure = match structure {
+                Some(s) => json!(s),
+                None => Value::Null,
+            };
+            let rows = match structure.as_str() {
+                Some("list") => {
+                    let l = list.as_ref().unwrap();
+                    let (_, index) = item_at(l, p, text, Some(facts), ns)
+                        .unwrap_or((l.items[0].clone(), l.items.len().saturating_sub(1)));
+                    json!({ "structure": "list", "row": index + 1, "rows": l.items.len(), "col": l.depth + 1, "cols": l.depth + 1 })
                 }
-            });
-        let structure = match structure {
-            Some(s) => json!(s),
-            None => Value::Null,
+                Some("heading") => {
+                    let h = section.unwrap();
+                    let idx = hs.iter().position(|x| x.0 == h.0).unwrap_or(0);
+                    json!({ "structure": "heading", "row": idx + 1, "rows": hs.len(), "col": h.2, "cols": 9 })
+                }
+                Some("note") => {
+                    let (_, depth) = note.unwrap();
+                    json!({ "structure": "note", "row": depth + 1, "rows": depth + 1, "col": 1, "cols": 1 })
+                }
+                Some("table") => {
+                    let t = table.as_ref().unwrap();
+                    let g = geometry(t);
+                    let (row, col) = g
+                        .grid
+                        .iter()
+                        .zip(t.cells.iter())
+                        .find(|(_, c)| p >= c.from && p <= c.to)
+                        .map(|(pl, _)| (pl.row, pl.col))
+                        .unwrap_or((g.rows.saturating_sub(1), g.cols.saturating_sub(1)));
+                    json!({ "structure": "table", "row": row + 1, "rows": g.rows.max(1), "col": col + 1, "cols": g.cols })
+                }
+                _ => Value::Null,
+            };
+            json!({ "structure": structure, "where": rows })
         };
-        let rows = match structure.as_str() {
-            Some("list") => {
-                let l = list.as_ref().unwrap();
-                let (_, index) = item_at(l, p, text, Some(&facts), &ns)
-                    .unwrap_or((l.items[0].clone(), l.items.len().saturating_sub(1)));
-                json!({ "structure": "list", "row": index + 1, "rows": l.items.len(), "col": l.depth + 1, "cols": l.depth + 1 })
-            }
-            Some("heading") => {
-                let h = section.unwrap();
-                let idx = hs.iter().position(|x| x.0 == h.0).unwrap_or(0);
-                json!({ "structure": "heading", "row": idx + 1, "rows": hs.len(), "col": h.2, "cols": 9 })
-            }
-            Some("note") => {
-                let (_, depth) = note.unwrap();
-                json!({ "structure": "note", "row": depth + 1, "rows": depth + 1, "col": 1, "cols": 1 })
-            }
-            Some("table") => {
-                let t = table.as_ref().unwrap();
-                let g = geometry(t);
-                let (row, col) = g
-                    .grid
-                    .iter()
-                    .zip(t.cells.iter())
-                    .find(|(_, c)| p >= c.from && p <= c.to)
-                    .map(|(pl, _)| (pl.row, pl.col))
-                    .unwrap_or((g.rows.saturating_sub(1), g.cols.saturating_sub(1)));
-                json!({ "structure": "table", "row": row + 1, "rows": g.rows.max(1), "col": col + 1, "cols": g.cols })
-            }
-            _ => Value::Null,
-        };
-        json!({ "structure": structure, "where": rows })
-    };
-    match op {
-        "at" => Reply::ok(answer_at(pos)),
-        "near" => {
-            let here = answer_at(pos);
-            if !here["structure"].is_null() {
-                return Reply::ok(
-                    json!({ "at": u16(text, pos), "structure": here["structure"], "where": here["where"] }),
-                );
-            }
-            let mut i = pos.min(text.len());
-            let bytes = text.as_bytes();
-            while i > 0 && bytes[i - 1].is_ascii_whitespace() {
-                i -= 1;
-            }
-            if i > 0 && (bytes[i - 1] == b')' || bytes[i - 1] == b']') {
-                let inside = i - 1;
-                let s = answer_at(inside);
-                if !s["structure"].is_null() {
+        match op {
+            "at" => Reply::ok(answer_at(pos)),
+            "near" => {
+                let here = answer_at(pos);
+                if !here["structure"].is_null() {
                     return Reply::ok(
-                        json!({ "at": u16(text, inside), "structure": s["structure"], "where": s["where"] }),
+                        json!({ "at": u16(text, pos), "structure": here["structure"], "where": here["where"] }),
                     );
                 }
+                let mut i = pos.min(text.len());
+                let bytes = text.as_bytes();
+                while i > 0 && bytes[i - 1].is_ascii_whitespace() {
+                    i -= 1;
+                }
+                if i > 0 && (bytes[i - 1] == b')' || bytes[i - 1] == b']') {
+                    let inside = i - 1;
+                    let s = answer_at(inside);
+                    if !s["structure"].is_null() {
+                        return Reply::ok(
+                            json!({ "at": u16(text, inside), "structure": s["structure"], "where": s["where"] }),
+                        );
+                    }
+                }
+                Reply::ok(json!({ "structure": Value::Null }))
             }
-            Reply::ok(json!({ "structure": Value::Null }))
+            other => Reply::fail(format!("structure: unknown operation {other}")),
         }
-        other => Reply::fail(format!("structure: unknown operation {other}")),
-    }
+    })
 }
 
 // ================================================================== noteflow
@@ -2163,171 +2171,176 @@ pub fn noteflow_request(input: &str) -> Reply {
     };
     let op = v.get("op").and_then(Value::as_str).unwrap_or("at");
     let pos = try_reply!(opt_pos(&v, "pos", text, "noteflow")).unwrap_or(0);
-    let notes = crate::noteindex::Doc::new(text, Rules::app()).notes();
-    match op {
-        "at" => {
-            let here = notes
-                .iter()
-                .filter(|n| {
-                    (n.from <= pos && pos <= n.to)
-                        || (n.has_body && n.body_from <= pos && pos <= n.body_to)
-                        || n.deferred
-                            .as_ref()
-                            .and_then(|d| d.def.as_ref())
-                            .is_some_and(|r| r.start <= pos && pos <= r.end)
-                })
-                .max_by_key(|n| (n.depth, n.from));
-            let innermost_body = note_innermost(&notes, pos);
-            Reply::ok(json!({
-                "note": here.map(|n| json!({
-                    "from": u16(text, n.from), "to": u16(text, n.to),
-                    "bodyFrom": u16(text, n.body_from), "bodyTo": u16(text, n.body_to),
-                    "hasBody": n.has_body, "depth": n.depth, "series": n.series,
-                    "command": n.command,
-                    "deferred": n.deferred.as_ref().is_some_and(|_| true),
-                })),
-                "inBody": innermost_body.map(|n| json!({
-                    "from": u16(text, n.from), "depth": n.depth, "series": n.series,
-                })),
-                "scope": innermost_body.map(|n| if n.depth == 0 {
-                    json!({ "part": "notes", "series": [n.series], "depth": 1 })
-                } else {
-                    json!({ "part": "notes", "depth": 2 })
-                }),
-            }))
-        }
-        "delete" => {
-            let from = pos;
-            let to = try_reply!(opt_pos(&v, "to", text, "noteflow")).unwrap_or(from);
-            let forward = v.get("forward").and_then(Value::as_bool).unwrap_or(false);
-            let note = if from != to {
-                notes.iter().find(|n| n.from == from && n.to == to)
-            } else {
-                notes.iter().find(|n| {
-                    if forward {
-                        n.from == from
+    // The document key the editor's mirrors send (#238): with it the note list
+    // is the held one, without it the same list is built from the text.
+    let doc = v.get("doc").and_then(Value::as_str);
+    crate::kindex::with_whole(doc, text, Rules::app(), |whole| {
+        let notes = whole.notes;
+        match op {
+            "at" => {
+                let here = notes
+                    .iter()
+                    .filter(|n| {
+                        (n.from <= pos && pos <= n.to)
+                            || (n.has_body && n.body_from <= pos && pos <= n.body_to)
+                            || n.deferred
+                                .as_ref()
+                                .and_then(|d| d.def.as_ref())
+                                .is_some_and(|r| r.start <= pos && pos <= r.end)
+                    })
+                    .max_by_key(|n| (n.depth, n.from));
+                let innermost_body = note_innermost(notes, pos);
+                Reply::ok(json!({
+                    "note": here.map(|n| json!({
+                        "from": u16(text, n.from), "to": u16(text, n.to),
+                        "bodyFrom": u16(text, n.body_from), "bodyTo": u16(text, n.body_to),
+                        "hasBody": n.has_body, "depth": n.depth, "series": n.series,
+                        "command": n.command,
+                        "deferred": n.deferred.as_ref().is_some_and(|_| true),
+                    })),
+                    "inBody": innermost_body.map(|n| json!({
+                        "from": u16(text, n.from), "depth": n.depth, "series": n.series,
+                    })),
+                    "scope": innermost_body.map(|n| if n.depth == 0 {
+                        json!({ "part": "notes", "series": [n.series], "depth": 1 })
                     } else {
-                        n.to == from
-                    }
-                })
-            };
-            let Some(n) = note else {
-                return Reply::ok(json!({ "edit": Value::Null }));
-            };
-            // A deferred note is deleted from both ends: the marker and its
-            // body call together.
-            if let Some(d) = &n.deferred {
-                // The body may stand before its marker as well as after it, and
-                // whatever lies between them is the writer's prose: delete the
-                // two halves, not the stretch from one to the other.
-                let mut ranges = vec![(n.from, n.to)];
-                if let Some(r) = d.def.as_ref() {
-                    ranges.push((r.start, r.end));
-                }
-                ranges.sort_by_key(|r| r.0);
-                let mut out = String::new();
-                let mut at = 0usize;
-                for (a, b) in ranges {
-                    if a < at {
-                        continue;
-                    }
-                    out.push_str(&text[at..a]);
-                    at = b;
-                }
-                out.push_str(&text[at..]);
-                let (cf, ct, ins) = change_between(text, &out);
-                let caret = n.from.min(out.len());
-                let caret16 = u16(&out, caret);
-                return Reply::ok(json!({
-                    "edit": { "text": out, "caret": caret16, "change": { "from": u16(text, cf), "to": u16(text, ct), "insert": ins } }
-                }));
+                        json!({ "part": "notes", "depth": 2 })
+                    }),
+                }))
             }
-            let mut out = String::new();
-            out.push_str(&text[..n.from]);
-            out.push_str(&text[n.to..]);
-            Reply::ok(json!({ "edit": { "text": out, "caret": u16(text, n.from) } }))
-        }
-        // A second paragraph under one note number: a blank line inside a
-        // note's body, and only inside one — elsewhere it is ordinary prose.
-        "para-in-note" => {
-            let here = notes
-                .iter()
-                .filter(|n| n.has_body && n.body_from <= pos && pos <= n.body_to)
-                .max_by_key(|n| (n.depth, n.from));
-            let made = here.map(|_| {
-                let mut out = String::with_capacity(text.len() + 2);
-                out.push_str(&text[..pos]);
-                out.push_str("\n\n");
-                out.push_str(&text[pos..]);
-                (out, pos + 2)
-            });
-            Reply::ok(json!({
-                "enabled": here.is_some(),
-                "edit": made.map(|(body, caret)| json!({
-                    "text": body,
-                    "caret": u16(&body, caret),
-                })),
-            }))
-        }
-        "delete-into" => {
-            let from = pos;
-            let to = try_reply!(opt_pos(&v, "to", text, "noteflow")).unwrap_or(from);
-            let forward = v.get("forward").and_then(Value::as_bool).unwrap_or(false);
-            let mode = v.get("mode").and_then(Value::as_str).unwrap_or("twoStep");
-            let note = if from != to {
-                notes.iter().find(|n| n.from == from && n.to == to)
-            } else {
-                notes.iter().find(|n| {
-                    if forward {
-                        n.from == from
-                    } else {
-                        n.to == from
+            "delete" => {
+                let from = pos;
+                let to = try_reply!(opt_pos(&v, "to", text, "noteflow")).unwrap_or(from);
+                let forward = v.get("forward").and_then(Value::as_bool).unwrap_or(false);
+                let note = if from != to {
+                    notes.iter().find(|n| n.from == from && n.to == to)
+                } else {
+                    notes.iter().find(|n| {
+                        if forward {
+                            n.from == from
+                        } else {
+                            n.to == from
+                        }
+                    })
+                };
+                let Some(n) = note else {
+                    return Reply::ok(json!({ "edit": Value::Null }));
+                };
+                // A deferred note is deleted from both ends: the marker and its
+                // body call together.
+                if let Some(d) = &n.deferred {
+                    // The body may stand before its marker as well as after it, and
+                    // whatever lies between them is the writer's prose: delete the
+                    // two halves, not the stretch from one to the other.
+                    let mut ranges = vec![(n.from, n.to)];
+                    if let Some(r) = d.def.as_ref() {
+                        ranges.push((r.start, r.end));
                     }
-                })
-            };
-            if let Some(n) = note {
-                if mode == "twoStep" && from == to {
+                    ranges.sort_by_key(|r| r.0);
+                    let mut out = String::new();
+                    let mut at = 0usize;
+                    for (a, b) in ranges {
+                        if a < at {
+                            continue;
+                        }
+                        out.push_str(&text[at..a]);
+                        at = b;
+                    }
+                    out.push_str(&text[at..]);
+                    let (cf, ct, ins) = change_between(text, &out);
+                    let caret = n.from.min(out.len());
+                    let caret16 = u16(&out, caret);
                     return Reply::ok(json!({
-                        "select": { "anchor": u16(text, n.from), "head": u16(text, n.to) },
-                        "hint": first_words(&text[n.body_from..n.body_to], 5),
+                        "edit": { "text": out, "caret": caret16, "change": { "from": u16(text, cf), "to": u16(text, ct), "insert": ins } }
                     }));
                 }
                 let mut out = String::new();
                 out.push_str(&text[..n.from]);
                 out.push_str(&text[n.to..]);
-                let (cf, ct, ins) = change_between(text, &out);
-                let caret16 = u16(&out, n.from.min(out.len()));
-                return Reply::ok(json!({
-                    "edit": { "text": out, "caret": caret16, "change": { "from": u16(text, cf), "to": u16(text, ct), "insert": ins } }
-                }));
+                Reply::ok(json!({ "edit": { "text": out, "caret": u16(text, n.from) } }))
             }
-            // The edge of a formatting command: unwrap both edges.
-            let unwrapped = unwrap_range(text, from, forward);
-            match unwrapped {
-                Unwrap::Hold => Reply::ok(json!({ "hold": true })),
-                Unwrap::No => Reply::ok(json!({ "edit": Value::Null })),
-                Unwrap::Edit(out, caret) => {
+            // A second paragraph under one note number: a blank line inside a
+            // note's body, and only inside one — elsewhere it is ordinary prose.
+            "para-in-note" => {
+                let here = notes
+                    .iter()
+                    .filter(|n| n.has_body && n.body_from <= pos && pos <= n.body_to)
+                    .max_by_key(|n| (n.depth, n.from));
+                let made = here.map(|_| {
+                    let mut out = String::with_capacity(text.len() + 2);
+                    out.push_str(&text[..pos]);
+                    out.push_str("\n\n");
+                    out.push_str(&text[pos..]);
+                    (out, pos + 2)
+                });
+                Reply::ok(json!({
+                    "enabled": here.is_some(),
+                    "edit": made.map(|(body, caret)| json!({
+                        "text": body,
+                        "caret": u16(&body, caret),
+                    })),
+                }))
+            }
+            "delete-into" => {
+                let from = pos;
+                let to = try_reply!(opt_pos(&v, "to", text, "noteflow")).unwrap_or(from);
+                let forward = v.get("forward").and_then(Value::as_bool).unwrap_or(false);
+                let mode = v.get("mode").and_then(Value::as_str).unwrap_or("twoStep");
+                let note = if from != to {
+                    notes.iter().find(|n| n.from == from && n.to == to)
+                } else {
+                    notes.iter().find(|n| {
+                        if forward {
+                            n.from == from
+                        } else {
+                            n.to == from
+                        }
+                    })
+                };
+                if let Some(n) = note {
+                    if mode == "twoStep" && from == to {
+                        return Reply::ok(json!({
+                            "select": { "anchor": u16(text, n.from), "head": u16(text, n.to) },
+                            "hint": first_words(&text[n.body_from..n.body_to], 5),
+                        }));
+                    }
+                    let mut out = String::new();
+                    out.push_str(&text[..n.from]);
+                    out.push_str(&text[n.to..]);
                     let (cf, ct, ins) = change_between(text, &out);
-                    let caret16 = u16(&out, caret);
-                    Reply::ok(json!({
+                    let caret16 = u16(&out, n.from.min(out.len()));
+                    return Reply::ok(json!({
                         "edit": { "text": out, "caret": caret16, "change": { "from": u16(text, cf), "to": u16(text, ct), "insert": ins } }
-                    }))
+                    }));
+                }
+                // The edge of a formatting command: unwrap both edges.
+                let unwrapped = unwrap_range(text, from, forward);
+                match unwrapped {
+                    Unwrap::Hold => Reply::ok(json!({ "hold": true })),
+                    Unwrap::No => Reply::ok(json!({ "edit": Value::Null })),
+                    Unwrap::Edit(out, caret) => {
+                        let (cf, ct, ins) = change_between(text, &out);
+                        let caret16 = u16(&out, caret);
+                        Reply::ok(json!({
+                            "edit": { "text": out, "caret": caret16, "change": { "from": u16(text, cf), "to": u16(text, ct), "insert": ins } }
+                        }))
+                    }
                 }
             }
-        }
-        "unwrap-range" => {
-            let forward = v.get("forward").and_then(Value::as_bool).unwrap_or(false);
-            match unwrap_range(text, pos, forward) {
-                Unwrap::Hold => Reply::ok(json!({ "hold": true })),
-                Unwrap::No => Reply::ok(json!({ "edit": Value::Null })),
-                Unwrap::Edit(out, caret) => {
-                    let caret16 = u16(&out, caret);
-                    Reply::ok(json!({ "edit": { "text": out, "caret": caret16 } }))
+            "unwrap-range" => {
+                let forward = v.get("forward").and_then(Value::as_bool).unwrap_or(false);
+                match unwrap_range(text, pos, forward, whole) {
+                    Unwrap::Hold => Reply::ok(json!({ "hold": true })),
+                    Unwrap::No => Reply::ok(json!({ "edit": Value::Null })),
+                    Unwrap::Edit(out, caret) => {
+                        let caret16 = u16(&out, caret);
+                        Reply::ok(json!({ "edit": { "text": out, "caret": caret16 } }))
+                    }
                 }
             }
+            other => Reply::fail(format!("noteflow: unknown operation {other}")),
         }
-        other => Reply::fail(format!("noteflow: unknown operation {other}")),
-    }
+    })
 }
 
 enum Unwrap {
@@ -2336,12 +2349,11 @@ enum Unwrap {
     Edit(String, usize),
 }
 
-fn unwrap_range(doc: &str, pos: usize, forward: bool) -> Unwrap {
-    let facts = scan_bytes(doc, false);
-    let ns = nodes(doc, &facts);
-    let notes = crate::noteindex::Doc::new(doc, Rules::app()).notes();
+fn unwrap_range(doc: &str, pos: usize, forward: bool, whole: &crate::kindex::Answer<'_>) -> Unwrap {
+    let ns = whole.scan.nodes.as_slice();
+    let notes = whole.notes;
     let mut best: Option<(usize, usize, (usize, usize))> = None;
-    for n in &ns {
+    for n in ns {
         if !n.hash || n.bodies.len() != 1 {
             continue;
         }
@@ -3895,6 +3907,46 @@ mod tests {
             &json!({"text": "טקסט", "pos": 2}).to_string(),
         ));
         assert!(answer["structure"].is_null());
+    }
+
+    /// #238: a document asked about through the held index never gets the
+    /// answer for the text before an edit. The `notes` service's edit lands in
+    /// the held document (`kindex.rs`), and `structure` asked under that
+    /// document's key reads the held scan and note index for the new text.
+    #[test]
+    fn a_structure_question_about_an_edited_document_is_never_the_previous_answer() {
+        let doc = "kindex-structure";
+        let before = "#כותרת1[ראשון]\n\nטקסט";
+        crate::noteindex::notes_request(&json!({ "doc": doc, "text": before }).to_string());
+        let at = u16p(before, before.find("טקסט").unwrap());
+        let answer = value(structure_request(
+            &json!({ "doc": doc, "text": before, "pos": at }).to_string(),
+        ));
+        assert_eq!(answer["structure"], "heading");
+
+        // The writer replaces the heading line with plain words: there is no
+        // heading left in the document, so the caret is in no structure at all.
+        let line = u16p(before, before.find('\n').unwrap());
+        crate::noteindex::notes_request(
+            &json!({ "doc": doc, "edit": { "from": 0, "to": line, "insert": "שלום" } }).to_string(),
+        );
+        let after = format!("שלום{}", &before[before.find('\n').unwrap()..]);
+        let at = u16p(&after, after.find("טקסט").unwrap());
+        let answer = value(structure_request(
+            &json!({ "doc": doc, "text": after, "pos": at }).to_string(),
+        ));
+        assert!(
+            answer["structure"].is_null(),
+            "the edited document must not be answered from the previous index: {answer}"
+        );
+        // And the old text, asked again under the same key, still gets the old
+        // text's answer: nothing is served for a text it was not built from.
+        let at = u16p(before, before.find("טקסט").unwrap());
+        let answer = value(structure_request(
+            &json!({ "doc": doc, "text": before, "pos": at }).to_string(),
+        ));
+        assert_eq!(answer["structure"], "heading");
+        crate::noteindex::notes_request(&json!({ "doc": doc, "close": true }).to_string());
     }
 
     #[test]

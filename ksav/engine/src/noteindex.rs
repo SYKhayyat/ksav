@@ -25,7 +25,6 @@
 
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
-use std::sync::{Arc, Mutex};
 
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -176,6 +175,30 @@ impl Doc {
 
     pub fn notes(&self) -> Vec<NoteRow> {
         notes(&self.source, &self.rules)
+    }
+
+    /// The text the index describes.
+    ///
+    /// A reader that keeps an answer of its own beside this document
+    /// (`kindex.rs`) compares this with the text it was handed, so an answer
+    /// is only ever served for the exact text it was built from.
+    pub fn text(&self) -> &str {
+        self.source.text()
+    }
+
+    /// The rules the document is read by.
+    pub fn rules(&self) -> &Rules {
+        &self.rules
+    }
+
+    /// The rows for the document as it stands, from the kept index — the walk
+    /// an edit re-walks is the block it touched, not the whole text (#320).
+    ///
+    /// The same rows `answer` would describe; for a reader that wants the
+    /// notes themselves and not the wire delta (`structure`, `noteflow`).
+    pub fn rows(&mut self) -> Vec<NoteRow> {
+        self.refresh();
+        self.cache.as_ref().expect("refreshed").rows.clone()
     }
 
     /// The syntax nodes the last answer walked (#320's fence).
@@ -1064,82 +1087,11 @@ fn call(
     None
 }
 
-/// How many documents are held open. A page that goes away never says so, so
-/// without a bound every text ever opened stays until the process exits (#296).
-const MAX_OPEN: usize = 64;
-
-/// One held document: when it was last asked about, and the document behind
-/// its own lock, so requests for it queue on one another and not on the table.
-struct Held {
-    used: u64,
-    doc: Arc<Mutex<Doc>>,
-}
-
-/// The open documents, each with when it was last asked about.
-#[derive(Default)]
-struct Open {
-    docs: HashMap<String, Held>,
-    clock: u64,
-}
-
-impl Open {
-    #[cfg(test)]
-    fn get_mut(&mut self, name: &str) -> Option<Arc<Mutex<Doc>>> {
-        self.clock += 1;
-        let now = self.clock;
-        self.docs.get_mut(name).map(|held| {
-            held.used = now;
-            Arc::clone(&held.doc)
-        })
-    }
-
-    /// Hold `doc`, dropping the one asked about longest ago if there is no
-    /// room. An edit to a dropped name is refused, and the app's mirror answers
-    /// a refusal by sending the whole text again.
-    fn insert(&mut self, name: String, doc: Doc) {
-        if !self.docs.contains_key(&name) && self.docs.len() >= MAX_OPEN {
-            let oldest = self
-                .docs
-                .iter()
-                .min_by_key(|(_, held)| held.used)
-                .map(|(name, _)| name.clone());
-            if let Some(oldest) = oldest {
-                self.docs.remove(&oldest);
-            }
-        }
-        self.clock += 1;
-        self.docs.insert(
-            name,
-            Held {
-                used: self.clock,
-                doc: Arc::new(Mutex::new(doc)),
-            },
-        );
-    }
-
-    fn remove(&mut self, name: &str) {
-        self.docs.remove(name);
-    }
-
-    /// The document held under `name`, if any, marked as just asked about.
-    /// The table lock is dropped before the document's is taken.
-    fn get(&mut self, name: &str) -> Result<Arc<Mutex<Doc>>, String> {
-        let held = self
-            .docs
-            .get_mut(name)
-            .ok_or_else(|| format!("notes: no document is open as {name:?}"))?;
-        self.clock += 1;
-        held.used = self.clock;
-        Ok(Arc::clone(&held.doc))
-    }
-
-    /// The document held under `name`, without touching its place in the LRU.
-    fn doc(&self, name: &str) -> Option<Arc<Mutex<Doc>>> {
-        self.docs.get(name).map(|held| Arc::clone(&held.doc))
-    }
-}
-
-static DOCS: Mutex<Option<Open>> = Mutex::new(None);
+// The table of open documents is `kindex.rs`'s now (#238): one owner for every
+// held document, the note index and the byte scan `structure` and `noteflow`
+// read. This service is one of its doors — `kindex::get`, `kindex::hold`,
+// `kindex::close` — so there is one bound (`MAX_OPEN`), one LRU, and one place
+// an edit to a held document lands.
 
 #[derive(Deserialize)]
 struct Edit {
@@ -1182,52 +1134,51 @@ pub fn notes_request(input_json: &str) -> Reply {
         Err(e) => return Reply::Refused(format!("notes: {e}")),
     };
     if request.close {
-        let mut docs = DOCS.lock().unwrap_or_else(|e| e.into_inner());
-        docs.get_or_insert_with(Open::default).remove(&request.doc);
+        crate::kindex::close(&request.doc);
         return Reply::Answer(json!({}));
     }
     if let Some(text) = request.text {
-        let held = {
-            let mut docs = DOCS.lock().unwrap_or_else(|e| e.into_inner());
-            docs.get_or_insert_with(Open::default).doc(&request.doc)
-        };
+        let held = crate::kindex::find(&request.doc);
         let rules = match request.rules {
             Some(rules) => rules,
             None => match held {
-                Some(doc) => doc.lock().unwrap_or_else(|e| e.into_inner()).rules.clone(),
+                Some(doc) => doc
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .doc
+                    .rules()
+                    .clone(),
                 None => Rules::app(),
             },
         };
         // The parse and the walk, with every lock dropped.
         let mut doc = Doc::new(&text, rules);
         let answer = doc.answer_whole(None);
-        let mut docs = DOCS.lock().unwrap_or_else(|e| e.into_inner());
-        docs.get_or_insert_with(Open::default)
-            .insert(request.doc, doc);
+        crate::kindex::hold(&request.doc, doc);
         return Reply::Answer(answer);
     }
-    let doc = {
-        let mut docs = DOCS.lock().unwrap_or_else(|e| e.into_inner());
-        let docs = docs.get_or_insert_with(Open::default);
-        match docs.get(&request.doc) {
-            Ok(doc) => doc,
-            Err(why) => return Reply::Refused(why),
-        }
+    let held = match crate::kindex::get(&request.doc) {
+        Ok(held) => held,
+        Err(why) => return Reply::Refused(why),
     };
     // This document's own lock, so a second request for it waits its turn.
-    let mut doc = doc.lock().unwrap_or_else(|e| e.into_inner());
+    let mut held = held.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(rules) = request.rules {
-        doc.set_rules(rules);
+        held.doc.set_rules(rules);
     }
     match request.edit {
         Some(e) => {
-            let reparsed = match doc.edit(e.from, e.to, &e.insert) {
+            let reparsed = match held.doc.edit(e.from, e.to, &e.insert) {
                 Ok(r) => r,
                 Err(why) => return Reply::Refused(format!("notes: {why}")),
             };
-            Reply::Answer(doc.answer(Some(reparsed)))
+            // The text changed: the byte scan `structure` and `noteflow` read
+            // describes the text before this edit and is dropped (#238). The
+            // note index itself is updated from the edit, below.
+            held.edited();
+            Reply::Answer(held.doc.answer(Some(reparsed)))
         }
-        None => Reply::Answer(doc.answer_whole(None)),
+        None => Reply::Answer(held.doc.answer_whole(None)),
     }
 }
 
@@ -1291,21 +1242,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_document_asked_about_longest_ago_makes_room() {
-        let mut open = Open::default();
-        for n in 0..MAX_OPEN {
-            open.insert(n.to_string(), Doc::new("", rules()));
-        }
-        assert!(
-            open.get_mut("0").is_some(),
-            "asked about, so no longer oldest"
-        );
-        open.insert("one more".into(), Doc::new("", rules()));
-        assert_eq!(open.docs.len(), MAX_OPEN);
-        assert!(open.get_mut("1").is_none());
-        assert!(open.get_mut("0").is_some() && open.get_mut("one more").is_some());
-    }
+    // The bound on open documents and which one is dropped for a new one is
+    // `kindex.rs`'s now (#238): `the_document_asked_about_longest_ago_makes_room`.
 
     #[test]
     fn a_note_two_deep_is_three_levels() {
@@ -1404,6 +1342,7 @@ mod tests {
 
     #[test]
     fn two_threads_editing_one_document_are_both_answered() {
+        use std::sync::Arc;
         let open = json!({ "doc": "concurrent", "text": "א#הערה[ב] ג" });
         let Reply::Answer(before) = notes_request(&open.to_string()) else {
             panic!("opening the document was refused")

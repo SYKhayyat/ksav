@@ -123,6 +123,9 @@ pub mod git;
 pub mod include;
 /// Both directions between a place in the source and a place on the page.
 pub mod jump;
+/// The one table of open documents: each one's note index and byte scan, keyed
+/// by the document key the editor's mirrors send (#238).
+pub(crate) mod kindex;
 /// The deployment limits a server operator can move without a rebuild: the git
 /// deadline, the compile slots, the body ceiling and the asset cache cap (#110).
 pub mod knobs;

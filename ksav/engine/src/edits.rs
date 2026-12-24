@@ -1595,7 +1595,7 @@ fn move_column(doc: &str, t: &TableInfo, col: usize, by: i32) -> String {
         p.span > 1
             && [col, other]
                 .iter()
-                .any(|&c| c > p.col && c < p.col + p.span)
+                .any(|&c| c >= p.col && c < p.col + p.span)
     }) {
         return doc.to_string();
     }
@@ -1880,7 +1880,7 @@ fn table_can(t: &TableInfo, g: &Geometry, v: &Value, pos: usize) -> bool {
                 p.span > 1
                     && [col, other]
                         .iter()
-                        .any(|&c| c > p.col && c < p.col + p.span)
+                        .any(|&c| c >= p.col && c < p.col + p.span)
             })
         }
         "mergeRight" => {
@@ -4227,6 +4227,27 @@ mod tests {
         let t = answer["edit"]["text"].as_str().unwrap();
         assert!(t.contains("כותרת_תא[א], תא[ב],"), "the cells were lost: {t}");
         assert!(t.contains("תא[], תא[],"), "{t}");
+    }
+
+    /// A merged cell occupies its starting column too. Moving the column
+    /// beside it into that column would have to split the merge; the check
+    /// looked only strictly inside the span, so the ribbon offered the move
+    /// and the merge jumped to another column.
+    #[test]
+    fn a_column_move_that_would_split_a_merge_is_refused() {
+        let text = "#טבלה(עמודות: 3,
+  תא[א], מיזוג(2)[ב],
+  תא[ג], תא[ד], תא[ה],
+)";
+        let pos = u16p(text, text.find('א').unwrap());
+        let can = value(tableedit_request(
+            &json!({"text": text, "op": "can", "pos": pos, "action": "moveColumn", "row": 0, "col": 0, "by": 1}).to_string(),
+        ));
+        assert_eq!(can["enabled"], false, "{can}");
+        let answer = value(tableedit_request(
+            &json!({"text": text, "op": "move-column", "pos": pos, "row": 0, "col": 0, "by": 1}).to_string(),
+        ));
+        assert_eq!(answer["edit"]["text"], text);
     }
 
     #[test]

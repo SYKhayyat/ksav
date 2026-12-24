@@ -93,6 +93,18 @@ export async function run() {
     definedIn("#let my-cmd(x) = [X #x X]"),
     ["my-cmd"],
   );
+  check(
+    "a command defined twice is listed once",
+    definedIn("#let א(x) = x\n#let א = 1"),
+    ["א"],
+  );
+  check(
+    "…with the later definition's call shape",
+    available(REGISTRY, { text: "#let א(x) = x\n#let א = 1", from: "yours" }).find(
+      (c) => c.name === "א",
+    )?.insert,
+    "#א",
+  );
 
   // ------------------------------------------------- the document's own win
   let names = available(REGISTRY, YOURS).map((c) => c.name);

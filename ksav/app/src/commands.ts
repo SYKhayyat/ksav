@@ -107,6 +107,10 @@ function definitionsIn(preamble: string): OwnDefinition[] {
     const joined = m[0][0] === "l" && m.index > 0 && isNameCh(preamble.charCodeAt(m.index - 1));
     if (end > at && !joined && !inQuiet(m.index, end) && !nested(m.index, end)) {
       const name = preamble.slice(at, end);
+      // A later definition of the same name is the one the compiler binds; keep
+      // one entry and let it describe that call shape.
+      const prior = out.findIndex((d) => d.name === name);
+      if (prior >= 0) out.splice(prior, 1);
       out.push({ name, insert: insertionFor(preamble, name, end, lexical.closes) });
     }
     keyword.lastIndex = Math.max(keyword.lastIndex, end);

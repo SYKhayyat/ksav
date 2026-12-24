@@ -244,6 +244,10 @@ fn defined_let_names(preamble: &str) -> Vec<String> {
             let from = byte_of(i);
             let to = byte_of(name_end);
             if !in_quiet(from, to) && !nested(from, to) {
+                // A later definition of the same name is the one left bound.
+                if let Some(prior) = out.iter().position(|n| n == &name) {
+                    out.remove(prior);
+                }
                 out.push(name);
             }
         }
@@ -631,6 +635,16 @@ mod tests {
         );
         let advice = d.advisories().join("\n");
         assert!(advice.contains("my-cmd"), "{advice}");
+    }
+
+    #[test]
+    fn a_command_defined_twice_is_one_command() {
+        let d = read(
+            r##"{"format":"ksav-document","body":"x","customCommands":"#let א = 1\n#let א = 2"}"##,
+        );
+        let advice = d.advisories().join("\n");
+        assert!(advice.contains("1 command"), "{advice}");
+        assert!(advice.ends_with("א"), "{advice}");
     }
 
     #[test]

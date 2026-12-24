@@ -249,84 +249,23 @@ console.log();
 
 // ---------------------------------------------------------------- the notes index
 //
-// The audit's #157 named four unmeasured paths; two of them live here, and the
-// harness above already measures the other two (the caret column is spans'
-// positional query, the memo-hit column is the scan-cache's full-string probe).
-//
-// The cascade: a keystroke in the notes pane pays `noteAt` → `notesIn` (a full
-// scan + tree walk), `noteDepthAt` → a second `notesIn`, `noteDestination` → a
-// third `scanSpans`, and the reconciler re-decides every row per refresh. Each
-// is measured whole, at the largest size, because that is what a writer at that
-// size pays per keystroke — not per operation, per *keystroke*.
+// The note index is the engine's now (#238, #443): `engine/src/noteindex.rs`
+// keeps it edit by edit and `indexmirror.ts` installs its rows, so the view has
+// no whole-document note walk left to time. There is no engine in this node
+// process, so a read is the pending empty list — and the old measurement of
+// `notesIn` / `noteAt` / `noteDestination` walking the sefer is gone with the
+// TypeScript walk it was timing.
 {
   const doc = SIZES[SIZES.length - 1][1];
-  const pos = doc.indexOf("#הערה[");
-  const { notesIn, notesOf, noteAt, noteDepthAt, noteDestination } = await loadMany(["notes"]).then((m) => m.notes);
-
-  // The index is memoised per document version (notes.ts), so a keystroke pays
-  // one build and every reader after it pays a hit. Measured separately: the
-  // build with the memo defeated (a one-character edit each iteration, the same
-  // trick perKeystroke uses), and the readers on a warm version.
+  const { notesIn } = await loadMany(["notes"]).then((m) => m.notes);
   const at2 = Math.floor(doc.length / 2);
-  const build = ms((i) => notesIn([doc.slice(0, at2), String.fromCharCode(0x5d0 + (i % 22)), doc.slice(at2)].join("")), 4);
-  const index = notesIn(doc);
-  const note = index[Math.floor(index.length / 2)];
-  noteAt(doc, pos);
-  noteDepthAt(doc, pos);
-  const at = ms(() => noteAt(doc, pos), 6);
-  const depth = ms(() => noteDepthAt(doc, pos), 6);
-  const dest = ms(() => noteDestination(doc, note), 6);
-  console.log(
-    "\nnotes index at " + KB(doc).trim() + " — " + index.length + " notes.\n" +
-    "  one notesIn build (memo defeated):   " + build.toFixed(1) + " ms\n" +
-    "  noteAt (first reader: 1 build):      " + at.toFixed(1) + " ms\n" +
-    "  noteDepthAt (second reader: a hit):  " + depth.toFixed(1) + " ms\n" +
-    "  noteDestination (1 scan, memoised):  " + dest.toFixed(1) + " ms\n" +
-    "  per keystroke, the three users:      " + (build + dest).toFixed(1) + " ms",
+  const variants = Array.from({ length: 4 }, (_, i) =>
+    [doc.slice(0, at2), String.fromCharCode(0x5d0 + i), doc.slice(at2)].join(""),
   );
-
-  // The reconciler's row equality (rowlists.ts): JSON.stringify both rows and
-  // compare, five times a second while typing, on rows whose `full` carries a
-  // whole note body. The rows measured here are the shape the reconciler
-  // actually sees — the real note texts out of the real index, one row per
-  // note — because the cost lives in those bodies, not in the wrapper.
-  const rows = index.slice(0, 400).map((n, i) => ({
-    kind: "note",
-    id: String(i),
-    label: n.command,
-    depth: n.depth,
-    full: n.text,
-  }));
-  // What the pane refresh costs *once the scan is in hand* (#219).
-  //
-  // Before the fix this path walked the document itself: `outline(doc)` asked
-  // `spans.scan` and `notesIn(doc)` asked for two more, on the thread the writer
-  // is typing on. Now the scan comes from `scanForBackend` — a worker round trip
-  // in the browser build — and the typing path pays only for the rows over it.
-  // The row below is that second half, which is the number the fence holds.
-  // The outline half left the view with #442: `renderOutline` now awaits the
-  // engine's `outline` service, so only the note rows are still synchronous
-  // over a scan in hand.
-  {
-    // A scan belongs to the text it was taken from (`assertScanText`), so the four
-    // keystroke variants are built and scanned *before* the timer starts — the
-    // scan is the worker's half and is deliberately not in this number.
-    const variants = Array.from({ length: 4 }, (_, i) =>
-      [doc.slice(0, at2), String.fromCharCode(0x5d0 + i), doc.slice(at2)].join(""),
-    );
-    const scans = variants.map((text) => spans.scan(text));
-    const paneWork = ms((i) => {
-      notesOf(variants[i % 4], scans[i % 4]);
-    }, 8);
-    console.log(
-      "  pane refresh, scan already in hand:   " + paneWork.toFixed(1) + " ms  " +
-        "(note rows, off the typing path)",
-    );
-  }
-
-  const eq = ms(() => JSON.stringify(rows) === JSON.stringify([...rows]), 30);
+  const read = ms((i) => notesIn(variants[i % 4]), 20);
   console.log(
-    "  row equality, " + rows.length + " rows (one notes-pane refresh): " + (eq * 1000).toFixed(1) + " µs",
+    `\nnotes index at ${KB(doc).trim()} — held by the engine (noteindex.rs); the view walks nothing.\n` +
+      `  notesIn read (no installed answer):   ${read.toFixed(3)} ms`,
   );
 }
 console.log();

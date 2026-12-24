@@ -303,14 +303,6 @@ export function claimHolds(factName, stated, measured) {
 export const LOGS = {
   "decisions/": "The dated record — nine waves, audits and resolutions, each true on its date and never edited afterwards. See decisions/README.md.",
   "lamdan/": "Audit reports, each dated and kept verbatim so its fixes are legible beside it.",
-  // **One file, thirty-two days, appended and never edited** — the same
-  // lifecycle as the two directories above, and it was missing from this list
-  // only because its dates are in its body rather than in its name, which is
-  // what `logDate` had to learn to read. Without it the backward sweep treated
-  // a dated entry as a claim about today, and #81 landed on a red suite over a
-  // sentence that was true and must not be rewritten. See `logDate`.
-  "SESSION_LOG.md":
-    "The session log: one append-only file holding a dated entry per working session, each true on its date and never edited afterwards. Its counts are measurements of that day and are stale by definition.",
   "issue-notes.md":
     "The same lifecycle as the session log, and it was found by the same kind of red suite: a dated note saying *\"Current local fix restored `all 100 bindings`\"* is a **measurement of 27 August**, and the fence read it as a claim about today — which is #81's failure again, in the one file that was not in this list. Editing the number to 102 would make the fence green and the record a lie, and the note's own text says *\"Leave issue/PR state unchanged per request.\"* So the file is exempted for the reason the entry above gives: its dates are in its body rather than in its name.",
   "HANDOFF.md":

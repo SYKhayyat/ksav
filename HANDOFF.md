@@ -819,7 +819,8 @@ specified for them turned out not to exist, are
 ### The audits of 23 August 2026
 
 Two passes ran on this date and their findings live in
-[`AUDIT-code-audit-2026-08-23.md`](AUDIT-code-audit-2026-08-23.md): a render
+`AUDIT-code-audit-2026-08-23.md` (retired with the other process logs — read it
+with `git show 12a81fdc:AUDIT-code-audit-2026-08-23.md`): a render
 stress pass over footnotes and sidenotes (thirteen new documents through a
 fresh build, read back through `probe`), and a full code audit graded by
 lens — bugs, inefficiencies, confusing behavior, missing features. The three

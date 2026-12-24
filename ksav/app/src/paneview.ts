@@ -19,6 +19,7 @@ import { notesList, onePinned, type Scope } from "./views";
 import { docTextOf, holdsTextOf } from "./spans";
 import { t, tf } from "./i18n";
 import { setStatus } from "./runtime";
+import { revealNoteAt } from "./notenav";
 
 /**
  * Put a change into every other source pane, without recording it again.
@@ -207,6 +208,13 @@ export function makePaneView(host: HTMLElement, state: EditorState): EditorView 
       }
       view.update([tr]);
       mirrorChange(view, tr);
+      // A find that lands inside a note the box hides shows the note: the same
+      // door the note's own key opens, so the writer reads the match instead of
+      // seeing a caret in text the box does not draw.
+      const userEvent = tr.annotation(Transaction.userEvent);
+      if (!tr.docChanged && tr.selection && userEvent?.startsWith("select.search")) {
+        void revealNoteAt(view, view.state.selection.main.head);
+      }
     },
   });
   return view;

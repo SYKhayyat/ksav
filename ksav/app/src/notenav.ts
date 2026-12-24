@@ -30,6 +30,7 @@ import { minimalChange } from "./diff";
 import { noteFlow, remembered, rememberedNow } from "./edits";
 import * as panes from "./panes";
 import * as panestate from "./panestate";
+import * as tabs from "./tabs";
 import { narrowedTo, reaches } from "./narrowing";
 import { docTextOf, scan as scanSpans, stackAt } from "./spans";
 import { canonicalName } from "./mode";
@@ -201,6 +202,60 @@ export async function followMarker(v: EditorView, chip: Element): Promise<boolea
   back = null;
   enter(origin.id, note, note.bodyTo);
   return true;
+}
+
+/**
+ * Show the note a position in this box is hiding, the way a note's own key does.
+ *
+ * A body box in writer mode draws a note as its marker and hides the prose, so a
+ * find that lands inside a note selects text the writer cannot see. The note is
+ * found through the same `noteflow at` the note keys ask, and the caret is taken
+ * to the box that shows it — an existing notes box, or a new one by the derived
+ * layout rule (`withBoxFor`) beside the one the find was in.
+ */
+export async function revealNoteAt(v: EditorView, pos?: number): Promise<boolean> {
+  const hostId = (v.dom as HTMLElement | undefined)?.closest?.("[data-pane]")?.getAttribute("data-pane");
+  let leaf = hostId ? panes.find(panestate.paneTree, hostId) : undefined;
+  if (!leaf && hostId) {
+    for (const tab of tabs.all()) {
+      const found = panes.find(tab.tree, hostId);
+      if (found) {
+        leaf = found;
+        panestate.setPaneTree(tab.tree);
+        break;
+      }
+    }
+  }
+  if (!leaf) leaf = panes.leaves(panestate.paneTree).find((l) => panestate.paneViewOf(l.id) === v);
+  if (leaf?.view.mode === "preview") return false;
+  const where = pos ?? v.state.selection.main.head;
+  const span = narrowedTo(v.state);
+  // A box narrowed to the note's own piece already shows it; the case this is
+  // for is the body box, where the note is drawn as its marker.
+  if (span && !reaches(span, where, where)) return false;
+  const doc = docTextOf(v.state.doc);
+  try {
+    const answer = await noteFlow(doc, "at", { pos: where });
+    if (docTextOf(v.state.doc) !== doc) return false;
+    const note = noteOf(answer.note);
+    if (!note || !note.hasBody || where < note.bodyFrom || where > note.bodyTo) return false;
+    if (leaf && shows(leaf, v, where)) return false;
+    back = null;
+    if (leaf) {
+      enter(leaf.id, note, where);
+    } else {
+      // The live view is not in the tree the pane registry names (a document
+      // opened in a fresh tab before its tree is drawn): open the box beside
+      // the body there, and put the caret in it.
+      const next = withBoxFor(panestate.paneTree, null, note);
+      panestate.setTree(next.tree);
+      caretIn(next.box, where);
+    }
+    return true;
+  } catch (e) {
+    console.warn("ksav: the note under the caret could not be asked about", e);
+    return false;
+  }
 }
 
 function enter(origin: string | null, note: NoteHere, pos: number): void {

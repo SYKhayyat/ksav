@@ -17,6 +17,7 @@
 import { EditorView, keymap, type KeyBinding } from "@codemirror/view";
 import { defaultKeymap, historyKeymap, indentWithTab } from "@codemirror/commands";
 import { searchKeymap } from "@codemirror/search";
+import { boxFindNext, boxFindPrevious } from "./boxsearch";
 import { closeBracketsKeymap, completionKeymap } from "@codemirror/autocomplete";
 import { foldKeymap } from "@codemirror/language";
 import { Compartment, Prec, EditorState, EditorSelection } from "@codemirror/state";
@@ -307,7 +308,11 @@ export function builtinKeymaps(): KeyBinding[] {
   const claimed = new Set<string>();
   for (const k of Object.values(kb)) if (k) claimed.add(chordKey(k));
   for (const list of Object.values(aliasesInForce(kb))) for (const k of list) claimed.add(chordKey(k));
-  const maps = [closeBracketsKeymap, defaultKeymap, historyKeymap, searchKeymap, completionKeymap, foldKeymap];
+  const boxSearch: KeyBinding[] = [
+    { key: "F3", run: boxFindNext, shift: boxFindPrevious, scope: "editor search-panel", preventDefault: true },
+    { key: "Mod-g", run: boxFindNext, shift: boxFindPrevious, scope: "editor search-panel", preventDefault: true },
+  ];
+  const maps = [closeBracketsKeymap, defaultKeymap, historyKeymap, boxSearch, searchKeymap, completionKeymap, foldKeymap];
   return [
     ...maps.flat().filter((b) => !b.key || !claimed.has(chordKey(b.key))),
     snippetTab,

@@ -36,8 +36,8 @@ import { keybindings, hintFor } from "./keyhint";
 import { actionName } from "./actions";
 import { askText } from "./formmodal";
 import { dirLang, docLang, insertSnippet } from "./insertion";
-import { insertEdit, remembered } from "./edits";
-import type { InsertEditAnswer } from "./api";
+import { forget, insertEdit, rememberAnswer, rememberPending, remembered, shelfState } from "./edits";
+import type { InsertEditAnswer, InsertEditManyAnswer } from "./api";
 import { closeOpenDoc, removeDoc } from "./docswitch";
 import { savedMacros, playMacro, deleteMacro, currentRecording, savedNameMap } from "./macros";
 import { voidAction } from "./asyncaction";
@@ -101,7 +101,7 @@ function whyNot(a: PlacedAction, h: Here): string | null {
     // (#444) — the same answer a refusal comes back as when the writer tries
     // it. Shelf read: the menus are drawn synchronously.
     const answer = remembered<InsertEditAnswer>(
-      `insertedit:legal:${a.command.he}:${h.pos}:${dirLang()}`,
+      planKey(a.command.he, h.pos),
       h.doc,
       () => insertEdit(h.doc, "plan", { pos: h.pos, snippet: "#" + a.command!.he, whenSilent: dirLang() }),
     );
@@ -119,8 +119,82 @@ export function shellLabel(a: PlacedAction): string {
   return actionName(a.id, savedNameMap());
 }
 
+/** The batch a menu is waiting on, and the switch that says the engine cannot answer one. */
+let prefetch: AbortController | null = null;
+let batchUnsupported = false;
+
+/** Stop the menu's prefetch: a click is a question that must not queue behind one. */
+export function abortMenuPrefetch(): void {
+  if (!prefetch) return;
+  prefetch.abort();
+  prefetch = null;
+}
+
+/** The shelf key one command row reads. */
+export function planKey(command: string, pos: number): string {
+  return `insertedit:legal:${command}:${pos}:${dirLang()}`;
+}
+
+/**
+ * Ask the engine about every command row of a menu in one request.
+ *
+ * Each row asks whether the caret can take that command (`insertedit plan`), to
+ * grey the row with the reason when it cannot. Asked from each row that was one
+ * request per command — 53 of them for the Insert menu — and the engine answered
+ * them one after another, so the command the writer actually clicked queued
+ * behind the whole list. One `plan-many` carries them all and is one scan of the
+ * document; an engine that does not know the operation is caught by its own
+ * refusal and the rows fall back to asking for themselves.
+ */
+export function prefetchMenuPlans(h: Here, items: readonly PlacedAction[]): void {
+  if (batchUnsupported) return;
+  const commands = [...new Set(items.filter((a) => a.command).map((a) => a.command!.he))];
+  const missing = commands.filter((he) => shelfState(planKey(he, h.pos), h.doc) === "miss");
+  if (!missing.length) return;
+  abortMenuPrefetch();
+  const ctrl = new AbortController();
+  prefetch = ctrl;
+  for (const he of missing) rememberPending(planKey(he, h.pos), h.doc);
+  const askOne = (he: string) =>
+    remembered<InsertEditAnswer>(planKey(he, h.pos), h.doc, () =>
+      insertEdit(h.doc, "plan", { pos: h.pos, snippet: "#" + he, whenSilent: dirLang() }),
+    );
+  void insertEdit(
+    h.doc,
+    "plan-many",
+    { pos: h.pos, whenSilent: dirLang(), snippets: missing.map((he) => "#" + he) },
+    { signal: ctrl.signal },
+  ).then(
+    (raw) => {
+      if (prefetch === ctrl) prefetch = null;
+      const answer = raw as unknown as InsertEditManyAnswer;
+      if (!Array.isArray(answer?.results)) {
+        // An older engine: `insertedit` knows no `plan-many` and answered its
+        // refusal. Drop the pending slots and ask the rows one at a time as
+        // before, so the menu still greys what the caret cannot take.
+        batchUnsupported = true;
+        for (const he of missing) {
+          forget(planKey(he, h.pos));
+          void askOne(he);
+        }
+        return;
+      }
+      missing.forEach((he, i) => {
+        const one = answer.results?.[i];
+        if (one) rememberAnswer(planKey(he, h.pos), h.doc, one);
+        else forget(planKey(he, h.pos));
+      });
+    },
+    () => {
+      if (prefetch === ctrl) prefetch = null;
+      for (const he of missing) forget(planKey(he, h.pos));
+    },
+  );
+}
+
 /** Run a placed action, the one way every surface does: a command inserts, a structure action goes through the chrome, anything else is `runAction`. */
 export function runPlaced(a: PlacedAction): void {
+  abortMenuPrefetch();
   closeMenus();
   if (a.kind === "command") {
     void insertSnippet(a.command!.insert);
@@ -314,6 +388,10 @@ export function extraRows(x: MenuExtra, r: MenuExtraRenderers): (Node | string)[
 function menuItems(menu: string, r: MenuExtraRenderers): (Node | string)[] {
   const h = here();
   const node = menuTree(currentPlaced()).find((m) => m.menu === menu)!;
+  prefetchMenuPlans(
+    h,
+    node.groups.flatMap((g) => g.items),
+  );
   const out: (Node | string)[] = [];
   node.groups.forEach((g, i) => {
     if (i) out.push(el("div", { class: "menu-sep" }));

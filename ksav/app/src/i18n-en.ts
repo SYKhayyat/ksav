@@ -1528,6 +1528,7 @@ export const EN: Dict = {
   notesBoxEmpty: "No notes here — this box's scope takes none",
   notesBoxNoCaret: "The caret in the box this one follows is not in a note",
   notesBoxRefused: "This box edits one note at a time — not the text between them",
+  replaceInBox: "Replaced {0} inside this box; {1} matches are outside it",
   noteBoxNoNote: "Put the caret in a note to open it in a box",
   noteBoxCannotPin: "This note cannot open in a box of its own yet",
   narrowNoSection: "No section here — put the caret in a heading or below one",

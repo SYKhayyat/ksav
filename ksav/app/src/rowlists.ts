@@ -20,7 +20,8 @@ import * as runtime from "./runtime";
 import * as panelrows from "./panelrows";
 import type { PanelRow, PanelList } from "./panelrows";
 import { togglePanel, mountPanel, placeAtPointer } from "./panels";
-import { setTree, paneTree } from "./panestate";
+import { setTree, paneTree, primaryView } from "./panestate";
+import { narrowedTo } from "./narrowing";
 import type { MarkSpan } from "./api";
 import { notesIn, markersFor, noteAt, noteDestination, destinationTargets, retargetNote, scaffold, deleteNote, tieredNoteAt } from "./notes";
 import { closeNoteMenu, closeSpellMenu } from "./spellcheck";
@@ -38,6 +39,7 @@ import { matchFraction, clampScroll } from "./panescroll";
 import * as docs from "./docs";
 import * as marks from "./marks";
 import * as find from "./find";
+import { revealNoteAt } from "./notenav";
 // # The wiring
 //
 // What the rows dispatch to that is still shell-held arrives as one registered
@@ -343,12 +345,33 @@ export async function renderOutline() {
   // scan drops a stale one.
   if (!runtime.view || docTextOf(runtime.view.state.doc) !== doc) return;
   const rows = panelrows.outlineList(answer);
+  // A row's offset is the engine's — the `#` of the heading's command, which is
+  // not text and so prints nowhere. A writer who clicks a heading in the map
+  // and then asks "where did this print" (or watches the preview) got no answer
+  // at all, because a position inside a command name prints nothing. Land the
+  // caret on the heading's own words where the line holds them, and keep the
+  // engine's offset where it does not.
+  for (const r of rows.rows) {
+    if (r.does.kind !== "jump") continue;
+    const at = titleOffsetOf(doc, r.does.at, r.label);
+    if (at !== null) r.does.at = at;
+  }
   // Every home the list has: the drawer, and a pane if the writer docked it.
   // A class rather than an id, for the same reason the preview stopped being
   // `#preview` — "the outline" is however many of them are on screen.
   for (const host of document.querySelectorAll<HTMLElement>(".outline-list")) {
     drawList(host, rows, LOOKS.outline);
   }
+}
+
+/** Where a heading's title begins on its line, or null when the line does not hold it. */
+function titleOffsetOf(doc: string, from: number, title: string): number | null {
+  if (!title) return null;
+  const nl = doc.indexOf("\n", from);
+  const line = doc.slice(from, nl < 0 ? doc.length : nl);
+  const open = line.indexOf("[");
+  const i = line.indexOf(title, open >= 0 ? open + 1 : 0);
+  return i < 0 ? null : from + i;
 }
 
 /**
@@ -473,7 +496,27 @@ export function drawList(host: HTMLElement, list: PanelList, look: Look, snaps: 
  */
 export function goToOffset(at: number) {
   const where = settings.outlineJump ?? "source";
-  jumpTo(at, where !== "preview");
+  // A jump names a position in the document. A narrowed box — a notes box, a
+  // pane leaning to one section — holds only the pieces it shows, and its
+  // positions are not the document's: a document offset dispatched there was
+  // clamped to the end of the piece, so clicking a heading in the outline while
+  // the caret was in the notes box landed at the end of the notes and left the
+  // body where it was. The primary view holds the document, so the jump goes
+  // there and takes the focus with it.
+  const focused = runtime.view;
+  const target = focused && narrowedTo(focused.state) ? (primaryView() ?? focused) : focused;
+  if (target && focused && target !== focused) {
+    const p = Math.min(at, target.state.doc.length);
+    target.dispatch({ selection: { anchor: p }, scrollIntoView: where !== "preview" });
+    target.focus();
+    runtime.setView(target);
+    void revealNoteAt(target, p);
+  } else {
+    jumpTo(at, where !== "preview");
+    if (focused && focused.state.selection.main.head === Math.min(at, focused.state.doc.length)) {
+      void revealNoteAt(focused, focused.state.selection.main.head);
+    }
+  }
   // Ask the preview for the place the line **printed**, whatever `outlineJump`
   // says about the caret.
   //

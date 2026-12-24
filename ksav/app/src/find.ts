@@ -100,6 +100,60 @@ function occurrences(hay: string, needle: string): number[] {
 }
 
 /**
+ * The Hebrew points and cantillation marks that point a letter without being
+ * one — U+0591–U+05BD, U+05BF, U+05C1–U+05C2, U+05C4–U+05C5, U+05C7.
+ *
+ * A sefer is written pointed and searched from the keyboard, where a writer
+ * types `שלום` and not `שָׁלוֹם`; a search that treated the marks as letters
+ * reported "no match" for the word on the page. So a search folds them away on
+ * both sides — the text and the query — while keeping the writer's own offsets
+ * for the hit it reports.
+ */
+const isHebrewMark = (cp: number): boolean =>
+  (cp >= 0x0591 && cp <= 0x05bd) ||
+  cp === 0x05bf ||
+  cp === 0x05c1 ||
+  cp === 0x05c2 ||
+  cp === 0x05c4 ||
+  cp === 0x05c5 ||
+  cp === 0x05c7;
+
+/** A string folded for matching, with where each folded unit sat in the original. */
+interface Folded {
+  text: string;
+  /** `starts[i]` is the original UTF-16 offset of folded unit `i`. */
+  starts: number[];
+  /** `ends[i]` is the original offset just after folded unit `i`. */
+  ends: number[];
+}
+
+function foldText(s: string, caseSensitive: boolean): Folded {
+  let text = "";
+  const starts: number[] = [];
+  const ends: number[] = [];
+  let i = 0;
+  while (i < s.length) {
+    const cp = s.codePointAt(i)!;
+    const len = cp > 0xffff ? 2 : 1;
+    const piece = s.slice(i, i + len);
+    i += len;
+    if (isHebrewMark(cp)) continue;
+    const shown = caseSensitive ? piece : piece.toLowerCase();
+    for (const unit of shown) {
+      text += unit;
+      starts.push(i - len);
+      ends.push(i);
+    }
+  }
+  return { text, starts, ends };
+}
+
+/** Folded query — the same folding the haystack got. */
+function foldQuery(q: string, caseSensitive: boolean): string {
+  return foldText(q, caseSensitive).text;
+}
+
+/**
  * Every hit for `query`, source first and then the pages in page order.
  *
  * Source before preview because the source is where a writer edits, and a hit
@@ -120,8 +174,9 @@ export function findIn(
   const empty: FindResult = { hits: [], hidden: 0, previewUnavailable: null };
   if (!query) return empty;
 
-  const fold = (s: string) => (opts.caseSensitive ? s : s.toLowerCase());
-  const needle = fold(query);
+  const caseSensitive = !!opts.caseSensitive;
+  const foldedQuery = foldQuery(query, caseSensitive);
+  if (!foldedQuery) return empty;
   const wantsSource = opts.scope === "source" || opts.scope === "both";
   const wantsPreview = opts.scope === "preview" || opts.scope === "both";
 
@@ -139,14 +194,18 @@ export function findIn(
     let offset = 0;
     let number = 1;
     for (const line of body.split("\n")) {
-      for (const at of occurrences(fold(line), needle)) {
+      const folded = foldText(line, caseSensitive);
+      for (const at of occurrences(folded.text, foldedQuery)) {
+        const from = folded.starts[at];
+        const to = folded.ends[at + foldedQuery.length - 1];
         push({
           where: "source",
-          at: offset + at,
+          // The writer's own offset, on the unfolded line.
+          at: offset + from,
           line: number,
           text: line,
-          from: at,
-          to: at + query.length,
+          from,
+          to,
         });
       }
       offset += line.length + 1;
@@ -178,12 +237,16 @@ export function findIn(
         starts.push(joined.length);
         joined += printed.text;
       }
-      for (const at of occurrences(fold(joined), needle)) {
+      const folded = foldText(joined, caseSensitive);
+      for (const at of occurrences(folded.text, foldedQuery)) {
+        // The writer's own offset in the joined page, then the line it starts on.
+        const origFrom = folded.starts[at];
+        const origTo = folded.ends[at + foldedQuery.length - 1];
         // The last line that begins at or before the match.
         let which = 0;
-        while (which + 1 < starts.length && starts[which + 1] <= at) which += 1;
+        while (which + 1 < starts.length && starts[which + 1] <= origFrom) which += 1;
         const printed = page[which];
-        const from = at - starts[which];
+        const from = origFrom - starts[which];
         push({
           where: "preview",
           page: i + 1,
@@ -196,7 +259,7 @@ export function findIn(
           // break has no end *on this line*, and an index past the string
           // would light up nothing or, worse, be trusted by a caller slicing
           // with it.
-          to: Math.min(from + query.length, printed.text.length),
+          to: Math.min(from + (origTo - origFrom), printed.text.length),
         });
       }
     }

@@ -2822,7 +2822,7 @@ fn command_at(snippet: &str) -> Option<(String, usize, usize)> {
     Some((snippet[name_from..i].to_string(), start, i))
 }
 
-fn continue_series(doc: &str, at: usize, snippet: &str) -> String {
+fn continue_series(doc: &str, at: usize, snippet: &str, ns: &[Node]) -> String {
     let Some((name, _, _)) = command_at(snippet) else {
         return snippet.to_string();
     };
@@ -2833,8 +2833,6 @@ fn continue_series(doc: &str, at: usize, snippet: &str) -> String {
         _ => return snippet.to_string(),
     };
     let _ = first;
-    let facts = scan_bytes(doc, false);
-    let ns = nodes(doc, &facts);
     let mut from = 0usize;
     for n in ns.iter().filter(|n| n.from < at) {
         let canon = crate::docnodes::canonical_name(&n.name);
@@ -2872,7 +2870,7 @@ fn continue_series(doc: &str, at: usize, snippet: &str) -> String {
     out
 }
 
-fn continue_level(doc: &str, pos: usize, snippet: &str) -> String {
+fn continue_level(doc: &str, pos: usize, snippet: &str, doc_facts: &crate::scan::Facts) -> String {
     let Some((name, _, head_end)) = command_at(snippet) else {
         return snippet.to_string();
     };
@@ -2902,7 +2900,7 @@ fn continue_level(doc: &str, pos: usize, snippet: &str) -> String {
         if !val.chars().all(|c| c.is_ascii_digit()) || val.is_empty() {
             return snippet.to_string();
         }
-        let level = crate::docmodel::level_under(doc, pos);
+        let level = crate::docmodel::level_under_in(doc, pos, doc_facts);
         let start = ga + g.find(val).unwrap_or(0);
         let mut out = String::new();
         out.push_str(&snippet[..start]);
@@ -2914,7 +2912,7 @@ fn continue_level(doc: &str, pos: usize, snippet: &str) -> String {
 }
 
 fn translated(snippet: &str, lang: &str) -> String {
-    let facts = crate::facts::facts();
+    let facts = crate::facts::facts_ref();
     let content: &[(&str, &str)] = &[
         ("הערות", "Notes"),
         ("הערות על הפירוש", "Notes on the commentary"),
@@ -3051,6 +3049,10 @@ fn translated(snippet: &str, lang: &str) -> String {
 
 fn mode_at(doc: &str, pos: usize) -> &'static str {
     let facts = scan_bytes(doc, false);
+    mode_at_in(&facts, pos)
+}
+
+fn mode_at_in(facts: &crate::scan::Facts, pos: usize) -> &'static str {
     let mut ctx = "content";
     for f in &facts.frames {
         if f.open >= pos {
@@ -3108,9 +3110,17 @@ fn prev_char(doc: &str, mut i: usize) -> char {
     '\0'
 }
 
-fn insertion_at(doc: &str, pos: usize, snippet: &str, to: usize, when_silent: &str) -> String {
-    let m = mode_at(doc, pos);
-    let lang = doc_lang(doc, pos, when_silent);
+fn insertion_at(
+    doc: &str,
+    pos: usize,
+    snippet: &str,
+    to: usize,
+    when_silent: &str,
+    facts: &crate::scan::Facts,
+    ns: &[Node],
+) -> String {
+    let m = mode_at_in(facts, pos);
+    let lang = doc_lang_in(doc, pos, when_silent, facts, ns);
     let mut s = with_mode(&translated(snippet, &lang), m);
     let bare = s.strip_prefix('#').unwrap_or(&s);
     if !bare.chars().next().is_some_and(is_name_start_char) {
@@ -3138,6 +3148,17 @@ fn insertion_at(doc: &str, pos: usize, snippet: &str, to: usize, when_silent: &s
 fn doc_lang(doc: &str, pos: usize, when_silent: &str) -> String {
     let facts = scan_bytes(doc, false);
     let ns = nodes(doc, &facts);
+    doc_lang_in(doc, pos, when_silent, &facts, &ns)
+}
+
+fn doc_lang_in(
+    doc: &str,
+    pos: usize,
+    when_silent: &str,
+    facts: &crate::scan::Facts,
+    ns: &[Node],
+) -> String {
+    let _ = facts;
     let mut inner: Option<(usize, &str)> = None;
     let mut he = 0i32;
     let mut en = 0i32;
@@ -3227,7 +3248,16 @@ fn tiered_note_snippet(tier: usize, lang: &str) -> String {
 fn legal_at(doc: &str, pos: usize, command: &str) -> Option<&'static str> {
     let facts = scan_bytes(doc, false);
     let ns = nodes(doc, &facts);
-    let facts_all = crate::facts::facts();
+    legal_at_in(&facts, &ns, pos, command)
+}
+
+fn legal_at_in(
+    facts: &crate::scan::Facts,
+    ns: &[Node],
+    pos: usize,
+    command: &str,
+) -> Option<&'static str> {
+    let facts_all = crate::facts::facts_ref();
     let canon = crate::docnodes::canonical_name(command);
     if matches!(canon, "מקטע_עמוד" | "מעבר_עמוד") {
         let containers: Vec<String> = facts_all.containers.clone();
@@ -3318,7 +3348,7 @@ fn align_command(edge: &str, lang: &str) -> String {
         "center" => "מרכז",
         _ => "ימין",
     };
-    let facts = crate::facts::facts();
+    let facts = crate::facts::facts_ref();
     if lang == "en" {
         facts
             .command_en
@@ -3590,6 +3620,89 @@ fn note_for(snippet: &str) -> Option<Value> {
     }))
 }
 
+/// One `plan` answer, with the document's scan and nodes already in hand.
+///
+/// The plan used to scan the whole document in `legal_at`, again in `mode_at`
+/// and a third time in `doc_lang`, and `translated` rebuilt the whole facts
+/// table twice for good measure. Every one of those is the same document, so
+/// the caller scans once and hands the result down.
+fn plan_one(
+    text: &str,
+    from: usize,
+    to: usize,
+    sel_text: &str,
+    raw: &str,
+    when_silent: &str,
+    facts: &crate::scan::Facts,
+    ns: &[Node],
+) -> Value {
+    let snippet_in_series = continue_level(
+        text,
+        from,
+        &continue_series(text, from, raw, ns),
+        facts,
+    );
+    if let Some(note) = note_for(&snippet_in_series) {
+        return json!({ "result": { "kind": "note", "pick": note["pick"], "marker": note["marker"] } });
+    }
+    if let Some((command, _, _)) = command_at(&snippet_in_series) {
+        if let Some(reason) = legal_at_in(facts, ns, from, &command) {
+            return json!({ "result": { "kind": "refuse", "reason": reason } });
+        }
+    }
+    let snippet = insertion_at(text, from, &snippet_in_series, to, when_silent, facts, ns);
+    let written = command_at(&snippet).map(|(n, _, _)| n);
+    if let Some(w) = &written {
+        if let Some(edge) = edge_of(w) {
+            let lang = if w.chars().next().is_some_and(|c| c.is_ascii_alphabetic()) {
+                "en"
+            } else {
+                when_silent
+            };
+            if let Some((t, caret)) = align_plan(text, from, to, edge, lang) {
+                let caret16 = u16(&t, caret);
+                return json!({ "result": { "kind": "rewrite", "text": t, "caret": caret16 } });
+            }
+        }
+    }
+    let kind = written
+        .as_deref()
+        .and_then(|w| match crate::docnodes::canonical_name(w) {
+            "רשימה" => Some("bullets"),
+            "ממוספרת" | "ממוספרת_עברית" => Some("numbered"),
+            _ => None,
+        });
+    if let Some(kind) = kind {
+        if to > from {
+            if items_for(&text[from..to]).len() > 1 {
+                let lang = if written.as_deref().is_some_and(|w| {
+                    w.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
+                }) {
+                    "en"
+                } else {
+                    "he"
+                };
+                if let Some((t, caret)) = make_list(text, ns, from, to, kind, lang) {
+                    let caret16 = u16(&t, caret);
+                    return json!({ "result": { "kind": "rewrite", "text": t, "caret": caret16 } });
+                }
+            }
+        }
+    }
+    if let Some(pipe) = snippet.find('|') {
+        if !sel_text.is_empty() {
+            let t = format!("{}{}{}", &snippet[..pipe], sel_text, &snippet[pipe + 1..]);
+            let cursor = pipe + sel_text.len();
+            return json!({ "result": { "kind": "edit", "text": t, "cursor": byte_to_utf16(&t, cursor) } });
+        }
+        let t = format!("{}{}", &snippet[..pipe], &snippet[pipe + 1..]);
+        return json!({ "result": { "kind": "edit", "text": t, "cursor": byte_to_utf16(&t, pipe) } });
+    }
+    let empty = snippet.find("[]");
+    let cursor = empty.map_or(snippet.len(), |i| i + 1);
+    json!({ "result": { "kind": "edit", "text": snippet.clone(), "cursor": byte_to_utf16(&snippet, cursor) } })
+}
+
 /// `insertedit`: what a command or a snippet becomes at the caret —
 /// `command-of`, `tiered-note`, `doc-lang` and `plan`.
 pub fn insertedit_request(input: &str) -> Reply {
@@ -3651,80 +3764,32 @@ pub fn insertedit_request(input: &str) -> Reply {
             let sel_text = v.get("selText").and_then(Value::as_str).unwrap_or("");
             let raw = v.get("snippet").and_then(Value::as_str).unwrap_or("");
             let when_silent = v.get("whenSilent").and_then(Value::as_str).unwrap_or("he");
-            let snippet_in_series = continue_level(text, from, &continue_series(text, from, raw));
-            if let Some(note) = note_for(&snippet_in_series) {
-                return Reply::ok(
-                    json!({ "result": { "kind": "note", "pick": note["pick"], "marker": note["marker"] } }),
-                );
-            }
-            if let Some((command, _, _)) = command_at(&snippet_in_series) {
-                if let Some(reason) = legal_at(text, from, &command) {
-                    return Reply::ok(json!({ "result": { "kind": "refuse", "reason": reason } }));
-                }
-            }
-            let snippet = insertion_at(text, from, &snippet_in_series, to, when_silent);
-            let written = command_at(&snippet).map(|(n, _, _)| n);
-            if let Some(w) = &written {
-                if let Some(edge) = edge_of(w) {
-                    let lang = if w.chars().next().is_some_and(|c| c.is_ascii_alphabetic()) {
-                        "en"
-                    } else {
-                        when_silent
-                    };
-                    if let Some((t, caret)) = align_plan(text, from, to, edge, lang) {
-                        let caret16 = u16(&t, caret);
-                        return Reply::ok(
-                            json!({ "result": { "kind": "rewrite", "text": t, "caret": caret16 } }),
-                        );
-                    }
-                }
-            }
-            let kind = written
-                .as_deref()
-                .and_then(|w| match crate::docnodes::canonical_name(w) {
-                    "רשימה" => Some("bullets"),
-                    "ממוספרת" | "ממוספרת_עברית" => Some("numbered"),
-                    _ => None,
-                });
-            if let Some(kind) = kind {
-                if to > from {
-                    let facts = scan_bytes(text, false);
-                    let ns = nodes(text, &facts);
-                    if items_for(&text[from..to]).len() > 1 {
-                        let lang = if written.as_deref().is_some_and(|w| {
-                            w.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
-                        }) {
-                            "en"
-                        } else {
-                            "he"
-                        };
-                        if let Some((t, caret)) = make_list(text, &ns, from, to, kind, lang) {
-                            let caret16 = u16(&t, caret);
-                            return Reply::ok(
-                                json!({ "result": { "kind": "rewrite", "text": t, "caret": caret16 } }),
-                            );
-                        }
-                    }
-                }
-            }
-            if let Some(pipe) = snippet.find('|') {
-                if !sel_text.is_empty() {
-                    let t = format!("{}{}{}", &snippet[..pipe], sel_text, &snippet[pipe + 1..]);
-                    let cursor = pipe + sel_text.len();
-                    return Reply::ok(
-                        json!({ "result": { "kind": "edit", "text": t, "cursor": byte_to_utf16(&t, cursor) } }),
-                    );
-                }
-                let t = format!("{}{}", &snippet[..pipe], &snippet[pipe + 1..]);
-                return Reply::ok(
-                    json!({ "result": { "kind": "edit", "text": t, "cursor": byte_to_utf16(&t, pipe) } }),
-                );
-            }
-            let empty = snippet.find("[]");
-            let cursor = empty.map_or(snippet.len(), |i| i + 1);
-            Reply::ok(
-                json!({ "result": { "kind": "edit", "text": snippet.clone(), "cursor": byte_to_utf16(&snippet, cursor) } }),
-            )
+            let facts = scan_bytes(text, false);
+            let ns = nodes(text, &facts);
+            Reply::ok(plan_one(text, from, to, sel_text, raw, when_silent, &facts, &ns))
+        }
+        // The menu asks about every command row at once: the same question as
+        // `plan` for a list of snippets at one caret, with one scan of the
+        // document for the whole list instead of one per row.
+        "plan-many" => {
+            let from = match pos_of(&v, text, "insertedit") {
+                Ok(p) => p,
+                Err(r) => return r,
+            };
+            let to = try_reply!(opt_pos(&v, "to", text, "insertedit")).unwrap_or(from);
+            let sel_text = v.get("selText").and_then(Value::as_str).unwrap_or("");
+            let when_silent = v.get("whenSilent").and_then(Value::as_str).unwrap_or("he");
+            let Some(list) = v.get("snippets").and_then(Value::as_array) else {
+                return Reply::fail("insertedit: plan-many needs a snippets list");
+            };
+            let snippets: Vec<&str> = list.iter().filter_map(Value::as_str).collect();
+            let facts = scan_bytes(text, false);
+            let ns = nodes(text, &facts);
+            let results: Vec<Value> = snippets
+                .iter()
+                .map(|raw| plan_one(text, from, to, sel_text, raw, when_silent, &facts, &ns))
+                .collect();
+            Reply::ok(json!({ "results": results }))
         }
         other => Reply::fail(format!("insertedit: unknown operation {other}")),
     }
@@ -4050,6 +4115,28 @@ mod tests {
         ));
         assert_eq!(note["result"]["kind"], "note");
         assert_eq!(note["result"]["pick"]["dest"], "foot");
+    }
+
+    /// The menu's batch: one question, one answer per snippet, each the same as
+    /// the single `plan` would have answered for that snippet.
+    #[test]
+    fn insertedit_plan_many_answers_what_plan_answers() {
+        let text = "#כותרת1[א]\nטקסט";
+        let pos = u16p(text, text.len());
+        let snippets = ["#הדגשה[|]", "#פריט[]", "#הערה[|]"];
+        let many = value(insertedit_request(
+            &json!({"text": text, "op": "plan-many", "pos": pos, "snippets": snippets}).to_string(),
+        ));
+        let results = many["results"].as_array().expect("plan-many returns results");
+        assert_eq!(results.len(), snippets.len());
+        for (i, snippet) in snippets.iter().enumerate() {
+            let one = value(insertedit_request(
+                &json!({"text": text, "op": "plan", "pos": pos, "snippet": snippet}).to_string(),
+            ));
+            assert_eq!(results[i]["result"], one["result"], "snippet {snippet}");
+        }
+        assert_eq!(results[1]["result"]["reason"], "illegalChildOutside");
+        assert_eq!(results[2]["result"]["kind"], "note");
     }
 
     /// The alignment a paragraph already has, which is what the ribbon's three

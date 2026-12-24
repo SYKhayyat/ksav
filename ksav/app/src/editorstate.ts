@@ -26,6 +26,7 @@ import type { Extension } from "@codemirror/state";
 import { bracketMatching, foldGutter } from "@codemirror/language";
 import { closeBrackets } from "@codemirror/autocomplete";
 import { search } from "@codemirror/search";
+import { boxSearchPanel } from "./boxsearch";
 
 import { commandEdit } from "./edits";
 import * as spell from "./spell";
@@ -171,7 +172,7 @@ export function buildExtensions(writer: boolean, deps: StateDeps): Extension[] {
     // `pairExtension`.
     pairCompartment.of(pairExtension()),
     whitespaceCompartment.of(whitespaceExtension()),
-    search({ top: true }),
+    search({ top: true, createPanel: boxSearchPanel }),
     phraseCompartment.of(EditorState.phrases.of(searchPhrases())),
     // The hydra is *not* here, and that is the fix rather than an omission.
     // It was `Prec.highest(keymap.of(hydraKeymap()))` a dozen lines below,

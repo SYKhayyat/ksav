@@ -264,7 +264,11 @@ impl Dialect {
             Dialect::Markdown => format!("[^{number}]"),
             Dialect::Plain => format!(" ({text})"),
             Dialect::Org => {
-                if at_line_start {
+                // Org's inline note is one line. A note whose body has a
+                // paragraph break is a numbered reference and a definition
+                // like any other; writing it as `[fn::…]` as well duplicated
+                // its text, once inline and once in the definitions.
+                if at_line_start && !text.contains('\n') {
                     format!("[fn::{text}]")
                 } else {
                     format!("[fn:{number}]")
@@ -792,7 +796,9 @@ impl<'a> Walk<'a> {
             let mut ranges: Vec<(usize, usize)> = node.bodies.clone();
             ranges.extend(self.content_args(node));
             for (bf, bt) in ranges {
-                let mut text = self.walk(bf, bt, None, false).trim().to_string();
+                // A cell is one line in a table. A line break inside a bare
+                // content cell broke the exported row in two.
+                let mut text = self.walk(bf, bt, None, false).trim().replace('\n', " ");
                 if self.dialect != Dialect::Plain {
                     text = text.replace('|', "\\|");
                 }
@@ -926,6 +932,16 @@ impl<'a> Walk<'a> {
                         self.inner(&node, false).trim().to_string(),
                     )
                 };
+                // A heading is one line in every dialect. A source heading
+                // broken over several lines (`#כותרת1[שני\nשורות]`) written
+                // with its newline left the second line as a paragraph, and
+                // the exported heading was cut in half on the way back in.
+                let text = text
+                    .lines()
+                    .map(str::trim)
+                    .filter(|l| !l.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" ");
                 if title_level(&node.name).is_some() && self.dialect == Dialect::Org {
                     out.push_str(&self.dialect.title(level, &text));
                 } else {
@@ -1381,7 +1397,7 @@ impl OrgCtx {
                 flush_list(&mut items, &mut blocks, &mut ordered);
                 continue;
             }
-            if let Some((indent, ord, text)) = list_item_of(line) {
+            if let Some((indent, ord, text, _)) = list_item_of(line) {
                 let _ = indent;
                 flush_para(&mut para, &mut blocks, self);
                 ordered = ord;
@@ -1517,11 +1533,15 @@ impl OrgCtx {
                 continue;
             };
             let target = &rest[..close];
-            let mut consumed = close + 1;
+            // `consumed` counts through the link's own final `]`, not just
+            // the `]` that closes the target (or its description). Leaving
+            // that outer bracket behind put a stray `]` into every paragraph
+            // an Org file imported.
+            let mut consumed = close + 2;
             let label = if rest[close + 1..].starts_with('[') {
                 let l = &rest[close + 2..];
                 if let Some(lc) = l.find(']') {
-                    consumed = close + 2 + lc + 1;
+                    consumed = close + 2 + lc + 2;
                     Some(l[..lc].to_string())
                 } else {
                     None
@@ -1536,7 +1556,13 @@ impl OrgCtx {
                     .any(|e| lower.ends_with(e));
             if image {
                 let name = &target["file:".len()..];
-                out.push_str(&marked(&format!("#תמונה(\"{name}\")")));
+                // The file name goes inside a Typst string literal, so a
+                // quote or backslash in it must be escaped or it closes the
+                // literal and the rest becomes markup.
+                out.push_str(&marked(&format!(
+                    "#תמונה({})",
+                    crate::escape::string_literal(name)
+                )));
             } else {
                 self.drop_(DROPPED_LINKS);
                 out.push_str(&label.unwrap_or_else(|| target.to_string()));
@@ -1621,7 +1647,9 @@ fn find_fn_close(s: &str) -> Option<usize> {
     None
 }
 
-fn list_item_of(line: &str) -> Option<(usize, bool, String)> {
+/// One list line: its indent, whether it is numbered, the text after the
+/// marker, and — for a numbered one — the number the writer wrote.
+fn list_item_of(line: &str) -> Option<(usize, bool, String, Option<usize>)> {
     let indent = line.len() - line.trim_start().len();
     let t = line.trim_start();
     for bullet in ['-', '+', '*'] {
@@ -1630,7 +1658,7 @@ fn list_item_of(line: &str) -> Option<(usize, bool, String)> {
                 if bullet == '*' && indent == 0 {
                     return None;
                 }
-                return Some((indent, false, rest.trim_start().to_string()));
+                return Some((indent, false, rest.trim_start().to_string(), None));
             }
         }
     }
@@ -1639,7 +1667,8 @@ fn list_item_of(line: &str) -> Option<(usize, bool, String)> {
         let after = &t[digits.len()..];
         if let Some(rest) = after.strip_prefix('.').or_else(|| after.strip_prefix(')')) {
             if rest.starts_with(char::is_whitespace) {
-                return Some((indent, true, rest.trim_start().to_string()));
+                let number = digits.parse::<usize>().ok().filter(|&n| n >= 1);
+                return Some((indent, true, rest.trim_start().to_string(), number));
             }
         }
     }
@@ -1711,8 +1740,8 @@ fn from_org(text: &str) -> Value {
     ctx.footnotes = footnotes;
 
     let mut out: Vec<String> = Vec::new();
-    let mut list: (Vec<String>, bool, usize) = (Vec::new(), false, 0);
-    let flush_list = |list: &mut (Vec<String>, bool, usize), out: &mut Vec<String>| {
+    let mut list: (Vec<String>, bool, usize, Option<usize>) = (Vec::new(), false, 0, None);
+    let flush_list = |list: &mut (Vec<String>, bool, usize, Option<usize>), out: &mut Vec<String>| {
         if list.0.is_empty() {
             return;
         }
@@ -1721,9 +1750,16 @@ fn from_org(text: &str) -> Value {
         } else {
             "רשימה"
         };
+        // A numbered list keeps the number it started at: exporting `3.`, then
+        // reading the file back as a fresh list starting at 1 was a silent
+        // renumber.
+        let start = match (list.1, list.3) {
+            (true, Some(n)) if n > 1 => format!("  התחלה: {n},\n"),
+            _ => String::new(),
+        };
         let body: Vec<String> = list.0.iter().map(|it| format!("  פריט[{it}],")).collect();
-        out.push(format!("#{command}(\n{}\n)", body.join("\n")));
-        *list = (Vec::new(), false, 0);
+        out.push(format!("#{command}(\n{start}{}\n)", body.join("\n")));
+        *list = (Vec::new(), false, 0, None);
     };
     let mut table: (Vec<Vec<String>>, bool) = (Vec::new(), false);
     let flush_table = |table: &mut (Vec<Vec<String>>, bool), out: &mut Vec<String>| {
@@ -1907,7 +1943,7 @@ fn from_org(text: &str) -> Value {
             i += 1;
             continue;
         }
-        if let Some((indent, ordered, text)) = list_item_of(&line) {
+        if let Some((indent, ordered, text, number)) = list_item_of(&line) {
             flush_para(&mut para, &mut out, &mut ctx);
             flush_table(&mut table, &mut out);
             if !list.0.is_empty() && list.1 != ordered {
@@ -1918,6 +1954,7 @@ fn from_org(text: &str) -> Value {
             }
             if list.0.is_empty() {
                 list.2 = indent;
+                list.3 = number;
             }
             list.1 = ordered;
             if text.contains(" :: ") {
@@ -2995,6 +3032,92 @@ mod tests {
                 assert!(
                     line.starts_with("  "),
                     "a list item escaped the footnote: {org}"
+                );
+            }
+        }
+    }
+
+    /// Org's `[[target][description]]` closes with **two** brackets, and the
+    /// reader consumed only one of them. Every imported link therefore left a
+    /// stray `]` in the sentence after its text.
+    #[test]
+    fn org_import_consumes_the_whole_link() {
+        let with_label = convert("org", "ksav", "ראו [[https://example.com][אתר]] כאן.\n");
+        let body = with_label["body"].as_str().unwrap();
+        assert!(body.contains("ראו אתר כאן."), "{body}");
+        assert!(!body.contains("אתר\\]"), "{body}");
+
+        let bare = convert("org", "ksav", "[[https://example.com]]\n");
+        let body = bare["body"].as_str().unwrap();
+        assert_eq!(body, "https://example.com\n");
+    }
+
+    /// A note whose body has a paragraph break cannot be Org's one-line
+    /// inline form. At the start of the document the export wrote it both as
+    /// `[fn::…]` and as a collected definition, so the note's text appeared
+    /// twice.
+    #[test]
+    fn a_multiline_note_at_the_start_of_an_org_line_is_not_written_twice() {
+        let out = convert("ksav", "org", "#הערה[שורה ראשונה\n\nשורה שנייה]\n")["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(!out.contains("[fn::"), "{out}");
+        assert_eq!(out.matches("שורה ראשונה").count(), 1, "{out}");
+        assert!(out.contains("[fn:1] שורה ראשונה"), "{out}");
+    }
+
+    /// A numbered list's first number is part of the list. Org writes it as
+    /// `3.`, and reading the file back started the list at 1 again.
+    #[test]
+    fn org_import_keeps_the_start_of_a_numbered_list() {
+        let answer = convert("org", "ksav", "3. א\n4. ב\n");
+        let body = answer["body"].as_str().unwrap();
+        assert!(body.contains("התחלה: 3"), "{body}");
+        assert!(body.contains("פריט[א]"), "{body}");
+        assert!(body.contains("פריט[ב]"), "{body}");
+    }
+
+    /// An Org image link's file name is a Typst string literal after import.
+    /// It was written raw, so a quote in the name closed the literal and what
+    /// followed was live markup.
+    #[test]
+    fn org_import_escapes_an_image_file_name() {
+        let answer = convert("org", "ksav", "[[file:pic\"name.png]]\n");
+        let body = answer["body"].as_str().unwrap();
+        assert!(body.contains("#תמונה(\"pic\\\"name.png\")"), "{body}");
+        assert!(!body.contains("]\\]"), "{body}");
+    }
+
+    /// A heading whose source spans lines is still one heading line in every
+    /// text export; a bare newline cut it in two.
+    #[test]
+    fn a_heading_spanning_source_lines_is_exported_as_one_line() {
+        for to in ["markdown", "org", "plaintext"] {
+            let out = convert("ksav", to, "#כותרת1[שני\nשורות]\n\nטקסט\n")["text"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            assert!(out.contains("שני שורות"), "{to}: {out}");
+            assert!(!out.contains("שני\nשורות"), "{to}: {out}");
+        }
+    }
+
+    /// A table cell written as a bare content block can hold a line break;
+    /// the exported row must stay one row per line.
+    #[test]
+    fn a_bare_table_cell_with_a_line_break_stays_in_its_row() {
+        let text = "#טבלה(עמודות: 2, [א\nב], [ג], [ד], [ה])\n";
+        for to in ["markdown", "org", "plaintext"] {
+            let out = convert("ksav", to, text)["text"]
+                .as_str()
+                .unwrap()
+                .to_string();
+            assert!(out.contains("א ב"), "{to}: {out}");
+            if to != "plaintext" {
+                assert!(
+                    out.lines().all(|l| l.starts_with('|') && l.ends_with('|')),
+                    "{to}: {out}"
                 );
             }
         }

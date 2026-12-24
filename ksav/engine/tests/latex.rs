@@ -1662,6 +1662,31 @@ fn ksav_sty_takes_the_knee_placement_and_refuses_the_centre() {
     );
 }
 
+/// A `#` in a `\ksavdefine` body is a parameter token to xparse. An issue
+/// number written raw there made LuaLaTeX refuse the whole package with
+/// "Illegal parameter number in definition of \ksav cmd ...", so every one
+/// in the package must be either a single parameter number or escaped.
+#[test]
+fn no_unescaped_hash_is_left_in_ksav_sty() {
+    let mut bad = Vec::new();
+    for (line_no, line) in latex::KSAV_STY.lines().enumerate() {
+        let text = line.split('%').next().unwrap_or(line);
+        let chars: Vec<char> = text.chars().collect();
+        for (i, &c) in chars.iter().enumerate() {
+            if c == '#' && (i == 0 || chars[i - 1] != '\\') {
+                let next = chars.get(i + 1).copied();
+                let after = chars.get(i + 2).copied();
+                let param = matches!(next, Some('1'..='9')) && !matches!(after, Some('0'..='9'));
+                let doubled = next == Some('#');
+                if !param && !doubled {
+                    bad.push((line_no + 1, line));
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "unescaped # in ksav.sty: {bad:#?}");
+}
+
 /// Declaring the default channel by its own name (`הערה`) must not make a
 /// second series of it: a plain `#הערה` and `#הערה(ערוץ: "הערה")` are one
 /// channel, one series and one bin.

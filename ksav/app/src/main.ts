@@ -942,8 +942,15 @@ function wireKeys() {
     }
   });
   window.addEventListener("click", (e) => {
-    closeMenus();
-    closeOnOutsideClick(e.target as Element | null);
+    // **A control inside a menu is not a click that leaves the menu.** The
+    // export menu's page-range box and the print-cleaning choices are the
+    // writer's own controls, and closing on their click made the box vanish
+    // under the pointer and dropped what was typed or ticked. Rows still close
+    // the menu themselves (`closeMenus` in `runPlaced`).
+    const target = e.target as Element | null;
+    if (!target?.closest?.(".menu-list.open input, .menu-list.open select, .menu-list.open textarea, .menu-list.open option, .menu-list.open label"))
+      closeMenus();
+    closeOnOutsideClick(target);
   });
 }
 /**

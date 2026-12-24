@@ -306,10 +306,20 @@ export function goToLastDoc() {
   voidAction("save_file", () => openDoc(to));
 }
 
-/** Put what the view currently holds back into the open set, before leaving it. */
+/**
+ * Put what the view currently holds back into the open set, before leaving it.
+ *
+ * The document is **the one on screen**, not the open set's focused entry.
+ * `closeOpenDoc` closes the record before calling `openDoc`, so the open set's
+ * focus is already the document being switched *to* while the view still holds
+ * the document being closed — and stashing under the focused id wrote the
+ * closed document's text into the arriving document's record, which put it on
+ * screen under the other document's name and let the next keystroke save it
+ * there.
+ */
 function stashFocused() {
-  const id = opendocs.focusedId();
-  if (!id || !runtime.view) return;
+  const id = runtime.currentDoc?.id;
+  if (!id || !runtime.view || !opendocs.isOpen(id)) return;
   opendocs.stash(id, runtime.view.state, runtime.view.scrollDOM.scrollTop);
 }
 
@@ -460,7 +470,11 @@ export async function renameDoc() {
   const name = await askText(t("renamePrompt"), runtime.currentDoc.title);
   if (name === null) return;
   runtime.currentDoc.title = name.trim() || t("untitled");
-  void saveNow();
+  // The tab is called after the document — `tabs.label` reads the library
+  // title — and the library entry is written by the save, which starts in a
+  // later tick. So the strip is redrawn when the save lands, not before it:
+  // synchronously it read the old title and left the old name at the top.
+  void saveNow().then(() => refreshTabStrip());
   updateTitleBar();
   rerenderChrome();
 }
@@ -608,16 +622,16 @@ export function noteIndexInstalled(text: string): boolean {
       const next = layouts.layoutFor(text);
       const shape = layouts.shape(next);
       if (shape !== opened.shape) {
-        // `redrawTree` draws the window it is handed: the answer that says a
-        // notes box belongs beside the body has to put it on screen, not only
-        // in the tree the next render would read. Each editor is rebuilt once
-        // for the answer, which is the price of the box appearing at all.
-        panestate.redrawTree(next, runtime.currentDoc.layout !== undefined);
-        // The focused pane is left as it is: the boxes that survived are new
-        // leaves with new ids, and `panehost.renderPanes` seeds them from the
-        // focused pane's state — the same document's, so the caret, the undo
-        // history and the live text all come across. Panehost drops the focus
-        // to a live leaf on its own once the window is drawn.
+        // `layoutFor` builds its leaves with no `doc` in the scope, and a box with
+        // no document follows whichever is focused, so another tab's document
+        // could appear here (#352). Name this document on every box, then draw:
+        // `redrawTree` rebuilds the panes, and `setPaneTree` alone does not.
+        // The focused pane is left as it is; `panehost.renderPanes` seeds the new
+        // leaves from it, so caret, undo history and live text come across.
+        panestate.setPaneTree(next);
+        retargetPanes(null, cur.id);
+        panestate.redrawTree(panestate.paneTree, runtime.currentDoc.layout !== undefined);
+        refreshTabStrip();
         // The record follows the window it just derived, so the next answer is
         // read against the boxes that are on screen now.
         derivedWindow = { id: cur.id, shape };

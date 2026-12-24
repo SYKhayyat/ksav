@@ -1080,6 +1080,16 @@ fn table_at(doc: &str, facts: &Facts, ns: &[Node], pos: usize) -> Option<TableIn
     let mut widths: Option<Vec<String>> = None;
     let mut cols = found.cols.max(1);
     let mut cols_name = None;
+    // Cell calls by their first byte, so a wide table's every argument is a
+    // lookup and not a scan over every child. `tableedit at` runs on each
+    // caret move, and a six-hundred-row table has twelve hundred of these.
+    let mut cell_by_from: HashMap<usize, &Node> = HashMap::new();
+    for &ci in &found.children {
+        let c = &ns[ci];
+        if matches!(c.role, Role::Cell { .. }) {
+            cell_by_from.insert(c.from, c);
+        }
+    }
     // Walk the arguments in the order the writer wrote them. Cells are either
     // cell calls — a `תא`/`כותרת_תא`/`מיזוג` node — or bare content arguments,
     // which Typst reads as cells too (`#טבלה(עמודות: 2, [א], [ב])`). Collecting
@@ -1113,12 +1123,7 @@ fn table_at(doc: &str, facts: &Facts, ns: &[Node], pos: usize) -> Option<TableIn
             }
             continue;
         }
-        let node = found
-            .children
-            .iter()
-            .map(|&ci| &ns[ci])
-            .find(|c| c.from == first && matches!(c.role, Role::Cell { .. }));
-        if let Some(c) = node {
+        if let Some(c) = cell_by_from.get(&first).copied() {
             if let Role::Cell { header, span, .. } = c.role {
                 let body = c
                     .bodies
@@ -1175,9 +1180,10 @@ fn table_at(doc: &str, facts: &Facts, ns: &[Node], pos: usize) -> Option<TableIn
     // the table's body rather than its argument list. Those calls are still
     // child nodes, and leave them out and the first edit replaces the body
     // with an empty table.
+    let mut seen: std::collections::HashSet<usize> = cells.iter().map(|c| c.from).collect();
     for &ci in &found.children {
         let c = &ns[ci];
-        if cells.iter().any(|x| x.from == c.from) {
+        if !seen.insert(c.from) {
             continue;
         }
         let in_body = found

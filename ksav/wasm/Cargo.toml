@@ -19,3 +19,10 @@ chrono = { version = "0.4", features = ["wasmbind"] }
 [profile.release]
 opt-level = "s"
 lto = true
+
+# The renderer this crate compiles is the engine's, including the patched
+# typst-layout copied into it (see ksav/engine/Cargo.toml and
+# ksav/engine/vendor/README.md). Without this block the wasm build would resolve
+# the pristine crates.io crate and lose both footnote fixes.
+[patch.crates-io]
+typst-layout = { path = "../engine/vendor/typst-layout" }

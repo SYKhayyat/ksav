@@ -304,7 +304,15 @@ fn a_mark_only_actual_text_span_is_emptied_and_the_drawing_is_kept() {
     );
 }
 
-/// The warnings that name pages for #386 and #387, as (message, line).
+/// The warnings that name a note printed on the page before its marker's, as
+/// (message, line).
+///
+/// `src/notepages.rs` raises these, and nothing else in the engine does: it is
+/// the engine's own check that a note and its marker landed on sane pages. Two
+/// documents used to trigger it — the repros for #386 and #387 — and with the
+/// vendored typst-layout they no longer do, which is what the two tests below
+/// now assert. The check itself is kept: it is the one thing that would speak
+/// up if another layout path ever left a note behind.
 fn note_page_warnings(body: &str) -> Vec<(String, Option<usize>)> {
     let out = ksav_engine::compile(body, &DocConfig::default());
     assert!(out.ok, "the document laid out: {:?}", out.diagnostics);
@@ -315,39 +323,49 @@ fn note_page_warnings(body: &str) -> Vec<(String, Option<usize>)> {
         .collect()
 }
 
-/// #386: a run of headings migrates to the next page and leaves its notes on
-/// the page before. The writer is told the two pages, in both languages.
+/// The page a phrase was drawn on, by the engine's own laid-out runs.
+fn page_of(runs: &[ksav_engine::probe::TextRun], needle: &str) -> usize {
+    runs.iter()
+        .find(|r| r.text.contains(needle))
+        .unwrap_or_else(|| panic!("{needle:?} was not drawn anywhere"))
+        .page
+}
+
+/// #386: a run of headings migrates to the next page and used to leave its
+/// notes' entries on the page before. The entries follow their headings now, so
+/// nothing is reported to the writer — and the note is on a page its heading
+/// reached, or later.
 #[test]
-fn a_note_left_behind_by_migrating_headings_is_named_with_both_pages() {
+fn notes_of_a_migrating_heading_run_are_not_left_behind() {
     let body = format!(
         "{}#כותרת3[כותרת אלף#הערה[הערה אלף.]]\n#כותרת4[כותרת בית#הערה[הערה בית.]]\nגוף אחרי הכותרת.\n",
         "שורה של טקסט גוף כדי למלא את העמוד עד סופו.\n\n".repeat(28)
     );
     let warned = note_page_warnings(&body);
-    let hit = warned
-        .iter()
-        .find(|(m, _)| m.contains("page 2") && m.contains("page 1"))
-        .unwrap_or_else(|| panic!("no warning named pages 2 and 1: {warned:?}"));
     assert!(
-        hit.0.contains("עמוד 2"),
-        "the Hebrew sentence lost the page: {}",
-        hit.0
+        warned.is_empty(),
+        "a heading run's notes were still printed on the wrong page: {warned:?}"
     );
-    assert!(
-        hit.0.contains("עמוד 1"),
-        "the Hebrew sentence lost the page: {}",
-        hit.0
-    );
-    assert!(
-        hit.1.is_some(),
-        "the warning has no line in the document: {hit:?}"
-    );
+
+    let doc = ksav_engine::probe::layout(&body, &DocConfig::default())
+        .unwrap_or_else(|d| panic!("the document did not compile: {d:?}"));
+    let runs = ksav_engine::probe::text_runs(&doc);
+    for (heading, note) in [("כותרת אלף", "הערה אלף"), ("כותרת בית", "הערה בית")]
+    {
+        let a = page_of(&runs, heading);
+        let n = page_of(&runs, note);
+        assert!(
+            n >= a,
+            "note {note:?} printed on page {n}, its heading {heading:?} on page {a}"
+        );
+    }
 }
 
-/// #387: a line carrying several notes moves to the next page and leaves the
-/// first note's entry behind. The warning names its page and the marker's.
+/// #387: a line carrying several notes moves to the next page after a relayout
+/// and used to leave the first note's entry behind. It moves with the line now,
+/// so no warning names the two pages and the entry is not on an earlier page.
 #[test]
-fn a_note_left_behind_by_a_relayout_is_named_with_both_pages() {
+fn a_line_moved_by_a_relayout_does_not_leave_its_first_note_behind() {
     let word = "word ";
     let body = format!(
         "#v(648pt)\n\nAnchorword#הערה[Firstnote {a}] then#הערה[Second {b}] more#הערה[Third {c}] and#הערה[Fourth {d}] text {e}\n",
@@ -358,21 +376,19 @@ fn a_note_left_behind_by_a_relayout_is_named_with_both_pages() {
         e = word.repeat(35),
     );
     let warned = note_page_warnings(&body);
-    let hit = warned
-        .iter()
-        .find(|(m, _)| m.contains("marked on page 2") && m.contains("printed on page 1"))
-        .unwrap_or_else(|| {
-            panic!("no warning named a note on page 1 marked on page 2: {warned:?}")
-        });
     assert!(
-        hit.0.contains("עמוד 2"),
-        "the Hebrew sentence lost the page: {}",
-        hit.0
+        warned.is_empty(),
+        "a relayout still prints a note on the page before its marker: {warned:?}"
     );
+
+    let doc = ksav_engine::probe::layout(&body, &DocConfig::default())
+        .unwrap_or_else(|d| panic!("the document did not compile: {d:?}"));
+    let runs = ksav_engine::probe::text_runs(&doc);
+    let anchor = page_of(&runs, "Anchorword");
+    let first = page_of(&runs, "Firstnote");
     assert!(
-        hit.0.contains("עמוד 1"),
-        "the Hebrew sentence lost the page: {}",
-        hit.0
+        first >= anchor,
+        "Firstnote is on page {first}, its anchor on page {anchor}"
     );
 }
 

@@ -721,7 +721,7 @@ const MUTANTS = [
     needs: ["KSAV_CHROMIUM"],
     rebuild: "build:wasm",
     steps: [
-      { replace: "src/editorstate.ts", from: 'const plain = e.clipboardData?.getData("text/plain") ?? "";', to: 'const plain = e.clipboardData?.getData("text/html") || (e.clipboardData?.getData("text/plain") ?? "");' },
+      { replace: "src/editorstate.ts", from: 'const plain = (e.clipboardData?.getData("text/plain") ?? "").replace(/\\r\\n?/g, "\\n");', to: 'const plain = (e.clipboardData?.getData("text/html") || (e.clipboardData?.getData("text/plain") ?? "")).replace(/\\r\\n?/g, "\\n");' },
       { replace: "src/editorstate.ts", from: "if (!sources || !plain) return false;", to: "if (!plain) return false;" },
       { replace: "src/editorstate.ts", from: "          .clipboardSource()", to: "          ?.clipboardSource()" },
     ],
@@ -946,7 +946,7 @@ const MUTANTS = [
     red: /✗ showing · chabura-aw · narrow throws nothing/u,
     needs: ["KSAV_CHROMIUM"],
     rebuild: "build:wasm",
-    steps: [{ replace: "src/actionsurface.ts", from: '{ id: "narrow", run: (v) => (narrowHere(v), true) },', to: '{ id: "narrow", run: (v) => { if (v.state.doc.lineAt(v.state.selection.main.head).text.startsWith("#כותרת")) throw new Error("narrow"); return (narrowHere(v), true); } },' }],
+    steps: [{ replace: "src/actionsurface.ts", from: '  { id: "narrow", run: (v) => (voidAction("general", () => narrowHere(v)), true) },', to: '  { id: "narrow", run: (v) => (voidAction("general", () => { if (v.state.doc.lineAt(v.state.selection.main.head).text.startsWith("#כותרת")) throw new Error("narrow"); return narrowHere(v); }), true) },' }],
   },
   {
     id: "drawn-command-name-shown",

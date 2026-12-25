@@ -17,7 +17,7 @@
 import { docTextOf } from "./spans";
 import { minimalChange } from "./diff";
 import { history, isolateHistory } from "@codemirror/commands";
-import type { Extension } from "@codemirror/state";
+import { StateField, type Extension } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
 import type { Backend, CommandDef, CompileResult, TemplateDef } from "./api";
 import type { ChipId, ExportId, FileItemId } from "./header";
@@ -40,6 +40,21 @@ export function setView(v: EditorView) {
  * imported through the ribbon from `panestate`, so it cannot import `boxlayers`
  * back without closing a cycle.
  */
+/** The engine's name for one editor document, and its state field. */
+let openedDocs = 0;
+const PAGE =
+  globalThis.crypto?.randomUUID?.() ??
+  `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+
+export function editorKey(): string {
+  return `editor:${PAGE}:${++openedDocs}`;
+}
+
+export const docKeyField = StateField.define<string>({
+  create: () => editorKey(),
+  update: (key) => key,
+});
+
 export let layerContext: ((v: EditorView | null | undefined) => LayerContext) | null = null;
 
 export function setLayerContext(f: (v: EditorView | null | undefined) => LayerContext): void {
@@ -309,6 +324,15 @@ export function onCaretContext(fn: (structureHere: string | null | undefined, no
 /** The caret moved: the structure it is in (if any) and how deep in notes. */
 export function caretContext(structureHere: string | null | undefined, noteDepth: number): void {
   caretContextHook(structureHere, noteDepth);
+}
+
+/** Redraw the context strip, installed by `contextbar.ts` at load. */
+let contextBarHook: () => void = () => {};
+export function onContextBar(fn: () => void) {
+  contextBarHook = fn;
+}
+export function refreshContextBar(): void {
+  contextBarHook();
 }
 
 // The customize drawer (#233, §8). Its command is a built-in action, and

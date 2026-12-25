@@ -166,7 +166,9 @@ const codeLines = (body) =>
 // `matchGroup` from `spans.ts` rather than a private bracket counter, so it
 // reads the grammar the one way (the same reason the depth fence forbids the
 // counter it replaced).
-const READERS = 78;
+// 78 → 77: the include graph moved into `scanmemo.ts`, which already imports
+// the grammar for its scan memo, so `parts.ts` itself holds none of it.
+const READERS = 77;
 
 /** The debt may shrink; a new entry needs an issue and a service that answers it. */
 const DEBT = MODEL.length;

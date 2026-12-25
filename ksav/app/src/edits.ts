@@ -43,7 +43,7 @@ import type {
   StructureAnswer,
   TableEditAnswer,
 } from "./api";
-import { docKeyField } from "./indexmirror";
+import { docKeyField } from "./runtime";
 import * as runtime from "./runtime";
 
 /**

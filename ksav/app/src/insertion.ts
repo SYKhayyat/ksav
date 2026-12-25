@@ -47,7 +47,7 @@ import { docConfig, settings } from "./settings";
 import { docTextOf } from "./spans";
 import { t, tf } from "./i18n";
 import { translated } from "./mode";
-import { noteFor } from "./notes";
+import { noteFor } from "./channels";
 
 // # The wiring
 //
@@ -342,9 +342,7 @@ async function insertSnippetNow(rawSnippet: string): Promise<boolean> {
       // The ribbon follows the caret, and this insertion did not pass through
       // the structure helper that redraws it; ask for the redraw on the frame.
       requestAnimationFrame(() => {
-        // A chunk that will not load is a failure worth saying, not a silent
-        // unhandled rejection; `voidAction` reports it through the status line.
-        voidAction("general", () => import("./contextbar").then((m) => m.updateContextBar()));
+        runtime.refreshContextBar();
       });
       return true;
     }

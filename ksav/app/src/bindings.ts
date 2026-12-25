@@ -645,13 +645,9 @@ export function fixAltLetter(e: {
   else if (/^Digit[0-9]$/.test(code)) base = code.slice(5);
   if (!base) return null;
   if (e.shiftKey) base = base.toUpperCase();
-  try {
-    Object.defineProperty(e, "key", { value: base, configurable: true });
-  } catch {
-    // silent: an event that refuses the redefinition keeps its own key, so the
-    // caller has no base letter to lay out and leaves the press alone.
-    return null;
-  }
+  // An event that refuses the redefinition keeps its own key, so the caller has
+  // no base letter to lay out and leaves the press alone.
+  if (!Reflect.defineProperty(e, "key", { value: base, configurable: true })) return null;
   return base;
 }
 

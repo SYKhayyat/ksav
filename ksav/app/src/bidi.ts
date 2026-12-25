@@ -164,6 +164,9 @@ export function naturalDirection(text: string, limit = SCAN_LIMIT): Dir | null {
  * `spans.test.mjs` names it as the single exemption rather than leaving it to
  * look like one more scanner nobody got round to.
  */
+/** The brackets the group stack counts. */
+const BRACKET = /[()[\]{}]/;
+
 export function resolveLineDirections(lines: string[], fallback: Dir, seed: Dir | null = null): Dir[] {
   const out: Dir[] = [];
   const openers: Dir[] = [];
@@ -180,6 +183,9 @@ export function resolveLineDirections(lines: string[], fallback: Dir, seed: Dir 
     // delimiter search rather than one JavaScript step per character: a
     // single-line chapter is 200,000 characters, and a per-character loop there
     // cost several scans of the document whenever the JIT had not optimised it.
+    // A line with no bracket in it at all is skipped by one native test rather
+    // than searched at all.
+    if (!BRACKET.test(line)) continue;
     GROUP_DELIM.lastIndex = 0;
     let delim: RegExpExecArray | null;
     while ((delim = GROUP_DELIM.exec(line))) {

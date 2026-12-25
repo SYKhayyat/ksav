@@ -2814,7 +2814,15 @@
 ) = context {
   let full = page.width - _pg_margin("left") - _pg_margin("right")
   let w = if type(רוחב) == ratio { full * רוחב } else { רוחב }
-  let body = _as_string(טקסט)
+  // The knee cuts between words, so its text must be words. Anything with no
+  // word boundary — a table, a figure, a nested block — has no seam to cut at,
+  // and flattening or dropping it silently is the one failure this must not
+  // have (#65). Refuse and say so; `_ct_text` keeps plain content blocks of
+  // words working and answers `none` for the rest.
+  let body = if type(טקסט) == str { טקסט } else { _ct_text(טקסט) }
+  if body == none {
+    panic("ברך: הטקסט חייב להיות מחרוזת מילים · knee: the commentary must be words — a table, figure or nested block has no word boundary to cut at")
+  }
   let centre = _val(מיקום) == "מרכז"
   let held = if centre { full - 2 * (w + מרווח) } else { full - w - מרווח }
   if held <= 0pt {

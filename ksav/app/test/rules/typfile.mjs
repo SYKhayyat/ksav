@@ -62,7 +62,12 @@ const HEADER = 1024;
 /**
  * The prelude's size in characters, as measured on 22 December 2026 (541,069).
  *
- * Raised, from 539,700: #65 gave `ברך` a central block — `מיקום: "מרכז"`, the
+ * Raised, from 541,200, which the prelude had already crossed: #65's refusal of
+ * structured content in `ברך` (a table has no word boundary to cut at) adds the
+ * check and its diagnostic — code a writer can reach — and measures 575
+ * characters. The heading-level guard (#373) arrived in between.
+ *
+ * Raised before, from 539,700: #65 gave `ברך` a central block — `מיקום: "מרכז"`, the
  * neighbour in the middle with the text fitted down both sides of it — which is
  * one more measured cut and the English names of that value. That is code a
  * writer types, not prose.
@@ -79,7 +84,7 @@ const HEADER = 1024;
  * file carries for every sefer they send somewhere. A prelude that grows is a
  * decision about every export — taken deliberately, with this line in the diff.
  */
-const PRELUDE = 541_200;
+const PRELUDE = 541_900;
 
 const results = [];
 const record = (id, ok, detail) => {

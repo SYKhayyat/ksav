@@ -153,8 +153,15 @@ const VIEWS = () =>
     view: p.querySelector(".cm-content")?.cmView?.rootView?.view ?? null,
   }));
 
-/** A paste in `which` box, at the start of `word`: the user event a paste carries. */
-async function pasteInto(page, which, word, text) {
+/**
+ * A paste in `which` box, at the start of `word`: the user event a paste carries.
+ *
+ * The note index that redraws a notes box is the engine's answer and arrives
+ * after the transaction, so wait for the box to show `want` rather than sample
+ * it after a fixed pause — a slow engine left the box on its provisional list
+ * and the check read a box that had not been told about the paste yet.
+ */
+async function pasteInto(page, which, word, text, want) {
   await page.evaluate(
     ([which, word, text]) => {
       const box = [...document.querySelectorAll("[data-pane]")]
@@ -176,7 +183,22 @@ async function pasteInto(page, which, word, text) {
     },
     [which, word, text],
   );
-  await page.waitForTimeout(400);
+  if (want) {
+    await page
+      .waitForFunction(
+        (w) => {
+          const boxes = [...document.querySelectorAll("[data-pane]")]
+            .filter((p) => p.querySelector(".notes-box-head") || p.querySelector(".cm-notes-list"))
+            .map((p) => p.querySelector(".cm-content")?.innerText ?? "")
+            .join("\n");
+          return boxes.includes(w);
+        },
+        want,
+        { timeout: 8000 },
+      )
+      .catch(() => {});
+  }
+  await page.waitForTimeout(200);
 }
 
 /** The caret in `which` box at the start of `word`, focused. */
@@ -571,7 +593,7 @@ try {
     const win = await openDerived(app, "paste.ksav", doc, "שורה ראשונה");
     const { page, errors, close } = win;
     try {
-      await pasteInto(page, "body", "פתיחה", "#הערה[מודבקת כאן] ");
+      await pasteInto(page, "body", "פתיחה", "#הערה[מודבקת כאן] ", "מודבקת כאן");
       const afterBody = await page.evaluate(PANES);
       const body = afterBody.find((p) => !p.notes);
       const notes = afterBody.find((p) => p.notes);
@@ -587,7 +609,7 @@ try {
       );
 
       // Markup pasted into a note in the notes box: the box must stay editable.
-      await pasteInto(page, "notes", "שנייה", "#הדגשה[מודגש]");
+      await pasteInto(page, "notes", "שנייה", "#הדגשה[מודגש]", "מודגש");
       const afterNotes = await page.evaluate(PANES);
       const notes2 = afterNotes.find((p) => p.notes);
       const body2 = afterNotes.find((p) => !p.notes);

@@ -975,6 +975,14 @@ export function buildSettingsDrawer(): HTMLElement {
     // rather than about the page.
     checkRow("deferGrouped", "deferGrouped"),
     el("p", { class: "set-hint" }, [t("deferGroupedNote")]),
+    // #64 — how a sorted commentary's own notes are numbered beside its base
+    // text. Beside the deferred-body rows because both are about the source
+    // saying where the notes go.
+    selectRow("linkedInterweaveSetting", "linkedInterweave", [
+      ["reserve", t("linkedInterweave.reserve")],
+      ["append", t("linkedInterweave.append")],
+    ]),
+    el("p", { class: "set-hint" }, [t("linkedInterweaveNote")]),
     // The two history ceilings. Beside the snapshot cadence rather than in a
     // corner of their own, because *how often* and *how many are kept* are one
     // question asked twice, and a writer changing one wants to see the other.

@@ -396,6 +396,7 @@ export const ACTION_PLACE: Readonly<Record<string, Place>> = {
   deferRecallAll: { menu: "tools", group: "defer" },
   deferSort: { menu: "tools", group: "defer" },
   linkedSort: { menu: "tools", group: "linked" },
+  linkedHeadings: { menu: "tools", group: "linked" },
   compileNow: { menu: "tools", group: "compile" },
   settingsDrawer: { menu: "tools", group: "settingsGroup" },
   // Help

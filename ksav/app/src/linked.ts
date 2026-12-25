@@ -36,12 +36,18 @@
 import { isolateHistory } from "@codemirror/commands";
 import type { TransactionSpec } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
-import type { LinkedAnswer, LinkedOrder, LinkedRequest, LinkedUnit } from "./api";
+import type {
+  LinkedAnswer,
+  LinkedOrder,
+  LinkedPlacedHeading,
+  LinkedRequest,
+  LinkedUnit,
+} from "./api";
 import { voidAction } from "./asyncaction";
 import { declarationsIn } from "./channels";
 import { getDoc, library } from "./docs";
 import { minimalChange } from "./diff";
-import { el, fieldRow } from "./dom";
+import { checkField, el, fieldRow, numberField, textField } from "./dom";
 import { openModal } from "./formmodal";
 import { t, tf } from "./i18n";
 import * as runtime from "./runtime";
@@ -93,6 +99,12 @@ export interface SortOptions {
   channel?: string;
   /** The language of written declarations; default the document's own. */
   lang?: "he" | "en";
+  /**
+   * Mirror the base text's headings into the commentary as it is sorted (#68).
+   * Absent, the sort permutes the units and copies nothing. Only a base *text*
+   * has headings to copy, so this is ignored when `base` is a list of titles.
+   */
+  headings?: HeadingsOptions;
 }
 
 /** One commentary unit as the engine reports it. */
@@ -308,11 +320,24 @@ export async function sortDocument(view: EditorView, opts: SortOptions): Promise
   const flag = opts.interweave ?? interweaveDefault();
   const sorted = await sortCommentary(before, { ...opts, interweave: flag });
   if (!sorted) return false;
+  // The headings are copied into the *sorted* commentary: the boundaries they
+  // are placed at are the ones the sort has just made (#68). Whether they are
+  // asked for at all is written into the document settings only once the step
+  // has actually been taken (below).
+  const baseText = baseTextOf(opts.base);
+  const copied =
+    opts.headings && baseText !== null
+      ? await transferHeadings(sorted.text, { ...opts.headings, base: baseText })
+      : null;
+  if (opts.headings && baseText !== null && !copied) return false;
+  const text = copied ? copied.text : sorted.text;
+  const placed = copied ? copied.inserted.length : 0;
+  const skippedHeadings = copied ? copied.skipped : 0;
   // The plan says what channel the commentary's notes take under this flag. It
   // is asked of the *sorted* text, and only its declaration is used here; a
   // commentary with no notes of its own needs none.
-  const plan = await notePlan(opts.base, sorted.text, { ...opts, interweave: flag });
-  const edit = linkedEdit(before, sorted.text, sorted.moved, plan, flag);
+  const plan = await notePlan(opts.base, text, { ...opts, interweave: flag });
+  const edit = linkedEdit(before, text, sorted.moved, plan, flag);
   const spec = linkedTransaction(before, edit);
   if (!spec.changes && !edit.declared) {
     setStatus(t("linkedAlreadySorted"), "");
@@ -320,7 +345,9 @@ export async function sortDocument(view: EditorView, opts: SortOptions): Promise
   }
   view.dispatch(spec);
   rememberInterweave(flag);
+  rememberHeadings(opts.headings);
   const unlinked = sorted.unlinked.length;
+  const placedNote = placed ? tf("linkedHeadingsCount", placed) : "";
   const how =
     edit.moved > 0 && edit.declared
       ? tf("linkedSortedDeclared", edit.moved, t(`linkedFlag.${flag}`))
@@ -328,26 +355,239 @@ export async function sortDocument(view: EditorView, opts: SortOptions): Promise
         ? tf("linkedSortedCount", edit.moved)
         : edit.declared
           ? tf("linkedDeclaredOnly", t(`linkedFlag.${flag}`))
-          : t("linkedAlreadySorted");
-  // The units the sort could not place are named in the same breath as the
-  // ones it did: the warning is not a second message that replaces the first.
-  const note = unlinked ? tf("linkedUnlinked", unlinked) : "";
-  setStatus(note ? `${how} ${note}` : how, unlinked ? "warn" : edit.moved || edit.declared ? "ok" : "");
+          : placed
+            ? placedNote
+            : t("linkedAlreadySorted");
+  // The heads that were copied are named only when they are not already the
+  // whole message, and the units the sort could not place follow in the same
+  // breath: a warning is not a second message that replaces the first.
+  const also = placed && (edit.moved > 0 || edit.declared) ? ` ${placedNote}` : "";
+  const skipped = skippedHeadings ? ` ${tf("linkedHeadingsSkipped", skippedHeadings)}` : "";
+  const note = unlinked ? ` ${tf("linkedUnlinked", unlinked)}` : "";
+  const said = `${how}${also}${skipped}${note}`;
+  setStatus(said, unlinked ? "warn" : edit.moved || edit.declared || placed ? "ok" : "");
   return true;
 }
 
-/** What a preview reports: how many units would move, and how many resolved nowhere. */
+/**
+ * The base text a heading transfer copies from, or `null` when the base is a
+ * list of titles.
+ *
+ * An explicit order is a list of names, not a document, and it has no headings
+ * of its own to hand over. Said here rather than in the dialog, because the
+ * same request can be made without one.
+ */
+function baseTextOf(base: string | string[]): string | null {
+  return typeof base === "string" ? base : null;
+}
+
+// ---------------------------------------------------------------- mirrored headings (#68)
+
+/**
+ * Which of the base text's headings are copied into the commentary (#68).
+ *
+ * The copy is a **draft the writer regenerates**, not a live link: a copied
+ * heading is text duplicated into this document, with `// ksav:from-source` on
+ * the line above it. Running the command again strips the previous draft and
+ * writes headings from the base as it stands now, so a heading edited in the
+ * base is fixed by one regenerate rather than by hand. The marker is also what
+ * keeps a copied heading from being read back as a unit's own title on the next
+ * sort: a heading this module placed is structural, not the unit's key.
+ */
+export interface HeadingsOptions {
+  /** Which base heading levels are copied; absent means every level. */
+  levels?: number[];
+  /** Move every copied heading down (positive) or up (negative) by levels. */
+  shift?: number;
+  /** Mirror only the base references inside this UTF-16 range of the base text. */
+  scope?: { from: number; to: number };
+  /** Titles set on units, overriding their headings for the transfer too. */
+  linkers?: (string | null)[];
+  /** The language of written declarations; default the document's own. */
+  lang?: "he" | "en";
+}
+
+/** A heading transfer: the base text it copies from and what to copy. */
+export interface TransferOptions extends HeadingsOptions {
+  /** Box A: the base text itself. */
+  base: string;
+}
+
+/** What a transfer answers: the text with the headings placed, and how many. */
+export interface TransferResult {
+  text: string;
+  /** Every heading the transfer placed, in document order, with where it came from. */
+  inserted: LinkedPlacedHeading[];
+  /** Units no heading was placed over: a level not asked for, or one already there. */
+  skipped: number;
+}
+
+/** The options the engine reads for a transfer, without the fields nobody filled in. */
+function transferOptionsJson(opts: HeadingsOptions): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  if (opts.levels && opts.levels.length) out.levels = opts.levels;
+  if (opts.shift) out.shift = opts.shift;
+  if (opts.scope) out.scope = opts.scope;
+  if (opts.linkers) out.linkers = opts.linkers;
+  if (opts.lang) out.lang = opts.lang;
+  return out;
+}
+
+/**
+ * Copy the base text's headings into the commentary, at the boundaries where
+ * its units enter the base's sections (#68).
+ *
+ * The commentary is the *sorted* commentary: what a heading is placed over is
+ * decided by the same linkers the sort used. `null` when the engine could not
+ * answer — the status line already says why.
+ */
+export async function transferHeadings(
+  commentary: string,
+  opts: TransferOptions,
+): Promise<TransferResult | null> {
+  const answer = await ask({
+    op: "transfer-headings",
+    commentary,
+    base: opts.base,
+    options: transferOptionsJson(opts),
+  });
+  if (!answer || typeof answer.text !== "string") return null;
+  return {
+    text: answer.text,
+    inserted: answer.inserted ?? [],
+    skipped: answer.skipped ?? 0,
+  };
+}
+
+/** What a preview reports: how many units would move, how many resolved nowhere,
+ * and what a heading transfer would place (#68). */
 export interface SortPreview {
   moved: number;
   units: number;
   unlinked: number;
+  /** Headings a transfer would copy in. Always 0 when none was asked for. */
+  injected: number;
+  /** Units no heading would be placed over. */
+  skipped: number;
 }
 
-/** Ask the engine what a sort would do, without touching the document. */
+/**
+ * Ask the engine what a sort would do, without touching the document.
+ *
+ * With `headings`, the transfer is asked of the *sorted* text the sort just
+ * answered with — the dry run of the whole step, not of its first half.
+ */
 export async function previewSort(commentary: string, opts: SortOptions): Promise<SortPreview | null> {
   const sorted = await sortCommentary(commentary, opts);
   if (!sorted) return null;
-  return { moved: sorted.moved, units: sorted.units.length, unlinked: sorted.unlinked.length };
+  const out: SortPreview = {
+    moved: sorted.moved,
+    units: sorted.units.length,
+    unlinked: sorted.unlinked.length,
+    injected: 0,
+    skipped: 0,
+  };
+  const base = baseTextOf(opts.base);
+  if (opts.headings && base !== null) {
+    const copied = await transferHeadings(sorted.text, { ...opts.headings, base });
+    if (!copied) return null;
+    out.injected = copied.inserted.length;
+    out.skipped = copied.skipped;
+  }
+  return out;
+}
+
+/** What a heading transfer would do on its own: how many headings, how many skipped. */
+export interface TransferPreview {
+  injected: number;
+  skipped: number;
+}
+
+/** Ask the engine what a transfer would place, without touching the document. */
+export async function previewTransfer(
+  commentary: string,
+  opts: TransferOptions,
+): Promise<TransferPreview | null> {
+  const copied = await transferHeadings(commentary, opts);
+  if (!copied) return null;
+  return { injected: copied.inserted.length, skipped: copied.skipped };
+}
+
+/**
+ * The undoable step a heading transfer applies to the source.
+ *
+ * One step (`isolateHistory`), and its `userEvent` names what it was —
+ * `linked.headings` — so it is not grouped into the typing before it and the
+ * history can tell it apart from a sort.
+ */
+export function transferTransaction(before: string, after: string): TransactionSpec {
+  const change = minimalChange(before, after);
+  const same = change.from === change.to && change.insert === "";
+  return {
+    changes: same ? undefined : change,
+    annotations: isolateHistory.of("full"),
+    userEvent: "linked.headings",
+  };
+}
+
+/**
+ * Copy the base text's headings into the document open in `view`, and report
+ * what happened.
+ *
+ * This is the regenerate: the engine strips the previous draft (the marker line
+ * above every heading it placed) and writes headings from the base as it stands
+ * now. A document that already carries the same headings is not an edit, and
+ * says so rather than pushing an empty step onto the undo stack.
+ */
+export async function transferDocument(view: EditorView, opts: TransferOptions): Promise<boolean> {
+  const before = docTextOf(view.state.doc);
+  const copied = await transferHeadings(before, opts);
+  if (!copied) return false;
+  if (copied.text === before) {
+    setStatus(t("linkedHeadingsAlready"), "");
+    return false;
+  }
+  view.dispatch(transferTransaction(before, copied.text));
+  rememberHeadings(opts);
+  const placed = copied.inserted.length;
+  const how = placed ? tf("linkedHeadingsCount", placed) : t("linkedHeadingsRemoved");
+  const skipped = copied.skipped ? ` ${tf("linkedHeadingsSkipped", copied.skipped)}` : "";
+  setStatus(`${how}${skipped}`, placed ? "ok" : "");
+  return true;
+}
+
+// ---------------------------------------------------------------- remembered answers
+
+/**
+ * Remember what the writer asked a heading transfer for, so the next one is the
+ * same question with one tick rather than a form filled in again.
+ */
+export function rememberHeadings(opts: HeadingsOptions | undefined): void {
+  if (!opts) return;
+  const levels = opts.levels && opts.levels.length ? [...opts.levels].sort((a, b) => a - b).join(", ") : "";
+  const shift = opts.shift ?? 0;
+  if (
+    settings.linkedHeadings === true &&
+    (settings.linkedHeadingLevels ?? "") === levels &&
+    (settings.linkedHeadingShift ?? 0) === shift
+  ) {
+    return;
+  }
+  settings.linkedHeadings = true;
+  settings.linkedHeadingLevels = levels;
+  settings.linkedHeadingShift = shift;
+  saveSettings();
+}
+
+/** The levels the dialog's field stands for: `1, 2` → `[1, 2]`, empty → every level. */
+export function parseLevels(raw: string): number[] {
+  const out: number[] = [];
+  for (const part of raw.split(/[^0-9]+/u)) {
+    if (!part) continue;
+    const n = Number(part);
+    if (Number.isInteger(n) && n >= 1 && n <= 9 && !out.includes(n)) out.push(n);
+  }
+  return out.sort((a, b) => a - b);
 }
 
 // ---------------------------------------------------------------- the modal
@@ -363,7 +603,31 @@ export async function previewSort(commentary: string, opts: SortOptions): Promis
  * count into the dialog, so *how many units would move* is answered before the
  * document is touched.
  */
-export function openSortCommentary(): void {
+/**
+ * The writer's door to the heading transfer (#68).
+ *
+ * The same dialog as the sort, with the transfer already ticked: a commentary
+ * that was sorted in one sitting and had its base text edited later wants the
+ * headings copied again, not sorted again — and the engine strips the draft it
+ * placed last time and writes the current ones.
+ */
+export function openTransferHeadings(): void {
+  openSortCommentary(true);
+}
+
+/**
+ * The writer's door to the sort.
+ *
+ * Box A is the base text: pasted, or taken from another open document. When the
+ * writer has a reference order in mind that is not a text — a list of dibburim —
+ * ticking the box reads the same field as one title per line.
+ *
+ * The preview asks the engine the same question the sort does and writes the
+ * count into the dialog, so *how many units would move* is answered before the
+ * document is touched. With the heading transfer ticked the count says how many
+ * headings would be copied as well (#68).
+ */
+export function openSortCommentary(preferHeadings = false): void {
   closeMenus();
 
   const base = el("textarea", {
@@ -400,6 +664,26 @@ export function openSortCommentary(): void {
   }
   flag.value = interweaveDefault();
 
+  // Mirrored headings (#68): off unless asked for; the dialog remembers the
+  // last answer. The base text is the one field above — a transfer mirrors the
+  // file the sort ordered the commentary by.
+  const transfer = checkField(preferHeadings || settings.linkedHeadings === true);
+  const levelsField = textField(settings.linkedHeadingLevels ?? "", t("linkedHeadingLevelsPlaceholder"));
+  levelsField.setAttribute("aria-label", t("linkedHeadingLevelsLabel"));
+  const shiftField = numberField(String(settings.linkedHeadingShift ?? 0), -3, 3);
+  shiftField.setAttribute("aria-label", t("linkedHeadingShiftLabel"));
+
+  /** What the heading fields say, or `undefined` when the transfer is not asked for. */
+  const headingsOpts = (): HeadingsOptions | undefined => {
+    if (!transfer.checked) return undefined;
+    const levels = parseLevels(levelsField.value);
+    const shift = Number(shiftField.value);
+    const out: HeadingsOptions = {};
+    if (levels.length) out.levels = levels;
+    if (Number.isInteger(shift) && shift !== 0) out.shift = shift;
+    return out;
+  };
+
   const summary = el("span", { class: "set-hint" }, [""]);
   const count = el(
     "button",
@@ -414,12 +698,19 @@ export function openSortCommentary(): void {
             return;
           }
           summary.textContent = t("linkedWorking");
-          const p = await previewSort(docTextOf(runtime.view.state.doc), gathered);
+          const p = await previewSort(docTextOf(runtime.view.state.doc), {
+            ...gathered,
+            headings: headingsOpts(),
+          });
           if (!p) {
             summary.textContent = t("linkedFailedShort");
             return;
           }
           if (!p.units) summary.textContent = t("linkedNothingToSort");
+          else if (p.injected)
+            summary.textContent = p.moved
+              ? tf("linkedPreviewHeadings", p.moved, p.injected)
+              : tf("linkedPreviewHeadingsNone", p.injected);
           else if (!p.moved) summary.textContent = t("linkedPreviewNone");
           else summary.textContent = tf("linkedPreview", p.moved, p.units);
         });
@@ -437,6 +728,11 @@ export function openSortCommentary(): void {
       fieldRow(t("linkedExplicitLabel"), explicit),
       fieldRow(t("linkedInterweaveLabel"), flag),
       el("p", { class: "set-hint" }, [t("linkedInterweaveNote")]),
+      fieldRow(t("linkedHeadingsLabel"), transfer),
+      el("p", { class: "set-hint" }, [t("linkedHeadingsNote")]),
+      fieldRow(t("linkedHeadingLevelsLabel"), levelsField),
+      el("p", { class: "set-hint" }, [t("linkedHeadingLevelsHint")]),
+      fieldRow(t("linkedHeadingShiftLabel"), shiftField),
       el("div", { class: "set-row" }, [count, summary]),
     ],
     () => {
@@ -446,7 +742,15 @@ export function openSortCommentary(): void {
         return;
       }
       const chosen: Interweave = flag.value === "append" ? "append" : "reserve";
-      voidAction("general", () => sortDocument(runtime.view, { ...gathered, interweave: chosen }));
+      const headings = headingsOpts();
+      // A list of titles is not a document: it has no headings to copy.
+      if (headings && Array.isArray(gathered.base)) {
+        setStatus(t("linkedHeadingsNeedBase"), "warn");
+        return;
+      }
+      voidAction("general", () =>
+        sortDocument(runtime.view, { ...gathered, interweave: chosen, headings }),
+      );
     },
     t("linkedSortAction"),
   );

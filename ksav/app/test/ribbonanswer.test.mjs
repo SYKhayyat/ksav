@@ -150,6 +150,16 @@ export async function run() {
     /ITALIC_BY_CLASS: ReadonlySet<string> = new Set\([\s\S]*bothSpellings\(/.test(ribbon),
   );
 
+  // 3. the palette drew its structural rows from the same shelf and nothing
+  // told it when the answer landed: opened right after a table was inserted, it
+  // kept the conservative set — no `table.rowBelow` — until the query was typed
+  // again. It listens on the same signal as the two surfaces above.
+  const palette = srcOf("palette.ts");
+  ok(
+    "the palette redraws an open list on an editing answer",
+    /onEditAnswer\(\(\) => \{[\s\S]*?isPanelOpen\("palette"\)[\s\S]*?renderPaletteList\(/.test(palette),
+  );
+
   const chooser = srcOf("noteschooser.ts");
   ok(
     "the note producer builds the marker from the shelf before applyPick writes it",

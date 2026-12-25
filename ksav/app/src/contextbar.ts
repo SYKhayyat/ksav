@@ -157,7 +157,13 @@ function drawContextBar() {
   // ribbon that disappears on the character after the one you just typed reads
   // as the feature breaking, not as the model being precise.
   const near = structure.structureNear(doc, pos)?.pos ?? pos;
+  // One of the two answers the strip is drawn from can still be out while the
+  // other has landed; a redraw in that frame read `availableAt`'s conservative
+  // empty list as prose and closed the strip, which then reopened when the
+  // answer landed. Keep what is on screen until the answer arrives — the same
+  // `onEditAnswer` that brought us here will draw it.
   const here = structure.availableAt(doc, near);
+  if (structure.structurePending(doc, near)) return;
   if (here.length === 0) {
     // In prose, and that is worth saying rather than showing nothing.
     //

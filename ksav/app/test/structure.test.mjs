@@ -9,6 +9,7 @@ import {
   isEnabled,
   structureAt,
   structureNow,
+  structurePending,
   likelyStructure,
   availableAt,
   whereAmI,
@@ -490,6 +491,29 @@ export async function run() {
     const list = "#רשימה(\n  פריט[],\n  פריט[],\n)";
     check("the local scan knows a fresh list at its first item", structureNow(list, 16), "list");
     check("…and prose outside it is no structure", structureNow(list, list.length), null);
+  }
+
+  // The shelf says when the caret's structure question is still out, so a
+  // redraw that arrives before the answer can wait for it instead of reading
+  // the conservative "no structure" as prose and taking the strip down.
+  {
+    const stub = stubEdits({});
+    const table = "#טבלה(עמודות: 2,\n  תא[א], תא[ב],\n)\n";
+    try {
+      availableAt(table, 8);
+      check("a structure question still out reads as pending", structurePending(table, 8), true);
+      await settledEdits();
+      check("…and is answered once it lands", structurePending(table, 8), false);
+    } finally {
+      stub.restore();
+    }
+  }
+
+  // The context bar is one of the readers that cannot draw on a pending answer:
+  // it checks the shelf before treating an empty list as prose.
+  {
+    const bar = await readFile(path.join(dirOf(import.meta.url), "..", "src", "contextbar.ts"), "utf8");
+    ok("the context strip waits for a pending structure answer instead of closing", /structurePending\(/.test(bar));
   }
 
   return settledEdits();

@@ -45,7 +45,7 @@ import type {
   TableEditAnswer,
   TableInfoAnswer,
 } from "./api";
-import { listEdit, noteFlow, onEditAnswer, remembered, rememberedNow, structure, tableEdit } from "./edits";
+import { listEdit, noteFlow, onEditAnswer, remembered, rememberedNow, shelfState, structure, tableEdit } from "./edits";
 import * as heads from "./headings";
 import { inBody, scan, stackAt } from "./spans";
 import { canonicalName } from "./mode";
@@ -1470,6 +1470,20 @@ export function actionById(id: string): StructureAction | undefined {
  */
 export function structureAt(doc: string, pos: number): Structure | null {
   return asStructure(structureAnswer(doc, pos, "at")?.structure);
+}
+
+/**
+ * Is the engine's `structure at` answer for this caret still on its way?
+ *
+ * `structureAt` answers null both for "in prose" and for "not asked yet", and
+ * a surface that redraws on `onEditAnswer` needs to tell them apart: drawing a
+ * pending question as prose closed the context strip and then reopened it a
+ * frame later, a visible blink every time the caret moved into a structure.
+ * The shelf records which question is out, so the reader can wait for the
+ * answer the same way `onEditAnswer` will tell it.
+ */
+export function structurePending(doc: string, pos: number): boolean {
+  return shelfState(`structure:at:${pos}`, doc) === "pending";
 }
 
 /**

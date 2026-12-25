@@ -165,6 +165,7 @@ fn every_cargo_root_patches_typst_layout_to_the_vendored_copy() {
     let base = base_version(&root);
     let vendored = normalise(&root.join(VENDOR));
 
+    let mut checked = 0;
     for crate_dir in ROOTS {
         let manifest_rel = format!("{crate_dir}/Cargo.toml");
         let text = uncommented(&root.join(&manifest_rel));
@@ -213,7 +214,9 @@ fn every_cargo_root_patches_typst_layout_to_the_vendored_copy() {
                  requirement, and a bump of one without the other is that error"
             );
         }
+        checked += 1;
     }
+    assert_eq!(checked, 3, "every Cargo root was read");
 
     // The thing the three manifests point at is the crate they expect.
     let vendored_manifest = read(&root, &format!("{VENDOR}/Cargo.toml"));

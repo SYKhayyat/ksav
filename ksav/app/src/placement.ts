@@ -123,7 +123,7 @@ export const GROUPS: Readonly<Record<MenuId, readonly string[]>> = {
   sources: ["sefer", "citations", "girsa", "indexes"],
   review: ["proofing", "editorComments", "tracking", "versions"],
   view: ["panes", "folding", "zoom", "ribbon", "interface"],
-  tools: ["macros", "commandsGroup", "defer", "compile", "settingsGroup"],
+  tools: ["macros", "commandsGroup", "defer", "linked", "compile", "settingsGroup"],
   help: ["helpGroup"],
 };
 
@@ -395,6 +395,7 @@ export const ACTION_PLACE: Readonly<Record<string, Place>> = {
   deferAll: { menu: "tools", group: "defer" },
   deferRecallAll: { menu: "tools", group: "defer" },
   deferSort: { menu: "tools", group: "defer" },
+  linkedSort: { menu: "tools", group: "linked" },
   compileNow: { menu: "tools", group: "compile" },
   settingsDrawer: { menu: "tools", group: "settingsGroup" },
   // Help

@@ -38,6 +38,7 @@ import { healAll } from "./bracket-lint";
 import { insertFold, hideBlockHere, hideLineHere, hiddenBreak, makeListHere, addContentsHere, foldToLevel, foldListsToDepth, runStructureAction, runStructureActionWhenReady, entityAct } from "./editoracts";
 import { insertSnippet, insertCommand, docLang } from "./insertion";
 import { jumpDeferred, deferHere, recallHere, deferAll, inlineAll, sortDeferredBodies } from "./deferred-editor";
+import { openSortCommentary } from "./linked";
 import { linkifySelection, refreshSources, askForMekor } from "./girsa";
 import { openSmartNav } from "./smartnav";
 import { markReview, addComment } from "./reviewpanel";
@@ -445,6 +446,9 @@ export const BUILT_IN: { id: string; run: (v: EditorView) => boolean }[] = [
   { id: "deferAll", run: (v) => (deferAll(v), true) },
   { id: "deferRecallAll", run: (v) => (inlineAll(v), true) },
   { id: "deferSort", run: (v) => (sortDeferredBodies(v), true) },
+  // #64 — ordering a peirush by its base text. A dialog rather than a bare
+  // action because the base text is picked at sort time, not inferred.
+  { id: "linkedSort", run: () => (openSortCommentary(), true) },
   // Zoom, on the surface the writer is standing in. `zoom.surfaceOf` is where
   // that rule is written down; this is the three doors to it.
   { id: "zoomIn", run: () => stepZoom(1) },

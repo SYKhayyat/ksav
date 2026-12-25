@@ -561,6 +561,15 @@ export interface Settings {
   deferGrouped?: boolean;
 
   /**
+   * How a sorted commentary's own notes are numbered when it is laid beside its
+   * base text (#64): `reserve` gives them a channel of their own at the page
+   * foot, `append` collects them at the end. The document's own `#ערוץ`
+   * declaration is what a sort reads; this is the answer the next sort is asked
+   * with, so a writer who wants one answer says it once.
+   */
+  linkedInterweave?: "reserve" | "append";
+
+  /**
    * How many restore points one document keeps, and how much room they may take.
    *
    * Two ceilings and not one, because either alone is wrong: fifty snapshots of
@@ -749,6 +758,7 @@ export const DEFAULTS: Settings = {
   renumberAuto: true,
   renumberReport: true,
   deferGrouped: false,
+  linkedInterweave: "reserve",
   autosaveFile: true,
 };
 

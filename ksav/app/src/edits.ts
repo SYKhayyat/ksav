@@ -215,6 +215,15 @@ interface Slot {
   text: string;
   answer: unknown;
   pending: boolean;
+  /**
+   * One of a menu's prefetched row questions, which may be given up first.
+   *
+   * A menu asks for every command row it holds in one burst. Those questions
+   * are asked again the next time a menu opens, while the caret's own answers,
+   * read while a menu draws, are what its rows are coloured by; so when the
+   * shelf is full it is a prefetched row that goes, not a caret answer.
+   */
+  prefetched?: boolean;
 }
 
 /** Requests kept: the caret's questions, not a library of documents. */
@@ -233,10 +242,36 @@ function shelfOf(b: Backend): Map<string, Slot> {
 
 function trim(shelf: Map<string, Slot>): void {
   while (shelf.size > KEPT) {
-    const oldest = shelf.keys().next().value;
-    if (oldest === undefined) break;
-    shelf.delete(oldest);
+    // A prefetched row question is the first thing to give up: the next menu
+    // open asks for it again, while a caret answer given up here is read as
+    // "nothing" by the very menu that is drawing.
+    let drop: string | undefined;
+    for (const [key, slot] of shelf) {
+      if (slot.prefetched) {
+        drop = key;
+        break;
+      }
+    }
+    drop ??= shelf.keys().next().value;
+    if (drop === undefined) break;
+    shelf.delete(drop);
   }
+}
+
+/**
+ * Put one slot on the shelf as the newest under its key.
+ *
+ * A bare `Map.set` keeps an existing key where it was, so a question that is
+ * being hit or asked again would keep the age of the slot it replaced. The shelf
+ * drops from the front, and a menu's prefetch can add a menu's worth of
+ * questions in one burst; without this the caret's answers, which every row of
+ * that menu reads while it draws, were the first to go and the rows greyed out
+ * as if the caret had never been asked about. Touching a slot makes the drop
+ * take what nobody has read lately.
+ */
+function put(shelf: Map<string, Slot>, key: string, slot: Slot): void {
+  shelf.delete(key);
+  shelf.set(key, slot);
 }
 
 /**
@@ -255,11 +290,14 @@ export function remembered<T>(
   if (!b) return null;
   const shelf = shelfOf(b);
   const hit = shelf.get(key);
-  if (hit && hit.text === text) return hit.pending ? null : (hit.answer as T);
+  if (hit && hit.text === text) {
+    put(shelf, key, hit);
+    return hit.pending ? null : (hit.answer as T);
+  }
   // A different question, or the same one over a text that has changed: the
   // old answer is no answer for this text.
   const slot: Slot = { text, answer: null, pending: true };
-  shelf.set(key, slot);
+  put(shelf, key, slot);
   trim(shelf);
   void ask().then(
     (answer) => {
@@ -310,15 +348,17 @@ export type ShelfState = "hit" | "pending" | "miss";
 export function shelfState(key: string, text: string): ShelfState {
   const b = backend();
   if (!b) return "miss";
-  const hit = shelfOf(b).get(key);
+  const shelf = shelfOf(b);
+  const hit = shelf.get(key);
   if (!hit || hit.text !== text) return "miss";
+  put(shelf, key, hit);
   return hit.pending ? "pending" : "hit";
 }
 
 /** Keep an answer that arrived from a batch, for the row that reads it. */
 export function rememberAnswer<T>(key: string, text: string, answer: T): void {
   const b = backend();
-  if (b) remember(b, key, text, answer);
+  if (b) remember(b, key, text, answer, true);
 }
 
 /** Mark a question as out, without making it, so its reader waits. */
@@ -326,7 +366,7 @@ export function rememberPending(key: string, text: string): void {
   const b = backend();
   if (!b) return;
   const shelf = shelfOf(b);
-  shelf.set(key, { text, answer: null, pending: true });
+  put(shelf, key, { text, answer: null, pending: true, prefetched: true });
   trim(shelf);
 }
 
@@ -337,9 +377,9 @@ export function forget(key: string): void {
 }
 
 /** Put an answer that has already landed on the shelf, for the synchronous readers. */
-function remember<T>(b: Backend, key: string, text: string, answer: T): void {
+function remember<T>(b: Backend, key: string, text: string, answer: T, prefetched = false): void {
   const shelf = shelfOf(b);
-  shelf.set(key, { text, answer, pending: false });
+  put(shelf, key, { text, answer, pending: false, prefetched });
   trim(shelf);
   tell();
 }

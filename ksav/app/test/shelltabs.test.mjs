@@ -140,7 +140,11 @@ export async function run() {
   check("a command face reads its short label", faceLabel(list.find((a) => a.command?.he === "שער")), t("btn.שער"));
 
   // ☰ unfolds the bar and says so.
-  const bar = { "data-folded": "folded", setAttribute(k, v) { this[k] = v; } };
+  const bar = {
+    "data-folded": "folded",
+    setAttribute(k, v) { this[k] = v; },
+    getAttribute(k) { return this[k] ?? null; },
+  };
   const tog = menuToggle(bar);
   check("☰ is named", tog.children, [t("shellMenuButton")]);
   tog.click();

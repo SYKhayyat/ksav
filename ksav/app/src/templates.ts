@@ -14,7 +14,7 @@ import { makeWiring } from "./wiring";
 import { setStatus, closeMenus, rerenderChrome } from "./runtime";
 import { t, getLang } from "./i18n";
 import { docTextOf } from "./spans";
-import { flushSaves } from "./save";
+import { saveBeforeLeaving } from "./save";
 import * as docs from "./docs";
 import { enterDoc } from "./tabstrip";
 import { loadBody } from "./docswitch";
@@ -58,7 +58,7 @@ export async function startFromTemplate(body: string, title?: string, inPlace = 
     loadBody(body);
     return;
   }
-  await flushSaves();
+  if (!(await saveBeforeLeaving())) return;
   const doc = await docs.createDoc(title?.trim() || t("untitled"), body);
   await enterDoc(doc.id);
 }

@@ -21,7 +21,7 @@ import * as paneplaces from "../.tmp-test/paneplaces.mjs";
 import * as tabstrip from "../.tmp-test/tabstrip.mjs";
 import * as runtime from "../.tmp-test/runtime.mjs";
 
-export function run() {
+export async function run() {
   const chrome = installChrome();
   try {
     panestate.wirePanes({
@@ -55,7 +55,7 @@ export function run() {
     ok("both live panes have a remembered place", paneplaces.panesKnown().length === 2);
 
     // Closing the tab with the second pane drops that pane from the window.
-    tabstrip.closeTab(1);
+    await tabstrip.closeTab(1);
 
     check("the closed tab's panes are all still in the window", tabs.count(), 1);
     const known = paneplaces.panesKnown();

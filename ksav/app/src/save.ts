@@ -76,6 +76,20 @@ function docId(id?: string): string | undefined {
 /** The failure currently on screen, so it is only rendered once. */
 let saveFailure: string | null = null;
 
+/**
+ * The bound file changed on disk before this save could write it.
+ *
+ * A background write stands down silently (the watcher raises its own notice),
+ * but a save the writer asked for by leaving the document has to say why it did
+ * not happen, through the same failure banner as a full store or a conflict.
+ */
+export class FileChangedOnDiskError extends Error {
+  constructor(name: string) {
+    super(`the file "${name}" changed on disk since Ksav opened it`);
+    this.name = "FileChangedOnDiskError";
+  }
+}
+
 export function hasUnsavedChanges(): boolean {
   return unsavedChanges;
 }
@@ -209,8 +223,15 @@ export function saveNow(opts: { force?: boolean } = {}): Promise<boolean> {
         }
         // A background write must never resolve a conflict: the file moved
         // underneath, so stand down and leave it to the writer (the watcher's
-        // notice and the unsaved dot are both up).
-        if (!opts.force && (await watch.checkFile(doc.id, binding)) === "changed") return false;
+        // notice and the unsaved dot are both up). A save that stands down with
+        // unsaved text in hand also has to say why through the failure banner,
+        // or leaving the document would look as if it had succeeded.
+        if (!opts.force && (await watch.checkFile(doc.id, binding)) === "changed") {
+          if (unsavedChanges || hasUnsavedFileChanges(doc.id)) {
+            reportSaveFailure(new FileChangedOnDiskError(binding.name));
+          }
+          return false;
+        }
         await docs.putDoc(doc);
         if (editGeneration === gen) {
           unsavedChanges = false;
@@ -248,6 +269,21 @@ export function saveNow(opts: { force?: boolean } = {}): Promise<boolean> {
 /** Everything that must be in the store before we read it back out. */
 export async function flushSaves(): Promise<void> {
   await saveNow();
+}
+
+/**
+ * May the writer leave this document?
+ *
+ * Tries the save the same way `flushSaves` does and answers whether the document
+ * is safe to leave behind. A clean document may always be left: there is nothing
+ * for a stand-down (a file that moved, say) to lose. A document with unsaved
+ * changes is held where it is when the save failed, and the failure banner is
+ * already up from `reportSaveFailure` so the writer is told why.
+ */
+export async function saveBeforeLeaving(): Promise<boolean> {
+  const landed = await saveNow();
+  if (landed) return true;
+  return !unsavedChanges && !hasUnsavedFileChanges();
 }
 
 /**
@@ -459,7 +495,17 @@ export function wireUnloadGuard() {
     stashLeaving();
     if (unsavedChanges) void saveNow();
     const binding = runtime.currentBinding;
-    if (saveFailure || (hasUnsavedFileChanges() && binding && files.canWriteBack(binding))) {
+    // The asynchronous save above cannot be awaited before the page goes away,
+    // so a document the editor still holds — even in the 600 ms debounce, and
+    // especially when the last save failed — is a close or reload the browser
+    // has to ask about. The library copy is not lost on the ordinary path (the
+    // flush runs on its own), but a full store or a conflict is exactly the
+    // moment the flush may not land and the rescue stash is the only copy.
+    if (
+      saveFailure ||
+      unsavedChanges ||
+      (hasUnsavedFileChanges() && binding && files.canWriteBack(binding))
+    ) {
       e.preventDefault();
       // Browsers ignore the string and show their own wording, but returnValue
       // still has to be set for the prompt to appear at all.

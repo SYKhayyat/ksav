@@ -410,7 +410,7 @@ export const BUILT_IN: { id: string; run: (v: EditorView) => boolean }[] = [
   // keyboard's split. `⊞` in the pane strip stays, and is the same function.
   { id: "splitBeside", run: () => openBoxBesideActive() },
   { id: "newDocTab", run: () => (voidAction("save_file", () => newDocTab()), true) },
-  { id: "closeTab", run: () => (closeTab(tabs.activeIndex()), true) },
+  { id: "closeTab", run: () => (voidAction("save_file", () => closeTab(tabs.activeIndex())), true) },
   // Round, in both directions. Round because a key that stops at the end is a
   // key you have to look at the screen to use; **both** directions because
   // round motion in one direction is only an answer for a writer who knows how
@@ -423,7 +423,7 @@ export const BUILT_IN: { id: string; run: (v: EditorView) => boolean }[] = [
     id,
     run: () => {
       const n = tabs.count();
-      if (n > 1) selectTab((tabs.activeIndex() + step + n) % n);
+      if (n > 1) voidAction("save_file", () => selectTab((tabs.activeIndex() + step + n) % n));
       return true;
     },
   })),

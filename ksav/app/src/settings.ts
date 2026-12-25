@@ -570,6 +570,26 @@ export interface Settings {
   linkedInterweave?: "reserve" | "append";
 
   /**
+   * Whether a sort also copies the base text's headings into the commentary
+   * (#68). Off unless the writer ticked it once; the dialog remembers the
+   * answer, so a transfer is one tick away rather than a form filled again.
+   */
+  linkedHeadings?: boolean;
+
+  /**
+   * Which base heading levels a transfer copies (#68), written as the field
+   * reads it — `1, 2`. Empty means every level; `2` copies the chapters only.
+   */
+  linkedHeadingLevels?: string;
+
+  /**
+   * How far a copied heading is moved down (positive) or up (negative) in
+   * levels (#68). `1` turns the base's `כותרת1` into the commentary's `כותרת2`,
+   * so the commentary can keep a title of its own at level 1.
+   */
+  linkedHeadingShift?: number;
+
+  /**
    * How many restore points one document keeps, and how much room they may take.
    *
    * Two ceilings and not one, because either alone is wrong: fifty snapshots of
@@ -759,6 +779,9 @@ export const DEFAULTS: Settings = {
   renumberReport: true,
   deferGrouped: false,
   linkedInterweave: "reserve",
+  linkedHeadings: false,
+  linkedHeadingLevels: "",
+  linkedHeadingShift: 0,
   autosaveFile: true,
 };
 

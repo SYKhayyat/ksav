@@ -983,6 +983,17 @@ export function buildSettingsDrawer(): HTMLElement {
       ["append", t("linkedInterweave.append")],
     ]),
     el("p", { class: "set-hint" }, [t("linkedInterweaveNote")]),
+    // #68 — the base text's headings mirrored into the sorted commentary: whether
+    // to copy them, which levels, and how far down to shift the copies.
+    checkRow("linkedHeadingsLabel", "linkedHeadings"),
+    el("p", { class: "set-hint" }, [t("linkedHeadingsSettingNote")]),
+    selectRow("linkedHeadingLevelsLabel", "linkedHeadingLevels", [
+      ["", t("linkedHeadingLevels.all")],
+      ["1", t("linkedHeadingLevels.first")],
+      ["2", t("linkedHeadingLevels.second")],
+      ["1,2", t("linkedHeadingLevels.firstTwo")],
+    ]),
+    numberRow("linkedHeadingShiftLabel", "linkedHeadingShift", -3, 3, 1),
     // The two history ceilings. Beside the snapshot cadence rather than in a
     // corner of their own, because *how often* and *how many are kept* are one
     // question asked twice, and a writer changing one wants to see the other.

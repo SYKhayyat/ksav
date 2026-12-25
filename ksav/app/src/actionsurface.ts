@@ -38,7 +38,7 @@ import { healAll } from "./bracket-lint";
 import { insertFold, hideBlockHere, hideLineHere, hiddenBreak, makeListHere, addContentsHere, foldToLevel, foldListsToDepth, runStructureAction, runStructureActionWhenReady, entityAct } from "./editoracts";
 import { insertSnippet, insertCommand, docLang } from "./insertion";
 import { jumpDeferred, deferHere, recallHere, deferAll, inlineAll, sortDeferredBodies } from "./deferred-editor";
-import { openSortCommentary } from "./linked";
+import { openSortCommentary, openTransferHeadings } from "./linked";
 import { linkifySelection, refreshSources, askForMekor } from "./girsa";
 import { openSmartNav } from "./smartnav";
 import { markReview, addComment } from "./reviewpanel";
@@ -449,6 +449,10 @@ export const BUILT_IN: { id: string; run: (v: EditorView) => boolean }[] = [
   // #64 — ordering a peirush by its base text. A dialog rather than a bare
   // action because the base text is picked at sort time, not inferred.
   { id: "linkedSort", run: () => (openSortCommentary(), true) },
+  // #68 — the headings of the base text mirrored into the sorted commentary.
+  // Its own door, opened on the same dialog with the transfer ticked, because
+  // regenerating after the base text changed is not sorting again.
+  { id: "linkedHeadings", run: () => (openTransferHeadings(), true) },
   // Zoom, on the surface the writer is standing in. `zoom.surfaceOf` is where
   // that rule is written down; this is the three doors to it.
   { id: "zoomIn", run: () => stepZoom(1) },

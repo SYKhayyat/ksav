@@ -638,9 +638,9 @@ export function openSortCommentary(preferHeadings = false): void {
     "aria-label": t("linkedBaseLabel"),
     "data-i18n-label": "linkedBaseLabel",
     dir: "auto",
-  }) as HTMLTextAreaElement;
+  });
 
-  const picks = el("select", {}) as HTMLSelectElement;
+  const picks = el("select", {});
   picks.append(el("option", { value: "" }, [t("linkedBaseNone")]));
   const mine = runtime.currentDoc?.id;
   for (const entry of library()) {
@@ -656,9 +656,9 @@ export function openSortCommentary(preferHeadings = false): void {
     });
   });
 
-  const explicit = el("input", { type: "checkbox" }) as HTMLInputElement;
+  const explicit = el("input", { type: "checkbox" });
 
-  const flag = el("select", {}) as HTMLSelectElement;
+  const flag = el("select", {});
   for (const f of INTERWEAVE) {
     flag.append(el("option", { value: f }, [t(`linkedInterweave.${f}`)]));
   }

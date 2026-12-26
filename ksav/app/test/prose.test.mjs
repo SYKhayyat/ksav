@@ -108,10 +108,24 @@ export async function run() {
     "prose: the definition is one chip over the whole call",
     spans.some((s) => s === `#גוף_הערה("1")[הביאור]`),
   );
-  ok(
-    "prose: the body's own text is not shown in the body box",
-    !spans.some((s) => s.includes("הביאור") && s !== `#גוף_הערה("1")[הביאור]`),
-  );
+  // What the body box draws for the definition is the marker's chip, not the
+  // note's prose: the whole call is one replace widget whose *drawn* label is
+  // the note's number, and the prose is only the widget's hover title (`source`).
+  // The assertion that stood here — that no span holds `הביאור` except the
+  // whole-call span — could not fail once the whole call was one span, so it
+  // said nothing about whether the body's text was drawn separately (#515).
+  {
+    const defFrom = doc.indexOf("#גוף_הערה");
+    const defTo = defFrom + `#גוף_הערה("1")[הביאור]`.length;
+    let body = null;
+    const it = state.field(proseMode).deco.iter();
+    while (it.value) {
+      if (it.from === defFrom && it.to === defTo) body = it.value.spec?.widget ?? null;
+      it.next();
+    }
+    ok("prose: the definition is drawn as the marker's chip, not as its prose", body?.label === "1");
+    check("prose: …and the body's text is only the chip's hover title", body?.source, "הביאור");
+  }
 
   // A command with two bodies. This hid the opening through the end of the first
   // body and the bracket after it, so `#גמרא[ברכות][ב.]` read as *ברכות[ב.]* — the

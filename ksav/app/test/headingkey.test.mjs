@@ -15,6 +15,15 @@ import { runStructureKey } from "../.tmp-test/editoracts.mjs";
 
 export async function run() {
   const wasView = runtime.view;
+  // The answer's own path touches two browser globals: the strip's next frame
+  // (`requestAnimationFrame`) and the compile timer's (`window.setTimeout`).
+  // Node has neither, and the ReferenceError thrown inside the answer's resolve
+  // chain sent the key into its fallback after the edit had already been
+  // applied. Stubbed for this test, as `caretfollow` and `editgate` do.
+  const hadWindow = globalThis.window;
+  const hadFrame = globalThis.requestAnimationFrame;
+  globalThis.window = { setTimeout: () => 0 };
+  globalThis.requestAnimationFrame = () => 0;
   const doc = "#כותרת2[א]\nגוף\n";
   const pos = doc.indexOf("א");
   const v = fakeView(doc, pos);
@@ -37,5 +46,9 @@ export async function run() {
   } finally {
     stub.restore();
     runtime.setView(wasView);
+    if (hadWindow === undefined) delete globalThis.window;
+    else globalThis.window = hadWindow;
+    if (hadFrame === undefined) delete globalThis.requestAnimationFrame;
+    else globalThis.requestAnimationFrame = hadFrame;
   }
 }

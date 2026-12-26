@@ -28,8 +28,8 @@ import { settings } from "./settings";
 import {
   templatesForMenu,
   deleteUserTemplate,
-  startFromTemplate,
   loadTemplate,
+  loadUserTemplate,
   userTemplates,
   saveAsTemplate,
 } from "./templates";
@@ -312,7 +312,7 @@ export function buildHeader(): HTMLElement {
           return el("div", { class: "menu-item-row" }, [
             el("button", {
               class: "menu-item menu-item-main",
-              onClick: () => voidAction("save_file", () => startFromTemplate(ut.body, ut.name)),
+              onClick: () => voidAction("save_file", () => loadUserTemplate(ut)),
             }, [
               el("b", {}, [entry.label]),
             ]),

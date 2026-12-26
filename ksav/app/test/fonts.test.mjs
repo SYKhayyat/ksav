@@ -12,7 +12,7 @@
 // sending a kovetz to a printer needs, and the text box could not even be asked.
 
 import { readFileSync } from "node:fs";
-import { check, ok } from "./harness.mjs";
+import { check, ok, installChrome } from "./harness.mjs";
 import * as fonts from "../.tmp-test/fonts.mjs";
 import { BUNDLED_FONTS, BUNDLED_NOTICES } from "../.tmp-test/engine.gen.mjs";
 import { DICTS } from "../.tmp-test/i18n.mjs";
@@ -135,6 +135,26 @@ export async function run() {
   ok("the maths font is notified", !!maths);
   check("and is not offered as a body face", BUNDLED_FONTS.includes(maths.name), false);
   ok("there is something to choose", BUNDLED_FONTS.length > 0);
+}
+
+// ---------------------------------------------------------------- the ribbon's list
+
+{
+  // #506 — the ribbon's font box looped over `BUNDLED_FONTS` alone, so a font
+  // attached to the document was pickable in Settings and missing here.
+  const chrome = installChrome();
+  try {
+    const runtime = await import("../.tmp-test/runtime.mjs");
+    const { fontBoxes } = await import("../.tmp-test/ribbon.mjs");
+    runtime.setCurrentDoc({ id: "font-ribbon", title: "t", body: "", updated: 1, assets: ASSETS });
+    const boxes = fontBoxes();
+    const select = boxes.children[0];
+    const values = select.children.map((o) => o.value);
+    ok("the ribbon font box offers a font attached to the document", values.includes("Vilna"), values.join(","));
+    ok("and still offers the bundled ones", BUNDLED_FONTS.every((f) => values.includes(f)));
+  } finally {
+    chrome.restore();
+  }
 }
 
 }

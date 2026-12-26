@@ -149,3 +149,33 @@ fn a_list_template_has_no_depth_cap() {
     }
     assert!(text.contains("ל| "), "{text}");
 }
+
+/// A suffix with no numbering sits after the title in the contents too (#500).
+///
+/// The heading prints `ברכות־סוף`; the contents entry printed the suffix before
+/// the entry body (`־סוף ברכות`) because the prefix builder emitted it.
+#[test]
+fn a_suffix_with_no_number_follows_the_title_in_the_contents() {
+    let src = "#הגדרות_כותרת1(סיומת: \"־סוף\")\n#תוכן()\n#כותרת1[ברכות]\n";
+    let lines = page_lines(src);
+    let entries: Vec<String> = lines
+        .iter()
+        .filter(|l| l.contains("ברכות") && l.contains("סוף"))
+        .map(|l| l.text())
+        .collect();
+    assert_eq!(
+        entries.len(),
+        2,
+        "expected the contents entry and the heading:\n{lines:?}"
+    );
+    for entry in &entries {
+        assert!(
+            entry.contains("ברכות־סוף"),
+            "the suffix must follow the title in both the contents and the heading, got {entry:?}"
+        );
+        assert!(
+            !entry.contains("־סוף ברכות"),
+            "the suffix must not precede the title, got {entry:?}"
+        );
+    }
+}

@@ -8788,7 +8788,12 @@
   set heading(numbering: none)
   // Asked at the heading, not here: a level, or one heading, may be numbered in
   // a scheme of its own, and settings can change between two chapters.
-  let prefix(el) = {
+  // The entry reads as the heading does. A prefix and a number sit before the
+  // title and a suffix rides on the number; but a suffix with no number to ride
+  // on belongs **after** the title, exactly as `_hd_show` prints it. Emitting
+  // it in the prefix made the contents entry read `־סוף ברכות` for a heading
+  // that prints `ברכות־סוף` (#500).
+  let parts(el) = {
     let at = el.location()
     let lvl = el.level
     let c = _cfg_with(_hd_cfg.at(at), _hd_own.at(at))
@@ -8800,20 +8805,36 @@
     let num_scheme = if מספור == false { none } else if scheme == none and מספור == true { "1." } else { scheme }
     let show_num = num_scheme != none
     let generated = show_num or show_pre or show_suf
-    if not generated { return none }
-    if not _cfg_pick(c, "בתוכן_תבנית", lvl, true) { return none }
+    if not generated { return (head: none, tail: none) }
+    if not _cfg_pick(c, "בתוכן_תבנית", lvl, true) { return (head: none, tail: none) }
     let num = if show_num { _hd_number(num_scheme, c, lvl, at) } else { none }
     let newstyle = show_pre or show_suf or (show_num and _num_simple(num_scheme))
-    {
+    let head = {
       if show_pre { [#pre] }
       if show_num {
         num
         if show_suf { [#suf] } else if newstyle { h(0.5em) }
       }
-      if not show_num and show_suf { [#suf] }
+    }
+    let tail = if not show_num and show_suf { [#suf] } else { none }
+    (head: head, tail: tail)
+  }
+  show outline.entry: it => {
+    let p = parts(it.element)
+    if p.tail == none {
+      it.indented(p.head, it.inner())
+    } else {
+      // `inner()` is the title, the filler and the page number at once, so the
+      // suffix is put where the heading puts it — straight after the title —
+      // and the rest of the entry is rebuilt around it the way Typst builds it.
+      let b = it.body() + p.tail
+      let is_rtl = text.dir == rtl
+      if is_rtl { b = "\u{202B}" + b + "\u{202C}" }
+      let filler = if it.fill == none { h(1fr) } else { [ #box(it.fill, width: 1fr) ] }
+      let entry = b + filler + "\u{2060}" + it.page()
+      it.indented(p.head, entry)
     }
   }
-  show outline.entry: it => it.indented(prefix(it.element), it.inner())
   outline(title: title, depth: עומק)
 }
 #let toc = _en(תוכן)

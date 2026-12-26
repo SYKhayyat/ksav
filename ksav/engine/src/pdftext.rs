@@ -1468,6 +1468,12 @@ fn blank_ranges(content: &[u8], fonts: &HashMap<String, FontWidths>) -> Vec<(usi
         };
         let at = near.partition_point(|&j| j < i);
         let mut hit = false;
+        // The cluster a split part belongs to carries the same text with the
+        // UTF-16 BOM at its start; a single mark never has the BOM in the
+        // middle of its own string, so comparing the raw hex strings missed
+        // every one-character part (`שִׁ֖` carried its hiriq, shin dot and
+        // tipha a second time as three one-character `/ActualText` spans).
+        let text = a.text.strip_prefix("FEFF").unwrap_or(&a.text);
         for &j in near[at.saturating_sub(4)..at.min(near.len())]
             .iter()
             .rev()
@@ -1475,7 +1481,8 @@ fn blank_ranges(content: &[u8], fonts: &HashMap<String, FontWidths>) -> Vec<(usi
         {
             if j != i && i.abs_diff(j) <= 8 {
                 if let Some(b) = &spans[j].actual {
-                    if b.text.contains(&a.text) {
+                    let cluster = b.text.strip_prefix("FEFF").unwrap_or(&b.text);
+                    if cluster.contains(text) {
                         hit = true;
                         break;
                     }
@@ -1580,5 +1587,41 @@ endcmap
         let out = rewrite_cmap(cmap, &widths).expect("the repeat was not dropped");
         assert!(out.contains("<0017> <05DC05B9>"), "{out}");
         assert!(!out.contains("<0018> <05DC05B9>"), "{out}");
+    }
+
+    fn font_with(widths: &[(u32, f64)]) -> HashMap<String, FontWidths> {
+        let mut map = BTreeMap::new();
+        for &(glyph, width) in widths {
+            map.insert(glyph, width);
+        }
+        let mut fonts = HashMap::new();
+        fonts.insert(
+            "f0".to_string(),
+            FontWidths {
+                widths: Widths { default: 0.0, map },
+                two_byte: true,
+                cmap: HashMap::new(),
+            },
+        );
+        fonts
+    }
+
+    /// A single-character mark span repeats the mark its full cluster's span
+    /// already carries, and must be emptied even though the cluster's text
+    /// begins with the UTF-16 BOM the single mark's text does not repeat.
+    #[test]
+    fn a_single_mark_span_inside_a_carried_cluster_is_emptied() {
+        let fonts = font_with(&[(4, 0.0), (5, 500.0)]);
+        let content = b"/Span<</ActualText<FEFF05B4>>>BDC 0 Tr/f0 12 Tf 1 0 0 -1 0 0 Tm( )Tj EMC/Span<</ActualText<FEFF05E905B405C10596>>>BDC 0 Tr/f0 12 Tf 1 0 0 -1 12 0 Tm( )Tj EMC".to_vec();
+        let out =
+            rewrite_content(&content, &fonts).expect("the repeated single mark was not emptied");
+        assert!(
+            find(&out, b"<FEFF>>>BDC", 0).is_some(),
+            "the single mark's ActualText still carries its mark"
+        );
+        assert!(
+            find(&out, b"<FEFF05E905B405C10596>>>BDC", 0).is_some(),
+            "the full cluster lost its ActualText"
+        );
     }
 }

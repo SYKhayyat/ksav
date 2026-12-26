@@ -9490,7 +9490,14 @@
 // the paragraph spacing on both sides too, so the line after the block touched
 // the line before it (#424); a `place`d zero-height block takes no room in the
 // flow and leaves its neighbours' spacing alone.
-#let גופי_הערות(body) = place(block(height: 0pt, body))
+// In the reflowable export `place` is ignored, and with it the definitions — so
+// `#הערה_בשם` found no body and printed a red `?`, and the note's words left the
+// export (`article.ksav` writes its closing note this way). The definitions
+// themselves render nothing but their metadata, so in HTML the wrapper is just
+// its body.
+#let גופי_הערות(body) = context {
+  if target() == "html" { body } else { place(block(height: 0pt, body)) }
+}
 #let note_body = _en(גוף_הערה)
 #let note_named = _en(הערה_בשם)
 #let note_bodies = גופי_הערות
@@ -9821,7 +9828,18 @@
 // as a command, so it goes anywhere content goes.
 #let מעבר_פסקה = parbreak()
 #let מעבר_טור = colbreak()
-#let הזחה(body) = pad(right: 1.5em, body)
+// `#הזחה` — an indented block. Typst's HTML backend ignores `pad` and drops the
+// element with its content, so every word of an indented passage left the
+// reflowable export (`letter.ksav` wraps both its paragraphs in it). In HTML the
+// indent is CSS — logical, so it follows the document's direction the way
+// `pad(right:)` does on the page.
+#let הזחה(body) = context {
+  if target() == "html" {
+    html.elem("div", attrs: (style: "padding-inline-start: 1.5em"), body)
+  } else {
+    pad(right: 1.5em, body)
+  }
+}
 #let טורים_בלוק(מספר, body) = columns(מספר, body)
 // תמונה — insert a picture. `נתיב` is the asset's name as sent with the compile
 // request (the editor attaches the bytes; there is no file system to read from).

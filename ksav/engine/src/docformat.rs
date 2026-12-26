@@ -1256,10 +1256,14 @@ impl<'a> Walk<'a> {
                     out.push_str(&self.dialect.heading(level, &text));
                 }
             } else if node.role == Role::Table {
+                // An empty table (a table command named in prose) has nothing to
+                // print; its own newlines would break the sentence around it.
                 let t = self.table_of(&node);
-                out.push_str("\n\n");
-                out.push_str(&t);
-                out.push_str("\n\n");
+                if !t.is_empty() {
+                    out.push_str("\n\n");
+                    out.push_str(&t);
+                    out.push_str("\n\n");
+                }
             } else if let Some(kind) = list_kind_of(&node.name) {
                 let groups: Vec<(usize, usize)> = if has_body {
                     node.bodies.clone()
@@ -1316,12 +1320,18 @@ impl<'a> Walk<'a> {
                 } else {
                     1
                 };
-                let mut block = String::from("\n");
-                for (n, text) in items.iter().enumerate() {
-                    block.push_str(&self.dialect.list_item(start + n, kind, text));
+                // A list command named in running prose (the UAT workbook says
+                // "using #bullets and #numbered") has no items. Wrapping that
+                // empty block in its own newlines broke the sentence into three
+                // paragraphs in every text export.
+                if !items.is_empty() {
+                    let mut block = String::from("\n");
+                    for (n, text) in items.iter().enumerate() {
+                        block.push_str(&self.dialect.list_item(start + n, kind, text));
+                    }
+                    block.push('\n');
+                    out.push_str(&block);
                 }
-                block.push('\n');
-                out.push_str(&block);
             } else if node.role == Role::Item && list_kind.is_some() {
                 item_index += 1;
                 let text = self.inner(&node, false).trim().to_string();
@@ -4028,6 +4038,27 @@ mod tests {
         assert!(plain.contains("1. א"), "{plain}");
         assert!(plain.contains("2. ב"), "{plain}");
         assert!(!plain.contains('•'), "{plain}");
+    }
+
+    /// A list or table command named in running prose — the UAT workbook's own
+    /// "using #bullets and #numbered with Hebrew items" — is not an empty
+    /// block. It must not break the sentence into three paragraphs in the text
+    /// exports.
+    #[test]
+    fn a_list_command_named_in_prose_does_not_break_the_paragraph() {
+        for to in ["plaintext", "markdown", "org"] {
+            for text in [
+                "משתמשים #רשימה ו#ממוספרת כאן.\n",
+                "רואים #טבלה(עמודות: 2) כאן.\n",
+            ] {
+                let out = convert("ksav", to, text)["text"]
+                    .as_str()
+                    .unwrap()
+                    .to_string();
+                assert!(out.contains("כאן."), "{to}: {out}");
+                assert!(!out.contains("\n\n"), "{to}: {out}");
+            }
+        }
     }
 
     /// Markdown has six heading levels. A deeper heading written as eight

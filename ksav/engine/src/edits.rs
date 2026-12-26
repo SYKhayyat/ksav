@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 use serde_json::{json, Value};
 
-use crate::docmodel::{marks_of, with_marks};
+use crate::docmodel::{gematria, hebrew_numeral, marks_of, with_marks};
 use crate::docnodes::{
     byte_to_utf16, nodes, split_args, split_args_raw, utf16_to_byte, Node, Role,
 };
@@ -3048,78 +3048,6 @@ fn after_title_block(text: &str, ns: &[Node]) -> usize {
 }
 
 // ================================================================== insert
-
-fn hebrew_values() -> &'static [(&'static str, u32)] {
-    &[
-        ("ת", 400),
-        ("ש", 300),
-        ("ר", 200),
-        ("ק", 100),
-        ("צ", 90),
-        ("פ", 80),
-        ("ע", 70),
-        ("ס", 60),
-        ("נ", 50),
-        ("מ", 40),
-        ("ל", 30),
-        ("כ", 20),
-        ("י", 10),
-        ("ט", 9),
-        ("ח", 8),
-        ("ז", 7),
-        ("ו", 6),
-        ("ה", 5),
-        ("ד", 4),
-        ("ג", 3),
-        ("ב", 2),
-        ("א", 1),
-    ]
-}
-
-fn hebrew_numeral(n: u32) -> String {
-    if n < 1 {
-        return String::new();
-    }
-    let mut left = n;
-    let mut out = String::new();
-    for (letter, value) in hebrew_values() {
-        if left == 15 {
-            out.push_str("טו");
-            return out;
-        }
-        if left == 16 {
-            out.push_str("טז");
-            return out;
-        }
-        while left >= *value {
-            out.push_str(letter);
-            left -= *value;
-        }
-    }
-    out
-}
-
-fn gematria(numeral: &str) -> u32 {
-    let finals = [('ך', 'כ'), ('ם', 'מ'), ('ן', 'נ'), ('ף', 'פ'), ('ץ', 'צ')];
-    let mut letters = String::new();
-    let mut total = 0u32;
-    for c in numeral.chars() {
-        if matches!(c, '׳' | '״' | '\'' | '"' | '־' | '-' | ' ' | '.' | '\t') {
-            continue;
-        }
-        let c = finals.iter().find(|(f, _)| *f == c).map_or(c, |(_, b)| *b);
-        let Some((_, value)) = hebrew_values().iter().find(|(l, _)| *l == c.to_string()) else {
-            return 0;
-        };
-        letters.push(c);
-        total += value;
-    }
-    if !letters.is_empty() && hebrew_numeral(total) == letters {
-        total
-    } else {
-        0
-    }
-}
 
 fn command_at(snippet: &str) -> Option<(String, usize, usize)> {
     let bytes = snippet.as_bytes();

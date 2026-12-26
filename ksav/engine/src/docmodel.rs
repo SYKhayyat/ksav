@@ -700,7 +700,11 @@ fn value_of(c: char) -> Option<u32> {
         .map(|&(_, v)| v)
 }
 
-fn hebrew_numeral(mut n: u32) -> String {
+/// The Hebrew numeral for a number: the one implementation.
+///
+/// `edits` used to carry a second copy of this and of `gematria`, which is the
+/// shape that lets a fix land in one and silently miss the other (#514).
+pub(crate) fn hebrew_numeral(mut n: u32) -> String {
     if n < 1 {
         return String::new();
     }
@@ -720,7 +724,7 @@ fn hebrew_numeral(mut n: u32) -> String {
     out
 }
 
-fn gematria(numeral: &str) -> u32 {
+pub(crate) fn gematria(numeral: &str) -> u32 {
     let mut total = 0u32;
     let mut letters = String::new();
     for c in numeral.chars() {

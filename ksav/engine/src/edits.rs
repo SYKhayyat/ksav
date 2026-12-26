@@ -2474,9 +2474,760 @@ fn first_words(text: &str, n: usize) -> String {
     out
 }
 
-/// `noteflow`: where a note goes when it is hung, moved or split, and what
-/// deleting one takes with it — `at`, `scope`, `delete`, `delete-into`,
-/// `unwrap-range` and `para-in-note`.
+// `noteflow`: where a note goes when it is hung, moved or split, and what
+// deleting one takes with it — `at`, `scope`, `delete`, `delete-into`,
+// `unwrap-range`, `para-in-note` and the deferred pairs below.
+
+// ---------------------------------------------------------------- deferred pairs
+
+fn note_lang(name: &str) -> &'static str {
+    if name.chars().any(|c| ('\u{0590}'..='\u{05ff}').contains(&c)) {
+        "he"
+    } else {
+        "en"
+    }
+}
+
+fn ref_word(lang: &str) -> &'static str {
+    if lang == "en" {
+        "note_named"
+    } else {
+        "הערה_בשם"
+    }
+}
+
+fn def_word(lang: &str) -> &'static str {
+    if lang == "en" {
+        "note_body"
+    } else {
+        "גוף_הערה"
+    }
+}
+
+fn default_kind(lang: &str) -> &'static str {
+    if lang == "en" {
+        "fnote"
+    } else {
+        "הערה"
+    }
+}
+
+fn kind_arg(lang: &str) -> &'static str {
+    if lang == "en" {
+        "kind"
+    } else {
+        "סוג"
+    }
+}
+
+fn reference_text(name: &str, kind: Option<&str>, rest: &str, lang: &str, hash: bool) -> String {
+    let mut args = vec![format!("\"{name}\"")];
+    if let Some(k) = kind {
+        if k != default_kind(lang) {
+            args.push(format!("{}: {}", kind_arg(lang), k));
+        }
+    }
+    if !rest.is_empty() {
+        args.push(rest.to_string());
+    }
+    format!(
+        "{}{}({})",
+        if hash { "#" } else { "" },
+        ref_word(lang),
+        args.join(", ")
+    )
+}
+
+fn definition_text(name: &str, body: &str, lang: &str) -> String {
+    format!("#{}(\"{}\")[{}]", def_word(lang), name, body)
+}
+
+fn next_free_name(parts: &crate::docmodel::Deferred) -> String {
+    let mut taken = std::collections::HashSet::new();
+    for r in &parts.refs {
+        taken.insert(r.name.clone());
+    }
+    for d in &parts.defs {
+        taken.insert(d.name.clone());
+    }
+    let mut n = 1usize;
+    loop {
+        let s = n.to_string();
+        if !taken.contains(&s) {
+            return s;
+        }
+        n += 1;
+    }
+}
+
+fn marker_pos(parts: &crate::docmodel::Deferred, name: &str) -> Option<usize> {
+    parts.refs.iter().find(|r| r.name == name).map(|r| r.from)
+}
+
+fn kind_of_ref(r: &crate::docmodel::Ref) -> &str {
+    r.kind.as_deref().unwrap_or_else(|| default_kind(r.lang))
+}
+
+/// The body this one belongs after and before, in reading order.
+///
+/// With `grouped`, the block comes first: bodies of one apparatus stay
+/// together, and reading order decides the place within the block.
+fn neighbours<'a>(
+    parts: &'a crate::docmodel::Deferred,
+    name: Option<&str>,
+    grouped: bool,
+) -> (
+    Option<&'a crate::docmodel::Def>,
+    Option<&'a crate::docmodel::Def>,
+) {
+    let last = parts.defs.last();
+    let Some(name) = name else {
+        return (last, None);
+    };
+    let Some(mine) = marker_pos(parts, name) else {
+        return (last, None);
+    };
+    let mut ranks: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    if grouped {
+        for r in &parts.refs {
+            let k = kind_of_ref(r);
+            if !ranks.contains_key(k) {
+                let next = ranks.len();
+                ranks.insert(k, next);
+            }
+        }
+    }
+    let rank = |n: &str| -> usize {
+        if !grouped {
+            return 0;
+        }
+        parts
+            .refs
+            .iter()
+            .find(|r| r.name == n)
+            .and_then(|r| ranks.get(kind_of_ref(r)).copied())
+            .unwrap_or(usize::MAX)
+    };
+    let my_rank = rank(name);
+    let mut after: Option<&crate::docmodel::Def> = None;
+    let mut before: Option<&crate::docmodel::Def> = None;
+    for d in &parts.defs {
+        if d.name == name {
+            continue;
+        }
+        let earlier = if !grouped {
+            marker_pos(parts, &d.name).unwrap_or(usize::MAX) < mine
+        } else {
+            let r = rank(&d.name);
+            r < my_rank || (r == my_rank && marker_pos(parts, &d.name).unwrap_or(usize::MAX) < mine)
+        };
+        if earlier {
+            after = Some(d);
+        } else if before.is_none() {
+            before = Some(d);
+        }
+    }
+    (after, before)
+}
+
+/// Where a new body goes in the file home, and where its definition starts.
+fn file_new_body(
+    text: &str,
+    entry: &str,
+    name: Option<&str>,
+    parts: &crate::docmodel::Deferred,
+    grouped: bool,
+) -> (String, usize, usize) {
+    let (after, before) = neighbours(parts, name, grouped);
+    if let Some(a) = after {
+        let at = a.to;
+        return (
+            format!("{}\n{}{}", &text[..at], entry, &text[at..]),
+            at + 1,
+            at + 1,
+        );
+    }
+    if let Some(b) = before {
+        let at = text[..b.from].rfind('\n').map_or(0, |i| i + 1);
+        return (format!("{}{}\n{}", &text[..at], entry, &text[at..]), at, at);
+    }
+    if let Some((_, _, inner_from, inner_to)) = parts.region {
+        let pad = if text[inner_from..inner_to].trim().is_empty() {
+            "\n"
+        } else {
+            ""
+        };
+        let at = inner_to;
+        return (
+            format!("{}{}{}\n{}", &text[..at], pad, entry, &text[at..]),
+            at + pad.len(),
+            at + pad.len(),
+        );
+    }
+    if let Some(last) = parts.defs.last() {
+        let at = last.to;
+        return (
+            format!("{}\n{}{}", &text[..at], entry, &text[at..]),
+            at + 1,
+            at + 1,
+        );
+    }
+    let trimmed = text.trim_end();
+    let out = format!("{}\n\n{}\n", trimmed, entry);
+    (out, trimmed.len() + 2, trimmed.len() + 2)
+}
+
+/// The start of the line, taking the preceding newline when the span stands alone.
+fn line_start_alone(text: &str, from: usize, to: usize) -> usize {
+    let ls = text[..from].rfind('\n').map_or(0, |i| i + 1);
+    if !text[ls..from].trim().is_empty() {
+        return from;
+    }
+    let le = text[to..].find('\n').map_or(text.len(), |i| to + i);
+    if !text[to..le].trim().is_empty() {
+        return from;
+    }
+    if ls == 0 {
+        0
+    } else {
+        ls - 1
+    }
+}
+
+fn line_end_alone(text: &str, from: usize, to: usize) -> usize {
+    let ls = text[..from].rfind('\n').map_or(0, |i| i + 1);
+    if !text[ls..from].trim().is_empty() {
+        return to;
+    }
+    let le = text[to..].find('\n').map_or(text.len(), |i| to + i);
+    if !text[to..le].trim().is_empty() {
+        return to;
+    }
+    le
+}
+
+struct InlineNote {
+    from: usize,
+    to: usize,
+    args: String,
+    body_from: usize,
+    body_to: usize,
+    hash: bool,
+    cmd: String,
+}
+
+/// The innermost inline note whose body holds pos.
+fn inline_note_at(text: &str, pos: usize) -> Option<InlineNote> {
+    let rows = crate::noteindex::Doc::new(text, Rules::app()).notes();
+    let facts = scan_bytes(text, false);
+    let closes: std::collections::HashMap<usize, usize> = facts.closes.iter().copied().collect();
+    let mut best: Option<InlineNote> = None;
+    for n in &rows {
+        if !n.has_body || n.body_from > n.body_to || n.body_to > text.len() {
+            continue;
+        }
+        if pos < n.from || pos > n.body_to + 1 {
+            continue;
+        }
+        let hash = text.as_bytes().get(n.from) == Some(&b'#');
+        let name_start = n.from + usize::from(hash);
+        let name_end = name_start + n.command.len();
+        if name_end > text.len() {
+            continue;
+        }
+        let mut k = name_end;
+        while k < text.len() && text.as_bytes()[k].is_ascii_whitespace() {
+            k += 1;
+        }
+        let mut args = String::new();
+        if text.as_bytes().get(k) == Some(&b'(') {
+            let Some(&close) = closes.get(&k) else {
+                continue;
+            };
+            args = text[k + 1..close].trim().to_string();
+            k = close + 1;
+            while k < text.len() && text.as_bytes()[k].is_ascii_whitespace() {
+                k += 1;
+            }
+        }
+        if text.as_bytes().get(k) != Some(&b'[') {
+            continue;
+        }
+        let Some(&body_close) = closes.get(&k) else {
+            continue;
+        };
+        let found = InlineNote {
+            from: n.from,
+            to: body_close + 1,
+            args,
+            body_from: k + 1,
+            body_to: body_close,
+            hash,
+            cmd: n.command.clone(),
+        };
+        if best.as_ref().is_none_or(|b| found.from > b.from) {
+            best = Some(found);
+        }
+    }
+    best
+}
+
+/// The same inline note, from a row the note index already found.
+fn inline_note_from_row(
+    text: &str,
+    n: &crate::noteindex::NoteRow,
+    closes: &std::collections::HashMap<usize, usize>,
+) -> Option<InlineNote> {
+    if !n.has_body || n.body_from > n.body_to || n.body_to > text.len() {
+        return None;
+    }
+    let hash = text.as_bytes().get(n.from) == Some(&b'#');
+    let name_start = n.from + usize::from(hash);
+    let name_end = name_start + n.command.len();
+    if name_end > text.len() {
+        return None;
+    }
+    let mut k = name_end;
+    while k < text.len() && text.as_bytes()[k].is_ascii_whitespace() {
+        k += 1;
+    }
+    let mut args = String::new();
+    if text.as_bytes().get(k) == Some(&b'(') {
+        let &close = closes.get(&k)?;
+        args = text[k + 1..close].trim().to_string();
+        k = close + 1;
+        while k < text.len() && text.as_bytes()[k].is_ascii_whitespace() {
+            k += 1;
+        }
+    }
+    if text.as_bytes().get(k) != Some(&b'[') {
+        return None;
+    }
+    let &body_close = closes.get(&k)?;
+    Some(InlineNote {
+        from: n.from,
+        to: body_close + 1,
+        args,
+        body_from: k + 1,
+        body_to: body_close,
+        hash,
+        cmd: n.command.clone(),
+    })
+}
+
+fn defer_inline_note(text: &str, pos: usize, grouped: bool) -> Option<(String, usize)> {
+    let note = inline_note_at(text, pos)?;
+    let parts = crate::docmodel::deferred_of(text);
+    let name = next_free_name(&parts);
+    let body = &text[note.body_from..note.body_to];
+    let lang = note_lang(&note.cmd);
+    let kind = if note.cmd == default_kind(lang) {
+        None
+    } else {
+        Some(note.cmd.as_str())
+    };
+    let marker = reference_text(&name, kind, &note.args, lang, note.hash);
+    let with_marker = format!("{}{}{}", &text[..note.from], marker, &text[note.to..]);
+    let entry = definition_text(&name, body, lang);
+    // The filing is decided over the text with the new marker in it, not the
+    // text before it: the marker is what gives the new body its place.
+    let filing = crate::docmodel::deferred_of(&with_marker);
+    let (out, _, _) = file_new_body(&with_marker, &entry, Some(&name), &filing, grouped);
+    Some((out, note.from + marker.len()))
+}
+
+fn insert_deferred(
+    text: &str,
+    pos: usize,
+    kind: Option<&str>,
+    lang: &str,
+    grouped: bool,
+) -> (String, usize) {
+    let parts = crate::docmodel::deferred_of(text);
+    let name = next_free_name(&parts);
+    let marker = reference_text(&name, kind, "", lang, true);
+    let with_marker = format!("{}{}{}", &text[..pos], marker, &text[pos..]);
+    let entry = definition_text(&name, "", lang);
+    // Re-read the text with its new marker: its reading order places the body.
+    let filing = crate::docmodel::deferred_of(&with_marker);
+    let (out, at, _) = file_new_body(&with_marker, &entry, Some(&name), &filing, grouped);
+    (out, at + entry.len() - 1)
+}
+
+fn inline_deferred_note(text: &str, pos: usize) -> Option<(String, usize)> {
+    let parts = crate::docmodel::deferred_of(text);
+    let refs: Vec<&crate::docmodel::Ref> = parts
+        .refs
+        .iter()
+        .filter(|r| pos >= r.from && pos <= r.to)
+        .collect();
+    let r = refs.iter().max_by_key(|r| r.from)?;
+    if parts.refs.iter().filter(|o| o.name == r.name).count() > 1 {
+        return None;
+    }
+    let def = parts.defs.iter().find(|d| d.name == r.name)?;
+    let body = &text[def.body_from..def.body_to];
+    let cmd = r
+        .kind
+        .clone()
+        .unwrap_or_else(|| default_kind(r.lang).to_string());
+    let call = format!(
+        "{}{}{}[{}]",
+        if r.hash { "#" } else { "" },
+        cmd,
+        if r.rest.is_empty() {
+            String::new()
+        } else {
+            format!("({})", r.rest)
+        },
+        body
+    );
+    let def_from = line_start_alone(text, def.from, def.to);
+    let def_to = line_end_alone(text, def.from, def.to);
+    let edits = vec![
+        (r.from, r.to, call.clone()),
+        (def_from, def_to, String::new()),
+    ];
+    let mut out = text.to_string();
+    let mut sorted = edits;
+    sorted.sort_by_key(|b| std::cmp::Reverse(b.0));
+    for (from, to, insert) in sorted {
+        out = format!("{}{}{}", &out[..from], insert, &out[to..]);
+    }
+    if crate::docmodel::deferred_of(&out).defs.is_empty() {
+        out = format!("{}\n", out.trim_end());
+    }
+    let caret = if r.from < def_from {
+        r.from + call.len()
+    } else {
+        r.from + call.len() - (def_to - def_from)
+    };
+    let caret = caret.min(out.len());
+    Some((out, caret))
+}
+
+fn create_body_for(text: &str, name: &str, grouped: bool) -> (String, usize) {
+    let parts = crate::docmodel::deferred_of(text);
+    let lang = parts
+        .refs
+        .iter()
+        .find(|r| r.name == name)
+        .map_or("he", |r| r.lang);
+    let entry = definition_text(name, "", lang);
+    let (out, at, _) = file_new_body(text, &entry, Some(name), &parts, grouped);
+    (out, at + entry.len() - 1)
+}
+
+fn defer_all_inline(text: &str, grouped: bool) -> (String, usize) {
+    let rows = crate::noteindex::Doc::new(text, Rules::app()).notes();
+    if rows.is_empty() {
+        return (text.to_string(), 0);
+    }
+
+    // A note whose marker stands inside another note's body travels with that
+    // body; it is not hoisted and swept on its own. Sweep the body ranges once
+    // in start order, and each note in marker order, so the test is linear.
+    let mut bodies: Vec<(usize, usize)> = rows
+        .iter()
+        .filter(|n| n.has_body)
+        .map(|n| (n.body_from, n.body_to))
+        .collect();
+    bodies.sort_unstable();
+    let mut by_from: Vec<usize> = (0..rows.len()).collect();
+    by_from.sort_by_key(|&i| rows[i].from);
+    let mut inside = vec![false; rows.len()];
+    let mut next_body = 0usize;
+    let mut furthest: Option<usize> = None;
+    for &i in &by_from {
+        let n = &rows[i];
+        while next_body < bodies.len() && bodies[next_body].0 <= n.from {
+            let end = bodies[next_body].1;
+            furthest = Some(furthest.map_or(end, |f| f.max(end)));
+            next_body += 1;
+        }
+        inside[i] = furthest.is_some_and(|end| end >= n.to);
+    }
+
+    let parts = crate::docmodel::deferred_of(text);
+    let mut taken: std::collections::HashSet<String> = std::collections::HashSet::new();
+    for r in &parts.refs {
+        taken.insert(r.name.clone());
+    }
+    for d in &parts.defs {
+        taken.insert(d.name.clone());
+    }
+    let mut free = 1usize;
+    let mut next_free = || {
+        while taken.contains(&free.to_string()) {
+            free += 1;
+        }
+        let name = free.to_string();
+        free += 1;
+        name
+    };
+
+    let facts = scan_bytes(text, false);
+    let closes: std::collections::HashMap<usize, usize> = facts.closes.iter().copied().collect();
+
+    struct NewNote {
+        note: InlineNote,
+        marker: String,
+        entry: String,
+        kind: String,
+    }
+    let mut notes: Vec<NewNote> = Vec::new();
+    for &i in &by_from {
+        let n = &rows[i];
+        if !n.has_body || n.deferred.is_some() || inside[i] {
+            continue;
+        }
+        let Some(note) = inline_note_from_row(text, n, &closes) else {
+            // The old one-at-a-time sweep stopped at a note it could not
+            // rewrite; the notes before it already moved and the rest stay.
+            break;
+        };
+        let name = next_free();
+        let body = text[note.body_from..note.body_to].to_string();
+        let lang = note_lang(&note.cmd);
+        let kind = if note.cmd == default_kind(lang) {
+            None
+        } else {
+            Some(note.cmd.as_str())
+        };
+        let marker = reference_text(&name, kind, &note.args, lang, note.hash);
+        let entry = definition_text(&name, &body, lang);
+        notes.push(NewNote {
+            kind: kind
+                .map(str::to_string)
+                .unwrap_or_else(|| default_kind(lang).to_string()),
+            note,
+            marker,
+            entry,
+        });
+    }
+    if notes.is_empty() {
+        return (text.to_string(), 0);
+    }
+
+    // Every marker replaced, in one pass over the text.
+    let mut replacements: Vec<(usize, usize, usize)> = notes
+        .iter()
+        .map(|n| (n.note.from, n.note.to, n.marker.len()))
+        .collect();
+    replacements.sort_unstable_by_key(|r| r.0);
+    let mut modified = String::with_capacity(text.len());
+    let mut cursor = 0usize;
+    for n in &notes {
+        modified.push_str(&text[cursor..n.note.from]);
+        modified.push_str(&n.marker);
+        cursor = n.note.to;
+    }
+    modified.push_str(&text[cursor..]);
+    let mut prefix_delta: Vec<isize> = vec![0; replacements.len() + 1];
+    for (i, &(from, to, len)) in replacements.iter().enumerate() {
+        prefix_delta[i + 1] = prefix_delta[i] + len as isize - (to - from) as isize;
+    }
+    let mapped = |pos: usize| -> usize {
+        let k = replacements.partition_point(|r| r.1 <= pos);
+        (pos as isize + prefix_delta[k]) as usize
+    };
+
+    let entries: Vec<String> = notes.iter().map(|n| n.entry.clone()).collect();
+
+    if parts.defs.is_empty() {
+        if let Some((_, _, inner_from, inner_to)) = parts.region {
+            let pad = if text[inner_from..inner_to].trim().is_empty() {
+                "\n"
+            } else {
+                ""
+            };
+            let at = mapped(inner_to);
+            let mut out = String::with_capacity(modified.len() + entries.len() * 24);
+            out.push_str(&modified[..at]);
+            out.push_str(pad);
+            out.push_str(&entries.join("\n"));
+            out.push('\n');
+            out.push_str(&modified[at..]);
+            return (out, notes.len());
+        }
+        let trimmed = modified.trim_end();
+        let mut out = String::with_capacity(trimmed.len() + entries.len() * 24 + 4);
+        out.push_str(trimmed);
+        out.push_str("\n\n");
+        out.push_str(&entries.join("\n"));
+        out.push('\n');
+        return (out, notes.len());
+    }
+
+    // The key a body is filed by: its marker's place in the text, or with
+    // grouping the apparatus's first appearance before that.
+    let mut ranks: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    if grouped {
+        let mut seen: Vec<(usize, String)> = Vec::with_capacity(parts.refs.len() + notes.len());
+        for r in &parts.refs {
+            seen.push((r.from, kind_of_ref(r).to_string()));
+        }
+        for n in &notes {
+            seen.push((n.note.from, n.kind.clone()));
+        }
+        seen.sort_by_key(|(at, _)| *at);
+        for (_, kind) in seen {
+            if !ranks.contains_key(&kind) {
+                let next = ranks.len();
+                ranks.insert(kind, next);
+            }
+        }
+    }
+    let key_of_ref = |r: &crate::docmodel::Ref| -> (usize, usize) {
+        let rank = if grouped {
+            ranks.get(kind_of_ref(r)).copied().unwrap_or(usize::MAX)
+        } else {
+            0
+        };
+        (rank, r.from)
+    };
+    let existing_keys: Vec<(usize, usize)> = parts
+        .defs
+        .iter()
+        .map(|d| {
+            parts
+                .refs
+                .iter()
+                .find(|r| r.name == d.name)
+                .map_or((usize::MAX, usize::MAX), key_of_ref)
+        })
+        .collect();
+
+    // New keys rise with the marker's place in the text, so the furthest
+    // existing body before each one only moves forward: one pass over both.
+    let mut by_key: Vec<usize> = (0..parts.defs.len()).collect();
+    by_key.sort_by_key(|&i| existing_keys[i]);
+    let mut key_cursor = 0usize;
+    let mut furthest_before: Option<usize> = None;
+    let mut groups: std::collections::BTreeMap<usize, Vec<usize>> =
+        std::collections::BTreeMap::new();
+    for (i, n) in notes.iter().enumerate() {
+        let mine = if grouped {
+            (
+                ranks.get(&n.kind).copied().unwrap_or(usize::MAX),
+                n.note.from,
+            )
+        } else {
+            (0, n.note.from)
+        };
+        while key_cursor < by_key.len() && existing_keys[by_key[key_cursor]] < mine {
+            let at = by_key[key_cursor];
+            furthest_before = Some(furthest_before.map_or(at, |f| f.max(at)));
+            key_cursor += 1;
+        }
+        let slot = furthest_before.map_or(0, |at| at + 1);
+        groups.entry(slot).or_default().push(i);
+    }
+
+    // Each slot is the gap after that existing body (slot 0 is before the
+    // first body when nothing precedes it); render the whole text at once.
+    let mut events: Vec<(usize, String)> = Vec::new();
+    let first_line = {
+        let at = mapped(parts.defs[0].from);
+        modified[..at].rfind('\n').map_or(0, |i| i + 1)
+    };
+    for (slot, members) in groups {
+        let joined = members
+            .iter()
+            .map(|&i| entries[i].as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        if slot == 0 {
+            events.push((first_line, format!("{joined}\n")));
+        } else {
+            let at = mapped(parts.defs[slot - 1].to);
+            events.push((at, format!("\n{joined}")));
+        }
+    }
+    events.sort_by_key(|(at, _)| *at);
+    let mut out = String::with_capacity(modified.len() + entries.len() * 24);
+    let mut cursor = 0usize;
+    for (at, insert) in events {
+        out.push_str(&modified[cursor..at]);
+        out.push_str(&insert);
+        cursor = at;
+    }
+    out.push_str(&modified[cursor..]);
+    (out, notes.len())
+}
+
+fn inline_all_deferred(text: &str) -> (String, usize) {
+    let parts = crate::docmodel::deferred_of(text);
+    let mut counts: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    for r in &parts.refs {
+        *counts.entry(r.name.as_str()).or_insert(0) += 1;
+    }
+    let mut defs: std::collections::HashMap<&str, &crate::docmodel::Def> =
+        std::collections::HashMap::new();
+    for d in &parts.defs {
+        defs.entry(d.name.as_str()).or_insert(d);
+    }
+    let mut edits: Vec<(usize, usize, String)> = Vec::new();
+    let mut moved = 0usize;
+    for r in &parts.refs {
+        if counts.get(r.name.as_str()).copied().unwrap_or(0) > 1 {
+            continue;
+        }
+        let Some(def) = defs.get(r.name.as_str()).copied() else {
+            continue;
+        };
+        let body = &text[def.body_from..def.body_to];
+        let cmd = r
+            .kind
+            .clone()
+            .unwrap_or_else(|| default_kind(r.lang).to_string());
+        let call = format!(
+            "{}{}{}[{}]",
+            if r.hash { "#" } else { "" },
+            cmd,
+            if r.rest.is_empty() {
+                String::new()
+            } else {
+                format!("({})", r.rest)
+            },
+            body
+        );
+        edits.push((r.from, r.to, call));
+        edits.push((
+            line_start_alone(text, def.from, def.to),
+            line_end_alone(text, def.from, def.to),
+            String::new(),
+        ));
+        moved += 1;
+    }
+    if moved == 0 {
+        return (text.to_string(), 0);
+    }
+    edits.sort_by_key(|b| std::cmp::Reverse(b.0));
+    let mut applied: Vec<(usize, usize, String)> = Vec::new();
+    let mut last = usize::MAX;
+    for edit in edits {
+        if edit.1 > last {
+            continue;
+        }
+        last = edit.0;
+        applied.push(edit);
+    }
+    applied.sort_by_key(|b| b.0);
+    let mut out = String::with_capacity(text.len());
+    let mut cursor = 0usize;
+    for (from, to, insert) in applied {
+        out.push_str(&text[cursor..from]);
+        out.push_str(&insert);
+        cursor = to;
+    }
+    out.push_str(&text[cursor..]);
+    if crate::docmodel::deferred_of(&out).defs.is_empty() {
+        out = format!("{}\n", out.trim_end());
+    }
+    (out, moved)
+}
+
 pub fn noteflow_request(input: &str) -> Reply {
     let v = match request(input) {
         Ok(v) => v,
@@ -2654,6 +3405,55 @@ pub fn noteflow_request(input: &str) -> Reply {
                         Reply::ok(json!({ "edit": { "text": out, "caret": caret16 } }))
                     }
                 }
+            }
+            "defer" => {
+                let grouped = v.get("grouped").and_then(Value::as_bool).unwrap_or(false);
+                let moved = inline_note_at(text, pos).is_some();
+                let made = if moved {
+                    defer_inline_note(text, pos, grouped)
+                } else {
+                    let lang = v.get("lang").and_then(Value::as_str).unwrap_or("he");
+                    let kind = v.get("kind").and_then(Value::as_str);
+                    Some(insert_deferred(text, pos, kind, lang, grouped))
+                };
+                Reply::ok(match made {
+                    Some((out, caret)) => {
+                        json!({ "edit": { "text": out, "caret": u16(&out, caret), "moved": moved } })
+                    }
+                    None => json!({ "edit": Value::Null }),
+                })
+            }
+            "inline" => {
+                let made = if v.get("all").and_then(Value::as_bool).unwrap_or(false) {
+                    let (out, moved) = inline_all_deferred(text);
+                    Some((out, moved))
+                } else {
+                    inline_deferred_note(text, pos)
+                };
+                Reply::ok(match made {
+                    Some((out, caret))
+                        if v.get("all").and_then(Value::as_bool).unwrap_or(false) =>
+                    {
+                        json!({ "edit": { "text": out, "moved": caret } })
+                    }
+                    Some((out, caret)) => {
+                        json!({ "edit": { "text": out, "caret": u16(&out, caret) } })
+                    }
+                    None => json!({ "edit": Value::Null }),
+                })
+            }
+            "defer-all" => {
+                let grouped = v.get("grouped").and_then(Value::as_bool).unwrap_or(false);
+                let (out, moved) = defer_all_inline(text, grouped);
+                Reply::ok(
+                    json!({ "edit": if moved == 0 { Value::Null } else { json!({ "text": out, "moved": moved }) } }),
+                )
+            }
+            "create-body" => {
+                let name = v.get("name").and_then(Value::as_str).unwrap_or("");
+                let grouped = v.get("grouped").and_then(Value::as_bool).unwrap_or(false);
+                let (out, caret) = create_body_for(text, name, grouped);
+                Reply::ok(json!({ "edit": { "text": out, "caret": u16(&out, caret) } }))
             }
             other => Reply::fail(format!("noteflow: unknown operation {other}")),
         }
@@ -5051,5 +5851,258 @@ mod tests {
             &json!({"text": text, "op": "remove", "from": from, "to": to}).to_string(),
         ));
         assert_eq!(remove["edit"]["text"], "לפני  אחרי.", "{remove}");
+    }
+
+    fn noteflow(text: &str, body: Value) -> Value {
+        let mut req = json!({"text": text});
+        if let (Some(dst), Some(src)) = (req.as_object_mut(), body.as_object()) {
+            for (k, v) in src {
+                dst.insert(k.clone(), v.clone());
+            }
+        }
+        value(noteflow_request(&req.to_string()))
+    }
+
+    #[test]
+    fn noteflow_defers_pairs_and_recalls_them_without_losing_a_word() {
+        // The plain inline note is exiled to a named marker and a body at the
+        // foot, and brought back inline as the same document.
+        let inline = "ראש#הערה[הביאור] סוף.\n";
+        let pos = u16p(inline, inline.find("הביאור").unwrap());
+        let out = noteflow(inline, json!({"op": "defer", "pos": pos}));
+        assert_eq!(out["edit"]["moved"], true, "{out}");
+        let deferred = out["edit"]["text"].as_str().unwrap();
+        assert!(deferred.contains(r#"#הערה_בשם("1")"#), "{deferred}");
+        assert!(deferred.contains(r#"#גוף_הערה("1")[הביאור]"#), "{deferred}");
+        let back = noteflow(
+            deferred,
+            json!({"op": "inline", "pos": u16p(deferred, deferred.find("#הערה_בשם").unwrap())}),
+        );
+        assert_eq!(back["edit"]["text"].as_str().unwrap(), inline, "{back}");
+
+        // The layout and its arguments ride along verbatim, in both languages.
+        for doc in [
+            "ראש#מדור_בדרגה(2)[הביאור] סוף.\n",
+            "ראש#הערתסיום(זרם: \"מקורות\")[הביאור] סוף.\n",
+            "ראש#הערה[עיין רש\"י שם] סוף.\n",
+        ] {
+            let at = u16p(doc, doc.find("הביאור").or_else(|| doc.find("רש")).unwrap());
+            let out = noteflow(doc, json!({"op": "defer", "pos": at}));
+            let text = out["edit"]["text"].as_str().unwrap();
+            let back = noteflow(
+                text,
+                json!({"op": "inline", "pos": u16p(text, text.find("#הערה_בשם").unwrap())}),
+            );
+            assert_eq!(back["edit"]["text"].as_str().unwrap(), doc, "{back}");
+        }
+    }
+
+    #[test]
+    fn noteflow_defer_starts_a_note_on_plain_prose_in_both_languages() {
+        let doc = "ראש voalohany.";
+        let out = noteflow(doc, json!({"op": "defer", "pos": 3, "lang": "he"}));
+        assert_eq!(out["edit"]["moved"], false, "{out}");
+        let text = out["edit"]["text"].as_str().unwrap();
+        assert!(text.contains(r#"#הערה_בשם("1")"#), "{text}");
+        assert!(text.contains(r#"#גוף_הערה("1")[]"#), "{text}");
+        let caret = out["edit"]["caret"].as_u64().unwrap() as usize;
+        let utf16: Vec<u16> = text.encode_utf16().collect();
+        let inside = String::from_utf16(&utf16[..caret]).unwrap();
+        assert!(inside.ends_with('['), "{text} at {caret}");
+
+        // The English document gets English commands and the `kind:` argument.
+        let en = "Opening middle.";
+        let out = noteflow(en, json!({"op": "defer", "pos": 8, "lang": "en"}));
+        let text = out["edit"]["text"].as_str().unwrap();
+        assert!(text.contains("#note_named("), "{text}");
+        assert!(text.contains("#note_body("), "{text}");
+        assert!(
+            !text.chars().any(|c| ('\u{0590}'..='\u{05ff}').contains(&c)),
+            "{text}"
+        );
+
+        // A named layout carries on the marker.
+        let out = noteflow(
+            "ראש",
+            json!({"op": "defer", "pos": 3, "kind": "endnote", "lang": "en"}),
+        );
+        assert!(
+            out["edit"]["text"]
+                .as_str()
+                .unwrap()
+                .contains("kind: endnote"),
+            "{out}"
+        );
+    }
+
+    #[test]
+    fn noteflow_create_body_fills_a_dangling_marker_and_neighbours_keep_order() {
+        let doc = r#"פתיחה#הערה_בשם("א") סוף."#;
+        let out = noteflow(doc, json!({"op": "create-body", "name": "א"}));
+        let text = out["edit"]["text"].as_str().unwrap();
+        assert!(text.contains(r#"#גוף_הערה("א")[]"#), "{text}");
+        let caret = out["edit"]["caret"].as_u64().unwrap() as usize;
+        let utf16: Vec<u16> = text.encode_utf16().collect();
+        let at = String::from_utf16(&utf16[..caret + 1]).unwrap();
+        assert!(at.ends_with("[]"), "{text} at {caret}");
+
+        // A note added earlier in the text is filed above the existing body;
+        // one added later goes last.
+        let doc = "סוף המשפט#הערה_בשם(\"1\")\n\n#גוף_הערה(\"1\")[אחרונה]\n";
+        let out = noteflow(doc, json!({"op": "defer", "pos": 3, "lang": "he"}));
+        let text = out["edit"]["text"].as_str().unwrap();
+        assert!(
+            text.find(r#"#גוף_הערה("2")"#).unwrap() < text.find(r#"#גוף_הערה("1")"#).unwrap(),
+            "{text}"
+        );
+        let doc = "ראש#הערה_בשם(\"1\") ואז סוף.\n\n#גוף_הערה(\"1\")[ראשונה]\n";
+        let pos = u16p(doc, doc.find(" סוף").unwrap());
+        let out = noteflow(doc, json!({"op": "defer", "pos": pos, "lang": "he"}));
+        let text = out["edit"]["text"].as_str().unwrap();
+        assert!(
+            text.find(r#"#גוף_הערה("1")"#).unwrap() < text.find(r#"#גוף_הערה("2")"#).unwrap(),
+            "{text}"
+        );
+    }
+
+    #[test]
+    fn noteflow_defer_all_moves_each_top_level_note_once_and_keeps_layouts() {
+        let doc = "א#הערה[ראשונה] ב#הערה[שנייה] ג#מדור_א[שלישית] ד.\n";
+        let out = noteflow(doc, json!({"op": "defer-all"}));
+        assert_eq!(out["edit"]["moved"], 3, "{out}");
+        let text = out["edit"]["text"].as_str().unwrap();
+        for expected in [
+            r#"#הערה_בשם("1")"#,
+            r#"#הערה_בשם("2")"#,
+            r#"#הערה_בשם("3", סוג: מדור_א)"#,
+            r#"#גוף_הערה("1")[ראשונה]"#,
+            r#"#גוף_הערה("2")[שנייה]"#,
+            r#"#גוף_הערה("3")[שלישית]"#,
+        ] {
+            assert!(text.contains(expected), "{expected} missing from {text}");
+        }
+        assert!(!text.contains("#הערה[ראשונה]"), "{text}");
+
+        // A note inside a note travels with its parent and is not hoisted.
+        let nested = "א#הערה[חיצונית #הערה[פנימית]] ב.\n";
+        let out = noteflow(nested, json!({"op": "defer-all"}));
+        assert_eq!(out["edit"]["moved"], 1, "{out}");
+        let text = out["edit"]["text"].as_str().unwrap();
+        assert!(text.contains("#הערה[פנימית]"), "{text}");
+        assert!(!text.contains(r#"#הערה_בשם("2")"#), "{text}");
+
+        // A commented-out note is prose and stays where it is.
+        let comment = "// #הערה[מוסתרת]\nא#הערה[אמיתית] ב.\n";
+        let out = noteflow(comment, json!({"op": "defer-all"}));
+        assert_eq!(out["edit"]["moved"], 1, "{out}");
+        assert!(
+            out["edit"]["text"]
+                .as_str()
+                .unwrap()
+                .contains("// #הערה[מוסתרת]"),
+            "{out}"
+        );
+
+        // Nothing inline is no edit.
+        let out = noteflow("סתם טקסט בלי הערות.\n", json!({"op": "defer-all"}));
+        assert_eq!(out["edit"], Value::Null, "{out}");
+    }
+
+    #[test]
+    fn noteflow_defer_all_does_not_reuse_an_existing_name() {
+        let doc = "א#הערה[חדשה] ב#הערה_בשם(\"1\")\n#גוף_הערה(\"1\")[קיימת]\n";
+        let out = noteflow(doc, json!({"op": "defer-all"}));
+        let text = out["edit"]["text"].as_str().unwrap();
+        assert!(text.contains(r#"#גוף_הערה("2")"#), "{text}");
+    }
+
+    #[test]
+    fn noteflow_inline_all_recalls_what_it_can_and_leaves_the_rest() {
+        // A layout comes back as itself.
+        let t = "א#הערה_בשם(\"1\", סוג: הערתסיום)\n\n#גוף_הערה(\"1\")[בסוף]\n";
+        let out = noteflow(t, json!({"op": "inline", "all": true}));
+        assert_eq!(out["edit"]["moved"], 1, "{out}");
+        assert!(
+            out["edit"]["text"]
+                .as_str()
+                .unwrap()
+                .contains("#הערתסיום[בסוף]"),
+            "{out}"
+        );
+
+        // Two markers for one name are left alone; a dangling marker is left.
+        let shared = "א#הערה_בשם(\"1\") ב#הערה_בשם(\"1\")\n\n#גוף_הערה(\"1\")[אחת]\n";
+        let out = noteflow(shared, json!({"op": "inline", "all": true}));
+        assert_eq!(out["edit"]["moved"], 0, "{out}");
+        assert_eq!(out["edit"]["text"].as_str().unwrap(), shared, "{out}");
+
+        let half = "א#הערה_בשם(\"1\") ב#הערה_בשם(\"2\")\n\n#גוף_הערה(\"2\")[שנייה]\n";
+        let out = noteflow(half, json!({"op": "inline", "all": true}));
+        assert_eq!(out["edit"]["moved"], 1, "{out}");
+        let text = out["edit"]["text"].as_str().unwrap();
+        assert!(text.contains(r#"#הערה_בשם("1")"#), "{text}");
+        assert!(text.contains("#הערה[שנייה]"), "{text}");
+
+        // English pairs inline in English.
+        let en = "a#note_named(\"1\")\n\n#note_body(\"1\")[see Rashi]\n";
+        let out = noteflow(en, json!({"op": "inline", "all": true}));
+        assert!(
+            out["edit"]["text"]
+                .as_str()
+                .unwrap()
+                .contains("#fnote[see Rashi]"),
+            "{out}"
+        );
+
+        // Nothing deferred moves nothing.
+        let out = noteflow(
+            "טקסט בלי הערות כלל.\n",
+            json!({"op": "inline", "all": true}),
+        );
+        assert_eq!(out["edit"]["moved"], 0, "{out}");
+    }
+
+    #[test]
+    fn noteflow_single_inline_declines_a_shared_name_or_a_missing_body() {
+        let shared = "א#הערה_בשם(\"1\") ב#הערה_בשם(\"1\")\n#גוף_הערה(\"1\")[הביאור]";
+        let out = noteflow(
+            shared,
+            json!({"op": "inline", "pos": u16p(shared, shared.find("בשם").unwrap())}),
+        );
+        assert_eq!(out["edit"], Value::Null, "{out}");
+        let dangling = "#הערה_בשם(\"1\")";
+        let out = noteflow(dangling, json!({"op": "inline", "pos": 5}));
+        assert_eq!(out["edit"], Value::Null, "{out}");
+    }
+
+    #[test]
+    fn noteflow_code_mode_keeps_a_bare_marker_bare() {
+        let inline = "#רשימה(\n  פריט[ראשון],הערה[הגוף],\n  פריט[שני],\n)\n";
+        let deferred =
+            "#רשימה(\n  פריט[ראשון],הערה_בשם(\"1\"),\n  פריט[שני],\n)\n\n#גוף_הערה(\"1\")[הגוף]\n";
+        let out = noteflow(inline, json!({"op": "defer-all"}));
+        assert_eq!(out["edit"]["text"].as_str().unwrap(), deferred, "{out}");
+        let out = noteflow(deferred, json!({"op": "inline", "all": true}));
+        assert_eq!(out["edit"]["text"].as_str().unwrap(), inline, "{out}");
+        let pos = u16p(inline, inline.find("הגוף").unwrap());
+        let out = noteflow(inline, json!({"op": "defer", "pos": pos}));
+        assert_eq!(out["edit"]["text"].as_str().unwrap(), deferred, "{out}");
+    }
+
+    #[test]
+    fn noteflow_grouped_filing_keeps_apparatus_blocks_together() {
+        // Two apparatuses: a footnote, an endnote, then a footnote again. With
+        // grouping on the new footnote's body follows the existing footnote's
+        // block instead of falling before the endnote in reading order.
+        let doc = "א#הערה_בשם(\"1\") ב#הערתסיום_בשם(\"2\") ג#הערה_בשם(\"3\")\n\n#גוף_הערה(\"1\")[א]\n#גוף_הערתסיום(\"2\")[ב]\n";
+        let out = noteflow(
+            doc,
+            json!({"op": "create-body", "name": "3", "grouped": true}),
+        );
+        let text = out["edit"]["text"].as_str().unwrap();
+        let one = text.find(r#"#גוף_הערה("1")"#).unwrap();
+        let three = text.find(r#"#גוף_הערה("3")"#).unwrap();
+        let two = text.find(r#"#גוף_הערתסיום("2")"#).unwrap();
+        assert!(one < three && three < two, "{text}");
     }
 }

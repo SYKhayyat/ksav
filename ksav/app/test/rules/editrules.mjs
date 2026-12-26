@@ -726,6 +726,103 @@ async function main() {
     record("sweep · every edit leaves the caret inside the text it produced", astray.length === 0, astray.slice(0, 8).join("; "));
   }
 
+  // ---- styles: what a style class means, and which one a caret is in (#442) --
+
+  {
+    const doc = '#let שאלה(תוכן) = עיצוב(תוכן, גודל: 1.15em, משקל: "bold")\n#שאלה[מה הדין] אחר';
+    const customs = await ask("/styles", { text: doc, op: "customs" });
+    const found = customs.styles ?? [];
+    same("styles · customs · the definition inside a #let is found", found.map((s) => s.name), ["שאלה"]);
+    same("styles · customs · its knobs are read", Object.keys(found[0]?.args ?? {}), ["גודל", "משקל"]);
+    same("styles · customs · values keep their source form", found[0]?.args?.משקל, '"bold"');
+    same(
+      "styles · customs · the range is the definition and nothing after it",
+      doc.slice(found[0]?.from, found[0]?.to),
+      '#let שאלה(תוכן) = עיצוב(תוכן, גודל: 1.15em, משקל: "bold")',
+    );
+    const other = '#let דגש(x) = text(fill: red, strong(x))\n#let שאלה(תוכן) = עיצוב(תוכן, גודל: 2em)';
+    same("styles · customs · a #let of any other shape is left alone", (await ask("/styles", { text: other })).styles?.map((s) => s.name), ["שאלה"]);
+    const inside = doc.indexOf("הדין");
+    same("styles · at · the caret inside styled text is in that style", (await ask("/styles", { text: doc, op: "at", pos: inside })).style?.name, "שאלה");
+    same("styles · at · outside it none", (await ask("/styles", { text: doc, op: "at", pos: doc.indexOf("אחר") })).style, null);
+    same("styles · at · the definition itself is not the style", (await ask("/styles", { text: doc, op: "at", pos: 5 })).style, null);
+    same("styles · at · right after the closing bracket is outside it", (await ask("/styles", { text: doc, op: "at", pos: doc.indexOf("]") + 1 })).style, null);
+    same("styles · name-error · a name is required", (await ask("/styles", { text: doc, op: "name-error", name: "", taken: [] })).error, "styleNameEmpty");
+    same("styles · name-error · an identifier is required", (await ask("/styles", { text: doc, op: "name-error", name: "two words", taken: [] })).error, "styleNameBad");
+    same("styles · name-error · a keyword cannot be bound", (await ask("/styles", { text: doc, op: "name-error", name: "let", taken: [] })).error, "styleNameReserved");
+    same("styles · name-error · a keyword inside a name is fine", (await ask("/styles", { text: doc, op: "name-error", name: "letter", taken: [] })).error, null);
+    same("styles · name-error · a registry name is taken", (await ask("/styles", { text: doc, op: "name-error", name: "הערה", taken: ["הערה"] })).error, "styleNameTaken");
+  }
+
+  // ---- narrowing: the note spans the view reads off the shelf (#442) -------
+
+  {
+    const doc = "א#הערה[ראשונה] ב#הערה[שנייה] ג.";
+    const span = (await ask("/narrowing", { text: doc, op: "notes", scope: { part: "notes" } })).span;
+    same("narrowing · notes · every body in order", span?.pieces?.map((p) => doc.slice(p.from, p.to)), ["ראשונה", "שנייה"]);
+    same(
+      "narrowing · notes · each piece remembers its marker and its marker's end",
+      span?.pieces?.map((p) => [p.marker, p.markerTo]),
+      [
+        [doc.indexOf("#הערה[ר"), doc.indexOf("]") + 1],
+        [doc.indexOf("#הערה[ש"), doc.indexOf("]", doc.indexOf("]") + 1) + 1],
+      ],
+    );
+    same("narrowing · notes · labelled by series and number", span?.pieces?.map((p) => p.label), ["הערה 1", "הערה 2"]);
+
+    const nested = "א#הערה[חיצונית #הערה[פנימית]] ב.";
+    const under = await ask("/narrowing", {
+      text: nested,
+      op: "notes",
+      scope: { part: "notes", under: "caret" },
+      caret: nested.indexOf("חיצונית") + 1,
+    });
+    same(
+      "narrowing · under caret · the notes on the caret's note",
+      under.span?.pieces?.map((p) => nested.slice(p.from, p.to)),
+      ["פנימית"],
+    );
+    const away = await ask("/narrowing", {
+      text: nested,
+      op: "notes",
+      scope: { part: "notes", under: "caret" },
+      caret: 0,
+    });
+    same("narrowing · under caret · a caret in no note is away", [away.span?.empty, away.span?.away], [true, true]);
+
+    const pdoc = 'פתיחה #הערה(מזהה: "n1")[גוף ההערה] סוף.';
+    const pinned = (await ask("/narrowing", { text: pdoc, op: "note", id: "n1" })).span;
+    same(
+      "narrowing · note · the pinned note's body, title and kind",
+      [pdoc.slice(pinned?.from, pinned?.to), pinned?.title, pinned?.kind],
+      ["גוף ההערה", "גוף ההערה", "note"],
+    );
+    same("narrowing · note · an id nobody carries is gone", (await ask("/narrowing", { text: pdoc, op: "note", id: "nope" })).span?.gone, true);
+
+    const hdoc = "#כותרת[א]\nגוף\n\n#כותרת[ב]\nסוף\n";
+    const rows = (await ask("/headingedit", { text: hdoc, pos: null, op: "headings" })).headings ?? [];
+    same(
+      "headingedit · headings · each row carries its section end",
+      rows.map((h) => h.sectionEnd),
+      [hdoc.indexOf("#כותרת[ב]"), hdoc.length],
+    );
+
+    const boxed = "#תיבה[\n#כותרת1[א]\nגוף\n]\n#כותרת1[ב]\nטקסט\n";
+    const boxedRows = (await ask("/headingedit", { text: boxed, pos: null, op: "headings" })).headings ?? [];
+    same(
+      "headingedit · headings · a section inside a box ends at the box's bracket",
+      boxedRows[0]?.sectionEnd,
+      boxed.indexOf("\n]") + 1,
+    );
+    const around = "#כותרת1[א]\n#תיבה[\n#כותרת1[ב]\nגוף\n]\n#כותרת1[ג]\n";
+    const aroundRows = (await ask("/headingedit", { text: around, pos: null, op: "headings" })).headings ?? [];
+    same(
+      "headingedit · headings · a heading inside a box does not end a section outside it",
+      [aroundRows[0]?.sectionEnd, aroundRows[1]?.sectionEnd],
+      [around.indexOf("#כותרת1[ג]"), around.indexOf("\n]") + 1],
+    );
+  }
+
   process.exit(judge("editrules", results, { complete: !FILTER }) ? 1 : 0);
 }
 

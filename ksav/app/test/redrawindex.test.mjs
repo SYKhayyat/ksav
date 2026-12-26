@@ -30,6 +30,7 @@ import * as narrowing from "../.tmp-test/narrowing.mjs";
 import { windowOpened } from "../.tmp-test/docswitch.mjs";
 import { noteIndexLanded, notesIn } from "../.tmp-test/notes.mjs";
 import { install, inline } from "./noterows.mjs";
+import { stubNarrowing } from "./fakenarrow.mjs";
 import { srcOf } from "./source.mjs";
 
 /** Each box as its mode and scope, in tree order. */
@@ -92,6 +93,7 @@ export async function run() {
   const wasViews = [...panestate.paneViewEntries()];
   const wasDoc = runtime.currentDoc;
   panestate.wirePanes(WIRING);
+  const narrowStub = stubNarrowing();
 
   try {
     // ------------------------------------------- the default window, derived again
@@ -299,6 +301,8 @@ export async function run() {
 
       install(doc, [inline(doc, "#הערה[", "ראשונה"), inline(doc, "#הערה[", "שנייה")]);
       check("the answer describes both of the document's notes", notesIn(doc).length, 2);
+      narrowing.notesSpan(doc, { part: "notes" });
+      for (let i = 0; i < 20; i += 1) await Promise.resolve();
       const after = st.update({ effects: noteIndexLanded.of(null) }).state;
       const redrawn = after.field(narrowing.hiding);
       ok(
@@ -341,6 +345,46 @@ export async function run() {
       check("…and the shell's own view is not dispatched to as well", shell.disp.length, 0);
     }
 
+    // ------------------- a narrowing answer landing redraws a narrowed box
+    {
+      const doc = 'פתיחה #הערה(מזהה: "n1")[גוף] סוף.';
+      const body = panes.leaf({ scope: { part: "body" }, mode: "writer" });
+      const box = panes.leaf({ scope: { part: "notes" }, mode: "writer" });
+      panestate.forgetPaneViews();
+      panestate.setPaneTree(panes.splitOf("row", body, box, 0.5));
+      let state = EditorState.create({ doc, extensions: [narrowing.narrowing] }).update({
+        effects: narrowing.setNarrow.of({ note: "n1" }),
+      }).state;
+      const pending = state.field(narrowing.hiding);
+      ok("a pinned box opened before the answer lands hides nothing yet", pending.span?.pending === true || !pending.span?.pieces?.length, pending.span);
+      const told = [];
+      const view = {
+        get state() {
+          return state;
+        },
+        dispatch(spec) {
+          told.push(spec);
+          state = state.update(spec).state;
+        },
+      };
+      panestate.registerPaneView(box.id, view);
+
+      install(doc, [inline(doc, "#הערה(", "גוף")]);
+      narrowing.noteSpan(doc, "n1");
+      for (let i = 0; i < 20; i += 1) await Promise.resolve();
+      const redrawn = state.field(narrowing.hiding);
+      ok("the answer landing tells the box, and it draws the note", redrawn !== pending && redrawn.span?.kind === "note" && !redrawn.span?.pending, redrawn.span);
+      check("…the note's body and nothing else", doc.slice(redrawn.span?.from, redrawn.span?.to), "גוף");
+
+      // The note index landing for the same text is not a new question.
+      narrowing.notesSpan(doc, { part: "notes" });
+      for (let i = 0; i < 20; i += 1) await Promise.resolve();
+      const listed = narrowing.notesSpan(doc, { part: "notes" });
+      install(doc, [inline(doc, "#הערה(", "גוף")]);
+      const again = narrowing.notesSpan(doc, { part: "notes" });
+      ok("the index landing does not make the same list pending again", listed === again && again.pending !== true && again.pieces.length === 1, again);
+    }
+
     // ----------------------------------------------- what the wiring is made of
     {
       const main = srcOf("main.ts");
@@ -369,6 +413,7 @@ export async function run() {
       );
     }
   } finally {
+    narrowStub.restore();
     panestate.forgetPaneViews();
     for (const [id, v] of wasViews) panestate.registerPaneView(id, v);
     panestate.setPaneTree(wasTree);

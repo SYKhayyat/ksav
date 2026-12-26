@@ -510,18 +510,41 @@ function logMissing(log) {
   return [...chars];
 }
 
+/**
+ * How long one build may run before this check stops it and calls it a failure.
+ *
+ * The live preview has a 20-second layout deadline, but the command-line binary
+ * has none, and a layout that does not settle grows its memory without bound:
+ * on 2026-12-26 the Typst build of the first corpus document (`siach-shai`,
+ * 95 notes) never finished, its process grew past 2 GB in forty seconds, and
+ * the latex job's runner was shut down for memory (exit 143) about ninety
+ * seconds in — twice in a row, before the check could report anything. A
+ * Typst build here normally takes a second or two; thirty seconds is far past
+ * any honest build in this corpus and short enough to keep the machine alive,
+ * so the failure is reported instead of the runner disappearing.
+ *
+ * TeX builds keep the longer bound: this check's own ConTeXt cache starts cold
+ * and its first format build takes about two minutes on its own.
+ */
+const TYPST_BUILD_TIMEOUT_MS = 30_000;
+const TEX_BUILD_TIMEOUT_MS = 20 * 60_000;
+
 /** Build one document with one engine and measure the PDF. */
 function measure(bin, ksavFile, engine, work, src) {
   const out = path.join(work, engine.id);
   mkdirSync(out, { recursive: true });
   const tmp = engine.tex ? SHARED : work;
   mkdirSync(tmp, { recursive: true });
+  const timeout = engine.tex ? TEX_BUILD_TIMEOUT_MS : TYPST_BUILD_TIMEOUT_MS;
   const done = spawnSync(bin, [ksavFile, out, "--engine", engine.id], {
     encoding: "utf8",
     env: { ...process.env, TMPDIR: tmp, ...(engine.tex ? { XDG_CACHE_HOME: SHARED } : {}) },
-    timeout: 20 * 60_000,
+    timeout,
   });
   const pdf = path.join(out, path.basename(ksavFile, ".ksav") + ".pdf");
+  if (done.error?.code === "ETIMEDOUT") {
+    return { failed: `${engine.name} did not finish within ${timeout / 1000}s, so the build was stopped (a layout that never settles)` };
+  }
   if (done.status !== 0 || !existsSync(pdf)) return { failed: `${engine.name} did not build: ${(done.stderr || done.stdout || "").trim().split("\n").slice(-3).join(" / ")}` };
   return summarise(readPdf(pdf), engine.id === "context" ? logMissing(newestLog(engine.id)) : [], src);
 }

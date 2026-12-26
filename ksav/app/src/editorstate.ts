@@ -19,7 +19,7 @@
 // keys through `runStructureAction`, and the two compartments a live state owns.
 
 import { followMarker } from "./notenav";
-import { EditorSelection, EditorState, Prec, Compartment } from "@codemirror/state";
+import { EditorSelection, EditorState, Prec, Compartment, Transaction } from "@codemirror/state";
 import { EditorView, keymap, drawSelection, highlightActiveLine } from "@codemirror/view";
 import type { KeyBinding } from "@codemirror/view";
 import type { Extension } from "@codemirror/state";
@@ -313,12 +313,13 @@ export function buildExtensions(writer: boolean, deps: StateDeps): Extension[] {
         // opposite — *"so an IME, **a paste** and a nikud button all record as
         // the text they produced"*. A macro recorded with a paste in it
         // replayed without it.
+        const pastedAt = Date.now();
         v.dispatch(
           v.state.changeByRange((r) => ({
             changes: { from: r.from, to: r.to, insert: plain },
             range: EditorSelection.cursor(r.from + plain.length),
           })),
-          { userEvent: "input.paste" },
+          { userEvent: "input.paste", annotations: Transaction.time.of(pastedAt) },
         );
         const from = at.from;
         void sources
@@ -331,10 +332,17 @@ export function buildExtensions(writer: boolean, deps: StateDeps): Extension[] {
             // the plain paste they already have.
             const here = docTextOf(v.state.doc).slice(from, from + plain.length);
             if (here !== plain) return;
+            // The plain text is already one history step; this replacement
+            // belongs to that same paste rather than a second undo. History
+            // joins an adjacent `input.type.*` transaction to the previous
+            // event when its time falls inside the group window, so the
+            // upgrade is dated one millisecond after the plain paste however
+            // long the clipboard round-trip took.
             v.dispatch({
               changes: { from, to: from + plain.length, insert: markup },
               selection: { anchor: from + markup.length },
-              userEvent: "input.paste",
+              userEvent: "input.type.source-paste",
+              annotations: Transaction.time.of(pastedAt + 1),
             });
             setStatus(t("sourcePasted"), "ok");
             scheduleCompile();

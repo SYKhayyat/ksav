@@ -252,6 +252,9 @@ try {
     const d = await doc();
     if (hits > 0) {
       record("a source packet with Windows line ends replaces the plain text", d === "ראשון #ציטוט[מקור] שני", JSON.stringify(d));
+      await page.keyboard.press("Control+z");
+      const back = await doc();
+      record("…and one undo removes the whole packet paste", back === "ראשון שני", JSON.stringify(back));
     }
     packet = null;
     await page.unroute("**/clipboard-source", clip);

@@ -12,7 +12,6 @@ import * as runtime from "./runtime";
 import { dismissForeignHydra } from "./hydra";
 import * as chrome from "./ribbon";
 import * as structure from "./structure";
-import { headings } from "./headings";
 import * as styles from "./styles";
 import { listEdit, onEditAnswer, remembered } from "./edits";
 import type { ListEditAnswer } from "./api";
@@ -82,12 +81,10 @@ let contextTimer: number | undefined;
 
 export function updateContextBar() {
   if (typeof window === "undefined") return;
-  // Ask for the heading rows as soon as the text changes, not a quiet beat
-  // later: every synchronous reader of them — the paragraph-style box, the
-  // context strip and narrowing a pane to its section — answers conservatively
-  // until that answer lands, and an action pressed in that window was refused
-  // for a section that was there.
-  if (runtime.view) headings(docTextOf(runtime.view.state.doc));
+  // The heading rows are asked for on the quiet beat (the paragraph-style box
+  // and the context strip read them there), and narrowing a pane to its section
+  // awaits the answer itself (#444). Asking on every keystroke instead put one
+  // `headingedit headings` request per letter on the wire for a large document.
   if (contextTimer !== undefined) return;
   contextTimer = window.setTimeout(() => {
     contextTimer = undefined;

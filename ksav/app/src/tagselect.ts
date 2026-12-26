@@ -166,6 +166,7 @@ export function typingRestoresBrackets(
   tag: TagRange,
   mode: TagSelection,
   text: string,
+  doc?: string,
 ): TransactionSpec | null {
   if (mode !== "whole") return null;
   // No `]` to put back. Printing one the writer never typed is the mirror image of
@@ -173,9 +174,19 @@ export function typingRestoresBrackets(
   if (!tag.closed) return null;
   const open = `[`;
   const close = `]`;
-  const head = tag.name ? `#${tag.name}${open}` : open;
+  // The head is the command and any arguments (`#הערה(ערוץ: "סוף")`), not
+  // just its name: rebuilding it from `tag.name` alone silently dropped the
+  // arguments and any later bodies (`#גמרא[ברכות][ב.]`) when the writer typed
+  // over the whole selection. With the document in hand, keep everything the
+  // call had except the body that is being replaced.
+  const head = doc
+    ? doc.slice(tag.whole.from, tag.frame.open) + open
+    : tag.name
+      ? `#${tag.name}${open}`
+      : open;
+  const tail = doc ? doc.slice(tag.frame.close + 1, tag.whole.to) : "";
   return {
-    changes: { from: tag.whole.from, to: tag.whole.to, insert: `${head}${text}${close}` },
+    changes: { from: tag.whole.from, to: tag.whole.to, insert: `${head}${text}${close}${tail}` },
   };
 }
 
@@ -297,7 +308,7 @@ export function tagSelectExtension(mode: () => TagSelection): Extension {
       // Only ours, and only if the writer has not moved the caret since.
       if (from !== marked.from || to !== marked.to) return false;
       if (marked.mode !== "whole") return false;
-      const spec = typingRestoresBrackets(marked.tag, marked.mode, text);
+      const spec = typingRestoresBrackets(marked.tag, marked.mode, text, docTextOf(view.state.doc));
       if (!spec) return false;
       view.dispatch({ ...spec, userEvent: "input.type" });
       return true;

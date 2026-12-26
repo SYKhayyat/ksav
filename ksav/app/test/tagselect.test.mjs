@@ -130,6 +130,40 @@ export async function run() {
     ok("a bare group keeps its brackets", spec.changes.insert === "[חדש]");
   }
 
+  {
+    // A whole tag whose command carries arguments: typing over the selection
+    // must not silently strip them, which would change where a note prints.
+    const doc = '#הערה(ערוץ: "סוף")[ישן]';
+    const open = doc.indexOf("[");
+    const tag = {
+      body: { from: open + 1, to: doc.length - 1 },
+      whole: { from: 0, to: doc.length },
+      name: "הערה",
+      frame: { open, close: doc.length - 1, ctx: "content", name: "הערה" },
+      closed: true,
+    };
+    const spec = typingRestoresBrackets(tag, "whole", "חדש", doc);
+    const after = doc.slice(0, tag.whole.from) + spec.changes.insert + doc.slice(tag.whole.to);
+    check("typing over a whole tag keeps its arguments", after, '#הערה(ערוץ: "סוף")[חדש]');
+  }
+
+  {
+    // Multiple bodies are arguments too: `#גמרא[ברכות][ב.]` is one call.
+    const doc = "#גמרא[ברכות][ב.]";
+    const open = doc.indexOf("[");
+    const close = doc.indexOf("]");
+    const tag = {
+      body: { from: open + 1, to: close },
+      whole: { from: 0, to: doc.length },
+      name: "גמרא",
+      frame: { open, close, ctx: "content", name: "גמרא" },
+      closed: true,
+    };
+    const spec = typingRestoresBrackets(tag, "whole", "חדש", doc);
+    const after = doc.slice(0, tag.whole.from) + spec.changes.insert + doc.slice(tag.whole.to);
+    check("typing over a whole tag keeps its second body", after, "#גמרא[חדש][ב.]");
+  }
+
   // The wiring fence.
   {
     const main =

@@ -500,6 +500,29 @@ export async function run() {
     }
 
     {
+      // The font family is a free-text setting, so it reaches CSS as a value
+      // that has to be escaped rather than dropped into the declarations.
+      const font = 'Bad"Font\n} body { color: red } </style>';
+      runtime.setCurrentDoc({ title: "קונטרס", assets: [], config: { font } });
+      withDoc(BALANCED);
+      backendThat({ ok: true });
+      captured.clipboard = null;
+      await exports_.copyForWord();
+      const pasted = await captured.clipboard[0].parts["text/html"].text();
+      const decl = /body \{ font-family: ([^;]+);/.exec(pasted)?.[1];
+      check(
+        "a font name with quotes, a newline and markup stays one CSS string",
+        decl,
+        '"Bad\\"Font\\a } body { color: red } \\3c /style\\3e ", serif',
+      );
+      check(
+        "and it cannot end the style element early",
+        pasted.split("</style>").length - 1,
+        1,
+      );
+    }
+
+    {
       // Every format the app writes has a menu label naming its extension, in
       // both languages, so a writer told `.docx` in one language and `.doc` in
       // the other is not a contract that holds half the time.

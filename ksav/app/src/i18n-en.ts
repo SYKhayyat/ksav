@@ -1236,6 +1236,7 @@ export const EN: Dict = {
   refreshRetarget: "Update the place markers",
   refreshRetargeted: "The place markers were updated",
   sourcePasted: "A source was pasted from Girsa — with a place marker",
+  sourcePastedOtherDoc: "A source arrived from Girsa after the active document changed — the paste was left as plain text",
   selectAPhrase: "Select a phrase to look its source up",
   askingGirsa: "Asking Girsa…",
   girsaNeedsApp: "Looking sources up needs Girsa open beside Ksav (not in the browser)",

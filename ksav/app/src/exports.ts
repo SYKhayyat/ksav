@@ -621,6 +621,25 @@ function paperCss(name: string): string {
  * HTML as a real editable document, and the writer is told the paste is HTML.
  * The file route writes a real `.docx` from the model and does not use this.
  */
+/**
+ * A CSS double-quoted string, escaped for the value inside it.
+ *
+ * A font family is a document setting the writer can type freely; a quote,
+ * newline or `<` in it must not end the declaration, the style element, or the
+ * whole envelope.
+ */
+function cssString(value: string): string {
+  let out = '"';
+  for (const ch of value) {
+    const code = ch.codePointAt(0) ?? 0;
+    if (ch === "\\") out += "\\\\";
+    else if (ch === '"') out += '\\"';
+    else if (code < 0x20 || code === 0x7f || ch === "<" || ch === ">") out += `\\${code.toString(16)} `;
+    else out += ch;
+  }
+  return out + '"';
+}
+
 function wordEnvelope(inner: string, styles: string): string {
   // The document's own page setup (B26): an export is of a sefer, and which
   // paper and direction that sefer is on is a fact about it.
@@ -639,7 +658,7 @@ function wordEnvelope(inner: string, styles: string): string {
 <style>
 @page WordSection1 { size: ${size}; margin: ${page.margin_cm}cm; }
 div.WordSection1 { page: WordSection1; }
-body { font-family: "${page.font}", serif; font-size: ${page.size_pt}pt;
+body { font-family: ${cssString(page.font)}, serif; font-size: ${page.size_pt}pt;
        direction: ${dir}; text-align: ${dir === "rtl" ? "right" : "left"};
        line-height: ${1 + page.line_spacing_em}; }
 table { border-collapse: collapse; }

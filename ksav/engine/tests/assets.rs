@@ -1030,6 +1030,36 @@ fn a_columns_block_survives_html_export() {
 }
 
 #[test]
+fn an_indent_block_keeps_its_words_in_html_export() {
+    // `#הזחה` is `pad(right: 1.5em, …)`, and Typst's HTML backend ignores `pad`
+    // and drops the element with its content — so every word of an indented
+    // block left the reflowable export. The shipped `letter.ksav` template wraps
+    // its two paragraphs in `#הזחה`, and both were missing from its HTML.
+    let block = "לפני\n\n#הזחה[אלף בית גימל]\n\nאחרי";
+    let (html, warnings) =
+        ksav_engine::compile_html(block, &DocConfig::default(), &Assets::default())
+            .unwrap_or_else(|d| panic!("html export failed: {d:?}"));
+    for word in ["אלף", "בית", "גימל"] {
+        assert!(
+            html.contains(word),
+            "{word} lost from the indent block: {html}"
+        );
+    }
+    assert!(
+        !warnings.iter().any(|d| d.message.contains("pad was ignored")),
+        "the export still reports pad as ignored: {warnings:?}"
+    );
+
+    let english = "#indent_[Aleph Beis Gimmel]";
+    let (html, _) = ksav_engine::compile_html(english, &DocConfig::default(), &Assets::default())
+        .unwrap_or_else(|d| panic!("html export failed: {d:?}"));
+    assert!(
+        html.contains("Aleph") && html.contains("Gimmel"),
+        "the English spelling lost the block too: {html}"
+    );
+}
+
+#[test]
 fn an_html_request_returns_html_rather_than_pages() {
     let req = serde_json::json!({ "body": "#כותרת2[כותרת]", "format": "html" }).to_string();
     let out: serde_json::Value =

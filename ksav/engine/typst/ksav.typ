@@ -9791,7 +9791,18 @@
 // as a command, so it goes anywhere content goes.
 #let מעבר_פסקה = parbreak()
 #let מעבר_טור = colbreak()
-#let הזחה(body) = pad(right: 1.5em, body)
+// `#הזחה` — an indented block. Typst's HTML backend ignores `pad` and drops the
+// element with its content, so every word of an indented passage left the
+// reflowable export (`letter.ksav` wraps both its paragraphs in it). In HTML the
+// indent is CSS — logical, so it follows the document's direction the way
+// `pad(right:)` does on the page.
+#let הזחה(body) = context {
+  if target() == "html" {
+    html.elem("div", attrs: (style: "padding-inline-start: 1.5em"), body)
+  } else {
+    pad(right: 1.5em, body)
+  }
+}
 #let טורים_בלוק(מספר, body) = columns(מספר, body)
 // תמונה — insert a picture. `נתיב` is the asset's name as sent with the compile
 // request (the editor attaches the bytes; there is no file system to read from).

@@ -1339,8 +1339,24 @@ impl<'a> Walk<'a> {
                         ),
                     );
                 }
-                let text = self.inner(&node, false).trim().to_string();
                 let at_line_start = out.is_empty() || out.ends_with('\n');
+                // A note is numbered **when it is met**, not when its body has
+                // finished walking. Numbering it afterwards read the inner note
+                // first, so a note with a note inside it was `[^2]` and the note
+                // inside it `[^1]` — the numbers ran backwards against the order
+                // the reader meets them.
+                //
+                // The plain-text dialect numbers nothing, and an Org note at the
+                // start of a line may be written inline (`[fn::…]`) with no
+                // number at all, so those two keep the old path.
+                let reserving = self.dialect != Dialect::Plain
+                    && !(self.dialect == Dialect::Org && at_line_start);
+                let reserved = if reserving {
+                    Some(self.collect(String::new()))
+                } else {
+                    None
+                };
+                let text = self.inner(&node, false).trim().to_string();
                 // An Org note at the start of a line is written inline
                 // (`[fn::…]`) and has no numbered reference for the foot. It
                 // was collected anyway, so the same note also printed as a
@@ -1349,7 +1365,10 @@ impl<'a> Walk<'a> {
                 // several lines is a definition, like any other note.
                 let inline = self.dialect == Dialect::Plain
                     || (self.dialect == Dialect::Org && at_line_start && !text.contains('\n'));
-                if inline {
+                if let Some(number) = reserved {
+                    self.collected[number - 1] = text.clone();
+                    out.push_str(&self.dialect.note(&text, number, at_line_start));
+                } else if inline {
                     out.push_str(&self.dialect.note(&text, 0, at_line_start));
                 } else {
                     let number = self.collect_before(text);
@@ -3786,6 +3805,28 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A note is numbered in the order the reader meets it, not after its body
+    /// has been walked. The old collection numbered the innermost note first,
+    /// so the note in the prose was `[^4]` and the note inside it `[^1]`.
+    #[test]
+    fn nested_notes_number_from_the_outside_in() {
+        let body = "טקסט#הערה[רמה1 #הערה[רמה2]] סוף.\n";
+        let md = convert("ksav", "markdown", body)["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(md.contains("טקסט[^1] סוף."), "{md}");
+        assert!(md.contains("[^1]: רמה1 [^2]"), "{md}");
+        assert!(md.contains("[^2]: רמה2"), "{md}");
+        let org = convert("ksav", "org", body)["text"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        assert!(org.contains("טקסט[fn:1] סוף."), "{org}");
+        assert!(org.contains("[fn:1] רמה1 [fn:2]"), "{org}");
+        assert!(org.contains("[fn:2] רמה2"), "{org}");
     }
 
     /// A list inside a note stays inside the note's definition: its

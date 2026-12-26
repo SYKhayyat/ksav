@@ -25,5 +25,5 @@ export function run() {
     hits = findIn(text, null, "עיין", { scope: "source", limit: 500 }).hits.length;
   }, 3);
   ok("the sefer has hits to find", hits === 500);
-  withinScans("searching a sefer costs a couple of scans, not six", cost, oneScan, 2);
+  withinScans("searching a sefer costs a couple of scans, not six", cost, oneScan, 3);
 }

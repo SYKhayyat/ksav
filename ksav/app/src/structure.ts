@@ -32,8 +32,9 @@
 // lives next to the operation it guards, in this file's list, table and heading
 // entries and in `headings.ts`, and each operation asks its own before doing anything — so
 // "the control is enabled" and "the operation acts" are one sentence. What keeps
-// them honest is `test/structure.test.mjs`, which sweeps every action over every
-// caret position of a corpus and fails if `enabled` and `run` ever disagree.
+// them honest is the corpus sweep in `test/rules/editrules.mjs`, which asks every
+// action at every caret of a corpus over the loopback and fails if `can` and the
+// operation ever disagree.
 
 import type {
   HeadingEditOp,

@@ -421,6 +421,32 @@ async function main() {
     const gershayim = await ask("/brackets", { text: "#טבלה(עמודות: 2, תא[רש\"י], תא[שו\"ע])\n", op: "analyze" });
     same("brackets · analyze · a gershayim is a letter, not a quote", gershayim.problems?.length, 0);
 
+    // The documents that are legal — §1 of the audit established the compiler
+    // accepts every one. A heal that fires on any of them is the bug that was
+    // live: it deleted a real closing paren, a real closing bracket, and
+    // appended a bogus `]`. Held at the source here, because the analysis is
+    // the engine's now (#444); `lints.test.mjs` holds the dispatch on the same
+    // list.
+    const legal = [
+      `#רשימה(פריט[דברי רש"י],)\n`,
+      `#הערה_זרם("a)b")[גוף]\n`,
+      `#הדגשה[סוגר \\] בתוך]\n`,
+      "טקסט) מיותר\n",
+      "שלום (עולם\n",
+      ")טקסט(\n",
+      "1) פריט ראשון\n",
+      "#הדגשה[מודגש (ולא נסגר]\n",
+    ];
+    const unclean = [];
+    for (const text of legal) {
+      const answer = await ask("/brackets", { text, op: "analyze" });
+      if (answer.problems?.length !== 0 || answer.healed !== text) {
+        unclean.push({ text, problems: answer.problems?.length ?? null, healed: answer.healed });
+      }
+    }
+    same("brackets · analyze · the legal documents have nothing to heal and are left alone", unclean, []);
+
+
     const mixed = "#הדגשה[א #הערה(ב) ג]";
     const inside = mixed.indexOf("ב") + 1;
     const inner = await ask("/brackets", { text: mixed, op: "move-out", pos: inside, mode: "innermost" });
@@ -502,6 +528,202 @@ async function main() {
     same("insertedit · doc-lang · the document's own language, not the page's", lang.lang, "en");
     const align = await ask("/insertedit", { text: "B\"H", op: "plan", pos: 0, snippet: "#center_[|]", whenSilent: "en" });
     same("insertedit · plan · alignment is a rewrite of the paragraph", [align.result?.kind, align.result?.text], ["rewrite", "#center_[B\"H]"]);
+  }
+
+  // ---- the sweep: every registered structure action over every caret of a corpus
+  //
+  // `test/structure.test.mjs` used to sweep every list, table and heading action
+  // over this corpus from the view (every caret position, `enabled` against the
+  // operation, and the caret it left). The rules those operations call are the
+  // engine's now (#444), so the sweep is here, over the loopback: each entry is
+  // one action of `src/structure.ts`'s STRUCTURE_ACTIONS, asked at every caret
+  // of every corpus document. `can` (is the control live) and the operation
+  // itself must agree on what the report called the only question that matters:
+  // an action the engine says can run changes the document — or, for the ones
+  // marked `moves`, moves the caret and leaves the text alone — and leaves the
+  // caret inside the text it produced.
+  {
+    // What the table and list operations disagree about — nesting, merges,
+    // header rows, declared track widths, a pinned heading level, a document
+    // that already has its contents.
+    const L = `#רשימה(\n  פריט[ראשון],\n  פריט[שני],\n  פריט[שלישי],\n)\n`;
+    const T = `#טבלה(עמודות: 2, פסים: true,\n  כותרת_תא[א], כותרת_תא[ב],\n  תא[ג], תא[ד],\n)\n`;
+    const CORPUS = [
+      ["prose", "סתם טקסט בלי שום מבנה בכלל.\n"],
+      ["list", L],
+      ["inline list", `#רשימה(פריט[א], פריט[ב],)\n`],
+      ["one-item list", `#רשימה(\n  פריט[יחיד],\n)\n`],
+      ["nested list", `#רשימה(\n  פריט[חיצוני\n    #רשימה(פריט[פנימי],)],\n  פריט[אחרון],\n)\n`],
+      ["numbered list", `#ממוספרת(\n  פריט[אחד],\n  פריט[שתיים],\n)\n`],
+      ["gershayim list", `#רשימה(\n  פריט[דברי רש"י],\n  פריט[שני],\n)\n`],
+      ["english list", `#bullets(\n  item[one],\n  item[two],\n)\n`],
+      ["table", T],
+      ["1x1 table", `#טבלה(עמודות: 1,\n  תא[א],\n)\n`],
+      ["merged table", `#טבלה(עמודות: 2,\n  מיזוג(2)[רחב],\n  תא[א], תא[ב],\n)\n`],
+      ["full-width merge", `#טבלה(עמודות: 2,\n  מיזוג(2)[א],\n  מיזוג(2)[ב],\n)\n`],
+      ["sized table", `#טבלה(עמודות: (2fr, 1fr),\n  תא[א], תא[ב],\n)\n`],
+      ["equal table", `#טבלה(עמודות: (1fr, 1fr),\n  תא[א], תא[ב],\n)\n`],
+      ["narrow table", `#טבלה(עמודות: (0.25fr, 1fr),\n  תא[א], תא[ב],\n)\n`],
+      ["ragged table", `#טבלה(עמודות: 3,\n  תא[א], תא[ב],\n)\n`],
+      ["english table", `#mktable(columns: 2,\n  headcell[Posek], cell[Ruling],\n)\n`],
+      ["headings", `#כותרת1[ראשי]\n\nגוף.\n\n#כותרת2[משנה]\n\nעוד גוף.\n\n#כותרת2[אחרון]\n\nסוף.\n`],
+      ["deepest heading", `#כותרת(רמה: 9)[עמוק]\n\nגוף.\n`],
+      ["pinned level", `#סימן("א", [דיני תפילה])\n\nגוף הסימן.\n`],
+      ["with contents", `#תוכן()\n\n#כותרת1[ראשי]\n\nגוף.\n`],
+      ["list in a cell", `#טבלה(עמודות: 1,\n  תא[#רשימה(פריט[פנימי],)],\n)\n`],
+      ["table in a section", `#כותרת1[פרק]\n\n#טבלה(עמודות: 2,\n  תא[א], תא[ב],\n)\n`],
+      ["inline note", `גוף הפסק.\n#הערה[גוף ההערה כאן,\nשניה] המשך.\n`],
+      ["deferred note", `גוף.\n#הערה_בשם("א")\n\nעוד גוף.\n#גוף_הערה("א")[גוף נדחה,\nשניה]\n`],
+      ["marker-only note", `גוף.\n#הערה_בשם("א")\nעוד גוף.\n`],
+      ["note in a list item", `#רשימה(\n  פריט[חיצוני #הערה[בפנים],],\n  פריט[אחרון],\n)\n`],
+    ];
+
+    // Each entry is one registered action: the `can` name, the operation, and
+    // the arguments the registry sends with them (see structure.ts's `onList`,
+    // `onTable`, `onHeading`). `moves` marks the caret-only actions.
+    const LIST_ACTIONS = [
+      { id: "list.addItem", action: "addItem", op: "add" },
+      { id: "list.splitItem", action: "splitItem", op: "split" },
+      { id: "list.breakInItem", action: "breakInItem", op: "break" },
+      { id: "list.paraInItem", action: "paraInItem", op: "para" },
+      { id: "list.deleteItem", action: "deleteItem", op: "delete" },
+      { id: "list.indent", action: "indentItem", op: "indent" },
+      { id: "list.outdent", action: "outdentItem", op: "outdent" },
+      { id: "list.moveUp", action: "moveUp", op: "move", args: () => ({ by: -1 }) },
+      { id: "list.moveDown", action: "moveDown", op: "move", args: () => ({ by: 1 }) },
+      { id: "list.bullets", action: "setKind", op: "set-kind", args: () => ({ kind: "bullets" }) },
+      { id: "list.numbered", action: "setKind", op: "set-kind", args: () => ({ kind: "numbered" }) },
+      { id: "list.hebrew", action: "setKind", op: "set-kind", args: () => ({ kind: "hebrew" }) },
+    ];
+    const stepWidth = (t, col, by) => {
+      const current = t.widths?.[col] ?? "auto";
+      const m = /^([\d.]+)fr$/.exec(current);
+      const n = m ? parseFloat(m[1]) : 1;
+      return `${Math.max(0.25, Math.round((n + by * 0.5) * 100) / 100)}fr`;
+    };
+    const TABLE_ACTIONS = [
+      { id: "table.rowAbove", action: "insertRow", op: "insert-row", args: (c) => ({ index: c.row - 1 }) },
+      { id: "table.rowBelow", action: "insertRow", op: "insert-row", args: (c) => ({ index: c.row }) },
+      { id: "table.rowUp", action: "moveRow", op: "move-row", args: (c) => ({ row: c.row, by: -1 }) },
+      { id: "table.rowDown", action: "moveRow", op: "move-row", args: (c) => ({ row: c.row, by: 1 }) },
+      { id: "table.rowDelete", action: "deleteRow", op: "delete-row" },
+      { id: "table.colBefore", action: "insertColumn", op: "insert-column", args: (c) => ({ index: c.col - 1 }) },
+      { id: "table.colAfter", action: "insertColumn", op: "insert-column", args: (c) => ({ index: c.col }) },
+      { id: "table.colStart", action: "moveColumn", op: "move-column", args: (c) => ({ col: c.col, by: -1 }) },
+      { id: "table.colEnd", action: "moveColumn", op: "move-column", args: (c) => ({ col: c.col, by: 1 }) },
+      { id: "table.colDelete", action: "deleteColumn", op: "delete-column" },
+      { id: "table.nextCell", action: "stepCell", op: "step-cell", args: () => ({ by: 1 }), moves: true },
+      { id: "table.prevCell", action: "stepCell", op: "step-cell", args: () => ({ by: -1 }), moves: true },
+      { id: "table.cellUp", action: "stepGrid", op: "step-grid", args: () => ({ drow: -1, dcol: 0 }), moves: true },
+      { id: "table.cellDown", action: "stepGrid", op: "step-grid", args: () => ({ drow: 1, dcol: 0 }), moves: true },
+      { id: "table.cellStartward", action: "stepGrid", op: "step-grid", args: () => ({ drow: 0, dcol: -1 }), moves: true },
+      { id: "table.cellEndward", action: "stepGrid", op: "step-grid", args: () => ({ drow: 0, dcol: 1 }), moves: true },
+      { id: "table.mergeRight", action: "mergeRight", op: "merge" },
+      { id: "table.splitCell", action: "splitCell", op: "split" },
+      { id: "table.widerColumn", action: "setColumnWidth", op: "set-width", args: (c, t) => ({ col: c.col, width: stepWidth(t, c.col, 1) }) },
+      { id: "table.narrowerColumn", action: "setColumnWidth", op: "set-width", args: (c, t) => ({ col: c.col, width: stepWidth(t, c.col, -1) }) },
+      { id: "table.equalColumns", action: "equalColumns", op: "equal-columns" },
+      { id: "table.autoColumns", action: "autoColumns", op: "auto-columns" },
+      { id: "table.headerRow", action: "toggleHeaderRow", op: "toggle-header" },
+      { id: "table.delete", action: "deleteTable", op: "delete" },
+    ];
+    const HEADING_ACTIONS = [
+      { id: "heading.promote", action: "promote", op: "promote" },
+      { id: "heading.demote", action: "demote", op: "demote" },
+      ...Array.from({ length: 9 }, (_, i) => ({
+        id: `heading.level${i + 1}`,
+        action: "make",
+        op: "make",
+        args: () => ({ level: i + 1 }),
+      })),
+      { id: "heading.moveUp", action: "move", op: "move", args: () => ({ by: -1 }) },
+      { id: "heading.moveDown", action: "move", op: "move", args: () => ({ by: 1 }) },
+      { id: "heading.delete", action: "delete", op: "delete" },
+      { id: "heading.inContents", action: "toggle-in-contents", op: "toggle-in-contents" },
+    ];
+
+    let asked = 0;
+    const silent = []; // said yes, returned no edit
+    const idle = []; // said yes, the edit changed nothing
+    const stuck = []; // a `moves` action whose caret stayed put
+    const astray = []; // an edit whose caret is outside the text it produced
+    for (const [name, doc] of CORPUS) {
+      for (let pos = 0; pos <= doc.length; pos++) {
+        const where = await ask("/structure", { text: doc, pos, op: "at" });
+        const structure = where.structure;
+        if (structure === "list") {
+          for (const a of LIST_ACTIONS) {
+            const extra = a.args ? a.args() : {};
+            const can = await ask("/listedit", { text: doc, op: "can", pos, action: a.action, ...extra });
+            const res = await ask("/listedit", { text: doc, op: a.op, pos, ...extra });
+            const edit = res.edit ?? null;
+            asked++;
+            if (can.enabled === true) {
+              if (!edit) silent.push(`${name}@${pos} ${a.id}`);
+              else if (edit.text === doc) idle.push(`${name}@${pos} ${a.id}`);
+              else if (edit.caret < 0 || edit.caret > edit.text.length) astray.push(`${name}@${pos} ${a.id}`);
+            }
+          }
+        } else if (structure === "table") {
+          const atTable = await ask("/tableedit", { text: doc, pos, op: "at" });
+          const t = atTable.table;
+          const cell = { row: atTable.row ?? 0, col: atTable.col ?? 0 };
+          for (const a of TABLE_ACTIONS) {
+            const extra = a.args ? a.args(cell, t) : {};
+            const packed = { row: cell.row, col: cell.col, ...extra };
+            const can = await ask("/tableedit", { text: doc, op: "can", pos, action: a.action, ...packed });
+            const res = await ask("/tableedit", { text: doc, op: a.op, pos, ...packed });
+            asked++;
+            if (a.moves) {
+              const caret = res.caret;
+              if (can.enabled === true) {
+                if (typeof caret !== "number") silent.push(`${name}@${pos} ${a.id}`);
+                else if (caret === pos) stuck.push(`${name}@${pos} ${a.id}`);
+                else if (caret < 0 || caret > doc.length) astray.push(`${name}@${pos} ${a.id}`);
+              }
+              continue;
+            }
+            const text = res.edit?.text;
+            if (can.enabled === true) {
+              if (typeof text !== "string") silent.push(`${name}@${pos} ${a.id}`);
+              else if (text === doc) idle.push(`${name}@${pos} ${a.id}`);
+            }
+          }
+        } else if (structure === "heading") {
+          for (const a of HEADING_ACTIONS) {
+            const extra = a.args ? a.args() : {};
+            const can = await ask("/headingedit", { text: doc, op: "can", pos, action: a.action, ...extra });
+            const res = await ask("/headingedit", { text: doc, op: a.op, pos, ...extra });
+            const edit = res.edit ?? null;
+            asked++;
+            if (can.enabled === true) {
+              if (!edit) silent.push(`${name}@${pos} ${a.id}`);
+              else if (edit.text === doc) idle.push(`${name}@${pos} ${a.id}`);
+              else if (edit.caret < 0 || edit.caret > edit.text.length) astray.push(`${name}@${pos} ${a.id}`);
+            }
+          }
+        }
+        // The note body is a structure too, and its one operation answers
+        // `enabled` and the edit together.
+        const nf = await ask("/noteflow", { text: doc, op: "para-in-note", pos });
+        asked++;
+        if (nf.enabled === true) {
+          if (nf.edit == null) silent.push(`${name}@${pos} note.paraInNote`);
+          else if (nf.edit.text === doc) idle.push(`${name}@${pos} note.paraInNote`);
+          else if (nf.edit.caret < 0 || nf.edit.caret > nf.edit.text.length) astray.push(`${name}@${pos} note.paraInNote`);
+        }
+      }
+    }
+
+    record(
+      "sweep · the corpus asks every registered action at every caret",
+      asked >= 15000,
+      `${asked} questions over ${CORPUS.length} documents`,
+    );
+    record("sweep · every action the engine says can run returns its edit", silent.length === 0, silent.slice(0, 8).join("; "));
+    record("sweep · nothing is offered that cannot change the document", idle.length === 0, idle.slice(0, 8).join("; "));
+    record("sweep · an action that only moves never leaves the caret where it was", stuck.length === 0, stuck.slice(0, 8).join("; "));
+    record("sweep · every edit leaves the caret inside the text it produced", astray.length === 0, astray.slice(0, 8).join("; "));
   }
 
   process.exit(judge("editrules", results, { complete: !FILTER }) ? 1 : 0);
